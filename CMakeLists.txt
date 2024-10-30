@@ -27,11 +27,7 @@ include(ProjectOptions.cmake)
 
 
 rr_qsvt_setup_options()
-
 rr_qsvt_global_options()
-include(Dependencies.cmake)
-rr_qsvt_setup_dependencies()
-
 rr_qsvt_local_options()
 
 # don't know if this should be set globally from here or not...
