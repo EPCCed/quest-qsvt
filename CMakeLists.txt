@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.30)
+cmake_minimum_required(VERSION 3.25...3.30)
 
 # This template attempts to be "fetch_content"-able
 # so that it works well with tools like CPM or other
@@ -59,10 +59,9 @@ if(NOT PROJECT_IS_TOP_LEVEL)
 endif()
 
 # Adding the tests:
-include(CTest)
-
 if(BUILD_TESTING)
-  message(AUTHOR_WARNING "Building Tests. Be sure to check out test/constexpr_tests.cpp for constexpr testing")
+  include(CTest)
+  message(AUTHOR_WARNING "Building Tests")
   add_subdirectory(test)
 endif()
 
