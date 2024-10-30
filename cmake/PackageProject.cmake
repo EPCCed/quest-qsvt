@@ -170,6 +170,7 @@ function(rr_qsvt_package_project)
     "${_multiValueArgs};DEPENDENCIES;PRIVATE_DEPENDENCIES")
 
   # download ycm
+  include(FetchContent)
   FetchContent_Declare(_ycm URL https://github.com/robotology/ycm-cmake-modules/archive/refs/tags/v0.16.9.zip)
   FetchContent_GetProperties(_ycm)
   if(NOT _ycm_POPULATED)

@@ -16,8 +16,9 @@ if(PROJECT_IS_TOP_LEVEL OR TEST_INSTALLED_VERSION)
 endif()
 
 # ---- Dependencies ----
+find_package(Catch2 3 REQUIRED)
 
-include(${Catch2_SOURCE_DIR}/extras/Catch.cmake)
+include(Catch)
 
 # Provide a simple smoke test to make sure that the CLI works and can display a --help message
 add_test(NAME cli.has_help COMMAND intro --help)
