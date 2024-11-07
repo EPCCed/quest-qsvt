@@ -5,14 +5,14 @@ project(CmakeConfigPackageTests LANGUAGES CXX)
 # ---- Test as standalone project the exported config package ----
 
 if(PROJECT_IS_TOP_LEVEL OR TEST_INSTALLED_VERSION)
-  enable_testing()
+    enable_testing()
 
-  find_package(rr_qsvt CONFIG REQUIRED) # for intro, project_options, ...
+    find_package(rr_qsvt CONFIG REQUIRED) # for intro, project_options, ...
 
-  if(NOT TARGET rr_qsvt_options)
-    message(FATAL_ERROR "Required config package not found!")
-    return() # be strictly paranoid for Template Janitor github action! CK
-  endif()
+    if(NOT TARGET rr_qsvt_options)
+        message(FATAL_ERROR "Required config package not found!")
+        return() # be strictly paranoid for Template Janitor github action! CK
+    endif()
 endif()
 
 # ---- Dependencies ----
@@ -32,11 +32,13 @@ include(Catch)
 
 add_executable(tests tests.cpp)
 target_link_libraries(
-  tests
-  PRIVATE rr_qsvt::rr_qsvt_warnings
-          rr_qsvt::rr_qsvt_options
-          rr_qsvt::sample_library
-          Catch2::Catch2WithMain)
+    tests
+    PRIVATE
+        rr_qsvt::rr_qsvt_warnings
+        rr_qsvt::rr_qsvt_options
+        rr_qsvt::sample_library
+        Catch2::Catch2WithMain
+)
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
 # to whatever you want, or use different for different binaries
@@ -51,4 +53,5 @@ catch_discover_tests(
   OUTPUT_PREFIX
   "unittests."
   OUTPUT_SUFFIX
-  .xml)
+  .xml
+)

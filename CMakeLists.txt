@@ -5,8 +5,8 @@ cmake_minimum_required(VERSION 3.25...3.30)
 # manual dependency management
 
 # Only set the cxx_standard if it is not set by someone else
-if (NOT DEFINED CMAKE_CXX_STANDARD)
-  set(CMAKE_CXX_STANDARD 20)
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 20)
 endif()
 
 # strongly encouraged to enable this globally to avoid conflicts between
@@ -16,15 +16,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Set the project name and language
 project(
-  rr_qsvt
-  VERSION 0.0.1
-  DESCRIPTION ""
-  HOMEPAGE_URL "%%myurl%%"
-  LANGUAGES CXX C)
+    rr_qsvt
+    VERSION 0.0.1
+    DESCRIPTION ""
+    HOMEPAGE_URL "%%myurl%%"
+    LANGUAGES CXX C
+)
 
 include(cmake/PreventInSourceBuilds.cmake)
 include(ProjectOptions.cmake)
-
 
 rr_qsvt_setup_options()
 rr_qsvt_global_options()
@@ -33,14 +33,8 @@ rr_qsvt_local_options()
 # don't know if this should be set globally from here or not...
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-set(GIT_SHA
-    "Unknown"
-    CACHE STRING "SHA this build was generated from")
-string(
-  SUBSTRING "${GIT_SHA}"
-            0
-            8
-            GIT_SHORT_SHA)
+set(GIT_SHA "Unknown" CACHE STRING "SHA this build was generated from")
+string(SUBSTRING "${GIT_SHA}" 0 8 GIT_SHORT_SHA)
 
 target_compile_features(rr_qsvt_options INTERFACE cxx_std_${CMAKE_CXX_STANDARD})
 
@@ -55,19 +49,18 @@ add_subdirectory(src)
 
 # Don't even look at tests if we're not top level
 if(NOT PROJECT_IS_TOP_LEVEL)
-  return()
+    return()
 endif()
 
 # Adding the tests:
 if(BUILD_TESTING)
-  include(CTest)
-  message(AUTHOR_WARNING "Building Tests")
-  add_subdirectory(test)
+    include(CTest)
+    message(AUTHOR_WARNING "Building Tests")
+    add_subdirectory(test)
 endif()
 
-
 if(CMAKE_SKIP_INSTALL_RULES)
-  return()
+    return()
 endif()
 
 include(cmake/PackageProject.cmake)
