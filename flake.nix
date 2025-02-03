@@ -22,6 +22,7 @@
         fmt
         spdlog
         catch2_3
+        eigen
       ];
       nativeBuildInputs = with pkgs; [
         llvmPackages_19.clangUseLLVM
