@@ -61,8 +61,8 @@ Options[ControlledBlockEncodingGate] = {
   "ControlOnKet0" -> True
 };
 
-ClearAll[ReflectionMatrix];
-Options[ReflectionMatrix] = {
+ClearAll[QSVTReflectionMatrix];
+Options[QSVTReflectionMatrix] = {
   "ApplyGlobalMinus" -> True,  (* some references prefer a global - sign *)
   "ControlOnKet0" -> True
 };
@@ -96,7 +96,7 @@ isHermitianWithinTolerance[A_, tol_:1.*^-12] := Module[{testVal},
 ClearAll[CreateBlockEncoding];
 CreateBlockEncoding[A_] := Module[
   {
-    m, n, M, paddedA, log2M, alpha, aprime,
+    m, n, dimM, paddedA, alpha, aprime,
     dimA,
     PiL, PiR, matB, matC, eigsB, vecsB, eigsC, vecsC,
     sqrtB, sqrtC, u
@@ -106,50 +106,50 @@ CreateBlockEncoding[A_] := Module[
   (* Possibly pad A to be square if rectangular, then to next power-of-2 dimension. 
      If m != n, we do a simple extension by zeros. (Customize if you like.)
   *)
-  dimA = Max[m,n];
+(*  dimA = Max[m,n];
   If[m != n,
     If[m > n,
       aprime = ArrayFlatten[{{A, ConstantArray[0,{m,m-n}]}}],
       aprime = ArrayFlatten[{{A},{ConstantArray[0,{n-m,n}]}}]
     ],
     aprime = A
-  ];
-  log2M = Ceiling[Log2[dimA]];
-  M = 2^log2M;
-  paddedA = PadRight[aprime, {M,M}];
+  ];*)
+(*  dimM = 2^(Ceiling[Log2[dimA]]);
+  paddedA = PadRight[aprime, {dimM,dimM}];*)
+  dimM = m + n;
 
   (* alpha = spectral norm (largest sv). Subnormalise. *)
-  alpha = Max[SingularValueList[paddedA]];
+  alpha = Max[SingularValueList[A]];
   If[alpha < 1.*^-14,
     alpha = 1.*^-14;  (* to avoid zero alpha for all-zero A *)
   ];
-  aprime = paddedA / alpha;
+  aprime = A / alpha;
 
   (* Construct PiL, PiR as isometries of size M x m or M x n, 
      but here we store them as M x M with Identity in top-left block. 
      We can handle smaller or bigger dimensions as you see fit.
   *)
-  PiL = ArrayFlatten[{
-    { IdentityMatrix[m] },
-    { ConstantArray[0,{M-m,m}] }
-  }];
-  PiR = ArrayFlatten[{
-    { IdentityMatrix[n] },
-    { ConstantArray[0,{M-n,n}] }
-  }];
+  If[ dimM-m == 0,
+   PiL = IdentityMatrix[m],
+   PiL = ArrayFlatten[{{IdentityMatrix[m]},{ConstantArray[0,{dimM-m,m}]}}]
+  ];
+  If[ dimM-n == 0,
+   PiR = IdentityMatrix[n],
+   PiR = ArrayFlatten[{{IdentityMatrix[n]},{ConstantArray[0,{dimM-n,n}]}}]
+  ];
 
   (* B = I - aprime^\dagger aprime
      C = I - aprime aprime^\dagger
      Then sqrtB, sqrtC for the block-encoding formula.
   *)
-  matB = IdentityMatrix[M] - (ConjugateTranspose[aprime] . aprime);
-  matC = IdentityMatrix[M] - (aprime . ConjugateTranspose[aprime]);
+  matB = IdentityMatrix[m] - (aprime . ConjugateTranspose[aprime]);
+  matC = IdentityMatrix[n] - (ConjugateTranspose[aprime] . aprime);
 
   {eigsB, vecsB} = Eigensystem[matB];
   {eigsC, vecsC} = Eigensystem[matC];
 
-  sqrtB = Transpose[vecsB] . DiagonalMatrix[Sqrt[Clamp[#,0,Infinity]] & /@ eigsB] . Inverse[Transpose[vecsB]];
-  sqrtC = Transpose[vecsC] . DiagonalMatrix[Sqrt[Clamp[#,0,Infinity]] & /@ eigsC] . Inverse[Transpose[vecsC]];
+  sqrtB = Transpose[vecsB] . DiagonalMatrix[Sqrt /@ eigsB] . Inverse[Transpose[vecsB]];
+  sqrtC = Transpose[vecsC] . DiagonalMatrix[Sqrt /@ eigsC] . Inverse[Transpose[vecsC]];
 
   (* Full block-encoding matrix U (2^m x 2^m) *)
   u = ArrayFlatten[{
@@ -171,19 +171,21 @@ CreateBlockEncoding[A_] := Module[
 -------------------------------------------------------------------------- *)
 ClearAll[HermitianiseBlockEncoding];
 HermitianiseBlockEncoding[blockEnc_List] := Module[
-  {u, PiL, PiR, alpha, M, Ubar, PiBar},
+  {u, PiL, PiR, alpha, mDim, Ubar, PiBar, lDim, rDim},
   {u, PiL, PiR, alpha} = blockEnc;
 
-  M = Dimensions[u][[1]]; (* U is MxM *)
+  mDim = Max[Dimensions[u]]; (* U is MxM *)
   (* Construct the Hermitianised operator: 
        \bar U = (|0><0| \otimes U) + (|1><1| \otimes U^\dagger) times X on the extra qubit 
      or simpler approach: 
        \bar U = [[0, U],[U^\dagger, 0]] 
      but must embed in dimension 2M x 2M.
   *)
+  {aDim, lDim} = Dimensions[PiL];
+  {aDim, rDim} = Dimensions[PiR];
   Ubar = ArrayFlatten[{
-    { ConstantArray[0,{M,M}],       u             },
-    { ConjugateTranspose[u], ConstantArray[0,{M,M}]}
+    { ConstantArray[0,{mDim,mDim}],       u             },
+    { ConjugateTranspose[u], ConstantArray[0,{mDim,mDim}]}
   }];
 
   (* PiBar = diag(PiL, PiR) in block form => dimension 2M x 2m ?? 
@@ -191,8 +193,8 @@ HermitianiseBlockEncoding[blockEnc_List] := Module[
         PiBar = [[PiL, 0],[0, PiR]]
   *)
   PiBar = ArrayFlatten[{
-    {PiL, ConstantArray[0,{M,M}]},
-    {ConstantArray[0,{M,M}], PiR}
+    {PiL, ConstantArray[0,{mDim,rDim}]},
+    {ConstantArray[0,{mDim, lDim}], PiR}
   }];
 
   Return[{Ubar, PiBar, alpha}];
@@ -219,13 +221,13 @@ singleQubitRGate[theta_, phi_] := Module[{c, s, eiphi, mat},
 
 
 (* --------------------------------------------------------------------------
-   5) ReflectionMatrix[Pi, ancQ, negControl->True/False]
+   5) QSVTReflectionMatrix[Pi, ancQ, negControl->True/False]
       Build reflection operator  R = I - 2 Pi Pi^\dagger  (possibly with global minus).
       We typically anti-control on ancQ=|0> => 'C[ancQ,"neg"]'.
 -------------------------------------------------------------------------- *)
 
 
-ReflectionMatrix[piR_, ancQ_Integer, OptionsPattern[]] := Module[
+QSVTReflectionMatrix[piR_, ancQ_Integer, OptionsPattern[]] := Module[
   {applyMinus, controlKet0, piPi, dim, Rdata, ctrlSpec},
   applyMinus = OptionValue["ApplyGlobalMinus"];
   controlKet0 = OptionValue["ControlOnKet0"];
@@ -322,7 +324,7 @@ MakeGQSVTCircuit[A_, qspAngles_, OptionsPattern[]] := Module[
   ];
 
   (*** 5) Build reflection & controlled gates ***)
-  reflectionGate = ReflectionMatrix[
+  reflectionGate = QSVTReflectionMatrix[
     Pih,
     ancQ,
     "ApplyGlobalMinus"->applyMinus, 
