@@ -1,0 +1,19 @@
+[project]
+name = "pyqsvt"
+version = "0.1.0"
+description = "Generalised Quantum Singular Value Transformation"
+authors = [
+    {name = "Erich Essmann",email = "e.essmann@epcc.ed.ac.uk"}
+]
+license = {text = "MIT"}
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "qiskit-aer>=0.16.0",
+    "qiskit[visualisation]>=1.3.2",
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

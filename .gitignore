@@ -4,6 +4,8 @@ out/
 out/coverage/*
 cmake-build-*/
 conan-cache/
+**/.DS_Store
+**/.venv
 
 # User spesific settings
 CMakeUserPresets.json
@@ -11,6 +13,7 @@ CMakeUserPresets.json
 # IDE files
 .vs/
 .idea/
+**/.idea
 .vscode/
 !.vscode/settings.json
 !.vscode/tasks.json
