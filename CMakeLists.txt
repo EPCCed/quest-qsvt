@@ -1,23 +1,15 @@
 cmake_minimum_required(VERSION 3.25...3.30)
 
-# This template attempts to be "fetch_content"-able
-# so that it works well with tools like CPM or other
-# manual dependency management
-
 # Only set the cxx_standard if it is not set by someone else
 if(NOT DEFINED CMAKE_CXX_STANDARD)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
 endif()
-
-# strongly encouraged to enable this globally to avoid conflicts between
-# -Wpedantic being enabled and -std=c++20 and -std=gnu++20 for example
-# when compiling with PCH enabled
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Set the project name and language
 project(
     rr_qsvt
-    VERSION 0.0.1
+    VERSION 0.0.1.0
     DESCRIPTION ""
     HOMEPAGE_URL "%%myurl%%"
     LANGUAGES CXX C
@@ -29,6 +21,7 @@ include(ProjectOptions.cmake)
 rr_qsvt_setup_options()
 rr_qsvt_global_options()
 rr_qsvt_local_options()
+rr_qsvt_find_dependencies()
 
 # don't know if this should be set globally from here or not...
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
@@ -66,7 +59,7 @@ endif()
 include(cmake/PackageProject.cmake)
 
 rr_qsvt_package_project(
-  TARGETS sample_library
+  TARGETS sample_library qsvt
   rr_qsvt_options
   rr_qsvt_warnings
 )

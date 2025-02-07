@@ -2,7 +2,7 @@
     "version": 3,
     "cmakeMinimumRequired": {
         "major": 3,
-        "minor": 29,
+        "minor": 30,
         "patch": 0
     },
     "configurePresets": [
@@ -13,6 +13,14 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/out/build/${presetName}",
             "installDir": "${sourceDir}/out/install/${presetName}"
+        },
+        {
+            "name": "vcpkg-common",
+            "description": "General settings for using vcpkg",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+            }
         },
         {
             "name": "conf-unixlike-common",
@@ -37,7 +45,7 @@
             "name": "unix-gcc-debug",
             "displayName": "gcc Debug",
             "description": "Target Unix-like OS with the gcc compiler, debug build type",
-            "inherits": "conf-unixlike-common",
+            "inherits": ["conf-unixlike-common", "vcpkg-common"],
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++",
@@ -48,7 +56,7 @@
             "name": "unix-gcc-release",
             "displayName": "gcc Release",
             "description": "Target Unix-like OS with the gcc compiler, release build type",
-            "inherits": "conf-unixlike-common",
+            "inherits": ["conf-unixlike-common", "vcpkg-common"],
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_CXX_COMPILER": "g++",
@@ -59,7 +67,7 @@
             "name": "unix-clang-debug",
             "displayName": "clang Debug",
             "description": "Target Unix-like OS with the clang compiler, debug build type",
-            "inherits": "conf-unixlike-common",
+            "inherits": ["conf-unixlike-common", "vcpkg-common"],
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
@@ -70,7 +78,7 @@
             "name": "unix-clang-release",
             "displayName": "clang Release",
             "description": "Target Unix-like OS with the clang compiler, release build type",
-            "inherits": "conf-unixlike-common",
+            "inherits": ["conf-unixlike-common", "vcpkg-common"],
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",

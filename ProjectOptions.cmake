@@ -184,3 +184,12 @@ macro(rr_qsvt_local_options)
         endif()
     endif()
 endmacro()
+
+macro(rr_qsvt_find_dependencies)
+    find_package(fmt CONFIG REQUIRED)
+    find_package(spdlog CONFIG REQUIRED)
+
+    # Numeric Dependencies
+    find_package(Eigen3 CONFIG REQUIRED)
+    find_package(spectra CONFIG REQUIRED)
+endmacro()

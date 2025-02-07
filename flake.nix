@@ -23,17 +23,15 @@
         spdlog
         catch2_3
         eigen
+        spectra
       ];
       nativeBuildInputs = with pkgs; [
-        llvmPackages_19.clangUseLLVM
-        llvmPackages_19.clang-tools
-        llvmPackages_19.openmp
         cmake
         ninja
         cppcheck
         doxygen
       ];
-      rr-qsvt = pkgs.stdenv.mkDerivation {
+      rr-qsvt = pkgs.llvmPackages.stdenv.mkDerivation {
         inherit buildInputs nativeBuildInputs pname version src;
       };
 
