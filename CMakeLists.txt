@@ -26,7 +26,18 @@ rr_qsvt_find_dependencies()
 # don't know if this should be set globally from here or not...
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-set(GIT_SHA "Unknown" CACHE STRING "SHA this build was generated from")
+find_package(Git)
+if(Git_FOUND)
+    message("Git found: ${GIT_EXECUTABLE}")
+    execute_process(
+            COMMAND ${GIT_EXECUTABLE} log -1 --format=%H
+            WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
+            OUTPUT_VARIABLE GIT_SHA
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+else()
+    set(GIT_SHA "Unknown" CACHE STRING "SHA this build was generated from")
+endif()
 string(SUBSTRING "${GIT_SHA}" 0 8 GIT_SHORT_SHA)
 
 target_compile_features(rr_qsvt_options INTERFACE cxx_std_${CMAKE_CXX_STANDARD})
@@ -59,7 +70,7 @@ endif()
 include(cmake/PackageProject.cmake)
 
 rr_qsvt_package_project(
-  TARGETS sample_library qsvt
+  TARGETS qsvt
   rr_qsvt_options
   rr_qsvt_warnings
 )

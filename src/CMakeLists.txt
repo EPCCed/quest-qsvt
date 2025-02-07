@@ -1,5 +1,4 @@
-add_subdirectory(sample_library)
-
+add_subdirectory(qsp_tools)
 
 # ---------------------------------------------------------- #
 
@@ -11,4 +10,4 @@ target_sources(
 )
 
 target_link_libraries(qsvt PRIVATE rr_qsvt::rr_qsvt_options rr_qsvt::rr_qsvt_warnings)
-target_link_libraries(qsvt PRIVATE spdlog::spdlog)
+target_link_libraries(qsvt PRIVATE qsp_tools)
