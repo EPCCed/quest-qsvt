@@ -7,6 +7,6 @@ module;
 export module qsp_tools;
 
 export namespace qsp_tools {
-  // Declaration of the API.
-  void say_hello();
-}
+// Declaration of the API.
+void say_hello();
+}  // namespace qsp_tools
