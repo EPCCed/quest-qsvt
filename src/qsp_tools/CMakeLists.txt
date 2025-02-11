@@ -6,10 +6,10 @@ target_link_libraries(qsp_tools PRIVATE fmt::fmt)
 target_link_libraries(qsp_tools PRIVATE spdlog::spdlog)
 target_link_libraries(qsp_tools PRIVATE Eigen3::Eigen)
 
+target_link_libraries(qsp_tools PRIVATE utilities)
+
 target_sources(qsp_tools
         PUBLIC
-            FILE_SET cxx_modules TYPE CXX_MODULES
+            FILE_SET rr_qsvt_module TYPE CXX_MODULES
             FILES qsp_tools.ixx
-        PRIVATE
-            qsp_tools.cpp
 )

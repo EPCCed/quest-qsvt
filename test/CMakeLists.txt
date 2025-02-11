@@ -36,7 +36,7 @@ target_link_libraries(
     PRIVATE
         rr_qsvt::rr_qsvt_warnings
         rr_qsvt::rr_qsvt_options
-        rr_qsvt::sample_library
+        rr_qsvt::qsp_tools
         Catch2::Catch2WithMain
 )
 

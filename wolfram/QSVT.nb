@@ -10,10 +10,10 @@
 NotebookFileLineBreakTest
 NotebookFileLineBreakTest
 NotebookDataPosition[       154,          7]
-NotebookDataLength[    172003,       4652]
-NotebookOptionsPosition[    168087,       4580]
-NotebookOutlinePosition[    168529,       4597]
-CellTagsIndexPosition[    168486,       4594]
+NotebookDataLength[     96279,       2649]
+NotebookOptionsPosition[     91275,       2556]
+NotebookOutlinePosition[     91717,       2573]
+CellTagsIndexPosition[     91674,       2570]
 WindowFrame->Normal*)
 
 (* Beginning of Notebook Content *)
@@ -41,7 +41,7 @@ summing or exponentiation), though did affect the downstream function \
 CalcPauliExpressionMatrix[]. Please check any previous calculations which \
 passed products of Pauli-strings to SimplifyPaulis[] and \
 CalcPauliExpressionMatrix[]. We sincerely apologise for any arising issues! \
-Silence this warning using Quiet[].\"", 2, 1, 1, 29754949198356350344, 
+Silence this warning using Quiet[].\"", 2, 1, 1, 29759011315268743083, 
    "Local", "QuEST`Private`QuESTlink"},
   "MessageTemplate2",
   BaseStyle->"MSG"]], "Message",
@@ -51,10 +51,11 @@ Silence this warning using Quiet[].\"", 2, 1, 1, 29754949198356350344,
    3.941886817064447*^9, 3.941886870208057*^9, {3.941886917796969*^9, 
    3.941886974927574*^9}, 3.9421398925608797`*^9, 3.942231822377679*^9, 
    3.942233098976733*^9, {3.942233179262587*^9, 3.9422332335553007`*^9}, 
-   3.945927076275854*^9, 3.947653081059046*^9, 3.947653351652279*^9},
+   3.945927076275854*^9, 3.947653081059046*^9, 3.947653351652279*^9, 
+   3.9482727157082*^9, 3.948272967576289*^9, 3.948273174472024*^9},
  CellLabel->
   "During evaluation of \
-In[1]:=",ExpressionUUID->"c0be8196-c5d3-400d-9bca-c255f442f82f"]
+In[1]:=",ExpressionUUID->"69484199-8bfe-4659-8538-4e9cfb27b0c4"]
 }, Open  ]],
 
 Cell[CellGroupData[{
@@ -312,7 +313,7 @@ GzMvKcH1o4cXABG3d/Y=
        Dynamic[Typeset`open$$], ImageSize -> Automatic]},
      "SummaryPanel"],
     DynamicModuleValues:>{}], "]"}],
-  LinkObject["'/Users/erich/Development/QuESTlink/quest_link'", 1030, 15],
+  LinkObject["'/Users/erich/Development/QuESTlink/quest_link'", 328, 8],
   Editable->False,
   SelectWithContents->True,
   Selectable->False]], "Output",
@@ -323,8 +324,9 @@ GzMvKcH1o4cXABG3d/Y=
    3.941886918125353*^9, 3.941886975054349*^9}, 3.9421398929442787`*^9, 
    3.942231823808728*^9, 3.9422330994053288`*^9, {3.9422331793828983`*^9, 
    3.9422332336758537`*^9}, 3.945927079822858*^9, 3.947653083814548*^9, 
-   3.9476533542696342`*^9},
- CellLabel->"Out[2]=",ExpressionUUID->"66cef71b-c1ea-4004-bd2a-05e888ac0ef6"]
+   3.9476533542696342`*^9, 3.94827271744648*^9, 3.9482729676880217`*^9, 
+   3.948273174695394*^9},
+ CellLabel->"Out[2]=",ExpressionUUID->"c9b763b2-de0a-4c51-a134-d8269cb86901"]
 }, Open  ]],
 
 Cell[BoxData[
@@ -337,7 +339,7 @@ Cell[BoxData[
      "}"}], "]"}]}], "]"}]], "Input",
  CellChangeTimes->{{3.9476531365559998`*^9, 3.9476531376449347`*^9}, {
   3.9476534163199253`*^9, 3.947653427151783*^9}},
- CellLabel->"In[4]:=",ExpressionUUID->"5dcaad13-be9e-49f3-927d-78eabe6e4349"],
+ CellLabel->"In[3]:=",ExpressionUUID->"5dcaad13-be9e-49f3-927d-78eabe6e4349"],
 
 Cell[CellGroupData[{
 
@@ -354,6 +356,8 @@ Cell[TextData[{
  CellChangeTimes->{{3.941538179962244*^9, 3.941538228121221*^9}, 
    3.942745584399857*^9},ExpressionUUID->"0426a327-eb3d-4747-9df1-\
 8bc07e44cf33"],
+
+Cell[CellGroupData[{
 
 Cell[BoxData[
  RowBox[{"(*", 
@@ -377,7 +381,28 @@ VnRwNskJgzAI7wtF5PvKuJHLKAtumaDHUD4MG0sqSZEqaxLGn4nIcGymBY6c
 C8g8zt4i7HUGyNrX8B+8E2aHoZq3cFvA6Ht3kjntpUOFjOkDUnK00z4ND/UO
 8rlbZYUjnBaypmFmCQ70PJEn0z9OGFedugPrL7n7UNwfRXIV64cwZk3sod4v
 PYVuk4Psij64gEdFHnJUaAtAr3mb/Ae6FAsP
-  "],ExpressionUUID->"f12b61e5-8be5-430e-856d-7d3fe5f29a2d"],
+  "],
+ CellLabel->"In[4]:=",ExpressionUUID->"f12b61e5-8be5-430e-856d-7d3fe5f29a2d"],
+
+Cell[BoxData[
+ TemplateBox[{
+  "Syntax", "tsntxi", 
+   "\"\\\"\\!\\(\\*RowBox[{\\\"(*\\\", RowBox[{RowBox[{\\\"A\\\", \\\"=\\\", \
+RowBox[{RowBox[{\\\"ResourceFunction\\\", \\\"[\\\", \\\"\\\\\\\"RandomMatrix\
+\\\\\\\"\\\", \\\"]\\\"}], \\\"[\\\", RowBox[{\\\"Integer\\\", \\\",\\\", \
+RowBox[{\\\"{\\\", RowBox[{RowBox[{\\\"-\\\", \\\"1\\\"}], \\\",\\\", \\\"1\\\
+\"}], \\\"}\\\"}], \\\",\\\", RowBox[{\\\"{\\\", RowBox[{\\\"5\\\", \
+\\\",\\\", \\\"5\\\"}], \\\"}\\\"}]}], \\\"]\\\"}]}], \\\";\\\"}]}]\\)\\\" is \
+incomplete; more input is \
+needed.\\!\\(\\*RowBox[{\\\"\\\\\\\"\\\\\\\"\\\"}]\\)\"", 2, 57, 6, 
+   29759008189166256596, "Local"},
+  "MessageTemplate",
+  BaseStyle->"MSG"]], "Message",
+ CellChangeTimes->{3.948273023519046*^9},
+ CellLabel->
+  "During evaluation of \
+In[57]:=",ExpressionUUID->"86fb47bc-7412-4142-9676-243e3aa897ed"]
+}, Open  ]],
 
 Cell[CellGroupData[{
 
@@ -390,78 +415,106 @@ Cell[BoxData[
       RowBox[{
        RowBox[{"IdentityMatrix", "[", "5", "]"}], ",", 
        RowBox[{"ConstantArray", "[", 
-        RowBox[{"1", ",", 
+        RowBox[{
+         RowBox[{"-", "\[ImaginaryI]"}], ",", 
          RowBox[{"{", 
           RowBox[{"5", ",", "5"}], "}"}]}], "]"}]}], "}"}], ",", 
      RowBox[{"{", 
       RowBox[{
        RowBox[{"ConstantArray", "[", 
-        RowBox[{"1", ",", 
+        RowBox[{"\[ImaginaryI]", ",", 
          RowBox[{"{", 
           RowBox[{"5", ",", "5"}], "}"}]}], "]"}], ",", 
        RowBox[{"IdentityMatrix", "[", "5", "]"}]}], "}"}]}], "}"}], 
    "]"}]}]], "Input",
  CellChangeTimes->{{3.942233846741053*^9, 3.942233857647202*^9}, {
-  3.942233938797418*^9, 3.9422339917713957`*^9}, {3.9422340865716963`*^9, 
-  3.942234103187392*^9}},
- CellLabel->"In[5]:=",ExpressionUUID->"c41de926-a817-4752-afa9-0f151084e804"],
+   3.942233938797418*^9, 3.9422339917713957`*^9}, {3.9422340865716963`*^9, 
+   3.942234103187392*^9}, {3.948272778375296*^9, 3.948272812226231*^9}, {
+   3.948272958206979*^9, 3.948272962977541*^9}, 3.94827301616186*^9, {
+   3.9482731942050467`*^9, 3.9482732047940474`*^9}, {3.948273313919834*^9, 
+   3.9482733155970907`*^9}},
+ CellLabel->"In[41]:=",ExpressionUUID->"c41de926-a817-4752-afa9-0f151084e804"],
 
 Cell[BoxData[
  RowBox[{"{", 
   RowBox[{
    RowBox[{"{", 
-    RowBox[{
-    "1", ",", "0", ",", "0", ",", "0", ",", "0", ",", "1", ",", "1", ",", "1",
-      ",", "1", ",", "1"}], "}"}], ",", 
+    RowBox[{"1", ",", "0", ",", "0", ",", "0", ",", "0", ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}]}], "}"}], ",", 
+   RowBox[{"{", 
+    RowBox[{"0", ",", "1", ",", "0", ",", "0", ",", "0", ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}]}], "}"}], ",", 
+   RowBox[{"{", 
+    RowBox[{"0", ",", "0", ",", "1", ",", "0", ",", "0", ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}]}], "}"}], ",", 
+   RowBox[{"{", 
+    RowBox[{"0", ",", "0", ",", "0", ",", "1", ",", "0", ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}]}], "}"}], ",", 
+   RowBox[{"{", 
+    RowBox[{"0", ",", "0", ",", "0", ",", "0", ",", "1", ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}], ",", 
+     RowBox[{"-", "\[ImaginaryI]"}]}], "}"}], ",", 
    RowBox[{"{", 
     RowBox[{
-    "0", ",", "1", ",", "0", ",", "0", ",", "0", ",", "1", ",", "1", ",", "1",
-      ",", "1", ",", "1"}], "}"}], ",", 
+    "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", 
+     "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "1", ",", "0", ",", "0", ",",
+      "0", ",", "0"}], "}"}], ",", 
    RowBox[{"{", 
     RowBox[{
-    "0", ",", "0", ",", "1", ",", "0", ",", "0", ",", "1", ",", "1", ",", "1",
-      ",", "1", ",", "1"}], "}"}], ",", 
+    "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", 
+     "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "0", ",", "1", ",", "0", ",",
+      "0", ",", "0"}], "}"}], ",", 
    RowBox[{"{", 
     RowBox[{
-    "0", ",", "0", ",", "0", ",", "1", ",", "0", ",", "1", ",", "1", ",", "1",
-      ",", "1", ",", "1"}], "}"}], ",", 
+    "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", 
+     "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "0", ",", "0", ",", "1", ",",
+      "0", ",", "0"}], "}"}], ",", 
    RowBox[{"{", 
     RowBox[{
-    "0", ",", "0", ",", "0", ",", "0", ",", "1", ",", "1", ",", "1", ",", "1",
-      ",", "1", ",", "1"}], "}"}], ",", 
+    "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", 
+     "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "0", ",", "0", ",", "0", ",",
+      "1", ",", "0"}], "}"}], ",", 
    RowBox[{"{", 
     RowBox[{
-    "1", ",", "1", ",", "1", ",", "1", ",", "1", ",", "1", ",", "0", ",", "0",
-      ",", "0", ",", "0"}], "}"}], ",", 
-   RowBox[{"{", 
-    RowBox[{
-    "1", ",", "1", ",", "1", ",", "1", ",", "1", ",", "0", ",", "1", ",", "0",
-      ",", "0", ",", "0"}], "}"}], ",", 
-   RowBox[{"{", 
-    RowBox[{
-    "1", ",", "1", ",", "1", ",", "1", ",", "1", ",", "0", ",", "0", ",", "1",
-      ",", "0", ",", "0"}], "}"}], ",", 
-   RowBox[{"{", 
-    RowBox[{
-    "1", ",", "1", ",", "1", ",", "1", ",", "1", ",", "0", ",", "0", ",", "0",
-      ",", "1", ",", "0"}], "}"}], ",", 
-   RowBox[{"{", 
-    RowBox[{
-    "1", ",", "1", ",", "1", ",", "1", ",", "1", ",", "0", ",", "0", ",", "0",
-      ",", "0", ",", "1"}], "}"}]}], "}"}]], "Output",
+    "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", 
+     "\[ImaginaryI]", ",", "\[ImaginaryI]", ",", "0", ",", "0", ",", "0", ",",
+      "0", ",", "1"}], "}"}]}], "}"}]], "Output",
  CellChangeTimes->{
   3.9422338596313467`*^9, {3.9422339921697206`*^9, 3.942234006968927*^9}, 
-   3.942234103825283*^9, 3.945927083788858*^9, 3.9476535590804*^9},
- CellLabel->"Out[5]=",ExpressionUUID->"d5c849db-b58e-4988-ad8c-c8adb5bfe022"]
+   3.942234103825283*^9, 3.945927083788858*^9, 3.9476535590804*^9, 
+   3.948272722912348*^9, 3.9482728144851923`*^9, 3.948273018477295*^9, 
+   3.94827317474081*^9, 3.948273207589994*^9, 3.948273318305341*^9},
+ CellLabel->"Out[41]=",ExpressionUUID->"35a0d0f8-3d85-407c-8893-1ebd05a8ad2f"]
 }, Open  ]],
 
 Cell[CellGroupData[{
 
 Cell[BoxData[
- RowBox[{"MatrixPlot", "[", "A", "]"}]], "Input",
- CellChangeTimes->{{3.941875971898984*^9, 3.941875975076223*^9}},
+ RowBox[{"MatrixPlot", "[", 
+  RowBox[{"Abs", "[", "A", "]"}], "]"}]], "Input",
+ CellChangeTimes->{{3.941875971898984*^9, 3.941875975076223*^9}, {
+  3.948273214896624*^9, 3.948273225752285*^9}},
  NumberMarks->False,
- CellLabel->"In[6]:=",ExpressionUUID->"3d5d3096-3c9b-4f0d-bff3-2ae89f8f4dab"],
+ CellLabel->"In[42]:=",ExpressionUUID->"3d5d3096-3c9b-4f0d-bff3-2ae89f8f4dab"],
 
 Cell[BoxData[
  GraphicsBox[RasterBox[CompressedData["
@@ -550,8 +603,21 @@ v7Q2Z6D8O1DpYbCFw1Chh2t4jpYbQ8u/o+XG0PYvABRb3Oc=
    3.942233419804182*^9, 3.942233500091271*^9, 3.942233541432459*^9, 
    3.942233606604128*^9, 3.942233671549217*^9, 3.942233704427135*^9, 
    3.942233861409129*^9, 3.942233996947138*^9, 3.94223410654065*^9, 
-   3.945927086233988*^9, 3.947653563605155*^9},
- CellLabel->"Out[6]=",ExpressionUUID->"777cd5a0-9850-4c76-981c-3848f5ea39b8"]
+   3.945927086233988*^9, 3.947653563605155*^9, 3.948272725725644*^9, 
+   3.948272816915041*^9, 3.948273021164625*^9, 3.9482731748313704`*^9, {
+   3.948273209950694*^9, 3.948273226778789*^9}, 3.9482733204905033`*^9},
+ CellLabel->"Out[42]=",ExpressionUUID->"327f8222-fd81-41ed-bf34-bbf067d982a3"]
+}, Open  ]],
+
+Cell[CellGroupData[{
+
+Cell[BoxData["\[AliasDelimiter]"], "Input",
+ CellChangeTimes->{3.948273031875489*^9},
+ CellLabel->"In[6]:=",ExpressionUUID->"d939cd5e-1b47-44ba-be76-2d26977cb4ab"],
+
+Cell[BoxData["\[AliasDelimiter]"], "Output",
+ CellChangeTimes->{3.948273174836566*^9},
+ CellLabel->"Out[6]=",ExpressionUUID->"9adf299f-ac74-49e0-9523-a9ae670bd55c"]
 }, Open  ]],
 
 Cell[CellGroupData[{
@@ -588,40 +654,7 @@ Cell[BoxData[
  CellChangeTimes->{{3.9415384384188147`*^9, 3.941538459014284*^9}, {
    3.9416113857184277`*^9, 3.941611396144347*^9}, {3.9418666330495358`*^9, 
    3.941866638283022*^9}, 3.947653519608563*^9},
- CellLabel->"In[5]:=",ExpressionUUID->"ef453199-5413-4c20-a5bd-aa84642abf3e"],
-
-Cell[BoxData["6"], "Output",
- CellGroupingRules->{"GroupTogetherGrouping", 10000.},
- CellChangeTimes->{{3.941538460198196*^9, 3.941538479033499*^9}, 
-   3.941542031841564*^9, 3.941542131534993*^9, 3.941611396805358*^9, 
-   3.9416182348792753`*^9, 3.941618561333913*^9, 3.9416186633806677`*^9, 
-   3.9416303234645452`*^9, 3.9418665955876493`*^9, 3.941866638734353*^9, 
-   3.941868869899457*^9, 3.941869193175178*^9, 3.941869244220789*^9, 
-   3.941870026592103*^9, 3.941870266525198*^9, 3.941875857950418*^9, 
-   3.9418759828182364`*^9, 3.941876383164901*^9, 3.941876480851302*^9, 
-   3.941876538586906*^9, {3.941876573975135*^9, 3.941876584126503*^9}, {
-   3.941876626115944*^9, 3.9418766430831537`*^9}, 3.941876898012615*^9, {
-   3.941877026077914*^9, 3.941877041599256*^9}, {3.941877135851405*^9, 
-   3.941877170072126*^9}, 3.941877205468837*^9, 3.941877284966943*^9, 
-   3.941877351923979*^9, 3.941877403546229*^9, 3.941880170272087*^9, 
-   3.9418803013839273`*^9, 3.941882681743832*^9, 3.941882751403088*^9, 
-   3.9418828593488293`*^9, 3.941882923660387*^9, 3.941882973244442*^9, {
-   3.941883007910878*^9, 3.9418830397590103`*^9}, 3.941883208763546*^9, {
-   3.941883294250389*^9, 3.9418833146894617`*^9}, 3.941883645912244*^9, 
-   3.94188373818108*^9, 3.9418860555220537`*^9, 3.94188611158209*^9, 
-   3.941886478942897*^9, 3.941886636384454*^9, 3.941886760005891*^9, 
-   3.941886817376487*^9, 3.941886871425172*^9, {3.941886918421603*^9, 
-   3.941886975077504*^9}, 3.9421252692682247`*^9, 3.942125376738793*^9, 
-   3.942138568286035*^9, {3.9421388145818233`*^9, 3.94213883172847*^9}, 
-   3.942138896240078*^9, 3.942138956168372*^9, 3.942138986199108*^9, 
-   3.942139054908555*^9, 3.9421391107970953`*^9, 3.942139893894314*^9, 
-   3.94223174915723*^9, 3.942232479707458*^9, 3.942233101810403*^9, {
-   3.942233179459487*^9, 3.942233233697023*^9}, 3.942233344616467*^9, 
-   3.942233422722652*^9, 3.942233502638288*^9, 3.942233544155841*^9, 
-   3.942233610822534*^9, 3.9422336743757544`*^9, 3.94223370690578*^9, 
-   3.942233863808894*^9, {3.942234000612255*^9, 3.942234010439695*^9}, 
-   3.942234109185465*^9, 3.945927088616825*^9, 3.94765351960865*^9},
- CellLabel->"Out[5]=",ExpressionUUID->"f4834080-604f-42d6-a120-e6c8e13e7744"],
+ CellLabel->"In[7]:=",ExpressionUUID->"ef453199-5413-4c20-a5bd-aa84642abf3e"],
 
 Cell[BoxData[
  RowBox[{"(*", 
@@ -630,7 +663,7 @@ Cell[BoxData[
  CellGroupingRules->{"GroupTogetherGrouping", 10000.},
  CellChangeTimes->{{3.941611704148116*^9, 3.941611707046536*^9}, 
    3.941875996361273*^9, 3.947653519608699*^9},
- CellLabel->"In[6]:=",ExpressionUUID->"594061da-fb11-4d31-8455-94b8f35b33ca"],
+ CellLabel->"In[8]:=",ExpressionUUID->"594061da-fb11-4d31-8455-94b8f35b33ca"],
 
 Cell[BoxData[
  RowBox[{"(*", 
@@ -642,7 +675,7 @@ Cell[BoxData[
  CellGroupingRules->{"GroupTogetherGrouping", 10000.},
  CellChangeTimes->{{3.941611936049766*^9, 3.941611936053382*^9}, {
    3.9416303069628963`*^9, 3.941630308824361*^9}, 3.94765351960874*^9},
- CellLabel->"In[7]:=",ExpressionUUID->"7fe9f7b6-7a83-41ff-9c75-0ccdaa507049"],
+ CellLabel->"In[9]:=",ExpressionUUID->"7fe9f7b6-7a83-41ff-9c75-0ccdaa507049"],
 
 Cell[BoxData[
  RowBox[{"(*", 
@@ -804,7 +837,7 @@ Cell[BoxData[
    3.941869985026622*^9, 3.9418699875071697`*^9}, {3.941870394601241*^9, 
    3.941870413134321*^9}, {3.941876318392789*^9, 3.9418763200071497`*^9}, 
    3.94765351960878*^9},
- CellLabel->"In[8]:=",ExpressionUUID->"f2ffca29-4a6d-4c80-93a1-a66234a5e034"]
+ CellLabel->"In[10]:=",ExpressionUUID->"f2ffca29-4a6d-4c80-93a1-a66234a5e034"]
 }, Closed]],
 
 Cell[BoxData[
@@ -817,3488 +850,1367 @@ Cell[BoxData[
    RowBox[{"CreateBlockEncoding", "[", "A", "]"}]}], ";"}]], "Input",
  CellChangeTimes->{{3.9418688937150517`*^9, 3.941868901948605*^9}, 
    3.941870041331704*^9, {3.94187639718758*^9, 3.941876399582088*^9}},
- CellLabel->"In[7]:=",ExpressionUUID->"78f4845a-bbf5-4943-ac81-6c8322f864fc"],
+ CellLabel->"In[43]:=",ExpressionUUID->"78f4845a-bbf5-4943-ac81-6c8322f864fc"],
 
 Cell[CellGroupData[{
 
 Cell[BoxData[
  RowBox[{"u", "//", "MatrixForm"}]], "Input",
- CellLabel->"In[8]:=",ExpressionUUID->"e3ef495b-4bdd-41eb-a7d6-16f823772406"],
+ CellLabel->"In[44]:=",ExpressionUUID->"e3ef495b-4bdd-41eb-a7d6-16f823772406"],
 
 Cell[BoxData[
  TagBox[
   RowBox[{"(", "\[NoBreak]", GridBox[{
      {
       FractionBox["1", "6"], "0", "0", "0", "0", 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0"},
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]]},
      {"0", 
       FractionBox["1", "6"], "0", "0", "0", 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0"},
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]]},
      {"0", "0", 
       FractionBox["1", "6"], "0", "0", 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0"},
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]]},
      {"0", "0", "0", 
       FractionBox["1", "6"], "0", 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0"},
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]]},
      {"0", "0", "0", "0", 
       FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0"},
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]]},
      {
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0"},
-     {
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0"},
-     {
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", "0", 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", "0", "0", 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0"},
-     {
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], "0", "0", "0", 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", "0", 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0"},
-     {
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
-      FractionBox["1", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
       FractionBox["1", "6"], "0", "0", "0", "0", 
-      FractionBox["1", "6"], "0", "0", "0", "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}]},
+     {
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], "0", 
+      FractionBox["1", "6"], "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0", 
-      "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0", 
-      "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]]},
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}]},
+     {
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], "0", "0", 
+      FractionBox["1", "6"], "0", "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}]},
+     {
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], "0", "0", "0", 
+      FractionBox["1", "6"], "0", 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}]},
+     {
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], "0", "0", "0", "0", 
+      FractionBox["1", "6"], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}]},
      {
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0", 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
       RowBox[{"-", 
        FractionBox["1", "6"]}], "0", "0", "0", "0", 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0"},
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"]},
      {
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0", "0", 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], "0", 
       RowBox[{"-", 
        FractionBox["1", "6"]}], "0", "0", "0", 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0"},
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"]},
      {
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0", "0", "0", 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], "0", "0", 
       RowBox[{"-", 
        FractionBox["1", "6"]}], "0", "0", 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0"},
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"]},
      {
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], "0", "0", "0", 
       RowBox[{"-", 
        FractionBox["1", "6"]}], "0", 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0"},
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"]},
      {
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], 
+      FractionBox["\[ImaginaryI]", 
+       RowBox[{"6", " ", 
+        SqrtBox["5"]}]], "0", "0", "0", "0", 
       RowBox[{"-", 
        FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], 
-      RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0"},
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"], 
+      FractionBox["\[ImaginaryI]", "6"]},
      {
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0", 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0"},
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["1", "6"]}], "0", "0", "0", "0"},
      {
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0", 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0", "0", "0", "0"},
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], "0", 
+      RowBox[{"-", 
+       FractionBox["1", "6"]}], "0", "0", "0"},
      {
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0", 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0", "0", "0"},
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], "0", "0", 
+      RowBox[{"-", 
+       FractionBox["1", "6"]}], "0", "0"},
      {
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0", 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0", "0"},
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["1", "6"]}], "0"},
      {
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}]}], 
-      
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "-", 
-       RowBox[{
-        FractionBox["1", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], 
-      RowBox[{
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{"0", ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["1", "10"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["5", "9"], ",", "0", ",", "\[Infinity]"}], "]"}]]}], "+", 
-       RowBox[{
-        FractionBox["4", "5"], " ", 
-        SqrtBox[
-         RowBox[{"GQSVT`Private`Clamp", "[", 
-          RowBox[{
-           FractionBox["35", "36"], ",", "0", ",", "\[Infinity]"}], 
-          "]"}]]}]}], "0", "0", "0", "0", "0", "0", 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", 
+       FractionBox["\[ImaginaryI]", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       RowBox[{"-", 
+        FractionBox[
+         SqrtBox[
+          FractionBox["7", "5"]], "6"]}], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
+      RowBox[{
+       FractionBox[
+        RowBox[{"2", " ", 
+         SqrtBox[
+          FractionBox["7", "5"]]}], "3"], "+", 
+       FractionBox["1", 
+        RowBox[{"6", " ", 
+         SqrtBox["5"]}]]}], 
       RowBox[{"-", 
-       FractionBox["1", "6"]}], "0", "0", "0", "0", "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"},
-     {"0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", 
-      "0", 
-      SqrtBox[
-       RowBox[{"GQSVT`Private`Clamp", "[", 
-        RowBox[{"1", ",", "0", ",", "\[Infinity]"}], "]"}]], "0", "0", "0", 
-      "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"}
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], 
+      RowBox[{"-", 
+       FractionBox["\[ImaginaryI]", "6"]}], "0", "0", "0", "0", 
+      RowBox[{"-", 
+       FractionBox["1", "6"]}]}
     },
     GridBoxAlignment->{"Columns" -> {{Center}}, "Rows" -> {{Baseline}}},
     GridBoxSpacings->{"Columns" -> {
@@ -4325,50 +2237,57 @@ Cell[BoxData[
    3.9422335143987293`*^9, 3.942233553640542*^9, 3.9422336261014233`*^9, 
    3.94223368292384*^9, 3.94223379865458*^9, 3.942233874460786*^9, 
    3.942234018198653*^9, 3.9422341187817917`*^9, 3.9459271125106707`*^9, 
-   3.947653573143642*^9},
+   3.947653573143642*^9, 3.9482727307695704`*^9, 3.948272826502138*^9, 
+   3.94827304142146*^9, 3.948273174877695*^9, 3.9482732340355177`*^9, 
+   3.948273325821134*^9},
  CellLabel->
-  "Out[8]//MatrixForm=",ExpressionUUID->"ef7d5441-4919-4453-ba40-\
-83616e2ce6b8"]
+  "Out[44]//MatrixForm=",ExpressionUUID->"b1a5a43c-2f9e-4e8f-be85-\
+2e06ae3e3e63"]
 }, Open  ]],
 
 Cell[CellGroupData[{
 
 Cell[BoxData[
- RowBox[{"MatrixPlot", "[", "u", "]"}]], "Input",
- CellChangeTimes->{{3.9418761162898693`*^9, 3.941876128117918*^9}},
- CellLabel->"In[9]:=",ExpressionUUID->"53bbd0f5-5b65-4795-b986-ad85e3f652d1"],
+ RowBox[{"MatrixPlot", "[", 
+  RowBox[{"Abs", "[", "u", "]"}], "]"}]], "Input",
+ CellChangeTimes->{{3.9418761162898693`*^9, 3.941876128117918*^9}, {
+  3.948273240314365*^9, 3.948273260626422*^9}},
+ CellLabel->"In[45]:=",ExpressionUUID->"53bbd0f5-5b65-4795-b986-ad85e3f652d1"],
 
 Cell[BoxData[
  GraphicsBox[RasterBox[CompressedData["
-1:eJztmLFKxFAQRQP+gLD2Klj5B1Yp7a2sF6ztLbfxXxSsxMYfsNTGQhu3t/AT
-lmVWNiwKPsm+O2/mXAgnTPHycjkJIYfTy7OLna7rDlbH8tzy1cMa/FhxM+p9
-QTgm8RxmIJ7DDMRzmIF4DjMQz+GQv/kQda7ue83j/dnNy+1zP909P7l/eu3f
-J0cPj9efW5+r7kvd98/05if+t+J/W57jv0Xdd3v+x/Ac/y3qvv36H9tz/Leo
-+9b7n9Nz/Leo++b58kVvfuJ/Kcf6zsH/YaLO1X3X87x0HfwfJupc3Xc9z0vX
-x/9hos7VfdfzvPS6Of2HMAP9vw8hxHMI/0I8hxmI5zAD8RxmoD/P51d7d6fz
-t419bX+uui9f9PZ/OM//52+27n8bnuO/Rd13u/637Tn+W9R9+/c/puf4b1H3
-7cf/XJ7jv0XdN8+XL3rzE///y7G+c/A/8lzdd33PS9fB/8hzdd/1PS9dH/8j
-z9V91/e89Lr4H3mu7nvNBahfmbo=
-   "], {{0, 0}, {32, 32}}, {0, 1}],
+1:eJxTTMoPSmVmYGAQgWIQO3mC04SYN2/tHwW0SMV/fG3/KjpY5v26p/a0Fo/d
+YbNmndtb+2dS8a/961/ax/wtfvx/yT2qiTOAwQf7h1Ui69wf3oLyGRhK3r31
+CW19Y391e9iZDZbP7N+FHbywpO2iPa3FYe6hFY3L3qEev7jiEZf6oR6/pJo/
+VOKX1Hgc6vFLLXMGW/xSKx6HSvzSOr8PVPzSOh4HW/wOVL08UO2cgU5XtKIH
+W/oZqHbOUI9fapXDgy1+SY3HoR6/tG4vDVT8Uiseh0r8DlS/hl71O73bOQMV
+v4Nt/GG4ig9UeA62/uDoeB158YhL/VCPX1zxONj6g7SOx6Eev6TG41CJ3+E6
+njPSxusGql4e6HY7vduxtA7PwZZ+RsfrqBuPgy3eR8frqBuPQz1+SY3HoRK/
+w3U8Z6SN1w228YfR8TrqigMAKUWwsw==
+   "], {{0, 0}, {20, 20}}, {0, 1}],
   Frame->True,
   FrameLabel->{None, None},
-  FrameTicks->{{{{31.5, 
-       FormBox["1", TraditionalForm]}, {22.5, 
-       FormBox["10", TraditionalForm]}, {12.5, 
-       FormBox["20", TraditionalForm]}, {0.5, 
-       FormBox["32", TraditionalForm]}}, {{31.5, 
-       FormBox["1", TraditionalForm]}, {22.5, 
-       FormBox["10", TraditionalForm]}, {12.5, 
-       FormBox["20", TraditionalForm]}, {0.5, 
-       FormBox["32", TraditionalForm]}}}, {{{0.5, 
-       FormBox["1", TraditionalForm]}, {9.5, 
-       FormBox["10", TraditionalForm]}, {19.5, 
-       FormBox["20", TraditionalForm]}, {31.5, 
-       FormBox["32", TraditionalForm]}}, {{0.5, 
-       FormBox["1", TraditionalForm]}, {9.5, 
-       FormBox["10", TraditionalForm]}, {19.5, 
-       FormBox["20", TraditionalForm]}, {31.5, 
-       FormBox["32", TraditionalForm]}}}},
+  FrameTicks->{{{{19.5, 
+       FormBox["1", TraditionalForm]}, {15.5, 
+       FormBox["5", TraditionalForm]}, {10.5, 
+       FormBox["10", TraditionalForm]}, {5.5, 
+       FormBox["15", TraditionalForm]}, {0.5, 
+       FormBox["20", TraditionalForm]}}, {{19.5, 
+       FormBox["1", TraditionalForm]}, {15.5, 
+       FormBox["5", TraditionalForm]}, {10.5, 
+       FormBox["10", TraditionalForm]}, {5.5, 
+       FormBox["15", TraditionalForm]}, {0.5, 
+       FormBox["20", TraditionalForm]}}}, {{{0.5, 
+       FormBox["1", TraditionalForm]}, {4.5, 
+       FormBox["5", TraditionalForm]}, {9.5, 
+       FormBox["10", TraditionalForm]}, {14.5, 
+       FormBox["15", TraditionalForm]}, {19.5, 
+       FormBox["20", TraditionalForm]}}, {{0.5, 
+       FormBox["1", TraditionalForm]}, {4.5, 
+       FormBox["5", TraditionalForm]}, {9.5, 
+       FormBox["10", TraditionalForm]}, {14.5, 
+       FormBox["15", TraditionalForm]}, {19.5, 
+       FormBox["20", TraditionalForm]}}}},
   GridLinesStyle->Directive[
     GrayLevel[0.5, 0.4]],
   Method->{
@@ -4402,23 +2321,27 @@ z9V91/e89Lr4H3mu7nvNBahfmbo=
    3.942233517143324*^9, 3.942233559088111*^9, 3.942233628486524*^9, 
    3.9422336845555353`*^9, 3.942233822342371*^9, 3.942233880637821*^9, 
    3.942234023013019*^9, 3.942234123138137*^9, 3.945927115411498*^9, 
-   3.947653596761503*^9},
- CellLabel->"Out[9]=",ExpressionUUID->"47f0e444-0ceb-4033-b237-bb5c13a835d0"]
+   3.947653596761503*^9, 3.9482727332985497`*^9, 3.948272839029409*^9, 
+   3.948273046036765*^9, 3.948273174897605*^9, {3.948273244431081*^9, 
+   3.948273261479836*^9}, 3.9482733297588863`*^9},
+ CellLabel->"Out[45]=",ExpressionUUID->"426b17bd-61d8-437b-9b4d-0981b261bb17"]
 }, Open  ]],
 
 Cell[CellGroupData[{
 
 Cell[BoxData[
- RowBox[{"Dimensions", "[", 
-  RowBox[{"\[CapitalPi]R", ".", 
-   RowBox[{"\[CapitalPi]R", "\[ConjugateTranspose]"}]}], "]"}]], "Input",
+ RowBox[{
+  RowBox[{"{", 
+   RowBox[{"m", ",", "n"}], "}"}], "=", 
+  RowBox[{"Dimensions", "[", "A", "]"}]}]], "Input",
  CellChangeTimes->{{3.942138502021564*^9, 3.942138554534227*^9}, {
-  3.9421385962085*^9, 3.94213859902435*^9}},
- CellLabel->"In[10]:=",ExpressionUUID->"3e1aca3f-d35b-4846-83fe-9b86143fbaa9"],
+  3.9421385962085*^9, 3.94213859902435*^9}, {3.9482731247368917`*^9, 
+  3.9482731493692303`*^9}},
+ CellLabel->"In[46]:=",ExpressionUUID->"3e1aca3f-d35b-4846-83fe-9b86143fbaa9"],
 
 Cell[BoxData[
  RowBox[{"{", 
-  RowBox[{"16", ",", "16"}], "}"}]], "Output",
+  RowBox[{"10", ",", "10"}], "}"}]], "Output",
  CellChangeTimes->{{3.942138590868115*^9, 3.942138600639105*^9}, 
    3.942138856305429*^9, 3.942138911306654*^9, 3.942139002373631*^9, 
    3.9421390712934437`*^9, 3.942139131192005*^9, 3.942139893930092*^9, 
@@ -4426,8 +2349,10 @@ Cell[BoxData[
    3.942233233750408*^9}, 3.942233371853915*^9, 3.942233453391938*^9, 
    3.942233576977119*^9, 3.942233638316028*^9, 3.942233687007392*^9, 
    3.942233884435322*^9, 3.942234029268742*^9, 3.942234129765992*^9, 
-   3.945927121683784*^9, 3.9476536095303783`*^9},
- CellLabel->"Out[10]=",ExpressionUUID->"1f4d1f15-81c5-435e-b1ca-a7f917e1edcd"]
+   3.945927121683784*^9, 3.9476536095303783`*^9, 3.948272741900733*^9, 
+   3.94827284153688*^9, 3.948273048445435*^9, 3.9482731328086348`*^9, 
+   3.948273174901202*^9, 3.948273265517489*^9, 3.948273335224202*^9},
+ CellLabel->"Out[46]=",ExpressionUUID->"53497164-9d49-4572-bafe-3bf4792cb4e5"]
 }, Open  ]],
 
 Cell[BoxData[
@@ -4443,7 +2368,7 @@ Cell[BoxData[
         RowBox[{"\[CapitalPi]L", "\[ConjugateTranspose]"}]}]}]}], ")"}]}]}], 
   ";"}]], "Input",
  CellChangeTimes->{{3.942138717720244*^9, 3.942138739184415*^9}},
- CellLabel->"In[11]:=",ExpressionUUID->"f88f388f-b0ac-4205-ad18-b92802bf3f71"],
+ CellLabel->"In[47]:=",ExpressionUUID->"f88f388f-b0ac-4205-ad18-b92802bf3f71"],
 
 Cell[BoxData[
  RowBox[{
@@ -4459,7 +2384,7 @@ Cell[BoxData[
   ";"}]], "Input",
  CellChangeTimes->{{3.942138619775826*^9, 3.942138714166739*^9}, 
    3.942138747415537*^9},
- CellLabel->"In[12]:=",ExpressionUUID->"2e3ad52e-8606-42d3-a37a-fc553366f53f"],
+ CellLabel->"In[48]:=",ExpressionUUID->"2e3ad52e-8606-42d3-a37a-fc553366f53f"],
 
 Cell[BoxData[
  RowBox[{
@@ -4487,62 +2412,58 @@ Cell[BoxData[
             RowBox[{"m", "+", "n"}]}], "}"}]}], "]"}]}], "}"}]}], 
      "\[IndentingNewLine]", "}"}], "]"}]}], ";"}]], "Input",
  CellChangeTimes->{{3.94187949820436*^9, 3.9418795815466957`*^9}},
- CellLabel->"In[13]:=",ExpressionUUID->"53ded2ea-8c18-4941-921b-7d1c3252738a"],
+ CellLabel->"In[49]:=",ExpressionUUID->"53ded2ea-8c18-4941-921b-7d1c3252738a"],
 
 Cell[CellGroupData[{
 
 Cell[BoxData[
- RowBox[{"MatrixPlot", "[", "uh", "]"}]], "Input",
- CellChangeTimes->{{3.941879585482862*^9, 3.941879591921611*^9}},
- CellLabel->"In[14]:=",ExpressionUUID->"c2e7d421-b711-4304-9b8d-eff26a7e4241"],
+ RowBox[{"MatrixPlot", "[", 
+  RowBox[{"Abs", "[", "uh", "]"}], "]"}]], "Input",
+ CellChangeTimes->{{3.941879585482862*^9, 3.941879591921611*^9}, {
+  3.9482732801636553`*^9, 3.948273283131036*^9}},
+ CellLabel->"In[50]:=",ExpressionUUID->"c2e7d421-b711-4304-9b8d-eff26a7e4241"],
 
 Cell[BoxData[
  GraphicsBox[RasterBox[CompressedData["
-1:eJzt27FKnF0UhWEhNyBoLwEr78DqS2efynogdXpLG+9FwUpsvAFLbSy0yfQW
-cwlh+IQ5BDNwZM5e65z9bvhZ4UHGZP9nL9Pk++L3z1/f9vb2fnz8t/71PKuJ
-jMg/H/nvqH9f2fN//19wPIOr72+0ZM99pds94nikq++v12SfY6TbPeJ4pKvv
-zz3Z29jpdo84Hunq+3NJ9pMz3e4RxyNdfX8u967+fZGadLtHHMfbubpvNnly
-dHn9fPM0LfbPT+8eX6a3g+P7h6v35q76c6n3/Xm6vU8cx9u5um/G6f++ep7+
-x3Fc3Tf99f8YPU//4ziu7hvf/h+75+l/HMfVfaPv/5w9T//jOK7uG36+eKXb
-+8RxvJ2r+yau52u/nv4vB8fx8VzdN3E9X/s59H85OI6P5+q+iev52s+n/8vB
-cXw8V/dNXM/Xfl/6vxwcz+Dq+yPJiHS7Oxx3cPVdkuQus/adu90jjke6+l5J
-8iu5q/fsdo84HunqOybJbdn63brdI45Huvq+SXI9qvfpdo84Hunquydzpds7
-dLtHHI/01bS8OLw9W75O0d46Vd+3Lt3eQ7a/b7jtB8cjvf/+76Pn6Z951PvO
-vn8cL6ef/u+75+mfedT7zr5/HC/Hr//H7Hn6Zx71vrPvH8fL0fV/rp6nf+ZR
-7zv7/nG8nPZ3xs+Xben2Hvp/b3Xpth8cj/T2PV/79fT/yK7ed/b943g57Xu+
-9nPo/5Fdve/s+8fxctr3fO3n0/8ju3rf2feP4+X4/fss+n9kV+87+/5xHMfx
-edQ/f7Ik+/dMt3vE8UhX399oyZ77Srd7xPFIV99fr8k+x0i3e8TxSFffn3uy
-t7HT7R5xPNLV9+eS7Cdnut0jjke6+v5c7l39+yI16XaPOI63c3XfbPLk6PL6
-+eZpWuyfn949vkxvB8f3D1fvzV3151Lv+/N0e584jrdzdd+M0/999Tz9j+O4
-um/66/8xep7+x3Fc3Te+/T92z9P/OI6r+0bf/zl7nv7HcVzdN/x88Uq394nj
-eDtX901cz9d+Pf1fDo7j47m6b+J6vvZz6P9ycBwfz9V9E9fztZ9P/5eD4/h4
-ru6buJ6v/b70fzk4nsHV90eSEel2dzju4Oq7JMldZu07d7tHHI909b2S5Fdy
-V+/Z7R5xPNLVd0yS27L1u3W7RxyPdPV9k+R6VO/T7R5xPNLVd0/mSrd36HaP
-OB7pq2l5cXh7tnydor11qr5vXbq9h2x/33DbD45Hev/930fP0z/zqPedff84
-Xk4//d93z9M/86j3nX3/OF6OX/+P2fP0zzzqfWffP46Xo+v/XD1P/8yj3nf2
-/eN4Oe3vjJ8v29LtPfT/3urSbT84Hunte7726+n/kV297+z7x/Fy2vd87efQ
-/yO7et/Z94/j5bTv+drPp/9HdvW+s+8fx8vx+/dZ9P/Irt73Jv8Cx6YqWg==
-
-   "], {{0, 0}, {64, 64}}, {0, 1}],
+1:eJztnL9KHFEUhwfyCqkkTbq8giBcSJE0gYjiNm4QDKlTxCqNjVr7EFvKYmfa
+9BaxsEkR0JCFZP+oDyCKzp4moMy6c+acM/cbkE/H2dl74Xyzs3d+nJebn1c+
+PSuK4tX05+73j/uv97ujcTpf3lnYuBqmf+urLy76f5L2/g/flg76b8ZpsLAx
+fL/9N3Wvv/y+6f2qbX9xv12ms6/P+2/Pfk7/Loqtyfjd2u4onR51jg8XB2nS
++f6jt3eStPfLeLRo9b7QltH9lXn87+lDx0f3F09hRH9lvFU9je4vnsKI/sq4
+5vU0ir94CiP6K++v5ak3f/EUatBqHcn6uqFFrg8wor9yvqqfp9H9res+GX9h
+k/7K6+a9743ir/Z6FP5CDX/l/1rfT735a/XcB39hHWx6HcnKX2/5CvyF1FX1
+eXl7Xqa9/mBdX1CX0f2d9fzR/ZV5VL1fsq4vqMso/tZ1nij+ynjn/V5jXV9Q
+l9781f689uavjEtr/cG6vqAuc8sbWK97N71OaF1fMDa9XR/Im0FY3dNZj4/i
+r8wjl7wZbAej55HIm8Ec2NY8Enkz2CZ6y1c0tT6WS97Mur4ghE+nt+dl9Dd7
+GsnH5sno/so86G/mo55gs4zir4yX/mY+6gb6oDd/ZVz0N/NRH9A3rdfN6G/m
+ow5gTJI3q5dcH2BEf+V8ueTNouQJresL6pK82eOMnie0ri+oS/JmJduaJ7Su
+L9gMc8mbectX4C+krqrPy9vzMvqbwZz9pb9ZudGfIU9G8Zf+ZuVGfxXo2V/6
+m5Ub/ZGgZ3/pb1Zu9DeDnunt+kDeDMLqns56fBR/ZR655M1gOxg9j0TeDObA
+tuaRyJvBNtFbvoL+ZvXuvwXXunkK
+   "], {{0, 0}, {40, 40}}, {0, 1}],
   Frame->True,
   FrameLabel->{None, None},
-  FrameTicks->{{{{63.5, 
-       FormBox["1", TraditionalForm]}, {44.5, 
-       FormBox["20", TraditionalForm]}, {24.5, 
-       FormBox["40", TraditionalForm]}, {0.5, 
-       FormBox["64", TraditionalForm]}}, {{63.5, 
-       FormBox["1", TraditionalForm]}, {44.5, 
-       FormBox["20", TraditionalForm]}, {24.5, 
-       FormBox["40", TraditionalForm]}, {0.5, 
-       FormBox["64", TraditionalForm]}}}, {{{0.5, 
-       FormBox["1", TraditionalForm]}, {19.5, 
-       FormBox["20", TraditionalForm]}, {39.5, 
-       FormBox["40", TraditionalForm]}, {63.5, 
-       FormBox["64", TraditionalForm]}}, {{0.5, 
-       FormBox["1", TraditionalForm]}, {19.5, 
-       FormBox["20", TraditionalForm]}, {39.5, 
-       FormBox["40", TraditionalForm]}, {63.5, 
-       FormBox["64", TraditionalForm]}}}},
+  FrameTicks->{{{{39.5, 
+       FormBox["1", TraditionalForm]}, {30.5, 
+       FormBox["10", TraditionalForm]}, {20.5, 
+       FormBox["20", TraditionalForm]}, {10.5, 
+       FormBox["30", TraditionalForm]}, {0.5, 
+       FormBox["40", TraditionalForm]}}, {{39.5, 
+       FormBox["1", TraditionalForm]}, {30.5, 
+       FormBox["10", TraditionalForm]}, {20.5, 
+       FormBox["20", TraditionalForm]}, {10.5, 
+       FormBox["30", TraditionalForm]}, {0.5, 
+       FormBox["40", TraditionalForm]}}}, {{{0.5, 
+       FormBox["1", TraditionalForm]}, {9.5, 
+       FormBox["10", TraditionalForm]}, {19.5, 
+       FormBox["20", TraditionalForm]}, {29.5, 
+       FormBox["30", TraditionalForm]}, {39.5, 
+       FormBox["40", TraditionalForm]}}, {{0.5, 
+       FormBox["1", TraditionalForm]}, {9.5, 
+       FormBox["10", TraditionalForm]}, {19.5, 
+       FormBox["20", TraditionalForm]}, {29.5, 
+       FormBox["30", TraditionalForm]}, {39.5, 
+       FormBox["40", TraditionalForm]}}}},
   GridLinesStyle->Directive[
     GrayLevel[0.5, 0.4]],
   Method->{
@@ -4572,8 +2493,63 @@ Xk4//d93z9M/86j3nX3/OF6OX/+P2fP0zzzqfWffP46Xo+v/XD1P/8yj3nf2
    3.942233233779914*^9}, 3.9422333816615267`*^9, 3.942233460232318*^9, 
    3.942233588108425*^9, 3.942233642933419*^9, 3.942233693288011*^9, 
    3.942233889249949*^9, 3.942234038192038*^9, 3.94223414006872*^9, 
-   3.94592713144656*^9, 3.947653624714918*^9},
- CellLabel->"Out[14]=",ExpressionUUID->"a3c6c081-ca1c-4033-8e6e-bf97ba573b87"]
+   3.94592713144656*^9, 3.947653624714918*^9, 3.9482727501598454`*^9, 
+   3.9482728485591793`*^9, 3.948272931584133*^9, 3.948273068661889*^9, 
+   3.9482731765003653`*^9, {3.948273274185814*^9, 3.948273283833448*^9}, 
+   3.948273342502638*^9},
+ CellLabel->"Out[50]=",ExpressionUUID->"e8b5c6b0-4bf9-4f46-9584-7fc8ee9e87e7"]
+}, Open  ]],
+
+Cell[CellGroupData[{
+
+Cell[BoxData[
+ RowBox[{"UnitaryMatrixQ", "[", "u", "]"}]], "Input",
+ CellChangeTimes->{{3.94827286783992*^9, 3.948272876726747*^9}},
+ CellLabel->"In[51]:=",ExpressionUUID->"71d8e6fb-bdc0-46b2-9e0b-7de67bed0834"],
+
+Cell[BoxData["True"], "Output",
+ CellChangeTimes->{{3.9482728689496098`*^9, 3.948272877139146*^9}, {
+   3.948273055610469*^9, 3.948273071517544*^9}, 3.9482731765182743`*^9, 
+   3.948273287109881*^9, 3.9482733458049088`*^9},
+ CellLabel->"Out[51]=",ExpressionUUID->"69ec53b4-d35a-49e8-935e-3fc3eb28f0e3"]
+}, Open  ]],
+
+Cell[CellGroupData[{
+
+Cell[BoxData[
+ RowBox[{"HermitianMatrixQ", "[", "u", "]"}]], "Input",
+ CellChangeTimes->{{3.948273295156136*^9, 3.94827329841798*^9}},
+ CellLabel->"In[52]:=",ExpressionUUID->"8d1372f6-f202-42cf-a8e1-ebc4c2623695"],
+
+Cell[BoxData["True"], "Output",
+ CellChangeTimes->{3.9482733001088552`*^9, 3.948273347577286*^9},
+ CellLabel->"Out[52]=",ExpressionUUID->"70b1ccd6-3aa9-4820-8a8e-3202f4226794"]
+}, Open  ]],
+
+Cell[CellGroupData[{
+
+Cell[BoxData[
+ RowBox[{"HermitianMatrixQ", "[", "uh", "]"}]], "Input",
+ CellChangeTimes->{{3.948272881361616*^9, 3.948272890469777*^9}},
+ CellLabel->"In[53]:=",ExpressionUUID->"14f65197-4d88-4bb8-b7f9-133ea33db0fa"],
+
+Cell[BoxData["True"], "Output",
+ CellChangeTimes->{{3.9482728855105247`*^9, 3.948272892452615*^9}, {
+   3.948273056801942*^9, 3.948273072893978*^9}, 3.9482731765273046`*^9, 
+   3.948273288714263*^9, 3.948273353024376*^9},
+ CellLabel->"Out[53]=",ExpressionUUID->"74afd70d-5894-451e-81e7-a9c4ad98f762"]
+}, Open  ]],
+
+Cell[CellGroupData[{
+
+Cell[BoxData[
+ RowBox[{"MatrixExp", "[", "u", "]"}]], "Input",
+ CellChangeTimes->{{3.948273379091907*^9, 3.9482733850656757`*^9}},
+ CellLabel->"In[54]:=",ExpressionUUID->"bb09f711-8c48-4e0f-84b8-bdadd6b1fe29"],
+
+Cell[BoxData["$Aborted"], "Output",
+ CellChangeTimes->{3.9482734655708733`*^9},
+ CellLabel->"Out[54]=",ExpressionUUID->"6b8c42a5-112b-4f57-b8a9-4e341362d832"]
 }, Open  ]]
 }, Open  ]]
 }, Open  ]]
@@ -4598,59 +2574,80 @@ CellTagsIndex->{}
 Notebook[{
 Cell[CellGroupData[{
 Cell[576, 22, 429, 8, 29, "Input",ExpressionUUID->"c496e472-dffa-4e04-8b8a-3c6bfa0e4e16"],
-Cell[1008, 32, 1370, 24, 59, "Message",ExpressionUUID->"c0be8196-c5d3-400d-9bca-c255f442f82f"]
+Cell[1008, 32, 1438, 25, 59, "Message",ExpressionUUID->"69484199-8bfe-4659-8538-4e9cfb27b0c4"]
 }, Open  ]],
 Cell[CellGroupData[{
-Cell[2415, 61, 458, 9, 29, "Input",ExpressionUUID->"dc6bfb85-7320-4cf0-b6f9-532debb48d20"],
-Cell[2876, 72, 13579, 254, 58, "Output",ExpressionUUID->"66cef71b-c1ea-4004-bd2a-05e888ac0ef6"]
+Cell[2483, 62, 458, 9, 29, "Input",ExpressionUUID->"dc6bfb85-7320-4cf0-b6f9-532debb48d20"],
+Cell[2944, 73, 13648, 255, 58, "Output",ExpressionUUID->"c9b763b2-de0a-4c51-a134-d8269cb86901"]
 }, Open  ]],
-Cell[16470, 329, 452, 10, 29, "Input",ExpressionUUID->"5dcaad13-be9e-49f3-927d-78eabe6e4349"],
+Cell[16607, 331, 452, 10, 29, "Input",ExpressionUUID->"5dcaad13-be9e-49f3-927d-78eabe6e4349"],
 Cell[CellGroupData[{
-Cell[16947, 343, 156, 3, 96, "Title",ExpressionUUID->"a0d6bde1-4279-4d0b-9a22-7f6fb1a259f5"],
-Cell[17106, 348, 239, 7, 33, "Text",ExpressionUUID->"0426a327-eb3d-4747-9df1-8bc07e44cf33"],
-Cell[17348, 357, 981, 22, 29, "Input",ExpressionUUID->"f12b61e5-8be5-430e-856d-7d3fe5f29a2d"],
+Cell[17084, 345, 156, 3, 96, "Title",ExpressionUUID->"a0d6bde1-4279-4d0b-9a22-7f6fb1a259f5"],
+Cell[17243, 350, 239, 7, 33, "Text",ExpressionUUID->"0426a327-eb3d-4747-9df1-8bc07e44cf33"],
 Cell[CellGroupData[{
-Cell[18354, 383, 855, 23, 29, "Input",ExpressionUUID->"c41de926-a817-4752-afa9-0f151084e804"],
-Cell[19212, 408, 1794, 46, 53, "Output",ExpressionUUID->"d5c849db-b58e-4988-ad8c-c8adb5bfe022"]
-}, Open  ]],
-Cell[CellGroupData[{
-Cell[21043, 459, 228, 4, 29, "Input",ExpressionUUID->"3d5d3096-3c9b-4f0d-bff3-2ae89f8f4dab"],
-Cell[21274, 465, 4654, 88, 376, "Output",ExpressionUUID->"777cd5a0-9850-4c76-981c-3848f5ea39b8"]
+Cell[17507, 361, 1004, 23, 29, "Input",ExpressionUUID->"f12b61e5-8be5-430e-856d-7d3fe5f29a2d"],
+Cell[18514, 386, 847, 17, 26, "Message",ExpressionUUID->"86fb47bc-7412-4142-9676-243e3aa897ed"]
 }, Open  ]],
 Cell[CellGroupData[{
-Cell[25965, 558, 167, 3, 66, "Section",ExpressionUUID->"55f325df-6900-45f9-9980-3c812973b824"],
-Cell[26135, 563, 357, 14, 33, "Text",ExpressionUUID->"3a9eb585-eef7-4307-ad4d-78b33074c434"],
+Cell[19398, 408, 1130, 27, 29, "Input",ExpressionUUID->"c41de926-a817-4752-afa9-0f151084e804"],
+Cell[20531, 437, 3036, 68, 53, "Output",ExpressionUUID->"35a0d0f8-3d85-407c-8893-1ebd05a8ad2f"]
+}, Open  ]],
 Cell[CellGroupData[{
-Cell[26517, 581, 485, 9, 29, "Input",ExpressionUUID->"ef453199-5413-4c20-a5bd-aa84642abf3e",
+Cell[23604, 510, 308, 6, 29, "Input",ExpressionUUID->"3d5d3096-3c9b-4f0d-bff3-2ae89f8f4dab"],
+Cell[23915, 518, 4823, 90, 376, "Output",ExpressionUUID->"327f8222-fd81-41ed-bf34-bbf067d982a3"]
+}, Open  ]],
+Cell[CellGroupData[{
+Cell[28775, 613, 163, 2, 29, "Input",ExpressionUUID->"d939cd5e-1b47-44ba-be76-2d26977cb4ab"],
+Cell[28941, 617, 164, 2, 33, "Output",ExpressionUUID->"9adf299f-ac74-49e0-9523-a9ae670bd55c"]
+}, Open  ]],
+Cell[CellGroupData[{
+Cell[29142, 624, 167, 3, 66, "Section",ExpressionUUID->"55f325df-6900-45f9-9980-3c812973b824"],
+Cell[29312, 629, 357, 14, 33, "Text",ExpressionUUID->"3a9eb585-eef7-4307-ad4d-78b33074c434"],
+Cell[CellGroupData[{
+Cell[29694, 647, 485, 9, 29, "Input",ExpressionUUID->"ef453199-5413-4c20-a5bd-aa84642abf3e",
  CellGroupingRules->{"GroupTogetherGrouping", 10000.}],
-Cell[27005, 592, 2231, 31, 33, "Output",ExpressionUUID->"f4834080-604f-42d6-a120-e6c8e13e7744",
+Cell[30182, 658, 347, 7, 29, "Input",ExpressionUUID->"594061da-fb11-4d31-8455-94b8f35b33ca",
  CellGroupingRules->{"GroupTogetherGrouping", 10000.}],
-Cell[29239, 625, 347, 7, 29, "Input",ExpressionUUID->"594061da-fb11-4d31-8455-94b8f35b33ca",
+Cell[30532, 667, 455, 10, 29, "Input",ExpressionUUID->"7fe9f7b6-7a83-41ff-9c75-0ccdaa507049",
  CellGroupingRules->{"GroupTogetherGrouping", 10000.}],
-Cell[29589, 634, 455, 10, 29, "Input",ExpressionUUID->"7fe9f7b6-7a83-41ff-9c75-0ccdaa507049",
- CellGroupingRules->{"GroupTogetherGrouping", 10000.}],
-Cell[30047, 646, 7061, 160, 744, "Input",ExpressionUUID->"f2ffca29-4a6d-4c80-93a1-a66234a5e034",
+Cell[30990, 679, 7062, 160, 744, "Input",ExpressionUUID->"f2ffca29-4a6d-4c80-93a1-a66234a5e034",
  CellGroupingRules->{"GroupTogetherGrouping", 10000.}]
 }, Closed]],
-Cell[37123, 809, 440, 10, 25, "Input",ExpressionUUID->"78f4845a-bbf5-4943-ac81-6c8322f864fc"],
+Cell[38067, 842, 441, 10, 25, "Input",ExpressionUUID->"78f4845a-bbf5-4943-ac81-6c8322f864fc"],
 Cell[CellGroupData[{
-Cell[37588, 823, 137, 2, 29, "Input",ExpressionUUID->"e3ef495b-4bdd-41eb-a7d6-16f823772406"],
-Cell[37728, 827, 119167, 3503, 847, "Output",ExpressionUUID->"ef7d5441-4919-4453-ba40-83616e2ce6b8"]
+Cell[38533, 856, 138, 2, 29, "Input",ExpressionUUID->"e3ef495b-4bdd-41eb-a7d6-16f823772406"],
+Cell[38674, 860, 39004, 1384, 775, "Output",ExpressionUUID->"b1a5a43c-2f9e-4e8f-be85-2e06ae3e3e63"]
 }, Open  ]],
 Cell[CellGroupData[{
-Cell[156932, 4335, 209, 3, 29, "Input",ExpressionUUID->"53bbd0f5-5b65-4795-b986-ad85e3f652d1"],
-Cell[157144, 4340, 3458, 65, 376, "Output",ExpressionUUID->"47f0e444-0ceb-4033-b237-bb5c13a835d0"]
+Cell[77715, 2249, 289, 5, 29, "Input",ExpressionUUID->"53bbd0f5-5b65-4795-b986-ad85e3f652d1"],
+Cell[78007, 2256, 3754, 70, 376, "Output",ExpressionUUID->"426b17bd-61d8-437b-9b4d-0981b261bb17"]
 }, Open  ]],
 Cell[CellGroupData[{
-Cell[160639, 4410, 340, 6, 29, "Input",ExpressionUUID->"3e1aca3f-d35b-4846-83fe-9b86143fbaa9"],
-Cell[160982, 4418, 698, 11, 33, "Output",ExpressionUUID->"1f4d1f15-81c5-435e-b1ca-a7f917e1edcd"]
+Cell[81798, 2331, 377, 8, 29, "Input",ExpressionUUID->"3e1aca3f-d35b-4846-83fe-9b86143fbaa9"],
+Cell[82178, 2341, 861, 13, 33, "Output",ExpressionUUID->"53497164-9d49-4572-bafe-3bf4792cb4e5"]
 }, Open  ]],
-Cell[161695, 4432, 482, 13, 29, "Input",ExpressionUUID->"f88f388f-b0ac-4205-ad18-b92802bf3f71"],
-Cell[162180, 4447, 508, 14, 29, "Input",ExpressionUUID->"2e3ad52e-8606-42d3-a37a-fc553366f53f"],
-Cell[162691, 4463, 976, 26, 90, "Input",ExpressionUUID->"53ded2ea-8c18-4941-921b-7d1c3252738a"],
+Cell[83054, 2357, 482, 13, 29, "Input",ExpressionUUID->"f88f388f-b0ac-4205-ad18-b92802bf3f71"],
+Cell[83539, 2372, 508, 14, 29, "Input",ExpressionUUID->"2e3ad52e-8606-42d3-a37a-fc553366f53f"],
+Cell[84050, 2388, 976, 26, 90, "Input",ExpressionUUID->"53ded2ea-8c18-4941-921b-7d1c3252738a"],
 Cell[CellGroupData[{
-Cell[163692, 4493, 209, 3, 29, "Input",ExpressionUUID->"c2e7d421-b711-4304-9b8d-eff26a7e4241"],
-Cell[163904, 4498, 4143, 77, 376, "Output",ExpressionUUID->"a3c6c081-ca1c-4033-8e6e-bf97ba573b87"]
+Cell[85051, 2418, 290, 5, 29, "Input",ExpressionUUID->"c2e7d421-b711-4304-9b8d-eff26a7e4241"],
+Cell[85344, 2425, 3947, 74, 376, "Output",ExpressionUUID->"e8b5c6b0-4bf9-4f46-9584-7fc8ee9e87e7"]
+}, Open  ]],
+Cell[CellGroupData[{
+Cell[89328, 2504, 211, 3, 29, "Input",ExpressionUUID->"71d8e6fb-bdc0-46b2-9e0b-7de67bed0834"],
+Cell[89542, 2509, 302, 4, 33, "Output",ExpressionUUID->"69ec53b4-d35a-49e8-935e-3fc3eb28f0e3"]
+}, Open  ]],
+Cell[CellGroupData[{
+Cell[89881, 2518, 213, 3, 29, "Input",ExpressionUUID->"8d1372f6-f202-42cf-a8e1-ebc4c2623695"],
+Cell[90097, 2523, 176, 2, 33, "Output",ExpressionUUID->"70b1ccd6-3aa9-4820-8a8e-3202f4226794"]
+}, Open  ]],
+Cell[CellGroupData[{
+Cell[90310, 2530, 215, 3, 29, "Input",ExpressionUUID->"14f65197-4d88-4bb8-b7f9-133ea33db0fa"],
+Cell[90528, 2535, 300, 4, 33, "Output",ExpressionUUID->"74afd70d-5894-451e-81e7-a9c4ad98f762"]
+}, Open  ]],
+Cell[CellGroupData[{
+Cell[90865, 2544, 209, 3, 29, "Input",ExpressionUUID->"bb09f711-8c48-4e0f-84b8-bdadd6b1fe29"],
+Cell[91077, 2549, 158, 2, 52, "Output",ExpressionUUID->"6b8c42a5-112b-4f57-b8a9-4e341362d832"]
 }, Open  ]]
 }, Open  ]]
 }, Open  ]]
