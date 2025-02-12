@@ -15,7 +15,8 @@ import utilities;
 export namespace qsp_tools {
 // Declaration of the API.
 void say_hello() {
-  Eigen::Matrix2d mat = Eigen::Matrix2d::Ones();
-  spdlog::info("hello, world, {}", mat);
+  Eigen::Matrix2d mat = Eigen::Matrix2d::Random();
+  mat = Eigen::Matrix2d::Random();
+  spdlog::info("hello, world\n{}", mat);
 }
 }  // namespace qsp_tools

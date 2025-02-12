@@ -1,0 +1,4 @@
+[submodule "src/quest/QuEST"]
+	path = src/quest/QuEST
+	url = https://github.com/QuEST-Kit/QuEST.git
+	branch = v4

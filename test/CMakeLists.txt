@@ -4,19 +4,21 @@ project(CmakeConfigPackageTests LANGUAGES CXX)
 
 # ---- Test as standalone project the exported config package ----
 
-if(PROJECT_IS_TOP_LEVEL OR TEST_INSTALLED_VERSION)
-    enable_testing()
+if (PROJECT_IS_TOP_LEVEL OR TEST_INSTALLED_VERSION)
+	enable_testing()
 
-    find_package(rr_qsvt CONFIG REQUIRED) # for intro, project_options, ...
+	find_package(rr_qsvt CONFIG REQUIRED) # for intro, project_options, ...
 
-    if(NOT TARGET rr_qsvt_options)
-        message(FATAL_ERROR "Required config package not found!")
-        return() # be strictly paranoid for Template Janitor github action! CK
-    endif()
-endif()
+	if (NOT TARGET rr_qsvt_options)
+		message(FATAL_ERROR "Required config package not found!")
+		return() # be strictly paranoid for Template Janitor github action! CK
+	endif ()
+endif ()
 
 # ---- Dependencies ----
-find_package(Catch2 3 REQUIRED)
+find_package(Catch2 3 CONFIG REQUIRED)
+find_package(rapidcheck CONFIG REQUIRED)
+
 
 include(Catch)
 
@@ -32,26 +34,28 @@ include(Catch)
 
 add_executable(tests tests.cpp)
 target_link_libraries(
-    tests
-    PRIVATE
-        rr_qsvt::rr_qsvt_warnings
-        rr_qsvt::rr_qsvt_options
-        rr_qsvt::qsp_tools
-        Catch2::Catch2WithMain
+		tests
+		PRIVATE
+		rr_qsvt::rr_qsvt_warnings
+		rr_qsvt::rr_qsvt_options
+		rr_qsvt::qsp_tools
+		Catch2::Catch2WithMain
+		rapidcheck
+		rapidcheck_catch
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
 # to whatever you want, or use different for different binaries
 catch_discover_tests(
-  tests
-  TEST_PREFIX
-  "unittests."
-  REPORTER
-  XML
-  OUTPUT_DIR
-  .
-  OUTPUT_PREFIX
-  "unittests."
-  OUTPUT_SUFFIX
-  .xml
+		tests
+		TEST_PREFIX
+		"unittests."
+		REPORTER
+		XML
+		OUTPUT_DIR
+		.
+		OUTPUT_PREFIX
+		"unittests."
+		OUTPUT_SUFFIX
+		.xml
 )

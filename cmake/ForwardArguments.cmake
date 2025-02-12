@@ -25,31 +25,31 @@ include(CMakeParseArguments)
 # [Optional] MULTIVAR_ARGS: "Multi variable" arguments (variable, if set, has
 #                           a list value. Represented by NAME VALUE0 ... VALUEN)
 function(cmake_forward_arguments SOURCE_PREFIX RETURN_LIST)
-    cmake_parse_arguments(
-        FORWARD
-        ""
-        ""
-        "OPTION_ARGS;SINGLEVAR_ARGS;MULTIVAR_ARGS"
-        ${ARGN}
-    )
+	cmake_parse_arguments(
+			FORWARD
+			""
+			""
+			"OPTION_ARGS;SINGLEVAR_ARGS;MULTIVAR_ARGS"
+			${ARGN}
+	)
 
-    set(_RETURN_LIST)
-    foreach(FORWARDED_OPTION ${FORWARD_OPTION_ARGS})
-        if(${SOURCE_PREFIX}_${FORWARDED_OPTION})
-            list(APPEND _RETURN_LIST ${FORWARDED_OPTION})
-        endif()
-    endforeach()
+	set(_RETURN_LIST)
+	foreach (FORWARDED_OPTION ${FORWARD_OPTION_ARGS})
+		if (${SOURCE_PREFIX}_${FORWARDED_OPTION})
+			list(APPEND _RETURN_LIST ${FORWARDED_OPTION})
+		endif ()
+	endforeach ()
 
-    foreach(FORWARDED_VAR ${FORWARD_SINGLEVAR_ARGS} ${FORWARD_MULTIVAR_ARGS})
-        if(${SOURCE_PREFIX}_${FORWARDED_VAR})
-            list(
-                APPEND
-                _RETURN_LIST
-                ${FORWARDED_VAR}
-                ${${SOURCE_PREFIX}_${FORWARDED_VAR}}
-            )
-        endif()
-    endforeach()
+	foreach (FORWARDED_VAR ${FORWARD_SINGLEVAR_ARGS} ${FORWARD_MULTIVAR_ARGS})
+		if (${SOURCE_PREFIX}_${FORWARDED_VAR})
+			list(
+					APPEND
+					_RETURN_LIST
+					${FORWARDED_VAR}
+					${${SOURCE_PREFIX}_${FORWARDED_VAR}}
+			)
+		endif ()
+	endforeach ()
 
-    set(${RETURN_LIST} ${_RETURN_LIST} PARENT_SCOPE)
+	set(${RETURN_LIST} ${_RETURN_LIST} PARENT_SCOPE)
 endfunction()

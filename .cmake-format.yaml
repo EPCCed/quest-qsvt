@@ -1,8 +1,8 @@
 additional_commands:
   foo:
     flags:
-    - BAR
-    - BAZ
+      - BAR
+      - BAZ
     kwargs:
       DEPENDS: '*'
       HEADERS: '*'
@@ -16,6 +16,8 @@ max_pargs_hwrap: 3
 separate_ctrl_name_with_space: false
 separate_fn_name_with_space: false
 tab_size: 2
+use-tabchars: true
+fractional_tab_policy: 'use-space'
 
 markup:
-  enable_markup: false
+  enable_markup: true
