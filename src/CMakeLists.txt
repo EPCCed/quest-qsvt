@@ -1,19 +1,19 @@
 add_subdirectory(quest)
 add_subdirectory(utils)
 add_subdirectory(qsp_tools)
-add_subdirectory(qsvt)
+add_subdirectory(qsvt_tools)
 
 # ---------------------------------------------------------- #
 
-add_executable(qsvt)
+add_executable(qsvt_bin)
 target_sources(
-		qsvt
+		qsvt_bin
 		PRIVATE
 		main.cpp
 )
 
-target_link_libraries(qsvt PRIVATE rr_qsvt::rr_qsvt_options rr_qsvt::rr_qsvt_warnings)
-target_link_libraries(qsvt PRIVATE
+target_link_libraries(qsvt_bin PRIVATE rr_qsvt::rr_qsvt_options rr_qsvt::rr_qsvt_warnings)
+target_link_libraries(qsvt_bin PRIVATE
 		qsp_tools
 		qsvt_tools
 )
