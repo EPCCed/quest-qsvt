@@ -17,8 +17,6 @@ endif ()
 
 # ---- Dependencies ----
 find_package(Catch2 3 CONFIG REQUIRED)
-find_package(rapidcheck CONFIG REQUIRED)
-
 
 include(Catch)
 
@@ -40,8 +38,6 @@ target_link_libraries(
 		rr_qsvt::rr_qsvt_options
 		rr_qsvt::qsp_tools
 		Catch2::Catch2WithMain
-		rapidcheck
-		rapidcheck_catch
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX

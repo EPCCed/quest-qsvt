@@ -21,7 +21,7 @@
       "name": "vcpkg-common",
       "description": "General settings for using vcpkg",
       "hidden": true,
-      "toolchainFile": "$env{VCPKG_BASE}/scripts/buildsystems/vcpkg.cmake"
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
     },
     {
       "name": "conf-windows-common",
