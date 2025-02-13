@@ -5,13 +5,11 @@ module;
 #include <quest/include/types.h>
 
 export module quest:types;
-
 export namespace quest {
 
-using ::qreal;
-using ::qindex;
-
 using ::qcomp;
+using ::qindex;
+using ::qreal;
 
 constexpr auto getQcomp(qreal re, qreal im) -> qcomp {
   return {re, im};
@@ -19,4 +17,4 @@ constexpr auto getQcomp(qreal re, qreal im) -> qcomp {
 
 using ::reportQcomp;
 
-}
+}  // namespace quest

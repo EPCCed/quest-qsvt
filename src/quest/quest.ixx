@@ -3,7 +3,15 @@
 //
 export module quest;
 
-export import :types;
-export import :precision;
-export import :pauli;
+export import :calculations;
+export import :channels;
+export import :debug;
+export import :decoherence;
+export import :environment;
+export import :initialisations;
 export import :matrices;
+export import :modes;
+export import :pauli;
+export import :precision;
+export import :qureg;
+export import :types;

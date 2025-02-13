@@ -10,8 +10,17 @@ target_sources(quest
 		PUBLIC
 		FILE_SET CXX_MODULES
 		FILES quest.ixx
-			  types.ixx
-		      precision.ixx
-		      pauli.ixx
-		      matrices.ixx
+		calculations.ixx
+		channels.ixx
+		debug.ixx
+		decoherence.ixx
+		environment.ixx
+		initialisations.ixx
+		matrices.ixx
+		modes.ixx
+		operations.ixx
+		pauli.ixx
+		precision.ixx
+		qureg.ixx
+		types.ixx
 )
