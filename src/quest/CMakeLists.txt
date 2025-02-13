@@ -10,4 +10,8 @@ target_sources(quest
 		PUBLIC
 		FILE_SET rr_qsvt_module TYPE CXX_MODULES
 		FILES quest.ixx
+			  types.ixx
+		      precision.ixx
+		      pauli.ixx
+		      matrices.ixx
 )
