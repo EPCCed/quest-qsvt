@@ -41,9 +41,6 @@ endif ()
 string(SUBSTRING "${GIT_SHA}" 0 8 GIT_SHORT_SHA)
 
 target_compile_features(rr_qsvt_options INTERFACE cxx_std_${CMAKE_CXX_STANDARD})
-if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-	target_compile_options(rr_qsvt_options INTERFACE -fmodules-ts)
-endif ()
 
 add_library(rr_qsvt::rr_qsvt_options ALIAS rr_qsvt_options)
 add_library(rr_qsvt::rr_qsvt_warnings ALIAS rr_qsvt_warnings)

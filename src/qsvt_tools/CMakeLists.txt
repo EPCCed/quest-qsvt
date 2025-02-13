@@ -14,6 +14,8 @@ target_sources(qsvt_tools
 		FILES qsvt.ixx
 )
 
+target_sources(qsvt_tools PRIVATE qsvt.cpp)
+
 if (OpenMP_FOUND)
 	target_link_libraries(qsvt_tools PUBLIC OpenMP::OpenMP_CXX)
 elseif (MPI_FOUND)
