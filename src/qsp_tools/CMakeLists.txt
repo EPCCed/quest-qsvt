@@ -10,6 +10,6 @@ target_link_libraries(qsp_tools PRIVATE utilities)
 
 target_sources(qsp_tools
 		PUBLIC
-		FILE_SET rr_qsvt_module TYPE CXX_MODULES
+		FILE_SET CXX_MODULES
 		FILES qsp_tools.ixx
 )

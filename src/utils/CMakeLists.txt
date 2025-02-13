@@ -7,6 +7,6 @@ target_link_libraries(utilities PRIVATE Eigen3::Eigen)
 
 target_sources(utilities
 		PUBLIC
-		FILE_SET rr_qsvt_module TYPE CXX_MODULES
+		FILE_SET CXX_MODULES
 		FILES formatter.ixx utilities.ixx
 )

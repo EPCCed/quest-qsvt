@@ -8,7 +8,7 @@ target_link_libraries(quest PRIVATE utilities)
 
 target_sources(quest
 		PUBLIC
-		FILE_SET rr_qsvt_module TYPE CXX_MODULES
+		FILE_SET CXX_MODULES
 		FILES quest.ixx
 			  types.ixx
 		      precision.ixx
