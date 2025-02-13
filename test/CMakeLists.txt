@@ -30,7 +30,8 @@ include(Catch)
 #add_test(NAME cli.version_matches COMMAND intro --version)
 #set_tests_properties(cli.version_matches PROPERTIES PASS_REGULAR_EXPRESSION "${PROJECT_VERSION}")
 
-add_executable(tests tests.cpp)
+add_executable(tests)
+target_sources(tests PRIVATE tests.cpp)
 target_link_libraries(
 		tests
 		PRIVATE
@@ -58,7 +59,8 @@ catch_discover_tests(
 		.xml
 )
 
-add_executable(quest_test quest_test.cpp)
+add_executable(quest_test)
+target_sources(quest_test PRIVATE quest_test.cpp)
 target_link_libraries(
 		quest_test
 		PRIVATE

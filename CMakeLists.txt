@@ -41,6 +41,9 @@ endif ()
 string(SUBSTRING "${GIT_SHA}" 0 8 GIT_SHORT_SHA)
 
 target_compile_features(rr_qsvt_options INTERFACE cxx_std_${CMAKE_CXX_STANDARD})
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(rr_qsvt_options INTERFACE -fmodules-ts)
+endif ()
 
 add_library(rr_qsvt::rr_qsvt_options ALIAS rr_qsvt_options)
 add_library(rr_qsvt::rr_qsvt_warnings ALIAS rr_qsvt_warnings)
@@ -67,13 +70,17 @@ if (CMAKE_SKIP_INSTALL_RULES)
 	return()
 endif ()
 
-#include(cmake/PackageProject.cmake)
+include(cmake/PackageProject.cmake)
 
-#rr_qsvt_package_project(
-#  TARGETS qsvt
-#  rr_qsvt_options
-#  rr_qsvt_warnings
-#)
+rr_qsvt_package_project(
+		TARGETS qsvt_bin
+		qsp_tools
+		qsvt_tools
+		quest
+		utilities
+		rr_qsvt_options
+		rr_qsvt_warnings
+)
 
 set(CPACK_PACKAGE_FILE_NAME
 		"${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}-${GIT_SHORT_SHA}-${CMAKE_SYSTEM_NAME}-${CMAKE_BUILD_TYPE}-${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}"

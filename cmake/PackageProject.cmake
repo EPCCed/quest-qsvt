@@ -146,9 +146,8 @@ function(rr_qsvt_package_project)
 			LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT shlib
 			ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT lib
 			RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT bin
-			PUBLIC_HEADER
-			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}"
-			COMPONENT dev
+			PUBLIC_HEADER DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}" COMPONENT dev
+			FILE_SET cxx_modules DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}"
 	)
 
 	# install the usage file
@@ -199,7 +198,7 @@ function(rr_qsvt_package_project)
 	FetchContent_Declare(
 			_ycm
 			URL
-			https://github.com/robotology/ycm-cmake-modules/archive/refs/tags/v0.16.9.zip
+			https://github.com/robotology/ycm-cmake-modules/archive/refs/tags/v0.18.1.zip
 	)
 	FetchContent_GetProperties(_ycm)
 	if (NOT _ycm_POPULATED)

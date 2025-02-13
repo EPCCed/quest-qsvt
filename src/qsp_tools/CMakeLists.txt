@@ -10,7 +10,7 @@ target_link_libraries(qsp_tools PRIVATE utilities)
 
 target_sources(qsp_tools
 		PUBLIC
-		FILE_SET CXX_MODULES
+		FILE_SET cxx_modules TYPE CXX_MODULES
 		FILES qsp_tools.ixx
 )
 

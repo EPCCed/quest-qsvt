@@ -15,7 +15,7 @@ target_link_libraries(quest PRIVATE utilities)
 
 target_sources(quest
 		PUBLIC
-		FILE_SET CXX_MODULES
+		FILE_SET cxx_modules TYPE CXX_MODULES
 		FILES quest.ixx
 		calculations.ixx
 		channels.ixx
