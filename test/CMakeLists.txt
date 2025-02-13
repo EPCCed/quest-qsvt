@@ -37,6 +37,8 @@ target_link_libraries(
 		rr_qsvt::rr_qsvt_warnings
 		rr_qsvt::rr_qsvt_options
 		rr_qsvt::qsp_tools
+		rr_qsvt::qsvt_tools
+		rr_qsvt::quest
 		Catch2::Catch2WithMain
 )
 
@@ -54,4 +56,13 @@ catch_discover_tests(
 		"unittests."
 		OUTPUT_SUFFIX
 		.xml
+)
+
+add_executable(quest_test quest_test.cpp)
+target_link_libraries(
+		quest_test
+		PRIVATE
+		rr_qsvt::rr_qsvt_warnings
+		rr_qsvt::rr_qsvt_options
+		rr_qsvt::quest
 )

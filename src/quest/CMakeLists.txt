@@ -3,6 +3,13 @@ add_library(quest)
 add_library(rr_qsvt::quest ALIAS quest)
 target_link_libraries(quest PRIVATE rr_qsvt_options rr_qsvt_warnings)
 target_link_libraries(quest PRIVATE QuEST::QuEST)
+if (OpenMP_FOUND)
+	message("Quest built with OpenMP, so we need to link to it as well")
+	target_link_libraries(quest PUBLIC OpenMP::OpenMP_CXX)
+elseif (MPI_FOUND)
+	message("Quest built with OpenMP, so we need to link to it as well")
+	target_link_libraries(quest PUBLIC MPI::MPI_CXX)
+endif ()
 
 target_link_libraries(quest PRIVATE utilities)
 

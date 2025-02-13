@@ -16,4 +16,5 @@ target_link_libraries(qsvt_bin PRIVATE rr_qsvt::rr_qsvt_options rr_qsvt::rr_qsvt
 target_link_libraries(qsvt_bin PRIVATE
 		qsp_tools
 		qsvt_tools
+		quest
 )

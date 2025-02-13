@@ -13,3 +13,9 @@ target_sources(qsvt_tools
 		FILE_SET CXX_MODULES
 		FILES qsvt.ixx
 )
+
+if (OpenMP_FOUND)
+	target_link_libraries(qsvt_tools PUBLIC OpenMP::OpenMP_CXX)
+elseif (MPI_FOUND)
+	target_link_libraries(qsvt_tools PUBLIC MPI::MPI_CXX)
+endif ()

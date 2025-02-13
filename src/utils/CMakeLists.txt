@@ -10,3 +10,9 @@ target_sources(utilities
 		FILE_SET CXX_MODULES
 		FILES formatter.ixx utilities.ixx
 )
+
+if (OpenMP_FOUND)
+	target_link_libraries(utilities PUBLIC OpenMP::OpenMP_CXX)
+elseif (MPI_FOUND)
+	target_link_libraries(utilities PUBLIC MPI::MPI_CXX)
+endif ()
