@@ -10,7 +10,7 @@ module;
 
 export module qsp_tools;
 
-import utilities;
+import utils;
 
 export namespace qsp_tools {
 // Declaration of the API.

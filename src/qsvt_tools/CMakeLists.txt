@@ -12,6 +12,7 @@ target_sources(qsvt_tools
 		PUBLIC
 		FILE_SET cxx_modules TYPE CXX_MODULES
 		FILES qsvt.ixx
+		block_embedding.ixx
 )
 
 target_sources(qsvt_tools PRIVATE qsvt.cpp)

@@ -5,8 +5,7 @@ module;
 #include <Eigen/Core>
 #include <fmt/format.h>
 
-
-export module utilities:formatter;
+export module utils:formatter;
 
 export template <typename T>
 struct fmt::formatter<T, std::enable_if_t<std::is_base_of_v<Eigen::DenseBase<T>, T>, char>>
