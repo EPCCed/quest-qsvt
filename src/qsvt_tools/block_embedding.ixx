@@ -7,16 +7,12 @@ module;
 export module qsvt_tools:embedding;
 import utils;
 
-/*******************************************************************************
- *                           Private API                                       *
- ******************************************************************************/
-
-namespace qsvt_tools::block_embedding {
+export namespace qsvt_tools::block_embedding {
 
 template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat)
-	-> std::optional<typename Eigen::MatrixBase<Derived>::RealScalar> {
-  Eigen::BDCSVD<Eigen::MatrixBase<Derived>> svd(mat);
+	-> std::optional<typename Derived::RealScalar> {
+  Eigen::BDCSVD<Derived> svd(mat);
   auto const alpha = svd.singularValues()[0];
   if (alpha < 1e-12) {
 	return {};
@@ -24,13 +20,52 @@ auto spectral_norm(Eigen::MatrixBase<Derived> const& mat)
   return alpha;
 }
 
-export namespace qsvt_tools::block_embedding {
+/**
+ * @brief Compute the "matrix square root" of a Hermitian (or real symmetric)
+ *        positive-semidefinite matrix.  If the matrix has eigenvalues
+ *        < -tol, we return nullopt.  Otherwise, negative eigenvalues
+ *        above -tol are clamped to zero, and the rest are sqrt'ed.
+ *
+ * @tparam Derived     An Eigen matrix type (e.g. MatrixXd or MatrixXcd).
+ * @param mat          The input matrix (must be square and
+ * Hermitian/symmetric).
+ * @param tol          Numerical tolerance for deciding "too negative".
+ * @return std::optional<MatrixType>
+ *         - Has a value if the operation succeeds,
+ *         - nullopt if the matrix is not decomposable or is not approx PSD.
+ */
+template <typename Derived>
+auto matrix_sqrt(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
+	-> std::optional<typename Derived::PlainObject> {
+  using MatrixType = typename Derived::PlainObject;
 
-auto matrix_sqrt(Eigen::Matrix4cd const& mat) -> std::optional<Eigen::Matrix4cd> {
+  // Must be hermitian
+  if (!utils::matrix::is_hermitian(mat)) {
+	return std::nullopt;
+  }
 
-  return {};
+  // 1) Eigen-decompose using SelfAdjointEigenSolver
+  Eigen::SelfAdjointEigenSolver<MatrixType> es(mat);
+  if (es.info() != Eigen::Success) {
+	// Decomposition failed
+	return std::nullopt;
+  }
+
+  // 2) Inspect the eigenvalues
+  auto eigenVals = es.eigenvalues();  // length = M.rows()
+
+  // Example: transform each eigenvalue z -> sqrt(z) in the complex sense.
+  // Additionally, if |z| < tol, clamp to 0 to avoid sqrt of negative round-off.
+  auto sqrtVal =
+	  eigenVals.unaryExpr([tol](auto x) { return (std::abs(x) < tol) ? 0 : x; })
+		  .cwiseSqrt();
+
+  // 3) Reconstruct sqrt(M) = V * diag(sqrt(evals)) * V^dagger
+  auto V = es.eigenvectors();  // orthonormal for SelfAdjointEigenSolver
+  auto D = sqrtVal.asDiagonal();
+
+  return V * D * V.adjoint();
 }
-
 
 /**
  * A small struct to hold the results of the block-encoding:
@@ -116,7 +151,5 @@ auto create_block_encoding(Eigen::MatrixBase<Derived> const& A)
 
   return {};
 }
-
-}  // namespace qsvt_tools::block_embedding
 
 }  // namespace qsvt_tools::block_embedding

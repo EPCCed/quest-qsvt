@@ -18,7 +18,7 @@ export namespace utils::matrix {
  * @return true if M is (approximately) Hermitian, false otherwise.
  */
 template <typename MatrixType>
-bool isHermitian(MatrixType const& M,
+bool is_hermitian(MatrixType const& M,
 				 typename MatrixType::RealScalar tol = 1e-12) {
   // Must be square
   if (M.rows() != M.cols()) {
@@ -45,7 +45,7 @@ bool isHermitian(MatrixType const& M,
  * @return true if U is (approximately) unitary, false otherwise.
  */
 template <typename MatrixType>
-bool isUnitary(MatrixType const& U,
+bool is_unitary(MatrixType const& U,
 			   typename MatrixType::RealScalar tol = 1e-12) {
   // Must be square
   if (U.rows() != U.cols()) {
