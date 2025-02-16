@@ -2,6 +2,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <Eigen/Eigen>
 #include <random>
 #include <type_traits>
@@ -13,11 +14,13 @@ import utils;
 template<int N>
 constexpr auto matrix_dim() -> int {return N;}
 
+static constexpr double TOL = 1e-12;
+
+
 TEMPLATE_TEST_CASE_SIG(
   "Matrix Square Root", "[unit][matrix]",
   ((int N), N),
     2, 3, 4, 5, 10, 32) {
-  static constexpr double TOL = 1e-12;
   constexpr int dim = matrix_dim<N>();
   using matrix_t = Eigen::Matrix<double, dim, dim>;
   using cmatrix_t = Eigen::Matrix<std::complex<double>, dim, dim>;
@@ -78,7 +81,7 @@ TEMPLATE_TEST_CASE_SIG(
   }
 }
 
-TEMPLATE_TEST_CASE("Cast Matrix to Complex", "[unit][matrix]", int, double, (std::complex<int>),(std::complex<double>)) {
+TEMPLATE_TEST_CASE("Cast Matrix to Complex", "[unit][matrix]", int, double, (std::complex<int>), (std::complex<double>)) {
   SECTION("Idenity Matrix") {
     using Matrix_Type = Eigen::Matrix<TestType, 2, 2>;
     using RealScalar   = typename Matrix_Type::RealScalar;
