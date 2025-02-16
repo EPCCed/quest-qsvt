@@ -81,3 +81,16 @@ TEMPLATE_TEST_CASE_SIG(
     fmt::println("matrix sqrt (complex) error: {}", err);
   }
 }
+
+TEMPLATE_TEST_CASE("Cast Matrix to Complex", "[unit][matrix]", int, double, (std::complex<int>),(std::complex<double>)) {
+  SECTION("Idenity Matrix") {
+    using Matrix_Type = Eigen::Matrix<TestType, 2, 2>;
+    using RealScalar   = typename Matrix_Type::RealScalar;
+    using ComplexScalar = std::complex<RealScalar>;
+
+    Matrix_Type mat = Matrix_Type::Identity();
+    auto cmat = utils::matrix::to_complex(mat);
+    REQUIRE(cmat(0,0) == ComplexScalar(1));
+    REQUIRE(cmat(0,1) == ComplexScalar(0));
+  }
+}

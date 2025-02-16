@@ -19,7 +19,7 @@ export namespace utils::matrix {
  */
 template <typename MatrixType>
 bool is_hermitian(MatrixType const& M,
-				 typename MatrixType::RealScalar tol = 1e-12) {
+				  typename MatrixType::RealScalar tol = 1e-12) {
   // Must be square
   if (M.rows() != M.cols()) {
 	return false;
@@ -46,7 +46,7 @@ bool is_hermitian(MatrixType const& M,
  */
 template <typename MatrixType>
 bool is_unitary(MatrixType const& U,
-			   typename MatrixType::RealScalar tol = 1e-12) {
+				typename MatrixType::RealScalar tol = 1e-12) {
   // Must be square
   if (U.rows() != U.cols()) {
 	return false;
@@ -60,6 +60,39 @@ bool is_unitary(MatrixType const& U,
   // We can compare norms:
   auto diff = (I_computed - I).template lpNorm<Eigen::Infinity>();
   return diff < tol;
+}
+
+/**
+ * @brief Convert an Eigen expression (real or complex) into a complex-valued
+ * expression.
+ *
+ * If the matrix is already complex<std::real_type>, return it as-is (no-op).
+ * Otherwise, cast from real to std::complex<...>.
+ *
+ * This preserves fixed-size vs. dynamic dimensions, as well as
+ * row-major vs. col-major, etc., because Eigen's .cast<>() does so.
+ *
+ * @tparam Derived An Eigen expression type (e.g. MatrixXd, MatrixXcd, etc.).
+ * @param mat      The Eigen expression.
+ * @return         An Eigen expression (possibly a cast) whose scalar type is
+ * std::complex<RealScalar>.
+ */
+template <typename Derived>
+auto to_complex(Eigen::EigenBase<Derived> const& mat) {
+  using Scalar = typename Derived::Scalar;
+  using RealScalar = typename Derived::RealScalar;
+  using ComplexScalar = std::complex<RealScalar>;
+
+  // If it's already std::complex<RealScalar>, just return the original
+  // expression.
+  if constexpr (std::is_same_v<Scalar, ComplexScalar>) {
+	// Return as an expression. If you want a concrete Matrix, use .eval()
+	// afterwards.
+	return mat.derived();
+  } else {
+	// Cast from real -> complex
+	return mat.derived().template cast<ComplexScalar>();
+  }
 }
 
 }  // namespace utils::matrix
