@@ -13,10 +13,6 @@ import utils;
 template<int N>
 constexpr auto matrix_dim() -> int {return N;}
 
-constexpr auto factorial(int n) -> int {
-  return n == 0 ? 1 : n * factorial(n - 1);
-}
-
 TEMPLATE_TEST_CASE_SIG(
   "Matrix Square Root", "[unit][matrix]",
   ((int N), N),
