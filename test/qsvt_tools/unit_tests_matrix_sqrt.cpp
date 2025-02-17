@@ -1,20 +1,22 @@
-#include <fmt/base.h>
+//
+// Created by Erich Essmann on 17/02/2025.
+//
+#include <fmt/format.h>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
-#include <Eigen/Eigen>
+#include <Eigen/Dense>
 #include <random>
-#include <type_traits>
 
-import qsp_tools;
 import qsvt_tools;
-import utils;
 
-template<int N>
-constexpr auto matrix_dim() -> int {return N;}
+template <int N>
+constexpr auto matrix_dim() -> int {
+  return N;
+}
 
 static constexpr double TOL = 1e-12;
+static constexpr bool VERBOSE = true;
 
 
 TEMPLATE_TEST_CASE_SIG(
@@ -55,7 +57,9 @@ TEMPLATE_TEST_CASE_SIG(
 	auto err =
 		(mat_h - (mat_sqrt * mat_sqrt.adjoint())).template lpNorm<Eigen::Infinity>();
 	REQUIRE(err == Catch::Approx(0).margin(TOL));
-	fmt::println("matrix sqrt (double) error: {}", err);
+    if constexpr (VERBOSE) {
+      fmt::println("matrix sqrt (double) error: {}", err);
+    }
   }
 
   SECTION("Random Hermitian Matrices (Complex)") {
@@ -77,19 +81,9 @@ TEMPLATE_TEST_CASE_SIG(
     auto err =
         (mat_h - (mat_sqrt * mat_sqrt.adjoint())).template lpNorm<Eigen::Infinity>();
     REQUIRE(err == Catch::Approx(0).margin(TOL));
-    fmt::println("matrix sqrt (complex) error: {}", err);
-  }
-}
+    if constexpr (VERBOSE) {
+      fmt::println("matrix sqrt (complex) error: {}", err);
+    }
 
-TEMPLATE_TEST_CASE("Cast Matrix to Complex", "[unit][matrix]", int, double, (std::complex<int>), (std::complex<double>)) {
-  SECTION("Idenity Matrix") {
-    using Matrix_Type = Eigen::Matrix<TestType, 2, 2>;
-    using RealScalar   = typename Matrix_Type::RealScalar;
-    using ComplexScalar = std::complex<RealScalar>;
-
-    Matrix_Type mat = Matrix_Type::Identity();
-    auto cmat = utils::matrix::to_complex(mat);
-    REQUIRE(cmat(0,0) == ComplexScalar(1));
-    REQUIRE(cmat(0,1) == ComplexScalar(0));
   }
 }

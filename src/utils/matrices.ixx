@@ -12,21 +12,22 @@ export namespace utils::matrix {
  *
  * For real matrices, "Hermitian" is the same as "symmetric".
  *
- * @tparam MatrixType An Eigen matrix type (real or complex).
+ * @tparam Derived An Eigen matrix type (real or complex).
  * @param M          The matrix to test.
  * @param tol        Numerical tolerance for element-wise comparison.
  * @return true if M is (approximately) Hermitian, false otherwise.
  */
-template <typename MatrixType>
-bool is_hermitian(MatrixType const& M,
-				  typename MatrixType::RealScalar tol = 1e-12) {
+template <typename Derived>
+bool is_hermitian(Eigen::EigenBase<Derived> const& M,
+				  typename Derived::RealScalar tol = 1e-12) {
   // Must be square
   if (M.rows() != M.cols()) {
 	return false;
   }
 
   // Compute the difference between M and its adjoint (conjugate transpose).
-  auto diff = (M - M.adjoint()).template lpNorm<Eigen::Infinity>();
+  auto diff =
+	  (M.derived() - M.derived().adjoint()).template lpNorm<Eigen::Infinity>();
 
   // If the max absolute difference in the off-diagonal (and imaginary parts) is
   // small, we consider it Hermitian.
@@ -39,21 +40,22 @@ bool is_hermitian(MatrixType const& M,
  * A matrix U is unitary if U * U^\dagger = I (to within numerical tolerance).
  * If U is real, then this is the same as orthogonal: U * U^T = I.
  *
- * @tparam MatrixType An Eigen matrix type (real or complex).
+ * @tparam Derived An Eigen matrix type (real or complex).
  * @param U   The matrix to test.
  * @param tol Numerical tolerance for element-wise comparison.
  * @return true if U is (approximately) unitary, false otherwise.
  */
-template <typename MatrixType>
-bool is_unitary(MatrixType const& U,
-				typename MatrixType::RealScalar tol = 1e-12) {
+template <typename Derived>
+bool is_unitary(Eigen::EigenBase<Derived> const& U,
+				typename Derived::RealScalar tol = 1e-12) {
+  using MatrixType = typename Derived::PlainObject;
   // Must be square
   if (U.rows() != U.cols()) {
 	return false;
   }
 
   // Compute U * U^\dagger
-  auto I_computed = U * U.adjoint();
+  auto I_computed = U.derived() * U.derived().adjoint();
   // Compare with the identity
   auto I = MatrixType::Identity(U.rows(), U.cols());
 

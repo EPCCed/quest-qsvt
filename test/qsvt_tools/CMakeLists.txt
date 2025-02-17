@@ -1,0 +1,57 @@
+add_executable(unit_tests_matrix_sqrt)
+target_sources(unit_tests_matrix_sqrt PRIVATE unit_tests_matrix_sqrt.cpp)
+target_link_libraries(
+		unit_tests_matrix_sqrt
+		PRIVATE
+		rr_qsvt::rr_qsvt_warnings
+		rr_qsvt::rr_qsvt_options
+		Catch2::Catch2WithMain
+		Eigen3::Eigen
+		rr_qsvt::qsvt_tools
+)
+
+# automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
+# to whatever you want, or use different for different binaries
+catch_discover_tests(
+		unit_tests_matrix_sqrt
+		TEST_PREFIX
+		"unittests."
+		REPORTER
+		XML
+		OUTPUT_DIR
+		.
+		OUTPUT_PREFIX
+		"unittests."
+		OUTPUT_SUFFIX
+		.xml
+)
+
+#####################################################################
+
+add_executable(unit_tests_encoding)
+target_sources(unit_tests_encoding PRIVATE unit_tests_encoding.cpp)
+target_link_libraries(
+		unit_tests_encoding
+		PRIVATE
+		rr_qsvt::rr_qsvt_warnings
+		rr_qsvt::rr_qsvt_options
+		Catch2::Catch2WithMain
+		Eigen3::Eigen
+		rr_qsvt::qsvt_tools
+)
+
+# automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
+# to whatever you want, or use different for different binaries
+catch_discover_tests(
+		unit_tests_encoding
+		TEST_PREFIX
+		"unittests."
+		REPORTER
+		XML
+		OUTPUT_DIR
+		.
+		OUTPUT_PREFIX
+		"unittests."
+		OUTPUT_SUFFIX
+		.xml
+)
