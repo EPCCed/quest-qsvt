@@ -168,27 +168,11 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   /// 3) B = I_m - A' * A'^dagger  => dimension m x m
   //    We need a matrix type that's (M_ x M_) if M_ != Dynamic
   using BMatrix = Eigen::Matrix<Scalar, M_, M_, Options>;
-  BMatrix B;
-  // If M_ is Dynamic, we need to .resize(m, m). If it's fixed, we leave it as
-  // is.
-  if constexpr (M_ == Eigen::Dynamic) {
-	B.resize(m, m);
-	B.setIdentity(m, m);  // sets an identity of shape m x m
-	B -= Aprime * Aprime.adjoint();
-  } else {
-	B = BMatrix::Identity() - Aprime * Aprime.adjoint();
-  }
+  BMatrix B = BMatrix::Identity(m, m) - Aprime * Aprime.adjoint();
 
   // 4) C = I_n - A'^dagger * A' => dimension n x n
   using CMatrix = Eigen::Matrix<Scalar, N_, N_, Options>;
-  CMatrix C;
-  if constexpr (N_ == Eigen::Dynamic) {
-	C.resize(n, n);
-	C.setIdentity(n, n);
-	C -= Aprime.adjoint() * Aprime;
-  } else {
-	C = CMatrix::Identity() - Aprime.adjoint() * Aprime;
-  }
+  CMatrix C = CMatrix::Identity(n, n) - Aprime.adjoint() * Aprime;
 
   // 5) sqrt(B), sqrt(C)
   auto sqrtB_opt = matrix_sqrt(B);
@@ -206,27 +190,22 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   auto const& sqrtC = *sqrtC_opt;
 
   // 6) Build PiL, PiR, and U
-  using ResultT = BlockEncoding<Derived>;
+  using encoding_t = BlockEncoding<Derived>;
+  using u_matrix_t = typename encoding_t::UMatrix;
+  using pi_l_t = typename encoding_t::PiLMatrix;
+  using pi_r_t = typename encoding_t::PiRMatrix;
 
   // Let's define the runtime dimension for (m+n):
   auto const mnRun = m + n;
   // We'll build the result object
-  ResultT result;
+  encoding_t result;
 
-  // In case M_+N_ is Dynamic, we need to .resize(...) each:
-  if constexpr (ResultT::MN_ == Eigen::Dynamic) {
-	result.U.resize(mnRun, mnRun);
-	result.PiL.resize(mnRun, m);
-	result.PiR.resize(mnRun, n);
-  } else {
-	// If it's fixed-size, no resize necessary (but you must ensure m+n
-	// matches M_+N_ at runtime!)
-  }
 
   // Now set them to zero:
-  result.U.setZero(mnRun, mnRun);
-  result.PiL.setZero(mnRun, m);
-  result.PiR.setZero(mnRun, n);
+  result.U = u_matrix_t::Zero(mnRun, mnRun);
+  result.PiL = pi_l_t::Zero(mnRun, m);
+  result.PiR = pi_r_t::Zero(mnRun, n);
+
 
   // PiL = [ I_{m};  0_{n} ]
   // PiR = [ I_{n};  0_{m} ]
