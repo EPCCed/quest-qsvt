@@ -3,6 +3,7 @@
 //
 export module qsvt_tools;
 export import :embedding;
+export import :hermitianise;
 
 export namespace qsvt_tools {
 auto version() -> void;

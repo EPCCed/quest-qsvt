@@ -4,20 +4,19 @@ module;
 #include <complex>
 #include <Eigen/Eigen>
 #include <optional>
-#include <ranges>
 
 export module qsvt_tools:embedding;
 import utils;
 
 namespace qsvt_tools::block_embedding {
 /// If A != Dynamic and B != Dynamic, returns A+B; else returns Dynamic.
-constexpr int sum_or_dynamic(int A, int B) {
+constexpr auto sum_or_dynamic(auto A, auto B) {
   return (A != Eigen::Dynamic && B != Eigen::Dynamic) ? (A + B)
 													  : Eigen::Dynamic;
 }
 
 /// Returns `ctDim` if it's != Dynamic, otherwise returns `rtDim`.
-constexpr int compiletime_or_runtime(int ctDim, int rtDim) {
+constexpr auto compiletime_or_runtime(auto ctDim, auto rtDim) {
   return (ctDim == Eigen::Dynamic) ? rtDim : ctDim;
 }
 
@@ -200,12 +199,10 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   // We'll build the result object
   encoding_t result;
 
-
   // Now set them to zero:
   result.U = u_matrix_t::Zero(mnRun, mnRun);
   result.PiL = pi_l_t::Zero(mnRun, m);
   result.PiR = pi_r_t::Zero(mnRun, n);
-
 
   // PiL = [ I_{m};  0_{n} ]
   // PiR = [ I_{n};  0_{m} ]

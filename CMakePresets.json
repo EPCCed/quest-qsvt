@@ -124,10 +124,10 @@
       "description": "Target Unix-like OS with the gcc compiler, debug build type",
       "inherits": "conf-unixlike-common",
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "gcc",
-        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_C_COMPILER": "gcc-15",
+        "CMAKE_CXX_COMPILER": "g++-15",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_PREFIX_PATH": "/opt/quest/gcc/lib/cmake/QuEST"
+        "CMAKE_PREFIX_PATH": "/opt/quest/gcc/quest/lib/cmake/"
       }
     },
     {
@@ -136,10 +136,10 @@
       "description": "Target Unix-like OS with the gcc compiler, release build type",
       "inherits": "conf-unixlike-common",
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_C_COMPILER": "gcc-15",
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_PREFIX_PATH" : "/opt/quest/gcc/lib/cmake/QuEST"
+        "CMAKE_PREFIX_PATH" : "/opt/quest/gcc/quest/lib/cmake/"
       }
     },
     {
@@ -151,7 +151,7 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_PREFIX_PATH" : "/opt/quest/clang/lib/cmake/QuEST"
+        "CMAKE_PREFIX_PATH" : "/opt/quest/clang/quest/lib/cmake/"
       }
     },
     {
@@ -163,7 +163,7 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_PREFIX_PATH" : "/opt/quest/clang/lib/cmake/QuEST"
+        "CMAKE_PREFIX_PATH" : "/opt/quest/clang/quest/lib/cmake/"
       }
     }
   ],

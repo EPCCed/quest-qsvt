@@ -1,6 +1,8 @@
 //
 // Created by Erich Essmann on 17/02/2025.
 //
+#include <fmt/format.h>
+
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <Eigen/Dense>

@@ -2,49 +2,139 @@
 // Created by Erich Essmann on 17/02/2025.
 //
 #include <fmt/format.h>
-#include <catch2/catch_test_macros.hpp>
+#include <fmt/std.h>
 #include <catch2/catch_template_test_macros.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <cstddef>
 #include <Eigen/Dense>
 #include <random>
-#include <tuple>
-#include <cstddef>
-
 
 import qsvt_tools;
 import utils;
 
-static constexpr bool VERBOSE = true;
+static constexpr bool VERBOSE = false;
 
-
-TEST_CASE("Create Block Embedding", "[unit][matrix]") {
-  SECTION("Dynamic Matrices") {
-    using MatrixType = Eigen::MatrixXd;
-    MatrixType mat;
-    mat.setRandom(4, 3);
-
-    auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
-    REQUIRE(res);
-    auto const& [U, PiL, PiR, alpha] = *res;
+TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
+				   "[unit][matrix]",
+				   Eigen::Matrix2d,
+				   Eigen::Matrix3d,
+				   Eigen::Matrix4d,
+				   Eigen::Matrix2cd,
+				   Eigen::Matrix3cd,
+				   Eigen::Matrix4cd) {
+  SECTION("Constant Matrices") {
+	TestType mat = TestType::Constant(1.0);
+	auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
+	REQUIRE(res);
+	auto const& [U, PiL, PiR, alpha] = *res;
+	REQUIRE(utils::matrix::is_unitary(U));
     if constexpr (VERBOSE) {
       fmt::println("alpha: {}", alpha);
-      fmt::println("U and is_unitary {}:\n{}", utils::matrix::is_unitary(U), U);
+      fmt::println("U:\n{}", U);
       fmt::println("PiL:\n{}", PiL);
       fmt::println("PiR:\n{}", PiR);
+    }
+
+    auto const res_hermitian = qsvt_tools::hermitianise::hermitianise_block_encoding(*res);
+    REQUIRE(res_hermitian);
+    auto const& [Ubar, Pibar, alpha_bar] = *res_hermitian;
+    REQUIRE(utils::matrix::is_hermitian(Ubar));
+
+    if constexpr (VERBOSE) {
+      fmt::println("alpha: {}", alpha_bar);
+      fmt::println("U_bar:\n{}", Ubar);
+      fmt::println("Pi_bar:\n{}", Pibar);
     }
   }
 
-  SECTION("Fixed Matrices") {
-    using MatrixType = Eigen::Matrix<double, 2, 2>;
-    MatrixType mat = MatrixType::Constant(1.0);
+  SECTION("Random Matrices") {
+	using Scalar = typename TestType::Scalar;
+	using RealScalar = typename TestType::RealScalar;
 
-    auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
-    REQUIRE(res);
-    auto const& [U, PiL, PiR, alpha] = *res;
+	thread_local std::random_device rd;
+	thread_local std::mt19937 gen(rd());
+	std::uniform_real_distribution<double> dis(-10, 10);
+
+	TestType mat{};
+	if constexpr (std::is_same_v<Scalar, std::complex<RealScalar>>) {
+	  mat = TestType::NullaryExpr([&dis]() -> std::complex<RealScalar> {
+		return {dis(gen), dis(gen)};
+	  });
+	} else {
+	  mat = TestType::NullaryExpr([&dis]() { return dis(gen); });
+	}
+
+	auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
+	REQUIRE(res);
+	auto const& [U, PiL, PiR, alpha] = *res;
+	REQUIRE(utils::matrix::is_unitary(U));
     if constexpr (VERBOSE) {
       fmt::println("alpha: {}", alpha);
-      fmt::println("U and is_unitary {}:\n{}", utils::matrix::is_unitary(U), U);
+      fmt::println("U:\n{}", U);
       fmt::println("PiL:\n{}", PiL);
       fmt::println("PiR:\n{}", PiR);
     }
+
+    auto const res_hermitian = qsvt_tools::hermitianise::hermitianise_block_encoding(*res);
+    REQUIRE(res_hermitian);
+    auto const& [Ubar, Pibar, alpha_bar] = *res_hermitian;
+    REQUIRE(utils::matrix::is_hermitian(Ubar));
+    if constexpr (VERBOSE) {
+      fmt::println("alpha: {}", alpha_bar);
+      fmt::println("U_bar:\n{}", Ubar);
+      fmt::println("Pi_bar:\n{}", Pibar);
+    }
+  }
+}
+
+TEMPLATE_TEST_CASE("Block Embedding Dynamic Matrix",
+				   "[unit][matrix]",
+				   double,
+				   std::complex<double>) {
+  using matrix_t = Eigen::Matrix<TestType, Eigen::Dynamic, Eigen::Dynamic>;
+  auto dim_m = GENERATE(2, 4, 8, 16, 32);
+  auto dim_n = GENERATE(2, 3, 8, 16, 32);
+
+  SECTION("Constant Matrices") {
+	matrix_t mat = matrix_t::Ones(dim_m, dim_n);
+	auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
+	REQUIRE(res);
+	auto const& [U, PiL, PiR, alpha] = *res;
+	REQUIRE(utils::matrix::is_unitary(U));
+
+    auto const res_hermitian = qsvt_tools::hermitianise::hermitianise_block_encoding(*res);
+    REQUIRE(res_hermitian);
+    auto const& [Ubar, Pibar, alpha_bar] = *res_hermitian;
+    REQUIRE(utils::matrix::is_hermitian(Ubar));
+  }
+
+  SECTION("Random Matrices") {
+	using Scalar = typename matrix_t::Scalar;
+	using RealScalar = typename matrix_t::RealScalar;
+
+	thread_local std::random_device rd;
+	thread_local std::mt19937 gen(rd());
+	std::uniform_real_distribution<double> dis(-10, 10);
+
+	matrix_t mat{};
+	if constexpr (std::is_same_v<Scalar, std::complex<RealScalar>>) {
+	  mat = matrix_t::NullaryExpr(dim_m, dim_n,
+								  [&dis]() -> std::complex<RealScalar> {
+									return {dis(gen), dis(gen)};
+								  });
+	} else {
+	  mat = matrix_t::NullaryExpr(dim_m, dim_n, [&dis]() { return dis(gen); });
+	}
+
+	auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
+	REQUIRE(res);
+	auto const& [U, PiL, PiR, alpha] = *res;
+	REQUIRE(utils::matrix::is_unitary(U));
+
+    auto const res_hermitian = qsvt_tools::hermitianise::hermitianise_block_encoding(*res);
+    REQUIRE(res_hermitian);
+    auto const& [Ubar, Pibar, alpha_bar] = *res_hermitian;
+    REQUIRE(utils::matrix::is_hermitian(Ubar));
   }
 }

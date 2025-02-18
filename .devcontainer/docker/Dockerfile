@@ -20,7 +20,7 @@
 # Package Versions
 #
 # LLVM:   https://packages.debian.org/trixie/llvm                   19.0
-# GCC:    https://packages.debian.org/trixie/gcc                    14.2.0
+# GCC:    https://packages.debian.org/trixie/gcc                    15.0.0
 # Vulkan: https://packages.debian.org/trixie/libvulkan-dev          1.3.296.0
 # MESA:   https://packages.debian.org/trixie/mesa-vulkan-drivers    24.2.8
 #
@@ -76,10 +76,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
 WORKDIR /tmp
 RUN echo "Download Stage" && \
     apt-get update && apt-get install --no-install-recommends --assume-yes \
-    ca-certificates curl jq && \
+    ca-certificates curl git jq && \
     curl $CURL_OPTIONS -o ikos.xz https://github.com/NASA-SW-VnV/ikos/archive/refs/tags/v${IKOS_VERSION}.tar.gz && \
 #   curl $CURL_OPTIONS -o gcc.xz "http://ftp.gnu.org/gnu/gcc/gcc-14.2.0/gcc-14.2.0.tar.xz" && \
-#    curl $CURL_OPTIONS -o vulkansdk.xz "https://sdk.lunarg.com/sdk/download/${VULKAN_VERSION}/linux/vulkansdk-linux-$DEV_ARCH-${VULKAN_VERSION}.tar.xz" && \
+    git clone git://gcc.gnu.org/git/gcc.git && \
+#   curl $CURL_OPTIONS -o vulkansdk.xz "https://sdk.lunarg.com/sdk/download/${VULKAN_VERSION}/linux/vulkansdk-linux-$DEV_ARCH-${VULKAN_VERSION}.tar.xz" && \
     curl $CURL_OPTIONS -o mesa.xz "https://archive.mesa3d.org/mesa-${MESA_VERSION}.tar.xz" && \
 	# Cleanup
 	apt-get autoremove -y && \
@@ -536,79 +537,79 @@ RUN echo "GCC - Extract" && \
     apt-get clean autoclean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# COPY --from=downloader /tmp/gcc.xz /tmp/gcc.xz
-# RUN echo "GCC - Extract" && \
+COPY --from=downloader /tmp/gcc /gcc-15.0.0
+RUN echo "GCC - Extract" && \
 #     tar xf /tmp/gcc.xz && rm /tmp/gcc.xz && \
-#     apt-get update && apt-get install --no-install-recommends --assume-yes \
-#     libmpfr-dev libgmp3-dev libmpc-dev
+     apt-get update && apt-get install --no-install-recommends --assume-yes \
+     libmpfr-dev libgmp3-dev libmpc-dev build-essential libisl-dev bison flex texinfo
 
 # set default compiler to gcc
-# ENV CC=/usr/bin/gcc \
-#     CXX=/usr/bin/g++
+ENV CC=/usr/bin/gcc \
+    CXX=/usr/bin/g++
 
 # installing into /usr instead of /usr/local to have consistent paths in CMakePresets:
 # /usr/bin/g++-12
 # /usr/bin/g++-13
-# WORKDIR /gcc-14.2.0
+WORKDIR /gcc-15.0.0
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # https://gcc.gnu.org/install/configure.html
-# RUN echo "GCC - Compile" && \
-#     ./configure \
-#     --libdir=/usr/lib \
-#     --libexecdir=/usr/lib \
-#     --prefix=/usr \
-#     --program-suffix=-14 \
-#     --build=$DEV_ARCH-linux-gnu \
-#     --host=$DEV_ARCH-linux-gnu \
-#     --target=$DEV_ARCH-linux-gnu \
-#     --disable-multilib \
-#     --disable-libquadmath \
-#     --disable-vtable-verify \
-#     --disable-werror \
-#     --enable-cet \
-#     --enable-lto \
-#     --enable-checking=release \
-#     --enable-clocale=gnu \
-#     --enable-default-pie \
-#     --enable-gnu-unique-object \
-#     --enable-languages=c,c++ \
-#     --enable-libstdcxx-debug \
-#     --enable-libstdcxx-time=yes \
-#     --enable-linker-build-id \
-#     --enable-nls \
-#     --enable-multiarch \
-#     --enable-plugin \
-#     --enable-shared \
-#     --enable-shared-libgcc \
-#     --enable-static \
-#     --enable-threads=posix \
-#     --enable-libsanitizer \
-#     --without-included-gettext \
-#     --without-cuda-driver \
+RUN echo "GCC - Compile" && \
+     ./configure \
+     --libdir=/usr/lib \
+     --libexecdir=/usr/lib \
+     --prefix=/usr \
+     --program-suffix=-15 \
+     --build=$DEV_ARCH-linux-gnu \
+     --host=$DEV_ARCH-linux-gnu \
+     --target=$DEV_ARCH-linux-gnu \
+     --disable-multilib \
+     --disable-libquadmath \
+     --disable-vtable-verify \
+     --disable-werror \
+     --enable-cet \
+     --enable-lto \
+     --enable-checking=release \
+     --enable-clocale=gnu \
+     --enable-default-pie \
+     --enable-gnu-unique-object \
+     --enable-languages=c,c++ \
+     --enable-libstdcxx-debug \
+     --enable-libstdcxx-time=yes \
+     --enable-linker-build-id \
+     --enable-nls \
+     --enable-multiarch \
+     --enable-plugin \
+     --enable-shared \
+     --enable-shared-libgcc \
+     --enable-static \
+     --enable-threads=posix \
+     --enable-libsanitizer \
+     --without-included-gettext \
+     --without-cuda-driver \
 #     --with-arch-32=i686 \
 #     --with-abi=m64 \
-#     --with-tune=generic \
-#     --with-default-libstdcxx-abi=new \
-#     --with-gcc-major-version-only \
-#     --with-system-zlib && \
-#     make -s -j"$(nproc)" all-gcc > /dev/null 2>&1 && \
-#     make -s -j"$(nproc)" all-target-libgcc > /dev/null 2>&1 && \
-#     make -s -j"$(nproc)" all-target-libsanitizer > /dev/null 2>&1 && \
-#     make -s -j"$(nproc)" all-target-libatomic > /dev/null 2>&1 && \
-#     make install-gcc && \
-#     make install-target-libgcc && \
-#     make install-target-libsanitizer && \
-#     make install-target-libatomic
+     --with-tune=native \
+     --with-default-libstdcxx-abi=new \
+     --with-gcc-major-version-only \
+     --with-system-zlib && \
+     make -s -j"$(nproc)" all-gcc > /dev/null 2>&1 && \
+     make -s -j"$(nproc)" all-target-libgcc > /dev/null 2>&1 && \
+     make -s -j"$(nproc)" all-target-libsanitizer > /dev/null 2>&1 && \
+     make -s -j"$(nproc)" all-target-libatomic > /dev/null 2>&1 && \
+     make install-gcc && \
+     make install-target-libgcc && \
+     make install-target-libsanitizer && \
+     make install-target-libatomic
 
 # return from /gcc-x.y.z folder
-#WORKDIR /
+WORKDIR /
 
 # remove gcc source folder and dependencies
-#RUN echo "GCC - Cleanup" && \
-#    rm -rf gcc-14.2.0 && \
-#    apt-get autoremove -y libmpfr-dev libgmp3-dev libmpc-dev
+RUN echo "GCC - Cleanup" && \
+    rm -rf gcc-15.0.0 && \
+    apt-get autoremove -y libmpfr-dev libgmp3-dev libmpc-dev build-essential libisl-dev bison flex texinfo
 
 # reset default compiler to clang
 ENV CC=/usr/bin/clang \
