@@ -7,6 +7,7 @@ export import :calculations;
 export import :channels;
 export import :debug;
 export import :decoherence;
+export import :eigen;
 export import :environment;
 export import :initialisations;
 export import :matrices;

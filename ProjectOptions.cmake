@@ -186,6 +186,7 @@ macro(rr_qsvt_local_options)
 endmacro()
 
 macro(rr_qsvt_find_dependencies)
+	#find_package(OpenMP REQUIRED)
 	find_package(fmt CONFIG REQUIRED)
 	find_package(spdlog CONFIG REQUIRED)
 

@@ -21,6 +21,7 @@ target_sources(quest
 		channels.ixx
 		debug.ixx
 		decoherence.ixx
+		eigen.ixx
 		environment.ixx
 		initialisations.ixx
 		matrices.ixx
@@ -31,3 +32,9 @@ target_sources(quest
 		qureg.ixx
 		types.ixx
 )
+
+if (OpenMP_FOUND)
+	target_link_libraries(quest PUBLIC OpenMP::OpenMP_CXX)
+elseif (MPI_FOUND)
+	target_link_libraries(quest PUBLIC MPI::MPI_CXX)
+endif ()

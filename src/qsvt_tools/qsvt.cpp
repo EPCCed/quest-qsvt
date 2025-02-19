@@ -5,6 +5,7 @@ module;
 #include <fmt/format.h>
 
 module qsvt_tools;
+
 namespace qsvt_tools {
 auto version() -> void {
   fmt::println("version: 0.0.1");
