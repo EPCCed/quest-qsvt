@@ -5,29 +5,17 @@ module;
 #include <Eigen/Eigen>
 #include <optional>
 
-export module qsvt_tools:embedding;
+export module qsvt_tools:encoding;
+import :base;
 import utils;
 
-namespace qsvt_tools::block_embedding {
-/// If A != Dynamic and B != Dynamic, returns A+B; else returns Dynamic.
-constexpr auto sum_or_dynamic(auto A, auto B) {
-  return (A != Eigen::Dynamic && B != Eigen::Dynamic) ? (A + B)
-													  : Eigen::Dynamic;
-}
-
-/// Returns `ctDim` if it's != Dynamic, otherwise returns `rtDim`.
-constexpr auto compiletime_or_runtime(auto ctDim, auto rtDim) {
-  return (ctDim == Eigen::Dynamic) ? rtDim : ctDim;
-}
-
-}  // namespace qsvt_tools::block_embedding
-
-export namespace qsvt_tools::block_embedding {
+export namespace qsvt_tools::encoding {
 
 template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
 	-> std::optional<typename Derived::RealScalar> {
-  Eigen::BDCSVD<Derived> svd(mat);
+  using MatrixType = typename Derived::PlainObject;
+  Eigen::JacobiSVD<MatrixType> svd(mat.derived());
   auto const alpha = svd.singularValues()[0];
   if (alpha < tol) {
 	return {};
@@ -82,10 +70,9 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 		  .cwiseSqrt();
 
   // 3) Reconstruct sqrt(M) = V * diag(sqrt(evals)) * V^dagger
-  auto V = es.eigenvectors();  // orthonormal for SelfAdjointEigenSolver
-  auto D = sqrtVal.asDiagonal();
-
-  return V * D * V.adjoint();
+  return (es.eigenvectors() * sqrtVal.asDiagonal() *
+		  es.eigenvectors().adjoint())
+	  .eval();
 }
 
 /**
@@ -138,7 +125,7 @@ struct BlockEncoding {
 
 template <typename Derived>
 auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
-	-> std::optional<BlockEncoding<Derived>> {
+	-> std::optional<BlockEncoding<typename Derived::PlainObject>> {
   using InputMatrix = Derived;
   using Scalar = typename InputMatrix::Scalar;
   using RealScalar = typename Eigen::NumTraits<Scalar>::Real;
@@ -189,7 +176,7 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   auto const& sqrtC = *sqrtC_opt;
 
   // 6) Build PiL, PiR, and U
-  using encoding_t = BlockEncoding<Derived>;
+  using encoding_t = BlockEncoding<WorkingMatrix>;
   using u_matrix_t = typename encoding_t::UMatrix;
   using pi_l_t = typename encoding_t::PiLMatrix;
   using pi_r_t = typename encoding_t::PiRMatrix;
@@ -224,4 +211,4 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   return result;
 }
 
-}  // namespace qsvt_tools::block_embedding
+}  // namespace qsvt_tools::encoding

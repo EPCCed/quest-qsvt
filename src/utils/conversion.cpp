@@ -1,0 +1,58 @@
+//
+// Created by Erich Essmann on 20/02/2025.
+//
+module;
+#include <Eigen/Dense>
+
+module conversion;
+import quest;
+
+namespace conversion {
+/*--------------------------------------------------
+ | Fixed-size: CompMatr1 (2x2)
+ *--------------------------------------------------*/
+
+auto compmatr1_to_eigen(quest::CompMatr1& quest_mat)
+	-> Eigen::Map<Eigen::Matrix<quest::qcomp, 2, 2, Eigen::RowMajor>> {
+  return Eigen::Map<Eigen::Matrix<quest::qcomp, 2, 2, Eigen::RowMajor>>(
+	  &quest_mat.elems[0][0]);
+}
+
+auto compmatr1_to_eigen(quest::CompMatr1 const& quest_mat)
+	-> Eigen::Map<Eigen::Matrix<quest::qcomp, 2, 2, Eigen::RowMajor> const> {
+  return Eigen::Map<Eigen::Matrix<quest::qcomp, 2, 2, Eigen::RowMajor> const>(
+	  &quest_mat.elems[0][0]);
+}
+
+/*--------------------------------------------------
+ | Fixed-size: CompMatr2 (4x4)
+ *--------------------------------------------------*/
+
+auto compmatr2_to_eigen(quest::CompMatr2& quest_mat)
+	-> Eigen::Map<Eigen::Matrix<quest::qcomp, 4, 4, Eigen::RowMajor>> {
+  return Eigen::Map<Eigen::Matrix<quest::qcomp, 4, 4, Eigen::RowMajor>>(
+	  &quest_mat.elems[0][0]);
+}
+
+auto compmatr2_to_eigen(quest::CompMatr2 const& quest_mat)
+	-> Eigen::Map<Eigen::Matrix<quest::qcomp, 4, 4, Eigen::RowMajor> const> {
+  return Eigen::Map<Eigen::Matrix<quest::qcomp, 4, 4, Eigen::RowMajor> const>(
+	  &quest_mat.elems[0][0]);
+}
+
+/*--------------------------------------------------
+ | Dynamic-size: CompMatr
+ *--------------------------------------------------*/
+auto compmatr_to_eigen(quest::CompMatr const& quest_mat)
+	-> Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic> {
+  Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic> out(
+	  quest_mat.numRows, quest_mat.numRows);
+  for (int i = 0; i < quest_mat.numRows; i++) {
+	for (int j = 0; j < quest_mat.numRows; j++) {
+	  out(i, j) = quest_mat.cpuElems[i][j];
+	}
+  }
+
+  return out;
+}
+}  // namespace conversion

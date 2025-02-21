@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.25...3.30)
+cmake_minimum_required(VERSION 3.30)
 
 # Only set the cxx_standard if it is not set by someone else
 if (NOT DEFINED CMAKE_CXX_STANDARD)
@@ -22,6 +22,9 @@ rr_qsvt_setup_options()
 rr_qsvt_global_options()
 rr_qsvt_local_options()
 rr_qsvt_find_dependencies()
+
+# don't know if this should be set globally from here or not...
+#set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
 
 find_package(Git)

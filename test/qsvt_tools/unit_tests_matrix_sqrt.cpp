@@ -29,7 +29,7 @@ TEMPLATE_TEST_CASE_SIG(
 
   SECTION("Returns Idenity") {
 	matrix_t mat = matrix_t::Identity();
-	auto res = qsvt_tools::block_embedding::matrix_sqrt(mat, TOL);
+	auto res = qsvt_tools::encoding::matrix_sqrt(mat, TOL);
 	REQUIRE(res);
     auto mat_sqrt = *res;
 
@@ -44,13 +44,13 @@ TEMPLATE_TEST_CASE_SIG(
 	std::uniform_real_distribution<double> dis(-10, 10);
 
 	matrix_t mat_a = matrix_t::NullaryExpr([&dis]() { return dis(gen); });
-	auto res_norm = qsvt_tools::block_embedding::spectral_norm(mat_a);
+	auto res_norm = qsvt_tools::encoding::spectral_norm(mat_a);
 	REQUIRE(res_norm);
 
 	auto alpha = res_norm.value();
 	auto a_prime = mat_a / alpha;
 	auto mat_h = matrix_t::Identity() - (a_prime * a_prime.adjoint());
-	auto res = qsvt_tools::block_embedding::matrix_sqrt(mat_h, TOL);
+	auto res = qsvt_tools::encoding::matrix_sqrt(mat_h, TOL);
 	REQUIRE(res);
 
     auto mat_sqrt = *res;
@@ -68,13 +68,13 @@ TEMPLATE_TEST_CASE_SIG(
     std::uniform_real_distribution<double> dis(-10, 10);
 
     cmatrix_t mat_a = cmatrix_t::NullaryExpr([&dis]() -> std::complex<double> { return {dis(gen), dis(gen)}; });
-    auto res_norm = qsvt_tools::block_embedding::spectral_norm(mat_a);
+    auto res_norm = qsvt_tools::encoding::spectral_norm(mat_a);
     REQUIRE(res_norm);
 
     auto alpha = res_norm.value();
     auto a_prime = mat_a / alpha;
     auto mat_h = matrix_t::Identity() - (a_prime * a_prime.adjoint());
-    auto res = qsvt_tools::block_embedding::matrix_sqrt(mat_h, TOL);
+    auto res = qsvt_tools::encoding::matrix_sqrt(mat_h, TOL);
     REQUIRE(res);
 
     auto mat_sqrt = *res;

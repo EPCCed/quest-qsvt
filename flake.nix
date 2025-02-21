@@ -9,8 +9,12 @@
     flake-utils = {
       url = "github:numtide/flake-utils";
     };
+    quest = {
+        url = "github:eessmann/QuEST/nix-flake";
+        inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
-  outputs = { nixpkgs, flake-utils, ... }: flake-utils.lib.eachDefaultSystem (system:
+  outputs = inputs @ { nixpkgs, flake-utils, ... }: flake-utils.lib.eachDefaultSystem (system:
     let
       pkgs = import nixpkgs {
         inherit system;
@@ -18,12 +22,13 @@
       pname = "rr-qsvt";
       version = "0.0.1";
       src = ./.;
-      buildInputs = with pkgs; [
-        fmt
-        spdlog
-        catch2_3
-        eigen
-        spectra
+      buildInputs = [
+        pkgs.fmt
+        pkgs.spdlog
+        pkgs.catch2_3
+        pkgs.eigen
+        pkgs.spectra
+        inputs.quest.outputs.defaultPackage.aarch64-darwin
       ];
       nativeBuildInputs = with pkgs; [
         cmake
@@ -31,7 +36,7 @@
         cppcheck
         doxygen
       ];
-      rr-qsvt = pkgs.llvmPackages.stdenv.mkDerivation {
+      rr-qsvt = pkgs.stdenv.mkDerivation {
         inherit buildInputs nativeBuildInputs pname version src;
       };
 

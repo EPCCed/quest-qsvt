@@ -598,10 +598,14 @@ RUN echo "GCC - Compile" && \
      make -s -j"$(nproc)" all-target-libgcc > /dev/null 2>&1 && \
      make -s -j"$(nproc)" all-target-libsanitizer > /dev/null 2>&1 && \
      make -s -j"$(nproc)" all-target-libatomic > /dev/null 2>&1 && \
+     make -s -j"$(nproc)" all-target-libgomp > /dev/null 2>&1 && \
+     make -s -j"$(nproc)" all-target-libstdc++-v3 > /dev/null 2>&1 && \
      make install-gcc && \
      make install-target-libgcc && \
      make install-target-libsanitizer && \
-     make install-target-libatomic
+     make install-target-libatomic && \
+     make install-target-libgomp && \
+     make install-target-libstdc++-v3
 
 # return from /gcc-x.y.z folder
 WORKDIR /

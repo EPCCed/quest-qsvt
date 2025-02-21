@@ -2,9 +2,11 @@
 // Created by Erich Essmann on 13/02/2025.
 //
 module;
+#include <vector>
 #include <quest/include/matrices.h>
 
 export module quest:matrices;
+import :types;
 
 export namespace quest {
 using ::CompMatr;
@@ -21,19 +23,19 @@ using ::FullStateDiagMatr;
  * FIZED-SIZE MATRIX GETTERS VIA POINTERS
  */
 
-CompMatr1 getCompMatr1(qcomp** in) {
+quest::CompMatr1 getCompMatr1(quest::qcomp** in) {
   return ::getCompMatr1(in);
 }
 
-CompMatr2 getCompMatr2(qcomp** in) {
+quest::CompMatr2 getCompMatr2(quest::qcomp** in) {
   return ::getCompMatr2(in);
 }
 
-DiagMatr1 getDiagMatr1(qcomp* in) {
+quest::DiagMatr1 getDiagMatr1(quest::qcomp* in) {
   return ::getDiagMatr1(in);
 }
 
-DiagMatr2 getDiagMatr2(qcomp* in) {
+quest::DiagMatr2 getDiagMatr2(quest::qcomp* in) {
   return ::getDiagMatr2(in);
 }
 
@@ -41,24 +43,24 @@ DiagMatr2 getDiagMatr2(qcomp* in) {
  * FIZED-SIZE MATRIX GETTERS VIA ARRAYS & VECTORS
  */
 
-CompMatr1 getCompMatr1(qcomp in[2][2]) {
+quest::CompMatr1 getCompMatr1(quest::qcomp in[2][2]) {
   return ::_getCompMatr1FromArr(in);
 }
-CompMatr2 getCompMatr2(qcomp in[4][4]) {
+quest::CompMatr2 getCompMatr2(quest::qcomp in[4][4]) {
   return ::_getCompMatr2FromArr(in);
 }
 
-CompMatr1 getCompMatr1(std::vector<std::vector<qcomp>> in) {
+quest::CompMatr1 getCompMatr1(std::vector<std::vector<quest::qcomp>> in) {
   return ::getCompMatr1(std::move(in));
 };
-CompMatr2 getCompMatr2(std::vector<std::vector<qcomp>> in) {
+quest::CompMatr2 getCompMatr2(std::vector<std::vector<quest::qcomp>> in) {
   return ::getCompMatr2(std::move(in));
 };
 
-DiagMatr1 getDiagMatr1(std::vector<qcomp> in) {
+quest::DiagMatr1 getDiagMatr1(std::vector<quest::qcomp> in) {
   return ::getDiagMatr1(std::move(in));
 };
-DiagMatr2 getDiagMatr2(std::vector<qcomp> in) {
+quest::DiagMatr2 getDiagMatr2(std::vector<quest::qcomp> in) {
   return ::getDiagMatr2(std::move(in));
 };
 

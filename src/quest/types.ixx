@@ -11,7 +11,7 @@ using ::qcomp;
 using ::qindex;
 using ::qreal;
 
-constexpr auto getQcomp(qreal re, qreal im) -> qcomp {
+constexpr auto getQcomp(quest::qreal re, quest::qreal im) -> quest::qcomp {
   return {re, im};
 }
 

@@ -6,7 +6,8 @@ module;
 #include <Eigen/Eigen>
 
 export module qsvt_tools:hermitianise;
-import :embedding;
+import :base;
+import :encoding;
 
 export namespace qsvt_tools::hermitianise {
 
@@ -23,7 +24,7 @@ struct HermitianizedBlockEncoding {
   /// M_, N_ are from the original A (M x N).  MN_ = M+N.
   static constexpr auto M_ = Derived::RowsAtCompileTime;
   static constexpr auto N_ = Derived::ColsAtCompileTime;
-  static constexpr auto MN_ = block_embedding::sum_or_dynamic(M_, N_);
+  static constexpr auto MN_ = sum_or_dynamic(M_, N_);
 
   // For the "barred" operators, we have dimension 2*MN_ if MN_ is known at
   // compile time
@@ -67,7 +68,7 @@ struct HermitianizedBlockEncoding {
  * with the same alpha.
  */
 template <typename Derived>
-auto hermitianise_block_encoding(block_embedding::BlockEncoding<Derived> const& block_enc)
+auto hermitianise_block_encoding(encoding::BlockEncoding<Derived> const& block_enc)
 	-> std::optional<HermitianizedBlockEncoding<Derived>> {
   using ReturnT = HermitianizedBlockEncoding<Derived>;
 

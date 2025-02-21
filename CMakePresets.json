@@ -165,6 +165,17 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_PREFIX_PATH" : "/opt/quest/clang/quest/lib/cmake/"
       }
+    },
+    {
+      "name": "nix-release",
+      "displayName": "nix Release",
+      "description": "Target Unix-like OS with the clang compiler, release build type",
+      "inherits": "conf-common",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cc",
+        "CMAKE_CXX_COMPILER": "CC",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "testPresets": [

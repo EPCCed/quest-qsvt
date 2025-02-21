@@ -7,11 +7,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
-#include <Eigen/Dense>
+#include <Eigen/Eigen>
 #include <random>
 
-import qsvt_tools;
 import utils;
+import qsvt_tools;
+import conversion;
 
 static constexpr bool VERBOSE = false;
 
@@ -25,7 +26,7 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
 				   Eigen::Matrix4cd) {
   SECTION("Constant Matrices") {
 	TestType mat = TestType::Constant(1.0);
-	auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
+	auto const res = qsvt_tools::encoding::create_block_encoding(mat);
 	REQUIRE(res);
 	auto const& [U, PiL, PiR, alpha] = *res;
 	REQUIRE(utils::matrix::is_unitary(U));
@@ -65,7 +66,7 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
 	  mat = TestType::NullaryExpr([&dis]() { return dis(gen); });
 	}
 
-	auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
+	auto const res = qsvt_tools::encoding::create_block_encoding(mat);
 	REQUIRE(res);
 	auto const& [U, PiL, PiR, alpha] = *res;
 	REQUIRE(utils::matrix::is_unitary(U));
@@ -98,7 +99,7 @@ TEMPLATE_TEST_CASE("Block Embedding Dynamic Matrix",
 
   SECTION("Constant Matrices") {
 	matrix_t mat = matrix_t::Ones(dim_m, dim_n);
-	auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
+	auto const res = qsvt_tools::encoding::create_block_encoding(mat);
 	REQUIRE(res);
 	auto const& [U, PiL, PiR, alpha] = *res;
 	REQUIRE(utils::matrix::is_unitary(U));
@@ -127,7 +128,7 @@ TEMPLATE_TEST_CASE("Block Embedding Dynamic Matrix",
 	  mat = matrix_t::NullaryExpr(dim_m, dim_n, [&dis]() { return dis(gen); });
 	}
 
-	auto const res = qsvt_tools::block_embedding::create_block_encoding(mat);
+	auto const res = qsvt_tools::encoding::create_block_encoding(mat);
 	REQUIRE(res);
 	auto const& [U, PiL, PiR, alpha] = *res;
 	REQUIRE(utils::matrix::is_unitary(U));

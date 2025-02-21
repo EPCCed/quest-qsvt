@@ -38,6 +38,8 @@ target_link_libraries(
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
 		rr_qsvt::qsvt_tools
+		rr_qsvt::utilities
+		rr_qsvt::convert
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
