@@ -43,16 +43,22 @@ auto compmatr2_to_eigen(quest::CompMatr2 const& quest_mat)
 /*--------------------------------------------------
  | Dynamic-size: CompMatr
  *--------------------------------------------------*/
-auto compmatr_to_eigen(quest::CompMatr const& quest_mat)
-	-> Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic> {
-  Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic> out(
-	  quest_mat.numRows, quest_mat.numRows);
-  for (int i = 0; i < quest_mat.numRows; i++) {
-	for (int j = 0; j < quest_mat.numRows; j++) {
-	  out(i, j) = quest_mat.cpuElems[i][j];
-	}
-  }
-
-  return out;
+auto compmatr_to_eigen(quest::CompMatr& questMat) -> Eigen::Map<
+	Eigen::
+		Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> {
+  return Eigen::Map<Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic,
+								  Eigen::RowMajor>>(
+	  questMat.cpuElemsFlat, questMat.numRows, questMat.numRows);
 }
+
+auto compmatr_to_eigen(quest::CompMatr const& questMat)
+	-> Eigen::Map<Eigen::Matrix<quest::qcomp,
+								Eigen::Dynamic,
+								Eigen::Dynamic,
+								Eigen::RowMajor> const> {
+  return Eigen::Map<Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic,
+								  Eigen::RowMajor> const>(
+	  questMat.cpuElemsFlat, questMat.numRows, questMat.numRows);
+}
+
 }  // namespace conversion

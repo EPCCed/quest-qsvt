@@ -1,0 +1,25 @@
+{
+  "$schema" : "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name" : "rr-qsvt",
+  "version-string" : "1.0.0",
+  "builtin-baseline" : "11be7f536538ace43f867c8efb3d624c43b6af54",
+  "dependencies" : [ {
+    "name" : "catch2",
+    "version>=" : "3.8.0"
+  }, {
+    "name" : "eigen3",
+    "version>=" : "3.4.0#5"
+  }, {
+    "name" : "fmt",
+    "version>=" : "11.0.2#1"
+  }, {
+    "name" : "spdlog",
+    "version>=" : "1.15.1"
+  }, {
+    "name" : "spectra",
+    "version>=" : "1.0.1"
+  }, {
+    "name" : "openmpi",
+    "version>=" : "4.1.7"
+  } ]
+}

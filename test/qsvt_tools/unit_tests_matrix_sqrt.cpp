@@ -16,7 +16,7 @@ constexpr auto matrix_dim() -> int {
 }
 
 static constexpr double TOL = 1e-12;
-static constexpr bool VERBOSE = true;
+static constexpr bool VERBOSE = false;
 
 
 TEMPLATE_TEST_CASE_SIG(
