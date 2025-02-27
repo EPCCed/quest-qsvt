@@ -1,4 +1,6 @@
 module;
+#include "config/eigen.hpp"
+
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <complex>

@@ -7,6 +7,7 @@ target_link_libraries(qsp_tools PRIVATE spdlog::spdlog)
 target_link_libraries(qsp_tools PRIVATE Eigen3::Eigen)
 
 target_link_libraries(qsp_tools PRIVATE utilities)
+target_link_libraries(qsp_tools PRIVATE qsvt_config)
 
 target_sources(qsp_tools
 		PUBLIC

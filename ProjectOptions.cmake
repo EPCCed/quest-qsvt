@@ -59,7 +59,7 @@ macro(rr_qsvt_setup_options)
 		option(rr_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
 		option(rr_qsvt_ENABLE_CACHE "Enable ccache" OFF)
 	else ()
-		option(rr_qsvt_ENABLE_IPO "Enable IPO/LTO" ON)
+		option(rr_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
 		option(rr_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
 		option(rr_qsvt_ENABLE_USER_LINKER "Enable user-selected linker" OFF)
 		option(
@@ -186,7 +186,6 @@ macro(rr_qsvt_local_options)
 endmacro()
 
 macro(rr_qsvt_find_dependencies)
-	find_package(OpenMP REQUIRED)
 	find_package(fmt CONFIG REQUIRED)
 	find_package(spdlog CONFIG REQUIRED)
 
@@ -196,4 +195,11 @@ macro(rr_qsvt_find_dependencies)
 
 	# Quest
 	find_package(QuEST REQUIRED)
+
+	# BLAS/LAPACK
+	if (NOT APPLE)
+		find_package(BLAS)
+		find_package(LAPACK)
+	endif ()
+	find_package(HPX REQUIRED)
 endmacro()

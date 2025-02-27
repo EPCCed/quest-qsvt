@@ -28,7 +28,7 @@
         pkgs.catch2_3
         pkgs.eigen
         pkgs.spectra
-        inputs.quest.outputs.defaultPackage.aarch64-darwin
+        inputs.quest.outputs.defaultPackage.${system}
       ];
       nativeBuildInputs = with pkgs; [
         cmake

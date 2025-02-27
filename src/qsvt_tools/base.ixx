@@ -2,6 +2,7 @@
 // Created by Erich Essmann on 20/02/2025.
 //
 module;
+#include "config/eigen.hpp"
 #include <Eigen/Eigen>
 
 export module qsvt_tools:base;

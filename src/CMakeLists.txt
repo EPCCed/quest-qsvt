@@ -17,4 +17,8 @@ target_link_libraries(qsvt_bin PRIVATE
 		qsp_tools
 		qsvt_tools
 		quest
+		qsvt_config
 )
+target_link_libraries(qsvt_bin PRIVATE fmt::fmt)
+target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog)
+target_link_libraries(qsvt_bin PRIVATE Eigen3::Eigen)

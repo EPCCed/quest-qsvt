@@ -3,10 +3,13 @@
 //
 module;
 #include <fmt/format.h>
+#include "config/config.hpp"
 
 module qsvt_tools;
 namespace qsvt_tools {
 auto version() -> void {
-  fmt::println("0.0.1");
+  fmt::println("project:\t{}", rr_qsvt::cmake::project_name);
+  fmt::println("version:\t{}", rr_qsvt::cmake::project_version);
+  fmt::println("git hash:\t{}", rr_qsvt::cmake::git_sha);
 }
 }

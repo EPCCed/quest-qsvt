@@ -2,6 +2,8 @@
 // Created by Erich Essmann on 11/02/2025.
 //
 module;
+#include "config/eigen.hpp"
+
 #include <Eigen/Core>
 #include <fmt/format.h>
 

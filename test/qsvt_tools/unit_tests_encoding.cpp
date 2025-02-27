@@ -1,6 +1,8 @@
 //
 // Created by Erich Essmann on 17/02/2025.
 //
+#include "config/eigen.hpp"
+
 #include <fmt/format.h>
 #include <fmt/std.h>
 #include <catch2/catch_template_test_macros.hpp>

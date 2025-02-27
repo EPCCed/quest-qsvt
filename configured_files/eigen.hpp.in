@@ -1,0 +1,8 @@
+//
+// Created by Erich Essmann on 27/02/2025.
+//
+#pragma once
+
+#define EIGEN_DONT_PARALLELIZE
+#cmakedefine EIGEN_USE_BLAS
+#cmakedefine EIGEN_USE_LAPACKE

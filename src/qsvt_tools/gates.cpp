@@ -2,6 +2,8 @@
 // Created by Erich Essmann on 21/02/2025.
 //
 module;
+#include "config/eigen.hpp"
+
 #include <cmath>
 #include <complex>
 #include <Eigen/Eigen>

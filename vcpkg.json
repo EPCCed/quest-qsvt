@@ -19,7 +19,7 @@
     "name" : "spectra",
     "version>=" : "1.0.1"
   }, {
-    "name" : "openmpi",
-    "version>=" : "4.1.7"
+    "name" : "hpx",
+    "version>=" : "1.10.0#1"
   } ]
 }

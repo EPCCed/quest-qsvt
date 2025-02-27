@@ -2,6 +2,8 @@
 // Created by Erich Essmann on 18/02/2025.
 //
 module;
+#include "config/eigen.hpp"
+
 #include <spdlog/spdlog.h>
 #include <Eigen/Eigen>
 

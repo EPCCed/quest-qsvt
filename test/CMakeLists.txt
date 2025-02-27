@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15...3.30)
+cmake_minimum_required(VERSION 3.30)
 
 project(CmakeConfigPackageTests LANGUAGES CXX)
 
@@ -35,3 +35,6 @@ target_link_libraries(
 		rr_qsvt::rr_qsvt_options
 		rr_qsvt::quest
 )
+target_link_libraries(quest_test PRIVATE fmt::fmt)
+target_link_libraries(quest_test PRIVATE spdlog::spdlog)
+target_link_libraries(quest_test PRIVATE Eigen3::Eigen)
