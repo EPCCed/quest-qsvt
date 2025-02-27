@@ -18,8 +18,5 @@
   }, {
     "name" : "spectra",
     "version>=" : "1.0.1"
-  }, {
-    "name" : "hpx",
-    "version>=" : "1.10.0#1"
-  } ]
+  }]
 }
