@@ -17,7 +17,7 @@ export namespace qsvt_tools::hermitianise {
 ///   - Ubar:  2(M+N) x 2(M+N)
 ///   - PiBar: 2(M+N) x (M+N)
 ///   - alpha: same scalar as in the original BlockEncoding
-template <typename Derived>
+template <StoredMatrix Derived>
 struct HermitianizedBlockEncoding {
   using Scalar = typename Derived::Scalar;
   using RealScalar = typename Derived::RealScalar;
@@ -71,8 +71,8 @@ struct HermitianizedBlockEncoding {
  */
 template <typename Derived>
 auto hermitianise_block_encoding(encoding::BlockEncoding<Derived> const& block_enc)
-	-> std::optional<HermitianizedBlockEncoding<Derived>> {
-  using ReturnT = HermitianizedBlockEncoding<Derived>;
+	-> std::optional<HermitianizedBlockEncoding<typename Derived::PlainObject>> {
+  using ReturnT = HermitianizedBlockEncoding<typename Derived::PlainObject>;
 
   // Convenience references
   auto const& U = block_enc.U;      // (m+n) x (m+n)

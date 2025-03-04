@@ -17,7 +17,7 @@ template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
 	-> std::optional<typename Derived::RealScalar> {
   using MatrixType = typename Derived::PlainObject;
-  Eigen::JacobiSVD<MatrixType> svd(mat.derived());
+  Eigen::BDCSVD<MatrixType> svd(mat.derived());
   auto const alpha = svd.singularValues()[0];
   if (alpha < tol) {
 	return {};
@@ -84,7 +84,7 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
  *  - PiR:  The (m+n) x n  isometry
  *  - alpha (largest singular value used to normalize)
  */
-template <typename Derived>
+template <StoredMatrix Derived>
 struct BlockEncoding {
   using Scalar = typename Derived::Scalar;
   using RealScalar = typename Derived::RealScalar;
@@ -130,7 +130,7 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	-> std::optional<BlockEncoding<typename Derived::PlainObject>> {
   using InputMatrix = Derived;
   using Scalar = typename InputMatrix::Scalar;
-  using RealScalar = typename Eigen::NumTraits<Scalar>::Real;
+  using RealScalar = typename InputMatrix::RealScalar;
   constexpr int M_ = InputMatrix::RowsAtCompileTime;
   constexpr int N_ = InputMatrix::ColsAtCompileTime;
   constexpr int Options = InputMatrix::Options;

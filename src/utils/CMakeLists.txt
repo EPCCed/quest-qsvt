@@ -21,7 +21,7 @@ elseif (MPI_FOUND)
 endif ()
 
 
-add_library(convert)
+add_library(convert conversion.cpp)
 
 add_library(rr_qsvt::convert ALIAS convert)
 target_link_libraries(convert PRIVATE rr_qsvt_options rr_qsvt_warnings)
@@ -35,8 +35,6 @@ target_sources(convert
 		FILE_SET cxx_modules TYPE CXX_MODULES
 		FILES conversion.ixx
 )
-
-target_sources(convert PRIVATE conversion.cpp)
 
 if (OpenMP_FOUND)
 	target_link_libraries(convert PUBLIC OpenMP::OpenMP_CXX)

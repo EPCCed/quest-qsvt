@@ -151,7 +151,7 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_PREFIX_PATH" : "/opt/quest/clang/quest/lib/cmake/"
+        "CMAKE_PREFIX_PATH" : "/opt/quest/quest/lib/cmake/QuEST"
       }
     },
     {
@@ -163,7 +163,7 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_PREFIX_PATH" : "/opt/quest/clang/quest/lib/cmake/"
+        "CMAKE_PREFIX_PATH" : "/opt/quest/quest/lib/cmake/QuEST"
       }
     },
     {

@@ -14,7 +14,6 @@
 
 import utils;
 import qsvt_tools;
-import conversion;
 
 static constexpr bool VERBOSE = false;
 
@@ -90,6 +89,7 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
     }
   }
 }
+
 
 TEMPLATE_TEST_CASE("Block Embedding Dynamic Matrix",
 				   "[unit][matrix]",

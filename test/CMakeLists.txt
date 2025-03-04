@@ -23,6 +23,11 @@ include(Catch)
 # Provide a simple smoke test to make sure that the CLI works and can display a --help message
 #add_test(NAME cli.has_help COMMAND intro --help)
 
+add_library(quest_test_runner)
+target_sources(quest_test_runner PRIVATE catch_main.cpp)
+target_link_libraries(quest_test_runner PUBLIC quest)
+target_link_libraries(quest_test_runner PUBLIC Catch2::Catch2)
+
 add_subdirectory(utils)
 add_subdirectory(qsvt_tools)
 
