@@ -1,7 +1,7 @@
 //
 // Created by Erich Essmann on 06/03/2025.
 //
-module;
+#pragma once
 #include "config/eigen.hpp"
 
 #include <cmath>
@@ -11,12 +11,10 @@ module;
 #include <variant>
 #include <functional>
 #include <Eigen/Eigen>
+#include <quest.h>
 
-export module qsvt_tools:circuit;
-import :base;
-import quest;
 
-export namespace qsvt_tools::circuit {
+namespace qsvt_tools::circuit {
 
 // Forward declarations
 template<typename Derived>
@@ -31,7 +29,7 @@ public:
     /**
      * @brief Apply this gate operation to the given quantum register
      */
-    void apply(quest::Qureg& qureg) const {
+    void apply(Qureg& qureg) const {
         // Static dispatch to the derived class's apply_impl
         static_cast<const Derived*>(this)->apply_impl(qureg);
     }
@@ -53,7 +51,7 @@ public:
     RGateOperation(int qubit, double theta, double phi)
         : qubit_(qubit), theta_(theta), phi_(phi) {}
 
-    void apply_impl(quest::Qureg& qureg) const;
+    void apply_impl(Qureg& qureg) const;
     std::string to_string_impl() const;
 
 private:
@@ -74,7 +72,7 @@ public:
           isometry_(std::move(isometry)),
           control_on_zero_(control_on_zero) {}
 
-    void apply_impl(quest::Qureg& qureg) const;
+    void apply_impl(Qureg& qureg) const;
     std::string to_string_impl() const;
 
 private:
@@ -95,7 +93,7 @@ public:
           unitary_(std::move(unitary)),
           control_on_zero_(control_on_zero) {}
 
-    void apply_impl(quest::Qureg& qureg) const;
+    void apply_impl(Qureg& qureg) const;
     std::string to_string_impl() const;
 
 private:
@@ -157,7 +155,7 @@ public:
     /**
      * @brief Apply the circuit to a quantum register
      */
-    void apply(quest::Qureg& qureg) const;
+    void apply(Qureg& qureg) const;
 
     /**
      * @brief Get the number of operations in this circuit

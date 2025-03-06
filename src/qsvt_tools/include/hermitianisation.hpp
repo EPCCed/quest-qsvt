@@ -1,17 +1,13 @@
-//
-// Created by Erich Essmann on 18/02/2025.
-//
-module;
+#pragma once
 #include "config/eigen.hpp"
 
-#include <spdlog/spdlog.h>
 #include <Eigen/Eigen>
+#include <spdlog/spdlog.h>
 
-export module qsvt_tools:hermitianise;
-import :base;
-import :encoding;
+#include "base.hpp"
+#include "encoding.hpp"
 
-export namespace qsvt_tools::hermitianise {
+namespace qsvt_tools::hermitianise {
 
 /// HermitianizedBlockEncoding<T>: holds:
 ///   - Ubar:  2(M+N) x 2(M+N)

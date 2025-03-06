@@ -1,15 +1,14 @@
 //
 // Created by Erich Essmann on 11/02/2025.
 //
-module;
+#pragma once
+
 #include "config/eigen.hpp"
 
 #include <Eigen/Core>
 #include <fmt/format.h>
 
-export module utils:formatter;
-
-export template <typename T>
+template <typename T>
 struct fmt::formatter<T, std::enable_if_t<std::is_base_of_v<Eigen::DenseBase<T>, T>, char>>
     : fmt::nested_formatter<typename T::Scalar>
 {

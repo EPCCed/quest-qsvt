@@ -10,7 +10,7 @@
 #include <Eigen/Dense>
 #include <random>
 
-import qsvt_tools;
+#include "encoding.hpp"
 
 template <int N>
 constexpr auto matrix_dim() -> int {

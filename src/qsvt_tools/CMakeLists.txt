@@ -1,4 +1,4 @@
-add_library(qsvt_tools base.cpp gates.cpp operations.cpp circuit.cpp)
+add_library(qsvt_tools)
 
 add_library(rr_qsvt::qsvt_tools ALIAS qsvt_tools)
 target_link_libraries(qsvt_tools PRIVATE rr_qsvt_options rr_qsvt_warnings)
@@ -7,21 +7,31 @@ target_link_libraries(qsvt_tools PRIVATE spdlog::spdlog)
 target_link_libraries(qsvt_tools PRIVATE Eigen3::Eigen)
 
 target_link_libraries(qsvt_tools PRIVATE utilities)
-target_link_libraries(qsvt_tools PRIVATE quest)
+target_link_libraries(qsvt_tools PRIVATE QuEST::QuEST)
 target_link_libraries(qsvt_tools PRIVATE qsvt_config)
 target_link_libraries(qsvt_tools PRIVATE convert)
 
 
 target_sources(qsvt_tools
 		PUBLIC
-		FILE_SET cxx_modules TYPE CXX_MODULES
-		FILES qsvt.ixx
-		base.ixx
-		circuit.ixx
-		encoding.ixx
-		hermitianisation.ixx
-		gates.ixx
-		operations.ixx
+		FILE_SET headers TYPE HEADERS
+		BASE_DIRS include
+		FILES
+		include/qsvt.hpp
+		include/base.hpp
+		include/circuit.hpp
+		include/encoding.hpp
+		include/hermitianisation.hpp
+		include/gates.hpp
+		include/operations.hpp
+)
+
+target_sources(qsvt_tools
+		PRIVATE
+		src/base.cpp
+		src/circuit.cpp
+		src/gates.cpp
+		src/operations.cpp
 )
 
 if (OpenMP_FOUND)

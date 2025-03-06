@@ -1,20 +1,20 @@
 //
 // Created by Erich Essmann on 13/02/2025.
 //
-import quest;
+#include <quest.h>
 
 int main() {
-  quest::initQuESTEnv();
-  quest::reportQuESTEnv();
+  initQuESTEnv();
+  reportQuESTEnv();
 
-  quest::Qureg qureg = quest::createQureg(20);
-  quest::reportQuregParams(qureg);
+  Qureg qureg = createQureg(20);
+  reportQuregParams(qureg);
 
-  quest::initPlusState(qureg);
-  quest::reportQureg(qureg);
+  initPlusState(qureg);
+  reportQureg(qureg);
 
-  quest::destroyQureg(qureg);
-  quest::finalizeQuESTEnv();
+  destroyQureg(qureg);
+  finalizeQuESTEnv();
 
   return 0;
 }

@@ -1,39 +1,46 @@
-add_library(utilities)
+add_library(utilities INTERFACE)
 
 add_library(rr_qsvt::utilities ALIAS utilities)
-target_link_libraries(utilities PRIVATE rr_qsvt_options rr_qsvt_warnings)
-target_link_libraries(utilities PRIVATE fmt::fmt)
-target_link_libraries(utilities PRIVATE Eigen3::Eigen)
-target_link_libraries(utilities PRIVATE qsvt_config)
+target_link_libraries(utilities INTERFACE rr_qsvt_options rr_qsvt_warnings)
+target_link_libraries(utilities INTERFACE fmt::fmt)
+target_link_libraries(utilities INTERFACE Eigen3::Eigen)
+target_link_libraries(utilities INTERFACE qsvt_config)
 
 target_sources(utilities
-		PUBLIC
-		FILE_SET cxx_modules TYPE CXX_MODULES
-		FILES formatter.ixx
-		utilities.ixx
-		matrices.ixx
+		INTERFACE
+		FILE_SET headers TYPE HEADERS
+		BASE_DIRS include
+		FILES include/formatter.hpp
+		include/matrices.hpp
+		include/utilities.hpp
 )
 
 if (OpenMP_FOUND)
-	target_link_libraries(utilities PUBLIC OpenMP::OpenMP_CXX)
+	target_link_libraries(utilities INTERFACE OpenMP::OpenMP_CXX)
 elseif (MPI_FOUND)
-	target_link_libraries(utilities PUBLIC MPI::MPI_CXX)
+	target_link_libraries(utilities INTERFACE MPI::MPI_CXX)
 endif ()
 
 
-add_library(convert conversion.cpp)
+add_library(convert)
 
 add_library(rr_qsvt::convert ALIAS convert)
 target_link_libraries(convert PRIVATE rr_qsvt_options rr_qsvt_warnings)
 target_link_libraries(convert PRIVATE fmt::fmt)
 target_link_libraries(convert PRIVATE Eigen3::Eigen)
-target_link_libraries(convert PRIVATE quest)
+target_link_libraries(convert PRIVATE QuEST::QuEST)
 target_link_libraries(convert PRIVATE qsvt_config)
 
 target_sources(convert
 		PUBLIC
-		FILE_SET cxx_modules TYPE CXX_MODULES
-		FILES conversion.ixx
+		FILE_SET headers TYPE HEADERS
+		BASE_DIRS include
+		FILES include/conversion.hpp
+)
+
+target_sources(convert
+		PRIVATE
+		src/conversion.cpp
 )
 
 if (OpenMP_FOUND)

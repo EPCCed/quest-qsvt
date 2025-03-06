@@ -9,7 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <Eigen/Dense>
 
-import utils;
+#include "utilities.hpp"
 
 TEMPLATE_TEST_CASE("Cast Matrix to Complex",
 				   "[unit][matrix]",

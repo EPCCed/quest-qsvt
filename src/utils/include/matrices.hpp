@@ -1,13 +1,13 @@
 //
 // Created by Erich Essmann on 11/02/2025.
 //
-module;
+#pragma once
+
 #include "config/eigen.hpp"
 
 #include <Eigen/Eigen>
 
-export module utils:matrices;
-export namespace utils::matrix {
+namespace utils::matrix {
 
 /**
  * @brief Check if a matrix is Hermitian (within a numerical tolerance).
