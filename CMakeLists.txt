@@ -76,6 +76,7 @@ rr_qsvt_package_project(
 		quest
 		utilities
 		qsvt_config
+		convert
 		rr_qsvt_options
 		rr_qsvt_warnings
 )

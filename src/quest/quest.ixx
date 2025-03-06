@@ -11,6 +11,7 @@ export import :environment;
 export import :initialisations;
 export import :matrices;
 export import :modes;
+export import :operations;
 export import :pauli;
 export import :precision;
 export import :qureg;

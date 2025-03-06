@@ -5,3 +5,4 @@ export module qsvt_tools;
 export import :base;
 export import :encoding;
 export import :hermitianise;
+export import :operations;
