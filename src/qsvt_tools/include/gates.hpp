@@ -1,14 +1,11 @@
-//
-// Created by Erich Essmann on 21/02/2025.
-//
-module;
+#pragma once
 #include "config/eigen.hpp"
 
+#include <cstdint>
 #include <Eigen/Eigen>
 
-export module qsvt_tools:gates;
 
-export namespace qsvt_tools::gates {
+namespace qsvt_tools::gates {
 enum class reflection_convention : std::uint8_t {
   Positive,
   Negative

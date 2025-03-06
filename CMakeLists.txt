@@ -73,7 +73,6 @@ rr_qsvt_package_project(
 		TARGETS qsvt_bin
 		qsp_tools
 		qsvt_tools
-		quest
 		utilities
 		qsvt_config
 		convert

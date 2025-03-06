@@ -1,5 +1,5 @@
-module;
 #include "config/eigen.hpp"
+#include "operations.hpp"
 
 #include <spdlog/spdlog.h>
 #include <cmath>
@@ -7,15 +7,11 @@ module;
 #include <Eigen/Eigen>
 #include <vector>
 
-module qsvt_tools;
-import :gates;
-import quest;
-import utils;
-import conversion;
+#include "conversion.hpp"
 
 namespace qsvt_tools::operations {
 
-auto apply_reflection_gate(quest::Qureg& qureg,
+auto apply_reflection_gate(Qureg& qureg,
 						   int ancilla_qubit,
 						   Eigen::MatrixXcd const& iso_mat,
 						   gates::reflection_convention conv,
@@ -41,20 +37,20 @@ auto apply_reflection_gate(quest::Qureg& qureg,
   // Apply the matrix with control
   if (control_on_zero) {
 	std::array<int, 1> control = {0};
-	quest::applyMultiStateControlledCompMatr(qureg, &ancilla_qubit,
+	applyMultiStateControlledCompMatr(qureg, &ancilla_qubit,
 											 control.data(), 1, targets.data(),
 											 num_target_qubits, quest_matrix);
   } else {
-	quest::applyMultiControlledCompMatr(qureg, &ancilla_qubit, 1,
+	applyMultiControlledCompMatr(qureg, &ancilla_qubit, 1,
 										targets.data(), num_target_qubits,
 										quest_matrix);
   }
 
   // Clean up
-  quest::destroyCompMatr(quest_matrix);
+  destroyCompMatr(quest_matrix);
 }
 
-auto apply_controlled_unitary(quest::Qureg& qureg,
+auto apply_controlled_unitary(Qureg& qureg,
 							  int ancilla_qubit,
 							  Eigen::MatrixXcd const& unitary,
 							  bool control_on_zero) -> void {
@@ -74,20 +70,20 @@ auto apply_controlled_unitary(quest::Qureg& qureg,
   // Apply the matrix with control
   if (control_on_zero) {
 	std::array<int, 1> control = {0};
-	quest::applyMultiStateControlledCompMatr(qureg, &ancilla_qubit,
+	applyMultiStateControlledCompMatr(qureg, &ancilla_qubit,
 											 control.data(), 1, targets.data(),
 											 num_target_qubits, quest_matrix);
   } else {
-	quest::applyMultiControlledCompMatr(qureg, &ancilla_qubit, 1,
+	applyMultiControlledCompMatr(qureg, &ancilla_qubit, 1,
 										targets.data(), num_target_qubits,
 										quest_matrix);
   }
 
   // Clean up
-  quest::destroyCompMatr(quest_matrix);
+  destroyCompMatr(quest_matrix);
 }
 
-auto apply_r_gate(quest::Qureg& qureg,
+auto apply_r_gate(Qureg& qureg,
 				  int qubit,
 				  double theta,
 				  double phi,
@@ -99,10 +95,10 @@ auto apply_r_gate(quest::Qureg& qureg,
   auto quest_matrix = conversion::eigen_to_compmatr1(r_matrix);
 
   // Apply the matrix
-  quest::applyCompMatr1(qureg, qubit, quest_matrix);
+  applyCompMatr1(qureg, qubit, quest_matrix);
 }
 
-auto apply_gqsvt_circuit(quest::Qureg& qureg,
+auto apply_gqsvt_circuit(Qureg& qureg,
 						 int ancilla_qubit,
 						 Eigen::MatrixXcd const& hermitian_unitary,
 						 Eigen::MatrixXcd const& hermitian_isometry,

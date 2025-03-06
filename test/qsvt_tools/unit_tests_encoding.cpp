@@ -12,8 +12,7 @@
 #include <Eigen/Eigen>
 #include <random>
 
-import utils;
-import qsvt_tools;
+#include "hermitianisation.hpp"
 
 static constexpr bool VERBOSE = false;
 

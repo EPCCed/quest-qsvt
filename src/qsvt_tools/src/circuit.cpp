@@ -1,7 +1,10 @@
 //
 // Created by Erich Essmann on 06/03/2025.
 //
-module;
+#include "circuit.hpp"
+#include "gates.hpp"
+#include "conversion.hpp"
+
 #include "config/eigen.hpp"
 
 #include <spdlog/spdlog.h>
@@ -15,21 +18,13 @@ module;
 #include <variant>
 #include <vector>
 
-module qsvt_tools;
-import :base;
-import :gates;
-import :circuit;
-import quest;
-import utils;
-import conversion;
-
 namespace qsvt_tools::circuit {
 
 // Implement RGateOperation
-void RGateOperation::apply_impl(quest::Qureg& qureg) const {
+void RGateOperation::apply_impl(Qureg& qureg) const {
   auto r_matrix = gates::qubit_r_gate_matrix(theta_, phi_);
   auto quest_matrix = conversion::eigen_to_compmatr1(r_matrix);
-  quest::applyCompMatr1(qureg, qubit_, quest_matrix);
+  applyCompMatr1(qureg, qubit_, quest_matrix);
 }
 
 std::string RGateOperation::to_string_impl() const {
@@ -37,7 +32,7 @@ std::string RGateOperation::to_string_impl() const {
 }
 
 // Implement ReflectionGateOperation
-void ReflectionGateOperation::apply_impl(quest::Qureg& qureg) const {
+void ReflectionGateOperation::apply_impl(Qureg& qureg) const {
   // Compute the reflection matrix
   auto reflection = gates::reflection_matrix<
 	  Eigen::MatrixXcd, gates::reflection_convention::Negative>(isometry_);
@@ -56,18 +51,20 @@ void ReflectionGateOperation::apply_impl(quest::Qureg& qureg) const {
   auto quest_matrix = conversion::eigen_to_compmatr(reflection);
 
   // Apply the matrix with control
+  int control = ancilla_qubit_;
   if (control_on_zero_) {
-	quest::applyMultiStateControlledCompMatr(qureg, &ancilla_qubit_, &int{0}, 1,
+    int state = 0;
+	applyMultiStateControlledCompMatr(qureg, &control, &state, 1,
 											 targets.data(), num_target_qubits,
 											 quest_matrix);
   } else {
-	quest::applyMultiControlledCompMatr(qureg, &ancilla_qubit_, 1,
+	applyMultiControlledCompMatr(qureg, &control, 1,
 										targets.data(), num_target_qubits,
 										quest_matrix);
   }
 
   // Clean up
-  quest::destroyCompMatr(quest_matrix);
+  destroyCompMatr(quest_matrix);
 }
 
 std::string ReflectionGateOperation::to_string_impl() const {
@@ -77,7 +74,7 @@ std::string ReflectionGateOperation::to_string_impl() const {
 }
 
 // Implement ControlledUnitaryOperation
-void ControlledUnitaryOperation::apply_impl(quest::Qureg& qureg) const {
+void ControlledUnitaryOperation::apply_impl(Qureg& qureg) const {
   int const dim = unitary_.rows();
   int const num_target_qubits = static_cast<int>(std::log2(dim));
   int const first_target = ancilla_qubit_ + 1;
@@ -92,18 +89,20 @@ void ControlledUnitaryOperation::apply_impl(quest::Qureg& qureg) const {
   auto quest_matrix = conversion::eigen_to_compmatr(unitary_);
 
   // Apply the matrix with control
+  int control = ancilla_qubit_;
   if (control_on_zero_) {
-	quest::applyMultiStateControlledCompMatr(qureg, &ancilla_qubit_, &int{0}, 1,
+    int state = 0;
+	applyMultiStateControlledCompMatr(qureg, &control, &state, 1,
 											 targets.data(), num_target_qubits,
 											 quest_matrix);
   } else {
-	quest::applyMultiControlledCompMatr(qureg, &ancilla_qubit_, 1,
+	applyMultiControlledCompMatr(qureg, &control, 1,
 										targets.data(), num_target_qubits,
 										quest_matrix);
   }
 
   // Clean up
-  quest::destroyCompMatr(quest_matrix);
+  destroyCompMatr(quest_matrix);
 }
 
 std::string ControlledUnitaryOperation::to_string_impl() const {
@@ -173,7 +172,7 @@ Circuit Circuit::build_gqsvt_circuit(
 
 // Helper visitor for applying gate operations
 struct ApplyVisitor {
-  quest::Qureg& qureg;
+  Qureg& qureg;
 
   template <typename T>
   void operator()(T const& op) const {
@@ -189,7 +188,7 @@ struct ToStringVisitor {
   }
 };
 
-void Circuit::apply(quest::Qureg& qureg) const {
+void Circuit::apply(Qureg& qureg) const {
   for (auto const& op : operations_) {
 	std::visit(ApplyVisitor{qureg}, op);
   }

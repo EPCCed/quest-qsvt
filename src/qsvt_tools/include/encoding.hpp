@@ -1,17 +1,16 @@
-module;
+#pragma once
 #include "config/eigen.hpp"
 
-#include <spdlog/spdlog.h>
 #include <cmath>
 #include <complex>
-#include <Eigen/Eigen>
 #include <optional>
+#include <Eigen/Eigen>
+#include <spdlog/spdlog.h>
 
-export module qsvt_tools:encoding;
-import :base;
-import utils;
+#include "base.hpp"
+#include "matrices.hpp"
 
-export namespace qsvt_tools::encoding {
+namespace qsvt_tools::encoding {
 
 template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)

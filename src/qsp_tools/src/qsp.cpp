@@ -1,21 +1,17 @@
 //
-// Created by Erich Essmann on 07/02/2025.
+// Created by Erich Essmann on 06/03/2025.
 //
-module;
-#include "config/eigen.hpp"
+#include "qsp.hpp"
 
 #include <Eigen/Eigen>
 #include <spdlog/spdlog.h>
+#include "utilities.hpp"
 
-export module qsp_tools;
-
-import utils;
-
-export namespace qsp_tools {
+namespace qsp_tools {
 // Declaration of the API.
-void say_hello() {
+auto say_hello() -> void {
   Eigen::Matrix2d mat = Eigen::Matrix2d::Random();
   mat = Eigen::Matrix2d::Random();
   spdlog::info("hello, world\n{}", mat);
 }
-}  // namespace qsp_tools
+}

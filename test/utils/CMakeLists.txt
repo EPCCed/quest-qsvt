@@ -43,7 +43,7 @@ target_link_libraries(
 		rr_qsvt::utilities
 		rr_qsvt::qsvt_config
 		rr_qsvt::convert
-		quest
+		QuEST::QuEST
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX

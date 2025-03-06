@@ -11,8 +11,14 @@ target_link_libraries(qsp_tools PRIVATE qsvt_config)
 
 target_sources(qsp_tools
 		PUBLIC
-		FILE_SET cxx_modules TYPE CXX_MODULES
-		FILES qsp_tools.ixx
+		FILE_SET headers TYPE HEADERS
+		BASE_DIRS include
+		FILES include/qsp.hpp
+)
+
+target_sources(qsp_tools
+		PRIVATE
+		src/qsp.cpp
 )
 
 if (OpenMP_FOUND)

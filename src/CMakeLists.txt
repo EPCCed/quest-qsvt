@@ -1,4 +1,3 @@
-add_subdirectory(quest)
 add_subdirectory(utils)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
@@ -16,9 +15,11 @@ target_link_libraries(qsvt_bin PRIVATE rr_qsvt::rr_qsvt_options rr_qsvt::rr_qsvt
 target_link_libraries(qsvt_bin PRIVATE
 		qsp_tools
 		qsvt_tools
-		quest
 		qsvt_config
+		utilities
+		convert
 )
 target_link_libraries(qsvt_bin PRIVATE fmt::fmt)
 target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog)
 target_link_libraries(qsvt_bin PRIVATE Eigen3::Eigen)
+target_link_libraries(qsvt_bin PRIVATE QuEST::QuEST)

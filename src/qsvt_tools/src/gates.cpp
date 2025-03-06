@@ -1,14 +1,13 @@
 //
 // Created by Erich Essmann on 21/02/2025.
 //
-module;
 #include "config/eigen.hpp"
+#include "gates.hpp"
 
 #include <cmath>
 #include <complex>
 #include <Eigen/Eigen>
 
-module qsvt_tools;
 namespace qsvt_tools::gates {
 auto qubit_r_gate_matrix(double theta, double phi) -> Eigen::Matrix2cd {
   constexpr std::complex<double> im{0, 1};

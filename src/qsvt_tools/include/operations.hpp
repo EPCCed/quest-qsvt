@@ -1,25 +1,16 @@
-//
-// Created by Erich Essmann on 06/03/2025.
-//
-//
-// Created by Erich Essmann on 06/03/2025.
-//
-module;
+#pragma once
 #include "config/eigen.hpp"
 
 #include <cmath>
 #include <complex>
 #include <Eigen/Eigen>
 #include <vector>
+#include <quest.h>
 
-export module qsvt_tools:operations;
-import :base;
-import :gates;
-import quest;
-import utils;
-import conversion;
+#include "gates.hpp"
 
-export namespace qsvt_tools::operations {
+
+namespace qsvt_tools::operations {
 
 /**
  * @brief Apply a reflection gate, which reflects around the subspace defined by
@@ -32,7 +23,7 @@ export namespace qsvt_tools::operations {
  * @param control_on_zero Whether to control on |0⟩ (anti-control)
  */
 auto apply_reflection_gate(
-	quest::Qureg& qureg,
+	Qureg& qureg,
 	int ancilla_qubit,
 	Eigen::MatrixXcd const& iso_mat,
 	gates::reflection_convention conv = gates::reflection_convention::Negative,
@@ -46,7 +37,7 @@ auto apply_reflection_gate(
  * @param unitary The unitary matrix to apply
  * @param control_on_zero Whether to control on |0⟩ (anti-control)
  */
-auto apply_controlled_unitary(quest::Qureg& qureg,
+auto apply_controlled_unitary(Qureg& qureg,
 							  int ancilla_qubit,
 							  Eigen::MatrixXcd const& unitary,
 							  bool control_on_zero = true) -> void;
@@ -60,7 +51,7 @@ auto apply_controlled_unitary(quest::Qureg& qureg,
  * @param phi The phi angle parameter
  * @param lambda Optional additional phase (default 0)
  */
-auto apply_r_gate(quest::Qureg& qureg,
+auto apply_r_gate(Qureg& qureg,
 				  int qubit,
 				  double theta,
 				  double phi,
@@ -77,7 +68,7 @@ auto apply_r_gate(quest::Qureg& qureg,
  * @param angles Vector of {theta, phi} angle pairs
  * @param lambda Optional lambda shift for the first angle (default 0)
  */
-auto apply_gqsvt_circuit(quest::Qureg& qureg,
+auto apply_gqsvt_circuit(Qureg& qureg,
 						 int ancilla_qubit,
 						 Eigen::MatrixXcd const& hermitian_unitary,
 						 Eigen::MatrixXcd const& hermitian_isometry,
