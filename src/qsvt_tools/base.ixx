@@ -2,20 +2,13 @@
 // Created by Erich Essmann on 20/02/2025.
 //
 module;
-#include "config/config.hpp"
-#include "config/eigen.hpp"
-
-#include <fmt/format.h>
 #include <concepts>
 #include <Eigen/Eigen>
+#include "config/eigen.hpp"
 
 export module qsvt_tools:base;
 export namespace qsvt_tools {
-auto version() -> void {
-  fmt::println("project:\t{}", rr_qsvt::cmake::project_name);
-  fmt::println("version:\t{}", rr_qsvt::cmake::project_version);
-  fmt::println("git hash:\t{}", rr_qsvt::cmake::git_sha);
-}
+auto version() -> void;
 
 // Ensures we're dealing with a concrete matrix type, not an expression
 template <typename T>

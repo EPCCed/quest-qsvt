@@ -1,4 +1,4 @@
-add_library(qsvt_tools)
+add_library(qsvt_tools base.cpp gates.cpp operations.cpp circuit.cpp)
 
 add_library(rr_qsvt::qsvt_tools ALIAS qsvt_tools)
 target_link_libraries(qsvt_tools PRIVATE rr_qsvt_options rr_qsvt_warnings)
@@ -7,10 +7,10 @@ target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog)
 target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
 target_link_libraries(qsvt_tools PUBLIC Spectra::Spectra)
 
-target_link_libraries(qsvt_tools PUBLIC utilities)
-target_link_libraries(qsvt_tools PUBLIC quest)
-target_link_libraries(qsvt_tools PUBLIC qsvt_config)
-target_link_libraries(qsvt_tools PUBLIC convert)
+target_link_libraries(qsvt_tools PRIVATE utilities)
+target_link_libraries(qsvt_tools PRIVATE quest)
+target_link_libraries(qsvt_tools PRIVATE qsvt_config)
+target_link_libraries(qsvt_tools PRIVATE convert)
 
 
 target_sources(qsvt_tools
