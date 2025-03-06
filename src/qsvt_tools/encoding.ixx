@@ -17,12 +17,15 @@ template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
 	-> std::optional<typename Derived::RealScalar> {
   using MatrixType = typename Derived::PlainObject;
+  using RealScalar = typename MatrixType::RealScalar;
+
   Eigen::BDCSVD<MatrixType> svd(mat.derived());
-  auto const alpha = svd.singularValues()[0];
+  RealScalar const alpha = svd.singularValues()[0];
   if (alpha < tol) {
 	return {};
   }
   return alpha;
+
 }
 
 /**
@@ -57,10 +60,8 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
   }
 
   // 2) Inspect the eigenvalues
-  auto eigenVals = es.eigenvalues();  // length = M.rows()
-
   // If any eigenvalue is < -tol => definitely negative => not semidef
-  if (std::ranges::any_of(eigenVals, [tol](auto x) { return x < -tol; })) {
+  if (std::ranges::any_of(es.eigenvalues(), [tol](auto x) { return x < -tol; })) {
 	spdlog::error("Matrix is not PSD, square root is ill defined");
 	return std::nullopt;
   }
@@ -68,7 +69,7 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
   // Additionally, if |z| < tol, clamp to 0 to avoid sqrt of negative round-off.
 
   auto sqrtVal =
-	  eigenVals.unaryExpr([tol](auto x) { return (std::abs(x) < tol) ? 0 : x; })
+	  es.eigenvalues().unaryExpr([tol](auto x) { return (std::abs(x) < tol) ? 0 : x; })
 		  .cwiseSqrt();
 
   // 3) Reconstruct sqrt(M) = V * diag(sqrt(evals)) * V^dagger
@@ -168,14 +169,14 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	spdlog::error("sqrt(B) failed (B is not PSD).");
 	return std::nullopt;
   }
-  auto const& sqrtB = *sqrtB_opt;
+  BMatrix const sqrtB = sqrtB_opt.value();
 
   auto sqrtC_opt = matrix_sqrt(C);
   if (!sqrtC_opt) {
 	spdlog::error("sqrt(C) failed (C is not PSD).");
 	return std::nullopt;
   }
-  auto const& sqrtC = *sqrtC_opt;
+  CMatrix const sqrtC = sqrtC_opt.value();
 
   // 6) Build PiL, PiR, and U
   using encoding_t = BlockEncoding<WorkingMatrix>;
@@ -196,8 +197,8 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   // PiL = [ I_{m};  0_{n} ]
   // PiR = [ I_{n};  0_{m} ]
   // blocks:
-  result.PiL.block(0, 0, m, m).setIdentity();
-  result.PiR.block(0, 0, n, n).setIdentity();
+  result.PiL.block(0, 0, m, m) = BMatrix::Identity(m, m);
+  result.PiR.block(0, 0, n, n) = CMatrix::Identity(n, n);
 
   // Fill U in blocks:
   //  top-left  (m x n)
