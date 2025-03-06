@@ -70,8 +70,10 @@ struct HermitianizedBlockEncoding {
  * with the same alpha.
  */
 template <typename Derived>
-auto hermitianise_block_encoding(encoding::BlockEncoding<Derived> const& block_enc)
-	-> std::optional<HermitianizedBlockEncoding<typename Derived::PlainObject>> {
+auto hermitianise_block_encoding(
+	encoding::BlockEncoding<Derived> const& block_enc)
+	-> std::optional<
+		HermitianizedBlockEncoding<typename Derived::PlainObject>> {
   using ReturnT = HermitianizedBlockEncoding<typename Derived::PlainObject>;
 
   // Convenience references

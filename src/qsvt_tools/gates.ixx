@@ -16,7 +16,15 @@ enum class reflection_convention : std::uint8_t {
 }
 
 namespace qsvt_tools::gates {
-auto qubit_r_gate_matrix(double theta, double phi) -> Eigen::Matrix2cd;
+auto qubit_r_gate_matrix(double theta, double phi) -> Eigen::Matrix2cd {
+  constexpr std::complex<double> im{0, 1};
+  auto const c_theta = std::cos(theta);
+  auto const s_theta = std::sin(theta);
+  auto const ei_phi = std::exp(im * phi);
+
+  return Eigen::Matrix2cd({{c_theta, ei_phi * s_theta},{std::conj(ei_phi) * s_theta, -c_theta}});
+
+}
 
 template<typename Derived, reflection_convention Con = reflection_convention::Negative>
 auto reflection_matrix(Derived const& iso_mat) {

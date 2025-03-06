@@ -11,6 +11,7 @@ target_link_libraries(
 		spdlog::spdlog
 		rr_qsvt::qsvt_tools
 		rr_qsvt::qsvt_config
+		rr_qsvt::quest
 )
 
 

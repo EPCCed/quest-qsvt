@@ -2,9 +2,9 @@ add_library(utilities)
 
 add_library(rr_qsvt::utilities ALIAS utilities)
 target_link_libraries(utilities PRIVATE rr_qsvt_options rr_qsvt_warnings)
-target_link_libraries(utilities PRIVATE fmt::fmt)
-target_link_libraries(utilities PRIVATE Eigen3::Eigen)
-target_link_libraries(utilities PRIVATE qsvt_config)
+target_link_libraries(utilities PUBLIC fmt::fmt)
+target_link_libraries(utilities PUBLIC Eigen3::Eigen)
+target_link_libraries(utilities PUBLIC qsvt_config)
 
 target_sources(utilities
 		PUBLIC
@@ -21,14 +21,14 @@ elseif (MPI_FOUND)
 endif ()
 
 
-add_library(convert conversion.cpp)
+add_library(convert)
 
 add_library(rr_qsvt::convert ALIAS convert)
 target_link_libraries(convert PRIVATE rr_qsvt_options rr_qsvt_warnings)
-target_link_libraries(convert PRIVATE fmt::fmt)
-target_link_libraries(convert PRIVATE Eigen3::Eigen)
-target_link_libraries(convert PRIVATE quest)
-target_link_libraries(convert PRIVATE qsvt_config)
+target_link_libraries(convert PUBLIC fmt::fmt)
+target_link_libraries(convert PUBLIC Eigen3::Eigen)
+target_link_libraries(convert PUBLIC quest)
+target_link_libraries(convert PUBLIC qsvt_config)
 
 target_sources(convert
 		PUBLIC

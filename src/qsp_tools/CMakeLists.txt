@@ -2,12 +2,12 @@ add_library(qsp_tools)
 
 add_library(rr_qsvt::qsp_tools ALIAS qsp_tools)
 target_link_libraries(qsp_tools PRIVATE rr_qsvt_options rr_qsvt_warnings)
-target_link_libraries(qsp_tools PRIVATE fmt::fmt)
-target_link_libraries(qsp_tools PRIVATE spdlog::spdlog)
-target_link_libraries(qsp_tools PRIVATE Eigen3::Eigen)
+target_link_libraries(qsp_tools PUBLIC fmt::fmt)
+target_link_libraries(qsp_tools PUBLIC spdlog::spdlog)
+target_link_libraries(qsp_tools PUBLIC Eigen3::Eigen)
 
-target_link_libraries(qsp_tools PRIVATE utilities)
-target_link_libraries(qsp_tools PRIVATE qsvt_config)
+target_link_libraries(qsp_tools PUBLIC utilities)
+target_link_libraries(qsp_tools PUBLIC qsvt_config)
 
 target_sources(qsp_tools
 		PUBLIC
