@@ -10,9 +10,10 @@
 #include <memory>
 #include <variant>
 #include <functional>
+#include <optional>
+#include <string>
 #include <Eigen/Eigen>
 #include <quest.h>
-
 
 namespace qsvt_tools::circuit {
 
@@ -138,7 +139,7 @@ public:
     /**
      * @brief Build a GQSVT circuit
      *
-     * @param ancilla_qubit The ancilla qubit
+     * @param ancilla_qubit The ancilla qubit to use for control operations
      * @param hermitian_unitary The Hermitianised unitary matrix
      * @param hermitian_isometry The Hermitianised isometry
      * @param angles Vector of {theta, phi} angle pairs
@@ -170,5 +171,12 @@ public:
 private:
     std::vector<GateOperationVariant> operations_;
 };
+
+// Convenience factory function for creating GQSVT circuit from matrix and angles
+std::optional<Circuit> create_gqsvt_circuit(
+    const Eigen::MatrixXcd& matrix,
+    const std::vector<std::pair<double, double>>& angles,
+    double lambda = 0.0,
+    double hermiticity_tolerance = 1e-12);
 
 } // namespace qsvt_tools::circuit

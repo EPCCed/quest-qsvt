@@ -65,13 +65,13 @@ macro(rr_qsvt_setup_options)
 		option(
 				rr_qsvt_ENABLE_SANITIZER_ADDRESS
 				"Enable address sanitizer"
-				OFF #${SUPPORTS_ASAN}
+				${SUPPORTS_ASAN}
 		)
 		option(rr_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
 		option(
 				rr_qsvt_ENABLE_SANITIZER_UNDEFINED
 				"Enable undefined sanitizer"
-				OFF #${SUPPORTS_UBSAN}
+				${SUPPORTS_UBSAN}
 		)
 		option(rr_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
 		option(rr_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)

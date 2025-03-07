@@ -65,3 +65,39 @@ catch_discover_tests(
 		OUTPUT_SUFFIX
 		.xml
 )
+
+#####################################################################
+
+
+add_executable(unit_tests_qsvt)
+target_sources(unit_tests_qsvt PRIVATE unit_tests_qsvt.cpp)
+target_link_libraries(
+		unit_tests_qsvt
+		PRIVATE
+		rr_qsvt::rr_qsvt_warnings
+		rr_qsvt::rr_qsvt_options
+		quest_test_runner
+		Eigen3::Eigen
+		fmt::fmt
+		spdlog::spdlog
+		rr_qsvt::qsvt_tools
+		rr_qsvt::utilities
+		rr_qsvt::qsvt_config
+		QuEST::QuEST
+)
+
+# automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
+# to whatever you want, or use different for different binaries
+catch_discover_tests(
+		unit_tests_qsvt
+		TEST_PREFIX
+		"unittests."
+		REPORTER
+		XML
+		OUTPUT_DIR
+		.
+		OUTPUT_PREFIX
+		"unittests."
+		OUTPUT_SUFFIX
+		.xml
+)
