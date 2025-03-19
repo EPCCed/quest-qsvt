@@ -2,8 +2,8 @@ add_library(qsvt_tools)
 
 add_library(rr_qsvt::qsvt_tools ALIAS qsvt_tools)
 target_link_libraries(qsvt_tools PRIVATE rr_qsvt_options rr_qsvt_warnings)
-target_link_libraries(qsvt_tools PUBLIC fmt::fmt)
-target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog)
+target_link_libraries(qsvt_tools PUBLIC fmt::fmt-header-only)
+target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
 target_link_libraries(qsvt_tools PUBLIC Spectra::Spectra)
 
@@ -24,6 +24,7 @@ target_sources(qsvt_tools
 		include/encoding.hpp
 		include/hermitianisation.hpp
 		include/gates.hpp
+		include/pauli_string.hpp
 )
 
 target_sources(qsvt_tools
@@ -31,6 +32,7 @@ target_sources(qsvt_tools
 		src/base.cpp
 		src/circuit.cpp
 		src/gates.cpp
+		src/pauli_string.cpp
 )
 
 if (OpenMP_FOUND)

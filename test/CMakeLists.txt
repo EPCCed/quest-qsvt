@@ -29,6 +29,7 @@ target_link_libraries(quest_test_runner PUBLIC QuEST::QuEST)
 target_link_libraries(quest_test_runner PUBLIC Catch2::Catch2)
 
 add_subdirectory(utils)
+add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
 
 add_executable(quest_test)
@@ -40,6 +41,6 @@ target_link_libraries(
 		rr_qsvt::rr_qsvt_options
 		QuEST::QuEST
 )
-target_link_libraries(quest_test PRIVATE fmt::fmt)
-target_link_libraries(quest_test PRIVATE spdlog::spdlog)
+target_link_libraries(quest_test PRIVATE fmt::fmt-header-only)
+target_link_libraries(quest_test PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(quest_test PRIVATE Eigen3::Eigen)

@@ -59,8 +59,8 @@ macro(rr_qsvt_setup_options)
 		option(rr_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
 		option(rr_qsvt_ENABLE_CACHE "Enable ccache" OFF)
 	else ()
-		option(rr_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
-		option(rr_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
+		option(rr_qsvt_ENABLE_IPO "Enable IPO/LTO" ON)
+		option(rr_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" ON)
 		option(rr_qsvt_ENABLE_USER_LINKER "Enable user-selected linker" OFF)
 		option(
 				rr_qsvt_ENABLE_SANITIZER_ADDRESS
@@ -75,7 +75,7 @@ macro(rr_qsvt_setup_options)
 		)
 		option(rr_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
 		option(rr_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)
-		option(rr_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" OFF)
+		option(rr_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" ON)
 		option(rr_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
 		option(rr_qsvt_ENABLE_CPPCHECK "Enable cpp-check analysis" OFF)
 		option(rr_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
@@ -192,6 +192,7 @@ macro(rr_qsvt_find_dependencies)
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
 	find_package(spectra CONFIG REQUIRED)
+	find_package(mp++ CONFIG REQUIRED)
 
 	# Quest
 	find_package(QuEST REQUIRED)

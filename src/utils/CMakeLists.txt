@@ -2,7 +2,7 @@ add_library(utilities INTERFACE)
 
 add_library(rr_qsvt::utilities ALIAS utilities)
 target_link_libraries(utilities INTERFACE rr_qsvt_options rr_qsvt_warnings)
-target_link_libraries(utilities INTERFACE fmt::fmt)
+target_link_libraries(utilities INTERFACE fmt::fmt-header-only)
 target_link_libraries(utilities INTERFACE Eigen3::Eigen)
 target_link_libraries(utilities INTERFACE qsvt_config)
 
@@ -26,7 +26,7 @@ add_library(convert)
 
 add_library(rr_qsvt::convert ALIAS convert)
 target_link_libraries(convert PRIVATE rr_qsvt_options rr_qsvt_warnings)
-target_link_libraries(convert PRIVATE fmt::fmt)
+target_link_libraries(convert PRIVATE fmt::fmt-header-only)
 target_link_libraries(convert PRIVATE Eigen3::Eigen)
 target_link_libraries(convert PRIVATE QuEST::QuEST)
 target_link_libraries(convert PRIVATE qsvt_config)

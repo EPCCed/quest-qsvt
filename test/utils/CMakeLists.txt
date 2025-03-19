@@ -7,8 +7,8 @@ target_link_libraries(
 		rr_qsvt::rr_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		rr_qsvt::utilities
 		rr_qsvt::qsvt_config
 )
@@ -38,8 +38,8 @@ target_link_libraries(
 		rr_qsvt::rr_qsvt_options
 		quest_test_runner
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		rr_qsvt::utilities
 		rr_qsvt::qsvt_config
 		rr_qsvt::convert

@@ -9,10 +9,6 @@
     flake-utils = {
       url = "github:numtide/flake-utils";
     };
-    quest = {
-        url = "github:eessmann/QuEST/nix-flake";
-        inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
   outputs = inputs @ { nixpkgs, flake-utils, ... }: flake-utils.lib.eachDefaultSystem (system:
     let
