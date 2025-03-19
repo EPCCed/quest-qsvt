@@ -1,9 +1,3 @@
-//
-// Created by Erich Essmann on 19/03/2025.
-//
-//
-// Created on 18/03/2025.
-//
 #include "config/eigen.hpp"
 #include "remez.hpp"
 #include "qsp.hpp"
@@ -17,25 +11,45 @@
 
 using namespace qsp_tools::remez;
 
-// Helper function to calculate the max error
-double calculate_max_error(const std::function<double(double)>& func,
-                          const std::vector<std::complex<double>>& coeffs,
-                          double a, double b, int samples = 1000) {
-    double max_error = 0.0;
-    double step = (b - a) / samples;
+double calculate_max_real_error(const std::function<double(double)>& func,
+                                const Eigen::Matrix<std::complex<double>, Eigen::Dynamic, 1>& coeffs,
+                                double a, double b, int samples = 1000) {
+  double max_error = 0.0;
+  double step = (b - a) / samples;
 
-    for (int i = 0; i <= samples; ++i) {
-        double x = a + i * step;
-        double expected = func(x);
-        double actual = evaluate_polynomial(coeffs, x).real();
-        max_error = std::max(max_error, std::abs(expected - actual));
-    }
+  for (int i = 0; i <= samples; ++i) {
+    double x = a + i * step;
+    double expected = func(x);
+    double actual = evaluate_polynomial(coeffs, x).real();
+    max_error = std::max(max_error, std::abs(expected - actual));
+  }
 
-    return max_error;
+  return max_error;
 }
 
+double calculate_max_complex_error(const std::function<std::complex<double>(double)>& func,
+                                   const Eigen::Matrix<std::complex<double>, Eigen::Dynamic, 1>& coeffs,
+                                   double a, double b, int samples = 1000) {
+  double max_error = 0.0;
+  double step = (b - a) / samples;
+
+  for (int i = 0; i <= samples; ++i) {
+    double x = a + i * step;
+    auto expected = func(x);
+    auto actual = evaluate_polynomial(coeffs, x);
+    max_error = std::max(max_error, std::abs(expected - actual));
+  }
+
+  return max_error;
+}
+
+
+
+
 TEST_CASE("Remez approximation of simple functions", "[remez][unit]") {
-    RemezDouble remez;
+  RemezApproximation<double>::Params params{};
+  params.verbose = true;
+    RemezDouble remez(params);
 
     SECTION("Polynomial approximation of cos(x)") {
         auto func = [](double x) { return std::cos(x); };
@@ -45,7 +59,7 @@ TEST_CASE("Remez approximation of simple functions", "[remez][unit]") {
         REQUIRE(result.coefficients.size() == 7);  // degree 6 = 7 coefficients
 
         // Calculate the actual error
-        double max_error = calculate_max_error(func, result.coefficients, -1.0, 1.0);
+        double max_error = calculate_max_real_error(func, result.coefficients, -1.0, 1.0);
 
         // Error should be close to reported error
         REQUIRE(max_error == Catch::Approx(result.error).epsilon(0.01));
@@ -62,7 +76,7 @@ TEST_CASE("Remez approximation of simple functions", "[remez][unit]") {
         REQUIRE(result.coefficients.size() == 9);  // degree 8 = 9 coefficients
 
         // Calculate the actual error
-        double max_error = calculate_max_error(func, result.coefficients, 0.1, 1.0);
+        double max_error = calculate_max_real_error(func, result.coefficients, 0.1, 1.0);
 
         // Error should be close to reported error
         REQUIRE(max_error == Catch::Approx(result.error).epsilon(0.01));
@@ -84,8 +98,8 @@ TEST_CASE("Remez approximation of simple functions", "[remez][unit]") {
         };
 
         // Check accuracy in the valid domain [-1, -1/kappa] ∪ [1/kappa, 1]
-        double max_error1 = calculate_max_error(func, result.coefficients, -1.0, -1.0/kappa);
-        double max_error2 = calculate_max_error(func, result.coefficients, 1.0/kappa, 1.0);
+        double max_error1 = calculate_max_real_error(func, result.coefficients, -1.0, -1.0/kappa);
+        double max_error2 = calculate_max_real_error(func, result.coefficients, 1.0/kappa, 1.0);
         double max_error = std::max(max_error1, max_error2);
 
         // Error should be less than target accuracy
@@ -128,29 +142,29 @@ TEST_CASE("Remez approximation with complex functions", "[remez][unit]") {
 TEST_CASE("Chebyshev <-> Monomial basis conversion", "[remez][unit]") {
     SECTION("Simple polynomial conversion") {
         // Start with Chebyshev coefficients for f(x) = 1 + 2x + x²
-        std::vector<std::complex<double>> cheb_coeffs = {
-            1.5,  // T₀(x) = 1     => 1.5
-            2.0,  // T₁(x) = x     => 2.0
-            0.5   // T₂(x) = 2x²-1 => 0.5
-        };
+        // Create Eigen matrix version of coefficients
+        Eigen::Matrix<std::complex<double>, Eigen::Dynamic, 1> cheb_coeffs(3);
+        cheb_coeffs(0) = 1.5;  // T₀(x) = 1     => 1.5
+        cheb_coeffs(1) = 2.0;  // T₁(x) = x     => 2.0
+        cheb_coeffs(2) = 0.5;  // T₂(x) = 2x²-1 => 0.5
 
         // Convert to monomial basis
         auto mono_coeffs = chebyshev_to_monomial(cheb_coeffs);
 
         // Expected monomial coefficients: 1.0 + 2.0x + 1.0x²
         REQUIRE(mono_coeffs.size() == 3);
-        REQUIRE(mono_coeffs[0].real() == Catch::Approx(1.0).epsilon(1e-10));
-        REQUIRE(mono_coeffs[1].real() == Catch::Approx(2.0).epsilon(1e-10));
-        REQUIRE(mono_coeffs[2].real() == Catch::Approx(1.0).epsilon(1e-10));
+        REQUIRE(mono_coeffs(0).real() == Catch::Approx(1.0).epsilon(1e-10));
+        REQUIRE(mono_coeffs(1).real() == Catch::Approx(2.0).epsilon(1e-10));
+        REQUIRE(mono_coeffs(2).real() == Catch::Approx(1.0).epsilon(1e-10));
 
         // Convert back to Chebyshev basis
         auto reconv_coeffs = monomial_to_chebyshev(mono_coeffs);
 
         // Should get original coefficients back
         REQUIRE(reconv_coeffs.size() == 3);
-        REQUIRE(reconv_coeffs[0].real() == Catch::Approx(cheb_coeffs[0].real()).epsilon(1e-2));
-        REQUIRE(reconv_coeffs[1].real() == Catch::Approx(cheb_coeffs[1].real()).epsilon(1e-2));
-        REQUIRE(reconv_coeffs[2].real() == Catch::Approx(cheb_coeffs[2].real()).epsilon(1e-2));
+        REQUIRE(reconv_coeffs(0).real() == Catch::Approx(cheb_coeffs(0).real()).epsilon(1e-2));
+        REQUIRE(reconv_coeffs(1).real() == Catch::Approx(cheb_coeffs(1).real()).epsilon(1e-2));
+        REQUIRE(reconv_coeffs(2).real() == Catch::Approx(cheb_coeffs(2).real()).epsilon(1e-2));
     }
 }
 

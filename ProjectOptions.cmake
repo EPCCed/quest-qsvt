@@ -186,6 +186,8 @@ macro(rr_qsvt_local_options)
 endmacro()
 
 macro(rr_qsvt_find_dependencies)
+	find_package(OpenMP REQUIRED)
+
 	find_package(fmt CONFIG REQUIRED)
 	find_package(spdlog CONFIG REQUIRED)
 
@@ -193,6 +195,7 @@ macro(rr_qsvt_find_dependencies)
 	find_package(Eigen3 CONFIG REQUIRED)
 	find_package(spectra CONFIG REQUIRED)
 	find_package(mp++ CONFIG REQUIRED)
+	find_package(autodiff CONFIG REQUIRED)
 
 	# Quest
 	find_package(QuEST REQUIRED)

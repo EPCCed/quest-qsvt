@@ -24,7 +24,7 @@ rr_qsvt_local_options()
 rr_qsvt_find_dependencies()
 
 # don't know if this should be set globally from here or not...
-set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+#set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
 find_package(Git)
 if (Git_FOUND)
