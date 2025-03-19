@@ -14,6 +14,7 @@
 #include <functional>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <spdlog/spdlog.h>
 #include <type_traits>
 #include <vector>
@@ -145,7 +146,7 @@ public:
      */
     Result approximate(const std::function<Real(Real)>& func,
                       Real a, Real b, int degree) {
-        return approximate_impl(func, a, b, degree);
+        return approximate_impl<std::function<Real(Real)>>(func, a, b, degree);
     }
 
     /**
@@ -159,7 +160,7 @@ public:
      */
     Result approximate(const std::function<Complex<Real>(Real)>& func,
                       Real a, Real b, int degree) {
-        return approximate_impl(func, a, b, degree);
+        return approximate_impl<std::function<Complex<Real>(Real)>>(func, a, b, degree);
     }
 
     /**
@@ -172,7 +173,7 @@ public:
      * @return Result containing the coefficients and error information
      */
     Result approximate_normalized(const std::function<Real(Real)>& func, int degree) {
-        return approximate(func, static_cast<Real>(-1.0), static_cast<Real>(1.0), degree);
+        return this->approximate(func, static_cast<Real>(-1.0), static_cast<Real>(1.0), degree);
     }
 
     /**
@@ -183,7 +184,7 @@ public:
      * @return Result containing the coefficients and error information
      */
     Result approximate_normalized(const std::function<Complex<Real>(Real)>& func, int degree) {
-        return approximate(func, static_cast<Real>(-1.0), static_cast<Real>(1.0), degree);
+        return this->approximate(func, static_cast<Real>(-1.0), static_cast<Real>(1.0), degree);
     }
 
     /**
@@ -201,12 +202,15 @@ private:
 
     // Helper methods for the Remez algorithm implementation
     std::vector<Real> generate_initial_points(Real a, Real b, int n);
+
     std::vector<Real> find_extrema(const std::vector<Complex<Real>>& coeffs, Real a, Real b);
-    std::vector<int> find_exchange_indices(const std::vector<Real>& extrema_points,
-                                          const std::vector<Real>& error_values);
+
+    std::vector<std::size_t> find_exchange_indices(
+        [[maybe_unused]] const std::vector<Real>& extrema_points,
+        const std::vector<Real>& error_values);
 
     template<typename Func>
-    Result approximate_impl(const Func& func, Real a, Real b, int degree);
+    Result approximate_impl(const Func& func, Real interval_a, Real interval_b, int degree);
 
     // Helper function to evaluate a Chebyshev polynomial
     static Real chebyshev_t(int n, Real x);
@@ -263,6 +267,7 @@ std::optional<std::vector<Real>> RemezResult<Real>::real_coefficients() const {
     std::vector<Real> real_coeffs;
     real_coeffs.reserve(coefficients.size());
 
+    // Check if all coefficients have negligible imaginary parts
     for (const auto& c : coefficients) {
         if (std::abs(c.imag()) > static_cast<Real>(1e-14)) {
             return std::nullopt;
@@ -280,15 +285,18 @@ template<RealNumber Real>
 Complex<Real> evaluate_polynomial(const std::vector<Complex<Real>>& coeffs, Real x) {
     // Evaluate polynomial using Horner's method
     Complex<Real> result = static_cast<Complex<Real>>(0.0);
-    for (int i = static_cast<int>(coeffs.size()) - 1; i >= 0; --i) {
-        result = result * x + coeffs[i];
+
+    for (std::size_t i = 0; i < coeffs.size(); ++i) {
+        std::size_t idx = coeffs.size() - i - 1;
+        result = result * x + coeffs[idx];
     }
+
     return result;
 }
 
 template<RealNumber Real>
 std::vector<Complex<Real>> chebyshev_to_monomial(const std::vector<Complex<Real>>& cheb_coeffs) {
-    int n = static_cast<int>(cheb_coeffs.size());
+    std::size_t n = cheb_coeffs.size();
     std::vector<Complex<Real>> mono_coeffs(n, static_cast<Complex<Real>>(0.0));
 
     // Initialize with T_0 = 1
@@ -300,21 +308,21 @@ std::vector<Complex<Real>> chebyshev_to_monomial(const std::vector<Complex<Real>
     }
 
     // Use recurrence relation: T_{n+1}(x) = 2x*T_n(x) - T_{n-1}(x)
-    for (int i = 2; i < n; ++i) {
+    for (std::size_t i = 2; i < n; ++i) {
         std::vector<Complex<Real>> term(i + 1, static_cast<Complex<Real>>(0.0));
 
         // Compute 2x*T_{i-1}(x)
-        for (int j = 0; j < i; ++j) {
+        for (std::size_t j = 0; j < i; ++j) {
             term[j+1] += static_cast<Real>(2.0) * mono_coeffs[j];
         }
 
         // Subtract T_{i-2}(x)
-        for (int j = 0; j < i-1; ++j) {
+        for (std::size_t j = 0; j < i-1; ++j) {
             term[j] -= mono_coeffs[j];
         }
 
         // Store result scaled by coefficient
-        for (int j = 0; j <= i; ++j) {
+        for (std::size_t j = 0; j <= i; ++j) {
             mono_coeffs[j] += cheb_coeffs[i] * term[j];
         }
     }
@@ -327,25 +335,27 @@ std::vector<Complex<Real>> monomial_to_chebyshev(const std::vector<Complex<Real>
     // Converting from monomial to Chebyshev basis is more complex
     // This is a simplified implementation using numerical evaluation at Chebyshev points
 
-    int n = static_cast<int>(mono_coeffs.size());
+    std::size_t n = mono_coeffs.size();
     std::vector<Complex<Real>> cheb_coeffs(n, static_cast<Complex<Real>>(0.0));
 
     // Use numerical quadrature with Chebyshev points
     constexpr int num_points = 1000;
-    for (int i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i) {
         Complex<Real> sum = static_cast<Complex<Real>>(0.0);
+
         for (int j = 0; j < num_points; ++j) {
             Real theta = static_cast<Real>(M_PI) * (j + static_cast<Real>(0.5)) / num_points;
             Real x = std::cos(theta);
 
             // Evaluate monomial at x
             Complex<Real> mono_val = static_cast<Complex<Real>>(0.0);
-            for (int k = n - 1; k >= 0; --k) {
-                mono_val = mono_val * x + mono_coeffs[k];
+            for (std::size_t k = 0; k < n; ++k) {
+                std::size_t idx = n - k - 1;
+                mono_val = mono_val * x + mono_coeffs[idx];
             }
 
             // Multiply by Chebyshev polynomial
-            Real cheb_val = std::cos(i * theta);
+            Real cheb_val = std::cos(static_cast<Real>(i) * theta);
             sum += mono_val * cheb_val;
         }
 
@@ -392,17 +402,17 @@ RemezApproximation<Real>::matrix_inversion(Real kappa, Real eps, bool even_parit
 
         // Use a degree that guarantees the specified accuracy
         // Convert kappa and eps to double for the calculation
-        double kappa_d = static_cast<double>(kappa);
-        double eps_d = static_cast<double>(eps);
+        auto kappa_d = static_cast<double>(kappa);
+        auto eps_d = static_cast<double>(eps);
         int degree = static_cast<int>(std::ceil(std::sqrt(kappa_d) * std::log(1.0/eps_d)));
 
         // Ensure odd degree for odd functions
         if (degree % 2 == 0) degree++;
 
-        return approximate_normalized(func, degree);
+        return this->approximate_normalized(func, degree);
     } else {
         auto func = [scale_factor](Real x) -> Real {
-            if (std::abs(x) < static_cast<Real>(1e-10)) return static_cast<Real>(0.0);
+            if (std::abs(x) < static_cast<Real>(1e-10)) {return static_cast<Real>(0.0);}
             return scale_factor / x;
         };
 
@@ -415,18 +425,20 @@ RemezApproximation<Real>::matrix_inversion(Real kappa, Real eps, bool even_parit
         // We'll use two separate approximations and combine them
         Real delta = static_cast<Real>(1.0) / kappa;
 
-        auto result1 = approximate(func, static_cast<Real>(-1.0), -delta, degree);
-        auto result2 = approximate(func, delta, static_cast<Real>(1.0), degree);
+        auto result1 = this->approximate(func, static_cast<Real>(-1.0), -delta, degree);
+        auto result2 = this->approximate(func, delta, static_cast<Real>(1.0), degree);
 
         // Combine the results (average coefficients)
-        std::vector<Complex<Real>> combined_coeffs(degree + 1);
+        std::vector<Complex<Real>> combined_coeffs(static_cast<std::size_t>(degree + 1));
+
         for (int i = 0; i <= degree; ++i) {
+            std::size_t idx = static_cast<std::size_t>(i);
             if (i % 2 == 0) {
                 // Even terms should be zero for odd function
-                combined_coeffs[i] = static_cast<Complex<Real>>(0.0);
+                combined_coeffs[idx] = static_cast<Complex<Real>>(0.0);
             } else {
                 // Average the odd terms from both approximations
-                combined_coeffs[i] = static_cast<Real>(0.5) * (result1.coefficients[i] + result2.coefficients[i]);
+                combined_coeffs[idx] = static_cast<Real>(0.5) * (result1.coefficients[idx] + result2.coefficients[idx]);
             }
         }
 
@@ -447,14 +459,16 @@ std::vector<Real> RemezApproximation<Real>::generate_initial_points(Real a, Real
     Real a_ext = a - extension * (b - a);
     Real b_ext = b + extension * (b - a);
 
-    std::vector<Real> points(n);
+    std::vector<Real> points;
+    points.reserve(static_cast<std::size_t>(n));
+
     for (int i = 0; i < n; ++i) {
         // Use Chebyshev nodes of the second kind for better numerical stability
         Real theta = static_cast<Real>(M_PI) * i / (n - static_cast<Real>(1.0));
         Real x = static_cast<Real>(0.5) * ((b_ext + a_ext) + (b_ext - a_ext) * std::cos(theta));
 
         // Ensure points are within the original interval
-        points[i] = std::clamp(x, a, b);
+        points.push_back(std::clamp(x, a, b));
     }
 
     return points;
@@ -475,7 +489,6 @@ std::vector<Real> RemezApproximation<Real>::find_extrema(
     extrema.push_back(b);
 
     // Use derivative information to find extrema
-    // For simplicity in this implementation, we use grid search
     Real prev_error_abs = static_cast<Real>(0.0);
     Real prev_x = a;
     bool increasing = false;
@@ -499,19 +512,19 @@ std::vector<Real> RemezApproximation<Real>::find_extrema(
     // Remove duplicates
     std::sort(extrema.begin(), extrema.end());
     extrema.erase(std::unique(extrema.begin(), extrema.end(),
-                           [](Real a, Real b) { return std::abs(a - b) < static_cast<Real>(1e-10); }),
+                          [](Real a, Real b) { return std::abs(a - b) < static_cast<Real>(1e-10); }),
                 extrema.end());
 
     return extrema;
 }
 
 template<RealNumber Real>
-std::vector<int> RemezApproximation<Real>::find_exchange_indices(
-    const std::vector<Real>& extrema_points,
+std::vector<std::size_t> RemezApproximation<Real>::find_exchange_indices(
+    [[maybe_unused]] const std::vector<Real>& extrema_points,
     const std::vector<Real>& error_values) {
     // Find indices of points to exchange based on error values
-    int n = static_cast<int>(error_values.size());
-    std::vector<int> indices(n);
+    std::size_t n = error_values.size();
+    std::vector<std::size_t> indices(n);
     std::iota(indices.begin(), indices.end(), 0);
 
     if (params_.exchange_strategy == 0) {
@@ -520,7 +533,7 @@ std::vector<int> RemezApproximation<Real>::find_exchange_indices(
     } else {
         // Partial exchange strategy: exchange only points with largest errors
         std::sort(indices.begin(), indices.end(),
-                 [&error_values](int i, int j) {
+                 [&error_values](std::size_t i, std::size_t j) {
                      return std::abs(error_values[i]) > std::abs(error_values[j]);
                  });
 
@@ -535,12 +548,12 @@ namespace detail {
     // Helper function for computing barycentric weights
     template<RealNumber Real>
     std::vector<Real> barycentric_weights(const std::vector<Real>& nodes) {
-        size_t n = nodes.size();
+        std::size_t n = nodes.size();
         std::vector<Real> weights(n);
 
-        for (size_t i = 0; i < n; ++i) {
+        for (std::size_t i = 0; i < n; ++i) {
             Real w = static_cast<Real>(1.0);
-            for (size_t j = 0; j < n; ++j) {
+            for (std::size_t j = 0; j < n; ++j) {
                 if (j != i) {
                     w *= nodes[i] - nodes[j];
                 }
@@ -554,7 +567,7 @@ namespace detail {
     // Compute the Lebesgue constant for a set of points
     template<RealNumber Real>
     Real lebesgue_constant(const std::vector<Real>& points) {
-        int n = static_cast<int>(points.size());
+        std::size_t n = points.size();
         auto weights = barycentric_weights(points);
 
         // Sample many points to estimate the Lebesgue constant
@@ -566,7 +579,7 @@ namespace detail {
 
             // Compute the Lebesgue function at x
             Real sum = static_cast<Real>(0.0);
-            for (int j = 0; j < n; ++j) {
+            for (std::size_t j = 0; j < n; ++j) {
                 if (std::abs(x - points[j]) < static_cast<Real>(1e-10)) {
                     sum = static_cast<Real>(1.0);
                     break;
@@ -577,7 +590,7 @@ namespace detail {
 
             // Normalize
             Real denominator = static_cast<Real>(0.0);
-            for (int j = 0; j < n; ++j) {
+            for (std::size_t j = 0; j < n; ++j) {
                 if (std::abs(x - points[j]) < static_cast<Real>(1e-10)) {
                     denominator = static_cast<Real>(1.0);
                     break;
@@ -599,20 +612,20 @@ namespace detail {
 template<RealNumber Real>
 template<typename Func>
 typename RemezApproximation<Real>::Result
-RemezApproximation<Real>::approximate_impl(const Func& func, Real a, Real b, int degree) {
+RemezApproximation<Real>::approximate_impl(const Func& func, Real interval_a, Real interval_b, int degree) {
     using ValueType = std::invoke_result_t<Func, Real>;
     constexpr bool is_complex = std::is_same_v<ValueType, Complex<Real>>;
 
     if (params_.verbose) {
         spdlog::info("Starting Remez algorithm approximation on [{}, {}] with degree {}",
-                    static_cast<double>(a), static_cast<double>(b), degree);
+                    static_cast<double>(interval_a), static_cast<double>(interval_b), degree);
     }
 
     // Number of points is degree + 2 (Remez requires degree + 2 equations)
     int n = degree + 2;
 
     // Generate initial points
-    auto points = generate_initial_points(a, b, n);
+    auto points = generate_initial_points(interval_a, interval_b, n);
     if (params_.verbose) {
         spdlog::info("Generated {} initial points with Lebesgue constant {:.4f}",
                     n, static_cast<double>(detail::lebesgue_constant(points)));
@@ -620,7 +633,7 @@ RemezApproximation<Real>::approximate_impl(const Func& func, Real a, Real b, int
 
     // Initialize result
     Result result;
-    result.coefficients.resize(degree + 1);
+    result.coefficients.resize(static_cast<std::size_t>(degree + 1));
     result.converged = false;
 
     // Create a lambda to handle both real and complex function values
@@ -637,14 +650,14 @@ RemezApproximation<Real>::approximate_impl(const Func& func, Real a, Real b, int
     for (int iter = 0; iter < params_.max_iterations; ++iter) {
         // Step 1: Construct the linear system for the Remez algorithm
         Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic> A(n, n);
-        Eigen::Matrix<Complex<Real>, Eigen::Dynamic, 1> b(n);
+        Eigen::Matrix<Complex<Real>, Eigen::Dynamic, 1> rhs_vec(n);
 
         for (int i = 0; i < n - 1; ++i) {
             for (int j = 0; j < degree + 1; ++j) {
-                A(i, j) = chebyshev_t(j, points[i]);
+                A(i, j) = chebyshev_t(j, points[static_cast<std::size_t>(i)]);
             }
             A(i, degree + 1) = (i % 2 == 0) ? static_cast<Real>(1.0) : static_cast<Real>(-1.0);  // Alternating error term
-            b(i) = compute_func_value(points[i]);
+            rhs_vec(i) = compute_func_value(points[static_cast<std::size_t>(i)]);
         }
 
         // Last row ensures the polynomial is normalized
@@ -652,48 +665,50 @@ RemezApproximation<Real>::approximate_impl(const Func& func, Real a, Real b, int
             A(n - 1, j) = (j == 0) ? static_cast<Real>(1.0) : static_cast<Real>(0.0);  // Constrain constant term
         }
         A(n - 1, degree + 1) = static_cast<Real>(0.0);
-        b(n - 1) = Complex<Real>(static_cast<Real>(1.0), static_cast<Real>(0.0));  // Normalized to 1
+        rhs_vec(n - 1) = Complex<Real>(static_cast<Real>(1.0), static_cast<Real>(0.0));  // Normalized to 1
 
         // Step 2: Solve the linear system
-        Eigen::Matrix<Complex<Real>, Eigen::Dynamic, 1> x;
+        Eigen::Matrix<Complex<Real>, Eigen::Dynamic, 1> solution_vec;
         if constexpr (is_complex) {
             // For complex functions, solve the complex system
             Eigen::Matrix<Complex<Real>, Eigen::Dynamic, Eigen::Dynamic> Ac = A.template cast<Complex<Real>>();
-            x = Ac.colPivHouseholderQr().solve(b);
+            solution_vec = Ac.colPivHouseholderQr().solve(rhs_vec);
         } else {
             // For real functions, solve the real system
             Eigen::Matrix<Real, Eigen::Dynamic, 1> br(n);
             for (int i = 0; i < n; ++i) {
-                br(i) = b(i).real();
+                br(i) = rhs_vec(i).real();
             }
             auto xr = A.colPivHouseholderQr().solve(br);
-            x.resize(n);
+            solution_vec.resize(n);
             for (int i = 0; i < n; ++i) {
-                x(i) = Complex<Real>(xr(i), 0);
+                solution_vec(i) = Complex<Real>(xr(i), 0);
             }
         }
 
         // Extract coefficients and error
         for (int j = 0; j <= degree; ++j) {
-            result.coefficients[j] = x(j);
+            result.coefficients[static_cast<std::size_t>(j)] = solution_vec(j);
         }
-        Real error_estimate = std::abs(x(degree + 1));
+        // Store the error from the solution, but we'll calculate a more accurate value later
+        [[maybe_unused]] Real error_estimate = std::abs(solution_vec(degree + 1));
 
         // Step 3: Find extrema of the error function
-        std::vector<Real> error_func_values(n);
+        std::vector<Real> error_func_values(static_cast<std::size_t>(n));
         for (int i = 0; i < n; ++i) {
-            auto poly_value = evaluate_polynomial(result.coefficients, points[i]);
-            auto func_value = compute_func_value(points[i]);
-            error_func_values[i] = std::abs(poly_value - func_value);
+            auto idx = static_cast<std::size_t>(i);
+            auto poly_value = evaluate_polynomial(result.coefficients, points[idx]);
+            auto func_value = compute_func_value(points[idx]);
+            error_func_values[idx] = std::abs(poly_value - func_value);
         }
 
-        auto extrema = find_extrema(result.coefficients, a, b);
+        auto extrema = find_extrema(result.coefficients, interval_a, interval_b);
 
         // Step 4: Calculate the maximum error
         Real max_error = static_cast<Real>(0.0);
-        for (Real x : extrema) {
-            auto poly_value = evaluate_polynomial(result.coefficients, x);
-            auto func_value = compute_func_value(x);
+        for (Real point_x : extrema) {
+            auto poly_value = evaluate_polynomial(result.coefficients, point_x);
+            auto func_value = compute_func_value(point_x);
             Real error = std::abs(poly_value - func_value);
             max_error = std::max(max_error, error);
         }
@@ -722,8 +737,9 @@ RemezApproximation<Real>::approximate_impl(const Func& func, Real a, Real b, int
         auto exchange_indices = find_exchange_indices(extrema, error_func_values);
 
         // Update points for next iteration
-        for (int idx : exchange_indices) {
-            if (idx < n) {
+        for (std::size_t idx_pos = 0; idx_pos < exchange_indices.size() && idx_pos < static_cast<std::size_t>(n); ++idx_pos) {
+            std::size_t idx = exchange_indices[idx_pos];
+            if (idx < static_cast<std::size_t>(n)) {
                 points[idx] = extrema[idx % extrema.size()];
             }
         }
