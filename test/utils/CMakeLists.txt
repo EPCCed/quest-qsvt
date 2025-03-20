@@ -75,9 +75,6 @@ target_link_libraries(
 		spdlog::spdlog_header_only
 		rr_qsvt::utilities
 		rr_qsvt::qsvt_config
-		FFTW3::fftw3
-		FFTW3::fftw3f
-		FFTW3::fftw3l
 )
 
 # automatically discover tests that are defined in catch based test files

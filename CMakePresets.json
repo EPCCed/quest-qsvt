@@ -10,7 +10,6 @@
       "name": "conf-common",
       "description": "General settings that apply to all configurations",
       "hidden": true,
-      "generator": "Ninja",
       "binaryDir": "${sourceDir}/out/build/${presetName}",
       "installDir": "${sourceDir}/out/install/${presetName}",
       "cacheVariables": {
@@ -49,6 +48,7 @@
       "name": "conf-unixlike-common",
       "description": "Unix-like OS settings for gcc and clang toolchains",
       "hidden": true,
+      "generator": "Ninja",
       "inherits": [
         "conf-common",
         "vcpkg-common"
@@ -73,8 +73,7 @@
       "description": "Target Windows with the msvc compiler, debug build type",
       "inherits": "conf-windows-common",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ENABLE_DEVELOPER_MODE": "ON"
+        "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {

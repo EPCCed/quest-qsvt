@@ -12,7 +12,6 @@ target_link_libraries(
 		rr_qsvt::qsvt_config
 		rr_qsvt::utilities
 		rr_qsvt::qsp_tools
-		mp++::mp++
 )
 
 

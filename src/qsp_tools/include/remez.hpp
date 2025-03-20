@@ -16,9 +16,7 @@
 #include <type_traits>
 #include <vector>
 
-#include <autodiff/forward/dual.hpp>
-#include <autodiff/forward/real.hpp>
-#include <autodiff/forward/real/eigen.hpp>
+
 
 // Check if mppp is available
 #if defined(HAVE_MPPP)

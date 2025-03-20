@@ -193,14 +193,6 @@ macro(rr_qsvt_find_dependencies)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
-	find_package(spectra CONFIG REQUIRED)
-	find_package(mp++ CONFIG REQUIRED)
-	find_package(autodiff CONFIG REQUIRED)
-
-	# FFTW
-	find_package(FFTW3 CONFIG REQUIRED)
-	find_package(FFTW3f CONFIG REQUIRED)
-	find_package(FFTW3l CONFIG REQUIRED)
 
 	# Quest
 	find_package(QuEST REQUIRED)

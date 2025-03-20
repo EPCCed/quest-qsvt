@@ -5,7 +5,6 @@ target_link_libraries(qsvt_tools PRIVATE rr_qsvt_options rr_qsvt_warnings)
 target_link_libraries(qsvt_tools PUBLIC fmt::fmt-header-only)
 target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
-target_link_libraries(qsvt_tools PUBLIC Spectra::Spectra)
 
 target_link_libraries(qsvt_tools PRIVATE utilities)
 target_link_libraries(qsvt_tools PRIVATE QuEST::QuEST)

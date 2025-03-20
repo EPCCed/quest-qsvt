@@ -5,8 +5,6 @@ target_link_libraries(qsp_tools PRIVATE rr_qsvt_options rr_qsvt_warnings)
 target_link_libraries(qsp_tools PUBLIC fmt::fmt-header-only)
 target_link_libraries(qsp_tools PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsp_tools PUBLIC Eigen3::Eigen)
-target_link_libraries(qsp_tools PUBLIC mp++::mp++)
-target_link_libraries(qsp_tools PUBLIC autodiff::autodiff)
 
 target_link_libraries(qsp_tools PUBLIC utilities)
 target_link_libraries(qsp_tools PUBLIC qsvt_config)

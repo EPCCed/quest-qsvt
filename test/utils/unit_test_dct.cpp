@@ -101,7 +101,6 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 
     Eigen::VectorXd output = utils::transform::dct2(input);
     Eigen::VectorXd reconstructed = utils::transform::idct2(output);
-    std::println("reconstructed: {}", reconstructed);
     double error = (input - reconstructed).norm() / input.norm();
 
     REQUIRE(error == Catch::Approx(0.0));
