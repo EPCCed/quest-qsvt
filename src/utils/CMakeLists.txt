@@ -13,6 +13,7 @@ target_sources(utilities
 		FILES include/formatter.hpp
 		include/matrices.hpp
 		include/utilities.hpp
+		include/dct.hpp
 )
 
 if (OpenMP_FOUND)

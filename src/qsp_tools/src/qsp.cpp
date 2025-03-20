@@ -7,6 +7,7 @@
 #include <spdlog/spdlog.h>
 #include "utilities.hpp"
 
+
 namespace qsp_tools {
 // Declaration of the API.
 auto say_hello() -> void {

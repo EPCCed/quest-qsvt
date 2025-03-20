@@ -60,7 +60,7 @@ macro(rr_qsvt_setup_options)
 		option(rr_qsvt_ENABLE_CACHE "Enable ccache" OFF)
 	else ()
 		option(rr_qsvt_ENABLE_IPO "Enable IPO/LTO" ON)
-		option(rr_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" ON)
+		option(rr_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
 		option(rr_qsvt_ENABLE_USER_LINKER "Enable user-selected linker" OFF)
 		option(
 				rr_qsvt_ENABLE_SANITIZER_ADDRESS

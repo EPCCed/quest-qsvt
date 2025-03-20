@@ -9,6 +9,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -192,16 +193,19 @@ Complex<Real> evaluate_chebyshev(
 	Real x) {
   // Handle edge cases to prevent numerical issues
   auto safe_acos = [](Real z) -> Real {
-	if (z < static_cast<Real>(-1))
-	  return static_cast<Real>(M_PI);
-	if (z > static_cast<Real>(1))
+	if (z < static_cast<Real>(-1)) {
+	  return std::numbers::pi_v<Real>;
+	}
+	if (z > static_cast<Real>(1)) {
 	  return static_cast<Real>(0);
+	}
 	return std::acos(z);
   };
 
   auto safe_acosh = [](Real z) -> Real {
-	if (z < static_cast<Real>(1))
+	if (z < static_cast<Real>(1)) {
 	  return static_cast<Real>(0);
+	}
 	return std::acosh(z);
   };
 
@@ -244,7 +248,7 @@ Eigen::Matrix<Complex<Real>, Eigen::Dynamic, 1> chebyshev_to_monomial(
   // Sample at n Chebyshev nodes of the second kind
   Eigen::Matrix<Real, Eigen::Dynamic, 1> nodes(n);
   for (int i = 0; i < n; ++i) {
-	Real theta = static_cast<Real>(M_PI) * (i + static_cast<Real>(0.5)) /
+	Real theta = std::numbers::pi_v<Real> * (i + static_cast<Real>(0.5)) /
 				 static_cast<Real>(n);
 	nodes[i] = std::cos(theta);
   }
@@ -287,7 +291,7 @@ Eigen::Matrix<Complex<Real>, Eigen::Dynamic, 1> monomial_to_chebyshev(
   // Sample at n Chebyshev nodes
   Eigen::Matrix<Real, Eigen::Dynamic, 1> nodes(n);
   for (int i = 0; i < n; ++i) {
-	Real theta = static_cast<Real>(M_PI) * (i + static_cast<Real>(0.5)) /
+	Real theta = std::numbers::pi_v<Real> * (i + static_cast<Real>(0.5)) /
 				 static_cast<Real>(n);
 	nodes[i] = std::cos(theta);
   }
@@ -552,7 +556,7 @@ class RemezApproximation {
 
 	for (int i = 0; i < n; ++i) {
 	  // Use Chebyshev nodes of the second kind
-	  Real theta = static_cast<Real>(M_PI) * i / (n - static_cast<Real>(1.0));
+	  Real theta = std::numbers::pi_v<Real> * i / (n - static_cast<Real>(1.0));
 	  Real x = static_cast<Real>(0.5) *
 			   ((b_ext + a_ext) + (b_ext - a_ext) * std::cos(theta));
 
@@ -587,7 +591,7 @@ class RemezApproximation {
 		std::complex<double> result(0, 0);
 		for (Eigen::Index i = coeffs.size() - 1; i >= 0; --i) {
 		  result = result * x +
-				   std::complex<double>(static_cast<double>(coeffs[i].real()),
+				   std::complex(static_cast<double>(coeffs[i].real()),
 										static_cast<double>(coeffs[i].imag()));
 		}
 		return result;
@@ -597,7 +601,7 @@ class RemezApproximation {
 		  [&target_func](double x) -> std::complex<double> {
 		auto result = target_func(static_cast<Real>(x));
 		return {static_cast<double>(result.real()),
-									static_cast<double>(result.imag())};
+				static_cast<double>(result.imag())};
 	  };
 
 	  auto extrema_d = find_extrema_derivative(
