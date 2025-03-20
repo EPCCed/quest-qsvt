@@ -112,37 +112,29 @@ Eigen::Matrix<Scalar, Eigen::Dynamic, 1> idct2(
 	result(0) = input(0);
 	return result;
   }
-  auto scaled_input = input;
-  scaled_input(0) = scaled_input(0) * sqrt2_v<Scalar>;
-  scaled_input = std::sqrt(static_cast<Scalar>(2 * N)) * scaled_input;
 
-  Eigen::Matrix<Scalar, Eigen::Dynamic, 1> padded_input(2 * N);
-  padded_input << scaled_input, 0,
-	  -(scaled_input(Eigen::seq(1, Eigen::last)).reverse());
+  auto weights =
+	  std::views::iota(0, N) | std::views::transform([N, im](Scalar n) {
+		return std::sqrt(static_cast<Scalar>(2 * N)) *
+			   std::exp(im * (n * pi_v<Scalar>) / static_cast<Scalar>(2 * n));
+	  }) |
+	  std::ranges::to<std::vector>();
 
-  auto phase_factors =
-	  std::views::iota(0, 2 * N - 1) | std::views::transform([N, im](Scalar n) {
-		return std::exp(
-			(-im * (2 * pi_v<Scalar>)*static_cast<Scalar>(N - 0.5) * n) /
-			static_cast<Scalar>(2 * N));
-	  });
+  auto ww = Eigen::Map<Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic>>(
+	  weights.data(), static_cast<Eigen::Index>(weights.size()));
+  ww(0) *= sqrt2_v<Scalar>;
 
-  auto ifft_input = std::views::zip(padded_input, phase_factors) |
-					std::views::transform([](auto const& pair) -> std::complex<Scalar> {
-					  auto&& [val, phase] = pair;
-					  return val * phase;
-					}) |
-					std::ranges::to<std::vector>();
+  Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> ifft_in(2 * N);
+  ifft_in(Eigen::seq(0, N - 1)) = ww.array() * input.array();
+  ifft_in(Eigen::seq(N + 1, Eigen::last)) =
+	  -im * ww(Eigen::seq(1, Eigen::last)).array() *
+	  input(Eigen::seq(1, Eigen::last)).reverse().array();
 
   Eigen::FFT<Scalar> fft;
-  std::vector<std::complex<Scalar>> ifft_output(ifft_input.size());
-  fft.inv(ifft_output, ifft_input);
+  Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> ifft_out(2 * N);
+  fft.inv(ifft_out, ifft_in);
 
-  Eigen::Map<Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic>> out_map(
-	  ifft_output.data(), static_cast<Eigen::Index>(ifft_output.size()));
-  result = out_map(Eigen::seq(0, N - 1)).reverse().real();
-
-  return result;
+  return ifft_out(Eigen::seq(0, N - 1)).real();
 }
 
 }  // namespace utils::transform
