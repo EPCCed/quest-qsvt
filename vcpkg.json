@@ -18,5 +18,8 @@
   }, {
     "name" : "spectra",
     "version>=" : "1.0.1"
+  }, {
+    "name" : "fftw3",
+    "version>=" : "3.3.10#9"
   } ]
 }

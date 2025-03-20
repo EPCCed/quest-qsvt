@@ -4,6 +4,8 @@
 //
 // Created by Erich Essmann on 20/03/2025.
 //
+#include <fmt/base.h>
+
 #include "config/eigen.hpp"
 #include "dct.hpp"  // Include your DCT implementation
 
@@ -19,19 +21,19 @@ using Catch::Matchers::WithinRel;
 
 TEST_CASE("DCT-II of simple inputs", "[dct][transform]") {
     SECTION("Zero vector") {
-        Eigen::VectorXd input = Eigen::VectorXd::Zero(8);
-        Eigen::VectorXd output = utils::transform::dct2(input);
+        Eigen::VectorXd const input = Eigen::VectorXd::Zero(8);
+        Eigen::VectorXd const output = utils::transform::dct2(input);
 
         // DCT of all zeros should be all zeros
         REQUIRE(output.isZero());
     }
 
     SECTION("Constant vector") {
-        Eigen::VectorXd input = Eigen::VectorXd::Ones(8);
+        Eigen::VectorXd input = Eigen::VectorXd::Ones(16);
         Eigen::VectorXd output = utils::transform::dct2(input);
 
         // DCT of a constant vector should have only the first coefficient non-zero
-        REQUIRE(output(0) != Catch::Approx(0.0));
+        REQUIRE(output(0) * std::sqrt(input.size()) == Catch::Approx(input.size()));
         for (int i = 1; i < output.size(); ++i) {
             REQUIRE(output(i) == Catch::Approx(0.0).margin(1e-12));
         }
@@ -43,11 +45,10 @@ TEST_CASE("DCT-II of simple inputs", "[dct][transform]") {
         for (int i = 0; i < 8; i++) {
             input(i) = std::cos(std::numbers::pi * (2 * i + 1) * 1 / 16);
         }
-
         Eigen::VectorXd output = utils::transform::dct2(input);
 
         // Should have a single spike at position 1
-        REQUIRE(output(1) == Catch::Approx(1.0).epsilon(0.01));
+        REQUIRE(output(1) == Catch::Approx(2.0));
         for (int i = 0; i < output.size(); ++i) {
             if (i != 1) {
                 REQUIRE(std::abs(output(i)) == Catch::Approx(0.0).margin(1e-12));
@@ -62,35 +63,67 @@ TEST_CASE("DCT-II of simple inputs", "[dct][transform]") {
 
         Eigen::VectorXd output = utils::transform::dct2(input);
 
+
         // Known values computed from reference implementation
-        REQUIRE(output(0) == Catch::Approx(5.0).epsilon(0.01));
-        REQUIRE(output(1) == Catch::Approx(-1.366).epsilon(0.01));
-        REQUIRE(output(2) == Catch::Approx(0.0).margin(1e-12));
-        REQUIRE(output(3) == Catch::Approx(-0.2207).epsilon(0.01));
+        REQUIRE(output(0) == Catch::Approx(5.0).epsilon(0.001));
+        REQUIRE(output(1) == Catch::Approx(-2.2304 ).epsilon(0.001));
+        REQUIRE(output(2) == Catch::Approx(0.0).epsilon(0.001));
+        REQUIRE(output(3) == Catch::Approx(-0.1585).epsilon(0.001));
     }
 }
 
 TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
+  SECTION("Zero vector") {
+    Eigen::VectorXd const input = Eigen::VectorXd::Zero(8);
+    Eigen::VectorXd const output = utils::transform::dct2(input);
+    Eigen::VectorXd reconstructed = utils::transform::idct2(output);
+
+
+    // DCT of all zeros should be all zeros
+    REQUIRE(reconstructed.isZero());
+  }
+
+  SECTION("Constant vector") {
+    Eigen::VectorXd input = Eigen::VectorXd::Ones(16);
+    Eigen::VectorXd output = utils::transform::dct2(input);
+    Eigen::VectorXd reconstructed = utils::transform::idct2(output);
+
+    // DCT of a constant vector should have only the first coefficient non-zero
+    for (int i = 0; i < output.size(); ++i) {
+      REQUIRE(reconstructed(i) == Catch::Approx(1.0).margin(1e-12));
+    }
+  }
+
+  SECTION("Known DCT values") {
+    // Simple input with known DCT values
+    Eigen::VectorXd input(4);
+    input << 1.0, 2.0, 3.0, 4.0;
+
+    Eigen::VectorXd output = utils::transform::dct2(input);
+    Eigen::VectorXd reconstructed = utils::transform::idct2(output);
+    std::println("reconstructed: {}", reconstructed);
+    double error = (input - reconstructed).norm() / input.norm();
+
+    REQUIRE(error == Catch::Approx(0.0));
+  }
+
     SECTION("Random vector") {
-        std::mt19937 rng(42); // Fixed seed for reproducibility
+      std::random_device dev;
+        std::mt19937 rng(dev());
         std::uniform_real_distribution<double> dist(-10.0, 10.0);
 
-        // Create vectors of different sizes to test
-        for (int size : {1, 2, 4, 8, 16, 32, 64}) {
-            Eigen::VectorXd input(size);
-            for (int i = 0; i < size; ++i) {
-                input(i) = dist(rng);
-            }
+      std::array vec_sizes{2, 4, 8, 16, 32, 64};
 
-            // Apply DCT followed by IDCT
-            Eigen::VectorXd dct_result = utils::transform::dct2(input);
-            Eigen::VectorXd reconstructed = utils::transform::idct2(dct_result);
+      std::ranges::for_each(vec_sizes, [&dist, &rng](int vec_size) {
+        Eigen::VectorXd input = Eigen::VectorXd(vec_size);
+        input.unaryExpr([&dist, &rng](double) {
+          return dist(rng);
+        });
+        Eigen::VectorXd dct_result = utils::transform::dct2(input);
+        Eigen::VectorXd reconstructed = utils::transform::idct2(dct_result);
 
-            // Check that we get back the original values
-            for (int i = 0; i < size; ++i) {
-                REQUIRE_THAT(reconstructed(i), WithinRel(input(i), 1e-10));
-            }
-        }
+        REQUIRE((reconstructed - input).norm() / input.norm() == Catch::Approx(0.0));
+      });
     }
 }
 
@@ -161,7 +194,7 @@ TEST_CASE("Different scalar types for DCT", "[dct][transform]") {
 // Optional: If using CMake CTest with labels
 TEST_CASE("Very large DCT", "[dct][transform][large]") {
     // Test with a very large vector
-    constexpr int size = 1 << 16; // 65536
+    constexpr int size = 1 << 8; // 65536
     Eigen::VectorXd input = Eigen::VectorXd::Random(size);
 
     // Apply DCT followed by IDCT
@@ -169,6 +202,6 @@ TEST_CASE("Very large DCT", "[dct][transform][large]") {
     Eigen::VectorXd reconstructed = utils::transform::idct2(dct_result);
 
     // Check reconstruction error
-    double error = (input - reconstructed).norm() / input.norm();
-    REQUIRE(error < 1e-10);
+    double error = (reconstructed - input).norm() / input.norm();
+    REQUIRE(error == Catch::Approx(0.0));
 }

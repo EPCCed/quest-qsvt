@@ -5,6 +5,10 @@ target_link_libraries(utilities INTERFACE rr_qsvt_options rr_qsvt_warnings)
 target_link_libraries(utilities INTERFACE fmt::fmt-header-only)
 target_link_libraries(utilities INTERFACE Eigen3::Eigen)
 target_link_libraries(utilities INTERFACE qsvt_config)
+target_link_libraries(utilities INTERFACE FFTW3::fftw3)
+target_link_libraries(utilities INTERFACE FFTW3::fftw3f)
+target_link_libraries(utilities INTERFACE FFTW3::fftw3l)
+
 
 target_sources(utilities
 		INTERFACE

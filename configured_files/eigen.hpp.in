@@ -2,6 +2,6 @@
 // Created by Erich Essmann on 27/02/2025.
 //
 #pragma once
-
+#define EIGEN_FFTW_DEFAULT
 #cmakedefine EIGEN_USE_BLAS
 #cmakedefine EIGEN_USE_LAPACKE
