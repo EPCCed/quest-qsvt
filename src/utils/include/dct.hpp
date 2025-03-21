@@ -114,9 +114,9 @@ Eigen::Matrix<Scalar, Eigen::Dynamic, 1> idct2(
   }
 
   auto weights =
-	  std::views::iota(0, N) | std::views::transform([N, im](Scalar n) {
-		return std::sqrt(static_cast<Scalar>(2 * N)) *
-			   std::exp(im * (n * pi_v<Scalar>) / static_cast<Scalar>(2 * n));
+	  std::views::iota(0, N) | std::views::transform([N, im](int n) -> std::complex<Scalar> {
+		return std::sqrt(static_cast<Scalar>(2 * N))  *
+			   std::exp(im * (n * pi_v<Scalar>) / static_cast<Scalar>(2 * N));
 	  }) |
 	  std::ranges::to<std::vector>();
 
