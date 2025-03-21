@@ -193,6 +193,7 @@ macro(rr_qsvt_find_dependencies)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
+	find_package(autodiff CONFIG REQUIRED)
 
 	# Quest
 	find_package(QuEST REQUIRED)

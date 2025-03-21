@@ -15,6 +15,9 @@
 #include <ranges>
 #include <type_traits>
 #include <vector>
+#include <autodiff/common/eigen.hpp>
+#include <autodiff/forward/dual.hpp>
+#include <autodiff/forward/real.hpp>
 
 
 

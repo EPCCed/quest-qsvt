@@ -75,7 +75,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
   SECTION("Zero vector") {
 	Eigen::VectorXd const input = Eigen::VectorXd::Zero(8);
 	Eigen::VectorXd const output = utils::transform::dct2(input);
-	Eigen::VectorXd reconstructed = utils::transform::idct2(output);
+	Eigen::VectorXd reconstructed = utils::transform::dct3(output);
 
 	// DCT of all zeros should be all zeros
 	std::ranges::for_each(reconstructed, [](auto elem) {
@@ -86,7 +86,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
   SECTION("Constant vector") {
 	Eigen::VectorXd input = Eigen::VectorXd::Ones(16);
 	Eigen::VectorXd output = utils::transform::dct2(input);
-	Eigen::VectorXd reconstructed = utils::transform::idct2(output);
+	Eigen::VectorXd reconstructed = utils::transform::dct3(output);
 
 	// DCT of a constant vector should have only the first coefficient non-zero
 	for (int i = 0; i < output.size(); ++i) {
@@ -100,7 +100,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 	input << 1.0, 2.0, 3.0, 4.0;
 
 	Eigen::VectorXd output = utils::transform::dct2(input);
-	Eigen::VectorXd reconstructed = utils::transform::idct2(output);
+	Eigen::VectorXd reconstructed = utils::transform::dct3(output);
 	double error = (input - reconstructed).norm() / input.norm();
 
 	REQUIRE(error == Catch::Approx(0.0).margin(1e-6));
@@ -118,7 +118,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 	  std::ranges::generate(input, [&dist](){return dist(rng);});
 	  Eigen::VectorXd input_vec = Eigen::Map<Eigen::VectorXd>(input.data(), static_cast<Eigen::Index>(input.size()));
 	  Eigen::VectorXd dct_result = utils::transform::dct2(input_vec);
-	  Eigen::VectorXd reconstructed = utils::transform::idct2(dct_result);
+	  Eigen::VectorXd reconstructed = utils::transform::dct3(dct_result);
 
 	  auto error = (reconstructed - input_vec).lpNorm<Eigen::Infinity>() / input_vec.norm();
 
@@ -199,7 +199,7 @@ TEST_CASE("Very large DCT", "[dct][transform][large]") {
 
   // Apply DCT followed by IDCT
   Eigen::VectorXd dct_result = utils::transform::dct2(input);
-  Eigen::VectorXd reconstructed = utils::transform::idct2(dct_result);
+  Eigen::VectorXd reconstructed = utils::transform::dct3(dct_result);
 
   // Check reconstruction error
   double error = (reconstructed - input).lpNorm<Eigen::Infinity>() / input.norm();
