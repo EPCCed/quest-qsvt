@@ -65,9 +65,25 @@ TEST_CASE("DCT-II of simple inputs", "[dct][transform]") {
 
 	// Known values computed from reference implementation
 	REQUIRE(output(0) == Catch::Approx(5.0).margin(1e-6));
-	REQUIRE(output(1) == Catch::Approx(-2.2304).margin(1e-3));
-	REQUIRE(output(2) == Catch::Approx(0.0).margin(1e-3));
-	REQUIRE(output(3) == Catch::Approx(-0.1585).margin(1e-3));
+	REQUIRE(output(1) == Catch::Approx(-2.2304424973876635).margin(1e-6));
+	REQUIRE(output(2) == Catch::Approx(0.0).margin(1e-6));
+	REQUIRE(output(3) == Catch::Approx(-0.15851266778110726).margin(1e-6));
+  }
+
+  SECTION("Known DCT values - ODD") {
+    // Simple input with known DCT values
+    Eigen::VectorXd input(5);
+    input << 1.0, 2.0, 3.0, 4.0, 5.0;
+
+    Eigen::VectorXd output = utils::transform::dct2(input);
+
+    // Known values computed from reference implementation
+    REQUIRE(output(0) == Catch::Approx(6.708203932499369).margin(1e-6));
+    REQUIRE(output(1) == Catch::Approx(-3.1494998889505514).margin(1e-6));
+    REQUIRE(output(2) == Catch::Approx(0.0).margin(1e-6));
+    REQUIRE(output(3) == Catch::Approx(-0.28399022782564654).margin(1e-6));
+    REQUIRE(output(4) == Catch::Approx(0).margin(1e-6));
+
   }
 }
 
@@ -94,7 +110,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 	}
   }
 
-  SECTION("Known DCT values") {
+  SECTION("Known DCT values - Even") {
 	// Simple input with known DCT values
 	Eigen::VectorXd input(4);
 	input << 1.0, 2.0, 3.0, 4.0;
@@ -104,6 +120,18 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 	double error = (input - reconstructed).norm() / input.norm();
 
 	REQUIRE(error == Catch::Approx(0.0).margin(1e-6));
+  }
+
+  SECTION("Known DCT values - Odd") {
+    // Simple input with known DCT values
+    Eigen::VectorXd input(5);
+    input << 1.0, 2.0, 3.0, 4.0, 5.0;
+
+    Eigen::VectorXd output = utils::transform::dct2(input);
+    Eigen::VectorXd reconstructed = utils::transform::dct3(output);
+    double error = (input - reconstructed).norm() / input.norm();
+
+    REQUIRE(error == Catch::Approx(0.0).margin(1e-6));
   }
 
   SECTION("Random vector") {
