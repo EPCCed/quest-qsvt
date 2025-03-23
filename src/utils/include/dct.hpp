@@ -13,12 +13,6 @@
 
 namespace utils::transform {
 
-namespace internals {
-constexpr int kronecker_delta(int i, int j) {
-  return i == j ? 1 : 0;
-}
-}  // namespace internals
-
 /**
  * @brief Performs a Discrete Cosine Transform Type-II (DCT-II) using Eigen's
  * FFT.
@@ -38,6 +32,7 @@ Eigen::Matrix<Scalar, Eigen::Dynamic, 1> dct2(
   constexpr std::complex<Scalar> im(0, 1);
 
   int const N = static_cast<int>(input.size());
+
   Eigen::Matrix<Scalar, Eigen::Dynamic, 1> result(N);
 
   // For N=0, return empty vector
@@ -51,49 +46,41 @@ Eigen::Matrix<Scalar, Eigen::Dynamic, 1> dct2(
 	return result;
   }
 
-  Eigen::Matrix<Scalar, Eigen::Dynamic, 1> even_extended_input(2 * N);
-  even_extended_input << input, input.reverse();
   auto const indices = std::views::iota(0, N);
+  auto weights =
+	  indices | std::views::transform([N, im](int k) -> std::complex<Scalar> {
+		auto phase =
+			std::exp((-im * (k * pi_v<Scalar>)) / static_cast<Scalar>(2 * N)) /
+			std::sqrt(static_cast<Scalar>(2 * N));
+		if (N % 2 == 0) {
+		  phase *= Scalar{2};
+		}
+		return k == 0 ? phase / sqrt2_v<Scalar> : phase;
+	  }) |
+	  std::ranges::to<std::vector>();
+  Eigen::Map<Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> const> ww(
+	  weights.data(), static_cast<Eigen::Index>(weights.size()));
+
+  Eigen::Vector<Scalar, Eigen::Dynamic> padded_input(N);
+  if (N % 2 == 1) {
+	padded_input.resize(2 * N);
+	padded_input << input, input.reverse();
+  } else {
+	padded_input.resize(N);
+	padded_input << input(Eigen::seq(0, Eigen::last - 1, 2)),
+		input(Eigen::seq(Eigen::last, 1, -2));
+  }
 
   Eigen::FFT<Scalar> fft;
-  Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> fft_out;
-  fft_out = fft.fwd(even_extended_input);
-
-  auto phase_factors = indices | std::views::transform([N, im](int n) {
-						 return std::exp((-im * (pi_v<Scalar> * n)) /
-										 static_cast<Scalar>(2 * N));
-					   });
-
-  auto extracted_output = fft_out | std::views::take(N);
-  assert(extracted_output.size() == phase_factors.size());
-
-  auto phase_corrected = std::views::zip(extracted_output, phase_factors) |
-						 std::views::transform([](auto const& pair) -> Scalar {
-						   auto&& [val, phase] = pair;
-						   return std::real(phase * val);
-						 });
-
-  auto weights = indices | std::views::transform([N](int i) -> Scalar {
-				   return std::sqrt(static_cast<Scalar>(
-										2 - internals::kronecker_delta(i, 0)) /
-									static_cast<Scalar>(N));
-				 });
-
-  auto scaled_result = std::views::zip(weights, phase_corrected) |
-					   std::views::transform([](auto const& pair) -> Scalar {
-						 auto&& [weight, val] = pair;
-						 return weight * val;
-					   }) |
-					   std::ranges::to<std::vector>();
-
-  result = Eigen::Map<Eigen::Vector<Scalar, Eigen::Dynamic>>(
-	  scaled_result.data(), static_cast<Eigen::Index>(scaled_result.size()));
+  Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> fft_out =
+	  fft.fwd(padded_input);
+  result = (ww.array() * fft_out(Eigen::seq(0, N - 1)).array()).matrix().real();
 
   return result;
 }
 
 /**
- * @brief Performs a Discrete Cosine Transform Type-III (DCT-III/IDCT)
+ * @brief Performs an Inverse Discrete Cosine Transform Type-III (DCT-III/IDCT)
  * using Eigen's FFT.
  *
  * The DCT-III is defined as:
@@ -109,6 +96,7 @@ Eigen::Matrix<Scalar, Eigen::Dynamic, 1> dct3(
 	Eigen::Matrix<Scalar, Eigen::Dynamic, 1> const& input) {
   using std::numbers::pi_v;
   using std::numbers::sqrt2_v;
+
   constexpr std::complex<Scalar> im(0, 1);
 
   int const N = static_cast<int>(input.size());
@@ -125,56 +113,30 @@ Eigen::Matrix<Scalar, Eigen::Dynamic, 1> dct3(
 	return result;
   }
 
-  auto const indices = std::views::iota(0, N);
-  auto shift_factors =
-	  indices | std::views::transform([N, im](int n) {
-		return std::exp((im * (pi_v<Scalar> * n)) / static_cast<Scalar>(2 * N));
+  auto weights =
+	  std::views::iota(0, N) |
+	  std::views::transform([N, im](int n) -> std::complex<Scalar> {
+		return std::sqrt(static_cast<Scalar>(2 * N)) *
+			   std::exp(im * (n * pi_v<Scalar>) / static_cast<Scalar>(2 * N));
 	  }) |
 	  std::ranges::to<std::vector>();
 
-  Eigen::Map<Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> const>
-	  shift_vec(shift_factors.data(),
-				static_cast<Eigen::Index>(shift_factors.size()));
+  auto ww = Eigen::Map<Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic>>(
+	  weights.data(), static_cast<Eigen::Index>(weights.size()));
+  ww(0) *= sqrt2_v<Scalar>;
 
-  auto shifted_input = (input.array() * shift_vec.array()).matrix();
-
-  Eigen::Matrix<std::complex<Scalar>, Eigen::Dynamic, 1> even_extended_input(2 * N);
-  even_extended_input << shifted_input, shifted_input.reverse();
+  Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> ifft_in(2 * N);
+  ifft_in.setZero(2 * N);
+  ifft_in(Eigen::seq(0, N - 1)) = ww.array() * input.array();
+  ifft_in(Eigen::seq(N + 1, Eigen::last)) =
+	  -im * ww(Eigen::seq(1, Eigen::last)).array() *
+	  input(Eigen::seq(1, Eigen::last)).reverse().array();
 
   Eigen::FFT<Scalar> fft;
-  Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> fft_out;
-  fft_out = fft.inv(even_extended_input);
+  Eigen::Vector<std::complex<Scalar>, Eigen::Dynamic> ifft_out(2 * N);
+  fft.inv(ifft_out, ifft_in);
 
-  auto phase_factors = indices | std::views::transform([N, im](int n) {
-						 return std::exp((-im * (pi_v<Scalar> * n)) /
-										 static_cast<Scalar>(2 * N));
-					   });
-
-  auto extracted_output = fft_out | std::views::take(N);
-  assert(extracted_output.size() == phase_factors.size());
-
-  auto phase_corrected = std::views::zip(extracted_output, phase_factors) |
-						 std::views::transform([](auto const& pair) -> Scalar {
-						   auto&& [val, phase] = pair;
-						   return std::real(phase * val);
-						 });
-
-  auto weights = indices | std::views::transform([N](int i) -> Scalar {
-				   return std::sqrt(static_cast<Scalar>(
-										2 - internals::kronecker_delta(i, 0)) /
-									static_cast<Scalar>(N));
-				 });
-
-  auto scaled_result = std::views::zip(weights, phase_corrected) |
-					   std::views::transform([](auto const& pair) -> Scalar {
-						 auto&& [weight, val] = pair;
-						 return weight * val;
-					   }) |
-					   std::ranges::to<std::vector>();
-
-  result = Eigen::Map<Eigen::Vector<Scalar, Eigen::Dynamic>>(
-	  scaled_result.data(), static_cast<Eigen::Index>(scaled_result.size()));
-
-  return result;
+  return ifft_out(Eigen::seq(0, N - 1)).real();
 }
+
 }  // namespace utils::transform

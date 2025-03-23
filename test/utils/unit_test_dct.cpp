@@ -11,13 +11,13 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <Eigen/Dense>
 #include <numbers>
 #include <random>
 #include <vector>
 
-using Catch::Matchers::WithinRel;
 
 TEST_CASE("DCT-II of simple inputs", "[dct][transform]") {
   SECTION("Zero vector") {
@@ -111,7 +111,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 	static std::mt19937 rng(dev());
 	std::uniform_real_distribution<double> dist(-10.0, 10.0);
 
-	std::array vec_sizes{2, 4, 8, 16, 32, 64};
+	std::array vec_sizes{2, 3, 4, 5, 8, 9, 16, 17, 32, 33, 64, 65};
 
 	std::ranges::for_each(vec_sizes, [&dist](int vec_size) {
 	  std::vector<double> input(vec_size);
@@ -129,7 +129,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 
 TEST_CASE("DCT basis orthogonality", "[dct][transform]") {
   // Test if the DCT basis functions are orthogonal
-  int N = 16;
+  int N = GENERATE(31, 32);
 
   // Create matrix of DCT basis functions
   Eigen::MatrixXd basis(N, N);
