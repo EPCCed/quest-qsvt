@@ -1,11 +1,86 @@
 //
 // Created by Erich Essmann on 07/02/2025.
 //
+
 #include "config/eigen.hpp"
 #include "qsvt.hpp"
 #include "qsp.hpp"
 
-int main() {
-  qsp_tools::say_hello();
-  qsvt_tools::version();
+#include <cassert>
+#include <spdlog/spdlog.h>
+#include <matio.h>
+
+struct InputData {
+    Eigen::MatrixXcd matrix;
+    std::vector<std::pair<double, double>> angles;
+};
+
+bool load_data(std::string filename, InputData& input_data) {
+    mat_t* matfile = Mat_Open(filename.c_str(), MAT_ACC_RDONLY);
+    if (matfile == nullptr) {
+	spdlog::error("Cannot open input file {}", filename);
+	return false;
+    }
+
+    // read coef data (angles) first
+    matvar_t* coef = Mat_VarRead(matfile, "coef");
+    if (coef == nullptr) {
+	spdlog::error("Cannot read coef from input file {}", filename);
+	Mat_Close(matfile);
+	return false;
+    }
+
+    // sanity check data type and shape
+    if ((coef->data_type != MAT_T_DOUBLE) || (coef->class_type != MAT_C_DOUBLE) ||
+	(coef->rank > 2) || ((coef->rank == 2) && (coef->dims[1] != 1))) {
+	spdlog::error("coef data type incorrect in {}", filename);
+	Mat_Close(matfile);
+	return false;
+    }
+
+    // store angle data as pairs
+    double* coef_ptr = static_cast<double*>(coef->data);
+    input_data.angles.reserve(coef->dims[0] / 2);
+    for (size_t i = 0; i < coef->dims[0]; i += 2) {
+	input_data.angles.push_back(std::pair<double, double>(coef_ptr[i], coef_ptr[i+1]));
+    }
+    Mat_VarFree(coef);
+
+    // read matrix data
+    matvar_t* matrix = Mat_VarRead(matfile, "matrix");
+    if (matrix == nullptr) {
+	spdlog::error("Cannot read matrix from input file {}", filename);
+	Mat_Close(matfile);
+	return false;
+    }
+    Mat_Close(matfile);
+
+    // sanity check data type and shape
+    if ((matrix->data_type != MAT_T_DOUBLE) || (matrix->class_type != MAT_C_DOUBLE) ||
+	(matrix->rank != 2) || (matrix->dims[0] != matrix->dims[1]) ||
+	(matrix->isComplex == 0)) {
+	spdlog::error("matrix data type incorrect in {}", filename);
+	return false;
+    }
+
+    // convert matrix data
+    mat_complex_split_t* matsplit = static_cast<mat_complex_split_t*>(matrix->data);
+    double *realptr = static_cast<double*>(matsplit->Re);
+    double *imagptr = static_cast<double*>(matsplit->Im);
+    
+    input_data.matrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>(matrix->dims[0], matrix->dims[1]);
+    for (size_t i = 0; i < matrix->dims[0]; i++) {
+	for (size_t j = 0; j < matrix->dims[1]; j++) {
+	    input_data.matrix(i, j) = std::complex<double>(realptr[(j * matrix->dims[0]) + i], imagptr[(j * matrix->dims[0]) + i]);
+	}
+    }
+
+    Mat_VarFree(matrix);
+
+    return true;
+}
+
+int main(int argc, char* argv[]) {
+    qsp_tools::say_hello();
+    qsvt_tools::version();
 }

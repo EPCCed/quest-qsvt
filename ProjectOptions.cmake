@@ -191,6 +191,8 @@ macro(rr_qsvt_find_dependencies)
 	find_package(fmt CONFIG REQUIRED)
 	find_package(spdlog CONFIG REQUIRED)
 
+	find_package(matioCpp REQUIRED)
+
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
 	find_package(autodiff CONFIG REQUIRED)
