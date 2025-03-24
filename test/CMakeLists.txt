@@ -44,3 +44,19 @@ target_link_libraries(
 target_link_libraries(quest_test PRIVATE fmt::fmt-header-only)
 target_link_libraries(quest_test PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(quest_test PRIVATE Eigen3::Eigen)
+
+
+add_executable(fft_test)
+target_sources(fft_test PRIVATE fft_test.cpp)
+target_link_libraries(
+		fft_test
+		PRIVATE
+		rr_qsvt::rr_qsvt_warnings
+		rr_qsvt::rr_qsvt_options
+		Catch2::Catch2WithMain
+		Eigen3::Eigen
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
+		rr_qsvt::utilities
+		rr_qsvt::qsvt_config
+)

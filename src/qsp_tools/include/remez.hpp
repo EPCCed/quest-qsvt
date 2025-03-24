@@ -49,21 +49,7 @@ concept RealNumber = std::floating_point<T> ||
 template <typename T>
 concept ComplexNumber =
 	(std::same_as<T, std::complex<typename T::value_type>> &&
-	 RealNumber<typename T::value_type>) ||
-#if defined(HAVE_MPPP)
-	(std::is_same_v<T, std::complex<mppp::real128>> ||
-	 mppp::is_complex_interoperable_type<T>) ||
-#endif
-	requires(T a, T b, typename T::value_type r) {
-	  { a + b } -> std::convertible_to<T>;
-	  { a - b } -> std::convertible_to<T>;
-	  { a* b } -> std::convertible_to<T>;
-	  { a / b } -> std::convertible_to<T>;
-	  { a* r } -> std::convertible_to<T>;
-	  { std::abs(a) } -> std::convertible_to<typename T::value_type>;
-	  { a.real() } -> std::convertible_to<typename T::value_type>;
-	  { a.imag() } -> std::convertible_to<typename T::value_type>;
-	};
+	 RealNumber<typename T::value_type>);
 
 // Helper function to deduce the complex type from a real type
 template <RealNumber Real>
