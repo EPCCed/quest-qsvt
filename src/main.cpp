@@ -24,7 +24,7 @@ struct InputData {
      * @brief Returns the number of qubits required to implement the circuit
      */
     int num_qubits_required() {
-	return 1 + static_cast<int>(std::log2(matrix.rows() * 2));
+	return 1 + static_cast<int>(std::log2(matrix.rows() * 4));
     }
 };
 
@@ -78,8 +78,7 @@ static bool load_data(std::string filename, InputData& input_data) {
 
     // sanity check data type and shape
     if ((matrix->data_type != MAT_T_DOUBLE) || (matrix->class_type != MAT_C_DOUBLE) ||
-	(matrix->rank != 2) || (matrix->dims[0] != matrix->dims[1]) ||
-	(matrix->isComplex == 0)) {
+	(matrix->rank != 2) || (matrix->isComplex == 0)) {
 	spdlog::error("matrix data type incorrect in {}", filename);
 	return false;
     }
@@ -105,6 +104,7 @@ int main(int argc, char* argv[]) {
     qsp_tools::say_hello();
     qsvt_tools::version();
 
+    // check arguments and load input data file
     if (argc != 2) {
 	spdlog::error("Usage: {} <input filename>", argv[0]);
 	return 1;
@@ -113,15 +113,19 @@ int main(int argc, char* argv[]) {
     InputData input_data;
     if (!load_data(argv[1], input_data)) return 1;
 
+    // set up QuEST environment
     initQuESTEnv();
-    Qureg qureg = createQureg(input_data.num_qubits_required());
+    int num_qubits = input_data.num_qubits_required();
+    Qureg qureg = createQureg(num_qubits);
     initZeroState(qureg);
 
+    // run QSVT
     bool result = qsvt_tools::apply_gqsvt(qureg, input_data.matrix, input_data.angles);
 
-    // FIXME: do something with the result before destroying it?
-
+    // print state vector and clean up
+    reportQureg(qureg);
     destroyQureg(qureg);
+    finalizeQuESTEnv();
 
     if (!result) return 1;
     return 0;
