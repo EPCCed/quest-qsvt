@@ -7,15 +7,35 @@
 #include "qsp.hpp"
 
 #include <cassert>
+#include <cmath>
+
 #include <spdlog/spdlog.h>
 #include <matio.h>
+#include <quest.h>
 
+/**
+ * @brief Contains an input data set consisting of matrix and angles
+ */
 struct InputData {
     Eigen::MatrixXcd matrix;
     std::vector<std::pair<double, double>> angles;
+
+    /**
+     * @brief Returns the number of qubits required to implement the circuit
+     */
+    int num_qubits_required() {
+	return 1 + static_cast<int>(std::log2(matrix.rows() * 2));
+    }
 };
 
-bool load_data(std::string filename, InputData& input_data) {
+/**
+ * @brief Load QSVT input data from a .mat file
+ *
+ * @param filename The name of the file to load
+ * @param input_data The structure to load the data into
+ * @return bool Success or failure
+ */
+static bool load_data(std::string filename, InputData& input_data) {
     mat_t* matfile = Mat_Open(filename.c_str(), MAT_ACC_RDONLY);
     if (matfile == nullptr) {
 	spdlog::error("Cannot open input file {}", filename);
@@ -32,7 +52,8 @@ bool load_data(std::string filename, InputData& input_data) {
 
     // sanity check data type and shape
     if ((coef->data_type != MAT_T_DOUBLE) || (coef->class_type != MAT_C_DOUBLE) ||
-	(coef->rank > 2) || ((coef->rank == 2) && (coef->dims[1] != 1))) {
+	(coef->rank > 2) || ((coef->rank == 2) && (coef->dims[1] != 1)) ||
+	(coef->isComplex != 0)) {
 	spdlog::error("coef data type incorrect in {}", filename);
 	Mat_Close(matfile);
 	return false;
@@ -41,7 +62,7 @@ bool load_data(std::string filename, InputData& input_data) {
     // store angle data as pairs
     double* coef_ptr = static_cast<double*>(coef->data);
     input_data.angles.reserve(coef->dims[0] / 2);
-    for (size_t i = 0; i < coef->dims[0]; i += 2) {
+    for (size_t i = 0; i < (coef->dims[0] - 1); i += 2) {
 	input_data.angles.push_back(std::pair<double, double>(coef_ptr[i], coef_ptr[i+1]));
     }
     Mat_VarFree(coef);
@@ -83,4 +104,25 @@ bool load_data(std::string filename, InputData& input_data) {
 int main(int argc, char* argv[]) {
     qsp_tools::say_hello();
     qsvt_tools::version();
+
+    if (argc != 2) {
+	spdlog::error("Usage: {} <input filename>", argv[0]);
+	return 1;
+    }
+
+    InputData input_data;
+    if (!load_data(argv[1], input_data)) return 1;
+
+    initQuESTEnv();
+    Qureg qureg = createQureg(input_data.num_qubits_required());
+    initZeroState(qureg);
+
+    bool result = qsvt_tools::apply_gqsvt(qureg, input_data.matrix, input_data.angles);
+
+    // FIXME: do something with the result before destroying it?
+
+    destroyQureg(qureg);
+
+    if (!result) return 1;
+    return 0;
 }
