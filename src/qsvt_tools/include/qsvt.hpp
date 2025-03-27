@@ -9,6 +9,7 @@
 #include "encoding.hpp"
 #include "gates.hpp"
 #include "hermitianisation.hpp"
+#include "pauli_decomposer.hpp"
 
 namespace qsvt_tools {
     /**

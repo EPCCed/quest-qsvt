@@ -65,18 +65,18 @@ macro(rr_qsvt_setup_options)
 		option(
 				rr_qsvt_ENABLE_SANITIZER_ADDRESS
 				"Enable address sanitizer"
-				${SUPPORTS_ASAN}
+				OFF #${SUPPORTS_ASAN}
 		)
 		option(rr_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
 		option(
 				rr_qsvt_ENABLE_SANITIZER_UNDEFINED
 				"Enable undefined sanitizer"
-				${SUPPORTS_UBSAN}
+				OFF #${SUPPORTS_UBSAN}
 		)
 		option(rr_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
 		option(rr_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)
-		option(rr_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" ON)
-		option(rr_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
+		option(rr_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" OFF)
+		option(rr_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OF)
 		option(rr_qsvt_ENABLE_CPPCHECK "Enable cpp-check analysis" OFF)
 		option(rr_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
 		option(rr_qsvt_ENABLE_CACHE "Enable ccache" OFF)

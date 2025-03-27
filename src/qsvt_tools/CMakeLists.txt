@@ -23,7 +23,7 @@ target_sources(qsvt_tools
 		include/encoding.hpp
 		include/hermitianisation.hpp
 		include/gates.hpp
-		include/pauli_string.hpp
+		include/pauli_decomposer.hpp
 )
 
 target_sources(qsvt_tools
@@ -31,7 +31,7 @@ target_sources(qsvt_tools
 		src/base.cpp
 		src/circuit.cpp
 		src/gates.cpp
-		src/pauli_string.cpp
+		src/pault_decomposer.cpp
 )
 
 if (OpenMP_FOUND)
