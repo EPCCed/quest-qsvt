@@ -47,6 +47,7 @@ add_library(rr_qsvt::rr_qsvt_warnings ALIAS rr_qsvt_warnings)
 
 # configure files based on CMake configuration options
 add_subdirectory(configured_files)
+add_subdirectory(extern)
 
 # Adding the src:
 add_subdirectory(src)
@@ -78,6 +79,7 @@ rr_qsvt_package_project(
 		convert
 		rr_qsvt_options
 		rr_qsvt_warnings
+		autodiff
 )
 
 set(CPACK_PACKAGE_FILE_NAME

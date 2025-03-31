@@ -193,7 +193,6 @@ macro(rr_qsvt_find_dependencies)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
-	find_package(autodiff CONFIG REQUIRED)
 	find_package(Boost 1.87 CONFIG REQUIRED COMPONENTS multiprecision)
 
 	# Quest
