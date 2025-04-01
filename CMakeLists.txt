@@ -80,6 +80,7 @@ rr_qsvt_package_project(
 		rr_qsvt_options
 		rr_qsvt_warnings
 		autodiff
+		spdlog
 )
 
 set(CPACK_PACKAGE_FILE_NAME

@@ -65,18 +65,18 @@ macro(rr_qsvt_setup_options)
 		option(
 				rr_qsvt_ENABLE_SANITIZER_ADDRESS
 				"Enable address sanitizer"
-				OFF #${SUPPORTS_ASAN}
+				${SUPPORTS_ASAN}
 		)
 		option(rr_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
 		option(
 				rr_qsvt_ENABLE_SANITIZER_UNDEFINED
 				"Enable undefined sanitizer"
-				OFF #${SUPPORTS_UBSAN}
+				${SUPPORTS_UBSAN}
 		)
 		option(rr_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
 		option(rr_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)
 		option(rr_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" OFF)
-		option(rr_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OF)
+		option(rr_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
 		option(rr_qsvt_ENABLE_CPPCHECK "Enable cpp-check analysis" OFF)
 		option(rr_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
 		option(rr_qsvt_ENABLE_CACHE "Enable ccache" OFF)
@@ -187,9 +187,6 @@ endmacro()
 
 macro(rr_qsvt_find_dependencies)
 	find_package(OpenMP REQUIRED)
-
-	find_package(fmt CONFIG REQUIRED)
-	find_package(spdlog CONFIG REQUIRED)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)

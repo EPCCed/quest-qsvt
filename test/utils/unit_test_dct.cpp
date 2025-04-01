@@ -4,8 +4,6 @@
 //
 // Created by Erich Essmann on 20/03/2025.
 //
-#include <fmt/base.h>
-
 #include "config/eigen.hpp"
 #include "dct.hpp"  // Include your DCT implementation
 
@@ -17,7 +15,6 @@
 #include <numbers>
 #include <random>
 #include <vector>
-#include <fmt/std.h>
 
 #include "formatter.hpp"
 #include <spdlog/spdlog.h>

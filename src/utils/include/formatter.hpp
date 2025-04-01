@@ -3,27 +3,79 @@
 //
 #pragma once
 
+#pragma once
+
 #include "config/eigen.hpp"
 
+#include <complex>
 #include <Eigen/Core>
-#include <fmt/format.h>
+#include <format>
+#include <concepts>
 
+// Formatter for std::complex
 template <typename T>
-struct fmt::formatter<T, std::enable_if_t<std::is_base_of_v<Eigen::DenseBase<T>, T>, char>>
-    : fmt::nested_formatter<typename T::Scalar>
-{
-  auto format(T const& a, format_context& ctx) const
-  {
-    return this->write_padded(ctx, [&](auto out) {
-        for (Eigen::Index ir = 0; ir < a.rows(); ir++) {
-            for (Eigen::Index ic = 0; ic < a.cols(); ic++) {
-                out = fmt::format_to(out, "{} ", this->nested(a(ir, ic)));
+struct std::formatter<std::complex<T>> {
+    // Use the formatter of the underlying type by default
+    std::formatter<T> value_formatter;
+
+    // Parse format specifications and pass them to the underlying formatter
+    constexpr auto parse(std::format_parse_context& ctx) {
+        return value_formatter.parse(ctx);
+    }
+
+    // Format the complex number
+    auto format(const std::complex<T>& val, std::format_context& ctx) const {
+        auto out = ctx.out();
+
+        // Format real part using the formatter for the underlying type
+        value_formatter.format(val.real(), ctx);
+
+        // Format sign of imaginary part
+        if (val.imag() >= 0) {
+            out = std::format_to(out, "+");
+        }
+
+        // Format imaginary part using the formatter for the underlying type
+        value_formatter.format(std::abs(val.imag()), ctx);
+
+        // Add the imaginary unit
+        out = std::format_to(out, "i");
+
+        return out;
+    }
+};
+
+// Concept for Eigen expressions
+template <typename T>
+concept EigenExpression = std::derived_from<T, Eigen::EigenBase<T>>;
+
+// Formatter for Eigen expressions
+template <EigenExpression T>
+struct std::formatter<T> {
+    // Simple parse implementation
+    constexpr auto parse(std::format_parse_context& ctx) {
+        return ctx.begin();
+    }
+
+    // Format implementation
+    auto format(const T& matrix, std::format_context& ctx) const {
+        auto out = ctx.out();
+
+        for (Eigen::Index r = 0; r < matrix.rows(); ++r) {
+            if (r > 0) {
+                out = std::format_to(out, "\n");
             }
-            if (ir + 1 < a.rows()) {
-                out = fmt::format_to(out, "\n");
+
+            for (Eigen::Index c = 0; c < matrix.cols(); ++c) {
+                if (c > 0) {
+                    out = std::format_to(out, " ");
+                }
+
+                // Use directly the formatting of the scalar type
+                out = std::format_to(out, "{}", matrix.derived()(r, c));
             }
         }
+
         return out;
-    });
-  }
+    }
 };

@@ -10,12 +10,6 @@
     "name" : "eigen3",
     "version>=" : "3.4.0#5"
   }, {
-    "name" : "fmt",
-    "version>=" : "11.0.2#1"
-  }, {
-    "name" : "spdlog",
-    "version>=" : "1.15.1"
-  }, {
     "name" : "boost-multiprecision",
     "version>=" : "1.87.0"
   } ]

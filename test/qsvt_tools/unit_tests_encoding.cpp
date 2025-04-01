@@ -3,8 +3,6 @@
 //
 #include "config/eigen.hpp"
 
-#include <fmt/format.h>
-#include <fmt/std.h>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -31,10 +29,10 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
 	auto const& [U, PiL, PiR, alpha] = *res;
 	REQUIRE(utils::matrix::is_unitary(U));
     if constexpr (VERBOSE) {
-      fmt::println("alpha: {}", alpha);
-      fmt::println("U:\n{}", U);
-      fmt::println("PiL:\n{}", PiL);
-      fmt::println("PiR:\n{}", PiR);
+      std::println("alpha: {}", alpha);
+      std::println("U:\n{}", U);
+      std::println("PiL:\n{}", PiL);
+      std::println("PiR:\n{}", PiR);
     }
 
     auto const res_hermitian = qsvt_tools::hermitianise::hermitianise_block_encoding(*res);
@@ -43,9 +41,9 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
     REQUIRE(utils::matrix::is_hermitian(Ubar));
 
     if constexpr (VERBOSE) {
-      fmt::println("alpha: {}", alpha_bar);
-      fmt::println("U_bar:\n{}", Ubar);
-      fmt::println("Pi_bar:\n{}", Pibar);
+      std::println("alpha: {}", alpha_bar);
+      std::println("U_bar:\n{}", Ubar);
+      std::println("Pi_bar:\n{}", Pibar);
     }
   }
 
@@ -71,10 +69,10 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
 	auto const& [U, PiL, PiR, alpha] = *res;
 	REQUIRE(utils::matrix::is_unitary(U));
     if constexpr (VERBOSE) {
-      fmt::println("alpha: {}", alpha);
-      fmt::println("U:\n{}", U);
-      fmt::println("PiL:\n{}", PiL);
-      fmt::println("PiR:\n{}", PiR);
+      std::println("alpha: {}", alpha);
+      std::println("U:\n{}", U);
+      std::println("PiL:\n{}", PiL);
+      std::println("PiR:\n{}", PiR);
     }
 
     auto const res_hermitian = qsvt_tools::hermitianise::hermitianise_block_encoding(*res);
@@ -82,9 +80,9 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
     auto const& [Ubar, Pibar, alpha_bar] = *res_hermitian;
     REQUIRE(utils::matrix::is_hermitian(Ubar));
     if constexpr (VERBOSE) {
-      fmt::println("alpha: {}", alpha_bar);
-      fmt::println("U_bar:\n{}", Ubar);
-      fmt::println("Pi_bar:\n{}", Pibar);
+      std::println("alpha: {}", alpha_bar);
+      std::println("U_bar:\n{}", Ubar);
+      std::println("Pi_bar:\n{}", Pibar);
     }
   }
 }

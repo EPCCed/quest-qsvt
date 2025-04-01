@@ -19,7 +19,6 @@ target_link_libraries(qsvt_bin PRIVATE
 		utilities
 		convert
 )
-target_link_libraries(qsvt_bin PRIVATE fmt::fmt-header-only)
-target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog_header_only)
+target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog)
 target_link_libraries(qsvt_bin PRIVATE Eigen3::Eigen)
 target_link_libraries(qsvt_bin PRIVATE QuEST::QuEST)

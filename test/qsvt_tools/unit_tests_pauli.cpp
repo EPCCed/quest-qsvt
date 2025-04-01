@@ -5,8 +5,6 @@
 #include "config/eigen.hpp"
 #include "pauli_decomposer.hpp"
 
-#include <fmt/format.h>
-#include <fmt/std.h>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -14,6 +12,7 @@
 #include <Eigen/Dense>
 #include <numbers>
 #include <random>
+#include <print>
 
 using Eigen::MatrixXcd;
 using std::complex;

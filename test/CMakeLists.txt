@@ -41,8 +41,7 @@ target_link_libraries(
 		rr_qsvt::rr_qsvt_options
 		QuEST::QuEST
 )
-target_link_libraries(quest_test PRIVATE fmt::fmt-header-only)
-target_link_libraries(quest_test PRIVATE spdlog::spdlog_header_only)
+target_link_libraries(quest_test PRIVATE spdlog::spdlog)
 target_link_libraries(quest_test PRIVATE Eigen3::Eigen)
 
 
@@ -55,8 +54,7 @@ target_link_libraries(
 		rr_qsvt::rr_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt-header-only
-		spdlog::spdlog_header_only
+		spdlog::spdlog
 		rr_qsvt::utilities
 		rr_qsvt::qsvt_config
 )
