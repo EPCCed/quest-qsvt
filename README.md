@@ -1,1 +1,97 @@
-# rr-qsvt
+# RR-QSVT: Quantum Singular Value Transformation
+
+A modern C++ implementation of Quantum Singular Value Transformation (QSVT) and its integration with the QuEST quantum simulator.
+
+## Overview
+
+RR-QSVT provides tools for implementing and simulating quantum algorithms based on QSVT, a powerful technique for implementing transformations on quantum systems. This library enables:
+
+- Creation of quantum circuits implementing Generalized QSVT
+- Block-encoding of arbitrary matrices
+- Hermitianization of non-Hermitian matrices
+- Pauli decomposition for efficient quantum implementation
+- Integration with the QuEST quantum simulator
+- Quantum Signal Processing (QSP) polynomial approximations
+
+## Components
+
+The project is organized into several components:
+
+- **qsvt_tools**: Core implementation of QSVT algorithms
+  - Block-encoding and hermitianization
+  - Circuit implementation
+  - Pauli decomposition
+  - QuEST integration
+- **qsp_tools**: Quantum Signal Processing polynomial approximation
+  - Remez algorithm implementation for polynomial approximation
+- **utils**: Supporting utilities
+  - Matrix operations
+  - Discrete Cosine Transform (DCT)
+  - Conversion utilities
+
+## Installation
+
+### Prerequisites
+
+- C++23 compatible compiler (GCC 11+, Clang 15+, MSVC 19.30+)
+- CMake 3.30+
+- Eigen3
+- QuEST quantum simulator
+
+### Building from Source
+
+```bash
+# Configure the project (select appropriate preset for your platform)
+cmake --preset=unix-clang-debug
+
+# Build
+cmake --build out/build/unix-clang-debug
+
+# Run tests
+ctest --preset=test-unix-clang-debug
+```
+
+## Usage Examples
+
+### Creating and Applying a QSVT Circuit
+
+```cpp
+#include "qsvt.hpp"
+
+// Create a matrix to transform
+Eigen::MatrixXcd matrix = ... ;
+
+// Define QSVT angle parameters
+std::vector<std::pair<double, double>> angles = ... ;
+
+// Create a quantum register with QuEST
+Qureg qureg = createQureg(num_qubits);
+
+// Apply QSVT to the quantum register
+bool success = qsvt_tools::apply_gqsvt(qureg, matrix, angles);
+
+// Use the resulting quantum state...
+
+// Clean up
+destroyQureg(qureg);
+```
+
+## Documentation
+
+Comprehensive API documentation is available in the Doxygen-generated documentation. Build the documentation with:
+
+```bash
+cmake --build out/build/unix-clang-debug --target rr-qsvt-docs
+```
+
+Then open `out/build/unix-clang-debug/docs/html/index.html` in your browser.
+
+## References and Theory
+
+Quantum Singular Value Transformation (QSVT) is a quantum algorithm framework introduced by Gilyén et al.[1]. It generalizes several quantum algorithms and provides a unified approach to quantum transformations.
+
+[1] A. Gilyén, Y. Su, G. H. Low, and N. Wiebe. "Quantum singular value transformation and beyond: exponential improvements for quantum matrix arithmetics." *Proceedings of the 51st Annual ACM SIGACT Symposium on Theory of Computing* (2019).
+
+## License
+
+[License information]

@@ -1,15 +1,8 @@
-// For format details, see https://aka.ms/devcontainer.json. For config options, see the
-// README at: https://github.com/devcontainers/templates/tree/main/src/cpp
-// For format details, see https://aka.ms/vscode-remote/devcontainer.json
 {
-  "name": "C++ DevBox",
+  "name": "RR-QSVT Nix Development Environment",
   "build": {
-    // The repository contains two images:
-    // - "./debian/bookworm/Dockerfile" (default)
-    // - "./debian/trixie/Dockerfile"
-    "dockerfile": "./docker/Dockerfile",
-    // sets the run context to this .devcontainer folder
-    "context": "."
+    "dockerfile": "Dockerfile",
+    "context": ".."
   },
   "capAdd": [
     "SYS_PTRACE"
@@ -17,10 +10,9 @@
   "securityOpt": [
     "seccomp=unconfined"
   ],
-  // config settings you would have in ".vscode/settings.json"
+  "workspaceFolder": "/workspace",
   "customizations": {
     "vscode": {
-      // Add the IDs of extensions you want installed when the container is created.
       "extensions": [
         // EditorConfig
         "EditorConfig.EditorConfig",
@@ -41,6 +33,9 @@
         "vadimcn.vscode-lldb",
         // Spell checking
         "streetsidesoftware.vscode-spell-checker",
+        // Nix support
+        "jnoortheen.nix-ide",
+        "mkhl.direnv",
         // Some additional extensions
         "Gruntfuggly.todo-tree",
         "aaron-bond.better-comments",
@@ -50,21 +45,15 @@
       "settings": {
         "extensions.ignoreRecommendations": true,
         "terminal.integrated.defaultProfile.linux": "zsh",
-        "terminal.integrated.shell.linux": "/bin/zsh",
-        // tell VSCode that you want the shell to be a login, interactive shell
-        "terminal.integrated.shellArgs.linux": [
-          "-l",
-          "-i"
-        ],
-        // LLVM
-        "clangd.path": "clangd",
-        "clang-format.executable": "clang-format",
+        "terminal.integrated.profiles.linux": {
+          "zsh": {
+            "path": "/usr/bin/zsh"
+          }
+        },
         "cmake.cmakePath": "cmake",
         "cmake.ctestPath": "ctest",
         "cmake.generator": "Ninja",
         "cmake.configureOnOpen": true,
-        "lldb.executable": "/usr/bin/lldb",
-        // Spellchecker
         "cSpell.enabled": true
       }
     },
@@ -72,8 +61,15 @@
       "backend": "CLion"
     }
   },
-  // Use 'postCreateCommand' to run commands after the container is created.
-  "postCreateCommand": ".devcontainer/scripts/entrypoint.sh",
-  // Set `remoteUser` to `root` to connect as root instead. More info: https://aka.ms/vscode-remote/containers/non-root.
-  "remoteUser": "root"
+  "remoteUser": "clion",
+  "features": {
+    "ghcr.io/devcontainers/features/git:1": {
+      "ppa": false
+    },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  // Use 'postCreateCommand' to run commands after the container is created
+  "postCreateCommand": "cd /workspace && direnv allow && nix develop --command bash -c 'echo Development environment is ready!'",
+  // Use 'postStartCommand' to run commands when container is started
+  "postStartCommand": "cd /workspace && direnv allow"
 }
