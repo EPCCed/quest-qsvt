@@ -39,8 +39,8 @@ bool is_hermitian(Eigen::EigenBase<Derived> const& M,
 /**
  * @brief Check if a matrix is Unitary (within a numerical tolerance).
  *
- * A matrix U is unitary if U * U^\dagger = I (to within numerical tolerance).
- * If U is real, then this is the same as orthogonal: U * U^T = I.
+ * A matrix U is unitary if $U * U^\dagger = I$ (to within numerical tolerance).
+ * If U is real, then this is the same as orthogonal: $U * U^T = I$.
  *
  * @tparam Derived An Eigen matrix type (real or complex).
  * @param U   The matrix to test.
