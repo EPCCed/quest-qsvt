@@ -11,6 +11,13 @@
 #include "hermitianisation.hpp"
 #include "pauli_decomposer.hpp"
 
+/**
+ * @brief Main namespace for Quantum Singular Value Transformation (QSVT) functionality
+ * 
+ * This namespace provides the top-level API functions for performing QSVT operations.
+ * It integrates the lower-level components like block encodings, Hermitianisation,
+ * circuits, and Pauli decompositions into a cohesive interface for quantum algorithms.
+ */
 namespace qsvt_tools {
     /**
      * @brief Create a circuit implementing the Generalized Quantum Singular Value Transformation

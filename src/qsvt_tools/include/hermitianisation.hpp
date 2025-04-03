@@ -7,12 +7,25 @@
 #include "base.hpp"
 #include "encoding.hpp"
 
+/**
+ * @brief Namespace for Hermitianisation operations in Quantum Singular Value Transformation
+ * 
+ * This namespace contains utilities for converting non-Hermitian matrices and
+ * operators into Hermitian ones, which is often necessary for quantum algorithms
+ * that require Hermitian input matrices.
+ */
 namespace qsvt_tools::hermitianise {
 
-/// HermitianizedBlockEncoding<T>: holds:
-///   - Ubar:  2(M+N) x 2(M+N)
-///   - PiBar: 2(M+N) x (M+N)
-///   - alpha: same scalar as in the original BlockEncoding
+/**
+ * @brief Struct representing a Hermitianized block encoding of a matrix
+ * 
+ * This structure holds the components of a Hermitianized block encoding:
+ *   - Ubar:  2(M+N) x 2(M+N) unitary operator
+ *   - PiBar: 2(M+N) x (M+N) projection operator
+ *   - alpha: Scaling factor (same as in the original encoding)
+ *
+ * @tparam Derived The matrix type for the encoded operator
+ */
 template <StoredMatrix Derived>
 struct HermitianizedBlockEncoding {
   using Scalar = typename Derived::Scalar;
@@ -38,21 +51,21 @@ struct HermitianizedBlockEncoding {
   /// columns = sum_or_dynamic(M_, N_) => (M+N).
   using PiBarMatrix = Eigen::Matrix<Scalar, MBAR_, MN_, Options>;
 
-  UBarMatrix Ubar{};
-  PiBarMatrix PiBar{};
-  RealScalar alpha{};
+  UBarMatrix Ubar{};     ///< The hermitianized unitary operator
+  PiBarMatrix PiBar{};   ///< The hermitianized projection operator
+  RealScalar alpha{};    ///< Scaling factor from the original encoding
 };
 
 /**
- * @brief hermitianise_block_encoding:
+ * @brief Creates a Hermitianized block encoding from a standard block encoding
  *
  * Given a BlockEncoding<Derived> with:
- *   - U   ( (m+n) x (m+n) )
- *   - PiL ( (m+n) x m )
- *   - PiR ( (m+n) x n )
- *   - alpha
+ *   - U   ( (m+n) x (m+n) ) - Unitary operator
+ *   - PiL ( (m+n) x m )     - Left projection
+ *   - PiR ( (m+n) x n )     - Right projection
+ *   - alpha                 - Scaling factor
  *
- * produce the Hermitianised block encoding:
+ * This produces the Hermitianised block encoding:
  *
  *   Ubar = [  0         ,   U        ]
  *          [  U^dagger  ,   0        ]
@@ -64,6 +77,11 @@ struct HermitianizedBlockEncoding {
  *    (dimension: 2(m+n) x (m+n))
  *
  * with the same alpha.
+ * 
+ * @tparam Derived The matrix type for the encoded operator
+ * @param block_enc The original block encoding to hermitianize
+ * @return std::optional<HermitianizedBlockEncoding<typename Derived::PlainObject>> 
+ *         The hermitianized encoding, or nullopt if validation fails
  */
 template <typename Derived>
 auto hermitianise_block_encoding(encoding::BlockEncoding<Derived> const& block_enc)

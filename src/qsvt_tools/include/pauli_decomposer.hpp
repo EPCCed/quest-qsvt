@@ -14,6 +14,14 @@
 #include <span>
 #include <vector>
 
+/**
+ * @brief Namespace for Pauli decomposition functionality
+ * 
+ * This namespace provides utilities for decomposing quantum operators 
+ * into linear combinations of Pauli tensors. It implements an efficient
+ * algorithm based on Gray codes to compute the Pauli coefficients for any
+ * quantum matrix, using parallelization for better performance.
+ */
 namespace qsvt_tools::pauli {
 
 /**
