@@ -9,10 +9,7 @@ function(rr_qsvt_enable_doxygen DOXYGEN_THEME)
 	endif ()
 
 	# set better defaults for doxygen
-	is_verbose(_is_verbose)
-	if (NOT ${_is_verbose})
-		set(DOXYGEN_QUIET YES)
-	endif ()
+	set(DOXYGEN_QUIET YES)
 	set(DOXYGEN_CALLER_GRAPH YES)
 	set(DOXYGEN_CALL_GRAPH YES)
 	set(DOXYGEN_EXTRACT_ALL YES)
@@ -26,6 +23,9 @@ function(rr_qsvt_enable_doxygen DOXYGEN_THEME)
 		set(DOXYGEN_EXCLUDE_PATTERNS
 				"${CMAKE_CURRENT_BINARY_DIR}/vcpkg_installed/*"
 				"${CMAKE_CURRENT_BINARY_DIR}/_deps/*"
+				"${PROJECT_SOURCE_DIR}/out/*"
+				"${PROJECT_SOURCE_DIR}/extern/*"
+				"${PROJECT_SOURCE_DIR}/test/*"
 		)
 	endif ()
 
@@ -39,24 +39,29 @@ function(rr_qsvt_enable_doxygen DOXYGEN_THEME)
 	)
 		# use a modern doxygen theme
 		# https://github.com/jothepro/doxygen-awesome-css v1.6.1
+		include(FetchContent)
 		FetchContent_Declare(
-				_doxygen_theme
-				URL
-				https://github.com/jothepro/doxygen-awesome-css/archive/refs/tags/v1.6.1.zip
+				doxygen-awesome-css
+				URL https://github.com/jothepro/doxygen-awesome-css/archive/refs/heads/main.zip
 		)
-		FetchContent_MakeAvailable(_doxygen_theme)
+		FetchContent_MakeAvailable(doxygen-awesome-css)
+
+		# Save the location the files were cloned into
+		# This allows us to get the path to doxygen-awesome.css
+		FetchContent_GetProperties(doxygen-awesome-css SOURCE_DIR AWESOME_CSS_DIR)
+
 		if (
 				"${DOXYGEN_THEME}" STREQUAL "awesome"
 				OR "${DOXYGEN_THEME}" STREQUAL "awesome-sidebar"
 		)
 			set(DOXYGEN_HTML_EXTRA_STYLESHEET
-					"${_doxygen_theme_SOURCE_DIR}/doxygen-awesome.css"
+					"${AWESOME_CSS_DIR}/doxygen-awesome.css"
 			)
 		endif ()
 		if ("${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
 			set(DOXYGEN_HTML_EXTRA_STYLESHEET
 					${DOXYGEN_HTML_EXTRA_STYLESHEET}
-					"${_doxygen_theme_SOURCE_DIR}/doxygen-awesome-sidebar-only.css"
+					"${AWESOME_CSS_DIR}/doxygen-awesome-sidebar-only.css"
 			)
 		endif ()
 	else ()
@@ -71,8 +76,11 @@ function(rr_qsvt_enable_doxygen DOXYGEN_THEME)
 			STATUS
 			"Adding `doxygen-docs` target that builds the documentation."
 	)
+
+	set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/docs")
+
 	doxygen_add_docs(
-			doxygen-docs
+			rr-qsvt-docs
 			ALL
 			${PROJECT_SOURCE_DIR}
 			COMMENT

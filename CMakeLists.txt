@@ -9,8 +9,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Set the project name and language
 project(
 		rr_qsvt
-		VERSION 0.0.1.0
-		DESCRIPTION ""
+		VERSION 0.1.0
+		DESCRIPTION "QSVT and QSVT with QuEST"
 		HOMEPAGE_URL "%%myurl%%"
 		LANGUAGES CXX C
 )
