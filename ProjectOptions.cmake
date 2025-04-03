@@ -202,9 +202,14 @@ macro(rr_qsvt_find_dependencies)
 	# Quest
 	find_package(QuEST REQUIRED)
 
+	# matio
+	find_library(MATIO_LIBRARY NAMES matio)
+	target_link_libraries(rr_qsvt_options INTERFACE ${MATIO_LIBRARY})
+
 	# BLAS/LAPACK
 	if (NOT APPLE)
 		find_package(BLAS)
 		find_package(LAPACK)
+		target_link_libraries(rr_qsvt_options INTERFACE lapacke)
 	endif ()
 endmacro()
