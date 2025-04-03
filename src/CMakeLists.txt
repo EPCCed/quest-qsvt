@@ -4,6 +4,9 @@ add_subdirectory(qsvt_tools)
 
 # ---------------------------------------------------------- #
 
+# Find CLI11 package
+find_package(CLI11 CONFIG REQUIRED)
+
 add_executable(qsvt_bin)
 target_sources(
 		qsvt_bin
@@ -18,7 +21,9 @@ target_link_libraries(qsvt_bin PRIVATE
 		qsvt_config
 		utilities
 		convert
+		matlab_loader
 )
 target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog)
 target_link_libraries(qsvt_bin PRIVATE Eigen3::Eigen)
 target_link_libraries(qsvt_bin PRIVATE QuEST::QuEST)
+target_link_libraries(qsvt_bin PRIVATE CLI11::CLI11)

@@ -14,6 +14,7 @@ target_sources(utilities
 		include/matrices.hpp
 		include/utilities.hpp
 		include/dct.hpp
+		include/matlab_loader.hpp
 )
 
 if (OpenMP_FOUND)
@@ -41,6 +42,29 @@ target_sources(convert
 target_sources(convert
 		PRIVATE
 		src/conversion.cpp
+)
+
+# Matlab loader library
+add_library(matlab_loader)
+
+add_library(rr_qsvt::matlab_loader ALIAS matlab_loader)
+target_link_libraries(matlab_loader PRIVATE rr_qsvt_options rr_qsvt_warnings)
+target_link_libraries(matlab_loader PRIVATE Eigen3::Eigen)
+target_link_libraries(matlab_loader PRIVATE qsvt_config)
+target_link_libraries(matlab_loader PRIVATE matio)
+target_link_libraries(matlab_loader PRIVATE fmt::fmt)
+target_link_libraries(matlab_loader PRIVATE spdlog::spdlog)
+
+target_sources(matlab_loader
+		PUBLIC
+		FILE_SET headers TYPE HEADERS
+		BASE_DIRS include
+		FILES include/matlab_loader.hpp
+)
+
+target_sources(matlab_loader
+		PRIVATE
+		src/matlab_loader.cpp
 )
 
 if (OpenMP_FOUND)

@@ -5,128 +5,110 @@
 #include "config/eigen.hpp"
 #include "qsvt.hpp"
 #include "qsp.hpp"
+#include "matlab_loader.hpp"
 
 #include <cassert>
 #include <cmath>
+#include <string>
+#include <iostream>
 
+#include <CLI/CLI.hpp>
 #include <spdlog/spdlog.h>
-#include <matio.h>
 #include <quest.h>
 
 /**
- * @brief Contains an input data set consisting of matrix and angles
+ * @brief Application entry point
+ * 
+ * @param argc Number of command line arguments
+ * @param argv Command line arguments
+ * @return int Exit code (0 for success, non-zero for errors)
  */
-struct InputData {
-    Eigen::MatrixXcd matrix;
-    std::vector<std::pair<double, double>> angles;
-
-    /**
-     * @brief Returns the number of qubits required to implement the circuit
-     */
-    int num_qubits_required() {
-	return 1 + static_cast<int>(std::log2(matrix.rows() * 4));
-    }
-};
-
-/**
- * @brief Load QSVT input data from a .mat file
- *
- * @param filename The name of the file to load
- * @param input_data The structure to load the data into
- * @return bool Success or failure
- */
-static bool load_data(std::string filename, InputData& input_data) {
-    mat_t* matfile = Mat_Open(filename.c_str(), MAT_ACC_RDONLY);
-    if (matfile == nullptr) {
-	spdlog::error("Cannot open input file {}", filename);
-	return false;
-    }
-
-    // read coef data (angles) first
-    matvar_t* coef = Mat_VarRead(matfile, "coef");
-    if (coef == nullptr) {
-	spdlog::error("Cannot read coef from input file {}", filename);
-	Mat_Close(matfile);
-	return false;
-    }
-
-    // sanity check data type and shape
-    if ((coef->data_type != MAT_T_DOUBLE) || (coef->class_type != MAT_C_DOUBLE) ||
-	(coef->rank > 2) || ((coef->rank == 2) && (coef->dims[1] != 1)) ||
-	(coef->isComplex != 0)) {
-	spdlog::error("coef data type incorrect in {}", filename);
-	Mat_Close(matfile);
-	return false;
-    }
-
-    // store angle data as pairs
-    double* coef_ptr = static_cast<double*>(coef->data);
-    input_data.angles.reserve(coef->dims[0] / 2);
-    for (size_t i = 0; i < (coef->dims[0] - 1); i += 2) {
-	input_data.angles.push_back(std::pair<double, double>(coef_ptr[i], coef_ptr[i+1]));
-    }
-    Mat_VarFree(coef);
-
-    // read matrix data
-    matvar_t* matrix = Mat_VarRead(matfile, "matrix");
-    if (matrix == nullptr) {
-	spdlog::error("Cannot read matrix from input file {}", filename);
-	Mat_Close(matfile);
-	return false;
-    }
-    Mat_Close(matfile);
-
-    // sanity check data type and shape
-    if ((matrix->data_type != MAT_T_DOUBLE) || (matrix->class_type != MAT_C_DOUBLE) ||
-	(matrix->rank != 2) || (matrix->isComplex == 0)) {
-	spdlog::error("matrix data type incorrect in {}", filename);
-	return false;
-    }
-
-    // convert matrix data
-    mat_complex_split_t* matsplit = static_cast<mat_complex_split_t*>(matrix->data);
-    double *realptr = static_cast<double*>(matsplit->Re);
-    double *imagptr = static_cast<double*>(matsplit->Im);
+int main(int argc, char* argv[]) 
+{
+    // Set up command line argument parsing
+    CLI::App app{"Quantum Singular Value Transformation (QSVT) Application"};
+    app.set_version_flag("--version", "1.0.0");
     
-    input_data.matrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>(matrix->dims[0], matrix->dims[1]);
-    for (size_t i = 0; i < matrix->dims[0]; i++) {
-	for (size_t j = 0; j < matrix->dims[1]; j++) {
-	    input_data.matrix(i, j) = std::complex<double>(realptr[(j * matrix->dims[0]) + i], imagptr[(j * matrix->dims[0]) + i]);
-	}
+    std::string input_filename;
+    app.add_option("-i,--input", input_filename, "Input MATLAB .mat file containing matrix and angles")
+        ->required()
+        ->check(CLI::ExistingFile);
+    
+    bool verbose = false;
+    app.add_flag("-v,--verbose", verbose, "Enable verbose output");
+    
+    bool quiet = false;
+    app.add_flag("-q,--quiet", quiet, "Suppress all output except errors");
+    
+    // Parse command line arguments
+    try {
+        app.parse(argc, argv);
+    } catch (const CLI::ParseError &e) {
+        return app.exit(e);
+    }
+    
+    // Configure logging
+    if (quiet) {
+        spdlog::set_level(spdlog::level::err);
+    } else if (verbose) {
+        spdlog::set_level(spdlog::level::debug);
+    } else {
+        spdlog::set_level(spdlog::level::info);
+    }
+    
+    // Print header information
+    if (!quiet) {
+        qsp_tools::say_hello();
+        qsvt_tools::version();
+        spdlog::info("Processing input file: {}", input_filename);
+    }
+    
+    // Load input data file
+    auto input_data_result = utils::load_matlab_data(input_filename);
+    
+    if (!input_data_result) {
+        spdlog::error("{}", utils::get_matlab_error_message(input_data_result.error(), input_filename));
+        return 1;
+    }
+    
+    const auto& input_data = input_data_result.value();
+    
+    // Log matrix and angles information if verbose
+    if (verbose) {
+        spdlog::debug("Matrix dimensions: {} x {}", 
+                    input_data.matrix.rows(), input_data.matrix.cols());
+        spdlog::debug("Number of angle pairs: {}", input_data.angles.size());
     }
 
-    Mat_VarFree(matrix);
-
-    return true;
-}
-
-int main(int argc, char* argv[]) {
-    qsp_tools::say_hello();
-    qsvt_tools::version();
-
-    // check arguments and load input data file
-    if (argc != 2) {
-	spdlog::error("Usage: {} <input filename>", argv[0]);
-	return 1;
-    }
-
-    InputData input_data;
-    if (!load_data(argv[1], input_data)) return 1;
-
-    // set up QuEST environment
+    // Set up QuEST environment
     initQuESTEnv();
     int num_qubits = input_data.num_qubits_required();
+    
+    if (verbose) {
+        spdlog::debug("Number of qubits required: {}", num_qubits);
+    }
+    
     Qureg qureg = createQureg(num_qubits);
     initZeroState(qureg);
 
-    // run QSVT
+    // Run QSVT
+    spdlog::info("Applying GQSVT...");
     bool result = qsvt_tools::apply_gqsvt(qureg, input_data.matrix, input_data.angles);
 
-    // print state vector and clean up
-    reportQureg(qureg);
+    if (result) {
+        spdlog::info("GQSVT applied successfully");
+    } else {
+        spdlog::error("Failed to apply GQSVT");
+    }
+
+    // Print state vector and clean up
+    if (!quiet) {
+        spdlog::info("Final quantum state:");
+        reportQureg(qureg);
+    }
+    
     destroyQureg(qureg);
     finalizeQuESTEnv();
 
-    if (!result) return 1;
-    return 0;
+    return result ? 0 : 1;
 }
