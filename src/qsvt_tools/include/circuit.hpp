@@ -14,6 +14,7 @@
 #include <string>
 #include <Eigen/Eigen>
 #include <quest.h>
+#include "encoding.hpp"
 
 namespace qsvt_tools::circuit {
 
@@ -63,52 +64,80 @@ private:
 };
 
 /**
- * @brief Reflection gate operation
+ * @brief Pauli X gate operation on a single qubit
  */
-class ReflectionGateOperation : public GateOperation<ReflectionGateOperation> {
+class PauliXOperation : public GateOperation<PauliXOperation> {
 public:
-    ReflectionGateOperation(int ancilla_qubit,
-                           Eigen::MatrixXcd isometry,
-                           bool control_on_zero = true)
-        : ancilla_qubit_(ancilla_qubit),
-          isometry_(std::move(isometry)),
-          control_on_zero_(control_on_zero) {}
+    explicit PauliXOperation(int qubit) : qubit_(qubit) {}
 
     void apply_impl(Qureg& qureg) const;
     std::string to_string_impl() const;
 
 private:
-    int ancilla_qubit_;
-    Eigen::MatrixXcd isometry_;
-    bool control_on_zero_;
+    int qubit_;
 };
 
 /**
- * @brief Controlled unitary operation
+ * @brief Multi-state controlled reflection operation
  */
-class ControlledUnitaryOperation : public GateOperation<ControlledUnitaryOperation> {
+class MultiStateControlledReflectionOperation :
+    public GateOperation<MultiStateControlledReflectionOperation> {
 public:
-    ControlledUnitaryOperation(int ancilla_qubit,
-                              Eigen::MatrixXcd unitary,
-                              bool control_on_zero = true)
-        : ancilla_qubit_(ancilla_qubit),
-          unitary_(std::move(unitary)),
-          control_on_zero_(control_on_zero) {}
+    MultiStateControlledReflectionOperation(
+        const std::vector<int>& control_qubits,
+        const std::vector<int>& control_states,
+        const std::vector<int>& target_qubits,
+        const Eigen::MatrixXcd& isometry)
+        : control_qubits_(control_qubits),
+          control_states_(control_states),
+          target_qubits_(target_qubits),
+          isometry_(isometry) {}
 
     void apply_impl(Qureg& qureg) const;
     std::string to_string_impl() const;
 
 private:
-    int ancilla_qubit_;
+    std::vector<int> control_qubits_;
+    std::vector<int> control_states_;
+    std::vector<int> target_qubits_;
+    Eigen::MatrixXcd isometry_;
+};
+
+/**
+ * @brief Multi-state controlled unitary operation
+ */
+class MultiStateControlledUnitaryOperation :
+    public GateOperation<MultiStateControlledUnitaryOperation> {
+public:
+    MultiStateControlledUnitaryOperation(
+        const std::vector<int>& control_qubits,
+        const std::vector<int>& control_states,
+        const std::vector<int>& target_qubits,
+        const Eigen::MatrixXcd& unitary,
+        bool conjugate_transpose = false)
+        : control_qubits_(control_qubits),
+          control_states_(control_states),
+          target_qubits_(target_qubits),
+          unitary_(unitary),
+          conjugate_transpose_(conjugate_transpose) {}
+
+    void apply_impl(Qureg& qureg) const;
+    std::string to_string_impl() const;
+
+private:
+    std::vector<int> control_qubits_;
+    std::vector<int> control_states_;
+    std::vector<int> target_qubits_;
     Eigen::MatrixXcd unitary_;
-    bool control_on_zero_;
+    bool conjugate_transpose_;
 };
 
 // Type-erased container for gate operations
 using GateOperationVariant = std::variant<
     RGateOperation,
-    ReflectionGateOperation,
-    ControlledUnitaryOperation
+    PauliXOperation,
+    MultiStateControlledReflectionOperation,
+    MultiStateControlledUnitaryOperation
 >;
 
 /**
@@ -124,33 +153,43 @@ public:
     void add_r_gate(int qubit, double theta, double phi, double lambda = 0.0);
 
     /**
-     * @brief Add a reflection gate operation to the circuit
+     * @brief Add a Pauli X gate operation to the circuit
      */
-    void add_reflection_gate(int ancilla_qubit,
-                            const Eigen::MatrixXcd& isometry,
-                            bool control_on_zero = true);
+    void add_pauli_x(int qubit);
 
     /**
-     * @brief Add a controlled unitary operation to the circuit
+     * @brief Add a multi-state controlled reflection gate operation
      */
-    void add_controlled_unitary(int ancilla_qubit,
-                               const Eigen::MatrixXcd& unitary,
-                               bool control_on_zero = true);
+    void add_multi_state_controlled_reflection(
+        const std::vector<int>& control_qubits,
+        const std::vector<int>& control_states,
+        const std::vector<int>& target_qubits,
+        const Eigen::MatrixXcd& isometry);
 
     /**
-     * @brief Build a GQSVT circuit
+     * @brief Add a multi-state controlled unitary operation
+     */
+    void add_multi_state_controlled_unitary(
+        const std::vector<int>& control_qubits,
+        const std::vector<int>& control_states,
+        const std::vector<int>& target_qubits,
+        const Eigen::MatrixXcd& unitary,
+        bool conjugate_transpose = false);
+
+    /**
+     * @brief Build a GQSVT circuit via Hermitianisation
      *
-     * @param ancilla_qubit The ancilla qubit to use for control operations
-     * @param hermitian_unitary The Hermitianised unitary matrix
-     * @param hermitian_isometry The Hermitianised isometry
+     * @param gqsp_ancilla The main GQSP control ancilla qubit
+     * @param herm_ancilla The hermitianisation ancilla qubit
+     * @param original_encoding The original block encoding of the matrix
      * @param angles Vector of {theta, phi} angle pairs
      * @param lambda Optional lambda shift for the first angle (default 0)
      * @return A circuit representing the GQSVT sequence
      */
     static Circuit build_gqsvt_circuit(
-        int ancilla_qubit,
-        const Eigen::MatrixXcd& hermitian_unitary,
-        const Eigen::MatrixXcd& hermitian_isometry,
+        int gqsp_ancilla,
+        int herm_ancilla,
+        const encoding::BlockEncoding<Eigen::MatrixXcd>& original_encoding,
         const std::vector<std::pair<double, double>>& angles,
         double lambda = 0.0);
 

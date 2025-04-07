@@ -1,6 +1,7 @@
 #pragma once
 #include "config/eigen.hpp"
 
+#include <bit>
 #include <cmath>
 #include <complex>
 #include <optional>
@@ -11,6 +12,104 @@
 #include "matrices.hpp"
 
 namespace qsvt_tools::encoding {
+
+/**
+ * @brief Pad a matrix to have dimensions that are powers of 2
+ *
+ * @tparam Derived Type of the input matrix
+ * @param matrix The matrix to pad
+ * @return A padded matrix with dimensions that are powers of 2
+ */
+template <typename Derived>
+auto pad_matrix_to_power_of_2(const Eigen::MatrixBase<Derived>& matrix) {
+	using InputMatrix = Derived;
+	using Scalar = typename InputMatrix::Scalar;
+	constexpr int M_ = InputMatrix::RowsAtCompileTime;
+	constexpr int N_ = InputMatrix::ColsAtCompileTime;
+	constexpr int Options = InputMatrix::Options;
+	constexpr int M_padded = []() -> int  {
+		if (M_ != Eigen::Dynamic) {
+			return std::bit_ceil(static_cast<uint64_t>(M_));
+		} else {
+			return Eigen::Dynamic;
+		}
+	}();
+	constexpr int N_padded = []() -> int  {
+		if (N_ != Eigen::Dynamic) {
+			return std::bit_ceil(static_cast<uint64_t>(N_));
+		} else {
+			return Eigen::Dynamic;
+		}
+	}();
+	using Padded_Matrix = Eigen::Matrix<Scalar, M_padded, N_padded, Options>;
+
+    // Get current dimensions
+    Eigen::Index const current_rows = matrix.rows();
+    Eigen::Index const current_cols = matrix.cols();
+
+    // Calculate target dimensions (next power of 2)
+    auto const target_rows = static_cast<Eigen::Index>(std::bit_ceil(static_cast<uint64_t>(current_rows)));
+    auto const target_cols = static_cast<Eigen::Index>(std::bit_ceil(static_cast<uint64_t>(current_cols)));
+
+    // Create padded matrix initialized to zero
+    Padded_Matrix padded_matrix = Padded_Matrix::Zero(target_rows, target_cols);
+
+    // Copy original matrix to top-left corner
+    padded_matrix.topLeftCorner(current_rows, current_cols) = matrix;
+
+    return padded_matrix;
+}
+
+/**
+ * @brief Pad an isometry to match the padded matrix dimensions
+ *
+ * @tparam Derived Type of the input isometry
+ * @param isometry The isometry to pad
+ * @param target_rows Target number of rows (power of 2)
+ * @param original_cols Original number of columns
+ * @return A padded isometry
+ */
+template <typename Derived>
+auto pad_isometry_to_power_of_2(
+    const Eigen::MatrixBase<Derived>& isometry,
+    Eigen::Index target_rows,
+    Eigen::Index original_cols) {
+	using InputMatrix = Derived;
+	using Scalar = typename InputMatrix::Scalar;
+	constexpr int M_ = InputMatrix::RowsAtCompileTime;
+	constexpr int N_ = InputMatrix::ColsAtCompileTime;
+	constexpr int Options = InputMatrix::Options;
+	constexpr int M_padded = []() -> int  {
+		if (M_ != Eigen::Dynamic) {
+			return std::bit_ceil(static_cast<uint64_t>(M_));
+		} else {
+			return Eigen::Dynamic;
+		}
+	}();
+	constexpr int N_padded = []() -> int  {
+		if (N_ != Eigen::Dynamic) {
+			return std::bit_ceil(static_cast<uint64_t>(N_));
+		} else {
+			return Eigen::Dynamic;
+		}
+	}();
+	using Padded_Matrix = Eigen::Matrix<Scalar, M_padded, N_padded, Options>;
+
+    // Get current dimensions
+    Eigen::Index current_rows = isometry.rows();
+    Eigen::Index current_cols = isometry.cols();
+
+    // Calculate target dimensions for columns (next power of 2)
+    auto const target_cols = static_cast<Eigen::Index>(std::bit_ceil(static_cast<uint64_t>(original_cols)));
+
+    // Create padded isometry initialized to zero
+    Padded_Matrix padded_isometry = Padded_Matrix::Zero(target_rows, target_cols);
+
+    // Copy original isometry to top-left corner
+    padded_isometry.topLeftCorner(current_rows, current_cols) = isometry;
+
+    return padded_isometry;
+}
 
 template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
@@ -105,6 +204,74 @@ struct BlockEncoding {
   RealScalar alpha;
 };
 
+namespace detail {
+    // Helper function to compute padded dimension at compile time
+    static constexpr int get_padded_compile_time_dim(int dim) {
+        if (dim == Eigen::Dynamic) {
+            return Eigen::Dynamic;
+        } else if (dim <= 0) {
+            // Handle non-positive dimensions if necessary, maybe return Dynamic or 0?
+            // Eigen typically uses Dynamic for invalid compile-time sizes.
+             return Eigen::Dynamic; // Or throw static_assert? Returning Dynamic seems safer.
+        } else {
+            // std::bit_ceil is constexpr since C++20
+            return static_cast<int>(std::bit_ceil(static_cast<std::uint64_t>(dim)));
+        }
+    }
+} // namespace detail
+
+/**
+ * @brief Metafunction to compute the return type of create_block_encoding.
+ *
+ * Given an input Eigen matrix type `InputMatrix`, this struct computes the
+ * resulting type std::optional<BlockEncoding<PaddedMatrixType>>.
+ *
+ * @tparam InputMatrix The type of the matrix passed *into* create_block_encoding.
+ * Must satisfy Eigen matrix concepts (have Scalar, RowsAtCompileTime etc.)
+ */
+template <typename InputMatrix>
+// You could add a concept here to ensure InputMatrix is an Eigen type
+// requires std::derived_from<InputMatrix, Eigen::EigenBase<InputMatrix>> // Requires C++20
+struct CreateBlockEncodingReturnType {
+private:
+    // 1. Extract properties from the input matrix type
+    using Scalar_ = typename InputMatrix::Scalar;
+    static constexpr int M_in_ = InputMatrix::RowsAtCompileTime;
+    static constexpr int N_in_ = InputMatrix::ColsAtCompileTime;
+    static constexpr int Options_ = InputMatrix::Options;
+
+    // 2. Calculate the compile-time padded dimensions
+    static constexpr int M_padded_ = detail::get_padded_compile_time_dim(M_in_);
+    static constexpr int N_padded_ = detail::get_padded_compile_time_dim(N_in_);
+
+    // 3. Define the type of the Padded_Matrix used within create_block_encoding
+    using Padded_Matrix_ = Eigen::Matrix<Scalar_, M_padded_, N_padded_, Options_>;
+
+    // 4. Define the specific BlockEncoding instantiation based on Padded_Matrix_
+    using BlockEncodingResult_ = BlockEncoding<Padded_Matrix_>;
+
+public:
+    /**
+     * @brief The computed return type of create_block_encoding<InputMatrix>(...).
+     *
+     * This will be std::optional<BlockEncoding<Padded_Matrix_Type>>.
+     */
+    using type = std::optional<BlockEncodingResult_>;
+
+    // Optional: expose intermediate types if useful
+    using PaddedMatrixType = Padded_Matrix_;
+    using BlockEncodingType = BlockEncodingResult_;
+};
+
+/**
+ * @brief Alias template for convenience to get the return type directly.
+ *
+ * @tparam InputMatrix The type of the matrix passed *into* create_block_encoding.
+ */
+template <typename InputMatrix>
+using create_block_encoding_return_t = typename CreateBlockEncodingReturnType<InputMatrix>::type;
+
+
 /**
  * create_block_encoding replicates the Mathematica module:
  *
@@ -124,25 +291,67 @@ struct BlockEncoding {
  *  (which should be Hermitian if A is real or complex).
  *
  */
-
 template <typename Derived>
-auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
-	-> std::optional<BlockEncoding<typename Derived::PlainObject>> {
-  using InputMatrix = Derived;
-  using Scalar = typename InputMatrix::Scalar;
-  using RealScalar = typename InputMatrix::RealScalar;
-  constexpr int M_ = InputMatrix::RowsAtCompileTime;
-  constexpr int N_ = InputMatrix::ColsAtCompileTime;
-  constexpr int Options = InputMatrix::Options;
+auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in) -> create_block_encoding_return_t<Derived> {
+
+	using InputMatrix = Derived;
+	using Scalar = typename InputMatrix::Scalar;
+	using RealScalar = typename InputMatrix::RealScalar;
+	constexpr int M_ = InputMatrix::RowsAtCompileTime;
+	constexpr int N_ = InputMatrix::ColsAtCompileTime;
+	constexpr int Options = InputMatrix::Options;
+	constexpr int M_padded = []() -> int  {
+		if (M_ != Eigen::Dynamic) {
+			return std::bit_ceil(static_cast<uint64_t>(M_));
+		} else {
+			return Eigen::Dynamic;
+		}
+	}();
+	constexpr int N_padded = []() -> int  {
+		if (N_ != Eigen::Dynamic) {
+			return std::bit_ceil(static_cast<uint64_t>(N_));
+		} else {
+			return Eigen::Dynamic;
+		}
+	}();
+	using Padded_Matrix = Eigen::Matrix<Scalar, M_padded, N_padded, Options>;
   using WorkingMatrix = typename Derived::PlainObject;
 
-  WorkingMatrix A = A_in.derived();  // force evaluation into that shape
+  // Force evaluation into a matrix of that shape
+  WorkingMatrix A_orig = A_in.derived();
 
   // Dimensions of A:
+  auto const original_m = A_orig.rows();
+  auto const original_n = A_orig.cols();
+
+  // Check if dimensions are powers of 2, pad if not
+  bool requires_padding = !utils::matrix::is_power_of_2(original_m) ||
+                          !utils::matrix::is_power_of_2(original_n);
+
+	Padded_Matrix A;
+  if (requires_padding) {
+    spdlog::info("Matrix dimensions ({} x {}) are not powers of 2, applying padding",
+                original_m, original_n);
+
+    // Pad the matrix to power of 2 dimensions
+    A = pad_matrix_to_power_of_2(A_orig);
+  } else {
+  	auto const m_padded = static_cast<Eigen::Index>(std::bit_ceil(static_cast<uint64_t>(original_m)));
+  	auto const n_padded = static_cast<Eigen::Index>(std::bit_ceil(static_cast<uint64_t>(original_m)));
+
+  	A = Padded_Matrix::Zero(m_padded, n_padded);
+
+  	// Copy original matrix to top-left corner
+  	A.topLeftCorner(original_m, original_n) = A_orig;
+  }
+
+  // Get the new dimensions after potential padding
   auto const m = A.rows();
   auto const n = A.cols();
 
-  // Step 1: Find the spectal norm of A
+  spdlog::debug("Creating block encoding for {}x{} matrix", m, n);
+
+  // Step 1: Find the spectral norm of A
   auto alphaOpt = spectral_norm(A);
   if (!alphaOpt) {
 	spdlog::error("Matrix is effectively singular. Largest SVD < tol");
@@ -151,15 +360,15 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   RealScalar alpha = *alphaOpt;
 
   // Step 2: A' = A / alpha
-  WorkingMatrix Aprime = A / alpha;
+  Padded_Matrix Aprime = A / alpha;
 
   /// 3) B = I_m - A' * A'^dagger  => dimension m x m
   //    We need a matrix type that's (M_ x M_) if M_ != Dynamic
-  using BMatrix = Eigen::Matrix<Scalar, M_, M_, Options>;
+  using BMatrix = Eigen::Matrix<Scalar, M_padded, M_padded, Options>;
   BMatrix B = BMatrix::Identity(m, m) - Aprime * Aprime.adjoint();
 
   // 4) C = I_n - A'^dagger * A' => dimension n x n
-  using CMatrix = Eigen::Matrix<Scalar, N_, N_, Options>;
+  using CMatrix = Eigen::Matrix<Scalar, N_padded, N_padded, Options>;
   CMatrix C = CMatrix::Identity(n, n) - Aprime.adjoint() * Aprime;
 
   // 5) sqrt(B), sqrt(C)
@@ -178,7 +387,7 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   CMatrix const sqrtC = sqrtC_opt.value();
 
   // 6) Build PiL, PiR, and U
-  using encoding_t = BlockEncoding<WorkingMatrix>;
+  using encoding_t = BlockEncoding<Padded_Matrix>;
   using u_matrix_t = typename encoding_t::UMatrix;
   using pi_l_t = typename encoding_t::PiLMatrix;
   using pi_r_t = typename encoding_t::PiRMatrix;
@@ -190,14 +399,31 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 
   // Now set them to zero:
   result.U = u_matrix_t::Zero(mnRun, mnRun);
-  result.PiL = pi_l_t::Zero(mnRun, m);
-  result.PiR = pi_r_t::Zero(mnRun, n);
 
-  // PiL = [ I_{m};  0_{n} ]
-  // PiR = [ I_{n};  0_{m} ]
-  // blocks:
-  result.PiL.block(0, 0, m, m) = BMatrix::Identity(m, m);
-  result.PiR.block(0, 0, n, n) = CMatrix::Identity(n, n);
+  // For PiL and PiR, we need to account for the original dimensions if padding was applied
+  if (requires_padding) {
+    // Create isometries with the padded dimensions
+    pi_l_t original_PiL = pi_l_t::Zero(mnRun, original_m);
+    pi_r_t original_PiR = pi_r_t::Zero(mnRun, original_n);
+
+    // Set identity blocks for the original dimensions
+    original_PiL.block(0, 0, original_m, original_m) = BMatrix::Identity(original_m, original_m);
+    original_PiR.block(0, 0, original_n, original_n) = CMatrix::Identity(original_n, original_n);
+
+    // Pad the isometries to match the padded matrix dimensions
+    result.PiL = pad_isometry_to_power_of_2(original_PiL, mnRun, original_m);
+    result.PiR = pad_isometry_to_power_of_2(original_PiR, mnRun, original_n);
+  } else {
+    // No padding needed, use standard isometries
+    result.PiL = pi_l_t::Zero(mnRun, m);
+    result.PiR = pi_r_t::Zero(mnRun, n);
+
+    // PiL = [ I_{m};  0_{n} ]
+    // PiR = [ I_{n};  0_{m} ]
+    // blocks:
+    result.PiL.block(0, 0, m, m) = BMatrix::Identity(m, m);
+    result.PiR.block(0, 0, n, n) = CMatrix::Identity(n, n);
+  }
 
   // Fill U in blocks:
   //  top-left  (m x n)
@@ -210,6 +436,12 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
   result.U.block(m, n, n, m) = -Aprime.adjoint();
 
   result.alpha = alpha;
+
+  if (requires_padding) {
+    spdlog::info("Created block encoding for padded {}x{} matrix (original: {}x{})",
+                 m, n, original_m, original_n);
+  }
+
   return result;
 }
 

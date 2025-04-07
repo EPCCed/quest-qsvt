@@ -5,6 +5,9 @@
 
 #include "config/eigen.hpp"
 
+#include <bit>
+#include <cstdint>
+#include <type_traits>
 #include <Eigen/Eigen>
 
 namespace utils::matrix {
@@ -97,6 +100,19 @@ auto to_complex(Eigen::EigenBase<Derived> const& mat) {
 	// Cast from real -> complex
 	return mat.derived().template cast<ComplexScalar>();
   }
+}
+
+/**
+ * @brief Check if a number is a power of 2
+ *
+ * @param n The number to check
+ * @return true if n is a power of 2, false otherwise
+ */
+template<std::integral T>
+bool is_power_of_2(T n) {
+	using unsigned_T = std::make_unsigned_t<T>;
+	if (n <= 0) {return false;}
+	return std::has_single_bit(static_cast<unsigned_T>(n));
 }
 
 }  // namespace utils::matrix

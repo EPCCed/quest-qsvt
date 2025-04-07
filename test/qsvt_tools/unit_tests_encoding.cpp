@@ -11,6 +11,7 @@
 #include <random>
 
 #include "hermitianisation.hpp"
+#include "utilities.hpp"
 
 static constexpr bool VERBOSE = false;
 
@@ -28,6 +29,9 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
 	REQUIRE(res);
 	auto const& [U, PiL, PiR, alpha] = *res;
 	REQUIRE(utils::matrix::is_unitary(U));
+    REQUIRE(utils::matrix::is_power_of_2(U.cols()));
+    REQUIRE(utils::matrix::is_power_of_2(U.rows()));
+
     if constexpr (VERBOSE) {
       std::println("alpha: {}", alpha);
       std::println("U:\n{}", U);
