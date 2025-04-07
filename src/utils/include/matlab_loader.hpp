@@ -1,6 +1,9 @@
 #pragma once
 
 #include "config/eigen.hpp"
+
+#include <bit>
+#include <Eigen/Eigen>
 #include <string>
 #include <vector>
 #include <utility>
@@ -23,7 +26,7 @@ struct InputData {
      */
     [[nodiscard]] auto num_qubits_required() const -> int
     {
-        return 1 + static_cast<int>(std::log2(matrix.rows() * 4));
+        return std::bit_width(static_cast<std::uint64_t>(matrix.rows() * 4));
     }
 };
 

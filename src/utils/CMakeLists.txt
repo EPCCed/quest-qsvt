@@ -51,8 +51,8 @@ add_library(rr_qsvt::matlab_loader ALIAS matlab_loader)
 target_link_libraries(matlab_loader PRIVATE rr_qsvt_options rr_qsvt_warnings)
 target_link_libraries(matlab_loader PRIVATE Eigen3::Eigen)
 target_link_libraries(matlab_loader PRIVATE qsvt_config)
-target_link_libraries(matlab_loader PRIVATE matio)
-target_link_libraries(matlab_loader PRIVATE fmt::fmt)
+target_link_libraries(matlab_loader PUBLIC PkgConfig::matio)
+target_link_libraries(matlab_loader PUBLIC hdf5::hdf5-static hdf5::hdf5_hl-static)
 target_link_libraries(matlab_loader PRIVATE spdlog::spdlog)
 
 target_sources(matlab_loader

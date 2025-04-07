@@ -32,7 +32,7 @@ target_sources(qsvt_tools
 		src/circuit.cpp
 		src/compatibility.cpp
 		src/gates.cpp
-		src/pault_decomposer.cpp
+		src/pauli_decomposer.cpp
 )
 
 if (OpenMP_FOUND)

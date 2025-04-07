@@ -203,13 +203,13 @@ macro(rr_qsvt_find_dependencies)
 	find_package(QuEST REQUIRED)
 
 	# matio
-	find_library(MATIO_LIBRARY NAMES matio)
-	target_link_libraries(rr_qsvt_options INTERFACE ${MATIO_LIBRARY})
+	find_package(hdf5 CONFIG REQUIRED)
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(matio REQUIRED IMPORTED_TARGET matio)
 
 	# BLAS/LAPACK
 	if (NOT APPLE)
 		find_package(BLAS)
 		find_package(LAPACK)
-		target_link_libraries(rr_qsvt_options INTERFACE lapacke)
 	endif ()
 endmacro()
