@@ -166,7 +166,7 @@ std::complex<double> calc_pauli_coeff_fast(
 
   // Evaluate factor_0 in full
   std::complex<double> factor = get_factor(pauli_index, 0, mask, num_qubits);
-  coeff += factor * matrix(mask, 0);
+  coeff += factor * matrix(static_cast<Eigen::Index>(mask), 0);
 
   // Recurrently evaluate factor_i
   for (uint64_t k = 1; k < dim; ++k) {
@@ -180,7 +180,7 @@ std::complex<double> calc_pauli_coeff_fast(
 
 	// By revising one term in factor's product
 	factor *= c / d;
-	coeff += factor * matrix(f, i);
+	coeff += factor * matrix(static_cast<Eigen::Index>(f), static_cast<Eigen::Index>(i));
   }
 
   coeff /= static_cast<double>(dim);
@@ -237,7 +237,7 @@ template <typename Derived>
 Eigen::VectorXcd decompose_matrix_to_pauli(
 	Eigen::MatrixBase<Derived> const& matrix) {
   // Determine number of qubits from matrix dimensions
-  uint64_t matrix_dim = matrix.rows();
+  uint64_t matrix_dim = static_cast<uint64_t>(matrix.rows());
   uint8_t num_qubits = static_cast<uint8_t>(std::log2(matrix_dim));
 
   // Verify matrix is square and dimensions are power of 2

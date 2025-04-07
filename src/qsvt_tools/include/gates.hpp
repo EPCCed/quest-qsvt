@@ -35,9 +35,10 @@ namespace qsvt_tools::gates {
  * 
  * @param theta Rotation angle θ in radians
  * @param phi Phase angle φ in radians
+ * @param lambda
  * @return Eigen::Matrix2cd The 2x2 complex matrix representing the R gate
  */
-auto qubit_r_gate_matrix(double theta, double phi) -> Eigen::Matrix2cd;
+auto qubit_r_gate_matrix(double theta, double phi, double lambda = 0.0) -> Eigen::Matrix2cd;
 
 /**
  * @brief Creates a reflection matrix from an isometry

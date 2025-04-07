@@ -39,7 +39,7 @@ concept RealNumber = std::floating_point<T> ||
 					 requires(T a, T b) {
 					   { a + b } -> std::convertible_to<T>;
 					   { a - b } -> std::convertible_to<T>;
-					   { a* b } -> std::convertible_to<T>;
+					   { a * b } -> std::convertible_to<T>;
 					   { a / b } -> std::convertible_to<T>;
 					   { std::abs(a) } -> std::convertible_to<T>;
 					   { std::cos(a) } -> std::convertible_to<T>;

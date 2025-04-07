@@ -49,13 +49,13 @@ MatrixXcd reconstructMatrix(Eigen::VectorXcd const& coeffs,
 	MatrixXcd pauliMatrix = MatrixXcd::Identity(1, 1);
 
 	for (uint8_t q = 0; q < num_qubits; ++q) {
-	  uint8_t flag = get_pauli_flag(n, q);
+	  uint8_t const flag = get_pauli_flag(static_cast<uint64_t>(n), q);
 
 	  // The Pauli matrices are already in Eigen format
 	  MatrixXcd const& pauliOp = PAULI_MATRICES[flag];
 
 	  // Kronecker product with the accumulated tensor
-	  int currentSize = pauliMatrix.rows();
+	  int currentSize = static_cast<int>(pauliMatrix.rows());
 	  MatrixXcd expanded(currentSize * 2, currentSize * 2);
 
 	  for (int i = 0; i < 2; ++i) {
@@ -156,7 +156,7 @@ TEST_CASE("Random matrix decomposition and reconstruction", "[pauli]") {
 	Eigen::VectorXcd const coeffs = decompose_matrix_to_pauli(matrix);
 
 	// Verify size of coefficient vector
-	REQUIRE(coeffs.size() == 1ULL << (2 * num_qubits));
+	REQUIRE(coeffs.size() == static_cast<Eigen::Index>(1ULL << static_cast<uint64_t>(2 * num_qubits)));
 
 	// Reconstruct the matrix from Pauli coefficients
 	MatrixXcd reconstructed = reconstructMatrix(coeffs, num_qubits);

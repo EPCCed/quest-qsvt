@@ -25,13 +25,14 @@ namespace qsvt_tools::circuit {
 
 // Implement RGateOperation
 void RGateOperation::apply_impl(Qureg& qureg) const {
-  auto r_matrix = gates::qubit_r_gate_matrix(theta_, phi_);
+  auto r_matrix = gates::qubit_r_gate_matrix(theta_, phi_, lambda_);
   auto quest_matrix = conversion::eigen_to_compmatr1(r_matrix);
   applyCompMatr1(qureg, qubit_, quest_matrix);
 }
 
 std::string RGateOperation::to_string_impl() const {
-  return std::format("R(θ={:.4f}, φ={:.4f}) @ q{}", theta_, phi_, qubit_);
+  return std::format("R(θ={:.4f}, φ={:.4f}, λ={:.4f}) @ q{}",
+                    theta_, phi_, lambda_, qubit_);
 }
 
 // Implement ReflectionGateOperation
@@ -115,8 +116,8 @@ std::string ControlledUnitaryOperation::to_string_impl() const {
 }
 
 // Implement Circuit methods
-void Circuit::add_r_gate(int qubit, double theta, double phi) {
-  operations_.emplace_back(RGateOperation(qubit, theta, phi));
+void Circuit::add_r_gate(int qubit, double theta, double phi, double lambda) {
+  operations_.emplace_back(RGateOperation(qubit, theta, phi, lambda));
 }
 
 void Circuit::add_reflection_gate(int ancilla_qubit,
@@ -146,8 +147,8 @@ Circuit Circuit::build_gqsvt_circuit(
 
   Circuit circuit;
 
-  // Apply first R gate with lambda shift
-  circuit.add_r_gate(ancilla_qubit, angles[0].first, angles[0].second + lambda);
+  // Apply first R gate with lambda parameter
+  circuit.add_r_gate(ancilla_qubit, angles[0].first, angles[0].second, lambda);
 
   // Calculate hermitian adjoint of the unitary
   Eigen::MatrixXcd hermitian_unitary_adj = hermitian_unitary.adjoint();
@@ -166,7 +167,7 @@ Circuit Circuit::build_gqsvt_circuit(
     // Apply controlled-U†
     circuit.add_controlled_unitary(ancilla_qubit, hermitian_unitary_adj);
 
-    // Apply R gate for this angle pair
+    // Apply R gate for this angle pair (no lambda for subsequent gates)
     circuit.add_r_gate(ancilla_qubit, angles[i].first, angles[i].second);
   }
 

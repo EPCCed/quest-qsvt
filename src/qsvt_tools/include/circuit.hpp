@@ -49,8 +49,8 @@ public:
  */
 class RGateOperation : public GateOperation<RGateOperation> {
 public:
-    RGateOperation(int qubit, double theta, double phi)
-        : qubit_(qubit), theta_(theta), phi_(phi) {}
+    RGateOperation(int qubit, double theta, double phi, double lambda = 0.0)
+        : qubit_(qubit), theta_(theta), phi_(phi), lambda_(lambda) {}
 
     void apply_impl(Qureg& qureg) const;
     std::string to_string_impl() const;
@@ -59,6 +59,7 @@ private:
     int qubit_;
     double theta_;
     double phi_;
+    double lambda_ = 0.0;
 };
 
 /**
@@ -120,7 +121,7 @@ public:
     /**
      * @brief Add an R-gate operation to the circuit
      */
-    void add_r_gate(int qubit, double theta, double phi);
+    void add_r_gate(int qubit, double theta, double phi, double lambda = 0.0);
 
     /**
      * @brief Add a reflection gate operation to the circuit
