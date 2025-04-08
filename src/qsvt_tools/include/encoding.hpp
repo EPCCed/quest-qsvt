@@ -213,12 +213,8 @@ static consteval int get_padded_compile_time_dim(int dim) {
   if (dim == Eigen::Dynamic) {
 	return Eigen::Dynamic;
   } else if (dim <= 0) {
-	// Handle non-positive dimensions if necessary, maybe return Dynamic or 0?
-	// Eigen typically uses Dynamic for invalid compile-time sizes.
-	return Eigen::Dynamic;  // Or throw static_assert? Returning Dynamic seems
-							// safer.
+	return Eigen::Dynamic;
   } else {
-	// std::bit_ceil is constexpr since C++20
 	return static_cast<int>(std::bit_ceil(static_cast<std::uint64_t>(dim)));
   }
 }
@@ -240,20 +236,16 @@ template <typename InputMatrix>
 // Requires C++20
 struct CreateBlockEncodingReturnType {
  private:
-  // 1. Extract properties from the input matrix type
   using Scalar_ = typename InputMatrix::Scalar;
   static constexpr int M_in_ = InputMatrix::RowsAtCompileTime;
   static constexpr int N_in_ = InputMatrix::ColsAtCompileTime;
   static constexpr int Options_ = InputMatrix::Options;
 
-  // 2. Calculate the compile-time padded dimensions
   static constexpr int M_padded_ = detail::get_padded_compile_time_dim(M_in_);
   static constexpr int N_padded_ = detail::get_padded_compile_time_dim(N_in_);
 
-  // 3. Define the type of the Padded_Matrix used within create_block_encoding
   using Padded_Matrix_ = Eigen::Matrix<Scalar_, M_padded_, N_padded_, Options_>;
 
-  // 4. Define the specific BlockEncoding instantiation based on Padded_Matrix_
   using BlockEncodingResult_ = BlockEncoding<Padded_Matrix_>;
 
  public:

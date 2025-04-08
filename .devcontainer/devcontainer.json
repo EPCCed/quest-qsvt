@@ -14,29 +14,20 @@
   "customizations": {
     "vscode": {
       "extensions": [
-        // EditorConfig
         "EditorConfig.EditorConfig",
-        // Git + Github
         "GitHub.vscode-pull-request-github",
-        // C++
         "ms-vscode.cpptools",
         "ms-vscode.cpptools-extension-pack",
         "ms-vscode.cpptools-themes",
-        // CMake
         "ms-vscode.cmake-tools",
         "twxs.cmake",
-        // Testing
         "matepek.vscode-catch2-test-adapter",
         "ms-vscode.test-adapter-converter",
         "hbenl.vscode-test-explorer",
-        // LLVM
         "vadimcn.vscode-lldb",
-        // Spell checking
         "streetsidesoftware.vscode-spell-checker",
-        // Nix support
         "jnoortheen.nix-ide",
         "mkhl.direnv",
-        // Some additional extensions
         "Gruntfuggly.todo-tree",
         "aaron-bond.better-comments",
         "adam-bender.commit-message-editor",
@@ -44,10 +35,10 @@
       ],
       "settings": {
         "extensions.ignoreRecommendations": true,
-        "terminal.integrated.defaultProfile.linux": "zsh",
+        "terminal.integrated.defaultProfile.linux": "bash",
         "terminal.integrated.profiles.linux": {
-          "zsh": {
-            "path": "/usr/bin/zsh"
+          "bash": {
+            "path": "/usr/bin/bash"
           }
         },
         "cmake.cmakePath": "cmake",
@@ -61,15 +52,13 @@
       "backend": "CLion"
     }
   },
-  "remoteUser": "clion",
+  "remoteUser": "root",
   "features": {
     "ghcr.io/devcontainers/features/git:1": {
       "ppa": false
     },
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
-  // Use 'postCreateCommand' to run commands after the container is created
   "postCreateCommand": "cd /workspace && direnv allow && nix develop --command bash -c 'echo Development environment is ready!'",
-  // Use 'postStartCommand' to run commands when container is started
   "postStartCommand": "cd /workspace && direnv allow"
 }

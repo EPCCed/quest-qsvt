@@ -45,7 +45,7 @@ namespace qsvt_tools {
  * @param B Second dimension
  * @return Sum of A and B if both are not Dynamic, otherwise returns Dynamic
  */
-inline constexpr auto sum_or_dynamic(auto A, auto B) {
+constexpr auto sum_or_dynamic(auto A, auto B) {
   return (A != Eigen::Dynamic && B != Eigen::Dynamic) ? (A + B)
 													  : Eigen::Dynamic;
 }
@@ -57,7 +57,7 @@ inline constexpr auto sum_or_dynamic(auto A, auto B) {
  * @param rtDim Runtime dimension value
  * @return ctDim if it's not Dynamic, otherwise returns rtDim
  */
-inline constexpr auto compiletime_or_runtime(auto ctDim, auto rtDim) {
+constexpr auto compiletime_or_runtime(auto ctDim, auto rtDim) {
   return (ctDim == Eigen::Dynamic) ? rtDim : ctDim;
 }
 }  // namespace qsvt_tools
