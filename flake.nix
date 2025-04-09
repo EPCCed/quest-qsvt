@@ -11,7 +11,7 @@
     };
     # Add QuEST v4 quantum simulator as a flake input
     quest = {
-      url = "github:QuEST-Kit/QuEST/v4";
+      url = "github:QuEST-Kit/QuEST";
       flake = false;
     };
   };

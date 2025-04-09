@@ -12,6 +12,7 @@ RR-QSVT provides tools for implementing and simulating quantum algorithms based 
 - Pauli decomposition for efficient quantum implementation
 - Integration with the QuEST quantum simulator
 - Quantum Signal Processing (QSP) polynomial approximations
+- Matrix padding and efficient encoding strategies
 
 ## Components
 
@@ -19,24 +20,30 @@ The project is organized into several components:
 
 - **qsvt_tools**: Core implementation of QSVT algorithms
   - Block-encoding and hermitianization
-  - Circuit implementation
-  - Pauli decomposition
-  - QuEST integration
+  - Circuit implementation with parameterized rotation gates
+  - Pauli decomposition for efficient implementation
+  - Matrix compatibility utilities
+  - Encoding techniques for arbitrary matrices
 - **qsp_tools**: Quantum Signal Processing polynomial approximation
   - Remez algorithm implementation for polynomial approximation
+  - QSP phase parameter optimization
 - **utils**: Supporting utilities
-  - Matrix operations
+  - Matrix operations and transformations
   - Discrete Cosine Transform (DCT)
-  - Conversion utilities
+  - Conversion utilities for different data formats
+  - MATLAB data loader for interoperability
 
 ## Installation
 
 ### Prerequisites
 
 - C++23 compatible compiler (GCC 11+, Clang 15+, MSVC 19.30+)
-- CMake 3.30+
-- Eigen3
-- QuEST quantum simulator
+- CMake 3.21+ (with presets support)
+- Eigen3 for matrix operations
+- Autodiff (included as submodule)
+- Optim (included as submodule)
+- spdlog for logging (included as submodule)
+- matio for Matlab interopt
 
 ### Building from Source
 
@@ -94,4 +101,4 @@ Quantum Singular Value Transformation (QSVT) is a quantum algorithm framework in
 
 ## License
 
-[License information]
+This project is licensed under the MIT License - see the LICENSE file for details.
