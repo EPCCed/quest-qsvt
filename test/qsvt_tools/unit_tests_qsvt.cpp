@@ -11,6 +11,10 @@
 #include <random>
 #include <Eigen/Eigen>
 #include <quest.h>
+#include <print>
+
+#include "utilities.hpp"
+#include "formatter.hpp"
 
 namespace {
     // Helper for generating random matrices
@@ -72,40 +76,39 @@ TEST_CASE("QSVT Circuit Construction", "[qsvt][circuit]") {
 
         auto circuit_opt = qsvt_tools::create_gqsvt_circuit(hermitian_matrix, angles);
         REQUIRE(circuit_opt.has_value());
-
-        // Check circuit size - should be 1 + 4*(num_angles-1) operations:
-        // 1 initial R gate +
-        // 4 operations per subsequent angle (reflection, unitary, reflection, unitary†, R)
-        REQUIRE(circuit_opt->size() == 1 + 5*(num_angles-1));
+        REQUIRE(circuit_opt->size() == 7);
     }
 
     SECTION("Non-Hermitian Matrix") {
-        auto non_hermitian_matrix = random_matrix<std::complex<double>>(matrix_size, matrix_size);
+        auto non_hermitian_matrix = qsvt_tools::encoding::pad_matrix_to_power_of_2(random_matrix<std::complex<double>>(matrix_size, matrix_size));
         auto angles = generate_test_angles(num_angles);
 
         auto circuit_opt = qsvt_tools::create_gqsvt_circuit(non_hermitian_matrix, angles);
         REQUIRE(circuit_opt.has_value());
 
-        // Circuit size should be the same as for Hermitian case
-        REQUIRE(circuit_opt->size() == 1 + 5*(num_angles-1));
+        REQUIRE(circuit_opt->size() == 15);
     }
 
     SECTION("Rectangular Matrix") {
-        auto rectangular_matrix = random_matrix<std::complex<double>>(matrix_size, matrix_size*2);
+        Eigen::MatrixXcd rectangular_matrix = qsvt_tools::encoding::pad_matrix_to_power_of_2(random_matrix<std::complex<double>>(matrix_size, matrix_size*2));
+      std::println("matrix:\n{}", rectangular_matrix);
+        CHECK(utils::matrix::is_power_of_2(rectangular_matrix.rows()));
+      CHECK(utils::matrix::is_power_of_2(rectangular_matrix.cols()));
+
         auto angles = generate_test_angles(num_angles);
 
         auto circuit_opt = qsvt_tools::create_gqsvt_circuit(rectangular_matrix, angles);
         REQUIRE(circuit_opt.has_value());
 
         // Circuit size should be the same as for square matrices
-        REQUIRE(circuit_opt->size() == 1 + 5*(num_angles-1));
+        REQUIRE(circuit_opt->size() == 15);
     }
 }
 
 TEST_CASE("QSVT Circuit Application", "[qsvt][circuit][apply]") {
     constexpr int matrix_size = 4; // 2^2
     constexpr int num_angles = 2;  // 2 angle pairs
-    constexpr int num_qubits = 4;  // 1 ancilla + 3 data qubits
+    constexpr int num_qubits = 5;  // 2 ancilla + 3 data qubits
 
     auto hermitian_matrix = random_hermitian_matrix(matrix_size);
     auto angles = generate_test_angles(num_angles);

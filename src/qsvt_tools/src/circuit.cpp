@@ -317,7 +317,7 @@ std::optional<Circuit> create_gqsvt_circuit(
     const auto& original_encoding = *block_encoding_opt;
 
     // 2. Check if matrix is Hermitian
-    bool is_hermitian = utils::matrix::is_hermitian(matrix, hermiticity_tolerance);
+    bool const is_hermitian = utils::matrix::is_hermitian(matrix, hermiticity_tolerance);
 
     // Define ancilla qubit indices
     int gqsp_ancilla = 0;  // Controls R-gates and the overall sequence

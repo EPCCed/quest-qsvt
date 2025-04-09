@@ -1,9 +1,9 @@
 [submodule "extern/autodiff"]
 	path = extern/autodiff
 	url = git@github.com:autodiff/autodiff.git
-[submodule "extern/fmt"]
-	path = extern/fmt
-	url = git@github.com:fmtlib/fmt.git
 [submodule "extern/spdlog"]
 	path = extern/spdlog
 	url = git@github.com:gabime/spdlog.git
+[submodule "extern/optim"]
+	path = extern/optim
+	url = git@github.com:kthohr/optim.git
