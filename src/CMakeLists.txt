@@ -14,7 +14,7 @@ target_sources(
 		main.cpp
 )
 
-target_link_libraries(qsvt_bin PRIVATE rr_qsvt::rr_qsvt_options rr_qsvt::rr_qsvt_warnings)
+target_link_libraries(qsvt_bin PRIVATE quest_qsvt::quest_qsvt_options quest_qsvt::quest_qsvt_warnings)
 target_link_libraries(qsvt_bin PRIVATE
 		qsp_tools
 		qsvt_tools

@@ -9,8 +9,8 @@
 
 namespace qsvt_tools {
 auto version() -> void {
-  std::println("project:\t{}", rr_qsvt::cmake::project_name);
-  std::println("version:\t{}", rr_qsvt::cmake::project_version);
-  std::println("git hash:\t{}", rr_qsvt::cmake::git_sha);
+  std::println("project:\t{}", quest_qsvt::cmake::project_name);
+  std::println("version:\t{}", quest_qsvt::cmake::project_version);
+  std::println("git hash:\t{}", quest_qsvt::cmake::git_sha);
 }
 }

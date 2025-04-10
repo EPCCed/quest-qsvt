@@ -4,6 +4,3 @@
 [submodule "extern/spdlog"]
 	path = extern/spdlog
 	url = git@github.com:gabime/spdlog.git
-[submodule "extern/optim"]
-	path = extern/optim
-	url = git@github.com:kthohr/optim.git

@@ -1,10 +1,10 @@
-# RR-QSVT: Quantum Singular Value Transformation
+# QuEST-QSVT: Quantum Singular Value Transformation
 
 A modern C++ implementation of Quantum Singular Value Transformation (QSVT) and its integration with the QuEST quantum simulator.
 
 ## Overview
 
-RR-QSVT provides tools for implementing and simulating quantum algorithms based on QSVT, a powerful technique for implementing transformations on quantum systems. This library enables:
+QuEST-QSVT provides tools for implementing and simulating quantum algorithms based on QSVT, a powerful technique for implementing transformations on quantum systems. This library enables:
 
 - Creation of quantum circuits implementing Generalized QSVT
 - Block-encoding of arbitrary matrices
@@ -88,7 +88,7 @@ destroyQureg(qureg);
 Comprehensive API documentation is available in the Doxygen-generated documentation. Build the documentation with:
 
 ```bash
-cmake --build out/build/unix-clang-debug --target rr-qsvt-docs
+cmake --build out/build/unix-clang-debug --target QuEST-QSVT-docs
 ```
 
 Then open `out/build/unix-clang-debug/docs/html/index.html` in your browser.

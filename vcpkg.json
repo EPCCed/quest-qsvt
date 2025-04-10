@@ -1,26 +1,36 @@
 {
-  "$schema" : "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
-  "name" : "rr-qsvt",
-  "version-string" : "1.0.0",
-  "builtin-baseline" : "11be7f536538ace43f867c8efb3d624c43b6af54",
-  "dependencies" : [ {
-    "name" : "catch2",
-    "version>=" : "3.8.0"
-  }, {
-    "name" : "eigen3",
-    "version>=" : "3.4.0#5"
-  }, {
-    "name" : "boost-multiprecision",
-    "version>=" : "1.87.0"
-  }, {
-    "name" : "cli11",
-    "version>=" : "2.3.2"
-  }, {
-    "name" : "matio",
-    "version>=" : "1.5.28"
-  }, {
-    "name" : "hdf5",
-    "features" : ["threadsafe", "zlib"],
-    "version>=" : "1.14.4.3#4"
-  } ]
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "quest-qsvt",
+  "version-string": "1.0.0",
+  "builtin-baseline": "0bf1354d6704ec797acea686d0250afc4036a082",
+  "dependencies": [
+    {
+      "name": "catch2",
+      "version>=": "3.8.0"
+    },
+    {
+      "name": "eigen3",
+      "version>=": "3.4.0#5"
+    },
+    {
+      "name": "boost-multiprecision",
+      "version>=": "1.87.0"
+    },
+    {
+      "name": "cli11",
+      "version>=": "2.3.2"
+    },
+    {
+      "name": "matio",
+      "version>=": "1.5.28"
+    },
+    {
+      "name": "hdf5",
+      "features": [
+        "threadsafe",
+        "zlib"
+      ],
+      "version>=": "1.14.4.3#4"
+    }
+  ]
 }

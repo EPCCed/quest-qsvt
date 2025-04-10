@@ -8,7 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Set the project name and language
 project(
-		rr_qsvt
+		quest_qsvt
 		VERSION 0.1.0
 		DESCRIPTION "QSVT and QSVT with QuEST"
 		HOMEPAGE_URL "%%myurl%%"
@@ -18,10 +18,10 @@ project(
 include(cmake/PreventInSourceBuilds.cmake)
 include(ProjectOptions.cmake)
 
-rr_qsvt_setup_options()
-rr_qsvt_global_options()
-rr_qsvt_local_options()
-rr_qsvt_find_dependencies()
+quest_qsvt_setup_options()
+quest_qsvt_global_options()
+quest_qsvt_local_options()
+quest_qsvt_find_dependencies()
 
 # don't know if this should be set globally from here or not...
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
@@ -40,10 +40,10 @@ else ()
 endif ()
 string(SUBSTRING "${GIT_SHA}" 0 8 GIT_SHORT_SHA)
 
-target_compile_features(rr_qsvt_options INTERFACE cxx_std_${CMAKE_CXX_STANDARD})
+target_compile_features(quest_qsvt_options INTERFACE cxx_std_${CMAKE_CXX_STANDARD})
 
-add_library(rr_qsvt::rr_qsvt_options ALIAS rr_qsvt_options)
-add_library(rr_qsvt::rr_qsvt_warnings ALIAS rr_qsvt_warnings)
+add_library(quest_qsvt::quest_qsvt_options ALIAS quest_qsvt_options)
+add_library(quest_qsvt::quest_qsvt_warnings ALIAS quest_qsvt_warnings)
 
 # configure files based on CMake configuration options
 add_subdirectory(configured_files)
@@ -70,15 +70,15 @@ endif ()
 
 include(cmake/PackageProject.cmake)
 
-rr_qsvt_package_project(
+quest_qsvt_package_project(
 		TARGETS qsvt_bin
 		qsp_tools
 		qsvt_tools
 		utilities
 		qsvt_config
 		convert
-		rr_qsvt_options
-		rr_qsvt_warnings
+		quest_qsvt_options
+		quest_qsvt_warnings
 		autodiff
 		spdlog
 )

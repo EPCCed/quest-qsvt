@@ -1,4 +1,4 @@
-function(rr_qsvt_enable_coverage project_name)
+function(quest_qsvt_enable_coverage project_name)
 	if (
 			CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
 			OR CMAKE_CXX_COMPILER_ID MATCHES ".*Clang"

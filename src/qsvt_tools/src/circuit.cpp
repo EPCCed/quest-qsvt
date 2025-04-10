@@ -180,10 +180,7 @@ Circuit Circuit::build_gqsvt_circuit(
     // These targets start *after* the two ancillas.
     int const u_dim = static_cast<int>(U.rows());
     int const num_target_qubits = (u_dim == 0) ? 0 : static_cast<int>(std::log2(u_dim));
-    if (u_dim == 0 || (1 << num_target_qubits) != u_dim) {
-         spdlog::error("Dimension of U ({}) is not a power of 2.", u_dim);
-         return {};
-    }
+
     std::vector<int> target_qubits(static_cast<std::size_t>(num_target_qubits));
     int first_target_qubit = std::max(gqsp_ancilla, herm_ancilla) + 1;
     for(int i = 0; i < num_target_qubits; ++i) {

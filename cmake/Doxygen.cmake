@@ -1,5 +1,5 @@
 # Enable doxygen doc builds of source
-function(rr_qsvt_enable_doxygen DOXYGEN_THEME)
+function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# If not specified, use the top readme file as the first page
 	if (
 	(NOT DOXYGEN_USE_MDFILE_AS_MAINPAGE)
@@ -93,7 +93,7 @@ function(rr_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_MATHJAX_FORMAT chtml)
 
 	doxygen_add_docs(
-			rr-qsvt-docs
+			QuEST-QSVT-docs
 			ALL
 			${PROJECT_SOURCE_DIR}
 			COMMENT

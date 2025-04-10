@@ -1,7 +1,7 @@
 add_library(qsp_tools)
 
-add_library(rr_qsvt::qsp_tools ALIAS qsp_tools)
-target_link_libraries(qsp_tools PRIVATE rr_qsvt_options rr_qsvt_warnings)
+add_library(quest_qsvt::qsp_tools ALIAS qsp_tools)
+target_link_libraries(qsp_tools PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(qsp_tools PUBLIC spdlog::spdlog)
 target_link_libraries(qsp_tools PUBLIC Eigen3::Eigen)
 target_link_libraries(qsp_tools PUBLIC autodiff)

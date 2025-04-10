@@ -3,13 +3,13 @@ target_sources(unit_tests_utils PRIVATE unit_tests_utils.cpp)
 target_link_libraries(
 		unit_tests_utils
 		PRIVATE
-		rr_qsvt::rr_qsvt_warnings
-		rr_qsvt::rr_qsvt_options
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
 		spdlog::spdlog
-		rr_qsvt::utilities
-		rr_qsvt::qsvt_config
+		quest_qsvt::utilities
+		quest_qsvt::qsvt_config
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
@@ -33,14 +33,14 @@ target_sources(unit_tests_conversion PRIVATE unit_test_conversion.cpp)
 target_link_libraries(
 		unit_tests_conversion
 		PRIVATE
-		rr_qsvt::rr_qsvt_warnings
-		rr_qsvt::rr_qsvt_options
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 		quest_test_runner
 		Eigen3::Eigen
 		spdlog::spdlog
-		rr_qsvt::utilities
-		rr_qsvt::qsvt_config
-		rr_qsvt::convert
+		quest_qsvt::utilities
+		quest_qsvt::qsvt_config
+		quest_qsvt::convert
 		QuEST::QuEST
 )
 
@@ -65,13 +65,13 @@ target_sources(unit_test_dct PRIVATE unit_test_dct.cpp)
 target_link_libraries(
 		unit_test_dct
 		PRIVATE
-		rr_qsvt::rr_qsvt_warnings
-		rr_qsvt::rr_qsvt_options
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
 		spdlog::spdlog
-		rr_qsvt::utilities
-		rr_qsvt::qsvt_config
+		quest_qsvt::utilities
+		quest_qsvt::qsvt_config
 )
 
 # automatically discover tests that are defined in catch based test files

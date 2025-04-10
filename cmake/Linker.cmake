@@ -1,4 +1,4 @@
-macro(rr_qsvt_configure_linker project_name)
+macro(quest_qsvt_configure_linker project_name)
 	include(CheckCXXCompilerFlag)
 
 	set(USER_LINKER_OPTION "lld" CACHE STRING "Linker to be used")
@@ -21,7 +21,7 @@ macro(rr_qsvt_configure_linker project_name)
 		)
 	endif ()
 
-	if (NOT rr_qsvt_ENABLE_USER_LINKER)
+	if (NOT quest_qsvt_ENABLE_USER_LINKER)
 		return()
 	endif ()
 

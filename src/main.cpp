@@ -58,7 +58,6 @@ int main(int argc, char* argv[])
     
     // Print header information
     if (!quiet) {
-        qsp_tools::say_hello();
         qsvt_tools::version();
         spdlog::info("Processing input file: {}", input_filename);
     }

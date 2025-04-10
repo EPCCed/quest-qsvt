@@ -7,9 +7,9 @@ project(CmakeConfigPackageTests LANGUAGES CXX)
 if (PROJECT_IS_TOP_LEVEL OR TEST_INSTALLED_VERSION)
 	enable_testing()
 
-	find_package(rr_qsvt CONFIG REQUIRED) # for intro, project_options, ...
+	find_package(quest_qsvt CONFIG REQUIRED) # for project_options, ...
 
-	if (NOT TARGET rr_qsvt_options)
+	if (NOT TARGET quest_qsvt_options)
 		message(FATAL_ERROR "Required config package not found!")
 		return() # be strictly paranoid for Template Janitor github action! CK
 	endif ()
@@ -37,8 +37,8 @@ target_sources(quest_test PRIVATE quest_test.cpp)
 target_link_libraries(
 		quest_test
 		PRIVATE
-		rr_qsvt::rr_qsvt_warnings
-		rr_qsvt::rr_qsvt_options
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 		QuEST::QuEST
 )
 target_link_libraries(quest_test PRIVATE spdlog::spdlog)
@@ -50,11 +50,11 @@ target_sources(fft_test PRIVATE fft_test.cpp)
 target_link_libraries(
 		fft_test
 		PRIVATE
-		rr_qsvt::rr_qsvt_warnings
-		rr_qsvt::rr_qsvt_options
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
 		spdlog::spdlog
-		rr_qsvt::utilities
-		rr_qsvt::qsvt_config
+		quest_qsvt::utilities
+		quest_qsvt::qsvt_config
 )

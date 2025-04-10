@@ -3,14 +3,14 @@ target_sources(unit_tests_remez PRIVATE unit_tests_remez.cpp)
 target_link_libraries(
 		unit_tests_remez
 		PRIVATE
-		rr_qsvt::rr_qsvt_warnings
-		rr_qsvt::rr_qsvt_options
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
 		spdlog::spdlog
-		rr_qsvt::qsvt_config
-		rr_qsvt::utilities
-		rr_qsvt::qsp_tools
+		quest_qsvt::qsvt_config
+		quest_qsvt::utilities
+		quest_qsvt::qsp_tools
 )
 
 

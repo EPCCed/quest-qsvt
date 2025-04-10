@@ -1,7 +1,7 @@
 add_library(utilities INTERFACE)
 
-add_library(rr_qsvt::utilities ALIAS utilities)
-target_link_libraries(utilities INTERFACE rr_qsvt_options rr_qsvt_warnings)
+add_library(quest_qsvt::utilities ALIAS utilities)
+target_link_libraries(utilities INTERFACE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(utilities INTERFACE Eigen3::Eigen)
 target_link_libraries(utilities INTERFACE qsvt_config)
 
@@ -26,8 +26,8 @@ endif ()
 
 add_library(convert)
 
-add_library(rr_qsvt::convert ALIAS convert)
-target_link_libraries(convert PRIVATE rr_qsvt_options rr_qsvt_warnings)
+add_library(quest_qsvt::convert ALIAS convert)
+target_link_libraries(convert PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(convert PRIVATE Eigen3::Eigen)
 target_link_libraries(convert PRIVATE QuEST::QuEST)
 target_link_libraries(convert PRIVATE qsvt_config)
@@ -47,8 +47,8 @@ target_sources(convert
 # Matlab loader library
 add_library(matlab_loader)
 
-add_library(rr_qsvt::matlab_loader ALIAS matlab_loader)
-target_link_libraries(matlab_loader PRIVATE rr_qsvt_options rr_qsvt_warnings)
+add_library(quest_qsvt::matlab_loader ALIAS matlab_loader)
+target_link_libraries(matlab_loader PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(matlab_loader PRIVATE Eigen3::Eigen)
 target_link_libraries(matlab_loader PRIVATE qsvt_config)
 target_link_libraries(matlab_loader PUBLIC PkgConfig::matio)
