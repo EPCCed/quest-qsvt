@@ -197,13 +197,13 @@ macro(quest_qsvt_find_dependencies)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
-	find_package(Boost 1.80 CONFIG REQUIRED COMPONENTS multiprecision)
+	find_package(Boost 1.80 REQUIRED)
 
 	# Quest
 	find_package(QuEST REQUIRED)
 
 	# matio
-	find_package(hdf5 CONFIG REQUIRED)
+	find_package(HDF5 REQUIRED)
 	find_package(PkgConfig REQUIRED)
 	pkg_check_modules(matio REQUIRED IMPORTED_TARGET matio)
 

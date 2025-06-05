@@ -15,18 +15,6 @@
     {
       "name": "cli11",
       "version>=": "2.3.2"
-    },
-    {
-      "name": "matio",
-      "version>=": "1.5.28"
-    },
-    {
-      "name": "hdf5",
-      "features": [
-        "threadsafe",
-        "zlib"
-      ],
-      "version>=": "1.14.4.3#4"
     }
   ]
 }

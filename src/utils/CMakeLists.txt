@@ -52,7 +52,7 @@ target_link_libraries(matlab_loader PRIVATE quest_qsvt_options quest_qsvt_warnin
 target_link_libraries(matlab_loader PRIVATE Eigen3::Eigen)
 target_link_libraries(matlab_loader PRIVATE qsvt_config)
 target_link_libraries(matlab_loader PUBLIC PkgConfig::matio)
-target_link_libraries(matlab_loader PUBLIC hdf5::hdf5-static hdf5::hdf5_hl-static)
+target_link_libraries(matlab_loader PUBLIC HDF5::HDF5)
 target_link_libraries(matlab_loader PRIVATE spdlog::spdlog)
 
 target_sources(matlab_loader

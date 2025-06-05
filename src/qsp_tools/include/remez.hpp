@@ -527,8 +527,8 @@ class RemezApproximation {
    *
    * Uses extended Chebyshev nodes for better numerical stability
    *
-   * @param a Lower bound of interval
-   * @param b Upper bound of interval
+   * @param a Lower bound of an interval
+   * @param b Upper bound of an interval
    * @param n Number of points to generate
    * @return Vector of initial points
    */
