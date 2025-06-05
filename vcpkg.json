@@ -13,10 +13,6 @@
       "version>=": "3.4.0#5"
     },
     {
-      "name": "boost-multiprecision",
-      "version>=": "1.87.0"
-    },
-    {
       "name": "cli11",
       "version>=": "2.3.2"
     },
