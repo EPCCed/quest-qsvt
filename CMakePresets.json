@@ -125,8 +125,7 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
-        "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_PREFIX_PATH": "/opt/quest/gcc/quest/lib/cmake/"
+        "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
@@ -137,8 +136,7 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_PREFIX_PATH" : "/opt/quest/gcc/quest/lib/cmake/"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
     },
     {
@@ -149,8 +147,7 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
-        "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_PREFIX_PATH" : "/opt/quest/quest/lib/cmake/QuEST"
+        "CMAKE_BUILD_TYPE": "Debug"
       }
     },
     {
@@ -161,8 +158,7 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_PREFIX_PATH" : "/opt/quest/quest/lib/cmake/QuEST"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
     },
     {
