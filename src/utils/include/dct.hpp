@@ -7,7 +7,7 @@
 #include <complex>
 #include <Eigen/Eigen>
 #include <numbers>
-#include <ranges>
+#include <range/v3/all.hpp>
 #include <unsupported/Eigen/FFT>
 #include <vector>
 
@@ -92,9 +92,9 @@ auto dct2(Eigen::MatrixBase<Derived> const& input) ->
 	return result;
   }
 
-  auto const indices = std::views::iota(0, N);
+  auto const indices = ranges::views::iota(0, N);
   auto weights = indices |
-				 std::views::transform([N, im](int k) -> ComplexScalar {
+				 ranges::views::transform([N, im](int k) -> ComplexScalar {
 				   auto phase = std::exp((-im * (k * pi_v<RealScalar>)) /
 										 static_cast<ComplexScalar>(2 * N)) /
 								std::sqrt(static_cast<ComplexScalar>(2 * N));
@@ -103,7 +103,7 @@ auto dct2(Eigen::MatrixBase<Derived> const& input) ->
 				   }
 				   return k == 0 ? phase / sqrt2_v<RealScalar> : phase;
 				 }) |
-				 std::ranges::to<std::vector>();
+				 ranges::to<std::vector>();
   Eigen::Map<complex_vector_t const> ww(
 	  weights.data(), static_cast<Eigen::Index>(weights.size()));
 
@@ -182,13 +182,13 @@ auto dct3(Eigen::MatrixBase<Derived> const& input) ->
 	return result;
   }
 
-  auto weights = std::views::iota(0, N) |
-				 std::views::transform([N, im](int k) -> ComplexScalar {
+  auto weights = ranges::views::iota(0, N) |
+				 ranges::views::transform([N, im](int k) -> ComplexScalar {
 				   return std::sqrt(static_cast<ComplexScalar>(2 * N)) *
 						  std::exp(im * (k * pi_v<RealScalar>) /
 								   static_cast<ComplexScalar>(2 * N));
 				 }) |
-				 std::ranges::to<std::vector>();
+				 ranges::to<std::vector>();
 
   Eigen::Map<complex_vector_t> ww(weights.data(),
 								  static_cast<Eigen::Index>(weights.size()));

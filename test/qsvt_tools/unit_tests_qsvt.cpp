@@ -10,8 +10,8 @@
 #include <complex>
 #include <random>
 #include <Eigen/Eigen>
+#include <fmt/base.h>
 #include <quest.h>
-#include <print>
 
 #include "utilities.hpp"
 #include "formatter.hpp"
@@ -91,7 +91,7 @@ TEST_CASE("QSVT Circuit Construction", "[qsvt][circuit]") {
 
     SECTION("Rectangular Matrix") {
         Eigen::MatrixXcd rectangular_matrix = qsvt_tools::encoding::pad_matrix_to_power_of_2(random_matrix<std::complex<double>>(matrix_size, matrix_size*2));
-      std::println("matrix:\n{}", rectangular_matrix);
+      fmt::println("matrix:\n{}", rectangular_matrix);
         CHECK(utils::matrix::is_power_of_2(rectangular_matrix.rows()));
       CHECK(utils::matrix::is_power_of_2(rectangular_matrix.cols()));
 

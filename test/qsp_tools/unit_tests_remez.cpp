@@ -6,9 +6,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <complex>
+#include <fmt/base.h>
 #include <functional>
 #include <vector>
-#include <ranges>
+#include <range/v3/all.hpp>
 
 using namespace qsp_tools::remez;
 
@@ -17,8 +18,8 @@ double calculate_max_real_error(const std::function<double(double)>& func,
                                 double a, double b, int samples = 1000) {
   double max_error = 0.0;
   double step = (b - a) / samples;
-  auto sample_points = std::views::iota(0, samples) |
-    std::views::transform([a, step](int i){return a + step * i;});
+  auto sample_points = ranges::views::iota(0, samples) |
+    ranges::views::transform([a, step](int i){return a + step * i;});
 
 
 

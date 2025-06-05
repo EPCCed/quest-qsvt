@@ -7,6 +7,7 @@
 #include "config/eigen.hpp"
 #include "dct.hpp"  // Include your DCT implementation
 
+#include <fmt/base.h>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -138,7 +139,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 	Eigen::VectorXd reconstructed = utils::transform::dct3(output);
 
 	// DCT of all zeros should be all zeros
-	std::ranges::for_each(reconstructed, [](auto elem) {
+	ranges::for_each(reconstructed, [](auto elem) {
 	  REQUIRE(elem == Catch::Approx(0.0).margin(1e-6));
 	});
   }
@@ -185,9 +186,9 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 
 	std::array<size_t, 12> vec_sizes{2, 3, 4, 5, 8, 9, 16, 17, 32, 33, 64, 65};
 
-	std::ranges::for_each(vec_sizes, [&dist](size_t vec_size) {
+	ranges::for_each(vec_sizes, [&dist](size_t vec_size) {
 	  std::vector<double> input(vec_size);
-	  std::ranges::generate(input, [&dist](){return dist(rng);});
+	  ranges::generate(input, [&dist](){return dist(rng);});
 	  auto input_vec = Eigen::Map<const Eigen::VectorXd>(input.data(), static_cast<Eigen::Index>(input.size()));
 	  Eigen::VectorXd const dct_result = utils::transform::dct2(input_vec);
 	  Eigen::VectorXd const reconstructed = utils::transform::dct3(dct_result);
@@ -205,9 +206,9 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 
     std::array<size_t, 12> vec_sizes{2, 3, 4, 5, 8, 9, 16, 17, 32, 33, 64, 65};
 
-    std::ranges::for_each(vec_sizes, [&dist](size_t vec_size) {
+    ranges::for_each(vec_sizes, [&dist](size_t vec_size) {
       std::vector<std::complex<double>> input(vec_size);
-      std::ranges::generate(input, [&dist]() -> std::complex<double> {return {dist(rng), dist(rng)};});
+      ranges::generate(input, [&dist]() -> std::complex<double> {return {dist(rng), dist(rng)};});
       auto const input_vec = Eigen::Map<const Eigen::VectorXcd>(input.data(), static_cast<Eigen::Index>(input.size()));
       Eigen::VectorXcd const dct_result = utils::transform::dct2(input_vec);
       Eigen::VectorXcd const reconstructed = utils::transform::dct3(dct_result);

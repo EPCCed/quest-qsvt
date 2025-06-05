@@ -10,6 +10,7 @@ configure_file(
 add_library(qsvt_config INTERFACE)
 add_library(quest_qsvt::qsvt_config ALIAS qsvt_config)
 target_link_libraries(qsvt_config INTERFACE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(qsvt_config INTERFACE fmt::fmt)
 
 if (BLAS_FOUND AND LAPACK_FOUND)
 	set(EIGEN_USE_BLAS ON)

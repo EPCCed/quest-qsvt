@@ -12,7 +12,8 @@
 #include <numbers>
 #include <numeric>
 #include <optional>
-#include <ranges>
+#include <range/v3/core.hpp>
+#include <range/v3/action/sort.hpp>
 #include <type_traits>
 #include <vector>
 #include <autodiff/common/eigen.hpp>
@@ -410,7 +411,7 @@ std::vector<double> find_extrema_derivative(PolyFunc&& poly,
   }
 
   // Remove duplicates
-  std::ranges::sort(candidates);
+  ranges::sort(candidates);
   candidates.erase(
 	  std::unique(candidates.begin(), candidates.end(),
 				  [](double a, double b) { return std::abs(a - b) < 1e-14; }),

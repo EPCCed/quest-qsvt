@@ -6,6 +6,8 @@
 #include <cmath>
 #include <complex>
 #include <Eigen/Eigen>
+#include <range/v3/core.hpp>
+#include <range/v3/algorithm/any_of.hpp>
 #include <optional>
 
 #include "base.hpp"
@@ -160,7 +162,7 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 
   // 2) Inspect the eigenvalues
   // If any eigenvalue is < -tol => definitely negative => not semidef
-  if (std::ranges::any_of(es.eigenvalues(),
+  if (ranges::any_of(es.eigenvalues(),
 						  [tol](auto x) { return x < -tol; })) {
 	spdlog::error("Matrix is not PSD, square root is ill defined");
 	return std::nullopt;

@@ -7,6 +7,7 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <Eigen/Dense>
+#include <fmt/base.h>
 #include <random>
 #include <print>
 
@@ -60,7 +61,7 @@ TEMPLATE_TEST_CASE_SIG(
 		(mat_h - (mat_sqrt * mat_sqrt.adjoint())).template lpNorm<Eigen::Infinity>();
 	REQUIRE(err == Catch::Approx(0).margin(TOL));
     if constexpr (VERBOSE) {
-      std::println("matrix sqrt (double) error: {}", err);
+      fmt::println("matrix sqrt (double) error: {}", err);
     }
   }
 
@@ -84,7 +85,7 @@ TEMPLATE_TEST_CASE_SIG(
         (mat_h - (mat_sqrt * mat_sqrt.adjoint())).template lpNorm<Eigen::Infinity>();
     REQUIRE(err == Catch::Approx(0).margin(TOL));
     if constexpr (VERBOSE) {
-      std::println("matrix sqrt (complex) error: {}", err);
+      fmt::println("matrix sqrt (complex) error: {}", err);
     }
 
   }

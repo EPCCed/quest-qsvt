@@ -8,7 +8,7 @@
 #include <unsupported/Eigen/FFT>
 
 #include "formatter.hpp"
-#include<print>
+#include <fmt/base.h>
 
 int main() {
   using vector_t = Eigen::Vector<std::complex<long double>, Eigen::Dynamic>;
@@ -21,9 +21,9 @@ int main() {
 
   vector_t rvec = fft.inv(ivec);
 
-  std::println("double -> {}bytes,\tlong double -> {}bytes", sizeof(double), sizeof(long double));
-  std::println("vec:\t{}", vec.transpose());
-  std::println("ivec:\t{}", ivec.transpose());
-  std::println("ovec:\t{}", rvec.transpose());
+  fmt::println("double -> {}bytes,\tlong double -> {}bytes", sizeof(double), sizeof(long double));
+  fmt::println("vec:\t{}", vec.transpose());
+  fmt::println("ivec:\t{}", ivec.transpose());
+  fmt::println("ovec:\t{}", rvec.transpose());
 
 }

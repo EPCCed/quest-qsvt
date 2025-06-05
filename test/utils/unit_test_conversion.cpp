@@ -9,6 +9,8 @@
 // Include Quest and Eigen
 #include "config/eigen.hpp"
 #include <Eigen/Dense>
+#include <fmt/base.h>
+
 
 #include "conversion.hpp"
 

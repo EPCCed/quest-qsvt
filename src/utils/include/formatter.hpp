@@ -3,13 +3,12 @@
 //
 #pragma once
 
-#pragma once
-
 #include "config/eigen.hpp"
 
 #include <complex>
 #include <Eigen/Core>
-#include <format>
+#include <fmt/format.h>
+#include <fmt/std.h>
 #include <concepts>
 
 // Formatter for std::complex
@@ -51,28 +50,28 @@ concept EigenExpression = std::derived_from<T, Eigen::EigenBase<T>>;
 
 // Formatter for Eigen expressions
 template <EigenExpression T>
-struct std::formatter<T> {
+struct fmt::formatter<T> {
     // Simple parse implementation
-    constexpr auto parse(std::format_parse_context& ctx) {
+    constexpr auto parse(fmt::format_parse_context& ctx) {
         return ctx.begin();
     }
 
     // Format implementation
-    auto format(const T& matrix, std::format_context& ctx) const {
+    auto format(const T& matrix, fmt::format_context& ctx) const {
         auto out = ctx.out();
 
         for (Eigen::Index r = 0; r < matrix.rows(); ++r) {
             if (r > 0) {
-                out = std::format_to(out, "\n");
+                out = fmt::format_to(out, "\n");
             }
 
             for (Eigen::Index c = 0; c < matrix.cols(); ++c) {
                 if (c > 0) {
-                    out = std::format_to(out, " ");
+                    out = fmt::format_to(out, " ");
                 }
 
                 // Use directly the formatting of the scalar type
-                out = std::format_to(out, "{}", matrix.derived()(r, c));
+                out = fmt::format_to(out, "{}", matrix.derived()(r, c));
             }
         }
 

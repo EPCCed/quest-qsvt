@@ -41,6 +41,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		QuEST::QuEST
 )
+target_link_libraries(quest_test PRIVATE fmt::fmt)
+target_link_libraries(quest_test PRIVATE range-v3::range-v3)
 target_link_libraries(quest_test PRIVATE spdlog::spdlog)
 target_link_libraries(quest_test PRIVATE Eigen3::Eigen)
 
@@ -53,8 +55,10 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_warnings
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
+		fmt::fmt
 		Eigen3::Eigen
 		spdlog::spdlog
+		range-v3::range-v3
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
 )

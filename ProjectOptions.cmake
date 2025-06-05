@@ -1,6 +1,7 @@
 include(cmake/SystemLink.cmake)
 include(CMakeDependentOption)
 include(CheckCXXCompilerFlag)
+include(cmake/CPM.cmake)
 
 macro(quest_qsvt_supports_sanitizers)
 	if (
@@ -60,19 +61,19 @@ macro(quest_qsvt_setup_options)
 		option(quest_qsvt_ENABLE_CACHE "Enable ccache" OFF)
 		option(quest_qsvt_ENABLE_DOCS "Enable documentation" OFF)
 	else ()
-		option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" ON)
+		option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
 		option(quest_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
 		option(quest_qsvt_ENABLE_USER_LINKER "Enable user-selected linker" OFF)
 		option(
 				quest_qsvt_ENABLE_SANITIZER_ADDRESS
 				"Enable address sanitizer"
-				${SUPPORTS_ASAN}
+				OFF #${SUPPORTS_ASAN}
 		)
 		option(quest_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
 		option(
 				quest_qsvt_ENABLE_SANITIZER_UNDEFINED
 				"Enable undefined sanitizer"
-				${SUPPORTS_UBSAN}
+				OFF #${SUPPORTS_UBSAN}
 		)
 		option(quest_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
 		option(quest_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)
@@ -81,7 +82,7 @@ macro(quest_qsvt_setup_options)
 		option(quest_qsvt_ENABLE_CPPCHECK "Enable cpp-check analysis" OFF)
 		option(quest_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
 		option(quest_qsvt_ENABLE_CACHE "Enable ccache" OFF)
-		option(quest_qsvt_ENABLE_DOCS "Enable documentation" ON)
+		option(quest_qsvt_ENABLE_DOCS "Enable documentation" OFF)
 	endif ()
 
 	if (NOT PROJECT_IS_TOP_LEVEL)
@@ -195,6 +196,23 @@ endmacro()
 macro(quest_qsvt_find_dependencies)
 	find_package(OpenMP REQUIRED)
 
+	# Archer2 Compatibility Dependencies
+	# {fmt}
+	CPMAddPackage(
+			URI "gh:fmtlib/fmt#11.2.0"
+			OPTIONS "FMT_SYSTEM_HEADERS ON"
+	)
+
+	# spdlog
+	set(SPDLOG_SYSTEM_INCLUDES ON)
+	CPMAddPackage(
+			URI "gh:gabime/spdlog#v1.15.3"
+			OPTIONS "SPDLOG_FMT_EXTERNAL ON"
+	)
+
+	# range-v3
+	CPMAddPackage("gh:ericniebler/range-v3#master")
+
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
 	find_package(Boost 1.80 REQUIRED)
@@ -208,7 +226,7 @@ macro(quest_qsvt_find_dependencies)
 	pkg_check_modules(matio REQUIRED IMPORTED_TARGET matio)
 
 	# BLAS/LAPACK
-	if (NOT APPLE)
+	if (OFF)
 		find_package(BLAS)
 		find_package(LAPACK)
 	endif ()

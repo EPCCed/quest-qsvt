@@ -6,8 +6,10 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_warnings
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
+		fmt::fmt
 		Eigen3::Eigen
 		spdlog::spdlog
+		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
 		quest_qsvt::qsp_tools

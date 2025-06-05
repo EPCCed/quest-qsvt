@@ -49,13 +49,13 @@ The project is organized into several components:
 
 ```bash
 # Configure the project (select appropriate preset for your platform)
-cmake --preset=unix-clang-debug
+cmake --preset=unix-gcc-debug
 
 # Build
-cmake --build out/build/unix-clang-debug
+cmake --build out/build/unix-gcc-debug
 
 # Run tests
-ctest --preset=test-unix-clang-debug
+ctest --preset=test-unix-gcc-debug
 ```
 
 ## Usage Examples

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <complex>
 #include <Eigen/Dense>
+#include <fmt/base.h>
 #include <numbers>
 #include <random>
 #include <print>

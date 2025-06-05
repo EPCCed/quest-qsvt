@@ -81,6 +81,9 @@ quest_qsvt_package_project(
 		quest_qsvt_warnings
 		autodiff
 		spdlog
+		range-v3
+		range-v3-concepts
+		range-v3-meta
 )
 
 set(CPACK_PACKAGE_FILE_NAME
