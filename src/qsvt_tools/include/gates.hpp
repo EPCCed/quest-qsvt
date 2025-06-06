@@ -28,15 +28,25 @@ enum class reflection_convention : std::uint8_t {
 namespace qsvt_tools::gates {
 
 /**
- * @brief Creates the matrix representation of a general single-qubit rotation gate R
+ * @brief Creates the matrix representation of a GQSVT-specific R-gate
  * 
- * The R gate performs a rotation around an axis in the XY-plane of the Bloch sphere:
- * R(θ,φ) = [cos(θ/2), -e^{-iφ}sin(θ/2); e^{iφ}sin(θ/2), cos(θ/2)]
+ * This is NOT a standard quantum computing R-gate. It uses a specialized
+ * parameterization designed for Generalized Quantum Singular Value Transformation
+ * (GQSVT) as described in Eq. C19 of the GQSVT paper.
  * 
- * @param theta Rotation angle θ in radians
- * @param phi Phase angle φ in radians
- * @param lambda
- * @return Eigen::Matrix2cd The 2x2 complex matrix representing the R gate
+ * Matrix form:
+ * R(θ,φ,λ) = [e^{i(φ+λ)}cos(θ),    e^{iφ}sin(θ)]
+ *            [e^{iλ}sin(θ),        -cos(θ)      ]
+ * 
+ * Key differences from standard gates:
+ * - Uses θ directly (not θ/2 as in standard rotations)
+ * - Includes three phase parameters for GQSVT flexibility
+ * - The λ parameter is typically only non-zero for the first gate in a GQSVT sequence
+ * 
+ * @param theta Rotation angle θ in radians (NOT θ/2)
+ * @param phi First phase angle φ in radians
+ * @param lambda Second phase angle λ in radians (default 0.0)
+ * @return Eigen::Matrix2cd The 2x2 complex matrix representing the GQSVT R-gate
  */
 auto qubit_r_gate_matrix(double theta, double phi, double lambda = 0.0) -> Eigen::Matrix2cd;
 
