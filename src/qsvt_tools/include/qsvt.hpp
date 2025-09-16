@@ -6,61 +6,68 @@
 
 #include "base.hpp"
 #include "circuit.hpp"
-#include "encoding.hpp"
+#include "encoding/block_encoding.hpp"
+#include "encoding/hermitianisation.hpp"
 #include "gates.hpp"
-#include "hermitianisation.hpp"
 #include "pauli_decomposer.hpp"
 
 /**
- * @brief Main namespace for Quantum Singular Value Transformation (QSVT) functionality
- * 
- * This namespace provides the top-level API functions for performing QSVT operations.
- * It integrates the lower-level components like block encodings, Hermitianisation,
- * circuits, and Pauli decompositions into a cohesive interface for quantum algorithms.
+ * @file qsvt.hpp
+ * @brief Top‑level helpers for building and applying GQSVT circuits.
+ *
+ * Wraps lower‑level components (block‑encoding, Hermitianisation, gates and
+ * circuits) into convenient functions to construct or directly apply a
+ * Generalised QSVT sequence from a matrix and a list of (θ, φ) angle pairs.
  */
 namespace qsvt_tools {
-    /**
-     * @brief Create a circuit implementing the Generalized Quantum Singular Value Transformation
-     *
-     * @param matrix The matrix to transform (will be block-encoded and hermitianized if needed)
-     * @param angles Vector of (theta, phi) angle pairs for GQSP
-     * @param lambda Optional lambda shift for the first angle (default: 0.0)
-     * @param hermiticity_tolerance Tolerance when checking if matrix is Hermitian (default: 1e-12)
-     * @return std::optional<circuit::Circuit> Circuit implementing GQSVT, or nullopt on failure
-     */
-    inline std::optional<circuit::Circuit> create_gqsvt_circuit(
-        const Eigen::MatrixXcd& matrix,
-        const std::vector<std::pair<double, double>>& angles,
-        double lambda = 0.0,
-        double hermiticity_tolerance = 1e-12) {
+/**
+ * @brief Build a GQSVT circuit from a matrix and angle pairs.
+ *
+ * Internally performs block‑encoding with power‑of‑two padding as needed,
+ * Hermitianisation, and then assembles the QSVT sequence matching the supplied
+ * angles. Returns nullopt if any validation or construction step fails.
+ *
+ * @param matrix   Matrix to transform (block‑encoded and hermitianised).
+ * @param angles   Vector of (θ, φ) angle pairs for GQSP.
+ * @param lambda   Optional λ shift applied to the first rotation.
+ * @param hermiticity_tolerance Tolerance for Hermitian checks (default 1e‑12).
+ * @return Circuit implementing GQSVT, or std::nullopt on failure.
+ */
+inline std::optional<circuit::Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0,
+		double hermiticity_tolerance = 1e-12) {
+	return circuit::create_gqsvt_circuit(matrix, angles, lambda,
+	                                     hermiticity_tolerance);
+}
 
-        return circuit::create_gqsvt_circuit(matrix, angles, lambda, hermiticity_tolerance);
-    }
+/**
+ * @brief Apply a GQSVT sequence to a QuEST register.
+ *
+ * Convenience wrapper around `create_gqsvt_circuit` that, on success, applies
+ * the constructed circuit to `qureg`.
+ *
+ * @param qureg    QuEST register to transform.
+ * @param matrix   Matrix to block‑encode and hermitianise as needed.
+ * @param angles   Vector of (θ, φ) angle pairs.
+ * @param lambda   Optional λ pre‑rotation on the first angle.
+ * @param hermiticity_tolerance Tolerance for Hermitian checks (default 1e‑12).
+ * @return true on success; false if circuit construction fails.
+ */
+inline bool apply_gqsvt(Qureg& qureg,
+                        Eigen::MatrixXcd const& matrix,
+                        std::vector<std::pair<double, double>> const& angles,
+                        double lambda = 0.0,
+                        double hermiticity_tolerance = 1e-12) {
+	auto circuit_opt =
+			create_gqsvt_circuit(matrix, angles, lambda, hermiticity_tolerance);
+	if (!circuit_opt) {
+		return false;
+	}
 
-    /**
-     * @brief Apply GQSVT directly to a quantum register
-     *
-     * @param qureg The quantum register to apply GQSVT to
-     * @param matrix The matrix to transform (will be block-encoded and hermitianized if needed)
-     * @param angles Vector of (theta, phi) angle pairs for GQSP
-     * @param lambda Optional lambda shift for the first angle (default: 0.0)
-     * @param hermiticity_tolerance Tolerance when checking if matrix is Hermitian (default: 1e-12)
-     * @return bool Success or failure
-     */
-    inline bool apply_gqsvt(
-        Qureg& qureg,
-        const Eigen::MatrixXcd& matrix,
-        const std::vector<std::pair<double, double>>& angles,
-        double lambda = 0.0,
-        double hermiticity_tolerance = 1e-12) {
+	circuit_opt->apply(qureg);
+	return true;
+}
 
-        auto circuit_opt = create_gqsvt_circuit(matrix, angles, lambda, hermiticity_tolerance);
-        if (!circuit_opt) {
-            return false;
-        }
-
-        circuit_opt->apply(qureg);
-        return true;
-    }
-
-} // namespace qsvt_tools
+}  // namespace qsvt_tools

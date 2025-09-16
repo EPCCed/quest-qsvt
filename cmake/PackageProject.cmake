@@ -150,6 +150,7 @@ function(quest_qsvt_package_project)
 			FILE_SET cxx_modules DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}" COMPONENT dev
 			FILE_SET generated_headers DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}" COMPONENT dev
 			FILE_SET headers DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}" COMPONENT dev
+			FILE_SET optim_header DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}/optim" COMPONENT dev
 	)
 
 	# install the usage file

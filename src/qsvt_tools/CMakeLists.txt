@@ -2,8 +2,7 @@ add_library(qsvt_tools)
 
 add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)
 target_link_libraries(qsvt_tools PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(qsvt_tools PRIVATE fmt::fmt)
-target_link_libraries(qsvt_tools PRIVATE spdlog::spdlog)
+target_link_libraries(qsvt_tools PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(qsvt_tools PRIVATE Eigen3::Eigen)
 target_link_libraries(qsvt_tools PRIVATE range-v3::range-v3)
 
@@ -22,8 +21,11 @@ target_sources(qsvt_tools
 		include/base.hpp
 		include/circuit.hpp
 		include/compatibility.hpp
-		include/encoding.hpp
-		include/hermitianisation.hpp
+		include/encoding/block_encoding.hpp
+		include/encoding/hermitianisation.hpp
+		include/sampling/channel.hpp
+		include/sampling/ensemble.hpp
+		include/sampling/stochastic.hpp
 		include/gates.hpp
 		include/pauli_decomposer.hpp
 )
@@ -41,4 +43,11 @@ if (OpenMP_FOUND)
 	target_link_libraries(qsvt_tools PRIVATE OpenMP::OpenMP_CXX)
 elseif (MPI_FOUND)
 	target_link_libraries(qsvt_tools PRIVATE MPI::MPI_CXX)
+endif ()
+
+if (BLAS_FOUND)
+	target_link_libraries(qsvt_tools PUBLIC BLAS::BLAS)
+endif ()
+if (LAPACK_FOUND)
+	target_link_libraries(qsvt_tools PUBLIC LAPACK::LAPACK)
 endif ()

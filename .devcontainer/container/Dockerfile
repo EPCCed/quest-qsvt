@@ -1,0 +1,25 @@
+FROM fedora:latest
+LABEL authors="Erich Essmann"
+
+RUN dnf update -y && \
+    dnf group install -y rpm-development-tools system-tools admin-tools c-development development-tools && \
+    dnf install -y git cmake ninja-build zsh llvm llvm-devel clang clang-devel spdlog-devel
+
+RUN groupadd clion && useradd -g clion -p clion clion
+
+RUN chsh -s /usr/bin/zsh clion
+
+RUN chown -R clion:clion /opt
+
+USER clion
+ENV VCPKG_ROOT=/opt/vcpkg
+
+RUN pushd /opt && \
+    git clone -b devel https://github.com/QuEST-Kit/QuEST.git && \
+    mkdir -p QuEST/build && \
+    pushd QuEST/build && \
+    cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/ .. && \
+    ninja install && \
+    popd && \
+    rm -rf QuEST && \
+    git clone https://github.com/microsoft/vcpkg.git

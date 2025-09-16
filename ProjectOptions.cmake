@@ -191,31 +191,46 @@ macro(quest_qsvt_local_options)
 		include(cmake/Doxygen.cmake)
 		quest_qsvt_enable_doxygen("awesome")
 	endif ()
+
+	include(CheckCXXSymbolExists)
+	if(cxx_std_20 IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+		set(header version)
+	else()
+		set(header ciso646)
+	endif()
+
+	check_cxx_symbol_exists(_LIBCPP_VERSION ${header} LIBCPP)
+	if(LIBCPP)
+		if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+			target_compile_definitions(quest_qsvt_options INTERFACE _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
+		endif ()
+	endif()
+
 endmacro()
 
 macro(quest_qsvt_find_dependencies)
-	find_package(OpenMP REQUIRED)
+	include(CMakePrintHelpers)
+	set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH};${CMAKE_SOURCE_DIR}/extern/autodiff/lib/cmake/autodiff)
 
-	# Archer2 Compatibility Dependencies
+	cmake_print_variables(CMAKE_PREFIX_PATH)
+
+	find_package(OpenMP)
+
+	# autodiff
+	find_package(autodiff CONFIG REQUIRED)
+
 	# {fmt}
-	CPMAddPackage(
-			URI "gh:fmtlib/fmt#11.2.0"
-			OPTIONS "FMT_SYSTEM_HEADERS ON"
-	)
+	find_package(fmt CONFIG REQUIRED)
 
 	# spdlog
-	set(SPDLOG_SYSTEM_INCLUDES ON)
-	CPMAddPackage(
-			URI "gh:gabime/spdlog#v1.15.3"
-			OPTIONS "SPDLOG_FMT_EXTERNAL ON"
-	)
+	find_package(spdlog CONFIG REQUIRED)
 
 	# range-v3
-	CPMAddPackage("gh:ericniebler/range-v3#master")
+	find_package(range-v3 CONFIG REQUIRED)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
-	find_package(Boost 1.80 REQUIRED)
+	find_package(Boost REQUIRED COMPONENTS headers)
 
 	# Quest
 	find_package(QuEST REQUIRED)
@@ -226,7 +241,7 @@ macro(quest_qsvt_find_dependencies)
 	pkg_check_modules(matio REQUIRED IMPORTED_TARGET matio)
 
 	# BLAS/LAPACK
-	if (OFF)
+	if(OFF)
 		find_package(BLAS)
 		find_package(LAPACK)
 	endif ()

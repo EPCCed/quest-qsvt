@@ -1,0 +1,31 @@
+add_library(qsp_solver)
+
+target_link_libraries(qsp_solver PRIVATE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(qsp_solver PRIVATE spdlog::spdlog_header_only)
+target_link_libraries(qsp_solver PRIVATE Eigen3::Eigen)
+target_link_libraries(qsp_solver PRIVATE range-v3::range-v3)
+target_link_libraries(qsp_solver PRIVATE autodiff::autodiff)
+target_link_libraries(qsp_solver PRIVATE Boost::boost)
+target_link_libraries(qsp_solver PRIVATE qsp_utils)
+
+target_link_libraries(qsp_solver PRIVATE utilities)
+target_link_libraries(qsp_solver PRIVATE qsvt_config)
+
+
+target_sources(qsp_solver
+		PUBLIC
+		FILE_SET headers TYPE HEADERS
+		BASE_DIRS include
+		FILES
+		include/qsp_solver.hpp
+)
+target_sources(qsp_solver
+		PRIVATE
+		src/qsp_solver.cpp
+)
+
+if (OpenMP_FOUND)
+	target_link_libraries(qsp_solver PRIVATE OpenMP::OpenMP_CXX)
+elseif (MPI_FOUND)
+	target_link_libraries(qsp_solver PRIVATE MPI::MPI_CXX)
+endif ()

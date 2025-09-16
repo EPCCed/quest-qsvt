@@ -6,15 +6,17 @@ Checks: "*,
         -fuchsia-*,
         -google-*,
         -llvm*,
-        -modernize-use-trailing-return-type,
+        -clang-analyzer-osx.cocoa*,
+        -clang-analyzer-osx.coreFoundation.*,
         -zircon-*,
         -readability-else-after-return,
         -readability-static-accessed-through-instance,
         -readability-avoid-const-params-in-decls,
         -cppcoreguidelines-non-private-member-variables-in-classes,
         -misc-non-private-member-variables-in-classes,
-        -misc-include-cleaner,
         -misc-use-internal-linkage,
+        -misc-include-cleaner,
+        -portability-avoid-pragma-once
 "
 WarningsAsErrors: ''
 HeaderFilterRegex: ''
@@ -22,9 +24,9 @@ FormatStyle:     none
 
 CheckOptions:
   - key: readability-identifier-length.IgnoredVariableNames
-    value: 'x|y|z|i|j|k'
+    value: 'x|y|z|i|j|k|a|b|c|d|e|m|n|s|p|q|X|Y|Z|I|J|K|A|B|C|M|N|P|Q'
   - key: readability-identifier-length.IgnoredParameterNames
-    value: 'x|y|z|i|j|k'
+    value: 'x|y|z|i|j|k|a|b|c|d|e|m|n|s|p|q|X|Y|Z|I|J|K|A|B|C|M|N|P|Q'
 
 
 

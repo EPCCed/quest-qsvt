@@ -1,8 +1,8 @@
 //
 // Created by Erich Essmann on 31/03/2025.
 //
-#include "qsvt.hpp"
 #include "compatibility.hpp"
+#include "qsvt.hpp"
 
 #include <cmath>
 #include <numbers>
@@ -12,44 +12,42 @@
 namespace qsvt_tools {
 
 std::vector<std::pair<double, double>> convert_qsvt_to_gqsvt_angles(
-    const std::vector<double>& qsvt_phases) {
+		std::vector<double> const& qsvt_phases) {
+	std::vector<std::pair<double, double>> gqsvt_angles;
+	gqsvt_angles.reserve(qsvt_phases.size());
 
-  std::vector<std::pair<double, double>> gqsvt_angles;
-  gqsvt_angles.reserve(qsvt_phases.size());
+	for (auto phase : qsvt_phases) {
+		// In QSVT, angles are used in Z-X-Z rotations where the amplitude is fixed
+		// at π/2 For GQSVT, we use (θ, φ) pairs in the R-gate which is equivalent
+		// when θ=π/2
+		gqsvt_angles.emplace_back(std::numbers::pi / 2.0, phase);
+	}
 
-  for (auto phase : qsvt_phases) {
-    // In QSVT, angles are used in Z-X-Z rotations where the amplitude is fixed at π/2
-    // For GQSVT, we use (θ, φ) pairs in the R-gate which is equivalent when θ=π/2
-    gqsvt_angles.emplace_back(std::numbers::pi/2.0, phase);
-  }
-
-  return gqsvt_angles;
+	return gqsvt_angles;
 }
 
-bool apply_qsvt(
-    Qureg& qureg,
-    const Eigen::MatrixXcd& matrix,
-    const std::vector<double>& qsvt_phases,
-    double lambda) {
+bool apply_qsvt(Qureg& qureg,
+                Eigen::MatrixXcd const& matrix,
+                std::vector<double> const& qsvt_phases,
+                double lambda) {
+	// Convert QSVT phases to GQSVT angle pairs
+	auto gqsvt_angles = convert_qsvt_to_gqsvt_angles(qsvt_phases);
 
-  // Convert QSVT phases to GQSVT angle pairs
-  auto gqsvt_angles = convert_qsvt_to_gqsvt_angles(qsvt_phases);
-
-  // Use our existing GQSVT implementation
-  return apply_gqsvt(qureg, matrix, gqsvt_angles, lambda);
+	// Use our existing GQSVT implementation
+	return apply_gqsvt(qureg, matrix, gqsvt_angles, lambda);
 }
 
 std::optional<circuit::Circuit> create_qsvt_circuit(
-    const Eigen::MatrixXcd& matrix,
-    const std::vector<double>& qsvt_phases,
-    double lambda,
-    double hermiticity_tolerance) {
+		Eigen::MatrixXcd const& matrix,
+		std::vector<double> const& qsvt_phases,
+		double lambda,
+		double hermiticity_tolerance) {
+	// Convert QSVT phases to GQSVT angle pairs
+	auto gqsvt_angles = convert_qsvt_to_gqsvt_angles(qsvt_phases);
 
-  // Convert QSVT phases to GQSVT angle pairs
-  auto gqsvt_angles = convert_qsvt_to_gqsvt_angles(qsvt_phases);
-
-  // Use our existing GQSVT circuit creation function
-  return create_gqsvt_circuit(matrix, gqsvt_angles, lambda, hermiticity_tolerance);
+	// Use our existing GQSVT circuit creation function
+	return create_gqsvt_circuit(matrix, gqsvt_angles, lambda,
+	                            hermiticity_tolerance);
 }
 
-} // namespace qsvt_tools
+}  // namespace qsvt_tools

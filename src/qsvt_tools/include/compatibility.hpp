@@ -2,64 +2,75 @@
 // Created by Erich Essmann on 31/03/2025.
 //
 #pragma once
+#include "circuit.hpp"
 #include "config/eigen.hpp"
 
-#include "circuit.hpp"
-
+#include <quest.h>
 #include <Eigen/Eigen>
 #include <optional>
 #include <utility>
 #include <vector>
-#include <quest.h>
 
 namespace qsvt_tools {
 
 /**
- * @brief Converts QSVT phases from QSPPACK to angle pairs for GQSVT
+ * @file compatibility.hpp
+ * @brief Interop helpers bridging QSPPACK-style QSVT phases and GQSVT circuits.
  *
- * QSVT uses phase rotations with fixed amplitude, which can be represented
- * as (θ=π/2, φ) angle pairs in the GQSVT R-gate representation.
+ * QSPPACK expresses QSVT sequences as a list of phase angles applied with a
+ * fixed rotation amplitude. In this project, GQSVT uses an `R(θ, φ, λ)`-style
+ * parameterisation. These helpers convert the former into (θ, φ) angle pairs,
+ * and provide convenience wrappers to build circuits and directly apply QSVT
+ * using those inputs.
+ */
+
+/**
+ * @brief Convert QSPPACK QSVT phase list to GQSVT (θ, φ) angle pairs.
  *
- * @param qsvt_phases Vector of phase angles from QSPPACK
- * @return std::vector<std::pair<double, double>> Vector of (θ, φ) angle pairs for GQSVT
+ * Maps each QSP phase φ_k to a GQSVT rotation R(θ=π/2, φ=φ_k). The returned
+ * vector preserves order and can be fed directly to GQSVT builders.
+ *
+ * @param qsvt_phases  Sequence of QSPPACK phases φ_k.
+ * @return Vector of angle pairs (θ_k, φ_k) with θ_k = π/2 for all k.
  */
 std::vector<std::pair<double, double>> convert_qsvt_to_gqsvt_angles(
-    const std::vector<double>& qsvt_phases);
+		std::vector<double> const& qsvt_phases);
 
 /**
- * @brief Apply QSVT directly to a quantum register using QSPPACK phases
+ * @brief Apply a QSVT sequence to a QuEST register using QSPPACK phases.
  *
- * This is a convenience wrapper that internally converts the phases to GQSVT format
- * and uses the existing GQSVT implementation.
+ * Converts the phase list to GQSVT angle pairs, constructs the necessary
+ * block-encoding (with padding) and Hermitianisation, builds the circuit, and
+ * applies it to `qureg`.
  *
- * @param qureg The quantum register to apply QSVT to
- * @param matrix The matrix to transform (will be block-encoded and hermitianized if needed)
- * @param qsvt_phases Vector of phase angles from QSPPACK
- * @param lambda Optional lambda shift for the first angle (default: 0.0)
- * @return bool Success or failure
+ * @param qureg        QuEST quantum register to transform in place.
+ * @param matrix       Input matrix to transform (block-encoded as needed).
+ * @param qsvt_phases  QSPPACK phase angles.
+ * @param lambda       Optional λ pre-rotation shift on the first angle.
+ * @return true on success; false if circuit construction or validation fails.
  */
-bool apply_qsvt(
-    Qureg& qureg,
-    const Eigen::MatrixXcd& matrix,
-    const std::vector<double>& qsvt_phases,
-    double lambda = 0.0);
+bool apply_qsvt(Qureg& qureg,
+                Eigen::MatrixXcd const& matrix,
+                std::vector<double> const& qsvt_phases,
+                double lambda = 0.0);
 
 /**
- * @brief Create a circuit implementing QSVT using QSPPACK phases
+ * @brief Build a QSVT circuit from a matrix and QSPPACK-style phase list.
  *
- * This is a convenience wrapper that internally converts the phases to GQSVT format
- * and uses the existing GQSVT implementation.
+ * Internally converts phases to GQSVT angle pairs and delegates to the GQSVT
+ * circuit builder (which performs block-encoding and Hermitianisation).
  *
- * @param matrix The matrix to transform (will be block-encoded and hermitianized if needed)
- * @param qsvt_phases Vector of phase angles from QSPPACK
- * @param lambda Optional lambda shift for the first angle (default: 0.0)
- * @param hermiticity_tolerance Tolerance when checking if matrix is Hermitian (default: 1e-12)
- * @return std::optional<circuit::Circuit> Circuit implementing QSVT, or nullopt on failure
+ * @param matrix   Input matrix to block-encode; dimensions are padded to
+ *                 powers of two if required.
+ * @param qsvt_phases Vector of QSPPACK phase angles.
+ * @param lambda   Optional λ pre-rotation shift on the first angle.
+ * @param hermiticity_tolerance Tolerance for Hermitian checks in the build.
+ * @return Circuit on success, or std::nullopt on failure.
  */
 std::optional<circuit::Circuit> create_qsvt_circuit(
-    const Eigen::MatrixXcd& matrix,
-    const std::vector<double>& qsvt_phases,
-    double lambda = 0.0,
-    double hermiticity_tolerance = 1e-12);
+		Eigen::MatrixXcd const& matrix,
+		std::vector<double> const& qsvt_phases,
+		double lambda = 0.0,
+		double hermiticity_tolerance = 1e-12);
 
-} // namespace qsvt_tools
+}  // namespace qsvt_tools

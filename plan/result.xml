@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Catch2TestRun name="unit_tests_nlft" rng-seed="1430864019" xml-format-version="3" catch2-version="3.10.0" filters="[bench]">
+  <TestCase name="Benchmark: Inverse Transformation" tags="[!benchmark][.][bench][nlft]" filename="/home/erich/Development/quest-qsvt/test/qsp_tools/unit_tests_nlft.cpp" line="277">
+    <BenchmarkResults name="Order: 5" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="3.7124e+06">
+      <!-- All values in nano seconds -->
+      <mean value="38404.9" lowerBound="37895.2" upperBound="39411.4" ci="0.95"/>
+      <standardDeviation value="3504.69" lowerBound="2160.24" upperBound="5927.29" ci="0.95"/>
+      <outliers variance="0.758876" lowMild="0" lowSevere="0" highMild="1" highSevere="7"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 10" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="8.6197e+06">
+      <!-- All values in nano seconds -->
+      <mean value="86801" lowerBound="85500.4" upperBound="89428.5" ci="0.95"/>
+      <standardDeviation value="9056.84" lowerBound="5076.72" upperBound="14870.1" ci="0.95"/>
+      <outliers variance="0.81035" lowMild="0" lowSevere="0" highMild="5" highSevere="10"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 20" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="1.77847e+07">
+      <!-- All values in nano seconds -->
+      <mean value="185984" lowerBound="183348" upperBound="192941" ci="0.95"/>
+      <standardDeviation value="20264" lowerBound="9425.05" upperBound="42007.8" ci="0.95"/>
+      <outliers variance="0.820933" lowMild="6" lowSevere="0" highMild="3" highSevere="17"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 50" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="5.22213e+07">
+      <!-- All values in nano seconds -->
+      <mean value="525335" lowerBound="520329" upperBound="536288" ci="0.95"/>
+      <standardDeviation value="35931.8" lowerBound="16060.4" upperBound="62233.2" ci="0.95"/>
+      <outliers variance="0.635889" lowMild="0" lowSevere="0" highMild="5" highSevere="3"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 100" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="1.10163e+08">
+      <!-- All values in nano seconds -->
+      <mean value="1.09903e+06" lowerBound="1.09022e+06" upperBound="1.12418e+06" ci="0.95"/>
+      <standardDeviation value="69734.5" lowerBound="29986" upperBound="150553" ci="0.95"/>
+      <outliers variance="0.605081" lowMild="0" lowSevere="0" highMild="3" highSevere="3"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 200" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="2.23315e+08">
+      <!-- All values in nano seconds -->
+      <mean value="2.29855e+06" lowerBound="2.266e+06" upperBound="2.36667e+06" ci="0.95"/>
+      <standardDeviation value="230128" lowerBound="132173" upperBound="367389" ci="0.95"/>
+      <outliers variance="0.790024" lowMild="0" lowSevere="0" highMild="2" highSevere="6"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 500" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="5.54051e+08">
+      <!-- All values in nano seconds -->
+      <mean value="5.71575e+06" lowerBound="5.66038e+06" upperBound="5.82249e+06" ci="0.95"/>
+      <standardDeviation value="379332" lowerBound="229679" upperBound="590241" ci="0.95"/>
+      <outliers variance="0.625469" lowMild="0" lowSevere="0" highMild="7" highSevere="4"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 1000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="1.14822e+09">
+      <!-- All values in nano seconds -->
+      <mean value="1.15647e+07" lowerBound="1.1489e+07" upperBound="1.17169e+07" ci="0.95"/>
+      <standardDeviation value="525165" lowerBound="274180" upperBound="866254" ci="0.95"/>
+      <outliers variance="0.434656" lowMild="0" lowSevere="0" highMild="2" highSevere="4"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 2000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="2.33107e+09">
+      <!-- All values in nano seconds -->
+      <mean value="2.36165e+07" lowerBound="2.34943e+07" upperBound="2.38489e+07" ci="0.95"/>
+      <standardDeviation value="833019" lowerBound="516656" upperBound="1.44103e+06" ci="0.95"/>
+      <outliers variance="0.316324" lowMild="0" lowSevere="0" highMild="1" highSevere="4"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 5000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="6.04179e+09">
+      <!-- All values in nano seconds -->
+      <mean value="6.12405e+07" lowerBound="6.10579e+07" upperBound="6.14629e+07" ci="0.95"/>
+      <standardDeviation value="1.02828e+06" lowerBound="858609" upperBound="1.39869e+06" ci="0.95"/>
+      <outliers variance="0.0944579" lowMild="0" lowSevere="0" highMild="3" highSevere="1"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 10000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="1.23755e+10">
+      <!-- All values in nano seconds -->
+      <mean value="1.25014e+08" lowerBound="1.24758e+08" upperBound="1.25305e+08" ci="0.95"/>
+      <standardDeviation value="1.40236e+06" lowerBound="1.21409e+06" upperBound="1.67566e+06" ci="0.95"/>
+      <outliers variance="0.0099" lowMild="0" lowSevere="0" highMild="3" highSevere="0"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 20000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="2.56317e+10">
+      <!-- All values in nano seconds -->
+      <mean value="2.59189e+08" lowerBound="2.58542e+08" upperBound="2.60347e+08" ci="0.95"/>
+      <standardDeviation value="4.29864e+06" lowerBound="2.53453e+06" upperBound="6.9749e+06" ci="0.95"/>
+      <outliers variance="0.0943194" lowMild="0" lowSevere="0" highMild="2" highSevere="2"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 50000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="7.37587e+10">
+      <!-- All values in nano seconds -->
+      <mean value="7.34336e+08" lowerBound="7.3351e+08" upperBound="7.35336e+08" ci="0.95"/>
+      <standardDeviation value="4.61097e+06" lowerBound="3.73476e+06" upperBound="5.91953e+06" ci="0.95"/>
+      <outliers variance="0.0099" lowMild="1" lowSevere="0" highMild="3" highSevere="2"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 100000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="1.55928e+11">
+      <!-- All values in nano seconds -->
+      <mean value="1.55644e+09" lowerBound="1.55364e+09" upperBound="1.55906e+09" ci="0.95"/>
+      <standardDeviation value="1.3787e+07" lowerBound="1.13683e+07" upperBound="1.74085e+07" ci="0.95"/>
+      <outliers variance="0.0099" lowMild="4" lowSevere="1" highMild="3" highSevere="1"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 200000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="3.27394e+11">
+      <!-- All values in nano seconds -->
+      <mean value="3.2681e+09" lowerBound="3.26341e+09" upperBound="3.27306e+09" ci="0.95"/>
+      <standardDeviation value="2.46232e+07" lowerBound="2.18512e+07" upperBound="2.82078e+07" ci="0.95"/>
+      <outliers variance="0.0099" lowMild="0" lowSevere="0" highMild="0" highSevere="0"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 500000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="8.1101e+11">
+      <!-- All values in nano seconds -->
+      <mean value="8.10446e+09" lowerBound="8.09087e+09" upperBound="8.1253e+09" ci="0.95"/>
+      <standardDeviation value="8.47679e+07" lowerBound="6.07247e+07" upperBound="1.43795e+08" ci="0.95"/>
+      <outliers variance="0.0099" lowMild="0" lowSevere="0" highMild="1" highSevere="1"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="Order: 1000000" samples="100" resamples="100000" iterations="1" clockResolution="17.7857" estimatedDuration="1.76891e+12">
+      <!-- All values in nano seconds -->
+      <mean value="1.75312e+10" lowerBound="1.74856e+10" upperBound="1.75829e+10" ci="0.95"/>
+      <standardDeviation value="2.46493e+08" lowerBound="2.075e+08" upperBound="3.05369e+08" ci="0.95"/>
+      <outliers variance="0.0661272" lowMild="0" lowSevere="0" highMild="4" highSevere="0"/>
+    </BenchmarkResults>
+    <OverallResult success="true" skips="0"/>
+  </TestCase>
+  <OverallResults successes="1784" failures="0" expectedFailures="0" skips="0"/>
+  <OverallResultsCases successes="1" failures="0" expectedFailures="0" skips="0"/>
+</Catch2TestRun>

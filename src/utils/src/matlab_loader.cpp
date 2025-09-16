@@ -13,62 +13,62 @@ namespace utils {
  */
 class MatlabFile {
  public:
-  /**
-   * @brief Constructor that opens a MATLAB file
-   *
-   * @param filename Path to the MATLAB file to open
-   */
-  explicit MatlabFile(std::string_view filename)
-	  : file_{Mat_Open(filename.data(), MAT_ACC_RDONLY)} {}
+	/**
+	 * @brief Constructor that opens a MATLAB file
+	 *
+	 * @param filename Path to the MATLAB file to open
+	 */
+	explicit MatlabFile(std::string_view filename)
+			: file_{Mat_Open(filename.data(), MAT_ACC_RDONLY)} {}
 
-  /**
-   * @brief Destructor that closes the file if open
-   */
-  ~MatlabFile() {
-	if (file_) {
-	  Mat_Close(file_);
+	/**
+	 * @brief Destructor that closes the file if open
+	 */
+	~MatlabFile() {
+		if (file_) {
+			Mat_Close(file_);
+		}
 	}
-  }
 
-  // Disable copy operations
-  MatlabFile(MatlabFile const&) = delete;
-  MatlabFile& operator=(MatlabFile const&) = delete;
+	// Disable copy operations
+	MatlabFile(MatlabFile const&) = delete;
+	MatlabFile& operator=(MatlabFile const&) = delete;
 
-  // Allow move operations
-  MatlabFile(MatlabFile&& other) noexcept : file_{other.file_} {
-	other.file_ = nullptr;
-  }
-
-  MatlabFile& operator=(MatlabFile&& other) noexcept {
-	if (this != &other) {
-	  if (file_) {
-		Mat_Close(file_);
-	  }
-	  file_ = other.file_;
-	  other.file_ = nullptr;
+	// Allow move operations
+	MatlabFile(MatlabFile&& other) noexcept : file_{other.file_} {
+		other.file_ = nullptr;
 	}
-	return *this;
-  }
 
-  /**
-   * @brief Check if file is open
-   *
-   * @return true if file is open
-   * @return false if file is not open
-   */
-  [[nodiscard]] explicit operator bool() const noexcept {
-	return file_ != nullptr;
-  }
+	MatlabFile& operator=(MatlabFile&& other) noexcept {
+		if (this != &other) {
+			if (file_) {
+				Mat_Close(file_);
+			}
+			file_ = other.file_;
+			other.file_ = nullptr;
+		}
+		return *this;
+	}
 
-  /**
-   * @brief Get the raw MATLAB file handle
-   *
-   * @return mat_t* The file handle
-   */
-  [[nodiscard]] auto get() const noexcept -> mat_t* { return file_; }
+	/**
+	 * @brief Check if file is open
+	 *
+	 * @return true if file is open
+	 * @return false if file is not open
+	 */
+	[[nodiscard]] explicit operator bool() const noexcept {
+		return file_ != nullptr;
+	}
+
+	/**
+	 * @brief Get the raw MATLAB file handle
+	 *
+	 * @return mat_t* The file handle
+	 */
+	[[nodiscard]] auto get() const noexcept -> mat_t* { return file_; }
 
  private:
-  mat_t* file_;
+	mat_t* file_;
 };
 
 /**
@@ -76,83 +76,83 @@ class MatlabFile {
  */
 class MatlabVar {
  public:
-  /**
-   * @brief Constructor that reads a variable from a file
-   *
-   * @param file The MATLAB file to read from
-   * @param name The name of the variable to read
-   */
-  MatlabVar(MatlabFile const& file, char const* name)
-	  : var_{Mat_VarRead(file.get(), name)} {}
+	/**
+	 * @brief Constructor that reads a variable from a file
+	 *
+	 * @param file The MATLAB file to read from
+	 * @param name The name of the variable to read
+	 */
+	MatlabVar(MatlabFile const& file, char const* name)
+			: var_{Mat_VarRead(file.get(), name)} {}
 
-  /**
-   * @brief Destructor that frees the variable if allocated
-   */
-  ~MatlabVar() {
-	if (var_) {
-	  Mat_VarFree(var_);
+	/**
+	 * @brief Destructor that frees the variable if allocated
+	 */
+	~MatlabVar() {
+		if (var_) {
+			Mat_VarFree(var_);
+		}
 	}
-  }
 
-  // Disable copy operations
-  MatlabVar(MatlabVar const&) = delete;
-  MatlabVar& operator=(MatlabVar const&) = delete;
+	// Disable copy operations
+	MatlabVar(MatlabVar const&) = delete;
+	MatlabVar& operator=(MatlabVar const&) = delete;
 
-  // Allow move operations
-  MatlabVar(MatlabVar&& other) noexcept : var_{other.var_} {
-	other.var_ = nullptr;
-  }
-
-  MatlabVar& operator=(MatlabVar&& other) noexcept {
-	if (this != &other) {
-	  if (var_) {
-		Mat_VarFree(var_);
-	  }
-	  var_ = other.var_;
-	  other.var_ = nullptr;
+	// Allow move operations
+	MatlabVar(MatlabVar&& other) noexcept : var_{other.var_} {
+		other.var_ = nullptr;
 	}
-	return *this;
-  }
 
-  /**
-   * @brief Check if variable was successfully read
-   *
-   * @return true if variable is valid
-   * @return false if variable is invalid
-   */
-  [[nodiscard]] explicit operator bool() const noexcept {
-	return var_ != nullptr;
-  }
+	MatlabVar& operator=(MatlabVar&& other) noexcept {
+		if (this != &other) {
+			if (var_) {
+				Mat_VarFree(var_);
+			}
+			var_ = other.var_;
+			other.var_ = nullptr;
+		}
+		return *this;
+	}
 
-  /**
-   * @brief Get the raw MATLAB variable handle
-   *
-   * @return matvar_t* The variable handle
-   */
-  [[nodiscard]] auto get() const noexcept -> matvar_t* { return var_; }
+	/**
+	 * @brief Check if variable was successfully read
+	 *
+	 * @return true if variable is valid
+	 * @return false if variable is invalid
+	 */
+	[[nodiscard]] explicit operator bool() const noexcept {
+		return var_ != nullptr;
+	}
+
+	/**
+	 * @brief Get the raw MATLAB variable handle
+	 *
+	 * @return matvar_t* The variable handle
+	 */
+	[[nodiscard]] auto get() const noexcept -> matvar_t* { return var_; }
 
  private:
-  matvar_t* var_;
+	matvar_t* var_;
 };
 
 auto get_matlab_error_message(MatlabLoadError error, std::string_view filename)
-	-> std::string {
-  switch (error) {
-	case MatlabLoadError::FileOpenError:
-	  return std::format("Cannot open input file {}", filename);
-	case MatlabLoadError::MissingCoefficients:
-	  return std::format("Cannot read coefficients from input file {}",
-						 filename);
-	case MatlabLoadError::InvalidCoefficientFormat:
-	  return std::format("Coefficient data has incorrect format in {}",
-						 filename);
-	case MatlabLoadError::MissingMatrix:
-	  return std::format("Cannot read matrix from input file {}", filename);
-	case MatlabLoadError::InvalidMatrixFormat:
-	  return std::format("Matrix data has incorrect format in {}", filename);
-	default:
-	  return std::format("Unknown error loading file {}", filename);
-  }
+		-> std::string {
+	switch (error) {
+		case MatlabLoadError::FileOpenError:
+			return std::format("Cannot open input file {}", filename);
+		case MatlabLoadError::MissingCoefficients:
+			return std::format("Cannot read coefficients from input file {}",
+			                   filename);
+		case MatlabLoadError::InvalidCoefficientFormat:
+			return std::format("Coefficient data has incorrect format in {}",
+			                   filename);
+		case MatlabLoadError::MissingMatrix:
+			return std::format("Cannot read matrix from input file {}", filename);
+		case MatlabLoadError::InvalidMatrixFormat:
+			return std::format("Matrix data has incorrect format in {}", filename);
+		default:
+			return std::format("Unknown error loading file {}", filename);
+	}
 }
 
 /**
@@ -162,19 +162,19 @@ auto get_matlab_error_message(MatlabLoadError error, std::string_view filename)
  * @return std::vector<std::pair<double, double>> Vector of angle pairs
  */
 [[nodiscard]] auto extract_angle_pairs(MatlabVar const& coef)
-	-> std::vector<std::pair<double, double>> {
-  double const* coef_ptr = static_cast<double*>(coef.get()->data);
-  size_t const num_elements = coef.get()->dims[0];
+		-> std::vector<std::pair<double, double>> {
+	double const* coef_ptr = static_cast<double*>(coef.get()->data);
+	size_t const num_elements = coef.get()->dims[0];
 
-  std::vector<std::pair<double, double>> angles;
-  angles.reserve(num_elements / 2);
+	std::vector<std::pair<double, double>> angles;
+	angles.reserve(num_elements / 2);
 
-  // Group elements into pairs using ranges
-  for (size_t i = 0; i < (num_elements - 1); i += 2) {
-	angles.emplace_back(coef_ptr[i], coef_ptr[i + 1]);
-  }
+	// Group elements into pairs using ranges
+	for (size_t i = 0; i < (num_elements - 1); i += 2) {
+		angles.emplace_back(coef_ptr[i], coef_ptr[i + 1]);
+	}
 
-  return angles;
+	return angles;
 }
 
 /**
@@ -184,25 +184,25 @@ auto get_matlab_error_message(MatlabLoadError error, std::string_view filename)
  * @return Eigen::MatrixXcd The extracted complex matrix
  */
 [[nodiscard]] auto extract_complex_matrix(MatlabVar const& matrix)
-	-> Eigen::MatrixXcd {
-  auto const* matrix_var = matrix.get();
-  auto const* matsplit = static_cast<mat_complex_split_t*>(matrix_var->data);
-  double const* realptr = static_cast<double*>(matsplit->Re);
-  double const* imagptr = static_cast<double*>(matsplit->Im);
+		-> Eigen::MatrixXcd {
+	auto const* matrix_var = matrix.get();
+	auto const* matsplit = static_cast<mat_complex_split_t*>(matrix_var->data);
+	double const* realptr = static_cast<double*>(matsplit->Re);
+	double const* imagptr = static_cast<double*>(matsplit->Im);
 
-  auto const rows = static_cast<Eigen::Index>(matrix_var->dims[0]);
-  auto const cols = static_cast<Eigen::Index>(matrix_var->dims[1]);
+	auto const rows = static_cast<Eigen::Index>(matrix_var->dims[0]);
+	auto const cols = static_cast<Eigen::Index>(matrix_var->dims[1]);
 
-  Eigen::MatrixXcd result(rows, cols);
+	Eigen::MatrixXcd result(rows, cols);
 
-  for (Eigen::Index i = 0; i < rows; i++) {
-	for (Eigen::Index j = 0; j < cols; j++) {
-	  auto const idx = static_cast<size_t>((j * rows) + i);
-	  result(i, j) = std::complex<double>(realptr[idx], imagptr[idx]);
+	for (Eigen::Index i = 0; i < rows; i++) {
+		for (Eigen::Index j = 0; j < cols; j++) {
+			auto const idx = static_cast<size_t>((j * rows) + i);
+			result(i, j) = std::complex<double>(realptr[idx], imagptr[idx]);
+		}
 	}
-  }
 
-  return result;
+	return result;
 }
 
 /**
@@ -213,10 +213,10 @@ auto get_matlab_error_message(MatlabLoadError error, std::string_view filename)
  * @return false if invalid
  */
 [[nodiscard]] auto is_valid_coefficient_format(MatlabVar const& coef) -> bool {
-  auto const* var = coef.get();
-  return (var->data_type == MAT_T_DOUBLE) &&
-		 (var->class_type == MAT_C_DOUBLE) && (var->rank <= 2) &&
-		 ((var->rank != 2) || (var->dims[1] == 1)) && (var->isComplex == 0);
+	auto const* var = coef.get();
+	return (var->data_type == MAT_T_DOUBLE) &&
+	       (var->class_type == MAT_C_DOUBLE) && (var->rank <= 2) &&
+	       ((var->rank != 2) || (var->dims[1] == 1)) && (var->isComplex == 0);
 }
 
 /**
@@ -227,53 +227,53 @@ auto get_matlab_error_message(MatlabLoadError error, std::string_view filename)
  * @return false if invalid
  */
 [[nodiscard]] auto is_valid_matrix_format(MatlabVar const& matrix) -> bool {
-  auto const* var = matrix.get();
-  return (var->data_type == MAT_T_DOUBLE) &&
-		 (var->class_type == MAT_C_DOUBLE) && (var->rank == 2) &&
-		 (var->isComplex == 1);
+	auto const* var = matrix.get();
+	return (var->data_type == MAT_T_DOUBLE) &&
+	       (var->class_type == MAT_C_DOUBLE) && (var->rank == 2) &&
+	       (var->isComplex == 1);
 }
 
 auto load_matlab_data(std::string_view filename)
-	-> std::expected<InputData, MatlabLoadError> {
-  // Open the MATLAB file
-  MatlabFile matfile(filename);
-  if (!matfile) {
-	spdlog::error("Cannot open input file {}", filename);
-	return std::unexpected(MatlabLoadError::FileOpenError);
-  }
+		-> std::expected<InputData, MatlabLoadError> {
+	// Open the MATLAB file
+	MatlabFile matfile(filename);
+	if (!matfile) {
+		spdlog::error("Cannot open input file {}", filename);
+		return std::unexpected(MatlabLoadError::FileOpenError);
+	}
 
-  // Read coefficient data
-  MatlabVar coef(matfile, "coef");
-  if (!coef) {
-	spdlog::error("Cannot read coefficients from input file {}", filename);
-	return std::unexpected(MatlabLoadError::MissingCoefficients);
-  }
+	// Read coefficient data
+	MatlabVar coef(matfile, "coef");
+	if (!coef) {
+		spdlog::error("Cannot read coefficients from input file {}", filename);
+		return std::unexpected(MatlabLoadError::MissingCoefficients);
+	}
 
-  // Validate coefficient format
-  if (!is_valid_coefficient_format(coef)) {
-	spdlog::error("Coefficient data has incorrect format in {}", filename);
-	return std::unexpected(MatlabLoadError::InvalidCoefficientFormat);
-  }
+	// Validate coefficient format
+	if (!is_valid_coefficient_format(coef)) {
+		spdlog::error("Coefficient data has incorrect format in {}", filename);
+		return std::unexpected(MatlabLoadError::InvalidCoefficientFormat);
+	}
 
-  // Read matrix data
-  MatlabVar matrix(matfile, "matrix");
-  if (!matrix) {
-	spdlog::error("Cannot read matrix from input file {}", filename);
-	return std::unexpected(MatlabLoadError::MissingMatrix);
-  }
+	// Read matrix data
+	MatlabVar matrix(matfile, "matrix");
+	if (!matrix) {
+		spdlog::error("Cannot read matrix from input file {}", filename);
+		return std::unexpected(MatlabLoadError::MissingMatrix);
+	}
 
-  // Validate matrix format
-  if (!is_valid_matrix_format(matrix)) {
-	spdlog::error("Matrix data has incorrect format in {}", filename);
-	return std::unexpected(MatlabLoadError::InvalidMatrixFormat);
-  }
+	// Validate matrix format
+	if (!is_valid_matrix_format(matrix)) {
+		spdlog::error("Matrix data has incorrect format in {}", filename);
+		return std::unexpected(MatlabLoadError::InvalidMatrixFormat);
+	}
 
-  // Create and populate the result
-  InputData result;
-  result.angles = extract_angle_pairs(coef);
-  result.matrix = extract_complex_matrix(matrix);
+	// Create and populate the result
+	InputData result;
+	result.angles = extract_angle_pairs(coef);
+	result.matrix = extract_complex_matrix(matrix);
 
-  return result;
+	return result;
 }
 
 }  // namespace utils

@@ -166,6 +166,7 @@
       "displayName": "nix Release",
       "description": "Target Unix-like OS with the clang compiler, release build type",
       "inherits": "conf-common",
+      "generator": "Ninja",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "cc",
         "CMAKE_CXX_COMPILER": "CC",

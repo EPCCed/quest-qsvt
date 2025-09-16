@@ -7,8 +7,8 @@
 
 #include <bit>
 #include <cstdint>
-#include <type_traits>
 #include <Eigen/Eigen>
+#include <type_traits>
 
 namespace utils::matrix {
 
@@ -24,26 +24,27 @@ namespace utils::matrix {
  */
 template <typename Derived>
 bool is_hermitian(Eigen::EigenBase<Derived> const& M,
-				  typename Derived::RealScalar tol = 1e-12) {
-  // Must be square
-  if (M.rows() != M.cols()) {
-	return false;
-  }
+                  typename Derived::RealScalar tol = 1e-12) {
+	// Must be square
+	if (M.rows() != M.cols()) {
+		return false;
+	}
 
-  // Compute the difference between M and its adjoint (conjugate transpose).
-  auto diff =
-	  (M.derived() - M.derived().adjoint()).template lpNorm<Eigen::Infinity>();
+	// Compute the difference between M and its adjoint (conjugate transpose).
+	auto diff =
+			(M.derived() - M.derived().adjoint()).template lpNorm<Eigen::Infinity>();
 
-  // If the max absolute difference in the off-diagonal (and imaginary parts) is
-  // small, we consider it Hermitian.
-  return diff < tol;
+	// If the max absolute difference in the off-diagonal (and imaginary parts) is
+	// small, we consider it Hermitian.
+	return diff < tol;
 }
 
 /**
  * @brief Check if a matrix is Unitary (within a numerical tolerance).
  *
- * A matrix U is unitary if $U * U^\dagger = I$ (to within numerical tolerance).
- * If U is real, then this is the same as orthogonal: $U * U^T = I$.
+ * A matrix \f$U\f$ is unitary if \f$U * U^\dagger = I\f$ (to within numerical
+ * tolerance). If U is real, then this is the same as orthogonal: \f$U * U^T =
+ * I\f$.
  *
  * @tparam Derived An Eigen matrix type (real or complex).
  * @param U   The matrix to test.
@@ -52,21 +53,21 @@ bool is_hermitian(Eigen::EigenBase<Derived> const& M,
  */
 template <typename Derived>
 bool is_unitary(Eigen::EigenBase<Derived> const& U,
-				typename Derived::RealScalar tol = 1e-12) {
-  using MatrixType = typename Derived::PlainObject;
-  // Must be square
-  if (U.rows() != U.cols()) {
-	return false;
-  }
+                typename Derived::RealScalar tol = 1e-12) {
+	using MatrixType = typename Derived::PlainObject;
+	// Must be square
+	if (U.rows() != U.cols()) {
+		return false;
+	}
 
-  // Compute U * U^\dagger
-  auto I_computed = U.derived() * U.derived().adjoint();
-  // Compare with the identity
-  auto I = MatrixType::Identity(U.rows(), U.cols());
+	// Compute U * U^\dagger
+	auto I_computed = U.derived() * U.derived().adjoint();
+	// Compare with the identity
+	auto I = MatrixType::Identity(U.rows(), U.cols());
 
-  // We can compare norms:
-  auto diff = (I_computed - I).template lpNorm<Eigen::Infinity>();
-  return diff < tol;
+	// We can compare norms:
+	auto diff = (I_computed - I).template lpNorm<Eigen::Infinity>();
+	return diff < tol;
 }
 
 /**
@@ -86,20 +87,20 @@ bool is_unitary(Eigen::EigenBase<Derived> const& U,
  */
 template <typename Derived>
 auto to_complex(Eigen::EigenBase<Derived> const& mat) {
-  using Scalar = typename Derived::Scalar;
-  using RealScalar = typename Derived::RealScalar;
-  using ComplexScalar = std::complex<RealScalar>;
+	using Scalar = typename Derived::Scalar;
+	using RealScalar = typename Derived::RealScalar;
+	using ComplexScalar = std::complex<RealScalar>;
 
-  // If it's already std::complex<RealScalar>, just return the original
-  // expression.
-  if constexpr (std::is_same_v<Scalar, ComplexScalar>) {
-	// Return as an expression. If you want a concrete Matrix, use .eval()
-	// afterwards.
-	return mat.derived();
-  } else {
-	// Cast from real -> complex
-	return mat.derived().template cast<ComplexScalar>();
-  }
+	// If it's already std::complex<RealScalar>, just return the original
+	// expression.
+	if constexpr (std::is_same_v<Scalar, ComplexScalar>) {
+		// Return as an expression. If you want a concrete Matrix, use .eval()
+		// afterwards.
+		return mat.derived();
+	} else {
+		// Cast from real -> complex
+		return mat.derived().template cast<ComplexScalar>();
+	}
 }
 
 /**
@@ -108,10 +109,12 @@ auto to_complex(Eigen::EigenBase<Derived> const& mat) {
  * @param n The number to check
  * @return true if n is a power of 2, false otherwise
  */
-template<std::integral T>
+template <std::integral T>
 bool is_power_of_2(T n) {
 	using unsigned_T = std::make_unsigned_t<T>;
-	if (n <= 0) {return false;}
+	if (n <= 0) {
+		return false;
+	}
 	return std::has_single_bit(static_cast<unsigned_T>(n));
 }
 

@@ -1,3 +1,0 @@
-[submodule "extern/autodiff"]
-	path = extern/autodiff
-	url = https://github.com/autodiff/autodiff.git

@@ -4,13 +4,12 @@
 #include "base.hpp"
 #include "config/config.hpp"
 
-#include <fmt/base.h>
-
+#include <print>
 
 namespace qsvt_tools {
 auto version() -> void {
-  fmt::println("project:\t{}", quest_qsvt::cmake::project_name);
-  fmt::println("version:\t{}", quest_qsvt::cmake::project_version);
-  fmt::println("git hash:\t{}", quest_qsvt::cmake::git_sha);
+	std::println("project:\t{}", quest_qsvt::cmake::project_name);
+	std::println("version:\t{}", quest_qsvt::cmake::project_version);
+	std::println("git hash:\t{}", quest_qsvt::cmake::git_sha);
 }
-}
+}  // namespace qsvt_tools

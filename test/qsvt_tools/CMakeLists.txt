@@ -6,10 +6,9 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_warnings
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
-		fmt::fmt
 		range-v3::range-v3
 		Eigen3::Eigen
-		spdlog::spdlog
+		spdlog::spdlog_header_only
 		quest_qsvt::qsvt_tools
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -21,13 +20,13 @@ target_link_libraries(
 catch_discover_tests(
 		unit_tests_matrix_sqrt
 		TEST_PREFIX
-		"unittests."
+		"unittests.matrix_sqrt."
 		REPORTER
 		XML
 		OUTPUT_DIR
 		.
 		OUTPUT_PREFIX
-		"unittests."
+		"unittests.matrix_sqrt."
 		OUTPUT_SUFFIX
 		.xml
 )
@@ -42,10 +41,9 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_warnings
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
-		fmt::fmt
 		range-v3::range-v3
 		Eigen3::Eigen
-		spdlog::spdlog
+		spdlog::spdlog_header_only
 		quest_qsvt::qsvt_tools
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
@@ -80,9 +78,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		quest_test_runner
 		Eigen3::Eigen
-		fmt::fmt
 		range-v3::range-v3
-		spdlog::spdlog
+		spdlog::spdlog_header_only
 		quest_qsvt::qsvt_tools
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
@@ -115,14 +112,12 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
 		range-v3::range-v3
-		spdlog::spdlog
+		spdlog::spdlog_header_only
 		quest_qsvt::qsvt_tools
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
 		QuEST::QuEST
-		OpenMP::OpenMP_CXX
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
@@ -150,14 +145,12 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		quest_test_runner
 		Eigen3::Eigen
-		fmt::fmt
 		range-v3::range-v3
-		spdlog::spdlog
+		spdlog::spdlog_header_only
 		quest_qsvt::qsvt_tools
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
 		QuEST::QuEST
-		OpenMP::OpenMP_CXX
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX

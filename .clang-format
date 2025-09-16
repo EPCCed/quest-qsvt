@@ -2,6 +2,6 @@ BasedOnStyle: Chromium
 Language: Cpp
 Standard: Latest
 SortIncludes: CaseInsensitive
-TabWidth: 4
-UseTab: ForContinuationAndIndentation
+TabWidth: 2
+UseTab: AlignWithSpaces
 QualifierAlignment: Right

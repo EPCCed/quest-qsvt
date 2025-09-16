@@ -1,18 +1,19 @@
-# QuEST-QSVT: Quantum Singular Value Transformation
+# QuEST‑QSVT: Quantum Singular Value Transformation Simulator
 
-A modern C++ implementation of Quantum Singular Value Transformation (QSVT) and its integration with the QuEST quantum simulator.
+A high‑performance C++23 implementation of Quantum Singular Value Transformation (QSVT) and Quantum Signal Processing (QSP) algorithms built on the QuEST quantum simulator.
 
 ## Overview
 
-QuEST-QSVT provides tools for implementing and simulating quantum algorithms based on QSVT, a powerful technique for implementing transformations on quantum systems. This library enables:
+QuEST-QSVT provides a comprehensive framework for simulating polynomial transformations of matrices using quantum algorithms. The project enables research and development in quantum linear algebra, Hamiltonian simulation, and quantum machine learning through:
 
-- Creation of quantum circuits implementing Generalized QSVT
-- Block-encoding of arbitrary matrices
-- Hermitianization of non-Hermitian matrices
-- Pauli decomposition for efficient quantum implementation
-- Integration with the QuEST quantum simulator
-- Quantum Signal Processing (QSP) polynomial approximations
-- Matrix padding and efficient encoding strategies
+- **Generalized QSVT** implementation with robust angle-finding
+- **Block-encoding** of arbitrary matrices with automatic padding
+- **Hermitianisation** for non-Hermitian matrix processing
+- **Pauli decomposition** for efficient quantum circuit implementation
+- **QuEST integration** for high-performance quantum simulation
+- **Quantum Signal Processing** with polynomial approximations
+- **Modern C++23** design with template metaprogramming
+- **Comprehensive testing** and benchmarking framework
 
 ## Components
 
@@ -33,71 +34,205 @@ The project is organized into several components:
   - Conversion utilities for different data formats
   - MATLAB data loader for interoperability
 
-## Installation
+## Build & Install
 
 ### Prerequisites
 
-- C++23 compatible compiler (GCC 11+, Clang 15+, MSVC 19.30+)
-- CMake 3.21+ (with presets support)
-- Eigen3 for matrix operations
-- Autodiff (included as submodule)
-- Optim (included as submodule)
-- spdlog for logging (included as submodule)
-- matio for Matlab interopt
+- C++23 compiler: GCC 13+ or Clang 16+
+- CMake 3.28+ (presets in `CMakePresets.json`)
+- vcpkg (set `VCPKG_ROOT` env var)
+- MPI (optional; enables distributed simulation)
 
-### Building from Source
+### Dependencies (managed via vcpkg)
+
+- **QuEST**: Quantum simulation engine
+- **Eigen3**: Linear algebra library
+- **spdlog**: Logging framework
+- **CLI11**: Command-line parsing
+- **Catch2**: Testing framework
+- **Range-v3**: Range algorithms
+- **matio**: MATLAB file I/O
+
+### Configure, Build, Test (via presets)
+
+Choose a preset for your platform and compiler:
 
 ```bash
-# Configure the project (select appropriate preset for your platform)
-cmake --preset=unix-gcc-debug
+# Configure (examples)
+cmake --preset=unix-clang-debug     # macOS/Linux with Clang
+cmake --preset=unix-gcc-debug       # Linux with GCC
+cmake --preset=windows-debug        # Windows with MSVC
 
 # Build
-cmake --build out/build/unix-gcc-debug
+cmake --build out/build/unix-clang-debug
 
 # Run tests
-ctest --preset=test-unix-gcc-debug
+ctest --preset=test-unix-clang-debug
 ```
 
-## Usage Examples
+Available configure presets:
+- Debug: `unix-clang-debug`, `unix-gcc-debug`, `windows-debug`
+- Release: `unix-clang-release`, `unix-gcc-release`, `windows-release`
 
-### Creating and Applying a QSVT Circuit
+## Usage
+
+### Command‑line
+
+The main binary is `qsvt_bin` under your build preset directory.
+
+```bash
+# Run GQSVT on a MATLAB input file
+./out/build/unix-clang-debug/src/qsvt_bin -i input.mat
+
+# Enable verbose output
+./out/build/unix-clang-debug/src/qsvt_bin -i input.mat --verbose
+
+# Quiet mode (errors only)
+./out/build/unix-clang-debug/src/qsvt_bin -i input.mat --quiet
+```
+
+### C++ API
 
 ```cpp
 #include "qsvt.hpp"
 
+// Initialize QuEST environment
+initQuESTEnv();
+
 // Create a matrix to transform
-Eigen::MatrixXcd matrix = ... ;
+Eigen::MatrixXcd matrix(4, 4);
+matrix << /* your matrix data */;
 
-// Define QSVT angle parameters
-std::vector<std::pair<double, double>> angles = ... ;
+// Define QSVT angle parameters (theta, phi pairs)
+std::vector<std::pair<double, double>> angles = {
+    {0.1, 0.2}, {0.3, 0.4}, /* ... more angles */
+};
 
-// Create a quantum register with QuEST
+// Create quantum register with appropriate number of qubits
+int num_qubits = /* e.g., ceil(log2(max(rows, cols))) */;
 Qureg qureg = createQureg(num_qubits);
+initZeroState(qureg);
 
-// Apply QSVT to the quantum register
+// Apply GQSVT transformation
 bool success = qsvt_tools::apply_gqsvt(qureg, matrix, angles);
 
-// Use the resulting quantum state...
+if (success) {
+    // Process the transformed quantum state
+    reportQureg(qureg);
+} else {
+    std::cerr << "GQSVT application failed\n";
+}
 
 // Clean up
 destroyQureg(qureg);
+finalizeQuESTEnv();
 ```
+
+### Input File Format (.mat)
+
+The CLI expects a MATLAB `.mat` file containing:
+- `matrix`: Complex matrix to transform (auto‑padded to powers of 2)
+- `angles`: Array of `[theta, phi]` angle pairs (GQSP phases)
 
 ## Documentation
 
-Comprehensive API documentation is available in the Doxygen-generated documentation. Build the documentation with:
+API docs are generated via Doxygen. Build and open:
 
 ```bash
-cmake --build out/build/unix-clang-debug --target QuEST-QSVT-docs
+cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
+open out/build/unix-clang-debug/docs/html/index.html   # macOS
+# or xdg-open on Linux, explorer on Windows
 ```
 
-Then open `out/build/unix-clang-debug/docs/html/index.html` in your browser.
+The docs cover all public headers with detailed descriptions of QSVT, QSP,
+Chebyshev utilities, block‑encoding, Hermitianisation, solvers, and transforms.
 
-## References and Theory
+## Theoretical Background
 
-Quantum Singular Value Transformation (QSVT) is a quantum algorithm framework introduced by Gilyén et al.[1]. It generalizes several quantum algorithms and provides a unified approach to quantum transformations.
+### Quantum Singular Value Transformation (QSVT)
 
-[1] A. Gilyén, Y. Su, G. H. Low, and N. Wiebe. "Quantum singular value transformation and beyond: exponential improvements for quantum matrix arithmetics." *Proceedings of the 51st Annual ACM SIGACT Symposium on Theory of Computing* (2019).
+QSVT is a meta-algorithm that enables polynomial transformations of the singular values of a block-encoded matrix. Given a matrix A with block encoding U_A and a target polynomial P(x), QSVT constructs a quantum circuit that implements P(A) with optimal query complexity.
+
+#### Core Principles:
+
+1. **Block Encoding**: For matrix A with spectral norm α, constructs unitary U such that:
+   \f[
+   U = \begin{bmatrix}
+            \frac{A}{\alpha} & \sqrt{\text{I} - \frac{1}{\alpha^2} A^{\dagger}A} \\
+            \sqrt{\text{I} - \frac{1}{\alpha^2} AA^{\dagger}} & -\frac{A^{\dagger}}{\alpha}
+        \end{bmatrix}
+   \f]
+
+2. **Hermitianisation**: Converts non-Hermitian matrices into Hermitian form:
+   \f[
+   H = \begin{bmatrix}
+          0 & A \\
+          A^{\dagger} & 0
+        \end{bmatrix}
+   \f]
+
+3. **Quantum Signal Processing (QSP)**: Applies polynomial transformations using alternating controlled rotations and oracle queries.
+
+### Generalized QSVT (GQSVT)
+
+This implementation supports Generalized QSVT extensions:
+    - Non-square matrices with automatic dimension handling
+    - Enhanced numerical stability through robust angle-finding
+    - Complex polynomial transformations
+    - Integration with modern quantum simulation frameworks
+
+### Performance Characteristics
+
+- **Query Complexity**: \f$\mathcal{O}(d)\f$ for degree-d polynomial transformation
+- **Space Complexity**: \f$\mathcal{O}(\log{n})\f$ qubits for n×n matrix
+- **Simulation Scale**: Supports matrices up to ~20 qubits \f$(1M\times1M)\f$
+
+## Roadmap: Stochastic QSVT
+
+### Planned Enhancement
+
+Based on recent advances in stochastic quantum algorithms, we plan to implement **Stochastic Quantum Signal Processing** that will provide:
+
+#### Key Benefits
+- **~50% reduction** in average query complexity
+- **Quadratic error suppression** \f$(\varepsilon → \mathcal{O}(\varepsilon^{2}))\f$
+- **Enhanced simulation capabilities** for quantum algorithm research
+
+#### Mathematical Foundation
+
+The stochastic approach replaces deterministic polynomial transformations with probabilistic mixtures using the **Mixing Lemma (Hastings-Campbell)**:
+
+For target unitary \f$V\f$ and ensemble \f${U_j}\f$ with probabilities \f${p_j}\f$, the quantum channel \f$\Lambda(\rho) = \sum_j p_j U_j \rho U_{j}^{\dagger}\f$ satisfies:
+
+\f[
+  \left\|\mathcal{\Lambda} - \mathcal{V}\right\|_{\diamond} ≤ a^{2} + 2b
+\f]
+where \f$a = \text{max}_j \left\|U_j - V\right\|\f$ and \f$b = \left\|\sum_j p_j U_j - V\right\|\f$.
+
+#### Implementation Strategy
+
+**Polynomial Ensemble Construction**: For target function \f$F(x)\f$ with Chebyshev expansion, construct polynomials:
+\f[
+  P_j(x) = \sum_{n=0}^{d/2} c_n T_n(x) + c_{(d/2+j)} T_{(d/2+j)}(x)
+\f]
+with probability distribution \f$p_j \propto \left|c_{(d/2+j)}\right|\f$.
+
+**Technical Implementation**: 
+- Leverage QuEST's density matrix support for quantum channels
+- Implement statistical sampling for expectation value estimation
+- Provide benchmarking against deterministic QSVT
+
+| Metric | Deterministic | Stochastic                 | Improvement   |
+|--------|---------|----------------------------|---------------|
+| Avg Query Complexity | \f$d\f$ | \f$d/2 + \mathcal{O}(1)\f$ | \f$\approx 2\times\f$ speedup |
+| Error Scaling | \f$\mathcal{O}(\varepsilon)\f$ | \f$\mathcal{O}(\varepsilon)\f$ | Same accuracy |
+
+## References
+
+1. A. Gilyén, Y. Su, G. H. Low, and N. Wiebe. "Quantum singular value transformation and beyond: exponential improvements for quantum matrix arithmetics." *STOC* (2019).
+2. J. Martyn and B. C. Rall. "Halving the cost of quantum algorithms with randomization." *arXiv:2306.09169* (2023).
+3. Haah. "Product decomposition of periodic functions in quantum signal processing." *Quantum* 3, 190 (2019).
+4. Y. Dong et al. "Efficient phase-factor evaluation in quantum signal processing." *Phys. Rev. A* 103, 042419 (2021).
 
 ## License
 

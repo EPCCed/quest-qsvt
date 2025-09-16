@@ -4,219 +4,158 @@
 #pragma once
 #include "config/eigen.hpp"
 
+#include <quest.h>
 #include <cmath>
 #include <complex>
-#include <vector>
-#include <memory>
-#include <variant>
+#include <Eigen/Eigen>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
-#include <Eigen/Eigen>
-#include <quest.h>
-#include "encoding.hpp"
+#include <variant>
+#include <vector>
+
+#include "encoding/block_encoding.hpp"
+#include "gates.hpp"
 
 namespace qsvt_tools::circuit {
-
-// Forward declarations
-template<typename Derived>
-class GateOperation;
-
 /**
- * @brief Base class for gate operations using CRTP
+ * @file circuit.hpp
+ * @brief Lightweight circuit container and builders for QSVT sequences.
+ *
+ * Exposes a simple `Circuit` that records a sequence of gate operations and
+ * can apply them to a QuEST `Qureg`. Includes helpers to build a Generalised
+ * QSVT (GQSVT) circuit from a block-encoding using Hermitianisation.
  */
-template<typename Derived>
-class GateOperation {
-public:
-    /**
-     * @brief Apply this gate operation to the given quantum register
-     */
-    void apply(Qureg& qureg) const {
-        // Static dispatch to the derived class's apply_impl
-        static_cast<const Derived*>(this)->apply_impl(qureg);
-    }
-
-    /**
-     * @brief Create a textual description of this gate operation
-     */
-    std::string to_string() const {
-        // Static dispatch to the derived class's to_string_impl
-        return static_cast<const Derived*>(this)->to_string_impl();
-    }
-};
-
-/**
- * @brief R-gate operation on a single qubit
- */
-class RGateOperation : public GateOperation<RGateOperation> {
-public:
-    RGateOperation(int qubit, double theta, double phi, double lambda = 0.0)
-        : qubit_(qubit), theta_(theta), phi_(phi), lambda_(lambda) {}
-
-    void apply_impl(Qureg& qureg) const;
-    std::string to_string_impl() const;
-
-private:
-    int qubit_;
-    double theta_;
-    double phi_;
-    double lambda_ = 0.0;
-};
-
-/**
- * @brief Pauli X gate operation on a single qubit
- */
-class PauliXOperation : public GateOperation<PauliXOperation> {
-public:
-    explicit PauliXOperation(int qubit) : qubit_(qubit) {}
-
-    void apply_impl(Qureg& qureg) const;
-    std::string to_string_impl() const;
-
-private:
-    int qubit_;
-};
-
-/**
- * @brief Multi-state controlled reflection operation
- */
-class MultiStateControlledReflectionOperation :
-    public GateOperation<MultiStateControlledReflectionOperation> {
-public:
-    MultiStateControlledReflectionOperation(
-        const std::vector<int>& control_qubits,
-        const std::vector<int>& control_states,
-        const std::vector<int>& target_qubits,
-        const Eigen::MatrixXcd& isometry)
-        : control_qubits_(control_qubits),
-          control_states_(control_states),
-          target_qubits_(target_qubits),
-          isometry_(isometry) {}
-
-    void apply_impl(Qureg& qureg) const;
-    std::string to_string_impl() const;
-
-private:
-    std::vector<int> control_qubits_;
-    std::vector<int> control_states_;
-    std::vector<int> target_qubits_;
-    Eigen::MatrixXcd isometry_;
-};
-
-/**
- * @brief Multi-state controlled unitary operation
- */
-class MultiStateControlledUnitaryOperation :
-    public GateOperation<MultiStateControlledUnitaryOperation> {
-public:
-    MultiStateControlledUnitaryOperation(
-        const std::vector<int>& control_qubits,
-        const std::vector<int>& control_states,
-        const std::vector<int>& target_qubits,
-        const Eigen::MatrixXcd& unitary,
-        bool conjugate_transpose = false)
-        : control_qubits_(control_qubits),
-          control_states_(control_states),
-          target_qubits_(target_qubits),
-          unitary_(unitary),
-          conjugate_transpose_(conjugate_transpose) {}
-
-    void apply_impl(Qureg& qureg) const;
-    std::string to_string_impl() const;
-
-private:
-    std::vector<int> control_qubits_;
-    std::vector<int> control_states_;
-    std::vector<int> target_qubits_;
-    Eigen::MatrixXcd unitary_;
-    bool conjugate_transpose_;
-};
-
-// Type-erased container for gate operations
-using GateOperationVariant = std::variant<
-    RGateOperation,
-    PauliXOperation,
-    MultiStateControlledReflectionOperation,
-    MultiStateControlledUnitaryOperation
->;
-
 /**
  * @brief A quantum circuit represented as a sequence of gate operations
  */
 class Circuit {
-public:
-    Circuit() = default;
+ public:
+	Circuit() = default;
 
-    /**
-     * @brief Add an R-gate operation to the circuit
-     */
-    void add_r_gate(int qubit, double theta, double phi, double lambda = 0.0);
+	/**
+	 * @brief Append a single-qubit `R(θ, φ, λ)` rotation on `qubit`.
+	 *
+	 * Applies the generic Euler-style rotation parameterised by angles
+	 * (θ, φ, λ). For GQSVT constructions, λ is often zero except for a
+	 * global pre-rotation.
+	 *
+	 * @param qubit  Target qubit index in the register.
+	 * @param theta  Rotation parameter θ.
+	 * @param phi    Rotation parameter φ.
+	 * @param lambda Optional λ (defaults to 0.0).
+	 */
+	void add_r_gate(int qubit, double theta, double phi, double lambda = 0.0);
 
-    /**
-     * @brief Add a Pauli X gate operation to the circuit
-     */
-    void add_pauli_x(int qubit);
+	/**
+	 * @brief Append a single-qubit Pauli-X gate on `qubit`.
+	 *
+	 * @param qubit Target qubit index in the register.
+	 */
+	void add_pauli_x(int qubit);
 
-    /**
-     * @brief Add a multi-state controlled reflection gate operation
-     */
-    void add_multi_state_controlled_reflection(
-        const std::vector<int>& control_qubits,
-        const std::vector<int>& control_states,
-        const std::vector<int>& target_qubits,
-        const Eigen::MatrixXcd& isometry);
+	/**
+	 * @brief Append a multi-state controlled reflection on target subsystem.
+	 *
+	 * Applies a reflection defined by an isometry on the target subsystem
+	 * when the control qubits match the given classical bit pattern
+	 * `control_states`.
+	 *
+	 * @param control_qubits  Indices of control qubits.
+	 * @param control_states  Required computational-basis states per control
+	 *                        (same length as `control_qubits`).
+	 * @param target_qubits   Indices defining the acted-upon subsystem.
+	 * @param isometry        Matrix describing the reflection/isometry on the
+	 *                        target Hilbert space. Dimensions must be
+	 *                        consistent with `target_qubits`.
+	 */
+	void add_multi_state_controlled_reflection(
+			std::vector<int> const& control_qubits,
+			std::vector<int> const& control_states,
+			std::vector<int> const& target_qubits,
+			Eigen::MatrixXcd const& isometry);
 
-    /**
-     * @brief Add a multi-state controlled unitary operation
-     */
-    void add_multi_state_controlled_unitary(
-        const std::vector<int>& control_qubits,
-        const std::vector<int>& control_states,
-        const std::vector<int>& target_qubits,
-        const Eigen::MatrixXcd& unitary,
-        bool conjugate_transpose = false);
+	/**
+	 * @brief Append a multi-state controlled unitary (optionally adjoint).
+	 *
+	 * Applies `unitary` on the target subsystem when the control qubits match
+	 * `control_states`. If `conjugate_transpose` is true, applies U† instead.
+	 *
+	 * @param control_qubits     Indices of control qubits.
+	 * @param control_states     Required basis states per control.
+	 * @param target_qubits      Indices defining the acted-upon subsystem.
+	 * @param unitary            Unitary acting on the target Hilbert space.
+	 * @param conjugate_transpose If true, apply the adjoint of `unitary`.
+	 */
+	void add_multi_state_controlled_unitary(
+			std::vector<int> const& control_qubits,
+			std::vector<int> const& control_states,
+			std::vector<int> const& target_qubits,
+			Eigen::MatrixXcd const& unitary,
+			bool conjugate_transpose = false);
 
-    /**
-     * @brief Build a GQSVT circuit via Hermitianisation
-     *
-     * @param gqsp_ancilla The main GQSP control ancilla qubit
-     * @param herm_ancilla The hermitianisation ancilla qubit
-     * @param original_encoding The original block encoding of the matrix
-     * @param angles Vector of {theta, phi} angle pairs
-     * @param lambda Optional lambda shift for the first angle (default 0)
-     * @return A circuit representing the GQSVT sequence
-     */
-    static Circuit build_gqsvt_circuit(
-        int gqsp_ancilla,
-        int herm_ancilla,
-        const encoding::BlockEncoding<Eigen::MatrixXcd>& original_encoding,
-        const std::vector<std::pair<double, double>>& angles,
-        double lambda = 0.0);
+	/**
+	 * @brief Construct a GQSVT circuit from a block-encoding via
+	 * Hermitianisation.
+	 *
+	 * Performs a Hermitianisation of the provided block-encoding and emits the
+	 * sequence of single-qubit rotations and controlled applications of the
+	 * encoding according to the supplied angle pairs (θ_k, φ_k). Optionally
+	 * shifts the first rotation by a global λ.
+	 *
+	 * @param gqsp_ancilla      Index of the primary GQSP ancilla qubit.
+	 * @param herm_ancilla      Index of the Hermitianisation ancilla qubit.
+	 * @param original_encoding Original (non-Hermitian) block-encoding.
+	 * @param angles            Vector of (θ, φ) pairs, in application order.
+	 * @param lambda            Optional first-angle phase shift.
+	 * @return Circuit implementing the requested GQSVT sequence.
+	 */
+	static Circuit build_gqsvt_circuit(
+			int gqsp_ancilla,
+			int herm_ancilla,
+			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+			std::vector<std::pair<double, double>> const& angles,
+			double lambda = 0.0);
 
-    /**
-     * @brief Apply the circuit to a quantum register
-     */
-    void apply(Qureg& qureg) const;
+	/**
+	 * @brief Apply all recorded operations to a QuEST quantum register.
+	 *
+	 * @param qureg Mutable QuEST register to transform in place.
+	 */
+	void apply(Qureg& qureg) const;
 
-    /**
-     * @brief Get the number of operations in this circuit
-     */
-    size_t size() const { return operations_.size(); }
+	/**
+	 * @brief Number of recorded operations in the circuit.
+	 */
+	size_t size() const { return operations_.size(); }
 
-    /**
-     * @brief Generate a textual representation of the circuit
-     */
-    std::string to_string() const;
+	/**
+	 * @brief Human-readable textual description of the circuit.
+	 */
+	std::string to_string() const;
 
-private:
-    std::vector<GateOperationVariant> operations_;
+ private:
+	std::vector<gates::QuantumGate> operations_;
 };
 
-// Convenience factory function for creating GQSVT circuit from matrix and angles
+/**
+ * @brief Convenience factory: build a GQSVT circuit from a matrix and angles.
+ *
+ * Creates a block-encoding from `matrix`, applies Hermitianisation, and builds
+ * the GQSVT sequence for the provided angle pairs. Returns `std::nullopt` if
+ * the block-encoding or validation fails.
+ *
+ * @param matrix   Input matrix to block-encode (padded to powers of two).
+ * @param angles   Vector of (θ, φ) angle pairs in application order.
+ * @param lambda   Optional λ phase shift on the first rotation.
+ * @param hermiticity_tolerance Tolerance for Hermitian checks in the build.
+ * @return Optional Circuit if construction succeeds.
+ */
 std::optional<Circuit> create_gqsvt_circuit(
-    const Eigen::MatrixXcd& matrix,
-    const std::vector<std::pair<double, double>>& angles,
-    double lambda = 0.0,
-    double hermiticity_tolerance = 1e-12);
+		Eigen::MatrixXcd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0,
+		double hermiticity_tolerance = 1e-12);
 
-} // namespace qsvt_tools::circuit
+}  // namespace qsvt_tools::circuit

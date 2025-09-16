@@ -89,11 +89,16 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_CLANG_DATABASE_PATH "${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json")
 	set(DOXYGEN_GENERATE_LATEX YES)
 	set(DOXYGEN_USE_MATHJAX YES)
-	set(DOXYGEN_MATHJAX_VERSION MathJax_3)
+	set(DOXYGEN_MATHJAX_VERSION MathJax_4)
 	set(DOXYGEN_MATHJAX_FORMAT chtml)
+	set(DOXYGEN_MATHJAX_EXTENSIONS mathtools)
+	set(DOXYGEN_EXCLUDE "${CMAKE_SOURCE_DIR}/AGENTS.md")
+
+	set(DOXYGEN_ALIASES "complexity=\\xrefitem complexity \\\"Complexity\\\" \\\"Complexity\\\"")
+
 
 	doxygen_add_docs(
-			QuEST-QSVT-docs
+			quest-qsvt-docs
 			ALL
 			${PROJECT_SOURCE_DIR}
 			COMMENT

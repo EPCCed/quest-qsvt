@@ -4,17 +4,17 @@
 #include <quest.h>
 
 int main() {
-  initQuESTEnv();
-  reportQuESTEnv();
+	initQuESTEnv();
+	reportQuESTEnv();
 
-  Qureg qureg = createQureg(20);
-  reportQuregParams(qureg);
+	Qureg qureg = createQureg(20);
+	reportQuregParams(qureg);
 
-  initPlusState(qureg);
-  reportQureg(qureg);
+	initPlusState(qureg);
+	reportQureg(qureg);
 
-  destroyQureg(qureg);
-  finalizeQuESTEnv();
+	destroyQureg(qureg);
+	finalizeQuESTEnv();
 
-  return 0;
+	return 0;
 }

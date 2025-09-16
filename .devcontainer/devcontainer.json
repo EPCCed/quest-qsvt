@@ -1,0 +1,17 @@
+{
+  "name": "Quest-QSVT",
+  "build": {
+    "context": ".",
+    "dockerfile": "container/Dockerfile"
+  },
+  "customizations" : {
+    "jetbrains" : {
+      "backend" : "IntelliJ",
+      "settings" : {
+      },
+      "plugins": [
+      ]
+    }
+  },
+  "remoteUser": "clion"
+}

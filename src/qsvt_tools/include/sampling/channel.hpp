@@ -1,0 +1,53 @@
+//
+// Created by Erich Essmann on 16/09/2025.
+//
+#pragma once
+#include <quest.h>
+#include <Eigen/Eigen>
+#include <random>
+#include <utility>
+#include <vector>
+#include <numeric>
+#include <optional>
+
+#include "circuit.hpp"
+#include "block_encoding.hpp"
+
+
+namespace qsvt_tools::stochastic::operation {
+struct BlockAccessResult {
+	Qureg rho_sys;
+	double success_prob;
+};
+
+BlockAccessResult apply_block_access_channel_once(
+		Qureg const& rho0_ext,
+		Circuit const& Uj,
+		std::vector<int> const& anc,
+		std::vector<int> const& sys,
+		QuESTEnv env,
+		bool trace_out_ancillas = true
+){
+	// work = clone (so caller can reuse rho0_ext for many j’s)
+	Qureg work = createCloneQureg(rho0_ext, env);           // same dimension & density/pureness
+	cloneQureg(work, rho0_ext);
+
+	// Apply the compiled GQSVT circuit U_j
+	Uj.apply(work);
+
+	//  Project all block ancillas to |0...0>
+	std::vector<int> outcomes(anc.size(), 0);
+	applyMultiQubitProjector(work, anc.data(), outcomes.data(), (int)anc.size());  // non-TP projector
+	// success probability = trace after projection
+	double p_succ = calcTotalProb(work);                                            // on density matrix
+
+	// Optionally reduce to the system only (trace out ancillas)
+	Qureg rho_sys = work;
+	if (trace_out_ancillas) {
+		rho_sys = calcReducedDensityMatrix(work, sys.data(), (int)sys.size());
+		destroyQureg(work, env);
+	}
+	return { rho_sys, p_succ };
+}
+
+}

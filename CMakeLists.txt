@@ -10,8 +10,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 project(
 		quest_qsvt
 		VERSION 0.1.0
-		DESCRIPTION "QSVT and QSVT with QuEST"
-		HOMEPAGE_URL "%%myurl%%"
+		DESCRIPTION "QSVT and QSP with QuEST"
+		HOMEPAGE_URL "https://github.com/eessmann/quest-qsvt"
 		LANGUAGES CXX C
 )
 
@@ -45,6 +45,9 @@ target_compile_features(quest_qsvt_options INTERFACE cxx_std_${CMAKE_CXX_STANDAR
 add_library(quest_qsvt::quest_qsvt_options ALIAS quest_qsvt_options)
 add_library(quest_qsvt::quest_qsvt_warnings ALIAS quest_qsvt_warnings)
 
+# Force spdlog to use std::format
+target_compile_definitions(quest_qsvt_options INTERFACE SPDLOG_USE_STD_FORMAT)
+
 # configure files based on CMake configuration options
 add_subdirectory(configured_files)
 add_subdirectory(extern)
@@ -72,6 +75,8 @@ include(cmake/PackageProject.cmake)
 
 quest_qsvt_package_project(
 		TARGETS qsvt_bin
+		qsp_utils
+		qsp_solver
 		qsp_tools
 		qsvt_tools
 		utilities
@@ -79,11 +84,6 @@ quest_qsvt_package_project(
 		convert
 		quest_qsvt_options
 		quest_qsvt_warnings
-		autodiff
-		spdlog
-		range-v3
-		range-v3-concepts
-		range-v3-meta
 )
 
 set(CPACK_PACKAGE_FILE_NAME
