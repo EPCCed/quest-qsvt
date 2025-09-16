@@ -19,9 +19,8 @@
 #include <random>
 #include <type_traits>
 
-#include "dct.hpp"
-#include "formatter.hpp"
-#include "polynomial.hpp"
+import utils;
+import qsp.utils;
 
 using namespace qsp_tools;
 using namespace Catch;

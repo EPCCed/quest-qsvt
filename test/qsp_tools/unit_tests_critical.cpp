@@ -2,6 +2,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <iostream>
 
+#include <boost/numeric/interval.hpp>
+#include <boost/numeric/interval/io.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_vector.hpp>
@@ -13,7 +15,8 @@
 #include <range/v3/all.hpp>
 #include <type_traits>
 
-#include "critical_points.hpp"
+import qsp;
+import utils;
 
 using namespace qsp_tools;
 using namespace qsp_tools::critical_point;

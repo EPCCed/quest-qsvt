@@ -7,7 +7,9 @@
 #include <memory>
 #include <string>
 
-namespace utils {
+module matlab;
+
+namespace utils::matlab {
 
 /**
  * @brief Wrapper class for MATLAB file handle with RAII semantics

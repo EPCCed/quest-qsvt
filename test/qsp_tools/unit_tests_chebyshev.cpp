@@ -15,10 +15,12 @@
 #include <numbers>
 #include <ranges>
 #include <span>
+#include <random>
 
 #include <Eigen/Core>
 
-#include "chebyshev.hpp"
+import qsp.utils;
+import utils;
 
 using namespace qsp_tools::chebyshev;
 using namespace Catch;

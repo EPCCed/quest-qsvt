@@ -3,9 +3,7 @@
 //
 
 #include "config/eigen.hpp"
-#include "qsvt.hpp"
 
-#include <quest.h>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -13,8 +11,9 @@
 #include <Eigen/Eigen>
 #include <random>
 
-#include "formatter.hpp"
-#include "utilities.hpp"
+import quest;
+import utils;
+import qsvt;
 
 namespace {
 // Helper for generating random matrices
@@ -122,10 +121,10 @@ TEST_CASE("QSVT Circuit Application", "[unit][qsvt][circuit][apply]") {
 	auto angles = generate_test_angles(num_angles);
 
 	// Create a quantum register
-	Qureg qureg = createQureg(num_qubits);
+	quest::Qureg qureg = quest::createQureg(num_qubits);
 
 	// Initialize to |0...0⟩
-	initZeroState(qureg);
+	quest::initZeroState(qureg);
 
 	SECTION("Direct Circuit Application") {
 		auto circuit_opt =
@@ -137,7 +136,7 @@ TEST_CASE("QSVT Circuit Application", "[unit][qsvt][circuit][apply]") {
 
 		// We cannot easily verify the exact output state, but we can check it's no
 		// longer |0...0⟩ by measuring some qubits
-		REQUIRE(calcProbOfQubitOutcome(qureg, 0, 0) != Catch::Approx(1.0));
+		REQUIRE(quest::calcProbOfQubitOutcome(qureg, 0, 0) != Catch::Approx(1.0));
 	}
 
 	SECTION("Simplified API Application") {
@@ -146,11 +145,11 @@ TEST_CASE("QSVT Circuit Application", "[unit][qsvt][circuit][apply]") {
 		REQUIRE(success);
 
 		// Check the state changed
-		REQUIRE(calcProbOfQubitOutcome(qureg, 0, 0) != Catch::Approx(1.0));
+		REQUIRE(quest::calcProbOfQubitOutcome(qureg, 0, 0) != Catch::Approx(1.0));
 	}
 
 	// Clean up
-	destroyQureg(qureg);
+	quest::destroyQureg(qureg);
 }
 
 TEST_CASE("GQSVT block-encoding factory override",

@@ -1,17 +1,18 @@
 //
 // Created by Erich Essmann on 04/03/2025.
 //
-#include <quest.h>
 #include <catch2/catch_session.hpp>
+
+import quest;
 
 int main(int argc, char* argv[]) {
 	// your setup ...
-	initQuESTEnv();
+	quest::initQuESTEnv();
 
 	int result = Catch::Session().run(argc, argv);
 
 	// your clean-up...
-	finalizeQuESTEnv();
+	quest::finalizeQuESTEnv();
 
 	return result;
 }

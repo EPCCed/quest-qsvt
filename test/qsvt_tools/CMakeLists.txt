@@ -49,7 +49,7 @@ target_link_libraries(
 		quest_qsvt::qsvt_tools
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
-		QuEST::QuEST
+		quest
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
@@ -86,7 +86,7 @@ target_link_libraries(
 		quest_qsvt::qsvt_tools
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
-		QuEST::QuEST
+		quest
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
@@ -121,7 +121,7 @@ target_link_libraries(
 		quest_qsvt::qsvt_tools
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
-		QuEST::QuEST
+		quest
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
@@ -155,7 +155,7 @@ target_link_libraries(
 		quest_qsvt::qsvt_tools
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
-		QuEST::QuEST
+		quest
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX

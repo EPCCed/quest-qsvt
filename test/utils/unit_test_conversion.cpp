@@ -10,9 +10,11 @@
 #include <Eigen/Dense>
 #include "config/eigen.hpp"
 
-#include "conversion.hpp"
+import utils;
+import quest;
 
 using Catch::Matchers::WithinRel;
+using namespace quest;
 
 // Custom matcher for complex numbers
 template <typename T>
@@ -122,7 +124,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		CompMatr1 quest_mat = conversion::eigen_to_compmatr1(orig_matrix);
+		CompMatr1 quest_mat = utils::conversion::eigen_to_compmatr1(orig_matrix);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == 1);
@@ -150,7 +152,7 @@ TEST_CASE_METHOD(QuestFixture,
 		}
 
 		// Convert Quest to Eigen
-		auto eigen_mat = conversion::compmatr1_to_eigen(quest_mat);
+		auto eigen_mat = utils::conversion::compmatr1_to_eigen(quest_mat);
 
 		// Check dimensions
 		REQUIRE(eigen_mat.rows() == 2);
@@ -167,8 +169,8 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		CompMatr1 quest_mat = conversion::eigen_to_compmatr1(orig_matrix);
-		auto eigen_mat = conversion::compmatr1_to_eigen(quest_mat);
+		CompMatr1 quest_mat = utils::conversion::eigen_to_compmatr1(orig_matrix);
+		auto eigen_mat = utils::conversion::compmatr1_to_eigen(quest_mat);
 
 		check_matrices_equal(eigen_mat, orig_matrix);
 	}
@@ -187,7 +189,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		CompMatr2 quest_mat = conversion::eigen_to_compmatr2(orig_matrix);
+		CompMatr2 quest_mat = utils::conversion::eigen_to_compmatr2(orig_matrix);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == 2);
@@ -215,7 +217,7 @@ TEST_CASE_METHOD(QuestFixture,
 		}
 
 		// Convert Quest to Eigen
-		auto eigen_mat = conversion::compmatr2_to_eigen(quest_mat);
+		auto eigen_mat = utils::conversion::compmatr2_to_eigen(quest_mat);
 
 		// Check dimensions
 		REQUIRE(eigen_mat.rows() == 4);
@@ -232,8 +234,8 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		CompMatr2 quest_mat = conversion::eigen_to_compmatr2(orig_matrix);
-		auto eigen_mat = conversion::compmatr2_to_eigen(quest_mat);
+		CompMatr2 quest_mat = utils::conversion::eigen_to_compmatr2(orig_matrix);
+		auto eigen_mat = utils::conversion::compmatr2_to_eigen(quest_mat);
 
 		check_matrices_equal(eigen_mat, orig_matrix);
 	}
@@ -255,7 +257,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		CompMatr quest_mat = conversion::eigen_to_compmatr(orig_matrix);
+		CompMatr quest_mat = utils::conversion::eigen_to_compmatr(orig_matrix);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == num_qubits);
@@ -285,7 +287,7 @@ TEST_CASE_METHOD(QuestFixture,
 		syncCompMatr(quest_mat);
 
 		// Convert Quest to Eigen
-		auto eigen_mat = conversion::compmatr_to_eigen(quest_mat);
+		auto eigen_mat = utils::conversion::compmatr_to_eigen(quest_mat);
 
 		// Check dimensions
 		REQUIRE(eigen_mat.rows() == dim);
@@ -305,8 +307,8 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		CompMatr quest_mat = conversion::eigen_to_compmatr(orig_matrix);
-		auto eigen_mat = conversion::compmatr_to_eigen(quest_mat);
+		CompMatr quest_mat = utils::conversion::eigen_to_compmatr(orig_matrix);
+		auto eigen_mat = utils::conversion::compmatr_to_eigen(quest_mat);
 
 		check_matrices_equal(eigen_mat, orig_matrix);
 
@@ -324,7 +326,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		DiagMatr1 quest_mat = conversion::eigen_to_diagmatr1(orig_vector);
+		DiagMatr1 quest_mat = utils::conversion::eigen_to_diagmatr1(orig_vector);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == 1);
@@ -347,7 +349,7 @@ TEST_CASE_METHOD(QuestFixture,
 		}
 
 		// Convert Quest to Eigen vector
-		auto eigen_vec = conversion::diagmatr1_to_eigen(quest_mat);
+		auto eigen_vec = utils::conversion::diagmatr1_to_eigen(quest_mat);
 
 		// Check dimensions
 		REQUIRE(eigen_vec.size() == 2);
@@ -360,7 +362,7 @@ TEST_CASE_METHOD(QuestFixture,
 		REQUIRE_THAT(quest_mat.elems[0], ComplexWithinRelMatcher(qcomp(1.0, 2.0)));
 
 		// Test diagonal matrix conversion
-		auto diag_mat = conversion::diagmatr1_to_diagonal(quest_mat);
+		auto diag_mat = utils::conversion::diagmatr1_to_diagonal(quest_mat);
 		REQUIRE(diag_mat.rows() == 2);
 		REQUIRE(diag_mat.cols() == 2);
 		REQUIRE_THAT(diag_mat.diagonal()(0),
@@ -371,8 +373,8 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		DiagMatr1 quest_mat = conversion::eigen_to_diagmatr1(orig_vector);
-		auto eigen_vec = conversion::diagmatr1_to_eigen(quest_mat);
+		DiagMatr1 quest_mat = utils::conversion::eigen_to_diagmatr1(orig_vector);
+		auto eigen_vec = utils::conversion::diagmatr1_to_eigen(quest_mat);
 
 		check_vectors_equal(eigen_vec, orig_vector);
 	}
@@ -387,7 +389,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		DiagMatr2 quest_mat = conversion::eigen_to_diagmatr2(orig_vector);
+		DiagMatr2 quest_mat = utils::conversion::eigen_to_diagmatr2(orig_vector);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == 2);
@@ -410,7 +412,7 @@ TEST_CASE_METHOD(QuestFixture,
 		}
 
 		// Convert Quest to Eigen vector
-		auto eigen_vec = conversion::diagmatr2_to_eigen(quest_mat);
+		auto eigen_vec = utils::conversion::diagmatr2_to_eigen(quest_mat);
 
 		// Check dimensions
 		REQUIRE(eigen_vec.size() == 4);
@@ -423,7 +425,7 @@ TEST_CASE_METHOD(QuestFixture,
 		REQUIRE_THAT(quest_mat.elems[0], ComplexWithinRelMatcher(qcomp(1.0, 2.0)));
 
 		// Test diagonal matrix conversion
-		auto diag_mat = conversion::diagmatr2_to_diagonal(quest_mat);
+		auto diag_mat = utils::conversion::diagmatr2_to_diagonal(quest_mat);
 		REQUIRE(diag_mat.rows() == 4);
 		REQUIRE(diag_mat.cols() == 4);
 		REQUIRE_THAT(diag_mat.diagonal()(0),
@@ -432,8 +434,8 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		DiagMatr2 quest_mat = conversion::eigen_to_diagmatr2(orig_vector);
-		auto eigen_vec = conversion::diagmatr2_to_eigen(quest_mat);
+		DiagMatr2 quest_mat = utils::conversion::eigen_to_diagmatr2(orig_vector);
+		auto eigen_vec = utils::conversion::diagmatr2_to_eigen(quest_mat);
 
 		check_vectors_equal(eigen_vec, orig_vector);
 	}
@@ -453,7 +455,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		DiagMatr quest_mat = conversion::eigen_to_diagmatr(orig_vector);
+		DiagMatr quest_mat = utils::conversion::eigen_to_diagmatr(orig_vector);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == num_qubits);
@@ -479,7 +481,7 @@ TEST_CASE_METHOD(QuestFixture,
 		syncDiagMatr(quest_mat);
 
 		// Convert Quest to Eigen vector
-		auto eigen_vec = conversion::diagmatr_to_eigen(quest_mat);
+		auto eigen_vec = utils::conversion::diagmatr_to_eigen(quest_mat);
 
 		// Check dimensions
 		REQUIRE(eigen_vec.size() == dim);
@@ -493,7 +495,7 @@ TEST_CASE_METHOD(QuestFixture,
 		             ComplexWithinRelMatcher(qcomp(1.0, 2.0)));
 
 		// Test diagonal matrix conversion
-		auto diag_mat = conversion::diagmatr_to_diagonal(quest_mat);
+		auto diag_mat = utils::conversion::diagmatr_to_diagonal(quest_mat);
 		REQUIRE(diag_mat.rows() == dim);
 		REQUIRE(diag_mat.cols() == dim);
 		REQUIRE_THAT(diag_mat.diagonal()(0),
@@ -505,8 +507,8 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		DiagMatr quest_mat = conversion::eigen_to_diagmatr(orig_vector);
-		auto eigen_vec = conversion::diagmatr_to_eigen(quest_mat);
+		DiagMatr quest_mat = utils::conversion::eigen_to_diagmatr(orig_vector);
+		auto eigen_vec = utils::conversion::diagmatr_to_eigen(quest_mat);
 
 		check_vectors_equal(eigen_vec, orig_vector);
 
@@ -530,7 +532,7 @@ TEST_CASE_METHOD(QuestFixture,
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
 		FullStateDiagMatr quest_mat =
-				conversion::eigen_to_fullstatediagmatr(orig_vector);
+				utils::conversion::eigen_to_fullstatediagmatr(orig_vector);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == num_qubits);
@@ -556,7 +558,7 @@ TEST_CASE_METHOD(QuestFixture,
 		syncFullStateDiagMatr(quest_mat);
 
 		// Convert Quest to Eigen vector
-		auto eigen_vec = conversion::fullstatediagmatr_to_eigen(quest_mat);
+		auto eigen_vec = utils::conversion::fullstatediagmatr_to_eigen(quest_mat);
 
 		// Check dimensions
 		REQUIRE(eigen_vec.size() == dim);
@@ -570,7 +572,7 @@ TEST_CASE_METHOD(QuestFixture,
 		             ComplexWithinRelMatcher(qcomp(1.0, 2.0)));
 
 		// Test diagonal matrix conversion
-		auto diag_mat = conversion::fullstatediagmatr_to_diagonal(quest_mat);
+		auto diag_mat = utils::conversion::fullstatediagmatr_to_diagonal(quest_mat);
 		REQUIRE(diag_mat.rows() == dim);
 		REQUIRE(diag_mat.cols() == dim);
 		REQUIRE_THAT(diag_mat.diagonal()(0),
@@ -583,8 +585,8 @@ TEST_CASE_METHOD(QuestFixture,
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
 		FullStateDiagMatr quest_mat =
-				conversion::eigen_to_fullstatediagmatr(orig_vector);
-		auto eigen_vec = conversion::fullstatediagmatr_to_eigen(quest_mat);
+				utils::conversion::eigen_to_fullstatediagmatr(orig_vector);
+		auto eigen_vec = utils::conversion::fullstatediagmatr_to_eigen(quest_mat);
 
 		check_vectors_equal(eigen_vec, orig_vector);
 

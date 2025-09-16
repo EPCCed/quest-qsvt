@@ -1,13 +1,16 @@
 //
 // Created by Erich Essmann on 31/03/2025.
 //
-#include "compatibility.hpp"
-#include "qsvt.hpp"
+module;
 
 #include <cmath>
 #include <numbers>
 #include <utility>
 #include <vector>
+#include <Eigen/Eigen>
+
+module qsvt;
+import quest;
 
 namespace qsvt_tools {
 
@@ -26,7 +29,7 @@ std::vector<std::pair<double, double>> convert_qsvt_to_gqsvt_angles(
 	return gqsvt_angles;
 }
 
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,
                 std::vector<double> const& qsvt_phases,
                 double lambda,

@@ -1,5 +1,4 @@
-#pragma once
-
+module;
 #include "config/eigen.hpp"
 
 #include <bit>
@@ -11,7 +10,9 @@
 #include <utility>
 #include <vector>
 
-namespace utils {
+export module matlab;
+
+export namespace utils::matlab {
 
 /**
  * @brief Contains an input data set consisting of matrix and angles for QSVT

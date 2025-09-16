@@ -44,7 +44,6 @@ target_link_libraries(
 		spdlog::spdlog_header_only
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
-		quest_qsvt::convert
 		QuEST::QuEST
 )
 

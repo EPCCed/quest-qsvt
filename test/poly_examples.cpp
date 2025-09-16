@@ -7,8 +7,8 @@
 #include <complex>
 #include <Eigen/Eigen>
 
-#include "formatter.hpp"
-#include "polynomial.hpp"
+import utils;
+import qsp.utils;
 
 int main() {
 	using namespace qsp_tools;

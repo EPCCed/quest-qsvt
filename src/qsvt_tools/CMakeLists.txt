@@ -7,28 +7,23 @@ target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
 target_link_libraries(qsvt_tools PUBLIC range-v3::range-v3)
 
-target_link_libraries(qsvt_tools PUBLIC utilities)
-target_link_libraries(qsvt_tools PRIVATE QuEST::QuEST)
-target_link_libraries(qsvt_tools PUBLIC qsvt_config)
-target_link_libraries(qsvt_tools PUBLIC convert)
-
+target_link_libraries(qsvt_tools PRIVATE utilities)
+target_link_libraries(qsvt_tools PRIVATE quest)
+target_link_libraries(qsvt_tools PRIVATE qsvt_config)
 
 target_sources(qsvt_tools
 		PUBLIC
-		FILE_SET headers TYPE HEADERS
+		FILE_SET cxx_modules TYPE CXX_MODULES
 		BASE_DIRS include
 		FILES
-		include/qsvt.hpp
-		include/base.hpp
-		include/circuit.hpp
-		include/compatibility.hpp
-		include/encoding/block_encoding.hpp
-		include/encoding/hermitianisation.hpp
-		include/sampling/channel.hpp
-		include/sampling/ensemble.hpp
-		include/sampling/stochastic.hpp
-		include/gates.hpp
-		include/pauli_decomposer.hpp
+		include/qsvt.ixx
+		include/base.ixx
+		include/circuit.ixx
+		include/compatibility.ixx
+		include/encoding/block_encoding.ixx
+		include/encoding/hermitianisation.ixx
+		include/gates.ixx
+		include/pauli_decomposer.ixx
 )
 
 target_sources(qsvt_tools

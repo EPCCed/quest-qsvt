@@ -8,9 +8,8 @@
 #include <numbers>
 #include <random>
 
-#include "formatter.hpp"
-#include "polynomial.hpp"
-#include "qsp_solver.hpp"
+import utils;
+import qsp;
 
 using namespace qsp_tools;
 using namespace qsp_tools::solvers;

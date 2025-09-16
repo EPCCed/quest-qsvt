@@ -19,8 +19,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "golden_search.hpp"
-#include "polynomial.hpp"
+import qsp.utils;
 
 using namespace qsp_tools;
 using namespace qsp_tools::polynomial;

@@ -1,9 +1,4 @@
-#include "circuit.hpp"
-#include "conversion.hpp"
-#include "encoding/block_encoding.hpp"
-#include "encoding/hermitianisation.hpp"
-#include "gates.hpp"
-
+module;
 #include "config/eigen.hpp"
 
 #include <spdlog/spdlog.h>
@@ -16,6 +11,9 @@
 #include <string>
 #include <variant>
 #include <vector>
+
+module qsvt;
+import quest;
 
 namespace qsvt_tools::circuit {
 // Implement Circuit methods
@@ -164,7 +162,7 @@ Circuit Circuit::build_gqsvt_circuit(
 
 // Helper visitor for applying gate operations
 struct ApplyVisitor {
-	Qureg& qureg;
+	quest::Qureg& qureg;
 
 	template <typename T>
 	void operator()(T const& op) const {
@@ -180,7 +178,7 @@ struct ToStringVisitor {
 	}
 };
 
-void Circuit::apply(Qureg& qureg) const {
+void Circuit::apply(quest::Qureg& qureg) const {
 	for (auto const& op : operations_) {
 		std::visit(ApplyVisitor{qureg}, op);
 	}

@@ -1,11 +1,8 @@
 //
 // Created by Erich Essmann on 31/03/2025.
 //
-#include "compatibility.hpp"
 #include "config/eigen.hpp"
-#include "qsvt.hpp"
 
-#include <quest.h>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 #include <cmath>
@@ -14,6 +11,11 @@
 #include <numbers>
 #include <random>
 #include <vector>
+
+import qsvt;
+import quest;
+
+using namespace quest;
 
 namespace {
 // Helper for generating random matrices

@@ -1,4 +1,4 @@
-add_library(utilities INTERFACE)
+add_library(utilities)
 
 add_library(quest_qsvt::utilities ALIAS utilities)
 target_link_libraries(utilities INTERFACE quest_qsvt_options quest_qsvt_warnings)
@@ -9,39 +9,18 @@ target_link_libraries(utilities INTERFACE fmt::fmt-header-only)
 target_include_directories(utilities INTERFACE ${POCKETFFT_INCLUDE_DIRS})
 
 target_sources(utilities
-		INTERFACE
-		FILE_SET headers TYPE HEADERS
-		BASE_DIRS include
-		FILES include/formatter.hpp
-		include/matrices.hpp
-		include/utilities.hpp
-		include/dct.hpp
-)
-
-if (OpenMP_FOUND)
-	target_link_libraries(utilities INTERFACE OpenMP::OpenMP_CXX)
-elseif (MPI_FOUND)
-	target_link_libraries(utilities INTERFACE MPI::MPI_CXX)
-endif ()
-
-
-add_library(convert)
-
-add_library(quest_qsvt::convert ALIAS convert)
-target_link_libraries(convert PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(convert PUBLIC Eigen3::Eigen)
-target_link_libraries(convert PRIVATE QuEST::QuEST)
-target_link_libraries(convert PUBLIC range-v3::range-v3)
-target_link_libraries(convert PUBLIC qsvt_config)
-
-target_sources(convert
 		PUBLIC
-		FILE_SET headers TYPE HEADERS
+		FILE_SET cxx_modules TYPE CXX_MODULES
 		BASE_DIRS include
-		FILES include/conversion.hpp
+		FILES
+		include/utilities.ixx
+		include/conversion.ixx
+		include/dct.ixx
+		include/formatter.ixx
+		include/matrices.ixx
 )
 
-target_sources(convert
+target_sources(utilities
 		PRIVATE
 		src/conversion.cpp
 )

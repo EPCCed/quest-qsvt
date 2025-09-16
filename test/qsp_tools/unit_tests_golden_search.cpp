@@ -11,7 +11,7 @@
 #include <numbers>
 #include <random>
 
-#include "golden_search.hpp"
+import qsp.utils;
 
 using namespace qsp_tools::golden_search;
 

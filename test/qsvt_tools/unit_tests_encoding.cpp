@@ -10,8 +10,8 @@
 #include <Eigen/Eigen>
 #include <random>
 
-#include "encoding/hermitianisation.hpp"
-#include "utilities.hpp"
+import qsvt;
+import utils;
 
 static constexpr bool VERBOSE = false;
 

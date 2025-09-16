@@ -9,7 +9,7 @@
 #include <Eigen/Dense>
 #include <random>
 
-#include "encoding/block_encoding.hpp"
+import qsvt;
 
 template <int N>
 constexpr auto matrix_dim() -> int {

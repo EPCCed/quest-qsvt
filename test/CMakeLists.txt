@@ -25,7 +25,7 @@ include(Catch)
 
 add_library(quest_test_runner EXCLUDE_FROM_ALL)
 target_sources(quest_test_runner PRIVATE catch_main.cpp)
-target_link_libraries(quest_test_runner PUBLIC QuEST::QuEST)
+target_link_libraries(quest_test_runner PUBLIC quest)
 target_link_libraries(quest_test_runner PUBLIC Catch2::Catch2)
 
 add_subdirectory(utils)

@@ -15,10 +15,10 @@ target_link_libraries(qsp_solver PUBLIC qsvt_config)
 
 target_sources(qsp_solver
 		PUBLIC
-		FILE_SET headers TYPE HEADERS
+		FILE_SET cxx_modules TYPE CXX_MODULES
 		BASE_DIRS include
 		FILES
-		include/qsp_solver.hpp
+		include/qsp_solver.ixx
 )
 target_sources(qsp_solver
 		PRIVATE

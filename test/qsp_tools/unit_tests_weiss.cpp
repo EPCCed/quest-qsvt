@@ -12,9 +12,9 @@
 
 #include <Eigen/Dense>
 #include <random>
+#include <range/v3/all.hpp>
 
-#include "polynomial.hpp"
-#include "weiss.hpp"
+import qsp.utils;
 
 using namespace qsp_tools;
 using namespace Catch;

@@ -1,7 +1,7 @@
 //
 // Created by Erich Essmann on 21/02/2025.
 //
-#include "gates.hpp"
+module;
 #include "config/eigen.hpp"
 
 #include <cmath>
@@ -9,7 +9,10 @@
 #include <Eigen/Eigen>
 #include <format>
 
-#include "conversion.hpp"
+module qsvt;
+import utils;
+import quest;
+
 
 namespace qsvt_tools::gates {
 auto qubit_r_gate_matrix(double theta, double phi, double lambda)
@@ -32,10 +35,10 @@ auto qubit_r_gate_matrix(double theta, double phi, double lambda)
 }
 
 // Implement RGateOperation
-void RGateOperation::apply_impl(Qureg& qureg) const {
+void RGateOperation::apply_impl(quest::Qureg& qureg) const {
 	auto r_matrix = gates::qubit_r_gate_matrix(theta_, phi_, lambda_);
-	auto quest_matrix = conversion::eigen_to_compmatr1(r_matrix);
-	applyCompMatr1(qureg, target_qubits_.front(), quest_matrix);
+	auto quest_matrix = utils::conversion::eigen_to_compmatr1(r_matrix);
+	quest::applyCompMatr1(qureg, target_qubits_.front(), quest_matrix);
 }
 
 std::string RGateOperation::to_string_impl() const {
@@ -44,8 +47,8 @@ std::string RGateOperation::to_string_impl() const {
 }
 
 // Implement PauliXOperation
-void PauliXOperation::apply_impl(Qureg& qureg) const {
-	applyPauliX(qureg, target_qubits_.front());
+void PauliXOperation::apply_impl(quest::Qureg& qureg) const {
+	quest::applyPauliX(qureg, target_qubits_.front());
 }
 
 std::string PauliXOperation::to_string_impl() const {
@@ -53,8 +56,8 @@ std::string PauliXOperation::to_string_impl() const {
 }
 
 // Implement PauliYOperation
-void PauliYOperation::apply_impl(Qureg& qureg) const {
-	applyPauliY(qureg, target_qubits_.front());
+void PauliYOperation::apply_impl(quest::Qureg& qureg) const {
+	quest::applyPauliY(qureg, target_qubits_.front());
 }
 
 std::string PauliYOperation::to_string_impl() const {
@@ -62,8 +65,8 @@ std::string PauliYOperation::to_string_impl() const {
 }
 
 // Implement PauliZOperation
-void PauliZOperation::apply_impl(Qureg& qureg) const {
-	applyPauliZ(qureg, target_qubits_.front());
+void PauliZOperation::apply_impl(quest::Qureg& qureg) const {
+	quest::applyPauliZ(qureg, target_qubits_.front());
 }
 
 std::string PauliZOperation::to_string_impl() const {
@@ -71,8 +74,8 @@ std::string PauliZOperation::to_string_impl() const {
 }
 
 // Implement HadamardOperation
-void HadamardOperation::apply_impl(Qureg& qureg) const {
-	applyHadamard(qureg, target_qubits_.front());
+void HadamardOperation::apply_impl(quest::Qureg& qureg) const {
+	quest::applyHadamard(qureg, target_qubits_.front());
 }
 
 std::string HadamardOperation::to_string_impl() const {
@@ -80,8 +83,8 @@ std::string HadamardOperation::to_string_impl() const {
 }
 
 // Implement PhaseOperation
-void PhaseOperation::apply_impl(Qureg& qureg) const {
-	applyS(qureg, target_qubits_.front());
+void PhaseOperation::apply_impl(quest::Qureg& qureg) const {
+	quest::applyS(qureg, target_qubits_.front());
 }
 
 std::string PhaseOperation::to_string_impl() const {
@@ -89,8 +92,8 @@ std::string PhaseOperation::to_string_impl() const {
 }
 
 // Implement TGateOperation
-void TGateOperation::apply_impl(Qureg& qureg) const {
-	applyT(qureg, target_qubits_.front());
+void TGateOperation::apply_impl(quest::Qureg& qureg) const {
+	quest::applyT(qureg, target_qubits_.front());
 }
 
 std::string TGateOperation::to_string_impl() const {
@@ -98,8 +101,8 @@ std::string TGateOperation::to_string_impl() const {
 }
 
 // Implement CNOTOperation
-void CNOTOperation::apply_impl(Qureg& qureg) {
-	applyControlledMultiQubitNot(qureg, control_qubits_.front(),
+void CNOTOperation::apply_impl(quest::Qureg& qureg) {
+	quest::applyControlledMultiQubitNot(qureg, control_qubits_.front(),
 	                             target_qubits_.data(),
 	                             static_cast<int>(target_qubits_.size()));
 }
@@ -110,23 +113,23 @@ std::string CNOTOperation::to_string_impl() const {
 }
 
 // Implement MultiStateControlledReflectionOperation
-void MultiStateControlledReflectionOperation::apply_impl(Qureg& qureg) const {
+void MultiStateControlledReflectionOperation::apply_impl(quest::Qureg& qureg) const {
 	// Compute the reflection matrix based on the isometry
 	auto reflection = gates::reflection_matrix<
 			Eigen::MatrixXcd, gates::reflection_convention::Negative>(isometry_);
 
 	// Convert Eigen matrix to QuEST matrix
-	auto quest_matrix = conversion::eigen_to_compmatr(reflection);
+	auto quest_matrix = utils::conversion::eigen_to_compmatr(reflection);
 
 	// Apply multi-state controlled operation
-	applyMultiStateControlledCompMatr(
+	quest::applyMultiStateControlledCompMatr(
 			qureg, const_cast<int*>(control_qubits_.data()),
 			const_cast<int*>(control_states_.data()),
 			static_cast<int>(control_qubits_.size()),
 			const_cast<int*>(target_qubits_.data()),
 			static_cast<int>(target_qubits_.size()), quest_matrix);
 	// Clean up
-	destroyCompMatr(quest_matrix);
+	quest::destroyCompMatr(quest_matrix);
 }
 
 std::string MultiStateControlledReflectionOperation::to_string_impl() const {
@@ -154,16 +157,16 @@ std::string MultiStateControlledReflectionOperation::to_string_impl() const {
 }
 
 // Implement MultiStateControlledUnitaryOperation
-void MultiStateControlledUnitaryOperation::apply_impl(Qureg& qureg) const {
+void MultiStateControlledUnitaryOperation::apply_impl(quest::Qureg& qureg) const {
 	// Use the unitary matrix directly or its conjugate transpose
 	Eigen::MatrixXcd matrix_to_apply =
 			conjugate_transpose_ ? unitary_.adjoint() : unitary_;
 
 	// Convert Eigen matrix to QuEST matrix
-	auto quest_matrix = conversion::eigen_to_compmatr(matrix_to_apply);
+	auto quest_matrix = utils::conversion::eigen_to_compmatr(matrix_to_apply);
 
 	// Apply multi-state controlled operation
-	applyMultiStateControlledCompMatr(
+	quest::applyMultiStateControlledCompMatr(
 			qureg, const_cast<int*>(control_qubits_.data()),
 			const_cast<int*>(control_states_.data()),
 			static_cast<int>(control_qubits_.size()),
@@ -171,7 +174,7 @@ void MultiStateControlledUnitaryOperation::apply_impl(Qureg& qureg) const {
 			static_cast<int>(target_qubits_.size()), quest_matrix);
 
 	// Clean up
-	destroyCompMatr(quest_matrix);
+	quest::destroyCompMatr(quest_matrix);
 }
 
 std::string MultiStateControlledUnitaryOperation::to_string_impl() const {

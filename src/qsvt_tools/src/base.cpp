@@ -1,10 +1,12 @@
 //
 // Created by Erich Essmann on 21/02/2025.
 //
-#include "base.hpp"
+module;
 #include "config/config.hpp"
 
 #include <fmt/format.h>
+
+module qsvt;
 
 namespace qsvt_tools {
 auto version() -> void {

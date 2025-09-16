@@ -14,19 +14,19 @@ target_link_libraries(qsp_utils PUBLIC qsvt_config)
 
 target_sources(qsp_utils
 		PUBLIC
-		FILE_SET headers TYPE HEADERS
+		FILE_SET cxx_modules TYPE CXX_MODULES
 		BASE_DIRS include
 		FILES
-		include/qsp_utils.hpp
-		include/chebyshev.hpp
-		include/golden_search.hpp
-		include/remez.hpp
-		include/critical_points.hpp
-		include/function_info.hpp
-		include/interval_derivative.hpp
-		include/polynomial.hpp
-		include/nlft.hpp
-		include/weiss.hpp
+		include/qsp_utils.ixx
+		include/chebyshev.ixx
+		include/golden_search.ixx
+		include/remez.ixx
+		include/critical_points.ixx
+		include/function_info.ixx
+		include/interval_derivative.ixx
+		include/polynomial.ixx
+		include/nlft.ixx
+		include/weiss.ixx
 )
 
 target_sources(qsp_utils

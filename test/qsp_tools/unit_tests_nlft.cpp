@@ -14,10 +14,8 @@
 #include <catch2/matchers/catch_matchers_all.hpp>
 #include <Eigen/Eigen>
 
-#include "formatter.hpp"
-#include "nlft.hpp"
-#include "polynomial.hpp"
-#include "weiss.hpp"
+import utils;
+import qsp.utils;
 
 using namespace qsp_tools;
 using namespace qsp_tools::polynomial;

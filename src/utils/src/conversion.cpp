@@ -1,12 +1,13 @@
-#include "conversion.hpp"
+module;
 #include "config/eigen.hpp"
 
-#include <quest.h>
 #include <cassert>
 #include <cmath>
 #include <Eigen/Dense>
 
-namespace conversion {
+module utils;
+
+namespace utils::conversion {
 /*--------------------------------------------------
  | Fixed-size: CompMatr1 (2x2)
  *--------------------------------------------------*/

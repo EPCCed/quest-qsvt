@@ -1,3 +1,4 @@
+add_subdirectory(quest)
 add_subdirectory(utils)
 add_subdirectory(io)
 add_subdirectory(qsp_tools)
