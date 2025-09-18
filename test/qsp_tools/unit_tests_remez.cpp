@@ -2,14 +2,15 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
-#include <format>
-#include <print>
+
+#include <fmt/format.h>
 #include <range/v3/algorithm/sort.hpp>
 #include <range/v3/view/enumerate.hpp>
 #include <range/v3/view/linear_distribute.hpp>
 #include <range/v3/view/transform.hpp>
 
 #include "remez.hpp"
+#include "formatter.hpp"
 
 using namespace qsp_tools::remez;
 

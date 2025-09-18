@@ -7,13 +7,14 @@
 
 #include <complex>
 #include <expected>
-#include <format>
 #include <memory>
 #include <numbers>
 #include <optional>
-#include <print>
 #include <string>
 #include <vector>
+
+#include <autodiff/forward/dual.hpp>
+#include <fmt/format.h>
 
 #include "qsp_utils.hpp"
 

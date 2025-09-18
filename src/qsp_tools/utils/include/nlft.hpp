@@ -6,7 +6,6 @@
 
 #include <cmath>
 #include <complex>
-#include <format>
 #include <numbers>
 #include <optional>
 #include <utility>
@@ -15,7 +14,7 @@
 
 #include <Eigen/Eigen>
 #include <unsupported/Eigen/FFT>
-
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <range/v3/to_container.hpp>
 #include <range/v3/view/concat.hpp>

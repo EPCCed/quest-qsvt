@@ -7,68 +7,99 @@
 
 #include <complex>
 #include <concepts>
+
 #include <Eigen/Core>
-#include <format>
+#include <fmt/format.h>
+#include <fmt/std.h>
+#include <fmt/os.h>
+#include <fmt/ranges.h>
 
-// Formatter for std::complex
-template <typename T>
-struct std::formatter<std::complex<T>> {
-	// Use the formatter of the underlying type by default
-	std::formatter<T> value_formatter;
+// // Formatter for std::complex
+// template <typename T>
+// struct fmt::formatter<std::complex<T>> {
+// 	// Use the formatter of the underlying type by default
+// 	fmt::formatter<T> value_formatter;
+//
+// 	// Parse format specifications and pass them to the underlying formatter
+// 	constexpr auto parse(fmt::format_parse_context& ctx) {
+// 		return value_formatter.parse(ctx);
+// 	}
+//
+// 	// Format the complex number
+// 	auto format(std::complex<T> const& val, format_context& ctx) const {
+// 		auto out = ctx.out();
+//
+// 		// Format real part using the formatter for the underlying type
+// 		value_formatter.format(val.real(), ctx);
+//
+// 		// Format sign of imaginary part
+// 		if (val.imag() >= 0) {
+// 			out = format_to(out, "+");
+// 		}
+//
+// 		// Format imaginary part using the formatter for the underlying type
+// 		value_formatter.format(std::abs(val.imag()), ctx);
+//
+// 		// Add the imaginary unit
+// 		out = format_to(out, "i");
+//
+// 		return out;
+// 	}
+// };
 
-	// Parse format specifications and pass them to the underlying formatter
-	constexpr auto parse(std::format_parse_context& ctx) {
-		return value_formatter.parse(ctx);
-	}
+// Formatter for Eigen expressions
+template <typename Derived>
+struct fmt::formatter<Eigen::EigenBase<Derived>> {
+	// Simple parse implementation
+	constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
 
-	// Format the complex number
-	auto format(std::complex<T> const& val, std::format_context& ctx) const {
+	// Format implementation
+	auto format(Eigen::EigenBase<Derived> const& matrix, format_context& ctx) const {
+		using Mat = Derived::PlainObject;
 		auto out = ctx.out();
 
-		// Format real part using the formatter for the underlying type
-		value_formatter.format(val.real(), ctx);
+		Mat mat_eval = matrix.eval();
 
-		// Format sign of imaginary part
-		if (val.imag() >= 0) {
-			out = std::format_to(out, "+");
+		for (Eigen::Index r = 0; r < matrix.rows(); ++r) {
+			if (r > 0) {
+				out = fmt::format_to(out, "\n");
+			}
+
+			for (Eigen::Index c = 0; c < matrix.cols(); ++c) {
+				if (c > 0) {
+					out = fmt::format_to(out, " ");
+				}
+
+				// Use directly the formatting of the scalar type
+				out = fmt::format_to(out, "{}", mat_eval(r, c));
+			}
 		}
-
-		// Format imaginary part using the formatter for the underlying type
-		value_formatter.format(std::abs(val.imag()), ctx);
-
-		// Add the imaginary unit
-		out = std::format_to(out, "i");
 
 		return out;
 	}
 };
 
-// Concept for Eigen expressions
-template <typename T>
-concept EigenExpression = std::derived_from<T, Eigen::EigenBase<T>>;
-
-// Formatter for Eigen expressions
-template <EigenExpression T>
-struct std::formatter<T> {
+template <typename Scalar, Eigen::Index Rows, Eigen::Index Columns>
+struct fmt::formatter<Eigen::Matrix<Scalar, Rows, Columns>> {
 	// Simple parse implementation
-	constexpr auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+	constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
 
 	// Format implementation
-	auto format(T const& matrix, std::format_context& ctx) const {
+	auto format(Eigen::Matrix<Scalar, Rows, Columns> const& matrix, format_context& ctx) const {
 		auto out = ctx.out();
 
 		for (Eigen::Index r = 0; r < matrix.rows(); ++r) {
 			if (r > 0) {
-				out = std::format_to(out, "\n");
+				out = fmt::format_to(out, "\n");
 			}
 
 			for (Eigen::Index c = 0; c < matrix.cols(); ++c) {
 				if (c > 0) {
-					out = std::format_to(out, " ");
+					out = fmt::format_to(out, " ");
 				}
 
 				// Use directly the formatting of the scalar type
-				out = std::format_to(out, "{}", matrix.derived()(r, c));
+				out = fmt::format_to(out, "{}", matrix(r, c));
 			}
 		}
 

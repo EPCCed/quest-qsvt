@@ -9,13 +9,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <format>
 #include <queue>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <range/v3/range/conversion.hpp>
 #include <range/v3/view/drop.hpp>
@@ -626,7 +626,7 @@ auto make_critical_point_finder(F&& fun, NewtonConfig<T> config = {}) {
  * @brief fmt formatter for CriticalPointType.
  */
 template <>
-struct std::formatter<qsp_tools::critical_point::CriticalPointType>
+struct fmt::formatter<qsp_tools::critical_point::CriticalPointType>
 		: formatter<string_view> {
 	auto format(qsp_tools::critical_point::CriticalPointType critical_point_type,
 	            format_context& ctx) const -> format_context::iterator;
@@ -636,7 +636,7 @@ struct std::formatter<qsp_tools::critical_point::CriticalPointType>
  * @brief fmt formatter for CriticalPointError.
  */
 template <>
-struct std::formatter<qsp_tools::critical_point::CriticalPointError>
+struct fmt::formatter<qsp_tools::critical_point::CriticalPointError>
 		: formatter<string_view> {
 	auto format(
 			qsp_tools::critical_point::CriticalPointError critical_point_error,
@@ -647,7 +647,7 @@ struct std::formatter<qsp_tools::critical_point::CriticalPointError>
  * @brief fmt formatter for NewtonResult.
  */
 template <>
-struct std::formatter<qsp_tools::critical_point::NewtonResult>
+struct fmt::formatter<qsp_tools::critical_point::NewtonResult>
 		: formatter<string_view> {
 	auto format(qsp_tools::critical_point::NewtonResult newton_result,
 	            format_context& ctx) const -> format_context::iterator;

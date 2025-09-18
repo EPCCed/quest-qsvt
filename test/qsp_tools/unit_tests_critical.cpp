@@ -1,6 +1,5 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include <format>
 #include <iostream>
 
 #include <catch2/generators/catch_generators.hpp>
@@ -12,6 +11,7 @@
 #include <numbers>
 #include <range/v3/all.hpp>
 #include <type_traits>
+#include <fmt/format.h>
 
 #include "critical_points.hpp"
 
@@ -109,7 +109,7 @@ class CriticalPointMatcher final : public Catch::Matchers::MatcherGenericBase {
 	}
 
 	std::string describe() const override {
-		return std::format("critical point with type {} within tolerance {}",
+		return fmt::format("critical point with type {} within tolerance {}",
 		                   expected_type_, tolerance_);
 	}
 };

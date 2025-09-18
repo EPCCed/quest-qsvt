@@ -2,13 +2,16 @@
 // Created by Erich Essmann on 18/06/2025.
 //
 #pragma once
+
+#include <tuple>
+#include <type_traits>
+
 #include <autodiff/forward/dual.hpp>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <boost/numeric/interval.hpp>
 #include <boost/numeric/interval/io.hpp>
 #include <boost/numeric/interval/transc.hpp>
-#include <tuple>
-#include <type_traits>
+
 
 #include "function_info.hpp"
 

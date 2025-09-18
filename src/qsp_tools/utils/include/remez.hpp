@@ -3,21 +3,22 @@
 //
 #pragma once
 
-#include <spdlog/spdlog.h>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <Eigen/Eigen>
 #include <functional>
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <tuple>
+#include <vector>
+
+#include <Eigen/Eigen>
+#include <spdlog/spdlog.h>
 #include <range/v3/algorithm/sort.hpp>
 #include <range/v3/range/conversion.hpp>
 #include <range/v3/view/iota.hpp>
 #include <range/v3/view/transform.hpp>
-#include <tuple>
-#include <vector>
 
 #include "chebyshev.hpp"
 #include "critical_points.hpp"

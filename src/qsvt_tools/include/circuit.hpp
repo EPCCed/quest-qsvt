@@ -27,6 +27,7 @@ namespace qsvt_tools::circuit {
  * can apply them to a QuEST `Qureg`. Includes helpers to build a Generalised
  * QSVT (GQSVT) circuit from a block-encoding using Hermitianisation.
  */
+
 /**
  * @brief A quantum circuit represented as a sequence of gate operations
  */

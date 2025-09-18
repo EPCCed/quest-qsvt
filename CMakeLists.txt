@@ -45,9 +45,6 @@ target_compile_features(quest_qsvt_options INTERFACE cxx_std_${CMAKE_CXX_STANDAR
 add_library(quest_qsvt::quest_qsvt_options ALIAS quest_qsvt_options)
 add_library(quest_qsvt::quest_qsvt_warnings ALIAS quest_qsvt_warnings)
 
-# Force spdlog to use std::format
-target_compile_definitions(quest_qsvt_options INTERFACE SPDLOG_USE_STD_FORMAT)
-
 # configure files based on CMake configuration options
 add_subdirectory(configured_files)
 add_subdirectory(extern)

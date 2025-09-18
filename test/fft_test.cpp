@@ -7,8 +7,7 @@
 #include <Eigen/Eigen>
 #include <unsupported/Eigen/FFT>
 
-#include <format>
-#include <print>
+#include <fmt/format.h>
 #include "formatter.hpp"
 
 int main() {
@@ -23,9 +22,9 @@ int main() {
 
 	vector_t rvec = fft.inv(ivec);
 
-	std::println("double -> {}bytes,\tlong double -> {}bytes", sizeof(double),
+	fmt::println("double -> {}bytes,\tlong double -> {}bytes", sizeof(double),
 	             sizeof(long double));
-	std::println("vec:\t{}", vec.transpose());
-	std::println("ivec:\t{}", ivec.transpose());
-	std::println("ovec:\t{}", rvec.transpose());
+	fmt::println("vec:\t{}", vec.transpose());
+	fmt::println("ivec:\t{}", ivec.transpose());
+	fmt::println("ovec:\t{}", rvec.transpose());
 }

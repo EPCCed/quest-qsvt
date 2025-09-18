@@ -3,8 +3,6 @@
 //
 #pragma once
 
-#include <spdlog/spdlog.h>
-#include <boost/multiprecision/cpp_bin_float.hpp>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +10,9 @@
 #include <functional>
 #include <numbers>
 #include <type_traits>
+
+#include <spdlog/spdlog.h>
+#include <boost/multiprecision/cpp_bin_float.hpp>
 
 #include "function_info.hpp"
 

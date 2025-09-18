@@ -15,7 +15,7 @@
 // };
 
 // Helper function to format error messages
-auto std::formatter<qsp_tools::polynomial::PolynomialError>::format(
+auto fmt::formatter<qsp_tools::polynomial::PolynomialError>::format(
 		qsp_tools::polynomial::PolynomialError polynomial_error,
 		format_context& ctx) const -> format_context::iterator {
 	using namespace qsp_tools::polynomial;

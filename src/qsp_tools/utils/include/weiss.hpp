@@ -5,12 +5,14 @@
 
 #include "config/eigen.hpp"
 
-#include <spdlog/spdlog.h>
 #include <concepts>
-#include <Eigen/Eigen>
 #include <expected>
 #include <ranges>
+
+#include <Eigen/Eigen>
 #include <unsupported/Eigen/FFT>
+#include <spdlog/spdlog.h>
+
 
 #include "formatter.hpp"
 #include "polynomial.hpp"

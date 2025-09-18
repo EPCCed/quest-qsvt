@@ -8,7 +8,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		spdlog::spdlog_header_only
+		fmt::fmt
+		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -41,7 +42,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		spdlog::spdlog_header_only
+		fmt::fmt
+		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -74,7 +76,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		spdlog::spdlog_header_only
+		fmt::fmt
+		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -105,7 +108,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		spdlog::spdlog_header_only
+		fmt::fmt
+		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -136,7 +140,8 @@ target_link_libraries(
 		Boost::boost
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		spdlog::spdlog_header_only
+		fmt::fmt
+		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -166,7 +171,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		spdlog::spdlog_header_only
+		fmt::fmt
+		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -196,7 +202,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		spdlog::spdlog_header_only
+		fmt::fmt
+		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -226,7 +233,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		spdlog::spdlog_header_only
+		fmt::fmt
+		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities

@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <format>
 #include <initializer_list>
 #include <limits>
 #include <map>
@@ -28,6 +27,7 @@
 #include <Eigen/src/Core/Matrix.h>
 #include <Eigen/src/Core/util/Constants.h>
 #include <Eigen/src/SVD/BDCSVD.h>
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <range/v3/view/iota.hpp>
 
@@ -2736,8 +2736,8 @@ auto sup_norm_on_disc(
 }  // namespace qsp_tools::polynomial
 
 template <typename Scalar, qsp_tools::polynomial::Basis B>
-struct std::formatter<qsp_tools::polynomial::Polynomial<Scalar, B>> {
-	constexpr auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+struct fmt::formatter<qsp_tools::polynomial::Polynomial<Scalar, B>> {
+	constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
 
 	template <typename FormatContext>
 	auto format(qsp_tools::polynomial::Polynomial<Scalar, B> const& p,
@@ -2757,52 +2757,52 @@ struct std::formatter<qsp_tools::polynomial::Polynomial<Scalar, B>> {
 			}
 
 			if (!first) {
-				out = std::format_to(out, " + ");
+				out = fmt::format_to(out, " + ");
 			}
 			first = false;
 
 			// Coefficient
 			if constexpr (qsp_tools::complex_number<Scalar>) {
-				out = std::format_to(out, "({})·", a);
+				out = fmt::format_to(out, "({})·", a);
 			} else {
-				out = std::format_to(out, "{}·", a);
+				out = fmt::format_to(out, "{}·", a);
 			}
 
 			// Term by basis
 			if constexpr (B == qsp_tools::polynomial::Basis::Monomial) {
 				if (e == 0) {
-					out = std::format_to(out, "1");
+					out = fmt::format_to(out, "1");
 				} else if (e == 1) {
-					out = std::format_to(out, "{}", var);
+					out = fmt::format_to(out, "{}", var);
 				} else {
-					out = std::format_to(out, "{}^{}", var, e);
+					out = fmt::format_to(out, "{}^{}", var, e);
 				}
 			} else if constexpr (B == qsp_tools::polynomial::Basis::Laurent) {
 				if (e == 0) {
-					out = std::format_to(out, "1");
+					out = fmt::format_to(out, "1");
 				} else {
-					out = std::format_to(out, "{}^{}", var, e);
+					out = fmt::format_to(out, "{}^{}", var, e);
 				}
 			} else if constexpr (B == qsp_tools::polynomial::Basis::Chebyshev) {
-				out = std::format_to(out, "T_{}({})", e, var);
+				out = fmt::format_to(out, "T_{}({})", e, var);
 			} else if constexpr (B == qsp_tools::polynomial::Basis::Hermite) {
-				out = std::format_to(out, "H_{}({})", e, var);
+				out = fmt::format_to(out, "H_{}({})", e, var);
 			} else if constexpr (B == qsp_tools::polynomial::Basis::Laguerre) {
-				out = std::format_to(out, "L_{}({})", e, var);
+				out = fmt::format_to(out, "L_{}({})", e, var);
 			} else {
 				// Jacobi
-				out = std::format_to(out, "P_{}({})", e, var);
+				out = fmt::format_to(out, "P_{}({})", e, var);
 			}
 		}
 		if (first) {
-			out = std::format_to(out, "0");
+			out = fmt::format_to(out, "0");
 		}
 		return out;
 	}
 };
 
 template <>
-struct std::formatter<qsp_tools::polynomial::PolynomialError>
+struct fmt::formatter<qsp_tools::polynomial::PolynomialError>
 		: formatter<string_view> {
 	auto format(qsp_tools::polynomial::PolynomialError polynomial_error,
 	            format_context& ctx) const -> format_context::iterator;

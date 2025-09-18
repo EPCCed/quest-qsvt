@@ -7,7 +7,6 @@
 
 #include <quest.h>
 #include <Eigen/Dense>
-#include <format>
 
 /**
  * @brief Namespace for conversion utilities between QuEST and Eigen library

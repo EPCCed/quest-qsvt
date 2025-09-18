@@ -5,7 +5,7 @@
 #include <format>
 #include <string_view>
 
-auto std::formatter<qsp_tools::critical_point::NewtonResult>::format(
+auto fmt::formatter<qsp_tools::critical_point::NewtonResult>::format(
 		qsp_tools::critical_point::NewtonResult newton_result,
 		format_context& ctx) const -> format_context::iterator {
 	using namespace qsp_tools::critical_point;
@@ -29,10 +29,10 @@ auto std::formatter<qsp_tools::critical_point::NewtonResult>::format(
 			break;
 	}
 
-	return std::formatter<string_view>::format(name, ctx);
+	return formatter<string_view>::format(name, ctx);
 }
 
-auto std::formatter<qsp_tools::critical_point::CriticalPointError>::format(
+auto fmt::formatter<qsp_tools::critical_point::CriticalPointError>::format(
 		qsp_tools::critical_point::CriticalPointError critical_point_error,
 		format_context& ctx) const -> format_context::iterator {
 	using namespace qsp_tools::critical_point;
@@ -68,7 +68,7 @@ auto std::formatter<qsp_tools::critical_point::CriticalPointError>::format(
 	return formatter<string_view>::format(name, ctx);
 }
 
-auto std::formatter<qsp_tools::critical_point::CriticalPointType>::format(
+auto fmt::formatter<qsp_tools::critical_point::CriticalPointType>::format(
 		qsp_tools::critical_point::CriticalPointType critical_point_type,
 		format_context& ctx) const -> format_context::iterator {
 	using namespace qsp_tools::critical_point;

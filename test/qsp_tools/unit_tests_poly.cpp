@@ -9,8 +9,7 @@
 #include <catch2/matchers/catch_matchers_all.hpp>
 
 #include <Eigen/Dense>
-#include <format>
-#include <print>
+
 
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <cmath>
@@ -19,6 +18,7 @@
 #include <numbers>
 #include <random>
 #include <type_traits>
+#include <fmt/format.h>
 
 #include "dct.hpp"
 #include "formatter.hpp"
@@ -244,8 +244,8 @@ TEST_CASE("fmt pretty printer chooses variable by scalar type",
 	using PC = polynomial::Monomial<std::complex<double>>;
 	PM pr({1.0, 2.0});  // 1 + 2 x
 	PC pc({{1.0, 0.0}, {0.5, 0.5}});
-	auto s1 = std::format("{}", pr);
-	auto s2 = std::format("{}", pc);
+	auto s1 = fmt::format("{}", pr);
+	auto s2 = fmt::format("{}", pc);
 	spdlog::debug("{}", pr);
 	spdlog::debug("{}", pc);
 	REQUIRE_THAT(s1, Catch::Matchers::ContainsSubstring("x"));
