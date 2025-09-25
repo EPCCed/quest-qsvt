@@ -112,10 +112,6 @@ function(
 	target_compile_options(
 			${project_name}
 			INTERFACE # C++ warnings
-			$<$<COMPILE_LANGUAGE:CXX>:${PROJECT_WARNINGS_CXX}>
-			# C warnings
-			$<$<COMPILE_LANGUAGE:C>:${PROJECT_WARNINGS_C}>
-			# Cuda warnings
-			$<$<COMPILE_LANGUAGE:CUDA>:${PROJECT_WARNINGS_CUDA}>
+			${PROJECT_WARNINGS_CXX}
 	)
 endfunction()

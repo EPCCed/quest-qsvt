@@ -88,70 +88,40 @@ function(quest_qsvt_package_project)
 				"${CMAKE_INSTALL_DATADIR}/${_PackageProject_NAME}"
 		)
 	endif ()
-	# ycm args
-	set(_PackageProject_INSTALL_DESTINATION
-			"${_PackageProject_CONFIG_INSTALL_DESTINATION}"
-	)
 
-	# Installation of the public/interface includes
-	if (NOT "${_PackageProject_PUBLIC_INCLUDES}" STREQUAL "")
-		foreach (_INC ${_PackageProject_PUBLIC_INCLUDES})
-			# make include absolute
-			if (NOT IS_ABSOLUTE ${_INC})
-				set(_INC "${CMAKE_CURRENT_SOURCE_DIR}/${_INC}")
-			endif ()
-			# install include
-			if (IS_DIRECTORY ${_INC})
-				# the include directories are directly installed to the install destination. If you want an `include` folder in the install destination, name your include directory as `include` (or install it manually using `install()` command).
-				install(DIRECTORY ${_INC} DESTINATION "./")
-			else ()
-				install(FILES ${_INC} DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
-			endif ()
-		endforeach ()
-	endif ()
 
-	# Append the configured public dependencies
-	if (NOT "${_PackageProject_PUBLIC_DEPENDENCIES_CONFIGURED}" STREQUAL "")
-		set(_PUBLIC_DEPENDENCIES_CONFIG)
-		foreach (DEP ${_PackageProject_PUBLIC_DEPENDENCIES_CONFIGURED})
-			list(APPEND _PUBLIC_DEPENDENCIES_CONFIG "${DEP} CONFIG")
-		endforeach ()
-	endif ()
-	list(
-			APPEND
-			_PackageProject_PUBLIC_DEPENDENCIES
-			${_PUBLIC_DEPENDENCIES_CONFIG}
-	)
-	# ycm arg
-	set(_PackageProject_DEPENDENCIES ${_PackageProject_PUBLIC_DEPENDENCIES})
-
-	# Append the configured private dependencies
-	if (NOT "${_PackageProject_PRIVATE_DEPENDENCIES_CONFIGURED}" STREQUAL "")
-		set(_PRIVATE_DEPENDENCIES_CONFIG)
-		foreach (DEP ${_PackageProject_PRIVATE_DEPENDENCIES_CONFIGURED})
-			list(APPEND _PRIVATE_DEPENDENCIES_CONFIG "${DEP} CONFIG")
-		endforeach ()
-	endif ()
-	# ycm arg
-	list(
-			APPEND
-			_PackageProject_PRIVATE_DEPENDENCIES
-			${_PRIVATE_DEPENDENCIES_CONFIG}
-	)
 
 	# Installation of package (compatible with vcpkg, etc)
+	include(CMakePackageConfigHelpers)
+	write_basic_package_version_file(
+			"${CMAKE_CURRENT_BINARY_DIR}/${_PackageProject_EXPORT}ConfigVersion.cmake"
+			COMPATIBILITY ExactVersion
+	)
+	install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${_PackageProject_EXPORT}ConfigVersion.cmake"
+			DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${_PackageProject_NAME}"
+	)
 	install(
 			TARGETS ${_PackageProject_TARGETS}
 			EXPORT ${_PackageProject_EXPORT}
-			LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT shlib
-			ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT lib
-			RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT bin
-			PUBLIC_HEADER DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}" COMPONENT dev
-			FILE_SET cxx_modules DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}" COMPONENT dev
-			FILE_SET generated_headers DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}" COMPONENT dev
-			FILE_SET headers DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}" COMPONENT dev
-			FILE_SET optim_header DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}/optim" COMPONENT dev
+			COMPONENT quest_qsvt
+			PUBLIC_HEADER DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}"
+			FILE_SET cxx_modules DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}/modules"
+			FILE_SET generated_headers DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}"
+			FILE_SET headers DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}"
 	)
+	install(
+			EXPORT ${_PackageProject_EXPORT}
+			NAMESPACE ${_PackageProject_NAMESPACE}
+			DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${_PackageProject_NAME}"
+			CXX_MODULES_DIRECTORY "modules"
+			EXPORT_PACKAGE_DEPENDENCIES
+	)
+
+	install(
+			PACKAGE_INFO ${_PackageProject_NAME}
+			EXPORT ${_PackageProject_EXPORT}
+	)
+
 
 	# install the usage file
 	set(_targets_str "")
@@ -180,36 +150,4 @@ function(quest_qsvt_package_project)
 
 	unset(_PackageProject_TARGETS)
 
-	# download ForwardArguments
-	include("${CMAKE_SOURCE_DIR}/cmake/ForwardArguments.cmake")
-
-	# prepare the forward arguments for ycm
-	set(_FARGS_LIST)
-	cmake_forward_arguments(
-			_PackageProject
-			_FARGS_LIST
-			OPTION_ARGS
-			"${_options};"
-			SINGLEVAR_ARGS
-			"${_oneValueArgs};EXPORT_DESTINATION;INSTALL_DESTINATION;NAMESPACE;VARS_PREFIX;EXPORT"
-			MULTIVAR_ARGS
-			"${_multiValueArgs};DEPENDENCIES;PRIVATE_DEPENDENCIES"
-	)
-
-	# download ycm
-	include(FetchContent)
-	FetchContent_Declare(
-			_ycm
-			URL
-			https://github.com/robotology/ycm-cmake-modules/archive/refs/tags/v0.18.1.zip
-	)
-	FetchContent_GetProperties(_ycm)
-	if (NOT _ycm_POPULATED)
-		FetchContent_MakeAvailable(_ycm)
-	endif ()
-	include("${_ycm_SOURCE_DIR}/modules/InstallBasicPackageFiles.cmake")
-
-	install_basic_package_files(${_PackageProject_NAME} "${_FARGS_LIST}")
-
-	include("${_ycm_SOURCE_DIR}/modules/AddUninstallTarget.cmake")
 endfunction()
