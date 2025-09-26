@@ -230,7 +230,7 @@ macro(quest_qsvt_find_dependencies)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
-	find_package(Boost REQUIRED COMPONENTS headers)
+	find_package(Boost CONFIG REQUIRED COMPONENTS headers)
 
 	# Quest
 	find_package(QuEST REQUIRED)

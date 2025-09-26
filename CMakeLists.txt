@@ -1,14 +1,10 @@
-cmake_minimum_required(VERSION 4.1.0)
+cmake_minimum_required(VERSION 3.28..4.1.0)
 
 # Only set the cxx_standard if it is not set by someone else
 if (NOT DEFINED CMAKE_CXX_STANDARD)
 	set(CMAKE_CXX_STANDARD 23)
 endif ()
 set(CMAKE_CXX_EXTENSIONS OFF)
-
-# Experimental cmake features
-set(CMAKE_EXPERIMENTAL_EXPORT_PACKAGE_DEPENDENCIES 1942b4fa-b2c5-4546-9385-83f254070067)
-set(CMAKE_EXPERIMENTAL_EXPORT_PACKAGE_INFO b80be207-778e-46ba-8080-b23bba22639e)
 
 # Set the project name and language
 project(
@@ -19,6 +15,7 @@ project(
 		LANGUAGES CXX
 )
 
+set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
 include(cmake/PreventInSourceBuilds.cmake)
 include(ProjectOptions.cmake)
 
