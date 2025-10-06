@@ -6,6 +6,10 @@ if (NOT DEFINED CMAKE_CXX_STANDARD)
 endif ()
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Experimental cmake features
+set(CMAKE_EXPERIMENTAL_EXPORT_PACKAGE_DEPENDENCIES 1942b4fa-b2c5-4546-9385-83f254070067)
+set(CMAKE_EXPERIMENTAL_EXPORT_PACKAGE_INFO b80be207-778e-46ba-8080-b23bba22639e)
+
 # Set the project name and language
 project(
 		quest_qsvt

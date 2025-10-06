@@ -29,6 +29,7 @@ int main(int argc, char* argv[]) {
 	app.set_version_flag("--version", "1.0.0");
 
 	std::string input_filename;
+	// TODO: numpy matrix sparse format instead
 	app.add_option("-i,--input", input_filename,
 	               "Input MATLAB .mat file containing matrix and angles")
 			->required()
@@ -89,7 +90,8 @@ int main(int argc, char* argv[]) {
 	}
 
 	Qureg qureg = createQureg(num_qubits);
-	initZeroState(qureg);
+  // TODO: Specify State vector
+	initPlusState(qureg);
 
 	// Run QSVT
 	spdlog::info("Applying GQSVT...");
@@ -110,6 +112,11 @@ int main(int argc, char* argv[]) {
 
 	destroyQureg(qureg);
 	finalizeQuESTEnv();
+
+	// TODO: c shim for matrix invert
+	// fortran shim
+	// TODO: input plain qssp angles as json
+	// TODO: input(mat, angles) by 20/10/2025, C/Fortran static library target, plain QSVT, Encoding,
 
 	return result ? 0 : 1;
 }

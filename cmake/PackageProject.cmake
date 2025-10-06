@@ -114,13 +114,13 @@ function(quest_qsvt_package_project)
 			NAMESPACE ${_PackageProject_NAMESPACE}
 			DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${_PackageProject_NAME}"
 			CXX_MODULES_DIRECTORY "modules"
-			#EXPORT_PACKAGE_DEPENDENCIES
+			EXPORT_PACKAGE_DEPENDENCIES
 	)
 
-	#install(
-	#		PACKAGE_INFO ${_PackageProject_NAME}
-	#		EXPORT ${_PackageProject_EXPORT}
-	#)
+	install(
+			PACKAGE_INFO ${_PackageProject_NAME}
+			EXPORT ${_PackageProject_EXPORT}
+	)
 
 
 	# install the usage file

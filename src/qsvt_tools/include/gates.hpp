@@ -302,6 +302,9 @@ class MultiStateControlledUnitaryOperation : public ControlledGateOperation {
 	bool conjugate_transpose_;
 };
 
+// TODO: add adjoint option and check
+// TODO: compress repeated unitary
+
 /**
  * @brief Type-erased container for supported gate operations.
  */

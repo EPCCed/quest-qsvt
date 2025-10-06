@@ -76,6 +76,7 @@ class Circuit {
 			std::vector<int> const& control_states,
 			std::vector<int> const& target_qubits,
 			Eigen::MatrixXcd const& isometry);
+    // TODO: Add plain qsvt
 
 	/**
 	 * @brief Append a multi-state controlled unitary (optionally adjoint).
