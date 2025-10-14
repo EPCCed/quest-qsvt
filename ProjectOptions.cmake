@@ -210,7 +210,7 @@ endmacro()
 
 macro(quest_qsvt_find_dependencies)
 	include(CMakePrintHelpers)
-	set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH};${CMAKE_SOURCE_DIR}/extern/autodiff/lib/cmake/autodiff)
+	set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH};${CMAKE_SOURCE_DIR}/extern/autodiff/lib/cmake/autodiff;${CMAKE_SOURCE_DIR}/extern/h5pp/lib/cmake/h5pp)
 
 	cmake_print_variables(CMAKE_PREFIX_PATH)
 
@@ -235,8 +235,16 @@ macro(quest_qsvt_find_dependencies)
 	# Quest
 	find_package(QuEST REQUIRED)
 
-	# matio
+	# glaze
+	find_package(glaze REQUIRED)
+
+	# hdf5
 	find_package(HDF5 REQUIRED)
+
+	# h5pp
+	find_package(h5pp REQUIRED)
+
+	# matio
 	find_package(PkgConfig REQUIRED)
 	pkg_check_modules(matio REQUIRED IMPORTED_TARGET matio)
 

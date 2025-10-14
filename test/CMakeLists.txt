@@ -70,6 +70,22 @@ target_link_libraries(
 		PRIVATE
 		quest_qsvt::quest_qsvt_warnings
 		quest_qsvt::quest_qsvt_options
+		Eigen3::Eigen
+		fmt::fmt
+		spdlog::spdlog
+		range-v3::range-v3
+		quest_qsvt::utilities
+		quest_qsvt::qsp_tools
+		quest_qsvt::qsvt_config
+)
+
+add_executable(numpy_test)
+target_sources(numpy_test PRIVATE numpy_test.cpp)
+target_link_libraries(
+		numpy_test
+		PRIVATE
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
 		fmt::fmt
@@ -78,4 +94,6 @@ target_link_libraries(
 		quest_qsvt::utilities
 		quest_qsvt::qsp_tools
 		quest_qsvt::qsvt_config
+		quest_qsvt::numpy_loader
+
 )

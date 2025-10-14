@@ -5,3 +5,15 @@
 
 #cmakedefine EIGEN_USE_BLAS
 #cmakedefine EIGEN_USE_LAPACKE
+
+#ifndef H5PP_USE_EIGEN3
+#define H5PP_USE_EIGEN3
+#endif
+
+#ifndef H5PP_USE_FMT
+#define H5PP_USE_FMT
+#endif
+
+#ifndef H5PP_USE_SPDLOG
+#define H5PP_USE_SPDLOG
+# endif
