@@ -210,7 +210,17 @@ endmacro()
 
 macro(quest_qsvt_find_dependencies)
 	include(CMakePrintHelpers)
-	set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH};${CMAKE_SOURCE_DIR}/extern/autodiff/lib/cmake/autodiff;${CMAKE_SOURCE_DIR}/extern/h5pp/lib/cmake/h5pp)
+	set(external_libraries
+			extern/autodiff/lib/cmake/autodiff
+			extern/cli11/share/cmake/CLI11
+			extern/eigen/share/eigen3/cmake
+			extern/glaze/share/glaze
+			extern/h5pp/lib/cmake/h5pp
+			extern/range-v3/lib/cmake/range-v3
+	)
+	foreach (lib_path ${external_libraries})
+		set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH};${CMAKE_SOURCE_DIR}/${lib_path})
+	endforeach ()
 
 	cmake_print_variables(CMAKE_PREFIX_PATH)
 

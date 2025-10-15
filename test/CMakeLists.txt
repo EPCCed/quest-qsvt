@@ -92,7 +92,6 @@ target_link_libraries(
 		spdlog::spdlog
 		range-v3::range-v3
 		quest_qsvt::utilities
-		quest_qsvt::qsp_tools
 		quest_qsvt::qsvt_config
 		quest_qsvt::numpy_loader
 

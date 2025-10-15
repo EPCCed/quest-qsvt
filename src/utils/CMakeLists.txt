@@ -93,7 +93,8 @@ target_sources(numpy_loader
 		PUBLIC
 		FILE_SET headers TYPE HEADERS
 		BASE_DIRS include
-		FILES include/numpy_loader.hpp
+		FILES
+		include/numpy_loader.hpp
 )
 
 target_sources(numpy_loader

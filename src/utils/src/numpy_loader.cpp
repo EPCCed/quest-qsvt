@@ -1,12 +1,15 @@
 #include "numpy_loader.hpp"
 
 #include <algorithm>
+#include <fstream>
+#include <iostream>
 #include <range/v3/algorithm/any_of.hpp>
 #include <range/v3/algorithm/transform.hpp>
 #include <range/v3/to_container.hpp>
 #include <range/v3/view/iota.hpp>
 #include <range/v3/view/transform.hpp>
 #include <utility>
+
 
 namespace utils::numpy {
 
@@ -20,7 +23,7 @@ auto link_exists(h5pp::File& file, std::string_view path) -> bool {
 	return file.linkExists(std::string(path));
 }
 auto read_shape(h5pp::File& file, std::string_view obj)
-		-> H5Result<std::pair<std::int64_t, std::int64_t>> {
+		-> ReadResult<std::pair<std::int64_t, std::int64_t>> {
 	if (auto v = read_attr<std::vector<std::int64_t>>(file, obj, "shape"sv); v) {
 		if (v->size() == 2) {
 			return std::pair{(*v)[0], (*v)[1]};
@@ -43,8 +46,8 @@ auto looks_dense(h5pp::File& file) -> bool {
 }
 }  // namespace details
 
-auto read_matrix(std::filesystem::path& fpath)
-		-> H5Result<Eigen::SparseMatrix<double>> {
+auto read_h5_matrix(std::filesystem::path& fpath)
+		-> ReadResult<Eigen::SparseMatrix<double>> {
 	if (!std::filesystem::exists(fpath)) {
 		return std::unexpected(
 				Error{.code = NumpyReadError::FileNotFound, .context = fpath.string()});
@@ -160,6 +163,11 @@ auto read_matrix(std::filesystem::path& fpath)
 			m, n, nnz, indptr.data(), indices.data(), data.data());
 	Eigen::SparseMatrix<double> A = Amap;
 	return A;
+}
+
+auto read_npz_matrix(std::filesystem::path const& fpath)
+		-> ReadResult<Eigen::SparseMatrix<double>> {
+
 }
 
 }  // namespace utils::numpy

@@ -36,7 +36,7 @@ struct Error {
 };
 
 template <typename T>
-using H5Result = std::expected<T, Error>;
+using ReadResult = std::expected<T, Error>;
 
 namespace details {
 
@@ -48,7 +48,7 @@ auto link_exists(h5pp::File& file, std::string_view path) -> bool;
 
 template <typename T>
 auto read_attr(h5pp::File& file, std::string_view obj, std::string_view key)
-		-> H5Result<T> {
+		-> ReadResult<T> {
 	try {
 		if (!file.attributeExists(obj, key)) {
 			return std::unexpected(
@@ -67,7 +67,7 @@ template <typename T>
 auto read_attr_or(h5pp::File& file,
                   std::string_view obj,
                   std::string_view key,
-                  T fallback) -> H5Result<T> {
+                  T fallback) -> ReadResult<T> {
 	try {
 		if (!file.attributeExists(obj, key)) {
 			return fallback;
@@ -81,7 +81,7 @@ auto read_attr_or(h5pp::File& file,
 }
 
 template <typename T>
-auto read_ds(h5pp::File& file, std::string_view path) -> H5Result<T> {
+auto read_ds(h5pp::File& file, std::string_view path) -> ReadResult<T> {
 	try {
 		if (!link_exists(file, path)) {
 			return std::unexpected(
@@ -97,16 +97,19 @@ auto read_ds(h5pp::File& file, std::string_view path) -> H5Result<T> {
 }
 
 auto read_shape(h5pp::File& file, std::string_view obj)
-		-> H5Result<std::pair<std::int64_t, std::int64_t>>;
+		-> ReadResult<std::pair<std::int64_t, std::int64_t>>;
 
 auto looks_sparse(h5pp::File& file) -> bool;
 
 auto looks_dense(h5pp::File& file) -> bool;
 }  // namespace details
 
-auto read_matrix(std::filesystem::path& fpath)
-		-> H5Result<Eigen::SparseMatrix<double>>;
+auto read_h5_matrix(std::filesystem::path& fpath)
+		-> ReadResult<Eigen::SparseMatrix<double>>;
+
+auto read_npz_matrix(std::filesystem::path const& fpath) -> ReadResult<Eigen::SparseMatrix<double>>;
 }  // namespace utils::numpy
+
 
 /**
  * @brief fmt formatter for NumpyReadError.
