@@ -2,8 +2,8 @@
 add_library(qsp_utils)
 
 target_link_libraries(qsp_utils PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(qsp_utils PUBLIC fmt::fmt)
-target_link_libraries(qsp_utils PUBLIC spdlog::spdlog)
+target_link_libraries(qsp_utils PUBLIC fmt::fmt-header-only)
+target_link_libraries(qsp_utils PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsp_utils PUBLIC Eigen3::Eigen)
 target_link_libraries(qsp_utils PUBLIC range-v3::range-v3)
 target_link_libraries(qsp_utils PUBLIC Boost::boost)

@@ -1,4 +1,5 @@
 add_subdirectory(utils)
+add_subdirectory(io)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
 
@@ -21,10 +22,10 @@ target_link_libraries(qsvt_bin PRIVATE
 		qsvt_config
 		utilities
 		convert
-		matlab_loader
+		matrix_loader
 )
-target_link_libraries(qsvt_bin PRIVATE fmt::fmt)
-target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog)
+target_link_libraries(qsvt_bin PRIVATE fmt::fmt-header-only)
+target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(qsvt_bin PRIVATE Eigen3::Eigen)
 target_link_libraries(qsvt_bin PRIVATE QuEST::QuEST)
 target_link_libraries(qsvt_bin PRIVATE CLI11::CLI11)

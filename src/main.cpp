@@ -3,7 +3,6 @@
 //
 
 #include "config/eigen.hpp"
-#include "matlab_loader.hpp"
 #include "qsp.hpp"
 #include "qsvt.hpp"
 
@@ -12,9 +11,14 @@
 #include <iostream>
 #include <string>
 
+#include <fmt/format.h>
+#include <fmt/os.h>
+#include <fmt/std.h>
 #include <quest.h>
 #include <spdlog/spdlog.h>
 #include <CLI/CLI.hpp>
+
+#include "matrix_loader.hpp"
 
 /**
  * @brief Application entry point
@@ -29,9 +33,21 @@ int main(int argc, char* argv[]) {
 	app.set_version_flag("--version", "1.0.0");
 
 	std::string input_filename;
+	std::string angle_filename;
+	std::string poly_filename;
 	// TODO: numpy matrix sparse format instead
-	app.add_option("-i,--input", input_filename,
-	               "Input MATLAB .mat file containing matrix and angles")
+	app.add_option("-m,--matrix", input_filename,
+	               "Input numpy .npz file containing matrix")
+			->required()
+			->check(CLI::ExistingFile);
+
+	app.add_option("-a,--angles", angle_filename,
+	               "Input json file containing qsp angles")
+			->required()
+			->check(CLI::ExistingFile);
+
+	app.add_option("-p,--polynomial", poly_filename,
+	               "Input json file containing polynomial coefficients")
 			->required()
 			->check(CLI::ExistingFile);
 
@@ -64,11 +80,12 @@ int main(int argc, char* argv[]) {
 	}
 
 	// Load input data file
-	auto input_data_result = utils::load_matlab_data(input_filename);
+	std::filesystem::path const mat_path(input_filename);
+	auto input_data_result = utils::loader::read_h5_matrix(mat_path);
 
 	if (!input_data_result) {
-		spdlog::error("{}", utils::get_matlab_error_message(
-														input_data_result.error(), input_filename));
+		auto err_str = fmt::format("{}", input_data_result.error());
+		spdlog::error("{}", input_data_result.error());
 		return 1;
 	}
 
@@ -76,29 +93,32 @@ int main(int argc, char* argv[]) {
 
 	// Log matrix and angles information if verbose
 	if (verbose) {
-		spdlog::debug("Matrix dimensions: {} x {}", input_data.matrix.rows(),
-		              input_data.matrix.cols());
-		spdlog::debug("Number of angle pairs: {}", input_data.angles.size());
+		std::visit(
+				[](auto mat) {
+					spdlog::debug("Matrix dimensions: {} x {}", mat.rows(), mat.cols());
+					spdlog::debug("Number of angle pairs: {}", mat.size());
+				},
+				input_data);
 	}
 
 	// Set up QuEST environment
 	initQuESTEnv();
-	int num_qubits = input_data.num_qubits_required();
+	int num_qubits = 2;  // input_data.num_qubits_required();
 
 	if (verbose) {
 		spdlog::debug("Number of qubits required: {}", num_qubits);
 	}
 
 	Qureg qureg = createQureg(num_qubits);
-  // TODO: Specify State vector
+	// TODO: Specify State vector
 	initPlusState(qureg);
 
 	// Run QSVT
 	spdlog::info("Applying GQSVT...");
-	bool result =
-			qsvt_tools::apply_gqsvt(qureg, input_data.matrix, input_data.angles);
+	//bool result =
+	//		qsvt_tools::apply_gqsvt(qureg, input_data, {});  // input_data.angles);
 
-	if (result) {
+	if (false) {
 		spdlog::info("GQSVT applied successfully");
 	} else {
 		spdlog::error("Failed to apply GQSVT");
@@ -116,7 +136,8 @@ int main(int argc, char* argv[]) {
 	// TODO: c shim for matrix invert
 	// fortran shim
 	// TODO: input plain qssp angles as json
-	// TODO: input(mat, angles) by 20/10/2025, C/Fortran static library target, plain QSVT, Encoding,
+	// TODO: input(mat, angles) by 20/10/2025, C/Fortran static library target,
+	// plain QSVT, Encoding,
 
-	return result ? 0 : 1;
+	//return result ? 0 : 1;
 }

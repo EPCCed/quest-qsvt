@@ -8,8 +8,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -42,8 +42,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -76,8 +76,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -108,8 +108,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -140,8 +140,8 @@ target_link_libraries(
 		Boost::boost
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -171,8 +171,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -202,8 +202,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
@@ -233,8 +233,8 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities

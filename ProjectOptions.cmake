@@ -254,9 +254,8 @@ macro(quest_qsvt_find_dependencies)
 	# h5pp
 	find_package(h5pp REQUIRED)
 
-	# matio
-	find_package(PkgConfig REQUIRED)
-	pkg_check_modules(matio REQUIRED IMPORTED_TARGET matio)
+	# zlib-ng
+	find_package(zlib-ng CONFIG REQUIRED)
 
 	# BLAS/LAPACK
 	if(OFF)

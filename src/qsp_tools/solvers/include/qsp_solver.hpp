@@ -15,6 +15,8 @@
 
 #include <autodiff/forward/dual.hpp>
 #include <fmt/format.h>
+#include <fmt/std.h>
+#include <fmt/os.h>
 
 #include "qsp_utils.hpp"
 

@@ -13,9 +13,6 @@
     "name" : "catch2",
     "version>=" : "3.8.0"
   }, {
-    "name" : "matio",
-    "version>=" : "1.5.28"
-  }, {
     "name" : "fmt",
     "version>=" : "12.0.0"
   }, {
@@ -24,5 +21,8 @@
   }, {
     "name" : "zlib-ng",
     "version>=" : "2.2.5"
+  }, {
+    "name" : "hdf5",
+    "version>=" : "1.14.6"
   } ]
 }

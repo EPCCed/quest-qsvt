@@ -23,7 +23,7 @@ include(Catch)
 # Provide a simple smoke test to make sure that the CLI works and can display a --help message
 #add_test(NAME cli.has_help COMMAND intro --help)
 
-add_library(quest_test_runner)
+add_library(quest_test_runner EXCLUDE_FROM_ALL)
 target_sources(quest_test_runner PRIVATE catch_main.cpp)
 target_link_libraries(quest_test_runner PUBLIC QuEST::QuEST)
 target_link_libraries(quest_test_runner PUBLIC Catch2::Catch2)
@@ -42,12 +42,12 @@ target_link_libraries(
 		QuEST::QuEST
 )
 target_link_libraries(quest_test PRIVATE range-v3::range-v3)
-target_link_libraries(quest_test PRIVATE fmt::fmt)
-target_link_libraries(quest_test PRIVATE spdlog::spdlog)
+target_link_libraries(quest_test PRIVATE fmt::fmt-header-only)
+target_link_libraries(quest_test PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(quest_test PRIVATE Eigen3::Eigen)
 
 
-add_executable(fft_test)
+add_executable(fft_test EXCLUDE_FROM_ALL)
 target_sources(fft_test PRIVATE fft_test.cpp)
 target_link_libraries(
 		fft_test
@@ -56,14 +56,14 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
 )
 
-add_executable(poly_examples)
+add_executable(poly_examples EXCLUDE_FROM_ALL)
 target_sources(poly_examples PRIVATE poly_examples.cpp)
 target_link_libraries(
 		poly_examples
@@ -71,15 +71,15 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_warnings
 		quest_qsvt::quest_qsvt_options
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::utilities
 		quest_qsvt::qsp_tools
 		quest_qsvt::qsvt_config
 )
 
-add_executable(numpy_test)
+add_executable(numpy_test EXCLUDE_FROM_ALL)
 target_sources(numpy_test PRIVATE numpy_test.cpp)
 target_link_libraries(
 		numpy_test
@@ -88,11 +88,11 @@ target_link_libraries(
 		quest_qsvt::quest_qsvt_options
 		Catch2::Catch2WithMain
 		Eigen3::Eigen
-		fmt::fmt
-		spdlog::spdlog
+		fmt::fmt-header-only
+		spdlog::spdlog_header_only
 		range-v3::range-v3
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
-		quest_qsvt::numpy_loader
+		quest_qsvt::matrix_loader
 
 )

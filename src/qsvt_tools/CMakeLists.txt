@@ -2,8 +2,8 @@ add_library(qsvt_tools)
 
 add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)
 target_link_libraries(qsvt_tools PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(qsvt_tools PUBLIC fmt::fmt)
-target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog)
+target_link_libraries(qsvt_tools PUBLIC fmt::fmt-header-only)
+target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
 target_link_libraries(qsvt_tools PUBLIC range-v3::range-v3)
 
