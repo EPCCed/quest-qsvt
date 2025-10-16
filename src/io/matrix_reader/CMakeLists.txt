@@ -50,8 +50,6 @@ target_link_libraries(np_loader PRIVATE loader_common)
 target_link_libraries(np_loader PRIVATE cnpy)
 
 target_sources(np_loader
-        PRIVATE
-        src/npz_loader.cpp
         PUBLIC
         FILE_SET headers TYPE HEADERS
         BASE_DIRS include
