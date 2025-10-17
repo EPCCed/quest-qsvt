@@ -141,8 +141,8 @@ auto read_npz_matrix(std::filesystem::path const& fpath,
 	}
 
 	// Dtype: honor force_kind; otherwise use descriptor when available.
-	auto infer_kind_from_descr = [](std::string const& descr)
-			-> std::optional<ScalarKind> {
+	auto infer_kind_from_descr =
+			[](std::string const& descr) -> std::optional<ScalarKind> {
 		if (descr.size() < 3)
 			return std::nullopt;
 		char type = descr[1];
@@ -154,19 +154,20 @@ auto read_npz_matrix(std::filesystem::path const& fpath,
 		}
 		switch (type) {
 			case 'f':
-				return size == 4 ? std::optional{ScalarKind::real32}
-				                  : size == 8 ? std::optional{ScalarKind::real64}
-				                                 : std::nullopt;
+				return size == 4   ? std::optional{ScalarKind::real32}
+				       : size == 8 ? std::optional{ScalarKind::real64}
+				                   : std::nullopt;
 			case 'c':
-				return size == 8 ? std::optional{ScalarKind::complex64}
-				                  : size == 16 ? std::optional{ScalarKind::complex128}
-				                                 : std::nullopt;
+				return size == 8    ? std::optional{ScalarKind::complex64}
+				       : size == 16 ? std::optional{ScalarKind::complex128}
+				                    : std::nullopt;
 			default:
 				return std::nullopt;
 		}
 	};
 
-	auto const hinted = force_kind ? force_kind : infer_kind_from_descr(dataArr.descr);
+	auto const hinted =
+			force_kind ? force_kind : infer_kind_from_descr(dataArr.descr);
 	// Heuristic: 16 -> c128, 8 -> f64 (ambiguous), 4 -> f32. Users can pass
 	// force_kind to disambiguate complex64.
 	auto const word_guess = [&] {

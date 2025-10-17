@@ -34,7 +34,8 @@ namespace utils::loader::numpy {
 auto looks_sparse_npz(std::string const& zip) -> bool;
 
 // Detect if this archive likely stores a dense matrix.
-auto looks_dense_npz(std::string const& zip, std::string* chosen = nullptr) -> bool;
+auto looks_dense_npz(std::string const& zip, std::string* chosen = nullptr)
+		-> bool;
 
 // Optional dtype hint inside the archive ("dtype" string); parse to ScalarKind.
 auto try_read_dtype_hint(std::string const& zip) -> std::optional<ScalarKind>;
@@ -238,7 +239,7 @@ auto sparse_from_arrays(cnpy::NpyArray const& dataArr,
 		Index const start = indptr[static_cast<std::size_t>(outerIdx)];
 		Index const stop = indptr[static_cast<std::size_t>(outerIdx + 1)];
 		for (Index k = start; k < stop; ++k) {
-		Index const r = isCSR ? outerIdx : indices[static_cast<std::size_t>(k)];
+			Index const r = isCSR ? outerIdx : indices[static_cast<std::size_t>(k)];
 			Index const c = isCSR ? indices[static_cast<std::size_t>(k)] : outerIdx;
 			triplets.emplace_back(static_cast<int>(r), static_cast<int>(c),
 			                      values[static_cast<std::size_t>(k)]);

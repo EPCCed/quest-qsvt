@@ -122,7 +122,7 @@ auto read_h5_matrix(std::filesystem::path const& fpath,
 	if ((!sparseLikely && !denseLikely) || (sparseLikely && denseLikely)) {
 		spdlog::error(
 				"HDF5 format detection failed: format='{}' sparseLikely={} "
-		    "denseLikely={}",
+				"denseLikely={}",
 				fmtAttr, sparseLikely, denseLikely);
 		return std::unexpected(Error{H5SparseError::DetectFormatFailed});
 	}

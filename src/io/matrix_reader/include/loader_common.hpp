@@ -30,8 +30,8 @@ concept complex_number = has_value_type<T> && requires {
 	requires std::floating_point<typename T::value_type>;
 };
 
-template<typename ... Callable>
-struct matrix_vistor : Callable ... {
+template <typename... Callable>
+struct matrix_vistor : Callable... {
 	using Callable::operator()...;
 };
 

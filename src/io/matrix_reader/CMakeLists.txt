@@ -54,10 +54,10 @@ target_sources(np_loader
         FILE_SET headers TYPE HEADERS
         BASE_DIRS include
         FILES
-            include/npz_loader.hpp
+        include/npz_loader.hpp
 
         PRIVATE
-            src/npz_loader.cpp
+        src/npz_loader.cpp
 )
 
 
@@ -75,7 +75,7 @@ target_link_libraries(matrix_loader PRIVATE cnpy)
 target_link_libraries(matrix_loader PUBLIC loader_common)
 target_link_libraries(matrix_loader PRIVATE h5_loader)
 target_link_libraries(matrix_loader PRIVATE h5pp::h5pp)
-
+target_link_libraries(matrix_loader PRIVATE np_loader)
 
 target_sources(matrix_loader
         PUBLIC

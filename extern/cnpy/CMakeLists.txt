@@ -8,8 +8,8 @@ target_sources(
         PUBLIC
         FILE_SET headers TYPE HEADERS
         FILES
-            cnpy.h
+        cnpy.h
 
         PRIVATE
-            cnpy.cpp
+        cnpy.cpp
 )
