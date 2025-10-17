@@ -8,6 +8,7 @@
 #include<algorithm>
 #include<cstring>
 #include<iomanip>
+#include<limits>
 #include<stdint.h>
 #include<stdexcept>
 #include <regex>
@@ -59,7 +60,11 @@ template<> std::vector<char>& cnpy::operator+=(std::vector<char>& lhs, const cha
     return lhs;
 }
 
-void cnpy::parse_npy_header(unsigned char* buffer,size_t& word_size, std::vector<size_t>& shape, bool& fortran_order) {
+void cnpy::parse_npy_header(unsigned char* buffer,
+                            size_t& word_size,
+                            std::vector<size_t>& shape,
+                            bool& fortran_order,
+                            std::string& descr) {
     //std::string magic_string(buffer,6);
     uint8_t major_version = *reinterpret_cast<uint8_t*>(buffer+6);
     uint8_t minor_version = *reinterpret_cast<uint8_t*>(buffer+7);
@@ -89,19 +94,27 @@ void cnpy::parse_npy_header(unsigned char* buffer,size_t& word_size, std::vector
     //endian, word size, data type
     //byte order code | stands for not applicable. 
     //not sure when this applies except for byte array
-    loc1 = header.find("descr")+9;
-    bool littleEndian = (header[loc1] == '<' || header[loc1] == '|' ? true : false);
-    assert(littleEndian);
+    loc1 = header.find("descr");
+    if(loc1 == std::string::npos)
+        throw std::runtime_error("parse_npy_header: failed to find header keyword: 'descr'");
+    size_t colon = header.find(':', loc1);
+    size_t descr_start = header.find('\'', colon);
+    size_t descr_end = header.find('\'', descr_start+1);
+    descr = header.substr(descr_start+1, descr_end-descr_start-1);
+    bool littleEndian = (descr[0] == '<' || descr[0] == '|' ? true : false);
+    if(!littleEndian)
+        throw std::runtime_error("parse_npy_header: non-little-endian data not supported yet");
 
-    //char type = header[loc1+1];
-    //assert(type == map_type(T));
-
-    std::string str_ws = header.substr(loc1+2);
+    std::string str_ws = descr.substr(2);
     loc2 = str_ws.find("'");
     word_size = atoi(str_ws.substr(0,loc2).c_str());
 }
 
-void cnpy::parse_npy_header(FILE* fp, size_t& word_size, std::vector<size_t>& shape, bool& fortran_order) {  
+void cnpy::parse_npy_header(FILE* fp,
+                            size_t& word_size,
+                            std::vector<size_t>& shape,
+                            bool& fortran_order,
+                            std::string& descr) {  
     char buffer[256];
     size_t res = fread(buffer,sizeof(char),11,fp);       
     if(res != 11)
@@ -140,14 +153,15 @@ void cnpy::parse_npy_header(FILE* fp, size_t& word_size, std::vector<size_t>& sh
     loc1 = header.find("descr");
     if (loc1 == std::string::npos)
         throw std::runtime_error("parse_npy_header: failed to find header keyword: 'descr'");
-    loc1 += 9;
-    bool littleEndian = (header[loc1] == '<' || header[loc1] == '|' ? true : false);
-    assert(littleEndian);
+    size_t colon = header.find(':', loc1);
+    size_t descr_start = header.find('\'', colon);
+    size_t descr_end = header.find('\'', descr_start+1);
+    descr = header.substr(descr_start+1, descr_end-descr_start-1);
+    bool littleEndian = (descr[0] == '<' || descr[0] == '|' ? true : false);
+    if(!littleEndian)
+        throw std::runtime_error("parse_npy_header: non-little-endian data not supported yet");
 
-    //char type = header[loc1+1];
-    //assert(type == map_type(T));
-
-    std::string str_ws = header.substr(loc1+2);
+    std::string str_ws = descr.substr(2);
     loc2 = str_ws.find("'");
     word_size = atoi(str_ws.substr(0,loc2).c_str());
 }
@@ -179,21 +193,24 @@ cnpy::NpyArray load_the_npy_file(FILE* fp) {
     std::vector<size_t> shape;
     size_t word_size;
     bool fortran_order;
-    cnpy::parse_npy_header(fp,word_size,shape,fortran_order);
+    std::string descr;
+    cnpy::parse_npy_header(fp,word_size,shape,fortran_order,descr);
 
-    cnpy::NpyArray arr(shape, word_size, fortran_order);
+    cnpy::NpyArray arr(shape, word_size, fortran_order, descr);
     size_t nread = fread(arr.data<char>(),1,arr.num_bytes(),fp);
     if(nread != arr.num_bytes())
         throw std::runtime_error("load_the_npy_file: failed fread");
     return arr;
 }
 
-cnpy::NpyArray load_the_npz_array(FILE* fp, uint32_t compr_bytes, uint32_t uncompr_bytes) {
+cnpy::NpyArray load_the_npz_array(FILE* fp,
+                                  std::uint64_t compr_bytes,
+                                  std::uint64_t uncompr_bytes) {
 
-    std::vector<unsigned char> buffer_compr(compr_bytes);
-    std::vector<unsigned char> buffer_uncompr(uncompr_bytes);
-    size_t nread = fread(&buffer_compr[0],1,compr_bytes,fp);
-    if(nread != compr_bytes)
+    std::vector<unsigned char> buffer_compr(static_cast<std::size_t>(compr_bytes));
+    std::vector<unsigned char> buffer_uncompr(static_cast<std::size_t>(uncompr_bytes));
+    size_t nread = fread(&buffer_compr[0],1,static_cast<size_t>(compr_bytes),fp);
+    if(nread != static_cast<size_t>(compr_bytes))
         throw std::runtime_error("load_the_npy_file: failed fread");
 
     int err;
@@ -206,9 +223,9 @@ cnpy::NpyArray load_the_npz_array(FILE* fp, uint32_t compr_bytes, uint32_t uncom
     d_stream.next_in = Z_NULL;
     err = inflateInit2(&d_stream, -MAX_WBITS);
 
-    d_stream.avail_in = compr_bytes;
+    d_stream.avail_in = static_cast<uInt>(compr_bytes);
     d_stream.next_in = &buffer_compr[0];
-    d_stream.avail_out = uncompr_bytes;
+    d_stream.avail_out = static_cast<uInt>(uncompr_bytes);
     d_stream.next_out = &buffer_uncompr[0];
 
     err = inflate(&d_stream, Z_FINISH);
@@ -217,9 +234,10 @@ cnpy::NpyArray load_the_npz_array(FILE* fp, uint32_t compr_bytes, uint32_t uncom
     std::vector<size_t> shape;
     size_t word_size;
     bool fortran_order;
-    cnpy::parse_npy_header(&buffer_uncompr[0],word_size,shape,fortran_order);
+    std::string descr;
+    cnpy::parse_npy_header(&buffer_uncompr[0],word_size,shape,fortran_order,descr);
 
-    cnpy::NpyArray array(shape, word_size, fortran_order);
+    cnpy::NpyArray array(shape, word_size, fortran_order, descr);
 
     size_t offset = uncompr_bytes - array.num_bytes();
     memcpy(array.data<unsigned char>(),&buffer_uncompr[0]+offset,array.num_bytes());
@@ -257,16 +275,42 @@ cnpy::npz_t cnpy::npz_load(std::string fname) {
 
         //read in the extra field
         uint16_t extra_field_len = *(uint16_t*) &local_header[28];
+        std::vector<char> extra_field(extra_field_len);
         if(extra_field_len > 0) {
-            std::vector<char> buff(extra_field_len);
-            size_t efield_res = fread(&buff[0],sizeof(char),extra_field_len,fp);
+            size_t efield_res = fread(extra_field.data(),sizeof(char),extra_field_len,fp);
             if(efield_res != extra_field_len)
                 throw std::runtime_error("npz_load: failed fread");
         }
 
         uint16_t compr_method = *reinterpret_cast<uint16_t*>(&local_header[0]+8);
-        uint32_t compr_bytes = *reinterpret_cast<uint32_t*>(&local_header[0]+18);
-        uint32_t uncompr_bytes = *reinterpret_cast<uint32_t*>(&local_header[0]+22);
+        std::uint64_t compr_bytes = *reinterpret_cast<uint32_t*>(&local_header[0]+18);
+        std::uint64_t uncompr_bytes = *reinterpret_cast<uint32_t*>(&local_header[0]+22);
+
+        if(compr_bytes == 0xffffffffULL || uncompr_bytes == 0xffffffffULL) {
+            size_t pos = 0;
+            while(pos + 4 <= extra_field.size()) {
+                uint16_t header_id = *reinterpret_cast<uint16_t*>(&extra_field[pos]);
+                uint16_t field_size = *reinterpret_cast<uint16_t*>(&extra_field[pos+2]);
+                pos += 4;
+                if(header_id == 0x0001) {
+                    size_t consumed = 0;
+                    if(uncompr_bytes == 0xffffffffULL && consumed + 8 <= field_size && pos + 8 <= extra_field.size()) {
+                        std::memcpy(&uncompr_bytes, extra_field.data() + pos, 8);
+                        pos += 8;
+                        consumed += 8;
+                    }
+                    if(compr_bytes == 0xffffffffULL && consumed + 8 <= field_size && pos + 8 <= extra_field.size()) {
+                        std::memcpy(&compr_bytes, extra_field.data() + pos, 8);
+                        pos += 8;
+                        consumed += 8;
+                    }
+                    if(field_size > consumed)
+                        pos += (field_size - consumed);
+                } else {
+                    pos += field_size;
+                }
+            }
+        }
 
         if(compr_method == 0) {arrays[varname] = load_the_npy_file(fp);}
         else {arrays[varname] = load_the_npz_array(fp,compr_bytes,uncompr_bytes);}
@@ -300,11 +344,42 @@ cnpy::NpyArray cnpy::npz_load(std::string fname, std::string varname) {
 
         //read in the extra field
         uint16_t extra_field_len = *(uint16_t*) &local_header[28];
-        fseek(fp,extra_field_len,SEEK_CUR); //skip past the extra field
+        std::vector<char> extra_field(extra_field_len);
+        if(extra_field_len > 0) {
+            size_t efield_res = fread(extra_field.data(),sizeof(char),extra_field_len,fp);
+            if(efield_res != extra_field_len)
+                throw std::runtime_error("npz_load: failed fread");
+        }
         
         uint16_t compr_method = *reinterpret_cast<uint16_t*>(&local_header[0]+8);
-        uint32_t compr_bytes = *reinterpret_cast<uint32_t*>(&local_header[0]+18);
-        uint32_t uncompr_bytes = *reinterpret_cast<uint32_t*>(&local_header[0]+22);
+        std::uint64_t compr_bytes = *reinterpret_cast<uint32_t*>(&local_header[0]+18);
+        std::uint64_t uncompr_bytes = *reinterpret_cast<uint32_t*>(&local_header[0]+22);
+
+        if(compr_bytes == 0xffffffffULL || uncompr_bytes == 0xffffffffULL) {
+            size_t pos = 0;
+            while(pos + 4 <= extra_field.size()) {
+                uint16_t header_id = *reinterpret_cast<uint16_t*>(&extra_field[pos]);
+                uint16_t field_size = *reinterpret_cast<uint16_t*>(&extra_field[pos+2]);
+                pos += 4;
+                if(header_id == 0x0001) {
+                    size_t consumed = 0;
+                    if(uncompr_bytes == 0xffffffffULL && consumed + 8 <= field_size && pos + 8 <= extra_field.size()) {
+                        std::memcpy(&uncompr_bytes, extra_field.data() + pos, 8);
+                        pos += 8;
+                        consumed += 8;
+                    }
+                    if(compr_bytes == 0xffffffffULL && consumed + 8 <= field_size && pos + 8 <= extra_field.size()) {
+                        std::memcpy(&compr_bytes, extra_field.data() + pos, 8);
+                        pos += 8;
+                        consumed += 8;
+                    }
+                    if(field_size > consumed)
+                        pos += (field_size - consumed);
+                } else {
+                    pos += field_size;
+                }
+            }
+        }
 
         if(vname == varname) {
             NpyArray array  = (compr_method == 0) ? load_the_npy_file(fp) : load_the_npz_array(fp,compr_bytes,uncompr_bytes);
@@ -312,9 +387,13 @@ cnpy::NpyArray cnpy::npz_load(std::string fname, std::string varname) {
             return array;
         }
         else {
-            //skip past the data
-            uint32_t size = *(uint32_t*) &local_header[22];
-            fseek(fp,size,SEEK_CUR);
+            //skip past the data (use possibly ZIP64-adjusted compressed size)
+            std::uint64_t size = compr_bytes;
+            while(size > 0) {
+                auto chunk = static_cast<long>(std::min<std::uint64_t>(size, static_cast<std::uint64_t>(std::numeric_limits<long>::max())));
+                fseek(fp, chunk, SEEK_CUR);
+                size -= static_cast<std::uint64_t>(chunk);
+            }
         }
     }
 
@@ -335,6 +414,3 @@ cnpy::NpyArray cnpy::npy_load(std::string fname) {
     fclose(fp);
     return arr;
 }
-
-
-

@@ -4,56 +4,13 @@
 
 namespace utils::loader::numpy {
 
-// Detect if this archive has SciPy sparse arrays.
-auto looks_sparse_npz(std::string const& zip) -> bool {
-	try {
-		// Cheap existence check by attempting to load required arrays.
-		(void)cnpy::npz_load(zip, "data");
-		(void)cnpy::npz_load(zip, "indices");
-		(void)cnpy::npz_load(zip, "indptr");
-		(void)cnpy::npz_load(zip, "shape");
-		return true;
-	} catch (...) {
-		return false;
-	}
-}
-
 // Detect if this archive likely stores a dense matrix.
-auto looks_dense_npz(std::string const& zip, std::optional<std::string_view> chosen) -> bool {
+auto looks_dense_npz(std::string const& zip, std::string* chosen) -> bool {
 	try {
-		// Prefer a key named "dense".
-		try {
-			(void)cnpy::npz_load(zip, "dense");
-			if (chosen) {
-				*chosen = "dense";
-				return true;
-			}
-		} catch (...) { /* fall through */
-		}
-
-		// Fallback: if there is exactly one non-sparse array, treat it as dense.
-		auto dict = cnpy::npz_load(zip);
-		// Keys in cnpy map are typically "name.npy". We'll ignore the sparse set.
-		auto is_sparse_key = [](std::string const& k) {
-			return k == "data.npy" || k == "indices.npy" || k == "indptr.npy" ||
-			       k == "shape.npy" || k == "format.npy" || k == "dtype.npy";
-		};
-		std::vector<std::string> non_sparse;
-		non_sparse.reserve(dict.size());
-		for (auto const& kv : dict)
-			if (!is_sparse_key(kv.first))
-				non_sparse.push_back(kv.first);
-		if (non_sparse.size() == 1) {
-			if (chosen) {
-				// strip ".npy" if present
-				auto k = non_sparse.front();
-				if (k.size() > 4 && k.ends_with(".npy"))
-					k.erase(k.size() - 4);
-				*chosen = k;
-			}
-			return true;
-		}
-		return false;
+		(void)cnpy::npz_load(zip, "dense");
+		if (chosen != nullptr)
+			*chosen = "dense";
+		return true;
 	} catch (...) {
 		return false;
 	}
@@ -121,15 +78,8 @@ auto read_npz_matrix(std::filesystem::path const& fpath,
 	}
 
 	// Detect encoding style
-	bool const isSparse = looks_sparse_npz(zip);
 	std::string denseKey;
-	bool const isDense = looks_dense_npz(zip, denseKey);
-
-	if ((!isSparse && !isDense) || (isSparse && isDense)) {
-		spdlog::error("NPZ format detection failed (sparse={}, dense={})", isSparse,
-		              isDense);
-		return std::unexpected(Error{NpzSparseError::Unexpected});
-	}
+	bool const isDense = looks_dense_npz(zip, &denseKey);
 
 	// ---- Dense path
 	if (isDense) {
@@ -190,9 +140,33 @@ auto read_npz_matrix(std::filesystem::path const& fpath,
 		return std::unexpected(Error{IoError::ArchiveEntryMissing});
 	}
 
-	// Dtype: honor force_kind, else try optional "dtype" entry, else infer using
-	// word_size (caveat for c64 vs f64).
-	auto const hinted = force_kind ? force_kind : try_read_dtype_hint(zip);
+	// Dtype: honor force_kind; otherwise use descriptor when available.
+	auto infer_kind_from_descr = [](std::string const& descr)
+			-> std::optional<ScalarKind> {
+		if (descr.size() < 3)
+			return std::nullopt;
+		char type = descr[1];
+		int size = 0;
+		try {
+			size = std::stoi(descr.substr(2));
+		} catch (...) {
+			return std::nullopt;
+		}
+		switch (type) {
+			case 'f':
+				return size == 4 ? std::optional{ScalarKind::real32}
+				                  : size == 8 ? std::optional{ScalarKind::real64}
+				                                 : std::nullopt;
+			case 'c':
+				return size == 8 ? std::optional{ScalarKind::complex64}
+				                  : size == 16 ? std::optional{ScalarKind::complex128}
+				                                 : std::nullopt;
+			default:
+				return std::nullopt;
+		}
+	};
+
+	auto const hinted = force_kind ? force_kind : infer_kind_from_descr(dataArr.descr);
 	// Heuristic: 16 -> c128, 8 -> f64 (ambiguous), 4 -> f32. Users can pass
 	// force_kind to disambiguate complex64.
 	auto const word_guess = [&] {

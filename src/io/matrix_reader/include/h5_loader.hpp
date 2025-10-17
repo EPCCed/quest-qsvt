@@ -97,35 +97,59 @@ bool looks_dense(h5pp::File& f);
 template <readable Scalar>
 auto read_dense_impl(h5pp::File& file, Eigen::Index m, Eigen::Index n)
 		-> ReadResult<MatrixFormat> {
-	// Read raw buffer then map; copy into Eigen column-major
-	auto flat = read_ds_vec<Scalar>(file, "/matrix/dense");
-	if (!flat)
-		return std::unexpected(flat.error());
+	std::vector<Scalar> flat_values;
 
-	if (static_cast<Eigen::Index>(flat->size()) != m * n) {
-		spdlog::error("dense size mismatch: got {}, expected {}*{}={}",
-		              flat->size(), m, n, m * n);
-		return std::unexpected(Error{H5SparseError::ShapeMismatch});
+	if constexpr (std::is_same_v<Scalar, std::complex<float>> ||
+	              std::is_same_v<Scalar, std::complex<double>>) {
+		using Real = typename Scalar::value_type;
+		struct ComplexPair {
+			Real r;
+			Real i;
+		};
+		auto flat = read_ds_vec<ComplexPair>(file, "/matrix/dense");
+		if (!flat)
+			return std::unexpected(flat.error());
+		if (static_cast<Eigen::Index>(flat->size()) != m * n) {
+			spdlog::error("dense size mismatch: got {}, expected {}*{}={}",
+			              flat->size(), m, n, m * n);
+			return std::unexpected(Error{H5SparseError::ShapeMismatch});
+		}
+		flat_values.reserve(flat->size());
+		for (auto const& z : *flat)
+			flat_values.emplace_back(Scalar{z.r, z.i});
+	} else {
+		auto flat = read_ds_vec<Scalar>(file, "/matrix/dense");
+		if (!flat)
+			return std::unexpected(flat.error());
+		if (static_cast<Eigen::Index>(flat->size()) != m * n) {
+			spdlog::error("dense size mismatch: got {}, expected {}*{}={}",
+			              flat->size(), m, n, m * n);
+			return std::unexpected(Error{H5SparseError::ShapeMismatch});
+		}
+		flat_values = std::move(*flat);
 	}
 
-	// HDF5 datasets are row-major by convention; map as row-major then copy.
 	using RowMat =
 			Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
-	Eigen::Map<RowMat const> rowM(flat->data(), m, n);
+	Eigen::Map<RowMat const> rowM(flat_values.data(), m, n);
 	Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> M =
 			rowM;  // copy into default (ColMajor)
 
 	if constexpr (std::is_same_v<Scalar, float>) {
-		return MatrixFormat{std::move(reinterpret_cast<Eigen::MatrixXf&>(M))};
+		Eigen::MatrixXf result = std::move(M);
+		return MatrixFormat{std::move(result)};
 	}
 	if constexpr (std::is_same_v<Scalar, double>) {
-		return MatrixFormat{std::move(reinterpret_cast<Eigen::MatrixXd&>(M))};
+		Eigen::MatrixXd result = std::move(M);
+		return MatrixFormat{std::move(result)};
 	}
 	if constexpr (std::is_same_v<Scalar, std::complex<float>>) {
-		return MatrixFormat{std::move(reinterpret_cast<Eigen::MatrixXcf&>(M))};
+		Eigen::MatrixXcf result = std::move(M);
+		return MatrixFormat{std::move(result)};
 	}
 	if constexpr (std::is_same_v<Scalar, std::complex<double>>) {
-		return MatrixFormat{std::move(reinterpret_cast<Eigen::MatrixXcd&>(M))};
+		Eigen::MatrixXcd result = std::move(M);
+		return MatrixFormat{std::move(result)};
 	}
 
 	return std::unexpected(Error{IoError::ReadFailure});
@@ -162,10 +186,26 @@ auto read_sparse_impl(h5pp::File& file,
 	}
 
 	// Read values
-	auto valuesRes = read_ds_vec<Scalar>(file, "/matrix/data");
-	if (!valuesRes)
-		return std::unexpected(valuesRes.error());
-	auto const& values = *valuesRes;
+	std::vector<Scalar> values;
+	if constexpr (std::is_same_v<Scalar, std::complex<float>> ||
+	              std::is_same_v<Scalar, std::complex<double>>) {
+		using Real = typename Scalar::value_type;
+		struct ComplexPair {
+			Real r;
+			Real i;
+		};
+		auto valuesRes = read_ds_vec<ComplexPair>(file, "/matrix/data");
+		if (!valuesRes)
+			return std::unexpected(valuesRes.error());
+		values.reserve(valuesRes->size());
+		for (auto const& z : *valuesRes)
+			values.emplace_back(Scalar{z.r, z.i});
+	} else {
+		auto valuesRes = read_ds_vec<Scalar>(file, "/matrix/data");
+		if (!valuesRes)
+			return std::unexpected(valuesRes.error());
+		values = std::move(*valuesRes);
+	}
 
 	Eigen::Index const nnz = static_cast<Eigen::Index>(values.size());
 	if (static_cast<Eigen::Index>(indices.size()) != nnz) {
@@ -217,43 +257,38 @@ auto read_sparse_impl(h5pp::File& file,
 	bool const isCSR = (fmt == SciPyFormat::CSR);
 	Eigen::Index const outer = isCSR ? m : n;
 
-	auto outer_range =
-			ranges::views::iota(Eigen::Index{0}, outer) |
-			ranges::views::for_each([&](Eigen::Index o) {
-				Eigen::Index const start = indptr[static_cast<std::size_t>(o)];
-				Eigen::Index const stop = indptr[static_cast<std::size_t>(o + 1)];
-				return ranges::views::iota(start, stop) |
-		           ranges::views::transform([&, o](Eigen::Index k) {
-								 Eigen::Index const r =
-										 isCSR ? o : indices[static_cast<std::size_t>(k)];
-								 Eigen::Index const c =
-										 isCSR ? indices[static_cast<std::size_t>(k)] : o;
-								 return Triplet{static_cast<int>(r), static_cast<int>(c),
-			                          values[static_cast<std::size_t>(k)]};
-							 });
-			});
-
-	ranges::copy(outer_range, std::back_inserter(triplets));
+	for (Eigen::Index outerIdx = 0; outerIdx < outer; ++outerIdx) {
+		Eigen::Index const start = indptr[static_cast<std::size_t>(outerIdx)];
+		Eigen::Index const stop = indptr[static_cast<std::size_t>(outerIdx + 1)];
+		for (Eigen::Index k = start; k < stop; ++k) {
+			Eigen::Index const r =
+					isCSR ? outerIdx : indices[static_cast<std::size_t>(k)];
+			Eigen::Index const c =
+					isCSR ? indices[static_cast<std::size_t>(k)] : outerIdx;
+			triplets.emplace_back(static_cast<int>(r), static_cast<int>(c),
+			                      values[static_cast<std::size_t>(k)]);
+		}
+	}
 
 	Eigen::SparseMatrix<Scalar, Storage> M(m, n);
 	M.setFromTriplets(triplets.begin(), triplets.end());
 	M.makeCompressed();
 
 	if constexpr (std::is_same_v<Scalar, float>) {
-		return MatrixFormat{
-				std::move(reinterpret_cast<Eigen::SparseMatrix<float>&>(M))};
+		Eigen::SparseMatrix<float> result = std::move(M);
+		return MatrixFormat{std::move(result)};
 	}
 	if constexpr (std::is_same_v<Scalar, double>) {
-		return MatrixFormat{
-				std::move(reinterpret_cast<Eigen::SparseMatrix<double>&>(M))};
+		Eigen::SparseMatrix<double> result = std::move(M);
+		return MatrixFormat{std::move(result)};
 	}
 	if constexpr (std::is_same_v<Scalar, std::complex<float>>) {
-		return MatrixFormat{std::move(
-				reinterpret_cast<Eigen::SparseMatrix<std::complex<float>>&>(M))};
+		Eigen::SparseMatrix<std::complex<float>> result = std::move(M);
+		return MatrixFormat{std::move(result)};
 	}
 	if constexpr (std::is_same_v<Scalar, std::complex<double>>) {
-		return MatrixFormat{std::move(
-				reinterpret_cast<Eigen::SparseMatrix<std::complex<double>>&>(M))};
+		Eigen::SparseMatrix<std::complex<double>> result = std::move(M);
+		return MatrixFormat{std::move(result)};
 	}
 
 	return std::unexpected(Error{IoError::ReadFailure});

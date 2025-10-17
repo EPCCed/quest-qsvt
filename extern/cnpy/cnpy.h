@@ -22,8 +22,14 @@
 namespace cnpy {
 
     struct NpyArray {
-        NpyArray(const std::vector<size_t>& _shape, size_t _word_size, bool _fortran_order) :
-            shape(_shape), word_size(_word_size), fortran_order(_fortran_order)
+        NpyArray(const std::vector<size_t>& _shape,
+                 size_t _word_size,
+                 bool _fortran_order,
+                 std::string _descr = {}) :
+            shape(_shape),
+            word_size(_word_size),
+            fortran_order(_fortran_order),
+            descr(std::move(_descr))
         {
             num_vals = 1;
             for(size_t i = 0;i < shape.size();i++) num_vals *= shape[i];
@@ -31,7 +37,8 @@ namespace cnpy {
                 new std::vector<char>(num_vals * word_size));
         }
 
-        NpyArray() : shape(0), word_size(0), fortran_order(0), num_vals(0) { }
+        NpyArray()
+            : shape(0), word_size(0), fortran_order(0), descr(), num_vals(0) { }
 
         template<typename T>
         T* data() {
@@ -57,6 +64,7 @@ namespace cnpy {
         std::vector<size_t> shape;
         size_t word_size;
         bool fortran_order;
+        std::string descr;
         size_t num_vals;
     };
    
@@ -65,8 +73,16 @@ namespace cnpy {
     char BigEndianTest();
     char map_type(const std::type_info& t);
     template<typename T> std::vector<char> create_npy_header(const std::vector<size_t>& shape);
-    void parse_npy_header(FILE* fp,size_t& word_size, std::vector<size_t>& shape, bool& fortran_order);
-    void parse_npy_header(unsigned char* buffer,size_t& word_size, std::vector<size_t>& shape, bool& fortran_order);
+    void parse_npy_header(FILE* fp,
+                          size_t& word_size,
+                          std::vector<size_t>& shape,
+                          bool& fortran_order,
+                          std::string& descr);
+    void parse_npy_header(unsigned char* buffer,
+                          size_t& word_size,
+                          std::vector<size_t>& shape,
+                          bool& fortran_order,
+                          std::string& descr);
     void parse_zip_footer(FILE* fp, uint16_t& nrecs, size_t& global_header_size, size_t& global_header_offset);
     npz_t npz_load(std::string fname);
     NpyArray npz_load(std::string fname, std::string varname);
@@ -95,7 +111,8 @@ namespace cnpy {
             //file exists. we need to append to it. read the header, modify the array size
             size_t word_size;
             bool fortran_order;
-            parse_npy_header(fp,word_size,true_data_shape,fortran_order);
+            std::string tmp_descr;
+            parse_npy_header(fp,word_size,true_data_shape,fortran_order,tmp_descr);
             assert(!fortran_order);
 
             if(word_size != sizeof(T)) {

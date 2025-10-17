@@ -26,7 +26,10 @@ ctest --preset=test-unix-clang-debug
 cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
 
 # Run the main application
-./out/build/unix-clang-debug/src/qsvt_bin -i path/to/input.mat
+./out/build/unix-clang-debug/src/qsvt_bin \
+  --matrix datasets/example.h5 \
+  --angles configs/angles.json \
+  --polynomial configs/polynomial.json
 ```
 
 Available configure presets:
@@ -58,8 +61,13 @@ The codebase is organized into several key components:
   - `remez.hpp`: Remez algorithm for polynomial approximation
   - `utils/include/`: Critical points, golden search, Chebyshev, NLFT, polynomial tools
 
+- **io/**: Data ingestion
+  - `matrix_reader/`: Unified loaders for HDF5 `.h5` and NumPy `.npz` (dense + CSR/CSC)
+  - `loader_common.hpp`: Shared MatrixFormat variant and error taxonomy
+  - JSON (glaze) hooks for angles/polynomials staged alongside matrix loaders
+
 - **utils/**: Supporting utilities
-  - `matlab_loader.hpp`: Load matrices and angles from MATLAB .mat files
+  - `matlab_loader.hpp`: Legacy MATLAB `.mat` loader kept for backwards compatibility
   - `dct.hpp`: Discrete Cosine Transform implementations
   - `conversion.hpp`: Data format conversion utilities
   - `matrices.hpp`: Matrix operation utilities
@@ -67,14 +75,24 @@ The codebase is organized into several key components:
 
 ### External Dependencies
 
-Dependencies are managed via vcpkg (see `vcpkg.json`):
-- Eigen3 (≥3.4.0): Matrix operations
-- Catch2 (≥3.8.0): Testing framework
-- CLI11 (≥2.3.2): Command line parsing
-- Boost libraries: Advanced numerical operations
-- matio (≥1.5.28): MATLAB file I/O
-- QuEST: Quantum state simulator (external submodule)
-- autodiff: Automatic differentiation (external submodule)
+**Vendored in `extern/`:**
+- autodiff: Automatic differentiation primitives for QSP solvers
+- CLI11: Command line parsing framework
+- Eigen3: Core linear algebra backend
+- glaze: JSON reflection/serialization for angles and polynomial payloads
+- h5pp: High-level HDF5 convenience API built on HDF5
+- range-v3: Lazy range algorithms used across loaders and solvers
+- cnpy: NumPy `.npz` reader for dense/sparse matrices
+
+**Resolved via vcpkg/system packages (see `vcpkg.json`):**
+- Boost interval + multiprecision: interval arithmetic and high-precision support
+- Catch2 ≥3.8: Unit testing
+- fmt ≥12: Type-safe formatting
+- spdlog ≥1.15: Logging
+- HDF5 ≥1.14.6: Low-level storage for `.h5` ingestion
+- zlib ≥1.3.1: Compression backend for NPZ archives
+- QuEST: Quantum simulator runtime (add to toolchain or provided by package manager)
+- matio ≥1.5.28: Legacy MATLAB `.mat` loader (optional, kept for backwards compatibility)
 
 ### Key Design Patterns
 
@@ -88,6 +106,7 @@ Dependencies are managed via vcpkg (see `vcpkg.json`):
 Tests are organized by component (Catch2):
 - Unit tests use Catch2 framework
 - Component-specific test suites in `test/{component}/`
+- Matrix ingestion regression tests live in `test/io/` (HDF5/NPZ fixtures)
 - Integration tests in `test/quest_test.cpp`
 - Performance tests for FFT/DCT operations
 
@@ -109,7 +128,7 @@ Guidelines for agents:
 
 ## Development Workflow
 
-1. Matrix Input: Load matrices and angles from MATLAB `.mat` via `utils::load_matlab_data()`.
+1. Matrix Input: Ingest matrices via `utils::loader::read_h5_matrix()` or `read_npz_matrix()` (returns a `MatrixFormat` variant for dense/sparse Eigen types). Legacy MATLAB loading remains available through `utils::load_matlab_data()` when required.
 2. Block Encoding: Matrices are padded to powers of two and block‑encoded.
 3. Hermitianisation: Non‑Hermitian inputs are dilated to Hermitian form.
 4. Circuit Generation: Build GQSVT sequences with parameterised rotations.
@@ -122,14 +141,31 @@ Key integration points:
 
 ## Input/Output Format
 
-CLI expects MATLAB `.mat` containing:
-- `matrix`: Complex matrix to transform (Eigen::MatrixXcd)
-- `angles`: Vector of \f$(\theta, \phi)\f$ angle pairs for GQSP phases
+**Matrices**
+- **HDF5 (`.h5`)**: `/matrix` group with `shape`, `dtype`, and optional `format` attributes. Dense payloads live in `/matrix/dense`; sparse matrices follow SciPy CSR/CSC datasets (`data`, `indices`, `indptr`, `shape`, optional `index_base`).
+- **NumPy archives (`.npz`)**: Accepts dense tensors (`dense.npy` by convention) or sparse SciPy exports with the same dataset names as above. Optional `dtype` entry guides type promotion.
+- Load with `utils::loader::read_h5_matrix(path)` or `read_npz_matrix(path)`, which return a `MatrixFormat` variant over dense/sparse Eigen types.
+- Legacy MATLAB `.mat` files may still be processed with `utils::load_matlab_data()` when maintaining backwards compatibility.
 
-Example usage:
+**Angles & Polynomials**
+- Provided as JSON files (`--angles`, `--polynomial` CLI flags). glaze (vendored under `extern/glaze`) drives the serialization/parse helpers under `src/io/`.
+
+Example ingestion:
 ```cpp
-auto data = utils::load_matlab_data("input.mat");
-bool success = qsvt_tools::apply_gqsvt(qureg, data->matrix, data->angles);
+auto matrix = utils::loader::read_h5_matrix("matrix.h5");
+if (!matrix) {
+    spdlog::error("matrix load failed: {}", matrix.error());
+    return;
+}
+
+std::vector<std::pair<double, double>> angles = {/* populate from JSON */};
+
+std::visit([&](auto const& mat) {
+    Qureg qureg = createQureg(static_cast<int>(std::ceil(std::log2(mat.cols()))));
+    initZeroState(qureg);
+    qsvt_tools::apply_gqsvt(qureg, mat, angles);
+    destroyQureg(qureg);
+}, matrix.value());
 ```
 
 The main binary is `qsvt_bin` (under `out/build/<preset>/src`).

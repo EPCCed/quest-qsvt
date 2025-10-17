@@ -59,17 +59,17 @@ ScalarKind parse_scalar_kind(std::string_view s) {
 ReadResult<std::vector<Eigen::Index>> read_index_vector_auto(
 		h5pp::File& file,
 		std::string_view path) {
-	if (auto v32 = read_ds_vec<std::int32_t>(file, path); v32) {
-		std::vector<Eigen::Index> out;
-		out.reserve(v32->size());
-		for (auto x : *v32)
-			out.push_back(static_cast<Eigen::Index>(x));
-		return out;
-	}
 	if (auto v64 = read_ds_vec<std::int64_t>(file, path); v64) {
 		std::vector<Eigen::Index> out;
 		out.reserve(v64->size());
 		for (auto x : *v64)
+			out.push_back(static_cast<Eigen::Index>(x));
+		return out;
+	}
+	if (auto v32 = read_ds_vec<std::int32_t>(file, path); v32) {
+		std::vector<Eigen::Index> out;
+		out.reserve(v32->size());
+		for (auto x : *v32)
 			out.push_back(static_cast<Eigen::Index>(x));
 		return out;
 	}

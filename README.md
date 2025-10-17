@@ -12,6 +12,7 @@ QuEST-QSVT provides a comprehensive framework for simulating polynomial transfor
 - **Pauli decomposition** for efficient quantum circuit implementation
 - **QuEST integration** for high-performance quantum simulation
 - **Quantum Signal Processing** with polynomial approximations
+- **Unified matrix ingestion** for HDF5/NumPy inputs (dense and SciPy sparse layouts)
 - **Modern C++23** design with template metaprogramming
 - **Comprehensive testing** and benchmarking framework
 
@@ -28,11 +29,14 @@ The project is organized into several components:
 - **qsp_tools**: Quantum Signal Processing polynomial approximation
   - Remez algorithm implementation for polynomial approximation
   - QSP phase parameter optimization
+- **io/**: Matrix ingestion utilities
+  - `matrix_reader/`: Unified loaders for HDF5 `.h5` and NumPy `.npz`
+  - Dense and sparse (CSR/CSC) pathways with dtype/shape validation via h5pp, cnpy, and range-v3
 - **utils**: Supporting utilities
   - Matrix operations and transformations
   - Discrete Cosine Transform (DCT)
   - Conversion utilities for different data formats
-  - MATLAB data loader for interoperability
+  - Legacy MATLAB `.mat` loader for interoperability
 
 ## Build & Install
 
@@ -43,15 +47,25 @@ The project is organized into several components:
 - vcpkg (set `VCPKG_ROOT` env var)
 - MPI (optional; enables distributed simulation)
 
-### Dependencies (managed via vcpkg)
+### Dependencies
 
-- **QuEST**: Quantum simulation engine
-- **Eigen3**: Linear algebra library
-- **spdlog**: Logging framework
-- **CLI11**: Command-line parsing
-- **Catch2**: Testing framework
-- **Range-v3**: Range algorithms
-- **matio**: MATLAB file I/O
+**Vendored in `extern/`**
+- **autodiff**: Dual-number automatic differentiation for QSP solvers
+- **CLI11**: Composable command-line parsing
+- **Eigen3**: Linear algebra backend
+- **glaze**: JSON serialization and reflection for angle/polynomial payloads
+- **h5pp**: High-level HDF5 convenience API
+- **range-v3**: Lazy range algorithms and views
+- **cnpy**: NumPy `.npz` archive reader
+
+**Resolved via vcpkg/system packages**
+- **Boost (interval, multiprecision)**: Robust numeric intervals and high-precision arithmetic
+- **Catch2**: Unit test framework
+- **fmt**: Safe formatting primitives
+- **spdlog**: Structured logging
+- **HDF5**: Low-level library used by h5pp
+- **zlib**: Compression backend for `.npz` archives
+- **QuEST**: Quantum simulator runtime (add to CMAKE_PREFIX_PATH or install via package manager)
 
 ### Configure, Build, Test (via presets)
 
@@ -81,58 +95,74 @@ Available configure presets:
 The main binary is `qsvt_bin` under your build preset directory.
 
 ```bash
-# Run GQSVT on a MATLAB input file
-./out/build/unix-clang-debug/src/qsvt_bin -i input.mat
+# Run GQSVT with explicit inputs
+./out/build/unix-clang-debug/src/qsvt_bin \
+  --matrix datasets/hubbard.h5 \
+  --angles configs/angles.json \
+  --polynomial configs/polynomial.json \
+  --verbose
 
-# Enable verbose output
-./out/build/unix-clang-debug/src/qsvt_bin -i input.mat --verbose
+# NPZ matrices are also supported
+./out/build/unix-clang-debug/src/qsvt_bin --matrix datasets/laplacian.npz --angles configs/angles.json --polynomial configs/poly.json
 
 # Quiet mode (errors only)
-./out/build/unix-clang-debug/src/qsvt_bin -i input.mat --quiet
+./out/build/unix-clang-debug/src/qsvt_bin --matrix datasets/hubbard.h5 --angles configs/angles.json --polynomial configs/poly.json --quiet
 ```
 
 ### C++ API
 
 ```cpp
+#include "matrix_loader.hpp"
 #include "qsvt.hpp"
 
 // Initialize QuEST environment
 initQuESTEnv();
 
-// Create a matrix to transform
-Eigen::MatrixXcd matrix(4, 4);
-matrix << /* your matrix data */;
-
-// Define QSVT angle parameters (theta, phi pairs)
-std::vector<std::pair<double, double>> angles = {
-    {0.1, 0.2}, {0.3, 0.4}, /* ... more angles */
-};
-
-// Create quantum register with appropriate number of qubits
-int num_qubits = /* e.g., ceil(log2(max(rows, cols))) */;
-Qureg qureg = createQureg(num_qubits);
-initZeroState(qureg);
-
-// Apply GQSVT transformation
-bool success = qsvt_tools::apply_gqsvt(qureg, matrix, angles);
-
-if (success) {
-    // Process the transformed quantum state
-    reportQureg(qureg);
-} else {
-    std::cerr << "GQSVT application failed\n";
+auto matrix_handle = utils::loader::read_npz_matrix("matrix.npz");
+if (!matrix_handle) {
+    spdlog::error("Matrix load failed: {}", matrix_handle.error());
+    return 1;
 }
 
-// Clean up
-destroyQureg(qureg);
+std::vector<std::pair<double, double>> angles = {
+    {0.1, 0.2}, {0.3, 0.4}, /* ... */ };
+
+std::visit([&](auto const& mat) {
+    int num_qubits = static_cast<int>(std::ceil(std::log2(mat.cols())));
+    Qureg qureg = createQureg(num_qubits);
+    initZeroState(qureg);
+
+    if (!qsvt_tools::apply_gqsvt(qureg, mat, angles)) {
+        spdlog::error("GQSVT application failed");
+    } else {
+        reportQureg(qureg);
+    }
+
+    destroyQureg(qureg);
+}, matrix_handle.value());
+
 finalizeQuESTEnv();
 ```
 
-### Input File Format (.mat)
+### Input File Formats
 
-The CLI expects a MATLAB `.mat` file containing:
-- `matrix`: Complex matrix to transform (auto‑padded to powers of 2)
-- `angles`: Array of `[theta, phi]` angle pairs (GQSP phases)
+**HDF5 (`.h5`)**
+- Root `/matrix` group with attribute `shape = [rows, cols]`
+- Attribute `dtype` (`float32`, `float64`, `complex64`, `complex128`) and optional `format` (`dense`, `csr`, `csc`)
+- Dense matrices live in `/matrix/dense` (row-major dataset)
+- Sparse matrices follow SciPy CSR/CSC layout via `/matrix/data`, `/matrix/indices`, `/matrix/indptr`
+- Optional attribute `index_base=1` toggles one-based sparse indices (auto-adjusted on load)
+
+**NumPy archives (`.npz`)**
+- Dense case: archive member containing the matrix buffer (`dense.npy` by convention)
+- Sparse case: SciPy-compatible members `data`, `indices`, `indptr`, `shape` plus optional `dtype`
+- Automatically detects CSR vs CSC from metadata or pointer lengths
+
+**Angles and polynomial data (`.json`)**
+- Structured JSON payloads parsed via glaze (schema: arrays of `[theta, phi]` pairs and coefficient lists)
+- CLI accepts `--angles` and `--polynomial` pointing to these files; glaze-backed loaders are staged under the IO module alongside the matrix readers
+
+Legacy MATLAB `.mat` ingestion remains available through `utils::load_matlab_data`, but new tooling standardises on HDF5/NumPy inputs.
 
 ## Documentation
 
