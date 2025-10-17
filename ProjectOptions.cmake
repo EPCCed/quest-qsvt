@@ -255,7 +255,7 @@ macro(quest_qsvt_find_dependencies)
 	find_package(h5pp REQUIRED)
 
 	# zlib-ng
-	find_package(zlib-ng CONFIG REQUIRED)
+	find_package(ZLIB REQUIRED)
 
 	# BLAS/LAPACK
 	if(OFF)

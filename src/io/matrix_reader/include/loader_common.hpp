@@ -15,6 +15,21 @@
 
 namespace utils::loader {
 
+/**
+ * @brief Concept for types having a nested value_type.
+ */
+template <typename T>
+concept has_value_type = requires { typename T::value_type; };
+
+/**
+ * @brief Concept for std::complex-like numbers with floating-point value_type.
+ */
+template <typename T>
+concept complex_number = has_value_type<T> && requires {
+	requires std::same_as<T, std::complex<typename T::value_type>>;
+	requires std::floating_point<typename T::value_type>;
+};
+
 template<typename ... Callable>
 struct matrix_vistor : Callable ... {
 	using Callable::operator()...;

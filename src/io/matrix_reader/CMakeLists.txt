@@ -47,14 +47,17 @@ target_link_libraries(np_loader PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(np_loader PRIVATE Eigen3::Eigen)
 target_link_libraries(np_loader PRIVATE range-v3::range-v3)
 target_link_libraries(np_loader PRIVATE loader_common)
-target_link_libraries(np_loader PRIVATE cnpy)
+target_link_libraries(np_loader PRIVATE cnpy ZLIB::ZLIB)
 
 target_sources(np_loader
         PUBLIC
         FILE_SET headers TYPE HEADERS
         BASE_DIRS include
         FILES
-        include/npz_loader.hpp
+            include/npz_loader.hpp
+
+        PRIVATE
+            src/npz_loader.cpp
 )
 
 

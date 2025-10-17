@@ -32,6 +32,47 @@ add_subdirectory(utils)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
 
+
+# Python3 for fixture generation
+set(ENV{VIRTUAL_ENV} "${CMAKE_SOURCE_DIR}/.venv")
+## change the context of the search
+set(Python3_FIND_VIRTUALENV FIRST)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
+# Where compiled tests will look for fixtures
+set(TEST_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+
+# ---- NPZ fixtures (single stamp output)
+set(NPZ_STAMP "${TEST_FIXTURE_DIR}/npz.stamp")
+add_custom_command(
+		OUTPUT "${NPZ_STAMP}"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${TEST_FIXTURE_DIR}"
+		COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_npz_fixtures.py" "${TEST_FIXTURE_DIR}"
+		COMMAND ${CMAKE_COMMAND} -E touch "${NPZ_STAMP}"
+		DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_npz_fixtures.py"
+		COMMENT "Generating NPZ test fixtures"
+		VERBATIM
+)
+add_custom_target(npz_fixtures ALL DEPENDS "${NPZ_STAMP}")
+
+# ---- H5 fixtures (single stamp output)
+set(H5_STAMP "${TEST_FIXTURE_DIR}/h5.stamp")
+add_custom_command(
+		OUTPUT "${H5_STAMP}"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${TEST_FIXTURE_DIR}"
+		COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_h5_fixtures.py" "${TEST_FIXTURE_DIR}"
+		COMMAND ${CMAKE_COMMAND} -E touch "${H5_STAMP}"
+		DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_h5_fixtures.py"
+		COMMENT "Generating HDF5 test fixtures"
+		VERBATIM
+)
+add_custom_target(h5_fixtures ALL DEPENDS "${H5_STAMP}")
+
+# Meta target both tests depend on
+add_custom_target(test_fixtures DEPENDS npz_fixtures h5_fixtures)
+
+add_subdirectory(io)
+
 add_executable(quest_test)
 target_sources(quest_test PRIVATE quest_test.cpp)
 target_link_libraries(

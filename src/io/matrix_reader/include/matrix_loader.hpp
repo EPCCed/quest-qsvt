@@ -4,7 +4,6 @@
 #pragma once
 #include "config/eigen.hpp"
 
-#include <Eigen/Sparse>
 #include <filesystem>
 
 #include "loader_common.hpp"
@@ -14,5 +13,5 @@ auto read_h5_matrix(std::filesystem::path const& fpath)
 		-> ReadResult<MatrixFormat>;
 
 auto read_npz_matrix(std::filesystem::path const& fpath)
-		-> ReadResult<Eigen::SparseMatrix<double>>;
+		-> ReadResult<MatrixFormat>;
 }  // namespace utils::loader
