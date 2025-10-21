@@ -1,4 +1,4 @@
-add_library(cnpy++)
+add_library(cnpy++ EXCLUDE_FROM_ALL)
 
 target_sources(
         cnpy++
