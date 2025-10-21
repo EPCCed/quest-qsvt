@@ -16,6 +16,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 import numpy as np
+import scipy
 import scipy.sparse as sp
 from typing import List
 
@@ -24,22 +25,10 @@ def save_dense_npz(path: Path, array: np.ndarray) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, dense=array)
 
-def save_sparse_npz(path: Path, matrix: sp.spmatrix, dtype_hint: str) -> None:
+def save_sparse_npz(path: Path, matrix: sp.spmatrix) -> None:
     """Save a sparse matrix to an .npz file using SciPy-like keys."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = np.asarray(matrix.data)
-    indices = np.asarray(matrix.indices)
-    indptr = np.asarray(matrix.indptr)
-    shape_arr = np.array(matrix.shape, dtype=np.int64)
-    dtype_array = np.array(dtype_hint, dtype=object)
-    np.savez(
-        path,
-        data=data,
-        indices=indices,
-        indptr=indptr,
-        shape=shape_arr,
-        dtype=dtype_array,
-    )
+    scipy.sparse.save_npz(path, matrix)
 
 def main(argv: List[str]) -> int:
     if len(argv) != 2:
@@ -62,14 +51,14 @@ def main(argv: List[str]) -> int:
     csr_indices = np.array([1, 0, 2], dtype=np.int64)
     csr_indptr = np.array([0, 1, 3, 3], dtype=np.int64)
     csr = sp.csr_matrix((csr_data, csr_indices, csr_indptr), shape=(3, 4))
-    save_sparse_npz(outdir / "sparse_csr_f64.npz", csr, "float64")
+    save_sparse_npz(outdir / "sparse_csr_f64.npz", csr)
 
     # Sparse CSC complex64 (3×4)
     csc_data = np.array([1 + 1j, 2 - 1j, -3j], dtype=np.complex64)
     csc_indices = np.array([1, 0, 2], dtype=np.int64)
     csc_indptr = np.array([0, 1, 1, 3, 3], dtype=np.int64)
     csc = sp.csc_matrix((csc_data, csc_indices, csc_indptr), shape=(3, 4))
-    save_sparse_npz(outdir / "sparse_csc_c64.npz", csc, "complex64")
+    save_sparse_npz(outdir / "sparse_csc_c64.npz", csc)
 
     return 0
 

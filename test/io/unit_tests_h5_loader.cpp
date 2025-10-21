@@ -141,7 +141,7 @@ TEST_CASE("HDF5 loader fixtures: dense & sparse", "[unit][loader][hdf5]") {
 		auto res = read_h5_matrix(dir / "sparse_csr_f64.h5");
 		REQUIRE(res);
 		std::vector<Eigen::Triplet<double>> vals{{0, 1, 10.0}, {1, 0, 20.0}, {1, 2, 30.0}};
-		Eigen::SparseMatrix<double> exp(3, 3);
+		Eigen::SparseMatrix<double> exp(3, 4);
 		exp.setFromTriplets(vals.begin(), vals.end());
 		exp.makeCompressed();
 

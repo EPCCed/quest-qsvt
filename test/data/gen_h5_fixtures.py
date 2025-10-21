@@ -104,7 +104,7 @@ def main(argv: list[str]) -> int:
     csr_data = np.array([10.0, 20.0, 30.0], dtype=np.float64)
     csr_indices = np.array([1, 0, 2], dtype=np.int32)
     csr_indptr = np.array([0, 1, 3, 3], dtype=np.int32)
-    csr_mat = sp.sparse.csr_matrix((csr_data, csr_indices, csr_indptr))
+    csr_mat = sp.sparse.csr_matrix((csr_data, csr_indices, csr_indptr), shape=(3, 4))
     create_sparse_file(outdir / "sparse_csr_f64.h5", csr_mat)
 
     print(f"sparse csr f64:\n{csr_mat}")
@@ -114,7 +114,7 @@ def main(argv: list[str]) -> int:
     csc_data = np.array([1 + 1j, 2 - 1j, -3j], dtype=np.complex64)
     csc_indices = np.array([1, 0, 2], dtype=np.int64)
     csc_indptr = np.array([0, 1, 1, 3, 3], dtype=np.int64)
-    csc_matrix = sp.sparse.csc_matrix((csc_data, csc_indices, csc_indptr))
+    csc_matrix = sp.sparse.csc_matrix((csc_data, csc_indices, csc_indptr), shape=(3, 4))
     create_sparse_file(outdir / "sparse_csc_c64.h5", csc_matrix)
     print(f"sparse CSC c64:\n{csc_matrix}")
 
