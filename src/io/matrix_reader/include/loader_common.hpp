@@ -263,13 +263,13 @@ struct fmt::formatter<utils::loader::H5SparseError>
 	auto format(utils::loader::H5SparseError v, format_context& ctx) const;
 };
 
-// // Unified Error -> string
-// template <>
-// struct fmt::formatter<utils::loader::Error> {
-// 	template <typename ParseContext>
-// 	constexpr auto parse(ParseContext& ctx) -> decltype(ctx.begin()) {
-// 		return ctx.begin();
-// 	}
-// 	auto format(utils::loader::Error& e, format_context& ctx) const
-// 			-> decltype(ctx.out());
-// };
+// Unified Error -> string
+template <>
+struct fmt::formatter<utils::loader::Error> {
+	template <typename ParseContext>
+	constexpr auto parse(ParseContext& ctx) -> decltype(ctx.begin()) {
+		return ctx.begin();
+	}
+	auto format(utils::loader::Error& e, format_context& ctx) const
+			-> decltype(ctx.out());
+};

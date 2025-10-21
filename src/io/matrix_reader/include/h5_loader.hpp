@@ -27,7 +27,6 @@
 #include <range/v3/view/transform.hpp>
 
 #include <h5pp/h5pp.h>
-#include "formatter.hpp"
 #include "loader_common.hpp"
 
 namespace utils::loader::hdf5 {
@@ -121,7 +120,6 @@ auto read_dense_impl(h5pp::File const& file, Eigen::Index m, Eigen::Index n)
 		return std::unexpected(Error{H5SparseError::ShapeMismatch});
 	}
 
-	spdlog::info("m =\n{}", *mat_res);
 	Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> M =
 			*mat_res;  // copy into default (ColMajor)
 

@@ -27,17 +27,17 @@ auto fmt::formatter<H5SparseError>::format(utils::loader::H5SparseError v,
 	return fmt::formatter<std::string_view>::format(to_string(v), ctx);
 }
 
-// auto fmt::formatter<utils::loader::Error>::format(utils::loader::Error& e,
-//                                                   format_context& ctx) const
-// 		-> decltype(ctx.out()) {
-// 	auto out = ctx.out();
-// 	std::visit(
-// 			[&](auto const& v) -> void {
-// 				using data_type =
-// 						std::remove_const_t<std::remove_reference_t<decltype(v)>>;
-// 				// when calling here, I don't know to allow the "parse" of it to happen!
-// 				out = formatter<data_type>().format(v, ctx);
-// 			},
-// 			e);
-// 	return out;
-// }
+auto fmt::formatter<utils::loader::Error>::format(utils::loader::Error& e,
+                                                  format_context& ctx) const
+		-> decltype(ctx.out()) {
+	auto out = ctx.out();
+	std::visit(
+			[&](auto const& v) -> void {
+				using data_type =
+						std::remove_const_t<std::remove_reference_t<decltype(v)>>;
+				// when calling here, I don't know to allow the "parse" of it to happen!
+				out = formatter<data_type>().format(v, ctx);
+			},
+			e);
+	return out;
+}
