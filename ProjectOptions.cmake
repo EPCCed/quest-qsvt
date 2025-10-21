@@ -230,20 +230,28 @@ macro(quest_qsvt_find_dependencies)
 	find_package(autodiff CONFIG REQUIRED)
 
 	# {fmt}
-	find_package(fmt CONFIG REQUIRED)
+	CPMAddPackage(
+			URI "gh:fmtlib/fmt#12.0.0"
+	)
 
 	# spdlog
-	find_package(spdlog CONFIG REQUIRED)
+	CPMAddPackage(
+			URI "gh:gabime/spdlog@1.16.0"
+			OPTIONS "SPDLOG_FMT_EXTERNAL_HO ON"
+	)
 
 	# range-v3
 	find_package(range-v3 CONFIG REQUIRED)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
-	find_package(Boost CONFIG REQUIRED COMPONENTS headers)
+	find_package(Boost CONFIG REQUIRED COMPONENTS headers filesystem stl_interfaces multiprecision numeric_interval iostreams endian)
 
 	# Quest
-	find_package(QuEST REQUIRED)
+	CPMAddPackage(
+			URI "gh:QuEST-Kit/QuEST@4.2.0"
+			OPTIONS "SPDLOG_FMT_EXTERNAL_HO ON"
+	)
 
 	# glaze
 	find_package(glaze REQUIRED)
@@ -254,8 +262,10 @@ macro(quest_qsvt_find_dependencies)
 	# h5pp
 	find_package(h5pp REQUIRED)
 
-	# zlib-ng
+	# zlib
 	find_package(ZLIB REQUIRED)
+
+	find_package(libzip CONFIG REQUIRED)
 
 	# BLAS/LAPACK
 	if(OFF)

@@ -5,6 +5,7 @@ if (NOT DEFINED CMAKE_CXX_STANDARD)
 	set(CMAKE_CXX_STANDARD 23)
 endif ()
 set(CMAKE_CXX_EXTENSIONS OFF)
+cmake_policy(SET CMP0167 NEW)
 
 # Experimental cmake features
 set(CMAKE_EXPERIMENTAL_EXPORT_PACKAGE_DEPENDENCIES 1942b4fa-b2c5-4546-9385-83f254070067)
@@ -17,11 +18,13 @@ project(
 		VERSION 0.2.0
 		DESCRIPTION "QSVT and QSP with QuEST"
 		HOMEPAGE_URL "https://github.com/eessmann/quest-qsvt"
-		LANGUAGES CXX
+		LANGUAGES CXX C
 )
 
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
+option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
 include(cmake/PreventInSourceBuilds.cmake)
+include(cmake/CPM.cmake)
 include(ProjectOptions.cmake)
 
 quest_qsvt_setup_options()
@@ -87,6 +90,10 @@ quest_qsvt_package_project(
 		convert
 		quest_qsvt_options
 		quest_qsvt_warnings
+		## Dependencies
+		fmt-header-only
+		spdlog_header_only
+
 )
 
 set(CPACK_PACKAGE_FILE_NAME
