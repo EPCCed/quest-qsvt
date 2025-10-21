@@ -1,28 +1,36 @@
 {
-  "$schema" : "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
-  "name" : "quest-qsvt",
-  "version-string" : "1.0.0",
-  "builtin-baseline" : "1a7377e3691bd7c6d4d71e2008d7caacf818742e",
-  "dependencies" : [ {
-    "name" : "boost-interval",
-    "version>=" : "1.88.0"
-  }, {
-    "name" : "boost-multiprecision",
-    "version>=" : "1.88.0"
-  }, {
-    "name" : "catch2",
-    "version>=" : "3.8.0"
-  }, {
-    "name" : "fmt",
-    "version>=" : "12.0.0"
-  }, {
-    "name" : "spdlog",
-    "version>=" : "1.15.3"
-  }, {
-    "name" : "hdf5",
-    "version>=" : "1.14.6"
-  }, {
-    "name" : "zlib",
-    "version>=" : "1.3.1"
-  } ]
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "quest-qsvt",
+  "version-string": "1.0.0",
+  "builtin-baseline": "39e7b2243343cb39d153a759239dc6a9dfa1f705",
+  "dependencies": [
+    {
+      "name": "boost-interval",
+      "version>=": "1.88.0"
+    },
+    {
+      "name": "boost-multiprecision",
+      "version>=": "1.88.0"
+    },
+    {
+      "name": "catch2",
+      "version>=": "3.8.0"
+    },
+    {
+      "name": "fmt",
+      "version>=": "12.0.0"
+    },
+    {
+      "name": "spdlog",
+      "version>=": "1.15.3"
+    },
+    {
+      "name": "hdf5",
+      "version>=": "1.14.6"
+    },
+    {
+      "name": "zlib",
+      "version>=": "1.3.1"
+    }
+  ]
 }

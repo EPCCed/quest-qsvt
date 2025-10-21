@@ -8,11 +8,11 @@
 #include <complex>
 #include <concepts>
 
-#include <Eigen/Core>
 #include <fmt/format.h>
-#include <fmt/std.h>
 #include <fmt/os.h>
 #include <fmt/ranges.h>
+#include <fmt/std.h>
+#include <Eigen/Core>
 
 // // Formatter for std::complex
 // template <typename T>
@@ -54,7 +54,8 @@ struct fmt::formatter<Eigen::EigenBase<Derived>> {
 	constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
 
 	// Format implementation
-	auto format(Eigen::EigenBase<Derived> const& matrix, format_context& ctx) const {
+	auto format(Eigen::EigenBase<Derived> const& matrix,
+	            format_context& ctx) const {
 		using Mat = Derived::PlainObject;
 		auto out = ctx.out();
 
@@ -85,7 +86,8 @@ struct fmt::formatter<Eigen::Matrix<Scalar, Rows, Columns>> {
 	constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
 
 	// Format implementation
-	auto format(Eigen::Matrix<Scalar, Rows, Columns> const& matrix, format_context& ctx) const {
+	auto format(Eigen::Matrix<Scalar, Rows, Columns> const& matrix,
+	            format_context& ctx) const {
 		auto out = ctx.out();
 
 		for (Eigen::Index r = 0; r < matrix.rows(); ++r) {

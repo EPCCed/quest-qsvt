@@ -3,6 +3,6 @@
 //
 #include "qsp.hpp"
 
-#include <Eigen/Eigen>
 #include <spdlog/spdlog.h>
+#include <Eigen/Eigen>
 #include "utilities.hpp"

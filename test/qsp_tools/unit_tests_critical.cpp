@@ -6,12 +6,12 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_vector.hpp>
 
+#include <fmt/format.h>
 #include <catch2/matchers/catch_matchers_templated.hpp>
 #include <cmath>
 #include <numbers>
 #include <range/v3/all.hpp>
 #include <type_traits>
-#include <fmt/format.h>
 
 #include "critical_points.hpp"
 

@@ -13,8 +13,8 @@
 #include <tuple>
 #include <vector>
 
-#include <Eigen/Eigen>
 #include <spdlog/spdlog.h>
+#include <Eigen/Eigen>
 #include <range/v3/algorithm/sort.hpp>
 #include <range/v3/range/conversion.hpp>
 #include <range/v3/view/iota.hpp>

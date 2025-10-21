@@ -9,8 +9,8 @@
 #include <range/v3/view/linear_distribute.hpp>
 #include <range/v3/view/transform.hpp>
 
-#include "remez.hpp"
 #include "formatter.hpp"
+#include "remez.hpp"
 
 using namespace qsp_tools::remez;
 

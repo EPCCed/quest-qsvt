@@ -12,12 +12,12 @@
 #include <variant>
 #include <vector>
 
-#include <Eigen/Eigen>
-#include <unsupported/Eigen/FFT>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
+#include <Eigen/Eigen>
 #include <range/v3/to_container.hpp>
 #include <range/v3/view/concat.hpp>
+#include <unsupported/Eigen/FFT>
 
 #include "function_info.hpp"
 #include "polynomial.hpp"

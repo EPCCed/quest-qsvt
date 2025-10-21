@@ -4,15 +4,14 @@
 #pragma once
 #include <quest.h>
 #include <Eigen/Eigen>
+#include <numeric>
+#include <optional>
 #include <random>
 #include <utility>
 #include <vector>
-#include <numeric>
-#include <optional>
 
-#include "circuit.hpp"
 #include "block_encoding.hpp"
-
+#include "circuit.hpp"
 
 namespace qsvt_tools::stochastic::operation {
 struct BlockAccessResult {
@@ -26,10 +25,10 @@ BlockAccessResult apply_block_access_channel_once(
 		std::vector<int> const& anc,
 		std::vector<int> const& sys,
 		QuESTEnv env,
-		bool trace_out_ancillas = true
-){
+		bool trace_out_ancillas = true) {
 	// work = clone (so caller can reuse rho0_ext for many j’s)
-	Qureg work = createCloneQureg(rho0_ext, env);           // same dimension & density/pureness
+	Qureg work =
+			createCloneQureg(rho0_ext, env);  // same dimension & density/pureness
 	cloneQureg(work, rho0_ext);
 
 	// Apply the compiled GQSVT circuit U_j
@@ -37,9 +36,10 @@ BlockAccessResult apply_block_access_channel_once(
 
 	//  Project all block ancillas to |0...0>
 	std::vector<int> outcomes(anc.size(), 0);
-	applyMultiQubitProjector(work, anc.data(), outcomes.data(), (int)anc.size());  // non-TP projector
+	applyMultiQubitProjector(work, anc.data(), outcomes.data(),
+	                         (int)anc.size());  // non-TP projector
 	// success probability = trace after projection
-	double p_succ = calcTotalProb(work);                                            // on density matrix
+	double p_succ = calcTotalProb(work);  // on density matrix
 
 	// Optionally reduce to the system only (trace out ancillas)
 	Qureg rho_sys = work;
@@ -47,7 +47,7 @@ BlockAccessResult apply_block_access_channel_once(
 		rho_sys = calcReducedDensityMatrix(work, sys.data(), (int)sys.size());
 		destroyQureg(work, env);
 	}
-	return { rho_sys, p_succ };
+	return {rho_sys, p_succ};
 }
 
-}
+}  // namespace qsvt_tools::stochastic::operation

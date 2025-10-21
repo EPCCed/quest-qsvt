@@ -135,5 +135,5 @@ target_link_libraries(
 		quest_qsvt::utilities
 		quest_qsvt::qsvt_config
 		quest_qsvt::matrix_loader
-
+		h5pp::h5pp
 )

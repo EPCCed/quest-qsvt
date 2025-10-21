@@ -10,7 +10,7 @@
 
 #include <Eigen/Dense>
 
-
+#include <fmt/format.h>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <cmath>
 #include <complex>
@@ -18,7 +18,6 @@
 #include <numbers>
 #include <random>
 #include <type_traits>
-#include <fmt/format.h>
 
 #include "dct.hpp"
 #include "formatter.hpp"

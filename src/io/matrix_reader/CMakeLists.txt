@@ -27,6 +27,7 @@ target_link_libraries(h5_loader PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(h5_loader PRIVATE Eigen3::Eigen)
 target_link_libraries(h5_loader PRIVATE range-v3::range-v3)
 target_link_libraries(h5_loader PRIVATE loader_common)
+target_link_libraries(h5_loader PUBLIC utilities)
 
 target_sources(h5_loader
         PRIVATE
@@ -76,6 +77,7 @@ target_link_libraries(matrix_loader PUBLIC loader_common)
 target_link_libraries(matrix_loader PRIVATE h5_loader)
 target_link_libraries(matrix_loader PRIVATE h5pp::h5pp)
 target_link_libraries(matrix_loader PRIVATE np_loader)
+
 
 target_sources(matrix_loader
         PUBLIC

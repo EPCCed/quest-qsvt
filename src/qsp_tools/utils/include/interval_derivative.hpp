@@ -12,7 +12,6 @@
 #include <boost/numeric/interval/io.hpp>
 #include <boost/numeric/interval/transc.hpp>
 
-
 #include "function_info.hpp"
 
 namespace qsp_tools::critical_point {

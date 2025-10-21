@@ -115,7 +115,7 @@ int main(int argc, char* argv[]) {
 
 	// Run QSVT
 	spdlog::info("Applying GQSVT...");
-	//bool result =
+	// bool result =
 	//		qsvt_tools::apply_gqsvt(qureg, input_data, {});  // input_data.angles);
 
 	if (false) {
@@ -139,5 +139,5 @@ int main(int argc, char* argv[]) {
 	// TODO: input(mat, angles) by 20/10/2025, C/Fortran static library target,
 	// plain QSVT, Encoding,
 
-	//return result ? 0 : 1;
+	// return result ? 0 : 1;
 }

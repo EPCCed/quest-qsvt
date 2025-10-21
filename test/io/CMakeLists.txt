@@ -4,7 +4,7 @@ target_link_libraries(unit_tests_npz_loader PRIVATE
         quest_qsvt::quest_qsvt_warnings
         quest_qsvt::quest_qsvt_options
         Catch2::Catch2WithMain
-        fmt::fmt
+        fmt::fmt-header-only
         spdlog::spdlog_header_only
         Eigen3::Eigen
         range-v3::range-v3
@@ -35,7 +35,7 @@ target_link_libraries(unit_tests_h5_loader PRIVATE
         quest_qsvt::quest_qsvt_warnings
         quest_qsvt::quest_qsvt_options
         Catch2::Catch2WithMain
-        fmt::fmt
+        fmt::fmt-header-only
         spdlog::spdlog_header_only
         Eigen3::Eigen
         range-v3::range-v3

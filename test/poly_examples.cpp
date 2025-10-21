@@ -3,7 +3,6 @@
 //
 #include "config/eigen.hpp"
 
-
 #include <spdlog/spdlog.h>
 #include <complex>
 #include <Eigen/Eigen>
@@ -55,10 +54,8 @@ int main() {
 	fmt::println("p(x) -> sharp: {}", poly_10);
 
 	fmt::println("\nConversions\n");
-	fmt::println("h1: {}",
-	             poly_1.convert_to<polynomial::Basis::Chebyshev>());
-	fmt::println("h2: {}",
-	             poly_2.convert_to<polynomial::Basis::Chebyshev>());
+	fmt::println("h1: {}", poly_1.convert_to<polynomial::Basis::Chebyshev>());
+	fmt::println("h2: {}", poly_2.convert_to<polynomial::Basis::Chebyshev>());
 
 	fmt::println("\nMatrix\n");
 	polynomial::Laguerre<std::complex<double>> poly_11(

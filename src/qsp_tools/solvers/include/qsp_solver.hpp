@@ -13,10 +13,10 @@
 #include <string>
 #include <vector>
 
-#include <autodiff/forward/dual.hpp>
 #include <fmt/format.h>
-#include <fmt/std.h>
 #include <fmt/os.h>
+#include <fmt/std.h>
+#include <autodiff/forward/dual.hpp>
 
 #include "qsp_utils.hpp"
 
@@ -147,10 +147,13 @@ class QSPSolverInterface {
  *
  * Pipeline:
  * 1. Convert target polynomial to Laurent basis.
- * 2. Weiss completion to solve for \f$A\f$ given \f$B\f$ with \f$\left\|B\right\|_{\infty} < 1\f$ on the unit disc.
+ * 2. Weiss completion to solve for \f$A\f$ given \f$B\f$ with
+ * \f$\left\|B\right\|_{\infty} < 1\f$ on the unit disc.
  * 3. Inverse NLFT to recover reflection coefficients \f$\gamma_k\f$.
- * 4. Compute phases from \f$\gamma\f$ via \f$\psi_k = − \frac{1}{2} \atan2(\Re \gamma_k, \Im \gamma_k)\f$ and then
- *    \f$\theta_k = \psi_{k+1} − \psi_k, \phi_k = atan(Im[\gamma_k e^{−2i \psi_k}])\f$. Applies optional
+ * 4. Compute phases from \f$\gamma\f$ via \f$\psi_k = − \frac{1}{2} \atan2(\Re
+ * \gamma_k, \Im \gamma_k)\f$ and then
+ *    \f$\theta_k = \psi_{k+1} − \psi_k, \phi_k = atan(Im[\gamma_k e^{−2i
+ * \psi_k}])\f$. Applies optional
  *    \f$\alpha\f$-phase adjustment to \f$\lambda\f$ and final \f$theta\f$.
  */
 template <typename Scalar>
@@ -163,7 +166,8 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	 * @brief Implementation of phase extraction for a target polynomial.
 	 *
 	 * @param poly   Target polynomial (any supported basis; converts to Laurent).
-	 * @param alpha  Optional phase offset applied as \f$\frac{\alpha}{2}\f$ to \f$\lambda\f$ and last \f$\theta\f$.
+	 * @param alpha  Optional phase offset applied as \f$\frac{\alpha}{2}\f$ to
+	 * \f$\lambda\f$ and last \f$\theta\f$.
 	 * @param params Tolerances and iteration caps for Weiss and NLFT steps.
 	 * @return On success, `{theta, psi, lambda}`; otherwise a `QSPError`.
 	 */

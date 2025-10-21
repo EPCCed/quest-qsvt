@@ -9,10 +9,9 @@
 #include <expected>
 #include <ranges>
 
+#include <spdlog/spdlog.h>
 #include <Eigen/Eigen>
 #include <unsupported/Eigen/FFT>
-#include <spdlog/spdlog.h>
-
 
 #include "formatter.hpp"
 #include "polynomial.hpp"
@@ -33,8 +32,8 @@ namespace qsp_tools::weiss {
  * polynomial \f$B(z)\f$ with
  *   sufficiently small supremum norm on the unit disc,
  * find \f$A(z)\f$ such that
- *   \f$\left|A(z)\right|^2 + \left|B(z)\right|^2 \approx 1\f$ by iteratively refining an
- * analytic factor.
+ *   \f$\left|A(z)\right|^2 + \left|B(z)\right|^2 \approx 1\f$ by iteratively
+ * refining an analytic factor.
  *
  * The completion routine is used in NLFT-style
  * constructions to ensure the
@@ -64,12 +63,13 @@ auto convert_to_eigen(Rng const& rng)
 
 template <complex_number Scalar>
 /**
- * @brief Recover a Laurent polynomial from samples on \f$\rho·e^{i(\theta_{0} + \frac{2\pi k}{N})}\f$.
+ * @brief Recover a Laurent polynomial from samples on \f$\rho·e^{i(\theta_{0} +
+ * \frac{2\pi k}{N})}\f$.
  *
- * Interprets `points` as samples \f$y_k = f(\rho·e^{i(\theta_{0} + \frac{2\pi k}{N})})\f$ of a Laurent
- * polynomial f, performs an FFT to obtain Fourier coefficients, rotates them
- * so zero frequency is centered, and demodulates by \f$\rho^k e^{ik\theta_{0}}\f$ to recover
- * Laurent coefficients.
+ * Interprets `points` as samples \f$y_k = f(\rho·e^{i(\theta_{0} + \frac{2\pi
+ * k}{N})})\f$ of a Laurent polynomial f, performs an FFT to obtain Fourier
+ * coefficients, rotates them so zero frequency is centered, and demodulates by
+ * \f$\rho^k e^{ik\theta_{0}}\f$ to recover Laurent coefficients.
  *
  * @tparam Scalar Complex scalar type.
  * @param points  Vector of N complex samples ordered by increasing k.
@@ -148,12 +148,16 @@ template <complex_number Scalar>
  * @brief Internal Weiss completion loop constructing A from B.
  *
  * Algorithm outline:
- * 1. Verify \f$ \left\|B\right\|_{\infty}(z) < 1\f$ on the unit disc using `sup_norm_on_disc`.
- * 2. Set \f$η = 1 − \left\|B\right\|_{\infty}\f$ and choose grid size \f$N \sim 2^{\left\lceil \frac{\text{deg}(B)}{η} \right\rceil−1}\f$.
+ * 1. Verify \f$ \left\|B\right\|_{\infty}(z) < 1\f$ on the unit disc using
+ * `sup_norm_on_disc`.
+ * 2. Set \f$η = 1 − \left\|B\right\|_{\infty}\f$ and choose grid size \f$N \sim
+ * 2^{\left\lceil \frac{\text{deg}(B)}{η} \right\rceil−1}\f$.
  * 3. Iterate until the unitarity residual decreases below `tol`:
  *		- Sample B on N-th roots of unity
- *		- Form \f$r = \frac{1}{2} \log(1 − \left|B\right|^2)\f$ on the circle and compute its Schwarz transform \f$g = S[r]\f$
- *		- Exponentiate samples of \f$g\f$ to obtain \f$\exp(g)\f$ and interpolate a Laurent A
+ *		- Form \f$r = \frac{1}{2} \log(1 − \left|B\right|^2)\f$ on the circle and
+ * compute its Schwarz transform \f$g = S[r]\f$
+ *		- Exponentiate samples of \f$g\f$ to obtain \f$\exp(g)\f$ and interpolate
+ * a Laurent A
  *		- Truncate A to the effective order of B and update the residual
  *			\f[\left\| \left|A\right|^2 + \left|B\right|^2 − 1 \right\|_2;\f]
  *			double \f$N\f$ if not improving
@@ -259,9 +263,9 @@ template <complex_number Scalar>
  * @brief Public Weiss completion wrapper: compute A given B.
  *
  * Delegates to the internal routine. Returns `WeissError::InvalidPolynomial`
- * if \f$\left\|B\right\|_{\infty} ≥ 1\f$, `SupNormFailure` if the initial supremum norm computation
- * fails, or `NotConverged` if the threshold fails to decrease within the
- * allowed attempts.
+ * if \f$\left\|B\right\|_{\infty} ≥ 1\f$, `SupNormFailure` if the initial
+ * supremum norm computation fails, or `NotConverged` if the threshold fails to
+ * decrease within the allowed attempts.
  */
 auto completion(
 		polynomial::Laurent<Scalar> const& poly_b,

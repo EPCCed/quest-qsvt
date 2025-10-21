@@ -36,8 +36,8 @@ namespace qsvt_tools::block_encoding {
  *		\end{bmatrix},
  * \f]
  *
- * where \f$\alpha\f$ is the spectral norm of A. Padding to nearest powers of two is
- * applied to dimensions when needed for quantum register compatibility.
+ * where \f$\alpha\f$ is the spectral norm of A. Padding to nearest powers of
+ * two is applied to dimensions when needed for quantum register compatibility.
  */
 
 /**
@@ -149,14 +149,17 @@ auto pad_isometry_to_power_of_2(Eigen::MatrixBase<Derived> const& isometry,
 }
 
 /**
- * @brief Estimate spectral norm \f$\left\|A\right\|_{2}\f$ via largest singular value.
+ * @brief Estimate spectral norm \f$\left\|A\right\|_{2}\f$ via largest singular
+ * value.
  *
- * Uses BDCSVD to compute \f$\sigma_{\text{max}}\f$. Returns nullopt if \f$\sigma_{\text{max}} < tol\f$.
+ * Uses BDCSVD to compute \f$\sigma_{\text{max}}\f$. Returns nullopt if
+ * \f$\sigma_{\text{max}} < tol\f$.
  *
  * @tparam Derived Eigen matrix base type.
  * @param mat     Input matrix.
  * @param tol     Threshold under which the matrix is considered singular.
- * @return Optional real value of \f$\sigma_{\text{max}}\f$, or nullopt if below tol.
+ * @return Optional real value of \f$\sigma_{\text{max}}\f$, or nullopt if below
+ * tol.
  */
 template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
@@ -226,7 +229,8 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 /**
  * @brief Result of the block-encoding construction.
  *
- * - U:   \f$(m+n)\times(m+n)\f$ block unitary assembled from \f$\frac{A}{\alpha}\f$.
+ * - U:   \f$(m+n)\times(m+n)\f$ block unitary assembled from
+ * \f$\frac{A}{\alpha}\f$.
  * - PiL: \f$(m+n)\times m\f$ left isometry selecting the top m components.
  * - PiR: \f$(m+n)\times n\f$ right isometry selecting the top n components.
  * - alpha: Normalisation factor \f$\alpha = \left\|A\right\|_{2}\f$.
@@ -317,9 +321,11 @@ using create_block_encoding_return_t =
  * @brief Build a canonical block-encoding U for a matrix A.
  *
  * Steps:
- * - Compute \f$\alpha = \left\|A\right\|_{2}\f$ via SVD and form \f$A' = \frac{A}{\alpha}\f$.
- * - \f$B = \text{I}_m − A^{\prime} A^{\prime\dagger}, C = \text{I}_n − A^{\prime\dagger} A^{\prime}\f$ (Hermitian, PSD) and take principal
- *   square roots \f$\sqrt{B}\f$, \f$\sqrt{C}\f$.
+ * - Compute \f$\alpha = \left\|A\right\|_{2}\f$ via SVD and form \f$A' =
+ * \frac{A}{\alpha}\f$.
+ * - \f$B = \text{I}_m − A^{\prime} A^{\prime\dagger}, C = \text{I}_n −
+ * A^{\prime\dagger} A^{\prime}\f$ (Hermitian, PSD) and take principal square
+ * roots \f$\sqrt{B}\f$, \f$\sqrt{C}\f$.
  * - Assemble
  *  \f[
  *  U = \begin{bmatrix}
@@ -334,8 +340,8 @@ using create_block_encoding_return_t =
  *
  * @tparam Derived  Eigen matrix base type of A.
  * @param A_in      Input matrix A (real or complex).
- * @return Optional BlockEncoding with U, PiL, PiR and \f$\alpha\f$; nullopt on failure
- *         (e.g., \f$\alpha\f$ below tolerance or non‑PSD B/C).
+ * @return Optional BlockEncoding with U, PiL, PiR and \f$\alpha\f$; nullopt on
+ * failure (e.g., \f$\alpha\f$ below tolerance or non‑PSD B/C).
  */
 template <typename Derived>
 auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)

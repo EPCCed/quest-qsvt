@@ -500,7 +500,8 @@ class Polynomial : public PolyBase {
 	 *
 	 * @param coeffs  Dense coefficients in increasing exponent order.
 	 * @param offset  Exponent of coeffs[0]; may be negative for Laurent basis.
-	 * @param params  Basis parameters (Hermite kind, Laguerre/Jacobi \f$\alpha\f$,β).
+	 * @param params  Basis parameters (Hermite kind, Laguerre/Jacobi
+	 * \f$\alpha\f$,β).
 	 */
 	explicit Polynomial(Vec coeffs,
 	                    int offset = 0,
@@ -1437,7 +1438,8 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		real_vec X = c.template cast<real_type>();
 		real_type const s = std::sqrt(real_type(2) / real_type(N));
 		if (N > 0) {
-			X[0] /= (s / std::numbers::sqrt2_v<real_type>);  // divide by s*\f$\alpha\f$0
+			X[0] /=
+					(s / std::numbers::sqrt2_v<real_type>);  // divide by s*\f$\alpha\f$0
 		}
 		for (int k = 1; k < N; ++k) {
 			X[k] /= s;  // divide by s*\f$\alpha\f$k
@@ -1461,7 +1463,9 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		real_vec c = X;
 		real_type const s = std::sqrt(real_type(2) / real_type(N));
 		if (N > 0) {
-			c[0] *= (s / std::numbers::sqrt2_v<real_type>);  // multiply by s*\f$\alpha\f$0
+			c[0] *=
+					(s /
+			     std::numbers::sqrt2_v<real_type>);  // multiply by s*\f$\alpha\f$0
 		}
 		for (int k = 1; k < N; ++k) {
 			c[k] *= s;  // multiply by s*\f$\alpha\f$k
@@ -1671,7 +1675,8 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 /**
  * @brief Evaluate Laguerre(\f$\alpha\f$) expansion via three-term recurrence.
  *
- * Uses \f$L_0=1, L_1=1+\alpha−x\f$ and \f$(k+1)L_{k+1}=(2k+1+\alpha−x)L_k − (k+\alpha)L_{k−1}\f$.
+ * Uses \f$L_0=1, L_1=1+\alpha−x\f$ and \f$(k+1)L_{k+1}=(2k+1+\alpha−x)L_k −
+ * (k+\alpha)L_{k−1}\f$.
  */
 template <typename PolyScalar, Basis B, typename Scalar>
 	requires(B == Basis::Laguerre)
@@ -1706,9 +1711,11 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 }
 
 /**
- * @brief Evaluate Jacobi(\f$\alpha\f$,\f$\beta\f$) expansion via three-term recurrence.
+ * @brief Evaluate Jacobi(\f$\alpha\f$,\f$\beta\f$) expansion via three-term
+ * recurrence.
  *
- * Valid for generic \f$\alpha,\beta > −1\f$. Reduces to Legendre for \f$\alpha=\beta=0\f$.
+ * Valid for generic \f$\alpha,\beta > −1\f$. Reduces to Legendre for
+ * \f$\alpha=\beta=0\f$.
  */
 template <typename PolyScalar, Basis B, typename Scalar>
 	requires(B == Basis::Jacobi)
@@ -1833,7 +1840,8 @@ auto sharp(Polynomial<Scalar, Basis::Laurent> const& poly)
 // Supremum norm
 // ----------------------------------------------------------------------------------------
 
-// Generic 3-term builder: \f$x \psi_k = \alpha_k \psi_{k+1} + \beta_k \psi_k + \gamma_k \psi_{k-1}\f$
+// Generic 3-term builder: \f$x \psi_k = \alpha_k \psi_{k+1} + \beta_k \psi_k +
+// \gamma_k \psi_{k-1}\f$
 template <typename Scalar,
           Basis B,
           typename AlphaF,

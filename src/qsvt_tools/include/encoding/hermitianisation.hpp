@@ -24,10 +24,10 @@
  * \f]
  *
  * together with corresponding projectors. This header provides a helper to
- * hermitianise an existing block-encoding (U, PiL, PiR, \f$\alpha\f$) into a larger
- * Hermitian block-encoding (Ubar, PiBar, \f$\alpah\f$) that encodes the dilation. The
- * output doubles the register size dimension (m+n → 2(m+n)) while preserving
- * the normalisation \f$\alpha\f$.
+ * hermitianise an existing block-encoding (U, PiL, PiR, \f$\alpha\f$) into a
+ * larger Hermitian block-encoding (Ubar, PiBar, \f$\alpah\f$) that encodes the
+ * dilation. The output doubles the register size dimension (m+n → 2(m+n)) while
+ * preserving the normalisation \f$\alpha\f$.
  */
 namespace qsvt_tools::hermitianise {
 
@@ -35,7 +35,8 @@ namespace qsvt_tools::hermitianise {
  * @brief Hermitianised block-encoding result type.
  *
  * Contains the block unitary Ubar and projector PiBar that implement the
- * Hermitian dilation of the original encoding, and the same scaling \f$\alpha\f$.
+ * Hermitian dilation of the original encoding, and the same scaling
+ * \f$\alpha\f$.
  * - Ubar: 2(M+N)×2(M+N) block unitary [ [0, U]; [U†, 0] ].
  * - PiBar: 2(M+N)×(M+N) block-diagonal projector diag(PiL, PiR).
  * - alpha: Normalisation \f$\alpha\f$ copied from the source encoding.
@@ -74,7 +75,8 @@ struct HermitianizedBlockEncoding {
 };
 
 /**
- * @brief Hermitianise a block-encoding (U, PiL, PiR, \f$\alpha\f$) into (Ubar, PiBar, \f$\alpha\f$).
+ * @brief Hermitianise a block-encoding (U, PiL, PiR, \f$\alpha\f$) into (Ubar,
+ * PiBar, \f$\alpha\f$).
  *
  * Constructs
  * \f[ Ubar =	\begin{bmatrix}
@@ -83,8 +85,8 @@ struct HermitianizedBlockEncoding {
  *					\end{bmatrix}
  * \f]
  * and PiBar = diag(PiL, PiR), doubling the system dimension from (m+n) to
- * 2(m+n) while preserving the normalisation \f$\alpha\f$. Validates dimensions before
- * constructing the result.
+ * 2(m+n) while preserving the normalisation \f$\alpha\f$. Validates dimensions
+ * before constructing the result.
  *
  * @tparam Derived   Eigen matrix type associated with the original encoding.
  * @param block_enc  Source block-encoding.

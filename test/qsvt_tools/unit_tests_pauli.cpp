@@ -15,7 +15,6 @@
 #include <print>
 #include <random>
 
-
 using Eigen::MatrixXcd;
 using std::complex;
 using namespace qsvt_tools::pauli;

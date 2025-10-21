@@ -12,7 +12,6 @@
 #include <type_traits>
 #include <utility>
 
-
 #include "dct.hpp"
 #include "function_info.hpp"
 
