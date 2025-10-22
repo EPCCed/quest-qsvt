@@ -4,6 +4,7 @@
 // http://www.opensource.org/licenses/mit-license.php
 
 #include <algorithm>
+#include <boost/range/numeric.hpp>
 #include <complex>
 #include <cstdlib>
 #include <cstring>
@@ -12,7 +13,7 @@
 #include <iterator>
 #include <regex>
 #include <stdexcept>
-#include <stdint.h>
+#include <cstdint>
 
 #include <boost/endian/conversion.hpp>
 #include <boost/filesystem.hpp>
@@ -26,7 +27,7 @@
 
 using namespace cnpypp;
 
-char cnpypp::BigEndianTest() {
+auto cnpypp::BigEndianTest() -> char {
   static_assert(sizeof(uint32_t) == 4);
   union {
     uint32_t i;
@@ -36,19 +37,19 @@ char cnpypp::BigEndianTest() {
   return (test.c[0] == 0x04) ? '<' : '>';
 }
 
-std::vector<char>& cnpypp::append(std::vector<char>& vec,
-                                  std::string_view view) {
+auto cnpypp::append(std::vector<char>& vec,
+                                  std::string_view view) -> std::vector<char>& {
   vec.insert(vec.end(), view.begin(), view.end());
   return vec;
 }
 
-bool cnpypp::_exists(std::string const& fname) {
+auto cnpypp::_exists(std::string const& fname) -> bool {
   return boost::filesystem::exists(fname);
 }
 
 static std::regex const num_regex("[0-9][0-9]*");
 static std::regex const
-    dtype_tuple_regex("\\('(\\w+)', '([<>|])([a-zA-z])(\\d+)'\\)");
+    dtype_tuple_regex(R"(\('(\w+)', '([<>|])([a-zA-z])(\d+)'\))");
 
 void cnpypp::parse_npy_header(std::istream::char_type const* buffer,
                               std::vector<unsigned>& word_sizes,
@@ -58,14 +59,14 @@ void cnpypp::parse_npy_header(std::istream::char_type const* buffer,
                               cnpypp::MemoryOrder& memory_order) {
   uint8_t const major_version = *reinterpret_cast<uint8_t const*>(buffer + 6);
   uint8_t const minor_version = *reinterpret_cast<uint8_t const*>(buffer + 7);
-  uint16_t const header_len =
+  auto const header_len =
       boost::endian::endian_load<boost::uint16_t, 2,
                                  boost::endian::order::little>(
           (unsigned char const*)buffer + 8);
-  cnpypp::span<char const> header(reinterpret_cast<char const*>(buffer + 0x0a),
+  cnpypp::span<char const> const header(reinterpret_cast<char const*>(buffer + 0x0a),
                                   header_len);
 
-  if (!(major_version == 1 && minor_version == 0)) {
+  if (major_version != 1 || minor_version != 0) {
     throw std::runtime_error("parse_npy_header: version not supported");
   }
 
@@ -80,7 +81,7 @@ void cnpypp::parse_npy_header(std::istream& fs,
                               std::vector<std::string>& labels,
                               std::vector<uint64_t>& shape,
                               cnpypp::MemoryOrder& memory_order) {
-  std::array<std::istream::char_type, 10> buffer;
+  std::array<std::istream::char_type, 10> buffer{};
   fs.read(buffer.data(), 10);
 
   if (!std::equal(npy_magic_string.begin(), npy_magic_string.end(),
@@ -96,7 +97,7 @@ void cnpypp::parse_npy_header(std::istream& fs,
         "parse_npy_header: NPY format version not supported");
   }
 
-  uint16_t const header_len =
+  auto const header_len =
       boost::endian::endian_load<boost::uint16_t, 2,
                                  boost::endian::order::little>(
           reinterpret_cast<unsigned char*>(&buffer[8]));
@@ -150,7 +151,7 @@ void cnpypp::parse_npy_dict(cnpypp::span<std::istream::char_type const> buffer,
         pos_end_shape == std::string_view::npos) {
       throw std::runtime_error("invalid header: malformed dictionary");
     } else {
-      std::regex digit_re{"\\d+"};
+      std::regex const digit_re{"\\d+"};
       auto dims_begin =
           std::cregex_iterator(dict.begin() + pos_start_shape,
                                dict.begin() + pos_end_shape, digit_re);
@@ -215,13 +216,13 @@ void cnpypp::parse_npy_dict(cnpypp::span<std::istream::char_type const> buffer,
 }
 
 #ifndef NO_LIBZIP
-cnpypp::NpyArray load_npy(zip_t* archive, zip_int64_t index) {
+auto load_npy(zip_t* archive, zip_int64_t index) -> cnpypp::NpyArray {
   zip_stat_t fileinfo;
   zip_stat_index(archive, index, ZIP_FL_ENC_RAW, &fileinfo);
-  if (!(fileinfo.valid & ZIP_STAT_SIZE)) {
+  if ((fileinfo.valid & ZIP_STAT_SIZE) == 0u) {
     throw std::runtime_error{"libcnpy++: zip_stat() failed, size invalid"};
   }
-  if (!(fileinfo.valid & ZIP_STAT_COMP_METHOD)) {
+  if ((fileinfo.valid & ZIP_STAT_COMP_METHOD) == 0u) {
     throw std::runtime_error{
         "libcnpy++: zip_stat() failed, comp_method invalid"};
   }
@@ -245,10 +246,10 @@ cnpypp::NpyArray load_npy(zip_t* archive, zip_int64_t index) {
   parse_npy_header(header_buffer.get(), word_sizes, data_types, labels, shape,
                    memory_order);
 
-  auto const num_vals = std::accumulate(shape.begin(), shape.end(), uint64_t{1},
+  auto const num_vals = boost::accumulate(shape, uint64_t{1},
                                         std::multiplies<uint64_t>{});
-  auto const total_value_size = std::accumulate(
-      word_sizes.begin(), word_sizes.end(), 0u, std::plus<unsigned>());
+  auto const total_value_size = boost::accumulate(
+      word_sizes, 0U, std::plus<unsigned>());
   auto const num_bytes = total_value_size * num_vals;
 
   auto buffer = std::make_unique<InMemoryBuffer>(num_bytes);
@@ -297,17 +298,17 @@ cnpypp::NpyArray load_npy(zip_t* archive, zip_int64_t index) {
 #endif
 
 #ifndef NO_LIBZIP
-cnpypp::npz_t cnpypp::npz_load(std::string const& fname) {
+auto cnpypp::npz_load(std::string const& fname) -> cnpypp::npz_t {
   int errcode = 0;
   zip_t* const archive = zip_open(fname.c_str(), ZIP_RDONLY, &errcode);
-  if (!archive) {
+  if (archive == nullptr) {
     zip_error_t err;
     zip_error_init_with_code(&err, errcode);
     throw std::runtime_error(zip_error_strerror(&err));
   }
 
   cnpypp::npz_t arrays;
-  std::vector<std::string> names{};
+  std::vector<std::string> const names{};
   zip_int64_t const num_files = zip_get_num_entries(archive, ZIP_FL_UNCHANGED);
   for (zip_int64_t i = 0; i < num_files; ++i) {
     char const* const filename = zip_get_name(archive, i, ZIP_FL_ENC_RAW);
@@ -316,8 +317,8 @@ cnpypp::npz_t cnpypp::npz_load(std::string const& fname) {
         filename_view.substr(filename_view.size() - 4, filename_view.size());
 
     if (extension != ".npy") {
-      std::cerr << "file contains file not ending with \".npy\" (\"" << filename
-                << "\"); skipping" << std::endl;
+      std::cerr << R"(file contains file not ending with ".npy" (")" << filename
+                << "\"); skipping" << '\n';
       continue;
     }
 
@@ -335,11 +336,11 @@ cnpypp::npz_t cnpypp::npz_load(std::string const& fname) {
 #endif
 
 #ifndef NO_LIBZIP
-cnpypp::NpyArray cnpypp::npz_load(std::string const& fname,
-                                  std::string const& varname) {
+auto cnpypp::npz_load(std::string const& fname,
+                                  std::string const& varname) -> cnpypp::NpyArray {
   int errcode = 0;
   zip_t* const archive = zip_open(fname.c_str(), ZIP_RDONLY, &errcode);
-  if (!archive) {
+  if (archive == nullptr) {
     zip_error_t err;
     zip_error_init_with_code(&err, errcode);
     throw std::runtime_error(zip_error_strerror(&err));
@@ -362,12 +363,13 @@ cnpypp::NpyArray cnpypp::npz_load(std::string const& fname,
 }
 #endif
 
-cnpypp::NpyArray cnpypp::npy_load(std::string const& fname,
-                                  bool memory_mapped) {
+auto cnpypp::npy_load(std::string const& fname,
+                                  bool memory_mapped) -> cnpypp::NpyArray {
   std::ifstream fs{fname, std::ios::binary};
 
-  if (!fs)
+  if (!fs) {
     throw std::runtime_error("npy_load: Unable to open file " + fname);
+}
 
   std::vector<unsigned> word_sizes;
   std::vector<uint64_t> shape;
@@ -378,10 +380,10 @@ cnpypp::NpyArray cnpypp::npy_load(std::string const& fname,
   cnpypp::parse_npy_header(fs, word_sizes, data_types, labels, shape,
                            memory_order);
 
-  auto const num_vals = std::accumulate(shape.begin(), shape.end(), uint64_t{1},
+  auto const num_vals = boost::accumulate(shape, uint64_t{1},
                                         std::multiplies<uint64_t>());
-  auto const total_value_size = std::accumulate(
-      word_sizes.begin(), word_sizes.end(), 0u, std::plus<unsigned>());
+  auto const total_value_size = boost::accumulate(
+      word_sizes, 0U, std::plus<unsigned>());
   auto const num_bytes = total_value_size * num_vals;
 
   std::unique_ptr<Buffer> buffer;
@@ -397,12 +399,12 @@ cnpypp::NpyArray cnpypp::npy_load(std::string const& fname,
                           std::move(labels), memory_order, std::move(buffer)};
 }
 
-std::vector<char>
+auto
 cnpypp::create_npy_header(cnpypp::span<uint64_t const> const shape,
                           cnpypp::span<std::string_view const> labels,
                           cnpypp::span<char const> dtypes,
                           cnpypp::span<size_t const> sizes,
-                          MemoryOrder memory_order) {
+                          MemoryOrder memory_order) -> std::vector<char> {
   std::vector<char> dict;
   append(dict, "{'descr': [");
 
@@ -449,7 +451,7 @@ cnpypp::create_npy_header(cnpypp::span<uint64_t const> const shape,
 
   // pad with spaces so that preamble+dict is modulo 16 bytes. preamble is 10
   // bytes. dict needs to end with \n
-  int const remainder = 16 - (10 + dict.size()) % 16;
+  int const remainder = 16 - ((10 + dict.size()) % 16);
   dict.insert(dict.end(), remainder, ' ');
   dict.back() = '\n';
 
@@ -464,9 +466,9 @@ cnpypp::create_npy_header(cnpypp::span<uint64_t const> const shape,
   return header;
 }
 
-std::vector<char>
+auto
 cnpypp::create_npy_header(cnpypp::span<uint64_t const> const shape, char dtype,
-                          unsigned wordsize, MemoryOrder memory_order) {
+                          unsigned wordsize, MemoryOrder memory_order) -> std::vector<char> {
   std::vector<char> dict;
   append(dict, "{'descr': '");
   dict += BigEndianTest();
@@ -487,7 +489,7 @@ cnpypp::create_npy_header(cnpypp::span<uint64_t const> const shape, char dtype,
 
   // pad with spaces so that preamble+dict is modulo 16 bytes. preamble is 10
   // bytes. dict needs to end with \n
-  int const remainder = 16 - (10 + dict.size()) % 16;
+  int const remainder = 16 - ((10 + dict.size()) % 16);
   dict.insert(dict.end(), remainder, ' ');
   dict.back() = '\n';
 
@@ -503,9 +505,9 @@ cnpypp::create_npy_header(cnpypp::span<uint64_t const> const shape, char dtype,
 }
 
 // for C compatibility
-int cnpypp_npy_save(char const* fname, cnpypp_data_type dtype,
+auto cnpypp_npy_save(char const* fname, cnpypp_data_type dtype,
                     void const* start, uint64_t const* shape, unsigned rank,
-                    char const* mode, enum cnpypp_memory_order memory_order) {
+                    char const* mode, enum cnpypp_memory_order memory_order) -> int {
   int retval = 0;
   try {
     std::string const filename = fname;
@@ -570,7 +572,7 @@ int cnpypp_npy_save(char const* fname, cnpypp_data_type dtype,
                        static_cast<cnpypp::MemoryOrder>(memory_order));
       break;
     default:
-      std::cerr << "npy_save: unknown type argument" << std::endl;
+      std::cerr << "npy_save: unknown type argument" << '\n';
     }
   } catch (...) {
     retval = -1;
@@ -580,10 +582,10 @@ int cnpypp_npy_save(char const* fname, cnpypp_data_type dtype,
 }
 
 #ifndef NO_LIBZIP
-int cnpypp_npz_save(char const* zipname, char const* filename,
+auto cnpypp_npz_save(char const* zipname, char const* filename,
                     enum cnpypp_data_type dtype, void const* data,
                     uint64_t const* shape, unsigned rank, char const* mode,
-                    enum cnpypp_memory_order memory_order) {
+                    enum cnpypp_memory_order memory_order) -> int {
   int retval = 0;
   try {
     std::vector<uint64_t> shapeVec{};
@@ -647,7 +649,7 @@ int cnpypp_npz_save(char const* zipname, char const* filename,
                        mode, static_cast<cnpypp::MemoryOrder>(memory_order));
       break;
     default:
-      std::cerr << "npz_save: unknown type argument" << std::endl;
+      std::cerr << "npz_save: unknown type argument" << '\n';
     }
   } catch (...) {
     retval = -1;
@@ -657,7 +659,7 @@ int cnpypp_npz_save(char const* zipname, char const* filename,
 }
 #endif
 
-cnpypp_npyarray_handle* cnpypp_load_npyarray(char const* fname) {
+auto cnpypp_load_npyarray(char const* fname) -> cnpypp_npyarray_handle* {
   cnpypp::NpyArray* arr = nullptr;
 
   try {
@@ -672,13 +674,13 @@ void cnpypp_free_npyarray(cnpypp_npyarray_handle* npyarr) {
   delete reinterpret_cast<cnpypp::NpyArray*>(npyarr);
 }
 
-void const* cnpypp_npyarray_get_data(cnpypp_npyarray_handle const* npyarr) {
+auto cnpypp_npyarray_get_data(cnpypp_npyarray_handle const* npyarr) -> void const* {
   auto const& array = *reinterpret_cast<cnpypp::NpyArray const*>(npyarr);
   return array.data<void>();
 }
 
-uint64_t const* cnpypp_npyarray_get_shape(cnpypp_npyarray_handle const* npyarr,
-                                          unsigned* rank) {
+auto cnpypp_npyarray_get_shape(cnpypp_npyarray_handle const* npyarr,
+                                          unsigned* rank) -> uint64_t const* {
   auto const& array = *reinterpret_cast<cnpypp::NpyArray const*>(npyarr);
 
   if (rank != nullptr) {
@@ -688,8 +690,8 @@ uint64_t const* cnpypp_npyarray_get_shape(cnpypp_npyarray_handle const* npyarr,
   return array.shape.data();
 }
 
-enum cnpypp_memory_order
-cnpypp_npyarray_get_memory_order(cnpypp_npyarray_handle const* npyarr) {
+auto
+cnpypp_npyarray_get_memory_order(cnpypp_npyarray_handle const* npyarr) -> enum cnpypp_memory_order {
   auto const& array = *reinterpret_cast<cnpypp::NpyArray const*>(npyarr);
   return (array.memory_order == cnpypp::MemoryOrder::Fortran)
              ? cnpypp_memory_order_fortran
@@ -697,9 +699,9 @@ cnpypp_npyarray_get_memory_order(cnpypp_npyarray_handle const* npyarr) {
 }
 
 #ifndef NO_LIBZIP
-zip_int64_t cnpypp::detail::npzwrite_source_callback(void* userdata, void* data,
+auto cnpypp::detail::npzwrite_source_callback(void* userdata, void* data,
                                                      zip_uint64_t length,
-                                                     zip_source_cmd_t cmd) {
+                                                     zip_source_cmd_t cmd) -> zip_int64_t {
   auto* const parameters =
       reinterpret_cast<cnpypp::detail::additional_parameters*>(userdata);
   char* data_char = reinterpret_cast<char*>(data);
@@ -710,7 +712,7 @@ zip_int64_t cnpypp::detail::npzwrite_source_callback(void* userdata, void* data,
 
   case ZIP_SOURCE_READ: {
     decltype(length) bytes_written = 0;
-    if (parameters->header_bytes_remaining) {
+    if (parameters->header_bytes_remaining != 0u) {
       auto const& npyheader = parameters->npyheader;
       auto const tbw = std::min(length, zip_uint64_t{npyheader.size()});
       data_char = std::copy_n(
@@ -749,7 +751,7 @@ zip_int64_t cnpypp::detail::npzwrite_source_callback(void* userdata, void* data,
     return 0;
 
   case ZIP_SOURCE_STAT: {
-    zip_stat_t* stat = reinterpret_cast<zip_stat_t*>(data);
+    auto* stat = reinterpret_cast<zip_stat_t*>(data);
     zip_stat_init(stat);
     return sizeof(zip_stat_t);
   }
@@ -772,28 +774,28 @@ zip_int64_t cnpypp::detail::npzwrite_source_callback(void* userdata, void* data,
     return 0;
 
   default:
-    std::cerr << "libcnpy++: should not happen: " << cmd << std::endl;
+    std::cerr << "libcnpy++: should not happen: " << cmd << '\n';
     return 0;
   }
 }
 #endif
 
 #ifndef NO_LIBZIP
-std::tuple<uint64_t, zip_t*>
+auto
 cnpypp::prepare_npz(std::string const& zipname,
                     cnpypp::span<uint64_t const> const shape,
-                    std::string_view mode) {
+                    std::string_view mode) -> std::tuple<uint64_t, zip_t*> {
   int errcode = 0;
   zip_t* const archive = zip_open(
       zipname.c_str(), (mode == "w") ? (ZIP_CREATE | ZIP_TRUNCATE) : ZIP_CREATE,
       &errcode);
-  if (!archive) {
+  if (archive == nullptr) {
     zip_error_t err;
     zip_error_init_with_code(&err, errcode);
     throw std::runtime_error(zip_error_strerror(&err));
   }
 
-  uint64_t const nels = std::accumulate(shape.begin(), shape.end(), uint64_t{1},
+  uint64_t const nels = boost::accumulate(shape, uint64_t{1},
                                         std::multiplies<uint64_t>());
 
   return std::tuple{nels, archive};

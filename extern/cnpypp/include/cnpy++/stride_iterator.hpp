@@ -26,16 +26,16 @@ public:
 
   using reference_type = std::add_lvalue_reference_t<TValueType>;
 
-  stride_iterator& operator+=(size_t n) {
+  auto operator+=(size_t n) -> stride_iterator& {
     ptr_ += n * stride_;
     return *this;
   }
 
-  reference_type operator*() const {
+  auto operator*() const -> reference_type {
     return *reinterpret_cast<value_type*>(ptr_);
   }
 
-  bool operator==(stride_iterator const& other) const {
+  auto operator==(stride_iterator const& other) const -> bool {
     return ptr_ == other.ptr_;
   }
 

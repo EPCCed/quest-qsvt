@@ -21,8 +21,8 @@ namespace cnpypp {
 namespace detail {
 template <typename T> struct is_tuple_like {
   template <typename U, typename = std::tuple_size<U>>
-  static std::true_type test(void*);
-  template <typename> static std::false_type test(...);
+  static auto test(void*) -> std::true_type;
+  template <typename> static auto test(...) -> std::false_type;
 
   static bool constexpr value = decltype(test<T>(nullptr))::value;
 };
@@ -33,16 +33,17 @@ template <typename T> struct is_bool : public std::is_same<T, bool> {};
 
 template <typename T> bool constexpr is_bool_v = is_bool<T>::value;
 
-template <typename T, size_t N, size_t i> bool constexpr has_bool_impl() {
-  if constexpr (i < N)
-    return is_bool_v<std::decay_t<typename std::tuple_element<i, T>::type>> ||
+template <typename T, size_t N, size_t i> auto constexpr has_bool_impl() -> bool {
+  if constexpr (i < N) {
+    return is_bool_v<std::decay_t<std::tuple_element_t<i, T>>> ||
            has_bool_impl<T, N, i + 1>();
-  else
+  } else {
     return false;
 }
+}
 
-template <typename T> bool constexpr has_bool() {
-  return has_bool_impl<T, std::tuple_size<T>::value, 0>();
+template <typename T> auto constexpr has_bool() -> bool {
+  return has_bool_impl<T, std::tuple_size_v<T>, 0>();
 }
 
 } // namespace detail
@@ -57,16 +58,16 @@ template <typename Tup> struct tuple_info {
   // prevent any instantiation
   tuple_info() = delete;
   tuple_info(tuple_info<Tup> const&) = delete;
-  tuple_info& operator=(tuple_info const&) = delete;
+  auto operator=(tuple_info const&) -> tuple_info& = delete;
 
 private:
-  static std::array<char, size> constexpr getDataTypes() {
+  static auto constexpr getDataTypes() -> std::array<char, size> {
     std::array<char, size> types{};
     getDataTypes_impl<0>(types);
     return types;
   }
 
-  static std::array<size_t, size> constexpr getElementSizes() {
+  static auto constexpr getElementSizes() -> std::array<size_t, size> {
     std::array<size_t, size> sizes{};
     getSizes_impl<0>(sizes);
     return sizes;
@@ -77,7 +78,7 @@ public:
   static std::array<size_t, size> constexpr element_sizes = getElementSizes();
 
 private:
-  static size_t constexpr sum_size_impl() {
+  static auto constexpr sum_size_impl() -> size_t {
     size_t sum{};
 
     for (auto const& v : element_sizes) {
@@ -91,11 +92,11 @@ public:
   static size_t constexpr sum_sizes = sum_size_impl();
 
 private:
-  static std::array<size_t, size> constexpr calc_offsets() {
-    std::array<size_t, size> offsets{};
-    offsets[0] = 0;
-    calc_offsets_impl<1>(offsets);
-    return offsets;
+  static auto constexpr calc_offsets() -> std::array<size_t, size> {
+    std::array<size_t, size> field_offsets{};
+    field_offsets[0] = 0;
+    calc_offsets_impl<1>(field_offsets);
+    return field_offsets;
   }
 
 public:
@@ -119,10 +120,10 @@ private:
   }
 
   template <int k>
-  static void constexpr calc_offsets_impl(std::array<size_t, size>& offsets) {
+  static void constexpr calc_offsets_impl(std::array<size_t, size>& field_offsets) {
     if constexpr (k < size) {
-      offsets[k] = offsets[k - 1] + element_sizes[k - 1];
-      calc_offsets_impl<k + 1>(offsets);
+      field_offsets[k] = field_offsets[k - 1] + element_sizes[k - 1];
+      calc_offsets_impl<k + 1>(field_offsets);
     }
   }
 };
@@ -130,7 +131,7 @@ private:
 template <typename T> struct add_const {};
 
 template <typename... Types> struct add_const<std::tuple<Types...>> {
-  using type = std::tuple<typename std::add_const<Types>::type...>;
+  using type = std::tuple<std::add_const_t<Types>...>;
 };
 
 template <typename Tup> using add_const_t = typename add_const<Tup>::type;
@@ -138,7 +139,7 @@ template <typename Tup> using add_const_t = typename add_const<Tup>::type;
 template <typename T> struct add_ptr {};
 
 template <typename... Types> struct add_ptr<std::tuple<Types...>> {
-  using type = std::tuple<typename std::add_pointer<Types>::type...>;
+  using type = std::tuple<std::add_pointer_t<Types>...>;
 };
 
 template <typename Tup> using add_ptr_t = typename add_ptr<Tup>::type;
@@ -146,7 +147,7 @@ template <typename Tup> using add_ptr_t = typename add_ptr<Tup>::type;
 template <typename T> struct add_ref {};
 
 template <typename... Types> struct add_ref<std::tuple<Types...>> {
-  using type = std::tuple<typename std::add_lvalue_reference<Types>::type...>;
+  using type = std::tuple<std::add_lvalue_reference_t<Types>...>;
 };
 
 template <typename Tup> using add_ref_t = typename add_ref<Tup>::type;
@@ -154,7 +155,7 @@ template <typename Tup> using add_ref_t = typename add_ref<Tup>::type;
 template <typename T> struct remove_ref {};
 
 template <typename... Types> struct remove_ref<std::tuple<Types...>> {
-  using type = std::tuple<typename std::remove_reference<Types>::type...>;
+  using type = std::tuple<std::remove_reference_t<Types>...>;
 };
 
 template <typename Tup> using remove_ref_t = typename remove_ref<Tup>::type;
@@ -177,7 +178,7 @@ public:
   using const_ref_tuple_t = add_ref_t<add_const_t<Tup>>;
   using const_pointer_tuple_t = add_ptr_t<add_const_t<Tup>>;
 
-  tuple_iterator(std::byte* ptr) : ptr_{ptr} {}
+  explicit tuple_iterator(std::byte* ptr) : ptr_{ptr} {}
 
 private:
   friend class boost::iterator_core_access;
@@ -188,7 +189,7 @@ private:
 
   void advance(size_t n) { ptr_ += n * tuple_info<Tup>::sum_sizes; }
 
-  std::ptrdiff_t distance_to(tuple_iterator const& other) const {
+  auto distance_to(tuple_iterator const& other) const -> std::ptrdiff_t {
     return (other.ptr_ - ptr_) / tuple_info<Tup>::sum_sizes;
   }
 
@@ -201,17 +202,17 @@ private:
     }
   }
 
-  bool equal(tuple_iterator<Tup> const& other) const {
+  auto equal(tuple_iterator<Tup> const& other) const -> bool {
     return ptr_ == other.ptr_;
   }
 
-  ref_tuple_t dereference() const {
+  auto dereference() const -> ref_tuple_t {
     pointer_tuple_t element_addresses{};
 
     unpack<0>(element_addresses);
 
     return std::apply(
-        [](auto*... args) { return detail::dereference_impl(args...); },
+        [](auto*... args) -> auto { return detail::dereference_impl(args...); },
         element_addresses);
   }
 

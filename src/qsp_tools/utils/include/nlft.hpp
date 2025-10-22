@@ -57,7 +57,7 @@ using polynomial::schwarz_transform;
 /**
  * @brief Error codes for NLFT operations.
  */
-enum class NLFTError : u_int8_t {
+enum class NLFTError : std::uint8_t {
 	InvalidInput,
 	MultiplyFailed,
 	SizeMismatch,

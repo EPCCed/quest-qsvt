@@ -19,19 +19,19 @@ protected:
 
 public:
   virtual ~Buffer() = default;
-  virtual std::byte* data() = 0;
-  virtual std::byte const* data() const = 0;
+  virtual auto data() -> std::byte* = 0;
+  [[nodiscard]] virtual auto data() const -> std::byte const* = 0;
 };
 
 class InMemoryBuffer : public Buffer {
 public:
-  InMemoryBuffer(size_t size);
+  explicit InMemoryBuffer(size_t size);
   InMemoryBuffer(InMemoryBuffer const&) = delete;
   InMemoryBuffer(InMemoryBuffer&&) = default;
-  ~InMemoryBuffer() = default;
+  ~InMemoryBuffer() override = default;
 
-  virtual std::byte* data() override;
-  virtual std::byte const* data() const override;
+  auto data() -> std::byte* override;
+  [[nodiscard]] auto data() const -> std::byte const* override;
 
 private:
   std::unique_ptr<std::byte[]> buffer;
@@ -42,10 +42,10 @@ public:
   MemoryMappedBuffer(std::string const& path, size_t offset, size_t length);
   MemoryMappedBuffer(MemoryMappedBuffer const&) = delete;
   MemoryMappedBuffer(MemoryMappedBuffer&&) = default;
-  ~MemoryMappedBuffer() = default;
+  ~MemoryMappedBuffer() override = default;
 
-  virtual std::byte* data() override;
-  virtual std::byte const* data() const override;
+  auto data() -> std::byte* override;
+  [[nodiscard]] auto data() const -> std::byte const* override;
 
 private:
   size_t const offset;

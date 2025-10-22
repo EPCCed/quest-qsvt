@@ -10,9 +10,9 @@
 
 namespace cnpypp {
 
-template <typename F> char constexpr map_type(std::complex<F>) { return 'c'; }
+template <typename F> auto constexpr map_type(std::complex<F> /*unused*/) -> char { return 'c'; }
 
-template <typename T> char constexpr map_type(T) {
+template <typename T> auto constexpr map_type(T /*unused*/) -> char {
   static_assert(std::is_arithmetic_v<T>, "only arithmetic types supported");
 
   if constexpr (std::is_same_v<T, bool>) {
@@ -26,6 +26,7 @@ template <typename T> char constexpr map_type(T) {
   if constexpr (std::is_floating_point_v<T>) {
     return 'f';
   }
-}
+	return 'z';
+};
 
 } // namespace cnpypp

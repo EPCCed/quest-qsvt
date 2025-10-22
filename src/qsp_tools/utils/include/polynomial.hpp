@@ -1195,7 +1195,7 @@ class Polynomial : public PolyBase {
 			if (n > 1) {
 				P[1][1] = Scalar{1};
 			}
-			for (u_int32_t k = 1; k + 1 < static_cast<size_t>(n); ++k) {
+			for (std::uint32_t k = 1; k + 1 < static_cast<size_t>(n); ++k) {
 				if (phys) {
 					P[k + 1] = Scalar(2) * shift_x(P[k]) - Scalar(2 * k) * P[k - 1];
 				} else {
@@ -1209,7 +1209,7 @@ class Polynomial : public PolyBase {
 				P[1][0] = Scalar(1 + a);
 				P[1][1] = Scalar(-1);
 			}
-			for (u_int32_t k = 1; k + 1 < static_cast<size_t>(n); ++k) {
+			for (std::uint32_t k = 1; k + 1 < static_cast<size_t>(n); ++k) {
 				P[k + 1] = ((Scalar((2 * k) + 1 + a) * P[k] - shift_x(P[k])) -
 				            Scalar(k + a) * P[k - 1]) /
 				           Scalar(k + 1);
@@ -1222,7 +1222,7 @@ class Polynomial : public PolyBase {
 			if (n > 1) {
 				P[1][0] = Scalar((a - b) / 2), P[1][1] = Scalar((a + b + 2) / 2);
 			}
-			for (u_int32_t k = 1; k + 1 < static_cast<size_t>(n); ++k) {
+			for (std::uint32_t k = 1; k + 1 < static_cast<size_t>(n); ++k) {
 				real_type k2ab = (2 * k) + a + b;
 				real_type A_temp =
 						((k2ab + 1) * (k2ab + 2)) / (2.0 * (k + 1) * (k + a + b + 1));
@@ -1272,7 +1272,7 @@ class Polynomial : public PolyBase {
 			if (n > 1) {
 				P[1][1] = Scalar{1};
 			}
-			for (u_int32_t k = 1; k + 1 < static_cast<u_int32_t>(n); ++k) {
+			for (std::uint32_t k = 1; k + 1 < static_cast<std::uint32_t>(n); ++k) {
 				if (phys) {
 					P[k + 1] = Scalar(2) * shift_x(P[k]) - Scalar(2 * k) * P[k - 1];
 				} else {
@@ -1286,7 +1286,7 @@ class Polynomial : public PolyBase {
 				P[1][0] = Scalar(1 + a);
 				P[1][1] = Scalar(-1);
 			}
-			for (u_int32_t k = 1; k + 1 < static_cast<u_int32_t>(n); ++k) {
+			for (std::uint32_t k = 1; k + 1 < static_cast<std::uint32_t>(n); ++k) {
 				P[k + 1] = ((Scalar((2 * k) + 1 + a) * P[k] - shift_x(P[k])) -
 				            (Scalar(k) + a) * P[k - 1]) /
 				           Scalar(k + 1);
@@ -1299,7 +1299,7 @@ class Polynomial : public PolyBase {
 			if (n > 1) {
 				P[1][0] = Scalar((a - b) / 2), P[1][1] = Scalar((a + b + 2) / 2);
 			}
-			for (u_int32_t k = 1; k + 1 < static_cast<u_int32_t>(n); ++k) {
+			for (std::uint32_t k = 1; k + 1 < static_cast<std::uint32_t>(n); ++k) {
 				real_type k2ab = (2 * k) + a + b;
 				real_type A_temp =
 						((k2ab + 1) * (k2ab + 2)) / (2.0 * (k + 1) * (k + a + b + 1));

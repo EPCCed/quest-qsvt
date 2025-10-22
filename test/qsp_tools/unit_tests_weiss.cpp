@@ -71,7 +71,7 @@ TEST_CASE("Laurent Polynomial Computation Test", "[unit][weiss][laurent]") {
 			-2);
 
 	// Evaluate at the N-th roots of unity (points on the unit circle)
-	auto points = orig.evaluate_at_roots_of_unity(static_cast<u_int32_t>(N));
+	auto points = orig.evaluate_at_roots_of_unity(static_cast<std::uint32_t>(N));
 	Eigen::VectorXcd const point_vec = Eigen::Map<Eigen::VectorXcd>(
 			points.data(), static_cast<Eigen::Index>(points.size()));
 

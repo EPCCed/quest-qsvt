@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <boost/range/numeric.hpp>
 #include <cassert>
 #include <climits>
 #include <cstring>
@@ -19,7 +20,7 @@
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
-#include <stdint.h>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,8 +48,8 @@ struct additional_parameters {
       std::vector<char>&& _npyheader, size_t size,
       std::function<size_t(cnpypp::span<char>, additional_parameters*)> _func)
       : npyheader{std::move(_npyheader)},
-        header_bytes_remaining{npyheader.size()}, buffer_capacity{size},
-        buffer{std::make_unique<char[]>(size)}, func{_func} {}
+        buffer_capacity{size}, header_bytes_remaining{npyheader.size()},
+        buffer{std::make_unique<char[]>(size)}, func{std::move(_func)} {}
 
   std::vector<char> const npyheader;
   size_t const buffer_capacity;
@@ -58,8 +59,8 @@ struct additional_parameters {
   std::function<size_t(cnpypp::span<char>, additional_parameters*)> const func;
 };
 
-zip_int64_t npzwrite_source_callback(void*, void*, zip_uint64_t,
-                                     zip_source_cmd_t);
+auto npzwrite_source_callback(void*, void*, zip_uint64_t,
+                                     zip_source_cmd_t) -> zip_int64_t;
 } // namespace detail
 
 enum class MemoryOrder {
@@ -90,7 +91,7 @@ enum class CompressionMethod {
 
 struct NpyArray {
   NpyArray(NpyArray&& other)
-      : shape{std::move(other.shape)}, word_sizes{std::move(other.word_sizes)},
+ noexcept       : shape{other.shape}, word_sizes{other.word_sizes},
         memory_order{other.memory_order}, num_vals{other.num_vals},
         total_value_size{other.total_value_size}, buffer{std::move(
                                                       other.buffer)} {}
@@ -100,55 +101,55 @@ struct NpyArray {
            std::unique_ptr<Buffer> _buffer)
       : shape{std::move(_shape)}, word_sizes{std::move(_word_sizes)},
         labels{std::move(_labels)}, memory_order{_memory_order},
-        num_vals{std::accumulate(shape.begin(), shape.end(), uint64_t{1},
+        num_vals{boost::accumulate(shape, uint64_t{1},
                                  std::multiplies<uint64_t>{})},
-        total_value_size{std::accumulate(word_sizes.begin(), word_sizes.end(),
-                                         0u, std::plus<unsigned>())},
+        total_value_size{boost::accumulate(word_sizes,
+                                         0U, std::plus<unsigned>())},
         buffer{std::move(_buffer)} {}
 
   NpyArray(NpyArray const&) = delete;
 
-  template <typename T> T* data() {
+  template <typename T> auto data() -> T* {
     return reinterpret_cast<T*>(buffer->data());
   }
 
-  template <typename T> const T* data() const {
+  template <typename T> [[nodiscard]] auto data() const -> const T* {
     return reinterpret_cast<T const*>(buffer->data());
   }
 
-  uint64_t num_bytes() const { return num_vals * total_value_size; }
+  [[nodiscard]] auto num_bytes() const -> uint64_t { return num_vals * total_value_size; }
 
-  bool compare_metadata(NpyArray const& other) const {
+  [[nodiscard]] auto compare_metadata(NpyArray const& other) const -> bool {
     return shape == other.shape && word_sizes == other.word_sizes &&
            labels == other.labels && memory_order == other.memory_order;
   }
 
-  bool operator==(NpyArray const& other) const {
+  auto operator==(NpyArray const& other) const -> bool {
     return compare_metadata(other) &&
-           !std::memcmp(this->data<void>(), other.data<void>(), num_bytes());
+           (std::memcmp(this->data<void>(), other.data<void>(), num_bytes()) == 0);
   }
 
-  template <typename T> T* begin() { return data<T>(); }
-  template <typename T> T const* begin() const { return data<T>(); }
+  template <typename T> auto begin() -> T* { return data<T>(); }
+  template <typename T> auto begin() const -> T const* { return data<T>(); }
 
-  template <typename T> T const* cbegin() const { return data<T>(); }
+  template <typename T> auto cbegin() const -> T const* { return data<T>(); }
 
-  template <typename T> T* end() { return data<T>() + num_vals; }
-  template <typename T> T const* end() const { return data<T>() + num_vals; }
+  template <typename T> auto end() -> T* { return data<T>() + num_vals; }
+  template <typename T> auto end() const -> T const* { return data<T>() + num_vals; }
 
-  template <typename T> T const* cend() const { return data<T>() + num_vals; }
+  template <typename T> auto cend() const -> T const* { return data<T>() + num_vals; }
 
-  template <typename T> subrange<T*, T*> make_range() {
+  template <typename T> auto make_range() -> subrange<T*, T*> {
     return subrange{begin<T>(), end<T>()};
   }
 
-  template <typename T> subrange<T const*, T const*> make_range() const {
+  template <typename T> auto make_range() const -> subrange<T const*, T const*> {
     return subrange{cbegin<T>(), cend<T>()};
   }
 
   template <typename... TArgs>
-  subrange<tuple_iterator<std::tuple<TArgs...>>>
-  tuple_range(bool force_check = false) {
+  auto
+  tuple_range(bool force_check = false) -> subrange<tuple_iterator<std::tuple<TArgs...>>> {
     // TODO: refactor this to remove code duplication
     // see Scott Meyers "Avoid Duplication in const and Non-const Member
     // Function"
@@ -159,13 +160,13 @@ struct NpyArray {
     } else {
       return subrange{tuple_iterator<std::tuple<TArgs...>>{buffer->data()},
                       tuple_iterator<std::tuple<TArgs...>>{
-                          buffer->data() + num_vals * total_value_size}};
+                          buffer->data() + (num_vals * total_value_size)}};
     }
   }
 
   template <typename... TArgs>
-  subrange<tuple_iterator<add_const_t<std::tuple<TArgs...>>>>
-  tuple_range(bool force_check = false) const {
+  auto
+  tuple_range(bool force_check = false) const -> subrange<tuple_iterator<add_const_t<std::tuple<TArgs...>>>> {
     if (force_check && !compare_word_sizes<TArgs...>()) {
       throw std::runtime_error(
           "tuple_range: word sizes do not match requested types");
@@ -173,12 +174,12 @@ struct NpyArray {
       return subrange{
           tuple_iterator<add_const_t<std::tuple<TArgs...>>>{buffer.get()},
           tuple_iterator<add_const_t<std::tuple<TArgs...>>>{
-              buffer->data() + num_vals * total_value_size}};
+              buffer->data() + (num_vals * total_value_size)}};
     }
   }
 
   template <typename TValueType>
-  subrange<stride_iterator<TValueType>> column_range(std::string_view name) {
+  auto column_range(std::string_view name) -> subrange<stride_iterator<TValueType>> {
     // TODO: refactor this to remove code duplication
     // see Scott Meyers "Avoid Duplication in const and Non-const Member
     // Function"
@@ -203,15 +204,15 @@ struct NpyArray {
       auto beg =
           stride_iterator<TValueType>{buffer.get() + offset, total_value_size};
       auto end = stride_iterator<TValueType>{buffer.get() + offset +
-                                                 total_value_size * num_vals,
+                                                 (total_value_size * num_vals),
                                              total_value_size};
       return subrange{beg, end};
     }
   }
 
   template <typename TValueType>
-  subrange<stride_iterator<TValueType const>>
-  column_range(std::string_view name) const {
+  auto
+  column_range(std::string_view name) const -> subrange<stride_iterator<TValueType const>> {
     if (auto it = std::find(labels.cbegin(), labels.cend(), name);
         it == labels.cend()) {
       std::stringstream ss;
@@ -232,7 +233,7 @@ struct NpyArray {
       auto beg = stride_iterator<TValueType const>{buffer.get() + offset,
                                                    total_value_size};
       auto end = stride_iterator<TValueType const>{
-          buffer.get() + offset + total_value_size * num_vals,
+          buffer.get() + offset + (total_value_size * num_vals),
           total_value_size};
       return subrange{beg, end};
     }
@@ -248,7 +249,7 @@ struct NpyArray {
 private:
   std::unique_ptr<Buffer> buffer;
 
-  template <typename... TArgs> bool compare_word_sizes() const {
+  template <typename... TArgs> [[nodiscard]] auto compare_word_sizes() const -> bool {
     auto const& requested_type_sizes =
         tuple_info<std::tuple<TArgs...>>::element_sizes;
     return std::equal(requested_type_sizes.cbegin(),
@@ -259,19 +260,19 @@ private:
 
 using npz_t = std::map<std::string, NpyArray>;
 
-char BigEndianTest();
+auto BigEndianTest() -> char;
 
-bool _exists(std::string const&); // calls boost::filesystem::exists()
+auto _exists(std::string const&) -> bool; // calls boost::filesystem::exists()
 
-std::vector<char> create_npy_header(cnpypp::span<uint64_t const> shape,
+auto create_npy_header(cnpypp::span<uint64_t const> shape,
                                     char dtype, unsigned size,
-                                    MemoryOrder = MemoryOrder::C);
+                                    MemoryOrder = MemoryOrder::C) -> std::vector<char>;
 
-std::vector<char> create_npy_header(cnpypp::span<uint64_t const> shape,
+auto create_npy_header(cnpypp::span<uint64_t const> shape,
                                     cnpypp::span<std::string_view const> labels,
                                     cnpypp::span<char const> dtypes,
                                     cnpypp::span<size_t const> sizes,
-                                    MemoryOrder memory_order);
+                                    MemoryOrder memory_order) -> std::vector<char>;
 
 void parse_npy_header(std::istream& fs, std::vector<unsigned>& word_sizes,
                       std::vector<char>& data_types,
@@ -292,11 +293,11 @@ void parse_npy_dict(cnpypp::span<std::istream::char_type const> buffer,
                     std::vector<uint64_t>& shape,
                     cnpypp::MemoryOrder& memory_order);
 
-npz_t npz_load(std::string const& fname);
+auto npz_load(std::string const& fname) -> npz_t;
 
-NpyArray npz_load(std::string const& fname, std::string const& varname);
+auto npz_load(std::string const& fname, std::string const& varname) -> NpyArray;
 
-NpyArray npy_load(std::string const& fname, bool memory_mapped = false);
+auto npy_load(std::string const& fname, bool memory_mapped = false) -> NpyArray;
 
 template <typename TConstInputIterator>
 bool constexpr is_contiguous_v =
@@ -310,9 +311,8 @@ bool constexpr is_contiguous_v =
 #endif
 
 // if it comes from contiguous memory, dump directly in file
-template <typename TConstInputIterator,
-          std::enable_if_t<is_contiguous_v<TConstInputIterator>, int> = 0>
-void write_data(TConstInputIterator start, uint64_t nels, std::ostream& fs) {
+template <typename TConstInputIterator>
+void write_data(TConstInputIterator start, uint64_t nels, std::ostream& fs) requires (is_contiguous_v<TConstInputIterator>) {
   using value_type =
       typename std::iterator_traits<TConstInputIterator>::value_type;
 
@@ -323,9 +323,8 @@ void write_data(TConstInputIterator start, uint64_t nels, std::ostream& fs) {
 }
 
 // otherwise do it in chunks with a buffer
-template <typename TConstInputIterator,
-          std::enable_if_t<!is_contiguous_v<TConstInputIterator>, int> = 0>
-void write_data(TConstInputIterator start, uint64_t nels, std::ostream& fs) {
+template <typename TConstInputIterator>
+void write_data(TConstInputIterator start, uint64_t nels, std::ostream& fs) requires (!is_contiguous_v<TConstInputIterator>) {
   using value_type =
       typename std::iterator_traits<TConstInputIterator>::value_type;
 
@@ -370,7 +369,7 @@ void write_data_tuple(TTupleIterator start, uint64_t nels, std::ostream& fs) {
   static auto constexpr sizes = tuple_info<value_type>::element_sizes;
   static auto constexpr sum = tuple_info<value_type>::sum_sizes;
   static auto constexpr offsets = tuple_info<value_type>::offsets;
-  static_assert(sum < 0x10000ul, "tuple too big to fit in buffer");
+  static_assert(sum < 0x10000UL, "tuple too big to fit in buffer");
 
   size_t const buffer_size = static_cast<size_t>(
       std::min<uint64_t>(nels, 0x10000)); // number of tuples
@@ -385,7 +384,7 @@ void write_data_tuple(TTupleIterator start, uint64_t nels, std::ostream& fs) {
     while (count < buffer_size && elements_written < nels) {
       auto const& tup = *it;
 
-      fill<value_type>(tup, buffer.get() + count * sum);
+      fill<value_type>(tup, buffer.get() + (count * sum));
 
       ++it;
       ++count;
@@ -395,8 +394,8 @@ void write_data_tuple(TTupleIterator start, uint64_t nels, std::ostream& fs) {
   }
 }
 
-template <typename T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
-std::vector<char>& operator+=(std::vector<char>& lhs, const T rhs) {
+template <typename T>
+auto operator+=(std::vector<char>& lhs, const T rhs) -> std::vector<char>& requires (std::is_integral_v<T>) {
   // write in little endian
   boost::endian::endian_buffer<boost::endian::order::little, T,
                                sizeof(T) * CHAR_BIT> const buffer{rhs};
@@ -409,7 +408,7 @@ std::vector<char>& operator+=(std::vector<char>& lhs, const T rhs) {
   return lhs;
 }
 
-std::vector<char>& append(std::vector<char>&, std::string_view);
+auto append(std::vector<char>&, std::string_view) -> std::vector<char>&;
 
 template <typename TConstInputIterator>
 void npy_save(std::string const& fname, TConstInputIterator start,
@@ -467,10 +466,11 @@ void npy_save(std::string const& fname, TConstInputIterator start,
       throw std::runtime_error{ss.str().c_str()};
     }
 
-    if (memory_order == MemoryOrder::C)
+    if (memory_order == MemoryOrder::C) {
       true_data_shape.front() += shape.front();
-    else
+    } else {
       true_data_shape.back() += shape.back();
+}
 
   } else { // write mode
     fs.open(fname, std::ios_base::binary | std::ios_base::out);
@@ -480,11 +480,11 @@ void npy_save(std::string const& fname, TConstInputIterator start,
   std::vector<char> const header =
       create_npy_header(true_data_shape, map_type(value_type{}),
                         sizeof(value_type), memory_order);
-  uint64_t const nels = std::accumulate(shape.begin(), shape.end(), 1,
+  uint64_t const nels = boost::accumulate(shape, 1,
                                         std::multiplies<uint64_t>{});
 
   fs.seekp(0, std::ios_base::beg);
-  fs.write(&header[0], sizeof(char) * header.size());
+  fs.write(header.data(), sizeof(char) * header.size());
   fs.seekp(0, std::ios_base::end);
 
   // now write actual data
@@ -502,9 +502,9 @@ void npy_save(std::string const& fname, TConstInputIterator start,
       memory_order);
 }
 
-std::tuple<uint64_t, zip_t*>
+auto
 prepare_npz(std::string const& zipname,
-            cnpypp::span<uint64_t const> const shape, std::string_view mode);
+            cnpypp::span<uint64_t const> const shape, std::string_view mode) -> std::tuple<uint64_t, zip_t*>;
 
 void finalize_npz(zip_t*, std::string, detail::additional_parameters&,
                   CompressionMethod);
@@ -535,7 +535,7 @@ void npz_save(std::string const& zipname, std::string const& fname,
                       detail::additional_parameters* parameters) -> size_t {
     size_t const n_tbw = static_cast<size_t>(std::min<uint64_t>(
         libzip_buffer.size() / wordsize, nels - elements_written_total));
-    value_type* libzip_word_buffer =
+    auto* libzip_word_buffer =
         reinterpret_cast<value_type*>(libzip_buffer.data());
 
     for (size_t i = 0; i < n_tbw; ++i) {
@@ -600,12 +600,12 @@ void npz_save(std::string const& zipname, std::string const& fname,
   auto callback = [&it = first, nels = Nels, sum_size, &elements_written_total](
                       cnpypp::span<char> libzip_buffer,
                       detail::additional_parameters* parameters) -> size_t {
-    size_t const n_tbw = static_cast<size_t>(std::min<uint64_t>(
+    auto const n_tbw = static_cast<size_t>(std::min<uint64_t>(
         libzip_buffer.size() / sum_size, nels - elements_written_total));
 
     for (size_t i = 0; i < n_tbw; ++i) {
       auto const& tup = *(it++);
-      fill<value_type>(tup, libzip_buffer.data() + i * sum_size);
+      fill<value_type>(tup, libzip_buffer.data() + (i * sum_size));
     }
 
     elements_written_total += n_tbw;
@@ -614,7 +614,7 @@ void npz_save(std::string const& zipname, std::string const& fname,
         libzip_buffer.size() > sum_size * n_tbw) {
       // some space left that could not be filled with a single element
       // write one into temp. buffer
-      char* const tmp = reinterpret_cast<char*>(&parameters->buffer[0]);
+      char const* const tmp = reinterpret_cast<char*>(&parameters->buffer[0]);
       auto const& tup = *(it++);
       fill<value_type>(tup, parameters->buffer.get());
       parameters->buffer_size = sum_size;
@@ -693,7 +693,8 @@ void npy_save(std::string const& fname,
     fs.open(fname,
             std::ios_base::binary | std::ios_base::in | std::ios_base::out);
 
-    std::vector<unsigned> word_sizes_exist, shape;
+    std::vector<unsigned> word_sizes_exist;
+    std::vector<unsigned> shape;
     std::vector<char> data_types_exist;
     std::vector<std::string> labels_exist;
     cnpypp::MemoryOrder memory_order_exist;
@@ -729,7 +730,7 @@ void npy_save(std::string const& fname,
       throw std::runtime_error{ss.str().c_str()};
     }
 
-    if (shape.size() > 0 && !std::equal(std::next(shape.begin()), shape.end(),
+    if (!shape.empty() && !std::equal(std::next(shape.begin()), shape.end(),
                                         std::next(true_data_shape.begin()))) {
       std::stringstream ss;
       ss << "libcnpy++ error: npy_save attempting to append misshaped data to "
@@ -737,10 +738,11 @@ void npy_save(std::string const& fname,
       throw std::runtime_error{ss.str().c_str()};
     }
 
-    if (memory_order == MemoryOrder::C)
+    if (memory_order == MemoryOrder::C) {
       true_data_shape.front() += shape.front();
-    else
+    } else {
       true_data_shape.back() += shape.back();
+}
 
   } else { // write mode
     fs.open(fname, std::ios_base::binary | std::ios_base::out);
@@ -750,7 +752,7 @@ void npy_save(std::string const& fname,
   auto const header =
       create_npy_header(shape, labels, dtypes, sizes, memory_order);
 
-  uint64_t const nels = std::accumulate(shape.begin(), shape.end(), 1,
+  uint64_t const nels = boost::accumulate(shape, 1,
                                         std::multiplies<uint64_t>{});
 
   fs.seekp(0, std::ios_base::beg);

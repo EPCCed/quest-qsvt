@@ -40,6 +40,8 @@ macro(quest_qsvt_setup_options)
 	)
 
 	quest_qsvt_supports_sanitizers()
+	option(quest_qsvt_FETCH_DEPS "Enable cmake to fetch dependencies" OFF)
+	option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" OFF)
 
 	if (NOT PROJECT_IS_TOP_LEVEL OR quest_qsvt_PACKAGING_MAINTAINER_MODE)
 		option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
@@ -230,15 +232,28 @@ macro(quest_qsvt_find_dependencies)
 	find_package(autodiff CONFIG REQUIRED)
 
 	# {fmt}
-	CPMAddPackage(
-			URI "gh:fmtlib/fmt#12.0.0"
-	)
+	find_package(fmt CONFIG QUIET)
+	if ((NOT fmt_FOUND) AND quest_qsvt_FETCH_DEPS)
+		CPMAddPackage(
+				URI "gh:fmtlib/fmt#12.0.0"
+		)
+	else ()
+		find_package(fmt CONFIG REQUIRED)
+	endif ()
+
+
 
 	# spdlog
-	CPMAddPackage(
-			URI "gh:gabime/spdlog@1.16.0"
-			OPTIONS "SPDLOG_FMT_EXTERNAL_HO ON"
-	)
+	find_package(spdlog CONFIG QUIET)
+	if ((NOT spdlog_FOUND) AND quest_qsvt_FETCH_DEPS)
+		CPMAddPackage(
+				URI "gh:gabime/spdlog@1.16.0"
+				OPTIONS "SPDLOG_FMT_EXTERNAL_HO ON"
+		)
+	else ()
+		find_package(spdlog CONFIG REQUIRED)
+	endif ()
+
 
 	# range-v3
 	find_package(range-v3 CONFIG REQUIRED)
@@ -248,10 +263,14 @@ macro(quest_qsvt_find_dependencies)
 	find_package(Boost CONFIG REQUIRED COMPONENTS headers filesystem stl_interfaces multiprecision numeric_interval iostreams endian)
 
 	# Quest
-	CPMAddPackage(
-			URI "gh:QuEST-Kit/QuEST@4.2.0"
-			OPTIONS "SPDLOG_FMT_EXTERNAL_HO ON"
-	)
+	find_package(QuEST CONFIG QUIET)
+	if ((NOT QuEST_FOUND) AND quest_qsvt_FETCH_DEPS)
+		CPMAddPackage(
+				URI "gh:QuEST-Kit/QuEST@4.2.0"
+		)
+	else ()
+		find_package(QuEST CONFIG REQUIRED)
+	endif ()
 
 	# glaze
 	find_package(glaze REQUIRED)
@@ -262,9 +281,7 @@ macro(quest_qsvt_find_dependencies)
 	# h5pp
 	find_package(h5pp REQUIRED)
 
-	# zlib
-	find_package(ZLIB REQUIRED)
-
+	# zip
 	find_package(libzip CONFIG REQUIRED)
 
 	# BLAS/LAPACK

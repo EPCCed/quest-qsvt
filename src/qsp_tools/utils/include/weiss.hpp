@@ -118,7 +118,7 @@ auto laurent_interpolation(Eigen::VectorX<Scalar> const& points,
 /**
  * @brief Error codes for Weiss completion.
  */
-enum class WeissError : u_int8_t {
+enum class WeissError : std::uint8_t {
 	InvalidPolynomial,
 	SupNormFailure,
 	NotConverged

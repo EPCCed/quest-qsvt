@@ -12,9 +12,9 @@
 cnpypp::InMemoryBuffer::InMemoryBuffer(size_t size)
     : buffer{std::make_unique<std::byte[]>(size)} {}
 
-std::byte const* cnpypp::InMemoryBuffer::data() const { return buffer.get(); };
+auto cnpypp::InMemoryBuffer::data() const -> std::byte const* { return buffer.get(); };
 
-std::byte* cnpypp::InMemoryBuffer::data() {
+auto cnpypp::InMemoryBuffer::data() -> std::byte* {
   return const_cast<std::byte*>(
       static_cast<InMemoryBuffer const&>(*this).data());
 }
@@ -29,10 +29,10 @@ cnpypp::MemoryMappedBuffer::MemoryMappedBuffer(std::string const& path,
              static_cast<boost::iostreams::stream_offset>(
                  (offset_ / alignment) * alignment)} {}
 
-std::byte const* cnpypp::MemoryMappedBuffer::data() const {
+auto cnpypp::MemoryMappedBuffer::data() const -> std::byte const* {
   return reinterpret_cast<std::byte const*>(buffer.data() + offset);
 }
 
-std::byte* cnpypp::MemoryMappedBuffer::data() {
+auto cnpypp::MemoryMappedBuffer::data() -> std::byte* {
   return reinterpret_cast<std::byte*>(buffer.data() + offset);
 }

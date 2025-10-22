@@ -522,7 +522,7 @@ TEST_CASE("Roots of unity evaluation - basic functionality",
 
 		// For 8th roots of unity: ω_k = e^(2πik/8) = e^(πik/4)
 		// P(ω_k) = ω_k² - 1
-		for (u_int32_t k = 0; k < 8; ++k) {
+		for (std::uint32_t k = 0; k < 8; ++k) {
 			double const angle = 2.0 * std::numbers::pi * k / 8.0;
 			std::complex<double> const omega_k{std::cos(angle), std::sin(angle)};
 			auto const expected = omega_k * omega_k - 1.0;
@@ -619,7 +619,7 @@ TEST_CASE("Roots of unity - different polynomial bases",
 		REQUIRE(values.size() == 6);
 
 		// Verify by direct evaluation
-		for (u_int32_t k = 0; k < 6; ++k) {
+		for (std::uint32_t k = 0; k < 6; ++k) {
 			double const angle = 2.0 * std::numbers::pi * k / 6.0;
 			std::complex<double> const omega_k{std::cos(angle), std::sin(angle)};
 			std::complex<double> const expected = cheb.evaluate(omega_k);
@@ -637,7 +637,7 @@ TEST_CASE("Roots of unity - different polynomial bases",
 		REQUIRE(values.size() == 4);
 
 		// Cross-check with direct evaluation
-		for (u_int32_t k = 0; k < 4; ++k) {
+		for (std::uint32_t k = 0; k < 4; ++k) {
 			double const angle = 2.0 * std::numbers::pi * k / 4.0;
 			std::complex<double> const omega_k{std::cos(angle), std::sin(angle)};
 			std::complex<double> const direct = hermite.evaluate(omega_k);

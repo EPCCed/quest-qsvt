@@ -2,23 +2,18 @@ cmake_minimum_required(VERSION 3.28..4.1.0)
 
 # Only set the cxx_standard if it is not set by someone else
 if (NOT DEFINED CMAKE_CXX_STANDARD)
-	set(CMAKE_CXX_STANDARD 23)
+    set(CMAKE_CXX_STANDARD 23)
 endif ()
 set(CMAKE_CXX_EXTENSIONS OFF)
 cmake_policy(SET CMP0167 NEW)
 
-# Experimental cmake features
-set(CMAKE_EXPERIMENTAL_EXPORT_PACKAGE_DEPENDENCIES 1942b4fa-b2c5-4546-9385-83f254070067)
-set(CMAKE_EXPERIMENTAL_EXPORT_PACKAGE_INFO b80be207-778e-46ba-8080-b23bba22639e)
-set(CMAKE_EXPERIMENTAL_FIND_CPS_PACKAGES e82e467b-f997-4464-8ace-b00808fff261)
-
 # Set the project name and language
 project(
-		quest_qsvt
-		VERSION 0.2.0
-		DESCRIPTION "QSVT and QSP with QuEST"
-		HOMEPAGE_URL "https://github.com/eessmann/quest-qsvt"
-		LANGUAGES CXX C
+        quest_qsvt
+        VERSION 0.2.0
+        DESCRIPTION "QSVT and QSP with QuEST"
+        HOMEPAGE_URL "https://github.com/eessmann/quest-qsvt"
+        LANGUAGES CXX C
 )
 
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
@@ -37,15 +32,15 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
 find_package(Git)
 if (Git_FOUND)
-	message("Git found: ${GIT_EXECUTABLE}")
-	execute_process(
-			COMMAND ${GIT_EXECUTABLE} log -1 --format=%H
-			WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
-			OUTPUT_VARIABLE GIT_SHA
-			OUTPUT_STRIP_TRAILING_WHITESPACE
-	)
+    message("Git found: ${GIT_EXECUTABLE}")
+    execute_process(
+            COMMAND ${GIT_EXECUTABLE} log -1 --format=%H
+            WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
+            OUTPUT_VARIABLE GIT_SHA
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
 else ()
-	set(GIT_SHA "Unknown" CACHE STRING "SHA this build was generated from")
+    set(GIT_SHA "Unknown" CACHE STRING "SHA this build was generated from")
 endif ()
 string(SUBSTRING "${GIT_SHA}" 0 8 GIT_SHORT_SHA)
 
@@ -63,41 +58,43 @@ add_subdirectory(src)
 
 # Don't even look at tests if we're not top level
 if (NOT PROJECT_IS_TOP_LEVEL)
-	return()
+    return()
 endif ()
 
 # Adding the tests:
 if (BUILD_TESTING)
-	include(CTest)
-	message(AUTHOR_WARNING "Building Tests")
-	add_subdirectory(test)
+    include(CTest)
+    message(AUTHOR_WARNING "Building Tests")
+    add_subdirectory(test)
 endif ()
 
 if (CMAKE_SKIP_INSTALL_RULES)
-	return()
+    return()
 endif ()
 
-include(cmake/PackageProject.cmake)
+if (quest_qsvt_ENABLE_INSTALL)
+    include(cmake/PackageProject.cmake)
 
-quest_qsvt_package_project(
-		TARGETS qsvt_bin
-		qsp_utils
-		qsp_solver
-		qsp_tools
-		qsvt_tools
-		utilities
-		qsvt_config
-		convert
-		quest_qsvt_options
-		quest_qsvt_warnings
-		## Dependencies
-		fmt-header-only
-		spdlog_header_only
+    quest_qsvt_package_project(
+            TARGETS qsvt_bin
+            qsp_utils
+            qsp_solver
+            qsp_tools
+            qsvt_tools
+            utilities
+            qsvt_config
+            convert
+            quest_qsvt_options
+            quest_qsvt_warnings
+            ## Dependencies
+            fmt-header-only
+            spdlog_header_only
 
-)
+    )
 
-set(CPACK_PACKAGE_FILE_NAME
-		"${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}-${GIT_SHORT_SHA}-${CMAKE_SYSTEM_NAME}-${CMAKE_BUILD_TYPE}-${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}"
-)
+    set(CPACK_PACKAGE_FILE_NAME
+            "${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}-${GIT_SHORT_SHA}-${CMAKE_SYSTEM_NAME}-${CMAKE_BUILD_TYPE}-${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}"
+    )
 
-include(CPack)
+    include(CPack)
+endif ()
