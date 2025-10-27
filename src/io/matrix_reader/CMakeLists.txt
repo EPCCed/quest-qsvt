@@ -39,27 +39,6 @@ target_sources(h5_loader
 )
 
 
-add_library(np_loader EXCLUDE_FROM_ALL)
-target_link_libraries(np_loader PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(np_loader PRIVATE qsvt_config)
-target_link_libraries(np_loader PRIVATE fmt::fmt-header-only)
-target_link_libraries(np_loader PRIVATE spdlog::spdlog_header_only)
-target_link_libraries(np_loader PRIVATE Eigen3::Eigen)
-target_link_libraries(np_loader PRIVATE range-v3::range-v3)
-target_link_libraries(np_loader PRIVATE loader_common)
-
-target_sources(np_loader
-        PUBLIC
-        FILE_SET headers TYPE HEADERS
-        BASE_DIRS include
-        FILES
-        include/npz_loader.hpp
-
-        PRIVATE
-        src/npz_loader.cpp
-)
-
-
 # Matrix loader library
 add_library(matrix_loader)
 
@@ -70,11 +49,9 @@ target_link_libraries(matrix_loader PRIVATE qsvt_config)
 target_link_libraries(matrix_loader PRIVATE fmt::fmt-header-only)
 target_link_libraries(matrix_loader PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(matrix_loader PRIVATE range-v3::range-v3)
-target_link_libraries(matrix_loader PRIVATE cnpy)
 target_link_libraries(matrix_loader PUBLIC loader_common)
 target_link_libraries(matrix_loader PRIVATE h5_loader)
 target_link_libraries(matrix_loader PRIVATE h5pp::h5pp)
-target_link_libraries(matrix_loader PRIVATE np_loader)
 
 
 target_sources(matrix_loader

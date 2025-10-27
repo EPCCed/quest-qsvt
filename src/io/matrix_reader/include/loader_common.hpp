@@ -13,7 +13,7 @@
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
 
-namespace utils::loader {
+namespace utils::reader {
 
 /**
  * @brief Concept for types having a nested value_type.
@@ -238,38 +238,38 @@ using MatrixFormat = std::variant<Eigen::MatrixXf,
 }  // namespace utils::loader
 
 template <>
-struct fmt::formatter<utils::loader::SciPyFormat>
+struct fmt::formatter<utils::reader::SciPyFormat>
 		: fmt::formatter<std::string_view> {
-	auto format(utils::loader::SciPyFormat v, format_context& ctx) const;
+	auto format(utils::reader::SciPyFormat v, format_context& ctx) const;
 };
 template <>
-struct fmt::formatter<utils::loader::ScalarKind>
+struct fmt::formatter<utils::reader::ScalarKind>
 		: fmt::formatter<std::string_view> {
-	auto format(utils::loader::ScalarKind v, format_context& ctx) const;
+	auto format(utils::reader::ScalarKind v, format_context& ctx) const;
 };
 template <>
-struct fmt::formatter<utils::loader::IoError>
+struct fmt::formatter<utils::reader::IoError>
 		: fmt::formatter<std::string_view> {
-	auto format(utils::loader::IoError v, format_context& ctx) const;
+	auto format(utils::reader::IoError v, format_context& ctx) const;
 };
 template <>
-struct fmt::formatter<utils::loader::NpzSparseError>
+struct fmt::formatter<utils::reader::NpzSparseError>
 		: fmt::formatter<std::string_view> {
-	auto format(utils::loader::NpzSparseError v, format_context& ctx) const;
+	auto format(utils::reader::NpzSparseError v, format_context& ctx) const;
 };
 template <>
-struct fmt::formatter<utils::loader::H5SparseError>
+struct fmt::formatter<utils::reader::H5SparseError>
 		: fmt::formatter<std::string_view> {
-	auto format(utils::loader::H5SparseError v, format_context& ctx) const;
+	auto format(utils::reader::H5SparseError v, format_context& ctx) const;
 };
 
 // Unified Error -> string
 template <>
-struct fmt::formatter<utils::loader::Error> {
+struct fmt::formatter<utils::reader::Error> {
 	template <typename ParseContext>
 	constexpr auto parse(ParseContext& ctx) -> decltype(ctx.begin()) {
 		return ctx.begin();
 	}
-	auto format(utils::loader::Error& e, format_context& ctx) const
+	auto format(utils::reader::Error& e, format_context& ctx) const
 			-> decltype(ctx.out());
 };

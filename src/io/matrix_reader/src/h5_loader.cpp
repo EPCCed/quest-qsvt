@@ -7,7 +7,7 @@
 #include <compare>
 #include <ranges>
 
-namespace utils::loader::hdf5 {
+namespace utils::reader::hdf5 {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Small helpers (header‑only; no exceptions leak)

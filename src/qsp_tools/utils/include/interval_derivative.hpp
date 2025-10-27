@@ -41,7 +41,13 @@ namespace bn = boost::numeric;
  */
 template <typename T>
 using default_policy = bn::interval_lib::policies<
+#if defined(__x86_64__)
+		bn::interval_lib::save_state<bn::interval_lib::rounded_transc_exact<T>>,
+#elif defined(__ARM_ARCH_ISA_A64)
 		bn::interval_lib::save_state<bn::interval_lib::rounded_transc_std<T>>,
+#else
+		bn::interval_lib::save_state<bn::interval_lib::rounded_transc_std<T>>,
+#endif
 		bn::interval_lib::checking_strict<T>>;
 
 /**

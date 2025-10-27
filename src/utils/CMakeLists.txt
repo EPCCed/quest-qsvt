@@ -6,6 +6,7 @@ target_link_libraries(utilities INTERFACE Eigen3::Eigen)
 target_link_libraries(utilities INTERFACE range-v3::range-v3)
 target_link_libraries(utilities INTERFACE qsvt_config)
 target_link_libraries(utilities INTERFACE fmt::fmt-header-only)
+target_include_directories(utilities INTERFACE ${POCKETFFT_INCLUDE_DIRS})
 
 target_sources(utilities
 		INTERFACE

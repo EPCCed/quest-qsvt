@@ -143,8 +143,8 @@ auto dct2(Eigen::MatrixBase<Derived> const& input) ->
 		padded_input << input, input.reverse();
 	} else {
 		padded_input.resize(N);
-		padded_input << input(Eigen::seq(0, Eigen::last - 1, Eigen::fix<2>)),
-				input(Eigen::seq(Eigen::last, 1, Eigen::fix<-2>));
+		padded_input << input(Eigen::seq(0, Eigen::indexing::last - 1, Eigen::fix<2>)),
+				input(Eigen::seq(Eigen::indexing::last, 1, Eigen::fix<-2>));
 	}
 
 	Eigen::FFT<RealScalar> fft;
@@ -246,9 +246,9 @@ auto dct3(Eigen::MatrixBase<Derived> const& input) ->
 	ifft_in.setZero(padded_length(N));
 	if (details::complex_value<Scalar> || (N % 2) != 0) {
 		ifft_in(Eigen::seq(0, N - 1)) = ww.array() * input.array();
-		ifft_in(Eigen::seq(N + 1, Eigen::last)) =
-				-im * ww(Eigen::seq(1, Eigen::last)).array() *
-				input(Eigen::seq(1, Eigen::last)).reverse().array();
+		ifft_in(Eigen::seq(N + 1, Eigen::indexing::last)) =
+				-im * ww(Eigen::seq(1, Eigen::indexing::last)).array() *
+				input(Eigen::seq(1, Eigen::indexing::last)).reverse().array();
 
 		Eigen::FFT<RealScalar> fft;
 		padded_complex_vector_t ifft_out = fft.inv(ifft_in);
@@ -266,10 +266,10 @@ auto dct3(Eigen::MatrixBase<Derived> const& input) ->
 		padded_complex_vector_t ifft_out = fft.inv(ifft_in);
 
 		complex_vector_t out_vect = complex_vector_t::Zero(N);
-		out_vect(Eigen::seq(0, Eigen::last - 1, Eigen::fix<2>)) =
+		out_vect(Eigen::seq(0, Eigen::indexing::last - 1, Eigen::fix<2>)) =
 				ifft_out(Eigen::seq(0, N / 2 - 1));
-		out_vect(Eigen::seq(1, Eigen::last, Eigen::fix<2>)) =
-				ifft_out(Eigen::seq(Eigen::last, N / 2, Eigen::fix<-1>));
+		out_vect(Eigen::seq(1, Eigen::indexing::last, Eigen::fix<2>)) =
+				ifft_out(Eigen::seq(Eigen::indexing::last, N / 2, Eigen::fix<-1>));
 
 		if constexpr (details::complex_value<Scalar>) {
 			return out_vect;

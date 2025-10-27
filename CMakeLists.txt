@@ -17,7 +17,6 @@ project(
 )
 
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
-option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
 include(cmake/PreventInSourceBuilds.cmake)
 include(cmake/CPM.cmake)
 include(ProjectOptions.cmake)

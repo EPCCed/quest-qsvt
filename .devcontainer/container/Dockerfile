@@ -3,7 +3,7 @@ LABEL authors="Erich Essmann"
 
 RUN dnf update -y && \
     dnf group install -y rpm-development-tools system-tools admin-tools c-development development-tools && \
-    dnf install -y git cmake ninja-build zsh llvm llvm-devel clang clang-devel spdlog-devel
+    dnf install -y git cmake ninja-build zsh llvm llvm-devel clang clang-devel spdlog-devel boost-devel hdf5-devel hdf5-openmpi-devel
 
 RUN groupadd clion && useradd -g clion -p clion clion
 

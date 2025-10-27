@@ -16,8 +16,8 @@
 #include "h5_loader.hpp"
 #include "loader_common.hpp"
 
-using namespace utils::loader;
-using utils::loader::hdf5::read_h5_matrix;
+using namespace utils::reader;
+using utils::reader::hdf5::read_h5_matrix;
 
 namespace testutil {
 

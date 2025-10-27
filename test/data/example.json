@@ -1,0 +1,12 @@
+{
+   "coefficients": [
+      1,
+      2,
+      3,
+      2,
+      1
+   ],
+   "basis": "Laurent",
+   "parameters": [],
+   "minimum_order": -2
+}

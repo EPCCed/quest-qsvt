@@ -8,10 +8,7 @@
 
 #include "loader_common.hpp"
 
-namespace utils::loader {
+namespace utils::reader {
 auto read_h5_matrix(std::filesystem::path const& fpath)
-		-> ReadResult<MatrixFormat>;
-
-auto read_npz_matrix(std::filesystem::path const& fpath)
 		-> ReadResult<MatrixFormat>;
 }  // namespace utils::loader

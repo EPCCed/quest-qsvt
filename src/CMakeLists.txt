@@ -23,6 +23,7 @@ target_link_libraries(qsvt_bin PRIVATE
 		utilities
 		convert
 		matrix_loader
+		json_reader
 )
 target_link_libraries(qsvt_bin PRIVATE fmt::fmt-header-only)
 target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog_header_only)
@@ -30,6 +31,7 @@ target_link_libraries(qsvt_bin PRIVATE Eigen3::Eigen)
 target_link_libraries(qsvt_bin PRIVATE QuEST::QuEST)
 target_link_libraries(qsvt_bin PRIVATE CLI11::CLI11)
 target_link_libraries(qsvt_bin PRIVATE range-v3::range-v3)
+target_link_libraries(qsvt_bin PRIVATE glaze::glaze)
 
 if (OpenMP_FOUND)
 	target_link_libraries(qsvt_bin PRIVATE OpenMP::OpenMP_CXX)

@@ -43,19 +43,6 @@ if (quest_qsvt_ENABLE_IO_TESTS)
     # Where compiled tests will look for fixtures
     set(TEST_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 
-    # ---- NPZ fixtures (single stamp output)
-    set(NPZ_STAMP "${TEST_FIXTURE_DIR}/npz.stamp")
-    add_custom_command(
-            OUTPUT "${NPZ_STAMP}"
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${TEST_FIXTURE_DIR}"
-            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_npz_fixtures.py" "${TEST_FIXTURE_DIR}"
-            COMMAND ${CMAKE_COMMAND} -E touch "${NPZ_STAMP}"
-            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_npz_fixtures.py"
-            COMMENT "Generating NPZ test fixtures"
-            VERBATIM
-    )
-    add_custom_target(npz_fixtures ALL DEPENDS "${NPZ_STAMP}")
-
     # ---- H5 fixtures (single stamp output)
     set(H5_STAMP "${TEST_FIXTURE_DIR}/h5.stamp")
     add_custom_command(
@@ -70,7 +57,7 @@ if (quest_qsvt_ENABLE_IO_TESTS)
     add_custom_target(h5_fixtures ALL DEPENDS "${H5_STAMP}")
 
     # Meta target both tests depend on
-    add_custom_target(test_fixtures DEPENDS npz_fixtures h5_fixtures)
+    add_custom_target(test_fixtures DEPENDS h5_fixtures)
 
     add_subdirectory(io)
 endif ()
@@ -90,21 +77,6 @@ target_link_libraries(quest_test PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(quest_test PRIVATE Eigen3::Eigen)
 
 
-add_executable(fft_test EXCLUDE_FROM_ALL)
-target_sources(fft_test PRIVATE fft_test.cpp)
-target_link_libraries(
-        fft_test
-        PRIVATE
-        quest_qsvt::quest_qsvt_warnings
-        quest_qsvt::quest_qsvt_options
-        Catch2::Catch2WithMain
-        Eigen3::Eigen
-        fmt::fmt-header-only
-        spdlog::spdlog_header_only
-        range-v3::range-v3
-        quest_qsvt::utilities
-        quest_qsvt::qsvt_config
-)
 
 add_executable(poly_examples EXCLUDE_FROM_ALL)
 target_sources(poly_examples PRIVATE poly_examples.cpp)
@@ -122,20 +94,18 @@ target_link_libraries(
         quest_qsvt::qsvt_config
 )
 
-add_executable(numpy_test EXCLUDE_FROM_ALL)
-target_sources(numpy_test PRIVATE numpy_test.cpp)
+add_executable(json_tests EXCLUDE_FROM_ALL)
+target_sources(json_tests PRIVATE json_test.cpp)
 target_link_libraries(
-        numpy_test
+        json_tests
         PRIVATE
         quest_qsvt::quest_qsvt_warnings
         quest_qsvt::quest_qsvt_options
-        Catch2::Catch2WithMain
         Eigen3::Eigen
         fmt::fmt-header-only
         spdlog::spdlog_header_only
         range-v3::range-v3
-        quest_qsvt::utilities
         quest_qsvt::qsvt_config
-        quest_qsvt::matrix_loader
-        h5pp::h5pp
+        glaze::glaze
+        json_reader
 )

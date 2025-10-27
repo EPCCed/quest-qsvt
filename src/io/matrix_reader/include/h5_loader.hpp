@@ -29,7 +29,7 @@
 #include <h5pp/h5pp.h>
 #include "loader_common.hpp"
 
-namespace utils::loader::hdf5 {
+namespace utils::reader::hdf5 {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Small helpers (header‑only; no exceptions leak)
@@ -217,7 +217,7 @@ auto read_sparse_impl(h5pp::File& file,
 			return std::unexpected(Error{H5SparseError::CSRRowPtrInvalid});
 		}
 	}
-	if (indptr(Eigen::last) != nnz) {
+	if (indptr(Eigen::indexing::last) != nnz) {
 		return std::unexpected(Error{H5SparseError::CSRRowPtrInvalid});
 	}
 

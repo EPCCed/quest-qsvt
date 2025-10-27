@@ -1,1 +1,2 @@
 add_subdirectory(matrix_reader)
+add_subdirectory(json_reader)

@@ -1113,7 +1113,7 @@ class Polynomial : public PolyBase {
 				}
 			}
 
-			Vec n_coeffs = coeffs_(Eigen::seq(-offset_, Eigen::last)) * Scalar{2};
+			Vec n_coeffs = coeffs_(Eigen::seq(-offset_, Eigen::indexing::last)) * Scalar{2};
 			n_coeffs(0) /= Scalar{2};
 			return Polynomial<Scalar, Basis::Chebyshev>{std::move(n_coeffs), 0,
 			                                            params_};
@@ -1238,8 +1238,7 @@ class Polynomial : public PolyBase {
 			M.col(j) = P[static_cast<size_t>(j)];
 		}
 		// Solve M * c = mon  (least squares for robustness)
-		Eigen::BDCSVD<Eigen::MatrixX<Scalar>> svd(
-				M, Eigen::ComputeThinU | Eigen::ComputeThinV);
+		Eigen::BDCSVD<Eigen::MatrixX<Scalar>, Eigen::ComputeThinU | Eigen::ComputeThinV> svd(M);
 		Eigen::VectorX<Scalar> c = svd.solve(p.coeffs_);
 
 		return Polynomial<Scalar, To>{std::move(c), 0, p.params_};

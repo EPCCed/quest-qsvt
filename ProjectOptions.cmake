@@ -204,7 +204,7 @@ macro(quest_qsvt_local_options)
 	check_cxx_symbol_exists(_LIBCPP_VERSION ${header} LIBCPP)
 	if(LIBCPP)
 		if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-			target_compile_definitions(quest_qsvt_options INTERFACE _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
+			target_compile_definitions(quest_qsvt_options INTERFACE _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST)
 		endif ()
 	endif()
 
@@ -241,8 +241,6 @@ macro(quest_qsvt_find_dependencies)
 		find_package(fmt CONFIG REQUIRED)
 	endif ()
 
-
-
 	# spdlog
 	find_package(spdlog CONFIG QUIET)
 	if ((NOT spdlog_FOUND) AND quest_qsvt_FETCH_DEPS)
@@ -260,7 +258,7 @@ macro(quest_qsvt_find_dependencies)
 
 	# Numeric Dependencies
 	find_package(Eigen3 CONFIG REQUIRED)
-	find_package(Boost CONFIG REQUIRED COMPONENTS headers filesystem stl_interfaces multiprecision numeric_interval iostreams endian)
+	find_package(Boost CONFIG REQUIRED COMPONENTS headers)
 
 	# Quest
 	find_package(QuEST CONFIG QUIET)
@@ -281,8 +279,8 @@ macro(quest_qsvt_find_dependencies)
 	# h5pp
 	find_package(h5pp REQUIRED)
 
-	# zip
-	find_package(libzip CONFIG REQUIRED)
+	# pocketfft
+	find_path(POCKETFFT_INCLUDE_DIRS "pocketfft_hdronly.h")
 
 	# BLAS/LAPACK
 	if(OFF)
