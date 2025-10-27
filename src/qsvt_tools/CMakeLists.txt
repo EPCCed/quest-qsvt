@@ -24,9 +24,7 @@ target_sources(qsvt_tools
 		include/encoding/hermitianisation.ixx
 		include/gates.ixx
 		include/pauli_decomposer.ixx
-)
 
-target_sources(qsvt_tools
 		PRIVATE
 		src/base.cpp
 		src/circuit.cpp
@@ -42,8 +40,8 @@ elseif (MPI_FOUND)
 endif ()
 
 if (BLAS_FOUND)
-	target_link_libraries(qsvt_tools PUBLIC BLAS::BLAS)
+	target_link_libraries(qsvt_tools PRIVATE BLAS::BLAS)
 endif ()
 if (LAPACK_FOUND)
-	target_link_libraries(qsvt_tools PUBLIC LAPACK::LAPACK)
+	target_link_libraries(qsvt_tools PRIVATE LAPACK::LAPACK)
 endif ()

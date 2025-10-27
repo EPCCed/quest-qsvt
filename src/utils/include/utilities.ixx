@@ -4,7 +4,6 @@
 export module utils;
 export import :conversion;
 export import :dct;
-export import :formatter;
 export import :matrix;
 
 /**

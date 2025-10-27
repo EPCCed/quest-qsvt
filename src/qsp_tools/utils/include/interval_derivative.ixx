@@ -8,9 +8,10 @@ module;
 #include <boost/numeric/interval/io.hpp>
 #include <boost/numeric/interval/transc.hpp>
 
-#include "function_info.hpp"
+export module qsp.utils:interval;
+import :function_info;
 
-namespace qsp_tools::critical_point {
+export namespace qsp_tools::critical_point {
 namespace bn = boost::numeric;
 
 /**

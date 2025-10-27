@@ -2,7 +2,7 @@
 // Created by Erich Essmann on 15/10/2025.
 //
 
-#pragma once
+module;
 
 #include <algorithm>
 #include <array>
@@ -27,9 +27,15 @@
 #include <range/v3/view/transform.hpp>
 
 #include <h5pp/h5pp.h>
+<<<<<<<< HEAD:src/io/matrix_reader/include/h5_reader.hpp
 #include "reader_common.hpp"
+========
+>>>>>>>> 8f8851f (WIP IO Module):src/io/matrix_reader/include/h5_loader.ixx
 
-namespace utils::reader::hdf5 {
+export module io.matrix.h5;
+import  io.matrix.common;
+
+export namespace utils::reader::hdf5 {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Small helpers (header‑only; no exceptions leak)

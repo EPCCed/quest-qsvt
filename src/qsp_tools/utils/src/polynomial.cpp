@@ -2,7 +2,7 @@
 // Created by Erich Essmann on 26/08/2025.
 //
 module;
-#include <format>
+#include <fmt/format.h>
 #include <string_view>
 
 module qsp.utils;

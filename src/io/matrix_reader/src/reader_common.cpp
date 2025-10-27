@@ -1,7 +1,9 @@
 // loader_common.cpp
-#include "reader_common.hpp"
+module;
 #include <fmt/format.h>
 #include <fmt/std.h>
+
+module io.matrix.common;
 
 using namespace utils::reader;
 

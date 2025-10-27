@@ -1,7 +1,7 @@
 //
 // Created by Erich Essmann on 24/10/2025.
 //
-#pragma once
+module;
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -13,7 +13,8 @@
 
 #include <glaze/glaze.hpp>
 
-namespace utils::reader::json {
+export module io.json;
+export namespace utils::reader::json {
 
 enum class Basis : std::uint8_t {
 	Monomial,

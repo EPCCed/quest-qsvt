@@ -2,15 +2,15 @@
 add_library(qsp_utils)
 
 target_link_libraries(qsp_utils PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(qsp_utils PUBLIC fmt::fmt-header-only)
-target_link_libraries(qsp_utils PUBLIC spdlog::spdlog_header_only)
-target_link_libraries(qsp_utils PUBLIC Eigen3::Eigen)
-target_link_libraries(qsp_utils PUBLIC range-v3::range-v3)
-target_link_libraries(qsp_utils PUBLIC Boost::boost)
-target_link_libraries(qsp_utils PUBLIC autodiff::autodiff)
-
-target_link_libraries(qsp_utils PUBLIC utilities)
-target_link_libraries(qsp_utils PUBLIC qsvt_config)
+target_link_libraries(qsp_utils PRIVATE fmt::fmt-header-only)
+target_link_libraries(qsp_utils PRIVATE spdlog::spdlog_header_only)
+target_link_libraries(qsp_utils PRIVATE Eigen3::Eigen)
+target_link_libraries(qsp_utils PRIVATE range-v3::range-v3)
+target_link_libraries(qsp_utils PRIVATE Boost::boost)
+target_link_libraries(qsp_utils PRIVATE autodiff::autodiff)
+target_link_libraries(qsp_utils PRIVATE utilities)
+target_link_libraries(qsp_utils PRIVATE qsvt_config)
+target_link_libraries(qsp_utils PRIVATE matrix_formatter)
 
 target_sources(qsp_utils
 		PUBLIC

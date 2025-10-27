@@ -17,6 +17,12 @@ module;
 #include <fmt/os.h>
 #include <fmt/std.h>
 #include <autodiff/forward/dual.hpp>
+#include <range/v3/view/transform.hpp>
+#include <range/v3/view/concat.hpp>
+#include <range/v3/view/drop.hpp>
+#include <range/v3/view/single.hpp>
+#include <range/v3/view/zip_with.hpp>
+#include <range/v3/range/conversion.hpp>
 
 export module qsp.solvers;
 import qsp.utils;

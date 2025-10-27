@@ -7,7 +7,7 @@ target_link_libraries(reader_common PRIVATE fmt::fmt-header-only)
 target_sources(
         reader_common
         PUBLIC
-        FILE_SET headers TYPE HEADERS
+        FILE_SET cxx_modules TYPE CXX_MODULES
         BASE_DIRS include
         FILES
         include/reader_common.hpp
@@ -15,6 +15,11 @@ target_sources(
         PRIVATE
         src/reader_common.cpp
 )
+if (OpenMP_FOUND)
+    target_link_libraries(loader_common PRIVATE OpenMP::OpenMP_CXX)
+elseif (MPI_FOUND)
+    target_link_libraries(loader_common PRIVATE MPI::MPI_CXX)
+endif ()
 
 
 add_library(h5_reader EXCLUDE_FROM_ALL)
@@ -32,11 +37,16 @@ target_sources(h5_reader
         PRIVATE
         src/h5_reader.cpp
         PUBLIC
-        FILE_SET headers TYPE HEADERS
+        FILE_SET cxx_modules TYPE CXX_MODULES
         BASE_DIRS include
         FILES
         include/h5_reader.hpp
 )
+if (OpenMP_FOUND)
+    target_link_libraries(h5_loader PRIVATE OpenMP::OpenMP_CXX)
+elseif (MPI_FOUND)
+    target_link_libraries(h5_loader PRIVATE MPI::MPI_CXX)
+endif ()
 
 
 # Matrix loader library
@@ -56,7 +66,7 @@ target_link_libraries(matrix_reader PRIVATE h5pp::h5pp)
 
 target_sources(matrix_reader
         PUBLIC
-        FILE_SET headers TYPE HEADERS
+        FILE_SET cxx_modules TYPE CXX_MODULES
         BASE_DIRS include
         FILES
         include/matrix_reader.hpp
@@ -64,7 +74,6 @@ target_sources(matrix_reader
         PRIVATE
         src/matrix_reader.cpp
 )
-
 if (OpenMP_FOUND)
     target_link_libraries(matrix_reader PUBLIC OpenMP::OpenMP_CXX)
 elseif (MPI_FOUND)

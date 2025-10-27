@@ -11,6 +11,9 @@ module;
 #include <numbers>
 #include <type_traits>
 
+#include <boost/multiprecision/cpp_bin_float.hpp>
+#include <spdlog/spdlog.h>
+
 export module qsp.utils:golden_search;
 import :function_info;
 

@@ -2,18 +2,18 @@
 // Created by Erich Essmann on 09/04/2025.
 //
 module;
+#include "config/eigen.hpp"
 
 #include <cmath>
 #include <complex>
 #include <cstddef>
-#include <Eigen/Eigen>
 #include <limits>
 #include <numbers>
 #include <type_traits>
 #include <utility>
 
-#include "dct.hpp"
-#include "function_info.hpp"
+#include <Eigen/Eigen>
+#include <autodiff/forward/dual.hpp>
 
 export module qsp.utils:chebyshev;
 import :function_info;

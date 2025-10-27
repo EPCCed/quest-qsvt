@@ -1,16 +1,16 @@
 add_library(qsp_solver)
 
 target_link_libraries(qsp_solver PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(qsp_solver PUBLIC fmt::fmt-header-only)
-target_link_libraries(qsp_solver PUBLIC spdlog::spdlog_header_only)
-target_link_libraries(qsp_solver PUBLIC Eigen3::Eigen)
-target_link_libraries(qsp_solver PUBLIC range-v3::range-v3)
-target_link_libraries(qsp_solver PUBLIC autodiff::autodiff)
-target_link_libraries(qsp_solver PUBLIC Boost::boost)
-target_link_libraries(qsp_solver PUBLIC qsp_utils)
+target_link_libraries(qsp_solver PRIVATE fmt::fmt-header-only)
+target_link_libraries(qsp_solver PRIVATE spdlog::spdlog_header_only)
+target_link_libraries(qsp_solver PRIVATE Eigen3::Eigen)
+target_link_libraries(qsp_solver PRIVATE range-v3::range-v3)
+target_link_libraries(qsp_solver PRIVATE autodiff::autodiff)
+target_link_libraries(qsp_solver PRIVATE Boost::boost)
+target_link_libraries(qsp_solver PRIVATE qsp_utils)
 
-target_link_libraries(qsp_solver PUBLIC utilities)
-target_link_libraries(qsp_solver PUBLIC qsvt_config)
+target_link_libraries(qsp_solver PRIVATE utilities)
+target_link_libraries(qsp_solver PRIVATE qsvt_config)
 
 
 target_sources(qsp_solver
@@ -19,8 +19,7 @@ target_sources(qsp_solver
 		BASE_DIRS include
 		FILES
 		include/qsp_solver.ixx
-)
-target_sources(qsp_solver
+
 		PRIVATE
 		src/qsp_solver.cpp
 )

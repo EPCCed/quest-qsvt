@@ -13,9 +13,14 @@ module;
 #include <spdlog/spdlog.h>
 #include <Eigen/Eigen>
 #include <unsupported/Eigen/FFT>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
 
 #include "formatter.hpp"
-#include "polynomial.hpp"
+
+
+export module qsp.utils:weiss;
+import :polynomial;
 
 export namespace qsp_tools::weiss {
 

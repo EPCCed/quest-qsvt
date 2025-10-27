@@ -1,7 +1,10 @@
 //
 // Created by Erich Essmann on 24/10/2025.
 //
-#include "json_reader.hpp"
+module;
+#include <glaze/glaze.hpp>
+
+module io.json;
 
 namespace utils::reader::json {
 

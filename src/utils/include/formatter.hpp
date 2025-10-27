@@ -1,7 +1,7 @@
 //
 // Created by Erich Essmann on 11/02/2025.
 //
-module;
+#pragma once
 
 #include "config/eigen.hpp"
 
@@ -14,7 +14,6 @@ module;
 #include <fmt/std.h>
 #include <Eigen/Core>
 
-export module utils:formatter;
 // // Formatter for std::complex
 // template <typename T>
 // struct fmt::formatter<std::complex<T>> {

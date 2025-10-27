@@ -1,5 +1,4 @@
-#pragma once
-
+module;
 #include <complex>
 #include <cstdint>
 #include <expected>
@@ -13,7 +12,9 @@
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
 
-namespace utils::reader {
+export module io.matrix.common;
+
+export namespace utils::reader {
 
 /**
  * @brief Concept for types having a nested value_type.
