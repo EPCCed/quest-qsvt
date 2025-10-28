@@ -30,3 +30,9 @@ target_sources(qsvt_config
 		"${CMAKE_BINARY_DIR}/configured_files/include/config/config.hpp"
 		"${CMAKE_BINARY_DIR}/configured_files/include/config/eigen.hpp"
 )
+
+if (OpenMP_FOUND)
+	target_link_libraries(qsvt_config INTERFACE OpenMP::OpenMP_CXX)
+elseif (MPI_FOUND)
+	target_link_libraries(qsvt_config INTERFACE MPI::MPI_CXX)
+endif ()

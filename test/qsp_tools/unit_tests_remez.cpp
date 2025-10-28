@@ -11,7 +11,8 @@
 #include <numbers>
 
 #include "formatter.hpp"
-#include "remez.hpp"
+
+import qsp;
 
 using namespace qsp_tools::remez;
 

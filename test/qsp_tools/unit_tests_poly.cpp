@@ -11,6 +11,7 @@
 #include <Eigen/Dense>
 
 #include <fmt/format.h>
+#include <spdlog/spdlog.h>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <cmath>
 #include <complex>
@@ -20,7 +21,7 @@
 #include <type_traits>
 
 import utils;
-import qsp.utils;
+import qsp;
 
 using namespace qsp_tools;
 using namespace Catch;

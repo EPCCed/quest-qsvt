@@ -14,6 +14,7 @@ target_link_libraries(
 		quest_qsvt::qsvt_config
 		quest_qsvt::utilities
 		quest_qsvt::qsp_tools
+		matrix_formatter
 )
 
 

@@ -14,7 +14,8 @@
 #include <fmt/format.h>
 #include <glaze/glaze.hpp>
 
-#include "json_reader.hpp"
+import io.json;
+import utils;
 
 namespace {
 

@@ -2750,7 +2750,7 @@ auto sup_norm_on_disc(
 // ------------------------------------------------------------------------------------------
 }  // namespace qsp_tools::polynomial
 
-template <typename Scalar, qsp_tools::polynomial::Basis B>
+export template <typename Scalar, qsp_tools::polynomial::Basis B>
 struct fmt::formatter<qsp_tools::polynomial::Polynomial<Scalar, B>> {
 	constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
 
@@ -2816,7 +2816,7 @@ struct fmt::formatter<qsp_tools::polynomial::Polynomial<Scalar, B>> {
 	}
 };
 
-template <>
+export template <>
 struct fmt::formatter<qsp_tools::polynomial::PolynomialError>
 		: formatter<string_view> {
 	auto format(qsp_tools::polynomial::PolynomialError polynomial_error,

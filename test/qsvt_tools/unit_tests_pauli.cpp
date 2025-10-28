@@ -12,6 +12,8 @@
 #include <numbers>
 #include <random>
 
+import qsvt;
+
 using Eigen::MatrixXcd;
 using std::complex;
 using namespace qsvt_tools::pauli;
