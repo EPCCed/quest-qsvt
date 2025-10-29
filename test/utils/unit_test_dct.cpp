@@ -9,9 +9,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 #include <Eigen/Dense>
-#include <format>
 #include <numbers>
-#include <print>
 #include <random>
 #include <range/v3/all.hpp>
 #include <vector>

@@ -8,8 +8,6 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
 #include <Eigen/Eigen>
-#include <format>
-#include <print>
 #include <random>
 
 #include "encoding/hermitianisation.hpp"

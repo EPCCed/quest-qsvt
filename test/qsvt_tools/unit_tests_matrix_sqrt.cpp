@@ -7,8 +7,6 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <Eigen/Dense>
-#include <format>
-#include <print>
 #include <random>
 
 #include "encoding/block_encoding.hpp"

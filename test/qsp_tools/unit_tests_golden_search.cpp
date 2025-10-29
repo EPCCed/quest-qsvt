@@ -6,8 +6,6 @@
 #include <boost/math/special_functions/gamma.hpp>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <catch2/catch_all.hpp>
-#include <format>
-#include <print>
 
 #include <cmath>
 #include <numbers>

@@ -11,8 +11,6 @@
 #include <catch2/matchers/catch_matchers_all.hpp>
 
 #include <Eigen/Dense>
-#include <format>
-#include <print>
 #include <random>
 
 #include "polynomial.hpp"

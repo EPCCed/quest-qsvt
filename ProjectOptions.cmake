@@ -4,287 +4,287 @@ include(CheckCXXCompilerFlag)
 include(cmake/CPM.cmake)
 
 macro(quest_qsvt_supports_sanitizers)
-	if (
-	(
-			CMAKE_CXX_COMPILER_ID MATCHES ".*Clang.*"
-			OR CMAKE_CXX_COMPILER_ID MATCHES ".*GNU.*"
-	)
-			AND NOT WIN32
-	)
-		set(SUPPORTS_UBSAN OFF)
-	else ()
-		set(SUPPORTS_UBSAN OFF)
-	endif ()
+    if (
+    (
+            CMAKE_CXX_COMPILER_ID MATCHES ".*Clang.*"
+            OR CMAKE_CXX_COMPILER_ID MATCHES ".*GNU.*"
+    )
+            AND NOT WIN32
+    )
+        set(SUPPORTS_UBSAN OFF)
+    else ()
+        set(SUPPORTS_UBSAN OFF)
+    endif ()
 
-	if (
-	(
-			CMAKE_CXX_COMPILER_ID MATCHES ".*Clang.*"
-			OR CMAKE_CXX_COMPILER_ID MATCHES ".*GNU.*"
-	)
-			AND WIN32
-	)
-		set(SUPPORTS_ASAN OFF)
-	else ()
-		set(SUPPORTS_ASAN ON)
-	endif ()
+    if (
+    (
+            CMAKE_CXX_COMPILER_ID MATCHES ".*Clang.*"
+            OR CMAKE_CXX_COMPILER_ID MATCHES ".*GNU.*"
+    )
+            AND WIN32
+    )
+        set(SUPPORTS_ASAN OFF)
+    else ()
+        set(SUPPORTS_ASAN ON)
+    endif ()
 endmacro()
 
 macro(quest_qsvt_setup_options)
-	option(quest_qsvt_ENABLE_COVERAGE "Enable coverage reporting" OFF)
-	cmake_dependent_option(
-			quest_qsvt_ENABLE_GLOBAL_HARDENING
-			"Attempt to push hardening options to built dependencies"
-			ON
-			quest_qsvt_ENABLE_HARDENING
-			OFF
-	)
+    option(quest_qsvt_ENABLE_COVERAGE "Enable coverage reporting" OFF)
+    cmake_dependent_option(
+            quest_qsvt_ENABLE_GLOBAL_HARDENING
+            "Attempt to push hardening options to built dependencies"
+            ON
+            quest_qsvt_ENABLE_HARDENING
+            OFF
+    )
 
-	quest_qsvt_supports_sanitizers()
-	option(quest_qsvt_FETCH_DEPS "Enable cmake to fetch dependencies" OFF)
-	option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" OFF)
+    quest_qsvt_supports_sanitizers()
+    option(quest_qsvt_FETCH_DEPS "Enable cmake to fetch dependencies" OFF)
+    option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" OFF)
 
-	if (NOT PROJECT_IS_TOP_LEVEL OR quest_qsvt_PACKAGING_MAINTAINER_MODE)
-		option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
-		option(quest_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
-		option(quest_qsvt_ENABLE_USER_LINKER "Enable user-selected linker" OFF)
-		option(quest_qsvt_ENABLE_SANITIZER_ADDRESS "Enable address sanitizer" OFF)
-		option(quest_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
-		option(
-				quest_qsvt_ENABLE_SANITIZER_UNDEFINED
-				"Enable undefined sanitizer"
-				OFF
-		)
-		option(quest_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
-		option(quest_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)
-		option(quest_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" OFF)
-		option(quest_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
-		option(quest_qsvt_ENABLE_CPPCHECK "Enable cpp-check analysis" OFF)
-		option(quest_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
-		option(quest_qsvt_ENABLE_CACHE "Enable ccache" OFF)
-		option(quest_qsvt_ENABLE_DOCS "Enable documentation" OFF)
-	else ()
-		option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
-		option(quest_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
-		option(quest_qsvt_ENABLE_USER_LINKER "Enable user-selected linker" OFF)
-		option(
-				quest_qsvt_ENABLE_SANITIZER_ADDRESS
-				"Enable address sanitizer"
-				OFF #${SUPPORTS_ASAN}
-		)
-		option(quest_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
-		option(
-				quest_qsvt_ENABLE_SANITIZER_UNDEFINED
-				"Enable undefined sanitizer"
-				OFF #${SUPPORTS_UBSAN}
-		)
-		option(quest_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
-		option(quest_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)
-		option(quest_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" OFF)
-		option(quest_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
-		option(quest_qsvt_ENABLE_CPPCHECK "Enable cpp-check analysis" OFF)
-		option(quest_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
-		option(quest_qsvt_ENABLE_CACHE "Enable ccache" OFF)
-		option(quest_qsvt_ENABLE_DOCS "Enable documentation" OFF)
-	endif ()
+    if (NOT PROJECT_IS_TOP_LEVEL OR quest_qsvt_PACKAGING_MAINTAINER_MODE)
+        option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
+        option(quest_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
+        option(quest_qsvt_ENABLE_USER_LINKER "Enable user-selected linker" OFF)
+        option(quest_qsvt_ENABLE_SANITIZER_ADDRESS "Enable address sanitizer" OFF)
+        option(quest_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
+        option(
+                quest_qsvt_ENABLE_SANITIZER_UNDEFINED
+                "Enable undefined sanitizer"
+                OFF
+        )
+        option(quest_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
+        option(quest_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)
+        option(quest_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" OFF)
+        option(quest_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
+        option(quest_qsvt_ENABLE_CPPCHECK "Enable cpp-check analysis" OFF)
+        option(quest_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
+        option(quest_qsvt_ENABLE_CACHE "Enable ccache" OFF)
+        option(quest_qsvt_ENABLE_DOCS "Enable documentation" OFF)
+    else ()
+        option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
+        option(quest_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
+        option(quest_qsvt_ENABLE_USER_LINKER "Enable user-selected linker" OFF)
+        option(
+                quest_qsvt_ENABLE_SANITIZER_ADDRESS
+                "Enable address sanitizer"
+                ${SUPPORTS_ASAN}
+        )
+        option(quest_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
+        option(
+                quest_qsvt_ENABLE_SANITIZER_UNDEFINED
+                "Enable undefined sanitizer"
+                ${SUPPORTS_UBSAN}
+        )
+        option(quest_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
+        option(quest_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)
+        option(quest_qsvt_ENABLE_UNITY_BUILD "Enable unity builds" OFF)
+        option(quest_qsvt_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
+        option(quest_qsvt_ENABLE_CPPCHECK "Enable cpp-check analysis" OFF)
+        option(quest_qsvt_ENABLE_PCH "Enable precompiled headers" OFF)
+        option(quest_qsvt_ENABLE_CACHE "Enable ccache" OFF)
+        option(quest_qsvt_ENABLE_DOCS "Enable documentation" OFF)
+    endif ()
 
-	if (NOT PROJECT_IS_TOP_LEVEL)
-		mark_as_advanced(
-				quest_qsvt_ENABLE_IPO
-				quest_qsvt_WARNINGS_AS_ERRORS
-				quest_qsvt_ENABLE_USER_LINKER
-				quest_qsvt_ENABLE_SANITIZER_ADDRESS
-				quest_qsvt_ENABLE_SANITIZER_LEAK
-				quest_qsvt_ENABLE_SANITIZER_UNDEFINED
-				quest_qsvt_ENABLE_SANITIZER_THREAD
-				quest_qsvt_ENABLE_SANITIZER_MEMORY
-				quest_qsvt_ENABLE_UNITY_BUILD
-				quest_qsvt_ENABLE_CLANG_TIDY
-				quest_qsvt_ENABLE_CPPCHECK
-				quest_qsvt_ENABLE_COVERAGE
-				quest_qsvt_ENABLE_PCH
-				quest_qsvt_ENABLE_CACHE
-		)
-	endif ()
+    if (NOT PROJECT_IS_TOP_LEVEL)
+        mark_as_advanced(
+                quest_qsvt_ENABLE_IPO
+                quest_qsvt_WARNINGS_AS_ERRORS
+                quest_qsvt_ENABLE_USER_LINKER
+                quest_qsvt_ENABLE_SANITIZER_ADDRESS
+                quest_qsvt_ENABLE_SANITIZER_LEAK
+                quest_qsvt_ENABLE_SANITIZER_UNDEFINED
+                quest_qsvt_ENABLE_SANITIZER_THREAD
+                quest_qsvt_ENABLE_SANITIZER_MEMORY
+                quest_qsvt_ENABLE_UNITY_BUILD
+                quest_qsvt_ENABLE_CLANG_TIDY
+                quest_qsvt_ENABLE_CPPCHECK
+                quest_qsvt_ENABLE_COVERAGE
+                quest_qsvt_ENABLE_PCH
+                quest_qsvt_ENABLE_CACHE
+        )
+    endif ()
 endmacro()
 
 macro(quest_qsvt_global_options)
-	if (quest_qsvt_ENABLE_IPO)
-		include(cmake/InterproceduralOptimization.cmake)
-		quest_qsvt_enable_ipo()
-	endif ()
+    if (quest_qsvt_ENABLE_IPO)
+        include(cmake/InterproceduralOptimization.cmake)
+        quest_qsvt_enable_ipo()
+    endif ()
 
-	quest_qsvt_supports_sanitizers()
+    quest_qsvt_supports_sanitizers()
 endmacro()
 
 macro(quest_qsvt_local_options)
-	if (PROJECT_IS_TOP_LEVEL)
-		include(cmake/StandardProjectSettings.cmake)
-	endif ()
+    if (PROJECT_IS_TOP_LEVEL)
+        include(cmake/StandardProjectSettings.cmake)
+    endif ()
 
-	add_library(quest_qsvt_warnings INTERFACE)
-	add_library(quest_qsvt_options INTERFACE)
+    add_library(quest_qsvt_warnings INTERFACE)
+    add_library(quest_qsvt_options INTERFACE)
 
-	include(cmake/CompilerWarnings.cmake)
-	quest_qsvt_set_project_warnings(
-			quest_qsvt_warnings
-			${quest_qsvt_WARNINGS_AS_ERRORS}
-			""
-			""
-			""
-			""
-	)
+    include(cmake/CompilerWarnings.cmake)
+    quest_qsvt_set_project_warnings(
+            quest_qsvt_warnings
+            ${quest_qsvt_WARNINGS_AS_ERRORS}
+            ""
+            ""
+            ""
+            ""
+    )
 
-	if (quest_qsvt_ENABLE_USER_LINKER)
-		include(cmake/Linker.cmake)
-		quest_qsvt_configure_linker(quest_qsvt_options)
-	endif ()
+    if (quest_qsvt_ENABLE_USER_LINKER)
+        include(cmake/Linker.cmake)
+        quest_qsvt_configure_linker(quest_qsvt_options)
+    endif ()
 
-	include(cmake/Sanitizers.cmake)
-	quest_qsvt_enable_sanitizers(
-			quest_qsvt_options
-			${quest_qsvt_ENABLE_SANITIZER_ADDRESS}
-			${quest_qsvt_ENABLE_SANITIZER_LEAK}
-			${quest_qsvt_ENABLE_SANITIZER_UNDEFINED}
-			${quest_qsvt_ENABLE_SANITIZER_THREAD}
-			${quest_qsvt_ENABLE_SANITIZER_MEMORY}
-	)
+    include(cmake/Sanitizers.cmake)
+    quest_qsvt_enable_sanitizers(
+            quest_qsvt_options
+            ${quest_qsvt_ENABLE_SANITIZER_ADDRESS}
+            ${quest_qsvt_ENABLE_SANITIZER_LEAK}
+            ${quest_qsvt_ENABLE_SANITIZER_UNDEFINED}
+            ${quest_qsvt_ENABLE_SANITIZER_THREAD}
+            ${quest_qsvt_ENABLE_SANITIZER_MEMORY}
+    )
 
-	set_target_properties(
-			quest_qsvt_options
-			PROPERTIES UNITY_BUILD ${quest_qsvt_ENABLE_UNITY_BUILD}
-	)
+    set_target_properties(
+            quest_qsvt_options
+            PROPERTIES UNITY_BUILD ${quest_qsvt_ENABLE_UNITY_BUILD}
+    )
 
-	if (quest_qsvt_ENABLE_PCH)
-		target_precompile_headers(
-				quest_qsvt_options
-				INTERFACE <vector> <string> <utility>
-		)
-	endif ()
+    if (quest_qsvt_ENABLE_PCH)
+        target_precompile_headers(
+                quest_qsvt_options
+                INTERFACE <vector> <string> <utility>
+        )
+    endif ()
 
-	if (quest_qsvt_ENABLE_CACHE)
-		include(cmake/Cache.cmake)
-		quest_qsvt_enable_cache()
-	endif ()
+    if (quest_qsvt_ENABLE_CACHE)
+        include(cmake/Cache.cmake)
+        quest_qsvt_enable_cache()
+    endif ()
 
-	include(cmake/StaticAnalyzers.cmake)
-	if (quest_qsvt_ENABLE_CLANG_TIDY)
-		quest_qsvt_enable_clang_tidy(quest_qsvt_options ${quest_qsvt_WARNINGS_AS_ERRORS})
-	endif ()
+    include(cmake/StaticAnalyzers.cmake)
+    if (quest_qsvt_ENABLE_CLANG_TIDY)
+        quest_qsvt_enable_clang_tidy(quest_qsvt_options ${quest_qsvt_WARNINGS_AS_ERRORS})
+    endif ()
 
-	if (quest_qsvt_ENABLE_CPPCHECK)
-		quest_qsvt_enable_cppcheck(${quest_qsvt_WARNINGS_AS_ERRORS} "" # override cppcheck options
-		)
-	endif ()
+    if (quest_qsvt_ENABLE_CPPCHECK)
+        quest_qsvt_enable_cppcheck(${quest_qsvt_WARNINGS_AS_ERRORS} "" # override cppcheck options
+        )
+    endif ()
 
-	if (quest_qsvt_ENABLE_COVERAGE)
-		include(cmake/Tests.cmake)
-		quest_qsvt_enable_coverage(quest_qsvt_options)
-	endif ()
+    if (quest_qsvt_ENABLE_COVERAGE)
+        include(cmake/Tests.cmake)
+        quest_qsvt_enable_coverage(quest_qsvt_options)
+    endif ()
 
-	if (quest_qsvt_WARNINGS_AS_ERRORS)
-		check_cxx_compiler_flag("-Wl,--fatal-warnings" LINKER_FATAL_WARNINGS)
-		if (LINKER_FATAL_WARNINGS)
-			# This is not working consistently, so disabling for now
-			# target_link_options(quest_qsvt_options INTERFACE -Wl,--fatal-warnings)
-		endif ()
-	endif ()
+    if (quest_qsvt_WARNINGS_AS_ERRORS)
+        check_cxx_compiler_flag("-Wl,--fatal-warnings" LINKER_FATAL_WARNINGS)
+        if (LINKER_FATAL_WARNINGS)
+            # This is not working consistently, so disabling for now
+            # target_link_options(quest_qsvt_options INTERFACE -Wl,--fatal-warnings)
+        endif ()
+    endif ()
 
-	if (quest_qsvt_ENABLE_DOCS)
-		include(cmake/Doxygen.cmake)
-		quest_qsvt_enable_doxygen("awesome")
-	endif ()
+    if (quest_qsvt_ENABLE_DOCS)
+        include(cmake/Doxygen.cmake)
+        quest_qsvt_enable_doxygen("awesome")
+    endif ()
 
-	include(CheckCXXSymbolExists)
-	if(cxx_std_20 IN_LIST CMAKE_CXX_COMPILE_FEATURES)
-		set(header version)
-	else()
-		set(header ciso646)
-	endif()
+    include(CheckCXXSymbolExists)
+    if (cxx_std_20 IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+        set(header version)
+    else ()
+        set(header ciso646)
+    endif ()
 
-	check_cxx_symbol_exists(_LIBCPP_VERSION ${header} LIBCPP)
-	if(LIBCPP)
-		if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-			target_compile_definitions(quest_qsvt_options INTERFACE _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST)
-		endif ()
-	endif()
+    check_cxx_symbol_exists(_LIBCPP_VERSION ${header} LIBCPP)
+    if (LIBCPP)
+        if (CMAKE_BUILD_TYPE STREQUAL "Debug")
+            target_compile_definitions(quest_qsvt_options INTERFACE _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST)
+        endif ()
+    endif ()
 
 endmacro()
 
 macro(quest_qsvt_find_dependencies)
-	include(CMakePrintHelpers)
-	set(external_libraries
-			extern/autodiff/lib/cmake/autodiff
-			extern/cli11/share/cmake/CLI11
-			extern/eigen/share/eigen3/cmake
-			extern/glaze/share/glaze
-			extern/h5pp/lib/cmake/h5pp
-			extern/range-v3/lib/cmake/range-v3
-	)
-	foreach (lib_path ${external_libraries})
-		set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH};${CMAKE_SOURCE_DIR}/${lib_path})
-	endforeach ()
+    include(CMakePrintHelpers)
+    set(external_libraries
+            extern/autodiff/lib/cmake/autodiff
+            extern/cli11/share/cmake/CLI11
+            extern/eigen/share/eigen3/cmake
+            extern/glaze/share/glaze
+            extern/h5pp/lib/cmake/h5pp
+            extern/range-v3/lib/cmake/range-v3
+    )
+    foreach (lib_path ${external_libraries})
+        set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH};${CMAKE_SOURCE_DIR}/${lib_path})
+    endforeach ()
 
-	cmake_print_variables(CMAKE_PREFIX_PATH)
+    cmake_print_variables(CMAKE_PREFIX_PATH)
 
-	find_package(OpenMP)
+    find_package(OpenMP)
 
-	# autodiff
-	find_package(autodiff CONFIG REQUIRED)
+    # autodiff
+    find_package(autodiff CONFIG REQUIRED)
 
-	# {fmt}
-	find_package(fmt CONFIG QUIET)
-	if ((NOT fmt_FOUND) AND quest_qsvt_FETCH_DEPS)
-		CPMAddPackage(
-				URI "gh:fmtlib/fmt#12.0.0"
-		)
-	else ()
-		find_package(fmt CONFIG REQUIRED)
-	endif ()
+    # {fmt}
+    find_package(fmt CONFIG QUIET)
+    if ((NOT fmt_FOUND) AND quest_qsvt_FETCH_DEPS)
+        CPMAddPackage(
+                URI "gh:fmtlib/fmt#12.0.0"
+        )
+    else ()
+        find_package(fmt CONFIG REQUIRED)
+    endif ()
 
-	# spdlog
-	find_package(spdlog CONFIG QUIET)
-	if ((NOT spdlog_FOUND) AND quest_qsvt_FETCH_DEPS)
-		CPMAddPackage(
-				URI "gh:gabime/spdlog@1.16.0"
-				OPTIONS "SPDLOG_FMT_EXTERNAL_HO ON"
-		)
-	else ()
-		find_package(spdlog CONFIG REQUIRED)
-	endif ()
+    # spdlog
+    find_package(spdlog CONFIG QUIET)
+    if ((NOT spdlog_FOUND) AND quest_qsvt_FETCH_DEPS)
+        CPMAddPackage(
+                URI "gh:gabime/spdlog@1.16.0"
+                OPTIONS "SPDLOG_FMT_EXTERNAL_HO ON"
+        )
+    else ()
+        find_package(spdlog CONFIG REQUIRED)
+    endif ()
 
 
-	# range-v3
-	find_package(range-v3 CONFIG REQUIRED)
+    # range-v3
+    find_package(range-v3 CONFIG REQUIRED)
 
-	# Numeric Dependencies
-	find_package(Eigen3 CONFIG REQUIRED)
-	find_package(Boost CONFIG REQUIRED COMPONENTS headers)
+    # Numeric Dependencies
+    find_package(Eigen3 CONFIG REQUIRED)
+    find_package(Boost CONFIG REQUIRED COMPONENTS headers)
 
-	# Quest
-	find_package(QuEST CONFIG QUIET)
-	if ((NOT QuEST_FOUND) AND quest_qsvt_FETCH_DEPS)
-		CPMAddPackage(
-				URI "gh:QuEST-Kit/QuEST@4.2.0"
-		)
-	else ()
-		find_package(QuEST CONFIG REQUIRED)
-	endif ()
+    # Quest
+    find_package(QuEST CONFIG QUIET)
+    if ((NOT QuEST_FOUND) AND quest_qsvt_FETCH_DEPS)
+        CPMAddPackage(
+                URI "gh:QuEST-Kit/QuEST@4.2.0"
+        )
+    else ()
+        find_package(QuEST CONFIG REQUIRED)
+    endif ()
 
-	# glaze
-	find_package(glaze REQUIRED)
+    # glaze
+    find_package(glaze REQUIRED)
 
-	# hdf5
-	find_package(HDF5 REQUIRED)
+    # hdf5
+    find_package(HDF5 REQUIRED)
 
-	# h5pp
-	find_package(h5pp REQUIRED)
+    # h5pp
+    find_package(h5pp REQUIRED)
 
-	# pocketfft
-	find_path(POCKETFFT_INCLUDE_DIRS "pocketfft_hdronly.h")
+    # pocketfft
+    find_path(POCKETFFT_INCLUDE_DIRS "pocketfft_hdronly.h")
 
-	# BLAS/LAPACK
-	if(OFF)
-		find_package(BLAS)
-		find_package(LAPACK)
-	endif ()
+    # BLAS/LAPACK
+    if (OFF)
+        find_package(BLAS)
+        find_package(LAPACK)
+    endif ()
 endmacro()
