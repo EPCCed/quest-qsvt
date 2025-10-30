@@ -12,7 +12,7 @@
 
 #include "formatter.hpp"
 
-import qsp;
+import qsp.tools;
 
 using namespace qsp_tools::remez;
 

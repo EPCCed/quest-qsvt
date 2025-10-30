@@ -4,7 +4,7 @@
 module;
 #include <string_view>
 
-module qsp;
+module qsp.tools;
 
 namespace qsp_tools {
 auto version() -> std::string_view {

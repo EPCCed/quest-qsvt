@@ -648,7 +648,7 @@ class Polynomial : public PolyBase {
 	/**
 	 * @brief Whether this basis permits negative exponents (Laurent only).
 	 */
-	static constexpr bool basis_allows_negative_indices() {
+	static constexpr auto basis_allows_negative_indices() -> bool {
 		if constexpr (B == Basis::Laurent) {
 			return true;
 		}

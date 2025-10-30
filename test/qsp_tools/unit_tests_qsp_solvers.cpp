@@ -9,7 +9,7 @@
 #include <random>
 
 import utils;
-import qsp;
+import qsp.tools;
 
 using namespace qsp_tools;
 using namespace qsp_tools::solvers;

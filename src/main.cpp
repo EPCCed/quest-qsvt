@@ -1,5 +1,3 @@
-#include "qsvt_driver.hpp"
-
 #include <CLI/CLI.hpp>
 #include <CLI/ExtraValidators.hpp>
 
@@ -9,6 +7,7 @@
 #include <string>
 
 #include <spdlog/spdlog.h>
+import qsvt.driver;
 
 using qsvt::driver::InitialStatePreset;
 

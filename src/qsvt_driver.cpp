@@ -1,13 +1,5 @@
+module;
 #include "config/eigen.hpp"
-
-#include "qsvt_driver.hpp"
-#include "io_manager.hpp"
-#include "compatibility.hpp"
-#include "polynomial.hpp"
-#include "qsp_solver.hpp"
-#include "qsvt.hpp"
-
-#include <quest.h>
 
 #include <Eigen/Sparse>
 #include <bit>
@@ -25,6 +17,12 @@
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
+
+module qsvt.driver;
+import qsp.tools;
+import qsvt;
+import io;
+import quest;
 
 namespace qsvt::driver {
 namespace {
@@ -186,32 +184,32 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 }
 
 struct QuestEnvGuard {
-	QuestEnvGuard() { initQuESTEnv(); }
+	QuestEnvGuard() { quest::initQuESTEnv(); }
 	QuestEnvGuard(QuestEnvGuard const&) = delete;
 	auto operator=(QuestEnvGuard const&) -> QuestEnvGuard& = delete;
 	QuestEnvGuard(QuestEnvGuard&&) = delete;
 	auto operator=(QuestEnvGuard&&) -> QuestEnvGuard& = delete;
-	~QuestEnvGuard() { finalizeQuESTEnv(); }
+	~QuestEnvGuard() { quest::finalizeQuESTEnv(); }
 };
 
 struct QuregGuard {
-	explicit QuregGuard(int num_qubits) : qureg{createQureg(num_qubits)} {}
+	explicit QuregGuard(int num_qubits) : qureg{quest::createQureg(num_qubits)} {}
 	QuregGuard(QuregGuard const&) = delete;
 	auto operator=(QuregGuard const&) -> QuregGuard& = delete;
 	QuregGuard(QuregGuard&&) = delete;
 	auto operator=(QuregGuard&&) -> QuregGuard& = delete;
-	~QuregGuard() { destroyQureg(qureg); }
+	~QuregGuard() { quest::destroyQureg(qureg); }
 
-	Qureg qureg;
+	quest::Qureg qureg;
 };
 
-auto eigen_to_qcomp_vector(Eigen::VectorXcd const& vec) -> std::vector<qcomp> {
-	std::vector<qcomp> result(static_cast<std::size_t>(vec.size()));
+auto eigen_to_qcomp_vector(Eigen::VectorXcd const& vec) -> std::vector<quest::qcomp> {
+	std::vector<quest::qcomp> result(static_cast<std::size_t>(vec.size()));
 	std::ranges::copy(vec, result.begin());
 	return result;
 }
 
-auto qcomp_vector_to_eigen(std::vector<qcomp> const& amps) -> Eigen::VectorXcd {
+auto qcomp_vector_to_eigen(std::vector<quest::qcomp> const& amps) -> Eigen::VectorXcd {
 	Eigen::VectorXcd vec(static_cast<Eigen::Index>(amps.size()));
 	for (Eigen::Index i = 0; i < vec.size(); ++i) {
 		vec(i) = amps[static_cast<std::size_t>(i)];
@@ -396,7 +394,7 @@ auto run_simulation(CliConfig const& config) -> int {
 			return EXIT_FAILURE;
 		}
 		auto amplitudes = eigen_to_qcomp_vector(*state_result);
-		initArbitraryPureState(qureg, amplitudes.data());
+		quest::initArbitraryPureState(qureg, amplitudes.data());
 	} else {
 		auto const preset = config.preset_state.value();
 		if (!config.quiet) {
@@ -405,14 +403,14 @@ auto run_simulation(CliConfig const& config) -> int {
 		}
 		switch (preset) {
 			case InitialStatePreset::Zero:
-				initZeroState(qureg);
+				quest::initZeroState(qureg);
 				break;
 			case InitialStatePreset::Plus:
-				initPlusState(qureg);
+				quest::initPlusState(qureg);
 				break;
 			case InitialStatePreset::Random:
-				setSeedsToDefault();
-				initRandomPureState(qureg);
+				quest::setSeedsToDefault();
+				quest::initRandomPureState(qureg);
 				break;
 		}
 	}
@@ -517,7 +515,7 @@ auto run_simulation(CliConfig const& config) -> int {
 				return EXIT_FAILURE;
 			}
 		}
-		auto amps = getQuregAmps(qureg, 0, qureg.numAmps);
+		auto amps = quest::getQuregAmps(qureg, 0, qureg.numAmps);
 		auto final_state = qcomp_vector_to_eigen(amps);
 		auto write_result =
 				utils::io::state_vector::write_state_vector(output_path, final_state);
@@ -531,7 +529,7 @@ auto run_simulation(CliConfig const& config) -> int {
 
 	if (config.verbose) {
 		spdlog::info("Final quantum state amplitudes:");
-		reportQureg(qureg);
+		quest::reportQureg(qureg);
 	}
 
 	return EXIT_SUCCESS;

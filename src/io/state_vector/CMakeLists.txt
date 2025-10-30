@@ -4,14 +4,11 @@ add_library(quest_qsvt::state_vector_io ALIAS state_vector_io)
 target_sources(
         state_vector_io
         PUBLIC
-        FILE_SET headers TYPE HEADERS
+        FILE_SET cxx_modules TYPE CXX_MODULES
         BASE_DIRS include
         FILES
-        include/state_vector_io.hpp
-)
+        include/state_vector_io.ixx
 
-target_sources(
-        state_vector_io
         PRIVATE
         src/state_vector_io.cpp
 )

@@ -27,10 +27,6 @@ module;
 #include <range/v3/view/transform.hpp>
 
 #include <h5pp/h5pp.h>
-<<<<<<<< HEAD:src/io/matrix_reader/include/h5_reader.hpp
-#include "reader_common.hpp"
-========
->>>>>>>> 8f8851f (WIP IO Module):src/io/matrix_reader/include/h5_loader.ixx
 
 export module io.matrix.h5;
 import  io.matrix.common;

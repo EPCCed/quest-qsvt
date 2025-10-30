@@ -16,9 +16,9 @@ target_sources(
 		PRIVATE
 		qsvt_driver.cpp
 		PUBLIC
-		FILE_SET headers TYPE HEADERS
+		FILE_SET cxx_modules TYPE CXX_MODULES
 		FILES
-		qsvt_driver.hpp
+		qsvt_driver.ixx
 )
 target_link_libraries(qsvt_driver PRIVATE quest_qsvt::quest_qsvt_options quest_qsvt::quest_qsvt_warnings)
 target_link_libraries(qsvt_driver PUBLIC Eigen3::Eigen)
@@ -33,6 +33,7 @@ target_link_libraries(qsvt_driver PUBLIC
 		utilities
 		convert
 		io_manager
+		quest
 )
 target_link_libraries(qsvt_driver PUBLIC QuEST::QuEST)
 

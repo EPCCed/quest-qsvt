@@ -13,11 +13,10 @@
 #include <type_traits>
 #include <vector>
 
-#include "h5_reader.hpp"
-#include "reader_common.hpp"
+import io;
 
 using namespace utils::reader;
-using utils::reader::hdf5::read_h5_matrix;
+using utils::reader::read_h5_matrix;
 
 namespace testutil {
 

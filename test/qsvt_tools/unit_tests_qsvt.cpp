@@ -193,8 +193,8 @@ TEST_CASE("GQSVT block-encoding factory override",
 		REQUIRE(block_encoding.has_value());
 
 		int const data_qubits = static_cast<int>(std::log2(block_encoding->U.rows()));
-		Qureg qureg = createQureg(data_qubits + 2);  // +2 for ancillas
-		initZeroState(qureg);
+		auto qureg = quest::createQureg(data_qubits + 2);  // +2 for ancillas
+		quest::initZeroState(qureg);
 
 		bool success = qsvt_tools::apply_gqsvt(
 				qureg, hermitian_matrix, angles, 0.0, 1e-12, mock_factory);
@@ -202,7 +202,7 @@ TEST_CASE("GQSVT block-encoding factory override",
 		REQUIRE(success);
 		REQUIRE(factory_called);
 
-		destroyQureg(qureg);
+		quest::destroyQureg(qureg);
 	}
 
 	SECTION("Default factory remains unchanged") {

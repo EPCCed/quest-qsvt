@@ -1,10 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Eigen/Dense>
+#include <Eigen/Sparse>
 
 #include <string>
 
-#include <qsvt_driver.hpp>
+import qsvt.driver;
 
 using qsvt::driver::InitialStatePreset;
 

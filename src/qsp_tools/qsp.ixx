@@ -6,7 +6,7 @@ module;
 
 #include <string_view>
 
-export module qsp;
+export module qsp.tools;
 export import qsp.solvers;
 export import qsp.utils;
 

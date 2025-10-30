@@ -10,7 +10,7 @@
 #include <fmt/format.h>
 #include <h5pp/h5pp.h>
 
-#include <state_vector_io.hpp>
+import io;
 
 using utils::io::state_vector::read_state_vector;
 using utils::io::state_vector::write_state_vector;

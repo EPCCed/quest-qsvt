@@ -1,14 +1,19 @@
-#include "state_vector_io.hpp"
-
+module;
 #include <algorithm>
 #include <cctype>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <vector>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <string_view>
 
 #include <h5pp/h5pp.h>
 #include <spdlog/spdlog.h>
+
+module io.state_vector;
 
 namespace utils::io::state_vector {
 namespace {

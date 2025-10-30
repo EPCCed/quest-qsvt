@@ -21,7 +21,7 @@
 #include <type_traits>
 
 import utils;
-import qsp;
+import qsp.tools;
 
 using namespace qsp_tools;
 using namespace Catch;

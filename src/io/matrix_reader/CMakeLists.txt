@@ -10,15 +10,15 @@ target_sources(
         FILE_SET cxx_modules TYPE CXX_MODULES
         BASE_DIRS include
         FILES
-        include/reader_common.hpp
+        include/reader_common.ixx
 
         PRIVATE
         src/reader_common.cpp
 )
 if (OpenMP_FOUND)
-    target_link_libraries(loader_common PRIVATE OpenMP::OpenMP_CXX)
+    target_link_libraries(reader_common PRIVATE OpenMP::OpenMP_CXX)
 elseif (MPI_FOUND)
-    target_link_libraries(loader_common PRIVATE MPI::MPI_CXX)
+    target_link_libraries(reader_common PRIVATE MPI::MPI_CXX)
 endif ()
 
 
@@ -40,12 +40,12 @@ target_sources(h5_reader
         FILE_SET cxx_modules TYPE CXX_MODULES
         BASE_DIRS include
         FILES
-        include/h5_reader.hpp
+        include/h5_reader.ixx
 )
 if (OpenMP_FOUND)
-    target_link_libraries(h5_loader PRIVATE OpenMP::OpenMP_CXX)
+    target_link_libraries(h5_reader PRIVATE OpenMP::OpenMP_CXX)
 elseif (MPI_FOUND)
-    target_link_libraries(h5_loader PRIVATE MPI::MPI_CXX)
+    target_link_libraries(h5_reader PRIVATE MPI::MPI_CXX)
 endif ()
 
 
@@ -69,7 +69,7 @@ target_sources(matrix_reader
         FILE_SET cxx_modules TYPE CXX_MODULES
         BASE_DIRS include
         FILES
-        include/matrix_reader.hpp
+        include/matrix_reader.ixx
 
         PRIVATE
         src/matrix_reader.cpp

@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <cstdint>
 #include <expected>
@@ -9,7 +9,9 @@
 
 #include <fmt/format.h>
 
-namespace utils::io::state_vector {
+export module io.state_vector;
+
+export namespace utils::io::state_vector {
 
 enum class StateIoError : std::uint8_t {
 	FileNotFound,
@@ -57,7 +59,7 @@ enum class StateIoError : std::uint8_t {
 
 }  // namespace utils::io::state_vector
 
-template <>
+export template <>
 struct fmt::formatter<utils::io::state_vector::StateIoError>
 		: fmt::formatter<std::string_view> {
 	auto format(utils::io::state_vector::StateIoError v,

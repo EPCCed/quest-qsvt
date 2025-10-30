@@ -1,6 +1,4 @@
-#pragma once
-
-#include "io_manager.hpp"
+module;
 
 #include <cstdint>
 #include <expected>
@@ -9,8 +7,10 @@
 #include <string_view>
 
 #include <Eigen/Dense>
+export module qsvt.driver;
+import io;
 
-namespace qsvt::driver {
+export namespace qsvt::driver {
 
 enum class InitialStatePreset : std::uint8_t { Zero, Plus, Random };
 

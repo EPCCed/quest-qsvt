@@ -4,6 +4,8 @@
 module;
 #include "config/eigen.hpp"
 
+#include <functional>
+#include <utility>
 #include <optional>
 
 #include <Eigen/Eigen>
@@ -18,8 +20,6 @@ export import :gates;
 export import :pauli;
 import quest;
 
-#include <functional>
-#include <utility>
 
 /**
  * @file qsvt.hpp

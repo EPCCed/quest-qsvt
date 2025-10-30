@@ -8,9 +8,9 @@ add_library(quest_qsvt::io_manager ALIAS io_manager)
 target_sources(
         io_manager
         PUBLIC
-        FILE_SET headers TYPE HEADERS
+        FILE_SET cxx_modules TYPE CXX_MODULES
         FILES
-        io_manager.hpp
+        io_manager.ixx
 
         PRIVATE
         io_manager.cpp

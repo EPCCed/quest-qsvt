@@ -15,7 +15,7 @@
 #include <range/v3/all.hpp>
 #include <type_traits>
 
-import qsp;
+import qsp.tools;
 import utils;
 
 using namespace qsp_tools;

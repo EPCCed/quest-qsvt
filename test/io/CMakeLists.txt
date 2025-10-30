@@ -10,7 +10,7 @@ target_link_libraries(unit_tests_h5_loader PRIVATE
         range-v3::range-v3
         h5pp::h5pp           # or your HDF5 library target(s)
 )
-target_link_libraries(unit_tests_h5_loader PRIVATE h5_reader reader_common)
+target_link_libraries(unit_tests_h5_loader PRIVATE io_manager)
 target_compile_definitions(unit_tests_h5_loader PRIVATE H5_FIXTURE_DIR="${TEST_FIXTURE_DIR}")
 add_dependencies(unit_tests_h5_loader test_fixtures)
 
@@ -35,7 +35,8 @@ target_link_libraries(unit_tests_json_reader PRIVATE
         quest_qsvt::quest_qsvt_options
         Catch2::Catch2WithMain
         glaze::glaze
-        json_reader
+        io_manager
+        utilities
 )
 
 catch_discover_tests(
@@ -61,7 +62,7 @@ target_link_libraries(unit_tests_state_vector_io PRIVATE
         spdlog::spdlog_header_only
         Eigen3::Eigen
         h5pp::h5pp
-        state_vector_io
+        io_manager
 )
 
 catch_discover_tests(

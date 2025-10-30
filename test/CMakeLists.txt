@@ -70,7 +70,7 @@ target_link_libraries(
         PRIVATE
         quest_qsvt::quest_qsvt_warnings
         quest_qsvt::quest_qsvt_options
-        QuEST::QuEST
+        quest
 )
 target_link_libraries(quest_test PRIVATE range-v3::range-v3)
 target_link_libraries(quest_test PRIVATE fmt::fmt-header-only)
