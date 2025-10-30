@@ -7,6 +7,7 @@
 
 #include <quest.h>
 #include <Eigen/Eigen>
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -47,12 +48,16 @@ std::vector<std::pair<double, double>> convert_qsvt_to_gqsvt_angles(
  * @param matrix       Input matrix to transform (block-encoded as needed).
  * @param qsvt_phases  QSPPACK phase angles.
  * @param lambda       Optional λ pre-rotation shift on the first angle.
+ * @param block_encoding_factory Optional factory to override block encoding
+ *        construction (defaults to canonical implementation).
  * @return true on success; false if circuit construction or validation fails.
  */
 bool apply_qsvt(Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,
                 std::vector<double> const& qsvt_phases,
-                double lambda = 0.0);
+                double lambda = 0.0,
+                std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+		                Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
 /**
  * @brief Build a QSVT circuit from a matrix and QSPPACK-style phase list.
@@ -65,12 +70,16 @@ bool apply_qsvt(Qureg& qureg,
  * @param qsvt_phases Vector of QSPPACK phase angles.
  * @param lambda   Optional λ pre-rotation shift on the first angle.
  * @param hermiticity_tolerance Tolerance for Hermitian checks in the build.
+ * @param block_encoding_factory Optional factory to override block encoding
+ *        construction (defaults to canonical implementation).
  * @return Circuit on success, or std::nullopt on failure.
  */
 std::optional<circuit::Circuit> create_qsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<double> const& qsvt_phases,
 		double lambda = 0.0,
-		double hermiticity_tolerance = 1e-12);
+		double hermiticity_tolerance = 1e-12,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
 }  // namespace qsvt_tools

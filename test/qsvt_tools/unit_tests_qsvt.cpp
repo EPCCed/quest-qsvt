@@ -8,6 +8,7 @@
 #include <quest.h>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <complex>
 #include <Eigen/Eigen>
 #include <random>
@@ -150,4 +151,63 @@ TEST_CASE("QSVT Circuit Application", "[unit][qsvt][circuit][apply]") {
 
 	// Clean up
 	destroyQureg(qureg);
+}
+
+TEST_CASE("GQSVT block-encoding factory override",
+          "[unit][qsvt][circuit][factory]") {
+	constexpr int matrix_size = 4;
+	constexpr int num_angles = 3;
+
+	auto hermitian_matrix = random_hermitian_matrix(matrix_size);
+	auto angles = generate_test_angles(num_angles);
+
+	SECTION("Custom factory is invoked for circuit creation") {
+		bool factory_called = false;
+		auto mock_factory =
+				[&factory_called](Eigen::MatrixXcd const& input)
+						-> std::optional<
+								qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>> {
+			factory_called = true;
+			// Delegate to the canonical factory so downstream logic remains valid.
+			return qsvt_tools::block_encoding::create_block_encoding(input);
+		};
+
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				hermitian_matrix, angles, 0.0, 1e-12, mock_factory);
+
+		REQUIRE(factory_called);
+		REQUIRE(circuit_opt.has_value());
+	}
+
+	SECTION("apply_gqsvt forwards custom factory") {
+		bool factory_called = false;
+		auto mock_factory =
+				[&factory_called](Eigen::MatrixXcd const& input)
+						-> std::optional<
+								qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>> {
+			factory_called = true;
+			return qsvt_tools::block_encoding::create_block_encoding(input);
+		};
+
+		auto block_encoding =
+				qsvt_tools::block_encoding::create_block_encoding(hermitian_matrix);
+		REQUIRE(block_encoding.has_value());
+
+		int const data_qubits = static_cast<int>(std::log2(block_encoding->U.rows()));
+		Qureg qureg = createQureg(data_qubits + 2);  // +2 for ancillas
+		initZeroState(qureg);
+
+		bool success = qsvt_tools::apply_gqsvt(
+				qureg, hermitian_matrix, angles, 0.0, 1e-12, mock_factory);
+
+		REQUIRE(success);
+		REQUIRE(factory_called);
+
+		destroyQureg(qureg);
+	}
+
+	SECTION("Default factory remains unchanged") {
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(hermitian_matrix, angles);
+		REQUIRE(circuit_opt.has_value());
+	}
 }

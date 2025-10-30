@@ -152,12 +152,16 @@ class Circuit {
  * @param angles   Vector of (θ, φ) angle pairs in application order.
  * @param lambda   Optional λ phase shift on the first rotation.
  * @param hermiticity_tolerance Tolerance for Hermitian checks in the build.
+ * @param block_encoding_factory Optional factory used to produce the block
+ *        encoding; defaults to the standard `create_block_encoding`.
  * @return Optional Circuit if construction succeeds.
  */
 std::optional<Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda = 0.0,
-		double hermiticity_tolerance = 1e-12);
+		double hermiticity_tolerance = 1e-12,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
 }  // namespace qsvt_tools::circuit

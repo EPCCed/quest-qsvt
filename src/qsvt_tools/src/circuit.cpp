@@ -204,9 +204,14 @@ std::optional<Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda,
-		double hermiticity_tolerance) {
+		double hermiticity_tolerance,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory) {
 	// 1. Create block encoding of the matrix
-	auto block_encoding_opt = block_encoding::create_block_encoding(matrix);
+	auto block_encoding_opt = block_encoding_factory
+	                                  ? block_encoding_factory(matrix)
+	                                  : block_encoding::create_block_encoding(
+	                                            matrix);
 	if (!block_encoding_opt) {
 		spdlog::error("Failed to create block encoding of the input matrix");
 		return std::nullopt;

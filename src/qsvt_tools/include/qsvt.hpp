@@ -11,6 +11,9 @@
 #include "gates.hpp"
 #include "pauli_decomposer.hpp"
 
+#include <functional>
+#include <utility>
+
 /**
  * @file qsvt.hpp
  * @brief Top‑level helpers for building and applying GQSVT circuits.
@@ -31,15 +34,20 @@ namespace qsvt_tools {
  * @param angles   Vector of (θ, φ) angle pairs for GQSP.
  * @param lambda   Optional λ shift applied to the first rotation.
  * @param hermiticity_tolerance Tolerance for Hermitian checks (default 1e‑12).
+ * @param block_encoding_factory Optional factory to override block encoding
+ *        construction (defaults to the canonical implementation).
  * @return Circuit implementing GQSVT, or std::nullopt on failure.
  */
 inline std::optional<circuit::Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda = 0.0,
-		double hermiticity_tolerance = 1e-12) {
+		double hermiticity_tolerance = 1e-12,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
 	return circuit::create_gqsvt_circuit(matrix, angles, lambda,
-	                                     hermiticity_tolerance);
+	                                     hermiticity_tolerance,
+	                                     std::move(block_encoding_factory));
 }
 
 /**
@@ -53,15 +61,20 @@ inline std::optional<circuit::Circuit> create_gqsvt_circuit(
  * @param angles   Vector of (θ, φ) angle pairs.
  * @param lambda   Optional λ pre‑rotation on the first angle.
  * @param hermiticity_tolerance Tolerance for Hermitian checks (default 1e‑12).
+ * @param block_encoding_factory Optional factory to override block encoding
+ *        construction (defaults to the canonical implementation).
  * @return true on success; false if circuit construction fails.
  */
 inline bool apply_gqsvt(Qureg& qureg,
                         Eigen::MatrixXcd const& matrix,
                         std::vector<std::pair<double, double>> const& angles,
                         double lambda = 0.0,
-                        double hermiticity_tolerance = 1e-12) {
+                        double hermiticity_tolerance = 1e-12,
+                        std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+		                        Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
 	auto circuit_opt =
-			create_gqsvt_circuit(matrix, angles, lambda, hermiticity_tolerance);
+			create_gqsvt_circuit(matrix, angles, lambda, hermiticity_tolerance,
+			                     std::move(block_encoding_factory));
 	if (!circuit_opt) {
 		return false;
 	}
