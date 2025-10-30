@@ -27,7 +27,7 @@
 #include <range/v3/view/transform.hpp>
 
 #include <h5pp/h5pp.h>
-#include "loader_common.hpp"
+#include "reader_common.hpp"
 
 namespace utils::reader::hdf5 {
 

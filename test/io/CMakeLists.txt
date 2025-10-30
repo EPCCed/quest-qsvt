@@ -10,7 +10,7 @@ target_link_libraries(unit_tests_h5_loader PRIVATE
         range-v3::range-v3
         h5pp::h5pp           # or your HDF5 library target(s)
 )
-target_link_libraries(unit_tests_h5_loader PRIVATE h5_loader loader_common)
+target_link_libraries(unit_tests_h5_loader PRIVATE h5_reader reader_common)
 target_compile_definitions(unit_tests_h5_loader PRIVATE H5_FIXTURE_DIR="${TEST_FIXTURE_DIR}")
 add_dependencies(unit_tests_h5_loader test_fixtures)
 

@@ -6,7 +6,7 @@
 
 #include <filesystem>
 
-#include "loader_common.hpp"
+#include "reader_common.hpp"
 
 namespace utils::reader {
 auto read_h5_matrix(std::filesystem::path const& fpath)

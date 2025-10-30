@@ -2,7 +2,7 @@
 // Created by Erich Essmann on 15/10/2025.
 //
 // h5_loader.cpp
-#include "h5_loader.hpp"
+#include "h5_reader.hpp"
 #include <algorithm>
 #include <compare>
 #include <ranges>

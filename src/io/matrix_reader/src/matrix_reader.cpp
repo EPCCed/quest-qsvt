@@ -1,5 +1,5 @@
-#include "matrix_loader.hpp"
-#include "h5_loader.hpp"
+#include "matrix_reader.hpp"
+#include "h5_reader.hpp"
 
 namespace utils::reader {
 auto read_h5_matrix(std::filesystem::path const& fpath)

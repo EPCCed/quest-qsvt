@@ -1,74 +1,72 @@
-add_library(loader_common EXCLUDE_FROM_ALL)
-target_link_libraries(loader_common PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(loader_common PRIVATE qsvt_config)
-target_link_libraries(loader_common PRIVATE Eigen3::Eigen)
-target_link_libraries(loader_common PRIVATE fmt::fmt-header-only)
+add_library(reader_common EXCLUDE_FROM_ALL)
+target_link_libraries(reader_common PRIVATE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(reader_common PRIVATE qsvt_config)
+target_link_libraries(reader_common PRIVATE Eigen3::Eigen)
+target_link_libraries(reader_common PRIVATE fmt::fmt-header-only)
 
 target_sources(
-        loader_common
+        reader_common
         PUBLIC
         FILE_SET headers TYPE HEADERS
         BASE_DIRS include
         FILES
-        include/loader_common.hpp
+        include/reader_common.hpp
 
         PRIVATE
-        src/loader_common.cpp
+        src/reader_common.cpp
 )
 
 
-add_library(h5_loader EXCLUDE_FROM_ALL)
-target_link_libraries(h5_loader PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(h5_loader PRIVATE qsvt_config)
-target_link_libraries(h5_loader PRIVATE HDF5::HDF5)
-target_link_libraries(h5_loader PRIVATE h5pp::h5pp)
-target_link_libraries(h5_loader PRIVATE fmt::fmt-header-only)
-target_link_libraries(h5_loader PRIVATE spdlog::spdlog_header_only)
-target_link_libraries(h5_loader PRIVATE Eigen3::Eigen)
-target_link_libraries(h5_loader PRIVATE range-v3::range-v3)
-target_link_libraries(h5_loader PRIVATE loader_common)
+add_library(h5_reader EXCLUDE_FROM_ALL)
+target_link_libraries(h5_reader PRIVATE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(h5_reader PRIVATE qsvt_config)
+target_link_libraries(h5_reader PRIVATE HDF5::HDF5)
+target_link_libraries(h5_reader PRIVATE h5pp::h5pp)
+target_link_libraries(h5_reader PRIVATE fmt::fmt-header-only)
+target_link_libraries(h5_reader PRIVATE spdlog::spdlog_header_only)
+target_link_libraries(h5_reader PRIVATE Eigen3::Eigen)
+target_link_libraries(h5_reader PRIVATE range-v3::range-v3)
+target_link_libraries(h5_reader PRIVATE reader_common)
 
-target_sources(h5_loader
+target_sources(h5_reader
         PRIVATE
-        src/h5_loader.cpp
+        src/h5_reader.cpp
         PUBLIC
         FILE_SET headers TYPE HEADERS
         BASE_DIRS include
         FILES
-        include/h5_loader.hpp
+        include/h5_reader.hpp
 )
 
 
 # Matrix loader library
-add_library(matrix_loader)
+add_library(matrix_reader)
 
-add_library(quest_qsvt::matrix_loader ALIAS matrix_loader)
-target_link_libraries(matrix_loader PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(matrix_loader PUBLIC Eigen3::Eigen)
-target_link_libraries(matrix_loader PRIVATE qsvt_config)
-target_link_libraries(matrix_loader PRIVATE fmt::fmt-header-only)
-target_link_libraries(matrix_loader PRIVATE spdlog::spdlog_header_only)
-target_link_libraries(matrix_loader PRIVATE range-v3::range-v3)
-target_link_libraries(matrix_loader PUBLIC loader_common)
-target_link_libraries(matrix_loader PRIVATE h5_loader)
-target_link_libraries(matrix_loader PRIVATE h5pp::h5pp)
+add_library(quest_qsvt::matrix_reader ALIAS matrix_reader)
+target_link_libraries(matrix_reader PRIVATE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(matrix_reader PUBLIC Eigen3::Eigen)
+target_link_libraries(matrix_reader PRIVATE qsvt_config)
+target_link_libraries(matrix_reader PRIVATE fmt::fmt-header-only)
+target_link_libraries(matrix_reader PRIVATE spdlog::spdlog_header_only)
+target_link_libraries(matrix_reader PRIVATE range-v3::range-v3)
+target_link_libraries(matrix_reader PUBLIC reader_common)
+target_link_libraries(matrix_reader PRIVATE h5_reader)
+target_link_libraries(matrix_reader PRIVATE h5pp::h5pp)
 
 
-target_sources(matrix_loader
+target_sources(matrix_reader
         PUBLIC
         FILE_SET headers TYPE HEADERS
         BASE_DIRS include
         FILES
-        include/matrix_loader.hpp
-)
+        include/matrix_reader.hpp
 
-target_sources(matrix_loader
         PRIVATE
-        src/matrix_loader.cpp
+        src/matrix_reader.cpp
 )
 
 if (OpenMP_FOUND)
-    target_link_libraries(matrix_loader PUBLIC OpenMP::OpenMP_CXX)
+    target_link_libraries(matrix_reader PUBLIC OpenMP::OpenMP_CXX)
 elseif (MPI_FOUND)
-    target_link_libraries(matrix_loader PUBLIC MPI::MPI_CXX)
+    target_link_libraries(matrix_reader PUBLIC MPI::MPI_CXX)
 endif ()

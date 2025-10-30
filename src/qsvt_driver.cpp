@@ -1,12 +1,11 @@
-#include "qsvt_driver.hpp"
+#include "config/eigen.hpp"
 
+#include "qsvt_driver.hpp"
+#include "io_manager.hpp"
 #include "compatibility.hpp"
-#include "json_reader.hpp"
-#include "matrix_loader.hpp"
 #include "polynomial.hpp"
 #include "qsp_solver.hpp"
 #include "qsvt.hpp"
-#include "state_vector_io.hpp"
 
 #include <quest.h>
 

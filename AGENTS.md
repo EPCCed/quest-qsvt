@@ -82,7 +82,6 @@ The codebase is organized into several key components:
 - glaze: JSON reflection/serialization for angles and polynomial payloads
 - h5pp: High-level HDF5 convenience API built on HDF5
 - range-v3: Lazy range algorithms used across loaders and solvers
-- cnpy: NumPy `.npz` reader for dense/sparse matrices
 
 **Resolved via vcpkg/system packages (see `vcpkg.json`):**
 - Boost interval + multiprecision: interval arithmetic and high-precision support
@@ -90,7 +89,6 @@ The codebase is organized into several key components:
 - fmt ≥12: Type-safe formatting
 - spdlog ≥1.15: Logging
 - HDF5 ≥1.14.6: Low-level storage for `.h5` ingestion
-- zlib ≥1.3.1: Compression backend for NPZ archives
 - QuEST: Quantum simulator runtime (add to toolchain or provided by package manager)
 - matio ≥1.5.28: Legacy MATLAB `.mat` loader (optional, kept for backwards compatibility)
 
@@ -128,7 +126,7 @@ Guidelines for agents:
 
 ## Development Workflow
 
-1. Matrix Input: Ingest matrices via `utils::loader::read_h5_matrix()` or `read_npz_matrix()` (returns a `MatrixFormat` variant for dense/sparse Eigen types). Legacy MATLAB loading remains available through `utils::load_matlab_data()` when required.
+1. Matrix Input: Ingest matrices via `utils::loader::read_h5_matrix()`. Legacy MATLAB loading remains available through `utils::load_matlab_data()` when required.
 2. Block Encoding: Matrices are padded to powers of two and block‑encoded.
 3. Hermitianisation: Non‑Hermitian inputs are dilated to Hermitian form.
 4. Circuit Generation: Build GQSVT sequences with parameterised rotations.
@@ -143,7 +141,6 @@ Key integration points:
 
 **Matrices**
 - **HDF5 (`.h5`)**: `/matrix` group with `shape`, `dtype`, and optional `format` attributes. Dense payloads live in `/matrix/dense`; sparse matrices follow SciPy CSR/CSC datasets (`data`, `indices`, `indptr`, `shape`, optional `index_base`).
-- **NumPy archives (`.npz`)**: Accepts dense tensors (`dense.npy` by convention) or sparse SciPy exports with the same dataset names as above. Optional `dtype` entry guides type promotion.
 - Load with `utils::loader::read_h5_matrix(path)` or `read_npz_matrix(path)`, which return a `MatrixFormat` variant over dense/sparse Eigen types.
 - Legacy MATLAB `.mat` files may still be processed with `utils::load_matlab_data()` when maintaining backwards compatibility.
 

@@ -13,8 +13,8 @@
 #include <type_traits>
 #include <vector>
 
-#include "h5_loader.hpp"
-#include "loader_common.hpp"
+#include "h5_reader.hpp"
+#include "reader_common.hpp"
 
 using namespace utils::reader;
 using utils::reader::hdf5::read_h5_matrix;

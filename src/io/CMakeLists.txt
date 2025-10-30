@@ -20,8 +20,8 @@ target_link_libraries(io_manager PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(io_manager PRIVATE qsvt_config)
 target_link_libraries(io_manager PUBLIC
         json_reader
-        loader_common
-        matrix_loader
+        reader_common
+        matrix_reader
         state_vector_io
 )
 

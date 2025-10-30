@@ -30,7 +30,7 @@ The project is organized into several components:
   - Remez algorithm implementation for polynomial approximation
   - QSP phase parameter optimization
 - **io/**: Matrix ingestion utilities
-  - `matrix_reader/`: Unified loaders for HDF5 `.h5` and NumPy `.npz`
+  - `matrix_reader/`: Matrix loaders for HDF5 `.h5`
   - Dense and sparse (CSR/CSC) pathways with dtype/shape validation via h5pp, cnpy, and range-v3
 - **utils**: Supporting utilities
   - Matrix operations and transformations
@@ -56,7 +56,6 @@ The project is organized into several components:
 - **glaze**: JSON serialization and reflection for angle/polynomial payloads
 - **h5pp**: High-level HDF5 convenience API
 - **range-v3**: Lazy range algorithms and views
-- **cnpy**: NumPy `.npz` archive reader
 
 **Resolved via vcpkg/system packages**
 - **Boost (interval, multiprecision)**: Robust numeric intervals and high-precision arithmetic
@@ -163,11 +162,6 @@ finalizeQuESTEnv();
 - Dense matrices live in `/matrix/dense` (row-major dataset)
 - Sparse matrices follow SciPy CSR/CSC layout via `/matrix/data`, `/matrix/indices`, `/matrix/indptr`
 - Optional attribute `index_base=1` toggles one-based sparse indices (auto-adjusted on load)
-
-**NumPy archives (`.npz`)**
-- Dense case: archive member containing the matrix buffer (`dense.npy` by convention)
-- Sparse case: SciPy-compatible members `data`, `indices`, `indptr`, `shape` plus optional `dtype`
-- Automatically detects CSR vs CSC from metadata or pointer lengths
 
 **Angles and polynomial data (`.json`)**
 - Structured JSON payloads parsed via glaze (schema: arrays of `[theta, phi]` pairs and coefficient lists)
