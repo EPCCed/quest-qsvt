@@ -2,6 +2,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -10,30 +11,28 @@
 #include <vector>
 #include <variant>
 
+#include <fmt/format.h>
 #include <glaze/glaze.hpp>
 
 #include "json_reader.hpp"
 
 namespace {
 
-auto make_temp_path(std::string_view prefix) -> std::filesystem::path {
-	auto base = std::filesystem::temp_directory_path();
-	auto pattern = std::string(prefix);
-
-	pattern += "quest-qsvt-json";
-	return base / pattern;
-}
-
-class TempFile {
+class TempPath {
   public:
-	explicit TempFile(std::string_view prefix) : path{make_temp_path(prefix)} {}
+	explicit TempPath(std::string_view prefix) {
+		auto const stamp =
+				std::chrono::steady_clock::now().time_since_epoch().count();
+		path = std::filesystem::temp_directory_path() /
+					 fmt::format("quest-qsvt-json-{}-{}.json", prefix, stamp);
+	}
 
-	TempFile(TempFile const&) = delete;
-	TempFile& operator=(TempFile const&) = delete;
-	TempFile(TempFile&&) = delete;
-	TempFile& operator=(TempFile&&) = delete;
+	TempPath(TempPath const&) = delete;
+	auto operator=(TempPath const&) -> TempPath& = delete;
+	TempPath(TempPath&&) = delete;
+	auto operator=(TempPath&&) -> TempPath& = delete;
 
-	~TempFile() {
+	~TempPath() {
 		std::error_code ec;
 		std::filesystem::remove(path, ec);
 	}
@@ -42,7 +41,7 @@ class TempFile {
 };
 
 template <typename T>
-auto write_sample_to_disk(T const& sample, TempFile& tmp) -> glz::error_ctx {
+auto write_sample_to_disk(T const& sample, TempPath& tmp) -> glz::error_ctx {
 	return glz::write_file_json(sample, tmp.path.string(), std::string{});
 }
 
@@ -50,7 +49,7 @@ auto write_sample_to_disk(T const& sample, TempFile& tmp) -> glz::error_ctx {
 
 TEST_CASE("read_json_input parses QSP phase angles", "[io][json_reader]") {
 	utils::reader::json::QSPPhaseAngles const sample{{0.125, -0.5, 1.25}};
-	TempFile tmp{"qsp"};
+	TempPath tmp{"qsp"};
 	auto const write_result = write_sample_to_disk(sample, tmp);
 	REQUIRE_FALSE(write_result);
 
@@ -65,7 +64,7 @@ TEST_CASE("read_json_input parses QSP phase angles", "[io][json_reader]") {
 
 TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
 	utils::reader::json::GQSPPhaseAngles const sample{{0.1, 0.2}, {0.3, 0.4}, 0.75};
-	TempFile tmp{"gqsp"};
+	TempPath tmp{"gqsp"};
 	auto const write_result = write_sample_to_disk(sample, tmp);
 	REQUIRE_FALSE(write_result);
 
@@ -87,7 +86,7 @@ TEST_CASE("read_json_input parses polynomials", "[io][json_reader]") {
 	    .parameters = {2.0, 3.0},
 	    .minimum_order = -1,
 	};
-	TempFile tmp{"poly"};
+	TempPath tmp{"poly"};
 	auto const write_result = write_sample_to_disk(sample, tmp);
 	REQUIRE_FALSE(write_result);
 
@@ -101,7 +100,7 @@ TEST_CASE("read_json_input parses polynomials", "[io][json_reader]") {
 }
 
 TEST_CASE("read_json_input surfaces parsing errors", "[io][json_reader]") {
-	TempFile tmp{"invalid"};
+	TempPath tmp{"invalid"};
 	{
 		std::ofstream out(tmp.path);
 		out << "{not valid json]";

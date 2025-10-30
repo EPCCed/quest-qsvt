@@ -31,6 +31,7 @@ target_link_libraries(quest_test_runner PUBLIC Catch2::Catch2)
 add_subdirectory(utils)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
+add_subdirectory(driver)
 option(quest_qsvt_ENABLE_IO_TESTS "Enable the file reading unit tests" OFF)
 
 if (quest_qsvt_ENABLE_IO_TESTS)

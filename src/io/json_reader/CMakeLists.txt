@@ -8,7 +8,7 @@ target_link_libraries(json_reader PRIVATE qsvt_config)
 target_link_libraries(json_reader PRIVATE fmt::fmt-header-only)
 target_link_libraries(json_reader PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(json_reader PRIVATE range-v3::range-v3)
-target_link_libraries(json_reader PRIVATE glaze::glaze)
+target_link_libraries(json_reader PUBLIC glaze::glaze)
 
 
 target_sources(json_reader

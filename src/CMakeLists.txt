@@ -8,6 +8,33 @@ add_subdirectory(qsvt_tools)
 # Find CLI11 package
 find_package(CLI11 CONFIG REQUIRED)
 
+add_library(qsvt_driver)
+add_library(quest_qsvt::qsvt_driver ALIAS qsvt_driver)
+target_sources(
+		qsvt_driver
+		PRIVATE
+		qsvt_driver.cpp
+		PUBLIC
+		FILE_SET headers TYPE HEADERS
+		FILES
+		qsvt_driver.hpp
+)
+target_link_libraries(qsvt_driver PRIVATE quest_qsvt::quest_qsvt_options quest_qsvt::quest_qsvt_warnings)
+target_link_libraries(qsvt_driver PUBLIC Eigen3::Eigen)
+target_link_libraries(qsvt_driver PUBLIC fmt::fmt-header-only)
+target_link_libraries(qsvt_driver PUBLIC spdlog::spdlog_header_only)
+target_link_libraries(qsvt_driver PUBLIC range-v3::range-v3)
+target_link_libraries(qsvt_driver PUBLIC qsvt_config)
+target_link_libraries(qsvt_driver PUBLIC glaze::glaze)
+target_link_libraries(qsvt_driver PUBLIC
+		qsp_tools
+		qsvt_tools
+		utilities
+		convert
+		io_manager
+)
+target_link_libraries(qsvt_driver PUBLIC QuEST::QuEST)
+
 add_executable(qsvt_bin)
 target_sources(
 		qsvt_bin
@@ -17,21 +44,9 @@ target_sources(
 
 target_link_libraries(qsvt_bin PRIVATE quest_qsvt::quest_qsvt_options quest_qsvt::quest_qsvt_warnings)
 target_link_libraries(qsvt_bin PRIVATE
-		qsp_tools
-		qsvt_tools
-		qsvt_config
-		utilities
-		convert
-		matrix_loader
-		json_reader
+		qsvt_driver
 )
-target_link_libraries(qsvt_bin PRIVATE fmt::fmt-header-only)
-target_link_libraries(qsvt_bin PRIVATE spdlog::spdlog_header_only)
-target_link_libraries(qsvt_bin PRIVATE Eigen3::Eigen)
-target_link_libraries(qsvt_bin PRIVATE QuEST::QuEST)
 target_link_libraries(qsvt_bin PRIVATE CLI11::CLI11)
-target_link_libraries(qsvt_bin PRIVATE range-v3::range-v3)
-target_link_libraries(qsvt_bin PRIVATE glaze::glaze)
 
 if (OpenMP_FOUND)
 	target_link_libraries(qsvt_bin PRIVATE OpenMP::OpenMP_CXX)

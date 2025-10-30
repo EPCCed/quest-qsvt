@@ -1,0 +1,25 @@
+add_library(state_vector_io)
+add_library(quest_qsvt::state_vector_io ALIAS state_vector_io)
+
+target_sources(
+        state_vector_io
+        PUBLIC
+        FILE_SET headers TYPE HEADERS
+        BASE_DIRS include
+        FILES
+        include/state_vector_io.hpp
+)
+
+target_sources(
+        state_vector_io
+        PRIVATE
+        src/state_vector_io.cpp
+)
+
+target_link_libraries(state_vector_io PRIVATE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(state_vector_io PRIVATE qsvt_config)
+target_link_libraries(state_vector_io PRIVATE fmt::fmt-header-only)
+target_link_libraries(state_vector_io PRIVATE spdlog::spdlog_header_only)
+target_link_libraries(state_vector_io PRIVATE h5pp::h5pp)
+target_link_libraries(state_vector_io PUBLIC Eigen3::Eigen)
+

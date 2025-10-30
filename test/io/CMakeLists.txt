@@ -51,3 +51,29 @@ catch_discover_tests(
         OUTPUT_SUFFIX
         .xml
 )
+
+add_executable(unit_tests_state_vector_io unit_tests_state_vector_io.cpp)
+target_link_libraries(unit_tests_state_vector_io PRIVATE
+        quest_qsvt::quest_qsvt_warnings
+        quest_qsvt::quest_qsvt_options
+        Catch2::Catch2WithMain
+        fmt::fmt-header-only
+        spdlog::spdlog_header_only
+        Eigen3::Eigen
+        h5pp::h5pp
+        state_vector_io
+)
+
+catch_discover_tests(
+        unit_tests_state_vector_io
+        TEST_PREFIX
+        "unittests.state_vector_io."
+        REPORTER
+        XML
+        OUTPUT_DIR
+        .
+        OUTPUT_PREFIX
+        "unittests.state_vector_io."
+        OUTPUT_SUFFIX
+        .xml
+)

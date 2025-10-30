@@ -17,10 +17,10 @@ cmake --preset=unix-gcc-debug       # Linux with GCC
 cmake --preset=windows-debug        # Windows with MSVC
 
 # Build
-cmake --build out/build/unix-clang-debug
+cmake --build out/build/clion-gcc-debug
 
 # Run tests
-ctest --preset=test-unix-clang-debug
+ctest --preset=test-clion-gcc-debug
 
 # Build documentation (Doxygen)
 cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
@@ -33,8 +33,8 @@ cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
 ```
 
 Available configure presets:
-- Debug: `unix-clang-debug`, `unix-gcc-debug`, `windows-debug`
-- Release: `unix-clang-release`, `unix-gcc-release`, `windows-release`
+- Debug: `clion-gcc-debug, unix-clang-debug`, `unix-gcc-debug`, `windows-debug`
+- Release: `clion-gcc-release, unix-clang-release`, `unix-gcc-release`, `windows-release`
 
 Notes:
 - vcpkg is required; ensure `VCPKG_ROOT` is set for configure.

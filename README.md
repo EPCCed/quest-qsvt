@@ -100,14 +100,25 @@ The main binary is `qsvt_bin` under your build preset directory.
   --matrix datasets/hubbard.h5 \
   --angles configs/angles.json \
   --polynomial configs/polynomial.json \
+  --init-state plus \
   --verbose
 
 # NPZ matrices are also supported
-./out/build/unix-clang-debug/src/qsvt_bin --matrix datasets/laplacian.npz --angles configs/angles.json --polynomial configs/poly.json
+./out/build/unix-clang-debug/src/qsvt_bin --matrix datasets/laplacian.npz --angles configs/angles.json --polynomial configs/poly.json --init-state random
 
-# Quiet mode (errors only)
-./out/build/unix-clang-debug/src/qsvt_bin --matrix datasets/hubbard.h5 --angles configs/angles.json --polynomial configs/poly.json --quiet
+# Load an explicit state vector and capture the result
+./out/build/unix-clang-debug/src/qsvt_bin \
+  --matrix datasets/hubbard.h5 \
+  --angles configs/angles.json \
+  --polynomial configs/polynomial.json \
+  --state-file snapshots/input_state.h5 \
+  --state-output snapshots/final_state.h5
+
+# Quiet mode (errors only); preset states still apply
+./out/build/unix-clang-debug/src/qsvt_bin --matrix datasets/hubbard.h5 --angles configs/angles.json --polynomial configs/polynomial.json --init-state zero --quiet
 ```
+
+`--state-file` reads a normalised HDF5 dataset at `/state/vector` (matching the qubit count) to seed the simulation. Alternatively, `--init-state` prepares the register using built-in presets (`zero`, `plus`, `random`). When `--state-output` is supplied the final amplitudes are written back to the same HDF5 layout for post-processing.
 
 ### C++ API
 
