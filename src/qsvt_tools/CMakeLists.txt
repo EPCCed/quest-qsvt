@@ -12,43 +12,46 @@ target_link_libraries(qsvt_tools PRIVATE QuEST::QuEST)
 target_link_libraries(qsvt_tools PUBLIC qsvt_config)
 target_link_libraries(qsvt_tools PUBLIC convert)
 
-
-target_sources(qsvt_tools
-		PUBLIC
-		FILE_SET headers TYPE HEADERS
-		BASE_DIRS include
-		FILES
-		include/qsvt.hpp
-		include/base.hpp
-		include/circuit.hpp
-		include/compatibility.hpp
-		include/encoding/block_encoding.hpp
-		include/encoding/hermitianisation.hpp
-		include/sampling/channel.hpp
-		include/sampling/ensemble.hpp
-		include/sampling/stochastic.hpp
-		include/gates.hpp
-		include/pauli_decomposer.hpp
+target_sources(
+	qsvt_tools
+	PUBLIC FILE_SET
+				 headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/qsvt.hpp
+				 include/base.hpp
+				 include/circuit.hpp
+				 include/compatibility.hpp
+				 include/encoding/block_encoding.hpp
+				 include/encoding/hermitianisation.hpp
+				 include/sampling/channel.hpp
+				 include/sampling/ensemble.hpp
+				 include/sampling/stochastic.hpp
+				 include/gates.hpp
+				 include/pauli_decomposer.hpp
 )
 
-target_sources(qsvt_tools
-		PRIVATE
-		src/base.cpp
-		src/circuit.cpp
-		src/compatibility.cpp
-		src/gates.cpp
-		src/pauli_decomposer.cpp
+target_sources(
+	qsvt_tools
+	PRIVATE src/base.cpp
+					src/circuit.cpp
+					src/compatibility.cpp
+					src/gates.cpp
+					src/pauli_decomposer.cpp
 )
 
-if (OpenMP_FOUND)
+if(OpenMP_FOUND)
 	target_link_libraries(qsvt_tools PRIVATE OpenMP::OpenMP_CXX)
-elseif (MPI_FOUND)
+elseif(MPI_FOUND)
 	target_link_libraries(qsvt_tools PRIVATE MPI::MPI_CXX)
-endif ()
+endif()
 
-if (BLAS_FOUND)
+if(BLAS_FOUND)
 	target_link_libraries(qsvt_tools PUBLIC BLAS::BLAS)
-endif ()
-if (LAPACK_FOUND)
+endif()
+if(LAPACK_FOUND)
 	target_link_libraries(qsvt_tools PUBLIC LAPACK::LAPACK)
-endif ()
+endif()

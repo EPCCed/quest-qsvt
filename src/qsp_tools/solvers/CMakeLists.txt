@@ -12,21 +12,21 @@ target_link_libraries(qsp_solver PUBLIC qsp_utils)
 target_link_libraries(qsp_solver PUBLIC utilities)
 target_link_libraries(qsp_solver PUBLIC qsvt_config)
 
-
-target_sources(qsp_solver
-		PUBLIC
-		FILE_SET headers TYPE HEADERS
-		BASE_DIRS include
-		FILES
-		include/qsp_solver.hpp
+target_sources(
+	qsp_solver
+	PUBLIC FILE_SET
+				 headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/qsp_solver.hpp
 )
-target_sources(qsp_solver
-		PRIVATE
-		src/qsp_solver.cpp
-)
+target_sources(qsp_solver PRIVATE src/qsp_solver.cpp)
 
-if (OpenMP_FOUND)
+if(OpenMP_FOUND)
 	target_link_libraries(qsp_solver PRIVATE OpenMP::OpenMP_CXX)
-elseif (MPI_FOUND)
+elseif(MPI_FOUND)
 	target_link_libraries(qsp_solver PRIVATE MPI::MPI_CXX)
-endif ()
+endif()

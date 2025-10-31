@@ -14,27 +14,27 @@ target_link_libraries(qsp_tools PUBLIC qsp_solver)
 target_link_libraries(qsp_tools PUBLIC utilities)
 target_link_libraries(qsp_tools PUBLIC qsvt_config)
 
-target_sources(qsp_tools
-		PUBLIC
-		FILE_SET headers TYPE HEADERS
-		FILES
-		qsp.hpp
+target_sources(
+	qsp_tools
+	PUBLIC FILE_SET
+				 headers
+				 TYPE
+				 HEADERS
+				 FILES
+				 qsp.hpp
 )
 
-target_sources(qsp_tools
-		PRIVATE
-		qsp.cpp
-)
+target_sources(qsp_tools PRIVATE qsp.cpp)
 
-if (OpenMP_FOUND)
+if(OpenMP_FOUND)
 	target_link_libraries(qsp_tools PUBLIC OpenMP::OpenMP_CXX)
-elseif (MPI_FOUND)
+elseif(MPI_FOUND)
 	target_link_libraries(qsp_tools PUBLIC MPI::MPI_CXX)
-endif ()
+endif()
 
-if (BLAS_FOUND)
+if(BLAS_FOUND)
 	target_link_libraries(qsp_tools PUBLIC BLAS::BLAS)
-endif ()
-if (LAPACK_FOUND)
+endif()
+if(LAPACK_FOUND)
 	target_link_libraries(qsp_tools PUBLIC LAPACK::LAPACK)
-endif ()
+endif()

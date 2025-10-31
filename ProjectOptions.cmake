@@ -69,13 +69,13 @@ macro(quest_qsvt_setup_options)
         option(
                 quest_qsvt_ENABLE_SANITIZER_ADDRESS
                 "Enable address sanitizer"
-                ${SUPPORTS_ASAN}
+                OFF #${SUPPORTS_ASAN}
         )
         option(quest_qsvt_ENABLE_SANITIZER_LEAK "Enable leak sanitizer" OFF)
         option(
                 quest_qsvt_ENABLE_SANITIZER_UNDEFINED
                 "Enable undefined sanitizer"
-                ${SUPPORTS_UBSAN}
+                OFF #${SUPPORTS_UBSAN}
         )
         option(quest_qsvt_ENABLE_SANITIZER_THREAD "Enable thread sanitizer" OFF)
         option(quest_qsvt_ENABLE_SANITIZER_MEMORY "Enable memory sanitizer" OFF)

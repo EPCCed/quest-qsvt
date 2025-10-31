@@ -8,22 +8,26 @@ target_link_libraries(utilities INTERFACE qsvt_config)
 target_link_libraries(utilities INTERFACE fmt::fmt-header-only)
 target_include_directories(utilities INTERFACE ${POCKETFFT_INCLUDE_DIRS})
 
-target_sources(utilities
-		INTERFACE
-		FILE_SET headers TYPE HEADERS
-		BASE_DIRS include
-		FILES include/formatter.hpp
-		include/matrices.hpp
-		include/utilities.hpp
-		include/dct.hpp
+target_sources(
+	utilities
+	INTERFACE FILE_SET
+						headers
+						TYPE
+						HEADERS
+						BASE_DIRS
+						include
+						FILES
+						include/formatter.hpp
+						include/matrices.hpp
+						include/utilities.hpp
+						include/dct.hpp
 )
 
-if (OpenMP_FOUND)
+if(OpenMP_FOUND)
 	target_link_libraries(utilities INTERFACE OpenMP::OpenMP_CXX)
-elseif (MPI_FOUND)
+elseif(MPI_FOUND)
 	target_link_libraries(utilities INTERFACE MPI::MPI_CXX)
-endif ()
-
+endif()
 
 add_library(convert)
 
@@ -34,14 +38,16 @@ target_link_libraries(convert PRIVATE QuEST::QuEST)
 target_link_libraries(convert PUBLIC range-v3::range-v3)
 target_link_libraries(convert PUBLIC qsvt_config)
 
-target_sources(convert
-		PUBLIC
-		FILE_SET headers TYPE HEADERS
-		BASE_DIRS include
-		FILES include/conversion.hpp
+target_sources(
+	convert
+	PUBLIC FILE_SET
+				 headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/conversion.hpp
 )
 
-target_sources(convert
-		PRIVATE
-		src/conversion.cpp
-)
+target_sources(convert PRIVATE src/conversion.cpp)

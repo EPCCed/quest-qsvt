@@ -1,12 +1,9 @@
 # Enable doxygen doc builds of source
 function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# If not specified, use the top readme file as the first page
-	if (
-	(NOT DOXYGEN_USE_MDFILE_AS_MAINPAGE)
-			AND EXISTS "${PROJECT_SOURCE_DIR}/README.md"
-	)
+	if((NOT DOXYGEN_USE_MDFILE_AS_MAINPAGE) AND EXISTS "${PROJECT_SOURCE_DIR}/README.md")
 		set(DOXYGEN_USE_MDFILE_AS_MAINPAGE "${PROJECT_SOURCE_DIR}/README.md")
-	endif ()
+	endif()
 
 	# set better defaults for doxygen
 	set(DOXYGEN_QUIET YES)
@@ -19,7 +16,7 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_DOT_TRANSPARENT YES)
 
 	# If not specified, exclude the vcpkg files and the files CMake downloads under _deps (like project_options)
-	if (NOT DOXYGEN_EXCLUDE_PATTERNS)
+	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
 		set(DOXYGEN_EXCLUDE_PATTERNS
 				"${CMAKE_CURRENT_BINARY_DIR}/vcpkg_installed/*"
 				"${CMAKE_CURRENT_BINARY_DIR}/_deps/*"
@@ -27,55 +24,40 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 				"${PROJECT_SOURCE_DIR}/extern/*"
 				"${PROJECT_SOURCE_DIR}/test/*"
 		)
-	endif ()
+	endif()
 
-	if ("${DOXYGEN_THEME}" STREQUAL "")
+	if("${DOXYGEN_THEME}" STREQUAL "")
 		set(DOXYGEN_THEME "awesome-sidebar")
-	endif ()
+	endif()
 
-	if (
-			"${DOXYGEN_THEME}" STREQUAL "awesome"
-			OR "${DOXYGEN_THEME}" STREQUAL "awesome-sidebar"
-	)
-		# use a modern doxygen theme
-		# https://github.com/jothepro/doxygen-awesome-css v1.6.1
+	if("${DOXYGEN_THEME}" STREQUAL "awesome" OR "${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
+		# use a modern doxygen theme https://github.com/jothepro/doxygen-awesome-css v1.6.1
 		include(FetchContent)
 		FetchContent_Declare(
-				doxygen-awesome-css
-				URL https://github.com/jothepro/doxygen-awesome-css/archive/refs/heads/main.zip
+			doxygen-awesome-css URL https://github.com/jothepro/doxygen-awesome-css/archive/refs/heads/main.zip
 		)
 		FetchContent_MakeAvailable(doxygen-awesome-css)
 
-		# Save the location the files were cloned into
-		# This allows us to get the path to doxygen-awesome.css
+		# Save the location the files were cloned into This allows us to get the path to doxygen-awesome.css
 		FetchContent_GetProperties(doxygen-awesome-css SOURCE_DIR AWESOME_CSS_DIR)
 
-		if (
-				"${DOXYGEN_THEME}" STREQUAL "awesome"
-				OR "${DOXYGEN_THEME}" STREQUAL "awesome-sidebar"
-		)
-			set(DOXYGEN_HTML_EXTRA_STYLESHEET
-					"${AWESOME_CSS_DIR}/doxygen-awesome.css"
+		if("${DOXYGEN_THEME}" STREQUAL "awesome" OR "${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
+			set(DOXYGEN_HTML_EXTRA_STYLESHEET "${AWESOME_CSS_DIR}/doxygen-awesome.css")
+		endif()
+		if("${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
+			set(DOXYGEN_HTML_EXTRA_STYLESHEET ${DOXYGEN_HTML_EXTRA_STYLESHEET}
+																				"${AWESOME_CSS_DIR}/doxygen-awesome-sidebar-only.css"
 			)
-		endif ()
-		if ("${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
-			set(DOXYGEN_HTML_EXTRA_STYLESHEET
-					${DOXYGEN_HTML_EXTRA_STYLESHEET}
-					"${AWESOME_CSS_DIR}/doxygen-awesome-sidebar-only.css"
-			)
-		endif ()
-	else ()
+		endif()
+	else()
 		# use the original doxygen theme
-	endif ()
+	endif()
 
 	# find doxygen and dot if available
 	find_package(Doxygen REQUIRED OPTIONAL_COMPONENTS dot)
 
 	# add doxygen-docs target
-	message(
-			STATUS
-			"Adding `doxygen-docs` target that builds the documentation."
-	)
+	message(STATUS "Adding `doxygen-docs` target that builds the documentation.")
 
 	set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/docs")
 	set(DOXYGEN_BUILTIN_STL_SUPPORT YES)
@@ -96,12 +78,8 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 
 	set(DOXYGEN_ALIASES "complexity=\\xrefitem complexity \\\"Complexity\\\" \\\"Complexity\\\"")
 
-
 	doxygen_add_docs(
-			quest-qsvt-docs
-			ALL
-			${PROJECT_SOURCE_DIR}
-			COMMENT
-			"Generating documentation - entry file: ${CMAKE_CURRENT_BINARY_DIR}/html/index.html"
+		quest-qsvt-docs ALL ${PROJECT_SOURCE_DIR}
+		COMMENT "Generating documentation - entry file: ${CMAKE_CURRENT_BINARY_DIR}/html/index.html"
 	)
 endfunction()

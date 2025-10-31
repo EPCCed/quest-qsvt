@@ -3,25 +3,25 @@
 # https://github.com/lefticus/cppbestpractices/blob/master/02-Use_the_Tools_Available.md
 
 function(
-		quest_qsvt_set_project_warnings
-		project_name
-		WARNINGS_AS_ERRORS
-		MSVC_WARNINGS
-		CLANG_WARNINGS
-		GCC_WARNINGS
-		CUDA_WARNINGS
+	quest_qsvt_set_project_warnings
+	project_name
+	WARNINGS_AS_ERRORS
+	MSVC_WARNINGS
+	CLANG_WARNINGS
+	GCC_WARNINGS
+	CUDA_WARNINGS
 )
-	if ("${MSVC_WARNINGS}" STREQUAL "")
+	if("${MSVC_WARNINGS}" STREQUAL "")
 		set(MSVC_WARNINGS
 				/W4 # Baseline reasonable warnings
 				/w14242 # 'identifier': conversion from 'type1' to 'type2', possible loss of data
 				/w14254 # 'operator': conversion from 'type1:field_bits' to 'type2:field_bits', possible loss of data
 				/w14263 # 'function': member function does not override any base class virtual member function
-				/w14265 # 'classname': class has virtual functions, but destructor is not virtual instances of this class may not
-				# be destructed correctly
+				/w14265 # 'classname': class has virtual functions, but destructor is not virtual instances of this class may
+								# not be destructed correctly
 				/w14287 # 'operator': unsigned/negative constant mismatch
 				/we4289 # nonstandard extension used: 'variable': loop control variable declared in the for-loop is used outside
-				# the for-loop scope
+								# the for-loop scope
 				/w14296 # 'operator': expression is always 'boolean_value'
 				/w14311 # 'variable': pointer truncation from 'type1' to 'type2'
 				/w14545 # expression before comma evaluates to a function which is missing an argument list
@@ -37,9 +37,9 @@ function(
 				/w14928 # illegal copy-initialization; more than one user-defined conversion has been implicitly applied
 				/permissive- # standards conformance mode for MSVC compiler.
 		)
-	endif ()
+	endif()
 
-	if ("${CLANG_WARNINGS}" STREQUAL "")
+	if("${CLANG_WARNINGS}" STREQUAL "")
 		set(CLANG_WARNINGS
 				-Wall
 				-Wextra # reasonable and standard
@@ -58,9 +58,9 @@ function(
 				-Wformat=2 # warn on security issues around functions that format output (ie printf)
 				-Wimplicit-fallthrough # warn on statements that fallthrough without an explicit annotation
 		)
-	endif ()
+	endif()
 
-	if ("${GCC_WARNINGS}" STREQUAL "")
+	if("${GCC_WARNINGS}" STREQUAL "")
 		set(GCC_WARNINGS
 				${CLANG_WARNINGS}
 				-Wmisleading-indentation # warn if indentation implies blocks where blocks do not exist
@@ -70,9 +70,9 @@ function(
 				-Wuseless-cast # warn if you perform a cast to the same type
 				-Wsuggest-override # warn if an overridden member function is not marked 'override' or 'final'
 		)
-	endif ()
+	endif()
 
-	if ("${CUDA_WARNINGS}" STREQUAL "")
+	if("${CUDA_WARNINGS}" STREQUAL "")
 		set(CUDA_WARNINGS
 				-Wall
 				-Wextra
@@ -81,37 +81,30 @@ function(
 				-Wshadow
 				# TODO add more Cuda warnings
 		)
-	endif ()
+	endif()
 
-	if (WARNINGS_AS_ERRORS)
+	if(WARNINGS_AS_ERRORS)
 		message(TRACE "Warnings are treated as errors")
 		list(APPEND CLANG_WARNINGS -Werror)
 		list(APPEND GCC_WARNINGS -Werror)
 		list(APPEND MSVC_WARNINGS /WX)
-	endif ()
+	endif()
 
-	if (MSVC)
+	if(MSVC)
 		set(PROJECT_WARNINGS_CXX ${MSVC_WARNINGS})
-	elseif (CMAKE_CXX_COMPILER_ID MATCHES ".*Clang")
+	elseif(CMAKE_CXX_COMPILER_ID MATCHES ".*Clang")
 		set(PROJECT_WARNINGS_CXX ${CLANG_WARNINGS})
-	elseif (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 		set(PROJECT_WARNINGS_CXX ${GCC_WARNINGS})
-	else ()
-		message(
-				AUTHOR_WARNING
-				"No compiler warnings set for CXX compiler: '${CMAKE_CXX_COMPILER_ID}'"
-		)
+	else()
+		message(AUTHOR_WARNING "No compiler warnings set for CXX compiler: '${CMAKE_CXX_COMPILER_ID}'")
 		# TODO support Intel compiler
-	endif ()
+	endif()
 
 	# use the same warning flags for C
 	set(PROJECT_WARNINGS_C "${PROJECT_WARNINGS_CXX}")
 
 	set(PROJECT_WARNINGS_CUDA "${CUDA_WARNINGS}")
 
-	target_compile_options(
-			${project_name}
-			INTERFACE # C++ warnings
-			${PROJECT_WARNINGS_CXX}
-	)
+	target_compile_options(${project_name} INTERFACE ${PROJECT_WARNINGS_CXX})
 endfunction()

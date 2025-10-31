@@ -1,4 +1,3 @@
-
 add_library(qsp_utils)
 
 target_link_libraries(qsp_utils PRIVATE quest_qsvt_options quest_qsvt_warnings)
@@ -12,32 +11,31 @@ target_link_libraries(qsp_utils PUBLIC autodiff::autodiff)
 target_link_libraries(qsp_utils PUBLIC utilities)
 target_link_libraries(qsp_utils PUBLIC qsvt_config)
 
-target_sources(qsp_utils
-		PUBLIC
-		FILE_SET headers TYPE HEADERS
-		BASE_DIRS include
-		FILES
-		include/qsp_utils.hpp
-		include/chebyshev.hpp
-		include/golden_search.hpp
-		include/remez.hpp
-		include/critical_points.hpp
-		include/function_info.hpp
-		include/interval_derivative.hpp
-		include/polynomial.hpp
-		include/nlft.hpp
-		include/weiss.hpp
+target_sources(
+	qsp_utils
+	PUBLIC FILE_SET
+				 headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/qsp_utils.hpp
+				 include/chebyshev.hpp
+				 include/golden_search.hpp
+				 include/remez.hpp
+				 include/critical_points.hpp
+				 include/function_info.hpp
+				 include/interval_derivative.hpp
+				 include/polynomial.hpp
+				 include/nlft.hpp
+				 include/weiss.hpp
 )
 
-target_sources(qsp_utils
-		PRIVATE
-		src/critical_points.cpp
-		src/golden_search.cpp
-		src/polynomial.cpp
-)
+target_sources(qsp_utils PRIVATE src/critical_points.cpp src/golden_search.cpp src/polynomial.cpp)
 
-if (OpenMP_FOUND)
+if(OpenMP_FOUND)
 	target_link_libraries(qsp_utils PRIVATE OpenMP::OpenMP_CXX)
-elseif (MPI_FOUND)
+elseif(MPI_FOUND)
 	target_link_libraries(qsp_utils PRIVATE MPI::MPI_CXX)
-endif ()
+endif()

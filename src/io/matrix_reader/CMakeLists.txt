@@ -1,23 +1,23 @@
-add_library(reader_common EXCLUDE_FROM_ALL)
+add_library(reader_common EXCLUDE_FROM_ALL )
 target_link_libraries(reader_common PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(reader_common PRIVATE qsvt_config)
 target_link_libraries(reader_common PRIVATE Eigen3::Eigen)
 target_link_libraries(reader_common PRIVATE fmt::fmt-header-only)
 
 target_sources(
-        reader_common
-        PUBLIC
-        FILE_SET headers TYPE HEADERS
-        BASE_DIRS include
-        FILES
-        include/reader_common.hpp
-
-        PRIVATE
-        src/reader_common.cpp
+	reader_common
+	PUBLIC FILE_SET
+				 headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/reader_common.hpp
+	PRIVATE src/reader_common.cpp
 )
 
-
-add_library(h5_reader EXCLUDE_FROM_ALL)
+add_library(h5_reader EXCLUDE_FROM_ALL )
 target_link_libraries(h5_reader PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(h5_reader PRIVATE qsvt_config)
 target_link_libraries(h5_reader PRIVATE HDF5::HDF5)
@@ -28,16 +28,18 @@ target_link_libraries(h5_reader PRIVATE Eigen3::Eigen)
 target_link_libraries(h5_reader PRIVATE range-v3::range-v3)
 target_link_libraries(h5_reader PRIVATE reader_common)
 
-target_sources(h5_reader
-        PRIVATE
-        src/h5_reader.cpp
-        PUBLIC
-        FILE_SET headers TYPE HEADERS
-        BASE_DIRS include
-        FILES
-        include/h5_reader.hpp
+target_sources(
+	h5_reader
+	PRIVATE src/h5_reader.cpp
+	PUBLIC FILE_SET
+				 headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/h5_reader.hpp
 )
-
 
 # Matrix loader library
 add_library(matrix_reader)
@@ -53,20 +55,21 @@ target_link_libraries(matrix_reader PUBLIC reader_common)
 target_link_libraries(matrix_reader PRIVATE h5_reader)
 target_link_libraries(matrix_reader PRIVATE h5pp::h5pp)
 
-
-target_sources(matrix_reader
-        PUBLIC
-        FILE_SET headers TYPE HEADERS
-        BASE_DIRS include
-        FILES
-        include/matrix_reader.hpp
-
-        PRIVATE
-        src/matrix_reader.cpp
+target_sources(
+	matrix_reader
+	PUBLIC FILE_SET
+				 headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/matrix_reader.hpp
+	PRIVATE src/matrix_reader.cpp
 )
 
-if (OpenMP_FOUND)
-    target_link_libraries(matrix_reader PUBLIC OpenMP::OpenMP_CXX)
-elseif (MPI_FOUND)
-    target_link_libraries(matrix_reader PUBLIC MPI::MPI_CXX)
-endif ()
+if(OpenMP_FOUND)
+	target_link_libraries(matrix_reader PUBLIC OpenMP::OpenMP_CXX)
+elseif(MPI_FOUND)
+	target_link_libraries(matrix_reader PUBLIC MPI::MPI_CXX)
+endif()
