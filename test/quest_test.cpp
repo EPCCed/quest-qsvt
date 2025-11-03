@@ -7,7 +7,7 @@ int main() {
 	initQuESTEnv();
 	reportQuESTEnv();
 
-	Qureg qureg = createQureg(20);
+	auto qureg = createQureg(20);
 	reportQuregParams(qureg);
 
 	initPlusState(qureg);

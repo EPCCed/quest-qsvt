@@ -1,31 +1,40 @@
 {
-  "$schema" : "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
-  "name" : "quest-qsvt",
-  "version-string" : "1.0.0",
-  "builtin-baseline" : "3b9d086009cc1c2256e9c28ad44a00036fbd9b26",
-  "dependencies" : [ {
-    "name" : "catch2",
-    "version>=" : "3.8.0"
-  }, {
-    "name" : "fmt",
-    "version>=" : "12.0.0"
-  }, {
-    "name" : "spdlog",
-    "version>=" : "1.16.0"
-  }, {
-    "name" : "pocketfft",
-    "version>=" : "2023-09-25"
-  }, {
-    "name" : "boost-headers",
-    "version>=" : "1.89.0"
-  }, {
-    "name" : "boost-multiprecision",
-    "version>=" : "1.89.0"
-  }, {
-    "name" : "boost-interval",
-    "version>=" : "1.89.0"
-  }, {
-    "name" : "hdf5",
-    "version>=" : "1.14.6"
-  } ]
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "quest-qsvt",
+  "version-string": "1.0.0",
+  "builtin-baseline": "e3ed41868d5034bc608eaaa58383cd6ecdbb5ffb",
+  "dependencies": [
+    {
+      "name": "catch2",
+      "version>=": "3.8.0"
+    },
+    {
+      "name": "fmt",
+      "version>=": "12.0.0"
+    },
+    {
+      "name": "spdlog",
+      "version>=": "1.16.0"
+    },
+    {
+      "name": "pocketfft",
+      "version>=": "2023-09-25"
+    },
+    {
+      "name": "boost-headers",
+      "version>=": "1.89.0"
+    },
+    {
+      "name": "boost-multiprecision",
+      "version>=": "1.89.0"
+    },
+    {
+      "name": "boost-interval",
+      "version>=": "1.89.0"
+    },
+    {
+      "name": "hdf5",
+      "version>=": "1.14.6"
+    }
+  ]
 }
