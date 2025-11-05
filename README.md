@@ -12,7 +12,9 @@ QuEST-QSVT provides a comprehensive framework for simulating polynomial transfor
 - **Pauli decomposition** for efficient quantum circuit implementation
 - **QuEST integration** for high-performance quantum simulation
 - **Quantum Signal Processing** with polynomial approximations
-- **Unified matrix ingestion** for HDF5/NumPy inputs (dense and SciPy sparse layouts)
+- **Unified HDF5 matrix ingestion** for dense and SciPy sparse layouts
+- **JSON-driven QSP inputs** supporting phase lists, GQSP pairs, or polynomial definitions
+- **State-vector snapshots** for deterministic seeding and result capture via HDF5
 - **Modern C++23** design with template metaprogramming
 - **Comprehensive testing** and benchmarking framework
 
@@ -29,9 +31,10 @@ The project is organized into several components:
 - **qsp_tools**: Quantum Signal Processing polynomial approximation
   - Remez algorithm implementation for polynomial approximation
   - QSP phase parameter optimization
-- **io/**: Matrix ingestion utilities
-  - `matrix_reader/`: Matrix loaders for HDF5 `.h5`
-  - Dense and sparse (CSR/CSC) pathways with dtype/shape validation via h5pp, cnpy, and range-v3
+- **io/**: Data ingestion and serialisation utilities
+  - `matrix_reader/`: HDF5 loaders for dense and sparse (CSR/CSC) payloads via h5pp
+  - `json_reader/`: Glaze-backed parser for QSP/GQSP phase inputs and polynomial payloads
+  - `state_vector/`: HDF5 helpers for reading/writing register snapshots
 - **utils**: Supporting utilities
   - Matrix operations and transformations
   - Discrete Cosine Transform (DCT)
@@ -63,7 +66,7 @@ The project is organized into several components:
 - **fmt**: Safe formatting primitives
 - **spdlog**: Structured logging
 - **HDF5**: Low-level library used by h5pp
-- **zlib**: Compression backend for `.npz` archives
+- **pocketfft**: FFT routines backing DCT/FFT utilities
 - **QuEST**: Quantum simulator runtime (add to CMAKE_PREFIX_PATH or install via package manager)
 
 ### Configure, Build, Test (via presets)
@@ -91,83 +94,106 @@ Available configure presets:
 
 ### Command‑line
 
-The main binary is `qsvt_bin` under your build preset directory.
+The main binary is `qsvt_bin` under your build preset directory. Supply a single JSON file via `--qsp` (alias `--angles`) to describe either phase angles or a polynomial to be solved for you.
 
 ```bash
-# Run GQSVT with explicit inputs
+# Run GQSVT with precomputed φ/ψ pairs
 ./out/build/unix-clang-debug/src/qsvt_bin \
   --matrix datasets/hubbard.h5 \
-  --angles configs/angles.json \
-  --polynomial configs/polynomial.json \
+  --qsp configs/gqsp_angles.json \
   --init-state plus \
   --verbose
 
-# NPZ matrices are also supported
-./out/build/unix-clang-debug/src/qsvt_bin --matrix datasets/laplacian.npz --angles configs/angles.json --polynomial configs/poly.json --init-state random
+# Derive phase angles from a polynomial definition
+./out/build/unix-clang-debug/src/qsvt_bin \
+  --matrix datasets/hubbard.h5 \
+  --qsp configs/polynomial_laurent.json \
+  --init-state random
 
 # Load an explicit state vector and capture the result
 ./out/build/unix-clang-debug/src/qsvt_bin \
   --matrix datasets/hubbard.h5 \
-  --angles configs/angles.json \
-  --polynomial configs/polynomial.json \
+  --qsp configs/gqsp_angles.json \
   --state-file snapshots/input_state.h5 \
-  --state-output snapshots/final_state.h5
-
-# Quiet mode (errors only); preset states still apply
-./out/build/unix-clang-debug/src/qsvt_bin --matrix datasets/hubbard.h5 --angles configs/angles.json --polynomial configs/polynomial.json --init-state zero --quiet
+  --state-output snapshots/final_state.h5 \
+  --quiet
 ```
 
-`--state-file` reads a normalised HDF5 dataset at `/state/vector` (matching the qubit count) to seed the simulation. Alternatively, `--init-state` prepares the register using built-in presets (`zero`, `plus`, `random`). When `--state-output` is supplied the final amplitudes are written back to the same HDF5 layout for post-processing.
+`--state-file` reads a normalised HDF5 dataset at `/state/vector` (matching the qubit count) to seed the simulation. The dataset must expose `length` and `dtype` attributes (`complex128` or `real64`) so integrity checks can be enforced. Alternatively, `--init-state` prepares the register using built-in presets (`zero`, `plus`, `random`). When `--state-output` is supplied, the final amplitudes are emitted to the same layout with `dtype=complex128` for downstream analysis.
 
 ### C++ API
 
 ```cpp
-#include "matrix_loader.hpp"
+#include "matrix_reader.hpp"
 #include "qsvt.hpp"
+#include "qsvt_driver.hpp"
 
-// Initialize QuEST environment
+// Initialise QuEST
 initQuESTEnv();
 
-auto matrix_handle = utils::loader::read_npz_matrix("matrix.npz");
-if (!matrix_handle) {
-    spdlog::error("Matrix load failed: {}", matrix_handle.error());
+auto matrix_result = utils::reader::read_h5_matrix("matrix.h5");
+if (!matrix_result) {
+    spdlog::error("Matrix load failed: {}", matrix_result.error());
     return 1;
 }
+
+Eigen::MatrixXcd dense =
+        qsvt::driver::detail::convert_to_dense(matrix_result.value());
+
+auto const qubits_expected =
+        qsvt::driver::detail::compute_required_qubits(dense);
+if (!qubits_expected) {
+    spdlog::error("{}", qubits_expected.error());
+    return 1;
+}
+
+Qureg qureg = createQureg(qubits_expected.value());
+initZeroState(qureg);
 
 std::vector<std::pair<double, double>> angles = {
     {0.1, 0.2}, {0.3, 0.4}, /* ... */ };
 
-std::visit([&](auto const& mat) {
-    int num_qubits = static_cast<int>(std::ceil(std::log2(mat.cols())));
-    Qureg qureg = createQureg(num_qubits);
-    initZeroState(qureg);
+if (!qsvt_tools::apply_gqsvt(qureg, dense, angles)) {
+    spdlog::error("GQSVT application failed");
+} else {
+    reportQureg(qureg);
+}
 
-    if (!qsvt_tools::apply_gqsvt(qureg, mat, angles)) {
-        spdlog::error("GQSVT application failed");
-    } else {
-        reportQureg(qureg);
-    }
-
-    destroyQureg(qureg);
-}, matrix_handle.value());
-
+destroyQureg(qureg);
 finalizeQuESTEnv();
 ```
 
 ### Input File Formats
 
-**HDF5 (`.h5`)**
+**Matrices (HDF5)**  
 - Root `/matrix` group with attribute `shape = [rows, cols]`
 - Attribute `dtype` (`float32`, `float64`, `complex64`, `complex128`) and optional `format` (`dense`, `csr`, `csc`)
-- Dense matrices live in `/matrix/dense` (row-major dataset)
+- Dense matrices reside in `/matrix/dense` (row-major dataset)
 - Sparse matrices follow SciPy CSR/CSC layout via `/matrix/data`, `/matrix/indices`, `/matrix/indptr`
-- Optional attribute `index_base=1` toggles one-based sparse indices (auto-adjusted on load)
+- Optional attribute `index_base = 1` toggles one-based sparse indices (auto-adjusted on load)
 
-**Angles and polynomial data (`.json`)**
-- Structured JSON payloads parsed via glaze (schema: arrays of `[theta, phi]` pairs and coefficient lists)
-- CLI accepts `--angles` and `--polynomial` pointing to these files; glaze-backed loaders are staged under the IO module alongside the matrix readers
+**QSP input (`.json`)**  
+Provide one of the following structures for `--qsp` / `--angles`:
+- QSP phase list: `{ "angles": [theta0, theta1, ...] }`
+- Generalised QSP: `{ "phi": [...], "psi": [...], "lambda": 0.0 }`
+- Polynomial definition:
+  ```json
+  {
+    "coefficients": [1.0, 0.0, -0.5],
+    "basis": "Chebyshev",
+    "parameters": [],
+    "minimum_order": 0
+  }
+  ```
+  Supported bases are `Monomial`, `Chebyshev`, `Hermite`, `Laguerre`, `Jacobi`, and `Laurent`. Polynomial payloads are solved on the fly via the nonlinear Fourier transform (NLFT) solver to obtain GQSP phases.
 
-Legacy MATLAB `.mat` ingestion remains available through `utils::load_matlab_data`, but new tooling standardises on HDF5/NumPy inputs.
+**State vectors (HDF5)**  
+- Dataset `/state/vector` containing either `complex128` amplitudes or `real64` values (auto-promoted to complex)
+- Attribute `length` (64-bit integer) must match both dataset length and simulated register size
+- Attribute `dtype` must be `complex128` or `real64`
+- Files written by the simulator use `complex128` amplitudes and preserve the attribute schema
+
+Legacy MATLAB `.mat` ingestion remains available through `utils::load_matlab_data`, but new tooling standardises on HDF5 inputs.
 
 ## Documentation
 

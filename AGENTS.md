@@ -17,10 +17,10 @@ cmake --preset=unix-gcc-debug       # Linux with GCC
 cmake --preset=windows-debug        # Windows with MSVC
 
 # Build
-cmake --build out/build/clion-gcc-debug
+cmake --build out/build/unix-clang-debug
 
 # Run tests
-ctest --preset=test-clion-gcc-debug
+ctest --preset=test-unix-clang-debug
 
 # Build documentation (Doxygen)
 cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
@@ -28,8 +28,8 @@ cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
 # Run the main application
 ./out/build/unix-clang-debug/src/qsvt_bin \
   --matrix datasets/example.h5 \
-  --angles configs/angles.json \
-  --polynomial configs/polynomial.json
+  --qsp configs/gqsp_angles.json \
+  --init-state plus
 ```
 
 Available configure presets:
@@ -61,10 +61,10 @@ The codebase is organized into several key components:
   - `remez.hpp`: Remez algorithm for polynomial approximation
   - `utils/include/`: Critical points, golden search, Chebyshev, NLFT, polynomial tools
 
-- **io/**: Data ingestion
-  - `matrix_reader/`: Unified loaders for HDF5 `.h5` and NumPy `.npz` (dense + CSR/CSC)
-  - `loader_common.hpp`: Shared MatrixFormat variant and error taxonomy
-  - JSON (glaze) hooks for angles/polynomials staged alongside matrix loaders
+- **io/**: Data ingestion and serialisation
+  - `matrix_reader/`: HDF5 loaders (dense + CSR/CSC) with shared error taxonomy
+  - `json_reader/`: Glaze-backed parser for QSP/GQSP phases and polynomial payloads
+  - `state_vector/`: HDF5 helpers for `/state/vector` snapshots used by the CLI
 
 - **utils/**: Supporting utilities
   - `matlab_loader.hpp`: Legacy MATLAB `.mat` loader kept for backwards compatibility
@@ -87,10 +87,10 @@ The codebase is organized into several key components:
 - Boost interval + multiprecision: interval arithmetic and high-precision support
 - Catch2 ≥3.8: Unit testing
 - fmt ≥12: Type-safe formatting
-- spdlog ≥1.15: Logging
+- spdlog ≥1.16: Logging
 - HDF5 ≥1.14.6: Low-level storage for `.h5` ingestion
+- pocketfft ≥2023-09-25: FFT backend for DCT utilities
 - QuEST: Quantum simulator runtime (add to toolchain or provided by package manager)
-- matio ≥1.5.28: Legacy MATLAB `.mat` loader (optional, kept for backwards compatibility)
 
 ### Key Design Patterns
 
@@ -104,7 +104,7 @@ The codebase is organized into several key components:
 Tests are organized by component (Catch2):
 - Unit tests use Catch2 framework
 - Component-specific test suites in `test/{component}/`
-- Matrix ingestion regression tests live in `test/io/` (HDF5/NPZ fixtures)
+- IO regression tests live in `test/io/` (HDF5 matrix fixtures, JSON parsing, state-vector I/O)
 - Integration tests in `test/quest_test.cpp`
 - Performance tests for FFT/DCT operations
 
@@ -126,11 +126,12 @@ Guidelines for agents:
 
 ## Development Workflow
 
-1. Matrix Input: Ingest matrices via `utils::loader::read_h5_matrix()`. Legacy MATLAB loading remains available through `utils::load_matlab_data()` when required.
-2. Block Encoding: Matrices are padded to powers of two and block‑encoded.
-3. Hermitianisation: Non‑Hermitian inputs are dilated to Hermitian form.
-4. Circuit Generation: Build GQSVT sequences with parameterised rotations.
-5. Simulation: Execute circuits on the QuEST simulator.
+1. Matrix Input: Ingest matrices via `utils::reader::read_h5_matrix()`. Legacy MATLAB loading remains available through `utils::load_matlab_data()` when required.
+2. QSP Input: Parse phase lists, GQSP pairs, or polynomial payloads with `utils::reader::json::read_json_input()`. Polynomial payloads are solved with the NLFT solver before circuit construction.
+3. Block Encoding: Matrices are padded to powers of two and block‑encoded.
+4. Hermitianisation: Non‑Hermitian inputs are dilated to Hermitian form.
+5. Circuit Generation: Build QSVT/GQSVT sequences with parameterised rotations.
+6. Simulation & Snapshots: Execute circuits on the QuEST simulator, optionally seeding or saving amplitudes via `utils::io::state_vector`.
 
 Key integration points:
 - QuEST simulator integration requires proper initialization/cleanup (`initQuESTEnv()`, `finalizeQuESTEnv()`)
@@ -139,30 +140,67 @@ Key integration points:
 
 ## Input/Output Format
 
-**Matrices**
-- **HDF5 (`.h5`)**: `/matrix` group with `shape`, `dtype`, and optional `format` attributes. Dense payloads live in `/matrix/dense`; sparse matrices follow SciPy CSR/CSC datasets (`data`, `indices`, `indptr`, `shape`, optional `index_base`).
-- Load with `utils::loader::read_h5_matrix(path)` or `read_npz_matrix(path)`, which return a `MatrixFormat` variant over dense/sparse Eigen types.
-- Legacy MATLAB `.mat` files may still be processed with `utils::load_matlab_data()` when maintaining backwards compatibility.
+**Matrices (HDF5)**  
+- Root `/matrix` group with `shape`, `dtype`, and optional `format` attributes  
+- Dense payloads live in `/matrix/dense`; sparse matrices follow SciPy CSR/CSC datasets (`data`, `indices`, `indptr`, with optional `index_base`)  
+- Load with `utils::reader::read_h5_matrix(path)`; the result is a `MatrixFormat` variant spanning dense and sparse Eigen types  
+- Legacy MATLAB `.mat` files remain available via `utils::load_matlab_data()` when compatibility is required
 
-**Angles & Polynomials**
-- Provided as JSON files (`--angles`, `--polynomial` CLI flags). glaze (vendored under `extern/glaze`) drives the serialization/parse helpers under `src/io/`.
+**QSP input (`--qsp` / `--angles`)**  
+- Phase list: `{ "angles": [theta0, theta1, ...] }`  
+- Generalised QSP payload: `{ "phi": [...], "psi": [...], "lambda": 0.0 }`  
+- Polynomial definition:
+  ```json
+  {
+    "coefficients": [1.0, 0.0, -0.5],
+    "basis": "Chebyshev",
+    "parameters": [],
+    "minimum_order": 0
+  }
+  ```
+  Supported bases: `Monomial`, `Chebyshev`, `Hermite`, `Laguerre`, `Jacobi`, `Laurent`. Polynomial payloads are solved at runtime using the NLFT solver to obtain GQSP phases.
+
+**State vectors (HDF5)**  
+- Dataset `/state/vector` storing `complex128` amplitudes (or `real64`, which is promoted to complex)  
+- Attributes `length` (64-bit) and `dtype` (string) are mandatory and validated on IO  
+- Used by `--state-file` and `--state-output`, implemented in `utils::io::state_vector`
 
 Example ingestion:
 ```cpp
-auto matrix = utils::loader::read_h5_matrix("matrix.h5");
+auto matrix = utils::reader::read_h5_matrix("matrix.h5");
 if (!matrix) {
     spdlog::error("matrix load failed: {}", matrix.error());
     return;
 }
 
-std::vector<std::pair<double, double>> angles = {/* populate from JSON */};
+auto dense = qsvt::driver::detail::convert_to_dense(matrix.value());
+auto qubits = qsvt::driver::detail::compute_required_qubits(dense);
+if (!qubits) {
+    spdlog::error("{}", qubits.error());
+    return;
+}
 
-std::visit([&](auto const& mat) {
-    Qureg qureg = createQureg(static_cast<int>(std::ceil(std::log2(mat.cols()))));
-    initZeroState(qureg);
-    qsvt_tools::apply_gqsvt(qureg, mat, angles);
-    destroyQureg(qureg);
-}, matrix.value());
+Qureg qureg = createQureg(qubits.value());
+initZeroState(qureg);
+
+auto qsp_payload = utils::reader::json::read_json_input("configs/gqsp_angles.json");
+if (!qsp_payload) {
+    spdlog::error("failed to parse QSP input: {}",
+                  glz::format_error(qsp_payload.error()));
+    return;
+}
+
+std::vector<std::pair<double, double>> angles{/* extract or solve */};
+// For precomputed φ/ψ pairs:
+if (auto* gqsp = std::get_if<utils::reader::json::GQSPPhaseAngles>(&qsp_payload.value())) {
+    angles.reserve(gqsp->phi.size());
+    for (std::size_t i = 0; i < gqsp->phi.size(); ++i) {
+        angles.emplace_back(gqsp->phi[i], gqsp->psi[i]);
+    }
+}
+
+qsvt_tools::apply_gqsvt(qureg, dense, angles);
+destroyQureg(qureg);
 ```
 
 The main binary is `qsvt_bin` (under `out/build/<preset>/src`).
