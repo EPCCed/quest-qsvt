@@ -7,7 +7,7 @@
 #include <cmath>
 #include <complex>
 #include <Eigen/Eigen>
-#include <format>
+#include <fmt/format.h>
 
 #include "conversion.hpp"
 
@@ -39,7 +39,7 @@ void RGateOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string RGateOperation::to_string_impl() const {
-	return std::format("R(θ={:.4f}, φ={:.4f}, λ={:.4f}) @ q{}", theta_, phi_,
+	return fmt::format("R(θ={:.4f}, φ={:.4f}, λ={:.4f}) @ q{}", theta_, phi_,
 	                   lambda_, target_qubits_.front());
 }
 
@@ -49,7 +49,7 @@ void PauliXOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string PauliXOperation::to_string_impl() const {
-	return std::format("X @ q{}", target_qubits_.front());
+	return fmt::format("X @ q{}", target_qubits_.front());
 }
 
 // Implement PauliYOperation
@@ -58,7 +58,7 @@ void PauliYOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string PauliYOperation::to_string_impl() const {
-	return std::format("Y @ q{}", target_qubits_.front());
+	return fmt::format("Y @ q{}", target_qubits_.front());
 }
 
 // Implement PauliZOperation
@@ -67,7 +67,7 @@ void PauliZOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string PauliZOperation::to_string_impl() const {
-	return std::format("Z @ q{}", target_qubits_.front());
+	return fmt::format("Z @ q{}", target_qubits_.front());
 }
 
 // Implement HadamardOperation
@@ -76,7 +76,7 @@ void HadamardOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string HadamardOperation::to_string_impl() const {
-	return std::format("H @ q{}", target_qubits_.front());
+	return fmt::format("H @ q{}", target_qubits_.front());
 }
 
 // Implement PhaseOperation
@@ -85,7 +85,7 @@ void PhaseOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string PhaseOperation::to_string_impl() const {
-	return std::format("S @ q{}", target_qubits_.front());
+	return fmt::format("S @ q{}", target_qubits_.front());
 }
 
 // Implement TGateOperation
@@ -94,7 +94,7 @@ void TGateOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string TGateOperation::to_string_impl() const {
-	return std::format("T @ q{}", target_qubits_.front());
+	return fmt::format("T @ q{}", target_qubits_.front());
 }
 
 // Implement CNOTOperation
@@ -105,7 +105,7 @@ void CNOTOperation::apply_impl(Qureg& qureg) {
 }
 
 std::string CNOTOperation::to_string_impl() const {
-	return std::format("CNOT controlled by q{} → @ q{}", control_qubits_.front(),
+	return fmt::format("CNOT controlled by q{} → @ q{}", control_qubits_.front(),
 	                   target_qubits_.front());
 }
 

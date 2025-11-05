@@ -188,10 +188,10 @@ void Circuit::apply(Qureg& qureg) const {
 
 std::string Circuit::to_string() const {
 	std::string result =
-			std::format("Circuit with {} operations:\n", operations_.size());
+			fmt::format("Circuit with {} operations:\n", operations_.size());
 
 	for (size_t i = 0; i < operations_.size(); ++i) {
-		result += std::format("{}: {}\n", i,
+		result += fmt::format("{}: {}\n", i,
 		                      std::visit(ToStringVisitor{}, operations_[i]));
 	}
 
