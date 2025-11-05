@@ -13,7 +13,7 @@ target_link_libraries(json_reader PUBLIC glaze::glaze)
 target_sources(
 	json_reader
 	PUBLIC FILE_SET
-				 headers
+				 io_headers
 				 TYPE
 				 HEADERS
 				 BASE_DIRS

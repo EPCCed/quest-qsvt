@@ -7,7 +7,7 @@ target_link_libraries(reader_common PRIVATE fmt::fmt-header-only)
 target_sources(
 	reader_common
 	PUBLIC FILE_SET
-				 headers
+		io_headers
 				 TYPE
 				 HEADERS
 				 BASE_DIRS
@@ -32,7 +32,7 @@ target_sources(
 	h5_reader
 	PRIVATE src/h5_reader.cpp
 	PUBLIC FILE_SET
-				 headers
+				 io_headers
 				 TYPE
 				 HEADERS
 				 BASE_DIRS
@@ -58,7 +58,7 @@ target_link_libraries(matrix_reader PRIVATE h5pp::h5pp)
 target_sources(
 	matrix_reader
 	PUBLIC FILE_SET
-				 headers
+		io_headers
 				 TYPE
 				 HEADERS
 				 BASE_DIRS

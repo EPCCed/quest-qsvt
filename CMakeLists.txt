@@ -85,6 +85,13 @@ if(quest_qsvt_ENABLE_INSTALL)
 	quest_qsvt_package_project(
 		TARGETS
 		qsvt_bin
+			qsvt_driver
+			io_manager
+			json_reader
+			matrix_reader
+			h5_reader
+			reader_common
+			state_vector_io
 		qsp_utils
 		qsp_solver
 		qsp_tools

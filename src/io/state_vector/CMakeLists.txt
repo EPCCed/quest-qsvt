@@ -4,7 +4,7 @@ add_library(quest_qsvt::state_vector_io ALIAS state_vector_io)
 target_sources(
 	state_vector_io
 	PUBLIC FILE_SET
-				 headers
+		io_headers
 				 TYPE
 				 HEADERS
 				 BASE_DIRS

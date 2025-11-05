@@ -15,7 +15,7 @@ target_link_libraries(qsvt_tools PUBLIC convert)
 target_sources(
 	qsvt_tools
 	PUBLIC FILE_SET
-				 headers
+				 qsvt_headers
 				 TYPE
 				 HEADERS
 				 BASE_DIRS

@@ -8,7 +8,7 @@ add_library(quest_qsvt::io_manager ALIAS io_manager)
 target_sources(
 	io_manager
 	PUBLIC FILE_SET
-				 headers
+				 io_headers
 				 TYPE
 				 HEADERS
 				 FILES

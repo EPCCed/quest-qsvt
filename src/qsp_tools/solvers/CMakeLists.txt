@@ -15,7 +15,7 @@ target_link_libraries(qsp_solver PUBLIC qsvt_config)
 target_sources(
 	qsp_solver
 	PUBLIC FILE_SET
-				 headers
+				 qsp_headers
 				 TYPE
 				 HEADERS
 				 BASE_DIRS

@@ -11,7 +11,7 @@ target_include_directories(utilities INTERFACE ${POCKETFFT_INCLUDE_DIRS})
 target_sources(
 	utilities
 	INTERFACE FILE_SET
-						headers
+						utils_headers
 						TYPE
 						HEADERS
 						BASE_DIRS
@@ -41,7 +41,7 @@ target_link_libraries(convert PUBLIC qsvt_config)
 target_sources(
 	convert
 	PUBLIC FILE_SET
-				 headers
+				 utils_headers
 				 TYPE
 				 HEADERS
 				 BASE_DIRS

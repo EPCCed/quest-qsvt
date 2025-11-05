@@ -102,6 +102,14 @@ function(quest_qsvt_package_project)
 			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}"
 			FILE_SET headers
 			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}"
+			FILE_SET qsvt_headers
+			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}/qsvt_tools"
+			FILE_SET qsp_headers
+			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}/qsp_tools"
+			FILE_SET utils_headers
+			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}/utilities"
+			FILE_SET io_headers
+			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_PackageProject_NAME}/io_manager"
 	)
 	install(
 		EXPORT ${_PackageProject_EXPORT}
