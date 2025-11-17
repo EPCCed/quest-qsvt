@@ -9,13 +9,11 @@
 
 #include <quest.h>
 
-#include <Eigen/Sparse>
 #include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
-#include <glaze/glaze.hpp>
 #include <numeric>
 #include <ranges>
 #include <string>
@@ -23,6 +21,9 @@
 #include <variant>
 #include <vector>
 
+#include <boost/scope/unique_resource.hpp>
+#include <Eigen/Sparse>
+#include <glaze/glaze.hpp>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
@@ -185,22 +186,35 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 	return "unrecognised error";
 }
 
-struct QuestEnvGuard {
-	QuestEnvGuard() { initQuESTEnv(); }
-	QuestEnvGuard(QuestEnvGuard const&) = delete;
-	auto operator=(QuestEnvGuard const&) -> QuestEnvGuard& = delete;
-	QuestEnvGuard(QuestEnvGuard&&) = delete;
-	auto operator=(QuestEnvGuard&&) -> QuestEnvGuard& = delete;
-	~QuestEnvGuard() { finalizeQuESTEnv(); }
-};
+struct QuestEnvGuard {};
+
+auto setup_quest_env() {
+	initQuESTEnv();
+	return boost::scope::make_unique_resource_checked(
+		std::make_optional(QuestEnvGuard{}),
+		std::nullopt,
+		[](const std::optional<QuestEnvGuard>&){finalizeQuESTEnv();}
+		);
+}
 
 struct QuregGuard {
 	explicit QuregGuard(int num_qubits) : qureg{createQureg(num_qubits)} {}
+
+
 	QuregGuard(QuregGuard const&) = delete;
 	auto operator=(QuregGuard const&) -> QuregGuard& = delete;
 	QuregGuard(QuregGuard&&) = delete;
 	auto operator=(QuregGuard&&) -> QuregGuard& = delete;
+
 	~QuregGuard() { destroyQureg(qureg); }
+
+	// Allow implicit conversion to Qureg for easy usage
+	operator Qureg&() { return qureg; }
+	operator const Qureg&() const { return qureg; }
+	Qureg& operator*() { return qureg; }
+	const Qureg& operator*() const { return qureg; }
+	Qureg* operator->() { return &qureg; }
+	const Qureg* operator->() const { return &qureg; }
 
 	Qureg qureg;
 };
@@ -363,7 +377,7 @@ auto run_simulation(CliConfig const& config) -> int {
 		return EXIT_FAILURE;
 	}
 
-	QuestEnvGuard const env_guard{};
+	auto env_guard = setup_quest_env();
 	QuregGuard qureg_guard{qubits_expected.value()};
 	auto& qureg = qureg_guard.qureg;
 
