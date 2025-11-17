@@ -34,7 +34,7 @@ target_link_libraries(
 				 utilities
 				 convert
 				 io_manager
-
+		 		 Boost::boost
 				 QuEST::QuEST
 )
 
