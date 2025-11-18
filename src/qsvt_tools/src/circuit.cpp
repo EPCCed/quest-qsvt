@@ -12,12 +12,21 @@
 #include <Eigen/Eigen>
 #include <format>
 #include <memory>
+#include <range/v3/view/transform.hpp>
 #include <sstream>
 #include <string>
 #include <variant>
 #include <vector>
 
 namespace qsvt_tools::circuit {
+
+namespace {
+template <typename... Callable>
+struct gate_vistor : Callable... {
+	using Callable::operator()...;
+};
+}  // namespace
+
 // Implement Circuit methods
 void Circuit::add_r_gate(int qubit, double theta, double phi, double lambda) {
 	operations_.emplace_back(gates::RGateOperation(qubit, theta, phi, lambda));
@@ -197,6 +206,115 @@ std::string Circuit::to_string() const {
 
 	return result;
 }
+auto Circuit::make_controlled() const -> Circuit {
+	int control_index = 0;
+	int index_shift = 1;
+	auto make_controlled_vistor = gate_vistor{
+			[index_shift,
+	     control_index](gates::RGateOperation const& op) -> gates::QuantumGate {
+				auto updated_target = op.target_qubits().front() + index_shift;
+				return gates::ControlledRGateOperation(
+						updated_target, {control_index}, op.theta(), op.phi(), op.lambda());
+			},
+			[index_shift,
+	     control_index](gates::PauliXOperation const& op) -> gates::QuantumGate {
+				auto updated_target = op.target_qubits().front() + index_shift;
+				return gates::ControlledPauliXOperation(updated_target,
+		                                            {control_index});
+			},
+			[index_shift,
+	     control_index](gates::MultiStateControlledReflectionOperation const& op)
+					-> gates::QuantumGate {
+				auto control_states = op.control_states();
+				auto updated_targets = op.target_qubits_ |
+		                           ranges::views::transform([index_shift](int i) {
+																 return i + index_shift;
+															 }) |
+		                           ranges::to<std::vector>();
+				auto updated_states = control_states |
+		                          ranges::views::transform([index_shift](int i) {
+																return i + index_shift;
+															}) |
+		                          ranges::to<std::vector>();
+				auto updated_controls = op.control_qubits_ |
+		                            ranges::views::transform([index_shift](int i) {
+																	return i + index_shift;
+																}) |
+		                            ranges::to<std::vector>();
+				updated_controls.insert(updated_controls.begin(), control_index);
+				return gates::MultiStateControlledReflectionOperation(
+						updated_controls, updated_states, updated_targets, op.isometry());
+			},
+			[index_shift,
+	     control_index](gates::MultiStateControlledUnitaryOperation const& op)
+					-> gates::QuantumGate {
+				auto control_states = op.control_states();
+				auto updated_targets = op.target_qubits_ |
+		                           ranges::views::transform([index_shift](int i) {
+																 return i + index_shift;
+															 }) |
+		                           ranges::to<std::vector>();
+				auto updated_states = control_states |
+		                          ranges::views::transform([index_shift](int i) {
+																return i + index_shift;
+															}) |
+		                          ranges::to<std::vector>();
+				auto updated_controls = op.control_qubits_ |
+		                            ranges::views::transform([index_shift](int i) {
+																	return i + index_shift;
+																}) |
+		                            ranges::to<std::vector>();
+				updated_controls.insert(updated_controls.begin(), control_index);
+				return gates::MultiStateControlledUnitaryOperation(
+						updated_controls, updated_states, updated_targets, op.unitary(),
+						op.conjugate_transpose());
+			},
+			[index_shift, control_index](
+					gates::ControlledRGateOperation const& op) -> gates::QuantumGate {
+				auto updated_targets = op.target_qubits_ |
+		                           ranges::views::transform([index_shift](int i) {
+																 return i + index_shift;
+															 }) |
+		                           ranges::to<std::vector>();
+				auto updated_controls = op.control_qubits_ |
+		                            ranges::views::transform([index_shift](int i) {
+																	return i + index_shift;
+																}) |
+		                            ranges::to<std::vector>();
+				updated_controls.insert(updated_controls.begin(), control_index);
+				return gates::ControlledRGateOperation(updated_targets.front(),
+		                                           updated_controls, op.theta(),
+		                                           op.phi(), op.lambda());
+			},
+			[index_shift, control_index](
+					gates::ControlledPauliXOperation const op) -> gates::QuantumGate {
+				auto updated_targets = op.target_qubits_ |
+		                           ranges::views::transform([index_shift](int i) {
+																 return i + index_shift;
+															 }) |
+		                           ranges::to<std::vector>();
+				auto updated_controls = op.control_qubits_ |
+		                            ranges::views::transform([index_shift](int i) {
+																	return i + index_shift;
+																}) |
+		                            ranges::to<std::vector>();
+				updated_controls.insert(updated_controls.begin(), control_index);
+				return gates::ControlledPauliXOperation(updated_targets.front(),
+		                                            updated_controls);
+			}};
+
+	auto const& ops = operations_;
+
+	auto contolled_ops =
+			ops |
+			ranges::views::transform(
+					[&make_controlled_vistor](gates::QuantumGate const& op) {
+						return std::visit(make_controlled_vistor, op);
+					}) |
+			ranges::to<std::vector>();
+
+	return Circuit{contolled_ops};
+}
 
 // Convenience function to handle the full GQSVT pipeline: encode, hermitianize,
 // build circuit
@@ -205,13 +323,13 @@ std::optional<Circuit> create_gqsvt_circuit(
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda,
 		double hermiticity_tolerance,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory) {
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory) {
 	// 1. Create block encoding of the matrix
 	auto block_encoding_opt = block_encoding_factory
-	                                  ? block_encoding_factory(matrix)
-	                                  : block_encoding::create_block_encoding(
-	                                            matrix);
+	                              ? block_encoding_factory(matrix)
+	                              : block_encoding::create_block_encoding(matrix);
 	if (!block_encoding_opt) {
 		spdlog::error("Failed to create block encoding of the input matrix");
 		return std::nullopt;

@@ -4,10 +4,11 @@
 #include "gates.hpp"
 #include "config/eigen.hpp"
 
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <cmath>
 #include <complex>
 #include <Eigen/Eigen>
-#include <fmt/format.h>
 
 #include "conversion.hpp"
 
@@ -98,10 +99,8 @@ std::string TGateOperation::to_string_impl() const {
 }
 
 // Implement CNOTOperation
-void CNOTOperation::apply_impl(Qureg& qureg) {
-	applyControlledMultiQubitNot(qureg, control_qubits_.front(),
-	                             target_qubits_.data(),
-	                             static_cast<int>(target_qubits_.size()));
+void CNOTOperation::apply_impl(Qureg& qureg) const {
+	applyMultiControlledMultiQubitNot(qureg, control_qubits_, target_qubits_);
 }
 
 std::string CNOTOperation::to_string_impl() const {
@@ -196,5 +195,23 @@ std::string MultiStateControlledUnitaryOperation::to_string_impl() const {
 	ss << "]";
 
 	return ss.str();
+}
+void ControlledRGateOperation::apply_impl(Qureg& qureg) const {
+	auto r_matrix = gates::qubit_r_gate_matrix(theta_, phi_, lambda_);
+	auto quest_matrix = conversion::eigen_to_compmatr1(r_matrix);
+	applyMultiControlledCompMatr1(qureg, control_qubits_, target_qubits_.front(),
+	                              quest_matrix);
+}
+auto ControlledRGateOperation::to_string_impl() const -> std::string {
+	return fmt::format(
+			"Controlled R(θ={:.4f}, φ={:.4f}, λ={:.4f}) @ q{} controlled by [{}]",
+			theta_, phi_, lambda_, target_qubits_.front(), control_qubits());
+}
+void ControlledPauliXOperation::apply_impl(Qureg& qureg) const {
+	applyMultiControlledPauliX(qureg, control_qubits_, target_qubits_.front());
+}
+auto ControlledPauliXOperation::to_string_impl() const -> std::string {
+	return fmt::format("CX @ q{} controlled by [{}]", target_qubits_.front(),
+	                   control_qubits_);
 }
 }  // namespace qsvt_tools::gates

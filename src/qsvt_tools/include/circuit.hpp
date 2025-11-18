@@ -113,12 +113,12 @@ class Circuit {
 	 * @param lambda            Optional first-angle phase shift.
 	 * @return Circuit implementing the requested GQSVT sequence.
 	 */
-	static Circuit build_gqsvt_circuit(
+	static auto build_gqsvt_circuit(
 			int gqsp_ancilla,
 			int herm_ancilla,
 			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
 			std::vector<std::pair<double, double>> const& angles,
-			double lambda = 0.0);
+			double lambda = 0.0) -> Circuit;
 
 	/**
 	 * @brief Apply all recorded operations to a QuEST quantum register.
@@ -130,15 +130,21 @@ class Circuit {
 	/**
 	 * @brief Number of recorded operations in the circuit.
 	 */
-	size_t size() const { return operations_.size(); }
+	[[nodiscard]] auto size() const -> size_t { return operations_.size(); }
 
 	/**
 	 * @brief Human-readable textual description of the circuit.
 	 */
-	std::string to_string() const;
+	[[nodiscard]] std::string to_string() const;
+
+	[[nodiscard]] auto make_controlled() const -> Circuit;
 
  private:
 	std::vector<gates::QuantumGate> operations_;
+
+	[[nodiscard]] explicit Circuit(
+			std::vector<gates::QuantumGate> const& operations)
+			: operations_(operations) {}
 };
 
 /**
@@ -161,7 +167,8 @@ std::optional<Circuit> create_gqsvt_circuit(
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda = 0.0,
 		double hermiticity_tolerance = 1e-12,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory = {});
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
 }  // namespace qsvt_tools::circuit
