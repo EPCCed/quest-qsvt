@@ -134,11 +134,14 @@ class QSPSolverInterface {
 		                                  .abs_tolerance = params.tolerance,
 		                                  .max_iterations = params.max_iterations,
 		                                  .verbose = params.verbose};
-		return remez::remez_approximation(fun, a, b, degree, rem_config)
-		    .and_then([](auto&& res) {
-					auto& coeffs = res.coefficients;
-					return polynomial::Chebyshev<real_type>{coeffs};
-				});
+
+		auto approx = remez::remez_approximation(fun, degree, a, b , rem_config);
+		if (!approx) {
+			return std::nullopt;
+		}
+		auto& approx_val = approx.value();
+		auto& coeffs = approx_val.coefficients;
+		return polynomial::Chebyshev<real_type>{coeffs};
 	}
 };
 
@@ -186,7 +189,7 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 
 		weiss::WeissConfig w_conf{.max_iterations = params.max_iterations,
 		                          .verbose = params.verbose};
-		auto& poly_b = laurent_poly_res.value();
+		auto poly_b = laurent_poly_res.value().template cast_coeffs<complex_type>();
 		auto weiss_res = weiss::completion(poly_b, params.tolerance, w_conf);
 		if (!weiss_res) {
 			return std::unexpected(QSPError::ConvergenceFailure);
@@ -200,7 +203,7 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 		auto& gamma_seq = nlifft_res.value();
 		auto& gamma_vals = gamma_seq.gamma;
 
-		auto compute_phi = [](Scalar const& f) static -> real_type {
+		auto compute_phi = [](complex_type const& f) static -> real_type {
 			if (std::abs(f) < polynomial::machine_threshold<Scalar>()) {
 				return real_type{0};
 			} else if (std::abs(std::imag(f)) <
@@ -222,7 +225,7 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 				ranges::to_vector;
 		std::vector<real_type> const psi_vals =
 				views::zip_with(
-						[](Scalar Fk, real_type phik) -> real_type {
+						[](complex_type Fk, real_type phik) -> real_type {
 							return std::atan(
 									std::imag(Fk * std::exp(complex_type{0, -2} * phik)));
 						},

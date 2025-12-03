@@ -143,6 +143,56 @@ TEST_CASE("Monomial: addition, subtraction, scalar multiply - Boost",
 	             Matchers::Approx<bn::cpp_bin_float_100>({2.0, 4.0, 6.0}));
 }
 
+TEST_CASE("Coefficient casting enforces safe promotions",
+          "[unit][polynomial][cast]") {
+	static_assert(
+			polynomial::coeff_castable<polynomial::Monomial<float> const, double>);
+
+	SECTION("Real coefficients widen safely") {
+		polynomial::Monomial<float> p({1.5F, -2.0F});
+		auto as_double = p.cast_coeffs<double>();
+		REQUIRE(as_double.offset() == 0);
+		REQUIRE(as_double.coeffs_dense().size() == 2);
+		REQUIRE_THAT(as_double.coeffs_dense()[0], WithinAbs(1.5, 1e-12));
+		REQUIRE_THAT(as_double.coeffs_dense()[1], WithinAbs(-2.0, 1e-12));
+	}
+
+	SECTION("Real to complex keeps params and zero imaginary parts") {
+		polynomial::BasisParams<float> params{};
+		params.laguerre_alpha = 2.0F;
+		polynomial::Laguerre<float> p({1.0F, 0.5F}, 0, params);
+
+		auto as_complex = p.cast_coeffs<std::complex<double>>();
+		auto const& coeffs = as_complex.coeffs_dense();
+		REQUIRE(coeffs.size() == 2);
+		REQUIRE_THAT(coeffs[0].real(), WithinAbs(1.0, 1e-12));
+		REQUIRE_THAT(coeffs[0].imag(), WithinAbs(0.0, 1e-12));
+		REQUIRE_THAT(coeffs[1].real(), WithinAbs(0.5, 1e-12));
+		REQUIRE_THAT(coeffs[1].imag(), WithinAbs(0.0, 1e-12));
+		REQUIRE_THAT(as_complex.params().laguerre_alpha, WithinAbs(2.0, 1e-12));
+	}
+
+	SECTION("Complex to wider complex preserves offset") {
+		polynomial::Laurent<std::complex<float>> l(
+				{{1.0F, 1.0F}, {-1.0F, 0.0F}}, -1);
+		auto widened = l.cast_coeffs<std::complex<double>>();
+		REQUIRE(widened.offset() == -1);
+		REQUIRE(widened.coeffs_dense().size() == 2);
+		REQUIRE_THAT(widened.coeffs_dense()[0].real(), WithinAbs(1.0, 1e-12));
+		REQUIRE_THAT(widened.coeffs_dense()[0].imag(), WithinAbs(1.0, 1e-12));
+		REQUIRE_THAT(widened.coeffs_dense()[1].real(), WithinAbs(-1.0, 1e-12));
+		REQUIRE_THAT(widened.coeffs_dense()[1].imag(), WithinAbs(0.0, 1e-12));
+	}
+
+	SECTION("Disallow narrowing or dropping imaginary parts") {
+		static_assert(!polynomial::coeff_castable<polynomial::Monomial<double> const,
+		                                          float>);
+		static_assert(
+				!polynomial::coeff_castable<polynomial::Monomial<std::complex<double>> const,
+		                                  double>);
+	}
+}
+
 TEST_CASE("Monomial: FFT product equals naive convolution",
           "[unit][polynomial]") {
 	using P = polynomial::Monomial<double>;

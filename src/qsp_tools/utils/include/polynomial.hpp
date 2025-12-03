@@ -18,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -104,6 +105,39 @@ constexpr auto machine_threshold() -> real_t<Scalar> {
 
 template <typename T>
 constexpr char var_symbol_v = complex_number<T> ? 'z' : 'x';
+
+/**
+ * @brief True when Scalar can be promoted to Target without narrowing or
+ * dropping the imaginary component.
+ */
+template <typename From, typename To>
+constexpr bool safe_polynomial_scalar_cast_v = [] {
+	using FromT = std::remove_cvref_t<From>;
+	using ToT = std::remove_cvref_t<To>;
+
+	if constexpr (std::is_same_v<FromT, ToT>) {
+		return true;
+	}
+	if constexpr (floating_point<FromT> && floating_point<ToT>) {
+		return std::numeric_limits<ToT>::digits >= std::numeric_limits<FromT>::digits;
+	}
+	if constexpr (floating_point<FromT> && complex_number<ToT>) {
+		using ToReal = typename ToT::value_type;
+		return std::numeric_limits<ToReal>::digits >=
+		       std::numeric_limits<FromT>::digits;
+	}
+	if constexpr (complex_number<FromT> && complex_number<ToT>) {
+		using FromReal = typename FromT::value_type;
+		using ToReal = typename ToT::value_type;
+		return std::numeric_limits<ToReal>::digits >=
+		       std::numeric_limits<FromReal>::digits;
+	}
+	return false;
+}();
+
+template <typename Poly, typename To>
+concept coeff_castable =
+    requires(Poly const& p) { p.template cast_coeffs<To>(); };
 
 /**
  * @brief Error codes for polynomial operations and conversions.
@@ -240,6 +274,12 @@ struct PolyBase {
 	auto evaluate(this Self const& self, X const& x) {
 		using polynomial::evaluate;  // enable ADL
 		return evaluate(self, x);
+	}
+
+	template <typename To, typename Self>
+		requires(safe_polynomial_scalar_cast_v<typename Self::scalar_type, To>)
+	auto cast_coeffs(this Self const& self) -> Polynomial<To, Self::basis_v> {
+		return self.template cast_coeffs_impl<To>();
 	}
 
 	template <typename Self>
@@ -1073,6 +1113,29 @@ class Polynomial : public PolyBase {
 	}
 
 	auto shift_impl(int offset) -> void { offset_ += offset; }
+
+	template <typename Target>
+	auto cast_coeffs_impl() const -> Polynomial<Target, B> {
+		using TargetReal = real_t<Target>;
+
+		auto params_cast = cast_params<TargetReal>(params_);
+		if constexpr (std::is_same_v<Scalar, Target>) {
+			return Polynomial<Target, B>{coeffs_, offset_, params_cast};
+		}
+
+		auto coeffs_cast = coeffs_.template cast<Target>();
+		return Polynomial<Target, B>{std::move(coeffs_cast), offset_, params_cast};
+	}
+
+	template <typename TargetReal>
+	static auto cast_params(BasisParams<real_type> const& params)
+			-> BasisParams<TargetReal> {
+		return BasisParams<TargetReal>{
+				.hermite_kind = params.hermite_kind,
+				.laguerre_alpha = static_cast<TargetReal>(params.laguerre_alpha),
+				.jacobi_alpha = static_cast<TargetReal>(params.jacobi_alpha),
+				.jacobi_beta = static_cast<TargetReal>(params.jacobi_beta)};
+	}
 
  public:
 	// ----------------------------------------------------------------------------------------

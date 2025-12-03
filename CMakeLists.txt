@@ -13,8 +13,10 @@ project(
 	VERSION 0.2.0
 	DESCRIPTION "QSVT and QSP with QuEST"
 	HOMEPAGE_URL "https://github.com/eessmann/quest-qsvt"
-	LANGUAGES CXX C
+	LANGUAGES CXX C Fortran
 )
+
+enable_language(Fortran OPTIONAL)
 
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
 include(cmake/PreventInSourceBuilds.cmake)
@@ -82,8 +84,7 @@ endif()
 if(quest_qsvt_ENABLE_INSTALL)
 	include(cmake/PackageProject.cmake)
 
-	quest_qsvt_package_project(
-		TARGETS
+	set(quest_qsvt_export_targets
 		qsvt_bin
 			qsvt_driver
 			io_manager
@@ -96,6 +97,7 @@ if(quest_qsvt_ENABLE_INSTALL)
 		qsp_solver
 		qsp_tools
 		qsvt_tools
+		qsvt_c_api
 		utilities
 		qsvt_config
 		convert
@@ -105,6 +107,12 @@ if(quest_qsvt_ENABLE_INSTALL)
 		fmt-header-only
 		spdlog_header_only
 	)
+
+	if(TARGET qsvt_fortran_api)
+		list(APPEND quest_qsvt_export_targets qsvt_fortran_api)
+	endif()
+
+	quest_qsvt_package_project(TARGETS ${quest_qsvt_export_targets})
 
 	set(CPACK_PACKAGE_FILE_NAME
 			"${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}-${GIT_SHORT_SHA}-${CMAKE_SYSTEM_NAME}-${CMAKE_BUILD_TYPE}-${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}"
