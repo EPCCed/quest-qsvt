@@ -36,6 +36,10 @@ void Circuit::add_pauli_x(int qubit) {
 	operations_.emplace_back(gates::PauliXOperation(qubit));
 }
 
+void Circuit::add_hadamard(int qubit) {
+	operations_.emplace_back(gates::HadamardOperation(qubit));
+}
+
 void Circuit::add_multi_state_controlled_reflection(
 		std::vector<int> const& control_qubits,
 		std::vector<int> const& control_states,
@@ -221,6 +225,10 @@ auto Circuit::make_controlled() const -> Circuit {
 				auto updated_target = op.target_qubits().front() + index_shift;
 				return gates::ControlledPauliXOperation(updated_target,
 		                                            {control_index});
+			},
+			[index_shift](gates::HadamardOperation const& op) -> gates::QuantumGate {
+			auto updated_target = op.target_qubits().front() + index_shift;
+			return gates::HadamardOperation(updated_target);
 			},
 			[index_shift,
 	     control_index](gates::MultiStateControlledReflectionOperation const& op)

@@ -31,6 +31,7 @@ target_sources(
 				 include/sampling/ensemble.hpp
 				 include/sampling/stochastic.hpp
 				 include/gates.hpp
+				 include/hadamard.hpp
 				 include/pauli_decomposer.hpp
 )
 
@@ -40,6 +41,7 @@ target_sources(
 					src/circuit.cpp
 					src/compatibility.cpp
 					src/gates.cpp
+					src/hadamard.cpp
 					src/pauli_decomposer.cpp
 )
 

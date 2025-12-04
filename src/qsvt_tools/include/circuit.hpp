@@ -57,6 +57,13 @@ class Circuit {
 	void add_pauli_x(int qubit);
 
 	/**
+	 * @brief Append a Hadamard gate on `qubit`.
+	 *
+	 * @param qubit Target qubit index in the register.
+	 */
+	void add_hadamard(int qubit);
+
+	/**
 	 * @brief Append a multi-state controlled reflection on target subsystem.
 	 *
 	 * Applies a reflection defined by an isometry on the target subsystem
@@ -138,6 +145,10 @@ class Circuit {
 	[[nodiscard]] std::string to_string() const;
 
 	[[nodiscard]] auto make_controlled() const -> Circuit;
+
+	[[nodiscard]] std::vector<gates::QuantumGate>& operations() {
+		return operations_;
+	}
 
  private:
 	std::vector<gates::QuantumGate> operations_;

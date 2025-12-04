@@ -381,6 +381,7 @@ class ControlledPauliXOperation : public ControlledGateOperation {
  */
 using QuantumGate = std::variant<RGateOperation,
                                  PauliXOperation,
+																 HadamardOperation,
                                  MultiStateControlledReflectionOperation,
                                  MultiStateControlledUnitaryOperation,
                                  ControlledRGateOperation,
