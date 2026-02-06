@@ -261,7 +261,7 @@ TEST_CASE("Compile‑time constants", "[unit][golden_search][constexpr]") {
 	static_assert(diff > -1e-15 && diff < 1e-15, "phi² must equal phi + 1");
 	spdlog::debug(
 			"boost::multiprecision::cpp_bin_float_50 is arithemtic: {}",
-			boost::is_arithmetic<boost::multiprecision::cpp_bin_float_50>::value);
+			boost::math::is_arithmetic<boost::multiprecision::cpp_bin_float_50>::value);
 	spdlog::debug("boost::multiprecision::cpp_bin_float_50 is number type: {}",
 	              boost::multiprecision::is_number<
 										boost::multiprecision::cpp_bin_float_50>::value);
