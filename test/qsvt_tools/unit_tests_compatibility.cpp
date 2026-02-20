@@ -4,6 +4,7 @@
 #include "compatibility.hpp"
 #include "config/eigen.hpp"
 #include "qsvt.hpp"
+#include "test_helpers.hpp"
 
 #include <quest.h>
 #include <catch2/catch_test_macros.hpp>
@@ -12,29 +13,15 @@
 #include <complex>
 #include <Eigen/Eigen>
 #include <numbers>
-#include <random>
+#include <ranges>
 #include <vector>
 
 namespace {
-// Helper for generating random matrices
-Eigen::MatrixXcd random_hermitian_matrix(int size) {
-	static std::mt19937 gen(42);  // Fixed seed for reproducibility
-	std::uniform_real_distribution<double> dist(-1.0, 1.0);
+constexpr double kTol = 1e-12;
 
-	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Zero(size, size);
-	for (int i = 0; i < size; ++i) {
-		for (int j = 0; j <= i; ++j) {
-			std::complex<double> val(dist(gen), dist(gen));
-			if (i == j) {
-				// Make diagonal elements real for a Hermitian matrix
-				matrix(i, i) = val.real();
-			} else {
-				matrix(i, j) = val;
-				matrix(j, i) = std::conj(val);
-			}
-		}
-	}
-	return matrix;
+auto random_hermitian_matrix(int size) -> Eigen::MatrixXcd {
+	static auto rng = test::support::make_rng(42U);
+	return test::support::random_hermitian_matrix(size, rng);
 }
 }  // namespace
 
@@ -43,15 +30,25 @@ TEST_CASE("QSVT Phase Angle Conversion", "[unit][qsvt][compatibility]") {
 	std::vector<double> qsvt_phases = {0.1, 0.2, 0.3, 0.4, 0.5};
 
 	// Convert to GQSVT angles
-	auto gqsvt_angles = qsvt_tools::convert_qsvt_to_gqsvt_angles(qsvt_phases);
+	auto gqsvt_angles = qsvt_tools::qsvt_to_gqsvt_angles(qsvt_phases);
 
 	REQUIRE(gqsvt_angles.size() == qsvt_phases.size());
 
-	// Check that each theta is π/2 and phi matches the original phase
-	for (size_t i = 0; i < gqsvt_angles.size(); ++i) {
-		REQUIRE(gqsvt_angles[i].first == Catch::Approx(std::numbers::pi / 2.0));
-		REQUIRE(gqsvt_angles[i].second == Catch::Approx(qsvt_phases[i]));
-	}
+	std::vector<double> theta(gqsvt_angles.size());
+	std::vector<double> phi(gqsvt_angles.size());
+	std::ranges::transform(gqsvt_angles,
+	                       theta.begin(),
+	                       [](auto const& angle) { return angle.first; });
+	std::ranges::transform(gqsvt_angles,
+	                       phi.begin(),
+	                       [](auto const& angle) { return angle.second; });
+
+	auto const expected_theta =
+			std::vector<double>(gqsvt_angles.size(), std::numbers::pi / 2.0);
+	REQUIRE_THAT(test::support::range_abs_diffs(theta, expected_theta),
+	             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
+	REQUIRE_THAT(test::support::range_abs_diffs(phi, qsvt_phases),
+	             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 }
 
 TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
@@ -83,7 +80,7 @@ TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
 	REQUIRE(circuit.size() == 1 + 2 * (num_phases - 1));
 
 	SECTION("Circuit Matches GQSVT") {
-		auto angles = qsvt_tools::convert_qsvt_to_gqsvt_angles(qsvt_phases);
+		auto angles = qsvt_tools::qsvt_to_gqsvt_angles(qsvt_phases);
 		auto gqsvt_circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
 		REQUIRE(gqsvt_circuit_opt.has_value());
 		REQUIRE(circuit.to_string() == gqsvt_circuit_opt->to_string());
@@ -120,7 +117,8 @@ TEST_CASE("QSVT Application with QSPPACK Phases",
 
 		// Check that the state changed (not a rigorous check, but ensures something
 		// happened)
-		REQUIRE(calcProbOfQubitOutcome(qureg, 0, 0) != Catch::Approx(1.0));
+		auto const zero_prob = calcProbOfQubitOutcome(qureg, 0, 0);
+		REQUIRE_FALSE(Catch::Matchers::WithinAbs(1.0, kTol).match(zero_prob));
 	}
 
 	SECTION("Matches GQSVT Application") {
@@ -129,7 +127,7 @@ TEST_CASE("QSVT Application with QSPPACK Phases",
 		initZeroState(ref);
 
 		bool success_compat = qsvt_tools::apply_qsvt(qureg, matrix, qsvt_phases);
-		auto angles = qsvt_tools::convert_qsvt_to_gqsvt_angles(qsvt_phases);
+		auto angles = qsvt_tools::qsvt_to_gqsvt_angles(qsvt_phases);
 		bool success_gqsvt =
 				qsvt_tools::apply_gqsvt(ref, matrix, angles, 0.0,
 				                        qsvt_tools::GQSVTPostselection::None);
@@ -140,9 +138,8 @@ TEST_CASE("QSVT Application with QSPPACK Phases",
 		auto amps = getQuregAmps(qureg, 0, qureg.numAmps);
 		auto amps2 = getQuregAmps(ref, 0, ref.numAmps);
 		REQUIRE(amps.size() == amps2.size());
-		for (size_t i = 0; i < amps.size(); ++i) {
-			REQUIRE(std::abs(amps[i] - amps2[i]) < 1e-12);
-		}
+		REQUIRE_THAT(test::support::range_abs_diffs(amps, amps2),
+		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 
 		destroyQureg(ref);
 	}
@@ -182,11 +179,16 @@ TEST_CASE("QSVT Application with QSPPACK Phases",
 		Eigen::Vector2cd expected = total * init_vec;
 
 		auto amps = getQuregAmps(qureg, 0, qureg.numAmps);
-		REQUIRE(std::abs(amps[0] - expected[0]) < 1e-12);
-		REQUIRE(std::abs(amps[1] - expected[1]) < 1e-12);
-		for (size_t i = 2; i < amps.size(); ++i) {
-			REQUIRE(std::abs(amps[i]) < 1e-12);
-		}
+		std::vector<std::complex<double>> const expected_ancilla{
+				expected(0), expected(1)};
+		std::vector<std::complex<double>> const actual_ancilla{amps[0], amps[1]};
+		REQUIRE_THAT(
+				test::support::range_abs_diffs(actual_ancilla, expected_ancilla),
+				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
+
+		auto const tail = amps | std::views::drop(2);
+		REQUIRE_THAT(test::support::range_abs_values(tail),
+		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 
 	// Clean up

@@ -2,10 +2,11 @@
 // Created by Erich Essmann on 17/02/2025.
 //
 #include "config/eigen.hpp"
+#include "test_helpers.hpp"
 
-#include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <Eigen/Dense>
 #include <random>
 
@@ -40,15 +41,14 @@ TEMPLATE_TEST_CASE_SIG("Matrix Square Root",
 
 		auto err = (mat - (mat_sqrt * mat_sqrt.adjoint()))
 		               .template lpNorm<Eigen::Infinity>();
-		REQUIRE(err == Catch::Approx(0).margin(TOL));
+		REQUIRE_THAT(err, Catch::Matchers::WithinAbs(0.0, TOL));
 	}
 
 	SECTION("Random Hermitian Matrices (Real)") {
-		thread_local std::random_device rd;
-		thread_local std::mt19937 gen(rd());
-		std::uniform_real_distribution<double> dis(-10, 10);
-
-		matrix_t mat_a = matrix_t::NullaryExpr([&dis]() { return dis(gen); });
+		static auto gen = test::support::make_rng(1234U);
+		matrix_t mat_a = matrix_t::NullaryExpr([]() {
+			return test::support::uniform_real(gen, -10.0, 10.0);
+		});
 		auto res_norm = qsvt_tools::block_encoding::spectral_norm(mat_a);
 		REQUIRE(res_norm);
 
@@ -61,19 +61,17 @@ TEMPLATE_TEST_CASE_SIG("Matrix Square Root",
 		auto mat_sqrt = *res;
 		auto err = (mat_h - (mat_sqrt * mat_sqrt.adjoint()))
 		               .template lpNorm<Eigen::Infinity>();
-		REQUIRE(err == Catch::Approx(0).margin(TOL));
+		REQUIRE_THAT(err, Catch::Matchers::WithinAbs(0.0, TOL));
 		if constexpr (VERBOSE) {
 			std::println("matrix sqrt (double) error: {}", err);
 		}
 	}
 
 	SECTION("Random Hermitian Matrices (Complex)") {
-		thread_local std::random_device rd;
-		thread_local std::mt19937 gen(rd());
-		std::uniform_real_distribution<double> dis(-10, 10);
-
-		cmatrix_t mat_a = cmatrix_t::NullaryExpr(
-				[&dis]() -> std::complex<double> { return {dis(gen), dis(gen)}; });
+		static auto gen = test::support::make_rng(5678U);
+		cmatrix_t mat_a = cmatrix_t::NullaryExpr([]() -> std::complex<double> {
+			return test::support::random_complex(gen, -10.0, 10.0);
+		});
 		auto res_norm = qsvt_tools::block_encoding::spectral_norm(mat_a);
 		REQUIRE(res_norm);
 
@@ -86,7 +84,7 @@ TEMPLATE_TEST_CASE_SIG("Matrix Square Root",
 		auto mat_sqrt = *res;
 		auto err = (mat_h - (mat_sqrt * mat_sqrt.adjoint()))
 		               .template lpNorm<Eigen::Infinity>();
-		REQUIRE(err == Catch::Approx(0).margin(TOL));
+		REQUIRE_THAT(err, Catch::Matchers::WithinAbs(0.0, TOL));
 		if constexpr (VERBOSE) {
 			std::println("matrix sqrt (complex) error: {}", err);
 		}

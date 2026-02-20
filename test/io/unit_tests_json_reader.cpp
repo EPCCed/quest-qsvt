@@ -81,7 +81,7 @@ TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
 	auto const& parsed = std::get<utils::reader::json::GQSPPhaseAngles>(parsed_variant);
 	REQUIRE(parsed.theta == sample.theta);
 	REQUIRE(parsed.psi == sample.psi);
-	REQUIRE(parsed.lambda == Catch::Approx(sample.lambda));
+	REQUIRE_THAT(parsed.lambda, Catch::Matchers::WithinAbs(sample.lambda, 1e-12));
 	REQUIRE(parsed.phi.empty());
 }
 
@@ -101,7 +101,7 @@ TEST_CASE("read_json_input accepts legacy phi key for GQSP angles",
 	REQUIRE(parsed.theta.empty());
 	REQUIRE(parsed.phi == std::vector<double>{0.1, 0.2});
 	REQUIRE(parsed.psi == std::vector<double>{0.3, 0.4});
-	REQUIRE(parsed.lambda == Catch::Approx(0.5));
+	REQUIRE_THAT(parsed.lambda, Catch::Matchers::WithinAbs(0.5, 1e-12));
 }
 
 TEST_CASE("read_json_input parses polynomials", "[io][json_reader]") {

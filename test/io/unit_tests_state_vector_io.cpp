@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_all.hpp>
 
 #include <chrono>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <h5pp/h5pp.h>
 
 #include <state_vector_io.hpp>
+#include "test_helpers.hpp"
 
 using utils::io::state_vector::read_state_vector;
 using utils::io::state_vector::write_state_vector;
@@ -53,7 +55,8 @@ TEST_CASE("state vector I/O round-trips complex amplitudes",
 
 	auto const read_res = read_state_vector(tmp.path);
 	REQUIRE(read_res);
-	CHECK(read_res->isApprox(expected, 1e-12));
+	CHECK_THAT(test::support::dense_abs_diffs(*read_res, expected),
+	           Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, 1e-12)));
 }
 
 TEST_CASE("state vector I/O round-trips real amplitudes",
@@ -66,7 +69,8 @@ TEST_CASE("state vector I/O round-trips real amplitudes",
 	REQUIRE(write_state_vector(tmp.path, expected));
 	auto const read_res = read_state_vector(tmp.path);
 	REQUIRE(read_res);
-	CHECK(read_res->isApprox(expected, 1e-12));
+	CHECK_THAT(test::support::dense_abs_diffs(*read_res, expected),
+	           Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, 1e-12)));
 }
 
 TEST_CASE("state vector reader accepts real64 datasets",
@@ -83,11 +87,11 @@ TEST_CASE("state vector reader accepts real64 datasets",
 
 	auto const read_res = read_state_vector(tmp.path);
 	REQUIRE(read_res);
-	Eigen::VectorXcd expected(payload.size());
-	for (Eigen::Index i = 0; i < expected.size(); ++i) {
-		expected(i) = payload[static_cast<std::size_t>(i)];
-	}
-	CHECK(read_res->isApprox(expected, 1e-12));
+	Eigen::VectorXcd expected = Eigen::Map<Eigen::VectorXd const>(
+			payload.data(), static_cast<Eigen::Index>(payload.size()))
+	                               .cast<std::complex<double>>();
+	CHECK_THAT(test::support::dense_abs_diffs(*read_res, expected),
+	           Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, 1e-12)));
 }
 
 TEST_CASE("state vector read failure modes", "[state-vector-io][errors]") {

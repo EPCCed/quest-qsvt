@@ -5,6 +5,7 @@ target_link_libraries(
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
 					Catch2::Catch2WithMain
+					quest_qsvt::quest_test_support
 					range-v3::range-v3
 					Eigen3::Eigen
 					fmt::fmt-header-only
@@ -74,6 +75,7 @@ target_link_libraries(
 		PRIVATE quest_qsvt::quest_qsvt_warnings
 		        quest_qsvt::quest_qsvt_options
 		        quest_test_runner
+		        quest_qsvt::quest_test_support
 		        Eigen3::Eigen
 		        range-v3::range-v3
 		        fmt::fmt-header-only
@@ -107,6 +109,7 @@ target_link_libraries(
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
 					Catch2::Catch2WithMain
+					quest_qsvt::quest_test_support
 					Eigen3::Eigen
 					range-v3::range-v3
 					fmt::fmt-header-only
@@ -140,6 +143,7 @@ target_link_libraries(
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
 					quest_test_runner
+					quest_qsvt::quest_test_support
 					Eigen3::Eigen
 					range-v3::range-v3
 					fmt::fmt-header-only

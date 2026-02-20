@@ -59,6 +59,7 @@ target_link_libraries(
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
 					Catch2::Catch2WithMain
+					quest_qsvt::quest_test_support
 					fmt::fmt-header-only
 					spdlog::spdlog_header_only
 					Eigen3::Eigen

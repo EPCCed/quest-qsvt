@@ -399,7 +399,7 @@ TEST_CASE("sup_norm_on_interval (Monomial<double>): simple polynomials",
 		auto got = sup_norm_on_interval(p, 0.0, 2.0);
 		REQUIRE(got.has_value());
 		auto ref = brute_sup_interval(p, 0.0, 2.0);
-		REQUIRE(got->value == Approx(ref.first).margin(1e-8));
+		REQUIRE_THAT(got->value, Matchers::WithinAbs(ref.first, 1e-8));
 		// argmax may differ slightly, but |P| should match closely
 		CHECK_THAT(std::abs(p.evaluate(got->x_argmax)),
 		           Matchers::WithinAbs(ref.first, 1e-8));
@@ -664,7 +664,7 @@ TEMPLATE_LIST_TEST_CASE(
 
 	// Sanity: reported point lies on the circle.
 	double dist = std::abs(got->z_argmax - center);
-	CHECK(dist == Approx(static_cast<double>(R)).margin(1e-8));
+	CHECK_THAT(dist, Matchers::WithinAbs(static_cast<double>(R), 1e-8));
 }
 
 // ============================================================================
@@ -819,7 +819,8 @@ TEST_CASE(
 	CHECK_THAT(static_cast<double>(got->value),
 	           Catch::Matchers::WithinRel(static_cast<double>(ref.first), 1e-2));
 	// point should be on the circle
-	CHECK(std::abs(got->z_argmax - center) == Approx(R).margin(1e-8));
+	CHECK_THAT(std::abs(got->z_argmax - center),
+	           Catch::Matchers::WithinAbs(R, 1e-8));
 }
 
 TEST_CASE(

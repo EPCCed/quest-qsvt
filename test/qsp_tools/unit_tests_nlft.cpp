@@ -17,6 +17,7 @@
 #include "formatter.hpp"
 #include "nlft.hpp"
 #include "polynomial.hpp"
+#include "random_poly_helpers.hpp"
 #include "weiss.hpp"
 
 using namespace qsp_tools;
@@ -25,53 +26,6 @@ using namespace qsp_tools::nlft;
 using namespace Catch;
 
 namespace {
-
-// Random polynomial factory (sets sensible basis params)
-template <typename Poly, typename RNG>
-auto random_poly(int deg, double eta, RNG& rng) -> Poly {
-	using Scalar = typename Poly::scalar_type;
-	using Real = real_t<Scalar>;
-
-	auto urand = []<typename T>(RNG& gen, T lo, T hi) -> T {
-		std::uniform_real_distribution<T> d(lo, hi);
-		return d(gen);
-	};
-
-	auto rand_real = [&](Real lo, Real hi) { return urand(rng, lo, hi); };
-
-	Eigen::VectorX<Scalar> c(deg + 1);
-	if constexpr (std::is_same_v<Scalar, std::complex<double>>) {
-		for (int i = 0; i <= deg; ++i) {
-			c[i] = Scalar(rand_real(-1.0, 1.0), rand_real(-1.0, 1.0));
-		}
-	} else {
-		for (int i = 0; i <= deg; ++i) {
-			c[i] = rand_real(-1.0, 1.0);
-		}
-	}
-	Poly poly;
-
-	if constexpr (Poly::basis_v == Basis::Hermite) {
-		poly = Poly{std::move(c), 0, {.hermite_kind = 1}};  // physicists
-	} else if constexpr (Poly::basis_v == Basis::Laguerre) {
-		poly = Poly{std::move(c), 0, {.laguerre_alpha = Real(0.3)}};
-	} else if constexpr (Poly::basis_v == Basis::Jacobi) {
-		poly = Poly{
-				std::move(c), 0, {.jacobi_alpha = Real(0.2), .jacobi_beta = Real(0.4)}};
-	} else {
-		poly = Poly{std::move(c)};
-	}
-	auto norm_exp = sup_norm_on_disc(poly, {0.0, 0.0}, 1.0);
-	if (!norm_exp) {
-		return {};
-	}
-	auto norm = norm_exp.value();
-
-	if (norm.value > eta) {
-		return Scalar{(1.0 - eta) / norm.value, 0.0} * poly;
-	}
-	return poly;
-}
 
 // Helper to compute relative error
 template <typename Derived>
@@ -158,7 +112,7 @@ TEST_CASE("Inverse NLFFT: roundtrip", "[unit][nlft][!mayfail]") {
 	std::mt19937_64 rng(getSeed());
 
 	for (auto trail = 0; trail < 8; ++trail) {
-		Poly b = random_poly<Poly>(order, 0.25, rng);
+		Poly b = test::qsp::random_poly<Poly>(order, 0.25, rng);
 		auto weiss_res = weiss::completion(b);
 		REQUIRE(weiss_res.has_value());
 
@@ -186,7 +140,7 @@ TEST_CASE("Inverse NLFFT: very big", "[.][unit][nlft][big]") {
 	int const order = 4000000;
 	std::mt19937 rng(getSeed());
 
-	Poly b = random_poly<Poly>(order, 0.50, rng);
+	Poly b = test::qsp::random_poly<Poly>(order, 0.50, rng);
 	auto weiss_res = weiss::completion(b, 1e-10);
 	REQUIRE(weiss_res.has_value());
 
@@ -249,7 +203,7 @@ static std::map<int, Poly>& targets() {
 
 		for (int order : orders) {
 			spdlog::error("Generating Benchmark polymonial for order: {}", order);
-			m.emplace(order, random_poly<Poly>(order, 0.5, rng));
+			m.emplace(order, test::qsp::random_poly<Poly>(order, 0.5, rng));
 		}
 		return m;
 	}();

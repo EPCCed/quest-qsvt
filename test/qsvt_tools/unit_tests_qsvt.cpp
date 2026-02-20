@@ -4,9 +4,11 @@
 
 #include "config/eigen.hpp"
 #include "qsvt.hpp"
+#include "test_helpers.hpp"
 
 #include <quest.h>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_all.hpp>
 #include <bit>
 #include <cmath>
 #include <complex>
@@ -24,20 +26,19 @@ constexpr double kInverseTol = 2e-4;
 template <typename Scalar>
 auto random_matrix(int rows, int cols)
 		-> Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> {
-	static std::mt19937 gen(42);
-	std::uniform_real_distribution<double> dist(-1.0, 1.0);
+	static auto gen = test::support::make_rng(42U);
 
 	Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> result(rows, cols);
 	if constexpr (std::is_same_v<Scalar, std::complex<double>>) {
 		for (int i = 0; i < rows; ++i) {
 			for (int j = 0; j < cols; ++j) {
-				result(i, j) = std::complex<double>(dist(gen), dist(gen));
+				result(i, j) = test::support::random_complex(gen);
 			}
 		}
 	} else {
 		for (int i = 0; i < rows; ++i) {
 			for (int j = 0; j < cols; ++j) {
-				result(i, j) = dist(gen);
+				result(i, j) = test::support::uniform_real(gen, -1.0, 1.0);
 			}
 		}
 	}
@@ -45,20 +46,14 @@ auto random_matrix(int rows, int cols)
 }
 
 auto random_hermitian_matrix(int size) -> Eigen::MatrixXcd {
-	auto matrix = random_matrix<std::complex<double>>(size, size);
-	return 0.5 * (matrix + matrix.adjoint());
+	static auto gen = test::support::make_rng(1337U);
+	return test::support::random_hermitian_matrix(size, gen);
 }
 
 auto generate_test_angles(int num_angles) -> std::vector<std::pair<double, double>> {
-	static std::mt19937 gen(42);
-	std::uniform_real_distribution<double> dist(0.0, 2.0 * std::numbers::pi);
-
-	std::vector<std::pair<double, double>> angles;
-	angles.reserve(static_cast<std::size_t>(num_angles));
-	for (int i = 0; i < num_angles; ++i) {
-		angles.emplace_back(dist(gen), dist(gen));
-	}
-	return angles;
+	static auto gen = test::support::make_rng(7U);
+	return test::support::random_angle_pairs(static_cast<std::size_t>(num_angles),
+	                                         gen);
 }
 
 auto query_qubits(Eigen::MatrixXcd const& matrix) -> int {
@@ -70,7 +65,7 @@ auto query_qubits(Eigen::MatrixXcd const& matrix) -> int {
 			static_cast<std::uint64_t>(encoding->U.rows())));
 }
 
-void set_odd_right_isometry_input(Qureg& qureg, Eigen::VectorXcd const& data_state) {
+void set_odd_right_input(Qureg& qureg, Eigen::VectorXcd const& data_state) {
 	std::vector<qcomp> amps(static_cast<std::size_t>(qureg.numAmps),
 	                        qcomp{0.0, 0.0});
 	for (int i = 0; i < data_state.size(); ++i) {
@@ -172,7 +167,7 @@ TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
 	for (int basis_col = 0; basis_col < 2; ++basis_col) {
 		Eigen::VectorXcd input = Eigen::VectorXcd::Zero(1 << (total_qubits - 2));
 		input(basis_col) = 1.0;
-		set_odd_right_isometry_input(qureg, input);
+		set_odd_right_input(qureg, input);
 
 		bool const success = qsvt_tools::apply_gqsvt(
 				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
@@ -188,10 +183,16 @@ TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
 		INFO("output_h1=" << output_h1.transpose());
 		INFO("expected=" << expected.transpose());
 
-		REQUIRE(std::abs(output(0) - expected(0)) < kInverseTol);
-		REQUIRE(std::abs(output(1) - expected(1)) < kInverseTol);
-		REQUIRE(std::abs(output(2)) < 2e-8);
-		REQUIRE(std::abs(output(3)) < 2e-8);
+		REQUIRE_THAT(
+				test::support::range_abs_diffs(
+						std::vector<std::complex<double>>{output(0), output(1)},
+						std::vector<std::complex<double>>{expected(0), expected(1)}),
+				Catch::Matchers::AllMatch(
+						Catch::Matchers::WithinAbs(0.0, kInverseTol)));
+		REQUIRE_THAT(
+				test::support::range_abs_values(std::vector<std::complex<double>>{
+						output(2), output(3)}),
+				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, 2e-8)));
 	}
 
 	destroyQureg(qureg);
@@ -213,7 +214,7 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 	input(1) = normalised_input(1);
 
 	SECTION("Unnormalised postselected output equals A^{-1}|psi>") {
-		set_odd_right_isometry_input(qureg, input);
+		set_odd_right_input(qureg, input);
 
 		bool const success = qsvt_tools::apply_gqsvt(
 				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
@@ -223,15 +224,22 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 		Eigen::VectorXcd const output = extract_data_block(qureg, 0);
 		Eigen::Vector2cd const expected = expected_inverse * normalised_input;
 
-		REQUIRE(std::abs(output(0) - expected(0)) < kInverseTol);
-		REQUIRE(std::abs(output(1) - expected(1)) < kInverseTol);
-		REQUIRE(std::abs(output(2)) < 2e-8);
-		REQUIRE(std::abs(output(3)) < 2e-8);
-		REQUIRE(std::abs(calcTotalProb(qureg) - expected.squaredNorm()) < kInverseTol);
+		REQUIRE_THAT(
+				test::support::range_abs_diffs(
+						std::vector<std::complex<double>>{output(0), output(1)},
+						std::vector<std::complex<double>>{expected(0), expected(1)}),
+				Catch::Matchers::AllMatch(
+						Catch::Matchers::WithinAbs(0.0, kInverseTol)));
+		REQUIRE_THAT(
+				test::support::range_abs_values(std::vector<std::complex<double>>{
+						output(2), output(3)}),
+				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, 2e-8)));
+		REQUIRE_THAT(std::abs(calcTotalProb(qureg) - expected.squaredNorm()),
+		             Catch::Matchers::WithinAbs(0.0, kInverseTol));
 	}
 
 	SECTION("Renormalised postselected output matches normalised inverse action") {
-		set_odd_right_isometry_input(qureg, input);
+		set_odd_right_input(qureg, input);
 
 		bool const success = qsvt_tools::apply_gqsvt(
 				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
@@ -242,9 +250,14 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 		Eigen::Vector2cd const expected =
 				(expected_inverse * normalised_input).normalized();
 
-		REQUIRE(std::abs(output(0) - expected(0)) < kInverseTol);
-		REQUIRE(std::abs(output(1) - expected(1)) < kInverseTol);
-		REQUIRE(std::abs(calcTotalProb(qureg) - 1.0) < 1e-10);
+		REQUIRE_THAT(
+				test::support::range_abs_diffs(
+						std::vector<std::complex<double>>{output(0), output(1)},
+						std::vector<std::complex<double>>{expected(0), expected(1)}),
+				Catch::Matchers::AllMatch(
+						Catch::Matchers::WithinAbs(0.0, kInverseTol)));
+		REQUIRE_THAT(std::abs(calcTotalProb(qureg) - 1.0),
+		             Catch::Matchers::WithinAbs(0.0, 1e-10));
 	}
 
 	destroyQureg(qureg);

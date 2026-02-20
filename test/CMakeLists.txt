@@ -33,6 +33,17 @@ target_sources(quest_test_runner PRIVATE catch_main.cpp)
 target_link_libraries(quest_test_runner PUBLIC QuEST::QuEST)
 target_link_libraries(quest_test_runner PUBLIC Catch2::Catch2)
 
+add_library(quest_test_support INTERFACE)
+add_library(quest_qsvt::quest_test_support ALIAS quest_test_support)
+target_sources(
+	quest_test_support
+	INTERFACE
+		FILE_SET test_support_headers
+		TYPE HEADERS
+		BASE_DIRS support
+		FILES support/test_helpers.hpp
+)
+
 add_subdirectory(utils)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)

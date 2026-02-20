@@ -4,9 +4,10 @@
 
 #include "config/eigen.hpp"
 #include "pauli_decomposer.hpp"
+#include "test_helpers.hpp"
 
-#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_all.hpp>
 #include <cmath>
 #include <complex>
 #include <Eigen/Dense>
@@ -16,22 +17,14 @@
 using Eigen::MatrixXcd;
 using std::complex;
 using namespace qsvt_tools::pauli;
-using Catch::Approx;
 
 namespace {
+constexpr double kTol = 1e-12;
+
 // Helper for generating random matrices
 MatrixXcd generateRandomMatrix(int size) {
-	static std::mt19937_64 rng(42);  // Fixed seed for reproducibility
-	std::uniform_real_distribution<double> dist(-1.0, 1.0);
-
-	MatrixXcd matrix(size, size);
-	for (int i = 0; i < size; ++i) {
-		for (int j = 0; j < size; ++j) {
-			matrix(i, j) = complex<double>(dist(rng), dist(rng));
-		}
-	}
-
-	return matrix;
+	static auto rng = test::support::make_rng64(42U);
+	return test::support::random_complex_matrix(size, size, rng);
 }
 
 // Helper to verify decomposition is correct by reconstructing the matrix
@@ -109,10 +102,10 @@ TEST_CASE("Pauli decomposition for simple matrices", "[unit][pauli]") {
 		Eigen::VectorXcd coeffs = decompose_matrix_to_pauli(identity);
 
 		REQUIRE(coeffs.size() == 4);
-		REQUIRE(std::abs(coeffs(0)) == Approx(1.0));  // I component
-		REQUIRE(std::abs(coeffs(1)) == Approx(0));    // X component
-		REQUIRE(std::abs(coeffs(2)) == Approx(0));    // Y component
-		REQUIRE(std::abs(coeffs(3)) == Approx(0));    // Z component
+		std::vector<double> const expected{1.0, 0.0, 0.0, 0.0};
+		REQUIRE_THAT(test::support::range_abs_diffs(
+				             test::support::dense_abs_values(coeffs), expected),
+		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 
 	SECTION("Pauli X matrix") {
@@ -122,10 +115,10 @@ TEST_CASE("Pauli decomposition for simple matrices", "[unit][pauli]") {
 		Eigen::VectorXcd coeffs = decompose_matrix_to_pauli(x_matrix);
 
 		REQUIRE(coeffs.size() == 4);
-		REQUIRE(std::abs(coeffs(0)) == Approx(0));    // I component
-		REQUIRE(std::abs(coeffs(1)) == Approx(1.0));  // X component
-		REQUIRE(std::abs(coeffs(2)) == Approx(0));    // Y component
-		REQUIRE(std::abs(coeffs(3)) == Approx(0));    // Z component
+		std::vector<double> const expected{0.0, 1.0, 0.0, 0.0};
+		REQUIRE_THAT(test::support::range_abs_diffs(
+				             test::support::dense_abs_values(coeffs), expected),
+		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 
 	SECTION("Hadamard matrix") {
@@ -136,10 +129,10 @@ TEST_CASE("Pauli decomposition for simple matrices", "[unit][pauli]") {
 		Eigen::VectorXcd coeffs = decompose_matrix_to_pauli(h_matrix);
 
 		REQUIRE(coeffs.size() == 4);
-		REQUIRE(std::abs(coeffs(0)) == Approx(0));          // I component
-		REQUIRE(std::abs(coeffs(1)) == Approx(inv_sqrt2));  // X component
-		REQUIRE(std::abs(coeffs(2)) == Approx(0));          // Y component
-		REQUIRE(std::abs(coeffs(3)) == Approx(inv_sqrt2));  // Z component
+		std::vector<double> const expected{0.0, inv_sqrt2, 0.0, inv_sqrt2};
+		REQUIRE_THAT(test::support::range_abs_diffs(
+				             test::support::dense_abs_values(coeffs), expected),
+		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 }
 
@@ -162,12 +155,7 @@ TEST_CASE("Random matrix decomposition and reconstruction", "[unit][pauli]") {
 		// Reconstruct the matrix from Pauli coefficients
 		MatrixXcd reconstructed = reconstructMatrix(coeffs, num_qubits);
 
-		// Verify the reconstructed matrix matches the original
-		for (int i = 0; i < dim; ++i) {
-			for (int j = 0; j < dim; ++j) {
-				REQUIRE(reconstructed(i, j).real() == Approx(matrix(i, j).real()));
-				REQUIRE(reconstructed(i, j).imag() == Approx(matrix(i, j).imag()));
-			}
-		}
+		REQUIRE_THAT(test::support::dense_abs_diffs(reconstructed, matrix),
+		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 }
