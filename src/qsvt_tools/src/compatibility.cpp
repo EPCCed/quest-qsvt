@@ -17,9 +17,8 @@ std::vector<std::pair<double, double>> convert_qsvt_to_gqsvt_angles(
 	gqsvt_angles.reserve(qsvt_phases.size());
 
 	for (auto phase : qsvt_phases) {
-		// In QSVT, angles are used in Z-X-Z rotations where the amplitude is fixed
-		// at π/2 For GQSVT, we use (θ, φ) pairs in the R-gate which is equivalent
-		// when θ=π/2
+		// QSPPACK-style QSVT provides a Z-phase list. Our GQSVT R gate expects
+		// (theta_x, phi_z), so we fix theta_x = pi/2 and map phi_z <- phase.
 		gqsvt_angles.emplace_back(std::numbers::pi / 2.0, phase);
 	}
 

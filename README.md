@@ -203,6 +203,13 @@ Provide one of the following structures for `--qsp` / `--angles`:
   Supported bases are `Monomial`, `Chebyshev`, `Hermite`, `Laguerre`, `Jacobi`, and `Laurent`. Polynomial payloads are solved on the fly via the nonlinear Fourier transform (NLFT) solver to obtain GQSP phases.
   Legacy `phi` is still accepted as an alias for `theta` in GQSP angle JSON files.
 
+**Angle convention map (driver, qsvt_tools, qsp_tools)**  
+- `qsvt_tools` applies rotations as `R(theta_x, phi_z, lambda)`; angle pairs are stored as `(theta_x, phi_z)`.
+- `QSPPhaseAngles` JSON (`angles`) follows QSPPACK-style phases and is mapped to `(theta_x=pi/2, phi_z=angle_k)` for each entry.
+- `GQSPPhaseAngles` JSON uses `theta -> theta_x`, `psi -> phi_z`, and `lambda -> lambda`.
+- `qsp_tools::solvers::NLFTSolver` returns the arXiv:2503.03026 convention: `theta` is the Z-phase sequence and `psi` is the X-rotation sequence. The driver converts solver output with `(theta_x, phi_z) = (psi, theta)` before calling `apply_gqsvt`.
+- If you need arXiv:2308.01501 (MW) parameterization, use `qsp_tools::solvers::export_mw_gqsp(...)`.
+
 **State vectors (HDF5)**  
 - Dataset `/state/vector` containing either `complex128` amplitudes or `real64` values (auto-promoted to complex)
 - Attribute `length` (64-bit integer) must match both dataset length and simulated register size

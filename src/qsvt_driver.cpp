@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <numeric>
 #include <ranges>
+#include <span>
 #include <string>
 #include <system_error>
 #include <variant>
@@ -189,6 +190,28 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 			return "unknown error";
 	}
 	return "unrecognised error";
+}
+
+auto make_gqsvt_angles(std::span<const double> theta_x,
+                       std::span<const double> psi_z)
+		-> std::vector<std::pair<double, double>> {
+	std::vector<std::pair<double, double>> angles;
+	angles.reserve(theta_x.size());
+	for (std::size_t i = 0; i < theta_x.size(); ++i) {
+		angles.emplace_back(theta_x[i], psi_z[i]);
+	}
+	return angles;
+}
+
+auto make_gqsvt_angles_from_solver(qsp_solvers::QSPPhases<double> const& phases)
+		-> std::vector<std::pair<double, double>> {
+	// qsp_tools NLFT convention (arXiv:2503.03026):
+	// - phases.theta: Z phases
+	// - phases.psi:   X-rotation angles
+	//
+	// qsvt_tools::apply_gqsvt expects R(theta_x, phi_z), so map as:
+	// theta_x <- phases.psi, phi_z <- phases.theta.
+	return make_gqsvt_angles(phases.psi, phases.theta);
 }
 
 struct QuestEnvGuard {};
@@ -584,15 +607,16 @@ auto run_simulation(CliConfig const& config) -> int {
 			}
 
 			bool const using_legacy_phi = input.theta.empty();
-			auto const& theta = using_legacy_phi ? input.phi : input.theta;
-			if (theta.size() != input.psi.size()) {
+			auto const& theta_x = using_legacy_phi ? input.phi : input.theta;
+			auto const& psi_z = input.psi;
+			if (theta_x.size() != psi_z.size()) {
 				spdlog::error(
 						"GQSP phase arrays theta/phi (size {}) and psi (size {}) must "
 						"be equal length",
-						theta.size(), input.psi.size());
+						theta_x.size(), psi_z.size());
 				return false;
 			}
-			if (theta.empty()) {
+			if (theta_x.empty()) {
 				spdlog::error("GQSP phase arrays must not be empty");
 				return false;
 			}
@@ -604,16 +628,9 @@ auto run_simulation(CliConfig const& config) -> int {
 			auto postselection =
 					resolve_gqsvt_postselection_for_precomputed_angles(
 							config.postselection);
-
-			auto angle_range = std::views::iota(std::size_t{0}, theta.size()) |
-			                   std::views::transform([&](std::size_t i) {
-				                   return std::pair{theta[i], input.psi[i]};
-			                   });
-			auto angles =
-					angle_range |
-					std::ranges::to<std::vector<std::pair<double, double>>>();
+			auto angles = make_gqsvt_angles(theta_x, psi_z);
 			spdlog::info(
-					"Applying GQSVT with {} (theta, psi) angle pairs (λ = {:.6f}, "
+					"Applying GQSVT with {} (theta_x, psi_z) angle pairs (λ = {:.6f}, "
 					"postselection = {})",
 					angles.size(), input.lambda,
 					gqsvt_postselection_label(postselection));
@@ -662,21 +679,14 @@ auto run_simulation(CliConfig const& config) -> int {
 				return false;
 			}
 
-			auto angle_pairs =
-					std::views::iota(std::size_t{0}, phases.theta.size()) |
-					std::views::transform([&](std::size_t i) {
-						return std::pair{phases.theta[i], phases.psi[i]};
-					});
-			auto angles =
-					angle_pairs |
-					std::ranges::to<std::vector<std::pair<double, double>>>();
+			auto angles = make_gqsvt_angles_from_solver(phases);
 
 			auto postselection =
 					resolve_gqsvt_postselection_for_polynomial(
 							config.postselection, poly_variant_expected.value());
 
 			spdlog::info(
-					"Derived {} GQSP (theta, psi) angle pairs from polynomial; "
+					"Derived {} GQSP (theta_x, psi_z) angle pairs from polynomial; "
 					"applying GQSVT (λ = {:.6f}, postselection = {})",
 					angles.size(), phases.lambda,
 					gqsvt_postselection_label(postselection));

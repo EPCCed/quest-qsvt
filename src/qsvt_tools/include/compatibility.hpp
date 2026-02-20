@@ -18,21 +18,21 @@ namespace qsvt_tools {
  * @file compatibility.hpp
  * @brief Interop helpers bridging QSPPACK-style QSVT phases and GQSVT circuits.
  *
- * QSPPACK expresses QSVT sequences as a list of phase angles applied with a
- * fixed rotation amplitude. In this project, GQSVT uses an `R(θ, φ, λ)`-style
- * parameterisation. These helpers convert the former into (θ, φ) angle pairs,
- * and provide convenience wrappers to build circuits and directly apply QSVT
- * using those inputs.
+ * QSPPACK expresses QSVT sequences as a list of Z-phase angles applied with a
+ * fixed X-rotation amplitude. In this project, GQSVT uses an
+ * `R(θ_x, φ_z, λ)`-style parameterisation. These helpers convert the former
+ * into `(θ_x, φ_z)` angle pairs and provide convenience wrappers to build
+ * circuits and directly apply QSVT using those inputs.
  */
 
 /**
- * @brief Convert QSPPACK QSVT phase list to GQSVT (θ, φ) angle pairs.
+ * @brief Convert QSPPACK QSVT phase list to GQSVT `(θ_x, φ_z)` angle pairs.
  *
- * Maps each QSP phase φ_k to a GQSVT rotation R(θ=π/2, φ=φ_k). The returned
- * vector preserves order and can be fed directly to GQSVT builders.
+ * Maps each QSP phase to a GQSVT rotation `R(θ_x=π/2, φ_z=phase_k)`. The
+ * returned vector preserves order and can be fed directly to GQSVT builders.
  *
- * @param qsvt_phases  Sequence of QSPPACK phases φ_k.
- * @return Vector of angle pairs (θ_k, φ_k) with θ_k = π/2 for all k.
+ * @param qsvt_phases  Sequence of QSPPACK Z-phases.
+ * @return Vector of angle pairs `(θ_x, φ_z)` with `θ_x = π/2` for all entries.
  */
 std::vector<std::pair<double, double>> convert_qsvt_to_gqsvt_angles(
 		std::vector<double> const& qsvt_phases);

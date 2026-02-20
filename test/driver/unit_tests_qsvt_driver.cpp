@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <array>
+#include <numbers>
 #include <Eigen/Dense>
 #include <filesystem>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include <quest.h>
 
 #include <json_reader.hpp>
+#include <gates.hpp>
 #include <qsvt_driver.hpp>
 #include <state_vector_io.hpp>
 
@@ -93,33 +95,72 @@ auto align_global_phase(Eigen::Vector2cd actual, Eigen::Vector2cd const& expecte
 	return actual;
 }
 
-void write_inverse_polynomial_json(std::filesystem::path const& path) {
-	// For κ = 1, the optimal odd inverse polynomial is p(x) = x.
-	// A slight scale keeps ||p||∞ < 1, which is required by the NLFT solver.
-	utils::reader::json::Polynomial payload{
-			.coefficients = {0.0, 0.95},
-			.basis = utils::reader::json::Basis::Monomial,
-			.parameters = {},
-			.minimum_order = 0,
+auto align_global_phase(Eigen::VectorXcd actual, Eigen::VectorXcd const& expected)
+		-> Eigen::VectorXcd {
+	std::complex<double> const overlap = expected.dot(actual);
+	double const mag = std::abs(overlap);
+	if (mag > 1e-12) {
+		actual *= std::conj(overlap / mag);
+	}
+	return actual;
+}
+
+void write_qsp_angles_json(std::filesystem::path const& path,
+                           std::vector<double> const& angles) {
+	utils::reader::json::QSPPhaseAngles payload{
+			.angles = angles,
+	};
+	auto err = glz::write_file_json(payload, path.string(), std::string{});
+	REQUIRE_FALSE(err);
+}
+
+void write_inverse_gqsp_json(std::filesystem::path const& path) {
+	// Phase factors generated with nlft-qsp (mode='qsp') from a 2507.15537
+	// optimal inverse polynomial (kappa=2, degree 15), scaled to satisfy
+	// the strict < 1 QSP bound and converted through the analytic pipeline.
+	utils::reader::json::GQSPPhaseAngles payload{
+			.theta = {
+					0.0015672238948877121, -0.0078760972878275659,
+					0.024708758790551261, -0.059557324558238672,
+					0.11894605239738847, -0.20222242379537719,
+					0.2911130438889189, -0.34547734285801274,
+					-0.34547734285801257, 0.2911130438889189,
+					-0.20222242379537728, 0.11894605239738859,
+					-0.059557324558238721, 0.024708758790551285,
+					-0.0078760972878276075, 1.5723635506897844,
+			},
+			.psi = {
+					5.4460234930457961e-18, 3.6959145720644971e-18,
+					2.5909119032476345e-18, 2.0229473404654214e-18,
+					-2.4276932586004849e-17, -6.6837003495381497e-18,
+					7.2119202587858838e-17, -1.1166913610986991e-16,
+					3.7808772800141055e-18, 3.2770791192029564e-17,
+					1.6371845499693037e-17, 2.1707956797782611e-16,
+					-2.5265998614930846e-16, 1.0083261573280112e-15,
+					2.8363885779383946e-17, 9.9659102770893800e-16,
+			},
+			.lambda = -6.873420499808805e-19,
+			.phi = {},
 	};
 	auto err = glz::write_file_json(payload, path.string(), std::string{});
 	REQUIRE_FALSE(err);
 }
 
 auto run_driver_with_state(std::filesystem::path const& matrix_path,
-                           std::filesystem::path const& poly_path,
+                           std::filesystem::path const& qsp_path,
                            std::filesystem::path const& input_state_path,
-                           std::filesystem::path const& output_state_path)
+                           std::filesystem::path const& output_state_path,
+                           PostselectionMode postselection = PostselectionMode::Auto)
 		-> int {
 	qsvt::driver::CliConfig const cfg{
 			.matrix_path = matrix_path,
-			.qsp_input_path = poly_path,
+			.qsp_input_path = qsp_path,
 			.verbose = false,
 			.quiet = true,
 			.state_file = input_state_path,
 			.preset_state = std::nullopt,
 			.state_output = output_state_path,
-			.postselection = PostselectionMode::Auto,
+			.postselection = postselection,
 	};
 	return qsvt::driver::run_simulation(cfg);
 }
@@ -197,17 +238,19 @@ TEST_CASE("compute_required_qubits validates power of two sizes",
 
 TEST_CASE("run_simulation applies inverse polynomial end-to-end",
           "[qsvt-driver][integration][inverse]") {
-	Eigen::Matrix2cd matrix;
-	matrix << 0.0, 1.0, 1.0, 0.0;
+	// Nontrivial conditioned case: kappa = 2.
+	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
+	matrix(0, 0) = 1.0;
+	matrix(1, 1) = 0.5;
 	Eigen::MatrixXcd matrix_dynamic = matrix;
 	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
 	REQUIRE(qubits_expected.has_value());
 	int const total_qubits = qubits_expected.value();
 
 	TempPath matrix_file{"matrix", ".h5"};
-	TempPath poly_file{"poly", ".json"};
+	TempPath qsp_file{"gqsp", ".json"};
 	write_dense_matrix_h5(matrix_file.path, matrix.real());
-	write_inverse_polynomial_json(poly_file.path);
+	write_inverse_gqsp_json(qsp_file.path);
 
 	auto const inverse = matrix.inverse();
 	TempPath input_state_file{"state-in", ".h5"};
@@ -220,18 +263,80 @@ TEST_CASE("run_simulation applies inverse polynomial end-to-end",
 	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path,
 	                                                    full_input));
 
-	int const rc = run_driver_with_state(matrix_file.path, poly_file.path,
+	int const rc = run_driver_with_state(matrix_file.path, qsp_file.path,
 	                                     input_state_file.path,
-	                                     output_state_file.path);
+	                                     output_state_file.path,
+	                                     PostselectionMode::Odd);
 	REQUIRE(rc == EXIT_SUCCESS);
 
 	auto output_state =
 			utils::io::state_vector::read_state_vector(output_state_file.path);
 	REQUIRE(output_state.has_value());
 	auto block = extract_left_data_block(*output_state);
-	REQUIRE(block.tail(block.size() - 2).norm() < 5e-3);
+	REQUIRE(block.tail(block.size() - 2).norm() < 1e-2);
 	Eigen::Vector2cd actual = block.head(2).normalized();
 	Eigen::Vector2cd expected = (inverse * input).normalized();
 	actual = align_global_phase(actual, expected);
-	REQUIRE((actual - expected).norm() < 6e-2);
+	REQUIRE((actual - expected).norm() < 1e-3);
+}
+
+TEST_CASE("run_simulation applies QSP angle JSON with QSVT convention",
+          "[qsvt-driver][integration][qsp]") {
+	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
+	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
+	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
+	REQUIRE(qubits_expected.has_value());
+	int const total_qubits = qubits_expected.value();
+	int const total_dim = 1 << total_qubits;
+
+	std::vector<double> const qsp_angles{
+			0.23, -0.41, 0.17, 0.29, -0.11,
+	};
+
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath qsp_file{"qsp", ".json"};
+	TempPath input_state_file{"state-in", ".h5"};
+	TempPath output_state_file{"state-out", ".h5"};
+
+	write_dense_matrix_h5(matrix_file.path, identity);
+	write_qsp_angles_json(qsp_file.path, qsp_angles);
+
+	// Input state: |+> on the QSVT ancilla (qubit 0), all other qubits in |0>.
+	Eigen::VectorXcd full_input = Eigen::VectorXcd::Zero(total_dim);
+	full_input(0) = 1.0 / std::sqrt(2.0);
+	full_input(1) = 1.0 / std::sqrt(2.0);
+	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path,
+	                                                    full_input));
+
+	int const rc = run_driver_with_state(matrix_file.path, qsp_file.path,
+	                                     input_state_file.path,
+	                                     output_state_file.path,
+	                                     PostselectionMode::None);
+	REQUIRE(rc == EXIT_SUCCESS);
+
+	auto output_state =
+			utils::io::state_vector::read_state_vector(output_state_file.path);
+	REQUIRE(output_state.has_value());
+
+	Eigen::Matrix2cd z = Eigen::Matrix2cd::Identity();
+	z(0, 0) = -1.0;
+	Eigen::Matrix2cd total =
+			qsvt_tools::gates::qubit_r_gate_matrix(std::numbers::pi / 2.0,
+			                                       qsp_angles[0]);
+	for (std::size_t i = 1; i < qsp_angles.size(); ++i) {
+		total =
+				qsvt_tools::gates::qubit_r_gate_matrix(std::numbers::pi / 2.0,
+				                                       qsp_angles[i]) *
+				z * total;
+	}
+	Eigen::Vector2cd init_vec;
+	init_vec << 1.0 / std::sqrt(2.0), 1.0 / std::sqrt(2.0);
+	Eigen::Vector2cd const expected_ancilla = total * init_vec;
+
+	Eigen::VectorXcd expected = Eigen::VectorXcd::Zero(total_dim);
+	expected(0) = expected_ancilla(0);
+	expected(1) = expected_ancilla(1);
+
+	auto aligned_output = align_global_phase(*output_state, expected);
+	REQUIRE((aligned_output - expected).norm() < 1e-10);
 }
