@@ -6,150 +6,247 @@
 #include "qsvt.hpp"
 
 #include <quest.h>
-#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <bit>
 #include <cmath>
 #include <complex>
-#include <Eigen/Eigen>
+#include <cstdint>
+#include <numbers>
 #include <random>
-
-#include "formatter.hpp"
+#include <stdexcept>
+#include <vector>
 #include "utilities.hpp"
 
 namespace {
-// Helper for generating random matrices
+using complex_t = std::complex<double>;
+constexpr double kInverseTol = 2e-4;
+
 template <typename Scalar>
-Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> random_matrix(int rows,
-                                                                    int cols) {
-	static std::mt19937 gen(42);  // Fixed seed for reproducibility
+auto random_matrix(int rows, int cols)
+		-> Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> {
+	static std::mt19937 gen(42);
 	std::uniform_real_distribution<double> dist(-1.0, 1.0);
 
 	Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> result(rows, cols);
-
 	if constexpr (std::is_same_v<Scalar, std::complex<double>>) {
-		// Complex matrix
 		for (int i = 0; i < rows; ++i) {
 			for (int j = 0; j < cols; ++j) {
 				result(i, j) = std::complex<double>(dist(gen), dist(gen));
 			}
 		}
 	} else {
-		// Real matrix
 		for (int i = 0; i < rows; ++i) {
 			for (int j = 0; j < cols; ++j) {
 				result(i, j) = dist(gen);
 			}
 		}
 	}
-
 	return result;
 }
 
-// Helper for generating random Hermitian matrices
-Eigen::MatrixXcd random_hermitian_matrix(int size) {
+auto random_hermitian_matrix(int size) -> Eigen::MatrixXcd {
 	auto matrix = random_matrix<std::complex<double>>(size, size);
 	return 0.5 * (matrix + matrix.adjoint());
 }
 
-// Generate some QSP angle pairs for testing
-std::vector<std::pair<double, double>> generate_test_angles(int num_angles) {
-	static std::mt19937 gen(42);  // Fixed seed for reproducibility
-	std::uniform_real_distribution<double> dist(0.0, 2.0 * M_PI);
+auto generate_test_angles(int num_angles) -> std::vector<std::pair<double, double>> {
+	static std::mt19937 gen(42);
+	std::uniform_real_distribution<double> dist(0.0, 2.0 * std::numbers::pi);
 
 	std::vector<std::pair<double, double>> angles;
 	angles.reserve(static_cast<std::size_t>(num_angles));
-
 	for (int i = 0; i < num_angles; ++i) {
 		angles.emplace_back(dist(gen), dist(gen));
 	}
-
 	return angles;
 }
+
+auto query_qubits(Eigen::MatrixXcd const& matrix) -> int {
+	auto const encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
+	if (!encoding) {
+		throw std::runtime_error("failed to build block encoding for test matrix");
+	}
+	return static_cast<int>(std::countr_zero(
+			static_cast<std::uint64_t>(encoding->U.rows())));
+}
+
+void set_odd_right_isometry_input(Qureg& qureg, Eigen::VectorXcd const& data_state) {
+	std::vector<qcomp> amps(static_cast<std::size_t>(qureg.numAmps),
+	                        qcomp{0.0, 0.0});
+	for (int i = 0; i < data_state.size(); ++i) {
+		qindex const idx = (static_cast<qindex>(i) << 2) | qindex{0b10};
+		amps[static_cast<std::size_t>(idx)] = data_state(i);
+	}
+	setQuregAmps(qureg, 0, amps);
+}
+
+auto extract_data_block(Qureg qureg, int herm_ancilla_state) -> Eigen::VectorXcd {
+	auto amps = getQuregAmps(qureg, 0, qureg.numAmps);
+	int const dim = 1 << (qureg.numQubits - 2);
+	Eigen::VectorXcd result = Eigen::VectorXcd::Zero(dim);
+	for (int i = 0; i < dim; ++i) {
+		qindex const idx =
+				(static_cast<qindex>(i) << 2) |
+				(static_cast<qindex>(herm_ancilla_state) << 1);
+		result(i) = amps[static_cast<std::size_t>(idx)];
+	}
+	return result;
+}
+
+auto inverse_poly_test_inputs()
+			-> std::tuple<Eigen::MatrixXcd, std::vector<std::pair<double, double>>, double,
+			              Eigen::Matrix2cd> {
+	// Diagonal matrix with singular values {2, 3}; alpha = ||A|| = 3.
+	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Zero(2, 2);
+	matrix(0, 0) = 2.0;
+	matrix(1, 1) = 3.0;
+
+	// Precomputed degree-3 GQSP angles (theta, phi) implementing an odd inverse
+	// approximation under the C24/C25 postselection pipeline for this matrix.
+	std::vector<std::pair<double, double>> const angles{
+			{4.442390455611707, 1.231958350719552},
+			{0.417173705629521, 4.955999489946786},
+			{3.816870969844594, 0.548008281191282},
+			{2.967466739212089, 5.83058152134815},
+	};
+	return {matrix, angles, 0.0, matrix.inverse()};
+}
+
 }  // namespace
 
-TEST_CASE("QSVT Circuit Construction", "[unit][qsvt][circuit]") {
-	constexpr int matrix_size = 4;  // 2^2
-	constexpr int num_angles = 3;   // 3 angle pairs
+TEST_CASE("GQSVT circuit construction validates dimensions",
+          "[unit][qsvt][circuit]") {
+	constexpr int matrix_size = 4;
+	constexpr int num_angles = 4;
+	auto angles = generate_test_angles(num_angles);
 
-	SECTION("Hermitian Matrix") {
-		auto hermitian_matrix = random_hermitian_matrix(matrix_size);
-		auto angles = generate_test_angles(num_angles);
-
-		auto circuit_opt =
-				qsvt_tools::create_gqsvt_circuit(hermitian_matrix, angles);
+	SECTION("Hermitian matrix") {
+		auto matrix = random_hermitian_matrix(matrix_size);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
 		REQUIRE(circuit_opt.has_value());
-		REQUIRE(circuit_opt->size() == 7);
+		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
 	}
 
-	SECTION("Non-Hermitian Matrix") {
-		auto non_hermitian_matrix =
-				qsvt_tools::block_encoding::pad_matrix_to_power_of_2(
-						random_matrix<std::complex<double>>(matrix_size, matrix_size));
-		auto angles = generate_test_angles(num_angles);
-
-		auto circuit_opt =
-				qsvt_tools::create_gqsvt_circuit(non_hermitian_matrix, angles);
+	SECTION("Non-Hermitian matrix") {
+		auto matrix = qsvt_tools::block_encoding::pad_matrix_to_power_of_2(
+				random_matrix<std::complex<double>>(matrix_size, matrix_size));
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
 		REQUIRE(circuit_opt.has_value());
-
-		REQUIRE(circuit_opt->size() == 15);
+		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
 	}
 
-	SECTION("Rectangular Matrix") {
-		Eigen::MatrixXcd rectangular_matrix =
-				qsvt_tools::block_encoding::pad_matrix_to_power_of_2(
-						random_matrix<std::complex<double>>(matrix_size + 2,
-		                                            matrix_size * 4));
-		CHECK(utils::matrix::is_power_of_2(rectangular_matrix.rows()));
-		CHECK(utils::matrix::is_power_of_2(rectangular_matrix.cols()));
+	SECTION("Matrix rejected when m+n is not a power of two") {
+		Eigen::MatrixXcd matrix = qsvt_tools::block_encoding::pad_matrix_to_power_of_2(
+				random_matrix<std::complex<double>>(matrix_size + 2, matrix_size * 4));
+		CHECK(utils::matrix::is_power_of_2(matrix.rows()));
+		CHECK(utils::matrix::is_power_of_2(matrix.cols()));
 
-		auto angles = generate_test_angles(num_angles);
-
-		auto circuit_opt =
-				qsvt_tools::create_gqsvt_circuit(rectangular_matrix, angles);
-		CHECK(circuit_opt.has_value());
-
-		// Circuit size should be the same as for square matrices
-		// CHECK(circuit_opt->size() == 15);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
+		REQUIRE_FALSE(circuit_opt.has_value());
 	}
 }
 
-TEST_CASE("QSVT Circuit Application", "[unit][qsvt][circuit][apply]") {
-	constexpr int matrix_size = 4;  // 2^2
-	constexpr int num_angles = 2;   // 2 angle pairs
-	constexpr int num_qubits = 5;   // 2 ancilla + 3 data qubits
+TEST_CASE("GQSVT postselection fails on empty support",
+          "[unit][qsvt][postselection]") {
+	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Identity(2, 2);
+	auto angles = generate_test_angles(3);
 
-	auto hermitian_matrix = random_hermitian_matrix(matrix_size);
-	auto angles = generate_test_angles(num_angles);
+	int const total_qubits = query_qubits(matrix) + 2;
+	Qureg qureg = createQureg(total_qubits);
+	initZeroState(qureg);  // no support on |0,1> ancilla-preparation branch
 
-	// Create a quantum register
-	Qureg qureg = createQureg(num_qubits);
+	bool const success = qsvt_tools::apply_gqsvt(
+			qureg, matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::Odd, true);
+	REQUIRE_FALSE(success);
 
-	// Initialize to |0...0⟩
-	initZeroState(qureg);
+	destroyQureg(qureg);
+}
 
-	SECTION("Direct Circuit Application") {
-		auto circuit_opt =
-				qsvt_tools::create_gqsvt_circuit(hermitian_matrix, angles);
-		REQUIRE(circuit_opt.has_value());
+TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
+          "[integration][qsvt][inverse][basis]") {
+	auto [matrix, angles, lambda, expected_inverse] = inverse_poly_test_inputs();
 
-		// Apply the circuit
-		circuit_opt->apply(qureg);
+	int const total_qubits = query_qubits(matrix) + 2;
+	Qureg qureg = createQureg(total_qubits);
 
-		// We cannot easily verify the exact output state, but we can check it's no
-		// longer |0...0⟩ by measuring some qubits
-		REQUIRE(calcProbOfQubitOutcome(qureg, 0, 0) != Catch::Approx(1.0));
-	}
+	for (int basis_col = 0; basis_col < 2; ++basis_col) {
+		Eigen::VectorXcd input = Eigen::VectorXcd::Zero(1 << (total_qubits - 2));
+		input(basis_col) = 1.0;
+		set_odd_right_isometry_input(qureg, input);
 
-	SECTION("Simplified API Application") {
-		// Apply QSVT using simplified API
-		bool success = qsvt_tools::apply_gqsvt(qureg, hermitian_matrix, angles);
+		bool const success = qsvt_tools::apply_gqsvt(
+				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+				false);
 		REQUIRE(success);
 
-		// Check the state changed
-		REQUIRE(calcProbOfQubitOutcome(qureg, 0, 0) != Catch::Approx(1.0));
+		Eigen::VectorXcd const output = extract_data_block(qureg, 0);
+		Eigen::VectorXcd const output_h1 = extract_data_block(qureg, 1);
+		Eigen::Vector2cd const expected =
+				expected_inverse * Eigen::Vector2cd::Unit(basis_col);
+		INFO("basis_col=" << basis_col);
+		INFO("output_h0=" << output.transpose());
+		INFO("output_h1=" << output_h1.transpose());
+		INFO("expected=" << expected.transpose());
+
+		REQUIRE(std::abs(output(0) - expected(0)) < kInverseTol);
+		REQUIRE(std::abs(output(1) - expected(1)) < kInverseTol);
+		REQUIRE(std::abs(output(2)) < 2e-8);
+		REQUIRE(std::abs(output(3)) < 2e-8);
 	}
 
-	// Clean up
+	destroyQureg(qureg);
+}
+
+TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
+          "[integration][qsvt][inverse][state]") {
+	auto [matrix, angles, lambda, expected_inverse] = inverse_poly_test_inputs();
+
+	int const total_qubits = query_qubits(matrix) + 2;
+	Qureg qureg = createQureg(total_qubits);
+
+	Eigen::Vector2cd const input_small{
+			complex_t{0.6, 0.2}, complex_t{-0.3, 0.7}};
+	Eigen::Vector2cd const normalised_input = input_small / input_small.norm();
+
+	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(1 << (total_qubits - 2));
+	input(0) = normalised_input(0);
+	input(1) = normalised_input(1);
+
+	SECTION("Unnormalised postselected output equals A^{-1}|psi>") {
+		set_odd_right_isometry_input(qureg, input);
+
+		bool const success = qsvt_tools::apply_gqsvt(
+				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+				false);
+		REQUIRE(success);
+
+		Eigen::VectorXcd const output = extract_data_block(qureg, 0);
+		Eigen::Vector2cd const expected = expected_inverse * normalised_input;
+
+		REQUIRE(std::abs(output(0) - expected(0)) < kInverseTol);
+		REQUIRE(std::abs(output(1) - expected(1)) < kInverseTol);
+		REQUIRE(std::abs(output(2)) < 2e-8);
+		REQUIRE(std::abs(output(3)) < 2e-8);
+		REQUIRE(std::abs(calcTotalProb(qureg) - expected.squaredNorm()) < kInverseTol);
+	}
+
+	SECTION("Renormalised postselected output matches normalised inverse action") {
+		set_odd_right_isometry_input(qureg, input);
+
+		bool const success = qsvt_tools::apply_gqsvt(
+				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+				true);
+		REQUIRE(success);
+
+		Eigen::VectorXcd const output = extract_data_block(qureg, 0);
+		Eigen::Vector2cd const expected =
+				(expected_inverse * normalised_input).normalized();
+
+		REQUIRE(std::abs(output(0) - expected(0)) < kInverseTol);
+		REQUIRE(std::abs(output(1) - expected(1)) < kInverseTol);
+		REQUIRE(std::abs(calcTotalProb(qureg) - 1.0) < 1e-10);
+	}
+
 	destroyQureg(qureg);
 }
 
@@ -158,7 +255,7 @@ TEST_CASE("GQSVT block-encoding factory override",
 	constexpr int matrix_size = 4;
 	constexpr int num_angles = 3;
 
-	auto hermitian_matrix = random_hermitian_matrix(matrix_size);
+	auto matrix = random_hermitian_matrix(matrix_size);
 	auto angles = generate_test_angles(num_angles);
 
 	SECTION("Custom factory is invoked for circuit creation") {
@@ -168,13 +265,11 @@ TEST_CASE("GQSVT block-encoding factory override",
 						-> std::optional<
 								qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>> {
 			factory_called = true;
-			// Delegate to the canonical factory so downstream logic remains valid.
 			return qsvt_tools::block_encoding::create_block_encoding(input);
 		};
 
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				hermitian_matrix, angles, 0.0, 1e-12, mock_factory);
-
+				matrix, angles, 0.0, 1e-12, mock_factory);
 		REQUIRE(factory_called);
 		REQUIRE(circuit_opt.has_value());
 	}
@@ -189,25 +284,16 @@ TEST_CASE("GQSVT block-encoding factory override",
 			return qsvt_tools::block_encoding::create_block_encoding(input);
 		};
 
-		auto block_encoding =
-				qsvt_tools::block_encoding::create_block_encoding(hermitian_matrix);
-		REQUIRE(block_encoding.has_value());
-
-		int const data_qubits = static_cast<int>(std::log2(block_encoding->U.rows()));
-		Qureg qureg = createQureg(data_qubits + 2);  // +2 for ancillas
+		int const total_qubits = query_qubits(matrix) + 2;
+		Qureg qureg = createQureg(total_qubits);
 		initZeroState(qureg);
 
-		bool success = qsvt_tools::apply_gqsvt(
-				qureg, hermitian_matrix, angles, 0.0, 1e-12, mock_factory);
+		bool const success = qsvt_tools::apply_gqsvt(
+				qureg, matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::None,
+				true, 1e-12, mock_factory);
 
 		REQUIRE(success);
 		REQUIRE(factory_called);
-
 		destroyQureg(qureg);
-	}
-
-	SECTION("Default factory remains unchanged") {
-		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(hermitian_matrix, angles);
-		REQUIRE(circuit_opt.has_value());
 	}
 }

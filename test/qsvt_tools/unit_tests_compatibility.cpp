@@ -77,10 +77,10 @@ TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
 	// so just check that we got a valid circuit of expected size
 	auto& circuit = *circuit_opt;
 
-	// Expected size for Hermitian matrices:
+	// Current GQSVT builder emits:
 	// - First R gate
-	// - For each remaining phase (num_phases-1): reflection + U + R gate
-	REQUIRE(circuit.size() == 1 + 3 * (num_phases - 1));
+	// - For each remaining phase: controlled (R_{\bar{Pi}} \bar{U}) + R gate
+	REQUIRE(circuit.size() == 1 + 2 * (num_phases - 1));
 
 	SECTION("Circuit Matches GQSVT") {
 		auto angles = qsvt_tools::convert_qsvt_to_gqsvt_angles(qsvt_phases);
@@ -130,7 +130,9 @@ TEST_CASE("QSVT Application with QSPPACK Phases",
 
 		bool success_compat = qsvt_tools::apply_qsvt(qureg, matrix, qsvt_phases);
 		auto angles = qsvt_tools::convert_qsvt_to_gqsvt_angles(qsvt_phases);
-		bool success_gqsvt = qsvt_tools::apply_gqsvt(ref, matrix, angles);
+		bool success_gqsvt =
+				qsvt_tools::apply_gqsvt(ref, matrix, angles, 0.0,
+				                        qsvt_tools::GQSVTPostselection::None);
 
 		REQUIRE(success_compat);
 		REQUIRE(success_gqsvt);

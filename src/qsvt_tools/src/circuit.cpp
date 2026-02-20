@@ -60,7 +60,7 @@ void Circuit::add_multi_state_controlled_unitary(
 			conjugate_transpose));
 }
 
-Circuit Circuit::build_gqsvt_circuit(
+std::optional<Circuit> Circuit::build_gqsvt_circuit(
 		int gqsp_ancilla,
 		int herm_ancilla,
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
@@ -68,107 +68,55 @@ Circuit Circuit::build_gqsvt_circuit(
 		double lambda) {
 	if (angles.empty()) {
 		spdlog::error("No angles provided for GQSVT circuit");
-		return {};
+		return std::nullopt;
 	}
+
+	auto hermitianised_opt =
+			hermitianise::hermitianise_block_encoding(original_encoding);
+	if (!hermitianised_opt) {
+		spdlog::error("Failed to hermitianise block encoding.");
+		return std::nullopt;
+	}
+	auto const& hermitianised = *hermitianised_opt;
+
+	int const query_dim = static_cast<int>(hermitianised.Ubar.rows());
+	int const num_query_qubits =
+			(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
+	if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
+		spdlog::error("Dimension of qubitised operator ({}) is not a power of 2.",
+		              query_dim);
+		return std::nullopt;
+	}
+
+	// Query register is the block-encoding target register plus the
+	// hermitianisation ancilla.
+	//
+	// The generated Ubar/PiBar matrices are built with the hermitianisation qubit
+	// as the most-significant tensor factor; QuEST interprets target-qubit lists
+	// in little-endian order. Placing herm_ancilla last aligns the matrix basis
+	// ordering with QuEST's target ordering.
+	std::vector<int> query_qubits(static_cast<std::size_t>(num_query_qubits));
+	int first_data_qubit = std::max(gqsp_ancilla, herm_ancilla) + 1;
+	for (int i = 0; i + 1 < num_query_qubits; ++i) {
+		query_qubits[static_cast<std::size_t>(i)] = first_data_qubit + i;
+	}
+	query_qubits.back() = herm_ancilla;
+
+	auto reflection =
+			gates::reflection_matrix<Eigen::MatrixXcd,
+			                         gates::reflection_convention::Negative>(
+					hermitianised.PiBar);
+	Eigen::MatrixXcd const qubitised_operator =
+			(reflection * hermitianised.Ubar).eval();
 
 	Circuit circuit;
-
-	// Extract original components
-	auto const& U = original_encoding.U;
-	auto const& PiL = original_encoding.PiL;
-	auto const& PiR = original_encoding.PiR;
-
-	// Determine target qubits for U/Reflections
-	// U has dimension (m+n)x(m+n). PiL/PiR have (m+n) rows.
-	// The number of qubits U acts on is log2(m+n).
-	// These targets start *after* the two ancillas.
-	int const u_dim = static_cast<int>(U.rows());
-	int const num_target_qubits =
-			(u_dim == 0) ? 0 : static_cast<int>(std::log2(u_dim));
-	if (u_dim == 0 || (1 << num_target_qubits) != u_dim) {
-		spdlog::error("Dimension of U ({}) is not a power of 2.", u_dim);
-		return {};
-	}
-	std::vector<int> target_qubits(static_cast<std::size_t>(num_target_qubits));
-	int first_target_qubit = std::max(gqsp_ancilla, herm_ancilla) + 1;
-	for (int i = 0; i < num_target_qubits; ++i) {
-		target_qubits[static_cast<std::size_t>(i)] = first_target_qubit + i;
-	}
-
-	// Check if we can simplify to GQET for Hermitian matrices
-	bool is_hermitian_encoding =
-			utils::matrix::is_hermitian(U) && (PiL.rows() == PiR.rows()) &&
-			(PiL.cols() == PiR.cols()) && ((PiL - PiR).norm() < 1e-10);
-
-	// For Hermitian matrices, we could directly use a simplified circuit
-	// However, for consistency, we'll use the same structure but with simplified
-	// controls
-
-	// Apply first R gate (on GQSP ancilla) with lambda parameter
 	circuit.add_r_gate(gqsp_ancilla, angles[0].first, angles[0].second, lambda);
 
-	// Prepare control arrays for qubit and state
-	std::vector<int> controls = {gqsp_ancilla, herm_ancilla};
-
-	// Apply the rest of the circuit structure based on Eq. C19
+	std::vector<int> const gqsp_control = {gqsp_ancilla};
+	std::vector<int> const anti_control_state = {0};
 	for (size_t i = 1; i < angles.size(); ++i) {
-		if (is_hermitian_encoding) {
-			// Simplified version for Hermitian matrices (equivalent to GQET)
-			// For Hermitian matrices with PiL=PiR, we only need to apply the
-			// qubitised operator once, controlled by the GQSP ancilla
-
-			// Control state for gqsp_ancilla=0
-			std::vector<int> gqsp_state = {0};
-
-			// Apply controlled reflection (R_Pi)
-			circuit.add_multi_state_controlled_reflection({gqsp_ancilla}, gqsp_state,
-			                                              target_qubits, PiL);
-
-			// Apply controlled unitary (U)
-			circuit.add_multi_state_controlled_unitary({gqsp_ancilla}, gqsp_state,
-			                                           target_qubits, U, false);
-
-		} else {
-			// Full implementation for non-Hermitian matrices
-
-			// --- Control States ---
-			// Control is always on gqsp_ancilla = 0
-			// herm_ancilla = 0 for Reflection_L and U_dagger
-			// herm_ancilla = 1 for Reflection_R and U
-
-			std::vector<int> state_controls_herm0 = {0, 0};  // gqsp=0, herm=0
-			std::vector<int> state_controls_herm1 = {0, 1};  // gqsp=0, herm=1
-
-			// --- Implement Sequence from Eq. C19 ---
-
-			// Apply controlled reflection based on PiL (Control: herm=0)
-			circuit.add_multi_state_controlled_reflection(
-					controls, state_controls_herm0, target_qubits, PiL);
-
-			// Apply controlled U (Control: herm=1)
-			circuit.add_multi_state_controlled_unitary(
-					controls, state_controls_herm1, target_qubits, U,
-					false);  // Use state_controls_herm1
-
-			// --- Apply X gate on hermitianisation ancilla ---
-			circuit.add_pauli_x(herm_ancilla);
-
-			// Apply controlled reflection based on PiR (Control: herm=1)
-			// Note: Eq C19 diagram shows control |1> for R_PiR, matching herm=1 state
-			circuit.add_multi_state_controlled_reflection(
-					controls, state_controls_herm1, target_qubits,
-					PiR);  // Use state_controls_herm1
-
-			// Apply controlled U† (Control: herm=0)
-			circuit.add_multi_state_controlled_unitary(
-					controls, state_controls_herm0, target_qubits, U,
-					true);  // Use state_controls_herm0
-
-			// --- Apply X gate on hermitianisation ancilla ---
-			circuit.add_pauli_x(herm_ancilla);
-		}
-
-		// Apply intermediate R gate (on GQSP ancilla)
+		circuit.add_multi_state_controlled_unitary(
+				gqsp_control, anti_control_state, query_qubits, qubitised_operator);
 		circuit.add_r_gate(gqsp_ancilla, angles[i].first, angles[i].second);
 	}
 
@@ -344,28 +292,16 @@ std::optional<Circuit> create_gqsvt_circuit(
 	}
 	auto const& original_encoding = *block_encoding_opt;
 
-	// 2. Check if matrix is Hermitian
-	bool const is_hermitian =
-			utils::matrix::is_hermitian(matrix, hermiticity_tolerance);
+	(void)hermiticity_tolerance;
 
 	// Define ancilla qubit indices
 	int gqsp_ancilla = 0;  // Controls R-gates and the overall sequence
 	int herm_ancilla =
 			1;  // Controls components within the hermitianised structure
 
-	if (is_hermitian) {
-		spdlog::info("Matrix is Hermitian, using simplified circuit structure");
-		// Even for Hermitian matrices, we'll use the same builder function
-		// which will simplify the circuit internally
-		return Circuit::build_gqsvt_circuit(gqsp_ancilla, herm_ancilla,
-		                                    original_encoding, angles, lambda);
-	} else {
-		spdlog::info(
-				"Matrix is not Hermitian, using full GQSVT via Hermitianisation");
-		// For non-Hermitian matrices, we use the full implementation
-		return Circuit::build_gqsvt_circuit(gqsp_ancilla, herm_ancilla,
-		                                    original_encoding, angles, lambda);
-	}
+	spdlog::info("Building GQSVT circuit via Hermitianisation");
+	return Circuit::build_gqsvt_circuit(gqsp_ancilla, herm_ancilla,
+	                                    original_encoding, angles, lambda);
 }
 
 }  // namespace qsvt_tools::circuit

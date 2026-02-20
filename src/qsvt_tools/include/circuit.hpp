@@ -110,22 +110,23 @@ class Circuit {
 	 *
 	 * Performs a Hermitianisation of the provided block-encoding and emits the
 	 * sequence of single-qubit rotations and controlled applications of the
-	 * encoding according to the supplied angle pairs (θ_k, φ_k). Optionally
+	 * encoding according to the supplied angle pairs (θ_k, ψ_k). Optionally
 	 * shifts the first rotation by a global λ.
 	 *
 	 * @param gqsp_ancilla      Index of the primary GQSP ancilla qubit.
 	 * @param herm_ancilla      Index of the Hermitianisation ancilla qubit.
 	 * @param original_encoding Original (non-Hermitian) block-encoding.
-	 * @param angles            Vector of (θ, φ) pairs, in application order.
+	 * @param angles            Vector of (θ, ψ) pairs, in application order.
 	 * @param lambda            Optional first-angle phase shift.
-	 * @return Circuit implementing the requested GQSVT sequence.
+	 * @return Circuit implementing the requested GQSVT sequence, or nullopt on
+	 * failure.
 	 */
 	static auto build_gqsvt_circuit(
 			int gqsp_ancilla,
 			int herm_ancilla,
 			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
 			std::vector<std::pair<double, double>> const& angles,
-			double lambda = 0.0) -> Circuit;
+			double lambda = 0.0) -> std::optional<Circuit>;
 
 	/**
 	 * @brief Apply all recorded operations to a QuEST quantum register.
@@ -166,7 +167,7 @@ class Circuit {
  * the block-encoding or validation fails.
  *
  * @param matrix   Input matrix to block-encode (padded to powers of two).
- * @param angles   Vector of (θ, φ) angle pairs in application order.
+ * @param angles   Vector of (θ, ψ) angle pairs in application order.
  * @param lambda   Optional λ phase shift on the first rotation.
  * @param hermiticity_tolerance Tolerance for Hermitian checks in the build.
  * @param block_encoding_factory Optional factory used to produce the block

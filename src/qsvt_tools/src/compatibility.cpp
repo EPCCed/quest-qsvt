@@ -37,6 +37,8 @@ bool apply_qsvt(Qureg& qureg,
 
 	// Use our existing GQSVT implementation
 	return apply_gqsvt(qureg, matrix, gqsvt_angles, lambda,
+	                   GQSVTPostselection::None,
+	                   true,
 	                   1e-12,
 	                   std::move(block_encoding_factory));
 }
