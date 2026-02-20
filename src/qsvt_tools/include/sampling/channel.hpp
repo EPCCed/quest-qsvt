@@ -19,7 +19,7 @@ struct BlockAccessResult {
 	double success_prob;
 };
 
-BlockAccessResult apply_block_access_channel_once(
+BlockAccessResult apply_block_access_once(
 		Qureg const& rho0_ext,
 		Circuit const& Uj,
 		std::vector<int> const& anc,

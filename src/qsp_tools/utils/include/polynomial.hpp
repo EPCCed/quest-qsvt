@@ -1846,7 +1846,7 @@ template <typename Scalar,
           typename AlphaF,
           typename BetaF,
           typename GammaF>
-auto make_collegue_matrix_three_term(
+auto make_colleague_matrix_three_term(
 		Polynomial<Scalar, B> const& poly,
 		AlphaF alpha,
 		BetaF beta,
@@ -1936,7 +1936,7 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Chebyshev> const& poly)
 		return (k > 0) ? Scalar(0.5) : Scalar(0);
 	};
 
-	return make_collegue_matrix_three_term(poly, alpha, beta, gamma);
+	return make_colleague_matrix_three_term(poly, alpha, beta, gamma);
 }
 
 // --------------------------- HERMITE (probabilists/physicists)
@@ -1949,7 +1949,7 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Hermite> const& poly)
 	auto alpha = [phys](int) -> Scalar { return phys ? Scalar(0.5) : Scalar(1); };
 	auto beta = [](int) -> Scalar { return Scalar(0); };
 	auto gamma = [](int k) -> Scalar { return Scalar(k); };
-	return make_collegue_matrix_three_term(poly, alpha, beta, gamma);
+	return make_colleague_matrix_three_term(poly, alpha, beta, gamma);
 }
 
 // --------------------------- LAGUERRE  L_k^{(a)} ---------------------------
@@ -1963,7 +1963,7 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Laguerre> const& poly)
 	auto alpha = [](int k) -> Scalar { return Scalar(-(k + 1)); };
 	auto beta = [a](int k) -> Scalar { return Scalar(Real(2 * k + 1) + a); };
 	auto gamma = [a](int k) -> Scalar { return Scalar(-(k + a)); };
-	return make_collegue_matrix_three_term(poly, alpha, beta, gamma);
+	return make_colleague_matrix_three_term(poly, alpha, beta, gamma);
 }
 
 // --------------------------- JACOBI  P_k^{(a,b)} ---------------------------
@@ -1995,7 +1995,7 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Jacobi> const& poly)
 		       ((Real(2) * k + a + b) * (Real(2) * k + a + b + 1));
 	};
 
-	return make_collegue_matrix_three_term(poly, A, B, C);
+	return make_colleague_matrix_three_term(poly, A, B, C);
 }
 
 // ------------------------------------------------------------------------------------------

@@ -108,8 +108,8 @@ std::string CNOTOperation::to_string_impl() const {
 	                   target_qubits_.front());
 }
 
-// Implement MultiStateControlledReflectionOperation
-void MultiStateControlledReflectionOperation::apply_impl(Qureg& qureg) const {
+// Implement StateControlledReflectionOp
+void StateControlledReflectionOp::apply_impl(Qureg& qureg) const {
 	// Compute the reflection matrix based on the isometry
 	auto reflection = gates::reflection_matrix<
 			Eigen::MatrixXcd, gates::reflection_convention::Negative>(isometry_);
@@ -128,7 +128,7 @@ void MultiStateControlledReflectionOperation::apply_impl(Qureg& qureg) const {
 	destroyCompMatr(quest_matrix);
 }
 
-std::string MultiStateControlledReflectionOperation::to_string_impl() const {
+std::string StateControlledReflectionOp::to_string_impl() const {
 	std::stringstream ss;
 	ss << "Reflection([" << isometry_.rows() << " x " << isometry_.cols()
 		 << "]) ";
@@ -152,8 +152,8 @@ std::string MultiStateControlledReflectionOperation::to_string_impl() const {
 	return ss.str();
 }
 
-// Implement MultiStateControlledUnitaryOperation
-void MultiStateControlledUnitaryOperation::apply_impl(Qureg& qureg) const {
+// Implement StateControlledUnitaryOp
+void StateControlledUnitaryOp::apply_impl(Qureg& qureg) const {
 	// Use the unitary matrix directly or its conjugate transpose
 	Eigen::MatrixXcd matrix_to_apply =
 			conjugate_transpose_ ? unitary_.adjoint() : unitary_;
@@ -173,7 +173,7 @@ void MultiStateControlledUnitaryOperation::apply_impl(Qureg& qureg) const {
 	destroyCompMatr(quest_matrix);
 }
 
-std::string MultiStateControlledUnitaryOperation::to_string_impl() const {
+std::string StateControlledUnitaryOp::to_string_impl() const {
 	std::stringstream ss;
 	ss << (conjugate_transpose_ ? "U†" : "U") << "([" << unitary_.rows() << " x "
 		 << unitary_.cols() << "]) ";

@@ -283,7 +283,7 @@ template <typename InputMatrix>
 // You could add a concept here to ensure InputMatrix is an Eigen type
 // requires std::derived_from<InputMatrix, Eigen::EigenBase<InputMatrix>> //
 // Requires C++20
-struct CreateBlockEncodingReturnType {
+struct BlockEncodingReturnTraits {
  private:
 	using Scalar_ = typename InputMatrix::Scalar;
 	static constexpr int M_in_ = InputMatrix::RowsAtCompileTime;
@@ -314,8 +314,8 @@ struct CreateBlockEncodingReturnType {
  * @brief Convenience alias for the create_block_encoding return type.
  */
 template <typename InputMatrix>
-using create_block_encoding_return_t =
-		typename CreateBlockEncodingReturnType<InputMatrix>::type;
+using block_encoding_return_t =
+		typename BlockEncodingReturnTraits<InputMatrix>::type;
 
 /**
  * @brief Build a canonical block-encoding U for a matrix A.
@@ -345,16 +345,16 @@ using create_block_encoding_return_t =
  */
 template <typename Derived>
 auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
-		-> create_block_encoding_return_t<Derived> {
+		-> block_encoding_return_t<Derived> {
 	using InputMatrix = Derived;
 	using Scalar = typename InputMatrix::Scalar;
 	using RealScalar = typename InputMatrix::RealScalar;
 	constexpr int Options = InputMatrix::Options;
 
 	using encoding_t =
-			typename CreateBlockEncodingReturnType<InputMatrix>::BlockEncodingType;
+			typename BlockEncodingReturnTraits<InputMatrix>::BlockEncodingType;
 	using Padded_Matrix =
-			typename CreateBlockEncodingReturnType<InputMatrix>::PaddedMatrixType;
+			typename BlockEncodingReturnTraits<InputMatrix>::PaddedMatrixType;
 	constexpr int M_padded = Padded_Matrix::RowsAtCompileTime;
 	constexpr int N_padded = Padded_Matrix::ColsAtCompileTime;
 	using WorkingMatrix = typename InputMatrix::PlainObject;

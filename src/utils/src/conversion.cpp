@@ -240,29 +240,29 @@ auto eigen_to_diagmatr(
  | Dynamic-size: FullStateDiagMatr
  *--------------------------------------------------*/
 
-auto fullstatediagmatr_to_eigen(FullStateDiagMatr& quest_mat)
+auto full_state_diag_to_eigen(FullStateDiagMatr& quest_mat)
 		-> Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic>> {
 	return Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic>>(quest_mat.cpuElems,
 	                                                        quest_mat.numElems);
 }
 
-auto fullstatediagmatr_to_eigen(FullStateDiagMatr const& quest_mat)
+auto full_state_diag_to_eigen(FullStateDiagMatr const& quest_mat)
 		-> Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic> const> {
 	return Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic> const>(
 			quest_mat.cpuElems, quest_mat.numElems);
 }
 
-auto fullstatediagmatr_to_diagonal(FullStateDiagMatr& quest_mat)
+auto full_state_diag_to_diagonal(FullStateDiagMatr& quest_mat)
 		-> DiagonalMatrixXc {
-	return fullstatediagmatr_to_eigen(quest_mat).asDiagonal();
+	return full_state_diag_to_eigen(quest_mat).asDiagonal();
 }
 
-auto fullstatediagmatr_to_diagonal(FullStateDiagMatr const& quest_mat)
+auto full_state_diag_to_diagonal(FullStateDiagMatr const& quest_mat)
 		-> DiagonalMatrixXc {
-	return fullstatediagmatr_to_eigen(quest_mat).asDiagonal();
+	return full_state_diag_to_eigen(quest_mat).asDiagonal();
 }
 
-auto eigen_to_fullstatediagmatr(
+auto eigen_to_full_state_diag(
 		Eigen::Ref<Eigen::Vector<qcomp, Eigen::Dynamic> const> eigen_vec)
 		-> FullStateDiagMatr {
 	int dim = static_cast<int>(eigen_vec.size());

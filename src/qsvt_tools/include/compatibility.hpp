@@ -34,7 +34,7 @@ namespace qsvt_tools {
  * @param qsvt_phases  Sequence of QSPPACK Z-phases.
  * @return Vector of angle pairs `(θ_x, φ_z)` with `θ_x = π/2` for all entries.
  */
-std::vector<std::pair<double, double>> convert_qsvt_to_gqsvt_angles(
+std::vector<std::pair<double, double>> qsvt_to_gqsvt_angles(
 		std::vector<double> const& qsvt_phases);
 
 /**

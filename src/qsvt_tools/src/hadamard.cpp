@@ -14,7 +14,7 @@ auto hadamard_unitary(Qureg& target, Eigen::MatrixXcd unitary) {
 	std::vector<int> control_states = {0};
 	int num_target_qubits = target.numQubits;
 	std::vector<int> target_qubits(static_cast<std::size_t>(num_target_qubits));
-	circuit.add_multi_state_controlled_unitary(control_qubits, control_states, target_qubits, unitary);
+	circuit.add_state_controlled_unitary(control_qubits, control_states, target_qubits, unitary);
 
 	circuit.add_hadamard(0);
 

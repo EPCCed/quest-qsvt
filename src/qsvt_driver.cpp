@@ -203,7 +203,7 @@ auto make_gqsvt_angles(std::span<const double> theta_x,
 	return angles;
 }
 
-auto make_gqsvt_angles_from_solver(qsp_solvers::QSPPhases<double> const& phases)
+auto solver_phases_to_gqsvt_angles(qsp_solvers::QSPPhases<double> const& phases)
 		-> std::vector<std::pair<double, double>> {
 	// qsp_tools NLFT convention (arXiv:2503.03026):
 	// - phases.theta: Z phases
@@ -311,7 +311,7 @@ auto classify_polynomial_parity(PolyVariant const& poly) -> PolynomialParity {
 			[](auto const& p) { return classify_parity_numeric(p); }, poly);
 }
 
-auto resolve_gqsvt_postselection_for_precomputed_angles(
+auto resolve_postselection_from_angles(
 		PostselectionMode mode) -> qsvt_tools::GQSVTPostselection {
 	if (mode == PostselectionMode::Auto) {
 		return qsvt_tools::GQSVTPostselection::Odd;
@@ -319,7 +319,7 @@ auto resolve_gqsvt_postselection_for_precomputed_angles(
 	return to_library_postselection(mode);
 }
 
-auto resolve_gqsvt_postselection_for_polynomial(PostselectionMode mode,
+auto resolve_postselection_from_polynomial(PostselectionMode mode,
                                                 PolyVariant const& poly)
 		-> qsvt_tools::GQSVTPostselection {
 	if (mode != PostselectionMode::Auto) {
@@ -626,7 +626,7 @@ auto run_simulation(CliConfig const& config) -> int {
 			}
 
 			auto postselection =
-					resolve_gqsvt_postselection_for_precomputed_angles(
+					resolve_postselection_from_angles(
 							config.postselection);
 			auto angles = make_gqsvt_angles(theta_x, psi_z);
 			spdlog::info(
@@ -679,10 +679,10 @@ auto run_simulation(CliConfig const& config) -> int {
 				return false;
 			}
 
-			auto angles = make_gqsvt_angles_from_solver(phases);
+			auto angles = solver_phases_to_gqsvt_angles(phases);
 
 			auto postselection =
-					resolve_gqsvt_postselection_for_polynomial(
+					resolve_postselection_from_polynomial(
 							config.postselection, poly_variant_expected.value());
 
 			spdlog::info(

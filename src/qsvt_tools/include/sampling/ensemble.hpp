@@ -23,7 +23,7 @@ struct EnsembleMember {
 };
 
 // Paper-exact accessed-block projector helper: P = |0>_{gqsp} |0>_{herm}
-inline void apply_accessed_block_projector(Qureg& qureg,
+inline void apply_access_block_projector(Qureg& qureg,
                                            int gqsp_ancilla,
                                            int herm_ancilla) {
 	std::vector<int> proj_qubits = {gqsp_ancilla, herm_ancilla};

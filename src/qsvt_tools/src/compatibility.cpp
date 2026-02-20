@@ -11,7 +11,7 @@
 
 namespace qsvt_tools {
 
-std::vector<std::pair<double, double>> convert_qsvt_to_gqsvt_angles(
+std::vector<std::pair<double, double>> qsvt_to_gqsvt_angles(
 		std::vector<double> const& qsvt_phases) {
 	std::vector<std::pair<double, double>> gqsvt_angles;
 	gqsvt_angles.reserve(qsvt_phases.size());
@@ -32,7 +32,7 @@ bool apply_qsvt(Qureg& qureg,
                 std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 		                Eigen::MatrixXcd const&)> block_encoding_factory) {
 	// Convert QSVT phases to GQSVT angle pairs
-	auto gqsvt_angles = convert_qsvt_to_gqsvt_angles(qsvt_phases);
+	auto gqsvt_angles = qsvt_to_gqsvt_angles(qsvt_phases);
 
 	// Use our existing GQSVT implementation
 	return apply_gqsvt(qureg, matrix, gqsvt_angles, lambda,
@@ -50,7 +50,7 @@ std::optional<circuit::Circuit> create_qsvt_circuit(
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory) {
 	// Convert QSVT phases to GQSVT angle pairs
-	auto gqsvt_angles = convert_qsvt_to_gqsvt_angles(qsvt_phases);
+	auto gqsvt_angles = qsvt_to_gqsvt_angles(qsvt_phases);
 
 	// Use our existing GQSVT circuit creation function
 	return create_gqsvt_circuit(matrix, gqsvt_angles, lambda,

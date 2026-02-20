@@ -270,9 +270,9 @@ class CNOTOperation : public ControlledGateOperation {
  * Applies the reflection defined by the provided isometry when the control
  * qubits match the specified classical bit pattern.
  */
-class MultiStateControlledReflectionOperation : public ControlledGateOperation {
+class StateControlledReflectionOp : public ControlledGateOperation {
  public:
-	MultiStateControlledReflectionOperation(
+	StateControlledReflectionOp(
 			std::vector<int> const& control_qubits,
 			std::vector<int> const& control_states,
 			std::vector<int> const& target_qubits,
@@ -301,9 +301,9 @@ class MultiStateControlledReflectionOperation : public ControlledGateOperation {
 /**
  * @brief Multi-state controlled unitary operation (optionally adjoint).
  */
-class MultiStateControlledUnitaryOperation : public ControlledGateOperation {
+class StateControlledUnitaryOp : public ControlledGateOperation {
  public:
-	MultiStateControlledUnitaryOperation(std::vector<int> const& control_qubits,
+	StateControlledUnitaryOp(std::vector<int> const& control_qubits,
 	                                     std::vector<int> const& control_states,
 	                                     std::vector<int> const& target_qubits,
 	                                     Eigen::MatrixXcd const& unitary,
@@ -382,8 +382,8 @@ class ControlledPauliXOperation : public ControlledGateOperation {
 using QuantumGate = std::variant<RGateOperation,
                                  PauliXOperation,
 																 HadamardOperation,
-                                 MultiStateControlledReflectionOperation,
-                                 MultiStateControlledUnitaryOperation,
+                                 StateControlledReflectionOp,
+                                 StateControlledUnitaryOp,
                                  ControlledRGateOperation,
                                  ControlledPauliXOperation>;
 }  // namespace qsvt_tools::gates

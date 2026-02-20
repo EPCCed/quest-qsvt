@@ -78,7 +78,7 @@ class Circuit {
 	 *                        target Hilbert space. Dimensions must be
 	 *                        consistent with `target_qubits`.
 	 */
-	void add_multi_state_controlled_reflection(
+	void add_state_controlled_reflection(
 			std::vector<int> const& control_qubits,
 			std::vector<int> const& control_states,
 			std::vector<int> const& target_qubits,
@@ -97,7 +97,7 @@ class Circuit {
 	 * @param unitary            Unitary acting on the target Hilbert space.
 	 * @param conjugate_transpose If true, apply the adjoint of `unitary`.
 	 */
-	void add_multi_state_controlled_unitary(
+	void add_state_controlled_unitary(
 			std::vector<int> const& control_qubits,
 			std::vector<int> const& control_states,
 			std::vector<int> const& target_qubits,

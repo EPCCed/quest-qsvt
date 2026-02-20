@@ -314,7 +314,7 @@ auto eigen_to_diagmatr(
  * @return Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic>> Mapped Eigen vector
  * with dynamic size
  */
-auto fullstatediagmatr_to_eigen(FullStateDiagMatr& quest_mat)
+auto full_state_diag_to_eigen(FullStateDiagMatr& quest_mat)
 		-> Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic>>;
 
 /**
@@ -325,7 +325,7 @@ auto fullstatediagmatr_to_eigen(FullStateDiagMatr& quest_mat)
  * @return Eigen::Map<const Eigen::Vector<qcomp, Eigen::Dynamic>> Mapped const
  * Eigen vector with dynamic size
  */
-auto fullstatediagmatr_to_eigen(FullStateDiagMatr const& quest_mat)
+auto full_state_diag_to_eigen(FullStateDiagMatr const& quest_mat)
 		-> Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic> const>;
 
 /**
@@ -335,7 +335,7 @@ auto fullstatediagmatr_to_eigen(FullStateDiagMatr const& quest_mat)
  * @param quest_mat Reference to a QuEST FullStateDiagMatr
  * @return DiagonalMatrixXc Eigen dynamic-size diagonal matrix
  */
-auto fullstatediagmatr_to_diagonal(FullStateDiagMatr& quest_mat)
+auto full_state_diag_to_diagonal(FullStateDiagMatr& quest_mat)
 		-> DiagonalMatrixXc;
 
 /**
@@ -345,7 +345,7 @@ auto fullstatediagmatr_to_diagonal(FullStateDiagMatr& quest_mat)
  * @param quest_mat Const reference to a QuEST FullStateDiagMatr
  * @return DiagonalMatrixXc Eigen dynamic-size diagonal matrix
  */
-auto fullstatediagmatr_to_diagonal(FullStateDiagMatr const& quest_mat)
+auto full_state_diag_to_diagonal(FullStateDiagMatr const& quest_mat)
 		-> DiagonalMatrixXc;
 
 /**
@@ -355,7 +355,7 @@ auto fullstatediagmatr_to_diagonal(FullStateDiagMatr const& quest_mat)
  * @param eigen_vec Eigen dynamic-size complex vector reference
  * @return FullStateDiagMatr New QuEST full state diagonal matrix
  */
-auto eigen_to_fullstatediagmatr(
+auto eigen_to_full_state_diag(
 		Eigen::Ref<Eigen::Vector<qcomp, Eigen::Dynamic> const> eigen_vec)
 		-> FullStateDiagMatr;
 

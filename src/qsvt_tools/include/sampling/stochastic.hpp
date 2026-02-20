@@ -22,20 +22,20 @@ struct StochasticSpec {
 	std::vector<double> probs;      // probabilities p_j (sum to 1)
 };
 
-Qureg apply_stochastic_gqsvt_channel(
+Qureg apply_stochastic_gqsvt(
 		Qureg const& rho0_ext,        // |0...0><0...0|_anc ⊗ ρ_in  (density matrix)
 		std::vector<int> const& anc,  // block ancillas
 		std::vector<int> const& sys,  // system qubits to keep
 		StochasticSpec const& spec,   // {U_j, p_j}
 		QuESTEnv env) {
 	// Compute the first component
-	auto [rho_mix, p0] = apply_block_access_channel_once(
+	auto [rho_mix, p0] = apply_block_access_once(
 			rho0_ext, spec.circuits[0], anc, sys, env, /*trace_out_ancillas=*/true);
 
 	// We'll build the convex combination exactly:  out = (Σ p_j ρ_j)
 	double w = spec.probs[0];  // accumulated weight
 	for (size_t j = 1; j < spec.circuits.size(); ++j) {
-		auto [rho_j, pj] = apply_block_access_channel_once(
+		auto [rho_j, pj] = apply_block_access_once(
 				rho0_ext, spec.circuits[j], anc, sys, env, true);
 
 		// out ← (w/(w+pj)) * out  + (pj/(w+pj)) * rho_j

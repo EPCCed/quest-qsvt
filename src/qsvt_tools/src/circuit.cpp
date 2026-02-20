@@ -40,22 +40,22 @@ void Circuit::add_hadamard(int qubit) {
 	operations_.emplace_back(gates::HadamardOperation(qubit));
 }
 
-void Circuit::add_multi_state_controlled_reflection(
+void Circuit::add_state_controlled_reflection(
 		std::vector<int> const& control_qubits,
 		std::vector<int> const& control_states,
 		std::vector<int> const& target_qubits,
 		Eigen::MatrixXcd const& isometry) {
-	operations_.emplace_back(gates::MultiStateControlledReflectionOperation(
+	operations_.emplace_back(gates::StateControlledReflectionOp(
 			control_qubits, control_states, target_qubits, isometry));
 }
 
-void Circuit::add_multi_state_controlled_unitary(
+void Circuit::add_state_controlled_unitary(
 		std::vector<int> const& control_qubits,
 		std::vector<int> const& control_states,
 		std::vector<int> const& target_qubits,
 		Eigen::MatrixXcd const& unitary,
 		bool conjugate_transpose) {
-	operations_.emplace_back(gates::MultiStateControlledUnitaryOperation(
+	operations_.emplace_back(gates::StateControlledUnitaryOp(
 			control_qubits, control_states, target_qubits, unitary,
 			conjugate_transpose));
 }
@@ -115,7 +115,7 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 	std::vector<int> const gqsp_control = {gqsp_ancilla};
 	std::vector<int> const anti_control_state = {0};
 	for (size_t i = 1; i < angles.size(); ++i) {
-		circuit.add_multi_state_controlled_unitary(
+		circuit.add_state_controlled_unitary(
 				gqsp_control, anti_control_state, query_qubits, qubitised_operator);
 		circuit.add_r_gate(gqsp_ancilla, angles[i].first, angles[i].second);
 	}
@@ -179,7 +179,7 @@ auto Circuit::make_controlled() const -> Circuit {
 			return gates::HadamardOperation(updated_target);
 			},
 			[index_shift,
-	     control_index](gates::MultiStateControlledReflectionOperation const& op)
+	     control_index](gates::StateControlledReflectionOp const& op)
 					-> gates::QuantumGate {
 				auto control_states = op.control_states();
 				auto updated_targets = op.target_qubits_ |
@@ -198,11 +198,11 @@ auto Circuit::make_controlled() const -> Circuit {
 																}) |
 		                            ranges::to<std::vector>();
 				updated_controls.insert(updated_controls.begin(), control_index);
-				return gates::MultiStateControlledReflectionOperation(
+				return gates::StateControlledReflectionOp(
 						updated_controls, updated_states, updated_targets, op.isometry());
 			},
 			[index_shift,
-	     control_index](gates::MultiStateControlledUnitaryOperation const& op)
+	     control_index](gates::StateControlledUnitaryOp const& op)
 					-> gates::QuantumGate {
 				auto control_states = op.control_states();
 				auto updated_targets = op.target_qubits_ |
@@ -221,7 +221,7 @@ auto Circuit::make_controlled() const -> Circuit {
 																}) |
 		                            ranges::to<std::vector>();
 				updated_controls.insert(updated_controls.begin(), control_index);
-				return gates::MultiStateControlledUnitaryOperation(
+				return gates::StateControlledUnitaryOp(
 						updated_controls, updated_states, updated_targets, op.unitary(),
 						op.conjugate_transpose());
 			},
