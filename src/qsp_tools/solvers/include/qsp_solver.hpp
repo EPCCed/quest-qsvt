@@ -10,6 +10,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -51,8 +52,13 @@ struct QSPParams {
 /**
  * @brief Phases produced by a QSP solver and the global phase λ.
  *
- * The angles typically parameterise a QSP sequence as alternating rotations:
- * U(θ, ψ; λ) = e^{iλ Z} Π_k R_z(ψ_k) W R_z(θ_k) ...
+ * Field semantics follow the NLFT/GQSP convention used in arXiv:2503.03026:
+ * - `theta[k]`: Z-phase sequence
+ * - `psi[k]`: X-rotation sequence
+ * - `lambda`: initial Z phase
+ *
+ * When consumed by `qsvt_tools::apply_gqsvt` (which expects `R(θ_x, φ_z, λ)`),
+ * the mapping is `(θ_x, φ_z) = (psi, theta)`.
  */
 template <floating_point Real>
 struct QSPPhases {
@@ -73,6 +79,47 @@ enum class QSPError : uint8_t {
 
 template <typename Real>
 using QSPResult = std::expected<QSPPhases<Real>, QSPError>;
+
+/**
+ * @brief Export NLFT-derived GQSP phases to the MW/2308 convention.
+ *
+ * The solver returns phase triples in the convention aligned with the NLFT
+ * reconstruction formulas (cf. arXiv:2503.03026). This helper converts that
+ * triple into the arXiv:2308.01501 (MW) parameterization:
+ * - output.theta := MW theta list
+ * - output.psi   := MW phi list
+ * - output.lambda := MW lambda
+ *
+ * Returns nullopt when the input vectors are empty or size-mismatched.
+ */
+template <floating_point Real>
+auto export_mw_gqsp(QSPPhases<Real> const& phases) -> std::optional<QSPPhases<Real>> {
+	if (phases.theta.empty() || phases.theta.size() != phases.psi.size()) {
+		return std::nullopt;
+	}
+
+	auto const n = phases.psi.size() - 1;
+	auto const pi = std::numbers::pi_v<Real>;
+	auto const alpha =
+			-phases.lambda -
+			std::accumulate(phases.theta.begin(), phases.theta.end(), Real{0}) -
+			static_cast<Real>(n + 1) * pi;
+
+	std::vector<Real> mw_theta = phases.psi;
+	std::vector<Real> mw_phi(n + 1, Real{0});
+	mw_phi[0] = Real{2} * phases.lambda - pi / Real{2} + alpha;
+	for (std::size_t k = 1; k <= n; ++k) {
+		mw_phi[k] = Real{2} * phases.theta[k - 1] - pi;
+	}
+
+	auto const mw_lambda =
+			Real{2} * phases.theta[n] - pi / Real{2} + alpha;
+	return QSPPhases<Real>{
+			.theta = std::move(mw_theta),
+			.psi = std::move(mw_phi),
+			.lambda = mw_lambda,
+	};
+}
 
 namespace details {
 /**
@@ -210,7 +257,7 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 				return real_type{0};
 			} else if (std::abs(std::imag(f)) <
 			           polynomial::machine_threshold<Scalar>()) {
-				return -std::numbers::phi_v<real_type> / real_type{4};
+				return -std::numbers::pi_v<real_type> / real_type{4};
 			} else {
 				return -std::atan2(std::real(f), std::imag(f)) / real_type{2};
 			}
@@ -234,7 +281,7 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 						gamma_vals, phi_vals) |
 				ranges::to_vector;
 
-		if (alpha > polynomial::machine_threshold<real_type>()) {
+		if (std::abs(alpha) > polynomial::machine_threshold<real_type>()) {
 			lamdba += alpha / 2;
 			theta_vals.back() += alpha / 2;
 		}

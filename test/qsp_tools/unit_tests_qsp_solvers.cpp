@@ -54,6 +54,43 @@ TEST_CASE("QSP-Known Example", "[unit][qsp_solver][known]") {
 	spdlog::info("psi = {}", psi);
 	spdlog::info("lambda = {}", lambda);
 
+	REQUIRE(theta.size() == 4);
+	REQUIRE(psi.size() == 4);
+	REQUIRE_THAT(theta[0], Catch::Matchers::WithinAbs(0.0, 1e-12));
+	REQUIRE_THAT(theta[1], Catch::Matchers::WithinAbs(0.0, 1e-12));
+	REQUIRE_THAT(theta[2], Catch::Matchers::WithinAbs(0.0, 1e-12));
+	REQUIRE_THAT(theta[3], Catch::Matchers::WithinAbs(std::numbers::pi / 4, 1e-12));
+	REQUIRE_THAT(psi[0], Catch::Matchers::WithinAbs(0.1017904364092951, 1e-12));
+	REQUIRE_THAT(psi[1], Catch::Matchers::WithinAbs(0.10396798662444892, 1e-12));
+	REQUIRE_THAT(psi[2], Catch::Matchers::WithinAbs(0.10396798662444891, 1e-12));
+	REQUIRE_THAT(psi[3], Catch::Matchers::WithinAbs(0.10179043640929507, 1e-12));
+	REQUIRE_THAT(lambda,
+	             Catch::Matchers::WithinAbs(-std::numbers::pi / 4, 1e-12));
+
+	auto qsp_res_alpha = solver.find_phases(b, -0.2);
+	REQUIRE(qsp_res_alpha.has_value());
+	auto& [theta_alpha, psi_alpha, lambda_alpha] = qsp_res_alpha.value();
+	REQUIRE(theta_alpha.size() == theta.size());
+	REQUIRE(psi_alpha.size() == psi.size());
+	REQUIRE_THAT(lambda_alpha, Catch::Matchers::WithinAbs(lambda - 0.1, 1e-12));
+	REQUIRE_THAT(theta_alpha.back(),
+	             Catch::Matchers::WithinAbs(theta.back() - 0.1, 1e-12));
+
+	auto mw = export_mw_gqsp(qsp_res.value());
+	REQUIRE(mw.has_value());
+	REQUIRE(mw->theta.size() == theta.size());
+	REQUIRE(mw->psi.size() == psi.size());
+	REQUIRE_THAT(mw->theta[0], Catch::Matchers::WithinAbs(psi[0], 1e-12));
+	REQUIRE_THAT(mw->theta[1], Catch::Matchers::WithinAbs(psi[1], 1e-12));
+	REQUIRE_THAT(mw->theta[2], Catch::Matchers::WithinAbs(psi[2], 1e-12));
+	REQUIRE_THAT(mw->theta[3], Catch::Matchers::WithinAbs(psi[3], 1e-12));
+	REQUIRE_THAT(mw->psi[0], Catch::Matchers::WithinAbs(-5.0 * std::numbers::pi, 1e-12));
+	REQUIRE_THAT(mw->psi[1], Catch::Matchers::WithinAbs(-std::numbers::pi, 1e-12));
+	REQUIRE_THAT(mw->psi[2], Catch::Matchers::WithinAbs(-std::numbers::pi, 1e-12));
+	REQUIRE_THAT(mw->psi[3], Catch::Matchers::WithinAbs(-std::numbers::pi, 1e-12));
+	REQUIRE_THAT(mw->lambda,
+	             Catch::Matchers::WithinAbs(-4.0 * std::numbers::pi, 1e-12));
+
 	polynomial::Laurent<double> p{{0.3, 0.2, 0.1, 0.0, 0.1, 0.2, 0.3}, -3};
 	spdlog::info("p(x) = {}", p);
 	auto poly_res = p.convert_to<polynomial::Basis::Chebyshev>();
