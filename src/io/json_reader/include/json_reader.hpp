@@ -29,9 +29,11 @@ struct QSPPhaseAngles {
 };
 
 struct GQSPPhaseAngles {
-	std::vector<double> phi;
+	std::vector<double> theta;
 	std::vector<double> psi;
-	double lambda;
+	double lambda = 0.0;
+	// Legacy alias retained for backward compatibility.
+	std::vector<double> phi;
 };
 
 struct Polynomial {

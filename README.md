@@ -97,7 +97,7 @@ Available configure presets:
 The main binary is `qsvt_bin` under your build preset directory. Supply a single JSON file via `--qsp` (alias `--angles`) to describe either phase angles or a polynomial to be solved for you.
 
 ```bash
-# Run GQSVT with precomputed φ/ψ pairs
+# Run GQSVT with precomputed θ/ψ pairs
 ./out/build/unix-clang-debug/src/qsvt_bin \
   --matrix datasets/hubbard.h5 \
   --qsp configs/gqsp_angles.json \
@@ -108,7 +108,8 @@ The main binary is `qsvt_bin` under your build preset directory. Supply a single
 ./out/build/unix-clang-debug/src/qsvt_bin \
   --matrix datasets/hubbard.h5 \
   --qsp configs/polynomial_laurent.json \
-  --init-state random
+  --init-state random \
+  --postselection auto
 
 # Load an explicit state vector and capture the result
 ./out/build/unix-clang-debug/src/qsvt_bin \
@@ -116,10 +117,24 @@ The main binary is `qsvt_bin` under your build preset directory. Supply a single
   --qsp configs/gqsp_angles.json \
   --state-file snapshots/input_state.h5 \
   --state-output snapshots/final_state.h5 \
+  --postselection odd \
   --quiet
+
+# Disable postselection explicitly
+./out/build/unix-clang-debug/src/qsvt_bin \
+  --matrix datasets/hubbard.h5 \
+  --qsp configs/gqsp_angles.json \
+  --init-state plus \
+  --no-postselection
 ```
 
 `--state-file` reads a normalised HDF5 dataset at `/state/vector` (matching the qubit count) to seed the simulation. The dataset must expose `length` and `dtype` attributes (`complex128` or `real64`) so integrity checks can be enforced. Alternatively, `--init-state` prepares the register using built-in presets (`zero`, `plus`, `random`). When `--state-output` is supplied, the final amplitudes are emitted to the same layout with `dtype=complex128` for downstream analysis.
+
+`--postselection` controls GQSVT extraction:
+- `auto` (default): uses odd extraction for precomputed GQSP angles; for polynomial payloads, infers parity and chooses odd/even automatically (falls back to `none` for mixed parity).
+- `odd` / `even`: force the corresponding C24/C25 extraction branch.
+- `none`: run the full projected unitary without extraction.
+Use `--no-postselection` as a shortcut for `--postselection none`.
 
 ### C++ API
 
@@ -175,7 +190,7 @@ finalizeQuESTEnv();
 **QSP input (`.json`)**  
 Provide one of the following structures for `--qsp` / `--angles`:
 - QSP phase list: `{ "angles": [theta0, theta1, ...] }`
-- Generalised QSP: `{ "phi": [...], "psi": [...], "lambda": 0.0 }`
+- Generalised QSP: `{ "theta": [...], "psi": [...], "lambda": 0.0 }`
 - Polynomial definition:
   ```json
   {
@@ -186,6 +201,7 @@ Provide one of the following structures for `--qsp` / `--angles`:
   }
   ```
   Supported bases are `Monomial`, `Chebyshev`, `Hermite`, `Laguerre`, `Jacobi`, and `Laurent`. Polynomial payloads are solved on the fly via the nonlinear Fourier transform (NLFT) solver to obtain GQSP phases.
+  Legacy `phi` is still accepted as an alias for `theta` in GQSP angle JSON files.
 
 **State vectors (HDF5)**  
 - Dataset `/state/vector` containing either `complex128` amplitudes or `real64` values (auto-promoted to complex)

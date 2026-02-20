@@ -20,6 +20,8 @@ auto main(int argc, char* argv[]) -> int {
 	std::filesystem::path state_file_path;
 	std::string init_state_choice;
 	std::filesystem::path state_output_path;
+	std::string postselection_choice = "auto";
+	bool disable_postselection = false;
 
 	CLI::App app{"Quantum Singular Value Transformation (QSVT) Application"};
 	app.set_version_flag("--version", "1.0.0");
@@ -66,6 +68,19 @@ auto main(int argc, char* argv[]) -> int {
 			               "Write the final state amplitudes to an HDF5 file")
 			        ->type_name("FILE");
 
+	auto postselection_choices =
+			CLI::CheckedTransformer({{"auto", "auto"},
+			                         {"odd", "odd"},
+			                         {"even", "even"},
+			                         {"none", "none"}},
+			                        CLI::ignore_case);
+	app.add_option("--postselection", postselection_choice,
+	               "GQSVT postselection mode (auto|odd|even|none)")
+	        ->transform(postselection_choices)
+	        ->type_name("MODE");
+	app.add_flag("--no-postselection", disable_postselection,
+	             "Disable GQSVT postselection (equivalent to --postselection none)");
+
 	try {
 		app.parse(argc, argv);
 	} catch (CLI::ParseError const& e) {
@@ -94,6 +109,16 @@ auto main(int argc, char* argv[]) -> int {
 		preset_state = parsed;
 	}
 
+	if (disable_postselection) {
+		postselection_choice = "none";
+	}
+	auto postselection_mode =
+			qsvt::driver::parse_postselection(postselection_choice);
+	if (!postselection_mode) {
+		spdlog::error("Unsupported postselection mode '{}'", postselection_choice);
+		return EXIT_FAILURE;
+	}
+
 	qsvt::driver::CliConfig const config{
 			.matrix_path = std::filesystem::path{matrix_path},
 			.qsp_input_path = std::filesystem::path{qsp_path},
@@ -104,9 +129,9 @@ auto main(int argc, char* argv[]) -> int {
 			                      : std::nullopt,
 			.preset_state = preset_state,
 			.state_output = state_output_requested
-			                        ? std::optional<std::filesystem::path>{state_output_path}
-			                        : std::nullopt};
+				                        ? std::optional<std::filesystem::path>{state_output_path}
+				                        : std::nullopt,
+			.postselection = *postselection_mode};
 
 	return qsvt::driver::run_simulation(config);
 }
-

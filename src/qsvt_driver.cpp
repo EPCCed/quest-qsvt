@@ -9,7 +9,10 @@
 
 #include <quest.h>
 
+#include <algorithm>
+#include <array>
 #include <bit>
+#include <complex>
 #include <cmath>
 #include <cstdlib>
 #include <expected>
@@ -58,6 +61,8 @@ using PolyLaurent =
 using PolyVariant =
     std::variant<PolyMonomial, PolyChebyshev, PolyHermite, PolyLaguerre,
                  PolyJacobi, PolyLaurent>;
+
+enum class PolynomialParity : std::uint8_t { Odd, Even, Mixed };
 
 template <typename T>
 constexpr bool always_false_v = false;
@@ -233,6 +238,97 @@ auto qcomp_vector_to_eigen(std::vector<qcomp> const& amps) -> Eigen::VectorXcd {
 	return vec;
 }
 
+auto to_library_postselection(PostselectionMode mode)
+		-> qsvt_tools::GQSVTPostselection {
+	switch (mode) {
+		case PostselectionMode::None:
+			return qsvt_tools::GQSVTPostselection::None;
+		case PostselectionMode::Odd:
+			return qsvt_tools::GQSVTPostselection::Odd;
+		case PostselectionMode::Even:
+			return qsvt_tools::GQSVTPostselection::Even;
+		case PostselectionMode::Auto:
+			break;
+	}
+	return qsvt_tools::GQSVTPostselection::Odd;
+}
+
+template <typename Poly>
+auto classify_parity_numeric(Poly const& poly) -> PolynomialParity {
+	constexpr std::array<double, 4> sample_points{0.17, 0.33, 0.58, 0.91};
+	constexpr double rel_tol = 1e-8;
+	bool odd_like = true;
+	bool even_like = true;
+
+	for (double const x : sample_points) {
+		auto const px = poly.evaluate(x);
+		auto const pneg = poly.evaluate(-x);
+		double const scale =
+				1.0 + std::max(std::abs(px), std::abs(pneg));
+
+		if (std::abs(px + pneg) > rel_tol * scale) {
+			odd_like = false;
+		}
+		if (std::abs(px - pneg) > rel_tol * scale) {
+			even_like = false;
+		}
+	}
+
+	if (odd_like && !even_like) {
+		return PolynomialParity::Odd;
+	}
+	if (even_like && !odd_like) {
+		return PolynomialParity::Even;
+	}
+	return PolynomialParity::Mixed;
+}
+
+auto classify_polynomial_parity(PolyVariant const& poly) -> PolynomialParity {
+	return std::visit(
+			[](auto const& p) { return classify_parity_numeric(p); }, poly);
+}
+
+auto resolve_gqsvt_postselection_for_precomputed_angles(
+		PostselectionMode mode) -> qsvt_tools::GQSVTPostselection {
+	if (mode == PostselectionMode::Auto) {
+		return qsvt_tools::GQSVTPostselection::Odd;
+	}
+	return to_library_postselection(mode);
+}
+
+auto resolve_gqsvt_postselection_for_polynomial(PostselectionMode mode,
+                                                PolyVariant const& poly)
+		-> qsvt_tools::GQSVTPostselection {
+	if (mode != PostselectionMode::Auto) {
+		return to_library_postselection(mode);
+	}
+
+	switch (classify_polynomial_parity(poly)) {
+		case PolynomialParity::Odd:
+			return qsvt_tools::GQSVTPostselection::Odd;
+		case PolynomialParity::Even:
+			return qsvt_tools::GQSVTPostselection::Even;
+		case PolynomialParity::Mixed:
+			spdlog::warn("Polynomial has mixed parity; defaulting to no postselection");
+			return qsvt_tools::GQSVTPostselection::None;
+	}
+	return qsvt_tools::GQSVTPostselection::None;
+}
+
+auto gqsvt_postselection_label(qsvt_tools::GQSVTPostselection mode)
+		-> std::string_view {
+	using enum qsvt_tools::GQSVTPostselection;
+	switch (mode) {
+		case None:
+			return "none";
+		case Odd:
+			return "odd";
+		case Even:
+			return "even";
+	}
+	return "unknown";
+}
+
 }  // namespace
 
 auto parse_init_state(std::string_view name)
@@ -259,6 +355,39 @@ auto init_state_label(InitialStatePreset preset) -> std::string_view {
 			return "plus";
 		case Random:
 			return "random";
+	}
+	return "unknown";
+}
+
+auto parse_postselection(std::string_view name)
+		-> std::optional<PostselectionMode> {
+	using enum PostselectionMode;
+	if (name == "auto") {
+		return Auto;
+	}
+	if (name == "none") {
+		return None;
+	}
+	if (name == "odd") {
+		return Odd;
+	}
+	if (name == "even") {
+		return Even;
+	}
+	return std::nullopt;
+}
+
+auto postselection_label(PostselectionMode mode) -> std::string_view {
+	using enum PostselectionMode;
+	switch (mode) {
+		case Auto:
+			return "auto";
+		case None:
+			return "none";
+		case Odd:
+			return "odd";
+		case Even:
+			return "even";
 	}
 	return "unknown";
 }
@@ -369,7 +498,7 @@ auto run_simulation(CliConfig const& config) -> int {
 		spdlog::error("Failed to parse QSP JSON: {}",
 		              glz::format_error(qsp_result.error()));
 		return EXIT_FAILURE;
-}
+	}
 
 	auto const qubits_expected = detail::compute_required_qubits(matrix);
 	if (!qubits_expected) {
@@ -438,34 +567,78 @@ auto run_simulation(CliConfig const& config) -> int {
 				spdlog::error("QSP phase list is empty");
 				return false;
 			}
+			if (config.postselection != PostselectionMode::Auto &&
+			    config.postselection != PostselectionMode::None) {
+				spdlog::warn(
+						"Postselection mode '{}' ignored for plain QSP phase input",
+						postselection_label(config.postselection));
+			}
 			spdlog::info("Applying QSVT with {} phase angles", input.angles.size());
 			return qsvt_tools::apply_qsvt(qureg, matrix, input.angles);
 		} else if constexpr (std::is_same_v<InputT, json_gqsp_angles>) {
-			if (input.phi.size() != input.psi.size()) {
-				spdlog::error("GQSP phase arrays phi (size {}) and psi (size {}) "
-				              "must be equal length",
-				              input.phi.size(), input.psi.size());
+			if (!input.theta.empty() && !input.phi.empty() &&
+			    input.theta != input.phi) {
+				spdlog::error("GQSP payload contains both theta and legacy phi with "
+				              "different values");
 				return false;
 			}
-			if (input.phi.empty()) {
+
+			bool const using_legacy_phi = input.theta.empty();
+			auto const& theta = using_legacy_phi ? input.phi : input.theta;
+			if (theta.size() != input.psi.size()) {
+				spdlog::error(
+						"GQSP phase arrays theta/phi (size {}) and psi (size {}) must "
+						"be equal length",
+						theta.size(), input.psi.size());
+				return false;
+			}
+			if (theta.empty()) {
 				spdlog::error("GQSP phase arrays must not be empty");
 				return false;
 			}
-			auto angle_range = std::views::iota(std::size_t{0}, input.phi.size()) |
+			if (using_legacy_phi) {
+				spdlog::warn("GQSP JSON field 'phi' is deprecated; use 'theta' to "
+				             "match qsp_tools conventions");
+			}
+
+			auto postselection =
+					resolve_gqsvt_postselection_for_precomputed_angles(
+							config.postselection);
+
+			auto angle_range = std::views::iota(std::size_t{0}, theta.size()) |
 			                   std::views::transform([&](std::size_t i) {
-				                   return std::pair{input.phi[i], input.psi[i]};
+				                   return std::pair{theta[i], input.psi[i]};
 			                   });
 			auto angles =
 					angle_range |
 					std::ranges::to<std::vector<std::pair<double, double>>>();
-			spdlog::info("Applying GQSVT with {} angle pairs (λ = {:.6f})",
-			             angles.size(), input.lambda);
-			return qsvt_tools::apply_gqsvt(qureg, matrix, angles, input.lambda);
+			spdlog::info(
+					"Applying GQSVT with {} (theta, psi) angle pairs (λ = {:.6f}, "
+					"postselection = {})",
+					angles.size(), input.lambda,
+					gqsvt_postselection_label(postselection));
+			return qsvt_tools::apply_gqsvt(qureg, matrix, angles, input.lambda,
+			                               postselection);
 		} else if constexpr (std::is_same_v<InputT, json_poly>) {
 			auto poly_variant_expected = make_polynomial_variant(input);
 			if (!poly_variant_expected) {
 				spdlog::error("Polynomial input invalid: {}",
 				              poly_variant_expected.error());
+				return false;
+			}
+			auto has_negative_laurent_support = std::visit(
+					[](auto const& poly_val) {
+						auto laurent =
+								poly_val.template convert_to<qsp_poly::Basis::Laurent>();
+						return laurent && laurent->offset() < 0;
+					},
+					poly_variant_expected.value());
+			if (has_negative_laurent_support) {
+				spdlog::error(
+						"Polynomial maps to Laurent coefficients with negative powers; "
+						"the current NLFT solver only supports analytic (non-negative) "
+						"Laurent support. Provide monomial/laurent payload with "
+						"minimum_order >= 0 or precomputed theta/psi angles.");
 				return false;
 			}
 			qsp_solvers::NLFTSolver<ComplexScalar> solver{};
@@ -498,12 +671,18 @@ auto run_simulation(CliConfig const& config) -> int {
 					angle_pairs |
 					std::ranges::to<std::vector<std::pair<double, double>>>();
 
-			spdlog::info(
-					"Derived {} GQSP angle pairs from polynomial; applying GQSVT "
-					"(λ = {:.6f})",
-					angles.size(), phases.lambda);
+			auto postselection =
+					resolve_gqsvt_postselection_for_polynomial(
+							config.postselection, poly_variant_expected.value());
 
-			return qsvt_tools::apply_gqsvt(qureg, matrix, angles, phases.lambda);
+			spdlog::info(
+					"Derived {} GQSP (theta, psi) angle pairs from polynomial; "
+					"applying GQSVT (λ = {:.6f}, postselection = {})",
+					angles.size(), phases.lambda,
+					gqsvt_postselection_label(postselection));
+
+			return qsvt_tools::apply_gqsvt(qureg, matrix, angles, phases.lambda,
+			                               postselection);
 		} else {
 			static_assert(always_false_v<InputT>, "Unhandled QSP input type");
 		}

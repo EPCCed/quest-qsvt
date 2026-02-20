@@ -63,7 +63,12 @@ TEST_CASE("read_json_input parses QSP phase angles", "[io][json_reader]") {
 }
 
 TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
-	utils::reader::json::GQSPPhaseAngles const sample{{0.1, 0.2}, {0.3, 0.4}, 0.75};
+	utils::reader::json::GQSPPhaseAngles const sample{
+			.theta = {0.1, 0.2},
+			.psi = {0.3, 0.4},
+			.lambda = 0.75,
+			.phi = {},
+	};
 	TempPath tmp{"gqsp"};
 	auto const write_result = write_sample_to_disk(sample, tmp);
 	REQUIRE_FALSE(write_result);
@@ -74,9 +79,29 @@ TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
 	auto const& parsed_variant = parse.value();
 	REQUIRE(std::holds_alternative<utils::reader::json::GQSPPhaseAngles>(parsed_variant));
 	auto const& parsed = std::get<utils::reader::json::GQSPPhaseAngles>(parsed_variant);
-	REQUIRE(parsed.phi == sample.phi);
+	REQUIRE(parsed.theta == sample.theta);
 	REQUIRE(parsed.psi == sample.psi);
 	REQUIRE(parsed.lambda == Catch::Approx(sample.lambda));
+	REQUIRE(parsed.phi.empty());
+}
+
+TEST_CASE("read_json_input accepts legacy phi key for GQSP angles",
+          "[io][json_reader]") {
+	TempPath tmp{"gqsp-legacy"};
+	{
+		std::ofstream out(tmp.path);
+		out << R"({"phi":[0.1,0.2],"psi":[0.3,0.4],"lambda":0.5})";
+	}
+
+	auto const parse = utils::reader::json::read_json_input(tmp.path);
+	REQUIRE(parse.has_value());
+	auto const& parsed_variant = parse.value();
+	REQUIRE(std::holds_alternative<utils::reader::json::GQSPPhaseAngles>(parsed_variant));
+	auto const& parsed = std::get<utils::reader::json::GQSPPhaseAngles>(parsed_variant);
+	REQUIRE(parsed.theta.empty());
+	REQUIRE(parsed.phi == std::vector<double>{0.1, 0.2});
+	REQUIRE(parsed.psi == std::vector<double>{0.3, 0.4});
+	REQUIRE(parsed.lambda == Catch::Approx(0.5));
 }
 
 TEST_CASE("read_json_input parses polynomials", "[io][json_reader]") {
