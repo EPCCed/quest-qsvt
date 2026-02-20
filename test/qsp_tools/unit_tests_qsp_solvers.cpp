@@ -65,3 +65,16 @@ TEST_CASE("QSP-Known Example", "[unit][qsp_solver][known]") {
 	auto& p_back = back_res.value();
 	spdlog::info("p(x) = {}", p_back);
 }
+
+TEST_CASE("NLFT solver rejects Laurent inputs with negative support",
+          "[unit][qsp_solver][invalid]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	Eigen::VectorX<Scalar> coeffs(2);
+	coeffs << Scalar{0.0, 0.0}, Scalar{0.95, 0.0};
+	polynomial::Laurent<Scalar> non_analytic{coeffs, -1};
+	auto res = solver.find_phases(non_analytic);
+	REQUIRE_FALSE(res.has_value());
+	REQUIRE(res.error() == QSPError::InvalidPolynomial);
+}

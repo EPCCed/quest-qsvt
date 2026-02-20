@@ -178,14 +178,19 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 			-> QSPResult<real_type> {
 		namespace views = ranges::views;
 
-		auto laurent_poly_res =
-				poly.template convert_to<polynomial::Basis::Laurent>();
-		if (!laurent_poly_res) {
-			return std::unexpected(QSPError::InvalidPolynomial);
-		}
+			auto laurent_poly_res =
+					poly.template convert_to<polynomial::Basis::Laurent>();
+			if (!laurent_poly_res) {
+				return std::unexpected(QSPError::InvalidPolynomial);
+			}
+			// The current NLFT + Weiss pipeline requires B(z) with non-negative
+			// Laurent support (analytic at z=0).
+			if (laurent_poly_res->offset() < 0) {
+				return std::unexpected(QSPError::InvalidPolynomial);
+			}
 
-		weiss::WeissConfig w_conf{.max_iterations = params.max_iterations,
-		                          .verbose = params.verbose};
+			weiss::WeissConfig w_conf{.max_iterations = params.max_iterations,
+			                          .verbose = params.verbose};
 		auto& poly_b = laurent_poly_res.value();
 		auto weiss_res = weiss::completion(poly_b, params.tolerance, w_conf);
 		if (!weiss_res) {
