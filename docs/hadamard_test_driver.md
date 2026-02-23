@@ -1,0 +1,281 @@
+# `hadamard_test_bin` Driver Guide
+
+This document describes the dedicated executable for extended Hadamard overlap tests:
+
+- binary: `src/hadamard_test_bin`
+- entrypoint: `src/hadamard_main.cpp`
+- runtime implementation: `src/hadamard_driver.cpp`
+- core overlap engine: `src/qsvt_tools/src/hadamard.cpp`
+
+It covers CLI usage, input/output contracts, mode behavior, and implementation details.
+
+## 1. Purpose
+
+`hadamard_test_bin` is an end-user CLI wrapper around `qsvt_tools::hadamard::run_overlap_test(...)`.
+
+It provides:
+
+- Standard Hadamard overlaps (`standard`)
+- Matrix-vector modified Hadamard test (`matvec`)
+- QSVT-inverse modified Hadamard test (`qsvt-inverse`)
+- Human-readable summary output
+- Machine-readable JSON output (stdout and optional file)
+
+## 2. Build and Run
+
+On this machine, use the requested presets:
+
+```bash
+cmake --preset=clion-clang-debug
+cmake --build out/build/clion-clang-debug --target hadamard_test_bin --parallel 4
+
+./out/build/clion-clang-debug/src/hadamard_test_bin --help
+```
+
+Release:
+
+```bash
+cmake --preset=clion-clang-release
+cmake --build out/build/clion-clang-release --target hadamard_test_bin --parallel 4
+```
+
+## 3. CLI Interface
+
+### 3.1 Options
+
+- `--mode standard|matvec|qsvt-inverse`
+- `--psi-state <path.h5>`
+- `--phi-state <path.h5>`
+- `--matrix <path.h5>`
+- `--qsp <path.json>`
+- `--postselection auto|odd|even|none`
+- `--scale-c <double>`
+- `--solution-norm <double>`
+- `--output-json <path.json>`
+- `--no-modulus-pass`
+- `-v, --verbose`
+- `-q, --quiet`
+- `--version`
+
+### 3.2 Per-Mode Requirements
+
+`standard`:
+
+- Required: `--psi-state`, `--phi-state`
+- Forbidden/ignored logically: `--matrix`, `--qsp`, `--scale-c`
+
+`matvec`:
+
+- Required: `--psi-state`, `--phi-state`, `--matrix`
+- Not used: `--qsp`, `--scale-c`
+
+`qsvt-inverse`:
+
+- Required: `--psi-state`, `--phi-state`, `--matrix`, `--scale-c`
+- Optional: `--qsp`
+- If `--qsp` is omitted, a built-in default polynomial is used
+
+## 4. Input Contracts
+
+### 4.1 State Vectors (`--psi-state`, `--phi-state`)
+
+Loaded by `utils::io::state_vector::read_state_vector(...)`.
+
+Expected HDF5 layout:
+
+- dataset: `/state/vector`
+- attribute: `length` (64-bit)
+- attribute: `dtype` in `{complex128, real64}`
+
+Validation in overlap engine:
+
+- states must be normalized
+- `psi` and `phi` must have equal length
+
+### 4.2 Matrix Input (`--matrix`)
+
+Loaded through `utils::reader::read_h5_matrix(...)` and converted to dense complex.
+
+Supported matrix storage follows project-wide matrix reader contracts:
+
+- dense (`/matrix/dense` + metadata)
+- sparse CSR/CSC layouts (auto-converted)
+
+Hadamard engine requirements:
+
+- matrix must be square in `matvec` and `qsvt-inverse`
+
+### 4.3 QSP/QSVT Input (`--qsp`)
+
+Accepted JSON payload variants:
+
+- QSP phase list: `{ "angles": [...] }`
+- GQSP payload: `{ "theta": [...], "psi": [...], "lambda": ... }`
+- polynomial payload: `{ "coefficients": [...], "basis": "...", ... }`
+
+For polynomial payloads, the driver attempts NLFT phase extraction.
+
+### Built-in Default Polynomial
+
+If `--mode qsvt-inverse` and `--qsp` is omitted, the driver uses the central shared default polynomial from:
+
+- source constants: `src/io/json_reader/include/default_qsp_polynomials.hpp`
+- JSON artifact: `polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json`
+
+Metadata:
+
+- id: `arxiv-2507.15537-kappa2-degree15-monomial-scaled`
+- kappa: `2`
+- degree: `15`
+- safety scale: `0.35`
+
+For this exact default payload, the driver uses precomputed GQSP phases (robust fallback path) instead of relying only on runtime NLFT convergence.
+
+## 5. Output Contracts
+
+The driver always prints:
+
+1. human summary block
+2. one-line JSON report
+
+If `--output-json` is provided, it also writes the same JSON report to disk.
+
+### 5.1 Human Summary
+
+Printed fields:
+
+- `P(0)`
+- `E(success)`
+- `2P-1`
+- `overlap estimate`
+- `normalized overlap` (if available)
+- `|w|` (if modulus pass enabled and available)
+
+### 5.2 JSON Schema
+
+Output JSON keys:
+
+- `mode` (`"standard" | "matvec" | "qsvt-inverse"`)
+- `p_zero` (number)
+- `e_success` (number)
+- `signal_2p_minus_1` (number)
+- `overlap_estimate` (number)
+- `normalized_overlap` (number or `null`)
+- `w_norm` (number or `null`)
+
+Example:
+
+```json
+{
+  "mode": "qsvt-inverse",
+  "p_zero": 0.500123,
+  "e_success": 0.50123,
+  "signal_2p_minus_1": 0.000246,
+  "overlap_estimate": 0.000247,
+  "normalized_overlap": null,
+  "w_norm": 0.102
+}
+```
+
+## 6. Runtime Flow (Implementation)
+
+In `qsvt::hadamard_driver::run(...)`:
+
+1. Configure log level from `--quiet/--verbose`.
+2. Initialize QuEST environment (RAII guard).
+3. Load `psi` and `phi` state vectors.
+4. Translate CLI mode to `qsvt_tools::hadamard::HadamardMode`.
+5. Load matrix when required (`matvec`, `qsvt-inverse`).
+6. For `qsvt-inverse`:
+   - enforce `--scale-c`
+   - parse `--qsp` payload if provided, else use built-in default polynomial
+   - convert parsed payload to GQSVT angle pairs
+   - map postselection enum to library enum
+7. Invoke `qsvt_tools::hadamard::run_overlap_test(inputs, options)`.
+8. Print summary + JSON.
+9. Optionally write JSON file.
+10. Return `EXIT_SUCCESS` on success, `EXIT_FAILURE` on validation/load/solver/runtime errors.
+
+## 7. Postselection Semantics
+
+Driver flag `--postselection` accepts `auto|odd|even|none`.
+
+Current mapping in the driver implementation:
+
+- `auto` maps to `odd`
+- `odd`, `even`, `none` map directly
+
+Note: the overlap core currently performs explicit ancilla-success projection internally per mode; `OverlapInputs::postselection` exists for extended compatibility and future controls.
+
+## 8. Error Behavior
+
+Common failure paths:
+
+- missing required per-mode options (`--matrix`, `--scale-c`)
+- unreadable HDF5/JSON files
+- malformed JSON payloads
+- invalid polynomial basis/parameters
+- NLFT phase extraction failure (for non-default polynomial payloads)
+- overlap engine validation failures (`HadamardError`)
+
+On failure:
+
+- logs a specific error line
+- returns non-zero exit code
+
+## 9. Examples
+
+### 9.1 Standard mode
+
+```bash
+./out/build/clion-clang-debug/src/hadamard_test_bin \
+  --mode standard \
+  --psi-state /path/psi.h5 \
+  --phi-state /path/phi.h5
+```
+
+### 9.2 Matrix-vector mode
+
+```bash
+./out/build/clion-clang-debug/src/hadamard_test_bin \
+  --mode matvec \
+  --psi-state /path/psi.h5 \
+  --phi-state /path/phi.h5 \
+  --matrix /path/matrix.h5 \
+  --output-json /tmp/hadamard_matvec.json
+```
+
+### 9.3 QSVT inverse mode with explicit QSP JSON
+
+```bash
+./out/build/clion-clang-debug/src/hadamard_test_bin \
+  --mode qsvt-inverse \
+  --psi-state /path/psi.h5 \
+  --phi-state /path/phi.h5 \
+  --matrix /path/matrix.h5 \
+  --qsp /path/qsp_or_poly.json \
+  --scale-c 4.0 \
+  --postselection odd \
+  --solution-norm 1.234 \
+  --output-json /tmp/hadamard_inverse.json
+```
+
+### 9.4 QSVT inverse mode with built-in default polynomial
+
+```bash
+./out/build/clion-clang-debug/src/hadamard_test_bin \
+  --mode qsvt-inverse \
+  --psi-state /path/psi.h5 \
+  --phi-state /path/phi.h5 \
+  --matrix /path/matrix.h5 \
+  --scale-c 4.0
+```
+
+## 10. Recommended User Workflow
+
+1. Validate matrix/state HDF5 files with `qsvt_bin` or existing IO tests first.
+2. Start with `--mode standard` to sanity-check overlap conventions.
+3. Move to `matvec` and check expected scaling against known classical overlaps.
+4. Use `qsvt-inverse` with explicit `--scale-c` and inspect both `overlap_estimate` and `w_norm`.
+5. Enable `--output-json` for reproducible downstream analysis.
+

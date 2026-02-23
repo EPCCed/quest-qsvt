@@ -231,6 +231,13 @@ open out/build/unix-clang-debug/docs/html/index.html   # macOS
 The docs cover all public headers with detailed descriptions of QSVT, QSP,
 Chebyshev utilities, block‑encoding, Hermitianisation, solvers, and transforms.
 
+### Hadamard Overlap Test Docs
+
+For the extended Hadamard overlap-test module and dedicated driver, see:
+
+- `docs/hadamard_overlap_tests.md` (theory, equations, and implementation details)
+- `docs/hadamard_test_driver.md` (CLI interface, input/output contracts, runtime behavior)
+
 ## Theoretical Background
 
 ### Quantum Singular Value Transformation (QSVT)
