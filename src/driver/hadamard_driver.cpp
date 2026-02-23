@@ -1,30 +1,30 @@
 #include "hadamard_driver.hpp"
 
+#include "cli_driver.hpp"
 #include "compatibility.hpp"
 #include "default_qsp_polynomials.hpp"
 #include "hadamard.hpp"
-#include "cli_driver.hpp"
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
 #include "state_vector_io.hpp"
 
-#include <cstdlib>
 #include <cmath>
 #include <complex>
+#include <cstdlib>
 #include <expected>
 #include <fstream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
-#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include <fmt/format.h>
-#include <glaze/glaze.hpp>
-#include <spdlog/spdlog.h>
 #include <quest.h>
+#include <spdlog/spdlog.h>
+#include <glaze/glaze.hpp>
 
 namespace qsvt::hadamard_driver {
 
@@ -80,9 +80,11 @@ auto to_library_postselection(PostselectionMode mode)
 
 auto solve_polynomial_payload(json_poly const& poly)
 		-> std::expected<AnglePayload, std::string> {
-	if (utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(poly)) {
+	if (utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(
+					poly)) {
 		return gqsp_payload_to_angles(
-				utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp());
+				utils::reader::json::defaults::
+						inverse_2507_15537_kappa2_degree15_gqsp());
 	}
 
 	auto poly_variant_expected = driver_common::make_polynomial_variant(poly);
@@ -93,7 +95,8 @@ auto solve_polynomial_payload(json_poly const& poly)
 	auto has_negative_laurent_support = std::visit(
 			[](auto const& poly_val) {
 				auto laurent =
-						poly_val.template convert_to<driver_common::qsp_poly::Basis::Laurent>();
+						poly_val
+								.template convert_to<driver_common::qsp_poly::Basis::Laurent>();
 				return laurent && laurent->offset() < 0;
 			},
 			poly_variant_expected.value());
@@ -108,9 +111,9 @@ auto solve_polynomial_payload(json_poly const& poly)
 			[&solver](auto const& poly_val) { return solver.find_phases(poly_val); },
 			poly_variant_expected.value());
 	if (!phases_expected) {
-		return std::unexpected(fmt::format("QSP phase solver failed: {}",
-		                                   driver_common::qsp_error_to_string(
-					                                   phases_expected.error())));
+		return std::unexpected(fmt::format(
+				"QSP phase solver failed: {}",
+				driver_common::qsp_error_to_string(phases_expected.error())));
 	}
 	auto const& phases = phases_expected.value();
 	if (phases.theta.size() != phases.psi.size()) {
@@ -163,7 +166,8 @@ auto parse_qsp_payload(std::filesystem::path const& path)
 		-> std::expected<AnglePayload, std::string> {
 	auto payload = utils::reader::json::read_json_input(path);
 	if (!payload) {
-		return std::unexpected(fmt::format("failed to parse '{}': {}", path.string(),
+		return std::unexpected(fmt::format("failed to parse '{}': {}",
+		                                   path.string(),
 		                                   glz::format_error(payload.error())));
 	}
 	return parse_qsp_payload(payload.value());
@@ -338,15 +342,16 @@ auto run(CliConfig const& config) -> int {
 			return EXIT_FAILURE;
 		}
 		auto parsed = config.qsp_input_path
-				              ? parse_qsp_payload(*config.qsp_input_path)
-				              : parse_default_qsp_payload();
+		                  ? parse_qsp_payload(*config.qsp_input_path)
+		                  : parse_default_qsp_payload();
 		if (!parsed) {
 			spdlog::error("{}", parsed.error());
 			return EXIT_FAILURE;
 		}
 		if (!config.qsp_input_path) {
 			spdlog::info(
-					"Using built-in default polynomial '{}' (kappa={}, degree={}, scale={})",
+					"Using built-in default polynomial '{}' (kappa={}, degree={}, "
+			    "scale={})",
 					utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_id,
 					utils::reader::json::defaults::inverse_2507_15537_kappa,
 					utils::reader::json::defaults::inverse_2507_15537_degree,

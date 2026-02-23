@@ -26,15 +26,15 @@ auto main(int argc, char* argv[]) -> int {
 	CLI::App app{"Quantum Singular Value Transformation (QSVT) Application"};
 	app.set_version_flag("--version", "1.0.0");
 
-	auto* matrix_option = app.add_option(
-			"-m,--matrix", matrix_path,
-			"Input matrix file (.h5 supported by the loader)");
+	auto* matrix_option =
+			app.add_option("-m,--matrix", matrix_path,
+	                   "Input matrix file (.h5 supported by the loader)");
 	matrix_option->required(true);
 	matrix_option->check(CLI::ExistingFile);
 
 	auto* qsp_option =
 			app.add_option("--qsp,--angles", qsp_path,
-			               "JSON input describing QSP/GQSP angles or a polynomial");
+	                   "JSON input describing QSP/GQSP angles or a polynomial");
 	qsp_option->required(true);
 	qsp_option->check(CLI::ExistingFile);
 
@@ -47,39 +47,36 @@ auto main(int argc, char* argv[]) -> int {
 	auto* state_file_option =
 			state_group
 					->add_option("--state-file", state_file_path,
-					             "Load an initial pure state from an HDF5 file")
+	                     "Load an initial pure state from an HDF5 file")
 					->check(CLI::ExistingFile)
 					->type_name("FILE");
-	auto state_choices =
-			CLI::CheckedTransformer({{"zero", "zero"},
-			                         {"plus", "plus"},
-			                         {"random", "random"}},
-			                        CLI::ignore_case);
+	auto state_choices = CLI::CheckedTransformer(
+			{{"zero", "zero"}, {"plus", "plus"}, {"random", "random"}},
+			CLI::ignore_case);
 	auto* init_state_option =
 			state_group
-					->add_option("--init-state", init_state_choice,
-					             "Initialise the register to a preset state (zero|plus|random)")
+					->add_option(
+							"--init-state", init_state_choice,
+							"Initialise the register to a preset state (zero|plus|random)")
 					->transform(state_choices)
 					->type_name("PRESET");
 	state_group->require_option(1);
 
 	auto* state_output_option =
 			app.add_option("--state-output", state_output_path,
-			               "Write the final state amplitudes to an HDF5 file")
-			        ->type_name("FILE");
+	                   "Write the final state amplitudes to an HDF5 file")
+					->type_name("FILE");
 
-	auto postselection_choices =
-			CLI::CheckedTransformer({{"auto", "auto"},
-			                         {"odd", "odd"},
-			                         {"even", "even"},
-			                         {"none", "none"}},
-			                        CLI::ignore_case);
+	auto postselection_choices = CLI::CheckedTransformer(
+			{{"auto", "auto"}, {"odd", "odd"}, {"even", "even"}, {"none", "none"}},
+			CLI::ignore_case);
 	app.add_option("--postselection", postselection_choice,
 	               "GQSVT postselection mode (auto|odd|even|none)")
-	        ->transform(postselection_choices)
-	        ->type_name("MODE");
-	app.add_flag("--no-postselection", disable_postselection,
-	             "Disable GQSVT postselection (equivalent to --postselection none)");
+			->transform(postselection_choices)
+			->type_name("MODE");
+	app.add_flag(
+			"--no-postselection", disable_postselection,
+			"Disable GQSVT postselection (equivalent to --postselection none)");
 
 	try {
 		app.parse(argc, argv);
@@ -125,12 +122,13 @@ auto main(int argc, char* argv[]) -> int {
 			.verbose = verbose,
 			.quiet = quiet,
 			.state_file = state_file_selected
-			                      ? std::optional<std::filesystem::path>{state_file_path}
-			                      : std::nullopt,
+	                      ? std::optional<std::filesystem::path>{state_file_path}
+	                      : std::nullopt,
 			.preset_state = preset_state,
-			.state_output = state_output_requested
-				                        ? std::optional<std::filesystem::path>{state_output_path}
-				                        : std::nullopt,
+			.state_output =
+					state_output_requested
+							? std::optional<std::filesystem::path>{state_output_path}
+							: std::nullopt,
 			.postselection = *postselection_mode};
 
 	return qsvt::driver::run_simulation(config);

@@ -6,8 +6,8 @@
 #include "polynomial.hpp"
 #include "qsp_solver.hpp"
 
-#include <expected>
 #include <complex>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,8 +16,8 @@
 #include <variant>
 #include <vector>
 
-#include <Eigen/Dense>
 #include <boost/scope/defer.hpp>
+#include <Eigen/Dense>
 
 namespace qsvt::cli_driver {
 
@@ -34,14 +34,16 @@ using PolyHermite =
 		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Hermite>;
 using PolyLaguerre =
 		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Laguerre>;
-using PolyJacobi =
-		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Jacobi>;
+using PolyJacobi = qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Jacobi>;
 using PolyLaurent =
 		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Laurent>;
 
-using PolyVariant =
-		std::variant<PolyMonomial, PolyChebyshev, PolyHermite, PolyLaguerre,
-		             PolyJacobi, PolyLaurent>;
+using PolyVariant = std::variant<PolyMonomial,
+                                 PolyChebyshev,
+                                 PolyHermite,
+                                 PolyLaguerre,
+                                 PolyJacobi,
+                                 PolyLaurent>;
 
 [[nodiscard]] auto basis_name(utils::reader::json::Basis basis)
 		-> std::string_view;
@@ -65,8 +67,8 @@ using PolyVariant =
 [[nodiscard]] auto qsp_error_to_string(qsp_solvers::QSPError err)
 		-> std::string_view;
 
-[[nodiscard]] auto make_gqsvt_angles(std::span<const double> theta_x,
-                                     std::span<const double> psi_z)
+[[nodiscard]] auto make_gqsvt_angles(std::span<double const> theta_x,
+                                     std::span<double const> psi_z)
 		-> std::vector<std::pair<double, double>>;
 
 [[nodiscard]] auto solver_phases_to_gqsvt_angles(

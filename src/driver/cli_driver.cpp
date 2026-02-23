@@ -4,10 +4,10 @@
 #include <complex>
 #include <type_traits>
 
-#include <Eigen/Sparse>
 #include <fmt/format.h>
 #include <quest.h>
 #include <spdlog/spdlog.h>
+#include <Eigen/Sparse>
 
 namespace qsvt::cli_driver {
 
@@ -115,9 +115,8 @@ auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,
 		return std::unexpected("Polynomial coefficients must not be empty");
 	}
 
-	auto const coeff_size =
-			static_cast<Eigen::Index>(poly.coefficients.size());
-	Eigen::Map<const Eigen::VectorXd> real_coeffs(poly.coefficients.data(),
+	auto const coeff_size = static_cast<Eigen::Index>(poly.coefficients.size());
+	Eigen::Map<Eigen::VectorXd const> real_coeffs(poly.coefficients.data(),
 	                                              coeff_size);
 	Eigen::VectorXcd coeffs = real_coeffs.template cast<ComplexScalar>();
 
@@ -163,8 +162,8 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 	return "unknown error";
 }
 
-auto make_gqsvt_angles(std::span<const double> theta_x,
-                       std::span<const double> psi_z)
+auto make_gqsvt_angles(std::span<double const> theta_x,
+                       std::span<double const> psi_z)
 		-> std::vector<std::pair<double, double>> {
 	std::vector<std::pair<double, double>> angles;
 	angles.reserve(theta_x.size());
@@ -194,25 +193,21 @@ auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
 					[](Eigen::MatrixXcf const& matrix) -> Eigen::MatrixXcd {
 						return matrix.cast<std::complex<double>>().eval();
 					},
-					[](Eigen::MatrixXcd const& matrix) -> Eigen::MatrixXcd { return matrix.eval(); },
+					[](Eigen::MatrixXcd const& matrix) -> Eigen::MatrixXcd {
+						return matrix.eval();
+					},
 					[](Eigen::SparseMatrix<float> const& matrix) -> Eigen::MatrixXcd {
-						return Eigen::MatrixXf(matrix)
-								.cast<std::complex<double>>()
-								.eval();
+						return Eigen::MatrixXf(matrix).cast<std::complex<double>>().eval();
 					},
 					[](Eigen::SparseMatrix<double> const& matrix) -> Eigen::MatrixXcd {
-						return Eigen::MatrixXd(matrix)
-								.cast<std::complex<double>>()
-								.eval();
+						return Eigen::MatrixXd(matrix).cast<std::complex<double>>().eval();
 					},
-					[](Eigen::SparseMatrix<std::complex<float>> const& matrix) -> Eigen::MatrixXcd {
-						return Eigen::MatrixXcf(matrix)
-								.cast<std::complex<double>>()
-								.eval();
+					[](Eigen::SparseMatrix<std::complex<float>> const& matrix)
+							-> Eigen::MatrixXcd {
+						return Eigen::MatrixXcf(matrix).cast<std::complex<double>>().eval();
 					},
-					[](Eigen::SparseMatrix<std::complex<double>> const& matrix) -> Eigen::MatrixXcd {
-						return Eigen::MatrixXcd(matrix).eval();
-					}},
+					[](Eigen::SparseMatrix<std::complex<double>> const& matrix)
+							-> Eigen::MatrixXcd { return Eigen::MatrixXcd(matrix).eval(); }},
 			variant);
 }
 

@@ -1,19 +1,19 @@
 #include "config/eigen.hpp"
 
+#include "cli_driver.hpp"
 #include "compatibility.hpp"
 #include "default_qsp_polynomials.hpp"
-#include "cli_driver.hpp"
 #include "io_manager.hpp"
-#include "qsvt_driver.hpp"
 #include "qsvt.hpp"
+#include "qsvt_driver.hpp"
 
 #include <quest.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <complex>
 #include <cmath>
+#include <complex>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -25,10 +25,10 @@
 #include <variant>
 #include <vector>
 
-#include <Eigen/Sparse>
-#include <glaze/glaze.hpp>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
+#include <Eigen/Sparse>
+#include <glaze/glaze.hpp>
 
 namespace qsvt::driver {
 namespace {
@@ -49,8 +49,8 @@ template <typename T>
 constexpr bool always_false_v = false;
 
 auto padded_dimension(Eigen::Index dim) -> Eigen::Index {
-	return static_cast<Eigen::Index>(
-			std::bit_ceil(static_cast<std::uint64_t>(std::max<Eigen::Index>(1, dim))));
+	return static_cast<Eigen::Index>(std::bit_ceil(
+			static_cast<std::uint64_t>(std::max<Eigen::Index>(1, dim))));
 }
 
 auto to_common_postselection(PostselectionMode mode)
@@ -71,7 +71,6 @@ auto to_common_postselection(PostselectionMode mode)
 struct QuregGuard {
 	explicit QuregGuard(int num_qubits) : qureg{createQureg(num_qubits)} {}
 
-
 	QuregGuard(QuregGuard const&) = delete;
 	auto operator=(QuregGuard const&) -> QuregGuard& = delete;
 	QuregGuard(QuregGuard&&) = delete;
@@ -81,11 +80,11 @@ struct QuregGuard {
 
 	// Allow implicit conversion to Qureg for easy usage
 	operator Qureg&() { return qureg; }
-	operator const Qureg&() const { return qureg; }
+	operator Qureg const&() const { return qureg; }
 	Qureg& operator*() { return qureg; }
-	const Qureg& operator*() const { return qureg; }
+	Qureg const& operator*() const { return qureg; }
 	Qureg* operator->() { return &qureg; }
-	const Qureg* operator->() const { return &qureg; }
+	Qureg const* operator->() const { return &qureg; }
 
 	Qureg qureg;
 };
@@ -129,8 +128,7 @@ auto classify_parity_numeric(Poly const& poly) -> PolynomialParity {
 	for (double const x : sample_points) {
 		auto const px = poly.evaluate(x);
 		auto const pneg = poly.evaluate(-x);
-		double const scale =
-				1.0 + std::max(std::abs(px), std::abs(pneg));
+		double const scale = 1.0 + std::max(std::abs(px), std::abs(pneg));
 
 		if (std::abs(px + pneg) > rel_tol * scale) {
 			odd_like = false;
@@ -150,12 +148,12 @@ auto classify_parity_numeric(Poly const& poly) -> PolynomialParity {
 }
 
 auto classify_polynomial_parity(PolyVariant const& poly) -> PolynomialParity {
-	return std::visit(
-			[](auto const& p) { return classify_parity_numeric(p); }, poly);
+	return std::visit([](auto const& p) { return classify_parity_numeric(p); },
+	                  poly);
 }
 
-auto resolve_postselection_from_angles(
-		PostselectionMode mode) -> qsvt_tools::GQSVTPostselection {
+auto resolve_postselection_from_angles(PostselectionMode mode)
+		-> qsvt_tools::GQSVTPostselection {
 	if (mode == PostselectionMode::Auto) {
 		return qsvt_tools::GQSVTPostselection::Odd;
 	}
@@ -163,7 +161,7 @@ auto resolve_postselection_from_angles(
 }
 
 auto resolve_postselection_from_polynomial(PostselectionMode mode,
-                                                PolyVariant const& poly)
+                                           PolyVariant const& poly)
 		-> qsvt_tools::GQSVTPostselection {
 	if (mode != PostselectionMode::Auto) {
 		return to_library_postselection(mode);
@@ -175,7 +173,8 @@ auto resolve_postselection_from_polynomial(PostselectionMode mode,
 		case PolynomialParity::Even:
 			return qsvt_tools::GQSVTPostselection::Even;
 		case PolynomialParity::Mixed:
-			spdlog::warn("Polynomial has mixed parity; defaulting to no postselection");
+			spdlog::warn(
+					"Polynomial has mixed parity; defaulting to no postselection");
 			return qsvt_tools::GQSVTPostselection::None;
 	}
 	return qsvt_tools::GQSVTPostselection::None;
@@ -293,14 +292,14 @@ auto run_simulation(CliConfig const& config) -> int {
 		spdlog::info("Loading matrix from {}", config.matrix_path.string());
 	}
 
-	auto const matrix_result =
-			utils::reader::read_h5_matrix(config.matrix_path);
+	auto const matrix_result = utils::reader::read_h5_matrix(config.matrix_path);
 	if (!matrix_result) {
 		spdlog::error("Matrix load failed");
 		return EXIT_FAILURE;
 	}
 
-	Eigen::MatrixXcd const matrix = detail::convert_to_dense(matrix_result.value());
+	Eigen::MatrixXcd const matrix =
+			detail::convert_to_dense(matrix_result.value());
 	spdlog::info("Loaded matrix of size {} x {}", matrix.rows(), matrix.cols());
 
 	if (!config.quiet) {
@@ -330,7 +329,8 @@ auto run_simulation(CliConfig const& config) -> int {
 			spdlog::info("Preparing register from state vector {}",
 			             config.state_file->string());
 		}
-		auto state_result = utils::io::state_vector::read_state_vector(*config.state_file);
+		auto state_result =
+				utils::io::state_vector::read_state_vector(*config.state_file);
 		if (!state_result) {
 			spdlog::error("Failed to load state vector '{}': {}",
 			              config.state_file->string(),
@@ -346,8 +346,7 @@ auto run_simulation(CliConfig const& config) -> int {
 			return EXIT_FAILURE;
 		}
 		double const squared_norm = state_result->squaredNorm();
-		if (!std::isfinite(squared_norm) ||
-		    std::abs(squared_norm - 1.0) > 1e-9) {
+		if (!std::isfinite(squared_norm) || std::abs(squared_norm - 1.0) > 1e-9) {
 			spdlog::error(
 					"State vector '{}' must be normalised (squared norm {:.6f})",
 					config.state_file->string(), squared_norm);
@@ -393,8 +392,9 @@ auto run_simulation(CliConfig const& config) -> int {
 		} else if constexpr (std::is_same_v<InputT, json_gqsp_angles>) {
 			if (!input.theta.empty() && !input.phi.empty() &&
 			    input.theta != input.phi) {
-				spdlog::error("GQSP payload contains both theta and legacy phi with "
-				              "different values");
+				spdlog::error(
+						"GQSP payload contains both theta and legacy phi with "
+						"different values");
 				return false;
 			}
 
@@ -413,13 +413,13 @@ auto run_simulation(CliConfig const& config) -> int {
 				return false;
 			}
 			if (using_legacy_phi) {
-				spdlog::warn("GQSP JSON field 'phi' is deprecated; use 'theta' to "
-				             "match qsp_tools conventions");
+				spdlog::warn(
+						"GQSP JSON field 'phi' is deprecated; use 'theta' to "
+						"match qsp_tools conventions");
 			}
 
 			auto postselection =
-					resolve_postselection_from_angles(
-							config.postselection);
+					resolve_postselection_from_angles(config.postselection);
 			auto angles = driver_common::make_gqsvt_angles(theta_x, psi_z);
 			spdlog::info(
 					"Applying GQSVT with {} (theta_x, psi_z) angle pairs (λ = {:.6f}, "
@@ -430,14 +430,15 @@ auto run_simulation(CliConfig const& config) -> int {
 			                               postselection);
 		} else if constexpr (std::is_same_v<InputT, json_poly>) {
 			if (utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(
-					    input)) {
-				auto const fallback_gqsp =
-						utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp();
+							input)) {
+				auto const fallback_gqsp = utils::reader::json::defaults::
+						inverse_2507_15537_kappa2_degree15_gqsp();
 				auto const& theta_x = fallback_gqsp.theta;
 				auto const& psi_z = fallback_gqsp.psi;
 				if (theta_x.size() != psi_z.size() || theta_x.empty()) {
 					spdlog::error(
-							"Built-in fallback GQSP phases are inconsistent (theta={}, psi={})",
+							"Built-in fallback GQSP phases are inconsistent (theta={}, "
+					    "psi={})",
 							theta_x.size(), psi_z.size());
 					return false;
 				}
@@ -486,9 +487,9 @@ auto run_simulation(CliConfig const& config) -> int {
 					poly_variant_expected.value());
 
 			if (!phases_expected) {
-				spdlog::error("QSP phase solver failed: {}",
-				              driver_common::qsp_error_to_string(
-							              phases_expected.error()));
+				spdlog::error(
+						"QSP phase solver failed: {}",
+						driver_common::qsp_error_to_string(phases_expected.error()));
 				return false;
 			}
 
@@ -502,9 +503,8 @@ auto run_simulation(CliConfig const& config) -> int {
 
 			auto angles = driver_common::solver_phases_to_gqsvt_angles(phases);
 
-			auto postselection =
-					resolve_postselection_from_polynomial(
-							config.postselection, poly_variant_expected.value());
+			auto postselection = resolve_postselection_from_polynomial(
+					config.postselection, poly_variant_expected.value());
 
 			spdlog::info(
 					"Derived {} GQSP (theta_x, psi_z) angle pairs from polynomial; "
