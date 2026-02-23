@@ -143,4 +143,26 @@ auto random_angle_pairs(std::size_t count, Engine& rng)
 	return angles;
 }
 
+inline auto basis_state(Eigen::Index dim, Eigen::Index index)
+		-> Eigen::VectorXcd {
+	Eigen::VectorXcd state = Eigen::VectorXcd::Zero(dim);
+	if (index >= 0 && index < dim) {
+		state(index) = 1.0;
+	}
+	return state;
+}
+
+inline auto normalize(Eigen::VectorXcd state) -> Eigen::VectorXcd {
+	double const norm = state.norm();
+	if (norm > 0.0) {
+		state /= norm;
+	}
+	return state;
+}
+
+inline auto real_overlap(Eigen::VectorXcd const& lhs, Eigen::VectorXcd const& rhs)
+		-> double {
+	return std::real(lhs.dot(rhs));
+}
+
 }  // namespace test::support

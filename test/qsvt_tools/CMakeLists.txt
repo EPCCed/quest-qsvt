@@ -169,3 +169,35 @@ catch_discover_tests(
 	OUTPUT_SUFFIX
 	.xml
 )
+
+add_executable(unit_tests_hadamard)
+target_sources(unit_tests_hadamard PRIVATE unit_tests_hadamard.cpp)
+target_link_libraries(
+	unit_tests_hadamard
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					quest_test_runner
+					quest_qsvt::quest_test_support
+					Eigen3::Eigen
+					range-v3::range-v3
+					fmt::fmt-header-only
+					spdlog::spdlog_header_only
+					quest_qsvt::qsvt_tools
+					quest_qsvt::utilities
+					quest_qsvt::qsvt_config
+					QuEST::QuEST
+)
+
+catch_discover_tests(
+	unit_tests_hadamard
+	TEST_PREFIX
+	"unittests.hadamard."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.hadamard."
+	OUTPUT_SUFFIX
+	.xml
+)
