@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cli_driver_types.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -8,7 +10,7 @@
 namespace qsvt::hadamard_driver {
 
 enum class Mode : std::uint8_t { Standard, MatVec, QsvtInverse };
-enum class PostselectionMode : std::uint8_t { Auto, None, Odd, Even };
+using PostselectionMode = qsvt::cli_driver::PostselectionMode;
 
 struct CliConfig {
 	Mode mode = Mode::Standard;
@@ -37,4 +39,3 @@ struct CliConfig {
 [[nodiscard]] auto run(CliConfig const& config) -> int;
 
 }  // namespace qsvt::hadamard_driver
-

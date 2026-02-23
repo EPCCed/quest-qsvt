@@ -26,7 +26,7 @@ ctest --preset=test-unix-clang-debug
 cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
 
 # Run the main application
-./out/build/unix-clang-debug/src/qsvt_bin \
+./out/build/unix-clang-debug/src/driver/qsvt_bin \
   --matrix datasets/example.h5 \
   --qsp configs/gqsp_angles.json \
   --init-state plus
@@ -38,7 +38,7 @@ Available configure presets:
 
 Notes:
 - vcpkg is required; ensure `VCPKG_ROOT` is set for configure.
-- The primary binary is `src/qsvt_bin` under the chosen preset build dir.
+- The primary binary is `src/driver/qsvt_bin` under the chosen preset build dir.
 
 ## Code Architecture
 

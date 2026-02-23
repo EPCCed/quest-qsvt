@@ -103,7 +103,7 @@ auto repository_root() -> std::filesystem::path {
 
 auto default_poly_json_path() -> std::filesystem::path {
 	return repository_root() /
-	       "polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json";
+	       "src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json";
 }
 
 }  // namespace

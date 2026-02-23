@@ -82,10 +82,11 @@ endif()
 if(quest_qsvt_ENABLE_INSTALL)
 	include(cmake/PackageProject.cmake)
 
-	quest_qsvt_package_project(
+		quest_qsvt_package_project(
 		TARGETS
 		qsvt_bin
 			hadamard_test_bin
+			cli_driver
 			qsvt_driver
 			hadamard_driver
 			io_manager
@@ -114,7 +115,7 @@ if(quest_qsvt_ENABLE_INSTALL)
 
 	install(
 		FILES
-			"${CMAKE_CURRENT_SOURCE_DIR}/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json"
 		DESTINATION
 			"share/quest_qsvt/polynomials"
 	)

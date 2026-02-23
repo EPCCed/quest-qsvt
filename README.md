@@ -98,21 +98,21 @@ The main binary is `qsvt_bin` under your build preset directory. Supply a single
 
 ```bash
 # Run GQSVT with precomputed θ/ψ pairs
-./out/build/unix-clang-debug/src/qsvt_bin \
+./out/build/unix-clang-debug/src/driver/qsvt_bin \
   --matrix datasets/hubbard.h5 \
   --qsp configs/gqsp_angles.json \
   --init-state plus \
   --verbose
 
 # Derive phase angles from a polynomial definition
-./out/build/unix-clang-debug/src/qsvt_bin \
+./out/build/unix-clang-debug/src/driver/qsvt_bin \
   --matrix datasets/hubbard.h5 \
   --qsp configs/polynomial_laurent.json \
   --init-state random \
   --postselection auto
 
 # Load an explicit state vector and capture the result
-./out/build/unix-clang-debug/src/qsvt_bin \
+./out/build/unix-clang-debug/src/driver/qsvt_bin \
   --matrix datasets/hubbard.h5 \
   --qsp configs/gqsp_angles.json \
   --state-file snapshots/input_state.h5 \
@@ -121,7 +121,7 @@ The main binary is `qsvt_bin` under your build preset directory. Supply a single
   --quiet
 
 # Disable postselection explicitly
-./out/build/unix-clang-debug/src/qsvt_bin \
+./out/build/unix-clang-debug/src/driver/qsvt_bin \
   --matrix datasets/hubbard.h5 \
   --qsp configs/gqsp_angles.json \
   --init-state plus \

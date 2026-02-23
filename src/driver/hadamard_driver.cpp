@@ -3,10 +3,9 @@
 #include "compatibility.hpp"
 #include "default_qsp_polynomials.hpp"
 #include "hadamard.hpp"
+#include "cli_driver.hpp"
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
-#include "polynomial.hpp"
-#include "qsp_solver.hpp"
 #include "state_vector_io.hpp"
 
 #include <cstdlib>
@@ -28,37 +27,6 @@
 #include <quest.h>
 
 namespace qsvt::hadamard_driver {
-namespace {
-
-using MatrixVariant = utils::reader::MatrixFormat;
-using json_basis = utils::reader::json::Basis;
-using json_poly = utils::reader::json::Polynomial;
-
-namespace qsp_poly = qsp_tools::polynomial;
-namespace qsp_solvers = qsp_tools::solvers;
-
-using ComplexScalar = std::complex<double>;
-
-using PolyMonomial =
-		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Monomial>;
-using PolyChebyshev =
-		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Chebyshev>;
-using PolyHermite =
-		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Hermite>;
-using PolyLaguerre =
-		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Laguerre>;
-using PolyJacobi = qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Jacobi>;
-using PolyLaurent =
-		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Laurent>;
-
-using PolyVariant =
-		std::variant<PolyMonomial, PolyChebyshev, PolyHermite, PolyLaguerre,
-		             PolyJacobi, PolyLaurent>;
-
-struct AnglePayload {
-	std::vector<std::pair<double, double>> angles;
-	double lambda = 0.0;
-};
 
 struct JsonReport {
 	std::string mode;
@@ -70,125 +38,15 @@ struct JsonReport {
 	std::optional<double> w_norm;
 };
 
-auto basis_name(json_basis basis) -> std::string_view {
-	using enum json_basis;
-	switch (basis) {
-		case Monomial:
-			return "Monomial";
-		case Chebyshev:
-			return "Chebyshev";
-		case Hermite:
-			return "Hermite";
-		case Laguerre:
-			return "Laguerre";
-		case Jacobi:
-			return "Jacobi";
-		case Laurent:
-			return "Laurent";
-	}
-	return "Unknown";
-}
+namespace {
 
-auto make_basis_params(json_basis basis,
-                       std::vector<double> const& parameters)
-		-> std::expected<qsp_poly::BasisParams<double>, std::string> {
-	qsp_poly::BasisParams<double> params{};
-	using enum json_basis;
-	switch (basis) {
-		case Hermite:
-			if (!parameters.empty()) {
-				params.hermite_kind = static_cast<int>(std::lround(parameters[0]));
-			}
-			break;
-		case Laguerre:
-			if (!parameters.empty()) {
-				params.laguerre_alpha = parameters[0];
-			}
-			break;
-		case Jacobi:
-			if (parameters.size() < 2) {
-				return std::unexpected(
-						"Jacobi basis requires two parameters (alpha, beta)");
-			}
-			params.jacobi_alpha = parameters[0];
-			params.jacobi_beta = parameters[1];
-			break;
-		default:
-			break;
-	}
-	return params;
-}
+using json_poly = utils::reader::json::Polynomial;
+namespace driver_common = qsvt::cli_driver;
 
-auto make_polynomial_variant(json_poly const& poly)
-		-> std::expected<PolyVariant, std::string> {
-	if (poly.coefficients.empty()) {
-		return std::unexpected("Polynomial coefficients must not be empty");
-	}
-
-	auto const coeff_size =
-			static_cast<Eigen::Index>(poly.coefficients.size());
-	Eigen::Map<const Eigen::VectorXd> real_coeffs(poly.coefficients.data(),
-	                                              coeff_size);
-	Eigen::VectorXcd coeffs = real_coeffs.template cast<ComplexScalar>();
-
-	auto params_expected = make_basis_params(poly.basis, poly.parameters);
-	if (!params_expected) {
-		return std::unexpected(params_expected.error());
-	}
-	auto const params = params_expected.value();
-
-	using enum json_basis;
-	switch (poly.basis) {
-		case Monomial:
-			return PolyVariant{PolyMonomial(coeffs, 0, params)};
-		case Chebyshev:
-			return PolyVariant{PolyChebyshev(coeffs, 0, params)};
-		case Hermite:
-			return PolyVariant{PolyHermite(coeffs, 0, params)};
-		case Laguerre:
-			return PolyVariant{PolyLaguerre(coeffs, 0, params)};
-		case Jacobi:
-			return PolyVariant{PolyJacobi(coeffs, 0, params)};
-		case Laurent:
-			return PolyVariant{PolyLaurent(coeffs, poly.minimum_order, params)};
-	}
-
-	return std::unexpected(
-			fmt::format("Unsupported polynomial basis {}", basis_name(poly.basis)));
-}
-
-auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
-	using enum qsp_solvers::QSPError;
-	switch (err) {
-		case ConvergenceFailure:
-			return "convergence failure";
-		case InvalidPolynomial:
-			return "invalid polynomial";
-		case NumericalInstability:
-			return "numerical instability";
-		case UnknownError:
-			return "unknown error";
-	}
-	return "unknown error";
-}
-
-auto make_gqsvt_angles(std::span<const double> theta_x,
-                       std::span<const double> psi_z)
-		-> std::vector<std::pair<double, double>> {
+struct AnglePayload {
 	std::vector<std::pair<double, double>> angles;
-	angles.reserve(theta_x.size());
-	for (std::size_t i = 0; i < theta_x.size(); ++i) {
-		angles.emplace_back(theta_x[i], psi_z[i]);
-	}
-	return angles;
-}
-
-auto solver_phases_to_gqsvt_angles(qsp_solvers::QSPPhases<double> const& phases)
-		-> std::vector<std::pair<double, double>> {
-	// NLFT solver returns (theta=z-phases, psi=x-angles). Our GQSVT API expects
-	// (theta_x, phi_z), so map (psi, theta).
-	return make_gqsvt_angles(phases.psi, phases.theta);
-}
+	double lambda = 0.0;
+};
 
 auto gqsp_payload_to_angles(utils::reader::json::GQSPPhaseAngles const& input)
 		-> std::expected<AnglePayload, std::string> {
@@ -200,13 +58,8 @@ auto gqsp_payload_to_angles(utils::reader::json::GQSPPhaseAngles const& input)
 				"gqsp theta/phi and psi arrays must be equal and non-empty");
 	}
 
-	std::vector<std::pair<double, double>> angles;
-	angles.reserve(theta_x.size());
-	for (std::size_t i = 0; i < theta_x.size(); ++i) {
-		angles.emplace_back(theta_x[i], psi_z[i]);
-	}
 	return AnglePayload{
-			.angles = std::move(angles),
+			.angles = driver_common::make_gqsvt_angles(theta_x, psi_z),
 			.lambda = input.lambda,
 	};
 }
@@ -225,40 +78,6 @@ auto to_library_postselection(PostselectionMode mode)
 	return qsvt_tools::GQSVTPostselection::Odd;
 }
 
-auto convert_to_dense(MatrixVariant const& variant) -> Eigen::MatrixXcd {
-	return std::visit(
-			utils::reader::matrix_vistor{
-					[](Eigen::MatrixXf const& matrix) {
-						return matrix.cast<std::complex<double>>().eval();
-					},
-					[](Eigen::MatrixXd const& matrix) {
-						return matrix.cast<std::complex<double>>().eval();
-					},
-					[](Eigen::MatrixXcf const& matrix) {
-						return matrix.cast<std::complex<double>>().eval();
-					},
-					[](Eigen::MatrixXcd const& matrix) { return matrix.eval(); },
-					[](Eigen::SparseMatrix<float> const& matrix) {
-						return Eigen::MatrixXf(matrix)
-								.cast<std::complex<double>>()
-								.eval();
-					},
-					[](Eigen::SparseMatrix<double> const& matrix) {
-						return Eigen::MatrixXd(matrix)
-								.cast<std::complex<double>>()
-								.eval();
-					},
-					[](Eigen::SparseMatrix<std::complex<float>> const& matrix) {
-						return Eigen::MatrixXcf(matrix)
-								.cast<std::complex<double>>()
-								.eval();
-					},
-					[](Eigen::SparseMatrix<std::complex<double>> const& matrix) {
-						return Eigen::MatrixXcd(matrix).eval();
-					}},
-			variant);
-}
-
 auto solve_polynomial_payload(json_poly const& poly)
 		-> std::expected<AnglePayload, std::string> {
 	if (utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(poly)) {
@@ -266,7 +85,7 @@ auto solve_polynomial_payload(json_poly const& poly)
 				utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp());
 	}
 
-	auto poly_variant_expected = make_polynomial_variant(poly);
+	auto poly_variant_expected = driver_common::make_polynomial_variant(poly);
 	if (!poly_variant_expected) {
 		return std::unexpected(poly_variant_expected.error());
 	}
@@ -274,7 +93,7 @@ auto solve_polynomial_payload(json_poly const& poly)
 	auto has_negative_laurent_support = std::visit(
 			[](auto const& poly_val) {
 				auto laurent =
-						poly_val.template convert_to<qsp_poly::Basis::Laurent>();
+						poly_val.template convert_to<driver_common::qsp_poly::Basis::Laurent>();
 				return laurent && laurent->offset() < 0;
 			},
 			poly_variant_expected.value());
@@ -284,20 +103,21 @@ auto solve_polynomial_payload(json_poly const& poly)
 				"NLFT solver requires non-negative Laurent support.");
 	}
 
-	qsp_solvers::NLFTSolver<ComplexScalar> solver{};
+	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	auto phases_expected = std::visit(
 			[&solver](auto const& poly_val) { return solver.find_phases(poly_val); },
 			poly_variant_expected.value());
 	if (!phases_expected) {
 		return std::unexpected(fmt::format("QSP phase solver failed: {}",
-		                                   qsp_error_to_string(phases_expected.error())));
+		                                   driver_common::qsp_error_to_string(
+					                                   phases_expected.error())));
 	}
 	auto const& phases = phases_expected.value();
 	if (phases.theta.size() != phases.psi.size()) {
 		return std::unexpected("Computed phases have mismatched theta/psi lengths");
 	}
 	return AnglePayload{
-			.angles = solver_phases_to_gqsvt_angles(phases),
+			.angles = driver_common::solver_phases_to_gqsvt_angles(phases),
 			.lambda = phases.lambda,
 	};
 }
@@ -372,35 +192,38 @@ void print_summary(qsvt_tools::hadamard::OverlapResult const& result) {
 	}
 }
 
-auto optional_number(std::optional<double> const& value) -> std::string {
-	if (!value) {
-		return "null";
+auto serialize_json_report(JsonReport const& report)
+		-> std::expected<std::string, std::string> {
+	auto json = glz::write_json(report);
+	if (!json) {
+		return std::unexpected("failed to serialize json report");
 	}
-	return fmt::format("{:.17g}", *value);
+	json->push_back('\n');
+	return std::move(*json);
 }
 
-auto json_string(JsonReport const& report) -> std::string {
-	return fmt::format(
-			"{{\"mode\":\"{}\",\"p_zero\":{:.17g},\"e_success\":{:.17g},"
-			"\"signal_2p_minus_1\":{:.17g},\"overlap_estimate\":{:.17g},"
-			"\"normalized_overlap\":{},\"w_norm\":{}}}\n",
-			report.mode, report.p_zero, report.e_success, report.signal_2p_minus_1,
-			report.overlap_estimate, optional_number(report.normalized_overlap),
-			optional_number(report.w_norm));
-}
-
-void emit_json(JsonReport const& report) {
-	fmt::print("{}", json_string(report));
+auto emit_json(JsonReport const& report) -> std::expected<void, std::string> {
+	auto json = serialize_json_report(report);
+	if (!json) {
+		return std::unexpected(json.error());
+	}
+	fmt::print("{}", *json);
+	return {};
 }
 
 auto save_json(std::filesystem::path const& path, JsonReport const& report)
 		-> std::expected<void, std::string> {
+	auto json = serialize_json_report(report);
+	if (!json) {
+		return std::unexpected(json.error());
+	}
+
 	std::ofstream out(path);
 	if (!out.is_open()) {
 		return std::unexpected(
 				fmt::format("failed to open json report path '{}'", path.string()));
 	}
-	out << json_string(report);
+	out << *json;
 	if (!out.good()) {
 		return std::unexpected(
 				fmt::format("failed to write json report '{}'", path.string()));
@@ -437,33 +260,11 @@ auto mode_label(Mode mode) -> std::string_view {
 
 auto parse_postselection(std::string_view name)
 		-> std::optional<PostselectionMode> {
-	if (name == "auto") {
-		return PostselectionMode::Auto;
-	}
-	if (name == "none") {
-		return PostselectionMode::None;
-	}
-	if (name == "odd") {
-		return PostselectionMode::Odd;
-	}
-	if (name == "even") {
-		return PostselectionMode::Even;
-	}
-	return std::nullopt;
+	return driver_common::parse_postselection(name);
 }
 
 auto postselection_label(PostselectionMode mode) -> std::string_view {
-	switch (mode) {
-		case PostselectionMode::Auto:
-			return "auto";
-		case PostselectionMode::None:
-			return "none";
-		case PostselectionMode::Odd:
-			return "odd";
-		case PostselectionMode::Even:
-			return "even";
-	}
-	return "unknown";
+	return driver_common::postselection_label(mode);
 }
 
 auto run(CliConfig const& config) -> int {
@@ -475,11 +276,7 @@ auto run(CliConfig const& config) -> int {
 		spdlog::set_level(spdlog::level::info);
 	}
 
-	struct EnvGuard {
-		EnvGuard() { initQuESTEnv(); }
-		~EnvGuard() { finalizeQuESTEnv(); }
-	};
-	EnvGuard env_guard;
+	driver_common::QuestEnvGuard env_guard{};
 	(void)env_guard;
 
 	auto psi_result =
@@ -532,7 +329,7 @@ auto run(CliConfig const& config) -> int {
 			              config.matrix_path->string(), matrix_result.error());
 			return EXIT_FAILURE;
 		}
-		inputs.matrix = convert_to_dense(matrix_result.value());
+		inputs.matrix = driver_common::matrix_to_dense(matrix_result.value());
 	}
 
 	if (config.mode == Mode::QsvtInverse) {
@@ -578,7 +375,11 @@ auto run(CliConfig const& config) -> int {
 			.normalized_overlap = result->normalized_overlap,
 			.w_norm = result->w_norm,
 	};
-	emit_json(report);
+	auto emit = emit_json(report);
+	if (!emit) {
+		spdlog::error("{}", emit.error());
+		return EXIT_FAILURE;
+	}
 
 	if (config.output_json_path) {
 		auto save = save_json(*config.output_json_path, report);

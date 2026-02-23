@@ -1,11 +1,10 @@
 #include "config/eigen.hpp"
 
-#include "qsvt_driver.hpp"
-#include "io_manager.hpp"
 #include "compatibility.hpp"
 #include "default_qsp_polynomials.hpp"
-#include "polynomial.hpp"
-#include "qsp_solver.hpp"
+#include "cli_driver.hpp"
+#include "io_manager.hpp"
+#include "qsvt_driver.hpp"
 #include "qsvt.hpp"
 
 #include <quest.h>
@@ -26,7 +25,6 @@
 #include <variant>
 #include <vector>
 
-#include <boost/scope/unique_resource.hpp>
 #include <Eigen/Sparse>
 #include <glaze/glaze.hpp>
 #include <fmt/format.h>
@@ -37,193 +35,37 @@ namespace {
 
 using MatrixVariant = detail::MatrixVariant;
 
-using json_basis = utils::reader::json::Basis;
 using json_poly = utils::reader::json::Polynomial;
 using json_qsp_angles = utils::reader::json::QSPPhaseAngles;
 using json_gqsp_angles = utils::reader::json::GQSPPhaseAngles;
 
-namespace qsp_poly = qsp_tools::polynomial;
-namespace qsp_solvers = qsp_tools::solvers;
-
-using ComplexScalar = std::complex<double>;
-
-using PolyMonomial =
-    qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Monomial>;
-using PolyChebyshev =
-    qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Chebyshev>;
-using PolyHermite =
-    qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Hermite>;
-using PolyLaguerre =
-    qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Laguerre>;
-using PolyJacobi =
-    qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Jacobi>;
-using PolyLaurent =
-    qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Laurent>;
-
-using PolyVariant =
-    std::variant<PolyMonomial, PolyChebyshev, PolyHermite, PolyLaguerre,
-                 PolyJacobi, PolyLaurent>;
+namespace driver_common = qsvt::cli_driver;
+namespace qsp_poly = qsvt::cli_driver::qsp_poly;
+using PolyVariant = qsvt::cli_driver::PolyVariant;
 
 enum class PolynomialParity : std::uint8_t { Odd, Even, Mixed };
 
 template <typename T>
 constexpr bool always_false_v = false;
 
-auto basis_name(json_basis basis) -> std::string_view {
-	using enum json_basis;
-	switch (basis) {
-		case Monomial:
-			return "Monomial";
-		case Chebyshev:
-			return "Chebyshev";
-		case Hermite:
-			return "Hermite";
-		case Laguerre:
-			return "Laguerre";
-		case Jacobi:
-			return "Jacobi";
-		case Laurent:
-			return "Laurent";
-	}
-	return "Unknown";
-}
-
 auto padded_dimension(Eigen::Index dim) -> Eigen::Index {
 	return static_cast<Eigen::Index>(
 			std::bit_ceil(static_cast<std::uint64_t>(std::max<Eigen::Index>(1, dim))));
 }
 
-auto make_basis_params(json_basis basis,
-                       std::vector<double> const& parameters)
-		-> std::expected<qsp_poly::BasisParams<double>, std::string> {
-	qsp_poly::BasisParams<double> params{};
-	using enum json_basis;
-	switch (basis) {
-		case Hermite:
-			if (!parameters.empty()) {
-				params.hermite_kind = static_cast<int>(std::lround(parameters[0]));
-			}
-			if (parameters.size() > 1) {
-				spdlog::warn("Ignoring {} extra parameter(s) for Hermite basis",
-				             parameters.size() - 1);
-			}
-			break;
-		case Laguerre:
-			if (!parameters.empty()) {
-				params.laguerre_alpha = parameters[0];
-			}
-			if (parameters.size() > 1) {
-				spdlog::warn("Ignoring {} extra parameter(s) for Laguerre basis",
-				             parameters.size() - 1);
-			}
-			break;
-		case Jacobi:
-			if (parameters.size() < 2) {
-				return std::unexpected(
-						"Jacobi basis requires two parameters (alpha, beta)");
-			}
-			params.jacobi_alpha = parameters[0];
-			params.jacobi_beta = parameters[1];
-			if (parameters.size() > 2) {
-				spdlog::warn("Ignoring {} extra parameter(s) for Jacobi basis",
-				             parameters.size() - 2);
-			}
-			break;
-		default:
-			if (!parameters.empty()) {
-				spdlog::warn("Ignoring {} unused parameter(s) for {} basis",
-				             parameters.size(), basis_name(basis));
-			}
-			break;
+auto to_common_postselection(PostselectionMode mode)
+		-> driver_common::PostselectionMode {
+	switch (mode) {
+		case PostselectionMode::Auto:
+			return driver_common::PostselectionMode::Auto;
+		case PostselectionMode::None:
+			return driver_common::PostselectionMode::None;
+		case PostselectionMode::Odd:
+			return driver_common::PostselectionMode::Odd;
+		case PostselectionMode::Even:
+			return driver_common::PostselectionMode::Even;
 	}
-	return params;
-}
-
-auto make_polynomial_variant(json_poly const& poly)
-		-> std::expected<PolyVariant, std::string> {
-	if (poly.coefficients.empty()) {
-		return std::unexpected("Polynomial coefficients must not be empty");
-	}
-
-	auto const coeff_size =
-			static_cast<Eigen::Index>(poly.coefficients.size());
-	Eigen::Map<const Eigen::VectorXd> real_coeffs(poly.coefficients.data(),
-	                                              coeff_size);
-	Eigen::VectorXcd coeffs = real_coeffs.template cast<ComplexScalar>();
-
-	auto params_expected = make_basis_params(poly.basis, poly.parameters);
-	if (!params_expected) {
-		return std::unexpected(params_expected.error());
-	}
-	auto const params = params_expected.value();
-
-	using enum json_basis;
-	switch (poly.basis) {
-		case Monomial:
-			return PolyVariant{PolyMonomial(coeffs, 0, params)};
-		case Chebyshev:
-			return PolyVariant{PolyChebyshev(coeffs, 0, params)};
-		case Hermite:
-			return PolyVariant{PolyHermite(coeffs, 0, params)};
-		case Laguerre:
-			return PolyVariant{PolyLaguerre(coeffs, 0, params)};
-		case Jacobi:
-			return PolyVariant{PolyJacobi(coeffs, 0, params)};
-		case Laurent:
-			return PolyVariant{
-			    PolyLaurent(coeffs, poly.minimum_order, params)};
-	}
-
-	return std::unexpected(
-			fmt::format("Unsupported polynomial basis {}", basis_name(poly.basis)));
-}
-
-auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
-	using enum qsp_solvers::QSPError;
-	switch (err) {
-		case ConvergenceFailure:
-			return "convergence failure";
-		case InvalidPolynomial:
-			return "invalid polynomial";
-		case NumericalInstability:
-			return "numerical instability";
-		case UnknownError:
-			return "unknown error";
-	}
-	return "unrecognised error";
-}
-
-auto make_gqsvt_angles(std::span<const double> theta_x,
-                       std::span<const double> psi_z)
-		-> std::vector<std::pair<double, double>> {
-	std::vector<std::pair<double, double>> angles;
-	angles.reserve(theta_x.size());
-	for (std::size_t i = 0; i < theta_x.size(); ++i) {
-		angles.emplace_back(theta_x[i], psi_z[i]);
-	}
-	return angles;
-}
-
-auto solver_phases_to_gqsvt_angles(qsp_solvers::QSPPhases<double> const& phases)
-		-> std::vector<std::pair<double, double>> {
-	// qsp_tools NLFT convention (arXiv:2503.03026):
-	// - phases.theta: Z phases
-	// - phases.psi:   X-rotation angles
-	//
-	// qsvt_tools::apply_gqsvt expects R(theta_x, phi_z), so map as:
-	// theta_x <- phases.psi, phi_z <- phases.theta.
-	return make_gqsvt_angles(phases.psi, phases.theta);
-}
-
-struct QuestEnvGuard {};
-
-auto setup_quest_env() {
-	initQuESTEnv();
-	return boost::scope::make_unique_resource_checked(
-		std::make_optional(QuestEnvGuard{}),
-		std::nullopt,
-		[](const std::optional<QuestEnvGuard>&){finalizeQuESTEnv();}
-		);
+	return driver_common::PostselectionMode::Auto;
 }
 
 struct QuregGuard {
@@ -385,82 +227,31 @@ auto init_state_label(InitialStatePreset preset) -> std::string_view {
 
 auto parse_postselection(std::string_view name)
 		-> std::optional<PostselectionMode> {
-	using enum PostselectionMode;
-	if (name == "auto") {
-		return Auto;
+	auto parsed = driver_common::parse_postselection(name);
+	if (!parsed) {
+		return std::nullopt;
 	}
-	if (name == "none") {
-		return None;
-	}
-	if (name == "odd") {
-		return Odd;
-	}
-	if (name == "even") {
-		return Even;
+	switch (*parsed) {
+		case driver_common::PostselectionMode::Auto:
+			return PostselectionMode::Auto;
+		case driver_common::PostselectionMode::None:
+			return PostselectionMode::None;
+		case driver_common::PostselectionMode::Odd:
+			return PostselectionMode::Odd;
+		case driver_common::PostselectionMode::Even:
+			return PostselectionMode::Even;
 	}
 	return std::nullopt;
 }
 
 auto postselection_label(PostselectionMode mode) -> std::string_view {
-	using enum PostselectionMode;
-	switch (mode) {
-		case Auto:
-			return "auto";
-		case None:
-			return "none";
-		case Odd:
-			return "odd";
-		case Even:
-			return "even";
-	}
-	return "unknown";
+	return driver_common::postselection_label(to_common_postselection(mode));
 }
 
 namespace detail {
 
 auto convert_to_dense(MatrixVariant const& variant) -> Eigen::MatrixXcd {
-	Eigen::MatrixXcd dense{};
-	bool assigned = false;
-
-	std::visit(utils::reader::matrix_vistor{
-	                  [&](Eigen::MatrixXf const& mat) {
-		                  dense = mat.cast<std::complex<double>>();
-		                  assigned = true;
-	                  },
-	                  [&](Eigen::MatrixXd const& mat) {
-		                  dense = mat.cast<std::complex<double>>();
-		                  assigned = true;
-	                  },
-	                  [&](Eigen::MatrixXcf const& mat) {
-		                  dense = mat.cast<std::complex<double>>();
-		                  assigned = true;
-	                  },
-	                  [&](Eigen::MatrixXcd const& mat) {
-		                  dense = mat;
-		                  assigned = true;
-	                  },
-	                  [&](Eigen::SparseMatrix<float> const& mat) {
-		                  dense = mat.toDense().cast<std::complex<double>>();
-		                  assigned = true;
-	                  },
-	                  [&](Eigen::SparseMatrix<double> const& mat) {
-		                  dense = mat.toDense().cast<std::complex<double>>();
-		                  assigned = true;
-	                  },
-	                  [&](Eigen::SparseMatrix<std::complex<float>> const& mat) {
-		                  dense = mat.toDense().cast<std::complex<double>>();
-		                  assigned = true;
-	                  },
-	                  [&](Eigen::SparseMatrix<std::complex<double>> const& mat) {
-		                  dense = mat.toDense();
-		                  assigned = true;
-	                  }},
-	           variant);
-
-	if (!assigned) {
-		throw std::logic_error("Unhandled matrix format variant");
-	}
-	return dense;
+	return driver_common::matrix_to_dense(variant);
 }
 
 auto compute_required_qubits(Eigen::MatrixXcd const& matrix)
@@ -530,7 +321,7 @@ auto run_simulation(CliConfig const& config) -> int {
 		return EXIT_FAILURE;
 	}
 
-	auto env_guard = setup_quest_env();
+	driver_common::QuestEnvGuard env_guard{};
 	QuregGuard qureg_guard{qubits_expected.value()};
 	auto& qureg = qureg_guard.qureg;
 
@@ -629,7 +420,7 @@ auto run_simulation(CliConfig const& config) -> int {
 			auto postselection =
 					resolve_postselection_from_angles(
 							config.postselection);
-			auto angles = make_gqsvt_angles(theta_x, psi_z);
+			auto angles = driver_common::make_gqsvt_angles(theta_x, psi_z);
 			spdlog::info(
 					"Applying GQSVT with {} (theta_x, psi_z) angle pairs (λ = {:.6f}, "
 					"postselection = {})",
@@ -653,7 +444,7 @@ auto run_simulation(CliConfig const& config) -> int {
 
 				auto postselection =
 						resolve_postselection_from_angles(config.postselection);
-				auto angles = make_gqsvt_angles(theta_x, psi_z);
+				auto angles = driver_common::make_gqsvt_angles(theta_x, psi_z);
 				spdlog::info(
 						"Using precomputed GQSP phases for built-in default polynomial "
 						"(kappa=2, degree=15); applying GQSVT ({} angles, λ = {:.6f}, "
@@ -664,7 +455,8 @@ auto run_simulation(CliConfig const& config) -> int {
 				                               fallback_gqsp.lambda, postselection);
 			}
 
-			auto poly_variant_expected = make_polynomial_variant(input);
+			auto poly_variant_expected =
+					driver_common::make_polynomial_variant(input, true);
 			if (!poly_variant_expected) {
 				spdlog::error("Polynomial input invalid: {}",
 				              poly_variant_expected.error());
@@ -685,7 +477,8 @@ auto run_simulation(CliConfig const& config) -> int {
 						"minimum_order >= 0 or precomputed theta/psi angles.");
 				return false;
 			}
-			qsp_solvers::NLFTSolver<ComplexScalar> solver{};
+			driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar>
+					solver{};
 			auto phases_expected = std::visit(
 					[&solver](auto const& poly_val) {
 						return solver.find_phases(poly_val);
@@ -694,7 +487,8 @@ auto run_simulation(CliConfig const& config) -> int {
 
 			if (!phases_expected) {
 				spdlog::error("QSP phase solver failed: {}",
-				              qsp_error_to_string(phases_expected.error()));
+				              driver_common::qsp_error_to_string(
+							              phases_expected.error()));
 				return false;
 			}
 
@@ -706,7 +500,7 @@ auto run_simulation(CliConfig const& config) -> int {
 				return false;
 			}
 
-			auto angles = solver_phases_to_gqsvt_angles(phases);
+			auto angles = driver_common::solver_phases_to_gqsvt_angles(phases);
 
 			auto postselection =
 					resolve_postselection_from_polynomial(

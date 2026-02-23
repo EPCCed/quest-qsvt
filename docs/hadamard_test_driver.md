@@ -2,9 +2,9 @@
 
 This document describes the dedicated executable for extended Hadamard overlap tests:
 
-- binary: `src/hadamard_test_bin`
-- entrypoint: `src/hadamard_main.cpp`
-- runtime implementation: `src/hadamard_driver.cpp`
+- binary: `src/driver/hadamard_test_bin`
+- entrypoint: `src/driver/hadamard_bin.cpp`
+- runtime implementation: `src/driver/hadamard_driver.cpp`
 - core overlap engine: `src/qsvt_tools/src/hadamard.cpp`
 
 It covers CLI usage, input/output contracts, mode behavior, and implementation details.
@@ -29,7 +29,7 @@ On this machine, use the requested presets:
 cmake --preset=clion-clang-debug
 cmake --build out/build/clion-clang-debug --target hadamard_test_bin --parallel 4
 
-./out/build/clion-clang-debug/src/hadamard_test_bin --help
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin --help
 ```
 
 Release:
@@ -120,7 +120,7 @@ For polynomial payloads, the driver attempts NLFT phase extraction.
 If `--mode qsvt-inverse` and `--qsp` is omitted, the driver uses the central shared default polynomial from:
 
 - source constants: `src/io/json_reader/include/default_qsp_polynomials.hpp`
-- JSON artifact: `polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json`
+- JSON artifact: `src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json`
 
 Metadata:
 
@@ -228,7 +228,7 @@ On failure:
 ### 9.1 Standard mode
 
 ```bash
-./out/build/clion-clang-debug/src/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
   --mode standard \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5
@@ -237,7 +237,7 @@ On failure:
 ### 9.2 Matrix-vector mode
 
 ```bash
-./out/build/clion-clang-debug/src/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
   --mode matvec \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \
@@ -248,7 +248,7 @@ On failure:
 ### 9.3 QSVT inverse mode with explicit QSP JSON
 
 ```bash
-./out/build/clion-clang-debug/src/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
   --mode qsvt-inverse \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \
@@ -263,7 +263,7 @@ On failure:
 ### 9.4 QSVT inverse mode with built-in default polynomial
 
 ```bash
-./out/build/clion-clang-debug/src/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
   --mode qsvt-inverse \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \
@@ -278,4 +278,3 @@ On failure:
 3. Move to `matvec` and check expected scaling against known classical overlaps.
 4. Use `qsvt-inverse` with explicit `--scale-c` and inspect both `overlap_estimate` and `w_norm`.
 5. Enable `--output-json` for reproducible downstream analysis.
-
