@@ -18,6 +18,7 @@
 #include <h5pp/h5pp.h>
 #include <quest.h>
 
+#include <default_qsp_polynomials.hpp>
 #include <json_reader.hpp>
 #include <gates.hpp>
 #include <qsvt_driver.hpp>
@@ -114,34 +115,11 @@ void write_qsp_angles_json(std::filesystem::path const& path,
 	REQUIRE_FALSE(err);
 }
 
-void write_inverse_gqsp_json(std::filesystem::path const& path) {
-	// Phase factors generated with nlft-qsp (mode='qsp') from a 2507.15537
-	// optimal inverse polynomial (kappa=2, degree 15), scaled to satisfy
-	// the strict < 1 QSP bound and converted through the analytic pipeline.
-	utils::reader::json::GQSPPhaseAngles payload{
-			.theta = {
-					0.0015672238948877121, -0.0078760972878275659,
-					0.024708758790551261, -0.059557324558238672,
-					0.11894605239738847, -0.20222242379537719,
-					0.2911130438889189, -0.34547734285801274,
-					-0.34547734285801257, 0.2911130438889189,
-					-0.20222242379537728, 0.11894605239738859,
-					-0.059557324558238721, 0.024708758790551285,
-					-0.0078760972878276075, 1.5723635506897844,
-			},
-			.psi = {
-					5.4460234930457961e-18, 3.6959145720644971e-18,
-					2.5909119032476345e-18, 2.0229473404654214e-18,
-					-2.4276932586004849e-17, -6.6837003495381497e-18,
-					7.2119202587858838e-17, -1.1166913610986991e-16,
-					3.7808772800141055e-18, 3.2770791192029564e-17,
-					1.6371845499693037e-17, 2.1707956797782611e-16,
-					-2.5265998614930846e-16, 1.0083261573280112e-15,
-					2.8363885779383946e-17, 9.9659102770893800e-16,
-			},
-			.lambda = -6.873420499808805e-19,
-			.phi = {},
-	};
+void write_inverse_poly_json(std::filesystem::path const& path) {
+	// Shared default polynomial from arXiv:2507.15537 (kappa=2, degree 15),
+	// scaled to satisfy the strict QSP boundedness requirement.
+	auto const payload =
+			utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15();
 	auto err = glz::write_file_json(payload, path.string(), std::string{});
 	REQUIRE_FALSE(err);
 }
@@ -250,7 +228,7 @@ TEST_CASE("run_simulation applies inverse polynomial end-to-end",
 	TempPath matrix_file{"matrix", ".h5"};
 	TempPath qsp_file{"gqsp", ".json"};
 	write_dense_matrix_h5(matrix_file.path, matrix.real());
-	write_inverse_gqsp_json(qsp_file.path);
+	write_inverse_poly_json(qsp_file.path);
 
 	auto const inverse = matrix.inverse();
 	TempPath input_state_file{"state-in", ".h5"};

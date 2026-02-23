@@ -3,6 +3,7 @@
 #include "qsvt_driver.hpp"
 #include "io_manager.hpp"
 #include "compatibility.hpp"
+#include "default_qsp_polynomials.hpp"
 #include "polynomial.hpp"
 #include "qsp_solver.hpp"
 #include "qsvt.hpp"
@@ -637,6 +638,32 @@ auto run_simulation(CliConfig const& config) -> int {
 			return qsvt_tools::apply_gqsvt(qureg, matrix, angles, input.lambda,
 			                               postselection);
 		} else if constexpr (std::is_same_v<InputT, json_poly>) {
+			if (utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(
+					    input)) {
+				auto const fallback_gqsp =
+						utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp();
+				auto const& theta_x = fallback_gqsp.theta;
+				auto const& psi_z = fallback_gqsp.psi;
+				if (theta_x.size() != psi_z.size() || theta_x.empty()) {
+					spdlog::error(
+							"Built-in fallback GQSP phases are inconsistent (theta={}, psi={})",
+							theta_x.size(), psi_z.size());
+					return false;
+				}
+
+				auto postselection =
+						resolve_postselection_from_angles(config.postselection);
+				auto angles = make_gqsvt_angles(theta_x, psi_z);
+				spdlog::info(
+						"Using precomputed GQSP phases for built-in default polynomial "
+						"(kappa=2, degree=15); applying GQSVT ({} angles, λ = {:.6f}, "
+						"postselection = {})",
+						angles.size(), fallback_gqsp.lambda,
+						gqsvt_postselection_label(postselection));
+				return qsvt_tools::apply_gqsvt(qureg, matrix, angles,
+				                               fallback_gqsp.lambda, postselection);
+			}
+
 			auto poly_variant_expected = make_polynomial_variant(input);
 			if (!poly_variant_expected) {
 				spdlog::error("Polynomial input invalid: {}",

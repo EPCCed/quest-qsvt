@@ -85,7 +85,9 @@ if(quest_qsvt_ENABLE_INSTALL)
 	quest_qsvt_package_project(
 		TARGETS
 		qsvt_bin
+			hadamard_test_bin
 			qsvt_driver
+			hadamard_driver
 			io_manager
 			json_reader
 			matrix_reader
@@ -108,6 +110,13 @@ if(quest_qsvt_ENABLE_INSTALL)
 
 	set(CPACK_PACKAGE_FILE_NAME
 			"${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}-${GIT_SHORT_SHA}-${CMAKE_SYSTEM_NAME}-${CMAKE_BUILD_TYPE}-${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}"
+	)
+
+	install(
+		FILES
+			"${CMAKE_CURRENT_SOURCE_DIR}/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json"
+		DESTINATION
+			"share/quest_qsvt/polynomials"
 	)
 
 	include(CPack)

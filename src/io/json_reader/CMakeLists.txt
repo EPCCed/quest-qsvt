@@ -20,6 +20,7 @@ target_sources(
 				 include
 				 FILES
 				 include/json_reader.hpp
+				 include/default_qsp_polynomials.hpp
 )
 
 target_sources(json_reader PRIVATE src/json_reader.cpp)
