@@ -33,44 +33,43 @@ auto main(int argc, char* argv[]) -> int {
 	app.add_option("--mode", mode_name, "Test mode: standard|matvec|qsvt-inverse")
 			->check(CLI::IsMember({"standard", "matvec", "qsvt-inverse"}));
 
-	auto* psi_option = app.add_option("--psi-state", psi_state_path,
-	                                  "Input HDF5 state vector for |psi>")
-	                       ->required(true)
-	                       ->check(CLI::ExistingFile);
+	auto* psi_option =
+			app.add_option("--psi-state", psi_state_path,
+			               "Input HDF5 state vector for |psi>")
+					->required(true)
+					->check(CLI::ExistingFile);
 	(void)psi_option;
 
-	auto* phi_option = app.add_option("--phi-state", phi_state_path,
-	                                  "Input HDF5 state vector for |phi>")
-	                       ->required(true)
-	                       ->check(CLI::ExistingFile);
+	auto* phi_option =
+			app.add_option("--phi-state", phi_state_path,
+			               "Input HDF5 state vector for |phi>")
+					->required(true)
+					->check(CLI::ExistingFile);
 	(void)phi_option;
 
 	auto* matrix_option =
 			app.add_option("--matrix", matrix_path, "Input matrix file (.h5)")
 					->check(CLI::ExistingFile);
 	auto* qsp_option =
-			app.add_option(
-						 "--qsp", qsp_path,
-						 "QSP/GQSP angle JSON or polynomial JSON (optional for "
-	           "qsvt-inverse; built-in 2507.15537 default is used if omitted)")
+			app.add_option("--qsp", qsp_path,
+			               "QSP/GQSP angle JSON or polynomial JSON (optional for qsvt-inverse; built-in 2507.15537 default is used if omitted)")
 					->check(CLI::ExistingFile);
 
 	app.add_option("--postselection", postselection_name,
 	               "Postselection mode: auto|odd|even|none")
 			->check(CLI::IsMember({"auto", "odd", "even", "none"}));
 
-	auto* scale_option =
-			app.add_option("--scale-c", scale_c,
-	                   "Explicit scaling constant C used in overlap=(2P-1)*C*E "
-	                   "(required for qsvt-inverse)");
+	auto* scale_option = app.add_option(
+			"--scale-c", scale_c,
+			"Explicit scaling constant C used in overlap=(2P-1)*C*E (required for qsvt-inverse)");
 
-	auto* solution_norm_option = app.add_option(
-			"--solution-norm", solution_norm,
-			"Optional solution norm used for normalized overlap output");
+	auto* solution_norm_option =
+			app.add_option("--solution-norm", solution_norm,
+			               "Optional solution norm used for normalized overlap output");
 
 	auto* output_json_option =
 			app.add_option("--output-json", output_json_path,
-	                   "Optional output path for a JSON report");
+			               "Optional output path for a JSON report");
 
 	app.add_flag("--no-modulus-pass", no_modulus_pass,
 	             "Disable the extra modulus pass used for inexact QSVT");
@@ -99,23 +98,24 @@ auto main(int argc, char* argv[]) -> int {
 			.mode = *mode,
 			.psi_state_path = psi_state_path,
 			.phi_state_path = phi_state_path,
-			.matrix_path = (matrix_option->count() > 0)
-	                       ? std::optional<std::filesystem::path>{matrix_path}
-	                       : std::nullopt,
-			.qsp_input_path = (qsp_option->count() > 0)
-	                          ? std::optional<std::filesystem::path>{qsp_path}
-	                          : std::nullopt,
+			.matrix_path =
+					(matrix_option->count() > 0)
+							? std::optional<std::filesystem::path>{matrix_path}
+							: std::nullopt,
+			.qsp_input_path =
+					(qsp_option->count() > 0)
+							? std::optional<std::filesystem::path>{qsp_path}
+							: std::nullopt,
 			.postselection = *postselection,
 			.scale_c = scale_c,
 			.has_scale_c = scale_option->count() > 0,
 			.solution_norm = (solution_norm_option->count() > 0)
-	                         ? std::optional<double>{solution_norm}
-	                         : std::nullopt,
+				                    ? std::optional<double>{solution_norm}
+				                    : std::nullopt,
 			.compute_modulus_pass = !no_modulus_pass,
-			.output_json_path =
-					(output_json_option->count() > 0)
-							? std::optional<std::filesystem::path>{output_json_path}
-							: std::nullopt,
+			.output_json_path = (output_json_option->count() > 0)
+				                        ? std::optional<std::filesystem::path>{output_json_path}
+				                        : std::nullopt,
 			.verbose = verbose,
 			.quiet = quiet,
 	};
