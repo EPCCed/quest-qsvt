@@ -76,6 +76,19 @@ void write_default_inverse_poly_json(std::filesystem::path const& path) {
 	write_json(path, payload);
 }
 
+void write_polynomial_json(std::filesystem::path const& path,
+                           std::vector<double> coeffs,
+                           utils::reader::json::Basis basis,
+                           int minimum_order = 0) {
+	utils::reader::json::Polynomial payload{
+			.coefficients = std::move(coeffs),
+			.basis = basis,
+			.parameters = {},
+			.minimum_order = minimum_order,
+	};
+	write_json(path, payload);
+}
+
 auto read_text(std::filesystem::path const& path) -> std::string {
 	std::ifstream in(path);
 	if (!in.good()) {
@@ -214,6 +227,41 @@ TEST_CASE("hadamard driver qsvt-inverse mode accepts polynomial payload",
 	Eigen::Matrix2d const matrix = Eigen::Matrix2d::Identity();
 	write_dense_matrix_h5(matrix_file.path, matrix);
 	write_default_inverse_poly_json(poly_file.path);
+
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
+	                           psi_file.path, phi_file.path);
+	cfg.matrix_path = matrix_file.path;
+	cfg.qsp_input_path = poly_file.path;
+	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
+	cfg.scale_c = 2.0;
+	cfg.has_scale_c = true;
+	cfg.compute_modulus_pass = true;
+	cfg.output_json_path = out_json.path;
+
+	int const rc = qsvt::hadamard_driver::run(cfg);
+	REQUIRE(rc == EXIT_SUCCESS);
+
+	auto const text = read_text(out_json.path);
+	REQUIRE_FALSE(text.empty());
+	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
+}
+
+TEST_CASE("hadamard driver qsvt-inverse accepts Laurent payload with negative minimum_order",
+          "[hadamard-driver][qsvt][poly][wlog-shift]") {
+	TempPath psi_file{"psi", ".h5"};
+	TempPath phi_file{"phi", ".h5"};
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath poly_file{"poly-laurent", ".json"};
+	TempPath out_json{"report", ".json"};
+
+	REQUIRE(utils::io::state_vector::write_state_vector(
+			psi_file.path, test::support::basis_state(2, 0)));
+	REQUIRE(utils::io::state_vector::write_state_vector(
+			phi_file.path, test::support::basis_state(2, 0)));
+
+	write_dense_matrix_h5(matrix_file.path, Eigen::Matrix2d::Identity());
+	write_polynomial_json(poly_file.path, {0.3, 0.4},
+	                      utils::reader::json::Basis::Laurent, -1);
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
 	                           psi_file.path, phi_file.path);

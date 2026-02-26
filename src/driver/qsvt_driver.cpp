@@ -462,21 +462,6 @@ auto run_simulation(CliConfig const& config) -> int {
 				              poly_variant_expected.error());
 				return false;
 			}
-			auto has_negative_laurent_support = std::visit(
-					[](auto const& poly_val) {
-						auto laurent =
-								poly_val.template convert_to<qsp_poly::Basis::Laurent>();
-						return laurent && laurent->offset() < 0;
-					},
-					poly_variant_expected.value());
-			if (has_negative_laurent_support) {
-				spdlog::error(
-						"Polynomial maps to Laurent coefficients with negative powers; "
-						"the current NLFT solver only supports analytic (non-negative) "
-						"Laurent support. Provide monomial/laurent payload with "
-						"minimum_order >= 0 or precomputed theta/psi angles.");
-				return false;
-			}
 			driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar>
 					solver{};
 			auto phases_expected = std::visit(

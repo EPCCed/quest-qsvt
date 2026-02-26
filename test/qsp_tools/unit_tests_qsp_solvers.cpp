@@ -103,8 +103,8 @@ TEST_CASE("QSP-Known Example", "[unit][qsp_solver][known]") {
 	spdlog::info("p(x) = {}", p_back);
 }
 
-TEST_CASE("NLFT solver rejects Laurent inputs with negative support",
-          "[unit][qsp_solver][invalid]") {
+TEST_CASE("NLFT solver normalizes Laurent inputs with negative support",
+          "[unit][qsp_solver][support]") {
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 
@@ -112,6 +112,49 @@ TEST_CASE("NLFT solver rejects Laurent inputs with negative support",
 	coeffs << Scalar{0.0, 0.0}, Scalar{0.95, 0.0};
 	polynomial::Laurent<Scalar> non_analytic{coeffs, -1};
 	auto res = solver.find_phases(non_analytic);
+	REQUIRE(res.has_value());
+	REQUIRE(res->theta.size() == res->psi.size());
+	REQUIRE_FALSE(res->theta.empty());
+}
+
+TEST_CASE("NLFT solver WLOG support shift matches analytic representation",
+          "[unit][qsp_solver][support]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	polynomial::Laurent<Scalar> laurent_shifted{
+			{Scalar{0.3, 0.0}, Scalar{0.4, 0.0}}, -1};
+	polynomial::Monomial<Scalar> monomial_equiv{
+			{Scalar{0.3, 0.0}, Scalar{0.4, 0.0}}, 0};
+
+	auto shifted_res = solver.find_phases(laurent_shifted);
+	auto monomial_res = solver.find_phases(monomial_equiv);
+	REQUIRE(shifted_res.has_value());
+	REQUIRE(monomial_res.has_value());
+
+	REQUIRE(shifted_res->theta.size() == monomial_res->theta.size());
+	REQUIRE(shifted_res->psi.size() == monomial_res->psi.size());
+
+	for (std::size_t i = 0; i < shifted_res->theta.size(); ++i) {
+		CHECK_THAT(shifted_res->theta[i],
+		           Catch::Matchers::WithinAbs(monomial_res->theta[i], 1e-12));
+	}
+	for (std::size_t i = 0; i < shifted_res->psi.size(); ++i) {
+		CHECK_THAT(shifted_res->psi[i],
+		           Catch::Matchers::WithinAbs(monomial_res->psi[i], 1e-12));
+	}
+	CHECK_THAT(shifted_res->lambda,
+	           Catch::Matchers::WithinAbs(monomial_res->lambda, 1e-12));
+}
+
+TEST_CASE("NLFT solver rejects polynomials with unit-disc sup norm >= 1",
+          "[unit][qsp_solver][invalid]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	polynomial::Laurent<Scalar> non_contractive{
+			{Scalar{-0.5, 0.0}, Scalar{0.0, 0.0}, Scalar{1.0, 0.0}}, 0};
+	auto res = solver.find_phases(non_contractive);
 	REQUIRE_FALSE(res.has_value());
-	REQUIRE(res.error() == QSPError::InvalidPolynomial);
+	REQUIRE(res.error() == QSPError::InvalidPolynomialNonContractive);
 }

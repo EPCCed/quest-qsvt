@@ -90,19 +90,6 @@ auto solve_polynomial_payload(json_poly const& poly)
 		return std::unexpected(poly_variant_expected.error());
 	}
 
-	auto has_negative_laurent_support = std::visit(
-			[](auto const& poly_val) {
-				auto laurent =
-						poly_val.template convert_to<driver_common::qsp_poly::Basis::Laurent>();
-				return laurent && laurent->offset() < 0;
-			},
-			poly_variant_expected.value());
-	if (has_negative_laurent_support) {
-		return std::unexpected(
-				"Polynomial maps to Laurent coefficients with negative powers; "
-				"NLFT solver requires non-negative Laurent support.");
-	}
-
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	auto phases_expected = std::visit(
 			[&solver](auto const& poly_val) { return solver.find_phases(poly_val); },

@@ -19,6 +19,7 @@
 #include <quest.h>
 
 #include <default_qsp_polynomials.hpp>
+#include <cli_driver.hpp>
 #include <json_reader.hpp>
 #include <gates.hpp>
 #include <qsvt_driver.hpp>
@@ -124,6 +125,20 @@ void write_inverse_poly_json(std::filesystem::path const& path) {
 	REQUIRE_FALSE(err);
 }
 
+void write_polynomial_json(std::filesystem::path const& path,
+                           std::vector<double> coeffs,
+                           utils::reader::json::Basis basis,
+                           int minimum_order = 0) {
+	utils::reader::json::Polynomial payload{
+			.coefficients = std::move(coeffs),
+			.basis = basis,
+			.parameters = {},
+			.minimum_order = minimum_order,
+	};
+	auto err = glz::write_file_json(payload, path.string(), std::string{});
+	REQUIRE_FALSE(err);
+}
+
 auto run_driver_with_state(std::filesystem::path const& matrix_path,
                            std::filesystem::path const& qsp_path,
                            std::filesystem::path const& input_state_path,
@@ -183,6 +198,19 @@ TEST_CASE("parse_postselection recognises all modes",
 
 	auto invalid = qsvt::driver::parse_postselection("invalid");
 	CHECK_FALSE(invalid.has_value());
+}
+
+TEST_CASE("qsp_error_to_string describes typed invalid polynomial reasons",
+          "[qsvt-driver][errors]") {
+	auto const non_contractive = qsvt::cli_driver::qsp_error_to_string(
+			qsvt::cli_driver::qsp_solvers::QSPError::
+					InvalidPolynomialNonContractive);
+	CHECK(non_contractive.find("||B||_inf < 1") != std::string_view::npos);
+
+	auto const basis = qsvt::cli_driver::qsp_error_to_string(
+			qsvt::cli_driver::qsp_solvers::QSPError::
+					InvalidPolynomialBasisConversion);
+	CHECK(basis.find("basis conversion") != std::string_view::npos);
 }
 
 TEST_CASE("convert_to_dense handles sparse matrices", "[qsvt-driver][matrix]") {
@@ -317,4 +345,70 @@ TEST_CASE("run_simulation applies QSP angle JSON with QSVT convention",
 
 	auto aligned_output = align_global_phase(*output_state, expected);
 	REQUIRE((aligned_output - expected).norm() < 1e-10);
+}
+
+TEST_CASE("run_simulation rejects non-contractive polynomial payload",
+          "[qsvt-driver][integration][poly][invalid]") {
+	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
+	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
+	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
+	REQUIRE(qubits_expected.has_value());
+	int const total_qubits = qubits_expected.value();
+
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath poly_file{"poly-invalid", ".json"};
+	TempPath input_state_file{"state-in", ".h5"};
+	TempPath output_state_file{"state-out", ".h5"};
+
+	write_dense_matrix_h5(matrix_file.path, identity);
+	write_polynomial_json(poly_file.path, {-0.5, 0.0, 1.0},
+	                      utils::reader::json::Basis::Monomial, 0);
+
+	Eigen::Vector2cd input;
+	input << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 0.0};
+	auto full_input = embed_right_isometry_input(input, total_qubits);
+	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path,
+	                                                    full_input));
+
+	int const rc = run_driver_with_state(matrix_file.path, poly_file.path,
+	                                     input_state_file.path,
+	                                     output_state_file.path,
+	                                     PostselectionMode::None);
+	REQUIRE(rc == EXIT_FAILURE);
+}
+
+TEST_CASE("run_simulation accepts Laurent payload with negative minimum order",
+          "[qsvt-driver][integration][poly][laurent]") {
+	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
+	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
+	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
+	REQUIRE(qubits_expected.has_value());
+	int const total_qubits = qubits_expected.value();
+
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath laurent_poly_file{"poly-laurent", ".json"};
+	TempPath input_state_file{"state-in", ".h5"};
+	TempPath laurent_output_file{"state-out-laurent", ".h5"};
+
+	write_dense_matrix_h5(matrix_file.path, identity);
+	write_polynomial_json(laurent_poly_file.path, {0.3, 0.4},
+	                      utils::reader::json::Basis::Laurent, -1);
+
+	Eigen::Vector2cd input;
+	input << std::complex<double>{0.31, -0.21}, std::complex<double>{0.49, 0.77};
+	input.normalize();
+	auto full_input = embed_right_isometry_input(input, total_qubits);
+	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path,
+	                                                    full_input));
+
+	int const rc_laurent =
+			run_driver_with_state(matrix_file.path, laurent_poly_file.path,
+	                              input_state_file.path, laurent_output_file.path,
+	                              PostselectionMode::None);
+	REQUIRE(rc_laurent == EXIT_SUCCESS);
+
+	auto laurent_state =
+			utils::io::state_vector::read_state_vector(laurent_output_file.path);
+	REQUIRE(laurent_state.has_value());
+	REQUIRE(laurent_state->size() == (1 << total_qubits));
 }

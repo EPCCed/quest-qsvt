@@ -73,6 +73,8 @@ struct QSPPhases {
 enum class QSPError : uint8_t {
 	ConvergenceFailure,
 	InvalidPolynomial,
+	InvalidPolynomialBasisConversion,
+	InvalidPolynomialNonContractive,
 	NumericalInstability,
 	UnknownError
 };
@@ -193,7 +195,8 @@ class QSPSolverInterface {
  * @brief NLFT-based QSP solver using Weiss completion + inverse NLFT.
  *
  * Pipeline:
- * 1. Convert target polynomial to Laurent basis.
+ * 1. Convert target polynomial to Laurent basis and normalize support so the
+ *    minimum Laurent order is zero (WLOG shift by a monomial factor).
  * 2. Weiss completion to solve for \f$A\f$ given \f$B\f$ with
  * \f$\left\|B\right\|_{\infty} < 1\f$ on the unit disc.
  * 3. Inverse NLFT to recover reflection coefficients \f$\gamma_k\f$.
@@ -228,29 +231,38 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 			auto laurent_poly_res =
 					poly.template convert_to<polynomial::Basis::Laurent>();
 			if (!laurent_poly_res) {
-				return std::unexpected(QSPError::InvalidPolynomial);
+				return std::unexpected(QSPError::InvalidPolynomialBasisConversion);
 			}
-			// The current NLFT + Weiss pipeline requires B(z) with non-negative
-			// Laurent support (analytic at z=0).
-			if (laurent_poly_res->offset() < 0) {
-				return std::unexpected(QSPError::InvalidPolynomial);
+
+			// WLOG normalization from the paper: shift support so min degree is 0.
+			// If B(z) has minimum degree m, replace B with z^{-m} B.
+			auto poly_b = laurent_poly_res.value();
+			if (int const offset = poly_b.offset(); offset != 0) {
+				poly_b.shift(-offset);
 			}
 
 			weiss::WeissConfig w_conf{.max_iterations = params.max_iterations,
 			                          .verbose = params.verbose};
-		auto& poly_b = laurent_poly_res.value();
-		auto weiss_res = weiss::completion(poly_b, params.tolerance, w_conf);
-		if (!weiss_res) {
-			return std::unexpected(QSPError::ConvergenceFailure);
-		}
-		auto& poly_a = weiss_res.value();
+			auto weiss_res = weiss::completion(poly_b, params.tolerance, w_conf);
+			if (!weiss_res) {
+				switch (weiss_res.error()) {
+					case weiss::WeissError::InvalidPolynomial:
+						return std::unexpected(QSPError::InvalidPolynomialNonContractive);
+					case weiss::WeissError::SupNormFailure:
+						return std::unexpected(QSPError::NumericalInstability);
+					case weiss::WeissError::NotConverged:
+						return std::unexpected(QSPError::ConvergenceFailure);
+				}
+				return std::unexpected(QSPError::UnknownError);
+			}
+			auto poly_a = weiss_res.value();
 
-		auto nlifft_res = nlft::inverse_transform(poly_a, poly_b);
-		if (!nlifft_res) {
-			return std::unexpected(QSPError::ConvergenceFailure);
-		}
-		auto& gamma_seq = nlifft_res.value();
-		auto& gamma_vals = gamma_seq.gamma;
+			auto nlifft_res = nlft::inverse_transform(poly_a, poly_b);
+			if (!nlifft_res) {
+				return std::unexpected(details::promote_error(nlifft_res.error()));
+			}
+			auto& gamma_seq = nlifft_res.value();
+			auto& gamma_vals = gamma_seq.gamma;
 
 		auto compute_phi = [](Scalar const& f) static -> real_type {
 			if (std::abs(f) < polynomial::machine_threshold<Scalar>()) {

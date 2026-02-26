@@ -155,6 +155,10 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 			return "convergence failure";
 		case InvalidPolynomial:
 			return "invalid polynomial";
+		case InvalidPolynomialBasisConversion:
+			return "invalid polynomial: unsupported basis conversion to Laurent";
+		case InvalidPolynomialNonContractive:
+			return "invalid polynomial: unit-circle sup norm must satisfy ||B||_inf < 1";
 		case NumericalInstability:
 			return "numerical instability";
 		case UnknownError:
