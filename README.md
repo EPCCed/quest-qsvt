@@ -111,7 +111,7 @@ The main binary is `qsvt_bin` under your build preset directory. Supply a single
   --init-state random \
   --postselection auto
 
-# Load an explicit state vector and capture the result
+# Load an explicit full-register state vector and capture the result
 ./out/build/unix-clang-debug/src/driver/qsvt_bin \
   --matrix datasets/hubbard.h5 \
   --qsp configs/gqsp_angles.json \
@@ -120,21 +120,44 @@ The main binary is `qsvt_bin` under your build preset directory. Supply a single
   --postselection odd \
   --quiet
 
+# Load only the data-register vector and let the driver embed it
+./out/build/unix-clang-debug/src/driver/qsvt_bin \
+  --matrix datasets/hubbard.h5 \
+  --qsp configs/gqsp_angles.json \
+  --data-state-file snapshots/b_vector.h5 \
+  --state-output snapshots/final_state.h5 \
+  --postselection odd
+
 # Disable postselection explicitly
 ./out/build/unix-clang-debug/src/driver/qsvt_bin \
   --matrix datasets/hubbard.h5 \
   --qsp configs/gqsp_angles.json \
   --init-state plus \
   --no-postselection
+
+# Opt in to fallback phases when the built-in default inverse polynomial
+# cannot be solved by NLFT at runtime
+./out/build/unix-clang-debug/src/driver/qsvt_bin \
+  --matrix datasets/hubbard.h5 \
+  --qsp src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json \
+  --init-state plus \
+  --allow-precomputed-fallback
 ```
 
-`--state-file` reads a normalised HDF5 dataset at `/state/vector` (matching the qubit count) to seed the simulation. The dataset must expose `length` and `dtype` attributes (`complex128` or `real64`) so integrity checks can be enforced. Alternatively, `--init-state` prepares the register using built-in presets (`zero`, `plus`, `random`). When `--state-output` is supplied, the final amplitudes are emitted to the same layout with `dtype=complex128` for downstream analysis.
+Choose exactly one state-initialisation source:
+- `--state-file`: full-register amplitudes (length must match `2^total_qubits` exactly).
+- `--data-state-file`: data-register amplitudes only. The driver embeds index `i` at full-register index `(i << 2) | 0b10` (odd right-isometry branch), zero-filling the rest.
+- `--init-state`: built-in preset (`zero`, `plus`, `random`).
+
+`--state-file` and `--data-state-file` both read a normalised HDF5 dataset at `/state/vector`. The dataset must expose `length` and `dtype` attributes (`complex128` or `real64`). When `--state-output` is supplied, final amplitudes are written with `dtype=complex128`.
 
 `--postselection` controls GQSVT extraction:
-- `auto` (default): uses odd extraction for precomputed GQSP angles; for polynomial payloads, infers parity and chooses odd/even automatically (falls back to `none` for mixed parity).
+- `auto` (default): `odd` for precomputed GQSP payloads, `none` for QSP-angle payloads, and `none` for NLFT-solved polynomial payloads.
 - `odd` / `even`: force the corresponding C24/C25 extraction branch.
 - `none`: run the full projected unitary without extraction.
 Use `--no-postselection` as a shortcut for `--postselection none`.
+
+Polynomial solving is solver-first. For the built-in default inverse polynomial, precomputed fallback phases are only used when `--allow-precomputed-fallback` is explicitly set.
 
 ### C++ API
 
@@ -205,10 +228,20 @@ Provide one of the following structures for `--qsp` / `--angles`:
 
 **Angle convention map (driver, qsvt_tools, qsp_tools)**  
 - `qsvt_tools` applies rotations as `R(theta_x, phi_z, lambda)`; angle pairs are stored as `(theta_x, phi_z)`.
-- `QSPPhaseAngles` JSON (`angles`) follows QSPPACK-style phases and is mapped to `(theta_x=pi/2, phi_z=angle_k)` for each entry.
+- `QSPPhaseAngles` JSON (`angles`) is mapped to `(theta_x=pi/2, phi_z=angle_k)` for each entry.
 - `GQSPPhaseAngles` JSON uses `theta -> theta_x`, `psi -> phi_z`, and `lambda -> lambda`.
 - `qsp_tools::solvers::NLFTSolver` returns the arXiv:2503.03026 convention: `theta` is the Z-phase sequence and `psi` is the X-rotation sequence. The driver converts solver output with `(theta_x, phi_z) = (psi, theta)` before calling `apply_gqsvt`.
 - If you need arXiv:2308.01501 (MW) parameterization, use `qsp_tools::solvers::export_mw_gqsp(...)`.
+
+**pyqsp / external convention interoperability**
+
+| External source | Driver expectation | Gauge-equivalent or semantic |
+|---|---|---|
+| `pyqsp`/QSPPACK `Wx`-style phase list | Pass as `{"angles":[...]}`; mapped directly to `(pi/2, phi_k)` | Directly compatible |
+| `Wz`-style parameterizations | Convert to driver convention first (basis/gauge change) | Gauge-equivalent, but conversion required |
+| Reversed/sign-flipped phase lists without endpoint/gauge conversion | Do not pass directly | Semantically different circuit |
+
+Precomputed angle sets are spectrum-specific artifacts. Reusing fixed angles across different matrices can degrade accuracy significantly, even when global conditioning summaries (for example similar `alpha`/`kappa`) look close.
 
 **State vectors (HDF5)**  
 - Dataset `/state/vector` containing either `complex128` amplitudes or `real64` values (auto-promoted to complex)
@@ -235,8 +268,9 @@ Chebyshev utilities, block‑encoding, Hermitianisation, solvers, and transforms
 
 For the extended Hadamard overlap-test module and dedicated driver, see:
 
-- `docs/hadamard_overlap_tests.md` (theory, equations, and implementation details)
-- `docs/hadamard_test_driver.md` (CLI interface, input/output contracts, runtime behavior)
+- `docs/hadamard_overlap.md` (theory, equations, and implementation details)
+- `docs/hadamard_driver.md` (CLI interface, input/output contracts, runtime behavior)
+- `docs/state_loading.md` (full-register vs data-register state loading and embedding conventions)
 
 ## Theoretical Background
 

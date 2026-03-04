@@ -53,6 +53,7 @@ cmake --build out/build/clion-clang-release --target hadamard_test_bin --paralle
 - `--solution-norm <double>`
 - `--output-json <path.json>`
 - `--no-modulus-pass`
+- `--allow-precomputed-fallback`
 - `-v, --verbose`
 - `-q, --quiet`
 - `--version`
@@ -129,7 +130,10 @@ Metadata:
 - degree: `15`
 - safety scale: `0.35`
 
-For this exact default payload, the driver uses precomputed GQSP phases (robust fallback path) instead of relying only on runtime NLFT convergence.
+For this exact default payload, the driver is solver-first:
+
+- first attempts NLFT phase synthesis
+- only falls back to precomputed GQSP phases when `--allow-precomputed-fallback` is set
 
 ## 5. Output Contracts
 
@@ -202,7 +206,7 @@ Driver flag `--postselection` accepts `auto|odd|even|none`.
 
 Current mapping in the driver implementation:
 
-- `auto` maps to `odd`
+- `auto` maps to `none`
 - `odd`, `even`, `none` map directly
 
 Note: the overlap core currently performs explicit ancilla-success projection internally per mode; `OverlapInputs::postselection` exists for extended compatibility and future controls.
@@ -215,7 +219,8 @@ Common failure paths:
 - unreadable HDF5/JSON files
 - malformed JSON payloads
 - invalid polynomial basis/parameters
-- NLFT phase extraction failure (for non-default polynomial payloads)
+- NLFT phase extraction failure
+- default inverse polynomial fallback disabled (unless `--allow-precomputed-fallback` is set)
 - overlap engine validation failures (`HadamardError`)
 
 On failure:
@@ -268,7 +273,8 @@ On failure:
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \
   --matrix /path/matrix.h5 \
-  --scale-c 4.0
+  --scale-c 4.0 \
+  --allow-precomputed-fallback
 ```
 
 ## 10. Recommended User Workflow

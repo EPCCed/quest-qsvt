@@ -2,8 +2,8 @@
 // Created by Erich Essmann on 31/03/2025.
 //
 #pragma once
-#include "circuit.hpp"
 #include "config/eigen.hpp"
+#include "qsvt.hpp"
 
 #include <quest.h>
 #include <Eigen/Eigen>
@@ -48,6 +48,7 @@ std::vector<std::pair<double, double>> qsvt_to_gqsvt_angles(
  * @param matrix       Input matrix to transform (block-encoded as needed).
  * @param qsvt_phases  QSPPACK phase angles.
  * @param lambda       Optional λ pre-rotation shift on the first angle.
+ * @param postselection Optional postselection applied after circuit execution.
  * @param block_encoding_factory Optional factory to override block encoding
  *        construction (defaults to canonical implementation).
  * @return true on success; false if circuit construction or validation fails.
@@ -56,8 +57,9 @@ bool apply_qsvt(Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,
                 std::vector<double> const& qsvt_phases,
                 double lambda = 0.0,
+                GQSVTPostselection postselection = GQSVTPostselection::None,
                 std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-		                Eigen::MatrixXcd const&)> block_encoding_factory = {});
+			                Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
 /**
  * @brief Build a QSVT circuit from a matrix and QSPPACK-style phase list.

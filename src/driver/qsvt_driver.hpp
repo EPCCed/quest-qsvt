@@ -21,9 +21,11 @@ struct CliConfig {
 	bool verbose = false;
 	bool quiet = false;
 	std::optional<std::filesystem::path> state_file;
+	std::optional<std::filesystem::path> data_state_file;
 	std::optional<InitialStatePreset> preset_state;
 	std::optional<std::filesystem::path> state_output;
 	PostselectionMode postselection = PostselectionMode::Auto;
+	bool allow_precomputed_fallback = false;
 };
 
 [[nodiscard]] auto parse_init_state(std::string_view name)

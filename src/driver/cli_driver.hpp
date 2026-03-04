@@ -17,7 +17,6 @@
 #include <vector>
 
 #include <Eigen/Dense>
-#include <boost/scope/defer.hpp>
 
 namespace qsvt::cli_driver {
 
@@ -62,6 +61,19 @@ using PolyVariant =
 		bool warn_unused_parameters = false)
 		-> std::expected<PolyVariant, std::string>;
 
+struct NonContractiveDiagnostic {
+	double sup_norm = 0.0;
+	double eta = 0.0;
+};
+
+[[nodiscard]] auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
+		-> std::optional<NonContractiveDiagnostic>;
+
+[[nodiscard]] constexpr auto should_use_precomputed_default_fallback(
+		bool is_default_polynomial, bool allow_precomputed_fallback) -> bool {
+	return is_default_polynomial && allow_precomputed_fallback;
+}
+
 [[nodiscard]] auto qsp_error_to_string(qsp_solvers::QSPError err)
 		-> std::string_view;
 
@@ -79,9 +91,11 @@ using PolyVariant =
 class QuestEnvGuard {
  public:
 	QuestEnvGuard();
+	QuestEnvGuard(QuestEnvGuard const&) = delete;
+	auto operator=(QuestEnvGuard const&) -> QuestEnvGuard& = delete;
+	QuestEnvGuard(QuestEnvGuard&&) = delete;
+	auto operator=(QuestEnvGuard&&) -> QuestEnvGuard& = delete;
 
- private:
-	boost::scope::defer_guard<void (*)()> finalize_guard_;
 };
 
 }  // namespace qsvt::cli_driver

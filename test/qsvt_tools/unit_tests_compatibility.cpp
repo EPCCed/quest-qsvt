@@ -150,6 +150,20 @@ TEST_CASE("QSVT Application with QSPPACK Phases",
 		REQUIRE(success);
 	}
 
+	SECTION("Postselection argument is forwarded") {
+		initZeroState(qureg);
+		bool success_none =
+				qsvt_tools::apply_qsvt(qureg, matrix, qsvt_phases, 0.0,
+				                       qsvt_tools::GQSVTPostselection::None);
+		REQUIRE(success_none);
+
+		initZeroState(qureg);
+		bool success_odd =
+				qsvt_tools::apply_qsvt(qureg, matrix, qsvt_phases, 0.0,
+				                       qsvt_tools::GQSVTPostselection::Odd);
+		REQUIRE_FALSE(success_odd);
+	}
+
 	SECTION("Identity Matrix Transformation") {
 		initZeroState(qureg);
 

@@ -1,0 +1,389 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <complex>
+#include <expected>
+#include <limits>
+#include <map>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include <Eigen/Eigen>
+
+#include "formatter.hpp"
+#include "nlft.hpp"
+#include "polynomial.hpp"
+#include "qsp_solver.hpp"
+#include "weiss.hpp"
+
+namespace test::nlft_bench {
+
+using scalar_type = std::complex<double>;
+using monomial_poly = qsp_tools::polynomial::Monomial<scalar_type>;
+using chebyshev_poly = qsp_tools::polynomial::Chebyshev<scalar_type>;
+using hermite_poly = qsp_tools::polynomial::Hermite<scalar_type>;
+using laguerre_poly = qsp_tools::polynomial::Laguerre<scalar_type>;
+using jacobi_poly = qsp_tools::polynomial::Jacobi<scalar_type>;
+using laurent_poly = qsp_tools::polynomial::Laurent<scalar_type>;
+
+using poly_variant = std::variant<monomial_poly, laurent_poly>;
+
+struct CorpusCase {
+	std::string case_id;
+	std::string family;
+	std::string source_basis;
+	std::vector<double> source_parameters;
+	int source_minimum_order = 0;
+	std::vector<double> source_coefficients_real;
+	std::vector<double> source_coefficients_imag;
+	std::vector<double> canonical_coefficients_real;
+	std::vector<double> canonical_coefficients_imag;
+	int canonical_minimum_order = 0;
+	int degree = 0;
+	double eta_target = 0.5;
+	double sup_norm_estimate = 0.0;
+	std::vector<std::string> tags;
+};
+
+struct BenchMetrics {
+	double completion_error_l2 = 0.0;
+	double inlft_error_l2 = 0.0;
+	double inlft_error_linf = 0.0;
+	std::size_t gamma_count = 0;
+};
+
+inline auto qsp_error_to_string(qsp_tools::solvers::QSPError err) -> std::string {
+	using enum qsp_tools::solvers::QSPError;
+	switch (err) {
+		case ConvergenceFailure:
+			return "ConvergenceFailure";
+		case InvalidPolynomial:
+			return "InvalidPolynomial";
+		case InvalidPolynomialBasisConversion:
+			return "InvalidPolynomialBasisConversion";
+		case InvalidPolynomialNonContractive:
+			return "InvalidPolynomialNonContractive";
+		case NumericalInstability:
+			return "NumericalInstability";
+		case UnknownError:
+			return "UnknownError";
+	}
+	return "UnknownError";
+}
+
+inline auto nlft_error_to_string(qsp_tools::nlft::NLFTError err) -> std::string {
+	using enum qsp_tools::nlft::NLFTError;
+	switch (err) {
+		case InvalidInput:
+			return "InvalidInput";
+		case MultiplyFailed:
+			return "MultiplyFailed";
+		case SizeMismatch:
+			return "SizeMismatch";
+		case FftDomain:
+			return "FftDomain";
+	}
+	return "UnknownNLFTError";
+}
+
+inline auto polynomial_error_to_string(qsp_tools::polynomial::PolynomialError err)
+		-> std::string {
+	using enum qsp_tools::polynomial::PolynomialError;
+	switch (err) {
+		case SizeMismatch:
+			return "SizeMismatch";
+		case UnsupportedBasisConversion:
+			return "UnsupportedBasisConversion";
+		case NotLaurent:
+			return "NotLaurent";
+		case InvalidArgument:
+			return "InvalidArgument";
+	}
+	return "UnknownPolynomialError";
+}
+
+inline auto weiss_error_to_string(qsp_tools::weiss::WeissError err) -> std::string {
+	using enum qsp_tools::weiss::WeissError;
+	switch (err) {
+		case InvalidPolynomial:
+			return "InvalidPolynomial";
+		case SupNormFailure:
+			return "SupNormFailure";
+		case NotConverged:
+			return "NotConverged";
+	}
+	return "UnknownWeissError";
+}
+
+inline auto parse_basis_params(CorpusCase const& item)
+		-> qsp_tools::polynomial::BasisParams<double> {
+	auto params = qsp_tools::polynomial::BasisParams<double>{};
+	if (item.source_basis == "Hermite" && !item.source_parameters.empty()) {
+		params.hermite_kind = static_cast<int>(item.source_parameters[0]);
+	}
+	if (item.source_basis == "Laguerre" && !item.source_parameters.empty()) {
+		params.laguerre_alpha = item.source_parameters[0];
+	}
+	if (item.source_basis == "Jacobi") {
+		if (!item.source_parameters.empty()) {
+			params.jacobi_alpha = item.source_parameters[0];
+		}
+		if (item.source_parameters.size() > 1) {
+			params.jacobi_beta = item.source_parameters[1];
+		}
+	}
+	return params;
+}
+
+inline auto make_complex_coeffs(std::vector<double> const& real,
+                                std::vector<double> const& imag)
+		-> std::expected<Eigen::VectorX<scalar_type>, std::string> {
+	if (real.size() != imag.size()) {
+		return std::unexpected("mismatched real/imag coefficient arrays");
+	}
+	Eigen::VectorX<scalar_type> coeffs(static_cast<Eigen::Index>(real.size()));
+	std::ranges::transform(
+			std::views::iota(std::size_t{0}, real.size()), coeffs.begin(),
+			[&](std::size_t i) { return scalar_type{real[i], imag[i]}; });
+	return coeffs;
+}
+
+inline auto prepend_zeros(Eigen::VectorX<scalar_type> const& coeffs, int n)
+		-> Eigen::VectorX<scalar_type> {
+	if (n <= 0) {
+		return coeffs;
+	}
+	Eigen::VectorX<scalar_type> padded(coeffs.size() + n);
+	padded.setZero();
+	padded.tail(coeffs.size()) = coeffs;
+	return padded;
+}
+
+template <typename SourcePoly>
+inline auto convert_basis_to_monomial(SourcePoly&& source_poly,
+                                      std::string_view source_basis)
+		-> std::expected<monomial_poly, std::string> {
+	auto monomial_res =
+			source_poly.template convert_to<qsp_tools::polynomial::Basis::Monomial>();
+	if (!monomial_res) {
+		return std::unexpected(fmt::format("{}->monomial conversion failed: {}",
+		                                   source_basis,
+		                                   polynomial_error_to_string(
+				                                   monomial_res.error())));
+	}
+	return monomial_res.value();
+}
+
+inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
+		-> std::expected<poly_variant, std::string> {
+	if (mode == "canonical") {
+		auto coeffs = make_complex_coeffs(item.canonical_coefficients_real,
+		                                 item.canonical_coefficients_imag);
+		if (!coeffs) {
+			return std::unexpected(coeffs.error());
+		}
+		if (item.canonical_minimum_order < 0) {
+			return std::unexpected("canonical_minimum_order must be non-negative");
+		}
+		auto coeffs_adj = prepend_zeros(*coeffs, item.canonical_minimum_order);
+		return poly_variant{monomial_poly{std::move(coeffs_adj), 0}};
+	}
+
+	if (mode != "native-basis") {
+		return std::unexpected("mode must be canonical or native-basis");
+	}
+
+	auto coeffs =
+			make_complex_coeffs(item.source_coefficients_real, item.source_coefficients_imag);
+	if (!coeffs) {
+		return std::unexpected(coeffs.error());
+	}
+	auto params = parse_basis_params(item);
+
+	if (item.source_basis == "Monomial") {
+		if (item.source_minimum_order < 0) {
+			return std::unexpected("monomial source_minimum_order must be non-negative");
+		}
+		auto coeffs_adj = prepend_zeros(*coeffs, item.source_minimum_order);
+		return poly_variant{monomial_poly{std::move(coeffs_adj), 0, params}};
+	}
+	if (item.source_basis == "Chebyshev") {
+		if (item.source_minimum_order != 0) {
+			return std::unexpected("chebyshev source_minimum_order must be zero");
+		}
+		auto monomial_res = convert_basis_to_monomial(
+				chebyshev_poly{std::move(*coeffs), 0, params}, "chebyshev");
+		if (!monomial_res) {
+			return std::unexpected(monomial_res.error());
+		}
+		return poly_variant{std::move(*monomial_res)};
+	}
+	if (item.source_basis == "Hermite") {
+		if (item.source_minimum_order != 0) {
+			return std::unexpected("hermite source_minimum_order must be zero");
+		}
+		auto monomial_res = convert_basis_to_monomial(
+				hermite_poly{std::move(*coeffs), 0, params}, "hermite");
+		if (!monomial_res) {
+			return std::unexpected(monomial_res.error());
+		}
+		return poly_variant{std::move(*monomial_res)};
+	}
+	if (item.source_basis == "Laguerre") {
+		if (item.source_minimum_order != 0) {
+			return std::unexpected("laguerre source_minimum_order must be zero");
+		}
+		auto monomial_res = convert_basis_to_monomial(
+				laguerre_poly{std::move(*coeffs), 0, params}, "laguerre");
+		if (!monomial_res) {
+			return std::unexpected(monomial_res.error());
+		}
+		return poly_variant{std::move(*monomial_res)};
+	}
+	if (item.source_basis == "Jacobi") {
+		if (item.source_minimum_order != 0) {
+			return std::unexpected("jacobi source_minimum_order must be zero");
+		}
+		auto monomial_res =
+				convert_basis_to_monomial(jacobi_poly{std::move(*coeffs), 0, params},
+				                          "jacobi");
+		if (!monomial_res) {
+			return std::unexpected(monomial_res.error());
+		}
+		return poly_variant{std::move(*monomial_res)};
+	}
+	if (item.source_basis == "Laurent") {
+		return poly_variant{laurent_poly{std::move(*coeffs), item.source_minimum_order,
+		                                params}};
+	}
+
+	return std::unexpected("unsupported source_basis: " + item.source_basis);
+}
+
+inline auto to_laurent(poly_variant const& poly)
+		-> std::expected<laurent_poly, std::string> {
+	if (auto const* laurent = std::get_if<laurent_poly>(&poly)) {
+		return *laurent;
+	}
+	auto const& monomial = std::get<monomial_poly>(poly);
+	auto laurent_res =
+			monomial.template convert_to<qsp_tools::polynomial::Basis::Laurent>();
+	if (!laurent_res) {
+		return std::unexpected("basis conversion failed: " +
+		                       polynomial_error_to_string(laurent_res.error()));
+	}
+	return laurent_res.value();
+}
+
+inline auto recommended_tolerance(int degree) -> double {
+	return degree <= 10000 ? 1e-12 : 1e-10;
+}
+
+inline auto max_abs_diff(laurent_poly const& lhs, laurent_poly const& rhs) -> double {
+	if (lhs.size() == 0 && rhs.size() == 0) {
+		return 0.0;
+	}
+	auto const lhs_min = lhs.offset();
+	auto const rhs_min = rhs.offset();
+	auto const lhs_max = lhs.size() == 0 ? lhs_min - 1 : lhs.offset() + lhs.size() - 1;
+	auto const rhs_max = rhs.size() == 0 ? rhs_min - 1 : rhs.offset() + rhs.size() - 1;
+
+	auto const start = std::min(lhs_min, rhs_min);
+	auto const stop = std::max(lhs_max, rhs_max);
+
+	double max_val = 0.0;
+	for (int k = start; k <= stop; ++k) {
+		max_val = std::max(max_val, std::abs(lhs.at(k) - rhs.at(k)));
+	}
+	return max_val;
+}
+
+inline auto compute_kernel_metrics(poly_variant const& poly,
+                                   int degree,
+                                   std::optional<double> tol_override = std::nullopt)
+		-> std::expected<BenchMetrics, std::string> {
+	auto poly_laurent_res = to_laurent(poly);
+	if (!poly_laurent_res) {
+		return std::unexpected(poly_laurent_res.error());
+	}
+	auto const& poly_b = poly_laurent_res.value();
+
+	double const tol = tol_override.value_or(recommended_tolerance(degree));
+	auto a_res = qsp_tools::weiss::completion(poly_b, tol);
+	if (!a_res) {
+		return std::unexpected("weiss completion failed: " +
+		                       weiss_error_to_string(a_res.error()));
+	}
+	auto const& poly_a = a_res.value();
+
+	auto aa_res = poly_a * poly_a.conjugate();
+	if (!aa_res) {
+		return std::unexpected("a*a* multiply failed: " +
+		                       polynomial_error_to_string(aa_res.error()));
+	}
+	auto bb_res = poly_b * poly_b.conjugate();
+	if (!bb_res) {
+		return std::unexpected("b*b* multiply failed: " +
+		                       polynomial_error_to_string(bb_res.error()));
+	}
+
+	laurent_poly const one{{scalar_type{1.0, 0.0}}, 0};
+	auto const completion = aa_res.value() + bb_res.value() - one;
+	double completion_error = std::abs(completion.l2_norm());
+
+	auto inv_res = qsp_tools::nlft::inverse_transform(poly_a, poly_b);
+	if (!inv_res) {
+		return std::unexpected("inverse_transform failed: " +
+		                       nlft_error_to_string(inv_res.error()));
+	}
+	auto const& gamma = inv_res->gamma;
+
+	auto fwd_res = qsp_tools::nlft::forward_transform(gamma);
+	if (!fwd_res) {
+		return std::unexpected("forward_transform failed: " +
+		                       nlft_error_to_string(fwd_res.error()));
+	}
+
+	auto const& a2 = fwd_res->a_poly;
+	auto const& b2 = fwd_res->b_poly;
+	double const inlft_error_l2 =
+			std::abs((a2 - poly_a).l2_norm()) + std::abs((b2 - poly_b).l2_norm());
+	double const inlft_error_linf =
+			std::max(max_abs_diff(poly_a, a2), max_abs_diff(poly_b, b2));
+
+	return BenchMetrics{
+			.completion_error_l2 = completion_error,
+			.inlft_error_l2 = inlft_error_l2,
+			.inlft_error_linf = inlft_error_linf,
+			.gamma_count = gamma.size(),
+	};
+}
+
+inline auto run_solver_once(poly_variant const& poly,
+                            int degree,
+                            std::optional<qsp_tools::solvers::QSPParams<double>> params_override =
+				std::nullopt) -> std::expected<std::size_t, std::string> {
+	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
+	auto params = params_override.value_or(qsp_tools::solvers::QSPParams<double>{});
+	if (!params_override.has_value()) {
+		params.tolerance = recommended_tolerance(degree);
+	}
+
+	auto phases_res = std::visit(
+			[&](auto const& p) -> qsp_tools::solvers::QSPResult<double> {
+				return solver.find_phases(p, 0.0, params);
+			},
+			poly);
+	if (!phases_res) {
+		return std::unexpected("find_phases failed: " +
+		                       qsp_error_to_string(phases_res.error()));
+	}
+	return phases_res->theta.size();
+}
+
+}  // namespace test::nlft_bench

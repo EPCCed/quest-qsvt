@@ -1,3 +1,5 @@
+find_package(CLI11 CONFIG REQUIRED)
+
 add_executable(unit_tests_remez)
 target_sources(unit_tests_remez PRIVATE unit_tests_remez.cpp)
 target_link_libraries(
@@ -211,6 +213,28 @@ catch_discover_tests(
 	"unittests.nlft."
 	OUTPUT_SUFFIX
 	.xml
+)
+
+add_executable(nlft_bench_harness)
+target_sources(
+	nlft_bench_harness
+	PRIVATE nlft_bench_harness.cpp
+	        nlft_bench_models.hpp
+	        nlft_bench_io.hpp
+)
+target_link_libraries(
+	nlft_bench_harness
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					CLI11::CLI11
+					Eigen3::Eigen
+					fmt::fmt-header-only
+					spdlog::spdlog_header_only
+					range-v3::range-v3
+					glaze::glaze
+					quest_qsvt::qsvt_config
+					quest_qsvt::utilities
+					quest_qsvt::qsp_tools
 )
 
 add_executable(unit_tests_weiss)

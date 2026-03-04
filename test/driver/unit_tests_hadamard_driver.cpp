@@ -211,8 +211,8 @@ TEST_CASE("hadamard driver qsvt-inverse mode accepts qsp payload",
 	CHECK(text.find("\"w_norm\"") != std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse mode accepts polynomial payload",
-          "[hadamard-driver][qsvt][poly]") {
+TEST_CASE("hadamard driver qsvt-inverse polynomial payload respects fallback gate",
+          "[hadamard-driver][qsvt][poly][fallback]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
 	TempPath matrix_file{"matrix", ".h5"};
@@ -238,8 +238,12 @@ TEST_CASE("hadamard driver qsvt-inverse mode accepts polynomial payload",
 	cfg.compute_modulus_pass = true;
 	cfg.output_json_path = out_json.path;
 
-	int const rc = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc == EXIT_SUCCESS);
+	int const rc_without_fallback = qsvt::hadamard_driver::run(cfg);
+	REQUIRE(rc_without_fallback == EXIT_FAILURE);
+
+	cfg.allow_precomputed_fallback = true;
+	int const rc_with_fallback = qsvt::hadamard_driver::run(cfg);
+	REQUIRE(rc_with_fallback == EXIT_SUCCESS);
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());
@@ -281,8 +285,8 @@ TEST_CASE("hadamard driver qsvt-inverse accepts Laurent payload with negative mi
 	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse mode uses built-in default polynomial",
-          "[hadamard-driver][qsvt][default-poly]") {
+TEST_CASE("hadamard driver qsvt-inverse built-in default polynomial respects fallback gate",
+          "[hadamard-driver][qsvt][default-poly][fallback]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
 	TempPath matrix_file{"matrix", ".h5"};
@@ -302,8 +306,12 @@ TEST_CASE("hadamard driver qsvt-inverse mode uses built-in default polynomial",
 	cfg.compute_modulus_pass = true;
 	cfg.output_json_path = out_json.path;
 
-	int const rc = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc == EXIT_SUCCESS);
+	int const rc_without_fallback = qsvt::hadamard_driver::run(cfg);
+	REQUIRE(rc_without_fallback == EXIT_FAILURE);
+
+	cfg.allow_precomputed_fallback = true;
+	int const rc_with_fallback = qsvt::hadamard_driver::run(cfg);
+	REQUIRE(rc_with_fallback == EXIT_SUCCESS);
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());

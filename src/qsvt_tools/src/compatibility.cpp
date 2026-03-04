@@ -29,14 +29,15 @@ bool apply_qsvt(Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,
                 std::vector<double> const& qsvt_phases,
                 double lambda,
+                GQSVTPostselection postselection,
                 std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-		                Eigen::MatrixXcd const&)> block_encoding_factory) {
+			                Eigen::MatrixXcd const&)> block_encoding_factory) {
 	// Convert QSVT phases to GQSVT angle pairs
 	auto gqsvt_angles = qsvt_to_gqsvt_angles(qsvt_phases);
 
 	// Use our existing GQSVT implementation
 	return apply_gqsvt(qureg, matrix, gqsvt_angles, lambda,
-	                   GQSVTPostselection::None,
+	                   postselection,
 	                   true,
 	                   1e-12,
 	                   std::move(block_encoding_factory));

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <complex>
+#include <cstdlib>
 #include <type_traits>
 
 #include <Eigen/Sparse>
@@ -148,6 +149,48 @@ auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,
 			fmt::format("Unsupported polynomial basis {}", basis_name(poly.basis)));
 }
 
+auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
+		-> std::optional<NonContractiveDiagnostic> {
+	return std::visit(
+			[](auto const& variant_poly) -> std::optional<NonContractiveDiagnostic> {
+				using PolyT = std::remove_cvref_t<decltype(variant_poly)>;
+				qsp_poly::Polynomial<std::complex<double>, qsp_poly::Basis::Laurent>
+						laurent_poly;
+				if constexpr (PolyT::basis_v == qsp_poly::Basis::Laurent) {
+					laurent_poly = variant_poly;
+				} else {
+					auto monomial_res =
+							variant_poly.template convert_to<qsp_poly::Basis::Monomial>();
+					if (!monomial_res) {
+						return std::nullopt;
+					}
+					auto laurent_res =
+							monomial_res->template convert_to<qsp_poly::Basis::Laurent>();
+					if (!laurent_res) {
+						return std::nullopt;
+					}
+					laurent_poly = std::move(laurent_res.value());
+				}
+
+				if (int const offset = laurent_poly.offset(); offset != 0) {
+					laurent_poly.shift(-offset);
+				}
+
+				auto sup_res = qsp_poly::sup_norm_on_disc(
+						laurent_poly, std::complex<double>{0.0, 0.0}, 1.0);
+				if (!sup_res) {
+					return std::nullopt;
+				}
+
+				double const sup = static_cast<double>(sup_res->value);
+				return NonContractiveDiagnostic{
+						.sup_norm = sup,
+						.eta = 1.0 - sup,
+				};
+			},
+			poly);
+}
+
 auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 	using enum qsp_solvers::QSPError;
 	switch (err) {
@@ -220,8 +263,22 @@ auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
 			variant);
 }
 
-QuestEnvGuard::QuestEnvGuard()
-		: finalize_guard_{(initQuESTEnv(), &finalizeQuESTEnv)} {}
+QuestEnvGuard::QuestEnvGuard() {
+	if (isQuESTEnvInit() != 0) {
+		return;
+	}
+
+	initQuESTEnv();
+	static bool const finalize_registered = [] {
+		std::atexit(+[] {
+			if (isQuESTEnvInit() != 0) {
+				finalizeQuESTEnv();
+			}
+		});
+		return true;
+	}();
+	(void)finalize_registered;
+}
 
 static_assert(!std::is_copy_constructible_v<QuestEnvGuard>);
 static_assert(!std::is_copy_assignable_v<QuestEnvGuard>);

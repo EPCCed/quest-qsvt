@@ -18,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -1599,8 +1600,10 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 }
 
 /**
- * @brief Evaluate in Laurent basis by direct power sum.
+ * @brief Evaluate in Laurent basis via Horner on shifted exponents.
  *
+ * Computes \f$P(x)=x^{m}\sum_{k=0}^{n-1} c_k x^k\f$ where \f$m\f$ is the
+ * Laurent offset. This avoids per-term `pow` calls in hot paths.
  * Guards against x=0 with negative exponents for real x by returning +∞.
  */
 template <typename PolyScalar, Basis B, typename Scalar>
@@ -1610,18 +1613,49 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 	using real_type = real_t<Scalar>;
 	using result_type =
 			evaluation_result_t<typename Polynomial<PolyScalar, B>::Vec, Scalar>;
-	result_type acc{};
-	for (int i = 0; i < p.size(); ++i) {
-		int const k = p.offset() + i;
-		if constexpr (!complex_number<Scalar>) {
-			if (k < 0 && x == Scalar{0}) {
-				spdlog::error("Laurent evaluate at 0 with negative order");
-				return Scalar{std::numeric_limits<real_type>::infinity()};
+	auto const n = p.size();
+	if (n == 0) {
+		return result_type{};
+	}
+
+	int const emin = p.offset();
+	if constexpr (!complex_number<Scalar>) {
+		if (emin < 0 && x == Scalar{0}) {
+			spdlog::error("Laurent evaluate at 0 with negative order");
+			return result_type{std::numeric_limits<real_type>::infinity()};
+		}
+	}
+
+	auto pow_nonnegative = [](result_type base, int exp) -> result_type {
+		result_type out = result_type{1};
+		while (exp > 0) {
+			if ((exp & 1) != 0) {
+				out *= base;
+			}
+			exp >>= 1;
+			if (exp > 0) {
+				base *= base;
 			}
 		}
-		acc += p.coeffs_dense()[i] * std::pow(x, k);
+		return out;
+	};
+
+	// Horner on the non-negative part: q(x) = sum_i c_i x^i
+	result_type q = static_cast<result_type>(p.coeffs_dense()[n - 1]);
+	for (int i = n - 2; i >= 0; --i) {
+		q = static_cast<result_type>(p.coeffs_dense()[i]) +
+		    (result_type{x} * q);
 	}
-	return acc;
+
+	if (emin == 0) {
+		return q;
+	}
+	if (emin > 0) {
+		return q * pow_nonnegative(result_type{x}, emin);
+	}
+
+	auto denom = pow_nonnegative(result_type{x}, -emin);
+	return q / denom;
 }
 
 /**
@@ -2285,12 +2319,14 @@ auto sup_norm_on_disc(
 namespace details::laurent {
 template <typename Scalar>
 struct SupNormConfig {
-	int initial_M = 1025;
+	int initial_M = 257;
 	int topK = 8;
 	int levels = 3;
-	int refine_M = 2048;
+	int refine_M = 512;
 	bool golden_polish = true;
 	real_t<Scalar> golden_tol = machine_threshold<real_t<Scalar>>();
+	int stagnation_patience = 2;
+	real_t<Scalar> stagnation_rel_improve = real_t<Scalar>(1e-8);
 };
 
 template <typename Scalar>
@@ -2317,6 +2353,35 @@ static auto adaptive_sup_interval(P const& p,
 	}
 	auto eval_f = [&](Real x) -> Real { return abs(p.evaluate(x)); };
 
+	auto const deg = std::max(1, p.effective_order());
+	auto const topK = std::max(1, config.topK);
+	auto const levels = std::max(0, config.levels);
+	auto const target_initial = static_cast<int>(std::bit_ceil(
+			static_cast<unsigned>(std::clamp(2 * deg, 128, 1024))));
+	auto const target_refine = static_cast<int>(std::bit_ceil(
+			static_cast<unsigned>(std::clamp(4 * deg, 256, 2048))));
+	auto const initial_M = std::max(3, std::max(config.initial_M, target_initial));
+	auto const refine_M = std::max(3, std::max(config.refine_M, target_refine));
+	auto const stagnation_patience = std::max(1, config.stagnation_patience);
+	auto const stagnation_rel = std::max(Real(0), config.stagnation_rel_improve);
+	bool const use_cache = deg >= 128;
+
+	std::unordered_map<Real, Real> eval_cache;
+	if (use_cache) {
+		eval_cache.reserve(static_cast<size_t>(initial_M + levels * topK * 4));
+	}
+	auto eval_cached = [&](Real x) -> Real {
+		if (!use_cache) {
+			return eval_f(x);
+		}
+		if (auto const it = eval_cache.find(x); it != eval_cache.end()) {
+			return it->second;
+		}
+		Real const val = eval_f(x);
+		eval_cache.emplace(x, val);
+		return val;
+	};
+
 	struct Window {
 		Real L{}, U{}, best_val{-std::numeric_limits<Real>::infinity()}, best_x{};
 	};
@@ -2328,7 +2393,7 @@ static auto adaptive_sup_interval(P const& p,
 		Real const h = (w.U - w.L) / Real(N - 1);
 		for (int i = 0; i < N; ++i) {
 			Real x = std::clamp(w.L + h * Real(i), a, b);
-			Real v = eval_f(x);
+			Real v = eval_cached(x);
 			if (v > best) {
 				best = v;
 				arg = x;
@@ -2338,15 +2403,17 @@ static auto adaptive_sup_interval(P const& p,
 	};
 
 	Window best{a, b};
-	best = sample_window(best, config.initial_M);
+	best = sample_window(best, initial_M);
 
 	std::vector<Window> cur;
-	cur.reserve(static_cast<size_t>(config.topK));
+	cur.reserve(static_cast<size_t>(topK));
 	cur.push_back(best);
+	int stagnant_levels = 0;
 
-	for (int lev = 0; lev < config.levels; ++lev) {
+	for (int lev = 0; lev < levels; ++lev) {
+		Real const prev_best = best.best_val;
 		std::vector<Window> next;
-		next.reserve(static_cast<size_t>(config.topK) * 3);
+		next.reserve(static_cast<size_t>(topK) * 3);
 		Real width_now = (b - a) / Real(Real(8) * (lev + 1));
 		for (auto const& w : cur) {
 			Real half = std::min(width_now, (w.U - w.L) / Real(2));
@@ -2365,7 +2432,7 @@ static auto adaptive_sup_interval(P const& p,
 		}
 
 		for (auto& w : next)
-			w = sample_window(w, config.refine_M);
+			w = sample_window(w, refine_M);
 
 		std::ranges::sort(next, [](auto const& A, auto const& B) {
 			return A.best_val > B.best_val;
@@ -2378,7 +2445,7 @@ static auto adaptive_sup_interval(P const& p,
 			if (!overlaps) {
 				picked.push_back(w);
 			}
-			if (static_cast<int>(picked.size()) >= config.topK) {
+			if (static_cast<int>(picked.size()) >= topK) {
 				break;
 			}
 		}
@@ -2390,17 +2457,31 @@ static auto adaptive_sup_interval(P const& p,
 		if (cur.front().best_val > best.best_val) {
 			best = cur.front();
 		}
+		Real const improve = best.best_val - prev_best;
+		Real const scale = std::max(std::abs(prev_best), Real(1));
+		if (improve <= scale * stagnation_rel) {
+			++stagnant_levels;
+		} else {
+			stagnant_levels = 0;
+		}
+		if (stagnant_levels >= stagnation_patience) {
+			break;
+		}
 	}
 
 	if (config.golden_polish) {
 		using qsp_tools::golden_search::golden_section_minimise;
 		using qsp_tools::golden_search::GoldenConfig;
-		auto neg_phi = [&](Real x) -> Real { return -eval_f(x); };
-		auto cfg = GoldenConfig<Real>{.tolerance = config.golden_tol,
-		                              .max_iterations = 2048,
+		Real const sample_step =
+				(b - a) / Real(std::max(refine_M - 1, 1));
+		Real const polish_tol =
+				std::max(config.golden_tol, sample_step / Real(8));
+		auto neg_phi = [&](Real x) -> Real { return -eval_cached(x); };
+		auto cfg = GoldenConfig<Real>{.tolerance = polish_tol,
+		                              .max_iterations = 512,
 		                              .verbose_output = false};
 		if (auto opt = golden_section_minimise(neg_phi, best.L, best.U, cfg)) {
-			Real x = *opt, v = eval_f(x);
+			Real x = *opt, v = eval_cached(x);
 			if (v >= best.best_val) {
 				best.best_val = v;
 				best.best_x = x;
@@ -2424,11 +2505,41 @@ static auto adaptive_sup_disc(P const& p,
 	using complex_type = std::complex<Real>;
 	using std::abs;
 	Real const twoPi = Real(2) * std::numbers::pi_v<Real>;
+	auto const deg = std::max(1, p.effective_order());
+	auto const topK = std::max(1, config.topK);
+	auto const levels = std::max(0, config.levels);
+	auto const target_initial = static_cast<int>(std::bit_ceil(
+			static_cast<unsigned>(std::clamp(2 * deg, 128, 1024))));
+	auto const target_refine = static_cast<int>(std::bit_ceil(
+			static_cast<unsigned>(std::clamp(4 * deg, 256, 2048))));
+	auto const initial_M = std::max(4, std::max(config.initial_M, target_initial));
+	auto const refine_M = std::max(4, std::max(config.refine_M, target_refine));
+	auto const stagnation_patience = std::max(1, config.stagnation_patience);
+	auto const stagnation_rel = std::max(Real(0), config.stagnation_rel_improve);
+	bool const use_cache = deg >= 128;
+
 	auto wrap = [&](Real th) -> Real { return details::wrap_0_2pi(th); };
 	auto z_of = [&](Real th) -> complex_type {
 		return c + complex_type(R * std::cos(th), R * std::sin(th));
 	};
-	auto phi = [&](Real th) -> Real { return abs(p.evaluate(z_of(th))); };
+	auto phi_raw = [&](Real th) -> Real { return abs(p.evaluate(z_of(th))); };
+
+	std::unordered_map<Real, Real> phi_cache;
+	if (use_cache) {
+		phi_cache.reserve(static_cast<size_t>(initial_M + levels * topK * 4));
+	}
+	auto phi = [&](Real th) -> Real {
+		Real const t = wrap(th);
+		if (!use_cache) {
+			return phi_raw(t);
+		}
+		if (auto const it = phi_cache.find(t); it != phi_cache.end()) {
+			return it->second;
+		}
+		Real const val = phi_raw(t);
+		phi_cache.emplace(t, val);
+		return val;
+	};
 
 	struct Arc {
 		Real L{}, U{};
@@ -2461,13 +2572,15 @@ static auto adaptive_sup_disc(P const& p,
 	};
 
 	Arc best{Real(0), twoPi};
-	best = sample_arc(best, config.initial_M);
+	best = sample_arc(best, initial_M);
 
 	std::vector<Arc> cur;
-	cur.reserve(static_cast<size_t>(config.topK));
+	cur.reserve(static_cast<size_t>(topK));
 	cur.push_back(best);
+	int stagnant_levels = 0;
 
-	for (int lev = 0; lev < config.levels; ++lev) {
+	for (int lev = 0; lev < levels; ++lev) {
+		Real const prev_best = best.best_val;
 		std::vector<Arc> next;
 		next.reserve(static_cast<size_t>(3 * cur.size()));
 		Real span = twoPi / Real(Real(6) * (lev + 1));
@@ -2476,13 +2589,19 @@ static auto adaptive_sup_disc(P const& p,
 			Real U = wrap(center + span);
 			return Arc{L, U};
 		};
+		auto arc_span = [&](Arc const& a) -> Real {
+			return a.U >= a.L ? (a.U - a.L) : (a.U + twoPi - a.L);
+		};
+		auto arc_lerp = [&](Arc const& a, Real t) -> Real {
+			return wrap(a.L + t * arc_span(a));
+		};
 		for (auto const& a : cur) {
 			next.push_back(mk_arc(a.best_th));
-			next.push_back(mk_arc(wrap((Real(3) * a.L + a.U) / Real(4))));
-			next.push_back(mk_arc(wrap((a.L + Real(3) * a.U) / Real(4))));
+			next.push_back(mk_arc(arc_lerp(a, Real(1) / Real(4))));
+			next.push_back(mk_arc(arc_lerp(a, Real(3) / Real(4))));
 		}
 		for (auto& a : next) {
-			a = sample_arc(a, config.refine_M);
+			a = sample_arc(a, refine_M);
 		}
 
 		std::ranges::sort(next, [](auto const& A, auto const& B) {
@@ -2515,7 +2634,7 @@ static auto adaptive_sup_disc(P const& p,
 			if (!overlaps) {
 				picked.push_back(a);
 			}
-			if (static_cast<int>(picked.size()) >= config.topK) {
+			if (static_cast<int>(picked.size()) >= topK) {
 				break;
 			}
 		}
@@ -2527,14 +2646,27 @@ static auto adaptive_sup_disc(P const& p,
 		if (cur.front().best_val > best.best_val) {
 			best = cur.front();
 		}
+		Real const improve = best.best_val - prev_best;
+		Real const scale = std::max(std::abs(prev_best), Real(1));
+		if (improve <= scale * stagnation_rel) {
+			++stagnant_levels;
+		} else {
+			stagnant_levels = 0;
+		}
+		if (stagnant_levels >= stagnation_patience) {
+			break;
+		}
 	}
 
 	if (config.golden_polish) {
 		using golden_search::golden_section_minimise;
 		using golden_search::GoldenConfig;
 		auto neg_phi = [&](Real th) -> Real { return -phi(th); };
-		auto cfg = GoldenConfig<Real>{.tolerance = config.golden_tol,
-		                              .max_iterations = 1024,
+		Real const angular_step = twoPi / Real(std::max(refine_M, 4));
+		Real const polish_tol =
+				std::max(config.golden_tol, angular_step / Real(8));
+		auto cfg = GoldenConfig<Real>{.tolerance = polish_tol,
+		                              .max_iterations = 256,
 		                              .verbose_output = false};
 
 		auto polish_arc = [&](Arc a) {

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <stdexcept>
@@ -88,9 +89,42 @@ auto extract_data_block(Qureg qureg, int herm_ancilla_state) -> Eigen::VectorXcd
 	return result;
 }
 
+auto inverse_action_error_with_fixed_angles(
+		Eigen::Matrix2cd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda,
+		Eigen::Vector2cd const& input_state) -> double {
+	int const total_qubits = query_qubits(matrix) + 2;
+	Qureg qureg = createQureg(total_qubits);
+	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(1 << (total_qubits - 2));
+	input(0) = input_state(0);
+	input(1) = input_state(1);
+	set_odd_right_input(qureg, input);
+
+	bool const success = qsvt_tools::apply_gqsvt(
+			qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd, true);
+	if (!success) {
+		destroyQureg(qureg);
+		return std::numeric_limits<double>::infinity();
+	}
+
+	Eigen::VectorXcd const output = extract_data_block(qureg, 0);
+	destroyQureg(qureg);
+
+	Eigen::Vector2cd actual = output.head(2).normalized();
+	Eigen::Vector2cd const expected = (matrix.inverse() * input_state).normalized();
+
+	std::complex<double> const overlap = expected.dot(actual);
+	double const mag = std::abs(overlap);
+	if (mag > 1e-12) {
+		actual *= std::conj(overlap / mag);
+	}
+	return (actual - expected).norm();
+}
+
 auto inverse_poly_test_inputs()
-			-> std::tuple<Eigen::MatrixXcd, std::vector<std::pair<double, double>>, double,
-			              Eigen::Matrix2cd> {
+				-> std::tuple<Eigen::MatrixXcd, std::vector<std::pair<double, double>>, double,
+				              Eigen::Matrix2cd> {
 	// Diagonal matrix with singular values {2, 3}; alpha = ||A|| = 3.
 	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Zero(2, 2);
 	matrix(0, 0) = 2.0;
@@ -261,6 +295,29 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 	}
 
 	destroyQureg(qureg);
+}
+
+TEST_CASE("Fixed inverse angles are matrix-specific and not portable by default",
+          "[integration][qsvt][inverse][portability]") {
+	auto [fit_matrix_dynamic, angles, lambda, _] = inverse_poly_test_inputs();
+	Eigen::Matrix2cd const fit_matrix = fit_matrix_dynamic;
+	Eigen::Matrix2cd shifted_matrix = Eigen::Matrix2cd::Zero();
+	shifted_matrix(0, 0) = 2.0;
+	shifted_matrix(1, 1) = 2.7;
+
+	Eigen::Vector2cd const input_small{
+			complex_t{0.6, 0.2}, complex_t{-0.3, 0.7}};
+	Eigen::Vector2cd const input_state = input_small / input_small.norm();
+
+	double const fit_error =
+			inverse_action_error_with_fixed_angles(fit_matrix, angles, lambda, input_state);
+	double const shifted_error = inverse_action_error_with_fixed_angles(
+			shifted_matrix, angles, lambda, input_state);
+
+	REQUIRE(std::isfinite(fit_error));
+	REQUIRE(std::isfinite(shifted_error));
+	REQUIRE(fit_error < 1e-3);
+	REQUIRE(shifted_error > fit_error * 20.0);
 }
 
 TEST_CASE("GQSVT block-encoding factory override",

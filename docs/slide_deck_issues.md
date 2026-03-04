@@ -1,0 +1,85 @@
+# Slide Deck Issues (Slides 3-13)
+
+This document combines the executive summary and full remediation report for the issues reported in `Quest-qsvt issues.pptx` (slides 3-13).
+
+Scope:
+- Source issue set: `Quest-qsvt issues.pptx` (slides 3-13)
+- Resolution scope: docs, runtime behavior, diagnostics, and tests
+- Status: implemented and validated in targeted test suites
+
+## Executive Summary
+
+The reported issues fell into three groups:
+
+- **Documentation gaps**: behavior existed but contracts/conventions were unclear (state layout, postselection semantics, QSP convention mapping, angle portability).
+- **Theory constraints**: some expectations conflicted with NLFT mathematical requirements (for example strict contractivity `||B||_inf < 1`).
+- **Code behavior fixes**: some runtime paths used defaults that caused avoidable failures or obscured failure causes.
+
+High-level policy decisions now implemented:
+
+- `auto` postselection:
+  - QSP JSON input: `none`
+  - NLFT-solved polynomial input: `none`
+  - precomputed GQSP payloads: `odd` (unchanged)
+- Polynomial execution is solver-first.
+- Precomputed fallback phases are explicit opt-in via `--allow-precomputed-fallback`.
+- Non-contractive polynomial payloads are still strictly rejected, now with quantitative diagnostics.
+
+User-visible outcomes:
+
+- New `qsvt_bin` state path: `--data-state-file` for direct data-vector loading and automatic odd-right embedding.
+- New fallback gating in both drivers:
+  - `qsvt_bin --allow-precomputed-fallback`
+  - `hadamard_test_bin --allow-precomputed-fallback`
+- QSP postselection requests (`odd/even/none`) are now honored on the QSP angle path.
+- Non-contractive polynomial failures now report estimated `||B||_inf` and `eta`.
+
+## Categorization Rubric
+
+- `Document`: behavior exists, but contracts/conventions are unclear or under-documented.
+- `Theory`: user expectation conflicts with mathematical constraints (for example NLFT contractivity).
+- `Code`: behavior is reproducibly inconsistent with expected or documented semantics.
+
+Each row is labeled with `Primary / Secondary` classification.
+
+## Row-by-Row Resolution Ledger
+
+| Slide(s) | Reported issue | Interpretation | Primary / Secondary | How addressed | Verification evidence |
+|---|---|---|---|---|---|
+| 3-5 | Must provide full 32-amplitude state and nontrivial ordering for 2-qubit data vector | User intent was data-register input, but CLI exposed only full-register load semantics | Document / Code | Added `--data-state-file`; enforced exactly one init source (`--state-file`, `--data-state-file`, `--init-state`); added automatic embedding on odd-right branch with `idx = (i << 2) \| 0b10`; kept strict full-register semantics for `--state-file` | Integration test: data-state embedding equivalence in `unit_tests_qsvt_driver` |
+| 6-7 | Chebyshev path computes phases but QSVT apply fails | Solver path worked; default extraction policy caused avoidable postselection failures | Code / Document | Changed solver-polynomial `auto` postselection to `none`; preserved explicit `odd/even`; added checked apply status path to expose concrete failure reason | Integration tests: polynomial `auto` success and explicit odd failure path in `unit_tests_qsvt_driver`; status labels via checked API |
+| 8 | Monomial `1/x` rejected with `\|\|B\|\|_inf < 1` | Expected behavior under NLFT contractivity constraints | Theory / Document | Kept strict rejection; added quantitative diagnostics (`||B||_inf`, `eta = 1 - ||B||_inf`) and remediation hints in drivers | Driver logs now include measured sup norm and eta; regression path in driver tests for non-contractive payload |
+| 9 | Simple monomials produced mostly-zero angle pairs; only `0.5x` looked right | Sparse phase structure can be valid; forced postselection was the practical failure mode | Theory / Document | Removed polynomial auto parity extraction (`auto -> none`); added regression set for `0.5x^n` (`n=1..5`); documented sparse-angle validity and extraction semantics | Integration test loop in `unit_tests_qsvt_driver` |
+| 10-11 | pyqsp QSP angle convention appeared opposite expected GQSP mapping | Conventions were compatible but under-explained (gauge/parameterization confusion) | Document / Theory | Added explicit conversion/convention section in README, including pyqsp interoperability table and caution on semantic vs gauge-equivalent transforms | README convention and interoperability section updated |
+| 12 | QSP path ignored requested postselection | Compatibility wrapper hardcoded `postselection=None` and driver effectively ignored requested mode | Code / Document | Extended `apply_qsvt(...)` to accept postselection; driver now resolves QSP `auto -> none` and forwards explicit `odd/even/none` | Compatibility test verifies forwarded postselection; driver integration test verifies explicit postselection behavior |
+| 13A | Built-in precomputed inverse worked for one matrix but failed on another with same `(alpha, kappa)` | Matrix-agnostic fallback masked matrix/spectrum sensitivity | Code / Theory | Implemented solver-first default; fallback requires explicit `--allow-precomputed-fallback`; added warning when fallback is used; applied in both `qsvt_bin` and `hadamard_test_bin` | Fallback-gating tests in `unit_tests_qsvt_driver` and `unit_tests_hadamard_driver` |
+| 13B | Degree-3 unit-test angles worked on one diagonal family but degraded on another | Precomputed angles are matrix/spectrum-specific, not portable by `(alpha, kappa)` alone | Theory / Document | Added portability caveat to docs; added regression that reuses fixed angle set on shifted spectrum and asserts materially larger error | New regression in `unit_tests_qsvt` (`matrix-specific and not portable`) |
+
+## Key Artifacts Updated
+
+Docs:
+- `docs/state_loading.md`
+- `docs/nlft_requirements.md`
+- `docs/hadamard_driver.md`
+- `README.md`
+
+Key runtime/API updates:
+- `qsvt_bin`: `--data-state-file`, `--allow-precomputed-fallback`
+- `hadamard_test_bin`: `--allow-precomputed-fallback`
+- `CliConfig` additions in qsvt/hadamard drivers
+- `qsvt_tools::apply_qsvt(...)` extended with postselection argument
+- `qsvt_tools::apply_gqsvt_checked(...)` + `GQSVTApplyStatus`
+
+Key tests added/updated:
+- `test/driver/unit_tests_qsvt_driver.cpp`
+- `test/driver/unit_tests_hadamard_driver.cpp`
+- `test/qsvt_tools/unit_tests_compatibility.cpp`
+- `test/qsvt_tools/unit_tests_qsvt.cpp`
+
+## Interpretation Guide
+
+- Rows marked `Theory` are mathematically constrained; mitigation focuses on diagnostics and docs.
+- Rows marked `Document` are contract/convention clarity gaps; mitigation focuses on explicit usage guidance.
+- Rows marked `Code` required behavior changes and regression coverage.
+
+This closes the slide-issue remediation scope for rows 3-13 with documented policy, implementation, and validation.

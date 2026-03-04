@@ -26,6 +26,7 @@ auto main(int argc, char* argv[]) -> int {
 	bool verbose = false;
 	bool quiet = false;
 	bool no_modulus_pass = false;
+	bool allow_precomputed_fallback = false;
 
 	CLI::App app{"Hadamard overlap-test driver"};
 	app.set_version_flag("--version", "1.0.0");
@@ -73,6 +74,8 @@ auto main(int argc, char* argv[]) -> int {
 
 	app.add_flag("--no-modulus-pass", no_modulus_pass,
 	             "Disable the extra modulus pass used for inexact QSVT");
+	app.add_flag("--allow-precomputed-fallback", allow_precomputed_fallback,
+	             "Allow fallback to built-in precomputed GQSP phases when solving the default polynomial fails");
 	app.add_flag("-v,--verbose", verbose, "Enable verbose logging");
 	app.add_flag("-q,--quiet", quiet, "Suppress informational logging");
 
@@ -109,13 +112,14 @@ auto main(int argc, char* argv[]) -> int {
 			.postselection = *postselection,
 			.scale_c = scale_c,
 			.has_scale_c = scale_option->count() > 0,
-			.solution_norm = (solution_norm_option->count() > 0)
-				                    ? std::optional<double>{solution_norm}
-				                    : std::nullopt,
-			.compute_modulus_pass = !no_modulus_pass,
-			.output_json_path = (output_json_option->count() > 0)
-				                        ? std::optional<std::filesystem::path>{output_json_path}
-				                        : std::nullopt,
+				.solution_norm = (solution_norm_option->count() > 0)
+					                    ? std::optional<double>{solution_norm}
+					                    : std::nullopt,
+				.compute_modulus_pass = !no_modulus_pass,
+				.allow_precomputed_fallback = allow_precomputed_fallback,
+				.output_json_path = (output_json_option->count() > 0)
+					                        ? std::optional<std::filesystem::path>{output_json_path}
+					                        : std::nullopt,
 			.verbose = verbose,
 			.quiet = quiet,
 	};
