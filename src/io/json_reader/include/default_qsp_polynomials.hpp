@@ -27,12 +27,15 @@ inline constexpr double inverse_2507_15537_kappa = 2.0;
 inline constexpr int inverse_2507_15537_degree = 15;
 
 /**
- * @brief Safety scale applied so sup norm stays strictly below one.
+ * @brief Shared safety scale for both classic QSP and generalized GQSP use.
  *
  * Unscaled coefficients are generated from `compute_opt.py` in the 2507.15537
- * source bundle for `poly(15, a=1/2)`.
+ * source bundle for `poly(15, a=1/2)`. The value is chosen conservatively so
+ * both the classic boundedness condition on `[-1, 1]` and the generalized
+ * unit-circle bound `max_{|z|=1} |P(z)| < 1` hold for the paper's
+ * `P(z) = \sum_n a_n z^n` lift.
  */
-inline constexpr double inverse_2507_15537_safety_scale = 0.35;
+inline constexpr double inverse_2507_15537_safety_scale = 0.21;
 
 /**
  * @brief Unscaled Chebyshev coefficients c_n for the degree-15 inverse fit.
@@ -77,23 +80,15 @@ inline constexpr std::array<double, 16>
  */
 inline constexpr std::array<double, 16>
 		inverse_2507_15537_scaled_monomial_coefficients = {
-				0.0,
-				5.687499981705958,
-				0.0,
-				-39.00312529727978,
-				0.0,
-				147.49218470787685,
-				0.0,
-				-336.75880901595315,
-				0.0,
-				476.1441175137327,
-				0.0,
-				-407.9015577146133,
-				0.0,
-				193.9757595753754,
-				0.0,
-				-39.286229787424425,
-		};
+				0.0,                 3.412499989023575,
+				0.0,                 -23.401875178367867,
+				0.0,                 88.4953108247261,
+				0.0,                 -202.0552854095719,
+				0.0,                 285.6864705082396,
+				0.0,                 -244.74093462876797,
+				0.0,                 116.38545574522524,
+				0.0,                 -23.571737872454655,
+	};
 
 /**
  * @brief Scaled monomial coefficients as a dynamic vector.

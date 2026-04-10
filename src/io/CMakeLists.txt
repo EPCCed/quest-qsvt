@@ -1,6 +1,7 @@
 add_subdirectory(matrix_reader)
 add_subdirectory(json_reader)
 add_subdirectory(state_vector)
+add_subdirectory(block_encoding)
 
 add_library(io_manager)
 add_library(quest_qsvt::io_manager ALIAS io_manager)
@@ -24,6 +25,7 @@ target_link_libraries(
 				 reader_common
 				 matrix_reader
 				 state_vector_io
+				 block_encoding_io
 )
 
 target_link_libraries(io_manager PRIVATE fmt::fmt-header-only)

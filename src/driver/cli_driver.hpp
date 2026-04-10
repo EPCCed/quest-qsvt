@@ -61,6 +61,12 @@ using PolyVariant =
 		bool warn_unused_parameters = false)
 		-> std::expected<PolyVariant, std::string>;
 
+[[nodiscard]] auto make_default_inverse_chebyshev_polynomial()
+		-> PolyChebyshev;
+
+[[nodiscard]] auto make_analytic_target_polynomial(PolyVariant const& poly)
+		-> std::expected<PolyMonomial, std::string>;
+
 struct NonContractiveDiagnostic {
 	double sup_norm = 0.0;
 	double eta = 0.0;
@@ -77,13 +83,10 @@ struct NonContractiveDiagnostic {
 [[nodiscard]] auto qsp_error_to_string(qsp_solvers::QSPError err)
 		-> std::string_view;
 
-[[nodiscard]] auto make_gqsvt_angles(std::span<const double> theta_x,
-                                     std::span<const double> psi_z)
-		-> std::vector<std::pair<double, double>>;
-
-[[nodiscard]] auto solver_phases_to_gqsvt_angles(
-		qsp_solvers::QSPPhases<double> const& phases)
-		-> std::vector<std::pair<double, double>>;
+[[nodiscard]] auto make_gqsvt_control_gates(
+		std::span<const double> theta_x,
+		std::span<const double> psi_z,
+		double lambda = 0.0) -> std::vector<Eigen::Matrix2cd>;
 
 [[nodiscard]] auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
 		-> Eigen::MatrixXcd;

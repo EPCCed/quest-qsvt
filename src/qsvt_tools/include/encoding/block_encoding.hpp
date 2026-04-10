@@ -18,6 +18,13 @@
 
 namespace qsvt_tools::block_encoding {
 
+constexpr auto next_power_of_two_or_dynamic(auto dim) {
+	return (dim == Eigen::Dynamic || dim <= 0)
+	               ? Eigen::Dynamic
+	               : static_cast<int>(
+		                 std::bit_ceil(static_cast<std::uint64_t>(dim)));
+}
+
 /**
  * @file encoding/block_encoding.hpp
  * @brief Utilities to construct block-encodings and related matrix ops.
@@ -26,7 +33,8 @@ namespace qsvt_tools::block_encoding {
  * - Power-of-two padding helpers for matrices and isometries.
  * - Numerically robust spectral norm estimation and PSD matrix square root.
  * - `BlockEncoding` result type and `create_block_encoding` to assemble the
- *   canonical block unitary from an input matrix A.
+ *   canonical block unitary from an input matrix A and lift it into a
+ *   power-of-two ambient space when needed.
  *
  * The block-encoding realised is
  * \f[
@@ -37,7 +45,10 @@ namespace qsvt_tools::block_encoding {
  * \f]
  *
  * where \f$\alpha\f$ is the spectral norm of A. Padding to nearest powers of
- * two is applied to dimensions when needed for quantum register compatibility.
+ * two is applied to dimensions when needed for quantum register compatibility,
+ * and the resulting canonical \f$(m+n)\times(m+n)\f$ unitary is identity-
+ * extended to the next power-of-two ambient size when \f$m+n\f$ is not itself
+ * a power of two.
  */
 
 /**
@@ -229,10 +240,12 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 /**
  * @brief Result of the block-encoding construction.
  *
- * - U:   \f$(m+n)\times(m+n)\f$ block unitary assembled from
- * \f$\frac{A}{\alpha}\f$.
- * - PiL: \f$(m+n)\times m\f$ left isometry selecting the top m components.
- * - PiR: \f$(m+n)\times n\f$ right isometry selecting the top n components.
+ * - U:   ambient power-of-two unitary containing the canonical
+ *   \f$(m+n)\times(m+n)\f$ block encoding in its top-left corner.
+ * - PiL: ambient-dimension-by-\f$m\f$ left isometry selecting the top
+ *   \f$m\f$ components.
+ * - PiR: ambient-dimension-by-\f$n\f$ right isometry selecting the top
+ *   \f$n\f$ components.
  * - alpha: Normalisation factor \f$\alpha = \left\|A\right\|_{2}\f$.
  */
 template <stored_matrix Derived>
@@ -242,7 +255,8 @@ struct BlockEncoding {
 
 	static constexpr int M_ = Derived::RowsAtCompileTime;
 	static constexpr int N_ = Derived::ColsAtCompileTime;
-	static constexpr int MN_ = sum_or_dynamic(M_, N_);
+	static constexpr int MN_ =
+			next_power_of_two_or_dynamic(sum_or_dynamic(M_, N_));
 
 	static constexpr int Options = Derived::Options;
 
@@ -333,6 +347,9 @@ using block_encoding_return_t =
  *			\sqrt{C} & -A^{\prime\dagger}
  *		\end{bmatrix}.
  *  \f]
+ * - If \f$m+n\f$ is not a power of two, place that canonical block unitary in
+ *   the top-left corner of a larger identity matrix of size
+ *   \f$2^{\lceil \log_2(m+n)\rceil}\f$.
  *
  * If m or n are not powers of two, A is zero‑padded in the top-left to the
  * next powers of two before the construction (return types reflect padded
@@ -424,13 +441,15 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	using pi_l_t = typename encoding_t::PiLMatrix;
 	using pi_r_t = typename encoding_t::PiRMatrix;
 
-	auto const mnRun = m + n;
+	auto const canonical_dim = m + n;
+	auto const ambient_dim = static_cast<Eigen::Index>(
+			std::bit_ceil(static_cast<std::uint64_t>(canonical_dim)));
 	encoding_t result;
 
-	result.U = u_matrix_t::Zero(mnRun, mnRun);
+	result.U = u_matrix_t::Identity(ambient_dim, ambient_dim);
 
-	result.PiL = pi_l_t::Zero(mnRun, m);
-	result.PiR = pi_r_t::Zero(mnRun, n);
+	result.PiL = pi_l_t::Zero(ambient_dim, m);
+	result.PiR = pi_r_t::Zero(ambient_dim, n);
 
 	// PiL = [ I_{m};  0_{n} ]
 	// PiR = [ I_{n};  0_{m} ]
@@ -454,6 +473,10 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 		spdlog::info(
 				"Created block encoding for padded {}x{} matrix (original: {}x{})", m,
 				n, original_m, original_n);
+	} else if (ambient_dim != canonical_dim) {
+		spdlog::info(
+				"Extended canonical {}x{} block encoding to ambient power-of-two dimension {}",
+				canonical_dim, canonical_dim, ambient_dim);
 	}
 
 	return result;

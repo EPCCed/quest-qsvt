@@ -12,6 +12,7 @@
 #include <Eigen/Eigen>
 #include <format>
 #include <memory>
+#include <numbers>
 #include <range/v3/view/transform.hpp>
 #include <sstream>
 #include <string>
@@ -25,6 +26,50 @@ template <typename... Callable>
 struct gate_vistor : Callable... {
 	using Callable::operator()...;
 };
+
+auto wx_to_reflection_phases(std::vector<double> const& phases, double lambda)
+		-> std::vector<double> {
+	std::vector<double> shifted = phases;
+	if (shifted.empty()) {
+		return shifted;
+	}
+
+	shifted.front() += lambda - std::numbers::pi / 4.0;
+	if (shifted.size() == 1U) {
+		shifted.front() += -std::numbers::pi / 4.0;
+		return shifted;
+	}
+
+	for (std::size_t idx = 1; idx + 1 < shifted.size(); ++idx) {
+		shifted[idx] -= std::numbers::pi / 2.0;
+	}
+	shifted.back() -= std::numbers::pi / 4.0;
+	return shifted;
+}
+
+auto projector_phase_unitary(Eigen::MatrixXcd const& projector, double phase)
+		-> Eigen::MatrixXcd {
+	std::complex<double> const plus = std::exp(std::complex<double>{0.0, phase});
+	std::complex<double> const minus =
+			std::exp(std::complex<double>{0.0, -phase});
+	return (minus * Eigen::MatrixXcd::Identity(projector.rows(), projector.cols()) +
+	        (plus - minus) * projector)
+			.eval();
+}
+
+auto gqsvt_control_gates_from_angles(
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda) -> std::vector<Eigen::Matrix2cd> {
+	std::vector<Eigen::Matrix2cd> controls;
+	controls.reserve(angles.size());
+	for (std::size_t idx = 0; idx < angles.size(); ++idx) {
+		double const gate_lambda = (idx == 0U) ? lambda : 0.0;
+		controls.push_back(gates::qubit_r_gate_matrix(angles[idx].first,
+		                                              angles[idx].second,
+		                                              gate_lambda));
+	}
+	return controls;
+}
 }  // namespace
 
 // Implement Circuit methods
@@ -60,6 +105,13 @@ void Circuit::add_state_controlled_unitary(
 			conjugate_transpose));
 }
 
+void Circuit::add_unitary(std::vector<int> const& target_qubits,
+                          Eigen::MatrixXcd const& unitary,
+                          bool conjugate_transpose) {
+	add_state_controlled_unitary({}, {}, target_qubits, unitary,
+	                             conjugate_transpose);
+}
+
 std::optional<Circuit> Circuit::build_gqsvt_circuit(
 		int gqsp_ancilla,
 		int herm_ancilla,
@@ -68,6 +120,19 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 		double lambda) {
 	if (angles.empty()) {
 		spdlog::error("No angles provided for GQSVT circuit");
+		return std::nullopt;
+	}
+	return build_gqsvt_circuit(gqsp_ancilla, herm_ancilla, original_encoding,
+	                           gqsvt_control_gates_from_angles(angles, lambda));
+}
+
+std::optional<Circuit> Circuit::build_gqsvt_circuit(
+		int gqsp_ancilla,
+		int herm_ancilla,
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates) {
+	if (control_gates.empty()) {
+		spdlog::error("No control gates provided for GQSVT circuit");
 		return std::nullopt;
 	}
 
@@ -110,14 +175,174 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 			(reflection * hermitianised.Ubar).eval();
 
 	Circuit circuit;
-	circuit.add_r_gate(gqsp_ancilla, angles[0].first, angles[0].second, lambda);
+	circuit.add_unitary({gqsp_ancilla}, control_gates.front());
 
 	std::vector<int> const gqsp_control = {gqsp_ancilla};
 	std::vector<int> const anti_control_state = {0};
-	for (size_t i = 1; i < angles.size(); ++i) {
+	for (std::size_t i = 1; i < control_gates.size(); ++i) {
 		circuit.add_state_controlled_unitary(
 				gqsp_control, anti_control_state, query_qubits, qubitised_operator);
-		circuit.add_r_gate(gqsp_ancilla, angles[i].first, angles[i].second);
+		circuit.add_unitary({gqsp_ancilla}, control_gates[i]);
+	}
+
+	return circuit;
+}
+
+std::optional<Circuit> Circuit::build_qsvt_circuit(
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		std::vector<double> const& phases,
+		double lambda) {
+	if (phases.empty()) {
+		spdlog::error("No phases provided for QSVT circuit");
+		return std::nullopt;
+	}
+
+	int const query_dim = static_cast<int>(original_encoding.U.rows());
+	int const num_query_qubits =
+			(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
+	if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
+		spdlog::error("Dimension of qubitised operator ({}) is not a power of 2.",
+		              query_dim);
+		return std::nullopt;
+	}
+
+	Eigen::MatrixXcd const left_projector =
+			(original_encoding.PiL * original_encoding.PiL.adjoint()).eval();
+	Eigen::MatrixXcd const right_projector =
+			(original_encoding.PiR * original_encoding.PiR.adjoint()).eval();
+
+	std::vector<int> query_qubits(static_cast<std::size_t>(num_query_qubits));
+	for (int i = 0; i < num_query_qubits; ++i) {
+		query_qubits[static_cast<std::size_t>(i)] = i;
+	}
+
+	auto const reflection_phases = wx_to_reflection_phases(phases, lambda);
+	auto const degree = reflection_phases.size() - 1;
+
+	Circuit circuit;
+	auto add_left_phase = [&](double phase) {
+		circuit.add_unitary(query_qubits,
+		                    projector_phase_unitary(left_projector, phase));
+	};
+	auto add_right_phase = [&](double phase) {
+		circuit.add_unitary(query_qubits,
+		                    projector_phase_unitary(right_projector, phase));
+	};
+
+	add_left_phase(reflection_phases.front());
+	if (degree == 0U) {
+		return circuit;
+	}
+
+	// Definition 7 of arXiv:2302.14324 alternates the left/right projector
+	// phases with U/U† on the canonical block encoding. For Hermitian 2x2
+	// reductions this collapses to the familiar
+	// Z(phi_0) R(x) Z(phi_1) ... R(x) Z(phi_n) sequence.
+	if ((degree & 1U) == 1U) {
+		circuit.add_unitary(query_qubits, original_encoding.U);
+		add_right_phase(reflection_phases[1]);
+		for (std::size_t j = 1; j <= (degree - 1U) / 2U; ++j) {
+			circuit.add_unitary(query_qubits, original_encoding.U, true);
+			add_left_phase(reflection_phases[2U * j]);
+			circuit.add_unitary(query_qubits, original_encoding.U);
+			add_right_phase(reflection_phases[2U * j + 1U]);
+		}
+	} else {
+		for (std::size_t j = 1; j <= degree / 2U; ++j) {
+			circuit.add_unitary(query_qubits, original_encoding.U, true);
+			add_left_phase(reflection_phases[2U * j - 1U]);
+			circuit.add_unitary(query_qubits, original_encoding.U);
+			add_right_phase(reflection_phases[2U * j]);
+		}
+	}
+
+	return circuit;
+}
+
+std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
+		int qsp_ancilla,
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda) {
+	if (angles.empty()) {
+		spdlog::error("No angles provided for qubitized QSP circuit");
+		return std::nullopt;
+	}
+
+	int const query_dim = static_cast<int>(original_encoding.U.rows());
+	int const num_query_qubits =
+			(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
+	if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
+		spdlog::error("Dimension of qubitised operator ({}) is not a power of 2.",
+		              query_dim);
+		return std::nullopt;
+	}
+
+	std::vector<int> query_qubits(static_cast<std::size_t>(num_query_qubits));
+	for (int i = 0; i < num_query_qubits; ++i) {
+		query_qubits[static_cast<std::size_t>(i)] = qsp_ancilla + 1 + i;
+	}
+
+	Eigen::MatrixXcd const reflection =
+			gates::reflection_matrix<Eigen::MatrixXcd,
+			                         gates::reflection_convention::Negative>(
+						original_encoding.PiL);
+	Eigen::MatrixXcd const qubitised_operator =
+			(reflection * original_encoding.U).eval();
+
+	Circuit circuit;
+	circuit.add_r_gate(qsp_ancilla, angles[0].first, angles[0].second, lambda);
+
+	std::vector<int> const qsp_control = {qsp_ancilla};
+	std::vector<int> const anti_control_state = {0};
+	for (std::size_t i = 1; i < angles.size(); ++i) {
+		circuit.add_state_controlled_unitary(
+				qsp_control, anti_control_state, query_qubits, qubitised_operator);
+		circuit.add_r_gate(qsp_ancilla, angles[i].first, angles[i].second);
+	}
+
+	return circuit;
+}
+
+std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
+		int qsp_ancilla,
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates) {
+	if (control_gates.empty()) {
+		spdlog::error("No control gates provided for qubitized QSP circuit");
+		return std::nullopt;
+	}
+
+	int const query_dim = static_cast<int>(original_encoding.U.rows());
+	int const num_query_qubits =
+			(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
+	if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
+		spdlog::error("Dimension of qubitised operator ({}) is not a power of 2.",
+		              query_dim);
+		return std::nullopt;
+	}
+
+	std::vector<int> query_qubits(static_cast<std::size_t>(num_query_qubits));
+	for (int i = 0; i < num_query_qubits; ++i) {
+		query_qubits[static_cast<std::size_t>(i)] = qsp_ancilla + 1 + i;
+	}
+
+	Eigen::MatrixXcd const reflection =
+			gates::reflection_matrix<Eigen::MatrixXcd,
+			                         gates::reflection_convention::Negative>(
+						original_encoding.PiL);
+	Eigen::MatrixXcd const qubitised_operator =
+			(reflection * original_encoding.U).eval();
+
+	Circuit circuit;
+	circuit.add_unitary({qsp_ancilla}, control_gates.front());
+
+	std::vector<int> const qsp_control = {qsp_ancilla};
+	std::vector<int> const anti_control_state = {0};
+	for (std::size_t i = 1; i < control_gates.size(); ++i) {
+		circuit.add_state_controlled_unitary(
+				qsp_control, anti_control_state, query_qubits, qubitised_operator);
+		circuit.add_unitary({qsp_ancilla}, control_gates[i]);
 	}
 
 	return circuit;
@@ -181,46 +406,38 @@ auto Circuit::make_controlled() const -> Circuit {
 			[index_shift,
 	     control_index](gates::StateControlledReflectionOp const& op)
 					-> gates::QuantumGate {
-				auto control_states = op.control_states();
 				auto updated_targets = op.target_qubits_ |
 		                           ranges::views::transform([index_shift](int i) {
 																 return i + index_shift;
 															 }) |
 		                           ranges::to<std::vector>();
-				auto updated_states = control_states |
-		                          ranges::views::transform([index_shift](int i) {
-																return i + index_shift;
-															}) |
-		                          ranges::to<std::vector>();
 				auto updated_controls = op.control_qubits_ |
 		                            ranges::views::transform([index_shift](int i) {
 																	return i + index_shift;
 																}) |
 		                            ranges::to<std::vector>();
+				auto updated_states = op.control_states();
 				updated_controls.insert(updated_controls.begin(), control_index);
+				updated_states.insert(updated_states.begin(), 1);
 				return gates::StateControlledReflectionOp(
 						updated_controls, updated_states, updated_targets, op.isometry());
 			},
 			[index_shift,
 	     control_index](gates::StateControlledUnitaryOp const& op)
 					-> gates::QuantumGate {
-				auto control_states = op.control_states();
 				auto updated_targets = op.target_qubits_ |
 		                           ranges::views::transform([index_shift](int i) {
 																 return i + index_shift;
 															 }) |
 		                           ranges::to<std::vector>();
-				auto updated_states = control_states |
-		                          ranges::views::transform([index_shift](int i) {
-																return i + index_shift;
-															}) |
-		                          ranges::to<std::vector>();
 				auto updated_controls = op.control_qubits_ |
 		                            ranges::views::transform([index_shift](int i) {
 																	return i + index_shift;
 																}) |
 		                            ranges::to<std::vector>();
+				auto updated_states = op.control_states();
 				updated_controls.insert(updated_controls.begin(), control_index);
+				updated_states.insert(updated_states.begin(), 1);
 				return gates::StateControlledUnitaryOp(
 						updated_controls, updated_states, updated_targets, op.unitary(),
 						op.conjugate_transpose());
@@ -302,6 +519,72 @@ std::optional<Circuit> create_gqsvt_circuit(
 	spdlog::info("Building GQSVT circuit via Hermitianisation");
 	return Circuit::build_gqsvt_circuit(gqsp_ancilla, herm_ancilla,
 	                                    original_encoding, angles, lambda);
+}
+
+std::optional<Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		double hermiticity_tolerance,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory) {
+	auto block_encoding_opt = block_encoding_factory
+	                              ? block_encoding_factory(matrix)
+	                              : block_encoding::create_block_encoding(matrix);
+	if (!block_encoding_opt) {
+		spdlog::error("Failed to create block encoding of the input matrix");
+		return std::nullopt;
+	}
+	auto const& original_encoding = *block_encoding_opt;
+
+	(void)hermiticity_tolerance;
+
+	int gqsp_ancilla = 0;
+	int herm_ancilla = 1;
+
+	spdlog::info("Building GQSVT circuit via Hermitianisation");
+	return Circuit::build_gqsvt_circuit(gqsp_ancilla, herm_ancilla,
+	                                    original_encoding, control_gates);
+}
+
+std::optional<Circuit> create_qsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<double> const& phases,
+		double lambda,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory) {
+	auto block_encoding_opt = block_encoding_factory
+	                              ? block_encoding_factory(matrix)
+	                              : block_encoding::create_block_encoding(matrix);
+	if (!block_encoding_opt) {
+		spdlog::error("Failed to create block encoding of the input matrix");
+		return std::nullopt;
+	}
+	auto const& original_encoding = *block_encoding_opt;
+
+	spdlog::info("Building standard QSVT circuit on canonical block encoding");
+	return Circuit::build_qsvt_circuit(original_encoding, phases, lambda);
+}
+
+std::optional<Circuit> create_qsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory) {
+	auto block_encoding_opt = block_encoding_factory
+	                              ? block_encoding_factory(matrix)
+	                              : block_encoding::create_block_encoding(matrix);
+	if (!block_encoding_opt) {
+		spdlog::error("Failed to create block encoding of the input matrix");
+		return std::nullopt;
+	}
+	auto const& original_encoding = *block_encoding_opt;
+
+	spdlog::info("Building qubitized standard-QSVT circuit on canonical block encoding");
+	return Circuit::build_qubitized_qsp_circuit(0, original_encoding, angles, lambda);
 }
 
 }  // namespace qsvt_tools::circuit

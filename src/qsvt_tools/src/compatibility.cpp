@@ -4,21 +4,102 @@
 #include "compatibility.hpp"
 #include "qsvt.hpp"
 
-#include <cmath>
+#include <complex>
 #include <numbers>
-#include <utility>
 #include <vector>
 
 namespace qsvt_tools {
 
+namespace {
+
+auto wx_to_runtime_qsp_phases(std::vector<double> const& wx_phases)
+		-> std::vector<double> {
+	std::vector<double> shifted = wx_phases;
+	if (shifted.empty()) {
+		return shifted;
+	}
+
+	shifted.front() -= std::numbers::pi / 4.0;
+	if (shifted.size() == 1U) {
+		shifted.front() -= std::numbers::pi / 4.0;
+		return shifted;
+	}
+
+	for (std::size_t idx = 1; idx + 1 < shifted.size(); ++idx) {
+		shifted[idx] -= std::numbers::pi / 2.0;
+	}
+	shifted.back() -= std::numbers::pi / 4.0;
+	return shifted;
+}
+
+auto wx_to_runtime_conjugate_phases(std::vector<double> const& wx_phases)
+		-> std::vector<double> {
+	std::vector<double> shifted = wx_phases;
+	if (shifted.empty()) {
+		return shifted;
+	}
+
+	if (shifted.size() == 1U) {
+		shifted.front() = std::numbers::pi - shifted.front();
+		return shifted;
+	}
+
+	shifted.front() = std::numbers::pi / 2.0 - shifted.front();
+	for (std::size_t idx = 1; idx + 1 < shifted.size(); ++idx) {
+		shifted[idx] = std::numbers::pi - shifted[idx];
+	}
+	shifted.back() = std::numbers::pi / 2.0 - shifted.back();
+	return shifted;
+}
+
+void append_circuit(circuit::Circuit& dst, circuit::Circuit const& src) {
+	auto& dst_ops = dst.operations();
+	auto const& src_ops = src.operations();
+	dst_ops.insert(dst_ops.end(), src_ops.begin(), src_ops.end());
+}
+
+auto standard_qsvt_readout_phase(std::size_t phase_count) -> Eigen::Matrix2cd {
+	using complex_t = std::complex<double>;
+	double const degree =
+			static_cast<double>(phase_count > 0U ? phase_count - 1U : 0U);
+	double const angle = (degree - 1.0) * std::numbers::pi / 2.0;
+	complex_t const plus = std::exp(complex_t{0.0, angle});
+	complex_t const minus = std::conj(plus);
+	return (Eigen::Matrix2cd{} << plus, 0.0, 0.0, minus).finished();
+}
+
+auto build_standard_polynomial_qsvt_circuit(
+		circuit::Circuit const& positive_branch,
+		circuit::Circuit const& conjugate_branch,
+		std::size_t phase_count) -> circuit::Circuit {
+	circuit::Circuit real_part;
+	real_part.add_hadamard(0);
+	real_part.add_pauli_x(0);
+	append_circuit(real_part, positive_branch.make_controlled());
+	real_part.add_pauli_x(0);
+	append_circuit(real_part, conjugate_branch.make_controlled());
+	// Remark 11 of arXiv:2302.14324 combines U_Φ and U_{-Φ} to expose the real
+	// target polynomial. The shared NLFT/QSP export follows the Wx convention, so
+	// we retain the fixed degree-dependent readout phase needed to compensate the
+	// runtime reflection convention.
+	real_part.add_unitary({0}, standard_qsvt_readout_phase(phase_count));
+	real_part.add_hadamard(0);
+	return real_part;
+}
+
+}  // namespace
+
 std::vector<std::pair<double, double>> qsvt_to_gqsvt_angles(
 		std::vector<double> const& qsvt_phases) {
 	std::vector<std::pair<double, double>> gqsvt_angles;
-	gqsvt_angles.reserve(qsvt_phases.size());
+	auto const runtime_phases = wx_to_runtime_qsp_phases(qsvt_phases);
+	gqsvt_angles.reserve(runtime_phases.size());
 
-	for (auto phase : qsvt_phases) {
-		// QSPPACK-style QSVT provides a Z-phase list. Our GQSVT R gate expects
-		// (theta_x, phi_z), so we fix theta_x = pi/2 and map phi_z <- phase.
+	for (auto phase : runtime_phases) {
+		// The shared NLFT/QSP export uses the paper's Wx convention, while the
+		// runtime qubitized/GQSVT signal operator is the real reflection-style
+		// convention. Shift the phases into the runtime convention, then embed
+		// them as fixed-theta generalized rotations.
 		gqsvt_angles.emplace_back(std::numbers::pi / 2.0, phase);
 	}
 
@@ -32,15 +113,62 @@ bool apply_qsvt(Qureg& qureg,
                 GQSVTPostselection postselection,
                 std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 			                Eigen::MatrixXcd const&)> block_encoding_factory) {
-	// Convert QSVT phases to GQSVT angle pairs
-	auto gqsvt_angles = qsvt_to_gqsvt_angles(qsvt_phases);
+	return apply_qsvt_checked(qureg, matrix, qsvt_phases, lambda, postselection,
+	                          std::move(block_encoding_factory)) ==
+	       QSVTApplyStatus::Success;
+}
 
-	// Use our existing GQSVT implementation
-	return apply_gqsvt(qureg, matrix, gqsvt_angles, lambda,
-	                   postselection,
-	                   true,
-	                   1e-12,
-	                   std::move(block_encoding_factory));
+bool apply_qsvt(Qureg& qureg,
+                Eigen::MatrixXcd const& matrix,
+                std::vector<std::pair<double, double>> const& angles,
+                double lambda,
+                GQSVTPostselection postselection,
+                std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+			                Eigen::MatrixXcd const&)> block_encoding_factory) {
+	return apply_qsvt_checked(qureg, matrix, angles, lambda, postselection,
+	                          std::move(block_encoding_factory)) ==
+	       QSVTApplyStatus::Success;
+}
+
+QSVTApplyStatus apply_qsvt_checked(
+		Qureg& qureg,
+		Eigen::MatrixXcd const& matrix,
+		std::vector<double> const& qsvt_phases,
+		double lambda,
+		GQSVTPostselection postselection,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory) {
+	if (postselection != GQSVTPostselection::None) {
+		return QSVTApplyStatus::UnsupportedPostselection;
+	}
+	auto circuit_opt =
+			create_qsvt_circuit(matrix, qsvt_phases, lambda, 1e-12,
+			                    std::move(block_encoding_factory));
+	if (!circuit_opt) {
+		return QSVTApplyStatus::CircuitBuildFailed;
+	}
+	circuit_opt->apply(qureg);
+	return QSVTApplyStatus::Success;
+}
+
+QSVTApplyStatus apply_qsvt_checked(
+		Qureg& qureg,
+		Eigen::MatrixXcd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda,
+		GQSVTPostselection postselection,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory) {
+	auto circuit_opt = circuit::create_qsvt_circuit(matrix, angles, lambda,
+	                                                std::move(block_encoding_factory));
+	if (!circuit_opt) {
+		return QSVTApplyStatus::CircuitBuildFailed;
+	}
+	if (postselection != GQSVTPostselection::None) {
+		return QSVTApplyStatus::UnsupportedPostselection;
+	}
+	circuit_opt->apply(qureg);
+	return QSVTApplyStatus::Success;
 }
 
 std::optional<circuit::Circuit> create_qsvt_circuit(
@@ -48,15 +176,40 @@ std::optional<circuit::Circuit> create_qsvt_circuit(
 		std::vector<double> const& qsvt_phases,
 		double lambda,
 		double hermiticity_tolerance,
+	std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory) {
+	(void)hermiticity_tolerance;
+	auto positive_factory = block_encoding_factory;
+	auto conjugate_factory = block_encoding_factory;
+	auto positive_branch =
+			circuit::create_qsvt_circuit(matrix, qsvt_phases, lambda,
+			                             std::move(positive_factory));
+	if (!positive_branch) {
+		return std::nullopt;
+	}
+	auto conjugate_branch =
+			circuit::create_qsvt_circuit(matrix,
+			                             wx_to_runtime_conjugate_phases(qsvt_phases),
+			                             -lambda,
+			                             std::move(conjugate_factory));
+	if (!conjugate_branch) {
+		return std::nullopt;
+	}
+	return build_standard_polynomial_qsvt_circuit(*positive_branch,
+	                                              *conjugate_branch,
+	                                              qsvt_phases.size());
+}
+
+std::optional<circuit::Circuit> create_qsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda,
+		double hermiticity_tolerance,
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory) {
-	// Convert QSVT phases to GQSVT angle pairs
-	auto gqsvt_angles = qsvt_to_gqsvt_angles(qsvt_phases);
-
-	// Use our existing GQSVT circuit creation function
-	return create_gqsvt_circuit(matrix, gqsvt_angles, lambda,
-	                            hermiticity_tolerance,
-	                            std::move(block_encoding_factory));
+	(void)hermiticity_tolerance;
+	return circuit::create_qsvt_circuit(matrix, angles, lambda,
+	                                    std::move(block_encoding_factory));
 }
 
 }  // namespace qsvt_tools

@@ -1,8 +1,10 @@
 #include "cli_driver.hpp"
+#include "default_qsp_polynomials.hpp"
 
 #include <cmath>
 #include <complex>
 #include <cstdlib>
+#include <numbers>
 #include <type_traits>
 
 #include <Eigen/Sparse>
@@ -149,6 +151,30 @@ auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,
 			fmt::format("Unsupported polynomial basis {}", basis_name(poly.basis)));
 }
 
+auto make_default_inverse_chebyshev_polynomial() -> PolyChebyshev {
+	auto const coeffs_vec =
+			utils::reader::json::defaults::inverse_2507_15537_scaled_chebyshev_coefficients();
+	Eigen::Map<const Eigen::VectorXd> real_coeffs(
+			coeffs_vec.data(), static_cast<Eigen::Index>(coeffs_vec.size()));
+	return PolyChebyshev{real_coeffs.cast<ComplexScalar>(), 0};
+}
+
+auto make_analytic_target_polynomial(PolyVariant const& poly)
+		-> std::expected<PolyMonomial, std::string> {
+	return std::visit(
+			[](auto const& variant_poly) -> std::expected<PolyMonomial, std::string> {
+				auto cheb_res =
+						variant_poly.template convert_to<qsp_poly::Basis::Chebyshev>();
+				if (!cheb_res) {
+					return std::unexpected(
+							"Failed to convert target polynomial to Chebyshev basis");
+				}
+				auto const cheb = cheb_res.value().trimmed();
+				return PolyMonomial{cheb.coeffs_dense(), 0};
+			},
+			poly);
+}
+
 auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 		-> std::optional<NonContractiveDiagnostic> {
 	return std::visit(
@@ -210,22 +236,23 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 	return "unknown error";
 }
 
-auto make_gqsvt_angles(std::span<const double> theta_x,
-                       std::span<const double> psi_z)
-		-> std::vector<std::pair<double, double>> {
-	std::vector<std::pair<double, double>> angles;
-	angles.reserve(theta_x.size());
+auto make_gqsvt_control_gates(std::span<const double> theta_x,
+                              std::span<const double> psi_z,
+                              double lambda) -> std::vector<Eigen::Matrix2cd> {
+	std::vector<Eigen::Matrix2cd> controls;
+	controls.reserve(theta_x.size());
 	for (std::size_t i = 0; i < theta_x.size(); ++i) {
-		angles.emplace_back(theta_x[i], psi_z[i]);
+		double const gate_lambda = (i == 0U) ? lambda : 0.0;
+		std::complex<double> const imag{0.0, 1.0};
+		double const c = std::cos(theta_x[i]);
+		double const s = std::sin(theta_x[i]);
+		controls.push_back(
+				(Eigen::Matrix2cd{} << std::exp(imag * (psi_z[i] + gate_lambda)) * c,
+				 std::exp(imag * psi_z[i]) * s,
+				 std::exp(imag * gate_lambda) * s, -c)
+						.finished());
 	}
-	return angles;
-}
-
-auto solver_phases_to_gqsvt_angles(qsp_solvers::QSPPhases<double> const& phases)
-		-> std::vector<std::pair<double, double>> {
-	// qsp_tools NLFT convention: theta = Z phases, psi = X-rotation angles.
-	// qsvt_tools expects (theta_x, phi_z), so map (psi, theta).
-	return make_gqsvt_angles(phases.psi, phases.theta);
+	return controls;
 }
 
 auto matrix_to_dense(utils::reader::MatrixFormat const& variant)

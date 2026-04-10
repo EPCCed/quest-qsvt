@@ -43,13 +43,12 @@ namespace {
 using json_poly = utils::reader::json::Polynomial;
 namespace driver_common = qsvt::cli_driver;
 
-struct AnglePayload {
-	std::vector<std::pair<double, double>> angles;
-	double lambda = 0.0;
+struct ControlPayload {
+	std::vector<Eigen::Matrix2cd> control_gates;
 };
 
-auto gqsp_payload_to_angles(utils::reader::json::GQSPPhaseAngles const& input)
-		-> std::expected<AnglePayload, std::string> {
+auto gqsp_payload_to_controls(utils::reader::json::GQSPPhaseAngles const& input)
+		-> std::expected<ControlPayload, std::string> {
 	bool const using_legacy_phi = input.theta.empty();
 	auto const& theta_x = using_legacy_phi ? input.phi : input.theta;
 	auto const& psi_z = input.psi;
@@ -58,9 +57,9 @@ auto gqsp_payload_to_angles(utils::reader::json::GQSPPhaseAngles const& input)
 				"gqsp theta/phi and psi arrays must be equal and non-empty");
 	}
 
-	return AnglePayload{
-			.angles = driver_common::make_gqsvt_angles(theta_x, psi_z),
-			.lambda = input.lambda,
+	return ControlPayload{
+			.control_gates =
+					driver_common::make_gqsvt_control_gates(theta_x, psi_z, input.lambda),
 	};
 }
 
@@ -81,24 +80,35 @@ auto to_library_postselection(PostselectionMode mode)
 
 auto solve_polynomial_payload(json_poly const& poly,
                               bool allow_precomputed_fallback)
-		-> std::expected<AnglePayload, std::string> {
+		-> std::expected<ControlPayload, std::string> {
 	bool const is_default_inverse =
 			utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(poly);
-	auto poly_variant_expected = driver_common::make_polynomial_variant(poly);
-	if (!poly_variant_expected) {
-		return std::unexpected(poly_variant_expected.error());
+	auto poly_variant = [&]() -> std::expected<driver_common::PolyVariant, std::string> {
+		if (is_default_inverse) {
+			return driver_common::PolyVariant{
+					driver_common::make_default_inverse_chebyshev_polynomial()};
+		}
+		return driver_common::make_polynomial_variant(poly);
+	}();
+	if (!poly_variant) {
+		return std::unexpected(poly_variant.error());
 	}
-	auto poly_variant = poly_variant_expected.value();
 
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
-	auto phases_expected = std::visit(
-			[&solver](auto const& poly_val) { return solver.find_phases(poly_val); },
-			poly_variant);
-	if (!phases_expected) {
-		auto const err = phases_expected.error();
+	std::expected<driver_common::qsp_solvers::GQSPControlSequence<double>,
+	              driver_common::qsp_solvers::QSPError>
+			controls_expected = std::unexpected(
+					driver_common::qsp_solvers::QSPError::UnknownError);
+	controls_expected = std::visit(
+			[&solver](auto const& poly_val) {
+				return solver.find_gqsp_control_gates(poly_val);
+			},
+			*poly_variant);
+	if (!controls_expected) {
+		auto const err = controls_expected.error();
 		if (err == driver_common::qsp_solvers::QSPError::
 				          InvalidPolynomialNonContractive) {
-			if (auto diag = driver_common::estimate_unit_circle_sup_norm(poly_variant);
+			if (auto diag = driver_common::estimate_unit_circle_sup_norm(*poly_variant);
 			    diag) {
 				spdlog::error(
 						"Estimated unit-circle sup norm ||B||_inf = {:.12g} "
@@ -115,7 +125,7 @@ auto solve_polynomial_payload(json_poly const& poly,
 			spdlog::warn(
 					"Using precomputed GQSP phase fallback for default polynomial "
 					"(kappa=2, degree=15) because phase solving failed.");
-			return gqsp_payload_to_angles(
+			return gqsp_payload_to_controls(
 					utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp());
 		}
 
@@ -129,35 +139,29 @@ auto solve_polynomial_payload(json_poly const& poly,
 		}
 		return std::unexpected(std::move(msg));
 	}
-	auto const& phases = phases_expected.value();
-	if (phases.theta.size() != phases.psi.size()) {
-		return std::unexpected("Computed phases have mismatched theta/psi lengths");
+	auto const& controls = controls_expected.value();
+	if (controls.gates.empty()) {
+		return std::unexpected("Computed generalized control sequence is empty");
 	}
-	return AnglePayload{
-			.angles = driver_common::solver_phases_to_gqsvt_angles(phases),
-			.lambda = phases.lambda,
+	return ControlPayload{
+			.control_gates = controls.gates,
 	};
 }
 
 auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload,
                        bool allow_precomputed_fallback)
-		-> std::expected<AnglePayload, std::string> {
+		-> std::expected<ControlPayload, std::string> {
 	using qsp_phase = utils::reader::json::QSPPhaseAngles;
 	using gqsp_phase = utils::reader::json::GQSPPhaseAngles;
 	using poly = utils::reader::json::Polynomial;
 
 	return std::visit(
 			[allow_precomputed_fallback](auto const& input)
-					-> std::expected<AnglePayload, std::string> {
+					-> std::expected<ControlPayload, std::string> {
 				using T = std::decay_t<decltype(input)>;
 				if constexpr (std::is_same_v<T, qsp_phase>) {
-					if (input.angles.empty()) {
-						return std::unexpected("qsp angle list is empty");
-					}
-					return AnglePayload{
-							.angles = qsvt_tools::qsvt_to_gqsvt_angles(input.angles),
-							.lambda = 0.0,
-					};
+					return std::unexpected(
+							"classic QSP angle JSON is not accepted by the hadamard generalized-QSVT path; supply GQSP angles or a polynomial");
 				}
 				if constexpr (std::is_same_v<T, gqsp_phase>) {
 					bool const using_legacy_phi = input.theta.empty();
@@ -168,7 +172,7 @@ auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload,
 								"gqsp theta/phi and psi arrays must be equal and non-empty");
 					}
 
-					return gqsp_payload_to_angles(input);
+					return gqsp_payload_to_controls(input);
 				}
 				if constexpr (std::is_same_v<T, poly>) {
 					return solve_polynomial_payload(input, allow_precomputed_fallback);
@@ -180,7 +184,7 @@ auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload,
 
 auto parse_qsp_payload(std::filesystem::path const& path,
                        bool allow_precomputed_fallback)
-		-> std::expected<AnglePayload, std::string> {
+		-> std::expected<ControlPayload, std::string> {
 	auto payload = utils::reader::json::read_json_input(path);
 	if (!payload) {
 		return std::unexpected(fmt::format("failed to parse '{}': {}", path.string(),
@@ -190,7 +194,7 @@ auto parse_qsp_payload(std::filesystem::path const& path,
 }
 
 auto parse_default_qsp_payload(bool allow_precomputed_fallback)
-		-> std::expected<AnglePayload, std::string> {
+		-> std::expected<ControlPayload, std::string> {
 	auto const poly =
 			utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15();
 	return solve_polynomial_payload(poly, allow_precomputed_fallback);
@@ -375,10 +379,9 @@ auto run(CliConfig const& config) -> int {
 					utils::reader::json::defaults::inverse_2507_15537_degree,
 					utils::reader::json::defaults::inverse_2507_15537_safety_scale);
 		}
-		inputs.gqsvt_angles = parsed->angles;
-		inputs.lambda = parsed->lambda;
-		inputs.postselection = to_library_postselection(config.postselection);
-	}
+			inputs.gqsvt_controls = parsed->control_gates;
+			inputs.postselection = to_library_postselection(config.postselection);
+		}
 
 	auto result = qsvt_tools::hadamard::run_overlap_test(inputs, options);
 	if (!result) {

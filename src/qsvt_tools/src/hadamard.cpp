@@ -352,7 +352,8 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	if (!inputs.matrix.has_value()) {
 		return std::unexpected(HadamardError::MatrixRequired);
 	}
-	if (!inputs.gqsvt_angles.has_value() || inputs.gqsvt_angles->empty()) {
+	if ((!inputs.gqsvt_angles.has_value() || inputs.gqsvt_angles->empty()) &&
+	    (!inputs.gqsvt_controls.has_value() || inputs.gqsvt_controls->empty())) {
 		return std::unexpected(HadamardError::AnglesRequired);
 	}
 	if (std::abs(options.explicit_scale_c) <= kProbTol) {
@@ -394,8 +395,14 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 		return std::unexpected(loader_phi.error());
 	}
 
-	auto qsvt_circuit = qsvt_tools::create_gqsvt_circuit(
-			*inputs.matrix, *inputs.gqsvt_angles, inputs.lambda);
+	std::optional<qsvt_tools::circuit::Circuit> qsvt_circuit;
+	if (inputs.gqsvt_controls && !inputs.gqsvt_controls->empty()) {
+		qsvt_circuit =
+				qsvt_tools::create_gqsvt_circuit(*inputs.matrix, *inputs.gqsvt_controls);
+	} else {
+		qsvt_circuit = qsvt_tools::create_gqsvt_circuit(
+				*inputs.matrix, *inputs.gqsvt_angles, inputs.lambda);
+	}
 	if (!qsvt_circuit) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}

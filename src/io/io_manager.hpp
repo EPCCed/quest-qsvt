@@ -10,6 +10,7 @@
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
 #include "state_vector_io.hpp"
+#include "block_encoding_io.hpp"
 
 namespace  io {
 

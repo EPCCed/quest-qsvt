@@ -83,7 +83,6 @@ class Circuit {
 			std::vector<int> const& control_states,
 			std::vector<int> const& target_qubits,
 			Eigen::MatrixXcd const& isometry);
-	// TODO: Add plain qsvt
 
 	/**
 	 * @brief Append a multi-state controlled unitary (optionally adjoint).
@@ -103,6 +102,13 @@ class Circuit {
 			std::vector<int> const& target_qubits,
 			Eigen::MatrixXcd const& unitary,
 			bool conjugate_transpose = false);
+
+	/**
+	 * @brief Append an unconstrained multi-qubit unitary.
+	 */
+	void add_unitary(std::vector<int> const& target_qubits,
+	                 Eigen::MatrixXcd const& unitary,
+	                 bool conjugate_transpose = false);
 
 	/**
 	 * @brief Construct a GQSVT circuit from a block-encoding via
@@ -129,6 +135,60 @@ class Circuit {
 			double lambda = 0.0) -> std::optional<Circuit>;
 
 	/**
+	 * @brief Construct a GQSVT circuit from explicit signal-qubit controls.
+	 *
+	 * This lower-level overload is used when the paper-level synthesis produces
+	 * exact single-qubit control matrices directly, rather than a reduced
+	 * `(theta, phi, lambda)` parameterization.
+	 */
+	static auto build_gqsvt_circuit(
+			int gqsp_ancilla,
+			int herm_ancilla,
+			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+			std::vector<Eigen::Matrix2cd> const& control_gates)
+			-> std::optional<Circuit>;
+
+	/**
+	 * @brief Construct a one-ancilla qubitized QSP/QSVT circuit.
+	 *
+	 * This is the native standard-QSVT path on the canonical block encoding of
+	 * a general matrix: the matrix is block encoded once, qubitized with a
+	 * single left-projector reflection, and driven by an ancilla carrying the
+	 * GQSP/QSP control sequence.
+	 */
+	static auto build_qubitized_qsp_circuit(
+			int qsp_ancilla,
+			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+			std::vector<std::pair<double, double>> const& angles,
+			double lambda = 0.0) -> std::optional<Circuit>;
+
+	/**
+	 * @brief Construct a one-ancilla qubitized QSP/QSVT circuit from explicit
+	 * control gates.
+	 *
+	 * This matches the paper-level control-unitary formulation directly and is
+	 * used by the classic standard-QSVT path to avoid routing through the
+	 * generalized `R(θ, φ, λ)` parameterization.
+	 */
+	static auto build_qubitized_qsp_circuit(
+			int qsp_ancilla,
+			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+			std::vector<Eigen::Matrix2cd> const& control_gates)
+			-> std::optional<Circuit>;
+
+	/**
+	 * @brief Construct a standard-QSVT circuit from the canonical block encoding.
+	 *
+	 * Implements the phased alternating sequence on the canonical block
+	 * encoding itself, alternating left/right projector phases with U/U† as in
+	 * Definition 7 of arXiv:2302.14324.
+	 */
+	static auto build_qsvt_circuit(
+			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+			std::vector<double> const& phases,
+			double lambda = 0.0) -> std::optional<Circuit>;
+
+	/**
 	 * @brief Apply all recorded operations to a QuEST quantum register.
 	 *
 	 * @param qureg Mutable QuEST register to transform in place.
@@ -148,6 +208,10 @@ class Circuit {
 	[[nodiscard]] auto make_controlled() const -> Circuit;
 
 	[[nodiscard]] std::vector<gates::QuantumGate>& operations() {
+		return operations_;
+	}
+
+	[[nodiscard]] std::vector<gates::QuantumGate> const& operations() const {
 		return operations_;
 	}
 
@@ -179,6 +243,33 @@ std::optional<Circuit> create_gqsvt_circuit(
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda = 0.0,
 		double hermiticity_tolerance = 1e-12,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+std::optional<Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		double hermiticity_tolerance = 1e-12,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+/**
+ * @brief Convenience factory: build a native standard-QSVT circuit.
+ */
+std::optional<Circuit> create_qsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<double> const& phases,
+		double lambda = 0.0,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+std::optional<Circuit> create_qsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0,
 		std::function<
 				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 						Eigen::MatrixXcd const&)> block_encoding_factory = {});

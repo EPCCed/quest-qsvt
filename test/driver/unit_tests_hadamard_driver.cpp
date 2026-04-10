@@ -175,7 +175,7 @@ TEST_CASE("hadamard driver matvec mode runs end-to-end",
 	CHECK(text.find("\"mode\":\"matvec\"") != std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse mode accepts qsp payload",
+TEST_CASE("hadamard driver qsvt-inverse mode rejects classic qsp payload",
           "[hadamard-driver][qsvt]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
@@ -203,15 +203,13 @@ TEST_CASE("hadamard driver qsvt-inverse mode accepts qsp payload",
 	cfg.output_json_path = out_json.path;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc == EXIT_SUCCESS);
+	REQUIRE(rc == EXIT_FAILURE);
 
 	auto const text = read_text(out_json.path);
-	REQUIRE_FALSE(text.empty());
-	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
-	CHECK(text.find("\"w_norm\"") != std::string::npos);
+	CHECK(text.empty());
 }
 
-TEST_CASE("hadamard driver qsvt-inverse polynomial payload respects fallback gate",
+TEST_CASE("hadamard driver qsvt-inverse polynomial payload solves without fallback",
           "[hadamard-driver][qsvt][poly][fallback]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
@@ -239,7 +237,7 @@ TEST_CASE("hadamard driver qsvt-inverse polynomial payload respects fallback gat
 	cfg.output_json_path = out_json.path;
 
 	int const rc_without_fallback = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc_without_fallback == EXIT_FAILURE);
+	REQUIRE(rc_without_fallback == EXIT_SUCCESS);
 
 	cfg.allow_precomputed_fallback = true;
 	int const rc_with_fallback = qsvt::hadamard_driver::run(cfg);
@@ -285,7 +283,7 @@ TEST_CASE("hadamard driver qsvt-inverse accepts Laurent payload with negative mi
 	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse built-in default polynomial respects fallback gate",
+TEST_CASE("hadamard driver qsvt-inverse built-in default polynomial solves without fallback",
           "[hadamard-driver][qsvt][default-poly][fallback]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
@@ -307,7 +305,7 @@ TEST_CASE("hadamard driver qsvt-inverse built-in default polynomial respects fal
 	cfg.output_json_path = out_json.path;
 
 	int const rc_without_fallback = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc_without_fallback == EXIT_FAILURE);
+	REQUIRE(rc_without_fallback == EXIT_SUCCESS);
 
 	cfg.allow_precomputed_fallback = true;
 	int const rc_with_fallback = qsvt::hadamard_driver::run(cfg);

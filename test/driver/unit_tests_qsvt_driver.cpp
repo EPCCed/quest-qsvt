@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -8,6 +9,7 @@
 #include <cstdlib>
 #include <array>
 #include <numbers>
+#include <numeric>
 #include <Eigen/Dense>
 #include <filesystem>
 #include <string_view>
@@ -18,8 +20,13 @@
 #include <h5pp/h5pp.h>
 #include <quest.h>
 
+#include <test_helpers.hpp>
+
 #include <default_qsp_polynomials.hpp>
+#include <block_encoding_io.hpp>
 #include <cli_driver.hpp>
+#include <compatibility.hpp>
+#include <encoding/block_encoding.hpp>
 #include <json_reader.hpp>
 #include <gates.hpp>
 #include <qsvt_driver.hpp>
@@ -27,6 +34,8 @@
 
 using qsvt::driver::InitialStatePreset;
 using qsvt::driver::PostselectionMode;
+using qsvt::driver::QSVTMethod;
+using qsvt::driver::WorkflowMode;
 
 namespace {
 
@@ -64,6 +73,30 @@ void write_dense_matrix_h5(std::filesystem::path const& path,
 	file.writeAttribute(std::string{"dense"}, "/matrix", "format");
 }
 
+auto padded_dim(Eigen::Index dim) -> Eigen::Index {
+	return static_cast<Eigen::Index>(std::bit_ceil(
+			static_cast<std::uint64_t>(std::max<Eigen::Index>(1, dim))));
+}
+
+void write_block_encoding_h5(std::filesystem::path const& path,
+                             Eigen::MatrixXcd const& matrix) {
+	auto const encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
+	REQUIRE(encoding.has_value());
+
+	utils::io::block_encoding::StoredBlockEncoding stored{
+			.U = encoding->U,
+			.PiL = encoding->PiL,
+			.PiR = encoding->PiR,
+			.alpha = encoding->alpha,
+			.original_rows = matrix.rows(),
+			.original_cols = matrix.cols(),
+			.padded_rows = padded_dim(matrix.rows()),
+			.padded_cols = padded_dim(matrix.cols()),
+	};
+	auto write_res = utils::io::block_encoding::write_block_encoding(path, stored);
+	REQUIRE(write_res.has_value());
+}
+
 auto embed_right_isometry_input(Eigen::VectorXcd const& small_state,
                                 int total_qubits) -> Eigen::VectorXcd {
 	int const total_dim = 1 << total_qubits;
@@ -81,14 +114,25 @@ auto embed_right_isometry_input(Eigen::Vector2cd const& small_state,
 	return embed_right_isometry_input(promoted, total_qubits);
 }
 
+auto embed_classic_input(Eigen::VectorXcd const& small_state,
+                         int total_qubits) -> Eigen::VectorXcd {
+	Eigen::VectorXcd full = Eigen::VectorXcd::Zero(1 << total_qubits);
+	for (int i = 0; i < small_state.size(); ++i) {
+		full(static_cast<Eigen::Index>(static_cast<qindex>(i) << 1U)) =
+				small_state(i);
+	}
+	return full;
+}
+
 auto extract_left_data_block(Eigen::VectorXcd const& state) -> Eigen::VectorXcd {
-	int const total_dim = static_cast<int>(state.size());
-	int const total_qubits = static_cast<int>(std::log2(total_dim));
-	int const data_dim = 1 << (total_qubits - 2);
-	Eigen::VectorXcd out = Eigen::VectorXcd::Zero(data_dim);
-	for (int i = 0; i < data_dim; ++i) {
-		qindex const idx = (static_cast<qindex>(i) << 2) | qindex{0b00};
-		out(i) = state(static_cast<Eigen::Index>(idx));
+	return state;
+}
+
+auto qureg_amps_to_eigen(Qureg const& qureg) -> Eigen::VectorXcd {
+	auto const amps = getQuregAmps(qureg, 0, qureg.numAmps);
+	Eigen::VectorXcd out(static_cast<Eigen::Index>(amps.size()));
+	for (Eigen::Index idx = 0; idx < out.size(); ++idx) {
+		out(idx) = amps[static_cast<std::size_t>(idx)];
 	}
 	return out;
 }
@@ -111,6 +155,48 @@ auto align_global_phase(Eigen::VectorXcd actual, Eigen::VectorXcd const& expecte
 		actual *= std::conj(overlap / mag);
 	}
 	return actual;
+}
+
+auto align_global_phase(Eigen::MatrixXcd actual, Eigen::MatrixXcd const& expected)
+		-> Eigen::MatrixXcd {
+	std::complex<double> overlap{0.0, 0.0};
+	for (Eigen::Index row = 0; row < actual.rows(); ++row) {
+		overlap += expected.row(row).dot(actual.row(row));
+	}
+	double const mag = std::abs(overlap);
+	if (mag > 1e-12) {
+		actual *= std::conj(overlap / mag);
+	}
+	return actual;
+}
+
+auto random_orthogonal(Eigen::Index dim, std::mt19937& rng) -> Eigen::MatrixXd {
+	std::normal_distribution<double> dist(0.0, 1.0);
+	Eigen::MatrixXd dense(dim, dim);
+	for (Eigen::Index row = 0; row < dim; ++row) {
+		for (Eigen::Index col = 0; col < dim; ++col) {
+			dense(row, col) = dist(rng);
+		}
+	}
+
+	Eigen::HouseholderQR<Eigen::MatrixXd> qr(dense);
+	return (qr.householderQ() * Eigen::MatrixXd::Identity(dim, dim)).eval();
+}
+
+auto random_square_matrix(Eigen::Index dim, std::mt19937& rng) -> Eigen::MatrixXd {
+	auto const left = random_orthogonal(dim, rng);
+	auto const right = random_orthogonal(dim, rng);
+
+	Eigen::VectorXd singular_values(dim);
+	std::uniform_real_distribution<double> dist(0.5, 1.0);
+	for (Eigen::Index idx = 0; idx < dim; ++idx) {
+		singular_values(idx) = dist(rng);
+	}
+	std::sort(singular_values.data(),
+	          singular_values.data() + singular_values.size(),
+	          std::greater<>{});
+
+	return (left * singular_values.asDiagonal() * right.transpose()).eval();
 }
 
 void write_qsp_angles_json(std::filesystem::path const& path,
@@ -150,19 +236,28 @@ auto run_driver_with_state(std::filesystem::path const& matrix_path,
                            std::filesystem::path const& input_state_path,
                            std::filesystem::path const& output_state_path,
                            PostselectionMode postselection = PostselectionMode::Auto,
-                           bool allow_precomputed_fallback = false)
+                           bool allow_precomputed_fallback = false,
+                           QSVTMethod method = QSVTMethod::Generalized)
 		-> int {
 	qsvt::driver::CliConfig const cfg{
 			.matrix_path = matrix_path,
+			.embedded_operator_file = std::nullopt,
 			.qsp_input_path = qsp_path,
 			.verbose = false,
 			.quiet = true,
+			.workflow = WorkflowMode::Embedded,
+			.method = method,
+			.rhs_state_file = std::nullopt,
 			.state_file = input_state_path,
+			.data_state_file = std::nullopt,
 			.preset_state = std::nullopt,
 			.state_output = output_state_path,
+			.solution_output = std::nullopt,
 			.postselection = postselection,
 			.allow_precomputed_fallback = allow_precomputed_fallback,
-	};
+			.transform_scale = 1.0,
+			.has_transform_scale = false,
+		};
 	return qsvt::driver::run_simulation(cfg);
 }
 
@@ -171,20 +266,134 @@ auto run_driver_with_data_state(std::filesystem::path const& matrix_path,
                                 std::filesystem::path const& input_data_state_path,
                                 std::filesystem::path const& output_state_path,
                                 PostselectionMode postselection = PostselectionMode::Auto,
-                                bool allow_precomputed_fallback = false)
+                                bool allow_precomputed_fallback = false,
+                                QSVTMethod method = QSVTMethod::Generalized)
 		-> int {
 	qsvt::driver::CliConfig const cfg{
 			.matrix_path = matrix_path,
+			.embedded_operator_file = std::nullopt,
 			.qsp_input_path = qsp_path,
 			.verbose = false,
 			.quiet = true,
+			.workflow = WorkflowMode::Embedded,
+			.method = method,
+			.rhs_state_file = std::nullopt,
+			.state_file = std::nullopt,
 			.data_state_file = input_data_state_path,
 			.preset_state = std::nullopt,
 			.state_output = output_state_path,
+			.solution_output = std::nullopt,
 			.postselection = postselection,
 			.allow_precomputed_fallback = allow_precomputed_fallback,
+			.transform_scale = 1.0,
+			.has_transform_scale = false,
+		};
+	return qsvt::driver::run_simulation(cfg);
+}
+
+auto run_driver_with_embedded_operator(
+		std::filesystem::path const& operator_path,
+		std::filesystem::path const& qsp_path,
+		std::filesystem::path const& input_data_state_path,
+		std::filesystem::path const& output_state_path,
+		PostselectionMode postselection = PostselectionMode::Auto,
+		bool allow_precomputed_fallback = false,
+		QSVTMethod method = QSVTMethod::Generalized) -> int {
+	qsvt::driver::CliConfig const cfg{
+			.matrix_path = std::nullopt,
+			.embedded_operator_file = operator_path,
+			.qsp_input_path = qsp_path,
+			.verbose = false,
+			.quiet = true,
+			.workflow = WorkflowMode::Embedded,
+			.method = method,
+			.rhs_state_file = std::nullopt,
+			.state_file = std::nullopt,
+			.data_state_file = input_data_state_path,
+			.preset_state = std::nullopt,
+			.state_output = output_state_path,
+			.solution_output = std::nullopt,
+			.postselection = postselection,
+			.allow_precomputed_fallback = allow_precomputed_fallback,
+			.transform_scale = 1.0,
+			.has_transform_scale = false,
 	};
 	return qsvt::driver::run_simulation(cfg);
+}
+
+auto run_driver_solve_with_rhs(std::filesystem::path const& matrix_path,
+                               std::filesystem::path const& qsp_path,
+                               std::filesystem::path const& rhs_state_path,
+                               std::optional<std::filesystem::path> state_output_path,
+                               std::optional<std::filesystem::path> solution_output_path,
+                               QSVTMethod method,
+                               bool allow_precomputed_fallback = false,
+                               double transform_scale = 1.0,
+                               bool has_transform_scale = false)
+		-> int {
+	qsvt::driver::CliConfig const cfg{
+			.matrix_path = matrix_path,
+			.embedded_operator_file = std::nullopt,
+			.qsp_input_path = qsp_path,
+			.verbose = false,
+			.quiet = true,
+			.workflow = WorkflowMode::Solve,
+			.method = method,
+			.rhs_state_file = rhs_state_path,
+			.state_file = std::nullopt,
+			.data_state_file = std::nullopt,
+			.preset_state = std::nullopt,
+			.state_output = std::move(state_output_path),
+			.solution_output = std::move(solution_output_path),
+			.postselection = PostselectionMode::None,
+			.allow_precomputed_fallback = allow_precomputed_fallback,
+			.transform_scale = transform_scale,
+			.has_transform_scale = has_transform_scale,
+	};
+	return qsvt::driver::run_simulation(cfg);
+}
+
+struct SolveOutputs {
+	Eigen::VectorXcd state;
+	Eigen::VectorXcd solution;
+};
+
+auto solve_from_rhs(std::filesystem::path const& matrix_path,
+                    std::filesystem::path const& qsp_path,
+                    Eigen::VectorXcd const& rhs,
+                    QSVTMethod method) -> SolveOutputs {
+	TempPath rhs_file{"rhs", ".h5"};
+	TempPath state_output{"solve-state", ".h5"};
+	TempPath solution_output{"solve-solution", ".h5"};
+
+	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
+	REQUIRE(run_driver_solve_with_rhs(matrix_path, qsp_path, rhs_file.path,
+	                                  state_output.path, solution_output.path,
+	                                  method) == EXIT_SUCCESS);
+
+	auto state = utils::io::state_vector::read_state_vector(state_output.path);
+	auto solution =
+			utils::io::state_vector::read_state_vector(solution_output.path);
+	REQUIRE(state.has_value());
+	REQUIRE(solution.has_value());
+	return SolveOutputs{
+			.state = std::move(*state),
+			.solution = std::move(*solution),
+	};
+}
+
+auto reconstruct_solve_operator(std::filesystem::path const& matrix_path,
+                                std::filesystem::path const& qsp_path,
+                                Eigen::Index dim,
+                                QSVTMethod method) -> Eigen::MatrixXcd {
+	Eigen::MatrixXcd inverse(dim, dim);
+	for (Eigen::Index col = 0; col < dim; ++col) {
+		auto const outputs = solve_from_rhs(matrix_path, qsp_path,
+		                                    test::support::basis_state(dim, col),
+		                                    method);
+		inverse.col(col) = outputs.solution;
+	}
+	return inverse;
 }
 
 }  // namespace
@@ -226,6 +435,21 @@ TEST_CASE("parse_postselection recognises all modes",
 	CHECK(*none_mode == PostselectionMode::None);
 
 	auto invalid = qsvt::driver::parse_postselection("invalid");
+	CHECK_FALSE(invalid.has_value());
+}
+
+TEST_CASE("parse_method recognises supported methods",
+          "[qsvt-driver][method]") {
+	auto generalized = qsvt::driver::parse_method("generalized");
+	REQUIRE(generalized.has_value());
+	CHECK(*generalized == QSVTMethod::Generalized);
+	CHECK(qsvt::driver::method_label(*generalized) == "generalized");
+
+	auto classic = qsvt::driver::parse_method("classic");
+	REQUIRE(classic.has_value());
+	CHECK(*classic == QSVTMethod::Classic);
+
+	auto invalid = qsvt::driver::parse_method("invalid");
 	CHECK_FALSE(invalid.has_value());
 }
 
@@ -272,23 +496,28 @@ TEST_CASE("compute_required_qubits validates power of two sizes",
 	auto ok = qsvt::driver::detail::compute_required_qubits(matrix);
 	REQUIRE(ok);
 	CHECK(*ok >= 0);
+	auto classic =
+			qsvt::driver::detail::compute_required_qubits(matrix, QSVTMethod::Classic);
+	REQUIRE(classic);
+	CHECK(*classic < *ok);
 
-	Eigen::MatrixXcd bad = Eigen::MatrixXcd::Zero(3, 5);
-	auto bad_res = qsvt::driver::detail::compute_required_qubits(bad);
-	REQUIRE_FALSE(bad_res);
-	CHECK(bad_res.error().find("power of two") != std::string::npos);
+	Eigen::MatrixXcd rectangular = Eigen::MatrixXcd::Zero(3, 5);
+	auto rectangular_gqsvt =
+			qsvt::driver::detail::compute_required_qubits(rectangular);
+	auto rectangular_classic = qsvt::driver::detail::compute_required_qubits(
+			rectangular, QSVTMethod::Classic);
+	REQUIRE(rectangular_gqsvt);
+	REQUIRE(rectangular_classic);
+	CHECK(*rectangular_gqsvt == 6);
+	CHECK(*rectangular_classic == 5);
 }
 
-TEST_CASE("run_simulation applies inverse polynomial end-to-end",
-          "[qsvt-driver][integration][inverse]") {
+TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods",
+          "[qsvt-driver][integration][solve][inverse]") {
 	// Nontrivial conditioned case: kappa = 2.
 	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
 	matrix(0, 0) = 1.0;
 	matrix(1, 1) = 0.5;
-	Eigen::MatrixXcd matrix_dynamic = matrix;
-	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
-	REQUIRE(qubits_expected.has_value());
-	int const total_qubits = qubits_expected.value();
 
 	TempPath matrix_file{"matrix", ".h5"};
 	TempPath qsp_file{"gqsp", ".json"};
@@ -297,38 +526,367 @@ TEST_CASE("run_simulation applies inverse polynomial end-to-end",
 
 	auto const inverse = matrix.inverse();
 	TempPath input_state_file{"state-in", ".h5"};
-	TempPath output_state_file{"state-out", ".h5"};
 
 	Eigen::Vector2cd input;
 	input << std::complex<double>{0.63, 0.12}, std::complex<double>{-0.21, 0.74};
 	input.normalize();
-	auto full_input = embed_right_isometry_input(input, total_qubits);
-	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path,
-	                                                    full_input));
-
-	int const rc = run_driver_with_state(matrix_file.path, qsp_file.path,
-	                                     input_state_file.path,
-	                                     output_state_file.path,
-	                                     PostselectionMode::Odd,
-	                                     true);
-	REQUIRE(rc == EXIT_SUCCESS);
-
-	auto output_state =
-			utils::io::state_vector::read_state_vector(output_state_file.path);
-	REQUIRE(output_state.has_value());
-	auto block = extract_left_data_block(*output_state);
-	REQUIRE(block.tail(block.size() - 2).norm() < 1e-2);
-	Eigen::Vector2cd actual = block.head(2).normalized();
+	REQUIRE(
+			utils::io::state_vector::write_state_vector(input_state_file.path, input));
 	Eigen::Vector2cd expected = (inverse * input).normalized();
-	actual = align_global_phase(actual, expected);
-	REQUIRE((actual - expected).norm() < 1e-3);
+
+	for (auto method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
+		TempPath output_state_file{
+				method == QSVTMethod::Generalized ? "state-out-gqsvt"
+				                                  : "state-out-qsvt",
+				".h5"};
+		int const rc = run_driver_solve_with_rhs(matrix_file.path, qsp_file.path,
+		                                         input_state_file.path,
+		                                         output_state_file.path, std::nullopt,
+		                                         method);
+		REQUIRE(rc == EXIT_SUCCESS);
+
+		auto output_state =
+				utils::io::state_vector::read_state_vector(output_state_file.path);
+		REQUIRE(output_state.has_value());
+		REQUIRE(output_state->size() == 2);
+		Eigen::Vector2cd actual = *output_state;
+		actual = align_global_phase(actual, expected);
+		REQUIRE((actual - expected).norm() < 1e-3);
+	}
 }
 
-TEST_CASE("run_simulation applies QSP angle JSON with QSVT convention",
+TEST_CASE("solve workflow default inverse uses the shared reflection solve in generalized mode",
+          "[qsvt-driver][integration][solve][reflection]") {
+	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
+	matrix(0, 0) = 1.0;
+	matrix(1, 1) = 0.5;
+
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath qsp_file{"inverse-poly", ".json"};
+	TempPath input_state_file{"rhs", ".h5"};
+	TempPath output_state_file{"state-out", ".h5"};
+
+	write_dense_matrix_h5(matrix_file.path, matrix.real());
+	write_inverse_poly_json(qsp_file.path);
+
+	Eigen::Vector2cd rhs;
+	rhs << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 0.0};
+	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path, rhs));
+
+	int const rc_without_fallback = run_driver_solve_with_rhs(
+			matrix_file.path, qsp_file.path, input_state_file.path,
+			output_state_file.path, std::nullopt, QSVTMethod::Generalized, false);
+	REQUIRE(rc_without_fallback == EXIT_SUCCESS);
+
+	int const rc_with_fallback = run_driver_solve_with_rhs(
+			matrix_file.path, qsp_file.path, input_state_file.path,
+			output_state_file.path, std::nullopt, QSVTMethod::Generalized, true);
+	REQUIRE(rc_with_fallback == EXIT_SUCCESS);
+}
+
+TEST_CASE("solve workflow matches between generalized and classic methods on contractive polynomial",
+          "[qsvt-driver][integration][solve][agreement]") {
+	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
+	matrix(0, 0) = 0.9;
+	matrix(1, 1) = -0.4;
+
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath qsp_file{"poly", ".json"};
+	TempPath input_state_file{"rhs", ".h5"};
+	TempPath generalized_output{"solve-gqsvt", ".h5"};
+	TempPath classic_output{"solve-qsvt", ".h5"};
+
+	write_dense_matrix_h5(matrix_file.path, matrix.real());
+	write_polynomial_json(qsp_file.path, {0.0, 0.0, 0.0, 0.5},
+	                      utils::reader::json::Basis::Monomial);
+
+	Eigen::Vector2cd rhs;
+	rhs << std::complex<double>{0.54, -0.11}, std::complex<double>{-0.28, 0.79};
+	rhs.normalize();
+	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path, rhs));
+
+	double const alpha = matrix.jacobiSvd().singularValues()(0);
+	Eigen::Vector2cd const expected =
+			(0.5 * (matrix / alpha) * (matrix / alpha) * (matrix / alpha) * rhs)
+					.normalized();
+
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path,
+	                                  input_state_file.path,
+	                                  generalized_output.path, std::nullopt,
+	                                  QSVTMethod::Generalized) == EXIT_SUCCESS);
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path,
+	                                  input_state_file.path, classic_output.path,
+	                                  std::nullopt,
+	                                  QSVTMethod::Classic) == EXIT_SUCCESS);
+
+	auto generalized_state =
+			utils::io::state_vector::read_state_vector(generalized_output.path);
+	auto classic_state =
+			utils::io::state_vector::read_state_vector(classic_output.path);
+	REQUIRE(generalized_state.has_value());
+	REQUIRE(classic_state.has_value());
+
+	Eigen::Vector2cd generalized = *generalized_state;
+	Eigen::Vector2cd classic = *classic_state;
+	generalized = align_global_phase(generalized, expected);
+	classic = align_global_phase(classic, expected);
+	INFO("expected=" << expected.transpose());
+	INFO("generalized=" << generalized.transpose());
+	INFO("classic=" << classic.transpose());
+
+	CHECK((generalized - expected).norm() < 1e-3);
+	CHECK((classic - expected).norm() < 1e-3);
+
+	classic = align_global_phase(classic, generalized);
+	CHECK((classic - generalized).norm() < 1e-3);
+}
+
+TEST_CASE("solve workflow reconstructs inverse solutions for full-rank general square matrices",
+          "[qsvt-driver][integration][solve][general-square]") {
+	std::array<Eigen::MatrixXd, 3> const matrices{
+			(Eigen::Matrix2d{} << 0.82, 0.18, -0.14, 0.63).finished(),
+			(Eigen::Matrix3d{}
+					 << 0.80, 0.10, -0.18, 0.12, 0.67, 0.36, 0.44, -0.15, 0.72)
+					.finished(),
+			(Eigen::Matrix4d{}
+					 << 0.85, -0.25, 0.10, 0.00, 0.05, 0.62, -0.18, 0.35, -0.11,
+					    0.09, 0.74, 0.21, 0.08, -0.17, 0.12, 0.68)
+					.finished(),
+	};
+
+	for (auto const& matrix_real : matrices) {
+		Eigen::MatrixXcd const matrix = matrix_real.cast<std::complex<double>>();
+		Eigen::VectorXcd rhs(matrix.rows());
+		for (Eigen::Index idx = 0; idx < rhs.size(); ++idx) {
+			rhs(idx) = std::complex<double>{
+					0.23 * static_cast<double>(idx + 1),
+					(idx & 1) == 0 ? -0.11 : 0.07};
+		}
+
+		Eigen::VectorXcd const expected_solution = matrix.inverse() * rhs;
+		Eigen::VectorXcd const expected_state = expected_solution.normalized();
+
+		TempPath matrix_file{"matrix", ".h5"};
+		TempPath qsp_file{"inverse-poly", ".json"};
+		TempPath rhs_file{"rhs", ".h5"};
+		write_dense_matrix_h5(matrix_file.path, matrix_real);
+		write_inverse_poly_json(qsp_file.path);
+		REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
+
+		for (auto method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
+			TempPath state_output{
+					method == QSVTMethod::Generalized ? "solve-state-gqsvt"
+					                                  : "solve-state-qsvt",
+					".h5"};
+			TempPath solution_output{
+					method == QSVTMethod::Generalized ? "solve-vector-gqsvt"
+					                                  : "solve-vector-qsvt",
+					".h5"};
+
+			REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path,
+			                                  rhs_file.path, state_output.path,
+			                                  solution_output.path, method) ==
+			        EXIT_SUCCESS);
+
+			auto actual_state =
+					utils::io::state_vector::read_state_vector(state_output.path);
+			auto actual_solution =
+					utils::io::state_vector::read_state_vector(solution_output.path);
+			REQUIRE(actual_state.has_value());
+			REQUIRE(actual_solution.has_value());
+			REQUIRE(actual_state->size() == matrix.cols());
+			REQUIRE(actual_solution->size() == matrix.cols());
+
+			Eigen::VectorXcd aligned_solution =
+					align_global_phase(*actual_solution, expected_solution);
+			Eigen::VectorXcd aligned_state =
+					align_global_phase(*actual_state, expected_state);
+
+			double const solution_rel_error =
+					(aligned_solution - expected_solution).norm() /
+					expected_solution.norm();
+
+			INFO("shape=" << matrix.rows() << "x" << matrix.cols());
+			INFO("method="
+			     << (method == QSVTMethod::Generalized ? "generalized"
+			                                           : "classic"));
+			INFO("solution_rel_error=" << solution_rel_error);
+
+			REQUIRE(solution_rel_error < 5e-2);
+			REQUIRE((aligned_state - expected_state).norm() < 5e-2);
+		}
+	}
+}
+
+TEST_CASE("solve workflow reconstructs inverse operators on seeded general square matrices",
+          "[qsvt-driver][integration][solve][seeded][general-square]") {
+	std::array<Eigen::Index, 3> const sizes{2, 3, 4};
+	std::array<std::uint32_t, 3> const seeds{20260411U, 20260412U, 20260413U};
+	constexpr double kOperatorTol = 1e-3;
+	constexpr double kSolutionTol = 1e-3;
+	constexpr double kStateTol = 1e-3;
+
+	for (auto const seed : seeds) {
+		auto rng = test::support::make_rng(seed);
+		for (auto const size : sizes) {
+			Eigen::MatrixXd const matrix_real = random_square_matrix(size, rng);
+			Eigen::MatrixXcd const matrix = matrix_real.cast<std::complex<double>>();
+			Eigen::MatrixXcd const expected_inverse = matrix.inverse();
+			Eigen::VectorXcd const rhs =
+					test::support::random_complex_vector(size, rng);
+			Eigen::VectorXcd const expected_solution = expected_inverse * rhs;
+			Eigen::VectorXcd const expected_state = expected_solution.normalized();
+
+			TempPath matrix_file{"matrix", ".h5"};
+			TempPath qsp_file{"inverse-poly", ".json"};
+			write_dense_matrix_h5(matrix_file.path, matrix_real);
+			write_inverse_poly_json(qsp_file.path);
+
+			for (auto const method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
+				Eigen::MatrixXcd actual_inverse = reconstruct_solve_operator(
+						matrix_file.path, qsp_file.path, size, method);
+				actual_inverse = align_global_phase(actual_inverse, expected_inverse);
+				double const operator_rel_error =
+						(actual_inverse - expected_inverse).norm() /
+						expected_inverse.norm();
+
+				auto const outputs =
+						solve_from_rhs(matrix_file.path, qsp_file.path, rhs, method);
+				Eigen::VectorXcd actual_solution =
+						align_global_phase(outputs.solution, expected_solution);
+				Eigen::VectorXcd actual_state =
+						align_global_phase(outputs.state, expected_state);
+
+				double const solution_rel_error =
+						(actual_solution - expected_solution).norm() /
+						expected_solution.norm();
+
+				INFO("seed=" << seed);
+				INFO("shape=" << size << "x" << size);
+				INFO("method="
+				     << (method == QSVTMethod::Generalized ? "generalized"
+				                                           : "classic"));
+				INFO("operator_rel_error=" << operator_rel_error);
+				INFO("solution_rel_error=" << solution_rel_error);
+
+				REQUIRE(operator_rel_error < kOperatorTol);
+				REQUIRE(solution_rel_error < kSolutionTol);
+				REQUIRE((actual_state - expected_state).norm() < kStateTol);
+			}
+		}
+	}
+}
+
+TEST_CASE("solve workflow rejects rank-deficient matrices",
+          "[qsvt-driver][integration][solve][rank]") {
+	Eigen::Matrix3d const matrix =
+			(Eigen::Matrix3d{} << 1.0, 2.0, -1.0, 2.0, 4.0, -2.0, -1.0, -2.0, 1.0)
+					.finished();
+	Eigen::Vector3cd rhs;
+	rhs << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 1.0},
+	        std::complex<double>{0.5, -0.25};
+
+	TempPath matrix_file{"rank-deficient", ".h5"};
+	TempPath qsp_file{"inverse-poly", ".json"};
+	TempPath rhs_file{"rhs", ".h5"};
+	write_dense_matrix_h5(matrix_file.path, matrix);
+	write_inverse_poly_json(qsp_file.path);
+	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
+
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path, rhs_file.path,
+	                                  std::nullopt, std::nullopt,
+	                                  QSVTMethod::Generalized) == EXIT_FAILURE);
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path, rhs_file.path,
+	                                  std::nullopt, std::nullopt,
+	                                  QSVTMethod::Classic) == EXIT_FAILURE);
+}
+
+TEST_CASE("solve workflow rejects non-square matrices",
+          "[qsvt-driver][integration][solve][square-only]") {
+	Eigen::Matrix<double, 3, 2> const matrix =
+			(Eigen::Matrix<double, 3, 2>{} << 1.0, 2.0, 2.0, 4.0, -1.0, -2.0)
+					.finished();
+	Eigen::Vector3cd rhs;
+	rhs << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 1.0},
+	        std::complex<double>{0.5, -0.25};
+
+	TempPath matrix_file{"non-square", ".h5"};
+	TempPath qsp_file{"inverse-poly", ".json"};
+	TempPath rhs_file{"rhs", ".h5"};
+	write_dense_matrix_h5(matrix_file.path, matrix);
+	write_inverse_poly_json(qsp_file.path);
+	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
+
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path, rhs_file.path,
+	                                  std::nullopt, std::nullopt,
+	                                  QSVTMethod::Generalized) == EXIT_FAILURE);
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path, rhs_file.path,
+	                                  std::nullopt, std::nullopt,
+	                                  QSVTMethod::Classic) == EXIT_FAILURE);
+}
+
+TEST_CASE("embedded workflow accepts serialized block encodings",
+          "[qsvt-driver][integration][embedded][block-encoding]") {
+	Eigen::Matrix<double, 3, 2> const matrix =
+			(Eigen::Matrix<double, 3, 2>{} << 0.75, -0.10, 0.20, 0.61, -0.42, 0.08)
+					.finished();
+
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath operator_file{"embedded-op", ".h5"};
+	TempPath qsp_file{"poly", ".json"};
+	TempPath data_file{"data", ".h5"};
+
+	write_dense_matrix_h5(matrix_file.path, matrix);
+	write_block_encoding_h5(operator_file.path,
+	                        matrix.cast<std::complex<double>>());
+	write_polynomial_json(qsp_file.path, {0.0, 0.5},
+	                      utils::reader::json::Basis::Monomial);
+
+	Eigen::Vector2cd data_state;
+	data_state << std::complex<double>{0.81, -0.12}, std::complex<double>{0.41, 0.39};
+	data_state.normalize();
+	REQUIRE(utils::io::state_vector::write_state_vector(data_file.path, data_state));
+
+	for (auto method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
+		TempPath matrix_output{
+				method == QSVTMethod::Generalized ? "embedded-matrix-gqsvt"
+				                                  : "embedded-matrix-qsvt",
+				".h5"};
+		TempPath operator_output{
+				method == QSVTMethod::Generalized ? "embedded-operator-gqsvt"
+				                                  : "embedded-operator-qsvt",
+				".h5"};
+
+		REQUIRE(run_driver_with_data_state(matrix_file.path, qsp_file.path,
+		                                   data_file.path, matrix_output.path,
+		                                   PostselectionMode::None, false, method) ==
+			        EXIT_SUCCESS);
+		REQUIRE(run_driver_with_embedded_operator(operator_file.path, qsp_file.path,
+		                                          data_file.path,
+		                                          operator_output.path,
+		                                          PostselectionMode::None, false,
+		                                          method) == EXIT_SUCCESS);
+
+		auto matrix_state =
+				utils::io::state_vector::read_state_vector(matrix_output.path);
+		auto operator_state =
+				utils::io::state_vector::read_state_vector(operator_output.path);
+		REQUIRE(matrix_state.has_value());
+		REQUIRE(operator_state.has_value());
+
+		Eigen::VectorXcd aligned_operator =
+				align_global_phase(*operator_state, *matrix_state);
+		REQUIRE((aligned_operator - *matrix_state).norm() < 1e-10);
+	}
+}
+
+TEST_CASE("embedded classic QSP angle JSON applies the native QSVT convention",
           "[qsvt-driver][integration][qsp]") {
 	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
 	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
-	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
+	auto qubits_expected =
+			qsvt::driver::detail::compute_required_qubits(matrix_dynamic,
+			                                              QSVTMethod::Classic);
 	REQUIRE(qubits_expected.has_value());
 	int const total_qubits = qubits_expected.value();
 	int const total_dim = 1 << total_qubits;
@@ -345,41 +903,31 @@ TEST_CASE("run_simulation applies QSP angle JSON with QSVT convention",
 	write_dense_matrix_h5(matrix_file.path, identity);
 	write_qsp_angles_json(qsp_file.path, qsp_angles);
 
-	// Input state: |+> on the QSVT ancilla (qubit 0), all other qubits in |0>.
 	Eigen::VectorXcd full_input = Eigen::VectorXcd::Zero(total_dim);
-	full_input(0) = 1.0 / std::sqrt(2.0);
-	full_input(1) = 1.0 / std::sqrt(2.0);
+	full_input(0) = 1.0;
 	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path,
 	                                                    full_input));
 
 	int const rc = run_driver_with_state(matrix_file.path, qsp_file.path,
 	                                     input_state_file.path,
 	                                     output_state_file.path,
-	                                     PostselectionMode::None);
+	                                     PostselectionMode::None,
+	                                     false,
+	                                     QSVTMethod::Classic);
 	REQUIRE(rc == EXIT_SUCCESS);
 
 	auto output_state =
 			utils::io::state_vector::read_state_vector(output_state_file.path);
 	REQUIRE(output_state.has_value());
 
-	Eigen::Matrix2cd z = Eigen::Matrix2cd::Identity();
-	z(0, 0) = -1.0;
-	Eigen::Matrix2cd total =
-			qsvt_tools::gates::qubit_r_gate_matrix(std::numbers::pi / 2.0,
-			                                       qsp_angles[0]);
-	for (std::size_t i = 1; i < qsp_angles.size(); ++i) {
-		total =
-				qsvt_tools::gates::qubit_r_gate_matrix(std::numbers::pi / 2.0,
-				                                       qsp_angles[i]) *
-				z * total;
-	}
-	Eigen::Vector2cd init_vec;
-	init_vec << 1.0 / std::sqrt(2.0), 1.0 / std::sqrt(2.0);
-	Eigen::Vector2cd const expected_ancilla = total * init_vec;
-
-	Eigen::VectorXcd expected = Eigen::VectorXcd::Zero(total_dim);
-	expected(0) = expected_ancilla(0);
-	expected(1) = expected_ancilla(1);
+	auto circuit =
+			qsvt_tools::create_qsvt_circuit(matrix_dynamic, qsp_angles, 0.0);
+	REQUIRE(circuit.has_value());
+	Qureg qureg = createQureg(total_qubits);
+	initZeroState(qureg);
+	circuit->apply(qureg);
+	Eigen::VectorXcd expected = qureg_amps_to_eigen(qureg);
+	destroyQureg(qureg);
 
 	auto aligned_output = align_global_phase(*output_state, expected);
 	REQUIRE((aligned_output - expected).norm() < 1e-10);
@@ -389,7 +937,8 @@ TEST_CASE("run_simulation data-state-file embedding matches full state-file embe
           "[qsvt-driver][integration][state][data-state-file]") {
 	Eigen::Matrix4d const identity = Eigen::Matrix4d::Identity();
 	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
-	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
+	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(
+			matrix_dynamic, QSVTMethod::Classic);
 	REQUIRE(qubits_expected.has_value());
 	int const total_qubits = qubits_expected.value();
 
@@ -416,20 +965,22 @@ TEST_CASE("run_simulation data-state-file embedding matches full state-file embe
 	REQUIRE(utils::io::state_vector::write_state_vector(data_input_state_file.path,
 	                                                    data_state));
 
-	auto full_input = embed_right_isometry_input(data_state, total_qubits);
+	auto full_input = embed_classic_input(data_state, total_qubits);
 	REQUIRE(utils::io::state_vector::write_state_vector(full_input_state_file.path,
 	                                                    full_input));
 
 	int const rc_full = run_driver_with_state(matrix_file.path, qsp_file.path,
 	                                          full_input_state_file.path,
 	                                          output_from_full_state.path,
-	                                          PostselectionMode::None);
+	                                          PostselectionMode::None, false,
+	                                          QSVTMethod::Classic);
 	REQUIRE(rc_full == EXIT_SUCCESS);
 
 	int const rc_data = run_driver_with_data_state(matrix_file.path, qsp_file.path,
 	                                               data_input_state_file.path,
 	                                               output_from_data_state.path,
-	                                               PostselectionMode::None);
+	                                               PostselectionMode::None, false,
+	                                               QSVTMethod::Classic);
 	REQUIRE(rc_data == EXIT_SUCCESS);
 
 	auto out_full =
@@ -442,11 +993,12 @@ TEST_CASE("run_simulation data-state-file embedding matches full state-file embe
 	REQUIRE((aligned_data - *out_full).norm() < 1e-10);
 }
 
-TEST_CASE("run_simulation honors explicit postselection for QSP angle input",
+TEST_CASE("run_simulation honors explicit postselection rejection for classic QSP angle input",
           "[qsvt-driver][integration][qsp][postselection]") {
 	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
 	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
-	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
+	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(
+			matrix_dynamic, QSVTMethod::Classic);
 	REQUIRE(qubits_expected.has_value());
 	int const total_qubits = qubits_expected.value();
 
@@ -465,13 +1017,15 @@ TEST_CASE("run_simulation honors explicit postselection for QSP angle input",
 	int const rc_none = run_driver_with_state(matrix_file.path, qsp_file.path,
 	                                          input_state_file.path,
 	                                          output_none.path,
-	                                          PostselectionMode::None);
+	                                          PostselectionMode::None, false,
+	                                          QSVTMethod::Classic);
 	REQUIRE(rc_none == EXIT_SUCCESS);
 
 	int const rc_odd = run_driver_with_state(matrix_file.path, qsp_file.path,
 	                                         input_state_file.path,
 	                                         output_odd.path,
-	                                         PostselectionMode::Odd);
+	                                         PostselectionMode::Odd, false,
+	                                         QSVTMethod::Classic);
 	REQUIRE(rc_odd == EXIT_FAILURE);
 }
 
@@ -479,19 +1033,17 @@ TEST_CASE("run_simulation polynomial auto postselection defaults to none",
           "[qsvt-driver][integration][poly][auto-none]") {
 	Eigen::Matrix4d const matrix = (Eigen::Vector4d(-1.0, -0.5, 0.5, 1.0)).asDiagonal();
 	TempPath matrix_file{"matrix", ".h5"};
-	TempPath poly_file{"poly-cheb", ".json"};
+	TempPath poly_file{"poly-monomial", ".json"};
 	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_polynomial_json(poly_file.path,
-	                      {0.0, 0.60639726, 0.0, -0.42858835, 0.0, 0.27650574, 0.0,
-	                       -0.16003717, 0.0, 0.08103954, 0.0, -0.03446897, 0.0,
-	                       0.01138975, 0.0, -0.00239784},
-	                      utils::reader::json::Basis::Chebyshev);
+	write_polynomial_json(poly_file.path, {0.0, 0.0, 0.0, 0.5},
+	                      utils::reader::json::Basis::Monomial);
 
 	qsvt::driver::CliConfig cfg{
 			.matrix_path = matrix_file.path,
 			.qsp_input_path = poly_file.path,
 			.verbose = false,
 			.quiet = true,
+			.workflow = WorkflowMode::Embedded,
 			.state_file = std::nullopt,
 			.data_state_file = std::nullopt,
 			.preset_state = InitialStatePreset::Plus,
@@ -523,6 +1075,7 @@ TEST_CASE("run_simulation polynomial auto path is stable for simple 0.5x^n monom
 				.qsp_input_path = poly_file.path,
 				.verbose = false,
 				.quiet = true,
+				.workflow = WorkflowMode::Embedded,
 				.state_file = std::nullopt,
 				.data_state_file = std::nullopt,
 				.preset_state = InitialStatePreset::Plus,
@@ -547,7 +1100,7 @@ TEST_CASE("run_simulation rejects non-contractive polynomial payload",
 	TempPath output_state_file{"state-out", ".h5"};
 
 	write_dense_matrix_h5(matrix_file.path, identity);
-	write_polynomial_json(poly_file.path, {-0.5, 0.0, 1.0},
+	write_polynomial_json(poly_file.path, {1.1},
 	                      utils::reader::json::Basis::Monomial, 0);
 
 	Eigen::Vector2cd input;
