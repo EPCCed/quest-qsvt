@@ -1,7 +1,7 @@
 //
 // Created by Erich Essmann on 31/03/2025.
 //
-#include "compatibility.hpp"
+#include "standard_qsvt.hpp"
 #include "qsvt.hpp"
 
 #include <complex>

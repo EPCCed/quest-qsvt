@@ -25,7 +25,7 @@
 #include <default_qsp_polynomials.hpp>
 #include <block_encoding_io.hpp>
 #include <cli_driver.hpp>
-#include <compatibility.hpp>
+#include <standard_qsvt.hpp>
 #include <encoding/block_encoding.hpp>
 #include <json_reader.hpp>
 #include <gates.hpp>

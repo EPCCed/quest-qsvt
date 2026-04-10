@@ -15,8 +15,8 @@
 namespace qsvt_tools {
 
 /**
- * @file compatibility.hpp
- * @brief Standard-QSVT helpers plus legacy QSPPACK/GQSVT conversion utilities.
+ * @file standard_qsvt.hpp
+ * @brief Standard-QSVT helpers plus QSPPACK/GQSVT conversion utilities.
  *
  * `create_qsvt_circuit` / `apply_qsvt` implement the native standard-QSVT
  * sequence on the canonical block encoding. The `qsvt_to_gqsvt_angles`

@@ -139,7 +139,7 @@ catch_discover_tests(
 )
 
 add_executable(unit_tests_compat)
-target_sources(unit_tests_compat PRIVATE unit_tests_compatibility.cpp)
+target_sources(unit_tests_compat PRIVATE unit_tests_standard_qsvt.cpp)
 target_link_libraries(
 	unit_tests_compat
 	PRIVATE quest_qsvt::quest_qsvt_warnings

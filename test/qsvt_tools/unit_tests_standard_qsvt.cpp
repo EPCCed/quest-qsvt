@@ -1,7 +1,7 @@
 //
 // Created by Erich Essmann on 31/03/2025.
 //
-#include "compatibility.hpp"
+#include "standard_qsvt.hpp"
 #include "config/eigen.hpp"
 #include "qsvt.hpp"
 #include "test_helpers.hpp"
@@ -44,7 +44,7 @@ auto wx_to_runtime_phases(std::vector<double> const& phases) -> std::vector<doub
 }
 }  // namespace
 
-TEST_CASE("QSVT Phase Angle Conversion", "[unit][qsvt][compatibility]") {
+TEST_CASE("QSVT Phase Angle Conversion", "[unit][qsvt][standard-qsvt]") {
 	// Sample QSVT phases similar to what QSPPACK might output
 	std::vector<double> qsvt_phases = {0.1, 0.2, 0.3, 0.4, 0.5};
 
@@ -72,7 +72,7 @@ TEST_CASE("QSVT Phase Angle Conversion", "[unit][qsvt][compatibility]") {
 }
 
 TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
-          "[unit][qsvt][compatibility][circuit]") {
+          "[unit][qsvt][standard-qsvt][circuit]") {
 	using std::numbers::pi;
 	constexpr int matrix_size = 4;    // 2^2
 	constexpr size_t num_phases = 3;  // 3 phases
@@ -94,7 +94,7 @@ TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
 	// so just check that we got a valid classic circuit of expected size.
 	auto& circuit = *circuit_opt;
 
-	// The public compatibility wrapper builds the real-part standard-QSVT
+	// The public standard-QSVT wrapper builds the real-part standard-QSVT
 	// block-encoding, so it contains the native phased alternating sequence plus
 	// the control/readout scaffold.
 	REQUIRE(circuit.size() > 2 * num_phases - 1);
@@ -128,7 +128,7 @@ TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
 }
 
 TEST_CASE("QSVT Application with QSPPACK Phases",
-          "[unit][qsvt][compatibility][apply]") {
+          "[unit][qsvt][standard-qsvt][apply]") {
 	constexpr int matrix_size = 2;
 	constexpr int num_qubits = 3;
 	std::vector const qsvt_phases = {0.1, 0.2, 0.3, 0.4, 0.5};

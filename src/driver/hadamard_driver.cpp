@@ -1,6 +1,6 @@
 #include "hadamard_driver.hpp"
 
-#include "compatibility.hpp"
+#include "standard_qsvt.hpp"
 #include "default_qsp_polynomials.hpp"
 #include "hadamard.hpp"
 #include "cli_driver.hpp"

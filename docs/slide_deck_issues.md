@@ -95,7 +95,7 @@ Key runtime/API updates:
 Key tests added/updated:
 - `test/driver/unit_tests_qsvt_driver.cpp`
 - `test/driver/unit_tests_hadamard_driver.cpp`
-- `test/qsvt_tools/unit_tests_compatibility.cpp`
+- `test/qsvt_tools/unit_tests_standard_qsvt.cpp`
 - `test/qsvt_tools/unit_tests_qsvt.cpp`
 - `test/qsp_tools/unit_tests_qsp_solvers.cpp`
 - `test/data/qsp_oracles/*.json`

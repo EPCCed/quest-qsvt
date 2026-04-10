@@ -1,6 +1,6 @@
 #include "config/eigen.hpp"
 
-#include "compatibility.hpp"
+#include "standard_qsvt.hpp"
 #include "default_qsp_polynomials.hpp"
 #include "cli_driver.hpp"
 #include "io_manager.hpp"

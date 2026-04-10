@@ -24,7 +24,7 @@ target_sources(
 				 include/qsvt.hpp
 				 include/base.hpp
 				 include/circuit.hpp
-				 include/compatibility.hpp
+				 include/standard_qsvt.hpp
 				 include/encoding/block_encoding.hpp
 				 include/encoding/hermitianisation.hpp
 				 include/sampling/channel.hpp
@@ -39,7 +39,7 @@ target_sources(
 	qsvt_tools
 	PRIVATE src/base.cpp
 					src/circuit.cpp
-					src/compatibility.cpp
+					src/standard_qsvt.cpp
 					src/gates.cpp
 					src/hadamard.cpp
 					src/pauli_decomposer.cpp
