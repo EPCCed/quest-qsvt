@@ -889,6 +889,16 @@ auto run_simulation(CliConfig const& config) -> int {
 	bool const matrix_selected = config.matrix_path.has_value();
 	bool const embedded_operator_selected =
 			config.embedded_operator_file.has_value();
+	driver_common::QuestEnvGuard env_guard{};
+	auto const quest_env = getQuESTEnv();
+	bool const is_root = quest_env.rank == 0;
+	bool const is_distributed = quest_env.numNodes > 1;
+
+	// Multiple MPI ranks execute the same CLI code path, so keep user-facing
+	// logs on rank 0 until rank-safe gather/write support is implemented.
+	if (is_distributed && !is_root) {
+		spdlog::set_level(spdlog::level::off);
+	}
 
 	if (config.workflow == WorkflowMode::Solve) {
 		int const selected_sources = static_cast<int>(rhs_selected) +
@@ -930,7 +940,34 @@ auto run_simulation(CliConfig const& config) -> int {
 		}
 	}
 
-	if (!config.quiet) {
+	auto const reject_distributed_feature = [&](bool condition,
+	                                            std::string_view message) -> bool {
+		if (!is_distributed || !condition) {
+			return false;
+		}
+		if (is_root) {
+			spdlog::error("{}", message);
+		}
+		return true;
+	};
+
+	if (reject_distributed_feature(
+			    config.workflow == WorkflowMode::Solve,
+			    "Distributed MPI runs do not yet support the solve workflow because reconstructing the physical solution still requires full-state extraction.")) {
+		return EXIT_FAILURE;
+	}
+	if (reject_distributed_feature(
+			    config.state_output.has_value() || config.solution_output.has_value(),
+			    "Distributed MPI runs do not yet support --state-output or --solution-output because rank-safe full-state gather/write support is not implemented.")) {
+		return EXIT_FAILURE;
+	}
+	if (reject_distributed_feature(
+			    config.verbose,
+			    "Distributed MPI runs do not yet support verbose full-state reporting.")) {
+		return EXIT_FAILURE;
+	}
+
+	if (!config.quiet && is_root) {
 		qsvt_tools::version();
 	}
 
@@ -1064,7 +1101,6 @@ auto run_simulation(CliConfig const& config) -> int {
 		return EXIT_FAILURE;
 	}
 
-	driver_common::QuestEnvGuard env_guard{};
 	QuregGuard qureg_guard{qubits_expected.value()};
 	auto& qureg = qureg_guard.qureg;
 	std::optional<double> rhs_norm;
@@ -1208,42 +1244,50 @@ auto run_simulation(CliConfig const& config) -> int {
 	spdlog::info("{} QSVT transformation applied successfully",
 	             method_label(config.method));
 
-	auto const amps = getQuregAmps(qureg, 0, qureg.numAmps);
-	auto const full_state = qcomp_vector_to_eigen(amps);
+	bool const need_embedded_state_output =
+			config.workflow == WorkflowMode::Embedded &&
+			config.state_output.has_value();
+	bool const need_solve_outputs =
+			config.workflow == WorkflowMode::Solve &&
+			(config.state_output.has_value() || config.solution_output.has_value());
+	if (need_embedded_state_output || need_solve_outputs) {
+		auto const amps = getQuregAmps(qureg, 0, qureg.numAmps);
+		auto const full_state = qcomp_vector_to_eigen(amps);
 
-	if (config.workflow == WorkflowMode::Embedded) {
-		if (config.state_output &&
-		    !write_state_vector(*config.state_output, full_state)) {
-			return EXIT_FAILURE;
-		}
-	} else {
-		Eigen::VectorXcd const extracted_padded =
-				(config.method == QSVTMethod::Generalized)
-						? extract_generalized_left_block(
-								  full_state, solve_info->solve_geometry.padded_rows)
-						: extract_classic_solution(
-								  full_state, solve_info->solve_geometry.padded_rows,
-								  classic_phase_count.value_or(0U));
-		double const physical_scale =
-				solve_info->sigma_max * solve_scale->reciprocal_scale;
-		Eigen::VectorXcd const solution_padded =
-				extracted_padded * (*rhs_norm / physical_scale);
-		Eigen::VectorXcd const solution =
-				crop_original_solution(solution_padded,
-				                      solve_info->problem_geometry.original_cols);
-
-		if (config.solution_output &&
-		    !write_state_vector(*config.solution_output, solution)) {
-			return EXIT_FAILURE;
-		}
-		if (config.state_output) {
-			auto normalized = normalize_solution(solution);
-			if (!normalized) {
-				spdlog::error("{}", normalized.error());
+		if (config.workflow == WorkflowMode::Embedded) {
+			if (config.state_output &&
+			    !write_state_vector(*config.state_output, full_state)) {
 				return EXIT_FAILURE;
 			}
-			if (!write_state_vector(*config.state_output, *normalized)) {
+		} else {
+			Eigen::VectorXcd const extracted_padded =
+					(config.method == QSVTMethod::Generalized)
+							? extract_generalized_left_block(
+									  full_state, solve_info->solve_geometry.padded_rows)
+							: extract_classic_solution(
+									  full_state, solve_info->solve_geometry.padded_rows,
+									  classic_phase_count.value_or(0U));
+			double const physical_scale =
+					solve_info->sigma_max * solve_scale->reciprocal_scale;
+			Eigen::VectorXcd const solution_padded =
+					extracted_padded * (*rhs_norm / physical_scale);
+			Eigen::VectorXcd const solution =
+					crop_original_solution(solution_padded,
+					                      solve_info->problem_geometry.original_cols);
+
+			if (config.solution_output &&
+			    !write_state_vector(*config.solution_output, solution)) {
 				return EXIT_FAILURE;
+			}
+			if (config.state_output) {
+				auto normalized = normalize_solution(solution);
+				if (!normalized) {
+					spdlog::error("{}", normalized.error());
+					return EXIT_FAILURE;
+				}
+				if (!write_state_vector(*config.state_output, *normalized)) {
+					return EXIT_FAILURE;
+				}
 			}
 		}
 	}

@@ -11,7 +11,7 @@ Follow-up clarification:
 
 - After the initial slide-deck triage, users clarified that the main CLI should accept the original-space linear system `A x = b`, not a hand-embedded matrix and full-register state.
 - The current CLI now reflects that interpretation:
-  - `qsvt_bin` defaults to `solve`
+  - `qsvt_bin solve` is the main workflow
   - `solve` takes original-space `A` and `b`
   - `embedded` is the expert raw-register workflow
 - The current solve contract is intentionally narrower than the earlier remediation draft:
@@ -41,7 +41,7 @@ High-level policy decisions now implemented:
 
 User-visible outcomes:
 
-- `qsvt_bin solve` is now the default original-problem workflow for `A x = b`.
+- `qsvt_bin solve` is now the primary original-problem workflow for `A x = b`.
 - `qsvt_bin embedded` remains available for raw embedded-register simulation.
 - `solve` reconstructs the original-space solution vector and can write both `x` and `x / ||x||`.
 - Solve validation is explicit: full-rank square matrices only.

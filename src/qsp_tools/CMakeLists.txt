@@ -28,7 +28,8 @@ target_sources(qsp_tools PRIVATE qsp.cpp)
 
 if(OpenMP_FOUND)
 	target_link_libraries(qsp_tools PUBLIC OpenMP::OpenMP_CXX)
-elseif(MPI_FOUND)
+endif()
+if(MPI_FOUND)
 	target_link_libraries(qsp_tools PUBLIC MPI::MPI_CXX)
 endif()
 

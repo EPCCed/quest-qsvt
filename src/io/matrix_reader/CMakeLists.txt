@@ -70,6 +70,7 @@ target_sources(
 
 if(OpenMP_FOUND)
 	target_link_libraries(matrix_reader PUBLIC OpenMP::OpenMP_CXX)
-elseif(MPI_FOUND)
+endif()
+if(MPI_FOUND)
 	target_link_libraries(matrix_reader PUBLIC MPI::MPI_CXX)
 endif()

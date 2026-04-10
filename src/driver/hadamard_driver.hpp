@@ -29,7 +29,6 @@ struct CliConfig {
 	bool quiet = false;
 };
 
-[[nodiscard]] auto parse_mode(std::string_view name) -> std::optional<Mode>;
 [[nodiscard]] auto mode_label(Mode mode) -> std::string_view;
 
 [[nodiscard]] auto parse_postselection(std::string_view name)

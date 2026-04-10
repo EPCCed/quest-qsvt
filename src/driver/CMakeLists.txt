@@ -132,16 +132,22 @@ add_executable(hadamard_test_bin)
 target_sources(hadamard_test_bin PRIVATE hadamard_bin.cpp)
 target_link_libraries(
 	hadamard_test_bin
-	PRIVATE quest_qsvt::quest_qsvt_options
-					quest_qsvt::quest_qsvt_warnings
-					hadamard_driver
-					CLI11::CLI11
-)
+		PRIVATE quest_qsvt::quest_qsvt_options
+						quest_qsvt::quest_qsvt_warnings
+						hadamard_driver
+						CLI11::CLI11
+	)
 
+if(MPI_FOUND)
+	target_link_libraries(cli_driver PRIVATE MPI::MPI_CXX)
+	target_link_libraries(qsvt_driver PUBLIC MPI::MPI_CXX)
+	target_link_libraries(hadamard_driver PUBLIC MPI::MPI_CXX)
+endif()
 if(OpenMP_FOUND)
 	target_link_libraries(qsvt_bin PRIVATE OpenMP::OpenMP_CXX)
 	target_link_libraries(hadamard_test_bin PRIVATE OpenMP::OpenMP_CXX)
-elseif(MPI_FOUND)
+endif()
+if(MPI_FOUND)
 	target_link_libraries(qsvt_bin PRIVATE MPI::MPI_CXX)
 	target_link_libraries(hadamard_test_bin PRIVATE MPI::MPI_CXX)
 endif()

@@ -43,9 +43,12 @@ target_link_libraries(
 					spdlog::spdlog_header_only
 					quest_qsvt::utilities
 					quest_qsvt::qsvt_config
-					quest_qsvt::convert
-					QuEST::QuEST
-)
+						quest_qsvt::convert
+						QuEST::QuEST
+	)
+if(MPI_FOUND)
+	target_link_libraries(unit_tests_conversion PRIVATE MPI::MPI_CXX)
+endif()
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
 # to whatever you want, or use different for different binaries

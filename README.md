@@ -94,11 +94,11 @@ Available configure presets:
 
 ### Command‑line
 
-The main binary is `qsvt_bin` under your build preset directory. If you omit a subcommand, `qsvt_bin` defaults to `solve`.
+The main binary is `qsvt_bin` under your build preset directory. It requires an explicit workflow subcommand.
 
 ```bash
 # Default workflow: solve a full-rank square system A x = b in original space
-./out/build/unix-clang-debug/src/driver/qsvt_bin \
+./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
   --matrix datasets/system.h5 \
   --qsp src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json \
   --rhs-state-file snapshots/b_vector.h5 \
@@ -223,7 +223,7 @@ finalizeQuESTEnv();
 - Optional attribute `index_base = 1` toggles one-based sparse indices (auto-adjusted on load)
 
 **QSP input (`.json`)**  
-Provide one of the following structures for `--qsp` / `--angles`:
+Provide one of the following structures for `--qsp`:
 - QSP phase list: `{ "angles": [theta0, theta1, ...] }`
 - Generalised QSP: `{ "theta": [...], "psi": [...], "lambda": 0.0 }`
 - Polynomial definition:

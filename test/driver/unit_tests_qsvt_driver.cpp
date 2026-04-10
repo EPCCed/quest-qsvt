@@ -37,6 +37,11 @@ using qsvt::driver::PostselectionMode;
 using qsvt::driver::QSVTMethod;
 using qsvt::driver::WorkflowMode;
 
+TEST_CASE("driver tests start with a live QuEST environment",
+          "[qsvt-driver][quest-env]") {
+	REQUIRE(isQuESTEnvInit() != 0);
+}
+
 namespace {
 
 class TempPath {

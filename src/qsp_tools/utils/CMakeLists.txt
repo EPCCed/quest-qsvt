@@ -36,6 +36,7 @@ target_sources(qsp_utils PRIVATE src/critical_points.cpp src/golden_search.cpp s
 
 if(OpenMP_FOUND)
 	target_link_libraries(qsp_utils PRIVATE OpenMP::OpenMP_CXX)
-elseif(MPI_FOUND)
+endif()
+if(MPI_FOUND)
 	target_link_libraries(qsp_utils PRIVATE MPI::MPI_CXX)
 endif()

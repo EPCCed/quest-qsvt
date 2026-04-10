@@ -27,6 +27,7 @@ target_sources(json_reader PRIVATE src/json_reader.cpp)
 
 if(OpenMP_FOUND)
 	target_link_libraries(json_reader PUBLIC OpenMP::OpenMP_CXX)
-elseif(MPI_FOUND)
+endif()
+if(MPI_FOUND)
 	target_link_libraries(json_reader PUBLIC MPI::MPI_CXX)
 endif()

@@ -203,3 +203,11 @@ catch_discover_tests(
 	OUTPUT_SUFFIX
 	.xml
 )
+
+if(MPI_FOUND)
+	target_link_libraries(unit_tests_encoding PRIVATE MPI::MPI_CXX)
+	target_link_libraries(unit_tests_qsvt PRIVATE MPI::MPI_CXX)
+	target_link_libraries(unit_tests_pauli PRIVATE MPI::MPI_CXX)
+	target_link_libraries(unit_tests_compat PRIVATE MPI::MPI_CXX)
+	target_link_libraries(unit_tests_hadamard PRIVATE MPI::MPI_CXX)
+endif()

@@ -4,85 +4,312 @@
 #include <CLI/ExtraValidators.hpp>
 
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <vector>
+#include <string_view>
 
 #include <spdlog/spdlog.h>
 
 using qsvt::driver::InitialStatePreset;
+using qsvt::driver::PostselectionMode;
 using qsvt::driver::QSVTMethod;
 using qsvt::driver::WorkflowMode;
 
 namespace {
 
-auto should_inject_default_solve(std::vector<std::string> const& args) -> bool {
-	if (args.empty()) {
-		return false;
-	}
-	for (auto const& arg : args) {
-		if (arg == "solve" || arg == "embedded") {
-			return false;
-		}
-		if (arg == "-h" || arg == "--help" || arg == "--version") {
-			return false;
-		}
-	}
-	return true;
-}
-
-}  // namespace
-
-auto main(int argc, char* argv[]) -> int {
+struct RootArgs {
 	bool verbose = false;
 	bool quiet = false;
+};
 
-	std::string solve_matrix_path;
-	std::string solve_qsp_path;
-	std::filesystem::path rhs_state_file_path;
-	std::string solve_init_state_choice;
-	std::filesystem::path solve_state_output_path;
-	std::filesystem::path solve_solution_output_path;
-	std::string solve_method_choice = "generalized";
-	bool solve_allow_precomputed_fallback = false;
-	double solve_transform_scale = 1.0;
+struct SolveArgs {
+	std::filesystem::path matrix_path;
+	std::filesystem::path qsp_path;
+	std::filesystem::path rhs_state_file;
+	std::string init_state_name;
+	std::filesystem::path state_output;
+	std::filesystem::path solution_output;
+	std::string method_name = "generalized";
+	bool allow_precomputed_fallback = false;
+	double transform_scale = 1.0;
+	bool has_transform_scale = false;
+};
 
-	std::string embedded_matrix_path;
-	std::filesystem::path embedded_operator_file_path;
-	std::string embedded_qsp_path;
-	std::filesystem::path embedded_state_file_path;
-	std::filesystem::path embedded_data_state_file_path;
-	std::string embedded_init_state_choice;
-	std::filesystem::path embedded_state_output_path;
-	std::string embedded_postselection_choice = "auto";
-	bool embedded_disable_postselection = false;
-	std::string embedded_method_choice = "generalized";
-	bool embedded_allow_precomputed_fallback = false;
+struct EmbeddedArgs {
+	std::filesystem::path matrix_path;
+	std::filesystem::path embedded_operator_file;
+	std::filesystem::path qsp_path;
+	std::filesystem::path state_file;
+	std::filesystem::path data_state_file;
+	std::string init_state_name;
+	std::filesystem::path state_output;
+	std::string postselection_name = "auto";
+	std::string method_name = "generalized";
+	bool allow_precomputed_fallback = false;
+};
 
-	CLI::App app{"Quantum Singular Value Transformation (QSVT) Application"};
-	app.set_version_flag("--version", "1.0.0");
-	app.add_flag("-v,--verbose", verbose, "Enable verbose logging");
-	app.add_flag("-q,--quiet", quiet, "Suppress informational logging");
+using ConfigResult = std::expected<qsvt::driver::CliConfig, std::string>;
+using PresetResult = std::expected<std::optional<InitialStatePreset>, std::string>;
+using MethodResult = std::expected<QSVTMethod, std::string>;
+using PostselectionResult = std::expected<PostselectionMode, std::string>;
 
-	auto add_matrix_and_qsp = [](CLI::App& cmd,
-	                             std::string& matrix_path,
-	                             std::string& qsp_path) {
-		cmd.add_option("-m,--matrix", matrix_path,
-		               "Input matrix file (.h5 supported by the loader)")
-				->required()
-				->check(CLI::ExistingFile);
-		cmd.add_option("--qsp,--angles", qsp_path,
-		               "JSON input describing QSP/GQSP angles or a polynomial")
-				->required()
-				->check(CLI::ExistingFile);
+[[nodiscard]] auto maybe_path(std::filesystem::path const& path)
+		-> std::optional<std::filesystem::path> {
+	if (path.empty()) {
+		return std::nullopt;
+	}
+	return path;
+}
+
+[[nodiscard]] auto parse_preset(std::string_view name) -> PresetResult {
+	if (name.empty()) {
+		return std::optional<InitialStatePreset>{std::nullopt};
+	}
+	auto const preset = qsvt::driver::parse_init_state(name);
+	if (!preset) {
+		return std::unexpected("unsupported init-state preset '" + std::string{name} + "'");
+	}
+	return preset;
+}
+
+[[nodiscard]] auto parse_method_name(std::string_view name) -> MethodResult {
+	auto const method = qsvt::driver::parse_method(name);
+	if (!method) {
+		return std::unexpected("unsupported method '" + std::string{name} + "'");
+	}
+	return *method;
+}
+
+[[nodiscard]] auto parse_postselection_name(std::string_view name)
+		-> PostselectionResult {
+	auto const mode = qsvt::driver::parse_postselection(name);
+	if (!mode) {
+		return std::unexpected("unsupported postselection mode '" +
+		                      std::string{name} + "'");
+	}
+	return *mode;
+}
+
+void set_log_level(RootArgs const& root) {
+	if (root.quiet) {
+		spdlog::set_level(spdlog::level::err);
+		return;
+	}
+	if (root.verbose) {
+		spdlog::set_level(spdlog::level::debug);
+		return;
+	}
+	spdlog::set_level(spdlog::level::info);
+}
+
+[[nodiscard]] auto build_solve_config(RootArgs const& root, SolveArgs const& raw)
+		-> ConfigResult {
+	bool const rhs_selected = !raw.rhs_state_file.empty();
+	bool const preset_selected = !raw.init_state_name.empty();
+	if (static_cast<int>(rhs_selected) + static_cast<int>(preset_selected) != 1) {
+		return std::unexpected(
+				"'solve' requires exactly one of --rhs-state-file or --init-state");
+	}
+
+	auto const method = parse_method_name(raw.method_name);
+	if (!method) {
+		return std::unexpected(method.error());
+	}
+
+	auto const preset = parse_preset(raw.init_state_name);
+	if (!preset) {
+		return std::unexpected(preset.error());
+	}
+
+	return qsvt::driver::CliConfig{
+			.matrix_path = raw.matrix_path,
+			.embedded_operator_file = std::nullopt,
+			.qsp_input_path = raw.qsp_path,
+			.verbose = root.verbose,
+			.quiet = root.quiet,
+			.workflow = WorkflowMode::Solve,
+			.method = *method,
+			.rhs_state_file = maybe_path(raw.rhs_state_file),
+			.state_file = std::nullopt,
+			.data_state_file = std::nullopt,
+			.preset_state = *preset,
+			.state_output = maybe_path(raw.state_output),
+			.solution_output = maybe_path(raw.solution_output),
+			.postselection = PostselectionMode::None,
+			.allow_precomputed_fallback = raw.allow_precomputed_fallback,
+			.transform_scale = raw.transform_scale,
+			.has_transform_scale = raw.has_transform_scale,
 	};
+}
+
+[[nodiscard]] auto build_embedded_config(RootArgs const& root,
+	                                     EmbeddedArgs const& raw)
+		-> ConfigResult {
+	bool const matrix_selected = !raw.matrix_path.empty();
+	bool const operator_selected = !raw.embedded_operator_file.empty();
+	if (static_cast<int>(matrix_selected) + static_cast<int>(operator_selected) !=
+	    1) {
+		return std::unexpected(
+				"'embedded' requires exactly one of --matrix or --embedded-operator-file");
+	}
+
+	bool const state_selected = !raw.state_file.empty();
+	bool const data_selected = !raw.data_state_file.empty();
+	bool const preset_selected = !raw.init_state_name.empty();
+	if (static_cast<int>(state_selected) + static_cast<int>(data_selected) +
+	            static_cast<int>(preset_selected) !=
+	    1) {
+		return std::unexpected(
+				"'embedded' requires exactly one of --state-file, --data-state-file, or --init-state");
+	}
+
+	auto const method = parse_method_name(raw.method_name);
+	if (!method) {
+		return std::unexpected(method.error());
+	}
+
+	auto const preset = parse_preset(raw.init_state_name);
+	if (!preset) {
+		return std::unexpected(preset.error());
+	}
+
+	auto const postselection = parse_postselection_name(raw.postselection_name);
+	if (!postselection) {
+		return std::unexpected(postselection.error());
+	}
+
+	return qsvt::driver::CliConfig{
+			.matrix_path = maybe_path(raw.matrix_path),
+			.embedded_operator_file = maybe_path(raw.embedded_operator_file),
+			.qsp_input_path = raw.qsp_path,
+			.verbose = root.verbose,
+			.quiet = root.quiet,
+			.workflow = WorkflowMode::Embedded,
+			.method = *method,
+			.rhs_state_file = std::nullopt,
+			.state_file = maybe_path(raw.state_file),
+			.data_state_file = maybe_path(raw.data_state_file),
+			.preset_state = *preset,
+			.state_output = maybe_path(raw.state_output),
+			.solution_output = std::nullopt,
+			.postselection = *postselection,
+			.allow_precomputed_fallback = raw.allow_precomputed_fallback,
+			.transform_scale = 1.0,
+			.has_transform_scale = false,
+	};
+}
+
+void configure_root(CLI::App& app, RootArgs& root) {
+	app.set_version_flag("--version", "1.0.0");
+	app.failure_message(CLI::FailureMessage::help);
+	app.require_subcommand(1);
+	app.subcommand_fallthrough(false);
+	app.fallthrough();
+
+	auto* verbose_flag =
+			app.add_flag("-v,--verbose", root.verbose, "Enable verbose logging");
+	auto* quiet_flag =
+			app.add_flag("-q,--quiet", root.quiet, "Suppress informational logging");
+	verbose_flag->excludes(quiet_flag);
+	quiet_flag->excludes(verbose_flag);
+}
+
+void add_shared_formatting(CLI::App& cmd) {
+	cmd.option_defaults()->always_capture_default(false);
+}
+
+void add_qsp_option(CLI::App& cmd,
+	                std::filesystem::path& path,
+	                std::string_view group,
+	                bool required) {
+	auto* option =
+			cmd.add_option("--qsp", path,
+			               "JSON input describing QSP, GQSP, or polynomial payloads")
+					->check(CLI::ExistingFile)
+					->type_name("FILE")
+					->group(std::string{group});
+	if (required) {
+		option->required();
+	}
+}
+
+void configure_solve(CLI::App& cmd, SolveArgs& raw) {
+	add_shared_formatting(cmd);
 
 	auto method_choices =
 			CLI::CheckedTransformer({{"generalized", "generalized"},
 			                         {"classic", "classic"}},
 			                        CLI::ignore_case);
-	auto init_state_choices =
+	auto init_choices =
+			CLI::CheckedTransformer({{"zero", "zero"},
+			                         {"plus", "plus"},
+			                         {"random", "random"}},
+			                        CLI::ignore_case);
+
+	cmd.add_option("-m,--matrix", raw.matrix_path,
+	               "Input original-space matrix file (.h5)")
+			->required()
+			->check(CLI::ExistingFile)
+			->type_name("FILE")
+			->group("Inputs");
+	add_qsp_option(cmd, raw.qsp_path, "Inputs", true);
+
+	auto* rhs_option =
+			cmd.add_option("--rhs-state-file", raw.rhs_state_file,
+			               "Load the original-space right-hand side b from an HDF5 file")
+					->check(CLI::ExistingFile)
+					->type_name("FILE")
+					->group("State source");
+	auto* init_option =
+			cmd.add_option("--init-state", raw.init_state_name,
+			               "Initialise |b> to a preset state")
+					->transform(init_choices)
+					->type_name("PRESET")
+					->group("State source");
+	rhs_option->excludes(init_option);
+	init_option->excludes(rhs_option);
+
+	cmd.add_option("--state-output", raw.state_output,
+	               "Write the normalized original-space solution state to an HDF5 file")
+			->type_name("FILE")
+			->group("Outputs");
+	cmd.add_option("--solution-output", raw.solution_output,
+	               "Write the reconstructed original-space solution vector x to an HDF5 file")
+			->type_name("FILE")
+			->group("Outputs");
+
+	cmd.add_option("--method", raw.method_name,
+	               "QSVT implementation to use (generalized|classic)")
+			->transform(method_choices)
+			->type_name("METHOD")
+			->capture_default_str()
+			->group("Algorithm");
+	auto* scale_option =
+			cmd.add_option("--transform-scale", raw.transform_scale,
+			               "Expected reciprocal scale factor c for custom solve payloads")
+					->type_name("REAL")
+					->capture_default_str()
+					->group("Algorithm");
+	cmd.add_flag(
+			"--allow-precomputed-fallback", raw.allow_precomputed_fallback,
+			"Allow fallback to built-in precomputed phases when solving the default inverse polynomial fails")
+			->group("Algorithm");
+
+	cmd.callback([&raw, scale_option]() {
+		raw.has_transform_scale = scale_option->count() > 0;
+	});
+}
+
+void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
+	add_shared_formatting(cmd);
+
+	auto method_choices =
+			CLI::CheckedTransformer({{"generalized", "generalized"},
+			                         {"classic", "classic"}},
+			                        CLI::ignore_case);
+	auto init_choices =
 			CLI::CheckedTransformer({{"zero", "zero"},
 			                         {"plus", "plus"},
 			                         {"random", "random"}},
@@ -94,253 +321,113 @@ auto main(int argc, char* argv[]) -> int {
 			                         {"none", "none"}},
 			                        CLI::ignore_case);
 
-	auto* solve_cmd =
-			app.add_subcommand("solve",
-			                   "Solve a full-rank square system A x = b from original-space inputs");
-	add_matrix_and_qsp(*solve_cmd, solve_matrix_path, solve_qsp_path);
-	solve_cmd
-			->add_option("--state-output", solve_state_output_path,
-			             "Write the normalized original-space solution state to an HDF5 file")
-			->type_name("FILE");
-	solve_cmd
-			->add_option("--solution-output", solve_solution_output_path,
-			             "Write the reconstructed original-space solution vector x to an HDF5 file")
-			->type_name("FILE");
-	solve_cmd
-			->add_option("--method", solve_method_choice,
-			             "QSVT implementation to use (generalized|classic)")
+	auto* matrix_option =
+			cmd.add_option("-m,--matrix", raw.matrix_path,
+			               "Input original matrix file (.h5 supported by the loader)")
+					->check(CLI::ExistingFile)
+					->type_name("FILE")
+					->group("Inputs");
+	auto* embedded_option =
+			cmd.add_option("--embedded-operator-file", raw.embedded_operator_file,
+			               "Load a serialized canonical block encoding instead of constructing one from --matrix")
+					->check(CLI::ExistingFile)
+					->type_name("FILE")
+					->group("Inputs");
+	matrix_option->excludes(embedded_option);
+	embedded_option->excludes(matrix_option);
+
+	auto* state_file_option =
+			cmd.add_option("--state-file", raw.state_file,
+			               "Load a full-register embedded state from an HDF5 file")
+					->check(CLI::ExistingFile)
+					->type_name("FILE")
+					->group("State source");
+	auto* data_state_option =
+			cmd.add_option("--data-state-file", raw.data_state_file,
+			               "Load a data-register state from an HDF5 file and embed it automatically")
+					->check(CLI::ExistingFile)
+					->type_name("FILE")
+					->group("State source");
+	auto* init_option =
+			cmd.add_option("--init-state", raw.init_state_name,
+			               "Initialise the raw register to a preset state")
+					->transform(init_choices)
+					->type_name("PRESET")
+					->group("State source");
+	state_file_option->excludes(data_state_option);
+	state_file_option->excludes(init_option);
+	data_state_option->excludes(state_file_option);
+	data_state_option->excludes(init_option);
+	init_option->excludes(state_file_option);
+	init_option->excludes(data_state_option);
+
+	cmd.add_option("--state-output", raw.state_output,
+	               "Write the final raw register amplitudes to an HDF5 file")
+			->type_name("FILE")
+			->group("Outputs");
+
+	add_qsp_option(cmd, raw.qsp_path, "Inputs", true);
+	cmd.add_option("--postselection", raw.postselection_name,
+	               "Embedded generalized-QSVT postselection mode (auto|odd|even|none)")
+			->transform(postselection_choices)
+			->type_name("MODE")
+			->capture_default_str()
+			->group("Algorithm");
+	cmd.add_option("--method", raw.method_name,
+	               "QSVT implementation to use (generalized|classic)")
 			->transform(method_choices)
-			->type_name("METHOD");
-	auto* solve_transform_scale_option =
-			solve_cmd
-					->add_option("--transform-scale", solve_transform_scale,
-					             "Expected reciprocal scale factor c for custom solve payloads")
-					->type_name("REAL");
-	solve_cmd->add_flag(
-			"--allow-precomputed-fallback", solve_allow_precomputed_fallback,
-			"Allow fallback to built-in precomputed phases when solving the default inverse polynomial fails");
-	auto* solve_state_group = solve_cmd->add_option_group(
-			"Solve state initialisation",
-			"Choose exactly one original-space right-hand-side source b");
-	solve_state_group
-			->add_option("--rhs-state-file", rhs_state_file_path,
-			             "Load the original-space right-hand side b from an HDF5 file")
-			->check(CLI::ExistingFile)
-			->type_name("FILE");
-	solve_state_group
-			->add_option("--init-state", solve_init_state_choice,
-			             "Initialise |b> to a preset state")
-			->transform(init_state_choices)
-			->type_name("PRESET");
-	solve_state_group->require_option(1);
+			->type_name("METHOD")
+			->capture_default_str()
+			->group("Algorithm");
+	cmd.add_flag(
+			"--allow-precomputed-fallback", raw.allow_precomputed_fallback,
+			"Allow fallback to built-in precomputed phases when solving the default inverse polynomial fails")
+			->group("Algorithm");
+}
+
+[[nodiscard]] auto log_and_fail(std::string const& message) -> int {
+	spdlog::error("{}", message);
+	return EXIT_FAILURE;
+}
+
+}  // namespace
+
+auto main(int argc, char* argv[]) -> int {
+	RootArgs root{};
+	SolveArgs solve{};
+	EmbeddedArgs embedded{};
+
+	CLI::App app{"Quantum Singular Value Transformation (QSVT) Application"};
+	configure_root(app, root);
+
+	auto* solve_cmd = app.add_subcommand(
+			"solve",
+			"Solve a full-rank square system A x = b from original-space inputs");
+	configure_solve(*solve_cmd, solve);
 
 	auto* embedded_cmd = app.add_subcommand(
-			"embedded",
-			"Expert workflow for raw embedded-register simulation");
-	embedded_cmd
-			->add_option("-m,--matrix", embedded_matrix_path,
-			             "Input original matrix file (.h5 supported by the loader)")
-			->check(CLI::ExistingFile);
-	auto* embedded_operator_option =
-			embedded_cmd
-					->add_option("--embedded-operator-file", embedded_operator_file_path,
-					             "Load a serialized canonical block encoding instead of constructing one from --matrix")
-					->check(CLI::ExistingFile)
-					->type_name("FILE");
-	embedded_cmd
-			->add_option("--qsp,--angles", embedded_qsp_path,
-			             "JSON input describing QSP/GQSP angles or a polynomial")
-			->required()
-			->check(CLI::ExistingFile);
-	auto* embedded_state_group = embedded_cmd->add_option_group(
-			"Embedded state initialisation",
-			"Choose exactly one raw-register state source");
-	auto* embedded_state_file_option =
-			embedded_state_group
-					->add_option("--state-file", embedded_state_file_path,
-					             "Load a full-register embedded state from an HDF5 file")
-					->check(CLI::ExistingFile)
-					->type_name("FILE");
-	auto* embedded_data_state_file_option =
-			embedded_state_group
-					->add_option("--data-state-file", embedded_data_state_file_path,
-					             "Load a data-register state from an HDF5 file and embed it automatically")
-					->check(CLI::ExistingFile)
-					->type_name("FILE");
-	embedded_state_group
-			->add_option("--init-state", embedded_init_state_choice,
-			             "Initialise the raw register to a preset state (zero|plus|random)")
-			->transform(init_state_choices)
-			->type_name("PRESET");
-	embedded_state_group->require_option(1);
-	auto* embedded_state_output_option =
-			embedded_cmd
-					->add_option("--state-output", embedded_state_output_path,
-					             "Write the final raw register amplitudes to an HDF5 file")
-					->type_name("FILE");
-	embedded_cmd
-			->add_option("--postselection", embedded_postselection_choice,
-			             "Embedded generalized-QSVT postselection mode (auto|odd|even|none)")
-			->transform(postselection_choices)
-			->type_name("MODE");
-	embedded_cmd->add_flag("--no-postselection", embedded_disable_postselection,
-	                       "Disable generalized-QSVT postselection (equivalent to --postselection none)");
-	embedded_cmd
-			->add_option("--method", embedded_method_choice,
-			             "QSVT implementation to use (generalized|classic)")
-			->transform(method_choices)
-			->type_name("METHOD");
-	embedded_cmd->add_flag(
-			"--allow-precomputed-fallback", embedded_allow_precomputed_fallback,
-			"Allow fallback to built-in precomputed phases when solving the default inverse polynomial fails");
-
-	std::vector<std::string> args;
-	args.reserve(static_cast<std::size_t>(std::max(argc - 1, 0)));
-	for (int i = 1; i < argc; ++i) {
-		args.emplace_back(argv[i]);
-	}
-	if (should_inject_default_solve(args)) {
-		args.insert(args.begin(), "solve");
-	}
+			"embedded", "Expert workflow for raw embedded-register simulation");
+	configure_embedded(*embedded_cmd, embedded);
 
 	try {
-		app.parse(args);
+		app.parse(argc, argv);
 	} catch (CLI::ParseError const& e) {
 		return app.exit(e);
 	}
 
-	if (quiet) {
-		spdlog::set_level(spdlog::level::err);
-	} else if (verbose) {
-		spdlog::set_level(spdlog::level::debug);
-	} else {
-		spdlog::set_level(spdlog::level::info);
-	}
+	set_log_level(root);
 
-	auto parse_preset = [](std::string const& value)
-			-> std::optional<InitialStatePreset> {
-		if (value.empty()) {
-			return std::nullopt;
+	if (solve_cmd->parsed()) {
+		auto const config = build_solve_config(root, solve);
+		if (!config) {
+			return log_and_fail(config.error());
 		}
-		return qsvt::driver::parse_init_state(value);
-	};
-
-	auto parse_method_value = [](std::string const& value)
-			-> std::optional<QSVTMethod> {
-		return qsvt::driver::parse_method(value);
-	};
-
-	if (*solve_cmd) {
-		auto const preset_state = parse_preset(solve_init_state_choice);
-		if (!solve_init_state_choice.empty() && !preset_state) {
-			spdlog::error("Unsupported init-state preset '{}'", solve_init_state_choice);
-			return EXIT_FAILURE;
-		}
-		auto const method = parse_method_value(solve_method_choice);
-		if (!method) {
-			spdlog::error("Unsupported method '{}'", solve_method_choice);
-			return EXIT_FAILURE;
-		}
-
-		bool const rhs_selected = !rhs_state_file_path.empty();
-		bool const preset_selected = !solve_init_state_choice.empty();
-		if (static_cast<int>(rhs_selected) + static_cast<int>(preset_selected) != 1) {
-			spdlog::error(
-					"'solve' requires exactly one of --rhs-state-file or --init-state");
-			return EXIT_FAILURE;
-		}
-
-		qsvt::driver::CliConfig const config{
-				.matrix_path = std::filesystem::path{solve_matrix_path},
-				.embedded_operator_file = std::nullopt,
-				.qsp_input_path = std::filesystem::path{solve_qsp_path},
-				.verbose = verbose,
-				.quiet = quiet,
-				.workflow = WorkflowMode::Solve,
-				.method = *method,
-				.rhs_state_file = rhs_selected
-				                          ? std::optional<std::filesystem::path>{rhs_state_file_path}
-				                          : std::nullopt,
-				.state_file = std::nullopt,
-				.data_state_file = std::nullopt,
-				.preset_state = preset_state,
-				.state_output = solve_state_output_path.empty()
-					                        ? std::nullopt
-					                        : std::optional<std::filesystem::path>{solve_state_output_path},
-				.solution_output = solve_solution_output_path.empty()
-					                           ? std::nullopt
-					                           : std::optional<std::filesystem::path>{solve_solution_output_path},
-				.postselection = qsvt::driver::PostselectionMode::None,
-				.allow_precomputed_fallback = solve_allow_precomputed_fallback,
-				.transform_scale = solve_transform_scale,
-				.has_transform_scale = solve_transform_scale_option->count() > 0,
-		};
-		return qsvt::driver::run_simulation(config);
+		return qsvt::driver::run_simulation(*config);
 	}
 
-	auto const preset_state = parse_preset(embedded_init_state_choice);
-	if (!embedded_init_state_choice.empty() && !preset_state) {
-		spdlog::error("Unsupported init-state preset '{}'",
-		              embedded_init_state_choice);
-		return EXIT_FAILURE;
+	auto const config = build_embedded_config(root, embedded);
+	if (!config) {
+		return log_and_fail(config.error());
 	}
-	auto const method = parse_method_value(embedded_method_choice);
-	if (!method) {
-		spdlog::error("Unsupported method '{}'", embedded_method_choice);
-		return EXIT_FAILURE;
-	}
-	bool const embedded_matrix_selected = !embedded_matrix_path.empty();
-	bool const embedded_operator_selected = embedded_operator_option->count() > 0;
-	if (static_cast<int>(embedded_matrix_selected) +
-	            static_cast<int>(embedded_operator_selected) !=
-	    1) {
-		spdlog::error(
-				"'embedded' requires exactly one of --matrix or --embedded-operator-file");
-		return EXIT_FAILURE;
-	}
-
-	if (embedded_disable_postselection) {
-		embedded_postselection_choice = "none";
-	}
-	auto const postselection =
-			qsvt::driver::parse_postselection(embedded_postselection_choice);
-	if (!postselection) {
-		spdlog::error("Unsupported postselection mode '{}'",
-		              embedded_postselection_choice);
-		return EXIT_FAILURE;
-	}
-
-	qsvt::driver::CliConfig const config{
-			.matrix_path = embedded_matrix_selected
-				               ? std::optional<std::filesystem::path>{
-						                 std::filesystem::path{embedded_matrix_path}}
-				               : std::nullopt,
-			.embedded_operator_file = embedded_operator_selected
-					                         ? std::optional<std::filesystem::path>{
-								                   embedded_operator_file_path}
-					                         : std::nullopt,
-			.qsp_input_path = std::filesystem::path{embedded_qsp_path},
-			.verbose = verbose,
-			.quiet = quiet,
-			.workflow = WorkflowMode::Embedded,
-			.method = *method,
-			.rhs_state_file = std::nullopt,
-			.state_file = embedded_state_file_option->count() > 0
-				                      ? std::optional<std::filesystem::path>{embedded_state_file_path}
-				                      : std::nullopt,
-			.data_state_file = embedded_data_state_file_option->count() > 0
-					                   ? std::optional<std::filesystem::path>{embedded_data_state_file_path}
-					                   : std::nullopt,
-			.preset_state = preset_state,
-			.state_output = embedded_state_output_option->count() > 0
-				                        ? std::optional<std::filesystem::path>{embedded_state_output_path}
-				                        : std::nullopt,
-			.solution_output = std::nullopt,
-			.postselection = *postselection,
-			.allow_precomputed_fallback = embedded_allow_precomputed_fallback,
-			.transform_scale = 1.0,
-			.has_transform_scale = false,
-	};
-
-	return qsvt::driver::run_simulation(config);
+	return qsvt::driver::run_simulation(*config);
 }

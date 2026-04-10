@@ -258,19 +258,6 @@ auto save_json(std::filesystem::path const& path, JsonReport const& report)
 
 }  // namespace
 
-auto parse_mode(std::string_view name) -> std::optional<Mode> {
-	if (name == "standard") {
-		return Mode::Standard;
-	}
-	if (name == "matvec") {
-		return Mode::MatVec;
-	}
-	if (name == "qsvt-inverse") {
-		return Mode::QsvtInverse;
-	}
-	return std::nullopt;
-}
-
 auto mode_label(Mode mode) -> std::string_view {
 	switch (mode) {
 		case Mode::Standard:
@@ -302,7 +289,12 @@ auto run(CliConfig const& config) -> int {
 	}
 
 	driver_common::QuestEnvGuard env_guard{};
-	(void)env_guard;
+	auto const quest_env = getQuESTEnv();
+	bool const is_root = quest_env.rank == 0;
+	bool const is_distributed = quest_env.numNodes > 1;
+	if (is_distributed && !is_root) {
+		spdlog::set_level(spdlog::level::off);
+	}
 
 	auto psi_result =
 			utils::io::state_vector::read_state_vector(config.psi_state_path);
@@ -390,28 +382,30 @@ auto run(CliConfig const& config) -> int {
 		return EXIT_FAILURE;
 	}
 
-	print_summary(*result);
+	if (is_root) {
+		print_summary(*result);
 
-	JsonReport report{
-			.mode = std::string(mode_label(config.mode)),
-			.p_zero = result->p_zero,
-			.e_success = result->e_success,
-			.signal_2p_minus_1 = result->signal_2p_minus_1,
-			.overlap_estimate = result->overlap_estimate,
-			.normalized_overlap = result->normalized_overlap,
-			.w_norm = result->w_norm,
-	};
-	auto emit = emit_json(report);
-	if (!emit) {
-		spdlog::error("{}", emit.error());
-		return EXIT_FAILURE;
-	}
-
-	if (config.output_json_path) {
-		auto save = save_json(*config.output_json_path, report);
-		if (!save) {
-			spdlog::error("{}", save.error());
+		JsonReport report{
+				.mode = std::string(mode_label(config.mode)),
+				.p_zero = result->p_zero,
+				.e_success = result->e_success,
+				.signal_2p_minus_1 = result->signal_2p_minus_1,
+				.overlap_estimate = result->overlap_estimate,
+				.normalized_overlap = result->normalized_overlap,
+				.w_norm = result->w_norm,
+		};
+		auto emit = emit_json(report);
+		if (!emit) {
+			spdlog::error("{}", emit.error());
 			return EXIT_FAILURE;
+		}
+
+		if (config.output_json_path) {
+			auto save = save_json(*config.output_json_path, report);
+			if (!save) {
+				spdlog::error("{}", save.error());
+				return EXIT_FAILURE;
+			}
 		}
 	}
 

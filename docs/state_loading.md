@@ -4,7 +4,7 @@ This guide defines how `qsvt_bin` initializes inputs in the current CLI.
 
 ## 1. Main Workflow: `solve`
 
-`qsvt_bin` defaults to `solve`.
+Use the explicit `solve` subcommand for the original-problem workflow.
 
 `solve` is the original-problem workflow:
 
@@ -111,7 +111,7 @@ If `--state-output` is supplied in `embedded`, the driver writes the final raw r
 - `even`
 - `none`
 
-Use `--no-postselection` as a shortcut for `--postselection none`.
+Use `--postselection none` to disable postselection explicitly.
 
 ## 7. Common Failure Modes
 
