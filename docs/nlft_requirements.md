@@ -18,7 +18,7 @@ From the paper `Inverse nonlinear fast Fourier transform on SU(2) with applicati
 - Section 2.2: `b ∈ B` iff `1 - bb* >= 0` on the unit circle.
 - Eq. (10): stable regime uses `S_eta` with `sup_{|z|=1}|b(z)| <= 1 - eta`, `eta in (0,1)`.
 - Section 2.3: as `sup|b| -> 1`, conditioning worsens (bounds scale like `1/eta`).
-- Section 3 (Task 1): general Laurent inputs can be shifted so the minimum degree is zero without changing the core inverse-NLFT problem.
+- Section 3: general Laurent inputs can be shifted so the minimum degree is zero without changing the core inverse-NLFT problem.
 
 Interpretation for solver users:
 

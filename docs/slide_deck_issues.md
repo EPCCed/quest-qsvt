@@ -7,6 +7,20 @@ Scope:
 - Resolution scope: docs, runtime behavior, diagnostics, and tests
 - Status: implemented and validated in targeted test suites
 
+Follow-up clarification:
+
+- After the initial slide-deck triage, users clarified that the main CLI should accept the original-space linear system `A x = b`, not a hand-embedded matrix and full-register state.
+- The current CLI now reflects that interpretation:
+  - `qsvt_bin` defaults to `solve`
+  - `solve` takes original-space `A` and `b`
+  - `embedded` is the expert raw-register workflow
+- The current solve contract is intentionally narrower than the earlier remediation draft:
+  - full-rank square matrices only
+  - non-square pseudoinverse workflows are not exposed in `solve`
+- For a square `2^n x 2^n` system:
+  - generalized uses `n + 3` qubits
+  - classic uses `n + 2` qubits
+
 ## Executive Summary
 
 The reported issues fell into three groups:
@@ -27,12 +41,20 @@ High-level policy decisions now implemented:
 
 User-visible outcomes:
 
-- New `qsvt_bin` state path: `--data-state-file` for direct data-vector loading and automatic odd-right embedding.
+- `qsvt_bin solve` is now the default original-problem workflow for `A x = b`.
+- `qsvt_bin embedded` remains available for raw embedded-register simulation.
+- `solve` reconstructs the original-space solution vector and can write both `x` and `x / ||x||`.
+- Solve validation is explicit: full-rank square matrices only.
+- New `qsvt_bin` expert state path: `--data-state-file` for direct data-vector loading and automatic embedding.
 - New fallback gating in both drivers:
   - `qsvt_bin --allow-precomputed-fallback`
   - `hadamard_test_bin --allow-precomputed-fallback`
 - QSP postselection requests (`odd/even/none`) are now honored on the QSP angle path.
 - Non-contractive polynomial failures now report estimated `||B||_inf` and `eta`.
+- External validation is now explicit:
+  - offline fixture-backed oracle tests for classic and generalized paths
+  - live `uv` validation against `pyqsp` and `LorenzoLaneve/nlft-qsp`
+- Seeded end-to-end solve integration now reconstructs `A^{-1}`, `x`, and the normalized solution state for both classic and generalized methods on random square systems.
 
 ## Categorization Rubric
 
@@ -50,7 +72,7 @@ Each row is labeled with `Primary / Secondary` classification.
 | 6-7 | Chebyshev path computes phases but QSVT apply fails | Solver path worked; default extraction policy caused avoidable postselection failures | Code / Document | Changed solver-polynomial `auto` postselection to `none`; preserved explicit `odd/even`; added checked apply status path to expose concrete failure reason | Integration tests: polynomial `auto` success and explicit odd failure path in `unit_tests_qsvt_driver`; status labels via checked API |
 | 8 | Monomial `1/x` rejected with `\|\|B\|\|_inf < 1` | Expected behavior under NLFT contractivity constraints | Theory / Document | Kept strict rejection; added quantitative diagnostics (`||B||_inf`, `eta = 1 - ||B||_inf`) and remediation hints in drivers | Driver logs now include measured sup norm and eta; regression path in driver tests for non-contractive payload |
 | 9 | Simple monomials produced mostly-zero angle pairs; only `0.5x` looked right | Sparse phase structure can be valid; forced postselection was the practical failure mode | Theory / Document | Removed polynomial auto parity extraction (`auto -> none`); added regression set for `0.5x^n` (`n=1..5`); documented sparse-angle validity and extraction semantics | Integration test loop in `unit_tests_qsvt_driver` |
-| 10-11 | pyqsp QSP angle convention appeared opposite expected GQSP mapping | Conventions were compatible but under-explained (gauge/parameterization confusion) | Document / Theory | Added explicit conversion/convention section in README, including pyqsp interoperability table and caution on semantic vs gauge-equivalent transforms | README convention and interoperability section updated |
+| 10-11 | pyqsp QSP angle convention appeared opposite expected GQSP mapping | Conventions were compatible but under-explained (gauge/parameterization confusion) | Document / Theory | Added explicit conversion/convention section in README, including pyqsp interoperability table and caution on semantic vs gauge-equivalent transforms; added committed oracle fixtures and live `uv` validation against `pyqsp` and `nlft-qsp` | README convention and interoperability section updated; fixture-backed tests under `test/data/qsp_oracles` and oracle-backed solver/runtime tests |
 | 12 | QSP path ignored requested postselection | Compatibility wrapper hardcoded `postselection=None` and driver effectively ignored requested mode | Code / Document | Extended `apply_qsvt(...)` to accept postselection; driver now resolves QSP `auto -> none` and forwards explicit `odd/even/none` | Compatibility test verifies forwarded postselection; driver integration test verifies explicit postselection behavior |
 | 13A | Built-in precomputed inverse worked for one matrix but failed on another with same `(alpha, kappa)` | Matrix-agnostic fallback masked matrix/spectrum sensitivity | Code / Theory | Implemented solver-first default; fallback requires explicit `--allow-precomputed-fallback`; added warning when fallback is used; applied in both `qsvt_bin` and `hadamard_test_bin` | Fallback-gating tests in `unit_tests_qsvt_driver` and `unit_tests_hadamard_driver` |
 | 13B | Degree-3 unit-test angles worked on one diagonal family but degraded on another | Precomputed angles are matrix/spectrum-specific, not portable by `(alpha, kappa)` alone | Theory / Document | Added portability caveat to docs; added regression that reuses fixed angle set on shifted spectrum and asserts materially larger error | New regression in `unit_tests_qsvt` (`matrix-specific and not portable`) |
@@ -75,6 +97,8 @@ Key tests added/updated:
 - `test/driver/unit_tests_hadamard_driver.cpp`
 - `test/qsvt_tools/unit_tests_compatibility.cpp`
 - `test/qsvt_tools/unit_tests_qsvt.cpp`
+- `test/qsp_tools/unit_tests_qsp_solvers.cpp`
+- `test/data/qsp_oracles/*.json`
 
 ## Interpretation Guide
 

@@ -41,7 +41,7 @@ target_sources(
 		FILE_SET test_support_headers
 		TYPE HEADERS
 		BASE_DIRS support
-		FILES support/test_helpers.hpp
+		FILES support/test_helpers.hpp support/qsp_oracles.hpp
 )
 
 add_subdirectory(utils)
@@ -120,3 +120,33 @@ target_link_libraries(
 					glaze::glaze
 					json_reader
 )
+
+find_program(UV_EXECUTABLE NAMES uv)
+if(UV_EXECUTABLE)
+	set(QSP_ORACLE_CACHE_DIR "${CMAKE_BINARY_DIR}/.cache/uv")
+	set(QSP_ORACLE_PACKAGES
+	    --with pyqsp
+	    --with git+https://github.com/LorenzoLaneve/nlft-qsp)
+
+	add_custom_target(
+		qsp_oracle_validate
+		COMMAND
+			${CMAKE_COMMAND} -E env UV_CACHE_DIR=${QSP_ORACLE_CACHE_DIR}
+			${UV_EXECUTABLE} run ${QSP_ORACLE_PACKAGES} python
+			${CMAKE_CURRENT_SOURCE_DIR}/data/check_qsp_oracles.py
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+		COMMENT "Validating committed QSP oracle fixtures with uv-managed pyqsp and nlft-qsp"
+		VERBATIM
+	)
+
+	add_custom_target(
+		qsp_oracle_regen
+		COMMAND
+			${CMAKE_COMMAND} -E env UV_CACHE_DIR=${QSP_ORACLE_CACHE_DIR}
+			${UV_EXECUTABLE} run ${QSP_ORACLE_PACKAGES} python
+			${CMAKE_CURRENT_SOURCE_DIR}/data/gen_qsp_oracles.py
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+		COMMENT "Regenerating committed QSP oracle fixtures with uv-managed pyqsp and nlft-qsp"
+		VERBATIM
+	)
+endif()

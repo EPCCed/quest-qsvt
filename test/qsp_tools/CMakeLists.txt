@@ -103,6 +103,8 @@ target_link_libraries(
 					Catch2::Catch2WithMain
 					Eigen3::Eigen
 					fmt::fmt-header-only
+					glaze::glaze
+					quest_qsvt::quest_test_support
 					spdlog::spdlog_header_only
 					range-v3::range-v3
 					quest_qsvt::qsvt_config

@@ -79,9 +79,11 @@ target_link_libraries(
 		        Eigen3::Eigen
 		        range-v3::range-v3
 		        fmt::fmt-header-only
+		        glaze::glaze
 		        spdlog::spdlog_header_only
-		        quest_qsvt::qsvt_tools
+	        quest_qsvt::qsvt_tools
 		        quest_qsvt::qsp_tools
+		        json_reader
 		        quest_qsvt::utilities
 		        quest_qsvt::qsvt_config
 		        QuEST::QuEST)
