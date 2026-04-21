@@ -8,13 +8,14 @@ QuEST-QSVT is a modern C++23 implementation of Quantum Singular Value Transforma
 
 ## Build System and Common Commands
 
-Use CMake presets (see `CMakePresets.json`) for a reproducible, cross‑platform setup:
+Use CMake presets for a reproducible, cross‑platform setup. Check `CMakeUserPresets.json` first if it exists, and prefer presets defined there when they fit the task; otherwise fall back to `CMakePresets.json`:
 
 ```bash
 # Configure (choose appropriate preset for your platform)
 cmake --preset=unix-clang-debug     # macOS/Linux with Clang
 cmake --preset=unix-gcc-debug       # Linux with GCC
 cmake --preset=windows-debug        # Windows with MSVC
+cmake --preset=unix-clang-debug -Dquest_qsvt_ENABLE_IO_TESTS=ON  # enable fixture-backed IO tests
 
 # Build
 cmake --build out/build/unix-clang-debug
@@ -25,20 +26,24 @@ ctest --preset=test-unix-clang-debug
 # Build documentation (Doxygen)
 cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
 
-# Run the main application
-./out/build/unix-clang-debug/src/driver/qsvt_bin \
-  --matrix datasets/example.h5 \
-  --qsp configs/gqsp_angles.json \
-  --init-state plus
+# Validate/regenerate committed QSP oracle fixtures (when `uv` is available)
+cmake --build out/build/unix-clang-debug --target qsp_oracle_validate
+cmake --build out/build/unix-clang-debug --target qsp_oracle_regen
+
+# Inspect the CLI workflows
+./out/build/unix-clang-debug/src/driver/qsvt_bin --help
+./out/build/unix-clang-debug/src/driver/qsvt_bin solve --help
+./out/build/unix-clang-debug/src/driver/qsvt_bin embedded --help
+./out/build/unix-clang-debug/src/driver/hadamard_test_bin --help
 ```
 
 Available configure presets:
-- Debug: `clion-gcc-debug, unix-clang-debug`, `unix-gcc-debug`, `windows-debug`
-- Release: `clion-gcc-release, unix-clang-release`, `unix-gcc-release`, `windows-release`
+- Debug: `unix-clang-debug`, `unix-gcc-debug`, `windows-debug`, `windows-clang-debug`
+- Release: `unix-clang-release`, `unix-gcc-release`, `windows-release`, `windows-clang-release`, `nix-release`
 
 Notes:
-- vcpkg is required; ensure `VCPKG_ROOT` is set for configure.
-- The primary binary is `src/driver/qsvt_bin` under the chosen preset build dir.
+- Most presets inherit the vcpkg toolchain; ensure `VCPKG_ROOT` is set before configure. `nix-release` is the exception.
+- The primary CLI is `src/driver/qsvt_bin`, which now requires an explicit workflow subcommand (`solve` or `embedded`); `src/driver/hadamard_test_bin` provides the overlap-test workflows.
 
 ## Code Architecture
 
@@ -104,7 +109,8 @@ The codebase is organized into several key components:
 Tests are organized by component (Catch2):
 - Unit tests use Catch2 framework
 - Component-specific test suites in `test/{component}/`
-- IO regression tests live in `test/io/` (HDF5 matrix fixtures, JSON parsing, state-vector I/O)
+- Driver tests in `test/driver/` cover CLI parsing for `qsvt_bin` (`solve`, `embedded`) and `hadamard_test_bin` (`standard`, `matvec`, `qsvt-inverse`)
+- IO regression tests live in `test/io/` (HDF5 matrix fixtures, JSON parsing, state-vector I/O) and are enabled with `-Dquest_qsvt_ENABLE_IO_TESTS=ON`
 - Integration tests in `test/quest_test.cpp`
 - Performance tests for FFT/DCT operations
 
@@ -117,7 +123,9 @@ ctest --preset=test-unix-clang-debug
 ./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_qsvt
 ./out/build/unix-clang-debug/test/qsp_tools/unit_tests_qsp_solvers
 ./out/build/unix-clang-debug/test/utils/unit_tests_utils
-./out/build/unix-clang-debug/test/qsp_tools/unit_tests_chebyshev
+./out/build/unix-clang-debug/test/driver/unit_tests_qsvt_driver
+./out/build/unix-clang-debug/test/driver/unit_tests_hadamard_driver
+./out/build/unix-clang-debug/test/io/unit_tests_h5_loader   # when IO tests are enabled
 ```
 
 Guidelines for agents:
