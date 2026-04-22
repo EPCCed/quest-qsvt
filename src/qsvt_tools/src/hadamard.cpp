@@ -10,6 +10,7 @@
 #include <bit>
 #include <cmath>
 #include <complex>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <variant>
@@ -56,6 +57,33 @@ auto qubits_from_dimension(Eigen::Index dim) -> std::optional<int> {
 	return static_cast<int>(std::countr_zero(as_u64));
 }
 
+template <typename T, typename Error>
+auto optional_cref_or(std::optional<T> const& opt, Error error)
+		-> std::expected<std::reference_wrapper<T const>, Error> {
+	return opt.transform(
+			         [](T const& value)
+					         -> std::expected<std::reference_wrapper<T const>, Error> {
+				         return std::cref(value);
+			         })
+	        .value_or(std::unexpected(error));
+}
+
+template <typename Range>
+auto has_values(std::optional<Range> const& values) -> bool {
+	return values.transform([](auto const& range) { return !range.empty(); })
+	        .value_or(false);
+}
+
+auto normalized_overlap(double overlap_estimate, OverlapOptions const& options)
+		-> std::optional<double> {
+	return options.solution_norm.and_then([&](double norm) -> std::optional<double> {
+		if (norm <= 0.0) {
+			return std::nullopt;
+		}
+		return overlap_estimate / norm;
+	});
+}
+
 auto validate_normalized(Eigen::VectorXcd const& state)
 		-> std::expected<void, HadamardError> {
 	if (state.size() <= 0) {
@@ -91,7 +119,7 @@ auto build_loader_unitary(Eigen::VectorXcd const& state)
 		return std::unexpected(norm_ok.error());
 	}
 	auto const dim = state.size();
-	if (!qubits_from_dimension(dim).has_value()) {
+	if (qubits_from_dimension(dim).value_or(-1) < 0) {
 		return std::unexpected(HadamardError::InvalidStateDimension);
 	}
 
@@ -196,8 +224,8 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 	if (psi.size() != phi.size()) {
 		return std::unexpected(HadamardError::InvalidStateDimension);
 	}
-	auto const data_qubits_opt = qubits_from_dimension(psi.size());
-	if (!data_qubits_opt) {
+	int const data_qubits = qubits_from_dimension(psi.size()).value_or(-1);
+	if (data_qubits < 0) {
 		return std::unexpected(HadamardError::InvalidStateDimension);
 	}
 	auto psi_norm = validate_normalized(psi);
@@ -218,7 +246,6 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 		return std::unexpected(loader_phi.error());
 	}
 
-	int const data_qubits = *data_qubits_opt;
 	int const total_qubits = 1 + data_qubits;
 
 	ScopedQureg qureg(total_qubits);
@@ -233,9 +260,9 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 	qsvt_tools::circuit::Circuit circuit;
 	circuit.add_hadamard(0);
 	circuit.add_state_controlled_unitary(control_qubit, {1}, data_targets,
-	                                     loader_psi.value());
+	                                     *loader_psi);
 	circuit.add_state_controlled_unitary(control_qubit, {0}, data_targets,
-	                                     loader_phi.value());
+	                                     *loader_phi);
 	circuit.add_hadamard(0);
 	circuit.apply(qureg.qureg);
 
@@ -245,28 +272,27 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 	result.e_success = 1.0;
 	result.signal_2p_minus_1 = 2.0 * p_zero - 1.0;
 	result.overlap_estimate = result.signal_2p_minus_1;
-	if (options.solution_norm && *options.solution_norm > 0.0) {
-		result.normalized_overlap =
-				result.overlap_estimate / options.solution_norm.value();
-	}
+	result.normalized_overlap =
+			normalized_overlap(result.overlap_estimate, options);
 	return result;
 }
 
 auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 		-> std::expected<OverlapResult, HadamardError> {
-	if (!inputs.matrix.has_value()) {
-		return std::unexpected(HadamardError::MatrixRequired);
+	auto matrix_ref = optional_cref_or(inputs.matrix, HadamardError::MatrixRequired);
+	if (!matrix_ref) {
+		return std::unexpected(matrix_ref.error());
 	}
-	if (inputs.matrix->rows() != inputs.matrix->cols()) {
+	auto const& matrix = matrix_ref->get();
+	if (matrix.rows() != matrix.cols()) {
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
 
-	auto block_encoding =
-			qsvt_tools::block_encoding::create_block_encoding(*inputs.matrix);
+	auto block_encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
 	if (!block_encoding) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
-	auto const& encoding = block_encoding.value();
+	auto const& encoding = *block_encoding;
 
 	auto const data_dim = encoding.PiR.cols();
 	auto psi_fit = fit_state_to_dimension(inputs.psi, data_dim);
@@ -295,13 +321,11 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 		return std::unexpected(loader_phi.error());
 	}
 
-	auto const data_qubits_opt = qubits_from_dimension(data_dim);
-	auto const query_qubits_opt = qubits_from_dimension(encoding.U.rows());
-	if (!data_qubits_opt || !query_qubits_opt) {
+	int const data_qubits = qubits_from_dimension(data_dim).value_or(-1);
+	int const query_qubits = qubits_from_dimension(encoding.U.rows()).value_or(-1);
+	if (data_qubits < 0 || query_qubits < 0) {
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
-	int const data_qubits = *data_qubits_opt;
-	int const query_qubits = *query_qubits_opt;
 	if (query_qubits <= data_qubits) {
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
@@ -347,32 +371,30 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 	result.overlap_estimate =
 			result.signal_2p_minus_1 * static_cast<double>(encoding.alpha) *
 			e_success;
-	if (options.solution_norm && *options.solution_norm > 0.0) {
-		result.normalized_overlap =
-				result.overlap_estimate / options.solution_norm.value();
-	}
+	result.normalized_overlap =
+			normalized_overlap(result.overlap_estimate, options);
 	return result;
 }
 
 auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
                            OverlapOptions const& options)
 		-> std::expected<OverlapResult, HadamardError> {
-	if (!inputs.matrix.has_value()) {
-		return std::unexpected(HadamardError::MatrixRequired);
+	auto matrix_ref = optional_cref_or(inputs.matrix, HadamardError::MatrixRequired);
+	if (!matrix_ref) {
+		return std::unexpected(matrix_ref.error());
 	}
-	if ((!inputs.gqsvt_angles.has_value() || inputs.gqsvt_angles->empty()) &&
-	    (!inputs.gqsvt_controls.has_value() || inputs.gqsvt_controls->empty())) {
+	auto const& matrix = matrix_ref->get();
+	if (!has_values(inputs.gqsvt_angles) && !has_values(inputs.gqsvt_controls)) {
 		return std::unexpected(HadamardError::AnglesRequired);
 	}
 	if (std::abs(options.explicit_scale_c) <= kProbTol) {
 		return std::unexpected(HadamardError::ScaleFactorRequired);
 	}
-	if (inputs.matrix->rows() != inputs.matrix->cols()) {
+	if (matrix.rows() != matrix.cols()) {
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
 
-	auto block_encoding =
-			qsvt_tools::block_encoding::create_block_encoding(*inputs.matrix);
+	auto block_encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
 	if (!block_encoding) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
@@ -403,26 +425,37 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 		return std::unexpected(loader_phi.error());
 	}
 
-	std::optional<qsvt_tools::circuit::Circuit> qsvt_circuit;
-	if (inputs.gqsvt_controls && !inputs.gqsvt_controls->empty()) {
-		qsvt_circuit = qsvt_tools::create_gqsvt_circuit(
-				*inputs.matrix, *inputs.gqsvt_controls, inputs.postselection);
-	} else {
-		qsvt_circuit = qsvt_tools::create_gqsvt_circuit(
-				*inputs.matrix, *inputs.gqsvt_angles, inputs.lambda,
-				inputs.postselection);
-	}
+	auto qsvt_circuit = inputs.gqsvt_controls
+	                            .and_then([&](auto const& controls)
+	                                              -> std::optional<qsvt_tools::circuit::Circuit> {
+		                            if (controls.empty()) {
+			                            return std::nullopt;
+		                            }
+		                            return qsvt_tools::create_gqsvt_circuit(
+			                                    matrix, controls, inputs.postselection);
+	                            })
+	                            .or_else([&]() {
+		                            return inputs.gqsvt_angles.and_then(
+		                                    [&](auto const& angles)
+				                                    -> std::optional<qsvt_tools::circuit::Circuit> {
+			                                    if (angles.empty()) {
+				                                    return std::nullopt;
+			                                    }
+			                                    return qsvt_tools::create_gqsvt_circuit(
+			                                            matrix, angles, inputs.lambda,
+			                                            inputs.postselection);
+		                                    });
+	                            });
 	if (!qsvt_circuit) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
 
 	auto controlled_qsvt = qsvt_circuit->make_controlled();
 	int const total_qubits = required_qubits(controlled_qsvt);
-	auto const data_qubits_opt = qubits_from_dimension(data_dim);
-	if (!data_qubits_opt) {
+	int const data_qubits = qubits_from_dimension(data_dim).value_or(-1);
+	if (data_qubits < 0) {
 		return std::unexpected(HadamardError::InvalidStateDimension);
 	}
-	int const data_qubits = *data_qubits_opt;
 	if (data_qubits >= total_qubits) {
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
@@ -475,10 +508,8 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	result.signal_2p_minus_1 = 2.0 * p_zero - 1.0;
 	result.overlap_estimate =
 			result.signal_2p_minus_1 * options.explicit_scale_c * e_success;
-	if (options.solution_norm && *options.solution_norm > 0.0) {
-		result.normalized_overlap =
-				result.overlap_estimate / options.solution_norm.value();
-	}
+	result.normalized_overlap =
+			normalized_overlap(result.overlap_estimate, options);
 	return result;
 }
 

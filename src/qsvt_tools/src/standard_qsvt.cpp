@@ -141,14 +141,13 @@ QSVTApplyStatus apply_qsvt_checked(
 	if (postselection != GQSVTPostselection::None) {
 		return QSVTApplyStatus::UnsupportedPostselection;
 	}
-	auto circuit_opt =
-			create_qsvt_circuit(matrix, qsvt_phases, lambda, 1e-12,
-			                    std::move(block_encoding_factory));
-	if (!circuit_opt) {
-		return QSVTApplyStatus::CircuitBuildFailed;
-	}
-	circuit_opt->apply(qureg);
-	return QSVTApplyStatus::Success;
+	return create_qsvt_circuit(matrix, qsvt_phases, lambda, 1e-12,
+	                           std::move(block_encoding_factory))
+			.transform([&](circuit::Circuit const& circuit) {
+				circuit.apply(qureg);
+				return QSVTApplyStatus::Success;
+			})
+			.value_or(QSVTApplyStatus::CircuitBuildFailed);
 }
 
 QSVTApplyStatus apply_qsvt_checked(
@@ -159,16 +158,16 @@ QSVTApplyStatus apply_qsvt_checked(
 		GQSVTPostselection postselection,
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory) {
-	auto circuit_opt = circuit::create_qsvt_circuit(matrix, angles, lambda,
-	                                                std::move(block_encoding_factory));
-	if (!circuit_opt) {
-		return QSVTApplyStatus::CircuitBuildFailed;
-	}
-	if (postselection != GQSVTPostselection::None) {
-		return QSVTApplyStatus::UnsupportedPostselection;
-	}
-	circuit_opt->apply(qureg);
-	return QSVTApplyStatus::Success;
+	return circuit::create_qsvt_circuit(matrix, angles, lambda,
+	                                    std::move(block_encoding_factory))
+			.transform([&](circuit::Circuit const& circuit) {
+				if (postselection != GQSVTPostselection::None) {
+					return QSVTApplyStatus::UnsupportedPostselection;
+				}
+				circuit.apply(qureg);
+				return QSVTApplyStatus::Success;
+			})
+			.value_or(QSVTApplyStatus::CircuitBuildFailed);
 }
 
 std::optional<circuit::Circuit> create_qsvt_circuit(
@@ -179,25 +178,19 @@ std::optional<circuit::Circuit> create_qsvt_circuit(
 	std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory) {
 	(void)hermiticity_tolerance;
-	auto positive_factory = block_encoding_factory;
-	auto conjugate_factory = block_encoding_factory;
-	auto positive_branch =
-			circuit::create_qsvt_circuit(matrix, qsvt_phases, lambda,
-			                             std::move(positive_factory));
-	if (!positive_branch) {
-		return std::nullopt;
-	}
-	auto conjugate_branch =
-			circuit::create_qsvt_circuit(matrix,
-			                             wx_to_runtime_conjugate_phases(qsvt_phases),
-			                             -lambda,
-			                             std::move(conjugate_factory));
-	if (!conjugate_branch) {
-		return std::nullopt;
-	}
-	return build_standard_polynomial_qsvt_circuit(*positive_branch,
-	                                              *conjugate_branch,
-	                                              qsvt_phases.size());
+	return circuit::create_qsvt_circuit(matrix, qsvt_phases, lambda,
+	                                    block_encoding_factory)
+			.and_then([&](circuit::Circuit const& positive_branch)
+					          -> std::optional<circuit::Circuit> {
+				return circuit::create_qsvt_circuit(
+						matrix, wx_to_runtime_conjugate_phases(qsvt_phases), -lambda,
+						block_encoding_factory)
+						.transform([&](circuit::Circuit const& conjugate_branch) {
+							return build_standard_polynomial_qsvt_circuit(
+									positive_branch, conjugate_branch,
+									qsvt_phases.size());
+						});
+			});
 }
 
 std::optional<circuit::Circuit> create_qsvt_circuit(

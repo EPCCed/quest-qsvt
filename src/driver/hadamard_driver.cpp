@@ -139,7 +139,7 @@ auto solve_polynomial_payload(json_poly const& poly,
 		}
 		return std::unexpected(std::move(msg));
 	}
-	auto const& controls = controls_expected.value();
+	auto const& controls = *controls_expected;
 	if (controls.gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
@@ -185,12 +185,16 @@ auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload,
 auto parse_qsp_payload(std::filesystem::path const& path,
                        bool allow_precomputed_fallback)
 		-> std::expected<ControlPayload, std::string> {
-	auto payload = utils::reader::json::read_json_input(path);
-	if (!payload) {
-		return std::unexpected(fmt::format("failed to parse '{}': {}", path.string(),
-		                                   glz::format_error(payload.error())));
-	}
-	return parse_qsp_payload(payload.value(), allow_precomputed_fallback);
+	return utils::reader::json::read_json_input(path)
+	        .transform(
+	                [&](auto const& payload) {
+		                return parse_qsp_payload(payload, allow_precomputed_fallback);
+	                })
+	        .transform_error([&](auto const& error) {
+		        return fmt::format("failed to parse '{}': {}", path.string(),
+		                           glz::format_error(error));
+	        })
+	        .and_then([](auto&& parsed) { return std::move(parsed); });
 }
 
 auto parse_default_qsp_payload(bool allow_precomputed_fallback)
@@ -346,7 +350,7 @@ auto run(CliConfig const& config) -> int {
 			              config.matrix_path->string(), matrix_result.error());
 			return EXIT_FAILURE;
 		}
-		inputs.matrix = driver_common::matrix_to_dense(matrix_result.value());
+		inputs.matrix = driver_common::matrix_to_dense(*matrix_result);
 	}
 
 	if (config.mode == Mode::QsvtInverse) {
@@ -355,10 +359,17 @@ auto run(CliConfig const& config) -> int {
 			return EXIT_FAILURE;
 		}
 		auto parsed = config.qsp_input_path
-				              ? parse_qsp_payload(*config.qsp_input_path,
-				                                config.allow_precomputed_fallback)
-				              : parse_default_qsp_payload(
-				                        config.allow_precomputed_fallback);
+				              .transform([&](auto const& path) {
+					              return parse_qsp_payload(
+							              path, config.allow_precomputed_fallback);
+				              })
+				              .or_else([&]() {
+					              return std::optional{
+							              parse_default_qsp_payload(
+									              config.allow_precomputed_fallback)};
+				              })
+				              .value_or(std::unexpected(
+						              "internal error: failed to resolve qsp payload source"));
 		if (!parsed) {
 			spdlog::error("{}", parsed.error());
 			return EXIT_FAILURE;

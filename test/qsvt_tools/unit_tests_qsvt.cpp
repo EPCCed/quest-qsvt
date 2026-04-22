@@ -714,7 +714,7 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 	SECTION("Hermitian matrix") {
 		auto matrix = random_hermitian_matrix(matrix_size);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
-		REQUIRE(circuit_opt.has_value());
+		REQUIRE(circuit_opt);
 		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
 	}
 
@@ -722,7 +722,7 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 		auto matrix = qsvt_tools::block_encoding::pad_matrix_to_power_of_2(
 				random_matrix<std::complex<double>>(matrix_size, matrix_size));
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
-		REQUIRE(circuit_opt.has_value());
+		REQUIRE(circuit_opt);
 		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
 	}
 
@@ -730,11 +730,11 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 		Eigen::MatrixXcd const matrix =
 				random_matrix<std::complex<double>>(matrix_size + 2, matrix_size * 4);
 		auto const encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
-		REQUIRE(encoding.has_value());
+		REQUIRE(encoding);
 		REQUIRE(utils::matrix::is_power_of_2(encoding->U.rows()));
 
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
-		REQUIRE(circuit_opt.has_value());
+		REQUIRE(circuit_opt);
 		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
 	}
 }
@@ -1014,7 +1014,7 @@ TEST_CASE("Classic public circuit builder reproduces simple monomials on scalar 
 						                                return std::optional{
 								                                make_scalar_block_encoding(x)};
 					                                });
-			REQUIRE(circuit.has_value());
+			REQUIRE(circuit);
 
 			Qureg qureg = createQureg(2);
 			set_classic_top_block_input(qureg, Eigen::VectorXcd::Ones(1));
@@ -1082,7 +1082,7 @@ TEST_CASE("Bare native reflection-QSVT matches simple monomials on scalar matric
 					[x](Eigen::MatrixXcd const&) {
 						return std::optional{make_scalar_block_encoding(x)};
 					});
-			REQUIRE(circuit.has_value());
+			REQUIRE(circuit);
 
 			Qureg qureg = createQureg(1);
 			initZeroState(qureg);
@@ -1463,7 +1463,7 @@ TEST_CASE("GQSVT block-encoding factory override",
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
 				matrix, angles, 0.0, 1e-12, mock_factory);
 		REQUIRE(factory_called);
-		REQUIRE(circuit_opt.has_value());
+		REQUIRE(circuit_opt);
 	}
 
 	SECTION("apply_gqsvt forwards custom factory") {

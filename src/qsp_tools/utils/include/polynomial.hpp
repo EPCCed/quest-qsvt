@@ -1891,11 +1891,11 @@ auto make_colleague_matrix_three_term(
 	using Vec = Eigen::VectorX<Scalar>;
 
 	// degree n = max index with |c_n|>tol
-	auto opt_deg = poly.max_order(tol);
-	if (!opt_deg || *opt_deg <= 0) {
+	int const degree = poly.max_order(tol).value_or(0);
+	if (degree <= 0) {
 		return Mat(0, 0);
 	}
-	int n = *opt_deg;  // degree
+	int n = degree;  // degree
 	int N = n;         // matrix size is n×n
 
 	// coefficients c_0..c_n
@@ -2008,8 +2008,8 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Jacobi> const& poly)
 	using Real = real_t<Scalar>;
 
 	auto const tol = machine_threshold<Scalar>();
-	auto deg_opt = poly.max_order(tol);
-	if (!deg_opt || *deg_opt <= 0) {
+	int const degree = poly.max_order(tol).value_or(0);
+	if (degree <= 0) {
 		return Mat(0, 0);
 	}
 
@@ -2065,14 +2065,14 @@ auto sup_norm_on_interval(Polynomial<Scalar, B> const& p,
 	}
 
 	// Quick exits: empty / constant polynomial
-	auto deg_opt = p.max_order(machine_threshold<Scalar>());
-	if (!deg_opt) {
+	int const degree = p.max_order(machine_threshold<Scalar>()).value_or(-1);
+	if (degree < 0) {
 		// Zero polynomial -> norm 0 at endpoints
 		real_type Pa = std::abs(p.evaluate(a));
 		(void)Pa;  // silence warn; value always zero
 		return SupNormResult<Scalar>{real_type(0), a};
 	}
-	if (*deg_opt == 0) {
+	if (degree == 0) {
 		// Constant: just |c0|
 		real_type v = std::abs(p.evaluate(a));  // same at b
 		return SupNormResult<Scalar>{v, a};
@@ -2209,12 +2209,12 @@ auto sup_norm_on_disc(
 	if (coarse_N < 8)
 		coarse_N = 8;
 
-	auto deg_opt = p.max_order(machine_threshold<Scalar>());
-	if (!deg_opt) {
+	int const degree = p.max_order(machine_threshold<Scalar>()).value_or(-1);
+	if (degree < 0) {
 		// zero polynomial
 		return DiscSupNormResultGS<Scalar>{Real(0), c, Real(0)};
 	}
-	if (*deg_opt == 0 || R == Real(0)) {
+	if (degree == 0 || R == Real(0)) {
 		Real v = std::abs(p.evaluate(c));
 		return DiscSupNormResultGS<Scalar>{v, c, Real(0)};
 	}
@@ -2333,8 +2333,9 @@ template <typename Scalar>
 auto has_negative_support(Polynomial<Scalar, Basis::Laurent> const& p,
                           real_t<Scalar> tol = machine_threshold<Scalar>())
 		-> bool {
-	auto mn = p.min_order(tol);
-	return (mn && *mn < 0);
+	return p.min_order(tol)
+			.transform([](int min_order) { return min_order < 0; })
+			.value_or(false);
 }
 
 // ---------------------------------------------------------------------------

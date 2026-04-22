@@ -1117,7 +1117,7 @@ auto validate_solve_polynomial(driver_common::PolyVariant const& poly)
 							"Solve workflow could not convert the polynomial payload to Chebyshev basis");
 				}
 
-				auto const cheb = cheb_res.value().trimmed();
+				auto const cheb = cheb_res->trimmed();
 				double const coeff_tol = 1e-9;
 				std::optional<int> parity;
 				for (int degree = 0; degree < cheb.size(); ++degree) {
@@ -1362,13 +1362,13 @@ auto compute_required_qubits(Eigen::MatrixXcd const& matrix, QSVTMethod method)
 }  // namespace detail
 
 auto run_simulation(CliConfig const& config) -> int {
-	bool const rhs_selected = config.rhs_state_file.has_value();
-	bool const state_file_selected = config.state_file.has_value();
-	bool const data_state_selected = config.data_state_file.has_value();
-	bool const preset_selected = config.preset_state.has_value();
-	bool const matrix_selected = config.matrix_path.has_value();
+	bool const rhs_selected = static_cast<bool>(config.rhs_state_file);
+	bool const state_file_selected = static_cast<bool>(config.state_file);
+	bool const data_state_selected = static_cast<bool>(config.data_state_file);
+	bool const preset_selected = static_cast<bool>(config.preset_state);
+	bool const matrix_selected = static_cast<bool>(config.matrix_path);
 	bool const embedded_operator_selected =
-			config.embedded_operator_file.has_value();
+			static_cast<bool>(config.embedded_operator_file);
 	driver_common::QuestEnvGuard env_guard{};
 	auto const quest_env = getQuESTEnv();
 	bool const is_root = quest_env.rank == 0;
@@ -1437,7 +1437,8 @@ auto run_simulation(CliConfig const& config) -> int {
 		return EXIT_FAILURE;
 	}
 	if (reject_distributed_feature(
-			    config.state_output.has_value() || config.solution_output.has_value(),
+			    static_cast<bool>(config.state_output) ||
+					    static_cast<bool>(config.solution_output),
 			    "Distributed MPI runs do not yet support --state-output or --solution-output because rank-safe full-state gather/write support is not implemented.")) {
 		return EXIT_FAILURE;
 	}
@@ -1465,13 +1466,13 @@ auto run_simulation(CliConfig const& config) -> int {
 		}
 
 		Eigen::MatrixXcd const problem_matrix =
-				detail::convert_to_dense(matrix_result.value());
+				detail::convert_to_dense(*matrix_result);
 		auto info_expected = analyze_solve_matrix(problem_matrix);
 		if (!info_expected) {
 			spdlog::error("{}", info_expected.error());
 			return EXIT_FAILURE;
 		}
-		solve_info = std::move(info_expected.value());
+		solve_info = std::move(*info_expected);
 		operator_input = OperatorInput{
 				.matrix = solve_info->solve_matrix,
 				.geometry = solve_info->solve_geometry,
@@ -1491,7 +1492,7 @@ auto run_simulation(CliConfig const& config) -> int {
 			spdlog::error("Matrix load failed");
 			return EXIT_FAILURE;
 		}
-		Eigen::MatrixXcd const matrix = detail::convert_to_dense(matrix_result.value());
+		Eigen::MatrixXcd const matrix = detail::convert_to_dense(*matrix_result);
 		operator_input = OperatorInput{
 				.matrix = matrix,
 				.geometry = describe_matrix_geometry(matrix),
@@ -1513,7 +1514,7 @@ auto run_simulation(CliConfig const& config) -> int {
 			              utils::io::block_encoding::to_string(stored_result.error()));
 			return EXIT_FAILURE;
 		}
-		auto const& stored = stored_result.value();
+		auto const& stored = *stored_result;
 		operator_input = OperatorInput{
 				.matrix = Eigen::MatrixXcd::Zero(
 						static_cast<Eigen::Index>(stored.original_rows),
@@ -1553,17 +1554,17 @@ auto run_simulation(CliConfig const& config) -> int {
 
 	std::optional<SolveScale> solve_scale;
 	if (config.workflow == WorkflowMode::Solve) {
-		auto payload_valid = validate_solve_payload(qsp_result.value());
+		auto payload_valid = validate_solve_payload(*qsp_result);
 		if (!payload_valid) {
 			spdlog::error("{}", payload_valid.error());
 			return EXIT_FAILURE;
 		}
-		auto scale_expected = resolve_solve_scale(qsp_result.value(), config);
+		auto scale_expected = resolve_solve_scale(*qsp_result, config);
 		if (!scale_expected) {
 			spdlog::error("{}", scale_expected.error());
 			return EXIT_FAILURE;
 		}
-		solve_scale = scale_expected.value();
+		solve_scale = *scale_expected;
 		if (solve_scale->is_default_inverse) {
 			auto contract_valid = validate_default_inverse_contract(*solve_info);
 			if (!contract_valid) {
@@ -1740,13 +1741,13 @@ auto run_simulation(CliConfig const& config) -> int {
 				config.workflow == WorkflowMode::Embedded);
 	} else {
 		auto payload_expected =
-				resolve_classic_payload(qsp_result.value(),
+				resolve_classic_payload(*qsp_result,
 				                        config.allow_precomputed_fallback);
 		if (!payload_expected) {
 			spdlog::error("{}", payload_expected.error());
 			return EXIT_FAILURE;
 		}
-		auto const& payload = payload_expected.value();
+		auto const& payload = *payload_expected;
 		auto const postselection =
 				resolve_classic_postselection(config.postselection);
 		spdlog::info("Applying classic QSVT with {} phase angles (λ = {:.6f})",
@@ -1767,10 +1768,11 @@ auto run_simulation(CliConfig const& config) -> int {
 
 	bool const need_embedded_state_output =
 			config.workflow == WorkflowMode::Embedded &&
-			config.state_output.has_value();
+			static_cast<bool>(config.state_output);
 	bool const need_solve_outputs =
 			config.workflow == WorkflowMode::Solve &&
-			(config.state_output.has_value() || config.solution_output.has_value());
+			(static_cast<bool>(config.state_output) ||
+			 static_cast<bool>(config.solution_output));
 	if (need_embedded_state_output || need_solve_outputs) {
 		auto const amps = getQuregAmps(qureg, 0, qureg.numAmps);
 		auto const full_state = qcomp_vector_to_eigen(amps);

@@ -202,7 +202,7 @@ TEST_CASE("QSP-Known Example", "[unit][qsp_solver][known]") {
 	             Catch::Matchers::WithinAbs(theta.back() - 0.1, 1e-12));
 
 	auto mw = export_mw_gqsp(qsp_res.value());
-	REQUIRE(mw.has_value());
+	REQUIRE(mw);
 	REQUIRE(mw->theta.size() == theta.size());
 	REQUIRE(mw->psi.size() == psi.size());
 	REQUIRE_THAT(mw->theta[0], Catch::Matchers::WithinAbs(psi[0], 1e-12));

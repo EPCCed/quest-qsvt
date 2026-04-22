@@ -428,14 +428,14 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 		spdlog::error("sqrt(B) failed (B is not PSD).");
 		return std::nullopt;
 	}
-	BMatrix const sqrtB = sqrtB_opt.value();
+	BMatrix const sqrtB = *sqrtB_opt;
 
 	auto sqrtC_opt = matrix_sqrt(C);
 	if (!sqrtC_opt) {
 		spdlog::error("sqrt(C) failed (C is not PSD).");
 		return std::nullopt;
 	}
-	CMatrix const sqrtC = sqrtC_opt.value();
+	CMatrix const sqrtC = *sqrtC_opt;
 
 	using u_matrix_t = typename encoding_t::UMatrix;
 	using pi_l_t = typename encoding_t::PiLMatrix;

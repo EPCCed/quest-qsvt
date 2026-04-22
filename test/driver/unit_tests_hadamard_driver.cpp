@@ -322,10 +322,10 @@ TEST_CASE("default inverse polynomial json fixture matches source constants",
 	REQUIRE(std::filesystem::exists(fixture_path));
 
 	auto parsed = utils::reader::json::read_json_input(fixture_path);
-	REQUIRE(parsed.has_value());
+	REQUIRE(parsed);
 
 	auto const* poly =
-			std::get_if<utils::reader::json::Polynomial>(&parsed.value());
+			std::get_if<utils::reader::json::Polynomial>(&*parsed);
 	REQUIRE(poly != nullptr);
 	REQUIRE(poly->basis == utils::reader::json::Basis::Monomial);
 	CHECK(poly->minimum_order == 0);

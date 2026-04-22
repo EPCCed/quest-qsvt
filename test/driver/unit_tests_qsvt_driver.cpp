@@ -86,7 +86,7 @@ auto padded_dim(Eigen::Index dim) -> Eigen::Index {
 void write_block_encoding_h5(std::filesystem::path const& path,
                              Eigen::MatrixXcd const& matrix) {
 	auto const encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
-	REQUIRE(encoding.has_value());
+	REQUIRE(encoding);
 
 	utils::io::block_encoding::StoredBlockEncoding stored{
 			.U = encoding->U,
@@ -99,7 +99,7 @@ void write_block_encoding_h5(std::filesystem::path const& path,
 			.padded_cols = padded_dim(matrix.cols()),
 	};
 	auto write_res = utils::io::block_encoding::write_block_encoding(path, stored);
-	REQUIRE(write_res.has_value());
+	REQUIRE(write_res);
 }
 
 auto embed_right_isometry_input(Eigen::VectorXcd const& small_state,
@@ -404,8 +404,8 @@ auto solve_from_rhs(std::filesystem::path const& matrix_path,
 	auto state = utils::io::state_vector::read_state_vector(state_output.path);
 	auto solution =
 			utils::io::state_vector::read_state_vector(solution_output.path);
-	REQUIRE(state.has_value());
-	REQUIRE(solution.has_value());
+	REQUIRE(state);
+	REQUIRE(solution);
 	return SolveOutputs{
 			.state = std::move(*state),
 			.solution = std::move(*solution),
@@ -430,57 +430,57 @@ auto reconstruct_solve_operator(std::filesystem::path const& matrix_path,
 
 TEST_CASE("parse_init_state recognises presets", "[qsvt-driver][init]") {
 	auto zero = qsvt::driver::parse_init_state("zero");
-	REQUIRE(zero.has_value());
+	REQUIRE(zero);
 	CHECK(*zero == InitialStatePreset::Zero);
 
 	auto plus = qsvt::driver::parse_init_state("plus");
-	REQUIRE(plus.has_value());
+	REQUIRE(plus);
 	CHECK(*plus == InitialStatePreset::Plus);
 
 	auto random = qsvt::driver::parse_init_state("random");
-	REQUIRE(random.has_value());
+	REQUIRE(random);
 	CHECK(*random == InitialStatePreset::Random);
 
 	auto invalid = qsvt::driver::parse_init_state("invalid");
-	CHECK_FALSE(invalid.has_value());
+	CHECK_FALSE(invalid);
 }
 
 TEST_CASE("parse_postselection recognises all modes",
           "[qsvt-driver][postselection]") {
 	auto auto_mode = qsvt::driver::parse_postselection("auto");
-	REQUIRE(auto_mode.has_value());
+	REQUIRE(auto_mode);
 	CHECK(*auto_mode == PostselectionMode::Auto);
 	CHECK(qsvt::driver::postselection_label(*auto_mode) == "auto");
 
 	auto odd_mode = qsvt::driver::parse_postselection("odd");
-	REQUIRE(odd_mode.has_value());
+	REQUIRE(odd_mode);
 	CHECK(*odd_mode == PostselectionMode::Odd);
 
 	auto even_mode = qsvt::driver::parse_postselection("even");
-	REQUIRE(even_mode.has_value());
+	REQUIRE(even_mode);
 	CHECK(*even_mode == PostselectionMode::Even);
 
 	auto none_mode = qsvt::driver::parse_postselection("none");
-	REQUIRE(none_mode.has_value());
+	REQUIRE(none_mode);
 	CHECK(*none_mode == PostselectionMode::None);
 
 	auto invalid = qsvt::driver::parse_postselection("invalid");
-	CHECK_FALSE(invalid.has_value());
+	CHECK_FALSE(invalid);
 }
 
 TEST_CASE("parse_method recognises supported methods",
           "[qsvt-driver][method]") {
 	auto generalized = qsvt::driver::parse_method("generalized");
-	REQUIRE(generalized.has_value());
+	REQUIRE(generalized);
 	CHECK(*generalized == QSVTMethod::Generalized);
 	CHECK(qsvt::driver::method_label(*generalized) == "generalized");
 
 	auto classic = qsvt::driver::parse_method("classic");
-	REQUIRE(classic.has_value());
+	REQUIRE(classic);
 	CHECK(*classic == QSVTMethod::Classic);
 
 	auto invalid = qsvt::driver::parse_method("invalid");
-	CHECK_FALSE(invalid.has_value());
+	CHECK_FALSE(invalid);
 }
 
 TEST_CASE("parse_generalized_strategy recognises supported routes",
@@ -602,7 +602,7 @@ TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods
 
 		auto output_state =
 				utils::io::state_vector::read_state_vector(output_state_file.path);
-		REQUIRE(output_state.has_value());
+		REQUIRE(output_state);
 		REQUIRE(output_state->size() == 2);
 		Eigen::Vector2cd actual = *output_state;
 		actual = align_global_phase(actual, expected);
@@ -678,8 +678,8 @@ TEST_CASE("solve workflow matches between generalized and classic methods on con
 			utils::io::state_vector::read_state_vector(generalized_output.path);
 	auto classic_state =
 			utils::io::state_vector::read_state_vector(classic_output.path);
-	REQUIRE(generalized_state.has_value());
-	REQUIRE(classic_state.has_value());
+	REQUIRE(generalized_state);
+	REQUIRE(classic_state);
 
 	Eigen::Vector2cd generalized = *generalized_state;
 	Eigen::Vector2cd classic = *classic_state;
@@ -747,8 +747,8 @@ TEST_CASE("solve workflow reconstructs inverse solutions for full-rank general s
 					utils::io::state_vector::read_state_vector(state_output.path);
 			auto actual_solution =
 					utils::io::state_vector::read_state_vector(solution_output.path);
-			REQUIRE(actual_state.has_value());
-			REQUIRE(actual_solution.has_value());
+			REQUIRE(actual_state);
+			REQUIRE(actual_solution);
 			REQUIRE(actual_state->size() == matrix.cols());
 			REQUIRE(actual_solution->size() == matrix.cols());
 
@@ -926,8 +926,8 @@ TEST_CASE("embedded workflow accepts serialized block encodings",
 				utils::io::state_vector::read_state_vector(matrix_output.path);
 		auto operator_state =
 				utils::io::state_vector::read_state_vector(operator_output.path);
-		REQUIRE(matrix_state.has_value());
-		REQUIRE(operator_state.has_value());
+		REQUIRE(matrix_state);
+		REQUIRE(operator_state);
 
 		Eigen::VectorXcd aligned_operator =
 				align_global_phase(*operator_state, *matrix_state);
@@ -942,8 +942,9 @@ TEST_CASE("embedded classic QSP angle JSON applies the native QSVT convention",
 	auto qubits_expected =
 			qsvt::driver::detail::compute_required_qubits(matrix_dynamic,
 			                                              QSVTMethod::Classic);
-	REQUIRE(qubits_expected.has_value());
-	int const total_qubits = qubits_expected.value();
+	REQUIRE(qubits_expected);
+	int const total_qubits = qubits_expected.value_or(0);
+	REQUIRE(total_qubits > 0);
 	int const total_dim = 1 << total_qubits;
 
 	std::vector<double> const qsp_angles{
@@ -973,11 +974,11 @@ TEST_CASE("embedded classic QSP angle JSON applies the native QSVT convention",
 
 	auto output_state =
 			utils::io::state_vector::read_state_vector(output_state_file.path);
-	REQUIRE(output_state.has_value());
+	REQUIRE(output_state);
 
 	auto circuit =
 			qsvt_tools::create_qsvt_circuit(matrix_dynamic, qsp_angles, 0.0);
-	REQUIRE(circuit.has_value());
+	REQUIRE(circuit);
 	Qureg qureg = createQureg(total_qubits);
 	initZeroState(qureg);
 	circuit->apply(qureg);
@@ -994,8 +995,9 @@ TEST_CASE("run_simulation data-state-file embedding matches full state-file embe
 	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
 	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(
 			matrix_dynamic, QSVTMethod::Classic);
-	REQUIRE(qubits_expected.has_value());
-	int const total_qubits = qubits_expected.value();
+	REQUIRE(qubits_expected);
+	int const total_qubits = qubits_expected.value_or(0);
+	REQUIRE(total_qubits > 0);
 
 	std::vector<double> const qsp_angles{
 			0.23, -0.41, 0.17, 0.29, -0.11,
@@ -1042,8 +1044,8 @@ TEST_CASE("run_simulation data-state-file embedding matches full state-file embe
 			utils::io::state_vector::read_state_vector(output_from_full_state.path);
 	auto out_data =
 			utils::io::state_vector::read_state_vector(output_from_data_state.path);
-	REQUIRE(out_full.has_value());
-	REQUIRE(out_data.has_value());
+	REQUIRE(out_full);
+	REQUIRE(out_data);
 	auto aligned_data = align_global_phase(*out_data, *out_full);
 	REQUIRE((aligned_data - *out_full).norm() < 1e-10);
 }
@@ -1054,8 +1056,9 @@ TEST_CASE("run_simulation honors explicit postselection rejection for classic QS
 	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
 	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(
 			matrix_dynamic, QSVTMethod::Classic);
-	REQUIRE(qubits_expected.has_value());
-	int const total_qubits = qubits_expected.value();
+	REQUIRE(qubits_expected);
+	int const total_qubits = qubits_expected.value_or(0);
+	REQUIRE(total_qubits > 0);
 
 	TempPath matrix_file{"matrix", ".h5"};
 	TempPath qsp_file{"qsp", ".json"};
@@ -1287,8 +1290,9 @@ TEST_CASE("run_simulation rejects non-contractive polynomial payload",
 	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
 	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
 	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
-	REQUIRE(qubits_expected.has_value());
-	int const total_qubits = qubits_expected.value();
+	REQUIRE(qubits_expected);
+	int const total_qubits = qubits_expected.value_or(0);
+	REQUIRE(total_qubits > 0);
 
 	TempPath matrix_file{"matrix", ".h5"};
 	TempPath poly_file{"poly-invalid", ".json"};
@@ -1315,6 +1319,11 @@ TEST_CASE("run_simulation rejects non-contractive polynomial payload",
 TEST_CASE("run_simulation accepts Laurent payload with negative minimum order",
           "[qsvt-driver][integration][poly][laurent]") {
 	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
+	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
+	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
+	REQUIRE(qubits_expected);
+	int const total_qubits = qubits_expected.value_or(0);
+	REQUIRE(total_qubits > 0);
 	TempPath matrix_file{"matrix", ".h5"};
 	TempPath laurent_poly_file{"poly-laurent", ".json"};
 	TempPath data_file{"data-in", ".h5"};
@@ -1338,6 +1347,6 @@ TEST_CASE("run_simulation accepts Laurent payload with negative minimum order",
 
 	auto laurent_state =
 			utils::io::state_vector::read_state_vector(laurent_output_file.path);
-	REQUIRE(laurent_state.has_value());
-	REQUIRE(laurent_state->size() == 8);
+	REQUIRE(laurent_state);
+	REQUIRE(laurent_state->size() == (1 << total_qubits));
 }

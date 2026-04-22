@@ -11,6 +11,7 @@
 #include <cmath>
 #include <complex>
 #include <Eigen/Eigen>
+#include <functional>
 #include <format>
 #include <memory>
 #include <numbers>
@@ -214,6 +215,32 @@ auto make_multiplication_layout(
 		                                 output_encoding.PiL);
 	}
 	return layout;
+}
+
+template <typename BuildFn>
+auto with_block_encoding(
+		Eigen::MatrixXcd const& matrix,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> const& block_encoding_factory,
+		std::string_view failure_message,
+		BuildFn&& build) -> std::optional<Circuit> {
+	using block_encoding_type =
+			block_encoding::BlockEncoding<Eigen::MatrixXcd>;
+
+	auto resolve_block_encoding = [&]() -> std::optional<block_encoding_type> {
+		return block_encoding_factory ? block_encoding_factory(matrix)
+		                              : block_encoding::create_block_encoding(matrix);
+	};
+
+	return resolve_block_encoding()
+			.or_else([failure_message]() -> std::optional<block_encoding_type> {
+				spdlog::error("{}", failure_message);
+				return std::nullopt;
+			})
+			.and_then([&](block_encoding_type const& original_encoding)
+					          -> std::optional<Circuit> {
+				return std::invoke(std::forward<BuildFn>(build), original_encoding);
+			});
 }
 }  // namespace
 
@@ -643,57 +670,62 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 		spdlog::error("No control gates provided for GQSVT circuit");
 		return std::nullopt;
 	}
+	using hermitianised_opt_type =
+			decltype(hermitianise::hermitianise_block_encoding(original_encoding));
 
-	auto hermitianised_opt =
-			hermitianise::hermitianise_block_encoding(original_encoding);
-	if (!hermitianised_opt) {
-		spdlog::error("Failed to hermitianise block encoding.");
-		return std::nullopt;
-	}
-	auto const& hermitianised = *hermitianised_opt;
+	return hermitianise::hermitianise_block_encoding(original_encoding)
+			.or_else([]() -> hermitianised_opt_type {
+				spdlog::error("Failed to hermitianise block encoding.");
+				return std::nullopt;
+			})
+			.and_then([&](auto const& hermitianised) -> std::optional<Circuit> {
+				int const query_dim = static_cast<int>(hermitianised.Ubar.rows());
+				int const num_query_qubits =
+						(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
+				if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
+					spdlog::error(
+							"Dimension of qubitised operator ({}) is not a power of 2.",
+							query_dim);
+					return std::nullopt;
+				}
 
-	int const query_dim = static_cast<int>(hermitianised.Ubar.rows());
-	int const num_query_qubits =
-			(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
-	if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
-		spdlog::error("Dimension of qubitised operator ({}) is not a power of 2.",
-		              query_dim);
-		return std::nullopt;
-	}
+				// Query register is the block-encoding target register plus the
+				// hermitianisation ancilla.
+				//
+				// The generated Ubar/PiBar matrices are built with the
+				// hermitianisation qubit as the most-significant tensor factor; QuEST
+				// interprets target-qubit lists in little-endian order. Placing
+				// herm_ancilla last aligns the matrix basis ordering with QuEST's target
+				// ordering.
+				std::vector<int> query_qubits(
+						static_cast<std::size_t>(num_query_qubits));
+				int first_data_qubit = std::max(gqsp_ancilla, herm_ancilla) + 1;
+				for (int i = 0; i + 1 < num_query_qubits; ++i) {
+					query_qubits[static_cast<std::size_t>(i)] = first_data_qubit + i;
+				}
+				query_qubits.back() = herm_ancilla;
 
-	// Query register is the block-encoding target register plus the
-	// hermitianisation ancilla.
-	//
-	// The generated Ubar/PiBar matrices are built with the hermitianisation qubit
-	// as the most-significant tensor factor; QuEST interprets target-qubit lists
-	// in little-endian order. Placing herm_ancilla last aligns the matrix basis
-	// ordering with QuEST's target ordering.
-	std::vector<int> query_qubits(static_cast<std::size_t>(num_query_qubits));
-	int first_data_qubit = std::max(gqsp_ancilla, herm_ancilla) + 1;
-	for (int i = 0; i + 1 < num_query_qubits; ++i) {
-		query_qubits[static_cast<std::size_t>(i)] = first_data_qubit + i;
-	}
-	query_qubits.back() = herm_ancilla;
+				auto reflection =
+						gates::reflection_matrix<Eigen::MatrixXcd,
+						                         gates::reflection_convention::Negative>(
+								hermitianised.PiBar);
+				Eigen::MatrixXcd const qubitised_operator =
+						(reflection * hermitianised.Ubar).eval();
 
-	auto reflection =
-			gates::reflection_matrix<Eigen::MatrixXcd,
-			                         gates::reflection_convention::Negative>(
-					hermitianised.PiBar);
-	Eigen::MatrixXcd const qubitised_operator =
-			(reflection * hermitianised.Ubar).eval();
+				Circuit circuit;
+				circuit.add_unitary({gqsp_ancilla}, control_gates.front());
 
-	Circuit circuit;
-	circuit.add_unitary({gqsp_ancilla}, control_gates.front());
+				std::vector<int> const gqsp_control = {gqsp_ancilla};
+				std::vector<int> const anti_control_state = {0};
+				for (std::size_t i = 1; i < control_gates.size(); ++i) {
+					circuit.add_state_controlled_unitary(
+							gqsp_control, anti_control_state, query_qubits,
+							qubitised_operator);
+					circuit.add_unitary({gqsp_ancilla}, control_gates[i]);
+				}
 
-	std::vector<int> const gqsp_control = {gqsp_ancilla};
-	std::vector<int> const anti_control_state = {0};
-	for (std::size_t i = 1; i < control_gates.size(); ++i) {
-		circuit.add_state_controlled_unitary(
-				gqsp_control, anti_control_state, query_qubits, qubitised_operator);
-		circuit.add_unitary({gqsp_ancilla}, control_gates[i]);
-	}
-
-	return circuit;
+				return circuit;
+			});
 }
 
 std::optional<Circuit> Circuit::build_qsvt_circuit(
@@ -1343,38 +1375,35 @@ std::optional<Circuit> create_gqsvt_circuit(
 		std::function<
 				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 						Eigen::MatrixXcd const&)> block_encoding_factory) {
-	auto block_encoding_opt = block_encoding_factory
-	                              ? block_encoding_factory(matrix)
-	                              : block_encoding::create_block_encoding(matrix);
-	if (!block_encoding_opt) {
-		spdlog::error("Failed to create block encoding of the input matrix");
-		return std::nullopt;
-	}
-	auto const& original_encoding = *block_encoding_opt;
+	return with_block_encoding(
+			matrix, block_encoding_factory,
+			"Failed to create block encoding of the input matrix",
+			[&](auto const& original_encoding) {
+				auto resolved_strategy = resolve_strategy(
+						original_encoding, strategy, hermiticity_tolerance);
+				if (!resolved_strategy) {
+					return std::optional<Circuit>{std::nullopt};
+				}
 
-	auto resolved_strategy =
-			resolve_strategy(original_encoding, strategy, hermiticity_tolerance);
-	if (!resolved_strategy) {
-		return std::nullopt;
-	}
-
-	switch (*resolved_strategy) {
-		case qsvt_tools::GQSVTStrategy::DirectHermitian:
-			spdlog::info("Building GQSVT circuit via direct Hermitian qubitization");
-			return build_direct_generalized_circuit(original_encoding, control_gates,
-			                                      requested_postselection);
-		case qsvt_tools::GQSVTStrategy::Hermitianized:
-			spdlog::info("Building GQSVT circuit via Hermitianisation");
-			return build_hermitianized_generalized_circuit(
-					original_encoding, control_gates, requested_postselection);
-		case qsvt_tools::GQSVTStrategy::Multiplication:
-			spdlog::info("Building GQSVT circuit via multiplication");
-			return build_multiplication_generalized_circuit(
-					original_encoding, control_gates, requested_postselection);
-		case qsvt_tools::GQSVTStrategy::Auto:
-			break;
-	}
-	return std::nullopt;
+				switch (*resolved_strategy) {
+					case qsvt_tools::GQSVTStrategy::DirectHermitian:
+						spdlog::info(
+								"Building GQSVT circuit via direct Hermitian qubitization");
+						return build_direct_generalized_circuit(
+								original_encoding, control_gates, requested_postselection);
+					case qsvt_tools::GQSVTStrategy::Hermitianized:
+						spdlog::info("Building GQSVT circuit via Hermitianisation");
+						return build_hermitianized_generalized_circuit(
+								original_encoding, control_gates, requested_postselection);
+					case qsvt_tools::GQSVTStrategy::Multiplication:
+						spdlog::info("Building GQSVT circuit via multiplication");
+						return build_multiplication_generalized_circuit(
+								original_encoding, control_gates, requested_postselection);
+					case qsvt_tools::GQSVTStrategy::Auto:
+						break;
+				}
+				return std::optional<Circuit>{std::nullopt};
+			});
 }
 
 std::optional<Circuit> create_qsvt_circuit(
@@ -1384,17 +1413,13 @@ std::optional<Circuit> create_qsvt_circuit(
 		std::function<
 				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 						Eigen::MatrixXcd const&)> block_encoding_factory) {
-	auto block_encoding_opt = block_encoding_factory
-	                              ? block_encoding_factory(matrix)
-	                              : block_encoding::create_block_encoding(matrix);
-	if (!block_encoding_opt) {
-		spdlog::error("Failed to create block encoding of the input matrix");
-		return std::nullopt;
-	}
-	auto const& original_encoding = *block_encoding_opt;
-
 	spdlog::info("Building standard QSVT circuit on canonical block encoding");
-	return Circuit::build_qsvt_circuit(original_encoding, phases, lambda);
+	return with_block_encoding(
+			matrix, block_encoding_factory,
+			"Failed to create block encoding of the input matrix",
+			[&](auto const& original_encoding) {
+				return Circuit::build_qsvt_circuit(original_encoding, phases, lambda);
+			});
 }
 
 std::optional<Circuit> create_qsvt_circuit(
@@ -1404,17 +1429,14 @@ std::optional<Circuit> create_qsvt_circuit(
 		std::function<
 				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 						Eigen::MatrixXcd const&)> block_encoding_factory) {
-	auto block_encoding_opt = block_encoding_factory
-	                              ? block_encoding_factory(matrix)
-	                              : block_encoding::create_block_encoding(matrix);
-	if (!block_encoding_opt) {
-		spdlog::error("Failed to create block encoding of the input matrix");
-		return std::nullopt;
-	}
-	auto const& original_encoding = *block_encoding_opt;
-
 	spdlog::info("Building qubitized standard-QSVT circuit on canonical block encoding");
-	return Circuit::build_qubitized_qsp_circuit(0, original_encoding, angles, lambda);
+	return with_block_encoding(
+			matrix, block_encoding_factory,
+			"Failed to create block encoding of the input matrix",
+			[&](auto const& original_encoding) {
+				return Circuit::build_qubitized_qsp_circuit(0, original_encoding,
+				                                            angles, lambda);
+			});
 }
 
 }  // namespace qsvt_tools::circuit

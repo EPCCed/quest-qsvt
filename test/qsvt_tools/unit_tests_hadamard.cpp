@@ -45,7 +45,7 @@ TEST_CASE("Hadamard standard mode matches overlap identity",
 				Eigen::VectorXcd::Constant(4, std::complex<double>{1.0, 0.0}));
 		auto result = run_overlap_test(
 				make_inputs(HadamardMode::Standard, psi, psi));
-		REQUIRE(result.has_value());
+		REQUIRE(result);
 		CHECK_THAT(result->p_zero, Catch::Matchers::WithinAbs(1.0, 1e-10));
 		CHECK_THAT(result->overlap_estimate,
 		           Catch::Matchers::WithinAbs(1.0, 1e-10));
@@ -55,7 +55,7 @@ TEST_CASE("Hadamard standard mode matches overlap identity",
 		auto result = run_overlap_test(make_inputs(
 				HadamardMode::Standard, test::support::basis_state(4, 0),
 				test::support::basis_state(4, 1)));
-		REQUIRE(result.has_value());
+		REQUIRE(result);
 		CHECK_THAT(result->p_zero, Catch::Matchers::WithinAbs(0.5, 1e-10));
 		CHECK_THAT(result->overlap_estimate,
 		           Catch::Matchers::WithinAbs(0.0, 1e-10));
@@ -68,7 +68,7 @@ TEST_CASE("Hadamard standard mode matches overlap identity",
 		phi(1) = 0.8;
 		auto result = run_overlap_test(
 				make_inputs(HadamardMode::Standard, psi, phi));
-		REQUIRE(result.has_value());
+		REQUIRE(result);
 		CHECK_THAT(result->p_zero, Catch::Matchers::WithinAbs(0.8, 1e-10));
 		CHECK_THAT(result->signal_2p_minus_1,
 		           Catch::Matchers::WithinAbs(0.6, 1e-10));
@@ -82,7 +82,7 @@ TEST_CASE("Hadamard standard mode matches overlap identity",
 		auto result = run_overlap_test(
 				make_inputs(HadamardMode::Standard, psi,
 				            test::support::basis_state(4, 0)));
-		REQUIRE_FALSE(result.has_value());
+		REQUIRE_FALSE(result);
 		CHECK(result.error() == HadamardError::StateNotNormalized);
 	}
 }
@@ -103,10 +103,10 @@ TEST_CASE("Hadamard matvec mode matches Eq. (6),(9),(10)",
 	inputs.matrix = matrix;
 
 	auto result = run_overlap_test(inputs);
-	REQUIRE(result.has_value());
+	REQUIRE(result);
 
 	auto block_encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
-	REQUIRE(block_encoding.has_value());
+	REQUIRE(block_encoding);
 	double const s = static_cast<double>(block_encoding->alpha);
 	Eigen::VectorXcd const w = matrix * psi;
 	double const overlap = test::support::real_overlap(phi, w);
@@ -124,7 +124,7 @@ TEST_CASE("Hadamard matvec mode matches Eq. (6),(9),(10)",
 	SECTION("missing matrix is rejected") {
 		auto bad = make_inputs(HadamardMode::MatVec, psi, phi);
 		auto bad_result = run_overlap_test(bad);
-		REQUIRE_FALSE(bad_result.has_value());
+		REQUIRE_FALSE(bad_result);
 		CHECK(bad_result.error() == HadamardError::MatrixRequired);
 	}
 }
@@ -152,8 +152,8 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 	opts_c1.explicit_scale_c = 1.0;
 	opts_c1.compute_modulus_pass = true;
 	auto result_c1 = run_overlap_test(inputs, opts_c1);
-	REQUIRE(result_c1.has_value());
-	CHECK(result_c1->w_norm.has_value());
+	REQUIRE(result_c1);
+	CHECK(result_c1->w_norm);
 	CHECK(result_c1->p_zero >= 0.0);
 	CHECK(result_c1->p_zero <= 1.0);
 	CHECK(result_c1->e_success >= 0.0);
@@ -169,8 +169,8 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 	opts_c2.compute_modulus_pass = false;
 	opts_c2.solution_norm = 2.0;
 	auto result_c2 = run_overlap_test(inputs, opts_c2);
-	REQUIRE(result_c2.has_value());
-	CHECK_FALSE(result_c2->w_norm.has_value());
+	REQUIRE(result_c2);
+	CHECK_FALSE(result_c2->w_norm);
 	CHECK_THAT(result_c2->p_zero,
 	           Catch::Matchers::WithinAbs(result_c1->p_zero, 1e-10));
 	CHECK_THAT(result_c2->e_success,
@@ -178,8 +178,8 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 	CHECK_THAT(result_c2->overlap_estimate,
 	           Catch::Matchers::WithinAbs(2.0 * result_c1->overlap_estimate,
 	                                      1e-10));
-	REQUIRE(result_c2->normalized_overlap.has_value());
-	CHECK_THAT(result_c2->normalized_overlap.value(),
+	REQUIRE(result_c2->normalized_overlap);
+	CHECK_THAT(result_c2->normalized_overlap.value_or(0.0),
 	           Catch::Matchers::WithinAbs(result_c2->overlap_estimate / 2.0,
 	                                      1e-12));
 
@@ -187,7 +187,7 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 		auto bad = inputs;
 		bad.gqsvt_angles = std::nullopt;
 		auto bad_result = run_overlap_test(bad, opts_c1);
-		REQUIRE_FALSE(bad_result.has_value());
+		REQUIRE_FALSE(bad_result);
 		CHECK(bad_result.error() == HadamardError::AnglesRequired);
 	}
 
@@ -195,7 +195,7 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 		OverlapOptions bad_opts = opts_c1;
 		bad_opts.explicit_scale_c = 0.0;
 		auto bad_result = run_overlap_test(inputs, bad_opts);
-		REQUIRE_FALSE(bad_result.has_value());
+		REQUIRE_FALSE(bad_result);
 		CHECK(bad_result.error() == HadamardError::ScaleFactorRequired);
 	}
 }

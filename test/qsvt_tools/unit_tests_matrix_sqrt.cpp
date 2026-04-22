@@ -52,7 +52,8 @@ TEMPLATE_TEST_CASE_SIG("Matrix Square Root",
 		auto res_norm = qsvt_tools::block_encoding::spectral_norm(mat_a);
 		REQUIRE(res_norm);
 
-		auto alpha = res_norm.value();
+		auto const alpha = res_norm.value_or(0.0);
+		REQUIRE(alpha > 0.0);
 		auto a_prime = mat_a / alpha;
 		auto mat_h = matrix_t::Identity() - (a_prime * a_prime.adjoint());
 		auto res = qsvt_tools::block_encoding::matrix_sqrt(mat_h, TOL);
@@ -75,7 +76,8 @@ TEMPLATE_TEST_CASE_SIG("Matrix Square Root",
 		auto res_norm = qsvt_tools::block_encoding::spectral_norm(mat_a);
 		REQUIRE(res_norm);
 
-		auto alpha = res_norm.value();
+		auto const alpha = res_norm.value_or(0.0);
+		REQUIRE(alpha > 0.0);
 		auto a_prime = mat_a / alpha;
 		auto mat_h = matrix_t::Identity() - (a_prime * a_prime.adjoint());
 		auto res = qsvt_tools::block_encoding::matrix_sqrt(mat_h, TOL);

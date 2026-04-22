@@ -215,11 +215,11 @@ TEST_CASE(
 	// integral should fail if a_{-1} != 0
 	polynomial::Laurent<double> Lbad({0.0, 3.0}, -2);  // 3 x^{-1}
 	auto i_bad = Lbad.integral();
-	REQUIRE_FALSE(i_bad.has_value());
+	REQUIRE_FALSE(i_bad);
 
 	// integral ok otherwise
 	auto i_ok = L.integral();
-	REQUIRE(i_ok.has_value());
+	REQUIRE(i_ok);
 	REQUIRE(i_ok->offset() == -1);
 }
 
@@ -251,8 +251,8 @@ TEST_CASE("Support, min/max order, symmetry (regular & Laurent)",
 	REQUIRE(S[0] == 0);
 	REQUIRE(S[1] == 1);
 	REQUIRE(S[2] == 3);
-	REQUIRE(p.min_order().value() == 0);
-	REQUIRE(p.max_order().value() == 3);
+	REQUIRE(p.min_order().value_or(-1) == 0);
+	REQUIRE(p.max_order().value_or(-1) == 3);
 	REQUIRE_FALSE(p.is_symmetric());
 
 	using PL = polynomial::Laurent<std::complex<double>>;

@@ -129,7 +129,7 @@ auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,
 	if (!params_expected) {
 		return std::unexpected(params_expected.error());
 	}
-	auto const params = params_expected.value();
+	auto const params = *params_expected;
 
 	using enum utils::reader::json::Basis;
 	switch (poly.basis) {
@@ -169,7 +169,7 @@ auto make_analytic_target_polynomial(PolyVariant const& poly)
 					return std::unexpected(
 							"Failed to convert target polynomial to Chebyshev basis");
 				}
-				auto const cheb = cheb_res.value().trimmed();
+				auto const cheb = cheb_res->trimmed();
 				return PolyMonomial{cheb.coeffs_dense(), 0};
 			},
 			poly);
@@ -195,7 +195,7 @@ auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 					if (!laurent_res) {
 						return std::nullopt;
 					}
-					laurent_poly = std::move(laurent_res.value());
+					laurent_poly = std::move(*laurent_res);
 				}
 
 				if (int const offset = laurent_poly.offset(); offset != 0) {

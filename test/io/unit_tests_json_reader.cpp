@@ -54,9 +54,9 @@ TEST_CASE("read_json_input parses QSP phase angles", "[io][json_reader]") {
 	REQUIRE_FALSE(write_result);
 
 	auto const parse = utils::reader::json::read_json_input(tmp.path);
-	REQUIRE(parse.has_value());
+	REQUIRE(parse);
 
-	auto const& parsed_variant = parse.value();
+	auto const& parsed_variant = *parse;
 	REQUIRE(std::holds_alternative<utils::reader::json::QSPPhaseAngles>(parsed_variant));
 	auto const& parsed = std::get<utils::reader::json::QSPPhaseAngles>(parsed_variant);
 	REQUIRE(parsed.angles == sample.angles);
@@ -74,9 +74,9 @@ TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
 	REQUIRE_FALSE(write_result);
 
 	auto const parse = utils::reader::json::read_json_input(tmp.path);
-	REQUIRE(parse.has_value());
+	REQUIRE(parse);
 
-	auto const& parsed_variant = parse.value();
+	auto const& parsed_variant = *parse;
 	REQUIRE(std::holds_alternative<utils::reader::json::GQSPPhaseAngles>(parsed_variant));
 	auto const& parsed = std::get<utils::reader::json::GQSPPhaseAngles>(parsed_variant);
 	REQUIRE(parsed.theta == sample.theta);
@@ -94,8 +94,8 @@ TEST_CASE("read_json_input accepts legacy phi key for GQSP angles",
 	}
 
 	auto const parse = utils::reader::json::read_json_input(tmp.path);
-	REQUIRE(parse.has_value());
-	auto const& parsed_variant = parse.value();
+	REQUIRE(parse);
+	auto const& parsed_variant = *parse;
 	REQUIRE(std::holds_alternative<utils::reader::json::GQSPPhaseAngles>(parsed_variant));
 	auto const& parsed = std::get<utils::reader::json::GQSPPhaseAngles>(parsed_variant);
 	REQUIRE(parsed.theta.empty());
@@ -116,9 +116,9 @@ TEST_CASE("read_json_input parses polynomials", "[io][json_reader]") {
 	REQUIRE_FALSE(write_result);
 
 	auto const parse = utils::reader::json::read_json_input(tmp.path);
-	REQUIRE(parse.has_value());
+	REQUIRE(parse);
 
-	auto const& parsed_variant = parse.value();
+	auto const& parsed_variant = *parse;
 	REQUIRE(std::holds_alternative<utils::reader::json::Polynomial>(parsed_variant));
 	auto const& parsed = std::get<utils::reader::json::Polynomial>(parsed_variant);
 	REQUIRE(parsed == sample);
@@ -132,6 +132,6 @@ TEST_CASE("read_json_input surfaces parsing errors", "[io][json_reader]") {
 	}
 
 	auto const parse = utils::reader::json::read_json_input(tmp.path);
-	REQUIRE_FALSE(parse.has_value());
+	REQUIRE_FALSE(parse);
 	REQUIRE(parse.error());
 }

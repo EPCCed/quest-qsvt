@@ -88,7 +88,7 @@ TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
 
 	// Create QSVT circuit from phases
 	auto circuit_opt = qsvt_tools::create_qsvt_circuit(matrix, qsvt_phases);
-	REQUIRE(circuit_opt.has_value());
+	REQUIRE(circuit_opt);
 
 	// The internals of this are already tested in the GQSVT tests,
 	// so just check that we got a valid classic circuit of expected size.
@@ -102,7 +102,7 @@ TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
 	SECTION("Circuit Differs From GQSVT Construction") {
 		auto angles = qsvt_tools::qsvt_to_gqsvt_angles(qsvt_phases);
 		auto gqsvt_circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
-		REQUIRE(gqsvt_circuit_opt.has_value());
+		REQUIRE(gqsvt_circuit_opt);
 		REQUIRE(circuit.to_string() != gqsvt_circuit_opt->to_string());
 	}
 
@@ -110,7 +110,7 @@ TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
 		double lambda = pi / 3.0;
 		auto shifted_opt =
 				qsvt_tools::create_qsvt_circuit(matrix, qsvt_phases, lambda);
-		REQUIRE(shifted_opt.has_value());
+		REQUIRE(shifted_opt);
 
 		Qureg ref = createQureg(4);
 		Qureg shifted = createQureg(4);

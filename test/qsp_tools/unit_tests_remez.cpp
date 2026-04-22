@@ -30,8 +30,8 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 		// Approximate with degree 2 (should be exact)
 		auto res = remez_approximation(polynomial_func, 2, -1.0, 1.0);
 		if (verbose_testing) {
-			bool test = res.has_value();
-			spdlog::info("Approximation: {}", test);
+			bool const ok = static_cast<bool>(res);
+			spdlog::info("Approximation: {}", ok);
 		}
 
 		REQUIRE(res);
