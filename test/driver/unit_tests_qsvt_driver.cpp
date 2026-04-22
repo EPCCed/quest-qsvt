@@ -1319,15 +1319,11 @@ TEST_CASE("run_simulation rejects non-contractive polynomial payload",
 TEST_CASE("run_simulation accepts Laurent payload with negative minimum order",
           "[qsvt-driver][integration][poly][laurent]") {
 	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
-	Eigen::MatrixXcd matrix_dynamic = identity.cast<std::complex<double>>();
-	auto qubits_expected = qsvt::driver::detail::compute_required_qubits(matrix_dynamic);
-	REQUIRE(qubits_expected);
-	int const total_qubits = qubits_expected.value_or(0);
-	REQUIRE(total_qubits > 0);
 	TempPath matrix_file{"matrix", ".h5"};
 	TempPath laurent_poly_file{"poly-laurent", ".json"};
 	TempPath data_file{"data-in", ".h5"};
-	TempPath laurent_output_file{"state-out-laurent", ".h5"};
+	TempPath laurent_auto_output{"state-out-laurent-auto", ".h5"};
+	TempPath laurent_direct_output{"state-out-laurent-direct", ".h5"};
 
 	write_dense_matrix_h5(matrix_file.path, identity);
 	write_polynomial_json(laurent_poly_file.path, {0.3, 0.4},
@@ -1339,14 +1335,25 @@ TEST_CASE("run_simulation accepts Laurent payload with negative minimum order",
 	REQUIRE(
 			utils::io::state_vector::write_state_vector(data_file.path, input));
 
-	int const rc_laurent =
+	int const rc_laurent_auto =
 			run_driver_with_data_state(matrix_file.path, laurent_poly_file.path,
-			                           data_file.path, laurent_output_file.path,
+			                           data_file.path, laurent_auto_output.path,
 			                           PostselectionMode::None);
-	REQUIRE(rc_laurent == EXIT_SUCCESS);
+	REQUIRE(rc_laurent_auto == EXIT_SUCCESS);
+	REQUIRE(run_driver_with_data_state(
+			        matrix_file.path, laurent_poly_file.path, data_file.path,
+			        laurent_direct_output.path, PostselectionMode::None, false,
+			        QSVTMethod::Generalized,
+			        qsvt_tools::GQSVTStrategy::DirectHermitian) == EXIT_SUCCESS);
 
-	auto laurent_state =
-			utils::io::state_vector::read_state_vector(laurent_output_file.path);
-	REQUIRE(laurent_state);
-	REQUIRE(laurent_state->size() == (1 << total_qubits));
+	auto laurent_auto_state =
+			utils::io::state_vector::read_state_vector(laurent_auto_output.path);
+	auto laurent_direct_state =
+			utils::io::state_vector::read_state_vector(laurent_direct_output.path);
+	REQUIRE(laurent_auto_state);
+	REQUIRE(laurent_direct_state);
+	REQUIRE(laurent_auto_state->size() == laurent_direct_state->size());
+	auto aligned_direct =
+			align_global_phase(*laurent_direct_state, *laurent_auto_state);
+	REQUIRE((aligned_direct - *laurent_auto_state).norm() < 1e-10);
 }
