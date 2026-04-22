@@ -5,7 +5,10 @@
 #include "config/eigen.hpp"
 
 #include <quest.h>
+#include <array>
 #include <cstdint>
+#include <string>
+#include <vector>
 #include <Eigen/Eigen>
 #include <variant>
 
@@ -98,6 +101,21 @@ enum class GateType {
 	Phase,     // S gate
 	TGate,     // T gate
 	Rotation,  // General rotation R(θ, φ, λ)
+	RotateX,
+	RotateY,
+	RotateZ,
+	RotateAroundAxis,
+	Swap,
+	SqrtSwap,
+	PhaseShift,
+	PhaseFlip,
+	PhaseGadget,
+	MultiQubitPhaseShift,
+	MultiQubitPhaseFlip,
+	PauliString,
+	PauliGadget,
+	DiagonalMatrix,
+	BasisProjector,
 	Measurement,
 	Reset,
 	//-- Controlled versions of gates
@@ -107,9 +125,21 @@ enum class GateType {
 	CZ,
 	Toffoli,
 	ControlledHaddamard,
+	ControlledHadamard = ControlledHaddamard,
 	ControlledPhase,
 	ControlledT,
 	ControlledRotation,
+	ControlledRotateX,
+	ControlledRotateY,
+	ControlledRotateZ,
+	ControlledRotateAroundAxis,
+	ControlledSwap,
+	ControlledSqrtSwap,
+	ControlledPauliString,
+	ControlledPauliGadget,
+	ControlledPhaseGadget,
+	ControlledDiagonalMatrix,
+	LogicalSubspaceProjector,
 	MultiStateControlledReflection,
 	MultiStateControlledUnitary,
 	Unknown
@@ -264,6 +294,453 @@ class CNOTOperation : public ControlledGateOperation {
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
+class ControlledPauliYOperation : public ControlledGateOperation {
+ public:
+	explicit ControlledPauliYOperation(int qubit, std::vector<int> controls)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::CY, .target_qubits_ = {qubit}},
+						std::move(controls)} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class ControlledPauliZOperation : public ControlledGateOperation {
+ public:
+	explicit ControlledPauliZOperation(int qubit, std::vector<int> controls)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::CZ, .target_qubits_ = {qubit}},
+						std::move(controls)} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class ControlledHadamardOperation : public ControlledGateOperation {
+ public:
+	explicit ControlledHadamardOperation(int qubit, std::vector<int> controls)
+			: ControlledGateOperation{GateOperation{.type_ = GateType::ControlledHadamard,
+			                                      .target_qubits_ = {qubit}},
+					               std::move(controls)} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class ControlledPhaseOperation : public ControlledGateOperation {
+ public:
+	explicit ControlledPhaseOperation(int qubit, std::vector<int> controls)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledPhase,
+						              .target_qubits_ = {qubit}},
+						std::move(controls)} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class ControlledTGateOperation : public ControlledGateOperation {
+ public:
+	explicit ControlledTGateOperation(int qubit, std::vector<int> controls)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledT,
+						              .target_qubits_ = {qubit}},
+						std::move(controls)} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class RotateXOperation : public GateOperation {
+ public:
+	RotateXOperation(int qubit, double angle)
+			: GateOperation{.type_ = GateType::RotateX, .target_qubits_ = {qubit}},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class RotateYOperation : public GateOperation {
+ public:
+	RotateYOperation(int qubit, double angle)
+			: GateOperation{.type_ = GateType::RotateY, .target_qubits_ = {qubit}},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class RotateZOperation : public GateOperation {
+ public:
+	RotateZOperation(int qubit, double angle)
+			: GateOperation{.type_ = GateType::RotateZ, .target_qubits_ = {qubit}},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class RotateAroundAxisOperation : public GateOperation {
+ public:
+	RotateAroundAxisOperation(int qubit, double angle, Eigen::Vector3d axis)
+			: GateOperation{.type_ = GateType::RotateAroundAxis,
+			                .target_qubits_ = {qubit}},
+				angle_(angle),
+				axis_(std::move(axis)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+	[[nodiscard]] auto axis() const -> Eigen::Vector3d const& { return axis_; }
+
+ private:
+	double angle_;
+	Eigen::Vector3d axis_;
+};
+
+class ControlledRotateXOperation : public ControlledGateOperation {
+ public:
+	ControlledRotateXOperation(int qubit, std::vector<int> controls, double angle)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledRotateX,
+						              .target_qubits_ = {qubit}},
+						std::move(controls)},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class ControlledRotateYOperation : public ControlledGateOperation {
+ public:
+	ControlledRotateYOperation(int qubit, std::vector<int> controls, double angle)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledRotateY,
+						              .target_qubits_ = {qubit}},
+						std::move(controls)},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class ControlledRotateZOperation : public ControlledGateOperation {
+ public:
+	ControlledRotateZOperation(int qubit, std::vector<int> controls, double angle)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledRotateZ,
+						              .target_qubits_ = {qubit}},
+						std::move(controls)},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class ControlledRotateAroundAxisOperation : public ControlledGateOperation {
+ public:
+	ControlledRotateAroundAxisOperation(int qubit,
+	                                    std::vector<int> controls,
+	                                    double angle,
+	                                    Eigen::Vector3d axis)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledRotateAroundAxis,
+						              .target_qubits_ = {qubit}},
+						std::move(controls)},
+				angle_(angle),
+				axis_(std::move(axis)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+	[[nodiscard]] auto axis() const -> Eigen::Vector3d const& { return axis_; }
+
+ private:
+	double angle_;
+	Eigen::Vector3d axis_;
+};
+
+class SwapOperation : public GateOperation {
+ public:
+	SwapOperation(int qubit1, int qubit2)
+			: GateOperation{.type_ = GateType::Swap,
+			                .target_qubits_ = {qubit1, qubit2}} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class SqrtSwapOperation : public GateOperation {
+ public:
+	SqrtSwapOperation(int qubit1, int qubit2)
+			: GateOperation{.type_ = GateType::SqrtSwap,
+			                .target_qubits_ = {qubit1, qubit2}} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class ControlledSwapOperation : public ControlledGateOperation {
+ public:
+	ControlledSwapOperation(int qubit1, int qubit2, std::vector<int> controls)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledSwap,
+						              .target_qubits_ = {qubit1, qubit2}},
+						std::move(controls)} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class ControlledSqrtSwapOperation : public ControlledGateOperation {
+ public:
+	ControlledSqrtSwapOperation(int qubit1,
+	                            int qubit2,
+	                            std::vector<int> controls)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledSqrtSwap,
+						              .target_qubits_ = {qubit1, qubit2}},
+						std::move(controls)} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class MultiQubitPhaseFlipOperation : public GateOperation {
+ public:
+	explicit MultiQubitPhaseFlipOperation(std::vector<int> target_qubits)
+			: GateOperation{.type_ = GateType::MultiQubitPhaseFlip,
+			                .target_qubits_ = std::move(target_qubits)} {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+};
+
+class MultiQubitPhaseShiftOperation : public GateOperation {
+ public:
+	MultiQubitPhaseShiftOperation(std::vector<int> target_qubits, double angle)
+			: GateOperation{.type_ = GateType::MultiQubitPhaseShift,
+			                .target_qubits_ = std::move(target_qubits)},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class PhaseGadgetOperation : public GateOperation {
+ public:
+	PhaseGadgetOperation(std::vector<int> target_qubits, double angle)
+			: GateOperation{.type_ = GateType::PhaseGadget,
+			                .target_qubits_ = std::move(target_qubits)},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class ControlledPhaseGadgetOperation : public ControlledGateOperation {
+ public:
+	ControlledPhaseGadgetOperation(std::vector<int> controls,
+	                               std::vector<int> target_qubits,
+	                               double angle)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledPhaseGadget,
+						              .target_qubits_ = std::move(target_qubits)},
+						std::move(controls)},
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	double angle_;
+};
+
+class PauliStringOperation : public GateOperation {
+ public:
+	PauliStringOperation(std::string paulis, std::vector<int> target_qubits)
+			: GateOperation{.type_ = GateType::PauliString,
+			                .target_qubits_ = std::move(target_qubits)},
+				paulis_(std::move(paulis)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto paulis() const -> std::string const& { return paulis_; }
+
+ private:
+	std::string paulis_;
+};
+
+class ControlledPauliStringOperation : public ControlledGateOperation {
+ public:
+	ControlledPauliStringOperation(std::vector<int> controls,
+	                               std::string paulis,
+	                               std::vector<int> target_qubits)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledPauliString,
+						              .target_qubits_ = std::move(target_qubits)},
+						std::move(controls)},
+				paulis_(std::move(paulis)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto paulis() const -> std::string const& { return paulis_; }
+
+ private:
+	std::string paulis_;
+};
+
+class PauliGadgetOperation : public GateOperation {
+ public:
+	PauliGadgetOperation(std::string paulis,
+	                     std::vector<int> target_qubits,
+	                     double angle)
+			: GateOperation{.type_ = GateType::PauliGadget,
+			                .target_qubits_ = std::move(target_qubits)},
+				paulis_(std::move(paulis)),
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto paulis() const -> std::string const& { return paulis_; }
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	std::string paulis_;
+	double angle_;
+};
+
+class ControlledPauliGadgetOperation : public ControlledGateOperation {
+ public:
+	ControlledPauliGadgetOperation(std::vector<int> controls,
+	                               std::string paulis,
+	                               std::vector<int> target_qubits,
+	                               double angle)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledPauliGadget,
+						              .target_qubits_ = std::move(target_qubits)},
+						std::move(controls)},
+				paulis_(std::move(paulis)),
+				angle_(angle) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto paulis() const -> std::string const& { return paulis_; }
+	[[nodiscard]] auto angle() const -> double { return angle_; }
+
+ private:
+	std::string paulis_;
+	double angle_;
+};
+
+class DiagonalMatrixOperation : public GateOperation {
+ public:
+	DiagonalMatrixOperation(std::vector<int> target_qubits, Eigen::VectorXcd diagonal)
+			: GateOperation{.type_ = GateType::DiagonalMatrix,
+			                .target_qubits_ = std::move(target_qubits)},
+				diagonal_(std::move(diagonal)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto diagonal() const -> Eigen::VectorXcd const& {
+		return diagonal_;
+	}
+
+ private:
+	Eigen::VectorXcd diagonal_;
+};
+
+class ControlledDiagonalMatrixOperation : public ControlledGateOperation {
+ public:
+	ControlledDiagonalMatrixOperation(std::vector<int> controls,
+	                                  std::vector<int> target_qubits,
+	                                  Eigen::VectorXcd diagonal)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledDiagonalMatrix,
+						              .target_qubits_ = std::move(target_qubits)},
+						std::move(controls)},
+				diagonal_(std::move(diagonal)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto diagonal() const -> Eigen::VectorXcd const& {
+		return diagonal_;
+	}
+
+ private:
+	Eigen::VectorXcd diagonal_;
+};
+
+class BasisProjectorOperation : public GateOperation {
+ public:
+	BasisProjectorOperation(std::vector<int> target_qubits,
+	                        std::vector<int> outcomes)
+			: GateOperation{.type_ = GateType::BasisProjector,
+			                .target_qubits_ = std::move(target_qubits)},
+				outcomes_(std::move(outcomes)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto outcomes() const -> std::vector<int> const& {
+		return outcomes_;
+	}
+
+ private:
+	std::vector<int> outcomes_;
+};
+
 /**
  * @brief Multi-state controlled reflection operation.
  *
@@ -376,14 +853,93 @@ class ControlledPauliXOperation : public ControlledGateOperation {
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
+class LogicalSubspaceProjectorOp : public GateOperation {
+ public:
+	LogicalSubspaceProjectorOp(std::vector<int> ancilla_qubits,
+	                           std::vector<int> ancilla_state,
+	                           std::vector<int> query_qubits,
+	                           Eigen::MatrixXcd isometry)
+			: GateOperation{.type_ = GateType::LogicalSubspaceProjector,
+			                .target_qubits_ =
+			                        combine_targets(ancilla_qubits, query_qubits)},
+				ancilla_qubits_(std::move(ancilla_qubits)),
+				ancilla_state_(std::move(ancilla_state)),
+				query_qubits_(std::move(query_qubits)),
+				isometry_(std::move(isometry)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+
+	[[nodiscard]] auto ancilla_qubits() const -> std::vector<int> {
+		return ancilla_qubits_;
+	}
+	[[nodiscard]] auto ancilla_state() const -> std::vector<int> {
+		return ancilla_state_;
+	}
+	[[nodiscard]] auto query_qubits() const -> std::vector<int> {
+		return query_qubits_;
+	}
+	[[nodiscard]] auto isometry() const -> Eigen::MatrixXcd {
+		return isometry_;
+	}
+
+ private:
+	static auto combine_targets(std::vector<int> const& ancilla_qubits,
+	                            std::vector<int> const& query_qubits)
+			-> std::vector<int> {
+		auto combined = ancilla_qubits;
+		combined.insert(combined.end(), query_qubits.begin(), query_qubits.end());
+		return combined;
+	}
+
+	std::vector<int> ancilla_qubits_;
+	std::vector<int> ancilla_state_;
+	std::vector<int> query_qubits_;
+	Eigen::MatrixXcd isometry_;
+};
+
 /**
  * @brief Type-erased container for supported gate operations.
  */
 using QuantumGate = std::variant<RGateOperation,
                                  PauliXOperation,
-																 HadamardOperation,
+                                 PauliYOperation,
+                                 PauliZOperation,
+                                 HadamardOperation,
+                                 PhaseOperation,
+                                 TGateOperation,
+                                 CNOTOperation,
                                  StateControlledReflectionOp,
                                  StateControlledUnitaryOp,
                                  ControlledRGateOperation,
-                                 ControlledPauliXOperation>;
+                                 ControlledPauliXOperation,
+                                 ControlledPauliYOperation,
+                                 ControlledPauliZOperation,
+                                 ControlledHadamardOperation,
+                                 ControlledPhaseOperation,
+                                 ControlledTGateOperation,
+                                 RotateXOperation,
+                                 RotateYOperation,
+                                 RotateZOperation,
+                                 RotateAroundAxisOperation,
+                                 ControlledRotateXOperation,
+                                 ControlledRotateYOperation,
+                                 ControlledRotateZOperation,
+                                 ControlledRotateAroundAxisOperation,
+                                 SwapOperation,
+                                 SqrtSwapOperation,
+                                 ControlledSwapOperation,
+                                 ControlledSqrtSwapOperation,
+                                 MultiQubitPhaseFlipOperation,
+                                 MultiQubitPhaseShiftOperation,
+                                 PhaseGadgetOperation,
+                                 ControlledPhaseGadgetOperation,
+                                 PauliStringOperation,
+                                 ControlledPauliStringOperation,
+                                 PauliGadgetOperation,
+                                 ControlledPauliGadgetOperation,
+                                 DiagonalMatrixOperation,
+                                 ControlledDiagonalMatrixOperation,
+                                 BasisProjectorOperation,
+                                 LogicalSubspaceProjectorOp>;
 }  // namespace qsvt_tools::gates

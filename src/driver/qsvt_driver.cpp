@@ -45,6 +45,8 @@ namespace driver_common = qsvt::cli_driver;
 using BlockEncodingFactory =
 		std::function<std::optional<qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)>;
+using RuntimeBlockEncoding =
+		qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>;
 
 template <typename T>
 constexpr bool always_false_v = false;
@@ -55,12 +57,6 @@ struct MatrixGeometry {
 	Eigen::Index padded_rows = 0;
 	Eigen::Index padded_cols = 0;
 	Eigen::Index block_dimension = 0;
-};
-
-struct GeneralizedPayload {
-	std::vector<Eigen::Matrix2cd> control_gates;
-	qsvt_tools::GQSVTPostselection postselection =
-			qsvt_tools::GQSVTPostselection::None;
 };
 
 struct ClassicPayload {
@@ -89,6 +85,25 @@ struct SolveMatrixInfo {
 struct SolveScale {
 	double reciprocal_scale = 1.0;
 	bool is_default_inverse = false;
+};
+
+struct PolynomialRouteInfo {
+	driver_common::PolyVariant original_variant;
+	std::optional<driver_common::PolyMonomial> monomial;
+	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
+	bool is_default_inverse = false;
+	bool multiplication_compatible = false;
+};
+
+struct GeneralizedBuildSpec {
+	qsvt_tools::circuit::Circuit circuit;
+	qsvt_tools::GQSVTStrategy strategy =
+			qsvt_tools::GQSVTStrategy::Hermitianized;
+	qsvt_tools::GQSVTPostselection postselection =
+			qsvt_tools::GQSVTPostselection::None;
+	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
+	std::size_t control_gate_count = 0;
+	int total_qubits = 0;
 };
 
 auto padded_dimension(Eigen::Index dim) -> Eigen::Index {
@@ -122,16 +137,30 @@ auto to_library_postselection(PostselectionMode mode)
 	return qsvt_tools::GQSVTPostselection::None;
 }
 
-auto resolve_generalized_postselection(WorkflowMode workflow,
-                                       PostselectionMode requested,
-                                       std::string_view input_kind)
-		-> qsvt_tools::GQSVTPostselection {
-	(void)workflow;
-	(void)input_kind;
-	if (requested == PostselectionMode::Auto) {
-		return qsvt_tools::GQSVTPostselection::None;
+auto postselection_to_parity(qsvt_tools::GQSVTPostselection postselection)
+		-> qsvt_tools::GQSVTParity {
+	switch (postselection) {
+		case qsvt_tools::GQSVTPostselection::Odd:
+			return qsvt_tools::GQSVTParity::Odd;
+		case qsvt_tools::GQSVTPostselection::Even:
+			return qsvt_tools::GQSVTParity::Even;
+		case qsvt_tools::GQSVTPostselection::None:
+			return qsvt_tools::GQSVTParity::None;
 	}
-	return to_library_postselection(requested);
+	return qsvt_tools::GQSVTParity::None;
+}
+
+auto parity_to_postselection(qsvt_tools::GQSVTParity parity)
+		-> qsvt_tools::GQSVTPostselection {
+	switch (parity) {
+		case qsvt_tools::GQSVTParity::Odd:
+			return qsvt_tools::GQSVTPostselection::Odd;
+		case qsvt_tools::GQSVTParity::Even:
+			return qsvt_tools::GQSVTPostselection::Even;
+		case qsvt_tools::GQSVTParity::None:
+			return qsvt_tools::GQSVTPostselection::None;
+	}
+	return qsvt_tools::GQSVTPostselection::None;
 }
 
 auto resolve_classic_postselection(PostselectionMode requested)
@@ -152,6 +181,35 @@ auto gqsvt_postselection_label(qsvt_tools::GQSVTPostselection mode)
 			return "odd";
 		case Even:
 			return "even";
+	}
+	return "unknown";
+}
+
+auto gqsvt_parity_label(qsvt_tools::GQSVTParity parity) -> std::string_view {
+	using enum qsvt_tools::GQSVTParity;
+	switch (parity) {
+		case None:
+			return "none";
+		case Odd:
+			return "odd";
+		case Even:
+			return "even";
+	}
+	return "unknown";
+}
+
+auto gqsvt_strategy_label(qsvt_tools::GQSVTStrategy strategy)
+		-> std::string_view {
+	using enum qsvt_tools::GQSVTStrategy;
+	switch (strategy) {
+		case Auto:
+			return "auto";
+		case DirectHermitian:
+			return "direct-hermitian";
+		case Hermitianized:
+			return "hermitianized";
+		case Multiplication:
+			return "multiplication";
 	}
 	return "unknown";
 }
@@ -340,6 +398,376 @@ auto make_block_encoding_factory(
 	};
 }
 
+auto capture_block_encoding_factory(RuntimeBlockEncoding const& encoding)
+		-> BlockEncodingFactory {
+	return [encoding](Eigen::MatrixXcd const&)
+			       -> std::optional<RuntimeBlockEncoding> { return encoding; };
+}
+
+auto load_runtime_block_encoding(OperatorInput const& input)
+		-> std::expected<RuntimeBlockEncoding, std::string> {
+	auto encoding_opt = input.factory ? input.factory(input.matrix)
+	                                  : qsvt_tools::block_encoding::create_block_encoding(
+			                                            input.matrix);
+	if (!encoding_opt) {
+		return std::unexpected(
+				"Failed to construct the canonical block encoding for generalized QSVT");
+	}
+	return *encoding_opt;
+}
+
+auto is_projected_hermitian(RuntimeBlockEncoding const& encoding,
+                            double tolerance = 1e-12) -> bool {
+	if (encoding.PiL.cols() != encoding.PiR.cols()) {
+		return false;
+	}
+	auto const u_diff =
+			(encoding.U - encoding.U.adjoint()).lpNorm<Eigen::Infinity>();
+	auto const pi_diff =
+			(encoding.PiL - encoding.PiR).lpNorm<Eigen::Infinity>();
+	return u_diff <= tolerance && pi_diff <= tolerance;
+}
+
+auto monomial_from_variant(driver_common::PolyVariant const& variant)
+		-> std::expected<driver_common::PolyMonomial, std::string> {
+	return std::visit(
+			[](auto const& poly)
+					-> std::expected<driver_common::PolyMonomial, std::string> {
+				auto monomial =
+						poly.template convert_to<driver_common::qsp_poly::Basis::Monomial>();
+				if (!monomial) {
+					return std::unexpected(
+							"Failed to convert the polynomial payload to monomial basis");
+				}
+				return monomial->trimmed(1e-12);
+			},
+			variant);
+}
+
+auto classify_monomial_parity(driver_common::PolyMonomial const& polynomial,
+                              double tol = 1e-9) -> qsvt_tools::GQSVTParity {
+	bool has_even = false;
+	bool has_odd = false;
+	for (int const exponent : polynomial.support(tol)) {
+		if (exponent < 0) {
+			return qsvt_tools::GQSVTParity::None;
+		}
+		if ((exponent & 1) == 0) {
+			has_even = true;
+		} else {
+			has_odd = true;
+		}
+	}
+	if (has_even && has_odd) {
+		return qsvt_tools::GQSVTParity::None;
+	}
+	if (has_odd) {
+		return qsvt_tools::GQSVTParity::Odd;
+	}
+	if (has_even) {
+		return qsvt_tools::GQSVTParity::Even;
+	}
+	return qsvt_tools::GQSVTParity::None;
+}
+
+auto classify_polynomial_route(json_poly const& input)
+		-> std::expected<PolynomialRouteInfo, std::string> {
+	bool const is_default_inverse =
+			utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(
+					input);
+	auto poly_variant = [&]() -> std::expected<driver_common::PolyVariant, std::string> {
+		if (is_default_inverse) {
+			return driver_common::PolyVariant{
+					driver_common::make_default_inverse_chebyshev_polynomial()};
+		}
+		return driver_common::make_polynomial_variant(input, true);
+	}();
+	if (!poly_variant) {
+		return std::unexpected(poly_variant.error());
+	}
+
+	auto monomial = monomial_from_variant(*poly_variant);
+	bool nonnegative_support = false;
+	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
+	if (monomial) {
+		nonnegative_support = true;
+		for (int const exponent : monomial->support(1e-9)) {
+			if (exponent < 0) {
+				nonnegative_support = false;
+				break;
+			}
+		}
+		parity = classify_monomial_parity(*monomial);
+	}
+	return PolynomialRouteInfo{
+			.original_variant = *poly_variant,
+			.monomial = monomial ? std::optional<driver_common::PolyMonomial>{
+					*monomial}
+			                  : std::nullopt,
+			.parity = parity,
+			.is_default_inverse = is_default_inverse,
+			.multiplication_compatible =
+					nonnegative_support && parity != qsvt_tools::GQSVTParity::None,
+	};
+}
+
+auto compress_polynomial_by_parity(driver_common::PolyMonomial const& polynomial,
+                                   qsvt_tools::GQSVTParity parity)
+		-> std::expected<driver_common::PolyMonomial, std::string> {
+	if (parity == qsvt_tools::GQSVTParity::None) {
+		return std::unexpected(
+				"Multiplication routing requires a definite odd or even polynomial");
+	}
+
+	int max_reduced_degree = -1;
+	for (int const exponent : polynomial.support(1e-9)) {
+		if (exponent < 0) {
+			return std::unexpected(
+					"Multiplication routing requires a polynomial with non-negative monomial support");
+		}
+		bool const is_even = (exponent & 1) == 0;
+		if ((parity == qsvt_tools::GQSVTParity::Even && !is_even) ||
+		    (parity == qsvt_tools::GQSVTParity::Odd && is_even)) {
+			continue;
+		}
+		max_reduced_degree = std::max(max_reduced_degree, exponent / 2);
+	}
+	if (max_reduced_degree < 0) {
+		return std::unexpected(
+				"Reduced multiplication polynomial is empty for the requested parity");
+	}
+
+	Eigen::VectorXcd coeffs =
+			Eigen::VectorXcd::Zero(max_reduced_degree + 1);
+	for (int const exponent : polynomial.support(1e-9)) {
+		bool const is_even = (exponent & 1) == 0;
+		if ((parity == qsvt_tools::GQSVTParity::Even && !is_even) ||
+		    (parity == qsvt_tools::GQSVTParity::Odd && is_even)) {
+			continue;
+		}
+		coeffs(exponent / 2) = polynomial.at(exponent);
+	}
+	return driver_common::PolyMonomial{
+			std::move(coeffs), 0, polynomial.params()};
+}
+
+auto synthesize_constant_generalized_controls(
+		driver_common::PolyVariant const& poly_variant)
+		-> std::expected<std::optional<std::vector<Eigen::Matrix2cd>>, std::string> {
+	auto monomial = monomial_from_variant(poly_variant);
+	if (!monomial) {
+		return std::optional<std::vector<Eigen::Matrix2cd>>{};
+	}
+
+	bool only_constant = true;
+	for (int const exponent : monomial->support(1e-12)) {
+		if (exponent != 0) {
+			only_constant = false;
+			break;
+		}
+	}
+	if (!only_constant) {
+		return std::optional<std::vector<Eigen::Matrix2cd>>{};
+	}
+
+	std::complex<double> const constant = monomial->at(0);
+	double const magnitude_sq = std::norm(constant);
+	if (!std::isfinite(magnitude_sq) || magnitude_sq > 1.0 + 1e-12) {
+		return std::unexpected(fmt::format(
+				"Constant generalized polynomial must satisfy |c| <= 1, got |c| = {:.12g}",
+				std::abs(constant)));
+	}
+
+	double const off_diagonal =
+			std::sqrt(std::max(0.0, 1.0 - magnitude_sq));
+	Eigen::Matrix2cd gate;
+	gate << constant, off_diagonal, off_diagonal, -std::conj(constant);
+	return std::optional<std::vector<Eigen::Matrix2cd>>{
+			std::vector<Eigen::Matrix2cd>{gate}};
+}
+
+auto solve_generalized_controls_from_variant(
+		driver_common::PolyVariant const& poly_variant,
+		bool is_default_inverse,
+		bool allow_precomputed_fallback)
+		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
+	auto constant_controls = synthesize_constant_generalized_controls(poly_variant);
+	if (!constant_controls) {
+		return std::unexpected(constant_controls.error());
+	}
+	if (constant_controls->has_value()) {
+		return **constant_controls;
+	}
+
+	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
+	auto controls_expected = std::visit(
+			[&solver](auto const& poly_val) {
+				return solver.find_gqsp_control_gates(poly_val);
+			},
+			poly_variant);
+	if (!controls_expected) {
+		auto const err = controls_expected.error();
+		spdlog::error("QSP phase solver failed: {}",
+		              driver_common::qsp_error_to_string(err));
+		if (err == driver_common::qsp_solvers::QSPError::
+				          InvalidPolynomialNonContractive) {
+			auto analytic_target =
+					driver_common::make_analytic_target_polynomial(poly_variant);
+			if (analytic_target) {
+				driver_common::PolyVariant analytic_variant{*analytic_target};
+				if (auto diag =
+						        driver_common::estimate_unit_circle_sup_norm(
+								        analytic_variant);
+				    diag) {
+					spdlog::error(
+							"Estimated unit-circle sup norm ||P||_inf = {:.12g} "
+							"(eta = 1 - ||P||_inf = {:.12g})",
+							diag->sup_norm, diag->eta);
+				}
+			} else if (auto diag =
+					           driver_common::estimate_unit_circle_sup_norm(
+							       poly_variant);
+			           diag) {
+				spdlog::error(
+						"Estimated unit-circle sup norm ||P||_inf = {:.12g} "
+						"(eta = 1 - ||P||_inf = {:.12g})",
+						diag->sup_norm, diag->eta);
+			}
+			spdlog::error(
+					"The generalized NLFT solver requires strict contractivity of the analytic GQSP polynomial on the unit circle (||P||_inf < 1). "
+					"Rescale coefficients or provide explicit phases.");
+		}
+
+		if (driver_common::should_use_precomputed_default_fallback(
+				    is_default_inverse, allow_precomputed_fallback)) {
+			auto const fallback =
+					utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp();
+			bool const using_legacy_phi = fallback.theta.empty();
+			auto const& theta_x = using_legacy_phi ? fallback.phi : fallback.theta;
+			return driver_common::make_gqsvt_control_gates(theta_x, fallback.psi,
+			                                               fallback.lambda);
+		}
+
+		if (is_default_inverse && !allow_precomputed_fallback) {
+			spdlog::info(
+					"Re-run with --allow-precomputed-fallback to permit built-in precomputed phases for the default inverse polynomial.");
+		}
+		return std::unexpected(std::string{"Generalized phase solving failed"});
+	}
+
+	auto const& controls = controls_expected.value();
+	if (controls.gates.empty()) {
+		return std::unexpected("Computed generalized control sequence is empty");
+	}
+	return controls.gates;
+}
+
+auto solve_generalized_controls_from_polynomial(
+		PolynomialRouteInfo const& route,
+		bool allow_precomputed_fallback)
+		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
+	return solve_generalized_controls_from_variant(
+			route.original_variant, route.is_default_inverse,
+			allow_precomputed_fallback);
+}
+
+auto build_generalized_circuit_spec(
+		Eigen::MatrixXcd const& matrix,
+		BlockEncodingFactory block_encoding_factory,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::GQSVTPostselection postselection,
+		qsvt_tools::GQSVTStrategy strategy)
+		-> std::expected<GeneralizedBuildSpec, std::string> {
+	auto circuit = qsvt_tools::create_gqsvt_circuit(
+			matrix, control_gates, postselection, strategy, 1e-12,
+			std::move(block_encoding_factory));
+	if (!circuit) {
+		return std::unexpected("Failed to build generalized QSVT circuit");
+	}
+	auto const& layout_opt = circuit->generalized_layout();
+	if (!layout_opt.has_value()) {
+		return std::unexpected(
+				"Generalized QSVT circuit was built without layout metadata");
+	}
+	auto const layout = *layout_opt;
+	return GeneralizedBuildSpec{
+			.circuit = std::move(*circuit),
+			.strategy = layout.strategy,
+			.postselection = postselection,
+			.parity = layout.parity,
+			.control_gate_count = control_gates.size(),
+			.total_qubits = layout.total_qubits(),
+	};
+}
+
+auto resolve_embedded_postselection_for_polynomial(
+		PostselectionMode requested,
+		qsvt_tools::GQSVTParity parity)
+		-> std::expected<qsvt_tools::GQSVTPostselection, std::string> {
+	if (requested == PostselectionMode::Auto) {
+		return parity_to_postselection(parity);
+	}
+	auto const resolved = to_library_postselection(requested);
+	auto const requested_parity = postselection_to_parity(resolved);
+	if (parity != qsvt_tools::GQSVTParity::None &&
+	    requested_parity != qsvt_tools::GQSVTParity::None &&
+	    requested_parity != parity) {
+		return std::unexpected(fmt::format(
+				"Requested {} postselection, but the polynomial payload has {} parity",
+				gqsvt_postselection_label(resolved), gqsvt_parity_label(parity)));
+	}
+	return resolved;
+}
+
+auto resolve_solve_postselection_for_generalized(
+		qsvt_tools::GQSVTParity parity)
+		-> std::expected<qsvt_tools::GQSVTPostselection, std::string> {
+	if (parity == qsvt_tools::GQSVTParity::Even) {
+		return std::unexpected(
+				"Solve workflow requires an odd generalized transform; even postselection is not supported");
+	}
+	return qsvt_tools::GQSVTPostselection::Odd;
+}
+
+auto resolve_generalized_strategy(
+		qsvt_tools::GQSVTStrategy requested_strategy,
+		bool projected_hermitian,
+		bool multiplication_compatible,
+		qsvt_tools::GQSVTPostselection resolved_postselection)
+		-> std::expected<qsvt_tools::GQSVTStrategy, std::string> {
+	using enum qsvt_tools::GQSVTStrategy;
+	switch (requested_strategy) {
+		case Auto:
+			if (projected_hermitian) {
+				return DirectHermitian;
+			}
+			if (multiplication_compatible &&
+			    resolved_postselection != qsvt_tools::GQSVTPostselection::None) {
+				return Multiplication;
+			}
+			return Hermitianized;
+		case DirectHermitian:
+			if (!projected_hermitian) {
+				return std::unexpected(
+						"Direct Hermitian generalized QSVT requires a projected-Hermitian block encoding");
+			}
+			return DirectHermitian;
+		case Hermitianized:
+			return Hermitianized;
+		case Multiplication:
+			if (!multiplication_compatible) {
+				return std::unexpected(
+						"Multiplication generalized QSVT requires a polynomial payload with definite odd or even parity in non-negative monomial support");
+			}
+			if (resolved_postselection == qsvt_tools::GQSVTPostselection::None) {
+				return std::unexpected(
+						"Multiplication generalized QSVT requires odd or even postselection");
+			}
+			return Multiplication;
+	}
+	return std::unexpected("Unsupported generalized QSVT strategy");
+}
+
 auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 		-> std::expected<SolveMatrixInfo, std::string> {
 	if (matrix.rows() <= 0 || matrix.cols() <= 0) {
@@ -399,13 +827,11 @@ auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 
 auto apply_gqsvt_with_diagnostics(
 		Qureg& qureg,
-		Eigen::MatrixXcd const& matrix,
-		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::circuit::Circuit const& circuit,
 		qsvt_tools::GQSVTPostselection postselection,
-		BlockEncodingFactory block_encoding_factory = {}) -> bool {
+		bool renormalize_postselection) -> bool {
 	auto const status = qsvt_tools::apply_gqsvt_checked(
-			qureg, matrix, control_gates, postselection, true, 1e-12,
-			std::move(block_encoding_factory));
+			qureg, circuit, postselection, renormalize_postselection);
 	if (status == qsvt_tools::GQSVTApplyStatus::Success) {
 		return true;
 	}
@@ -432,11 +858,18 @@ auto apply_qsvt_with_diagnostics(
 	return false;
 }
 
-auto generalized_payload_from_gqsp(
+auto build_generalized_spec_from_gqsp(
 		json_gqsp_angles const& input,
+		OperatorInput const& operator_input,
 		WorkflowMode workflow,
-		PostselectionMode requested_postselection)
-		-> std::expected<GeneralizedPayload, std::string> {
+		PostselectionMode requested_postselection,
+		qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GeneralizedBuildSpec, std::string> {
+	auto runtime_encoding = load_runtime_block_encoding(operator_input);
+	if (!runtime_encoding) {
+		return std::unexpected(runtime_encoding.error());
+	}
+
 	bool const using_legacy_phi = input.theta.empty();
 	auto const& theta_x = using_legacy_phi ? input.phi : input.theta;
 	auto const& psi_z = input.psi;
@@ -448,127 +881,151 @@ auto generalized_payload_from_gqsp(
 		spdlog::warn(
 				"GQSP JSON field 'phi' is deprecated; use 'theta' instead");
 	}
-	return GeneralizedPayload{
-			.control_gates =
-					driver_common::make_gqsvt_control_gates(theta_x, psi_z, input.lambda),
-			.postselection = resolve_generalized_postselection(workflow,
-			                                                  requested_postselection,
-			                                                  "gqsp"),
-	};
+
+	auto const postselection =
+			workflow == WorkflowMode::Solve
+					? resolve_solve_postselection_for_generalized(
+							  qsvt_tools::GQSVTParity::Odd)
+					: std::expected<qsvt_tools::GQSVTPostselection, std::string>{
+							  requested_postselection == PostselectionMode::Auto
+									  ? qsvt_tools::GQSVTPostselection::None
+									  : to_library_postselection(requested_postselection)};
+	if (!postselection) {
+		return std::unexpected(postselection.error());
+	}
+
+	auto strategy = resolve_generalized_strategy(
+			requested_strategy, is_projected_hermitian(*runtime_encoding), false,
+			*postselection);
+	if (!strategy) {
+		return std::unexpected(strategy.error());
+	}
+
+	auto const control_gates =
+			driver_common::make_gqsvt_control_gates(theta_x, psi_z, input.lambda);
+	return build_generalized_circuit_spec(operator_input.matrix,
+	                                      capture_block_encoding_factory(
+			                                      *runtime_encoding),
+	                                      control_gates, *postselection,
+	                                      *strategy);
 }
 
-auto generalized_payload_from_polynomial(
+auto build_generalized_spec_from_polynomial(
 		json_poly const& input,
+		OperatorInput const& operator_input,
 		WorkflowMode workflow,
 		PostselectionMode requested_postselection,
+		qsvt_tools::GQSVTStrategy requested_strategy,
 		bool allow_precomputed_fallback)
-		-> std::expected<GeneralizedPayload, std::string> {
-	bool const is_default_inverse =
-			utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(
-					input);
-	auto poly_variant = [&]() -> std::expected<driver_common::PolyVariant, std::string> {
-		if (is_default_inverse) {
-			return driver_common::PolyVariant{
-					driver_common::make_default_inverse_chebyshev_polynomial()};
-		}
-		return driver_common::make_polynomial_variant(input, true);
-	}();
-	if (!poly_variant) {
-		return std::unexpected(poly_variant.error());
+		-> std::expected<GeneralizedBuildSpec, std::string> {
+	auto runtime_encoding = load_runtime_block_encoding(operator_input);
+	if (!runtime_encoding) {
+		return std::unexpected(runtime_encoding.error());
 	}
 
-	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
-	std::expected<driver_common::qsp_solvers::GQSPControlSequence<double>,
-	              driver_common::qsp_solvers::QSPError>
-			controls_expected = std::unexpected(
-					driver_common::qsp_solvers::QSPError::UnknownError);
-	controls_expected = std::visit(
-			[&solver](auto const& poly_val) {
-				return solver.find_gqsp_control_gates(poly_val);
-			},
-			*poly_variant);
-	if (!controls_expected) {
-		auto const err = controls_expected.error();
-		spdlog::error("QSP phase solver failed: {}",
-		              driver_common::qsp_error_to_string(err));
-		if (err == driver_common::qsp_solvers::QSPError::
-				          InvalidPolynomialNonContractive) {
-			auto analytic_target = driver_common::make_analytic_target_polynomial(*poly_variant);
-			if (analytic_target) {
-				driver_common::PolyVariant analytic_variant{*analytic_target};
-				if (auto diag =
-						        driver_common::estimate_unit_circle_sup_norm(analytic_variant);
-				    diag) {
-					spdlog::error(
-							"Estimated unit-circle sup norm ||P||_inf = {:.12g} "
-							"(eta = 1 - ||P||_inf = {:.12g})",
-							diag->sup_norm, diag->eta);
-				}
-			} else if (auto diag =
-					           driver_common::estimate_unit_circle_sup_norm(*poly_variant);
-			           diag) {
-				spdlog::error(
-						"Estimated unit-circle sup norm ||P||_inf = {:.12g} "
-						"(eta = 1 - ||P||_inf = {:.12g})",
-						diag->sup_norm, diag->eta);
-			}
-			spdlog::error(
-					"The generalized NLFT solver requires strict contractivity of the analytic GQSP polynomial on the unit circle (||P||_inf < 1). "
-					"Rescale coefficients or provide explicit phases.");
-		}
+	auto polynomial_route = classify_polynomial_route(input);
+	if (!polynomial_route) {
+		return std::unexpected(polynomial_route.error());
+	}
 
-		if (driver_common::should_use_precomputed_default_fallback(
-				    is_default_inverse, allow_precomputed_fallback)) {
-			auto const fallback =
-					utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp();
-			auto fallback_payload = generalized_payload_from_gqsp(
-					fallback, workflow, requested_postselection);
-			if (!fallback_payload) {
-				return std::unexpected(fallback_payload.error());
+	auto const postselection =
+			workflow == WorkflowMode::Solve
+					? resolve_solve_postselection_for_generalized(
+							  polynomial_route->parity)
+					: resolve_embedded_postselection_for_polynomial(
+							  requested_postselection, polynomial_route->parity);
+	if (!postselection) {
+		return std::unexpected(postselection.error());
+	}
+
+	auto strategy = resolve_generalized_strategy(
+			requested_strategy, is_projected_hermitian(*runtime_encoding),
+			polynomial_route->multiplication_compatible, *postselection);
+	if (!strategy) {
+		return std::unexpected(strategy.error());
+	}
+
+	auto const build_original_route =
+			[&](qsvt_tools::GQSVTStrategy original_strategy)
+					-> std::expected<GeneralizedBuildSpec, std::string> {
+				auto controls = solve_generalized_controls_from_polynomial(
+						*polynomial_route, allow_precomputed_fallback);
+				if (!controls) {
+					return std::unexpected(controls.error());
+				}
+				return build_generalized_circuit_spec(
+						operator_input.matrix,
+						capture_block_encoding_factory(*runtime_encoding), *controls,
+						*postselection, original_strategy);
+			};
+
+	if (*strategy == qsvt_tools::GQSVTStrategy::Multiplication) {
+		if (!polynomial_route->monomial.has_value()) {
+			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+				return std::unexpected(
+						"Multiplication routing requires a polynomial payload convertible to non-negative monomial support");
 			}
 			spdlog::warn(
-					"Using precomputed generalized fallback phases for the default inverse polynomial");
-			return fallback_payload;
+					"Falling back to hermitianized generalized routing because multiplication preprocessing requires a monomial conversion");
+			return build_original_route(qsvt_tools::GQSVTStrategy::Hermitianized);
 		}
 
-		if (is_default_inverse && !allow_precomputed_fallback) {
-			spdlog::info(
-					"Re-run with --allow-precomputed-fallback to permit built-in precomputed phases for the default inverse polynomial.");
+		auto reduced_poly = compress_polynomial_by_parity(
+				*polynomial_route->monomial,
+				postselection_to_parity(*postselection));
+		if (reduced_poly) {
+			auto reduced_controls = solve_generalized_controls_from_variant(
+					driver_common::PolyVariant{*reduced_poly}, false, false);
+			if (reduced_controls) {
+				return build_generalized_circuit_spec(
+						operator_input.matrix,
+						capture_block_encoding_factory(*runtime_encoding),
+						*reduced_controls, *postselection,
+						qsvt_tools::GQSVTStrategy::Multiplication);
+			}
+			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+				return std::unexpected(reduced_controls.error());
+			}
+			spdlog::warn(
+					"Falling back to hermitianized generalized routing after multiplication synthesis failed: {}",
+					reduced_controls.error());
+		} else if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+			return std::unexpected(reduced_poly.error());
+		} else {
+			spdlog::warn(
+					"Falling back to hermitianized generalized routing because multiplication preprocessing is incompatible: {}",
+					reduced_poly.error());
 		}
-		return std::unexpected(std::string{"Generalized phase solving failed"});
+
+		return build_original_route(qsvt_tools::GQSVTStrategy::Hermitianized);
 	}
 
-	auto const& controls = controls_expected.value();
-	if (controls.gates.empty()) {
-		return std::unexpected(
-				"Computed generalized control sequence is empty");
-	}
-
-	return GeneralizedPayload{
-			.control_gates = controls.gates,
-			.postselection = resolve_generalized_postselection(workflow,
-			                                                  requested_postselection,
-			                                                  "polynomial"),
-	};
+	return build_original_route(*strategy);
 }
 
-auto resolve_generalized_payload(json_input const& input,
-                                 WorkflowMode workflow,
-                                 PostselectionMode requested_postselection,
-                                 bool allow_precomputed_fallback)
-		-> std::expected<GeneralizedPayload, std::string> {
+auto resolve_generalized_build_spec(
+		json_input const& input,
+		OperatorInput const& operator_input,
+		WorkflowMode workflow,
+		PostselectionMode requested_postselection,
+		qsvt_tools::GQSVTStrategy requested_strategy,
+		bool allow_precomputed_fallback)
+		-> std::expected<GeneralizedBuildSpec, std::string> {
 	return std::visit(
-			[&](auto const& payload) -> std::expected<GeneralizedPayload, std::string> {
+			[&](auto const& payload)
+					-> std::expected<GeneralizedBuildSpec, std::string> {
 				using T = std::decay_t<decltype(payload)>;
 				if constexpr (std::is_same_v<T, json_qsp_angles>) {
 					return std::unexpected(
 							"Generalized QSVT does not accept classic QSP angle JSON; use --method classic or supply GQSP angles.");
 				} else if constexpr (std::is_same_v<T, json_gqsp_angles>) {
-					return generalized_payload_from_gqsp(
-							payload, workflow, requested_postselection);
+					return build_generalized_spec_from_gqsp(
+							payload, operator_input, workflow, requested_postselection,
+							requested_strategy);
 				} else if constexpr (std::is_same_v<T, json_poly>) {
-					return generalized_payload_from_polynomial(
-							payload, workflow, requested_postselection,
+					return build_generalized_spec_from_polynomial(
+							payload, operator_input, workflow, requested_postselection,
+							requested_strategy,
 							allow_precomputed_fallback);
 				} else {
 					static_assert(always_false_v<T>, "Unhandled generalized payload type");
@@ -840,6 +1297,29 @@ auto method_label(QSVTMethod method) -> std::string_view {
 	return "unknown";
 }
 
+auto parse_generalized_strategy(std::string_view name)
+		-> std::optional<qsvt_tools::GQSVTStrategy> {
+	using enum qsvt_tools::GQSVTStrategy;
+	if (name == "auto") {
+		return Auto;
+	}
+	if (name == "direct-hermitian") {
+		return DirectHermitian;
+	}
+	if (name == "hermitianized") {
+		return Hermitianized;
+	}
+	if (name == "multiplication") {
+		return Multiplication;
+	}
+	return std::nullopt;
+}
+
+auto generalized_strategy_label(qsvt_tools::GQSVTStrategy strategy)
+		-> std::string_view {
+	return gqsvt_strategy_label(strategy);
+}
+
 namespace detail {
 
 auto convert_to_dense(MatrixVariant const& variant) -> Eigen::MatrixXcd {
@@ -1093,15 +1573,50 @@ auto run_simulation(CliConfig const& config) -> int {
 		}
 	}
 
-	auto const qubits_expected =
-			detail::compute_required_qubits(operator_input.geometry.block_dimension,
-			                               config.method);
-	if (!qubits_expected) {
-		spdlog::error("{}", qubits_expected.error());
-		return EXIT_FAILURE;
+	std::optional<GeneralizedBuildSpec> generalized_spec;
+	std::optional<std::size_t> classic_phase_count;
+	if (config.method == QSVTMethod::Generalized) {
+		auto spec_expected = resolve_generalized_build_spec(
+				qsp_result.value(), operator_input, config.workflow,
+				config.postselection, config.generalized_strategy,
+				config.allow_precomputed_fallback);
+		if (!spec_expected) {
+			spdlog::error("{}", spec_expected.error());
+			return EXIT_FAILURE;
+		}
+		generalized_spec = std::move(spec_expected.value());
+		spdlog::info(
+				"Applying {} QSVT with {} generalized control gates (route = {}, postselection = {}, parity = {})",
+				method_label(config.method), generalized_spec->control_gate_count,
+				gqsvt_strategy_label(generalized_spec->strategy),
+				gqsvt_postselection_label(generalized_spec->postselection),
+				gqsvt_parity_label(generalized_spec->parity));
+	} else {
+		auto payload_expected =
+				resolve_classic_payload(qsp_result.value(),
+				                        config.allow_precomputed_fallback);
+		if (!payload_expected) {
+			spdlog::error("{}", payload_expected.error());
+			return EXIT_FAILURE;
+		}
+		classic_phase_count = payload_expected->phases.size();
 	}
 
-	QuregGuard qureg_guard{qubits_expected.value()};
+	int total_qubits = 0;
+	if (generalized_spec) {
+		total_qubits = generalized_spec->total_qubits;
+	} else {
+		auto const qubits_expected =
+				detail::compute_required_qubits(operator_input.geometry.block_dimension,
+				                               config.method);
+		if (!qubits_expected) {
+			spdlog::error("{}", qubits_expected.error());
+			return EXIT_FAILURE;
+		}
+		total_qubits = qubits_expected.value();
+	}
+
+	QuregGuard qureg_guard{total_qubits};
 	auto& qureg = qureg_guard.qureg;
 	std::optional<double> rhs_norm;
 
@@ -1139,10 +1654,20 @@ auto run_simulation(CliConfig const& config) -> int {
 				Eigen::VectorXcd::Zero(solve_info->solve_geometry.padded_cols);
 		rhs_padded.head(rhs_original.size()) = rhs_original / *rhs_norm;
 
-		Eigen::VectorXcd const full_state =
-				(config.method == QSVTMethod::Generalized)
-						? embed_original_rhs_generalized(rhs_padded, qureg.numQubits)
-						: embed_original_rhs_classic(rhs_padded, qureg.numQubits);
+		Eigen::VectorXcd full_state;
+		if (generalized_spec) {
+			auto const& layout = generalized_spec->circuit.generalized_layout().value();
+			auto embedded = qsvt_tools::circuit::embed_logical_state(
+					layout.input, rhs_padded, qureg.numQubits);
+			if (!embedded) {
+				spdlog::error(
+						"Failed to embed the solve right-hand-side into the generalized circuit layout");
+				return EXIT_FAILURE;
+			}
+			full_state = std::move(*embedded);
+		} else {
+			full_state = embed_original_rhs_classic(rhs_padded, qureg.numQubits);
+		}
 		auto amps = eigen_to_qcomp_vector(full_state);
 		initArbitraryPureState(qureg, amps.data());
 	} else if (state_file_selected) {
@@ -1177,10 +1702,20 @@ auto run_simulation(CliConfig const& config) -> int {
 		Eigen::VectorXcd padded =
 				Eigen::VectorXcd::Zero(operator_input.geometry.padded_cols);
 		padded.head(data_expected->size()) = *data_expected;
-		Eigen::VectorXcd const full_state =
-				(config.method == QSVTMethod::Generalized)
-						? embed_original_rhs_generalized(padded, qureg.numQubits)
-						: embed_original_rhs_classic(padded, qureg.numQubits);
+		Eigen::VectorXcd full_state;
+		if (generalized_spec) {
+			auto const& layout = generalized_spec->circuit.generalized_layout().value();
+			auto embedded = qsvt_tools::circuit::embed_logical_state(
+					layout.input, padded, qureg.numQubits);
+			if (!embedded) {
+				spdlog::error(
+						"Failed to embed the data-state payload into the generalized circuit layout");
+				return EXIT_FAILURE;
+			}
+			full_state = std::move(*embedded);
+		} else {
+			full_state = embed_original_rhs_classic(padded, qureg.numQubits);
+		}
 		auto amps = eigen_to_qcomp_vector(full_state);
 		initArbitraryPureState(qureg, amps.data());
 	} else {
@@ -1199,23 +1734,10 @@ auto run_simulation(CliConfig const& config) -> int {
 	}
 
 	bool applied = false;
-	std::optional<std::size_t> classic_phase_count;
-	if (config.method == QSVTMethod::Generalized) {
-		auto payload_expected = resolve_generalized_payload(
-				qsp_result.value(), config.workflow, config.postselection,
-				config.allow_precomputed_fallback);
-		if (!payload_expected) {
-			spdlog::error("{}", payload_expected.error());
-			return EXIT_FAILURE;
-		}
-		auto const& payload = payload_expected.value();
-		spdlog::info(
-				"Applying {} QSVT with {} generalized control gates (postselection = {})",
-				method_label(config.method), payload.control_gates.size(),
-				gqsvt_postselection_label(payload.postselection));
+	if (generalized_spec) {
 		applied = apply_gqsvt_with_diagnostics(
-				qureg, operator_input.matrix, payload.control_gates,
-				payload.postselection, operator_input.factory);
+				qureg, generalized_spec->circuit, generalized_spec->postselection,
+				config.workflow == WorkflowMode::Embedded);
 	} else {
 		auto payload_expected =
 				resolve_classic_payload(qsp_result.value(),
@@ -1229,7 +1751,6 @@ auto run_simulation(CliConfig const& config) -> int {
 				resolve_classic_postselection(config.postselection);
 		spdlog::info("Applying classic QSVT with {} phase angles (λ = {:.6f})",
 		             payload.phases.size(), payload.lambda);
-		classic_phase_count = payload.phases.size();
 		applied = apply_qsvt_with_diagnostics(
 				qureg, operator_input.matrix, payload.phases, payload.lambda,
 				postselection, operator_input.factory);
@@ -1260,13 +1781,28 @@ auto run_simulation(CliConfig const& config) -> int {
 				return EXIT_FAILURE;
 			}
 		} else {
-			Eigen::VectorXcd const extracted_padded =
-					(config.method == QSVTMethod::Generalized)
-							? extract_generalized_left_block(
-									  full_state, solve_info->solve_geometry.padded_rows)
-							: extract_classic_solution(
-									  full_state, solve_info->solve_geometry.padded_rows,
-									  classic_phase_count.value_or(0U));
+			Eigen::VectorXcd extracted_padded;
+			if (generalized_spec) {
+				auto const& layout_opt =
+						generalized_spec->circuit.generalized_layout();
+				if (!layout_opt || !layout_opt->output.has_value()) {
+					spdlog::error(
+							"Generalized solve extraction requires an output layout");
+					return EXIT_FAILURE;
+				}
+				auto extracted = qsvt_tools::circuit::extract_logical_state(
+						full_state, *layout_opt->output);
+				if (!extracted) {
+					spdlog::error(
+							"Failed to extract the generalized solve output from the circuit layout");
+					return EXIT_FAILURE;
+				}
+				extracted_padded = std::move(*extracted);
+			} else {
+				extracted_padded = extract_classic_solution(
+						full_state, solve_info->solve_geometry.padded_rows,
+						classic_phase_count.value_or(0U));
+			}
 			double const physical_scale =
 					solve_info->sigma_max * solve_scale->reciprocal_scale;
 			Eigen::VectorXcd const solution_padded =

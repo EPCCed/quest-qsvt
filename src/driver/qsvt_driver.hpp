@@ -1,5 +1,6 @@
 #pragma once
 
+#include "circuit.hpp"
 #include "io_manager.hpp"
 
 #include <cstdint>
@@ -32,6 +33,8 @@ struct CliConfig {
 	std::optional<std::filesystem::path> state_output;
 	std::optional<std::filesystem::path> solution_output;
 	PostselectionMode postselection = PostselectionMode::Auto;
+	qsvt_tools::GQSVTStrategy generalized_strategy =
+			qsvt_tools::GQSVTStrategy::Auto;
 	bool allow_precomputed_fallback = false;
 	double transform_scale = 1.0;
 	bool has_transform_scale = false;
@@ -46,6 +49,10 @@ struct CliConfig {
 [[nodiscard]] auto parse_method(std::string_view name)
 		-> std::optional<QSVTMethod>;
 [[nodiscard]] auto method_label(QSVTMethod method) -> std::string_view;
+[[nodiscard]] auto parse_generalized_strategy(std::string_view name)
+		-> std::optional<qsvt_tools::GQSVTStrategy>;
+[[nodiscard]] auto generalized_strategy_label(
+		qsvt_tools::GQSVTStrategy strategy) -> std::string_view;
 
 [[nodiscard]] auto run_simulation(CliConfig const& config) -> int;
 

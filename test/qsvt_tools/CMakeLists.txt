@@ -172,6 +172,38 @@ catch_discover_tests(
 	.xml
 )
 
+add_executable(unit_tests_gates)
+target_sources(unit_tests_gates PRIVATE unit_tests_gates.cpp)
+target_link_libraries(
+	unit_tests_gates
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					quest_test_runner
+					quest_qsvt::quest_test_support
+					Eigen3::Eigen
+					range-v3::range-v3
+					fmt::fmt-header-only
+					spdlog::spdlog_header_only
+					quest_qsvt::qsvt_tools
+					quest_qsvt::utilities
+					quest_qsvt::qsvt_config
+					QuEST::QuEST
+)
+
+catch_discover_tests(
+	unit_tests_gates
+	TEST_PREFIX
+	"unittests.gates."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.gates."
+	OUTPUT_SUFFIX
+	.xml
+)
+
 add_executable(unit_tests_hadamard)
 target_sources(unit_tests_hadamard PRIVATE unit_tests_hadamard.cpp)
 target_link_libraries(
@@ -209,5 +241,6 @@ if(MPI_FOUND)
 	target_link_libraries(unit_tests_qsvt PRIVATE MPI::MPI_CXX)
 	target_link_libraries(unit_tests_pauli PRIVATE MPI::MPI_CXX)
 	target_link_libraries(unit_tests_compat PRIVATE MPI::MPI_CXX)
+	target_link_libraries(unit_tests_gates PRIVATE MPI::MPI_CXX)
 	target_link_libraries(unit_tests_hadamard PRIVATE MPI::MPI_CXX)
 endif()

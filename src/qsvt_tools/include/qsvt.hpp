@@ -32,12 +32,6 @@
  */
 namespace qsvt_tools {
 
-enum class GQSVTPostselection : std::uint8_t {
-	None,
-	Odd,
-	Even
-};
-
 enum class GQSVTApplyStatus : std::uint8_t {
 	Success,
 	CircuitBuildFailed,
@@ -70,98 +64,90 @@ namespace detail {
 
 inline auto apply_gqsvt_checked_with_circuit(
 		Qureg& qureg,
-		Eigen::MatrixXcd const& matrix,
 		std::optional<circuit::Circuit> circuit_opt,
 		GQSVTPostselection postselection,
-		bool renormalize_postselection,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> const& block_encoding_factory)
+		bool renormalize_postselection)
 		-> GQSVTApplyStatus {
 	if (!circuit_opt) {
 		return GQSVTApplyStatus::CircuitBuildFailed;
 	}
+
+	auto const* layout_ptr = circuit_opt->generalized_layout()
+	                                 ? &circuit_opt->generalized_layout().value()
+	                                 : nullptr;
+	auto const project_layout =
+			[&](circuit::LogicalSubspaceLayout const& layout) -> GQSVTApplyStatus {
+		if (!layout.ancilla_qubits.empty()) {
+			auto outcomes = layout.ancilla_state;
+			applyMultiQubitProjector(qureg,
+			                         const_cast<int*>(layout.ancilla_qubits.data()),
+			                         outcomes.data(),
+			                         static_cast<int>(layout.ancilla_qubits.size()));
+			double const prob = calcTotalProb(qureg);
+			if (prob <= 1e-15) {
+				return GQSVTApplyStatus::AncillaPostselectionFailed;
+			}
+			if (renormalize_postselection) {
+				setQuregToRenormalized(qureg);
+			}
+		}
+
+		if (layout.isometry.size() != 0) {
+			Eigen::MatrixXcd const projector =
+					(layout.isometry * layout.isometry.adjoint()).eval();
+			auto projector_matr = conversion::eigen_to_compmatr(projector);
+			leftapplyCompMatr(qureg, layout.query_qubits, projector_matr);
+			destroyCompMatr(projector_matr);
+			double const prob = calcTotalProb(qureg);
+			if (prob <= 1e-15) {
+				return GQSVTApplyStatus::DataProjectorPostselectionFailed;
+			}
+			if (renormalize_postselection) {
+				setQuregToRenormalized(qureg);
+			}
+		}
+		return GQSVTApplyStatus::Success;
+	};
 
 	if (postselection == GQSVTPostselection::None) {
 		circuit_opt->apply(qureg);
 		return GQSVTApplyStatus::Success;
 	}
 
-	auto block_encoding_opt = block_encoding_factory
-		                              ? block_encoding_factory(matrix)
-		                              : block_encoding::create_block_encoding(matrix);
-	if (!block_encoding_opt) {
-		return GQSVTApplyStatus::BlockEncodingFailed;
-	}
-	auto const& block_encoding = *block_encoding_opt;
-
-	int const data_dim = static_cast<int>(block_encoding.U.rows());
-	int const data_qubits =
-			(data_dim == 0) ? 0 : static_cast<int>(std::log2(data_dim));
-	if (data_dim == 0 || (1 << data_qubits) != data_dim) {
-		return GQSVTApplyStatus::InvalidDataDimension;
-	}
-	std::vector<int> data_targets(static_cast<std::size_t>(data_qubits));
-	for (int i = 0; i < data_qubits; ++i) {
-		data_targets[static_cast<std::size_t>(i)] = 2 + i;
+	if (layout_ptr == nullptr || !layout_ptr->output.has_value()) {
+		return GQSVTApplyStatus::CircuitBuildFailed;
 	}
 
-	auto const postselect_ancillas = [&](std::array<int, 2> const& outcomes) -> bool {
-		std::array<int, 2> qubits{0, 1};
-		std::array<int, 2> outcomes_mut = outcomes;
-		applyMultiQubitProjector(qureg, qubits.data(), outcomes_mut.data(),
-		                         static_cast<int>(qubits.size()));
-		double const prob = calcTotalProb(qureg);
-		if (prob <= 1e-15) {
-			return false;
-		}
-		if (renormalize_postselection) {
-			setQuregToRenormalized(qureg);
-		}
-		return true;
-	};
-
-	auto const postselect_data_isometry = [&](Eigen::MatrixXcd const& isometry) -> bool {
-		Eigen::MatrixXcd const projector = (isometry * isometry.adjoint()).eval();
-		auto projector_matr = conversion::eigen_to_compmatr(projector);
-		leftapplyCompMatr(qureg, data_targets, projector_matr);
-		destroyCompMatr(projector_matr);
-		double const prob = calcTotalProb(qureg);
-		if (prob <= 1e-15) {
-			return false;
-		}
-		if (renormalize_postselection) {
-			setQuregToRenormalized(qureg);
-		}
-		return true;
-	};
-
-	if (!postselect_ancillas({0, 1})) {
-		return GQSVTApplyStatus::AncillaPostselectionFailed;
+	if (auto const status = project_layout(layout_ptr->input);
+	    status != GQSVTApplyStatus::Success) {
+		return status;
 	}
-	if (!postselect_data_isometry(block_encoding.PiR)) {
-		return GQSVTApplyStatus::DataProjectorPostselectionFailed;
-	}
-
 	circuit_opt->apply(qureg);
-
-	if (postselection == GQSVTPostselection::Odd) {
-		if (!postselect_ancillas({0, 0})) {
-			return GQSVTApplyStatus::AncillaPostselectionFailed;
-		}
-		return postselect_data_isometry(block_encoding.PiL)
-				       ? GQSVTApplyStatus::Success
-				       : GQSVTApplyStatus::DataProjectorPostselectionFailed;
-	}
-
-	if (!postselect_ancillas({0, 1})) {
-		return GQSVTApplyStatus::AncillaPostselectionFailed;
-	}
-	return postselect_data_isometry(block_encoding.PiR)
-		       ? GQSVTApplyStatus::Success
-		       : GQSVTApplyStatus::DataProjectorPostselectionFailed;
+	return project_layout(*layout_ptr->output);
 }
 
 }  // namespace detail
+
+inline auto apply_gqsvt_checked(Qureg& qureg,
+                                circuit::Circuit const& circuit,
+                                GQSVTPostselection postselection =
+		                                GQSVTPostselection::None,
+                                bool renormalize_postselection = true)
+		-> GQSVTApplyStatus {
+	return detail::apply_gqsvt_checked_with_circuit(
+			qureg, std::optional<circuit::Circuit>{circuit}, postselection,
+			renormalize_postselection);
+}
+
+inline bool apply_gqsvt(Qureg& qureg,
+                        circuit::Circuit const& circuit,
+                        GQSVTPostselection postselection =
+		                        GQSVTPostselection::None,
+                        bool renormalize_postselection = true) {
+	return apply_gqsvt_checked(qureg, circuit, postselection,
+	                           renormalize_postselection) ==
+	       GQSVTApplyStatus::Success;
+}
 
 /**
  * @brief Build a GQSVT circuit from a matrix and angle pairs.
@@ -182,10 +168,41 @@ inline std::optional<circuit::Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda = 0.0,
+		GQSVTPostselection requested_postselection = GQSVTPostselection::None,
+		GQSVTStrategy strategy = GQSVTStrategy::Auto,
 		double hermiticity_tolerance = 1e-12,
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
 	return circuit::create_gqsvt_circuit(matrix, angles, lambda,
+	                                     requested_postselection, strategy,
+	                                     hermiticity_tolerance,
+	                                     std::move(block_encoding_factory));
+}
+
+inline std::optional<circuit::Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda,
+		double hermiticity_tolerance,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory) {
+	return create_gqsvt_circuit(matrix, angles, lambda,
+	                            GQSVTPostselection::None,
+	                            GQSVTStrategy::Auto,
+	                            hermiticity_tolerance,
+	                            std::move(block_encoding_factory));
+}
+
+inline std::optional<circuit::Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		GQSVTPostselection requested_postselection = GQSVTPostselection::None,
+		GQSVTStrategy strategy = GQSVTStrategy::Auto,
+		double hermiticity_tolerance = 1e-12,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
+	return circuit::create_gqsvt_circuit(matrix, control_gates,
+	                                     requested_postselection, strategy,
 	                                     hermiticity_tolerance,
 	                                     std::move(block_encoding_factory));
 }
@@ -193,12 +210,14 @@ inline std::optional<circuit::Circuit> create_gqsvt_circuit(
 inline std::optional<circuit::Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<Eigen::Matrix2cd> const& control_gates,
-		double hermiticity_tolerance = 1e-12,
+		double hermiticity_tolerance,
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
-	return circuit::create_gqsvt_circuit(matrix, control_gates,
-	                                     hermiticity_tolerance,
-	                                     std::move(block_encoding_factory));
+				Eigen::MatrixXcd const&)> block_encoding_factory) {
+	return create_gqsvt_circuit(matrix, control_gates,
+	                            GQSVTPostselection::None,
+	                            GQSVTStrategy::Auto,
+	                            hermiticity_tolerance,
+	                            std::move(block_encoding_factory));
 }
 
 /**
@@ -225,16 +244,53 @@ inline auto apply_gqsvt_checked(Qureg& qureg,
                                 std::vector<std::pair<double, double>> const& angles,
                                 double lambda = 0.0,
                                 GQSVTPostselection postselection = GQSVTPostselection::None,
+                                GQSVTStrategy strategy = GQSVTStrategy::Auto,
                                 bool renormalize_postselection = true,
                                 double hermiticity_tolerance = 1e-12,
                                 std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 		                        Eigen::MatrixXcd const&)> block_encoding_factory = {})
 		-> GQSVTApplyStatus {
 	return detail::apply_gqsvt_checked_with_circuit(
-			qureg, matrix,
-			create_gqsvt_circuit(matrix, angles, lambda, hermiticity_tolerance,
+			qureg,
+			create_gqsvt_circuit(matrix, angles, lambda, postselection, strategy,
+			                     hermiticity_tolerance,
 			                     block_encoding_factory),
-			postselection, renormalize_postselection, block_encoding_factory);
+			postselection, renormalize_postselection);
+}
+
+inline auto apply_gqsvt_checked(Qureg& qureg,
+                                Eigen::MatrixXcd const& matrix,
+                                std::vector<std::pair<double, double>> const& angles,
+                                double lambda = 0.0,
+                                GQSVTPostselection postselection = GQSVTPostselection::None,
+                                bool renormalize_postselection = true,
+                                double hermiticity_tolerance = 1e-12,
+                                std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+		                        Eigen::MatrixXcd const&)> block_encoding_factory = {})
+		-> GQSVTApplyStatus {
+	return apply_gqsvt_checked(qureg, matrix, angles, lambda, postselection,
+	                           GQSVTStrategy::Auto, renormalize_postselection,
+	                           hermiticity_tolerance,
+	                           std::move(block_encoding_factory));
+}
+
+inline auto apply_gqsvt_checked(
+		Qureg& qureg,
+		Eigen::MatrixXcd const& matrix,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		GQSVTPostselection postselection = GQSVTPostselection::None,
+		GQSVTStrategy strategy = GQSVTStrategy::Auto,
+		bool renormalize_postselection = true,
+		double hermiticity_tolerance = 1e-12,
+		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory = {})
+		-> GQSVTApplyStatus {
+	return detail::apply_gqsvt_checked_with_circuit(
+			qureg,
+			create_gqsvt_circuit(matrix, control_gates, postselection, strategy,
+			                     hermiticity_tolerance,
+			                     block_encoding_factory),
+			postselection, renormalize_postselection);
 }
 
 inline auto apply_gqsvt_checked(
@@ -247,11 +303,10 @@ inline auto apply_gqsvt_checked(
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory = {})
 		-> GQSVTApplyStatus {
-	return detail::apply_gqsvt_checked_with_circuit(
-			qureg, matrix,
-			create_gqsvt_circuit(matrix, control_gates, hermiticity_tolerance,
-			                     block_encoding_factory),
-			postselection, renormalize_postselection, block_encoding_factory);
+	return apply_gqsvt_checked(qureg, matrix, control_gates, postselection,
+	                           GQSVTStrategy::Auto, renormalize_postselection,
+	                           hermiticity_tolerance,
+	                           std::move(block_encoding_factory));
 }
 
 /**
@@ -264,11 +319,44 @@ inline bool apply_gqsvt(Qureg& qureg,
                         std::vector<std::pair<double, double>> const& angles,
                         double lambda = 0.0,
                         GQSVTPostselection postselection = GQSVTPostselection::None,
+                        GQSVTStrategy strategy = GQSVTStrategy::Auto,
                         bool renormalize_postselection = true,
                         double hermiticity_tolerance = 1e-12,
                         std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 		                        Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
 	return apply_gqsvt_checked(qureg, matrix, angles, lambda, postselection,
+	                           strategy,
+	                           renormalize_postselection, hermiticity_tolerance,
+	                           std::move(block_encoding_factory)) ==
+	       GQSVTApplyStatus::Success;
+}
+
+inline bool apply_gqsvt(Qureg& qureg,
+                        Eigen::MatrixXcd const& matrix,
+                        std::vector<std::pair<double, double>> const& angles,
+                        double lambda = 0.0,
+                        GQSVTPostselection postselection = GQSVTPostselection::None,
+                        bool renormalize_postselection = true,
+                        double hermiticity_tolerance = 1e-12,
+                        std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+		                        Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
+	return apply_gqsvt(qureg, matrix, angles, lambda, postselection,
+	                   GQSVTStrategy::Auto, renormalize_postselection,
+	                   hermiticity_tolerance,
+	                   std::move(block_encoding_factory));
+}
+
+inline bool apply_gqsvt(Qureg& qureg,
+                        Eigen::MatrixXcd const& matrix,
+                        std::vector<Eigen::Matrix2cd> const& control_gates,
+                        GQSVTPostselection postselection = GQSVTPostselection::None,
+                        GQSVTStrategy strategy = GQSVTStrategy::Auto,
+                        bool renormalize_postselection = true,
+                        double hermiticity_tolerance = 1e-12,
+                        std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+				Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
+	return apply_gqsvt_checked(qureg, matrix, control_gates, postselection,
+	                           strategy,
 	                           renormalize_postselection, hermiticity_tolerance,
 	                           std::move(block_encoding_factory)) ==
 	       GQSVTApplyStatus::Success;
@@ -282,10 +370,10 @@ inline bool apply_gqsvt(Qureg& qureg,
                         double hermiticity_tolerance = 1e-12,
                         std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
-	return apply_gqsvt_checked(qureg, matrix, control_gates, postselection,
-	                           renormalize_postselection, hermiticity_tolerance,
-	                           std::move(block_encoding_factory)) ==
-	       GQSVTApplyStatus::Success;
+	return apply_gqsvt(qureg, matrix, control_gates, postselection,
+	                   GQSVTStrategy::Auto, renormalize_postselection,
+	                   hermiticity_tolerance,
+	                   std::move(block_encoding_factory));
 }
 
 }  // namespace qsvt_tools

@@ -32,6 +32,7 @@ struct SolveArgs {
 	std::filesystem::path state_output;
 	std::filesystem::path solution_output;
 	std::string method_name = "generalized";
+	std::string generalized_strategy_name = "auto";
 	bool allow_precomputed_fallback = false;
 	double transform_scale = 1.0;
 	bool has_transform_scale = false;
@@ -47,6 +48,7 @@ struct EmbeddedArgs {
 	std::filesystem::path state_output;
 	std::string postselection_name = "auto";
 	std::string method_name = "generalized";
+	std::string generalized_strategy_name = "auto";
 	bool allow_precomputed_fallback = false;
 };
 
@@ -54,6 +56,8 @@ using ConfigResult = std::expected<qsvt::driver::CliConfig, std::string>;
 using PresetResult = std::expected<std::optional<InitialStatePreset>, std::string>;
 using MethodResult = std::expected<QSVTMethod, std::string>;
 using PostselectionResult = std::expected<PostselectionMode, std::string>;
+using StrategyResult =
+		std::expected<qsvt_tools::GQSVTStrategy, std::string>;
 
 [[nodiscard]] auto maybe_path(std::filesystem::path const& path)
 		-> std::optional<std::filesystem::path> {
@@ -92,6 +96,16 @@ using PostselectionResult = std::expected<PostselectionMode, std::string>;
 	return *mode;
 }
 
+[[nodiscard]] auto parse_generalized_strategy_name(std::string_view name)
+		-> StrategyResult {
+	auto const strategy = qsvt::driver::parse_generalized_strategy(name);
+	if (!strategy) {
+		return std::unexpected("unsupported generalized strategy '" +
+		                      std::string{name} + "'");
+	}
+	return *strategy;
+}
+
 void set_log_level(RootArgs const& root) {
 	if (root.quiet) {
 		spdlog::set_level(spdlog::level::err);
@@ -123,6 +137,12 @@ void set_log_level(RootArgs const& root) {
 		return std::unexpected(preset.error());
 	}
 
+	auto const generalized_strategy =
+			parse_generalized_strategy_name(raw.generalized_strategy_name);
+	if (!generalized_strategy) {
+		return std::unexpected(generalized_strategy.error());
+	}
+
 	return qsvt::driver::CliConfig{
 			.matrix_path = raw.matrix_path,
 			.embedded_operator_file = std::nullopt,
@@ -137,7 +157,8 @@ void set_log_level(RootArgs const& root) {
 			.preset_state = *preset,
 			.state_output = maybe_path(raw.state_output),
 			.solution_output = maybe_path(raw.solution_output),
-			.postselection = PostselectionMode::None,
+			.postselection = PostselectionMode::Auto,
+			.generalized_strategy = *generalized_strategy,
 			.allow_precomputed_fallback = raw.allow_precomputed_fallback,
 			.transform_scale = raw.transform_scale,
 			.has_transform_scale = raw.has_transform_scale,
@@ -180,6 +201,12 @@ void set_log_level(RootArgs const& root) {
 		return std::unexpected(postselection.error());
 	}
 
+	auto const generalized_strategy =
+			parse_generalized_strategy_name(raw.generalized_strategy_name);
+	if (!generalized_strategy) {
+		return std::unexpected(generalized_strategy.error());
+	}
+
 	return qsvt::driver::CliConfig{
 			.matrix_path = maybe_path(raw.matrix_path),
 			.embedded_operator_file = maybe_path(raw.embedded_operator_file),
@@ -195,6 +222,7 @@ void set_log_level(RootArgs const& root) {
 			.state_output = maybe_path(raw.state_output),
 			.solution_output = std::nullopt,
 			.postselection = *postselection,
+			.generalized_strategy = *generalized_strategy,
 			.allow_precomputed_fallback = raw.allow_precomputed_fallback,
 			.transform_scale = 1.0,
 			.has_transform_scale = false,
@@ -242,6 +270,12 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 			CLI::CheckedTransformer({{"generalized", "generalized"},
 			                         {"classic", "classic"}},
 			                        CLI::ignore_case);
+	auto generalized_strategy_choices =
+			CLI::CheckedTransformer({{"auto", "auto"},
+			                         {"direct-hermitian", "direct-hermitian"},
+			                         {"hermitianized", "hermitianized"},
+			                         {"multiplication", "multiplication"}},
+			                        CLI::ignore_case);
 	auto init_choices =
 			CLI::CheckedTransformer({{"zero", "zero"},
 			                         {"plus", "plus"},
@@ -286,6 +320,12 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 			->type_name("METHOD")
 			->capture_default_str()
 			->group("Algorithm");
+	cmd.add_option("--generalized-strategy", raw.generalized_strategy_name,
+	               "Generalized QSVT route to use (auto|direct-hermitian|hermitianized|multiplication)")
+			->transform(generalized_strategy_choices)
+			->type_name("ROUTE")
+			->capture_default_str()
+			->group("Algorithm");
 	auto* scale_option =
 			cmd.add_option("--transform-scale", raw.transform_scale,
 			               "Expected reciprocal scale factor c for custom solve payloads")
@@ -308,6 +348,12 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 	auto method_choices =
 			CLI::CheckedTransformer({{"generalized", "generalized"},
 			                         {"classic", "classic"}},
+			                        CLI::ignore_case);
+	auto generalized_strategy_choices =
+			CLI::CheckedTransformer({{"auto", "auto"},
+			                         {"direct-hermitian", "direct-hermitian"},
+			                         {"hermitianized", "hermitianized"},
+			                         {"multiplication", "multiplication"}},
 			                        CLI::ignore_case);
 	auto init_choices =
 			CLI::CheckedTransformer({{"zero", "zero"},
@@ -377,6 +423,12 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 	               "QSVT implementation to use (generalized|classic)")
 			->transform(method_choices)
 			->type_name("METHOD")
+			->capture_default_str()
+			->group("Algorithm");
+	cmd.add_option("--generalized-strategy", raw.generalized_strategy_name,
+	               "Generalized QSVT route to use (auto|direct-hermitian|hermitianized|multiplication)")
+			->transform(generalized_strategy_choices)
+			->type_name("ROUTE")
 			->capture_default_str()
 			->group("Algorithm");
 	cmd.add_flag(

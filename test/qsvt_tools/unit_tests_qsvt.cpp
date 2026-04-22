@@ -72,6 +72,65 @@ auto query_qubits(Eigen::MatrixXcd const& matrix) -> int {
 			static_cast<std::uint64_t>(encoding->U.rows())));
 }
 
+auto require_generalized_layout(qsvt_tools::circuit::Circuit const& circuit)
+		-> qsvt_tools::circuit::GeneralizedCircuitLayout const& {
+	if (!circuit.generalized_layout().has_value()) {
+		throw std::runtime_error("generalized circuit is missing layout metadata");
+	}
+	return circuit.generalized_layout().value();
+}
+
+void set_qureg_state(Qureg& qureg, Eigen::VectorXcd const& state) {
+	std::vector<qcomp> amps(static_cast<std::size_t>(qureg.numAmps),
+	                        qcomp{0.0, 0.0});
+	for (Eigen::Index i = 0; i < state.size(); ++i) {
+		amps[static_cast<std::size_t>(i)] = state(i);
+	}
+	setQuregAmps(qureg, 0, amps);
+}
+
+auto qureg_state(Qureg qureg) -> Eigen::VectorXcd {
+	auto amps = getQuregAmps(qureg, 0, qureg.numAmps);
+	Eigen::VectorXcd state(qureg.numAmps);
+	for (Eigen::Index i = 0; i < state.size(); ++i) {
+		state(i) = amps[static_cast<std::size_t>(i)];
+	}
+	return state;
+}
+
+auto embed_generalized_input(qsvt_tools::circuit::Circuit const& circuit,
+                             Eigen::VectorXcd const& logical_state)
+		-> Eigen::VectorXcd {
+	auto const& layout = require_generalized_layout(circuit);
+	auto embedded = qsvt_tools::circuit::embed_logical_state(
+			layout.input, logical_state, layout.total_qubits());
+	if (!embedded) {
+		throw std::runtime_error("failed to embed generalized logical input");
+	}
+	return *embedded;
+}
+
+auto extract_generalized_output(qsvt_tools::circuit::Circuit const& circuit,
+                                Qureg qureg,
+                                qsvt_tools::GQSVTPostselection postselection)
+		-> Eigen::VectorXcd {
+	auto const& layout = require_generalized_layout(circuit);
+	auto const* logical_layout = &layout.input;
+	if (postselection != qsvt_tools::GQSVTPostselection::None) {
+		if (!layout.output.has_value()) {
+			throw std::runtime_error(
+					"missing generalized output layout for postselected circuit");
+		}
+		logical_layout = &layout.output.value();
+	}
+	auto extracted = qsvt_tools::circuit::extract_logical_state(
+			qureg_state(qureg), *logical_layout);
+	if (!extracted) {
+		throw std::runtime_error("failed to extract generalized logical output");
+	}
+	return *extracted;
+}
+
 void set_odd_right_input(Qureg& qureg, Eigen::VectorXcd const& data_state) {
 	std::vector<qcomp> amps(static_cast<std::size_t>(qureg.numAmps),
 	                        qcomp{0.0, 0.0});
@@ -180,17 +239,24 @@ auto check_gqsp_case(qsp_tools::solvers::NLFTSolver<std::complex<double>> const&
 
 	double const tol = oracle.min_abs_x > 0.0 ? 2e-5 : 1e-6;
 	for (auto const& sample : oracle.samples) {
-		Qureg qureg = createQureg(3);
-		set_generalized_hermitian_full_input(qureg, Eigen::VectorXcd::Ones(1));
-
-		REQUIRE(qsvt_tools::apply_gqsvt(
-				qureg, make_scalar_matrix(sample.x), controls->gates,
-				qsvt_tools::GQSVTPostselection::None, false, 1e-12,
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				make_scalar_matrix(sample.x), controls->gates,
+				qsvt_tools::GQSVTPostselection::None,
+				qsvt_tools::GQSVTStrategy::DirectHermitian, 1e-12,
 				[sample](Eigen::MatrixXcd const&) {
 					return std::optional{make_scalar_block_encoding(sample.x)};
-				}));
+				});
+		REQUIRE(circuit_opt.has_value());
+		auto const& layout = require_generalized_layout(*circuit_opt);
+		Qureg qureg = createQureg(layout.total_qubits());
+		set_qureg_state(qureg,
+		                embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
 
-		auto const output = extract_generalized_hermitian_full_output(qureg, 1);
+		REQUIRE(qsvt_tools::apply_gqsvt(
+				qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::None, false));
+
+		auto const output = extract_generalized_output(
+				*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::None);
 		std::complex<double> const expected{sample.value, 0.0};
 
 		INFO("case=" << oracle.name);
@@ -382,23 +448,30 @@ auto apply_default_inverse(Eigen::MatrixXcd const& matrix,
                            InverseMethod method) -> Eigen::VectorXcd {
 	if (method == InverseMethod::Generalized) {
 		auto const& controls = default_inverse_generalized_controls();
-		int const total_qubits = query_qubits(matrix) + 2;
-		Qureg qureg = createQureg(total_qubits);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
+				qsvt_tools::GQSVTStrategy::Auto);
+		if (!circuit_opt) {
+			throw std::runtime_error("failed to build generalized default inverse");
+		}
+		auto const& layout = require_generalized_layout(*circuit_opt);
+		Qureg qureg = createQureg(layout.total_qubits());
 
-		Eigen::VectorXcd input = Eigen::VectorXcd::Zero(1 << (total_qubits - 2));
+		Eigen::VectorXcd input =
+				Eigen::VectorXcd::Zero(layout.input.isometry.cols());
 		input.head(input_state.size()) = input_state;
-		set_generalized_hermitian_full_input(qureg, input);
+		set_qureg_state(qureg, embed_generalized_input(*circuit_opt, input));
 
 		bool const success = qsvt_tools::apply_gqsvt(
-				qureg, matrix, controls, qsvt_tools::GQSVTPostselection::None, false);
+				qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, false);
 		if (!success) {
 			destroyQureg(qureg);
 			throw std::runtime_error("failed to apply generalized default inverse");
 		}
 
 		Eigen::VectorXcd const output =
-				extract_generalized_hermitian_full_output(
-						qureg, static_cast<int>(input.size()))
+				extract_generalized_output(*circuit_opt, qureg,
+				                           qsvt_tools::GQSVTPostselection::Odd)
 						.head(matrix.rows());
 		destroyQureg(qureg);
 		return output;
@@ -493,13 +566,19 @@ auto apply_default_inverse_solve_style(Eigen::MatrixXcd const& matrix,
 
 	if (method == InverseMethod::Generalized) {
 		auto const& controls = default_inverse_generalized_controls();
-		int const total_qubits = query_qubits(solve_matrix) + 2;
-		Qureg qureg = createQureg(total_qubits);
-		set_odd_right_input(qureg, rhs_padded);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				solve_matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
+				qsvt_tools::GQSVTStrategy::Auto);
+		if (!circuit_opt) {
+			throw std::runtime_error(
+					"failed to build generalized default inverse solve circuit");
+		}
+		auto const& layout = require_generalized_layout(*circuit_opt);
+		Qureg qureg = createQureg(layout.total_qubits());
+		set_qureg_state(qureg, embed_generalized_input(*circuit_opt, rhs_padded));
 
 		bool const success = qsvt_tools::apply_gqsvt(
-				qureg, solve_matrix, controls, qsvt_tools::GQSVTPostselection::None,
-				false);
+				qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, false);
 		if (!success) {
 			destroyQureg(qureg);
 			throw std::runtime_error(
@@ -507,7 +586,9 @@ auto apply_default_inverse_solve_style(Eigen::MatrixXcd const& matrix,
 		}
 
 		Eigen::VectorXcd const output =
-				extract_data_block(qureg, 0).head(solution_dim);
+				extract_generalized_output(*circuit_opt, qureg,
+				                           qsvt_tools::GQSVTPostselection::Odd)
+						.head(solution_dim);
 		destroyQureg(qureg);
 		return output.head(matrix.cols());
 	}
@@ -567,21 +648,29 @@ auto inverse_action_error_with_fixed_angles(
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda,
 		Eigen::Vector2cd const& input_state) -> double {
-	int const total_qubits = query_qubits(matrix) + 2;
-	Qureg qureg = createQureg(total_qubits);
-	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(1 << (total_qubits - 2));
+	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+			matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+			qsvt_tools::GQSVTStrategy::Auto);
+	if (!circuit_opt) {
+		return std::numeric_limits<double>::infinity();
+	}
+	auto const& layout = require_generalized_layout(*circuit_opt);
+	Qureg qureg = createQureg(layout.total_qubits());
+	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(layout.input.isometry.cols());
 	input(0) = input_state(0);
 	input(1) = input_state(1);
-	set_odd_right_input(qureg, input);
+	set_qureg_state(qureg, embed_generalized_input(*circuit_opt, input));
 
 	bool const success = qsvt_tools::apply_gqsvt(
-			qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd, true);
+			qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, true);
 	if (!success) {
 		destroyQureg(qureg);
 		return std::numeric_limits<double>::infinity();
 	}
 
-	Eigen::VectorXcd const output = extract_data_block(qureg, 0);
+	Eigen::VectorXcd const output =
+			extract_generalized_output(*circuit_opt, qureg,
+			                           qsvt_tools::GQSVTPostselection::Odd);
 	destroyQureg(qureg);
 
 	Eigen::Vector2cd actual = output.head(2).normalized();
@@ -650,17 +739,83 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 	}
 }
 
+TEST_CASE("Generalized routing records layout metadata",
+          "[unit][qsvt][routing][layout]") {
+	auto const angles = generate_test_angles(4);
+
+	SECTION("Hermitian square inputs use the explicit direct Hermitian route") {
+		auto const matrix = random_hermitian_matrix(4);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::None,
+				qsvt_tools::GQSVTStrategy::DirectHermitian);
+		REQUIRE(circuit_opt.has_value());
+		REQUIRE(circuit_opt->generalized_layout().has_value());
+		auto const& layout = circuit_opt->generalized_layout().value();
+		CHECK(layout.strategy == qsvt_tools::GQSVTStrategy::DirectHermitian);
+		CHECK(layout.total_qubits() == query_qubits(matrix) + 1);
+		CHECK(layout.input.ancilla_state == std::vector<int>{0});
+		CHECK(layout.input.query_qubits == std::vector<int>{1, 2, 3});
+	}
+
+	SECTION("Non-Hermitian explicit controls remain on the Hermitianised route") {
+		Eigen::MatrixXcd const matrix =
+				random_matrix<std::complex<double>>(4, 4);
+		std::vector<Eigen::Matrix2cd> control_gates{
+				qsvt_tools::gates::qubit_r_gate_matrix(0.2, 0.4, 0.1),
+				qsvt_tools::gates::qubit_r_gate_matrix(0.5, 0.1, 0.0),
+				qsvt_tools::gates::qubit_r_gate_matrix(0.3, 0.7, 0.0),
+		};
+
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				matrix, control_gates, qsvt_tools::GQSVTPostselection::Odd,
+				qsvt_tools::GQSVTStrategy::Auto);
+		REQUIRE(circuit_opt.has_value());
+		REQUIRE(circuit_opt->generalized_layout().has_value());
+		auto const& layout = circuit_opt->generalized_layout().value();
+		CHECK(layout.strategy == qsvt_tools::GQSVTStrategy::Hermitianized);
+		CHECK(layout.parity == qsvt_tools::GQSVTParity::Odd);
+		REQUIRE(layout.output.has_value());
+		CHECK(layout.output->ancilla_state == std::vector<int>{0, 0});
+	}
+
+	SECTION("Controlled generalized circuits shift layout metadata") {
+		auto const matrix = random_hermitian_matrix(4);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::Even,
+				qsvt_tools::GQSVTStrategy::DirectHermitian);
+		REQUIRE(circuit_opt.has_value());
+		REQUIRE(circuit_opt->generalized_layout().has_value());
+
+		auto controlled = circuit_opt->make_controlled();
+		REQUIRE(controlled.generalized_layout().has_value());
+
+		auto const& original_layout = circuit_opt->generalized_layout().value();
+		auto const& controlled_layout = controlled.generalized_layout().value();
+		REQUIRE(original_layout.output.has_value());
+		REQUIRE(controlled_layout.output.has_value());
+		CHECK(controlled_layout.input.ancilla_qubits ==
+		      std::vector<int>{original_layout.input.ancilla_qubits[0] + 1});
+		CHECK(controlled_layout.query_qubits.front() ==
+		      original_layout.query_qubits.front() + 1);
+		CHECK(controlled_layout.output->query_qubits.front() ==
+		      original_layout.output->query_qubits.front() + 1);
+	}
+}
+
 TEST_CASE("GQSVT postselection fails on empty support",
           "[unit][qsvt][postselection]") {
 	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Identity(2, 2);
 	auto angles = generate_test_angles(3);
 
-	int const total_qubits = query_qubits(matrix) + 2;
-	Qureg qureg = createQureg(total_qubits);
+	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+			matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::Odd,
+			qsvt_tools::GQSVTStrategy::Hermitianized);
+	REQUIRE(circuit_opt.has_value());
+	Qureg qureg = createQureg(require_generalized_layout(*circuit_opt).total_qubits());
 	initZeroState(qureg);  // no support on |0,1> ancilla-preparation branch
 
 	bool const success = qsvt_tools::apply_gqsvt(
-			qureg, matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::Odd, true);
+			qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, true);
 	REQUIRE_FALSE(success);
 
 	destroyQureg(qureg);
@@ -669,27 +824,28 @@ TEST_CASE("GQSVT postselection fails on empty support",
 TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
           "[integration][qsvt][inverse][basis]") {
 	auto [matrix, angles, lambda, expected_inverse] = inverse_poly_test_inputs();
-
-	int const total_qubits = query_qubits(matrix) + 2;
-	Qureg qureg = createQureg(total_qubits);
+	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+			matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+			qsvt_tools::GQSVTStrategy::Auto);
+	REQUIRE(circuit_opt.has_value());
+	auto const& layout = require_generalized_layout(*circuit_opt);
 
 	for (int basis_col = 0; basis_col < 2; ++basis_col) {
-		Eigen::VectorXcd input = Eigen::VectorXcd::Zero(1 << (total_qubits - 2));
+		Qureg qureg = createQureg(layout.total_qubits());
+		Eigen::VectorXcd input = Eigen::VectorXcd::Zero(layout.input.isometry.cols());
 		input(basis_col) = 1.0;
-		set_odd_right_input(qureg, input);
+		set_qureg_state(qureg, embed_generalized_input(*circuit_opt, input));
 
 		bool const success = qsvt_tools::apply_gqsvt(
-				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
-				false);
+				qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, false);
 		REQUIRE(success);
 
-		Eigen::VectorXcd const output = extract_data_block(qureg, 0);
-		Eigen::VectorXcd const output_h1 = extract_data_block(qureg, 1);
+		Eigen::VectorXcd const output = extract_generalized_output(
+				*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::Odd);
 		Eigen::Vector2cd const expected =
 				expected_inverse * Eigen::Vector2cd::Unit(basis_col);
 		INFO("basis_col=" << basis_col);
-		INFO("output_h0=" << output.transpose());
-		INFO("output_h1=" << output_h1.transpose());
+		INFO("output=" << output.transpose());
 		INFO("expected=" << expected.transpose());
 
 		REQUIRE_THAT(
@@ -698,39 +854,38 @@ TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
 						std::vector<std::complex<double>>{expected(0), expected(1)}),
 				Catch::Matchers::AllMatch(
 						Catch::Matchers::WithinAbs(0.0, kInverseTol)));
-		REQUIRE_THAT(
-				test::support::range_abs_values(std::vector<std::complex<double>>{
-						output(2), output(3)}),
-				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, 2e-8)));
-	}
 
-	destroyQureg(qureg);
+		destroyQureg(qureg);
+	}
 }
 
 TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
           "[integration][qsvt][inverse][state]") {
 	auto [matrix, angles, lambda, expected_inverse] = inverse_poly_test_inputs();
-
-	int const total_qubits = query_qubits(matrix) + 2;
-	Qureg qureg = createQureg(total_qubits);
+	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+			matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+			qsvt_tools::GQSVTStrategy::Auto);
+	REQUIRE(circuit_opt.has_value());
+	auto const& layout = require_generalized_layout(*circuit_opt);
 
 	Eigen::Vector2cd const input_small{
 			complex_t{0.6, 0.2}, complex_t{-0.3, 0.7}};
 	Eigen::Vector2cd const normalised_input = input_small / input_small.norm();
 
-	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(1 << (total_qubits - 2));
+	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(layout.input.isometry.cols());
 	input(0) = normalised_input(0);
 	input(1) = normalised_input(1);
 
 	SECTION("Unnormalised postselected output equals A^{-1}|psi>") {
-		set_odd_right_input(qureg, input);
+		Qureg qureg = createQureg(layout.total_qubits());
+		set_qureg_state(qureg, embed_generalized_input(*circuit_opt, input));
 
 		bool const success = qsvt_tools::apply_gqsvt(
-				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
-				false);
+				qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, false);
 		REQUIRE(success);
 
-		Eigen::VectorXcd const output = extract_data_block(qureg, 0);
+		Eigen::VectorXcd const output = extract_generalized_output(
+				*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::Odd);
 		Eigen::Vector2cd const expected = expected_inverse * normalised_input;
 
 		REQUIRE_THAT(
@@ -739,23 +894,22 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 						std::vector<std::complex<double>>{expected(0), expected(1)}),
 				Catch::Matchers::AllMatch(
 						Catch::Matchers::WithinAbs(0.0, kInverseTol)));
-		REQUIRE_THAT(
-				test::support::range_abs_values(std::vector<std::complex<double>>{
-						output(2), output(3)}),
-				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, 2e-8)));
 		REQUIRE_THAT(std::abs(calcTotalProb(qureg) - expected.squaredNorm()),
 		             Catch::Matchers::WithinAbs(0.0, kInverseTol));
+
+		destroyQureg(qureg);
 	}
 
 	SECTION("Renormalised postselected output matches normalised inverse action") {
-		set_odd_right_input(qureg, input);
+		Qureg qureg = createQureg(layout.total_qubits());
+		set_qureg_state(qureg, embed_generalized_input(*circuit_opt, input));
 
 		bool const success = qsvt_tools::apply_gqsvt(
-				qureg, matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
-				true);
+				qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, true);
 		REQUIRE(success);
 
-		Eigen::VectorXcd const output = extract_data_block(qureg, 0);
+		Eigen::VectorXcd const output = extract_generalized_output(
+				*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::Odd);
 		Eigen::Vector2cd const expected =
 				(expected_inverse * normalised_input).normalized();
 
@@ -767,9 +921,9 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 						Catch::Matchers::WithinAbs(0.0, kInverseTol)));
 		REQUIRE_THAT(std::abs(calcTotalProb(qureg) - 1.0),
 		             Catch::Matchers::WithinAbs(0.0, 1e-10));
-	}
 
-	destroyQureg(qureg);
+		destroyQureg(qureg);
+	}
 }
 
 TEST_CASE("Fixed inverse angles are matrix-specific and not portable by default",
@@ -965,18 +1119,24 @@ TEST_CASE("Generalized public apply_gqsvt reproduces simple monomials on scalar 
 		REQUIRE(controls_res.has_value());
 
 		for (double x : std::array{-0.9, -0.5, 0.0, 0.3, 0.8}) {
-			int const total_qubits = 3;
-			Qureg qureg = createQureg(total_qubits);
-			set_generalized_hermitian_full_input(qureg, Eigen::VectorXcd::Ones(1));
-
-			REQUIRE(qsvt_tools::apply_gqsvt(
-					qureg, make_scalar_matrix(x), controls_res->gates,
-					qsvt_tools::GQSVTPostselection::None, false, 1e-12,
+			auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+					make_scalar_matrix(x), controls_res->gates,
+					qsvt_tools::GQSVTPostselection::None,
+					qsvt_tools::GQSVTStrategy::DirectHermitian, 1e-12,
 					[x](Eigen::MatrixXcd const&) {
 						return std::optional{make_scalar_block_encoding(x)};
-					}));
+					});
+			REQUIRE(circuit_opt.has_value());
+			auto const& layout = require_generalized_layout(*circuit_opt);
+			Qureg qureg = createQureg(layout.total_qubits());
+			set_qureg_state(
+					qureg, embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
 
-			auto const output = extract_generalized_hermitian_full_output(qureg, 1);
+			REQUIRE(qsvt_tools::apply_gqsvt(
+					qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::None, false));
+
+			auto const output = extract_generalized_output(
+					*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::None);
 			std::complex<double> const expected{0.5 * std::pow(x, degree), 0.0};
 
 			INFO("degree=" << degree);
@@ -1038,19 +1198,24 @@ TEST_CASE("Classic and generalized solve-layout QSVT reproduce 0.5x on full-rank
 		Eigen::Index const solution_dim = padded_dim(matrix.cols());
 
 		SECTION("generalized") {
-			int const total_qubits = query_qubits(solve_matrix) + 2;
-			Qureg qureg = createQureg(total_qubits);
-
 			Eigen::VectorXcd padded = Eigen::VectorXcd::Zero(rhs_dim);
 			padded.head(rhs.size()) = rhs;
-			set_odd_right_input(qureg, padded);
+			auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+					solve_matrix, controls_res->gates,
+					qsvt_tools::GQSVTPostselection::Odd,
+					qsvt_tools::GQSVTStrategy::Auto);
+			REQUIRE(circuit_opt.has_value());
+			auto const& layout = require_generalized_layout(*circuit_opt);
+			Qureg qureg = createQureg(layout.total_qubits());
+			set_qureg_state(qureg, embed_generalized_input(*circuit_opt, padded));
 
 			REQUIRE(qsvt_tools::apply_gqsvt(
-					qureg, solve_matrix, controls_res->gates,
-					qsvt_tools::GQSVTPostselection::None, false));
+					qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, false));
 
-			Eigen::VectorXcd actual =
-					extract_data_block(qureg, 0).head(solution_dim).head(matrix.cols());
+			Eigen::VectorXcd actual = extract_generalized_output(
+					*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::Odd)
+					                        .head(solution_dim)
+					                        .head(matrix.cols());
 			actual = align_global_phase(actual, expected);
 
 			INFO("shape=" << matrix.rows() << "x" << matrix.cols());

@@ -18,6 +18,29 @@
 #include "encoding/block_encoding.hpp"
 #include "gates.hpp"
 
+namespace qsvt_tools {
+
+enum class GQSVTPostselection : std::uint8_t {
+	None,
+	Odd,
+	Even
+};
+
+enum class GQSVTStrategy : std::uint8_t {
+	Auto,
+	DirectHermitian,
+	Hermitianized,
+	Multiplication
+};
+
+enum class GQSVTParity : std::uint8_t {
+	None,
+	Odd,
+	Even
+};
+
+}  // namespace qsvt_tools
+
 namespace qsvt_tools::circuit {
 /**
  * @file circuit.hpp
@@ -27,6 +50,42 @@ namespace qsvt_tools::circuit {
  * can apply them to a QuEST `Qureg`. Includes helpers to build a Generalised
  * QSVT (GQSVT) circuit from a block-encoding using Hermitianisation.
  */
+
+struct LogicalSubspaceLayout {
+	std::vector<int> ancilla_qubits{};
+	std::vector<int> ancilla_state{};
+	std::vector<int> query_qubits{};
+	Eigen::MatrixXcd isometry{};
+
+	[[nodiscard]] auto shifted(int offset) const -> LogicalSubspaceLayout;
+};
+
+struct GeneralizedCircuitLayout {
+	qsvt_tools::GQSVTStrategy strategy =
+			qsvt_tools::GQSVTStrategy::Hermitianized;
+	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
+	std::vector<int> query_qubits{};
+	LogicalSubspaceLayout input{};
+	std::optional<LogicalSubspaceLayout> output{};
+
+	[[nodiscard]] auto shifted(int offset) const -> GeneralizedCircuitLayout;
+	[[nodiscard]] auto total_qubits() const -> int;
+};
+
+[[nodiscard]] auto embed_logical_state(LogicalSubspaceLayout const& layout,
+                                       Eigen::VectorXcd const& logical_state,
+                                       int total_qubits)
+		-> std::optional<Eigen::VectorXcd>;
+
+[[nodiscard]] auto extract_logical_state(Eigen::VectorXcd const& state,
+                                         LogicalSubspaceLayout const& layout)
+		-> std::optional<Eigen::VectorXcd>;
+
+[[nodiscard]] auto postselect_logical_subspace(
+		Qureg& qureg,
+		LogicalSubspaceLayout const& layout,
+		bool renormalize = false,
+		double probability_tolerance = 1e-15) -> bool;
 
 /**
  * @brief A quantum circuit represented as a sequence of gate operations
@@ -55,6 +114,8 @@ class Circuit {
 	 * @param qubit Target qubit index in the register.
 	 */
 	void add_pauli_x(int qubit);
+	void add_pauli_y(int qubit);
+	void add_pauli_z(int qubit);
 
 	/**
 	 * @brief Append a Hadamard gate on `qubit`.
@@ -62,6 +123,75 @@ class Circuit {
 	 * @param qubit Target qubit index in the register.
 	 */
 	void add_hadamard(int qubit);
+	void add_phase(int qubit);
+	void add_t(int qubit);
+	void add_cnot(int control, int target);
+
+	void add_controlled_pauli_x(int target, std::vector<int> const& controls);
+	void add_controlled_pauli_y(int target, std::vector<int> const& controls);
+	void add_controlled_pauli_z(int target, std::vector<int> const& controls);
+	void add_controlled_hadamard(int target, std::vector<int> const& controls);
+	void add_controlled_phase(int target, std::vector<int> const& controls);
+	void add_controlled_t(int target, std::vector<int> const& controls);
+
+	void add_rotate_x(int qubit, double angle);
+	void add_rotate_y(int qubit, double angle);
+	void add_rotate_z(int qubit, double angle);
+	void add_rotate_around_axis(int qubit,
+	                            double angle,
+	                            Eigen::Vector3d const& axis);
+	void add_controlled_rotate_x(int target,
+	                             std::vector<int> const& controls,
+	                             double angle);
+	void add_controlled_rotate_y(int target,
+	                             std::vector<int> const& controls,
+	                             double angle);
+	void add_controlled_rotate_z(int target,
+	                             std::vector<int> const& controls,
+	                             double angle);
+	void add_controlled_rotate_around_axis(int target,
+	                                       std::vector<int> const& controls,
+	                                       double angle,
+	                                       Eigen::Vector3d const& axis);
+
+	void add_swap(int qubit1, int qubit2);
+	void add_sqrt_swap(int qubit1, int qubit2);
+	void add_controlled_swap(int qubit1,
+	                         int qubit2,
+	                         std::vector<int> const& controls);
+	void add_controlled_sqrt_swap(int qubit1,
+	                              int qubit2,
+	                              std::vector<int> const& controls);
+
+	void add_phase_flip(std::vector<int> const& target_qubits);
+	void add_phase_shift(int qubit, double angle);
+	void add_multi_qubit_phase_shift(std::vector<int> const& target_qubits,
+	                                 double angle);
+	void add_phase_gadget(std::vector<int> const& target_qubits, double angle);
+	void add_controlled_phase_gadget(std::vector<int> const& controls,
+	                                 std::vector<int> const& target_qubits,
+	                                 double angle);
+
+	void add_pauli_string(std::string const& paulis,
+	                      std::vector<int> const& target_qubits);
+	void add_controlled_pauli_string(std::vector<int> const& controls,
+	                                 std::string const& paulis,
+	                                 std::vector<int> const& target_qubits);
+	void add_pauli_gadget(std::string const& paulis,
+	                      std::vector<int> const& target_qubits,
+	                      double angle);
+	void add_controlled_pauli_gadget(std::vector<int> const& controls,
+	                                 std::string const& paulis,
+	                                 std::vector<int> const& target_qubits,
+	                                 double angle);
+
+	void add_diagonal_matrix(std::vector<int> const& target_qubits,
+	                         Eigen::VectorXcd const& diagonal);
+	void add_controlled_diagonal_matrix(std::vector<int> const& controls,
+	                                    std::vector<int> const& target_qubits,
+	                                    Eigen::VectorXcd const& diagonal);
+	void add_basis_projector(std::vector<int> const& target_qubits,
+	                         std::vector<int> const& outcomes);
 
 	/**
 	 * @brief Append a multi-state controlled reflection on target subsystem.
@@ -215,12 +345,24 @@ class Circuit {
 		return operations_;
 	}
 
+	void set_generalized_layout(GeneralizedCircuitLayout layout) {
+		generalized_layout_ = std::move(layout);
+	}
+
+	[[nodiscard]] auto generalized_layout() const
+			-> std::optional<GeneralizedCircuitLayout> const& {
+		return generalized_layout_;
+	}
+
  private:
 	std::vector<gates::QuantumGate> operations_;
+	std::optional<GeneralizedCircuitLayout> generalized_layout_{};
 
 	[[nodiscard]] explicit Circuit(
-			std::vector<gates::QuantumGate> const& operations)
-			: operations_(operations) {}
+			std::vector<gates::QuantumGate> const& operations,
+			std::optional<GeneralizedCircuitLayout> generalized_layout = std::nullopt)
+			: operations_(operations),
+				generalized_layout_(std::move(generalized_layout)) {}
 };
 
 /**
@@ -242,6 +384,10 @@ std::optional<Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda = 0.0,
+		qsvt_tools::GQSVTPostselection requested_postselection =
+				qsvt_tools::GQSVTPostselection::None,
+		qsvt_tools::GQSVTStrategy strategy =
+				qsvt_tools::GQSVTStrategy::Auto,
 		double hermiticity_tolerance = 1e-12,
 		std::function<
 				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
@@ -250,6 +396,10 @@ std::optional<Circuit> create_gqsvt_circuit(
 std::optional<Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::GQSVTPostselection requested_postselection =
+				qsvt_tools::GQSVTPostselection::None,
+		qsvt_tools::GQSVTStrategy strategy =
+				qsvt_tools::GQSVTStrategy::Auto,
 		double hermiticity_tolerance = 1e-12,
 		std::function<
 				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(

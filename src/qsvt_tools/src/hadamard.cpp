@@ -137,14 +137,22 @@ auto build_loader_unitary(Eigen::VectorXcd const& state)
 	return unitary;
 }
 
-auto postselect_all_zero(Qureg& qureg, std::vector<int> const& qubits) -> double {
+auto postselect_basis_state(Qureg& qureg,
+                            std::vector<int> const& qubits,
+                            std::vector<int> const& outcomes) -> double {
 	if (qubits.empty()) {
 		return calcTotalProb(qureg);
 	}
-	std::vector<int> outcomes(qubits.size(), 0);
-	applyMultiQubitProjector(qureg, const_cast<int*>(qubits.data()), outcomes.data(),
+	auto mutable_outcomes = outcomes;
+	applyMultiQubitProjector(qureg, const_cast<int*>(qubits.data()),
+	                         mutable_outcomes.data(),
 	                         static_cast<int>(qubits.size()));
 	return calcTotalProb(qureg);
+}
+
+auto postselect_all_zero(Qureg& qureg, std::vector<int> const& qubits) -> double {
+	return postselect_basis_state(qureg, qubits,
+	                              std::vector<int>(qubits.size(), 0));
 }
 
 auto probability_of_outcome(Qureg const& source,
@@ -397,11 +405,12 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 
 	std::optional<qsvt_tools::circuit::Circuit> qsvt_circuit;
 	if (inputs.gqsvt_controls && !inputs.gqsvt_controls->empty()) {
-		qsvt_circuit =
-				qsvt_tools::create_gqsvt_circuit(*inputs.matrix, *inputs.gqsvt_controls);
+		qsvt_circuit = qsvt_tools::create_gqsvt_circuit(
+				*inputs.matrix, *inputs.gqsvt_controls, inputs.postselection);
 	} else {
 		qsvt_circuit = qsvt_tools::create_gqsvt_circuit(
-				*inputs.matrix, *inputs.gqsvt_angles, inputs.lambda);
+				*inputs.matrix, *inputs.gqsvt_angles, inputs.lambda,
+				inputs.postselection);
 	}
 	if (!qsvt_circuit) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
@@ -436,10 +445,14 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	circuit.add_state_controlled_unitary({0}, {0}, data_targets, *loader_phi);
 	circuit.apply(qureg.qureg);
 
-	// In our GQSVT layout these correspond to the phase ancilla and
-	// hermitianisation ancilla after the control-qubit shift by +1.
-	std::vector<int> const qsvt_ancillas = {1, 2};
-	double const e_success = postselect_all_zero(qureg.qureg, qsvt_ancillas);
+	auto const generalized_layout = controlled_qsvt.generalized_layout();
+	if (!generalized_layout || !generalized_layout->output.has_value()) {
+		return std::unexpected(HadamardError::CircuitConstructionFailed);
+	}
+	auto const& output_layout = generalized_layout->output.value();
+	double const e_success =
+			postselect_basis_state(qureg.qureg, output_layout.ancilla_qubits,
+			                       output_layout.ancilla_state);
 	if (e_success <= kProbTol) {
 		return std::unexpected(HadamardError::AncillaPostselectionFailed);
 	}

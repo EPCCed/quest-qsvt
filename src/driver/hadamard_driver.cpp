@@ -371,9 +371,12 @@ auto run(CliConfig const& config) -> int {
 					utils::reader::json::defaults::inverse_2507_15537_degree,
 					utils::reader::json::defaults::inverse_2507_15537_safety_scale);
 		}
-			inputs.gqsvt_controls = parsed->control_gates;
-			inputs.postselection = to_library_postselection(config.postselection);
-		}
+		inputs.gqsvt_controls = parsed->control_gates;
+		inputs.postselection =
+				config.postselection == PostselectionMode::Auto
+						? qsvt_tools::GQSVTPostselection::Odd
+						: to_library_postselection(config.postselection);
+	}
 
 	auto result = qsvt_tools::hadamard::run_overlap_test(inputs, options);
 	if (!result) {
