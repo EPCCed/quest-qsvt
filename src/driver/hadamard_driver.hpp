@@ -23,7 +23,8 @@ struct CliConfig {
 	bool has_scale_c = false;
 	std::optional<double> solution_norm;
 	bool compute_modulus_pass = true;
-	bool allow_precomputed_fallback = false;
+	double inverse_max_error = 0.01;
+	bool has_inverse_max_error = false;
 	std::optional<std::filesystem::path> output_json_path;
 	bool verbose = false;
 	bool quiet = false;

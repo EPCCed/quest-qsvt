@@ -149,50 +149,6 @@ inline bool apply_gqsvt(Qureg& qureg,
 	       GQSVTApplyStatus::Success;
 }
 
-/**
- * @brief Build a GQSVT circuit from a matrix and angle pairs.
- *
- * Internally performs block‑encoding with power‑of‑two padding as needed,
- * Hermitianisation, and then assembles the QSVT sequence matching the supplied
- * angles. Returns nullopt if any validation or construction step fails.
- *
- * @param matrix   Matrix to transform (block‑encoded and hermitianised).
- * @param angles   Vector of `(θ_x, φ_z)` angle pairs for `R(θ_x, φ_z, λ)`.
- * @param lambda   Optional λ shift applied to the first rotation.
- * @param hermiticity_tolerance Tolerance for Hermitian checks (default 1e‑12).
- * @param block_encoding_factory Optional factory to override block encoding
- *        construction (defaults to the canonical implementation).
- * @return Circuit implementing GQSVT, or std::nullopt on failure.
- */
-inline std::optional<circuit::Circuit> create_gqsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda = 0.0,
-		GQSVTPostselection requested_postselection = GQSVTPostselection::None,
-		GQSVTStrategy strategy = GQSVTStrategy::Auto,
-		double hermiticity_tolerance = 1e-12,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
-	return circuit::create_gqsvt_circuit(matrix, angles, lambda,
-	                                     requested_postselection, strategy,
-	                                     hermiticity_tolerance,
-	                                     std::move(block_encoding_factory));
-}
-
-inline std::optional<circuit::Circuit> create_gqsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda,
-		double hermiticity_tolerance,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory) {
-	return create_gqsvt_circuit(matrix, angles, lambda,
-	                            GQSVTPostselection::None,
-	                            GQSVTStrategy::Auto,
-	                            hermiticity_tolerance,
-	                            std::move(block_encoding_factory));
-}
-
 inline std::optional<circuit::Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<Eigen::Matrix2cd> const& control_gates,
@@ -228,8 +184,7 @@ inline std::optional<circuit::Circuit> create_gqsvt_circuit(
  *
  * @param qureg    QuEST register to transform.
  * @param matrix   Matrix to block‑encode and hermitianise as needed.
- * @param angles   Vector of `(θ_x, φ_z)` angle pairs.
- * @param lambda   Optional λ pre‑rotation on the first angle.
+ * @param control_gates Exact single-qubit generalized control matrices.
  * @param postselection Which ancilla block to extract after circuit execution.
  *        `Odd` and `Even` implement C24/C25 isometries via postselection.
  * @param renormalize_postselection Whether to renormalize after each
@@ -239,41 +194,6 @@ inline std::optional<circuit::Circuit> create_gqsvt_circuit(
  *        construction (defaults to the canonical implementation).
  * @return Detailed status for success or the first failing stage.
  */
-inline auto apply_gqsvt_checked(Qureg& qureg,
-                                Eigen::MatrixXcd const& matrix,
-                                std::vector<std::pair<double, double>> const& angles,
-                                double lambda = 0.0,
-                                GQSVTPostselection postselection = GQSVTPostselection::None,
-                                GQSVTStrategy strategy = GQSVTStrategy::Auto,
-                                bool renormalize_postselection = true,
-                                double hermiticity_tolerance = 1e-12,
-                                std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-		                        Eigen::MatrixXcd const&)> block_encoding_factory = {})
-		-> GQSVTApplyStatus {
-	return detail::apply_gqsvt_checked_with_circuit(
-			qureg,
-			create_gqsvt_circuit(matrix, angles, lambda, postselection, strategy,
-			                     hermiticity_tolerance,
-			                     block_encoding_factory),
-			postselection, renormalize_postselection);
-}
-
-inline auto apply_gqsvt_checked(Qureg& qureg,
-                                Eigen::MatrixXcd const& matrix,
-                                std::vector<std::pair<double, double>> const& angles,
-                                double lambda = 0.0,
-                                GQSVTPostselection postselection = GQSVTPostselection::None,
-                                bool renormalize_postselection = true,
-                                double hermiticity_tolerance = 1e-12,
-                                std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-		                        Eigen::MatrixXcd const&)> block_encoding_factory = {})
-		-> GQSVTApplyStatus {
-	return apply_gqsvt_checked(qureg, matrix, angles, lambda, postselection,
-	                           GQSVTStrategy::Auto, renormalize_postselection,
-	                           hermiticity_tolerance,
-	                           std::move(block_encoding_factory));
-}
-
 inline auto apply_gqsvt_checked(
 		Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
@@ -314,38 +234,6 @@ inline auto apply_gqsvt_checked(
  *
  * Convenience boolean wrapper over `apply_gqsvt_checked`.
  */
-inline bool apply_gqsvt(Qureg& qureg,
-                        Eigen::MatrixXcd const& matrix,
-                        std::vector<std::pair<double, double>> const& angles,
-                        double lambda = 0.0,
-                        GQSVTPostselection postselection = GQSVTPostselection::None,
-                        GQSVTStrategy strategy = GQSVTStrategy::Auto,
-                        bool renormalize_postselection = true,
-                        double hermiticity_tolerance = 1e-12,
-                        std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-		                        Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
-	return apply_gqsvt_checked(qureg, matrix, angles, lambda, postselection,
-	                           strategy,
-	                           renormalize_postselection, hermiticity_tolerance,
-	                           std::move(block_encoding_factory)) ==
-	       GQSVTApplyStatus::Success;
-}
-
-inline bool apply_gqsvt(Qureg& qureg,
-                        Eigen::MatrixXcd const& matrix,
-                        std::vector<std::pair<double, double>> const& angles,
-                        double lambda = 0.0,
-                        GQSVTPostselection postselection = GQSVTPostselection::None,
-                        bool renormalize_postselection = true,
-                        double hermiticity_tolerance = 1e-12,
-                        std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-		                        Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
-	return apply_gqsvt(qureg, matrix, angles, lambda, postselection,
-	                   GQSVTStrategy::Auto, renormalize_postselection,
-	                   hermiticity_tolerance,
-	                   std::move(block_encoding_factory));
-}
-
 inline bool apply_gqsvt(Qureg& qureg,
                         Eigen::MatrixXcd const& matrix,
                         std::vector<Eigen::Matrix2cd> const& control_gates,

@@ -29,9 +29,10 @@ catch_discover_tests(
 
 get_filename_component(DRIVER_TEST_DATA_DIR "${CMAKE_CURRENT_LIST_DIR}/../data" ABSOLUTE)
 set(QSVT_CLI_TEST_MATRIX "${DRIVER_TEST_DATA_DIR}/matrices/orig/cavity-pc-4x4-i10.h5")
-set(QSVT_CLI_TEST_QSP "${DRIVER_TEST_DATA_DIR}/cli/half_x.json")
-set(CLI_TEST_STATE "${DRIVER_TEST_DATA_DIR}/cli/basis_2_0.h5")
-set(CLI_TEST_IDENTITY "${DRIVER_TEST_DATA_DIR}/cli/identity_2.h5")
+set(CLI_TEST_DATA_DIR "${QSVT_DRIVER_CLI_FIXTURE_DIR}")
+set(QSVT_CLI_TEST_QSP "${CLI_TEST_DATA_DIR}/half_x.json")
+set(CLI_TEST_STATE "${CLI_TEST_DATA_DIR}/basis_2_0.h5")
+set(CLI_TEST_IDENTITY "${CLI_TEST_DATA_DIR}/identity_2.h5")
 
 add_test(
 	NAME qsvt_cli.solve_subcommand_parses_options
@@ -42,6 +43,27 @@ add_test(
 		--qsp "${QSVT_CLI_TEST_QSP}"
 		--init-state plus
 		--method classic
+)
+
+add_test(
+	NAME qsvt_cli.solve_subcommand_accepts_catalog_default
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		solve
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--init-state plus
+		--quiet
+)
+
+add_test(
+	NAME qsvt_cli.solve_subcommand_accepts_inverse_max_error
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		solve
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--init-state plus
+		--inverse-max-error 0.001
+		--quiet
 )
 
 add_test(
@@ -171,6 +193,19 @@ add_test(
 		--phi-state "${CLI_TEST_STATE}"
 		--matrix "${CLI_TEST_IDENTITY}"
 		--scale-c 2.0
+		--quiet
+)
+
+add_test(
+	NAME hadamard_cli.qsvt_inverse_accepts_inverse_max_error
+	COMMAND
+		$<TARGET_FILE:hadamard_test_bin>
+		qsvt-inverse
+		--psi-state "${CLI_TEST_STATE}"
+		--phi-state "${CLI_TEST_STATE}"
+		--matrix "${CLI_TEST_IDENTITY}"
+		--scale-c 2.0
+		--inverse-max-error 0.001
 		--quiet
 )
 

@@ -1,6 +1,4 @@
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/matchers/catch_matchers_floating_point.hpp>
-#include <catch2/matchers/catch_matchers_all.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -64,10 +62,8 @@ TEST_CASE("read_json_input parses QSP phase angles", "[io][json_reader]") {
 
 TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
 	utils::reader::json::GQSPPhaseAngles const sample{
-			.theta = {0.1, 0.2},
+			.phi = {0.1, 0.2},
 			.psi = {0.3, 0.4},
-			.lambda = 0.75,
-			.phi = {},
 	};
 	TempPath tmp{"gqsp"};
 	auto const write_result = write_sample_to_disk(sample, tmp);
@@ -79,29 +75,35 @@ TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
 	auto const& parsed_variant = *parse;
 	REQUIRE(std::holds_alternative<utils::reader::json::GQSPPhaseAngles>(parsed_variant));
 	auto const& parsed = std::get<utils::reader::json::GQSPPhaseAngles>(parsed_variant);
-	REQUIRE(parsed.theta == sample.theta);
+	REQUIRE(parsed.phi == sample.phi);
 	REQUIRE(parsed.psi == sample.psi);
-	REQUIRE_THAT(parsed.lambda, Catch::Matchers::WithinAbs(sample.lambda, 1e-12));
-	REQUIRE(parsed.phi.empty());
 }
 
-TEST_CASE("read_json_input accepts legacy phi key for GQSP angles",
+TEST_CASE("read_json_input rejects legacy generalized keys",
           "[io][json_reader]") {
-	TempPath tmp{"gqsp-legacy"};
-	{
-		std::ofstream out(tmp.path);
-		out << R"({"phi":[0.1,0.2],"psi":[0.3,0.4],"lambda":0.5})";
+	SECTION("theta is rejected") {
+		TempPath tmp{"gqsp-legacy-theta"};
+		{
+			std::ofstream out(tmp.path);
+			out << R"({"theta":[0.1,0.2],"psi":[0.3,0.4]})";
+		}
+
+		auto const parse = utils::reader::json::read_json_input(tmp.path);
+		REQUIRE_FALSE(parse);
+		REQUIRE(parse.error().find("'theta' or 'lambda'") != std::string::npos);
 	}
 
-	auto const parse = utils::reader::json::read_json_input(tmp.path);
-	REQUIRE(parse);
-	auto const& parsed_variant = *parse;
-	REQUIRE(std::holds_alternative<utils::reader::json::GQSPPhaseAngles>(parsed_variant));
-	auto const& parsed = std::get<utils::reader::json::GQSPPhaseAngles>(parsed_variant);
-	REQUIRE(parsed.theta.empty());
-	REQUIRE(parsed.phi == std::vector<double>{0.1, 0.2});
-	REQUIRE(parsed.psi == std::vector<double>{0.3, 0.4});
-	REQUIRE_THAT(parsed.lambda, Catch::Matchers::WithinAbs(0.5, 1e-12));
+	SECTION("lambda is rejected") {
+		TempPath tmp{"gqsp-legacy-lambda"};
+		{
+			std::ofstream out(tmp.path);
+			out << R"({"phi":[0.1,0.2],"psi":[0.3,0.4],"lambda":0.5})";
+		}
+
+		auto const parse = utils::reader::json::read_json_input(tmp.path);
+		REQUIRE_FALSE(parse);
+		REQUIRE(parse.error().find("'theta' or 'lambda'") != std::string::npos);
+	}
 }
 
 TEST_CASE("read_json_input parses polynomials", "[io][json_reader]") {
@@ -133,5 +135,5 @@ TEST_CASE("read_json_input surfaces parsing errors", "[io][json_reader]") {
 
 	auto const parse = utils::reader::json::read_json_input(tmp.path);
 	REQUIRE_FALSE(parse);
-	REQUIRE(parse.error());
+	REQUIRE_FALSE(parse.error().empty());
 }

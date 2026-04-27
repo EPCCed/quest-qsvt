@@ -100,7 +100,6 @@ The main binary is `qsvt_bin` under your build preset directory. It requires an 
 # Default workflow: solve a full-rank square system A x = b in original space
 ./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
   --matrix datasets/system.h5 \
-  --qsp src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json \
   --rhs-state-file snapshots/b_vector.h5 \
   --solution-output snapshots/x_vector.h5 \
   --state-output snapshots/x_state.h5
@@ -108,7 +107,6 @@ The main binary is `qsvt_bin` under your build preset directory. It requires an 
 # Use the native classic-QSVT path instead of the generalized path
 ./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
   --matrix datasets/system.h5 \
-  --qsp src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json \
   --rhs-state-file snapshots/b_vector.h5 \
   --method classic \
   --solution-output snapshots/x_vector.h5
@@ -129,13 +127,11 @@ The main binary is `qsvt_bin` under your build preset directory. It requires an 
   --postselection none \
   --state-output snapshots/final_register.h5
 
-# Opt in to fallback phases when the built-in default inverse polynomial
-# cannot be solved by NLFT at runtime
+# Request a tighter Pennylane inverse approximation bucket when --qsp is omitted
 ./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
   --matrix datasets/system.h5 \
-  --qsp src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json \
   --rhs-state-file snapshots/b_vector.h5 \
-  --allow-precomputed-fallback
+  --inverse-max-error 0.001
 ```
 
 `solve` is the main workflow:
@@ -148,6 +144,7 @@ The main binary is `qsvt_bin` under your build preset directory. It requires an 
   - `--init-state`: built-in preset (`zero`, `plus`, `random`).
 - `--solution-output` writes the reconstructed solution vector `x`.
 - `--state-output` writes the normalized solution state `x / ||x||`.
+- If `--qsp` is omitted in `solve`, the driver selects a vendored Pennylane inverse family by matrix condition number and solves it with NLFT.
 - `solve` does not expose postselection; embedding and extraction are internal.
 
 `embedded` is the expert/raw workflow:
@@ -166,9 +163,7 @@ For a square `2^n x 2^n` problem:
 
 `--state-file`, `--data-state-file`, and `--rhs-state-file` all read `/state/vector` with `length` and `dtype` attributes (`complex128` or `real64`).
 
-Polynomial solving is solver-first. For the built-in default inverse polynomial:
-- precomputed fallback phases are only used when `--allow-precomputed-fallback` is explicitly set;
-- the driver rejects matrices outside the polynomial’s supported normalized singular-value interval instead of returning a misleading answer.
+Polynomial solving is solver-first. When `solve` omits `--qsp`, the driver selects a vendored Pennylane inverse family by matrix condition number, uses that family’s reciprocal scale during reconstruction, and only relaxes within looser epsilon buckets of the same `kappa` family if NLFT synthesis fails.
 
 ### C++ API
 
@@ -225,7 +220,7 @@ finalizeQuESTEnv();
 **QSP input (`.json`)**  
 Provide one of the following structures for `--qsp`:
 - QSP phase list: `{ "angles": [theta0, theta1, ...] }`
-- Generalised QSP: `{ "theta": [...], "psi": [...], "lambda": 0.0 }`
+- Generalised QSP: `{ "phi": [...], "psi": [...] }`
 - Polynomial definition:
   ```json
   {
@@ -238,15 +233,13 @@ Provide one of the following structures for `--qsp`:
   Supported bases are `Monomial`, `Chebyshev`, `Hermite`, `Laguerre`, `Jacobi`, and `Laurent`. Polynomial payloads are solved on the fly via the nonlinear Fourier transform (NLFT) solver:
   - classic mode exports native QSP `Wx` angles
   - generalized mode exports generalized control gates
-  Legacy `phi` is still accepted as an alias for `theta` in GQSP angle JSON files.
 
 **Angle convention map (driver, qsvt_tools, qsp_tools)**  
 - `QSPPhaseAngles` JSON (`angles`) is the native classic-QSVT `Wx` phase list.
 - Classic mode accepts `QSPPhaseAngles` JSON directly.
-- Generalized mode does not accept classic QSP angle JSON directly; supply GQSP angles or a polynomial payload instead.
-- `GQSPPhaseAngles` JSON uses `theta -> theta_x`, `psi -> phi_z`, and `lambda -> lambda`.
+- Generalized mode does not accept classic QSP angle JSON directly; supply a paper-native `phi`/`psi` payload or a polynomial payload instead.
+- `GQSPPhaseAngles` JSON is paper-native generalized input and carries only `phi` and `psi`.
 - `qsp_tools::solvers::NLFTSolver` uses the shared reflection synthesis described in arXiv:2505.12615 and exports either classic `Wx` QSP angles or generalized control gates depending on the requested method.
-- If you need arXiv:2308.01501 (MW) parameterization, use `qsp_tools::solvers::export_mw_gqsp(...)`.
 
 **pyqsp / external convention interoperability**
 
@@ -262,10 +255,12 @@ Precomputed angle sets are spectrum-specific artifacts. Reusing fixed angles acr
 
 - Default C++ tests stay offline and consume the committed fixtures under `test/data/qsp_oracles`.
 - Classic `Wx` validation uses both `pyqsp` and `LorenzoLaneve/nlft-qsp`.
-- Generalized validation uses `LorenzoLaneve/nlft-qsp`, with the built-in default inverse action sampled through that package's QSVT solver because its public `gqsp_solve` path rejects the near-boundary reciprocal fit.
+- Generalized validation uses `LorenzoLaneve/nlft-qsp`, plus the committed Pennylane inverse catalog generated from `inverse.h5`.
 - Live oracle drift checks are opt-in:
   - `cmake --build out/build/<preset> --target qsp_oracle_validate`
   - `cmake --build out/build/<preset> --target qsp_oracle_regen`
+  - `cmake --build out/build/<preset> --target pennylane_inverse_catalog_validate`
+  - `cmake --build out/build/<preset> --target pennylane_inverse_catalog_regen`
 
 **State vectors (HDF5)**  
 - Dataset `/state/vector` containing either `complex128` amplitudes or `real64` values (auto-promoted to complex)

@@ -104,6 +104,7 @@ target_link_libraries(
 					Eigen3::Eigen
 					fmt::fmt-header-only
 					glaze::glaze
+					quest_qsvt::json_reader
 					quest_qsvt::quest_test_support
 					spdlog::spdlog_header_only
 					range-v3::range-v3

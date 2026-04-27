@@ -241,30 +241,6 @@ class Circuit {
 	                 bool conjugate_transpose = false);
 
 	/**
-	 * @brief Construct a GQSVT circuit from a block-encoding via
-	 * Hermitianisation.
-	 *
-	 * Performs a Hermitianisation of the provided block-encoding and emits the
-	 * sequence of single-qubit rotations and controlled applications of the
-	 * encoding according to the supplied angle pairs (θ_k, ψ_k). Optionally
-	 * shifts the first rotation by a global λ.
-	 *
-	 * @param gqsp_ancilla      Index of the primary GQSP ancilla qubit.
-	 * @param herm_ancilla      Index of the Hermitianisation ancilla qubit.
-	 * @param original_encoding Original (non-Hermitian) block-encoding.
-	 * @param angles            Vector of (θ, ψ) pairs, in application order.
-	 * @param lambda            Optional first-angle phase shift.
-	 * @return Circuit implementing the requested GQSVT sequence, or nullopt on
-	 * failure.
-	 */
-	static auto build_gqsvt_circuit(
-			int gqsp_ancilla,
-			int herm_ancilla,
-			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
-			std::vector<std::pair<double, double>> const& angles,
-			double lambda = 0.0) -> std::optional<Circuit>;
-
-	/**
 	 * @brief Construct a GQSVT circuit from explicit signal-qubit controls.
 	 *
 	 * This lower-level overload is used when the paper-level synthesis produces
@@ -364,34 +340,6 @@ class Circuit {
 			: operations_(operations),
 				generalized_layout_(std::move(generalized_layout)) {}
 };
-
-/**
- * @brief Convenience factory: build a GQSVT circuit from a matrix and angles.
- *
- * Creates a block-encoding from `matrix`, applies Hermitianisation, and builds
- * the GQSVT sequence for the provided angle pairs. Returns `std::nullopt` if
- * the block-encoding or validation fails.
- *
- * @param matrix   Input matrix to block-encode (padded to powers of two).
- * @param angles   Vector of (θ, ψ) angle pairs in application order.
- * @param lambda   Optional λ phase shift on the first rotation.
- * @param hermiticity_tolerance Tolerance for Hermitian checks in the build.
- * @param block_encoding_factory Optional factory used to produce the block
- *        encoding; defaults to the standard `create_block_encoding`.
- * @return Optional Circuit if construction succeeds.
- */
-std::optional<Circuit> create_gqsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda = 0.0,
-		qsvt_tools::GQSVTPostselection requested_postselection =
-				qsvt_tools::GQSVTPostselection::None,
-		qsvt_tools::GQSVTStrategy strategy =
-				qsvt_tools::GQSVTStrategy::Auto,
-		double hermiticity_tolerance = 1e-12,
-		std::function<
-				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-						Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
 std::optional<Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,

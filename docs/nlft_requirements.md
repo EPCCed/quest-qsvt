@@ -72,10 +72,9 @@ This violates the contractivity condition required by Weiss/NLFT phase recovery.
 2. Prefer a margin: `sup <= 1 - eta` with visible `eta` (for stability/runtime).
 3. If condition 1 fails:
 4. Rescale polynomial coefficients, or
-5. Use explicit precomputed phase angles (`theta/psi`) instead of runtime NLFT solving.
-6. For the built-in default inverse polynomial only, opt in to fallback phases with:
-7. `qsvt_bin --allow-precomputed-fallback`
-8. `hadamard_test_bin --allow-precomputed-fallback`
+5. Use explicit precomputed generalized control gates instead of runtime NLFT solving.
+6. For inverse workflows, omit `--qsp` to select a vendored Pennylane family by matrix condition number.
+7. Tighten or relax that default selection with `--inverse-max-error 0.001|0.01|0.1`.
 
 ## Optional Quick Pre-check Script
 

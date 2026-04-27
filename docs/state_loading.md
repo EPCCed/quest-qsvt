@@ -128,7 +128,6 @@ Use `--postselection none` to disable postselection explicitly.
 # Solve A x = b in original space and write both x and x / ||x||
 ./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
   --matrix datasets/system.h5 \
-  --qsp src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json \
   --rhs-state-file snapshots/b_vector.h5 \
   --solution-output snapshots/x_vector.h5 \
   --state-output snapshots/x_state.h5

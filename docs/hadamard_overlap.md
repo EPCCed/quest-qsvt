@@ -160,9 +160,9 @@ In `qsvt_inverse_pipeline(...)`:
 
 1. Require:
    - square matrix
-   - non-empty GQSVT angle list
+   - non-empty GQSVT control-gate list
    - non-zero explicit `C`
-2. Build `create_gqsvt_circuit(matrix, angles, lambda)` and make it controlled.
+2. Build `create_gqsvt_circuit(matrix, gqsvt_controls)` and make it controlled.
 3. Determine total qubits from the controlled circuit and map data qubits to the tail segment.
 4. Circuit:
    - `H(control)`
@@ -193,8 +193,7 @@ In `qsvt_inverse_pipeline(...)`:
   - `matrix`
 - `QsvtInverse`:
   - `matrix`
-  - `gqsvt_angles`
-  - optional `lambda`
+  - `gqsvt_controls`
 
 `OverlapOptions`:
 
@@ -208,7 +207,7 @@ In `qsvt_inverse_pipeline(...)`:
 - Standard mode requires state dimension to be power-of-two.
 - All modes require normalized states (within tolerance).
 - MatVec / QSVT modes require square matrices.
-- Inverse mode requires non-empty angles and non-zero `C`.
+- Inverse mode requires non-empty controls and non-zero `C`.
 
 ### 6.3 Error Taxonomy
 
@@ -219,7 +218,7 @@ In `qsvt_inverse_pipeline(...)`:
 - `InvalidMatrixDimensions`
 - `StateNotNormalized`
 - `MatrixRequired`
-- `AnglesRequired`
+- `ControlsRequired`
 - `ScaleFactorRequired`
 - `CircuitConstructionFailed`
 - `AncillaPostselectionFailed`
@@ -264,4 +263,3 @@ Planned/possible extensions:
 - Optional imaginary-part extraction (`S`-gate variant)
 - Amplitude amplification and shot-based statistical estimators
 - Additional postselection controls in `qsvt_tools::hadamard` execution path
-

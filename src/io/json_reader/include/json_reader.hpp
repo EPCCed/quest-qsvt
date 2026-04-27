@@ -29,11 +29,8 @@ struct QSPPhaseAngles {
 };
 
 struct GQSPPhaseAngles {
-	std::vector<double> theta;
-	std::vector<double> psi;
-	double lambda = 0.0;
-	// Legacy alias retained for backward compatibility.
 	std::vector<double> phi;
+	std::vector<double> psi;
 };
 
 struct Polynomial {
@@ -53,7 +50,7 @@ struct Polynomial {
 };
 
 using QSPToolsInput = std::variant<QSPPhaseAngles, GQSPPhaseAngles, Polynomial>;
-using QSPReadResult = std::expected<QSPToolsInput, glz::error_ctx>;
+using QSPReadResult = std::expected<QSPToolsInput, std::string>;
 
 [[nodiscard]] auto read_json_input(std::filesystem::path const& fpath) -> QSPReadResult;
 

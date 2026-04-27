@@ -21,7 +21,7 @@ enum class QSVTMethod : std::uint8_t { Generalized, Classic };
 struct CliConfig {
 	std::optional<std::filesystem::path> matrix_path;
 	std::optional<std::filesystem::path> embedded_operator_file;
-	std::filesystem::path qsp_input_path;
+	std::optional<std::filesystem::path> qsp_input_path;
 	bool verbose = false;
 	bool quiet = false;
 	WorkflowMode workflow = WorkflowMode::Solve;
@@ -35,9 +35,10 @@ struct CliConfig {
 	PostselectionMode postselection = PostselectionMode::Auto;
 	qsvt_tools::GQSVTStrategy generalized_strategy =
 			qsvt_tools::GQSVTStrategy::Auto;
-	bool allow_precomputed_fallback = false;
 	double transform_scale = 1.0;
 	bool has_transform_scale = false;
+	double inverse_max_error = 0.01;
+	bool has_inverse_max_error = false;
 };
 
 [[nodiscard]] auto parse_init_state(std::string_view name)

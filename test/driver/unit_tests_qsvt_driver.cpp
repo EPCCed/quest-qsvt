@@ -12,6 +12,7 @@
 #include <numeric>
 #include <Eigen/Dense>
 #include <filesystem>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -22,7 +23,7 @@
 
 #include <test_helpers.hpp>
 
-#include <default_qsp_polynomials.hpp>
+#include <pennylane_inverse_catalog.hpp>
 #include <block_encoding_io.hpp>
 #include <cli_driver.hpp>
 #include <standard_qsvt.hpp>
@@ -43,6 +44,8 @@ TEST_CASE("driver tests start with a live QuEST environment",
 }
 
 namespace {
+
+using inverse_catalog = utils::reader::inverse::PennylaneInverseCatalog;
 
 class TempPath {
  public:
@@ -214,25 +217,88 @@ void write_qsp_angles_json(std::filesystem::path const& path,
 }
 
 void write_gqsp_angles_json(std::filesystem::path const& path,
-                            std::vector<double> theta,
-                            std::vector<double> psi,
-                            double lambda = 0.0) {
+                            std::vector<double> phi,
+                            std::vector<double> psi) {
 	utils::reader::json::GQSPPhaseAngles payload{
-			.theta = std::move(theta),
+			.phi = std::move(phi),
 			.psi = std::move(psi),
-			.lambda = lambda,
 	};
 	auto err = glz::write_file_json(payload, path.string(), std::string{});
 	REQUIRE_FALSE(err);
 }
 
 void write_inverse_poly_json(std::filesystem::path const& path) {
-	// Shared default polynomial from arXiv:2507.15537 (kappa=2, degree 15),
-	// scaled to satisfy the strict QSP boundedness requirement.
-	auto const payload =
-			utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15();
+	auto const* family = inverse_catalog::find(5, 0.01);
+	REQUIRE(family != nullptr);
+	auto const payload = qsvt::cli_driver::make_inverse_polynomial_payload(*family);
 	auto err = glz::write_file_json(payload, path.string(), std::string{});
 	REQUIRE_FALSE(err);
+}
+
+auto explicit_inverse_family() -> inverse_catalog::Family const& {
+	auto const* family = inverse_catalog::find(5, 0.01);
+	if (family == nullptr) {
+		throw std::runtime_error("missing explicit inverse test family");
+	}
+	return *family;
+}
+
+auto select_inverse_family(Eigen::MatrixXcd const& matrix,
+                           double max_error = 0.01)
+		-> inverse_catalog::Family const& {
+	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
+			matrix, Eigen::ComputeThinU | Eigen::ComputeThinV);
+	if (svd.singularValues().size() == 0 || !std::isfinite(svd.singularValues()(0)) ||
+	    svd.singularValues()(0) <= 1e-15) {
+		throw std::runtime_error(
+				"failed to compute singular values for inverse family selection");
+	}
+	double const sigma_max = svd.singularValues()(0);
+	double const sigma_min =
+			svd.singularValues()(svd.singularValues().size() - 1);
+	if (!std::isfinite(sigma_min) || sigma_min <= 1e-15) {
+		throw std::runtime_error("inverse family selection requires full rank");
+	}
+
+	auto selection =
+			inverse_catalog::select_for_condition_number(sigma_max / sigma_min,
+			                                             max_error);
+	if (!selection) {
+		throw std::runtime_error(selection.error());
+	}
+	return selection->families.front().get();
+}
+
+auto expected_inverse_operator(Eigen::MatrixXcd const& matrix,
+                               inverse_catalog::Family const& family)
+		-> Eigen::MatrixXcd {
+	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
+			matrix, Eigen::ComputeFullU | Eigen::ComputeFullV);
+	if (svd.singularValues().size() == 0 || !std::isfinite(svd.singularValues()(0)) ||
+	    svd.singularValues()(0) <= 1e-15) {
+		throw std::runtime_error(
+				"failed to compute singular values for expected inverse operator");
+	}
+
+	double const alpha = svd.singularValues()(0);
+	double const physical_scale = alpha * family.reciprocal_scale;
+	auto const poly = qsvt::cli_driver::make_inverse_chebyshev_polynomial(family);
+	Eigen::VectorXcd transformed(svd.singularValues().size());
+	for (Eigen::Index idx = 0; idx < transformed.size(); ++idx) {
+		transformed(idx) = std::complex<double>{
+				std::real(poly.evaluate(svd.singularValues()(idx) / alpha)) /
+						physical_scale,
+				0.0};
+	}
+
+	return (svd.matrixV() * transformed.asDiagonal() *
+	        svd.matrixU().adjoint())
+			.eval();
+}
+
+auto expected_default_inverse_operator(Eigen::MatrixXcd const& matrix)
+		-> Eigen::MatrixXcd {
+	return expected_inverse_operator(matrix, select_inverse_family(matrix));
 }
 
 void write_polynomial_json(std::filesystem::path const& path,
@@ -259,6 +325,7 @@ auto run_driver_with_state(std::filesystem::path const& matrix_path,
                            qsvt_tools::GQSVTStrategy generalized_strategy =
                                    qsvt_tools::GQSVTStrategy::Auto)
 		-> int {
+	(void)allow_precomputed_fallback;
 	qsvt::driver::CliConfig const cfg{
 			.matrix_path = matrix_path,
 			.embedded_operator_file = std::nullopt,
@@ -275,9 +342,10 @@ auto run_driver_with_state(std::filesystem::path const& matrix_path,
 			.solution_output = std::nullopt,
 			.postselection = postselection,
 			.generalized_strategy = generalized_strategy,
-			.allow_precomputed_fallback = allow_precomputed_fallback,
 			.transform_scale = 1.0,
 			.has_transform_scale = false,
+			.inverse_max_error = 0.01,
+			.has_inverse_max_error = false,
 		};
 	return qsvt::driver::run_simulation(cfg);
 }
@@ -292,6 +360,7 @@ auto run_driver_with_data_state(std::filesystem::path const& matrix_path,
                                 qsvt_tools::GQSVTStrategy generalized_strategy =
                                         qsvt_tools::GQSVTStrategy::Auto)
 		-> int {
+	(void)allow_precomputed_fallback;
 	qsvt::driver::CliConfig const cfg{
 			.matrix_path = matrix_path,
 			.embedded_operator_file = std::nullopt,
@@ -308,9 +377,10 @@ auto run_driver_with_data_state(std::filesystem::path const& matrix_path,
 			.solution_output = std::nullopt,
 			.postselection = postselection,
 			.generalized_strategy = generalized_strategy,
-			.allow_precomputed_fallback = allow_precomputed_fallback,
 			.transform_scale = 1.0,
 			.has_transform_scale = false,
+			.inverse_max_error = 0.01,
+			.has_inverse_max_error = false,
 		};
 	return qsvt::driver::run_simulation(cfg);
 }
@@ -325,6 +395,7 @@ auto run_driver_with_embedded_operator(
 		QSVTMethod method = QSVTMethod::Generalized,
 		qsvt_tools::GQSVTStrategy generalized_strategy =
 				qsvt_tools::GQSVTStrategy::Auto) -> int {
+	(void)allow_precomputed_fallback;
 	qsvt::driver::CliConfig const cfg{
 			.matrix_path = std::nullopt,
 			.embedded_operator_file = operator_path,
@@ -341,22 +412,24 @@ auto run_driver_with_embedded_operator(
 			.solution_output = std::nullopt,
 			.postselection = postselection,
 			.generalized_strategy = generalized_strategy,
-			.allow_precomputed_fallback = allow_precomputed_fallback,
 			.transform_scale = 1.0,
 			.has_transform_scale = false,
+			.inverse_max_error = 0.01,
+			.has_inverse_max_error = false,
 	};
 	return qsvt::driver::run_simulation(cfg);
 }
 
 auto run_driver_solve_with_rhs(std::filesystem::path const& matrix_path,
-                               std::filesystem::path const& qsp_path,
+                               std::optional<std::filesystem::path> qsp_path,
                                std::filesystem::path const& rhs_state_path,
                                std::optional<std::filesystem::path> state_output_path,
                                std::optional<std::filesystem::path> solution_output_path,
                                QSVTMethod method,
-                               bool allow_precomputed_fallback = false,
                                double transform_scale = 1.0,
                                bool has_transform_scale = false,
+                               double inverse_max_error = 0.01,
+                               bool has_inverse_max_error = false,
                                qsvt_tools::GQSVTStrategy generalized_strategy =
                                        qsvt_tools::GQSVTStrategy::Auto)
 		-> int {
@@ -376,9 +449,10 @@ auto run_driver_solve_with_rhs(std::filesystem::path const& matrix_path,
 			.solution_output = std::move(solution_output_path),
 			.postselection = PostselectionMode::Auto,
 			.generalized_strategy = generalized_strategy,
-			.allow_precomputed_fallback = allow_precomputed_fallback,
 			.transform_scale = transform_scale,
 			.has_transform_scale = has_transform_scale,
+			.inverse_max_error = inverse_max_error,
+			.has_inverse_max_error = has_inverse_max_error,
 	};
 	return qsvt::driver::run_simulation(cfg);
 }
@@ -389,7 +463,7 @@ struct SolveOutputs {
 };
 
 auto solve_from_rhs(std::filesystem::path const& matrix_path,
-                    std::filesystem::path const& qsp_path,
+                    std::optional<std::filesystem::path> qsp_path,
                     Eigen::VectorXcd const& rhs,
                     QSVTMethod method) -> SolveOutputs {
 	TempPath rhs_file{"rhs", ".h5"};
@@ -413,7 +487,7 @@ auto solve_from_rhs(std::filesystem::path const& matrix_path,
 }
 
 auto reconstruct_solve_operator(std::filesystem::path const& matrix_path,
-                                std::filesystem::path const& qsp_path,
+                                std::optional<std::filesystem::path> qsp_path,
                                 Eigen::Index dim,
                                 QSVTMethod method) -> Eigen::MatrixXcd {
 	Eigen::MatrixXcd inverse(dim, dim);
@@ -521,14 +595,6 @@ TEST_CASE("qsp_error_to_string describes typed invalid polynomial reasons",
 	CHECK(basis.find("basis conversion") != std::string_view::npos);
 }
 
-TEST_CASE("precomputed fallback gating helper requires explicit opt-in",
-          "[qsvt-driver][fallback]") {
-	CHECK_FALSE(qsvt::cli_driver::should_use_precomputed_default_fallback(false, false));
-	CHECK_FALSE(qsvt::cli_driver::should_use_precomputed_default_fallback(true, false));
-	CHECK_FALSE(qsvt::cli_driver::should_use_precomputed_default_fallback(false, true));
-	CHECK(qsvt::cli_driver::should_use_precomputed_default_fallback(true, true));
-}
-
 TEST_CASE("convert_to_dense handles sparse matrices", "[qsvt-driver][matrix]") {
 	Eigen::SparseMatrix<double> sparse(2, 2);
 	sparse.insert(0, 0) = 1.0;
@@ -578,8 +644,8 @@ TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods
 	TempPath qsp_file{"gqsp", ".json"};
 	write_dense_matrix_h5(matrix_file.path, matrix.real());
 	write_inverse_poly_json(qsp_file.path);
+	auto const& family = explicit_inverse_family();
 
-	auto const inverse = matrix.inverse();
 	TempPath input_state_file{"state-in", ".h5"};
 
 	Eigen::Vector2cd input;
@@ -587,7 +653,8 @@ TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods
 	input.normalize();
 	REQUIRE(
 			utils::io::state_vector::write_state_vector(input_state_file.path, input));
-	Eigen::Vector2cd expected = (inverse * input).normalized();
+	Eigen::Vector2cd expected =
+			(expected_inverse_operator(matrix, family) * input).normalized();
 
 	for (auto method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
 		TempPath output_state_file{
@@ -597,7 +664,8 @@ TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods
 		int const rc = run_driver_solve_with_rhs(matrix_file.path, qsp_file.path,
 		                                         input_state_file.path,
 		                                         output_state_file.path, std::nullopt,
-		                                         method);
+		                                         method,
+		                                         family.reciprocal_scale, true);
 		REQUIRE(rc == EXIT_SUCCESS);
 
 		auto output_state =
@@ -617,26 +685,93 @@ TEST_CASE("solve workflow default inverse uses the shared reflection solve in ge
 	matrix(1, 1) = 0.5;
 
 	TempPath matrix_file{"matrix", ".h5"};
-	TempPath qsp_file{"inverse-poly", ".json"};
 	TempPath input_state_file{"rhs", ".h5"};
 	TempPath output_state_file{"state-out", ".h5"};
 
 	write_dense_matrix_h5(matrix_file.path, matrix.real());
-	write_inverse_poly_json(qsp_file.path);
 
 	Eigen::Vector2cd rhs;
 	rhs << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 0.0};
 	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path, rhs));
 
 	int const rc_without_fallback = run_driver_solve_with_rhs(
-			matrix_file.path, qsp_file.path, input_state_file.path,
-			output_state_file.path, std::nullopt, QSVTMethod::Generalized, false);
+			matrix_file.path, std::nullopt, input_state_file.path,
+			output_state_file.path, std::nullopt, QSVTMethod::Generalized);
 	REQUIRE(rc_without_fallback == EXIT_SUCCESS);
+}
 
-	int const rc_with_fallback = run_driver_solve_with_rhs(
-			matrix_file.path, qsp_file.path, input_state_file.path,
-			output_state_file.path, std::nullopt, QSVTMethod::Generalized, true);
-	REQUIRE(rc_with_fallback == EXIT_SUCCESS);
+TEST_CASE("Pennylane inverse catalog selection uses ceiling kappa buckets and ordered relaxation",
+          "[qsvt-driver][inverse-catalog][selection]") {
+	auto plan = utils::reader::inverse::PennylaneInverseCatalog::
+			select_for_condition_number(37.0, 0.001);
+	REQUIRE(plan);
+	CHECK(plan->kappa_bucket == 50);
+	CHECK_THAT(plan->requested_max_error,
+	           Catch::Matchers::WithinAbs(0.001, 1e-12));
+	REQUIRE(plan->families.size() == 3);
+	CHECK(plan->families[0].get().kappa == 50);
+	CHECK_THAT(plan->families[0].get().epsilon,
+	           Catch::Matchers::WithinAbs(0.001, 1e-12));
+	CHECK_THAT(plan->families[1].get().epsilon,
+	           Catch::Matchers::WithinAbs(0.01, 1e-12));
+	CHECK_THAT(plan->families[2].get().epsilon,
+	           Catch::Matchers::WithinAbs(0.1, 1e-12));
+}
+
+TEST_CASE("Pennylane inverse catalog selection preserves exact buckets and floors to kappa five",
+          "[qsvt-driver][inverse-catalog][selection]") {
+	auto exact = utils::reader::inverse::PennylaneInverseCatalog::
+			select_for_condition_number(50.0, 0.01);
+	REQUIRE(exact);
+	CHECK(exact->kappa_bucket == 50);
+	REQUIRE(exact->families.size() == 2);
+	CHECK_THAT(exact->families.front().get().epsilon,
+	           Catch::Matchers::WithinAbs(0.01, 1e-12));
+
+	auto floored = utils::reader::inverse::PennylaneInverseCatalog::
+			select_for_condition_number(1.5, 0.01);
+	REQUIRE(floored);
+	CHECK(floored->kappa_bucket == 5);
+	CHECK(floored->families.front().get().kappa == 5);
+}
+
+TEST_CASE("Pennylane inverse catalog rejects condition numbers above the supported range",
+          "[qsvt-driver][inverse-catalog][selection]") {
+	auto plan = utils::reader::inverse::PennylaneInverseCatalog::
+			select_for_condition_number(2000.0, 0.01);
+	REQUIRE_FALSE(plan);
+	CHECK(plan.error().find("1500") != std::string::npos);
+}
+
+TEST_CASE("solve workflow default inverse uses the selected family reciprocal scale when qsp is omitted",
+          "[qsvt-driver][integration][solve][inverse-catalog]") {
+	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
+	matrix(0, 0) = 1.0;
+	matrix(1, 1) = 0.2;
+
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath rhs_file{"rhs", ".h5"};
+	TempPath solution_output{"solve-solution", ".h5"};
+	write_dense_matrix_h5(matrix_file.path, matrix);
+
+	Eigen::Vector2cd rhs = Eigen::Vector2cd::Zero();
+	rhs(1) = std::complex<double>{1.0, 0.0};
+	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
+
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
+	                                  std::nullopt, solution_output.path,
+	                                  QSVTMethod::Generalized, 0.73, true,
+	                                  0.01, false) == EXIT_SUCCESS);
+
+	auto solution =
+			utils::io::state_vector::read_state_vector(solution_output.path);
+	REQUIRE(solution);
+	REQUIRE(solution->size() == 2);
+
+	Eigen::VectorXcd const expected =
+			expected_default_inverse_operator(matrix.cast<std::complex<double>>()) * rhs;
+	auto aligned = align_global_phase(*solution, expected);
+	CHECK((aligned - expected).norm() < 1e-3);
 }
 
 TEST_CASE("solve workflow matches between generalized and classic methods on contractive polynomial",
@@ -718,14 +853,13 @@ TEST_CASE("solve workflow reconstructs inverse solutions for full-rank general s
 					(idx & 1) == 0 ? -0.11 : 0.07};
 		}
 
-		Eigen::VectorXcd const expected_solution = matrix.inverse() * rhs;
+		Eigen::VectorXcd const expected_solution =
+				expected_default_inverse_operator(matrix) * rhs;
 		Eigen::VectorXcd const expected_state = expected_solution.normalized();
 
 		TempPath matrix_file{"matrix", ".h5"};
-		TempPath qsp_file{"inverse-poly", ".json"};
 		TempPath rhs_file{"rhs", ".h5"};
 		write_dense_matrix_h5(matrix_file.path, matrix_real);
-		write_inverse_poly_json(qsp_file.path);
 		REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
 
 		for (auto method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
@@ -738,7 +872,7 @@ TEST_CASE("solve workflow reconstructs inverse solutions for full-rank general s
 					                                  : "solve-vector-qsvt",
 					".h5"};
 
-			REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path,
+			REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt,
 			                                  rhs_file.path, state_output.path,
 			                                  solution_output.path, method) ==
 			        EXIT_SUCCESS);
@@ -786,27 +920,26 @@ TEST_CASE("solve workflow reconstructs inverse operators on seeded general squar
 		for (auto const size : sizes) {
 			Eigen::MatrixXd const matrix_real = random_square_matrix(size, rng);
 			Eigen::MatrixXcd const matrix = matrix_real.cast<std::complex<double>>();
-			Eigen::MatrixXcd const expected_inverse = matrix.inverse();
+			Eigen::MatrixXcd const expected_inverse =
+					expected_default_inverse_operator(matrix);
 			Eigen::VectorXcd const rhs =
 					test::support::random_complex_vector(size, rng);
 			Eigen::VectorXcd const expected_solution = expected_inverse * rhs;
 			Eigen::VectorXcd const expected_state = expected_solution.normalized();
 
 			TempPath matrix_file{"matrix", ".h5"};
-			TempPath qsp_file{"inverse-poly", ".json"};
 			write_dense_matrix_h5(matrix_file.path, matrix_real);
-			write_inverse_poly_json(qsp_file.path);
 
 			for (auto const method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
 				Eigen::MatrixXcd actual_inverse = reconstruct_solve_operator(
-						matrix_file.path, qsp_file.path, size, method);
+						matrix_file.path, std::nullopt, size, method);
 				actual_inverse = align_global_phase(actual_inverse, expected_inverse);
 				double const operator_rel_error =
 						(actual_inverse - expected_inverse).norm() /
 						expected_inverse.norm();
 
 				auto const outputs =
-						solve_from_rhs(matrix_file.path, qsp_file.path, rhs, method);
+						solve_from_rhs(matrix_file.path, std::nullopt, rhs, method);
 				Eigen::VectorXcd actual_solution =
 						align_global_phase(outputs.solution, expected_solution);
 				Eigen::VectorXcd actual_state =
@@ -842,16 +975,14 @@ TEST_CASE("solve workflow rejects rank-deficient matrices",
 	        std::complex<double>{0.5, -0.25};
 
 	TempPath matrix_file{"rank-deficient", ".h5"};
-	TempPath qsp_file{"inverse-poly", ".json"};
 	TempPath rhs_file{"rhs", ".h5"};
 	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_inverse_poly_json(qsp_file.path);
 	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
 
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path, rhs_file.path,
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
 	                                  std::nullopt, std::nullopt,
 	                                  QSVTMethod::Generalized) == EXIT_FAILURE);
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path, rhs_file.path,
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
 	                                  std::nullopt, std::nullopt,
 	                                  QSVTMethod::Classic) == EXIT_FAILURE);
 }
@@ -866,16 +997,14 @@ TEST_CASE("solve workflow rejects non-square matrices",
 	        std::complex<double>{0.5, -0.25};
 
 	TempPath matrix_file{"non-square", ".h5"};
-	TempPath qsp_file{"inverse-poly", ".json"};
 	TempPath rhs_file{"rhs", ".h5"};
 	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_inverse_poly_json(qsp_file.path);
 	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
 
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path, rhs_file.path,
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
 	                                  std::nullopt, std::nullopt,
 	                                  QSVTMethod::Generalized) == EXIT_FAILURE);
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, qsp_file.path, rhs_file.path,
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
 	                                  std::nullopt, std::nullopt,
 	                                  QSVTMethod::Classic) == EXIT_FAILURE);
 }
@@ -1181,17 +1310,17 @@ TEST_CASE("run_simulation generalized auto routes non-Hermitian odd polynomials 
 	REQUIRE((aligned_multiplication - *auto_state).norm() < 1e-10);
 }
 
-TEST_CASE("run_simulation generalized auto falls back to hermitianized for mixed-parity polynomials",
-          "[qsvt-driver][integration][poly][route][mixed]") {
+TEST_CASE("run_simulation generalized auto routes non-Hermitian even polynomials through multiplication",
+          "[qsvt-driver][integration][poly][route][even]") {
 	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
 	matrix(0, 1) = 1.0;
 	TempPath matrix_file{"matrix", ".h5"};
-	TempPath poly_file{"poly-mixed", ".json"};
+	TempPath poly_file{"poly-even", ".json"};
 	TempPath data_file{"data", ".h5"};
 	TempPath auto_output{"state-auto", ".h5"};
-	TempPath hermitianized_output{"state-hermitianized", ".h5"};
+	TempPath multiplication_output{"state-multiplication", ".h5"};
 	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_polynomial_json(poly_file.path, {0.1, 0.5},
+	write_polynomial_json(poly_file.path, {0.0, 0.0, 0.5},
 	                      utils::reader::json::Basis::Monomial);
 	REQUIRE(utils::io::state_vector::write_state_vector(
 			data_file.path, test::support::basis_state(2, 1)));
@@ -1202,21 +1331,21 @@ TEST_CASE("run_simulation generalized auto falls back to hermitianized for mixed
 			        qsvt_tools::GQSVTStrategy::Auto) == EXIT_SUCCESS);
 	REQUIRE(run_driver_with_data_state(
 			        matrix_file.path, poly_file.path, data_file.path,
-			        hermitianized_output.path, PostselectionMode::Auto, false,
+			        multiplication_output.path, PostselectionMode::Auto, false,
 			        QSVTMethod::Generalized,
-			        qsvt_tools::GQSVTStrategy::Hermitianized) == EXIT_SUCCESS);
+			        qsvt_tools::GQSVTStrategy::Multiplication) == EXIT_SUCCESS);
 
 	auto auto_state = utils::io::state_vector::read_state_vector(auto_output.path);
-	auto hermitianized_state =
+	auto multiplication_state =
 			utils::io::state_vector::read_state_vector(
-					hermitianized_output.path);
+					multiplication_output.path);
 	REQUIRE(auto_state.has_value());
-	REQUIRE(hermitianized_state.has_value());
-	REQUIRE(auto_state->size() == 16);
-	REQUIRE(hermitianized_state->size() == 16);
-	auto aligned_hermitianized =
-			align_global_phase(*hermitianized_state, *auto_state);
-	REQUIRE((aligned_hermitianized - *auto_state).norm() < 1e-10);
+	REQUIRE(multiplication_state.has_value());
+	REQUIRE(auto_state->size() == 8);
+	REQUIRE(multiplication_state->size() == 8);
+	auto aligned_multiplication =
+			align_global_phase(*multiplication_state, *auto_state);
+	REQUIRE((aligned_multiplication - *auto_state).norm() < 1e-10);
 }
 
 TEST_CASE("run_simulation generalized auto keeps explicit GQSP inputs on the hermitianized non-Hermitian path",

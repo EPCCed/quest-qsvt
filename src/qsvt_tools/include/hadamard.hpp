@@ -29,8 +29,7 @@ enum class HadamardMode {
  * `psi` and `phi` are always required. Additional fields are used by specific
  * modes:
  * - MatVec: `matrix`
- * - QsvtInverse: `matrix`, either `gqsvt_angles` or `gqsvt_controls`,
- *   optional `lambda` when using angle pairs
+ * - QsvtInverse: `matrix` and `gqsvt_controls`
  */
 struct OverlapInputs {
 	HadamardMode mode = HadamardMode::Standard;
@@ -38,9 +37,7 @@ struct OverlapInputs {
 	Eigen::VectorXcd phi;
 
 	std::optional<Eigen::MatrixXcd> matrix;
-	std::optional<std::vector<std::pair<double, double>>> gqsvt_angles;
 	std::optional<std::vector<Eigen::Matrix2cd>> gqsvt_controls;
-	double lambda = 0.0;
 	qsvt_tools::GQSVTPostselection postselection =
 			qsvt_tools::GQSVTPostselection::None;
 	bool renormalize_postselection = false;
@@ -76,7 +73,7 @@ enum class HadamardError {
 	InvalidMatrixDimensions,
 	StateNotNormalized,
 	MatrixRequired,
-	AnglesRequired,
+	ControlsRequired,
 	ScaleFactorRequired,
 	CircuitConstructionFailed,
 	AncillaPostselectionFailed,

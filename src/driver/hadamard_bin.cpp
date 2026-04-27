@@ -33,12 +33,14 @@ struct InverseArgs {
 	double scale_c = 1.0;
 	std::optional<double> solution_norm;
 	bool no_modulus_pass = false;
-	bool allow_precomputed_fallback = false;
+	std::string inverse_max_error_name = "0.01";
+	bool has_inverse_max_error = false;
 };
 
 using ConfigResult = std::expected<qsvt::hadamard_driver::CliConfig, std::string>;
 using PostselectionResult =
 		std::expected<qsvt::hadamard_driver::PostselectionMode, std::string>;
+using InverseErrorResult = std::expected<double, std::string>;
 
 [[nodiscard]] auto maybe_path(std::filesystem::path const& path)
 		-> std::optional<std::filesystem::path> {
@@ -56,6 +58,21 @@ using PostselectionResult =
 		                      std::string{name} + "'");
 	}
 	return *mode;
+}
+
+[[nodiscard]] auto parse_inverse_max_error_name(std::string_view name)
+		-> InverseErrorResult {
+	if (name == "0.1") {
+		return 0.1;
+	}
+	if (name == "0.01") {
+		return 0.01;
+	}
+	if (name == "0.001") {
+		return 0.001;
+	}
+	return std::unexpected("unsupported inverse max error '" +
+	                      std::string{name} + "'");
 }
 
 void set_log_level(RootArgs const& root) {
@@ -130,6 +147,11 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			                         {"even", "even"},
 			                         {"none", "none"}},
 			                        CLI::ignore_case);
+	auto inverse_error_choices =
+			CLI::CheckedTransformer({{"0.1", "0.1"},
+			                         {"0.01", "0.01"},
+			                         {"0.001", "0.001"}},
+			                        CLI::ignore_case);
 
 	cmd.add_option("--matrix", raw.matrix_path, "Input matrix file (.h5)")
 			->required()
@@ -138,7 +160,7 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			->group("Inputs");
 	cmd.add_option(
 			"--qsp", raw.qsp_path,
-			"QSP/GQSP angle JSON or polynomial JSON (optional; the built-in 2507.15537 default is used if omitted)")
+			"QSP/GQSP angle JSON or polynomial JSON (optional; omitted uses the vendored Pennylane inverse family)")
 			->check(CLI::ExistingFile)
 			->type_name("FILE")
 			->group("Inputs");
@@ -162,10 +184,18 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 	             "Disable the extra modulus pass used for inexact QSVT")
 			->disable_flag_override()
 			->group("Algorithm");
-	cmd.add_flag(
-			"--allow-precomputed-fallback", raw.allow_precomputed_fallback,
-			"Allow fallback to built-in precomputed GQSP phases when solving the default polynomial fails")
+	auto* inverse_error_option =
+			cmd.add_option(
+					"--inverse-max-error", raw.inverse_max_error_name,
+					"Requested maximum approximation bucket for the selected Pennylane inverse family (0.1|0.01|0.001)")
+					->transform(inverse_error_choices)
+					->type_name("EPS")
+					->capture_default_str()
 			->group("Algorithm");
+
+	cmd.callback([&raw, inverse_error_option]() {
+		raw.has_inverse_max_error = inverse_error_option->count() > 0;
+	});
 }
 
 [[nodiscard]] auto build_standard_config(RootArgs const& root) -> ConfigResult {
@@ -180,7 +210,8 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			.has_scale_c = false,
 			.solution_norm = std::nullopt,
 			.compute_modulus_pass = true,
-			.allow_precomputed_fallback = false,
+			.inverse_max_error = 0.01,
+			.has_inverse_max_error = false,
 			.output_json_path = maybe_path(root.output_json_path),
 			.verbose = root.verbose,
 			.quiet = root.quiet,
@@ -200,7 +231,8 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			.has_scale_c = false,
 			.solution_norm = std::nullopt,
 			.compute_modulus_pass = true,
-			.allow_precomputed_fallback = false,
+			.inverse_max_error = 0.01,
+			.has_inverse_max_error = false,
 			.output_json_path = maybe_path(root.output_json_path),
 			.verbose = root.verbose,
 			.quiet = root.quiet,
@@ -214,6 +246,11 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 	if (!postselection) {
 		return std::unexpected(postselection.error());
 	}
+	auto const inverse_max_error =
+			parse_inverse_max_error_name(raw.inverse_max_error_name);
+	if (!inverse_max_error) {
+		return std::unexpected(inverse_max_error.error());
+	}
 
 	return qsvt::hadamard_driver::CliConfig{
 			.mode = qsvt::hadamard_driver::Mode::QsvtInverse,
@@ -226,7 +263,8 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			.has_scale_c = true,
 			.solution_norm = raw.solution_norm,
 			.compute_modulus_pass = !raw.no_modulus_pass,
-			.allow_precomputed_fallback = raw.allow_precomputed_fallback,
+			.inverse_max_error = *inverse_max_error,
+			.has_inverse_max_error = raw.has_inverse_max_error,
 			.output_json_path = maybe_path(root.output_json_path),
 			.verbose = root.verbose,
 			.quiet = root.quiet,

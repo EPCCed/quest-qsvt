@@ -3,6 +3,7 @@
 #include "cli_driver_types.hpp"
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
+#include "pennylane_inverse_catalog.hpp"
 #include "polynomial.hpp"
 #include "qsp_solver.hpp"
 
@@ -61,8 +62,22 @@ using PolyVariant =
 		bool warn_unused_parameters = false)
 		-> std::expected<PolyVariant, std::string>;
 
-[[nodiscard]] auto make_default_inverse_chebyshev_polynomial()
+[[nodiscard]] auto make_chebyshev_polynomial(std::span<double const> coefficients)
 		-> PolyChebyshev;
+
+[[nodiscard]] auto make_inverse_chebyshev_polynomial(
+		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
+		-> PolyChebyshev;
+
+[[nodiscard]] auto make_inverse_polynomial_payload(
+		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
+		-> utils::reader::json::Polynomial;
+
+[[nodiscard]] auto select_inverse_catalog_for_condition_number(
+		double condition_number,
+		double max_error)
+		-> std::expected<utils::reader::inverse::PennylaneInverseCatalog::Selection,
+		                 std::string>;
 
 [[nodiscard]] auto make_analytic_target_polynomial(PolyVariant const& poly)
 		-> std::expected<PolyMonomial, std::string>;
@@ -75,18 +90,8 @@ struct NonContractiveDiagnostic {
 [[nodiscard]] auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 		-> std::optional<NonContractiveDiagnostic>;
 
-[[nodiscard]] constexpr auto should_use_precomputed_default_fallback(
-		bool is_default_polynomial, bool allow_precomputed_fallback) -> bool {
-	return is_default_polynomial && allow_precomputed_fallback;
-}
-
 [[nodiscard]] auto qsp_error_to_string(qsp_solvers::QSPError err)
 		-> std::string_view;
-
-[[nodiscard]] auto make_gqsvt_control_gates(
-		std::span<const double> theta_x,
-		std::span<const double> psi_z,
-		double lambda = 0.0) -> std::vector<Eigen::Matrix2cd>;
 
 [[nodiscard]] auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
 		-> Eigen::MatrixXcd;

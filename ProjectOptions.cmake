@@ -41,7 +41,11 @@ macro(quest_qsvt_setup_options)
 
     quest_qsvt_supports_sanitizers()
     option(quest_qsvt_FETCH_DEPS "Enable cmake to fetch dependencies" OFF)
-    option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" OFF)
+    if (PROJECT_IS_TOP_LEVEL)
+        option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" ON)
+    else ()
+        option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" OFF)
+    endif ()
 
     if (NOT PROJECT_IS_TOP_LEVEL OR quest_qsvt_PACKAGING_MAINTAINER_MODE)
         option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)

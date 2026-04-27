@@ -38,9 +38,6 @@ struct GeneralizedCase {
 	int degree = 0;
 	std::vector<double> monomial_coefficients;
 	std::vector<double> chebyshev_coefficients;
-	std::vector<double> phi;
-	std::vector<double> theta;
-	double lambda = 0.0;
 	double safety_scale = 0.0;
 	double min_abs_x = 0.0;
 	std::vector<SamplePoint> samples;
@@ -115,8 +112,7 @@ struct glz::meta<test::oracles::GeneralizedCase> {
 	static constexpr auto value = glz::object(
 			"name", &T::name, "solver", &T::solver, "degree", &T::degree,
 			"monomial_coefficients", &T::monomial_coefficients,
-			"chebyshev_coefficients", &T::chebyshev_coefficients, "phi",
-			&T::phi, "theta", &T::theta, "lambda", &T::lambda,
+			"chebyshev_coefficients", &T::chebyshev_coefficients,
 			"safety_scale", &T::safety_scale, "min_abs_x", &T::min_abs_x,
 			"samples", &T::samples);
 };

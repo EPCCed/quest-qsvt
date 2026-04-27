@@ -73,8 +73,8 @@ cmake --build out/build/clion-clang-release --target hadamard_test_bin --paralle
   - `--postselection auto|odd|even|none`
   - `--solution-norm <double>`
   - `--no-modulus-pass`
-  - `--allow-precomputed-fallback`
-- if `--qsp` is omitted, a built-in default polynomial is used
+  - `--inverse-max-error 0.1|0.01|0.001`
+- if `--qsp` is omitted, the driver selects a vendored Pennylane inverse family by matrix condition number
 
 ## 4. Input Contracts
 
@@ -110,31 +110,24 @@ Hadamard engine requirements:
 
 Accepted JSON payload variants:
 
-- GQSP payload: `{ "theta": [...], "psi": [...], "lambda": ... }`
+- GQSP payload: `{ "phi": [...], "psi": [...] }`
 - polynomial payload: `{ "coefficients": [...], "basis": "...", ... }`
 
 Classic QSP phase lists `{ "angles": [...] }` are rejected in `qsvt-inverse`; the overlap driver uses the generalized control-gate path.
 
-For polynomial payloads, the driver attempts NLFT phase extraction.
+For polynomial payloads, the driver attempts NLFT generalized control-gate synthesis.
 
-### Built-in Default Polynomial
+### Default Catalog Selection
 
-If `qsvt-inverse` is selected and `--qsp` is omitted, the driver uses the central shared default polynomial from:
+If `qsvt-inverse` is selected and `--qsp` is omitted, the driver selects a vendored Pennylane inverse family by matrix condition number and the requested `--inverse-max-error` bucket (`0.1`, `0.01`, or `0.001`).
 
-- source constants: `src/io/json_reader/include/default_qsp_polynomials.hpp`
-- JSON artifact: `src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json`
+The selected family contributes:
 
-Metadata:
+- Chebyshev coefficients for NLFT generalized control-gate synthesis
+- a family-specific reciprocal scale `1 / (2 kappa)`
+- epsilon relaxation only within the same chosen `kappa` bucket if NLFT synthesis fails
 
-- id: `arxiv-2507.15537-kappa2-degree15-monomial-scaled`
-- kappa: `2`
-- degree: `15`
-- safety scale: `0.35`
-
-For this exact default payload, the driver is solver-first:
-
-- first attempts NLFT phase synthesis
-- only falls back to precomputed GQSP phases when `--allow-precomputed-fallback` is set
+Classic QSP phase lists `{ "angles": [...] }` remain invalid for `qsvt-inverse`.
 
 ## 5. Output Contracts
 
@@ -193,8 +186,8 @@ In `qsvt::hadamard_driver::run(...)`:
 5. Load matrix when required (`matvec`, `qsvt-inverse`).
 6. For `qsvt-inverse`:
    - enforce `--scale-c`
-   - parse `--qsp` payload if provided, else use built-in default polynomial
-   - convert parsed payload to GQSVT angle pairs
+   - parse `--qsp` payload if provided, else select a Pennylane inverse family by condition number
+   - convert parsed payload to exact generalized control gates
    - map postselection enum to library enum
 7. Invoke `qsvt_tools::hadamard::run_overlap_test(inputs, options)`.
 8. Print summary + JSON.
@@ -220,8 +213,8 @@ Common failure paths:
 - unreadable HDF5/JSON files
 - malformed JSON payloads
 - invalid polynomial basis/parameters
-- NLFT phase extraction failure
-- default inverse polynomial fallback disabled (unless `--allow-precomputed-fallback` is set)
+- NLFT generalized control-gate synthesis failure
+- inverse family selection outside the supported Pennylane kappa range
 - overlap engine validation failures (`HadamardError`)
 
 On failure:
@@ -266,7 +259,7 @@ On failure:
   --output-json /tmp/hadamard_inverse.json
 ```
 
-### 9.4 QSVT-inverse subcommand with built-in default polynomial
+### 9.4 QSVT-inverse subcommand with automatic Pennylane family selection
 
 ```bash
 ./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
@@ -275,7 +268,7 @@ On failure:
   --phi-state /path/phi.h5 \
   --matrix /path/matrix.h5 \
   --scale-c 4.0 \
-  --allow-precomputed-fallback
+  --inverse-max-error 0.001
 ```
 
 ## 10. Recommended User Workflow

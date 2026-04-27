@@ -12,26 +12,6 @@ namespace qsvt_tools {
 
 namespace {
 
-auto wx_to_runtime_qsp_phases(std::vector<double> const& wx_phases)
-		-> std::vector<double> {
-	std::vector<double> shifted = wx_phases;
-	if (shifted.empty()) {
-		return shifted;
-	}
-
-	shifted.front() -= std::numbers::pi / 4.0;
-	if (shifted.size() == 1U) {
-		shifted.front() -= std::numbers::pi / 4.0;
-		return shifted;
-	}
-
-	for (std::size_t idx = 1; idx + 1 < shifted.size(); ++idx) {
-		shifted[idx] -= std::numbers::pi / 2.0;
-	}
-	shifted.back() -= std::numbers::pi / 4.0;
-	return shifted;
-}
-
 auto wx_to_runtime_conjugate_phases(std::vector<double> const& wx_phases)
 		-> std::vector<double> {
 	std::vector<double> shifted = wx_phases;
@@ -88,23 +68,6 @@ auto build_standard_polynomial_qsvt_circuit(
 }
 
 }  // namespace
-
-std::vector<std::pair<double, double>> qsvt_to_gqsvt_angles(
-		std::vector<double> const& qsvt_phases) {
-	std::vector<std::pair<double, double>> gqsvt_angles;
-	auto const runtime_phases = wx_to_runtime_qsp_phases(qsvt_phases);
-	gqsvt_angles.reserve(runtime_phases.size());
-
-	for (auto phase : runtime_phases) {
-		// The shared NLFT/QSP export uses the paper's Wx convention, while the
-		// runtime qubitized/GQSVT signal operator is the real reflection-style
-		// convention. Shift the phases into the runtime convention, then embed
-		// them as fixed-theta generalized rotations.
-		gqsvt_angles.emplace_back(std::numbers::pi / 2.0, phase);
-	}
-
-	return gqsvt_angles;
-}
 
 bool apply_qsvt(Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,

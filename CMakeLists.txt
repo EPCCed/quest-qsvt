@@ -16,6 +16,8 @@ project(
 	LANGUAGES CXX C
 )
 
+include(GNUInstallDirs)
+
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
 include(cmake/PreventInSourceBuilds.cmake)
 include(cmake/CPM.cmake)
@@ -80,44 +82,23 @@ if(CMAKE_SKIP_INSTALL_RULES)
 endif()
 
 if(quest_qsvt_ENABLE_INSTALL)
-	include(cmake/PackageProject.cmake)
-
-		quest_qsvt_package_project(
-		TARGETS
-		qsvt_bin
-			hadamard_test_bin
-			cli_driver
-			qsvt_driver
-			hadamard_driver
-			io_manager
-			json_reader
-			matrix_reader
-			h5_reader
-			reader_common
-			state_vector_io
-		qsp_utils
-		qsp_solver
-		qsp_tools
-		qsvt_tools
-		utilities
-		qsvt_config
-		convert
-		quest_qsvt_options
-		quest_qsvt_warnings
-		# Dependencies
-		fmt-header-only
-		spdlog_header_only
-	)
-
 	set(CPACK_PACKAGE_FILE_NAME
 			"${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}-${GIT_SHORT_SHA}-${CMAKE_SYSTEM_NAME}-${CMAKE_BUILD_TYPE}-${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}"
 	)
 
 	install(
+		TARGETS
+			qsvt_bin
+			hadamard_test_bin
+		RUNTIME DESTINATION
+			"${CMAKE_INSTALL_BINDIR}"
+	)
+
+	install(
 		FILES
-			"${CMAKE_CURRENT_SOURCE_DIR}/src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json"
+			"${CMAKE_CURRENT_SOURCE_DIR}/data/pennylane/inverse/inverse.h5"
 		DESTINATION
-			"share/quest_qsvt/polynomials"
+			"${CMAKE_INSTALL_DATADIR}/quest_qsvt/pennylane/inverse"
 	)
 
 	include(CPack)

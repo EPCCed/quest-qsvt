@@ -115,7 +115,7 @@ function(quest_qsvt_package_project)
 		EXPORT ${_PackageProject_EXPORT}
 		NAMESPACE ${_PackageProject_NAMESPACE}
 		DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${_PackageProject_NAME}"
-		CXX_MODULES_DIRECTORY "modules" EXPORT_PACKAGE_DEPENDENCIES
+		CXX_MODULES_DIRECTORY "modules"
 	)
 
 	install(

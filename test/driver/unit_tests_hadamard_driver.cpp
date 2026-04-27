@@ -15,9 +15,10 @@
 #include <glaze/glaze.hpp>
 #include <h5pp/h5pp.h>
 
-#include <default_qsp_polynomials.hpp>
+#include <cli_driver.hpp>
 #include <hadamard_driver.hpp>
 #include <json_reader.hpp>
+#include <pennylane_inverse_catalog.hpp>
 #include <state_vector_io.hpp>
 #include "test_helpers.hpp"
 
@@ -71,8 +72,10 @@ void write_qsp_angles_json(std::filesystem::path const& path,
 }
 
 void write_default_inverse_poly_json(std::filesystem::path const& path) {
-	auto payload =
-			utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15();
+	auto const* family =
+			utils::reader::inverse::PennylaneInverseCatalog::find(5, 0.01);
+	REQUIRE(family != nullptr);
+	auto payload = qsvt::cli_driver::make_inverse_polynomial_payload(*family);
 	write_json(path, payload);
 }
 
@@ -108,15 +111,6 @@ auto make_cli_config(qsvt::hadamard_driver::Mode mode,
 	cfg.phi_state_path = phi;
 	cfg.quiet = true;
 	return cfg;
-}
-
-auto repository_root() -> std::filesystem::path {
-	return std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path();
-}
-
-auto default_poly_json_path() -> std::filesystem::path {
-	return repository_root() /
-	       "src/polynomials/default_inverse_2507.15537_kappa2_degree15_monomial_scaled.json";
 }
 
 }  // namespace
@@ -209,8 +203,8 @@ TEST_CASE("hadamard driver qsvt-inverse mode rejects classic qsp payload",
 	CHECK(text.empty());
 }
 
-TEST_CASE("hadamard driver qsvt-inverse polynomial payload solves without fallback",
-          "[hadamard-driver][qsvt][poly][fallback]") {
+TEST_CASE("hadamard driver qsvt-inverse polynomial payload solves with NLFT controls",
+          "[hadamard-driver][qsvt][poly]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
 	TempPath matrix_file{"matrix", ".h5"};
@@ -236,12 +230,8 @@ TEST_CASE("hadamard driver qsvt-inverse polynomial payload solves without fallba
 	cfg.compute_modulus_pass = true;
 	cfg.output_json_path = out_json.path;
 
-	int const rc_without_fallback = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc_without_fallback == EXIT_SUCCESS);
-
-	cfg.allow_precomputed_fallback = true;
-	int const rc_with_fallback = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc_with_fallback == EXIT_SUCCESS);
+	int const rc = qsvt::hadamard_driver::run(cfg);
+	REQUIRE(rc == EXIT_SUCCESS);
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());
@@ -283,8 +273,8 @@ TEST_CASE("hadamard driver qsvt-inverse accepts Laurent payload with negative mi
 	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse built-in default polynomial solves without fallback",
-          "[hadamard-driver][qsvt][default-poly][fallback]") {
+TEST_CASE("hadamard driver qsvt-inverse omitted qsp selects the Pennylane catalog",
+          "[hadamard-driver][qsvt][catalog-default]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
 	TempPath matrix_file{"matrix", ".h5"};
@@ -304,40 +294,48 @@ TEST_CASE("hadamard driver qsvt-inverse built-in default polynomial solves witho
 	cfg.compute_modulus_pass = true;
 	cfg.output_json_path = out_json.path;
 
-	int const rc_without_fallback = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc_without_fallback == EXIT_SUCCESS);
-
-	cfg.allow_precomputed_fallback = true;
-	int const rc_with_fallback = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc_with_fallback == EXIT_SUCCESS);
+	int const rc = qsvt::hadamard_driver::run(cfg);
+	REQUIRE(rc == EXIT_SUCCESS);
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());
 	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
 }
 
-TEST_CASE("default inverse polynomial json fixture matches source constants",
-          "[hadamard-driver][qsvt][default-poly][fixture]") {
-	auto fixture_path = default_poly_json_path();
-	REQUIRE(std::filesystem::exists(fixture_path));
+TEST_CASE("hadamard driver qsvt-inverse omitted qsp matches the explicit Pennylane family",
+          "[hadamard-driver][qsvt][catalog-default][selection]") {
+	TempPath psi_file{"psi", ".h5"};
+	TempPath phi_file{"phi", ".h5"};
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath poly_file{"poly", ".json"};
+	TempPath auto_json{"report-auto", ".json"};
+	TempPath explicit_json{"report-explicit", ".json"};
 
-	auto parsed = utils::reader::json::read_json_input(fixture_path);
-	REQUIRE(parsed);
+	REQUIRE(utils::io::state_vector::write_state_vector(
+			psi_file.path, test::support::basis_state(2, 0)));
+	REQUIRE(utils::io::state_vector::write_state_vector(
+			phi_file.path, test::support::basis_state(2, 0)));
+	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
+	matrix(0, 0) = 1.0;
+	matrix(1, 1) = 0.2;
+	write_dense_matrix_h5(matrix_file.path, matrix);
+	write_default_inverse_poly_json(poly_file.path);
 
-	auto const* poly =
-			std::get_if<utils::reader::json::Polynomial>(&*parsed);
-	REQUIRE(poly != nullptr);
-	REQUIRE(poly->basis == utils::reader::json::Basis::Monomial);
-	CHECK(poly->minimum_order == 0);
+	auto auto_cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
+	                                psi_file.path, phi_file.path);
+	auto_cfg.matrix_path = matrix_file.path;
+	auto_cfg.scale_c = 2.0;
+	auto_cfg.has_scale_c = true;
+	auto_cfg.compute_modulus_pass = true;
+	auto_cfg.output_json_path = auto_json.path;
+	REQUIRE(qsvt::hadamard_driver::run(auto_cfg) == EXIT_SUCCESS);
 
-	auto const expected =
-			utils::reader::json::defaults::inverse_2507_15537_scaled_monomial_coefficients_vec();
-	REQUIRE(poly->coefficients.size() == expected.size());
-	auto const diffs =
-			test::support::range_abs_diffs(poly->coefficients, expected);
-	for (double const diff : diffs) {
-		CHECK_THAT(diff, Catch::Matchers::WithinAbs(0.0, 1e-15));
-	}
+	auto explicit_cfg = auto_cfg;
+	explicit_cfg.qsp_input_path = poly_file.path;
+	explicit_cfg.output_json_path = explicit_json.path;
+	REQUIRE(qsvt::hadamard_driver::run(explicit_cfg) == EXIT_SUCCESS);
+
+	CHECK(read_text(auto_json.path) == read_text(explicit_json.path));
 }
 
 TEST_CASE("hadamard driver rejects qsvt-inverse run without explicit scale-c",

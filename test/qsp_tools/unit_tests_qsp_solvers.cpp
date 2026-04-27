@@ -6,13 +6,16 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <algorithm>
+#include <array>
 #include <complex>
 #include <limits>
 #include <numbers>
 #include <random>
+#include <span>
 #include <vector>
 
 #include "formatter.hpp"
+#include "pennylane_inverse_catalog.hpp"
 #include "polynomial.hpp"
 #include "qsp_solver.hpp"
 #include "qsp_oracles.hpp"
@@ -78,6 +81,15 @@ auto monomial_poly(std::vector<double> const& coeffs)
 				Scalar{coeffs[idx], 0.0};
 	}
 	return poly;
+}
+
+template <typename Scalar>
+auto chebyshev_poly(std::span<double const> coeffs)
+		-> qsp_tools::polynomial::Chebyshev<Scalar> {
+	Eigen::Map<const Eigen::VectorXd> coeffs_real(
+			coeffs.data(), static_cast<Eigen::Index>(coeffs.size()));
+	return qsp_tools::polynomial::Chebyshev<Scalar>{
+			coeffs_real.template cast<Scalar>(), 0};
 }
 
 auto check_classic_case(qsp_tools::solvers::NLFTSolver<std::complex<double>> const& solver,
@@ -172,49 +184,42 @@ TEST_CASE("QSP-Known Example", "[unit][qsp_solver][known]") {
 		             Catch::Matchers::WithinAbs(0.0, 1e-12));
 	}
 
-	auto qsp_res = solver.find_phases(b);
-	REQUIRE(qsp_res.has_value());
-	auto& [theta, psi, lambda] = qsp_res.value();
-	spdlog::info("theta = {}", theta);
-	spdlog::info("psi = {}", psi);
-	spdlog::info("lambda = {}", lambda);
+	std::vector<double> psi;
+	std::vector<double> phi;
+	psi.reserve(reflection->gamma.size());
+	phi.reserve(reflection->gamma.size());
+	for (auto const& gamma_k : reflection->gamma) {
+		psi.push_back(std::atan(std::abs(gamma_k)));
+		phi.push_back(std::arg(gamma_k));
+	}
 
-	REQUIRE(theta.size() == 4);
-	REQUIRE(psi.size() == 4);
-	REQUIRE_THAT(theta[0], Catch::Matchers::WithinAbs(0.0, 1e-12));
-	REQUIRE_THAT(theta[1], Catch::Matchers::WithinAbs(0.0, 1e-12));
-	REQUIRE_THAT(theta[2], Catch::Matchers::WithinAbs(0.0, 1e-12));
-	REQUIRE_THAT(theta[3], Catch::Matchers::WithinAbs(std::numbers::pi / 4, 1e-12));
-	REQUIRE_THAT(psi[0], Catch::Matchers::WithinAbs(0.1017904364092951, 1e-12));
-	REQUIRE_THAT(psi[1], Catch::Matchers::WithinAbs(0.10396798662444892, 1e-12));
-	REQUIRE_THAT(psi[2], Catch::Matchers::WithinAbs(0.10396798662444891, 1e-12));
-	REQUIRE_THAT(psi[3], Catch::Matchers::WithinAbs(0.10179043640929507, 1e-12));
-	REQUIRE_THAT(lambda,
-	             Catch::Matchers::WithinAbs(-std::numbers::pi / 4, 1e-12));
+	auto controls = make_gqsp_control_sequence<double>(psi, phi);
+	auto solver_controls = solver.find_gqsp_control_gates(b);
+	REQUIRE(controls.has_value());
+	REQUIRE(solver_controls.has_value());
+	REQUIRE(controls->gates.size() == reflection->gamma.size());
+	REQUIRE(solver_controls->gates.size() == controls->gates.size());
 
-	auto qsp_res_alpha = solver.find_phases(b, -0.2);
-	REQUIRE(qsp_res_alpha.has_value());
-	auto& [theta_alpha, psi_alpha, lambda_alpha] = qsp_res_alpha.value();
-	REQUIRE(theta_alpha.size() == theta.size());
-	REQUIRE(psi_alpha.size() == psi.size());
-	REQUIRE_THAT(lambda_alpha, Catch::Matchers::WithinAbs(lambda - 0.1, 1e-12));
-	REQUIRE_THAT(theta_alpha.back(),
-	             Catch::Matchers::WithinAbs(theta.back() - 0.1, 1e-12));
-
-	auto mw = export_mw_gqsp(qsp_res.value());
-	REQUIRE(mw);
-	REQUIRE(mw->theta.size() == theta.size());
-	REQUIRE(mw->psi.size() == psi.size());
-	REQUIRE_THAT(mw->theta[0], Catch::Matchers::WithinAbs(psi[0], 1e-12));
-	REQUIRE_THAT(mw->theta[1], Catch::Matchers::WithinAbs(psi[1], 1e-12));
-	REQUIRE_THAT(mw->theta[2], Catch::Matchers::WithinAbs(psi[2], 1e-12));
-	REQUIRE_THAT(mw->theta[3], Catch::Matchers::WithinAbs(psi[3], 1e-12));
-	REQUIRE_THAT(mw->psi[0], Catch::Matchers::WithinAbs(-5.0 * std::numbers::pi, 1e-12));
-	REQUIRE_THAT(mw->psi[1], Catch::Matchers::WithinAbs(-std::numbers::pi, 1e-12));
-	REQUIRE_THAT(mw->psi[2], Catch::Matchers::WithinAbs(-std::numbers::pi, 1e-12));
-	REQUIRE_THAT(mw->psi[3], Catch::Matchers::WithinAbs(-std::numbers::pi, 1e-12));
-	REQUIRE_THAT(mw->lambda,
-	             Catch::Matchers::WithinAbs(-4.0 * std::numbers::pi, 1e-12));
+	Eigen::Matrix2cd const k_matrix =
+			(Eigen::Matrix2cd{} << std::complex<double>{0.0, 0.0},
+			 std::complex<double>{-1.0, 0.0}, std::complex<double>{1.0, 0.0},
+			 std::complex<double>{0.0, 0.0})
+					.finished();
+	for (std::size_t idx = 0; idx < controls->gates.size(); ++idx) {
+		auto const& gate = controls->gates[idx];
+		CHECK((gate.adjoint() * gate).isApprox(Eigen::Matrix2cd::Identity(), 1e-12));
+		CHECK(gate.isApprox(solver_controls->gates[idx], 1e-12));
+		if (idx + 1U == controls->gates.size()) {
+			std::complex<double> const phase =
+					std::exp(std::complex<double>{0.0, phi[idx]});
+			Eigen::Matrix2cd const raw_gate =
+					(Eigen::Matrix2cd{} << std::cos(psi[idx]),
+					 phase * std::sin(psi[idx]),
+					 -std::conj(phase) * std::sin(psi[idx]), std::cos(psi[idx]))
+							.finished();
+			CHECK(gate.isApprox(raw_gate * k_matrix, 1e-12));
+		}
+	}
 
 	polynomial::Laurent<double> p{{0.3, 0.2, 0.1, 0.0, 0.1, 0.2, 0.3}, -3};
 	spdlog::info("p(x) = {}", p);
@@ -236,10 +241,13 @@ TEST_CASE("NLFT solver normalizes Laurent inputs with negative support",
 	Eigen::VectorX<Scalar> coeffs(2);
 	coeffs << Scalar{0.0, 0.0}, Scalar{0.95, 0.0};
 	polynomial::Laurent<Scalar> non_analytic{coeffs, -1};
-	auto res = solver.find_phases(non_analytic);
-	REQUIRE(res.has_value());
-	REQUIRE(res->theta.size() == res->psi.size());
-	REQUIRE_FALSE(res->theta.empty());
+	auto reflection = solver.solve_reflection(non_analytic);
+	auto controls = solver.find_gqsp_control_gates(non_analytic);
+	REQUIRE(reflection.has_value());
+	REQUIRE(controls.has_value());
+	REQUIRE(reflection->b.offset() == 0);
+	REQUIRE_FALSE(controls->gates.empty());
+	REQUIRE(reflection->gamma.size() == controls->gates.size());
 }
 
 TEST_CASE("NLFT solver WLOG support shift matches analytic representation",
@@ -252,24 +260,15 @@ TEST_CASE("NLFT solver WLOG support shift matches analytic representation",
 	polynomial::Monomial<Scalar> monomial_equiv{
 			{Scalar{0.3, 0.0}, Scalar{0.4, 0.0}}, 0};
 
-	auto shifted_res = solver.find_phases(laurent_shifted);
-	auto monomial_res = solver.find_phases(monomial_equiv);
+	auto shifted_res = solver.find_gqsp_control_gates(laurent_shifted);
+	auto monomial_res = solver.find_gqsp_control_gates(monomial_equiv);
 	REQUIRE(shifted_res.has_value());
 	REQUIRE(monomial_res.has_value());
 
-	REQUIRE(shifted_res->theta.size() == monomial_res->theta.size());
-	REQUIRE(shifted_res->psi.size() == monomial_res->psi.size());
-
-	for (std::size_t i = 0; i < shifted_res->theta.size(); ++i) {
-		CHECK_THAT(shifted_res->theta[i],
-		           Catch::Matchers::WithinAbs(monomial_res->theta[i], 1e-12));
+	REQUIRE(shifted_res->gates.size() == monomial_res->gates.size());
+	for (std::size_t i = 0; i < shifted_res->gates.size(); ++i) {
+		CHECK(shifted_res->gates[i].isApprox(monomial_res->gates[i], 1e-12));
 	}
-	for (std::size_t i = 0; i < shifted_res->psi.size(); ++i) {
-		CHECK_THAT(shifted_res->psi[i],
-		           Catch::Matchers::WithinAbs(monomial_res->psi[i], 1e-12));
-	}
-	CHECK_THAT(shifted_res->lambda,
-	           Catch::Matchers::WithinAbs(monomial_res->lambda, 1e-12));
 }
 
 TEST_CASE("NLFT solver rejects polynomials with unit-disc sup norm >= 1",
@@ -279,7 +278,7 @@ TEST_CASE("NLFT solver rejects polynomials with unit-disc sup norm >= 1",
 
 	polynomial::Laurent<Scalar> non_contractive{
 			{Scalar{-0.5, 0.0}, Scalar{0.0, 0.0}, Scalar{1.0, 0.0}}, 0};
-	auto res = solver.find_phases(non_contractive);
+	auto res = solver.find_gqsp_control_gates(non_contractive);
 	REQUIRE_FALSE(res.has_value());
 	REQUIRE(res.error() == QSPError::InvalidPolynomialNonContractive);
 }
@@ -350,6 +349,39 @@ TEST_CASE("Standard-polynomial GQSP export produces explicit generalized control
 			CHECK((gate.adjoint() * gate)
 			              .isApprox(Eigen::Matrix2cd::Identity(), 1e-12));
 		}
+	}
+}
+
+TEST_CASE("NLFT solver synthesizes representative Pennylane inverse families",
+          "[unit][qsp_solver][inverse-catalog][nlft]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	std::array<std::pair<int, double>, 3> const representatives{
+			std::pair{5, 0.01},
+			std::pair{50, 0.01},
+			std::pair{500, 0.1},
+	};
+
+	for (auto const& [kappa, epsilon] : representatives) {
+		auto const* family =
+				utils::reader::inverse::PennylaneInverseCatalog::find(kappa, epsilon);
+		REQUIRE(family != nullptr);
+
+		auto const poly =
+				chebyshev_poly<Scalar>(family->chebyshev_coefficients);
+		auto classic = solver.find_qsp_angles(poly);
+		auto generalized = solver.find_gqsp_control_gates(poly);
+		REQUIRE(classic.has_value());
+		REQUIRE(generalized.has_value());
+		REQUIRE_FALSE(classic->angles.empty());
+		REQUIRE_FALSE(generalized->gates.empty());
+		REQUIRE(generalized->gates.size() == classic->angles.size());
+
+		INFO("family=" << family->id);
+		INFO("degree=" << family->degree);
+		INFO("kappa=" << family->kappa);
+		INFO("epsilon=" << family->epsilon);
 	}
 }
 

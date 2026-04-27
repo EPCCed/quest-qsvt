@@ -25,6 +25,23 @@ find_package(
 
 include(Catch)
 
+find_package(
+	Python3
+	COMPONENTS Interpreter
+	REQUIRED
+)
+find_program(UV_EXECUTABLE NAMES uv)
+if(UV_EXECUTABLE)
+	set(UV_CACHE_DIR "${CMAKE_BINARY_DIR}/.cache/uv")
+	set(UV_PROJECT_RUN_COMMAND
+		${CMAKE_COMMAND} -E env UV_CACHE_DIR=${UV_CACHE_DIR}
+		${UV_EXECUTABLE} run
+	)
+	set(PYTHON_TOOL_RUN_COMMAND ${UV_PROJECT_RUN_COMMAND} python)
+else()
+	set(PYTHON_TOOL_RUN_COMMAND ${Python3_EXECUTABLE})
+endif()
+
 # Provide a simple smoke test to make sure that the CLI works and can display a --help message add_test(NAME
 # cli.has_help COMMAND intro --help)
 
@@ -50,29 +67,63 @@ target_sources(
 add_subdirectory(utils)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
-add_subdirectory(driver)
 option(quest_qsvt_ENABLE_IO_TESTS "Enable the file reading unit tests" OFF)
+
+set(TEST_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+set(CLI_FIXTURE_DIR "${TEST_FIXTURE_DIR}/cli")
+set(COMMITTED_CLI_FIXTURE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/cli")
+if(EXISTS "${COMMITTED_CLI_FIXTURE_DIR}/half_x.json"
+		AND EXISTS "${COMMITTED_CLI_FIXTURE_DIR}/basis_2_0.h5"
+		AND EXISTS "${COMMITTED_CLI_FIXTURE_DIR}/identity_2.h5")
+	set(QSVT_DRIVER_CLI_FIXTURE_DIR "${COMMITTED_CLI_FIXTURE_DIR}")
+	add_custom_target(cli_fixtures)
+else()
+	set(CLI_FIXTURE_OUTPUTS
+		"${CLI_FIXTURE_DIR}/half_x.json"
+		"${CLI_FIXTURE_DIR}/basis_2_0.h5"
+		"${CLI_FIXTURE_DIR}/identity_2.h5"
+	)
+	add_custom_command(
+		OUTPUT ${CLI_FIXTURE_OUTPUTS}
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${CLI_FIXTURE_DIR}"
+		COMMAND ${PYTHON_TOOL_RUN_COMMAND}
+			"${CMAKE_CURRENT_SOURCE_DIR}/data/gen_cli_fixtures.py" "${CLI_FIXTURE_DIR}"
+		DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_cli_fixtures.py"
+		COMMENT "Generating CLI test fixtures"
+		VERBATIM
+	)
+	add_custom_target(cli_fixtures ALL DEPENDS ${CLI_FIXTURE_OUTPUTS})
+	set(QSVT_DRIVER_CLI_FIXTURE_DIR "${CLI_FIXTURE_DIR}")
+endif()
+set(QSVT_DRIVER_CLI_FIXTURE_DIR "${QSVT_DRIVER_CLI_FIXTURE_DIR}" CACHE INTERNAL
+	"Directory containing CLI driver fixtures")
+
+add_custom_target(test_fixtures DEPENDS cli_fixtures)
+add_subdirectory(driver)
+
+add_test(
+	NAME install_tree.includes_pennylane_inverse_dataset
+	COMMAND
+		${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/data/check_installed_data.py
+		--build-dir ${CMAKE_BINARY_DIR}
+		--prefix ${CMAKE_CURRENT_BINARY_DIR}/install-check
+)
 
 if(quest_qsvt_ENABLE_IO_TESTS)
 	# Python3 for fixture generation
 	set(ENV{VIRTUAL_ENV} "${CMAKE_SOURCE_DIR}/.venv")
 	# change the context of the search
 	set(Python3_FIND_VIRTUALENV FIRST)
-	find_package(
-		Python3
-		COMPONENTS Interpreter
-		REQUIRED
-	)
 
 	# Where compiled tests will look for fixtures
-	set(TEST_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
-
 	# ---- H5 fixtures (single stamp output)
 	set(H5_STAMP "${TEST_FIXTURE_DIR}/h5.stamp")
 	add_custom_command(
 		OUTPUT "${H5_STAMP}"
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${TEST_FIXTURE_DIR}"
-		COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_h5_fixtures.py" "${TEST_FIXTURE_DIR}"
+		COMMAND ${PYTHON_TOOL_RUN_COMMAND}
+			"${CMAKE_CURRENT_SOURCE_DIR}/data/gen_h5_fixtures.py" "${TEST_FIXTURE_DIR}"
 		COMMAND ${CMAKE_COMMAND} -E touch "${H5_STAMP}"
 		DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_h5_fixtures.py"
 		COMMENT "Generating HDF5 test fixtures"
@@ -81,7 +132,7 @@ if(quest_qsvt_ENABLE_IO_TESTS)
 	add_custom_target(h5_fixtures ALL DEPENDS "${H5_STAMP}")
 
 	# Meta target both tests depend on
-	add_custom_target(test_fixtures DEPENDS h5_fixtures)
+	add_dependencies(test_fixtures h5_fixtures)
 
 	add_subdirectory(io)
 endif()
@@ -127,32 +178,58 @@ target_link_libraries(
 					json_reader
 )
 
-find_program(UV_EXECUTABLE NAMES uv)
 if(UV_EXECUTABLE)
-	set(QSP_ORACLE_CACHE_DIR "${CMAKE_BINARY_DIR}/.cache/uv")
-	set(QSP_ORACLE_PACKAGES
-	    --with pyqsp
-	    --with git+https://github.com/LorenzoLaneve/nlft-qsp)
-
 	add_custom_target(
 		qsp_oracle_validate
 		COMMAND
-			${CMAKE_COMMAND} -E env UV_CACHE_DIR=${QSP_ORACLE_CACHE_DIR}
-			${UV_EXECUTABLE} run ${QSP_ORACLE_PACKAGES} python
+			${UV_PROJECT_RUN_COMMAND}
+			--extra qsp-oracles python
 			${CMAKE_CURRENT_SOURCE_DIR}/data/check_qsp_oracles.py
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-		COMMENT "Validating committed QSP oracle fixtures with uv-managed pyqsp and nlft-qsp"
+		COMMENT "Validating committed QSP oracle fixtures with project-managed uv dependencies"
 		VERBATIM
 	)
 
 	add_custom_target(
 		qsp_oracle_regen
 		COMMAND
-			${CMAKE_COMMAND} -E env UV_CACHE_DIR=${QSP_ORACLE_CACHE_DIR}
-			${UV_EXECUTABLE} run ${QSP_ORACLE_PACKAGES} python
+			${UV_PROJECT_RUN_COMMAND}
+			--extra qsp-oracles python
 			${CMAKE_CURRENT_SOURCE_DIR}/data/gen_qsp_oracles.py
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-		COMMENT "Regenerating committed QSP oracle fixtures with uv-managed pyqsp and nlft-qsp"
+		COMMENT "Regenerating committed QSP oracle fixtures with project-managed uv dependencies"
+		VERBATIM
+	)
+endif()
+
+find_program(H5LS_EXECUTABLE NAMES h5ls)
+find_program(H5DUMP_EXECUTABLE NAMES h5dump)
+if(H5LS_EXECUTABLE AND H5DUMP_EXECUTABLE)
+	if(NOT Python3_Interpreter_FOUND)
+		find_package(
+			Python3
+			COMPONENTS Interpreter
+			REQUIRED
+		)
+	endif()
+
+	add_custom_target(
+		pennylane_inverse_catalog_validate
+		COMMAND
+			${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/data/check_pennylane_inverse_catalog.py
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+		COMMENT "Validating committed Pennylane inverse catalog against inverse.h5 via h5ls/h5dump"
+		VERBATIM
+	)
+
+	add_custom_target(
+		pennylane_inverse_catalog_regen
+		COMMAND
+			${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/data/gen_pennylane_inverse_catalog.py
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+		COMMENT "Regenerating committed Pennylane inverse catalog from inverse.h5 via h5ls/h5dump"
 		VERBATIM
 	)
 endif()

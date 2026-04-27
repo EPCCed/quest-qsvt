@@ -1,18 +1,20 @@
 #include "hadamard_driver.hpp"
 
 #include "standard_qsvt.hpp"
-#include "default_qsp_polynomials.hpp"
 #include "hadamard.hpp"
 #include "cli_driver.hpp"
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
+#include "pennylane_inverse_catalog.hpp"
 #include "state_vector_io.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cmath>
 #include <complex>
 #include <expected>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,6 +43,8 @@ struct JsonReport {
 namespace {
 
 using json_poly = utils::reader::json::Polynomial;
+using inverse_catalog = utils::reader::inverse::PennylaneInverseCatalog;
+using inverse_selection = inverse_catalog::Selection;
 namespace driver_common = qsvt::cli_driver;
 
 struct ControlPayload {
@@ -49,17 +53,20 @@ struct ControlPayload {
 
 auto gqsp_payload_to_controls(utils::reader::json::GQSPPhaseAngles const& input)
 		-> std::expected<ControlPayload, std::string> {
-	bool const using_legacy_phi = input.theta.empty();
-	auto const& theta_x = using_legacy_phi ? input.phi : input.theta;
-	auto const& psi_z = input.psi;
-	if (theta_x.size() != psi_z.size() || theta_x.empty()) {
+	if (input.phi.size() != input.psi.size() || input.phi.empty()) {
 		return std::unexpected(
-				"gqsp theta/phi and psi arrays must be equal and non-empty");
+				"gqsp phi and psi arrays must be equal and non-empty");
+	}
+
+	auto controls = driver_common::qsp_solvers::make_gqsp_control_sequence<double>(
+			input.psi, input.phi);
+	if (!controls) {
+		return std::unexpected(
+				"failed to build generalized control sequence from phi/psi arrays");
 	}
 
 	return ControlPayload{
-			.control_gates =
-					driver_common::make_gqsvt_control_gates(theta_x, psi_z, input.lambda),
+			.control_gates = std::move(controls->gates),
 	};
 }
 
@@ -78,22 +85,80 @@ auto to_library_postselection(PostselectionMode mode)
 	return qsvt_tools::GQSVTPostselection::None;
 }
 
-auto solve_polynomial_payload(json_poly const& poly,
-                              bool allow_precomputed_fallback)
-		-> std::expected<ControlPayload, std::string> {
-	bool const is_default_inverse =
-			utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(poly);
-	auto poly_variant = [&]() -> std::expected<driver_common::PolyVariant, std::string> {
-		if (is_default_inverse) {
-			return driver_common::PolyVariant{
-					driver_common::make_default_inverse_chebyshev_polynomial()};
+auto format_epsilon_bucket(double epsilon) -> std::string {
+	return fmt::format("{:.3g}", epsilon);
+}
+
+auto format_inverse_relaxation_path(inverse_selection const& selection)
+		-> std::string {
+	std::string text;
+	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+		if (idx != 0U) {
+			text += " -> ";
 		}
-		return driver_common::make_polynomial_variant(poly);
-	}();
-	if (!poly_variant) {
-		return std::unexpected(poly_variant.error());
+		text += format_epsilon_bucket(selection.families[idx].get().epsilon);
+	}
+	return text;
+}
+
+void log_inverse_selection(inverse_selection const& selection) {
+	auto const& family = selection.families.front().get();
+	spdlog::info(
+			"Using Pennylane inverse family '{}' (kappa={}, epsilon={}, degree={}, reciprocal_scale={:.12g})",
+			family.id, family.kappa, format_epsilon_bucket(family.epsilon),
+			family.degree, family.reciprocal_scale);
+	if (selection.families.size() > 1U) {
+		spdlog::info("If NLFT synthesis fails, relaxing within kappa={} through epsilon buckets {}",
+		             selection.kappa_bucket,
+		             format_inverse_relaxation_path(selection));
+	}
+}
+
+auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
+		-> std::expected<double, std::string> {
+	if (matrix.rows() <= 0 || matrix.cols() <= 0) {
+		return std::unexpected("qsvt-inverse requires a non-empty matrix");
+	}
+	if (matrix.rows() != matrix.cols()) {
+		return std::unexpected(fmt::format(
+				"qsvt-inverse requires a square full-rank matrix, got shape {}x{}",
+				matrix.rows(), matrix.cols()));
 	}
 
+	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
+			matrix, Eigen::ComputeThinU | Eigen::ComputeThinV);
+	Eigen::VectorXd const singular_values = svd.singularValues();
+	if (singular_values.size() == 0) {
+		return std::unexpected(
+				"qsvt-inverse could not compute matrix singular values");
+	}
+
+	double const sigma_max = singular_values(0);
+	double const sigma_min = singular_values(singular_values.size() - 1);
+	double const rank_tol = std::max<double>(
+			sigma_max * std::numeric_limits<double>::epsilon() *
+					static_cast<double>(std::max(matrix.rows(), matrix.cols())) * 64.0,
+			1e-12);
+	Eigen::Index const rank =
+			static_cast<Eigen::Index>(std::count_if(
+					singular_values.begin(), singular_values.end(),
+					[rank_tol](double sigma) { return sigma > rank_tol; }));
+	Eigen::Index const full_rank = std::min(matrix.rows(), matrix.cols());
+	if (!std::isfinite(sigma_max) || sigma_max <= rank_tol) {
+		return std::unexpected(
+				"qsvt-inverse requires a numerically non-singular full-rank matrix");
+	}
+	if (rank != full_rank || !std::isfinite(sigma_min) || sigma_min <= rank_tol) {
+		return std::unexpected(fmt::format(
+				"qsvt-inverse requires a full-rank matrix, but estimated rank is {} < {} (sigma_max = {:.6e}, sigma_min = {:.6e}, tol = {:.6e})",
+				rank, full_rank, sigma_max, sigma_min, rank_tol));
+	}
+
+	return sigma_max / sigma_min;
+}
+
+auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
+		-> std::expected<ControlPayload, std::string> {
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	std::expected<driver_common::qsp_solvers::GQSPControlSequence<double>,
 	              driver_common::qsp_solvers::QSPError>
@@ -103,12 +168,12 @@ auto solve_polynomial_payload(json_poly const& poly,
 			[&solver](auto const& poly_val) {
 				return solver.find_gqsp_control_gates(poly_val);
 			},
-			*poly_variant);
+			poly_variant);
 	if (!controls_expected) {
 		auto const err = controls_expected.error();
 		if (err == driver_common::qsp_solvers::QSPError::
 				          InvalidPolynomialNonContractive) {
-			if (auto diag = driver_common::estimate_unit_circle_sup_norm(*poly_variant);
+			if (auto diag = driver_common::estimate_unit_circle_sup_norm(poly_variant);
 			    diag) {
 				spdlog::error(
 						"Estimated unit-circle sup norm ||B||_inf = {:.12g} "
@@ -119,25 +184,9 @@ auto solve_polynomial_payload(json_poly const& poly,
 					"The NLFT solver requires strict contractivity (||B||_inf < 1). "
 					"Rescale coefficients or provide explicit phases.");
 		}
-
-		if (driver_common::should_use_precomputed_default_fallback(
-				    is_default_inverse, allow_precomputed_fallback)) {
-			spdlog::warn(
-					"Using precomputed GQSP phase fallback for default polynomial "
-					"(kappa=2, degree=15) because phase solving failed.");
-			return gqsp_payload_to_controls(
-					utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp());
-		}
-
-		std::string msg = fmt::format(
+		return std::unexpected(fmt::format(
 				"QSP phase solver failed: {}",
-				driver_common::qsp_error_to_string(err));
-		if (is_default_inverse && !allow_precomputed_fallback) {
-			msg +=
-					" (tip: pass --allow-precomputed-fallback to allow built-in "
-					"precomputed phases for the default polynomial)";
-		}
-		return std::unexpected(std::move(msg));
+				driver_common::qsp_error_to_string(err)));
 	}
 	auto const& controls = *controls_expected;
 	if (controls.gates.empty()) {
@@ -148,15 +197,54 @@ auto solve_polynomial_payload(json_poly const& poly,
 	};
 }
 
-auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload,
-                       bool allow_precomputed_fallback)
+auto solve_polynomial_payload(json_poly const& poly)
+		-> std::expected<ControlPayload, std::string> {
+	auto poly_variant = driver_common::make_polynomial_variant(poly, true);
+	if (!poly_variant) {
+		return std::unexpected(poly_variant.error());
+	}
+	return solve_polynomial_controls(*poly_variant);
+}
+
+auto solve_catalog_inverse_selection(inverse_selection const& selection)
+		-> std::expected<ControlPayload, std::string> {
+	std::string last_error = "no inverse family candidates were provided";
+	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+		auto const& family = selection.families[idx].get();
+		auto controls = solve_polynomial_controls(driver_common::PolyVariant{
+				driver_common::make_inverse_chebyshev_polynomial(family)});
+		if (controls) {
+			if (idx != 0U) {
+				spdlog::warn(
+						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after NLFT synthesis failure",
+						format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
+			}
+			return controls;
+		}
+		last_error = controls.error();
+		if (idx + 1U < selection.families.size()) {
+			auto const& next_family = selection.families[idx + 1U].get();
+			spdlog::warn(
+					"NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
+					family.id, format_epsilon_bucket(family.epsilon), last_error,
+					format_epsilon_bucket(next_family.epsilon));
+		}
+	}
+
+	return std::unexpected(fmt::format(
+			"Generalized phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
+			selection.kappa_bucket, format_inverse_relaxation_path(selection),
+			last_error));
+}
+
+auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)
 		-> std::expected<ControlPayload, std::string> {
 	using qsp_phase = utils::reader::json::QSPPhaseAngles;
 	using gqsp_phase = utils::reader::json::GQSPPhaseAngles;
 	using poly = utils::reader::json::Polynomial;
 
 	return std::visit(
-			[allow_precomputed_fallback](auto const& input)
+			[](auto const& input)
 					-> std::expected<ControlPayload, std::string> {
 				using T = std::decay_t<decltype(input)>;
 				if constexpr (std::is_same_v<T, qsp_phase>) {
@@ -164,44 +252,32 @@ auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload,
 							"classic QSP angle JSON is not accepted by the hadamard generalized-QSVT path; supply GQSP angles or a polynomial");
 				}
 				if constexpr (std::is_same_v<T, gqsp_phase>) {
-					bool const using_legacy_phi = input.theta.empty();
-					auto const& theta_x = using_legacy_phi ? input.phi : input.theta;
-					auto const& psi_z = input.psi;
-					if (theta_x.size() != psi_z.size() || theta_x.empty()) {
+					if (input.phi.size() != input.psi.size() || input.phi.empty()) {
 						return std::unexpected(
-								"gqsp theta/phi and psi arrays must be equal and non-empty");
+								"gqsp phi and psi arrays must be equal and non-empty");
 					}
 
 					return gqsp_payload_to_controls(input);
 				}
 				if constexpr (std::is_same_v<T, poly>) {
-					return solve_polynomial_payload(input, allow_precomputed_fallback);
+					return solve_polynomial_payload(input);
 				}
 				return std::unexpected("unsupported qsp payload type");
 			},
 			payload);
 }
 
-auto parse_qsp_payload(std::filesystem::path const& path,
-                       bool allow_precomputed_fallback)
+auto parse_qsp_payload(std::filesystem::path const& path)
 		-> std::expected<ControlPayload, std::string> {
 	return utils::reader::json::read_json_input(path)
 	        .transform(
 	                [&](auto const& payload) {
-		                return parse_qsp_payload(payload, allow_precomputed_fallback);
+		                return parse_qsp_payload(payload);
 	                })
 	        .transform_error([&](auto const& error) {
-		        return fmt::format("failed to parse '{}': {}", path.string(),
-		                           glz::format_error(error));
+		        return fmt::format("failed to parse '{}': {}", path.string(), error);
 	        })
 	        .and_then([](auto&& parsed) { return std::move(parsed); });
-}
-
-auto parse_default_qsp_payload(bool allow_precomputed_fallback)
-		-> std::expected<ControlPayload, std::string> {
-	auto const poly =
-			utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15();
-	return solve_polynomial_payload(poly, allow_precomputed_fallback);
 }
 
 void print_summary(qsvt_tools::hadamard::OverlapResult const& result) {
@@ -358,29 +434,31 @@ auto run(CliConfig const& config) -> int {
 			spdlog::error("--scale-c is required for mode 'qsvt-inverse'");
 			return EXIT_FAILURE;
 		}
-		auto parsed = config.qsp_input_path
-				              .transform([&](auto const& path) {
-					              return parse_qsp_payload(
-							              path, config.allow_precomputed_fallback);
-				              })
-				              .or_else([&]() {
-					              return std::optional{
-							              parse_default_qsp_payload(
-									              config.allow_precomputed_fallback)};
-				              })
-				              .value_or(std::unexpected(
-						              "internal error: failed to resolve qsp payload source"));
+		auto parsed =
+				config.qsp_input_path
+						? parse_qsp_payload(*config.qsp_input_path)
+						: [&]() -> std::expected<ControlPayload, std::string> {
+								auto condition_number =
+										analyze_inverse_condition_number(*inputs.matrix);
+								if (!condition_number) {
+									return std::unexpected(condition_number.error());
+								}
+								auto selection =
+										driver_common::select_inverse_catalog_for_condition_number(
+												*condition_number, config.inverse_max_error);
+								if (!selection) {
+									return std::unexpected(selection.error());
+								}
+								log_inverse_selection(*selection);
+								return solve_catalog_inverse_selection(*selection);
+						  }();
 		if (!parsed) {
 			spdlog::error("{}", parsed.error());
 			return EXIT_FAILURE;
 		}
-		if (!config.qsp_input_path) {
-			spdlog::info(
-					"Using built-in default polynomial '{}' (kappa={}, degree={}, scale={})",
-					utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_id,
-					utils::reader::json::defaults::inverse_2507_15537_kappa,
-					utils::reader::json::defaults::inverse_2507_15537_degree,
-					utils::reader::json::defaults::inverse_2507_15537_safety_scale);
+		if (config.qsp_input_path && config.has_inverse_max_error) {
+			spdlog::warn(
+					"Ignoring --inverse-max-error because an explicit --qsp payload was provided");
 		}
 		inputs.gqsvt_controls = parsed->control_gates;
 		inputs.postselection =

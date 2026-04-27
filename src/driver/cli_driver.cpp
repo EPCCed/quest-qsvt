@@ -1,5 +1,4 @@
 #include "cli_driver.hpp"
-#include "default_qsp_polynomials.hpp"
 
 #include <cmath>
 #include <complex>
@@ -151,12 +150,44 @@ auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,
 			fmt::format("Unsupported polynomial basis {}", basis_name(poly.basis)));
 }
 
-auto make_default_inverse_chebyshev_polynomial() -> PolyChebyshev {
-	auto const coeffs_vec =
-			utils::reader::json::defaults::inverse_2507_15537_scaled_chebyshev_coefficients();
+auto make_chebyshev_polynomial(std::span<double const> coefficients)
+		-> PolyChebyshev {
 	Eigen::Map<const Eigen::VectorXd> real_coeffs(
-			coeffs_vec.data(), static_cast<Eigen::Index>(coeffs_vec.size()));
+			coefficients.data(), static_cast<Eigen::Index>(coefficients.size()));
 	return PolyChebyshev{real_coeffs.cast<ComplexScalar>(), 0};
+}
+
+auto make_inverse_chebyshev_polynomial(
+		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
+		-> PolyChebyshev {
+	return make_chebyshev_polynomial(family.chebyshev_coefficients);
+}
+
+auto make_inverse_polynomial_payload(
+		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
+		-> utils::reader::json::Polynomial {
+	return utils::reader::json::Polynomial{
+			.coefficients =
+					std::vector<double>(family.chebyshev_coefficients.begin(),
+					                   family.chebyshev_coefficients.end()),
+			.basis = utils::reader::json::Basis::Chebyshev,
+			.parameters = {},
+			.minimum_order = 0,
+	};
+}
+
+auto select_inverse_catalog_for_condition_number(
+		double condition_number,
+		double max_error)
+		-> std::expected<utils::reader::inverse::PennylaneInverseCatalog::Selection,
+		                 std::string> {
+	auto selection =
+			utils::reader::inverse::PennylaneInverseCatalog::
+					select_for_condition_number(condition_number, max_error);
+	if (!selection) {
+		return std::unexpected(selection.error());
+	}
+	return *selection;
 }
 
 auto make_analytic_target_polynomial(PolyVariant const& poly)
@@ -234,25 +265,6 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 			return "unknown error";
 	}
 	return "unknown error";
-}
-
-auto make_gqsvt_control_gates(std::span<const double> theta_x,
-                              std::span<const double> psi_z,
-                              double lambda) -> std::vector<Eigen::Matrix2cd> {
-	std::vector<Eigen::Matrix2cd> controls;
-	controls.reserve(theta_x.size());
-	for (std::size_t i = 0; i < theta_x.size(); ++i) {
-		double const gate_lambda = (i == 0U) ? lambda : 0.0;
-		std::complex<double> const imag{0.0, 1.0};
-		double const c = std::cos(theta_x[i]);
-		double const s = std::sin(theta_x[i]);
-		controls.push_back(
-				(Eigen::Matrix2cd{} << std::exp(imag * (psi_z[i] + gate_lambda)) * c,
-				 std::exp(imag * psi_z[i]) * s,
-				 std::exp(imag * gate_lambda) * s, -c)
-						.finished());
-	}
-	return controls;
 }
 
 auto matrix_to_dense(utils::reader::MatrixFormat const& variant)

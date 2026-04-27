@@ -59,20 +59,6 @@ auto projector_phase_unitary(Eigen::MatrixXcd const& projector, double phase)
 			.eval();
 }
 
-auto gqsvt_control_gates_from_angles(
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda) -> std::vector<Eigen::Matrix2cd> {
-	std::vector<Eigen::Matrix2cd> controls;
-	controls.reserve(angles.size());
-	for (std::size_t idx = 0; idx < angles.size(); ++idx) {
-		double const gate_lambda = (idx == 0U) ? lambda : 0.0;
-		controls.push_back(gates::qubit_r_gate_matrix(angles[idx].first,
-		                                              angles[idx].second,
-		                                              gate_lambda));
-	}
-	return controls;
-}
-
 auto contiguous_qubit_range(int start, int count) -> std::vector<int> {
 	std::vector<int> qubits(static_cast<std::size_t>(count));
 	for (int i = 0; i < count; ++i) {
@@ -645,20 +631,6 @@ void Circuit::add_unitary(std::vector<int> const& target_qubits,
                           bool conjugate_transpose) {
 	add_state_controlled_unitary({}, {}, target_qubits, unitary,
 	                             conjugate_transpose);
-}
-
-std::optional<Circuit> Circuit::build_gqsvt_circuit(
-		int gqsp_ancilla,
-		int herm_ancilla,
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda) {
-	if (angles.empty()) {
-		spdlog::error("No angles provided for GQSVT circuit");
-		return std::nullopt;
-	}
-	return build_gqsvt_circuit(gqsp_ancilla, herm_ancilla, original_encoding,
-	                           gqsvt_control_gates_from_angles(angles, lambda));
 }
 
 std::optional<Circuit> Circuit::build_gqsvt_circuit(
@@ -1325,14 +1297,9 @@ auto resolve_strategy(
 		double hermiticity_tolerance) -> std::optional<qsvt_tools::GQSVTStrategy> {
 	switch (requested_strategy) {
 		case qsvt_tools::GQSVTStrategy::Auto:
-			(void)encoding;
-			(void)hermiticity_tolerance;
-			// The low-level explicit-angle / explicit-control API does not carry
-			// enough provenance to know whether the payload was synthesized for the
-			// direct Hermitian route or for the historical Hermitianisation-based
-			// generalized pipeline. Preserve compatibility here and let higher-level
-			// polynomial routing opt into DirectHermitian explicitly.
-			return qsvt_tools::GQSVTStrategy::Hermitianized;
+			return is_projected_hermitian(encoding, hermiticity_tolerance)
+					       ? std::optional{qsvt_tools::GQSVTStrategy::DirectHermitian}
+					       : std::optional{qsvt_tools::GQSVTStrategy::Hermitianized};
 		case qsvt_tools::GQSVTStrategy::DirectHermitian:
 			if (!is_projected_hermitian(encoding, hermiticity_tolerance)) {
 				spdlog::error(
@@ -1348,23 +1315,6 @@ auto resolve_strategy(
 }
 
 }  // namespace
-
-std::optional<Circuit> create_gqsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda,
-		qsvt_tools::GQSVTPostselection requested_postselection,
-		qsvt_tools::GQSVTStrategy strategy,
-		double hermiticity_tolerance,
-		std::function<
-				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-						Eigen::MatrixXcd const&)> block_encoding_factory) {
-	return create_gqsvt_circuit(matrix,
-	                            gqsvt_control_gates_from_angles(angles, lambda),
-	                            requested_postselection, strategy,
-	                            hermiticity_tolerance,
-	                            std::move(block_encoding_factory));
-}
 
 std::optional<Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,

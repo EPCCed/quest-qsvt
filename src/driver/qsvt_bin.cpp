@@ -33,9 +33,10 @@ struct SolveArgs {
 	std::filesystem::path solution_output;
 	std::string method_name = "generalized";
 	std::string generalized_strategy_name = "auto";
-	bool allow_precomputed_fallback = false;
+	std::string inverse_max_error_name = "0.01";
 	double transform_scale = 1.0;
 	bool has_transform_scale = false;
+	bool has_inverse_max_error = false;
 };
 
 struct EmbeddedArgs {
@@ -49,7 +50,6 @@ struct EmbeddedArgs {
 	std::string postselection_name = "auto";
 	std::string method_name = "generalized";
 	std::string generalized_strategy_name = "auto";
-	bool allow_precomputed_fallback = false;
 };
 
 using ConfigResult = std::expected<qsvt::driver::CliConfig, std::string>;
@@ -58,6 +58,7 @@ using MethodResult = std::expected<QSVTMethod, std::string>;
 using PostselectionResult = std::expected<PostselectionMode, std::string>;
 using StrategyResult =
 		std::expected<qsvt_tools::GQSVTStrategy, std::string>;
+using InverseErrorResult = std::expected<double, std::string>;
 
 [[nodiscard]] auto maybe_path(std::filesystem::path const& path)
 		-> std::optional<std::filesystem::path> {
@@ -106,6 +107,21 @@ using StrategyResult =
 	return *strategy;
 }
 
+[[nodiscard]] auto parse_inverse_max_error_name(std::string_view name)
+		-> InverseErrorResult {
+	if (name == "0.1") {
+		return 0.1;
+	}
+	if (name == "0.01") {
+		return 0.01;
+	}
+	if (name == "0.001") {
+		return 0.001;
+	}
+	return std::unexpected("unsupported inverse max error '" +
+	                      std::string{name} + "'");
+}
+
 void set_log_level(RootArgs const& root) {
 	if (root.quiet) {
 		spdlog::set_level(spdlog::level::err);
@@ -142,11 +158,16 @@ void set_log_level(RootArgs const& root) {
 	if (!generalized_strategy) {
 		return std::unexpected(generalized_strategy.error());
 	}
+	auto const inverse_max_error =
+			parse_inverse_max_error_name(raw.inverse_max_error_name);
+	if (!inverse_max_error) {
+		return std::unexpected(inverse_max_error.error());
+	}
 
 	return qsvt::driver::CliConfig{
 			.matrix_path = raw.matrix_path,
 			.embedded_operator_file = std::nullopt,
-			.qsp_input_path = raw.qsp_path,
+			.qsp_input_path = maybe_path(raw.qsp_path),
 			.verbose = root.verbose,
 			.quiet = root.quiet,
 			.workflow = WorkflowMode::Solve,
@@ -159,9 +180,10 @@ void set_log_level(RootArgs const& root) {
 			.solution_output = maybe_path(raw.solution_output),
 			.postselection = PostselectionMode::Auto,
 			.generalized_strategy = *generalized_strategy,
-			.allow_precomputed_fallback = raw.allow_precomputed_fallback,
 			.transform_scale = raw.transform_scale,
 			.has_transform_scale = raw.has_transform_scale,
+			.inverse_max_error = *inverse_max_error,
+			.has_inverse_max_error = raw.has_inverse_max_error,
 	};
 }
 
@@ -210,7 +232,7 @@ void set_log_level(RootArgs const& root) {
 	return qsvt::driver::CliConfig{
 			.matrix_path = maybe_path(raw.matrix_path),
 			.embedded_operator_file = maybe_path(raw.embedded_operator_file),
-			.qsp_input_path = raw.qsp_path,
+			.qsp_input_path = maybe_path(raw.qsp_path),
 			.verbose = root.verbose,
 			.quiet = root.quiet,
 			.workflow = WorkflowMode::Embedded,
@@ -223,9 +245,10 @@ void set_log_level(RootArgs const& root) {
 			.solution_output = std::nullopt,
 			.postselection = *postselection,
 			.generalized_strategy = *generalized_strategy,
-			.allow_precomputed_fallback = raw.allow_precomputed_fallback,
 			.transform_scale = 1.0,
 			.has_transform_scale = false,
+			.inverse_max_error = 0.01,
+			.has_inverse_max_error = false,
 	};
 }
 
@@ -276,6 +299,11 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 			                         {"hermitianized", "hermitianized"},
 			                         {"multiplication", "multiplication"}},
 			                        CLI::ignore_case);
+	auto inverse_error_choices =
+			CLI::CheckedTransformer({{"0.1", "0.1"},
+			                         {"0.01", "0.01"},
+			                         {"0.001", "0.001"}},
+			                        CLI::ignore_case);
 	auto init_choices =
 			CLI::CheckedTransformer({{"zero", "zero"},
 			                         {"plus", "plus"},
@@ -288,7 +316,8 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 			->check(CLI::ExistingFile)
 			->type_name("FILE")
 			->group("Inputs");
-	add_qsp_option(cmd, raw.qsp_path, "Inputs", true);
+	add_qsp_option(
+			cmd, raw.qsp_path, "Inputs", false);
 
 	auto* rhs_option =
 			cmd.add_option("--rhs-state-file", raw.rhs_state_file,
@@ -332,13 +361,18 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 					->type_name("REAL")
 					->capture_default_str()
 					->group("Algorithm");
-	cmd.add_flag(
-			"--allow-precomputed-fallback", raw.allow_precomputed_fallback,
-			"Allow fallback to built-in precomputed phases when solving the default inverse polynomial fails")
+	auto* inverse_error_option =
+			cmd.add_option(
+					"--inverse-max-error", raw.inverse_max_error_name,
+					"Requested maximum approximation bucket for the selected Pennylane inverse family (0.1|0.01|0.001)")
+					->transform(inverse_error_choices)
+					->type_name("EPS")
+					->capture_default_str()
 			->group("Algorithm");
 
-	cmd.callback([&raw, scale_option]() {
+	cmd.callback([&raw, scale_option, inverse_error_option]() {
 		raw.has_transform_scale = scale_option->count() > 0;
+		raw.has_inverse_max_error = inverse_error_option->count() > 0;
 	});
 }
 
@@ -430,10 +464,6 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 			->transform(generalized_strategy_choices)
 			->type_name("ROUTE")
 			->capture_default_str()
-			->group("Algorithm");
-	cmd.add_flag(
-			"--allow-precomputed-fallback", raw.allow_precomputed_fallback,
-			"Allow fallback to built-in precomputed phases when solving the default inverse polynomial fails")
 			->group("Algorithm");
 }
 

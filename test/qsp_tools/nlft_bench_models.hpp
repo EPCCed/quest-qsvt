@@ -374,16 +374,16 @@ inline auto run_solver_once(poly_variant const& poly,
 		params.tolerance = recommended_tolerance(degree);
 	}
 
-	auto phases_res = std::visit(
-			[&](auto const& p) -> qsp_tools::solvers::QSPResult<double> {
-				return solver.find_phases(p, 0.0, params);
+	auto controls_res = std::visit(
+			[&](auto const& p) -> qsp_tools::solvers::GQSPControlResult<double> {
+				return solver.find_gqsp_control_gates(p, params);
 			},
 			poly);
-	if (!phases_res) {
-		return std::unexpected("find_phases failed: " +
-		                       qsp_error_to_string(phases_res.error()));
+	if (!controls_res) {
+		return std::unexpected("find_gqsp_control_gates failed: " +
+		                       qsp_error_to_string(controls_res.error()));
 	}
-	return phases_res->theta.size();
+	return controls_res->gates.size();
 }
 
 }  // namespace test::nlft_bench

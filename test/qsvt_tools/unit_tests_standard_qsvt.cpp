@@ -19,8 +19,6 @@
 #include <vector>
 
 namespace {
-constexpr double kTol = 1e-12;
-
 auto random_hermitian_matrix(int size) -> Eigen::MatrixXcd {
 	static auto rng = test::support::make_rng(42U);
 	return test::support::random_hermitian_matrix(size, rng);
@@ -42,34 +40,19 @@ auto wx_to_runtime_phases(std::vector<double> const& phases) -> std::vector<doub
 	shifted.back() -= std::numbers::pi / 4.0;
 	return shifted;
 }
-}  // namespace
 
-TEST_CASE("QSVT Phase Angle Conversion", "[unit][qsvt][standard-qsvt]") {
-	// Sample QSVT phases similar to what QSPPACK might output
-	std::vector<double> qsvt_phases = {0.1, 0.2, 0.3, 0.4, 0.5};
-
-	// Convert to GQSVT angles
-	auto gqsvt_angles = qsvt_tools::qsvt_to_gqsvt_angles(qsvt_phases);
-
-	REQUIRE(gqsvt_angles.size() == qsvt_phases.size());
-
-	std::vector<double> theta(gqsvt_angles.size());
-	std::vector<double> phi(gqsvt_angles.size());
-	std::ranges::transform(gqsvt_angles,
-	                       theta.begin(),
-	                       [](auto const& angle) { return angle.first; });
-	std::ranges::transform(gqsvt_angles,
-	                       phi.begin(),
-	                       [](auto const& angle) { return angle.second; });
-
-	auto const expected_theta =
-			std::vector<double>(gqsvt_angles.size(), std::numbers::pi / 2.0);
-	auto const expected_phi = wx_to_runtime_phases(qsvt_phases);
-	REQUIRE_THAT(test::support::range_abs_diffs(theta, expected_theta),
-	             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
-	REQUIRE_THAT(test::support::range_abs_diffs(phi, expected_phi),
-	             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
+auto wx_runtime_controls(std::vector<double> const& phases)
+		-> std::vector<Eigen::Matrix2cd> {
+	auto const shifted = wx_to_runtime_phases(phases);
+	std::vector<Eigen::Matrix2cd> controls;
+	controls.reserve(shifted.size());
+	for (double const phase : shifted) {
+		controls.push_back(
+				qsvt_tools::gates::qubit_r_gate_matrix(std::numbers::pi / 2.0, phase));
+	}
+	return controls;
 }
+}  // namespace
 
 TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
           "[unit][qsvt][standard-qsvt][circuit]") {
@@ -100,8 +83,8 @@ TEST_CASE("QSVT Circuit Creation with QSPPACK Phases",
 	REQUIRE(circuit.size() > 2 * num_phases - 1);
 
 	SECTION("Circuit Differs From GQSVT Construction") {
-		auto angles = qsvt_tools::qsvt_to_gqsvt_angles(qsvt_phases);
-		auto gqsvt_circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
+		auto const controls = wx_runtime_controls(qsvt_phases);
+		auto gqsvt_circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
 		REQUIRE(gqsvt_circuit_opt);
 		REQUIRE(circuit.to_string() != gqsvt_circuit_opt->to_string());
 	}

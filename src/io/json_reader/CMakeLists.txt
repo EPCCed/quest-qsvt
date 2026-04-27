@@ -20,10 +20,10 @@ target_sources(
 				 include
 				 FILES
 				 include/json_reader.hpp
-				 include/default_qsp_polynomials.hpp
+				 include/pennylane_inverse_catalog.hpp
 )
 
-target_sources(json_reader PRIVATE src/json_reader.cpp)
+target_sources(json_reader PRIVATE src/json_reader.cpp src/pennylane_inverse_catalog.cpp)
 
 if(OpenMP_FOUND)
 	target_link_libraries(json_reader PUBLIC OpenMP::OpenMP_CXX)

@@ -19,9 +19,7 @@ namespace qsvt_tools {
  * @brief Standard-QSVT helpers plus QSPPACK/GQSVT conversion utilities.
  *
  * `create_qsvt_circuit` / `apply_qsvt` implement the native standard-QSVT
- * sequence on the canonical block encoding. The `qsvt_to_gqsvt_angles`
- * conversion helper remains available for diagnostics and regression checks
- * against the generalized path.
+ * sequence on the canonical block encoding.
  */
 
 enum class QSVTApplyStatus : std::uint8_t {
@@ -42,18 +40,6 @@ enum class QSVTApplyStatus : std::uint8_t {
 	}
 	return "unknown";
 }
-
-/**
- * @brief Convert QSPPACK QSVT phase list to GQSVT `(θ_x, φ_z)` angle pairs.
- *
- * Maps each QSP phase to a GQSVT rotation `R(θ_x=π/2, φ_z=phase_k)`. The
- * returned vector preserves order and can be fed directly to GQSVT builders.
- *
- * @param qsvt_phases  Sequence of QSPPACK Z-phases.
- * @return Vector of angle pairs `(θ_x, φ_z)` with `θ_x = π/2` for all entries.
- */
-std::vector<std::pair<double, double>> qsvt_to_gqsvt_angles(
-		std::vector<double> const& qsvt_phases);
 
 /**
  * @brief Apply a standard-QSVT sequence and report the failure cause.

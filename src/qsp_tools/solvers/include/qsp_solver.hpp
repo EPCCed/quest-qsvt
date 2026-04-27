@@ -11,6 +11,7 @@
 #include <numbers>
 #include <optional>
 #include <numeric>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,12 +31,12 @@ namespace qsp_tools::solvers {
  *
  * Provides:
  * - Parameter struct and result types for QSP phase solving.
- * - CRTP-style interface `QSPSolverInterface` with helpers:
- *   - `find_phases(...)` for extracting phases from a polynomial.
- *   - `approximate(...)` for Chebyshev minimax approximation (Remez) to build
- *     a target polynomial from a function.
- * - NLFT-based solver `NLFTSolver` that constructs phases via Weiss
- *   autocompletion and nonlinear Laurent Fourier Transform inversion.
+ * - CRTP-style interface `QSPSolverInterface` with helpers for:
+ *   - `find_qsp_angles(...)` in the classic `Wx` convention
+ *   - `find_gqsp_control_gates(...)` for exact generalized control matrices
+ *   - `approximate(...)` for Chebyshev minimax approximation (Remez)
+ * - NLFT-based solver `NLFTSolver` that constructs angles or exact controls
+ *   via Weiss autocompletion and nonlinear Laurent Fourier Transform inversion.
  */
 
 // QSP parameters
@@ -47,24 +48,6 @@ struct QSPParams {
 	Real tolerance = Real(1e-12);
 	int max_iterations = 1000;
 	bool verbose = false;
-};
-
-/**
- * @brief Phases produced by a QSP solver and the global phase λ.
- *
- * Field semantics follow the NLFT/GQSP convention used in arXiv:2503.03026:
- * - `theta[k]`: Z-phase sequence
- * - `psi[k]`: X-rotation sequence
- * - `lambda`: initial Z phase
- *
- * When consumed by `qsvt_tools::apply_gqsvt` (which expects `R(θ_x, φ_z, λ)`),
- * the mapping is `(θ_x, φ_z) = (psi, theta)`.
- */
-template <floating_point Real>
-struct QSPPhases {
-	std::vector<Real> theta;
-	std::vector<Real> psi;
-	Real lambda;
 };
 
 /**
@@ -120,9 +103,6 @@ enum class QSPError : uint8_t {
 };
 
 template <typename Real>
-using QSPResult = std::expected<QSPPhases<Real>, QSPError>;
-
-template <typename Real>
 using QSPAngleResult = std::expected<QSPAngleSequence<Real>, QSPError>;
 
 template <typename Real>
@@ -132,44 +112,48 @@ template <typename Real>
 using NLFTReflectionResult = std::expected<NLFTReflectionSolution<Real>, QSPError>;
 
 /**
- * @brief Export NLFT-derived GQSP phases to the MW/2308 convention.
+ * @brief Build exact paper-native generalized control gates from `psi`/`phi`.
  *
- * The solver returns phase triples in the convention aligned with the NLFT
- * reconstruction formulas (cf. arXiv:2503.03026). This helper converts that
- * triple into the arXiv:2308.01501 (MW) parameterization:
- * - output.theta := MW theta list
- * - output.psi   := MW phi list
- * - output.lambda := MW lambda
+ * Constructs the raw single-qubit controls from Eq. (12) of
+ * arXiv:2505.12615, then optionally applies the fixed final right-multiplying
+ * `K` gate that moves the target entry to the upper-left block used by
+ * GQSVT/GQET.
  *
  * Returns nullopt when the input vectors are empty or size-mismatched.
  */
 template <floating_point Real>
-auto export_mw_gqsp(QSPPhases<Real> const& phases) -> std::optional<QSPPhases<Real>> {
-	if (phases.theta.empty() || phases.theta.size() != phases.psi.size()) {
+auto make_gqsp_control_sequence(
+		std::span<const Real> psi,
+		std::span<const Real> phi,
+		bool target_upper_left = true) -> std::optional<GQSPControlSequence<Real>> {
+	if (psi.empty() || psi.size() != phi.size()) {
 		return std::nullopt;
 	}
 
-	auto const n = phases.psi.size() - 1;
-	auto const pi = std::numbers::pi_v<Real>;
-	auto const alpha =
-			-phases.lambda -
-			std::accumulate(phases.theta.begin(), phases.theta.end(), Real{0}) -
-			static_cast<Real>(n + 1) * pi;
+	using complex_type = std::complex<Real>;
+	using gate_type = typename GQSPControlSequence<Real>::gate_type;
 
-	std::vector<Real> mw_theta = phases.psi;
-	std::vector<Real> mw_phi(n + 1, Real{0});
-	mw_phi[0] = Real{2} * phases.lambda - pi / Real{2} + alpha;
-	for (std::size_t k = 1; k <= n; ++k) {
-		mw_phi[k] = Real{2} * phases.theta[k - 1] - pi;
+	std::vector<gate_type> gates;
+	gates.reserve(psi.size());
+
+	complex_type const imag{Real{0}, Real{1}};
+	for (std::size_t idx = 0; idx < psi.size(); ++idx) {
+		auto const c = std::cos(psi[idx]);
+		auto const s = std::sin(psi[idx]);
+		complex_type const phase = std::exp(imag * phi[idx]);
+		gates.push_back((gate_type{} << c, phase * s, -std::conj(phase) * s, c)
+		                        .finished());
 	}
 
-	auto const mw_lambda =
-			Real{2} * phases.theta[n] - pi / Real{2} + alpha;
-	return QSPPhases<Real>{
-			.theta = std::move(mw_theta),
-			.psi = std::move(mw_phi),
-			.lambda = mw_lambda,
-	};
+	if (target_upper_left) {
+		gate_type const k_matrix =
+				(gate_type{} << complex_type{0.0, 0.0}, complex_type{-1.0, 0.0},
+				 complex_type{1.0, 0.0}, complex_type{0.0, 0.0})
+						.finished();
+		gates.back() = (gates.back() * k_matrix).eval();
+	}
+
+	return GQSPControlSequence<Real>{std::move(gates)};
 }
 
 namespace details {
@@ -183,9 +167,9 @@ auto promote_error(nlft::NLFTError err) -> QSPError;
 /**
  * @brief CRTP interface exposing common QSP solver utilities.
  *
- * Deriving solvers implement `find_phases_impl(poly, alpha, params)` and gain
- * a stable public wrapper `find_phases`. The helper `approximate` provides a
- * Chebyshev Remez minimax fit to construct target polynomials from functions.
+ * Deriving solvers implement classic-angle and generalized-control exports.
+ * The helper `approximate` provides a Chebyshev Remez minimax fit to construct
+ * target polynomials from functions.
  *
  * @tparam Scalar Real or complex scalar type associated with the solver.
  */
@@ -195,52 +179,7 @@ class QSPSolverInterface {
 
  public:
 	/**
-	 * @brief Find QSP phases for a target polynomial.
-	 *
-	 * Calls the derived class implementation. The optional `alpha` shifts the
-	 * global phase and last θ by \f$\alpha/2\f$ to support constrained sequences.
-	 */
-	template <typename Self, typename Poly>
-	auto find_phases(this Self const& self,
-	                 Poly const& poly,
-	                 real_type alpha = 0.0,
-	                 QSPParams<real_type> params = {}) -> QSPResult<real_type> {
-		return self.find_phases_impl(poly, alpha, params);
-	}
-
-	/**
-	 * @brief Find legacy runtime-angle generalized-QSP phases for a target polynomial.
-	 *
-	 * This compatibility export is retained for callers that still want the
-	 * repository's historical `(theta, psi, lambda)` generalized-angle triple.
-	 * The mathematically preferred generalized path is
-	 * `find_gqsp_control_gates(...)`, which exports the exact single-qubit
-	 * control matrices obtained directly from the shared reflection solve.
-	 *
-	 * For a standard target polynomial `p(x)`, the generalized-QSVT/GQET
-	 * construction first lifts `p` to the unit-circle GQSP polynomial `P(z)`
-	 * formed from the same Chebyshev coefficients (arXiv:2312.00723, Eq. (C4)),
-	 * then runs the shared reflection solve and converts that result into the
-	 * runtime generalized-angle convention.
-	 *
-	 * The returned fields preserve the runtime `QSPPhases` semantics:
-	 * `theta` is the Z-phase list and `psi` is the X-rotation list, so
-	 * `(theta_x, phi_z) = (psi, theta)`.
-	 */
-	template <typename Self, typename Poly>
-	auto find_gqsp_phases(this Self const& self,
-	                      Poly const& poly,
-	                      real_type alpha = 0.0,
-	                      QSPParams<real_type> params = {}) -> QSPResult<real_type> {
-		return self.find_gqsp_phases_impl(poly, alpha, params);
-	}
-
-	/**
 	 * @brief Find native standard-QSP angles for a real definite-parity target.
-	 *
-	 * This additive API keeps `find_phases` backward compatible for the current
-	 * GQSP-facing export while exposing the shared reflection-solve reduction to
-	 * standard QSP.
 	 */
 	template <typename Self, typename Poly>
 	auto find_qsp_angles(this Self const& self,
@@ -306,11 +245,12 @@ class QSPSolverInterface {
  * 2. Weiss completion to solve for \f$A\f$ given \f$B\f$ with
  * \f$\left\|B\right\|_{\infty} < 1\f$ on the unit disc.
  * 3. Inverse NLFT to recover reflection coefficients \f$\gamma_k\f$.
- * 4. Compute phases from \f$\gamma\f$ via \f$\psi_k = − \frac{1}{2} \atan2(\Re
- * \gamma_k, \Im \gamma_k)\f$ and then
- *    \f$\theta_k = \psi_{k+1} − \psi_k, \phi_k = atan(Im[\gamma_k e^{−2i
- * \psi_k}])\f$. Applies optional
- *    \f$\alpha\f$-phase adjustment to \f$\lambda\f$ and final \f$theta\f$.
+ * 4. Export either:
+ *    - classic `Wx` angles for real definite-parity targets, or
+ *    - exact generalized control gates using \f$\psi_k = \atan(|\gamma_k|)\f$
+ *      and \f$\phi_k = \arg(\gamma_k)\f$, followed by the fixed final
+ *      right-multiplication that moves the target entry to the upper-left
+ *      GQSVT/GQET convention.
  */
 template <typename Scalar>
 class NLFTSolver : public QSPSolverInterface<Scalar> {
@@ -367,50 +307,6 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 				.b = std::move(laurent_target),
 				.gamma = std::move(reflection_data.gamma),
 		};
-	}
-
-	static auto export_legacy_gqsp_from_reflection(
-			NLFTReflectionSolution<real_type> const& reflection,
-			real_type alpha = real_type{0}) -> QSPResult<real_type> {
-		auto compute_phi = [](complex_type const& f) static -> real_type {
-			if (std::abs(f) < polynomial::machine_threshold<complex_type>()) {
-				return real_type{0};
-			}
-			if (std::abs(std::imag(f)) <
-			    polynomial::machine_threshold<complex_type>()) {
-				return -std::numbers::pi_v<real_type> / real_type{4};
-			}
-			return -std::atan2(std::real(f), std::imag(f)) / real_type{2};
-		};
-
-		auto const& gamma_vals = reflection.gamma;
-		auto phi_vals = gamma_vals | ranges::views::transform(compute_phi);
-		auto phi_ks = ranges::views::concat(
-				ranges::views::drop(phi_vals, 1),
-				ranges::views::single(compute_phi(complex_type{0.0, 0.0})));
-
-		auto lambda = phi_vals[0];
-		std::vector<real_type> theta_vals =
-				ranges::views::zip_with(
-						[](real_type phi1, real_type phi0) { return phi1 - phi0; },
-						phi_ks, phi_vals) |
-				ranges::to_vector;
-		std::vector<real_type> const psi_vals =
-				ranges::views::zip_with(
-						[](complex_type Fk, real_type phik) -> real_type {
-							return std::atan(std::imag(
-									Fk * std::exp(complex_type{0.0, -2.0} * phik)));
-						},
-						gamma_vals, phi_vals) |
-				ranges::to_vector;
-
-		if (std::abs(alpha) > polynomial::machine_threshold<real_type>()) {
-			lambda += alpha / real_type{2};
-			theta_vals.back() += alpha / real_type{2};
-		}
-
-		return QSPPhases<real_type>{std::move(theta_vals), std::move(psi_vals),
-		                            lambda};
 	}
 
 	template <typename Poly>
@@ -497,89 +393,22 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 		return QSPAngleSequence<real_type>{std::move(angles)};
 	}
 
-	static auto raw_gqsp_gate(real_type psi, real_type phi)
-			-> Eigen::Matrix<complex_type, 2, 2> {
-		complex_type const imag{real_type{0}, real_type{1}};
-		auto const c = std::cos(psi);
-		auto const s = std::sin(psi);
-		return (Eigen::Matrix<complex_type, 2, 2>{}
-		        << c, std::exp(imag * phi) * s,
-		            -std::exp(-imag * phi) * s, c)
-				.finished();
-	}
-
 	static auto export_gqsp_controls_from_reflection(
 			NLFTReflectionSolution<real_type> const& reflection)
 			-> GQSPControlResult<real_type> {
-		using gate_type = typename GQSPControlSequence<real_type>::gate_type;
-
-		std::vector<gate_type> gates;
-		gates.reserve(reflection.gamma.size());
-		for (auto const& gamma_k : reflection.gamma) {
-			gates.push_back(
-					raw_gqsp_gate(std::atan(std::abs(gamma_k)), std::arg(gamma_k)));
-		}
-		if (gates.empty()) {
-			return std::unexpected(QSPError::InvalidPolynomial);
-		}
-
-		// Theorem 3.3 places the target polynomial in the upper-right entry of the
-		// raw GQSP sequence. Multiply the final control from the right by
-		// K = [[0, -1], [1, 0]] so the resulting sequence targets the upper-left
-		// entry, which is the convention used by GQET/GQSVT.
-		gate_type const K =
-				(gate_type{} << complex_type{0.0, 0.0}, complex_type{-1.0, 0.0},
-				 complex_type{1.0, 0.0}, complex_type{0.0, 0.0})
-						.finished();
-		gates.back() = (gates.back() * K).eval();
-
-		return GQSPControlSequence<real_type>{std::move(gates)};
-	}
-
-	static auto export_native_gqsp_from_reflection(
-			NLFTReflectionSolution<real_type> const& reflection,
-			real_type alpha = real_type{0}) -> QSPResult<real_type> {
-		std::vector<real_type> phi;
 		std::vector<real_type> psi;
-		phi.reserve(reflection.gamma.size());
+		std::vector<real_type> phi;
 		psi.reserve(reflection.gamma.size());
-
+		phi.reserve(reflection.gamma.size());
 		for (auto const& gamma_k : reflection.gamma) {
-			phi.push_back(std::arg(gamma_k));
 			psi.push_back(std::atan(std::abs(gamma_k)));
+			phi.push_back(std::arg(gamma_k));
 		}
-
-		return QSPPhases<real_type>{
-				.theta = std::move(phi),
-				.psi = std::move(psi),
-				.lambda = alpha,
-		};
-	}
-
-	static auto export_runtime_gqsp_from_native(
-			QSPPhases<real_type> const& native_phases,
-			real_type alpha = real_type{0}) -> QSPResult<real_type> {
-		if (native_phases.theta.empty() ||
-		    native_phases.theta.size() != native_phases.psi.size()) {
+		auto controls = make_gqsp_control_sequence<real_type>(psi, phi);
+		if (!controls) {
 			return std::unexpected(QSPError::InvalidPolynomial);
 		}
-
-		auto const count = native_phases.theta.size();
-		auto const pi = std::numbers::pi_v<real_type>;
-
-		std::vector<real_type> phi_z(count, real_type{0});
-		phi_z[0] = native_phases.theta[0] + pi;
-		for (std::size_t k = 1; k < count; ++k) {
-			phi_z[k] =
-					native_phases.theta[k] - native_phases.theta[k - 1] + pi;
-		}
-
-		return QSPPhases<real_type>{
-				.theta = std::move(phi_z),
-				.psi = native_phases.psi,
-				.lambda = static_cast<real_type>(count) * pi -
-				          native_phases.theta.back() + alpha,
-		};
+		return *controls;
 	}
 
  public:
@@ -594,27 +423,6 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	                      QSPParams<real_type> params = {}) const
 			-> NLFTReflectionResult<real_type> {
 		return solve_reflection_from_poly_impl(poly, params);
-	}
-
-	/**
-	 * @brief Implementation of phase extraction for a target polynomial.
-	 *
-	 * @param poly   Target polynomial (any supported basis; converts to Laurent).
-	 * @param alpha  Optional phase offset applied as \f$\frac{\alpha}{2}\f$ to
-	 * \f$\lambda\f$ and last \f$\theta\f$.
-	 * @param params Tolerances and iteration caps for Weiss and NLFT steps.
-	 * @return On success, `{theta, psi, lambda}`; otherwise a `QSPError`.
-	 */
-	template <typename Poly>
-	auto find_phases_impl(Poly const& poly,
-	                      real_type alpha = 0.0,
-	                      QSPParams<real_type> params = {}) const
-			-> QSPResult<real_type> {
-		auto reflection = solve_reflection_from_poly_impl(poly, params);
-		if (!reflection) {
-			return std::unexpected(reflection.error());
-		}
-		return export_legacy_gqsp_from_reflection(reflection.value(), alpha);
 	}
 
 	template <typename Poly>
@@ -654,41 +462,6 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 				return std::unexpected(reflection.error());
 			}
 			return export_gqsp_controls_from_reflection(reflection.value());
-		}
-	}
-
-	template <typename Poly>
-	auto find_gqsp_phases_impl(Poly const& poly,
-	                           real_type alpha = 0.0,
-	                           QSPParams<real_type> params = {}) const
-			-> QSPResult<real_type> {
-		if constexpr (Poly::basis_v == polynomial::Basis::Laurent) {
-			auto reflection = solve_reflection_from_poly_impl(poly, params);
-			if (!reflection) {
-				return std::unexpected(reflection.error());
-			}
-			auto native_phases =
-					export_native_gqsp_from_reflection(reflection.value());
-			if (!native_phases) {
-				return std::unexpected(native_phases.error());
-			}
-			return export_runtime_gqsp_from_native(native_phases.value(), alpha);
-		} else {
-			auto analytic_target = make_gqsp_analytic_target(poly, params);
-			if (!analytic_target) {
-				return std::unexpected(analytic_target.error());
-			}
-			auto reflection =
-					solve_reflection_from_poly_impl(analytic_target.value(), params);
-			if (!reflection) {
-				return std::unexpected(reflection.error());
-			}
-			auto native_phases =
-					export_native_gqsp_from_reflection(reflection.value());
-			if (!native_phases) {
-				return std::unexpected(native_phases.error());
-			}
-			return export_runtime_gqsp_from_native(native_phases.value(), alpha);
 		}
 	}
 };

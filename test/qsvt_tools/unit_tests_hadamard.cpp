@@ -12,12 +12,16 @@
 
 namespace {
 
-auto inverse_test_angles() -> std::vector<std::pair<double, double>> {
+auto inverse_test_controls() -> std::vector<Eigen::Matrix2cd> {
 	return {
-			{4.442390455611707, 1.231958350719552},
-			{0.417173705629521, 4.955999489946786},
-			{3.816870969844594, 0.548008281191282},
-			{2.967466739212089, 5.83058152134815},
+			qsvt_tools::gates::qubit_r_gate_matrix(4.442390455611707,
+			                                       1.231958350719552),
+			qsvt_tools::gates::qubit_r_gate_matrix(0.417173705629521,
+			                                       4.955999489946786),
+			qsvt_tools::gates::qubit_r_gate_matrix(3.816870969844594,
+			                                       0.548008281191282),
+			qsvt_tools::gates::qubit_r_gate_matrix(2.967466739212089,
+			                                       5.83058152134815),
 	};
 }
 
@@ -144,8 +148,7 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 	                          test::support::basis_state(2, 0),
 	                          test::support::basis_state(2, 0));
 	inputs.matrix = matrix;
-	inputs.gqsvt_angles = inverse_test_angles();
-	inputs.lambda = 0.0;
+	inputs.gqsvt_controls = inverse_test_controls();
 	inputs.postselection = qsvt_tools::GQSVTPostselection::Odd;
 
 	OverlapOptions opts_c1{};
@@ -183,12 +186,12 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 	           Catch::Matchers::WithinAbs(result_c2->overlap_estimate / 2.0,
 	                                      1e-12));
 
-	SECTION("missing angles are rejected") {
+	SECTION("missing controls are rejected") {
 		auto bad = inputs;
-		bad.gqsvt_angles = std::nullopt;
+		bad.gqsvt_controls = std::nullopt;
 		auto bad_result = run_overlap_test(bad, opts_c1);
 		REQUIRE_FALSE(bad_result);
-		CHECK(bad_result.error() == HadamardError::AnglesRequired);
+		CHECK(bad_result.error() == HadamardError::ControlsRequired);
 	}
 
 	SECTION("zero C is rejected") {

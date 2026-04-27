@@ -8,7 +8,7 @@
 #include "qsp_solver.hpp"
 #include "qsp_oracles.hpp"
 #include "test_helpers.hpp"
-#include "../../src/io/json_reader/include/default_qsp_polynomials.hpp"
+#include "../../src/io/json_reader/include/pennylane_inverse_catalog.hpp"
 
 #include <quest.h>
 #include <catch2/catch_test_macros.hpp>
@@ -57,10 +57,16 @@ auto random_hermitian_matrix(int size) -> Eigen::MatrixXcd {
 	return test::support::random_hermitian_matrix(size, gen);
 }
 
-auto generate_test_angles(int num_angles) -> std::vector<std::pair<double, double>> {
+auto generate_test_controls(int num_angles) -> std::vector<Eigen::Matrix2cd> {
 	static auto gen = test::support::make_rng(7U);
-	return test::support::random_angle_pairs(static_cast<std::size_t>(num_angles),
-	                                         gen);
+	auto const angle_pairs =
+			test::support::random_angle_pairs(static_cast<std::size_t>(num_angles), gen);
+	std::vector<Eigen::Matrix2cd> controls;
+	controls.reserve(angle_pairs.size());
+	for (auto const& [theta, phi] : angle_pairs) {
+		controls.push_back(qsvt_tools::gates::qubit_r_gate_matrix(theta, phi));
+	}
+	return controls;
 }
 
 auto query_qubits(Eigen::MatrixXcd const& matrix) -> int {
@@ -232,10 +238,6 @@ auto check_gqsp_case(qsp_tools::solvers::NLFTSolver<std::complex<double>> const&
 			monomial_poly<std::complex<double>>(oracle.monomial_coefficients);
 	auto const controls = solver.find_gqsp_control_gates(poly);
 	REQUIRE(controls.has_value());
-	if (oracle.solver == "gqsp_solve") {
-		REQUIRE(oracle.phi.size() == controls->gates.size());
-		REQUIRE(oracle.theta.size() == controls->gates.size());
-	}
 
 	double const tol = oracle.min_abs_x > 0.0 ? 2e-5 : 1e-6;
 	for (auto const& sample : oracle.samples) {
@@ -385,69 +387,149 @@ auto align_global_phase(Eigen::MatrixXcd actual, Eigen::MatrixXcd const& expecte
 
 enum class InverseMethod : std::uint8_t { Generalized, Classic };
 
-auto default_inverse_classic_angles() -> std::vector<double>;
+using inverse_catalog = utils::reader::inverse::PennylaneInverseCatalog;
 
-auto default_inverse_generalized_controls()
+auto default_inverse_classic_angles(Eigen::MatrixXcd const& matrix)
+		-> std::vector<double>;
+
+template <typename Scalar>
+auto make_inverse_family_poly(inverse_catalog::Family const& family)
+		-> qsp_tools::polynomial::Chebyshev<Scalar> {
+	Eigen::Map<const Eigen::VectorXd> coeffs_real(
+			family.chebyshev_coefficients.data(),
+			static_cast<Eigen::Index>(family.chebyshev_coefficients.size()));
+	return qsp_tools::polynomial::Chebyshev<Scalar>{
+			coeffs_real.template cast<Scalar>(), 0};
+}
+
+auto inverse_family_value(inverse_catalog::Family const& family, double x) -> double {
+	auto const poly = make_inverse_family_poly<std::complex<double>>(family);
+	return std::real(poly.evaluate(x));
+}
+
+auto select_default_inverse_family(Eigen::MatrixXcd const& matrix)
+		-> inverse_catalog::Family const& {
+	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
+			matrix, Eigen::ComputeThinU | Eigen::ComputeThinV);
+	if (svd.singularValues().size() == 0 || !std::isfinite(svd.singularValues()(0)) ||
+	    svd.singularValues()(0) <= 1e-15) {
+		throw std::runtime_error(
+				"failed to compute inverse family condition number");
+	}
+	double const sigma_max = svd.singularValues()(0);
+	double const sigma_min =
+			svd.singularValues()(svd.singularValues().size() - 1);
+	if (!std::isfinite(sigma_min) || sigma_min <= 1e-15) {
+		throw std::runtime_error("inverse family selection requires full rank");
+	}
+
+	auto selection =
+			inverse_catalog::select_for_condition_number(sigma_max / sigma_min, 0.01);
+	if (!selection) {
+		throw std::runtime_error(selection.error());
+	}
+	return selection->families.front().get();
+}
+
+template <typename Scalar>
+auto make_selected_inverse_poly(Eigen::MatrixXcd const& matrix)
+		-> qsp_tools::polynomial::Chebyshev<Scalar> {
+	auto const& family = select_default_inverse_family(matrix);
+	return make_inverse_family_poly<Scalar>(family);
+}
+
+auto default_inverse_generalized_controls(Eigen::MatrixXcd const& matrix)
 		-> std::vector<Eigen::Matrix2cd> {
 	using Scalar = std::complex<double>;
 	using Solver = qsp_tools::solvers::NLFTSolver<Scalar>;
 
-	static auto const payload = [] {
-		auto const coeffs_vec =
-				utils::reader::json::defaults::inverse_2507_15537_scaled_chebyshev_coefficients();
-		Eigen::Map<const Eigen::VectorXd> coeffs_real(
-				coeffs_vec.data(), static_cast<Eigen::Index>(coeffs_vec.size()));
-		qsp_tools::polynomial::Chebyshev<Scalar> poly{
-				coeffs_real.cast<Scalar>(), 0};
-		Solver solver;
-		auto res = solver.find_gqsp_control_gates(poly);
-		if (!res) {
-			throw std::runtime_error(
-					"failed to synthesize generalized default inverse controls");
-		}
-		return res->gates;
-	}();
-
-	return payload;
+	Solver solver;
+	auto res = solver.find_gqsp_control_gates(
+			make_selected_inverse_poly<Scalar>(matrix));
+	if (!res) {
+		throw std::runtime_error(
+				"failed to synthesize generalized default inverse controls");
+	}
+	return res->gates;
 }
 
-auto default_inverse_classic_angles() -> std::vector<double> {
+auto default_inverse_classic_angles(Eigen::MatrixXcd const& matrix)
+		-> std::vector<double> {
 	using Scalar = std::complex<double>;
 	using Solver = qsp_tools::solvers::NLFTSolver<Scalar>;
 
-	static std::vector<double> const angles = [] {
-		auto const coeffs_vec =
-				utils::reader::json::defaults::inverse_2507_15537_scaled_chebyshev_coefficients();
-		Eigen::Map<const Eigen::VectorXd> coeffs_real(
-				coeffs_vec.data(), static_cast<Eigen::Index>(coeffs_vec.size()));
-		qsp_tools::polynomial::Chebyshev<Scalar> poly{
-				coeffs_real.cast<Scalar>(), 0};
-		Solver solver;
-		auto res = solver.find_qsp_angles(poly);
-		if (!res) {
-			throw std::runtime_error("failed to synthesize classic default inverse phases");
-		}
-		return res->angles;
-	}();
-
-	return angles;
+	Solver solver;
+	auto res = solver.find_qsp_angles(make_selected_inverse_poly<Scalar>(matrix));
+	if (!res) {
+		throw std::runtime_error("failed to synthesize classic default inverse phases");
+	}
+	return res->angles;
 }
 
-auto default_inverse_scale(Eigen::MatrixXcd const& matrix) -> double {
-	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(matrix, Eigen::ComputeThinU | Eigen::ComputeThinV);
+auto direct_inverse_family_operator(Eigen::MatrixXcd const& matrix,
+                                    inverse_catalog::Family const& family)
+		-> Eigen::MatrixXcd {
+	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
+			matrix, Eigen::ComputeFullU | Eigen::ComputeFullV);
 	if (svd.singularValues().size() == 0 || !std::isfinite(svd.singularValues()(0)) ||
 	    svd.singularValues()(0) <= 1e-15) {
-		throw std::runtime_error("failed to compute inverse scaling from spectral norm");
+		throw std::runtime_error(
+				"failed to compute singular values for direct inverse-family operator");
 	}
-	return svd.singularValues()(0) *
-	       utils::reader::json::defaults::inverse_2507_15537_safety_scale;
+
+	double const alpha = svd.singularValues()(0);
+	Eigen::VectorXcd transformed(svd.singularValues().size());
+	for (Eigen::Index idx = 0; idx < transformed.size(); ++idx) {
+		transformed(idx) = std::complex<double>{
+				inverse_family_value(family, svd.singularValues()(idx) / alpha), 0.0};
+	}
+
+	return (svd.matrixU() * transformed.asDiagonal() *
+	        svd.matrixV().adjoint())
+			.eval();
+}
+
+auto solve_inverse_family_operator(Eigen::MatrixXcd const& matrix,
+                                   inverse_catalog::Family const& family)
+		-> Eigen::MatrixXcd {
+	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
+			matrix, Eigen::ComputeFullU | Eigen::ComputeFullV);
+	if (svd.singularValues().size() == 0 || !std::isfinite(svd.singularValues()(0)) ||
+	    svd.singularValues()(0) <= 1e-15) {
+		throw std::runtime_error(
+				"failed to compute singular values for solve inverse-family operator");
+	}
+
+	double const alpha = svd.singularValues()(0);
+	double const physical_scale = alpha * family.reciprocal_scale;
+	Eigen::VectorXcd transformed(svd.singularValues().size());
+	for (Eigen::Index idx = 0; idx < transformed.size(); ++idx) {
+		transformed(idx) = std::complex<double>{
+				inverse_family_value(family, svd.singularValues()(idx) / alpha) /
+						physical_scale,
+				0.0};
+	}
+
+	return (svd.matrixV() * transformed.asDiagonal() *
+	        svd.matrixU().adjoint())
+			.eval();
+}
+
+auto default_inverse_direct_operator(Eigen::MatrixXcd const& matrix)
+		-> Eigen::MatrixXcd {
+	return direct_inverse_family_operator(matrix, select_default_inverse_family(matrix));
+}
+
+auto default_inverse_solve_operator_expected(Eigen::MatrixXcd const& matrix)
+		-> Eigen::MatrixXcd {
+	return solve_inverse_family_operator(matrix, select_default_inverse_family(matrix));
 }
 
 auto apply_default_inverse(Eigen::MatrixXcd const& matrix,
                            Eigen::VectorXcd const& input_state,
                            InverseMethod method) -> Eigen::VectorXcd {
 	if (method == InverseMethod::Generalized) {
-		auto const& controls = default_inverse_generalized_controls();
+		auto const controls = default_inverse_generalized_controls(matrix);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
 				matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
 				qsvt_tools::GQSVTStrategy::Auto);
@@ -477,7 +559,7 @@ auto apply_default_inverse(Eigen::MatrixXcd const& matrix,
 		return output;
 	}
 
-	auto const angles = default_inverse_classic_angles();
+	auto const angles = default_inverse_classic_angles(matrix);
 	int const total_qubits = query_qubits(matrix) + 1;
 	Qureg qureg = createQureg(total_qubits);
 
@@ -557,6 +639,16 @@ auto padded_dim(Eigen::Index dim) -> Eigen::Index {
 auto apply_default_inverse_solve_style(Eigen::MatrixXcd const& matrix,
                                        Eigen::VectorXcd const& rhs,
                                        InverseMethod method) -> Eigen::VectorXcd {
+	auto const& family = select_default_inverse_family(matrix);
+	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
+			matrix, Eigen::ComputeThinU | Eigen::ComputeThinV);
+	if (svd.singularValues().size() == 0 || !std::isfinite(svd.singularValues()(0)) ||
+	    svd.singularValues()(0) <= 1e-15) {
+		throw std::runtime_error(
+				"failed to compute solve-style inverse physical scale");
+	}
+	double const physical_scale = svd.singularValues()(0) * family.reciprocal_scale;
+
 	Eigen::MatrixXcd const solve_matrix = matrix.adjoint();
 	Eigen::Index const rhs_dim = padded_dim(matrix.rows());
 	Eigen::Index const solution_dim = padded_dim(matrix.cols());
@@ -565,7 +657,7 @@ auto apply_default_inverse_solve_style(Eigen::MatrixXcd const& matrix,
 	rhs_padded.head(rhs.size()) = rhs;
 
 	if (method == InverseMethod::Generalized) {
-		auto const& controls = default_inverse_generalized_controls();
+		auto const controls = default_inverse_generalized_controls(matrix);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
 				solve_matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
 				qsvt_tools::GQSVTStrategy::Auto);
@@ -590,10 +682,10 @@ auto apply_default_inverse_solve_style(Eigen::MatrixXcd const& matrix,
 				                           qsvt_tools::GQSVTPostselection::Odd)
 						.head(solution_dim);
 		destroyQureg(qureg);
-		return output.head(matrix.cols());
+		return output.head(matrix.cols()) / physical_scale;
 	}
 
-	auto const angles = default_inverse_classic_angles();
+	auto const angles = default_inverse_classic_angles(matrix);
 	int const total_qubits = query_qubits(solve_matrix) + 1;
 	Qureg qureg = createQureg(total_qubits);
 	set_classic_top_block_input(qureg, rhs_padded);
@@ -611,7 +703,7 @@ auto apply_default_inverse_solve_style(Eigen::MatrixXcd const& matrix,
 			extract_classic_output_block(qureg, static_cast<int>(solution_dim),
 			                             angles.size());
 	destroyQureg(qureg);
-	return output.head(matrix.cols());
+	return output.head(matrix.cols()) / physical_scale;
 }
 
 auto reconstruct_default_inverse_solve_operator(Eigen::MatrixXcd const& matrix,
@@ -643,13 +735,12 @@ auto random_bounded_matrix(Eigen::Index rows,
 	       right.adjoint();
 }
 
-auto inverse_action_error_with_fixed_angles(
+auto inverse_action_error_with_fixed_controls(
 		Eigen::Matrix2cd const& matrix,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda,
+		std::vector<Eigen::Matrix2cd> const& controls,
 		Eigen::Vector2cd const& input_state) -> double {
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+			matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
 			qsvt_tools::GQSVTStrategy::Auto);
 	if (!circuit_opt) {
 		return std::numeric_limits<double>::infinity();
@@ -674,7 +765,8 @@ auto inverse_action_error_with_fixed_angles(
 	destroyQureg(qureg);
 
 	Eigen::Vector2cd actual = output.head(2).normalized();
-	Eigen::Vector2cd const expected = (matrix.inverse() * input_state).normalized();
+	Eigen::Vector2cd const expected =
+			(default_inverse_direct_operator(matrix) * input_state).normalized();
 
 	std::complex<double> const overlap = expected.dot(actual);
 	double const mag = std::abs(overlap);
@@ -685,22 +777,15 @@ auto inverse_action_error_with_fixed_angles(
 }
 
 auto inverse_poly_test_inputs()
-				-> std::tuple<Eigen::MatrixXcd, std::vector<std::pair<double, double>>, double,
+				-> std::tuple<Eigen::MatrixXcd, std::vector<Eigen::Matrix2cd>,
 				              Eigen::Matrix2cd> {
 	// Diagonal matrix with singular values {2, 3}; alpha = ||A|| = 3.
 	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Zero(2, 2);
 	matrix(0, 0) = 2.0;
 	matrix(1, 1) = 3.0;
 
-	// Precomputed degree-3 GQSP angles (theta, phi) implementing an odd inverse
-	// approximation under the C24/C25 postselection pipeline for this matrix.
-	std::vector<std::pair<double, double>> const angles{
-			{4.442390455611707, 1.231958350719552},
-			{0.417173705629521, 4.955999489946786},
-			{3.816870969844594, 0.548008281191282},
-			{2.967466739212089, 5.83058152134815},
-	};
-	return {matrix, angles, 0.0, matrix.inverse()};
+	return {matrix, default_inverse_generalized_controls(matrix),
+	        default_inverse_direct_operator(matrix)};
 }
 
 }  // namespace
@@ -709,11 +794,11 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
           "[unit][qsvt][circuit]") {
 	constexpr int matrix_size = 4;
 	constexpr int num_angles = 4;
-	auto angles = generate_test_angles(num_angles);
+	auto controls = generate_test_controls(num_angles);
 
 	SECTION("Hermitian matrix") {
 		auto matrix = random_hermitian_matrix(matrix_size);
-		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
 		REQUIRE(circuit_opt);
 		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
 	}
@@ -721,7 +806,7 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 	SECTION("Non-Hermitian matrix") {
 		auto matrix = qsvt_tools::block_encoding::pad_matrix_to_power_of_2(
 				random_matrix<std::complex<double>>(matrix_size, matrix_size));
-		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
 		REQUIRE(circuit_opt);
 		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
 	}
@@ -733,7 +818,7 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 		REQUIRE(encoding);
 		REQUIRE(utils::matrix::is_power_of_2(encoding->U.rows()));
 
-		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, angles);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
 		REQUIRE(circuit_opt);
 		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
 	}
@@ -741,12 +826,12 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 
 TEST_CASE("Generalized routing records layout metadata",
           "[unit][qsvt][routing][layout]") {
-	auto const angles = generate_test_angles(4);
+	auto const controls = generate_test_controls(4);
 
 	SECTION("Hermitian square inputs use the explicit direct Hermitian route") {
 		auto const matrix = random_hermitian_matrix(4);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::None,
+				matrix, controls, qsvt_tools::GQSVTPostselection::None,
 				qsvt_tools::GQSVTStrategy::DirectHermitian);
 		REQUIRE(circuit_opt.has_value());
 		REQUIRE(circuit_opt->generalized_layout().has_value());
@@ -781,7 +866,7 @@ TEST_CASE("Generalized routing records layout metadata",
 	SECTION("Controlled generalized circuits shift layout metadata") {
 		auto const matrix = random_hermitian_matrix(4);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::Even,
+				matrix, controls, qsvt_tools::GQSVTPostselection::Even,
 				qsvt_tools::GQSVTStrategy::DirectHermitian);
 		REQUIRE(circuit_opt.has_value());
 		REQUIRE(circuit_opt->generalized_layout().has_value());
@@ -805,10 +890,10 @@ TEST_CASE("Generalized routing records layout metadata",
 TEST_CASE("GQSVT postselection fails on empty support",
           "[unit][qsvt][postselection]") {
 	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Identity(2, 2);
-	auto angles = generate_test_angles(3);
+	auto controls = generate_test_controls(3);
 
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::Odd,
+			matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
 			qsvt_tools::GQSVTStrategy::Hermitianized);
 	REQUIRE(circuit_opt.has_value());
 	Qureg qureg = createQureg(require_generalized_layout(*circuit_opt).total_qubits());
@@ -823,9 +908,9 @@ TEST_CASE("GQSVT postselection fails on empty support",
 
 TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
           "[integration][qsvt][inverse][basis]") {
-	auto [matrix, angles, lambda, expected_inverse] = inverse_poly_test_inputs();
+	auto [matrix, controls, expected_inverse] = inverse_poly_test_inputs();
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+			matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
 			qsvt_tools::GQSVTStrategy::Auto);
 	REQUIRE(circuit_opt.has_value());
 	auto const& layout = require_generalized_layout(*circuit_opt);
@@ -861,9 +946,9 @@ TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
 
 TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
           "[integration][qsvt][inverse][state]") {
-	auto [matrix, angles, lambda, expected_inverse] = inverse_poly_test_inputs();
+	auto [matrix, controls, expected_inverse] = inverse_poly_test_inputs();
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, angles, lambda, qsvt_tools::GQSVTPostselection::Odd,
+			matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
 			qsvt_tools::GQSVTStrategy::Auto);
 	REQUIRE(circuit_opt.has_value());
 	auto const& layout = require_generalized_layout(*circuit_opt);
@@ -926,9 +1011,9 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 	}
 }
 
-TEST_CASE("Fixed inverse angles are matrix-specific and not portable by default",
+TEST_CASE("Catalog inverse controls remain portable across matrices that share a family",
           "[integration][qsvt][inverse][portability]") {
-	auto [fit_matrix_dynamic, angles, lambda, _] = inverse_poly_test_inputs();
+	auto [fit_matrix_dynamic, controls, _] = inverse_poly_test_inputs();
 	Eigen::Matrix2cd const fit_matrix = fit_matrix_dynamic;
 	Eigen::Matrix2cd shifted_matrix = Eigen::Matrix2cd::Zero();
 	shifted_matrix(0, 0) = 2.0;
@@ -939,14 +1024,14 @@ TEST_CASE("Fixed inverse angles are matrix-specific and not portable by default"
 	Eigen::Vector2cd const input_state = input_small / input_small.norm();
 
 	double const fit_error =
-			inverse_action_error_with_fixed_angles(fit_matrix, angles, lambda, input_state);
-	double const shifted_error = inverse_action_error_with_fixed_angles(
-			shifted_matrix, angles, lambda, input_state);
+			inverse_action_error_with_fixed_controls(fit_matrix, controls, input_state);
+	double const shifted_error = inverse_action_error_with_fixed_controls(
+			shifted_matrix, controls, input_state);
 
 	REQUIRE(std::isfinite(fit_error));
 	REQUIRE(std::isfinite(shifted_error));
 	REQUIRE(fit_error < 1e-3);
-	REQUIRE(shifted_error > fit_error * 20.0);
+	REQUIRE(shifted_error < 1e-3);
 }
 
 TEST_CASE("Classic public apply_qsvt reproduces simple monomials on scalar matrices",
@@ -1269,7 +1354,7 @@ TEST_CASE("Default inverse matches scaled inverse action on reported diagonal ma
 	for (auto const& spectrum : spectra) {
 		Eigen::Matrix4cd const matrix = spectrum.asDiagonal();
 		Eigen::Matrix4cd const expected_operator =
-				default_inverse_scale(matrix) * matrix.inverse();
+				default_inverse_direct_operator(matrix);
 		Eigen::Vector4cd const expected_state = expected_operator * input;
 
 		for (auto method : {InverseMethod::Generalized, InverseMethod::Classic}) {
@@ -1312,7 +1397,7 @@ TEST_CASE("Default inverse tracks scaled inverse action on seeded Hermitian syst
 		Eigen::VectorXcd const input =
 				test::support::normalize(test::support::random_complex_vector(4, rng));
 		Eigen::MatrixXcd const expected_operator =
-				default_inverse_scale(matrix) * matrix.inverse();
+				default_inverse_direct_operator(matrix);
 		Eigen::VectorXcd const expected_state = expected_operator * input;
 
 		for (auto method : {InverseMethod::Generalized, InverseMethod::Classic}) {
@@ -1363,7 +1448,7 @@ TEST_CASE("Default inverse matches scaled inverse action on full-rank general sq
 
 	for (auto const& matrix : matrices) {
 		Eigen::MatrixXcd const expected_operator =
-				default_inverse_scale(matrix) * matrix.inverse();
+				default_inverse_solve_operator_expected(matrix);
 		auto input_rng = test::support::make_rng(static_cast<std::uint32_t>(
 				matrix.rows() * 97 + matrix.cols() * 131));
 		Eigen::VectorXcd const input = test::support::normalize(
@@ -1413,7 +1498,7 @@ TEST_CASE("Default inverse tracks scaled inverse action on seeded general square
 					test::support::normalize(
 							test::support::random_complex_vector(size, rng));
 			Eigen::MatrixXcd const expected_operator =
-					default_inverse_scale(matrix) * matrix.inverse();
+					default_inverse_solve_operator_expected(matrix);
 			Eigen::VectorXcd const expected_state = expected_operator * input;
 
 			for (auto method : {InverseMethod::Generalized, InverseMethod::Classic}) {
@@ -1448,7 +1533,7 @@ TEST_CASE("GQSVT block-encoding factory override",
 	constexpr int num_angles = 3;
 
 	auto matrix = random_hermitian_matrix(matrix_size);
-	auto angles = generate_test_angles(num_angles);
+	auto controls = generate_test_controls(num_angles);
 
 	SECTION("Custom factory is invoked for circuit creation") {
 		bool factory_called = false;
@@ -1461,7 +1546,7 @@ TEST_CASE("GQSVT block-encoding factory override",
 		};
 
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, angles, 0.0, 1e-12, mock_factory);
+				matrix, controls, 1e-12, mock_factory);
 		REQUIRE(factory_called);
 		REQUIRE(circuit_opt);
 	}
@@ -1481,8 +1566,8 @@ TEST_CASE("GQSVT block-encoding factory override",
 		initZeroState(qureg);
 
 		bool const success = qsvt_tools::apply_gqsvt(
-				qureg, matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::None,
-				true, 1e-12, mock_factory);
+				qureg, matrix, controls, qsvt_tools::GQSVTPostselection::None, true,
+				1e-12, mock_factory);
 
 		REQUIRE(success);
 		REQUIRE(factory_called);

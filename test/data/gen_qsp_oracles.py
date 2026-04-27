@@ -16,8 +16,7 @@ from pyqsp.angle_sequence import QuantumSignalProcessingPhases
 from pyqsp.response import ComputeQSPResponse
 
 REGEN_CMD = (
-    'env UV_CACHE_DIR="$PWD/.cache/uv" uv run --with pyqsp '
-    '--with git+https://github.com/LorenzoLaneve/nlft-qsp '
+    'env UV_CACHE_DIR="$PWD/.cache/uv" uv run --extra qsp-oracles '
     'python test/data/gen_qsp_oracles.py'
 )
 CLASSIC_GRID = np.linspace(-1.0, 1.0, 81)
@@ -109,9 +108,6 @@ def generalized_case(degree: int) -> dict[str, object]:
         "degree": degree,
         "monomial_coefficients": monomial,
         "chebyshev_coefficients": cheb,
-        "phi": [float(value) for value in gqsp_fit.phi],
-        "theta": [float(value) for value in gqsp_fit.theta],
-        "lambda": float(gqsp_fit.lbd),
         "safety_scale": 0.0,
         "min_abs_x": 0.0,
         "samples": sample_points(CLASSIC_GRID, action),
@@ -136,9 +132,6 @@ def default_inverse_case() -> dict[str, object]:
         "degree": len(monomial) - 1,
         "monomial_coefficients": [float(value) for value in monomial],
         "chebyshev_coefficients": cheb,
-        "phi": [],
-        "theta": [],
-        "lambda": 0.0,
         "safety_scale": INVERSE_SCALE,
         "min_abs_x": 0.5,
         "samples": sample_points(INVERSE_GRID, action),

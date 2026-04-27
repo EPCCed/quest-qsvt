@@ -384,8 +384,8 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 		return std::unexpected(matrix_ref.error());
 	}
 	auto const& matrix = matrix_ref->get();
-	if (!has_values(inputs.gqsvt_angles) && !has_values(inputs.gqsvt_controls)) {
-		return std::unexpected(HadamardError::AnglesRequired);
+	if (!has_values(inputs.gqsvt_controls)) {
+		return std::unexpected(HadamardError::ControlsRequired);
 	}
 	if (std::abs(options.explicit_scale_c) <= kProbTol) {
 		return std::unexpected(HadamardError::ScaleFactorRequired);
@@ -433,18 +433,6 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 		                            }
 		                            return qsvt_tools::create_gqsvt_circuit(
 			                                    matrix, controls, inputs.postselection);
-	                            })
-	                            .or_else([&]() {
-		                            return inputs.gqsvt_angles.and_then(
-		                                    [&](auto const& angles)
-				                                    -> std::optional<qsvt_tools::circuit::Circuit> {
-			                                    if (angles.empty()) {
-				                                    return std::nullopt;
-			                                    }
-			                                    return qsvt_tools::create_gqsvt_circuit(
-			                                            matrix, angles, inputs.lambda,
-			                                            inputs.postselection);
-		                                    });
 	                            });
 	if (!qsvt_circuit) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
@@ -527,8 +515,8 @@ auto to_string(HadamardError error) -> std::string_view {
 			return "state vectors must be normalized";
 		case HadamardError::MatrixRequired:
 			return "matrix input required";
-		case HadamardError::AnglesRequired:
-			return "gqsvt angles required";
+		case HadamardError::ControlsRequired:
+			return "gqsvt controls required";
 		case HadamardError::ScaleFactorRequired:
 			return "non-zero scale factor required";
 		case HadamardError::CircuitConstructionFailed:

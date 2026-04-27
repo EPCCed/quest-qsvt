@@ -1,9 +1,9 @@
 #include "config/eigen.hpp"
 
 #include "standard_qsvt.hpp"
-#include "default_qsp_polynomials.hpp"
 #include "cli_driver.hpp"
 #include "io_manager.hpp"
+#include "pennylane_inverse_catalog.hpp"
 #include "qsvt_driver.hpp"
 #include "qsvt.hpp"
 
@@ -40,6 +40,9 @@ using json_poly = utils::reader::json::Polynomial;
 using json_qsp_angles = utils::reader::json::QSPPhaseAngles;
 using json_gqsp_angles = utils::reader::json::GQSPPhaseAngles;
 using json_input = utils::reader::json::QSPToolsInput;
+using inverse_catalog = utils::reader::inverse::PennylaneInverseCatalog;
+using inverse_selection = inverse_catalog::Selection;
+using inverse_family = inverse_catalog::Family;
 
 namespace driver_common = qsvt::cli_driver;
 using BlockEncodingFactory =
@@ -84,14 +87,13 @@ struct SolveMatrixInfo {
 
 struct SolveScale {
 	double reciprocal_scale = 1.0;
-	bool is_default_inverse = false;
+	bool uses_catalog_inverse = false;
 };
 
 struct PolynomialRouteInfo {
 	driver_common::PolyVariant original_variant;
 	std::optional<driver_common::PolyMonomial> monomial;
 	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
-	bool is_default_inverse = false;
 	bool multiplication_compatible = false;
 };
 
@@ -105,6 +107,30 @@ struct GeneralizedBuildSpec {
 	std::size_t control_gate_count = 0;
 	int total_qubits = 0;
 };
+
+auto build_generalized_circuit_spec(
+		Eigen::MatrixXcd const& matrix,
+		BlockEncodingFactory block_encoding_factory,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::GQSVTPostselection postselection,
+		qsvt_tools::GQSVTStrategy strategy)
+		-> std::expected<GeneralizedBuildSpec, std::string>;
+
+auto resolve_embedded_postselection_for_polynomial(
+		PostselectionMode requested,
+		qsvt_tools::GQSVTParity parity)
+		-> std::expected<qsvt_tools::GQSVTPostselection, std::string>;
+
+auto resolve_solve_postselection_for_generalized(
+		qsvt_tools::GQSVTParity parity)
+		-> std::expected<qsvt_tools::GQSVTPostselection, std::string>;
+
+auto resolve_generalized_strategy(
+		qsvt_tools::GQSVTStrategy requested_strategy,
+		bool projected_hermitian,
+		bool multiplication_compatible,
+		qsvt_tools::GQSVTPostselection resolved_postselection)
+		-> std::expected<qsvt_tools::GQSVTStrategy, std::string>;
 
 auto padded_dimension(Eigen::Index dim) -> Eigen::Index {
 	return static_cast<Eigen::Index>(
@@ -472,16 +498,8 @@ auto classify_monomial_parity(driver_common::PolyMonomial const& polynomial,
 
 auto classify_polynomial_route(json_poly const& input)
 		-> std::expected<PolynomialRouteInfo, std::string> {
-	bool const is_default_inverse =
-			utils::reader::json::defaults::is_inverse_2507_15537_kappa2_degree15(
-					input);
-	auto poly_variant = [&]() -> std::expected<driver_common::PolyVariant, std::string> {
-		if (is_default_inverse) {
-			return driver_common::PolyVariant{
-					driver_common::make_default_inverse_chebyshev_polynomial()};
-		}
-		return driver_common::make_polynomial_variant(input, true);
-	}();
+	auto poly_variant =
+			driver_common::make_polynomial_variant(input, true);
 	if (!poly_variant) {
 		return std::unexpected(poly_variant.error());
 	}
@@ -505,7 +523,6 @@ auto classify_polynomial_route(json_poly const& input)
 					*monomial}
 			                  : std::nullopt,
 			.parity = parity,
-			.is_default_inverse = is_default_inverse,
 			.multiplication_compatible =
 					nonnegative_support && parity != qsvt_tools::GQSVTParity::None,
 	};
@@ -587,9 +604,7 @@ auto synthesize_constant_generalized_controls(
 }
 
 auto solve_generalized_controls_from_variant(
-		driver_common::PolyVariant const& poly_variant,
-		bool is_default_inverse,
-		bool allow_precomputed_fallback)
+		driver_common::PolyVariant const& poly_variant)
 		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
 	auto constant_controls = synthesize_constant_generalized_controls(poly_variant);
 	if (!constant_controls) {
@@ -637,21 +652,6 @@ auto solve_generalized_controls_from_variant(
 					"The generalized NLFT solver requires strict contractivity of the analytic GQSP polynomial on the unit circle (||P||_inf < 1). "
 					"Rescale coefficients or provide explicit phases.");
 		}
-
-		if (driver_common::should_use_precomputed_default_fallback(
-				    is_default_inverse, allow_precomputed_fallback)) {
-			auto const fallback =
-					utils::reader::json::defaults::inverse_2507_15537_kappa2_degree15_gqsp();
-			bool const using_legacy_phi = fallback.theta.empty();
-			auto const& theta_x = using_legacy_phi ? fallback.phi : fallback.theta;
-			return driver_common::make_gqsvt_control_gates(theta_x, fallback.psi,
-			                                               fallback.lambda);
-		}
-
-		if (is_default_inverse && !allow_precomputed_fallback) {
-			spdlog::info(
-					"Re-run with --allow-precomputed-fallback to permit built-in precomputed phases for the default inverse polynomial.");
-		}
 		return std::unexpected(std::string{"Generalized phase solving failed"});
 	}
 
@@ -663,12 +663,258 @@ auto solve_generalized_controls_from_variant(
 }
 
 auto solve_generalized_controls_from_polynomial(
-		PolynomialRouteInfo const& route,
-		bool allow_precomputed_fallback)
+		PolynomialRouteInfo const& route)
 		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
-	return solve_generalized_controls_from_variant(
-			route.original_variant, route.is_default_inverse,
-			allow_precomputed_fallback);
+	return solve_generalized_controls_from_variant(route.original_variant);
+}
+
+auto format_epsilon_bucket(double epsilon) -> std::string {
+	return fmt::format("{:.3g}", epsilon);
+}
+
+auto format_inverse_relaxation_path(inverse_selection const& selection)
+		-> std::string {
+	std::string text;
+	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+		if (idx != 0U) {
+			text += " -> ";
+		}
+		text += format_epsilon_bucket(selection.families[idx].get().epsilon);
+	}
+	return text;
+}
+
+void log_inverse_selection(inverse_selection const& selection) {
+	auto const& family = selection.families.front().get();
+	spdlog::info(
+			"Using Pennylane inverse family '{}' (kappa={}, epsilon={}, degree={}, reciprocal_scale={:.12g})",
+			family.id, family.kappa, format_epsilon_bucket(family.epsilon),
+			family.degree, family.reciprocal_scale);
+	if (selection.families.size() > 1U) {
+		spdlog::info("If NLFT synthesis fails, relaxing within kappa={} through epsilon buckets {}",
+		             selection.kappa_bucket,
+		             format_inverse_relaxation_path(selection));
+	}
+}
+
+auto solve_generalized_controls_from_inverse_selection(
+		inverse_selection const& selection)
+		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
+	std::string last_error = "no inverse family candidates were provided";
+	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+		auto const& family = selection.families[idx].get();
+		auto controls = solve_generalized_controls_from_variant(
+				driver_common::PolyVariant{
+						driver_common::make_inverse_chebyshev_polynomial(family)});
+		if (controls) {
+			if (idx != 0U) {
+				spdlog::warn(
+						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after NLFT synthesis failure",
+						format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
+			}
+			return controls;
+		}
+		last_error = controls.error();
+		if (idx + 1U < selection.families.size()) {
+			auto const& next_family = selection.families[idx + 1U].get();
+			spdlog::warn(
+					"NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
+					family.id, format_epsilon_bucket(family.epsilon), last_error,
+					format_epsilon_bucket(next_family.epsilon));
+		}
+	}
+
+	return std::unexpected(fmt::format(
+			"Generalized phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
+			selection.kappa_bucket, format_inverse_relaxation_path(selection),
+			last_error));
+}
+
+auto solve_classic_payload_from_variant(driver_common::PolyVariant const& poly_variant)
+		-> std::expected<ClassicPayload, std::string> {
+	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
+	auto phases_expected = std::visit(
+			[&solver](auto const& poly_val) {
+				return solver.find_qsp_angles(poly_val);
+			},
+			poly_variant);
+	if (!phases_expected) {
+		auto const err = phases_expected.error();
+		spdlog::error("Classic QSP angle synthesis failed: {}",
+		              driver_common::qsp_error_to_string(err));
+		if (err == driver_common::qsp_solvers::QSPError::
+				          InvalidPolynomialNonContractive) {
+			if (auto diag =
+					        driver_common::estimate_unit_circle_sup_norm(
+									poly_variant);
+			    diag) {
+				spdlog::error(
+						"Estimated unit-circle sup norm ||B||_inf = {:.12g} "
+						"(eta = 1 - ||B||_inf = {:.12g})",
+						diag->sup_norm, diag->eta);
+			}
+		}
+		return std::unexpected(std::string{"Classic angle synthesis failed"});
+	}
+	return ClassicPayload{
+			.phases = std::move(phases_expected->angles),
+			.lambda = 0.0,
+	};
+}
+
+auto resolve_classic_payload_from_inverse_selection(
+		inverse_selection const& selection)
+		-> std::expected<ClassicPayload, std::string> {
+	std::string last_error = "no inverse family candidates were provided";
+	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+		auto const& family = selection.families[idx].get();
+		auto payload = solve_classic_payload_from_variant(driver_common::PolyVariant{
+				driver_common::make_inverse_chebyshev_polynomial(family)});
+		if (payload) {
+			if (idx != 0U) {
+				spdlog::warn(
+						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after classic NLFT synthesis failure",
+						format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
+			}
+			return payload;
+		}
+		last_error = payload.error();
+		if (idx + 1U < selection.families.size()) {
+			auto const& next_family = selection.families[idx + 1U].get();
+			spdlog::warn(
+					"Classic NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
+					family.id, format_epsilon_bucket(family.epsilon), last_error,
+					format_epsilon_bucket(next_family.epsilon));
+		}
+	}
+
+	return std::unexpected(fmt::format(
+			"Classic phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
+			selection.kappa_bucket, format_inverse_relaxation_path(selection),
+			last_error));
+}
+
+auto build_generalized_spec_from_inverse_selection(
+		inverse_selection const& selection,
+		OperatorInput const& operator_input,
+		qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GeneralizedBuildSpec, std::string> {
+	auto runtime_encoding = load_runtime_block_encoding(operator_input);
+	if (!runtime_encoding) {
+		return std::unexpected(runtime_encoding.error());
+	}
+
+	auto polynomial_route = classify_polynomial_route(
+			driver_common::make_inverse_polynomial_payload(
+					selection.families.front().get()));
+	if (!polynomial_route) {
+		return std::unexpected(polynomial_route.error());
+	}
+
+	auto const postselection =
+			resolve_solve_postselection_for_generalized(polynomial_route->parity);
+	if (!postselection) {
+		return std::unexpected(postselection.error());
+	}
+
+	auto strategy = resolve_generalized_strategy(
+			requested_strategy, is_projected_hermitian(*runtime_encoding),
+			polynomial_route->multiplication_compatible, *postselection);
+	if (!strategy) {
+		return std::unexpected(strategy.error());
+	}
+
+	auto const build_original_route =
+			[&](qsvt_tools::GQSVTStrategy original_strategy)
+					-> std::expected<GeneralizedBuildSpec, std::string> {
+				auto controls =
+						solve_generalized_controls_from_inverse_selection(selection);
+				if (!controls) {
+					return std::unexpected(controls.error());
+				}
+				return build_generalized_circuit_spec(
+						operator_input.matrix,
+						capture_block_encoding_factory(*runtime_encoding), *controls,
+						*postselection, original_strategy);
+			};
+
+	if (*strategy == qsvt_tools::GQSVTStrategy::Multiplication) {
+		if (!polynomial_route->monomial.has_value()) {
+			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+				return std::unexpected(
+						"Multiplication routing requires a polynomial payload convertible to non-negative monomial support");
+			}
+			spdlog::warn(
+					"Falling back to hermitianized generalized routing because multiplication preprocessing requires a monomial conversion");
+			return build_original_route(qsvt_tools::GQSVTStrategy::Hermitianized);
+		}
+
+		auto reduced_poly = compress_polynomial_by_parity(
+				*polynomial_route->monomial,
+				postselection_to_parity(*postselection));
+		if (reduced_poly) {
+			std::string last_error =
+					"reduced multiplication polynomial could not be synthesized";
+			for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+				auto const& family = selection.families[idx].get();
+				auto family_route = classify_polynomial_route(
+						driver_common::make_inverse_polynomial_payload(family));
+				if (!family_route || !family_route->monomial.has_value()) {
+					last_error = family_route ? "inverse family lost monomial form" :
+					                         family_route.error();
+				} else {
+					auto family_reduced = compress_polynomial_by_parity(
+							*family_route->monomial,
+							postselection_to_parity(*postselection));
+					if (!family_reduced) {
+						last_error = family_reduced.error();
+					} else {
+						auto reduced_controls = solve_generalized_controls_from_variant(
+								driver_common::PolyVariant{*family_reduced});
+						if (reduced_controls) {
+							if (idx != 0U) {
+								spdlog::warn(
+										"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after multiplication-route NLFT synthesis failure",
+										format_epsilon_bucket(family.epsilon),
+										selection.kappa_bucket);
+							}
+							return build_generalized_circuit_spec(
+									operator_input.matrix,
+									capture_block_encoding_factory(*runtime_encoding),
+									*reduced_controls, *postselection,
+									qsvt_tools::GQSVTStrategy::Multiplication);
+						}
+						last_error = reduced_controls.error();
+					}
+				}
+				if (idx + 1U < selection.families.size()) {
+					auto const& next_family = selection.families[idx + 1U].get();
+					spdlog::warn(
+							"Multiplication-route NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
+							family.id, format_epsilon_bucket(family.epsilon),
+							last_error,
+							format_epsilon_bucket(next_family.epsilon));
+				}
+			}
+
+			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+				return std::unexpected(last_error);
+			}
+			spdlog::warn(
+					"Falling back to hermitianized generalized routing after multiplication synthesis failed: {}",
+					last_error);
+		} else if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+			return std::unexpected(reduced_poly.error());
+		} else {
+			spdlog::warn(
+					"Falling back to hermitianized generalized routing because multiplication preprocessing is incompatible: {}",
+					reduced_poly.error());
+		}
+
+		return build_original_route(qsvt_tools::GQSVTStrategy::Hermitianized);
+	}
+
+	return build_original_route(*strategy);
 }
 
 auto build_generalized_circuit_spec(
@@ -870,16 +1116,9 @@ auto build_generalized_spec_from_gqsp(
 		return std::unexpected(runtime_encoding.error());
 	}
 
-	bool const using_legacy_phi = input.theta.empty();
-	auto const& theta_x = using_legacy_phi ? input.phi : input.theta;
-	auto const& psi_z = input.psi;
-	if (theta_x.size() != psi_z.size() || theta_x.empty()) {
+	if (input.phi.size() != input.psi.size() || input.phi.empty()) {
 		return std::unexpected(
-				"GQSP phase arrays theta/phi and psi must be equal and non-empty");
-	}
-	if (using_legacy_phi) {
-		spdlog::warn(
-				"GQSP JSON field 'phi' is deprecated; use 'theta' instead");
+				"GQSP phase arrays phi and psi must be equal and non-empty");
 	}
 
 	auto const postselection =
@@ -901,12 +1140,17 @@ auto build_generalized_spec_from_gqsp(
 		return std::unexpected(strategy.error());
 	}
 
-	auto const control_gates =
-			driver_common::make_gqsvt_control_gates(theta_x, psi_z, input.lambda);
+	auto const controls =
+			driver_common::qsp_solvers::make_gqsp_control_sequence<double>(
+					input.psi, input.phi);
+	if (!controls) {
+		return std::unexpected(
+				"Failed to construct generalized control sequence from phi/psi payload");
+	}
 	return build_generalized_circuit_spec(operator_input.matrix,
 	                                      capture_block_encoding_factory(
 			                                      *runtime_encoding),
-	                                      control_gates, *postselection,
+	                                      controls->gates, *postselection,
 	                                      *strategy);
 }
 
@@ -915,8 +1159,7 @@ auto build_generalized_spec_from_polynomial(
 		OperatorInput const& operator_input,
 		WorkflowMode workflow,
 		PostselectionMode requested_postselection,
-		qsvt_tools::GQSVTStrategy requested_strategy,
-		bool allow_precomputed_fallback)
+		qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GeneralizedBuildSpec, std::string> {
 	auto runtime_encoding = load_runtime_block_encoding(operator_input);
 	if (!runtime_encoding) {
@@ -949,7 +1192,7 @@ auto build_generalized_spec_from_polynomial(
 			[&](qsvt_tools::GQSVTStrategy original_strategy)
 					-> std::expected<GeneralizedBuildSpec, std::string> {
 				auto controls = solve_generalized_controls_from_polynomial(
-						*polynomial_route, allow_precomputed_fallback);
+						*polynomial_route);
 				if (!controls) {
 					return std::unexpected(controls.error());
 				}
@@ -975,7 +1218,7 @@ auto build_generalized_spec_from_polynomial(
 				postselection_to_parity(*postselection));
 		if (reduced_poly) {
 			auto reduced_controls = solve_generalized_controls_from_variant(
-					driver_common::PolyVariant{*reduced_poly}, false, false);
+					driver_common::PolyVariant{*reduced_poly});
 			if (reduced_controls) {
 				return build_generalized_circuit_spec(
 						operator_input.matrix,
@@ -1008,8 +1251,7 @@ auto resolve_generalized_build_spec(
 		OperatorInput const& operator_input,
 		WorkflowMode workflow,
 		PostselectionMode requested_postselection,
-		qsvt_tools::GQSVTStrategy requested_strategy,
-		bool allow_precomputed_fallback)
+		qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GeneralizedBuildSpec, std::string> {
 	return std::visit(
 			[&](auto const& payload)
@@ -1025,8 +1267,7 @@ auto resolve_generalized_build_spec(
 				} else if constexpr (std::is_same_v<T, json_poly>) {
 					return build_generalized_spec_from_polynomial(
 							payload, operator_input, workflow, requested_postselection,
-							requested_strategy,
-							allow_precomputed_fallback);
+							requested_strategy);
 				} else {
 					static_assert(always_false_v<T>, "Unhandled generalized payload type");
 				}
@@ -1034,8 +1275,7 @@ auto resolve_generalized_build_spec(
 			input);
 }
 
-auto resolve_classic_payload(json_input const& input,
-                             bool allow_precomputed_fallback)
+auto resolve_classic_payload(json_input const& input)
 		-> std::expected<ClassicPayload, std::string> {
 	return std::visit(
 			[&](auto const& payload) -> std::expected<ClassicPayload, std::string> {
@@ -1052,53 +1292,12 @@ auto resolve_classic_payload(json_input const& input,
 					return std::unexpected(
 							"Classic QSVT does not accept GQSP angle JSON; pass QSP angles or a compatible polynomial.");
 				} else if constexpr (std::is_same_v<T, json_poly>) {
-					bool const is_default_inverse =
-							utils::reader::json::defaults::
-									is_inverse_2507_15537_kappa2_degree15(payload);
-					if (allow_precomputed_fallback && is_default_inverse) {
-						spdlog::warn(
-								"--allow-precomputed-fallback is ignored in classic mode because no native classic fallback phase set is bundled.");
-					}
-					auto poly_variant = [&]() -> std::expected<driver_common::PolyVariant,
-					                                           std::string> {
-						if (is_default_inverse) {
-							return driver_common::PolyVariant{
-									driver_common::make_default_inverse_chebyshev_polynomial()};
-						}
-						return driver_common::make_polynomial_variant(payload, true);
-					}();
+					auto poly_variant =
+							driver_common::make_polynomial_variant(payload, true);
 					if (!poly_variant) {
 						return std::unexpected(poly_variant.error());
 					}
-					driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar>
-							solver{};
-					auto phases_expected = std::visit(
-							[&solver](auto const& poly_val) {
-								return solver.find_qsp_angles(poly_val);
-							},
-							*poly_variant);
-					if (!phases_expected) {
-						auto const err = phases_expected.error();
-						spdlog::error("Classic QSP angle synthesis failed: {}",
-						              driver_common::qsp_error_to_string(err));
-						if (err == driver_common::qsp_solvers::QSPError::
-								          InvalidPolynomialNonContractive) {
-							if (auto diag =
-									        driver_common::estimate_unit_circle_sup_norm(
-													*poly_variant);
-							    diag) {
-								spdlog::error(
-										"Estimated unit-circle sup norm ||B||_inf = {:.12g} "
-										"(eta = 1 - ||B||_inf = {:.12g})",
-										diag->sup_norm, diag->eta);
-							}
-						}
-						return std::unexpected(std::string{"Classic angle synthesis failed"});
-					}
-					return ClassicPayload{
-							.phases = std::move(phases_expected->angles),
-							.lambda = 0.0,
-					};
+					return solve_classic_payload_from_variant(*poly_variant);
 				} else {
 					static_assert(always_false_v<T>, "Unhandled classic payload type");
 				}
@@ -1156,15 +1355,8 @@ auto validate_solve_payload(json_input const& input)
 			[](auto const& payload) -> std::expected<void, std::string> {
 				using T = std::decay_t<decltype(payload)>;
 				if constexpr (std::is_same_v<T, json_poly>) {
-					auto poly_variant = [&]() -> std::expected<driver_common::PolyVariant,
-					                                           std::string> {
-						if (utils::reader::json::defaults::
-								    is_inverse_2507_15537_kappa2_degree15(payload)) {
-							return driver_common::PolyVariant{
-									driver_common::make_default_inverse_chebyshev_polynomial()};
-						}
-						return driver_common::make_polynomial_variant(payload, true);
-					}();
+					auto poly_variant =
+							driver_common::make_polynomial_variant(payload, true);
 					if (!poly_variant) {
 						return std::unexpected(poly_variant.error());
 					}
@@ -1175,27 +1367,22 @@ auto validate_solve_payload(json_input const& input)
 			input);
 }
 
-auto resolve_solve_scale(json_input const& input, CliConfig const& config)
+auto resolve_inverse_selection(SolveMatrixInfo const& info, CliConfig const& config)
+		-> std::expected<inverse_selection, std::string> {
+	return driver_common::select_inverse_catalog_for_condition_number(
+			info.condition_number, config.inverse_max_error);
+}
+
+auto resolve_solve_scale(CliConfig const& config, inverse_family const* family)
 		-> std::expected<SolveScale, std::string> {
 	SolveScale scale{};
-	std::visit(
-			[&](auto const& payload) {
-				using T = std::decay_t<decltype(payload)>;
-				if constexpr (std::is_same_v<T, json_poly>) {
-					scale.is_default_inverse =
-							utils::reader::json::defaults::
-									is_inverse_2507_15537_kappa2_degree15(payload);
-				}
-			},
-			input);
-
-	if (scale.is_default_inverse) {
+	if (family != nullptr) {
 		if (config.has_transform_scale) {
 			spdlog::warn(
-					"Ignoring --transform-scale for the built-in default inverse payload; using the bundled safety scale");
+					"Ignoring --transform-scale because omitted --qsp uses the selected Pennylane inverse family reciprocal scale");
 		}
-		scale.reciprocal_scale =
-				utils::reader::json::defaults::inverse_2507_15537_safety_scale;
+		scale.reciprocal_scale = family->reciprocal_scale;
+		scale.uses_catalog_inverse = true;
 	} else {
 		scale.reciprocal_scale = config.transform_scale;
 	}
@@ -1206,21 +1393,6 @@ auto resolve_solve_scale(json_input const& input, CliConfig const& config)
 				"Solve workflow requires a non-zero finite transform scale");
 	}
 	return scale;
-}
-
-auto validate_default_inverse_contract(SolveMatrixInfo const& info)
-		-> std::expected<void, std::string> {
-	double const sigma_ratio = info.sigma_min / info.sigma_max;
-	double const required_min =
-			1.0 / utils::reader::json::defaults::inverse_2507_15537_kappa;
-	if (sigma_ratio + 1e-12 < required_min) {
-		return std::unexpected(fmt::format(
-				"The built-in default inverse polynomial is only valid when the normalized singular values lie in [{:.6f}, 1]. "
-				"Observed sigma_min / alpha = {:.6f} (alpha = {:.6e}, sigma_min = {:.6e}, kappa ~= {:.6e}).",
-				required_min, sigma_ratio, info.sigma_max, info.sigma_min,
-				info.condition_number));
-	}
-	return {};
 }
 
 }  // namespace
@@ -1541,46 +1713,70 @@ auto run_simulation(CliConfig const& config) -> int {
 				stored.padded_cols, stored.padded_rows + stored.padded_cols);
 	}
 
-	if (!config.quiet) {
-		spdlog::info("Loading QSP input from {}", config.qsp_input_path.string());
-	}
-	auto const qsp_result =
-			utils::reader::json::read_json_input(config.qsp_input_path);
-	if (!qsp_result) {
-		spdlog::error("Failed to parse QSP JSON: {}",
-		              glz::format_error(qsp_result.error()));
+	std::optional<json_input> qsp_payload;
+	std::optional<inverse_selection> inverse_plan;
+	if (config.qsp_input_path) {
+		if (!config.quiet) {
+			spdlog::info("Loading QSP input from {}", config.qsp_input_path->string());
+		}
+		auto parsed_qsp =
+				utils::reader::json::read_json_input(*config.qsp_input_path);
+		if (!parsed_qsp) {
+			spdlog::error("Failed to parse QSP JSON: {}", parsed_qsp.error());
+			return EXIT_FAILURE;
+		}
+		qsp_payload = std::move(*parsed_qsp);
+		if (config.workflow == WorkflowMode::Solve &&
+		    config.has_inverse_max_error) {
+			spdlog::warn(
+					"Ignoring --inverse-max-error because an explicit --qsp payload was provided");
+		}
+	} else if (config.workflow == WorkflowMode::Solve) {
+		auto selection = resolve_inverse_selection(*solve_info, config);
+		if (!selection) {
+			spdlog::error("{}", selection.error());
+			return EXIT_FAILURE;
+		}
+		log_inverse_selection(*selection);
+		inverse_plan = std::move(*selection);
+	} else {
+		spdlog::error(
+				"Embedded workflow requires an explicit QSP payload");
 		return EXIT_FAILURE;
 	}
 
 	std::optional<SolveScale> solve_scale;
 	if (config.workflow == WorkflowMode::Solve) {
-		auto payload_valid = validate_solve_payload(*qsp_result);
-		if (!payload_valid) {
-			spdlog::error("{}", payload_valid.error());
-			return EXIT_FAILURE;
+		if (qsp_payload) {
+			auto payload_valid = validate_solve_payload(*qsp_payload);
+			if (!payload_valid) {
+				spdlog::error("{}", payload_valid.error());
+				return EXIT_FAILURE;
+			}
 		}
-		auto scale_expected = resolve_solve_scale(*qsp_result, config);
+		auto const* selected_family =
+				inverse_plan ? &inverse_plan->families.front().get() : nullptr;
+		auto scale_expected = resolve_solve_scale(config, selected_family);
 		if (!scale_expected) {
 			spdlog::error("{}", scale_expected.error());
 			return EXIT_FAILURE;
 		}
 		solve_scale = *scale_expected;
-		if (solve_scale->is_default_inverse) {
-			auto contract_valid = validate_default_inverse_contract(*solve_info);
-			if (!contract_valid) {
-				spdlog::error("{}", contract_valid.error());
-				return EXIT_FAILURE;
-			}
-		}
 	}
 
 	std::optional<GeneralizedBuildSpec> generalized_spec;
+	std::optional<ClassicPayload> classic_payload;
 	std::optional<std::size_t> classic_phase_count;
 	if (config.method == QSVTMethod::Generalized) {
-		auto spec_expected = resolve_generalized_build_spec(
-				qsp_result.value(), operator_input, config.workflow,
-				config.postselection, config.generalized_strategy,
-				config.allow_precomputed_fallback);
+		auto spec_expected =
+				qsp_payload
+						? resolve_generalized_build_spec(
+								  *qsp_payload, operator_input, config.workflow,
+								  config.postselection,
+								  config.generalized_strategy)
+						: build_generalized_spec_from_inverse_selection(
+								  *inverse_plan, operator_input,
+								  config.generalized_strategy);
 		if (!spec_expected) {
 			spdlog::error("{}", spec_expected.error());
 			return EXIT_FAILURE;
@@ -1594,13 +1790,15 @@ auto run_simulation(CliConfig const& config) -> int {
 				gqsvt_parity_label(generalized_spec->parity));
 	} else {
 		auto payload_expected =
-				resolve_classic_payload(qsp_result.value(),
-				                        config.allow_precomputed_fallback);
+				qsp_payload ? resolve_classic_payload(*qsp_payload)
+				            : resolve_classic_payload_from_inverse_selection(
+								      *inverse_plan);
 		if (!payload_expected) {
 			spdlog::error("{}", payload_expected.error());
 			return EXIT_FAILURE;
 		}
-		classic_phase_count = payload_expected->phases.size();
+		classic_payload = std::move(*payload_expected);
+		classic_phase_count = classic_payload->phases.size();
 	}
 
 	int total_qubits = 0;
@@ -1740,14 +1938,7 @@ auto run_simulation(CliConfig const& config) -> int {
 				qureg, generalized_spec->circuit, generalized_spec->postselection,
 				config.workflow == WorkflowMode::Embedded);
 	} else {
-		auto payload_expected =
-				resolve_classic_payload(*qsp_result,
-				                        config.allow_precomputed_fallback);
-		if (!payload_expected) {
-			spdlog::error("{}", payload_expected.error());
-			return EXIT_FAILURE;
-		}
-		auto const& payload = *payload_expected;
+		auto const& payload = *classic_payload;
 		auto const postselection =
 				resolve_classic_postselection(config.postselection);
 		spdlog::info("Applying classic QSVT with {} phase angles (λ = {:.6f})",
