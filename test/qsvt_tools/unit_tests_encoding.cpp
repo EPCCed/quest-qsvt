@@ -7,13 +7,41 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
+#include <complex>
 #include <Eigen/Eigen>
 #include <random>
+#include <variant>
 
 #include "encoding/hermitianisation.hpp"
+#include "encoding/projected_unitary_encoding.hpp"
+#include "gates.hpp"
 #include "utilities.hpp"
 
 static constexpr bool VERBOSE = false;
+
+namespace {
+
+auto projector_phase_unitary(Eigen::MatrixXcd const& projector, double phase)
+		-> Eigen::MatrixXcd {
+	std::complex<double> const plus = std::exp(std::complex<double>{0.0, phase});
+	std::complex<double> const minus =
+			std::exp(std::complex<double>{0.0, -phase});
+	return (minus * Eigen::MatrixXcd::Identity(projector.rows(), projector.cols()) +
+	        (plus - minus) * projector)
+			.eval();
+}
+
+auto require_single_unitary(qsvt_tools::circuit::Circuit const& circuit)
+		-> qsvt_tools::gates::StateControlledUnitaryOp const& {
+	REQUIRE(circuit.size() == 1U);
+	auto const* op =
+			std::get_if<qsvt_tools::gates::StateControlledUnitaryOp>(
+					&circuit.operations().front());
+	REQUIRE(op != nullptr);
+	return *op;
+}
+
+}  // namespace
 
 TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
                    "[unit][unit][matrix]",
@@ -91,6 +119,83 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
 			std::println("Pi_bar:\n{}", Pibar);
 		}
 	}
+}
+
+TEST_CASE("Default projected-unitary circuit encoding lifts dense block encoding",
+          "[unit][encoding][circuit]") {
+	Eigen::MatrixXcd matrix(2, 2);
+	matrix << 0.25, std::complex<double>{0.0, -0.5},
+			std::complex<double>{0.125, 0.25}, -0.375;
+
+	auto const dense_encoding =
+			qsvt_tools::block_encoding::create_block_encoding(matrix);
+	REQUIRE(dense_encoding);
+
+	auto const circuit_encoding =
+			qsvt_tools::encoding::create_projected_unitary_encoding(matrix);
+	REQUIRE(circuit_encoding);
+
+	auto const query_qubits =
+			static_cast<int>(std::log2(static_cast<double>(dense_encoding->U.rows())));
+	REQUIRE(circuit_encoding->num_qubits == query_qubits);
+	CHECK(std::abs(circuit_encoding->alpha - dense_encoding->alpha) < 1e-12);
+	CHECK(circuit_encoding->left.layout.query_qubits ==
+	      std::vector<int>{0, 1});
+	CHECK(circuit_encoding->right.layout.query_qubits ==
+	      std::vector<int>{0, 1});
+
+	auto const& unitary = require_single_unitary(circuit_encoding->unitary);
+	CHECK(unitary.control_qubits().empty());
+	CHECK(unitary.target_qubits() == std::vector<int>{0, 1});
+	CHECK_FALSE(unitary.conjugate_transpose());
+	CHECK((unitary.unitary() - dense_encoding->U).lpNorm<Eigen::Infinity>() <
+	      1e-12);
+
+	auto const& adjoint = require_single_unitary(circuit_encoding->adjoint);
+	CHECK(adjoint.target_qubits() == std::vector<int>{0, 1});
+	CHECK(adjoint.conjugate_transpose());
+	CHECK((adjoint.unitary() - dense_encoding->U).lpNorm<Eigen::Infinity>() <
+	      1e-12);
+}
+
+TEST_CASE("Default projected-unitary projectors expose circuit phases and flags",
+          "[unit][encoding][circuit]") {
+	Eigen::MatrixXcd matrix(1, 1);
+	matrix << 0.5;
+	auto const dense_encoding =
+			qsvt_tools::block_encoding::create_block_encoding(matrix);
+	REQUIRE(dense_encoding);
+
+	auto const circuit_encoding =
+			qsvt_tools::encoding::create_projected_unitary_encoding(matrix);
+	REQUIRE(circuit_encoding);
+
+	double constexpr phase = 0.37;
+	auto left_phase = circuit_encoding->left.phase(phase);
+	REQUIRE(left_phase);
+	auto const& left_phase_gate = require_single_unitary(*left_phase);
+	auto const left_projector =
+			(dense_encoding->PiL * dense_encoding->PiL.adjoint()).eval();
+	CHECK((left_phase_gate.unitary() -
+	       projector_phase_unitary(left_projector, phase))
+	              .lpNorm<Eigen::Infinity>() < 1e-12);
+
+	auto right_reflection = circuit_encoding->right.reflection;
+	auto const& reflection_gate = require_single_unitary(right_reflection);
+	auto const expected_reflection =
+			qsvt_tools::gates::reflection_matrix<
+					Eigen::MatrixXcd,
+					qsvt_tools::gates::reflection_convention::Negative>(
+					dense_encoding->PiR);
+	CHECK((reflection_gate.unitary() - expected_reflection)
+	              .lpNorm<Eigen::Infinity>() < 1e-12);
+
+	auto flag_flip = circuit_encoding->left.flip_complement_into_flag(1);
+	REQUIRE(flag_flip);
+	auto const& flip_gate = require_single_unitary(*flag_flip);
+	CHECK(flip_gate.target_qubits() == std::vector<int>{0, 1});
+	CHECK(utils::matrix::is_unitary(flip_gate.unitary()));
+	CHECK(flip_gate.unitary().rows() == dense_encoding->U.rows() * 2);
 }
 
 TEMPLATE_TEST_CASE("Block Embedding Dynamic Matrix",

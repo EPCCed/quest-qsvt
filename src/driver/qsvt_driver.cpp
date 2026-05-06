@@ -50,6 +50,8 @@ using BlockEncodingFactory =
 				Eigen::MatrixXcd const&)>;
 using RuntimeBlockEncoding =
 		qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>;
+using ProjectedUnitaryEncoding =
+		qsvt_tools::encoding::ProjectedUnitaryEncodingCircuit;
 
 template <typename T>
 constexpr bool always_false_v = false;
@@ -317,18 +319,6 @@ auto make_preset_state(Eigen::Index dim, InitialStatePreset preset)
 	return state;
 }
 
-auto embed_original_rhs_generalized(Eigen::VectorXcd const& rhs, int total_qubits)
-		-> Eigen::VectorXcd {
-	Eigen::VectorXcd full =
-			Eigen::VectorXcd::Zero(static_cast<Eigen::Index>(1ULL << total_qubits));
-	for (Eigen::Index i = 0; i < rhs.size(); ++i) {
-		auto const idx =
-				(static_cast<std::size_t>(i) << 2U) | static_cast<std::size_t>(0b10U);
-		full(static_cast<Eigen::Index>(idx)) = rhs(i);
-	}
-	return full;
-}
-
 auto embed_original_rhs_classic(Eigen::VectorXcd const& rhs, int total_qubits)
 		-> Eigen::VectorXcd {
 	Eigen::VectorXcd full =
@@ -338,18 +328,6 @@ auto embed_original_rhs_classic(Eigen::VectorXcd const& rhs, int total_qubits)
 		full(static_cast<Eigen::Index>(idx)) = rhs(i);
 	}
 	return full;
-}
-
-auto extract_generalized_left_block(Eigen::VectorXcd const& state,
-                                    Eigen::Index padded_dim)
-		-> Eigen::VectorXcd {
-	Eigen::VectorXcd out = Eigen::VectorXcd::Zero(padded_dim);
-	for (Eigen::Index i = 0; i < padded_dim; ++i) {
-		auto const base = static_cast<std::size_t>(i) << 2U;
-		out(i) =
-				state(static_cast<Eigen::Index>(base | static_cast<std::size_t>(0b00U)));
-	}
-	return out;
 }
 
 auto extract_classic_solution(Eigen::VectorXcd const& state,
@@ -440,6 +418,25 @@ auto load_runtime_block_encoding(OperatorInput const& input)
 				"Failed to construct the canonical block encoding for generalized QSVT");
 	}
 	return *encoding_opt;
+}
+
+auto load_projected_unitary_encoding(Eigen::MatrixXcd const& matrix,
+                                     BlockEncodingFactory const& factory)
+		-> std::expected<ProjectedUnitaryEncoding, std::string> {
+	auto encoding_opt = factory ? factory(matrix)
+	                            : qsvt_tools::block_encoding::create_block_encoding(
+			                                      matrix);
+	if (!encoding_opt) {
+		return std::unexpected(
+				"Failed to construct the canonical block encoding for circuit QSVT");
+	}
+	auto projected =
+			qsvt_tools::encoding::from_block_encoding(*encoding_opt, 1e-12);
+	if (!projected) {
+		return std::unexpected(
+				"Failed to lift the block encoding into a projected-unitary circuit encoding");
+	}
+	return *projected;
 }
 
 auto is_projected_hermitian(RuntimeBlockEncoding const& encoding,
@@ -924,9 +921,12 @@ auto build_generalized_circuit_spec(
 		qsvt_tools::GQSVTPostselection postselection,
 		qsvt_tools::GQSVTStrategy strategy)
 		-> std::expected<GeneralizedBuildSpec, std::string> {
+	auto encoding = load_projected_unitary_encoding(matrix, block_encoding_factory);
+	if (!encoding) {
+		return std::unexpected(encoding.error());
+	}
 	auto circuit = qsvt_tools::create_gqsvt_circuit(
-			matrix, control_gates, postselection, strategy, 1e-12,
-			std::move(block_encoding_factory));
+			*encoding, control_gates, postselection, strategy);
 	if (!circuit) {
 		return std::unexpected("Failed to build generalized QSVT circuit");
 	}
@@ -1093,9 +1093,13 @@ auto apply_qsvt_with_diagnostics(
 		double lambda,
 		qsvt_tools::GQSVTPostselection postselection,
 		BlockEncodingFactory block_encoding_factory = {}) -> bool {
+	auto encoding = load_projected_unitary_encoding(matrix, block_encoding_factory);
+	if (!encoding) {
+		spdlog::error("QSVT circuit encoding failed: {}", encoding.error());
+		return false;
+	}
 	auto const status = qsvt_tools::apply_qsvt_checked(
-			qureg, matrix, phases, lambda, postselection,
-			std::move(block_encoding_factory));
+			qureg, *encoding, phases, lambda, postselection);
 	if (status == qsvt_tools::QSVTApplyStatus::Success) {
 		return true;
 	}

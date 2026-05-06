@@ -326,6 +326,57 @@ TEST_CASE("make_controlled lifts new gate families correctly",
 	destroyQureg(expected);
 }
 
+TEST_CASE("Circuit append and shifted compose reusable subcircuits",
+          "[integration][gates][composition]") {
+	auto const state = random_state(4, 20260506U);
+
+	Qureg actual = createQureg(4);
+	Qureg expected = createQureg(4);
+	set_qureg_state(actual, state);
+	set_qureg_state(expected, state);
+
+	Circuit subcircuit;
+	subcircuit.add_pauli_x(0);
+	subcircuit.add_cnot(0, 1);
+
+	Circuit circuit;
+	circuit.add_hadamard(3);
+	circuit.append(subcircuit.shifted(1));
+	circuit.apply(actual);
+
+	applyHadamard(expected, 3);
+	applyPauliX(expected, 1);
+	applyControlledPauliX(expected, 1, 2);
+
+	require_same_state(actual, expected);
+
+	destroyQureg(actual);
+	destroyQureg(expected);
+}
+
+TEST_CASE("Circuit controlled supports arbitrary control states",
+          "[integration][gates][composition]") {
+	auto const state = random_state(3, 20260507U);
+
+	Qureg actual = createQureg(3);
+	Qureg expected = createQureg(3);
+	set_qureg_state(actual, state);
+	set_qureg_state(expected, state);
+
+	Circuit base;
+	base.add_pauli_x(0);
+	base.controlled({2}, {0}).apply(actual);
+
+	applyPauliX(expected, 2);
+	applyControlledPauliX(expected, 2, 0);
+	applyPauliX(expected, 2);
+
+	require_same_state(actual, expected);
+
+	destroyQureg(actual);
+	destroyQureg(expected);
+}
+
 TEST_CASE("Projector operations match direct QuEST projection",
           "[integration][gates][projector]") {
 	SECTION("Basis projector") {

@@ -71,6 +71,20 @@ QSVTApplyStatus apply_qsvt_checked(
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
+QSVTApplyStatus apply_qsvt_checked(
+		Qureg& qureg,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<double> const& qsvt_phases,
+		double lambda = 0.0,
+		GQSVTPostselection postselection = GQSVTPostselection::None);
+
+QSVTApplyStatus apply_qsvt_checked(
+		Qureg& qureg,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0,
+		GQSVTPostselection postselection = GQSVTPostselection::None);
+
 /**
  * @brief Apply a standard-QSVT sequence to a QuEST register using QSPPACK phases.
  *
@@ -91,6 +105,18 @@ bool apply_qsvt(Qureg& qureg,
                 GQSVTPostselection postselection = GQSVTPostselection::None,
                 std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 			                Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+bool apply_qsvt(Qureg& qureg,
+                encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+                std::vector<double> const& qsvt_phases,
+                double lambda = 0.0,
+                GQSVTPostselection postselection = GQSVTPostselection::None);
+
+bool apply_qsvt(Qureg& qureg,
+                encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+                std::vector<std::pair<double, double>> const& angles,
+                double lambda = 0.0,
+                GQSVTPostselection postselection = GQSVTPostselection::None);
 
 /**
  * @brief Build a native standard-QSVT circuit from a matrix and QSP phase list.
@@ -119,5 +145,19 @@ std::optional<circuit::Circuit> create_qsvt_circuit(
 		double hermiticity_tolerance = 1e-12,
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+/**
+ * @brief Build a native standard-QSVT circuit from an explicit projected-unitary
+ *        block-encoding circuit.
+ */
+std::optional<circuit::Circuit> create_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<double> const& qsvt_phases,
+		double lambda = 0.0);
+
+std::optional<circuit::Circuit> create_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0);
 
 }  // namespace qsvt_tools

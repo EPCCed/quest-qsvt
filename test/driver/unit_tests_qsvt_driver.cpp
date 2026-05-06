@@ -132,10 +132,6 @@ auto embed_classic_input(Eigen::VectorXcd const& small_state,
 	return full;
 }
 
-auto extract_left_data_block(Eigen::VectorXcd const& state) -> Eigen::VectorXcd {
-	return state;
-}
-
 auto qureg_amps_to_eigen(Qureg const& qureg) -> Eigen::VectorXcd {
 	auto const amps = getQuregAmps(qureg, 0, qureg.numAmps);
 	Eigen::VectorXcd out(static_cast<Eigen::Index>(amps.size()));
@@ -1302,9 +1298,8 @@ TEST_CASE("run_simulation generalized auto routes non-Hermitian odd polynomials 
 	REQUIRE(auto_state.has_value());
 	REQUIRE(multiplication_state.has_value());
 	REQUIRE(hermitianized_state.has_value());
-	REQUIRE(auto_state->size() == 8);
-	REQUIRE(multiplication_state->size() == 8);
-	REQUIRE(hermitianized_state->size() == 16);
+	REQUIRE(auto_state->size() == multiplication_state->size());
+	REQUIRE(auto_state->size() == hermitianized_state->size());
 	auto aligned_multiplication =
 			align_global_phase(*multiplication_state, *auto_state);
 	REQUIRE((aligned_multiplication - *auto_state).norm() < 1e-10);
@@ -1341,8 +1336,7 @@ TEST_CASE("run_simulation generalized auto routes non-Hermitian even polynomials
 					multiplication_output.path);
 	REQUIRE(auto_state.has_value());
 	REQUIRE(multiplication_state.has_value());
-	REQUIRE(auto_state->size() == 8);
-	REQUIRE(multiplication_state->size() == 8);
+	REQUIRE(auto_state->size() == multiplication_state->size());
 	auto aligned_multiplication =
 			align_global_phase(*multiplication_state, *auto_state);
 	REQUIRE((aligned_multiplication - *auto_state).norm() < 1e-10);

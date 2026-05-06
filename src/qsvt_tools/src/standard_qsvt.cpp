@@ -93,6 +93,24 @@ bool apply_qsvt(Qureg& qureg,
 	       QSVTApplyStatus::Success;
 }
 
+bool apply_qsvt(Qureg& qureg,
+                encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+                std::vector<double> const& qsvt_phases,
+                double lambda,
+                GQSVTPostselection postselection) {
+	return apply_qsvt_checked(qureg, encoding, qsvt_phases, lambda,
+	                          postselection) == QSVTApplyStatus::Success;
+}
+
+bool apply_qsvt(Qureg& qureg,
+                encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+                std::vector<std::pair<double, double>> const& angles,
+                double lambda,
+                GQSVTPostselection postselection) {
+	return apply_qsvt_checked(qureg, encoding, angles, lambda, postselection) ==
+	       QSVTApplyStatus::Success;
+}
+
 QSVTApplyStatus apply_qsvt_checked(
 		Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
@@ -133,6 +151,40 @@ QSVTApplyStatus apply_qsvt_checked(
 			.value_or(QSVTApplyStatus::CircuitBuildFailed);
 }
 
+QSVTApplyStatus apply_qsvt_checked(
+		Qureg& qureg,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<double> const& qsvt_phases,
+		double lambda,
+		GQSVTPostselection postselection) {
+	if (postselection != GQSVTPostselection::None) {
+		return QSVTApplyStatus::UnsupportedPostselection;
+	}
+	return create_qsvt_circuit(encoding, qsvt_phases, lambda)
+			.transform([&](circuit::Circuit const& circuit) {
+				circuit.apply(qureg);
+				return QSVTApplyStatus::Success;
+			})
+			.value_or(QSVTApplyStatus::CircuitBuildFailed);
+}
+
+QSVTApplyStatus apply_qsvt_checked(
+		Qureg& qureg,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda,
+		GQSVTPostselection postselection) {
+	if (postselection != GQSVTPostselection::None) {
+		return QSVTApplyStatus::UnsupportedPostselection;
+	}
+	return create_qsvt_circuit(encoding, angles, lambda)
+			.transform([&](circuit::Circuit const& circuit) {
+				circuit.apply(qureg);
+				return QSVTApplyStatus::Success;
+			})
+			.value_or(QSVTApplyStatus::CircuitBuildFailed);
+}
+
 std::optional<circuit::Circuit> create_qsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<double> const& qsvt_phases,
@@ -166,6 +218,30 @@ std::optional<circuit::Circuit> create_qsvt_circuit(
 	(void)hermiticity_tolerance;
 	return circuit::create_qsvt_circuit(matrix, angles, lambda,
 	                                    std::move(block_encoding_factory));
+}
+
+std::optional<circuit::Circuit> create_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<double> const& qsvt_phases,
+		double lambda) {
+	return circuit::create_qsvt_circuit(encoding, qsvt_phases, lambda)
+			.and_then([&](circuit::Circuit const& positive_branch)
+					          -> std::optional<circuit::Circuit> {
+				return circuit::create_qsvt_circuit(
+						encoding, wx_to_runtime_conjugate_phases(qsvt_phases), -lambda)
+						.transform([&](circuit::Circuit const& conjugate_branch) {
+							return build_standard_polynomial_qsvt_circuit(
+									positive_branch, conjugate_branch,
+									qsvt_phases.size());
+						});
+			});
+}
+
+std::optional<circuit::Circuit> create_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda) {
+	return circuit::create_qsvt_circuit(encoding, angles, lambda);
 }
 
 }  // namespace qsvt_tools

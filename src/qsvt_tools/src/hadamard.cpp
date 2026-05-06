@@ -398,6 +398,11 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	if (!block_encoding) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
+	auto projected_encoding =
+			qsvt_tools::encoding::from_block_encoding(*block_encoding);
+	if (!projected_encoding) {
+		return std::unexpected(HadamardError::CircuitConstructionFailed);
+	}
 	auto const data_dim = block_encoding->PiR.cols();
 	auto psi_fit = fit_state_to_dimension(inputs.psi, data_dim);
 	if (!psi_fit) {
@@ -432,7 +437,8 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 			                            return std::nullopt;
 		                            }
 		                            return qsvt_tools::create_gqsvt_circuit(
-			                                    matrix, controls, inputs.postselection);
+			                                    *projected_encoding, controls,
+			                                    inputs.postselection);
 	                            });
 	if (!qsvt_circuit) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);

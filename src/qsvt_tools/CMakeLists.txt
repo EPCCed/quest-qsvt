@@ -27,6 +27,7 @@ target_sources(
 				 include/standard_qsvt.hpp
 				 include/encoding/block_encoding.hpp
 				 include/encoding/hermitianisation.hpp
+				 include/encoding/projected_unitary_encoding.hpp
 				 include/sampling/channel.hpp
 				 include/sampling/ensemble.hpp
 				 include/sampling/stochastic.hpp
@@ -39,6 +40,7 @@ target_sources(
 	qsvt_tools
 	PRIVATE src/base.cpp
 					src/circuit.cpp
+					src/projected_unitary_encoding.cpp
 					src/standard_qsvt.cpp
 					src/gates.cpp
 					src/hadamard.cpp

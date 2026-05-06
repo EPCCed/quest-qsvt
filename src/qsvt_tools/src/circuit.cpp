@@ -2,6 +2,7 @@
 #include "conversion.hpp"
 #include "encoding/block_encoding.hpp"
 #include "encoding/hermitianisation.hpp"
+#include "encoding/projected_unitary_encoding.hpp"
 #include "gates.hpp"
 
 #include "config/eigen.hpp"
@@ -71,28 +72,6 @@ auto projector_from_isometry(Eigen::MatrixXcd const& isometry) -> Eigen::MatrixX
 	return (isometry * isometry.adjoint()).eval();
 }
 
-auto decode_block_matrix(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& encoding)
-		-> Eigen::MatrixXcd {
-	return (encoding.alpha * encoding.PiL.adjoint() * encoding.U * encoding.PiR)
-			.eval();
-}
-
-auto pad_block_encoding_to_ambient(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& encoding,
-		Eigen::Index ambient_dim)
-		-> block_encoding::BlockEncoding<Eigen::MatrixXcd> {
-	block_encoding::BlockEncoding<Eigen::MatrixXcd> result;
-	result.U = Eigen::MatrixXcd::Identity(ambient_dim, ambient_dim);
-	result.U.topLeftCorner(encoding.U.rows(), encoding.U.cols()) = encoding.U;
-	result.PiL = Eigen::MatrixXcd::Zero(ambient_dim, encoding.PiL.cols());
-	result.PiL.topRows(encoding.PiL.rows()) = encoding.PiL;
-	result.PiR = Eigen::MatrixXcd::Zero(ambient_dim, encoding.PiR.cols());
-	result.PiR.topRows(encoding.PiR.rows()) = encoding.PiR;
-	result.alpha = encoding.alpha;
-	return result;
-}
-
 auto postselection_to_parity(qsvt_tools::GQSVTPostselection requested)
 		-> qsvt_tools::GQSVTParity {
 	switch (requested) {
@@ -106,33 +85,6 @@ auto postselection_to_parity(qsvt_tools::GQSVTPostselection requested)
 	return qsvt_tools::GQSVTParity::None;
 }
 
-auto is_projected_hermitian(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& encoding,
-		double tolerance) -> bool {
-	if (encoding.PiL.cols() != encoding.PiR.cols()) {
-		return false;
-	}
-	auto const u_diff =
-			(encoding.U - encoding.U.adjoint()).lpNorm<Eigen::Infinity>();
-	auto const pi_diff =
-			(encoding.PiL - encoding.PiR).lpNorm<Eigen::Infinity>();
-	return u_diff <= tolerance && pi_diff <= tolerance;
-}
-
-auto logical_subspace(int ancilla_start,
-                      std::vector<int> ancilla_state,
-                      int query_start,
-                      int query_qubits,
-                      Eigen::MatrixXcd isometry) -> LogicalSubspaceLayout {
-	return LogicalSubspaceLayout{
-			.ancilla_qubits = contiguous_qubit_range(
-					ancilla_start, static_cast<int>(ancilla_state.size())),
-			.ancilla_state = std::move(ancilla_state),
-			.query_qubits = contiguous_qubit_range(query_start, query_qubits),
-			.isometry = std::move(isometry),
-	};
-}
-
 auto append_projector(Circuit& circuit,
                       LogicalSubspaceLayout const& layout) -> void {
 	circuit.operations().emplace_back(gates::LogicalSubspaceProjectorOp(
@@ -141,42 +93,61 @@ auto append_projector(Circuit& circuit,
 }
 
 auto make_direct_layout(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& encoding,
+		encoding::ProjectedUnitaryEncodingCircuit const& projected_encoding,
 		qsvt_tools::GQSVTStrategy strategy,
 		qsvt_tools::GQSVTPostselection requested_postselection)
 		-> GeneralizedCircuitLayout {
-	int const query_qubits =
-			static_cast<int>(std::log2(static_cast<double>(encoding.U.rows())));
 	GeneralizedCircuitLayout layout;
 	layout.strategy = strategy;
 	layout.parity = postselection_to_parity(requested_postselection);
-	layout.query_qubits = contiguous_qubit_range(1, query_qubits);
-	layout.input = logical_subspace(0, {0}, 1, query_qubits, encoding.PiR);
+	layout.query_qubits = contiguous_qubit_range(1, projected_encoding.num_qubits);
+	layout.input = LogicalSubspaceLayout{
+			.ancilla_qubits = {0},
+			.ancilla_state = {0},
+			.query_qubits = layout.query_qubits,
+			.isometry = projected_encoding.right.layout.isometry,
+	};
 	if (requested_postselection != qsvt_tools::GQSVTPostselection::None) {
-		layout.output = logical_subspace(0, {0}, 1, query_qubits, encoding.PiL);
+		layout.output = LogicalSubspaceLayout{
+				.ancilla_qubits = {0},
+				.ancilla_state = {0},
+				.query_qubits = layout.query_qubits,
+				.isometry = projected_encoding.left.layout.isometry,
+		};
 	}
 	return layout;
 }
 
 auto make_hermitianized_layout(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& encoding,
+		encoding::ProjectedUnitaryEncodingCircuit const& projected_encoding,
 		qsvt_tools::GQSVTPostselection requested_postselection)
 		-> GeneralizedCircuitLayout {
-	int const query_qubits =
-			static_cast<int>(std::log2(static_cast<double>(encoding.U.rows())));
 	GeneralizedCircuitLayout layout;
 	layout.strategy = qsvt_tools::GQSVTStrategy::Hermitianized;
 	layout.parity = postselection_to_parity(requested_postselection);
-	layout.query_qubits = contiguous_qubit_range(2, query_qubits);
-	layout.input = logical_subspace(0, {0, 1}, 2, query_qubits, encoding.PiR);
+	layout.query_qubits = contiguous_qubit_range(2, projected_encoding.num_qubits);
+	layout.input = LogicalSubspaceLayout{
+			.ancilla_qubits = {0, 1},
+			.ancilla_state = {0, 1},
+			.query_qubits = layout.query_qubits,
+			.isometry = projected_encoding.right.layout.isometry,
+	};
 	switch (requested_postselection) {
 		case qsvt_tools::GQSVTPostselection::Odd:
-			layout.output = logical_subspace(0, {0, 0}, 2, query_qubits,
-			                                 encoding.PiL);
+			layout.output = LogicalSubspaceLayout{
+					.ancilla_qubits = {0, 1},
+					.ancilla_state = {0, 0},
+					.query_qubits = layout.query_qubits,
+					.isometry = projected_encoding.left.layout.isometry,
+			};
 			break;
 		case qsvt_tools::GQSVTPostselection::Even:
-			layout.output = logical_subspace(0, {0, 1}, 2, query_qubits,
-			                                 encoding.PiR);
+			layout.output = LogicalSubspaceLayout{
+					.ancilla_qubits = {0, 1},
+					.ancilla_state = {0, 1},
+					.query_qubits = layout.query_qubits,
+					.isometry = projected_encoding.right.layout.isometry,
+			};
 			break;
 		case qsvt_tools::GQSVTPostselection::None:
 			break;
@@ -185,20 +156,30 @@ auto make_hermitianized_layout(
 }
 
 auto make_multiplication_layout(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& input_encoding,
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& output_encoding,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
 		qsvt_tools::GQSVTPostselection requested_postselection)
 		-> GeneralizedCircuitLayout {
-	int const query_qubits =
-			static_cast<int>(std::log2(static_cast<double>(input_encoding.U.rows())));
+	auto const query_qubits = contiguous_qubit_range(2, encoding.num_qubits);
 	GeneralizedCircuitLayout layout;
 	layout.strategy = qsvt_tools::GQSVTStrategy::Multiplication;
 	layout.parity = postselection_to_parity(requested_postselection);
-	layout.query_qubits = contiguous_qubit_range(1, query_qubits);
-	layout.input = logical_subspace(0, {0}, 1, query_qubits, input_encoding.PiR);
+	layout.query_qubits = query_qubits;
+	layout.input = LogicalSubspaceLayout{
+			.ancilla_qubits = {0, 1},
+			.ancilla_state = {0, 0},
+			.query_qubits = query_qubits,
+			.isometry = encoding.right.layout.isometry,
+	};
 	if (requested_postselection != qsvt_tools::GQSVTPostselection::None) {
-		layout.output = logical_subspace(0, {0}, 1, query_qubits,
-		                                 output_encoding.PiL);
+		layout.output = LogicalSubspaceLayout{
+				.ancilla_qubits = {0, 1},
+				.ancilla_state = {0, 0},
+				.query_qubits = query_qubits,
+				.isometry = requested_postselection ==
+						             qsvt_tools::GQSVTPostselection::Odd
+						     ? encoding.left.layout.isometry
+						     : encoding.right.layout.isometry,
+		};
 	}
 	return layout;
 }
@@ -227,6 +208,474 @@ auto with_block_encoding(
 					          -> std::optional<Circuit> {
 				return std::invoke(std::forward<BuildFn>(build), original_encoding);
 			});
+}
+
+auto shifted_qubits(std::vector<int> const& qubits, int offset)
+		-> std::vector<int> {
+	auto shifted = qubits;
+	for (auto& qubit : shifted) {
+		qubit += offset;
+	}
+	return shifted;
+}
+
+auto prepend_controls(std::vector<int> const& controls,
+                      std::vector<int> const& existing_controls)
+		-> std::vector<int> {
+	auto updated = controls;
+	updated.insert(updated.end(), existing_controls.begin(),
+	               existing_controls.end());
+	return updated;
+}
+
+auto prepend_states(std::size_t control_count,
+                    std::vector<int> const& existing_states)
+		-> std::vector<int> {
+	std::vector<int> updated(control_count, 1);
+	updated.insert(updated.end(), existing_states.begin(), existing_states.end());
+	return updated;
+}
+
+auto shifted_gate(gates::QuantumGate const& gate, int offset)
+		-> gates::QuantumGate {
+	auto shift_visitor = gate_vistor{
+			[offset](gates::RGateOperation const& op) -> gates::QuantumGate {
+				return gates::RGateOperation(op.target_qubits().front() + offset,
+				                             op.theta(), op.phi(), op.lambda());
+			},
+			[offset](gates::PauliXOperation const& op) -> gates::QuantumGate {
+				return gates::PauliXOperation(op.target_qubits().front() + offset);
+			},
+			[offset](gates::PauliYOperation const& op) -> gates::QuantumGate {
+				return gates::PauliYOperation(op.target_qubits().front() + offset);
+			},
+			[offset](gates::PauliZOperation const& op) -> gates::QuantumGate {
+				return gates::PauliZOperation(op.target_qubits().front() + offset);
+			},
+			[offset](gates::HadamardOperation const& op) -> gates::QuantumGate {
+				return gates::HadamardOperation(op.target_qubits().front() + offset);
+			},
+			[offset](gates::PhaseOperation const& op) -> gates::QuantumGate {
+				return gates::PhaseOperation(op.target_qubits().front() + offset);
+			},
+			[offset](gates::TGateOperation const& op) -> gates::QuantumGate {
+				return gates::TGateOperation(op.target_qubits().front() + offset);
+			},
+			[offset](gates::CNOTOperation const& op) -> gates::QuantumGate {
+				return gates::CNOTOperation(op.target_qubits().front() + offset,
+				                            op.control_qubits().front() + offset);
+			},
+			[offset](gates::StateControlledReflectionOp const& op)
+					-> gates::QuantumGate {
+				return gates::StateControlledReflectionOp(
+						shifted_qubits(op.control_qubits(), offset),
+						op.control_states(), shifted_qubits(op.target_qubits(), offset),
+						op.isometry());
+			},
+			[offset](gates::StateControlledUnitaryOp const& op)
+					-> gates::QuantumGate {
+				return gates::StateControlledUnitaryOp(
+						shifted_qubits(op.control_qubits(), offset),
+						op.control_states(), shifted_qubits(op.target_qubits(), offset),
+						op.unitary(), op.conjugate_transpose());
+			},
+			[offset](gates::ControlledRGateOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRGateOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset), op.theta(), op.phi(),
+						op.lambda());
+			},
+			[offset](gates::ControlledPauliXOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliXOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset));
+			},
+			[offset](gates::ControlledPauliYOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliYOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset));
+			},
+			[offset](gates::ControlledPauliZOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliZOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset));
+			},
+			[offset](gates::ControlledHadamardOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledHadamardOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset));
+			},
+			[offset](gates::ControlledPhaseOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPhaseOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset));
+			},
+			[offset](gates::ControlledTGateOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledTGateOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset));
+			},
+			[offset](gates::RotateXOperation const& op) -> gates::QuantumGate {
+				return gates::RotateXOperation(op.target_qubits().front() + offset,
+				                               op.angle());
+			},
+			[offset](gates::RotateYOperation const& op) -> gates::QuantumGate {
+				return gates::RotateYOperation(op.target_qubits().front() + offset,
+				                               op.angle());
+			},
+			[offset](gates::RotateZOperation const& op) -> gates::QuantumGate {
+				return gates::RotateZOperation(op.target_qubits().front() + offset,
+				                               op.angle());
+			},
+			[offset](gates::RotateAroundAxisOperation const& op)
+					-> gates::QuantumGate {
+				return gates::RotateAroundAxisOperation(
+						op.target_qubits().front() + offset, op.angle(), op.axis());
+			},
+			[offset](gates::ControlledRotateXOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateXOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset), op.angle());
+			},
+			[offset](gates::ControlledRotateYOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateYOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset), op.angle());
+			},
+			[offset](gates::ControlledRotateZOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateZOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset), op.angle());
+			},
+			[offset](gates::ControlledRotateAroundAxisOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateAroundAxisOperation(
+						op.target_qubits().front() + offset,
+						shifted_qubits(op.control_qubits(), offset), op.angle(),
+						op.axis());
+			},
+			[offset](gates::SwapOperation const& op) -> gates::QuantumGate {
+				auto const targets = shifted_qubits(op.target_qubits(), offset);
+				return gates::SwapOperation(targets[0], targets[1]);
+			},
+			[offset](gates::SqrtSwapOperation const& op) -> gates::QuantumGate {
+				auto const targets = shifted_qubits(op.target_qubits(), offset);
+				return gates::SqrtSwapOperation(targets[0], targets[1]);
+			},
+			[offset](gates::ControlledSwapOperation const& op)
+					-> gates::QuantumGate {
+				auto const targets = shifted_qubits(op.target_qubits(), offset);
+				return gates::ControlledSwapOperation(
+						targets[0], targets[1],
+						shifted_qubits(op.control_qubits(), offset));
+			},
+			[offset](gates::ControlledSqrtSwapOperation const& op)
+					-> gates::QuantumGate {
+				auto const targets = shifted_qubits(op.target_qubits(), offset);
+				return gates::ControlledSqrtSwapOperation(
+						targets[0], targets[1],
+						shifted_qubits(op.control_qubits(), offset));
+			},
+			[offset](gates::MultiQubitPhaseFlipOperation const& op)
+					-> gates::QuantumGate {
+				return gates::MultiQubitPhaseFlipOperation(
+						shifted_qubits(op.target_qubits(), offset));
+			},
+			[offset](gates::MultiQubitPhaseShiftOperation const& op)
+					-> gates::QuantumGate {
+				return gates::MultiQubitPhaseShiftOperation(
+						shifted_qubits(op.target_qubits(), offset), op.angle());
+			},
+			[offset](gates::PhaseGadgetOperation const& op) -> gates::QuantumGate {
+				return gates::PhaseGadgetOperation(
+						shifted_qubits(op.target_qubits(), offset), op.angle());
+			},
+			[offset](gates::ControlledPhaseGadgetOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPhaseGadgetOperation(
+						shifted_qubits(op.control_qubits(), offset),
+						shifted_qubits(op.target_qubits(), offset), op.angle());
+			},
+			[offset](gates::PauliStringOperation const& op)
+					-> gates::QuantumGate {
+				return gates::PauliStringOperation(
+						op.paulis(), shifted_qubits(op.target_qubits(), offset));
+			},
+			[offset](gates::ControlledPauliStringOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliStringOperation(
+						shifted_qubits(op.control_qubits(), offset), op.paulis(),
+						shifted_qubits(op.target_qubits(), offset));
+			},
+			[offset](gates::PauliGadgetOperation const& op) -> gates::QuantumGate {
+				return gates::PauliGadgetOperation(
+						op.paulis(), shifted_qubits(op.target_qubits(), offset),
+						op.angle());
+			},
+			[offset](gates::ControlledPauliGadgetOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliGadgetOperation(
+						shifted_qubits(op.control_qubits(), offset), op.paulis(),
+						shifted_qubits(op.target_qubits(), offset), op.angle());
+			},
+			[offset](gates::DiagonalMatrixOperation const& op)
+					-> gates::QuantumGate {
+				return gates::DiagonalMatrixOperation(
+						shifted_qubits(op.target_qubits(), offset), op.diagonal());
+			},
+			[offset](gates::ControlledDiagonalMatrixOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledDiagonalMatrixOperation(
+						shifted_qubits(op.control_qubits(), offset),
+						shifted_qubits(op.target_qubits(), offset), op.diagonal());
+			},
+			[offset](gates::BasisProjectorOperation const& op)
+					-> gates::QuantumGate {
+				return gates::BasisProjectorOperation(
+						shifted_qubits(op.target_qubits(), offset), op.outcomes());
+			},
+			[offset](gates::LogicalSubspaceProjectorOp const& op)
+					-> gates::QuantumGate {
+				return gates::LogicalSubspaceProjectorOp(
+						shifted_qubits(op.ancilla_qubits(), offset), op.ancilla_state(),
+						shifted_qubits(op.query_qubits(), offset), op.isometry());
+			}};
+	return std::visit(shift_visitor, gate);
+}
+
+auto controlled_gate_on_ones(gates::QuantumGate const& gate,
+                             std::vector<int> const& controls)
+		-> gates::QuantumGate {
+	auto control_visitor = gate_vistor{
+			[&controls](gates::RGateOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledRGateOperation(
+						op.target_qubits().front(), controls, op.theta(), op.phi(),
+						op.lambda());
+			},
+			[&controls](gates::PauliXOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledPauliXOperation(op.target_qubits().front(),
+				                                        controls);
+			},
+			[&controls](gates::PauliYOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledPauliYOperation(op.target_qubits().front(),
+				                                        controls);
+			},
+			[&controls](gates::PauliZOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledPauliZOperation(op.target_qubits().front(),
+				                                        controls);
+			},
+			[&controls](gates::HadamardOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledHadamardOperation(op.target_qubits().front(),
+				                                          controls);
+			},
+			[&controls](gates::PhaseOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledPhaseOperation(op.target_qubits().front(),
+				                                       controls);
+			},
+			[&controls](gates::TGateOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledTGateOperation(op.target_qubits().front(),
+				                                      controls);
+			},
+			[&controls](gates::CNOTOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledPauliXOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::StateControlledReflectionOp const& op)
+					-> gates::QuantumGate {
+				return gates::StateControlledReflectionOp(
+						prepend_controls(controls, op.control_qubits()),
+						prepend_states(controls.size(), op.control_states()),
+						op.target_qubits(), op.isometry());
+			},
+			[&controls](gates::StateControlledUnitaryOp const& op)
+					-> gates::QuantumGate {
+				return gates::StateControlledUnitaryOp(
+						prepend_controls(controls, op.control_qubits()),
+						prepend_states(controls.size(), op.control_states()),
+						op.target_qubits(), op.unitary(), op.conjugate_transpose());
+			},
+			[&controls](gates::ControlledRGateOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRGateOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()), op.theta(),
+						op.phi(), op.lambda());
+			},
+			[&controls](gates::ControlledPauliXOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliXOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::ControlledPauliYOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliYOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::ControlledPauliZOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliZOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::ControlledHadamardOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledHadamardOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::ControlledPhaseOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPhaseOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::ControlledTGateOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledTGateOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::RotateXOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledRotateXOperation(op.target_qubits().front(),
+				                                         controls, op.angle());
+			},
+			[&controls](gates::RotateYOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledRotateYOperation(op.target_qubits().front(),
+				                                         controls, op.angle());
+			},
+			[&controls](gates::RotateZOperation const& op) -> gates::QuantumGate {
+				return gates::ControlledRotateZOperation(op.target_qubits().front(),
+				                                         controls, op.angle());
+			},
+			[&controls](gates::RotateAroundAxisOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateAroundAxisOperation(
+						op.target_qubits().front(), controls, op.angle(), op.axis());
+			},
+			[&controls](gates::ControlledRotateXOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateXOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()), op.angle());
+			},
+			[&controls](gates::ControlledRotateYOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateYOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()), op.angle());
+			},
+			[&controls](gates::ControlledRotateZOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateZOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()), op.angle());
+			},
+			[&controls](gates::ControlledRotateAroundAxisOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledRotateAroundAxisOperation(
+						op.target_qubits().front(),
+						prepend_controls(controls, op.control_qubits()), op.angle(),
+						op.axis());
+			},
+			[&controls](gates::SwapOperation const& op) -> gates::QuantumGate {
+				auto const targets = op.target_qubits();
+				return gates::ControlledSwapOperation(targets[0], targets[1],
+				                                      controls);
+			},
+			[&controls](gates::SqrtSwapOperation const& op) -> gates::QuantumGate {
+				auto const targets = op.target_qubits();
+				return gates::ControlledSqrtSwapOperation(targets[0], targets[1],
+				                                          controls);
+			},
+			[&controls](gates::ControlledSwapOperation const& op)
+					-> gates::QuantumGate {
+				auto const targets = op.target_qubits();
+				return gates::ControlledSwapOperation(
+						targets[0], targets[1],
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::ControlledSqrtSwapOperation const& op)
+					-> gates::QuantumGate {
+				auto const targets = op.target_qubits();
+				return gates::ControlledSqrtSwapOperation(
+						targets[0], targets[1],
+						prepend_controls(controls, op.control_qubits()));
+			},
+			[&controls](gates::MultiQubitPhaseFlipOperation const& op)
+					-> gates::QuantumGate {
+				auto targets = prepend_controls(controls, op.target_qubits());
+				return gates::MultiQubitPhaseFlipOperation(std::move(targets));
+			},
+			[&controls](gates::MultiQubitPhaseShiftOperation const& op)
+					-> gates::QuantumGate {
+				auto targets = prepend_controls(controls, op.target_qubits());
+				return gates::MultiQubitPhaseShiftOperation(std::move(targets),
+				                                            op.angle());
+			},
+			[&controls](gates::PhaseGadgetOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPhaseGadgetOperation(
+						controls, op.target_qubits(), op.angle());
+			},
+			[&controls](gates::ControlledPhaseGadgetOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPhaseGadgetOperation(
+						prepend_controls(controls, op.control_qubits()),
+						op.target_qubits(), op.angle());
+			},
+			[&controls](gates::PauliStringOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliStringOperation(
+						controls, op.paulis(), op.target_qubits());
+			},
+			[&controls](gates::ControlledPauliStringOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliStringOperation(
+						prepend_controls(controls, op.control_qubits()), op.paulis(),
+						op.target_qubits());
+			},
+			[&controls](gates::PauliGadgetOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliGadgetOperation(
+						controls, op.paulis(), op.target_qubits(), op.angle());
+			},
+			[&controls](gates::ControlledPauliGadgetOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledPauliGadgetOperation(
+						prepend_controls(controls, op.control_qubits()), op.paulis(),
+						op.target_qubits(), op.angle());
+			},
+			[&controls](gates::DiagonalMatrixOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledDiagonalMatrixOperation(
+						controls, op.target_qubits(), op.diagonal());
+			},
+			[&controls](gates::ControlledDiagonalMatrixOperation const& op)
+					-> gates::QuantumGate {
+				return gates::ControlledDiagonalMatrixOperation(
+						prepend_controls(controls, op.control_qubits()),
+						op.target_qubits(), op.diagonal());
+			},
+			[](gates::BasisProjectorOperation const& op) -> gates::QuantumGate {
+				return op;
+			},
+			[](gates::LogicalSubspaceProjectorOp const& op) -> gates::QuantumGate {
+				return op;
+			}};
+	return std::visit(control_visitor, gate);
 }
 }  // namespace
 
@@ -633,6 +1082,105 @@ void Circuit::add_unitary(std::vector<int> const& target_qubits,
 	                             conjugate_transpose);
 }
 
+void Circuit::append(Circuit const& other) {
+	operations_.insert(operations_.end(), other.operations_.begin(),
+	                   other.operations_.end());
+}
+
+auto Circuit::shifted(int offset) const -> Circuit {
+	std::vector<gates::QuantumGate> shifted_operations;
+	shifted_operations.reserve(operations_.size());
+	for (auto const& op : operations_) {
+		shifted_operations.push_back(shifted_gate(op, offset));
+	}
+	return Circuit{
+			shifted_operations,
+			generalized_layout_ ? std::optional<GeneralizedCircuitLayout>{
+					generalized_layout_->shifted(offset)}
+			                    : std::nullopt};
+}
+
+auto Circuit::controlled(std::vector<int> const& control_qubits,
+                         std::vector<int> const& control_states) const
+		-> Circuit {
+	if (control_qubits.size() != control_states.size()) {
+		spdlog::error("Controlled circuit requested with mismatched controls/states");
+		return {};
+	}
+
+	Circuit controlled_circuit;
+	for (std::size_t idx = 0; idx < control_qubits.size(); ++idx) {
+		if (control_states[idx] == 0) {
+			controlled_circuit.add_pauli_x(control_qubits[idx]);
+		}
+	}
+	for (auto const& op : operations_) {
+		controlled_circuit.operations_.push_back(
+				controlled_gate_on_ones(op, control_qubits));
+	}
+	for (std::size_t idx = control_qubits.size(); idx > 0U; --idx) {
+		auto const control_index = idx - 1U;
+		if (control_states[control_index] == 0) {
+			controlled_circuit.add_pauli_x(control_qubits[control_index]);
+		}
+	}
+	return controlled_circuit;
+}
+
+void Circuit::append_controlled(Circuit const& other,
+                                std::vector<int> const& control_qubits,
+                                std::vector<int> const& control_states) {
+	append(other.controlled(control_qubits, control_states));
+}
+
+std::optional<Circuit> Circuit::build_gqsvt_circuit(
+		int gqsp_ancilla,
+		int herm_ancilla,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates) {
+	if (control_gates.empty()) {
+		spdlog::error("No control gates provided for GQSVT circuit");
+		return std::nullopt;
+	}
+	if (encoding.num_qubits <= 0) {
+		spdlog::error("Projected-unitary encoding has no query qubits");
+		return std::nullopt;
+	}
+
+	int const first_data_qubit = std::max(gqsp_ancilla, herm_ancilla) + 1;
+	int const query_offset = first_data_qubit;
+
+	Circuit hermitianised_unitary;
+	hermitianised_unitary.append_controlled(
+			encoding.adjoint.shifted(query_offset), {herm_ancilla}, {0});
+	hermitianised_unitary.append_controlled(
+			encoding.unitary.shifted(query_offset), {herm_ancilla}, {1});
+	hermitianised_unitary.add_pauli_x(herm_ancilla);
+
+	Circuit hermitianised_reflection;
+	hermitianised_reflection.append_controlled(
+			encoding.left.reflection.shifted(query_offset), {herm_ancilla}, {0});
+	hermitianised_reflection.append_controlled(
+			encoding.right.reflection.shifted(query_offset), {herm_ancilla}, {1});
+
+	Circuit qubitised_operator;
+	qubitised_operator.append(hermitianised_unitary);
+	qubitised_operator.append(hermitianised_reflection);
+
+	Circuit circuit;
+	circuit.add_unitary({gqsp_ancilla}, control_gates.front());
+
+	std::vector<int> const gqsp_control = {gqsp_ancilla};
+	std::vector<int> const anti_control_state = {0};
+	for (std::size_t i = 1; i < control_gates.size(); ++i) {
+		circuit.append_controlled(qubitised_operator, gqsp_control,
+		                          anti_control_state);
+		circuit.add_unitary({gqsp_ancilla}, control_gates[i]);
+	}
+
+	return circuit;
+}
+
 std::optional<Circuit> Circuit::build_gqsvt_circuit(
 		int gqsp_ancilla,
 		int herm_ancilla,
@@ -697,7 +1245,73 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 				}
 
 				return circuit;
-			});
+			    });
+}
+
+std::optional<Circuit> Circuit::build_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<double> const& phases,
+		double lambda) {
+	if (phases.empty()) {
+		spdlog::error("No phases provided for QSVT circuit");
+		return std::nullopt;
+	}
+	if (encoding.num_qubits <= 0) {
+		spdlog::error("Projected-unitary encoding has no query qubits");
+		return std::nullopt;
+	}
+
+	auto const reflection_phases = wx_to_reflection_phases(phases, lambda);
+	auto const degree = reflection_phases.size() - 1;
+
+	Circuit circuit;
+	auto append_phase = [&circuit](encoding::ProjectorCircuit const& projector,
+	                               double phase) -> bool {
+		auto phase_circuit = projector.phase(phase);
+		if (!phase_circuit) {
+			spdlog::error("Projected-unitary projector cannot provide a phase circuit");
+			return false;
+		}
+		circuit.append(*phase_circuit);
+		return true;
+	};
+
+	if (!append_phase(encoding.left, reflection_phases.front())) {
+		return std::nullopt;
+	}
+	if (degree == 0U) {
+		return circuit;
+	}
+
+	if ((degree & 1U) == 1U) {
+		circuit.append(encoding.unitary);
+		if (!append_phase(encoding.right, reflection_phases[1])) {
+			return std::nullopt;
+		}
+		for (std::size_t j = 1; j <= (degree - 1U) / 2U; ++j) {
+			circuit.append(encoding.adjoint);
+			if (!append_phase(encoding.left, reflection_phases[2U * j])) {
+				return std::nullopt;
+			}
+			circuit.append(encoding.unitary);
+			if (!append_phase(encoding.right, reflection_phases[2U * j + 1U])) {
+				return std::nullopt;
+			}
+		}
+	} else {
+		for (std::size_t j = 1; j <= degree / 2U; ++j) {
+			circuit.append(encoding.adjoint);
+			if (!append_phase(encoding.left, reflection_phases[2U * j - 1U])) {
+				return std::nullopt;
+			}
+			circuit.append(encoding.unitary);
+			if (!append_phase(encoding.right, reflection_phases[2U * j])) {
+				return std::nullopt;
+			}
+		}
+	}
+
+	return circuit;
 }
 
 std::optional<Circuit> Circuit::build_qsvt_circuit(
@@ -773,6 +1387,39 @@ std::optional<Circuit> Circuit::build_qsvt_circuit(
 
 std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 		int qsp_ancilla,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda) {
+	if (angles.empty()) {
+		spdlog::error("No angles provided for qubitized QSP circuit");
+		return std::nullopt;
+	}
+	if (encoding.num_qubits <= 0) {
+		spdlog::error("Projected-unitary encoding has no query qubits");
+		return std::nullopt;
+	}
+
+	int const query_offset = qsp_ancilla + 1;
+	Circuit qubitised_operator;
+	qubitised_operator.append(encoding.unitary.shifted(query_offset));
+	qubitised_operator.append(encoding.left.reflection.shifted(query_offset));
+
+	Circuit circuit;
+	circuit.add_r_gate(qsp_ancilla, angles[0].first, angles[0].second, lambda);
+
+	std::vector<int> const qsp_control = {qsp_ancilla};
+	std::vector<int> const anti_control_state = {0};
+	for (std::size_t i = 1; i < angles.size(); ++i) {
+		circuit.append_controlled(qubitised_operator, qsp_control,
+		                          anti_control_state);
+		circuit.add_r_gate(qsp_ancilla, angles[i].first, angles[i].second);
+	}
+
+	return circuit;
+}
+
+std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
+		int qsp_ancilla,
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda) {
@@ -811,6 +1458,38 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 		circuit.add_state_controlled_unitary(
 				qsp_control, anti_control_state, query_qubits, qubitised_operator);
 		circuit.add_r_gate(qsp_ancilla, angles[i].first, angles[i].second);
+	}
+
+	return circuit;
+}
+
+std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
+		int qsp_ancilla,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates) {
+	if (control_gates.empty()) {
+		spdlog::error("No control gates provided for qubitized QSP circuit");
+		return std::nullopt;
+	}
+	if (encoding.num_qubits <= 0) {
+		spdlog::error("Projected-unitary encoding has no query qubits");
+		return std::nullopt;
+	}
+
+	int const query_offset = qsp_ancilla + 1;
+	Circuit qubitised_operator;
+	qubitised_operator.append(encoding.unitary.shifted(query_offset));
+	qubitised_operator.append(encoding.left.reflection.shifted(query_offset));
+
+	Circuit circuit;
+	circuit.add_unitary({qsp_ancilla}, control_gates.front());
+
+	std::vector<int> const qsp_control = {qsp_ancilla};
+	std::vector<int> const anti_control_state = {0};
+	for (std::size_t i = 1; i < control_gates.size(); ++i) {
+		circuit.append_controlled(qubitised_operator, qsp_control,
+		                          anti_control_state);
+		circuit.add_unitary({qsp_ancilla}, control_gates[i]);
 	}
 
 	return circuit;
@@ -1210,12 +1889,11 @@ auto Circuit::make_controlled() const -> Circuit {
 namespace {
 
 auto build_direct_generalized_circuit(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& encoding,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<Eigen::Matrix2cd> const& control_gates,
 		qsvt_tools::GQSVTPostselection requested_postselection)
 		-> std::optional<Circuit> {
-	auto circuit =
-			Circuit::build_qubitized_qsp_circuit(0, encoding, control_gates);
+	auto circuit = Circuit::build_qubitized_qsp_circuit(0, encoding, control_gates);
 	if (!circuit) {
 		return std::nullopt;
 	}
@@ -1226,12 +1904,11 @@ auto build_direct_generalized_circuit(
 }
 
 auto build_hermitianized_generalized_circuit(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& encoding,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<Eigen::Matrix2cd> const& control_gates,
 		qsvt_tools::GQSVTPostselection requested_postselection)
 		-> std::optional<Circuit> {
-	auto circuit =
-			Circuit::build_gqsvt_circuit(0, 1, encoding, control_gates);
+	auto circuit = Circuit::build_gqsvt_circuit(0, 1, encoding, control_gates);
 	if (!circuit) {
 		return std::nullopt;
 	}
@@ -1241,7 +1918,7 @@ auto build_hermitianized_generalized_circuit(
 }
 
 auto build_multiplication_generalized_circuit(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		encoding::ProjectedUnitaryEncodingCircuit const& source_encoding,
 		std::vector<Eigen::Matrix2cd> const& control_gates,
 		qsvt_tools::GQSVTPostselection requested_postselection)
 		-> std::optional<Circuit> {
@@ -1250,60 +1927,49 @@ auto build_multiplication_generalized_circuit(
 		return std::nullopt;
 	}
 
-	Eigen::MatrixXcd const encoded_matrix = decode_block_matrix(original_encoding);
-	auto product_encoding_opt =
-			block_encoding::create_block_encoding(
-					(encoded_matrix.adjoint() * encoded_matrix).eval());
-	if (!product_encoding_opt) {
-		spdlog::error("Failed to build multiplication block encoding");
+	auto product_encoding = encoding::multiply_adjoint_self(source_encoding);
+	if (!product_encoding) {
+		spdlog::error("Failed to build circuit-native multiplication encoding");
 		return std::nullopt;
 	}
 
-	auto const ambient_dim = std::max<Eigen::Index>(product_encoding_opt->U.rows(),
-	                                                original_encoding.U.rows());
-	auto embedded_product =
-			pad_block_encoding_to_ambient(*product_encoding_opt, ambient_dim);
-	auto embedded_original =
-			pad_block_encoding_to_ambient(original_encoding, ambient_dim);
-
 	auto circuit =
-			Circuit::build_qubitized_qsp_circuit(0, embedded_product, control_gates);
+			Circuit::build_qubitized_qsp_circuit(0, *product_encoding, control_gates);
 	if (!circuit) {
 		return std::nullopt;
 	}
 
 	if (requested_postselection == qsvt_tools::GQSVTPostselection::Odd) {
-		int const query_qubits =
-				static_cast<int>(std::log2(static_cast<double>(ambient_dim)));
-		append_projector(*circuit,
-		                 logical_subspace(0, {0}, 1, query_qubits,
-		                                  embedded_product.PiR));
-		circuit->add_unitary(contiguous_qubit_range(1, query_qubits),
-		                     embedded_original.U);
+		append_projector(*circuit, LogicalSubspaceLayout{
+				                           .ancilla_qubits = {0, 1},
+				                           .ancilla_state = {0, 0},
+				                           .query_qubits =
+						                           contiguous_qubit_range(2,
+						                                                source_encoding.num_qubits),
+				                           .isometry =
+						                           source_encoding.right.layout.isometry,
+		                           });
+		circuit->append(source_encoding.unitary.shifted(2));
 	}
 
-	circuit->set_generalized_layout(make_multiplication_layout(
-			embedded_product,
-			requested_postselection == qsvt_tools::GQSVTPostselection::Odd
-					? embedded_original
-					: embedded_product,
-			requested_postselection));
+	circuit->set_generalized_layout(
+			make_multiplication_layout(source_encoding, requested_postselection));
 	return circuit;
 }
 
 auto resolve_strategy(
-		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& encoding,
-		qsvt_tools::GQSVTStrategy requested_strategy,
-		double hermiticity_tolerance) -> std::optional<qsvt_tools::GQSVTStrategy> {
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::optional<qsvt_tools::GQSVTStrategy> {
 	switch (requested_strategy) {
 		case qsvt_tools::GQSVTStrategy::Auto:
-			return is_projected_hermitian(encoding, hermiticity_tolerance)
+			return encoding.projected_hermitian
 					       ? std::optional{qsvt_tools::GQSVTStrategy::DirectHermitian}
 					       : std::optional{qsvt_tools::GQSVTStrategy::Hermitianized};
 		case qsvt_tools::GQSVTStrategy::DirectHermitian:
-			if (!is_projected_hermitian(encoding, hermiticity_tolerance)) {
+			if (!encoding.projected_hermitian) {
 				spdlog::error(
-						"Direct Hermitian GQSVT requested, but the block encoding is not projected Hermitian");
+						"Direct Hermitian GQSVT requested, but the projected-unitary encoding is not projected Hermitian");
 				return std::nullopt;
 			}
 			return requested_strategy;
@@ -1315,6 +1981,35 @@ auto resolve_strategy(
 }
 
 }  // namespace
+
+std::optional<Circuit> create_gqsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::GQSVTPostselection requested_postselection,
+		qsvt_tools::GQSVTStrategy strategy) {
+	auto resolved_strategy = resolve_strategy(encoding, strategy);
+	if (!resolved_strategy) {
+		return std::nullopt;
+	}
+
+	switch (*resolved_strategy) {
+		case qsvt_tools::GQSVTStrategy::DirectHermitian:
+			spdlog::info("Building GQSVT circuit via direct Hermitian qubitization");
+			return build_direct_generalized_circuit(
+					encoding, control_gates, requested_postselection);
+		case qsvt_tools::GQSVTStrategy::Hermitianized:
+			spdlog::info("Building GQSVT circuit via circuit Hermitianisation");
+			return build_hermitianized_generalized_circuit(
+					encoding, control_gates, requested_postselection);
+		case qsvt_tools::GQSVTStrategy::Multiplication:
+			spdlog::info("Building GQSVT circuit via circuit multiplication");
+			return build_multiplication_generalized_circuit(
+					encoding, control_gates, requested_postselection);
+		case qsvt_tools::GQSVTStrategy::Auto:
+			break;
+	}
+	return std::nullopt;
+}
 
 std::optional<Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
@@ -1329,31 +2024,22 @@ std::optional<Circuit> create_gqsvt_circuit(
 			matrix, block_encoding_factory,
 			"Failed to create block encoding of the input matrix",
 			[&](auto const& original_encoding) {
-				auto resolved_strategy = resolve_strategy(
-						original_encoding, strategy, hermiticity_tolerance);
-				if (!resolved_strategy) {
+				auto projected = encoding::from_block_encoding(
+						original_encoding, hermiticity_tolerance);
+				if (!projected) {
 					return std::optional<Circuit>{std::nullopt};
 				}
-
-				switch (*resolved_strategy) {
-					case qsvt_tools::GQSVTStrategy::DirectHermitian:
-						spdlog::info(
-								"Building GQSVT circuit via direct Hermitian qubitization");
-						return build_direct_generalized_circuit(
-								original_encoding, control_gates, requested_postselection);
-					case qsvt_tools::GQSVTStrategy::Hermitianized:
-						spdlog::info("Building GQSVT circuit via Hermitianisation");
-						return build_hermitianized_generalized_circuit(
-								original_encoding, control_gates, requested_postselection);
-					case qsvt_tools::GQSVTStrategy::Multiplication:
-						spdlog::info("Building GQSVT circuit via multiplication");
-						return build_multiplication_generalized_circuit(
-								original_encoding, control_gates, requested_postselection);
-					case qsvt_tools::GQSVTStrategy::Auto:
-						break;
-				}
-				return std::optional<Circuit>{std::nullopt};
+				return create_gqsvt_circuit(*projected, control_gates,
+				                            requested_postselection, strategy);
 			});
+}
+
+std::optional<Circuit> create_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<double> const& phases,
+		double lambda) {
+	spdlog::info("Building standard QSVT circuit on projected-unitary encoding");
+	return Circuit::build_qsvt_circuit(encoding, phases, lambda);
 }
 
 std::optional<Circuit> create_qsvt_circuit(
@@ -1368,8 +2054,20 @@ std::optional<Circuit> create_qsvt_circuit(
 			matrix, block_encoding_factory,
 			"Failed to create block encoding of the input matrix",
 			[&](auto const& original_encoding) {
-				return Circuit::build_qsvt_circuit(original_encoding, phases, lambda);
+				return encoding::from_block_encoding(original_encoding)
+						.and_then([&](auto const& encoding) {
+							return Circuit::build_qsvt_circuit(encoding, phases, lambda);
+						});
 			});
+}
+
+std::optional<Circuit> create_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda) {
+	spdlog::info(
+			"Building qubitized standard-QSVT circuit on projected-unitary encoding");
+	return Circuit::build_qubitized_qsp_circuit(0, encoding, angles, lambda);
 }
 
 std::optional<Circuit> create_qsvt_circuit(
@@ -1384,8 +2082,11 @@ std::optional<Circuit> create_qsvt_circuit(
 			matrix, block_encoding_factory,
 			"Failed to create block encoding of the input matrix",
 			[&](auto const& original_encoding) {
-				return Circuit::build_qubitized_qsp_circuit(0, original_encoding,
-				                                            angles, lambda);
+				return encoding::from_block_encoding(original_encoding)
+						.and_then([&](auto const& encoding) {
+							return Circuit::build_qubitized_qsp_circuit(0, encoding,
+							                                            angles, lambda);
+						});
 			});
 }
 

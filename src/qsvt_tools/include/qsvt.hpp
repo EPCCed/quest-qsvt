@@ -8,6 +8,7 @@
 #include "circuit.hpp"
 #include "encoding/block_encoding.hpp"
 #include "encoding/hermitianisation.hpp"
+#include "encoding/projected_unitary_encoding.hpp"
 #include "gates.hpp"
 #include "pauli_decomposer.hpp"
 #include "conversion.hpp"
@@ -147,6 +148,15 @@ inline bool apply_gqsvt(Qureg& qureg,
 	return apply_gqsvt_checked(qureg, circuit, postselection,
 	                           renormalize_postselection) ==
 	       GQSVTApplyStatus::Success;
+}
+
+inline std::optional<circuit::Circuit> create_gqsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		GQSVTPostselection requested_postselection = GQSVTPostselection::None,
+		GQSVTStrategy strategy = GQSVTStrategy::Auto) {
+	return circuit::create_gqsvt_circuit(encoding, control_gates,
+	                                     requested_postselection, strategy);
 }
 
 inline std::optional<circuit::Circuit> create_gqsvt_circuit(

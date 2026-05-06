@@ -5,6 +5,7 @@
 #include "config/eigen.hpp"
 #include "standard_qsvt.hpp"
 #include "qsvt.hpp"
+#include "encoding/projected_unitary_encoding.hpp"
 #include "qsp_solver.hpp"
 #include "qsp_oracles.hpp"
 #include "test_helpers.hpp"
@@ -137,58 +138,6 @@ auto extract_generalized_output(qsvt_tools::circuit::Circuit const& circuit,
 	return *extracted;
 }
 
-void set_odd_right_input(Qureg& qureg, Eigen::VectorXcd const& data_state) {
-	std::vector<qcomp> amps(static_cast<std::size_t>(qureg.numAmps),
-	                        qcomp{0.0, 0.0});
-	for (int i = 0; i < data_state.size(); ++i) {
-		qindex const idx = (static_cast<qindex>(i) << 2) | qindex{0b10};
-		amps[static_cast<std::size_t>(idx)] = data_state(i);
-	}
-	setQuregAmps(qureg, 0, amps);
-}
-
-void set_generalized_hermitian_full_input(Qureg& qureg,
-                                          Eigen::VectorXcd const& data_state) {
-	std::vector<qcomp> amps(static_cast<std::size_t>(qureg.numAmps),
-	                        qcomp{0.0, 0.0});
-	double const inv_sqrt2 = 1.0 / std::sqrt(2.0);
-	for (int i = 0; i < data_state.size(); ++i) {
-		qindex const base = static_cast<qindex>(i) << 2U;
-		amps[static_cast<std::size_t>(base | qindex{0b00})] =
-				data_state(i) * inv_sqrt2;
-		amps[static_cast<std::size_t>(base | qindex{0b10})] =
-				data_state(i) * inv_sqrt2;
-	}
-	setQuregAmps(qureg, 0, amps);
-}
-
-auto extract_data_block(Qureg qureg, int herm_ancilla_state) -> Eigen::VectorXcd {
-	auto amps = getQuregAmps(qureg, 0, qureg.numAmps);
-	int const dim = 1 << (qureg.numQubits - 2);
-	Eigen::VectorXcd result = Eigen::VectorXcd::Zero(dim);
-	for (int i = 0; i < dim; ++i) {
-		qindex const idx =
-				(static_cast<qindex>(i) << 2) |
-				(static_cast<qindex>(herm_ancilla_state) << 1);
-		result(i) = amps[static_cast<std::size_t>(idx)];
-	}
-	return result;
-}
-
-auto extract_generalized_hermitian_full_output(Qureg qureg,
-                                               int dim) -> Eigen::VectorXcd {
-	auto amps = getQuregAmps(qureg, 0, qureg.numAmps);
-	double const inv_sqrt2 = 1.0 / std::sqrt(2.0);
-	Eigen::VectorXcd result = Eigen::VectorXcd::Zero(dim);
-	for (int i = 0; i < dim; ++i) {
-		qindex const base = static_cast<qindex>(i) << 2U;
-		result(i) = (amps[static_cast<std::size_t>(base | qindex{0b00})] +
-		             amps[static_cast<std::size_t>(base | qindex{0b10})]) *
-		            inv_sqrt2;
-	}
-	return result;
-}
-
 void set_classic_top_block_input(Qureg& qureg, Eigen::VectorXcd const& data_state) {
 	std::vector<qcomp> amps(static_cast<std::size_t>(qureg.numAmps),
 	                        qcomp{0.0, 0.0});
@@ -283,6 +232,16 @@ auto make_scalar_block_encoding(double x)
 	encoding.PiR = encoding.PiL;
 	encoding.alpha = 1.0;
 	return encoding;
+}
+
+auto make_scalar_projected_encoding(double x)
+		-> qsvt_tools::encoding::ProjectedUnitaryEncodingCircuit {
+	auto projected =
+			qsvt_tools::encoding::from_block_encoding(make_scalar_block_encoding(x));
+	if (!projected) {
+		throw std::runtime_error("failed to create scalar circuit encoding");
+	}
+	return *projected;
 }
 
 auto scalar_projector_phase_unitary(double phase) -> Eigen::Matrix2cd {
@@ -800,7 +759,10 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 		auto matrix = random_hermitian_matrix(matrix_size);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
 		REQUIRE(circuit_opt);
-		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
+		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
+		auto const& layout = require_generalized_layout(*circuit_opt);
+		CHECK(layout.strategy == qsvt_tools::GQSVTStrategy::DirectHermitian);
+		CHECK(layout.total_qubits() == query_qubits(matrix) + 1);
 	}
 
 	SECTION("Non-Hermitian matrix") {
@@ -808,7 +770,10 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 				random_matrix<std::complex<double>>(matrix_size, matrix_size));
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
 		REQUIRE(circuit_opt);
-		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
+		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
+		auto const& layout = require_generalized_layout(*circuit_opt);
+		CHECK(layout.strategy == qsvt_tools::GQSVTStrategy::Hermitianized);
+		CHECK(layout.total_qubits() == query_qubits(matrix) + 2);
 	}
 
 	SECTION("Rectangular matrix is lifted into a power-of-two ambient block encoding") {
@@ -820,7 +785,10 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
 		REQUIRE(circuit_opt);
-		REQUIRE(circuit_opt->size() == 1 + 2 * (num_angles - 1));
+		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
+		auto const& layout = require_generalized_layout(*circuit_opt);
+		CHECK(layout.strategy == qsvt_tools::GQSVTStrategy::Hermitianized);
+		CHECK(layout.total_qubits() == query_qubits(matrix) + 2);
 	}
 }
 
@@ -1126,6 +1094,34 @@ TEST_CASE("Classic public circuit builder reproduces simple monomials on scalar 
 	}
 }
 
+TEST_CASE("Classic public circuit builder accepts projected-unitary encodings",
+          "[integration][qsvt][classic][scalar][circuit-encoding]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	qsp_tools::polynomial::Monomial<Scalar> poly(
+			Eigen::VectorX<Scalar>::Zero(4));
+	poly.coeffs_dense()(3) = Scalar{0.5, 0.0};
+	auto angles_res = solver.find_qsp_angles(poly);
+	REQUIRE(angles_res.has_value());
+
+	double constexpr x = 0.8;
+	auto circuit = qsvt_tools::create_qsvt_circuit(
+			make_scalar_projected_encoding(x), angles_res->angles, 0.0);
+	REQUIRE(circuit);
+
+	Qureg qureg = createQureg(2);
+	set_classic_top_block_input(qureg, Eigen::VectorXcd::Ones(1));
+	circuit->apply(qureg);
+
+	auto const output =
+			extract_classic_output_block(qureg, 1, angles_res->angles.size());
+	std::complex<double> const expected{0.5 * std::pow(x, 3), 0.0};
+	CHECK(std::abs(output(0) - expected) < 1e-6);
+
+	destroyQureg(qureg);
+}
+
 TEST_CASE("Classic public scalar QSVT rejects postselection modes other than none",
           "[integration][qsvt][classic][scalar][postselect]") {
 	using Scalar = std::complex<double>;
@@ -1190,6 +1186,34 @@ TEST_CASE("Bare native reflection-QSVT matches simple monomials on scalar matric
 	}
 }
 
+TEST_CASE("Bare native reflection-QSVT accepts projected-unitary encodings",
+          "[integration][qsvt][classic][scalar][circuit-encoding]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	qsp_tools::polynomial::Monomial<Scalar> poly(
+			Eigen::VectorX<Scalar>::Zero(4));
+	poly.coeffs_dense()(3) = Scalar{0.5, 0.0};
+	auto angles_res = solver.find_qsp_angles(poly);
+	REQUIRE(angles_res.has_value());
+
+	double constexpr x = 0.8;
+	auto circuit = qsvt_tools::circuit::create_qsvt_circuit(
+			make_scalar_projected_encoding(x), angles_res->angles, 0.0);
+	REQUIRE(circuit);
+
+	Qureg qureg = createQureg(1);
+	initZeroState(qureg);
+	circuit->apply(qureg);
+
+	auto const amps = getQuregAmps(qureg, 0, qureg.numAmps);
+	std::complex<double> const expected =
+			eval_bare_reflection_qsvt_scalar(angles_res->angles, x)(0, 0);
+	CHECK(std::abs(std::complex<double>{amps[0]} - expected) < 1e-6);
+
+	destroyQureg(qureg);
+}
+
 TEST_CASE("Generalized public apply_gqsvt reproduces simple monomials on scalar matrices under full Hermitian extraction",
           "[integration][qsvt][generalized][scalar]") {
 	using Scalar = std::complex<double>;
@@ -1234,6 +1258,73 @@ TEST_CASE("Generalized public apply_gqsvt reproduces simple monomials on scalar 
 			destroyQureg(qureg);
 		}
 	}
+}
+
+TEST_CASE("Generalized public builder accepts projected-unitary encodings",
+          "[integration][qsvt][generalized][scalar][circuit-encoding]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	qsp_tools::polynomial::Monomial<Scalar> poly(
+			Eigen::VectorX<Scalar>::Zero(2));
+	poly.coeffs_dense()(1) = Scalar{0.5, 0.0};
+	auto controls_res = solver.find_gqsp_control_gates(poly);
+	REQUIRE(controls_res.has_value());
+
+	double constexpr x = -0.6;
+	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+			make_scalar_projected_encoding(x), controls_res->gates,
+			qsvt_tools::GQSVTPostselection::None,
+			qsvt_tools::GQSVTStrategy::DirectHermitian);
+	REQUIRE(circuit_opt.has_value());
+
+	auto const& layout = require_generalized_layout(*circuit_opt);
+	Qureg qureg = createQureg(layout.total_qubits());
+	set_qureg_state(
+			qureg, embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
+
+	REQUIRE(qsvt_tools::apply_gqsvt(
+			qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::None, false));
+
+	auto const output = extract_generalized_output(
+			*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::None);
+	CHECK(std::abs(output(0) - std::complex<double>{0.5 * x, 0.0}) < 1e-6);
+
+	destroyQureg(qureg);
+}
+
+TEST_CASE("Generalized multiplication route composes projected-unitary encodings",
+          "[integration][qsvt][generalized][scalar][multiplication][circuit-encoding]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	qsp_tools::polynomial::Monomial<Scalar> poly(
+			Eigen::VectorX<Scalar>::Zero(2));
+	poly.coeffs_dense()(1) = Scalar{0.5, 0.0};
+	auto controls_res = solver.find_gqsp_control_gates(poly);
+	REQUIRE(controls_res.has_value());
+
+	double constexpr x = 0.7;
+	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+			make_scalar_projected_encoding(x), controls_res->gates,
+			qsvt_tools::GQSVTPostselection::Odd,
+			qsvt_tools::GQSVTStrategy::Multiplication);
+	REQUIRE(circuit_opt.has_value());
+
+	auto const& layout = require_generalized_layout(*circuit_opt);
+	Qureg qureg = createQureg(layout.total_qubits());
+	set_qureg_state(
+			qureg, embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
+
+	REQUIRE(qsvt_tools::apply_gqsvt(
+			qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, false));
+
+	auto const output = extract_generalized_output(
+			*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::Odd);
+	CHECK(std::abs(output(0) - std::complex<double>{0.5 * x * x * x, 0.0}) <
+	      1e-6);
+
+	destroyQureg(qureg);
 }
 
 TEST_CASE("Generalized oracle fixtures match scalar GQSVT action",
