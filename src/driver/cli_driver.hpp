@@ -79,6 +79,15 @@ using PolyVariant =
 		-> std::expected<utils::reader::inverse::PennylaneInverseCatalog::Selection,
 		                 std::string>;
 
+[[nodiscard]] auto format_epsilon_bucket(double epsilon) -> std::string;
+
+[[nodiscard]] auto format_inverse_relaxation_path(
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection)
+		-> std::string;
+
+void log_inverse_selection(
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection);
+
 [[nodiscard]] auto make_analytic_target_polynomial(PolyVariant const& poly)
 		-> std::expected<PolyMonomial, std::string>;
 

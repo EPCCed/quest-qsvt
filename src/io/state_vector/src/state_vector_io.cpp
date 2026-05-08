@@ -123,36 +123,36 @@ auto read_state_vector(std::filesystem::path const& fpath)
 		return std::unexpected(StateIoError::DatasetMissing);
 	}
 
-	auto const dimsRes = read_dimensions(file);
-	if (!dimsRes) {
-		return std::unexpected(dimsRes.error());
+	auto const dimensions = read_dimensions(file);
+	if (!dimensions) {
+		return std::unexpected(dimensions.error());
 	}
 
-	auto const lenAttr = read_length(file);
-	if (!lenAttr) {
-		return std::unexpected(lenAttr.error());
+	auto const length_attr = read_length(file);
+	if (!length_attr) {
+		return std::unexpected(length_attr.error());
 	}
 
-	auto const dtypeRes = read_dtype(file);
-	if (!dtypeRes) {
-		return std::unexpected(dtypeRes.error());
+	auto const dtype = read_dtype(file);
+	if (!dtype) {
+		return std::unexpected(dtype.error());
 	}
 
-	auto const declared = static_cast<Eigen::Index>(*lenAttr);
-	if (declared < 0 || declared != *dimsRes) {
+	auto const declared = static_cast<Eigen::Index>(*length_attr);
+	if (declared < 0 || declared != *dimensions) {
 		spdlog::error("length attribute mismatch: declared={} actual={}", declared,
-		              *dimsRes);
+		              *dimensions);
 		return std::unexpected(StateIoError::LengthMismatch);
 	}
 
 	try {
-		switch (*dtypeRes) {
+		switch (*dtype) {
 			case StoredDtype::Complex128: {
 				auto data =
 						file.readDataset<Eigen::VectorXcd>(std::string{kDatasetPath});
-				if (data.size() != *dimsRes) {
+				if (data.size() != *dimensions) {
 					spdlog::error("dataset size mismatch: expected {} got {}",
-					              *dimsRes, data.size());
+					              *dimensions, data.size());
 					return std::unexpected(StateIoError::LengthMismatch);
 				}
 				return data;
@@ -160,9 +160,9 @@ auto read_state_vector(std::filesystem::path const& fpath)
 			case StoredDtype::Real64: {
 				auto const data =
 						file.readDataset<Eigen::VectorXd>(std::string{kDatasetPath});
-				if (data.size() != *dimsRes) {
+				if (data.size() != *dimensions) {
 					spdlog::error("dataset size mismatch: expected {} got {}",
-					              *dimsRes, data.size());
+					              *dimensions, data.size());
 					return std::unexpected(StateIoError::LengthMismatch);
 				}
 				Eigen::VectorXcd converted(data.size());

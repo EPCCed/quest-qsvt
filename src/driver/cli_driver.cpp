@@ -190,6 +190,37 @@ auto select_inverse_catalog_for_condition_number(
 	return *selection;
 }
 
+auto format_epsilon_bucket(double epsilon) -> std::string {
+	return fmt::format("{:.3g}", epsilon);
+}
+
+auto format_inverse_relaxation_path(
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection)
+		-> std::string {
+	std::string text;
+	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+		if (idx != 0U) {
+			text += " -> ";
+		}
+		text += format_epsilon_bucket(selection.families[idx].get().epsilon);
+	}
+	return text;
+}
+
+void log_inverse_selection(
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection) {
+	auto const& family = selection.families.front().get();
+	spdlog::info(
+			"Using Pennylane inverse family '{}' (kappa={}, epsilon={}, degree={}, reciprocal_scale={:.12g})",
+			family.id, family.kappa, format_epsilon_bucket(family.epsilon),
+			family.degree, family.reciprocal_scale);
+	if (selection.families.size() > 1U) {
+		spdlog::info(
+				"If NLFT synthesis fails, relaxing within kappa={} through epsilon buckets {}",
+				selection.kappa_bucket, format_inverse_relaxation_path(selection));
+	}
+}
+
 auto make_analytic_target_polynomial(PolyVariant const& poly)
 		-> std::expected<PolyMonomial, std::string> {
 	return std::visit(
@@ -270,7 +301,7 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
 		-> Eigen::MatrixXcd {
 	return std::visit(
-			utils::reader::matrix_vistor{
+			utils::reader::matrix_visitor{
 					[](Eigen::MatrixXf const& matrix) -> Eigen::MatrixXcd {
 						return matrix.cast<std::complex<double>>().eval();
 					},

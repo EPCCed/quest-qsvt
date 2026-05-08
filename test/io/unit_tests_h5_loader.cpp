@@ -117,7 +117,7 @@ TEST_CASE("HDF5 loader fixtures: dense & sparse", "[unit][loader][hdf5]") {
 		Eigen::MatrixXd exp(2,3);
 		exp << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
 
-		std::visit(matrix_vistor{[&exp](Eigen::MatrixXd& M) {
+		std::visit(matrix_visitor{[&exp](Eigen::MatrixXd& M) {
 															 testutil::require_all_close(M, exp, 1e-10);
 														 },
 		                         [](auto&&) {}},
@@ -129,7 +129,7 @@ TEST_CASE("HDF5 loader fixtures: dense & sparse", "[unit][loader][hdf5]") {
 		REQUIRE(res);
 		Eigen::MatrixXcd exp(2, 2);
 		exp << std::complex{1.0, 2.0}, std::complex{0.0, 0.0}, std::complex{3.0, -4.0}, std::complex{5.0, 0.0};
-		std::visit(matrix_vistor{
+		std::visit(matrix_visitor{
 									 [&exp](Eigen::MatrixXcd& M) {
 									 		testutil::require_all_close(M, exp, 1e-10);
 									 },
@@ -145,7 +145,7 @@ TEST_CASE("HDF5 loader fixtures: dense & sparse", "[unit][loader][hdf5]") {
 		exp.setFromTriplets(vals.begin(), vals.end());
 		exp.makeCompressed();
 
-		std::visit(matrix_vistor{[&exp](Eigen::SparseMatrix<double>& M) {
+		std::visit(matrix_visitor{[&exp](Eigen::SparseMatrix<double>& M) {
 															 testutil::require_all_close(M, exp, 1e-10);
 															 REQUIRE(M.nonZeros() == 3);
 														 },
@@ -161,7 +161,7 @@ TEST_CASE("HDF5 loader fixtures: dense & sparse", "[unit][loader][hdf5]") {
 		exp.setFromTriplets(vals.begin(), vals.end());
 		exp.makeCompressed();
 
-		std::visit(matrix_vistor{[&exp](Eigen::SparseMatrix<std::complex<float>>& M) {
+		std::visit(matrix_visitor{[&exp](Eigen::SparseMatrix<std::complex<float>>& M) {
 															 testutil::require_all_close(M, exp, 1e-10);
 															 REQUIRE(M.nonZeros() == 3);
 														 },

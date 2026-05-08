@@ -1,4 +1,5 @@
 #include "circuit.hpp"
+#include "circuit_utils.hpp"
 #include "conversion.hpp"
 #include "encoding/block_encoding.hpp"
 #include "encoding/hermitianisation.hpp"
@@ -26,7 +27,7 @@ namespace qsvt_tools::circuit {
 
 namespace {
 template <typename... Callable>
-struct gate_vistor : Callable... {
+struct gate_visitor : Callable... {
 	using Callable::operator()...;
 };
 
@@ -48,28 +49,6 @@ auto wx_to_reflection_phases(std::vector<double> const& phases, double lambda)
 	}
 	shifted.back() -= std::numbers::pi / 4.0;
 	return shifted;
-}
-
-auto projector_phase_unitary(Eigen::MatrixXcd const& projector, double phase)
-		-> Eigen::MatrixXcd {
-	std::complex<double> const plus = std::exp(std::complex<double>{0.0, phase});
-	std::complex<double> const minus =
-			std::exp(std::complex<double>{0.0, -phase});
-	return (minus * Eigen::MatrixXcd::Identity(projector.rows(), projector.cols()) +
-	        (plus - minus) * projector)
-			.eval();
-}
-
-auto contiguous_qubit_range(int start, int count) -> std::vector<int> {
-	std::vector<int> qubits(static_cast<std::size_t>(count));
-	for (int i = 0; i < count; ++i) {
-		qubits[static_cast<std::size_t>(i)] = start + i;
-	}
-	return qubits;
-}
-
-auto projector_from_isometry(Eigen::MatrixXcd const& isometry) -> Eigen::MatrixXcd {
-	return (isometry * isometry.adjoint()).eval();
 }
 
 auto postselection_to_parity(qsvt_tools::GQSVTPostselection requested)
@@ -210,15 +189,6 @@ auto with_block_encoding(
 			});
 }
 
-auto shifted_qubits(std::vector<int> const& qubits, int offset)
-		-> std::vector<int> {
-	auto shifted = qubits;
-	for (auto& qubit : shifted) {
-		qubit += offset;
-	}
-	return shifted;
-}
-
 auto prepend_controls(std::vector<int> const& controls,
                       std::vector<int> const& existing_controls)
 		-> std::vector<int> {
@@ -238,7 +208,7 @@ auto prepend_states(std::size_t control_count,
 
 auto shifted_gate(gates::QuantumGate const& gate, int offset)
 		-> gates::QuantumGate {
-	auto shift_visitor = gate_vistor{
+	auto shift_visitor = gate_visitor{
 			[offset](gates::RGateOperation const& op) -> gates::QuantumGate {
 				return gates::RGateOperation(op.target_qubits().front() + offset,
 				                             op.theta(), op.phi(), op.lambda());
@@ -456,7 +426,7 @@ auto shifted_gate(gates::QuantumGate const& gate, int offset)
 auto controlled_gate_on_ones(gates::QuantumGate const& gate,
                              std::vector<int> const& controls)
 		-> gates::QuantumGate {
-	auto control_visitor = gate_vistor{
+	auto control_visitor = gate_visitor{
 			[&controls](gates::RGateOperation const& op) -> gates::QuantumGate {
 				return gates::ControlledRGateOperation(
 						op.target_qubits().front(), controls, op.theta(), op.phi(),
@@ -1163,9 +1133,9 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 	hermitianised_reflection.append_controlled(
 			encoding.right.reflection.shifted(query_offset), {herm_ancilla}, {1});
 
-	Circuit qubitised_operator;
-	qubitised_operator.append(hermitianised_unitary);
-	qubitised_operator.append(hermitianised_reflection);
+	Circuit qubitized_operator;
+	qubitized_operator.append(hermitianised_unitary);
+	qubitized_operator.append(hermitianised_reflection);
 
 	Circuit circuit;
 	circuit.add_unitary({gqsp_ancilla}, control_gates.front());
@@ -1173,7 +1143,7 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 	std::vector<int> const gqsp_control = {gqsp_ancilla};
 	std::vector<int> const anti_control_state = {0};
 	for (std::size_t i = 1; i < control_gates.size(); ++i) {
-		circuit.append_controlled(qubitised_operator, gqsp_control,
+		circuit.append_controlled(qubitized_operator, gqsp_control,
 		                          anti_control_state);
 		circuit.add_unitary({gqsp_ancilla}, control_gates[i]);
 	}
@@ -1199,13 +1169,12 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 				return std::nullopt;
 			})
 			.and_then([&](auto const& hermitianised) -> std::optional<Circuit> {
-				int const query_dim = static_cast<int>(hermitianised.Ubar.rows());
-				int const num_query_qubits =
-						(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
-				if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
+				auto const num_query_qubits =
+						qubits_for_dimension(hermitianised.Ubar.rows());
+				if (!num_query_qubits || *num_query_qubits <= 0) {
 					spdlog::error(
-							"Dimension of qubitised operator ({}) is not a power of 2.",
-							query_dim);
+							"Dimension of qubitized operator ({}) is not a power of 2.",
+							hermitianised.Ubar.rows());
 					return std::nullopt;
 				}
 
@@ -1217,19 +1186,16 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 				// interprets target-qubit lists in little-endian order. Placing
 				// herm_ancilla last aligns the matrix basis ordering with QuEST's target
 				// ordering.
-				std::vector<int> query_qubits(
-						static_cast<std::size_t>(num_query_qubits));
 				int first_data_qubit = std::max(gqsp_ancilla, herm_ancilla) + 1;
-				for (int i = 0; i + 1 < num_query_qubits; ++i) {
-					query_qubits[static_cast<std::size_t>(i)] = first_data_qubit + i;
-				}
-				query_qubits.back() = herm_ancilla;
+				auto query_qubits =
+						contiguous_qubit_range(first_data_qubit, *num_query_qubits - 1);
+				query_qubits.push_back(herm_ancilla);
 
 				auto reflection =
 						gates::reflection_matrix<Eigen::MatrixXcd,
 						                         gates::reflection_convention::Negative>(
 								hermitianised.PiBar);
-				Eigen::MatrixXcd const qubitised_operator =
+				Eigen::MatrixXcd const qubitized_operator =
 						(reflection * hermitianised.Ubar).eval();
 
 				Circuit circuit;
@@ -1240,7 +1206,7 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 				for (std::size_t i = 1; i < control_gates.size(); ++i) {
 					circuit.add_state_controlled_unitary(
 							gqsp_control, anti_control_state, query_qubits,
-							qubitised_operator);
+							qubitized_operator);
 					circuit.add_unitary({gqsp_ancilla}, control_gates[i]);
 				}
 
@@ -1323,24 +1289,20 @@ std::optional<Circuit> Circuit::build_qsvt_circuit(
 		return std::nullopt;
 	}
 
-	int const query_dim = static_cast<int>(original_encoding.U.rows());
-	int const num_query_qubits =
-			(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
-	if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
-		spdlog::error("Dimension of qubitised operator ({}) is not a power of 2.",
-		              query_dim);
+	auto const num_query_qubits =
+			qubits_for_dimension(original_encoding.U.rows());
+	if (!num_query_qubits) {
+		spdlog::error("Dimension of qubitized operator ({}) is not a power of 2.",
+		              original_encoding.U.rows());
 		return std::nullopt;
 	}
 
 	Eigen::MatrixXcd const left_projector =
-			(original_encoding.PiL * original_encoding.PiL.adjoint()).eval();
+			projector_from_isometry(original_encoding.PiL);
 	Eigen::MatrixXcd const right_projector =
-			(original_encoding.PiR * original_encoding.PiR.adjoint()).eval();
+			projector_from_isometry(original_encoding.PiR);
 
-	std::vector<int> query_qubits(static_cast<std::size_t>(num_query_qubits));
-	for (int i = 0; i < num_query_qubits; ++i) {
-		query_qubits[static_cast<std::size_t>(i)] = i;
-	}
+	auto query_qubits = contiguous_qubit_range(0, *num_query_qubits);
 
 	auto const reflection_phases = wx_to_reflection_phases(phases, lambda);
 	auto const degree = reflection_phases.size() - 1;
@@ -1400,9 +1362,9 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	}
 
 	int const query_offset = qsp_ancilla + 1;
-	Circuit qubitised_operator;
-	qubitised_operator.append(encoding.unitary.shifted(query_offset));
-	qubitised_operator.append(encoding.left.reflection.shifted(query_offset));
+	Circuit qubitized_operator;
+	qubitized_operator.append(encoding.unitary.shifted(query_offset));
+	qubitized_operator.append(encoding.left.reflection.shifted(query_offset));
 
 	Circuit circuit;
 	circuit.add_r_gate(qsp_ancilla, angles[0].first, angles[0].second, lambda);
@@ -1410,7 +1372,7 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	std::vector<int> const qsp_control = {qsp_ancilla};
 	std::vector<int> const anti_control_state = {0};
 	for (std::size_t i = 1; i < angles.size(); ++i) {
-		circuit.append_controlled(qubitised_operator, qsp_control,
+		circuit.append_controlled(qubitized_operator, qsp_control,
 		                          anti_control_state);
 		circuit.add_r_gate(qsp_ancilla, angles[i].first, angles[i].second);
 	}
@@ -1428,25 +1390,22 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 		return std::nullopt;
 	}
 
-	int const query_dim = static_cast<int>(original_encoding.U.rows());
-	int const num_query_qubits =
-			(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
-	if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
-		spdlog::error("Dimension of qubitised operator ({}) is not a power of 2.",
-		              query_dim);
+	auto const num_query_qubits =
+			qubits_for_dimension(original_encoding.U.rows());
+	if (!num_query_qubits) {
+		spdlog::error("Dimension of qubitized operator ({}) is not a power of 2.",
+		              original_encoding.U.rows());
 		return std::nullopt;
 	}
 
-	std::vector<int> query_qubits(static_cast<std::size_t>(num_query_qubits));
-	for (int i = 0; i < num_query_qubits; ++i) {
-		query_qubits[static_cast<std::size_t>(i)] = qsp_ancilla + 1 + i;
-	}
+	auto query_qubits = contiguous_qubit_range(qsp_ancilla + 1,
+	                                           *num_query_qubits);
 
 	Eigen::MatrixXcd const reflection =
 			gates::reflection_matrix<Eigen::MatrixXcd,
 			                         gates::reflection_convention::Negative>(
 						original_encoding.PiL);
-	Eigen::MatrixXcd const qubitised_operator =
+	Eigen::MatrixXcd const qubitized_operator =
 			(reflection * original_encoding.U).eval();
 
 	Circuit circuit;
@@ -1456,7 +1415,7 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	std::vector<int> const anti_control_state = {0};
 	for (std::size_t i = 1; i < angles.size(); ++i) {
 		circuit.add_state_controlled_unitary(
-				qsp_control, anti_control_state, query_qubits, qubitised_operator);
+				qsp_control, anti_control_state, query_qubits, qubitized_operator);
 		circuit.add_r_gate(qsp_ancilla, angles[i].first, angles[i].second);
 	}
 
@@ -1477,9 +1436,9 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	}
 
 	int const query_offset = qsp_ancilla + 1;
-	Circuit qubitised_operator;
-	qubitised_operator.append(encoding.unitary.shifted(query_offset));
-	qubitised_operator.append(encoding.left.reflection.shifted(query_offset));
+	Circuit qubitized_operator;
+	qubitized_operator.append(encoding.unitary.shifted(query_offset));
+	qubitized_operator.append(encoding.left.reflection.shifted(query_offset));
 
 	Circuit circuit;
 	circuit.add_unitary({qsp_ancilla}, control_gates.front());
@@ -1487,7 +1446,7 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	std::vector<int> const qsp_control = {qsp_ancilla};
 	std::vector<int> const anti_control_state = {0};
 	for (std::size_t i = 1; i < control_gates.size(); ++i) {
-		circuit.append_controlled(qubitised_operator, qsp_control,
+		circuit.append_controlled(qubitized_operator, qsp_control,
 		                          anti_control_state);
 		circuit.add_unitary({qsp_ancilla}, control_gates[i]);
 	}
@@ -1504,25 +1463,22 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 		return std::nullopt;
 	}
 
-	int const query_dim = static_cast<int>(original_encoding.U.rows());
-	int const num_query_qubits =
-			(query_dim == 0) ? 0 : static_cast<int>(std::log2(query_dim));
-	if (query_dim == 0 || (1 << num_query_qubits) != query_dim) {
-		spdlog::error("Dimension of qubitised operator ({}) is not a power of 2.",
-		              query_dim);
+	auto const num_query_qubits =
+			qubits_for_dimension(original_encoding.U.rows());
+	if (!num_query_qubits) {
+		spdlog::error("Dimension of qubitized operator ({}) is not a power of 2.",
+		              original_encoding.U.rows());
 		return std::nullopt;
 	}
 
-	std::vector<int> query_qubits(static_cast<std::size_t>(num_query_qubits));
-	for (int i = 0; i < num_query_qubits; ++i) {
-		query_qubits[static_cast<std::size_t>(i)] = qsp_ancilla + 1 + i;
-	}
+	auto query_qubits = contiguous_qubit_range(qsp_ancilla + 1,
+	                                           *num_query_qubits);
 
 	Eigen::MatrixXcd const reflection =
 			gates::reflection_matrix<Eigen::MatrixXcd,
 			                         gates::reflection_convention::Negative>(
 						original_encoding.PiL);
-	Eigen::MatrixXcd const qubitised_operator =
+	Eigen::MatrixXcd const qubitized_operator =
 			(reflection * original_encoding.U).eval();
 
 	Circuit circuit;
@@ -1532,7 +1488,7 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	std::vector<int> const anti_control_state = {0};
 	for (std::size_t i = 1; i < control_gates.size(); ++i) {
 		circuit.add_state_controlled_unitary(
-				qsp_control, anti_control_state, query_qubits, qubitised_operator);
+				qsp_control, anti_control_state, query_qubits, qubitized_operator);
 		circuit.add_unitary({qsp_ancilla}, control_gates[i]);
 	}
 
@@ -1589,7 +1545,7 @@ auto Circuit::make_controlled() const -> Circuit {
 		updated_controls.insert(updated_controls.begin(), control_index);
 		return updated_controls;
 	};
-	auto make_controlled_vistor = gate_vistor{
+	auto make_controlled_visitor = gate_visitor{
 			[index_shift,
 	     control_index](gates::RGateOperation const& op) -> gates::QuantumGate {
 				auto updated_target = op.target_qubits().front() + index_shift;
@@ -1871,16 +1827,16 @@ auto Circuit::make_controlled() const -> Circuit {
 
 	auto const& ops = operations_;
 
-	auto contolled_ops =
+	auto controlled_ops =
 			ops |
 			ranges::views::transform(
-					[&make_controlled_vistor](gates::QuantumGate const& op) {
-						return std::visit(make_controlled_vistor, op);
+					[&make_controlled_visitor](gates::QuantumGate const& op) {
+						return std::visit(make_controlled_visitor, op);
 					}) |
 			ranges::to<std::vector>();
 
 	return Circuit{
-			contolled_ops,
+			controlled_ops,
 			generalized_layout_ ? std::optional<GeneralizedCircuitLayout>{
 					generalized_layout_->shifted(index_shift)}
 			                  : std::nullopt};

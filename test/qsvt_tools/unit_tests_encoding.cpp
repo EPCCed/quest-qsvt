@@ -14,22 +14,13 @@
 
 #include "encoding/hermitianisation.hpp"
 #include "encoding/projected_unitary_encoding.hpp"
+#include "circuit_utils.hpp"
 #include "gates.hpp"
 #include "utilities.hpp"
 
 static constexpr bool VERBOSE = false;
 
 namespace {
-
-auto projector_phase_unitary(Eigen::MatrixXcd const& projector, double phase)
-		-> Eigen::MatrixXcd {
-	std::complex<double> const plus = std::exp(std::complex<double>{0.0, phase});
-	std::complex<double> const minus =
-			std::exp(std::complex<double>{0.0, -phase});
-	return (minus * Eigen::MatrixXcd::Identity(projector.rows(), projector.cols()) +
-	        (plus - minus) * projector)
-			.eval();
-}
 
 auto require_single_unitary(qsvt_tools::circuit::Circuit const& circuit)
 		-> qsvt_tools::gates::StateControlledUnitaryOp const& {
@@ -42,6 +33,24 @@ auto require_single_unitary(qsvt_tools::circuit::Circuit const& circuit)
 }
 
 }  // namespace
+
+TEST_CASE("Circuit utility helpers expose projector phases and qubit ranges",
+          "[unit][encoding][circuit][utils]") {
+	Eigen::MatrixXcd isometry = Eigen::MatrixXcd::Zero(2, 1);
+	isometry(0, 0) = 1.0;
+	auto const projector = qsvt_tools::circuit::projector_from_isometry(isometry);
+
+	auto const phase =
+			qsvt_tools::circuit::projector_phase_unitary(projector, 0.25);
+	CHECK(phase.rows() == 2);
+	CHECK(phase.cols() == 2);
+	CHECK(utils::matrix::is_unitary(phase));
+
+	CHECK(qsvt_tools::circuit::qubits_for_dimension(8) == std::optional<int>{3});
+	CHECK_FALSE(qsvt_tools::circuit::qubits_for_dimension(6).has_value());
+	CHECK(qsvt_tools::circuit::contiguous_qubit_range(2, 3) ==
+	      std::vector<int>{2, 3, 4});
+}
 
 TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
                    "[unit][unit][matrix]",
@@ -177,7 +186,7 @@ TEST_CASE("Default projected-unitary projectors expose circuit phases and flags"
 	auto const left_projector =
 			(dense_encoding->PiL * dense_encoding->PiL.adjoint()).eval();
 	CHECK((left_phase_gate.unitary() -
-	       projector_phase_unitary(left_projector, phase))
+	       qsvt_tools::circuit::projector_phase_unitary(left_projector, phase))
 	              .lpNorm<Eigen::Infinity>() < 1e-12);
 
 	auto right_reflection = circuit_encoding->right.reflection;

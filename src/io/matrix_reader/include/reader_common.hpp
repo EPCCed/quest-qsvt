@@ -31,7 +31,7 @@ concept complex_number = has_value_type<T> && requires {
 };
 
 template <typename... Callable>
-struct matrix_vistor : Callable... {
+struct matrix_visitor : Callable... {
 	using Callable::operator()...;
 };
 

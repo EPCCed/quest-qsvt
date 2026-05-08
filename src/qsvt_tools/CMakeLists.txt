@@ -24,6 +24,7 @@ target_sources(
 				 include/qsvt.hpp
 				 include/base.hpp
 				 include/circuit.hpp
+				 include/circuit_utils.hpp
 				 include/standard_qsvt.hpp
 				 include/encoding/block_encoding.hpp
 				 include/encoding/hermitianisation.hpp
@@ -40,6 +41,7 @@ target_sources(
 	qsvt_tools
 	PRIVATE src/base.cpp
 					src/circuit.cpp
+					src/circuit_utils.cpp
 					src/projected_unitary_encoding.cpp
 					src/standard_qsvt.cpp
 					src/gates.cpp

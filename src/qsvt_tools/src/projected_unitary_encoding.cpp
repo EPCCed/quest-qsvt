@@ -1,49 +1,15 @@
 #include "encoding/projected_unitary_encoding.hpp"
 
+#include "circuit_utils.hpp"
 #include "gates.hpp"
 
-#include <bit>
 #include <cmath>
 #include <complex>
-#include <cstdint>
 #include <numbers>
 #include <vector>
 
 namespace qsvt_tools::encoding {
 namespace {
-
-auto contiguous_qubit_range(int count) -> std::vector<int> {
-	std::vector<int> qubits(static_cast<std::size_t>(count));
-	for (int idx = 0; idx < count; ++idx) {
-		qubits[static_cast<std::size_t>(idx)] = idx;
-	}
-	return qubits;
-}
-
-auto log2_power_of_two(Eigen::Index dim) -> std::optional<int> {
-	if (dim <= 0) {
-		return std::nullopt;
-	}
-	auto const unsigned_dim = static_cast<std::uint64_t>(dim);
-	if (!std::has_single_bit(unsigned_dim)) {
-		return std::nullopt;
-	}
-	return std::countr_zero(unsigned_dim);
-}
-
-auto projector_from_isometry(Eigen::MatrixXcd const& isometry) -> Eigen::MatrixXcd {
-	return (isometry * isometry.adjoint()).eval();
-}
-
-auto projector_phase_unitary(Eigen::MatrixXcd const& projector, double phase)
-		-> Eigen::MatrixXcd {
-	std::complex<double> const plus = std::exp(std::complex<double>{0.0, phase});
-	std::complex<double> const minus =
-			std::exp(std::complex<double>{0.0, -phase});
-	return (minus * Eigen::MatrixXcd::Identity(projector.rows(), projector.cols()) +
-	        (plus - minus) * projector)
-			.eval();
-}
 
 auto projector_complement_flag_flip(Eigen::MatrixXcd const& projector)
 		-> Eigen::MatrixXcd {
@@ -71,7 +37,7 @@ auto product_projector(Eigen::MatrixXcd const& right_projector)
 auto make_projector_circuit(Eigen::MatrixXcd isometry,
                             std::vector<int> query_qubits)
 		-> ProjectorCircuit {
-	auto const projector = projector_from_isometry(isometry);
+	auto const projector = circuit::projector_from_isometry(isometry);
 
 	circuit::Circuit reflection;
 	reflection.add_unitary(
@@ -90,30 +56,28 @@ auto make_projector_circuit(Eigen::MatrixXcd isometry,
 			.phase_factory =
 					[projector, query_qubits](double phase)
 							-> std::optional<circuit::Circuit> {
-						circuit::Circuit circuit;
-						circuit.add_unitary(query_qubits,
-						                    projector_phase_unitary(projector, phase));
-						return circuit;
+						circuit::Circuit phase_circuit;
+						phase_circuit.add_unitary(
+								query_qubits,
+								circuit::projector_phase_unitary(projector, phase));
+						return phase_circuit;
 					},
 			.flag_flip_factory =
 					[projector, query_qubits](int flag_qubit)
 							-> std::optional<circuit::Circuit> {
 						auto targets = query_qubits;
 						targets.push_back(flag_qubit);
-						circuit::Circuit circuit;
-						circuit.add_unitary(targets,
-						                    projector_complement_flag_flip(projector));
-						return circuit;
+						circuit::Circuit flag_circuit;
+						flag_circuit.add_unitary(targets,
+						                         projector_complement_flag_flip(projector));
+						return flag_circuit;
 					},
 	};
 }
 
 auto make_product_projector_circuit(
 		ProjectedUnitaryEncodingCircuit const& encoding) -> ProjectorCircuit {
-	auto query_qubits = contiguous_qubit_range(encoding.num_qubits);
-	for (auto& qubit : query_qubits) {
-		++qubit;
-	}
+	auto query_qubits = circuit::contiguous_qubit_range(1, encoding.num_qubits);
 	auto const product_targets = [&] {
 		auto targets = query_qubits;
 		targets.push_back(0);
@@ -121,7 +85,7 @@ auto make_product_projector_circuit(
 	}();
 
 	Eigen::MatrixXcd const right_projector =
-			projector_from_isometry(encoding.right.layout.isometry);
+			circuit::projector_from_isometry(encoding.right.layout.isometry);
 	Eigen::MatrixXcd const product = product_projector(right_projector);
 
 	circuit::Circuit reflection;
@@ -140,10 +104,11 @@ auto make_product_projector_circuit(
 			.phase_factory =
 					[product, product_targets](double phase)
 							-> std::optional<circuit::Circuit> {
-						circuit::Circuit circuit;
-						circuit.add_unitary(product_targets,
-						                    projector_phase_unitary(product, phase));
-						return circuit;
+						circuit::Circuit phase_circuit;
+						phase_circuit.add_unitary(
+								product_targets,
+								circuit::projector_phase_unitary(product, phase));
+						return phase_circuit;
 					},
 			.flag_flip_factory = {},
 	};
@@ -184,12 +149,12 @@ auto from_block_encoding(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& block_encoding,
 		double hermiticity_tolerance)
 		-> std::optional<ProjectedUnitaryEncodingCircuit> {
-	auto const num_qubits = log2_power_of_two(block_encoding.U.rows());
+	auto const num_qubits = circuit::qubits_for_dimension(block_encoding.U.rows());
 	if (!num_qubits || block_encoding.U.rows() != block_encoding.U.cols()) {
 		return std::nullopt;
 	}
 
-	auto query_qubits = contiguous_qubit_range(*num_qubits);
+	auto query_qubits = circuit::contiguous_qubit_range(0, *num_qubits);
 	circuit::Circuit unitary;
 	unitary.add_unitary(query_qubits, block_encoding.U);
 
@@ -224,10 +189,7 @@ auto multiply_adjoint_self(ProjectedUnitaryEncodingCircuit const& encoding)
 		return std::nullopt;
 	}
 
-	auto query_qubits = contiguous_qubit_range(encoding.num_qubits);
-	for (auto& qubit : query_qubits) {
-		++qubit;
-	}
+	auto query_qubits = circuit::contiguous_qubit_range(1, encoding.num_qubits);
 	auto flag_flip_targets = query_qubits;
 	flag_flip_targets.push_back(0);
 
@@ -235,7 +197,7 @@ auto multiply_adjoint_self(ProjectedUnitaryEncodingCircuit const& encoding)
 	left_flag_flip.add_unitary(
 			flag_flip_targets,
 			projector_complement_flag_flip(
-					projector_from_isometry(encoding.left.layout.isometry)));
+					circuit::projector_from_isometry(encoding.left.layout.isometry)));
 
 	circuit::Circuit unitary;
 	unitary.append(encoding.unitary.shifted(1));

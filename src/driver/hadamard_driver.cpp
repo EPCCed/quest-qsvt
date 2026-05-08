@@ -85,35 +85,6 @@ auto to_library_postselection(PostselectionMode mode)
 	return qsvt_tools::GQSVTPostselection::None;
 }
 
-auto format_epsilon_bucket(double epsilon) -> std::string {
-	return fmt::format("{:.3g}", epsilon);
-}
-
-auto format_inverse_relaxation_path(inverse_selection const& selection)
-		-> std::string {
-	std::string text;
-	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
-		if (idx != 0U) {
-			text += " -> ";
-		}
-		text += format_epsilon_bucket(selection.families[idx].get().epsilon);
-	}
-	return text;
-}
-
-void log_inverse_selection(inverse_selection const& selection) {
-	auto const& family = selection.families.front().get();
-	spdlog::info(
-			"Using Pennylane inverse family '{}' (kappa={}, epsilon={}, degree={}, reciprocal_scale={:.12g})",
-			family.id, family.kappa, format_epsilon_bucket(family.epsilon),
-			family.degree, family.reciprocal_scale);
-	if (selection.families.size() > 1U) {
-		spdlog::info("If NLFT synthesis fails, relaxing within kappa={} through epsilon buckets {}",
-		             selection.kappa_bucket,
-		             format_inverse_relaxation_path(selection));
-	}
-}
-
 auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
 		-> std::expected<double, std::string> {
 	if (matrix.rows() <= 0 || matrix.cols() <= 0) {
@@ -217,7 +188,7 @@ auto solve_catalog_inverse_selection(inverse_selection const& selection)
 			if (idx != 0U) {
 				spdlog::warn(
 						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after NLFT synthesis failure",
-						format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
+						driver_common::format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
 			}
 			return controls;
 		}
@@ -226,14 +197,14 @@ auto solve_catalog_inverse_selection(inverse_selection const& selection)
 			auto const& next_family = selection.families[idx + 1U].get();
 			spdlog::warn(
 					"NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
-					family.id, format_epsilon_bucket(family.epsilon), last_error,
-					format_epsilon_bucket(next_family.epsilon));
+					family.id, driver_common::format_epsilon_bucket(family.epsilon), last_error,
+					driver_common::format_epsilon_bucket(next_family.epsilon));
 		}
 	}
 
 	return std::unexpected(fmt::format(
 			"Generalized phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
-			selection.kappa_bucket, format_inverse_relaxation_path(selection),
+			selection.kappa_bucket, driver_common::format_inverse_relaxation_path(selection),
 			last_error));
 }
 
@@ -449,7 +420,7 @@ auto run(CliConfig const& config) -> int {
 								if (!selection) {
 									return std::unexpected(selection.error());
 								}
-								log_inverse_selection(*selection);
+								driver_common::log_inverse_selection(*selection);
 								return solve_catalog_inverse_selection(*selection);
 						  }();
 		if (!parsed) {

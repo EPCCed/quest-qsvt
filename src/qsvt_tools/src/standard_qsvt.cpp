@@ -32,12 +32,6 @@ auto wx_to_runtime_conjugate_phases(std::vector<double> const& wx_phases)
 	return shifted;
 }
 
-void append_circuit(circuit::Circuit& dst, circuit::Circuit const& src) {
-	auto& dst_ops = dst.operations();
-	auto const& src_ops = src.operations();
-	dst_ops.insert(dst_ops.end(), src_ops.begin(), src_ops.end());
-}
-
 auto standard_qsvt_readout_phase(std::size_t phase_count) -> Eigen::Matrix2cd {
 	using complex_t = std::complex<double>;
 	double const degree =
@@ -55,9 +49,9 @@ auto build_standard_polynomial_qsvt_circuit(
 	circuit::Circuit real_part;
 	real_part.add_hadamard(0);
 	real_part.add_pauli_x(0);
-	append_circuit(real_part, positive_branch.make_controlled());
+	real_part.append(positive_branch.make_controlled());
 	real_part.add_pauli_x(0);
-	append_circuit(real_part, conjugate_branch.make_controlled());
+	real_part.append(conjugate_branch.make_controlled());
 	// Remark 11 of arXiv:2302.14324 combines U_Φ and U_{-Φ} to expose the real
 	// target polynomial. The shared NLFT/QSP export follows the Wx convention, so
 	// we retain the fixed degree-dependent readout phase needed to compensate the

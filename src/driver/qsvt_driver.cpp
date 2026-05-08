@@ -17,6 +17,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <random>
@@ -469,28 +470,21 @@ auto monomial_from_variant(driver_common::PolyVariant const& variant)
 
 auto classify_monomial_parity(driver_common::PolyMonomial const& polynomial,
                               double tol = 1e-9) -> qsvt_tools::GQSVTParity {
-	bool has_even = false;
-	bool has_odd = false;
-	for (int const exponent : polynomial.support(tol)) {
-		if (exponent < 0) {
-			return qsvt_tools::GQSVTParity::None;
-		}
-		if ((exponent & 1) == 0) {
-			has_even = true;
-		} else {
-			has_odd = true;
-		}
-	}
-	if (has_even && has_odd) {
+	auto const support = polynomial.support(tol);
+	if (support.empty() ||
+	    polynomial.min_order(tol).transform([](int min_order) {
+								    return min_order < 0;
+							    }).value_or(true)) {
 		return qsvt_tools::GQSVTParity::None;
 	}
-	if (has_odd) {
-		return qsvt_tools::GQSVTParity::Odd;
+
+	int const parity = support.front() & 1;
+	if (!std::ranges::all_of(
+			    support, [parity](int exponent) { return (exponent & 1) == parity; })) {
+		return qsvt_tools::GQSVTParity::None;
 	}
-	if (has_even) {
-		return qsvt_tools::GQSVTParity::Even;
-	}
-	return qsvt_tools::GQSVTParity::None;
+	return parity == 0 ? qsvt_tools::GQSVTParity::Even
+	                   : qsvt_tools::GQSVTParity::Odd;
 }
 
 auto classify_polynomial_route(json_poly const& input)
@@ -505,13 +499,10 @@ auto classify_polynomial_route(json_poly const& input)
 	bool nonnegative_support = false;
 	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
 	if (monomial) {
-		nonnegative_support = true;
-		for (int const exponent : monomial->support(1e-9)) {
-			if (exponent < 0) {
-				nonnegative_support = false;
-				break;
-			}
-		}
+		nonnegative_support =
+				monomial->min_order(1e-9)
+						.transform([](int min_order) { return min_order >= 0; })
+						.value_or(false);
 		parity = classify_monomial_parity(*monomial);
 	}
 	return PolynomialRouteInfo{
@@ -533,32 +524,29 @@ auto compress_polynomial_by_parity(driver_common::PolyMonomial const& polynomial
 				"Multiplication routing requires a definite odd or even polynomial");
 	}
 
-	int max_reduced_degree = -1;
-	for (int const exponent : polynomial.support(1e-9)) {
-		if (exponent < 0) {
-			return std::unexpected(
-					"Multiplication routing requires a polynomial with non-negative monomial support");
-		}
-		bool const is_even = (exponent & 1) == 0;
-		if ((parity == qsvt_tools::GQSVTParity::Even && !is_even) ||
-		    (parity == qsvt_tools::GQSVTParity::Odd && is_even)) {
-			continue;
-		}
-		max_reduced_degree = std::max(max_reduced_degree, exponent / 2);
+	auto const support = polynomial.support(1e-9);
+	if (support.empty() ||
+	    polynomial.min_order(1e-9).value_or(-1) < 0) {
+		return std::unexpected(
+				"Multiplication routing requires a polynomial with non-negative monomial support");
 	}
-	if (max_reduced_degree < 0) {
+
+	auto const matches_parity = [parity](int exponent) {
+		bool const is_even = (exponent & 1) == 0;
+		return (parity == qsvt_tools::GQSVTParity::Even && is_even) ||
+		       (parity == qsvt_tools::GQSVTParity::Odd && !is_even);
+	};
+	std::vector<int> matching_support;
+	std::ranges::copy_if(support, std::back_inserter(matching_support),
+	                     matches_parity);
+	if (matching_support.empty()) {
 		return std::unexpected(
 				"Reduced multiplication polynomial is empty for the requested parity");
 	}
 
 	Eigen::VectorXcd coeffs =
-			Eigen::VectorXcd::Zero(max_reduced_degree + 1);
-	for (int const exponent : polynomial.support(1e-9)) {
-		bool const is_even = (exponent & 1) == 0;
-		if ((parity == qsvt_tools::GQSVTParity::Even && !is_even) ||
-		    (parity == qsvt_tools::GQSVTParity::Odd && is_even)) {
-			continue;
-		}
+			Eigen::VectorXcd::Zero((std::ranges::max(matching_support) / 2) + 1);
+	for (int const exponent : matching_support) {
 		coeffs(exponent / 2) = polynomial.at(exponent);
 	}
 	return driver_common::PolyMonomial{
@@ -573,14 +561,9 @@ auto synthesize_constant_generalized_controls(
 		return std::optional<std::vector<Eigen::Matrix2cd>>{};
 	}
 
-	bool only_constant = true;
-	for (int const exponent : monomial->support(1e-12)) {
-		if (exponent != 0) {
-			only_constant = false;
-			break;
-		}
-	}
-	if (!only_constant) {
+	auto const support = monomial->support(1e-12);
+	if (!std::ranges::all_of(support,
+	                         [](int exponent) { return exponent == 0; })) {
 		return std::optional<std::vector<Eigen::Matrix2cd>>{};
 	}
 
@@ -665,35 +648,6 @@ auto solve_generalized_controls_from_polynomial(
 	return solve_generalized_controls_from_variant(route.original_variant);
 }
 
-auto format_epsilon_bucket(double epsilon) -> std::string {
-	return fmt::format("{:.3g}", epsilon);
-}
-
-auto format_inverse_relaxation_path(inverse_selection const& selection)
-		-> std::string {
-	std::string text;
-	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
-		if (idx != 0U) {
-			text += " -> ";
-		}
-		text += format_epsilon_bucket(selection.families[idx].get().epsilon);
-	}
-	return text;
-}
-
-void log_inverse_selection(inverse_selection const& selection) {
-	auto const& family = selection.families.front().get();
-	spdlog::info(
-			"Using Pennylane inverse family '{}' (kappa={}, epsilon={}, degree={}, reciprocal_scale={:.12g})",
-			family.id, family.kappa, format_epsilon_bucket(family.epsilon),
-			family.degree, family.reciprocal_scale);
-	if (selection.families.size() > 1U) {
-		spdlog::info("If NLFT synthesis fails, relaxing within kappa={} through epsilon buckets {}",
-		             selection.kappa_bucket,
-		             format_inverse_relaxation_path(selection));
-	}
-}
-
 auto solve_generalized_controls_from_inverse_selection(
 		inverse_selection const& selection)
 		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
@@ -707,7 +661,7 @@ auto solve_generalized_controls_from_inverse_selection(
 			if (idx != 0U) {
 				spdlog::warn(
 						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after NLFT synthesis failure",
-						format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
+						driver_common::format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
 			}
 			return controls;
 		}
@@ -716,14 +670,14 @@ auto solve_generalized_controls_from_inverse_selection(
 			auto const& next_family = selection.families[idx + 1U].get();
 			spdlog::warn(
 					"NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
-					family.id, format_epsilon_bucket(family.epsilon), last_error,
-					format_epsilon_bucket(next_family.epsilon));
+					family.id, driver_common::format_epsilon_bucket(family.epsilon), last_error,
+					driver_common::format_epsilon_bucket(next_family.epsilon));
 		}
 	}
 
 	return std::unexpected(fmt::format(
 			"Generalized phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
-			selection.kappa_bucket, format_inverse_relaxation_path(selection),
+			selection.kappa_bucket, driver_common::format_inverse_relaxation_path(selection),
 			last_error));
 }
 
@@ -771,7 +725,7 @@ auto resolve_classic_payload_from_inverse_selection(
 			if (idx != 0U) {
 				spdlog::warn(
 						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after classic NLFT synthesis failure",
-						format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
+						driver_common::format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
 			}
 			return payload;
 		}
@@ -780,14 +734,14 @@ auto resolve_classic_payload_from_inverse_selection(
 			auto const& next_family = selection.families[idx + 1U].get();
 			spdlog::warn(
 					"Classic NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
-					family.id, format_epsilon_bucket(family.epsilon), last_error,
-					format_epsilon_bucket(next_family.epsilon));
+					family.id, driver_common::format_epsilon_bucket(family.epsilon), last_error,
+					driver_common::format_epsilon_bucket(next_family.epsilon));
 		}
 	}
 
 	return std::unexpected(fmt::format(
 			"Classic phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
-			selection.kappa_bucket, format_inverse_relaxation_path(selection),
+			selection.kappa_bucket, driver_common::format_inverse_relaxation_path(selection),
 			last_error));
 }
 
@@ -872,7 +826,7 @@ auto build_generalized_spec_from_inverse_selection(
 							if (idx != 0U) {
 								spdlog::warn(
 										"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after multiplication-route NLFT synthesis failure",
-										format_epsilon_bucket(family.epsilon),
+										driver_common::format_epsilon_bucket(family.epsilon),
 										selection.kappa_bucket);
 							}
 							return build_generalized_circuit_spec(
@@ -888,9 +842,9 @@ auto build_generalized_spec_from_inverse_selection(
 					auto const& next_family = selection.families[idx + 1U].get();
 					spdlog::warn(
 							"Multiplication-route NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
-							family.id, format_epsilon_bucket(family.epsilon),
+							family.id, driver_common::format_epsilon_bucket(family.epsilon),
 							last_error,
-							format_epsilon_bucket(next_family.epsilon));
+							driver_common::format_epsilon_bucket(next_family.epsilon));
 				}
 			}
 
@@ -1741,7 +1695,7 @@ auto run_simulation(CliConfig const& config) -> int {
 			spdlog::error("{}", selection.error());
 			return EXIT_FAILURE;
 		}
-		log_inverse_selection(*selection);
+		driver_common::log_inverse_selection(*selection);
 		inverse_plan = std::move(*selection);
 	} else {
 		spdlog::error(
