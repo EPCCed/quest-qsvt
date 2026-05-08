@@ -118,13 +118,31 @@
       }
     },
     {
+      "name": "gcc-common",
+      "description": "General settings that apply to all gcc configurations",
+      "hidden": true,
+      "inherits": ["conf-unixlike-common", "vcpkg-common"],
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++"
+      }
+    },
+    {
+      "name": "clang-common",
+      "description": "General settings that apply to all clang configurations",
+      "hidden": true,
+      "inherits": ["conf-unixlike-common", "vcpkg-common"],
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
       "name": "unix-gcc-debug",
       "displayName": "gcc Debug",
       "description": "Target Unix-like OS with the gcc compiler, debug build type",
-      "inherits": "conf-unixlike-common",
+      "inherits": "gcc-common",
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "gcc",
-        "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
@@ -132,10 +150,8 @@
       "name": "unix-gcc-release",
       "displayName": "gcc Release",
       "description": "Target Unix-like OS with the gcc compiler, release build type",
-      "inherits": "conf-unixlike-common",
+      "inherits": "gcc-common",
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "gcc",
-        "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
     },
@@ -143,10 +159,8 @@
       "name": "unix-clang-debug",
       "displayName": "clang Debug",
       "description": "Target Unix-like OS with the clang compiler, debug build type",
-      "inherits": "conf-unixlike-common",
+      "inherits": "clang-common",
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "clang",
-        "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
@@ -154,10 +168,8 @@
       "name": "unix-clang-release",
       "displayName": "clang Release",
       "description": "Target Unix-like OS with the clang compiler, release build type",
-      "inherits": "conf-unixlike-common",
+      "inherits": "clang-common",
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "clang",
-        "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
     },
@@ -172,6 +184,36 @@
         "CMAKE_CXX_COMPILER": "CC",
         "CMAKE_BUILD_TYPE": "Release"
       }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "build-gcc-common",
+      "description": "Build CMake settings that apply to all gcc configurations",
+      "hidden": true,
+      "jobs": 4
+    },
+    {
+      "name": "build-unix-gcc-debug",
+      "description": "Build GCC debug",
+      "inherits": ["build-gcc-common"],
+      "configurePreset": "unix-gcc-debug"
+    },
+    {
+      "name": "build-unix-gcc-release",
+      "description": "Build GCC release",
+      "inherits": ["build-gcc-common"],
+      "configurePreset": "unix-gcc-release"
+    },
+    {
+      "name": "build-unix-clang-debug",
+      "description": "Build clang debug",
+      "configurePreset": "unix-clang-debug"
+    },
+    {
+      "name": "build-unix-clang-release",
+      "description": "Build clang release",
+      "configurePreset": "unix-clang-release"
     }
   ],
   "testPresets": [
