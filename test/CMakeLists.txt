@@ -25,6 +25,29 @@ find_package(
 
 include(Catch)
 
+set(QUEST_QSVT_VENV_DIR "${CMAKE_SOURCE_DIR}/.venv")
+set(Python3_FIND_VIRTUALENV FIRST)
+
+if(WIN32)
+	set(_quest_qsvt_venv_python_candidates
+		"${QUEST_QSVT_VENV_DIR}/Scripts/python.exe"
+		"${QUEST_QSVT_VENV_DIR}/python.exe"
+	)
+else()
+	set(_quest_qsvt_venv_python_candidates
+		"${QUEST_QSVT_VENV_DIR}/bin/python"
+	)
+endif()
+
+foreach(_quest_qsvt_venv_python IN LISTS _quest_qsvt_venv_python_candidates)
+	if(EXISTS "${_quest_qsvt_venv_python}")
+		set(ENV{VIRTUAL_ENV} "${QUEST_QSVT_VENV_DIR}")
+		set(Python3_EXECUTABLE "${_quest_qsvt_venv_python}" CACHE FILEPATH
+			"Preferred Python interpreter for quest_qsvt" FORCE)
+		break()
+	endif()
+endforeach()
+
 find_package(
 	Python3
 	COMPONENTS Interpreter
@@ -104,18 +127,13 @@ add_subdirectory(driver)
 add_test(
 	NAME install_tree.includes_pennylane_inverse_dataset
 	COMMAND
-		${Python3_EXECUTABLE}
+		${PYTHON_TOOL_RUN_COMMAND}
 		${CMAKE_CURRENT_SOURCE_DIR}/data/check_installed_data.py
 		--build-dir ${CMAKE_BINARY_DIR}
 		--prefix ${CMAKE_CURRENT_BINARY_DIR}/install-check
 )
 
 if(quest_qsvt_ENABLE_IO_TESTS)
-	# Python3 for fixture generation
-	set(ENV{VIRTUAL_ENV} "${CMAKE_SOURCE_DIR}/.venv")
-	# change the context of the search
-	set(Python3_FIND_VIRTUALENV FIRST)
-
 	# Where compiled tests will look for fixtures
 	# ---- H5 fixtures (single stamp output)
 	set(H5_STAMP "${TEST_FIXTURE_DIR}/h5.stamp")

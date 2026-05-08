@@ -1039,9 +1039,9 @@ auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 					static_cast<double>(std::max(matrix.rows(), matrix.cols())) * 64.0,
 			1e-12);
 	Eigen::Index const rank =
-			static_cast<Eigen::Index>(std::count_if(
+			std::count_if(
 					singular_values.begin(), singular_values.end(),
-					[rank_tol](double sigma) { return sigma > rank_tol; }));
+					[rank_tol](double sigma) { return sigma > rank_tol; });
 	Eigen::Index const full_rank = std::min(matrix.rows(), matrix.cols());
 	if (!std::isfinite(sigma_max) || sigma_max <= rank_tol) {
 		return std::unexpected(
@@ -1706,7 +1706,7 @@ auto run_simulation(CliConfig const& config) -> int {
 								.padded_cols =
 										static_cast<Eigen::Index>(stored.padded_cols),
 								.block_dimension =
-										static_cast<Eigen::Index>(stored.U.rows()),
+										stored.U.rows(),
 						},
 				.factory = make_block_encoding_factory(stored),
 				.alpha = stored.alpha,

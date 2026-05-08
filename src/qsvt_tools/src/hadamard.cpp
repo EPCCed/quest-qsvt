@@ -38,23 +38,15 @@ struct ScopedQureg {
 	Qureg qureg;
 };
 
-auto clamp01(double value) -> double {
-	return std::clamp(value, 0.0, 1.0);
-}
-
-auto is_power_of_two(std::uint64_t value) -> bool {
-	return value != 0U && (value & (value - 1U)) == 0U;
-}
-
 auto qubits_from_dimension(Eigen::Index dim) -> std::optional<int> {
 	if (dim <= 0) {
 		return std::nullopt;
 	}
-	auto const as_u64 = static_cast<std::uint64_t>(dim);
-	if (!is_power_of_two(as_u64)) {
+	auto const dim_u64 = static_cast<std::uint64_t>(dim);
+	if (!std::has_single_bit(dim_u64)) {
 		return std::nullopt;
 	}
-	return static_cast<int>(std::countr_zero(as_u64));
+	return std::countr_zero(dim_u64);
 }
 
 template <typename T, typename Error>
@@ -266,7 +258,7 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 	circuit.add_hadamard(0);
 	circuit.apply(qureg.qureg);
 
-	double const p_zero = clamp01(probability_of_outcome(qureg.qureg, {0}, {0}));
+	double const p_zero = std::clamp(probability_of_outcome(qureg.qureg, {0}, {0}), 0.0, 1.0);
 	OverlapResult result{};
 	result.p_zero = p_zero;
 	result.e_success = 1.0;
@@ -362,7 +354,7 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 
 	applyHadamard(qureg.qureg, 0);
 	double const p_joint = probability_of_outcome(qureg.qureg, {0}, {0});
-	double const p_zero = clamp01(p_joint / e_success);
+	double const p_zero = std::clamp(p_joint / e_success, 0.0, 1.0);
 
 	OverlapResult result{};
 	result.p_zero = p_zero;
@@ -496,7 +488,7 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 
 	applyHadamard(qureg.qureg, 0);
 	double const p_joint = probability_of_outcome(qureg.qureg, {0}, {0});
-	double const p_zero = clamp01(p_joint / e_success);
+	double const p_zero = std::clamp(p_joint / e_success, 0.0, 1.0);
 
 	result.p_zero = p_zero;
 	result.signal_2p_minus_1 = 2.0 * p_zero - 1.0;

@@ -28,7 +28,7 @@ auto log2_power_of_two(Eigen::Index dim) -> std::optional<int> {
 	if (!std::has_single_bit(unsigned_dim)) {
 		return std::nullopt;
 	}
-	return static_cast<int>(std::countr_zero(unsigned_dim));
+	return std::countr_zero(unsigned_dim);
 }
 
 auto projector_from_isometry(Eigen::MatrixXcd const& isometry) -> Eigen::MatrixXcd {
