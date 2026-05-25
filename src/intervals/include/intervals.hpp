@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <concepts>
+#include <numeric>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -104,7 +105,7 @@ public:
 		if (is_empty()) {
 			return T{};
 		}
-		return lower_ + (width() / T{2});
+		return std::midpoint(lower_, upper_);
 	}
 
 	[[nodiscard]] constexpr auto contains(T value) const -> bool

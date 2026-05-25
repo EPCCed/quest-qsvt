@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
+#include <limits>
 #include <string_view>
 
 TEST_CASE("intervals aggregate header exposes a smoke-test API", "[intervals]")
@@ -131,6 +133,28 @@ TEST_CASE("bisect splits an interval at its midpoint", "[intervals]")
 	auto const [empty_left, empty_right] = bisect(interval<double>::empty());
 	REQUIRE(empty_left.is_empty());
 	REQUIRE(empty_right.is_empty());
+}
+
+TEST_CASE("bisect handles symmetric max finite bounds without midpoint overflow", "[intervals]")
+{
+	using quest_qsvt::intervals::bisect;
+	using quest_qsvt::intervals::hull;
+	using quest_qsvt::intervals::interval;
+
+	constexpr auto max = std::numeric_limits<double>::max();
+	auto const x = interval<double>{-max, max};
+
+	REQUIRE(std::isfinite(x.midpoint()));
+	REQUIRE(x.midpoint() == 0.0);
+
+	auto const [left, right] = bisect(x);
+
+	REQUIRE_FALSE(left.is_empty());
+	REQUIRE_FALSE(right.is_empty());
+	REQUIRE(std::isfinite(left.upper()));
+	REQUIRE(left.upper() == right.lower());
+	REQUIRE(left.upper() == 0.0);
+	REQUIRE(hull(left, right) == x);
 }
 
 TEST_CASE("interval core supports constexpr construction and predicates", "[intervals]")
