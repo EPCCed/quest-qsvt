@@ -90,6 +90,7 @@ target_sources(
 add_subdirectory(utils)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
+add_subdirectory(intervals)
 option(quest_qsvt_ENABLE_IO_TESTS "Enable the file reading unit tests" OFF)
 
 set(TEST_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixtures")

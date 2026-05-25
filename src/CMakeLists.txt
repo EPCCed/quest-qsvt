@@ -1,5 +1,6 @@
 add_subdirectory(utils)
 add_subdirectory(io)
+add_subdirectory(intervals)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
 add_subdirectory(driver)
