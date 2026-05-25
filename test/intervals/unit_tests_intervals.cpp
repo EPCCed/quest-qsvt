@@ -389,6 +389,27 @@ TEST_CASE("interval arithmetic encloses inexact decimal addition", "[intervals]"
 	REQUIRE(sum.lower() <= sum.upper());
 }
 
+TEST_CASE("interval scalar overloads enclose non-exact scalar conversions", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	constexpr auto non_exact_integer = 9'007'199'254'740'993LL;
+	auto const integer_sum = interval<double>::point(0.0) + non_exact_integer;
+
+	REQUIRE_FALSE(integer_sum.singleton());
+	REQUIRE(integer_sum.lower() <= 9'007'199'254'740'992.0);
+	REQUIRE(9'007'199'254'740'994.0 <= integer_sum.upper());
+
+	auto const long_double_value = std::nextafter(1.0L, 2.0L);
+	auto const long_double_sum = interval<double>::point(0.0) + long_double_value;
+
+	REQUIRE(static_cast<long double>(long_double_sum.lower()) <= long_double_value);
+	REQUIRE(long_double_value <= static_cast<long double>(long_double_sum.upper()));
+}
+
 TEST_CASE("interval core supports constexpr construction and predicates", "[intervals]")
 {
 	using quest_qsvt::intervals::bisect;

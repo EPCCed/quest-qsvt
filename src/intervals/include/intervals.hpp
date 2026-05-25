@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <concepts>
 #include <expected>
 #include <limits>
@@ -246,7 +247,47 @@ struct is_interval<interval<T>> : std::true_type {};
 
 template <typename U, typename T>
 concept interval_scalar_for =
-	std::convertible_to<U, T> && !is_interval<std::remove_cvref_t<U>>::value;
+	std::is_arithmetic_v<std::remove_cvref_t<U>> && std::convertible_to<U, T> &&
+	!is_interval<std::remove_cvref_t<U>>::value;
+
+template <typename U, typename T>
+inline constexpr bool scalar_conversion_is_always_exact =
+	std::same_as<std::remove_cvref_t<U>, T> ||
+	(std::integral<std::remove_cvref_t<U>> &&
+	 std::numeric_limits<std::remove_cvref_t<U>>::digits <= std::numeric_limits<T>::digits) ||
+	(std::floating_point<std::remove_cvref_t<U>> &&
+	 std::numeric_limits<std::remove_cvref_t<U>>::digits <= std::numeric_limits<T>::digits &&
+	 std::numeric_limits<std::remove_cvref_t<U>>::max_exponent <=
+		 std::numeric_limits<T>::max_exponent);
+
+template <interval_endpoint T, typename U>
+	requires interval_scalar_for<U, T>
+[[nodiscard]] auto scalar_interval(U const& value) -> interval<T>
+{
+	using scalar_type = std::remove_cvref_t<U>;
+
+	if constexpr (scalar_conversion_is_always_exact<U, T>) {
+		return interval<T>::point(static_cast<T>(value));
+	} else {
+		auto const rounded = static_cast<T>(value);
+		if constexpr (std::floating_point<scalar_type>) {
+			if (std::isnan(value)) {
+				return interval<T>::empty();
+			}
+			if (static_cast<scalar_type>(rounded) == value) {
+				return interval<T>::point(rounded);
+			}
+		}
+		if (std::isnan(rounded)) {
+			return interval<T>::empty();
+		}
+
+		auto constexpr negative_infinity = -std::numeric_limits<T>::infinity();
+		auto constexpr positive_infinity = std::numeric_limits<T>::infinity();
+		return {std::nextafter(rounded, negative_infinity),
+				std::nextafter(rounded, positive_infinity)};
+	}
+}
 
 template <interval_endpoint T>
 [[nodiscard]] auto upward_product(T lhs, T rhs) -> T
@@ -413,14 +454,14 @@ template <detail::interval_endpoint T, typename U>
 	requires detail::interval_scalar_for<U, T>
 [[nodiscard]] auto operator+(interval<T> const& lhs, U const& rhs) -> interval<T>
 {
-	return lhs + interval<T>::point(static_cast<T>(rhs));
+	return lhs + detail::scalar_interval<T>(rhs);
 }
 
 template <typename U, detail::interval_endpoint T>
 	requires detail::interval_scalar_for<U, T>
 [[nodiscard]] auto operator+(U const& lhs, interval<T> const& rhs) -> interval<T>
 {
-	return interval<T>::point(static_cast<T>(lhs)) + rhs;
+	return detail::scalar_interval<T>(lhs) + rhs;
 }
 
 template <detail::interval_endpoint T>
@@ -439,14 +480,14 @@ template <detail::interval_endpoint T, typename U>
 	requires detail::interval_scalar_for<U, T>
 [[nodiscard]] auto operator-(interval<T> const& lhs, U const& rhs) -> interval<T>
 {
-	return lhs - interval<T>::point(static_cast<T>(rhs));
+	return lhs - detail::scalar_interval<T>(rhs);
 }
 
 template <typename U, detail::interval_endpoint T>
 	requires detail::interval_scalar_for<U, T>
 [[nodiscard]] auto operator-(U const& lhs, interval<T> const& rhs) -> interval<T>
 {
-	return interval<T>::point(static_cast<T>(lhs)) - rhs;
+	return detail::scalar_interval<T>(lhs) - rhs;
 }
 
 template <detail::interval_endpoint T>
@@ -480,14 +521,14 @@ template <detail::interval_endpoint T, typename U>
 	requires detail::interval_scalar_for<U, T>
 [[nodiscard]] auto operator*(interval<T> const& lhs, U const& rhs) -> interval<T>
 {
-	return lhs * interval<T>::point(static_cast<T>(rhs));
+	return lhs * detail::scalar_interval<T>(rhs);
 }
 
 template <typename U, detail::interval_endpoint T>
 	requires detail::interval_scalar_for<U, T>
 [[nodiscard]] auto operator*(U const& lhs, interval<T> const& rhs) -> interval<T>
 {
-	return interval<T>::point(static_cast<T>(lhs)) * rhs;
+	return detail::scalar_interval<T>(lhs) * rhs;
 }
 
 template <detail::interval_endpoint T>
@@ -514,14 +555,14 @@ template <detail::interval_endpoint T, typename U>
 	requires detail::interval_scalar_for<U, T>
 [[nodiscard]] auto operator/(interval<T> const& lhs, U const& rhs) -> interval<T>
 {
-	return lhs / interval<T>::point(static_cast<T>(rhs));
+	return lhs / detail::scalar_interval<T>(rhs);
 }
 
 template <typename U, detail::interval_endpoint T>
 	requires detail::interval_scalar_for<U, T>
 [[nodiscard]] auto operator/(U const& lhs, interval<T> const& rhs) -> interval<T>
 {
-	return interval<T>::point(static_cast<T>(lhs)) / rhs;
+	return detail::scalar_interval<T>(lhs) / rhs;
 }
 
 /**
