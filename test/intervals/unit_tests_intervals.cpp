@@ -2,9 +2,35 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cfenv>
 #include <cmath>
 #include <limits>
 #include <string_view>
+#include <type_traits>
+
+namespace {
+
+class restore_rounding_mode {
+public:
+	restore_rounding_mode() noexcept
+		: saved_mode_{std::fegetround()}
+	{}
+
+	~restore_rounding_mode() noexcept
+	{
+		if (saved_mode_ >= 0) {
+			static_cast<void>(std::fesetround(saved_mode_));
+		}
+	}
+
+	restore_rounding_mode(restore_rounding_mode const&) = delete;
+	auto operator=(restore_rounding_mode const&) -> restore_rounding_mode& = delete;
+
+private:
+	int saved_mode_{};
+};
+
+} // namespace
 
 TEST_CASE("intervals aggregate header exposes a smoke-test API", "[intervals]")
 {
@@ -12,10 +38,73 @@ TEST_CASE("intervals aggregate header exposes a smoke-test API", "[intervals]")
 	STATIC_REQUIRE(quest_qsvt::intervals::version() == std::string_view{"0.1.0"});
 }
 
+TEST_CASE("endpoint traits expose directed-rounding support for builtin floating endpoints",
+		  "[intervals]")
+{
+	using quest_qsvt::intervals::directed_rounding_endpoint;
+	using quest_qsvt::intervals::endpoint_traits;
+
+	STATIC_REQUIRE(endpoint_traits<float>::supports_directed_rounding);
+	STATIC_REQUIRE(endpoint_traits<double>::supports_directed_rounding);
+	STATIC_REQUIRE(endpoint_traits<long double>::supports_directed_rounding);
+	STATIC_REQUIRE(directed_rounding_endpoint<float>);
+	STATIC_REQUIRE(directed_rounding_endpoint<double>);
+	STATIC_REQUIRE(directed_rounding_endpoint<long double>);
+
+	STATIC_REQUIRE_FALSE(endpoint_traits<int>::supports_directed_rounding);
+	STATIC_REQUIRE_FALSE(directed_rounding_endpoint<int>);
+}
+
 TEST_CASE("interval endpoints are limited to real scalar types", "[intervals]")
 {
 	STATIC_REQUIRE(quest_qsvt::intervals::detail::interval_endpoint<double>);
 	STATIC_REQUIRE_FALSE(quest_qsvt::intervals::detail::interval_endpoint<int>);
+}
+
+TEST_CASE("scoped rounding switches to upward and restores the previous mode", "[intervals]")
+{
+	restore_rounding_mode restore_mode;
+
+	REQUIRE(std::fesetround(FE_TONEAREST) == 0);
+	REQUIRE_FALSE(quest_qsvt::intervals::rounding_mode_is_upward());
+
+	{
+		auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+		REQUIRE(rounding.has_value());
+		REQUIRE(std::fegetround() == FE_UPWARD);
+		REQUIRE(quest_qsvt::intervals::rounding_mode_is_upward());
+	}
+
+	REQUIRE(std::fegetround() == FE_TONEAREST);
+}
+
+TEST_CASE("nested scoped rounding guards restore in stack order", "[intervals]")
+{
+	restore_rounding_mode restore_mode;
+
+	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
+
+	{
+		auto outer = quest_qsvt::intervals::scoped_rounding::create();
+		REQUIRE(outer.has_value());
+		REQUIRE(std::fegetround() == FE_UPWARD);
+
+		{
+			auto inner = quest_qsvt::intervals::scoped_rounding::create();
+			REQUIRE(inner.has_value());
+			REQUIRE(std::fegetround() == FE_UPWARD);
+		}
+
+		REQUIRE(std::fegetround() == FE_UPWARD);
+	}
+
+	REQUIRE(std::fegetround() == FE_DOWNWARD);
+}
+
+TEST_CASE("scoped rounding guard cannot be copied", "[intervals]")
+{
+	STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<quest_qsvt::intervals::scoped_rounding>);
+	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<quest_qsvt::intervals::scoped_rounding>);
 }
 
 TEST_CASE("intervals represent empty and point sets", "[intervals]")

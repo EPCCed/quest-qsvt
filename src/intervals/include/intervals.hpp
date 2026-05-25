@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <concepts>
+#include <expected>
 #include <numeric>
 #include <string_view>
 #include <type_traits>
@@ -12,8 +13,97 @@ namespace quest_qsvt::intervals {
 namespace detail {
 
 template <typename T>
+struct endpoint_traits_impl {
+	using endpoint_type = T;
+
+	static constexpr bool is_supported = false;
+	static constexpr bool supports_directed_rounding = false;
+	static constexpr bool uses_fenv_rounding = false;
+};
+
+template <>
+struct endpoint_traits_impl<float> {
+	using endpoint_type = float;
+
+	static constexpr bool is_supported = true;
+	static constexpr bool supports_directed_rounding = true;
+	static constexpr bool uses_fenv_rounding = true;
+};
+
+template <>
+struct endpoint_traits_impl<double> {
+	using endpoint_type = double;
+
+	static constexpr bool is_supported = true;
+	static constexpr bool supports_directed_rounding = true;
+	static constexpr bool uses_fenv_rounding = true;
+};
+
+template <>
+struct endpoint_traits_impl<long double> {
+	using endpoint_type = long double;
+
+	static constexpr bool is_supported = true;
+	static constexpr bool supports_directed_rounding = true;
+	static constexpr bool uses_fenv_rounding = true;
+};
+
+} // namespace detail
+
+template <typename T>
+struct endpoint_traits : detail::endpoint_traits_impl<std::remove_cvref_t<T>> {
+	using endpoint_type = std::remove_cvref_t<T>;
+};
+
+template <typename T>
+concept directed_rounding_endpoint = endpoint_traits<T>::supports_directed_rounding;
+
+enum class rounding_error {
+	current_mode_unavailable,
+	set_upward_failed,
+};
+
+[[nodiscard]] constexpr auto to_string(rounding_error error) noexcept -> std::string_view
+{
+	switch (error) {
+	case rounding_error::current_mode_unavailable:
+		return "current floating-point rounding mode is unavailable";
+	case rounding_error::set_upward_failed:
+		return "failed to set upward floating-point rounding mode";
+	}
+
+	return "unknown rounding error";
+}
+
+[[nodiscard]] auto rounding_mode_is_upward() noexcept -> bool;
+
+class scoped_rounding {
+public:
+	[[nodiscard]] static auto create() -> std::expected<scoped_rounding, rounding_error>;
+
+	~scoped_rounding() noexcept;
+
+	scoped_rounding(scoped_rounding const&) = delete;
+	auto operator=(scoped_rounding const&) -> scoped_rounding& = delete;
+
+	scoped_rounding(scoped_rounding&& other) noexcept;
+	auto operator=(scoped_rounding&& other) -> scoped_rounding& = delete;
+
+	[[nodiscard]] auto previous_mode() const noexcept -> int;
+
+private:
+	explicit scoped_rounding(int previous_mode) noexcept;
+
+	int previous_mode_{};
+	bool active_{false};
+};
+
+namespace detail {
+
+template <typename T>
 concept interval_endpoint =
-	std::floating_point<std::remove_cv_t<T>> && std::regular<T> && std::totally_ordered<T> &&
+	directed_rounding_endpoint<T> && std::floating_point<std::remove_cv_t<T>> && std::regular<T> &&
+	std::totally_ordered<T> &&
 	requires(T lhs, T rhs) {
 		T{0};
 		T{2};
