@@ -30,6 +30,8 @@ enum class GQSVTStrategy : std::uint8_t {
 	Auto,
 	DirectHermitian,
 	Hermitianized,
+	/// Applies GQET to A†A. Controls must encode q(x)=p_even(sqrt(x)) or
+	/// q(x)=p_odd(sqrt(x))/sqrt(x); odd extraction appends the final A factor.
 	Multiplication
 };
 

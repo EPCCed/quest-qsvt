@@ -34,9 +34,11 @@ auto wx_to_runtime_conjugate_phases(std::vector<double> const& wx_phases)
 
 auto standard_qsvt_readout_phase(std::size_t phase_count) -> Eigen::Matrix2cd {
 	using complex_t = std::complex<double>;
-	double const degree =
-			static_cast<double>(phase_count > 0U ? phase_count - 1U : 0U);
-	double const angle = (degree - 1.0) * std::numbers::pi / 2.0;
+	std::size_t const degree = phase_count > 0U ? phase_count - 1U : 0U;
+	double const angle =
+			degree == 0U ? std::numbers::pi / 2.0
+			             : (static_cast<double>(degree) - 1.0) *
+			                       std::numbers::pi / 2.0;
 	complex_t const plus = std::exp(complex_t{0.0, angle});
 	complex_t const minus = std::conj(plus);
 	return (Eigen::Matrix2cd{} << plus, 0.0, 0.0, minus).finished();
@@ -133,12 +135,12 @@ QSVTApplyStatus apply_qsvt_checked(
 		GQSVTPostselection postselection,
 		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)> block_encoding_factory) {
+	if (postselection != GQSVTPostselection::None) {
+		return QSVTApplyStatus::UnsupportedPostselection;
+	}
 	return circuit::create_qsvt_circuit(matrix, angles, lambda,
 	                                    std::move(block_encoding_factory))
 			.transform([&](circuit::Circuit const& circuit) {
-				if (postselection != GQSVTPostselection::None) {
-					return QSVTApplyStatus::UnsupportedPostselection;
-				}
 				circuit.apply(qureg);
 				return QSVTApplyStatus::Success;
 			})

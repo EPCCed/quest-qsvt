@@ -14,11 +14,8 @@
 #include <complex>
 #include <Eigen/Eigen>
 #include <functional>
-#include <format>
-#include <memory>
 #include <numbers>
 #include <range/v3/view/transform.hpp>
-#include <sstream>
 #include <string>
 #include <variant>
 #include <vector>

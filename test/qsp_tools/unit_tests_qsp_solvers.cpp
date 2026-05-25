@@ -46,6 +46,19 @@ auto eval_qsp_sequence(std::vector<double> const& phases,
 	return seq;
 }
 
+auto analytic_signal(std::complex<double> z) -> Eigen::Matrix2cd {
+	return (Eigen::Matrix2cd{} << z, 0.0, 0.0, 1.0).finished();
+}
+
+auto eval_gqsp_sequence(std::vector<Eigen::Matrix2cd> const& controls,
+                        std::complex<double> z) -> Eigen::Matrix2cd {
+	Eigen::Matrix2cd seq = controls.front();
+	for (std::size_t idx = 1; idx < controls.size(); ++idx) {
+		seq = seq * analytic_signal(z) * controls[idx];
+	}
+	return seq;
+}
+
 template <typename Poly>
 auto eval_real_poly(Poly const& poly, double x) -> double {
 	std::complex<double> value = poly.evaluate(x);
@@ -239,18 +252,17 @@ TEST_CASE("NLFT solver normalizes Laurent inputs with negative support",
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 
 	Eigen::VectorX<Scalar> coeffs(2);
-	coeffs << Scalar{0.0, 0.0}, Scalar{0.95, 0.0};
+	coeffs << Scalar{0.1, 0.0}, Scalar{0.2, 0.0};
 	polynomial::Laurent<Scalar> non_analytic{coeffs, -1};
 	auto reflection = solver.solve_reflection(non_analytic);
 	auto controls = solver.find_gqsp_control_gates(non_analytic);
 	REQUIRE(reflection.has_value());
-	REQUIRE(controls.has_value());
+	REQUIRE_FALSE(controls.has_value());
+	REQUIRE(controls.error() == QSPError::InvalidPolynomial);
 	REQUIRE(reflection->b.offset() == 0);
-	REQUIRE_FALSE(controls->gates.empty());
-	REQUIRE(reflection->gamma.size() == controls->gates.size());
 }
 
-TEST_CASE("NLFT solver WLOG support shift matches analytic representation",
+TEST_CASE("NLFT reflection solve shifts support, while GQSP controls preserve analytic targets",
           "[unit][qsp_solver][support]") {
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
@@ -258,16 +270,125 @@ TEST_CASE("NLFT solver WLOG support shift matches analytic representation",
 	polynomial::Laurent<Scalar> laurent_shifted{
 			{Scalar{0.3, 0.0}, Scalar{0.4, 0.0}}, -1};
 	polynomial::Monomial<Scalar> monomial_equiv{
-			{Scalar{0.3, 0.0}, Scalar{0.4, 0.0}}, 0};
+				{Scalar{0.3, 0.0}, Scalar{0.4, 0.0}}, 0};
 
 	auto shifted_res = solver.find_gqsp_control_gates(laurent_shifted);
-	auto monomial_res = solver.find_gqsp_control_gates(monomial_equiv);
-	REQUIRE(shifted_res.has_value());
-	REQUIRE(monomial_res.has_value());
+	REQUIRE_FALSE(shifted_res.has_value());
+	REQUIRE(shifted_res.error() == QSPError::InvalidPolynomial);
 
-	REQUIRE(shifted_res->gates.size() == monomial_res->gates.size());
-	for (std::size_t i = 0; i < shifted_res->gates.size(); ++i) {
-		CHECK(shifted_res->gates[i].isApprox(monomial_res->gates[i], 1e-12));
+	auto reflection = solver.solve_reflection(laurent_shifted);
+	auto monomial_res = solver.find_gqsp_control_gates(monomial_equiv);
+	REQUIRE(reflection.has_value());
+	REQUIRE(monomial_res.has_value());
+	REQUIRE(reflection->b.offset() == 0);
+	REQUIRE(reflection->gamma.size() == monomial_res->gates.size());
+}
+
+TEST_CASE("Generalized QSP controls evaluate the requested analytic polynomial",
+          "[unit][qsp_solver][gqsp][controls][action]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	polynomial::Laurent<Scalar> poly{{Scalar{0.2, -0.1},
+	                                   Scalar{0.15, 0.05},
+	                                   Scalar{-0.25, 0.1}},
+	                                  0};
+	auto controls = solver.find_gqsp_control_gates(poly);
+	auto reflection = solver.solve_reflection(poly);
+	REQUIRE(controls.has_value());
+	REQUIRE(reflection.has_value());
+
+	std::vector<double> psi;
+	std::vector<double> phi;
+	psi.reserve(reflection->gamma.size());
+	phi.reserve(reflection->gamma.size());
+	for (auto const& gamma_k : reflection->gamma) {
+		psi.push_back(std::atan(std::abs(gamma_k)));
+		phi.push_back(std::arg(gamma_k));
+	}
+	auto raw_controls = make_gqsp_control_sequence<double>(psi, phi, false);
+	REQUIRE(raw_controls.has_value());
+
+	for (int sample = 0; sample < 12; ++sample) {
+		double const theta =
+				2.0 * std::numbers::pi * static_cast<double>(sample) / 12.0;
+		std::complex<double> const z = std::exp(std::complex<double>{0.0, theta});
+		std::complex<double> const target = poly.evaluate(z);
+
+		INFO("sample=" << sample);
+		INFO("z=" << z);
+		INFO("target=" << target);
+		CHECK_THAT(std::abs(eval_gqsp_sequence(controls->gates, z)(0, 0) - target),
+		           Catch::Matchers::WithinAbs(0.0, 5e-8));
+		CHECK_THAT(std::abs(eval_gqsp_sequence(raw_controls->gates, z)(0, 1) - target),
+		           Catch::Matchers::WithinAbs(0.0, 5e-8));
+	}
+}
+
+TEST_CASE("Generalized QSP controls preserve positive-offset Laurent targets",
+          "[unit][qsp_solver][gqsp][controls][support]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	polynomial::Laurent<Scalar> poly{
+			{Scalar{0.12, 0.03}, Scalar{-0.04, 0.02}}, 2};
+	auto controls = solver.find_gqsp_control_gates(poly);
+	REQUIRE(controls.has_value());
+
+	for (int sample = 0; sample < 12; ++sample) {
+		double const theta =
+				2.0 * std::numbers::pi * static_cast<double>(sample) / 12.0;
+		std::complex<double> const z = std::exp(std::complex<double>{0.0, theta});
+		std::complex<double> const target = poly.evaluate(z);
+
+		INFO("sample=" << sample);
+		INFO("z=" << z);
+		INFO("target=" << target);
+		CHECK_THAT(std::abs(eval_gqsp_sequence(controls->gates, z)(0, 0) - target),
+		           Catch::Matchers::WithinAbs(0.0, 5e-8));
+	}
+}
+
+TEST_CASE("Generalized QSP controls accept real Laurent targets",
+          "[unit][qsp_solver][gqsp][controls][support]") {
+	qsp_tools::solvers::NLFTSolver<std::complex<double>> solver;
+
+	polynomial::Laurent<double> poly{{0.12, -0.04}, 2};
+	auto controls = solver.find_gqsp_control_gates(poly);
+	REQUIRE(controls.has_value());
+
+	for (int sample = 0; sample < 12; ++sample) {
+		double const theta =
+				2.0 * std::numbers::pi * static_cast<double>(sample) / 12.0;
+		std::complex<double> const z = std::exp(std::complex<double>{0.0, theta});
+		std::complex<double> const target = poly.evaluate(z);
+
+		INFO("sample=" << sample);
+		INFO("z=" << z);
+		INFO("target=" << target);
+		CHECK_THAT(std::abs(eval_gqsp_sequence(controls->gates, z)(0, 0) - target),
+		           Catch::Matchers::WithinAbs(0.0, 5e-8));
+	}
+}
+
+TEST_CASE("Generalized QSP controls support the zero analytic target",
+          "[unit][qsp_solver][gqsp][controls][zero]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+
+	polynomial::Laurent<Scalar> zero{{Scalar{0.0, 0.0}}, 0};
+	auto controls = solver.find_gqsp_control_gates(zero);
+	REQUIRE(controls.has_value());
+	REQUIRE(controls->gates.size() == 1U);
+	CHECK((controls->gates.front().adjoint() * controls->gates.front())
+	              .isApprox(Eigen::Matrix2cd::Identity(), 1e-12));
+
+	for (int sample = 0; sample < 4; ++sample) {
+		double const theta =
+				2.0 * std::numbers::pi * static_cast<double>(sample) / 4.0;
+		std::complex<double> const z = std::exp(std::complex<double>{0.0, theta});
+		CHECK_THAT(std::abs(eval_gqsp_sequence(controls->gates, z)(0, 0)),
+		           Catch::Matchers::WithinAbs(0.0, 1e-12));
 	}
 }
 

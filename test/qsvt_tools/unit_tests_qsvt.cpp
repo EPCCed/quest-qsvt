@@ -1046,6 +1046,30 @@ TEST_CASE("Classic public apply_qsvt reproduces simple monomials on scalar matri
 	}
 }
 
+TEST_CASE("Classic public apply_qsvt preserves the degree-zero Wx scalar convention",
+          "[integration][qsvt][classic][scalar][degree-zero]") {
+	double constexpr phase = 0.37;
+	double constexpr x = -0.4;
+	std::vector<double> const phases{phase};
+
+	Qureg qureg = createQureg(2);
+	set_classic_top_block_input(qureg, Eigen::VectorXcd::Ones(1));
+	REQUIRE(qsvt_tools::apply_qsvt(
+			qureg, make_scalar_matrix(x), phases, 0.0,
+			qsvt_tools::GQSVTPostselection::None,
+			[x](Eigen::MatrixXcd const&) {
+				return std::optional{make_scalar_block_encoding(x)};
+			}));
+
+	auto const output = extract_classic_output_block(qureg, 1, phases.size());
+	std::complex<double> const expected{std::cos(phase), 0.0};
+	INFO("output=" << output(0));
+	INFO("expected=" << expected);
+	CHECK(std::abs(output(0) - expected) < 1e-6);
+
+	destroyQureg(qureg);
+}
+
 TEST_CASE("Classic public circuit builder reproduces simple monomials on scalar matrices",
           "[integration][qsvt][classic][scalar][ancilla]") {
 	using Scalar = std::complex<double>;

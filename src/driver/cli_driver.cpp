@@ -237,6 +237,27 @@ auto make_analytic_target_polynomial(PolyVariant const& poly)
 			poly);
 }
 
+auto make_gqsp_solver_polynomial(PolyVariant const& poly) -> PolyVariant {
+	return std::visit(
+			[](auto const& variant_poly) -> PolyVariant {
+				using PolyT = std::remove_cvref_t<decltype(variant_poly)>;
+				if constexpr (PolyT::basis_v == qsp_poly::Basis::Laurent) {
+					auto normalized = variant_poly.trimmed();
+					if (normalized.size() == 0) {
+						return PolyVariant{PolyLaurent{
+								Eigen::VectorXcd::Zero(1), 0, variant_poly.params()}};
+					}
+					if (int const offset = normalized.offset(); offset < 0) {
+						normalized.shift(-offset);
+					}
+					return PolyVariant{std::move(normalized)};
+				} else {
+					return PolyVariant{variant_poly};
+				}
+			},
+			poly);
+}
+
 auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 		-> std::optional<NonContractiveDiagnostic> {
 	return std::visit(

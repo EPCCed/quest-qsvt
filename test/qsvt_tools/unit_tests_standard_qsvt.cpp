@@ -174,3 +174,21 @@ TEST_CASE("QSVT Application with QSPPACK Phases",
 	// Clean up
 	destroyQureg(qureg);
 }
+
+TEST_CASE("Pair-angle checked standard QSVT rejects postselection before building",
+          "[unit][qsvt][standard-qsvt][apply][status]") {
+	using encoding_t =
+			qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>;
+	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Identity(1, 1);
+	std::vector<std::pair<double, double>> const angles{{0.1, 0.2}};
+
+	Qureg qureg = createQureg(1);
+	initZeroState(qureg);
+	auto const status = qsvt_tools::apply_qsvt_checked(
+			qureg, matrix, angles, 0.0, qsvt_tools::GQSVTPostselection::Odd,
+			[](Eigen::MatrixXcd const&) -> std::optional<encoding_t> {
+				return std::nullopt;
+			});
+	CHECK(status == qsvt_tools::QSVTApplyStatus::UnsupportedPostselection);
+	destroyQureg(qureg);
+}

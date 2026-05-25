@@ -130,6 +130,7 @@ auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
 
 auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 		-> std::expected<ControlPayload, std::string> {
+	auto solver_variant = driver_common::make_gqsp_solver_polynomial(poly_variant);
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	std::expected<driver_common::qsp_solvers::GQSPControlSequence<double>,
 	              driver_common::qsp_solvers::QSPError>
@@ -139,12 +140,12 @@ auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 			[&solver](auto const& poly_val) {
 				return solver.find_gqsp_control_gates(poly_val);
 			},
-			poly_variant);
+			solver_variant);
 	if (!controls_expected) {
 		auto const err = controls_expected.error();
 		if (err == driver_common::qsp_solvers::QSPError::
 				          InvalidPolynomialNonContractive) {
-			if (auto diag = driver_common::estimate_unit_circle_sup_norm(poly_variant);
+			if (auto diag = driver_common::estimate_unit_circle_sup_norm(solver_variant);
 			    diag) {
 				spdlog::error(
 						"Estimated unit-circle sup norm ||B||_inf = {:.12g} "
@@ -179,33 +180,17 @@ auto solve_polynomial_payload(json_poly const& poly)
 
 auto solve_catalog_inverse_selection(inverse_selection const& selection)
 		-> std::expected<ControlPayload, std::string> {
-	std::string last_error = "no inverse family candidates were provided";
-	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
-		auto const& family = selection.families[idx].get();
-		auto controls = solve_polynomial_controls(driver_common::PolyVariant{
-				driver_common::make_inverse_chebyshev_polynomial(family)});
-		if (controls) {
-			if (idx != 0U) {
-				spdlog::warn(
-						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after NLFT synthesis failure",
-						driver_common::format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
-			}
-			return controls;
-		}
-		last_error = controls.error();
-		if (idx + 1U < selection.families.size()) {
-			auto const& next_family = selection.families[idx + 1U].get();
-			spdlog::warn(
-					"NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
-					family.id, driver_common::format_epsilon_bucket(family.epsilon), last_error,
-					driver_common::format_epsilon_bucket(next_family.epsilon));
-		}
-	}
-
-	return std::unexpected(fmt::format(
-			"Generalized phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
-			selection.kappa_bucket, driver_common::format_inverse_relaxation_path(selection),
-			last_error));
+	return driver_common::detail::with_inverse_catalog_retry<ControlPayload>(
+			selection,
+			{
+					.relaxed_after = "NLFT synthesis failure",
+					.retry_prefix = "NLFT synthesis failed",
+					.exhausted_prefix = "Generalized phase solving failed",
+			},
+			[](inverse_catalog::Family const& family) {
+				return solve_polynomial_controls(driver_common::PolyVariant{
+						driver_common::make_inverse_chebyshev_polynomial(family)});
+			});
 }
 
 auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)

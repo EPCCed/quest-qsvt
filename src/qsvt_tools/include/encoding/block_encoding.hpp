@@ -40,15 +40,17 @@ constexpr auto next_power_of_two_or_dynamic(auto dim) {
  * \f[
  *	U = \begin{bmatrix}
  *			\frac{A}{\alpha} & \sqrt{\text{I} - \frac{1}{\alpha^2}A A^{\dagger}} \\
- *			\sqrt{\text{I} - \frac{1}{\alpha^2}A^{\dagger} A} & -\frac{A}{\alpha}
+ *			\sqrt{\text{I} - \frac{1}{\alpha^2}A^{\dagger} A} & -\frac{A^{\dagger}}{\alpha}
  *		\end{bmatrix},
  * \f]
  *
- * where \f$\alpha\f$ is the spectral norm of A. Padding to nearest powers of
- * two is applied to dimensions when needed for quantum register compatibility,
- * and the resulting canonical \f$(m+n)\times(m+n)\f$ unitary is identity-
- * extended to the next power-of-two ambient size when \f$m+n\f$ is not itself
- * a power of two.
+ * where \f$\alpha\f$ is the spectral norm of A, except zero/effectively-zero
+ * matrices are encoded with \f$\alpha=1\f$ to keep the block encoding
+ * well-defined.
+ * Padding to nearest powers of two is applied to dimensions when needed for
+ * quantum register compatibility, and the resulting canonical
+ * \f$(m+n)\times(m+n)\f$ unitary is identity-extended to the next
+ * power-of-two ambient size when \f$m+n\f$ is not itself a power of two.
  */
 
 /**
@@ -336,7 +338,7 @@ using block_encoding_return_t =
  *
  * Steps:
  * - Compute \f$\alpha = \left\|A\right\|_{2}\f$ via SVD and form \f$A' =
- * \frac{A}{\alpha}\f$.
+ * \frac{A}{\alpha}\f$; zero/effectively-zero matrices use \f$\alpha=1\f$.
  * - \f$B = \text{I}_m − A^{\prime} A^{\prime\dagger}, C = \text{I}_n −
  * A^{\prime\dagger} A^{\prime}\f$ (Hermitian, PSD) and take principal square
  * roots \f$\sqrt{B}\f$, \f$\sqrt{C}\f$.
@@ -358,7 +360,7 @@ using block_encoding_return_t =
  * @tparam Derived  Eigen matrix base type of A.
  * @param A_in      Input matrix A (real or complex).
  * @return Optional BlockEncoding with U, PiL, PiR and \f$\alpha\f$; nullopt on
- * failure (e.g., \f$\alpha\f$ below tolerance or non‑PSD B/C).
+ * failure (e.g., nonzero \f$\alpha\f$ below tolerance or non‑PSD B/C).
  */
 template <typename Derived>
 auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
@@ -408,10 +410,15 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 
 	spdlog::debug("Creating block encoding for {}x{} matrix", m, n);
 
-	auto alphaOpt = spectral_norm(A);
+	constexpr RealScalar norm_tolerance = RealScalar{1e-12};
+	auto alphaOpt = spectral_norm(A, norm_tolerance);
 	if (!alphaOpt) {
-		spdlog::error("Matrix is effectively singular. Largest SVD < tol");
-		return std::nullopt;
+		if (A.size() == 0 || A.cwiseAbs().maxCoeff() > norm_tolerance) {
+			spdlog::error("Matrix is effectively singular. Largest SVD < tol");
+			return std::nullopt;
+		}
+		alphaOpt = RealScalar{1};
+		spdlog::debug("Zero matrix block encoding uses alpha=1");
 	}
 	RealScalar alpha = *alphaOpt;
 

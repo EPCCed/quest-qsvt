@@ -9,6 +9,7 @@
 
 #include <expected>
 #include <complex>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,6 +19,8 @@
 #include <vector>
 
 #include <Eigen/Dense>
+#include <fmt/format.h>
+#include <spdlog/spdlog.h>
 
 namespace qsvt::cli_driver {
 
@@ -88,8 +91,61 @@ using PolyVariant =
 void log_inverse_selection(
 		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection);
 
+namespace detail {
+
+struct InverseCatalogRetryMessages {
+	std::string_view initial_error = "no inverse family candidates were provided";
+	std::string_view relaxed_after;
+	std::string_view retry_prefix;
+	std::string_view exhausted_prefix;
+};
+
+template <typename Result, typename TryFamily>
+[[nodiscard]] auto with_inverse_catalog_retry(
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection,
+		InverseCatalogRetryMessages messages,
+		TryFamily&& try_family) -> std::expected<Result, std::string> {
+	std::string last_error{messages.initial_error};
+	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+		auto const& family = selection.families[idx].get();
+		auto result = std::invoke(try_family, family);
+		if (result) {
+			if (idx != 0U) {
+				spdlog::warn(
+						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after {}",
+						format_epsilon_bucket(family.epsilon), selection.kappa_bucket,
+						messages.relaxed_after);
+			}
+			return std::move(result);
+		}
+
+		last_error = result.error();
+		if (idx + 1U < selection.families.size()) {
+			auto const& next_family = selection.families[idx + 1U].get();
+			spdlog::warn(
+					"{} for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
+					messages.retry_prefix, family.id,
+					format_epsilon_bucket(family.epsilon), last_error,
+					format_epsilon_bucket(next_family.epsilon));
+		}
+	}
+
+	if (messages.exhausted_prefix.empty()) {
+		return std::unexpected(last_error);
+	}
+	return std::unexpected(fmt::format(
+			"{} for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
+			messages.exhausted_prefix, selection.kappa_bucket,
+			format_inverse_relaxation_path(selection), last_error));
+}
+
+}  // namespace detail
+
 [[nodiscard]] auto make_analytic_target_polynomial(PolyVariant const& poly)
 		-> std::expected<PolyMonomial, std::string>;
+
+[[nodiscard]] auto make_gqsp_solver_polynomial(PolyVariant const& poly)
+		-> PolyVariant;
 
 struct NonContractiveDiagnostic {
 	double sup_norm = 0.0;

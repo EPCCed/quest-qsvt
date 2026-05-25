@@ -445,13 +445,7 @@ class IntervalNewtonSolver {
 		for (auto const& current : solutions | ranges::views::drop(1)) {
 			auto& last = merged.back();
 
-			// More aggressive merging: check if intervals overlap, are adjacent, or
-			// very close
-			T gap = bn::lower(current.interval) - bn::upper(last.interval);
-			bool should_merge = bn::overlap(last.interval, current.interval) ||
-			                    std::abs(gap) < config_.tolerance * 100;
-
-			if (should_merge) {
+			if (should_merge_solutions(last, current)) {
 				// Merge intervals
 				last.interval = bn::hull(last.interval, current.interval);
 				last.width = bn::width(last.interval);
@@ -465,24 +459,29 @@ class IntervalNewtonSolver {
 		// identical
 		std::vector<Solution<T>> final_result;
 		for (auto const& sol : merged) {
-			// Check if this interval is essentially the same as any already in
-			// final_result
-			bool is_duplicate = false;
-			for (auto const& existing : final_result) {
-				T center_diff =
-						std::abs(bn::median(sol.interval) - bn::median(existing.interval));
-				if (center_diff < config_.tolerance * 10) {
-					is_duplicate = true;
-					break;
-				}
-			}
-
-			if (!is_duplicate) {
+			if (!has_duplicate_center(sol, final_result)) {
 				final_result.push_back(sol);
 			}
 		}
 
 		return final_result;
+	}
+
+	[[nodiscard]] auto should_merge_solutions(Solution<T> const& a,
+	                                          Solution<T> const& b) const -> bool {
+		T const gap = bn::lower(b.interval) - bn::upper(a.interval);
+		return bn::overlap(a.interval, b.interval) ||
+		       std::abs(gap) < config_.tolerance * 100;
+	}
+
+	[[nodiscard]] auto has_duplicate_center(
+			Solution<T> const& candidate,
+			std::vector<Solution<T>> const& solutions) const -> bool {
+		return std::ranges::any_of(solutions, [&](Solution<T> const& existing) {
+			T const center_diff =
+					std::abs(bn::median(candidate.interval) - bn::median(existing.interval));
+			return center_diff < config_.tolerance * 10;
+		});
 	}
 };
 

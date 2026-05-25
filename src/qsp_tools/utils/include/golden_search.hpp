@@ -10,6 +10,7 @@
 #include <functional>
 #include <numbers>
 #include <type_traits>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 #include <boost/multiprecision/cpp_bin_float.hpp>
@@ -73,6 +74,19 @@ inline T const inv_phi_v = [] {
 
 template <floating_point T>
 inline T const tau_v = T{1} - inv_phi_v<T>;
+
+template <floating_point T>
+auto normalise_interval(T a, T b, T tolerance)
+		-> std::expected<std::pair<T, T>, GoldenSearchError> {
+	using std::abs;
+	if (a == b || abs(b - a) <= tolerance) {
+		return std::unexpected(GoldenSearchError::InvalidInterval);
+	}
+	if (a > b) {
+		std::swap(a, b);
+	}
+	return std::pair{a, b};
+}
 
 }  // namespace details
 
@@ -149,18 +163,17 @@ class GoldenSearchOptimizer {
 	[[nodiscard]] auto optimise(T a, T b) const
 			-> std::expected<T, GoldenSearchError> {
 		// --- initial interval checks ----------------------------------------
-		if (a == b || abs(b - a) <= cfg_.tolerance) {
-			return std::unexpected(GoldenSearchError::InvalidInterval);
+		auto interval = details::normalise_interval(a, b, cfg_.tolerance);
+		if (!interval) {
+			return std::unexpected(interval.error());
 		}
-		if (a > b) {
-			std::swap(a, b);
-		}
+		auto const [lower, upper] = *interval;
 
 		// --- initial state ---------------------------------------------------
-		GoldenState<T> s{.lower = a,
-		                 .upper = b,
-		                 .c = b - ((b - a) * details::inv_phi_v<T>),
-		                 .d = a + ((b - a) * details::inv_phi_v<T>)};
+		GoldenState<T> s{.lower = lower,
+		                 .upper = upper,
+		                 .c = upper - ((upper - lower) * details::inv_phi_v<T>),
+		                 .d = lower + ((upper - lower) * details::inv_phi_v<T>)};
 
 		try {
 			s.fd = f_(s.d);

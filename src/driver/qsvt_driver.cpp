@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -452,11 +453,35 @@ auto is_projected_hermitian(RuntimeBlockEncoding const& encoding,
 	return u_diff <= tolerance && pi_diff <= tolerance;
 }
 
-auto monomial_from_variant(driver_common::PolyVariant const& variant)
+auto monomial_route_polynomial_from_variant(
+		driver_common::PolyVariant const& variant)
 		-> std::expected<driver_common::PolyMonomial, std::string> {
 	return std::visit(
 			[](auto const& poly)
 					-> std::expected<driver_common::PolyMonomial, std::string> {
+				using PolyT = std::remove_cvref_t<decltype(poly)>;
+				if constexpr (PolyT::basis_v ==
+				              driver_common::qsp_poly::Basis::Laurent) {
+					auto const trimmed = poly.trimmed(1e-12);
+					auto const support = trimmed.support(1e-12);
+					if (support.empty()) {
+						return driver_common::PolyMonomial{
+								Eigen::VectorXcd::Zero(0), 0, poly.params()};
+					}
+					if (support.front() < 0) {
+						return std::unexpected(
+								"Failed to convert the polynomial payload to monomial basis");
+					}
+
+					Eigen::VectorXcd coeffs =
+							Eigen::VectorXcd::Zero(support.back() + 1);
+					for (int const exponent : support) {
+						coeffs(exponent) = trimmed.at(exponent);
+					}
+					return driver_common::PolyMonomial{
+							std::move(coeffs), 0, trimmed.params()};
+				}
+
 				auto monomial =
 						poly.template convert_to<driver_common::qsp_poly::Basis::Monomial>();
 				if (!monomial) {
@@ -464,6 +489,44 @@ auto monomial_from_variant(driver_common::PolyVariant const& variant)
 							"Failed to convert the polynomial payload to monomial basis");
 				}
 				return monomial->trimmed(1e-12);
+			},
+			variant);
+}
+
+auto constant_target_from_variant(driver_common::PolyVariant const& variant)
+		-> std::optional<driver_common::ComplexScalar> {
+	return std::visit(
+			[](auto const& poly) -> std::optional<driver_common::ComplexScalar> {
+				using PolyT = std::remove_cvref_t<decltype(poly)>;
+				if constexpr (PolyT::basis_v ==
+				              driver_common::qsp_poly::Basis::Laurent) {
+					auto const support = poly.support(1e-12);
+					if (support.empty()) {
+						return driver_common::ComplexScalar{0.0, 0.0};
+					}
+					if (std::ranges::all_of(
+							    support, [](int exponent) { return exponent == 0; })) {
+						return poly.at(0);
+					}
+					return std::nullopt;
+				} else {
+					auto monomial =
+							poly.template convert_to<
+									driver_common::qsp_poly::Basis::Monomial>();
+					if (!monomial) {
+						return std::nullopt;
+					}
+					auto const trimmed = monomial->trimmed(1e-12);
+					auto const support = trimmed.support(1e-12);
+					if (support.empty()) {
+						return driver_common::ComplexScalar{0.0, 0.0};
+					}
+					if (std::ranges::all_of(
+							    support, [](int exponent) { return exponent == 0; })) {
+						return trimmed.at(0);
+					}
+					return std::nullopt;
+				}
 			},
 			variant);
 }
@@ -495,7 +558,7 @@ auto classify_polynomial_route(json_poly const& input)
 		return std::unexpected(poly_variant.error());
 	}
 
-	auto monomial = monomial_from_variant(*poly_variant);
+	auto monomial = monomial_route_polynomial_from_variant(*poly_variant);
 	bool nonnegative_support = false;
 	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
 	if (monomial) {
@@ -556,18 +619,12 @@ auto compress_polynomial_by_parity(driver_common::PolyMonomial const& polynomial
 auto synthesize_constant_generalized_controls(
 		driver_common::PolyVariant const& poly_variant)
 		-> std::expected<std::optional<std::vector<Eigen::Matrix2cd>>, std::string> {
-	auto monomial = monomial_from_variant(poly_variant);
-	if (!monomial) {
+	auto constant_target = constant_target_from_variant(poly_variant);
+	if (!constant_target) {
 		return std::optional<std::vector<Eigen::Matrix2cd>>{};
 	}
 
-	auto const support = monomial->support(1e-12);
-	if (!std::ranges::all_of(support,
-	                         [](int exponent) { return exponent == 0; })) {
-		return std::optional<std::vector<Eigen::Matrix2cd>>{};
-	}
-
-	std::complex<double> const constant = monomial->at(0);
+	std::complex<double> const constant = *constant_target;
 	double const magnitude_sq = std::norm(constant);
 	if (!std::isfinite(magnitude_sq) || magnitude_sq > 1.0 + 1e-12) {
 		return std::unexpected(fmt::format(
@@ -594,12 +651,13 @@ auto solve_generalized_controls_from_variant(
 		return **constant_controls;
 	}
 
+	auto solver_variant = driver_common::make_gqsp_solver_polynomial(poly_variant);
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	auto controls_expected = std::visit(
 			[&solver](auto const& poly_val) {
 				return solver.find_gqsp_control_gates(poly_val);
 			},
-			poly_variant);
+			solver_variant);
 	if (!controls_expected) {
 		auto const err = controls_expected.error();
 		spdlog::error("QSP phase solver failed: {}",
@@ -607,7 +665,7 @@ auto solve_generalized_controls_from_variant(
 		if (err == driver_common::qsp_solvers::QSPError::
 				          InvalidPolynomialNonContractive) {
 			auto analytic_target =
-					driver_common::make_analytic_target_polynomial(poly_variant);
+					driver_common::make_analytic_target_polynomial(solver_variant);
 			if (analytic_target) {
 				driver_common::PolyVariant analytic_variant{*analytic_target};
 				if (auto diag =
@@ -621,7 +679,7 @@ auto solve_generalized_controls_from_variant(
 				}
 			} else if (auto diag =
 					           driver_common::estimate_unit_circle_sup_norm(
-							       poly_variant);
+							       solver_variant);
 			           diag) {
 				spdlog::error(
 						"Estimated unit-circle sup norm ||P||_inf = {:.12g} "
@@ -651,34 +709,19 @@ auto solve_generalized_controls_from_polynomial(
 auto solve_generalized_controls_from_inverse_selection(
 		inverse_selection const& selection)
 		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
-	std::string last_error = "no inverse family candidates were provided";
-	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
-		auto const& family = selection.families[idx].get();
-		auto controls = solve_generalized_controls_from_variant(
-				driver_common::PolyVariant{
-						driver_common::make_inverse_chebyshev_polynomial(family)});
-		if (controls) {
-			if (idx != 0U) {
-				spdlog::warn(
-						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after NLFT synthesis failure",
-						driver_common::format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
-			}
-			return controls;
-		}
-		last_error = controls.error();
-		if (idx + 1U < selection.families.size()) {
-			auto const& next_family = selection.families[idx + 1U].get();
-			spdlog::warn(
-					"NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
-					family.id, driver_common::format_epsilon_bucket(family.epsilon), last_error,
-					driver_common::format_epsilon_bucket(next_family.epsilon));
-		}
-	}
-
-	return std::unexpected(fmt::format(
-			"Generalized phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
-			selection.kappa_bucket, driver_common::format_inverse_relaxation_path(selection),
-			last_error));
+	return driver_common::detail::with_inverse_catalog_retry<
+			std::vector<Eigen::Matrix2cd>>(
+			selection,
+			{
+					.relaxed_after = "NLFT synthesis failure",
+					.retry_prefix = "NLFT synthesis failed",
+					.exhausted_prefix = "Generalized phase solving failed",
+			},
+			[](inverse_family const& family) {
+				return solve_generalized_controls_from_variant(
+						driver_common::PolyVariant{
+								driver_common::make_inverse_chebyshev_polynomial(family)});
+			});
 }
 
 auto solve_classic_payload_from_variant(driver_common::PolyVariant const& poly_variant)
@@ -716,33 +759,17 @@ auto solve_classic_payload_from_variant(driver_common::PolyVariant const& poly_v
 auto resolve_classic_payload_from_inverse_selection(
 		inverse_selection const& selection)
 		-> std::expected<ClassicPayload, std::string> {
-	std::string last_error = "no inverse family candidates were provided";
-	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
-		auto const& family = selection.families[idx].get();
-		auto payload = solve_classic_payload_from_variant(driver_common::PolyVariant{
-				driver_common::make_inverse_chebyshev_polynomial(family)});
-		if (payload) {
-			if (idx != 0U) {
-				spdlog::warn(
-						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after classic NLFT synthesis failure",
-						driver_common::format_epsilon_bucket(family.epsilon), selection.kappa_bucket);
-			}
-			return payload;
-		}
-		last_error = payload.error();
-		if (idx + 1U < selection.families.size()) {
-			auto const& next_family = selection.families[idx + 1U].get();
-			spdlog::warn(
-					"Classic NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
-					family.id, driver_common::format_epsilon_bucket(family.epsilon), last_error,
-					driver_common::format_epsilon_bucket(next_family.epsilon));
-		}
-	}
-
-	return std::unexpected(fmt::format(
-			"Classic phase solving failed for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
-			selection.kappa_bucket, driver_common::format_inverse_relaxation_path(selection),
-			last_error));
+	return driver_common::detail::with_inverse_catalog_retry<ClassicPayload>(
+			selection,
+			{
+					.relaxed_after = "classic NLFT synthesis failure",
+					.retry_prefix = "Classic NLFT synthesis failed",
+					.exhausted_prefix = "Classic phase solving failed",
+			},
+			[](inverse_family const& family) {
+				return solve_classic_payload_from_variant(driver_common::PolyVariant{
+						driver_common::make_inverse_chebyshev_polynomial(family)});
+			});
 }
 
 auto build_generalized_spec_from_inverse_selection(
@@ -804,56 +831,53 @@ auto build_generalized_spec_from_inverse_selection(
 				*polynomial_route->monomial,
 				postselection_to_parity(*postselection));
 		if (reduced_poly) {
-			std::string last_error =
-					"reduced multiplication polynomial could not be synthesized";
-			for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
-				auto const& family = selection.families[idx].get();
-				auto family_route = classify_polynomial_route(
-						driver_common::make_inverse_polynomial_payload(family));
-				if (!family_route || !family_route->monomial.has_value()) {
-					last_error = family_route ? "inverse family lost monomial form" :
-					                         family_route.error();
-				} else {
-					auto family_reduced = compress_polynomial_by_parity(
-							*family_route->monomial,
-							postselection_to_parity(*postselection));
-					if (!family_reduced) {
-						last_error = family_reduced.error();
-					} else {
-						auto reduced_controls = solve_generalized_controls_from_variant(
-								driver_common::PolyVariant{*family_reduced});
-						if (reduced_controls) {
-							if (idx != 0U) {
-								spdlog::warn(
-										"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after multiplication-route NLFT synthesis failure",
-										driver_common::format_epsilon_bucket(family.epsilon),
-										selection.kappa_bucket);
-							}
-							return build_generalized_circuit_spec(
-									operator_input.matrix,
-									capture_block_encoding_factory(*runtime_encoding),
-									*reduced_controls, *postselection,
-									qsvt_tools::GQSVTStrategy::Multiplication);
-						}
-						last_error = reduced_controls.error();
-					}
-				}
-				if (idx + 1U < selection.families.size()) {
-					auto const& next_family = selection.families[idx + 1U].get();
-					spdlog::warn(
-							"Multiplication-route NLFT synthesis failed for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
-							family.id, driver_common::format_epsilon_bucket(family.epsilon),
-							last_error,
-							driver_common::format_epsilon_bucket(next_family.epsilon));
-				}
+			auto reduced_controls =
+					driver_common::detail::with_inverse_catalog_retry<
+							std::vector<Eigen::Matrix2cd>>(
+							selection,
+							{
+									.initial_error =
+											"reduced multiplication polynomial could not be synthesized",
+									.relaxed_after =
+											"multiplication-route NLFT synthesis failure",
+									.retry_prefix =
+											"Multiplication-route NLFT synthesis failed",
+									.exhausted_prefix = "",
+							},
+							[postselection](inverse_family const& family)
+									-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
+								auto family_route = classify_polynomial_route(
+										driver_common::make_inverse_polynomial_payload(family));
+								if (!family_route || !family_route->monomial.has_value()) {
+									return std::unexpected(
+											family_route ? "inverse family lost monomial form" :
+											               family_route.error());
+								}
+
+								auto family_reduced = compress_polynomial_by_parity(
+										*family_route->monomial,
+										postselection_to_parity(*postselection));
+								if (!family_reduced) {
+									return std::unexpected(family_reduced.error());
+								}
+
+								return solve_generalized_controls_from_variant(
+										driver_common::PolyVariant{*family_reduced});
+							});
+			if (reduced_controls) {
+				return build_generalized_circuit_spec(
+						operator_input.matrix,
+						capture_block_encoding_factory(*runtime_encoding),
+						*reduced_controls, *postselection,
+						qsvt_tools::GQSVTStrategy::Multiplication);
 			}
 
 			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
-				return std::unexpected(last_error);
+				return std::unexpected(reduced_controls.error());
 			}
 			spdlog::warn(
 					"Falling back to hermitianized generalized routing after multiplication synthesis failed: {}",
-					last_error);
+					reduced_controls.error());
 		} else if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
 			return std::unexpected(reduced_poly.error());
 		} else {

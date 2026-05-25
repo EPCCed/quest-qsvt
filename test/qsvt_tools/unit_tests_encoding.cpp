@@ -52,6 +52,26 @@ TEST_CASE("Circuit utility helpers expose projector phases and qubit ranges",
 	      std::vector<int>{2, 3, 4});
 }
 
+TEST_CASE("Default block encoding supports zero matrices with alpha one",
+          "[unit][encoding][block][zero]") {
+	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Zero(2, 2);
+
+	auto const encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
+	REQUIRE(encoding);
+
+	CHECK(encoding->alpha == 1.0);
+	CHECK(utils::matrix::is_unitary(encoding->U));
+
+	Eigen::Matrix4cd expected = Eigen::Matrix4cd::Zero();
+	expected.topRightCorner<2, 2>() = Eigen::Matrix2cd::Identity();
+	expected.bottomLeftCorner<2, 2>() = Eigen::Matrix2cd::Identity();
+	CHECK((encoding->U - expected).lpNorm<Eigen::Infinity>() < 1e-12);
+
+	Eigen::MatrixXcd const projected =
+			(encoding->PiL.adjoint() * encoding->U * encoding->PiR).eval();
+	CHECK(projected.isZero(1e-12));
+}
+
 TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
                    "[unit][unit][matrix]",
                    Eigen::Matrix2d,

@@ -6,7 +6,7 @@ This note explains when polynomial payloads are valid for the NLFT-based QSP/GQS
 
 - The NLFT/Weiss solver requires a contractive target polynomial on the unit circle.
 - In practice, this means the polynomial used as \(B(z)\) must satisfy `sup_{|z|=1} |B(z)| < 1`.
-- The current drivers enforce this strictly (no automatic rescaling/canonicalization).
+- The current drivers enforce this strictly (no automatic rescaling).
 - Your example `x^2 - 0.5` violates this (`sup = 1.5`), so phase synthesis is expected to fail.
 - This is consistent with both this repository's C++ implementation and the Python `nlft-qsp` reference implementation.
 
@@ -29,9 +29,12 @@ Interpretation for solver users:
 
 ## What This Repository Enforces
 
-- `qsvt_tools::solvers::NLFTSolver` converts the input polynomial to Laurent basis, then calls Weiss completion and inverse NLFT.
+- `qsp_tools::solvers::NLFTSolver` converts the input polynomial to Laurent basis, then calls Weiss completion and inverse NLFT.
 - The Weiss routine rejects non-contractive inputs via `eta = 1 - ||B||_∞` and returns invalid when `eta <= tol`.
-- The solver now applies the paper's WLOG reduction internally: if the Laurent minimum order is `m`, it shifts to `z^{-m} B(z)` so the normalized support starts at 0 before inverse NLFT.
+- `solve_reflection()` applies the paper's WLOG reduction internally: if the Laurent minimum order is `m`, it shifts to `z^{-m} B(z)` so the normalized support starts at 0 before inverse NLFT.
+- `find_gqsp_control_gates()` preserves its public GQSP target contract. Laurent targets must be analytic: negative powers are rejected, while positive offsets are padded with leading zeros instead of shifted.
+- The command-line polynomial payload path normalizes negative Laurent minimum orders before calling `find_gqsp_control_gates()`, preserving the existing JSON workflow while keeping the lower-level solver contract explicit.
+- Laurent JSON payloads are treated as analytic GQSP targets for synthesis, not as monomial polynomials for parity inference or multiplication-route preprocessing.
 - On `InvalidPolynomialNonContractive`, `qsvt_bin` and `hadamard_test_bin` log:
   - estimated `||B||_inf`,
   - `eta = 1 - ||B||_inf`,
@@ -39,12 +42,12 @@ Interpretation for solver users:
 
 Relevant code:
 
-- `/Users/erich/Development/quest-qsvt/src/qsp_tools/solvers/include/qsp_solver.hpp`
-- `/Users/erich/Development/quest-qsvt/src/qsp_tools/utils/include/weiss.hpp`
+- `src/qsp_tools/solvers/include/qsp_solver.hpp`
+- `src/qsp_tools/utils/include/weiss.hpp`
 
 Implementation note:
 
-- This matches the paper's framing that one may shift general Laurent support to minimum degree 0 without loss for the inverse-NLFT solve step.
+- Support shifting is an inverse-NLFT solve normalization, not a public GQSP target transformation. Use analytic monomial/Chebyshev payloads, or Laurent payloads with no negative powers, when synthesizing GQSP controls.
 
 ## Cross-check Against `nlft-qsp`
 

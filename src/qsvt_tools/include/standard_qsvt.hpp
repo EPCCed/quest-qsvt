@@ -125,7 +125,9 @@ bool apply_qsvt(Qureg& qureg,
  *                 powers of two if required.
  * @param qsvt_phases Vector of QSPPACK phase angles.
  * @param lambda   Optional λ pre-rotation shift on the first angle.
- * @param hermiticity_tolerance Tolerance for Hermitian checks in the build.
+ * @param hermiticity_tolerance Reserved for API parity with generalized
+ *        builders; the native standard-QSVT path does not require a
+ *        Hermitian encoding check.
  * @param block_encoding_factory Optional factory to override block encoding
  *        construction (defaults to canonical implementation).
  * @return Circuit on success, or std::nullopt on failure.

@@ -284,6 +284,20 @@ TEST_CASE("Circuit helper surface stores typed gate operations",
 	CHECK(std::holds_alternative<gates::BasisProjectorOperation>(ops[34]));
 }
 
+TEST_CASE("State-list gate descriptions diagnose mismatched state counts",
+          "[unit][gates][to-string]") {
+	auto valid = gates::BasisProjectorOperation({0, 2}, {1, 0});
+	CHECK(valid.to_string() == "Project [q0=1, q2=0]");
+
+	auto mismatched = gates::BasisProjectorOperation({0, 2}, {1});
+	CHECK(mismatched.to_string() ==
+	      "Project [q0=1, q2=<missing>; mismatch qubits=2 states=1]");
+
+	auto extra_state = gates::BasisProjectorOperation({0}, {1, 0});
+	CHECK(extra_state.to_string() ==
+	      "Project [q0=1; mismatch qubits=1 states=2]");
+}
+
 TEST_CASE("Expanded gate surface matches direct QuEST primitives",
           "[integration][gates][apply]") {
 	auto const state = random_state(5, 4242U);

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cassert>
 #include <cmath>
@@ -2180,8 +2181,9 @@ auto golden_maximize(F&& phi,
 	auto neg_phi = [&](Real t) -> Real { return -phi(t); };
 	auto opt =
 			qsp_tools::golden_search::golden_section_minimise(neg_phi, L, U, cfg);
-	if (!opt)
+	if (!opt) {
 		return std::unexpected(opt.error());
+	}
 	Real th = *opt;
 	Real val = phi(th);
 	return std::pair{th, val};
@@ -2206,8 +2208,9 @@ auto sup_norm_on_disc(
 		spdlog::error("sup_norm_on_disc_golden: invalid radius");
 		return std::unexpected(PolynomialError::InvalidArgument);
 	}
-	if (coarse_N < 8)
+	if (coarse_N < 8) {
 		coarse_N = 8;
+	}
 
 	int const degree = p.max_order(machine_threshold<Scalar>()).value_or(-1);
 	if (degree < 0) {
@@ -2256,15 +2259,17 @@ auto sup_norm_on_disc(
 		}
 	}
 	if (peaks.empty()) {
-		for (int k = 0; k < coarse_N; ++k)
+		for (int k = 0; k < coarse_N; ++k) {
 			peaks.push_back({k, vals[k]});
+		}
 	}
 	std::sort(peaks.begin(), peaks.end(),
 	          [](auto const& peak_a, auto const& peak_b) {
 							return peak_a.val > peak_b.val;
 						});
-	if (static_cast<int>(peaks.size()) > refine_peaks)
+	if (static_cast<int>(peaks.size()) > refine_peaks) {
 		peaks.resize(static_cast<size_t>(refine_peaks));
+	}
 
 	// 3) refine each peak using your golden_search
 	Real glob_best_val = best_val;
@@ -2285,29 +2290,25 @@ auto sup_norm_on_disc(
 			}
 			return *got;
 		};
+		auto record_refined_peak =
+				[&](std::optional<std::pair<Real, Real>> const& refined) {
+			if (refined && refined->second > glob_best_val) {
+				glob_best_val = refined->second;
+				glob_best_th = refined->first;
+			}
+		};
 
 		// handle periodic wrap
 		if (U < L) {
 			auto left = refine_split(Real(0), U);
 			auto right = refine_split(L, twoPi);
 			if (left && (!right || left->second >= right->second)) {
-				if (left->second > glob_best_val) {
-					glob_best_val = left->second;
-					glob_best_th = left->first;
-				}
+				record_refined_peak(left);
 			} else if (right) {
-				if (right->second > glob_best_val) {
-					glob_best_val = right->second;
-					glob_best_th = right->first;
-				}
+				record_refined_peak(right);
 			}
 		} else {
-			if (auto res = refine_split(L, U)) {
-				if (res->second > glob_best_val) {
-					glob_best_val = res->second;
-					glob_best_th = res->first;
-				}
-			}
+			record_refined_peak(refine_split(L, U));
 		}
 	}
 
@@ -2432,8 +2433,9 @@ static auto adaptive_sup_interval(P const& p,
 			next.push_back(make_clamped((w.L + Real(3) * w.U) / Real(4)));
 		}
 
-		for (auto& w : next)
+		for (auto& w : next) {
 			w = sample_window(w, refine_M);
+		}
 
 		std::ranges::sort(next, [](auto const& A, auto const& B) {
 			return A.best_val > B.best_val;
@@ -2669,34 +2671,23 @@ static auto adaptive_sup_disc(P const& p,
 		auto cfg = GoldenConfig<Real>{.tolerance = polish_tol,
 		                              .max_iterations = 256,
 		                              .verbose_output = false};
+		auto update_best_from_polish = [&](Real L, Real U) {
+			if (auto r = golden_section_minimise(neg_phi, L, U, cfg)) {
+				Real const th = *r;
+				Real const v = phi(th);
+				if (v > best.best_val) {
+					best.best_val = v;
+					best.best_th = th;
+				}
+			}
+		};
 
 		auto polish_arc = [&](Arc a) {
 			if (a.U < a.L) {
-				if (auto r = golden_section_minimise(neg_phi, Real(0), a.U, cfg)) {
-					Real th = *r;
-					Real v = phi(th);
-					if (v > best.best_val) {
-						best.best_val = v;
-						best.best_th = th;
-					}
-				}
-				if (auto r = golden_section_minimise(neg_phi, a.L, twoPi, cfg)) {
-					Real th = *r;
-					Real v = phi(th);
-					if (v > best.best_val) {
-						best.best_val = v;
-						best.best_th = th;
-					}
-				}
+				update_best_from_polish(Real(0), a.U);
+				update_best_from_polish(a.L, twoPi);
 			} else {
-				if (auto r = golden_section_minimise(neg_phi, a.L, a.U, cfg)) {
-					Real th = *r;
-					Real v = phi(th);
-					if (v > best.best_val) {
-						best.best_val = v;
-						best.best_th = th;
-					}
-				}
+				update_best_from_polish(a.L, a.U);
 			}
 		};
 		polish_arc(best);

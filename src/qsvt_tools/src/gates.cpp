@@ -10,7 +10,6 @@
 #include <fmt/ranges.h>
 #include <cmath>
 #include <complex>
-#include <sstream>
 #include <string_view>
 #include <utility>
 #include <Eigen/Eigen>
@@ -78,6 +77,33 @@ auto apply_two_target_gate(Qureg& qureg,
 
 auto format_target_list(std::vector<int> const& qubits) -> std::string {
 	return fmt::format("[{}]", fmt::join(qubits, ", "));
+}
+
+auto format_qubit_list(std::vector<int> const& qubits) -> std::string {
+	std::vector<std::string> terms;
+	terms.reserve(qubits.size());
+	for (int qubit : qubits) {
+		terms.push_back(fmt::format("q{}", qubit));
+	}
+	return fmt::format("[{}]", fmt::join(terms, ", "));
+}
+
+auto format_state_list(std::vector<int> const& qubits,
+                       std::vector<int> const& states) -> std::string {
+	std::vector<std::string> terms;
+	terms.reserve(qubits.size());
+	for (std::size_t idx = 0; idx < qubits.size(); ++idx) {
+		if (idx < states.size()) {
+			terms.push_back(fmt::format("q{}={}", qubits[idx], states[idx]));
+		} else {
+			terms.push_back(fmt::format("q{}=<missing>", qubits[idx]));
+		}
+	}
+	if (qubits.size() == states.size()) {
+		return fmt::format("[{}]", fmt::join(terms, ", "));
+	}
+	return fmt::format("[{}; mismatch qubits={} states={}]",
+	                   fmt::join(terms, ", "), qubits.size(), states.size());
 }
 
 auto format_controlled_target(std::string_view label,
@@ -662,12 +688,7 @@ void BasisProjectorOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string BasisProjectorOperation::to_string_impl() const {
-	std::vector<std::string> terms;
-	terms.reserve(target_qubits_.size());
-	for (std::size_t idx = 0; idx < target_qubits_.size(); ++idx) {
-		terms.push_back(fmt::format("q{}={}", target_qubits_[idx], outcomes_[idx]));
-	}
-	return fmt::format("Project [{}]", fmt::join(terms, ", "));
+	return fmt::format("Project {}", format_state_list(target_qubits_, outcomes_));
 }
 
 void StateControlledReflectionOp::apply_impl(Qureg& qureg) const {
@@ -685,29 +706,10 @@ void StateControlledReflectionOp::apply_impl(Qureg& qureg) const {
 }
 
 std::string StateControlledReflectionOp::to_string_impl() const {
-	std::stringstream ss;
-	ss << "Reflection([" << isometry_.rows() << " x " << isometry_.cols()
-		 << "]) ";
-
-	ss << "controlled by [";
-	for (size_t i = 0; i < control_qubits_.size(); ++i) {
-		if (i > 0) {
-			ss << ", ";
-		}
-		ss << "q" << control_qubits_[i] << "=" << control_states_[i];
-	}
-	ss << "] -> ";
-
-	ss << "[";
-	for (size_t i = 0; i < target_qubits_.size(); ++i) {
-		if (i > 0) {
-			ss << ", ";
-		}
-		ss << "q" << target_qubits_[i];
-	}
-	ss << "]";
-
-	return ss.str();
+	return fmt::format("Reflection([{} x {}]) controlled by {} -> {}",
+	                   isometry_.rows(), isometry_.cols(),
+	                   format_state_list(control_qubits_, control_states_),
+	                   format_qubit_list(target_qubits_));
 }
 
 void StateControlledUnitaryOp::apply_impl(Qureg& qureg) const {
@@ -725,29 +727,11 @@ void StateControlledUnitaryOp::apply_impl(Qureg& qureg) const {
 }
 
 std::string StateControlledUnitaryOp::to_string_impl() const {
-	std::stringstream ss;
-	ss << (conjugate_transpose_ ? "U†" : "U") << "([" << unitary_.rows() << " x "
-		 << unitary_.cols() << "]) ";
-
-	ss << "controlled by [";
-	for (size_t i = 0; i < control_qubits_.size(); ++i) {
-		if (i > 0) {
-			ss << ", ";
-		}
-		ss << "q" << control_qubits_[i] << "=" << control_states_[i];
-	}
-	ss << "] -> ";
-
-	ss << "[";
-	for (size_t i = 0; i < target_qubits_.size(); ++i) {
-		if (i > 0) {
-			ss << ", ";
-		}
-		ss << "q" << target_qubits_[i];
-	}
-	ss << "]";
-
-	return ss.str();
+	return fmt::format("{}([{} x {}]) controlled by {} -> {}",
+	                   conjugate_transpose_ ? "U†" : "U", unitary_.rows(),
+	                   unitary_.cols(),
+	                   format_state_list(control_qubits_, control_states_),
+	                   format_qubit_list(target_qubits_));
 }
 
 void ControlledRGateOperation::apply_impl(Qureg& qureg) const {
@@ -798,14 +782,8 @@ void LogicalSubspaceProjectorOp::apply_impl(Qureg& qureg) const {
 }
 
 auto LogicalSubspaceProjectorOp::to_string_impl() const -> std::string {
-	std::vector<std::string> ancilla_terms;
-	ancilla_terms.reserve(ancilla_qubits_.size());
-	for (std::size_t idx = 0; idx < ancilla_qubits_.size(); ++idx) {
-		ancilla_terms.push_back(
-				fmt::format("q{}={}", ancilla_qubits_[idx], ancilla_state_[idx]));
-	}
-	return fmt::format("Projector ancilla [{}] query [{}] ({}x{})",
-	                   fmt::join(ancilla_terms, ", "),
+	return fmt::format("Projector ancilla {} query [{}] ({}x{})",
+	                   format_state_list(ancilla_qubits_, ancilla_state_),
 	                   fmt::join(query_qubits_, ", "), isometry_.rows(),
 	                   isometry_.cols());
 }

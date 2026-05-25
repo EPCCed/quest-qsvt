@@ -150,6 +150,15 @@ inline bool apply_gqsvt(Qureg& qureg,
 	       GQSVTApplyStatus::Success;
 }
 
+/**
+ * @brief Build a GQSVT circuit from exact single-qubit generalized controls.
+ *
+ * For `DirectHermitian` and `Hermitianized`, `control_gates` encode the target
+ * polynomial p directly. For `Multiplication`, the circuit acts on A†A first:
+ * callers must provide controls for q(x)=p_even(sqrt(x)) or
+ * q(x)=p_odd(sqrt(x))/sqrt(x). The odd multiplication route appends the final A
+ * factor after the q(A†A) transform.
+ */
 inline std::optional<circuit::Circuit> create_gqsvt_circuit(
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<Eigen::Matrix2cd> const& control_gates,

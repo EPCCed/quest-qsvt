@@ -49,6 +49,21 @@ auto qubits_from_dimension(Eigen::Index dim) -> std::optional<int> {
 	return std::countr_zero(dim_u64);
 }
 
+auto contiguous_qubits(int first, int count) -> std::vector<int> {
+	std::vector<int> qubits(static_cast<std::size_t>(count));
+	for (int idx = 0; idx < count; ++idx) {
+		qubits[static_cast<std::size_t>(idx)] = first + idx;
+	}
+	return qubits;
+}
+
+auto append_contiguous_qubits(std::vector<int>& qubits, int first, int count)
+		-> void {
+	for (int idx = 0; idx < count; ++idx) {
+		qubits.push_back(first + idx);
+	}
+}
+
 template <typename T, typename Error>
 auto optional_cref_or(std::optional<T> const& opt, Error error)
 		-> std::expected<std::reference_wrapper<T const>, Error> {
@@ -243,10 +258,7 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 	ScopedQureg qureg(total_qubits);
 	initZeroState(qureg.qureg);
 
-	std::vector<int> data_targets(static_cast<std::size_t>(data_qubits));
-	for (int i = 0; i < data_qubits; ++i) {
-		data_targets[static_cast<std::size_t>(i)] = i + 1;
-	}
+	auto const data_targets = contiguous_qubits(1, data_qubits);
 	std::vector<int> const control_qubit = {0};
 
 	qsvt_tools::circuit::Circuit circuit;
@@ -323,17 +335,14 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 	}
 
 	int const total_qubits = 1 + query_qubits;
-	std::vector<int> data_targets(static_cast<std::size_t>(data_qubits));
-	for (int i = 0; i < data_qubits; ++i) {
-		data_targets[static_cast<std::size_t>(i)] = i + 1;
-	}
+	auto const data_targets = contiguous_qubits(1, data_qubits);
 
-	std::vector<int> ancilla_targets;
+	auto ancilla_targets = std::vector<int>{};
 	std::vector<int> unitary_targets = data_targets;
-	for (int q = data_qubits + 1; q <= query_qubits; ++q) {
-		ancilla_targets.push_back(q);
-		unitary_targets.push_back(q);
-	}
+	append_contiguous_qubits(ancilla_targets, data_qubits + 1,
+	                         query_qubits - data_qubits);
+	append_contiguous_qubits(unitary_targets, data_qubits + 1,
+	                         query_qubits - data_qubits);
 
 	ScopedQureg qureg(total_qubits);
 	initZeroState(qureg.qureg);
@@ -446,11 +455,8 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
 
-	std::vector<int> data_targets(static_cast<std::size_t>(data_qubits));
 	int const data_start = total_qubits - data_qubits;
-	for (int i = 0; i < data_qubits; ++i) {
-		data_targets[static_cast<std::size_t>(i)] = data_start + i;
-	}
+	auto const data_targets = contiguous_qubits(data_start, data_qubits);
 
 	ScopedQureg qureg(total_qubits);
 	initZeroState(qureg.qureg);
@@ -547,6 +553,25 @@ auto run_overlap_test(OverlapInputs const& inputs, OverlapOptions const& options
 
 }  // namespace qsvt_tools::hadamard
 
+namespace {
+
+struct ScopedCompatibilityQureg {
+	explicit ScopedCompatibilityQureg(int num_qubits)
+			: qureg(createQureg(num_qubits)) {}
+	~ScopedCompatibilityQureg() { destroyQureg(qureg); }
+
+	ScopedCompatibilityQureg(ScopedCompatibilityQureg const&) = delete;
+	auto operator=(ScopedCompatibilityQureg const&)
+			-> ScopedCompatibilityQureg& = delete;
+	ScopedCompatibilityQureg(ScopedCompatibilityQureg&&) = delete;
+	auto operator=(ScopedCompatibilityQureg&&) -> ScopedCompatibilityQureg& =
+			delete;
+
+	Qureg qureg;
+};
+
+}  // namespace
+
 auto hadamard_unitary(Qureg& target, Eigen::MatrixXcd unitary)
 		-> std::tuple<int, qreal> {
 	if (unitary.rows() <= 0 || unitary.rows() != unitary.cols()) {
@@ -566,7 +591,7 @@ auto hadamard_unitary(Qureg& target, Eigen::MatrixXcd unitary)
 	}
 
 	qreal const probability = static_cast<qreal>(result->p_zero);
-	int const outcome = probability >= static_cast<qreal>(0.5) ? 0 : 1;
+	int const outcome = probability >= qreal{0.5} ? 0 : 1;
 	(void)target;
 	return {outcome, probability};
 }
@@ -577,16 +602,16 @@ auto hadamard_circuit(Qureg& target, qsvt_tools::circuit::Circuit input)
 		return {1, 0.0};
 	}
 
-	Qureg prepared = createQureg(target.numQubits);
-	initZeroState(prepared);
-	input.apply(prepared);
-	auto const amps = getQuregAmps(prepared, 0, prepared.numAmps);
+	ScopedCompatibilityQureg prepared(target.numQubits);
+	initZeroState(prepared.qureg);
+	input.apply(prepared.qureg);
+	auto const amps = getQuregAmps(prepared.qureg, 0, prepared.qureg.numAmps);
 
-	Eigen::VectorXcd psi(prepared.numAmps);
+	Eigen::VectorXcd psi(prepared.qureg.numAmps);
 	for (Eigen::Index i = 0; i < psi.size(); ++i) {
 		psi(i) = amps[static_cast<std::size_t>(i)];
 	}
-	Eigen::VectorXcd phi = Eigen::VectorXcd::Zero(prepared.numAmps);
+	Eigen::VectorXcd phi = Eigen::VectorXcd::Zero(prepared.qureg.numAmps);
 	phi(0) = 1.0;
 
 	qsvt_tools::hadamard::OverlapInputs inputs{};
@@ -594,12 +619,11 @@ auto hadamard_circuit(Qureg& target, qsvt_tools::circuit::Circuit input)
 	inputs.psi = psi;
 	inputs.phi = phi;
 	auto result = qsvt_tools::hadamard::run_overlap_test(inputs);
-	destroyQureg(prepared);
 	if (!result) {
 		return {1, 0.0};
 	}
 
 	qreal const probability = static_cast<qreal>(result->p_zero);
-	int const outcome = probability >= static_cast<qreal>(0.5) ? 0 : 1;
+	int const outcome = probability >= qreal{0.5} ? 0 : 1;
 	return {outcome, probability};
 }
