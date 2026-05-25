@@ -1,8 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <concepts>
 #include <expected>
+#include <limits>
 #include <numeric>
 #include <string_view>
 #include <type_traits>
@@ -111,6 +113,11 @@ concept interval_endpoint =
 		{ lhs - rhs } -> std::convertible_to<T>;
 		{ lhs / T{2} } -> std::convertible_to<T>;
 	};
+
+inline auto require_upward_rounding() noexcept -> void
+{
+	assert(rounding_mode_is_upward() && "interval arithmetic requires FE_UPWARD");
+}
 
 } // namespace detail
 
@@ -229,6 +236,68 @@ private:
 	bool empty_{true};
 };
 
+namespace detail {
+
+template <typename T>
+struct is_interval : std::false_type {};
+
+template <interval_endpoint T>
+struct is_interval<interval<T>> : std::true_type {};
+
+template <typename U, typename T>
+concept interval_scalar_for =
+	std::convertible_to<U, T> && !is_interval<std::remove_cvref_t<U>>::value;
+
+template <interval_endpoint T>
+[[nodiscard]] auto upward_product(T lhs, T rhs) -> T
+{
+	if (lhs == T{0} || rhs == T{0}) {
+		return T{0};
+	}
+	return lhs * rhs;
+}
+
+template <interval_endpoint T>
+[[nodiscard]] auto downward_sum(T lhs, T rhs) -> T
+{
+	return -((-lhs) + (-rhs));
+}
+
+template <interval_endpoint T>
+[[nodiscard]] auto downward_difference(T lhs, T rhs) -> T
+{
+	return -((-lhs) + rhs);
+}
+
+template <interval_endpoint T>
+[[nodiscard]] auto downward_product(T lhs, T rhs) -> T
+{
+	if (lhs == T{0} || rhs == T{0}) {
+		return T{0};
+	}
+	return -upward_product(-lhs, rhs);
+}
+
+template <interval_endpoint T>
+[[nodiscard]] auto downward_quotient(T lhs, T rhs) -> T
+{
+	return -((-lhs) / rhs);
+}
+
+template <interval_endpoint T>
+[[nodiscard]] auto min4(T a, T b, T c, T d) -> T
+{
+	return std::min(std::min(a, b), std::min(c, d));
+}
+
+template <interval_endpoint T>
+[[nodiscard]] auto max4(T a, T b, T c, T d) -> T
+{
+	return std::max(std::max(a, b), std::max(c, d));
+}
+
+} // namespace detail
+
 template <detail::interval_endpoint T>
 [[nodiscard]] constexpr auto lower(interval<T> const& x) -> T
 {
@@ -311,6 +380,148 @@ template <detail::interval_endpoint T>
 
 	auto const split = x.midpoint();
 	return {{x.lower_unchecked(), split}, {split, x.upper_unchecked()}};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] constexpr auto operator+(interval<T> const& x) -> interval<T>
+{
+	return x;
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] constexpr auto operator-(interval<T> const& x) -> interval<T>
+{
+	if (x.is_empty()) {
+		return interval<T>::empty();
+	}
+	return {-x.upper_unchecked(), -x.lower_unchecked()};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto operator+(interval<T> const& lhs, interval<T> const& rhs) -> interval<T>
+{
+	if (lhs.is_empty() || rhs.is_empty()) {
+		return interval<T>::empty();
+	}
+
+	detail::require_upward_rounding();
+	return {detail::downward_sum(lhs.lower_unchecked(), rhs.lower_unchecked()),
+			lhs.upper_unchecked() + rhs.upper_unchecked()};
+}
+
+template <detail::interval_endpoint T, typename U>
+	requires detail::interval_scalar_for<U, T>
+[[nodiscard]] auto operator+(interval<T> const& lhs, U const& rhs) -> interval<T>
+{
+	return lhs + interval<T>::point(static_cast<T>(rhs));
+}
+
+template <typename U, detail::interval_endpoint T>
+	requires detail::interval_scalar_for<U, T>
+[[nodiscard]] auto operator+(U const& lhs, interval<T> const& rhs) -> interval<T>
+{
+	return interval<T>::point(static_cast<T>(lhs)) + rhs;
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto operator-(interval<T> const& lhs, interval<T> const& rhs) -> interval<T>
+{
+	if (lhs.is_empty() || rhs.is_empty()) {
+		return interval<T>::empty();
+	}
+
+	detail::require_upward_rounding();
+	return {detail::downward_difference(lhs.lower_unchecked(), rhs.upper_unchecked()),
+			lhs.upper_unchecked() - rhs.lower_unchecked()};
+}
+
+template <detail::interval_endpoint T, typename U>
+	requires detail::interval_scalar_for<U, T>
+[[nodiscard]] auto operator-(interval<T> const& lhs, U const& rhs) -> interval<T>
+{
+	return lhs - interval<T>::point(static_cast<T>(rhs));
+}
+
+template <typename U, detail::interval_endpoint T>
+	requires detail::interval_scalar_for<U, T>
+[[nodiscard]] auto operator-(U const& lhs, interval<T> const& rhs) -> interval<T>
+{
+	return interval<T>::point(static_cast<T>(lhs)) - rhs;
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto operator*(interval<T> const& lhs, interval<T> const& rhs) -> interval<T>
+{
+	if (lhs.is_empty() || rhs.is_empty()) {
+		return interval<T>::empty();
+	}
+
+	detail::require_upward_rounding();
+
+	auto const lower_lower =
+		detail::downward_product(lhs.lower_unchecked(), rhs.lower_unchecked());
+	auto const lower_upper =
+		detail::downward_product(lhs.lower_unchecked(), rhs.upper_unchecked());
+	auto const upper_lower =
+		detail::downward_product(lhs.upper_unchecked(), rhs.lower_unchecked());
+	auto const upper_upper =
+		detail::downward_product(lhs.upper_unchecked(), rhs.upper_unchecked());
+
+	auto const upper_lower_lower = detail::upward_product(lhs.lower_unchecked(), rhs.lower_unchecked());
+	auto const upper_lower_upper = detail::upward_product(lhs.lower_unchecked(), rhs.upper_unchecked());
+	auto const upper_upper_lower = detail::upward_product(lhs.upper_unchecked(), rhs.lower_unchecked());
+	auto const upper_upper_upper = detail::upward_product(lhs.upper_unchecked(), rhs.upper_unchecked());
+
+	return {detail::min4(lower_lower, lower_upper, upper_lower, upper_upper),
+			detail::max4(upper_lower_lower, upper_lower_upper, upper_upper_lower, upper_upper_upper)};
+}
+
+template <detail::interval_endpoint T, typename U>
+	requires detail::interval_scalar_for<U, T>
+[[nodiscard]] auto operator*(interval<T> const& lhs, U const& rhs) -> interval<T>
+{
+	return lhs * interval<T>::point(static_cast<T>(rhs));
+}
+
+template <typename U, detail::interval_endpoint T>
+	requires detail::interval_scalar_for<U, T>
+[[nodiscard]] auto operator*(U const& lhs, interval<T> const& rhs) -> interval<T>
+{
+	return interval<T>::point(static_cast<T>(lhs)) * rhs;
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto operator/(interval<T> const& lhs, interval<T> const& rhs) -> interval<T>
+{
+	if (lhs.is_empty() || rhs.is_empty()) {
+		return interval<T>::empty();
+	}
+
+	detail::require_upward_rounding();
+
+	if (zero_in(rhs)) {
+		auto const infinity = std::numeric_limits<T>::infinity();
+		return {-infinity, infinity};
+	}
+
+	auto const reciprocal =
+		interval<T>{detail::downward_quotient(T{1}, rhs.upper_unchecked()),
+					T{1} / rhs.lower_unchecked()};
+	return lhs * reciprocal;
+}
+
+template <detail::interval_endpoint T, typename U>
+	requires detail::interval_scalar_for<U, T>
+[[nodiscard]] auto operator/(interval<T> const& lhs, U const& rhs) -> interval<T>
+{
+	return lhs / interval<T>::point(static_cast<T>(rhs));
+}
+
+template <typename U, detail::interval_endpoint T>
+	requires detail::interval_scalar_for<U, T>
+[[nodiscard]] auto operator/(U const& lhs, interval<T> const& rhs) -> interval<T>
+{
+	return interval<T>::point(static_cast<T>(lhs)) / rhs;
 }
 
 /**

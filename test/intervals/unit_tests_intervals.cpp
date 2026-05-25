@@ -267,6 +267,128 @@ TEST_CASE("bisect handles symmetric max finite bounds without midpoint overflow"
 	REQUIRE(hull(left, right) == x);
 }
 
+TEST_CASE("interval arithmetic supports unary plus and minus", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto const x = interval<double>{-1.25, 3.5};
+
+	REQUIRE(+x == x);
+	REQUIRE(-x == interval<double>{-3.5, 1.25});
+	REQUIRE((-interval<double>::empty()).is_empty());
+}
+
+TEST_CASE("interval arithmetic adds intervals and scalar endpoints", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const x = interval<double>{1.0, 2.0};
+	auto const y = interval<double>{3.0, 5.0};
+
+	REQUIRE(x + y == interval<double>{4.0, 7.0});
+	REQUIRE(x + 2 == interval<double>{3.0, 4.0});
+	REQUIRE(2 + x == interval<double>{3.0, 4.0});
+}
+
+TEST_CASE("interval arithmetic subtracts intervals and scalar endpoints", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const x = interval<double>{4.0, 8.0};
+	auto const y = interval<double>{1.0, 3.0};
+
+	REQUIRE(x - y == interval<double>{1.0, 7.0});
+	REQUIRE(x - 2.0 == interval<double>{2.0, 6.0});
+	REQUIRE(10.0 - y == interval<double>{7.0, 9.0});
+}
+
+TEST_CASE("interval arithmetic multiplies intervals across sign cases", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	REQUIRE(interval<double>{2.0, 3.0} * interval<double>{4.0, 5.0} ==
+			interval<double>{8.0, 15.0});
+	REQUIRE(interval<double>{-3.0, -2.0} * interval<double>{4.0, 5.0} ==
+			interval<double>{-15.0, -8.0});
+	REQUIRE(interval<double>{-2.0, 3.0} * interval<double>{-5.0, 7.0} ==
+			interval<double>{-15.0, 21.0});
+	REQUIRE(interval<double>{-2.0, 3.0} * 2.0 == interval<double>{-4.0, 6.0});
+	REQUIRE(2.0 * interval<double>{-2.0, 3.0} == interval<double>{-4.0, 6.0});
+}
+
+TEST_CASE("interval arithmetic divides by nonzero intervals and scalar endpoints", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const quotient = interval<double>{2.0, 6.0} / interval<double>{2.0, 4.0};
+	REQUIRE(quotient.contains(interval<double>{0.5, 3.0}));
+
+	REQUIRE(interval<double>{2.0, 6.0} / 2.0 == interval<double>{1.0, 3.0});
+
+	auto const scalar_quotient = 8.0 / interval<double>{2.0, 4.0};
+	REQUIRE(scalar_quotient.contains(interval<double>{2.0, 4.0}));
+}
+
+TEST_CASE("interval division by zero-containing denominator returns unbounded interval",
+		  "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const quotient = interval<double>{1.0, 2.0} / interval<double>{-1.0, 1.0};
+
+	REQUIRE(std::isinf(quotient.lower()));
+	REQUIRE(std::isinf(quotient.upper()));
+	REQUIRE(quotient.lower() < 0.0);
+	REQUIRE(quotient.upper() > 0.0);
+}
+
+TEST_CASE("empty intervals are absorbing for arithmetic", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const empty = interval<double>::empty();
+	auto const x = interval<double>{1.0, 2.0};
+
+	REQUIRE((empty + x).is_empty());
+	REQUIRE((x - empty).is_empty());
+	REQUIRE((empty * x).is_empty());
+	REQUIRE((empty / interval<double>{-1.0, 1.0}).is_empty());
+	REQUIRE((x / empty).is_empty());
+}
+
+TEST_CASE("interval arithmetic encloses inexact decimal addition", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const sum = interval<double>::point(0.1) + interval<double>::point(0.2);
+
+	REQUIRE(sum.contains(0.3));
+	REQUIRE(sum.lower() <= 0.3);
+	REQUIRE(0.3 <= sum.upper());
+	REQUIRE(sum.lower() <= sum.upper());
+}
+
 TEST_CASE("interval core supports constexpr construction and predicates", "[intervals]")
 {
 	using quest_qsvt::intervals::bisect;
