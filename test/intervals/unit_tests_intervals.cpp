@@ -484,6 +484,9 @@ TEST_CASE("interval arithmetic divides by nonzero intervals and scalar endpoints
 
 	auto const scalar_quotient = 8.0 / interval<double>{2.0, 4.0};
 	REQUIRE(scalar_quotient.contains(interval<double>{2.0, 4.0}));
+
+	auto const negative_denominator = interval<double>{2.0, 6.0} / interval<double>{-4.0, -2.0};
+	REQUIRE(negative_denominator.contains(interval<double>{-3.0, -0.5}));
 }
 
 TEST_CASE("interval division by zero-containing denominator returns unbounded interval",
@@ -500,6 +503,38 @@ TEST_CASE("interval division by zero-containing denominator returns unbounded in
 	REQUIRE(std::isinf(quotient.upper()));
 	REQUIRE(quotient.lower() < 0.0);
 	REQUIRE(quotient.upper() > 0.0);
+
+	auto const singleton_zero = interval<double>{1.0, 2.0} / interval<double>::point(0.0);
+	REQUIRE(std::isinf(singleton_zero.lower()));
+	REQUIRE(std::isinf(singleton_zero.upper()));
+	REQUIRE(singleton_zero.lower() < 0.0);
+	REQUIRE(singleton_zero.upper() > 0.0);
+}
+
+TEST_CASE("interval arithmetic handles unbounded operands", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const infinity = std::numeric_limits<double>::infinity();
+
+	auto const finite_plus_unbounded = interval<double>{1.0, 2.0} + interval<double>{-infinity, 5.0};
+	REQUIRE(std::isinf(finite_plus_unbounded.lower()));
+	REQUIRE(finite_plus_unbounded.lower() < 0.0);
+	REQUIRE(finite_plus_unbounded.upper() == 7.0);
+
+	auto const zero_times_unbounded =
+		interval<double>::point(0.0) * interval<double>{-infinity, infinity};
+	REQUIRE(zero_times_unbounded == interval<double>::point(0.0));
+
+	auto const crossing_times_unbounded =
+		interval<double>{-1.0, 1.0} * interval<double>{-infinity, infinity};
+	REQUIRE(std::isinf(crossing_times_unbounded.lower()));
+	REQUIRE(std::isinf(crossing_times_unbounded.upper()));
+	REQUIRE(crossing_times_unbounded.lower() < 0.0);
+	REQUIRE(crossing_times_unbounded.upper() > 0.0);
 }
 
 TEST_CASE("empty intervals are absorbing for arithmetic", "[intervals]")

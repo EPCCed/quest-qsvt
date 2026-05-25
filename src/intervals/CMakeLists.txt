@@ -6,6 +6,7 @@ target_link_libraries(
 	PUBLIC fmt::fmt-header-only
 	PRIVATE quest_qsvt_options quest_qsvt_warnings
 )
+target_compile_features(intervals PUBLIC cxx_std_23)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
 	target_compile_options(intervals PUBLIC -frounding-math)

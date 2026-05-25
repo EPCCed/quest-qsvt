@@ -5,6 +5,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstdint>
+#include <exception>
 #include <expected>
 #include <fmt/format.h>
 #include <limits>
@@ -149,7 +150,10 @@ concept interval_endpoint =
 
 inline auto require_upward_rounding() noexcept -> void
 {
-	assert(rounding_mode_is_upward() && "interval arithmetic requires FE_UPWARD");
+	if (!rounding_mode_is_upward()) {
+		assert(false && "interval arithmetic requires FE_UPWARD");
+		std::terminate();
+	}
 }
 
 } // namespace detail
