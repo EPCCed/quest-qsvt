@@ -7,6 +7,7 @@
 #include <limits>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -94,6 +95,26 @@ TEST_CASE("nested scoped rounding guards restore in stack order", "[intervals]")
 			REQUIRE(inner.has_value());
 			REQUIRE(std::fegetround() == FE_UPWARD);
 		}
+
+		REQUIRE(std::fegetround() == FE_UPWARD);
+	}
+
+	REQUIRE(std::fegetround() == FE_DOWNWARD);
+}
+
+TEST_CASE("move-constructed scoped rounding guard owns restoration", "[intervals]")
+{
+	restore_rounding_mode restore_mode;
+
+	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
+
+	{
+		auto moved_to = [&] {
+			auto moved_from = quest_qsvt::intervals::scoped_rounding::create();
+			REQUIRE(moved_from.has_value());
+			REQUIRE(std::fegetround() == FE_UPWARD);
+			return quest_qsvt::intervals::scoped_rounding{std::move(moved_from.value())};
+		}();
 
 		REQUIRE(std::fegetround() == FE_UPWARD);
 	}
