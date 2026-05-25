@@ -1,13 +1,26 @@
 # Interval Library Provenance
 
-This directory is a scaffold for a future public interval library target. Task 1
-does not copy or adapt interval arithmetic implementation code.
+`src/intervals` contains the in-tree QuEST-QSVT interval arithmetic target
+`quest_qsvt::intervals`, exposed through `<intervals.hpp>` in namespace
+`quest_qsvt::intervals`.
 
-Future implementation work may derive from the reference material at
-`docs/theory/intervals-master` in the main checkout. That reference is copyright
-2022 Moritz Beutel and is licensed under the Boost Software License 1.0.
-Derivative work must preserve the copyright notice and license statement as
-required by that license.
+The design is influenced by:
 
-Design and numerical decisions are also informed by the Moore paper stored in
-the main checkout at `docs/theory/1611.09567v1.pdf`.
+- R. E. Moore's interval analysis work, as archived in the main checkout at
+  `docs/theory/1611.09567v1.pdf`.
+- Moritz Beutel's `intervals` reference implementation, archived in the main
+  checkout at `docs/theory/intervals-master`.
+
+The Moritz Beutel reference is licensed under the Boost Software License 1.0
+and carries this copyright notice:
+
+> Copyright 2022 Moritz Beutel
+
+This target is an in-tree QuEST-QSVT implementation. No vendored source tree is
+copied into `src/intervals`; the archived reference material remains under
+`docs/theory` for provenance and design comparison.
+
+Interval arithmetic in this target relies on strict directed rounding. Consumers
+must compile with compiler support for floating-point environment rounding; the
+CMake target currently applies `-frounding-math` for GNU, Clang, and AppleClang
+and requires arithmetic/math operations to run under the `scoped_rounding` guard.
