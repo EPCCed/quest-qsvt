@@ -10,6 +10,12 @@ TEST_CASE("intervals aggregate header exposes a smoke-test API", "[intervals]")
 	STATIC_REQUIRE(quest_qsvt::intervals::version() == std::string_view{"0.1.0"});
 }
 
+TEST_CASE("interval endpoints are limited to real scalar types", "[intervals]")
+{
+	STATIC_REQUIRE(quest_qsvt::intervals::detail::interval_endpoint<double>);
+	STATIC_REQUIRE_FALSE(quest_qsvt::intervals::detail::interval_endpoint<int>);
+}
+
 TEST_CASE("intervals represent empty and point sets", "[intervals]")
 {
 	using quest_qsvt::intervals::interval;
@@ -102,6 +108,9 @@ TEST_CASE("intersection returns the common set or empty", "[intervals]")
 
 	REQUIRE(intersection(interval<double>{1.0, 4.0}, interval<double>{3.0, 5.0}) ==
 			interval<double>{3.0, 4.0});
+	auto const adjacent = intersection(interval<double>{1.0, 2.0}, interval<double>{2.0, 3.0});
+	REQUIRE_FALSE(adjacent.is_empty());
+	REQUIRE(adjacent == interval<double>{2.0, 2.0});
 	REQUIRE(intersection(interval<double>{1.0, 2.0}, interval<double>{3.0, 5.0}).is_empty());
 	REQUIRE(intersection(interval<double>{1.0, 2.0}, interval<double>::empty()).is_empty());
 }

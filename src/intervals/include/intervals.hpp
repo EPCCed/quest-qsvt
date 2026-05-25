@@ -12,7 +12,7 @@ namespace detail {
 
 template <typename T>
 concept interval_endpoint =
-	std::regular<T> && std::totally_ordered<T> && (!std::same_as<std::remove_cv_t<T>, bool>) &&
+	std::floating_point<std::remove_cv_t<T>> && std::regular<T> && std::totally_ordered<T> &&
 	requires(T lhs, T rhs) {
 		T{0};
 		T{2};
