@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 #include <concepts>
+#include <cstdint>
 #include <expected>
 #include <limits>
 #include <numeric>
@@ -65,6 +66,36 @@ enum class rounding_error {
 	current_mode_unavailable,
 	set_upward_failed,
 };
+
+enum class decoration : std::uint8_t { ill, trv, def, dac, com };
+
+[[nodiscard]] constexpr auto to_string(decoration value) noexcept -> std::string_view
+{
+	switch (value) {
+	case decoration::ill:
+		return "ill";
+	case decoration::trv:
+		return "trv";
+	case decoration::def:
+		return "def";
+	case decoration::dac:
+		return "dac";
+	case decoration::com:
+		return "com";
+	}
+
+	return "unknown decoration";
+}
+
+[[nodiscard]] constexpr auto is_valid_decoration(decoration value) noexcept -> bool
+{
+	return decoration::ill <= value && value <= decoration::com;
+}
+
+[[nodiscard]] constexpr auto min_decoration(decoration lhs, decoration rhs) noexcept -> decoration
+{
+	return lhs < rhs ? lhs : rhs;
+}
 
 [[nodiscard]] constexpr auto to_string(rounding_error error) noexcept -> std::string_view
 {
@@ -235,6 +266,70 @@ private:
 	T lower_{};
 	T upper_{};
 	bool empty_{true};
+};
+
+template <detail::interval_endpoint T>
+class decorated_interval {
+public:
+	using value_type = T;
+	using interval_type = interval<T>;
+
+	constexpr decorated_interval() = default;
+
+	constexpr explicit decorated_interval(interval_type bare)
+		: decorated_interval{bare, decoration::com}
+	{}
+
+	constexpr decorated_interval(interval_type bare, decoration value)
+		: bare_{bare}
+		, decoration_{value}
+	{
+		canonicalize();
+	}
+
+	[[nodiscard]] static constexpr auto nai() -> decorated_interval
+	{
+		return {};
+	}
+
+	[[nodiscard]] constexpr auto bare() const -> interval_type const&
+	{
+		return bare_;
+	}
+
+	[[nodiscard]] constexpr auto decoration_value() const -> decoration
+	{
+		return decoration_;
+	}
+
+	[[nodiscard]] constexpr auto is_nai() const -> bool
+	{
+		return decoration_ == decoration::ill;
+	}
+
+	[[nodiscard]] constexpr auto is_empty() const -> bool
+	{
+		return bare_.is_empty();
+	}
+
+	[[nodiscard]] constexpr auto operator==(decorated_interval const&) const -> bool = default;
+
+private:
+	constexpr auto canonicalize() -> void
+	{
+		if (!is_valid_decoration(decoration_) || decoration_ == decoration::ill) {
+			bare_ = interval_type::empty();
+			decoration_ = decoration::ill;
+			return;
+		}
+
+		if (bare_.is_empty()) {
+			decoration_ = min_decoration(decoration_, decoration::trv);
+		}
+	}
+
+	interval_type bare_{interval_type::empty()};
+	decoration decoration_{decoration::ill};
 };
 
 namespace detail {
@@ -563,6 +658,77 @@ template <typename U, detail::interval_endpoint T>
 [[nodiscard]] auto operator/(U const& lhs, interval<T> const& rhs) -> interval<T>
 {
 	return detail::scalar_interval<T>(lhs) / rhs;
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] constexpr auto operator+(decorated_interval<T> const& x) -> decorated_interval<T>
+{
+	if (x.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+	return {+x.bare(), x.decoration_value()};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] constexpr auto operator-(decorated_interval<T> const& x) -> decorated_interval<T>
+{
+	if (x.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+	return {-x.bare(), x.decoration_value()};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto operator+(decorated_interval<T> const& lhs,
+							 decorated_interval<T> const& rhs) -> decorated_interval<T>
+{
+	if (lhs.is_nai() || rhs.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+
+	auto const propagated =
+		min_decoration(min_decoration(lhs.decoration_value(), rhs.decoration_value()), decoration::com);
+	return {lhs.bare() + rhs.bare(), propagated};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto operator-(decorated_interval<T> const& lhs,
+							 decorated_interval<T> const& rhs) -> decorated_interval<T>
+{
+	if (lhs.is_nai() || rhs.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+
+	auto const propagated =
+		min_decoration(min_decoration(lhs.decoration_value(), rhs.decoration_value()), decoration::com);
+	return {lhs.bare() - rhs.bare(), propagated};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto operator*(decorated_interval<T> const& lhs,
+							 decorated_interval<T> const& rhs) -> decorated_interval<T>
+{
+	if (lhs.is_nai() || rhs.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+
+	auto const propagated =
+		min_decoration(min_decoration(lhs.decoration_value(), rhs.decoration_value()), decoration::com);
+	return {lhs.bare() * rhs.bare(), propagated};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto operator/(decorated_interval<T> const& lhs,
+							 decorated_interval<T> const& rhs) -> decorated_interval<T>
+{
+	if (lhs.is_nai() || rhs.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+
+	auto const operation_decoration = zero_in(rhs.bare()) ? decoration::trv : decoration::com;
+	auto const propagated = min_decoration(
+		min_decoration(lhs.decoration_value(), rhs.decoration_value()), operation_decoration);
+	return {lhs.bare() / rhs.bare(), propagated};
 }
 
 /**
