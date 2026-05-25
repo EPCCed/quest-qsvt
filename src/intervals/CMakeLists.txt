@@ -1,7 +1,11 @@
 add_library(intervals)
 
 add_library(quest_qsvt::intervals ALIAS intervals)
-target_link_libraries(intervals PRIVATE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(
+	intervals
+	PUBLIC fmt::fmt-header-only
+	PRIVATE quest_qsvt_options quest_qsvt_warnings
+)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
 	target_compile_options(intervals PUBLIC -frounding-math)

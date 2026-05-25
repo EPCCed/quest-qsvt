@@ -1,6 +1,7 @@
 #include <intervals.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <fmt/format.h>
 
 #include <cfenv>
 #include <cmath>
@@ -516,6 +517,111 @@ TEST_CASE("empty intervals are absorbing for arithmetic", "[intervals]")
 	REQUIRE((empty * x).is_empty());
 	REQUIRE((empty / interval<double>{-1.0, 1.0}).is_empty());
 	REQUIRE((x / empty).is_empty());
+}
+
+TEST_CASE("interval abs covers sign cases and empty input", "[intervals]")
+{
+	using quest_qsvt::intervals::abs;
+	using quest_qsvt::intervals::interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	REQUIRE(abs(interval<double>{1.0, 3.0}) == interval<double>{1.0, 3.0});
+	REQUIRE(abs(interval<double>{-3.0, -2.0}) == interval<double>{2.0, 3.0});
+	REQUIRE(abs(interval<double>{-2.0, 3.0}) == interval<double>{0.0, 3.0});
+	REQUIRE(abs(interval<double>{-4.0, 3.0}) == interval<double>{0.0, 4.0});
+	REQUIRE(abs(interval<double>::empty()).is_empty());
+}
+
+TEST_CASE("interval sqrt clamps lower domain and encloses inexact roots", "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+	using quest_qsvt::intervals::sqrt;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const clamped = sqrt(interval<double>{-1.0, 4.0});
+	REQUIRE(clamped == interval<double>{0.0, 2.0});
+
+	REQUIRE(sqrt(interval<double>{-4.0, -1.0}).is_empty());
+	REQUIRE(sqrt(interval<double>::empty()).is_empty());
+
+	auto const root_two = sqrt(interval<double>{2.0, 2.0});
+	REQUIRE(root_two.contains(std::sqrt(2.0)));
+	REQUIRE(root_two.lower() <= root_two.upper());
+}
+
+TEST_CASE("interval exp and log apply monotone outward rounding with domains", "[intervals]")
+{
+	using quest_qsvt::intervals::exp;
+	using quest_qsvt::intervals::interval;
+	using quest_qsvt::intervals::log;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const exp_result = exp(interval<double>{0.0, 1.0});
+	REQUIRE(exp_result.contains(interval<double>{1.0, std::exp(1.0)}));
+
+	auto const log_result = log(interval<double>{1.0, std::exp(1.0)});
+	REQUIRE(log_result.contains(interval<double>{0.0, 1.0}));
+
+	auto const clamped = log(interval<double>{-1.0, std::exp(1.0)});
+	REQUIRE(std::isinf(clamped.lower()));
+	REQUIRE(clamped.lower() < 0.0);
+	REQUIRE(clamped.upper() >= 1.0);
+
+	REQUIRE(log(interval<double>{-2.0, 0.0}).is_empty());
+	REQUIRE(log(interval<double>::empty()).is_empty());
+	REQUIRE(exp(interval<double>::empty()).is_empty());
+}
+
+TEST_CASE("decorated elementary functions lower decorations on domain violations",
+		  "[intervals]")
+{
+	using quest_qsvt::intervals::decorated_interval;
+	using quest_qsvt::intervals::decoration;
+	using quest_qsvt::intervals::interval;
+	using quest_qsvt::intervals::log;
+	using quest_qsvt::intervals::sqrt;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto const sqrt_domain_crossing =
+		sqrt(decorated_interval<double>{interval<double>{-1.0, 4.0}, decoration::com});
+	REQUIRE(sqrt_domain_crossing.bare() == interval<double>{0.0, 2.0});
+	REQUIRE(sqrt_domain_crossing.decoration_value() == decoration::trv);
+
+	auto const sqrt_inside =
+		sqrt(decorated_interval<double>{interval<double>{1.0, 4.0}, decoration::dac});
+	REQUIRE(sqrt_inside.bare() == interval<double>{1.0, 2.0});
+	REQUIRE(sqrt_inside.decoration_value() == decoration::dac);
+
+	auto const log_domain_crossing =
+		log(decorated_interval<double>{interval<double>{0.0, 1.0}, decoration::com});
+	REQUIRE(log_domain_crossing.decoration_value() == decoration::trv);
+	REQUIRE(std::isinf(log_domain_crossing.bare().lower()));
+
+	REQUIRE(sqrt(decorated_interval<double>::nai()).is_nai());
+}
+
+TEST_CASE("fmt formats bare intervals and decorated intervals", "[intervals]")
+{
+	using quest_qsvt::intervals::decorated_interval;
+	using quest_qsvt::intervals::decoration;
+	using quest_qsvt::intervals::interval;
+
+	REQUIRE(fmt::format("{}", interval<double>::empty()) == "empty");
+	REQUIRE(fmt::format("{}", interval<double>{1.0, 2.0}) == "[1, 2]");
+	REQUIRE(fmt::format("{:.1f}", interval<double>{1.0, 2.0}) == "[1.0, 2.0]");
+	REQUIRE(fmt::format("{}", decorated_interval<double>{interval<double>{1.0, 2.0},
+														 decoration::com}) == "[1, 2]_com");
+	REQUIRE(fmt::format("{:.1f}", decorated_interval<double>{interval<double>{1.0, 2.0},
+														   decoration::dac}) == "[1.0, 2.0]_dac");
+	REQUIRE(fmt::format("{}", decorated_interval<double>::nai()) == "nai");
 }
 
 TEST_CASE("interval arithmetic encloses inexact decimal addition", "[intervals]")

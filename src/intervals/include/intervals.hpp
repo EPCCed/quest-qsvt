@@ -6,6 +6,7 @@
 #include <concepts>
 #include <cstdint>
 #include <expected>
+#include <fmt/format.h>
 #include <limits>
 #include <numeric>
 #include <string_view>
@@ -421,6 +422,47 @@ template <interval_endpoint T>
 }
 
 template <interval_endpoint T>
+[[nodiscard]] auto downward_sqrt(T value) -> T
+{
+	if (value == T{0} || std::isinf(value)) {
+		return value;
+	}
+
+	auto const reciprocal = T{1} / value;
+	if (reciprocal == T{0}) {
+		return std::nextafter(std::sqrt(value), -std::numeric_limits<T>::infinity());
+	}
+
+	return downward_quotient(T{1}, std::sqrt(reciprocal));
+}
+
+template <interval_endpoint T>
+[[nodiscard]] auto downward_exp(T value) -> T
+{
+	auto const reciprocal_exp = std::exp(-value);
+	if (reciprocal_exp == T{0}) {
+		return std::nextafter(std::exp(value), -std::numeric_limits<T>::infinity());
+	}
+
+	return downward_quotient(T{1}, reciprocal_exp);
+}
+
+template <interval_endpoint T>
+[[nodiscard]] auto downward_log(T value) -> T
+{
+	if (std::isinf(value)) {
+		return value;
+	}
+
+	auto const reciprocal = T{1} / value;
+	if (reciprocal == T{0}) {
+		return std::nextafter(std::log(value), -std::numeric_limits<T>::infinity());
+	}
+
+	return -std::log(reciprocal);
+}
+
+template <interval_endpoint T>
 [[nodiscard]] auto min4(T a, T b, T c, T d) -> T
 {
 	return std::min(std::min(a, b), std::min(c, d));
@@ -661,6 +703,64 @@ template <typename U, detail::interval_endpoint T>
 }
 
 template <detail::interval_endpoint T>
+[[nodiscard]] auto abs(interval<T> const& x) -> interval<T>
+{
+	if (x.is_empty()) {
+		return interval<T>::empty();
+	}
+
+	if (T{0} <= x.lower_unchecked()) {
+		return x;
+	}
+
+	if (x.upper_unchecked() <= T{0}) {
+		return -x;
+	}
+
+	return {T{0}, std::max(-x.lower_unchecked(), x.upper_unchecked())};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto sqrt(interval<T> const& x) -> interval<T>
+{
+	if (x.is_empty() || x.upper_unchecked() < T{0}) {
+		return interval<T>::empty();
+	}
+
+	detail::require_upward_rounding();
+
+	auto const lower_bound =
+		x.lower_unchecked() <= T{0} ? T{0} : detail::downward_sqrt(x.lower_unchecked());
+	return {lower_bound, std::sqrt(x.upper_unchecked())};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto exp(interval<T> const& x) -> interval<T>
+{
+	if (x.is_empty()) {
+		return interval<T>::empty();
+	}
+
+	detail::require_upward_rounding();
+	return {detail::downward_exp(x.lower_unchecked()), std::exp(x.upper_unchecked())};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto log(interval<T> const& x) -> interval<T>
+{
+	if (x.is_empty() || x.upper_unchecked() <= T{0}) {
+		return interval<T>::empty();
+	}
+
+	detail::require_upward_rounding();
+
+	auto const lower_bound = x.lower_unchecked() <= T{0}
+								 ? -std::numeric_limits<T>::infinity()
+								 : detail::downward_log(x.lower_unchecked());
+	return {lower_bound, std::log(x.upper_unchecked())};
+}
+
+template <detail::interval_endpoint T>
 [[nodiscard]] constexpr auto operator+(decorated_interval<T> const& x) -> decorated_interval<T>
 {
 	if (x.is_nai()) {
@@ -738,6 +838,50 @@ template <detail::interval_endpoint T>
 	return {lhs.bare() / rhs.bare(), propagated};
 }
 
+template <detail::interval_endpoint T>
+[[nodiscard]] auto abs(decorated_interval<T> const& x) -> decorated_interval<T>
+{
+	if (x.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+
+	return {abs(x.bare()), x.decoration_value()};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto sqrt(decorated_interval<T> const& x) -> decorated_interval<T>
+{
+	if (x.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+
+	auto const operation_decoration =
+		!x.bare().is_empty() && x.bare().lower_unchecked() < T{0} ? decoration::trv : decoration::com;
+	return {sqrt(x.bare()), min_decoration(x.decoration_value(), operation_decoration)};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto exp(decorated_interval<T> const& x) -> decorated_interval<T>
+{
+	if (x.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+
+	return {exp(x.bare()), x.decoration_value()};
+}
+
+template <detail::interval_endpoint T>
+[[nodiscard]] auto log(decorated_interval<T> const& x) -> decorated_interval<T>
+{
+	if (x.is_nai()) {
+		return decorated_interval<T>::nai();
+	}
+
+	auto const operation_decoration =
+		!x.bare().is_empty() && x.bare().lower_unchecked() <= T{0} ? decoration::trv : decoration::com;
+	return {log(x.bare()), min_decoration(x.decoration_value(), operation_decoration)};
+}
+
 /**
  * @brief Version marker for the interval library.
  */
@@ -747,3 +891,54 @@ template <detail::interval_endpoint T>
 }
 
 } // namespace quest_qsvt::intervals
+
+namespace fmt {
+
+template <quest_qsvt::intervals::detail::interval_endpoint T>
+struct formatter<quest_qsvt::intervals::interval<T>> {
+	fmt::formatter<T> endpoint_formatter;
+
+	constexpr auto parse(fmt::format_parse_context& ctx)
+	{
+		return endpoint_formatter.parse(ctx);
+	}
+
+	template <typename FormatContext>
+	auto format(quest_qsvt::intervals::interval<T> const& x, FormatContext& ctx) const
+	{
+		if (x.is_empty()) {
+			return fmt::format_to(ctx.out(), "empty");
+		}
+
+		auto out = fmt::format_to(ctx.out(), "[");
+		ctx.advance_to(out);
+		out = endpoint_formatter.format(x.lower_unchecked(), ctx);
+		out = fmt::format_to(out, ", ");
+		ctx.advance_to(out);
+		out = endpoint_formatter.format(x.upper_unchecked(), ctx);
+		return fmt::format_to(out, "]");
+	}
+};
+
+template <quest_qsvt::intervals::detail::interval_endpoint T>
+struct formatter<quest_qsvt::intervals::decorated_interval<T>> {
+	fmt::formatter<quest_qsvt::intervals::interval<T>> bare_formatter;
+
+	constexpr auto parse(fmt::format_parse_context& ctx)
+	{
+		return bare_formatter.parse(ctx);
+	}
+
+	template <typename FormatContext>
+	auto format(quest_qsvt::intervals::decorated_interval<T> const& x, FormatContext& ctx) const
+	{
+		if (x.is_nai()) {
+			return fmt::format_to(ctx.out(), "nai");
+		}
+
+		auto out = bare_formatter.format(x.bare(), ctx);
+		return fmt::format_to(out, "_{}", quest_qsvt::intervals::to_string(x.decoration_value()));
+	}
+};
+
+} // namespace fmt
