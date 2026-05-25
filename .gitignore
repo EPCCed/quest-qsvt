@@ -4,6 +4,7 @@ out/
 out/coverage/*
 cmake-build-*/
 conan-cache/
+.worktrees/
 **/.DS_Store
 **/.venv
 
