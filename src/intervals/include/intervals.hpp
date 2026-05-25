@@ -725,7 +725,14 @@ template <detail::interval_endpoint T>
 		return decorated_interval<T>::nai();
 	}
 
-	auto const operation_decoration = zero_in(rhs.bare()) ? decoration::trv : decoration::com;
+	if (!lhs.bare().is_empty() && zero_in(rhs.bare())) {
+		auto const infinity = std::numeric_limits<T>::infinity();
+		auto const propagated =
+			min_decoration(min_decoration(lhs.decoration_value(), rhs.decoration_value()), decoration::trv);
+		return {interval<T>{-infinity, infinity}, propagated};
+	}
+
+	auto const operation_decoration = decoration::com;
 	auto const propagated = min_decoration(
 		min_decoration(lhs.decoration_value(), rhs.decoration_value()), operation_decoration);
 	return {lhs.bare() / rhs.bare(), propagated};

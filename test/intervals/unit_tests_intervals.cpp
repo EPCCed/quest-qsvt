@@ -377,6 +377,23 @@ TEST_CASE("decorated interval division by zero-containing denominator lowers to 
 	REQUIRE(quotient.decoration_value() == decoration::trv);
 }
 
+TEST_CASE("decorated interval division by zero-containing denominator does not require rounding guard",
+		  "[intervals]")
+{
+	using quest_qsvt::intervals::decorated_interval;
+	using quest_qsvt::intervals::decoration;
+	using quest_qsvt::intervals::interval;
+
+	auto const numerator = decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
+	auto const denominator =
+		decorated_interval<double>{interval<double>{-1.0, 1.0}, decoration::dac};
+	auto const quotient = numerator / denominator;
+
+	REQUIRE(std::isinf(quotient.bare().lower()));
+	REQUIRE(std::isinf(quotient.bare().upper()));
+	REQUIRE(quotient.decoration_value() == decoration::trv);
+}
+
 TEST_CASE("decorated interval NaI propagates without reading invalid bare bounds", "[intervals]")
 {
 	using quest_qsvt::intervals::decorated_interval;
