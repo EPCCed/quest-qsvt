@@ -89,7 +89,7 @@ The codebase is organized into several key components:
 - range-v3: Lazy range algorithms used across loaders and solvers
 
 **Resolved via vcpkg/system packages (see `vcpkg.json`):**
-- Boost interval + multiprecision: interval arithmetic and high-precision support
+- Boost multiprecision: high-precision support
 - Catch2 ≥3.8: Unit testing
 - fmt ≥12: Type-safe formatting
 - spdlog ≥1.16: Logging

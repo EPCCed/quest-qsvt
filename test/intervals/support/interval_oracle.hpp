@@ -6,8 +6,6 @@
 #include <intervals/rounding.hpp>
 #include <intervals/set_ops.hpp>
 
-#include <boost/numeric/interval.hpp>
-#include <boost/numeric/interval/transc.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -19,18 +17,6 @@
 
 namespace quest_qsvt::intervals::test_support {
 
-template <typename T>
-using boost_interval_policy = boost::numeric::interval_lib::policies<
-#if defined(__x86_64__)
-	boost::numeric::interval_lib::save_state<
-		boost::numeric::interval_lib::rounded_transc_exact<T>>,
-#else
-	boost::numeric::interval_lib::save_state<
-		boost::numeric::interval_lib::rounded_transc_std<T>>,
-#endif
-	boost::numeric::interval_lib::checking_strict<T>>;
-
-using boost_interval = boost::numeric::interval<double, boost_interval_policy<double>>;
 using quest_interval = interval<double>;
 
 class active_rounding {
@@ -109,20 +95,6 @@ struct interval_case {
 	return denominators;
 }
 
-[[nodiscard]] inline auto to_boost(quest_interval const& value) -> boost_interval
-{
-	REQUIRE_FALSE(value.is_empty());
-	return {value.lower_unchecked(), value.upper_unchecked()};
-}
-
-[[nodiscard]] inline auto from_boost(boost_interval const& value) -> quest_interval
-{
-	if (boost::numeric::empty(value)) {
-		return quest_interval::empty();
-	}
-	return {value.lower(), value.upper()};
-}
-
 inline void require_contains(quest_interval const& actual, double expected)
 {
 	INFO("expected scalar: " << expected);
@@ -150,11 +122,6 @@ inline void require_contains(quest_interval const& actual, quest_interval const&
 	REQUIRE_FALSE(actual.is_empty());
 	REQUIRE(actual.lower_unchecked() <= expected.lower_unchecked());
 	REQUIRE(expected.upper_unchecked() <= actual.upper_unchecked());
-}
-
-inline void require_contains(quest_interval const& actual, boost_interval const& expected)
-{
-	require_contains(actual, from_boost(expected));
 }
 
 inline void require_empty_propagates(quest_interval const& actual)

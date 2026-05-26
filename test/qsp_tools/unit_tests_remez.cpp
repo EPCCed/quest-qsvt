@@ -94,6 +94,25 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 		REQUIRE_THAT(diffs, Catch::Matchers::AllMatch(
 														Catch::Matchers::WithinAbs(0.0, 1e-12)));
 	}
+
+	SECTION("Interval arithmetic failures abort instead of falling back to endpoints") {
+		auto interval_failure_func = []<typename Scalar>(Scalar const& x) -> Scalar {
+			if constexpr (qsp_tools::autodiff_expr<Scalar>) {
+				using interval = qsp_tools::critical_point::interval_t<double>;
+				return Scalar{interval::empty()};
+			} else {
+				return x * x;
+			}
+		};
+
+		RemezParams<double> params;
+		params.max_iterations = 3;
+		params.critical_point_failure_policy = CriticalPointFailurePolicy::Abort;
+
+		auto res = remez_approximation(interval_failure_func, 1, -1.0, 1.0, params);
+
+		REQUIRE_FALSE(res);
+	}
 }
 
 TEST_CASE("Remez Approximation - Transcendental Function on [-1,1]",

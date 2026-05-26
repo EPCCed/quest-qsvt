@@ -21,6 +21,11 @@ public:
 
 	constexpr interval() = default;
 
+	constexpr interval(T value)
+		: interval{value, value}
+	{
+	}
+
 	constexpr interval(T lower, T upper)
 	{
 		if (lower <= upper) {

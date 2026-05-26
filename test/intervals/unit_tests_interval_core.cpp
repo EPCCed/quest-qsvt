@@ -3,6 +3,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <limits>
+
 TEST_CASE("intervals represent empty and point sets", "[intervals]")
 {
 	using quest_qsvt::intervals::interval;
@@ -18,6 +20,16 @@ TEST_CASE("intervals represent empty and point sets", "[intervals]")
 	REQUIRE(point.singleton());
 	REQUIRE(point.lower() == 3.5);
 	REQUIRE(point.upper() == 3.5);
+
+	auto const scalar_point = interval<double>{1.25};
+	REQUIRE_FALSE(scalar_point.is_empty());
+	REQUIRE(scalar_point.singleton());
+	REQUIRE(scalar_point.lower() == 1.25);
+	REQUIRE(scalar_point.upper() == 1.25);
+
+	auto const nan = std::numeric_limits<double>::quiet_NaN();
+	REQUIRE(interval<double>{nan}.is_empty());
+	REQUIRE(interval<double>::point(nan).is_empty());
 
 	auto const unordered = interval<double>::from_unordered_bounds(4.0, -2.0);
 	REQUIRE(same_interval(unordered, interval<double>{-2.0, 4.0}));

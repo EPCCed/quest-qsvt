@@ -9,8 +9,10 @@
 #include <complex>
 #include <concepts>
 #include <cstddef>
+#include <intervals/traits.hpp>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 template <typename T>
 /**
@@ -112,6 +114,36 @@ struct Function_Info {
 template <typename T>
 concept autodiff_expr = autodiff::detail::isDual<std::decay_t<T>> ||
                         autodiff::detail::isExpr<std::decay_t<T>>;
+
+/**
+ * @brief Extract the project scalar carried by plain, interval, and autodiff
+ * types.
+ *
+ * This is intentionally project-owned rather than implemented by patching
+ * autodiff internals. Autodiff expressions are first reasoned about through
+ * their evaluated dual type and then unwrapped again, so interval-backed duals
+ * expose their endpoint scalar.
+ */
+template <typename T>
+struct scalar_value {
+	using type = quest_qsvt::intervals::base_scalar_t<T>;
+};
+
+template <typename T>
+	requires quest_qsvt::intervals::is_interval_v<T>
+struct scalar_value<T> {
+	using type = quest_qsvt::intervals::base_scalar_t<T>;
+};
+
+template <autodiff_expr T>
+struct scalar_value<T> {
+	using evaluated_type = decltype(autodiff::eval(std::declval<T>()));
+	using numeric_type = autodiff::detail::NumericType<evaluated_type>;
+	using type = typename scalar_value<numeric_type>::type;
+};
+
+template <typename T>
+using scalar_value_t = typename scalar_value<std::remove_cvref_t<T>>::type;
 
 /**
  * @brief Concept for floating-point types including Boost multiprecision

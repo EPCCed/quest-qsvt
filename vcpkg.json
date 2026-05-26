@@ -10,9 +10,6 @@
     "name" : "boost-headers",
     "version>=" : "1.89.0"
   }, {
-    "name" : "boost-interval",
-    "version>=" : "1.89.0"
-  }, {
     "name" : "boost-mp11",
     "version>=" : "1.90.0"
   }, {

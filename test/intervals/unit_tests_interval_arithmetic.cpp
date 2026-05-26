@@ -34,6 +34,35 @@ TEST_CASE("interval arithmetic adds intervals and scalar endpoints", "[intervals
 	REQUIRE(same_interval(2 + x, interval<double>{3.0, 4.0}));
 }
 
+TEST_CASE("interval arithmetic supports same-endpoint compound assignment",
+		  "[intervals]")
+{
+	using quest_qsvt::intervals::interval;
+	using quest_qsvt::intervals::same_interval;
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	REQUIRE(rounding);
+
+	auto value = interval<double>{2.0, 3.0};
+	value += interval<double>{0.5, 1.0};
+	REQUIRE(same_interval(value, interval<double>{2.5, 4.0}));
+
+	value -= interval<double>{0.5, 1.0};
+	REQUIRE(value.contains(interval<double>{1.5, 3.5}));
+
+	value *= interval<double>{-2.0, 4.0};
+	REQUIRE(value.contains(interval<double>{-7.0, 14.0}));
+
+	value /= interval<double>{2.0, 4.0};
+	REQUIRE(value.contains(interval<double>{-3.5, 7.0}));
+
+	value += 1.0;
+	REQUIRE(value.contains(interval<double>{-2.5, 8.0}));
+
+	value *= 2.0;
+	REQUIRE(value.contains(interval<double>{-5.0, 16.0}));
+}
+
 TEST_CASE("interval arithmetic subtracts intervals and scalar endpoints", "[intervals]")
 {
 	using quest_qsvt::intervals::interval;

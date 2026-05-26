@@ -7,6 +7,7 @@ target_link_libraries(qsp_utils PUBLIC Eigen3::Eigen)
 target_link_libraries(qsp_utils PUBLIC range-v3::range-v3)
 target_link_libraries(qsp_utils PUBLIC Boost::boost)
 target_link_libraries(qsp_utils PUBLIC autodiff::autodiff)
+target_link_libraries(qsp_utils PUBLIC quest_qsvt::intervals)
 
 target_link_libraries(qsp_utils PUBLIC utilities)
 target_link_libraries(qsp_utils PUBLIC qsvt_config)

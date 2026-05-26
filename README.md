@@ -61,7 +61,7 @@ The project is organized into several components:
 - **range-v3**: Lazy range algorithms and views
 
 **Resolved via vcpkg/system packages**
-- **Boost (interval, multiprecision)**: Robust numeric intervals and high-precision arithmetic
+- **Boost (multiprecision)**: High-precision arithmetic
 - **Catch2**: Unit test framework
 - **fmt**: Safe formatting primitives
 - **spdlog**: Structured logging

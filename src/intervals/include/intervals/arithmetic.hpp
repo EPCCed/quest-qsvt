@@ -109,6 +109,22 @@ template <typename U, detail::interval_endpoint T>
 }
 
 template <detail::interval_endpoint T>
+auto operator+=(interval<T>& lhs, interval<T> const& rhs) -> interval<T>&
+{
+	lhs = lhs + rhs;
+	return lhs;
+}
+
+template <detail::interval_endpoint T, typename U>
+	requires detail::interval_scalar_for<U, T> &&
+			 std::same_as<detail::common_endpoint_t<T, U>, T>
+auto operator+=(interval<T>& lhs, U const& rhs) -> interval<T>&
+{
+	lhs = lhs + rhs;
+	return lhs;
+}
+
+template <detail::interval_endpoint T>
 [[nodiscard]] auto operator-(interval<T> const& lhs, interval<T> const& rhs) -> interval<T>
 {
 	if (lhs.is_empty() || rhs.is_empty()) {
@@ -145,6 +161,22 @@ template <typename U, detail::interval_endpoint T>
 {
 	using common_type = detail::common_endpoint_t<T, U>;
 	return detail::scalar_interval<common_type>(lhs) - detail::convert_interval<common_type>(rhs);
+}
+
+template <detail::interval_endpoint T>
+auto operator-=(interval<T>& lhs, interval<T> const& rhs) -> interval<T>&
+{
+	lhs = lhs - rhs;
+	return lhs;
+}
+
+template <detail::interval_endpoint T, typename U>
+	requires detail::interval_scalar_for<U, T> &&
+			 std::same_as<detail::common_endpoint_t<T, U>, T>
+auto operator-=(interval<T>& lhs, U const& rhs) -> interval<T>&
+{
+	lhs = lhs - rhs;
+	return lhs;
 }
 
 template <detail::interval_endpoint T>
@@ -202,6 +234,22 @@ template <typename U, detail::interval_endpoint T>
 }
 
 template <detail::interval_endpoint T>
+auto operator*=(interval<T>& lhs, interval<T> const& rhs) -> interval<T>&
+{
+	lhs = lhs * rhs;
+	return lhs;
+}
+
+template <detail::interval_endpoint T, typename U>
+	requires detail::interval_scalar_for<U, T> &&
+			 std::same_as<detail::common_endpoint_t<T, U>, T>
+auto operator*=(interval<T>& lhs, U const& rhs) -> interval<T>&
+{
+	lhs = lhs * rhs;
+	return lhs;
+}
+
+template <detail::interval_endpoint T>
 [[nodiscard]] auto operator/(interval<T> const& lhs, interval<T> const& rhs) -> interval<T>
 {
 	if (lhs.is_empty() || rhs.is_empty()) {
@@ -243,6 +291,22 @@ template <typename U, detail::interval_endpoint T>
 {
 	using common_type = detail::common_endpoint_t<T, U>;
 	return detail::scalar_interval<common_type>(lhs) / detail::convert_interval<common_type>(rhs);
+}
+
+template <detail::interval_endpoint T>
+auto operator/=(interval<T>& lhs, interval<T> const& rhs) -> interval<T>&
+{
+	lhs = lhs / rhs;
+	return lhs;
+}
+
+template <detail::interval_endpoint T, typename U>
+	requires detail::interval_scalar_for<U, T> &&
+			 std::same_as<detail::common_endpoint_t<T, U>, T>
+auto operator/=(interval<T>& lhs, U const& rhs) -> interval<T>&
+{
+	lhs = lhs / rhs;
+	return lhs;
 }
 
 template <detail::interval_endpoint T>

@@ -3,8 +3,9 @@
 The interval library is exposed as the CMake target `quest_qsvt::intervals`.
 Include `<intervals.hpp>` and use the `quest_qsvt::intervals` namespace.
 
-Status: interval modernization stages 0-7 are implemented on the
-`modern-interval-library` branch. The staged plan and acceptance baseline are
+Status: interval modernization stages 0-8 are implemented on the
+`modern-interval-library` branch. Production QSP/QSVT interval arithmetic uses
+this library rather than Boost.Interval. The staged plan and acceptance baseline are
 tracked in
 [`docs/intervals_roadmap.md`](intervals_roadmap.md).
 

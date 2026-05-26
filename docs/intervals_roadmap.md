@@ -4,9 +4,9 @@ This document is the staged status tracker for bringing the QuEST-QSVT interval
 arithmetic library up to Moore/mbeutel-level quality and coverage while keeping
 the implementation idiomatic C++23.
 
-Stages 0-7 are implemented on the `modern-interval-library` branch. Stage 8,
-the production Boost.Interval replacement, remains pending and must not be
-started without focused migration tests for the affected QSP/QSVT call sites.
+Stages 0-8 are implemented on the `modern-interval-library` branch. Production
+QSP/QSVT interval arithmetic now uses `quest_qsvt::intervals` instead of
+Boost.Interval.
 
 ## References
 
@@ -16,7 +16,7 @@ started without focused migration tests for the affected QSP/QSVT call sites.
   `/home/erich/Projects/quest-qsvt/docs/theory/intervals-master`
 - Current interval feature baseline: `modern-interval-library` worktree,
   especially `src/intervals/include/intervals.hpp`,
-  `test/intervals/unit_tests_intervals.cpp`, and `docs/intervals.md`
+  `test/intervals/`, and `docs/intervals.md`
 
 ## Current Baseline
 
@@ -41,9 +41,9 @@ The interval feature branch already establishes a useful foundation:
   constraints, parser support, and `{fmt}` support for bare intervals,
   decorated intervals, signs, finite sets, and parser results
 
-The main remaining gap is replacing production Boost.Interval call sites.
-That migration is deferred until each call-site cluster has equivalent or
-stronger containment regression coverage.
+The former production Boost.Interval call-site cluster in QSP critical-point
+and Remez utilities has been migrated to this library. Boost.Interval is no
+longer a production or test dependency.
 
 ## Design Principles
 
@@ -58,8 +58,8 @@ stronger containment regression coverage.
   endpoint policy tables, type lists, and generated coverage checks.
 - Avoid metaprogramming when ordinary functions or algorithms are clearer.
 - Prefer table-driven and property-style tests over isolated examples.
-- Do not migrate production QSP/QSVT code away from Boost.Interval until the
-  new library has equivalent containment coverage and regression tests.
+- Keep migrated QSP/QSVT call sites covered by containment and numerical
+  regression tests before extending interval-dependent solver behavior.
 
 ## Target Sub-Library Shape
 
@@ -103,7 +103,7 @@ focused unit tests and, where useful, shared oracle/property helpers.
 | Parsing | Implemented interval literal parser | Not central | `std::expected` parser with exact/inexact status | 7 |
 | Formatting | `{fmt}` for intervals, decorated intervals, sets, signs, and parse results | Stream examples | `{fmt}` specs for bare, decorated, sets, and parse round trips | 7 |
 | Algorithms | Deferred utility area | `enumerate`, `at` | Utility algorithms for finite sets and integer intervals where supported | Future |
-| Boost replacement | Not started | N/A | Replace only after coverage and oracle tests are in place | 8 |
+| Boost replacement | Complete | N/A | Production and test dependencies removed after coverage migration | 8 |
 
 ## Staged TODO
 
@@ -144,7 +144,7 @@ Acceptance:
 ### Stage 2: Correctness Harness
 
 - [x] Add oracle-style test helpers that compare enclosure behavior against
-      Boost.Interval and/or Boost.Multiprecision test computations.
+      independent formula, sample, and Boost.Multiprecision test computations.
 - [x] Add representative endpoint tables for finite values, infinities, signed
       zero, narrow intervals, wide intervals, empty intervals, and zero-crossing
       intervals.
@@ -258,20 +258,22 @@ Acceptance:
 - Formatting is stable enough for tests, logs, and documentation examples.
 - Parsing never creates a narrower interval than the input justifies.
 
-### Stage 8: Boost.Interval Replacement Readiness
+### Stage 8: Boost.Interval Replacement
 
-- [ ] Inventory all current Boost.Interval call sites in QSP/QSVT code.
-- [ ] Map each call site to required operations in the new interval library.
-- [ ] Add focused regression tests for critical points, interval derivatives,
+- [x] Inventory all current Boost.Interval call sites in QSP/QSVT code.
+- [x] Map each call site to required operations in the new interval library.
+- [x] Add focused regression tests for critical points, interval derivatives,
       polynomial approximation, and solver paths before migration.
-- [ ] Replace Boost.Interval one call site cluster at a time.
-- [ ] Keep adapters temporary and delete them once all call sites migrate.
+- [x] Replace Boost.Interval one call site cluster at a time.
+- [x] Keep adapters temporary and delete them once all call sites migrate.
+- [x] Remove Boost.Interval from interval test oracles and project package
+      dependencies.
 
 Acceptance:
 
 - Every migrated call site has equivalent or stronger containment tests.
 - QSP/QSVT numerical tests pass with the new interval library.
-- Boost.Interval remains available until the migration is complete and verified.
+- Boost.Interval is no longer required by production or test code.
 
 ## Testing Strategy for Source Work
 
@@ -304,8 +306,8 @@ When this roadmap enters source implementation, use
 Review between stages. Do not batch a broad refactor, new APIs, and Boost
 migration into the same change.
 
-## Non-Goals Until Stage 8 Starts
+## Current Non-Goals
 
-- Do not remove Boost.Interval.
-- Do not migrate QSP/QSVT algorithms.
-- Do not add new runtime dependencies for Boost replacement.
+- Do not remove Boost.MP11, Boost.Hana, Boost.Multiprecision, or Boost.Scope;
+  they are independent dependencies still used by the project.
+- Do not add new runtime dependencies for interval arithmetic.

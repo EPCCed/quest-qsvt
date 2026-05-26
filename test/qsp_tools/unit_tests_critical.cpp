@@ -8,11 +8,34 @@
 #include <fmt/format.h>
 #include <catch2/matchers/catch_matchers_templated.hpp>
 #include <cmath>
+#include <intervals/core.hpp>
 #include <numbers>
 #include <range/v3/all.hpp>
 #include <type_traits>
 
+#include "chebyshev.hpp"
 #include "critical_points.hpp"
+
+struct adapted_endpoint_scalar {
+	double value{};
+
+	constexpr operator double() const
+	{
+		return value;
+	}
+};
+
+template <>
+struct quest_qsvt::intervals::custom_scalar_traits<adapted_endpoint_scalar> {
+	using scalar_type = adapted_endpoint_scalar;
+	using base_scalar_type = double;
+	using endpoint_type = double;
+
+	static constexpr bool is_supported = true;
+	static constexpr bool is_production_endpoint = true;
+	static constexpr bool supports_directed_rounding = true;
+	static constexpr auto category = quest_qsvt::intervals::scalar_category::endpoint;
+};
 
 using namespace qsp_tools;
 using namespace qsp_tools::critical_point;
@@ -62,8 +85,8 @@ template <floating_point T>
 bool contains_root(interval_t<T> const& interval,
                    T expected_root,
                    T tol = tolerance<T>) {
-	return bn::lower(interval) <= expected_root + tol &&
-	       expected_root - tol <= bn::upper(interval);
+	return qi::lower(interval) <= expected_root + tol &&
+	       expected_root - tol <= qi::upper(interval);
 }
 
 // Helper functions for critical point testing
@@ -74,7 +97,7 @@ bool contains_critical_point(
 		CriticalPointType expected_type,
 		T tol = tolerance<T>) {
 	return ranges::any_of(critical_points, [=](auto const& cp) {
-		return std::abs(cp.location - expected_location) < tol &&
+		return std::abs(qi::midpoint(cp.location) - expected_location) < tol &&
 		       cp.type == expected_type;
 	});
 }
@@ -82,9 +105,17 @@ bool contains_critical_point(
 template <floating_point T>
 auto sort_critical_points(std::vector<CriticalPoint<T>> critical_points) {
 	ranges::sort(critical_points, [](auto const& a, auto const& b) {
-		return a.location < b.location;
+		return qi::lower(a.location) < qi::lower(b.location);
 	});
 	return critical_points;
+}
+
+template <typename Solver, floating_point T>
+auto require_roots(Solver& solver, interval_t<T> const& search_domain)
+		-> std::vector<Solution<T>> {
+	auto roots = solver.find_all_roots(search_domain);
+	REQUIRE(roots.has_value());
+	return roots.value();
 }
 
 template <floating_point T>
@@ -186,11 +217,25 @@ TEST_CASE("IntervalNewtonSolver - Newton Operator",
 		REQUIRE(result->contraction_ratio <= T{1});
 	}
 
-	SECTION("Derivative contains zero") {
+	SECTION("Derivative contains zero but function excludes zero") {
 		interval_t<T> X{T{-1.0}, T{1.0}};  // Contains zero
 		T midpoint = T{0.0};
 
 		auto result = solver.newton_operator(X, midpoint);
+
+		REQUIRE(result.has_value());
+		REQUIRE(result->result == NewtonResult::EmptyIntersection);
+	}
+
+	SECTION("Derivative contains zero and function may contain a root") {
+		auto cubic = [](auto x) { return x * x * x; };
+		auto cubic_derivative = [](auto x) { return 3.0 * x * x; };
+		auto cubic_solver = make_interval_newton_solver<T>(cubic, cubic_derivative);
+
+		interval_t<T> X{T{-1.0}, T{1.0}};
+		T midpoint = T{0.0};
+
+		auto result = cubic_solver.newton_operator(X, midpoint);
 
 		REQUIRE(!result.has_value());
 		REQUIRE(result.error() == CriticalPointError::DerivativeUndefined);
@@ -216,6 +261,22 @@ TEST_CASE("IntervalNewtonSolver - Simple Polynomial Roots",
           "[unit][interval_newton][polynomial]") {
 	using T = double;
 
+	SECTION("Critical-point intervals use the project interval type") {
+		STATIC_REQUIRE(std::same_as<interval_t<T>, quest_qsvt::intervals::interval<T>>);
+		STATIC_REQUIRE(std::same_as<scalar_value_t<interval_t<T>>, T>);
+		STATIC_REQUIRE(std::same_as<scalar_value_t<interval_dual<T>>, T>);
+		STATIC_REQUIRE(
+				qsp_tools::critical_point::detail::interval_derivative_argument<T>);
+		STATIC_REQUIRE(qsp_tools::critical_point::detail::
+				               interval_derivative_argument<interval_t<T>>);
+
+		using dual_expr_t =
+				decltype(std::declval<interval_dual<T>>() +
+		              std::declval<interval_dual<T>>());
+		STATIC_REQUIRE(autodiff_expr<dual_expr_t>);
+		STATIC_REQUIRE(std::same_as<scalar_value_t<dual_expr_t>, T>);
+	}
+
 	SECTION("Automatic Differentiation") {
 		using scalar_t = interval_t<T>;
 		auto f = []<typename T>(T const& x) -> T { return T{sin(2.0 * x)}; };
@@ -225,17 +286,86 @@ TEST_CASE("IntervalNewtonSolver - Simple Polynomial Roots",
 		scalar_t analytical_val = {-4.0, 4.0};
 		scalar_t test_val = d2f(x);
 		REQUIRE_THAT(test_val, EqualsInterval(analytical_val));
-	}
 
-	SECTION("Quadratic: x² - 2 = 0") {
-		auto f = [](auto x) { return x * x - 2.0; };
-		auto df = [](auto x) { return 2.0 * x; };
+		auto const scalar_derivative = df(T{0.25});
+		STATIC_REQUIRE(std::same_as<decltype(scalar_derivative), interval_t<T> const>);
+			REQUIRE_FALSE(scalar_derivative.is_empty());
+		}
+
+		SECTION("Automatic differentiation supports production endpoint types") {
+			auto quadratic = []<typename Scalar>(Scalar const& x) -> Scalar {
+				return x * x + Scalar{2} * x;
+			};
+			auto [df, d2f] = make_interval_derivatives(quadratic);
+
+			auto const float_derivative = df(0.5F);
+			STATIC_REQUIRE(std::same_as<decltype(float_derivative), interval_t<float> const>);
+			REQUIRE_FALSE(float_derivative.is_empty());
+			REQUIRE(float_derivative.contains(3.0F));
+
+			auto const long_double_second_derivative = d2f(0.5L);
+			STATIC_REQUIRE(
+					std::same_as<decltype(long_double_second_derivative),
+					             interval_t<long double> const>);
+			REQUIRE_FALSE(long_double_second_derivative.is_empty());
+			REQUIRE(long_double_second_derivative.contains(2.0L));
+
+			STATIC_REQUIRE(std::same_as<scalar_value_t<adapted_endpoint_scalar>, T>);
+			STATIC_REQUIRE(qsp_tools::critical_point::detail::
+					               interval_derivative_argument<adapted_endpoint_scalar>);
+			auto const adapted_derivative = df(adapted_endpoint_scalar{0.5});
+			STATIC_REQUIRE(std::same_as<decltype(adapted_derivative), interval_t<T> const>);
+			REQUIRE_FALSE(adapted_derivative.is_empty());
+			REQUIRE(adapted_derivative.contains(3.0));
+		}
+
+		SECTION("Automatic differentiation preserves zero interval residuals") {
+			auto direct_error = []<typename Scalar>(Scalar x) -> Scalar {
+				auto const residual = x * x + 2.0 * x - 1.0;
+				return residual - residual;
+			};
+			auto [df, d2f] = make_interval_derivatives(direct_error);
+
+			auto const scalar_derivative = df(T{0.0});
+			auto const interval_derivative = df(interval_t<T>{T{-1.0}, T{1.0}});
+			auto const interval_second_derivative = d2f(interval_t<T>{T{-1.0}, T{1.0}});
+
+			REQUIRE_FALSE(scalar_derivative.is_empty());
+			REQUIRE_FALSE(interval_derivative.is_empty());
+			REQUIRE_FALSE(interval_second_derivative.is_empty());
+			REQUIRE(qi::zero_in(scalar_derivative));
+			REQUIRE(qi::zero_in(interval_derivative));
+			REQUIRE(qi::zero_in(interval_second_derivative));
+
+			Eigen::VectorX<T> exact_chebyshev(3);
+			exact_chebyshev << T{-0.5}, T{2.0}, T{0.5};
+			auto chebyshev_error =
+					[exact_chebyshev]<typename Scalar>(Scalar x) -> Scalar {
+				return x * x + 2.0 * x - 1.0 -
+				       chebyshev::evaluate_chebyshev(exact_chebyshev, x);
+			};
+			auto [cheb_df, cheb_d2f] = make_interval_derivatives(chebyshev_error);
+
+			auto const cheb_interval_derivative =
+					cheb_df(interval_t<T>{T{-1.0}, T{1.0}});
+			auto const cheb_second_derivative =
+					cheb_d2f(interval_t<T>{T{-1.0}, T{1.0}});
+
+			REQUIRE_FALSE(cheb_interval_derivative.is_empty());
+			REQUIRE_FALSE(cheb_second_derivative.is_empty());
+			REQUIRE(qi::zero_in(cheb_interval_derivative));
+			REQUIRE(qi::zero_in(cheb_second_derivative));
+		}
+
+		SECTION("Quadratic: x² - 2 = 0") {
+			auto f = [](auto x) { return x * x - 2.0; };
+			auto df = [](auto x) { return 2.0 * x; };
 
 		auto solver = make_interval_newton_solver<T>(f, df);
 
 		// Find positive root √2 ≈ 1.414213562373095
 		interval_t<T> search_domain{T{1.0}, T{2.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		REQUIRE(roots.size() == 1);
 		REQUIRE(contains_root(roots[0].interval, T{1.414213562373095}));
@@ -249,7 +379,7 @@ TEST_CASE("IntervalNewtonSolver - Simple Polynomial Roots",
 		auto solver = make_interval_newton_solver<T>(f, df);
 
 		interval_t<T> search_domain{T{0.0}, T{4.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		REQUIRE(roots.size() == 3);
 
@@ -278,11 +408,11 @@ TEST_CASE("IntervalNewtonSolver - Simple Polynomial Roots",
 		auto solver = make_interval_newton_solver<T>(f, df);
 
 		interval_t<T> search_domain{T{-2.0}, T{3.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		if constexpr (verbose_testing) {
 			for (auto& root : roots) {
-				std::cout << root.interval << "\n";
+				std::cout << fmt::format("{}\n", root.interval);
 			}
 		}
 
@@ -305,7 +435,7 @@ TEST_CASE("IntervalNewtonSolver - Error Handling",
 
 		// Search domain that includes zero
 		interval_t<T> search_domain{T{-1.0}, T{1.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		// Should still find the root at x=0, possibly through bisection
 		REQUIRE(roots.size() >= 1);
@@ -325,15 +455,89 @@ TEST_CASE("IntervalNewtonSolver - Error Handling",
 
 		auto solver = make_interval_newton_solver<T>(f, df);
 
-		REQUIRE_THROWS([&]() {
-			// Empty search domain
-			interval_t<T> empty_domain{T{2.0}, T{1.0}};  // Invalid: lower > upper
+		interval_t<T> empty_domain{T{2.0}, T{1.0}};
+		REQUIRE(empty_domain.is_empty());
 
-			// This should either throw or handle gracefully
-			// Boost intervals might throw on construction
+		auto roots = require_roots(solver, empty_domain);
+		REQUIRE(roots.empty());
+	}
 
-			auto roots = solver.find_all_roots(empty_domain);
-		}());
+	SECTION("Identically zero function returns the non-isolated root interval once") {
+		auto f = []<typename scalar>(scalar const&) { return scalar{0.0}; };
+		auto df = []<typename scalar>(scalar const&) { return scalar{0.0}; };
+
+		NewtonConfig<T> config{.max_bisections = 8};
+		auto solver = make_interval_newton_solver<T>(f, df, config);
+
+		interval_t<T> search_domain{T{-1.0}, T{1.0}};
+		auto roots = require_roots(solver, search_domain);
+
+		REQUIRE(roots.size() == 1);
+		REQUIRE(qi::lower(roots[0].interval) == qi::lower(search_domain));
+		REQUIRE(qi::upper(roots[0].interval) == qi::upper(search_domain));
+	}
+
+	SECTION("Critical-point classification rejects empty second-derivative images") {
+		auto first_derivative = []<typename scalar>(scalar x) { return x; };
+		auto empty_second_derivative = [](interval_t<T> const&) {
+			return interval_t<T>::empty();
+		};
+
+		NewtonConfig<T> config{.tolerance = T{1e-6}, .verify_uniqueness = false};
+		auto finder = make_critical_point_finder<T>(
+				first_derivative, empty_second_derivative, config);
+
+		auto result = finder.find_critical_points(interval_t<T>{T{-1e-8}, T{1e-8}});
+
+		REQUIRE_FALSE(result);
+		REQUIRE(result.error() == CriticalPointError::IntervalArithmeticFailure);
+	}
+
+	SECTION("Root isolation preserves interval arithmetic failures") {
+		auto f = [](auto x) { return x; };
+		auto empty_derivative = [](auto const&) { return interval_t<T>::empty(); };
+		auto solver = make_interval_newton_solver<T>(f, empty_derivative);
+
+		auto roots = solver.find_all_roots(interval_t<T>{T{-1.0}, T{1.0}});
+
+		REQUIRE_FALSE(roots);
+		REQUIRE(roots.error() == CriticalPointError::IntervalArithmeticFailure);
+	}
+
+	SECTION("Root verification preserves empty interval images") {
+		auto f = []<typename Scalar>(Scalar const& x) {
+			if constexpr (quest_qsvt::intervals::is_interval_v<Scalar>) {
+				return interval_t<T>::empty();
+			} else {
+				return x;
+			}
+		};
+		auto derivative = [](auto const&) { return interval_t<T>{T{1.0}, T{1.0}}; };
+
+		NewtonConfig<T> config{.tolerance = T{1.0}};
+		auto solver = make_interval_newton_solver<T>(f, derivative, config);
+
+		auto roots = solver.find_all_roots(interval_t<T>{T{-0.1}, T{0.1}});
+
+		REQUIRE_FALSE(roots);
+		REQUIRE(roots.error() == CriticalPointError::IntervalArithmeticFailure);
+	}
+
+	SECTION("Converged root checks preserve empty refined images") {
+		auto f = []<typename Scalar>(Scalar const& x) {
+			if constexpr (quest_qsvt::intervals::is_interval_v<Scalar>) {
+				return qi::width(x) == T{} ? interval_t<T>::empty() : x;
+			} else {
+				return x;
+			}
+		};
+		auto derivative = [](auto const&) { return interval_t<T>{T{1.0}, T{1.0}}; };
+		auto solver = make_interval_newton_solver<T>(f, derivative);
+
+		auto roots = solver.find_all_roots(interval_t<T>{T{-1.0}, T{1.0}});
+
+		REQUIRE_FALSE(roots);
+		REQUIRE(roots.error() == CriticalPointError::IntervalArithmeticFailure);
 	}
 
 	SECTION("Maximum iterations exceeded") {
@@ -348,7 +552,7 @@ TEST_CASE("IntervalNewtonSolver - Error Handling",
 		auto solver = make_interval_newton_solver<T>(f, df, config);
 
 		interval_t<T> search_domain{T{1.0}, T{2.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		// Should terminate due to iteration limit, may or may not find roots
 		// This is acceptable behavior
@@ -370,7 +574,9 @@ TEST_CASE("IntervalNewtonSolver - Convergence Properties",
 
 		// Collect solutions with iteration counts
 		std::vector<Solution<T>> all_solutions;
-		for (auto solution : solver.solve(search_domain)) {
+		auto solutions = solver.solve(search_domain);
+		REQUIRE(solutions);
+		for (auto solution : *solutions) {
 			all_solutions.push_back(solution);
 		}
 
@@ -392,7 +598,7 @@ TEST_CASE("IntervalNewtonSolver - Convergence Properties",
 		auto solver = make_interval_newton_solver<T>(f, df, config);
 
 		interval_t<T> search_domain{T{1.0}, T{2.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		REQUIRE(roots.size() == 1);
 		REQUIRE(roots[0].width <= tolerances * 10);  // Within expected tolerance
@@ -412,11 +618,11 @@ TEST_CASE("IntervalNewtonSolver - Edge Cases",
 		auto solver = make_interval_newton_solver<T>(f, df, config);
 
 		interval_t<T> search_domain{T{0.5}, T{1.5}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		if constexpr (verbose_testing) {
 			for (auto& root : roots) {
-				std::cout << root.interval << "\n";
+				std::cout << fmt::format("{}\n", root.interval);
 			}
 		}
 
@@ -438,7 +644,7 @@ TEST_CASE("IntervalNewtonSolver - Configuration Options",
 		auto solver = make_interval_newton_solver<T>(f, df, config);
 
 		interval_t<T> search_domain{T{1.0}, T{2.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		REQUIRE(!roots.empty());
 	}
@@ -448,7 +654,7 @@ TEST_CASE("IntervalNewtonSolver - Configuration Options",
 		auto solver = make_interval_newton_solver<T>(f, df, config);
 
 		interval_t<T> search_domain{T{1.0}, T{2.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		REQUIRE(!roots.empty());
 		// Verbose output should not affect correctness
@@ -459,7 +665,7 @@ TEST_CASE("IntervalNewtonSolver - Configuration Options",
 		auto solver = make_interval_newton_solver<T>(f, df, config);
 
 		interval_t<T> search_domain{T{1.0}, T{2.0}};
-		auto roots = solver.find_all_roots(search_domain);
+		auto roots = require_roots(solver, search_domain);
 
 		REQUIRE(!roots.empty());
 	}
@@ -478,7 +684,7 @@ TEST_CASE("IntervalNewtonSolver - Performance Characteristics",
 		interval_t<T> large_domain{T{-20.0}, T{20.0}};
 
 		auto start = std::chrono::high_resolution_clock::now();
-		auto roots = solver.find_all_roots(large_domain);
+		auto roots = require_roots(solver, large_domain);
 		auto end = std::chrono::high_resolution_clock::now();
 
 		auto duration =

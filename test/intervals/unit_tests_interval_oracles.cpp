@@ -3,8 +3,10 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <concepts>
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -22,10 +24,18 @@ struct addition_oracle {
 		return lhs + rhs;
 	}
 
-	[[nodiscard]] static auto boost(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
+	[[nodiscard]] static auto scalar(long double lhs, long double rhs) -> long double
 	{
 		return lhs + rhs;
+	}
+
+	[[nodiscard]] static auto endpoint_bounds(its::quest_interval lhs, its::quest_interval rhs)
+		-> std::array<long double, 2>
+	{
+		return {static_cast<long double>(lhs.lower_unchecked()) +
+					static_cast<long double>(rhs.lower_unchecked()),
+				static_cast<long double>(lhs.upper_unchecked()) +
+					static_cast<long double>(rhs.upper_unchecked())};
 	}
 
 	[[nodiscard]] static auto quest_interval_scalar(its::quest_interval lhs, double rhs)
@@ -36,18 +46,6 @@ struct addition_oracle {
 
 	[[nodiscard]] static auto quest_scalar_interval(double lhs, its::quest_interval rhs)
 		-> its::quest_interval
-	{
-		return lhs + rhs;
-	}
-
-	[[nodiscard]] static auto boost_interval_scalar(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
-	{
-		return lhs + rhs;
-	}
-
-	[[nodiscard]] static auto boost_scalar_interval(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
 	{
 		return lhs + rhs;
 	}
@@ -62,10 +60,18 @@ struct subtraction_oracle {
 		return lhs - rhs;
 	}
 
-	[[nodiscard]] static auto boost(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
+	[[nodiscard]] static auto scalar(long double lhs, long double rhs) -> long double
 	{
 		return lhs - rhs;
+	}
+
+	[[nodiscard]] static auto endpoint_bounds(its::quest_interval lhs, its::quest_interval rhs)
+		-> std::array<long double, 2>
+	{
+		return {static_cast<long double>(lhs.lower_unchecked()) -
+					static_cast<long double>(rhs.upper_unchecked()),
+				static_cast<long double>(lhs.upper_unchecked()) -
+					static_cast<long double>(rhs.lower_unchecked())};
 	}
 
 	[[nodiscard]] static auto quest_interval_scalar(its::quest_interval lhs, double rhs)
@@ -76,18 +82,6 @@ struct subtraction_oracle {
 
 	[[nodiscard]] static auto quest_scalar_interval(double lhs, its::quest_interval rhs)
 		-> its::quest_interval
-	{
-		return lhs - rhs;
-	}
-
-	[[nodiscard]] static auto boost_interval_scalar(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
-	{
-		return lhs - rhs;
-	}
-
-	[[nodiscard]] static auto boost_scalar_interval(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
 	{
 		return lhs - rhs;
 	}
@@ -102,10 +96,20 @@ struct multiplication_oracle {
 		return lhs * rhs;
 	}
 
-	[[nodiscard]] static auto boost(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
+	[[nodiscard]] static auto scalar(long double lhs, long double rhs) -> long double
 	{
 		return lhs * rhs;
+	}
+
+	[[nodiscard]] static auto endpoint_bounds(its::quest_interval lhs, its::quest_interval rhs)
+		-> std::array<long double, 4>
+	{
+		auto const lhs_lower = static_cast<long double>(lhs.lower_unchecked());
+		auto const lhs_upper = static_cast<long double>(lhs.upper_unchecked());
+		auto const rhs_lower = static_cast<long double>(rhs.lower_unchecked());
+		auto const rhs_upper = static_cast<long double>(rhs.upper_unchecked());
+		return {lhs_lower * rhs_lower, lhs_lower * rhs_upper, lhs_upper * rhs_lower,
+				lhs_upper * rhs_upper};
 	}
 
 	[[nodiscard]] static auto quest_interval_scalar(its::quest_interval lhs, double rhs)
@@ -116,18 +120,6 @@ struct multiplication_oracle {
 
 	[[nodiscard]] static auto quest_scalar_interval(double lhs, its::quest_interval rhs)
 		-> its::quest_interval
-	{
-		return lhs * rhs;
-	}
-
-	[[nodiscard]] static auto boost_interval_scalar(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
-	{
-		return lhs * rhs;
-	}
-
-	[[nodiscard]] static auto boost_scalar_interval(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
 	{
 		return lhs * rhs;
 	}
@@ -142,15 +134,102 @@ struct division_oracle {
 		return lhs / rhs;
 	}
 
-	[[nodiscard]] static auto boost(its::boost_interval lhs, its::boost_interval rhs)
-		-> its::boost_interval
+	[[nodiscard]] static auto scalar(long double lhs, long double rhs) -> long double
 	{
 		return lhs / rhs;
 	}
+
+	[[nodiscard]] static auto endpoint_bounds(its::quest_interval lhs, its::quest_interval rhs)
+		-> std::array<long double, 4>
+	{
+		auto const lhs_lower = static_cast<long double>(lhs.lower_unchecked());
+		auto const lhs_upper = static_cast<long double>(lhs.upper_unchecked());
+		auto const rhs_lower = static_cast<long double>(rhs.lower_unchecked());
+		auto const rhs_upper = static_cast<long double>(rhs.upper_unchecked());
+		return {lhs_lower / rhs_lower, lhs_lower / rhs_upper, lhs_upper / rhs_lower,
+				lhs_upper / rhs_upper};
+	}
 };
 
+[[nodiscard]] auto finite_samples(its::quest_interval value) -> std::vector<long double>
+{
+	if (value.is_empty()) {
+		return {};
+	}
+
+	auto samples = std::vector<long double>{};
+	if (std::isfinite(value.lower_unchecked())) {
+		samples.push_back(static_cast<long double>(value.lower_unchecked()));
+	}
+	if (std::isfinite(value.upper_unchecked())) {
+		samples.push_back(static_cast<long double>(value.upper_unchecked()));
+	}
+	if (std::isfinite(value.lower_unchecked()) && std::isfinite(value.upper_unchecked())) {
+		samples.push_back((static_cast<long double>(value.lower_unchecked()) +
+						   static_cast<long double>(value.upper_unchecked())) /
+						  2.0L);
+	}
+	if (value.lower_unchecked() <= 0.0 && 0.0 <= value.upper_unchecked()) {
+		samples.push_back(0.0L);
+	}
+	if (value.lower_unchecked() <= 1.0 && 1.0 <= value.upper_unchecked()) {
+		samples.push_back(1.0L);
+	}
+	if (value.lower_unchecked() <= -1.0 && -1.0 <= value.upper_unchecked()) {
+		samples.push_back(-1.0L);
+	}
+
+	std::ranges::sort(samples);
+	auto const last = std::ranges::unique(samples).begin();
+	samples.erase(last, samples.end());
+	return samples;
+}
+
 template <typename Operation>
-void require_binary_operation_contains_boost_oracle(
+void require_endpoint_formula_contained(its::quest_interval actual,
+										its::quest_interval lhs,
+										its::quest_interval rhs)
+{
+	auto const candidates = Operation::endpoint_bounds(lhs, rhs);
+	auto finite_candidates = std::vector<long double>{};
+	for (auto const candidate : candidates) {
+		if (std::isfinite(candidate)) {
+			finite_candidates.push_back(candidate);
+		}
+	}
+
+	if (finite_candidates.empty()) {
+		return;
+	}
+
+	auto const [lower, upper] = std::ranges::minmax(finite_candidates);
+	its::require_contains(actual, lower);
+	its::require_contains(actual, upper);
+}
+
+template <typename Operation>
+void require_sample_images_contained(its::quest_interval actual,
+									 its::quest_interval lhs,
+									 its::quest_interval rhs)
+{
+	for (auto const lhs_sample : finite_samples(lhs)) {
+		for (auto const rhs_sample : finite_samples(rhs)) {
+			if constexpr (std::same_as<Operation, division_oracle>) {
+				if (rhs_sample == 0.0L) {
+					continue;
+				}
+			}
+
+			auto const expected = Operation::scalar(lhs_sample, rhs_sample);
+			if (std::isfinite(expected)) {
+				its::require_contains(actual, expected);
+			}
+		}
+	}
+}
+
+template <typename Operation>
+void require_binary_operation_contains_independent_oracle(
 	its::interval_case const& lhs_case, its::interval_case const& rhs_case)
 {
 	INFO("operation: " << Operation::name);
@@ -158,32 +237,49 @@ void require_binary_operation_contains_boost_oracle(
 	INFO("rhs case: " << rhs_case.name);
 
 	auto const actual = Operation::quest(lhs_case.value, rhs_case.value);
-	auto const expected = Operation::boost(its::to_boost(lhs_case.value), its::to_boost(rhs_case.value));
 
-	its::require_contains(actual, expected);
+	REQUIRE_FALSE(actual.is_empty());
+	REQUIRE(actual.lower_unchecked() <= actual.upper_unchecked());
+	require_endpoint_formula_contained<Operation>(actual, lhs_case.value, rhs_case.value);
+	require_sample_images_contained<Operation>(actual, lhs_case.value, rhs_case.value);
 }
 
 template <typename Operation>
-void require_scalar_operation_contains_boost_oracle(
+void require_scalar_operation_contains_independent_oracle(
 	its::interval_case const& interval_case, double scalar)
 {
 	INFO("operation: " << Operation::name);
 	INFO("interval case: " << interval_case.name);
 	INFO("scalar: " << scalar);
 
-	auto const boost_scalar = its::boost_interval{scalar, scalar};
+	auto const scalar_interval = its::quest_interval::point(scalar);
+	auto const interval_scalar = Operation::quest_interval_scalar(interval_case.value, scalar);
+	auto const scalar_interval_result = Operation::quest_scalar_interval(scalar, interval_case.value);
 
-	its::require_contains(
-		Operation::quest_interval_scalar(interval_case.value, scalar),
-		Operation::boost_interval_scalar(its::to_boost(interval_case.value), boost_scalar));
-	its::require_contains(
-		Operation::quest_scalar_interval(scalar, interval_case.value),
-		Operation::boost_scalar_interval(boost_scalar, its::to_boost(interval_case.value)));
+	REQUIRE_FALSE(interval_scalar.is_empty());
+	REQUIRE_FALSE(scalar_interval_result.is_empty());
+	require_endpoint_formula_contained<Operation>(
+		interval_scalar, interval_case.value, scalar_interval);
+	require_sample_images_contained<Operation>(
+		interval_scalar, interval_case.value, scalar_interval);
+
+	if constexpr (std::same_as<Operation, addition_oracle> ||
+				  std::same_as<Operation, multiplication_oracle>) {
+		require_endpoint_formula_contained<Operation>(
+			scalar_interval_result, interval_case.value, scalar_interval);
+		require_sample_images_contained<Operation>(
+			scalar_interval_result, interval_case.value, scalar_interval);
+	} else {
+		require_endpoint_formula_contained<Operation>(
+			scalar_interval_result, scalar_interval, interval_case.value);
+		require_sample_images_contained<Operation>(
+			scalar_interval_result, scalar_interval, interval_case.value);
+	}
 }
 
 } // namespace
 
-TEMPLATE_TEST_CASE("bare interval arithmetic contains Boost.Interval oracle results",
+TEMPLATE_TEST_CASE("bare interval arithmetic contains independent formula and sample oracles",
 				   "[intervals][oracle]",
 				   addition_oracle,
 				   subtraction_oracle,
@@ -194,12 +290,12 @@ TEMPLATE_TEST_CASE("bare interval arithmetic contains Boost.Interval oracle resu
 
 	for (auto const& lhs : its::representative_intervals()) {
 		for (auto const& rhs : its::representative_intervals()) {
-			require_binary_operation_contains_boost_oracle<TestType>(lhs, rhs);
+			require_binary_operation_contains_independent_oracle<TestType>(lhs, rhs);
 		}
 	}
 }
 
-TEST_CASE("bare interval division contains Boost.Interval oracle results for nonzero denominators",
+TEST_CASE("bare interval division contains independent formula and sample oracles for nonzero denominators",
 		  "[intervals][oracle]")
 {
 	auto rounding = its::active_rounding::create();
@@ -207,12 +303,12 @@ TEST_CASE("bare interval division contains Boost.Interval oracle results for non
 
 	for (auto const& lhs : its::representative_intervals()) {
 		for (auto const& rhs : its::nonzero_denominator_intervals()) {
-			require_binary_operation_contains_boost_oracle<division_oracle>(lhs, rhs);
+			require_binary_operation_contains_independent_oracle<division_oracle>(lhs, rhs);
 		}
 	}
 }
 
-TEMPLATE_TEST_CASE("scalar interval arithmetic contains Boost.Interval oracle results",
+TEMPLATE_TEST_CASE("scalar interval arithmetic contains independent formula and sample oracles",
 				   "[intervals][oracle]",
 				   addition_oracle,
 				   subtraction_oracle,
@@ -223,12 +319,12 @@ TEMPLATE_TEST_CASE("scalar interval arithmetic contains Boost.Interval oracle re
 
 	for (auto const& test_case : its::representative_intervals()) {
 		for (auto const scalar : {-2.0, -0.0, 0.1, 0.2, 2.0}) {
-			require_scalar_operation_contains_boost_oracle<TestType>(test_case, scalar);
+			require_scalar_operation_contains_independent_oracle<TestType>(test_case, scalar);
 		}
 	}
 }
 
-TEST_CASE("scalar interval division contains Boost.Interval oracle results for nonzero divisors",
+TEST_CASE("scalar interval division contains independent formula and sample oracles for nonzero divisors",
 		  "[intervals][oracle]")
 {
 	auto rounding = its::active_rounding::create();
@@ -240,9 +336,13 @@ TEST_CASE("scalar interval division contains Boost.Interval oracle results for n
 			INFO("scalar denominator: " << scalar);
 
 			auto const actual = test_case.value / scalar;
-			auto const expected = its::to_boost(test_case.value) / its::boost_interval{scalar, scalar};
+			auto const scalar_interval = its::quest_interval::point(scalar);
 
-			its::require_contains(actual, expected);
+			REQUIRE_FALSE(actual.is_empty());
+			require_endpoint_formula_contained<division_oracle>(
+				actual, test_case.value, scalar_interval);
+			require_sample_images_contained<division_oracle>(
+				actual, test_case.value, scalar_interval);
 		}
 	}
 
@@ -252,9 +352,13 @@ TEST_CASE("scalar interval division contains Boost.Interval oracle results for n
 			INFO("denominator case: " << denominator.name);
 
 			auto const actual = scalar / denominator.value;
-			auto const expected = its::boost_interval{scalar, scalar} / its::to_boost(denominator.value);
+			auto const scalar_interval = its::quest_interval::point(scalar);
 
-			its::require_contains(actual, expected);
+			REQUIRE_FALSE(actual.is_empty());
+			require_endpoint_formula_contained<division_oracle>(
+				actual, scalar_interval, denominator.value);
+			require_sample_images_contained<division_oracle>(
+				actual, scalar_interval, denominator.value);
 		}
 	}
 }
@@ -290,7 +394,7 @@ TEST_CASE("division by zero-containing denominator follows whole-real policy",
 	}
 }
 
-TEST_CASE("elementary interval functions contain Boost.Interval oracle results",
+TEST_CASE("elementary interval functions contain independent scalar images",
 		  "[intervals][oracle]")
 {
 	auto rounding = its::active_rounding::create();
@@ -299,12 +403,18 @@ TEST_CASE("elementary interval functions contain Boost.Interval oracle results",
 	for (auto const& test_case : its::representative_intervals()) {
 		INFO("interval case: " << test_case.name);
 
-		its::require_contains(
-			quest_qsvt::intervals::abs(test_case.value),
-			boost::numeric::abs(its::to_boost(test_case.value)));
-		its::require_contains(
-			quest_qsvt::intervals::exp(test_case.value),
-			boost::numeric::exp(its::to_boost(test_case.value)));
+		auto const actual_abs = quest_qsvt::intervals::abs(test_case.value);
+		auto const actual_exp = quest_qsvt::intervals::exp(test_case.value);
+
+		REQUIRE_FALSE(actual_abs.is_empty());
+		REQUIRE_FALSE(actual_exp.is_empty());
+		REQUIRE(actual_abs.lower_unchecked() >= 0.0);
+		REQUIRE(actual_exp.lower_unchecked() >= 0.0);
+
+		for (auto const sample : finite_samples(test_case.value)) {
+			its::require_contains(actual_abs, std::fabs(sample));
+			its::require_contains(actual_exp, std::exp(sample));
+		}
 	}
 
 	for (auto const& test_case : its::representative_intervals()) {
@@ -314,10 +424,16 @@ TEST_CASE("elementary interval functions contain Boost.Interval oracle results",
 		if (test_case.value.upper_unchecked() < 0.0) {
 			REQUIRE(actual.is_empty());
 		} else {
-			auto const domain = its::quest_interval{
-				std::max(0.0, test_case.value.lower_unchecked()),
-				test_case.value.upper_unchecked()};
-			its::require_contains(actual, boost::numeric::sqrt(its::to_boost(domain)));
+			REQUIRE_FALSE(actual.is_empty());
+			REQUIRE(actual.lower_unchecked() >= 0.0);
+			if (test_case.value.lower_unchecked() <= 0.0) {
+				its::require_contains(actual, 0.0);
+			}
+			for (auto const sample : finite_samples(test_case.value)) {
+				if (sample >= 0.0L) {
+					its::require_contains(actual, std::sqrt(sample));
+				}
+			}
 		}
 	}
 
@@ -327,18 +443,16 @@ TEST_CASE("elementary interval functions contain Boost.Interval oracle results",
 		auto const actual = quest_qsvt::intervals::log(test_case.value);
 		if (test_case.value.upper_unchecked() <= 0.0) {
 			REQUIRE(actual.is_empty());
-		} else if (test_case.value.lower_unchecked() <= 0.0) {
-			REQUIRE_FALSE(actual.is_empty());
-			REQUIRE(actual.lower_unchecked() == -std::numeric_limits<double>::infinity());
-
-			auto const positive_domain = its::quest_interval{
-				std::nextafter(0.0, std::numeric_limits<double>::infinity()),
-				test_case.value.upper_unchecked()};
-			its::require_contains(
-				actual, boost::numeric::log(its::to_boost(positive_domain)));
 		} else {
-			its::require_contains(
-				actual, boost::numeric::log(its::to_boost(test_case.value)));
+			REQUIRE_FALSE(actual.is_empty());
+			if (test_case.value.lower_unchecked() <= 0.0) {
+				REQUIRE(actual.lower_unchecked() == -std::numeric_limits<double>::infinity());
+			}
+			for (auto const sample : finite_samples(test_case.value)) {
+				if (sample > 0.0L) {
+					its::require_contains(actual, std::log(sample));
+				}
+			}
 		}
 	}
 }

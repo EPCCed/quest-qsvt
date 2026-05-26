@@ -9,17 +9,9 @@
 
 namespace quest_qsvt::intervals::detail {
 
-template <typename T>
-struct is_interval : std::false_type {};
-
-template <interval_endpoint T>
-struct is_interval<interval<T>> : std::true_type {};
-
 template <typename U, typename T>
 concept interval_scalar_for =
-	std::is_arithmetic_v<std::remove_cvref_t<U>> && std::convertible_to<U, T> &&
-	common_interval_endpoint<U, T> &&
-	!is_interval<std::remove_cvref_t<U>>::value;
+	production_scalar_operand<U> && std::convertible_to<U, T> && common_interval_endpoint<U, T>;
 
 template <typename U, typename T>
 inline constexpr bool scalar_conversion_is_always_exact =

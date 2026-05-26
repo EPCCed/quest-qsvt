@@ -110,10 +110,6 @@ template <interval_endpoint T>
 	return interval<T>::point(value);
 }
 
-template <typename T>
-concept scalar_operand =
-	std::is_arithmetic_v<std::remove_cvref_t<T>> && !is_interval<std::remove_cvref_t<T>>::value;
-
 } // namespace detail
 
 template <detail::interval_endpoint T>
@@ -242,7 +238,7 @@ template <detail::interval_endpoint T, detail::interval_endpoint U>
 }
 
 template <detail::interval_endpoint T, typename U>
-	requires(detail::scalar_operand<U> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<U> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto make_relation(interval<T> const& left, U const& right, detail::relation_kind kind)
 {
 	using common_type = detail::common_endpoint_t<T, U>;
@@ -253,7 +249,7 @@ template <detail::interval_endpoint T, typename U>
 }
 
 template <typename T, detail::interval_endpoint U>
-	requires(detail::scalar_operand<T> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<T> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto make_relation(T const& left, interval<U> const& right, detail::relation_kind kind)
 {
 	using common_type = detail::common_endpoint_t<T, U>;
@@ -306,84 +302,84 @@ template <detail::interval_endpoint T, detail::interval_endpoint U>
 }
 
 template <detail::interval_endpoint T, typename U>
-	requires(detail::scalar_operand<U> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<U> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator==(interval<T> const& left, U const& right)
 {
 	return make_relation(left, right, detail::relation_kind::equal);
 }
 
 template <typename T, detail::interval_endpoint U>
-	requires(detail::scalar_operand<T> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<T> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator==(T const& left, interval<U> const& right)
 {
 	return make_relation(left, right, detail::relation_kind::equal);
 }
 
 template <detail::interval_endpoint T, typename U>
-	requires(detail::scalar_operand<U> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<U> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator!=(interval<T> const& left, U const& right)
 {
 	return make_relation(left, right, detail::relation_kind::not_equal);
 }
 
 template <typename T, detail::interval_endpoint U>
-	requires(detail::scalar_operand<T> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<T> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator!=(T const& left, interval<U> const& right)
 {
 	return make_relation(left, right, detail::relation_kind::not_equal);
 }
 
 template <detail::interval_endpoint T, typename U>
-	requires(detail::scalar_operand<U> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<U> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator<(interval<T> const& left, U const& right)
 {
 	return make_relation(left, right, detail::relation_kind::less);
 }
 
 template <typename T, detail::interval_endpoint U>
-	requires(detail::scalar_operand<T> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<T> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator<(T const& left, interval<U> const& right)
 {
 	return make_relation(left, right, detail::relation_kind::less);
 }
 
 template <detail::interval_endpoint T, typename U>
-	requires(detail::scalar_operand<U> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<U> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator<=(interval<T> const& left, U const& right)
 {
 	return make_relation(left, right, detail::relation_kind::less_equal);
 }
 
 template <typename T, detail::interval_endpoint U>
-	requires(detail::scalar_operand<T> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<T> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator<=(T const& left, interval<U> const& right)
 {
 	return make_relation(left, right, detail::relation_kind::less_equal);
 }
 
 template <detail::interval_endpoint T, typename U>
-	requires(detail::scalar_operand<U> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<U> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator>(interval<T> const& left, U const& right)
 {
 	return make_relation(left, right, detail::relation_kind::greater);
 }
 
 template <typename T, detail::interval_endpoint U>
-	requires(detail::scalar_operand<T> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<T> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator>(T const& left, interval<U> const& right)
 {
 	return make_relation(left, right, detail::relation_kind::greater);
 }
 
 template <detail::interval_endpoint T, typename U>
-	requires(detail::scalar_operand<U> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<U> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator>=(interval<T> const& left, U const& right)
 {
 	return make_relation(left, right, detail::relation_kind::greater_equal);
 }
 
 template <typename T, detail::interval_endpoint U>
-	requires(detail::scalar_operand<T> && detail::common_interval_endpoint<T, U>)
+	requires(detail::production_scalar_operand<T> && detail::common_interval_endpoint<T, U>)
 [[nodiscard]] auto operator>=(T const& left, interval<U> const& right)
 {
 	return make_relation(left, right, detail::relation_kind::greater_equal);

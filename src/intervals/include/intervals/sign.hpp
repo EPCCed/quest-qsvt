@@ -24,7 +24,10 @@ namespace detail {
 
 template <typename T>
 concept arithmetic_scalar =
-	std::is_arithmetic_v<std::remove_cv_t<T>> && !std::same_as<std::remove_cv_t<T>, bool>;
+	scalar_operand<T> && requires(std::remove_cv_t<T> value) {
+		{ value < std::remove_cv_t<T>{0} } -> std::convertible_to<bool>;
+		{ std::remove_cv_t<T>{0} < value } -> std::convertible_to<bool>;
+	};
 
 } // namespace detail
 

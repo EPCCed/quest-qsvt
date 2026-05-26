@@ -38,12 +38,11 @@ namespace qsp_tools::critical_point {
  * - Configuration knobs for tolerance, contraction, iteration/bisection caps,
  *   and uniqueness verification.
  *
- * The implementation leverages Boost interval arithmetic and autodiff dual
+ * The implementation leverages quest_qsvt interval arithmetic and autodiff dual
  * numbers (via interval-aware duals) to compute interval derivatives. It is
  * designed for numerical robustness in the presence of rounding and model
  * uncertainties, commonly encountered when fitting QSP/QSVT polynomials.
  */
-namespace bn = boost::numeric;
 
 /**
  * @brief Concept for functions mapping an interval to an interval.
@@ -98,7 +97,7 @@ enum struct NewtonResult : std::uint8_t {
  * @var result            Outcome classification.
  * @var contraction_ratio new_width / old_width (for progress heuristics).
  */
-template <floating_point T>
+template <interval_real T>
 struct NewtonStep {
 	interval_t<T> refined_interval;
 	NewtonResult result;
@@ -113,12 +112,15 @@ struct NewtonStep {
  * @var width       Cached width of the interval.
  * @var iterations  Iteration count used to isolate this interval.
  */
-template <floating_point T>
+template <interval_real T>
 struct Solution {
 	interval_t<T> interval;
 	T width;
 	std::size_t iterations;
 };
+
+template <interval_real T>
+using SolutionResult = std::expected<std::vector<Solution<T>>, CriticalPointError>;
 
 namespace details {
 constexpr std::size_t MAX_ITERARIONS = 1000;
@@ -137,7 +139,7 @@ constexpr std::size_t MAX_DIVISIONS = 50;
  *   interval, ensuring uniqueness of the root.
  * - verbose_output: If true, emits debug logging via spdlog.
  */
-template <floating_point T>
+template <interval_real T>
 struct NewtonConfig {
 	T tolerance = T{1e-10};
 	T min_contraction = T{0.9};
@@ -159,7 +161,7 @@ struct NewtonConfig {
  * @tparam Function   Interval function type for \f$f(x)\f$.
  * @tparam Derivative Interval function type for \f$f'(x)\f$.
  */
-template <floating_point T,
+template <interval_real T,
           interval_function<T> Function,
           interval_function<T> Derivative>
 class IntervalNewtonSolver {
@@ -167,6 +169,21 @@ class IntervalNewtonSolver {
 	Function f_;
 	Derivative df_;
 	NewtonConfig<T> config_;
+
+	[[nodiscard]] static constexpr auto is_exact_zero_image(
+			interval_t<T> const& value) -> bool {
+		return !value.is_empty() && value.lower_unchecked() == T{} &&
+		       value.upper_unchecked() == T{};
+	}
+
+	[[nodiscard]] auto has_exact_zero_image(interval_t<T> const& value) const
+			-> std::expected<bool, CriticalPointError> {
+		auto image = f_(value);
+		if (image.is_empty()) {
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		}
+		return is_exact_zero_image(image);
+	}
 
 	// Work queue item
 	struct WorkItem {
@@ -179,7 +196,7 @@ class IntervalNewtonSolver {
 			return width() > other.width();  // Note: reversed for min-heap behavior
 		}
 
-		auto width() const -> T { return bn::width(interval); }
+		auto width() const -> T { return qi::width(interval); }
 	};
 
 	std::priority_queue<WorkItem> work_queue_;
@@ -203,18 +220,50 @@ class IntervalNewtonSolver {
 	 */
 	auto newton_operator(interval_t<T> const& X, T midpoint)
 			-> std::expected<NewtonStep<T>, CriticalPointError> {
+		auto rounding = qi::scoped_rounding::create();
+		if (!rounding) {
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		}
+
+		if (X.is_empty()) {
+			return NewtonStep<T>{.refined_interval = interval_t<T>::empty(),
+			                     .result = NewtonResult::EmptyIntersection,
+			                     .contraction_ratio = T{0}};
+		}
+
 		// Evaluate function at midpoint
 		interval_t<T> f_val = f_(midpoint);
-		T f_mid = bn::median(f_val);
+		if (f_val.is_empty()) {
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		}
+		T f_mid = qi::midpoint(f_val);
 
 		// Evaluate derivative over interval
 		interval_t<T> df_X = df_(X);
+		if (df_X.is_empty()) {
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		}
 
 		// Check if zero is in derivative interval (singular case)
-		if (bn::zero_in(df_X)) {
+		if (qi::zero_in(df_X)) {
 			// Check if we're already at a root
 			auto f_X = f_(X);
-			if (bn::zero_in(f_X) && bn::width(X) < config_.tolerance * 10) {
+			if (f_X.is_empty()) {
+				return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+			}
+			if (is_exact_zero_image(f_X)) {
+				// Every point in X is a root; this non-isolated root interval is
+				// already as informative as further subdivision can make it.
+				return NewtonStep<T>{.refined_interval = X,
+				                     .result = NewtonResult::Converged,
+				                     .contraction_ratio = T{1}};
+			}
+			if (!qi::zero_in(f_X)) {
+				return NewtonStep<T>{.refined_interval = interval_t<T>::empty(),
+				                     .result = NewtonResult::EmptyIntersection,
+				                     .contraction_ratio = T{0}};
+			}
+			if (qi::width(X) < config_.tolerance * 10) {
 				// We're close to a root, return converged
 				return NewtonStep<T>{.refined_interval = X,
 				                     .result = NewtonResult::Converged,
@@ -228,30 +277,17 @@ class IntervalNewtonSolver {
 		auto newton_step = midpoint - (f_mid / df_X);
 
 		// Intersect with original interval
-		interval_t<T> intersection;
-		try {
-			intersection = bn::intersect(newton_step, X);
+		auto const intersection = qi::intersection(newton_step, X);
 
-		} catch (std::runtime_error& e) {
-			if (config_.verbose_output) {
-				spdlog::error("Newton solvers exception: {}", e.what());
-			}
-			return NewtonStep<T>{.refined_interval = interval_t<T>{},
-			                     .result = NewtonResult::EmptyIntersection,
-			                     .contraction_ratio = T{0}};
-		}
-
-		// Check for empty intersection (boost::numeric::intersect might return
-		// empty without throwing)
-		if (bn::empty(intersection)) {
-			return NewtonStep<T>{.refined_interval = {},
+		if (intersection.is_empty()) {
+			return NewtonStep<T>{.refined_interval = interval_t<T>::empty(),
 			                     .result = NewtonResult::EmptyIntersection,
 			                     .contraction_ratio = T{0}};
 		}
 
 		// Compute contraction ratio
-		T old_width = bn::width(X);
-		T new_width = bn::width(intersection);
+		T old_width = qi::width(X);
+		T new_width = qi::width(intersection);
 		T contraction_ratio = new_width / old_width;
 
 		// Determine result type
@@ -275,15 +311,24 @@ class IntervalNewtonSolver {
 	 * Uses inclusion tests on \f$f(X)\f$ and additional median checks once
 	 * \f$X\f$ is sufficiently small to mitigate rounding effects.
 	 */
-	auto verify_solution(interval_t<T> const& X) const -> bool {
+	auto verify_solution(interval_t<T> const& X) const
+			-> std::expected<bool, CriticalPointError> {
+		if (X.is_empty()) {
+			return false;
+		}
+
 		auto f_X = f_(X);
-		if (bn::width(X) < config_.tolerance * 10) {
+		if (f_X.is_empty()) {
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		}
+
+		if (qi::width(X) < config_.tolerance * 10) {
 			// For very small intervals, check both that the function's image contains
 			// zero and that its median is close to zero.
-			return bn::zero_in(f_X) ||
-			       (std::abs(bn::median(f_X)) < config_.tolerance * 100);
+			return qi::zero_in(f_X) ||
+			       (std::abs(qi::midpoint(f_X)) < config_.tolerance * 100);
 		}
-		return bn::zero_in(f_X);
+		return qi::zero_in(f_X);
 	}
 
 	/**
@@ -292,18 +337,25 @@ class IntervalNewtonSolver {
 	 * When `verify_uniqueness` is enabled, ensures the derivative interval
 	 * excludes zero on sufficiently small \f$X\f$, implying at most one root.
 	 */
-	auto verify_uniqueness(interval_t<T> const& X) const -> bool {
+	auto verify_uniqueness(interval_t<T> const& X) const
+			-> std::expected<bool, CriticalPointError> {
 		if (!config_.verify_uniqueness) {
 			return true;
 		}
+		if (X.is_empty()) {
+			return false;
+		}
 
 		auto df_X = df_(X);
-
-		if (bn::width(X) < config_.tolerance * 10) {
-			return !bn::zero_in(df_X) ||
-			       (std::abs(bn::median(df_X)) > config_.tolerance * 100);
+		if (df_X.is_empty()) {
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
 		}
-		return !bn::zero_in(df_X);  // Derivative doesn't contain zero
+
+		if (qi::width(X) < config_.tolerance * 10) {
+			return !qi::zero_in(df_X) ||
+			       (std::abs(qi::midpoint(df_X)) > config_.tolerance * 100);
+		}
+		return !qi::zero_in(df_X);  // Derivative doesn't contain zero
 	}
 
 	/**
@@ -315,7 +367,19 @@ class IntervalNewtonSolver {
 	 * Returns merged, disjoint solution intervals.
 	 */
 	auto solve(interval_t<T> const& initial_interval)
-			-> std::vector<Solution<T>> {
+			-> SolutionResult<T> {
+		auto rounding = qi::scoped_rounding::create();
+		if (!rounding) {
+			if (config_.verbose_output) {
+				spdlog::error("Interval Newton failed to enable directed rounding");
+			}
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		}
+
+		if (initial_interval.is_empty()) {
+			return {};
+		}
+
 		// Initialize work queue
 		work_queue_ = std::priority_queue<WorkItem>{};
 		work_queue_.emplace(initial_interval, 0, 0);
@@ -330,44 +394,62 @@ class IntervalNewtonSolver {
 					spdlog::debug(
 							"Interval [{:.5f}, {:.5f}] discarded: max iterations or depth "
 							"reached ({} iterations, {} depth)",
-							bn::lower(current_interval), bn::upper(current_interval),
+							qi::lower(current_interval), qi::upper(current_interval),
 							iterations, depth);
 				}
 				continue;
 			}
 			// Skip intervals that are already converged
-			if (bn::width(current_interval) < config_.tolerance) {
-				if (verify_solution(current_interval)) {
+			if (qi::width(current_interval) < config_.tolerance) {
+				auto solution_valid = verify_solution(current_interval);
+				if (!solution_valid) {
+					return std::unexpected(solution_valid.error());
+				}
+				if (*solution_valid) {
 					results.emplace_back(Solution<T>{.interval = current_interval,
-					                                 .width = bn::width(current_interval),
+					                                 .width = qi::width(current_interval),
 					                                 .iterations = iterations});
 				}
 				continue;
 			}
-			T midpoint = bn::median(current_interval);
+			T midpoint = qi::midpoint(current_interval);
 			// Apply Newton operator
 			auto newton_result = newton_operator(current_interval, midpoint);
 			if (!newton_result) {
+				if (newton_result.error() != CriticalPointError::DerivativeUndefined) {
+					if (config_.verbose_output) {
+						spdlog::debug("Interval [{:.5f}, {:.5f}] discarded: {}",
+						              qi::lower(current_interval),
+						              qi::upper(current_interval),
+						              newton_result.error());
+					}
+					return std::unexpected(newton_result.error());
+				}
+
 				if (config_.verbose_output) {
 					spdlog::debug(
 							"Derivative contains zero in interval [{:.5f}, {:.5f}]. "
 							"Bisecting.",
-							bn::lower(current_interval), bn::upper(current_interval));
+							qi::lower(current_interval), qi::upper(current_interval));
 				}
 				// Before bisecting, check if we might already have a root
-				if (bn::width(current_interval) < config_.tolerance * 100) {
+				if (qi::width(current_interval) < config_.tolerance * 100) {
 					// Small interval - check if it contains a root
-					if (verify_solution(current_interval)) {
+					auto solution_valid = verify_solution(current_interval);
+					if (!solution_valid) {
+						return std::unexpected(solution_valid.error());
+					}
+					if (*solution_valid) {
 						results.emplace_back(
 								Solution<T>{.interval = current_interval,
-						                .width = bn::width(current_interval),
-						                .iterations = iterations + 1});
+								            .width = qi::width(current_interval),
+								            .iterations = iterations + 1});
 						continue;
 					}
 				}
 
 				// Handle derivative containing zero - bisect
-				auto [left, right] = bn::bisect(current_interval);
+				auto [left, right] = qi::bisect(current_interval);
 				work_queue_.emplace(left, depth + 1, iterations);
 				work_queue_.emplace(right, depth + 1, iterations);
 				continue;
@@ -377,9 +459,25 @@ class IntervalNewtonSolver {
 
 			switch (result) {
 				case NewtonResult::Converged: {
-					if (verify_solution(refined) && verify_uniqueness(refined)) {
+					auto non_isolated_root = has_exact_zero_image(refined);
+					if (!non_isolated_root) {
+						return std::unexpected(non_isolated_root.error());
+					}
+					auto accept_solution = *non_isolated_root;
+					if (!accept_solution) {
+						auto solution_valid = verify_solution(refined);
+						if (!solution_valid) {
+							return std::unexpected(solution_valid.error());
+						}
+						auto solution_unique = verify_uniqueness(refined);
+						if (!solution_unique) {
+							return std::unexpected(solution_unique.error());
+						}
+						accept_solution = *solution_valid && *solution_unique;
+					}
+					if (accept_solution) {
 						results.emplace_back(Solution<T>{.interval = refined,
-						                                 .width = bn::width(refined),
+						                                 .width = qi::width(refined),
 						                                 .iterations = iterations + 1});
 					}
 					break;
@@ -392,7 +490,7 @@ class IntervalNewtonSolver {
 
 				case NewtonResult::NoProgress: {
 					// Bisect and continue
-					auto [left, right] = bn::bisect(current_interval);
+					auto [left, right] = qi::bisect(current_interval);
 					work_queue_.emplace(left, depth + 1, iterations);
 					work_queue_.emplace(right, depth + 1, iterations);
 					break;
@@ -414,11 +512,14 @@ class IntervalNewtonSolver {
 	 * @brief Convenience API: solve and merge, returning all isolated roots.
 	 */
 	auto find_all_roots(interval_t<T> const& search_domain)
-			-> std::vector<Solution<T>> {
+			-> SolutionResult<T> {
 		auto solutions = solve(search_domain);
+		if (!solutions) {
+			return std::unexpected(solutions.error());
+		}
 
 		// Remove duplicates and merge overlapping intervals
-		return merge_overlapping_solutions(std::move(solutions));
+		return merge_overlapping_solutions(std::move(*solutions));
 	}
 
  private:
@@ -436,7 +537,7 @@ class IntervalNewtonSolver {
 
 		// Sort by interval lower bound
 		std::ranges::sort(solutions, [](auto const& a, auto const& b) {
-			return bn::lower(a.interval) < bn::lower(b.interval);
+			return qi::lower(a.interval) < qi::lower(b.interval);
 		});
 
 		std::vector<Solution<T>> merged;
@@ -447,8 +548,8 @@ class IntervalNewtonSolver {
 
 			if (should_merge_solutions(last, current)) {
 				// Merge intervals
-				last.interval = bn::hull(last.interval, current.interval);
-				last.width = bn::width(last.interval);
+				last.interval = qi::hull(last.interval, current.interval);
+				last.width = qi::width(last.interval);
 				last.iterations = std::max(last.iterations, current.iterations);
 			} else {
 				merged.push_back(current);
@@ -469,8 +570,8 @@ class IntervalNewtonSolver {
 
 	[[nodiscard]] auto should_merge_solutions(Solution<T> const& a,
 	                                          Solution<T> const& b) const -> bool {
-		T const gap = bn::lower(b.interval) - bn::upper(a.interval);
-		return bn::overlap(a.interval, b.interval) ||
+		T const gap = qi::lower(b.interval) - qi::upper(a.interval);
+		return qi::overlap(a.interval, b.interval) ||
 		       std::abs(gap) < config_.tolerance * 100;
 	}
 
@@ -479,7 +580,7 @@ class IntervalNewtonSolver {
 			std::vector<Solution<T>> const& solutions) const -> bool {
 		return std::ranges::any_of(solutions, [&](Solution<T> const& existing) {
 			T const center_diff =
-					std::abs(bn::median(candidate.interval) - bn::median(existing.interval));
+					std::abs(qi::midpoint(candidate.interval) - qi::midpoint(existing.interval));
 			return center_diff < config_.tolerance * 10;
 		});
 	}
@@ -490,7 +591,7 @@ class IntervalNewtonSolver {
  * @brief Construct an IntervalNewtonSolver from interval-valued \f$f\f$ and
  * \f$f'\f$.
  */
-template <floating_point T, interval_function<T> F, interval_function<T> DF>
+template <interval_real T, interval_function<T> F, interval_function<T> DF>
 auto make_interval_newton_solver(F&& f, DF&& df, NewtonConfig<T> config = {}) {
 	return IntervalNewtonSolver<T, std::decay_t<F>, std::decay_t<DF>>{
 			std::forward<F>(f), std::forward<DF>(df), config};
@@ -499,7 +600,7 @@ auto make_interval_newton_solver(F&& f, DF&& df, NewtonConfig<T> config = {}) {
 /**
  * @brief Critical point representation with interval location and type.
  */
-template <floating_point T>
+template <interval_real T>
 struct CriticalPoint {
 	interval_t<T> location;
 	CriticalPointType type;
@@ -510,7 +611,7 @@ struct CriticalPoint {
 /**
  * @brief Result type for critical point queries.
  */
-template <floating_point T>
+template <interval_real T>
 using CriticalPointResult =
 		std::expected<std::vector<CriticalPoint<T>>, CriticalPointError>;
 
@@ -523,7 +624,7 @@ using CriticalPointResult =
  * - \f$f''(X) < 0z\f$ → LocalMaximum
  * - \f$0 \in f''(X)\f$ → InflectionPoint (inconclusive)
  */
-template <floating_point T,
+template <interval_real T,
           interval_function<T> FirstDerivative,
           interval_function<T> SecondDerivative>
 class CriticalPointFinder {
@@ -533,25 +634,28 @@ class CriticalPointFinder {
 	NewtonConfig<T> config_;
 
 	[[nodiscard]] auto classify_critical_point(Solution<T> const& sol) const
-			-> CriticalPoint<T> {
+			-> std::expected<CriticalPoint<T>, CriticalPointError> {
 		auto f_xx = f_double_prime_(sol.interval);
+		if (f_xx.is_empty()) {
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		}
 
 		// Second derivative test using interval arithmetic
-		if (bn::lower(f_xx) > 0) {
-			return {sol.interval, CriticalPointType::LocalMinimum};
+		if (qi::lower(f_xx) > 0) {
+			return CriticalPoint<T>{sol.interval, CriticalPointType::LocalMinimum};
 		}
-		if (bn::upper(f_xx) < 0) {
-			return {sol.interval, CriticalPointType::LocalMaximum};
+		if (qi::upper(f_xx) < 0) {
+			return CriticalPoint<T>{sol.interval, CriticalPointType::LocalMaximum};
 		}
-		if (bn::zero_in(f_xx)) {
+		if (qi::zero_in(f_xx)) {
 			// The second derivative contains zero, so the test is inconclusive.
 			// This could be an inflection point, but we can't be certain without
 			// checking higher-order derivatives.
-			return {sol.interval, CriticalPointType::InflectionPoint};
+			return CriticalPoint<T>{sol.interval, CriticalPointType::InflectionPoint};
 		}
 
 		// This case should ideally not be reached if the logic is sound.
-		return {sol.interval, CriticalPointType::Undetermined};
+		return CriticalPoint<T>{sol.interval, CriticalPointType::Undetermined};
 	}
 
  public:
@@ -569,21 +673,37 @@ class CriticalPointFinder {
 	 */
 	auto find_critical_points(interval_t<T> const& search_domain)
 			-> CriticalPointResult<T> const {
+		auto rounding = qi::scoped_rounding::create();
+		if (!rounding) {
+			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		}
+
+		if (search_domain.is_empty()) {
+			return std::unexpected(CriticalPointError::EmptyInterval);
+		}
+
 		// Use interval Newton method to find roots of f'(x) = 0
 		auto root_finder =
 				make_interval_newton_solver(f_prime_, f_double_prime_, config_);
-		auto roots = root_finder.find_all_roots(search_domain);
+		auto roots_result = root_finder.find_all_roots(search_domain);
+		if (!roots_result) {
+			return std::unexpected(roots_result.error());
+		}
+		auto const& roots = *roots_result;
 
 		if (roots.empty()) {
 			return std::unexpected(CriticalPointError::NoRootsFound);
 		}
 
-		// Classify each critical point
-		auto crit_pts = roots |
-		                ranges::views::transform([this](Solution<T> const& sol) {
-											return classify_critical_point(sol);
-										}) |
-		                ranges::to<std::vector>();
+		std::vector<CriticalPoint<T>> crit_pts;
+		crit_pts.reserve(roots.size());
+		for (auto const& sol : roots) {
+			auto classified = classify_critical_point(sol);
+			if (!classified) {
+				return std::unexpected(classified.error());
+			}
+			crit_pts.push_back(*classified);
+		}
 
 		if (crit_pts.empty()) {
 			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
@@ -593,7 +713,7 @@ class CriticalPointFinder {
 	}
 };
 
-template <floating_point T, interval_function<T> DF, interval_function<T> D2F>
+template <interval_real T, interval_function<T> DF, interval_function<T> D2F>
 auto make_critical_point_finder(DF&& df,
                                 D2F&& d2f,
                                 NewtonConfig<T> config = {}) {
@@ -608,7 +728,7 @@ auto make_critical_point_finder(DF&& df,
  * interval dual numbers, then builds a CriticalPointFinder with the provided
  * configuration.
  */
-template <floating_point T, typename F>
+template <interval_real T, typename F>
 auto make_critical_point_finder(F&& fun, NewtonConfig<T> config = {}) {
 	auto stored_fun = std::forward<F>(fun);
 	auto [df, d2f] = make_interval_derivatives(stored_fun);

@@ -13,6 +13,8 @@
 
 namespace {
 
+struct fake_mppp_real {};
+
 template <typename T>
 consteval auto endpoint_table_count() -> std::size_t
 {
@@ -28,6 +30,18 @@ consteval auto endpoint_table_count() -> std::size_t
 }
 
 } // namespace
+
+template <>
+struct quest_qsvt::intervals::custom_scalar_traits<fake_mppp_real> {
+	using scalar_type = fake_mppp_real;
+	using base_scalar_type = double;
+	using endpoint_type = double;
+
+	static constexpr bool is_supported = true;
+	static constexpr bool is_production_endpoint = false;
+	static constexpr bool supports_directed_rounding = false;
+	static constexpr auto category = quest_qsvt::intervals::scalar_category::multiprecision;
+};
 
 TEST_CASE("endpoint traits expose directed-rounding support for builtin floating endpoints",
 		  "[intervals]")
@@ -102,4 +116,41 @@ TEST_CASE("endpoint categories distinguish production, integral, future multipre
 	STATIC_REQUIRE_FALSE(quest_qsvt::intervals::production_interval_endpoint<int>);
 	STATIC_REQUIRE_FALSE(quest_qsvt::intervals::production_interval_endpoint<cpp_dec_float_50>);
 	STATIC_REQUIRE_FALSE(quest_qsvt::intervals::production_interval_endpoint<void*>);
+
+	STATIC_REQUIRE(quest_qsvt::intervals::detail::production_scalar_operand<double>);
+	STATIC_REQUIRE(quest_qsvt::intervals::detail::production_scalar_operand<int>);
+	STATIC_REQUIRE_FALSE(
+		quest_qsvt::intervals::detail::production_scalar_operand<cpp_dec_float_50>);
+}
+
+TEST_CASE("scalar traits unwrap intervals and recognize extension scalar hooks",
+		  "[intervals]")
+{
+	using boost::multiprecision::cpp_dec_float_50;
+	using quest_qsvt::intervals::base_scalar_t;
+	using quest_qsvt::intervals::endpoint_scalar_t;
+	using quest_qsvt::intervals::interval;
+	using quest_qsvt::intervals::is_interval_v;
+	using quest_qsvt::intervals::is_supported_scalar_v;
+	using quest_qsvt::intervals::scalar_category;
+	using quest_qsvt::intervals::scalar_traits;
+
+	STATIC_REQUIRE(is_supported_scalar_v<double>);
+	STATIC_REQUIRE(is_supported_scalar_v<cpp_dec_float_50>);
+	STATIC_REQUIRE_FALSE(is_supported_scalar_v<void*>);
+
+	STATIC_REQUIRE(std::same_as<base_scalar_t<double>, double>);
+	STATIC_REQUIRE(std::same_as<endpoint_scalar_t<double>, double>);
+	STATIC_REQUIRE(std::same_as<base_scalar_t<interval<double>>, double>);
+	STATIC_REQUIRE(std::same_as<endpoint_scalar_t<interval<double>>, double>);
+
+	STATIC_REQUIRE(is_interval_v<interval<double>>);
+	STATIC_REQUIRE_FALSE(is_interval_v<double>);
+	STATIC_REQUIRE(scalar_traits<interval<double>>::is_interval);
+	STATIC_REQUIRE(scalar_traits<interval<double>>::category == scalar_category::interval);
+
+	STATIC_REQUIRE(is_supported_scalar_v<fake_mppp_real>);
+	STATIC_REQUIRE(std::same_as<base_scalar_t<fake_mppp_real>, double>);
+	STATIC_REQUIRE(scalar_traits<fake_mppp_real>::category == scalar_category::multiprecision);
+	STATIC_REQUIRE_FALSE(scalar_traits<fake_mppp_real>::is_production_endpoint);
 }

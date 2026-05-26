@@ -7,62 +7,44 @@
 #include <type_traits>
 
 #include <autodiff/forward/dual.hpp>
-#include <boost/multiprecision/cpp_bin_float.hpp>
-#include <boost/numeric/interval.hpp>
-#include <boost/numeric/interval/io.hpp>
-#include <boost/numeric/interval/transc.hpp>
+#include <intervals.hpp>
 
 #include "function_info.hpp"
 
 namespace qsp_tools::critical_point {
-namespace bn = boost::numeric;
+namespace qi = quest_qsvt::intervals;
 
 /**
  * @file interval_derivative.hpp
  * @brief Interval arithmetic types and autodiff-based interval derivatives.
  *
- * This header provides interval types backed by Boost.Interval, along with
+ * This header provides interval types backed by quest_qsvt::intervals, along with
  * convenience aliases for autodiff dual numbers whose base domain is an
  * interval. It also exposes `make_interval_derivatives`, a factory that
  * returns first- and second-derivative callables computing interval-valued
  * derivatives using automatic differentiation over interval dual numbers.
  *
  * Design notes:
- * - The interval policy uses saving/restoring of rounding state and strict
- *   checking to ensure inclusion (conservative) arithmetic.
  * - The autodiff integration relies on ArithmeticTraits specializations to
  *   treat intervals as arithmetic for the autodiff library.
  */
 
 /**
- * @brief Default Boost.Interval policy used across critical-point routines.
- *
- * Uses rounded transcendental functions and strict runtime checking.
+ * @brief Primary interval type alias for critical-point routines.
  */
 template <typename T>
-using default_policy = bn::interval_lib::policies<
-#if defined(__x86_64__)
-		bn::interval_lib::save_state<bn::interval_lib::rounded_transc_exact<T>>,
-#elif defined(__ARM_ARCH_ISA_A64)
-		bn::interval_lib::save_state<bn::interval_lib::rounded_transc_std<T>>,
-#else
-		bn::interval_lib::save_state<bn::interval_lib::rounded_transc_std<T>>,
-#endif
-		bn::interval_lib::checking_strict<T>>;
+concept interval_real = qi::production_interval_endpoint<std::remove_cvref_t<T>>;
 
-/**
- * @brief Primary interval type alias with the default policy.
- */
-template <typename T, typename Policy = default_policy<T>>
-using interval_t = bn::interval<T, Policy>;
+template <typename T>
+using interval_t = qi::interval<T>;
 }  // namespace qsp_tools::critical_point
 
 /**
- * @brief Enable autodiff arithmetic for Boost interval types.
+ * @brief Enable autodiff arithmetic for quest_qsvt interval types.
  */
-template <typename T, typename Policy>
+template <typename T>
 struct autodiff::detail::ArithmeticTraits<
-		qsp_tools::critical_point::interval_t<T, Policy>> {
+		qsp_tools::critical_point::interval_t<T>> {
 	static constexpr bool isArithmetic = true;
 };
 
@@ -71,15 +53,44 @@ namespace qsp_tools::critical_point {
 /**
  * @brief First-order autodiff dual with interval base and epsilon parts.
  */
-template <floating_point T, typename Policy = default_policy<T>>
+template <qi::production_interval_endpoint T>
 using interval_dual =
-		autodiff::Dual<interval_t<T, Policy>, interval_t<T, Policy>>;
+		autodiff::Dual<interval_t<T>, interval_t<T>>;
 
 /**
  * @brief Second-order autodiff dual with interval base (for f'').
  */
-template <floating_point T, typename Policy = default_policy<T>>
-using interval_dual_2nd = autodiff::HigherOrderDual<2, interval_t<T, Policy>>;
+template <qi::production_interval_endpoint T>
+using interval_dual_2nd = autodiff::HigherOrderDual<2, interval_t<T>>;
+
+namespace detail {
+
+template <typename T>
+using derivative_scalar_t = scalar_value_t<std::remove_cvref_t<T>>;
+
+template <typename T>
+concept interval_derivative_argument =
+		qi::production_interval_endpoint<derivative_scalar_t<T>> &&
+		qi::scalar_traits<T>::is_production_endpoint &&
+		(qi::is_interval_v<T> || std::convertible_to<T, derivative_scalar_t<T>>);
+
+template <typename T>
+[[nodiscard]] auto make_rounding_failure() -> interval_t<derivative_scalar_t<T>> {
+	return interval_t<derivative_scalar_t<T>>::empty();
+}
+
+template <typename T>
+[[nodiscard]] auto make_derivative_seed(T const& value)
+		-> interval_t<derivative_scalar_t<T>> {
+	using scalar_t = derivative_scalar_t<T>;
+	if constexpr (qi::is_interval_v<T>) {
+		return value;
+	} else {
+		return qi::detail::scalar_interval<scalar_t>(value);
+	}
+}
+
+}  // namespace detail
 
 /**
  * @brief Build interval-valued first and second derivative callables for a
@@ -105,34 +116,32 @@ auto make_interval_derivatives(Func&& fun) {
 	auto stored_fun = std::forward<Func>(fun);
 	// first derivative
 	auto df = [stored_fun]<typename T>(T x) {
-		using arg_t = std::decay_t<T>;
-		if constexpr (std::is_floating_point_v<arg_t>) {
-			using scalar_t = arg_t;
-			interval_dual<scalar_t> xd{x};
-			return autodiff::derivative(stored_fun, autodiff::wrt(xd),
-			                            autodiff::at(xd));
-		} else {
-			using scalar_t = typename arg_t::base_type;
-			interval_dual<scalar_t> xd{x};
-			return autodiff::derivative(stored_fun, autodiff::wrt(xd),
-			                            autodiff::at(xd));
+		static_assert(detail::interval_derivative_argument<T>,
+		              "interval derivatives require a production interval endpoint "
+		              "or quest_qsvt::intervals::interval over one");
+		using scalar_t = detail::derivative_scalar_t<T>;
+		auto rounding = qi::scoped_rounding::create();
+		if (!rounding) {
+			return detail::make_rounding_failure<T>();
 		}
+		interval_dual<scalar_t> xd{detail::make_derivative_seed(x)};
+		return autodiff::derivative(stored_fun, autodiff::wrt(xd),
+		                            autodiff::at(xd));
 	};
 
 	// second derivative
 	auto d2f = [stored_fun]<typename T>(T x) {
-		using arg_t = std::decay_t<T>;
-		if constexpr (std::is_floating_point_v<arg_t>) {
-			using scalar_t = arg_t;
-			interval_dual_2nd<scalar_t> xd{x};
-			return autodiff::derivative<2>(stored_fun, autodiff::wrt(xd),
-			                               autodiff::at(xd));
-		} else {
-			using scalar_t = typename arg_t::base_type;
-			interval_dual_2nd<scalar_t> xd{x};
-			return autodiff::derivative<2>(stored_fun, autodiff::wrt(xd),
-			                               autodiff::at(xd));
+		static_assert(detail::interval_derivative_argument<T>,
+		              "interval derivatives require a production interval endpoint "
+		              "or quest_qsvt::intervals::interval over one");
+		using scalar_t = detail::derivative_scalar_t<T>;
+		auto rounding = qi::scoped_rounding::create();
+		if (!rounding) {
+			return detail::make_rounding_failure<T>();
 		}
+		interval_dual_2nd<scalar_t> xd{detail::make_derivative_seed(x)};
+		return autodiff::derivative<2>(stored_fun, autodiff::wrt(xd),
+		                               autodiff::at(xd));
 	};
 
 	return std::make_tuple(df, d2f);

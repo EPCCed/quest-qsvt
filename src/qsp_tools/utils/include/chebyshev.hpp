@@ -176,7 +176,7 @@ auto evaluate_chebyshev(Vector const& c, Expr const& t_expr) {
 		b_kplus2 = b_kplus1;
 		b_kplus1 = b_k;
 	}
-	return b_kplus1 - (t * b_kplus2);
+	return D{b_kplus1 - (t * b_kplus2)};
 }
 
 /**
