@@ -1,4 +1,5 @@
-#include <intervals.hpp>
+#include <intervals/rounding.hpp>
+#include <intervals/version.hpp>
 
 #include <cfenv>
 #include <string_view>

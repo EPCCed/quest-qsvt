@@ -260,6 +260,9 @@ macro(quest_qsvt_find_dependencies)
     # Numeric Dependencies
     find_package(Eigen3 CONFIG REQUIRED)
     find_package(Boost CONFIG REQUIRED COMPONENTS headers)
+    find_package(boost_mp11 CONFIG REQUIRED)
+    find_package(boost_hana CONFIG REQUIRED)
+    find_package(boost_multiprecision CONFIG REQUIRED)
 
     # Quest
     find_package(QuEST CONFIG QUIET)

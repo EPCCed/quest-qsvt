@@ -3,7 +3,7 @@ add_library(intervals)
 add_library(quest_qsvt::intervals ALIAS intervals)
 target_link_libraries(
 	intervals
-	PUBLIC fmt::fmt-header-only
+	PUBLIC fmt::fmt-header-only Boost::mp11 Boost::hana Boost::multiprecision
 	PRIVATE quest_qsvt_options quest_qsvt_warnings
 )
 target_compile_features(intervals PUBLIC cxx_std_23)
@@ -28,5 +28,24 @@ target_sources(
 				 include
 				 FILES
 				 include/intervals.hpp
+				 include/intervals/arithmetic.hpp
+				 include/intervals/constraints.hpp
+				 include/intervals/core.hpp
+				 include/intervals/decorated.hpp
+				 include/intervals/decorated_arithmetic.hpp
+				 include/intervals/decorated_math.hpp
+				 include/intervals/decorations.hpp
+				 include/intervals/detail/rounded_arithmetic.hpp
+				 include/intervals/detail/scalar.hpp
+				 include/intervals/format.hpp
+				 include/intervals/math.hpp
+				 include/intervals/parse.hpp
+				 include/intervals/rounding.hpp
+				 include/intervals/set.hpp
+				 include/intervals/set_ops.hpp
+				 include/intervals/logic.hpp
+				 include/intervals/sign.hpp
+				 include/intervals/traits.hpp
+				 include/intervals/version.hpp
 	PRIVATE src/intervals.cpp
 )
