@@ -125,6 +125,8 @@ using SolutionResult = std::expected<std::vector<Solution<T>>, CriticalPointErro
 namespace details {
 constexpr std::size_t MAX_ITERARIONS = 1000;
 constexpr std::size_t MAX_DIVISIONS = 50;
+constexpr std::size_t MAX_WORK_ITEMS = 8192;
+constexpr std::size_t MAX_QUEUE_SIZE = 8192;
 }  // namespace details
 
 /**
@@ -135,6 +137,8 @@ constexpr std::size_t MAX_DIVISIONS = 50;
  *   as progress; otherwise the interval is bisected.
  * - max_iterations: Upper bound on total Newton iterations per branch.
  * - max_bisections: Upper bound on bisection depth.
+ * - max_work_items: Upper bound on total queued intervals processed.
+ * - max_queue_size: Upper bound on pending intervals in the work queue.
  * - verify_uniqueness: If true, require df(x) to exclude zero on the final
  *   interval, ensuring uniqueness of the root.
  * - verbose_output: If true, emits debug logging via spdlog.
@@ -145,6 +149,8 @@ struct NewtonConfig {
 	T min_contraction = T{0.9};
 	std::size_t max_iterations = details::MAX_ITERARIONS;
 	std::size_t max_bisections = details::MAX_DIVISIONS;
+	std::size_t max_work_items = details::MAX_WORK_ITEMS;
+	std::size_t max_queue_size = details::MAX_QUEUE_SIZE;
 	bool verify_uniqueness = true;
 	bool verbose_output = false;
 };
@@ -366,8 +372,7 @@ class IntervalNewtonSolver {
 	 * applies Newton refinement, and bisects on insufficient progress.
 	 * Returns merged, disjoint solution intervals.
 	 */
-	auto solve(interval_t<T> const& initial_interval)
-			-> SolutionResult<T> {
+	auto solve(interval_t<T> const& initial_interval) -> SolutionResult<T> {
 		auto rounding = qi::scoped_rounding::create();
 		if (!rounding) {
 			if (config_.verbose_output) {
@@ -379,12 +384,29 @@ class IntervalNewtonSolver {
 		if (initial_interval.is_empty()) {
 			return {};
 		}
+		if (config_.max_work_items == 0 || config_.max_queue_size == 0) {
+			return std::unexpected(CriticalPointError::MaxIterationsExceeded);
+		}
 
 		// Initialize work queue
 		work_queue_ = std::priority_queue<WorkItem>{};
 		work_queue_.emplace(initial_interval, 0, 0);
 		std::vector<Solution<T>> results;
+		std::size_t work_items_processed = 0;
+		auto queue_has_room = [this](std::size_t count) -> bool {
+			return work_queue_.size() <= config_.max_queue_size &&
+			       count <= config_.max_queue_size - work_queue_.size();
+		};
 		while (!work_queue_.empty()) {
+			if (work_items_processed >= config_.max_work_items) {
+				if (config_.verbose_output) {
+					spdlog::debug(
+							"Interval Newton stopped: processed {} work items, budget {}",
+							work_items_processed, config_.max_work_items);
+				}
+				return std::unexpected(CriticalPointError::MaxIterationsExceeded);
+			}
+			++work_items_processed;
 			auto [current_interval, depth, iterations] = work_queue_.top();
 			work_queue_.pop();
 			// Early termination checks
@@ -420,8 +442,7 @@ class IntervalNewtonSolver {
 					if (config_.verbose_output) {
 						spdlog::debug("Interval [{:.5f}, {:.5f}] discarded: {}",
 						              qi::lower(current_interval),
-						              qi::upper(current_interval),
-						              newton_result.error());
+						              qi::upper(current_interval), newton_result.error());
 					}
 					return std::unexpected(newton_result.error());
 				}
@@ -440,16 +461,18 @@ class IntervalNewtonSolver {
 						return std::unexpected(solution_valid.error());
 					}
 					if (*solution_valid) {
-						results.emplace_back(
-								Solution<T>{.interval = current_interval,
-								            .width = qi::width(current_interval),
-								            .iterations = iterations + 1});
+						results.emplace_back(Solution<T>{.interval = current_interval,
+						                                 .width = qi::width(current_interval),
+						                                 .iterations = iterations + 1});
 						continue;
 					}
 				}
 
 				// Handle derivative containing zero - bisect
 				auto [left, right] = qi::bisect(current_interval);
+				if (!queue_has_room(2)) {
+					return std::unexpected(CriticalPointError::MaxIterationsExceeded);
+				}
 				work_queue_.emplace(left, depth + 1, iterations);
 				work_queue_.emplace(right, depth + 1, iterations);
 				continue;
@@ -484,6 +507,9 @@ class IntervalNewtonSolver {
 				}
 
 				case NewtonResult::Progress: {
+					if (!queue_has_room(1)) {
+						return std::unexpected(CriticalPointError::MaxIterationsExceeded);
+					}
 					work_queue_.emplace(refined, depth, iterations + 1);
 					break;
 				}
@@ -491,6 +517,9 @@ class IntervalNewtonSolver {
 				case NewtonResult::NoProgress: {
 					// Bisect and continue
 					auto [left, right] = qi::bisect(current_interval);
+					if (!queue_has_room(2)) {
+						return std::unexpected(CriticalPointError::MaxIterationsExceeded);
+					}
 					work_queue_.emplace(left, depth + 1, iterations);
 					work_queue_.emplace(right, depth + 1, iterations);
 					break;

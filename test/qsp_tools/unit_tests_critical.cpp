@@ -194,6 +194,23 @@ TEST_CASE("IntervalNewtonSolver - Basic Construction",
 		auto solver = make_interval_newton_solver<T>(f, df, config);
 		REQUIRE(true);  // Constructor succeeded with custom config
 	}
+
+	SECTION("Global work budget aborts non-converging searches") {
+		auto f = []<typename Scalar>(Scalar x) -> Scalar { return x; };
+		auto df = [](interval_t<T> const&) -> interval_t<T> {
+			return interval_t<T>{T{-1.0}, T{1.0}};
+		};
+
+		NewtonConfig<T> config;
+		config.max_work_items = 1;
+		config.max_queue_size = 8;
+
+		auto solver = make_interval_newton_solver<T>(f, df, config);
+		auto roots = solver.find_all_roots(interval_t<T>{T{-1.0}, T{1.0}});
+
+		REQUIRE_FALSE(roots);
+		REQUIRE(roots.error() == CriticalPointError::MaxIterationsExceeded);
+	}
 }
 
 TEST_CASE("IntervalNewtonSolver - Newton Operator",

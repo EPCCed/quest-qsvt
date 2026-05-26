@@ -143,6 +143,7 @@ class RemezApproximation {
 		Eigen::VectorX<Real> vec_sol = Eigen::VectorX<Real>::Zero(degree + 2);
 		Eigen::VectorX<Real> vec_coeffs = Eigen::VectorX<Real>::Zero(degree + 1);
 		std::optional<critical_point::CriticalPointError> critical_point_error{};
+		Real last_max_err = std::numeric_limits<Real>::infinity();
 
 		for (int iter = 1; iter < params_.max_iterations; ++iter) {
 			// Build linear system for approximation
@@ -172,11 +173,8 @@ class RemezApproximation {
 				if (params_.verbose) {
 					spdlog::info("Remez: Converged with negligible alternation error");
 				}
-				return RemezResult{std::move(vec_coeffs),
-				                   params_.abs_tolerance,
-				                   iter,
-				                   domain,
-				                   critical_point_error};
+				return RemezResult{std::move(vec_coeffs), params_.abs_tolerance, iter,
+				                   domain, critical_point_error};
 			}
 
 			// Defining Error function
@@ -206,8 +204,8 @@ class RemezApproximation {
 				    CriticalPointFailurePolicy::Abort) {
 					return std::nullopt;
 				}
-				// Non-fatal critical-search misses still leave endpoint candidates for
-				// the maximum-error search.
+				append_scan_candidates(candidate_points, domain, degree,
+				                       error_function);
 			} else {
 				candidate_points =
 						cp_result.value() |
@@ -239,6 +237,7 @@ class RemezApproximation {
 			ranges::sort(candidate_points, set_cmp);
 
 			auto [x_new, max_err] = candidate_points.front();
+			last_max_err = max_err;
 			if (params_.verbose) {
 				spdlog::info("x_new, max_err: [{}, {}]", x_new, max_err);
 			}
@@ -250,10 +249,7 @@ class RemezApproximation {
 				if (params_.verbose) {
 					spdlog::info("Remez: Converged");
 				}
-				return RemezResult{std::move(vec_coeffs),
-				                   max_err,
-				                   iter,
-				                   domain,
+				return RemezResult{std::move(vec_coeffs), max_err, iter, domain,
 				                   critical_point_error};
 			}
 
@@ -286,6 +282,10 @@ class RemezApproximation {
 		if (params_.verbose) {
 			spdlog::error("Remez: Error unable to converge");
 		}
+		if (critical_point_error && std::isfinite(last_max_err)) {
+			return RemezResult{std::move(vec_coeffs), last_max_err,
+			                   params_.max_iterations, domain, critical_point_error};
+		}
 		return std::nullopt;
 	}
 
@@ -309,6 +309,24 @@ class RemezApproximation {
 				points.data(), static_cast<Eigen::Index>(points.size()));
 		return nodes;
 	};
+
+	template <typename ErrorFunction>
+	static auto append_scan_candidates(
+			std::vector<std::tuple<Real, Real>>& candidate_points,
+			critical_point::interval_t<Real> const& domain,
+			int degree,
+			ErrorFunction const& error_function) -> void {
+		auto const a = critical_point::qi::lower(domain);
+		auto const b = critical_point::qi::upper(domain);
+		auto const interior_points =
+				std::max<std::size_t>(64, static_cast<std::size_t>(degree + 2) * 16);
+		auto const spacing = (b - a) / static_cast<Real>(interior_points + 1);
+
+		for (std::size_t i = 1; i <= interior_points; ++i) {
+			auto const x = a + spacing * static_cast<Real>(i);
+			candidate_points.emplace_back(x, error_function(x));
+		}
+	}
 };
 
 /**
