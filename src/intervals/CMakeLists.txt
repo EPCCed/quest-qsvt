@@ -40,6 +40,13 @@ target_sources(
 				 include/intervals/format.hpp
 				 include/intervals/math.hpp
 				 include/intervals/parse.hpp
+				 include/intervals/parse/endpoints.hpp
+				 include/intervals/parse/entry.hpp
+				 include/intervals/parse/exactness.hpp
+				 include/intervals/parse/ordering.hpp
+				 include/intervals/parse/rationals.hpp
+				 include/intervals/parse/tokens.hpp
+				 include/intervals/parse/types.hpp
 				 include/intervals/rounding.hpp
 				 include/intervals/set.hpp
 				 include/intervals/set_ops.hpp

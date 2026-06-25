@@ -69,7 +69,13 @@ catch_discover_tests(
 # ######################################################################################################################
 
 add_executable(unit_tests_qsvt)
-target_sources(unit_tests_qsvt PRIVATE unit_tests_qsvt.cpp)
+target_sources(
+	unit_tests_qsvt
+	PRIVATE qsvt_gqsvt_tests.cpp
+					qsvt_inverse_tests.cpp
+					qsvt_route_tests.cpp
+					qsvt_standard_tests.cpp
+)
 target_link_libraries(
 		unit_tests_qsvt
 		PRIVATE quest_qsvt::quest_qsvt_warnings

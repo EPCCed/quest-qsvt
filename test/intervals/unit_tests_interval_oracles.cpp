@@ -229,7 +229,7 @@ void require_sample_images_contained(its::quest_interval actual,
 }
 
 template <typename Operation>
-void require_binary_operation_contains_independent_oracle(
+void require_binary_contains_oracle(
 	its::interval_case const& lhs_case, its::interval_case const& rhs_case)
 {
 	INFO("operation: " << Operation::name);
@@ -245,7 +245,7 @@ void require_binary_operation_contains_independent_oracle(
 }
 
 template <typename Operation>
-void require_scalar_operation_contains_independent_oracle(
+void require_scalar_contains_oracle(
 	its::interval_case const& interval_case, double scalar)
 {
 	INFO("operation: " << Operation::name);
@@ -290,7 +290,7 @@ TEMPLATE_TEST_CASE("bare interval arithmetic contains independent formula and sa
 
 	for (auto const& lhs : its::representative_intervals()) {
 		for (auto const& rhs : its::representative_intervals()) {
-			require_binary_operation_contains_independent_oracle<TestType>(lhs, rhs);
+			require_binary_contains_oracle<TestType>(lhs, rhs);
 		}
 	}
 }
@@ -303,7 +303,7 @@ TEST_CASE("bare interval division contains independent formula and sample oracle
 
 	for (auto const& lhs : its::representative_intervals()) {
 		for (auto const& rhs : its::nonzero_denominator_intervals()) {
-			require_binary_operation_contains_independent_oracle<division_oracle>(lhs, rhs);
+			require_binary_contains_oracle<division_oracle>(lhs, rhs);
 		}
 	}
 }
@@ -319,7 +319,7 @@ TEMPLATE_TEST_CASE("scalar interval arithmetic contains independent formula and 
 
 	for (auto const& test_case : its::representative_intervals()) {
 		for (auto const scalar : {-2.0, -0.0, 0.1, 0.2, 2.0}) {
-			require_scalar_operation_contains_independent_oracle<TestType>(test_case, scalar);
+			require_scalar_contains_oracle<TestType>(test_case, scalar);
 		}
 	}
 }

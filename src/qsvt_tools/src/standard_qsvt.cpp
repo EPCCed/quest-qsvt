@@ -44,7 +44,7 @@ auto standard_qsvt_readout_phase(std::size_t phase_count) -> Eigen::Matrix2cd {
 	return (Eigen::Matrix2cd{} << plus, 0.0, 0.0, minus).finished();
 }
 
-auto build_standard_polynomial_qsvt_circuit(
+auto standard_poly_circuit(
 		circuit::Circuit const& positive_branch,
 		circuit::Circuit const& conjugate_branch,
 		std::size_t phase_count) -> circuit::Circuit {
@@ -197,7 +197,7 @@ std::optional<circuit::Circuit> create_qsvt_circuit(
 						matrix, wx_to_runtime_conjugate_phases(qsvt_phases), -lambda,
 						block_encoding_factory)
 						.transform([&](circuit::Circuit const& conjugate_branch) {
-							return build_standard_polynomial_qsvt_circuit(
+							return standard_poly_circuit(
 									positive_branch, conjugate_branch,
 									qsvt_phases.size());
 						});
@@ -226,7 +226,7 @@ std::optional<circuit::Circuit> create_qsvt_circuit(
 				return circuit::create_qsvt_circuit(
 						encoding, wx_to_runtime_conjugate_phases(qsvt_phases), -lambda)
 						.transform([&](circuit::Circuit const& conjugate_branch) {
-							return build_standard_polynomial_qsvt_circuit(
+							return standard_poly_circuit(
 									positive_branch, conjugate_branch,
 									qsvt_phases.size());
 						});

@@ -176,7 +176,7 @@ auto make_inverse_polynomial_payload(
 	};
 }
 
-auto select_inverse_catalog_for_condition_number(
+auto select_inverse_catalog(
 		double condition_number,
 		double max_error)
 		-> std::expected<utils::reader::inverse::PennylaneInverseCatalog::Selection,

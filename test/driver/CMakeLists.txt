@@ -1,4 +1,11 @@
-add_executable(unit_tests_qsvt_driver unit_tests_qsvt_driver.cpp)
+add_executable(unit_tests_qsvt_driver)
+target_sources(
+	unit_tests_qsvt_driver
+	PRIVATE qsvt_driver_embedded_tests.cpp
+					qsvt_driver_parsing_tests.cpp
+					qsvt_driver_routing_tests.cpp
+					qsvt_driver_solve_tests.cpp
+)
 target_link_libraries(
 	unit_tests_qsvt_driver
 	PRIVATE quest_qsvt::quest_qsvt_warnings
@@ -46,7 +53,7 @@ add_test(
 )
 
 add_test(
-	NAME qsvt_cli.solve_subcommand_accepts_catalog_default
+	NAME qsvt_cli.solve_catalog_default
 	COMMAND
 		$<TARGET_FILE:qsvt_bin>
 		solve
@@ -56,7 +63,7 @@ add_test(
 )
 
 add_test(
-	NAME qsvt_cli.solve_subcommand_accepts_inverse_max_error
+	NAME qsvt_cli.solve_inverse_max_error
 	COMMAND
 		$<TARGET_FILE:qsvt_bin>
 		solve
@@ -78,7 +85,7 @@ add_test(
 )
 
 add_test(
-	NAME qsvt_cli.solve_subcommand_accepts_root_flag_before_subcommand
+	NAME qsvt_cli.root_flag_before_solve
 	COMMAND
 		$<TARGET_FILE:qsvt_bin>
 		--quiet
@@ -90,7 +97,7 @@ add_test(
 )
 
 add_test(
-	NAME qsvt_cli.solve_subcommand_accepts_root_flag_after_subcommand
+	NAME qsvt_cli.root_flag_after_solve
 	COMMAND
 		$<TARGET_FILE:qsvt_bin>
 		solve
@@ -185,7 +192,7 @@ add_test(
 )
 
 add_test(
-	NAME hadamard_cli.qsvt_inverse_subcommand_parses_options
+	NAME hadamard_cli.inverse_parses_options
 	COMMAND
 		$<TARGET_FILE:hadamard_test_bin>
 		qsvt-inverse
@@ -197,7 +204,7 @@ add_test(
 )
 
 add_test(
-	NAME hadamard_cli.qsvt_inverse_accepts_inverse_max_error
+	NAME hadamard_cli.inverse_max_error
 	COMMAND
 		$<TARGET_FILE:hadamard_test_bin>
 		qsvt-inverse
@@ -218,7 +225,7 @@ add_test(
 set_tests_properties(hadamard_cli.rejects_mode_flag PROPERTIES WILL_FAIL TRUE)
 
 add_test(
-	NAME hadamard_cli.rejects_matvec_only_option_on_standard
+	NAME hadamard_cli.rejects_matvec_on_standard
 	COMMAND
 		$<TARGET_FILE:hadamard_test_bin>
 		standard
@@ -226,4 +233,4 @@ add_test(
 		--phi-state "${CLI_TEST_STATE}"
 		--matrix "${CLI_TEST_IDENTITY}"
 )
-set_tests_properties(hadamard_cli.rejects_matvec_only_option_on_standard PROPERTIES WILL_FAIL TRUE)
+set_tests_properties(hadamard_cli.rejects_matvec_on_standard PROPERTIES WILL_FAIL TRUE)

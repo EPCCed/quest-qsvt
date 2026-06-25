@@ -1,15 +1,15 @@
 add_subdirectory(utils)
 add_subdirectory(io)
 
-set(_quest_qsvt_intervals_supported_compiler OFF)
+set(_intervals_supported_compiler OFF)
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
-	set(_quest_qsvt_intervals_supported_compiler ON)
+	set(_intervals_supported_compiler ON)
 endif()
 
 option(
 	quest_qsvt_ENABLE_INTERVALS
 	"Build the strict directed-rounding interval arithmetic target"
-	${_quest_qsvt_intervals_supported_compiler}
+	${_intervals_supported_compiler}
 )
 
 if(quest_qsvt_ENABLE_INTERVALS)

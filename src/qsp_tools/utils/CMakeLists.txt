@@ -26,9 +26,22 @@ target_sources(
 				 include/golden_search.hpp
 				 include/remez.hpp
 				 include/critical_points.hpp
+				 include/critical_points/finder.hpp
+				 include/critical_points/formatters.hpp
+				 include/critical_points/interval_newton.hpp
+				 include/critical_points/types.hpp
 				 include/function_info.hpp
 				 include/interval_derivative.hpp
 				 include/polynomial.hpp
+				 include/polynomial/basis.hpp
+				 include/polynomial/conversion.hpp
+				 include/polynomial/core.hpp
+				 include/polynomial/evaluation.hpp
+				 include/polynomial/formatting.hpp
+				 include/polynomial/laurent_norms.hpp
+				 include/polynomial/norms.hpp
+				 include/polynomial/operations.hpp
+				 include/polynomial/poly_base.hpp
 				 include/nlft.hpp
 				 include/weiss.hpp
 )

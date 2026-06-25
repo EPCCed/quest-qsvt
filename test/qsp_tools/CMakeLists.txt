@@ -32,10 +32,15 @@ catch_discover_tests(
 	.xml
 )
 
-add_executable(unit_tests_critcal)
-target_sources(unit_tests_critcal PRIVATE unit_tests_critical.cpp)
+add_executable(unit_tests_critical)
+target_sources(
+	unit_tests_critical
+	PRIVATE critical_finder_tests.cpp
+	        critical_interval_newton_tests.cpp
+	        critical_test_helpers.hpp
+)
 target_link_libraries(
-	unit_tests_critcal
+	unit_tests_critical
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
 					Catch2::Catch2WithMain
@@ -51,15 +56,15 @@ target_link_libraries(
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
 # to whatever you want, or use different for different binaries
 catch_discover_tests(
-	unit_tests_critcal
+	unit_tests_critical
 	TEST_PREFIX
-	"unittests.critcal."
+	"unittests.critical."
 	REPORTER
 	XML
 	OUTPUT_DIR
 	.
 	OUTPUT_PREFIX
-	"unittests.critcal."
+	"unittests.critical."
 	OUTPUT_SUFFIX
 	.xml
 )
@@ -128,7 +133,14 @@ catch_discover_tests(
 )
 
 add_executable(unit_tests_poly)
-target_sources(unit_tests_poly PRIVATE unit_tests_poly.cpp unit_tests_poly_sup_norm.cpp)
+target_sources(
+	unit_tests_poly
+	PRIVATE unit_tests_poly.cpp
+	        poly_disc_norm_tests.cpp
+	        poly_interval_norm_tests.cpp
+	        poly_laurent_norm_tests.cpp
+	        poly_norm_test_helpers.hpp
+)
 target_link_libraries(
 	unit_tests_poly
 	PRIVATE quest_qsvt::quest_qsvt_warnings
@@ -159,7 +171,13 @@ catch_discover_tests(
 )
 
 add_executable(unit_tests_chebyshev)
-target_sources(unit_tests_chebyshev PRIVATE unit_tests_chebyshev.cpp)
+target_sources(
+	unit_tests_chebyshev
+	PRIVATE chebyshev_conversion_tests.cpp
+	        chebyshev_eval_tests.cpp
+	        chebyshev_roundtrip_tests.cpp
+	        chebyshev_test_helpers.hpp
+)
 target_link_libraries(
 	unit_tests_chebyshev
 	PRIVATE quest_qsvt::quest_qsvt_warnings

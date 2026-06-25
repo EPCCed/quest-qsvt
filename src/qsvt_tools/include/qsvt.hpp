@@ -73,8 +73,8 @@ inline auto apply_gqsvt_checked_with_circuit(
 		return GQSVTApplyStatus::CircuitBuildFailed;
 	}
 
-	auto const* layout_ptr = circuit_opt->generalized_layout()
-	                                 ? &circuit_opt->generalized_layout().value()
+	auto const* layout_ptr = circuit_opt->gqsvt_layout()
+	                                 ? &circuit_opt->gqsvt_layout().value()
 	                                 : nullptr;
 	auto const project_layout =
 			[&](circuit::LogicalSubspaceLayout const& layout) -> GQSVTApplyStatus {

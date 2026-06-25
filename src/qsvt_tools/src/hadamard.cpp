@@ -470,11 +470,11 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	circuit.add_state_controlled_unitary({0}, {0}, data_targets, *loader_phi);
 	circuit.apply(qureg.qureg);
 
-	auto const generalized_layout = controlled_qsvt.generalized_layout();
-	if (!generalized_layout || !generalized_layout->output.has_value()) {
+	auto const gqsvt_layout = controlled_qsvt.gqsvt_layout();
+	if (!gqsvt_layout || !gqsvt_layout->output.has_value()) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
-	auto const& output_layout = generalized_layout->output.value();
+	auto const& output_layout = gqsvt_layout->output.value();
 	double const e_success =
 			postselect_basis_state(qureg.qureg, output_layout.ancilla_qubits,
 			                       output_layout.ancilla_state);

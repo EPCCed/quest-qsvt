@@ -44,46 +44,46 @@ enum class GQSVTParity : std::uint8_t {
 };
 
 enum class GQSVTControlKind : std::uint8_t {
-	DirectPolynomial,
-	MultiplicationReduced
+	Direct,
+	Reduced
 };
 
 /**
  * @brief Typed GQSVT control sequence with its mathematical route contract.
  *
- * `DirectPolynomial` controls encode the target polynomial p directly.
- * `MultiplicationReduced` controls encode the reduced q-polynomial used by
+ * `Direct` controls encode the target polynomial p directly.
+ * `Reduced` controls encode the reduced q-polynomial used by
  * the multiplication route, with `parity` recording whether odd or even
  * postselection restores the requested p-action.
  */
 struct GQSVTControls {
 	std::vector<Eigen::Matrix2cd> gates{};
-	GQSVTControlKind kind = GQSVTControlKind::DirectPolynomial;
+	GQSVTControlKind kind = GQSVTControlKind::Direct;
 	GQSVTParity parity = GQSVTParity::None;
 
 	[[nodiscard]] static auto direct(std::vector<Eigen::Matrix2cd> gates)
 			-> GQSVTControls {
 		return GQSVTControls{
 				.gates = std::move(gates),
-				.kind = GQSVTControlKind::DirectPolynomial,
+				.kind = GQSVTControlKind::Direct,
 				.parity = GQSVTParity::None,
 		};
 	}
 
-	[[nodiscard]] static auto multiplication_odd(
+	[[nodiscard]] static auto reduced_odd(
 			std::vector<Eigen::Matrix2cd> gates) -> GQSVTControls {
 		return GQSVTControls{
 				.gates = std::move(gates),
-				.kind = GQSVTControlKind::MultiplicationReduced,
+				.kind = GQSVTControlKind::Reduced,
 				.parity = GQSVTParity::Odd,
 		};
 	}
 
-	[[nodiscard]] static auto multiplication_even(
+	[[nodiscard]] static auto reduced_even(
 			std::vector<Eigen::Matrix2cd> gates) -> GQSVTControls {
 		return GQSVTControls{
 				.gates = std::move(gates),
-				.kind = GQSVTControlKind::MultiplicationReduced,
+				.kind = GQSVTControlKind::Reduced,
 				.parity = GQSVTParity::Even,
 		};
 	}
@@ -114,7 +114,7 @@ struct LogicalSubspaceLayout {
 	[[nodiscard]] auto shifted(int offset) const -> LogicalSubspaceLayout;
 };
 
-struct GeneralizedCircuitLayout {
+struct GQSVTLayout {
 	qsvt_tools::GQSVTStrategy strategy =
 			qsvt_tools::GQSVTStrategy::Hermitianized;
 	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
@@ -122,7 +122,7 @@ struct GeneralizedCircuitLayout {
 	LogicalSubspaceLayout input{};
 	std::optional<LogicalSubspaceLayout> output{};
 
-	[[nodiscard]] auto shifted(int offset) const -> GeneralizedCircuitLayout;
+	[[nodiscard]] auto shifted(int offset) const -> GQSVTLayout;
 	[[nodiscard]] auto total_qubits() const -> int;
 };
 
@@ -423,24 +423,24 @@ class Circuit {
 		return operations_;
 	}
 
-	void set_generalized_layout(GeneralizedCircuitLayout layout) {
-		generalized_layout_ = std::move(layout);
+	void set_gqsvt_layout(GQSVTLayout layout) {
+		gqsvt_layout_ = std::move(layout);
 	}
 
-	[[nodiscard]] auto generalized_layout() const
-			-> std::optional<GeneralizedCircuitLayout> const& {
-		return generalized_layout_;
+	[[nodiscard]] auto gqsvt_layout() const
+			-> std::optional<GQSVTLayout> const& {
+		return gqsvt_layout_;
 	}
 
  private:
 	std::vector<gates::QuantumGate> operations_;
-	std::optional<GeneralizedCircuitLayout> generalized_layout_{};
+	std::optional<GQSVTLayout> gqsvt_layout_{};
 
 	[[nodiscard]] explicit Circuit(
 			std::vector<gates::QuantumGate> const& operations,
-			std::optional<GeneralizedCircuitLayout> generalized_layout = std::nullopt)
+			std::optional<GQSVTLayout> gqsvt_layout = std::nullopt)
 			: operations_(operations),
-				generalized_layout_(std::move(generalized_layout)) {}
+				gqsvt_layout_(std::move(gqsvt_layout)) {}
 };
 
 std::optional<Circuit> create_gqsvt_circuit(

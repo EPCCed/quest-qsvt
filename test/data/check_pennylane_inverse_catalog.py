@@ -17,6 +17,55 @@ DEFAULT_COMMITTED = Path("src/io/json_reader/src/pennylane_inverse_catalog.cpp")
 GENERATOR = Path(__file__).with_name("gen_pennylane_inverse_catalog.py")
 
 
+def shard_dir(path: Path) -> Path:
+    return path.parent / path.stem
+
+
+def generated_files(path: Path) -> list[Path]:
+    files = [path]
+    shards = shard_dir(path)
+    if shards.exists():
+        files.extend(sorted(shards.glob("*.hpp")))
+        files.extend(sorted(shards.glob("*.cpp")))
+    return files
+
+
+def compare_files(expected_root: Path, actual_root: Path) -> tuple[bool, str]:
+    expected_files = {
+        file.relative_to(expected_root.parent): file for file in generated_files(expected_root)
+    }
+    actual_files = {
+        file.relative_to(actual_root.parent): file for file in generated_files(actual_root)
+    }
+    if expected_files.keys() != actual_files.keys():
+        expected = "\n".join(str(path) for path in sorted(expected_files))
+        actual = "\n".join(str(path) for path in sorted(actual_files))
+        return (
+            False,
+            "Generated catalog file set differs.\n"
+            f"Committed files:\n{expected}\n\nRegenerated files:\n{actual}",
+        )
+
+    diffs: list[str] = []
+    for relative in sorted(expected_files):
+        expected = expected_files[relative].read_text(encoding="utf-8").splitlines()
+        actual = actual_files[relative].read_text(encoding="utf-8").splitlines()
+        if expected == actual:
+            continue
+        diffs.append(
+            "\n".join(
+                difflib.unified_diff(
+                    expected,
+                    actual,
+                    fromfile=str(expected_files[relative]),
+                    tofile=str(actual_files[relative]),
+                    lineterm="",
+                )
+            )
+        )
+    return (not diffs, "\n".join(diffs))
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
@@ -39,21 +88,11 @@ def main() -> int:
             ]
         )
 
-        expected = args.committed.read_text(encoding="utf-8").splitlines()
-        actual = tmp_path.read_text(encoding="utf-8").splitlines()
-        if expected == actual:
+        matches, diff = compare_files(args.committed, tmp_path)
+        if matches:
             print("Pennylane inverse catalog matches committed source.")
             return 0
 
-        diff = "\n".join(
-            difflib.unified_diff(
-                expected,
-                actual,
-                fromfile=str(args.committed),
-                tofile=str(tmp_path),
-                lineterm="",
-            )
-        )
         print(diff)
         return 1
 

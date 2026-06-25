@@ -1,7 +1,7 @@
 add_executable(unit_tests_intervals)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
-	set(_quest_qsvt_required_rounding_option "-frounding-math")
+	set(_rounding_option "-frounding-math")
 
 	get_target_property(_quest_qsvt_intervals_alias_target quest_qsvt::intervals ALIASED_TARGET)
 	if(NOT _quest_qsvt_intervals_alias_target STREQUAL "intervals")
@@ -11,21 +11,21 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
 		)
 	endif()
 
-	foreach(_quest_qsvt_interval_option_property IN ITEMS COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS)
+	foreach(_rounding_prop IN ITEMS COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS)
 		get_target_property(
-			_quest_qsvt_interval_options
+			_rounding_options
 			intervals
-			${_quest_qsvt_interval_option_property}
+			${_rounding_prop}
 		)
-		if(NOT _quest_qsvt_interval_options)
-			set(_quest_qsvt_interval_options "")
+		if(NOT _rounding_options)
+			set(_rounding_options "")
 		endif()
 
-		if(NOT _quest_qsvt_required_rounding_option IN_LIST _quest_qsvt_interval_options)
+		if(NOT _rounding_option IN_LIST _rounding_options)
 			message(
 				FATAL_ERROR
-					"intervals target must expose ${_quest_qsvt_required_rounding_option} "
-					"through ${_quest_qsvt_interval_option_property} for directed rounding tests"
+					"intervals target must expose ${_rounding_option} "
+					"through ${_rounding_prop} for directed rounding tests"
 			)
 		endif()
 	endforeach()

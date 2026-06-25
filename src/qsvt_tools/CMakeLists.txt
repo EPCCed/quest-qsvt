@@ -33,6 +33,12 @@ target_sources(
 				 include/sampling/ensemble.hpp
 				 include/sampling/stochastic.hpp
 				 include/gates.hpp
+				 include/gates/base.hpp
+				 include/gates/controlled.hpp
+				 include/gates/multi_qubit.hpp
+				 include/gates/projector.hpp
+				 include/gates/single_qubit.hpp
+				 include/gates/variant.hpp
 				 include/hadamard.hpp
 				 include/pauli_decomposer.hpp
 )
@@ -40,7 +46,11 @@ target_sources(
 target_sources(
 	qsvt_tools
 	PRIVATE src/base.cpp
-					src/circuit.cpp
+					src/circuit/factories.cpp
+					src/circuit/gate_transforms.cpp
+					src/circuit/gqsvt_builders.cpp
+					src/circuit/layouts.cpp
+					src/circuit/standard_builders.cpp
 					src/circuit_utils.cpp
 					src/projected_unitary_encoding.cpp
 					src/standard_qsvt.cpp

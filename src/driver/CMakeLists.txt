@@ -40,7 +40,11 @@ add_library(qsvt_driver)
 add_library(quest_qsvt::qsvt_driver ALIAS qsvt_driver)
 target_sources(
 	qsvt_driver
-	PRIVATE qsvt_driver.cpp
+	PRIVATE qsvt_driver/build_specs.cpp
+					qsvt_driver/controls.cpp
+					qsvt_driver/polynomial.cpp
+					qsvt_driver/run.cpp
+					qsvt_driver/setup.cpp
 	PUBLIC FILE_SET
 				 headers
 				 TYPE

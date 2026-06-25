@@ -469,7 +469,7 @@ std::string ControlledRotateZOperation::to_string_impl() const {
 	                   target_qubits_.front(), fmt::join(control_qubits_, ", "));
 }
 
-void ControlledRotateAroundAxisOperation::apply_impl(Qureg& qureg) const {
+void ControlledAxisRotation::apply_impl(Qureg& qureg) const {
 	if (control_qubits_.empty()) {
 		applyRotateAroundAxis(qureg, target_qubits_.front(), angle_, axis_.x(),
 		                      axis_.y(), axis_.z());
@@ -486,7 +486,7 @@ void ControlledRotateAroundAxisOperation::apply_impl(Qureg& qureg) const {
 	                                     axis_.y(), axis_.z());
 }
 
-std::string ControlledRotateAroundAxisOperation::to_string_impl() const {
+std::string ControlledAxisRotation::to_string_impl() const {
 	return fmt::format(
 			"CRaxis({:.4f}; [{:.4f}, {:.4f}, {:.4f}]) @ q{} controlled by [{}]",
 			angle_, axis_.x(), axis_.y(), axis_.z(), target_qubits_.front(),

@@ -466,7 +466,7 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 		return QSPAngleSequence<real_type>{std::move(angles)};
 	}
 
-	static auto export_gqsp_controls_from_reflection(
+	static auto controls_from_reflection(
 			NLFTReflectionSolution<real_type> const& reflection)
 			-> GQSPControlResult<real_type> {
 		auto [psi, phi] = make_gqsp_angles_from_gamma(reflection.gamma);
@@ -524,7 +524,7 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 			if (!reflection) {
 				return std::unexpected(reflection.error());
 			}
-			return export_gqsp_controls_from_reflection(reflection.value());
+			return controls_from_reflection(reflection.value());
 		} else {
 			auto analytic_target = make_gqsp_analytic_target(poly, params);
 			if (!analytic_target) {
@@ -538,7 +538,7 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 			if (!reflection) {
 				return std::unexpected(reflection.error());
 			}
-			return export_gqsp_controls_from_reflection(reflection.value());
+			return controls_from_reflection(reflection.value());
 		}
 	}
 };

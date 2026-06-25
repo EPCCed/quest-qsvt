@@ -76,7 +76,7 @@ using PolyVariant =
 		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
 		-> utils::reader::json::Polynomial;
 
-[[nodiscard]] auto select_inverse_catalog_for_condition_number(
+[[nodiscard]] auto select_inverse_catalog(
 		double condition_number,
 		double max_error)
 		-> std::expected<utils::reader::inverse::PennylaneInverseCatalog::Selection,

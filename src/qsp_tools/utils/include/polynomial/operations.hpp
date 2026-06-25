@@ -1,0 +1,262 @@
+#pragma once
+
+#include "conversion.hpp"
+
+namespace qsp_tools::polynomial {
+
+// =================================
+// Multiplication kernels
+// =================================
+
+// --- Monomial & Laurent: FFT convolution with explicit 1/Nfft normalization
+template <typename Scalar, Basis B>
+	requires(B == Basis::Monomial || B == Basis::Laurent)
+auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	using real_type = real_t<Scalar>;
+	using complex_type = std::complex<real_type>;
+
+	auto [emin_a, emax_a] = a.allocated_range();
+	auto [emin_b, emax_b] = b.allocated_range();
+	int const emin = emin_a + emin_b;
+	int const n = a.size() + b.size() - 1;
+	if (n <= 0) {
+		return Polynomial<Scalar, B>{};
+	}
+
+	if (a.size() == 1) {
+		auto a_coeff = a.coeffs_dense()[0];
+		auto b_coeffs = b.coeffs_dense();
+
+		return Polynomial<Scalar, B>(a_coeff * b_coeffs, emin, b.params());
+	}
+	if (b.size() == 1) {
+		auto b_coeff = b.coeffs_dense()[0];
+		auto a_coeffs = a.coeffs_dense();
+
+		return Polynomial<Scalar, B>(b_coeff * a_coeffs, emin, a.params());
+	}
+
+	auto const Nfft = std::bit_ceil<size_t>(static_cast<size_t>(n));
+
+	// FFT (unscaled both ways) + explicit 1/Nfft to be portable
+	Eigen::FFT<real_type> fft;
+	fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
+
+	Eigen::VectorX<complex_type> va(Nfft);
+	Eigen::VectorX<complex_type> vb(Nfft);
+	va.setZero();
+	vb.setZero();
+
+	// Load data into complex buffers
+	for (int i = 0; i < a.size(); ++i) {
+		if constexpr (complex_number<Scalar>) {
+			va[i] =
+					complex_type(a.coeffs_dense()[i].real(), a.coeffs_dense()[i].imag());
+		} else {
+			va[i] = complex_type(static_cast<real_type>(a.coeffs_dense()[i]),
+			                     real_type{0});
+		}
+	}
+	for (int i = 0; i < b.size(); ++i) {
+		if constexpr (complex_number<Scalar>) {
+			vb[i] =
+					complex_type(b.coeffs_dense()[i].real(), b.coeffs_dense()[i].imag());
+		} else {
+			vb[i] = complex_type(static_cast<real_type>(b.coeffs_dense()[i]),
+			                     real_type{0});
+		}
+	}
+
+	Eigen::VectorX<complex_type> fa(Nfft);
+	Eigen::VectorX<complex_type> fb(Nfft);
+	fft.fwd(fa, va);
+	fft.fwd(fb, vb);
+
+	Eigen::VectorX<complex_type> fc = (fa.array() * fb.array()).matrix();
+
+	Eigen::VectorX<complex_type> vc(Nfft);
+	fft.inv(vc, fc);
+
+	real_type const invN = real_type(1) / real_type(Nfft);
+	vc *= invN;
+
+	typename Polynomial<Scalar, B>::Vec c(n);
+	for (int i = 0; i < n; ++i) {
+		if constexpr (complex_number<Scalar>) {
+			c[i] = Scalar(vc[i].real(), vc[i].imag());
+		} else {
+			c[i] = static_cast<Scalar>(vc[i].real());
+		}
+	}
+
+	return Polynomial<Scalar, B>{std::move(c), emin, a.params()};
+}
+
+// --- Chebyshev (real): DCT-III to values, pointwise multiply, DCT-II back
+// (orthonormal) ---
+template <typename Scalar, Basis B>
+	requires(B == Basis::Chebyshev && !complex_number<Scalar>)
+auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	using real_type = real_t<Scalar>;
+	using real_vec = Eigen::VectorX<real_type>;
+	using scalar_vec = typename Polynomial<Scalar, B>::Vec;
+
+	int const na = a.size();
+	int const nb = b.size();
+	if (na == 0 || nb == 0) {
+		return Polynomial<Scalar, B>{};
+	}
+	int const N = na + nb - 1;
+
+	scalar_vec ac = scalar_vec::Zero(N);
+	ac.head(na) = a.coeffs_dense();
+	scalar_vec bc = scalar_vec::Zero(N);
+	bc.head(nb) = b.coeffs_dense();
+
+	auto scale_to_dct3 = [&](scalar_vec const& c) -> real_vec {
+		real_vec X = c.template cast<real_type>();
+		real_type const s = std::sqrt(real_type(2) / real_type(N));
+		if (N > 0) {
+			X[0] /=
+					(s / std::numbers::sqrt2_v<real_type>);  // divide by s*\f$\alpha\f$0
+		}
+		for (int k = 1; k < N; ++k) {
+			X[k] /= s;  // divide by s*\f$\alpha\f$k
+		}
+		return X;
+	};
+
+	real_vec Xa = scale_to_dct3(ac);
+	real_vec Xb = scale_to_dct3(bc);
+
+	// Values on Gauss nodes
+	auto ya = utils::transform::dct3(Xa);
+	auto yb = utils::transform::dct3(Xb);
+
+	real_vec y = (ya.array() * yb.array()).matrix();
+
+	// Back to Chebyshev coefficients
+	auto Xc = utils::transform::dct2(y);
+
+	auto scale_from_dct2 = [&](real_vec const& X) -> scalar_vec {
+		real_vec c = X;
+		real_type const s = std::sqrt(real_type(2) / real_type(N));
+		if (N > 0) {
+			c[0] *=
+					(s /
+			     std::numbers::sqrt2_v<real_type>);  // multiply by s*\f$\alpha\f$0
+		}
+		for (int k = 1; k < N; ++k) {
+			c[k] *= s;  // multiply by s*\f$\alpha\f$k
+		}
+		return c.template cast<Scalar>();
+	};
+
+	scalar_vec c = scale_from_dct2(Xc);
+	return Polynomial<Scalar, B>{std::move(c), a.offset() + b.offset(),
+	                             a.params()};
+}
+
+// --- Chebyshev (complex): identity T_m T_n = ½(T_{m+n}+T_|m-n|) ---
+template <typename Scalar, Basis B>
+	requires(B == Basis::Chebyshev && complex_number<Scalar>)
+auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	using Vec = typename Polynomial<Scalar, B>::Vec;
+	int const na = a.size();
+	int const nb = b.size();
+	if (na == 0 || nb == 0) {
+		return Polynomial<Scalar, B>{};
+	}
+
+	Vec c = Vec::Zero(na + nb - 1);
+	for (int i = 0; i < na; ++i) {
+		for (int j = 0; j < nb; ++j) {
+			auto prod = a.coeffs_dense()[i] * b.coeffs_dense()[j];
+			c[i + j] += Scalar(0.5) * prod;
+			c[std::abs(i - j)] += Scalar(0.5) * prod;
+		}
+	}
+	return Polynomial<Scalar, B>{std::move(c), a.offset() + b.offset(),
+	                             a.params()};
+}
+
+// --- Hermite: linearization (probabilists/physicists) ---
+template <typename Scalar, Basis B>
+	requires(B == Basis::Hermite)
+auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	using Vec = typename Polynomial<Scalar, B>::Vec;
+	int const na = a.size();
+	int const nb = b.size();
+	if (na == 0 || nb == 0) {
+		return Polynomial<Scalar, B>{};
+	}
+
+	bool const phys = (a.params().hermite_kind == 1);
+	Vec out = Vec::Zero(na + nb - 1);
+
+	auto binom = [](int n, int k) -> long double {
+		if (k < 0 || k > n) {
+			return 0.L;
+		}
+		if (k == 0 || k == n) {
+			return 1.L;
+		}
+		long double r = 1;
+		for (int i = 1; i <= k; ++i) {
+			r = r * (n - k + i) / i;
+		}
+		return r;
+	};
+	auto fact = [](int k) -> long double {
+		long double r = 1;
+		for (int i = 2; i <= k; ++i) {
+			r *= i;
+		}
+		return r;
+	};
+
+	for (int m = 0; m < na; ++m) {
+		for (int n = 0; n < nb; ++n) {
+			auto const am = a.coeffs_dense()[m];
+			auto const bn = b.coeffs_dense()[n];
+			int const t = std::min(m, n);
+			for (int k = 0; k <= t; ++k) {
+				long double coef = fact(k) * binom(m, k) * binom(n, k);
+				if (phys) {
+					coef *= std::ldexp(1.L, k);  // 2^k
+				}
+				int const deg = m + n - (2 * k);
+				out[deg] += Scalar(coef) * am * bn;
+			}
+		}
+	}
+	return Polynomial<Scalar, B>{std::move(out), a.offset() + b.offset(),
+	                             a.params()};
+}
+
+// --- Default fallback for other bases: convert -> Monomial -> multiply ->
+// convert back ---
+template <typename Scalar, Basis B>
+	requires(B != Basis::Monomial && B != Basis::Laurent &&
+           B != Basis::Chebyshev && B != Basis::Hermite)
+auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	auto am = a.template convert_to<Basis::Monomial>();
+	auto bm = b.template convert_to<Basis::Monomial>();
+	if (!am || !bm) {
+		return std::unexpected(PolynomialError::UnsupportedBasisConversion);
+	}
+
+	auto cm = multiply(am.value(), bm.value());
+	if (!cm) {
+		return std::unexpected(cm.error());
+	}
+
+	return cm->template convert_to<B>();
+}
+
+}  // namespace qsp_tools::polynomial

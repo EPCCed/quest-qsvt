@@ -263,7 +263,7 @@ TEST_CASE("Circuit helper surface stores typed gate operations",
 	CHECK(std::holds_alternative<gates::ControlledRotateXOperation>(ops[15]));
 	CHECK(std::holds_alternative<gates::ControlledRotateYOperation>(ops[16]));
 	CHECK(std::holds_alternative<gates::ControlledRotateZOperation>(ops[17]));
-	CHECK(std::holds_alternative<gates::ControlledRotateAroundAxisOperation>(
+	CHECK(std::holds_alternative<gates::ControlledAxisRotation>(
 				ops[18]));
 	CHECK(std::holds_alternative<gates::SwapOperation>(ops[19]));
 	CHECK(std::holds_alternative<gates::SqrtSwapOperation>(ops[20]));

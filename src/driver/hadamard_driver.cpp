@@ -400,7 +400,7 @@ auto run(CliConfig const& config) -> int {
 									return std::unexpected(condition_number.error());
 								}
 								auto selection =
-										driver_common::select_inverse_catalog_for_condition_number(
+										driver_common::select_inverse_catalog(
 												*condition_number, config.inverse_max_error);
 								if (!selection) {
 									return std::unexpected(selection.error());

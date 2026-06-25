@@ -23,7 +23,33 @@ target_sources(
 				 include/pennylane_inverse_catalog.hpp
 )
 
-target_sources(json_reader PRIVATE src/json_reader.cpp src/pennylane_inverse_catalog.cpp)
+set(
+	pennylane_inverse_catalog_sources
+	src/pennylane_inverse_catalog.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_5_eps_0p001.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_5_eps_0p01.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_5_eps_0p1.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_50_eps_0p001.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_50_eps_0p01.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_50_eps_0p1.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_100_eps_0p001.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_100_eps_0p01.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_100_eps_0p1.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_250_eps_0p001.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_250_eps_0p01.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_250_eps_0p1.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_500_eps_0p001.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_500_eps_0p01.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_500_eps_0p1.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_1000_eps_0p001.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_1000_eps_0p01.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_1000_eps_0p1.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_1500_eps_0p001.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_1500_eps_0p01.cpp
+	src/pennylane_inverse_catalog/coeffs_kappa_1500_eps_0p1.cpp
+)
+
+target_sources(json_reader PRIVATE src/json_reader.cpp ${pennylane_inverse_catalog_sources})
 
 if(OpenMP_FOUND)
 	target_link_libraries(json_reader PUBLIC OpenMP::OpenMP_CXX)
