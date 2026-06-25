@@ -115,7 +115,7 @@ struct GeneralizedBuildSpec {
 auto build_generalized_circuit_spec(
 		Eigen::MatrixXcd const& matrix,
 		BlockEncodingFactory block_encoding_factory,
-		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::GQSVTControls const& controls,
 		qsvt_tools::GQSVTPostselection postselection,
 		qsvt_tools::GQSVTStrategy strategy)
 		-> std::expected<GeneralizedBuildSpec, std::string>;
@@ -191,6 +191,22 @@ auto parity_to_postselection(qsvt_tools::GQSVTParity parity)
 			return qsvt_tools::GQSVTPostselection::None;
 	}
 	return qsvt_tools::GQSVTPostselection::None;
+}
+
+auto make_multiplication_controls(
+		std::vector<Eigen::Matrix2cd> gates,
+		qsvt_tools::GQSVTPostselection postselection)
+		-> std::expected<qsvt_tools::GQSVTControls, std::string> {
+	switch (postselection) {
+		case qsvt_tools::GQSVTPostselection::Odd:
+			return qsvt_tools::GQSVTControls::multiplication_odd(std::move(gates));
+		case qsvt_tools::GQSVTPostselection::Even:
+			return qsvt_tools::GQSVTControls::multiplication_even(std::move(gates));
+		case qsvt_tools::GQSVTPostselection::None:
+			return std::unexpected(
+					"Multiplication controls require odd or even postselection");
+	}
+	return std::unexpected("Unsupported multiplication postselection");
 }
 
 auto resolve_classic_postselection(PostselectionMode requested)
@@ -812,7 +828,8 @@ auto build_generalized_spec_from_inverse_selection(
 				}
 				return build_generalized_circuit_spec(
 						operator_input.matrix,
-						capture_block_encoding_factory(*runtime_encoding), *controls,
+						capture_block_encoding_factory(*runtime_encoding),
+						qsvt_tools::GQSVTControls::direct(std::move(*controls)),
 						*postselection, original_strategy);
 			};
 
@@ -865,10 +882,15 @@ auto build_generalized_spec_from_inverse_selection(
 										driver_common::PolyVariant{*family_reduced});
 							});
 			if (reduced_controls) {
+				auto typed_controls = make_multiplication_controls(
+						std::move(*reduced_controls), *postselection);
+				if (!typed_controls) {
+					return std::unexpected(typed_controls.error());
+				}
 				return build_generalized_circuit_spec(
 						operator_input.matrix,
 						capture_block_encoding_factory(*runtime_encoding),
-						*reduced_controls, *postselection,
+						*typed_controls, *postselection,
 						qsvt_tools::GQSVTStrategy::Multiplication);
 			}
 
@@ -895,7 +917,7 @@ auto build_generalized_spec_from_inverse_selection(
 auto build_generalized_circuit_spec(
 		Eigen::MatrixXcd const& matrix,
 		BlockEncodingFactory block_encoding_factory,
-		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::GQSVTControls const& controls,
 		qsvt_tools::GQSVTPostselection postselection,
 		qsvt_tools::GQSVTStrategy strategy)
 		-> std::expected<GeneralizedBuildSpec, std::string> {
@@ -904,7 +926,7 @@ auto build_generalized_circuit_spec(
 		return std::unexpected(encoding.error());
 	}
 	auto circuit = qsvt_tools::create_gqsvt_circuit(
-			*encoding, control_gates, postselection, strategy);
+			*encoding, controls, postselection, strategy);
 	if (!circuit) {
 		return std::unexpected("Failed to build generalized QSVT circuit");
 	}
@@ -919,7 +941,7 @@ auto build_generalized_circuit_spec(
 			.strategy = layout.strategy,
 			.postselection = postselection,
 			.parity = layout.parity,
-			.control_gate_count = control_gates.size(),
+			.control_gate_count = controls.gates.size(),
 			.total_qubits = layout.total_qubits(),
 	};
 }
@@ -1132,7 +1154,9 @@ auto build_generalized_spec_from_gqsp(
 	return build_generalized_circuit_spec(operator_input.matrix,
 	                                      capture_block_encoding_factory(
 			                                      *runtime_encoding),
-	                                      controls->gates, *postselection,
+	                                      qsvt_tools::GQSVTControls::direct(
+			                                      std::move(controls->gates)),
+	                                      *postselection,
 	                                      *strategy);
 }
 
@@ -1180,7 +1204,8 @@ auto build_generalized_spec_from_polynomial(
 				}
 				return build_generalized_circuit_spec(
 						operator_input.matrix,
-						capture_block_encoding_factory(*runtime_encoding), *controls,
+						capture_block_encoding_factory(*runtime_encoding),
+						qsvt_tools::GQSVTControls::direct(std::move(*controls)),
 						*postselection, original_strategy);
 			};
 
@@ -1202,10 +1227,15 @@ auto build_generalized_spec_from_polynomial(
 			auto reduced_controls = solve_generalized_controls_from_variant(
 					driver_common::PolyVariant{*reduced_poly});
 			if (reduced_controls) {
+				auto typed_controls = make_multiplication_controls(
+						std::move(*reduced_controls), *postselection);
+				if (!typed_controls) {
+					return std::unexpected(typed_controls.error());
+				}
 				return build_generalized_circuit_spec(
 						operator_input.matrix,
 						capture_block_encoding_factory(*runtime_encoding),
-						*reduced_controls, *postselection,
+						*typed_controls, *postselection,
 						qsvt_tools::GQSVTStrategy::Multiplication);
 			}
 			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {

@@ -7,11 +7,13 @@
 #include <quest.h>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <Eigen/Eigen>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -39,6 +41,52 @@ enum class GQSVTParity : std::uint8_t {
 	None,
 	Odd,
 	Even
+};
+
+enum class GQSVTControlKind : std::uint8_t {
+	DirectPolynomial,
+	MultiplicationReduced
+};
+
+/**
+ * @brief Typed GQSVT control sequence with its mathematical route contract.
+ *
+ * `DirectPolynomial` controls encode the target polynomial p directly.
+ * `MultiplicationReduced` controls encode the reduced q-polynomial used by
+ * the multiplication route, with `parity` recording whether odd or even
+ * postselection restores the requested p-action.
+ */
+struct GQSVTControls {
+	std::vector<Eigen::Matrix2cd> gates{};
+	GQSVTControlKind kind = GQSVTControlKind::DirectPolynomial;
+	GQSVTParity parity = GQSVTParity::None;
+
+	[[nodiscard]] static auto direct(std::vector<Eigen::Matrix2cd> gates)
+			-> GQSVTControls {
+		return GQSVTControls{
+				.gates = std::move(gates),
+				.kind = GQSVTControlKind::DirectPolynomial,
+				.parity = GQSVTParity::None,
+		};
+	}
+
+	[[nodiscard]] static auto multiplication_odd(
+			std::vector<Eigen::Matrix2cd> gates) -> GQSVTControls {
+		return GQSVTControls{
+				.gates = std::move(gates),
+				.kind = GQSVTControlKind::MultiplicationReduced,
+				.parity = GQSVTParity::Odd,
+		};
+	}
+
+	[[nodiscard]] static auto multiplication_even(
+			std::vector<Eigen::Matrix2cd> gates) -> GQSVTControls {
+		return GQSVTControls{
+				.gates = std::move(gates),
+				.kind = GQSVTControlKind::MultiplicationReduced,
+				.parity = GQSVTParity::Even,
+		};
+	}
 };
 
 }  // namespace qsvt_tools
@@ -395,6 +443,33 @@ class Circuit {
 				generalized_layout_(std::move(generalized_layout)) {}
 };
 
+std::optional<Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		qsvt_tools::GQSVTControls const& controls,
+		qsvt_tools::GQSVTPostselection requested_postselection =
+				qsvt_tools::GQSVTPostselection::None,
+		qsvt_tools::GQSVTStrategy strategy =
+				qsvt_tools::GQSVTStrategy::Auto,
+		double hermiticity_tolerance = 1e-12,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+std::optional<Circuit> create_gqsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		qsvt_tools::GQSVTControls const& controls,
+		qsvt_tools::GQSVTPostselection requested_postselection =
+				qsvt_tools::GQSVTPostselection::None,
+		qsvt_tools::GQSVTStrategy strategy =
+				qsvt_tools::GQSVTStrategy::Auto);
+
+/**
+ * @brief Legacy unchecked GQSVT control-vector factory.
+ *
+ * Prefer the `GQSVTControls` overloads for new code. Raw controls are kept
+ * for source compatibility and cannot state whether multiplication controls
+ * encode a reduced q-polynomial or the target p-polynomial directly.
+ */
 std::optional<Circuit> create_gqsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
 		std::vector<Eigen::Matrix2cd> const& control_gates,

@@ -12,11 +12,13 @@
 #include <bit>
 #include <cmath>
 #include <complex>
+#include <expected>
 #include <Eigen/Eigen>
 #include <functional>
 #include <numbers>
 #include <range/v3/view/transform.hpp>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -1933,7 +1935,66 @@ auto resolve_strategy(
 	return std::nullopt;
 }
 
+auto control_contract_error(qsvt_tools::GQSVTControls const& controls,
+                            qsvt_tools::GQSVTPostselection postselection,
+                            qsvt_tools::GQSVTStrategy strategy)
+		-> std::expected<void, std::string_view> {
+	if (controls.gates.empty()) {
+		return std::unexpected("typed GQSVT controls cannot be empty");
+	}
+
+	if (controls.kind == qsvt_tools::GQSVTControlKind::DirectPolynomial) {
+		if (strategy == qsvt_tools::GQSVTStrategy::Multiplication) {
+			return std::unexpected(
+					"direct-polynomial controls cannot be used on the multiplication route; use reduced multiplication controls");
+		}
+		return {};
+	}
+
+	if (controls.kind != qsvt_tools::GQSVTControlKind::MultiplicationReduced) {
+		return std::unexpected("unknown typed GQSVT control kind");
+	}
+
+	if (strategy != qsvt_tools::GQSVTStrategy::Multiplication) {
+		return std::unexpected(
+				"reduced multiplication controls require the multiplication strategy");
+	}
+
+	if (controls.parity != qsvt_tools::GQSVTParity::Odd &&
+	    controls.parity != qsvt_tools::GQSVTParity::Even) {
+		return std::unexpected(
+				"reduced multiplication controls require odd or even parity");
+	}
+
+	if (postselection == qsvt_tools::GQSVTPostselection::None) {
+		return std::unexpected(
+				"reduced multiplication controls require odd or even postselection");
+	}
+
+	if (postselection_to_parity(postselection) != controls.parity) {
+		return std::unexpected(
+				"reduced multiplication controls must match the requested postselection parity");
+	}
+
+	return {};
+}
+
 }  // namespace
+
+std::optional<Circuit> create_gqsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		qsvt_tools::GQSVTControls const& controls,
+		qsvt_tools::GQSVTPostselection requested_postselection,
+		qsvt_tools::GQSVTStrategy strategy) {
+	auto const contract =
+			control_contract_error(controls, requested_postselection, strategy);
+	if (!contract) {
+		spdlog::error("Invalid typed GQSVT controls: {}", contract.error());
+		return std::nullopt;
+	}
+	return create_gqsvt_circuit(encoding, controls.gates,
+	                            requested_postselection, strategy);
+}
 
 std::optional<Circuit> create_gqsvt_circuit(
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
@@ -1962,6 +2023,29 @@ std::optional<Circuit> create_gqsvt_circuit(
 			break;
 	}
 	return std::nullopt;
+}
+
+std::optional<Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		qsvt_tools::GQSVTControls const& controls,
+		qsvt_tools::GQSVTPostselection requested_postselection,
+		qsvt_tools::GQSVTStrategy strategy,
+		double hermiticity_tolerance,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory) {
+	return with_block_encoding(
+			matrix, block_encoding_factory,
+			"Failed to create block encoding of the input matrix",
+			[&](auto const& original_encoding) {
+				auto projected = encoding::from_block_encoding(
+						original_encoding, hermiticity_tolerance);
+				if (!projected) {
+					return std::optional<Circuit>{std::nullopt};
+				}
+				return create_gqsvt_circuit(*projected, controls,
+				                            requested_postselection, strategy);
+			});
 }
 
 std::optional<Circuit> create_gqsvt_circuit(
