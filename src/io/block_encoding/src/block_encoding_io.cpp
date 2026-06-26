@@ -1,11 +1,17 @@
-#include "block_encoding_io.hpp"
-
+module;
 #include <bit>
 #include <cmath>
 #include <string>
 
 #include <h5pp/h5pp.h>
 #include <spdlog/spdlog.h>
+
+#include <expected>
+#include <filesystem>
+#include <string_view>
+#include <Eigen/Dense>
+
+module io.block_encoding;
 
 namespace utils::io::block_encoding {
 namespace {

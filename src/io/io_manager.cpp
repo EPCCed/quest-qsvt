@@ -1,10 +1,11 @@
 //
 // Created by Erich Essmann on 30/10/2025.
 //
-#include "io_manager.hpp"
-
+module;
 #include <vector>
 #include <string_view>
+
+module io;
 
 namespace {
 using namespace std::literals::string_view_literals;

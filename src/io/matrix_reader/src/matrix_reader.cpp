@@ -1,5 +1,9 @@
-#include "matrix_reader.hpp"
-#include "h5_reader.hpp"
+module;
+#include <filesystem>
+
+module io.matrix;
+import io.matrix.hdf5;
+import io.matrix.core;
 
 namespace utils::reader {
 auto read_h5_matrix(std::filesystem::path const& fpath)

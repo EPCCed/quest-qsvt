@@ -1,31 +1,33 @@
-#include "conversion.hpp"
+module;
 #include "config/eigen.hpp"
 
-#include <quest.h>
 #include <cassert>
 #include <cmath>
 #include <Eigen/Dense>
+
+module conversion;
+import quest;
 
 namespace conversion {
 /*--------------------------------------------------
  | Fixed-size: CompMatr1 (2x2)
  *--------------------------------------------------*/
 
-auto compmatr1_to_eigen(CompMatr1& quest_mat)
-		-> Eigen::Map<Eigen::Matrix<qcomp, 2, 2, Eigen::RowMajor>> {
-	return Eigen::Map<Eigen::Matrix<qcomp, 2, 2, Eigen::RowMajor>>(
+auto compmatr1_to_eigen(quest::CompMatr1& quest_mat)
+		-> Eigen::Map<Eigen::Matrix<quest::qcomp, 2, 2, Eigen::RowMajor>> {
+	return Eigen::Map<Eigen::Matrix<quest::qcomp, 2, 2, Eigen::RowMajor>>(
 			&quest_mat.elems[0][0]);
 }
 
-auto compmatr1_to_eigen(CompMatr1 const& quest_mat)
-		-> Eigen::Map<Eigen::Matrix<qcomp, 2, 2, Eigen::RowMajor> const> {
-	return Eigen::Map<Eigen::Matrix<qcomp, 2, 2, Eigen::RowMajor> const>(
+auto compmatr1_to_eigen(quest::CompMatr1 const& quest_mat)
+		-> Eigen::Map<Eigen::Matrix<quest::qcomp, 2, 2, Eigen::RowMajor> const> {
+	return Eigen::Map<Eigen::Matrix<quest::qcomp, 2, 2, Eigen::RowMajor> const>(
 			&quest_mat.elems[0][0]);
 }
 
-auto eigen_to_compmatr1(Eigen::Ref<Eigen::Matrix<qcomp, 2, 2> const> eigen_mat)
-		-> CompMatr1 {
-	CompMatr1 result;
+auto eigen_to_compmatr1(Eigen::Ref<Eigen::Matrix<quest::qcomp, 2, 2> const> eigen_mat)
+		-> quest::CompMatr1 {
+	quest::CompMatr1 result;
 	result.numQubits = 1;
 	result.numRows = 2;
 
@@ -42,21 +44,21 @@ auto eigen_to_compmatr1(Eigen::Ref<Eigen::Matrix<qcomp, 2, 2> const> eigen_mat)
  | Fixed-size: CompMatr2 (4x4)
  *--------------------------------------------------*/
 
-auto compmatr2_to_eigen(CompMatr2& quest_mat)
-		-> Eigen::Map<Eigen::Matrix<qcomp, 4, 4, Eigen::RowMajor>> {
-	return Eigen::Map<Eigen::Matrix<qcomp, 4, 4, Eigen::RowMajor>>(
+auto compmatr2_to_eigen(quest::CompMatr2& quest_mat)
+		-> Eigen::Map<Eigen::Matrix<quest::qcomp, 4, 4, Eigen::RowMajor>> {
+	return Eigen::Map<Eigen::Matrix<quest::qcomp, 4, 4, Eigen::RowMajor>>(
 			&quest_mat.elems[0][0]);
 }
 
-auto compmatr2_to_eigen(CompMatr2 const& quest_mat)
-		-> Eigen::Map<Eigen::Matrix<qcomp, 4, 4, Eigen::RowMajor> const> {
-	return Eigen::Map<Eigen::Matrix<qcomp, 4, 4, Eigen::RowMajor> const>(
+auto compmatr2_to_eigen(quest::CompMatr2 const& quest_mat)
+		-> Eigen::Map<Eigen::Matrix<quest::qcomp, 4, 4, Eigen::RowMajor> const> {
+	return Eigen::Map<Eigen::Matrix<quest::qcomp, 4, 4, Eigen::RowMajor> const>(
 			&quest_mat.elems[0][0]);
 }
 
-auto eigen_to_compmatr2(Eigen::Ref<Eigen::Matrix<qcomp, 4, 4> const> eigen_mat)
-		-> CompMatr2 {
-	CompMatr2 result;
+auto eigen_to_compmatr2(Eigen::Ref<Eigen::Matrix<quest::qcomp, 4, 4> const> eigen_mat)
+		-> quest::CompMatr2 {
+	quest::CompMatr2 result;
 	result.numQubits = 2;
 	result.numRows = 4;
 
@@ -72,24 +74,24 @@ auto eigen_to_compmatr2(Eigen::Ref<Eigen::Matrix<qcomp, 4, 4> const> eigen_mat)
 /*--------------------------------------------------
  | Dynamic-size: CompMatr
  *--------------------------------------------------*/
-auto compmatr_to_eigen(CompMatr& quest_mat) -> Eigen::Map<
-		Eigen::Matrix<qcomp, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> {
+auto compmatr_to_eigen(quest::CompMatr& quest_mat) -> Eigen::Map<
+		Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> {
 	return Eigen::Map<
-			Eigen::Matrix<qcomp, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(
+			Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(
 			quest_mat.cpuElemsFlat, quest_mat.numRows, quest_mat.numRows);
 }
 
-auto compmatr_to_eigen(CompMatr const& quest_mat) -> Eigen::Map<
+auto compmatr_to_eigen(quest::CompMatr const& quest_mat) -> Eigen::Map<
 		Eigen::
-				Matrix<qcomp, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> const> {
-	return Eigen::Map<Eigen::Matrix<qcomp, Eigen::Dynamic, Eigen::Dynamic,
+				Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> const> {
+	return Eigen::Map<Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic,
 	                                Eigen::RowMajor> const>(
 			quest_mat.cpuElemsFlat, quest_mat.numRows, quest_mat.numRows);
 }
 
 auto eigen_to_compmatr(
-		Eigen::Ref<Eigen::Matrix<qcomp, Eigen::Dynamic, Eigen::Dynamic> const>
-				eigen_mat) -> CompMatr {
+		Eigen::Ref<Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic> const>
+				eigen_mat) -> quest::CompMatr {
 	int dim = static_cast<int>(eigen_mat.rows());
 	assert(eigen_mat.rows() == eigen_mat.cols() && "Matrix must be square");
 
@@ -98,7 +100,7 @@ auto eigen_to_compmatr(
 	assert((1 << num_qubits) == dim && "Matrix dimension must be a power of 2");
 
 	// Create Quest matrix
-	CompMatr result = createCompMatr(num_qubits);
+	quest::CompMatr result = quest::createCompMatr(num_qubits);
 
 	// Copy data
 	for (int i = 0; i < dim; ++i) {
@@ -108,7 +110,7 @@ auto eigen_to_compmatr(
 	}
 
 	// Make sure CPU elements are synced to GPU if needed
-	syncCompMatr(result);
+	quest::syncCompMatr(result);
 
 	return result;
 }
@@ -117,29 +119,29 @@ auto eigen_to_compmatr(
  | Fixed-size: DiagMatr1 (2x1)
  *--------------------------------------------------*/
 
-using DiagonalMatrix2c = Eigen::DiagonalMatrix<qcomp, 2>;
+using DiagonalMatrix2c = Eigen::DiagonalMatrix<quest::qcomp, 2>;
 
-auto diagmatr1_to_eigen(DiagMatr1& quest_mat)
-		-> Eigen::Map<Eigen::Vector<qcomp, 2>> {
-	return Eigen::Map<Eigen::Vector<qcomp, 2>>(quest_mat.elems);
+auto diagmatr1_to_eigen(quest::DiagMatr1& quest_mat)
+		-> Eigen::Map<Eigen::Vector<quest::qcomp, 2>> {
+	return Eigen::Map<Eigen::Vector<quest::qcomp, 2>>(quest_mat.elems);
 }
 
-auto diagmatr1_to_eigen(DiagMatr1 const& quest_mat)
-		-> Eigen::Map<Eigen::Vector<qcomp, 2> const> {
-	return Eigen::Map<Eigen::Vector<qcomp, 2> const>(quest_mat.elems);
+auto diagmatr1_to_eigen(quest::DiagMatr1 const& quest_mat)
+		-> Eigen::Map<Eigen::Vector<quest::qcomp, 2> const> {
+	return Eigen::Map<Eigen::Vector<quest::qcomp, 2> const>(quest_mat.elems);
 }
 
-auto diagmatr1_to_diagonal(DiagMatr1& quest_mat) -> DiagonalMatrix2c {
+auto diagmatr1_to_diagonal(quest::DiagMatr1& quest_mat) -> DiagonalMatrix2c {
 	return diagmatr1_to_eigen(quest_mat).asDiagonal();
 }
 
-auto diagmatr1_to_diagonal(DiagMatr1 const& quest_mat) -> DiagonalMatrix2c {
+auto diagmatr1_to_diagonal(quest::DiagMatr1 const& quest_mat) -> DiagonalMatrix2c {
 	return diagmatr1_to_eigen(quest_mat).asDiagonal();
 }
 
-auto eigen_to_diagmatr1(Eigen::Ref<Eigen::Vector<qcomp, 2> const> eigen_vec)
-		-> DiagMatr1 {
-	DiagMatr1 result;
+auto eigen_to_diagmatr1(Eigen::Ref<Eigen::Vector<quest::qcomp, 2> const> eigen_vec)
+		-> quest::DiagMatr1 {
+	quest::DiagMatr1 result;
 	result.numQubits = 1;
 	result.numElems = 2;
 
@@ -154,29 +156,29 @@ auto eigen_to_diagmatr1(Eigen::Ref<Eigen::Vector<qcomp, 2> const> eigen_vec)
  | Fixed-size: DiagMatr2 (4x1)
  *--------------------------------------------------*/
 
-using DiagonalMatrix4c = Eigen::DiagonalMatrix<qcomp, 4>;
+using DiagonalMatrix4c = Eigen::DiagonalMatrix<quest::qcomp, 4>;
 
-auto diagmatr2_to_eigen(DiagMatr2& quest_mat)
-		-> Eigen::Map<Eigen::Vector<qcomp, 4>> {
-	return Eigen::Map<Eigen::Vector<qcomp, 4>>(quest_mat.elems);
+auto diagmatr2_to_eigen(quest::DiagMatr2& quest_mat)
+		-> Eigen::Map<Eigen::Vector<quest::qcomp, 4>> {
+	return Eigen::Map<Eigen::Vector<quest::qcomp, 4>>(quest_mat.elems);
 }
 
-auto diagmatr2_to_eigen(DiagMatr2 const& quest_mat)
-		-> Eigen::Map<Eigen::Vector<qcomp, 4> const> {
-	return Eigen::Map<Eigen::Vector<qcomp, 4> const>(quest_mat.elems);
+auto diagmatr2_to_eigen(quest::DiagMatr2 const& quest_mat)
+		-> Eigen::Map<Eigen::Vector<quest::qcomp, 4> const> {
+	return Eigen::Map<Eigen::Vector<quest::qcomp, 4> const>(quest_mat.elems);
 }
 
-auto diagmatr2_to_diagonal(DiagMatr2& quest_mat) -> DiagonalMatrix4c {
+auto diagmatr2_to_diagonal(quest::DiagMatr2& quest_mat) -> DiagonalMatrix4c {
 	return diagmatr2_to_eigen(quest_mat).asDiagonal();
 }
 
-auto diagmatr2_to_diagonal(DiagMatr2 const& quest_mat) -> DiagonalMatrix4c {
+auto diagmatr2_to_diagonal(quest::DiagMatr2 const& quest_mat) -> DiagonalMatrix4c {
 	return diagmatr2_to_eigen(quest_mat).asDiagonal();
 }
 
-auto eigen_to_diagmatr2(Eigen::Ref<Eigen::Vector<qcomp, 4> const> eigen_vec)
-		-> DiagMatr2 {
-	DiagMatr2 result;
+auto eigen_to_diagmatr2(Eigen::Ref<Eigen::Vector<quest::qcomp, 4> const> eigen_vec)
+		-> quest::DiagMatr2 {
+	quest::DiagMatr2 result;
 	result.numQubits = 2;
 	result.numElems = 4;
 
@@ -191,31 +193,31 @@ auto eigen_to_diagmatr2(Eigen::Ref<Eigen::Vector<qcomp, 4> const> eigen_vec)
  | Dynamic-size: DiagMatr
  *--------------------------------------------------*/
 
-using DiagonalMatrixXc = Eigen::DiagonalMatrix<qcomp, Eigen::Dynamic>;
+using DiagonalMatrixXc = Eigen::DiagonalMatrix<quest::qcomp, Eigen::Dynamic>;
 
-auto diagmatr_to_eigen(DiagMatr& quest_mat)
-		-> Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic>> {
-	return Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic>>(quest_mat.cpuElems,
+auto diagmatr_to_eigen(quest::DiagMatr& quest_mat)
+		-> Eigen::Map<Eigen::Vector<quest::qcomp, Eigen::Dynamic>> {
+	return Eigen::Map<Eigen::Vector<quest::qcomp, Eigen::Dynamic>>(quest_mat.cpuElems,
 	                                                        quest_mat.numElems);
 }
 
-auto diagmatr_to_eigen(DiagMatr const& quest_mat)
-		-> Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic> const> {
-	return Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic> const>(
+auto diagmatr_to_eigen(quest::DiagMatr const& quest_mat)
+		-> Eigen::Map<Eigen::Vector<quest::qcomp, Eigen::Dynamic> const> {
+	return Eigen::Map<Eigen::Vector<quest::qcomp, Eigen::Dynamic> const>(
 			quest_mat.cpuElems, quest_mat.numElems);
 }
 
-auto diagmatr_to_diagonal(DiagMatr& quest_mat) -> DiagonalMatrixXc {
+auto diagmatr_to_diagonal(quest::DiagMatr& quest_mat) -> DiagonalMatrixXc {
 	return diagmatr_to_eigen(quest_mat).asDiagonal();
 }
 
-auto diagmatr_to_diagonal(DiagMatr const& quest_mat) -> DiagonalMatrixXc {
+auto diagmatr_to_diagonal(quest::DiagMatr const& quest_mat) -> DiagonalMatrixXc {
 	return diagmatr_to_eigen(quest_mat).asDiagonal();
 }
 
 auto eigen_to_diagmatr(
-		Eigen::Ref<Eigen::Vector<qcomp, Eigen::Dynamic> const> eigen_vec)
-		-> DiagMatr {
+		Eigen::Ref<Eigen::Vector<quest::qcomp, Eigen::Dynamic> const> eigen_vec)
+		-> quest::DiagMatr {
 	int dim = static_cast<int>(eigen_vec.size());
 
 	// Calculate number of qubits needed (log2 of dimension)
@@ -223,7 +225,7 @@ auto eigen_to_diagmatr(
 	assert((1 << num_qubits) == dim && "Matrix dimension must be a power of 2");
 
 	// Create Quest matrix
-	DiagMatr result = createDiagMatr(num_qubits);
+	quest::DiagMatr result = quest::createDiagMatr(num_qubits);
 
 	// Copy data
 	for (int i = 0; i < dim; ++i) {
@@ -231,7 +233,7 @@ auto eigen_to_diagmatr(
 	}
 
 	// Make sure CPU elements are synced to GPU if needed
-	syncDiagMatr(result);
+	quest::syncDiagMatr(result);
 
 	return result;
 }
@@ -240,31 +242,31 @@ auto eigen_to_diagmatr(
  | Dynamic-size: FullStateDiagMatr
  *--------------------------------------------------*/
 
-auto full_state_diag_to_eigen(FullStateDiagMatr& quest_mat)
-		-> Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic>> {
-	return Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic>>(quest_mat.cpuElems,
+auto full_state_diag_to_eigen(quest::FullStateDiagMatr& quest_mat)
+		-> Eigen::Map<Eigen::Vector<quest::qcomp, Eigen::Dynamic>> {
+	return Eigen::Map<Eigen::Vector<quest::qcomp, Eigen::Dynamic>>(quest_mat.cpuElems,
 	                                                        quest_mat.numElems);
 }
 
-auto full_state_diag_to_eigen(FullStateDiagMatr const& quest_mat)
-		-> Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic> const> {
-	return Eigen::Map<Eigen::Vector<qcomp, Eigen::Dynamic> const>(
+auto full_state_diag_to_eigen(quest::FullStateDiagMatr const& quest_mat)
+		-> Eigen::Map<Eigen::Vector<quest::qcomp, Eigen::Dynamic> const> {
+	return Eigen::Map<Eigen::Vector<quest::qcomp, Eigen::Dynamic> const>(
 			quest_mat.cpuElems, quest_mat.numElems);
 }
 
-auto full_state_diag_to_diagonal(FullStateDiagMatr& quest_mat)
+auto full_state_diag_to_diagonal(quest::FullStateDiagMatr& quest_mat)
 		-> DiagonalMatrixXc {
 	return full_state_diag_to_eigen(quest_mat).asDiagonal();
 }
 
-auto full_state_diag_to_diagonal(FullStateDiagMatr const& quest_mat)
+auto full_state_diag_to_diagonal(quest::FullStateDiagMatr const& quest_mat)
 		-> DiagonalMatrixXc {
 	return full_state_diag_to_eigen(quest_mat).asDiagonal();
 }
 
 auto eigen_to_full_state_diag(
-		Eigen::Ref<Eigen::Vector<qcomp, Eigen::Dynamic> const> eigen_vec)
-		-> FullStateDiagMatr {
+		Eigen::Ref<Eigen::Vector<quest::qcomp, Eigen::Dynamic> const> eigen_vec)
+		-> quest::FullStateDiagMatr {
 	int dim = static_cast<int>(eigen_vec.size());
 
 	// Calculate number of qubits needed (log2 of dimension)
@@ -272,7 +274,7 @@ auto eigen_to_full_state_diag(
 	assert((1 << num_qubits) == dim && "Matrix dimension must be a power of 2");
 
 	// Create Quest matrix
-	FullStateDiagMatr result = createFullStateDiagMatr(num_qubits);
+	quest::FullStateDiagMatr result = quest::createFullStateDiagMatr(num_qubits);
 
 	// Copy data
 	for (int i = 0; i < dim; ++i) {
@@ -280,7 +282,7 @@ auto eigen_to_full_state_diag(
 	}
 
 	// Make sure CPU elements are synced to GPU if needed
-	syncFullStateDiagMatr(result);
+	quest::syncFullStateDiagMatr(result);
 
 	return result;
 }

@@ -21,38 +21,45 @@ endif()
 target_sources(
 	intervals
 	PUBLIC FILE_SET
-				 intervals_headers
+				 intervals_modules
 				 TYPE
-				 HEADERS
+				 CXX_MODULES
 				 BASE_DIRS
 				 include
 				 FILES
-				 include/intervals.hpp
-				 include/intervals/arithmetic.hpp
-				 include/intervals/constraints.hpp
-				 include/intervals/core.hpp
-				 include/intervals/decorated.hpp
-				 include/intervals/decorated_arithmetic.hpp
-				 include/intervals/decorated_math.hpp
-				 include/intervals/decorations.hpp
-				 include/intervals/detail/rounded_arithmetic.hpp
-				 include/intervals/detail/scalar.hpp
-				 include/intervals/format.hpp
-				 include/intervals/math.hpp
-				 include/intervals/parse.hpp
-				 include/intervals/parse/endpoints.hpp
-				 include/intervals/parse/entry.hpp
-				 include/intervals/parse/exactness.hpp
-				 include/intervals/parse/ordering.hpp
-				 include/intervals/parse/rationals.hpp
-				 include/intervals/parse/tokens.hpp
-				 include/intervals/parse/types.hpp
-				 include/intervals/rounding.hpp
-				 include/intervals/set.hpp
-				 include/intervals/set_ops.hpp
-				 include/intervals/logic.hpp
-				 include/intervals/sign.hpp
-				 include/intervals/traits.hpp
-				 include/intervals/version.hpp
+				 include/intervals.ixx
+				 include/intervals/arithmetic.ixx
+				 include/intervals/constraints.ixx
+				 include/intervals/core.ixx
+				 include/intervals/decorated.ixx
+				 include/intervals/decorated_arithmetic.ixx
+				 include/intervals/decorated_math.ixx
+				 include/intervals/decorations.ixx
+				 include/intervals/detail/rounded_arithmetic.ixx
+				 include/intervals/detail/scalar.ixx
+				 include/intervals/format.ixx
+				 include/intervals/math.ixx
+				 include/intervals/parse.ixx
+				 include/intervals/parse/endpoints.ixx
+				 include/intervals/parse/entry.ixx
+				 include/intervals/parse/exactness.ixx
+				 include/intervals/parse/ordering.ixx
+				 include/intervals/parse/rationals.ixx
+				 include/intervals/parse/tokens.ixx
+				 include/intervals/parse/types.ixx
+				 include/intervals/rounding.ixx
+				 include/intervals/set.ixx
+				 include/intervals/set_ops.ixx
+				 include/intervals/logic.ixx
+				 include/intervals/sign.ixx
+				 include/intervals/traits.ixx
+				 include/intervals/version.ixx
 	PRIVATE src/intervals.cpp
 )
+
+if(OpenMP_FOUND)
+	target_link_libraries(intervals PUBLIC OpenMP::OpenMP_CXX)
+endif()
+if(MPI_FOUND)
+	target_link_libraries(intervals PUBLIC MPI::MPI_CXX)
+endif()

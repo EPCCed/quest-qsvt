@@ -2,10 +2,18 @@
 // Created by Erich Essmann on 15/10/2025.
 //
 // h5_loader.cpp
-#include "h5_reader.hpp"
+module;
 #include <algorithm>
 #include <compare>
 #include <ranges>
+
+#include <fmt/format.h>
+#include <fmt/std.h>
+#include <spdlog/spdlog.h>
+
+#include <h5pp/h5pp.h>
+
+module io.matrix.hdf5;
 
 namespace utils::reader::hdf5 {
 

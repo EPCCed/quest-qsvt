@@ -1,7 +1,9 @@
 // loader_common.cpp
-#include "reader_common.hpp"
+module;
 #include <fmt/format.h>
 #include <fmt/std.h>
+
+module io.matrix.core;
 
 using namespace utils::reader;
 
@@ -32,9 +34,9 @@ auto fmt::formatter<utils::reader::Error>::format(utils::reader::Error& e,
 		-> decltype(ctx.out()) {
 	auto out = ctx.out();
 	std::visit(
-			[&](auto const& v) -> void {
+			[&]<typename T0>(T0 const& v) -> void {
 				using data_type =
-						std::remove_const_t<std::remove_reference_t<decltype(v)>>;
+						std::remove_const_t<std::remove_reference_t<T0>>;
 				// when calling here, I don't know to allow the "parse" of it to happen!
 				out = formatter<data_type>().format(v, ctx);
 			},

@@ -1,9 +1,10 @@
-#include <intervals/rounding.hpp>
-#include <intervals/version.hpp>
-
+module;
 #include <cfenv>
+#include <expected>
 #include <string_view>
 #include <utility>
+
+module intervals;
 
 static_assert(quest_qsvt::intervals::version() == std::string_view{"0.1.0"});
 

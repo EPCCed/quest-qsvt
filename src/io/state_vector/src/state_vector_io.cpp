@@ -1,7 +1,8 @@
-#include "state_vector_io.hpp"
+module;
 
 #include <algorithm>
-#include <cctype>
+#include <cstdint>
+#include <expected>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -9,6 +10,8 @@
 
 #include <h5pp/h5pp.h>
 #include <spdlog/spdlog.h>
+
+module io.state_vector;
 
 namespace utils::io::state_vector {
 namespace {
