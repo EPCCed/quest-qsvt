@@ -1,9 +1,11 @@
 module;
 #include <cassert>
+#include <expected>
 
 #include <Eigen/Dense>
 #include <range/v3/view/enumerate.hpp>
 #include <range/v3/view/transform.hpp>
+#include <spdlog/spdlog.h>
 
 export module qsp.utils.polynomial:evaluation;
 import :operations;

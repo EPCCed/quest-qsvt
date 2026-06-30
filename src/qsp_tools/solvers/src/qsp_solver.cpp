@@ -1,8 +1,8 @@
 //
 // Created by Erich Essmann on 04/09/2025.
 //
+module qsp.solver;
 
-#include "qsp_solver.hpp"
 
 namespace qsp_tools::solvers {
 auto details::promote_error(nlft::NLFTError err) -> QSPError {

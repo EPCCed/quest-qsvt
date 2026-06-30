@@ -2,7 +2,8 @@
 // Created by Erich Essmann on 30/10/2025.
 //
 module;
-#include <vector>
+#include <array>
+#include <span>
 #include <string_view>
 
 module io;

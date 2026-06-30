@@ -2,10 +2,12 @@ module;
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <expected>
 
 #include <Eigen/Dense>
 #include <spdlog/spdlog.h>
 #include <range/v3/algorithm/fold_left.hpp>
+#include <range/v3/view/transform.hpp>
 
 export module qsp.utils.polynomial:laurent_norm;
 import :norms;
@@ -39,7 +41,7 @@ auto has_negative_support(Polynomial<Scalar, Basis::Laurent> const& p,
 // Directly adapted from your test oracles (with tiny mechanical tweaks).
 // ---------------------------------------------------------------------------
 template <typename P, typename Real>
-static auto adaptive_sup_interval(P const& p,
+auto adaptive_sup_interval(P const& p,
                                   Real a,
                                   Real b,
                                   SupNormConfig<Real> config = {})
@@ -195,7 +197,7 @@ static auto adaptive_sup_interval(P const& p,
 // Directly adapted from your test oracles (with tiny mechanical tweaks).
 // ---------------------------------------------------------------------------
 template <typename P, typename Real>
-static auto adaptive_sup_disc(P const& p,
+auto adaptive_sup_disc(P const& p,
                               std::complex<Real> c,
                               Real R,
                               SupNormConfig<Real> config = {})

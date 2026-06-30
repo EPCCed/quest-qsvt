@@ -25,6 +25,7 @@ import qsp.utils.chebyshev;
 import qsp.utils.critical_points;
 import qsp.utils.function_info;
 import qsp.utils.interval_derivative;
+import intervals;
 
 export namespace qsp_tools::remez {
 

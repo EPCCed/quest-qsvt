@@ -5,10 +5,13 @@ module;
 #include <Eigen/Dense>
 #include <spdlog/spdlog.h>
 #include <range/v3/distance.hpp>
+#include <range/v3/range/conversion.hpp>
 #include <range/v3/view/concat.hpp>
 #include <range/v3/view/drop.hpp>
 #include <range/v3/view/reverse.hpp>
 #include <range/v3/view/take_while.hpp>
+#include <range/v3/view/transform.hpp>
+#include <range/v3/view/iota.hpp>
 
 export module qsp.utils.polynomial:core;
 import :poly_base;

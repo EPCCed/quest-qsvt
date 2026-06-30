@@ -22,7 +22,7 @@ module;
 
 export module qsp.utils.nlft;
 import qsp.utils.function_info;
-import qsp.utils.polynmial;
+import qsp.utils.polynomial;
 import qsp.utils.weiss;
 
 export namespace qsp_tools::nlft {
@@ -33,7 +33,7 @@ using polynomial::Polynomial;
 using polynomial::schwarz_transform;
 
 /**
- * @file nlft.hpp
+ * @file nlft.ixx
  * @brief Forward and inverse nonlinear Fourier transform between reflection
  *        coefficients and paired Laurent polynomials.
  *

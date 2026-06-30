@@ -1,4 +1,5 @@
 module;
+#include <expected>
 #include <queue>
 
 #include <spdlog/spdlog.h>
@@ -7,6 +8,7 @@ module;
 
 export module qsp.utils.critical_points:interval_newton;
 import :types;
+import intervals;
 
 export namespace qsp_tools::critical_point {
 

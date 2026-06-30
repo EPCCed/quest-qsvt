@@ -1,5 +1,6 @@
 module;
 #include <cstdint>
+#include <expected>
 
 #include <Eigen/Dense>
 

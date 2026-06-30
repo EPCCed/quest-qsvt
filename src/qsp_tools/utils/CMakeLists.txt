@@ -15,9 +15,9 @@ target_link_libraries(qsp_utils PUBLIC qsvt_config)
 target_sources(
 	qsp_utils
 	PUBLIC FILE_SET
-				 qsp_headers
+				 qsp_modules
 				 TYPE
-				 HEADERS
+				 CXX_MODULES
 				 BASE_DIRS
 				 include
 				 FILES

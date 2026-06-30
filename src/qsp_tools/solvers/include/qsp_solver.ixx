@@ -1,7 +1,7 @@
 //
 // Unified QSP phase solvers and utilities.
 //
-#pragma once
+module;
 
 #include "config/eigen.hpp"
 
@@ -21,12 +21,13 @@
 #include <fmt/std.h>
 #include <autodiff/forward/dual.hpp>
 
-#include "qsp_utils.hpp"
+export module qsp.solver;
+import qsp.utils;
 
-namespace qsp_tools::solvers {
+export namespace qsp_tools::solvers {
 
 /**
- * @file qsp_solver.hpp
+ * @file qsp_solver.ixx
  * @brief Interfaces and implementations for Quantum Signal Processing (QSP)
  *        phase finding and polynomial approximation.
  *

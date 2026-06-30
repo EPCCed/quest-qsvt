@@ -17,7 +17,7 @@ module;
 
 export module qsp.utils.weiss;
 import qsp.utils.function_info;
-import qsp.utils.polynmial;
+import qsp.utils.polynomial;
 import utils.format;
 
 export namespace qsp_tools::weiss {

@@ -5,6 +5,8 @@ module;
 #include <format>
 #include <string_view>
 
+#include <fmt/format.h>
+
 module qsp.utils.critical_points;
 
 auto fmt::formatter<qsp_tools::critical_point::NewtonResult>::format(

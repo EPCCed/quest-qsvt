@@ -5,6 +5,7 @@ module;
 #include <unsupported/Eigen/FFT>
 #include <spdlog/spdlog.h>
 #include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
 
 export module qsp.utils.polynomial:poly_base;
 import :basis;

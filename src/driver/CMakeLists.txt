@@ -26,7 +26,7 @@ target_link_libraries(
 					quest_qsvt::quest_qsvt_warnings
 					fmt::fmt-header-only
 					spdlog::spdlog_header_only
-					QuEST::QuEST
+					quest_qsvt::quest
 )
 target_link_libraries(
 	cli_driver
@@ -78,7 +78,7 @@ target_link_libraries(
 				 convert
 				 io_manager
 				 Boost::boost
-				 QuEST::QuEST
+				 quest_qsvt::quest
 )
 
 add_library(hadamard_driver)
@@ -119,7 +119,7 @@ target_link_libraries(
 				 utilities
 				 convert
 				 Boost::boost
-				 QuEST::QuEST
+				 quest_qsvt::quest
 )
 
 add_executable(qsvt_bin)

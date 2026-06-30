@@ -1,3 +1,7 @@
+module;
+#include <expected>
+#include <vector>
+
 export module qsp.utils.critical_points:finder;
 import :interval_newton;
 

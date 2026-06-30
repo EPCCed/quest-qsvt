@@ -8,7 +8,7 @@ target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
 target_link_libraries(qsvt_tools PUBLIC range-v3::range-v3)
 
 target_link_libraries(qsvt_tools PUBLIC utilities)
-target_link_libraries(qsvt_tools PRIVATE QuEST::QuEST)
+target_link_libraries(qsvt_tools PRIVATE quest_qsvt::quest)
 target_link_libraries(qsvt_tools PUBLIC qsvt_config)
 target_link_libraries(qsvt_tools PUBLIC convert)
 

@@ -1,5 +1,6 @@
 module;
 #include <cmath>
+#include <expected>
 
 #include <Eigen/Dense>
 #include <spdlog/spdlog.h>

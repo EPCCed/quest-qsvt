@@ -4,6 +4,8 @@
 module;
 #include <format>
 #include <string_view>
+#include <fmt/format.h>
+
 module qsp.utils.polynomial;
 
 // enum class PolynomialError : uint8_t {

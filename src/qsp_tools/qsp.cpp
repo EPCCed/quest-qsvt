@@ -1,8 +1,12 @@
 //
 // Created by Erich Essmann on 14/07/2025.
 //
-#include "qsp.hpp"
+module;
+#include "config/eigen.hpp"
 
+#include <string_view>
+
+module qsp;
 namespace qsp_tools {
 auto version() -> std::string_view {
 	using namespace std::string_view_literals;
