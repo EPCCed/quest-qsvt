@@ -21,9 +21,8 @@ target_sources(
 				 BASE_DIRS
 				 include
 				 FILES
-				 include/qsp_solver.hpp
-)
-target_sources(qsp_solver PRIVATE src/qsp_solver.cpp)
+				 include/qsp_solver.ixx
+		PRIVATE src/qsp_solver.cpp)
 
 if(OpenMP_FOUND)
 	target_link_libraries(qsp_solver PRIVATE OpenMP::OpenMP_CXX)

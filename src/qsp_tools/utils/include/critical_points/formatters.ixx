@@ -1,8 +1,11 @@
-#pragma once
+module;
+#include <fmt/format.h>
 
-#include "finder.hpp"
+export module qsp.utils.critical_points:formatters;
+import :finder;
 
 // Formatters
+export {
 /**
  * @brief fmt formatter for CriticalPointType.
  */
@@ -33,3 +36,4 @@ struct fmt::formatter<qsp_tools::critical_point::NewtonResult>
 	auto format(qsp_tools::critical_point::NewtonResult newton_result,
 	            format_context& ctx) const -> format_context::iterator;
 };
+	}

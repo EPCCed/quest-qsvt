@@ -1,8 +1,13 @@
-#pragma once
+module;
+#include <cmath>
 
-#include "evaluation.hpp"
+#include <Eigen/Dense>
+#include <spdlog/spdlog.h>
 
-namespace qsp_tools::polynomial {
+export module qsp.utils.polynomial:norms;
+import :evaluation;
+
+export namespace qsp_tools::polynomial {
 
 // ------------------------------------------------------------------------------------------
 // Supremum norm on [a,b] via colleague/companion of P'(x)  (all bases except

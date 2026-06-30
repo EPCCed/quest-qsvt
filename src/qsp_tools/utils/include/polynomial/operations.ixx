@@ -1,8 +1,16 @@
-#pragma once
+module;
+#include <bit>
+#include <cmath>
+#include <numbers>
 
-#include "conversion.hpp"
+#include <Eigen/Dense>
+#include <unsupported/Eigen/FFT>
 
-namespace qsp_tools::polynomial {
+
+export module qsp.utils.polynomial:operations;
+import :conversion;
+
+export namespace qsp_tools::polynomial {
 
 // =================================
 // Multiplication kernels

@@ -1,8 +1,14 @@
-#pragma once
+module;
+#include <cassert>
 
-#include "operations.hpp"
+#include <Eigen/Dense>
+#include <range/v3/view/enumerate.hpp>
+#include <range/v3/view/transform.hpp>
 
-namespace qsp_tools::polynomial {
+export module qsp.utils.polynomial:evaluation;
+import :operations;
+
+export namespace qsp_tools::polynomial {
 
 // =========================
 // evaluation kernels

@@ -9,20 +9,22 @@
 #include <Eigen/Dense>
 #include "config/eigen.hpp"
 
-#include "conversion.hpp"
 #include "test_helpers.hpp"
+
+import quest;
+import conversion;
 
 using Catch::Matchers::AllMatch;
 using Catch::Matchers::WithinAbs;
 
 // Helper function to seed and initialize a random generator
-std::mt19937& get_random_generator() {
+auto get_random_generator() -> std::mt19937& {
 	static auto gen = test::support::make_rng(2025U);
 	return gen;
 }
 
-void check_complex_equal(qcomp const& actual,
-                         qcomp const& expected,
+void check_complex_equal(quest::qcomp const& actual,
+                         quest::qcomp const& expected,
                          double epsilon = 1e-12) {
 	REQUIRE_THAT(std::abs(actual - expected), WithinAbs(0.0, epsilon));
 }
@@ -60,12 +62,12 @@ TEST_CASE_METHOD(QuestFixture,
                  "CompMatr1 conversions",
                  "[conversion][fixed-size]") {
 	// Create a random 2x2 matrix
-	Eigen::Matrix<qcomp, 2, 2> orig_matrix =
+	Eigen::Matrix<quest::qcomp, 2, 2> orig_matrix =
 			test::support::random_complex_matrix(2, 2, get_random_generator());
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		CompMatr1 quest_mat = conversion::eigen_to_compmatr1(orig_matrix);
+		quest::CompMatr1 quest_mat = conversion::eigen_to_compmatr1(orig_matrix);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == 1);
@@ -77,7 +79,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Quest to Eigen conversion") {
 		// Create a Quest matrix
-		CompMatr1 quest_mat;
+		quest::CompMatr1 quest_mat;
 		quest_mat.numQubits = 1;
 		quest_mat.numRows = 2;
 
@@ -98,13 +100,13 @@ TEST_CASE_METHOD(QuestFixture,
 		check_matrices_equal(eigen_mat, orig_matrix);
 
 		// Modify Eigen matrix and verify Quest matrix changes
-		eigen_mat(0, 0) = qcomp(1.0, 2.0);
-		check_complex_equal(quest_mat.elems[0][0], qcomp(1.0, 2.0));
+		eigen_mat(0, 0) = quest::qcomp(1.0, 2.0);
+		check_complex_equal(quest_mat.elems[0][0], quest::qcomp(1.0, 2.0));
 	}
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		CompMatr1 quest_mat = conversion::eigen_to_compmatr1(orig_matrix);
+		quest::CompMatr1 quest_mat = conversion::eigen_to_compmatr1(orig_matrix);
 		auto eigen_mat = conversion::compmatr1_to_eigen(quest_mat);
 
 		check_matrices_equal(eigen_mat, orig_matrix);
@@ -115,12 +117,12 @@ TEST_CASE_METHOD(QuestFixture,
                  "CompMatr2 conversions",
                  "[conversion][fixed-size]") {
 	// Create a random 4x4 matrix
-	Eigen::Matrix<qcomp, 4, 4> orig_matrix =
+	Eigen::Matrix<quest::qcomp, 4, 4> orig_matrix =
 			test::support::random_complex_matrix(4, 4, get_random_generator());
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		CompMatr2 quest_mat = conversion::eigen_to_compmatr2(orig_matrix);
+		quest::CompMatr2 quest_mat = conversion::eigen_to_compmatr2(orig_matrix);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == 2);
@@ -132,7 +134,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Quest to Eigen conversion") {
 		// Create a Quest matrix
-		CompMatr2 quest_mat;
+		quest::CompMatr2 quest_mat;
 		quest_mat.numQubits = 2;
 		quest_mat.numRows = 4;
 
@@ -153,13 +155,13 @@ TEST_CASE_METHOD(QuestFixture,
 		check_matrices_equal(eigen_mat, orig_matrix);
 
 		// Modify Eigen matrix and verify Quest matrix changes
-		eigen_mat(0, 0) = qcomp(1.0, 2.0);
-		check_complex_equal(quest_mat.elems[0][0], qcomp(1.0, 2.0));
+		eigen_mat(0, 0) = quest::qcomp(1.0, 2.0);
+		check_complex_equal(quest_mat.elems[0][0], quest::qcomp(1.0, 2.0));
 	}
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		CompMatr2 quest_mat = conversion::eigen_to_compmatr2(orig_matrix);
+		quest::CompMatr2 quest_mat = conversion::eigen_to_compmatr2(orig_matrix);
 		auto eigen_mat = conversion::compmatr2_to_eigen(quest_mat);
 
 		check_matrices_equal(eigen_mat, orig_matrix);
@@ -173,12 +175,12 @@ TEST_CASE_METHOD(QuestFixture,
 	int const dim = 1 << num_qubits;  // 2^n
 
 	// Create a random square matrix of size 2^n x 2^n
-	Eigen::Matrix<qcomp, Eigen::Dynamic, Eigen::Dynamic> orig_matrix =
+	Eigen::Matrix<quest::qcomp, Eigen::Dynamic, Eigen::Dynamic> orig_matrix =
 			test::support::random_complex_matrix(dim, dim, get_random_generator());
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		CompMatr quest_mat = conversion::eigen_to_compmatr(orig_matrix);
+		quest::CompMatr quest_mat = conversion::eigen_to_compmatr(orig_matrix);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == num_qubits);
@@ -188,19 +190,19 @@ TEST_CASE_METHOD(QuestFixture,
 		check_matrices_equal(quest_as_eigen, orig_matrix);
 
 		// Clean up
-		destroyCompMatr(quest_mat);
+		quest::destroyCompMatr(quest_mat);
 	}
 
 	SECTION("Quest to Eigen conversion") {
 		// Create a Quest matrix
-		CompMatr quest_mat = createCompMatr(num_qubits);
+		quest::CompMatr quest_mat = quest::createCompMatr(num_qubits);
 
 		for (int i = 0; i < dim; ++i) {
 			for (int j = 0; j < dim; ++j) {
 				quest_mat.cpuElems[i][j] = orig_matrix(i, j);
 			}
 		}
-		syncCompMatr(quest_mat);
+		quest::syncCompMatr(quest_mat);
 
 		// Convert Quest to Eigen
 		auto eigen_mat = conversion::compmatr_to_eigen(quest_mat);
@@ -213,22 +215,22 @@ TEST_CASE_METHOD(QuestFixture,
 		check_matrices_equal(eigen_mat, orig_matrix);
 
 		// Modify Eigen matrix and verify Quest matrix changes
-		eigen_mat(0, 0) = qcomp(1.0, 2.0);
-		check_complex_equal(quest_mat.cpuElems[0][0], qcomp(1.0, 2.0));
+		eigen_mat(0, 0) = quest::qcomp(1.0, 2.0);
+		check_complex_equal(quest_mat.cpuElems[0][0], quest::qcomp(1.0, 2.0));
 
 		// Clean up
-		destroyCompMatr(quest_mat);
+		quest::destroyCompMatr(quest_mat);
 	}
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		CompMatr quest_mat = conversion::eigen_to_compmatr(orig_matrix);
+		quest::CompMatr quest_mat = conversion::eigen_to_compmatr(orig_matrix);
 		auto eigen_mat = conversion::compmatr_to_eigen(quest_mat);
 
 		check_matrices_equal(eigen_mat, orig_matrix);
 
 		// Clean up
-		destroyCompMatr(quest_mat);
+		quest::destroyCompMatr(quest_mat);
 	}
 }
 
@@ -236,12 +238,12 @@ TEST_CASE_METHOD(QuestFixture,
                  "DiagMatr1 conversions",
                  "[conversion][fixed-size]") {
 	// Create a random 2-element vector
-	Eigen::Vector<qcomp, 2> orig_vector =
+	Eigen::Vector<quest::qcomp, 2> orig_vector =
 			test::support::random_complex_vector(2, get_random_generator());
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		DiagMatr1 quest_mat = conversion::eigen_to_diagmatr1(orig_vector);
+		quest::DiagMatr1 quest_mat = conversion::eigen_to_diagmatr1(orig_vector);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == 1);
@@ -253,7 +255,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Quest to Eigen conversion") {
 		// Create a Quest matrix
-		DiagMatr1 quest_mat;
+		quest::DiagMatr1 quest_mat;
 		quest_mat.numQubits = 1;
 		quest_mat.numElems = 2;
 
@@ -271,20 +273,20 @@ TEST_CASE_METHOD(QuestFixture,
 		check_vectors_equal(eigen_vec, orig_vector);
 
 		// Modify Eigen vector and verify Quest matrix changes
-		eigen_vec(0) = qcomp(1.0, 2.0);
-		check_complex_equal(quest_mat.elems[0], qcomp(1.0, 2.0));
+		eigen_vec(0) = quest::qcomp(1.0, 2.0);
+		check_complex_equal(quest_mat.elems[0], quest::qcomp(1.0, 2.0));
 
 		// Test diagonal matrix conversion
 		auto diag_mat = conversion::diagmatr1_to_diagonal(quest_mat);
 		REQUIRE(diag_mat.rows() == 2);
 		REQUIRE(diag_mat.cols() == 2);
-		check_complex_equal(diag_mat.diagonal()(0), qcomp(1.0, 2.0));
+		check_complex_equal(diag_mat.diagonal()(0), quest::qcomp(1.0, 2.0));
 		check_complex_equal(diag_mat.diagonal()(1), orig_vector(1));
 	}
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		DiagMatr1 quest_mat = conversion::eigen_to_diagmatr1(orig_vector);
+		quest::DiagMatr1 quest_mat = conversion::eigen_to_diagmatr1(orig_vector);
 		auto eigen_vec = conversion::diagmatr1_to_eigen(quest_mat);
 
 		check_vectors_equal(eigen_vec, orig_vector);
@@ -295,12 +297,12 @@ TEST_CASE_METHOD(QuestFixture,
                  "DiagMatr2 conversions",
                  "[conversion][fixed-size]") {
 	// Create a random 4-element vector
-	Eigen::Vector<qcomp, 4> orig_vector =
+	Eigen::Vector<quest::qcomp, 4> orig_vector =
 			test::support::random_complex_vector(4, get_random_generator());
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		DiagMatr2 quest_mat = conversion::eigen_to_diagmatr2(orig_vector);
+		quest::DiagMatr2 quest_mat = conversion::eigen_to_diagmatr2(orig_vector);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == 2);
@@ -312,7 +314,7 @@ TEST_CASE_METHOD(QuestFixture,
 
 	SECTION("Quest to Eigen conversion") {
 		// Create a Quest matrix
-		DiagMatr2 quest_mat;
+		quest::DiagMatr2 quest_mat;
 		quest_mat.numQubits = 2;
 		quest_mat.numElems = 4;
 
@@ -330,19 +332,19 @@ TEST_CASE_METHOD(QuestFixture,
 		check_vectors_equal(eigen_vec, orig_vector);
 
 		// Modify Eigen vector and verify Quest matrix changes
-		eigen_vec(0) = qcomp(1.0, 2.0);
-		check_complex_equal(quest_mat.elems[0], qcomp(1.0, 2.0));
+		eigen_vec(0) = quest::qcomp(1.0, 2.0);
+		check_complex_equal(quest_mat.elems[0], quest::qcomp(1.0, 2.0));
 
 		// Test diagonal matrix conversion
 		auto diag_mat = conversion::diagmatr2_to_diagonal(quest_mat);
 		REQUIRE(diag_mat.rows() == 4);
 		REQUIRE(diag_mat.cols() == 4);
-		check_complex_equal(diag_mat.diagonal()(0), qcomp(1.0, 2.0));
+		check_complex_equal(diag_mat.diagonal()(0), quest::qcomp(1.0, 2.0));
 	}
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		DiagMatr2 quest_mat = conversion::eigen_to_diagmatr2(orig_vector);
+		quest::DiagMatr2 quest_mat = conversion::eigen_to_diagmatr2(orig_vector);
 		auto eigen_vec = conversion::diagmatr2_to_eigen(quest_mat);
 
 		check_vectors_equal(eigen_vec, orig_vector);
@@ -356,12 +358,12 @@ TEST_CASE_METHOD(QuestFixture,
 	int const dim = 1 << num_qubits;  // 2^n
 
 	// Create a random vector of size 2^n
-	Eigen::Vector<qcomp, Eigen::Dynamic> orig_vector =
+	Eigen::Vector<quest::qcomp, Eigen::Dynamic> orig_vector =
 			test::support::random_complex_vector(dim, get_random_generator());
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		DiagMatr quest_mat = conversion::eigen_to_diagmatr(orig_vector);
+		quest::DiagMatr quest_mat = conversion::eigen_to_diagmatr(orig_vector);
 
 		// Check dimensions
 		REQUIRE(quest_mat.numQubits == num_qubits);
@@ -371,17 +373,17 @@ TEST_CASE_METHOD(QuestFixture,
 		check_vectors_equal(quest_as_eigen, orig_vector);
 
 		// Clean up
-		destroyDiagMatr(quest_mat);
+		quest::destroyDiagMatr(quest_mat);
 	}
 
 	SECTION("Quest to Eigen conversion") {
 		// Create a Quest matrix
-		DiagMatr quest_mat = createDiagMatr(num_qubits);
+		quest::DiagMatr quest_mat = quest::createDiagMatr(num_qubits);
 
 		for (int i = 0; i < dim; ++i) {
 			quest_mat.cpuElems[i] = orig_vector(i);
 		}
-		syncDiagMatr(quest_mat);
+		quest::syncDiagMatr(quest_mat);
 
 		// Convert Quest to Eigen vector
 		auto eigen_vec = conversion::diagmatr_to_eigen(quest_mat);
@@ -393,28 +395,28 @@ TEST_CASE_METHOD(QuestFixture,
 		check_vectors_equal(eigen_vec, orig_vector);
 
 		// Modify Eigen vector and verify Quest matrix changes
-		eigen_vec(0) = qcomp(1.0, 2.0);
-		check_complex_equal(quest_mat.cpuElems[0], qcomp(1.0, 2.0));
+		eigen_vec(0) = quest::qcomp(1.0, 2.0);
+		check_complex_equal(quest_mat.cpuElems[0], quest::qcomp(1.0, 2.0));
 
 		// Test diagonal matrix conversion
 		auto diag_mat = conversion::diagmatr_to_diagonal(quest_mat);
 		REQUIRE(diag_mat.rows() == dim);
 		REQUIRE(diag_mat.cols() == dim);
-		check_complex_equal(diag_mat.diagonal()(0), qcomp(1.0, 2.0));
+		check_complex_equal(diag_mat.diagonal()(0), quest::qcomp(1.0, 2.0));
 
 		// Clean up
-		destroyDiagMatr(quest_mat);
+		quest::destroyDiagMatr(quest_mat);
 	}
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		DiagMatr quest_mat = conversion::eigen_to_diagmatr(orig_vector);
+		quest::DiagMatr quest_mat = conversion::eigen_to_diagmatr(orig_vector);
 		auto eigen_vec = conversion::diagmatr_to_eigen(quest_mat);
 
 		check_vectors_equal(eigen_vec, orig_vector);
 
 		// Clean up
-		destroyDiagMatr(quest_mat);
+		quest::destroyDiagMatr(quest_mat);
 	}
 }
 
@@ -425,12 +427,12 @@ TEST_CASE_METHOD(QuestFixture,
 	int const dim = 1 << num_qubits;  // 2^n
 
 	// Create a random vector of size 2^n
-	Eigen::Vector<qcomp, Eigen::Dynamic> orig_vector =
+	Eigen::Vector<quest::qcomp, Eigen::Dynamic> orig_vector =
 			test::support::random_complex_vector(dim, get_random_generator());
 
 	SECTION("Eigen to Quest conversion") {
 		// Convert Eigen to Quest
-		FullStateDiagMatr quest_mat =
+		quest::FullStateDiagMatr quest_mat =
 				conversion::eigen_to_full_state_diag(orig_vector);
 
 		// Check dimensions
@@ -441,17 +443,17 @@ TEST_CASE_METHOD(QuestFixture,
 		check_vectors_equal(quest_as_eigen, orig_vector);
 
 		// Clean up
-		destroyFullStateDiagMatr(quest_mat);
+		quest::destroyFullStateDiagMatr(quest_mat);
 	}
 
 	SECTION("Quest to Eigen conversion") {
 		// Create a Quest matrix
-		FullStateDiagMatr quest_mat = createFullStateDiagMatr(num_qubits);
+		quest::FullStateDiagMatr quest_mat = quest::createFullStateDiagMatr(num_qubits);
 
 		for (int i = 0; i < dim; ++i) {
 			quest_mat.cpuElems[i] = orig_vector(i);
 		}
-		syncFullStateDiagMatr(quest_mat);
+		quest::syncFullStateDiagMatr(quest_mat);
 
 		// Convert Quest to Eigen vector
 		auto eigen_vec = conversion::full_state_diag_to_eigen(quest_mat);
@@ -463,28 +465,28 @@ TEST_CASE_METHOD(QuestFixture,
 		check_vectors_equal(eigen_vec, orig_vector);
 
 		// Modify Eigen vector and verify Quest matrix changes
-		eigen_vec(0) = qcomp(1.0, 2.0);
-		check_complex_equal(quest_mat.cpuElems[0], qcomp(1.0, 2.0));
+		eigen_vec(0) = quest::qcomp(1.0, 2.0);
+		check_complex_equal(quest_mat.cpuElems[0], quest::qcomp(1.0, 2.0));
 
 		// Test diagonal matrix conversion
 		auto diag_mat = conversion::full_state_diag_to_diagonal(quest_mat);
 		REQUIRE(diag_mat.rows() == dim);
 		REQUIRE(diag_mat.cols() == dim);
-		check_complex_equal(diag_mat.diagonal()(0), qcomp(1.0, 2.0));
+		check_complex_equal(diag_mat.diagonal()(0), quest::qcomp(1.0, 2.0));
 
 		// Clean up
-		destroyFullStateDiagMatr(quest_mat);
+		quest::destroyFullStateDiagMatr(quest_mat);
 	}
 
 	SECTION("Roundtrip conversion") {
 		// Eigen -> Quest -> Eigen
-		FullStateDiagMatr quest_mat =
+		quest::FullStateDiagMatr quest_mat =
 				conversion::eigen_to_full_state_diag(orig_vector);
 		auto eigen_vec = conversion::full_state_diag_to_eigen(quest_mat);
 
 		check_vectors_equal(eigen_vec, orig_vector);
 
 		// Clean up
-		destroyFullStateDiagMatr(quest_mat);
+		quest::destroyFullStateDiagMatr(quest_mat);
 	}
 }

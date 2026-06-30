@@ -1,24 +1,27 @@
 //
 // Created by Erich Essmann on 09/04/2025.
 //
-#pragma once
+module;
 
 #include <cmath>
 #include <complex>
 #include <cstddef>
-#include <Eigen/Eigen>
 #include <limits>
 #include <numbers>
 #include <type_traits>
-#include <utility>
 
-#include "dct.hpp"
-#include "function_info.hpp"
+#include <Eigen/Eigen>
+#include <autodiff/forward/dual.hpp>
 
-namespace qsp_tools::chebyshev {
+export module qsp.utils.chebyshev;
+
+import qsp.utils.function_info;
+import utils.dct;
+
+export namespace qsp_tools::chebyshev {
 
 /**
- * @file chebyshev.hpp
+ * @file chebyshev.ixx
  * @brief Chebyshev polynomial utilities and basis conversions for QSP/QSVT.
  *
  * This header provides numerically robust primitives for working with

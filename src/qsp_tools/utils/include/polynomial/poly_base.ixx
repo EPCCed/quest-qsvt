@@ -1,8 +1,15 @@
-#pragma once
+module;
+#include <cmath>
 
-#include "basis.hpp"
+#include <Eigen/Dense>
+#include <unsupported/Eigen/FFT>
+#include <spdlog/spdlog.h>
+#include <range/v3/range/conversion.hpp>
 
-namespace qsp_tools::polynomial {
+export module qsp.utils.polynomial:poly_base;
+import :basis;
+
+export namespace qsp_tools::polynomial {
 
 // ------------------------------------------------------------------------------------------
 // PolyBase

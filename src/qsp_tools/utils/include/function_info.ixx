@@ -1,19 +1,22 @@
 //
 // Created by Erich Essmann on 18/06/2025.
 //
-#pragma once
 
+module;
 #include <autodiff/common/numbertraits.hpp>
-#include <autodiff/forward/dual/dual.hpp>
+#include <autodiff/forward/dual.hpp>
 #include <boost/multiprecision/fwd.hpp>
 #include <complex>
 #include <concepts>
 #include <cstddef>
-#include <intervals/traits.hpp>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
+export module qsp.utils.function_info;
+import intervals;
+
+export {
 template <typename T>
 /**
  * @file function_info.hpp
@@ -36,8 +39,9 @@ template <typename T>
  */
 struct autodiff::detail::ArithmeticTraits<std::complex<T>>
 		: ArithmeticTraits<T> {};  // namespace autodiff::detail
+}
 
-namespace qsp_tools {
+export namespace qsp_tools {
 
 /**
  * @brief Primary function trait template (unspecialized).

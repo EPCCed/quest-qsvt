@@ -1,9 +1,11 @@
 //
 // Created by Erich Essmann on 13/06/2025.
 //
-#include "critical_points.hpp"
+module;
 #include <format>
 #include <string_view>
+
+module qsp.utils.critical_points;
 
 auto fmt::formatter<qsp_tools::critical_point::NewtonResult>::format(
 		qsp_tools::critical_point::NewtonResult newton_result,

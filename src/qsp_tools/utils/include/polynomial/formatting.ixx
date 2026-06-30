@@ -1,6 +1,12 @@
-#pragma once
+module;
+#include <cmath>
 
-#include "laurent_norms.hpp"
+#include <fmt/format.h>
+
+export module qsp.utils.polynomial:formatter;
+import :laurent_norm;
+
+export {
 
 template <typename Scalar, qsp_tools::polynomial::Basis B>
 struct fmt::formatter<qsp_tools::polynomial::Polynomial<Scalar, B>> {
@@ -74,8 +80,9 @@ struct fmt::formatter<qsp_tools::polynomial::PolynomialError>
 	auto format(qsp_tools::polynomial::PolynomialError polynomial_error,
 	            format_context& ctx) const -> format_context::iterator;
 };
+}
 
-namespace qsp_tools::polynomial {
+export namespace qsp_tools::polynomial {
 // ------------------------------------------------------------------------------------------
 // Convenient aliases
 // ------------------------------------------------------------------------------------------

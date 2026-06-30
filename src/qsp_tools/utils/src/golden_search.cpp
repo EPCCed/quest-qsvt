@@ -1,14 +1,14 @@
 //
 // Created by Erich Essmann on 03/07/2025.
 //
-
-#include "golden_search.hpp"
+module;
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <string_view>
-#include "function_info.hpp"
+
+module qsp.utils.golden_search;
 
 namespace qsp_tools::golden_search {
 

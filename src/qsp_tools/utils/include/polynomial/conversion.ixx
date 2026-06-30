@@ -1,8 +1,12 @@
-#pragma once
+module;
+#include <cstdint>
 
-#include "core.hpp"
+#include <Eigen/Dense>
 
-namespace qsp_tools::polynomial::detail {
+export module qsp.utils.polynomial:conversion;
+import :core;
+
+export namespace qsp_tools::polynomial::detail {
 
 template <typename Scalar>
 auto cheb_to_monomial(Polynomial<Scalar, Basis::Chebyshev> const& p)

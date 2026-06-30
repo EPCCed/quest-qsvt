@@ -1,8 +1,7 @@
 //
 // Remez exchange algorithm for Chebyshev (minimax) polynomial approximation.
 //
-#pragma once
-
+module;
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -21,15 +20,16 @@
 #include <range/v3/view/iota.hpp>
 #include <range/v3/view/transform.hpp>
 
-#include "chebyshev.hpp"
-#include "critical_points.hpp"
-#include "function_info.hpp"
-#include "interval_derivative.hpp"
+export module qsp.utils.remez;
+import qsp.utils.chebyshev;
+import qsp.utils.critical_points;
+import qsp.utils.function_info;
+import qsp.utils.interval_derivative;
 
-namespace qsp_tools::remez {
+export namespace qsp_tools::remez {
 
 /**
- * @file remez.hpp
+ * @file remez.ixx
  * @brief Chebyshev-basis Remez exchange approximation on a real interval.
  *
  * Implements a practical variant of the Remez exchange algorithm to compute

@@ -1,8 +1,16 @@
-#pragma once
+module;
+#include <algorithm>
+#include <bit>
+#include <cmath>
 
-#include "norms.hpp"
+#include <Eigen/Dense>
+#include <spdlog/spdlog.h>
+#include <range/v3/algorithm/fold_left.hpp>
 
-namespace qsp_tools::polynomial {
+export module qsp.utils.polynomial:laurent_norm;
+import :norms;
+
+export namespace qsp_tools::polynomial {
 
 namespace details::laurent {
 template <typename Scalar>

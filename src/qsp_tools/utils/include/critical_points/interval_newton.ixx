@@ -1,8 +1,14 @@
-#pragma once
+module;
+#include <queue>
 
-#include "types.hpp"
+#include <spdlog/spdlog.h>
+#include <range/v3/view/drop.hpp>
 
-namespace qsp_tools::critical_point {
+
+export module qsp.utils.critical_points:interval_newton;
+import :types;
+
+export namespace qsp_tools::critical_point {
 
 /**
  * @brief Interval Newton solver isolating all roots in a given interval.

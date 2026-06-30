@@ -1,8 +1,7 @@
 //
 // Golden-section search for 1D unimodal minimization with robust typing.
 //
-#pragma once
-
+module;
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -15,12 +14,13 @@
 #include <spdlog/spdlog.h>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 
-#include "function_info.hpp"
+export module qsp.utils.golden_search;
+import qsp.utils.function_info;
 
-namespace qsp_tools::golden_search {
+export namespace qsp_tools::golden_search {
 
 /**
- * @file golden_search.hpp
+ * @file golden_search.ixx
  * @brief Golden-section search utilities for scalar objective minimization.
  *
  * Provides a templated golden-section optimizer for minimising a real-valued
@@ -292,3 +292,4 @@ template <typename F>
 }
 
 }  // namespace qsp_tools::golden_search
+

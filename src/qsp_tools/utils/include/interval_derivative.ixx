@@ -1,21 +1,22 @@
 //
 // Created by Erich Essmann on 18/06/2025.
 //
-#pragma once
-
+module;
 #include <tuple>
 #include <type_traits>
 
 #include <autodiff/forward/dual.hpp>
-#include <intervals.hpp>
 
-#include "function_info.hpp"
+export module qsp.utils.interval_derivative;
+import qsp.utils.function_info;
+import intervals;
 
-namespace qsp_tools::critical_point {
+
+export namespace qsp_tools::critical_point {
 namespace qi = quest_qsvt::intervals;
 
 /**
- * @file interval_derivative.hpp
+ * @file interval_derivative.ixx
  * @brief Interval arithmetic types and autodiff-based interval derivatives.
  *
  * This header provides interval types backed by quest_qsvt::intervals, along with
@@ -38,7 +39,7 @@ concept interval_real = qi::production_interval_endpoint<std::remove_cvref_t<T>>
 template <typename T>
 using interval_t = qi::interval<T>;
 }  // namespace qsp_tools::critical_point
-
+export {
 /**
  * @brief Enable autodiff arithmetic for quest_qsvt interval types.
  */
@@ -47,8 +48,8 @@ struct autodiff::detail::ArithmeticTraits<
 		qsp_tools::critical_point::interval_t<T>> {
 	static constexpr bool isArithmetic = true;
 };
-
-namespace qsp_tools::critical_point {
+}
+export namespace qsp_tools::critical_point {
 
 /**
  * @brief First-order autodiff dual with interval base and epsilon parts.
@@ -86,7 +87,7 @@ template <typename T>
 	if constexpr (qi::is_interval_v<T>) {
 		return value;
 	} else {
-		return qi::detail::scalar_interval<scalar_t>(value);
+		return {value};
 	}
 }
 

@@ -1,11 +1,12 @@
 //
 // Nonlinear Laurent Fourier Transform (NLFT) utilities for QSP/QSVT.
 //
-#pragma once
+module;
 #include "config/eigen.hpp"
 
 #include <cmath>
 #include <complex>
+#include <expected>
 #include <numbers>
 #include <optional>
 #include <utility>
@@ -19,11 +20,12 @@
 #include <range/v3/view/concat.hpp>
 #include <unsupported/Eigen/FFT>
 
-#include "function_info.hpp"
-#include "polynomial.hpp"
-#include "weiss.hpp"
+export module qsp.utils.nlft;
+import qsp.utils.function_info;
+import qsp.utils.polynmial;
+import qsp.utils.weiss;
 
-namespace qsp_tools::nlft {
+export namespace qsp_tools::nlft {
 
 using polynomial::Basis;
 using polynomial::Laurent;

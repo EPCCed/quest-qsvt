@@ -1,18 +1,12 @@
 //
 // Critical point location using Interval Newton and interval arithmetic.
 //
-#pragma once
-
+module;
 #include <algorithm>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
-#include <cstdint>
 #include <expected>
-#include <queue>
-#include <stdexcept>
-#include <type_traits>
-#include <utility>
 #include <vector>
 
 #include <fmt/format.h>
@@ -21,13 +15,14 @@
 #include <range/v3/view/drop.hpp>
 #include <range/v3/view/transform.hpp>
 
-#include "function_info.hpp"
-#include "interval_derivative.hpp"
+export module qsp.utils.critical_points:types;
+import qsp.utils.function_info;
+import qsp.utils.interval_derivative;
 
-namespace qsp_tools::critical_point {
+export namespace qsp_tools::critical_point {
 
 /**
- * @file critical_points.hpp
+ * @file critical_points.ixx
  * @brief Interval-Newton based critical point finding utilities for QSP/QSVT.
  *
  * This header provides:

@@ -21,32 +21,30 @@ target_sources(
 				 BASE_DIRS
 				 include
 				 FILES
-				 include/qsp_utils.hpp
-				 include/chebyshev.hpp
-				 include/golden_search.hpp
-				 include/remez.hpp
-				 include/critical_points.hpp
-				 include/critical_points/finder.hpp
-				 include/critical_points/formatters.hpp
-				 include/critical_points/interval_newton.hpp
-				 include/critical_points/types.hpp
-				 include/function_info.hpp
-				 include/interval_derivative.hpp
-				 include/polynomial.hpp
-				 include/polynomial/basis.hpp
-				 include/polynomial/conversion.hpp
-				 include/polynomial/core.hpp
-				 include/polynomial/evaluation.hpp
-				 include/polynomial/formatting.hpp
-				 include/polynomial/laurent_norms.hpp
-				 include/polynomial/norms.hpp
-				 include/polynomial/operations.hpp
-				 include/polynomial/poly_base.hpp
-				 include/nlft.hpp
-				 include/weiss.hpp
-)
-
-target_sources(qsp_utils PRIVATE src/critical_points.cpp src/golden_search.cpp src/polynomial.cpp)
+				 include/qsp_utils.ixx
+				 include/chebyshev.ixx
+				 include/golden_search.ixx
+				 include/remez.ixx
+				 include/critical_points.ixx
+				 include/critical_points/finder.ixx
+				 include/critical_points/formatters.ixx
+				 include/critical_points/interval_newton.ixx
+				 include/critical_points/types.ixx
+				 include/function_info.ixx
+				 include/interval_derivative.ixx
+				 include/polynomial.ixx
+				 include/polynomial/basis.ixx
+				 include/polynomial/conversion.ixx
+				 include/polynomial/core.ixx
+				 include/polynomial/evaluation.ixx
+				 include/polynomial/formatting.ixx
+				 include/polynomial/laurent_norms.ixx
+				 include/polynomial/norms.ixx
+				 include/polynomial/operations.ixx
+				 include/polynomial/poly_base.ixx
+				 include/nlft.ixx
+				 include/weiss.ixx
+		PRIVATE src/critical_points.cpp src/golden_search.cpp src/polynomial.cpp)
 
 if(OpenMP_FOUND)
 	target_link_libraries(qsp_utils PRIVATE OpenMP::OpenMP_CXX)

@@ -1,8 +1,7 @@
-#pragma once
+export module qsp.utils.critical_points:finder;
+import :interval_newton;
 
-#include "interval_newton.hpp"
-
-namespace qsp_tools::critical_point {
+export namespace qsp_tools::critical_point {
 
 /**
  * @brief Critical point representation with interval location and type.

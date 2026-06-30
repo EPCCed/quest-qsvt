@@ -44,7 +44,7 @@ target_link_libraries(
 					quest_qsvt::utilities
 					quest_qsvt::qsvt_config
 						quest_qsvt::convert
-						QuEST::QuEST
+		quest_qsvt::quest
 	)
 if(MPI_FOUND)
 	target_link_libraries(unit_tests_conversion PRIVATE MPI::MPI_CXX)

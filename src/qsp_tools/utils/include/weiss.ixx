@@ -1,8 +1,7 @@
 //
 // Created by erich on 30/08/2025.
 //
-#pragma once
-
+module;
 #include "config/eigen.hpp"
 
 #include <concepts>
@@ -13,13 +12,18 @@
 #include <Eigen/Eigen>
 #include <unsupported/Eigen/FFT>
 
-#include "formatter.hpp"
-#include "polynomial.hpp"
+#include <range/v3/view/transform.hpp>
+#include <range/v3/range/conversion.hpp>
 
-namespace qsp_tools::weiss {
+export module qsp.utils.weiss;
+import qsp.utils.function_info;
+import qsp.utils.polynmial;
+import utils.format;
+
+export namespace qsp_tools::weiss {
 
 /**
- * @file weiss.hpp
+ * @file weiss.ixx
  * @brief Weiss (autocompletion) procedure for
  * constructing \f$A(z)\f$ from \f$B(z)\f$.
  *

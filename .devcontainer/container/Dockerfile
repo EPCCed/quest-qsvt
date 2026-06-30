@@ -21,7 +21,7 @@ RUN pushd /opt && \
     git clone -b devel https://github.com/QuEST-Kit/QuEST.git && \
     mkdir -p QuEST/build && \
     pushd QuEST/build && \
-    cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/ .. && \
+    cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/quest .. && \
     ninja install && \
     popd && \
     rm -rf QuEST && \

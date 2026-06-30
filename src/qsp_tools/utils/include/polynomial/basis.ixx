@@ -1,48 +1,33 @@
 //
 // Created by Erich Essmann on 20/08/2025.
 //
-#pragma once
+module;
 
 #include <algorithm>
 #include <array>
-#include <bit>
-#include <cassert>
 #include <cmath>
 #include <complex>
 #include <cstddef>
-#include <cstdint>
 #include <expected>
-#include <initializer_list>
 #include <limits>
 #include <map>
 #include <numbers>
-#include <optional>
-#include <stdexcept>
-#include <string_view>
-#include <unordered_map>
-#include <utility>
-#include <vector>
 
 #include <Eigen/Eigen>
 #include <unsupported/Eigen/FFT>
 
-#include <Eigen/src/Core/Matrix.h>
-#include <Eigen/src/Core/util/Constants.h>
-#include <Eigen/src/SVD/BDCSVD.h>
-#include <fmt/format.h>
-#include <spdlog/spdlog.h>
+#include <range/v3/view/transform.hpp>
 #include <range/v3/view/iota.hpp>
 
-#include "formatter.hpp"
+export module qsp.utils.polynomial:basis;
+import qsp.utils.chebyshev;
+import qsp.utils.function_info;
+import qsp.utils.golden_search;
+import utils;
 
-#include "chebyshev.hpp"
-#include "dct.hpp"
-#include "function_info.hpp"
-#include "golden_search.hpp"
-
-namespace qsp_tools::polynomial {
+export namespace qsp_tools::polynomial {
 /**
- * @file polynomial.hpp
+ * @file basis.ixx
  * @brief Basis-agnostic polynomial representation with evaluation and algebra.
  *
  * This header defines a templated `Polynomial<Scalar, Basis>` type supporting

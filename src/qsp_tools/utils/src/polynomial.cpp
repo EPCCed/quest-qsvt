@@ -1,11 +1,10 @@
 //
 // Created by Erich Essmann on 26/08/2025.
 //
+module;
 #include <format>
 #include <string_view>
-
-#include "formatter.hpp"
-#include "polynomial.hpp"
+module qsp.utils.polynomial;
 
 // enum class PolynomialError : uint8_t {
 //   SizeMismatch,
