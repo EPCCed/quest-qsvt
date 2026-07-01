@@ -4,8 +4,10 @@
 module;
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 #include <autodiff/forward/dual.hpp>
+#include <autodiff/forward/utils/derivative.hpp>
 
 export module qsp.utils.interval_derivative;
 import qsp.utils.function_info;
@@ -83,11 +85,21 @@ template <typename T>
 template <typename T>
 [[nodiscard]] auto make_derivative_seed(T const& value)
 		-> interval_t<derivative_scalar_t<T>> {
-	using scalar_t = derivative_scalar_t<T>;
 	if constexpr (qi::is_interval_v<T>) {
 		return value;
 	} else {
 		return {value};
+	}
+}
+
+template <typename Expr>
+auto evaluate_autodiff_result(Expr&& expr) {
+	if constexpr (autodiff::detail::isExpr<std::remove_cvref_t<Expr>>) {
+		autodiff::detail::DualType<std::remove_cvref_t<Expr>> result{};
+		autodiff::detail::assign(result, std::forward<Expr>(expr));
+		return result;
+	} else {
+		return std::forward<Expr>(expr);
 	}
 }
 
@@ -126,8 +138,9 @@ auto make_interval_derivatives(Func&& fun) {
 			return detail::make_rounding_failure<T>();
 		}
 		interval_dual<scalar_t> xd{detail::make_derivative_seed(x)};
-		return autodiff::derivative(stored_fun, autodiff::wrt(xd),
-		                            autodiff::at(xd));
+		autodiff::seed(autodiff::wrt(xd), interval_t<scalar_t>{1});
+		auto result = detail::evaluate_autodiff_result(stored_fun(xd));
+		return autodiff::derivative(result);
 	};
 
 	// second derivative
@@ -141,8 +154,9 @@ auto make_interval_derivatives(Func&& fun) {
 			return detail::make_rounding_failure<T>();
 		}
 		interval_dual_2nd<scalar_t> xd{detail::make_derivative_seed(x)};
-		return autodiff::derivative<2>(stored_fun, autodiff::wrt(xd),
-		                               autodiff::at(xd));
+		autodiff::seed(autodiff::wrt(xd), interval_t<scalar_t>{1});
+		auto result = detail::evaluate_autodiff_result(stored_fun(xd));
+		return autodiff::derivative<2>(result);
 	};
 
 	return std::make_tuple(df, d2f);

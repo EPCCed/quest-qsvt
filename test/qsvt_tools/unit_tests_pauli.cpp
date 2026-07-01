@@ -3,16 +3,18 @@
 //
 
 #include "config/eigen.hpp"
-#include "pauli_decomposer.hpp"
-#include "test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
+#include <Eigen/Dense>
+
 #include <cmath>
 #include <complex>
-#include <Eigen/Dense>
 #include <numbers>
 #include <random>
+
+import quest.test.support;
+import qsvt.tools;
 
 using Eigen::MatrixXcd;
 using std::complex;

@@ -1,9 +1,9 @@
-#include <intervals/core.hpp>
-#include <intervals/set_ops.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <limits>
+
+import intervals;
 
 TEST_CASE("intervals represent empty and point sets", "[intervals]")
 {

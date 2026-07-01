@@ -8,17 +8,17 @@ target_sources(
 					run.cpp
 					setup.cpp
 	PUBLIC FILE_SET
-				 headers
+				 cxx_modules
 				 TYPE
-				 HEADERS
-				 BASE_DIRS
-				 ${CMAKE_CURRENT_SOURCE_DIR}
+				 CXX_MODULES
 				 FILES
-				 qsvt_driver.hpp
-)
-target_include_directories(
-	qsvt_driver PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-	                   $<INSTALL_INTERFACE:include>
+				 qsvt_driver.ixx
+	PRIVATE FILE_SET
+				 internal_cxx_modules
+				 TYPE
+				 CXX_MODULES
+				 FILES
+				 detail.ixx
 )
 target_link_libraries(
 	qsvt_driver
@@ -38,6 +38,10 @@ target_link_libraries(
 				 qsvt_tools
 				 utilities
 				 convert
+				 json_reader
+				 pennylane_shard
+				 matrix_reader
+				 block_encoding_io
 				 io_manager
 				 Boost::boost
 				 quest_qsvt::quest

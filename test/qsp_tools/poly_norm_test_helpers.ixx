@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 //
 // Created by Erich Essmann on 28/08/2025.
@@ -21,19 +21,20 @@
 #include <type_traits>
 #include <vector>
 
-#include "golden_search.hpp"
-#include "polynomial.hpp"
+export module quest.test.qsp.poly_norm;
+
+export import qsp;
 
 using namespace qsp_tools;
 using namespace qsp_tools::polynomial;
 using namespace Catch;
 
-namespace {
+export namespace test::qsp::poly_norm {
 // ------------------------------------------------------------------------------------------
 // Helpers
 // ------------------------------------------------------------------------------------------
 template <typename T>
-static T urand(std::mt19937& rng, T lo, T hi) {
+T urand(std::mt19937& rng, T lo, T hi) {
 	std::uniform_real_distribution<T> d(lo, hi);
 	return d(rng);
 }
@@ -43,7 +44,7 @@ static T urand(std::mt19937& rng, T lo, T hi) {
 // - strategy: coarse grid -> keep top-K windows -> refine L levels ->
 // (optional) golden polish
 template <typename P, typename Real>
-static auto brute_sup_interval(
+auto brute_sup_interval(
 		P const& p,
 		Real a,
 		Real b,
@@ -169,7 +170,7 @@ static auto brute_sup_interval(
 // - Coarse theta grid -> keep top-K arcs -> refine L levels on theta ->
 // (optional) golden polish.
 template <typename P, typename Real>
-static auto brute_sup_disc(P const& p,
+auto brute_sup_disc(P const& p,
                            std::complex<Real> c,
                            Real R,
                            int initial_M = 2049,  // theta samples
@@ -362,4 +363,4 @@ Poly random_poly(int deg, RNG& rng) {
 		return Poly{std::move(c)};
 	}
 }
-}  // namespace
+}  // namespace test::qsp::poly_norm

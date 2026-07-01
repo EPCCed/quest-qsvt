@@ -98,28 +98,28 @@ The main binary is `qsvt_bin` under your build preset directory. It requires an 
 
 ```bash
 # Default workflow: solve a full-rank square system A x = b in original space
-./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin solve \
   --matrix datasets/system.h5 \
   --rhs-state-file snapshots/b_vector.h5 \
   --solution-output snapshots/x_vector.h5 \
   --state-output snapshots/x_state.h5
 
 # Use the native classic-QSVT path instead of the generalized path
-./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin solve \
   --matrix datasets/system.h5 \
   --rhs-state-file snapshots/b_vector.h5 \
   --method classic \
   --solution-output snapshots/x_vector.h5
 
 # Use a preset right-hand side instead of loading b from disk
-./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin solve \
   --matrix datasets/system.h5 \
   --qsp configs/qsp_angles.json \
   --init-state plus \
   --method classic
 
 # Expert workflow: operate on an embedded register directly
-./out/build/unix-clang-debug/src/driver/qsvt_bin embedded \
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin embedded \
   --matrix datasets/system.h5 \
   --qsp configs/gqsp_angles.json \
   --data-state-file snapshots/b_vector.h5 \
@@ -128,7 +128,7 @@ The main binary is `qsvt_bin` under your build preset directory. It requires an 
   --state-output snapshots/final_register.h5
 
 # Request a tighter Pennylane inverse approximation bucket when --qsp is omitted
-./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin solve \
   --matrix datasets/system.h5 \
   --rhs-state-file snapshots/b_vector.h5 \
   --inverse-max-error 0.001

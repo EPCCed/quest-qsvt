@@ -1,8 +1,9 @@
-#include <intervals/sign.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <limits>
+
+import intervals;
 
 TEST_CASE("sign values support unary and multiplicative algebra", "[intervals]")
 {

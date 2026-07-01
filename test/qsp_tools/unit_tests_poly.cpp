@@ -12,6 +12,10 @@
 
 #include <fmt/format.h>
 #include <boost/multiprecision/cpp_bin_float.hpp>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
+#include <spdlog/spdlog.h>
+
 #include <cmath>
 #include <complex>
 #include <map>
@@ -20,9 +24,7 @@
 #include <ranges>
 #include <type_traits>
 
-#include "dct.hpp"
-#include "formatter.hpp"
-#include "polynomial.hpp"
+import qsp;
 
 using namespace qsp_tools;
 using namespace Catch;

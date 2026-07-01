@@ -2,15 +2,17 @@
 // Created by Erich Essmann on 17/02/2025.
 //
 #include "config/eigen.hpp"
-#include "test_helpers.hpp"
 
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <Eigen/Dense>
+
+#include <print>
 #include <random>
 
-#include "encoding/block_encoding.hpp"
+import quest.test.support;
+import qsvt.tools;
 
 template <int N>
 constexpr auto matrix_dim() -> int {

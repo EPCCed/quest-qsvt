@@ -1,11 +1,11 @@
-#include <intervals/decorated_arithmetic.hpp>
-#include <intervals/decorated_math.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
 #include <limits>
 #include <numbers>
+
+import intervals;
 
 TEST_CASE("same_decorated_interval preserves structural equality for canonical decorations",
 		  "[intervals]")

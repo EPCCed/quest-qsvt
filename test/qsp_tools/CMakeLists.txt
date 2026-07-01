@@ -1,5 +1,37 @@
 find_package(CLI11 CONFIG REQUIRED)
 
+add_library(qsp_test_support)
+target_sources(
+	qsp_test_support
+	PUBLIC
+		FILE_SET qsp_test_modules
+		TYPE CXX_MODULES
+		BASE_DIRS .
+		FILES critical_test_helpers.ixx
+		      poly_norm_test_helpers.ixx
+		      random_poly_helpers.ixx
+		      chebyshev_test_helpers.ixx
+		      nlft_bench_models.ixx
+		      nlft_bench_io.ixx
+)
+target_link_libraries(
+	qsp_test_support
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+	PUBLIC Catch2::Catch2
+				 Eigen3::Eigen
+				 fmt::fmt-header-only
+				 spdlog::spdlog_header_only
+				 range-v3::range-v3
+				 glaze::glaze
+				 quest_qsvt::qsvt_config
+				 quest_qsvt::utilities
+				 quest_qsvt::qsp_tools
+)
+if(TARGET quest_qsvt::intervals)
+	target_link_libraries(qsp_test_support PUBLIC quest_qsvt::intervals)
+endif()
+
 add_executable(unit_tests_remez)
 target_sources(unit_tests_remez PRIVATE unit_tests_remez.cpp)
 target_link_libraries(
@@ -37,7 +69,6 @@ target_sources(
 	unit_tests_critical
 	PRIVATE critical_finder_tests.cpp
 	        critical_interval_newton_tests.cpp
-	        critical_test_helpers.hpp
 )
 target_link_libraries(
 	unit_tests_critical
@@ -51,6 +82,7 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					qsp_test_support
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
@@ -139,7 +171,6 @@ target_sources(
 	        poly_disc_norm_tests.cpp
 	        poly_interval_norm_tests.cpp
 	        poly_laurent_norm_tests.cpp
-	        poly_norm_test_helpers.hpp
 )
 target_link_libraries(
 	unit_tests_poly
@@ -154,6 +185,7 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					qsp_test_support
 )
 
 catch_discover_tests(
@@ -176,7 +208,6 @@ target_sources(
 	PRIVATE chebyshev_conversion_tests.cpp
 	        chebyshev_eval_tests.cpp
 	        chebyshev_roundtrip_tests.cpp
-	        chebyshev_test_helpers.hpp
 )
 target_link_libraries(
 	unit_tests_chebyshev
@@ -190,6 +221,7 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					qsp_test_support
 )
 
 catch_discover_tests(
@@ -220,6 +252,7 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					qsp_test_support
 )
 
 catch_discover_tests(
@@ -240,8 +273,6 @@ add_executable(nlft_bench_harness)
 target_sources(
 	nlft_bench_harness
 	PRIVATE nlft_bench_harness.cpp
-	        nlft_bench_models.hpp
-	        nlft_bench_io.hpp
 )
 target_link_libraries(
 	nlft_bench_harness
@@ -256,6 +287,7 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					qsp_test_support
 )
 
 add_executable(unit_tests_weiss)
@@ -273,6 +305,7 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					qsp_test_support
 )
 
 catch_discover_tests(

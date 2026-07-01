@@ -9,7 +9,7 @@ export import :set;
 export import :set.ops;
 export import :logic;
 export import :sign;
-export import :contraints;
+export import :constraints;
 export import :arithmetic;
 export import :math;
 export import :decorated.arithmetic;

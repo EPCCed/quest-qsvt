@@ -4,6 +4,7 @@ module;
 
 export module qsvt.tools.gates:projector;
 import :base;
+import quest;
 
 export namespace qsvt_tools::gates {
 
@@ -15,7 +16,7 @@ class BasisProjectorOperation : public GateOperation {
 			                .target_qubits_ = std::move(target_qubits)},
 				outcomes_(std::move(outcomes)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto outcomes() const -> std::vector<int> const& {
@@ -40,7 +41,7 @@ class LogicalSubspaceProjectorOp : public GateOperation {
 				query_qubits_(std::move(query_qubits)),
 				isometry_(std::move(isometry)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto ancilla_qubits() const -> std::vector<int> {

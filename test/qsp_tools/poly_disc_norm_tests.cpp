@@ -1,4 +1,21 @@
-#include "poly_norm_test_helpers.hpp"
+#include <catch2/catch_get_random_seed.hpp>
+#include <catch2/catch_template_test_macros.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_all.hpp>
+
+#include <array>
+#include <complex>
+#include <cmath>
+#include <random>
+#include <tuple>
+
+import quest.test.qsp.poly_norm;
+
+using namespace qsp_tools;
+using namespace qsp_tools::polynomial;
+using namespace Catch;
+using namespace test::qsp::poly_norm;
 
 // ------------------------------------------------------------------------------------------
 // Disc sup-norm (complex): maximum modulus principle on boundary

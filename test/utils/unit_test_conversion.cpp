@@ -9,9 +9,8 @@
 #include <Eigen/Dense>
 #include "config/eigen.hpp"
 
-#include "test_helpers.hpp"
-
 import quest;
+import quest.test.support;
 import conversion;
 
 using Catch::Matchers::AllMatch;

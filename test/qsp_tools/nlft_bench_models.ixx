@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <algorithm>
 #include <cstddef>
@@ -14,14 +14,13 @@
 #include <vector>
 
 #include <Eigen/Eigen>
+#include <fmt/format.h>
 
-#include "formatter.hpp"
-#include "nlft.hpp"
-#include "polynomial.hpp"
-#include "qsp_solver.hpp"
-#include "weiss.hpp"
+export module quest.test.qsp.nlft.bench_models;
 
-namespace test::nlft_bench {
+export import qsp;
+
+export namespace test::nlft_bench {
 
 using scalar_type = std::complex<double>;
 using monomial_poly = qsp_tools::polynomial::Monomial<scalar_type>;

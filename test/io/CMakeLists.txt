@@ -1,3 +1,13 @@
+set(
+	QUEST_QSVT_IO_MODULE_PROVIDERS
+	quest_qsvt::io_manager
+	quest_qsvt::json_reader
+	pennylane_shard
+	quest_qsvt::matrix_reader
+	quest_qsvt::state_vector_io
+	quest_qsvt::block_encoding_io
+)
+
 # --- Tests (HDF5)
 add_executable(unit_tests_h5_loader unit_tests_h5_loader.cpp)
 target_link_libraries(
@@ -11,7 +21,7 @@ target_link_libraries(
 					range-v3::range-v3
 					h5pp::h5pp # or your HDF5 library target(s)
 )
-target_link_libraries(unit_tests_h5_loader PRIVATE h5_reader reader_common)
+target_link_libraries(unit_tests_h5_loader PRIVATE ${QUEST_QSVT_IO_MODULE_PROVIDERS})
 target_compile_definitions(unit_tests_h5_loader PRIVATE H5_FIXTURE_DIR="${TEST_FIXTURE_DIR}")
 add_dependencies(unit_tests_h5_loader test_fixtures)
 
@@ -36,7 +46,7 @@ target_link_libraries(
 					quest_qsvt::quest_qsvt_options
 					Catch2::Catch2WithMain
 					glaze::glaze
-					json_reader
+					${QUEST_QSVT_IO_MODULE_PROVIDERS}
 )
 
 catch_discover_tests(
@@ -64,7 +74,7 @@ target_link_libraries(
 					spdlog::spdlog_header_only
 					Eigen3::Eigen
 					h5pp::h5pp
-					state_vector_io
+					${QUEST_QSVT_IO_MODULE_PROVIDERS}
 )
 
 catch_discover_tests(

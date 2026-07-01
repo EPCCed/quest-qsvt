@@ -1,5 +1,3 @@
-#include "hadamard_driver.hpp"
-
 #include <CLI/CLI.hpp>
 #include <CLI/ExtraValidators.hpp>
 
@@ -11,6 +9,8 @@
 #include <string_view>
 
 #include <spdlog/spdlog.h>
+
+import qsvt.hadamard_driver;
 
 namespace {
 

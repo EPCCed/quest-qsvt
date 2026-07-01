@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <chrono>
 #include <cerrno>
@@ -15,10 +15,13 @@
 
 #include <fmt/format.h>
 #include <glaze/glaze.hpp>
+#include <Eigen/Core>
 
-#include "nlft_bench_models.hpp"
+export module quest.test.qsp.nlft.bench_io;
 
-namespace test::nlft_bench {
+export import quest.test.qsp.nlft.bench_models;
+
+export namespace test::nlft_bench {
 
 inline constexpr std::string_view k_schema_version = "0.1.0";
 
@@ -141,9 +144,18 @@ inline auto append_jsonl(std::filesystem::path const& path, ResultRow const& row
 	return {};
 }
 
+inline auto result_row_json(ResultRow const& row)
+		-> std::expected<std::string, std::string> {
+	auto encoded = glz::write_json(row);
+	if (!encoded) {
+		return std::unexpected("failed to serialize result row");
+	}
+	return *encoded;
+}
+
 }  // namespace test::nlft_bench
 
-namespace glz {
+export namespace glz {
 
 template <>
 struct meta<test::nlft_bench::CorpusCase> {

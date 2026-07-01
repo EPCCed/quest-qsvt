@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <filesystem>
 #include <optional>
@@ -8,7 +8,13 @@
 
 #include <glaze/glaze.hpp>
 
-namespace test::oracles {
+#ifndef QUEST_QSVT_QSP_ORACLE_FIXTURE_DIR
+#	error "QUEST_QSVT_QSP_ORACLE_FIXTURE_DIR must be provided by CMake"
+#endif
+
+export module quest.test.support:qsp_oracles;
+
+export namespace test::oracles {
 
 struct SamplePoint {
 	double x = 0.0;
@@ -48,38 +54,9 @@ struct GeneralizedFixture {
 	std::vector<GeneralizedCase> cases;
 };
 
-inline auto fixture_dir() -> std::filesystem::path {
-	return std::filesystem::path{__FILE__}.parent_path().parent_path() / "data" /
-	       "qsp_oracles";
-}
-
-template <typename Fixture>
-inline auto load_fixture(std::filesystem::path const& path)
-		-> std::optional<Fixture> {
-	if (!std::filesystem::exists(path)) {
-		return std::nullopt;
-	}
-
-	Fixture fixture;
-	auto err = glz::read_file_json(fixture, path.string(), std::string{});
-	if (err) {
-		throw std::runtime_error(glz::format_error(err, path.string()));
-	}
-	return fixture;
-}
-
-inline auto load_classic() -> std::optional<ClassicFixture> {
-	return load_fixture<ClassicFixture>(fixture_dir() /
-	                                   "classic_half_x_pows.json");
-}
-
-inline auto load_generalized() -> std::optional<GeneralizedFixture> {
-	return load_fixture<GeneralizedFixture>(fixture_dir() /
-	                                       "generalized_half_x_pows.json");
-}
-
 }  // namespace test::oracles
 
+export {
 template <>
 struct glz::meta<test::oracles::SamplePoint> {
 	using T = test::oracles::SamplePoint;
@@ -123,3 +100,37 @@ struct glz::meta<test::oracles::GeneralizedFixture> {
 	static constexpr auto value =
 			glz::object("generator", &T::generator, "cases", &T::cases);
 };
+}
+
+export namespace test::oracles {
+
+inline auto fixture_dir() -> std::filesystem::path {
+	return std::filesystem::path{QUEST_QSVT_QSP_ORACLE_FIXTURE_DIR};
+}
+
+template <typename Fixture>
+inline auto load_fixture(std::filesystem::path const& path)
+		-> std::optional<Fixture> {
+	if (!std::filesystem::exists(path)) {
+		return std::nullopt;
+	}
+
+	Fixture fixture;
+	auto err = glz::read_file_json(fixture, path.string(), std::string{});
+	if (err) {
+		throw std::runtime_error(glz::format_error(err, path.string()));
+	}
+	return fixture;
+}
+
+inline auto load_classic() -> std::optional<ClassicFixture> {
+	return load_fixture<ClassicFixture>(fixture_dir() /
+	                                   "classic_half_x_pows.json");
+}
+
+inline auto load_generalized() -> std::optional<GeneralizedFixture> {
+	return load_fixture<GeneralizedFixture>(fixture_dir() /
+	                                       "generalized_half_x_pows.json");
+}
+
+}  // namespace test::oracles

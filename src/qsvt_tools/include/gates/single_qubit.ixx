@@ -3,6 +3,7 @@ module;
 
 export module qsvt.tools.gates:single_qubit;
 import :base;
+import quest;
 
 export namespace qsvt_tools::gates {
 
@@ -17,7 +18,7 @@ class RGateOperation : public GateOperation {
 				phi_(phi),
 				lambda_(lambda) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto theta() const -> double { return theta_; }
@@ -38,7 +39,7 @@ class PauliXOperation : public GateOperation {
 	explicit PauliXOperation(int qubit)
 			: GateOperation{.type_ = GateType::PauliX, .target_qubits_ = {qubit}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -50,7 +51,7 @@ class PauliYOperation : public GateOperation {
 	explicit PauliYOperation(int qubit)
 			: GateOperation{.type_ = GateType::PauliY, .target_qubits_ = {qubit}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -62,7 +63,7 @@ class PauliZOperation : public GateOperation {
 	explicit PauliZOperation(int qubit)
 			: GateOperation{.type_ = GateType::PauliZ, .target_qubits_ = {qubit}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -74,7 +75,7 @@ class HadamardOperation : public GateOperation {
 	explicit HadamardOperation(int qubit)
 			: GateOperation{.type_ = GateType::Hadamard, .target_qubits_ = {qubit}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -86,7 +87,7 @@ class PhaseOperation : public GateOperation {
 	explicit PhaseOperation(int qubit)
 			: GateOperation{.type_ = GateType::Phase, .target_qubits_ = {qubit}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -98,7 +99,7 @@ class TGateOperation : public GateOperation {
 	explicit TGateOperation(int qubit)
 			: GateOperation{.type_ = GateType::TGate, .target_qubits_ = {qubit}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -108,7 +109,7 @@ class RotateXOperation : public GateOperation {
 			: GateOperation{.type_ = GateType::RotateX, .target_qubits_ = {qubit}},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -123,7 +124,7 @@ class RotateYOperation : public GateOperation {
 			: GateOperation{.type_ = GateType::RotateY, .target_qubits_ = {qubit}},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -138,7 +139,7 @@ class RotateZOperation : public GateOperation {
 			: GateOperation{.type_ = GateType::RotateZ, .target_qubits_ = {qubit}},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -155,7 +156,7 @@ class RotateAroundAxisOperation : public GateOperation {
 				angle_(angle),
 				axis_(std::move(axis)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -172,7 +173,7 @@ class SwapOperation : public GateOperation {
 			: GateOperation{.type_ = GateType::Swap,
 			                .target_qubits_ = {qubit1, qubit2}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -182,7 +183,7 @@ class SqrtSwapOperation : public GateOperation {
 			: GateOperation{.type_ = GateType::SqrtSwap,
 			                .target_qubits_ = {qubit1, qubit2}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 }  // namespace qsvt_tools::gates

@@ -1,5 +1,6 @@
 module;
 #include <cmath>
+#include <complex>
 #include <expected>
 
 #include <fmt/format.h>

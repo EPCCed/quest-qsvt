@@ -5,6 +5,7 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <Eigen/Core>
 #include <algorithm>
 #include <array>
 #include <complex>
@@ -14,11 +15,9 @@
 #include <span>
 #include <vector>
 
-#include "formatter.hpp"
-#include "pennylane_inverse_catalog.hpp"
-#include "polynomial.hpp"
-#include "qsp_solver.hpp"
-#include "qsp_oracles.hpp"
+import io.json;
+import qsp;
+import quest.test.support;
 
 using namespace qsp_tools;
 using namespace qsp_tools::solvers;

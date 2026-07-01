@@ -1,19 +1,15 @@
 //
 // Created by erich on 3/7/25.
 //
+module;
 
 #include "config/eigen.hpp"
-#include "standard_qsvt.hpp"
-#include "qsvt.hpp"
-#include "encoding/projected_unitary_encoding.hpp"
-#include "qsp_solver.hpp"
-#include "qsp_oracles.hpp"
-#include "test_helpers.hpp"
-#include "../../src/io/json_reader/include/pennylane_inverse_catalog.hpp"
 
-#include <quest.h>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
+#include <Eigen/Dense>
+
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -21,12 +17,24 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <stdexcept>
+#include <tuple>
 #include <vector>
-#include "utilities.hpp"
 
-namespace {
+export module quest.test.qsvt.helpers;
+
+export import io.json;
+export import qsp;
+export import quest;
+export import quest.test.support;
+export import qsvt.tools;
+export import utils;
+
+using namespace quest;
+
+export namespace test::qsvt {
 using complex_t = std::complex<double>;
 constexpr double kInverseTol = 2e-4;
 constexpr double kDefaultInverseActionTol = 3e-2;
@@ -747,4 +755,4 @@ template <typename Engine>
 	        default_inverse_direct_operator(matrix)};
 }
 
-}  // namespace
+}  // namespace test::qsvt

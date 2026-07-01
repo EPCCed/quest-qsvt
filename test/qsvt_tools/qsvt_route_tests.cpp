@@ -1,4 +1,20 @@
-#include "qsvt_test_helpers.hpp"
+#include "config/eigen.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_all.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <Eigen/Dense>
+
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <vector>
+
+import quest;
+import quest.test.qsvt.helpers;
+
+using namespace quest;
+using namespace test::qsvt;
 
 TEST_CASE("GQSVT circuit construction validates dimensions",
           "[unit][qsvt][circuit]") {

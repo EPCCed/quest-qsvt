@@ -1,5 +1,3 @@
-#include "support/interval_oracle.hpp"
-
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -10,6 +8,9 @@
 #include <cstdint>
 #include <limits>
 #include <vector>
+
+import intervals;
+import quest.test.intervals.oracle;
 
 namespace {
 

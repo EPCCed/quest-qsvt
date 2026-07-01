@@ -1,5 +1,3 @@
-#include "qsvt_driver.hpp"
-
 #include <CLI/CLI.hpp>
 #include <CLI/ExtraValidators.hpp>
 
@@ -11,6 +9,8 @@
 #include <string_view>
 
 #include <spdlog/spdlog.h>
+
+import qsvt.driver;
 
 using qsvt::driver::InitialStatePreset;
 using qsvt::driver::PostselectionMode;

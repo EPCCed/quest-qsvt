@@ -1,4 +1,18 @@
-#include "qsvt_test_helpers.hpp"
+#include "config/eigen.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <Eigen/Dense>
+
+#include <array>
+#include <cmath>
+#include <complex>
+#include <optional>
+
+import quest;
+import quest.test.qsvt.helpers;
+
+using namespace quest;
+using namespace test::qsvt;
 
 TEST_CASE("Generalized public apply_gqsvt reproduces simple monomials on scalar matrices under full Hermitian extraction",
           "[integration][qsvt][generalized][scalar]") {

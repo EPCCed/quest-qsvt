@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 //
 // Unit tests for Chebyshev polynomial operations
@@ -14,17 +14,21 @@
 #include <complex>
 #include <iostream>
 #include <numbers>
+#include <random>
 #include <ranges>
 #include <span>
 
 #include <Eigen/Core>
 
-#include "chebyshev.hpp"
+export module quest.test.qsp.chebyshev;
+
+export import qsp;
+export import utils;
 
 using namespace qsp_tools::chebyshev;
 using namespace Catch;
 
-namespace {
+export namespace test::qsp::chebyshev {
 using std::numbers::pi;
 inline constexpr auto epsilon = 1e-10;
 
@@ -107,4 +111,4 @@ double compute_L_infinity_error(Eigen::MatrixBase<Derived> const& original,
 	return degree <= 32;  // Only trust conversions up to degree 32
 }
 
-}  // namespace
+}  // namespace test::qsp::chebyshev

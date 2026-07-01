@@ -3,6 +3,7 @@ module;
 
 export module qsvt.tools.gates:controlled;
 import :base;
+import quest;
 
 export namespace qsvt_tools::gates {
 
@@ -16,7 +17,7 @@ class CNOTOperation : public ControlledGateOperation {
 						GateOperation{.type_ = GateType::CNOT, .target_qubits_ = {target}},
 						{control}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -27,7 +28,7 @@ class ControlledPauliYOperation : public ControlledGateOperation {
 						GateOperation{.type_ = GateType::CY, .target_qubits_ = {qubit}},
 						std::move(controls)} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -38,7 +39,7 @@ class ControlledPauliZOperation : public ControlledGateOperation {
 						GateOperation{.type_ = GateType::CZ, .target_qubits_ = {qubit}},
 						std::move(controls)} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -49,7 +50,7 @@ class ControlledHadamardOperation : public ControlledGateOperation {
 			                                      .target_qubits_ = {qubit}},
 					               std::move(controls)} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -61,7 +62,7 @@ class ControlledPhaseOperation : public ControlledGateOperation {
 						              .target_qubits_ = {qubit}},
 						std::move(controls)} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -73,7 +74,7 @@ class ControlledTGateOperation : public ControlledGateOperation {
 						              .target_qubits_ = {qubit}},
 						std::move(controls)} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -86,7 +87,7 @@ class ControlledRotateXOperation : public ControlledGateOperation {
 						std::move(controls)},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -104,7 +105,7 @@ class ControlledRotateYOperation : public ControlledGateOperation {
 						std::move(controls)},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -122,7 +123,7 @@ class ControlledRotateZOperation : public ControlledGateOperation {
 						std::move(controls)},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -144,7 +145,7 @@ class ControlledAxisRotation : public ControlledGateOperation {
 				angle_(angle),
 				axis_(std::move(axis)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -163,7 +164,7 @@ class ControlledSwapOperation : public ControlledGateOperation {
 						              .target_qubits_ = {qubit1, qubit2}},
 						std::move(controls)} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -177,7 +178,7 @@ class ControlledSqrtSwapOperation : public ControlledGateOperation {
 						              .target_qubits_ = {qubit1, qubit2}},
 						std::move(controls)} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -202,7 +203,7 @@ class StateControlledReflectionOp : public ControlledGateOperation {
 				control_states_(control_states),
 				isometry_(std::move(isometry)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto control_states() const -> std::vector<int> {
@@ -234,7 +235,7 @@ class StateControlledUnitaryOp : public ControlledGateOperation {
 				unitary_(unitary),
 				conjugate_transpose_(conjugate_transpose) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto control_states() const -> std::vector<int> {
@@ -266,7 +267,7 @@ class ControlledRGateOperation : public ControlledGateOperation {
 				phi_{phi},
 				lambda_{lambda} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] double theta() const { return theta_; }
@@ -286,7 +287,7 @@ class ControlledPauliXOperation : public ControlledGateOperation {
 						GateOperation{.type_ = GateType::PauliX, .target_qubits_ = {qubit}},
 						{controls}} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 }  // namespace qsvt_tools::gates

@@ -6,6 +6,8 @@ module;
 
 #include <functional>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include <Eigen/Dense>
 
@@ -81,3 +83,135 @@ struct ProjectedUnitaryEncodingCircuit {
 		-> std::optional<ProjectedUnitaryEncodingCircuit>;
 
 }  // namespace qsvt_tools::encoding
+
+export namespace qsvt_tools::circuit {
+
+std::optional<Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		qsvt_tools::GQSVTControls const& controls,
+		qsvt_tools::GQSVTPostselection requested_postselection =
+				qsvt_tools::GQSVTPostselection::None,
+		qsvt_tools::GQSVTStrategy strategy =
+				qsvt_tools::GQSVTStrategy::Auto,
+		double hermiticity_tolerance = 1e-12,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+std::optional<Circuit> create_gqsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		qsvt_tools::GQSVTControls const& controls,
+		qsvt_tools::GQSVTPostselection requested_postselection =
+				qsvt_tools::GQSVTPostselection::None,
+		qsvt_tools::GQSVTStrategy strategy =
+				qsvt_tools::GQSVTStrategy::Auto);
+
+/**
+ * @brief Legacy unchecked GQSVT control-vector factory.
+ *
+ * Prefer the `GQSVTControls` overloads for new code. Raw controls are kept
+ * for source compatibility and cannot state whether multiplication controls
+ * encode a reduced q-polynomial or the target p-polynomial directly.
+ */
+std::optional<Circuit> create_gqsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::GQSVTPostselection requested_postselection =
+				qsvt_tools::GQSVTPostselection::None,
+		qsvt_tools::GQSVTStrategy strategy =
+				qsvt_tools::GQSVTStrategy::Auto,
+		double hermiticity_tolerance = 1e-12,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+std::optional<Circuit> create_gqsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates,
+		qsvt_tools::GQSVTPostselection requested_postselection =
+				qsvt_tools::GQSVTPostselection::None,
+		qsvt_tools::GQSVTStrategy strategy =
+				qsvt_tools::GQSVTStrategy::Auto);
+
+/**
+ * @brief Convenience factory: build a native standard-QSVT circuit.
+ */
+std::optional<Circuit> create_qsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<double> const& phases,
+		double lambda = 0.0,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+std::optional<Circuit> create_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<double> const& phases,
+		double lambda = 0.0);
+
+std::optional<Circuit> create_qsvt_circuit(
+		Eigen::MatrixXcd const& matrix,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {});
+
+std::optional<Circuit> create_qsvt_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0);
+
+}  // namespace qsvt_tools::circuit
+
+namespace qsvt_tools::encoding::detail {
+
+auto build_gqsvt_circuit(
+		int gqsp_ancilla,
+		int herm_ancilla,
+		ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates)
+		-> std::optional<circuit::Circuit>;
+
+auto build_gqsvt_circuit(
+		int gqsp_ancilla,
+		int herm_ancilla,
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates)
+		-> std::optional<circuit::Circuit>;
+
+auto build_qubitized_qsp_circuit(
+		int qsp_ancilla,
+		ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0) -> std::optional<circuit::Circuit>;
+
+auto build_qubitized_qsp_circuit(
+		int qsp_ancilla,
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		std::vector<std::pair<double, double>> const& angles,
+		double lambda = 0.0) -> std::optional<circuit::Circuit>;
+
+auto build_qubitized_qsp_circuit(
+		int qsp_ancilla,
+		ProjectedUnitaryEncodingCircuit const& encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates)
+		-> std::optional<circuit::Circuit>;
+
+auto build_qubitized_qsp_circuit(
+		int qsp_ancilla,
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		std::vector<Eigen::Matrix2cd> const& control_gates)
+		-> std::optional<circuit::Circuit>;
+
+auto build_qsvt_circuit(ProjectedUnitaryEncodingCircuit const& encoding,
+                        std::vector<double> const& phases,
+                        double lambda = 0.0)
+		-> std::optional<circuit::Circuit>;
+
+auto build_qsvt_circuit(
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
+		std::vector<double> const& phases,
+		double lambda = 0.0) -> std::optional<circuit::Circuit>;
+
+}  // namespace qsvt_tools::encoding::detail

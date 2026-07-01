@@ -76,16 +76,34 @@ if(MPI_FOUND)
 	target_link_libraries(quest_test_runner PUBLIC MPI::MPI_CXX)
 endif()
 
-add_library(quest_test_support INTERFACE)
+set(QSP_ORACLE_FIXTURE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/qsp_oracles")
+
+add_library(quest_test_support)
 add_library(quest_qsvt::quest_test_support ALIAS quest_test_support)
+target_link_libraries(
+	quest_test_support
+	PRIVATE quest_qsvt::quest_qsvt_options
+					quest_qsvt::quest_qsvt_warnings
+	PUBLIC Eigen3::Eigen
+				 glaze::glaze
+)
+target_compile_definitions(
+	quest_test_support
+	PRIVATE QUEST_QSVT_QSP_ORACLE_FIXTURE_DIR="${QSP_ORACLE_FIXTURE_DIR}"
+)
 target_sources(
 	quest_test_support
-	INTERFACE
-		FILE_SET test_support_headers
-		TYPE HEADERS
+	PUBLIC
+		FILE_SET test_support_modules
+		TYPE CXX_MODULES
 		BASE_DIRS support
-		FILES support/test_helpers.hpp support/qsp_oracles.hpp
+		FILES support/test_support.ixx
+		      support/test_helpers.ixx
+		      support/qsp_oracles.ixx
 )
+if(OpenMP_FOUND)
+	target_link_libraries(quest_test_support PUBLIC OpenMP::OpenMP_CXX)
+endif()
 
 add_subdirectory(utils)
 add_subdirectory(qsp_tools)

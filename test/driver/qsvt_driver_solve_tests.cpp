@@ -1,4 +1,20 @@
-#include "qsvt_driver_test_helpers.hpp"
+#include "config/eigen.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <Eigen/Dense>
+
+#include <array>
+#include <complex>
+#include <cstdlib>
+#include <optional>
+#include <string>
+
+import quest;
+import quest.test.driver.qsvt;
+
+using namespace quest;
+using namespace test::driver::qsvt;
 
 TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods",
           "[qsvt-driver][integration][solve][inverse]") {

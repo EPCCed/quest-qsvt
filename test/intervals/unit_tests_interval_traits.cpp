@@ -1,4 +1,3 @@
-#include <intervals/traits.hpp>
 
 #include <boost/hana/for_each.hpp>
 #include <boost/mp11/algorithm.hpp>
@@ -10,6 +9,8 @@
 #include <concepts>
 #include <cstddef>
 #include <type_traits>
+
+import intervals;
 
 namespace {
 

@@ -2,7 +2,7 @@ module;
 
 #include <type_traits>
 
-export module intervals:contraints;
+export module intervals:constraints;
 
 import :core;
 import :scalar;

@@ -22,7 +22,6 @@ target_link_libraries(io_manager PRIVATE qsvt_config)
 target_link_libraries(
 	io_manager
 	PUBLIC json_reader
-				 reader_common
 				 matrix_reader
 				 state_vector_io
 				 block_encoding_io

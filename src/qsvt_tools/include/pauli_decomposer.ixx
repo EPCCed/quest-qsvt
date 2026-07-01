@@ -14,7 +14,7 @@ module;
 #include <span>
 #include <vector>
 
-export module qsvt.tools.paul_decomposer;
+export module qsvt.tools.pauli_decomposer;
 
 /**
  * @file pauli_decomposer.ixx

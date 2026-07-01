@@ -31,10 +31,10 @@ cmake --build out/build/unix-clang-debug --target qsp_oracle_validate
 cmake --build out/build/unix-clang-debug --target qsp_oracle_regen
 
 # Inspect the CLI workflows
-./out/build/unix-clang-debug/src/driver/qsvt_bin --help
-./out/build/unix-clang-debug/src/driver/qsvt_bin solve --help
-./out/build/unix-clang-debug/src/driver/qsvt_bin embedded --help
-./out/build/unix-clang-debug/src/driver/hadamard_test_bin --help
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin --help
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin solve --help
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin embedded --help
+./out/build/unix-clang-debug/src/driver/hadamard_test_bin/hadamard_test_bin --help
 ```
 
 Available configure presets:

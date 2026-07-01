@@ -3,7 +3,6 @@
 //
 
 #include "config/eigen.hpp"
-#include "test_helpers.hpp"
 
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_get_random_seed.hpp>
@@ -12,11 +11,14 @@
 #include <catch2/matchers/catch_matchers_all.hpp>
 
 #include <Eigen/Dense>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
+
 #include <random>
 
-#include "polynomial.hpp"
-#include "random_poly_helpers.hpp"
-#include "weiss.hpp"
+import qsp;
+import quest.test.support;
+import quest.test.qsp.random_poly;
 
 using namespace qsp_tools;
 using namespace Catch;

@@ -8,7 +8,7 @@ target_link_libraries(
 					CLI11::CLI11
 )
 set_target_properties(
-	qsvt_bin PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.."
+	qsvt_bin PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 )
 
 if(OpenMP_FOUND)

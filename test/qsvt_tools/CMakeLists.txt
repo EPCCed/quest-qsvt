@@ -68,6 +68,34 @@ catch_discover_tests(
 
 # ######################################################################################################################
 
+add_library(qsvt_tools_test_support)
+target_sources(
+	qsvt_tools_test_support
+	PUBLIC
+		FILE_SET qsvt_tools_test_modules
+		TYPE CXX_MODULES
+		BASE_DIRS .
+		FILES qsvt_test_helpers.ixx
+)
+target_link_libraries(
+	qsvt_tools_test_support
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+	PUBLIC Catch2::Catch2
+				 quest_qsvt::quest_test_support
+				 Eigen3::Eigen
+				 range-v3::range-v3
+				 fmt::fmt-header-only
+				 spdlog::spdlog_header_only
+				 glaze::glaze
+				 quest_qsvt::qsvt_tools
+				 quest_qsvt::qsp_tools
+				 json_reader
+				 quest_qsvt::utilities
+				 quest_qsvt::qsvt_config
+				 quest_qsvt::quest
+)
+
 add_executable(unit_tests_qsvt)
 target_sources(
 	unit_tests_qsvt
@@ -92,7 +120,8 @@ target_link_libraries(
 		        json_reader
 		        quest_qsvt::utilities
 		        quest_qsvt::qsvt_config
-		        quest_qsvt::quest)
+		        quest_qsvt::quest
+		        qsvt_tools_test_support)
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
 # to whatever you want, or use different for different binaries

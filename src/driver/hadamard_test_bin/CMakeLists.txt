@@ -9,7 +9,7 @@ target_link_libraries(
 )
 set_target_properties(
 	hadamard_test_bin
-	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/.."
+	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 )
 
 if(OpenMP_FOUND)

@@ -3,14 +3,16 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 
+#include <array>
+#include <cmath>
 #include <fmt/format.h>
+#include <numbers>
 #include <range/v3/algorithm/sort.hpp>
 #include <range/v3/view/enumerate.hpp>
 #include <range/v3/view/linear_distribute.hpp>
 #include <range/v3/view/transform.hpp>
 
-#include "formatter.hpp"
-#include "remez.hpp"
+import qsp;
 
 using namespace qsp_tools::remez;
 

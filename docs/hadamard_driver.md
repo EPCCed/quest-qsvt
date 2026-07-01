@@ -29,7 +29,7 @@ On this machine, use the requested presets:
 cmake --preset=clion-clang-debug
 cmake --build out/build/clion-clang-debug --target hadamard_test_bin --parallel 4
 
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin --help
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin/hadamard_test_bin --help
 ```
 
 Release:
@@ -227,7 +227,7 @@ On failure:
 ### 9.1 Standard subcommand
 
 ```bash
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin/hadamard_test_bin \
   standard \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5
@@ -236,7 +236,7 @@ On failure:
 ### 9.2 Matrix-vector subcommand
 
 ```bash
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin/hadamard_test_bin \
   matvec \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \
@@ -247,7 +247,7 @@ On failure:
 ### 9.3 QSVT-inverse subcommand with explicit QSP JSON
 
 ```bash
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin/hadamard_test_bin \
   qsvt-inverse \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \
@@ -262,7 +262,7 @@ On failure:
 ### 9.4 QSVT-inverse subcommand with automatic Pennylane family selection
 
 ```bash
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard_test_bin/hadamard_test_bin \
   qsvt-inverse \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \

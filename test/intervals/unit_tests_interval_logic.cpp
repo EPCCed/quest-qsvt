@@ -1,9 +1,9 @@
-#include <intervals/logic.hpp>
-#include <intervals/set.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+
+import intervals;
 
 namespace {
 

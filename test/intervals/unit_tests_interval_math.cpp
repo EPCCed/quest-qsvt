@@ -1,10 +1,11 @@
-#include <intervals/math.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
 #include <limits>
 #include <numbers>
+
+import intervals;
 
 TEST_CASE("interval abs covers sign cases and empty input", "[intervals]")
 {

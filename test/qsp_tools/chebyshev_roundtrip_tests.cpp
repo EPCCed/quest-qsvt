@@ -1,4 +1,19 @@
-#include "chebyshev_test_helpers.hpp"
+#include <catch2/catch_get_random_seed.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_all.hpp>
+
+#include <complex>
+#include <cmath>
+#include <random>
+
+#include <Eigen/Core>
+
+import quest.test.qsp.chebyshev;
+
+using namespace qsp_tools::chebyshev;
+using namespace Catch;
+using namespace test::qsp::chebyshev;
 
 TEST_CASE("Round-trip Chebyshev->Monomial->Chebyshev - Real",
           "[unit][round-trip][real]") {

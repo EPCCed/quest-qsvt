@@ -1,4 +1,22 @@
-#include "critical_test_helpers.hpp"
+#include <Eigen/Core>
+#include <fmt/format.h>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <chrono>
+#include <concepts>
+#include <iostream>
+#include <numbers>
+#include <string>
+#include <vector>
+
+import quest.test.qsp.critical;
+
+using namespace qsp_tools;
+using namespace qsp_tools::critical_point;
+using namespace Catch::Matchers;
+using namespace test::qsp::critical;
 
 TEST_CASE("IntervalNewtonSolver - Quadatic", "[unit][interval_newton]") {
 	using T = double;
@@ -137,11 +155,8 @@ TEST_CASE("IntervalNewtonSolver - Simple Polynomial Roots",
 		STATIC_REQUIRE(qsp_tools::critical_point::detail::
 				               interval_derivative_argument<interval_t<T>>);
 
-		using dual_expr_t =
-				decltype(std::declval<interval_dual<T>>() +
-		              std::declval<interval_dual<T>>());
-		STATIC_REQUIRE(autodiff_expr<dual_expr_t>);
-		STATIC_REQUIRE(std::same_as<scalar_value_t<dual_expr_t>, T>);
+		STATIC_REQUIRE(autodiff_expr<interval_dual<T>>);
+		STATIC_REQUIRE(std::same_as<scalar_value_t<interval_dual<T>>, T>);
 	}
 
 	SECTION("Automatic Differentiation") {

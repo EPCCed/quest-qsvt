@@ -1,4 +1,18 @@
-#include "qsvt_test_helpers.hpp"
+#include "config/eigen.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <Eigen/Dense>
+
+#include <array>
+#include <complex>
+#include <cstdint>
+#include <optional>
+
+import quest;
+import quest.test.qsvt.helpers;
+
+using namespace quest;
+using namespace test::qsvt;
 
 TEST_CASE("Classic and generalized solve-layout QSVT reproduce 0.5x on full-rank square matrices",
           "[integration][qsvt][square][linear][solve]") {

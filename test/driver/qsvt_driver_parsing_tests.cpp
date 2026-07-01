@@ -1,4 +1,17 @@
-#include "qsvt_driver_test_helpers.hpp"
+#include "config/eigen.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <Eigen/Dense>
+#include <Eigen/Sparse>
+
+#include <complex>
+#include <string_view>
+
+import quest;
+import quest.test.driver.qsvt;
+
+using namespace quest;
+using namespace test::driver::qsvt;
 
 TEST_CASE("driver tests start with a live QuEST environment",
           "[qsvt-driver][quest-env]") {

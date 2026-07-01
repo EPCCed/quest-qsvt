@@ -4,17 +4,11 @@ target_sources(
 	hadamard_driver
 	PRIVATE hadamard_driver.cpp
 	PUBLIC FILE_SET
-				 headers
+				 cxx_modules
 				 TYPE
-				 HEADERS
-				 BASE_DIRS
-				 ${CMAKE_CURRENT_SOURCE_DIR}
+				 CXX_MODULES
 				 FILES
-				 hadamard_driver.hpp
-)
-target_include_directories(
-	hadamard_driver PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-	                       $<INSTALL_INTERFACE:include>
+				 hadamard_driver.ixx
 )
 target_link_libraries(
 	hadamard_driver
@@ -32,6 +26,9 @@ target_link_libraries(
 				 qsvt_config
 				 qsp_tools
 				 qsvt_tools
+				 json_reader
+				 pennylane_shard
+				 matrix_reader
 				 io_manager
 				 utilities
 				 convert

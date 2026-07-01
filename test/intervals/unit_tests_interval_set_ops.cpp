@@ -1,4 +1,3 @@
-#include <intervals/set_ops.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -6,6 +5,8 @@
 #include <cmath>
 #include <limits>
 #include <vector>
+
+import intervals;
 
 TEST_CASE("same_interval preserves structural equality for canonical intervals", "[intervals]")
 {

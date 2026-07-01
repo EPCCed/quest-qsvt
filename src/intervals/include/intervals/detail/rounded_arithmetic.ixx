@@ -4,7 +4,7 @@ module;
 #include <cmath>
 #include <limits>
 
-export module intervals:rounded_arithemtic;
+export module intervals:rounded_arithmetic;
 import :traits;
 
 export namespace quest_qsvt::intervals::detail {

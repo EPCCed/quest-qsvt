@@ -6,9 +6,9 @@
 #include <spdlog/spdlog.h>
 #include <complex>
 #include <Eigen/Eigen>
+#include <fmt/format.h>
 
-#include "formatter.hpp"
-#include "polynomial.hpp"
+import qsp;
 
 int main() {
 	using namespace qsp_tools;

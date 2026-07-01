@@ -1,4 +1,21 @@
-#include "detail.hpp"
+module;
+
+#include "config/eigen.hpp"
+
+#include <algorithm>
+#include <complex>
+#include <expected>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include <Eigen/Dense>
+#include <fmt/format.h>
+
+module qsvt.driver;
+
+import :detail;
 
 namespace qsvt::driver::impl {
 

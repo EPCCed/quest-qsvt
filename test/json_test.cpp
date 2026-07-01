@@ -4,7 +4,7 @@
 #include <spdlog/spdlog.h>
 #include <glaze/glaze.hpp>
 
-#include "json_reader.hpp"
+import io.json;
 
 int main() {
 	spdlog::info("Generating JSON example files");

@@ -49,6 +49,11 @@ target_sources(
 			unit_tests_interval_decorated_ops.cpp
 			unit_tests_interval_format.cpp
 			unit_tests_interval_parse.cpp
+	PRIVATE
+		FILE_SET interval_test_modules
+		TYPE CXX_MODULES
+		BASE_DIRS support
+		FILES support/interval_oracle.ixx
 )
 target_link_libraries(
 	unit_tests_intervals

@@ -42,7 +42,7 @@ concept stored_matrix =
 
 }  // namespace qsvt_tools
 
-namespace qsvt_tools {
+export namespace qsvt_tools {
 /**
  * @brief Add two compile-time dimensions or yield Eigen::Dynamic.
  *

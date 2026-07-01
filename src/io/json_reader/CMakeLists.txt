@@ -59,7 +59,8 @@ target_link_libraries(json_reader PRIVATE fmt::fmt-header-only)
 target_link_libraries(json_reader PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(json_reader PRIVATE range-v3::range-v3)
 target_link_libraries(json_reader PUBLIC glaze::glaze)
-target_link_libraries(json_reader PRIVATE pennylane_shard)
+target_link_libraries(json_reader PUBLIC pennylane_shard)
+target_sources(json_reader INTERFACE $<TARGET_OBJECTS:pennylane_shard>)
 
 target_sources(
 	json_reader

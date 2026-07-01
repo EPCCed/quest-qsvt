@@ -1,11 +1,11 @@
-#include <intervals/logic.hpp>
-#include <intervals/set.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
 #include <cstdint>
 #include <type_traits>
+
+import intervals;
 
 namespace {
 

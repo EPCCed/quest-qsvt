@@ -20,12 +20,9 @@
 #include <catch2/matchers/catch_matchers_all.hpp>
 #include <Eigen/Eigen>
 
-#include "formatter.hpp"
-#include "nlft_bench_models.hpp"
-#include "nlft.hpp"
-#include "polynomial.hpp"
-#include "random_poly_helpers.hpp"
-#include "weiss.hpp"
+import qsp;
+import quest.test.qsp.nlft.bench_models;
+import quest.test.qsp.random_poly;
 
 using namespace qsp_tools;
 using namespace qsp_tools::polynomial;

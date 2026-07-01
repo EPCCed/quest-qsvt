@@ -1,9 +1,8 @@
-#include <intervals/format.hpp>
-#include <intervals/parse.hpp>
-#include <intervals/sign.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <fmt/format.h>
+
+import intervals;
 
 TEST_CASE("fmt formats bare intervals and decorated intervals", "[intervals]")
 {

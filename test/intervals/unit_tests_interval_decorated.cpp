@@ -1,8 +1,9 @@
-#include <intervals/decorated.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <string_view>
+
+import intervals;
 
 TEST_CASE("interval decorations expose IEEE-style ordering and spellings", "[intervals]")
 {

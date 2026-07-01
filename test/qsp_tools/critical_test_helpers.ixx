@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <catch2/catch_test_macros.hpp>
 #include <iostream>
@@ -10,15 +10,16 @@
 #include <fmt/format.h>
 #include <catch2/matchers/catch_matchers_templated.hpp>
 #include <cmath>
-#include <intervals/core.hpp>
 #include <numbers>
 #include <range/v3/all.hpp>
 #include <type_traits>
 
-#include "chebyshev.hpp"
-#include "critical_points.hpp"
+export module quest.test.qsp.critical;
 
-struct adapted_endpoint_scalar {
+export import intervals;
+export import qsp;
+
+export struct adapted_endpoint_scalar {
 	double value{};
 
 	constexpr operator double() const
@@ -27,6 +28,7 @@ struct adapted_endpoint_scalar {
 	}
 };
 
+export
 template <>
 struct quest_qsvt::intervals::custom_scalar_traits<adapted_endpoint_scalar> {
 	using scalar_type = adapted_endpoint_scalar;
@@ -43,9 +45,9 @@ using namespace qsp_tools;
 using namespace qsp_tools::critical_point;
 using namespace Catch::Matchers;
 
-[[maybe_unused]] static constexpr bool verbose_testing = false;
+export namespace test::qsp::critical {
+inline constexpr bool verbose_testing = false;
 
-namespace {
 // Helper functions for testing
 template <floating_point T>
 constexpr T tolerance = T{1e-12};
@@ -150,4 +152,4 @@ template <floating_point T>
 auto IsCriticalPoint(T location, CriticalPointType type, T tol = tolerance<T>) {
 	return CriticalPointMatcher<T>{location, type, tol};
 }
-}  // namespace
+}  // namespace test::qsp::critical

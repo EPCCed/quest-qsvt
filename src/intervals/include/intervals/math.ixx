@@ -7,7 +7,7 @@ module;
 
 export module intervals:math;
 import :arithmetic;
-import :rounded_arithemtic;
+import :rounded_arithmetic;
 
 export namespace quest_qsvt::intervals {
 

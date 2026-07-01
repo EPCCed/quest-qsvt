@@ -1,22 +1,26 @@
 //
 // Created by Erich Essmann on 31/03/2025.
 //
-#include "standard_qsvt.hpp"
 #include "config/eigen.hpp"
-#include "qsvt.hpp"
-#include "test_helpers.hpp"
 
-#include <quest.h>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
+#include <Eigen/Eigen>
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
-#include <Eigen/Eigen>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <ranges>
 #include <vector>
+
+import quest;
+import quest.test.support;
+import qsvt.tools;
+
+using namespace quest;
 
 namespace {
 auto random_hermitian_matrix(int size) -> Eigen::MatrixXcd {

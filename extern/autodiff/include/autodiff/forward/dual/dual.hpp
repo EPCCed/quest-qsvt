@@ -124,6 +124,21 @@ struct NumberDualDualMulOp {};  // NUMBER-DUAL-DUAL MULTIPLICATION OPERATOR
 template<typename T, typename G>
 struct Dual;
 
+template<typename T, typename G, typename U>
+AUTODIFF_DEVICE_FUNC constexpr void assign(Dual<T, G>& self, U&& other);
+
+template<typename T, typename G, typename U>
+AUTODIFF_DEVICE_FUNC constexpr void assignAdd(Dual<T, G>& self, U&& other);
+
+template<typename T, typename G, typename U>
+AUTODIFF_DEVICE_FUNC constexpr void assignSub(Dual<T, G>& self, U&& other);
+
+template<typename T, typename G, typename U>
+AUTODIFF_DEVICE_FUNC constexpr void assignMul(Dual<T, G>& self, U&& other);
+
+template<typename T, typename G, typename U>
+AUTODIFF_DEVICE_FUNC constexpr void assignDiv(Dual<T, G>& self, U&& other);
+
 template<typename Op, typename E>
 struct UnaryExpr;
 

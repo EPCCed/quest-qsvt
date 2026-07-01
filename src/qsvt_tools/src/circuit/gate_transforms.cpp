@@ -1,6 +1,9 @@
 module;
+#include "config/eigen.hpp"
+
 #include <expected>
 
+#include <Eigen/Dense>
 #include <spdlog/spdlog.h>
 #include <range/v3/range/conversion.hpp>
 #include <range/v3/view/transform.hpp>
@@ -9,6 +12,7 @@ module qsvt.tools.circuit;
 import :core;
 import :utils;
 import :impl;
+import quest;
 
 namespace qsvt_tools::circuit {
 using namespace detail;
@@ -314,7 +318,7 @@ void Circuit::append_controlled(Circuit const& other,
 
 // Helper visitor for applying gate operations
 struct ApplyVisitor {
-	Qureg& qureg;
+	quest::Qureg& qureg;
 
 	template <typename T>
 	void operator()(T const& op) const {
@@ -330,7 +334,7 @@ struct ToStringVisitor {
 	}
 };
 
-void Circuit::apply(Qureg& qureg) const {
+void Circuit::apply(quest::Qureg& qureg) const {
 	for (auto const& op : operations_) {
 		std::visit(ApplyVisitor{qureg}, op);
 	}

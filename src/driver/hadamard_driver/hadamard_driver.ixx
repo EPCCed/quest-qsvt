@@ -1,13 +1,15 @@
-#pragma once
-
-#include "cli_driver_types.hpp"
+module;
 
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string_view>
 
-namespace qsvt::hadamard_driver {
+export module qsvt.hadamard_driver;
+
+export import qsvt.cli_driver;
+
+export namespace qsvt::hadamard_driver {
 
 enum class Mode : std::uint8_t { Standard, MatVec, QsvtInverse };
 using PostselectionMode = qsvt::cli_driver::PostselectionMode;

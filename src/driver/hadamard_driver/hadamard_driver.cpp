@@ -1,12 +1,8 @@
-#include "hadamard_driver.hpp"
+module;
 
-#include "standard_qsvt.hpp"
-#include "hadamard.hpp"
-#include "cli_driver.hpp"
-#include "json_reader.hpp"
-#include "matrix_reader.hpp"
-#include "pennylane_inverse_catalog.hpp"
-#include "state_vector_io.hpp"
+#include "config/eigen.hpp"
+
+#include <quest.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -23,10 +19,18 @@
 #include <variant>
 #include <vector>
 
+#include <Eigen/Dense>
 #include <fmt/format.h>
 #include <glaze/glaze.hpp>
 #include <spdlog/spdlog.h>
-#include <quest.h>
+
+module qsvt.hadamard_driver;
+
+import io;
+import qsp;
+import qsvt.cli_driver;
+import qsvt.tools;
+import quest;
 
 namespace qsvt::hadamard_driver {
 

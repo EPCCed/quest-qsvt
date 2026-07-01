@@ -26,6 +26,7 @@ import qsp.utils.critical_points;
 import qsp.utils.function_info;
 import qsp.utils.interval_derivative;
 import intervals;
+import utils;
 
 export namespace qsp_tools::remez {
 
@@ -186,8 +187,8 @@ class RemezApproximation {
 				return stored_func(x) - chebyshev::evaluate_chebyshev(vec_coeffs, t);
 			};
 			if (params_.verbose) {
-				spdlog::info("\nRemez iteration: {}\nCoeff: {}", iter,
-				             vec_coeffs.transpose());
+				spdlog::info("\nRemez iteration: {}\nCoeff count: {}", iter,
+				             vec_coeffs.size());
 			}
 
 			// Locate the maximum error

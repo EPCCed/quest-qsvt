@@ -1,17 +1,42 @@
 module;
+#include "config/eigen.hpp"
 
+#include <numbers>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include <Eigen/Dense>
 #include <spdlog/spdlog.h>
 
-module qsvt.tools.circuit;
-import :core;
-import :utils;
-import :impl;
+module qsvt.tools.encoding.projected;
+import qsvt.tools.gates;
 
-namespace qsvt_tools::circuit {
-using namespace detail;
+namespace qsvt_tools::encoding::detail {
+using namespace qsvt_tools::circuit;
 
-std::optional<Circuit> Circuit::build_qsvt_circuit(
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+auto wx_to_reflection_phases(std::vector<double> const& phases,
+                             double lambda) -> std::vector<double> {
+	std::vector<double> shifted = phases;
+	if (shifted.empty()) {
+		return shifted;
+	}
+
+	shifted.front() += lambda - std::numbers::pi / 4.0;
+	if (shifted.size() == 1U) {
+		shifted.front() += -std::numbers::pi / 4.0;
+		return shifted;
+	}
+
+	for (std::size_t idx = 1; idx + 1 < shifted.size(); ++idx) {
+		shifted[idx] -= std::numbers::pi / 2.0;
+	}
+	shifted.back() -= std::numbers::pi / 4.0;
+	return shifted;
+}
+
+std::optional<Circuit> build_qsvt_circuit(
+		ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<double> const& phases,
 		double lambda) {
 	if (phases.empty()) {
@@ -27,7 +52,7 @@ std::optional<Circuit> Circuit::build_qsvt_circuit(
 	auto const degree = reflection_phases.size() - 1;
 
 	Circuit circuit;
-	auto append_phase = [&circuit](encoding::ProjectorCircuit const& projector,
+	auto append_phase = [&circuit](ProjectorCircuit const& projector,
 	                               double phase) -> bool {
 		auto phase_circuit = projector.phase(phase);
 		if (!phase_circuit) {
@@ -76,7 +101,7 @@ std::optional<Circuit> Circuit::build_qsvt_circuit(
 	return circuit;
 }
 
-std::optional<Circuit> Circuit::build_qsvt_circuit(
+std::optional<Circuit> build_qsvt_circuit(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
 		std::vector<double> const& phases,
 		double lambda) {
@@ -143,9 +168,9 @@ std::optional<Circuit> Circuit::build_qsvt_circuit(
 	return circuit;
 }
 
-std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
+std::optional<Circuit> build_qubitized_qsp_circuit(
 		int qsp_ancilla,
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda) {
 	if (angles.empty()) {
@@ -176,7 +201,7 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	return circuit;
 }
 
-std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
+std::optional<Circuit> build_qubitized_qsp_circuit(
 		int qsp_ancilla,
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
 		std::vector<std::pair<double, double>> const& angles,
@@ -218,9 +243,9 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	return circuit;
 }
 
-std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
+std::optional<Circuit> build_qubitized_qsp_circuit(
 		int qsp_ancilla,
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<Eigen::Matrix2cd> const& control_gates) {
 	if (control_gates.empty()) {
 		spdlog::error("No control gates provided for qubitized QSP circuit");
@@ -250,7 +275,7 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 	return circuit;
 }
 
-std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
+std::optional<Circuit> build_qubitized_qsp_circuit(
 		int qsp_ancilla,
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
 		std::vector<Eigen::Matrix2cd> const& control_gates) {
@@ -290,4 +315,4 @@ std::optional<Circuit> Circuit::build_qubitized_qsp_circuit(
 
 	return circuit;
 }
-}  // namespace qsvt_tools::circuit
+}  // namespace qsvt_tools::encoding::detail

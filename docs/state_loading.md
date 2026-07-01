@@ -126,14 +126,14 @@ Use `--postselection none` to disable postselection explicitly.
 
 ```bash
 # Solve A x = b in original space and write both x and x / ||x||
-./out/build/unix-clang-debug/src/driver/qsvt_bin solve \
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin solve \
   --matrix datasets/system.h5 \
   --rhs-state-file snapshots/b_vector.h5 \
   --solution-output snapshots/x_vector.h5 \
   --state-output snapshots/x_state.h5
 
 # Raw embedded simulation with automatic generalized embedding
-./out/build/unix-clang-debug/src/driver/qsvt_bin embedded \
+./out/build/unix-clang-debug/src/driver/qsvt_bin/qsvt_bin embedded \
   --matrix datasets/system.h5 \
   --qsp configs/gqsp_angles.json \
   --data-state-file snapshots/b_vector.h5 \

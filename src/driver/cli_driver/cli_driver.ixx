@@ -22,7 +22,7 @@ import qsp;
 import io;
 
 
-namespace qsvt::cli_driver {
+export namespace qsvt::cli_driver {
 
 namespace qsp_poly = qsp_tools::polynomial;
 namespace qsp_solvers = qsp_tools::solvers;

@@ -1,6 +1,14 @@
 module;
+#include "config/eigen.hpp"
+
+#include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include <Eigen/Dense>
 
 module qsvt.tools.circuit;
 import :core;
@@ -133,7 +141,7 @@ auto extract_logical_state(Eigen::VectorXcd const& state,
 	return (layout.isometry.adjoint() * query_state).eval();
 }
 
-auto postselect_logical_subspace(Qureg& qureg,
+auto postselect_logical_subspace(quest::Qureg& qureg,
                                  LogicalSubspaceLayout const& layout,
                                  bool renormalize,
                                  double probability_tolerance) -> bool {

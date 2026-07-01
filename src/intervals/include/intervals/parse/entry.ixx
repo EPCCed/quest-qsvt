@@ -3,7 +3,7 @@ module;
 #include <expected>
 #include <string_view>
 
-export module intervals:parse.extry;
+export module intervals:parse.entry;
 import :parse.endpoints;
 
 export namespace quest_qsvt::intervals {

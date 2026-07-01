@@ -1,8 +1,9 @@
-#include <intervals.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <string_view>
+
+import intervals;
 
 TEST_CASE("intervals aggregate header exposes a smoke-test API", "[intervals]")
 {

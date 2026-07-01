@@ -142,7 +142,7 @@ auto apply_diagonal_with_controls(quest::Qureg& qureg,
 	}
 
 	if (targets.size() == 1U) {
-		Eigen::Vector<qcomp, 2> diag = diagonal;
+		Eigen::Vector<quest::qcomp, 2> diag = diagonal;
 		auto matr = conversion::eigen_to_diagmatr1(diag);
 		if (controls.empty()) {
 			quest::applyDiagMatr1(qureg, targets.front(), matr);
@@ -155,7 +155,7 @@ auto apply_diagonal_with_controls(quest::Qureg& qureg,
 	}
 
 	if (targets.size() == 2U) {
-		Eigen::Vector<qcomp, 4> diag = diagonal;
+		Eigen::Vector<quest::qcomp, 4> diag = diagonal;
 		auto matr = conversion::eigen_to_diagmatr2(diag);
 		if (controls.empty()) {
 			quest::applyDiagMatr2(qureg, targets[0], targets[1], matr);

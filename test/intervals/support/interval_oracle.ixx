@@ -1,10 +1,5 @@
-#pragma once
+module;
 
-#include <intervals/arithmetic.hpp>
-#include <intervals/core.hpp>
-#include <intervals/math.hpp>
-#include <intervals/rounding.hpp>
-#include <intervals/set_ops.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,7 +10,11 @@
 #include <utility>
 #include <vector>
 
-namespace quest_qsvt::intervals::test_support {
+export module quest.test.intervals.oracle;
+
+export import intervals;
+
+export namespace quest_qsvt::intervals::test_support {
 
 using quest_interval = interval<double>;
 

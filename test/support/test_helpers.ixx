@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <Eigen/Dense>
 
@@ -12,7 +12,9 @@
 #include <utility>
 #include <vector>
 
-namespace test::support {
+export module quest.test.support:helpers;
+
+export namespace test::support {
 
 template <typename DerivedA, typename DerivedB>
 auto dense_abs_diffs(Eigen::DenseBase<DerivedA> const& lhs,

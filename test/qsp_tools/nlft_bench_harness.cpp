@@ -14,10 +14,9 @@
 
 #include <CLI/CLI.hpp>
 #include <fmt/format.h>
-#include <glaze/glaze.hpp>
 
-#include "nlft_bench_io.hpp"
-#include "nlft_bench_models.hpp"
+import quest.test.qsp.nlft.bench_io;
+import quest.test.qsp.nlft.bench_models;
 
 namespace {
 
@@ -164,7 +163,7 @@ int main(int argc, char* argv[]) {
 		return 1;
 	}
 
-	auto encoded = glz::write_json(result);
+	auto encoded = result_row_json(result);
 	if (encoded) {
 		fmt::print("{}\n", *encoded);
 	}

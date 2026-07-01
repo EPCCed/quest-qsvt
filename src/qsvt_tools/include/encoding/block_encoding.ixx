@@ -277,7 +277,7 @@ namespace detail {
 /**
  * @brief Compute next power-of-two dimension at compile time when possible.
  */
-static consteval int get_padded_compile_time_dim(int dim) {
+consteval int get_padded_compile_time_dim(int dim) {
 	if (dim == Eigen::Dynamic) {
 		return Eigen::Dynamic;
 	} else if (dim <= 0) {

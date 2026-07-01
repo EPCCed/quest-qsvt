@@ -7,6 +7,7 @@ module;
 #include <bit>
 #include <cmath>
 #include <complex>
+#include <expected>
 #include <functional>
 #include <limits>
 #include <numbers>

@@ -3,6 +3,7 @@ module;
 
 export module qsvt.tools.gates:multi_qubits;
 import :base;
+import quest;
 
 
 export namespace qsvt_tools::gates {
@@ -13,7 +14,7 @@ class MultiQubitPhaseFlipOperation : public GateOperation {
 			: GateOperation{.type_ = GateType::MultiQubitPhaseFlip,
 			                .target_qubits_ = std::move(target_qubits)} {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 };
 
@@ -24,7 +25,7 @@ class MultiQubitPhaseShiftOperation : public GateOperation {
 			                .target_qubits_ = std::move(target_qubits)},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -40,7 +41,7 @@ class PhaseGadgetOperation : public GateOperation {
 			                .target_qubits_ = std::move(target_qubits)},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -60,7 +61,7 @@ class ControlledPhaseGadgetOperation : public ControlledGateOperation {
 						std::move(controls)},
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto angle() const -> double { return angle_; }
@@ -76,7 +77,7 @@ class PauliStringOperation : public GateOperation {
 			                .target_qubits_ = std::move(target_qubits)},
 				paulis_(std::move(paulis)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto paulis() const -> std::string const& { return paulis_; }
@@ -96,7 +97,7 @@ class ControlledPauliStringOperation : public ControlledGateOperation {
 						std::move(controls)},
 				paulis_(std::move(paulis)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto paulis() const -> std::string const& { return paulis_; }
@@ -115,7 +116,7 @@ class PauliGadgetOperation : public GateOperation {
 				paulis_(std::move(paulis)),
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto paulis() const -> std::string const& { return paulis_; }
@@ -139,7 +140,7 @@ class ControlledPauliGadgetOperation : public ControlledGateOperation {
 				paulis_(std::move(paulis)),
 				angle_(angle) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto paulis() const -> std::string const& { return paulis_; }
@@ -157,7 +158,7 @@ class DiagonalMatrixOperation : public GateOperation {
 			                .target_qubits_ = std::move(target_qubits)},
 				diagonal_(std::move(diagonal)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto diagonal() const -> Eigen::VectorXcd const& {
@@ -179,7 +180,7 @@ class ControlledDiagonalMatrixOperation : public ControlledGateOperation {
 						std::move(controls)},
 				diagonal_(std::move(diagonal)) {}
 
-	void apply_impl(Qureg& qureg) const;
+	void apply_impl(quest::Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
 
 	[[nodiscard]] auto diagonal() const -> Eigen::VectorXcd const& {

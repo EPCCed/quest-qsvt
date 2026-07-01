@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <Eigen/Dense>
 
@@ -6,9 +6,11 @@
 #include <random>
 #include <type_traits>
 
-#include "polynomial.hpp"
+export module quest.test.qsp.random_poly;
 
-namespace test::qsp {
+export import qsp;
+
+export namespace test::qsp {
 
 template <typename T, typename RNG>
 auto urand(RNG& rng, T lo, T hi) -> T {

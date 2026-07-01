@@ -1,17 +1,22 @@
-#pragma once
+module;
 
-#include "circuit.hpp"
-#include "io_manager.hpp"
+#include "config/eigen.hpp"
 
-#include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include <Eigen/Dense>
 
-namespace qsvt::driver {
+export module qsvt.driver;
+
+export import io;
+export import qsvt.tools;
+
+export namespace qsvt::driver {
 
 enum class InitialStatePreset : std::uint8_t { Zero, Plus, Random };
 enum class PostselectionMode : std::uint8_t { Auto, None, Odd, Even };

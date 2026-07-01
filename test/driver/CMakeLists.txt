@@ -1,3 +1,33 @@
+add_library(qsvt_driver_test_support)
+target_sources(
+	qsvt_driver_test_support
+	PUBLIC
+		FILE_SET qsvt_driver_test_modules
+		TYPE CXX_MODULES
+		BASE_DIRS .
+		FILES qsvt_driver_test_helpers.ixx
+)
+target_link_libraries(
+	qsvt_driver_test_support
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+	PUBLIC Catch2::Catch2
+				 quest_qsvt::quest_test_support
+				 Eigen3::Eigen
+				 fmt::fmt-header-only
+				 glaze::glaze
+				 qsvt_driver
+				 quest_qsvt::qsvt_tools
+				 quest_qsvt::qsp_tools
+				 quest_qsvt::cli_driver
+				 io_manager
+				 h5pp::h5pp
+				 quest_qsvt::quest
+)
+if(MPI_FOUND)
+	target_link_libraries(qsvt_driver_test_support PUBLIC MPI::MPI_CXX)
+endif()
+
 add_executable(unit_tests_qsvt_driver)
 target_sources(
 	unit_tests_qsvt_driver
@@ -14,6 +44,7 @@ target_link_libraries(
 							quest_qsvt::quest_test_support
 							Eigen3::Eigen
 							qsvt_driver
+							qsvt_driver_test_support
 							h5pp::h5pp
 		)
 if(MPI_FOUND)

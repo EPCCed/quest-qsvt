@@ -1,14 +1,15 @@
-#include "hadamard.hpp"
-
-#include "encoding/block_encoding.hpp"
-#include "test_helpers.hpp"
+#include "config/eigen.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <Eigen/Dense>
 
 #include <cmath>
 #include <complex>
 #include <vector>
+
+import quest.test.support;
+import qsvt.tools;
 
 namespace {
 

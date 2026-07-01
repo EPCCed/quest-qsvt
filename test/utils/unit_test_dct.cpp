@@ -3,8 +3,6 @@
 // Created by Erich Essmann on 20/03/2025.
 //
 #include "config/eigen.hpp"
-#include "dct.hpp"  // Include your DCT implementation
-#include "test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -16,7 +14,9 @@
 #include <vector>
 
 #include <spdlog/spdlog.h>
-#include "formatter.hpp"
+
+import quest.test.support;
+import utils;
 
 using namespace Catch::Matchers;
 

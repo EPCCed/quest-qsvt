@@ -1,7 +1,6 @@
 module;
 #include "config/eigen.hpp"
 
-#include <quest.h>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -10,6 +9,7 @@ module;
 #include <variant>
 
 export module qsvt.tools.gates:base;
+import quest;
 
 export namespace qsvt_tools::gates {
 
@@ -143,7 +143,7 @@ struct GateOperation {
 	 * @brief Apply this gate operation to the given quantum register.
 	 */
 	template <typename Self>
-	void apply(this Self& self, Qureg& qureg) {
+	void apply(this Self& self, quest::Qureg& qureg) {
 		self.apply_impl(qureg);
 	}
 

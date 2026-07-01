@@ -1,10 +1,11 @@
-#include <intervals/arithmetic.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
 #include <limits>
 #include <type_traits>
+
+import intervals;
 
 TEST_CASE("interval arithmetic supports unary plus and minus", "[intervals]")
 {

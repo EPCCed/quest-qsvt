@@ -1,4 +1,17 @@
-#include "qsvt_driver_test_helpers.hpp"
+#include "config/eigen.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <Eigen/Dense>
+
+#include <complex>
+#include <cstdlib>
+#include <vector>
+
+import quest;
+import quest.test.driver.qsvt;
+
+using namespace quest;
+using namespace test::driver::qsvt;
 
 TEST_CASE("embedded workflow accepts serialized block encodings",
           "[qsvt-driver][integration][embedded][block-encoding]") {

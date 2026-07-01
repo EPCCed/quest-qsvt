@@ -1,7 +1,10 @@
+module;
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -12,34 +15,36 @@
 #include <numeric>
 #include <Eigen/Dense>
 #include <filesystem>
+#include <optional>
+#include <random>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include <fmt/format.h>
+#include <Eigen/Sparse>
 #include <glaze/glaze.hpp>
 #include <h5pp/h5pp.h>
 #include <quest.h>
 
-#include <test_helpers.hpp>
+export module quest.test.driver.qsvt;
 
-#include <pennylane_inverse_catalog.hpp>
-#include <block_encoding_io.hpp>
-#include <cli_driver.hpp>
-#include <standard_qsvt.hpp>
-#include <encoding/block_encoding.hpp>
-#include <json_reader.hpp>
-#include <gates.hpp>
-#include <qsvt_driver.hpp>
-#include <state_vector_io.hpp>
+export import io;
+export import quest.test.support;
+export import qsp;
+export import qsvt.cli_driver;
+export import qsvt.driver;
+export import qsvt.tools;
 
-using qsvt::driver::InitialStatePreset;
-using qsvt::driver::PostselectionMode;
-using qsvt::driver::QSVTMethod;
-using qsvt::driver::WorkflowMode;
+export namespace test::driver::qsvt {
 
-namespace {
-
+using ::qsvt::driver::InitialStatePreset;
+using ::qsvt::driver::PostselectionMode;
+using ::qsvt::driver::QSVTMethod;
+using ::qsvt::driver::WorkflowMode;
 using inverse_catalog = utils::reader::inverse::PennylaneInverseCatalog;
 
 class TempPath {
@@ -221,7 +226,7 @@ class TempPath {
 [[maybe_unused]] void write_inverse_poly_json(std::filesystem::path const& path) {
 	auto const* family = inverse_catalog::find(5, 0.01);
 	REQUIRE(family != nullptr);
-	auto const payload = qsvt::cli_driver::make_inverse_polynomial_payload(*family);
+	auto const payload = ::qsvt::cli_driver::make_inverse_polynomial_payload(*family);
 	auto err = glz::write_file_json(payload, path.string(), std::string{});
 	REQUIRE_FALSE(err);
 }
@@ -273,7 +278,7 @@ class TempPath {
 
 	double const alpha = svd.singularValues()(0);
 	double const physical_scale = alpha * family.reciprocal_scale;
-	auto const poly = qsvt::cli_driver::make_inverse_chebyshev_polynomial(family);
+	auto const poly = ::qsvt::cli_driver::make_inverse_chebyshev_polynomial(family);
 	Eigen::VectorXcd transformed(svd.singularValues().size());
 	for (Eigen::Index idx = 0; idx < transformed.size(); ++idx) {
 		transformed(idx) = std::complex<double>{
@@ -317,7 +322,7 @@ class TempPath {
                                    qsvt_tools::GQSVTStrategy::Auto)
 		-> int {
 	(void)allow_precomputed_fallback;
-	qsvt::driver::CliConfig const cfg{
+	::qsvt::driver::CliConfig const cfg{
 			.matrix_path = matrix_path,
 			.embedded_operator_file = std::nullopt,
 			.qsp_input_path = qsp_path,
@@ -338,7 +343,7 @@ class TempPath {
 			.inverse_max_error = 0.01,
 			.has_inverse_max_error = false,
 		};
-	return qsvt::driver::run_simulation(cfg);
+	return ::qsvt::driver::run_simulation(cfg);
 }
 
 [[maybe_unused]] auto run_driver_with_data_state(std::filesystem::path const& matrix_path,
@@ -352,7 +357,7 @@ class TempPath {
                                         qsvt_tools::GQSVTStrategy::Auto)
 		-> int {
 	(void)allow_precomputed_fallback;
-	qsvt::driver::CliConfig const cfg{
+	::qsvt::driver::CliConfig const cfg{
 			.matrix_path = matrix_path,
 			.embedded_operator_file = std::nullopt,
 			.qsp_input_path = qsp_path,
@@ -373,7 +378,7 @@ class TempPath {
 			.inverse_max_error = 0.01,
 			.has_inverse_max_error = false,
 		};
-	return qsvt::driver::run_simulation(cfg);
+	return ::qsvt::driver::run_simulation(cfg);
 }
 
 [[maybe_unused]] auto run_driver_with_embedded_operator(
@@ -387,7 +392,7 @@ class TempPath {
 		qsvt_tools::GQSVTStrategy generalized_strategy =
 				qsvt_tools::GQSVTStrategy::Auto) -> int {
 	(void)allow_precomputed_fallback;
-	qsvt::driver::CliConfig const cfg{
+	::qsvt::driver::CliConfig const cfg{
 			.matrix_path = std::nullopt,
 			.embedded_operator_file = operator_path,
 			.qsp_input_path = qsp_path,
@@ -408,7 +413,7 @@ class TempPath {
 			.inverse_max_error = 0.01,
 			.has_inverse_max_error = false,
 	};
-	return qsvt::driver::run_simulation(cfg);
+	return ::qsvt::driver::run_simulation(cfg);
 }
 
 [[maybe_unused]] auto run_driver_solve_with_rhs(std::filesystem::path const& matrix_path,
@@ -424,7 +429,7 @@ class TempPath {
                                qsvt_tools::GQSVTStrategy generalized_strategy =
                                        qsvt_tools::GQSVTStrategy::Auto)
 		-> int {
-	qsvt::driver::CliConfig const cfg{
+	::qsvt::driver::CliConfig const cfg{
 			.matrix_path = matrix_path,
 			.embedded_operator_file = std::nullopt,
 			.qsp_input_path = qsp_path,
@@ -445,7 +450,7 @@ class TempPath {
 			.inverse_max_error = inverse_max_error,
 			.has_inverse_max_error = has_inverse_max_error,
 	};
-	return qsvt::driver::run_simulation(cfg);
+	return ::qsvt::driver::run_simulation(cfg);
 }
 
 struct SolveOutputs {
@@ -491,4 +496,4 @@ struct SolveOutputs {
 	return inverse;
 }
 
-}  // namespace
+}  // namespace test::driver::qsvt

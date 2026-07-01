@@ -4,7 +4,6 @@
 module;
 #include "config/eigen.hpp"
 
-#include <quest.h>
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -19,8 +18,8 @@ module;
 
 export module qsvt.tools.circuit:core;
 export import :utils;
-import qsvt.tools.encoding;
 import qsvt.tools.gates;
+import quest;
 
 export namespace qsvt_tools {
 
@@ -135,7 +134,7 @@ struct GQSVTLayout {
 		-> std::optional<Eigen::VectorXcd>;
 
 [[nodiscard]] auto postselect_logical_subspace(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		LogicalSubspaceLayout const& layout,
 		bool renormalize = false,
 		double probability_tolerance = 1e-15) -> bool;
@@ -294,89 +293,11 @@ class Circuit {
 	                 bool conjugate_transpose = false);
 
 	/**
-	 * @brief Construct a GQSVT circuit from explicit signal-qubit controls.
-	 *
-	 * This lower-level overload is used when the paper-level synthesis produces
-	 * exact single-qubit control matrices directly, rather than a reduced
-	 * `(theta, phi, lambda)` parameterization.
-	 */
-	static auto build_gqsvt_circuit(
-			int gqsp_ancilla,
-			int herm_ancilla,
-			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
-			std::vector<Eigen::Matrix2cd> const& control_gates)
-			-> std::optional<Circuit>;
-
-	static auto build_gqsvt_circuit(
-			int gqsp_ancilla,
-			int herm_ancilla,
-			encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-			std::vector<Eigen::Matrix2cd> const& control_gates)
-			-> std::optional<Circuit>;
-
-	/**
-	 * @brief Construct a one-ancilla qubitized QSP/QSVT circuit.
-	 *
-	 * This is the native standard-QSVT path on the canonical block encoding of
-	 * a general matrix: the matrix is block encoded once, qubitized with a
-	 * single left-projector reflection, and driven by an ancilla carrying the
-	 * GQSP/QSP control sequence.
-	 */
-	static auto build_qubitized_qsp_circuit(
-			int qsp_ancilla,
-			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
-			std::vector<std::pair<double, double>> const& angles,
-			double lambda = 0.0) -> std::optional<Circuit>;
-
-	static auto build_qubitized_qsp_circuit(
-			int qsp_ancilla,
-			encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-			std::vector<std::pair<double, double>> const& angles,
-			double lambda = 0.0) -> std::optional<Circuit>;
-
-	/**
-	 * @brief Construct a one-ancilla qubitized QSP/QSVT circuit from explicit
-	 * control gates.
-	 *
-	 * This matches the paper-level control-unitary formulation directly and is
-	 * used by the classic standard-QSVT path to avoid routing through the
-	 * generalized `R(θ, φ, λ)` parameterization.
-	 */
-	static auto build_qubitized_qsp_circuit(
-			int qsp_ancilla,
-			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
-			std::vector<Eigen::Matrix2cd> const& control_gates)
-			-> std::optional<Circuit>;
-
-	static auto build_qubitized_qsp_circuit(
-			int qsp_ancilla,
-			encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-			std::vector<Eigen::Matrix2cd> const& control_gates)
-			-> std::optional<Circuit>;
-
-	/**
-	 * @brief Construct a standard-QSVT circuit from the canonical block encoding.
-	 *
-	 * Implements the phased alternating sequence on the canonical block
-	 * encoding itself, alternating left/right projector phases with U/U† as in
-	 * Definition 7 of arXiv:2302.14324.
-	 */
-	static auto build_qsvt_circuit(
-			block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
-			std::vector<double> const& phases,
-			double lambda = 0.0) -> std::optional<Circuit>;
-
-	static auto build_qsvt_circuit(
-			encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-			std::vector<double> const& phases,
-			double lambda = 0.0) -> std::optional<Circuit>;
-
-	/**
 	 * @brief Apply all recorded operations to a QuEST quantum register.
 	 *
 	 * @param qureg Mutable QuEST register to transform in place.
 	 */
-	void apply(Qureg& qureg) const;
+	void apply(quest::Qureg& qureg) const;
 
 	/**
 	 * @brief Append every operation from `other` to this circuit.
@@ -441,81 +362,5 @@ class Circuit {
 			: operations_(operations),
 				gqsvt_layout_(std::move(gqsvt_layout)) {}
 };
-
-std::optional<Circuit> create_gqsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		qsvt_tools::GQSVTControls const& controls,
-		qsvt_tools::GQSVTPostselection requested_postselection =
-				qsvt_tools::GQSVTPostselection::None,
-		qsvt_tools::GQSVTStrategy strategy =
-				qsvt_tools::GQSVTStrategy::Auto,
-		double hermiticity_tolerance = 1e-12,
-		std::function<
-				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-						Eigen::MatrixXcd const&)> block_encoding_factory = {});
-
-std::optional<Circuit> create_gqsvt_circuit(
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-		qsvt_tools::GQSVTControls const& controls,
-		qsvt_tools::GQSVTPostselection requested_postselection =
-				qsvt_tools::GQSVTPostselection::None,
-		qsvt_tools::GQSVTStrategy strategy =
-				qsvt_tools::GQSVTStrategy::Auto);
-
-/**
- * @brief Legacy unchecked GQSVT control-vector factory.
- *
- * Prefer the `GQSVTControls` overloads for new code. Raw controls are kept
- * for source compatibility and cannot state whether multiplication controls
- * encode a reduced q-polynomial or the target p-polynomial directly.
- */
-std::optional<Circuit> create_gqsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		std::vector<Eigen::Matrix2cd> const& control_gates,
-		qsvt_tools::GQSVTPostselection requested_postselection =
-				qsvt_tools::GQSVTPostselection::None,
-		qsvt_tools::GQSVTStrategy strategy =
-				qsvt_tools::GQSVTStrategy::Auto,
-		double hermiticity_tolerance = 1e-12,
-		std::function<
-				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-						Eigen::MatrixXcd const&)> block_encoding_factory = {});
-
-std::optional<Circuit> create_gqsvt_circuit(
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-		std::vector<Eigen::Matrix2cd> const& control_gates,
-		qsvt_tools::GQSVTPostselection requested_postselection =
-				qsvt_tools::GQSVTPostselection::None,
-		qsvt_tools::GQSVTStrategy strategy =
-				qsvt_tools::GQSVTStrategy::Auto);
-
-/**
- * @brief Convenience factory: build a native standard-QSVT circuit.
- */
-std::optional<Circuit> create_qsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		std::vector<double> const& phases,
-		double lambda = 0.0,
-		std::function<
-				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-						Eigen::MatrixXcd const&)> block_encoding_factory = {});
-
-std::optional<Circuit> create_qsvt_circuit(
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-		std::vector<double> const& phases,
-		double lambda = 0.0);
-
-std::optional<Circuit> create_qsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda = 0.0,
-		std::function<
-				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-						Eigen::MatrixXcd const&)> block_encoding_factory = {});
-
-std::optional<Circuit> create_qsvt_circuit(
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda = 0.0);
 
 }  // namespace qsvt_tools::circuit

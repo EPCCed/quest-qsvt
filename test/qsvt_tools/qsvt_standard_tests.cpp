@@ -1,4 +1,19 @@
-#include "qsvt_test_helpers.hpp"
+#include "config/eigen.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <Eigen/Dense>
+
+#include <array>
+#include <cmath>
+#include <complex>
+#include <optional>
+#include <vector>
+
+import quest;
+import quest.test.qsvt.helpers;
+
+using namespace quest;
+using namespace test::qsvt;
 
 TEST_CASE("Classic public apply_qsvt reproduces simple monomials on scalar matrices",
           "[integration][qsvt][classic][scalar]") {

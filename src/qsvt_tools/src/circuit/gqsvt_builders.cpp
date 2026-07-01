@@ -1,19 +1,23 @@
 module;
+#include "config/eigen.hpp"
 
+#include <algorithm>
+#include <optional>
+#include <vector>
+
+#include <Eigen/Dense>
 #include <spdlog/spdlog.h>
 
-module qsvt.tools.circuit;
-import :core;
-import :utils;
-import :impl;
+module qsvt.tools.encoding.projected;
+import qsvt.tools.gates;
 
-namespace qsvt_tools::circuit {
-using namespace detail;
+namespace qsvt_tools::encoding::detail {
+using namespace qsvt_tools::circuit;
 
-std::optional<Circuit> Circuit::build_gqsvt_circuit(
+std::optional<Circuit> build_gqsvt_circuit(
 		int gqsp_ancilla,
 		int herm_ancilla,
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<Eigen::Matrix2cd> const& control_gates) {
 	if (control_gates.empty()) {
 		spdlog::error("No control gates provided for GQSVT circuit");
@@ -58,7 +62,7 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 	return circuit;
 }
 
-std::optional<Circuit> Circuit::build_gqsvt_circuit(
+std::optional<Circuit> build_gqsvt_circuit(
 		int gqsp_ancilla,
 		int herm_ancilla,
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& original_encoding,
@@ -120,4 +124,4 @@ std::optional<Circuit> Circuit::build_gqsvt_circuit(
 				return circuit;
 			    });
 }
-}  // namespace qsvt_tools::circuit
+}  // namespace qsvt_tools::encoding::detail

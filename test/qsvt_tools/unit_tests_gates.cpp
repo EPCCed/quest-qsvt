@@ -2,21 +2,25 @@
 // Created by Codex on 22/04/2026.
 //
 
-#include "circuit.hpp"
-#include "conversion.hpp"
-#include "gates.hpp"
-#include "test_helpers.hpp"
+#include "config/eigen.hpp"
 
-#include <quest.h>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
+#include <Eigen/Dense>
+
 #include <complex>
 #include <cstdint>
 #include <variant>
 #include <vector>
 
+import conversion;
+import quest;
+import quest.test.support;
+import qsvt.tools;
+
 namespace {
 
+using namespace quest;
 using complex_t = std::complex<double>;
 using qsvt_tools::circuit::Circuit;
 namespace gates = qsvt_tools::gates;

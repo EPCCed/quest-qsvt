@@ -1,13 +1,6 @@
-#pragma once
+module;
 
 #include "config/eigen.hpp"
-
-#include "standard_qsvt.hpp"
-#include "cli_driver.hpp"
-#include "io_manager.hpp"
-#include "pennylane_inverse_catalog.hpp"
-#include "qsvt_driver.hpp"
-#include "qsvt.hpp"
 
 #include <quest.h>
 
@@ -35,9 +28,37 @@
 #include <glaze/glaze.hpp>
 #include <spdlog/spdlog.h>
 
+module qsvt.driver:detail;
+
+import io;
+import qsp;
+import qsvt.cli_driver;
+import qsvt.tools;
+import quest;
+
+namespace qsvt::driver {
+
+enum class InitialStatePreset : std::uint8_t;
+enum class PostselectionMode : std::uint8_t;
+enum class WorkflowMode : std::uint8_t;
+struct CliConfig;
+
+}  // namespace qsvt::driver
+
 namespace qsvt::driver::impl {
 
-using MatrixVariant = ::qsvt::driver::detail::MatrixVariant;
+using MatrixVariant = utils::reader::MatrixFormat;
+
+using quest::Qureg;
+using quest::createQureg;
+using quest::destroyQureg;
+using quest::getQuESTEnv;
+using quest::getQuregAmps;
+using quest::initArbitraryPureState;
+using quest::initPlusState;
+using quest::initRandomPureState;
+using quest::initZeroState;
+using quest::qcomp;
 
 using json_poly = utils::reader::json::Polynomial;
 using json_qsp_angles = utils::reader::json::QSPPhaseAngles;

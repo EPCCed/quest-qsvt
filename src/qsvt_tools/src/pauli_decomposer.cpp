@@ -9,7 +9,7 @@ module;
 
 #include <Eigen/Dense>
 
-module qsvt.tools.paul_decomposer;
+module qsvt.tools.pauli_decomposer;
 
 
 namespace qsvt_tools::pauli {
