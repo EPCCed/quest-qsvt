@@ -1,8 +1,10 @@
-#pragma once
+module;
+#include <Eigen/Dense>
 
-#include "gates/base.hpp"
+export module qsvt.tools.gates:single_qubit;
+import :base;
 
-namespace qsvt_tools::gates {
+export namespace qsvt_tools::gates {
 
 /**
  * @brief R-gate operation on a single qubit

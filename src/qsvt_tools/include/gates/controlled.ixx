@@ -1,8 +1,10 @@
-#pragma once
+module;
+#include <Eigen/Dense>
 
-#include "gates/base.hpp"
+export module qsvt.tools.gates:controlled;
+import :base;
 
-namespace qsvt_tools::gates {
+export namespace qsvt_tools::gates {
 
 /**
  * @brief Controlled-NOT (CNOT) operation with one control and one target.

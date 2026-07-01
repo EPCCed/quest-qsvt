@@ -1,8 +1,11 @@
-#pragma once
+module;
+#include <Eigen/Dense>
+#include <vector>
 
-#include "gates/base.hpp"
+export module qsvt.tools.gates:projector;
+import :base;
 
-namespace qsvt_tools::gates {
+export namespace qsvt_tools::gates {
 
 class BasisProjectorOperation : public GateOperation {
  public:

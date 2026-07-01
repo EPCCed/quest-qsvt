@@ -1,4 +1,4 @@
-#include "circuit_utils.hpp"
+module;
 
 #include <algorithm>
 #include <bit>
@@ -6,9 +6,12 @@
 #include <cstdint>
 #include <iterator>
 
+#include <Eigen/Dense>
 #include <range/v3/range/conversion.hpp>
 #include <range/v3/view/iota.hpp>
 #include <range/v3/view/transform.hpp>
+
+module qsvt.tools.circuit;
 
 namespace qsvt_tools::circuit {
 

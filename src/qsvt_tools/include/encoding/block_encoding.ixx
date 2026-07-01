@@ -1,7 +1,7 @@
 //
 // Block-encoding construction and helpers for QSVT.
 //
-#pragma once
+module;
 #include "config/eigen.hpp"
 
 #include <spdlog/spdlog.h>
@@ -13,10 +13,11 @@
 #include <range/v3/algorithm/any_of.hpp>
 #include <range/v3/core.hpp>
 
-#include "base.hpp"
-#include "matrices.hpp"
+export module qsvt.tools.encoding:block_encoding;
+import qsvt.tools.base;
+import utils;
 
-namespace qsvt_tools::block_encoding {
+export namespace qsvt_tools::block_encoding {
 
 constexpr auto next_power_of_two_or_dynamic(auto dim) {
 	return (dim == Eigen::Dynamic || dim <= 0)

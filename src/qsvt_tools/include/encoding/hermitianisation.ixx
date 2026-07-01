@@ -1,17 +1,18 @@
 //
 // Hermitianisation utilities for block-encodings used in QSVT.
 //
-#pragma once
+module;
 #include "config/eigen.hpp"
 
 #include <spdlog/spdlog.h>
 #include <Eigen/Eigen>
 
-#include "base.hpp"
-#include "encoding/block_encoding.hpp"
+export module qsvt.tools.encoding:hermitianisation;
+import :block_encoding;
+import qsvt.tools.base;
 
 /**
- * @file encoding/hermitianisation.hpp
+ * @file encoding/hermitianisation.ixx
  * @brief Transform block-encodings into Hermitian forms for QSVT pipelines.
  *
  * Many QSVT constructions assume Hermitian operators. A standard reduction for
@@ -29,7 +30,7 @@
  * dilation. The output doubles the register size dimension (m+n → 2(m+n)) while
  * preserving the normalisation \f$\alpha\f$.
  */
-namespace qsvt_tools::hermitianise {
+export namespace qsvt_tools::hermitianise {
 
 /**
  * @brief Hermitianised block-encoding result type.

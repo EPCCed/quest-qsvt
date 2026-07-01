@@ -1,5 +1,4 @@
-#pragma once
-
+module;
 #include "config/eigen.hpp"
 
 #include <optional>
@@ -7,8 +6,9 @@
 #include <vector>
 
 #include <Eigen/Dense>
+export module qsvt.tools.circuit:utils;
 
-namespace qsvt_tools::circuit {
+export namespace qsvt_tools::circuit {
 
 [[nodiscard]] auto projector_from_isometry(Eigen::MatrixXcd const& isometry)
 		-> Eigen::MatrixXcd;

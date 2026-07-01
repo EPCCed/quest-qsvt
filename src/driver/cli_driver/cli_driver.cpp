@@ -1,15 +1,19 @@
-#include "cli_driver.hpp"
+module;
 
 #include <cmath>
 #include <complex>
 #include <cstdlib>
+#include <expected>
 #include <numbers>
 #include <type_traits>
+#include <variant>
 
 #include <Eigen/Sparse>
 #include <fmt/format.h>
 #include <quest.h>
 #include <spdlog/spdlog.h>
+
+module qsvt.cli_driver;
 
 namespace qsvt::cli_driver {
 

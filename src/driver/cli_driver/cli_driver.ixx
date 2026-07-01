@@ -1,11 +1,4 @@
-#pragma once
-
-#include "cli_driver_types.hpp"
-#include "json_reader.hpp"
-#include "matrix_reader.hpp"
-#include "pennylane_inverse_catalog.hpp"
-#include "polynomial.hpp"
-#include "qsp_solver.hpp"
+module;
 
 #include <expected>
 #include <complex>
@@ -21,6 +14,13 @@
 #include <Eigen/Dense>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
+
+export module qsvt.cli_driver;
+export import :types;
+
+import qsp;
+import io;
+
 
 namespace qsvt::cli_driver {
 

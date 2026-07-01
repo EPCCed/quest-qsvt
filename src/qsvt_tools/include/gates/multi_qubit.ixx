@@ -1,8 +1,11 @@
-#pragma once
+module;
+#include <Eigen/Dense>
 
-#include "gates/base.hpp"
+export module qsvt.tools.gates:multi_qubits;
+import :base;
 
-namespace qsvt_tools::gates {
+
+export namespace qsvt_tools::gates {
 
 class MultiQubitPhaseFlipOperation : public GateOperation {
  public:

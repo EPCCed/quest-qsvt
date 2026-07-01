@@ -1,7 +1,7 @@
 //
 // Port of Tyson Jones' algorithm for efficient Pauli decomposition
 //
-#pragma once
+module;
 
 #include "config/eigen.hpp"
 
@@ -14,8 +14,10 @@
 #include <span>
 #include <vector>
 
+export module qsvt.tools.paul_decomposer;
+
 /**
- * @file pauli_decomposer.hpp
+ * @file pauli_decomposer.ixx
  * @brief Fast Pauli tensor decomposition of n‑qubit operators.
  *
  * Implements a high‑performance method (after Tyson Jones) to decompose a
@@ -25,7 +27,7 @@
  * Pauli element, enabling O(1) updates per step. All 4^n coefficients can be
  * computed in parallel via OpenMP with cache‑aware chunking.
  */
-namespace qsvt_tools::pauli {
+export namespace qsvt_tools::pauli {
 
 /**
  * @brief Single‑qubit Pauli matrices in index order [I, X, Y, Z].

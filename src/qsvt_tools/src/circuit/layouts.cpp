@@ -1,4 +1,12 @@
-#include "detail.hpp"
+module;
+#include <bit>
+#include <cstdint>
+
+module qsvt.tools.circuit;
+import :core;
+import :utils;
+import :impl;
+import quest;
 
 namespace qsvt_tools::circuit {
 using namespace detail;
@@ -131,29 +139,29 @@ auto postselect_logical_subspace(Qureg& qureg,
                                  double probability_tolerance) -> bool {
 	if (!layout.ancilla_qubits.empty()) {
 		auto outcomes = layout.ancilla_state;
-		applyMultiQubitProjector(
+		quest::applyMultiQubitProjector(
 				qureg, const_cast<int*>(layout.ancilla_qubits.data()), outcomes.data(),
 				static_cast<int>(layout.ancilla_qubits.size()));
-		double const prob = calcTotalProb(qureg);
+		double const prob = quest::calcTotalProb(qureg);
 		if (prob <= probability_tolerance) {
 			return false;
 		}
 		if (renormalize) {
-			setQuregToRenormalized(qureg);
+			quest::setQuregToRenormalized(qureg);
 		}
 	}
 
 	if (layout.isometry.size() != 0) {
 		auto projector_matr =
 				conversion::eigen_to_compmatr(projector_from_isometry(layout.isometry));
-		leftapplyCompMatr(qureg, layout.query_qubits, projector_matr);
-		destroyCompMatr(projector_matr);
-		double const prob = calcTotalProb(qureg);
+		quest::leftapplyCompMatr(qureg, layout.query_qubits, projector_matr);
+		quest::destroyCompMatr(projector_matr);
+		double const prob = quest::calcTotalProb(qureg);
 		if (prob <= probability_tolerance) {
 			return false;
 		}
 		if (renormalize) {
-			setQuregToRenormalized(qureg);
+			quest::setQuregToRenormalized(qureg);
 		}
 	}
 	return true;

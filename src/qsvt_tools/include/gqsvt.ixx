@@ -1,17 +1,8 @@
 //
 // Created by erich on 12/02/2025.
 //
-#pragma once
+module;
 #include "config/eigen.hpp"
-
-#include "base.hpp"
-#include "circuit.hpp"
-#include "encoding/block_encoding.hpp"
-#include "encoding/hermitianisation.hpp"
-#include "encoding/projected_unitary_encoding.hpp"
-#include "gates.hpp"
-#include "pauli_decomposer.hpp"
-#include "conversion.hpp"
 
 #include <array>
 #include <cmath>
@@ -19,6 +10,19 @@
 #include <functional>
 #include <string_view>
 #include <utility>
+#include <optional>
+
+#include <Eigen/Dense>
+
+export module qsvt.tools.generalised;
+import qsvt.tools.base;
+import qsvt.tools.circuit;
+import qsvt.tools.encoding;
+import qsvt.tools.encoding.projected;
+import qsvt.tools.gates;
+
+import quest;
+import conversion;
 
 /**
  * @file qsvt.hpp
@@ -31,7 +35,7 @@
  * matrices directly instead of re-encoding them through the historical runtime
  * angle convention.
  */
-namespace qsvt_tools {
+export namespace qsvt_tools {
 
 enum class GQSVTApplyStatus : std::uint8_t {
 	Success,
@@ -64,7 +68,7 @@ enum class GQSVTApplyStatus : std::uint8_t {
 namespace detail {
 
 inline auto apply_gqsvt_checked_with_circuit(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		std::optional<circuit::Circuit> circuit_opt,
 		GQSVTPostselection postselection,
 		bool renormalize_postselection)
@@ -80,16 +84,16 @@ inline auto apply_gqsvt_checked_with_circuit(
 			[&](circuit::LogicalSubspaceLayout const& layout) -> GQSVTApplyStatus {
 		if (!layout.ancilla_qubits.empty()) {
 			auto outcomes = layout.ancilla_state;
-			applyMultiQubitProjector(qureg,
+			quest::applyMultiQubitProjector(qureg,
 			                         const_cast<int*>(layout.ancilla_qubits.data()),
 			                         outcomes.data(),
 			                         static_cast<int>(layout.ancilla_qubits.size()));
-			double const prob = calcTotalProb(qureg);
+			double const prob = quest::calcTotalProb(qureg);
 			if (prob <= 1e-15) {
 				return GQSVTApplyStatus::AncillaPostselectionFailed;
 			}
 			if (renormalize_postselection) {
-				setQuregToRenormalized(qureg);
+				quest::setQuregToRenormalized(qureg);
 			}
 		}
 
@@ -97,14 +101,14 @@ inline auto apply_gqsvt_checked_with_circuit(
 			Eigen::MatrixXcd const projector =
 					(layout.isometry * layout.isometry.adjoint()).eval();
 			auto projector_matr = conversion::eigen_to_compmatr(projector);
-			leftapplyCompMatr(qureg, layout.query_qubits, projector_matr);
-			destroyCompMatr(projector_matr);
-			double const prob = calcTotalProb(qureg);
+			quest::leftapplyCompMatr(qureg, layout.query_qubits, projector_matr);
+			quest::destroyCompMatr(projector_matr);
+			double const prob = quest::calcTotalProb(qureg);
 			if (prob <= 1e-15) {
 				return GQSVTApplyStatus::DataProjectorPostselectionFailed;
 			}
 			if (renormalize_postselection) {
-				setQuregToRenormalized(qureg);
+				quest::setQuregToRenormalized(qureg);
 			}
 		}
 		return GQSVTApplyStatus::Success;
@@ -129,7 +133,7 @@ inline auto apply_gqsvt_checked_with_circuit(
 
 }  // namespace detail
 
-inline auto apply_gqsvt_checked(Qureg& qureg,
+inline auto apply_gqsvt_checked(quest::Qureg& qureg,
                                 circuit::Circuit const& circuit,
                                 GQSVTPostselection postselection =
 		                                GQSVTPostselection::None,
@@ -140,7 +144,7 @@ inline auto apply_gqsvt_checked(Qureg& qureg,
 			renormalize_postselection);
 }
 
-inline bool apply_gqsvt(Qureg& qureg,
+inline bool apply_gqsvt(quest::Qureg& qureg,
                         circuit::Circuit const& circuit,
                         GQSVTPostselection postselection =
 		                        GQSVTPostselection::None,
@@ -258,7 +262,7 @@ inline std::optional<circuit::Circuit> create_gqsvt_circuit(
  * @return Detailed status for success or the first failing stage.
  */
 inline auto apply_gqsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
 		GQSVTControls const& controls,
 		GQSVTPostselection postselection = GQSVTPostselection::None,
@@ -277,7 +281,7 @@ inline auto apply_gqsvt_checked(
 }
 
 inline auto apply_gqsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
 		GQSVTControls const& controls,
 		GQSVTPostselection postselection = GQSVTPostselection::None,
@@ -293,7 +297,7 @@ inline auto apply_gqsvt_checked(
 }
 
 inline auto apply_gqsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
 		std::vector<Eigen::Matrix2cd> const& control_gates,
 		GQSVTPostselection postselection = GQSVTPostselection::None,
@@ -312,7 +316,7 @@ inline auto apply_gqsvt_checked(
 }
 
 inline auto apply_gqsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
 		std::vector<Eigen::Matrix2cd> const& control_gates,
 		GQSVTPostselection postselection = GQSVTPostselection::None,
@@ -332,7 +336,7 @@ inline auto apply_gqsvt_checked(
  *
  * Convenience boolean wrapper over `apply_gqsvt_checked`.
  */
-inline bool apply_gqsvt(Qureg& qureg,
+inline bool apply_gqsvt(quest::Qureg& qureg,
                         Eigen::MatrixXcd const& matrix,
                         GQSVTControls const& controls,
                         GQSVTPostselection postselection = GQSVTPostselection::None,
@@ -348,7 +352,7 @@ inline bool apply_gqsvt(Qureg& qureg,
 	       GQSVTApplyStatus::Success;
 }
 
-inline bool apply_gqsvt(Qureg& qureg,
+inline bool apply_gqsvt(quest::Qureg& qureg,
                         Eigen::MatrixXcd const& matrix,
                         GQSVTControls const& controls,
                         GQSVTPostselection postselection = GQSVTPostselection::None,
@@ -362,7 +366,7 @@ inline bool apply_gqsvt(Qureg& qureg,
 	                   std::move(block_encoding_factory));
 }
 
-inline bool apply_gqsvt(Qureg& qureg,
+inline bool apply_gqsvt(quest::Qureg& qureg,
                         Eigen::MatrixXcd const& matrix,
                         std::vector<Eigen::Matrix2cd> const& control_gates,
                         GQSVTPostselection postselection = GQSVTPostselection::None,
@@ -378,7 +382,7 @@ inline bool apply_gqsvt(Qureg& qureg,
 	       GQSVTApplyStatus::Success;
 }
 
-inline bool apply_gqsvt(Qureg& qureg,
+inline bool apply_gqsvt(quest::Qureg& qureg,
                         Eigen::MatrixXcd const& matrix,
                         std::vector<Eigen::Matrix2cd> const& control_gates,
                         GQSVTPostselection postselection = GQSVTPostselection::None,

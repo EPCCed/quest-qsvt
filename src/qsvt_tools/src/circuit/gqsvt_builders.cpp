@@ -1,4 +1,11 @@
-#include "detail.hpp"
+module;
+
+#include <spdlog/spdlog.h>
+
+module qsvt.tools.circuit;
+import :core;
+import :utils;
+import :impl;
 
 namespace qsvt_tools::circuit {
 using namespace detail;

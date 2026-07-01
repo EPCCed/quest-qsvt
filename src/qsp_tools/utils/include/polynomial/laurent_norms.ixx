@@ -3,6 +3,7 @@ module;
 #include <bit>
 #include <cmath>
 #include <expected>
+#include <numbers>
 
 #include <Eigen/Dense>
 #include <spdlog/spdlog.h>

@@ -1,5 +1,4 @@
-#pragma once
-
+module;
 #include "config/eigen.hpp"
 
 #include <quest.h>
@@ -10,7 +9,9 @@
 #include <Eigen/Eigen>
 #include <variant>
 
-namespace qsvt_tools::gates {
+export module qsvt.tools.gates:base;
+
+export namespace qsvt_tools::gates {
 
 /**
  * @brief Enumeration for specifying the sign convention in reflection operators

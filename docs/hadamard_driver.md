@@ -3,8 +3,8 @@
 This document describes the dedicated executable for extended Hadamard overlap tests:
 
 - binary: `src/driver/hadamard_test_bin`
-- entrypoint: `src/driver/hadamard_bin.cpp`
-- runtime implementation: `src/driver/hadamard_driver.cpp`
+- entrypoint: `src/driver/hadamard_test_bin/main.cpp`
+- runtime implementation: `src/driver/hadamard_driver/hadamard_driver.cpp`
 - core overlap engine: `src/qsvt_tools/src/hadamard.cpp`
 
 It covers CLI usage, input/output contracts, subcommand behavior, and implementation details.

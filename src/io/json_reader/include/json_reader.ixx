@@ -13,6 +13,7 @@ module;
 #include <glaze/glaze.hpp>
 
 export module io.json;
+export import io.json.pennylane;
 
 export namespace utils::reader::json {
 

@@ -1,11 +1,16 @@
 //
 // Port of Tyson Jones' algorithm for efficient Pauli decomposition
 //
-#include "pauli_decomposer.hpp"
+module;
 
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <string_view>
+
+#include <Eigen/Dense>
+
+module qsvt.tools.paul_decomposer;
+
 
 namespace qsvt_tools::pauli {
 

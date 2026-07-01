@@ -1,4 +1,14 @@
-#include "detail.hpp"
+module;
+#include <expected>
+
+#include <spdlog/spdlog.h>
+#include <range/v3/range/conversion.hpp>
+#include <range/v3/view/transform.hpp>
+
+module qsvt.tools.circuit;
+import :core;
+import :utils;
+import :impl;
 
 namespace qsvt_tools::circuit {
 using namespace detail;

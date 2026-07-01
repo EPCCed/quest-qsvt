@@ -1,12 +1,17 @@
 //
 // Created by Erich Essmann on 31/03/2025.
 //
-#include "standard_qsvt.hpp"
-#include "qsvt.hpp"
+module;
 
 #include <complex>
 #include <numbers>
 #include <vector>
+
+#include <Eigen/Dense>
+
+module qsvt.tools.standard;
+import qsvt.tools.circuit;
+import quest;
 
 namespace qsvt_tools {
 
@@ -65,7 +70,7 @@ auto standard_poly_circuit(
 
 }  // namespace
 
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,
                 std::vector<double> const& qsvt_phases,
                 double lambda,
@@ -77,7 +82,7 @@ bool apply_qsvt(Qureg& qureg,
 	       QSVTApplyStatus::Success;
 }
 
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,
                 std::vector<std::pair<double, double>> const& angles,
                 double lambda,
@@ -89,7 +94,7 @@ bool apply_qsvt(Qureg& qureg,
 	       QSVTApplyStatus::Success;
 }
 
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 encoding::ProjectedUnitaryEncodingCircuit const& encoding,
                 std::vector<double> const& qsvt_phases,
                 double lambda,
@@ -98,7 +103,7 @@ bool apply_qsvt(Qureg& qureg,
 	                          postselection) == QSVTApplyStatus::Success;
 }
 
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 encoding::ProjectedUnitaryEncodingCircuit const& encoding,
                 std::vector<std::pair<double, double>> const& angles,
                 double lambda,
@@ -108,7 +113,7 @@ bool apply_qsvt(Qureg& qureg,
 }
 
 QSVTApplyStatus apply_qsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
 		std::vector<double> const& qsvt_phases,
 		double lambda,
@@ -128,7 +133,7 @@ QSVTApplyStatus apply_qsvt_checked(
 }
 
 QSVTApplyStatus apply_qsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda,
@@ -148,7 +153,7 @@ QSVTApplyStatus apply_qsvt_checked(
 }
 
 QSVTApplyStatus apply_qsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<double> const& qsvt_phases,
 		double lambda,
@@ -165,7 +170,7 @@ QSVTApplyStatus apply_qsvt_checked(
 }
 
 QSVTApplyStatus apply_qsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda,

@@ -1,11 +1,13 @@
-#pragma once
+module;
+#include <variant>
 
-#include "gates/controlled.hpp"
-#include "gates/multi_qubit.hpp"
-#include "gates/projector.hpp"
-#include "gates/single_qubit.hpp"
+export module qsvt.tools.gates:variant;
+import :controlled;
+import :multi_qubits;
+import :projector;
+import :single_qubit;
 
-namespace qsvt_tools::gates {
+export namespace qsvt_tools::gates {
 
 /**
  * @brief Type-erased container for supported gate operations.

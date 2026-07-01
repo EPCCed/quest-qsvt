@@ -15,36 +15,35 @@ target_link_libraries(qsvt_tools PUBLIC convert)
 target_sources(
 	qsvt_tools
 	PUBLIC FILE_SET
-				 qsvt_headers
+				 qsvt_modules
 				 TYPE
-				 HEADERS
-				 BASE_DIRS
-				 include
+				 CXX_MODULES
 				 FILES
-				 include/qsvt.hpp
-				 include/base.hpp
-				 include/circuit.hpp
-				 include/circuit_utils.hpp
-				 include/standard_qsvt.hpp
-				 include/encoding/block_encoding.hpp
-				 include/encoding/hermitianisation.hpp
-				 include/encoding/projected_unitary_encoding.hpp
-				 include/sampling/channel.hpp
-				 include/sampling/ensemble.hpp
-				 include/sampling/stochastic.hpp
-				 include/gates.hpp
-				 include/gates/base.hpp
-				 include/gates/controlled.hpp
-				 include/gates/multi_qubit.hpp
-				 include/gates/projector.hpp
-				 include/gates/single_qubit.hpp
-				 include/gates/variant.hpp
-				 include/hadamard.hpp
-				 include/pauli_decomposer.hpp
-)
-
-target_sources(
-	qsvt_tools
+		qsvt_tools.ixx
+		      include/gqsvt.ixx
+				 include/base.ixx
+				 include/circuit.ixx
+		include/circuit/core.ixx
+		include/circuit/detail.ixx
+		include/circuit/utils.ixx
+		include/standard_qsvt.ixx
+				 include/encoding.ixx
+				 include/encoding/block_encoding.ixx
+				 include/encoding/hermitianisation.ixx
+				 include/encoding/projected_unitary_encoding.ixx
+		include/sampling.ixx
+				 include/sampling/channel.ixx
+				 include/sampling/ensemble.ixx
+				 include/sampling/stochastic.ixx
+				 include/gates.ixx
+				 include/gates/base.ixx
+				 include/gates/controlled.ixx
+				 include/gates/multi_qubit.ixx
+				 include/gates/projector.ixx
+				 include/gates/single_qubit.ixx
+				 include/gates/variant.ixx
+				 include/hadamard.ixx
+				 include/pauli_decomposer.ixx
 	PRIVATE src/base.cpp
 					src/circuit/factories.cpp
 					src/circuit/gate_transforms.cpp

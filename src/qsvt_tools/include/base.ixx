@@ -1,14 +1,16 @@
 //
 // Created by Erich Essmann on 20/02/2025.
 //
-#pragma once
+module;
 #include "config/eigen.hpp"
 
 #include <concepts>
 #include <Eigen/Eigen>
 
+export module qsvt.tools.base;
+
 /**
- * @file base.hpp
+ * @file base.ixx
  * @brief Core concepts and small helpers used across QSVT tools.
  *
  * Defines lightweight utilities that are shared across the QSVT codebase:
@@ -17,7 +19,7 @@
  * - Compile-time dimension helpers `sum_or_dynamic` and
  * `compiletime_or_runtime`.
  */
-namespace qsvt_tools {
+export namespace qsvt_tools {
 
 /**
  * @brief Print or log the QSVT tools version information.

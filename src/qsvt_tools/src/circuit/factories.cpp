@@ -1,7 +1,21 @@
-#include "detail.hpp"
+module;
+#include <expected>
+#include <vector>
+#include <optional>
+
+#include <Eigen/Dense>
+#include <spdlog/spdlog.h>
+
+module qsvt.tools.circuit;
+import :core;
+import :utils;
+import :impl;
+import qsvt.tools.encoding;
+import qsvt.tools.encoding.projected;
+
 
 namespace qsvt_tools::circuit {
-using namespace detail;
+using namespace qsvt_tools::circuit::detail;
 
 namespace {
 

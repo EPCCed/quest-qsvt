@@ -1,17 +1,19 @@
 //
 // Circuit-level projected-unitary encodings used by QSVT builders.
 //
-#pragma once
-
+module;
 #include "config/eigen.hpp"
-
-#include "circuit.hpp"
-#include "encoding/block_encoding.hpp"
 
 #include <functional>
 #include <optional>
 
-namespace qsvt_tools::encoding {
+#include <Eigen/Dense>
+
+export module qsvt.tools.encoding.projected;
+import qsvt.tools.encoding;
+import qsvt.tools.circuit;
+
+export namespace qsvt_tools::encoding {
 
 /**
  * @brief Factory for a projector phase circuit e^{i phi(2P-I)}.

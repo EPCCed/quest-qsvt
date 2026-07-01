@@ -1,10 +1,7 @@
 //
 // Created by Linnea Gilius on 06/11/2025.
 //
-
-#include "hadamard.hpp"
-
-#include "encoding/block_encoding.hpp"
+module;
 
 #include <algorithm>
 #include <bit>
@@ -15,6 +12,14 @@
 #include <numbers>
 #include <variant>
 
+#include <Eigen/Dense>
+
+module qsvt.tools.hadamard_test;
+import qsvt.tools.encoding;
+import qsvt.tools.encoding.projected;
+import qsvt.tools.generalised;
+import quest;
+
 namespace qsvt_tools::hadamard {
 namespace {
 
@@ -23,19 +28,19 @@ constexpr double kNormTol = 1e-9;
 constexpr double kOrthoTol = 1e-10;
 
 struct ScopedQureg {
-	explicit ScopedQureg(int num_qubits) : qureg(createQureg(num_qubits)) {}
-	explicit ScopedQureg(Qureg const& source) : qureg(createQureg(source.numQubits)) {
-		auto const amps = getQuregAmps(source, 0, source.numAmps);
-		setQuregAmps(qureg, 0, amps);
+	explicit ScopedQureg(int num_qubits) : qureg(quest::createQureg(num_qubits)) {}
+	explicit ScopedQureg(quest::Qureg const& source) : qureg(quest::createQureg(source.numQubits)) {
+		auto const amps = quest::getQuregAmps(source, 0, source.numAmps);
+		quest::setQuregAmps(qureg, 0, amps);
 	}
-	~ScopedQureg() { destroyQureg(qureg); }
+	~ScopedQureg() { quest::destroyQureg(qureg); }
 
 	ScopedQureg(ScopedQureg const&) = delete;
 	auto operator=(ScopedQureg const&) -> ScopedQureg& = delete;
 	ScopedQureg(ScopedQureg&&) = delete;
 	auto operator=(ScopedQureg&&) -> ScopedQureg& = delete;
 
-	Qureg qureg;
+	quest::Qureg qureg;
 };
 
 auto qubits_from_dimension(Eigen::Index dim) -> std::optional<int> {
@@ -172,34 +177,34 @@ auto build_loader_unitary(Eigen::VectorXcd const& state)
 	return unitary;
 }
 
-auto postselect_basis_state(Qureg& qureg,
+auto postselect_basis_state(quest::Qureg& qureg,
                             std::vector<int> const& qubits,
                             std::vector<int> const& outcomes) -> double {
 	if (qubits.empty()) {
-		return calcTotalProb(qureg);
+		return quest::calcTotalProb(qureg);
 	}
 	auto mutable_outcomes = outcomes;
-	applyMultiQubitProjector(qureg, const_cast<int*>(qubits.data()),
+	quest::applyMultiQubitProjector(qureg, const_cast<int*>(qubits.data()),
 	                         mutable_outcomes.data(),
 	                         static_cast<int>(qubits.size()));
-	return calcTotalProb(qureg);
+	return quest::calcTotalProb(qureg);
 }
 
-auto postselect_all_zero(Qureg& qureg, std::vector<int> const& qubits) -> double {
+auto postselect_all_zero(quest::Qureg& qureg, std::vector<int> const& qubits) -> double {
 	return postselect_basis_state(qureg, qubits,
 	                              std::vector<int>(qubits.size(), 0));
 }
 
-auto probability_of_outcome(Qureg const& source,
+auto probability_of_outcome(quest::Qureg const& source,
                             std::vector<int> const& qubits,
                             std::vector<int> outcomes) -> double {
 	ScopedQureg probe(source);
 	if (!qubits.empty()) {
-		applyMultiQubitProjector(probe.qureg, const_cast<int*>(qubits.data()),
+		quest::applyMultiQubitProjector(probe.qureg, const_cast<int*>(qubits.data()),
 		                         outcomes.data(),
 		                         static_cast<int>(qubits.size()));
 	}
-	return calcTotalProb(probe.qureg);
+	return quest::calcTotalProb(probe.qureg);
 }
 
 auto max_gate_qubit(auto const& op) -> int {
@@ -256,7 +261,7 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 	int const total_qubits = 1 + data_qubits;
 
 	ScopedQureg qureg(total_qubits);
-	initZeroState(qureg.qureg);
+	quest::initZeroState(qureg.qureg);
 
 	auto const data_targets = contiguous_qubits(1, data_qubits);
 	std::vector<int> const control_qubit = {0};
@@ -345,7 +350,7 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 	                         query_qubits - data_qubits);
 
 	ScopedQureg qureg(total_qubits);
-	initZeroState(qureg.qureg);
+	quest::initZeroState(qureg.qureg);
 
 	qsvt_tools::circuit::Circuit circuit;
 	circuit.add_hadamard(0);
@@ -361,7 +366,7 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 		return std::unexpected(HadamardError::AncillaPostselectionFailed);
 	}
 
-	applyHadamard(qureg.qureg, 0);
+	quest::applyHadamard(qureg.qureg, 0);
 	double const p_joint = probability_of_outcome(qureg.qureg, {0}, {0});
 	double const p_zero = std::clamp(p_joint / e_success, 0.0, 1.0);
 
@@ -459,7 +464,7 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	auto const data_targets = contiguous_qubits(data_start, data_qubits);
 
 	ScopedQureg qureg(total_qubits);
-	initZeroState(qureg.qureg);
+	quest::initZeroState(qureg.qureg);
 
 	qsvt_tools::circuit::Circuit circuit;
 	circuit.add_hadamard(0);
@@ -492,7 +497,7 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 		                std::sqrt(std::max(0.0, 2.0 * e_success * p_one_before_final_h));
 	}
 
-	applyHadamard(qureg.qureg, 0);
+	quest::applyHadamard(qureg.qureg, 0);
 	double const p_joint = probability_of_outcome(qureg.qureg, {0}, {0});
 	double const p_zero = std::clamp(p_joint / e_success, 0.0, 1.0);
 
@@ -557,8 +562,8 @@ namespace {
 
 struct ScopedCompatibilityQureg {
 	explicit ScopedCompatibilityQureg(int num_qubits)
-			: qureg(createQureg(num_qubits)) {}
-	~ScopedCompatibilityQureg() { destroyQureg(qureg); }
+			: qureg(quest::createQureg(num_qubits)) {}
+	~ScopedCompatibilityQureg() { quest::destroyQureg(qureg); }
 
 	ScopedCompatibilityQureg(ScopedCompatibilityQureg const&) = delete;
 	auto operator=(ScopedCompatibilityQureg const&)
@@ -567,13 +572,13 @@ struct ScopedCompatibilityQureg {
 	auto operator=(ScopedCompatibilityQureg&&) -> ScopedCompatibilityQureg& =
 			delete;
 
-	Qureg qureg;
+	quest::Qureg qureg;
 };
 
 }  // namespace
 
-auto hadamard_unitary(Qureg& target, Eigen::MatrixXcd unitary)
-		-> std::tuple<int, qreal> {
+auto hadamard_unitary(quest::Qureg& target, Eigen::MatrixXcd unitary)
+		-> std::tuple<int, quest::qreal> {
 	if (unitary.rows() <= 0 || unitary.rows() != unitary.cols()) {
 		return {1, 0.0};
 	}
@@ -590,22 +595,22 @@ auto hadamard_unitary(Qureg& target, Eigen::MatrixXcd unitary)
 		return {1, 0.0};
 	}
 
-	qreal const probability = static_cast<qreal>(result->p_zero);
-	int const outcome = probability >= qreal{0.5} ? 0 : 1;
+	quest::qreal const probability = static_cast<quest::qreal>(result->p_zero);
+	int const outcome = probability >= quest::qreal{0.5} ? 0 : 1;
 	(void)target;
 	return {outcome, probability};
 }
 
-auto hadamard_circuit(Qureg& target, qsvt_tools::circuit::Circuit input)
-		-> std::tuple<int, qreal> {
+auto hadamard_circuit(quest::Qureg& target, qsvt_tools::circuit::Circuit input)
+		-> std::tuple<int, quest::qreal> {
 	if (target.numQubits <= 0 || target.numAmps <= 0) {
 		return {1, 0.0};
 	}
 
 	ScopedCompatibilityQureg prepared(target.numQubits);
-	initZeroState(prepared.qureg);
+	quest::initZeroState(prepared.qureg);
 	input.apply(prepared.qureg);
-	auto const amps = getQuregAmps(prepared.qureg, 0, prepared.qureg.numAmps);
+	auto const amps = quest::getQuregAmps(prepared.qureg, 0, prepared.qureg.numAmps);
 
 	Eigen::VectorXcd psi(prepared.qureg.numAmps);
 	for (Eigen::Index i = 0; i < psi.size(); ++i) {
@@ -623,7 +628,7 @@ auto hadamard_circuit(Qureg& target, qsvt_tools::circuit::Circuit input)
 		return {1, 0.0};
 	}
 
-	qreal const probability = static_cast<qreal>(result->p_zero);
-	int const outcome = probability >= qreal{0.5} ? 0 : 1;
+	quest::qreal const probability = static_cast<quest::qreal>(result->p_zero);
+	int const outcome = probability >= quest::qreal{0.5} ? 0 : 1;
 	return {outcome, probability};
 }

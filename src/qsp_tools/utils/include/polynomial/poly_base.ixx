@@ -1,5 +1,6 @@
 module;
 #include <cmath>
+#include <numbers>
 
 #include <Eigen/Dense>
 #include <unsupported/Eigen/FFT>

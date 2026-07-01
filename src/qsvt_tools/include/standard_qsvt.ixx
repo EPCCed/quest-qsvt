@@ -1,18 +1,22 @@
 //
 // Created by Erich Essmann on 31/03/2025.
 //
-#pragma once
+module;
 #include "config/eigen.hpp"
-#include "qsvt.hpp"
 
-#include <quest.h>
 #include <Eigen/Eigen>
 #include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
 
-namespace qsvt_tools {
+export module qsvt.tools.standard;
+import qsvt.tools.circuit;
+import qsvt.tools.encoding;
+import qsvt.tools.encoding.projected;
+import quest;
+
+export namespace qsvt_tools {
 
 /**
  * @file standard_qsvt.hpp
@@ -54,7 +58,7 @@ enum class QSVTApplyStatus : std::uint8_t {
  * @return Detailed status for success or the failing stage.
  */
 QSVTApplyStatus apply_qsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
 		std::vector<double> const& qsvt_phases,
 		double lambda = 0.0,
@@ -63,7 +67,7 @@ QSVTApplyStatus apply_qsvt_checked(
 				Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
 QSVTApplyStatus apply_qsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda = 0.0,
@@ -72,14 +76,14 @@ QSVTApplyStatus apply_qsvt_checked(
 				Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
 QSVTApplyStatus apply_qsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<double> const& qsvt_phases,
 		double lambda = 0.0,
 		GQSVTPostselection postselection = GQSVTPostselection::None);
 
 QSVTApplyStatus apply_qsvt_checked(
-		Qureg& qureg,
+		quest::Qureg& qureg,
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
 		std::vector<std::pair<double, double>> const& angles,
 		double lambda = 0.0,
@@ -90,7 +94,7 @@ QSVTApplyStatus apply_qsvt_checked(
  *
  * Boolean convenience wrapper over `apply_qsvt_checked`.
  */
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,
                 std::vector<double> const& qsvt_phases,
                 double lambda = 0.0,
@@ -98,7 +102,7 @@ bool apply_qsvt(Qureg& qureg,
                 std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 			                Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 Eigen::MatrixXcd const& matrix,
                 std::vector<std::pair<double, double>> const& angles,
                 double lambda = 0.0,
@@ -106,13 +110,13 @@ bool apply_qsvt(Qureg& qureg,
                 std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 			                Eigen::MatrixXcd const&)> block_encoding_factory = {});
 
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 encoding::ProjectedUnitaryEncodingCircuit const& encoding,
                 std::vector<double> const& qsvt_phases,
                 double lambda = 0.0,
                 GQSVTPostselection postselection = GQSVTPostselection::None);
 
-bool apply_qsvt(Qureg& qureg,
+bool apply_qsvt(quest::Qureg& qureg,
                 encoding::ProjectedUnitaryEncodingCircuit const& encoding,
                 std::vector<std::pair<double, double>> const& angles,
                 double lambda = 0.0,

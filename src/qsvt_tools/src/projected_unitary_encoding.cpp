@@ -1,12 +1,15 @@
-#include "encoding/projected_unitary_encoding.hpp"
-
-#include "circuit_utils.hpp"
-#include "gates.hpp"
+module;
 
 #include <cmath>
 #include <complex>
 #include <numbers>
 #include <vector>
+
+#include <Eigen/Dense>
+
+module qsvt.tools.encoding.projected;
+import qsvt.tools.circuit;
+import qsvt.tools.gates;
 
 namespace qsvt_tools::encoding {
 namespace {

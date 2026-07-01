@@ -5,7 +5,7 @@ module;
 #include <filesystem>
 
 export module io.matrix;
-import io.matrix.core;
+export import io.matrix.core;
 
 export namespace utils::reader {
 auto read_h5_matrix(std::filesystem::path const& fpath)

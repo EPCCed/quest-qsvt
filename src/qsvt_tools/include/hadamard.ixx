@@ -1,10 +1,7 @@
 //
 // Created by Linnea Gilius on 06/11/2025.
 //
-#pragma once
-
-#include "circuit.hpp"
-#include "qsvt.hpp"
+module;
 
 #include <expected>
 #include <optional>
@@ -12,7 +9,13 @@
 #include <tuple>
 #include <vector>
 
-namespace qsvt_tools::hadamard {
+#include <Eigen/Dense>
+
+export module qsvt.tools.hadamard_test;
+import qsvt.tools.circuit;
+import quest;
+
+export namespace qsvt_tools::hadamard {
 
 /**
  * @brief Supported overlap-test pipelines.
@@ -92,14 +95,15 @@ enum class HadamardError {
 
 }  // namespace qsvt_tools::hadamard
 
+export {
 /**
  * @brief Compatibility wrapper for legacy matrix-controlled Hadamard helper.
  *
  * This wrapper is retained for backwards compatibility and internally maps to
  * the `qsvt_tools::hadamard::HadamardMode::Standard` API.
  */
-auto hadamard_unitary(Qureg& target, Eigen::MatrixXcd unitary)
-		-> std::tuple<int, qreal>;
+auto hadamard_unitary(quest::Qureg& target, Eigen::MatrixXcd unitary)
+		-> std::tuple<int, quest::qreal>;
 
 /**
  * @brief Compatibility wrapper for legacy circuit-controlled Hadamard helper.
@@ -107,5 +111,6 @@ auto hadamard_unitary(Qureg& target, Eigen::MatrixXcd unitary)
  * This wrapper is retained for backwards compatibility and internally maps to
  * the `qsvt_tools::hadamard::HadamardMode::Standard` API.
  */
-auto hadamard_circuit(Qureg& target, qsvt_tools::circuit::Circuit input)
-		-> std::tuple<int, qreal>;
+auto hadamard_circuit(quest::Qureg& target, qsvt_tools::circuit::Circuit input)
+		-> std::tuple<int, quest::qreal>;
+}

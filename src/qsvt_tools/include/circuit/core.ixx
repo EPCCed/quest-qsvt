@@ -1,7 +1,7 @@
 //
 // Created by Erich Essmann on 06/03/2025.
 //
-#pragma once
+module;
 #include "config/eigen.hpp"
 
 #include <quest.h>
@@ -17,10 +17,12 @@
 #include <variant>
 #include <vector>
 
-#include "encoding/block_encoding.hpp"
-#include "gates.hpp"
+export module qsvt.tools.circuit:core;
+export import :utils;
+import qsvt.tools.encoding;
+import qsvt.tools.gates;
 
-namespace qsvt_tools {
+export namespace qsvt_tools {
 
 enum class GQSVTPostselection : std::uint8_t {
 	None,
@@ -91,11 +93,8 @@ struct GQSVTControls {
 
 }  // namespace qsvt_tools
 
-namespace qsvt_tools::encoding {
-struct ProjectedUnitaryEncodingCircuit;
-}  // namespace qsvt_tools::encoding
 
-namespace qsvt_tools::circuit {
+export namespace qsvt_tools::circuit {
 /**
  * @file circuit.hpp
  * @brief Lightweight circuit container and builders for QSVT sequences.
