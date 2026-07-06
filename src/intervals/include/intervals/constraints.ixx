@@ -1,7 +1,5 @@
 module;
 
-#include <type_traits>
-
 export module intervals:constraints;
 
 import :core;
@@ -9,6 +7,7 @@ import :scalar;
 import :logic;
 import :set;
 import :set.ops;
+import std;
 
 export namespace quest_qsvt::intervals {
 

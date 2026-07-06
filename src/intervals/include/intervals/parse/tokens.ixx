@@ -1,13 +1,10 @@
 module;
-#include <cstdint>
-#include <limits>
-#include <optional>
-#include <string_view>
-
 #include <boost/multiprecision/cpp_int.hpp>
 
 export module intervals:parse.tokens;
 import :parse.types;
+import std;
+
 
 export namespace quest_qsvt::intervals::detail {
 

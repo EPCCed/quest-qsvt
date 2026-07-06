@@ -1,10 +1,7 @@
 module;
-#include <cmath>
-#include <expected>
-#include <string_view>
-
 export module intervals:parse.endpoints;
 import :parse.exactness;
+import std;
 
 export namespace quest_qsvt::intervals::detail {
 

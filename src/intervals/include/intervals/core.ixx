@@ -1,10 +1,9 @@
 module;
 
-#include <cassert>
-#include <numeric>
-
 export module intervals:core;
 import :traits;
+import std;
+
 
 export namespace quest_qsvt::intervals {
 

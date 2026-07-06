@@ -1,10 +1,9 @@
 module;
-#include <cmath>
-#include <expected>
-#include <string_view>
 
 export module intervals:parse.entry;
 import :parse.endpoints;
+import std;
+
 
 export namespace quest_qsvt::intervals {
 

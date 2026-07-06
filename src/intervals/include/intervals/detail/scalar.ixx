@@ -1,15 +1,11 @@
 module;
 
-#include <memory>
-#include <cmath>
-#include <concepts>
-#include <limits>
-#include <type_traits>
-
 #include <boost/multiprecision/fwd.hpp>
 
 export module intervals:scalar;
 import :core;
+import std;
+
 
 export namespace quest_qsvt::intervals::detail {
 

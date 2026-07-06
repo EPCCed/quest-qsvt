@@ -1,11 +1,9 @@
 module;
 
-#include <algorithm>
-#include <cmath>
-#include <limits>
-
 export module intervals:rounded_arithmetic;
 import :traits;
+import std;
+
 
 export namespace quest_qsvt::intervals::detail {
 

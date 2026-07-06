@@ -1,12 +1,8 @@
 module;
-#include <cmath>
-#include <cstdint>
-#include <limits>
-#include <optional>
-#include <string_view>
 
 export module intervals:parse.ordering;
 import :parse.rationals;
+import std;
 
 export namespace quest_qsvt::intervals::detail {
 

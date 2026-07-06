@@ -1,15 +1,11 @@
 module;
-#include <cerrno>
-#include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <optional>
-#include <string_view>
 
 #include <boost/multiprecision/cpp_int.hpp>
 
 export module intervals:parse.exactness;
 import :parse.ordering;
+import std;
+
 
 export namespace quest_qsvt::intervals::detail {
 

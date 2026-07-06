@@ -1,14 +1,10 @@
 module;
 
-#include <array>
-#include <cmath>
-#include <concepts>
-#include <optional>
-#include <type_traits>
-
 export module intervals:sign;
 import :core;
 import :set;
+import std;
+
 
 export namespace quest_qsvt::intervals {
 

@@ -1,12 +1,10 @@
 module;
 #include <boost/multiprecision/cpp_int.hpp>
 
-
-#include <string>
-
 export module intervals:parse.types;
 import :core;
 import :traits;
+import std;
 
 export namespace quest_qsvt::intervals {
 

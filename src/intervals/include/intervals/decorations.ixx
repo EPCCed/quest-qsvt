@@ -1,8 +1,7 @@
 module;
-#include <cstdint>
-#include <string_view>
 
 export module intervals:decorations;
+import std;
 
 export namespace quest_qsvt::intervals {
 

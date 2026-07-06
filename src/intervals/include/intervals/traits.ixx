@@ -6,10 +6,8 @@ module;
 #include <boost/mp11/list.hpp>
 #include <boost/multiprecision/number.hpp>
 
-#include <concepts>
-#include <type_traits>
-
 export module intervals:traits;
+import std;
 
 export namespace quest_qsvt::intervals {
 

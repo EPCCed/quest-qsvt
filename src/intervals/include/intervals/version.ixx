@@ -1,7 +1,7 @@
 module;
-#include <string_view>
 
 export module intervals:version;
+import std;
 
 export namespace quest_qsvt::intervals {
 

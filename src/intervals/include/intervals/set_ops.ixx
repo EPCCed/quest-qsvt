@@ -1,12 +1,7 @@
 module;
 
-#include <initializer_list>
-#include <ranges>
-#include <type_traits>
-#include <utility>
-
 export module intervals:set.ops;
-
+import std;
 import :core;
 
 export namespace quest_qsvt::intervals {

@@ -2,19 +2,6 @@ module;
 
 #include "config/eigen.hpp"
 
-#include <quest.h>
-
-#include <bit>
-#include <cstdlib>
-#include <cstdint>
-#include <expected>
-#include <filesystem>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
-
 #include <Eigen/Dense>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
@@ -22,6 +9,7 @@ module;
 module qsvt.driver;
 
 import :detail;
+import std;
 
 namespace qsvt::driver {
 using namespace impl;
@@ -555,7 +543,7 @@ auto run_simulation(CliConfig const& config) -> int {
 				initPlusState(qureg);
 				break;
 			case InitialStatePreset::Random:
-				setSeedsToDefault();
+				quest::setSeedsToDefault();
 				initRandomPureState(qureg);
 				break;
 		}
@@ -652,7 +640,7 @@ auto run_simulation(CliConfig const& config) -> int {
 
 	if (config.verbose) {
 		spdlog::info("Final quantum state amplitudes:");
-		reportQureg(qureg);
+		quest::reportQureg(qureg);
 	}
 
 	return EXIT_SUCCESS;

@@ -1,7 +1,4 @@
 module;
-#include <algorithm>
-#include <limits>
-#include <type_traits>
 
 export module intervals:arithmetic;
 import :core;
@@ -9,6 +6,8 @@ import :rounding;
 import :set.ops;
 import :rounded_arithmetic;
 import :scalar;
+import std;
+
 
 export namespace quest_qsvt::intervals {
 

@@ -1,10 +1,10 @@
 module;
-#include <limits>
 
 export module intervals:decorated.arithmetic;
 import :arithmetic;
 import :decorated;
 import :set.ops;
+import std;
 
 export namespace quest_qsvt::intervals {
 
