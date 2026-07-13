@@ -43,7 +43,7 @@ namespace qsp_tools {
  * @brief Primary function trait template (unspecialized).
  */
 template <typename T>
-struct Function_Traits;
+struct FunctionTraits;
 
 /**
  * @brief Traits for function pointer types R(*)(Args...).
@@ -52,7 +52,7 @@ struct Function_Traits;
  * @tparam Args Argument types.
  */
 template <typename R, typename... Args>
-struct Function_Traits<R (*)(Args...)> {
+struct FunctionTraits<R (*)(Args...)> {
 	using result_type = R;
 	static constexpr std::size_t arity = sizeof...(Args);
 
@@ -64,34 +64,33 @@ struct Function_Traits<R (*)(Args...)> {
  * @brief Treat plain function types as function pointers.
  */
 template <typename R, typename... Args>
-struct Function_Traits<R(Args...)> : Function_Traits<R (*)(Args...)> {};
+struct FunctionTraits<R(Args...)> : FunctionTraits<R (*)(Args...)> {};
 
 /**
  * @brief Traits for const member function call operator.
  */
 template <typename R, typename C, typename... Args>
-struct Function_Traits<R (C::*)(Args...) const> : Function_Traits<R(Args...)> {
-};
+struct FunctionTraits<R (C::*)(Args...) const> : FunctionTraits<R(Args...)> {};
 
 /**
  * @brief Traits for const noexcept member function call operator.
  */
 template <typename C, typename R, typename... Args>
-struct Function_Traits<R (C::*)(Args...) const noexcept>
-		: Function_Traits<R(Args...)> {};
+struct FunctionTraits<R (C::*)(Args...) const noexcept>
+		: FunctionTraits<R(Args...)> {};
 
 /**
  * @brief Traits for noexcept member function call operator.
  */
 template <typename C, typename R, typename... Args>
-struct Function_Traits<R (C::*)(Args...) noexcept>
-		: Function_Traits<R(Args...)> {};
+struct FunctionTraits<R (C::*)(Args...) noexcept> : FunctionTraits<R(Args...)> {
+};
 
 /**
  * @brief Fallback for functors/lambdas via `&F::operator()`.
  */
 template <typename F>
-struct Function_Traits : Function_Traits<decltype(&F::operator())> {};
+struct FunctionTraits : FunctionTraits<decltype(&F::operator())> {};
 
 /**
  * @brief Shorthand wrapper exposing key function information for a callable.
@@ -99,11 +98,11 @@ struct Function_Traits : Function_Traits<decltype(&F::operator())> {};
  * @tparam Func A function, lambda, or functor type.
  */
 template <auto Func>
-struct Function_Info {
-	using traits = Function_Traits<decltype(Func)>;
+struct FunctionInfo {
+	using traits = FunctionTraits<decltype(Func)>;
 
 	using return_type = typename traits::result_type;
-	static constexpr std::size_t nargs = traits::arity;
+	static constexpr std::size_t arity = traits::arity;
 	template <std::size_t i>
 	using arg = typename traits::template argument<i>;
 };

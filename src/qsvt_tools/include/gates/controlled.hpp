@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gates/base.hpp"
+#include "matrix_payload.hpp"
 
 namespace qsvt_tools::gates {
 
@@ -43,9 +44,10 @@ class ControlledPauliZOperation : public ControlledGateOperation {
 class ControlledHadamardOperation : public ControlledGateOperation {
  public:
 	explicit ControlledHadamardOperation(int qubit, std::vector<int> controls)
-			: ControlledGateOperation{GateOperation{.type_ = GateType::ControlledHadamard,
-			                                      .target_qubits_ = {qubit}},
-					               std::move(controls)} {}
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledHadamard,
+	                        .target_qubits_ = {qubit}},
+						std::move(controls)} {}
 
 	void apply_impl(Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
@@ -56,7 +58,7 @@ class ControlledPhaseOperation : public ControlledGateOperation {
 	explicit ControlledPhaseOperation(int qubit, std::vector<int> controls)
 			: ControlledGateOperation{
 						GateOperation{.type_ = GateType::ControlledPhase,
-						              .target_qubits_ = {qubit}},
+	                        .target_qubits_ = {qubit}},
 						std::move(controls)} {}
 
 	void apply_impl(Qureg& qureg) const;
@@ -66,10 +68,9 @@ class ControlledPhaseOperation : public ControlledGateOperation {
 class ControlledTGateOperation : public ControlledGateOperation {
  public:
 	explicit ControlledTGateOperation(int qubit, std::vector<int> controls)
-			: ControlledGateOperation{
-						GateOperation{.type_ = GateType::ControlledT,
-						              .target_qubits_ = {qubit}},
-						std::move(controls)} {}
+			: ControlledGateOperation{GateOperation{.type_ = GateType::ControlledT,
+	                                            .target_qubits_ = {qubit}},
+	                              std::move(controls)} {}
 
 	void apply_impl(Qureg& qureg) const;
 	[[nodiscard]] auto to_string_impl() const -> std::string;
@@ -80,7 +81,7 @@ class ControlledRotateXOperation : public ControlledGateOperation {
 	ControlledRotateXOperation(int qubit, std::vector<int> controls, double angle)
 			: ControlledGateOperation{
 						GateOperation{.type_ = GateType::ControlledRotateX,
-						              .target_qubits_ = {qubit}},
+	                        .target_qubits_ = {qubit}},
 						std::move(controls)},
 				angle_(angle) {}
 
@@ -98,7 +99,7 @@ class ControlledRotateYOperation : public ControlledGateOperation {
 	ControlledRotateYOperation(int qubit, std::vector<int> controls, double angle)
 			: ControlledGateOperation{
 						GateOperation{.type_ = GateType::ControlledRotateY,
-						              .target_qubits_ = {qubit}},
+	                        .target_qubits_ = {qubit}},
 						std::move(controls)},
 				angle_(angle) {}
 
@@ -116,7 +117,7 @@ class ControlledRotateZOperation : public ControlledGateOperation {
 	ControlledRotateZOperation(int qubit, std::vector<int> controls, double angle)
 			: ControlledGateOperation{
 						GateOperation{.type_ = GateType::ControlledRotateZ,
-						              .target_qubits_ = {qubit}},
+	                        .target_qubits_ = {qubit}},
 						std::move(controls)},
 				angle_(angle) {}
 
@@ -129,15 +130,15 @@ class ControlledRotateZOperation : public ControlledGateOperation {
 	double angle_;
 };
 
-class ControlledAxisRotation : public ControlledGateOperation {
+class ControlledAxisRotationOperation : public ControlledGateOperation {
  public:
-	ControlledAxisRotation(int qubit,
-	                                    std::vector<int> controls,
-	                                    double angle,
-	                                    Eigen::Vector3d axis)
+	ControlledAxisRotationOperation(int qubit,
+	                                std::vector<int> controls,
+	                                double angle,
+	                                Eigen::Vector3d axis)
 			: ControlledGateOperation{
 						GateOperation{.type_ = GateType::ControlledRotateAroundAxis,
-						              .target_qubits_ = {qubit}},
+	                        .target_qubits_ = {qubit}},
 						std::move(controls)},
 				angle_(angle),
 				axis_(std::move(axis)) {}
@@ -158,7 +159,7 @@ class ControlledSwapOperation : public ControlledGateOperation {
 	ControlledSwapOperation(int qubit1, int qubit2, std::vector<int> controls)
 			: ControlledGateOperation{
 						GateOperation{.type_ = GateType::ControlledSwap,
-						              .target_qubits_ = {qubit1, qubit2}},
+	                        .target_qubits_ = {qubit1, qubit2}},
 						std::move(controls)} {}
 
 	void apply_impl(Qureg& qureg) const;
@@ -167,12 +168,10 @@ class ControlledSwapOperation : public ControlledGateOperation {
 
 class ControlledSqrtSwapOperation : public ControlledGateOperation {
  public:
-	ControlledSqrtSwapOperation(int qubit1,
-	                            int qubit2,
-	                            std::vector<int> controls)
+	ControlledSqrtSwapOperation(int qubit1, int qubit2, std::vector<int> controls)
 			: ControlledGateOperation{
 						GateOperation{.type_ = GateType::ControlledSqrtSwap,
-						              .target_qubits_ = {qubit1, qubit2}},
+	                        .target_qubits_ = {qubit1, qubit2}},
 						std::move(controls)} {}
 
 	void apply_impl(Qureg& qureg) const;
@@ -185,18 +184,27 @@ class ControlledSqrtSwapOperation : public ControlledGateOperation {
  * Applies the reflection defined by the provided isometry when the control
  * qubits match the specified classical bit pattern.
  */
-class StateControlledReflectionOp : public ControlledGateOperation {
+class StateControlledReflectionOperation : public ControlledGateOperation {
  public:
-	StateControlledReflectionOp(
-			std::vector<int> const& control_qubits,
-			std::vector<int> const& control_states,
-			std::vector<int> const& target_qubits,
-			Eigen::MatrixXcd isometry)
-			: ControlledGateOperation{GateOperation{
-																		.type_ = GateType::
-																				MultiStateControlledReflection,
-																		.target_qubits_ = target_qubits},
-	                              control_qubits},
+	StateControlledReflectionOperation(std::vector<int> const& control_qubits,
+	                                   std::vector<int> const& control_states,
+	                                   std::vector<int> const& target_qubits,
+	                                   Eigen::MatrixXcd isometry)
+			: StateControlledReflectionOperation(
+						control_qubits,
+						control_states,
+						target_qubits,
+						std::make_shared<circuit::MatrixPayload const>(
+								circuit::MatrixPayload{std::move(isometry)})) {}
+
+	StateControlledReflectionOperation(std::vector<int> const& control_qubits,
+	                                   std::vector<int> const& control_states,
+	                                   std::vector<int> const& target_qubits,
+	                                   circuit::MatrixPayloadHandle isometry)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::MultiStateControlledReflection,
+	                        .target_qubits_ = target_qubits},
+						control_qubits},
 				control_states_(control_states),
 				isometry_(std::move(isometry)) {}
 
@@ -206,30 +214,48 @@ class StateControlledReflectionOp : public ControlledGateOperation {
 	[[nodiscard]] auto control_states() const -> std::vector<int> {
 		return control_states_;
 	}
-	[[nodiscard]] auto isometry() const -> Eigen::MatrixXcd { return isometry_; }
+	[[nodiscard]] auto isometry() const -> Eigen::MatrixXcd const& {
+		return isometry_->value;
+	}
+	[[nodiscard]] auto matrix_payload() const
+			-> circuit::MatrixPayloadHandle const& {
+		return isometry_;
+	}
 
  private:
 	std::vector<int> control_states_;
-	Eigen::MatrixXcd isometry_;
+	circuit::MatrixPayloadHandle isometry_;
 };
 
 /**
  * @brief Multi-state controlled unitary operation (optionally adjoint).
  */
-class StateControlledUnitaryOp : public ControlledGateOperation {
+class StateControlledUnitaryOperation : public ControlledGateOperation {
  public:
-	StateControlledUnitaryOp(std::vector<int> const& control_qubits,
-	                                     std::vector<int> const& control_states,
-	                                     std::vector<int> const& target_qubits,
-	                                     Eigen::MatrixXcd const& unitary,
-	                                     bool conjugate_transpose = false)
-			: ControlledGateOperation{GateOperation{
-																		.type_ =
-																				GateType::MultiStateControlledUnitary,
-																		.target_qubits_ = target_qubits},
-	                              control_qubits},
+	StateControlledUnitaryOperation(std::vector<int> const& control_qubits,
+	                                std::vector<int> const& control_states,
+	                                std::vector<int> const& target_qubits,
+	                                Eigen::MatrixXcd const& unitary,
+	                                bool conjugate_transpose = false)
+			: StateControlledUnitaryOperation(
+						control_qubits,
+						control_states,
+						target_qubits,
+						std::make_shared<circuit::MatrixPayload const>(
+								circuit::MatrixPayload{unitary}),
+						conjugate_transpose) {}
+
+	StateControlledUnitaryOperation(std::vector<int> const& control_qubits,
+	                                std::vector<int> const& control_states,
+	                                std::vector<int> const& target_qubits,
+	                                circuit::MatrixPayloadHandle unitary,
+	                                bool conjugate_transpose = false)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::MultiStateControlledUnitary,
+	                        .target_qubits_ = target_qubits},
+						control_qubits},
 				control_states_(control_states),
-				unitary_(unitary),
+				unitary_(std::move(unitary)),
 				conjugate_transpose_(conjugate_transpose) {}
 
 	void apply_impl(Qureg& qureg) const;
@@ -238,14 +264,20 @@ class StateControlledUnitaryOp : public ControlledGateOperation {
 	[[nodiscard]] auto control_states() const -> std::vector<int> {
 		return control_states_;
 	}
-	[[nodiscard]] auto unitary() const -> Eigen::MatrixXcd { return unitary_; }
+	[[nodiscard]] auto unitary() const -> Eigen::MatrixXcd const& {
+		return unitary_->value;
+	}
+	[[nodiscard]] auto matrix_payload() const
+			-> circuit::MatrixPayloadHandle const& {
+		return unitary_;
+	}
 	[[nodiscard]] auto conjugate_transpose() const -> bool {
 		return conjugate_transpose_;
 	}
 
  private:
 	std::vector<int> control_states_;
-	Eigen::MatrixXcd unitary_;
+	circuit::MatrixPayloadHandle unitary_;
 	bool conjugate_transpose_;
 };
 
@@ -256,10 +288,10 @@ class ControlledRGateOperation : public ControlledGateOperation {
 	                                  double theta,
 	                                  double phi,
 	                                  double lambda = 0.0)
-			: ControlledGateOperation{GateOperation{
-																		.type_ = GateType::ControlledRotation,
-																		.target_qubits_ = {target}},
-	                              {controls}},
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ControlledRotation,
+	                        .target_qubits_ = {target}},
+						{controls}},
 				theta_{theta},
 				phi_{phi},
 				lambda_{lambda} {}

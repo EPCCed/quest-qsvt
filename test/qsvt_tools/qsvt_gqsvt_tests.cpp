@@ -1,7 +1,9 @@
 #include "qsvt_test_helpers.hpp"
 
-TEST_CASE("Generalized public apply_gqsvt reproduces simple monomials on scalar matrices under full Hermitian extraction",
-          "[integration][qsvt][generalized][scalar]") {
+TEST_CASE(
+		"Generalized public apply_gqsvt reproduces simple monomials on scalar "
+		"matrices under full Hermitian extraction",
+		"[integration][qsvt][generalized][scalar]") {
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 
@@ -15,7 +17,8 @@ TEST_CASE("Generalized public apply_gqsvt reproduces simple monomials on scalar 
 
 		for (double x : std::array{-0.9, -0.5, 0.0, 0.3, 0.8}) {
 			auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-					make_scalar_matrix(x), controls_res->gates,
+					make_scalar_matrix(x),
+					qsvt_tools::GQSVTControls::direct(controls_res->gates),
 					qsvt_tools::GQSVTPostselection::None,
 					qsvt_tools::GQSVTStrategy::DirectHermitian, 1e-12,
 					[x](Eigen::MatrixXcd const&) {
@@ -24,8 +27,8 @@ TEST_CASE("Generalized public apply_gqsvt reproduces simple monomials on scalar 
 			REQUIRE(circuit_opt.has_value());
 			auto const& layout = require_gqsvt_layout(*circuit_opt);
 			Qureg qureg = createQureg(layout.total_qubits());
-			set_qureg_state(
-					qureg, embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
+			set_qureg_state(qureg, embed_generalized_input(
+																 *circuit_opt, Eigen::VectorXcd::Ones(1)));
 
 			REQUIRE(qsvt_tools::apply_gqsvt(
 					qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::None, false));
@@ -51,15 +54,15 @@ TEST_CASE("Generalized public builder accepts projected-unitary encodings",
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 
-	qsp_tools::polynomial::Monomial<Scalar> poly(
-			Eigen::VectorX<Scalar>::Zero(2));
+	qsp_tools::polynomial::Monomial<Scalar> poly(Eigen::VectorX<Scalar>::Zero(2));
 	poly.coeffs_dense()(1) = Scalar{0.5, 0.0};
 	auto controls_res = solver.find_gqsp_control_gates(poly);
 	REQUIRE(controls_res.has_value());
 
 	double constexpr x = -0.6;
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			make_scalar_projected_encoding(x), controls_res->gates,
+			make_scalar_projected_encoding(x),
+			qsvt_tools::GQSVTControls::direct(controls_res->gates),
 			qsvt_tools::GQSVTPostselection::None,
 			qsvt_tools::GQSVTStrategy::DirectHermitian);
 	REQUIRE(circuit_opt.has_value());
@@ -69,8 +72,8 @@ TEST_CASE("Generalized public builder accepts projected-unitary encodings",
 	set_qureg_state(
 			qureg, embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
 
-	REQUIRE(qsvt_tools::apply_gqsvt(
-			qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::None, false));
+	REQUIRE(qsvt_tools::apply_gqsvt(qureg, *circuit_opt,
+	                                qsvt_tools::GQSVTPostselection::None, false));
 
 	auto const output = extract_generalized_output(
 			*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::None);
@@ -125,15 +128,6 @@ TEST_CASE("Typed GQSVT controls validate route contracts",
 				qsvt_tools::GQSVTStrategy::DirectHermitian);
 		CHECK_FALSE(circuit.has_value());
 	}
-
-	SECTION("legacy raw controls remain source-compatible") {
-		auto circuit = qsvt_tools::create_gqsvt_circuit(
-				encoding, gates, qsvt_tools::GQSVTPostselection::Odd,
-				qsvt_tools::GQSVTStrategy::Multiplication);
-		REQUIRE(circuit.has_value());
-		auto const& layout = require_gqsvt_layout(*circuit);
-		CHECK(layout.strategy == qsvt_tools::GQSVTStrategy::Multiplication);
-	}
 }
 
 TEST_CASE("Typed GQSVT controls preserve scalar route action",
@@ -159,8 +153,8 @@ TEST_CASE("Typed GQSVT controls preserve scalar route action",
 
 		auto const& layout = require_gqsvt_layout(*circuit_opt);
 		Qureg qureg = createQureg(layout.total_qubits());
-		set_qureg_state(
-				qureg, embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
+		set_qureg_state(qureg, embed_generalized_input(*circuit_opt,
+		                                               Eigen::VectorXcd::Ones(1)));
 
 		REQUIRE(qsvt_tools::apply_gqsvt(
 				qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::None, false));
@@ -173,16 +167,15 @@ TEST_CASE("Typed GQSVT controls preserve scalar route action",
 
 	SECTION("multiplication controls apply q(x^2) then append x") {
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				encoding,
-				qsvt_tools::GQSVTControls::reduced_odd(controls_res->gates),
+				encoding, qsvt_tools::GQSVTControls::reduced_odd(controls_res->gates),
 				qsvt_tools::GQSVTPostselection::Odd,
 				qsvt_tools::GQSVTStrategy::Multiplication);
 		REQUIRE(circuit_opt.has_value());
 
 		auto const& layout = require_gqsvt_layout(*circuit_opt);
 		Qureg qureg = createQureg(layout.total_qubits());
-		set_qureg_state(
-				qureg, embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
+		set_qureg_state(qureg, embed_generalized_input(*circuit_opt,
+		                                               Eigen::VectorXcd::Ones(1)));
 
 		REQUIRE(qsvt_tools::apply_gqsvt(
 				qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, false));
@@ -195,20 +188,22 @@ TEST_CASE("Typed GQSVT controls preserve scalar route action",
 	}
 }
 
-TEST_CASE("Generalized multiplication route composes projected-unitary encodings",
-          "[integration][qsvt][generalized][scalar][multiplication][circuit-encoding]") {
+TEST_CASE(
+		"Generalized multiplication route composes projected-unitary encodings",
+		"[integration][qsvt][generalized][scalar][multiplication][circuit-"
+		"encoding]") {
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 
-	qsp_tools::polynomial::Monomial<Scalar> poly(
-			Eigen::VectorX<Scalar>::Zero(2));
+	qsp_tools::polynomial::Monomial<Scalar> poly(Eigen::VectorX<Scalar>::Zero(2));
 	poly.coeffs_dense()(1) = Scalar{0.5, 0.0};
 	auto controls_res = solver.find_gqsp_control_gates(poly);
 	REQUIRE(controls_res.has_value());
 
 	double constexpr x = 0.7;
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			make_scalar_projected_encoding(x), controls_res->gates,
+			make_scalar_projected_encoding(x),
+			qsvt_tools::GQSVTControls::reduced_odd(controls_res->gates),
 			qsvt_tools::GQSVTPostselection::Odd,
 			qsvt_tools::GQSVTStrategy::Multiplication);
 	REQUIRE(circuit_opt.has_value());
@@ -218,8 +213,8 @@ TEST_CASE("Generalized multiplication route composes projected-unitary encodings
 	set_qureg_state(
 			qureg, embed_generalized_input(*circuit_opt, Eigen::VectorXcd::Ones(1)));
 
-	REQUIRE(qsvt_tools::apply_gqsvt(
-			qureg, *circuit_opt, qsvt_tools::GQSVTPostselection::Odd, false));
+	REQUIRE(qsvt_tools::apply_gqsvt(qureg, *circuit_opt,
+	                                qsvt_tools::GQSVTPostselection::Odd, false));
 
 	auto const output = extract_generalized_output(
 			*circuit_opt, qureg, qsvt_tools::GQSVTPostselection::Odd);
@@ -236,8 +231,9 @@ TEST_CASE("Generalized oracle fixtures match scalar GQSVT action",
 
 	auto const fixture = test::oracles::load_generalized();
 	if (!fixture) {
-		SKIP("Generalized oracle fixtures are not committed yet. Regenerate with "
-		     "`test/data/gen_qsp_oracles.py`.");
+		SKIP(
+				"Generalized oracle fixtures are not committed yet. Regenerate with "
+				"`test/data/gen_qsp_oracles.py`.");
 	}
 
 	for (auto const& oracle : fixture->cases) {

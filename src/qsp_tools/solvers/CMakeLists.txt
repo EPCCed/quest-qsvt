@@ -8,6 +8,7 @@ target_link_libraries(qsp_solver PUBLIC range-v3::range-v3)
 target_link_libraries(qsp_solver PUBLIC autodiff::autodiff)
 target_link_libraries(qsp_solver PUBLIC Boost::boost)
 target_link_libraries(qsp_solver PUBLIC qsp_utils)
+target_link_libraries(qsp_solver PUBLIC qsp_phase_conventions)
 
 target_link_libraries(qsp_solver PUBLIC utilities)
 target_link_libraries(qsp_solver PUBLIC qsvt_config)

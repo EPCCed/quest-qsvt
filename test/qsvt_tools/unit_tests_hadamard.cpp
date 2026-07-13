@@ -15,20 +15,19 @@ namespace {
 auto inverse_test_controls() -> std::vector<Eigen::Matrix2cd> {
 	return {
 			qsvt_tools::gates::qubit_r_gate_matrix(4.442390455611707,
-			                                       1.231958350719552),
+	                                           1.231958350719552),
 			qsvt_tools::gates::qubit_r_gate_matrix(0.417173705629521,
-			                                       4.955999489946786),
+	                                           4.955999489946786),
 			qsvt_tools::gates::qubit_r_gate_matrix(3.816870969844594,
-			                                       0.548008281191282),
+	                                           0.548008281191282),
 			qsvt_tools::gates::qubit_r_gate_matrix(2.967466739212089,
-			                                       5.83058152134815),
+	                                           5.83058152134815),
 	};
 }
 
 auto make_inputs(qsvt_tools::hadamard::HadamardMode mode,
                  Eigen::VectorXcd psi,
-                 Eigen::VectorXcd phi)
-		-> qsvt_tools::hadamard::OverlapInputs {
+                 Eigen::VectorXcd phi) -> qsvt_tools::hadamard::OverlapInputs {
 	qsvt_tools::hadamard::OverlapInputs inputs{};
 	inputs.mode = mode;
 	inputs.psi = std::move(psi);
@@ -47,8 +46,8 @@ TEST_CASE("Hadamard standard mode matches overlap identity",
 	SECTION("identical states give P(0)=1 and overlap=1") {
 		auto const psi = test::support::normalize(
 				Eigen::VectorXcd::Constant(4, std::complex<double>{1.0, 0.0}));
-		auto result = run_overlap_test(
-				make_inputs(HadamardMode::Standard, psi, psi));
+		auto result =
+				run_overlap_test(make_inputs(HadamardMode::Standard, psi, psi));
 		REQUIRE(result);
 		CHECK_THAT(result->p_zero, Catch::Matchers::WithinAbs(1.0, 1e-10));
 		CHECK_THAT(result->overlap_estimate,
@@ -56,9 +55,9 @@ TEST_CASE("Hadamard standard mode matches overlap identity",
 	}
 
 	SECTION("orthogonal states give P(0)=1/2 and overlap=0") {
-		auto result = run_overlap_test(make_inputs(
-				HadamardMode::Standard, test::support::basis_state(4, 0),
-				test::support::basis_state(4, 1)));
+		auto result = run_overlap_test(
+				make_inputs(HadamardMode::Standard, test::support::basis_state(4, 0),
+		                test::support::basis_state(4, 1)));
 		REQUIRE(result);
 		CHECK_THAT(result->p_zero, Catch::Matchers::WithinAbs(0.5, 1e-10));
 		CHECK_THAT(result->overlap_estimate,
@@ -70,8 +69,8 @@ TEST_CASE("Hadamard standard mode matches overlap identity",
 		Eigen::VectorXcd phi = Eigen::VectorXcd::Zero(4);
 		phi(0) = 0.6;
 		phi(1) = 0.8;
-		auto result = run_overlap_test(
-				make_inputs(HadamardMode::Standard, psi, phi));
+		auto result =
+				run_overlap_test(make_inputs(HadamardMode::Standard, psi, phi));
 		REQUIRE(result);
 		CHECK_THAT(result->p_zero, Catch::Matchers::WithinAbs(0.8, 1e-10));
 		CHECK_THAT(result->signal_2p_minus_1,
@@ -83,9 +82,8 @@ TEST_CASE("Hadamard standard mode matches overlap identity",
 	SECTION("non-normalized state is rejected") {
 		Eigen::VectorXcd psi = Eigen::VectorXcd::Zero(4);
 		psi(0) = 2.0;
-		auto result = run_overlap_test(
-				make_inputs(HadamardMode::Standard, psi,
-				            test::support::basis_state(4, 0)));
+		auto result = run_overlap_test(make_inputs(
+				HadamardMode::Standard, psi, test::support::basis_state(4, 0)));
 		REQUIRE_FALSE(result);
 		CHECK(result.error() == HadamardError::StateNotNormalized);
 	}
@@ -109,19 +107,17 @@ TEST_CASE("Hadamard matvec mode matches Eq. (6),(9),(10)",
 	auto result = run_overlap_test(inputs);
 	REQUIRE(result);
 
-	auto block_encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
+	auto block_encoding =
+			qsvt_tools::block_encoding::create_block_encoding(matrix);
 	REQUIRE(block_encoding);
 	double const s = static_cast<double>(block_encoding->alpha);
 	Eigen::VectorXcd const w = matrix * psi;
 	double const overlap = test::support::real_overlap(phi, w);
-	double const expected_e =
-			0.5 * (1.0 + w.squaredNorm() / (s * s));
+	double const expected_e = 0.5 * (1.0 + w.squaredNorm() / (s * s));
 	double const expected_p = 0.5 + overlap / (2.0 * s * expected_e);
 
-	CHECK_THAT(result->e_success,
-	           Catch::Matchers::WithinAbs(expected_e, 1e-10));
-	CHECK_THAT(result->p_zero,
-	           Catch::Matchers::WithinAbs(expected_p, 1e-10));
+	CHECK_THAT(result->e_success, Catch::Matchers::WithinAbs(expected_e, 1e-10));
+	CHECK_THAT(result->p_zero, Catch::Matchers::WithinAbs(expected_p, 1e-10));
 	CHECK_THAT(result->overlap_estimate,
 	           Catch::Matchers::WithinAbs(overlap, 1e-10));
 
@@ -144,11 +140,12 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 	matrix(0, 0) = 2.0;
 	matrix(1, 1) = 3.0;
 
-	auto inputs = make_inputs(HadamardMode::QsvtInverse,
-	                          test::support::basis_state(2, 0),
-	                          test::support::basis_state(2, 0));
+	auto inputs =
+			make_inputs(HadamardMode::QsvtInverse, test::support::basis_state(2, 0),
+	                test::support::basis_state(2, 0));
 	inputs.matrix = matrix;
-	inputs.gqsvt_controls = inverse_test_controls();
+	inputs.gqsvt_controls =
+			qsvt_tools::GQSVTControls::direct(inverse_test_controls());
 	inputs.postselection = qsvt_tools::GQSVTPostselection::Odd;
 
 	OverlapOptions opts_c1{};
@@ -163,8 +160,8 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 	CHECK(result_c1->e_success <= 1.0);
 	CHECK_THAT(result_c1->overlap_estimate,
 	           Catch::Matchers::WithinAbs(result_c1->signal_2p_minus_1 *
-	                                              opts_c1.explicit_scale_c *
-	                                              result_c1->e_success,
+	                                          opts_c1.explicit_scale_c *
+	                                          result_c1->e_success,
 	                                      1e-10));
 
 	OverlapOptions opts_c2{};
@@ -178,13 +175,13 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 	           Catch::Matchers::WithinAbs(result_c1->p_zero, 1e-10));
 	CHECK_THAT(result_c2->e_success,
 	           Catch::Matchers::WithinAbs(result_c1->e_success, 1e-10));
-	CHECK_THAT(result_c2->overlap_estimate,
-	           Catch::Matchers::WithinAbs(2.0 * result_c1->overlap_estimate,
-	                                      1e-10));
+	CHECK_THAT(
+			result_c2->overlap_estimate,
+			Catch::Matchers::WithinAbs(2.0 * result_c1->overlap_estimate, 1e-10));
 	REQUIRE(result_c2->normalized_overlap);
-	CHECK_THAT(result_c2->normalized_overlap.value_or(0.0),
-	           Catch::Matchers::WithinAbs(result_c2->overlap_estimate / 2.0,
-	                                      1e-12));
+	CHECK_THAT(
+			result_c2->normalized_overlap.value_or(0.0),
+			Catch::Matchers::WithinAbs(result_c2->overlap_estimate / 2.0, 1e-12));
 
 	SECTION("missing controls are rejected") {
 		auto bad = inputs;

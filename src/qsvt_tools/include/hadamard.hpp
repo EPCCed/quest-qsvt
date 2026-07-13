@@ -17,11 +17,7 @@ namespace qsvt_tools::hadamard {
 /**
  * @brief Supported overlap-test pipelines.
  */
-enum class HadamardMode {
-	Standard,
-	MatVec,
-	QsvtInverse
-};
+enum class HadamardMode { Standard, MatVec, QsvtInverse };
 
 /**
  * @brief Input payload for overlap tests.
@@ -37,7 +33,7 @@ struct OverlapInputs {
 	Eigen::VectorXcd phi;
 
 	std::optional<Eigen::MatrixXcd> matrix;
-	std::optional<std::vector<Eigen::Matrix2cd>> gqsvt_controls;
+	std::optional<qsvt_tools::GQSVTControls> gqsvt_controls;
 	qsvt_tools::GQSVTPostselection postselection =
 			qsvt_tools::GQSVTPostselection::None;
 	bool renormalize_postselection = false;
@@ -85,9 +81,8 @@ enum class HadamardError {
 /**
  * @brief Execute a Hadamard-overlap pipeline and return derived observables.
  */
-[[nodiscard]] auto run_overlap_test(
-		OverlapInputs const& inputs,
-		OverlapOptions const& options = {})
+[[nodiscard]] auto run_overlap_test(OverlapInputs const& inputs,
+                                    OverlapOptions const& options = {})
 		-> std::expected<OverlapResult, HadamardError>;
 
 }  // namespace qsvt_tools::hadamard

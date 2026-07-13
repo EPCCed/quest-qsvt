@@ -3,11 +3,12 @@
 namespace qsvt::driver::impl {
 
 auto padded_dimension(Eigen::Index dim) -> Eigen::Index {
-	return static_cast<Eigen::Index>(
-			std::bit_ceil(static_cast<std::uint64_t>(std::max<Eigen::Index>(1, dim))));
+	return static_cast<Eigen::Index>(std::bit_ceil(
+			static_cast<std::uint64_t>(std::max<Eigen::Index>(1, dim))));
 }
 
-auto describe_matrix_geometry(Eigen::MatrixXcd const& matrix) -> MatrixGeometry {
+auto describe_matrix_geometry(Eigen::MatrixXcd const& matrix)
+		-> MatrixGeometry {
 	MatrixGeometry geometry;
 	geometry.original_rows = matrix.rows();
 	geometry.original_cols = matrix.cols();
@@ -59,9 +60,8 @@ auto parity_to_postselection(qsvt_tools::GQSVTParity parity)
 	return qsvt_tools::GQSVTPostselection::None;
 }
 
-auto make_multiplication_controls(
-		std::vector<Eigen::Matrix2cd> gates,
-		qsvt_tools::GQSVTPostselection postselection)
+auto make_multiplication_controls(std::vector<Eigen::Matrix2cd> gates,
+                                  qsvt_tools::GQSVTPostselection postselection)
 		-> std::expected<qsvt_tools::GQSVTControls, std::string> {
 	switch (postselection) {
 		case qsvt_tools::GQSVTPostselection::Odd:
@@ -142,12 +142,13 @@ auto qcomp_vector_to_eigen(std::vector<qcomp> const& amps) -> Eigen::VectorXcd {
 
 auto load_vector(std::filesystem::path const& path,
                  std::string_view label,
-                 bool require_normalized) -> std::expected<Eigen::VectorXcd, std::string> {
+                 bool require_normalized)
+		-> std::expected<Eigen::VectorXcd, std::string> {
 	auto state_result = utils::io::state_vector::read_state_vector(path);
 	if (!state_result) {
-		return std::unexpected(fmt::format(
-				"Failed to load {} '{}': {}", label, path.string(),
-				utils::io::state_vector::to_string(state_result.error())));
+		return std::unexpected(
+				fmt::format("Failed to load {} '{}': {}", label, path.string(),
+		                utils::io::state_vector::to_string(state_result.error())));
 	}
 	if (state_result->size() <= 0) {
 		return std::unexpected(
@@ -155,13 +156,13 @@ auto load_vector(std::filesystem::path const& path,
 	}
 	double const squared_norm = state_result->squaredNorm();
 	if (!std::isfinite(squared_norm) || squared_norm <= 1e-30) {
-		return std::unexpected(fmt::format(
-				"{} '{}' must have non-zero finite norm", label, path.string()));
+		return std::unexpected(fmt::format("{} '{}' must have non-zero finite norm",
+		                                   label, path.string()));
 	}
 	if (require_normalized && std::abs(squared_norm - 1.0) > 1e-9) {
-		return std::unexpected(fmt::format(
-				"{} '{}' must be normalised (squared norm {:.6f})",
-				label, path.string(), squared_norm));
+		return std::unexpected(
+				fmt::format("{} '{}' must be normalised (squared norm {:.6f})", label,
+		                path.string(), squared_norm));
 	}
 	return *state_result;
 }
@@ -174,8 +175,8 @@ auto make_preset_state(Eigen::Index dim, InitialStatePreset preset)
 			state(0) = std::complex<double>{1.0, 0.0};
 			return state;
 		case InitialStatePreset::Plus:
-			state.setConstant(std::complex<double>{1.0 / std::sqrt(static_cast<double>(dim)),
-			                                     0.0});
+			state.setConstant(
+					std::complex<double>{1.0 / std::sqrt(static_cast<double>(dim)), 0.0});
 			return state;
 		case InitialStatePreset::Random: {
 			std::mt19937_64 rng(std::random_device{}());
@@ -223,7 +224,8 @@ auto normalize_solution(Eigen::VectorXcd solution)
 		-> std::expected<Eigen::VectorXcd, std::string> {
 	double const norm = solution.norm();
 	if (!std::isfinite(norm) || norm <= 1e-15) {
-		return std::unexpected(std::string{"Extracted solution block has zero norm"});
+		return std::unexpected(
+				std::string{"Extracted solution block has zero norm"});
 	}
 	solution /= norm;
 	return solution;
@@ -244,8 +246,7 @@ auto write_state_vector(std::filesystem::path const& output_path,
 	auto write_result =
 			utils::io::state_vector::write_state_vector(output_path, state);
 	if (!write_result) {
-		spdlog::error("Failed to write state vector '{}': {}",
-		              output_path.string(),
+		spdlog::error("Failed to write state vector '{}': {}", output_path.string(),
 		              utils::io::state_vector::to_string(write_result.error()));
 		return false;
 	}
@@ -268,26 +269,30 @@ auto make_block_encoding_factory(
 		-> BlockEncodingFactory {
 	auto runtime_encoding = make_runtime_block_encoding(stored);
 	return [runtime_encoding](Eigen::MatrixXcd const&)
-			       -> std::optional<
-					       qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>> {
+	           -> std::optional<
+								 qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>> {
 		return runtime_encoding;
 	};
 }
 
 auto capture_block_encoding_factory(RuntimeBlockEncoding const& encoding)
 		-> BlockEncodingFactory {
-	return [encoding](Eigen::MatrixXcd const&)
-			       -> std::optional<RuntimeBlockEncoding> { return encoding; };
+	return [encoding](
+						 Eigen::MatrixXcd const&) -> std::optional<RuntimeBlockEncoding> {
+		return encoding;
+	};
 }
 
 auto load_runtime_block_encoding(OperatorInput const& input)
 		-> std::expected<RuntimeBlockEncoding, std::string> {
-	auto encoding_opt = input.factory ? input.factory(input.matrix)
-	                                  : qsvt_tools::block_encoding::create_block_encoding(
-			                                            input.matrix);
+	auto encoding_opt =
+			input.factory
+					? input.factory(input.matrix)
+					: qsvt_tools::block_encoding::create_block_encoding(input.matrix);
 	if (!encoding_opt) {
 		return std::unexpected(
-				"Failed to construct the canonical block encoding for generalized QSVT");
+				"Failed to construct the canonical block encoding for generalized "
+				"QSVT");
 	}
 	return *encoding_opt;
 }
@@ -295,9 +300,9 @@ auto load_runtime_block_encoding(OperatorInput const& input)
 auto load_projected_unitary_encoding(Eigen::MatrixXcd const& matrix,
                                      BlockEncodingFactory const& factory)
 		-> std::expected<ProjectedUnitaryEncoding, std::string> {
-	auto encoding_opt = factory ? factory(matrix)
-	                            : qsvt_tools::block_encoding::create_block_encoding(
-			                                      matrix);
+	auto encoding_opt =
+			factory ? factory(matrix)
+							: qsvt_tools::block_encoding::create_block_encoding(matrix);
 	if (!encoding_opt) {
 		return std::unexpected(
 				"Failed to construct the canonical block encoding for circuit QSVT");
@@ -306,7 +311,8 @@ auto load_projected_unitary_encoding(Eigen::MatrixXcd const& matrix,
 			qsvt_tools::encoding::from_block_encoding(*encoding_opt, 1e-12);
 	if (!projected) {
 		return std::unexpected(
-				"Failed to lift the block encoding into a projected-unitary circuit encoding");
+				"Failed to lift the block encoding into a projected-unitary circuit "
+				"encoding");
 	}
 	return *projected;
 }
@@ -318,11 +324,9 @@ auto is_projected_hermitian(RuntimeBlockEncoding const& encoding,
 	}
 	auto const u_diff =
 			(encoding.U - encoding.U.adjoint()).lpNorm<Eigen::Infinity>();
-	auto const pi_diff =
-			(encoding.PiL - encoding.PiR).lpNorm<Eigen::Infinity>();
+	auto const pi_diff = (encoding.PiL - encoding.PiR).lpNorm<Eigen::Infinity>();
 	return u_diff <= tolerance && pi_diff <= tolerance;
 }
-
 
 auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 		-> std::expected<SolveMatrixInfo, std::string> {
@@ -330,9 +334,10 @@ auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 		return std::unexpected("Solve workflow requires a non-empty matrix");
 	}
 	if (matrix.rows() != matrix.cols()) {
-		return std::unexpected(fmt::format(
-				"Solve workflow currently supports full-rank square matrices only; got shape {}x{}",
-				matrix.rows(), matrix.cols()));
+		return std::unexpected(
+				fmt::format("Solve workflow currently supports full-rank square "
+		                "matrices only; got shape {}x{}",
+		                matrix.rows(), matrix.cols()));
 	}
 
 	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
@@ -349,9 +354,8 @@ auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 					static_cast<double>(std::max(matrix.rows(), matrix.cols())) * 64.0,
 			1e-12);
 	Eigen::Index const rank =
-			std::count_if(
-					singular_values.begin(), singular_values.end(),
-					[rank_tol](double sigma) { return sigma > rank_tol; });
+			std::count_if(singular_values.begin(), singular_values.end(),
+	                  [rank_tol](double sigma) { return sigma > rank_tol; });
 	Eigen::Index const full_rank = std::min(matrix.rows(), matrix.cols());
 	if (!std::isfinite(sigma_max) || sigma_max <= rank_tol) {
 		return std::unexpected(
@@ -359,7 +363,8 @@ auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 	}
 	if (rank != full_rank || !std::isfinite(sigma_min) || sigma_min <= rank_tol) {
 		return std::unexpected(fmt::format(
-				"Solve workflow requires a full-rank matrix, but estimated rank is {} < {} (sigma_max = {:.6e}, sigma_min = {:.6e}, tol = {:.6e})",
+				"Solve workflow requires a full-rank matrix, but estimated rank is {} "
+				"< {} (sigma_max = {:.6e}, sigma_min = {:.6e}, tol = {:.6e})",
 				rank, full_rank, sigma_max, sigma_min, rank_tol));
 	}
 
@@ -376,16 +381,17 @@ auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 	};
 
 	spdlog::info(
-			"Solve matrix diagnostics: shape {}x{}, rank {}, sigma_max {:.6e}, sigma_min {:.6e}, kappa {:.6e}",
-			matrix.rows(), matrix.cols(), rank, sigma_max, sigma_min, condition_number);
+			"Solve matrix diagnostics: shape {}x{}, rank {}, sigma_max {:.6e}, "
+			"sigma_min {:.6e}, kappa {:.6e}",
+			matrix.rows(), matrix.cols(), rank, sigma_max, sigma_min,
+			condition_number);
 	return info;
 }
 
-auto apply_gqsvt_with_diagnostics(
-		Qureg& qureg,
-		qsvt_tools::circuit::Circuit const& circuit,
-		qsvt_tools::GQSVTPostselection postselection,
-		bool renormalize_postselection) -> bool {
+auto run_gqsvt(Qureg& qureg,
+               qsvt_tools::circuit::Circuit const& circuit,
+               qsvt_tools::GQSVTPostselection postselection,
+               bool renormalize_postselection) -> bool {
 	auto const status = qsvt_tools::apply_gqsvt_checked(
 			qureg, circuit, postselection, renormalize_postselection);
 	if (status == qsvt_tools::GQSVTApplyStatus::Success) {
@@ -396,20 +402,23 @@ auto apply_gqsvt_with_diagnostics(
 	return false;
 }
 
-auto apply_qsvt_with_diagnostics(
-		Qureg& qureg,
-		Eigen::MatrixXcd const& matrix,
-		std::vector<double> const& phases,
-		double lambda,
-		qsvt_tools::GQSVTPostselection postselection,
-		BlockEncodingFactory block_encoding_factory) -> bool {
-	auto encoding = load_projected_unitary_encoding(matrix, block_encoding_factory);
+auto run_qsvt(Qureg& qureg,
+              Eigen::MatrixXcd const& matrix,
+              ClassicPayload const& payload,
+              qsvt_tools::GQSVTPostselection postselection,
+              BlockEncodingFactory block_encoding_factory) -> bool {
+	auto encoding =
+			load_projected_unitary_encoding(matrix, block_encoding_factory);
 	if (!encoding) {
 		spdlog::error("QSVT circuit encoding failed: {}", encoding.error());
 		return false;
 	}
-	auto const status = qsvt_tools::apply_qsvt_checked(
-			qureg, *encoding, phases, lambda, postselection);
+	auto const status = std::visit(
+			[&](auto const& phases) {
+				return qsvt_tools::apply_qsvt_checked(qureg, *encoding, phases,
+		                                          postselection);
+			},
+			payload.phases);
 	if (status == qsvt_tools::QSVTApplyStatus::Success) {
 		return true;
 	}

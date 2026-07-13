@@ -1,19 +1,19 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
-#include <chrono>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <string_view>
 #include <vector>
 
+#include <h5pp/h5pp.h>
 #include <Eigen/Dense>
 #include <glaze/glaze.hpp>
-#include <h5pp/h5pp.h>
 
 #include <cli_driver.hpp>
 #include <hadamard_driver.hpp>
@@ -52,7 +52,7 @@ void write_dense_matrix_h5(std::filesystem::path const& path,
 	file.writeDataset(matrix, "/matrix/dense");
 	file.writeAttribute<std::array<std::int64_t, 2>>(
 			{static_cast<std::int64_t>(matrix.rows()),
-			 static_cast<std::int64_t>(matrix.cols())},
+	     static_cast<std::int64_t>(matrix.cols())},
 			"/matrix", "shape");
 	file.writeAttribute(std::string{"float64"}, "/matrix", "dtype");
 	file.writeAttribute(std::string{"dense"}, "/matrix", "format");
@@ -66,8 +66,10 @@ void write_json(std::filesystem::path const& path, Payload const& payload) {
 
 void write_qsp_angles_json(std::filesystem::path const& path,
                            std::vector<double> const& angles) {
-	utils::reader::json::QSPPhaseAngles payload{};
-	payload.angles = angles;
+	test::support::ClassicPhaseJson payload{
+			.convention = "pyqsp-wx-symmetric",
+			.angles = angles,
+	};
 	write_json(path, payload);
 }
 
@@ -156,8 +158,8 @@ TEST_CASE("hadamard driver matvec mode runs end-to-end",
 	matrix(1, 1) = 3.0;
 	write_dense_matrix_h5(matrix_file.path, matrix);
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::MatVec,
-	                           psi_file.path, phi_file.path);
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::MatVec, psi_file.path,
+	                           phi_file.path);
 	cfg.matrix_path = matrix_file.path;
 	cfg.output_json_path = out_json.path;
 
@@ -184,7 +186,7 @@ TEST_CASE("hadamard driver qsvt-inverse mode rejects classic qsp payload",
 
 	Eigen::Matrix2d const matrix = Eigen::Matrix2d::Identity();
 	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_qsp_angles_json(qsp_file.path, {0.3, -0.2, 0.1});
+	write_qsp_angles_json(qsp_file.path, {0.3, -0.2, 0.3});
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
 	                           psi_file.path, phi_file.path);
@@ -203,8 +205,9 @@ TEST_CASE("hadamard driver qsvt-inverse mode rejects classic qsp payload",
 	CHECK(text.empty());
 }
 
-TEST_CASE("hadamard driver qsvt-inverse polynomial payload solves with NLFT controls",
-          "[hadamard-driver][qsvt][poly]") {
+TEST_CASE(
+		"hadamard driver qsvt-inverse polynomial payload solves with NLFT controls",
+		"[hadamard-driver][qsvt][poly]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
 	TempPath matrix_file{"matrix", ".h5"};
@@ -238,8 +241,10 @@ TEST_CASE("hadamard driver qsvt-inverse polynomial payload solves with NLFT cont
 	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse accepts Laurent payload with negative minimum_order",
-          "[hadamard-driver][qsvt][poly][wlog-shift]") {
+TEST_CASE(
+		"hadamard driver qsvt-inverse accepts Laurent payload with negative "
+		"minimum_order",
+		"[hadamard-driver][qsvt][poly][wlog-shift]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
 	TempPath matrix_file{"matrix", ".h5"};
@@ -273,8 +278,9 @@ TEST_CASE("hadamard driver qsvt-inverse accepts Laurent payload with negative mi
 	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse omitted qsp selects the Pennylane catalog",
-          "[hadamard-driver][qsvt][catalog-default]") {
+TEST_CASE(
+		"hadamard driver qsvt-inverse omitted qsp selects the Pennylane catalog",
+		"[hadamard-driver][qsvt][catalog-default]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
 	TempPath matrix_file{"matrix", ".h5"};
@@ -302,8 +308,10 @@ TEST_CASE("hadamard driver qsvt-inverse omitted qsp selects the Pennylane catalo
 	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse omitted qsp matches the explicit Pennylane family",
-          "[hadamard-driver][qsvt][catalog-default][selection]") {
+TEST_CASE(
+		"hadamard driver qsvt-inverse omitted qsp matches the explicit Pennylane "
+		"family",
+		"[hadamard-driver][qsvt][catalog-default][selection]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
 	TempPath matrix_file{"matrix", ".h5"};

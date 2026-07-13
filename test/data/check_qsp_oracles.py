@@ -10,10 +10,12 @@ import tempfile
 from pathlib import Path
 
 import gen_qsp_oracles as oracle_gen
+import gen_pyqsp_convention_oracles as convention_gen
 
 FIXTURE_FILES = (
     "classic_half_x_pows.json",
     "generalized_half_x_pows.json",
+    "pyqsp_wx_conventions.json",
 )
 
 
@@ -47,6 +49,9 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="qsp_oracles_") as tmp_name:
         tmp_dir = Path(tmp_name)
         oracle_gen.write_fixtures(tmp_dir)
+        (tmp_dir / "pyqsp_wx_conventions.json").write_text(
+            json.dumps(convention_gen.fixture(), indent=2) + "\n"
+        )
 
         for name in FIXTURE_FILES:
             expected = args.oracle_dir / name

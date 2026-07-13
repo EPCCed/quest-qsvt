@@ -1,4 +1,5 @@
 add_subdirectory(utils)
+add_subdirectory(qsp_tools/conventions)
 add_subdirectory(io)
 
 set(_intervals_supported_compiler OFF)

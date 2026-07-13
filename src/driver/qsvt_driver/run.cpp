@@ -106,12 +106,12 @@ auto convert_to_dense(MatrixVariant const& variant) -> Eigen::MatrixXcd {
 
 auto compute_required_qubits(Eigen::Index block_dimension, QSVTMethod method)
 		-> std::expected<int, std::string> {
-	auto const block_dimension_u64 =
-			static_cast<std::uint64_t>(block_dimension);
+	auto const block_dimension_u64 = static_cast<std::uint64_t>(block_dimension);
 
 	if (!std::has_single_bit(block_dimension_u64)) {
 		auto const message = fmt::format(
-				"Block-encoding dimension {} is not a power of two; cannot construct a {} QSVT circuit.",
+				"Block-encoding dimension {} is not a power of two; cannot construct a "
+				"{} QSVT circuit.",
 				block_dimension, method_label(method));
 		return std::unexpected(message);
 	}
@@ -129,7 +129,8 @@ auto compute_required_qubits(Eigen::MatrixXcd const& matrix, QSVTMethod method)
 	if (auto qubits = compute_required_qubits(geometry.block_dimension, method);
 	    !qubits) {
 		return std::unexpected(fmt::format(
-				"Block-encoding dimension {} (rows {}, cols {}) is not a power of two after padding; cannot construct a {} QSVT circuit.",
+				"Block-encoding dimension {} (rows {}, cols {}) is not a power of two "
+				"after padding; cannot construct a {} QSVT circuit.",
 				geometry.block_dimension, geometry.padded_rows, geometry.padded_cols,
 				method_label(method)));
 	} else {
@@ -159,16 +160,18 @@ auto run_simulation(CliConfig const& config) -> int {
 	}
 
 	if (config.workflow == WorkflowMode::Solve) {
-		int const selected_sources = static_cast<int>(rhs_selected) +
-		                             static_cast<int>(preset_selected);
+		int const selected_sources =
+				static_cast<int>(rhs_selected) + static_cast<int>(preset_selected);
 		if (selected_sources != 1) {
 			spdlog::error(
-					"Solve workflow requires exactly one of rhs-state-file or init-state");
+					"Solve workflow requires exactly one of rhs-state-file or "
+					"init-state");
 			return EXIT_FAILURE;
 		}
 		if (!matrix_selected || embedded_operator_selected) {
 			spdlog::error(
-					"Solve workflow requires --matrix and does not accept --embedded-operator-file");
+					"Solve workflow requires --matrix and does not accept "
+					"--embedded-operator-file");
 			return EXIT_FAILURE;
 		}
 		if (config.solution_output && config.solution_output->empty()) {
@@ -181,25 +184,26 @@ auto run_simulation(CliConfig const& config) -> int {
 		                             static_cast<int>(preset_selected);
 		if (selected_sources != 1) {
 			spdlog::error(
-					"Embedded workflow requires exactly one of state-file, data-state-file or init-state");
+					"Embedded workflow requires exactly one of state-file, "
+					"data-state-file or init-state");
 			return EXIT_FAILURE;
 		}
 		if (static_cast<int>(matrix_selected) +
-		            static_cast<int>(embedded_operator_selected) !=
+		        static_cast<int>(embedded_operator_selected) !=
 		    1) {
 			spdlog::error(
-					"Embedded workflow requires exactly one of matrix or embedded-operator-file");
+					"Embedded workflow requires exactly one of matrix or "
+					"embedded-operator-file");
 			return EXIT_FAILURE;
 		}
 		if (config.solution_output) {
-			spdlog::error(
-					"solution-output is only available in the solve workflow");
+			spdlog::error("solution-output is only available in the solve workflow");
 			return EXIT_FAILURE;
 		}
 	}
 
-	auto const reject_distributed_feature = [&](bool condition,
-	                                            std::string_view message) -> bool {
+	auto const reject_distributed_feature =
+			[&](bool condition, std::string_view message) -> bool {
 		if (!is_distributed || !condition) {
 			return false;
 		}
@@ -210,19 +214,23 @@ auto run_simulation(CliConfig const& config) -> int {
 	};
 
 	if (reject_distributed_feature(
-			    config.workflow == WorkflowMode::Solve,
-			    "Distributed MPI runs do not yet support the solve workflow because reconstructing the physical solution still requires full-state extraction.")) {
+					config.workflow == WorkflowMode::Solve,
+					"Distributed MPI runs do not yet support the solve workflow because "
+					"reconstructing the physical solution still requires full-state "
+					"extraction.")) {
 		return EXIT_FAILURE;
 	}
 	if (reject_distributed_feature(
-			    static_cast<bool>(config.state_output) ||
-					    static_cast<bool>(config.solution_output),
-			    "Distributed MPI runs do not yet support --state-output or --solution-output because rank-safe full-state gather/write support is not implemented.")) {
+					static_cast<bool>(config.state_output) ||
+							static_cast<bool>(config.solution_output),
+					"Distributed MPI runs do not yet support --state-output or "
+					"--solution-output because rank-safe full-state gather/write support "
+					"is not implemented.")) {
 		return EXIT_FAILURE;
 	}
-	if (reject_distributed_feature(
-			    config.verbose,
-			    "Distributed MPI runs do not yet support verbose full-state reporting.")) {
+	if (reject_distributed_feature(config.verbose,
+	                               "Distributed MPI runs do not yet support "
+	                               "verbose full-state reporting.")) {
 		return EXIT_FAILURE;
 	}
 
@@ -237,7 +245,8 @@ auto run_simulation(CliConfig const& config) -> int {
 			spdlog::info("Loading original problem matrix from {}",
 			             config.matrix_path->string());
 		}
-		auto const matrix_result = utils::reader::read_h5_matrix(*config.matrix_path);
+		auto const matrix_result =
+				utils::reader::read_h5_matrix(*config.matrix_path);
 		if (!matrix_result) {
 			spdlog::error("Matrix load failed");
 			return EXIT_FAILURE;
@@ -258,14 +267,17 @@ auto run_simulation(CliConfig const& config) -> int {
 				.alpha = solve_info->sigma_max,
 		};
 		spdlog::info(
-				"Solve workflow uses A^† for reciprocal SVT: input dimension {}, output dimension {}, method {}",
+				"Solve workflow uses A^† for reciprocal SVT: input dimension {}, "
+				"output dimension {}, method {}",
 				solve_info->problem_geometry.original_rows,
-				solve_info->problem_geometry.original_cols, method_label(config.method));
+				solve_info->problem_geometry.original_cols,
+				method_label(config.method));
 	} else if (matrix_selected) {
 		if (!config.quiet) {
 			spdlog::info("Loading matrix from {}", config.matrix_path->string());
 		}
-		auto const matrix_result = utils::reader::read_h5_matrix(*config.matrix_path);
+		auto const matrix_result =
+				utils::reader::read_h5_matrix(*config.matrix_path);
 		if (!matrix_result) {
 			spdlog::error("Matrix load failed");
 			return EXIT_FAILURE;
@@ -283,13 +295,13 @@ auto run_simulation(CliConfig const& config) -> int {
 			spdlog::info("Loading serialized block encoding from {}",
 			             config.embedded_operator_file->string());
 		}
-		auto stored_result =
-				utils::io::block_encoding::read_block_encoding(
-						*config.embedded_operator_file);
+		auto stored_result = utils::io::block_encoding::read_block_encoding(
+				*config.embedded_operator_file);
 		if (!stored_result) {
-			spdlog::error("Failed to load embedded operator '{}': {}",
-			              config.embedded_operator_file->string(),
-			              utils::io::block_encoding::to_string(stored_result.error()));
+			spdlog::error(
+					"Failed to load embedded operator '{}': {}",
+					config.embedded_operator_file->string(),
+					utils::io::block_encoding::to_string(stored_result.error()));
 			return EXIT_FAILURE;
 		}
 		auto const& stored = *stored_result;
@@ -303,18 +315,16 @@ auto run_simulation(CliConfig const& config) -> int {
 										static_cast<Eigen::Index>(stored.original_rows),
 								.original_cols =
 										static_cast<Eigen::Index>(stored.original_cols),
-								.padded_rows =
-										static_cast<Eigen::Index>(stored.padded_rows),
-								.padded_cols =
-										static_cast<Eigen::Index>(stored.padded_cols),
-								.block_dimension =
-										stored.U.rows(),
+								.padded_rows = static_cast<Eigen::Index>(stored.padded_rows),
+								.padded_cols = static_cast<Eigen::Index>(stored.padded_cols),
+								.block_dimension = stored.U.rows(),
 						},
 				.factory = make_block_encoding_factory(stored),
 				.alpha = stored.alpha,
 		};
 		spdlog::info(
-				"Loaded serialized block encoding: original {}x{}, padded {}x{}, block dimension {}",
+				"Loaded serialized block encoding: original {}x{}, padded {}x{}, block "
+				"dimension {}",
 				stored.original_rows, stored.original_cols, stored.padded_rows,
 				stored.padded_cols, stored.padded_rows + stored.padded_cols);
 	}
@@ -323,7 +333,8 @@ auto run_simulation(CliConfig const& config) -> int {
 	std::optional<inverse_selection> inverse_plan;
 	if (config.qsp_input_path) {
 		if (!config.quiet) {
-			spdlog::info("Loading QSP input from {}", config.qsp_input_path->string());
+			spdlog::info("Loading QSP input from {}",
+			             config.qsp_input_path->string());
 		}
 		auto parsed_qsp =
 				utils::reader::json::read_json_input(*config.qsp_input_path);
@@ -335,7 +346,8 @@ auto run_simulation(CliConfig const& config) -> int {
 		if (config.workflow == WorkflowMode::Solve &&
 		    config.has_inverse_max_error) {
 			spdlog::warn(
-					"Ignoring --inverse-max-error because an explicit --qsp payload was provided");
+					"Ignoring --inverse-max-error because an explicit --qsp payload was "
+					"provided");
 		}
 	} else if (config.workflow == WorkflowMode::Solve) {
 		auto selection = resolve_inverse_selection(*solve_info, config);
@@ -346,8 +358,7 @@ auto run_simulation(CliConfig const& config) -> int {
 		driver_common::log_inverse_selection(*selection);
 		inverse_plan = std::move(*selection);
 	} else {
-		spdlog::error(
-				"Embedded workflow requires an explicit QSP payload");
+		spdlog::error("Embedded workflow requires an explicit QSP payload");
 		return EXIT_FAILURE;
 	}
 
@@ -370,50 +381,46 @@ auto run_simulation(CliConfig const& config) -> int {
 		solve_scale = *scale_expected;
 	}
 
-	std::optional<GeneralizedBuildSpec> generalized_spec;
+	std::optional<GQSVTSpec> gqsvt_spec;
 	std::optional<ClassicPayload> classic_payload;
 	std::optional<std::size_t> classic_phase_count;
 	if (config.method == QSVTMethod::Generalized) {
 		auto spec_expected =
 				qsp_payload
-						? resolve_generalized_build_spec(
-								  *qsp_payload, operator_input, config.workflow,
-								  config.postselection,
-								  config.generalized_strategy)
-						: inverse_gqsvt_spec(
-								  *inverse_plan, operator_input,
-								  config.generalized_strategy);
+						? make_gqsvt_spec(*qsp_payload, operator_input, config.workflow,
+		                          config.postselection, config.generalized_strategy)
+						: inverse_gqsvt_spec(*inverse_plan, operator_input,
+		                             config.generalized_strategy);
 		if (!spec_expected) {
 			spdlog::error("{}", spec_expected.error());
 			return EXIT_FAILURE;
 		}
-		generalized_spec = std::move(spec_expected.value());
+		gqsvt_spec = std::move(spec_expected.value());
 		spdlog::info(
-				"Applying {} QSVT with {} generalized control gates (route = {}, postselection = {}, parity = {})",
-				method_label(config.method), generalized_spec->control_gate_count,
-				gqsvt_strategy_label(generalized_spec->strategy),
-				gqsvt_postselection_label(generalized_spec->postselection),
-				gqsvt_parity_label(generalized_spec->parity));
+				"Applying {} QSVT with {} generalized control gates (route = {}, "
+				"postselection = {}, parity = {})",
+				method_label(config.method), gqsvt_spec->control_gate_count,
+				gqsvt_strategy_label(gqsvt_spec->strategy),
+				gqsvt_postselection_label(gqsvt_spec->postselection),
+				gqsvt_parity_label(gqsvt_spec->parity));
 	} else {
-		auto payload_expected =
-				qsp_payload ? resolve_classic_payload(*qsp_payload)
-				            : classic_inverse_payload(
-								      *inverse_plan);
+		auto payload_expected = qsp_payload
+		                            ? resolve_classic_payload(*qsp_payload)
+		                            : classic_inverse_payload(*inverse_plan);
 		if (!payload_expected) {
 			spdlog::error("{}", payload_expected.error());
 			return EXIT_FAILURE;
 		}
 		classic_payload = std::move(*payload_expected);
-		classic_phase_count = classic_payload->phases.size();
+		classic_phase_count = phase_count_of(*classic_payload);
 	}
 
 	int total_qubits = 0;
-	if (generalized_spec) {
-		total_qubits = generalized_spec->total_qubits;
+	if (gqsvt_spec) {
+		total_qubits = gqsvt_spec->total_qubits;
 	} else {
-		auto const qubits_expected =
-				detail::compute_required_qubits(operator_input.geometry.block_dimension,
-				                               config.method);
+		auto const qubits_expected = detail::compute_required_qubits(
+				operator_input.geometry.block_dimension, config.method);
 		if (!qubits_expected) {
 			spdlog::error("{}", qubits_expected.error());
 			return EXIT_FAILURE;
@@ -428,22 +435,22 @@ auto run_simulation(CliConfig const& config) -> int {
 	if (config.workflow == WorkflowMode::Solve) {
 		Eigen::VectorXcd rhs_original;
 		if (rhs_selected) {
-			auto rhs_expected = load_vector(
-					*config.rhs_state_file, "right-hand-side vector", false);
+			auto rhs_expected =
+					load_vector(*config.rhs_state_file, "right-hand-side vector", false);
 			if (!rhs_expected) {
 				spdlog::error("{}", rhs_expected.error());
 				return EXIT_FAILURE;
 			}
-			if (rhs_expected->size() >
-			    solve_info->problem_geometry.original_rows) {
+			if (rhs_expected->size() > solve_info->problem_geometry.original_rows) {
 				spdlog::error(
-						"Right-hand-side vector '{}' has {} amplitudes but the linear system requires dimension {}",
+						"Right-hand-side vector '{}' has {} amplitudes but the linear "
+						"system requires dimension {}",
 						config.rhs_state_file->string(), rhs_expected->size(),
 						solve_info->problem_geometry.original_rows);
 				return EXIT_FAILURE;
 			}
-			rhs_original = Eigen::VectorXcd::Zero(
-					solve_info->problem_geometry.original_rows);
+			rhs_original =
+					Eigen::VectorXcd::Zero(solve_info->problem_geometry.original_rows);
 			rhs_original.head(rhs_expected->size()) = *rhs_expected;
 		} else {
 			rhs_original = make_preset_state(
@@ -451,7 +458,8 @@ auto run_simulation(CliConfig const& config) -> int {
 		}
 		rhs_norm = rhs_original.norm();
 		if (!std::isfinite(*rhs_norm) || *rhs_norm <= 1e-15) {
-			spdlog::error("Solve workflow requires a non-zero right-hand-side vector");
+			spdlog::error(
+					"Solve workflow requires a non-zero right-hand-side vector");
 			return EXIT_FAILURE;
 		}
 
@@ -460,13 +468,14 @@ auto run_simulation(CliConfig const& config) -> int {
 		rhs_padded.head(rhs_original.size()) = rhs_original / *rhs_norm;
 
 		Eigen::VectorXcd full_state;
-		if (generalized_spec) {
-			auto const& layout = generalized_spec->circuit.gqsvt_layout().value();
+		if (gqsvt_spec) {
+			auto const& layout = gqsvt_spec->circuit.gqsvt_layout().value();
 			auto embedded = qsvt_tools::circuit::embed_logical_state(
 					layout.input, rhs_padded, qureg.numQubits);
 			if (!embedded) {
 				spdlog::error(
-						"Failed to embed the solve right-hand-side into the generalized circuit layout");
+						"Failed to embed the solve right-hand-side into the generalized "
+						"circuit layout");
 				return EXIT_FAILURE;
 			}
 			full_state = std::move(*embedded);
@@ -483,7 +492,8 @@ auto run_simulation(CliConfig const& config) -> int {
 		}
 		if (state_expected->size() != static_cast<Eigen::Index>(qureg.numAmps)) {
 			spdlog::error(
-					"State vector '{}' has {} amplitudes but register requires {} for {} qubits",
+					"State vector '{}' has {} amplitudes but register requires {} for {} "
+					"qubits",
 					config.state_file->string(), state_expected->size(), qureg.numAmps,
 					qureg.numQubits);
 			return EXIT_FAILURE;
@@ -499,7 +509,8 @@ auto run_simulation(CliConfig const& config) -> int {
 		}
 		if (data_expected->size() > operator_input.geometry.original_cols) {
 			spdlog::error(
-					"Data state '{}' has {} amplitudes but the original problem dimension is {}",
+					"Data state '{}' has {} amplitudes but the original problem "
+					"dimension is {}",
 					config.data_state_file->string(), data_expected->size(),
 					operator_input.geometry.original_cols);
 			return EXIT_FAILURE;
@@ -508,13 +519,14 @@ auto run_simulation(CliConfig const& config) -> int {
 				Eigen::VectorXcd::Zero(operator_input.geometry.padded_cols);
 		padded.head(data_expected->size()) = *data_expected;
 		Eigen::VectorXcd full_state;
-		if (generalized_spec) {
-			auto const& layout = generalized_spec->circuit.gqsvt_layout().value();
+		if (gqsvt_spec) {
+			auto const& layout = gqsvt_spec->circuit.gqsvt_layout().value();
 			auto embedded = qsvt_tools::circuit::embed_logical_state(
 					layout.input, padded, qureg.numQubits);
 			if (!embedded) {
 				spdlog::error(
-						"Failed to embed the data-state payload into the generalized circuit layout");
+						"Failed to embed the data-state payload into the generalized "
+						"circuit layout");
 				return EXIT_FAILURE;
 			}
 			full_state = std::move(*embedded);
@@ -532,26 +544,24 @@ auto run_simulation(CliConfig const& config) -> int {
 				initPlusState(qureg);
 				break;
 			case InitialStatePreset::Random:
-				setSeedsToDefault();
+				setQuESTSeedsToDefault();
 				initRandomPureState(qureg);
 				break;
 		}
 	}
 
 	bool applied = false;
-	if (generalized_spec) {
-		applied = apply_gqsvt_with_diagnostics(
-				qureg, generalized_spec->circuit, generalized_spec->postselection,
-				config.workflow == WorkflowMode::Embedded);
+	if (gqsvt_spec) {
+		applied = run_gqsvt(qureg, gqsvt_spec->circuit, gqsvt_spec->postselection,
+		                    config.workflow == WorkflowMode::Embedded);
 	} else {
 		auto const& payload = *classic_payload;
 		auto const postselection =
 				resolve_classic_postselection(config.postselection);
-		spdlog::info("Applying classic QSVT with {} phase angles (λ = {:.6f})",
-		             payload.phases.size(), payload.lambda);
-		applied = apply_qsvt_with_diagnostics(
-				qureg, operator_input.matrix, payload.phases, payload.lambda,
-				postselection, operator_input.factory);
+		spdlog::info("Applying classic QSVT with {} py-qsp Wx phase angles",
+		             phase_count_of(payload));
+		applied = run_qsvt(qureg, operator_input.matrix, payload, postselection,
+		                   operator_input.factory);
 	}
 
 	if (!applied) {
@@ -566,10 +576,9 @@ auto run_simulation(CliConfig const& config) -> int {
 	bool const need_embedded_state_output =
 			config.workflow == WorkflowMode::Embedded &&
 			static_cast<bool>(config.state_output);
-	bool const need_solve_outputs =
-			config.workflow == WorkflowMode::Solve &&
-			(static_cast<bool>(config.state_output) ||
-			 static_cast<bool>(config.solution_output));
+	bool const need_solve_outputs = config.workflow == WorkflowMode::Solve &&
+	                                (static_cast<bool>(config.state_output) ||
+	                                 static_cast<bool>(config.solution_output));
 	if (need_embedded_state_output || need_solve_outputs) {
 		auto const amps = getQuregAmps(qureg, 0, qureg.numAmps);
 		auto const full_state = qcomp_vector_to_eigen(amps);
@@ -581,9 +590,8 @@ auto run_simulation(CliConfig const& config) -> int {
 			}
 		} else {
 			Eigen::VectorXcd extracted_padded;
-			if (generalized_spec) {
-				auto const& layout_opt =
-						generalized_spec->circuit.gqsvt_layout();
+			if (gqsvt_spec) {
+				auto const& layout_opt = gqsvt_spec->circuit.gqsvt_layout();
 				if (!layout_opt || !layout_opt->output.has_value()) {
 					spdlog::error(
 							"Generalized solve extraction requires an output layout");
@@ -593,7 +601,8 @@ auto run_simulation(CliConfig const& config) -> int {
 						full_state, *layout_opt->output);
 				if (!extracted) {
 					spdlog::error(
-							"Failed to extract the generalized solve output from the circuit layout");
+							"Failed to extract the generalized solve output from the circuit "
+							"layout");
 					return EXIT_FAILURE;
 				}
 				extracted_padded = std::move(*extracted);
@@ -606,9 +615,8 @@ auto run_simulation(CliConfig const& config) -> int {
 					solve_info->sigma_max * solve_scale->reciprocal_scale;
 			Eigen::VectorXcd const solution_padded =
 					extracted_padded * (*rhs_norm / physical_scale);
-			Eigen::VectorXcd const solution =
-					crop_original_solution(solution_padded,
-					                      solve_info->problem_geometry.original_cols);
+			Eigen::VectorXcd const solution = crop_original_solution(
+					solution_padded, solve_info->problem_geometry.original_cols);
 
 			if (config.solution_output &&
 			    !write_state_vector(*config.solution_output, solution)) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gates/base.hpp"
+#include "matrix_payload.hpp"
 
 namespace qsvt_tools::gates {
 
@@ -9,7 +10,7 @@ class BasisProjectorOperation : public GateOperation {
 	BasisProjectorOperation(std::vector<int> target_qubits,
 	                        std::vector<int> outcomes)
 			: GateOperation{.type_ = GateType::BasisProjector,
-			                .target_qubits_ = std::move(target_qubits)},
+	                    .target_qubits_ = std::move(target_qubits)},
 				outcomes_(std::move(outcomes)) {}
 
 	void apply_impl(Qureg& qureg) const;
@@ -23,15 +24,15 @@ class BasisProjectorOperation : public GateOperation {
 	std::vector<int> outcomes_;
 };
 
-class LogicalSubspaceProjectorOp : public GateOperation {
+class LogicalSubspaceProjectorOperation : public GateOperation {
  public:
-	LogicalSubspaceProjectorOp(std::vector<int> ancilla_qubits,
-	                           std::vector<int> ancilla_state,
-	                           std::vector<int> query_qubits,
-	                           Eigen::MatrixXcd isometry)
-			: GateOperation{.type_ = GateType::LogicalSubspaceProjector,
-			                .target_qubits_ =
-			                        combine_targets(ancilla_qubits, query_qubits)},
+	LogicalSubspaceProjectorOperation(std::vector<int> ancilla_qubits,
+	                                  std::vector<int> ancilla_state,
+	                                  std::vector<int> query_qubits,
+	                                  Eigen::MatrixXcd isometry)
+			: GateOperation{
+						.type_ = GateType::LogicalSubspaceProjector,
+						.target_qubits_ = combine_targets(ancilla_qubits, query_qubits)},
 				ancilla_qubits_(std::move(ancilla_qubits)),
 				ancilla_state_(std::move(ancilla_state)),
 				query_qubits_(std::move(query_qubits)),
@@ -49,9 +50,7 @@ class LogicalSubspaceProjectorOp : public GateOperation {
 	[[nodiscard]] auto query_qubits() const -> std::vector<int> {
 		return query_qubits_;
 	}
-	[[nodiscard]] auto isometry() const -> Eigen::MatrixXcd {
-		return isometry_;
-	}
+	[[nodiscard]] auto isometry() const -> Eigen::MatrixXcd { return isometry_; }
 
  private:
 	static auto combine_targets(std::vector<int> const& ancilla_qubits,
@@ -66,5 +65,83 @@ class LogicalSubspaceProjectorOp : public GateOperation {
 	std::vector<int> ancilla_state_;
 	std::vector<int> query_qubits_;
 	Eigen::MatrixXcd isometry_;
+};
+
+/** Structural e^{i phi (2P-I)} operation sharing a projector descriptor. */
+class ProjectorPhaseOperation : public ControlledGateOperation {
+ public:
+	ProjectorPhaseOperation(std::vector<int> target_qubits,
+	                        circuit::ProjectorDescriptorHandle projector,
+	                        double phase)
+			: ProjectorPhaseOperation({},
+	                              {},
+	                              std::move(target_qubits),
+	                              std::move(projector),
+	                              phase) {}
+
+	ProjectorPhaseOperation(std::vector<int> control_qubits,
+	                        std::vector<int> control_states,
+	                        std::vector<int> target_qubits,
+	                        circuit::ProjectorDescriptorHandle projector,
+	                        double phase)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ProjectorPhase,
+	                        .target_qubits_ = std::move(target_qubits)},
+						std::move(control_qubits)},
+				control_states_(std::move(control_states)),
+				projector_(std::move(projector)),
+				phase_(phase) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+	[[nodiscard]] auto control_states() const -> std::vector<int> const& {
+		return control_states_;
+	}
+	[[nodiscard]] auto projector() const
+			-> circuit::ProjectorDescriptorHandle const& {
+		return projector_;
+	}
+	[[nodiscard]] auto phase() const -> double { return phase_; }
+
+ private:
+	std::vector<int> control_states_;
+	circuit::ProjectorDescriptorHandle projector_;
+	double phase_ = 0.0;
+};
+
+/** Structural 2P-I reflection sharing a projector descriptor. */
+class ProjectorReflectionOperation : public ControlledGateOperation {
+ public:
+	ProjectorReflectionOperation(std::vector<int> target_qubits,
+	                             circuit::ProjectorDescriptorHandle projector)
+			: ProjectorReflectionOperation({},
+	                                   {},
+	                                   std::move(target_qubits),
+	                                   std::move(projector)) {}
+
+	ProjectorReflectionOperation(std::vector<int> control_qubits,
+	                             std::vector<int> control_states,
+	                             std::vector<int> target_qubits,
+	                             circuit::ProjectorDescriptorHandle projector)
+			: ControlledGateOperation{
+						GateOperation{.type_ = GateType::ProjectorReflection,
+	                        .target_qubits_ = std::move(target_qubits)},
+						std::move(control_qubits)},
+				control_states_(std::move(control_states)),
+				projector_(std::move(projector)) {}
+
+	void apply_impl(Qureg& qureg) const;
+	[[nodiscard]] auto to_string_impl() const -> std::string;
+	[[nodiscard]] auto control_states() const -> std::vector<int> const& {
+		return control_states_;
+	}
+	[[nodiscard]] auto projector() const
+			-> circuit::ProjectorDescriptorHandle const& {
+		return projector_;
+	}
+
+ private:
+	std::vector<int> control_states_;
+	circuit::ProjectorDescriptorHandle projector_;
 };
 }  // namespace qsvt_tools::gates

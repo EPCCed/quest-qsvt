@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <glaze/glaze.hpp>
+#include "qsp_phase_convention.hpp"
 
 namespace utils::reader::json {
 
@@ -22,10 +23,6 @@ enum class Basis : std::uint8_t {
 	Laguerre,
 	Jacobi,
 	Laurent
-};
-
-struct QSPPhaseAngles {
-	std::vector<double> angles;
 };
 
 struct GQSPPhaseAngles {
@@ -49,15 +46,21 @@ struct Polynomial {
 	int minimum_order = 0;
 };
 
-using QSPToolsInput = std::variant<QSPPhaseAngles, GQSPPhaseAngles, Polynomial>;
+using QSPToolsInput =
+		std::variant<qsp_tools::solvers::WxSymmetricPhases<double>,
+                 qsp_tools::solvers::WxLaurentPhases<double>,
+                 GQSPPhaseAngles,
+                 Polynomial>;
 using QSPReadResult = std::expected<QSPToolsInput, std::string>;
 
-[[nodiscard]] auto read_json_input(std::filesystem::path const& fpath) -> QSPReadResult;
+[[nodiscard]] auto read_json_input(std::filesystem::path const& fpath)
+		-> QSPReadResult;
 
 }  // namespace utils::reader::json
 
 template <>
 struct glz::meta<utils::reader::json::Basis> {
 	using enum utils::reader::json::Basis;
-	static constexpr auto value = enumerate(Monomial, Chebyshev, Hermite, Laguerre, Jacobi, Laurent);
+	static constexpr auto value =
+			enumerate(Monomial, Chebyshev, Hermite, Laguerre, Jacobi, Laurent);
 };

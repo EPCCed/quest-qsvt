@@ -14,15 +14,9 @@
 namespace qsvt_tools::encoding {
 
 /**
- * @brief Factory for a projector phase circuit e^{i phi(2P-I)}.
- */
-using ProjectorPhaseCircuitFactory =
-		std::function<std::optional<circuit::Circuit>(double)>;
-
-/**
  * @brief Factory for a circuit flipping a flag on the projector complement.
  */
-using ProjectorComplementFlagFactory =
+using ComplementFlagFactory =
 		std::function<std::optional<circuit::Circuit>(int)>;
 
 /**
@@ -35,14 +29,14 @@ using ProjectorComplementFlagFactory =
  */
 struct ProjectorCircuit {
 	circuit::LogicalSubspaceLayout layout{};
+	circuit::ProjectorDescriptorHandle descriptor{};
 	circuit::Circuit reflection{};
-	ProjectorPhaseCircuitFactory phase_factory{};
-	ProjectorComplementFlagFactory flag_flip_factory{};
+	ComplementFlagFactory flag_flip_factory{};
 
 	[[nodiscard]] auto phase(double angle) const
 			-> std::optional<circuit::Circuit>;
 
-	[[nodiscard]] auto flip_complement_into_flag(int flag_qubit) const
+	[[nodiscard]] auto mark_complement(int flag_qubit) const
 			-> std::optional<circuit::Circuit>;
 };
 

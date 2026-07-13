@@ -10,9 +10,10 @@
 #include <fmt/ranges.h>
 #include <cmath>
 #include <complex>
+#include <Eigen/Eigen>
+#include <numbers>
 #include <string_view>
 #include <utility>
-#include <Eigen/Eigen>
 
 namespace qsvt_tools::gates {
 
@@ -116,8 +117,8 @@ auto format_controlled_target(std::string_view label,
 auto format_controlled_targets(std::string_view label,
                                std::vector<int> const& controls,
                                std::vector<int> const& targets) -> std::string {
-	return fmt::format("{} {} controlled by [{}]", label, format_target_list(targets),
-	                   fmt::join(controls, ", "));
+	return fmt::format("{} {} controlled by [{}]", label,
+	                   format_target_list(targets), fmt::join(controls, ", "));
 }
 
 auto make_pauli_str(std::string const& paulis, std::vector<int> const& targets)
@@ -177,8 +178,8 @@ auto apply_diagonal_with_controls(Qureg& qureg,
 	destroyDiagMatr(matr);
 }
 
-auto apply_multi_qubit_phase_flip(Qureg& qureg,
-                                  std::vector<int> const& targets) -> void {
+auto apply_multi_qubit_phase_flip(Qureg& qureg, std::vector<int> const& targets)
+		-> void {
 	if (targets.empty()) {
 		return;
 	}
@@ -208,6 +209,45 @@ auto apply_multi_qubit_phase_shift(Qureg& qureg,
 		return;
 	}
 	applyMultiQubitPhaseShift(qureg, targets, angle);
+}
+
+auto dense_projector(circuit::ProjectorDescriptor const& descriptor)
+		-> Eigen::MatrixXcd {
+	return std::visit(
+			[](auto const& value) -> Eigen::MatrixXcd {
+				using value_type = std::remove_cvref_t<decltype(value)>;
+				if constexpr (std::same_as<value_type, circuit::CoordinateProjector>) {
+					Eigen::MatrixXcd projector = Eigen::MatrixXcd::Zero(
+							static_cast<Eigen::Index>(value.dimension),
+							static_cast<Eigen::Index>(value.dimension));
+					std::ranges::for_each(value.basis_indices, [&](std::size_t index) {
+						projector(static_cast<Eigen::Index>(index),
+				              static_cast<Eigen::Index>(index)) = 1.0;
+					});
+					return projector;
+				} else if constexpr (std::same_as<value_type,
+		                                      circuit::IsometryProjector>) {
+					return (value.isometry->value * value.isometry->value.adjoint())
+			        .eval();
+				} else {
+					return value.projector->value;
+				}
+			},
+			descriptor.value);
+}
+
+auto apply_structural_projector_matrix(Qureg& qureg,
+                                       std::vector<int> const& controls,
+                                       std::vector<int> const& states,
+                                       std::vector<int> const& targets,
+                                       Eigen::MatrixXcd const& matrix) -> void {
+	auto native = conversion::eigen_to_compmatr(matrix);
+	if (controls.empty()) {
+		applyCompMatr(qureg, targets, native);
+	} else {
+		applyMultiStateControlledCompMatr(qureg, controls, states, targets, native);
+	}
+	destroyCompMatr(native);
 }
 
 }  // namespace
@@ -284,6 +324,40 @@ std::string TGateOperation::to_string_impl() const {
 	return fmt::format("T @ q{}", target_qubits_.front());
 }
 
+void ProjectorPhaseOperation::apply_impl(Qureg& qureg) const {
+	auto const projector_matrix = dense_projector(*projector_);
+	std::complex<double> const positive =
+			std::exp(std::complex<double>{0.0, phase_});
+	std::complex<double> const negative = std::conj(positive);
+	auto const matrix =
+			(negative * Eigen::MatrixXcd::Identity(projector_matrix.rows(),
+	                                           projector_matrix.cols()) +
+	     (positive - negative) * projector_matrix)
+					.eval();
+	apply_structural_projector_matrix(qureg, control_qubits_, control_states_,
+	                                  target_qubits_, matrix);
+}
+
+auto ProjectorPhaseOperation::to_string_impl() const -> std::string {
+	return fmt::format("ProjectorPhase({:.6g}) {}", phase_,
+	                   format_target_list(target_qubits_));
+}
+
+void ProjectorReflectionOperation::apply_impl(Qureg& qureg) const {
+	auto const projector_matrix = dense_projector(*projector_);
+	auto const matrix = (2.0 * projector_matrix -
+	                     Eigen::MatrixXcd::Identity(projector_matrix.rows(),
+	                                                projector_matrix.cols()))
+	                        .eval();
+	apply_structural_projector_matrix(qureg, control_qubits_, control_states_,
+	                                  target_qubits_, matrix);
+}
+
+auto ProjectorReflectionOperation::to_string_impl() const -> std::string {
+	return fmt::format("ProjectorReflection {}",
+	                   format_target_list(target_qubits_));
+}
+
 void CNOTOperation::apply_impl(Qureg& qureg) const {
 	apply_single_target_gate(
 			qureg, control_qubits_, target_qubits_.front(),
@@ -314,7 +388,8 @@ void ControlledPauliYOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string ControlledPauliYOperation::to_string_impl() const {
-	return format_controlled_target("CY", control_qubits_, target_qubits_.front());
+	return format_controlled_target("CY", control_qubits_,
+	                                target_qubits_.front());
 }
 
 void ControlledPauliZOperation::apply_impl(Qureg& qureg) const {
@@ -330,7 +405,8 @@ void ControlledPauliZOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string ControlledPauliZOperation::to_string_impl() const {
-	return format_controlled_target("CZ", control_qubits_, target_qubits_.front());
+	return format_controlled_target("CZ", control_qubits_,
+	                                target_qubits_.front());
 }
 
 void ControlledHadamardOperation::apply_impl(Qureg& qureg) const {
@@ -346,7 +422,8 @@ void ControlledHadamardOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string ControlledHadamardOperation::to_string_impl() const {
-	return format_controlled_target("CH", control_qubits_, target_qubits_.front());
+	return format_controlled_target("CH", control_qubits_,
+	                                target_qubits_.front());
 }
 
 void ControlledPhaseOperation::apply_impl(Qureg& qureg) const {
@@ -362,7 +439,8 @@ void ControlledPhaseOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string ControlledPhaseOperation::to_string_impl() const {
-	return format_controlled_target("CS", control_qubits_, target_qubits_.front());
+	return format_controlled_target("CS", control_qubits_,
+	                                target_qubits_.front());
 }
 
 void ControlledTGateOperation::apply_impl(Qureg& qureg) const {
@@ -378,7 +456,8 @@ void ControlledTGateOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string ControlledTGateOperation::to_string_impl() const {
-	return format_controlled_target("CT", control_qubits_, target_qubits_.front());
+	return format_controlled_target("CT", control_qubits_,
+	                                target_qubits_.front());
 }
 
 void RotateXOperation::apply_impl(Qureg& qureg) const {
@@ -425,7 +504,9 @@ void ControlledRotateXOperation::apply_impl(Qureg& qureg) const {
 				applyControlledRotateX(reg, control, target, angle);
 			},
 			[](Qureg reg, std::vector<int> const& controls, int target,
-			   double angle) { applyMultiControlledRotateX(reg, controls, target, angle); });
+	       double angle) {
+				applyMultiControlledRotateX(reg, controls, target, angle);
+			});
 }
 
 std::string ControlledRotateXOperation::to_string_impl() const {
@@ -443,7 +524,9 @@ void ControlledRotateYOperation::apply_impl(Qureg& qureg) const {
 				applyControlledRotateY(reg, control, target, angle);
 			},
 			[](Qureg reg, std::vector<int> const& controls, int target,
-			   double angle) { applyMultiControlledRotateY(reg, controls, target, angle); });
+	       double angle) {
+				applyMultiControlledRotateY(reg, controls, target, angle);
+			});
 }
 
 std::string ControlledRotateYOperation::to_string_impl() const {
@@ -461,7 +544,9 @@ void ControlledRotateZOperation::apply_impl(Qureg& qureg) const {
 				applyControlledRotateZ(reg, control, target, angle);
 			},
 			[](Qureg reg, std::vector<int> const& controls, int target,
-			   double angle) { applyMultiControlledRotateZ(reg, controls, target, angle); });
+	       double angle) {
+				applyMultiControlledRotateZ(reg, controls, target, angle);
+			});
 }
 
 std::string ControlledRotateZOperation::to_string_impl() const {
@@ -469,7 +554,7 @@ std::string ControlledRotateZOperation::to_string_impl() const {
 	                   target_qubits_.front(), fmt::join(control_qubits_, ", "));
 }
 
-void ControlledAxisRotation::apply_impl(Qureg& qureg) const {
+void ControlledAxisRotationOperation::apply_impl(Qureg& qureg) const {
 	if (control_qubits_.empty()) {
 		applyRotateAroundAxis(qureg, target_qubits_.front(), angle_, axis_.x(),
 		                      axis_.y(), axis_.z());
@@ -482,11 +567,11 @@ void ControlledAxisRotation::apply_impl(Qureg& qureg) const {
 		return;
 	}
 	applyMultiControlledRotateAroundAxis(qureg, control_qubits_,
-	                                     target_qubits_.front(), angle_, axis_.x(),
-	                                     axis_.y(), axis_.z());
+	                                     target_qubits_.front(), angle_,
+	                                     axis_.x(), axis_.y(), axis_.z());
 }
 
-std::string ControlledAxisRotation::to_string_impl() const {
+std::string ControlledAxisRotationOperation::to_string_impl() const {
 	return fmt::format(
 			"CRaxis({:.4f}; [{:.4f}, {:.4f}, {:.4f}]) @ q{} controlled by [{}]",
 			angle_, axis_.x(), axis_.y(), axis_.z(), target_qubits_.front(),
@@ -540,7 +625,8 @@ void ControlledSqrtSwapOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string ControlledSqrtSwapOperation::to_string_impl() const {
-	return format_controlled_targets("CSqrtSwap", control_qubits_, target_qubits_);
+	return format_controlled_targets("CSqrtSwap", control_qubits_,
+	                                 target_qubits_);
 }
 
 void MultiQubitPhaseFlipOperation::apply_impl(Qureg& qureg) const {
@@ -597,7 +683,8 @@ void PauliStringOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string PauliStringOperation::to_string_impl() const {
-	return fmt::format("PauliStr({}) {}", paulis_, format_target_list(target_qubits_));
+	return fmt::format("PauliStr({}) {}", paulis_,
+	                   format_target_list(target_qubits_));
 }
 
 void ControlledPauliStringOperation::apply_impl(Qureg& qureg) const {
@@ -667,7 +754,8 @@ std::string DiagonalMatrixOperation::to_string_impl() const {
 }
 
 void ControlledDiagonalMatrixOperation::apply_impl(Qureg& qureg) const {
-	apply_diagonal_with_controls(qureg, control_qubits_, target_qubits_, diagonal_);
+	apply_diagonal_with_controls(qureg, control_qubits_, target_qubits_,
+	                             diagonal_);
 }
 
 std::string ControlledDiagonalMatrixOperation::to_string_impl() const {
@@ -688,12 +776,13 @@ void BasisProjectorOperation::apply_impl(Qureg& qureg) const {
 }
 
 std::string BasisProjectorOperation::to_string_impl() const {
-	return fmt::format("Project {}", format_state_list(target_qubits_, outcomes_));
+	return fmt::format("Project {}",
+	                   format_state_list(target_qubits_, outcomes_));
 }
 
-void StateControlledReflectionOp::apply_impl(Qureg& qureg) const {
+void StateControlledReflectionOperation::apply_impl(Qureg& qureg) const {
 	auto reflection = gates::reflection_matrix<
-			Eigen::MatrixXcd, gates::reflection_convention::Negative>(isometry_);
+			Eigen::MatrixXcd, gates::reflection_convention::Negative>(isometry());
 
 	auto quest_matrix = conversion::eigen_to_compmatr(reflection);
 	applyMultiStateControlledCompMatr(
@@ -705,16 +794,16 @@ void StateControlledReflectionOp::apply_impl(Qureg& qureg) const {
 	destroyCompMatr(quest_matrix);
 }
 
-std::string StateControlledReflectionOp::to_string_impl() const {
+std::string StateControlledReflectionOperation::to_string_impl() const {
 	return fmt::format("Reflection([{} x {}]) controlled by {} -> {}",
-	                   isometry_.rows(), isometry_.cols(),
+	                   isometry().rows(), isometry().cols(),
 	                   format_state_list(control_qubits_, control_states_),
 	                   format_qubit_list(target_qubits_));
 }
 
-void StateControlledUnitaryOp::apply_impl(Qureg& qureg) const {
+void StateControlledUnitaryOperation::apply_impl(Qureg& qureg) const {
 	Eigen::MatrixXcd const matrix_to_apply =
-			conjugate_transpose_ ? unitary_.adjoint() : unitary_;
+			conjugate_transpose_ ? unitary().adjoint() : unitary();
 
 	auto quest_matrix = conversion::eigen_to_compmatr(matrix_to_apply);
 	applyMultiStateControlledCompMatr(
@@ -726,10 +815,10 @@ void StateControlledUnitaryOp::apply_impl(Qureg& qureg) const {
 	destroyCompMatr(quest_matrix);
 }
 
-std::string StateControlledUnitaryOp::to_string_impl() const {
+std::string StateControlledUnitaryOperation::to_string_impl() const {
 	return fmt::format("{}([{} x {}]) controlled by {} -> {}",
-	                   conjugate_transpose_ ? "U†" : "U", unitary_.rows(),
-	                   unitary_.cols(),
+	                   conjugate_transpose_ ? "U†" : "U", unitary().rows(),
+	                   unitary().cols(),
 	                   format_state_list(control_qubits_, control_states_),
 	                   format_qubit_list(target_qubits_));
 }
@@ -765,7 +854,7 @@ auto ControlledPauliXOperation::to_string_impl() const -> std::string {
 	                   fmt::join(control_qubits_, ", "));
 }
 
-void LogicalSubspaceProjectorOp::apply_impl(Qureg& qureg) const {
+void LogicalSubspaceProjectorOperation::apply_impl(Qureg& qureg) const {
 	if (!ancilla_qubits_.empty()) {
 		auto outcomes = ancilla_state_;
 		applyMultiQubitProjector(qureg, const_cast<int*>(ancilla_qubits_.data()),
@@ -781,7 +870,7 @@ void LogicalSubspaceProjectorOp::apply_impl(Qureg& qureg) const {
 	}
 }
 
-auto LogicalSubspaceProjectorOp::to_string_impl() const -> std::string {
+auto LogicalSubspaceProjectorOperation::to_string_impl() const -> std::string {
 	return fmt::format("Projector ancilla {} query [{}] ({}x{})",
 	                   format_state_list(ancilla_qubits_, ancilla_state_),
 	                   fmt::join(query_qubits_, ", "), isometry_.rows(),

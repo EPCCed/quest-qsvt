@@ -1,32 +1,32 @@
 #include "hadamard_driver.hpp"
 
-#include "standard_qsvt.hpp"
-#include "hadamard.hpp"
 #include "cli_driver.hpp"
+#include "hadamard.hpp"
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
 #include "pennylane_inverse_catalog.hpp"
+#include "standard_qsvt.hpp"
 #include "state_vector_io.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <cmath>
 #include <complex>
+#include <cstdlib>
 #include <expected>
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
-#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include <fmt/format.h>
-#include <glaze/glaze.hpp>
-#include <spdlog/spdlog.h>
 #include <quest.h>
+#include <spdlog/spdlog.h>
+#include <glaze/glaze.hpp>
 
 namespace qsvt::hadamard_driver {
 
@@ -58,8 +58,9 @@ auto gqsp_payload_to_controls(utils::reader::json::GQSPPhaseAngles const& input)
 				"gqsp phi and psi arrays must be equal and non-empty");
 	}
 
-	auto controls = driver_common::qsp_solvers::make_gqsp_control_sequence<double>(
-			input.psi, input.phi);
+	auto controls =
+			driver_common::qsp_solvers::make_gqsp_control_sequence<double>(input.psi,
+	                                                                   input.phi);
 	if (!controls) {
 		return std::unexpected(
 				"failed to build generalized control sequence from phi/psi arrays");
@@ -111,9 +112,8 @@ auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
 					static_cast<double>(std::max(matrix.rows(), matrix.cols())) * 64.0,
 			1e-12);
 	Eigen::Index const rank =
-			std::count_if(
-					singular_values.begin(), singular_values.end(),
-					[rank_tol](double sigma) { return sigma > rank_tol; });
+			std::count_if(singular_values.begin(), singular_values.end(),
+	                  [rank_tol](double sigma) { return sigma > rank_tol; });
 	Eigen::Index const full_rank = std::min(matrix.rows(), matrix.cols());
 	if (!std::isfinite(sigma_max) || sigma_max <= rank_tol) {
 		return std::unexpected(
@@ -121,7 +121,8 @@ auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
 	}
 	if (rank != full_rank || !std::isfinite(sigma_min) || sigma_min <= rank_tol) {
 		return std::unexpected(fmt::format(
-				"qsvt-inverse requires a full-rank matrix, but estimated rank is {} < {} (sigma_max = {:.6e}, sigma_min = {:.6e}, tol = {:.6e})",
+				"qsvt-inverse requires a full-rank matrix, but estimated rank is {} < "
+				"{} (sigma_max = {:.6e}, sigma_min = {:.6e}, tol = {:.6e})",
 				rank, full_rank, sigma_max, sigma_min, rank_tol));
 	}
 
@@ -130,12 +131,13 @@ auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
 
 auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 		-> std::expected<ControlPayload, std::string> {
-	auto solver_variant = driver_common::make_gqsp_solver_polynomial(poly_variant);
+	auto solver_variant =
+			driver_common::make_gqsp_solver_polynomial(poly_variant);
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	std::expected<driver_common::qsp_solvers::GQSPControlSequence<double>,
 	              driver_common::qsp_solvers::QSPError>
-			controls_expected = std::unexpected(
-					driver_common::qsp_solvers::QSPError::UnknownError);
+			controls_expected =
+					std::unexpected(driver_common::qsp_solvers::QSPError::UnknownError);
 	controls_expected = std::visit(
 			[&solver](auto const& poly_val) {
 				return solver.find_gqsp_control_gates(poly_val);
@@ -143,9 +145,10 @@ auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 			solver_variant);
 	if (!controls_expected) {
 		auto const err = controls_expected.error();
-		if (err == driver_common::qsp_solvers::QSPError::
-				          InvalidPolynomialNonContractive) {
-			if (auto diag = driver_common::estimate_unit_circle_sup_norm(solver_variant);
+		if (err ==
+		    driver_common::qsp_solvers::QSPError::InvalidPolynomialNonContractive) {
+			if (auto diag =
+			        driver_common::estimate_unit_circle_sup_norm(solver_variant);
 			    diag) {
 				spdlog::error(
 						"Estimated unit-circle sup norm ||B||_inf = {:.12g} "
@@ -156,9 +159,9 @@ auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 					"The NLFT solver requires strict contractivity (||B||_inf < 1). "
 					"Rescale coefficients or provide explicit phases.");
 		}
-		return std::unexpected(fmt::format(
-				"QSP phase solver failed: {}",
-				driver_common::qsp_error_to_string(err)));
+		return std::unexpected(
+				fmt::format("QSP phase solver failed: {}",
+		                driver_common::qsp_error_to_string(err)));
 	}
 	auto const& controls = *controls_expected;
 	if (controls.gates.empty()) {
@@ -195,17 +198,19 @@ auto solve_catalog_inverse_selection(inverse_selection const& selection)
 
 auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)
 		-> std::expected<ControlPayload, std::string> {
-	using qsp_phase = utils::reader::json::QSPPhaseAngles;
+	using qsp_symmetric = qsp_tools::solvers::WxSymmetricPhases<double>;
+	using qsp_laurent = qsp_tools::solvers::WxLaurentPhases<double>;
 	using gqsp_phase = utils::reader::json::GQSPPhaseAngles;
 	using poly = utils::reader::json::Polynomial;
 
 	return std::visit(
-			[](auto const& input)
-					-> std::expected<ControlPayload, std::string> {
+			[](auto const& input) -> std::expected<ControlPayload, std::string> {
 				using T = std::decay_t<decltype(input)>;
-				if constexpr (std::is_same_v<T, qsp_phase>) {
+				if constexpr (std::is_same_v<T, qsp_symmetric> ||
+		                  std::is_same_v<T, qsp_laurent>) {
 					return std::unexpected(
-							"classic QSP angle JSON is not accepted by the hadamard generalized-QSVT path; supply GQSP angles or a polynomial");
+							"classic QSP angle JSON is not accepted by the hadamard "
+							"generalized-QSVT path; supply GQSP angles or a polynomial");
 				}
 				if constexpr (std::is_same_v<T, gqsp_phase>) {
 					if (input.phi.size() != input.psi.size() || input.phi.empty()) {
@@ -226,14 +231,12 @@ auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)
 auto parse_qsp_payload(std::filesystem::path const& path)
 		-> std::expected<ControlPayload, std::string> {
 	return utils::reader::json::read_json_input(path)
-	        .transform(
-	                [&](auto const& payload) {
-		                return parse_qsp_payload(payload);
-	                })
-	        .transform_error([&](auto const& error) {
-		        return fmt::format("failed to parse '{}': {}", path.string(), error);
-	        })
-	        .and_then([](auto&& parsed) { return std::move(parsed); });
+	    .transform(
+					[&](auto const& payload) { return parse_qsp_payload(payload); })
+	    .transform_error([&](auto const& error) {
+				return fmt::format("failed to parse '{}': {}", path.string(), error);
+			})
+	    .and_then([](auto&& parsed) { return std::move(parsed); });
 }
 
 void print_summary(qsvt_tools::hadamard::OverlapResult const& result) {
@@ -390,37 +393,35 @@ auto run(CliConfig const& config) -> int {
 			spdlog::error("--scale-c is required for mode 'qsvt-inverse'");
 			return EXIT_FAILURE;
 		}
-		auto parsed =
-				config.qsp_input_path
-						? parse_qsp_payload(*config.qsp_input_path)
-						: [&]() -> std::expected<ControlPayload, std::string> {
-								auto condition_number =
-										analyze_inverse_condition_number(*inputs.matrix);
-								if (!condition_number) {
-									return std::unexpected(condition_number.error());
-								}
-								auto selection =
-										driver_common::select_inverse_catalog(
-												*condition_number, config.inverse_max_error);
-								if (!selection) {
-									return std::unexpected(selection.error());
-								}
-								driver_common::log_inverse_selection(*selection);
-								return solve_catalog_inverse_selection(*selection);
-						  }();
+		auto parsed = config.qsp_input_path
+		                  ? parse_qsp_payload(*config.qsp_input_path)
+		                  : [&]() -> std::expected<ControlPayload, std::string> {
+			auto condition_number = analyze_inverse_condition_number(*inputs.matrix);
+			if (!condition_number) {
+				return std::unexpected(condition_number.error());
+			}
+			auto selection = driver_common::select_inverse_catalog(
+					*condition_number, config.inverse_max_error);
+			if (!selection) {
+				return std::unexpected(selection.error());
+			}
+			driver_common::log_inverse_selection(*selection);
+			return solve_catalog_inverse_selection(*selection);
+		}();
 		if (!parsed) {
 			spdlog::error("{}", parsed.error());
 			return EXIT_FAILURE;
 		}
 		if (config.qsp_input_path && config.has_inverse_max_error) {
 			spdlog::warn(
-					"Ignoring --inverse-max-error because an explicit --qsp payload was provided");
+					"Ignoring --inverse-max-error because an explicit --qsp payload was "
+					"provided");
 		}
-		inputs.gqsvt_controls = parsed->control_gates;
-		inputs.postselection =
-				config.postselection == PostselectionMode::Auto
-						? qsvt_tools::GQSVTPostselection::Odd
-						: to_library_postselection(config.postselection);
+		inputs.gqsvt_controls =
+				qsvt_tools::GQSVTControls::direct(std::move(parsed->control_gates));
+		inputs.postselection = config.postselection == PostselectionMode::Auto
+		                           ? qsvt_tools::GQSVTPostselection::Odd
+		                           : to_library_postselection(config.postselection);
 	}
 
 	auto result = qsvt_tools::hadamard::run_overlap_test(inputs, options);

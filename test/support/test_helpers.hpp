@@ -9,10 +9,16 @@
 #include <numbers>
 #include <random>
 #include <ranges>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace test::support {
+
+struct ClassicPhaseJson {
+	std::string convention;
+	std::vector<double> angles;
+};
 
 template <typename DerivedA, typename DerivedB>
 auto dense_abs_diffs(Eigen::DenseBase<DerivedA> const& lhs,
@@ -160,8 +166,8 @@ inline auto normalize(Eigen::VectorXcd state) -> Eigen::VectorXcd {
 	return state;
 }
 
-inline auto real_overlap(Eigen::VectorXcd const& lhs, Eigen::VectorXcd const& rhs)
-		-> double {
+inline auto real_overlap(Eigen::VectorXcd const& lhs,
+                         Eigen::VectorXcd const& rhs) -> double {
 	return std::real(lhs.dot(rhs));
 }
 

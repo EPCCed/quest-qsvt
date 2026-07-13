@@ -7,6 +7,7 @@
 #include "encoding/block_encoding.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <complex>
@@ -22,9 +23,33 @@ constexpr double kProbTol = 1e-15;
 constexpr double kNormTol = 1e-9;
 constexpr double kOrthoTol = 1e-10;
 
+template <typename... Operations>
+auto gate_sequence(Operations&&... operations)
+		-> std::optional<qsvt_tools::circuit::Circuit> {
+	std::vector<qsvt_tools::circuit::Circuit> nodes;
+	nodes.reserve(sizeof...(Operations));
+	bool valid = true;
+	auto append = [&](qsvt_tools::gates::QuantumGate operation) {
+		auto node = qsvt_tools::circuit::Circuit::from_gate(std::move(operation));
+		if (!node) {
+			valid = false;
+			return;
+		}
+		nodes.push_back(std::move(*node));
+	};
+	(append(qsvt_tools::gates::QuantumGate{std::forward<Operations>(operations)}),
+	 ...);
+	if (!valid) {
+		return std::nullopt;
+	}
+	auto sequence = qsvt_tools::circuit::Circuit::from_sequence(nodes);
+	return sequence ? std::optional{std::move(*sequence)} : std::nullopt;
+}
+
 struct ScopedQureg {
 	explicit ScopedQureg(int num_qubits) : qureg(createQureg(num_qubits)) {}
-	explicit ScopedQureg(Qureg const& source) : qureg(createQureg(source.numQubits)) {
+	explicit ScopedQureg(Qureg const& source)
+			: qureg(createQureg(source.numQubits)) {
 		auto const amps = getQuregAmps(source, 0, source.numAmps);
 		setQuregAmps(qureg, 0, amps);
 	}
@@ -67,28 +92,30 @@ auto append_contiguous_qubits(std::vector<int>& qubits, int first, int count)
 template <typename T, typename Error>
 auto optional_cref_or(std::optional<T> const& opt, Error error)
 		-> std::expected<std::reference_wrapper<T const>, Error> {
-	return opt.transform(
-			         [](T const& value)
-					         -> std::expected<std::reference_wrapper<T const>, Error> {
-				         return std::cref(value);
-			         })
-	        .value_or(std::unexpected(error));
+	return opt
+	    .transform([](T const& value)
+	                   -> std::expected<std::reference_wrapper<T const>, Error> {
+				return std::cref(value);
+			})
+	    .value_or(std::unexpected(error));
 }
 
-template <typename Range>
-auto has_values(std::optional<Range> const& values) -> bool {
-	return values.transform([](auto const& range) { return !range.empty(); })
-	        .value_or(false);
+auto has_controls(std::optional<qsvt_tools::GQSVTControls> const& values)
+		-> bool {
+	return values
+	    .transform([](auto const& controls) { return !controls.gates.empty(); })
+	    .value_or(false);
 }
 
 auto normalized_overlap(double overlap_estimate, OverlapOptions const& options)
 		-> std::optional<double> {
-	return options.solution_norm.and_then([&](double norm) -> std::optional<double> {
-		if (norm <= 0.0) {
-			return std::nullopt;
-		}
-		return overlap_estimate / norm;
-	});
+	return options.solution_norm.and_then(
+			[&](double norm) -> std::optional<double> {
+				if (norm <= 0.0) {
+					return std::nullopt;
+				}
+				return overlap_estimate / norm;
+			});
 }
 
 auto validate_normalized(Eigen::VectorXcd const& state)
@@ -103,7 +130,8 @@ auto validate_normalized(Eigen::VectorXcd const& state)
 	return {};
 }
 
-auto fit_state_to_dimension(Eigen::VectorXcd const& state, Eigen::Index target_dim)
+auto fit_state_to_dimension(Eigen::VectorXcd const& state,
+                            Eigen::Index target_dim)
 		-> std::expected<Eigen::VectorXcd, HadamardError> {
 	if (target_dim <= 0) {
 		return std::unexpected(HadamardError::InvalidStateDimension);
@@ -185,7 +213,8 @@ auto postselect_basis_state(Qureg& qureg,
 	return calcTotalProb(qureg);
 }
 
-auto postselect_all_zero(Qureg& qureg, std::vector<int> const& qubits) -> double {
+auto postselect_all_zero(Qureg& qureg, std::vector<int> const& qubits)
+		-> double {
 	return postselect_basis_state(qureg, qubits,
 	                              std::vector<int>(qubits.size(), 0));
 }
@@ -196,8 +225,7 @@ auto probability_of_outcome(Qureg const& source,
 	ScopedQureg probe(source);
 	if (!qubits.empty()) {
 		applyMultiQubitProjector(probe.qureg, const_cast<int*>(qubits.data()),
-		                         outcomes.data(),
-		                         static_cast<int>(qubits.size()));
+		                         outcomes.data(), static_cast<int>(qubits.size()));
 	}
 	return calcTotalProb(probe.qureg);
 }
@@ -215,11 +243,54 @@ auto max_gate_qubit(auto const& op) -> int {
 	return result;
 }
 
-auto required_qubits(qsvt_tools::circuit::Circuit circuit) -> int {
+auto required_qubits(qsvt_tools::circuit::Circuit const& circuit) -> int {
+	struct Frame {
+		qsvt_tools::circuit::CircuitNodeHandle node;
+		int shift = 0;
+	};
+
 	int max_index = -1;
-	for (auto const& gate : circuit.operations()) {
-		max_index = std::max(
-				max_index, std::visit([](auto const& op) { return max_gate_qubit(op); }, gate));
+	std::vector<Frame> stack{{.node = circuit.root_handle(), .shift = 0}};
+	while (!stack.empty()) {
+		auto frame = std::move(stack.back());
+		stack.pop_back();
+		std::visit(
+				[&](auto const& node) {
+					using node_type = std::remove_cvref_t<decltype(node)>;
+					if constexpr (std::same_as<node_type,
+			                               qsvt_tools::circuit::GateNode>) {
+						max_index = std::max(
+								max_index,
+								std::visit([](auto const& op) { return max_gate_qubit(op); },
+				                   node.gate) +
+										frame.shift);
+					} else if constexpr (std::same_as<
+																	 node_type,
+																	 qsvt_tools::circuit::SequenceNode>) {
+						std::ranges::transform(node.children, std::back_inserter(stack),
+				                           [&](auto const& child) {
+																		 return Frame{.node = child,
+					                                        .shift = frame.shift};
+																	 });
+					} else if constexpr (std::same_as<node_type,
+			                                      qsvt_tools::circuit::ShiftedNode>) {
+						stack.push_back(
+								{.node = node.child, .shift = frame.shift + node.offset});
+					} else if constexpr (std::same_as<
+																	 node_type,
+																	 qsvt_tools::circuit::ControlledNode>) {
+						if (!node.control_qubits.empty()) {
+							max_index = std::max(
+									max_index,
+									*std::ranges::max_element(node.control_qubits) + frame.shift);
+						}
+						stack.push_back({.node = node.child, .shift = frame.shift});
+					} else if constexpr (std::same_as<node_type,
+			                                      qsvt_tools::circuit::AdjointNode>) {
+						stack.push_back({.node = node.child, .shift = frame.shift});
+					}
+				},
+				frame.node->value);
 	}
 	return std::max(1, max_index + 1);
 }
@@ -261,16 +332,20 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 	auto const data_targets = contiguous_qubits(1, data_qubits);
 	std::vector<int> const control_qubit = {0};
 
-	qsvt_tools::circuit::Circuit circuit;
-	circuit.add_hadamard(0);
-	circuit.add_state_controlled_unitary(control_qubit, {1}, data_targets,
-	                                     *loader_psi);
-	circuit.add_state_controlled_unitary(control_qubit, {0}, data_targets,
-	                                     *loader_phi);
-	circuit.add_hadamard(0);
-	circuit.apply(qureg.qureg);
+	auto circuit =
+			gate_sequence(qsvt_tools::gates::HadamardOperation(0),
+	                  qsvt_tools::gates::StateControlledUnitaryOperation(
+												control_qubit, {1}, data_targets, *loader_psi),
+	                  qsvt_tools::gates::StateControlledUnitaryOperation(
+												control_qubit, {0}, data_targets, *loader_phi),
+	                  qsvt_tools::gates::HadamardOperation(0));
+	if (!circuit) {
+		return std::unexpected(HadamardError::CircuitConstructionFailed);
+	}
+	circuit->apply(qureg.qureg);
 
-	double const p_zero = std::clamp(probability_of_outcome(qureg.qureg, {0}, {0}), 0.0, 1.0);
+	double const p_zero =
+			std::clamp(probability_of_outcome(qureg.qureg, {0}, {0}), 0.0, 1.0);
 	OverlapResult result{};
 	result.p_zero = p_zero;
 	result.e_success = 1.0;
@@ -283,7 +358,8 @@ auto standard_pipeline(Eigen::VectorXcd const& psi,
 
 auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 		-> std::expected<OverlapResult, HadamardError> {
-	auto matrix_ref = optional_cref_or(inputs.matrix, HadamardError::MatrixRequired);
+	auto matrix_ref =
+			optional_cref_or(inputs.matrix, HadamardError::MatrixRequired);
 	if (!matrix_ref) {
 		return std::unexpected(matrix_ref.error());
 	}
@@ -292,7 +368,8 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
 
-	auto block_encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
+	auto block_encoding =
+			qsvt_tools::block_encoding::create_block_encoding(matrix);
 	if (!block_encoding) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
@@ -326,7 +403,8 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 	}
 
 	int const data_qubits = qubits_from_dimension(data_dim).value_or(-1);
-	int const query_qubits = qubits_from_dimension(encoding.U.rows()).value_or(-1);
+	int const query_qubits =
+			qubits_from_dimension(encoding.U.rows()).value_or(-1);
 	if (data_qubits < 0 || query_qubits < 0) {
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
@@ -347,14 +425,21 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 	ScopedQureg qureg(total_qubits);
 	initZeroState(qureg.qureg);
 
-	qsvt_tools::circuit::Circuit circuit;
-	circuit.add_hadamard(0);
-	circuit.add_state_controlled_unitary({0}, {1}, data_targets, *loader_psi);
-	// Target order is [data..., ancilla...] so the ancilla qubits are the most
-	// significant tensor factors, matching the top-left block interpretation.
-	circuit.add_state_controlled_unitary({0}, {1}, unitary_targets, encoding.U);
-	circuit.add_state_controlled_unitary({0}, {0}, data_targets, *loader_phi);
-	circuit.apply(qureg.qureg);
+	auto circuit =
+			gate_sequence(qsvt_tools::gates::HadamardOperation(0),
+	                  qsvt_tools::gates::StateControlledUnitaryOperation(
+												{0}, {1}, data_targets, *loader_psi),
+	                  // Target order is [data..., ancilla...] so the ancilla
+	                  // qubits are the most significant tensor factors, matching
+	                  // the top-left block interpretation.
+	                  qsvt_tools::gates::StateControlledUnitaryOperation(
+												{0}, {1}, unitary_targets, encoding.U),
+	                  qsvt_tools::gates::StateControlledUnitaryOperation(
+												{0}, {0}, data_targets, *loader_phi));
+	if (!circuit) {
+		return std::unexpected(HadamardError::CircuitConstructionFailed);
+	}
+	circuit->apply(qureg.qureg);
 
 	double const e_success = postselect_all_zero(qureg.qureg, ancilla_targets);
 	if (e_success <= kProbTol) {
@@ -369,9 +454,8 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 	result.p_zero = p_zero;
 	result.e_success = e_success;
 	result.signal_2p_minus_1 = 2.0 * p_zero - 1.0;
-	result.overlap_estimate =
-			result.signal_2p_minus_1 * static_cast<double>(encoding.alpha) *
-			e_success;
+	result.overlap_estimate = result.signal_2p_minus_1 *
+	                          static_cast<double>(encoding.alpha) * e_success;
 	result.normalized_overlap =
 			normalized_overlap(result.overlap_estimate, options);
 	return result;
@@ -380,12 +464,13 @@ auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
 auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
                            OverlapOptions const& options)
 		-> std::expected<OverlapResult, HadamardError> {
-	auto matrix_ref = optional_cref_or(inputs.matrix, HadamardError::MatrixRequired);
+	auto matrix_ref =
+			optional_cref_or(inputs.matrix, HadamardError::MatrixRequired);
 	if (!matrix_ref) {
 		return std::unexpected(matrix_ref.error());
 	}
 	auto const& matrix = matrix_ref->get();
-	if (!has_values(inputs.gqsvt_controls)) {
+	if (!has_controls(inputs.gqsvt_controls)) {
 		return std::unexpected(HadamardError::ControlsRequired);
 	}
 	if (std::abs(options.explicit_scale_c) <= kProbTol) {
@@ -395,7 +480,8 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 		return std::unexpected(HadamardError::InvalidMatrixDimensions);
 	}
 
-	auto block_encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
+	auto block_encoding =
+			qsvt_tools::block_encoding::create_block_encoding(matrix);
 	if (!block_encoding) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
@@ -431,22 +517,23 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 		return std::unexpected(loader_phi.error());
 	}
 
-	auto qsvt_circuit = inputs.gqsvt_controls
-	                            .and_then([&](auto const& controls)
-	                                              -> std::optional<qsvt_tools::circuit::Circuit> {
-		                            if (controls.empty()) {
-			                            return std::nullopt;
-		                            }
-		                            return qsvt_tools::create_gqsvt_circuit(
-			                                    *projected_encoding, controls,
-			                                    inputs.postselection);
-	                            });
+	auto qsvt_circuit = [&]() -> qsvt_tools::circuit::CircuitBuildResult {
+		if (!inputs.gqsvt_controls || inputs.gqsvt_controls->gates.empty()) {
+			return std::unexpected(
+					qsvt_tools::circuit::CircuitBuildError::EmptyControlSequence);
+		}
+		return qsvt_tools::create_gqsvt_circuit(
+				*projected_encoding, *inputs.gqsvt_controls, inputs.postselection);
+	}();
 	if (!qsvt_circuit) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
 
-	auto controlled_qsvt = qsvt_circuit->make_controlled();
-	int const total_qubits = required_qubits(controlled_qsvt);
+	auto controlled_qsvt = qsvt_circuit->shifted(1).controlled({0}, {1});
+	if (!controlled_qsvt) {
+		return std::unexpected(HadamardError::CircuitConstructionFailed);
+	}
+	int const total_qubits = required_qubits(*controlled_qsvt);
 	int const data_qubits = qubits_from_dimension(data_dim).value_or(-1);
 	if (data_qubits < 0) {
 		return std::unexpected(HadamardError::InvalidStateDimension);
@@ -461,23 +548,30 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	ScopedQureg qureg(total_qubits);
 	initZeroState(qureg.qureg);
 
-	qsvt_tools::circuit::Circuit circuit;
-	circuit.add_hadamard(0);
-	circuit.add_state_controlled_unitary({0}, {1}, data_targets, *loader_psi);
-	circuit.operations().insert(circuit.operations().end(),
-	                            controlled_qsvt.operations().begin(),
-	                            controlled_qsvt.operations().end());
-	circuit.add_state_controlled_unitary({0}, {0}, data_targets, *loader_phi);
-	circuit.apply(qureg.qureg);
+	auto prefix =
+			gate_sequence(qsvt_tools::gates::HadamardOperation(0),
+	                  qsvt_tools::gates::StateControlledUnitaryOperation(
+												{0}, {1}, data_targets, *loader_psi));
+	auto suffix =
+			gate_sequence(qsvt_tools::gates::StateControlledUnitaryOperation(
+					{0}, {0}, data_targets, *loader_phi));
+	if (!prefix || !suffix) {
+		return std::unexpected(HadamardError::CircuitConstructionFailed);
+	}
+	auto circuit = qsvt_tools::circuit::Circuit::from_sequence(
+			std::array{*prefix, *controlled_qsvt, *suffix});
+	if (!circuit) {
+		return std::unexpected(HadamardError::CircuitConstructionFailed);
+	}
+	circuit->apply(qureg.qureg);
 
-	auto const gqsvt_layout = controlled_qsvt.gqsvt_layout();
+	auto const gqsvt_layout = controlled_qsvt->gqsvt_layout();
 	if (!gqsvt_layout || !gqsvt_layout->output.has_value()) {
 		return std::unexpected(HadamardError::CircuitConstructionFailed);
 	}
 	auto const& output_layout = gqsvt_layout->output.value();
-	double const e_success =
-			postselect_basis_state(qureg.qureg, output_layout.ancilla_qubits,
-			                       output_layout.ancilla_state);
+	double const e_success = postselect_basis_state(
+			qureg.qureg, output_layout.ancilla_qubits, output_layout.ancilla_state);
 	if (e_success <= kProbTol) {
 		return std::unexpected(HadamardError::AncillaPostselectionFailed);
 	}
@@ -488,8 +582,9 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	if (options.compute_modulus_pass) {
 		double const p_one_before_final_h =
 				probability_of_outcome(qureg.qureg, {0}, {1});
-		result.w_norm = std::abs(options.explicit_scale_c) *
-		                std::sqrt(std::max(0.0, 2.0 * e_success * p_one_before_final_h));
+		result.w_norm =
+				std::abs(options.explicit_scale_c) *
+				std::sqrt(std::max(0.0, 2.0 * e_success * p_one_before_final_h));
 	}
 
 	applyHadamard(qureg.qureg, 0);
@@ -533,7 +628,8 @@ auto to_string(HadamardError error) -> std::string_view {
 	return "hadamard error";
 }
 
-auto run_overlap_test(OverlapInputs const& inputs, OverlapOptions const& options)
+auto run_overlap_test(OverlapInputs const& inputs,
+                      OverlapOptions const& options)
 		-> std::expected<OverlapResult, HadamardError> {
 	if (inputs.psi.size() <= 0 || inputs.phi.size() <= 0 ||
 	    inputs.psi.size() != inputs.phi.size()) {
@@ -564,8 +660,8 @@ struct ScopedCompatibilityQureg {
 	auto operator=(ScopedCompatibilityQureg const&)
 			-> ScopedCompatibilityQureg& = delete;
 	ScopedCompatibilityQureg(ScopedCompatibilityQureg&&) = delete;
-	auto operator=(ScopedCompatibilityQureg&&) -> ScopedCompatibilityQureg& =
-			delete;
+	auto operator=(ScopedCompatibilityQureg&&)
+			-> ScopedCompatibilityQureg& = delete;
 
 	Qureg qureg;
 };

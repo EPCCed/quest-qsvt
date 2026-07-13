@@ -34,12 +34,30 @@ and records Zotero as unavailable until the Desktop local API is enabled.
 | Route | Mathematical contract | Implementation | Coverage | Status |
 | --- | --- | --- | --- | --- |
 | Canonical block encoding | Build a unitary whose projected top block is `A / alpha`, with `alpha >= ||A||`. Zero matrices use `alpha = 1`, which is valid. | `src/qsvt_tools/include/encoding/block_encoding.hpp`, `src/qsvt_tools/src/projected_unitary_encoding.cpp` | `test/qsvt_tools/unit_tests_encoding.cpp`, split `test/qsvt_tools/qsvt_*_tests.cpp` | Correct for dense padded matrices; sparse/input IO is outside this audit. |
-| Standard QSVT | Apply the alternating left/right projector phase sequence on a projected-unitary encoding. The public real-part wrapper uses the local Wx phase convention expected by the NLFT solver. | `Circuit::build_qsvt_circuit` in `src/qsvt_tools/src/circuit/standard_builders.cpp`, wrappers in `src/qsvt_tools/src/standard_qsvt.cpp` | Scalar monomial, degree-zero, QSPPACK compatibility, and postselection-rejection tests in `unit_tests_qsvt` and `unit_tests_compat` | Correct for the implemented phase convention. Public standard-QSVT postselection remains intentionally unsupported. |
+| Standard QSVT | Apply the alternating left/right projected-unitary sequence and Tang--Tian odd/even extraction rules. The public boundary accepts only tagged py-qsp `Wx` strong types and lowers both response semantics to one canonical `imag(U00)` representation. | `Circuit::build_qsvt_circuit` in `src/qsvt_tools/src/circuit/standard_builders.cpp`, convention policies in `src/qsp_tools/conventions`, wrappers in `src/qsvt_tools/src/standard_qsvt.cpp` | Committed py-qsp 0.2.0 symmetric/Laurent fixtures, scalar monomials, degree zero, phase order, JSON rejection, and actual QuEST output | Correct for the documented py-qsp conventions. Public standard-QSVT postselection remains intentionally unsupported. |
 | Direct generalized QSVT | For projected-Hermitian encodings, controls encode the requested polynomial `p` directly and run on the qubitized projected unitary. | `GQSVTControls::direct`, `build_direct_generalized_circuit`, `resolve_strategy` | `Typed GQSVT controls preserve scalar route action`, route metadata tests | Hardened: typed direct controls are rejected if routed to multiplication. |
 | Hermitianized GQSVT | For non-Hermitian projected-unitary encodings, use the Hermitian dilation `[[0,U],[U^*,0]]`; odd/even postselection selects the left/right logical block. | `hermitianized_circuit`, `make_hermitianized_layout` | Generalized routing, layout, solve, and scalar action tests | Correct for the current circuit Hermitianization layout. |
-| Multiplication GQSVT | Apply generalized QSP to `A^* A` first. Controls must encode the reduced polynomial `q`: `q(x)=p_even(sqrt(x))` for even outputs or `q(x)=p_odd(sqrt(x))/sqrt(x)` for odd outputs. Odd extraction appends the final `A` factor. | `GQSVTControls::reduced_odd/even`, `encoding::multiply_adjoint_self`, `multiplication_circuit`, driver `compress_polynomial_by_parity` | Typed control validation, scalar route action, multiplication composition, driver route tests | Hardened: typed multiplication controls require odd/even postselection and matching parity. Raw-vector overloads remain legacy unchecked. |
+| Multiplication GQSVT | Apply generalized QSP to `A^* A` first. Controls must encode the reduced polynomial `q`: `q(x)=p_even(sqrt(x))` for even outputs or `q(x)=p_odd(sqrt(x))/sqrt(x)` for odd outputs. Odd extraction appends the final `A` factor. | `GQSVTControls::reduced_odd/even`, `encoding::multiply_adjoint_self`, `multiplication_circuit`, driver `compress_polynomial_by_parity` | Typed control validation, scalar route action, multiplication composition, driver route tests | Hardened: multiplication controls require odd/even postselection and matching parity; raw control-vector overloads have been removed. |
 | Driver polynomial routing | Explicit phi/psi controls are treated as direct `p` controls. Polynomial and inverse payloads may use multiplication only after monomial support is non-negative, parity is definite, and `p` is reduced to `q`. | `classify_polynomial_route`, `compress_polynomial_by_parity`, `make_multiplication_controls`, `polynomial_gqsvt_spec`, `inverse_gqsvt_spec` | `unit_tests_qsvt_driver`, generalized/inverse tests in `unit_tests_qsvt` | Correct for supported polynomial bases. Unsupported basis/support falls back to hermitianized routing when strategy is `Auto`. |
-| QSP/NLFT boundary | NLFT/GQSP synthesis requires strict contractivity of the analytic target on the unit circle. Analytic Laurent GQSP targets reject negative support at the solver boundary. | `src/qsp_tools/solvers`, `src/qsp_tools/utils`, driver diagnostics in `src/driver/qsvt_driver/` | `unit_tests_qsp_solvers`, `unit_tests_nlft`, oracle fixtures | Correct by policy; boundary `||P||_inf >= 1` remains rejected because completion is ill-conditioned. |
+| QSP/NLFT boundary | NLFT/GQSP synthesis requires strict contractivity of the analytic target on the unit circle and preserves Ni et al. provenance. Analytic Laurent GQSP targets reject negative support at the solver boundary. | `src/qsp_tools/solvers`, `src/qsp_tools/utils`, driver diagnostics in `src/driver/qsvt_driver/` | `unit_tests_qsp_solvers`, `unit_tests_nlft`, oracle fixtures | Correct by policy; boundary `||P||_inf >= 1` remains rejected because completion is ill-conditioned. |
+
+## QSP Convention Boundary
+
+Classic QSP phases are represented by strong types:
+
+- `WxSymmetricPhases` preserves py-qsp phase order and denotes the
+  symmetric `Wx` convention with `imag(U00)` response.
+- `WxLaurentPhases` preserves py-qsp phase order and denotes the Laurent
+  `Wx` convention with X-basis expectation response.
+- `CanonicalWxImagU00Phases` is an internal lowering type and is never parsed
+  directly from JSON.
+
+Both public phase types require non-empty finite lists. Symmetric input is
+checked modulo `2 pi`. Laurent lowering adds `pi/2` to the first phase, then
+both routes use the same tested `Wx`-to-projector-phase conversion. Classic JSON
+must carry `"convention":"pyqsp-wx-symmetric"` or
+`"convention":"pyqsp-wx-laurent"`; untagged arrays and the former classic
+`lambda` shift are rejected. Generalized `phi`/`psi` remains paper-native.
 
 ## Typed Control Contract
 
@@ -54,10 +72,53 @@ New code should use `qsvt_tools::GQSVTControls`:
   controls are sent to `Multiplication`, if reduced controls are used outside
   `Multiplication`, or if reduced controls do not match odd/even postselection.
 
-The raw `std::vector<Eigen::Matrix2cd>` overloads are retained for source
-compatibility. They are intentionally documented as unchecked legacy entry
-points because the type cannot say whether a sequence encodes `p` or reduced
-`q`.
+Raw phase vectors and raw `std::vector<Eigen::Matrix2cd>` control overloads are
+not public APIs. This prevents a caller from bypassing the phase response or
+route contract accidentally.
+
+## Immutable Circuit IR and Storage
+
+`Circuit` is a shared handle to a `const` node. The public IR comprises
+`EmptyNode`, `GateNode`, `SequenceNode`, `AdjointNode`, `ControlledNode`, and
+`ShiftedNode`; read-only root access and visitors support custom
+transformations. Sequence, adjoint, control, and shift are lazy graph nodes.
+
+Dense matrices live in identity-based `shared_ptr<const MatrixPayload>`
+handles. Builders reuse handles explicitly rather than content-hashing equal
+values. Projectors are coordinate, shared-isometry, or dense fallback
+descriptors. Coordinate projector phases and reflections use QuEST phase
+primitives without dense materialization.
+
+Execution traverses the graph iteratively while accumulating adjoint, control,
+and shift state. Each application owns an RAII native cache keyed by payload
+identity and orientation and one reusable structured scratch allocation.
+Instrumentation proves that graph transforms add no dense payload, host matrix
+bytes are independent of QSVT degree, native compilation is once per
+payload/orientation, and scratch high-water storage is bounded by the largest
+active structured matrix.
+
+## Guarantees and Empirical Evidence
+
+`BlockEncodingGuarantee`, `ValidationEvidence`, `TransformErrorReport`, and
+`ErrorEstimationOptions` keep normalization, block error, optional full-oracle
+error, evidence, and provenance separate from observed unitarity/isometry
+defects. Error budgets distinguish polynomial approximation, phase synthesis,
+encoding, execution, and empirical observations.
+
+- Product encodings use
+  `epsilon_AB <= alpha_A epsilon_B + alpha_B epsilon_A`.
+- Hermitianization preserves the block error.
+- Recorded full-oracle error is propagated by query-count telescoping.
+- The standard-SVT square-root robustness term is emitted only when the
+  theorem hypotheses are recorded in the evidence.
+- Unsupported generalized propagation remains `uncertified` with assumptions
+  and provenance intact.
+
+Empirical diagnostics require either an explicit dense reference or an
+SVD-polynomial reference. They extract the unnormalised effective block up to
+dimension 64 and otherwise use reproducibly seeded complex probes and power
+iterations through the transform and reference adjoints. Randomized evidence
+is always labelled observed, never a certified upper bound.
 
 ## Postselection Layouts
 
@@ -79,22 +140,13 @@ points because the type cannot say whether a sequence encodes `p` or reduced
   can prove it only when it owns the polynomial-to-controls pipeline.
 - Boundary targets with `||P||_inf == 1` remain intentionally unsupported in
   the NLFT/Weiss path.
-- `hermiticity_tolerance` on native standard-QSVT matrix builders is kept for
-  API parity; the native standard sequence itself is not Hermitian-only.
+- Floating-point certificates remain conditional mathematical bounds, not
+  interval-arithmetic proofs of the executed numerical circuit.
 
 ## Current Verification
 
-- `cmake --build out/build/clion-clang-debug --target unit_tests_qsvt --parallel 4`
-- `./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt`
-- `cmake --build out/build/clion-clang-debug --target unit_tests_encoding unit_tests_qsvt unit_tests_qsp_solvers unit_tests_nlft unit_tests_compat unit_tests_qsvt_driver --parallel 4`
-- `cmake --build out/build/clion-clang-debug --parallel 4`
+- `cmake --build out/build/clion-clang-debug --target unit_tests_encoding unit_tests_qsvt unit_tests_gates unit_tests_qsp_solvers unit_tests_nlft unit_tests_compat unit_tests_qsvt_driver unit_tests_hadamard_driver --parallel 4`
 - `ctest --preset=test-clion-clang-debug --output-on-failure`
+- `cmake --build out/build/clion-clang-debug --target qsp_oracle_validate`
 - `cmake --build out/build/clion-clang-debug --target quest-qsvt-docs`
 - `git diff --check`
-
-The local preset was reconfigured with `CMAKE_DISABLE_FIND_PACKAGE_MPI=TRUE`
-because Homebrew MPI is absent on this machine and the old build cache pointed
-to a removed `mpich` include path. The scanner cache was also refreshed to the
-current Homebrew LLVM `clang-scan-deps`. The docs target builds successfully;
-the remaining Doxygen warnings are existing warnings in unrelated formatter,
-function-traits, critical-point, Chebyshev, and Hadamard-overlap documentation.

@@ -5,10 +5,10 @@
 #include <quest.h>
 #include <array>
 #include <cstdint>
-#include <string>
-#include <vector>
 #include <Eigen/Eigen>
+#include <string>
 #include <variant>
+#include <vector>
 
 namespace qsvt_tools::gates {
 
@@ -126,6 +126,8 @@ enum class GateType {
 	ControlledPhaseGadget,
 	ControlledDiagonalMatrix,
 	LogicalSubspaceProjector,
+	ProjectorPhase,
+	ProjectorReflection,
 	MultiStateControlledReflection,
 	MultiStateControlledUnitary,
 	Unknown

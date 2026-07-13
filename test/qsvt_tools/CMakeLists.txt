@@ -72,6 +72,7 @@ add_executable(unit_tests_qsvt)
 target_sources(
 	unit_tests_qsvt
 	PRIVATE qsvt_gqsvt_tests.cpp
+					error_analysis_tests.cpp
 					qsvt_inverse_tests.cpp
 					qsvt_route_tests.cpp
 					qsvt_standard_tests.cpp
@@ -179,7 +180,7 @@ catch_discover_tests(
 )
 
 add_executable(unit_tests_gates)
-target_sources(unit_tests_gates PRIVATE unit_tests_gates.cpp)
+target_sources(unit_tests_gates PRIVATE unit_tests_gates.cpp circuit_ir_tests.cpp)
 target_link_libraries(
 	unit_tests_gates
 	PRIVATE quest_qsvt::quest_qsvt_warnings

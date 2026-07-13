@@ -8,7 +8,8 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 
 	SECTION("Hermitian matrix") {
 		auto matrix = random_hermitian_matrix(matrix_size);
-		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				matrix, qsvt_tools::GQSVTControls::direct(controls));
 		REQUIRE(circuit_opt);
 		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
 		auto const& layout = require_gqsvt_layout(*circuit_opt);
@@ -19,7 +20,8 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 	SECTION("Non-Hermitian matrix") {
 		auto matrix = qsvt_tools::block_encoding::pad_matrix_to_power_of_2(
 				random_matrix<std::complex<double>>(matrix_size, matrix_size));
-		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				matrix, qsvt_tools::GQSVTControls::direct(controls));
 		REQUIRE(circuit_opt);
 		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
 		auto const& layout = require_gqsvt_layout(*circuit_opt);
@@ -27,14 +29,18 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 		CHECK(layout.total_qubits() == query_qubits(matrix) + 2);
 	}
 
-	SECTION("Rectangular matrix is lifted into a power-of-two ambient block encoding") {
+	SECTION(
+			"Rectangular matrix is lifted into a power-of-two ambient block "
+			"encoding") {
 		Eigen::MatrixXcd const matrix =
 				random_matrix<std::complex<double>>(matrix_size + 2, matrix_size * 4);
-		auto const encoding = qsvt_tools::block_encoding::create_block_encoding(matrix);
+		auto const encoding =
+				qsvt_tools::block_encoding::create_block_encoding(matrix);
 		REQUIRE(encoding);
 		REQUIRE(utils::matrix::is_power_of_2(encoding->U.rows()));
 
-		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(matrix, controls);
+		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+				matrix, qsvt_tools::GQSVTControls::direct(controls));
 		REQUIRE(circuit_opt);
 		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
 		auto const& layout = require_gqsvt_layout(*circuit_opt);
@@ -50,7 +56,8 @@ TEST_CASE("Generalized routing records layout metadata",
 	SECTION("Hermitian square inputs use the explicit direct Hermitian route") {
 		auto const matrix = random_hermitian_matrix(4);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, controls, qsvt_tools::GQSVTPostselection::None,
+				matrix, qsvt_tools::GQSVTControls::direct(controls),
+				qsvt_tools::GQSVTPostselection::None,
 				qsvt_tools::GQSVTStrategy::DirectHermitian);
 		REQUIRE(circuit_opt.has_value());
 		REQUIRE(circuit_opt->gqsvt_layout().has_value());
@@ -61,9 +68,8 @@ TEST_CASE("Generalized routing records layout metadata",
 		CHECK(layout.input.query_qubits == std::vector<int>{1, 2, 3});
 	}
 
-	SECTION("Non-Hermitian explicit controls remain on the Hermitianised route") {
-		Eigen::MatrixXcd const matrix =
-				random_matrix<std::complex<double>>(4, 4);
+	SECTION("Non-Hermitian explicit controls remain on the Hermitianized route") {
+		Eigen::MatrixXcd const matrix = random_matrix<std::complex<double>>(4, 4);
 		std::vector<Eigen::Matrix2cd> control_gates{
 				qsvt_tools::gates::qubit_r_gate_matrix(0.2, 0.4, 0.1),
 				qsvt_tools::gates::qubit_r_gate_matrix(0.5, 0.1, 0.0),
@@ -71,8 +77,8 @@ TEST_CASE("Generalized routing records layout metadata",
 		};
 
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, control_gates, qsvt_tools::GQSVTPostselection::Odd,
-				qsvt_tools::GQSVTStrategy::Auto);
+				matrix, qsvt_tools::GQSVTControls::direct(control_gates),
+				qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 		REQUIRE(circuit_opt.has_value());
 		REQUIRE(circuit_opt->gqsvt_layout().has_value());
 		auto const& layout = circuit_opt->gqsvt_layout().value();
@@ -85,12 +91,15 @@ TEST_CASE("Generalized routing records layout metadata",
 	SECTION("Controlled generalized circuits shift layout metadata") {
 		auto const matrix = random_hermitian_matrix(4);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, controls, qsvt_tools::GQSVTPostselection::Even,
+				matrix, qsvt_tools::GQSVTControls::direct(controls),
+				qsvt_tools::GQSVTPostselection::Even,
 				qsvt_tools::GQSVTStrategy::DirectHermitian);
 		REQUIRE(circuit_opt.has_value());
 		REQUIRE(circuit_opt->gqsvt_layout().has_value());
 
-		auto controlled = circuit_opt->make_controlled();
+		auto controlled_result = circuit_opt->shifted(1).controlled({0}, {1});
+		REQUIRE(controlled_result.has_value());
+		auto const& controlled = controlled_result.value();
 		REQUIRE(controlled.gqsvt_layout().has_value());
 
 		auto const& original_layout = circuit_opt->gqsvt_layout().value();
@@ -112,7 +121,8 @@ TEST_CASE("GQSVT postselection fails on empty support",
 	auto controls = generate_test_controls(3);
 
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
+			matrix, qsvt_tools::GQSVTControls::direct(controls),
+			qsvt_tools::GQSVTPostselection::Odd,
 			qsvt_tools::GQSVTStrategy::Hermitianized);
 	REQUIRE(circuit_opt.has_value());
 	Qureg qureg = createQureg(require_gqsvt_layout(*circuit_opt).total_qubits());
@@ -129,14 +139,15 @@ TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
           "[integration][qsvt][inverse][basis]") {
 	auto [matrix, controls, expected_inverse] = inverse_poly_test_inputs();
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
-			qsvt_tools::GQSVTStrategy::Auto);
+			matrix, qsvt_tools::GQSVTControls::direct(controls),
+			qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 	REQUIRE(circuit_opt.has_value());
 	auto const& layout = require_gqsvt_layout(*circuit_opt);
 
 	for (int basis_col = 0; basis_col < 2; ++basis_col) {
 		Qureg qureg = createQureg(layout.total_qubits());
-		Eigen::VectorXcd input = Eigen::VectorXcd::Zero(layout.input.isometry.cols());
+		Eigen::VectorXcd input =
+				Eigen::VectorXcd::Zero(layout.input.isometry.cols());
 		input(basis_col) = 1.0;
 		set_qureg_state(qureg, embed_generalized_input(*circuit_opt, input));
 
@@ -167,13 +178,12 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
           "[integration][qsvt][inverse][state]") {
 	auto [matrix, controls, expected_inverse] = inverse_poly_test_inputs();
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, controls, qsvt_tools::GQSVTPostselection::Odd,
-			qsvt_tools::GQSVTStrategy::Auto);
+			matrix, qsvt_tools::GQSVTControls::direct(controls),
+			qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 	REQUIRE(circuit_opt.has_value());
 	auto const& layout = require_gqsvt_layout(*circuit_opt);
 
-	Eigen::Vector2cd const input_small{
-			complex_t{0.6, 0.2}, complex_t{-0.3, 0.7}};
+	Eigen::Vector2cd const input_small{complex_t{0.6, 0.2}, complex_t{-0.3, 0.7}};
 	Eigen::Vector2cd const normalised_input = input_small / input_small.norm();
 
 	Eigen::VectorXcd input = Eigen::VectorXcd::Zero(layout.input.isometry.cols());
@@ -204,7 +214,8 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 		destroyQureg(qureg);
 	}
 
-	SECTION("Renormalised postselected output matches normalised inverse action") {
+	SECTION(
+			"Renormalised postselected output matches normalised inverse action") {
 		Qureg qureg = createQureg(layout.total_qubits());
 		set_qureg_state(qureg, embed_generalized_input(*circuit_opt, input));
 
@@ -230,22 +241,23 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
 	}
 }
 
-TEST_CASE("Catalog inverse controls remain portable across matrices that share a family",
-          "[integration][qsvt][inverse][portability]") {
+TEST_CASE(
+		"Catalog inverse controls remain portable across matrices that share a "
+		"family",
+		"[integration][qsvt][inverse][portability]") {
 	auto [fit_matrix_dynamic, controls, _] = inverse_poly_test_inputs();
 	Eigen::Matrix2cd const fit_matrix = fit_matrix_dynamic;
 	Eigen::Matrix2cd shifted_matrix = Eigen::Matrix2cd::Zero();
 	shifted_matrix(0, 0) = 2.0;
 	shifted_matrix(1, 1) = 2.7;
 
-	Eigen::Vector2cd const input_small{
-			complex_t{0.6, 0.2}, complex_t{-0.3, 0.7}};
+	Eigen::Vector2cd const input_small{complex_t{0.6, 0.2}, complex_t{-0.3, 0.7}};
 	Eigen::Vector2cd const input_state = input_small / input_small.norm();
 
 	double const fit_error =
 			inverse_action_error(fit_matrix, controls, input_state);
-	double const shifted_error = inverse_action_error(
-			shifted_matrix, controls, input_state);
+	double const shifted_error =
+			inverse_action_error(shifted_matrix, controls, input_state);
 
 	REQUIRE(std::isfinite(fit_error));
 	REQUIRE(std::isfinite(shifted_error));

@@ -113,7 +113,9 @@ Accepted JSON payload variants:
 - GQSP payload: `{ "phi": [...], "psi": [...] }`
 - polynomial payload: `{ "coefficients": [...], "basis": "...", ... }`
 
-Classic QSP phase lists `{ "angles": [...] }` are rejected in `qsvt-inverse`; the overlap driver uses the generalized control-gate path.
+Tagged classic QSP phase payloads (`pyqsp-wx-symmetric` or
+`pyqsp-wx-laurent`) are rejected in `qsvt-inverse`; the overlap driver uses the
+generalized control-gate path.
 
 For polynomial payloads, the driver attempts NLFT generalized control-gate synthesis.
 
@@ -127,7 +129,7 @@ The selected family contributes:
 - a family-specific reciprocal scale `1 / (2 kappa)`
 - epsilon relaxation only within the same chosen `kappa` bucket if NLFT synthesis fails
 
-Classic QSP phase lists `{ "angles": [...] }` remain invalid for `qsvt-inverse`.
+Tagged classic QSP phase payloads remain invalid for `qsvt-inverse`.
 
 ## 5. Output Contracts
 

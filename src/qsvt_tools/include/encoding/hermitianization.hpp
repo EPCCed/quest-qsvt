@@ -1,5 +1,5 @@
 //
-// Hermitianisation utilities for block-encodings used in QSVT.
+// Hermitianization utilities for block-encodings used in QSVT.
 //
 #pragma once
 #include "config/eigen.hpp"
@@ -11,7 +11,7 @@
 #include "encoding/block_encoding.hpp"
 
 /**
- * @file encoding/hermitianisation.hpp
+ * @file encoding/hermitianization.hpp
  * @brief Transform block-encodings into Hermitian forms for QSVT pipelines.
  *
  * Many QSVT constructions assume Hermitian operators. A standard reduction for
@@ -24,15 +24,15 @@
  * \f]
  *
  * together with corresponding projectors. This header provides a helper to
- * hermitianise an existing block-encoding (U, PiL, PiR, \f$\alpha\f$) into a
+ * hermitianize an existing block-encoding (U, PiL, PiR, \f$\alpha\f$) into a
  * larger Hermitian block-encoding (Ubar, PiBar, \f$\alpah\f$) that encodes the
  * dilation. The output doubles the register size dimension (m+n → 2(m+n)) while
  * preserving the normalisation \f$\alpha\f$.
  */
-namespace qsvt_tools::hermitianise {
+namespace qsvt_tools::hermitianize {
 
 /**
- * @brief Hermitianised block-encoding result type.
+ * @brief Hermitianized block-encoding result type.
  *
  * Contains the block unitary Ubar and projector PiBar that implement the
  * Hermitian dilation of the original encoding, and the same scaling
@@ -69,13 +69,13 @@ struct HermitianizedBlockEncoding {
 	/// columns = sum_or_dynamic(M_, N_) => (M+N).
 	using PiBarMatrix = Eigen::Matrix<Scalar, MBAR_, MN_, Options>;
 
-	UBarMatrix Ubar{};    ///< Hermitianised unitary (2(M+N) × 2(M+N)).
+	UBarMatrix Ubar{};    ///< Hermitianized unitary (2(M+N) × 2(M+N)).
 	PiBarMatrix PiBar{};  ///< Block-diagonal projector (2(M+N) × (M+N)).
 	RealScalar alpha{};   ///< Scaling factor copied from the original encoding.
 };
 
 /**
- * @brief Hermitianise a block-encoding (U, PiL, PiR, \f$\alpha\f$) into (Ubar,
+ * @brief Hermitianize a block-encoding (U, PiL, PiR, \f$\alpha\f$) into (Ubar,
  * PiBar, \f$\alpha\f$).
  *
  * Constructs
@@ -94,7 +94,7 @@ struct HermitianizedBlockEncoding {
  *         inconsistent (e.g., non-square U or projector row mismatches).
  */
 template <typename Derived>
-auto hermitianise_block_encoding(
+auto hermitianize_block_encoding(
 		block_encoding::BlockEncoding<Derived> const& block_enc)
 		-> std::optional<
 				HermitianizedBlockEncoding<typename Derived::PlainObject>> {
@@ -161,4 +161,4 @@ auto hermitianise_block_encoding(
 	return result;
 }
 
-}  // namespace qsvt_tools::hermitianise
+}  // namespace qsvt_tools::hermitianize

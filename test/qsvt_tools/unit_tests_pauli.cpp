@@ -41,7 +41,7 @@ MatrixXcd reconstructMatrix(Eigen::VectorXcd const& coeffs,
 		MatrixXcd pauliMatrix = MatrixXcd::Identity(1, 1);
 
 		for (uint8_t q = 0; q < num_qubits; ++q) {
-			uint8_t const flag = get_pauli_flag(static_cast<uint64_t>(n), q);
+			uint8_t const flag = pauli_flag(static_cast<uint64_t>(n), q);
 
 			// The Pauli matrices are already in Eigen format
 			MatrixXcd const& pauliOp = PAULI_MATRICES[flag];
@@ -70,14 +70,14 @@ MatrixXcd reconstructMatrix(Eigen::VectorXcd const& coeffs,
 
 TEST_CASE("Basic Pauli decomposition functions", "[unit][pauli]") {
 	SECTION("Gray code and changed bit") {
-		REQUIRE(get_gray_code(0) == 0);
-		REQUIRE(get_gray_code(1) == 1);
-		REQUIRE(get_gray_code(2) == 3);
-		REQUIRE(get_gray_code(3) == 2);
-		REQUIRE(get_gray_code(4) == 6);
+		REQUIRE(gray_code(0) == 0);
+		REQUIRE(gray_code(1) == 1);
+		REQUIRE(gray_code(2) == 3);
+		REQUIRE(gray_code(3) == 2);
+		REQUIRE(gray_code(4) == 6);
 
-		REQUIRE(get_changed_bit(1, 3) == 1);  // 01 vs 11, bit 1 changed
-		REQUIRE(get_changed_bit(3, 2) == 0);  // 11 vs 10, bit 0 changed
+		REQUIRE(changed_bit(1, 3) == 1);  // 01 vs 11, bit 1 changed
+		REQUIRE(changed_bit(3, 2) == 0);  // 11 vs 10, bit 0 changed
 	}
 
 	SECTION("Pauli flag and mask") {
@@ -85,13 +85,13 @@ TEST_CASE("Basic Pauli decomposition functions", "[unit][pauli]") {
 		// represents Z-Y-X-I from right to left (little-endian)
 		uint64_t pauli_index = 27;
 
-		REQUIRE(get_pauli_flag(pauli_index, 0) == 3);  // Z (11 binary)
-		REQUIRE(get_pauli_flag(pauli_index, 1) == 2);  // Y (10 binary)
-		REQUIRE(get_pauli_flag(pauli_index, 2) == 1);  // X (01 binary)
-		REQUIRE(get_pauli_flag(pauli_index, 3) == 0);  // I (00 binary)
+		REQUIRE(pauli_flag(pauli_index, 0) == 3);  // Z (11 binary)
+		REQUIRE(pauli_flag(pauli_index, 1) == 2);  // Y (10 binary)
+		REQUIRE(pauli_flag(pauli_index, 2) == 1);  // X (01 binary)
+		REQUIRE(pauli_flag(pauli_index, 3) == 0);  // I (00 binary)
 
 		// Mask should show positions of X and Y
-		uint64_t mask = get_mask_of_xy(pauli_index, 4);
+		uint64_t mask = xy_mask(pauli_index, 4);
 		REQUIRE(mask == 0b0110);  // Bits 1 and 2 are X or Y
 	}
 }
@@ -103,9 +103,10 @@ TEST_CASE("Pauli decomposition for simple matrices", "[unit][pauli]") {
 
 		REQUIRE(coeffs.size() == 4);
 		std::vector<double> const expected{1.0, 0.0, 0.0, 0.0};
-		REQUIRE_THAT(test::support::range_abs_diffs(
-				             test::support::dense_abs_values(coeffs), expected),
-		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
+		REQUIRE_THAT(
+				test::support::range_abs_diffs(test::support::dense_abs_values(coeffs),
+		                                   expected),
+				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 
 	SECTION("Pauli X matrix") {
@@ -116,9 +117,10 @@ TEST_CASE("Pauli decomposition for simple matrices", "[unit][pauli]") {
 
 		REQUIRE(coeffs.size() == 4);
 		std::vector<double> const expected{0.0, 1.0, 0.0, 0.0};
-		REQUIRE_THAT(test::support::range_abs_diffs(
-				             test::support::dense_abs_values(coeffs), expected),
-		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
+		REQUIRE_THAT(
+				test::support::range_abs_diffs(test::support::dense_abs_values(coeffs),
+		                                   expected),
+				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 
 	SECTION("Hadamard matrix") {
@@ -130,9 +132,10 @@ TEST_CASE("Pauli decomposition for simple matrices", "[unit][pauli]") {
 
 		REQUIRE(coeffs.size() == 4);
 		std::vector<double> const expected{0.0, inv_sqrt2, 0.0, inv_sqrt2};
-		REQUIRE_THAT(test::support::range_abs_diffs(
-				             test::support::dense_abs_values(coeffs), expected),
-		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
+		REQUIRE_THAT(
+				test::support::range_abs_diffs(test::support::dense_abs_values(coeffs),
+		                                   expected),
+				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 }
 
@@ -155,7 +158,8 @@ TEST_CASE("Random matrix decomposition and reconstruction", "[unit][pauli]") {
 		// Reconstruct the matrix from Pauli coefficients
 		MatrixXcd reconstructed = reconstructMatrix(coeffs, num_qubits);
 
-		REQUIRE_THAT(test::support::dense_abs_diffs(reconstructed, matrix),
-		             Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
+		REQUIRE_THAT(
+				test::support::dense_abs_diffs(reconstructed, matrix),
+				Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, kTol)));
 	}
 }

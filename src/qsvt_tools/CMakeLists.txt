@@ -11,6 +11,7 @@ target_link_libraries(qsvt_tools PUBLIC utilities)
 target_link_libraries(qsvt_tools PRIVATE QuEST::QuEST)
 target_link_libraries(qsvt_tools PUBLIC qsvt_config)
 target_link_libraries(qsvt_tools PUBLIC convert)
+target_link_libraries(qsvt_tools PUBLIC qsp_phase_conventions)
 
 target_sources(
 	qsvt_tools
@@ -24,10 +25,12 @@ target_sources(
 				 include/qsvt.hpp
 				 include/base.hpp
 				 include/circuit.hpp
+				 include/error_analysis.hpp
+				 include/matrix_payload.hpp
 				 include/circuit_utils.hpp
 				 include/standard_qsvt.hpp
 				 include/encoding/block_encoding.hpp
-				 include/encoding/hermitianisation.hpp
+				 include/encoding/hermitianization.hpp
 				 include/encoding/projected_unitary_encoding.hpp
 				 include/sampling/channel.hpp
 				 include/sampling/ensemble.hpp
@@ -46,6 +49,7 @@ target_sources(
 target_sources(
 	qsvt_tools
 	PRIVATE src/base.cpp
+					src/error_analysis.cpp
 					src/circuit/factories.cpp
 					src/circuit/gate_transforms.cpp
 					src/circuit/gqsvt_builders.cpp

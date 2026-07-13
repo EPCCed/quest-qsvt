@@ -246,7 +246,7 @@ class GoldenSearchOptimizer {
 namespace details {
 template <typename F>
 using arg_t =
-		typename qsp_tools::Function_Traits<std::decay_t<F>>::template argument<0>;
+		typename qsp_tools::FunctionTraits<std::decay_t<F>>::template argument<0>;
 }
 
 /**

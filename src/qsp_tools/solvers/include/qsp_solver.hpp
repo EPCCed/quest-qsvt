@@ -4,13 +4,14 @@
 #pragma once
 
 #include "config/eigen.hpp"
+#include "qsp_phase_convention.hpp"
 
 #include <complex>
 #include <expected>
 #include <memory>
 #include <numbers>
-#include <optional>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -49,14 +50,6 @@ struct QSPParams {
 	Real tolerance = Real(1e-12);
 	int max_iterations = 1000;
 	bool verbose = false;
-};
-
-/**
- * @brief Standard QSP angle sequence in the Wx convention.
- */
-template <floating_point Real>
-struct QSPAngleSequence {
-	std::vector<Real> angles;
 };
 
 /**
@@ -104,27 +97,27 @@ enum class QSPError : uint8_t {
 };
 
 template <typename Real>
-using QSPAngleResult = std::expected<QSPAngleSequence<Real>, QSPError>;
+using QSPAngleResult = std::expected<WxSymmetricPhases<Real>, QSPError>;
 
 template <typename Real>
 using GQSPControlResult = std::expected<GQSPControlSequence<Real>, QSPError>;
 
 template <typename Real>
-using NLFTReflectionResult = std::expected<NLFTReflectionSolution<Real>, QSPError>;
+using NLFTReflectionResult =
+		std::expected<NLFTReflectionSolution<Real>, QSPError>;
 
 namespace details {
 /**
  * @brief Fixed right-multiplying gate that moves the GQSP target to (0,0).
  */
 template <floating_point Real>
-auto target_upper_left_gate()
-		-> typename GQSPControlSequence<Real>::gate_type {
+auto target_upper_left_gate() -> typename GQSPControlSequence<Real>::gate_type {
 	using complex_type = typename GQSPControlSequence<Real>::complex_type;
 	using gate_type = typename GQSPControlSequence<Real>::gate_type;
 	return (gate_type{} << complex_type{Real{0}, Real{0}},
 	        complex_type{Real{-1}, Real{0}}, complex_type{Real{1}, Real{0}},
 	        complex_type{Real{0}, Real{0}})
-			.finished();
+	    .finished();
 }
 
 /**
@@ -145,10 +138,10 @@ auto promote_error(nlft::NLFTError err) -> QSPError;
  * Returns nullopt when the input vectors are empty or size-mismatched.
  */
 template <floating_point Real>
-auto make_gqsp_control_sequence(
-		std::span<const Real> psi,
-		std::span<const Real> phi,
-		bool target_upper_left = true) -> std::optional<GQSPControlSequence<Real>> {
+auto make_gqsp_control_sequence(std::span<Real const> psi,
+                                std::span<Real const> phi,
+                                bool target_upper_left = true)
+		-> std::optional<GQSPControlSequence<Real>> {
 	if (psi.empty() || psi.size() != phi.size()) {
 		return std::nullopt;
 	}
@@ -164,12 +157,13 @@ auto make_gqsp_control_sequence(
 		auto const c = std::cos(psi[idx]);
 		auto const s = std::sin(psi[idx]);
 		complex_type const phase = std::exp(imag * phi[idx]);
-		gates.push_back((gate_type{} << c, phase * s, -std::conj(phase) * s, c)
-		                        .finished());
+		gates.push_back(
+				(gate_type{} << c, phase * s, -std::conj(phase) * s, c).finished());
 	}
 
 	if (target_upper_left) {
-		gates.back() = (gates.back() * details::target_upper_left_gate<Real>()).eval();
+		gates.back() =
+				(gates.back() * details::target_upper_left_gate<Real>()).eval();
 	}
 
 	return GQSPControlSequence<Real>{std::move(gates)};
@@ -279,9 +273,9 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	};
 
 	template <typename Poly>
-	static auto solve_reflection_from_poly_impl(
-			Poly const& poly,
-			QSPParams<real_type> params = {}) -> NLFTReflectionResult<real_type> {
+	static auto solve_reflection_from_poly_impl(Poly const& poly,
+	                                            QSPParams<real_type> params = {})
+			-> NLFTReflectionResult<real_type> {
 		auto laurent_poly_res =
 				poly.template convert_to<polynomial::Basis::Laurent>();
 		if (!laurent_poly_res) {
@@ -348,9 +342,8 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 		}
 
 		Eigen::VectorX<complex_type> coeffs =
-				Eigen::VectorX<complex_type>::Zero(
-						static_cast<Eigen::Index>(laurent_target.offset() +
-						                          laurent_target.size()));
+				Eigen::VectorX<complex_type>::Zero(static_cast<Eigen::Index>(
+						laurent_target.offset() + laurent_target.size()));
 		coeffs.segment(static_cast<Eigen::Index>(laurent_target.offset()),
 		               static_cast<Eigen::Index>(laurent_target.size())) =
 				target_coeffs;
@@ -358,8 +351,8 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	}
 
 	template <typename Poly>
-	static auto is_zero_target(Poly const& poly,
-	                           QSPParams<real_type> params = {}) -> bool {
+	static auto is_zero_target(Poly const& poly, QSPParams<real_type> params = {})
+			-> bool {
 		return poly.support(params.tolerance).empty();
 	}
 
@@ -370,8 +363,8 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 		return GQSPControlSequence<real_type>{std::move(gates)};
 	}
 
-	static auto make_gqsp_angles_from_gamma(
-			std::span<complex_type const> gamma) -> GQSPAngles {
+	static auto make_gqsp_angles_from_gamma(std::span<complex_type const> gamma)
+			-> GQSPAngles {
 		GQSPAngles angles;
 		angles.psi.reserve(gamma.size());
 		angles.phi.reserve(gamma.size());
@@ -383,9 +376,8 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	}
 
 	template <typename Poly>
-	static auto make_qsp_laurent_target(
-			Poly const& poly,
-			QSPParams<real_type> params = {})
+	static auto make_qsp_laurent_target(Poly const& poly,
+	                                    QSPParams<real_type> params = {})
 			-> std::expected<polynomial::Laurent<complex_type>, QSPError> {
 		auto cheb_res = poly.template convert_to<polynomial::Basis::Chebyshev>();
 		if (!cheb_res) {
@@ -427,17 +419,16 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 			laurent_coeffs(lower) += half;
 		}
 
-		// The correspondence uses z = e^{2 i theta}, so e^{i n theta} T_k(cos theta)
-		// contributes z^{(n+k)/2} and z^{(n-k)/2}, not z^{n+k} / z^{n-k}.
+		// The correspondence uses z = e^{2 i theta}, so e^{i n theta} T_k(cos
+		// theta) contributes z^{(n+k)/2} and z^{(n-k)/2}, not z^{n+k} / z^{n-k}.
 		polynomial::Laurent<complex_type> laurent_target{laurent_coeffs, 0};
 		laurent_target = laurent_target.trimmed();
 		return laurent_target;
 	}
 
 	template <typename Poly>
-	static auto make_gqsp_analytic_target(
-			Poly const& poly,
-			QSPParams<real_type> params = {})
+	static auto make_gqsp_analytic_target(Poly const& poly,
+	                                      QSPParams<real_type> params = {})
 			-> std::expected<polynomial::Monomial<complex_type>, QSPError> {
 		(void)params;
 		auto cheb_res = poly.template convert_to<polynomial::Basis::Chebyshev>();
@@ -463,7 +454,11 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 			}
 			angles.push_back(std::atan(std::real(gamma_k)));
 		}
-		return QSPAngleSequence<real_type>{std::move(angles)};
+		auto phases = make_pyqsp_wx_symmetric_phases<real_type>(angles);
+		if (!phases) {
+			return std::unexpected(QSPError::NumericalInstability);
+		}
+		return *std::move(phases);
 	}
 
 	static auto controls_from_reflection(

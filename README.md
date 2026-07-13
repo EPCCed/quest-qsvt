@@ -8,12 +8,13 @@ QuEST-QSVT provides a comprehensive framework for simulating polynomial transfor
 
 - **Generalized QSVT** implementation with robust angle-finding
 - **Block-encoding** of arbitrary matrices with automatic padding
-- **Hermitianisation** for non-Hermitian matrix processing
+- **Hermitianization** for non-Hermitian matrix processing
 - **Pauli decomposition** for efficient quantum circuit implementation
 - **QuEST integration** for high-performance quantum simulation
 - **Quantum Signal Processing** with polynomial approximations
 - **Unified HDF5 matrix ingestion** for dense and SciPy sparse layouts
-- **JSON-driven QSP inputs** supporting phase lists, GQSP pairs, or polynomial definitions
+- **Convention-tagged QSP inputs** supporting py-qsp `Wx` phases, GQSP pairs, or polynomial definitions
+- **Immutable circuit DAGs** with shared dense payloads and structural projectors
 - **State-vector snapshots** for deterministic seeding and result capture via HDF5
 - **Modern C++23** design with template metaprogramming
 - **Comprehensive testing** and benchmarking framework
@@ -24,7 +25,8 @@ The project is organized into several components:
 
 - **qsvt_tools**: Core implementation of QSVT algorithms
   - Block-encoding and hermitianization
-  - Circuit implementation with parameterized rotation gates
+  - Immutable circuit DAG with lazy sequence, adjoint, control, and shift nodes
+  - Identity-shared matrix payloads and structural projector operations
   - Pauli decomposition for efficient implementation
   - Matrix compatibility utilities
   - Encoding techniques for arbitrary matrices
@@ -169,7 +171,7 @@ Polynomial solving is solver-first. When `solve` omits `--qsp`, the driver selec
 
 ```cpp
 #include "matrix_reader.hpp"
-#include "qsvt.hpp"
+#include "standard_qsvt.hpp"
 #include "qsvt_driver.hpp"
 
 // Initialise QuEST
@@ -186,7 +188,7 @@ Eigen::MatrixXcd dense =
 
 auto const qubits_expected =
         qsvt::driver::detail::compute_required_qubits(
-                dense, qsvt::driver::QSVTMethod::Generalized);
+                dense, qsvt::driver::QSVTMethod::Classic);
 if (!qubits_expected) {
     spdlog::error("{}", qubits_expected.error());
     return 1;
@@ -195,14 +197,22 @@ if (!qubits_expected) {
 Qureg qureg = createQureg(qubits_expected.value());
 initZeroState(qureg);
 
-std::vector<std::pair<double, double>> angles = {
-    {0.1, 0.2}, {0.3, 0.4}, /* ... */ };
-
-if (!qsvt_tools::apply_gqsvt(qureg, dense, angles)) {
-    spdlog::error("GQSVT application failed");
-} else {
-    reportQureg(qureg);
+auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
+        std::array{0.1, 0.2, 0.1});
+if (!phases) {
+    spdlog::error("Invalid py-qsp phase sequence");
+    return 1;
 }
+
+auto circuit = qsvt_tools::create_qsvt_circuit(dense, *phases);
+if (!circuit) {
+    spdlog::error("QSVT circuit build failed: {}",
+                  qsvt_tools::circuit::circuit_build_error_label(circuit.error()));
+    return 1;
+}
+
+circuit->apply(qureg);
+reportQureg(qureg);
 
 destroyQureg(qureg);
 finalizeQuESTEnv();
@@ -219,8 +229,9 @@ finalizeQuESTEnv();
 
 **QSP input (`.json`)**  
 Provide one of the following structures for `--qsp`:
-- QSP phase list: `{ "angles": [theta0, theta1, ...] }`
-- Generalised QSP: `{ "phi": [...], "psi": [...] }`
+- py-qsp symmetric `Wx`: `{ "convention": "pyqsp-wx-symmetric", "angles": [theta0, theta1, ...] }`
+- py-qsp Laurent `Wx`: `{ "convention": "pyqsp-wx-laurent", "angles": [theta0, theta1, ...] }`
+- Generalized QSP: `{ "phi": [...], "psi": [...] }`
 - Polynomial definition:
   ```json
   {
@@ -235,21 +246,40 @@ Provide one of the following structures for `--qsp`:
   - generalized mode exports generalized control gates
 
 **Angle convention map (driver, qsvt_tools, qsp_tools)**  
-- `QSPPhaseAngles` JSON (`angles`) is the native classic-QSVT `Wx` phase list.
-- Classic mode accepts `QSPPhaseAngles` JSON directly.
+- Untagged classic arrays are rejected. Classic sequences must be non-empty, finite, and tagged with their response convention.
+- `pyqsp-wx-symmetric` uses py-qsp phase order and the `imag(U00)` response; its phase list must be symmetric modulo `2 pi`.
+- `pyqsp-wx-laurent` uses py-qsp phase order and the X-basis expectation response. Lowering adds `pi/2` to the first phase before the single shared `Wx`-to-projector conversion.
 - Generalized mode does not accept classic QSP angle JSON directly; supply a paper-native `phi`/`psi` payload or a polynomial payload instead.
-- `GQSPPhaseAngles` JSON is paper-native generalized input and carries only `phi` and `psi`.
-- `qsp_tools::solvers::NLFTSolver` uses the shared reflection synthesis described in arXiv:2505.12615 and exports either classic `Wx` QSP angles or generalized control gates depending on the requested method.
+- Generalized input is paper-native and carries only `phi` and `psi`; the former `lambda` field is rejected.
+- `qsp_tools::solvers::NLFTSolver` returns the strong symmetric py-qsp type for classic synthesis and route-aware controls for generalized synthesis.
 
 **pyqsp / external convention interoperability**
 
 | External source | Driver expectation | Gauge-equivalent or semantic |
 |---|---|---|
-| `pyqsp`/QSPPACK `Wx`-style phase list | Pass as `{"angles":[...]}` in classic mode | Directly compatible |
+| py-qsp symmetric `Wx` phase list | Tag as `pyqsp-wx-symmetric` | `imag(U00)` response; phase order preserved |
+| py-qsp Laurent `Wx` phase list | Tag as `pyqsp-wx-laurent` | X-basis response lowered by the named first-phase gauge |
 | `Wz`-style parameterizations | Convert to driver convention first (basis/gauge change) | Gauge-equivalent, but conversion required |
 | Reversed/sign-flipped phase lists without endpoint/gauge conversion | Do not pass directly | Semantically different circuit |
 
 Precomputed angle sets are spectrum-specific artifacts. Reusing fixed angles across different matrices can degrade accuracy significantly, even when global conditioning summaries (for example similar `alpha`/`kappa`) look close.
+
+**Circuit storage and execution**
+
+`Circuit` is a shared handle to a public read-only DAG. Copy, adjoint, control, and
+qubit shift add only scalar graph nodes; they do not copy dense matrices. Dense
+oracles are held by identity-shared immutable payloads, while canonical
+coordinate projectors execute through QuEST phase primitives without a dense
+matrix. Each application owns its native-matrix cache and one arity-sized
+structured scratch allocation, and releases every native resource before
+returning.
+
+The degree-100, `1024 x 1024` standard-QSVT case that would contain roughly
+12.6 GiB of duplicated matrices in a fully expanded operation vector now keeps
+one shared oracle payload, structural projectors, bounded execution storage,
+and `O(d)` scalar DAG nodes. Use `Circuit::storage_stats()` and
+`Circuit::apply_with_stats()` to inspect those properties. Opt-in Catch2
+benchmarks cover degrees 1, 16, 64, and 128.
 
 **External oracle validation**
 
@@ -281,7 +311,7 @@ open out/build/unix-clang-debug/docs/html/index.html   # macOS
 ```
 
 The docs cover all public headers with detailed descriptions of QSVT, QSP,
-Chebyshev utilities, block‑encoding, Hermitianisation, solvers, and transforms.
+Chebyshev utilities, block‑encoding, Hermitianization, solvers, and transforms.
 
 ### Hadamard Overlap Test Docs
 
@@ -307,7 +337,7 @@ QSVT is a meta-algorithm that enables polynomial transformations of the singular
         \end{bmatrix}
    \f]
 
-2. **Hermitianisation**: Converts non-Hermitian matrices into Hermitian form:
+2. **Hermitianization**: Converts non-Hermitian matrices into Hermitian form:
    \f[
    H = \begin{bmatrix}
           0 & A \\

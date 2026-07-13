@@ -2,25 +2,20 @@
 // Created by Erich Essmann on 31/03/2025.
 //
 #pragma once
+
 #include "config/eigen.hpp"
+#include "qsp_phase_convention.hpp"
 #include "qsvt.hpp"
 
 #include <quest.h>
+#include <concepts>
 #include <Eigen/Eigen>
 #include <functional>
 #include <optional>
+#include <string_view>
 #include <utility>
-#include <vector>
 
 namespace qsvt_tools {
-
-/**
- * @file standard_qsvt.hpp
- * @brief Standard-QSVT helpers plus QSPPACK/GQSVT conversion utilities.
- *
- * `create_qsvt_circuit` / `apply_qsvt` implement the native standard-QSVT
- * sequence on the canonical block encoding.
- */
 
 enum class QSVTApplyStatus : std::uint8_t {
 	Success,
@@ -41,125 +36,117 @@ enum class QSVTApplyStatus : std::uint8_t {
 	return "unknown";
 }
 
-/**
- * @brief Apply a standard-QSVT sequence and report the failure cause.
- *
- * @param qureg        QuEST quantum register to transform in place.
- * @param matrix       Input matrix to transform (block-encoded as needed).
- * @param qsvt_phases  QSPPACK phase angles.
- * @param lambda       Optional λ pre-rotation shift on the first angle.
- * @param postselection Only `None` is supported on the raw standard-QSVT path.
- * @param block_encoding_factory Optional factory to override block encoding
- *        construction (defaults to canonical implementation).
- * @return Detailed status for success or the failing stage.
- */
-QSVTApplyStatus apply_qsvt_checked(
+template <typename T>
+concept PublicPyQSPWxPhases =
+		std::same_as<std::remove_cvref_t<T>,
+                 qsp_tools::solvers::WxSymmetricPhases<double>> ||
+		std::same_as<std::remove_cvref_t<T>,
+                 qsp_tools::solvers::WxLaurentPhases<double>>;
+
+namespace detail {
+
+QSVTApplyStatus apply_qsvt_canonical_checked(
 		Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
-		std::vector<double> const& qsvt_phases,
-		double lambda = 0.0,
-		GQSVTPostselection postselection = GQSVTPostselection::None,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory = {});
+		qsp_tools::solvers::CanonicalWxImagU00Phases<double> const& phases,
+		GQSVTPostselection postselection,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory);
 
-QSVTApplyStatus apply_qsvt_checked(
+QSVTApplyStatus apply_qsvt_canonical_checked(
+		Qureg& qureg,
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		qsp_tools::solvers::CanonicalWxImagU00Phases<double> const& phases,
+		GQSVTPostselection postselection);
+
+[[nodiscard]] auto create_qsvt_canonical_circuit(
+		Eigen::MatrixXcd const& matrix,
+		qsp_tools::solvers::CanonicalWxImagU00Phases<double> const& phases,
+		double hermiticity_tolerance,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory)
+		-> circuit::CircuitBuildResult;
+
+[[nodiscard]] auto create_qsvt_canonical_circuit(
+		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+		qsp_tools::solvers::CanonicalWxImagU00Phases<double> const& phases)
+		-> circuit::CircuitBuildResult;
+
+}  // namespace detail
+
+/** Apply standard QSVT using an explicitly tagged py-qsp Wx convention. */
+template <PublicPyQSPWxPhases Phases>
+auto apply_qsvt_checked(
 		Qureg& qureg,
 		Eigen::MatrixXcd const& matrix,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda = 0.0,
+		Phases const& phases,
 		GQSVTPostselection postselection = GQSVTPostselection::None,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory = {});
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {})
+		-> QSVTApplyStatus {
+	return detail::apply_qsvt_canonical_checked(
+			qureg, matrix, qsp_tools::solvers::lower_to_canonical(phases),
+			postselection, std::move(block_encoding_factory));
+}
 
-QSVTApplyStatus apply_qsvt_checked(
+template <PublicPyQSPWxPhases Phases>
+auto apply_qsvt_checked(
 		Qureg& qureg,
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-		std::vector<double> const& qsvt_phases,
-		double lambda = 0.0,
-		GQSVTPostselection postselection = GQSVTPostselection::None);
+		Phases const& phases,
+		GQSVTPostselection postselection = GQSVTPostselection::None)
+		-> QSVTApplyStatus {
+	return detail::apply_qsvt_canonical_checked(
+			qureg, encoding, qsp_tools::solvers::lower_to_canonical(phases),
+			postselection);
+}
 
-QSVTApplyStatus apply_qsvt_checked(
+template <PublicPyQSPWxPhases Phases>
+bool apply_qsvt(
 		Qureg& qureg,
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda = 0.0,
-		GQSVTPostselection postselection = GQSVTPostselection::None);
+		Eigen::MatrixXcd const& matrix,
+		Phases const& phases,
+		GQSVTPostselection postselection = GQSVTPostselection::None,
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {}) {
+	return apply_qsvt_checked(qureg, matrix, phases, postselection,
+	                          std::move(block_encoding_factory)) ==
+	       QSVTApplyStatus::Success;
+}
 
-/**
- * @brief Apply a standard-QSVT sequence to a QuEST register using QSPPACK phases.
- *
- * Boolean convenience wrapper over `apply_qsvt_checked`.
- */
-bool apply_qsvt(Qureg& qureg,
-                Eigen::MatrixXcd const& matrix,
-                std::vector<double> const& qsvt_phases,
-                double lambda = 0.0,
-                GQSVTPostselection postselection = GQSVTPostselection::None,
-                std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-			                Eigen::MatrixXcd const&)> block_encoding_factory = {});
-
-bool apply_qsvt(Qureg& qureg,
-                Eigen::MatrixXcd const& matrix,
-                std::vector<std::pair<double, double>> const& angles,
-                double lambda = 0.0,
-                GQSVTPostselection postselection = GQSVTPostselection::None,
-                std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-			                Eigen::MatrixXcd const&)> block_encoding_factory = {});
-
+template <PublicPyQSPWxPhases Phases>
 bool apply_qsvt(Qureg& qureg,
                 encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-                std::vector<double> const& qsvt_phases,
-                double lambda = 0.0,
-                GQSVTPostselection postselection = GQSVTPostselection::None);
+                Phases const& phases,
+                GQSVTPostselection postselection = GQSVTPostselection::None) {
+	return apply_qsvt_checked(qureg, encoding, phases, postselection) ==
+	       QSVTApplyStatus::Success;
+}
 
-bool apply_qsvt(Qureg& qureg,
-                encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-                std::vector<std::pair<double, double>> const& angles,
-                double lambda = 0.0,
-                GQSVTPostselection postselection = GQSVTPostselection::None);
-
-/**
- * @brief Build a native standard-QSVT circuit from a matrix and QSP phase list.
- *
- * @param matrix   Input matrix to block-encode; dimensions are padded to
- *                 powers of two if required.
- * @param qsvt_phases Vector of QSPPACK phase angles.
- * @param lambda   Optional λ pre-rotation shift on the first angle.
- * @param hermiticity_tolerance Reserved for API parity with generalized
- *        builders; the native standard-QSVT path does not require a
- *        Hermitian encoding check.
- * @param block_encoding_factory Optional factory to override block encoding
- *        construction (defaults to canonical implementation).
- * @return Circuit on success, or std::nullopt on failure.
- */
-std::optional<circuit::Circuit> create_qsvt_circuit(
+template <PublicPyQSPWxPhases Phases>
+[[nodiscard]] auto create_qsvt_circuit(
 		Eigen::MatrixXcd const& matrix,
-		std::vector<double> const& qsvt_phases,
-		double lambda = 0.0,
+		Phases const& phases,
 		double hermiticity_tolerance = 1e-12,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory = {});
+		std::function<
+				std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+						Eigen::MatrixXcd const&)> block_encoding_factory = {})
+		-> circuit::CircuitBuildResult {
+	return detail::create_qsvt_canonical_circuit(
+			matrix, qsp_tools::solvers::lower_to_canonical(phases),
+			hermiticity_tolerance, std::move(block_encoding_factory));
+}
 
-std::optional<circuit::Circuit> create_qsvt_circuit(
-		Eigen::MatrixXcd const& matrix,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda = 0.0,
-		double hermiticity_tolerance = 1e-12,
-		std::function<std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
-				Eigen::MatrixXcd const&)> block_encoding_factory = {});
-
-/**
- * @brief Build a native standard-QSVT circuit from an explicit projected-unitary
- *        block-encoding circuit.
- */
-std::optional<circuit::Circuit> create_qsvt_circuit(
+template <PublicPyQSPWxPhases Phases>
+[[nodiscard]] auto create_qsvt_circuit(
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-		std::vector<double> const& qsvt_phases,
-		double lambda = 0.0);
-
-std::optional<circuit::Circuit> create_qsvt_circuit(
-		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
-		std::vector<std::pair<double, double>> const& angles,
-		double lambda = 0.0);
+		Phases const& phases) -> circuit::CircuitBuildResult {
+	return detail::create_qsvt_canonical_circuit(
+			encoding, qsp_tools::solvers::lower_to_canonical(phases));
+}
 
 }  // namespace qsvt_tools
