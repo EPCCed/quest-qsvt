@@ -31,10 +31,10 @@ cmake --build out/build/unix-clang-debug --target qsp_oracle_validate
 cmake --build out/build/unix-clang-debug --target qsp_oracle_regen
 
 # Inspect the CLI workflows
-./out/build/unix-clang-debug/src/driver/qsvt_bin --help
-./out/build/unix-clang-debug/src/driver/qsvt_bin solve --help
-./out/build/unix-clang-debug/src/driver/qsvt_bin embedded --help
-./out/build/unix-clang-debug/src/driver/hadamard_test_bin --help
+./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin --help
+./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin solve --help
+./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin embedded --help
+./out/build/unix-clang-debug/src/driver/hadamard/hadamard_test_bin --help
 ```
 
 Available configure presets:
@@ -43,7 +43,7 @@ Available configure presets:
 
 Notes:
 - Most presets inherit the vcpkg toolchain; ensure `VCPKG_ROOT` is set before configure. `nix-release` is the exception.
-- The primary CLI is `src/driver/qsvt_bin`, which now requires an explicit workflow subcommand (`solve` or `embedded`); `src/driver/hadamard_test_bin` provides the overlap-test workflows.
+- The primary CLI is `src/driver/qsvt/qsvt_bin`, which now requires an explicit workflow subcommand (`solve` or `embedded`); `src/driver/hadamard/hadamard_test_bin` provides the overlap-test workflows.
 
 ## Code Architecture
 
@@ -109,7 +109,7 @@ The codebase is organized into several key components:
 Tests are organized by component (Catch2):
 - Unit tests use Catch2 framework
 - Component-specific test suites in `test/{component}/`
-- Driver tests in `test/driver/` cover CLI parsing for `qsvt_bin` (`solve`, `embedded`) and `hadamard_test_bin` (`standard`, `matvec`, `qsvt-inverse`)
+- Driver tests in `test/driver/{qsvt,hadamard}/` cover CLI parsing for `qsvt_bin` (`solve`, `embedded`) and `hadamard_test_bin` (`standard`, `matvec`, `qsvt-inverse`)
 - IO regression tests live in `test/io/` (HDF5 matrix fixtures, JSON parsing, state-vector I/O) and are enabled with `-Dquest_qsvt_ENABLE_IO_TESTS=ON`
 - Integration tests in `test/quest_test.cpp`
 - Performance tests for FFT/DCT operations
@@ -123,8 +123,8 @@ ctest --preset=test-unix-clang-debug
 ./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_qsvt
 ./out/build/unix-clang-debug/test/qsp_tools/unit_tests_qsp_solvers
 ./out/build/unix-clang-debug/test/utils/unit_tests_utils
-./out/build/unix-clang-debug/test/driver/unit_tests_qsvt_driver
-./out/build/unix-clang-debug/test/driver/unit_tests_hadamard_driver
+./out/build/unix-clang-debug/test/driver/qsvt/unit_tests_qsvt_driver
+./out/build/unix-clang-debug/test/driver/hadamard/unit_tests_hadamard_driver
 ./out/build/unix-clang-debug/test/io/unit_tests_h5_loader   # when IO tests are enabled
 ```
 
@@ -211,7 +211,7 @@ qsvt_tools::apply_gqsvt(qureg, dense, angles);
 destroyQureg(qureg);
 ```
 
-The main binary is `qsvt_bin` (under `out/build/<preset>/src`).
+The main binary is `qsvt_bin` (under `out/build/<preset>/src/driver/qsvt`).
 ## Theoretical Background
 
 ### Quantum Singular Value Transformation (QSVT)

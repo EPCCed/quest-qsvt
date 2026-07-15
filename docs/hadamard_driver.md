@@ -2,9 +2,9 @@
 
 This document describes the dedicated executable for extended Hadamard overlap tests:
 
-- binary: `src/driver/hadamard_test_bin`
-- entrypoint: `src/driver/hadamard_bin.cpp`
-- runtime implementation: `src/driver/hadamard_driver.cpp`
+- binary: `src/driver/hadamard/hadamard_test_bin`
+- entrypoint: `src/driver/hadamard/bin/hadamard_bin.cpp`
+- runtime implementation: `src/driver/hadamard/src/hadamard_driver.cpp`
 - core overlap engine: `src/qsvt_tools/src/hadamard.cpp`
 
 It covers CLI usage, input/output contracts, subcommand behavior, and implementation details.
@@ -29,7 +29,7 @@ On this machine, use the requested presets:
 cmake --preset=clion-clang-debug
 cmake --build out/build/clion-clang-debug --target hadamard_test_bin --parallel 4
 
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin --help
+./out/build/clion-clang-debug/src/driver/hadamard/hadamard_test_bin --help
 ```
 
 Release:
@@ -229,7 +229,7 @@ On failure:
 ### 9.1 Standard subcommand
 
 ```bash
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard/hadamard_test_bin \
   standard \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5
@@ -238,7 +238,7 @@ On failure:
 ### 9.2 Matrix-vector subcommand
 
 ```bash
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard/hadamard_test_bin \
   matvec \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \
@@ -249,7 +249,7 @@ On failure:
 ### 9.3 QSVT-inverse subcommand with explicit QSP JSON
 
 ```bash
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard/hadamard_test_bin \
   qsvt-inverse \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \
@@ -264,7 +264,7 @@ On failure:
 ### 9.4 QSVT-inverse subcommand with automatic Pennylane family selection
 
 ```bash
-./out/build/clion-clang-debug/src/driver/hadamard_test_bin \
+./out/build/clion-clang-debug/src/driver/hadamard/hadamard_test_bin \
   qsvt-inverse \
   --psi-state /path/psi.h5 \
   --phi-state /path/phi.h5 \

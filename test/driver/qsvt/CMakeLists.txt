@@ -1,0 +1,142 @@
+add_executable(unit_tests_qsvt_driver)
+target_sources(
+	unit_tests_qsvt_driver
+	PRIVATE qsvt_driver_embedded_tests.cpp
+				qsvt_driver_parsing_tests.cpp
+				qsvt_driver_routing_tests.cpp
+				qsvt_driver_solve_tests.cpp
+	PRIVATE FILE_SET
+				qsvt_driver_test_headers
+				TYPE
+				HEADERS
+				FILES
+				qsvt_driver_test_helpers.hpp
+)
+target_link_libraries(
+	unit_tests_qsvt_driver
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					quest_test_runner
+					quest_qsvt::quest_test_support
+					Eigen3::Eigen
+					quest_qsvt::qsvt_driver
+					quest_qsvt::cli_driver
+					h5pp::h5pp
+)
+if(MPI_FOUND)
+	target_link_libraries(unit_tests_qsvt_driver PRIVATE MPI::MPI_CXX)
+endif()
+
+catch_discover_tests(
+	unit_tests_qsvt_driver
+	TEST_PREFIX
+	"unittests.qsvt_driver."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.qsvt_driver."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_test(
+	NAME qsvt_cli.solve_subcommand_parses_options
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		solve
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--qsp "${QSVT_CLI_TEST_QSP}"
+		--init-state plus
+		--method classic
+)
+
+add_test(
+	NAME qsvt_cli.solve_catalog_default
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		solve
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--init-state plus
+		--quiet
+)
+
+add_test(
+	NAME qsvt_cli.solve_inverse_max_error
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		solve
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--init-state plus
+		--inverse-max-error 0.001
+		--quiet
+)
+
+add_test(
+	NAME qsvt_cli.embedded_subcommand_parses_options
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		embedded
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--qsp "${QSVT_CLI_TEST_QSP}"
+		--init-state plus
+		--method classic
+)
+
+add_test(
+	NAME qsvt_cli.root_flag_before_solve
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		--quiet
+		solve
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--qsp "${QSVT_CLI_TEST_QSP}"
+		--init-state plus
+		--method classic
+)
+
+add_test(
+	NAME qsvt_cli.root_flag_after_solve
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		solve
+		--quiet
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--qsp "${QSVT_CLI_TEST_QSP}"
+		--init-state plus
+		--method classic
+)
+
+add_test(
+	NAME qsvt_cli.requires_explicit_subcommand
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--qsp "${QSVT_CLI_TEST_QSP}"
+		--init-state plus
+)
+set_tests_properties(qsvt_cli.requires_explicit_subcommand PROPERTIES WILL_FAIL TRUE)
+
+add_test(
+	NAME qsvt_cli.rejects_angles_alias
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		solve
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--angles "${QSVT_CLI_TEST_QSP}"
+		--init-state plus
+)
+set_tests_properties(qsvt_cli.rejects_angles_alias PROPERTIES WILL_FAIL TRUE)
+
+add_test(
+	NAME qsvt_cli.rejects_no_postselection_flag
+	COMMAND
+		$<TARGET_FILE:qsvt_bin>
+		embedded
+		--matrix "${QSVT_CLI_TEST_MATRIX}"
+		--qsp "${QSVT_CLI_TEST_QSP}"
+		--init-state plus
+		--no-postselection
+)
+set_tests_properties(qsvt_cli.rejects_no_postselection_flag PROPERTIES WILL_FAIL TRUE)

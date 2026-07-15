@@ -1,68 +1,83 @@
-# src/driver Folder Reorganization — Design
+# Driver Folder Reorganization — Design
 
-**Goal:** Split the flat `src/driver` folder (3 libraries + 2 executables + one 158-line `CMakeLists.txt`) into one subfolder per driver, each with its own `CMakeLists.txt`, following the `include/`+`src/`+own-`CMakeLists.txt` convention already used in `src/io/`. Pure file-layout and build-config refactor — no source-code or behavior changes.
-
-## Current state
-
-```
-src/driver/
-├── CMakeLists.txt          # defines all 3 libraries + 2 executables
-├── cli_driver.{cpp,hpp}, cli_driver_types.hpp
-├── qsvt_driver.hpp, qsvt_bin.cpp
-├── qsvt_driver/{build_specs,controls,polynomial,run,setup}.cpp, detail.hpp
-├── hadamard_driver.{cpp,hpp}, hadamard_bin.cpp
-```
+**Goal:** Split the flat driver source and test folders by workflow, with each
+workflow owning its CMake declarations. Use CMake header file sets instead of
+manual include-directory declarations and use OBJECT libraries for the three
+internal driver implementations. This is a file-layout and build-configuration
+refactor; C++ APIs and runtime behavior stay unchanged.
 
 ## Target layout
 
-```
+```text
 src/driver/
-├── CMakeLists.txt              # 3x add_subdirectory(), nothing else
-├── cli/
-│   ├── CMakeLists.txt          # cli_driver (OBJECT library)
-│   ├── include/
-│   │   ├── cli_driver.hpp
-│   │   └── cli_driver_types.hpp
-│   └── src/
-│       └── cli_driver.cpp
+├── CMakeLists.txt
+├── common/
+│   ├── CMakeLists.txt
+│   ├── include/{cli_driver.hpp,cli_driver_types.hpp}
+│   └── src/cli_driver.cpp
 ├── qsvt/
-│   ├── CMakeLists.txt          # qsvt_driver (OBJECT library) + qsvt_bin executable
-│   ├── include/
-│   │   └── qsvt_driver.hpp
-│   ├── src/
-│   │   ├── build_specs.cpp
-│   │   ├── controls.cpp
-│   │   ├── detail.hpp          # private header, not in include/
-│   │   ├── polynomial.cpp
-│   │   ├── run.cpp
-│   │   └── setup.cpp
-│   └── bin/
-│       └── qsvt_bin.cpp
+│   ├── CMakeLists.txt
+│   ├── include/qsvt_driver.hpp
+│   ├── src/{build_specs,controls,polynomial,run,setup}.cpp
+│   ├── src/detail.hpp
+│   └── bin/qsvt_bin.cpp
 └── hadamard/
-    ├── CMakeLists.txt          # hadamard_driver (OBJECT library) + hadamard_test_bin executable
-    ├── include/
-    │   └── hadamard_driver.hpp
-    ├── src/
-    │   └── hadamard_driver.cpp
-    └── bin/
-        └── hadamard_bin.cpp
+    ├── CMakeLists.txt
+    ├── include/hadamard_driver.hpp
+    ├── src/hadamard_driver.cpp
+    └── bin/hadamard_bin.cpp
+
+test/driver/
+├── CMakeLists.txt
+├── qsvt/
+│   ├── CMakeLists.txt
+│   ├── qsvt_driver_{embedded,parsing,routing,solve}_tests.cpp
+│   └── qsvt_driver_test_helpers.hpp
+└── hadamard/
+    ├── CMakeLists.txt
+    └── unit_tests_hadamard_driver.cpp
 ```
 
-## CMake details
+The source parent retains the shared CLI11 package lookup and adds the three
+source subdirectories. The test parent retains the shared fixture paths and
+adds the two test subdirectories. Each child CMake file owns its targets,
+sources, dependencies, platform conditionals, test discovery, and CLI tests.
 
-- `src/driver/CMakeLists.txt` shrinks to `add_subdirectory(cli)`, `add_subdirectory(qsvt)`, `add_subdirectory(hadamard)` — nothing else.
-- Each subfolder's `CMakeLists.txt` owns `add_library`/`add_executable`, `target_sources` (with `FILE_SET headers TYPE HEADERS BASE_DIRS include FILES ...`), `target_link_libraries`, and its own `MPI_FOUND`/`OpenMP_FOUND` conditionals (these currently sit in one block at the bottom of the combined file and split cleanly per-target with no cross-folder coupling).
-- No `target_include_directories()` calls — matches the existing `matrix_reader`/`json_reader` convention where `FILE_SET ... BASE_DIRS include` alone is sufficient to add the include path (there is no `install(TARGETS ...)` anywhere in this repo, so the old `$<BUILD_INTERFACE:...>`/`$<INSTALL_INTERFACE:include>` split was dead weight).
-- `cli_driver`, `qsvt_driver`, and `hadamard_driver` become `OBJECT` libraries (`add_library(cli_driver OBJECT)`, etc.) instead of the CMake-default (static). `quest_qsvt::*` ALIAS targets are unaffected — CMake supports aliasing OBJECT libraries. Consumers (`qsvt_bin`, `hadamard_test_bin`, `test/driver` executables, and the driver libraries linking each other, e.g. `qsvt_driver` → `cli_driver`) keep using plain `target_link_libraries`; the repo's CMake minimum (3.28) fully supports transitive OBJECT-library linking through `target_link_libraries`, including through another OBJECT library, so no `$<TARGET_OBJECTS:...>` bookkeeping is needed.
-- Target names (`cli_driver`, `qsvt_driver`, `hadamard_driver`, `qsvt_bin`, `hadamard_test_bin`) and aliases stay identical, so `src/CMakeLists.txt` (`add_subdirectory(driver)`) and `test/driver/CMakeLists.txt` need no changes.
-- All `#include` statements stay unchanged (`"cli_driver.hpp"`, `"detail.hpp"`, etc.) since each target's own `include`/`src` dirs are added to its include path via `FILE_SET`.
+## CMake contracts
 
-## Non-goals
+- `cli_driver`, `qsvt_driver`, and `hadamard_driver` are OBJECT libraries. Their
+  existing `quest_qsvt::*` aliases and the two executable target names remain
+  unchanged.
+- Public headers use `PUBLIC FILE_SET ... TYPE HEADERS BASE_DIRS include`.
+  QSVT's `detail.hpp` and the QSVT test helper use private header file sets.
+  No driver source or test CMake file uses `target_include_directories()`.
+- CMake does not propagate an OBJECT library's object files through another
+  OBJECT library's interface. Each final executable and driver unit-test target
+  therefore links directly to its workflow OBJECT library and `cli_driver`.
+  This avoids `$<TARGET_OBJECTS:...>` wrappers and duplicate-object hazards.
+- Existing include spellings stay unchanged because the header file-set base
+  directories supply the build interfaces.
+- MPI and OpenMP dependencies remain attached to the same targets and with the
+  same visibility as before the reorganization.
 
-- No changes to `io_manager`, `matrix_reader`, or any other library's build type or layout.
-- No changes to test files or test CMake — only `src/driver/**` moves.
-- No changes to include paths used by consumers outside `src/driver` (`test/driver/*.cpp`, `test/driver/qsvt_driver_test_helpers.hpp`) since they already use flat angle-bracket includes (`<cli_driver.hpp>`, `<qsvt_driver.hpp>`) resolved via each target's own include dir.
+## Compatibility
+
+Namespaces, C++ declarations, CLI options, target names, aliases, CTest names,
+and installed executable names remain unchanged. Build-tree artifacts move with
+their defining CMake subdirectories:
+
+- `out/build/<preset>/src/driver/qsvt/qsvt_bin`
+- `out/build/<preset>/src/driver/hadamard/hadamard_test_bin`
+- `out/build/<preset>/test/driver/qsvt/unit_tests_qsvt_driver`
+- `out/build/<preset>/test/driver/hadamard/unit_tests_hadamard_driver`
+
+Current README, AGENTS, driver-guide, and correctness-audit paths must be
+updated. Historical plans and change-log material remain unchanged.
 
 ## Verification
 
-Configure and build the project, then run the existing driver unit tests (`unit_tests_qsvt_driver`, `unit_tests_hadamard_driver`) and their CLI `add_test` cases to confirm the reorganized build produces identical behavior.
+Reconfigure with `clion-clang-debug`, build both executables and both driver
+unit-test targets, and run the focused driver unit/CLI test filter. Then build
+and test the complete existing preset, check the nested artifact paths, verify
+the diff, and confirm no driver CMake file contains
+`target_include_directories()`.
