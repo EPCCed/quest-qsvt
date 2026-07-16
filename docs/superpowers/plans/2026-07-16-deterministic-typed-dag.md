@@ -1,0 +1,1838 @@
+# Deterministic Typed Circuit DAG and QuEST Executor Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Replace the pointer-per-node deterministic circuit and gate-inheritance executor with a backend-neutral, capability-typed immutable DAG plus a QuEST 4.3 cold/prepared executor, then migrate every deterministic QSVT/GQSVT consumer without losing the existing dense-payload memory advantage.
+
+**Architecture:** Build an exact typed expression layer over immutable gate values, freeze it in two checked passes into segmented arena storage, and expose only semantic inspection. Keep QuEST behind a separate exhaustive lowering backend with move-only native-resource owners, identity/orientation caching, and allocation-free warm execution. Keep the legacy implementation solely as a black-box differential oracle until standard QSVT, all three GQSVT routes, diagnostics, Hadamard workflows, and drivers have migrated; postselection remains explicit transform metadata rather than a unitary node.
+
+**Tech Stack:** C++23, CMake presets, Catch2, Eigen, Boost.MP11, Boost.Hana, range-v3, `{fmt}`, `std::expected`, QuEST 4.3, spdlog at application boundaries, Doxygen.
+
+## Global Constraints
+
+- Work only in `/Users/erich/Projects/quest-qsvt/.worktrees/deterministic-typed-dag` on `codex/deterministic-typed-dag`.
+- Treat `docs/superpowers/specs/2026-07-16-deterministic-typed-dag-design.md` as the approved contract. Do not add channel nodes, stochastic ensembles, density-matrix policies, or RNG APIs in this milestone.
+- Preserve `WxSymmetricPhases`, `WxLaurentPhases`, py-qsp phase order, the named Laurent gauge lowering, route parity, normalization, and postselection semantics.
+- Preserve NLFT/GQSP strict contractivity checks and Ni et al. provenance; this milestone changes circuit representation and execution, not synthesis premises.
+- Keep the frozen deterministic registry strictly unitary. Projection/postselection is transform metadata and a high-level execution operation, never a controllable circuit leaf.
+- Core code has no `<quest.h>`, `Qureg`, QuEST linkage, spdlog dependency, logging side effects, or exception-based expected control flow.
+- Prefer pure value transformations, `constexpr` metadata, concepts, STL/range-v3 algorithms, and MP11-generated coverage. Use explicit iterative state machines only where graph traversal or RAII teardown requires ordered mutable state; never rebuild circuits through imperative gate-copy loops.
+- Use one Boost.MP11 gate registry as the source of truth. Derive the type-erased variant, Hana metadata, compile-time coverage tests, and backend coverage checks from it.
+- Runtime polynomial degree must use a homogeneous `DynSeq<Round>`; it must not create degree-dependent template depth.
+- Equal matrix values are not content-hashed. Sharing is explicit through identity-bearing immutable payload handles and `share(expr)`.
+- Keep persistent circuit storage, prepared/native/scratch storage, QuEST state-vector storage, and measured process RSS as separate quantities.
+- Prepared execution performs no graph traversal, gate reconstruction, native compilation, scratch creation/destruction, or executor-owned host allocation.
+- Because QuEST native structured matrices are arity-specific, prepare one scratch matrix per distinct structured-projector arity. For the homogeneous QSVT/GQSVT case this is one matrix; for mixed arities the resident sum is less than `4/3` of the largest matrix when all lower arities occur.
+- Require QuEST 4.3 explicitly. The copied preset currently resolves a 4.2.0 package, so executor work starts only after `QuEST_DIR`/`CMAKE_PREFIX_PATH` names an actual 4.3 package; do not silently retain or fetch 4.2.
+- Preserve the strong exception guarantee for validation/freezing/preparation. Preflight failures leave the target register unchanged; after the first QuEST mutation, execution provides the basic guarantee and reports the logical instruction index.
+- Every task below ends green and is committed separately with only its listed scope. Do not delete the legacy IR before the final differential checkpoint.
+
+---
+
+### Task 1: Quarantine unsupported sampling headers and enforce public-header self-containment
+
+**Files:**
+- Create: `cmake/AddPublicHeaderChecks.cmake`
+- Create: `test/public_headers/CMakeLists.txt`
+- Modify: `CMakeLists.txt`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/CMakeLists.txt`
+- Delete: `src/qsvt_tools/include/sampling/channel.hpp`
+- Delete: `src/qsvt_tools/include/sampling/ensemble.hpp`
+- Delete: `src/qsvt_tools/include/sampling/stochastic.hpp`
+- Modify: `AGENTS.md`
+- Modify: `README.md`
+
+**Interface and build contract:**
+
+```cmake
+add_public_header_checks(
+  TARGET qsvt_tools
+  FILE_SET qsvt_headers
+  CHECK_TARGET public_header_checks
+)
+```
+
+The helper reads `HEADER_SET_qsvt_headers`, strips each header's `include/` base prefix, generates one build-tree translation unit containing only that public include path (for example `#include <circuit.hpp>`), links the owning target for its declared include contract, and adds all object targets to `public_header_checks`. The install-tree consumers in Task 23 separately compile `<quest_qsvt/qsvt_tools/circuit.hpp>`. The helper must not use one omnibus translation unit because incidental include order would hide missing dependencies.
+
+- [ ] Add `public_header_checks` while the three sampling headers are still in `qsvt_headers`.
+- [ ] Configure and build the check target; record the expected failure from the broken sampling include as the red test.
+
+```bash
+cmake --preset=clion-clang-debug
+cmake --build out/build/clion-clang-debug --target public_header_checks --parallel 4
+```
+
+Expected: compilation fails in a sampling header without relying on any unrelated source regression.
+
+- [ ] Remove the three sampling prototypes from the public file set and delete them. Do not retain forwarding headers or deprecated declarations.
+- [ ] Until Task 23 removes QuEST from backend-neutral declarations, make `QuEST::QuEST` a public dependency of the legacy `qsvt_tools` target because its current installed headers expose `Qureg`; the final split moves that dependency to executor targets only.
+- [ ] Update the README roadmap to say the channel/stochastic layer follows the deterministic milestone and has no provisional public API.
+- [ ] Replace the provisional stochastic class/API snippet in `AGENTS.md` with the approved staged boundary: deterministic typed DAG and QuEST executor first, then a separately designed channel layer and stochastic QSVT.
+- [ ] Correct the contributor guide's classic JSON example to include the required `pyqsp-wx-symmetric` or `pyqsp-wx-laurent` convention tag; retain paper-native generalized `phi`/`psi` without `lambda`.
+- [ ] Build all supported public headers independently and run the existing focused deterministic tests.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target public_header_checks unit_tests_gates unit_tests_qsvt unit_tests_hadamard \
+  --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_gates
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_hadamard
+git diff --check
+```
+
+- [ ] Commit.
+
+```text
+build: quarantine unsupported sampling headers
+```
+
+### Task 2: Lock legacy behavior behind black-box characterization tests
+
+**Files:**
+- Create: `test/qsvt_tools/legacy_circuit_contract_tests.cpp`
+- Create: `test/qsvt_tools/legacy_transform_contract_tests.cpp`
+- Create: `test/qsvt_tools/legacy_memory_contract_tests.cpp`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+- Modify: `docs/qsvt_correctness_audit.md`
+
+**Characterization boundary:** Tests may call existing public builders and execution functions, but new assertions must not inspect `CircuitNode`, `CircuitNodeHandle`, `root_handle()`, public node variants, or gate base-class state. These tests remain usable after the representation is replaced.
+
+- [ ] Add failing test cases whose names begin `legacy contract` and whose tags are `[legacy-contract][circuit]`, `[legacy-contract][transform]`, and `[legacy-contract][memory]` before adding their sources to the targets.
+- [ ] Characterize the semantic order, adjoint, arbitrary-state controls, shifts, required qubits, and full complex QuEST output for every currently supported uncontrolled gate family.
+- [ ] Characterize standard, Direct Hermitian, Hermitianized, and Multiplication output blocks against the existing dense/SVD helpers, including route-specific postselection and subnormalised probability.
+- [ ] Characterize tagged py-qsp symmetric and Laurent fixtures and preserve the exact first-to-last phase order.
+- [ ] Assert that copy, adjoint, control, and shift leave unique dense payload bytes unchanged and that dense bytes remain degree-independent for degrees 1, 16, 64, and 128.
+- [ ] Record the degree-100, 1024 by 1024 model-level comparison (`12.56 GiB` expanded versus approximately `64 MiB` unique payload) separately from measured RSS. Do not hard-code platform RSS as a unit-test bound.
+- [ ] Run the new characterization suite twice to rule out hidden random behavior.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_gates unit_tests_qsvt --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_gates \
+  '[legacy-contract]'
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt \
+  '[legacy-contract]'
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_gates \
+  '[legacy-contract]'
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt \
+  '[legacy-contract]'
+git diff --check
+```
+
+- [ ] Commit.
+
+```text
+test(circuit): characterize deterministic legacy behavior
+```
+
+### Task 3: Add a backend-neutral circuit-core target, strong values, and structured errors
+
+**Files:**
+- Create: `src/qsvt_tools/include/circuit/errors.hpp`
+- Create: `src/qsvt_tools/include/circuit/values.hpp`
+- Create: `src/qsvt_tools/src/circuit/values.cpp`
+- Create: `test/qsvt_tools/circuit_values_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Public interface:**
+
+```cpp
+namespace qsvt_tools::circuit {
+
+enum class BuildErrorCode : std::uint8_t {
+  duplicate_control,
+  duplicate_target,
+  empty_targets,
+  nonfinite_parameter,
+  invalid_axis,
+  invalid_pauli_word,
+  invalid_payload,
+  invalid_matrix_dimension,
+  nonunitary_matrix,
+  invalid_isometry,
+  invalid_projector,
+  arithmetic_overflow
+};
+
+struct BuildError {
+  BuildErrorCode code;
+  std::array<std::int64_t, 4> context{};
+  std::uint8_t context_size{};
+  auto operator==(BuildError const&) const -> bool = default;
+};
+
+enum class FreezeErrorCode : std::uint8_t {
+  invalid_gate,
+  qubit_out_of_register,
+  duplicate_target,
+  conflicting_control,
+  control_target_overlap,
+  negative_shift,
+  qubit_overflow,
+  node_id_overflow,
+  segment_slot_overflow,
+  pool_offset_overflow,
+  byte_count_overflow
+};
+
+struct ExpressionPath {
+  std::vector<std::uint32_t> elements;
+  auto operator==(ExpressionPath const&) const -> bool = default;
+};
+
+struct FreezeError {
+  FreezeErrorCode code;
+  ExpressionPath path;
+  std::string_view gate{};
+  std::array<std::int64_t, 4> context{};
+  std::uint8_t context_size{};
+  auto operator==(FreezeError const&) const -> bool = default;
+};
+
+struct Qubit {
+  std::uint32_t value;
+  auto operator<=>(Qubit const&) const = default;
+};
+
+struct QubitOffset {
+  std::int32_t value;
+  auto operator<=>(QubitOffset const&) const = default;
+};
+
+struct Radians {
+  double value;
+  auto operator<=>(Radians const&) const = default;
+};
+
+struct Control {
+  Qubit qubit;
+  bool on;
+  auto operator<=>(Control const&) const = default;
+};
+
+class Controls final {
+ public:
+  [[nodiscard]] static auto make(std::span<Control const>)
+      -> std::expected<Controls, BuildError>;
+  [[nodiscard]] auto values() const noexcept -> std::span<Control const>;
+  [[nodiscard]] auto empty() const noexcept -> bool;
+  [[nodiscard]] auto size() const noexcept -> std::size_t;
+
+ private:
+  explicit Controls(std::vector<Control>);
+  std::vector<Control> values_;
+};
+
+struct RegisterShape {
+  std::uint32_t qubits;
+  auto operator<=>(RegisterShape const&) const = default;
+};
+
+[[nodiscard]] constexpr auto contains(RegisterShape, Qubit) noexcept -> bool;
+[[nodiscard]] auto format_as(BuildError const&) -> std::string;
+[[nodiscard]] auto format_as(FreezeError const&) -> std::string;
+
+}  // namespace qsvt_tools::circuit
+```
+
+`Controls::make` accepts empty controls, rejects duplicate qubits, and sorts by ascending qubit while retaining each qubit/state pair. Add `{fmt}` formatter specializations for both error structs.
+
+- [ ] Create `qsvt_circuit_core` and alias `quest_qsvt::circuit_core`; link Eigen, fmt, range-v3, Boost.MP11, and Boost.Hana publicly, with no QuEST or spdlog.
+- [ ] Set `EXPORT_NAME circuit_core` on `qsvt_circuit_core` so the installed target is also `quest_qsvt::circuit_core`, not `quest_qsvt::qsvt_circuit_core`.
+- [ ] Create `unit_tests_circuit_core` with Catch2 prefix `unittests.circuit_core.` and initially add only `circuit_values_tests.cpp`.
+- [ ] Write tests for no implicit integer/double conversion, widths, boundary values, empty/duplicate controls, stable sorting, and structured formatting; run them to see missing-type failures.
+- [ ] Implement the values and errors, then build the standalone public headers and tests.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core public_header_checks --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][values]'
+```
+
+- [ ] Commit.
+
+```text
+feat(circuit): add strong composition values
+```
+
+### Task 4: Add validated identity payloads and the authoritative MP11 gate registry
+
+**Files:**
+- Create: `src/qsvt_tools/include/circuit/payloads.hpp`
+- Create: `src/qsvt_tools/include/gates/gates.hpp`
+- Create: `src/qsvt_tools/include/gates/traits.hpp`
+- Create: `src/qsvt_tools/include/gates/registry.hpp`
+- Create: `src/qsvt_tools/src/circuit/payloads.cpp`
+- Create: `src/qsvt_tools/src/circuit/gates.cpp`
+- Create: `test/qsvt_tools/circuit_payload_tests.cpp`
+- Create: `test/qsvt_tools/gate_registry_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Payload interface:**
+
+```cpp
+class UnitaryPayload final;
+class IsometryPayload final;
+class DiagonalPayload final;
+class PauliPayload final;
+class DenseProjectorPayload final;
+
+using UnitaryHandle = std::shared_ptr<UnitaryPayload const>;
+using IsometryHandle = std::shared_ptr<IsometryPayload const>;
+using DiagonalHandle = std::shared_ptr<DiagonalPayload const>;
+using PauliHandle = std::shared_ptr<PauliPayload const>;
+using DenseProjectorHandle = std::shared_ptr<DenseProjectorPayload const>;
+
+struct ValidationTolerance {
+  double relative = 1e-10;
+};
+
+[[nodiscard]] auto make_unitary(Eigen::MatrixXcd, ValidationTolerance = {})
+    -> std::expected<UnitaryHandle, BuildError>;
+[[nodiscard]] auto make_isometry(Eigen::MatrixXcd, ValidationTolerance = {})
+    -> std::expected<IsometryHandle, BuildError>;
+[[nodiscard]] auto make_diagonal(Eigen::VectorXcd, ValidationTolerance = {})
+    -> std::expected<DiagonalHandle, BuildError>;
+[[nodiscard]] auto make_pauli_word(std::string)
+    -> std::expected<PauliHandle, BuildError>;
+[[nodiscard]] auto make_dense_projector(
+    Eigen::MatrixXcd, ValidationTolerance = {})
+    -> std::expected<DenseProjectorHandle, BuildError>;
+
+struct CoordinateProjector {
+  std::size_t dimension;
+  std::vector<std::size_t> basis_indices;
+};
+struct IsometryProjector { IsometryHandle isometry; };
+struct DenseProjector { DenseProjectorHandle projector; };
+using Projector = std::variant<
+    CoordinateProjector, IsometryProjector, DenseProjector>;
+using ProjectorHandle = std::shared_ptr<Projector const>;
+```
+
+All payload classes have private constructors, read-only `value()`/`bytes()` accessors, and identity by handle address. Factories validate finite values, power-of-two dimensions, relative unitarity/Hermiticity, isometry normalization, projector idempotence, and unit-modulus diagonal entries.
+
+**Registry:**
+
+```cpp
+using gate_registry = boost::mp11::mp_list<
+    GQSVTRotation,
+    PauliX, PauliY, PauliZ, Hadamard, Phase, TGate,
+    RotateX, RotateY, RotateZ, AxisRotation,
+    Swap, SqrtSwap,
+    MultiQubitPhaseFlip, MultiQubitPhaseShift,
+    PhaseGadget, PauliString, PauliGadget,
+    DiagonalUnitary, DenseUnitary,
+    ProjectorPhase, ProjectorReflection>;
+
+using Gate = boost::mp11::mp_rename<gate_registry, std::variant>;
+
+template<class>
+struct gate_traits;  // intentionally undefined
+
+template<class T>
+concept UnitaryGate = boost::mp11::mp_contains<
+    gate_registry, std::remove_cvref_t<T>>::value;
+
+enum class Orientation : std::uint8_t { forward, adjoint };
+
+template<UnitaryGate G>
+struct OrientedGateView {
+  G const& gate;
+  Orientation orientation;
+};
+```
+
+Each gate is a final immutable record. Fixed arities use `std::array<Qubit, N>`; dynamic arities own private immutable vectors and expose spans. Every explicit `gate_traits<G>` provides arity, capabilities, validation, exact adjoint/orientation rules, payload visitation, and `{fmt}` metadata. Generate `gate_types` as a Hana tuple from `gate_registry`; Hana is never a separate list. Legacy state-controlled dense unitaries lower to `control(gate(DenseUnitary), controls)`, and state-controlled reflections lower to `control(gate(ProjectorReflection), controls)`; no separate controlled or isometry-reflection gate type survives.
+
+- [ ] Write compile-time tests proving registry uniqueness, exact generated variant equality, final non-inheriting gate types, complete traits, and absence of a permissive fallback.
+- [ ] Write payload/gate validation tests covering every invalid matrix, isometry, projector, axis, Pauli, target, and nonfinite parameter case.
+- [ ] Assert equal-valued separately-created payloads have distinct identities while copied handles share identity.
+- [ ] Implement all gate records and traits without including `<quest.h>`.
+- [ ] Keep the legacy gate hierarchy in place for differential tests; do not use it from the new registry.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core public_header_checks --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][payload]'
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][registry]'
+```
+
+- [ ] Commit.
+
+```text
+feat(circuit): define immutable gate registry
+```
+
+### Task 5: Add the capability-typed expression DSL
+
+**Files:**
+- Create: `src/qsvt_tools/include/circuit/capabilities.hpp`
+- Create: `src/qsvt_tools/include/circuit/expression.hpp`
+- Create: `src/qsvt_tools/include/circuit/detail/expression_traits.hpp`
+- Create: `test/qsvt_tools/circuit_expression_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Public interface:**
+
+```cpp
+struct adjoint_capability;
+struct control_capability;
+struct shift_capability;
+
+using unitary_capabilities = boost::mp11::mp_list<
+    adjoint_capability, control_capability, shift_capability>;
+
+template<class>
+struct expression_traits;  // intentionally undefined
+
+template<class T>
+using capabilities_t =
+    typename expression_traits<std::remove_cvref_t<T>>::capabilities;
+
+template<class T, class Capability>
+inline constexpr bool has_capability_v =
+    boost::mp11::mp_contains<capabilities_t<T>, Capability>::value;
+
+template<class Subset, class Superset>
+concept CapabilitySubset = boost::mp11::mp_empty<
+    boost::mp11::mp_set_difference<Subset, Superset>>::value;
+
+template<class T>
+concept Expression = requires {
+  typename expression_traits<std::remove_cvref_t<T>>::capabilities;
+  typename expression_traits<std::remove_cvref_t<T>>::category;
+};
+
+template<class T>
+concept Adjointable =
+    Expression<T> && has_capability_v<T, adjoint_capability>;
+template<class T>
+concept Controllable =
+    Expression<T> && has_capability_v<T, control_capability>;
+template<class T>
+concept Relocatable =
+    Expression<T> && has_capability_v<T, shift_capability>;
+
+template<UnitaryGate G> class GateExpr;
+template<Expression... E> class StaticSequence;
+template<Expression Round> class DynSeq;
+template<Adjointable E> class AdjointExpr;
+template<Controllable E> class ControlExpr;
+template<Relocatable E> class ShiftExpr;
+template<Expression E> class SharedExpr;
+template<class Caps, Expression E> class WeakenedExpr;
+
+template<UnitaryGate G>
+[[nodiscard]] constexpr auto gate(G&&)
+    -> GateExpr<std::remove_cvref_t<G>>;
+template<Expression... E>
+[[nodiscard]] constexpr auto sequence(E&&...)
+    -> StaticSequence<std::remove_cvref_t<E>...>;
+template<std::ranges::input_range R>
+  requires Expression<
+      std::remove_cvref_t<std::ranges::range_value_t<R>>>
+[[nodiscard]] auto sequence(R&&)
+    -> DynSeq<std::remove_cvref_t<std::ranges::range_value_t<R>>>;
+template<Adjointable E> [[nodiscard]] constexpr auto adjoint(E&&);
+template<Controllable E> [[nodiscard]] auto control(E&&, Controls);
+template<Relocatable E>
+[[nodiscard]] constexpr auto shift(E&&, QubitOffset);
+template<Expression E>
+[[nodiscard]] auto share(E&&) -> SharedExpr<std::remove_cvref_t<E>>;
+template<class Caps, Expression E>
+  requires CapabilitySubset<Caps, capabilities_t<E>>
+[[nodiscard]] constexpr auto weaken(E&&)
+    -> WeakenedExpr<Caps, std::remove_cvref_t<E>>;
+```
+
+`StaticSequence` stores a tuple, sequence capabilities are the MP11 intersection of child capability sets, `DynSeq<Round>` owns a private contiguous vector, and `SharedExpr` owns `shared_ptr<const E>` so copied wrappers preserve explicit identity.
+
+- [ ] Write type-level tests for every combinator and capability intersection.
+- [ ] Add negative `requires` assertions showing unsupported adjoint/control/shift and capability strengthening fail to instantiate.
+- [ ] Assert degree 1, 128, and 8105 ranges all produce exactly the same `DynSeq` C++ type.
+- [ ] Assert expression values expose no execution/backend methods and no mutable child access.
+- [ ] Implement the DSL and keep every combinator pure.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][expression]'
+```
+
+- [ ] Commit.
+
+```text
+feat(circuit): add typed expression composition
+```
+
+### Task 6: Freeze expressions into a checked segmented arena
+
+**Files:**
+- Create: `src/qsvt_tools/include/circuit/circuit.hpp`
+- Create: `src/qsvt_tools/include/circuit/freeze.hpp`
+- Create: `src/qsvt_tools/include/circuit/detail/freeze_impl.hpp`
+- Create: `src/qsvt_tools/src/circuit/arena.hpp`
+- Create: `src/qsvt_tools/src/circuit/frozen_graph.hpp`
+- Create: `src/qsvt_tools/src/circuit/freeze.cpp`
+- Create: `test/qsvt_tools/circuit_freeze_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Public interface:**
+
+```cpp
+template<class Caps = unitary_capabilities>
+class Circuit final {
+ public:
+  Circuit(Circuit const&) noexcept = default;
+  Circuit(Circuit&&) noexcept = default;
+  auto operator=(Circuit const&) noexcept -> Circuit& = default;
+  auto operator=(Circuit&&) noexcept -> Circuit& = default;
+
+  [[nodiscard]] auto shape() const noexcept -> RegisterShape;
+  [[nodiscard]] auto empty() const noexcept -> bool;
+
+ private:
+  explicit Circuit(std::shared_ptr<detail::FrozenGraph const>);
+  std::shared_ptr<detail::FrozenGraph const> graph_;
+  template<Expression E>
+  friend auto freeze(E&&, RegisterShape)
+      -> std::expected<Circuit<capabilities_t<E>>, FreezeError>;
+};
+
+using UnitaryCircuit = Circuit<unitary_capabilities>;
+
+template<class Caps>
+struct expression_traits<Circuit<Caps>> {
+  using capabilities = Caps;
+  using category = frozen_expression_category;
+};
+
+template<Expression E>
+[[nodiscard]] auto freeze(E&&, RegisterShape)
+    -> std::expected<Circuit<capabilities_t<E>>, FreezeError>;
+```
+
+**Private arena:**
+
+```cpp
+struct NodeId { std::uint32_t value; };
+struct SegmentSlot { std::uint32_t value; };
+struct NodeRef { SegmentSlot segment; NodeId node; };
+
+enum class NodeKind : std::uint8_t {
+  empty, gate, sequence, adjoint, control, shift
+};
+```
+
+Each `ArenaSegment` stores compact node, edge, dynamic-operand, control, and scalar banks plus a deduplicated import table. Node records own no child pointers and no Eigen values. Pass one validates, canonicalizes enough to calculate exact checked sizes, and records a build plan. Pass two reserves every pool once and emits local children before parents; cross-segment references may point only to already-published segments. Tests require one reservation per pool, `capacity() >= planned_size`, and accounting from actual capacity; they must not assume the standard library returns capacity exactly equal to the requested reserve.
+
+- [ ] Write red tests for empty/single/static/dynamic circuits, imported frozen circuits, explicit sharing, one-shot pool reservation with sufficient capacity, topological order, and every fixed-width overflow code.
+- [ ] Implement pass one without publishing any graph state.
+- [ ] Implement pass two and publish only after all pools and imports are complete.
+- [ ] Assert a failed freeze leaves imported circuits and payloads unchanged.
+- [ ] Assert repeating a `SharedExpr` emits one local physical node but retains repeated logical occurrences.
+- [ ] Assert independently frozen circuits are imported once per segment, regardless of logical reuse count.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][freeze]'
+```
+
+- [ ] Commit.
+
+```text
+feat(circuit): freeze expressions into segmented DAG storage
+```
+
+### Task 7: Canonicalize wrappers and make deep graph lifetime iterative
+
+**Files:**
+- Modify: `src/qsvt_tools/include/circuit/detail/freeze_impl.hpp`
+- Modify: `src/qsvt_tools/src/circuit/freeze.cpp`
+- Modify: `src/qsvt_tools/src/circuit/frozen_graph.hpp`
+- Modify: `test/qsvt_tools/circuit_freeze_tests.cpp`
+
+- [ ] Add one focused failing test for each canonical rule: empty and singleton sequences, nested local sequences, double adjoints, zero/nested shifts, empty/nested compatible controls, conflicting controls, resolved control/target overlap, out-of-register qubits, and adjoint sequence reversal.
+- [ ] Preserve imported shared circuits as imports while flattening only local sequences.
+- [ ] Resolve nested shifts with checked signed arithmetic before validating targets and controls.
+- [ ] Preserve zero- and one-state controls and canonicalize their order without changing state associations.
+- [ ] Add a 100,000-wrapper circuit test that freezes, counts, walks, prepares later, and destroys without recursion.
+- [ ] Prevent recursive import-chain teardown with a private intrusive `SegmentHandle`. Each `ArenaSegment` has an atomic reference count and a `release_next` link used only after the count reaches zero; its import table owns `SegmentHandle` values. Copies increment with relaxed ordering, final release uses acquire-release ordering, and the zero-count owner pushes the segment onto an intrusive pending list, detaches/decrements its imported handles, and deletes segments iteratively without allocation or recursion. `Circuit` still owns `shared_ptr<const FrozenGraph>`; only private segment-to-segment ownership uses this handle. Do not rebuild a transitive flat ownership closure for each wrapper, which would make repeated wrapper freezing quadratic.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][canonical]'
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][deep]'
+```
+
+- [ ] Commit.
+
+```text
+feat(circuit): canonicalize structural wrappers
+```
+
+### Task 8: Add semantic inspection and exact persistent-storage accounting
+
+**Files:**
+- Create: `src/qsvt_tools/include/circuit/inspection.hpp`
+- Create: `src/qsvt_tools/include/circuit/stats.hpp`
+- Create: `src/qsvt_tools/src/circuit/inspection.cpp`
+- Create: `src/qsvt_tools/src/circuit/stats.cpp`
+- Create: `test/qsvt_tools/circuit_inspection_tests.cpp`
+- Create: `test/qsvt_tools/circuit_stats_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Public interface:**
+
+```cpp
+struct NodeKey {
+  std::uint64_t value;
+  auto operator<=>(NodeKey const&) const = default;
+};
+
+enum class NodeCategory : std::uint8_t {
+  empty, gate, sequence, adjoint, control, shift
+};
+
+struct NodeView {
+  NodeKey id;
+  NodeCategory category;
+  std::string_view gate_name;
+  std::span<Qubit const> targets;
+  std::span<Control const> controls;
+  std::span<double const> scalars;
+  std::span<std::uintptr_t const> payload_identities;
+};
+
+template<class Caps, class Visitor>
+auto walk(Circuit<Caps> const&, Visitor&&) -> void;
+
+template<class Caps>
+[[nodiscard]] auto required_qubits(Circuit<Caps> const&) noexcept
+    -> std::uint32_t;
+template<class Caps>
+[[nodiscard]] auto logical_gate_count(Circuit<Caps> const&)
+    -> std::size_t;
+template<class Caps>
+[[nodiscard]] auto format_as(Circuit<Caps> const&) -> std::string;
+
+struct CircuitStorageStats {
+  std::size_t unique_segment_count{};
+  std::size_t unique_physical_node_count{};
+  std::size_t logical_gate_count{};
+  std::size_t edge_count{};
+  std::size_t edge_bytes{};
+  std::size_t operand_count{};
+  std::size_t operand_bytes{};
+  std::size_t control_count{};
+  std::size_t control_bytes{};
+  std::size_t scalar_count{};
+  std::size_t scalar_bytes{};
+  std::size_t graph_capacity_bytes{};
+  std::size_t unique_unitary_payload_count{};
+  std::size_t unique_unitary_payload_bytes{};
+  std::size_t unique_isometry_payload_count{};
+  std::size_t unique_isometry_payload_bytes{};
+  std::size_t unique_diagonal_payload_count{};
+  std::size_t unique_diagonal_payload_bytes{};
+  std::size_t unique_pauli_payload_count{};
+  std::size_t unique_pauli_payload_bytes{};
+  std::size_t unique_projector_payload_count{};
+  std::size_t unique_projector_payload_bytes{};
+  std::size_t total_unique_persistent_host_bytes{};
+  bool overflow{};
+  bool complete{true};
+};
+
+template<class Caps>
+[[nodiscard]] auto storage_stats(Circuit<Caps> const&)
+    -> CircuitStorageStats;
+```
+
+- [ ] Write traversal tests proving stable semantic order and iterative behavior without exposing arena vectors, import slots, child handles, or ownership pointers.
+- [ ] Write exact identity-deduplicated stats tests for every pool and payload category.
+- [ ] Assert copy changes no storage, wrappers add no payload bytes, coordinate projectors add no dense bytes, and imported segments/payloads count once.
+- [ ] Assert matrix payload bytes are constant and scalar/logical counts are linear at degrees 1, 16, 64, and 128.
+- [ ] Use checked addition throughout; overflow marks `overflow=true` and `complete=false` rather than wrapping.
+- [ ] Through a private test-only graph fixture, verify defensive logical-occurrence accounting marks an internal cycle/reference invariant failure incomplete instead of looping, even though production freeze cannot emit a cycle.
+- [ ] Add compile-time detection tests proving `root_handle`, public node variants, and raw arena accessors are absent.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][inspection]'
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][stats]'
+```
+
+- [ ] Commit.
+
+```text
+feat(circuit): add semantic inspection and storage stats
+```
+
+### Task 9: Add a compile-time-exhaustive recording backend
+
+**Files:**
+- Create: `src/qsvt_tools/include/circuit/backend.hpp`
+- Create: `src/qsvt_tools/include/circuit/recording.hpp`
+- Create: `src/qsvt_tools/src/circuit/recording.cpp`
+- Create: `test/qsvt_tools/recording_backend_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Public interface:**
+
+```cpp
+template<class Backend, class G>
+concept LowersGate = UnitaryGate<G> &&
+    requires(Backend& backend,
+             OrientedGateView<G> gate,
+             std::span<Qubit const> targets,
+             std::span<Control const> controls) {
+      { backend.lower(gate, targets, controls) }
+          -> std::same_as<
+              std::expected<void, typename Backend::error_type>>;
+    };
+
+template<class Backend>
+inline constexpr bool backend_covers_registry_v = []<class... G>(
+    boost::mp11::mp_list<G...>) {
+  using Supported = typename Backend::supported_gates;
+  return boost::mp11::mp_same<
+             boost::mp11::mp_unique<Supported>, Supported>::value &&
+         boost::mp11::mp_empty<
+             boost::mp11::mp_set_difference<
+                 gates::gate_registry, Supported>>::value &&
+         boost::mp11::mp_empty<
+             boost::mp11::mp_set_difference<
+                 Supported, gates::gate_registry>>::value &&
+         (LowersGate<Backend, G> && ...);
+}(gates::gate_registry{});
+
+struct RecordingError {
+  std::size_t logical_instruction{};
+  std::string_view gate{};
+};
+
+struct RecordedInstruction {
+  std::string_view gate;
+  Orientation orientation;
+  std::vector<Qubit> targets;
+  std::vector<Control> controls;
+  std::vector<double> scalars;
+  std::vector<std::uintptr_t> payload_identities;
+  auto operator==(RecordedInstruction const&) const -> bool = default;
+};
+
+class Recording final {
+ public:
+  [[nodiscard]] auto instructions() const noexcept
+      -> std::span<RecordedInstruction const>;
+  [[nodiscard]] auto format() const -> std::string;
+};
+
+class RecordingBackend final {
+ public:
+  using error_type = RecordingError;
+  using supported_gates = gates::gate_registry;
+
+  template<UnitaryGate G>
+  [[nodiscard]] auto lower(
+      OrientedGateView<G>,
+      std::span<Qubit const>,
+      std::span<Control const>)
+      -> std::expected<void, RecordingError>;
+};
+
+static_assert(backend_covers_registry_v<RecordingBackend>);
+
+template<class Caps>
+[[nodiscard]] auto record(Circuit<Caps> const&)
+    -> std::expected<Recording, RecordingError>;
+```
+
+- [ ] Write MP11 tests that instantiate deliberately incomplete, duplicate, and extra backend registries and assert the coverage concept is false.
+- [ ] Generate one sample per registered gate without a catch-all sample factory.
+- [ ] Verify forward order, adjoint reversal/orientation, nested controls/states, shifts, controlled global phase, and repeated logical instructions over shared/imported nodes.
+- [ ] Verify recording a 100,000-wrapper graph is iterative.
+- [ ] Implement backend traversal only through the versioned private semantic-view adapter used by all future backends.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_circuit_core \
+  '[circuit][recording]'
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.circuit_core\.'
+git diff --check
+```
+
+- [ ] Commit.
+
+```text
+feat(circuit): add exhaustive recording backend
+```
+
+### Task 10: Establish the QuEST 4.3 backend boundary and lower to contiguous instructions
+
+**Files:**
+- Modify locally, do not commit: `CMakeUserPresets.json`
+- Modify: `ProjectOptions.cmake`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+- Create: `src/qsvt_tools/include/backend/quest_executor.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/executor.cpp`
+- Create: `src/qsvt_tools/src/backend/quest/detail/instruction.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/detail/lowering.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/lowering.cpp`
+- Create: `test/qsvt_tools/quest_executor_api_tests.cpp`
+- Create: `test/qsvt_tools/quest_executor_lowering_tests.cpp`
+
+**Dependency boundary:**
+
+```cmake
+option(quest_qsvt_ENABLE_QUEST "Build the QuEST executor and deterministic transforms" ON)
+
+if(quest_qsvt_ENABLE_QUEST)
+  find_package(QuEST 4.3 CONFIG REQUIRED)
+endif()
+```
+
+Remove the QuEST 4.2 CPM fallback. Create `qsvt_quest_executor`, set `EXPORT_NAME executor`, and alias `quest_qsvt::quest_executor`; it links `quest_qsvt::circuit_core` and `QuEST::QuEST`. Core headers remain compilable with `quest_qsvt_ENABLE_QUEST=OFF`.
+
+Before the green configure, point the copied preset at the user's QuEST 4.3 package and verify its `QuESTConfigVersion.cmake` reports at least 4.3. A deliberate configure against `/Users/erich/Projects/opt/quest` must fail because that package currently reports 4.2.0.
+
+- [ ] Locate and read the intended package's `QuESTConfigVersion.cmake` before editing dependency logic. If no package reports at least 4.3, stop this task and ask for the user's 4.3 install/source revision; do not relabel a 4.2 package or guess an unreleased fetch tag.
+
+**Public interface:**
+
+```cpp
+namespace qsvt_tools::backend::quest {
+
+enum class PrepareErrorCode : std::uint8_t {
+  environment_inactive,
+  lowering_failed,
+  size_overflow,
+  native_create_failed,
+  native_sync_failed
+};
+
+struct PrepareError {
+  PrepareErrorCode code;
+  std::optional<std::size_t> instruction_index;
+  std::string detail;
+};
+
+enum class ExecutionErrorCode : std::uint8_t {
+  environment_inactive,
+  insufficient_qubits,
+  preparation_failed,
+  application_failed
+};
+
+struct ExecutionError {
+  ExecutionErrorCode code;
+  std::optional<std::size_t> instruction_index;
+  std::string detail;
+};
+
+struct PreparedCircuitStats;
+struct ExecutionStats;
+
+class PreparedCircuit final {
+ public:
+  ~PreparedCircuit();
+  PreparedCircuit(PreparedCircuit&&) noexcept;
+  auto operator=(PreparedCircuit&&) noexcept -> PreparedCircuit&;
+  PreparedCircuit(PreparedCircuit const&) = delete;
+  auto operator=(PreparedCircuit const&) -> PreparedCircuit& = delete;
+
+  [[nodiscard]] auto execute(Qureg&)
+      -> std::expected<ExecutionStats, ExecutionError>;
+  [[nodiscard]] auto stats() const noexcept
+      -> PreparedCircuitStats const&;
+  [[nodiscard]] auto required_qubits() const noexcept -> std::uint32_t;
+
+ private:
+  struct Impl;
+  explicit PreparedCircuit(std::unique_ptr<Impl>);
+  std::unique_ptr<Impl> impl_;
+  friend class QuESTExecutor;
+};
+
+class QuESTExecutor final {
+ public:
+  template<class Caps>
+  [[nodiscard]] auto execute(circuit::Circuit<Caps> const&, Qureg&) const
+      -> std::expected<ExecutionStats, ExecutionError>;
+
+  template<class Caps>
+  [[nodiscard]] auto prepare(circuit::Circuit<Caps> const&) const
+      -> std::expected<PreparedCircuit, PrepareError>;
+};
+
+}  // namespace qsvt_tools::backend::quest
+```
+
+**Private prepared representation:**
+
+```cpp
+enum class NativeRepresentation : std::uint8_t { dense, diagonal };
+
+struct Slice32 {
+  std::uint32_t offset;
+  std::uint32_t count;
+};
+
+struct PreparedInstruction {
+  gates::Gate gate;
+  Slice32 targets;
+  Slice32 controls;
+  gates::Orientation orientation;
+  std::optional<std::uint32_t> native_index;
+};
+
+struct PreparedProgram {
+  std::vector<PreparedInstruction> instructions;
+  std::vector<circuit::Qubit> targets;
+  std::vector<circuit::Control> controls;
+  std::uint32_t required_qubits;
+};
+
+template<class Gate>
+struct lowering_traits;  // intentionally undefined
+```
+
+- [ ] Add API tests for move-only/noexcept-movable `PreparedCircuit`, both `std::expected` signatures, and structured error formatting.
+- [ ] Document that the executor borrows the already-active QuEST 4.3 environment, never initializes/finalizes it, owns no hidden thread-local state, and returns a non-thread-safe prepared object that must be destroyed before environment finalization; the source `Circuit` remains immutable and concurrently readable.
+- [ ] Add lowering tests comparing instruction order, orientation, resolved shifts, and controls with the recording backend.
+- [ ] Assert target/control banks use checked 32-bit slices and the 100,000-wrapper case lowers iteratively.
+- [ ] Generate exact QuEST lowering coverage assertions from `gate_registry`; missing, duplicate, or extra traits must fail compile-time coverage.
+- [ ] Implement lowering during preparation only. Warm execution must never reconstruct a gate or traverse the graph.
+
+```bash
+cmake --preset=clion-clang-debug
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor public_header_checks --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.(api|lowering)'
+```
+
+- [ ] Commit.
+
+```text
+build(executor): require QuEST 4.3 and add lowering boundary
+```
+
+### Task 11: Own QuEST native resources with move-only RAII and injected failure tests
+
+**Files:**
+- Create: `src/qsvt_tools/src/backend/quest/detail/native_api.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/detail/native_resource.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/native_api.cpp`
+- Create: `test/qsvt_tools/quest_executor_resource_tests.cpp`
+- Create: `test/qsvt_tools/support/failing_native_api.hpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Internal contract:**
+
+```cpp
+template<class Api>
+concept NativeMatrixApi = requires(
+    Api& api,
+    typename Api::Matrix& matrix,
+    std::uint32_t qubits,
+    std::size_t row,
+    std::size_t column,
+    qcomp value) {
+  { api.environment_active() } noexcept -> std::same_as<bool>;
+  { api.create_matrix(qubits) }
+      -> std::same_as<std::expected<typename Api::Matrix, NativeError>>;
+  { api.write(matrix, row, column, value) } noexcept;
+  { api.sync(matrix) } -> std::same_as<std::expected<void, NativeError>>;
+  { api.destroy(matrix) } noexcept;
+};
+
+template<NativeMatrixApi Api>
+class UniqueNativeMatrix final {
+ public:
+  [[nodiscard]] static auto create(Api&, std::uint32_t)
+      -> std::expected<UniqueNativeMatrix, NativeError>;
+  ~UniqueNativeMatrix();
+  UniqueNativeMatrix(UniqueNativeMatrix&&) noexcept;
+  auto operator=(UniqueNativeMatrix&&) noexcept
+      -> UniqueNativeMatrix&;
+  UniqueNativeMatrix(UniqueNativeMatrix const&) = delete;
+  auto operator=(UniqueNativeMatrix const&)
+      -> UniqueNativeMatrix& = delete;
+  [[nodiscard]] auto get() noexcept -> typename Api::Matrix&;
+};
+```
+
+`QuestNativeApi` wraps only QuEST 4.3 calls, translates QuEST validation/resource failures into `NativeError`, never initializes/finalizes the environment, never changes the process-global error handler, and destroys resources `noexcept`.
+
+- [ ] Write a fake native API that can fail at each create, fill, and sync ordinal and counts every successful create/destroy.
+- [ ] Assert every partial preparation failure destroys all prior resources, leaves zero live handles, publishes no `PreparedCircuit`, and leaves source graph/payloads unchanged.
+- [ ] Verify move construction, move assignment, empty moved-from destruction, and explicit reverse destruction order.
+- [ ] Implement the RAII wrappers and QuEST adapter only after all failure tests are red.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.resources'
+```
+
+- [ ] Commit.
+
+```text
+feat(executor): own QuEST native resources with RAII
+```
+
+### Task 12: Cache native matrices by payload identity, representation, and orientation
+
+**Files:**
+- Create: `src/qsvt_tools/src/backend/quest/detail/native_cache.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/native_cache.cpp`
+- Create: `test/qsvt_tools/quest_executor_cache_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Internal interface:**
+
+```cpp
+struct PayloadIdentity {
+  std::uintptr_t value;
+  auto operator<=>(PayloadIdentity const&) const = default;
+};
+
+struct NativeMatrixKey {
+  PayloadIdentity payload;
+  NativeRepresentation representation;
+  gates::Orientation orientation;
+  auto operator<=>(NativeMatrixKey const&) const = default;
+};
+
+template<NativeMatrixApi Api>
+class NativeMatrixCache final {
+ public:
+  [[nodiscard]] auto get_or_compile(
+      circuit::UnitaryHandle const&,
+      NativeRepresentation,
+      gates::Orientation)
+      -> std::expected<std::uint32_t, PrepareError>;
+  [[nodiscard]] auto at(std::uint32_t) noexcept
+      -> typename Api::Matrix&;
+};
+```
+
+Reserve a flat vector of cache entries from the preparation plan; do not use a node-allocating map in the warm path. Stream an adjoint directly as `conj(payload(column, row))` into native storage and never create an Eigen adjoint matrix or host copy.
+
+- [ ] Write a circuit using the same payload forward twice and adjoint twice; require two compilations and two hits.
+- [ ] Capture fake-native values and compare both orientations element by element.
+- [ ] Repeat across two imported frozen segments sharing the same payload handle.
+- [ ] Assert cache hits do not change native bytes or live-handle counts.
+- [ ] Implement checked cache indexing and identity/orientation lookup.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.cache'
+```
+
+- [ ] Commit.
+
+```text
+feat(executor): cache native matrices by payload orientation
+```
+
+### Task 13: Prepare arity-indexed structured scratch and coordinate-projector lowering
+
+**Files:**
+- Create: `src/qsvt_tools/src/backend/quest/detail/structured_scratch.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/structured_scratch.cpp`
+- Create: `test/qsvt_tools/quest_executor_scratch_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Internal interface:**
+
+```cpp
+struct StructuredScratchStats {
+  std::size_t allocations{};
+  std::size_t resident_bytes{};
+  std::size_t largest_bytes{};
+};
+
+template<NativeMatrixApi Api>
+class StructuredScratchPool final {
+ public:
+  [[nodiscard]] static auto prepare(
+      Api&,
+      std::span<std::uint32_t const> required_arities)
+      -> std::expected<StructuredScratchPool, PrepareError>;
+  [[nodiscard]] auto matrix_for(std::uint32_t) noexcept
+      -> typename Api::Matrix&;
+  [[nodiscard]] auto stats() const noexcept
+      -> StructuredScratchStats;
+};
+```
+
+Sort and deduplicate the arity table during preparation. Coordinate projectors use QuEST conditioned-phase primitives and a pre-sized target/control/state work buffer, never a dense scratch matrix. Isometry and dense projectors use the scratch matching their arity.
+
+- [ ] Test one scratch for repeated same-arity projector phase/reflection operations.
+- [ ] Test one scratch per distinct mixed arity and verify the resident sum/largest fields separately.
+- [ ] Compare scratch-filled matrices against dense `exp(i phi (2P-I))` and `2P-I` references.
+- [ ] Verify coordinate projectors create no native dense matrix, preserve controlled global phase, and make no warm allocation.
+- [ ] Inject failure at every scratch allocation and assert all prior resources are destroyed.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.scratch'
+```
+
+- [ ] Commit.
+
+```text
+feat(executor): prepare bounded structured scratch pools
+```
+
+### Task 14: Implement cold and prepared execution with explicit failure guarantees
+
+**Files:**
+- Create: `src/qsvt_tools/src/backend/quest/detail/apply_instruction.hpp`
+- Modify: `src/qsvt_tools/include/backend/quest_executor.hpp`
+- Modify: `src/qsvt_tools/src/backend/quest/executor.cpp`
+- Create: `test/qsvt_tools/quest_executor_execution_tests.cpp`
+- Create: `test/qsvt_tools/quest_executor_stats_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Public accounting:**
+
+```cpp
+struct PreparedCircuitStats {
+  std::size_t instruction_count{};
+  std::size_t instruction_bytes{};
+  std::size_t operand_bytes{};
+  std::size_t control_bytes{};
+  std::size_t native_matrix_compilations{};
+  std::size_t native_matrix_cache_hits{};
+  std::size_t native_host_bytes{};
+  std::size_t native_device_bytes{};
+  std::size_t peak_native_host_bytes{};
+  std::size_t peak_native_device_bytes{};
+  std::size_t scratch_allocations{};
+  std::size_t resident_scratch_bytes{};
+  std::size_t largest_scratch_bytes{};
+  std::size_t live_native_handles{};
+  std::size_t total_prepared_host_bytes{};
+  bool complete{true};
+};
+
+struct ExecutionStats {
+  std::size_t instructions_applied{};
+  std::size_t executor_host_allocations{};
+  std::size_t native_matrix_compilations{};
+};
+```
+
+Execution performs all checks before the first mutation, then applies the immutable instruction stream using QuEST pointer/count overloads rather than by-value vector overloads. Cold execution is defined only as prepare, execute, and deterministic destruction of the ephemeral prepared object before return.
+
+```cpp
+template<class Caps>
+auto QuESTExecutor::execute(
+    circuit::Circuit<Caps> const& circuit, Qureg& target) const
+    -> std::expected<ExecutionStats, ExecutionError> {
+  auto prepared = prepare(circuit);
+  if (!prepared) {
+    return std::unexpected(map_prepare_error(prepared.error()));
+  }
+  return prepared->execute(target);
+}
+```
+
+- [ ] Add sentinel-state tests for inactive environment, insufficient qubits, lowering/preparation failure, and first-application failure; pre-mutation failures must leave amplitudes bit-identical.
+- [ ] Add a failure after instruction `k` and require `application_failed` with index `k`, without claiming rollback.
+- [ ] Assert cold and prepared paths produce identical full complex states.
+- [ ] Execute one prepared circuit twice and require zero executor host allocations and zero native compilations for both warm calls.
+- [ ] Assert prepared destruction returns live native handles to zero and cold return leaves none alive.
+- [ ] Verify accounting categories are disjoint, checked, exclude state-vector bytes, and sum exactly into `total_prepared_host_bytes`.
+- [ ] If QuEST 4.3 does not expose native device allocation sizes, report device bytes separately as unavailable and set `complete=false`; never fold an estimate into exact host totals.
+- [ ] Implement all registered QuEST 4.3 applications through compile-time-exhaustive dispatch.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.(execution|stats)'
+```
+
+- [ ] Commit.
+
+```text
+feat(executor): add cold and prepared QuEST execution
+```
+
+### Task 15: Differentially verify every registered gate and checkpoint the new core/executor
+
+**Files:**
+- Create: `test/qsvt_tools/support/dense_circuit_reference.hpp`
+- Create: `test/qsvt_tools/support/gate_samples.hpp`
+- Create: `test/qsvt_tools/quest_executor_differential_tests.cpp`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+`gate_samples<Gate>` has no primary fallback. Generate sections from the authoritative registry:
+
+```cpp
+boost::mp11::mp_for_each<qsvt_tools::gates::gate_registry>([](auto type) {
+  using Gate = typename decltype(type)::type;
+  // Freeze each explicit sample, record it, execute it, and compare it
+  // against a direct dense reference and the legacy QuEST result.
+});
+```
+
+- [ ] Cover every gate in forward and adjoint orientation, with structural zero-/one-state control and a nonzero shift.
+- [ ] Cover nested control ordering, target ordering, imported circuits, and shared payload identity.
+- [ ] Add the dedicated controlled-global-phase case `U = exp(0.37 i) I` on a superposition spanning controlled and uncontrolled branches; compare complex amplitudes, not probabilities.
+- [ ] Compare the recording backend, new QuEST executor, direct dense reference, and legacy executor for each sample.
+- [ ] Run ASan/UBSan configuration if its repository preset exists; otherwise run the configured Clang debug sanitizer options without creating a new platform matrix.
+- [ ] Require native compilation at most once per payload/representation/orientation and no executor-owned allocation on repeated warm calls.
+- [ ] Keep the legacy implementation untouched after this checkpoint so remaining migrations can compare old/new results.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core unit_tests_quest_executor --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.(circuit_core|quest_executor)\.'
+git diff --check
+```
+
+- [ ] Commit.
+
+```text
+test(executor): verify every gate against dense references
+```
+
+### Task 16: Migrate projected encodings and standard QSVT to typed transforms
+
+**Files:**
+- Create: `src/qsvt_tools/include/guarantees.hpp`
+- Create: `src/qsvt_tools/include/transform.hpp`
+- Create: `src/qsvt_tools/src/transforms/layout.cpp`
+- Create: `src/qsvt_tools/src/transforms/standard.cpp`
+- Modify: `src/qsvt_tools/include/encoding/projected_unitary_encoding.hpp`
+- Modify: `src/qsvt_tools/src/projected_unitary_encoding.cpp`
+- Modify: `src/qsvt_tools/include/standard_qsvt.hpp`
+- Modify: `src/qsvt_tools/src/standard_qsvt.cpp`
+- Modify: `test/qsvt_tools/unit_tests_encoding.cpp`
+- Modify: `test/qsvt_tools/qsvt_standard_tests.cpp`
+- Modify: `test/qsvt_tools/legacy_transform_contract_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+
+**Transform interface:**
+
+```cpp
+enum class TransformBuildErrorCode : std::uint8_t {
+  invalid_encoding,
+  invalid_phase_sequence,
+  invalid_layout,
+  unsupported_route,
+  invalid_route_contract,
+  circuit_build_failed,
+  circuit_freeze_failed
+};
+
+struct TransformBuildError {
+  TransformBuildErrorCode code;
+  std::variant<std::monostate, circuit::BuildError, circuit::FreezeError> cause;
+  std::string detail;
+};
+
+class LogicalSubspaceLayout final {
+ public:
+  [[nodiscard]] auto ancillas() const noexcept
+      -> circuit::Controls const&;
+  [[nodiscard]] auto query() const noexcept
+      -> std::span<circuit::Qubit const>;
+  [[nodiscard]] auto isometry() const noexcept
+      -> circuit::IsometryHandle const&;
+
+ private:
+  circuit::Controls ancillas_;
+  std::vector<circuit::Qubit> query_;
+  circuit::IsometryHandle isometry_;
+  friend class TransformFactoryAccess;
+};
+
+class ProjectedLayout final {
+ public:
+  [[nodiscard]] auto left() const noexcept
+      -> std::shared_ptr<LogicalSubspaceLayout const> const&;
+  [[nodiscard]] auto right() const noexcept
+      -> std::shared_ptr<LogicalSubspaceLayout const> const&;
+
+ private:
+  std::shared_ptr<LogicalSubspaceLayout const> left_;
+  std::shared_ptr<LogicalSubspaceLayout const> right_;
+  friend class TransformFactoryAccess;
+};
+
+class QSVTTransform final {
+ public:
+  [[nodiscard]] auto circuit() const noexcept
+      -> circuit::UnitaryCircuit const&;
+  [[nodiscard]] auto layout() const noexcept
+      -> std::shared_ptr<ProjectedLayout const> const&;
+  [[nodiscard]] auto guarantee() const noexcept
+      -> analysis::BlockEncodingGuarantee const&;
+
+ private:
+  circuit::UnitaryCircuit circuit_;
+  std::shared_ptr<ProjectedLayout const> layout_;
+  analysis::BlockEncodingGuarantee guarantee_;
+  friend class TransformFactoryAccess;
+};
+
+using BlockEncodingFactory = std::function<
+    std::optional<block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
+        Eigen::MatrixXcd const&)>;
+```
+
+`ProjectedUnitaryEncodingCircuit` becomes a factory-only immutable class with read-only `unitary()`, `left()`, `right()`, `alpha()`, `num_qubits()`, and `projected_hermitian()` accessors. It stores one `UnitaryCircuit`, not separate materialized `unitary` and `adjoint` circuits. Its adjoint is `circuit::adjoint(encoding.unitary())`. Both projector descriptors and layout isometries are shared immutable payload handles.
+
+```cpp
+template<PublicPyQSPWxPhases Phases>
+[[nodiscard]] auto create_qsvt_transform(
+    encoding::ProjectedUnitaryEncodingCircuit const&,
+    Phases const&)
+    -> std::expected<QSVTTransform, TransformBuildError>;
+
+template<PublicPyQSPWxPhases Phases>
+[[nodiscard]] auto create_qsvt_transform(
+    Eigen::MatrixXcd const&,
+    Phases const&,
+    double hermiticity_tolerance = 1e-12,
+    BlockEncodingFactory block_encoding_factory = {})
+    -> std::expected<QSVTTransform, TransformBuildError>;
+```
+
+Move the value-only `ValidationEvidence` and `BlockEncodingGuarantee` declarations into backend-neutral `guarantees.hpp` in namespace `qsvt_tools::analysis`; propagation algorithms remain in `error_analysis.hpp/.cpp`. This lets transforms own guarantee values without a target cycle. Both public phase overloads accept only `WxSymmetricPhases` or `WxLaurentPhases`. They call the existing named pure `lower_to_canonical` exactly once and preserve list order. `CanonicalWxImagU00Phases` remains internal to standard transform construction and is never accepted from JSON. Rewrite `standard_qsvt.hpp` as a backend-neutral builder header; QuEST application belongs in `backend/quest_transforms.hpp` and no longer appears as `Circuit::apply` or an inline `Qureg` wrapper.
+
+- [ ] Create `qsvt_transforms` with `EXPORT_NAME transforms` and alias `quest_qsvt::transforms`; link it publicly to circuit core, QSP phase conventions/solvers, and other backend-neutral math dependencies. Keep legacy `qsvt_tools` linked to it during migration.
+- [ ] Convert projected encoding tests first and observe compile failures from the old mutable circuit/gate API.
+- [ ] Build a projected encoding once, explicitly `share` its unitary/projectors, generate a range-based `DynSeq`, and freeze once.
+- [ ] Preserve the alternating left/right projected-unitary query sequence and the odd/even output-block extraction rules used by the standard route.
+- [ ] Compare new and legacy circuits against committed py-qsp 0.2.0 fixtures for degree 0, odd/even monomials, and multi-term Chebyshev cases.
+- [ ] Compare square and rectangular extracted operators against SVD-defined references, including padding, scaling, zero/rank-deficient inputs, clustered singular values, and values near one.
+- [ ] Assert degrees 1, 16, 64, 128, and 8105 use the same dynamic expression type; run degree 8105 through freeze/record only, not a dense simulation.
+- [ ] Assert one unique oracle payload, shared projector/isometry identity, constant unique dense bytes, and linear scalar/logical storage.
+- [ ] Execute through `QuESTExecutor`, not a `Circuit::apply` member, and compare full states with the legacy path.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_encoding unit_tests_qsvt --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '(encoding|qsvt.*standard|legacy-contract.*standard)'
+git diff --check
+```
+
+- [ ] Commit.
+
+```text
+feat(qsvt): build standard transforms on typed circuits
+```
+
+### Task 17: Migrate the Direct Hermitian GQSVT route
+
+**Files:**
+- Create: `src/qsvt_tools/src/transforms/gqsvt_direct.cpp`
+- Modify: `src/qsvt_tools/include/transform.hpp`
+- Modify: `src/qsvt_tools/include/qsvt.hpp`
+- Modify: `src/qsvt_tools/src/circuit/gqsvt_builders.cpp`
+- Modify: `test/qsvt_tools/qsvt_gqsvt_tests.cpp`
+- Modify: `test/qsvt_tools/qsvt_route_tests.cpp`
+- Modify: `test/qsvt_tools/legacy_transform_contract_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+
+**Route-bearing value:**
+
+```cpp
+class GQSVTLayout final {
+ public:
+  [[nodiscard]] auto query() const noexcept
+      -> std::span<circuit::Qubit const>;
+  [[nodiscard]] auto input() const noexcept
+      -> std::shared_ptr<LogicalSubspaceLayout const> const&;
+  [[nodiscard]] auto output() const noexcept
+      -> std::optional<std::shared_ptr<LogicalSubspaceLayout const>> const&;
+
+ private:
+  std::vector<circuit::Qubit> query_;
+  std::shared_ptr<LogicalSubspaceLayout const> input_;
+  std::optional<std::shared_ptr<LogicalSubspaceLayout const>> output_;
+  friend class TransformFactoryAccess;
+};
+
+class PostselectionContract final {
+ public:
+  [[nodiscard]] auto requested() const noexcept -> GQSVTPostselection;
+  [[nodiscard]] auto input() const noexcept
+      -> std::shared_ptr<LogicalSubspaceLayout const> const&;
+  [[nodiscard]] auto output() const noexcept
+      -> std::optional<std::shared_ptr<LogicalSubspaceLayout const>> const&;
+
+ private:
+  GQSVTPostselection requested_;
+  std::shared_ptr<LogicalSubspaceLayout const> input_;
+  std::optional<std::shared_ptr<LogicalSubspaceLayout const>> output_;
+  friend class TransformFactoryAccess;
+};
+
+class GQSVTTransform final {
+ public:
+  [[nodiscard]] auto circuit() const noexcept
+      -> circuit::UnitaryCircuit const&;
+  [[nodiscard]] auto layout() const noexcept
+      -> std::shared_ptr<GQSVTLayout const> const&;
+  [[nodiscard]] auto route() const noexcept -> GQSVTStrategy;
+  [[nodiscard]] auto parity() const noexcept -> GQSVTParity;
+  [[nodiscard]] auto normalization() const noexcept -> double;
+  [[nodiscard]] auto postselection() const noexcept
+      -> PostselectionContract const&;
+  [[nodiscard]] auto guarantee() const noexcept
+      -> analysis::BlockEncodingGuarantee const&;
+
+ private:
+  circuit::UnitaryCircuit circuit_;
+  std::shared_ptr<GQSVTLayout const> layout_;
+  GQSVTStrategy route_;
+  GQSVTParity parity_;
+  double normalization_;
+  PostselectionContract postselection_;
+  analysis::BlockEncodingGuarantee guarantee_;
+  friend class TransformFactoryAccess;
+};
+
+[[nodiscard]] auto create_gqsvt_transform(
+    encoding::ProjectedUnitaryEncodingCircuit const&,
+    GQSVTControls const&,
+    GQSVTPostselection = GQSVTPostselection::None,
+    GQSVTStrategy = GQSVTStrategy::Auto)
+    -> std::expected<GQSVTTransform, TransformBuildError>;
+```
+
+For this task only `DirectHermitian` and `Auto` resolving to direct Hermitian are implemented on the new path. Other route requests continue through the legacy differential path until their own commits.
+
+- [ ] Write tests that reject non-Hermitian encodings, reduced controls, incompatible parity, invalid 2 by 2 controls, and route/postselection mismatches.
+- [ ] Build the sequence with immutable `GQSVTRotation` values and typed structural control/shift; freeze once.
+- [ ] Preserve the paper-native `phi`/`psi` control order and remove no gauge or phase from generalized inputs.
+- [ ] Compare full QuEST states and extracted operators with legacy and dense references for Hermitian, zero, rank-deficient, clustered, and near-unit spectra.
+- [ ] Assert transform metadata is shared separately from circuit storage and circuit wrappers cannot stale or copy it.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_qsvt --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '(gqsvt.*direct|route.*direct|legacy-contract.*direct)'
+```
+
+- [ ] Commit.
+
+```text
+feat(gqsvt): migrate the direct Hermitian route
+```
+
+### Task 18: Migrate the Hermitianized GQSVT route
+
+**Files:**
+- Create: `src/qsvt_tools/src/transforms/gqsvt_hermitianized.cpp`
+- Modify: `src/qsvt_tools/include/encoding/hermitianization.hpp`
+- Modify: `src/qsvt_tools/include/qsvt.hpp`
+- Modify: `src/qsvt_tools/src/circuit/gqsvt_builders.cpp`
+- Modify: `test/qsvt_tools/qsvt_gqsvt_tests.cpp`
+- Modify: `test/qsvt_tools/qsvt_route_tests.cpp`
+- Modify: `test/qsvt_tools/legacy_transform_contract_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+
+- [ ] Add red tests for square and rectangular non-Hermitian matrices, explicit `Hermitianized`, and `Auto` route selection.
+- [ ] Represent the dilation layout and left/right logical subspaces with shared isometry handles and checked qubit metadata.
+- [ ] Freeze the Hermitianized oracle once and refer to its adjoint lazily; do not materialize another dense oracle or host adjoint.
+- [ ] Verify Hermitianization preserves the recorded block error and normalization provenance rather than substituting observed unitarity defects.
+- [ ] Compare new/legacy/dense extracted operators for padding, scaling, zero, rank-deficient, clustered, and near-unit singular values.
+- [ ] Assert wrapper operations leave layout identity and payload counts unchanged.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_encoding unit_tests_qsvt --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '(hermitianiz|gqsvt.*hermitian|legacy-contract.*hermitian)'
+```
+
+- [ ] Commit.
+
+```text
+feat(gqsvt): migrate the Hermitianized route
+```
+
+### Task 19: Migrate Multiplication and make postselection/conditioning explicit
+
+**Files:**
+- Create: `src/qsvt_tools/src/transforms/gqsvt_multiplication.cpp`
+- Create: `src/qsvt_tools/src/backend/quest/transform_execution.cpp`
+- Create: `src/qsvt_tools/include/backend/quest_transforms.hpp`
+- Modify: `src/qsvt_tools/include/transform.hpp`
+- Modify: `src/qsvt_tools/include/qsvt.hpp`
+- Modify: `src/qsvt_tools/src/circuit/gqsvt_builders.cpp`
+- Modify: `test/qsvt_tools/qsvt_gqsvt_tests.cpp`
+- Modify: `test/qsvt_tools/qsvt_route_tests.cpp`
+- Modify: `test/qsvt_tools/legacy_transform_contract_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+
+**Explicit nonunitary boundary:**
+
+```cpp
+struct PostselectionResult final {
+  double input_probability{};
+  double output_probability{};
+  [[nodiscard]] auto success_probability() const noexcept -> double {
+    return output_probability;
+  }
+};
+
+enum class TransformExecutionErrorCode : std::uint8_t {
+  invalid_layout,
+  input_postselection_failed,
+  circuit_execution_failed,
+  output_postselection_failed,
+  zero_success_probability
+};
+
+// Declared only in backend/quest_transforms.hpp.
+[[nodiscard]] auto execute(
+    QuESTExecutor const&, GQSVTTransform const&, Qureg&)
+    -> std::expected<PostselectionResult, TransformExecutionError>;
+
+// Declared only in backend/quest_transforms.hpp.
+[[nodiscard]] auto condition(
+    Qureg&, PostselectionResult const&, double tolerance = 1e-15)
+    -> std::expected<void, TransformExecutionError>;
+```
+
+`PostselectionContract`, `PostselectionResult`, and the structured error remain backend-neutral values in `transform.hpp`; the `Qureg` functions are declared only in `backend/quest_transforms.hpp`. `input_probability` is the norm after the input projection; `output_probability` is the absolute norm after the full input-transform-output pipeline, not a conditional probability to multiply again. `execute` leaves that final selected state subnormalised. `condition` performs the only explicit renormalization and rejects zero/near-zero success. No `BasisProjector`, `LogicalSubspaceProjector`, or other nonunitary gate enters `gate_registry`.
+
+- [ ] Add tests for reduced odd/even controls and the exact transformations `q(x)=p_even(sqrt(x))` and `q(x)=p_odd(sqrt(x))/sqrt(x)`.
+- [ ] Reject direct controls, parity mismatches, missing postselection layouts, invalid isometries, and incompatible route requests.
+- [ ] Build `A^dagger A` from one imported encoding plus a lazy adjoint; assert one shared source oracle payload and no dense logical projector leaf.
+- [ ] Compare unnormalised output states/probabilities before conditioning, then compare conditioned states separately.
+- [ ] Implement conditioning as multiplication by `1 / sqrt(output_probability)` after checking finiteness, the tolerance, and agreement with the register's current total probability; reject a stale/mismatched result without changing the register.
+- [ ] Test zero-success and stale-result rejection without changing the subnormalised register.
+- [ ] Own every QuEST projector/native matrix used by the explicit postselection executor through the same move-only RAII resource layer as prepared execution.
+- [ ] Compare multiplication results with legacy and dense references across even/odd parity, square/rectangular/rank-deficient inputs, and route-specific layouts.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_qsvt --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '(gqsvt.*multiplication|postselection|legacy-contract.*multiplication)'
+git diff --check
+```
+
+- [ ] Commit.
+
+```text
+feat(gqsvt): make multiplication postselection explicit
+```
+
+### Task 20: Migrate deterministic guarantees and empirical diagnostics
+
+**Files:**
+- Modify: `src/qsvt_tools/include/error_analysis.hpp`
+- Modify: `src/qsvt_tools/src/error_analysis.cpp`
+- Create: `src/qsvt_tools/include/backend/quest_diagnostics.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/diagnostics.cpp`
+- Modify: `test/qsvt_tools/error_analysis_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+
+**Typed diagnostic boundary:** `error_analysis.hpp` remains backend-neutral. The overloads below are declared only in `backend/quest_diagnostics.hpp` and built only when QuEST is enabled.
+
+```cpp
+[[nodiscard]] auto estimate_empirical_transform(
+    QSVTTransform const&,
+    backend::quest::QuESTExecutor const&,
+    TransformReference const&,
+    ErrorEstimationOptions const&)
+    -> std::expected<EmpiricalTransformEvidence, GuaranteeError>;
+
+[[nodiscard]] auto estimate_empirical_transform(
+    GQSVTTransform const&,
+    backend::quest::QuESTExecutor const&,
+    TransformReference const&,
+    ErrorEstimationOptions const&)
+    -> std::expected<EmpiricalTransformEvidence, GuaranteeError>;
+```
+
+Remove overloads accepting an arbitrary legacy `Circuit` plus loose layouts. Diagnostics consume validated transform metadata and use prepared forward/adjoint circuits for repeated probes.
+
+- [ ] Create backend-neutral `qsvt_analysis` with `EXPORT_NAME analysis` and alias `quest_qsvt::analysis`; it consumes the value declarations exported by transforms and owns guarantee-propagation/report algorithms, avoiding a reverse transforms-to-analysis link.
+- [ ] Keep `qsvt_analysis` backend-neutral. Create the conditional `qsvt_quest_diagnostics` target with `EXPORT_NAME quest_diagnostics`; link it to transforms, analysis, executor, and QuEST, and place every `Qureg` diagnostic declaration in `backend/quest_diagnostics.hpp`.
+- [ ] Port existing guarantee tests before implementation and require product error `alpha_A * epsilon_B + alpha_B * epsilon_A` exactly.
+- [ ] Verify Hermitianization preserves block error; keep normalization, block error, optional full-oracle error, observed unitarity/isometry defects, assumptions, and provenance in separate fields.
+- [ ] Apply query-count telescoping only to recorded full-oracle error.
+- [ ] Emit the theorem-backed standard QSVT square-root robustness bound only when every recorded hypothesis holds; enumerate missing premises in an uncertified report otherwise.
+- [ ] Keep generalized routes uncertified while retaining known budget entries, route, parity, assumptions, and provenance.
+- [ ] Require either a dense reference or SVD-polynomial reference. At encoded dimension at most 64, extract the unnormalised effective block and compute spectral norm; above 64, default to 16 seeded complex probes and four power iterations using prepared forward/reference-adjoint operations.
+- [ ] Assert randomized observations record method, seed, probes, iterations, and route and always set `certified_upper_bound=false`.
+- [ ] Distinguish polynomial approximation, phase synthesis, encoding, and execution budget entries through every transform overload.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_qsvt --parallel 4
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt \
+  '[error-analysis]'
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '(error.analysis|empirical)'
+```
+
+- [ ] Commit.
+
+```text
+refactor(analysis): consume validated typed transforms
+```
+
+### Task 21: Migrate Hadamard workflows without raw DAG traversal
+
+**Files:**
+- Modify: `src/qsvt_tools/include/hadamard.hpp`
+- Modify: `src/qsvt_tools/src/hadamard.cpp`
+- Modify: `test/qsvt_tools/unit_tests_hadamard.cpp`
+- Modify: `test/driver/hadamard/unit_tests_hadamard_driver.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+
+- [ ] Create conditional `qsvt_hadamard` with `EXPORT_NAME hadamard` and alias `quest_qsvt::hadamard`; link it to transforms and the QuEST executor.
+- [ ] Convert the low-level overlap helper to accept `UnitaryCircuit const&`, standard and inverse workflows to accept `QSVTTransform const&`, and generalized matvec workflows to accept `GQSVTTransform const&`; observe failures from `root_handle()` and legacy gate constructors.
+- [ ] Replace the private raw-node qubit walker with `required_qubits(circuit)`.
+- [ ] Compose state preparation, structural control, transform, and measurement preparation through typed expressions and freeze once.
+- [ ] Use one prepared circuit for repeated real/imaginary and modulus passes; no gate reconstruction or native compilation may occur between passes.
+- [ ] Remove private `hadamard_unitary` and `hadamard_circuit` compatibility wrappers rather than adapting raw nodes.
+- [ ] Verify standard, matvec, inverse, modulus, arbitrary control states, and controlled global phase against the existing overlap references.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_hadamard unit_tests_hadamard_driver --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '(unittests\.hadamard\.|hadamard_driver)'
+git diff --check
+```
+
+- [ ] Commit.
+
+```text
+refactor(hadamard): use typed transforms and prepared execution
+```
+
+### Task 22: Migrate deterministic drivers and keep phase conventions explicit
+
+**Files:**
+- Modify: `src/driver/qsvt/src/build_specs.cpp`
+- Modify: `src/driver/qsvt/src/setup.cpp`
+- Modify: `src/driver/qsvt/src/run.cpp`
+- Modify: `src/driver/qsvt/src/detail.hpp`
+- Modify: `src/driver/hadamard/src/hadamard_driver.cpp`
+- Modify: `test/driver/qsvt/qsvt_driver_embedded_tests.cpp`
+- Modify: `test/driver/qsvt/qsvt_driver_parsing_tests.cpp`
+- Modify: `test/driver/qsvt/qsvt_driver_routing_tests.cpp`
+- Modify: `test/driver/qsvt/qsvt_driver_solve_tests.cpp`
+- Modify: `test/driver/hadamard/unit_tests_hadamard_driver.cpp`
+- Modify: `README.md`
+- Modify: `docs/hadamard_driver.md`
+
+- [ ] Update driver tests first to expect typed transform construction, `QuESTExecutor`, explicit subnormalised postselection results, and separate `condition` when requested.
+- [ ] Keep tagged JSON mandatory: only `pyqsp-wx-symmetric` and `pyqsp-wx-laurent` classic payloads are accepted; untagged arrays and classic `lambda` remain rejected.
+- [ ] Propagate `WxSymmetricPhases`/`WxLaurentPhases` without extracting a raw vector. Generalized `phi`/`psi` remains paper-native and route-aware.
+- [ ] Map structured `TransformBuildError`, `PrepareError`, `ExecutionError`, and `TransformExecutionError` to concise `{fmt}`/spdlog messages only at the driver boundary.
+- [ ] In verbose mode, report persistent circuit stats and prepared/native/scratch stats as separate labelled totals so the inverse benchmark can distinguish them from process RSS and the QuEST state vector.
+- [ ] Ensure every prepared object is destroyed before `finalizeQuESTEnv()` on success and every early-return path.
+- [ ] Preserve `solve` and `embedded` CLI outputs, state snapshot behavior, exit status, route selection, and reported postselection probability.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_qsvt_driver unit_tests_hadamard_driver qsvt_bin hadamard_test_bin \
+  --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '(qsvt_driver|hadamard_driver)'
+./out/build/clion-clang-debug/src/driver/qsvt/qsvt_bin --help
+./out/build/clion-clang-debug/src/driver/hadamard/hadamard_test_bin --help
+```
+
+- [ ] Commit.
+
+```text
+refactor(driver): execute validated typed transforms
+```
+
+### Task 23: Remove the legacy IR, finalize exported targets, and verify the milestone
+
+**Files:**
+- Rewrite: `src/qsvt_tools/include/circuit.hpp`
+- Rewrite: `src/qsvt_tools/include/gates.hpp`
+- Delete: `src/qsvt_tools/include/matrix_payload.hpp`
+- Delete: `src/qsvt_tools/include/gates/base.hpp`
+- Delete: `src/qsvt_tools/include/gates/controlled.hpp`
+- Delete: `src/qsvt_tools/include/gates/variant.hpp`
+- Delete or replace legacy definitions in: `src/qsvt_tools/include/gates/single_qubit.hpp`
+- Delete or replace legacy definitions in: `src/qsvt_tools/include/gates/multi_qubit.hpp`
+- Delete or replace legacy definitions in: `src/qsvt_tools/include/gates/projector.hpp`
+- Delete: `src/qsvt_tools/src/gates.cpp`
+- Delete: `src/qsvt_tools/src/circuit/detail.hpp`
+- Delete: `src/qsvt_tools/src/circuit/factories.cpp`
+- Delete: `src/qsvt_tools/src/circuit/gate_transforms.cpp`
+- Delete migrated definitions from: `src/qsvt_tools/src/circuit/layouts.cpp`
+- Delete migrated definitions from: `src/qsvt_tools/src/circuit/standard_builders.cpp`
+- Delete migrated definitions from: `src/qsvt_tools/src/circuit/gqsvt_builders.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `src/CMakeLists.txt`
+- Modify: `test/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+- Modify: `cmake/PackageProject.cmake`
+- Modify: `README.md`
+- Modify: `AGENTS.md`
+- Modify: `docs/qsvt_correctness_audit.md`
+- Modify: `docs/superpowers/specs/2026-07-16-deterministic-typed-dag-design.md`
+- Create: `test/install/circuit_core_consumer/CMakeLists.txt`
+- Create: `test/install/circuit_core_consumer/main.cpp`
+- Create: `test/install/quest_executor_consumer/CMakeLists.txt`
+- Create: `test/install/quest_executor_consumer/main.cpp`
+- Create: `test/qsvt_tools/circuit_benchmarks.cpp`
+
+**Final target graph:**
+
+```text
+qsvt_circuit_core       -> quest_qsvt::circuit_core
+qsvt_quest_executor     -> quest_qsvt::quest_executor
+qsvt_transforms         -> quest_qsvt::transforms
+qsvt_analysis           -> quest_qsvt::analysis
+qsvt_quest_diagnostics  -> quest_qsvt::quest_diagnostics
+qsvt_hadamard           -> quest_qsvt::hadamard
+qsvt_tools              -> quest_qsvt::qsvt_tools (INTERFACE aggregate)
+```
+
+`qsvt_transforms` depends on the core plus QSP conventions/solvers and remains backend-neutral. `qsvt_analysis` contains backend-neutral guarantees; `qsvt_quest_diagnostics` contains QuEST-enabled empirical evaluation. `qsvt_hadamard`, drivers, QuEST diagnostics, and QuEST execution are present only when `quest_qsvt_ENABLE_QUEST=ON`. `qsvt_tools` remains the supported aggregate target so downstream target naming and install layout stay stable.
+
+- [ ] Delete legacy-only tests after their assertions are represented by the new core/executor/route differential suites. Keep no production compatibility adapter.
+- [ ] Rewrite `circuit.hpp` and `gates.hpp` as supported umbrella headers over the new public files; neither may include `<quest.h>`.
+- [ ] Set `EXPORT_NAME` to `transforms`, `analysis`, `quest_diagnostics`, and `hadamard` on the corresponding concrete targets so build-tree and install-tree names match the aliases shown above.
+- [ ] Update file sets and exports so every installed header has the dependencies its declaration exposes. Export Boost.MP11/Hana, Eigen, fmt, and range-v3 through the core target; export QuEST only through executor-bearing targets.
+- [ ] Generate package dependencies conditionally: a core-only install must not call `find_dependency(QuEST)`, while a QuEST-enabled install must call `find_dependency(QuEST 4.3 CONFIG)` before importing executor-bearing targets.
+- [ ] Guard driver subdirectories, QuEST test runners, QuEST-linked tests, and installation of `qsvt_bin`/`hadamard_test_bin` with `quest_qsvt_ENABLE_QUEST`; the OFF configuration must never reference missing executable targets.
+- [ ] Configure with `quest_qsvt_ENABLE_QUEST=OFF`, build `qsvt_circuit_core`, `unit_tests_circuit_core`, and `public_header_checks`, install, and compile the core-only consumer.
+
+```bash
+cmake --preset=clion-clang-debug \
+  -B out/build/clion-clang-debug-core \
+  -Dquest_qsvt_ENABLE_QUEST=OFF \
+  -DBUILD_TESTING=ON
+cmake --build out/build/clion-clang-debug-core \
+  --target qsvt_circuit_core unit_tests_circuit_core public_header_checks \
+  --parallel 4
+ctest --test-dir out/build/clion-clang-debug-core --output-on-failure \
+  -R '^unittests\.circuit_core\.'
+cmake --install out/build/clion-clang-debug-core \
+  --prefix out/build/clion-clang-debug-core/install
+cmake -S test/install/circuit_core_consumer \
+  -B out/build/core-only-consumer \
+  -DCMAKE_PREFIX_PATH="$PWD/out/build/clion-clang-debug-core/install"
+cmake --build out/build/core-only-consumer --parallel 4
+```
+
+- [ ] Configure the normal QuEST 4.3 preset, install it, and compile both exported-target consumers.
+- [ ] Add opt-in Catch2 benchmarks for construction, freeze, cold execution, preparation, and warm execution at degrees 1, 16, 64, and 128.
+- [ ] Assert storage instrumentation proves copy/wrappers add no payload, matrix bytes are degree-independent, native compilation is once per key, homogeneous structured scratch uses one matrix, and logical/scalar growth is linear.
+- [ ] Rerun the cavity inverse benchmark with `test/data/matrices/orig/cavity-pc-16x16-i100.h5`, kappa 1500, epsilon 0.001, and the PennyLane polynomial on the same platform/toolchain. Record persistent graph/payload bytes, prepared/native/scratch bytes, state-vector bytes, and measured peak RSS separately; require the verbose selection log to name the 1500/0.001 catalog family and require no unexplained RSS regression above 10%.
+
+```bash
+/usr/bin/time -l \
+  ./out/build/clion-clang-debug/src/driver/qsvt/qsvt_bin \
+  --verbose solve \
+  --matrix test/data/matrices/orig/cavity-pc-16x16-i100.h5 \
+  --init-state plus \
+  --method generalized \
+  --inverse-max-error 0.001
+```
+- [ ] Update the README to retain the model-level `12.56 GiB` expanded versus approximately `64 MiB` unique persistent payload comparison and explain the new prepared-memory categories.
+- [ ] Update `AGENTS.md` architecture, execution examples, target names, and test commands to the final typed DAG/QuEST executor API without adding any unimplemented channel API.
+- [ ] Correct the duplicate cold-execution sentence in the approved design document, update its scratch wording to the arity-indexed prepared pool, and record the private intrusive `SegmentHandle` refinement required for allocation-free iterative teardown of deep import chains.
+- [ ] Require the production source scan to return no matches for removed representation APIs:
+
+```bash
+rg -n \
+  'CircuitNode|CircuitNodeHandle|root_handle|GateOperation|ControlledGateOperation|GateType|QuantumGate|BasisProjectorOperation|LogicalSubspaceProjectorOperation|\.apply\(.*Qureg|gqsvt_layout_' \
+  src/qsvt_tools src/driver
+```
+
+Expected: no production matches. Test fixtures may mention removed names only in compile-time absence assertions.
+
+- [ ] Run the complete verification matrix from a clean incremental build.
+
+```bash
+cmake --preset=clion-clang-debug
+cmake --build out/build/clion-clang-debug --parallel 4
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_circuit_core unit_tests_quest_executor \
+           unit_tests_qsvt unit_tests_encoding unit_tests_compat \
+           unit_tests_hadamard unit_tests_qsp_solvers unit_tests_nlft \
+           unit_tests_qsvt_driver unit_tests_hadamard_driver \
+  --parallel 4
+ctest --preset=test-clion-clang-debug --output-on-failure
+cmake --build out/build/clion-clang-debug \
+  --target qsp_oracle_validate pennylane_inverse_catalog_validate \
+  --parallel 4
+cmake --build out/build/clion-clang-debug \
+  --target quest-qsvt-docs --parallel 4
+cmake --build out/build/clion-clang-debug \
+  --target public_header_checks --parallel 4
+git diff --check
+git status --short
+```
+
+- [ ] Inspect every failure and fix only deterministic-DAG milestone regressions; do not widen into the deferred channel layer.
+- [ ] Commit the final deletion/export/docs/benchmark checkpoint.
+
+```text
+refactor(circuit): retire the legacy deterministic IR
+```
+
+## Completion Checklist
+
+- [ ] Every task commit is green and independently reviewable.
+- [ ] All registered gates have explicit validation, orientation, formatting, payload visitation, recording, and QuEST lowering coverage.
+- [ ] A degree-8105 runtime sequence has bounded template depth and freezes/records iteratively.
+- [ ] A 100,000-wrapper circuit freezes, inspects, prepares, and destroys without recursion failure.
+- [ ] Standard QSVT and Direct Hermitian, Hermitianized, and Multiplication GQSVT match dense/SVD references and committed py-qsp fixtures.
+- [ ] Postselection stays subnormalised until explicit `condition`, and randomized empirical evidence is never labelled certified.
+- [ ] Core-only installed consumption works without QuEST; QuEST-bearing installed consumption uses 4.3.
+- [ ] Persistent unique matrix bytes remain approximately 64 MiB for the documented degree-100 1024 by 1024 case rather than 12.56 GiB of expanded copies.
+- [ ] The full preset tests, oracle validation, docs, public-header checks, install consumers, benchmarks, source scan, and `git diff --check` all pass.
