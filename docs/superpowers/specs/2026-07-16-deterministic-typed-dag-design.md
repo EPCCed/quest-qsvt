@@ -374,7 +374,7 @@ template<class Caps, Expression E>
 [[nodiscard]] constexpr auto weaken(E&& expression);
 ```
 
-The expression-trait categories are closed and explicit. They live in
+The unfrozen expression-trait categories are closed and explicit. They live in
 `qsvt_tools::circuit::detail` and are named `gate_category`,
 `static_sequence_category`, `dynamic_sequence_category`, `adjoint_category`,
 `control_category`, `shift_category`, `shared_category`, and
@@ -446,6 +446,12 @@ all shifts and wrappers have been resolved. Publication has the strong
 exception guarantee: failure leaves imported circuits and payloads untouched
 and publishes no partially built `FrozenGraph`.
 
+The public template remains available to downstream expression code through
+the installed `detail/freeze_impl.hpp`, but that header performs only
+compile-time category dispatch into a non-template, type-erased planner
+interface. Arena vectors, graph mutation, ownership internals, and test
+instrumentation remain source-private.
+
 Normalization is deliberately small and semantics-preserving:
 
 - remove empty sequences and unwrap singleton sequences;
@@ -459,8 +465,37 @@ Normalization is deliberately small and semantics-preserving:
 There is no general optimizer, matrix content hashing, gate cancellation, or
 commutation rewrite in this milestone.
 
+Implementation is staged across the freezer tasks. Task 6 validates all gate,
+register, shift, control, and import contracts; normalizes empty expressions;
+treats `weaken` as transparent; memoizes explicit shares; and imports frozen
+circuits. It intentionally retains singleton/nested sequences, double
+adjoints, zero/nested shifts, and empty/nested controls as structural nodes.
+Task 7 adds the remaining canonical rewrites listed above. Tests in Task 6 must
+not assume Task 7 node counts.
+
 `FreezeError` is structured. It records an error code, logical expression path,
-gate name when applicable, and relevant numeric context. Validation includes:
+gate name when applicable, and relevant numeric context. An `invalid_gate`
+error additionally owns the originating `BuildError`; the established numeric
+context is not repurposed to encode its cause. Gate names always refer to
+static `gate_traits<G>::name` storage. Expression paths are deterministic: the
+root is empty, a sequence appends its zero-based child index, each unary
+wrapper appends zero, and `weaken` is transparent. Invalid shared content is
+reported at its first left-to-right logical occurrence and is memoized only
+after successful validation.
+
+Overflow and resolved-qubit contexts are fixed:
+
+- node ID: `[planned_nodes]`;
+- segment slot: `[planned_imports]`;
+- pool offset: `[pool_ordinal, planned_elements]`;
+- byte count: `[pool_ordinal, count, sizeof_element]`;
+- signed qubit underflow or overflow: `[original_qubit, offset]`;
+- register bounds: `[resolved_qubit, register_qubits]`.
+
+Pool ordinals are edges `0`, qubits `1`, controls `2`, scalars `3`, payload
+indices `4`, and the typed payload table `5`. A negative offset is valid when
+every resolved qubit remains nonnegative; `negative_shift` means resolved
+underflow, not merely an offset below zero. Validation includes:
 
 - finite angles, axes, matrix entries, and diagonal entries;
 - nonnegative, in-register, distinct targets and controls;
@@ -478,20 +513,84 @@ gate name when applicable, and relevant numeric context. Validation includes:
 `shared_ptr<const FrozenGraph>`. `FrozenGraph` stores the register shape, a root
 segment handle, and its local root `NodeId`. Nodes are private. For readability,
 unqualified `Circuit` in this document means the full-capability unitary alias.
+`Caps` must be a unique MP11-compatible type-list subset of
+`unitary_capabilities`; a duplicate, strengthened, or non-list type cannot
+instantiate `Circuit`. The exact compatible list container is preserved so a
+valid `weaken<Caps>` expression always has a valid
+`Circuit<capabilities_t<E>>` result. The circuit trait category is
+`detail::frozen_expression_category`, declared with the circuit type rather
+than the unfrozen wrapper traits.
 
-Each freeze emits one contiguous `ArenaSegment`. A segment owns a deduplicated
-table of imported `shared_ptr<const ArenaSegment>` handles, plus compact vectors
+`Circuit` exposes no graph or expression accessor. A private
+`detail::CircuitAccess` friend supplies ownership and root data to the freezer
+and later internal consumers. Re-freezing a circuit with the same shape returns
+a handle copy. Re-freezing with a different compatible shape creates only a
+new `FrozenGraph` view over the same root segment and node after its cached
+semantic summary fits the requested register. The original shape is not a
+hard local-arity bound for a circuit imported beneath a checked shift.
+
+Each materializing freeze emits one contiguous `ArenaSegment`; handle-copy and
+compatible shape-alias fast paths emit none. A segment owns a deduplicated
+table of imported `SegmentHandle` values, plus compact vectors
 for node records, child edges, dynamic qubit operands, controls, and scalar
 parameter banks. Slot zero identifies the current segment. `NodeRef` contains a
 segment-local import slot plus a local `NodeId`; imported segments resolve their
 own references through their own import tables. Combining independently frozen
 graphs therefore cannot reinterpret an old graph-relative segment index.
 
+Task 6 introduces a private `SegmentHandle` abstraction backed initially by
+shared ownership; Task 7 replaces only its implementation with iterative
+intrusive teardown. Arena records use `Slice32{offset, count}`. A gate record
+contains a `uint16_t` registry ordinal plus target, scalar, and payload-index
+slices; a sequence contains an edge slice; adjoint contains one `NodeRef`;
+control contains a `NodeRef` and control slice; shift contains a `NodeRef` and
+signed offset. The payload-index bank addresses a deduplicated variant table of
+`UnitaryHandle`, `IsometryHandle`, `DiagonalHandle`, `PauliHandle`,
+`DenseProjectorHandle`, and `ProjectorHandle`. Nodes never contain a
+`gates::Gate`, vector, owning child pointer, or Eigen value. Import slot
+`n > 0` maps to `imports[n - 1]`.
+The registry has a compile-time capacity assertion of at most 65,536 entries,
+and conversion from the generated registry index to `uint16_t` is statically
+checked.
+
+Identity is explicit and local. `SharedExpr` memoization uses its exposed
+pointer identity only during one freeze: copies share, independent `share`
+calls do not, and there is no cross-freeze memoization. Frozen circuits
+deduplicate the import table by segment identity, never by `FrozenGraph`
+address; imported-root memoization separately keys `(segment identity,
+NodeId)`, so different roots in one segment share one import slot. A shared
+circuit expression adds no extra physical node.
+Payloads deduplicate by typed handle identity, never by content. Memoization
+reuses only the intrinsic node plan and raw semantic summary; each logical
+occurrence still validates its surrounding shift, controls, and register shape.
+This permits one shared raw subexpression to be rebased differently at multiple
+occurrences without hiding an occurrence-specific error.
+
+Every `FrozenGraph` caches a source-private semantic summary containing sorted
+used qubits, sorted target qubits, and the control states that guard the whole
+root through transparent adjoint/shift wrappers. Used qubits validate shifts
+and shape aliases; target qubits validate outer control overlap; root guards
+validate only genuinely nested whole-expression controls and must not reject a
+valid sequence merely because different internal gates use opposite control
+states. A nonempty sequence's whole-root guards are the exact control/state
+pairs in the intersection of every nonempty child's guards; an empty sequence
+has none. Thus singleton and uniformly guarded sequences retain their guards,
+while differing branches do not manufacture a conflict.
+
 Nodes are emitted in topological order, local children precede parents, and
 cross-segment edges point only to already-published frozen segments. These
 rules guarantee acyclicity by construction. Reusing an imported oracle many
 times adds one imported-segment handle and repeated non-owning edge references,
 not one owning pointer per occurrence.
+
+Pass one owns a complete build plan and validates in deterministic
+pre-order/left-to-right path order without publishing. Pass two creates a
+wholly private segment, calls `reserve` exactly once for every pool and import
+table, emits children post-order, and publishes only after all records and
+imports are complete. A local `NodeId` is its node-vector index, so every local
+child ID is smaller than its parent; imported references are already published
+and exempt from local numeric ordering. Sequence edge slices preserve semantic
+order.
 
 `NodeId`, import slots, pool offsets, and counts use checked fixed-width
 conversions. Sequence and dynamic-operand nodes contain offset/count slices
@@ -518,6 +617,14 @@ template<class Visitor> auto walk(Circuit const&, Visitor&&) -> void;
 payload identities; it never exposes arena vectors or ownership handles.
 `root_handle()`, public node variants, and mutable-looking layout attachment are
 removed.
+
+Task 6 tests use a source-private snapshot inspector and injected checked-count
+limits. The inspector returns values only: planned/emitted sizes, actual
+capacities, reserve-call counts, node kinds, local references, and opaque
+identity tokens. It never returns arena containers, ownership handles, or
+mutable references. Artificial limits make every fixed-width overflow path
+testable without enormous allocations. Task 8's public semantic walk remains
+separate.
 
 ## Transform metadata
 
