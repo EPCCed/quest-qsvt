@@ -1012,6 +1012,45 @@ configuration failures. Fallible create/fill/sync/apply operations remain an
 injected fake-backend seam for resource and partial-mutation tests; they are not
 a recoverability promise of the real QuEST adapter.
 
+The injected seam uses this exact source-private, allocation-free error value:
+
+```cpp
+enum class NativeErrorCode : std::uint8_t {
+  environment_inactive,
+  operation_failed,
+};
+
+enum class NativeOperation : std::uint8_t {
+  create,
+  write,
+  sync,
+  apply,
+};
+
+enum class NativeResourceKind : std::uint8_t {
+  none,
+  dense,
+  diagonal,
+};
+
+struct NativeError {
+  NativeErrorCode code{};
+  NativeOperation operation{};
+  NativeResourceKind resource{};
+  std::optional<std::size_t> attempt_ordinal{};
+  auto operator==(NativeError const&) const -> bool = default;
+};
+```
+
+`operation_failed` is emitted only by an injected fake adapter. It remains an
+internal preparation/application result and is never mapped to a public
+recoverable native-failure code. The real adapter returns success after a
+native call returns normally and does not catch or translate either QuEST's
+default terminating path or an exception thrown by a caller-installed foreign
+error handler. `environment_inactive` is the only real-path `NativeError`: the
+owner factory reports it before invoking native creation so the final public
+boundary can map it to the existing environment error.
+
 Preparation performs all graph traversal, wrapper accumulation, instruction
 allocation, persistent payload-matrix compilation, and structured-scratch
 allocation. It emits a contiguous instruction stream containing resolved
@@ -1042,13 +1081,36 @@ instead use arbitrary-state-controlled `DiagMatr1` operations and no dense
 scratch matrix. QuEST's projector/postselection operations are never used as
 unitary circuit lowering.
 
-Every QuEST resource has a move-only RAII owner. Injected fake-API preparation
-failure destroys all resources already created. Destruction order is explicit
-and covered by fault-injection tests. No native handle outlives the prepared
-owner. Real-adapter destruction is `noexcept` under the binding precondition
-that the owner is valid and the QuEST environment remains active; violating
-that precondition enters QuEST's fatal error path rather than producing a
-recoverable `NativeError`.
+Every QuEST resource has a move-only RAII owner. Each owner stores a non-owning
+pointer to the exact native API object used to create its handle. That API object
+has a stable address and outlives every bound owner. Owner move construction
+transfers both the handle and API pointer; move assignment first destroys the
+destination's old handle through its old API and then adopts both values from
+the source. Self-move is guarded, and moved-from destruction is empty. Dense and
+diagonal raw handles and owners are compile-time non-interchangeable.
+
+Injected fake-API preparation failure destroys all resources already created.
+An individual owner guarantees exact-once destruction. Reverse destruction is
+an explicit property of each owner-bearing aggregate: its child owners are
+released in reverse storage order, and the prepared implementation destroys all
+scratch/cache owners before destroying their API object. No native handle
+outlives the prepared owner. Real-adapter destruction is `noexcept` under the
+binding preconditions that the owner and native handle are valid, its API object
+is still alive at the same address, and the QuEST environment has remained
+active continuously from creation through destruction. Preparation, execution,
+owner movement, environment finalization, validation changes, and error-handler
+changes are externally synchronized. Violating these preconditions enters
+QuEST's fatal path rather than producing a recoverable `NativeError`; an owner
+never silently skips destruction merely because the environment is inactive.
+
+The generic resource concepts require `environment_active()` on `Api const&` to
+return exactly `bool` and be `noexcept`, and require `destroy_comp()` and
+`destroy_diag()` to return exactly `void` and be `noexcept`. Their raw handle
+types are nothrow move constructible, nothrow move assignable, and nothrow
+destructible so ownership cannot be lost while establishing or moving an owner.
+Before narrowing an arity to QuEST's `int`, preparation proves that it is at
+most `INT_MAX`; larger values are rejected as a project-detectable size error
+before calling QuEST.
 
 Preparation captures `getQuESTValidationEpsilon()` and validates every
 persistent or generated native operator with QuEST-compatible predicates:

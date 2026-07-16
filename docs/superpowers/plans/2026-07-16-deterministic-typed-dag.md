@@ -1323,47 +1323,85 @@ build(executor): require QuEST 4.3 and add lowering boundary
 **Internal contract:**
 
 ```cpp
-template<class Api>
-concept NativeCompMatrApi = requires(
-    Api& api,
-    typename Api::CompMatrix& matrix,
-    std::uint32_t qubits,
-    std::size_t row,
-    std::size_t column,
-    qcomp value) {
-  { api.environment_active() } noexcept -> std::same_as<bool>;
-  { api.create_comp_matrix(qubits) }
-      -> std::same_as<std::expected<typename Api::CompMatrix, NativeError>>;
-  { api.write_comp(matrix, row, column, value) }
-      -> std::same_as<std::expected<void, NativeError>>;
-  { api.sync_comp(matrix) }
-      -> std::same_as<std::expected<void, NativeError>>;
-  { api.destroy_comp(matrix) } noexcept;
+enum class NativeErrorCode : std::uint8_t {
+  environment_inactive,
+  operation_failed,
+};
+
+enum class NativeOperation : std::uint8_t {
+  create,
+  write,
+  sync,
+  apply,
+};
+
+enum class NativeResourceKind : std::uint8_t {
+  none,
+  dense,
+  diagonal,
+};
+
+struct NativeError {
+  NativeErrorCode code{};
+  NativeOperation operation{};
+  NativeResourceKind resource{};
+  std::optional<std::size_t> attempt_ordinal{};
+  auto operator==(NativeError const&) const -> bool = default;
 };
 
 template<class Api>
-concept NativeDiagMatrApi = requires(
-    Api& api,
-    typename Api::DiagMatrix& matrix,
-    std::uint32_t qubits,
-    std::size_t index,
-    qcomp value) {
-  { api.environment_active() } noexcept -> std::same_as<bool>;
-  { api.create_diag_matrix(qubits) }
-      -> std::same_as<std::expected<typename Api::DiagMatrix, NativeError>>;
-  { api.write_diag(matrix, index, value) }
-      -> std::same_as<std::expected<void, NativeError>>;
-  { api.sync_diag(matrix) }
-      -> std::same_as<std::expected<void, NativeError>>;
-  { api.destroy_diag(matrix) } noexcept;
-};
+concept NativeCompMatrApi =
+    std::is_nothrow_move_constructible_v<typename Api::CompMatrix> &&
+    std::is_nothrow_move_assignable_v<typename Api::CompMatrix> &&
+    std::is_nothrow_destructible_v<typename Api::CompMatrix> &&
+    requires(
+        Api& api,
+        Api const& const_api,
+        typename Api::CompMatrix& matrix,
+        std::uint32_t qubits,
+        std::size_t row,
+        std::size_t column,
+        qcomp value) {
+      { const_api.environment_active() } noexcept -> std::same_as<bool>;
+      { api.create_comp_matrix(qubits) }
+          -> std::same_as<
+              std::expected<typename Api::CompMatrix, NativeError>>;
+      { api.write_comp(matrix, row, column, value) }
+          -> std::same_as<std::expected<void, NativeError>>;
+      { api.sync_comp(matrix) }
+          -> std::same_as<std::expected<void, NativeError>>;
+      { api.destroy_comp(matrix) } noexcept -> std::same_as<void>;
+    };
+
+template<class Api>
+concept NativeDiagMatrApi =
+    std::is_nothrow_move_constructible_v<typename Api::DiagMatrix> &&
+    std::is_nothrow_move_assignable_v<typename Api::DiagMatrix> &&
+    std::is_nothrow_destructible_v<typename Api::DiagMatrix> &&
+    requires(
+        Api& api,
+        Api const& const_api,
+        typename Api::DiagMatrix& matrix,
+        std::uint32_t qubits,
+        std::size_t index,
+        qcomp value) {
+      { const_api.environment_active() } noexcept -> std::same_as<bool>;
+      { api.create_diag_matrix(qubits) }
+          -> std::same_as<
+              std::expected<typename Api::DiagMatrix, NativeError>>;
+      { api.write_diag(matrix, index, value) }
+          -> std::same_as<std::expected<void, NativeError>>;
+      { api.sync_diag(matrix) }
+          -> std::same_as<std::expected<void, NativeError>>;
+      { api.destroy_diag(matrix) } noexcept -> std::same_as<void>;
+    };
 
 template<NativeCompMatrApi Api>
 class UniqueNativeCompMatr final {
  public:
   [[nodiscard]] static auto create(Api&, std::uint32_t)
       -> std::expected<UniqueNativeCompMatr, NativeError>;
-  ~UniqueNativeCompMatr();
+  ~UniqueNativeCompMatr() noexcept;
   UniqueNativeCompMatr(UniqueNativeCompMatr&&) noexcept;
   auto operator=(UniqueNativeCompMatr&&) noexcept
       -> UniqueNativeCompMatr&;
@@ -1378,7 +1416,7 @@ class UniqueNativeDiagMatr final {
  public:
   [[nodiscard]] static auto create(Api&, std::uint32_t)
       -> std::expected<UniqueNativeDiagMatr, NativeError>;
-  ~UniqueNativeDiagMatr();
+  ~UniqueNativeDiagMatr() noexcept;
   UniqueNativeDiagMatr(UniqueNativeDiagMatr&&) noexcept;
   auto operator=(UniqueNativeDiagMatr&&) noexcept
       -> UniqueNativeDiagMatr&;
@@ -1389,11 +1427,65 @@ class UniqueNativeDiagMatr final {
 };
 ```
 
-`QuestNativeApi` wraps only the pinned QuEST `devel` calls, never initializes or finalizes the environment, and never changes the process-global error handler or validation configuration. Its create/fill/sync wrappers return success after the corresponding QuEST call; they cannot return `NativeError` because QuEST's real validation/resource failure path terminates the process or invokes a foreign throwing callback. The fallible `std::expected` shape exists so an injected fake can test cleanup. Destruction is `noexcept` only under the documented active-environment and valid-owner preconditions.
+`QuestNativeApi` wraps only the pinned QuEST `devel` calls, never initializes or
+finalizes the environment, and never changes the process-global error handler
+or validation configuration. Its create/write/sync wrappers return success
+after the corresponding QuEST call returns normally; they never emit
+`operation_failed` and do not catch or translate QuEST termination or a foreign
+error-handler exception. `UniqueNativeCompMatr::create()` and
+`UniqueNativeDiagMatr::create()` first check `environment_active()` and return
+`NativeError{environment_inactive, create, <kind>, std::nullopt}` before any
+native call. `operation_failed` is fake-only, remains source-private through
+Task 14, and is never mapped to a public recoverable native-failure code.
 
-- [ ] Write a fake native API with distinct dense and diagonal handles which can fail at each create, fill, and sync ordinal and counts every successful create/destroy by resource kind. Fake fill/write returns `std::expected<void, NativeError>`; no fallible fake operation has a `void noexcept` signature.
-- [ ] Assert every injected partial resource-build failure destroys all prior resources, leaves zero live handles, publishes no completed internal owner, and leaves source graph/payloads unchanged.
-- [ ] Verify move construction, move assignment, empty moved-from destruction, explicit reverse destruction order, and compile-time non-interchangeability of dense and diagonal owners.
+Each owner stores an `Api*` plus an optional raw handle. The API object has a
+stable address and outlives all owners bound to it. A successful owner and the
+active QuEST environment remain valid continuously until destruction; callers
+externally synchronize creation, write, sync, movement, destruction,
+finalization, validation changes, and error-handler changes. Destruction never
+silently skips an engaged handle. Violating these preconditions follows QuEST's
+fatal path, and a foreign exception escaping `destroy*()` terminates at the
+owner's `noexcept` boundary.
+
+Owner move construction transfers the handle and API pointer and disengages the
+source. Move assignment guards self-move, destroys the destination handle
+through its old API first, then adopts the source handle and API pointer. This
+must also work when source and destination use different fake API instances.
+Each owner provides exact-once destruction; aggregate reverse teardown is bound
+and tested by the owner-bearing cache/scratch/prepared types in Tasks 12-14, not
+inferred from an individual owner.
+
+Before any conversion to QuEST's `int`, the caller proves
+`qubits <= static_cast<std::uint32_t>(INT_MAX)`. Larger arities remain a
+project-detectable size error and never reach `QuestNativeApi`.
+
+- [ ] Write a fake native API with distinct dense and diagonal handle structs,
+      a deterministic global fallible-operation attempt ordinal, typed
+      operation/kind/id traces, and per-kind successful create/destroy/live
+      counts. Fail create, write, and sync through the exact `std::expected`
+      signatures above. The `noexcept` destroy path uses fixed-capacity storage
+      and performs no allocation.
+- [ ] Before production ownership exists, write a source-private test-only
+      transaction which creates one owner, writes every element, synchronizes,
+      and returns the completed owner. Inject failure at every create/write/sync
+      ordinal for dense and diagonal resources; require no returned owner,
+      exact cleanup of any successful create, and zero live handles. This proves
+      the owner cleanup primitive only; Task 12 repeats the matrix-compilation
+      fault matrix against production cache code and checks source payload
+      immutability.
+- [ ] Verify move construction, same-API and cross-API move assignment,
+      self-move, empty moved-from destruction, destination-before-adoption
+      teardown, exact-once destruction, and compile-time non-interchangeability
+      of dense and diagonal raw handles and owners.
+- [ ] Link `unit_tests_quest_executor` to the existing `quest_test_runner`, not
+      `Catch2WithMain`, so every discovered test process owns one active QuEST
+      environment and finalizes it only after test-local owners are destroyed.
+      Register the existing `[lowering]` and new `[resources]` test specs with
+      distinct `unittests.quest_executor.lowering.` and
+      `unittests.quest_executor.resources.` CTest prefixes.
+- [ ] Add a real-adapter smoke test, tagged `[quest_executor][resources]`, which
+      creates, writes, synchronizes, and destroys one dense and one diagonal
+      matrix while the test runner's environment is active.
 - [ ] Implement the RAII wrappers and QuEST adapter only after all failure tests are red.
 
 ```bash
@@ -1469,12 +1561,18 @@ class NativeMatrixCache final {
 };
 ```
 
-Reserve flat dense and diagonal vectors plus a flat lookup table from the preparation plan; do not use a node-allocating map in the warm path. Stream a dense adjoint directly as `conj(payload(column, row))` and a diagonal adjoint as `conj(payload(index))`; never create an Eigen adjoint matrix or host copy.
+Reserve flat dense and diagonal vectors plus a flat lookup table from the preparation plan; do not use a node-allocating map in the warm path. Stream a dense adjoint directly as `conj(payload(column, row))` and a diagonal adjoint as `conj(payload(index))`; never create an Eigen adjoint matrix or host copy. The cache retains a pointer to the same stable-address `Api` used by every contained owner. Its explicit teardown releases each dense and diagonal owner table in reverse storage order before the API can be destroyed; globally interleaved creation order across independent tables is neither stored nor required.
 
 - [ ] Write a circuit using the same payload forward twice and adjoint twice; require two compilations and two hits.
 - [ ] Repeat the identity/orientation test for a shared diagonal payload. Capture fake-native values and compare dense transpose-conjugation and diagonal conjugation element by element.
 - [ ] Repeat across two imported frozen segments sharing the same payload handle.
 - [ ] Assert cache hits do not change logical native element bytes or live-handle counts and that strong dense/diagonal indices cannot address the other resource table.
+- [ ] Repeat Task 11's fault-injection sweep against the production
+      `get_or_compile()` transaction for every dense and diagonal create, write,
+      and sync ordinal. Require exact reverse table cleanup, no published native
+      index or completed cache entry, zero live handles after the failed
+      transaction/aggregate is destroyed, and byte-for-byte unchanged source
+      payloads.
 - [ ] Implement checked cache indexing and identity/representation/orientation lookup without content hashing.
 
 ```bash
@@ -1565,10 +1663,14 @@ declared public method is fully defined in this task; there is no staged
 `not_implemented` result. `PreparedCircuit::Impl` immutably combines Task 10's
 `LoweredProgram` with Task 12's strong `NativeResourceRef` table, native owners,
 scratch pool, captured validation epsilon, and pre-sized execution buffers.
-Task 10's typed `LoweringError` variant and injected `NativeError` values are
-mapped explicitly to the final public preparation taxonomy at this boundary.
-Use `std::visit`/enum switches over traversal and operand-bank fields and format
-the public detail from those values; never parse a private error string.
+Task 10's typed `LoweringError` variant is mapped explicitly to the final public
+preparation taxonomy at this boundary. `NativeErrorCode::environment_inactive`
+maps to the existing public environment error. `operation_failed` remains only
+on the source-private injected-adapter worker result; `QuestNativeApi` never
+returns it, it has no public error-code counterpart, and the public real-QuEST
+taxonomy never advertises it as recoverable. Use `std::visit`/enum switches over
+traversal and operand-bank fields and format the public detail from those
+values; never parse a private error string.
 Semantic/cycle/shift/range/conflict/overlap traversal failures map to
 `lowering_failed`; traversal `instruction_overflow` and `OperandBankOverflow`
 map to `size_overflow`. Preserve the optional logical instruction and format the
@@ -1577,12 +1679,21 @@ static gate/context or strong bank/current-size/append-count fields directly.
 Document here that the executor borrows the already-active QuEST environment,
 never initializes/finalizes it, never changes the process-global error handler
 or validation configuration, and owns no hidden thread-local state. The caller
-externally synchronizes preparation, execution, destruction, finalization, and
-validation changes; every prepared object is destroyed before finalization and
-the source `Circuit` remains immutable and concurrently readable. Define public
-function templates inline as thin forwarding adapters to non-template erased
-workers so downstream capability instantiations have complete linkage without
-exposing implementation storage.
+externally synchronizes preparation, execution, owner movement, destruction,
+finalization, validation changes, and error-handler changes; every prepared
+object is destroyed before finalization and the source `Circuit` remains
+immutable and concurrently readable.
+
+`PreparedCircuit::Impl` is allocated and constructed in place. It declares its
+`QuestNativeApi` before every owner-bearing cache and scratch member, builds all
+resources against that exact stable-address object, and explicitly tears down
+scratch and cache owners before the API member is destroyed. Preparation never
+constructs owners against a temporary/local API and then moves that API into the
+implementation. Moving `PreparedCircuit` moves only its `std::unique_ptr<Impl>`,
+so the API address and owner bindings remain unchanged. Define public function
+templates inline as thin forwarding adapters to non-template erased workers so
+downstream capability instantiations have complete linkage without exposing
+implementation storage.
 
 **Public interface and accounting:**
 
@@ -1693,7 +1804,7 @@ class QuESTExecutor final {
 
 Any `getQuESTGpuCacheSize()` observation is a separate optional process-global diagnostic. It is not live matrix VRAM, is never attributed to this prepared circuit or included in its totals, and the executor never calls `clearQuESTGpuCache()` to measure it.
 
-Preparation captures the current QuEST validation epsilon and checks every persistent and generated operator using the exact QuEST-compatible dense, diagonal, and axis predicates. Execution requires a live QuEST-created `Qureg`; scalar inspection cannot prove pointer ownership or detect a destroyed register. After checking the environment is active, mirror only the audited scalar subset of QuEST's `validate_quregFields()` in this deterministic order: reject `numQubits <= 0`; reject `isDensityMatrix` outside `{0,1}`; compute `exponent = (isDensityMatrix ? 2 : 1) * numQubits` with checked unsigned arithmetic and reject when `2^exponent` is not representable in `qindex`; then reject `numAmps != 2^exponent`. Report `invalid_qureg` plus the matching typed `QuregScalarInvariant`. Do not claim validation of pointer liveness, allocation ownership, `numAmpsPerNode`, rank, distribution metadata, or any broader QuEST field set.
+Preparation captures the current QuEST validation epsilon and checks every persistent and generated operator using the exact QuEST-compatible dense, diagonal, and axis predicates. Before invoking any native matrix constructor, it rejects an arity greater than `INT_MAX` as `size_overflow`; `QuestNativeApi` never performs an unchecked narrowing conversion. Execution requires a live QuEST-created `Qureg`; scalar inspection cannot prove pointer ownership or detect a destroyed register. After checking the environment is active, mirror only the audited scalar subset of QuEST's `validate_quregFields()` in this deterministic order: reject `numQubits <= 0`; reject `isDensityMatrix` outside `{0,1}`; compute `exponent = (isDensityMatrix ? 2 : 1) * numQubits` with checked unsigned arithmetic and reject when `2^exponent` is not representable in `qindex`; then reject `numAmps != 2^exponent`. Report `invalid_qureg` plus the matching typed `QuregScalarInvariant`. Do not claim validation of pointer liveness, allocation ownership, `numAmpsPerNode`, rank, distribution metadata, or any broader QuEST field set.
 
 Only after those scalar checks pass, preflight sufficient qubits, unchanged captured epsilon, defensive target/control bounds and disjointness, then—for each distributed dense application only—`2^num_targets <= qureg.numAmpsPerNode`. Preserve this exact failure precedence before the first mutation. Apply the immutable stream using QuEST pointer/count overloads rather than by-value vector overloads and preserve `targets[0]` as the least-significant matrix bit. Cold execution is defined only as prepare, execute, and deterministic destruction of the ephemeral prepared object before return.
 
