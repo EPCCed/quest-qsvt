@@ -903,8 +903,21 @@ immutable payload handles for `lowering_traits<G>`. The public
 `OrientedGateView<G>` remains key-only, and neither policy reconstructs `G`.
 Traversal failures also remain source-private and are mapped by each outer
 backend adapter. `execution_walk_v1` never names or returns `RecordingError`;
-recording maps failures to that type, while Task 10 maps the same failures to
-`PrepareError`. Policy-specific emission failures remain policy-native.
+recording maps failures to that type, while Task 10 retains
+`ExecutionFailureV1` unchanged as the traversal alternative of its private
+`LoweringError`. This preserves the explicit semantic, cycle, shift, range,
+conflict, overlap, and instruction-overflow categories; `SemanticFailure`;
+optional logical instruction; static gate `string_view`; fixed four-element
+`int64_t` context; and context size. Task 14 alone visits and formats those
+typed fields into public `PrepareError`; it never parses a private error string.
+Policy-specific emission failures remain policy-native.
+
+Task 10's only additional lowering failure is a distinct
+`OperandBankOverflow`. It carries a strong bank enum with exactly targets,
+controls, scalars, and payloads plus the exact untruncated current size and
+append count, would-be logical instruction, and gate name. All four checked
+bank additions are validated before any bank is mutated, preserving private
+publication and preventing a partially appended instruction.
 
 Failure precedence is cursor validation, wrapper shift/control validation,
 gate-target resolution, normalized control/target overlap, instruction limit,
@@ -925,8 +938,30 @@ Hadamard, tests, or future backends from creating their own raw-node walkers.
 
 ## QuEST 4.3 execution
 
-The QuEST backend borrows the already-active QuEST 4.3 process environment. It
-never initializes or finalizes QuEST and uses no hidden `thread_local` state.
+The QuEST backend targets the API-complete QuEST `devel` revision
+`187e93669f4fd25e76d307fbb5980d3f40626df8`. Its package metadata still reports
+4.2.0, so compatibility is established by compiling and linking exact function
+pointer signatures against `QuEST::QuEST`, not by a semantic-version check. The
+source build-tree package is incomplete; development uses either a fresh
+installation of that pinned revision or the installed prefix
+`/Users/erich/Projects/opt/quest` after verifying its public headers and linked
+symbols. The probe also requires `qreal` to be `double` and `qcomp` to be
+`std::complex<double>` because immutable circuit payloads use that precision.
+Optional GPU-cache diagnostics are probed separately from the required executor
+surface.
+
+During the staged migration, QuEST remains required at configure time because
+the legacy aggregate, drivers, and tests still depend on it. Task 10 removes the
+old fallback, applies the pinned API probe, and creates only the internal new
+executor/lowering target. It continues source/header and concrete-target scans
+which prove the new circuit core is QuEST-free, but does not introduce or test a
+project-wide QuEST-disabled configuration. Task 23 first adds
+`quest_qsvt_ENABLE_QUEST` after legacy removal and verifies the complete
+core-only configure, build, install, and consumer workflow.
+
+The backend borrows the already-active QuEST process environment. It never
+initializes or finalizes QuEST, never changes the process-global input-error
+handler or validation configuration, and uses no hidden `thread_local` state.
 It provides cold and prepared paths through a separate executor object:
 
 ```cpp
@@ -950,19 +985,44 @@ class PreparedCircuit {
 };
 ```
 
+This is the completed executor surface and is first published when execution is
+implemented. The earlier lowering, resource-owner, cache, and scratch slices
+remain source-private and testable through private seams; they do not install an
+undefined `execute()`/`prepare()` member, publish a partially functional
+`PreparedCircuit`, or return a misleading `not_implemented` domain error.
+
 The cold `execute` creates an ephemeral prepared representation and releases
 all native resources before returning. `PreparedCircuit` is move-only,
 non-thread-safe, and must be destroyed before `finalizeQuESTEnv()`. The source
 `Circuit` remains immutable and concurrently readable. `Circuit` itself has no
 `apply(Qureg&)` member and the core remains usable when QuEST is unavailable.
+The caller externally synchronizes preparation, execution, destruction,
+environment finalization, and validation-configuration changes. Execution
+requires a live `Qureg` created by QuEST; public struct fields can support
+defensive checks but cannot prove pointer ownership.
+
+`createCompMatr()` and `createDiagMatr()` return native handles. Their sync,
+destroy, and application functions return `void`. QuEST's default validation
+and native-resource failure path terminates the process, while its only custom
+boundary is a process-global callback which must not return. The executor does
+not replace that callback and does not use exceptions as core control flow.
+Consequently, public `std::expected` results cover only predictable
+project-detectable lowering, size, environment, validation, register, and
+configuration failures. Fallible create/fill/sync/apply operations remain an
+injected fake-backend seam for resource and partial-mutation tests; they are not
+a recoverability promise of the real QuEST adapter.
 
 Preparation performs all graph traversal, wrapper accumulation, instruction
-allocation, and native matrix compilation. It emits a contiguous instruction
-stream containing resolved target/control slices, orientation, and immutable
-payload references. Warm execution performs no graph traversal, gate
-reconstruction, native compilation, or executor-owned host allocation.
-QuEST-internal allocations are outside this guarantee unless its public API
-documents them.
+allocation, persistent payload-matrix compilation, and structured-scratch
+allocation. It emits a contiguous instruction stream containing resolved
+target/control slices, orientation, and immutable payload references. Warm
+execution performs no graph traversal, gate reconstruction, persistent native
+compilation, native handle creation/destruction, or executor-owned host
+allocation. A structured projector instruction necessarily refills its
+phase-dependent preallocated scratch matrix and calls `syncCompMatr()` before
+application; these operations are reported separately as scratch refills and
+scratch synchronizations, not persistent native compilations. QuEST-internal
+allocations are outside this guarantee unless its public API documents them.
 
 Adjoint, shift, and control state are accumulated iteratively during lowering.
 Execution never recurses, even for a deeply wrapped graph. A 100,000-wrapper
@@ -974,20 +1034,56 @@ orientation)` within one prepared representation. Adjoint orientation streams
 directly from the immutable Eigen payload into QuEST storage and does not
 allocate a host-side adjoint copy. Structural control preserves each gate's
 global phase exactly and uses arbitrary-state-control APIs directly where
-available. Structured projector phase/reflection lowering reuses one RAII
-scratch allocation, recreating it only when the required target arity grows.
+available. Dense `CompMatr` and diagonal `DiagMatr` use distinct move-only
+owners, native tables, synchronization paths, and strong native indices.
+Structured projector phase/reflection lowering prepares one dense RAII scratch
+matrix per distinct target arity. Coordinate-projector phases and reflections
+instead use arbitrary-state-controlled `DiagMatr1` operations and no dense
+scratch matrix. QuEST's projector/postselection operations are never used as
+unitary circuit lowering.
 
-Every QuEST resource has a move-only RAII owner. Partial preparation failure
-destroys all resources already created. Destruction order is explicit and
-covered by fault-injection tests. No native handle outlives the prepared owner.
+Every QuEST resource has a move-only RAII owner. Injected fake-API preparation
+failure destroys all resources already created. Destruction order is explicit
+and covered by fault-injection tests. No native handle outlives the prepared
+owner. Real-adapter destruction is `noexcept` under the binding precondition
+that the owner is valid and the QuEST environment remains active; violating
+that precondition enters QuEST's fatal error path rather than producing a
+recoverable `NativeError`.
 
-Preflight rejects insufficient register size and any invariant mismatch before
-the first state mutation. Preflight and domain failure leave the target
-unchanged. Once QuEST application begins, execution provides the basic
-exception-safety guarantee because a backend failure cannot generally restore a
-partially mutated register. `ExecutionError` distinguishes preflight,
-preparation, and QuEST application failures and includes the logical
-instruction index.
+Preparation captures `getQuESTValidationEpsilon()` and validates every
+persistent or generated native operator with QuEST-compatible predicates:
+every dense entry of `U * adjoint(U) - I` has squared magnitude at most epsilon,
+every diagonal magnitude differs from one by at most epsilon, and a rotation
+axis has norm greater than epsilon. Epsilon zero disables numerical validation.
+Because QuEST exposes no validation-enabled getter, this project conservatively
+enforces those numerical predicates whenever the captured epsilon is nonzero.
+
+Execution retains the precondition that its argument is a live `Qureg` created
+by QuEST. Public scalar fields cannot prove pointer ownership or liveness and
+cannot detect a destroyed register. Before the first state mutation, preflight
+first verifies that the environment is active and then mirrors only the audited
+scalar subset of pinned `validate_quregFields()` in deterministic order:
+
+1. reject `numQubits <= 0`;
+2. reject `isDensityMatrix` outside `{0,1}`;
+3. compute `exponent = (isDensityMatrix ? 2 : 1) * numQubits` with checked
+   unsigned arithmetic and reject when `2^exponent` is not representable in
+   `qindex`;
+4. reject `numAmps != 2^exponent`.
+
+Each failure reports `invalid_qureg` plus a typed scalar-invariant value. This
+does not claim validation of pointers, allocation ownership, liveness,
+`numAmpsPerNode`, rank, distribution metadata, or any broader QuEST field set.
+After those checks, precedence is insufficient qubits, changed captured
+validation epsilon, defensive target/control bounds and disjointness, and then
+the distributed-dense condition
+`2^num_targets <= qureg.numAmpsPerNode`. The node-local bound does not apply to
+diagonal instructions. Target spans preserve QuEST's convention that
+`targets[0]` addresses the least-significant matrix bit. These project-detectable
+failures leave the target unchanged. Once real QuEST application begins, a
+native failure is process-fatal; only an injected fake adapter can return a
+post-mutation application error with a logical instruction index and the basic
+exception-safety guarantee.
 
 ## Storage and execution accounting
 
@@ -1043,15 +1139,25 @@ format APIs never accept an injected graph. The fixture may create a local
 non-owning self/back-edge or inject synthetic checked limits, but never forms an
 intrusive ownership cycle or mutates a published production segment.
 
-`PreparedCircuitStats` reports instruction bytes, native matrix compilations,
-cache hits, current and peak native matrix bytes, scratch allocations and peak
-scratch bytes, live native handles, and total prepared host bytes. Persistent
-circuit storage and transient/prepared backend storage are always presented as
-separate totals.
+`PreparedCircuitStats` reports instruction bytes, persistent native matrix
+compilations, cache hits, logical native host element bytes, optional modeled
+native device element bytes, scratch allocations, resident and largest scratch
+element bytes, live native handles, and total modeled prepared host bytes.
+`ExecutionStats` reports instruction applications, executor-owned host
+allocations, persistent native compilations, scratch refills, and scratch
+synchronizations for that call. Persistent circuit storage and
+transient/prepared backend storage are always presented as separate totals.
 
 These categories do not overlap. Stats describe reachable unique storage, not
-exclusive ownership. Native host/device estimates are split when QuEST exposes
-enough information. State-vector storage is excluded. Model-level accounting is
+exclusive ownership. Native matrix byte fields are logical element-storage
+models: `CompMatr` row-pointer tables, heap flags, allocator metadata and
+rounding are excluded. Host-model arithmetic completeness and device-model
+availability are separate states; unavailable device accounting does not mark
+otherwise exact instruction or host-model fields incomplete. The public
+`getQuESTGpuCacheSize()` value, when available, is an optional process-global
+temporary-cache diagnostic and is never attributed to a prepared circuit or
+included in its totals. The executor never calls `clearQuESTGpuCache()` for
+measurement. State-vector storage is excluded. Model-level accounting is
 reported separately from measured process RSS.
 
 The following invariants are acceptance requirements:
@@ -1061,8 +1167,13 @@ The following invariants are acceptance requirements:
 - unique host matrix bytes are independent of QSVT degree;
 - a payload/native-representation/orientation tuple compiles at most once per
   prepared execution;
-- structured scratch high-water memory is bounded by the largest active
-  structured matrix;
+- each structured scratch allocation is bounded by the largest structured
+  matrix, while resident scratch bytes are the sum of one allocation per
+  distinct arity and are less than `4/3` of the largest matrix when all lower
+  arities occur;
+- warm execution creates no native handle and performs no persistent native
+  compilation, while every phase-dependent scratch refill and synchronization
+  is reported explicitly;
 - logical operation and scalar metadata growth remain O(d);
 - the documented degree-100, 1024 x 1024 case remains about 64 MiB of unique
   persistent matrix storage rather than the former 12.56 GiB expansion.
@@ -1165,7 +1276,9 @@ gate `.apply`, or layout stored inside `Circuit`.
 
 A core-only configuration with QuEST disabled must compile the circuit target,
 its standalone headers, and a minimal installed consumer. Public MP11 and Hana
-dependencies must be present in the exported target contract.
+dependencies must be present in the exported target contract. This is a final
+Task 23 milestone requirement, not an intermediate Task 10 configure guarantee
+while the legacy QuEST-dependent aggregate remains present.
 
 Opt-in benchmarks record construction, freezing, cold apply, preparation, and
 warm apply for degrees 1, 16, 64, and 128. The existing cavity inverse case

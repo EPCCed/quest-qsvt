@@ -21,10 +21,10 @@
 - Runtime polynomial degree must use a homogeneous `DynSeq<Round>`; it must not create degree-dependent template depth.
 - Equal matrix values are not content-hashed. Sharing is explicit through identity-bearing immutable payload handles and `share(expr)`.
 - Keep persistent circuit storage, prepared/native/scratch storage, QuEST state-vector storage, and measured process RSS as separate quantities.
-- Prepared execution performs no graph traversal, gate reconstruction, native compilation, scratch creation/destruction, or executor-owned host allocation.
+- Prepared execution performs no graph traversal, gate reconstruction, persistent payload-matrix compilation, native handle creation/destruction, or executor-owned host allocation. Phase-dependent structured projector instructions refill and synchronize their preallocated scratch matrix during execution, and report those operations separately.
 - Because QuEST native structured matrices are arity-specific, prepare one scratch matrix per distinct structured-projector arity. For the homogeneous QSVT/GQSVT case this is one matrix; for mixed arities the resident sum is less than `4/3` of the largest matrix when all lower arities occur.
-- Require the QuEST 4.3 API surface explicitly. The user's local development checkout at `/Users/erich/Projects/QuEST` is API-complete for 4.3 while its package metadata still reports 4.2.0, so record its exact source revision and gate compatibility with a compile probe of every QuEST API used by the executor rather than rejecting it by the stale version string. Point the copied preset at that checkout's build package; do not silently retain the older `/Users/erich/Projects/opt/quest` installation or fetch a guessed release tag.
-- Preserve the strong exception guarantee for validation/freezing/preparation. Preflight failures leave the target register unchanged; after the first QuEST mutation, execution provides the basic guarantee and reports the logical instruction index.
+- Require the pinned QuEST `devel` API surface explicitly. The user's local development checkout at `/Users/erich/Projects/QuEST` is API-complete for 4.3 at revision `187e93669f4fd25e76d307fbb5980d3f40626df8` while its package metadata still reports 4.2.0. The source build-tree package is incomplete, so use a fresh installation of the pinned checkout or `/Users/erich/Projects/opt/quest` after verifying its headers and linked symbols. Gate compatibility with an exact compile-and-link probe of every required API and the `double` precision contract; do not reject by the stale version string or fetch a guessed release tag.
+- Preserve the strong exception guarantee for validation/freezing/preparation and every project-detectable execution preflight. Real QuEST create/sync/apply failures use its process-fatal boundary and are not reported as recoverable `std::expected` errors. Post-mutation application failure and logical-instruction reporting exist only in the injected fake-adapter tests, where execution provides the basic guarantee.
 - Every task below ends green and is committed separately with only its listed scope. Do not delete the legacy IR before the final differential checkpoint.
 
 ---
@@ -1157,7 +1157,7 @@ template<CircuitCapabilities Caps>
 - [ ] Give `RecordingBackend` sole ownership of its instruction vector and transfer it only through `finish() &&`. `record` copies and pins the source graph handle for the full traversal, builds privately, and publishes only on success. The returned recording owns all operand/key copies but no circuit or payload handles and remains valid without pinning matrix storage after the circuit is destroyed. Standard `std::bad_alloc` may propagate.
 - [ ] Assign zero-based `PayloadKey` values in semantic emission order from typed handle identity, preserve trait payload order, and reuse keys across repeated shared/imported occurrences. `Recording::format` renders keys as `payload#N`. Keys are traversal-scoped alias labels, not payload equality or replay handles; do not provide default `RecordedInstruction` equality.
 - [ ] Format recordings as exactly `(recording)` when empty and otherwise `(recording (instruction index=N gate=NAME orientation=forward|adjoint targets=[Q,...] controls=[Q=0|1,...] scalars=[S,...] payloads=[payload#K,...]) ...)`. `Q` denotes a decimal qubit value and is rendered without a literal prefix. Lists are comma-separated without spaces, scalars use `{:.17g}`, instructions are separated by one space, and the result contains no addresses, cursor keys, segment slots, capacities, or ownership details.
-- [ ] Implement execution order in source-private `execution_walk_v1.hpp` over the Task 8 semantic cursor. Use an explicit enter/leave stack and active-path cycle detection, checked 64-bit accumulated shifts, adjoint sequence reversal, and `gate_traits<G>::adjoint_orientation` so self-adjoint gates remain forward. Resolve controls at wrapper entry with the current shift and scope/restore them on leave. At emission, sort by ascending resolved qubit, collapse compatible same-state duplicates, and report conflicting states using the earlier active occurrence as `first_state`. Defensively reject control-target overlap, qubit/register overflow, instruction overflow, and malformed cursor failures. Revisit shared/imported nodes for each logical occurrence and do not recurse. Keep the walker backend-neutral: its source-private emission carries the validated cursor/node plus resolved operands, orientation, and instruction index. Traversal failures use a source-private representation and are mapped by each outer backend adapter; `execution_walk_v1` must not name or return `RecordingError`, so Task 10 can map the same failures to `PrepareError`. Namespace-scope policies dispatch the validated ordinal through a registry-generated constexpr table; the recording policy converts source-private payload identities to keys, while Task 10's policy consumes the same cursor's immutable payload-handle borrows. Public `OrientedGateView<G>` remains key-only.
+- [ ] Implement execution order in source-private `execution_walk_v1.hpp` over the Task 8 semantic cursor. Use an explicit enter/leave stack and active-path cycle detection, checked 64-bit accumulated shifts, adjoint sequence reversal, and `gate_traits<G>::adjoint_orientation` so self-adjoint gates remain forward. Resolve controls at wrapper entry with the current shift and scope/restore them on leave. At emission, sort by ascending resolved qubit, collapse compatible same-state duplicates, and report conflicting states using the earlier active occurrence as `first_state`. Defensively reject control-target overlap, qubit/register overflow, instruction overflow, and malformed cursor failures. Revisit shared/imported nodes for each logical occurrence and do not recurse. Keep the walker backend-neutral: its source-private emission carries the validated cursor/node plus resolved operands, orientation, and instruction index. Traversal failures use source-private `ExecutionFailureV1`; `execution_walk_v1` never names or returns `RecordingError` or `PrepareError`. Recording maps it to `RecordingError`, Task 10 preserves it unchanged as the traversal alternative of `LoweringError`, and Task 14 later maps/formats that typed value into public `PrepareError`. Namespace-scope policies dispatch the validated ordinal through a registry-generated constexpr table; the recording policy converts source-private payload identities to keys, while Task 10's policy consumes the same cursor's immutable payload-handle borrows. Public `OrientedGateView<G>` remains key-only.
 - [ ] Bind failure precedence as cursor validation, wrapper shift/control validation, gate-target resolution, normalized control/target overlap, instruction limit, then backend lowering. Cursor and wrapper failures have no `logical_instruction` or gate name. Once phantom `G` is selected, gate-local failures carry the zero-based would-be instruction and `gate_traits<G>::name`. Context is exact: invalid node reference `[value]`; invalid slice `[field, value]` with fields targets 0, scalars 1, payload indices 2, edges 3, controls 4; invalid ordinal `[ordinal]`; invalid payload index `[index]`; cycle `[]`; shift overflow `[accumulated, local]`; qubit range `[original, shift, register_qubits]`; control conflict `[resolved_qubit, first_state, second_state]`; control-target overlap `[resolved_qubit]`; instruction overflow `[]`.
 - [ ] Generate explicit samples for all 22 registered gates without a catch-all sample factory. Verify scalar and payload-key order, forward order, adjoint sequence reversal and both self-adjoint/oriented results, both shift/control nesting directions, nested control states, compatible duplicates, conflicts and resolved overlap, and the controlled one-target `exp(i phi) I` global phase.
 - [ ] Verify a repeated shared/imported payload identity gets one key while distinct equal-valued handles get distinct keys; cover projector nested payload order, repeated logical instructions, recording survival after circuit destruction, deterministic no-address formatting, and structured mapping of the source-private malformed fixture.
@@ -1187,34 +1187,404 @@ feat(circuit): add exhaustive recording backend
 - Modify: `ProjectOptions.cmake`
 - Modify: `src/qsvt_tools/CMakeLists.txt`
 - Modify: `test/qsvt_tools/CMakeLists.txt`
-- Create: `src/qsvt_tools/include/backend/quest_executor.hpp`
-- Create: `src/qsvt_tools/src/backend/quest/executor.cpp`
 - Create: `src/qsvt_tools/src/backend/quest/detail/instruction.hpp`
 - Create: `src/qsvt_tools/src/backend/quest/detail/lowering.hpp`
 - Create: `src/qsvt_tools/src/backend/quest/lowering.cpp`
-- Create: `test/qsvt_tools/quest_executor_api_tests.cpp`
 - Create: `test/qsvt_tools/quest_executor_lowering_tests.cpp`
 
 **Dependency boundary:**
 
 ```cmake
-option(quest_qsvt_ENABLE_QUEST "Build the QuEST executor and deterministic transforms" ON)
-
-if(quest_qsvt_ENABLE_QUEST)
-  find_package(QuEST CONFIG REQUIRED)
-  include(cmake/CheckQuEST43Api.cmake)
-  quest_qsvt_check_quest43_api(QuEST::QuEST)
-endif()
+find_package(QuEST CONFIG REQUIRED)
+include(cmake/CheckQuEST43Api.cmake)
+quest_qsvt_check_quest43_api(QuEST::QuEST)
 ```
 
-Remove the QuEST 4.2 CPM fallback. Create `qsvt_quest_executor`, set `EXPORT_NAME executor`, and alias `quest_qsvt::quest_executor`; it links `quest_qsvt::circuit_core` and `QuEST::QuEST`. Core headers remain compilable with `quest_qsvt_ENABLE_QUEST=OFF`.
+Remove the QuEST 4.2 CPM fallback. QuEST remains required at configure time through Task 22 because the still-present legacy aggregate, drivers, and tests depend on it. Task 10 must not introduce `quest_qsvt_ENABLE_QUEST` or claim a complete OFF configuration. Create an internal `qsvt_quest_executor` target which links `quest_qsvt::circuit_core` and `QuEST::QuEST`; Tasks 10-13 expose it only to their private tests. Task 14 publishes the installed header, `EXPORT_NAME executor`, and `quest_qsvt::quest_executor` alias after every method has a complete implementation. Continue source/header and target-link dependency scans proving the new circuit core itself contains no QuEST API or linkage; Task 23 introduces the build option and verifies the complete core-only configure/install path after legacy removal.
 
-Before the green configure, point the copied preset at `/Users/erich/Projects/QuEST/build`, record `git -C /Users/erich/Projects/QuEST rev-parse HEAD`, and compile a probe that references the complete QuEST 4.3 API surface used by Tasks 10-14. The checkout was observed at `187e93669f4fd25e76d307fbb5980d3f40626df8` when the plan was clarified, but Task 10 records the then-current revision. The probe, not the stale `QuESTConfigVersion.cmake`, is the compatibility authority for this development package.
+Before the green configure, record `git -C /Users/erich/Projects/QuEST rev-parse HEAD` and require the audited revision `187e93669f4fd25e76d307fbb5980d3f40626df8`. The source build tree is not a usable package because its `QuESTConfig.cmake` references an absent `QuESTTargets.cmake`. Point the copied preset at either a fresh install of the pinned checkout or `/Users/erich/Projects/opt/quest` after verifying that its public headers match the checkout and an executable links the required symbols. The installed metadata and dylib filename still report 4.2.0; the exact compile-and-link probe, not that version string, is the compatibility authority.
 
-- [ ] Locate and read the intended package's `QuESTConfigVersion.cmake`, record the local QuEST source revision, and verify the package target resolves to `/Users/erich/Projects/QuEST/build`. Keep the upstream metadata unchanged.
-- [ ] Make `quest_qsvt_check_quest43_api()` fail configuration with a precise missing-symbol/type diagnostic when any required environment, register, matrix, synchronization, or application API is absent. Cover the probe itself with a configure test; do not infer compatibility from a version string alone.
+- [ ] Locate and read the selected installed package's `QuESTConfigVersion.cmake`, record the pinned source revision and install provenance, and verify `QuEST::QuEST` resolves from the selected install prefix. Prefer a fresh install when strict source-to-binary provenance is required; never describe the source-build and installed dylibs as byte-identical without verifying them. Keep upstream metadata unchanged.
+- [ ] Make `quest_qsvt_check_quest43_api()` compile and link an executable which ODR-uses explicitly cast exact function pointers, so both header and library mismatch fail configuration with a precise diagnostic. Probe `qreal == double`, `qcomp == std::complex<double>`, environment/register lifecycle, `getQuESTValidationEpsilon`, distinct dense/diagonal create/destroy/sync functions, fixed and dynamic pointer/count matrix applications, named arbitrary-state-controlled gates, `getPauliStr`, and seed APIs. Probe optional `getQuESTGpuCacheSize` diagnostics separately so their absence does not reject an otherwise usable executor surface.
+- [ ] Cover the compatibility probe with success and deliberate missing-signature configure tests. Do not use `find_package(QuEST 4.3 ...)`, infer compatibility from a version string, or accept a compile-only/header-only check.
 
-**Public interface:**
+**Source-private staging interface:**
+
+```cpp
+namespace qsvt_tools::backend::quest::detail {
+
+using TraversalLoweringError = circuit::detail::ExecutionFailureV1;
+
+enum class OperandBank : std::uint8_t {
+  targets,
+  controls,
+  scalars,
+  payloads
+};
+
+struct OperandBankOverflow {
+  static constexpr std::string_view name = "operand_bank_overflow";
+  OperandBank bank;
+  std::size_t current_size;
+  std::size_t append_count;
+  std::optional<std::size_t> logical_instruction;
+  std::string_view gate;
+};
+
+using LoweringError = std::variant<
+    TraversalLoweringError,
+    OperandBankOverflow>;
+
+struct LoweredProgram;
+
+template<class Caps>
+[[nodiscard]] auto lower_program(circuit::Circuit<Caps> const&)
+    -> std::expected<LoweredProgram, LoweringError>;
+
+}  // namespace qsvt_tools::backend::quest::detail
+```
+
+Tasks 10-13 install no executor header and expose no undefined public method or
+`not_implemented` error. Their source-private seams exist only for focused
+tests and compose into the complete public API in Task 14.
+
+**Private lowered representation:**
+
+```cpp
+struct Slice32 {
+  std::uint32_t offset;
+  std::uint32_t count;
+};
+
+using PreparedPayloadHandle = std::variant<
+    circuit::UnitaryHandle,
+    circuit::IsometryHandle,
+    circuit::DiagonalHandle,
+    circuit::PauliHandle,
+    circuit::DenseProjectorHandle,
+    circuit::ProjectorHandle>;
+
+struct LoweredInstruction {
+  std::uint16_t gate_ordinal;
+  Slice32 targets;
+  Slice32 controls;
+  Slice32 scalars;
+  Slice32 payloads;
+  gates::Orientation orientation;
+};
+
+struct LoweredProgram {
+  std::vector<LoweredInstruction> instructions;
+  std::vector<circuit::Qubit> targets;
+  std::vector<circuit::Control> controls;
+  std::vector<double> scalars;
+  std::vector<PreparedPayloadHandle> payloads;
+  std::uint32_t required_qubits;
+};
+
+template<class Gate>
+struct lowering_traits;  // intentionally undefined
+```
+
+- [ ] Add source-private type tests for checked slices, contiguous `LoweredProgram`, and the exact typed `LoweringError` variant. `TraversalLoweringError` retains the Task 9 categories `semantic`, `cycle`, `shift_overflow`, `qubit_out_of_range`, `control_conflict`, `control_target_overlap`, and `instruction_overflow`, including `SemanticFailure`, optional logical instruction, static-lifetime gate `string_view`, `array<int64_t, 4>` context, and `uint8_t` context size without flattening or string formatting. Native handles and indices do not exist in this task; do not declare the final public executor classes.
+- [ ] Before mutating any operand bank for an instruction, checked-add its current size and append count against both `size_t` overflow and `uint32_t` slice limits. On failure return `OperandBankOverflow` with the strong `OperandBank` value, exact untruncated `current_size` and `append_count`, would-be logical instruction, and gate name. Test targets, controls, scalars, and payloads independently, including nonzero current size and append count, and prove no bank was partially appended.
+- [ ] Add lowering tests comparing instruction order, orientation, resolved shifts, and controls with the recording backend.
+- [ ] Preserve target order exactly: QuEST interprets `targets[0]` as the least-significant matrix bit. Add an asymmetric two-target lowering sample which fails under target reversal.
+- [ ] Assert target/control banks use checked 32-bit slices and the 100,000-wrapper case lowers iteratively.
+- [ ] Generate exact QuEST lowering coverage assertions from `gate_registry`; missing, duplicate, or extra traits must fail compile-time coverage.
+- [ ] Reuse Task 9's source-private `execution_walk_v1.hpp` and semantic cursor. Explicit `lowering_traits<G>` consume source-private immutable payload-handle borrows and emit backend instructions without reconstructing `G`; do not duplicate execution-order traversal.
+- [ ] Implement lowering during preparation only. Warm execution must never reconstruct a gate or traverse the graph.
+
+```bash
+cmake --preset=clion-clang-debug
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor public_header_checks --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.lowering'
+```
+
+- [ ] Commit.
+
+```text
+build(executor): require QuEST 4.3 and add lowering boundary
+```
+
+### Task 11: Own QuEST native resources with move-only RAII and injected failure tests
+
+**Files:**
+- Create: `src/qsvt_tools/src/backend/quest/detail/native_api.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/detail/native_resource.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/native_api.cpp`
+- Create: `test/qsvt_tools/quest_executor_resource_tests.cpp`
+- Create: `test/qsvt_tools/support/failing_native_api.hpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Internal contract:**
+
+```cpp
+template<class Api>
+concept NativeCompMatrApi = requires(
+    Api& api,
+    typename Api::CompMatrix& matrix,
+    std::uint32_t qubits,
+    std::size_t row,
+    std::size_t column,
+    qcomp value) {
+  { api.environment_active() } noexcept -> std::same_as<bool>;
+  { api.create_comp_matrix(qubits) }
+      -> std::same_as<std::expected<typename Api::CompMatrix, NativeError>>;
+  { api.write_comp(matrix, row, column, value) }
+      -> std::same_as<std::expected<void, NativeError>>;
+  { api.sync_comp(matrix) }
+      -> std::same_as<std::expected<void, NativeError>>;
+  { api.destroy_comp(matrix) } noexcept;
+};
+
+template<class Api>
+concept NativeDiagMatrApi = requires(
+    Api& api,
+    typename Api::DiagMatrix& matrix,
+    std::uint32_t qubits,
+    std::size_t index,
+    qcomp value) {
+  { api.environment_active() } noexcept -> std::same_as<bool>;
+  { api.create_diag_matrix(qubits) }
+      -> std::same_as<std::expected<typename Api::DiagMatrix, NativeError>>;
+  { api.write_diag(matrix, index, value) }
+      -> std::same_as<std::expected<void, NativeError>>;
+  { api.sync_diag(matrix) }
+      -> std::same_as<std::expected<void, NativeError>>;
+  { api.destroy_diag(matrix) } noexcept;
+};
+
+template<NativeCompMatrApi Api>
+class UniqueNativeCompMatr final {
+ public:
+  [[nodiscard]] static auto create(Api&, std::uint32_t)
+      -> std::expected<UniqueNativeCompMatr, NativeError>;
+  ~UniqueNativeCompMatr();
+  UniqueNativeCompMatr(UniqueNativeCompMatr&&) noexcept;
+  auto operator=(UniqueNativeCompMatr&&) noexcept
+      -> UniqueNativeCompMatr&;
+  UniqueNativeCompMatr(UniqueNativeCompMatr const&) = delete;
+  auto operator=(UniqueNativeCompMatr const&)
+      -> UniqueNativeCompMatr& = delete;
+  [[nodiscard]] auto get() noexcept -> typename Api::CompMatrix&;
+};
+
+template<NativeDiagMatrApi Api>
+class UniqueNativeDiagMatr final {
+ public:
+  [[nodiscard]] static auto create(Api&, std::uint32_t)
+      -> std::expected<UniqueNativeDiagMatr, NativeError>;
+  ~UniqueNativeDiagMatr();
+  UniqueNativeDiagMatr(UniqueNativeDiagMatr&&) noexcept;
+  auto operator=(UniqueNativeDiagMatr&&) noexcept
+      -> UniqueNativeDiagMatr&;
+  UniqueNativeDiagMatr(UniqueNativeDiagMatr const&) = delete;
+  auto operator=(UniqueNativeDiagMatr const&)
+      -> UniqueNativeDiagMatr& = delete;
+  [[nodiscard]] auto get() noexcept -> typename Api::DiagMatrix&;
+};
+```
+
+`QuestNativeApi` wraps only the pinned QuEST `devel` calls, never initializes or finalizes the environment, and never changes the process-global error handler or validation configuration. Its create/fill/sync wrappers return success after the corresponding QuEST call; they cannot return `NativeError` because QuEST's real validation/resource failure path terminates the process or invokes a foreign throwing callback. The fallible `std::expected` shape exists so an injected fake can test cleanup. Destruction is `noexcept` only under the documented active-environment and valid-owner preconditions.
+
+- [ ] Write a fake native API with distinct dense and diagonal handles which can fail at each create, fill, and sync ordinal and counts every successful create/destroy by resource kind. Fake fill/write returns `std::expected<void, NativeError>`; no fallible fake operation has a `void noexcept` signature.
+- [ ] Assert every injected partial resource-build failure destroys all prior resources, leaves zero live handles, publishes no completed internal owner, and leaves source graph/payloads unchanged.
+- [ ] Verify move construction, move assignment, empty moved-from destruction, explicit reverse destruction order, and compile-time non-interchangeability of dense and diagonal owners.
+- [ ] Implement the RAII wrappers and QuEST adapter only after all failure tests are red.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.resources'
+```
+
+- [ ] Commit.
+
+```text
+feat(executor): own QuEST native resources with RAII
+```
+
+### Task 12: Cache native matrices by payload identity, representation, and orientation
+
+**Files:**
+- Create: `src/qsvt_tools/src/backend/quest/detail/native_cache.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/native_cache.cpp`
+- Create: `test/qsvt_tools/quest_executor_cache_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Internal interface:**
+
+```cpp
+enum class NativeRepresentation : std::uint8_t { dense, diagonal };
+
+struct DenseNativeIndex {
+  std::uint32_t value;
+  auto operator<=>(DenseNativeIndex const&) const = default;
+};
+
+struct DiagonalNativeIndex {
+  std::uint32_t value;
+  auto operator<=>(DiagonalNativeIndex const&) const = default;
+};
+
+using NativeResourceRef = std::variant<
+    std::monostate,
+    DenseNativeIndex,
+    DiagonalNativeIndex>;
+
+struct PayloadIdentity {
+  std::uintptr_t value;
+  auto operator<=>(PayloadIdentity const&) const = default;
+};
+
+struct NativeMatrixKey {
+  PayloadIdentity payload;
+  NativeRepresentation representation;
+  gates::Orientation orientation;
+  auto operator<=>(NativeMatrixKey const&) const = default;
+};
+
+template<class Api>
+  requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+class NativeMatrixCache final {
+ public:
+  [[nodiscard]] auto get_or_compile(
+      circuit::UnitaryHandle const&,
+      gates::Orientation)
+      -> std::expected<DenseNativeIndex, NativeError>;
+  [[nodiscard]] auto get_or_compile(
+      circuit::DiagonalHandle const&,
+      gates::Orientation)
+      -> std::expected<DiagonalNativeIndex, NativeError>;
+  [[nodiscard]] auto dense_at(DenseNativeIndex) noexcept
+      -> typename Api::CompMatrix&;
+  [[nodiscard]] auto diagonal_at(DiagonalNativeIndex) noexcept
+      -> typename Api::DiagMatrix&;
+};
+```
+
+Reserve flat dense and diagonal vectors plus a flat lookup table from the preparation plan; do not use a node-allocating map in the warm path. Stream a dense adjoint directly as `conj(payload(column, row))` and a diagonal adjoint as `conj(payload(index))`; never create an Eigen adjoint matrix or host copy.
+
+- [ ] Write a circuit using the same payload forward twice and adjoint twice; require two compilations and two hits.
+- [ ] Repeat the identity/orientation test for a shared diagonal payload. Capture fake-native values and compare dense transpose-conjugation and diagonal conjugation element by element.
+- [ ] Repeat across two imported frozen segments sharing the same payload handle.
+- [ ] Assert cache hits do not change logical native element bytes or live-handle counts and that strong dense/diagonal indices cannot address the other resource table.
+- [ ] Implement checked cache indexing and identity/representation/orientation lookup without content hashing.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.cache'
+```
+
+- [ ] Commit.
+
+```text
+feat(executor): cache native matrices by payload orientation
+```
+
+### Task 13: Prepare arity-indexed structured scratch and coordinate-projector lowering
+
+**Files:**
+- Create: `src/qsvt_tools/src/backend/quest/detail/structured_scratch.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/structured_scratch.cpp`
+- Create: `test/qsvt_tools/quest_executor_scratch_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+**Internal interface:**
+
+```cpp
+struct StructuredScratchStats {
+  std::size_t allocations{};
+  std::size_t resident_bytes{};
+  std::size_t largest_bytes{};
+};
+
+template<NativeCompMatrApi Api>
+class StructuredScratchPool final {
+ public:
+  [[nodiscard]] static auto prepare(
+      Api&,
+      std::span<std::uint32_t const> required_arities)
+      -> std::expected<StructuredScratchPool, NativeError>;
+  [[nodiscard]] auto matrix_for(std::uint32_t) noexcept
+      -> typename Api::CompMatrix&;
+  [[nodiscard]] auto stats() const noexcept
+      -> StructuredScratchStats;
+};
+```
+
+Sort and deduplicate the arity table during preparation. Allocate and own one `CompMatr` scratch resource for each distinct arity, but do not claim that preparation compiles every phase-dependent value. During each warm execution, an isometry or dense-projector phase/reflection instruction fills the matching scratch, calls `syncCompMatr()`, and then applies it. Count those operations as `scratch_refills` and `scratch_syncs`, never as persistent native matrix compilations. This preserves the no-allocation/no-create/no-destroy warm guarantee without storing one dense matrix per polynomial phase.
+
+Coordinate projectors use a pre-sized target/control/state work buffer and arbitrary-state-controlled `DiagMatr1` operations, never a dense scratch matrix or QuEST's nonunitary projector APIs. Apply a controlled baseline `exp(-i phi) I` followed by a relative `exp(2 i phi)` on selected coordinate patterns; reflection applies controlled baseline `-I` followed by relative `-1` on selected patterns. Use one pivot target, turn the other coordinate bits into state-selected controls, and preserve the input target order from least- to most-significant matrix bit.
+
+- [ ] Test one scratch for repeated same-arity projector phase/reflection operations.
+- [ ] Test one scratch per distinct mixed arity and verify the resident sum/largest fields separately. Each allocation is at most the largest matrix; the resident sum is less than `4/3` of the largest when every lower arity occurs.
+- [ ] Compare scratch-filled matrices against dense `exp(i phi (2P-I))` and `2P-I` references.
+- [ ] Materialize the same structured operation twice through the source-private scratch seam. Require one prior scratch allocation, zero additional creates/destroys, and exact refill/sync counts. Full repeated prepared-execution assertions remain Task 14 scope.
+- [ ] Verify coordinate projectors create no native dense matrix, use `DiagMatr1`, preserve controlled global phase, preserve asymmetric target order, and make no warm allocation.
+- [ ] Inject failure at every scratch allocation and assert all prior resources are destroyed.
+
+```bash
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_quest_executor --parallel 4
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '^unittests\.quest_executor\.scratch'
+```
+
+- [ ] Commit.
+
+```text
+feat(executor): prepare bounded structured scratch pools
+```
+
+### Task 14: Implement cold and prepared execution with explicit failure guarantees
+
+**Files:**
+- Create: `src/qsvt_tools/include/backend/quest_executor.hpp`
+- Create: `src/qsvt_tools/src/backend/quest/executor.cpp`
+- Create: `src/qsvt_tools/src/backend/quest/detail/apply_instruction.hpp`
+- Create: `test/qsvt_tools/quest_executor_api_tests.cpp`
+- Create: `test/qsvt_tools/quest_executor_execution_tests.cpp`
+- Create: `test/qsvt_tools/quest_executor_stats_tests.cpp`
+- Modify: `src/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/CMakeLists.txt`
+
+Task 14 is the first slice which installs the executor header, publishes
+`qsvt_quest_executor` with `EXPORT_NAME executor` and the
+`quest_qsvt::quest_executor` alias, and exposes `prepare()`/`execute()`. Every
+declared public method is fully defined in this task; there is no staged
+`not_implemented` result. `PreparedCircuit::Impl` immutably combines Task 10's
+`LoweredProgram` with Task 12's strong `NativeResourceRef` table, native owners,
+scratch pool, captured validation epsilon, and pre-sized execution buffers.
+Task 10's typed `LoweringError` variant and injected `NativeError` values are
+mapped explicitly to the final public preparation taxonomy at this boundary.
+Use `std::visit`/enum switches over traversal and operand-bank fields and format
+the public detail from those values; never parse a private error string.
+Semantic/cycle/shift/range/conflict/overlap traversal failures map to
+`lowering_failed`; traversal `instruction_overflow` and `OperandBankOverflow`
+map to `size_overflow`. Preserve the optional logical instruction and format the
+static gate/context or strong bank/current-size/append-count fields directly.
+
+Document here that the executor borrows the already-active QuEST environment,
+never initializes/finalizes it, never changes the process-global error handler
+or validation configuration, and owns no hidden thread-local state. The caller
+externally synchronizes preparation, execution, destruction, finalization, and
+validation changes; every prepared object is destroyed before finalization and
+the source `Circuit` remains immutable and concurrently readable. Define public
+function templates inline as thin forwarding adapters to non-template erased
+workers so downstream capability instantiations have complete linkage without
+exposing implementation storage.
+
+**Public interface and accounting:**
 
 ```cpp
 namespace qsvt_tools::backend::quest {
@@ -1223,8 +1593,7 @@ enum class PrepareErrorCode : std::uint8_t {
   environment_inactive,
   lowering_failed,
   size_overflow,
-  native_create_failed,
-  native_sync_failed
+  quest_validation_incompatible
 };
 
 struct PrepareError {
@@ -1235,19 +1604,55 @@ struct PrepareError {
 
 enum class ExecutionErrorCode : std::uint8_t {
   environment_inactive,
+  invalid_qureg,
   insufficient_qubits,
-  preparation_failed,
-  application_failed
+  distributed_matrix_too_large,
+  validation_configuration_changed,
+  preparation_failed
+};
+
+enum class QuregScalarInvariant : std::uint8_t {
+  nonpositive_num_qubits,
+  invalid_density_flag,
+  amplitude_exponent_overflow,
+  amplitude_count_mismatch
 };
 
 struct ExecutionError {
   ExecutionErrorCode code;
   std::optional<std::size_t> instruction_index;
+  std::optional<QuregScalarInvariant> qureg_invariant;
   std::string detail;
 };
 
-struct PreparedCircuitStats;
-struct ExecutionStats;
+struct PreparedCircuitStats {
+  std::size_t instruction_count{};
+  std::size_t instruction_bytes{};
+  std::size_t operand_bytes{};
+  std::size_t control_bytes{};
+  std::size_t native_matrix_compilations{};
+  std::size_t native_matrix_cache_hits{};
+  std::size_t native_host_element_bytes{};
+  std::optional<std::size_t> modeled_native_device_element_bytes{};
+  std::size_t peak_native_host_element_bytes{};
+  std::optional<std::size_t> peak_modeled_native_device_element_bytes{};
+  std::size_t scratch_allocations{};
+  std::size_t resident_scratch_element_bytes{};
+  std::size_t largest_scratch_element_bytes{};
+  std::size_t live_native_handles{};
+  std::size_t total_modeled_prepared_host_bytes{};
+  bool host_model_complete{true};
+  bool device_model_available{false};
+  bool overflow{false};
+};
+
+struct ExecutionStats {
+  std::size_t instructions_applied{};
+  std::size_t executor_host_allocations{};
+  std::size_t native_matrix_compilations{};
+  std::size_t scratch_refills{};
+  std::size_t scratch_syncs{};
+};
 
 class PreparedCircuit final {
  public:
@@ -1284,287 +1689,13 @@ class QuESTExecutor final {
 }  // namespace qsvt_tools::backend::quest
 ```
 
-**Private prepared representation:**
+`native_matrix_compilations` counts persistent cached payload compilation only. A structured instruction's phase-dependent refill and `syncCompMatr()` are reported by the separate execution counters. Native and scratch byte fields count logical complex elements; they exclude `CompMatr` row-pointer tables, heap flags, allocator headers/rounding, and other unavailable QuEST overhead. `total_modeled_prepared_host_bytes` sums the documented disjoint host model, not measured allocation or RSS. Arithmetic overflow sets `overflow=true` and `host_model_complete=false`. Unavailable device accounting leaves host completeness unchanged and is represented by `std::nullopt` plus `device_model_available=false`.
 
-```cpp
-enum class NativeRepresentation : std::uint8_t { dense, diagonal };
+Any `getQuESTGpuCacheSize()` observation is a separate optional process-global diagnostic. It is not live matrix VRAM, is never attributed to this prepared circuit or included in its totals, and the executor never calls `clearQuESTGpuCache()` to measure it.
 
-struct Slice32 {
-  std::uint32_t offset;
-  std::uint32_t count;
-};
+Preparation captures the current QuEST validation epsilon and checks every persistent and generated operator using the exact QuEST-compatible dense, diagonal, and axis predicates. Execution requires a live QuEST-created `Qureg`; scalar inspection cannot prove pointer ownership or detect a destroyed register. After checking the environment is active, mirror only the audited scalar subset of QuEST's `validate_quregFields()` in this deterministic order: reject `numQubits <= 0`; reject `isDensityMatrix` outside `{0,1}`; compute `exponent = (isDensityMatrix ? 2 : 1) * numQubits` with checked unsigned arithmetic and reject when `2^exponent` is not representable in `qindex`; then reject `numAmps != 2^exponent`. Report `invalid_qureg` plus the matching typed `QuregScalarInvariant`. Do not claim validation of pointer liveness, allocation ownership, `numAmpsPerNode`, rank, distribution metadata, or any broader QuEST field set.
 
-using PreparedPayloadHandle = std::variant<
-    circuit::UnitaryHandle,
-    circuit::IsometryHandle,
-    circuit::DiagonalHandle,
-    circuit::PauliHandle,
-    circuit::DenseProjectorHandle,
-    circuit::ProjectorHandle>;
-
-struct PreparedInstruction {
-  std::uint16_t gate_ordinal;
-  Slice32 targets;
-  Slice32 controls;
-  Slice32 scalars;
-  Slice32 payloads;
-  gates::Orientation orientation;
-  std::optional<std::uint32_t> native_index;
-};
-
-struct PreparedProgram {
-  std::vector<PreparedInstruction> instructions;
-  std::vector<circuit::Qubit> targets;
-  std::vector<circuit::Control> controls;
-  std::vector<double> scalars;
-  std::vector<PreparedPayloadHandle> payloads;
-  std::uint32_t required_qubits;
-};
-
-template<class Gate>
-struct lowering_traits;  // intentionally undefined
-```
-
-- [ ] Add API tests for move-only/noexcept-movable `PreparedCircuit`, both `std::expected` signatures, and structured error formatting.
-- [ ] Document that the executor borrows the already-active QuEST 4.3 environment, never initializes/finalizes it, owns no hidden thread-local state, and returns a non-thread-safe prepared object that must be destroyed before environment finalization; the source `Circuit` remains immutable and concurrently readable.
-- [ ] Add lowering tests comparing instruction order, orientation, resolved shifts, and controls with the recording backend.
-- [ ] Assert target/control banks use checked 32-bit slices and the 100,000-wrapper case lowers iteratively.
-- [ ] Generate exact QuEST lowering coverage assertions from `gate_registry`; missing, duplicate, or extra traits must fail compile-time coverage.
-- [ ] Reuse Task 9's source-private `execution_walk_v1.hpp` and semantic cursor. Explicit `lowering_traits<G>` consume source-private immutable payload-handle borrows and emit backend instructions without reconstructing `G`; do not duplicate execution-order traversal.
-- [ ] Implement lowering during preparation only. Warm execution must never reconstruct a gate or traverse the graph.
-
-```bash
-cmake --preset=clion-clang-debug
-cmake --build out/build/clion-clang-debug \
-  --target unit_tests_quest_executor public_header_checks --parallel 4
-ctest --test-dir out/build/clion-clang-debug --output-on-failure \
-  -R '^unittests\.quest_executor\.(api|lowering)'
-```
-
-- [ ] Commit.
-
-```text
-build(executor): require QuEST 4.3 and add lowering boundary
-```
-
-### Task 11: Own QuEST native resources with move-only RAII and injected failure tests
-
-**Files:**
-- Create: `src/qsvt_tools/src/backend/quest/detail/native_api.hpp`
-- Create: `src/qsvt_tools/src/backend/quest/detail/native_resource.hpp`
-- Create: `src/qsvt_tools/src/backend/quest/native_api.cpp`
-- Create: `test/qsvt_tools/quest_executor_resource_tests.cpp`
-- Create: `test/qsvt_tools/support/failing_native_api.hpp`
-- Modify: `src/qsvt_tools/CMakeLists.txt`
-- Modify: `test/qsvt_tools/CMakeLists.txt`
-
-**Internal contract:**
-
-```cpp
-template<class Api>
-concept NativeMatrixApi = requires(
-    Api& api,
-    typename Api::Matrix& matrix,
-    std::uint32_t qubits,
-    std::size_t row,
-    std::size_t column,
-    qcomp value) {
-  { api.environment_active() } noexcept -> std::same_as<bool>;
-  { api.create_matrix(qubits) }
-      -> std::same_as<std::expected<typename Api::Matrix, NativeError>>;
-  { api.write(matrix, row, column, value) } noexcept;
-  { api.sync(matrix) } -> std::same_as<std::expected<void, NativeError>>;
-  { api.destroy(matrix) } noexcept;
-};
-
-template<NativeMatrixApi Api>
-class UniqueNativeMatrix final {
- public:
-  [[nodiscard]] static auto create(Api&, std::uint32_t)
-      -> std::expected<UniqueNativeMatrix, NativeError>;
-  ~UniqueNativeMatrix();
-  UniqueNativeMatrix(UniqueNativeMatrix&&) noexcept;
-  auto operator=(UniqueNativeMatrix&&) noexcept
-      -> UniqueNativeMatrix&;
-  UniqueNativeMatrix(UniqueNativeMatrix const&) = delete;
-  auto operator=(UniqueNativeMatrix const&)
-      -> UniqueNativeMatrix& = delete;
-  [[nodiscard]] auto get() noexcept -> typename Api::Matrix&;
-};
-```
-
-`QuestNativeApi` wraps only QuEST 4.3 calls, translates QuEST validation/resource failures into `NativeError`, never initializes/finalizes the environment, never changes the process-global error handler, and destroys resources `noexcept`.
-
-- [ ] Write a fake native API that can fail at each create, fill, and sync ordinal and counts every successful create/destroy.
-- [ ] Assert every partial preparation failure destroys all prior resources, leaves zero live handles, publishes no `PreparedCircuit`, and leaves source graph/payloads unchanged.
-- [ ] Verify move construction, move assignment, empty moved-from destruction, and explicit reverse destruction order.
-- [ ] Implement the RAII wrappers and QuEST adapter only after all failure tests are red.
-
-```bash
-cmake --build out/build/clion-clang-debug \
-  --target unit_tests_quest_executor --parallel 4
-ctest --test-dir out/build/clion-clang-debug --output-on-failure \
-  -R '^unittests\.quest_executor\.resources'
-```
-
-- [ ] Commit.
-
-```text
-feat(executor): own QuEST native resources with RAII
-```
-
-### Task 12: Cache native matrices by payload identity, representation, and orientation
-
-**Files:**
-- Create: `src/qsvt_tools/src/backend/quest/detail/native_cache.hpp`
-- Create: `src/qsvt_tools/src/backend/quest/native_cache.cpp`
-- Create: `test/qsvt_tools/quest_executor_cache_tests.cpp`
-- Modify: `src/qsvt_tools/CMakeLists.txt`
-- Modify: `test/qsvt_tools/CMakeLists.txt`
-
-**Internal interface:**
-
-```cpp
-struct PayloadIdentity {
-  std::uintptr_t value;
-  auto operator<=>(PayloadIdentity const&) const = default;
-};
-
-struct NativeMatrixKey {
-  PayloadIdentity payload;
-  NativeRepresentation representation;
-  gates::Orientation orientation;
-  auto operator<=>(NativeMatrixKey const&) const = default;
-};
-
-template<NativeMatrixApi Api>
-class NativeMatrixCache final {
- public:
-  [[nodiscard]] auto get_or_compile(
-      circuit::UnitaryHandle const&,
-      NativeRepresentation,
-      gates::Orientation)
-      -> std::expected<std::uint32_t, PrepareError>;
-  [[nodiscard]] auto at(std::uint32_t) noexcept
-      -> typename Api::Matrix&;
-};
-```
-
-Reserve a flat vector of cache entries from the preparation plan; do not use a node-allocating map in the warm path. Stream an adjoint directly as `conj(payload(column, row))` into native storage and never create an Eigen adjoint matrix or host copy.
-
-- [ ] Write a circuit using the same payload forward twice and adjoint twice; require two compilations and two hits.
-- [ ] Capture fake-native values and compare both orientations element by element.
-- [ ] Repeat across two imported frozen segments sharing the same payload handle.
-- [ ] Assert cache hits do not change native bytes or live-handle counts.
-- [ ] Implement checked cache indexing and identity/orientation lookup.
-
-```bash
-cmake --build out/build/clion-clang-debug \
-  --target unit_tests_quest_executor --parallel 4
-ctest --test-dir out/build/clion-clang-debug --output-on-failure \
-  -R '^unittests\.quest_executor\.cache'
-```
-
-- [ ] Commit.
-
-```text
-feat(executor): cache native matrices by payload orientation
-```
-
-### Task 13: Prepare arity-indexed structured scratch and coordinate-projector lowering
-
-**Files:**
-- Create: `src/qsvt_tools/src/backend/quest/detail/structured_scratch.hpp`
-- Create: `src/qsvt_tools/src/backend/quest/structured_scratch.cpp`
-- Create: `test/qsvt_tools/quest_executor_scratch_tests.cpp`
-- Modify: `src/qsvt_tools/CMakeLists.txt`
-- Modify: `test/qsvt_tools/CMakeLists.txt`
-
-**Internal interface:**
-
-```cpp
-struct StructuredScratchStats {
-  std::size_t allocations{};
-  std::size_t resident_bytes{};
-  std::size_t largest_bytes{};
-};
-
-template<NativeMatrixApi Api>
-class StructuredScratchPool final {
- public:
-  [[nodiscard]] static auto prepare(
-      Api&,
-      std::span<std::uint32_t const> required_arities)
-      -> std::expected<StructuredScratchPool, PrepareError>;
-  [[nodiscard]] auto matrix_for(std::uint32_t) noexcept
-      -> typename Api::Matrix&;
-  [[nodiscard]] auto stats() const noexcept
-      -> StructuredScratchStats;
-};
-```
-
-Sort and deduplicate the arity table during preparation. Coordinate projectors use QuEST conditioned-phase primitives and a pre-sized target/control/state work buffer, never a dense scratch matrix. Isometry and dense projectors use the scratch matching their arity.
-
-- [ ] Test one scratch for repeated same-arity projector phase/reflection operations.
-- [ ] Test one scratch per distinct mixed arity and verify the resident sum/largest fields separately.
-- [ ] Compare scratch-filled matrices against dense `exp(i phi (2P-I))` and `2P-I` references.
-- [ ] Verify coordinate projectors create no native dense matrix, preserve controlled global phase, and make no warm allocation.
-- [ ] Inject failure at every scratch allocation and assert all prior resources are destroyed.
-
-```bash
-cmake --build out/build/clion-clang-debug \
-  --target unit_tests_quest_executor --parallel 4
-ctest --test-dir out/build/clion-clang-debug --output-on-failure \
-  -R '^unittests\.quest_executor\.scratch'
-```
-
-- [ ] Commit.
-
-```text
-feat(executor): prepare bounded structured scratch pools
-```
-
-### Task 14: Implement cold and prepared execution with explicit failure guarantees
-
-**Files:**
-- Create: `src/qsvt_tools/src/backend/quest/detail/apply_instruction.hpp`
-- Modify: `src/qsvt_tools/include/backend/quest_executor.hpp`
-- Modify: `src/qsvt_tools/src/backend/quest/executor.cpp`
-- Create: `test/qsvt_tools/quest_executor_execution_tests.cpp`
-- Create: `test/qsvt_tools/quest_executor_stats_tests.cpp`
-- Modify: `src/qsvt_tools/CMakeLists.txt`
-- Modify: `test/qsvt_tools/CMakeLists.txt`
-
-**Public accounting:**
-
-```cpp
-struct PreparedCircuitStats {
-  std::size_t instruction_count{};
-  std::size_t instruction_bytes{};
-  std::size_t operand_bytes{};
-  std::size_t control_bytes{};
-  std::size_t native_matrix_compilations{};
-  std::size_t native_matrix_cache_hits{};
-  std::size_t native_host_bytes{};
-  std::size_t native_device_bytes{};
-  std::size_t peak_native_host_bytes{};
-  std::size_t peak_native_device_bytes{};
-  std::size_t scratch_allocations{};
-  std::size_t resident_scratch_bytes{};
-  std::size_t largest_scratch_bytes{};
-  std::size_t live_native_handles{};
-  std::size_t total_prepared_host_bytes{};
-  bool complete{true};
-};
-
-struct ExecutionStats {
-  std::size_t instructions_applied{};
-  std::size_t executor_host_allocations{};
-  std::size_t native_matrix_compilations{};
-};
-```
-
-Execution performs all checks before the first mutation, then applies the immutable instruction stream using QuEST pointer/count overloads rather than by-value vector overloads. Cold execution is defined only as prepare, execute, and deterministic destruction of the ephemeral prepared object before return.
+Only after those scalar checks pass, preflight sufficient qubits, unchanged captured epsilon, defensive target/control bounds and disjointness, then—for each distributed dense application only—`2^num_targets <= qureg.numAmpsPerNode`. Preserve this exact failure precedence before the first mutation. Apply the immutable stream using QuEST pointer/count overloads rather than by-value vector overloads and preserve `targets[0]` as the least-significant matrix bit. Cold execution is defined only as prepare, execute, and deterministic destruction of the ephemeral prepared object before return.
 
 ```cpp
 template<class Caps>
@@ -1579,13 +1710,16 @@ auto QuESTExecutor::execute(
 }
 ```
 
-- [ ] Add sentinel-state tests for inactive environment, insufficient qubits, lowering/preparation failure, and first-application failure; pre-mutation failures must leave amplitudes bit-identical.
-- [ ] Add a failure after instruction `k` and require `application_failed` with index `k`, without claiming rollback.
+- [ ] Add bit-identical sentinel-state tests for each scalar register invariant: `numQubits <= 0`, density flag below/above `{0,1}`, an exponent at the first unrepresentable `qindex` power, and a one-off `numAmps` mismatch for both state-vector and density-matrix flags. Assert the typed `QuregScalarInvariant` and deterministic precedence when several fields are invalid. These tests exercise only the audited scalar subset and retain the live QuEST-created-register precondition.
+- [ ] Continue the precedence tests with insufficient qubits, changed validation epsilon, defensive target/control bounds or overlap, distributed dense node-local overflow, and lowering/preparation failure. Every project-detectable failure occurs before mutation and leaves amplitudes bit-identical; diagonal instructions do not receive the dense node-local restriction.
+- [ ] Add public API tests for move-only/noexcept-movable `PreparedCircuit`, both `std::expected` signatures, complete method definitions/linkage, structured error formatting, and absence of `not_implemented` or real-native-failure error codes.
+- [ ] In the injected fake adapter only, add a failure after instruction `k`, require its internal application error with index `k`, and do not claim rollback. The public real-QuEST error taxonomy must not advertise this as recoverable.
 - [ ] Assert cold and prepared paths produce identical full complex states.
-- [ ] Execute one prepared circuit twice and require zero executor host allocations and zero native compilations for both warm calls.
+- [ ] Add an asymmetric two-target dense operator and prove full-state agreement only when QuEST's least-significant-first target order is preserved.
+- [ ] Execute one prepared circuit twice and require zero executor host allocations, zero native handle creates/destroys, and zero persistent native compilations for both warm calls; structured instructions must report the exact expected scratch refill/sync counts.
 - [ ] Assert prepared destruction returns live native handles to zero and cold return leaves none alive.
-- [ ] Verify accounting categories are disjoint, checked, exclude state-vector bytes, and sum exactly into `total_prepared_host_bytes`.
-- [ ] If QuEST 4.3 does not expose native device allocation sizes, report device bytes separately as unavailable and set `complete=false`; never fold an estimate into exact host totals.
+- [ ] Verify modeled host categories are disjoint, checked, exclude QuEST row pointers/flags/allocator overhead and state-vector bytes, and sum exactly into `total_modeled_prepared_host_bytes`. Prove host-model completeness remains true when only device accounting is unavailable.
+- [ ] Report logical device element bytes only when derivable from public data; otherwise use `std::nullopt`/`device_model_available=false`. Keep process-global GPU-cache observations separate and never fold them into circuit memory totals.
 - [ ] Implement all registered QuEST 4.3 applications through compile-time-exhaustive dispatch.
 
 ```bash
@@ -2134,6 +2268,17 @@ refactor(driver): execute validated typed transforms
 
 **Final target graph:**
 
+Task 23 first introduces the configuration switch:
+
+```cmake
+option(quest_qsvt_ENABLE_QUEST
+       "Build the QuEST executor and deterministic transforms" ON)
+```
+
+Before this task, QuEST remains a required configure dependency for the legacy
+aggregate even though the new core's source, public headers, and concrete target
+are dependency-clean.
+
 ```text
 qsvt_circuit_core       -> quest_qsvt::circuit_core
 qsvt_quest_executor     -> quest_qsvt::quest_executor
@@ -2147,6 +2292,7 @@ qsvt_tools              -> quest_qsvt::qsvt_tools (INTERFACE aggregate)
 `qsvt_transforms` depends on the core plus QSP conventions/solvers and remains backend-neutral. `qsvt_analysis` contains backend-neutral guarantees; `qsvt_quest_diagnostics` contains QuEST-enabled empirical evaluation. `qsvt_hadamard`, drivers, QuEST diagnostics, and QuEST execution are present only when `quest_qsvt_ENABLE_QUEST=ON`. `qsvt_tools` remains the supported aggregate target so downstream target naming and install layout stay stable.
 
 - [ ] Delete legacy-only tests after their assertions are represented by the new core/executor/route differential suites. Keep no production compatibility adapter.
+- [ ] Introduce `quest_qsvt_ENABLE_QUEST` here, after removing or guarding every legacy aggregate, driver, and test dependency which prevents a truthful OFF configure. Keep its default `ON`.
 - [ ] Rewrite `circuit.hpp` and `gates.hpp` as supported umbrella headers over the new public files; neither may include `<quest.h>`.
 - [ ] Set `EXPORT_NAME` to `transforms`, `analysis`, `quest_diagnostics`, and `hadamard` on the corresponding concrete targets so build-tree and install-tree names match the aliases shown above.
 - [ ] Update file sets and exports so every installed header has the dependencies its declaration exposes. Export Boost.MP11/Hana, Eigen, fmt, and range-v3 through the core target; export QuEST only through executor-bearing targets.
