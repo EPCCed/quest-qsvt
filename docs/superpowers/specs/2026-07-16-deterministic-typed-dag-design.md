@@ -1081,6 +1081,163 @@ instead use arbitrary-state-controlled `DiagMatr1` operations and no dense
 scratch matrix. QuEST's projector/postselection operations are never used as
 unitary circuit lowering.
 
+The source-private cache is planned before native creation. Its exact planning,
+failure, and accounting values are:
+
+```cpp
+enum class NativeCacheBank : std::uint8_t {
+  dense,
+  diagonal,
+  lookup,
+};
+
+enum class NativeCacheIssueCode : std::uint8_t {
+  size_overflow,
+  plan_exhausted,
+};
+
+struct NativeCacheIssue final {
+  NativeCacheIssueCode code{};
+  NativeCacheBank bank{};
+  std::size_t current_size{};
+  std::size_t append_count{};
+  std::size_t capacity{};
+  auto operator==(NativeCacheIssue const&) const -> bool = default;
+};
+
+using NativeCacheError = std::variant<NativeError, NativeCacheIssue>;
+
+struct NativeCachePlan final {
+  std::size_t dense_entries{};
+  std::size_t diagonal_entries{};
+  auto operator==(NativeCachePlan const&) const -> bool = default;
+};
+
+[[nodiscard]] auto plan_native_cache(LoweredProgram const&) noexcept
+    -> std::expected<NativeCachePlan, NativeCacheIssue>;
+
+struct SaturatingSize final {
+  std::size_t value{};
+  bool overflow{};
+  auto operator==(SaturatingSize const&) const -> bool = default;
+};
+
+[[nodiscard]] constexpr auto saturating_add(
+    std::size_t left, std::size_t right) noexcept -> SaturatingSize;
+
+struct NativeMatrixCacheStats final {
+  std::size_t native_matrix_compilations{};
+  std::size_t native_matrix_cache_hits{};
+  std::size_t dense_native_matrices{};
+  std::size_t diagonal_native_matrices{};
+  std::size_t native_host_element_bytes{};
+  std::size_t peak_native_host_element_bytes{};
+  std::size_t live_native_handles{};
+  bool overflow{};
+  auto operator==(NativeMatrixCacheStats const&) const -> bool = default;
+};
+```
+
+The pure planner scans `LoweredProgram::payloads` once without allocation. It
+counts only `UnitaryHandle` alternatives as dense requests and
+`DiagonalHandle` alternatives as diagonal requests; all isometry, Pauli,
+projector, and structured-projector payload alternatives are ignored. It does
+not identity-deduplicate. Task 14 calls this one planner rather than duplicating
+the scan or count rules.
+
+Planning and factory validation use one deterministic precedence. They first
+check the dense entry limit, then the diagonal entry limit, then the checked
+lookup sum and the conservative total-entry limit, allowing at most
+`UINT32_MAX` entries and hence indices `0..UINT32_MAX-1`. The exact entry-limit
+evidence is `{size_overflow, bank, 0, requested, UINT32_MAX}`. Lookup-sum or
+total-limit evidence is
+`{size_overflow, lookup, dense_entries, diagonal_entries, UINT32_MAX}`; if a
+true `size_t` addition overflow occurs on a platform whose `SIZE_MAX` is lower,
+the final capacity field is `SIZE_MAX`. The factory then checks dense
+`max_size()`, diagonal `max_size()`, and lookup `max_size()`, in that order.
+Vector evidence is `{size_overflow, bank, 0, requested, vector.max_size()}`.
+Only after every check passes does it reserve the dense owner table, diagonal
+owner table, and flat lookup table, in that order and before any native resource
+can be created. Ordinary standard-library allocation failure retains the
+project's existing `std::bad_alloc` behavior and is not translated into a
+domain error.
+
+A source-private injected limit/probe seam invokes these same production
+validation helpers with synthetic entry, dense-`max_size`,
+diagonal-`max_size`, lookup-`max_size`, next-index, and native-arity limits.
+Production supplies `UINT32_MAX`, the actual vectors' `max_size()` values, and
+`INT_MAX`; tests never duplicate the validation precedence or evidence logic
+and never allocate production-scale boundary fixtures.
+
+Dense and diagonal native indices have private constructors and are issued only
+by the cache. They expose a read-only `uint32_t` value for source-private
+instruction storage, remain compile-time non-interchangeable, and cannot be
+default-constructed or forged by ordinary callers. `dense_at()` and
+`diagonal_at()` are `noexcept` reference accessors with the precondition that
+the index was issued by the same live cache; each also carries a defensive
+bounds assertion. The cache is non-copyable, nothrow move-constructible, and
+not move-assignable. It stores a pointer to the same stable-address API object
+used by every contained owner.
+
+The cache stores pointer identities only and does not retain another strong
+payload handle. `PreparedCircuit::Impl` therefore declares its
+`LoweredProgram` before its cache, so the lowered program's strong payload
+handles outlive every pointer-derived lookup key. Its API object is declared
+before both. Destruction consequently releases scratch and cache resources,
+then payload handles, and only then the API object. The cache destructor clears
+each owner table explicitly with `pop_back()` until empty. This proves reverse
+storage-order teardown separately for dense and diagonal tables; no globally
+interleaved destruction order is recorded or required.
+
+`get_or_compile()` first forms the identity/representation/orientation key and
+searches the flat lookup. A hit increments only the saturating hit counter and
+returns the existing strong index, even when the plan has no remaining miss
+capacity. A miss checks the selected logical owner table and then the logical
+lookup capacity before any native call. Either exhausted capacity returns
+`{plan_exhausted, bank, current, 1, logical_capacity}` using the first failing
+bank. A defensive next-index failure then returns
+`{size_overflow, selected_bank, current, 1, UINT32_MAX}`. After deriving the
+native arity but before owner creation, a defensive arity greater than
+`INT_MAX` returns
+`{size_overflow, selected_bank, arity, 0, INT_MAX}`. These defensive checks do
+not displace the earlier plan-exhaustion precedence. The production planner
+proves `plan_exhausted` unreachable, while the source-private result remains
+available to test the invariant.
+
+The miss then creates one local RAII owner, streams every forward or adjoint
+value from the immutable payload, synchronizes it, constructs the private
+index, moves the owner into its already-reserved table, appends the
+already-reserved lookup entry, commits all statistics, and returns the index.
+Dense adjoints read `conj(payload(column, row))`; diagonal adjoints read
+`conj(payload(index))`. There is no Eigen adjoint value or other host-side
+matrix copy. Compile-time assertions require nothrow owner movement and
+nothrow construction/movement of the key, index, resource variant, and lookup
+entry. Immediately before publication, defensive assertions prove the selected
+owner table and lookup vector both have spare reserved capacity. The publication
+region contains no allocation or user-defined throwing operation.
+
+Create, write, or sync failure therefore publishes no owner, lookup entry,
+index, compilation, byte count, or live-handle statistic. The local owner
+destroys any partially filled native resource, and the source payload remains
+byte-for-byte unchanged. Successful persistent resources are monotonic within
+one cache, so peak host element bytes are the maximum committed resident bytes
+and equal the final resident cache bytes after successful preparation. Failed
+local resources do not affect this committed peak, and failed preparation
+returns no `PreparedCircuit`. All cache-stat arithmetic saturates affected
+fields to `SIZE_MAX` and sets `overflow=true`; unaffected fields retain their
+exact values. Every additive counter and byte update uses the one source-private
+constexpr `saturating_add()` helper. Peak bytes are the maximum of the previous
+peak and the newly committed saturated resident bytes. Direct boundary tests
+cover exact-limit and one-past-limit additions rather than relying only on
+large integration fixtures.
+
+At the Task 14 boundary, cache `size_overflow` maps to public
+`PrepareErrorCode::size_overflow`. `plan_exhausted` is not an input-size error:
+it is defensively mapped to `PrepareErrorCode::lowering_failed` with a fixed
+internal-cache-plan detail assembled from its typed bank/current/append/capacity
+fields. `NativeErrorCode::environment_inactive` retains its existing public
+mapping, while fake-only `operation_failed` remains private.
+
 Every QuEST resource has a move-only RAII owner. Each owner stores a non-owning
 pointer to the exact native API object used to create its handle. That API object
 has a stable address and outlives every bound owner. Owner move construction
@@ -1303,6 +1460,8 @@ Executor tests cover:
 - preflight rejection before state mutation, verified with sentinel states;
 - cold/prepared execution equivalence;
 - native cache compilation counts for both orientations;
+- real QuEST forward/adjoint dense and diagonal cache compilation with exact
+  native CPU-element inspection;
 - warm application with zero backend allocation or recompilation;
 - bounded structured scratch;
 - balanced native creates/destroys under injected failure at every preparation

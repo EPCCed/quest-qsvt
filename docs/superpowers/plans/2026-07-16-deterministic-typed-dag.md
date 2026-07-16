@@ -1509,20 +1509,102 @@ feat(executor): own QuEST native resources with RAII
 - Create: `test/qsvt_tools/quest_executor_cache_tests.cpp`
 - Modify: `src/qsvt_tools/CMakeLists.txt`
 - Modify: `test/qsvt_tools/CMakeLists.txt`
+- Modify: `test/qsvt_tools/support/failing_native_api.hpp` when the shared fake
+  needs additional read-only cache-test accessors
 
 **Internal interface:**
 
 ```cpp
 enum class NativeRepresentation : std::uint8_t { dense, diagonal };
 
-struct DenseNativeIndex {
-  std::uint32_t value;
-  auto operator<=>(DenseNativeIndex const&) const = default;
+enum class NativeCacheBank : std::uint8_t {
+  dense,
+  diagonal,
+  lookup,
 };
 
-struct DiagonalNativeIndex {
-  std::uint32_t value;
+enum class NativeCacheIssueCode : std::uint8_t {
+  size_overflow,
+  plan_exhausted,
+};
+
+struct NativeCacheIssue final {
+  NativeCacheIssueCode code{};
+  NativeCacheBank bank{};
+  std::size_t current_size{};
+  std::size_t append_count{};
+  std::size_t capacity{};
+  auto operator==(NativeCacheIssue const&) const -> bool = default;
+};
+
+using NativeCacheError = std::variant<NativeError, NativeCacheIssue>;
+
+struct NativeCachePlan final {
+  std::size_t dense_entries{};
+  std::size_t diagonal_entries{};
+  auto operator==(NativeCachePlan const&) const -> bool = default;
+};
+
+[[nodiscard]] auto plan_native_cache(LoweredProgram const&) noexcept
+    -> std::expected<NativeCachePlan, NativeCacheIssue>;
+
+struct SaturatingSize final {
+  std::size_t value{};
+  bool overflow{};
+  auto operator==(SaturatingSize const&) const -> bool = default;
+};
+
+[[nodiscard]] constexpr auto saturating_add(
+    std::size_t left, std::size_t right) noexcept -> SaturatingSize;
+
+struct NativeMatrixCacheStats final {
+  std::size_t native_matrix_compilations{};
+  std::size_t native_matrix_cache_hits{};
+  std::size_t dense_native_matrices{};
+  std::size_t diagonal_native_matrices{};
+  std::size_t native_host_element_bytes{};
+  std::size_t peak_native_host_element_bytes{};
+  std::size_t live_native_handles{};
+  bool overflow{};
+  auto operator==(NativeMatrixCacheStats const&) const -> bool = default;
+};
+
+template<class Api>
+  requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+class NativeMatrixCache;
+
+class DenseNativeIndex final {
+ public:
+  [[nodiscard]] constexpr auto value() const noexcept -> std::uint32_t {
+    return value_;
+  }
+  auto operator<=>(DenseNativeIndex const&) const = default;
+
+ private:
+  explicit constexpr DenseNativeIndex(std::uint32_t value) noexcept
+      : value_{value} {}
+  std::uint32_t value_{};
+
+  template<class Api>
+    requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+  friend class NativeMatrixCache;
+};
+
+class DiagonalNativeIndex final {
+ public:
+  [[nodiscard]] constexpr auto value() const noexcept -> std::uint32_t {
+    return value_;
+  }
   auto operator<=>(DiagonalNativeIndex const&) const = default;
+
+ private:
+  explicit constexpr DiagonalNativeIndex(std::uint32_t value) noexcept
+      : value_{value} {}
+  std::uint32_t value_{};
+
+  template<class Api>
+    requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+  friend class NativeMatrixCache;
 };
 
 using NativeResourceRef = std::variant<
@@ -1546,34 +1628,179 @@ template<class Api>
   requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
 class NativeMatrixCache final {
  public:
+  [[nodiscard]] static auto create(Api&, NativeCachePlan)
+      -> std::expected<NativeMatrixCache, NativeCacheError>;
+
+  ~NativeMatrixCache() noexcept;
+  NativeMatrixCache(NativeMatrixCache const&) = delete;
+  auto operator=(NativeMatrixCache const&) -> NativeMatrixCache& = delete;
+  NativeMatrixCache(NativeMatrixCache&&) noexcept;
+  auto operator=(NativeMatrixCache&&) -> NativeMatrixCache& = delete;
+
   [[nodiscard]] auto get_or_compile(
       circuit::UnitaryHandle const&,
       gates::Orientation)
-      -> std::expected<DenseNativeIndex, NativeError>;
+      -> std::expected<DenseNativeIndex, NativeCacheError>;
   [[nodiscard]] auto get_or_compile(
       circuit::DiagonalHandle const&,
       gates::Orientation)
-      -> std::expected<DiagonalNativeIndex, NativeError>;
+      -> std::expected<DiagonalNativeIndex, NativeCacheError>;
   [[nodiscard]] auto dense_at(DenseNativeIndex) noexcept
       -> typename Api::CompMatrix&;
   [[nodiscard]] auto diagonal_at(DiagonalNativeIndex) noexcept
       -> typename Api::DiagMatrix&;
+  [[nodiscard]] auto stats() const noexcept -> NativeMatrixCacheStats;
 };
 ```
 
-Reserve flat dense and diagonal vectors plus a flat lookup table from the preparation plan; do not use a node-allocating map in the warm path. Stream a dense adjoint directly as `conj(payload(column, row))` and a diagonal adjoint as `conj(payload(index))`; never create an Eigen adjoint matrix or host copy. The cache retains a pointer to the same stable-address `Api` used by every contained owner. Its explicit teardown releases each dense and diagonal owner table in reverse storage order before the API can be destroyed; globally interleaved creation order across independent tables is neither stored nor required.
+Implement the pure, allocation-free `plan_native_cache()` scan once and reuse it
+from Task 14. Count only `UnitaryHandle` payload-bank alternatives as dense and
+only `DiagonalHandle` alternatives as diagonal. Ignore every other payload
+alternative and do not identity-deduplicate. Return the checked upper-bound
+request counts.
 
-- [ ] Write a circuit using the same payload forward twice and adjoint twice; require two compilations and two hits.
-- [ ] Repeat the identity/orientation test for a shared diagonal payload. Capture fake-native values and compare dense transpose-conjugation and diagonal conjugation element by element.
-- [ ] Repeat across two imported frozen segments sharing the same payload handle.
-- [ ] Assert cache hits do not change logical native element bytes or live-handle counts and that strong dense/diagonal indices cannot address the other resource table.
-- [ ] Repeat Task 11's fault-injection sweep against the production
-      `get_or_compile()` transaction for every dense and diagonal create, write,
-      and sync ordinal. Require exact reverse table cleanup, no published native
-      index or completed cache entry, zero live handles after the failed
-      transaction/aggregate is destroyed, and byte-for-byte unchanged source
-      payloads.
-- [ ] Implement checked cache indexing and identity/representation/orientation lookup without content hashing.
+Planning and cache creation use this exact deterministic validation precedence:
+
+1. dense plan entry limit;
+2. diagonal plan entry limit;
+3. checked lookup sum and conservative `UINT32_MAX` total-entry limit;
+4. dense owner vector `max_size()`;
+5. diagonal owner vector `max_size()`;
+6. lookup vector `max_size()`;
+7. dense, diagonal, and lookup reserves, in that order.
+
+Allow at most `UINT32_MAX` entries and therefore issue only indices
+`0..UINT32_MAX-1`. An entry-limit error is exactly
+`{size_overflow, bank, 0, requested, UINT32_MAX}`. A lookup checked-sum or total
+limit error is exactly
+`{size_overflow, lookup, dense_entries, diagonal_entries, UINT32_MAX}`; use
+`SIZE_MAX` for the capacity field when a true `size_t` addition overflow occurs
+on a platform whose limit is lower. A vector-limit error is exactly
+`{size_overflow, bank, 0, requested, vector.max_size()}`. Complete all checks
+before the first reserve. Ordinary allocation failure remains the existing
+unwrapped `std::bad_alloc` behavior.
+
+Provide a source-private injected limit/probe seam which invokes the same
+production validation helpers with synthetic entry, dense-`max_size`,
+diagonal-`max_size`, lookup-`max_size`, next-index, and native-arity limits.
+Production supplies `UINT32_MAX`, each actual vector's `max_size()`, and
+`INT_MAX`; tests must not duplicate validation precedence or evidence logic and
+must not allocate production-scale boundary fixtures.
+
+Store the logical plan capacities separately from allocator-reported vector
+capacities. A lookup hit is accepted before miss-capacity checks and increments
+only the saturating hit counter. On a miss, check the selected logical owner
+table first and the logical lookup capacity second. Return
+`{plan_exhausted, bank, current, 1, logical_capacity}` at the first failure,
+before a native call. Next, defensively reject an unrepresentable index as
+`{size_overflow, selected_bank, current, 1, UINT32_MAX}`. After deriving native
+arity but before owner creation, reject `arity > INT_MAX` as
+`{size_overflow, selected_bank, arity, 0, INT_MAX}`. Plan exhaustion therefore
+has precedence over the defensive index and arity checks. Then:
+
+1. create one local RAII owner;
+2. stream every immutable payload element into it;
+3. synchronize it;
+4. construct the private index from the checked current table size;
+5. move the owner into its already-reserved table;
+6. append the already-reserved key/index lookup entry;
+7. commit compilation, resource-count, byte, peak, live-handle, and overflow
+   statistics through the one constexpr saturating-add helper;
+8. return the index.
+
+No expected failure occurs after publication begins. A create/write/sync error
+therefore changes neither cache tables nor committed statistics, publishes no
+index, and lets the local owner destroy the partial resource. Stream a dense
+adjoint directly as `conj(payload(column, row))` and a diagonal adjoint as
+`conj(payload(index))`; never create an Eigen adjoint matrix or host copy.
+
+Statically require nothrow movement of both owner types and nothrow
+construction/movement of the key, both indices, `NativeResourceRef`, and the
+lookup entry. Immediately before the two publication pushes, assert that the
+selected owner table and lookup table each have spare reserved capacity. The
+publication region must contain neither allocation nor a user-defined throwing
+operation.
+
+Every additive statistic update calls the source-private constexpr
+`saturating_add()` helper. It saturates to `SIZE_MAX` and reports overflow;
+cache stats OR that result into `overflow`. Other fields remain exact. Peak is
+the maximum of its previous value and the newly committed saturated resident
+bytes. Persistent successful cache resources are monotonic, so peak equals the
+final resident cache bytes after successful preparation. Failed local resources
+publish no stats, and a failed preparation publishes no `PreparedCircuit`.
+
+The cache stores a pointer to the same stable-address `Api` used by every owner.
+It is non-copyable, nothrow move-constructible, and not move-assignable. Its
+destructor empties each owner table explicitly with `pop_back()` so teardown is
+reverse storage order within each representation. Globally interleaved order
+across the independent tables is neither stored nor required.
+
+The flat key retains only a pointer-derived identity; it does not retain a
+payload handle and never hashes matrix content. Task 14 declares the
+`LoweredProgram` before the cache so its strong payload handles outlive all
+cache keys. `dense_at()` and `diagonal_at()` require an index issued by the same
+live cache and defensively assert the corresponding bounds. Their private
+factory-issued indices prevent ordinary construction and cross-representation
+use but intentionally do not carry a per-cache provenance token.
+
+Task 14 maps `NativeCacheIssueCode::size_overflow` to public
+`PrepareErrorCode::size_overflow`. A production `plan_exhausted` is an internal
+planner invariant, not a user size error; defensively map it to
+`PrepareErrorCode::lowering_failed` with fixed internal-cache-plan detail built
+from its typed fields. Continue mapping real `environment_inactive` normally;
+fake-only `operation_failed` remains private.
+
+- [ ] Add compile-time contract tests for the exact plan/error/stats values,
+      private non-default indices, strong dense/diagonal separation,
+      non-copyability, nothrow move construction, and deleted move assignment.
+- [ ] Test `plan_native_cache()` directly with mixed lowered payload alternatives:
+      count only unitary/diagonal handles, preserve occurrence multiplicity,
+      perform no identity deduplication, and reuse its result as the cache plan.
+      Exercise the shared count-finalization seam at every boundary without
+      allocating billions of payload entries.
+- [ ] Assert the exact planning/factory issue precedence and all five evidence
+      fields: dense entry limit, diagonal entry limit, lookup checked sum/total,
+      dense `max_size`, diagonal `max_size`, then lookup `max_size`. Prove no
+      reserve or fake-native attempt precedes a typed validation failure.
+- [ ] Reject an underplanned selected table before an underplanned lookup, both
+      before native creation, and prove an existing hit still succeeds when
+      miss capacity is full. Cover the defensive next-index and `INT_MAX` arity
+      issue evidence through a source-private boundary seam.
+- [ ] Boundary-test `saturating_add()` directly at zero, exact `SIZE_MAX`, and
+      one-past-limit cases. Prove every additive cache-stat update uses it and
+      unaffected fields remain exact after saturation.
+- [ ] Use the same asymmetric complex dense payload forward twice and adjoint
+      twice; require two compilations and two hits. Repeat for one shared complex
+      diagonal payload. Capture fake-native values and compare forward dense,
+      dense transpose-conjugation, and diagonal conjugation element by element.
+- [ ] Compile independently created equal-valued dense and diagonal payloads
+      separately, proving identity lookup never content-hashes.
+- [ ] Repeat across two imported frozen segments sharing the same payload
+      handle and prove the lowered strong handles preserve one cache identity.
+- [ ] Assert a hit changes only the hit count: logical native element bytes,
+      resource counts, peak bytes, and live handles remain unchanged. Assert
+      indices cannot address the other representation and `*_at()` carries the
+      same-cache documented precondition plus defensive bound assertion.
+- [ ] Repeat Task 11's fault-injection sweep against production
+      `get_or_compile()` for every dense and diagonal create, write, and sync
+      ordinal. Require the exact nested `NativeError`, no owner/lookup/stat
+      publication, exact cleanup, zero final live handles, and byte-for-byte
+      unchanged source payloads.
+- [ ] Compile multiple resources of both representations, inject a later
+      failure, and verify descending destroy IDs separately within dense and
+      diagonal tables. Do not assert one global interleaved order.
+- [ ] With the QuEST-aware test runner's environment active, compile forward and
+      adjoint dense and diagonal payloads through `NativeMatrixCache<QuestNativeApi>`;
+      inspect native CPU elements exactly and destroy the cache before test exit.
+- [ ] Statically assert all publication element/owner moves are nothrow and
+      exercise the reserved-capacity assertions on successful dense and
+      diagonal publication.
+- [ ] Keep generic template definitions visible to the private fake; use
+      `native_cache.cpp` for real-adapter instantiation or non-template helpers.
+      Keep every production cache file private to `qsvt_quest_executor`.
+- [ ] Add exactly one filtered Catch discovery for `[cache]` with prefix
+      `unittests.quest_executor.cache.` alongside the existing lowering and
+      resources groups; retain no unfiltered duplicate discovery.
 
 ```bash
 cmake --build out/build/clion-clang-debug \
@@ -1663,14 +1890,20 @@ declared public method is fully defined in this task; there is no staged
 `not_implemented` result. `PreparedCircuit::Impl` immutably combines Task 10's
 `LoweredProgram` with Task 12's strong `NativeResourceRef` table, native owners,
 scratch pool, captured validation epsilon, and pre-sized execution buffers.
+Preparation calls Task 12's pure `plan_native_cache()` on that lowered program;
+it does not duplicate payload classification, counting, or issue precedence.
 Task 10's typed `LoweringError` variant is mapped explicitly to the final public
-preparation taxonomy at this boundary. `NativeErrorCode::environment_inactive`
-maps to the existing public environment error. `operation_failed` remains only
-on the source-private injected-adapter worker result; `QuestNativeApi` never
-returns it, it has no public error-code counterpart, and the public real-QuEST
-taxonomy never advertises it as recoverable. Use `std::visit`/enum switches over
-traversal and operand-bank fields and format the public detail from those
-values; never parse a private error string.
+preparation taxonomy at this boundary. Task 12 cache `size_overflow` maps to
+public `size_overflow`; the production-unreachable `plan_exhausted` maps
+defensively to `lowering_failed` with fixed internal-cache-plan detail rendered
+from its typed bank/current/append/capacity fields. It is never presented as an
+input-size failure. `NativeErrorCode::environment_inactive` maps to the existing
+public environment error. `operation_failed` remains only on the source-private
+injected-adapter worker result; `QuestNativeApi` never returns it, it has no
+public error-code counterpart, and the public real-QuEST taxonomy never
+advertises it as recoverable. Use `std::visit`/enum switches over traversal,
+operand-bank, and cache-issue fields and format public detail from those values;
+never parse a private error string.
 Semantic/cycle/shift/range/conflict/overlap traversal failures map to
 `lowering_failed`; traversal `instruction_overflow` and `OperandBankOverflow`
 map to `size_overflow`. Preserve the optional logical instruction and format the
@@ -1684,16 +1917,19 @@ finalization, validation changes, and error-handler changes; every prepared
 object is destroyed before finalization and the source `Circuit` remains
 immutable and concurrently readable.
 
-`PreparedCircuit::Impl` is allocated and constructed in place. It declares its
-`QuestNativeApi` before every owner-bearing cache and scratch member, builds all
-resources against that exact stable-address object, and explicitly tears down
-scratch and cache owners before the API member is destroyed. Preparation never
-constructs owners against a temporary/local API and then moves that API into the
-implementation. Moving `PreparedCircuit` moves only its `std::unique_ptr<Impl>`,
-so the API address and owner bindings remain unchanged. Define public function
-templates inline as thin forwarding adapters to non-template erased workers so
-downstream capability instantiations have complete linkage without exposing
-implementation storage.
+`PreparedCircuit::Impl` is allocated and constructed in place. In declaration
+order it places its `QuestNativeApi` first, its `LoweredProgram` with strong
+payload handles next, and then every owner-bearing cache and scratch member.
+It builds all resources against that exact stable-address API object. Reverse
+member destruction releases scratch and cache owners before the lowered payload
+handles, and releases those handles before the API object, so pointer-derived
+cache keys cannot dangle. Preparation never constructs owners against a
+temporary/local API and then moves that API into the implementation. Moving
+`PreparedCircuit` moves only its `std::unique_ptr<Impl>`, so the API address,
+payload lifetimes, cache keys, and owner bindings remain unchanged. Define
+public function templates inline as thin forwarding adapters to non-template
+erased workers so downstream capability instantiations have complete linkage
+without exposing implementation storage.
 
 **Public interface and accounting:**
 
