@@ -1,3 +1,38 @@
+add_executable(unit_tests_circuit_core)
+target_sources(unit_tests_circuit_core PRIVATE circuit_values_tests.cpp)
+target_link_libraries(
+	unit_tests_circuit_core
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					quest_qsvt::circuit_core
+)
+
+add_public_header_checks(
+	TARGET
+	qsvt_circuit_core
+	FILE_SET
+	qsvt_headers
+	CHECK_TARGET
+	public_header_checks
+)
+
+catch_discover_tests(
+	unit_tests_circuit_core
+	TEST_PREFIX
+	"unittests.circuit_core."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.circuit_core."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+# ######################################################################################################################
+
 add_executable(unit_tests_matrix_sqrt)
 target_sources(unit_tests_matrix_sqrt PRIVATE unit_tests_matrix_sqrt.cpp)
 target_link_libraries(

@@ -1,3 +1,33 @@
+add_library(qsvt_circuit_core)
+add_library(quest_qsvt::circuit_core ALIAS qsvt_circuit_core)
+target_compile_features(qsvt_circuit_core PUBLIC cxx_std_23)
+target_link_libraries(
+	qsvt_circuit_core
+	PRIVATE quest_qsvt_options quest_qsvt_warnings
+)
+target_link_libraries(
+	qsvt_circuit_core
+	PUBLIC Eigen3::Eigen
+					fmt::fmt-header-only
+					range-v3::range-v3
+					Boost::mp11
+					Boost::hana
+)
+set_target_properties(qsvt_circuit_core PROPERTIES EXPORT_NAME circuit_core)
+target_sources(
+	qsvt_circuit_core
+	PUBLIC FILE_SET
+				 qsvt_headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/circuit/errors.hpp
+				 include/circuit/values.hpp
+	PRIVATE src/circuit/values.cpp
+)
+
 add_library(qsvt_tools)
 
 add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)
