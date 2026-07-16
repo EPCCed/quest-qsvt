@@ -23,7 +23,7 @@
 - Keep persistent circuit storage, prepared/native/scratch storage, QuEST state-vector storage, and measured process RSS as separate quantities.
 - Prepared execution performs no graph traversal, gate reconstruction, native compilation, scratch creation/destruction, or executor-owned host allocation.
 - Because QuEST native structured matrices are arity-specific, prepare one scratch matrix per distinct structured-projector arity. For the homogeneous QSVT/GQSVT case this is one matrix; for mixed arities the resident sum is less than `4/3` of the largest matrix when all lower arities occur.
-- Require QuEST 4.3 explicitly. The copied preset currently resolves a 4.2.0 package, so executor work starts only after `QuEST_DIR`/`CMAKE_PREFIX_PATH` names an actual 4.3 package; do not silently retain or fetch 4.2.
+- Require the QuEST 4.3 API surface explicitly. The user's local development checkout at `/Users/erich/Projects/QuEST` is API-complete for 4.3 while its package metadata still reports 4.2.0, so record its exact source revision and gate compatibility with a compile probe of every QuEST API used by the executor rather than rejecting it by the stale version string. Point the copied preset at that checkout's build package; do not silently retain the older `/Users/erich/Projects/opt/quest` installation or fetch a guessed release tag.
 - Preserve the strong exception guarantee for validation/freezing/preparation. Preflight failures leave the target register unchanged; after the first QuEST mutation, execution provides the basic guarantee and reports the logical instruction index.
 - Every task below ends green and is committed separately with only its listed scope. Do not delete the legacy IR before the final differential checkpoint.
 
@@ -796,6 +796,7 @@ feat(circuit): add exhaustive recording backend
 
 **Files:**
 - Modify locally, do not commit: `CMakeUserPresets.json`
+- Create: `cmake/CheckQuEST43Api.cmake`
 - Modify: `ProjectOptions.cmake`
 - Modify: `src/qsvt_tools/CMakeLists.txt`
 - Modify: `test/qsvt_tools/CMakeLists.txt`
@@ -813,15 +814,18 @@ feat(circuit): add exhaustive recording backend
 option(quest_qsvt_ENABLE_QUEST "Build the QuEST executor and deterministic transforms" ON)
 
 if(quest_qsvt_ENABLE_QUEST)
-  find_package(QuEST 4.3 CONFIG REQUIRED)
+  find_package(QuEST CONFIG REQUIRED)
+  include(cmake/CheckQuEST43Api.cmake)
+  quest_qsvt_check_quest43_api(QuEST::QuEST)
 endif()
 ```
 
 Remove the QuEST 4.2 CPM fallback. Create `qsvt_quest_executor`, set `EXPORT_NAME executor`, and alias `quest_qsvt::quest_executor`; it links `quest_qsvt::circuit_core` and `QuEST::QuEST`. Core headers remain compilable with `quest_qsvt_ENABLE_QUEST=OFF`.
 
-Before the green configure, point the copied preset at the user's QuEST 4.3 package and verify its `QuESTConfigVersion.cmake` reports at least 4.3. A deliberate configure against `/Users/erich/Projects/opt/quest` must fail because that package currently reports 4.2.0.
+Before the green configure, point the copied preset at `/Users/erich/Projects/QuEST/build`, record `git -C /Users/erich/Projects/QuEST rev-parse HEAD`, and compile a probe that references the complete QuEST 4.3 API surface used by Tasks 10-14. The checkout was observed at `187e93669f4fd25e76d307fbb5980d3f40626df8` when the plan was clarified, but Task 10 records the then-current revision. The probe, not the stale `QuESTConfigVersion.cmake`, is the compatibility authority for this development package.
 
-- [ ] Locate and read the intended package's `QuESTConfigVersion.cmake` before editing dependency logic. If no package reports at least 4.3, stop this task and ask for the user's 4.3 install/source revision; do not relabel a 4.2 package or guess an unreleased fetch tag.
+- [ ] Locate and read the intended package's `QuESTConfigVersion.cmake`, record the local QuEST source revision, and verify the package target resolves to `/Users/erich/Projects/QuEST/build`. Keep the upstream metadata unchanged.
+- [ ] Make `quest_qsvt_check_quest43_api()` fail configuration with a precise missing-symbol/type diagnostic when any required environment, register, matrix, synchronization, or application API is absent. Cover the probe itself with a configure test; do not infer compatibility from a version string alone.
 
 **Public interface:**
 
@@ -1746,7 +1750,7 @@ qsvt_tools              -> quest_qsvt::qsvt_tools (INTERFACE aggregate)
 - [ ] Rewrite `circuit.hpp` and `gates.hpp` as supported umbrella headers over the new public files; neither may include `<quest.h>`.
 - [ ] Set `EXPORT_NAME` to `transforms`, `analysis`, `quest_diagnostics`, and `hadamard` on the corresponding concrete targets so build-tree and install-tree names match the aliases shown above.
 - [ ] Update file sets and exports so every installed header has the dependencies its declaration exposes. Export Boost.MP11/Hana, Eigen, fmt, and range-v3 through the core target; export QuEST only through executor-bearing targets.
-- [ ] Generate package dependencies conditionally: a core-only install must not call `find_dependency(QuEST)`, while a QuEST-enabled install must call `find_dependency(QuEST 4.3 CONFIG)` before importing executor-bearing targets.
+- [ ] Generate package dependencies conditionally: a core-only install must not call `find_dependency(QuEST)`, while a QuEST-enabled install must call `find_dependency(QuEST CONFIG)` and run the installed QuEST 4.3 API compatibility probe before importing executor-bearing targets.
 - [ ] Guard driver subdirectories, QuEST test runners, QuEST-linked tests, and installation of `qsvt_bin`/`hadamard_test_bin` with `quest_qsvt_ENABLE_QUEST`; the OFF configuration must never reference missing executable targets.
 - [ ] Configure with `quest_qsvt_ENABLE_QUEST=OFF`, build `qsvt_circuit_core`, `unit_tests_circuit_core`, and `public_header_checks`, install, and compile the core-only consumer.
 
