@@ -424,13 +424,16 @@ TEST_CASE("Occurrence-specific shared validation and failed freezes are inert",
 			freeze(gate(DenseUnitary{{Qubit{1U}}, payload}), RegisterShape{2U});
 	REQUIRE(base);
 	auto const before = testing::inspect(*base);
+	auto const* payload_identity = payload.get();
 	auto raw = share(gate(PauliX{Qubit{0U}}));
-	auto failed = freeze(
-			sequence(shift(raw, QubitOffset{1}), shift(raw, QubitOffset{-1}), *base),
-			RegisterShape{2U});
+	auto failed =
+			freeze(sequence(*base, gate(DenseUnitary{{Qubit{0U}}, payload}),
+	                    shift(raw, QubitOffset{1}), shift(raw, QubitOffset{-1})),
+	           RegisterShape{2U});
 	REQUIRE_FALSE(failed);
 	CHECK(failed.error().code == FreezeErrorCode::negative_shift);
-	CHECK(failed.error().path == ExpressionPath{{1U, 0U, 0U}});
+	CHECK(failed.error().path == ExpressionPath{{3U, 0U, 0U}});
+	CHECK(payload.get() == payload_identity);
 	CHECK(payload->value() == Eigen::Matrix2cd::Identity());
 	CHECK(testing::inspect(*base).graph_identity == before.graph_identity);
 	CHECK(testing::inspect(*base).segment_identity == before.segment_identity);
