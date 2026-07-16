@@ -643,15 +643,47 @@ milestone acceptance then exercises all stages together.
 The public inspection surface is semantic rather than representational:
 
 ```cpp
-[[nodiscard]] auto required_qubits(Circuit const&) -> std::uint32_t;
+struct NodeKey { std::uint64_t value; };
+struct PayloadKey { std::uint64_t value; };
+
+struct NodeView {
+  NodeKey id;
+  NodeCategory category;
+  std::size_t child_count;
+  std::string_view gate_name;
+  std::span<Qubit const> targets;
+  std::span<Control const> controls;
+  std::span<double const> scalars;
+  std::span<PayloadKey const> payload_keys;
+  std::int64_t shift_offset;
+};
+
+[[nodiscard]] auto required_qubits(Circuit const&) noexcept -> std::uint32_t;
 [[nodiscard]] auto logical_gate_count(Circuit const&) -> std::size_t;
 [[nodiscard]] auto storage_stats(Circuit const&) -> CircuitStorageStats;
 template<class Visitor> auto walk(Circuit const&, Visitor&&) -> void;
 [[nodiscard]] auto format_as(Circuit const&) -> std::string;
 ```
 
-`walk` exposes stable read-only node views with IDs, categories, operands, and
-payload identities; it never exposes arena vectors or ownership handles.
+`walk` is iterative structural pre-order over logical occurrences: a wrapper
+precedes its child, sequence children are left-to-right, imports are
+transparent, and shared physical nodes are revisited for every incoming edge.
+One physical node or typed payload identity receives the same first-discovery
+ordinal during one walk, but `NodeKey` and `PayloadKey` are traversal-scoped
+strong values and never contain an address. `child_count` makes the stream
+reconstructible. Targets, controls, and 64-bit shift offsets are structural
+local values rather than accumulated execution state; Task 9 owns adjoint
+reversal and wrapper accumulation. View spans are const and expire when the
+visitor callback returns. `walk` never exposes arena vectors, segment slots,
+child handles, ownership handles, or pointer-derived tokens.
+
+`required_qubits` is zero for an empty circuit and otherwise one plus the
+maximum final used qubit in the cached semantic summary, including controls.
+It is independent of unused register-shape slack and performs no allocation.
+`format_as` is a deterministic iterative structural s-expression using the
+same order. It prints gate names and operands, control states, scalar values,
+and 64-bit shifts, but no traversal keys, addresses, segment slots, capacities,
+or ownership details. Copies and compatible shape aliases format identically.
 `root_handle()`, public node variants, and mutable-looking layout attachment are
 removed.
 
@@ -817,16 +849,44 @@ instruction index.
 
 - unique arena segments;
 - unique physical nodes and logical gate occurrences;
-- edge, operand, control, and scalar-bank counts and bytes;
+- node, edge, qubit-operand, control, scalar, payload-index, typed-payload-table,
+  and import-handle counts and used bytes;
 - graph-owned capacity bytes;
-- unique dense matrix, isometry, diagonal, Pauli, and projector payload counts
-  and bytes;
+- unique unitary, isometry, diagonal, Pauli, dense-projector, and structured
+  projector payload counts and logical backing bytes;
 - total unique persistent host bytes;
 - overflow/incomplete-accounting status.
 
-Identity sets prevent double-counting imported segments and payloads. Logical
-occurrence counting is iterative and separately detects cycles or arithmetic
-overflow even though valid frozen graphs are acyclic.
+`graph_capacity_bytes` is the one inclusive graph aggregate: one
+`sizeof(FrozenGraph)`, its three semantic-summary vector capacities, and, once
+per unique reachable segment, `sizeof(ArenaSegment)` plus every arena vector's
+`capacity() * sizeof(T)` for nodes, all six banks, and import handles. Used-bank
+byte fields are diagnostic subdivisions and are not added again. Payload
+category bytes retain the established logical-backing contract from
+`Payload::bytes()`: matrix/diagonal coefficients and Pauli word data. A
+structured projector contributes coordinate-index data only; nested isometry
+or dense-projector handles are discovered recursively and deduplicated into
+their own categories against direct arena handles. Payload object shells,
+shared/intrusive control blocks, allocator headers/rounding, the root `Circuit`
+handle, native/prepared resources, state vectors, and RSS are excluded.
+`total_unique_persistent_host_bytes` is the checked sum of the graph aggregate
+and all six identity-deduplicated payload-backing categories.
+
+Identity sets prevent double-counting imported segments and typed payloads.
+Logical occurrence counting uses iterative memoized post-order keyed privately
+by `(segment identity, NodeId)`: shared-edge multiplicity is preserved without
+exponential expansion, gray state detects cycles, and every node/import/slice,
+registry ordinal, and payload index is bounds-checked. Arithmetic overflow
+saturates affected fields to `SIZE_MAX` and sets `overflow=true` and
+`complete=false`; a structural invariant failure preserves proven partial or
+saturated values and sets only `complete=false`. Standalone
+`logical_gate_count()` returns the same saturated count; callers needing a
+certificate inspect `storage_stats()`.
+
+Task 8 introduces one source-private semantic-view adapter reused by Task 9.
+Its malformed-graph fixture may create a local non-owning self/back-edge or
+inject synthetic checked limits, but never forms an intrusive ownership cycle
+or mutates a published production segment.
 
 `PreparedCircuitStats` reports instruction bytes, native matrix compilations,
 cache hits, current and peak native matrix bytes, scratch allocations and peak

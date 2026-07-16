@@ -878,10 +878,13 @@ feat(circuit): canonicalize structural wrappers
 **Files:**
 - Create: `src/qsvt_tools/include/circuit/inspection.hpp`
 - Create: `src/qsvt_tools/include/circuit/stats.hpp`
+- Create: `src/qsvt_tools/src/circuit/semantic_view_v1.hpp`
 - Create: `src/qsvt_tools/src/circuit/inspection.cpp`
 - Create: `src/qsvt_tools/src/circuit/stats.cpp`
+- Create: `src/qsvt_tools/src/circuit/stats_test_fixture.hpp`
 - Create: `test/qsvt_tools/circuit_inspection_tests.cpp`
 - Create: `test/qsvt_tools/circuit_stats_tests.cpp`
+- Modify: `src/qsvt_tools/include/circuit/circuit.hpp`
 - Modify: `src/qsvt_tools/CMakeLists.txt`
 - Modify: `test/qsvt_tools/CMakeLists.txt`
 
@@ -889,8 +892,13 @@ feat(circuit): canonicalize structural wrappers
 
 ```cpp
 struct NodeKey {
-  std::uint64_t value;
+  std::uint64_t value{};
   auto operator<=>(NodeKey const&) const = default;
+};
+
+struct PayloadKey {
+  std::uint64_t value{};
+  auto operator<=>(PayloadKey const&) const = default;
 };
 
 enum class NodeCategory : std::uint8_t {
@@ -898,39 +906,51 @@ enum class NodeCategory : std::uint8_t {
 };
 
 struct NodeView {
-  NodeKey id;
-  NodeCategory category;
-  std::string_view gate_name;
-  std::span<Qubit const> targets;
-  std::span<Control const> controls;
-  std::span<double const> scalars;
-  std::span<std::uintptr_t const> payload_identities;
+  NodeKey id{};
+  NodeCategory category{NodeCategory::empty};
+  std::size_t child_count{};
+  std::string_view gate_name{};
+  std::span<Qubit const> targets{};
+  std::span<Control const> controls{};
+  std::span<double const> scalars{};
+  std::span<PayloadKey const> payload_keys{};
+  std::int64_t shift_offset{};
 };
 
-template<class Caps, class Visitor>
+template<class Visitor>
+concept NodeVisitor = std::invocable<Visitor&, NodeView const&>;
+
+template<CircuitCapabilities Caps, NodeVisitor Visitor>
 auto walk(Circuit<Caps> const&, Visitor&&) -> void;
 
-template<class Caps>
+template<CircuitCapabilities Caps>
 [[nodiscard]] auto required_qubits(Circuit<Caps> const&) noexcept
     -> std::uint32_t;
-template<class Caps>
+template<CircuitCapabilities Caps>
 [[nodiscard]] auto logical_gate_count(Circuit<Caps> const&)
     -> std::size_t;
-template<class Caps>
+template<CircuitCapabilities Caps>
 [[nodiscard]] auto format_as(Circuit<Caps> const&) -> std::string;
 
 struct CircuitStorageStats {
   std::size_t unique_segment_count{};
   std::size_t unique_physical_node_count{};
+  std::size_t physical_node_bytes{};
   std::size_t logical_gate_count{};
   std::size_t edge_count{};
   std::size_t edge_bytes{};
-  std::size_t operand_count{};
-  std::size_t operand_bytes{};
+  std::size_t qubit_operand_count{};
+  std::size_t qubit_operand_bytes{};
   std::size_t control_count{};
   std::size_t control_bytes{};
   std::size_t scalar_count{};
   std::size_t scalar_bytes{};
+  std::size_t payload_index_count{};
+  std::size_t payload_index_bytes{};
+  std::size_t payload_table_entry_count{};
+  std::size_t payload_table_bytes{};
+  std::size_t import_handle_count{};
+  std::size_t import_handle_bytes{};
   std::size_t graph_capacity_bytes{};
   std::size_t unique_unitary_payload_count{};
   std::size_t unique_unitary_payload_bytes{};
@@ -940,25 +960,32 @@ struct CircuitStorageStats {
   std::size_t unique_diagonal_payload_bytes{};
   std::size_t unique_pauli_payload_count{};
   std::size_t unique_pauli_payload_bytes{};
+  std::size_t unique_dense_projector_payload_count{};
+  std::size_t unique_dense_projector_payload_bytes{};
   std::size_t unique_projector_payload_count{};
   std::size_t unique_projector_payload_bytes{};
+  std::size_t total_unique_payload_bytes{};
   std::size_t total_unique_persistent_host_bytes{};
   bool overflow{};
   bool complete{true};
 };
 
-template<class Caps>
+template<CircuitCapabilities Caps>
 [[nodiscard]] auto storage_stats(Circuit<Caps> const&)
     -> CircuitStorageStats;
 ```
 
-- [ ] Write traversal tests proving stable semantic order and iterative behavior without exposing arena vectors, import slots, child handles, or ownership pointers.
-- [ ] Write exact identity-deduplicated stats tests for every pool and payload category.
+- [ ] Modify `Circuit` only to friend thin installed template entry points. Erase the visitor into a non-owning callback and call non-template source implementations; keep `FrozenGraph`, arena types, and ownership handles out of every public signature.
+- [ ] Write traversal tests proving iterative structural pre-order over logical occurrences: wrapper before child, sequence left-to-right, transparent imports, repeated shared occurrences with stable traversal-scoped first-discovery NodeKey/PayloadKey ordinals, and reconstructible `child_count`. Spans are const and callback-lifetime only; operands are structural local values, not accumulated execution state.
+- [ ] Assert `required_qubits` is zero for empty and otherwise `max(final used qubits)+1`, including controls and excluding register-shape slack. Format a deterministic structural s-expression with semantic operands but no keys, addresses, slots, capacities, or ownership details.
+- [ ] Add the source-private `semantic_view_v1.hpp` bounds-checked adapter and reuse it in Task 9. Validate node IDs, import slots, slices, registry ordinals, and payload indices without exposing them publicly.
+- [ ] Write exact identity-deduplicated stats tests for every node/pool/import category and all six payload categories. Recursively discover structured-projector isometry/dense handles and deduplicate them against direct handles; coordinate projectors contribute index data but zero dense-projector bytes.
 - [ ] Assert copy changes no storage, wrappers add no payload bytes, coordinate projectors add no dense bytes, and imported segments/payloads count once.
 - [ ] Assert matrix payload bytes are constant and scalar/logical counts are linear at degrees 1, 16, 64, and 128.
-- [ ] Use checked addition throughout; overflow marks `overflow=true` and `complete=false` rather than wrapping.
-- [ ] Through a private test-only graph fixture, verify defensive logical-occurrence accounting marks an internal cycle/reference invariant failure incomplete instead of looping, even though production freeze cannot emit a cycle.
-- [ ] Add compile-time detection tests proving `root_handle`, public node variants, and raw arena accessors are absent.
+- [ ] Define `graph_capacity_bytes` as one inclusive model aggregate over the root graph/summary plus every unique segment object and vector capacity. Used-bank bytes are subdivisions and are not added twice. Total persistent bytes add only the six unique logical payload-backing categories; document excluded allocator/control-block/native/state/RSS storage.
+- [ ] Count logical gates by iterative memoized post-order over private physical keys, preserving edge multiplicity without occurrence expansion. Checked overflow saturates affected fields and sets both flags; structural invariant failure sets only `complete=false`. `logical_gate_count` returns the same saturated value.
+- [ ] Through `stats_test_fixture.hpp`, inject synthetic checked limits and a malformed local non-owning self/back-edge. Never form an intrusive import cycle or mutate a published production segment.
+- [ ] Add standalone/header constraint tests for `inspection.hpp` and `stats.hpp`, `NodeVisitor`, const spans, and the absence of `root_handle`, public node variants, arena/graph accessors, raw ownership handles, and pointer-valued identity tokens. Build them with QuEST and spdlog unavailable.
 
 ```bash
 cmake --build out/build/clion-clang-debug \
@@ -1025,7 +1052,7 @@ struct RecordedInstruction {
   std::vector<Qubit> targets;
   std::vector<Control> controls;
   std::vector<double> scalars;
-  std::vector<std::uintptr_t> payload_identities;
+  std::vector<PayloadKey> payload_keys;
   auto operator==(RecordedInstruction const&) const -> bool = default;
 };
 
