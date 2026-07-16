@@ -358,6 +358,13 @@ struct OrientedGateView {
 };
 ```
 
+This `G const&` view is deliberately Task-4-local: it describes a live immutable
+gate record before erasure, not the final backend boundary. Frozen storage has
+no `G` object. Task 9 removes this `gates::OrientedGateView` and replaces it
+with the borrow-only `circuit::OrientedGateView<G>` over frozen scalar and
+payload-key metadata. No backend reconstructs a gate merely to satisfy a
+reference-based view.
+
 The capability declarations move forward from Task 5 so traits use the real
 types rather than temporary flags:
 
@@ -976,15 +983,16 @@ template<CircuitCapabilities Caps>
 ```
 
 - [ ] Modify `Circuit` only to friend thin installed template entry points. Erase the visitor into a non-owning callback and call non-template source implementations; keep `FrozenGraph`, arena types, and ownership handles out of every public signature.
-- [ ] Write traversal tests proving iterative structural pre-order over logical occurrences: wrapper before child, sequence left-to-right, transparent imports, repeated shared occurrences with stable traversal-scoped first-discovery NodeKey/PayloadKey ordinals, and reconstructible `child_count`. Spans are const and callback-lifetime only; operands are structural local values, not accumulated execution state.
-- [ ] Assert `required_qubits` is zero for empty and otherwise `max(final used qubits)+1`, including controls and excluding register-shape slack. Format a deterministic structural s-expression with semantic operands but no keys, addresses, slots, capacities, or ownership details.
-- [ ] Add the source-private `semantic_view_v1.hpp` bounds-checked adapter and reuse it in Task 9. Validate node IDs, import slots, slices, registry ordinals, and payload indices without exposing them publicly.
+- [ ] Write traversal tests proving iterative logical structural pre-order over occurrences: wrapper before child, sequence left-to-right, transparent imports, repeated shared occurrences with stable zero-based traversal-scoped first-discovery NodeKey/PayloadKey ordinals, and reconstructible `child_count`. Public walk never reverses an adjoint sequence and is not an execution-order lowering interface. Spans are const and callback-lifetime only; operands are structural local values, not accumulated execution state.
+- [ ] Assert `required_qubits` is zero for empty and otherwise `max(final used qubits)+1`, including controls and excluding register-shape slack. Bind the exact iterative format grammar `(empty)`, `(gate NAME targets=[...] scalars=[...] payloads=[CATEGORY,...])`, `(sequence CHILD...)`, `(adjoint CHILD)`, `(control controls=[Q=0|1,...] CHILD)`, and `(shift offset=N CHILD)`. Operand lists are comma-separated without spaces, scalars use `{:.17g}`, and payloads show categories only, never keys, identity, or content. The format also excludes addresses, slots, capacities, and ownership details.
+- [ ] Implement `semantic_view_v1.hpp` as a source-private bounds-checked cursor API with `root()`, `node(cursor)`, `child(cursor, index)`, structural spans, runtime gate ordinal, payload-at-index, and structured internal failures. Validate selected roots, node IDs, import slots, every slice, registry ordinals, and payload indices. Reuse this cursor in Task 9; do not attempt to derive execution order from public walk.
 - [ ] Write exact identity-deduplicated stats tests for every node/pool/import category and all six payload categories. Recursively discover structured-projector isometry/dense handles and deduplicate them against direct handles; coordinate projectors contribute index data but zero dense-projector bytes.
+- [ ] Define coordinate-projector own backing as exactly `basis_indices.size() * sizeof(std::size_t)`; exclude its dimension and object shell while counting nested isometry/dense handles in their own deduplicated categories.
 - [ ] Assert copy changes no storage, wrappers add no payload bytes, coordinate projectors add no dense bytes, and imported segments/payloads count once.
 - [ ] Assert matrix payload bytes are constant and scalar/logical counts are linear at degrees 1, 16, 64, and 128.
-- [ ] Define `graph_capacity_bytes` as one inclusive model aggregate over the root graph/summary plus every unique segment object and vector capacity. Used-bank bytes are subdivisions and are not added twice. Total persistent bytes add only the six unique logical payload-backing categories; document excluded allocator/control-block/native/state/RSS storage.
-- [ ] Count logical gates by iterative memoized post-order over private physical keys, preserving edge multiplicity without occurrence expansion. Checked overflow saturates affected fields and sets both flags; structural invariant failure sets only `complete=false`. `logical_gate_count` returns the same saturated value.
-- [ ] Through `stats_test_fixture.hpp`, inject synthetic checked limits and a malformed local non-owning self/back-edge. Never form an intrusive import cycle or mutate a published production segment.
+- [ ] Define `graph_capacity_bytes` as one inclusive physical model aggregate over the retained root segment and its complete import closure, including storage retained outside the selected-node path. Used-bank bytes are subdivisions and are not added twice. Total persistent bytes add only the six unique logical payload-backing categories; document excluded allocator/control-block/native/state/RSS storage.
+- [ ] Count logical gates from the selected root by iterative memoized post-order over private physical keys, preserving edge multiplicity without occurrence expansion. Checked overflow saturates affected fields and sets both flags; structural invariant failure sets only `complete=false`. `logical_gate_count` returns the same saturated value.
+- [ ] Through source-private `stats_test_fixture.hpp`, inject synthetic checked limits and a malformed local non-owning self/back-edge. The fixture remains private stats/backend test support and is reused by Task 9; public walk/format never accepts injected graphs. Never form an intrusive import cycle or mutate a published production segment.
 - [ ] Add standalone/header constraint tests for `inspection.hpp` and `stats.hpp`, `NodeVisitor`, const spans, and the absence of `root_handle`, public node variants, arena/graph accessors, raw ownership handles, and pointer-valued identity tokens. Build them with QuEST and spdlog unavailable.
 
 ```bash
@@ -1007,16 +1015,30 @@ feat(circuit): add semantic inspection and storage stats
 **Files:**
 - Create: `src/qsvt_tools/include/circuit/backend.hpp`
 - Create: `src/qsvt_tools/include/circuit/recording.hpp`
+- Create: `src/qsvt_tools/src/circuit/execution_walk_v1.hpp`
 - Create: `src/qsvt_tools/src/circuit/recording.cpp`
 - Create: `test/qsvt_tools/recording_backend_tests.cpp`
+- Modify: `src/qsvt_tools/include/gates/registry.hpp`
+- Modify: `src/qsvt_tools/include/circuit/circuit.hpp`
+- Modify: `src/qsvt_tools/src/circuit/semantic_view_v1.hpp`
+- Modify: `src/qsvt_tools/src/circuit/stats_test_fixture.hpp`
 - Modify: `src/qsvt_tools/CMakeLists.txt`
 - Modify: `test/qsvt_tools/CMakeLists.txt`
 
 **Public interface:**
 
 ```cpp
+namespace qsvt_tools::circuit {
+
+template<gates::UnitaryGate G>
+struct OrientedGateView final {
+  gates::Orientation orientation{};
+  std::span<double const> scalars{};
+  std::span<PayloadKey const> payload_keys{};
+};
+
 template<class Backend, class G>
-concept LowersGate = UnitaryGate<G> &&
+concept LowersGate = gates::UnitaryGate<G> &&
     requires(Backend& backend,
              OrientedGateView<G> gate,
              std::span<Qubit const> targets,
@@ -1026,34 +1048,74 @@ concept LowersGate = UnitaryGate<G> &&
               std::expected<void, typename Backend::error_type>>;
     };
 
-template<class Backend>
-inline constexpr bool backend_covers_registry_v = []<class... G>(
-    boost::mp11::mp_list<G...>) {
-  using Supported = typename Backend::supported_gates;
-  return boost::mp11::mp_same<
-             boost::mp11::mp_unique<Supported>, Supported>::value &&
-         boost::mp11::mp_empty<
-             boost::mp11::mp_set_difference<
-                 gates::gate_registry, Supported>>::value &&
-         boost::mp11::mp_empty<
-             boost::mp11::mp_set_difference<
-                 Supported, gates::gate_registry>>::value &&
+namespace detail {
+
+template<class>
+struct normalize_type_list;  // intentionally undefined
+
+template<template<class...> class L, class... T>
+struct normalize_type_list<L<T...>> {
+  using type = boost::mp11::mp_list<T...>;
+};
+
+template<class Backend, class... G>
+consteval auto coverage_value(boost::mp11::mp_list<G...>) -> bool {
+  using Supported = typename normalize_type_list<
+      typename Backend::supported_gates>::type;
+  return std::same_as<boost::mp11::mp_unique<Supported>, Supported> &&
+         boost::mp11::mp_empty<boost::mp11::mp_set_difference<
+             gates::gate_registry, Supported>>::value &&
+         boost::mp11::mp_empty<boost::mp11::mp_set_difference<
+             Supported, gates::gate_registry>>::value &&
          (LowersGate<Backend, G> && ...);
-}(gates::gate_registry{});
+}
+
+template<class Backend, class = void>
+struct backend_coverage : std::false_type {};
+
+template<class Backend>
+struct backend_coverage<
+    Backend,
+    std::void_t<typename Backend::error_type,
+                typename Backend::supported_gates,
+                typename normalize_type_list<
+                    typename Backend::supported_gates>::type>>
+    : std::bool_constant<coverage_value<Backend>(gates::gate_registry{})> {};
+
+}  // namespace detail
+
+template<class Backend>
+inline constexpr bool backend_covers_registry_v =
+    detail::backend_coverage<Backend>::value;
+
+enum class RecordingErrorCode : std::uint8_t {
+  invalid_node_ref,
+  invalid_slice,
+  invalid_gate_ordinal,
+  invalid_payload_index,
+  cycle,
+  shift_overflow,
+  qubit_out_of_range,
+  control_conflict,
+  control_target_overlap,
+  instruction_overflow
+};
 
 struct RecordingError {
-  std::size_t logical_instruction{};
+  RecordingErrorCode code{};
+  std::optional<std::size_t> logical_instruction{};
   std::string_view gate{};
+  std::array<std::int64_t, 4> context{};
+  std::uint8_t context_size{};
 };
 
 struct RecordedInstruction {
   std::string_view gate;
-  Orientation orientation;
+  gates::Orientation orientation;
   std::vector<Qubit> targets;
   std::vector<Control> controls;
   std::vector<double> scalars;
   std::vector<PayloadKey> payload_keys;
-  auto operator==(RecordedInstruction const&) const -> bool = default;
 };
 
 class Recording final {
@@ -1068,26 +1130,36 @@ class RecordingBackend final {
   using error_type = RecordingError;
   using supported_gates = gates::gate_registry;
 
-  template<UnitaryGate G>
+  template<gates::UnitaryGate G>
   [[nodiscard]] auto lower(
       OrientedGateView<G>,
       std::span<Qubit const>,
       std::span<Control const>)
       -> std::expected<void, RecordingError>;
+
+  [[nodiscard]] auto finish() && -> Recording;
+
+ private:
+  std::vector<RecordedInstruction> instructions_;
 };
 
 static_assert(backend_covers_registry_v<RecordingBackend>);
 
-template<class Caps>
+template<CircuitCapabilities Caps>
 [[nodiscard]] auto record(Circuit<Caps> const&)
     -> std::expected<Recording, RecordingError>;
+
+}  // namespace qsvt_tools::circuit
 ```
 
-- [ ] Write MP11 tests that instantiate deliberately incomplete, duplicate, and extra backend registries and assert the coverage concept is false.
-- [ ] Generate one sample per registered gate without a catch-all sample factory.
-- [ ] Verify forward order, adjoint reversal/orientation, nested controls/states, shifts, controlled global phase, and repeated logical instructions over shared/imported nodes.
-- [ ] Verify recording a 100,000-wrapper graph is iterative.
-- [ ] Implement backend traversal only through the versioned private semantic-view adapter used by all future backends.
+- [ ] Remove the Task 4 `gates::OrientedGateView<G>{G const&, ...}`. The final `circuit::OrientedGateView<G>` is a phantom-typed non-owning callback view over orientation, scalar span, and payload-key span; resolved targets and controls remain separate spans. Every span expires when `lower` returns. Dispatch the validated runtime ordinal through a constexpr registry-generated table and never reconstruct `G`. Actual payload-handle borrows remain source-private for Task 10 `lowering_traits<G>`.
+- [ ] Make `backend_covers_registry_v` SFINAE-safe. Missing `error_type`, missing or non-type-list `supported_gates`, a wrong expected/error return, duplicates, missing gates, and extras must all evaluate false rather than hard-error. Write MP11 negative tests for every case. The recording backend may use one gate-uniform `lower<G>` because it only copies metadata; Task 10 still requires explicit per-gate lowering traits.
+- [ ] Give `RecordingBackend` sole ownership of its instruction vector and transfer it only through `finish() &&`. `record` copies and pins the source graph handle for the full traversal, builds privately, and publishes only on success. The returned recording owns all operand/key copies but no circuit or payload handles and remains valid without pinning matrix storage after the circuit is destroyed. Standard `std::bad_alloc` may propagate.
+- [ ] Assign zero-based `PayloadKey` values in semantic emission order from typed handle identity, preserve trait payload order, and reuse keys across repeated shared/imported occurrences. `Recording::format` renders keys as `payload#N`. Keys are traversal-scoped alias labels, not payload equality or replay handles; do not provide default `RecordedInstruction` equality.
+- [ ] Implement execution order in source-private `execution_walk_v1.hpp` over the Task 8 semantic cursor. Use an explicit enter/leave stack and active-path cycle detection, checked 64-bit accumulated shifts, adjoint sequence reversal, and `gate_traits<G>::adjoint_orientation` so self-adjoint gates remain forward. Resolve controls at wrapper entry with the current shift, scope/restore them on leave, normalize them deterministically, and defensively reject conflicting states, control-target overlap, qubit/register overflow, instruction overflow, and malformed cursor failures. Revisit shared/imported nodes for each logical occurrence and do not recurse.
+- [ ] Generate explicit samples for all 22 registered gates without a catch-all sample factory. Verify scalar and payload-key order, forward order, adjoint sequence reversal and both self-adjoint/oriented results, both shift/control nesting directions, nested control states, compatible duplicates, conflicts and resolved overlap, and the controlled one-target `exp(i phi) I` global phase.
+- [ ] Verify a repeated shared/imported payload identity gets one key while distinct equal-valued handles get distinct keys; cover projector nested payload order, repeated logical instructions, recording survival after circuit destruction, deterministic no-address formatting, and structured mapping of the source-private malformed fixture.
+- [ ] Verify recording a 100,000-wrapper imported graph is iterative and emits the expected instruction without stack overflow. Task 10 must reuse `execution_walk_v1.hpp` rather than duplicate adjoint/shift/control traversal.
 
 ```bash
 cmake --build out/build/clion-clang-debug \
@@ -1220,10 +1292,20 @@ struct Slice32 {
   std::uint32_t count;
 };
 
+using PreparedPayloadHandle = std::variant<
+    circuit::UnitaryHandle,
+    circuit::IsometryHandle,
+    circuit::DiagonalHandle,
+    circuit::PauliHandle,
+    circuit::DenseProjectorHandle,
+    circuit::ProjectorHandle>;
+
 struct PreparedInstruction {
-  gates::Gate gate;
+  std::uint16_t gate_ordinal;
   Slice32 targets;
   Slice32 controls;
+  Slice32 scalars;
+  Slice32 payloads;
   gates::Orientation orientation;
   std::optional<std::uint32_t> native_index;
 };
@@ -1232,6 +1314,8 @@ struct PreparedProgram {
   std::vector<PreparedInstruction> instructions;
   std::vector<circuit::Qubit> targets;
   std::vector<circuit::Control> controls;
+  std::vector<double> scalars;
+  std::vector<PreparedPayloadHandle> payloads;
   std::uint32_t required_qubits;
 };
 
@@ -1244,6 +1328,7 @@ struct lowering_traits;  // intentionally undefined
 - [ ] Add lowering tests comparing instruction order, orientation, resolved shifts, and controls with the recording backend.
 - [ ] Assert target/control banks use checked 32-bit slices and the 100,000-wrapper case lowers iteratively.
 - [ ] Generate exact QuEST lowering coverage assertions from `gate_registry`; missing, duplicate, or extra traits must fail compile-time coverage.
+- [ ] Reuse Task 9's source-private `execution_walk_v1.hpp` and semantic cursor. Explicit `lowering_traits<G>` consume source-private immutable payload-handle borrows and emit backend instructions without reconstructing `G`; do not duplicate execution-order traversal.
 - [ ] Implement lowering during preparation only. Warm execution must never reconstruct a gate or traverse the graph.
 
 ```bash

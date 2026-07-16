@@ -665,27 +665,52 @@ template<class Visitor> auto walk(Circuit const&, Visitor&&) -> void;
 [[nodiscard]] auto format_as(Circuit const&) -> std::string;
 ```
 
-`walk` is iterative structural pre-order over logical occurrences: a wrapper
+`walk` is iterative logical structural pre-order over occurrences: a wrapper
 precedes its child, sequence children are left-to-right, imports are
 transparent, and shared physical nodes are revisited for every incoming edge.
-One physical node or typed payload identity receives the same first-discovery
-ordinal during one walk, but `NodeKey` and `PayloadKey` are traversal-scoped
-strong values and never contain an address. `child_count` makes the stream
-reconstructible. Targets, controls, and 64-bit shift offsets are structural
-local values rather than accumulated execution state; Task 9 owns adjoint
-reversal and wrapper accumulation. View spans are const and expire when the
-visitor callback returns. `walk` never exposes arena vectors, segment slots,
-child handles, ownership handles, or pointer-derived tokens.
+One physical node or typed payload identity receives the same zero-based
+first-discovery ordinal during one walk, but `NodeKey` and `PayloadKey` are
+traversal-scoped strong values and never contain an address. `child_count` makes
+the stream reconstructible. Targets, controls, and 64-bit shift offsets are
+structural local values rather than accumulated execution state. In particular,
+public `walk` does not reverse a sequence beneath an adjoint and is not an
+execution-order lowering interface. Task 9 owns adjoint reversal and wrapper
+accumulation. View spans are const and expire when the visitor callback returns.
+`walk` never exposes arena vectors, segment slots, child handles, ownership
+handles, or pointer-derived tokens.
+
+Task 8 also introduces one source-private, bounds-checked
+`semantic_view_v1` cursor API. It provides `root()`, `node(cursor)`,
+`child(cursor, index)`, structural operand spans, the runtime gate ordinal, and
+validated payload-at-index access. Each operation returns a structured internal
+failure and validates the selected root, node IDs, import slots, pool slices,
+registry ordinals, and payload indices before exposing a view. Task 9 reuses
+this cursor directly because execution-order traversal cannot be reconstructed
+from the public pre-order stream. The adapter may expose typed payload-handle
+borrows inside the source tree, but never through public inspection APIs.
 
 `required_qubits` is zero for an empty circuit and otherwise one plus the
 maximum final used qubit in the cached semantic summary, including controls.
 It is independent of unused register-shape slack and performs no allocation.
 `format_as` is a deterministic iterative structural s-expression using the
-same order. It prints gate names and operands, control states, scalar values,
-and 64-bit shifts, but no traversal keys, addresses, segment slots, capacities,
-or ownership details. Copies and compatible shape aliases format identically.
-`root_handle()`, public node variants, and mutable-looking layout attachment are
-removed.
+same order and this exact grammar:
+
+```text
+(empty)
+(gate NAME targets=[...] scalars=[...] payloads=[CATEGORY,...])
+(sequence CHILD...)
+(adjoint CHILD)
+(control controls=[Q=0|1,...] CHILD)
+(shift offset=N CHILD)
+```
+
+Qubit, control, scalar, and payload-category operands are comma-separated with
+no spaces. Scalars use `{fmt}` formatting `"{:.17g}"`; controls use decimal
+qubits and `0` or `1` states. Payloads print their semantic categories only,
+never traversal keys, identities, addresses, or contents. The format also omits
+segment slots, capacities, and ownership details. Copies and compatible shape
+aliases format identically. `root_handle()`, public node variants, and
+mutable-looking layout attachment are removed.
 
 Task 6 tests use a source-private snapshot inspector and injected checked-count
 limits. The inspector returns values only: planned/emitted sizes, actual
@@ -765,13 +790,93 @@ a standalone compile test.
 
 Backend support is compile-time exhaustive. A backend declares its supported
 gate registry and supplies lowering for every registered gate. MP11-generated
-static assertions reject missing, duplicated, or extra lowering entries.
+static assertions reject missing, duplicated, or extra lowering entries. The
+coverage detector is SFINAE-safe: a missing `error_type`, a missing or malformed
+type list, or a lowering with the wrong return type evaluates false instead of
+causing an unrelated hard error.
+
+The frozen arena contains a gate ordinal and operand-bank slices, not an object
+of type `G`. Task 9 therefore removes the Task 4
+`gates::OrientedGateView<G>{G const&, ...}` and defines the final backend view in
+`qsvt_tools::circuit`:
+
+```cpp
+template<gates::UnitaryGate G>
+struct OrientedGateView final {
+  gates::Orientation orientation{};
+  std::span<double const> scalars{};
+  std::span<PayloadKey const> payload_keys{};
+};
+```
+
+`G` is a compile-time phantom selected from the validated runtime ordinal. The
+view, resolved-target span, and accumulated-control span borrow storage only for
+the `lower` callback; a backend copies anything it retains. Lowering never
+reconstructs `G`. Payload keys describe sharing but are not payload handles.
+Task 10 obtains actual immutable payload-handle borrows only through the
+source-private semantic cursor and its explicit `lowering_traits<G>`.
 
 A recording backend is implemented first. It lowers circuits to a stable
 instruction description without simulation and is used to test structural
 adjoint, control, shift, ordering, and normalization independently of QuEST.
 The QuEST backend is differentially tested against that description and direct
 dense references.
+
+Recording domain failures are structured and the error value is
+allocation-free:
+
+```cpp
+enum class RecordingErrorCode : std::uint8_t {
+  invalid_node_ref,
+  invalid_slice,
+  invalid_gate_ordinal,
+  invalid_payload_index,
+  cycle,
+  shift_overflow,
+  qubit_out_of_range,
+  control_conflict,
+  control_target_overlap,
+  instruction_overflow
+};
+
+struct RecordingError {
+  RecordingErrorCode code{};
+  std::optional<std::size_t> logical_instruction{};
+  std::string_view gate{};
+  std::array<std::int64_t, 4> context{};
+  std::uint8_t context_size{};
+};
+```
+
+The optional instruction index is zero-based and absent before a gate has been
+selected. `gate` is the static trait name or empty for structural failures.
+Normal `std::bad_alloc` propagation remains the standard-library allocation
+contract rather than being translated into a domain error.
+
+`RecordingBackend` owns the instruction vector and transfers it with
+`finish() &&`. `record` retains one graph handle for the complete traversal,
+builds a private result, and publishes only on success. A returned `Recording`
+owns copied targets, controls, scalars, orientations, and payload keys, but no
+circuit or payload handles, so it neither depends on the circuit lifetime nor
+pins matrix storage. Payload keys are zero-based, traversal-scoped alias labels
+assigned in semantic emission order from typed handle identity. Repeated
+shared/imported identities reuse a key, which `Recording::format` renders as
+`payload#N`; equal key values from separate recordings do not establish payload
+equivalence. A recorded instruction therefore has no default equality that
+could imply matrix or circuit equivalence.
+
+The source-private `execution_walk_v1.hpp` performs execution-order traversal
+for both Task 9 recording and Task 10 preparation. It uses the semantic cursor,
+an explicit enter/leave stack, and an active-path set for cycle detection. Each
+frame carries a checked 64-bit accumulated shift and adjoint state. Adjoint
+sequences schedule children in reverse and gate orientation is obtained only
+through `gate_traits<G>::adjoint_orientation`; self-adjoint gates remain
+forward. Controls are resolved when their wrapper is entered, scoped to its
+child, restored on leave, and normalized deterministically before emission.
+The walker defensively rejects shift/qubit overflow, register-bound failures,
+conflicting controls, control-target overlap, instruction-count overflow, and
+malformed cursor state. It revisits shared nodes per logical occurrence and
+never recurses, including for a 100,000-wrapper graph.
 
 Backends do not inspect private arena storage directly. A private, versioned
 read-only traversal interface supplies validated node views. This prevents
@@ -857,6 +962,11 @@ instruction index.
 - total unique persistent host bytes;
 - overflow/incomplete-accounting status.
 
+Physical accounting covers the retained root segment and its complete import
+closure, including storage retained by a segment even when a selected root does
+not reference every physical record. Logical occurrence counting instead begins
+at the `FrozenGraph`'s selected root.
+
 `graph_capacity_bytes` is the one inclusive graph aggregate: one
 `sizeof(FrozenGraph)`, its three semantic-summary vector capacities, and, once
 per unique reachable segment, `sizeof(ArenaSegment)` plus every arena vector's
@@ -864,17 +974,20 @@ per unique reachable segment, `sizeof(ArenaSegment)` plus every arena vector's
 byte fields are diagnostic subdivisions and are not added again. Payload
 category bytes retain the established logical-backing contract from
 `Payload::bytes()`: matrix/diagonal coefficients and Pauli word data. A
-structured projector contributes coordinate-index data only; nested isometry
-or dense-projector handles are discovered recursively and deduplicated into
-their own categories against direct arena handles. Payload object shells,
+coordinate projector contributes exactly
+`basis_indices.size() * sizeof(std::size_t)` of its own backing; its dimension
+and object shell are excluded. Nested isometry or dense-projector handles are
+discovered recursively and deduplicated into their own categories against
+direct arena handles. Payload object shells,
 shared/intrusive control blocks, allocator headers/rounding, the root `Circuit`
 handle, native/prepared resources, state vectors, and RSS are excluded.
 `total_unique_persistent_host_bytes` is the checked sum of the graph aggregate
 and all six identity-deduplicated payload-backing categories.
 
 Identity sets prevent double-counting imported segments and typed payloads.
-Logical occurrence counting uses iterative memoized post-order keyed privately
-by `(segment identity, NodeId)`: shared-edge multiplicity is preserved without
+Logical occurrence counting starts at the selected root and uses iterative
+memoized post-order keyed privately by `(segment identity, NodeId)`: shared-edge
+multiplicity is preserved without
 exponential expansion, gray state detects cycles, and every node/import/slice,
 registry ordinal, and payload index is bounds-checked. Arithmetic overflow
 saturates affected fields to `SIZE_MAX` and sets `overflow=true` and
@@ -883,10 +996,11 @@ saturated values and sets only `complete=false`. Standalone
 `logical_gate_count()` returns the same saturated count; callers needing a
 certificate inspect `storage_stats()`.
 
-Task 8 introduces one source-private semantic-view adapter reused by Task 9.
-Its malformed-graph fixture may create a local non-owning self/back-edge or
-inject synthetic checked limits, but never forms an intrusive ownership cycle
-or mutates a published production segment.
+Malformed-graph injection remains source-private test support for stats and
+backend defensive-error tests. Task 9 may reuse the fixture, but public walk and
+format APIs never accept an injected graph. The fixture may create a local
+non-owning self/back-edge or inject synthetic checked limits, but never forms an
+intrusive ownership cycle or mutates a published production segment.
 
 `PreparedCircuitStats` reports instruction bytes, native matrix compilations,
 cache hits, current and peak native matrix bytes, scratch allocations and peak
