@@ -865,6 +865,17 @@ shared/imported identities reuse a key, which `Recording::format` renders as
 equivalence. A recorded instruction therefore has no default equality that
 could imply matrix or circuit equivalence.
 
+`Recording::format()` has one exact, pointer-free grammar. An empty recording
+is `(recording)`. Otherwise it is:
+
+```text
+(recording (instruction index=N gate=NAME orientation=forward|adjoint targets=[Q,...] controls=[Q=0|1,...] scalars=[S,...] payloads=[payload#K,...]) ...)
+```
+
+Operand lists are comma-separated without spaces, scalar values use `{:.17g}`,
+and adjacent instructions are separated by one space. The format contains no
+cursor keys, addresses, segment slots, capacities, or ownership details.
+
 The source-private `execution_walk_v1.hpp` performs execution-order traversal
 for both Task 9 recording and Task 10 preparation. It uses the semantic cursor,
 an explicit enter/leave stack, and an active-path set for cycle detection. Each
@@ -877,6 +888,28 @@ The walker defensively rejects shift/qubit overflow, register-bound failures,
 conflicting controls, control-target overlap, instruction-count overflow, and
 malformed cursor state. It revisits shared nodes per logical occurrence and
 never recurses, including for a 100,000-wrapper graph.
+
+The walker is backend-neutral and its source-private emission carries the
+validated semantic cursor/node, resolved targets and controls, orientation, and
+zero-based instruction index. Namespace-scope policies dispatch the already
+validated runtime ordinal through one registry-generated constexpr function
+table. The recording policy maps the cursor's typed payload identities to
+public numeric keys. Task 10's policy instead borrows the same cursor's actual
+immutable payload handles for `lowering_traits<G>`. The public
+`OrientedGateView<G>` remains key-only, and neither policy reconstructs `G`.
+
+Failure precedence is cursor validation, wrapper shift/control validation,
+gate-target resolution, normalized control/target overlap, instruction limit,
+then backend lowering. Cursor and wrapper failures have neither a logical
+instruction nor gate name. After phantom `G` selection, gate-local failures
+carry the zero-based would-be instruction and `gate_traits<G>::name`. Context
+payloads are fixed as follows: invalid node reference `[value]`; invalid slice
+`[field, value]`, where targets, scalars, payload indices, edges, and controls
+are fields 0 through 4; invalid ordinal `[ordinal]`; invalid payload index
+`[index]`; cycle `[]`; shift overflow `[accumulated, local]`; qubit range
+`[original, shift, register_qubits]`; control conflict
+`[resolved_qubit, first_state, second_state]`; control-target overlap
+`[resolved_qubit]`; and instruction overflow `[]`.
 
 Backends do not inspect private arena storage directly. A private, versioned
 read-only traversal interface supplies validated node views. This prevents
