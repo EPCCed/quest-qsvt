@@ -108,25 +108,25 @@ class CheckedStats final {
 
 	void incomplete() noexcept { stats_.complete = false; }
 
-	void add_count(std::size_t& field, std::size_t value) {
+	void add_count(std::size_t& field, std::size_t value) noexcept {
 		add(field, value, testing::stats_checked_limits().count_limit);
 	}
 
-	void add_bytes(std::size_t& field, std::size_t value) {
+	void add_bytes(std::size_t& field, std::size_t value) noexcept {
 		add(field, value, testing::stats_checked_limits().byte_limit);
 	}
 
 	void add_count_bytes(std::size_t& count_field,
 	                     std::size_t& byte_field,
 	                     std::size_t count,
-	                     std::size_t element_size) {
+	                     std::size_t element_size) noexcept {
 		add_count(count_field, count);
 		add_product(byte_field, count, element_size);
 	}
 
 	void add_product(std::size_t& field,
 	                 std::size_t count,
-	                 std::size_t element_size) {
+	                 std::size_t element_size) noexcept {
 		auto const limit = testing::stats_checked_limits().byte_limit;
 		if (element_size != 0U && count > maximum_size / element_size) {
 			overflow(field);
@@ -141,8 +141,23 @@ class CheckedStats final {
 	}
 
  private:
-	void add(std::size_t& field, std::size_t value, std::size_t limit) {
-		if (saturated_fields_.contains(&field)) {
+	// Each entry names a distinct size_t subobject of stats_. Its complete object
+	// cannot contain more such subobjects than this byte-derived upper bound.
+	static constexpr auto saturated_field_capacity =
+			sizeof(CircuitStorageStats) / sizeof(std::size_t);
+
+	[[nodiscard]] auto is_saturated(std::size_t const* field) const noexcept
+			-> bool {
+		for (std::size_t index = 0; index < saturated_field_count_; ++index) {
+			if (saturated_fields_[index] == field) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void add(std::size_t& field, std::size_t value, std::size_t limit) noexcept {
+		if (is_saturated(&field)) {
 			return;
 		}
 		if (value > maximum_size - field || field > limit ||
@@ -153,15 +168,22 @@ class CheckedStats final {
 		field += value;
 	}
 
-	void overflow(std::size_t& field) {
-		saturated_fields_.insert(&field);
+	void overflow(std::size_t& field) noexcept {
+		if (!is_saturated(&field)) {
+			if (saturated_field_count_ == saturated_fields_.size()) {
+				std::terminate();
+			}
+			saturated_fields_[saturated_field_count_] = &field;
+			++saturated_field_count_;
+		}
 		field = maximum_size;
 		stats_.overflow = true;
 		stats_.complete = false;
 	}
 
 	CircuitStorageStats& stats_;
-	std::unordered_set<std::size_t*> saturated_fields_{};
+	std::array<std::size_t const*, saturated_field_capacity> saturated_fields_{};
+	std::size_t saturated_field_count_{};
 };
 
 class PayloadAccounting final {
@@ -271,20 +293,28 @@ auto checked_logical_add(LogicalMemoCount left,
 
 namespace testing {
 
-auto probe_checked_stats_add(std::size_t first, std::size_t second)
+auto probe_checked_stats_add(std::size_t count_first,
+                             std::size_t count_second,
+                             std::size_t byte_first,
+                             std::size_t byte_second) noexcept
 		-> CheckedStatsAddProbe {
 	auto stats = CircuitStorageStats{};
 	auto checked = CheckedStats{stats};
-	checked.add_count(stats.unique_segment_count, first);
-	checked.add_count(stats.unique_segment_count, second);
-	checked.add_bytes(stats.graph_capacity_bytes, first);
-	checked.add_bytes(stats.graph_capacity_bytes, second);
+	checked.add_count(stats.unique_segment_count, count_first);
+	checked.add_bytes(stats.graph_capacity_bytes, byte_first);
+	checked.add_count(stats.unique_segment_count, count_second);
+	checked.add_bytes(stats.graph_capacity_bytes, byte_second);
 	return CheckedStatsAddProbe{
 			.count_value = stats.unique_segment_count,
 			.byte_value = stats.graph_capacity_bytes,
 			.overflow = stats.overflow,
 			.complete = stats.complete,
 	};
+}
+
+auto probe_checked_stats_add(std::size_t first, std::size_t second) noexcept
+		-> CheckedStatsAddProbe {
+	return probe_checked_stats_add(first, second, first, second);
 }
 
 }  // namespace testing

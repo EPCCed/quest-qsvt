@@ -32,7 +32,12 @@ void set_stats_checked_limits(StatsCheckedLimits limits) noexcept;
 void reset_stats_checked_limits() noexcept;
 [[nodiscard]] auto stats_checked_limits() noexcept -> StatsCheckedLimits const&;
 [[nodiscard]] auto probe_checked_stats_add(std::size_t first,
-                                           std::size_t second)
+                                           std::size_t second) noexcept
+		-> CheckedStatsAddProbe;
+[[nodiscard]] auto probe_checked_stats_add(std::size_t count_first,
+                                           std::size_t count_second,
+                                           std::size_t byte_first,
+                                           std::size_t byte_second) noexcept
 		-> CheckedStatsAddProbe;
 
 class ScopedStatsCheckedLimits final {

@@ -71,6 +71,8 @@ static_assert(
 		std::same_as<decltype(storage_stats(std::declval<UnitaryCircuit const&>())),
                  CircuitStorageStats>);
 static_assert(!HasArenaAccessor<UnitaryCircuit>);
+static_assert(noexcept(testing::probe_checked_stats_add(0U, 0U)));
+static_assert(noexcept(testing::probe_checked_stats_add(0U, 0U, 0U, 0U)));
 
 auto controls(std::initializer_list<Control> values) -> Controls {
 	auto made = Controls::make(values);
@@ -193,6 +195,19 @@ TEST_CASE("All six typed payload categories deduplicate recursive identities",
 			RegisterShape{1U});
 	REQUIRE(frozen);
 	auto const stats = storage_stats(*frozen);
+	auto const retained = testing::inspect_retained_storage(*frozen);
+	constexpr std::size_t direct_gate_payload_count = 8U;
+	constexpr std::size_t nested_projector_dependency_count = 2U;
+	CHECK(retained.payload_table_entry_count ==
+	      direct_gate_payload_count + nested_projector_dependency_count);
+	CHECK(stats.payload_table_entry_count == retained.payload_table_entry_count);
+	CHECK(stats.payload_table_entry_count ==
+	      stats.unique_unitary_payload_count +
+	          stats.unique_isometry_payload_count +
+	          stats.unique_diagonal_payload_count +
+	          stats.unique_pauli_payload_count +
+	          stats.unique_dense_projector_payload_count +
+	          stats.unique_projector_payload_count);
 
 	CHECK(stats.unique_unitary_payload_count == 1U);
 	CHECK(stats.unique_unitary_payload_bytes == unitary->bytes());
@@ -375,12 +390,18 @@ TEST_CASE("Generic stats additions distinguish exact SIZE_MAX from saturation",
 	CHECK(saturated.byte_value == maximum);
 	CHECK(saturated.overflow);
 	CHECK_FALSE(saturated.complete);
+
+	auto const per_field = testing::probe_checked_stats_add(maximum, 1U, 0U, 1U);
+	CHECK(per_field.count_value == maximum);
+	CHECK(per_field.byte_value == 1U);
+	CHECK(per_field.overflow);
+	CHECK_FALSE(per_field.complete);
 }
 
 TEST_CASE(
 		"Memoized logical counting saturates a doubling DAG without expansion",
 		"[circuit][stats][overflow][deep]") {
-	constexpr std::size_t depth = 64U;
+	constexpr std::size_t depth = std::numeric_limits<std::size_t>::digits;
 	auto current = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{1U});
 	REQUIRE(current);
 	for (std::size_t level = 0; level < depth; ++level) {
