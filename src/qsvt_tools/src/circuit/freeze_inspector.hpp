@@ -22,6 +22,8 @@ struct NodeSnapshot {
 	std::uint32_t id{};
 	NodeKind kind{NodeKind::empty};
 	std::vector<ReferenceSnapshot> references;
+	std::vector<Control> controls;
+	std::int64_t offset{};
 };
 
 struct PoolSnapshot {
@@ -97,6 +99,15 @@ class ScopedCheckedCountLimits final {
 	return sizes[ordinal];
 }
 
+[[nodiscard]] inline auto live_segment_count() noexcept -> std::uint64_t {
+	return ArenaSegment::live_segment_count();
+}
+
+template <CircuitCapabilities Caps>
+[[nodiscard]] auto has_graph(Circuit<Caps> const& circuit) noexcept -> bool {
+	return static_cast<bool>(CircuitAccess::graph(circuit));
+}
+
 template <CircuitCapabilities Caps>
 [[nodiscard]] auto inspect(Circuit<Caps> const& circuit) -> FreezeSnapshot {
 	auto const& graph = CircuitAccess::graph(circuit);
@@ -138,7 +149,9 @@ template <CircuitCapabilities Caps>
 		auto const& record = segment->nodes[index];
 		auto node = NodeSnapshot{.id = static_cast<std::uint32_t>(index),
 		                         .kind = record.kind,
-		                         .references = {}};
+		                         .references = {},
+		                         .controls = {},
+		                         .offset = record.offset};
 		auto append_reference = [&node](NodeRef reference) {
 			node.references.push_back(
 					ReferenceSnapshot{reference.segment.value, reference.node.value});
@@ -157,6 +170,11 @@ template <CircuitCapabilities Caps>
 			case NodeKind::empty:
 			case NodeKind::gate:
 				break;
+		}
+		if (record.kind == NodeKind::control) {
+			node.controls.assign(segment->controls.begin() + record.controls.offset,
+			                     segment->controls.begin() + record.controls.offset +
+			                         record.controls.count);
 		}
 		snapshot.nodes.push_back(std::move(node));
 	}

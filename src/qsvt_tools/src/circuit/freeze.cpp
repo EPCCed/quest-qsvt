@@ -44,6 +44,7 @@ struct TracedSummary {
 
 struct PlannedRef {
 	bool imported{};
+	bool barrier{};
 	std::uint64_t local{};
 	std::shared_ptr<FrozenGraph const> graph;
 	TracedSummary summary;
@@ -55,7 +56,7 @@ struct PlannedNode {
 	ErasedGate gate;
 	std::vector<PlannedRef> children;
 	std::vector<Control> controls;
-	QubitOffset offset{};
+	std::int64_t offset{};
 };
 
 struct SequenceFrame {
@@ -331,7 +332,7 @@ class Emitter final {
 	Emitter(std::vector<PlannedNode> const& planned, StoragePlan plan)
 			: planned_(planned),
 				plan_(std::move(plan)),
-				segment_(std::make_shared<ArenaSegment>()) {}
+				segment_(new ArenaSegment{}) {}
 
 	void reserve() {
 		segment_->accounting.planned_nodes = plan_.node_count;
@@ -384,7 +385,7 @@ class Emitter final {
 					break;
 				case NodeKind::shift:
 					record.child = reference(node.children.front());
-					record.offset = node.offset.value;
+					record.offset = node.offset;
 					break;
 				case NodeKind::empty:
 					break;
@@ -393,7 +394,7 @@ class Emitter final {
 		}
 	}
 
-	[[nodiscard]] auto segment() && -> std::shared_ptr<ArenaSegment> {
+	[[nodiscard]] auto segment() && -> SegmentHandle {
 		return std::move(segment_);
 	}
 
@@ -453,7 +454,7 @@ class Emitter final {
 
 	std::vector<PlannedNode> const& planned_;
 	StoragePlan const plan_;
-	std::shared_ptr<ArenaSegment> segment_;
+	SegmentHandle segment_;
 };
 
 }  // namespace
@@ -522,8 +523,25 @@ class FreezePlanner::Impl final {
 		}
 		results_.erase(results_.begin() + static_cast<std::ptrdiff_t>(frame.start),
 		               results_.end());
+
+		auto flattened = std::vector<PlannedRef>{};
+		flattened.reserve(children.size());
+		for (auto& child : children) {
+			if (!child.imported && !child.barrier &&
+			    nodes_[child.local].kind == NodeKind::sequence) {
+				auto const& nested = nodes_[child.local].children;
+				flattened.insert(flattened.end(), nested.begin(), nested.end());
+			} else {
+				flattened.push_back(std::move(child));
+			}
+		}
+		children = std::move(flattened);
 		if (children.empty()) {
 			results_.push_back(empty_ref());
+			return {};
+		}
+		if (children.size() == 1U) {
+			results_.push_back(std::move(children.front()));
 			return {};
 		}
 		auto summary = sequence_summary(children);
@@ -537,7 +555,26 @@ class FreezePlanner::Impl final {
 	}
 
 	auto adjoint(ExpressionPath) -> std::expected<void, FreezeError> {
-		return wrap_unary(NodeKind::adjoint, QubitOffset{});
+		auto child = pop_result();
+		if (child.empty) {
+			results_.push_back(empty_ref());
+			return {};
+		}
+		if (!child.imported && !child.barrier &&
+		    nodes_[child.local].kind == NodeKind::adjoint) {
+			results_.push_back(nodes_[child.local].children.front());
+			return {};
+		}
+		auto summary = child.summary;
+		auto children = std::vector<PlannedRef>{};
+		children.push_back(std::move(child));
+		results_.push_back(append(PlannedNode{.kind = NodeKind::adjoint,
+		                                      .gate = {},
+		                                      .children = std::move(children),
+		                                      .controls = {},
+		                                      .offset = 0},
+		                          std::move(summary), false));
+		return {};
 	}
 
 	auto begin_control(std::span<Control const> controls, ExpressionPath path)
@@ -563,15 +600,21 @@ class FreezePlanner::Impl final {
 			results_.push_back(empty_ref());
 			return {};
 		}
+		if (controls.empty()) {
+			results_.push_back(std::move(child));
+			return {};
+		}
 		for (auto const control : controls) {
+			auto const resolved = checked_add(
+					static_cast<std::int64_t>(control.qubit.value), current_offset_);
+			assert(resolved);
 			if (std::ranges::any_of(
 							child.summary.targets, [control](QubitTrace const& target) {
 								return target.coordinate ==
 				               static_cast<std::int64_t>(control.qubit.value);
 							})) {
-				return std::unexpected(
-						error(FreezeErrorCode::control_target_overlap, std::move(path), {},
-				          {static_cast<std::int64_t>(control.qubit.value)}, 1U));
+				return std::unexpected(error(FreezeErrorCode::control_target_overlap,
+				                             std::move(path), {}, {*resolved}, 1U));
 			}
 			if (std::ranges::any_of(
 							child.summary.guards, [control](GuardTrace const& guard) {
@@ -579,9 +622,8 @@ class FreezePlanner::Impl final {
 				                   static_cast<std::int64_t>(control.qubit.value) &&
 				               guard.on != control.on;
 							})) {
-				return std::unexpected(
-						error(FreezeErrorCode::conflicting_control, std::move(path), {},
-				          {static_cast<std::int64_t>(control.qubit.value)}, 1U));
+				return std::unexpected(error(FreezeErrorCode::conflicting_control,
+				                             std::move(path), {}, {*resolved}, 1U));
 			}
 		}
 		auto summary = child.summary;
@@ -597,14 +639,29 @@ class FreezePlanner::Impl final {
 		}
 		sort_unique_qubits(summary.used);
 		sort_unique_guards(summary.guards);
+
+		auto canonical_controls =
+				std::vector<Control>{controls.begin(), controls.end()};
+		if (!child.imported && !child.barrier &&
+		    nodes_[child.local].kind == NodeKind::control) {
+			auto const& nested = nodes_[child.local];
+			canonical_controls.insert(canonical_controls.end(),
+			                          nested.controls.begin(), nested.controls.end());
+			std::ranges::sort(canonical_controls, {}, [](Control const& control) {
+				return std::pair{control.qubit.value, control.on};
+			});
+			canonical_controls.erase(std::ranges::unique(canonical_controls).begin(),
+			                         canonical_controls.end());
+			child = nested.children.front();
+		}
 		auto children = std::vector<PlannedRef>{};
 		children.push_back(std::move(child));
 		results_.push_back(
 				append(PlannedNode{.kind = NodeKind::control,
 		                       .gate = {},
 		                       .children = std::move(children),
-		                       .controls = {controls.begin(), controls.end()},
-		                       .offset = {}},
+		                       .controls = std::move(canonical_controls),
+		                       .offset = 0},
 		           std::move(summary), false));
 		return {};
 	}
@@ -625,16 +682,13 @@ class FreezePlanner::Impl final {
 
 	auto end_shift(QubitOffset offset, ExpressionPath path)
 			-> std::expected<void, FreezeError> {
-		auto const parent_offset =
-				checked_add(current_offset_, -static_cast<std::int64_t>(offset.value));
+		auto const delta = static_cast<std::int64_t>(offset.value);
+		auto const parent_offset = checked_add(current_offset_, -delta);
 		if (!parent_offset) {
 			return std::unexpected(
 					error(offset.value > 0 ? FreezeErrorCode::negative_shift
 			                           : FreezeErrorCode::qubit_overflow,
-			          path, {},
-			          {0, saturated_add(current_offset_,
-			                            -static_cast<std::int64_t>(offset.value))},
-			          2U));
+			          path, {}, {0, saturated_add(current_offset_, -delta)}, 2U));
 		}
 		auto child = pop_result();
 		current_offset_ = *parent_offset;
@@ -642,9 +696,34 @@ class FreezePlanner::Impl final {
 			results_.push_back(empty_ref());
 			return {};
 		}
-		auto shifted = shift_summary(child.summary, offset, path);
+		auto shifted = shift_summary(child.summary, delta, path);
 		if (!shifted) {
 			return std::unexpected(shifted.error());
+		}
+		if (delta == 0) {
+			child.summary = std::move(shifted).value();
+			results_.push_back(std::move(child));
+			return {};
+		}
+
+		auto canonical_offset = delta;
+		if (!child.imported && !child.barrier &&
+		    nodes_[child.local].kind == NodeKind::shift) {
+			auto const& nested = nodes_[child.local];
+			auto const combined = checked_add(nested.offset, delta);
+			if (!combined) {
+				return std::unexpected(error(
+						delta < 0 ? FreezeErrorCode::negative_shift
+											: FreezeErrorCode::qubit_overflow,
+						std::move(path), {}, {0, saturated_add(nested.offset, delta)}, 2U));
+			}
+			canonical_offset = *combined;
+			child = nested.children.front();
+			child.summary = shifted.value();
+			if (canonical_offset == 0) {
+				results_.push_back(std::move(child));
+				return {};
+			}
 		}
 		auto children = std::vector<PlannedRef>{};
 		children.push_back(std::move(child));
@@ -652,7 +731,7 @@ class FreezePlanner::Impl final {
 		                                      .gate = {},
 		                                      .children = std::move(children),
 		                                      .controls = {},
-		                                      .offset = offset},
+		                                      .offset = canonical_offset},
 		                          std::move(shifted).value(), false));
 		return {};
 	}
@@ -677,6 +756,7 @@ class FreezePlanner::Impl final {
 
 	auto end_shared(std::uintptr_t identity, ExpressionPath path)
 			-> std::expected<void, FreezeError> {
+		results_.back().barrier = true;
 		shared_.push_back(SharedMemo{.identity = identity,
 		                             .reference = results_.back(),
 		                             .first_child_path = child_path(path, 0U)});
@@ -698,6 +778,7 @@ class FreezePlanner::Impl final {
 				return valid;
 			}
 			results_.push_back(PlannedRef{.imported = true,
+			                              .barrier = true,
 			                              .local = 0,
 			                              .graph = memo->graph,
 			                              .summary = std::move(summary),
@@ -742,6 +823,7 @@ class FreezePlanner::Impl final {
 		                                           .summary = summary,
 		                                           .first_path = path});
 		results_.push_back(PlannedRef{.imported = true,
+		                              .barrier = true,
 		                              .local = 0,
 		                              .graph = std::move(graph),
 		                              .summary = std::move(summary),
@@ -755,6 +837,7 @@ class FreezePlanner::Impl final {
 		if (auto valid = validate_summary(root.summary, 0); !valid) {
 			return std::unexpected(valid.error());
 		}
+		compact(root);
 		if (root.imported && nodes_.empty()) {
 			if (root.graph->shape() == shape_) {
 				return root.graph;
@@ -780,17 +863,67 @@ class FreezePlanner::Impl final {
 		emitter.emit();
 		assert(root.local <= std::numeric_limits<std::uint32_t>::max());
 		return std::make_shared<FrozenGraph const>(
-				shape_, SegmentHandle{std::move(emitter).segment()},
+				shape_, std::move(emitter).segment(),
 				NodeId{static_cast<std::uint32_t>(root.local)},
 				semantic_summary(root.summary), root.empty);
 	}
 
  private:
+	void compact(PlannedRef& root) {
+		if (root.imported || root.empty) {
+			nodes_.clear();
+			return;
+		}
+
+		auto reachable = std::vector<unsigned char>(nodes_.size(), 0U);
+		auto pending = std::vector<std::uint64_t>{root.local};
+		while (!pending.empty()) {
+			auto const node_id = pending.back();
+			pending.pop_back();
+			assert(node_id < nodes_.size());
+			if (reachable[node_id] != 0U) {
+				continue;
+			}
+			reachable[node_id] = 1U;
+			for (auto const& child : nodes_[node_id].children) {
+				if (!child.imported && !child.empty) {
+					pending.push_back(child.local);
+				}
+			}
+		}
+
+		constexpr auto unmapped = std::numeric_limits<std::uint64_t>::max();
+		auto remap = std::vector<std::uint64_t>(nodes_.size(), unmapped);
+		auto compacted = std::vector<PlannedNode>{};
+		compacted.reserve(static_cast<std::size_t>(
+				std::ranges::count(reachable, static_cast<unsigned char>(1U))));
+		for (std::size_t old_id = 0; old_id < nodes_.size(); ++old_id) {
+			if (reachable[old_id] == 0U) {
+				continue;
+			}
+			remap[old_id] = static_cast<std::uint64_t>(compacted.size());
+			auto node = std::move(nodes_[old_id]);
+			for (auto& child : node.children) {
+				if (!child.imported && !child.empty) {
+					assert(child.local < remap.size());
+					assert(remap[child.local] != unmapped);
+					child.local = remap[child.local];
+				}
+			}
+			compacted.push_back(std::move(node));
+		}
+		assert(root.local < remap.size());
+		assert(remap[root.local] != unmapped);
+		root.local = remap[root.local];
+		nodes_ = std::move(compacted);
+	}
+
 	auto append(PlannedNode node, TracedSummary summary, bool empty)
 			-> PlannedRef {
 		auto const index = static_cast<std::uint64_t>(nodes_.size());
 		nodes_.push_back(std::move(node));
 		return PlannedRef{.imported = false,
+		                  .barrier = false,
 		                  .local = index,
 		                  .graph = {},
 		                  .summary = std::move(summary),
@@ -799,6 +932,7 @@ class FreezePlanner::Impl final {
 
 	auto empty_ref() -> PlannedRef {
 		return PlannedRef{.imported = false,
+		                  .barrier = false,
 		                  .local = 0,
 		                  .graph = {},
 		                  .summary = {},
@@ -809,25 +943,6 @@ class FreezePlanner::Impl final {
 		auto result = std::move(results_.back());
 		results_.pop_back();
 		return result;
-	}
-
-	auto wrap_unary(NodeKind kind, QubitOffset offset)
-			-> std::expected<void, FreezeError> {
-		auto child = pop_result();
-		if (child.empty) {
-			results_.push_back(empty_ref());
-			return {};
-		}
-		auto summary = child.summary;
-		auto children = std::vector<PlannedRef>{};
-		children.push_back(std::move(child));
-		results_.push_back(append(PlannedNode{.kind = kind,
-		                                      .gate = {},
-		                                      .children = std::move(children),
-		                                      .controls = {},
-		                                      .offset = offset},
-		                          std::move(summary), false));
-		return {};
 	}
 
 	auto validate_trace(QubitTrace const& trace, std::int64_t outer_offset) const
@@ -870,21 +985,20 @@ class FreezePlanner::Impl final {
 	}
 
 	auto shift_summary(TracedSummary summary,
-	                   QubitOffset offset,
+	                   std::int64_t offset,
 	                   ExpressionPath path) const
 			-> std::expected<TracedSummary, FreezeError> {
 		auto shift_trace =
 				[&](QubitTrace& trace) -> std::expected<void, FreezeError> {
-			auto const delta = static_cast<std::int64_t>(offset.value);
-			auto const coordinate = checked_add(trace.coordinate, delta);
-			auto const accumulated_offset = checked_add(trace.offset, delta);
+			auto const coordinate = checked_add(trace.coordinate, offset);
+			auto const accumulated_offset = checked_add(trace.offset, offset);
 			if (!coordinate || !accumulated_offset) {
-				return std::unexpected(error(delta < 0
+				return std::unexpected(error(offset < 0
 				                                 ? FreezeErrorCode::negative_shift
 				                                 : FreezeErrorCode::qubit_overflow,
 				                             path, {},
 				                             {static_cast<std::int64_t>(trace.original),
-				                              saturated_add(trace.offset, delta)},
+				                              saturated_add(trace.offset, offset)},
 				                             2U));
 			}
 			trace.coordinate = *coordinate;

@@ -53,9 +53,12 @@ template <CircuitCapabilities Caps>
 class Circuit final {
  public:
 	Circuit(Circuit const&) noexcept = default;
-	Circuit(Circuit&&) noexcept = default;
+	Circuit(Circuit&& other) noexcept : graph_(other.graph_) {}
 	auto operator=(Circuit const&) noexcept -> Circuit& = default;
-	auto operator=(Circuit&&) noexcept -> Circuit& = default;
+	auto operator=(Circuit&& other) noexcept -> Circuit& {
+		graph_ = other.graph_;
+		return *this;
+	}
 
 	[[nodiscard]] auto shape() const noexcept -> RegisterShape {
 		return detail::graph_shape(graph_);

@@ -4,8 +4,12 @@
 #include <circuit/values.hpp>
 
 #include <array>
+#include <atomic>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
-#include <memory>
+#include <exception>
+#include <limits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -59,7 +63,7 @@ struct NodeRecord {
 	Slice32 edges{};
 	Slice32 controls{};
 	NodeRef child{};
-	std::int32_t offset{};
+	std::int64_t offset{};
 };
 
 struct SemanticSummary {
@@ -72,23 +76,30 @@ class ArenaSegment;
 
 class SegmentHandle final {
  public:
-	SegmentHandle() = default;
-	explicit SegmentHandle(std::shared_ptr<ArenaSegment const> segment)
-			: segment_(std::move(segment)) {}
+	SegmentHandle() noexcept = default;
+	explicit SegmentHandle(ArenaSegment* segment) noexcept : segment_(segment) {}
+	~SegmentHandle() noexcept;
+	SegmentHandle(SegmentHandle const& other) noexcept;
+	SegmentHandle(SegmentHandle&& other) noexcept;
+	auto operator=(SegmentHandle const& other) noexcept -> SegmentHandle&;
+	auto operator=(SegmentHandle&& other) noexcept -> SegmentHandle&;
 
 	[[nodiscard]] auto get() const noexcept -> ArenaSegment const* {
-		return segment_.get();
+		return segment_;
 	}
-	[[nodiscard]] auto shared() const noexcept
-			-> std::shared_ptr<ArenaSegment const> const& {
+	[[nodiscard]] auto operator->() noexcept -> ArenaSegment* { return segment_; }
+	[[nodiscard]] auto operator->() const noexcept -> ArenaSegment const* {
 		return segment_;
 	}
 	[[nodiscard]] explicit operator bool() const noexcept {
-		return static_cast<bool>(segment_);
+		return segment_ != nullptr;
 	}
 
  private:
-	std::shared_ptr<ArenaSegment const> segment_;
+	static void retain(ArenaSegment* segment) noexcept;
+	void release() noexcept;
+
+	ArenaSegment* segment_{};
 };
 
 struct PoolAccounting {
@@ -102,6 +113,18 @@ struct PoolAccounting {
 
 class ArenaSegment final {
  public:
+	ArenaSegment() noexcept {
+		live_segments_.fetch_add(1U, std::memory_order_relaxed);
+	}
+	ArenaSegment(ArenaSegment const&) = delete;
+	auto operator=(ArenaSegment const&) -> ArenaSegment& = delete;
+	ArenaSegment(ArenaSegment&&) = delete;
+	auto operator=(ArenaSegment&&) -> ArenaSegment& = delete;
+
+	[[nodiscard]] static auto live_segment_count() noexcept -> std::uint64_t {
+		return live_segments_.load(std::memory_order_relaxed);
+	}
+
 	std::vector<NodeRecord> nodes;
 	std::vector<NodeRef> edges;
 	std::vector<Qubit> qubits;
@@ -111,6 +134,93 @@ class ArenaSegment final {
 	std::vector<PayloadValue> payloads;
 	std::vector<SegmentHandle> imports;
 	PoolAccounting accounting;
+
+ private:
+	~ArenaSegment() { live_segments_.fetch_sub(1U, std::memory_order_relaxed); }
+
+	std::atomic<std::uint64_t> references_{1U};
+	ArenaSegment* release_next_{};
+	inline static std::atomic<std::uint64_t> live_segments_{0U};
+
+	friend class SegmentHandle;
 };
+
+inline SegmentHandle::~SegmentHandle() noexcept {
+	release();
+}
+
+inline SegmentHandle::SegmentHandle(SegmentHandle const& other) noexcept
+		: segment_(other.segment_) {
+	retain(segment_);
+}
+
+inline SegmentHandle::SegmentHandle(SegmentHandle&& other) noexcept
+		: segment_(std::exchange(other.segment_, nullptr)) {}
+
+inline auto SegmentHandle::operator=(SegmentHandle const& other) noexcept
+		-> SegmentHandle& {
+	auto* next = other.segment_;
+	retain(next);
+	release();
+	segment_ = next;
+	return *this;
+}
+
+inline auto SegmentHandle::operator=(SegmentHandle&& other) noexcept
+		-> SegmentHandle& {
+	auto* next = std::exchange(other.segment_, nullptr);
+	release();
+	segment_ = next;
+	return *this;
+}
+
+inline void SegmentHandle::retain(ArenaSegment* segment) noexcept {
+	if (segment == nullptr) {
+		return;
+	}
+	auto observed = segment->references_.load(std::memory_order_relaxed);
+	for (;;) {
+		assert(observed > 0U);
+		assert(observed < std::numeric_limits<std::uint64_t>::max());
+		if (observed == 0U ||
+		    observed == std::numeric_limits<std::uint64_t>::max()) {
+			std::terminate();
+		}
+		if (segment->references_.compare_exchange_weak(observed, observed + 1U,
+		                                               std::memory_order_relaxed,
+		                                               std::memory_order_relaxed)) {
+			return;
+		}
+	}
+}
+
+inline void SegmentHandle::release() noexcept {
+	auto* ready = static_cast<ArenaSegment*>(nullptr);
+	auto schedule = [&ready](ArenaSegment* segment) noexcept {
+		if (segment == nullptr) {
+			return;
+		}
+		auto const observed = segment->references_.load(std::memory_order_relaxed);
+		assert(observed > 0U);
+		if (observed == 0U) {
+			std::terminate();
+		}
+		if (segment->references_.fetch_sub(1U, std::memory_order_acq_rel) == 1U) {
+			segment->release_next_ = ready;
+			ready = segment;
+		}
+	};
+
+	schedule(std::exchange(segment_, nullptr));
+	while (ready != nullptr) {
+		auto* segment = ready;
+		ready = std::exchange(segment->release_next_, nullptr);
+		for (auto& imported : segment->imports) {
+			auto* dependency = std::exchange(imported.segment_, nullptr);
+			schedule(dependency);
+		}
+		delete segment;
+	}
+}
 
 }  // namespace qsvt_tools::circuit::detail

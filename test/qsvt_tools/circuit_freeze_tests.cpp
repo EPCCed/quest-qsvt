@@ -117,8 +117,8 @@ TEST_CASE("Freeze preserves an exact weakened capability container",
 	STATIC_REQUIRE(std::same_as<capabilities_t<Circuit<caps>>, caps>);
 }
 
-TEST_CASE("Freeze retains Task 6 wrappers in local topological order",
-          "[circuit][freeze]") {
+TEST_CASE("Canonical freeze removes identities in local topological order",
+          "[circuit][canonical]") {
 	auto expression = sequence(
 			gate(PauliX{Qubit{0U}}), adjoint(gate(RotateX{Qubit{1U}, Radians{0.25}})),
 			shift(gate(PauliZ{Qubit{2U}}), QubitOffset{0}),
@@ -127,18 +127,16 @@ TEST_CASE("Freeze retains Task 6 wrappers in local topological order",
 	REQUIRE(frozen);
 
 	auto const snapshot = testing::inspect(*frozen);
-	CHECK(snapshot.root_node == 7U);
-	CHECK(snapshot.planned_nodes == 8U);
-	CHECK(snapshot.emitted_nodes == 8U);
-	REQUIRE(snapshot.nodes.size() == 8U);
+	CHECK(snapshot.root_node == 5U);
+	CHECK(snapshot.planned_nodes == 6U);
+	CHECK(snapshot.emitted_nodes == 6U);
+	REQUIRE(snapshot.nodes.size() == 6U);
 	CHECK(snapshot.nodes[0].kind == FrozenNodeKind::gate);
 	CHECK(snapshot.nodes[1].kind == FrozenNodeKind::gate);
 	CHECK(snapshot.nodes[2].kind == FrozenNodeKind::adjoint);
 	CHECK(snapshot.nodes[3].kind == FrozenNodeKind::gate);
-	CHECK(snapshot.nodes[4].kind == FrozenNodeKind::shift);
-	CHECK(snapshot.nodes[5].kind == FrozenNodeKind::gate);
-	CHECK(snapshot.nodes[6].kind == FrozenNodeKind::control);
-	CHECK(snapshot.nodes[7].kind == FrozenNodeKind::sequence);
+	CHECK(snapshot.nodes[4].kind == FrozenNodeKind::gate);
+	CHECK(snapshot.nodes[5].kind == FrozenNodeKind::sequence);
 
 	for (auto const& node : snapshot.nodes) {
 		for (auto const reference : node.references) {
@@ -150,8 +148,8 @@ TEST_CASE("Freeze retains Task 6 wrappers in local topological order",
 	REQUIRE(snapshot.nodes.back().references.size() == 4U);
 	CHECK(snapshot.nodes.back().references[0].node == 0U);
 	CHECK(snapshot.nodes.back().references[1].node == 2U);
-	CHECK(snapshot.nodes.back().references[2].node == 4U);
-	CHECK(snapshot.nodes.back().references[3].node == 6U);
+	CHECK(snapshot.nodes.back().references[2].node == 3U);
+	CHECK(snapshot.nodes.back().references[3].node == 4U);
 }
 
 TEST_CASE("Empty normalization leaves no unreachable physical empty node",
@@ -161,60 +159,213 @@ TEST_CASE("Empty normalization leaves no unreachable physical empty node",
 	REQUIRE(frozen);
 	auto const snapshot = testing::inspect(*frozen);
 
-	CHECK(snapshot.planned_nodes == 2U);
+	CHECK(snapshot.planned_nodes == 1U);
+	REQUIRE(snapshot.nodes.size() == 1U);
 	CHECK(snapshot.nodes[0].kind == FrozenNodeKind::gate);
-	CHECK(snapshot.nodes[1].kind == FrozenNodeKind::sequence);
 	CHECK(std::ranges::none_of(snapshot.nodes, [](auto const& node) {
 		return node.kind == FrozenNodeKind::empty;
 	}));
 }
 
-TEST_CASE("Task 6 retains every nonempty structural wrapper",
-          "[circuit][freeze]") {
-	SECTION("singleton and nested sequences") {
-		auto frozen =
-				freeze(sequence(sequence(gate(PauliX{Qubit{0U}}))), RegisterShape{1U});
+TEST_CASE("Canonical freeze rewrites local sequences adjoints and shifts",
+          "[circuit][canonical]") {
+	SECTION("empty and singleton sequences disappear") {
+		auto frozen = freeze(
+				sequence(sequence(), sequence(sequence(gate(PauliX{Qubit{0U}})))),
+				RegisterShape{1U});
 		REQUIRE(frozen);
 		auto const snapshot = testing::inspect(*frozen);
-		REQUIRE(snapshot.nodes.size() == 3U);
-		CHECK(snapshot.nodes[0].kind == FrozenNodeKind::gate);
-		CHECK(snapshot.nodes[1].kind == FrozenNodeKind::sequence);
+		REQUIRE(snapshot.nodes.size() == 1U);
+		CHECK(snapshot.nodes.front().kind == FrozenNodeKind::gate);
+	}
+
+	SECTION("unshared nested local sequences flatten") {
+		auto frozen = freeze(sequence(gate(PauliX{Qubit{0U}}),
+		                              sequence(gate(PauliY{Qubit{0U}}),
+		                                       sequence(gate(PauliZ{Qubit{0U}})))),
+		                     RegisterShape{1U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+		REQUIRE(snapshot.nodes.size() == 4U);
+		CHECK(snapshot.nodes.back().kind == FrozenNodeKind::sequence);
+		CHECK(
+				snapshot.nodes.back().references ==
+				std::vector<testing::ReferenceSnapshot>{{0U, 0U}, {0U, 1U}, {0U, 2U}});
+	}
+
+	SECTION("double adjoints cancel but adjoint of sequence stays structural") {
+		auto cancelled =
+				freeze(adjoint(adjoint(gate(RotateX{Qubit{0U}, Radians{0.25}}))),
+		           RegisterShape{1U});
+		REQUIRE(cancelled);
+		CHECK(testing::inspect(*cancelled).nodes.size() == 1U);
+
+		auto retained = freeze(
+				adjoint(sequence(gate(PauliX{Qubit{0U}}), gate(PauliY{Qubit{0U}}))),
+				RegisterShape{1U});
+		REQUIRE(retained);
+		auto const snapshot = testing::inspect(*retained);
+		REQUIRE(snapshot.nodes.size() == 4U);
 		CHECK(snapshot.nodes[2].kind == FrozenNodeKind::sequence);
+		CHECK(snapshot.nodes[3].kind == FrozenNodeKind::adjoint);
+		CHECK(snapshot.nodes[3].references ==
+		      std::vector<testing::ReferenceSnapshot>{{0U, 2U}});
 	}
 
-	SECTION("double adjoints") {
-		auto frozen =
-				freeze(adjoint(adjoint(gate(PauliX{Qubit{0U}}))), RegisterShape{1U});
-		REQUIRE(frozen);
-		auto const snapshot = testing::inspect(*frozen);
-		REQUIRE(snapshot.nodes.size() == 3U);
-		CHECK(snapshot.nodes[1].kind == FrozenNodeKind::adjoint);
-		CHECK(snapshot.nodes[2].kind == FrozenNodeKind::adjoint);
-	}
-
-	SECTION("nested shifts resolve as a whole but remain two nodes") {
+	SECTION("zero and cancelling shifts disappear") {
 		auto frozen = freeze(
 				shift(shift(gate(PauliX{Qubit{0U}}), QubitOffset{-1}), QubitOffset{1}),
 				RegisterShape{1U});
 		REQUIRE(frozen);
 		auto const snapshot = testing::inspect(*frozen);
-		REQUIRE(snapshot.nodes.size() == 3U);
-		CHECK(snapshot.nodes[1].kind == FrozenNodeKind::shift);
-		CHECK(snapshot.nodes[2].kind == FrozenNodeKind::shift);
+		REQUIRE(snapshot.nodes.size() == 1U);
+		CHECK(snapshot.nodes.front().kind == FrozenNodeKind::gate);
 	}
 
-	SECTION("zero shifts and nested empty controls") {
+	SECTION("net shifts retain a signed 64-bit canonical offset") {
+		constexpr auto int32_max = std::numeric_limits<std::int32_t>::max();
+		constexpr auto wide_offset = static_cast<std::int64_t>(int32_max) + 1;
+		auto wide =
+				freeze(shift(shift(gate(PauliX{Qubit{0U}}), QubitOffset{int32_max}),
+		                 QubitOffset{1}),
+		           RegisterShape{std::numeric_limits<std::uint32_t>::max()});
+		REQUIRE(wide);
+		auto const wide_snapshot = testing::inspect(*wide);
+		REQUIRE(wide_snapshot.nodes.size() == 2U);
+		CHECK(wide_snapshot.nodes.back().kind == FrozenNodeKind::shift);
+		CHECK(wide_snapshot.nodes.back().offset == wide_offset);
+
+		auto cancelled_intermediate = freeze(
+				shift(shift(shift(gate(PauliX{Qubit{0U}}), QubitOffset{int32_max}),
+		                QubitOffset{1}),
+		          QubitOffset{-int32_max}),
+				RegisterShape{2U});
+		REQUIRE(cancelled_intermediate);
+		auto const cancelled_snapshot = testing::inspect(*cancelled_intermediate);
+		REQUIRE(cancelled_snapshot.nodes.size() == 2U);
+		CHECK(cancelled_snapshot.nodes.back().kind == FrozenNodeKind::shift);
+		CHECK(cancelled_snapshot.nodes.back().offset == 1);
+	}
+}
+
+TEST_CASE("Canonical controls preserve states and resolved diagnostics",
+          "[circuit][canonical]") {
+	SECTION("empty controls disappear") {
 		auto frozen =
-				freeze(control(control(shift(gate(PauliX{Qubit{0U}}), QubitOffset{0}),
-		                           make_controls({})),
+				freeze(control(control(gate(PauliX{Qubit{0U}}), make_controls({})),
 		                   make_controls({})),
 		           RegisterShape{1U});
 		REQUIRE(frozen);
 		auto const snapshot = testing::inspect(*frozen);
-		REQUIRE(snapshot.nodes.size() == 4U);
-		CHECK(snapshot.nodes[1].kind == FrozenNodeKind::shift);
+		REQUIRE(snapshot.nodes.size() == 1U);
+		CHECK(snapshot.nodes.front().kind == FrozenNodeKind::gate);
+	}
+
+	SECTION("direct unshared nested controls merge by qubit and state") {
+		auto frozen =
+				freeze(control(control(gate(PauliX{Qubit{0U}}),
+		                           make_controls({Control{Qubit{2U}, true},
+		                                          Control{Qubit{3U}, false}})),
+		                   make_controls({Control{Qubit{1U}, false},
+		                                  Control{Qubit{2U}, true}})),
+		           RegisterShape{4U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+		REQUIRE(snapshot.nodes.size() == 2U);
+		CHECK(snapshot.nodes.back().kind == FrozenNodeKind::control);
+		CHECK(snapshot.nodes.back().controls ==
+		      std::vector<Control>{Control{Qubit{1U}, false},
+		                           Control{Qubit{2U}, true},
+		                           Control{Qubit{3U}, false}});
+	}
+
+	SECTION("shifted conflicts report the resolved qubit") {
+		auto frozen =
+				freeze(shift(control(control(gate(PauliX{Qubit{0U}}),
+		                                 make_controls({Control{Qubit{1U}, true}})),
+		                         make_controls({Control{Qubit{1U}, false}})),
+		                 QubitOffset{2}),
+		           RegisterShape{4U});
+		REQUIRE_FALSE(frozen);
+		CHECK(frozen.error().code == FreezeErrorCode::conflicting_control);
+		CHECK(std::ranges::equal(context(frozen.error()),
+		                         std::array<std::int64_t, 1>{3}));
+	}
+
+	SECTION("shifted overlap reports the resolved qubit") {
+		auto frozen =
+				freeze(shift(control(gate(PauliX{Qubit{1U}}),
+		                         make_controls({Control{Qubit{1U}, false}})),
+		                 QubitOffset{2}),
+		           RegisterShape{4U});
+		REQUIRE_FALSE(frozen);
+		CHECK(frozen.error().code == FreezeErrorCode::control_target_overlap);
+		CHECK(std::ranges::equal(context(frozen.error()),
+		                         std::array<std::int64_t, 1>{3}));
+	}
+
+	SECTION("shifted bounds failures report resolved control coordinates") {
+		auto frozen =
+				freeze(shift(control(gate(PauliX{Qubit{0U}}),
+		                         make_controls({Control{Qubit{2U}, true}})),
+		                 QubitOffset{2}),
+		           RegisterShape{4U});
+		REQUIRE_FALSE(frozen);
+		CHECK(frozen.error().code == FreezeErrorCode::qubit_out_of_register);
+		CHECK(std::ranges::equal(context(frozen.error()),
+		                         std::array<std::int64_t, 2>{4, 4}));
+	}
+}
+
+TEST_CASE("Canonical rewriting respects explicit share and import barriers",
+          "[circuit][canonical]") {
+	SECTION("shared sequence roots remain physical memoization barriers") {
+		auto shared =
+				share(sequence(gate(PauliX{Qubit{0U}}), gate(PauliY{Qubit{0U}})));
+		auto frozen =
+				freeze(sequence(sequence(shared, gate(PauliZ{Qubit{0U}})), shared),
+		           RegisterShape{1U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+		REQUIRE(snapshot.nodes.size() == 5U);
+		CHECK(snapshot.nodes[2].kind == FrozenNodeKind::sequence);
+		CHECK(snapshot.nodes.back().kind == FrozenNodeKind::sequence);
+		CHECK(
+				snapshot.nodes.back().references ==
+				std::vector<testing::ReferenceSnapshot>{{0U, 2U}, {0U, 3U}, {0U, 2U}});
+	}
+
+	SECTION("shared control roots do not merge with their consumers") {
+		auto shared = share(control(gate(PauliX{Qubit{0U}}),
+		                            make_controls({Control{Qubit{1U}, true}})));
+		auto frozen =
+				freeze(control(shared, make_controls({Control{Qubit{2U}, false}})),
+		           RegisterShape{3U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+		REQUIRE(snapshot.nodes.size() == 3U);
+		CHECK(snapshot.nodes[1].kind == FrozenNodeKind::control);
 		CHECK(snapshot.nodes[2].kind == FrozenNodeKind::control);
-		CHECK(snapshot.nodes[3].kind == FrozenNodeKind::control);
+		CHECK(snapshot.nodes[1].controls ==
+		      std::vector<Control>{Control{Qubit{1U}, true}});
+		CHECK(snapshot.nodes[2].controls ==
+		      std::vector<Control>{Control{Qubit{2U}, false}});
+	}
+
+	SECTION("imported roots stay opaque while local sequences flatten") {
+		auto base =
+				freeze(sequence(gate(PauliX{Qubit{0U}}), gate(PauliY{Qubit{0U}})),
+		           RegisterShape{1U});
+		REQUIRE(base);
+		auto frozen = freeze(sequence(sequence(*base, gate(PauliZ{Qubit{0U}}))),
+		                     RegisterShape{1U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+		CHECK(snapshot.planned_imports == 1U);
+		REQUIRE(snapshot.nodes.size() == 2U);
+		CHECK(snapshot.nodes.back().kind == FrozenNodeKind::sequence);
+		CHECK(snapshot.nodes.back().references ==
+		      std::vector<testing::ReferenceSnapshot>{{1U, 2U}, {0U, 0U}});
 	}
 }
 
@@ -304,6 +455,32 @@ TEST_CASE("Frozen handles copy, alias, shift, and import by segment identity",
 	      original_snapshot.graph_identity);
 	CHECK(shared_import_snapshot.segment_identity ==
 	      original_snapshot.segment_identity);
+}
+
+TEST_CASE("Circuit rvalue operations are noexcept copy-like total values",
+          "[circuit][canonical]") {
+	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<UnitaryCircuit>);
+	STATIC_REQUIRE(std::is_nothrow_move_assignable_v<UnitaryCircuit>);
+
+	auto source = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{1U});
+	REQUIRE(source);
+	auto const source_identity = testing::inspect(*source).graph_identity;
+
+	auto moved = UnitaryCircuit{std::move(*source)};
+	CHECK(testing::has_graph(*source));
+	CHECK(testing::inspect(moved).graph_identity == source_identity);
+	CHECK(testing::inspect(*source).graph_identity == source_identity);
+
+	auto destination = freeze(gate(PauliY{Qubit{0U}}), RegisterShape{1U});
+	REQUIRE(destination);
+	*destination = std::move(*source);
+	CHECK(testing::has_graph(*source));
+	CHECK(testing::inspect(*destination).graph_identity == source_identity);
+	CHECK(testing::inspect(*source).graph_identity == source_identity);
+
+	auto refrozen = freeze(*source, RegisterShape{1U});
+	REQUIRE(refrozen);
+	CHECK(testing::inspect(*refrozen).graph_identity == source_identity);
 }
 
 TEST_CASE("Every arena pool is reserved once with sufficient capacity",
@@ -450,6 +627,139 @@ TEST_CASE("Shift reports uint32 qubit overflow before register bounds",
 	CHECK(std::ranges::equal(context(frozen.error()),
 	                         std::array<std::int64_t, 2>{
 															 std::numeric_limits<std::uint32_t>::max(), 1}));
+}
+
+TEST_CASE("Canonical compaction applies limits to reachable storage only",
+          "[circuit][canonical]") {
+	SECTION("eliminated wrapper nodes do not consume node ids") {
+		auto limits = testing::CheckedCountLimits{};
+		limits.nodes = 1U;
+		auto const scoped = testing::ScopedCheckedCountLimits{limits};
+		auto frozen = freeze(sequence(adjoint(adjoint(
+														 shift(gate(PauliX{Qubit{0U}}), QubitOffset{0})))),
+		                     RegisterShape{1U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+		CHECK(snapshot.planned_nodes == 1U);
+		REQUIRE(snapshot.nodes.size() == 1U);
+		CHECK(snapshot.nodes.front().kind == FrozenNodeKind::gate);
+	}
+
+	SECTION("flattened sequence edges are counted after compaction") {
+		auto limits = testing::CheckedCountLimits{};
+		limits.pool_elements[0] = 3U;
+		auto const scoped = testing::ScopedCheckedCountLimits{limits};
+		auto frozen = freeze(
+				sequence(gate(PauliX{Qubit{0U}}),
+		             sequence(gate(PauliY{Qubit{0U}}), gate(PauliZ{Qubit{0U}}))),
+				RegisterShape{1U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+		CHECK(snapshot.pools[0].planned == 3U);
+		REQUIRE(snapshot.nodes.size() == 4U);
+		CHECK(snapshot.nodes.back().references.size() == 3U);
+	}
+
+	SECTION("merged controls are counted once after deduplication") {
+		auto limits = testing::CheckedCountLimits{};
+		limits.pool_elements[2] = 3U;
+		auto const scoped = testing::ScopedCheckedCountLimits{limits};
+		auto frozen =
+				freeze(control(control(gate(PauliX{Qubit{0U}}),
+		                           make_controls({Control{Qubit{1U}, true},
+		                                          Control{Qubit{3U}, false}})),
+		                   make_controls({Control{Qubit{1U}, true},
+		                                  Control{Qubit{2U}, false}})),
+		           RegisterShape{4U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+		CHECK(snapshot.pools[2].planned == 3U);
+		REQUIRE(snapshot.nodes.size() == 2U);
+		CHECK(snapshot.nodes.back().controls.size() == 3U);
+	}
+}
+
+TEST_CASE("Segment ownership tears down deep imported graphs iteratively",
+          "[circuit][deep][ownership]") {
+	STATIC_REQUIRE(sizeof(qsvt_tools::circuit::detail::SegmentHandle) ==
+	               sizeof(void*));
+	STATIC_REQUIRE(std::is_nothrow_copy_constructible_v<
+								 qsvt_tools::circuit::detail::SegmentHandle>);
+	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<
+								 qsvt_tools::circuit::detail::SegmentHandle>);
+
+	auto const baseline = testing::live_segment_count();
+	constexpr std::size_t depth = 100'000U;
+	{
+		auto current = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{1U});
+		REQUIRE(current);
+		for (std::size_t index = 0; index < depth; ++index) {
+			auto next = freeze(adjoint(*current), RegisterShape{1U});
+			if (!next) {
+				FAIL("deep imported wrapper construction failed");
+			}
+			current = std::move(next);
+		}
+		CHECK(testing::live_segment_count() == baseline + depth + 1U);
+	}
+	CHECK(testing::live_segment_count() == baseline);
+}
+
+TEST_CASE("Segment ownership handles fan-in and diamond release cascades",
+          "[circuit][deep][ownership]") {
+	auto const baseline = testing::live_segment_count();
+
+	SECTION("move assignment may steal an import from the released segment") {
+		{
+			auto outer = qsvt_tools::circuit::detail::SegmentHandle{
+					new qsvt_tools::circuit::detail::ArenaSegment{}};
+			outer->imports.emplace_back(
+					new qsvt_tools::circuit::detail::ArenaSegment{});
+			REQUIRE(testing::live_segment_count() == baseline + 2U);
+			outer = std::move(outer->imports.front());
+			CHECK(static_cast<bool>(outer));
+			CHECK(testing::live_segment_count() == baseline + 1U);
+		}
+		CHECK(testing::live_segment_count() == baseline);
+	}
+
+	SECTION("repeated imported edges retain one deduplicated segment") {
+		{
+			auto root = [&] {
+				auto leaf = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{1U});
+				REQUIRE(leaf);
+				auto combined = freeze(sequence(*leaf, *leaf), RegisterShape{1U});
+				REQUIRE(combined);
+				CHECK(testing::inspect(*combined).planned_imports == 1U);
+				return UnitaryCircuit{*combined};
+			}();
+			CHECK(testing::live_segment_count() == baseline + 2U);
+			CHECK_FALSE(root.empty());
+		}
+		CHECK(testing::live_segment_count() == baseline);
+	}
+
+	SECTION("diamond leaves only the newest root externally retained") {
+		{
+			auto root = [&] {
+				auto leaf = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{2U});
+				REQUIRE(leaf);
+				auto left = freeze(adjoint(*leaf), RegisterShape{2U});
+				REQUIRE(left);
+				auto right =
+						freeze(control(*leaf, make_controls({Control{Qubit{1U}, true}})),
+				           RegisterShape{2U});
+				REQUIRE(right);
+				auto combined = freeze(sequence(*left, *right), RegisterShape{2U});
+				REQUIRE(combined);
+				CHECK(testing::inspect(*combined).planned_imports == 2U);
+				return UnitaryCircuit{*combined};
+			}();
+			CHECK(testing::live_segment_count() == baseline + 4U);
+			CHECK_FALSE(root.empty());
+		}
+		CHECK(testing::live_segment_count() == baseline);
+	}
 }
 
 TEST_CASE("Artificial count limits report every fixed-width overflow context",
