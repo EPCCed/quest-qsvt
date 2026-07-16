@@ -1,3 +1,5 @@
+find_package(Threads REQUIRED)
+
 add_executable(unit_tests_circuit_core)
 target_sources(
 	unit_tests_circuit_core
@@ -12,6 +14,7 @@ target_link_libraries(
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
 					Catch2::Catch2WithMain
+					Threads::Threads
 					quest_qsvt::circuit_core
 )
 target_include_directories(
