@@ -7,9 +7,11 @@
 #include <gates/gates.hpp>
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <type_traits>
@@ -106,25 +108,25 @@ class CheckedStats final {
 
 	void incomplete() noexcept { stats_.complete = false; }
 
-	void add_count(std::size_t& field, std::size_t value) noexcept {
+	void add_count(std::size_t& field, std::size_t value) {
 		add(field, value, testing::stats_checked_limits().count_limit);
 	}
 
-	void add_bytes(std::size_t& field, std::size_t value) noexcept {
+	void add_bytes(std::size_t& field, std::size_t value) {
 		add(field, value, testing::stats_checked_limits().byte_limit);
 	}
 
 	void add_count_bytes(std::size_t& count_field,
 	                     std::size_t& byte_field,
 	                     std::size_t count,
-	                     std::size_t element_size) noexcept {
+	                     std::size_t element_size) {
 		add_count(count_field, count);
 		add_product(byte_field, count, element_size);
 	}
 
 	void add_product(std::size_t& field,
 	                 std::size_t count,
-	                 std::size_t element_size) noexcept {
+	                 std::size_t element_size) {
 		auto const limit = testing::stats_checked_limits().byte_limit;
 		if (element_size != 0U && count > maximum_size / element_size) {
 			overflow(field);
@@ -139,8 +141,8 @@ class CheckedStats final {
 	}
 
  private:
-	void add(std::size_t& field, std::size_t value, std::size_t limit) noexcept {
-		if (field == maximum_size) {
+	void add(std::size_t& field, std::size_t value, std::size_t limit) {
+		if (saturated_fields_.contains(&field)) {
 			return;
 		}
 		if (value > maximum_size - field || field > limit ||
@@ -151,13 +153,15 @@ class CheckedStats final {
 		field += value;
 	}
 
-	void overflow(std::size_t& field) noexcept {
+	void overflow(std::size_t& field) {
+		saturated_fields_.insert(&field);
 		field = maximum_size;
 		stats_.overflow = true;
 		stats_.complete = false;
 	}
 
 	CircuitStorageStats& stats_;
+	std::unordered_set<std::size_t*> saturated_fields_{};
 };
 
 class PayloadAccounting final {
@@ -243,22 +247,47 @@ class PayloadAccounting final {
 	std::array<std::unordered_set<void const*>, 6> identities_{};
 };
 
-auto checked_logical_add(std::size_t left,
-                         std::size_t right,
-                         LogicalGateCountV1& result) noexcept -> std::size_t {
+struct LogicalMemoCount {
+	std::size_t value{};
+	bool saturated{};
+};
+
+auto checked_logical_add(LogicalMemoCount left,
+                         LogicalMemoCount right,
+                         LogicalGateCountV1& result) noexcept
+		-> LogicalMemoCount {
 	auto const limit = testing::stats_checked_limits().logical_gate_limit;
-	if (left == maximum_size || right == maximum_size) {
-		return maximum_size;
-	}
-	if (right > maximum_size - left || left > limit || right > limit - left) {
+	if (left.saturated || right.saturated ||
+	    right.value > maximum_size - left.value || left.value > limit ||
+	    right.value > limit - left.value) {
 		result.overflow = true;
 		result.complete = false;
-		return maximum_size;
+		return LogicalMemoCount{.value = maximum_size, .saturated = true};
 	}
-	return left + right;
+	return LogicalMemoCount{.value = left.value + right.value};
 }
 
 }  // namespace
+
+namespace testing {
+
+auto probe_checked_stats_add(std::size_t first, std::size_t second)
+		-> CheckedStatsAddProbe {
+	auto stats = CircuitStorageStats{};
+	auto checked = CheckedStats{stats};
+	checked.add_count(stats.unique_segment_count, first);
+	checked.add_count(stats.unique_segment_count, second);
+	checked.add_bytes(stats.graph_capacity_bytes, first);
+	checked.add_bytes(stats.graph_capacity_bytes, second);
+	return CheckedStatsAddProbe{
+			.count_value = stats.unique_segment_count,
+			.byte_value = stats.graph_capacity_bytes,
+			.overflow = stats.overflow,
+			.complete = stats.complete,
+	};
+}
+
+}  // namespace testing
 
 auto logical_gate_count_checked_v1(FrozenGraph const& graph)
 		-> LogicalGateCountV1 {
@@ -273,7 +302,7 @@ auto logical_gate_count_checked_v1(FrozenGraph const& graph)
 	enum class VisitState : std::uint8_t { gray, black };
 	struct Memo {
 		VisitState state{VisitState::gray};
-		std::size_t gates{};
+		LogicalMemoCount gates{};
 	};
 	enum class FrameKind : std::uint8_t { enter, leave };
 	struct Frame {
@@ -322,9 +351,9 @@ auto logical_gate_count_checked_v1(FrozenGraph const& graph)
 			valid = false;
 			continue;
 		}
-		auto gates = std::size_t{};
+		auto gates = LogicalMemoCount{};
 		if (node->kind == NodeKind::gate) {
-			gates = checked_logical_add(gates, 1U, result);
+			gates = checked_logical_add(gates, LogicalMemoCount{.value = 1U}, result);
 		}
 		for (std::size_t index = 0; index < node->child_count(); ++index) {
 			auto child = view.child(frame.cursor, index);
@@ -361,7 +390,7 @@ auto logical_gate_count_checked_v1(FrozenGraph const& graph)
 		result.complete = false;
 		return result;
 	}
-	result.value = found->second.gates;
+	result.value = found->second.gates.value;
 	return result;
 }
 

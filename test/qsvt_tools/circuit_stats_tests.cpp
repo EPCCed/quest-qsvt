@@ -169,21 +169,28 @@ TEST_CASE("All six typed payload categories deduplicate recursive identities",
 	auto const dense = basis_projector();
 	auto const coordinate = require_payload(make_projector(
 			CoordinateProjector{.dimension = 2U, .basis_indices = {0U}}));
-	auto const by_isometry =
+	auto const by_isometry_first =
 			require_payload(make_projector(IsometryProjector{isometry}));
-	auto const by_dense = require_payload(make_projector(DenseProjector{dense}));
+	auto const by_isometry_second =
+			require_payload(make_projector(IsometryProjector{isometry}));
+	auto const by_dense_first =
+			require_payload(make_projector(DenseProjector{dense}));
+	auto const by_dense_second =
+			require_payload(make_projector(DenseProjector{dense}));
+	REQUIRE(by_isometry_first != by_isometry_second);
+	REQUIRE(by_dense_first != by_dense_second);
 
-	auto frozen =
-			freeze(sequence(gate(DenseUnitary{{Qubit{0U}}, unitary}),
-	                    gate(DenseUnitary{{Qubit{0U}}, unitary}),
-	                    gate(DiagonalUnitary{{Qubit{0U}}, diagonal}),
-	                    gate(PauliString{{Qubit{0U}}, pauli}),
-	                    gate(ProjectorReflection{{Qubit{0U}}, coordinate}),
-	                    gate(ProjectorReflection{{Qubit{0U}}, by_isometry}),
-	                    gate(ProjectorReflection{{Qubit{0U}}, by_dense}),
-	                    gate(ProjectorReflection{{Qubit{0U}}, by_isometry}),
-	                    gate(ProjectorReflection{{Qubit{0U}}, by_dense})),
-	           RegisterShape{1U});
+	auto frozen = freeze(
+			sequence(gate(DenseUnitary{{Qubit{0U}}, unitary}),
+	             gate(DenseUnitary{{Qubit{0U}}, unitary}),
+	             gate(DiagonalUnitary{{Qubit{0U}}, diagonal}),
+	             gate(PauliString{{Qubit{0U}}, pauli}),
+	             gate(ProjectorReflection{{Qubit{0U}}, coordinate}),
+	             gate(ProjectorReflection{{Qubit{0U}}, by_isometry_first}),
+	             gate(ProjectorReflection{{Qubit{0U}}, by_dense_first}),
+	             gate(ProjectorReflection{{Qubit{0U}}, by_isometry_second}),
+	             gate(ProjectorReflection{{Qubit{0U}}, by_dense_second})),
+			RegisterShape{1U});
 	REQUIRE(frozen);
 	auto const stats = storage_stats(*frozen);
 
@@ -197,7 +204,7 @@ TEST_CASE("All six typed payload categories deduplicate recursive identities",
 	CHECK(stats.unique_pauli_payload_bytes == pauli->bytes());
 	CHECK(stats.unique_dense_projector_payload_count == 1U);
 	CHECK(stats.unique_dense_projector_payload_bytes == dense->bytes());
-	CHECK(stats.unique_projector_payload_count == 3U);
+	CHECK(stats.unique_projector_payload_count == 5U);
 	CHECK(stats.unique_projector_payload_bytes == sizeof(std::size_t));
 	CHECK(stats.total_unique_payload_bytes ==
 	      unitary->bytes() + isometry->bytes() + diagonal->bytes() +
@@ -318,6 +325,58 @@ TEST_CASE("Synthetic limits saturate affected fields and certify overflow",
 	}
 }
 
+TEST_CASE("Logical counts distinguish exact SIZE_MAX from saturation",
+          "[circuit][stats][overflow][boundary]") {
+	auto powers = std::vector<UnitaryCircuit>{};
+	powers.reserve(std::numeric_limits<std::size_t>::digits);
+	auto current = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{1U});
+	REQUIRE(current);
+	for (std::size_t bit = 0; bit < std::numeric_limits<std::size_t>::digits;
+	     ++bit) {
+		powers.push_back(*current);
+		if (bit + 1U == std::numeric_limits<std::size_t>::digits) {
+			continue;
+		}
+		auto doubled = freeze(sequence(*current, *current), RegisterShape{1U});
+		REQUIRE(doubled);
+		current = std::move(doubled);
+	}
+
+	auto exact = freeze(sequence(std::move(powers)), RegisterShape{1U});
+	REQUIRE(exact);
+	auto const maximum = std::numeric_limits<std::size_t>::max();
+	CHECK(logical_gate_count(*exact) == maximum);
+	auto const exact_stats = storage_stats(*exact);
+	CHECK(exact_stats.logical_gate_count == maximum);
+	CHECK_FALSE(exact_stats.overflow);
+	CHECK(exact_stats.complete);
+
+	auto saturated =
+			freeze(sequence(*exact, gate(PauliZ{Qubit{0U}})), RegisterShape{1U});
+	REQUIRE(saturated);
+	CHECK(logical_gate_count(*saturated) == maximum);
+	auto const saturated_stats = storage_stats(*saturated);
+	CHECK(saturated_stats.logical_gate_count == maximum);
+	CHECK(saturated_stats.overflow);
+	CHECK_FALSE(saturated_stats.complete);
+}
+
+TEST_CASE("Generic stats additions distinguish exact SIZE_MAX from saturation",
+          "[circuit][stats][overflow][checked-add]") {
+	auto const maximum = std::numeric_limits<std::size_t>::max();
+	auto const exact = testing::probe_checked_stats_add(maximum, 0U);
+	CHECK(exact.count_value == maximum);
+	CHECK(exact.byte_value == maximum);
+	CHECK_FALSE(exact.overflow);
+	CHECK(exact.complete);
+
+	auto const saturated = testing::probe_checked_stats_add(maximum, 1U);
+	CHECK(saturated.count_value == maximum);
+	CHECK(saturated.byte_value == maximum);
+	CHECK(saturated.overflow);
+	CHECK_FALSE(saturated.complete);
+}
+
 TEST_CASE(
 		"Memoized logical counting saturates a doubling DAG without expansion",
 		"[circuit][stats][overflow][deep]") {
@@ -351,7 +410,8 @@ TEST_CASE(
 		auto const stats = storage_stats(malformed);
 		CHECK_FALSE(stats.complete);
 		CHECK_FALSE(stats.overflow);
-		CHECK(stats.logical_gate_count == logical_gate_count(malformed));
+		CHECK(stats.logical_gate_count == 0U);
+		CHECK(logical_gate_count(malformed) == 0U);
 	}
 
 	SECTION("local non-owning self edge") {
@@ -359,7 +419,8 @@ TEST_CASE(
 		auto const stats = storage_stats(cyclic);
 		CHECK_FALSE(stats.complete);
 		CHECK_FALSE(stats.overflow);
-		CHECK(stats.logical_gate_count == logical_gate_count(cyclic));
+		CHECK(stats.logical_gate_count == 0U);
+		CHECK(logical_gate_count(cyclic) == 0U);
 	}
 }
 

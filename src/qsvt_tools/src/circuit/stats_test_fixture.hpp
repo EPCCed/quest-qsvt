@@ -21,9 +21,19 @@ struct StatsCheckedLimits {
 	std::size_t logical_gate_limit{std::numeric_limits<std::size_t>::max()};
 };
 
+struct CheckedStatsAddProbe {
+	std::size_t count_value{};
+	std::size_t byte_value{};
+	bool overflow{};
+	bool complete{true};
+};
+
 void set_stats_checked_limits(StatsCheckedLimits limits) noexcept;
 void reset_stats_checked_limits() noexcept;
 [[nodiscard]] auto stats_checked_limits() noexcept -> StatsCheckedLimits const&;
+[[nodiscard]] auto probe_checked_stats_add(std::size_t first,
+                                           std::size_t second)
+		-> CheckedStatsAddProbe;
 
 class ScopedStatsCheckedLimits final {
  public:

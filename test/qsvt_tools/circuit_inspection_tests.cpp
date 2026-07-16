@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <Eigen/Core>
 #include <initializer_list>
+#include <memory>
 #include <ranges>
 #include <span>
 #include <string>
@@ -100,6 +101,22 @@ concept HasRootHandle = requires(T const& value) { value.root_handle(); };
 template <class T>
 concept HasNodeVariant = requires { typename T::node_type; };
 
+template <class T>
+concept HasGraphAccessor = requires(T const& value) { value.graph(); };
+
+template <class T>
+concept HasSegmentAccessor = requires(T const& value) { value.segment(); };
+
+template <class T>
+concept HasRootSegmentAccessor =
+		requires(T const& value) { value.root_segment(); };
+
+template <class T>
+concept HasOwnershipHandleAccessor =
+		requires(T const& value) { value.ownership_handle(); } ||
+		requires(T const& value) { value.owner_handle(); } ||
+		requires(T const& value) { value.segment_handle(); };
+
 struct ValidVisitor {
 	void operator()(NodeView const&) const {}
 };
@@ -108,6 +125,8 @@ struct InvalidVisitor {};
 
 static_assert(std::same_as<decltype(NodeKey{}.value), std::uint64_t>);
 static_assert(std::same_as<decltype(PayloadKey{}.value), std::uint64_t>);
+static_assert(!std::is_pointer_v<decltype(NodeKey{}.value)>);
+static_assert(!std::is_pointer_v<decltype(PayloadKey{}.value)>);
 static_assert(
 		std::same_as<decltype(NodeView{}.targets), std::span<Qubit const>>);
 static_assert(
@@ -120,6 +139,10 @@ static_assert(qsvt_tools::circuit::NodeVisitor<ValidVisitor>);
 static_assert(!qsvt_tools::circuit::NodeVisitor<InvalidVisitor>);
 static_assert(!HasRootHandle<UnitaryCircuit>);
 static_assert(!HasNodeVariant<UnitaryCircuit>);
+static_assert(!HasGraphAccessor<UnitaryCircuit>);
+static_assert(!HasSegmentAccessor<UnitaryCircuit>);
+static_assert(!HasRootSegmentAccessor<UnitaryCircuit>);
+static_assert(!HasOwnershipHandleAccessor<UnitaryCircuit>);
 static_assert(noexcept(required_qubits(std::declval<UnitaryCircuit const&>())));
 
 TEST_CASE("Public inspection handles empty circuits and exact header contracts",
@@ -174,6 +197,48 @@ TEST_CASE(
 		payload_ordinals.push_back(node.payload_keys.front().value);
 	}
 	CHECK(payload_ordinals == std::vector<std::uint64_t>{0, 0, 0, 0});
+}
+
+TEST_CASE("Walk pins the source graph across visitor reassignment",
+          "[circuit][inspection][lifetime]") {
+	auto unitary = identity_unitary();
+	auto const old_payload = std::weak_ptr{unitary};
+	auto source = freeze(sequence(gate(PauliX{Qubit{0U}}),
+	                              gate(DenseUnitary{{Qubit{1U}}, unitary}),
+	                              gate(PauliZ{Qubit{2U}})),
+	                     RegisterShape{4U});
+	REQUIRE(source);
+	unitary.reset();
+	REQUIRE_FALSE(old_payload.expired());
+
+	auto replacement = freeze(gate(PauliX{Qubit{3U}}), RegisterShape{4U});
+	REQUIRE(replacement);
+	auto gate_names = std::vector<std::string>{};
+	auto reassigned = false;
+	walk(*source, [&](NodeView const& node) {
+		if (node.category != NodeCategory::gate) {
+			return;
+		}
+		gate_names.emplace_back(node.gate_name);
+		if (node.gate_name != "dense_unitary") {
+			return;
+		}
+
+		REQUIRE_FALSE(reassigned);
+		*source = *replacement;
+		reassigned = true;
+		REQUIRE_FALSE(old_payload.expired());
+		REQUIRE(node.targets.size() == 1U);
+		CHECK(node.targets.front() == Qubit{1U});
+		REQUIRE(node.payload_keys.size() == 1U);
+		CHECK(node.payload_keys.front() == PayloadKey{0U});
+		CHECK(node.scalars.empty());
+	});
+
+	CHECK(reassigned);
+	CHECK(gate_names ==
+	      std::vector<std::string>{"pauli_x", "dense_unitary", "pauli_z"});
+	CHECK(old_payload.expired());
 }
 
 TEST_CASE(

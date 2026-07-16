@@ -63,6 +63,7 @@ void walk_semantic_v1(void const* graph, InspectionCallback callback);
 
 template <CircuitCapabilities Caps, NodeVisitor Visitor>
 auto walk(Circuit<Caps> const& circuit, Visitor&& visitor) -> void {
+	auto graph = circuit.graph_;
 	auto adapter = [&visitor](NodeView const& node) {
 		static_cast<void>(std::invoke(visitor, node));
 	};
@@ -73,7 +74,7 @@ auto walk(Circuit<Caps> const& circuit, Visitor&& visitor) -> void {
 						std::invoke(*static_cast<decltype(adapter)*>(context), node);
 					},
 	};
-	detail::walk_semantic_v1(circuit.graph_.get(), callback);
+	detail::walk_semantic_v1(graph.get(), callback);
 }
 
 template <CircuitCapabilities Caps>
