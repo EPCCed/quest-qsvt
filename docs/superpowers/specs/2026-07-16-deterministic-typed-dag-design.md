@@ -883,11 +883,14 @@ frame carries a checked 64-bit accumulated shift and adjoint state. Adjoint
 sequences schedule children in reverse and gate orientation is obtained only
 through `gate_traits<G>::adjoint_orientation`; self-adjoint gates remain
 forward. Controls are resolved when their wrapper is entered, scoped to its
-child, restored on leave, and normalized deterministically before emission.
-The walker defensively rejects shift/qubit overflow, register-bound failures,
-conflicting controls, control-target overlap, instruction-count overflow, and
-malformed cursor state. It revisits shared nodes per logical occurrence and
-never recurses, including for a 100,000-wrapper graph.
+child, and restored on leave. Before emission they are sorted by ascending
+resolved qubit; compatible same-state duplicates collapse to one control.
+Conflicting states report the earlier active occurrence as `first_state` and
+the later occurrence as `second_state`. The walker defensively rejects
+shift/qubit overflow, register-bound failures, conflicting controls,
+control-target overlap, instruction-count overflow, and malformed cursor state.
+It revisits shared nodes per logical occurrence and never recurses, including
+for a 100,000-wrapper graph.
 
 The walker is backend-neutral and its source-private emission carries the
 validated semantic cursor/node, resolved targets and controls, orientation, and
@@ -897,6 +900,10 @@ table. The recording policy maps the cursor's typed payload identities to
 public numeric keys. Task 10's policy instead borrows the same cursor's actual
 immutable payload handles for `lowering_traits<G>`. The public
 `OrientedGateView<G>` remains key-only, and neither policy reconstructs `G`.
+Traversal failures also remain source-private and are mapped by each outer
+backend adapter. `execution_walk_v1` never names or returns `RecordingError`;
+recording maps failures to that type, while Task 10 maps the same failures to
+`PrepareError`. Policy-specific emission failures remain policy-native.
 
 Failure precedence is cursor validation, wrapper shift/control validation,
 gate-target resolution, normalized control/target overlap, instruction limit,
