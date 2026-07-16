@@ -374,6 +374,36 @@ template<class Caps, Expression E>
 [[nodiscard]] constexpr auto weaken(E&& expression);
 ```
 
+The expression-trait categories are closed and explicit. They live in
+`qsvt_tools::circuit::detail` and are named `gate_category`,
+`static_sequence_category`, `dynamic_sequence_category`, `adjoint_category`,
+`control_category`, `shift_category`, `shared_category`, and
+`weakened_category`. The `expression_traits` primary remains undefined; each
+supported wrapper has an explicit specialization. `StaticSequence<>` is the
+sequence identity and retains all `unitary_capabilities`.
+
+Every wrapper owns private immutable storage and exposes only this read-only
+vocabulary:
+
+- `GateExpr::value() -> G const&`;
+- `StaticSequence::expressions() -> tuple const&`;
+- `DynSeq::expressions() -> span<Round const>`;
+- `AdjointExpr::expression() -> E const&`;
+- `ControlExpr::expression() -> E const&` and
+  `controls() -> Controls const&`;
+- `ShiftExpr::expression() -> E const&` and
+  `offset() -> QubitOffset`;
+- `SharedExpr::expression() -> E const&` and `identity() -> E const*`, without
+  exposing the owning `shared_ptr`;
+- `WeakenedExpr::expression() -> E const&`.
+
+Every reference, span, and pointer accessor is const-lvalue-qualified and
+unavailable on temporaries; the value-returning `offset()` remains safe on an
+rvalue. Range materialization follows the yielded element reference category,
+so a temporary borrowed view over an lvalue source copies its elements and
+does not mutate that source. An explicitly owned rvalue `vector<Round>` may
+transfer its contiguous allocation into `DynSeq`.
+
 Variadic `sequence` produces a statically typed expression. Range-based
 `sequence` produces a homogeneous dynamic sequence whose C++ type and template
 depth are independent of its length. A frozen `Circuit` also models

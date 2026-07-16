@@ -595,10 +595,43 @@ template<class Caps, Expression E>
     -> WeakenedExpr<Caps, std::remove_cvref_t<E>>;
 ```
 
-`StaticSequence` stores a tuple, sequence capabilities are the MP11 intersection of child capability sets, `DynSeq<Round>` owns a private contiguous vector, and `SharedExpr` owns `shared_ptr<const E>` so copied wrappers preserve explicit identity.
+Bind the trait and traversal vocabulary exactly:
+
+- categories in `qsvt_tools::circuit::detail` are `gate_category`,
+  `static_sequence_category`, `dynamic_sequence_category`, `adjoint_category`,
+  `control_category`, `shift_category`, `shared_category`, and
+  `weakened_category`;
+- `GateExpr::value() -> G const&`;
+- `StaticSequence::expressions() -> tuple const&`;
+- `DynSeq::expressions() -> span<Round const>`;
+- `AdjointExpr::expression() -> E const&`;
+- `ControlExpr::expression() -> E const&` and
+  `controls() -> Controls const&`;
+- `ShiftExpr::expression() -> E const&` and
+  `offset() -> QubitOffset`;
+- `SharedExpr::expression() -> E const&` and `identity() -> E const*`, without
+  exposing its `shared_ptr`;
+- `WeakenedExpr::expression() -> E const&`.
+
+The `expression_traits` primary remains undefined and every wrapper has an
+explicit specialization. `StaticSequence<>` is the full-capability sequence
+identity. All reference, span, and pointer accessors are const-lvalue-qualified
+and unavailable on temporaries; `offset()` returns by value and may be called
+on an rvalue.
+
+`StaticSequence` stores a tuple, sequence capabilities are the MP11
+intersection of child capability sets, `DynSeq<Round>` owns a private
+contiguous vector, and `SharedExpr` owns `shared_ptr<const E>` so copied
+wrappers preserve explicit identity. Generic range materialization follows the
+yielded element reference category: a temporary borrowed view over an lvalue
+source copies without mutating the source. An explicitly owned rvalue
+`vector<Round>` may transfer its contiguous allocation.
 
 - [ ] Write type-level tests for every combinator and capability intersection.
 - [ ] Add negative `requires` assertions showing unsupported adjoint/control/shift and capability strengthening fail to instantiate.
+- [ ] Add negative assertions showing temporary reference/span/pointer
+      inspection is ill-formed, plus borrowed-view and owned-vector transfer
+      regressions.
 - [ ] Assert degree 1, 128, and 8105 ranges all produce exactly the same `DynSeq` C++ type.
 - [ ] Assert expression values expose no execution/backend methods and no mutable child access.
 - [ ] Implement the DSL and keep every combinator pure.
