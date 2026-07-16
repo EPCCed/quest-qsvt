@@ -1,5 +1,10 @@
 add_executable(unit_tests_circuit_core)
-target_sources(unit_tests_circuit_core PRIVATE circuit_values_tests.cpp)
+target_sources(
+	unit_tests_circuit_core
+	PRIVATE circuit_values_tests.cpp
+				circuit_payload_tests.cpp
+				gate_registry_tests.cpp
+)
 target_link_libraries(
 	unit_tests_circuit_core
 	PRIVATE quest_qsvt::quest_qsvt_warnings

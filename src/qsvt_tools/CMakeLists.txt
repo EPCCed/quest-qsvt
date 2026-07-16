@@ -23,9 +23,16 @@ target_sources(
 				 BASE_DIRS
 				 include
 				 FILES
+				 include/circuit/capabilities.hpp
 				 include/circuit/errors.hpp
+				 include/circuit/payloads.hpp
 				 include/circuit/values.hpp
-	PRIVATE src/circuit/values.cpp
+				 include/gates/gates.hpp
+				 include/gates/registry.hpp
+				 include/gates/traits.hpp
+	PRIVATE src/circuit/gates.cpp
+				src/circuit/payloads.cpp
+				src/circuit/values.cpp
 )
 
 add_library(qsvt_tools)

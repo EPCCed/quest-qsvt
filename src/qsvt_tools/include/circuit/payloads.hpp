@@ -1,0 +1,140 @@
+#pragma once
+
+#include <circuit/errors.hpp>
+
+#include <cstddef>
+#include <Eigen/Core>
+#include <expected>
+#include <memory>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace qsvt_tools::circuit {
+
+class UnitaryPayload;
+class IsometryPayload;
+class DiagonalPayload;
+class PauliPayload;
+class DenseProjectorPayload;
+
+using UnitaryHandle = std::shared_ptr<UnitaryPayload const>;
+using IsometryHandle = std::shared_ptr<IsometryPayload const>;
+using DiagonalHandle = std::shared_ptr<DiagonalPayload const>;
+using PauliHandle = std::shared_ptr<PauliPayload const>;
+using DenseProjectorHandle = std::shared_ptr<DenseProjectorPayload const>;
+
+struct ValidationTolerance {
+	double relative = 1e-10;
+};
+
+[[nodiscard]] auto make_unitary(Eigen::MatrixXcd value,
+                                ValidationTolerance tolerance = {})
+		-> std::expected<UnitaryHandle, BuildError>;
+[[nodiscard]] auto make_isometry(Eigen::MatrixXcd value,
+                                 ValidationTolerance tolerance = {})
+		-> std::expected<IsometryHandle, BuildError>;
+[[nodiscard]] auto make_diagonal(Eigen::VectorXcd value,
+                                 ValidationTolerance tolerance = {})
+		-> std::expected<DiagonalHandle, BuildError>;
+[[nodiscard]] auto make_pauli_word(std::string value)
+		-> std::expected<PauliHandle, BuildError>;
+[[nodiscard]] auto make_dense_projector(Eigen::MatrixXcd value,
+                                        ValidationTolerance tolerance = {})
+		-> std::expected<DenseProjectorHandle, BuildError>;
+
+class UnitaryPayload final {
+ public:
+	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
+	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
+
+ private:
+	UnitaryPayload(Eigen::MatrixXcd value, std::size_t bytes);
+	Eigen::MatrixXcd value_;
+	std::size_t bytes_;
+
+	friend auto make_unitary(Eigen::MatrixXcd, ValidationTolerance)
+			-> std::expected<UnitaryHandle, BuildError>;
+};
+
+class IsometryPayload final {
+ public:
+	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
+	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
+
+ private:
+	IsometryPayload(Eigen::MatrixXcd value, std::size_t bytes);
+	Eigen::MatrixXcd value_;
+	std::size_t bytes_;
+
+	friend auto make_isometry(Eigen::MatrixXcd, ValidationTolerance)
+			-> std::expected<IsometryHandle, BuildError>;
+};
+
+class DiagonalPayload final {
+ public:
+	[[nodiscard]] auto value() const noexcept -> Eigen::VectorXcd const&;
+	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
+
+ private:
+	DiagonalPayload(Eigen::VectorXcd value, std::size_t bytes);
+	Eigen::VectorXcd value_;
+	std::size_t bytes_;
+
+	friend auto make_diagonal(Eigen::VectorXcd, ValidationTolerance)
+			-> std::expected<DiagonalHandle, BuildError>;
+};
+
+class PauliPayload final {
+ public:
+	[[nodiscard]] auto value() const noexcept -> std::string const&;
+	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
+
+ private:
+	PauliPayload(std::string value, std::size_t bytes);
+	std::string value_;
+	std::size_t bytes_;
+
+	friend auto make_pauli_word(std::string)
+			-> std::expected<PauliHandle, BuildError>;
+};
+
+class DenseProjectorPayload final {
+ public:
+	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
+	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
+
+ private:
+	DenseProjectorPayload(Eigen::MatrixXcd value, std::size_t bytes);
+	Eigen::MatrixXcd value_;
+	std::size_t bytes_;
+
+	friend auto make_dense_projector(Eigen::MatrixXcd, ValidationTolerance)
+			-> std::expected<DenseProjectorHandle, BuildError>;
+};
+
+struct CoordinateProjector {
+	std::size_t dimension;
+	std::vector<std::size_t> basis_indices;
+};
+
+struct IsometryProjector {
+	IsometryHandle isometry;
+};
+
+struct DenseProjector {
+	DenseProjectorHandle projector;
+};
+
+using Projector =
+		std::variant<CoordinateProjector, IsometryProjector, DenseProjector>;
+using ProjectorHandle = std::shared_ptr<Projector const>;
+
+[[nodiscard]] auto make_projector(CoordinateProjector projector)
+		-> std::expected<ProjectorHandle, BuildError>;
+[[nodiscard]] auto make_projector(IsometryProjector projector)
+		-> std::expected<ProjectorHandle, BuildError>;
+[[nodiscard]] auto make_projector(DenseProjector projector)
+		-> std::expected<ProjectorHandle, BuildError>;
+
+}  // namespace qsvt_tools::circuit
