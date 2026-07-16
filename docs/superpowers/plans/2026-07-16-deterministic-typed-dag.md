@@ -840,17 +840,23 @@ feat(circuit): freeze expressions into segmented DAG storage
 ### Task 7: Canonicalize wrappers and make deep graph lifetime iterative
 
 **Files:**
+- Modify: `src/qsvt_tools/include/circuit/circuit.hpp`
 - Modify: `src/qsvt_tools/include/circuit/detail/freeze_impl.hpp`
+- Modify: `src/qsvt_tools/src/circuit/arena.hpp`
 - Modify: `src/qsvt_tools/src/circuit/freeze.cpp`
+- Modify: `src/qsvt_tools/src/circuit/freeze_inspector.hpp`
 - Modify: `src/qsvt_tools/src/circuit/frozen_graph.hpp`
 - Modify: `test/qsvt_tools/circuit_freeze_tests.cpp`
 
-- [ ] Add one focused failing test for each canonical rule: empty and singleton sequences, nested local sequences, double adjoints, zero/nested shifts, empty/nested compatible controls, conflicting controls, resolved control/target overlap, out-of-register qubits, and adjoint sequence reversal.
-- [ ] Preserve imported shared circuits as imports while flattening only local sequences.
-- [ ] Resolve nested shifts with checked signed arithmetic before validating targets and controls.
-- [ ] Preserve zero- and one-state controls and canonicalize their order without changing state associations.
-- [ ] Add a 100,000-wrapper circuit test that freezes, counts, walks, prepares later, and destroys without recursion.
-- [ ] Prevent recursive import-chain teardown with a private intrusive `SegmentHandle`. Each `ArenaSegment` has an atomic reference count and a `release_next` link used only after the count reaches zero; its import table owns `SegmentHandle` values. Copies increment with relaxed ordering, final release uses acquire-release ordering, and the zero-count owner pushes the segment onto an intrusive pending list, detaches/decrements its imported handles, and deletes segments iteratively without allocation or recursion. `Circuit` still owns `shared_ptr<const FrozenGraph>`; only private segment-to-segment ownership uses this handle. Do not rebuild a transitive flat ownership closure for each wrapper, which would make repeated wrapper freezing quadratic.
+- [ ] Add one focused failing test for each canonical rule: empty and singleton sequences, unshared nested local sequences, double adjoints, zero/nested shifts, empty/nested compatible controls, conflicting controls, resolved control/target overlap, and out-of-register qubits. Assert retained `AdjointNode(SequenceNode)` structure here; Task 9 proves reversed semantic order and orientation.
+- [ ] Rewrite persistently rather than mutating planned nodes. Canonicalize inside an explicit share, then mark its memoized root as a barrier. Never inspect or inline an imported root. Preserve two uses of `share(sequence(A, B))` as two edges to one shared local sequence root while flattening an equivalent unshared nested sequence.
+- [ ] Iteratively compact reachable local nodes in original topological order and remap local IDs before exact storage planning. Eliminated wrappers and orphaned superseded nodes must consume neither arena storage nor artificial node/pool limits.
+- [ ] Store planned and frozen shift offsets as `int64_t`. Keep public `QubitOffset` at `int32_t`; combine nested offsets with checked 64-bit arithmetic and validate only final resolved targets and controls. Cover a legal net shift outside `int32_t` and cancellation whose intermediate offsets would be out of range.
+- [ ] Preserve zero- and one-state controls and sort by resolved qubit without changing state associations. `Controls::make` continues to reject duplicate qubits within one explicit value; freeze merges only a direct unshared local `ControlNode` into a fresh node, deduplicates the same qubit/state across compatible nested whole-root guards, rejects opposite states, and reports conflict/overlap context as `[resolved_control_qubit]`.
+- [ ] Make `Circuit` rvalue construction and assignment noexcept copy-like operations so the source remains observable and re-freezable; add total-value and type-trait tests.
+- [ ] Add a Task 7 deep test that repeatedly freezes one imported wrapper around the previous circuit, retains only the newest handle, reaches 100,000 segments, and destroys without recursion. Verify source-private live-segment accounting returns to baseline and add a shared fan-in/diamond lifetime case. Tasks 8, 9, and 10 add iterative count/walk, recording, and preparation coverage.
+- [ ] Replace segment-to-segment shared ownership with a one-pointer intrusive `SegmentHandle`. Each `ArenaSegment` starts with atomic reference count one plus a `release_next` link used only after zero. Copies retain with relaxed ordering; final decrement uses acquire-release; copy assignment retains the new pointer before releasing the old. Own a new segment through this handle before reserve/emission. The zero-count owner uses an allocation-free pending list, detaches and nulls every imported handle before deleting the segment, decrements imports, and pushes newly-zero imports. Only this path may delete a segment. `Circuit` continues to own `shared_ptr<const FrozenGraph>`; do not build a transitive ownership closure per wrapper.
+- [ ] Extend only the source-private inspector with canonical control/state values, 64-bit offsets, and live-segment accounting; expose no ownership handle or mutable arena state.
 
 ```bash
 cmake --build out/build/clion-clang-debug \

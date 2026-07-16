@@ -455,12 +455,15 @@ instrumentation remain source-private.
 Normalization is deliberately small and semantics-preserving:
 
 - remove empty sequences and unwrap singleton sequences;
-- flatten nested sequences while retaining shared imported circuits;
+- flatten unshared local nested sequences while retaining imported circuits and
+  explicit-share roots as opaque barriers;
 - cancel double adjoints;
 - remove zero shifts and combine nested shifts with checked arithmetic;
-- remove empty controls and combine compatible nested controls;
-- reject conflicting control states, duplicate controls, and control/target
-  overlap.
+- remove empty controls and combine direct unshared local nested controls into a
+  fresh node;
+- reject duplicate qubits within one explicit `Controls` value, deduplicate the
+  same qubit/state across compatible nested whole-root guards, and reject
+  opposite nested states or control/target overlap.
 
 There is no general optimizer, matrix content hashing, gate cancellation, or
 commutation rewrite in this milestone.
@@ -472,6 +475,17 @@ circuits. It intentionally retains singleton/nested sequences, double
 adjoints, zero/nested shifts, and empty/nested controls as structural nodes.
 Task 7 adds the remaining canonical rewrites listed above. Tests in Task 6 must
 not assume Task 7 node counts.
+
+Task 7 rewrites the plan persistently: a rewrite creates a new planned value
+and never mutates a node that another logical occurrence may share. Content is
+canonicalized before `SharedExpr` publishes its memo entry, after which that
+root is a rewrite barrier. Imported roots are also opaque. An iterative
+reachability compaction removes superseded local nodes in original topological
+order and remaps local IDs before storage is counted, so eliminated wrappers
+consume neither persistent storage nor artificial checked-count limits.
+`AdjointNode(SequenceNode)` remains structural; later iterative lowering owns
+the reversed semantic child order and orientation without duplicating shared
+subgraphs.
 
 `FreezeError` is structured. It records an error code, logical expression path,
 gate name when applicable, and relevant numeric context. An `invalid_gate`
@@ -490,7 +504,8 @@ Overflow and resolved-qubit contexts are fixed:
 - pool offset: `[pool_ordinal, planned_elements]`;
 - byte count: `[pool_ordinal, count, sizeof_element]`;
 - signed qubit underflow or overflow: `[original_qubit, offset]`;
-- register bounds: `[resolved_qubit, register_qubits]`.
+- register bounds: `[resolved_qubit, register_qubits]`;
+- conflicting control or control/target overlap: `[resolved_control_qubit]`.
 
 Pool ordinals are edges `0`, qubits `1`, controls `2`, scalars `3`, payload
 indices `4`, and the typed payload table `5`. A negative offset is valid when
@@ -528,6 +543,9 @@ a handle copy. Re-freezing with a different compatible shape creates only a
 new `FrozenGraph` view over the same root segment and node after its cached
 semantic summary fits the requested register. The original shape is not a
 hard local-arity bound for a circuit imported beneath a checked shift.
+Circuit rvalue construction and assignment retain the source graph handle
+rather than nulling it: they are noexcept copy-like value operations. A source
+object therefore remains observable and re-freezable after an rvalue operation.
 
 Each materializing freeze emits one contiguous `ArenaSegment`; handle-copy and
 compatible shape-alias fast paths emit none. A segment owns a deduplicated
@@ -544,7 +562,10 @@ intrusive teardown. Arena records use `Slice32{offset, count}`. A gate record
 contains a `uint16_t` registry ordinal plus target, scalar, and payload-index
 slices; a sequence contains an edge slice; adjoint contains one `NodeRef`;
 control contains a `NodeRef` and control slice; shift contains a `NodeRef` and
-signed offset. The payload-index bank addresses a deduplicated variant table of
+checked `int64_t` signed offset. Public `QubitOffset` values remain `int32_t`,
+but a legal nested net shift can exceed that width while its resolved qubits
+remain within the `uint32_t` register domain. The payload-index bank addresses
+a deduplicated variant table of
 `UnitaryHandle`, `IsometryHandle`, `DiagonalHandle`, `PauliHandle`,
 `DenseProjectorHandle`, and `ProjectorHandle`. Nodes never contain a
 `gates::Gate`, vector, owning child pointer, or Eigen value. Import slot
@@ -602,6 +623,22 @@ Copying a circuit copies only the graph handle. Freezing adjoint, control, or
 shift around an existing circuit adds at most one small wrapper node/segment
 and no dense payload. Reusing a frozen oracle through a runtime QSVT sequence
 imports its segment once even when it has O(d) logical occurrences.
+
+Task 7's intrusive `SegmentHandle` contains one raw segment pointer. A new
+segment starts with reference count one and is owned by a handle before any
+reserve or emission can fail. Copies retain with relaxed ordering; final
+release uses acquire-release ordering; copy assignment retains the new segment
+before releasing the old. The final owner pushes the segment onto an intrusive
+pending list, detaches and nulls every imported handle before deletion,
+decrements those imports, and iteratively pushes imports whose count reaches
+zero. Only this allocation-free path deletes an `ArenaSegment`; vector
+destruction must never recursively release an import chain.
+
+The deep acceptance is staged. Task 7 freezes and destroys a 100,000-segment
+imported-wrapper chain and verifies source-private live-segment accounting
+returns to its baseline, including shared fan-in. Tasks 8, 9, and 10 add the
+iterative inspect/count, recording, and preparation checks respectively. The
+milestone acceptance then exercises all stages together.
 
 The public inspection surface is semantic rather than representational:
 
