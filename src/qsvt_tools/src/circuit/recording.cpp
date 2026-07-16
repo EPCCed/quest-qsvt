@@ -4,6 +4,7 @@
 #include <circuit/recording.hpp>
 
 #include <fmt/format.h>
+#include <boost/mp11/algorithm.hpp>
 
 #include <cstddef>
 #include <cstdint>
