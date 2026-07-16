@@ -41,12 +41,6 @@ template <class T>
 concept UnitaryGate =
 		boost::mp11::mp_contains<gate_registry, std::remove_cvref_t<T>>::value;
 
-template <UnitaryGate G>
-struct OrientedGateView {
-	G const& gate;
-	Orientation orientation;
-};
-
 namespace detail {
 
 template <class... G>

@@ -8,6 +8,7 @@ target_sources(
 				circuit_expression_tests.cpp
 				circuit_freeze_tests.cpp
 				circuit_inspection_tests.cpp
+				recording_backend_tests.cpp
 				circuit_stats_tests.cpp
 				gate_registry_tests.cpp
 )

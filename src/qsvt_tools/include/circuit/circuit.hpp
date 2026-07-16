@@ -49,6 +49,8 @@ concept CircuitCapabilities = detail::valid_circuit_capabilities<Caps>::value;
 template <CircuitCapabilities Caps = unitary_capabilities>
 class Circuit;
 
+class Recording;
+struct RecordingError;
 struct NodeView;
 struct CircuitStorageStats;
 
@@ -70,6 +72,10 @@ template <CircuitCapabilities Caps>
 
 template <CircuitCapabilities Caps>
 [[nodiscard]] auto storage_stats(Circuit<Caps> const&) -> CircuitStorageStats;
+
+template <CircuitCapabilities Caps>
+[[nodiscard]] auto record(Circuit<Caps> const&)
+		-> std::expected<Recording, RecordingError>;
 
 template <Expression E>
 [[nodiscard]] auto freeze(E&& expression, RegisterShape shape)
@@ -112,6 +118,9 @@ class Circuit final {
 	friend auto format_as(Circuit<OtherCaps> const&) -> std::string;
 	template <CircuitCapabilities OtherCaps>
 	friend auto storage_stats(Circuit<OtherCaps> const&) -> CircuitStorageStats;
+	template <CircuitCapabilities OtherCaps>
+	friend auto record(Circuit<OtherCaps> const&)
+			-> std::expected<Recording, RecordingError>;
 	template <Expression E>
 	friend auto freeze(E&&, RegisterShape)
 			-> std::expected<Circuit<capabilities_t<E>>, FreezeError>;

@@ -13,6 +13,12 @@
 #include <utility>
 #include <vector>
 
+namespace qsvt_tools::circuit {
+
+struct RecordingError;
+
+}  // namespace qsvt_tools::circuit
+
 namespace qsvt_tools::circuit::detail::testing {
 
 struct StatsCheckedLimits {
@@ -59,6 +65,61 @@ class ScopedStatsCheckedLimits final {
  private:
 	StatsCheckedLimits previous_;
 };
+
+struct RecordingCheckedLimits {
+	std::size_t instruction_limit{std::numeric_limits<std::size_t>::max()};
+};
+
+void set_recording_checked_limits(RecordingCheckedLimits limits) noexcept;
+void reset_recording_checked_limits() noexcept;
+[[nodiscard]] auto recording_checked_limits() noexcept
+		-> RecordingCheckedLimits const&;
+
+class ScopedRecordingCheckedLimits final {
+ public:
+	explicit ScopedRecordingCheckedLimits(RecordingCheckedLimits limits) noexcept
+			: previous_(recording_checked_limits()) {
+		set_recording_checked_limits(std::move(limits));
+	}
+	~ScopedRecordingCheckedLimits() {
+		set_recording_checked_limits(std::move(previous_));
+	}
+	ScopedRecordingCheckedLimits(ScopedRecordingCheckedLimits const&) = delete;
+	auto operator=(ScopedRecordingCheckedLimits const&)
+			-> ScopedRecordingCheckedLimits& = delete;
+	ScopedRecordingCheckedLimits(ScopedRecordingCheckedLimits&&) = delete;
+	auto operator=(ScopedRecordingCheckedLimits&&)
+			-> ScopedRecordingCheckedLimits& = delete;
+
+ private:
+	RecordingCheckedLimits previous_;
+};
+
+enum class RecordingMalformedGraph : std::uint8_t {
+	null_segment,
+	invalid_root,
+	invalid_node,
+	invalid_import_slot,
+	null_import,
+	invalid_node_kind,
+	invalid_targets_slice,
+	invalid_scalars_slice,
+	invalid_payload_indices_slice,
+	invalid_edges_slice,
+	invalid_controls_slice,
+	invalid_gate_ordinal,
+	invalid_payload_index,
+	local_cycle,
+	shift_overflow,
+	target_out_of_range,
+	control_out_of_range,
+	control_conflict,
+	control_target_overlap,
+};
+
+[[nodiscard]] auto make_recording_malformed_circuit(
+		RecordingMalformedGraph malformed) -> UnitaryCircuit;
+[[nodiscard]] auto probe_invalid_child_recording_error() -> RecordingError;
 
 struct RetainedStorageSnapshot {
 	std::size_t unique_segment_count{};

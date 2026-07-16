@@ -23,6 +23,7 @@ target_sources(
 				 BASE_DIRS
 				 include
 				 FILES
+				 include/circuit/backend.hpp
 				 include/circuit/capabilities.hpp
 				 include/circuit/circuit.hpp
 				 include/circuit/detail/expression_traits.hpp
@@ -32,13 +33,16 @@ target_sources(
 				 include/circuit/freeze.hpp
 				 include/circuit/inspection.hpp
 				 include/circuit/payloads.hpp
+				 include/circuit/recording.hpp
 				 include/circuit/stats.hpp
 				 include/circuit/values.hpp
 				 include/gates/gates.hpp
 				 include/gates/registry.hpp
 				 include/gates/traits.hpp
 	PRIVATE src/circuit/freeze.cpp
+				src/circuit/execution_walk_v1.hpp
 				src/circuit/inspection.cpp
+				src/circuit/recording.cpp
 				src/circuit/semantic_view_v1.hpp
 				src/circuit/stats.cpp
 				src/circuit/stats_test_fixture.hpp
