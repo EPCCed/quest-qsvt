@@ -872,6 +872,7 @@ is `(recording)`. Otherwise it is:
 (recording (instruction index=N gate=NAME orientation=forward|adjoint targets=[Q,...] controls=[Q=0|1,...] scalars=[S,...] payloads=[payload#K,...]) ...)
 ```
 
+`Q` denotes a decimal qubit value and is rendered without a literal prefix.
 Operand lists are comma-separated without spaces, scalar values use `{:.17g}`,
 and adjacent instructions are separated by one space. The format contains no
 cursor keys, addresses, segment slots, capacities, or ownership details.
