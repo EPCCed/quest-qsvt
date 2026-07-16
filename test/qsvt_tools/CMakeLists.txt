@@ -3,6 +3,7 @@ target_sources(
 	unit_tests_circuit_core
 	PRIVATE circuit_values_tests.cpp
 				circuit_payload_tests.cpp
+				circuit_expression_tests.cpp
 				gate_registry_tests.cpp
 )
 target_link_libraries(

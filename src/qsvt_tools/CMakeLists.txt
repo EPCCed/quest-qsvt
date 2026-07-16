@@ -24,7 +24,9 @@ target_sources(
 				 include
 				 FILES
 				 include/circuit/capabilities.hpp
+				 include/circuit/detail/expression_traits.hpp
 				 include/circuit/errors.hpp
+				 include/circuit/expression.hpp
 				 include/circuit/payloads.hpp
 				 include/circuit/values.hpp
 				 include/gates/gates.hpp
