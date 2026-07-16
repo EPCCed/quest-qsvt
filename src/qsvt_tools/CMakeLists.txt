@@ -51,6 +51,26 @@ target_sources(
 				src/circuit/values.cpp
 )
 
+add_library(qsvt_quest_executor)
+target_compile_features(qsvt_quest_executor PUBLIC cxx_std_23)
+target_include_directories(
+	qsvt_quest_executor
+	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src
+)
+target_link_libraries(
+	qsvt_quest_executor
+	PUBLIC qsvt_circuit_core
+	PRIVATE quest_qsvt_options
+				quest_qsvt_warnings
+				QuEST::QuEST
+)
+target_sources(
+	qsvt_quest_executor
+	PRIVATE src/backend/quest/detail/instruction.hpp
+				src/backend/quest/detail/lowering.hpp
+				src/backend/quest/lowering.cpp
+)
+
 add_library(qsvt_tools)
 
 add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)

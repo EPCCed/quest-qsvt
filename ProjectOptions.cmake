@@ -264,15 +264,12 @@ macro(quest_qsvt_find_dependencies)
     find_package(boost_hana CONFIG REQUIRED)
     find_package(boost_multiprecision CONFIG REQUIRED)
 
-    # Quest
-    find_package(QuEST CONFIG QUIET)
-    if ((NOT QuEST_FOUND) AND quest_qsvt_FETCH_DEPS)
-        CPMAddPackage(
-                URI "gh:QuEST-Kit/QuEST@4.2.0"
-        )
-    else ()
-        find_package(QuEST CONFIG REQUIRED)
-    endif ()
+    # QuEST's development 4.3 API still reports 4.2.0 package metadata.
+    # Exact compile-and-link compatibility, rather than the version string, is
+    # therefore the authority for the executor boundary.
+    find_package(QuEST CONFIG REQUIRED)
+    include(cmake/CheckQuEST43Api.cmake)
+    quest_qsvt_check_quest43_api(QuEST::QuEST)
 
     # glaze
     find_package(glaze REQUIRED)

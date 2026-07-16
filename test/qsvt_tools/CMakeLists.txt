@@ -1,5 +1,259 @@
 find_package(Threads REQUIRED)
 
+get_target_property(
+	quest43_fixture_includes
+	QuEST::QuEST
+	INTERFACE_INCLUDE_DIRECTORIES
+)
+# The negative configure fixtures deliberately shadow only the selected
+# package's quest.h; production consumers still use QuEST::QuEST normally.
+set(quest43_fixture_include "")
+foreach(candidate IN LISTS quest43_fixture_includes)
+	if(candidate MATCHES "^\\$<BUILD_INTERFACE:(.*)>$")
+		set(candidate "${CMAKE_MATCH_1}")
+	elseif(candidate MATCHES "^\\$<")
+		continue()
+	endif()
+	if(IS_ABSOLUTE "${candidate}" AND EXISTS "${candidate}/quest.h")
+		set(quest43_fixture_include "${candidate}")
+		break()
+	endif()
+endforeach()
+if(NOT quest43_fixture_include)
+	message(FATAL_ERROR
+		"QuEST::QuEST does not expose a direct include directory containing quest.h")
+endif()
+set(quest43_fixture_root
+	"${CMAKE_CURRENT_BINARY_DIR}/quest43-api-compatibility-fixture"
+)
+set(quest43_fixture_source "${quest43_fixture_root}/source")
+file(MAKE_DIRECTORY
+	"${quest43_fixture_source}"
+	"${quest43_fixture_source}/wrong-signature"
+	"${quest43_fixture_source}/missing-symbol"
+	"${quest43_fixture_source}/missing-pauli-symbol"
+)
+file(WRITE "${quest43_fixture_source}/wrong-signature/quest.h"
+"#define syncDiagMatr quest_qsvt_hidden_syncDiagMatr\n"
+"#include \"${quest43_fixture_include}/quest.h\"\n"
+"#undef syncDiagMatr\n"
+"int syncDiagMatr(DiagMatr);\n"
+)
+file(WRITE "${quest43_fixture_source}/missing-symbol/quest.h"
+"#define syncDiagMatr quest_qsvt_hidden_syncDiagMatr\n"
+"#include \"${quest43_fixture_include}/quest.h\"\n"
+"#undef syncDiagMatr\n"
+"void syncDiagMatr(DiagMatr);\n"
+)
+file(WRITE "${quest43_fixture_source}/missing-pauli-symbol/quest.h"
+"#define getPauliStr quest_qsvt_missing_getPauliStr\n"
+"#include \"${quest43_fixture_include}/quest.h\"\n"
+)
+file(WRITE "${quest43_fixture_source}/CMakeLists.txt" [=[
+cmake_minimum_required(VERSION 3.28)
+project(quest43_api_compatibility_fixture LANGUAGES CXX)
+
+find_package(QuEST CONFIG REQUIRED)
+include("@QUEST43_CHECK_MODULE@")
+
+if(PROBE_MODE STREQUAL "success")
+	set(probe_target QuEST::QuEST)
+elseif(PROBE_MODE STREQUAL "wrong-signature"
+		OR PROBE_MODE STREQUAL "missing-symbol"
+		OR PROBE_MODE STREQUAL "missing-pauli-symbol")
+	add_library(quest43_fixture_target INTERFACE IMPORTED)
+	set_target_properties(quest43_fixture_target PROPERTIES
+		INTERFACE_INCLUDE_DIRECTORIES
+			"${CMAKE_CURRENT_SOURCE_DIR}/${PROBE_MODE}"
+		INTERFACE_LINK_LIBRARIES QuEST::QuEST
+	)
+	set(probe_target quest43_fixture_target)
+else()
+	message(FATAL_ERROR "unknown PROBE_MODE: ${PROBE_MODE}")
+endif()
+
+quest_qsvt_check_quest43_api(${probe_target})
+]=])
+file(READ "${quest43_fixture_source}/CMakeLists.txt" quest43_fixture_project)
+string(REPLACE
+	"@QUEST43_CHECK_MODULE@"
+	"${CMAKE_SOURCE_DIR}/cmake/CheckQuEST43Api.cmake"
+	quest43_fixture_project
+	"${quest43_fixture_project}"
+)
+file(WRITE
+	"${quest43_fixture_source}/CMakeLists.txt"
+	"${quest43_fixture_project}"
+)
+file(WRITE "${quest43_fixture_root}/run.cmake" [=[
+if(FORWARDING_PROBE)
+	set(OSX_ARCHITECTURES "arm64;x86_64")
+endif()
+file(REMOVE_RECURSE "${BINARY_DIR}")
+set(configure_command
+	"${CMAKE_COMMAND}"
+	-S "${SOURCE_DIR}"
+	-B "${BINARY_DIR}"
+	-G "${GENERATOR}"
+)
+if(GENERATOR_PLATFORM)
+	list(APPEND configure_command -A "${GENERATOR_PLATFORM}")
+endif()
+if(GENERATOR_TOOLSET)
+	list(APPEND configure_command -T "${GENERATOR_TOOLSET}")
+endif()
+set(forwarded_cache_variables
+	CXX_COMPILER CMAKE_CXX_COMPILER
+	CXX_COMPILER_TARGET CMAKE_CXX_COMPILER_TARGET
+	CXX_COMPILER_EXTERNAL_TOOLCHAIN CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN
+	TOOLCHAIN_FILE CMAKE_TOOLCHAIN_FILE
+	SYSROOT CMAKE_SYSROOT
+	SYSTEM_NAME CMAKE_SYSTEM_NAME
+	SYSTEM_PROCESSOR CMAKE_SYSTEM_PROCESSOR
+	MAKE_PROGRAM CMAKE_MAKE_PROGRAM
+	TRY_COMPILE_CONFIGURATION CMAKE_TRY_COMPILE_CONFIGURATION
+	OSX_ARCHITECTURES CMAKE_OSX_ARCHITECTURES
+	OSX_SYSROOT CMAKE_OSX_SYSROOT
+	OSX_DEPLOYMENT_TARGET CMAKE_OSX_DEPLOYMENT_TARGET
+)
+while(forwarded_cache_variables)
+	list(POP_FRONT forwarded_cache_variables variable cache_variable)
+	if(DEFINED ${variable} AND NOT "${${variable}}" STREQUAL "")
+		string(REPLACE ";" "\\;" forwarded_value "${${variable}}")
+		list(APPEND configure_command "-D${cache_variable}=${forwarded_value}")
+	endif()
+endwhile()
+if(FORWARDING_PROBE)
+	set(forwarded_list_found FALSE)
+	foreach(argument IN LISTS configure_command)
+		if(argument STREQUAL "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64")
+			set(forwarded_list_found TRUE)
+		endif()
+	endforeach()
+	if(NOT forwarded_list_found)
+		message(FATAL_ERROR
+			"list-valued cache forwarding split the universal architecture argument: "
+			"${configure_command}")
+	endif()
+	return()
+endif()
+if(OPTIMIZED)
+	list(APPEND configure_command
+		"-DCMAKE_BUILD_TYPE=Release"
+		"-DCMAKE_TRY_COMPILE_CONFIGURATION=Release")
+elseif(BUILD_TYPE)
+	list(APPEND configure_command "-DCMAKE_BUILD_TYPE=${BUILD_TYPE}")
+endif()
+list(APPEND configure_command
+	"-DQuEST_DIR=${QUEST_DIR}"
+	"-DPROBE_MODE=${PROBE_MODE}"
+)
+execute_process(
+	COMMAND ${configure_command}
+	RESULT_VARIABLE result
+	OUTPUT_VARIABLE standard_output
+	ERROR_VARIABLE standard_error
+)
+set(output "${standard_output}\n${standard_error}")
+if(EXPECT_SUCCESS)
+	if(NOT result EQUAL 0)
+		message(FATAL_ERROR
+			"expected compatibility fixture to configure successfully:\n${output}")
+	endif()
+else()
+	if(result EQUAL 0)
+		message(FATAL_ERROR
+			"expected compatibility fixture to reject ${PROBE_MODE}")
+	endif()
+	if(NOT output MATCHES "${EXPECTED_DIAGNOSTIC}")
+		message(FATAL_ERROR
+			"compatibility fixture failed without the expected diagnostic "
+			"'${EXPECTED_DIAGNOSTIC}':\n${output}")
+	endif()
+	if(NOT output MATCHES "${EXPECTED_DETAIL}")
+		message(FATAL_ERROR
+			"compatibility fixture failed without compiler/linker evidence "
+			"'${EXPECTED_DETAIL}':\n${output}")
+	endif()
+endif()
+]=])
+
+function(add_quest43_compatibility_test
+	name mode expect_success diagnostic detail optimized)
+	add_test(
+		NAME "cmake.quest43_api.${name}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "SOURCE_DIR=${quest43_fixture_source}"
+			-D "BINARY_DIR=${quest43_fixture_root}/build-${mode}"
+			-D "GENERATOR=${CMAKE_GENERATOR}"
+			-D "GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+			-D "GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+			-D "CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+			-D "CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}"
+			-D "CXX_COMPILER_EXTERNAL_TOOLCHAIN=${CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN}"
+			-D "TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+			-D "SYSROOT=${CMAKE_SYSROOT}"
+			-D "SYSTEM_NAME=${CMAKE_SYSTEM_NAME}"
+			-D "SYSTEM_PROCESSOR=${CMAKE_SYSTEM_PROCESSOR}"
+			-D "MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+			-D "TRY_COMPILE_CONFIGURATION=${CMAKE_TRY_COMPILE_CONFIGURATION}"
+			-D "OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
+			-D "OSX_SYSROOT=${CMAKE_OSX_SYSROOT}"
+			-D "OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}"
+			-D "BUILD_TYPE=${CMAKE_BUILD_TYPE}"
+			-D "QUEST_DIR=${QuEST_DIR}"
+			-D "PROBE_MODE=${mode}"
+			-D "EXPECT_SUCCESS=${expect_success}"
+			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
+			-D "EXPECTED_DETAIL=${detail}"
+			-D "OPTIMIZED=${optimized}"
+			-P "${quest43_fixture_root}/run.cmake"
+	)
+endfunction()
+
+add_test(
+	NAME cmake.quest43_api.list_forwarding
+	COMMAND "${CMAKE_COMMAND}"
+		-D "FORWARDING_PROBE=TRUE"
+		-D "SOURCE_DIR=${quest43_fixture_source}"
+		-D "BINARY_DIR=${quest43_fixture_root}/build-list-forwarding"
+		-D "GENERATOR=${CMAKE_GENERATOR}"
+		-P "${quest43_fixture_root}/run.cmake"
+)
+
+add_quest43_compatibility_test(
+	success
+	success
+	TRUE
+	"QuEST 4.3 API compatibility probe compiled and linked"
+	"unused"
+	FALSE
+)
+add_quest43_compatibility_test(
+	wrong_signature
+	wrong-signature
+	FALSE
+	"QuEST 4.3 API matrix lifecycle probe failed to compile and link"
+	"static_cast|not allowed|cannot convert|invalid conversion"
+	FALSE
+)
+add_quest43_compatibility_test(
+	missing_symbol
+	missing-symbol
+	FALSE
+	"QuEST 4.3 API matrix lifecycle probe failed to compile and link"
+	"Undefined symbols|undefined reference|undefined symbol:|unresolved external"
+	FALSE
+)
+add_quest43_compatibility_test(
+	missing_pauli_symbol_optimized
+	missing-pauli-symbol
+	FALSE
+	"QuEST 4.3 API Pauli constructor probe failed to compile and link"
+	"Undefined symbols|undefined reference|undefined symbol:|unresolved external"
+	TRUE
+)
+
 add_executable(unit_tests_circuit_core)
 target_sources(
 	unit_tests_circuit_core
@@ -44,6 +298,36 @@ catch_discover_tests(
 	.
 	OUTPUT_PREFIX
 	"unittests.circuit_core."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_quest_executor)
+target_sources(
+	unit_tests_quest_executor
+	PRIVATE quest_executor_lowering_tests.cpp
+)
+target_include_directories(
+	unit_tests_quest_executor
+	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src/qsvt_tools/src
+)
+target_link_libraries(
+	unit_tests_quest_executor
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Catch2::Catch2WithMain
+				qsvt_quest_executor
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_PREFIX
+	"unittests.quest_executor.lowering."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.lowering."
 	OUTPUT_SUFFIX
 	.xml
 )
