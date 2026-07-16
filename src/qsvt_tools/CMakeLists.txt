@@ -24,15 +24,19 @@ target_sources(
 				 include
 				 FILES
 				 include/circuit/capabilities.hpp
+				 include/circuit/circuit.hpp
 				 include/circuit/detail/expression_traits.hpp
+				 include/circuit/detail/freeze_impl.hpp
 				 include/circuit/errors.hpp
 				 include/circuit/expression.hpp
+				 include/circuit/freeze.hpp
 				 include/circuit/payloads.hpp
 				 include/circuit/values.hpp
 				 include/gates/gates.hpp
 				 include/gates/registry.hpp
 				 include/gates/traits.hpp
-	PRIVATE src/circuit/gates.cpp
+	PRIVATE src/circuit/freeze.cpp
+				src/circuit/gates.cpp
 				src/circuit/payloads.cpp
 				src/circuit/values.cpp
 )

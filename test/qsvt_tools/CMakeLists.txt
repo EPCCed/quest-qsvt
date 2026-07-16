@@ -4,6 +4,7 @@ target_sources(
 	PRIVATE circuit_values_tests.cpp
 				circuit_payload_tests.cpp
 				circuit_expression_tests.cpp
+				circuit_freeze_tests.cpp
 				gate_registry_tests.cpp
 )
 target_link_libraries(
@@ -12,6 +13,10 @@ target_link_libraries(
 					quest_qsvt::quest_qsvt_options
 					Catch2::Catch2WithMain
 					quest_qsvt::circuit_core
+)
+target_include_directories(
+	unit_tests_circuit_core
+	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src/qsvt_tools/src/circuit
 )
 
 add_public_header_checks(

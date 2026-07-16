@@ -120,6 +120,13 @@ auto format_as(BuildError const& error) -> std::string {
 }
 
 auto format_as(FreezeError const& error) -> std::string {
+	if (error.cause) {
+		return fmt::format(
+				"FreezeError{{code={}, path=[{}], gate={:?}, context=[{}], cause={}}}",
+				name(error.code), fmt::join(error.path.elements, ", "), error.gate,
+				fmt::join(active_context(error.context, error.context_size), ", "),
+				*error.cause);
+	}
 	return fmt::format(
 			"FreezeError{{code={}, path=[{}], gate={:?}, context=[{}]}}",
 			name(error.code), fmt::join(error.path.elements, ", "), error.gate,

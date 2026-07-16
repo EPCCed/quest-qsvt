@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,6 +57,7 @@ struct FreezeError {
 	std::string_view gate{};
 	std::array<std::int64_t, 4> context{};
 	std::uint8_t context_size{};
+	std::optional<BuildError> cause;
 	auto operator==(FreezeError const&) const -> bool = default;
 };
 

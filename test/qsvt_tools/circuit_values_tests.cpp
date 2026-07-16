@@ -12,6 +12,7 @@
 #include <concepts>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -208,7 +209,8 @@ TEST_CASE("Freeze errors format every code, path, gate, and context value",
 
 	for (auto const& [code, name] : codes) {
 		CAPTURE(name);
-		CHECK(format_as(FreezeError{.code = code, .path = {}}) ==
+		CHECK(format_as(
+							FreezeError{.code = code, .path = {}, .cause = std::nullopt}) ==
 		      "FreezeError{code=" + std::string{name} +
 		          ", path=[], gate=\"\", context=[]}");
 	}
@@ -220,12 +222,25 @@ TEST_CASE("Freeze errors format every code, path, gate, and context value",
 			.gate = "projector_phase",
 			.context = {-1, 8, 21, 34},
 			.context_size = std::uint8_t{4},
+			.cause = std::nullopt,
 	};
 	auto const expected =
 			"FreezeError{code=control_target_overlap, path=[0, 4, 4294967295], "
 			"gate=\"projector_phase\", context=[-1, 8, 21, 34]}"s;
 	CHECK(format_as(error) == expected);
 	CHECK(fmt::format("{}", error) == expected);
+
+	auto const caused = FreezeError{
+			.code = FreezeErrorCode::invalid_gate,
+			.path = ExpressionPath{{2U}},
+			.gate = "swap",
+			.cause = BuildError{.code = BuildErrorCode::duplicate_target,
+	                        .context = {4, 0, 1},
+	                        .context_size = std::uint8_t{3}},
+	};
+	CHECK(format_as(caused) ==
+	      "FreezeError{code=invalid_gate, path=[2], gate=\"swap\", context=[], "
+	      "cause=BuildError{code=duplicate_target, context=[4, 0, 1]}}");
 }
 
 }  // namespace
