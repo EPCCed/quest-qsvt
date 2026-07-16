@@ -1,0 +1,656 @@
+# Deterministic Typed Circuit DAG and QuEST Executor — Design
+
+**Goal:** Replace the current pointer-per-node circuit representation and
+gate-inheritance execution surface with a backend-neutral, compile-time typed,
+immutable deterministic circuit DAG and a robust QuEST 4.3 executor, while
+preserving the dense-payload sharing that reduced degree-100, 1024 x 1024 QSVT
+host storage from about 12.56 GiB to about 64 MiB.
+
+## Stage boundary
+
+This specification covers only the first independently shippable milestone:
+
+1. deterministic unitary gate values and expression composition;
+2. validated freezing into immutable DAG storage;
+3. exact storage instrumentation;
+4. cold and prepared QuEST execution;
+5. migration of projected encodings, QSVT, GQSVT, diagnostics, Hadamard tests,
+   and drivers to the new deterministic API.
+
+Existing route-level postselection remains supported during this milestone,
+but it is not represented as a unitary gate or circuit node. A validated
+`GQSVTTransform` owns the postselection contract, and its high-level executor
+returns the subnormalised state probability. Explicit conditioning is outside
+the circuit executor. The later channel milestone will move this operation
+into the unified channel DAG.
+
+The later channel milestone will have a separate design and implementation
+plan. It will add probabilistic mixtures, projection/postselection as quantum
+operations, partial trace, density-matrix execution, sampled trajectories, and
+stochastic-QSVT certificates. No provisional channel node, density-matrix
+policy, stochastic ensemble, or random-number interface belongs in this
+milestone.
+
+The three currently installed `sampling` headers are broken prototypes rather
+than supported consumers. This milestone removes them from the installed
+header set and deletes the unsupported public declarations. Git history
+retains them as migration evidence. Their replacement will be designed against
+the completed deterministic API rather than adapted in place.
+
+## Current problems to remove
+
+The current `Circuit` has already achieved the important matrix-sharing
+result, but it is not a robust typed DAG:
+
+- Every node is a separate `shared_ptr`, sequences own vectors of owning child
+  pointers, and public `root_handle()` exposes the storage representation.
+- Public gates inherit mutable vector-bearing bases, carry a manually
+  maintained `GateType`, and include QuEST in the backend-neutral declarations.
+- `QuantumGate` and the transform/lowering visitors are separate manual gate
+  registries. A new gate can compile while silently receiving an incorrect
+  catch-all adjoint or incomplete control/shift behavior.
+- Controlled gate classes duplicate their uncontrolled counterparts even
+  though control is a structural circuit operation.
+- Structural control currently leaves basis and logical-subspace projectors
+  unchanged. That silently discards the requested control.
+- `Circuit` owns an optional `GQSVTLayout` by value. Copy, adjoint, control, and
+  shift can therefore copy dense isometries or leave semantic metadata stale.
+- `Circuit::apply_with_stats()` traverses and reconstructs gates for every
+  application. Controls and traversal frames repeatedly allocate vectors.
+- Native resource ownership, diagonal/projector scratch, and storage statistics
+  are split across several code paths and do not provide one complete resource
+  account.
+- Hadamard code and tests traverse raw nodes themselves, while QSVT helpers
+  contain additional QuEST-native postselection and matrix resource handling.
+- Installed core headers expose `Qureg` despite QuEST being a private target
+  dependency.
+
+The migration is an intentional low-level source break. High-level QSVT and
+GQSVT mathematical routes, tagged py-qsp phase conventions, and driver behavior
+remain stable.
+
+## Compile-time and runtime boundary
+
+“Compile-time circuit” means that node families, fixed gate arities,
+capabilities, adjoint rules, validation requirements, formatting metadata, and
+backend-lowering coverage are represented and checked by C++ types. Runtime
+QSVT degrees, solver-produced phases, qubit indices, matrices, and isometries
+remain immutable runtime values. A degree-8105 QSVT sequence must not produce
+8105 nested C++ template instantiations.
+
+The public layer uses C++23 concepts and expression values. Static expressions
+retain their exact types; runtime-sized homogeneous sequences use one dynamic
+expression type. Both freeze into the same runtime DAG.
+
+Core functions are pure and return `std::expected`. They do not log or use
+exceptions for expected validation failures. `{fmt}` formatters provide stable
+error and diagnostic text; `spdlog` is used only by application, driver, and
+execution boundaries that choose to emit those results.
+
+## Public value types
+
+Raw `int` and `double` arguments are replaced at the composition boundary by
+small explicit values:
+
+```cpp
+namespace qsvt_tools::circuit {
+
+struct Qubit {
+  std::uint32_t value;
+  auto operator<=>(Qubit const&) const = default;
+};
+
+struct QubitOffset {
+  std::int32_t value;
+  auto operator<=>(QubitOffset const&) const = default;
+};
+
+struct Radians {
+  double value;
+};
+
+struct Control {
+  Qubit qubit;
+  bool on;
+};
+
+class Controls {
+ public:
+  [[nodiscard]] static auto make(std::span<Control const>)
+      -> std::expected<Controls, BuildError>;
+  [[nodiscard]] auto values() const noexcept -> std::span<Control const>;
+};
+
+struct RegisterShape {
+  std::uint32_t qubits;
+};
+
+}  // namespace qsvt_tools::circuit
+```
+
+`Controls::make` rejects duplicate qubits. Overlap with targets is checked when
+the control expression is frozen. `Radians` is finite-checked by the relevant
+gate factory or during freezing. Qubit addition uses checked arithmetic;
+negative or overflowing shifts are errors rather than wrapped indices.
+
+Matrices, isometries, diagonal values, Pauli words, and structured projectors
+use identity-bearing `shared_ptr<const Payload>` handles. Payload factories
+validate and take ownership once. Equal matrix values are not content-hashed;
+sharing is explicit by handle identity.
+
+## Gate model and authoritative registry
+
+Gate values are final immutable records, not subclasses. Fixed-arity gates
+store targets in `std::array<Qubit, N>`. Runtime-arity gates expose read-only
+spans into immutable owned values or payloads. Controlled gate classes and
+`GateType` are removed; `control(expr, controls)` is the only control model.
+
+One `boost::mp11::mp_list` is the authoritative deterministic gate registry.
+The type-erased leaf variant, compile-time test matrix, and backend coverage
+checks are derived from that list. A Boost.Hana tuple may be generated from the
+MP11 list for heterogeneous `constexpr` metadata and tests, but Hana is not a
+second registry and is not used in the execution hot path.
+
+Every registered gate must define, without a permissive primary fallback:
+
+- fixed or dynamic arity;
+- immutable operand and parameter access;
+- validation;
+- exact adjoint transformation;
+- payload visitation for storage accounting;
+- `{fmt}` metadata;
+- lowering for each supported backend.
+
+Compilation fails if any registered gate lacks one of these definitions. The
+adjoint implementation has no catch-all assumption that an unknown gate is
+Hermitian.
+
+The deterministic registry contains only unitary operations. Basis and logical
+subspace projection are removed from it. Projector phase and projector
+reflection remain because they are unitary. GQSVT input/output subspaces are
+validated transform metadata and postselection remains an explicit high-level
+execution step until the channel milestone.
+
+## Typed expression layer
+
+The stable public DSL consists of immutable values and pure combinators:
+
+```cpp
+template<class T>
+concept UnitaryGate = boost::mp11::mp_contains<
+    gate_registry, std::remove_cvref_t<T>>::value;
+
+template<class T, class Capability>
+inline constexpr bool has_capability_v = boost::mp11::mp_contains<
+    typename expression_traits<std::remove_cvref_t<T>>::capabilities,
+    Capability>::value;
+
+template<class Subset, class Superset>
+concept CapabilitySubset = boost::mp11::mp_empty<
+    boost::mp11::mp_set_difference<Subset, Superset>>::value;
+
+template<class T>
+concept Expression = requires {
+  typename expression_traits<std::remove_cvref_t<T>>::capabilities;
+  typename expression_traits<std::remove_cvref_t<T>>::category;
+};
+
+template<class T>
+concept Adjointable = Expression<T> &&
+    has_capability_v<T, adjoint_capability>;
+
+template<class T>
+concept Controllable = Expression<T> &&
+    has_capability_v<T, control_capability>;
+
+template<class T>
+concept Relocatable = Expression<T> &&
+    has_capability_v<T, shift_capability>;
+
+[[nodiscard]] constexpr auto gate(UnitaryGate auto value);
+
+template<Expression... E>
+[[nodiscard]] constexpr auto sequence(E&&... expressions);
+
+template<std::ranges::input_range R>
+  requires Expression<std::ranges::range_value_t<R>>
+[[nodiscard]] auto sequence(R&& expressions);
+
+template<Adjointable E>
+[[nodiscard]] constexpr auto adjoint(E&& expression);
+
+template<Controllable E>
+[[nodiscard]] auto control(E&& expression, Controls controls);
+
+template<Relocatable E>
+[[nodiscard]] constexpr auto shift(E&& expression, QubitOffset offset);
+
+template<Expression E>
+[[nodiscard]] constexpr auto share(E&& expression);
+
+template<class Caps, Expression E>
+  requires CapabilitySubset<Caps, capabilities_t<E>>
+[[nodiscard]] constexpr auto weaken(E&& expression);
+```
+
+Variadic `sequence` produces a statically typed expression. Range-based
+`sequence` produces a homogeneous dynamic sequence whose C++ type and template
+depth are independent of its length. A frozen `Circuit` also models
+`Expression`, allowing an oracle or subcircuit to be frozen once and referenced
+many times without copying nodes or payloads.
+
+The range overload materializes `DynSeq<Round>`. Degrees 1, 128, and 8105
+therefore have the same C++ type. `share(expr)` gives one subexpression an
+explicit identity during a freeze so repeated occurrences emit one local node;
+there is no implicit structural or content hash.
+
+Capabilities are represented as MP11 type sets. Sequence computes the
+intersection of child capabilities, structural wrappers preserve only the
+capabilities their operation supports, and `weaken<Caps>(expr)` may remove but
+never add capabilities. Unsupported operations therefore fail constraints
+rather than returning runtime “unsupported” errors. This capability mechanism
+remains useful to the future channel layer without introducing any channel
+type now.
+
+Expression wrappers do not execute, expose mutable collections, or allocate
+backend resources. Runtime validation occurs once at `freeze`.
+
+## Freezing and canonical form
+
+```cpp
+template<Expression E>
+[[nodiscard]] auto freeze(E&& expression, RegisterShape shape)
+    -> std::expected<Circuit<capabilities_t<E>>, FreezeError>;
+```
+
+Freezing is a two-pass operation:
+
+1. validate operands, payloads, register bounds, and composition contracts;
+   normalize the expression; count exact storage requirements;
+2. reserve each required pool once and emit the canonical graph.
+
+Validated local factories reject malformed controls, parameters, and payloads
+as early as possible. Freeze performs composition-dependent validation after
+all shifts and wrappers have been resolved. Publication has the strong
+exception guarantee: failure leaves imported circuits and payloads untouched
+and publishes no partially built `FrozenGraph`.
+
+Normalization is deliberately small and semantics-preserving:
+
+- remove empty sequences and unwrap singleton sequences;
+- flatten nested sequences while retaining shared imported circuits;
+- cancel double adjoints;
+- remove zero shifts and combine nested shifts with checked arithmetic;
+- remove empty controls and combine compatible nested controls;
+- reject conflicting control states, duplicate controls, and control/target
+  overlap.
+
+There is no general optimizer, matrix content hashing, gate cancellation, or
+commutation rewrite in this milestone.
+
+`FreezeError` is structured. It records an error code, logical expression path,
+gate name when applicable, and relevant numeric context. Validation includes:
+
+- finite angles, axes, matrix entries, and diagonal entries;
+- nonnegative, in-register, distinct targets and controls;
+- fixed and dynamic arity contracts;
+- square power-of-two dense unitary dimensions;
+- relative-tolerance unitarity and Hermiticity policies;
+- normalized rotation axes;
+- valid Pauli symbols and matching word/target lengths;
+- normalized isometries and dimensionally consistent structured projectors;
+- checked pool, node-ID, edge-slice, qubit, and byte-count arithmetic.
+
+## Immutable DAG storage
+
+`Circuit<Caps>` is a small value-semantic handle containing one
+`shared_ptr<const FrozenGraph>`. `FrozenGraph` stores the register shape, a root
+segment handle, and its local root `NodeId`. Nodes are private. For readability,
+unqualified `Circuit` in this document means the full-capability unitary alias.
+
+Each freeze emits one contiguous `ArenaSegment`. A segment owns a deduplicated
+table of imported `shared_ptr<const ArenaSegment>` handles, plus compact vectors
+for node records, child edges, dynamic qubit operands, controls, and scalar
+parameter banks. Slot zero identifies the current segment. `NodeRef` contains a
+segment-local import slot plus a local `NodeId`; imported segments resolve their
+own references through their own import tables. Combining independently frozen
+graphs therefore cannot reinterpret an old graph-relative segment index.
+
+Nodes are emitted in topological order, local children precede parents, and
+cross-segment edges point only to already-published frozen segments. These
+rules guarantee acyclicity by construction. Reusing an imported oracle many
+times adds one imported-segment handle and repeated non-owning edge references,
+not one owning pointer per occurrence.
+
+`NodeId`, import slots, pool offsets, and counts use checked fixed-width
+conversions. Sequence and dynamic-operand nodes contain offset/count slices
+into their segment’s pools. Node records contain no owning child pointers and
+no Eigen matrices. Freeze, semantic walking, formatting, preparation, and
+statistics are iterative.
+
+Copying a circuit copies only the graph handle. Freezing adjoint, control, or
+shift around an existing circuit adds at most one small wrapper node/segment
+and no dense payload. Reusing a frozen oracle through a runtime QSVT sequence
+imports its segment once even when it has O(d) logical occurrences.
+
+The public inspection surface is semantic rather than representational:
+
+```cpp
+[[nodiscard]] auto required_qubits(Circuit const&) -> std::uint32_t;
+[[nodiscard]] auto logical_gate_count(Circuit const&) -> std::size_t;
+[[nodiscard]] auto storage_stats(Circuit const&) -> CircuitStorageStats;
+template<class Visitor> auto walk(Circuit const&, Visitor&&) -> void;
+[[nodiscard]] auto format_as(Circuit const&) -> std::string;
+```
+
+`walk` exposes stable read-only node views with IDs, categories, operands, and
+payload identities; it never exposes arena vectors or ownership handles.
+`root_handle()`, public node variants, and mutable-looking layout attachment are
+removed.
+
+## Transform metadata
+
+Circuit structure and QSVT meaning are separate values. A circuit cannot own an
+optional GQSVT layout.
+
+`QSVTTransform` and `GQSVTTransform` contain:
+
+- a deterministic frozen circuit;
+- a shared validated logical-layout payload;
+- route, parity, normalization, and postselection contract;
+- the existing guarantee and provenance records.
+
+Logical layouts store shared isometry payload handles instead of dense Eigen
+matrices by value. Shifted layouts reuse the isometry handle and checked-shift
+only their qubit metadata. Transform factories are the only way to construct
+route-bearing layouts.
+
+`ProjectedUnitaryEncodingCircuit` stores one frozen unitary. Its adjoint is a
+lazy typed expression over that circuit, not a separately materialized circuit.
+The standard matrix overload creates the projected encoding once and reuses
+the same unitary and projector payloads throughout both QSVT branches.
+
+The multiplication route no longer inserts a nonunitary logical projector into
+the unitary circuit. Its transform records the required output projection;
+checked high-level execution applies that postselection explicitly and reports
+failure without pretending it is a controllable unitary gate.
+
+High-level QuEST transform execution returns a `PostselectionResult` containing
+input and output success probabilities and leaves the selected state
+subnormalised. `condition(Qureg&, PostselectionResult const&)` is a separate,
+explicit operation that rejects zero probability. This preserves every current
+GQSVT route without adding a postselection node to the deterministic DAG.
+
+## Target and dependency split
+
+The existing `quest_qsvt::qsvt_tools` target remains the public aggregate so
+downstream target names and install layout do not change. Internally it is
+split into:
+
+```text
+circuit_core
+  strong values, gate registry, expression DSL, freeze, arena, stats
+  PUBLIC: Eigen, fmt, range-v3, Boost.MP11, Boost.Hana
+  no QuEST, no spdlog, no driver utilities
+
+quest_executor
+  QuEST 4.3 lowering, cold apply, prepared execution, native RAII/stats
+  depends on circuit_core and QuEST
+
+qsvt_transforms
+  projected encodings, standard QSVT, GQSVT routes, validated layouts
+  depends on circuit_core and the existing QSP convention/solver targets
+
+qsvt_analysis and qsvt_hadamard
+  deterministic diagnostics and overlap pipelines
+  depend on qsvt_transforms and quest_executor
+
+qsvt_tools
+  supported umbrella target preserving quest_qsvt::qsvt_tools
+```
+
+Backend-neutral installed headers do not include `<quest.h>` or expose
+`Qureg`. QuEST-specific APIs live under a backend header and link QuEST
+publicly where their declarations require it. Every installed header receives
+a standalone compile test.
+
+## Backend contract
+
+Backend support is compile-time exhaustive. A backend declares its supported
+gate registry and supplies lowering for every registered gate. MP11-generated
+static assertions reject missing, duplicated, or extra lowering entries.
+
+A recording backend is implemented first. It lowers circuits to a stable
+instruction description without simulation and is used to test structural
+adjoint, control, shift, ordering, and normalization independently of QuEST.
+The QuEST backend is differentially tested against that description and direct
+dense references.
+
+Backends do not inspect private arena storage directly. A private, versioned
+read-only traversal interface supplies validated node views. This prevents
+Hadamard, tests, or future backends from creating their own raw-node walkers.
+
+## QuEST 4.3 execution
+
+The QuEST backend borrows the already-active QuEST 4.3 process environment. It
+never initializes or finalizes QuEST and uses no hidden `thread_local` state.
+It provides cold and prepared paths through a separate executor object:
+
+```cpp
+class QuESTExecutor {
+ public:
+  [[nodiscard]] auto execute(Circuit const& circuit, Qureg& target)
+      -> std::expected<ExecutionStats, ExecutionError>;
+
+  [[nodiscard]] auto prepare(Circuit const& circuit)
+      -> std::expected<PreparedCircuit, PrepareError>;
+};
+
+class PreparedCircuit {
+ public:
+  PreparedCircuit(PreparedCircuit&&) noexcept;
+  auto operator=(PreparedCircuit&&) noexcept -> PreparedCircuit&;
+  PreparedCircuit(PreparedCircuit const&) = delete;
+
+  [[nodiscard]] auto execute(Qureg& target)
+      -> std::expected<ExecutionStats, ExecutionError>;
+};
+```
+
+The cold `execute` creates an ephemeral prepared representation and releases
+all native resources before returning. `PreparedCircuit` is move-only,
+non-thread-safe, and must be destroyed before `finalizeQuESTEnv()`. The source
+`Circuit` remains immutable and concurrently readable. `Circuit` itself has no
+`apply(Qureg&)` member and the core remains usable when QuEST is unavailable.
+
+Preparation performs all graph traversal, wrapper accumulation, instruction
+allocation, and native matrix compilation. It emits a contiguous instruction
+stream containing resolved target/control slices, orientation, and immutable
+payload references. Warm execution performs no graph traversal, gate
+reconstruction, native compilation, or executor-owned host allocation.
+QuEST-internal allocations are outside this guarantee unless its public API
+documents them.
+
+Adjoint, shift, and control state are accumulated iteratively during lowering.
+Execution never recurses, even for a deeply wrapped graph. A 100,000-wrapper
+adversarial circuit must freeze, inspect, prepare, and destroy without stack
+overflow.
+
+Native matrices are cached by `(payload identity, native representation,
+orientation)` within one prepared representation. Adjoint orientation streams
+directly from the immutable Eigen payload into QuEST storage and does not
+allocate a host-side adjoint copy. Structural control preserves each gate's
+global phase exactly and uses arbitrary-state-control APIs directly where
+available. Structured projector phase/reflection lowering reuses one RAII
+scratch allocation, recreating it only when the required target arity grows.
+
+Every QuEST resource has a move-only RAII owner. Partial preparation failure
+destroys all resources already created. Destruction order is explicit and
+covered by fault-injection tests. No native handle outlives the prepared owner.
+
+Preflight rejects insufficient register size and any invariant mismatch before
+the first state mutation. Preflight and domain failure leave the target
+unchanged. Once QuEST application begins, execution provides the basic
+exception-safety guarantee because a backend failure cannot generally restore a
+partially mutated register. `ExecutionError` distinguishes preflight,
+preparation, and QuEST application failures and includes the logical
+instruction index.
+
+## Storage and execution accounting
+
+`CircuitStorageStats` reports at least:
+
+- unique arena segments;
+- unique physical nodes and logical gate occurrences;
+- edge, operand, control, and scalar-bank counts and bytes;
+- graph-owned capacity bytes;
+- unique dense matrix, isometry, diagonal, Pauli, and projector payload counts
+  and bytes;
+- total unique persistent host bytes;
+- overflow/incomplete-accounting status.
+
+Identity sets prevent double-counting imported segments and payloads. Logical
+occurrence counting is iterative and separately detects cycles or arithmetic
+overflow even though valid frozen graphs are acyclic.
+
+`PreparedCircuitStats` reports instruction bytes, native matrix compilations,
+cache hits, current and peak native matrix bytes, scratch allocations and peak
+scratch bytes, live native handles, and total prepared host bytes. Persistent
+circuit storage and transient/prepared backend storage are always presented as
+separate totals.
+
+These categories do not overlap. Stats describe reachable unique storage, not
+exclusive ownership. Native host/device estimates are split when QuEST exposes
+enough information. State-vector storage is excluded. Model-level accounting is
+reported separately from measured process RSS.
+
+The following invariants are acceptance requirements:
+
+- circuit copy adds no nodes or payload bytes;
+- adjoint, control, and shift add no dense payload bytes;
+- unique host matrix bytes are independent of QSVT degree;
+- a payload/native-representation/orientation tuple compiles at most once per
+  prepared execution;
+- structured scratch high-water memory is bounded by the largest active
+  structured matrix;
+- logical operation and scalar metadata growth remain O(d);
+- the documented degree-100, 1024 x 1024 case remains about 64 MiB of unique
+  persistent matrix storage rather than the former 12.56 GiB expansion.
+
+## Migration strategy
+
+The new core and executor coexist internally with the current implementation
+until deterministic consumers are migrated. The legacy path is retained only
+as a differential test oracle and is not exposed through a compatibility
+adapter.
+
+The rollback-safe order is:
+
+1. Remove unsupported sampling headers from the installed surface and add
+   standalone compilation tests for every supported public header.
+2. Add black-box characterization tests for current gates, route outputs,
+   postselection, required qubits, py-qsp phase order, storage identity, and
+   QuEST results.
+3. Add strong values, the MP11 gate registry, generated traits, and compile-time
+   coverage tests.
+4. Add typed expressions, two-pass freezing, canonicalization, immutable arena
+   segments, semantic traversal, and exact persistent storage stats.
+5. Add the recording backend and QuEST cold/prepared executor with RAII,
+   preflight, native cache, scratch reuse, and fault injection.
+6. Migrate projected encodings and standard QSVT while retaining the existing
+   `WxSymmetricPhases`, `WxLaurentPhases`, canonical lowering, and phase order.
+7. Migrate direct-Hermitian, Hermitianized, and multiplication GQSVT routes one
+   at a time, separating transform metadata from circuit storage.
+8. Migrate deterministic diagnostics and Hadamard consumers to semantic
+   inspection and prepared execution.
+9. Migrate drivers, remove legacy raw nodes/gate bases/executor, and finalize
+   the internal target split.
+
+Each numbered slice is a green commit. Route migrations are separate commits
+so one route can be reverted without destabilizing the others.
+
+## Testing and acceptance
+
+Compile-time tests cover:
+
+- registry uniqueness and generated variant equality;
+- fixed gate arity and immutable public access;
+- exhaustive validation, adjoint, formatting, payload visitation, and backend
+  lowering;
+- capability intersection and rejection of unsupported composition;
+- absence of `GateType`, gate inheritance, and explicit controlled gate types;
+- standalone compilation of all installed headers without incidental includes.
+
+Core runtime tests cover:
+
+- every validation error and checked arithmetic boundary;
+- sequence and wrapper canonicalization;
+- imported-segment and payload identity sharing;
+- exact stats without double counting;
+- dynamic sequences at degrees 1, 16, 64, 128, and 8105;
+- 100,000 nested wrappers without recursion failure;
+- stable semantic traversal and formatting.
+
+Executor tests cover:
+
+- every registered gate against direct dense and existing QuEST references;
+- exact matrices including controlled global phase;
+- arbitrary control states, nested controls, control-state conflicts, shifts,
+  shift overflow, and adjoints;
+- preflight rejection before state mutation, verified with sentinel states;
+- cold/prepared execution equivalence;
+- native cache compilation counts for both orientations;
+- warm application with zero backend allocation or recompilation;
+- bounded structured scratch;
+- balanced native creates/destroys under injected failure at every preparation
+  step.
+
+Mathematical regression tests retain the existing standard, direct-Hermitian,
+Hermitianized, and multiplication comparisons against SVD-defined or dense
+references. They continue to cover square and rectangular matrices, padding,
+scaling, zero and rank-deficient inputs, clustered singular values, values near
+one, parity, route-specific postselection, and py-qsp symmetric/Laurent
+fixtures.
+
+Hadamard tests cover standard, matvec, inverse, modulus, controlled transform,
+and both driver workflows without raw-node traversal.
+
+## Verification
+
+The implementation milestone is complete only after:
+
+```bash
+cmake --preset=clion-clang-debug
+cmake --build out/build/clion-clang-debug --parallel 4
+ctest --preset=test-clion-clang-debug --output-on-failure
+cmake --build out/build/clion-clang-debug --target qsp_oracle_validate
+cmake --build out/build/clion-clang-debug --target quest-qsvt-docs
+git diff --check
+```
+
+An install-tree consumer must compile using only exported targets. A source
+scan must show no production use of `CircuitNode`, `CircuitNodeHandle`,
+`root_handle`, `GateOperation`, `ControlledGateOperation`, `GateType`, direct
+gate `.apply`, or layout stored inside `Circuit`.
+
+A core-only configuration with QuEST disabled must compile the circuit target,
+its standalone headers, and a minimal installed consumer. Public MP11 and Hana
+dependencies must be present in the exported target contract.
+
+Opt-in benchmarks record construction, freezing, cold apply, preparation, and
+warm apply for degrees 1, 16, 64, and 128. The existing cavity inverse case
+using `cavity-pc-16x16-i100.h5`, kappa 1500, epsilon 0.001, and the PennyLane
+polynomial is rerun on the same platform/toolchain; persistent circuit storage
+must retain the DAG advantage and process RSS must not regress by more than 10%
+without an explained external-toolchain change.
+
+## Deferred channel milestone
+
+The completed deterministic `Circuit` becomes the coherent branch value used
+by the later channel DAG. That design will add effect types and channel nodes
+without weakening deterministic invariants. In particular, stochastic
+mixtures will control individual unitary branches rather than a mixture node,
+exact mixtures will use ensemble probabilities, postselected results will stay
+subnormalised until explicitly conditioned, and stochastic certification will
+be conditional on the Martyn-Rall premises. Those requirements do not alter
+this milestone’s unitary core or QuEST fast path.
