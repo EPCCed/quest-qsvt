@@ -171,6 +171,147 @@ reflection remain because they are unitary. GQSVT input/output subspaces are
 validated transform metadata and postselection remains an explicit high-level
 execution step until the channel milestone.
 
+### Immutable gate-record and trait contract
+
+The 22 registry entries use directly constructible final records with private
+storage, default value semantics, and read-only accessors. Constructing a gate
+does not execute validation or allocate backend state. Payload and projector
+descriptor factories validate the heavy immutable data once; explicit
+`gate_traits<G>::validate()` checks the lightweight gate-to-target contract,
+and `freeze()` repeats that check before publication. An invalid record is an
+inert value and cannot become an executable `Circuit` without validation.
+
+Fixed-arity records store `std::array<Qubit, N>` and return a fixed-extent
+`std::span<Qubit const, N>`. Dynamic records take an owned
+`std::vector<Qubit>` by value, preserve its semantic order, and return a
+read-only dynamic-extent span. Every dynamic registry gate requires at least
+one target. A controlled global phase is represented by an
+`exp(i phi) I` dense or diagonal unitary on one target, not by a zero-arity
+exception or a new gate type.
+
+The records and parameters are:
+
+| Gate | Constructor parameters beyond the gate name |
+|---|---|
+| `GQSVTRotation` | `Qubit`, `Radians theta`, `Radians phi`, `Radians lambda = {0}` |
+| `PauliX`, `PauliY`, `PauliZ`, `Hadamard`, `Phase`, `TGate` | `Qubit` |
+| `RotateX`, `RotateY`, `RotateZ` | `Qubit`, `Radians angle` |
+| `AxisRotation` | `Qubit`, `Radians angle`, `Eigen::Vector3d axis` |
+| `Swap`, `SqrtSwap` | `Qubit`, `Qubit` |
+| `MultiQubitPhaseFlip` | `std::vector<Qubit>` |
+| `MultiQubitPhaseShift`, `PhaseGadget` | `std::vector<Qubit>`, `Radians angle` |
+| `PauliString` | `std::vector<Qubit>`, `PauliHandle` |
+| `PauliGadget` | `std::vector<Qubit>`, `PauliHandle`, `Radians angle` |
+| `DiagonalUnitary` | `std::vector<Qubit>`, `DiagonalHandle` |
+| `DenseUnitary` | `std::vector<Qubit>`, `UnitaryHandle` |
+| `ProjectorPhase` | `std::vector<Qubit>`, `ProjectorHandle`, `Radians phase` |
+| `ProjectorReflection` | `std::vector<Qubit>`, `ProjectorHandle` |
+
+Only payload handles carry identity. Adjoint never constructs a replacement
+gate, negates stored parameters, or creates an adjoint payload. It changes an
+`Orientation` value. Self-adjoint entries canonicalize to `forward`; all other
+entries toggle `forward` and `adjoint`. Backend lowering interprets orientation
+exactly, including `R(theta, phi, lambda)^dagger`, `S^dagger`, `T^dagger`,
+inverse square-root swap, conjugated diagonals, dense conjugate transpose, and
+negated projector phase. This preserves payload identity and makes the native
+cache key `(payload identity, representation, orientation)` sufficient.
+
+`gate_traits` has an intentionally undefined primary template. Every explicit
+specialization provides this exact vocabulary:
+
+```cpp
+template<std::size_t N>
+struct fixed_arity : std::integral_constant<std::size_t, N> {};
+
+template<std::size_t Minimum = 1>
+struct dynamic_arity {
+  static constexpr std::size_t minimum = Minimum;
+};
+
+struct self_adjoint_rule {};
+struct oriented_adjoint_rule {};
+
+using validation_result = std::expected<void, circuit::BuildError>;
+
+template<class>
+struct gate_traits;  // intentionally undefined
+
+template<>
+struct gate_traits<RotateX> {
+  using arity = fixed_arity<1>;
+  using capabilities = circuit::unitary_capabilities;
+  using adjoint_rule = oriented_adjoint_rule;
+  inline static constexpr std::string_view name = "rotate_x";
+  inline static constexpr std::array scalar_names{
+      std::string_view{"angle"}};
+
+  static auto targets(RotateX const&) noexcept
+      -> std::span<circuit::Qubit const>;
+  static auto validate(RotateX const&) -> validation_result;
+  static constexpr auto adjoint_orientation(Orientation) noexcept
+      -> Orientation;
+  static auto scalar_values(RotateX const&) noexcept
+      -> std::array<double, scalar_names.size()>;
+
+  template<class Visitor>
+  static constexpr void visit_payloads(RotateX const&, Visitor&&);
+};
+```
+
+Scalar order is `theta, phi, lambda` for `GQSVTRotation`; `angle` for axial
+rotations, multi-qubit phase shift, phase gadget, and Pauli gadget;
+`angle, axis_x, axis_y, axis_z` for `AxisRotation`; and `phase` for
+`ProjectorPhase`. Other lists are empty. Payload visitation supplies a stable
+role plus the typed handle. Projector gates visit the shared projector handle
+and its reachable isometry or dense-projector handle. Zero-payload traits
+provide an explicit no-op visitor.
+
+All registered gates carry `unitary_capabilities`. The capability tags and
+`unitary_capabilities` therefore live in `circuit/capabilities.hpp` when the
+registry is introduced; the expression task consumes that file rather than
+redeclaring the tags. A compile-time `CompleteGateTraits<G>` check requires the
+exact arity, capability, adjoint-rule, name, scalar, target, validation,
+orientation, and payload-visitor interface for every registry entry.
+
+Validation preserves target order and reports the first deterministic failure:
+arity/emptiness, first duplicate target, first nonfinite scalar, null payload,
+payload/target dimension mismatch, then gate-specific axis, Pauli, or
+projector constraints. Context fields use these stable meanings:
+
+- `duplicate_target`: `[qubit, first_index, duplicate_index]`;
+- `empty_targets`: no context;
+- `nonfinite_parameter`: `[scalar_ordinal]`;
+- `invalid_axis`: no context for a finite non-unit axis;
+- `invalid_pauli_word`: `[index, unsigned_char]` for an invalid symbol, or
+  `[word_length, target_count]` for a gate mismatch;
+- `invalid_payload`: `[row, column]` or `[index]` for the first nonfinite
+  entry, and `[payload_ordinal]` for a null gate handle;
+- `invalid_matrix_dimension`: `[rows, columns]`, `[vector_size]`, or
+  `[expected_dimension, actual_dimension]`;
+- `nonunitary_matrix`: `[dimension]` for a dense residual or
+  `[first_bad_index]` for a diagonal entry;
+- `invalid_isometry`: `[rows, columns]`;
+- `invalid_projector`: `[reason, ...details]`, where reason ordinals are `0`
+  nonfinite (`[0, row, column]`), `1` non-Hermitian (`[1, dimension]`), `2`
+  non-idempotent (`[2, dimension]`), `3` coordinate index out of range
+  (`[3, basis_position]`), `4` duplicate coordinate index
+  (`[4, duplicate_position]`), `5` null nested handle (`[5]`), and `6`
+  target-dimension mismatch (`[6, expected, actual]`);
+- `arithmetic_overflow`: `[field_ordinal]`.
+
+Matrix scans use row-major logical index order. Relative validation accepts a
+finite nonnegative tolerance and compares the Frobenius residual with
+`relative * max(1, reference.norm())`. Unitaries check `U^dagger U = I`;
+isometries require nonempty power-of-two row and column dimensions, rows at
+least columns, and `V^dagger V = I`; dense projectors check Hermiticity and
+idempotence; diagonals require finite unit-modulus entries; Pauli words are
+nonempty uppercase `I/X/Y/Z`. Byte counts use checked multiplication.
+Nonfinite tolerance reports `nonfinite_parameter` with context `[0]`; negative
+tolerance reports `invalid_payload` without numeric context. Dense-projector
+nonfinite entries use `invalid_projector` reason `0`, while other payload
+factories use `invalid_payload`. Byte field ordinals are `0` unitary, `1`
+isometry, `2` diagonal, `3` Pauli word, and `4` dense projector.
+
 ## Typed expression layer
 
 The stable public DSL consists of immutable values and pure combinators:
