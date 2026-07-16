@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <barrier>
 #include <boost/mp11/list.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <concepts>
@@ -18,6 +19,7 @@
 #include <limits>
 #include <ranges>
 #include <span>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -319,6 +321,32 @@ TEST_CASE("Canonical controls preserve states and resolved diagnostics",
 
 TEST_CASE("Canonical rewriting respects explicit share and import barriers",
           "[circuit][canonical]") {
+	SECTION("a noncanonical shared expression canonicalizes before memoization") {
+		auto shared = share(
+				sequence(sequence(),
+		             sequence(adjoint(adjoint(gate(PauliX{Qubit{0U}}))),
+		                      shift(shift(gate(PauliY{Qubit{0U}}), QubitOffset{1}),
+		                            QubitOffset{-1}))));
+		auto frozen = freeze(sequence(shared, shared), RegisterShape{1U});
+		REQUIRE(frozen);
+		auto const snapshot = testing::inspect(*frozen);
+
+		REQUIRE(snapshot.nodes.size() == 4U);
+		CHECK(snapshot.nodes[0].kind == FrozenNodeKind::gate);
+		CHECK(snapshot.nodes[1].kind == FrozenNodeKind::gate);
+		CHECK(snapshot.nodes[2].kind == FrozenNodeKind::sequence);
+		CHECK(snapshot.nodes[2].references ==
+		      std::vector<testing::ReferenceSnapshot>{{0U, 0U}, {0U, 1U}});
+		CHECK(snapshot.nodes[3].kind == FrozenNodeKind::sequence);
+		CHECK(snapshot.nodes[3].references ==
+		      std::vector<testing::ReferenceSnapshot>{{0U, 2U}, {0U, 2U}});
+		CHECK(std::ranges::none_of(snapshot.nodes, [](auto const& node) {
+			return node.kind == FrozenNodeKind::empty ||
+			       node.kind == FrozenNodeKind::adjoint ||
+			       node.kind == FrozenNodeKind::shift;
+		}));
+	}
+
 	SECTION("shared sequence roots remain physical memoization barriers") {
 		auto shared =
 				share(sequence(gate(PauliX{Qubit{0U}}), gate(PauliY{Qubit{0U}})));
@@ -708,6 +736,56 @@ TEST_CASE("Segment ownership tears down deep imported graphs iteratively",
 TEST_CASE("Segment ownership handles fan-in and diamond release cascades",
           "[circuit][deep][ownership]") {
 	auto const baseline = testing::live_segment_count();
+
+	SECTION("independent alias graphs release one segment concurrently") {
+		constexpr std::size_t worker_count = 8U;
+		constexpr std::size_t alias_count = 4'096U;
+		auto owners = std::vector<std::vector<UnitaryCircuit>>(worker_count);
+		for (auto& owner : owners) {
+			owner.reserve(alias_count / worker_count);
+		}
+		auto graph_identities = std::vector<std::uintptr_t>{};
+		graph_identities.reserve(alias_count);
+		auto all_share_segment = true;
+		{
+			auto base = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{1U});
+			REQUIRE(base);
+			auto const base_snapshot = testing::inspect(*base);
+			for (std::size_t index = 0; index < alias_count; ++index) {
+				auto alias = freeze(
+						*base, RegisterShape{2U + static_cast<std::uint32_t>(index % 31U)});
+				if (!alias) {
+					FAIL("shape alias construction failed");
+				}
+				auto const snapshot = testing::inspect(*alias);
+				graph_identities.push_back(snapshot.graph_identity);
+				all_share_segment =
+						all_share_segment &&
+						snapshot.segment_identity == base_snapshot.segment_identity;
+				owners[index % worker_count].push_back(*alias);
+			}
+		}
+
+		CHECK(all_share_segment);
+		std::ranges::sort(graph_identities);
+		CHECK(std::ranges::adjacent_find(graph_identities) ==
+		      graph_identities.end());
+		CHECK(testing::live_segment_count() == baseline + 1U);
+
+		auto release = std::barrier{static_cast<std::ptrdiff_t>(worker_count + 1U)};
+		auto threads = std::vector<std::jthread>{};
+		threads.reserve(worker_count);
+		for (std::size_t index = 0; index < worker_count; ++index) {
+			threads.emplace_back(
+					[owned = std::move(owners[index]), &release]() mutable {
+						release.arrive_and_wait();
+						owned.clear();
+					});
+		}
+		release.arrive_and_wait();
+		threads.clear();
+		CHECK(testing::live_segment_count() == baseline);
+	}
 
 	SECTION("move assignment may steal an import from the released segment") {
 		{
