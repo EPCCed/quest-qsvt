@@ -1,0 +1,494 @@
+#include "semantic_view_v1.hpp"
+#include "stats_test_fixture.hpp"
+
+#include <circuit/expression.hpp>
+#include <circuit/freeze.hpp>
+#include <circuit/stats.hpp>
+#include <gates/gates.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <limits>
+#include <memory>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace qsvt_tools::circuit::detail {
+namespace testing {
+namespace {
+
+thread_local auto active_stats_limits = StatsCheckedLimits{};
+
+auto make_malformed_reference(NodeId target) -> UnitaryCircuit {
+	auto segment = SegmentHandle{new ArenaSegment{}};
+	segment->edges.reserve(1U);
+	segment->nodes.reserve(1U);
+	segment->edges.push_back(NodeRef{SegmentSlot{0U}, target});
+	segment->nodes.push_back(NodeRecord{
+			.kind = NodeKind::sequence,
+			.edges = Slice32{.offset = 0U, .count = 1U},
+	});
+	auto graph =
+			std::make_shared<FrozenGraph const>(RegisterShape{0U}, std::move(segment),
+	                                        NodeId{0U}, SemanticSummary{}, false);
+	return CircuitAccess::make<unitary_capabilities>(std::move(graph));
+}
+
+}  // namespace
+
+void set_stats_checked_limits(StatsCheckedLimits limits) noexcept {
+	active_stats_limits = std::move(limits);
+}
+
+void reset_stats_checked_limits() noexcept {
+	active_stats_limits = StatsCheckedLimits{};
+}
+
+auto stats_checked_limits() noexcept -> StatsCheckedLimits const& {
+	return active_stats_limits;
+}
+
+auto make_selected_subroot_circuit() -> UnitaryCircuit {
+	auto base = freeze(
+			sequence(gate(gates::PauliX{Qubit{0U}}), gate(gates::PauliZ{Qubit{1U}})),
+			RegisterShape{2U});
+	if (!base) {
+		std::terminate();
+	}
+	auto const& original = CircuitAccess::graph(*base);
+	auto graph = std::make_shared<FrozenGraph const>(
+			RegisterShape{2U}, original->segment(), NodeId{0U},
+			SemanticSummary{
+					.used_qubits = {Qubit{0U}},
+					.target_qubits = {Qubit{0U}},
+					.root_guards = {},
+			},
+			false);
+	return CircuitAccess::make<unitary_capabilities>(std::move(graph));
+}
+
+auto make_invalid_reference_circuit() -> UnitaryCircuit {
+	return make_malformed_reference(NodeId{1U});
+}
+
+auto make_local_cycle_circuit() -> UnitaryCircuit {
+	return make_malformed_reference(NodeId{0U});
+}
+
+}  // namespace testing
+namespace {
+
+constexpr auto maximum_size = std::numeric_limits<std::size_t>::max();
+
+struct PhysicalNodeIdentity {
+	ArenaSegment const* segment{};
+	std::uint32_t node{};
+	auto operator==(PhysicalNodeIdentity const&) const -> bool = default;
+};
+
+struct PhysicalNodeHash {
+	auto operator()(PhysicalNodeIdentity identity) const noexcept -> std::size_t {
+		auto const first = std::hash<ArenaSegment const*>{}(identity.segment);
+		auto const second = std::hash<std::uint32_t>{}(identity.node);
+		return first ^ (second + 0x9e3779b9U + (first << 6U) + (first >> 2U));
+	}
+};
+
+class CheckedStats final {
+ public:
+	explicit CheckedStats(CircuitStorageStats& stats) noexcept : stats_(stats) {}
+
+	void incomplete() noexcept { stats_.complete = false; }
+
+	void add_count(std::size_t& field, std::size_t value) noexcept {
+		add(field, value, testing::stats_checked_limits().count_limit);
+	}
+
+	void add_bytes(std::size_t& field, std::size_t value) noexcept {
+		add(field, value, testing::stats_checked_limits().byte_limit);
+	}
+
+	void add_count_bytes(std::size_t& count_field,
+	                     std::size_t& byte_field,
+	                     std::size_t count,
+	                     std::size_t element_size) noexcept {
+		add_count(count_field, count);
+		add_product(byte_field, count, element_size);
+	}
+
+	void add_product(std::size_t& field,
+	                 std::size_t count,
+	                 std::size_t element_size) noexcept {
+		auto const limit = testing::stats_checked_limits().byte_limit;
+		if (element_size != 0U && count > maximum_size / element_size) {
+			overflow(field);
+			return;
+		}
+		auto const product = count * element_size;
+		if (product > limit) {
+			overflow(field);
+			return;
+		}
+		add(field, product, limit);
+	}
+
+ private:
+	void add(std::size_t& field, std::size_t value, std::size_t limit) noexcept {
+		if (field == maximum_size) {
+			return;
+		}
+		if (value > maximum_size - field || field > limit ||
+		    value > limit - field) {
+			overflow(field);
+			return;
+		}
+		field += value;
+	}
+
+	void overflow(std::size_t& field) noexcept {
+		field = maximum_size;
+		stats_.overflow = true;
+		stats_.complete = false;
+	}
+
+	CircuitStorageStats& stats_;
+};
+
+class PayloadAccounting final {
+ public:
+	PayloadAccounting(CircuitStorageStats& stats, CheckedStats& checked) noexcept
+			: stats_(stats), checked_(checked) {}
+
+	void add(PayloadValue const& payload) {
+		std::visit([this](auto const& handle) { add_handle(handle); }, payload);
+	}
+
+ private:
+	template <class Handle>
+	void add_matrix_like(Handle const& handle,
+	                     std::size_t category,
+	                     std::size_t& count,
+	                     std::size_t& bytes) {
+		if (!handle) {
+			checked_.incomplete();
+			return;
+		}
+		if (!identities_[category].insert(handle.get()).second) {
+			return;
+		}
+		checked_.add_count(count, 1U);
+		checked_.add_bytes(bytes, handle->bytes());
+	}
+
+	void add_handle(UnitaryHandle const& handle) {
+		add_matrix_like(handle, 0U, stats_.unique_unitary_payload_count,
+		                stats_.unique_unitary_payload_bytes);
+	}
+
+	void add_handle(IsometryHandle const& handle) {
+		add_matrix_like(handle, 1U, stats_.unique_isometry_payload_count,
+		                stats_.unique_isometry_payload_bytes);
+	}
+
+	void add_handle(DiagonalHandle const& handle) {
+		add_matrix_like(handle, 2U, stats_.unique_diagonal_payload_count,
+		                stats_.unique_diagonal_payload_bytes);
+	}
+
+	void add_handle(PauliHandle const& handle) {
+		add_matrix_like(handle, 3U, stats_.unique_pauli_payload_count,
+		                stats_.unique_pauli_payload_bytes);
+	}
+
+	void add_handle(DenseProjectorHandle const& handle) {
+		add_matrix_like(handle, 4U, stats_.unique_dense_projector_payload_count,
+		                stats_.unique_dense_projector_payload_bytes);
+	}
+
+	void add_handle(ProjectorHandle const& handle) {
+		if (!handle) {
+			checked_.incomplete();
+			return;
+		}
+		if (!identities_[5U].insert(handle.get()).second) {
+			return;
+		}
+		checked_.add_count(stats_.unique_projector_payload_count, 1U);
+		std::visit(
+				[this](auto const& projector) {
+					using projector_type = std::remove_cvref_t<decltype(projector)>;
+					if constexpr (std::same_as<projector_type, CoordinateProjector>) {
+						checked_.add_product(stats_.unique_projector_payload_bytes,
+				                         projector.basis_indices.size(),
+				                         sizeof(std::size_t));
+					} else if constexpr (std::same_as<projector_type,
+			                                      IsometryProjector>) {
+						add_handle(projector.isometry);
+					} else {
+						static_assert(std::same_as<projector_type, DenseProjector>);
+						add_handle(projector.projector);
+					}
+				},
+				*handle);
+	}
+
+	CircuitStorageStats& stats_;
+	CheckedStats& checked_;
+	std::array<std::unordered_set<void const*>, 6> identities_{};
+};
+
+auto checked_logical_add(std::size_t left,
+                         std::size_t right,
+                         LogicalGateCountV1& result) noexcept -> std::size_t {
+	auto const limit = testing::stats_checked_limits().logical_gate_limit;
+	if (left == maximum_size || right == maximum_size) {
+		return maximum_size;
+	}
+	if (right > maximum_size - left || left > limit || right > limit - left) {
+		result.overflow = true;
+		result.complete = false;
+		return maximum_size;
+	}
+	return left + right;
+}
+
+}  // namespace
+
+auto logical_gate_count_checked_v1(FrozenGraph const& graph)
+		-> LogicalGateCountV1 {
+	auto result = LogicalGateCountV1{};
+	auto const view = SemanticViewV1{graph};
+	auto root = view.root();
+	if (!root) {
+		result.complete = false;
+		return result;
+	}
+
+	enum class VisitState : std::uint8_t { gray, black };
+	struct Memo {
+		VisitState state{VisitState::gray};
+		std::size_t gates{};
+	};
+	enum class FrameKind : std::uint8_t { enter, leave };
+	struct Frame {
+		SemanticCursorV1 cursor{};
+		FrameKind kind{FrameKind::enter};
+	};
+
+	auto memo =
+			std::unordered_map<PhysicalNodeIdentity, Memo, PhysicalNodeHash>{};
+	auto pending = std::vector<Frame>{Frame{.cursor = *root}};
+	auto valid = true;
+	while (!pending.empty() && valid) {
+		auto const frame = pending.back();
+		pending.pop_back();
+		auto const identity =
+				PhysicalNodeIdentity{frame.cursor.segment, frame.cursor.node.value};
+		if (frame.kind == FrameKind::enter) {
+			auto found = memo.find(identity);
+			if (found != memo.end()) {
+				if (found->second.state == VisitState::gray) {
+					valid = false;
+				}
+				continue;
+			}
+			memo.emplace(identity, Memo{});
+			auto node = view.node(frame.cursor);
+			if (!node) {
+				valid = false;
+				continue;
+			}
+			pending.push_back(
+					Frame{.cursor = frame.cursor, .kind = FrameKind::leave});
+			for (auto index = node->child_count(); index > 0U; --index) {
+				auto child = view.child(frame.cursor, index - 1U);
+				if (!child) {
+					valid = false;
+					break;
+				}
+				pending.push_back(Frame{.cursor = *child});
+			}
+			continue;
+		}
+
+		auto node = view.node(frame.cursor);
+		if (!node) {
+			valid = false;
+			continue;
+		}
+		auto gates = std::size_t{};
+		if (node->kind == NodeKind::gate) {
+			gates = checked_logical_add(gates, 1U, result);
+		}
+		for (std::size_t index = 0; index < node->child_count(); ++index) {
+			auto child = view.child(frame.cursor, index);
+			if (!child) {
+				valid = false;
+				break;
+			}
+			auto const child_identity =
+					PhysicalNodeIdentity{child->segment, child->node.value};
+			auto const child_memo = memo.find(child_identity);
+			if (child_memo == memo.end() ||
+			    child_memo->second.state != VisitState::black) {
+				valid = false;
+				break;
+			}
+			gates = checked_logical_add(gates, child_memo->second.gates, result);
+		}
+		if (!valid) {
+			continue;
+		}
+		auto& current = memo.at(identity);
+		current.gates = gates;
+		current.state = VisitState::black;
+	}
+
+	if (!valid) {
+		result.complete = false;
+		return result;
+	}
+	auto const root_identity =
+			PhysicalNodeIdentity{root->segment, root->node.value};
+	auto const found = memo.find(root_identity);
+	if (found == memo.end() || found->second.state != VisitState::black) {
+		result.complete = false;
+		return result;
+	}
+	result.value = found->second.gates;
+	return result;
+}
+
+auto storage_stats_semantic_v1(void const* graph_pointer)
+		-> CircuitStorageStats {
+	auto stats = CircuitStorageStats{};
+	auto checked = CheckedStats{stats};
+	if (graph_pointer == nullptr) {
+		stats.complete = false;
+		return stats;
+	}
+	auto const& graph = *static_cast<FrozenGraph const*>(graph_pointer);
+	auto const view = SemanticViewV1{graph};
+
+	checked.add_bytes(stats.graph_capacity_bytes, sizeof(FrozenGraph));
+	checked.add_product(stats.graph_capacity_bytes,
+	                    graph.summary().used_qubits.capacity(), sizeof(Qubit));
+	checked.add_product(stats.graph_capacity_bytes,
+	                    graph.summary().target_qubits.capacity(), sizeof(Qubit));
+	checked.add_product(stats.graph_capacity_bytes,
+	                    graph.summary().root_guards.capacity(), sizeof(Control));
+
+	auto retained = std::unordered_set<ArenaSegment const*>{};
+	auto pending = std::vector<ArenaSegment const*>{graph.segment().get()};
+	auto payloads = PayloadAccounting{stats, checked};
+	while (!pending.empty()) {
+		auto const* segment = pending.back();
+		pending.pop_back();
+		if (segment == nullptr) {
+			checked.incomplete();
+			continue;
+		}
+		if (!retained.insert(segment).second) {
+			continue;
+		}
+
+		checked.add_count(stats.unique_segment_count, 1U);
+		checked.add_count_bytes(stats.unique_physical_node_count,
+		                        stats.physical_node_bytes, segment->nodes.size(),
+		                        sizeof(NodeRecord));
+		checked.add_count_bytes(stats.edge_count, stats.edge_bytes,
+		                        segment->edges.size(), sizeof(NodeRef));
+		checked.add_count_bytes(stats.qubit_operand_count,
+		                        stats.qubit_operand_bytes, segment->qubits.size(),
+		                        sizeof(Qubit));
+		checked.add_count_bytes(stats.control_count, stats.control_bytes,
+		                        segment->controls.size(), sizeof(Control));
+		checked.add_count_bytes(stats.scalar_count, stats.scalar_bytes,
+		                        segment->scalars.size(), sizeof(double));
+		checked.add_count_bytes(
+				stats.payload_index_count, stats.payload_index_bytes,
+				segment->payload_indices.size(), sizeof(std::uint32_t));
+		checked.add_count_bytes(stats.payload_table_entry_count,
+		                        stats.payload_table_bytes, segment->payloads.size(),
+		                        sizeof(PayloadValue));
+		checked.add_count_bytes(stats.import_handle_count,
+		                        stats.import_handle_bytes, segment->imports.size(),
+		                        sizeof(SegmentHandle));
+
+		checked.add_bytes(stats.graph_capacity_bytes, sizeof(ArenaSegment));
+		checked.add_product(stats.graph_capacity_bytes, segment->nodes.capacity(),
+		                    sizeof(NodeRecord));
+		checked.add_product(stats.graph_capacity_bytes, segment->edges.capacity(),
+		                    sizeof(NodeRef));
+		checked.add_product(stats.graph_capacity_bytes, segment->qubits.capacity(),
+		                    sizeof(Qubit));
+		checked.add_product(stats.graph_capacity_bytes,
+		                    segment->controls.capacity(), sizeof(Control));
+		checked.add_product(stats.graph_capacity_bytes, segment->scalars.capacity(),
+		                    sizeof(double));
+		checked.add_product(stats.graph_capacity_bytes,
+		                    segment->payload_indices.capacity(),
+		                    sizeof(std::uint32_t));
+		checked.add_product(stats.graph_capacity_bytes,
+		                    segment->payloads.capacity(), sizeof(PayloadValue));
+		checked.add_product(stats.graph_capacity_bytes, segment->imports.capacity(),
+		                    sizeof(SegmentHandle));
+
+		for (auto const& imported : segment->imports) {
+			if (!imported) {
+				checked.incomplete();
+				continue;
+			}
+			pending.push_back(imported.get());
+		}
+		for (auto const& payload : segment->payloads) {
+			payloads.add(payload);
+		}
+		for (std::size_t index = 0; index < segment->nodes.size(); ++index) {
+			auto const cursor =
+					SemanticCursorV1{segment, NodeId{static_cast<std::uint32_t>(index)}};
+			auto node = view.node(cursor);
+			if (!node) {
+				checked.incomplete();
+				continue;
+			}
+			for (std::size_t child_index = 0; child_index < node->child_count();
+			     ++child_index) {
+				if (!view.child(cursor, child_index)) {
+					checked.incomplete();
+				}
+			}
+		}
+	}
+
+	auto const logical = logical_gate_count_checked_v1(graph);
+	stats.logical_gate_count = logical.value;
+	stats.overflow = stats.overflow || logical.overflow;
+	stats.complete = stats.complete && logical.complete && !stats.overflow;
+
+	checked.add_bytes(stats.total_unique_payload_bytes,
+	                  stats.unique_unitary_payload_bytes);
+	checked.add_bytes(stats.total_unique_payload_bytes,
+	                  stats.unique_isometry_payload_bytes);
+	checked.add_bytes(stats.total_unique_payload_bytes,
+	                  stats.unique_diagonal_payload_bytes);
+	checked.add_bytes(stats.total_unique_payload_bytes,
+	                  stats.unique_pauli_payload_bytes);
+	checked.add_bytes(stats.total_unique_payload_bytes,
+	                  stats.unique_dense_projector_payload_bytes);
+	checked.add_bytes(stats.total_unique_payload_bytes,
+	                  stats.unique_projector_payload_bytes);
+	checked.add_bytes(stats.total_unique_persistent_host_bytes,
+	                  stats.graph_capacity_bytes);
+	checked.add_bytes(stats.total_unique_persistent_host_bytes,
+	                  stats.total_unique_payload_bytes);
+	return stats;
+}
+
+}  // namespace qsvt_tools::circuit::detail

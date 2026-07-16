@@ -6,8 +6,12 @@
 
 #include <boost/mp11/algorithm.hpp>
 #include <boost/mp11/set.hpp>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -45,6 +49,28 @@ concept CircuitCapabilities = detail::valid_circuit_capabilities<Caps>::value;
 template <CircuitCapabilities Caps = unitary_capabilities>
 class Circuit;
 
+struct NodeView;
+struct CircuitStorageStats;
+
+template <class Visitor>
+concept NodeVisitor = std::invocable<Visitor&, NodeView const&>;
+
+template <CircuitCapabilities Caps, NodeVisitor Visitor>
+auto walk(Circuit<Caps> const&, Visitor&&) -> void;
+
+template <CircuitCapabilities Caps>
+[[nodiscard]] auto required_qubits(Circuit<Caps> const&) noexcept
+		-> std::uint32_t;
+
+template <CircuitCapabilities Caps>
+[[nodiscard]] auto logical_gate_count(Circuit<Caps> const&) -> std::size_t;
+
+template <CircuitCapabilities Caps>
+[[nodiscard]] auto format_as(Circuit<Caps> const&) -> std::string;
+
+template <CircuitCapabilities Caps>
+[[nodiscard]] auto storage_stats(Circuit<Caps> const&) -> CircuitStorageStats;
+
 template <Expression E>
 [[nodiscard]] auto freeze(E&& expression, RegisterShape shape)
 		-> std::expected<Circuit<capabilities_t<E>>, FreezeError>;
@@ -75,6 +101,17 @@ class Circuit final {
 	std::shared_ptr<detail::FrozenGraph const> graph_;
 
 	friend struct detail::CircuitAccess;
+	template <CircuitCapabilities OtherCaps, NodeVisitor Visitor>
+	friend auto walk(Circuit<OtherCaps> const&, Visitor&&) -> void;
+	template <CircuitCapabilities OtherCaps>
+	friend auto required_qubits(Circuit<OtherCaps> const&) noexcept
+			-> std::uint32_t;
+	template <CircuitCapabilities OtherCaps>
+	friend auto logical_gate_count(Circuit<OtherCaps> const&) -> std::size_t;
+	template <CircuitCapabilities OtherCaps>
+	friend auto format_as(Circuit<OtherCaps> const&) -> std::string;
+	template <CircuitCapabilities OtherCaps>
+	friend auto storage_stats(Circuit<OtherCaps> const&) -> CircuitStorageStats;
 	template <Expression E>
 	friend auto freeze(E&&, RegisterShape)
 			-> std::expected<Circuit<capabilities_t<E>>, FreezeError>;

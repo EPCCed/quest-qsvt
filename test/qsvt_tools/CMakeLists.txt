@@ -7,6 +7,8 @@ target_sources(
 				circuit_payload_tests.cpp
 				circuit_expression_tests.cpp
 				circuit_freeze_tests.cpp
+				circuit_inspection_tests.cpp
+				circuit_stats_tests.cpp
 				gate_registry_tests.cpp
 )
 target_link_libraries(

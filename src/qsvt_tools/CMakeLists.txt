@@ -30,12 +30,18 @@ target_sources(
 				 include/circuit/errors.hpp
 				 include/circuit/expression.hpp
 				 include/circuit/freeze.hpp
+				 include/circuit/inspection.hpp
 				 include/circuit/payloads.hpp
+				 include/circuit/stats.hpp
 				 include/circuit/values.hpp
 				 include/gates/gates.hpp
 				 include/gates/registry.hpp
 				 include/gates/traits.hpp
 	PRIVATE src/circuit/freeze.cpp
+				src/circuit/inspection.cpp
+				src/circuit/semantic_view_v1.hpp
+				src/circuit/stats.cpp
+				src/circuit/stats_test_fixture.hpp
 				src/circuit/gates.cpp
 				src/circuit/payloads.cpp
 				src/circuit/values.cpp
