@@ -19,6 +19,7 @@ project(
 include(GNUInstallDirs)
 
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
+include(cmake/AddPublicHeaderChecks.cmake)
 include(cmake/PreventInSourceBuilds.cmake)
 include(cmake/CPM.cmake)
 include(ProjectOptions.cmake)

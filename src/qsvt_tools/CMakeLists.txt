@@ -8,7 +8,7 @@ target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
 target_link_libraries(qsvt_tools PUBLIC range-v3::range-v3)
 
 target_link_libraries(qsvt_tools PUBLIC utilities)
-target_link_libraries(qsvt_tools PRIVATE QuEST::QuEST)
+target_link_libraries(qsvt_tools PUBLIC QuEST::QuEST)
 target_link_libraries(qsvt_tools PUBLIC qsvt_config)
 target_link_libraries(qsvt_tools PUBLIC convert)
 target_link_libraries(qsvt_tools PUBLIC qsp_phase_conventions)
@@ -32,9 +32,6 @@ target_sources(
 				 include/encoding/block_encoding.hpp
 				 include/encoding/hermitianization.hpp
 				 include/encoding/projected_unitary_encoding.hpp
-				 include/sampling/channel.hpp
-				 include/sampling/ensemble.hpp
-				 include/sampling/stochastic.hpp
 				 include/gates.hpp
 				 include/gates/base.hpp
 				 include/gates/controlled.hpp

@@ -155,8 +155,9 @@ Key integration points:
 - Legacy MATLAB `.mat` files remain available via `utils::load_matlab_data()` when compatibility is required
 
 **QSP input (`--qsp` / `--angles`)**  
-- Phase list: `{ "angles": [theta0, theta1, ...] }`  
-- Generalised QSP payload: `{ "phi": [...], "psi": [...], "lambda": 0.0 }`  
+- py-qsp symmetric `Wx`: `{ "convention": "pyqsp-wx-symmetric", "angles": [theta0, theta1, ...] }`
+- py-qsp Laurent `Wx`: `{ "convention": "pyqsp-wx-laurent", "angles": [theta0, theta1, ...] }`
+- Generalised QSP payload: `{ "phi": [...], "psi": [...] }`
 - Polynomial definition:
   ```json
   {
@@ -258,16 +259,24 @@ The implementation supports Generalized QSVT, which extends standard QSVT to han
 - MPI parallelization for distributed simulation
 - Memory-efficient state vector representation
 
-## Roadmap: Stochastic QSVT Implementation
+## Roadmap: Deterministic Core, Then Channels and Stochastic QSVT
 
-### Planned Enhancement: Stochastic Quantum Signal Processing
+The current independently shippable milestone is limited to a backend-neutral,
+typed immutable deterministic circuit DAG and a dedicated QuEST executor. Its
+circuit registry remains unitary; route-level projection and postselection are
+transform metadata and high-level execution operations.
 
-Based on recent theoretical advances (Martyn and Rall, "Halving the cost of quantum algorithms with randomization"), we plan to implement stochastic QSVT that achieves:
+A channel layer will be designed separately after the deterministic API is
+complete. Only that later milestone may introduce probabilistic mixtures,
+projection and postselection as channel operations, partial trace,
+density-matrix execution, sampled trajectories, and stochastic-QSVT
+certificates. There is no provisional public channel, stochastic ensemble,
+density-matrix policy, or random-number API in this milestone. Do not restore or
+adapt the removed sampling prototypes.
 
-#### Performance Improvements
-- **~50% reduction** in average query complexity
-- **Quadratic error suppression** \f$(\varepsilon → \mathcal{O}(\varepsilon^{2}))\f$ through randomized compilation
-- **Enhanced simulation capabilities** for studying quantum algorithm performance
+Martyn and Rall's "Halving the cost of quantum algorithms with randomization"
+motivates stochastic QSVT as a future research direction, including a target of
+roughly halving average query complexity while retaining the required accuracy.
 
 #### Mathematical Foundation
 
@@ -287,47 +296,12 @@ P_j(x) = \sum_{n=0}^{d/2} c_n T_n(x) + c_{(d/2+j)} T_{(d/2+j)}(x)
 
 with probability distribution \f$p_j \propto \left|c_{(d/2+j)}\right|\f$.
 
-#### Implementation Strategy
-
-**Phase 1**: Core infrastructure extension
-- `StochasticPolynomialEnsemble` class for ensemble management
-- `StochasticQSVTChannel` for density matrix quantum channels
-- Integration with existing block encoding framework
-
-**Phase 2**: Quantum channel implementation
-- Leverage QuEST's density matrix support (`createDensityQureg`)
-- Implement channel application: \f$\Lambda(\rho) = \sum_j p_j P_j \rho P_j^{\dagger}\f$
-- Statistical sampling and expectation value estimation
-
-**Phase 3**: Advanced features
-- Adaptive sampling strategies
-- Parallelization across multiple quantum states
-- Benchmarking against deterministic implementation
-
-#### Expected Outcomes
+#### Research Targets
 
 | Metric | Deterministic QSVT | Stochastic QSVT | Improvement |
 |--------|-------------------|-----------------|-------------|
 | Average Query Complexity | \f$d\f$ | \f$d/2 + \mathcal{O}(1)\f$ | \f$\approx 2\times\f$ speedup |
 | Error Scaling | \f$\mathcal{O}(\varepsilon)\f$ | \f$\mathcal{O}(\varepsilon)\f$ | Same accuracy |
-| Memory Usage | Single circuit | Ensemble storage | Modest increase |
-
-#### Technical Implementation
-
-```cpp
-// Planned API extensions
-namespace qsvt_tools::stochastic {
-  class StochasticQSVTChannel {
-    // Apply stochastic channel to density matrix
-    auto apply_channel(Qureg& density_qureg, size_t num_samples, std::mt19937& rng) const -> bool;
-    
-    // Estimate expectation value via sampling
-    template<typename Observable>
-    auto estimate_expectation(Observable const& obs, size_t num_samples, std::mt19937& rng) const 
-        -> std::pair<double, double>; // mean, std_dev
-  };
-}
-```
 
 ### Future Extensions
 1. **Noise-Aware Stochastic QSP**: Integration with QuEST's noise models

@@ -90,6 +90,7 @@ target_sources(
 add_subdirectory(utils)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
+add_subdirectory(public_headers)
 if(quest_qsvt_ENABLE_INTERVALS)
 	add_subdirectory(intervals)
 endif()

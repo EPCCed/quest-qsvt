@@ -361,7 +361,19 @@ This implementation supports Generalized QSVT extensions:
 - **Space Complexity**: \f$\mathcal{O}(\log{n})\f$ qubits for n×n matrix
 - **Simulation Scale**: Supports matrices up to ~20 qubits \f$(1M\times1M)\f$
 
-## Roadmap: Stochastic QSVT
+## Roadmap: Deterministic Core, Then Channels and Stochastic QSVT
+
+The current milestone completes the backend-neutral typed immutable
+deterministic circuit DAG and its dedicated QuEST executor while preserving
+deterministic QSP/QSVT semantics. The circuit registry remains unitary;
+route-level projection and postselection stay in transform metadata and
+high-level execution.
+
+A separately designed channel layer and stochastic QSVT follow only after the
+deterministic API is complete. No provisional public channel, sampling,
+stochastic-ensemble, density-matrix-policy, or random-number API is supported in
+this milestone; future replacements will be designed against the completed
+deterministic core rather than adapted from the removed prototypes.
 
 ### Planned Enhancement
 
