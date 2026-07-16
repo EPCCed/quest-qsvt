@@ -97,6 +97,29 @@ bytes are independent of QSVT degree, native compilation is once per
 payload/orientation, and scratch high-water storage is bounded by the largest
 active structured matrix.
 
+The black-box legacy characterization suite fixes the execution semantics of
+every deterministic unitary gate family, all standard and generalized routes,
+tagged py-qsp phase order, postselection probabilities, and unique-payload
+storage without inspecting circuit nodes or gate base classes. For degrees 1,
+16, 64, and 128, the suite requires unique dense payload bytes to remain
+degree-independent and requires copy, adjoint, control, and shift to add no
+dense payload bytes. Exact register sizes are derived from public factory
+arguments and generalized-layout metadata; because the legacy executor has no
+public required-qubit preflight, the suite does not deliberately invoke it on
+an undersized QuEST register, which would be unsafe to characterize in-process.
+
+### Model-Level Storage Comparison
+
+For the documented degree-100 QSVT model on a 1024 by 1024 input, eagerly
+expanding the repeated dense matrices would occupy about `12.56 GiB`, whereas
+identity-sharing the unique 2048 by 2048 complex block-encoding payload
+requires approximately `64 MiB` plus graph and scalar metadata. These are
+model-level persistent circuit-storage quantities, not measurements of process
+resident set size (RSS). Prepared/native matrices, structured scratch, the
+QuEST state vector, allocator overhead, shared libraries, and measured RSS are
+separate categories. Consequently the unit tests assert exact persistent
+payload invariants and do not impose a platform-specific RSS bound.
+
 ## Guarantees and Empirical Evidence
 
 `BlockEncodingGuarantee`, `ValidationEvidence`, `TransformErrorReport`, and
