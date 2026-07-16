@@ -14,6 +14,7 @@
 #include <boost/mp11/algorithm.hpp>
 #include <boost/mp11/list.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <complex>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -551,6 +552,33 @@ TEST_CASE("Recording retains controlled one-target phase-shift semantics",
 	CHECK(instructions.front().controls ==
 	      std::vector<Control>{Control{Qubit{1U}, true}});
 	CHECK(instructions.front().scalars == std::vector<double>{0.625});
+}
+
+TEST_CASE("Recording retains controlled one-target global diagonal phase",
+          "[circuit][recording][execution][payload]") {
+	auto const phase = std::exp(std::complex<double>{0.0, 0.625});
+	auto diagonal_values = Eigen::VectorXcd{2};
+	diagonal_values << phase, phase;
+	auto diagonal = make_diagonal(std::move(diagonal_values));
+	REQUIRE(diagonal);
+
+	auto frozen =
+			freeze(control(gate(DiagonalUnitary{{Qubit{0U}}, *diagonal}),
+		                   make_controls({Control{Qubit{1U}, false}})),
+		           RegisterShape{2U});
+	REQUIRE(frozen);
+	auto recorded = record(*frozen);
+	REQUIRE(recorded);
+	auto const instructions = recorded->instructions();
+	REQUIRE(instructions.size() == 1U);
+	CHECK(instructions.front().gate == "diagonal_unitary");
+	CHECK(instructions.front().orientation == Orientation::forward);
+	CHECK(instructions.front().targets == std::vector<Qubit>{Qubit{0U}});
+	CHECK(instructions.front().controls ==
+	      std::vector<Control>{Control{Qubit{1U}, false}});
+	CHECK(instructions.front().scalars.empty());
+	CHECK(instructions.front().payload_keys ==
+	      std::vector<PayloadKey>{PayloadKey{0U}});
 }
 
 TEST_CASE("Recording payload keys follow semantic identity and emission order",
