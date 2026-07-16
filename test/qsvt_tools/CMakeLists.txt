@@ -306,6 +306,7 @@ add_executable(unit_tests_quest_executor)
 target_sources(
 	unit_tests_quest_executor
 	PRIVATE quest_executor_lowering_tests.cpp
+				quest_executor_resource_tests.cpp
 )
 target_include_directories(
 	unit_tests_quest_executor
@@ -315,11 +316,13 @@ target_link_libraries(
 	unit_tests_quest_executor
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 				quest_qsvt::quest_qsvt_options
-				Catch2::Catch2WithMain
+				quest_test_runner
 				qsvt_quest_executor
 )
 catch_discover_tests(
 	unit_tests_quest_executor
+	TEST_SPEC
+	"[lowering]"
 	TEST_PREFIX
 	"unittests.quest_executor.lowering."
 	REPORTER
@@ -328,6 +331,21 @@ catch_discover_tests(
 	.
 	OUTPUT_PREFIX
 	"unittests.quest_executor.lowering."
+	OUTPUT_SUFFIX
+	.xml
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[resources]"
+	TEST_PREFIX
+	"unittests.quest_executor.resources."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.resources."
 	OUTPUT_SUFFIX
 	.xml
 )

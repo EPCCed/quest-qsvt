@@ -1,0 +1,128 @@
+#pragma once
+
+#include <quest.h>
+
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <type_traits>
+
+namespace qsvt_tools::backend::quest::detail {
+
+enum class NativeErrorCode : std::uint8_t {
+	environment_inactive,
+	operation_failed,
+};
+
+enum class NativeOperation : std::uint8_t {
+	create,
+	write,
+	sync,
+	apply,
+};
+
+enum class NativeResourceKind : std::uint8_t {
+	none,
+	dense,
+	diagonal,
+};
+
+struct NativeError final {
+	NativeErrorCode code{};
+	NativeOperation operation{};
+	NativeResourceKind resource{};
+	std::optional<std::size_t> attempt_ordinal{};
+	auto operator==(NativeError const&) const -> bool = default;
+};
+
+template <class Api>
+concept NativeCompMatrApi =
+		std::is_nothrow_move_constructible_v<typename Api::CompMatrix> &&
+		std::is_nothrow_move_assignable_v<typename Api::CompMatrix> &&
+		std::is_nothrow_destructible_v<typename Api::CompMatrix> &&
+		requires(Api& api,
+             Api const& const_api,
+             typename Api::CompMatrix& matrix,
+             std::uint32_t qubits,
+             std::size_t row,
+             std::size_t column,
+             qcomp value) {
+			{ const_api.environment_active() } noexcept -> std::same_as<bool>;
+			{
+				api.create_comp_matrix(qubits)
+			} -> std::same_as<std::expected<typename Api::CompMatrix, NativeError>>;
+			{
+				api.write_comp(matrix, row, column, value)
+			} -> std::same_as<std::expected<void, NativeError>>;
+			{
+				api.sync_comp(matrix)
+			} -> std::same_as<std::expected<void, NativeError>>;
+			{ api.destroy_comp(matrix) } noexcept -> std::same_as<void>;
+		};
+
+template <class Api>
+concept NativeDiagMatrApi =
+		std::is_nothrow_move_constructible_v<typename Api::DiagMatrix> &&
+		std::is_nothrow_move_assignable_v<typename Api::DiagMatrix> &&
+		std::is_nothrow_destructible_v<typename Api::DiagMatrix> &&
+		requires(Api& api,
+             Api const& const_api,
+             typename Api::DiagMatrix& matrix,
+             std::uint32_t qubits,
+             std::size_t index,
+             qcomp value) {
+			{ const_api.environment_active() } noexcept -> std::same_as<bool>;
+			{
+				api.create_diag_matrix(qubits)
+			} -> std::same_as<std::expected<typename Api::DiagMatrix, NativeError>>;
+			{
+				api.write_diag(matrix, index, value)
+			} -> std::same_as<std::expected<void, NativeError>>;
+			{
+				api.sync_diag(matrix)
+			} -> std::same_as<std::expected<void, NativeError>>;
+			{ api.destroy_diag(matrix) } noexcept -> std::same_as<void>;
+		};
+
+class QuestNativeApi final {
+ public:
+	using CompMatrix = CompMatr;
+	using DiagMatrix = DiagMatr;
+
+	QuestNativeApi() = default;
+	~QuestNativeApi() = default;
+	QuestNativeApi(QuestNativeApi const&) = delete;
+	auto operator=(QuestNativeApi const&) -> QuestNativeApi& = delete;
+	QuestNativeApi(QuestNativeApi&&) = delete;
+	auto operator=(QuestNativeApi&&) -> QuestNativeApi& = delete;
+
+	[[nodiscard]] auto environment_active() const noexcept -> bool;
+
+	[[nodiscard]] auto create_comp_matrix(std::uint32_t qubits)
+			-> std::expected<CompMatrix, NativeError>;
+	[[nodiscard]] auto write_comp(CompMatrix& matrix,
+	                              std::size_t row,
+	                              std::size_t column,
+	                              qcomp value)
+			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto sync_comp(CompMatrix& matrix)
+			-> std::expected<void, NativeError>;
+	void destroy_comp(CompMatrix& matrix) noexcept;
+
+	[[nodiscard]] auto create_diag_matrix(std::uint32_t qubits)
+			-> std::expected<DiagMatrix, NativeError>;
+	[[nodiscard]] auto write_diag(DiagMatrix& matrix,
+	                              std::size_t index,
+	                              qcomp value)
+			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto sync_diag(DiagMatrix& matrix)
+			-> std::expected<void, NativeError>;
+	void destroy_diag(DiagMatrix& matrix) noexcept;
+};
+
+static_assert(NativeCompMatrApi<QuestNativeApi>);
+static_assert(NativeDiagMatrApi<QuestNativeApi>);
+
+}  // namespace qsvt_tools::backend::quest::detail
