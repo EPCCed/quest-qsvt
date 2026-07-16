@@ -100,7 +100,7 @@ auto monomial_phases(std::size_t power, double coefficient)
 	return std::move(*phases);
 }
 
-enum class SVDOutput { LeftFromRight, RightFromRight };
+enum class SVDOutput { LeftFromRight, LeftFromLeft, RightFromRight };
 
 auto svd_polynomial_operator(Eigen::MatrixXcd const& matrix,
 	                           std::size_t power,
@@ -119,9 +119,12 @@ auto svd_polynomial_operator(Eigen::MatrixXcd const& matrix,
 		                     std::pow(svd.singularValues()(index) / alpha,
 		                              static_cast<double>(power));
 	}
-	auto const diagonal = transformed.asDiagonal();
+	Eigen::MatrixXcd const diagonal = transformed.asDiagonal();
 	if (output == SVDOutput::LeftFromRight) {
 		return (svd.matrixU() * diagonal * svd.matrixV().adjoint()).eval();
+	}
+	if (output == SVDOutput::LeftFromLeft) {
+		return (svd.matrixU() * diagonal * svd.matrixU().adjoint()).eval();
 	}
 	return (svd.matrixV() * diagonal * svd.matrixV().adjoint()).eval();
 }
@@ -195,28 +198,64 @@ TEST_CASE("legacy contract standard QSVT matches the dense SVD output block",
 	double constexpr coefficient = 0.23;
 	auto const matrix = nonhermitian_matrix();
 	auto const input = contract_input();
-	auto const phases = monomial_phases(1, coefficient);
 	auto const required = query_qubits(matrix) + 1;
+	REQUIRE_FALSE(matrix.isApprox(matrix.adjoint()));
 
-	ContractQureg qureg(required);
-	set_classic_top_block_input(qureg.value(), input);
-	REQUIRE(qsvt_tools::apply_qsvt(qureg.value(), matrix, phases));
-	auto const actual =
-			extract_classic_output_block(qureg.value(), 2, phases.values().size());
-	Eigen::VectorXcd const expected = svd_polynomial_operator(
-			matrix, 1, coefficient, SVDOutput::LeftFromRight) *
-	                      input;
-	check_complex_vector(actual, expected);
-	CHECK_THAT(calcTotalProb(qureg.value()),
+	auto const odd_phases = monomial_phases(1, coefficient);
+	ContractQureg odd_qureg(required);
+	set_classic_top_block_input(odd_qureg.value(), input);
+	REQUIRE(qsvt_tools::apply_qsvt(odd_qureg.value(), matrix, odd_phases));
+	Eigen::VectorXcd const odd_actual = extract_classic_output_block(
+			odd_qureg.value(), 2, odd_phases.values().size());
+	Eigen::VectorXcd const odd_expected =
+			svd_polynomial_operator(matrix, 1, coefficient,
+			                        SVDOutput::LeftFromRight) *
+			input;
+	check_complex_vector(odd_actual, odd_expected);
+	CHECK_THAT(calcTotalProb(odd_qureg.value()),
 	           Catch::Matchers::WithinAbs(1.0, kTransformTolerance));
 
-	ContractQureg rejected(required);
-	set_classic_top_block_input(rejected.value(), input);
-	auto const before = qureg_state(rejected.value());
+	auto const even_phases = monomial_phases(2, coefficient);
+	ContractQureg even_qureg(required);
+	set_classic_top_block_input(even_qureg.value(), input);
+	REQUIRE(qsvt_tools::apply_qsvt(even_qureg.value(), matrix, even_phases));
+	Eigen::VectorXcd const even_actual = extract_classic_output_block(
+			even_qureg.value(), 2, even_phases.values().size());
+	Eigen::VectorXcd const even_expected =
+			svd_polynomial_operator(matrix, 2, coefficient,
+			                        SVDOutput::RightFromRight) *
+			input;
+	Eigen::VectorXcd const left_from_right =
+			svd_polynomial_operator(matrix, 2, coefficient,
+			                        SVDOutput::LeftFromRight) *
+			input;
+	Eigen::VectorXcd const left_from_left =
+			svd_polynomial_operator(matrix, 2, coefficient,
+			                        SVDOutput::LeftFromLeft) *
+			input;
+	REQUIRE((even_expected - left_from_right).norm() > 1e-3);
+	REQUIRE((even_expected - left_from_left).norm() > 1e-3);
+	check_complex_vector(even_actual, even_expected);
+	CHECK_THAT(calcTotalProb(even_qureg.value()),
+	           Catch::Matchers::WithinAbs(1.0, kTransformTolerance));
+
+	ContractQureg odd_rejected(required);
+	set_classic_top_block_input(odd_rejected.value(), input);
+	Eigen::VectorXcd const odd_before = qureg_state(odd_rejected.value());
 	CHECK(qsvt_tools::apply_qsvt_checked(
-			rejected.value(), matrix, phases, qsvt_tools::GQSVTPostselection::Odd) ==
+			odd_rejected.value(), matrix, odd_phases,
+			qsvt_tools::GQSVTPostselection::Odd) ==
 	      qsvt_tools::QSVTApplyStatus::UnsupportedPostselection);
-	check_complex_vector(qureg_state(rejected.value()), before, 0.0);
+	check_complex_vector(qureg_state(odd_rejected.value()), odd_before, 0.0);
+
+	ContractQureg even_rejected(required);
+	set_classic_top_block_input(even_rejected.value(), input);
+	Eigen::VectorXcd const even_before = qureg_state(even_rejected.value());
+	CHECK(qsvt_tools::apply_qsvt_checked(
+			even_rejected.value(), matrix, even_phases,
+			qsvt_tools::GQSVTPostselection::Even) ==
+	      qsvt_tools::QSVTApplyStatus::UnsupportedPostselection);
+	check_complex_vector(qureg_state(even_rejected.value()), even_before, 0.0);
 }
 
 TEST_CASE("legacy contract GQSVT routes preserve postselected SVD blocks",

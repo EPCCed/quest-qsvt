@@ -219,10 +219,12 @@ auto axis_rotation(double angle, Eigen::Vector3d axis) -> Eigen::Matrix2cd {
 	axis.normalize();
 	auto const c = std::cos(angle / 2.0);
 	auto const s = std::sin(angle / 2.0);
-	auto const generator = axis.x() * pauli_matrix('X') +
-	                       axis.y() * pauli_matrix('Y') +
-	                       axis.z() * pauli_matrix('Z');
-	return c * Eigen::Matrix2cd::Identity() - complex_t{0.0, s} * generator;
+	Eigen::Matrix2cd const generator =
+			axis.x() * pauli_matrix('X') + axis.y() * pauli_matrix('Y') +
+			axis.z() * pauli_matrix('Z');
+	Eigen::Matrix2cd const rotation =
+			c * Eigen::Matrix2cd::Identity() - complex_t{0.0, s} * generator;
+	return rotation;
 }
 
 auto gqsvt_rotation(double theta, double phi, double lambda)
@@ -350,7 +352,8 @@ auto gate_specs() -> std::vector<GateSpec> {
 	    axis_rotation(rotation_angle, Eigen::Vector3d::UnitY()));
 	add("rotate Z", gates::RotateZOperation(0, rotation_angle), {0},
 	    axis_rotation(rotation_angle, Eigen::Vector3d::UnitZ()));
-	auto const axis = Eigen::Vector3d{0.4, -0.7, 0.2}.normalized();
+	Eigen::Vector3d const axis =
+			Eigen::Vector3d{0.4, -0.7, 0.2}.normalized();
 	add("axis rotation", gates::RotateAroundAxisOperation(0, 0.51, axis), {0},
 	    axis_rotation(0.51, axis));
 

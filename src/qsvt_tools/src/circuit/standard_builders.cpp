@@ -28,7 +28,11 @@ CircuitBuildResult Circuit::build_qsvt_circuit(
 		return Circuit{};
 	};
 
-	if (auto phase = append_phase(encoding.left, reflection_phases.front());
+	// Tang--Tian Theorem 10 bookends even sequences with Pi_R. Nodes are
+	// stored in execution order, so the even inner pair is U, Pi_L, U^dagger.
+	auto const& initial_projector =
+			(degree & 1U) == 0U ? encoding.right : encoding.left;
+	if (auto phase = append_phase(initial_projector, reflection_phases.front());
 	    !phase) {
 		return std::unexpected(phase.error());
 	}
@@ -57,13 +61,13 @@ CircuitBuildResult Circuit::build_qsvt_circuit(
 		}
 	} else {
 		for (std::size_t j = 1; j <= degree / 2U; ++j) {
-			nodes.push_back(encoding.adjoint);
+			nodes.push_back(encoding.unitary);
 			if (auto phase =
 			        append_phase(encoding.left, reflection_phases[2U * j - 1U]);
 			    !phase) {
 				return std::unexpected(phase.error());
 			}
-			nodes.push_back(encoding.unitary);
+			nodes.push_back(encoding.adjoint);
 			if (auto phase = append_phase(encoding.right, reflection_phases[2U * j]);
 			    !phase) {
 				return std::unexpected(phase.error());
