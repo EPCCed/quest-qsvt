@@ -292,7 +292,10 @@ auto source_magnitude_bounds(ProofArithmetic& proof, std::complex<double> value)
 	        .upper = proof.root_upward(upper_sum)};
 }
 
-enum class ProductKind : std::uint8_t { left_gram, right_gram };
+enum class ProductKind : std::uint8_t {
+	source_adjoint_times_source,
+	source_times_source_adjoint,
+};
 
 auto product_entry(ProofArithmetic& proof,
                    Eigen::MatrixXcd const& value,
@@ -301,14 +304,14 @@ auto product_entry(ProofArithmetic& proof,
                    Eigen::Index column) -> ComplexInterval {
 	auto sum = ComplexInterval{};
 	auto magnitude_sum = 0.0;
-	auto const inner =
-			kind == ProductKind::left_gram ? value.rows() : value.cols();
+	auto const source_adjoint_times_source =
+			kind == ProductKind::source_adjoint_times_source;
+	auto const inner = source_adjoint_times_source ? value.rows() : value.cols();
 	for (Eigen::Index index = 0; index < inner; ++index) {
-		auto const conjugated = kind == ProductKind::left_gram
-		                            ? value(index, row)
-		                            : value(column, index);
-		auto const ordinary = kind == ProductKind::left_gram ? value(index, column)
-		                                                     : value(row, index);
+		auto const conjugated =
+				source_adjoint_times_source ? value(index, row) : value(column, index);
+		auto const ordinary =
+				source_adjoint_times_source ? value(index, column) : value(row, index);
 		auto const left_magnitude = source_magnitude_bounds(proof, conjugated);
 		auto const right_magnitude = source_magnitude_bounds(proof, ordinary);
 		magnitude_sum = proof.add_upward(
@@ -402,8 +405,9 @@ auto source_bounds(ProofArithmetic& proof, Eigen::MatrixXcd const& value)
 auto gram_bound(ProofArithmetic& proof,
                 Eigen::MatrixXcd const& value,
                 ProductKind kind) -> MatrixBound {
-	auto const dimension =
-			kind == ProductKind::left_gram ? value.cols() : value.rows();
+	auto const dimension = kind == ProductKind::source_adjoint_times_source
+	                           ? value.cols()
+	                           : value.rows();
 	return matrix_bound(
 			proof, dimension, dimension, [&](Eigen::Index row, Eigen::Index column) {
 				auto product = product_entry(proof, value, kind, row, column);
@@ -416,8 +420,13 @@ auto gram_bound(ProofArithmetic& proof,
 auto unitary_numerics(Eigen::MatrixXcd const& value)
 		-> std::expected<UnitaryNumerics, BuildError> {
 	auto proof = ProofArithmetic{};
-	auto const left = gram_bound(proof, value, ProductKind::left_gram);
-	auto const right = gram_bound(proof, value, ProductKind::right_gram);
+	// QuEST validates M M^dagger. The direct view therefore retains the
+	// source-times-adjoint defect and row norm; its adjoint retains M^dagger M
+	// and the corresponding source column norm.
+	auto const left =
+			gram_bound(proof, value, ProductKind::source_times_source_adjoint);
+	auto const right =
+			gram_bound(proof, value, ProductKind::source_adjoint_times_source);
 	auto const source = source_bounds(proof, value);
 	if (!proof.valid()) {
 		return std::unexpected{
@@ -435,7 +444,8 @@ auto unitary_numerics(Eigen::MatrixXcd const& value)
 auto isometry_numerics(Eigen::MatrixXcd const& value)
 		-> std::expected<IsometryNumerics, BuildError> {
 	auto proof = ProofArithmetic{};
-	auto const gram = gram_bound(proof, value, ProductKind::left_gram);
+	auto const gram =
+			gram_bound(proof, value, ProductKind::source_adjoint_times_source);
 	auto const source = source_bounds(proof, value);
 	if (!proof.valid()) {
 		return std::unexpected{
@@ -488,21 +498,25 @@ auto projector_numerics(Eigen::MatrixXcd const& value)
 						std::conj(static_cast<std::complex<double>>(value(column, row)));
 				return complex_subtract(proof, left, adjoint);
 			});
-	auto const left = matrix_bound(
-			proof, value.rows(), value.cols(),
-			[&](Eigen::Index row, Eigen::Index column) {
-				return complex_subtract(
-						proof,
-						product_entry(proof, value, ProductKind::left_gram, row, column),
-						value(row, column));
-			});
+	auto const left =
+			matrix_bound(proof, value.rows(), value.cols(),
+	                 [&](Eigen::Index row, Eigen::Index column) {
+										 return complex_subtract(
+												 proof,
+												 product_entry(proof, value,
+		                                   ProductKind::source_times_source_adjoint,
+		                                   row, column),
+												 value(row, column));
+									 });
 	auto const right = matrix_bound(
 			proof, value.rows(), value.cols(),
 			[&](Eigen::Index row, Eigen::Index column) {
 				return complex_subtract(
 						proof,
-						product_entry(proof, value, ProductKind::right_gram, row, column),
-						value(row, column));
+						product_entry(proof, value,
+		                      ProductKind::source_adjoint_times_source, row,
+		                      column),
+						std::conj(static_cast<std::complex<double>>(value(column, row))));
 			});
 	if (!proof.valid()) {
 		return std::unexpected{

@@ -2,6 +2,7 @@
 
 #include "native_api.hpp"
 #include "native_resource.hpp"
+#include "unitary_certificate.hpp"
 #include "validation.hpp"
 
 #include <algorithm>
@@ -322,16 +323,39 @@ class NativeMatrixCache final {
 		                               testing::NativeCacheLimits{});
 	}
 
-	[[nodiscard]] auto dense_at(DenseNativeIndex index) noexcept ->
-			typename Api::CompMatrix& {
-		assert(index.value() < dense_.size());
-		return dense_[index.value()].get();
-	}
-
-	[[nodiscard]] auto diagonal_at(DiagonalNativeIndex index) noexcept ->
-			typename Api::DiagMatrix& {
+	[[nodiscard]] auto diagonal_at(DiagonalNativeIndex index) const noexcept ->
+			typename Api::DiagMatrix const& {
 		assert(index.value() < diagonal_.size());
 		return diagonal_[index.value()].get();
+	}
+
+	[[nodiscard]] auto bind_dense_certificate(DenseNativeIndex index,
+	                                          ProofContext context) const noexcept
+			-> CertifiedCompMatrRef
+		requires std::same_as<typename Api::CompMatrix, CompMatr>
+	{
+		assert(index.value() < dense_.size());
+		auto const& entry = dense_[index.value()];
+		context.application = dense_application_identity(index);
+		return CertifiedCompMatrRef{entry.owner.get(),
+		                            std::addressof(entry.owner.get()),
+		                            std::addressof(entry.content_generation),
+		                            std::addressof(entry.ready_generation),
+		                            std::addressof(entry.ready),
+		                            entry.ready_generation,
+		                            context};
+	}
+
+	[[nodiscard]] auto dense_application_identity(
+			DenseNativeIndex index) const noexcept -> ApplicationIdentity {
+		assert(index.value() < dense_.size());
+		auto const& entry = dense_[index.value()];
+		return ApplicationIdentity{
+				.owner = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(
+						std::addressof(entry.owner.get()))),
+				.value = static_cast<std::uint64_t>(entry.payload.value),
+				.orientation = static_cast<std::uint64_t>(entry.orientation),
+		};
 	}
 
 	[[nodiscard]] auto stats() const noexcept -> NativeMatrixCacheStats {
@@ -342,9 +366,33 @@ class NativeMatrixCache final {
 	using DenseOwner = UniqueNativeCompMatr<Api>;
 	using DiagonalOwner = UniqueNativeDiagMatr<Api>;
 	using LookupEntry = native_cache_detail::NativeLookupEntry;
+	[[nodiscard]] auto dense_at(DenseNativeIndex index) const noexcept ->
+			typename Api::CompMatrix const& {
+		assert(index.value() < dense_.size());
+		return dense_[index.value()].owner.get();
+	}
+	struct DenseEntry final {
+		DenseOwner owner;
+		std::uint64_t content_generation{};
+		std::uint64_t ready_generation{};
+		bool ready{};
+		PayloadIdentity payload{};
+		gates::Orientation orientation{};
+
+		explicit DenseEntry(DenseOwner&& value,
+		                    PayloadIdentity identity,
+		                    gates::Orientation selected_orientation) noexcept
+				: owner{std::move(value)},
+					payload{identity},
+					orientation{selected_orientation} {}
+		DenseEntry(DenseEntry&&) noexcept = default;
+		auto operator=(DenseEntry&&) -> DenseEntry& = delete;
+		DenseEntry(DenseEntry const&) = delete;
+		auto operator=(DenseEntry const&) -> DenseEntry& = delete;
+	};
 
 	inline static constexpr bool publication_types_nothrow =
-			std::is_nothrow_move_constructible_v<DenseOwner> &&
+			std::is_nothrow_move_constructible_v<DenseEntry> &&
 			std::is_nothrow_move_constructible_v<DiagonalOwner> &&
 			std::is_nothrow_constructible_v<NativeMatrixKey,
 	                                    PayloadIdentity,
@@ -496,6 +544,8 @@ class NativeMatrixCache final {
 		if (!owner) {
 			return std::unexpected(NativeCacheError{owner.error()});
 		}
+		auto dense_entry = DenseEntry{std::move(*owner), key.payload, orientation};
+		++dense_entry.content_generation;
 		auto const dimension = static_cast<std::size_t>(payload->value().rows());
 		for (auto const row : std::views::iota(std::size_t{}, dimension)) {
 			for (auto const column : std::views::iota(std::size_t{}, dimension)) {
@@ -506,22 +556,24 @@ class NativeMatrixCache final {
 								: std::conj(payload->value()(static_cast<Eigen::Index>(column),
 				                                     static_cast<Eigen::Index>(row)));
 				auto written =
-						api_->write_comp(owner->get(), row, column,
+						api_->write_comp(dense_entry.owner.get(), row, column,
 				                     native_cache_detail::native_value(source));
 				if (!written) {
 					return std::unexpected(NativeCacheError{written.error()});
 				}
 			}
 		}
-		if (auto synced = api_->sync_comp(owner->get()); !synced) {
+		if (auto synced = api_->sync_comp(dense_entry.owner.get()); !synced) {
 			return std::unexpected(NativeCacheError{synced.error()});
 		}
+		dense_entry.ready_generation = dense_entry.content_generation;
+		dense_entry.ready = true;
 		auto const index =
 				DenseNativeIndex{static_cast<std::uint32_t>(dense_.size())};
 		auto entry = LookupEntry{.key = key, .resource = NativeResourceRef{index}};
 		assert(dense_.size() < dense_.capacity());
 		assert(lookup_.size() < lookup_.capacity());
-		dense_.push_back(std::move(*owner));
+		dense_.push_back(std::move(dense_entry));
 		lookup_.push_back(std::move(entry));
 		commit_compilation(NativeCacheBank::dense, payload->bytes());
 		return index;
@@ -591,7 +643,7 @@ class NativeMatrixCache final {
 	std::size_t diagonal_capacity_{};
 	std::size_t lookup_capacity_{};
 	NativeMatrixCacheStats stats_{};
-	std::vector<DenseOwner> dense_{};
+	std::vector<DenseEntry> dense_{};
 	std::vector<DiagonalOwner> diagonal_{};
 	std::vector<LookupEntry> lookup_{};
 
@@ -601,6 +653,14 @@ class NativeMatrixCache final {
 namespace testing {
 
 struct NativeCacheProbe final {
+	struct DenseGeneration final {
+		std::uint64_t const* content_identity{};
+		std::uint64_t const* ready_identity{};
+		bool const* readiness_identity{};
+		std::uint64_t content{};
+		std::uint64_t ready{};
+		bool readiness{};
+	};
 	[[nodiscard]] static auto validate_plan(NativeCachePlan plan,
 	                                        NativeCacheLimits limits) noexcept
 			-> std::expected<NativeCachePlan, NativeCacheIssue> {
@@ -646,6 +706,30 @@ struct NativeCacheProbe final {
 		cache.dense_capacity_ = plan.dense_entries;
 		cache.diagonal_capacity_ = plan.diagonal_entries;
 		cache.lookup_capacity_ = lookup;
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto dense_generation(
+			NativeMatrixCache<Api> const& cache,
+			DenseNativeIndex index) noexcept -> DenseGeneration {
+		auto const& entry = cache.dense_[index.value()];
+		return DenseGeneration{
+				.content_identity = std::addressof(entry.content_generation),
+				.ready_identity = std::addressof(entry.ready_generation),
+				.readiness_identity = std::addressof(entry.ready),
+				.content = entry.content_generation,
+				.ready = entry.ready_generation,
+				.readiness = entry.ready,
+		};
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto dense_matrix(NativeMatrixCache<Api> const& cache,
+	                                       DenseNativeIndex index) noexcept ->
+			typename Api::CompMatrix const& {
+		return cache.dense_at(index);
 	}
 
 	[[nodiscard]] static auto add_stat(

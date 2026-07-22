@@ -2,6 +2,7 @@
 
 #include <backend/quest/detail/lowering.hpp>
 #include <backend/quest/detail/structured_scratch.hpp>
+#include <backend/quest/detail/unitary_certificate.hpp>
 
 #include "support/failing_native_api.hpp"
 
@@ -65,6 +66,13 @@ struct ScratchPoolProbe final {
 	template <NativeCompMatrApi Api>
 	[[nodiscard]] static consteval auto entry_size() noexcept -> std::size_t {
 		return sizeof(typename StructuredScratchPool<Api>::ScratchEntry);
+	}
+
+	template <class Matrix>
+	[[nodiscard]] static auto matrix(
+			SynchronizedScratchRef<Matrix> const& reference) noexcept
+			-> Matrix const& {
+		return *reference.matrix_;
 	}
 };
 
@@ -347,6 +355,9 @@ concept RetainsRawPhase = requires(T const& value) { value.phase; };
 template <class T>
 concept RetainsRawOrientation = requires(T const& value) { value.orientation; };
 
+template <class T>
+concept ExposesMatrixMember = requires(T const& value) { value.matrix; };
+
 struct RecordedCoordinateStep final {
 	DiagMatr1 matrix{};
 	int pivot{};
@@ -453,9 +464,7 @@ TEST_CASE("Structured scratch types expose the exact private contract",
 	                 gates::oriented_adjoint_rule>);
 
 	using FakeScratchRef = SynchronizedScratchRef<FailingNativeApi::CompMatrix>;
-	STATIC_REQUIRE(
-			std::same_as<decltype(FakeScratchRef::matrix),
-	                 std::reference_wrapper<FailingNativeApi::CompMatrix>>);
+	STATIC_REQUIRE_FALSE(ExposesMatrixMember<FakeScratchRef>);
 	STATIC_REQUIRE(
 			std::same_as<decltype(FakeScratchRef::content_generation_identity),
 	                 std::uint64_t const*>);
@@ -1314,9 +1323,11 @@ TEST_CASE(
 		auto stats = ScratchUseStats{};
 		auto forward_ref = pool->refill_and_sync(forward_program, 0U, stats);
 		REQUIRE(forward_ref);
+		auto const& forward_matrix =
+				testing::ScratchPoolProbe::matrix(*forward_ref);
 		auto const forward_values =
-				std::vector<qcomp>{api.comp_values(forward_ref->matrix.get()).begin(),
-		                       api.comp_values(forward_ref->matrix.get()).end()};
+				std::vector<qcomp>{api.comp_values(forward_matrix).begin(),
+		                       api.comp_values(forward_matrix).end()};
 		auto const forward = decoded_structured(forward_program);
 		for (auto const row : std::views::iota(std::size_t{}, std::size_t{2U})) {
 			for (auto const column :
@@ -1328,7 +1339,8 @@ TEST_CASE(
 
 		auto adjoint_ref = pool->refill_and_sync(adjoint_program, 0U, stats);
 		REQUIRE(adjoint_ref);
-		auto const adjoint_values = api.comp_values(adjoint_ref->matrix.get());
+		auto const adjoint_values =
+				api.comp_values(testing::ScratchPoolProbe::matrix(*adjoint_ref));
 		for (auto const row : std::views::iota(std::size_t{}, std::size_t{2U})) {
 			for (auto const column :
 			     std::views::iota(std::size_t{}, std::size_t{2U})) {
@@ -1372,7 +1384,8 @@ TEST_CASE("Structured refill stages counters and overwrites every element",
 		CHECK(stats.refills == (failure == final_attempt ? 2U : 1U));
 		CHECK(stats.syncs == 1U);
 		auto const decoded = decoded_structured(program);
-		auto const values = api.comp_values(retried->matrix.get());
+		auto const values =
+				api.comp_values(testing::ScratchPoolProbe::matrix(*retried));
 		REQUIRE(values.size() == 4U);
 		for (auto const row : std::views::iota(std::size_t{}, std::size_t{2U})) {
 			for (auto const column :
@@ -1403,6 +1416,7 @@ TEST_CASE(
 	CHECK(*first->content_generation_identity == first->generation);
 	CHECK(*first->ready_generation_identity == first->generation);
 	CHECK(stats == ScratchUseStats{1U, 1U});
+	auto const first_application = first->application;
 
 	program.scalars[0] = -0.67;
 	auto failed = pool->refill_and_sync(program, 0U, stats);
@@ -1427,6 +1441,9 @@ TEST_CASE(
 	CHECK(*recovered->ready_identity);
 	CHECK(*recovered->content_generation_identity == recovered->generation);
 	CHECK(*recovered->ready_generation_identity == recovered->generation);
+	CHECK(recovered->application.owner == first_application.owner);
+	CHECK(recovered->application.orientation == first_application.orientation);
+	CHECK(recovered->application.value != first_application.value);
 	CHECK(stats == ScratchUseStats{2U, 2U});
 }
 
@@ -1448,7 +1465,8 @@ TEST_CASE("Structured refill rejects an exhausted generation before mutation",
 	REQUIRE(*ready->ready_generation_identity ==
 	        std::numeric_limits<std::uint64_t>::max());
 	auto const attempts_before = api.attempt_records().size();
-	auto const invalidations_before = api.comp_invalidations(ready->matrix.get());
+	auto const invalidations_before =
+			api.comp_invalidations(testing::ScratchPoolProbe::matrix(*ready));
 
 	auto exhausted = pool->refill_and_sync(program, 0U, stats);
 
@@ -1459,7 +1477,8 @@ TEST_CASE("Structured refill rejects an exhausted generation before mutation",
 	                 1U, std::numeric_limits<std::uint64_t>::max(), 1U,
 	                 std::numeric_limits<std::uint64_t>::max()});
 	CHECK(api.attempt_records().size() == attempts_before);
-	CHECK(api.comp_invalidations(ready->matrix.get()) == invalidations_before);
+	CHECK(api.comp_invalidations(testing::ScratchPoolProbe::matrix(*ready)) ==
+	      invalidations_before);
 	CHECK(*ready->ready_identity);
 	CHECK(*ready->content_generation_identity ==
 	      std::numeric_limits<std::uint64_t>::max());
@@ -1726,11 +1745,55 @@ TEST_CASE("Quest scratch refill and coordinate steps use live native resources",
 		for (auto const row : std::views::iota(std::size_t{}, std::size_t{2U})) {
 			for (auto const column :
 			     std::views::iota(std::size_t{}, std::size_t{2U})) {
-				check_qcomp(matrix->matrix.get().cpuElems[row][column],
-				            expected_structured(decoded, row, column));
+				check_qcomp(
+						testing::ScratchPoolProbe::matrix(*matrix).cpuElems[row][column],
+						expected_structured(decoded, row, column));
 			}
 		}
-		CHECK(stats == ScratchUseStats{1U, 1U});
+		auto fingerprint = circuit::capture_numeric_environment();
+		REQUIRE(fingerprint);
+		auto context = ProofContext{
+				.fingerprint = *fingerprint,
+				.epsilon = std::numeric_limits<double>::max(),
+				.instruction_index = 0U,
+				.application = matrix->application,
+		};
+		auto const& payload =
+				std::get<std::reference_wrapper<circuit::IsometryPayload const>>(
+						decoded.matrix)
+						.get();
+		auto proof = prove_isometry_projector(
+				circuit::PayloadNumericsAccess::numerics(payload), decoded.coefficients,
+				context);
+		REQUIRE(proof);
+		auto stale_capability = bind_scratch_certificate(*matrix, context);
+		auto capability = bind_scratch_certificate(*matrix, context);
+		auto calls = 0U;
+		REQUIRE(testing::with_unitary_certificate(
+				std::move(capability), std::move(*proof),
+				[&](CompMatr const&) -> std::expected<void, NativeError> {
+					++calls;
+					return {};
+				}));
+		CHECK(calls == 1U);
+		auto refilled = pool->refill_and_sync(program, 0U, stats);
+		REQUIRE(refilled);
+		auto stale_proof = prove_isometry_projector(
+				circuit::PayloadNumericsAccess::numerics(payload), decoded.coefficients,
+				context);
+		REQUIRE(stale_proof);
+		auto stale = testing::with_unitary_certificate(
+				std::move(stale_capability), std::move(*stale_proof),
+				[&](CompMatr const&) -> std::expected<void, NativeError> {
+					++calls;
+					return {};
+				});
+		REQUIRE_FALSE(stale);
+		REQUIRE(std::holds_alternative<CertificateIssue>(stale.error()));
+		CHECK(std::get<CertificateIssue>(stale.error()).code ==
+		      CertificateIssueCode::generation_mismatch);
+		CHECK(calls == 1U);
+		CHECK(stats == ScratchUseStats{2U, 2U});
 	}
 
 	auto const rounded = rounded_dense_projector();
@@ -1748,17 +1811,17 @@ TEST_CASE("Quest scratch refill and coordinate steps use live native resources",
 			                      request, Orientation::adjoint, 0.43);
 			auto forward = pool->refill_and_sync(forward_program, 0U, stats);
 			REQUIRE(forward);
-			auto const forward_values =
-					std::array{forward->matrix.get().cpuElems[0][0],
-			               forward->matrix.get().cpuElems[0][1],
-			               forward->matrix.get().cpuElems[1][0],
-			               forward->matrix.get().cpuElems[1][1]};
+			auto const& forward_matrix = testing::ScratchPoolProbe::matrix(*forward);
+			auto const forward_values = std::array{
+					forward_matrix.cpuElems[0][0], forward_matrix.cpuElems[0][1],
+					forward_matrix.cpuElems[1][0], forward_matrix.cpuElems[1][1]};
 			auto adjoint = pool->refill_and_sync(adjoint_program, 0U, stats);
 			REQUIRE(adjoint);
 			for (auto const row : std::views::iota(std::size_t{}, std::size_t{2U})) {
 				for (auto const column :
 				     std::views::iota(std::size_t{}, std::size_t{2U})) {
-					CHECK(adjoint->matrix.get().cpuElems[row][column] ==
+					CHECK(testing::ScratchPoolProbe::matrix(*adjoint)
+					          .cpuElems[row][column] ==
 					      std::conj(forward_values[column * 2U + row]));
 				}
 			}

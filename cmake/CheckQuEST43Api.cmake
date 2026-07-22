@@ -72,6 +72,7 @@ int main() {
 	require_symbol(static_cast<int (*)()>(&isQuESTEnvInit));
 	require_symbol(static_cast<QuESTEnv (*)()>(&getQuESTEnv));
 	require_symbol(static_cast<qreal (*)()>(&getQuESTValidationEpsilon));
+	require_symbol(static_cast<void (*)(qreal)>(&setQuESTValidationEpsilon));
 	require_symbol(static_cast<Qureg (*)(int)>(&createQureg));
 	require_symbol(static_cast<Qureg (*)(int)>(&createDensityQureg));
 	require_symbol(static_cast<Qureg (*)(Qureg)>(&createCloneQureg));
@@ -90,6 +91,11 @@ int main() {
 #include <quest.h>
 
 #include <cstdlib>
+#include <concepts>
+#include <utility>
+
+static_assert(std::same_as<
+	decltype(std::declval<CompMatr>().isApproxUnitary), int*>);
 
 template <class Pointer>
 void require_symbol(Pointer pointer) {

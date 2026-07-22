@@ -64,6 +64,10 @@ class UniqueNativeCompMatr final {
 		assert(matrix_.has_value());
 		return *matrix_;
 	}
+	[[nodiscard]] auto get() const noexcept -> typename Api::CompMatrix const& {
+		assert(matrix_.has_value());
+		return *matrix_;
+	}
 
  private:
 	explicit UniqueNativeCompMatr(Api& api,
@@ -127,6 +131,10 @@ class UniqueNativeDiagMatr final {
 	auto operator=(UniqueNativeDiagMatr const&) -> UniqueNativeDiagMatr& = delete;
 
 	[[nodiscard]] auto get() noexcept -> typename Api::DiagMatrix& {
+		assert(matrix_.has_value());
+		return *matrix_;
+	}
+	[[nodiscard]] auto get() const noexcept -> typename Api::DiagMatrix const& {
 		assert(matrix_.has_value());
 		return *matrix_;
 	}

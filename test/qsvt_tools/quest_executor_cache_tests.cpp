@@ -525,9 +525,24 @@ TEST_CASE("Dense cache keys preserve identity and orientation",
 	CHECK(forward->value() == forward_hit->value());
 	CHECK(adjoint->value() == adjoint_hit->value());
 	CHECK(forward->value() != adjoint->value());
+	auto const forward_generation =
+			NativeCacheProbe::dense_generation(*cache, *forward);
+	auto const forward_hit_generation =
+			NativeCacheProbe::dense_generation(*cache, *forward_hit);
+	CHECK(forward_generation.content_identity ==
+	      forward_hit_generation.content_identity);
+	CHECK(forward_generation.ready_identity ==
+	      forward_hit_generation.ready_identity);
+	CHECK(forward_generation.readiness_identity ==
+	      forward_hit_generation.readiness_identity);
+	CHECK(forward_generation.content == 1U);
+	CHECK(forward_generation.ready == forward_generation.content);
+	CHECK(forward_generation.readiness);
 
-	auto const forward_values = api.comp_values(cache->dense_at(*forward));
-	auto const adjoint_values = api.comp_values(cache->dense_at(*adjoint));
+	auto const forward_values =
+			api.comp_values(NativeCacheProbe::dense_matrix(*cache, *forward));
+	auto const adjoint_values =
+			api.comp_values(NativeCacheProbe::dense_matrix(*cache, *adjoint));
 	REQUIRE(forward_values.size() == 4U);
 	REQUIRE(adjoint_values.size() == 4U);
 	for (auto const row : std::views::iota(std::size_t{}, std::size_t{2U})) {
@@ -862,8 +877,10 @@ TEST_CASE("Quest cache compiles exact forward and adjoint native values",
 		REQUIRE(diagonal_forward);
 		REQUIRE(diagonal_adjoint);
 
-		auto& forward_matrix = cache->dense_at(*dense_forward);
-		auto& adjoint_matrix = cache->dense_at(*dense_adjoint);
+		auto const& forward_matrix =
+				NativeCacheProbe::dense_matrix(*cache, *dense_forward);
+		auto const& adjoint_matrix =
+				NativeCacheProbe::dense_matrix(*cache, *dense_adjoint);
 		auto& forward_diagonal = cache->diagonal_at(*diagonal_forward);
 		auto& adjoint_diagonal = cache->diagonal_at(*diagonal_adjoint);
 		CHECK(forward_matrix.numQubits == 1);

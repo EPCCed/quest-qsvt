@@ -79,20 +79,31 @@ target_link_libraries(
 target_sources(
 	qsvt_quest_executor
 	PRIVATE src/backend/quest/detail/instruction.hpp
+				src/backend/quest/detail/application_identity.hpp
 				src/backend/quest/detail/instruction_validation.hpp
 				src/backend/quest/detail/lowering.hpp
 				src/backend/quest/detail/native_api.hpp
 				src/backend/quest/detail/native_cache.hpp
 				src/backend/quest/detail/native_resource.hpp
+				src/backend/quest/detail/numerical_proof.hpp
 				src/backend/quest/detail/planning.hpp
 				src/backend/quest/detail/structured_scratch.hpp
+				src/backend/quest/detail/unitary_certificate.hpp
 				src/backend/quest/detail/validation.hpp
 				src/backend/quest/lowering.cpp
 				src/backend/quest/native_api.cpp
 				src/backend/quest/native_cache.cpp
+				src/backend/quest/numerical_proof.cpp
 				src/backend/quest/planning.cpp
 				src/backend/quest/structured_scratch.cpp
+				src/backend/quest/unitary_certificate.cpp
 				src/backend/quest/validation.cpp
+)
+set_source_files_properties(
+	src/backend/quest/numerical_proof.cpp
+	PROPERTIES
+		COMPILE_OPTIONS
+			"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-ffp-contract=off>;$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/fp:strict>"
 )
 
 add_library(qsvt_tools)

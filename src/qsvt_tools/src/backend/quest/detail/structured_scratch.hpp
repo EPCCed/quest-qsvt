@@ -1,5 +1,6 @@
 #pragma once
 
+#include "application_identity.hpp"
 #include "native_api.hpp"
 #include "native_resource.hpp"
 #include "validation.hpp"
@@ -11,6 +12,7 @@
 #include <quest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <complex>
 #include <concepts>
@@ -27,6 +29,9 @@
 #include <vector>
 
 namespace qsvt_tools::backend::quest::detail {
+
+class CertifiedCompMatrRef;
+struct ProofContext;
 
 enum class ScratchIssueCode : std::uint8_t {
 	size_overflow,
@@ -149,6 +154,7 @@ struct DecodedStructuredProjector final {
 	ProjectorTransform transform{};
 	ProjectorView projector_view{};
 	ProjectorCoefficients coefficients{};
+	ApplicationIdentity application{};
 };
 
 struct DecodedCoordinateProjector final {
@@ -196,12 +202,35 @@ struct ScratchUseStats final {
 };
 
 template <class Matrix>
-struct SynchronizedScratchRef final {
-	std::reference_wrapper<Matrix> matrix;
+class SynchronizedScratchRef final {
+ public:
 	std::uint64_t const* content_generation_identity{};
 	std::uint64_t const* ready_generation_identity{};
 	bool const* ready_identity{};
 	std::uint64_t generation{};
+	ApplicationIdentity application{};
+
+ private:
+	SynchronizedScratchRef(Matrix const& matrix,
+	                       std::uint64_t const* content_identity,
+	                       std::uint64_t const* ready_generation,
+	                       bool const* readiness,
+	                       std::uint64_t selected_generation,
+	                       ApplicationIdentity selected_application) noexcept
+			: content_generation_identity{content_identity},
+				ready_generation_identity{ready_generation},
+				ready_identity{readiness},
+				generation{selected_generation},
+				application{selected_application},
+				matrix_{std::addressof(matrix)} {}
+	Matrix const* matrix_{};
+
+	template <NativeCompMatrApi Api>
+	friend class StructuredScratchPool;
+	friend struct testing::ScratchPoolProbe;
+	friend auto bind_scratch_certificate(SynchronizedScratchRef<CompMatr> const&,
+	                                     ProofContext) noexcept
+			-> CertifiedCompMatrRef;
 };
 
 template <NativeCompMatrApi Api>
@@ -519,11 +548,12 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 	entry->ready_generation = entry->content_generation;
 	entry->ready = true;
 	return SynchronizedScratchRef<typename Api::CompMatrix>{
-			.matrix = entry->matrix.get(),
-			.content_generation_identity = std::addressof(entry->content_generation),
-			.ready_generation_identity = std::addressof(entry->ready_generation),
-			.ready_identity = std::addressof(entry->ready),
-			.generation = entry->ready_generation,
+			entry->matrix.get(),
+			std::addressof(entry->content_generation),
+			std::addressof(entry->ready_generation),
+			std::addressof(entry->ready),
+			entry->ready_generation,
+			request.application,
 	};
 }
 
