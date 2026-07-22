@@ -1,8 +1,8 @@
 #pragma once
 
-#include "lowering.hpp"
 #include "native_api.hpp"
 #include "native_resource.hpp"
+#include "validation.hpp"
 
 #include <circuit/payloads.hpp>
 #include <circuit/values.hpp>
@@ -68,7 +68,7 @@ struct ScratchPlan final {
 	auto operator==(ScratchPlan const&) const -> bool = default;
 };
 
-[[nodiscard]] auto plan_structured_scratch(LoweredProgram const&)
+[[nodiscard]] auto plan_structured_scratch(ValidatedLoweredProgram const&)
 		-> std::expected<ScratchPlan, ScratchIssue>;
 [[nodiscard]] auto validate_scratch_plan(ScratchPlan const&)
 		-> std::expected<void, ScratchIssue>;
@@ -94,7 +94,7 @@ struct ScratchLimits final {
 	std::size_t max_actual_workspace_bytes{};
 };
 
-[[nodiscard]] auto plan_structured_scratch(LoweredProgram const&,
+[[nodiscard]] auto plan_structured_scratch(ValidatedLoweredProgram const&,
                                            ScratchLimits const&)
 		-> std::expected<ScratchPlan, ScratchIssue>;
 [[nodiscard]] auto validate_scratch_plan(ScratchPlan const&,

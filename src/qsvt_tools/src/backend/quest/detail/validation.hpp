@@ -1,0 +1,123 @@
+#pragma once
+
+#include "lowering.hpp"
+
+#include <circuit/numeric_environment.hpp>
+
+#include <array>
+#include <cassert>
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <variant>
+
+namespace qsvt_tools::backend::quest::detail {
+
+enum class InstructionField : std::uint8_t {
+	ordinal,
+	targets,
+	controls,
+	scalars,
+	payloads,
+	qubit,
+	control_state,
+	overlap,
+	matrix_dimension,
+	pauli_mask,
+	coefficient,
+};
+
+enum class InstructionIssueCode : std::uint8_t {
+	invalid,
+	size_overflow,
+};
+
+struct InstructionIssue final {
+	InstructionIssueCode code{};
+	InstructionField field{};
+	std::size_t instruction_index{};
+	std::array<std::uint64_t, 4> context{};
+	std::uint8_t context_size{};
+	auto operator==(InstructionIssue const&) const -> bool = default;
+};
+
+enum class PayloadIssueCode : std::uint8_t {
+	null_handle,
+	numeric_environment_mismatch,
+};
+
+struct PayloadIssue final {
+	PayloadIssueCode code{};
+	std::size_t payload_index{};
+	std::size_t alternative{};
+	auto operator==(PayloadIssue const&) const -> bool = default;
+};
+
+using ProgramIssue = std::variant<InstructionIssue, PayloadIssue>;
+
+struct InstructionView final {
+	std::size_t instruction_index{};
+	std::reference_wrapper<LoweredInstruction const> instruction;
+	std::span<circuit::Qubit const> targets;
+	std::span<circuit::Control const> controls;
+	std::span<double const> scalars;
+	std::span<PreparedPayloadHandle const> payloads;
+};
+
+enum class NativeRepresentation : std::uint8_t {
+	dense,
+	diagonal,
+};
+
+struct PayloadIdentity final {
+	std::uintptr_t value{};
+	auto operator<=>(PayloadIdentity const&) const = default;
+};
+
+struct NativeRequest final {
+	NativeRepresentation representation{};
+	PayloadIdentity identity{};
+	auto operator==(NativeRequest const&) const -> bool = default;
+};
+
+using NumericEnvironmentFingerprint = circuit::NumericEnvironmentFingerprint;
+
+class ValidatedLoweredProgram final {
+ public:
+	ValidatedLoweredProgram(ValidatedLoweredProgram const&) = delete;
+	ValidatedLoweredProgram(ValidatedLoweredProgram&&) noexcept = default;
+	auto operator=(ValidatedLoweredProgram const&)
+			-> ValidatedLoweredProgram& = delete;
+	auto operator=(ValidatedLoweredProgram&&)
+			-> ValidatedLoweredProgram& = delete;
+	[[nodiscard]] auto program() const noexcept -> LoweredProgram const& {
+		assert(program_ != nullptr);
+		return *program_;
+	}
+
+ private:
+	explicit ValidatedLoweredProgram(LoweredProgram const& program) noexcept
+			: program_{std::addressof(program)} {}
+	LoweredProgram const* program_{};
+	friend auto validate_lowered_program(LoweredProgram const&,
+	                                     NumericEnvironmentFingerprint const&)
+			-> std::expected<ValidatedLoweredProgram, ProgramIssue>;
+};
+
+[[nodiscard]] auto checked_instruction(LoweredProgram const&,
+                                       std::size_t instruction_index) noexcept
+		-> std::expected<InstructionView, InstructionIssue>;
+[[nodiscard]] auto classify_native_request(PreparedPayloadHandle const&,
+                                           std::size_t payload_index) noexcept
+		-> std::expected<std::optional<NativeRequest>, PayloadIssue>;
+[[nodiscard]] auto validate_lowered_program(
+		LoweredProgram const&,
+		NumericEnvironmentFingerprint const&)
+		-> std::expected<ValidatedLoweredProgram, ProgramIssue>;
+
+}  // namespace qsvt_tools::backend::quest::detail

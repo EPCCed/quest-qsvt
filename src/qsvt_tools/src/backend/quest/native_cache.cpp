@@ -1,28 +1,33 @@
 #include "detail/native_cache.hpp"
 
-#include <algorithm>
 #include <cstddef>
-#include <type_traits>
-#include <variant>
+#include <ranges>
 
 namespace qsvt_tools::backend::quest::detail {
 
-auto plan_native_cache(LoweredProgram const& program) noexcept
-		-> std::expected<NativeCachePlan, NativeCacheIssue> {
+auto plan_native_cache(ValidatedLoweredProgram const& validated) noexcept
+		-> std::expected<NativeCachePlan, NativeCachePlanError> {
 	auto plan = NativeCachePlan{};
-	std::ranges::for_each(program.payloads, [&](PreparedPayloadHandle const&
-	                                                payload) {
-		std::visit(
-				[&](auto const& handle) {
-					using Handle = std::remove_cvref_t<decltype(handle)>;
-					if constexpr (std::same_as<Handle, circuit::UnitaryHandle>) {
-						++plan.dense_entries;
-					} else if constexpr (std::same_as<Handle, circuit::DiagonalHandle>) {
-						++plan.diagonal_entries;
-					}
-				},
-				payload);
-	});
+	auto const& program = validated.program();
+	for (auto const payload_index :
+	     std::views::iota(std::size_t{}, program.payloads.size())) {
+		auto request =
+				classify_native_request(program.payloads[payload_index], payload_index);
+		if (!request) {
+			return std::unexpected(NativeCachePlanError{request.error()});
+		}
+		if (!*request) {
+			continue;
+		}
+		switch ((*request)->representation) {
+			case NativeRepresentation::dense:
+				++plan.dense_entries;
+				break;
+			case NativeRepresentation::diagonal:
+				++plan.diagonal_entries;
+				break;
+		}
+	}
 	return native_cache_detail::validate_plan(plan, testing::NativeCacheLimits{});
 }
 

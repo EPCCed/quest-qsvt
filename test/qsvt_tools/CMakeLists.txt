@@ -307,6 +307,7 @@ add_executable(unit_tests_quest_executor)
 target_sources(
 	unit_tests_quest_executor
 	PRIVATE quest_executor_lowering_tests.cpp
+				quest_executor_validation_tests.cpp
 				quest_executor_cache_tests.cpp
 				quest_executor_scratch_tests.cpp
 				quest_executor_resource_tests.cpp
@@ -334,6 +335,21 @@ catch_discover_tests(
 	.
 	OUTPUT_PREFIX
 	"unittests.quest_executor.lowering."
+	OUTPUT_SUFFIX
+	.xml
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[quest_executor_validation]"
+	TEST_PREFIX
+	"unittests.quest_executor.validation."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.validation."
 	OUTPUT_SUFFIX
 	.xml
 )

@@ -218,6 +218,14 @@ enum class RequestKind : std::uint8_t { phase, reflection };
 					Slice32{0U, static_cast<std::uint32_t>(program.payloads.size())},
 			.orientation = orientation,
 	});
+	std::ranges::for_each(program.targets, [&](Qubit target) {
+		program.required_qubits =
+				std::max(program.required_qubits, target.value + 1U);
+	});
+	std::ranges::for_each(program.controls, [&](Control control) {
+		program.required_qubits =
+				std::max(program.required_qubits, control.qubit.value + 1U);
+	});
 	return program;
 }
 
@@ -243,6 +251,17 @@ void append_program(LoweredProgram& destination, LoweredProgram source) {
 	destination.instructions.insert(destination.instructions.end(),
 	                                source.instructions.begin(),
 	                                source.instructions.end());
+	destination.required_qubits =
+			std::max(destination.required_qubits, source.required_qubits);
+}
+
+[[nodiscard]] auto validated_program(LoweredProgram const& program)
+		-> ValidatedLoweredProgram {
+	auto fingerprint = circuit::capture_numeric_environment();
+	REQUIRE(fingerprint);
+	auto validated = validate_lowered_program(program, *fingerprint);
+	REQUIRE(validated);
+	return std::move(*validated);
 }
 
 [[nodiscard]] auto decoded_structured(LoweredProgram const& program)
@@ -491,7 +510,8 @@ TEST_CASE(
 	                                          {Qubit{2U}, Qubit{0U}}, {},
 	                                          RequestKind::reflection));
 
-	auto plan = plan_structured_scratch(program);
+	auto validated = validated_program(program);
+	auto plan = plan_structured_scratch(validated);
 
 	REQUIRE(plan);
 	CHECK(plan->arities == std::vector<std::uint32_t>{1U, 2U});
@@ -1570,7 +1590,8 @@ TEST_CASE(
 	CHECK(decoded.values == coordinate_projector_values(ProjectorTransform::phase,
 	                                                    0.31,
 	                                                    Orientation::forward));
-	auto plan = plan_structured_scratch(program);
+	auto validated = validated_program(program);
+	auto plan = plan_structured_scratch(validated);
 	REQUIRE(plan);
 	auto workspace = CoordinateWorkspace::prepare(*plan);
 	REQUIRE(workspace);
@@ -1645,7 +1666,8 @@ TEST_CASE("Coordinate emission short-circuits before later sink calls",
           "[quest_executor][scratch][coordinate][failure]") {
 	auto program = projector_program(coordinate_projector(4U, {0U, 1U, 2U}),
 	                                 {Qubit{1U}, Qubit{0U}});
-	auto plan = plan_structured_scratch(program);
+	auto validated = validated_program(program);
+	auto plan = plan_structured_scratch(validated);
 	REQUIRE(plan);
 	for (auto const failure : std::views::iota(std::size_t{}, std::size_t{4U})) {
 		auto workspace = CoordinateWorkspace::prepare(*plan);

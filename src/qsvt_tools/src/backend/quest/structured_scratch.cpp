@@ -526,10 +526,10 @@ auto decode_projector(LoweredProgram const& program,
 	return decode_projector_impl(program, instruction, limits);
 }
 
-auto plan_structured_scratch(LoweredProgram const& program,
+auto plan_structured_scratch(ValidatedLoweredProgram const& validated,
                              ScratchLimits const& limits)
 		-> std::expected<ScratchPlan, ScratchIssue> {
-	return plan_structured_scratch_impl(program, limits);
+	return plan_structured_scratch_impl(validated.program(), limits);
 }
 
 auto validate_scratch_plan(ScratchPlan const& plan, ScratchLimits const& limits)
@@ -552,9 +552,9 @@ auto decode_projector(LoweredProgram const& program,
 	                             testing::production_scratch_limits());
 }
 
-auto plan_structured_scratch(LoweredProgram const& program)
+auto plan_structured_scratch(ValidatedLoweredProgram const& validated)
 		-> std::expected<ScratchPlan, ScratchIssue> {
-	return plan_structured_scratch_impl(program,
+	return plan_structured_scratch_impl(validated.program(),
 	                                    testing::production_scratch_limits());
 }
 

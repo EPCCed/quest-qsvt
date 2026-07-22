@@ -70,6 +70,15 @@ using RealNativeCache = NativeMatrixCache<QuestNativeApi>;
 	return *payload;
 }
 
+[[nodiscard]] auto validated_program(LoweredProgram const& program)
+		-> ValidatedLoweredProgram {
+	auto fingerprint = circuit::capture_numeric_environment();
+	REQUIRE(fingerprint);
+	auto validated = validate_lowered_program(program, *fingerprint);
+	REQUIRE(validated);
+	return std::move(*validated);
+}
+
 [[nodiscard]] constexpr auto permissive_limits() noexcept -> NativeCacheLimits {
 	return NativeCacheLimits{
 			.entry_limit = 100U,
@@ -96,6 +105,11 @@ void check_native_error(NativeCacheError const& error, NativeError expected) {
 	CHECK(std::get<NativeError>(error) == expected);
 }
 
+void check_payload_issue(NativeCacheError const& error, PayloadIssue expected) {
+	REQUIRE(std::holds_alternative<PayloadIssue>(error));
+	CHECK(std::get<PayloadIssue>(error) == expected);
+}
+
 template <class Cache>
 concept DenseAcceptsDiagonal =
 		requires(Cache& cache, DiagonalNativeIndex index) {
@@ -115,8 +129,9 @@ TEST_CASE("Native cache types expose the exact private contract",
 			std::same_as<std::underlying_type_t<NativeCacheBank>, std::uint8_t>);
 	STATIC_REQUIRE(
 			std::same_as<std::underlying_type_t<NativeCacheIssueCode>, std::uint8_t>);
-	STATIC_REQUIRE(std::same_as<NativeCacheError,
-	                            std::variant<NativeError, NativeCacheIssue>>);
+	STATIC_REQUIRE(
+			std::same_as<NativeCacheError,
+	                 std::variant<NativeError, NativeCacheIssue, PayloadIssue>>);
 	STATIC_REQUIRE(
 			std::same_as<
 					NativeResourceRef,
@@ -167,18 +182,33 @@ TEST_CASE("Saturating native cache arithmetic reports exact limits",
 TEST_CASE("Native cache planning counts typed payload occurrences only",
           "[quest_executor][cache][plan]") {
 	auto program = LoweredProgram{};
+	auto unitary = make_asymmetric_unitary();
+	auto diagonal = make_complex_diagonal();
+	auto isometry_value = Eigen::MatrixXcd{Eigen::MatrixXcd::Zero(2, 1)};
+	isometry_value(0, 0) = 1.0;
+	auto isometry = circuit::make_isometry(std::move(isometry_value));
+	auto pauli = circuit::make_pauli_word("I");
+	auto dense_projector =
+			circuit::make_dense_projector(Eigen::MatrixXcd::Identity(2, 2));
+	auto projector = circuit::make_projector(
+			circuit::CoordinateProjector{.dimension = 2U, .basis_indices = {0U}});
+	REQUIRE(isometry);
+	REQUIRE(pauli);
+	REQUIRE(dense_projector);
+	REQUIRE(projector);
 	program.payloads = {
-			PreparedPayloadHandle{circuit::UnitaryHandle{}},
-			PreparedPayloadHandle{circuit::DiagonalHandle{}},
-			PreparedPayloadHandle{circuit::IsometryHandle{}},
-			PreparedPayloadHandle{circuit::PauliHandle{}},
-			PreparedPayloadHandle{circuit::DenseProjectorHandle{}},
-			PreparedPayloadHandle{circuit::ProjectorHandle{}},
-			PreparedPayloadHandle{circuit::UnitaryHandle{}},
-			PreparedPayloadHandle{circuit::DiagonalHandle{}},
+			PreparedPayloadHandle{unitary},
+			PreparedPayloadHandle{diagonal},
+			PreparedPayloadHandle{*isometry},
+			PreparedPayloadHandle{*pauli},
+			PreparedPayloadHandle{*dense_projector},
+			PreparedPayloadHandle{*projector},
+			PreparedPayloadHandle{unitary},
+			PreparedPayloadHandle{diagonal},
 	};
 
-	auto const plan = plan_native_cache(program);
+	auto validated = validated_program(program);
+	auto const plan = plan_native_cache(validated);
 
 	REQUIRE(plan);
 	CHECK(*plan == NativeCachePlan{2U, 2U});
@@ -328,6 +358,30 @@ TEST_CASE("Native cache plan and vector limits are exactly inclusive",
 		CHECK(cache->stats() == NativeMatrixCacheStats{});
 		CHECK(api.attempt_records().empty());
 	}
+}
+
+TEST_CASE("Native cache compilation shares null-safe payload classification",
+          "[quest_executor][cache][classification][failure]") {
+	FailingNativeApi api;
+	auto cache = FakeNativeCache::create(api, NativeCachePlan{1U, 1U});
+	REQUIRE(cache);
+
+	auto dense = cache->get_or_compile(circuit::UnitaryHandle{},
+	                                   gates::Orientation::forward);
+	REQUIRE_FALSE(dense);
+	check_payload_issue(
+			dense.error(),
+			PayloadIssue{PayloadIssueCode::null_handle, 0U,
+	                 PreparedPayloadHandle{circuit::UnitaryHandle{}}.index()});
+
+	auto diagonal = cache->get_or_compile(circuit::DiagonalHandle{},
+	                                      gates::Orientation::forward);
+	REQUIRE_FALSE(diagonal);
+	check_payload_issue(
+			diagonal.error(),
+			PayloadIssue{PayloadIssueCode::null_handle, 0U,
+	                 PreparedPayloadHandle{circuit::DiagonalHandle{}}.index()});
+	CHECK(api.attempt_records().empty());
 }
 
 TEST_CASE("Native cache miss checks selected and lookup capacities first",
@@ -613,7 +667,8 @@ TEST_CASE("Lowered imported segments retain one cache identity",
 	auto const& second_handle =
 			std::get<circuit::UnitaryHandle>(lowered->payloads[1]);
 	REQUIRE(first_handle.get() == second_handle.get());
-	auto plan = plan_native_cache(*lowered);
+	auto validated = validated_program(*lowered);
+	auto plan = plan_native_cache(validated);
 	REQUIRE(plan);
 	CHECK(*plan == NativeCachePlan{2U, 0U});
 

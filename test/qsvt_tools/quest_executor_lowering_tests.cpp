@@ -1,5 +1,6 @@
 #include <backend/quest/detail/instruction.hpp>
 #include <backend/quest/detail/lowering.hpp>
+#include <backend/quest/detail/validation.hpp>
 #include <circuit/stats_test_fixture.hpp>
 
 #include <circuit/expression.hpp>
@@ -251,6 +252,8 @@ TEST_CASE("Every registered gate lowers exhaustively against recording",
 	STATIC_REQUIRE(std::same_as<boost::mp11::mp_unique<lowering_gate_registry>,
 	                            lowering_gate_registry>);
 	auto const samples = explicit_gate_samples();
+	auto fingerprint = circuit::capture_numeric_environment();
+	REQUIRE(fingerprint);
 	REQUIRE(samples.size() == boost::mp11::mp_size<gates::gate_registry>::value);
 	for (auto const& sample : samples) {
 		std::visit(
@@ -262,6 +265,8 @@ TEST_CASE("Every registered gate lowers exhaustively against recording",
 					auto lowered = lower_program(*frozen);
 					REQUIRE(recorded);
 					REQUIRE(lowered);
+					auto validated = validate_lowered_program(*lowered, *fingerprint);
+					REQUIRE(validated);
 					REQUIRE(recorded->instructions().size() == 1U);
 					REQUIRE(lowered->instructions.size() == 1U);
 					auto const& actual = lowered->instructions.front();

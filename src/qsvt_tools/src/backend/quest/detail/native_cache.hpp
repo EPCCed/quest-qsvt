@@ -1,8 +1,8 @@
 #pragma once
 
-#include "instruction.hpp"
 #include "native_api.hpp"
 #include "native_resource.hpp"
+#include "validation.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -24,11 +24,6 @@
 
 namespace qsvt_tools::backend::quest::detail {
 
-enum class NativeRepresentation : std::uint8_t {
-	dense,
-	diagonal,
-};
-
 enum class NativeCacheBank : std::uint8_t {
 	dense,
 	diagonal,
@@ -49,7 +44,9 @@ struct NativeCacheIssue final {
 	auto operator==(NativeCacheIssue const&) const -> bool = default;
 };
 
-using NativeCacheError = std::variant<NativeError, NativeCacheIssue>;
+using NativeCachePlanError = std::variant<NativeCacheIssue, PayloadIssue>;
+using NativeCacheError =
+		std::variant<NativeError, NativeCacheIssue, PayloadIssue>;
 
 struct NativeCachePlan final {
 	std::size_t dense_entries{};
@@ -57,8 +54,8 @@ struct NativeCachePlan final {
 	auto operator==(NativeCachePlan const&) const -> bool = default;
 };
 
-[[nodiscard]] auto plan_native_cache(LoweredProgram const&) noexcept
-		-> std::expected<NativeCachePlan, NativeCacheIssue>;
+[[nodiscard]] auto plan_native_cache(ValidatedLoweredProgram const&) noexcept
+		-> std::expected<NativeCachePlan, NativeCachePlanError>;
 
 struct SaturatingSize final {
 	std::size_t value{};
@@ -128,11 +125,6 @@ class DiagonalNativeIndex final {
 
 using NativeResourceRef =
 		std::variant<std::monostate, DenseNativeIndex, DiagonalNativeIndex>;
-
-struct PayloadIdentity final {
-	std::uintptr_t value{};
-	auto operator<=>(PayloadIdentity const&) const = default;
-};
 
 struct NativeMatrixKey final {
 	PayloadIdentity payload{};
@@ -250,15 +242,6 @@ inline void add_stat(NativeMatrixCacheStats& stats,
 	auto const sum = saturating_add(stats.*field, amount);
 	stats.*field = sum.value;
 	stats.overflow = stats.overflow || sum.overflow;
-}
-
-template <class Handle>
-[[nodiscard]] auto payload_identity(Handle const& handle) noexcept
-		-> PayloadIdentity {
-	assert(handle != nullptr);
-	return PayloadIdentity{
-			.value = reinterpret_cast<std::uintptr_t>(handle.get()),
-	};
 }
 
 [[nodiscard]] inline auto native_value(std::complex<double> value) noexcept
@@ -486,10 +469,17 @@ class NativeMatrixCache final {
 	                                        gates::Orientation orientation,
 	                                        testing::NativeCacheLimits limits)
 			-> std::expected<DenseNativeIndex, NativeCacheError> {
-		assert(payload != nullptr);
+		auto classified =
+				classify_native_request(PreparedPayloadHandle{payload}, 0U);
+		if (!classified) {
+			return std::unexpected(NativeCacheError{classified.error()});
+		}
+		assert(classified->has_value());
+		auto const request = **classified;
+		assert(request.representation == NativeRepresentation::dense);
 		auto const key = NativeMatrixKey{
-				.payload = native_cache_detail::payload_identity(payload),
-				.representation = NativeRepresentation::dense,
+				.payload = request.identity,
+				.representation = request.representation,
 				.orientation = orientation,
 		};
 		if (auto* cached = find(key)) {
@@ -542,10 +532,17 @@ class NativeMatrixCache final {
 			gates::Orientation orientation,
 			testing::NativeCacheLimits limits)
 			-> std::expected<DiagonalNativeIndex, NativeCacheError> {
-		assert(payload != nullptr);
+		auto classified =
+				classify_native_request(PreparedPayloadHandle{payload}, 0U);
+		if (!classified) {
+			return std::unexpected(NativeCacheError{classified.error()});
+		}
+		assert(classified->has_value());
+		auto const request = **classified;
+		assert(request.representation == NativeRepresentation::diagonal);
 		auto const key = NativeMatrixKey{
-				.payload = native_cache_detail::payload_identity(payload),
-				.representation = NativeRepresentation::diagonal,
+				.payload = request.identity,
+				.representation = request.representation,
 				.orientation = orientation,
 		};
 		if (auto* cached = find(key)) {
