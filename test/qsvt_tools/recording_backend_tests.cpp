@@ -486,6 +486,23 @@ TEST_CASE("Recording follows forward and adjoint execution order",
 	CHECK(reversed_instructions[2].orientation == Orientation::forward);
 }
 
+TEST_CASE("Recording preserves projector reflection adjoint orientation",
+          "[circuit][recording][execution]") {
+	auto projector = make_projector(
+			CoordinateProjector{.dimension = 2U, .basis_indices = {0U}});
+	REQUIRE(projector);
+	auto reflected =
+			freeze(adjoint(gate(ProjectorReflection{{Qubit{0U}}, *projector})),
+	           RegisterShape{1U});
+	REQUIRE(reflected);
+	auto recorded = record(*reflected);
+	REQUIRE(recorded);
+	auto const instructions = recorded->instructions();
+	REQUIRE(instructions.size() == 1U);
+	CHECK(instructions.front().gate == "projector_reflection");
+	CHECK(instructions.front().orientation == Orientation::adjoint);
+}
+
 TEST_CASE("Recording resolves shift and control nesting by active scope",
           "[circuit][recording][execution]") {
 	auto base = freeze(gate(RotateX{Qubit{0U}, Radians{0.5}}), RegisterShape{1U});
@@ -562,10 +579,9 @@ TEST_CASE("Recording retains controlled one-target global diagonal phase",
 	auto diagonal = make_diagonal(std::move(diagonal_values));
 	REQUIRE(diagonal);
 
-	auto frozen =
-			freeze(control(gate(DiagonalUnitary{{Qubit{0U}}, *diagonal}),
-		                   make_controls({Control{Qubit{1U}, false}})),
-		           RegisterShape{2U});
+	auto frozen = freeze(control(gate(DiagonalUnitary{{Qubit{0U}}, *diagonal}),
+	                             make_controls({Control{Qubit{1U}, false}})),
+	                     RegisterShape{2U});
 	REQUIRE(frozen);
 	auto recorded = record(*frozen);
 	REQUIRE(recorded);

@@ -367,6 +367,8 @@ TEST_CASE("Adjoint rules canonicalize or toggle orientation exactly",
 										 Orientation::adjoint) == Orientation::forward);
 	STATIC_REQUIRE(gate_traits<ProjectorReflection>::adjoint_orientation(
 										 Orientation::adjoint) == Orientation::forward);
+	STATIC_REQUIRE(gate_traits<ProjectorReflection>::adjoint_orientation(
+										 Orientation::forward) == Orientation::adjoint);
 	STATIC_REQUIRE(gate_traits<RotateX>::adjoint_orientation(
 										 Orientation::forward) == Orientation::adjoint);
 	STATIC_REQUIRE(gate_traits<RotateX>::adjoint_orientation(

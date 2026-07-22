@@ -79,6 +79,7 @@ class FailingNativeApi final {
 		}
 		auto const dimension = checked_dimension(qubits);
 		comp_values_.emplace_back(checked_product(dimension, dimension), qcomp{});
+		comp_invalidations_.push_back(0U);
 		comp_live_.push_back(true);
 		++next_comp_id_;
 		++comp_counts_.successful_creates;
@@ -108,6 +109,13 @@ class FailingNativeApi final {
 			return std::unexpected(*failure);
 		}
 		return {};
+	}
+
+	void invalidate_comp_unitary(CompMatrix& matrix) noexcept {
+		if (matrix.id == 0U || matrix.id > comp_invalidations_.size()) {
+			std::terminate();
+		}
+		++comp_invalidations_[matrix.id - 1U];
 	}
 
 	void destroy_comp(CompMatrix& matrix) noexcept {
@@ -185,6 +193,11 @@ class FailingNativeApi final {
 	[[nodiscard]] auto comp_values(CompMatrix matrix) const
 			-> std::span<qcomp const> {
 		return comp_values_.at(matrix.id - 1U);
+	}
+
+	[[nodiscard]] auto comp_invalidations(CompMatrix matrix) const
+			-> std::size_t {
+		return comp_invalidations_.at(matrix.id - 1U);
 	}
 
 	[[nodiscard]] auto diag_values(DiagMatrix matrix) const
@@ -276,6 +289,7 @@ class FailingNativeApi final {
 	NativeResourceCounts comp_counts_{};
 	NativeResourceCounts diag_counts_{};
 	std::vector<std::vector<qcomp>> comp_values_;
+	std::vector<std::size_t> comp_invalidations_;
 	std::vector<std::vector<qcomp>> diag_values_;
 	std::vector<bool> comp_live_;
 	std::vector<bool> diag_live_;

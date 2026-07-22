@@ -376,7 +376,7 @@ template <>
 struct gate_traits<ProjectorReflection> {
 	QSVT_TRAIT_COMMON(ProjectorReflection,
 	                  dynamic_arity<1>,
-	                  self_adjoint_rule,
+	                  oriented_adjoint_rule,
 	                  "projector_reflection");
 	inline static constexpr std::array<std::string_view, 0> scalar_names{};
 	static auto scalar_values(ProjectorReflection const&) noexcept

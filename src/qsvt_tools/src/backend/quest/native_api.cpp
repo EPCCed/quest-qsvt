@@ -35,6 +35,11 @@ auto QuestNativeApi::sync_comp(CompMatrix& matrix)
 	return {};
 }
 
+void QuestNativeApi::invalidate_comp_unitary(CompMatrix& matrix) noexcept {
+	assert(matrix.isApproxUnitary != nullptr);
+	*matrix.isApproxUnitary = -1;
+}
+
 void QuestNativeApi::destroy_comp(CompMatrix& matrix) noexcept {
 	destroyCompMatr(matrix);
 }

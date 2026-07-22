@@ -71,9 +71,11 @@ target_sources(
 				src/backend/quest/detail/native_api.hpp
 				src/backend/quest/detail/native_cache.hpp
 				src/backend/quest/detail/native_resource.hpp
+				src/backend/quest/detail/structured_scratch.hpp
 				src/backend/quest/lowering.cpp
 				src/backend/quest/native_api.cpp
 				src/backend/quest/native_cache.cpp
+				src/backend/quest/structured_scratch.cpp
 )
 
 add_library(qsvt_tools)
