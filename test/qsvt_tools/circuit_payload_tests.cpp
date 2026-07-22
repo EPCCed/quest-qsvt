@@ -134,6 +134,19 @@ TEST_CASE("Unitary payload validation is finite, dimensional, and relative",
 		value(0, 0) += 1.0e-6;
 		CHECK_FALSE(make_unitary(value));
 	}
+	SECTION("Frobenius reference preserves the legacy acceptance boundary") {
+		constexpr auto perturbation = 0x1p-40;
+		constexpr auto gram_error = 0x1p-39;
+		auto value = Eigen::MatrixXcd::Identity(4, 4).eval();
+		value(0, 0) += perturbation;
+
+		CHECK(make_unitary(value, ValidationTolerance{0.55 * gram_error}));
+		auto const rejected =
+				make_unitary(value, ValidationTolerance{0.49 * gram_error});
+		REQUIRE_FALSE(rejected);
+		CHECK(rejected.error() ==
+		      expected_error(BuildErrorCode::nonunitary_matrix, {4}, 1U));
+	}
 	SECTION("invalid tolerance") {
 		auto const nonfinite = make_unitary(
 				Eigen::Matrix2cd::Identity(),
@@ -176,6 +189,19 @@ TEST_CASE("Isometry payloads require normalized power-of-two columns",
 		auto const result = make_isometry(std::move(value));
 		REQUIRE_FALSE(result);
 		CHECK(result.error() ==
+		      expected_error(BuildErrorCode::invalid_isometry, {4, 2}, 2U));
+	}
+	SECTION("Frobenius reference preserves the legacy acceptance boundary") {
+		constexpr auto perturbation = 0x1p-40;
+		constexpr auto gram_error = 0x1p-39;
+		auto value = valid_isometry();
+		value(0, 0) += perturbation;
+
+		CHECK(make_isometry(value, ValidationTolerance{0.75 * gram_error}));
+		auto const rejected =
+				make_isometry(value, ValidationTolerance{0.70 * gram_error});
+		REQUIRE_FALSE(rejected);
+		CHECK(rejected.error() ==
 		      expected_error(BuildErrorCode::invalid_isometry, {4, 2}, 2U));
 	}
 }
@@ -221,6 +247,16 @@ TEST_CASE("Diagonal payloads require finite unit-modulus entries",
 		auto const result = make_diagonal(std::move(value));
 		REQUIRE_FALSE(result);
 		CHECK(result.error() ==
+		      expected_error(BuildErrorCode::nonunitary_matrix, {0}, 1U));
+	}
+	SECTION("each entry retains its magnitude-scaled legacy reference") {
+		auto value = Eigen::Vector2cd::Ones().eval();
+		value(0) = 2.0;
+
+		CHECK(make_diagonal(value, ValidationTolerance{0.75}));
+		auto const rejected = make_diagonal(value, ValidationTolerance{0.49});
+		REQUIRE_FALSE(rejected);
+		CHECK(rejected.error() ==
 		      expected_error(BuildErrorCode::nonunitary_matrix, {0}, 1U));
 	}
 }
@@ -275,6 +311,20 @@ TEST_CASE("Dense projectors validate finite Hermitian idempotence",
 		REQUIRE_FALSE(result);
 		CHECK(result.error() ==
 		      expected_error(BuildErrorCode::invalid_projector, {1, 2}, 2U));
+	}
+	SECTION("idempotence retains the legacy P squared semantics") {
+		auto value = Eigen::MatrixXcd::Zero(4, 4).eval();
+		value(0, 0) = 1.0;
+		value(0, 1) = 1.0;
+		value(2, 2) = 1.0;
+		value(3, 3) = 1.0;
+
+		CHECK(make_dense_projector(value, ValidationTolerance{0.75}));
+		auto const rejected =
+				make_dense_projector(value, ValidationTolerance{0.70});
+		REQUIRE_FALSE(rejected);
+		CHECK(rejected.error() ==
+		      expected_error(BuildErrorCode::invalid_projector, {1, 4}, 2U));
 	}
 }
 

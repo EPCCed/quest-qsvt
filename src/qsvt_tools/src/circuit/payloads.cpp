@@ -519,14 +519,14 @@ auto projector_numerics(Eigen::MatrixXcd const& value)
 	};
 }
 
-auto within_relative_bound(double residual,
-                           double reference,
-                           ValidationTolerance tolerance) -> bool {
+auto within_relative(double residual,
+                     double reference,
+                     ValidationTolerance tolerance) -> bool {
 	if (!std::isfinite(residual) || !std::isfinite(reference)) {
 		return false;
 	}
-	auto const bound = mul_up(tolerance.relative, std::max(1.0, reference));
-	return bound && residual <= *bound;
+	auto const bound = tolerance.relative * std::max(1.0, reference);
+	return std::isfinite(bound) && residual <= bound;
 }
 
 auto admitted_environment(testing::NumericEnvironmentCapture capture)
@@ -771,15 +771,15 @@ auto make_unitary_with_capture(Eigen::MatrixXcd value,
 	if (auto const [row, column] = first_nonfinite(value); row >= 0) {
 		return std::unexpected{error(BuildErrorCode::invalid_payload, row, column)};
 	}
+	auto const identity = Eigen::MatrixXcd::Identity(value.rows(), value.cols());
+	auto const gram = (value.adjoint() * value).eval();
+	if (!within_relative((gram - identity).norm(), identity.norm(), tolerance)) {
+		return std::unexpected{
+				error(BuildErrorCode::nonunitary_matrix, value.rows())};
+	}
 	auto const numerics = unitary_numerics(value);
 	if (!numerics) {
 		return std::unexpected{numerics.error()};
-	}
-	if (!within_relative_bound(numerics->left_gram_error_bound, 1.0, tolerance) ||
-	    !within_relative_bound(numerics->right_gram_error_bound, 1.0,
-	                           tolerance)) {
-		return std::unexpected{
-				error(BuildErrorCode::nonunitary_matrix, value.rows())};
 	}
 	auto const bytes = matrix_bytes(value, 0);
 	if (!bytes) {
@@ -807,14 +807,15 @@ auto make_isometry_with_capture(Eigen::MatrixXcd value,
 	if (auto const [row, column] = first_nonfinite(value); row >= 0) {
 		return std::unexpected{error(BuildErrorCode::invalid_payload, row, column)};
 	}
+	auto const identity = Eigen::MatrixXcd::Identity(value.cols(), value.cols());
+	auto const gram = (value.adjoint() * value).eval();
+	if (!within_relative((gram - identity).norm(), identity.norm(), tolerance)) {
+		return std::unexpected{
+				error(BuildErrorCode::invalid_isometry, value.rows(), value.cols())};
+	}
 	auto const numerics = isometry_numerics(value);
 	if (!numerics) {
 		return std::unexpected{numerics.error()};
-	}
-	if (!within_relative_bound(numerics->gram_operator_norm_bound, 1.0,
-	                           tolerance)) {
-		return std::unexpected{
-				error(BuildErrorCode::invalid_isometry, value.rows(), value.cols())};
 	}
 	auto const bytes = matrix_bytes(value, 1);
 	if (!bytes) {
@@ -843,21 +844,15 @@ auto make_diagonal_with_capture(Eigen::VectorXcd value,
 	if (auto const index = first_nonfinite(value); index >= 0) {
 		return std::unexpected{error(BuildErrorCode::invalid_payload, index)};
 	}
+	for (Eigen::Index index = 0; index < value.size(); ++index) {
+		auto const magnitude = std::abs(value(index));
+		if (!within_relative(std::abs(magnitude - 1.0), magnitude, tolerance)) {
+			return std::unexpected{error(BuildErrorCode::nonunitary_matrix, index)};
+		}
+	}
 	auto const numerics = diagonal_numerics(value);
 	if (!numerics) {
 		return std::unexpected{numerics.error()};
-	}
-	if (!within_relative_bound(numerics->max_modulus_error_bound, 1.0,
-	                           tolerance)) {
-		for (Eigen::Index index = 0; index < value.size(); ++index) {
-			auto const individual = diagonal_numerics(value.segment(index, 1));
-			if (!individual ||
-			    !within_relative_bound(individual->max_modulus_error_bound, 1.0,
-			                           tolerance)) {
-				return std::unexpected{error(BuildErrorCode::nonunitary_matrix, index)};
-			}
-		}
-		return std::unexpected{error(BuildErrorCode::nonunitary_matrix)};
 	}
 	auto const bytes = checked_bytes(static_cast<std::size_t>(value.size()),
 	                                 sizeof(std::complex<double>), 2);
@@ -887,23 +882,19 @@ auto make_dense_projector_with_capture(Eigen::MatrixXcd value,
 		return std::unexpected{
 				error(BuildErrorCode::invalid_projector, 0, row, column)};
 	}
-	auto const numerics = projector_numerics(value);
-	if (!numerics) {
-		return std::unexpected{numerics.error()};
-	}
-	auto const reference = std::max(
-			{1.0, numerics->max_row_norm_bound, numerics->max_column_norm_bound});
-	if (!within_relative_bound(numerics->antihermitian_error_bound, reference,
-	                           tolerance)) {
+	if (!within_relative((value - value.adjoint()).norm(), value.norm(),
+	                     tolerance)) {
 		return std::unexpected{
 				error(BuildErrorCode::invalid_projector, 1, value.rows())};
 	}
-	if (!within_relative_bound(numerics->left_idempotence_error_bound, reference,
-	                           tolerance) ||
-	    !within_relative_bound(numerics->right_idempotence_error_bound, reference,
-	                           tolerance)) {
+	auto const squared = (value * value).eval();
+	if (!within_relative((squared - value).norm(), value.norm(), tolerance)) {
 		return std::unexpected{
 				error(BuildErrorCode::invalid_projector, 2, value.rows())};
+	}
+	auto const numerics = projector_numerics(value);
+	if (!numerics) {
+		return std::unexpected{numerics.error()};
 	}
 	auto const bytes = matrix_bytes(value, 4);
 	if (!bytes) {

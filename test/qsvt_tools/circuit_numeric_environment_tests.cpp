@@ -23,6 +23,10 @@
 #include <type_traits>
 #include <utility>
 
+#if defined(__SSE__)
+#include <xmmintrin.h>
+#endif
+
 namespace {
 
 using namespace qsvt_tools::circuit;
@@ -57,6 +61,60 @@ auto unsupported_control_state() noexcept
 		-> std::expected<NumericEnvironmentFingerprint, NumericEnvironmentIssue> {
 	return std::unexpected{NumericEnvironmentIssue::unsupported_control_state};
 }
+
+constexpr auto distinctive_fingerprint = NumericEnvironmentFingerprint{
+		.proof_model_version = 0x5a17c0deU,
+		.rounding_mode = 0x13579bdf,
+		.gradual_underflow = false,
+		.relevant_fp_control_bits = 0xfedcba9876543210ULL,
+};
+
+auto distinctive_environment() noexcept
+		-> std::expected<NumericEnvironmentFingerprint, NumericEnvironmentIssue> {
+	return distinctive_fingerprint;
+}
+
+#if defined(__SSE__)
+auto read_fp_control_register() noexcept -> std::uint64_t {
+	return _mm_getcsr();
+}
+
+constexpr auto fp_control_comparison_mask = std::uint64_t{0xffc0U};
+
+void write_fp_control_register(std::uint64_t value) noexcept {
+	_mm_setcsr(static_cast<unsigned int>(value));
+}
+#elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+auto read_fp_control_register() noexcept -> std::uint64_t {
+	std::uint64_t value{};
+	__asm__ volatile("mrs %0, fpcr" : "=r"(value));
+	return value;
+}
+
+constexpr auto fp_control_comparison_mask =
+		std::numeric_limits<std::uint64_t>::max();
+
+void write_fp_control_register(std::uint64_t value) noexcept {
+	__asm__ volatile("msr fpcr, %0" : : "r"(value) : "memory");
+	__asm__ volatile("isb" : : : "memory");
+}
+#endif
+
+#if defined(__SSE__) || \
+		(defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__)))
+class FpControlRegisterGuard final {
+ public:
+	FpControlRegisterGuard() noexcept : original_{read_fp_control_register()} {}
+	~FpControlRegisterGuard() { write_fp_control_register(original_); }
+
+	FpControlRegisterGuard(FpControlRegisterGuard const&) = delete;
+	auto operator=(FpControlRegisterGuard const&)
+			-> FpControlRegisterGuard& = delete;
+
+ private:
+	std::uint64_t original_;
+};
+#endif
 
 auto exact_components(double value)
 		-> std::pair<boost::multiprecision::cpp_int, int> {
@@ -137,6 +195,32 @@ TEST_CASE("Numeric environment classification rejects unsupported seams",
 	result = classify_numeric_environment(observation);
 	REQUIRE_FALSE(result);
 	CHECK(result.error() == NumericEnvironmentIssue::unsupported_control_state);
+}
+
+TEST_CASE("Capture rejects and preserves an actual unsupported control state",
+          "[circuit_numeric_environment]") {
+#if defined(__SSE__) || \
+		(defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__)))
+	auto const original = read_fp_control_register();
+	{
+		FpControlRegisterGuard const restore_on_exit;
+		auto const mutation = numeric_environment_control_mask();
+		REQUIRE(mutation != 0U);
+		write_fp_control_register(original | mutation);
+		auto const mutated = read_fp_control_register();
+		REQUIRE((mutated & mutation) == mutation);
+
+		auto const result = capture_numeric_environment();
+		REQUIRE_FALSE(result);
+		CHECK(result.error() == NumericEnvironmentIssue::unsupported_control_state);
+		CHECK((read_fp_control_register() & fp_control_comparison_mask) ==
+		      (mutated & fp_control_comparison_mask));
+	}
+	CHECK((read_fp_control_register() & fp_control_comparison_mask) ==
+	      (original & fp_control_comparison_mask));
+#else
+	SKIP("the platform has no supported FP control-register seam");
+#endif
 }
 
 TEST_CASE("Matrix factories admit the numeric environment before all inputs",
@@ -254,6 +338,74 @@ TEST_CASE("Payloads retain immutable numeric evidence and fingerprint identity",
 	CHECK(std::isfinite(projector_evidence.max_entry_bound));
 	CHECK(std::isfinite(projector_evidence.max_row_norm_bound));
 	CHECK(std::isfinite(projector_evidence.max_column_norm_bound));
+}
+
+TEST_CASE("All matrix payloads retain an injected fingerprint exactly",
+          "[circuit_numeric_environment]") {
+	auto diagonal_value = Eigen::Vector2cd{};
+	diagonal_value << std::complex<double>{1.0, 0.0},
+			std::complex<double>{0.0, 1.0};
+	auto const unitary = testing::make_unitary_with_capture(
+			Eigen::Matrix2cd::Identity(), {}, &distinctive_environment);
+	auto const isometry = testing::make_isometry_with_capture(
+			Eigen::Matrix2cd::Identity(), {}, &distinctive_environment);
+	auto const diagonal = testing::make_diagonal_with_capture(
+			std::move(diagonal_value), {}, &distinctive_environment);
+	auto const projector = testing::make_dense_projector_with_capture(
+			Eigen::Matrix2cd::Identity(), {}, &distinctive_environment);
+
+	REQUIRE(unitary);
+	REQUIRE(isometry);
+	REQUIRE(diagonal);
+	REQUIRE(projector);
+	CHECK(PayloadNumericsAccess::fingerprint(**unitary) ==
+	      distinctive_fingerprint);
+	CHECK(PayloadNumericsAccess::fingerprint(**isometry) ==
+	      distinctive_fingerprint);
+	CHECK(PayloadNumericsAccess::fingerprint(**diagonal) ==
+	      distinctive_fingerprint);
+	CHECK(PayloadNumericsAccess::fingerprint(**projector) ==
+	      distinctive_fingerprint);
+}
+
+TEST_CASE(
+		"Isometry Gram evidence bounds independent dyadic row and column sums",
+		"[circuit_numeric_environment]") {
+	constexpr auto source_coefficient = 0x1p-20;
+	constexpr auto gram_entry = 0x1p-40;
+	constexpr std::array gram_residual{
+			std::array{gram_entry, gram_entry},
+			std::array{gram_entry, gram_entry},
+	};
+	constexpr std::array row_sums{
+			gram_residual[0][0] + gram_residual[0][1],
+			gram_residual[1][0] + gram_residual[1][1],
+	};
+	constexpr std::array column_sums{
+			gram_residual[0][0] + gram_residual[1][0],
+			gram_residual[0][1] + gram_residual[1][1],
+	};
+	constexpr auto maximum_row_sum = 0x1p-39;
+	constexpr auto maximum_column_sum = 0x1p-39;
+	constexpr auto independent_operator_bound = 0x1p-39;
+	static_assert(row_sums[0] == maximum_row_sum &&
+	              row_sums[1] == maximum_row_sum);
+	static_assert(column_sums[0] == maximum_column_sum &&
+	              column_sums[1] == maximum_column_sum);
+
+	auto value = Eigen::MatrixXcd::Zero(4, 2).eval();
+	value(0, 0) = 1.0;
+	value(1, 1) = 1.0;
+	value(2, 0) = source_coefficient;
+	value(2, 1) = source_coefficient;
+	auto const isometry = make_isometry(std::move(value));
+	REQUIRE(isometry);
+
+	auto const evidence = PayloadNumericsAccess::numerics(**isometry);
+	CHECK(evidence.rows == 4U);
+	CHECK(evidence.columns == 2U);
+	CHECK(evidence.gram_operator_norm_bound >= independent_operator_bound);
+	CHECK(evidence.gram_operator_norm_bound > gram_entry);
 }
 
 TEST_CASE("Software directed square roots bracket exact dyadics",
