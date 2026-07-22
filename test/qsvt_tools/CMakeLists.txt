@@ -306,6 +306,7 @@ add_executable(unit_tests_quest_executor)
 target_sources(
 	unit_tests_quest_executor
 	PRIVATE quest_executor_lowering_tests.cpp
+				quest_executor_cache_tests.cpp
 				quest_executor_resource_tests.cpp
 )
 target_include_directories(
@@ -346,6 +347,21 @@ catch_discover_tests(
 	.
 	OUTPUT_PREFIX
 	"unittests.quest_executor.resources."
+	OUTPUT_SUFFIX
+	.xml
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[cache]"
+	TEST_PREFIX
+	"unittests.quest_executor.cache."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.cache."
 	OUTPUT_SUFFIX
 	.xml
 )

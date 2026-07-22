@@ -69,9 +69,11 @@ target_sources(
 	PRIVATE src/backend/quest/detail/instruction.hpp
 				src/backend/quest/detail/lowering.hpp
 				src/backend/quest/detail/native_api.hpp
+				src/backend/quest/detail/native_cache.hpp
 				src/backend/quest/detail/native_resource.hpp
 				src/backend/quest/lowering.cpp
 				src/backend/quest/native_api.cpp
+				src/backend/quest/native_cache.cpp
 )
 
 add_library(qsvt_tools)

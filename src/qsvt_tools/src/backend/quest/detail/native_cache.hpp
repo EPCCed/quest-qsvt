@@ -1,0 +1,670 @@
+#pragma once
+
+#include "instruction.hpp"
+#include "native_api.hpp"
+#include "native_resource.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cassert>
+#include <climits>
+#include <compare>
+#include <complex>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <limits>
+#include <memory>
+#include <ranges>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace qsvt_tools::backend::quest::detail {
+
+enum class NativeRepresentation : std::uint8_t {
+	dense,
+	diagonal,
+};
+
+enum class NativeCacheBank : std::uint8_t {
+	dense,
+	diagonal,
+	lookup,
+};
+
+enum class NativeCacheIssueCode : std::uint8_t {
+	size_overflow,
+	plan_exhausted,
+};
+
+struct NativeCacheIssue final {
+	NativeCacheIssueCode code{};
+	NativeCacheBank bank{};
+	std::size_t current_size{};
+	std::size_t append_count{};
+	std::size_t capacity{};
+	auto operator==(NativeCacheIssue const&) const -> bool = default;
+};
+
+using NativeCacheError = std::variant<NativeError, NativeCacheIssue>;
+
+struct NativeCachePlan final {
+	std::size_t dense_entries{};
+	std::size_t diagonal_entries{};
+	auto operator==(NativeCachePlan const&) const -> bool = default;
+};
+
+[[nodiscard]] auto plan_native_cache(LoweredProgram const&) noexcept
+		-> std::expected<NativeCachePlan, NativeCacheIssue>;
+
+struct SaturatingSize final {
+	std::size_t value{};
+	bool overflow{};
+	auto operator==(SaturatingSize const&) const -> bool = default;
+};
+
+[[nodiscard]] constexpr auto saturating_add(std::size_t left,
+                                            std::size_t right) noexcept
+		-> SaturatingSize {
+	auto const maximum = std::numeric_limits<std::size_t>::max();
+	if (right > maximum - left) {
+		return {maximum, true};
+	}
+	return {left + right, false};
+}
+
+struct NativeMatrixCacheStats final {
+	std::size_t native_matrix_compilations{};
+	std::size_t native_matrix_cache_hits{};
+	std::size_t dense_native_matrices{};
+	std::size_t diagonal_native_matrices{};
+	std::size_t native_host_element_bytes{};
+	std::size_t peak_native_host_element_bytes{};
+	std::size_t live_native_handles{};
+	bool overflow{};
+	auto operator==(NativeMatrixCacheStats const&) const -> bool = default;
+};
+
+template <class Api>
+	requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+class NativeMatrixCache;
+
+class DenseNativeIndex final {
+ public:
+	[[nodiscard]] constexpr auto value() const noexcept -> std::uint32_t {
+		return value_;
+	}
+	auto operator<=>(DenseNativeIndex const&) const = default;
+
+ private:
+	explicit constexpr DenseNativeIndex(std::uint32_t value) noexcept
+			: value_{value} {}
+	std::uint32_t value_{};
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	friend class NativeMatrixCache;
+};
+
+class DiagonalNativeIndex final {
+ public:
+	[[nodiscard]] constexpr auto value() const noexcept -> std::uint32_t {
+		return value_;
+	}
+	auto operator<=>(DiagonalNativeIndex const&) const = default;
+
+ private:
+	explicit constexpr DiagonalNativeIndex(std::uint32_t value) noexcept
+			: value_{value} {}
+	std::uint32_t value_{};
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	friend class NativeMatrixCache;
+};
+
+using NativeResourceRef =
+		std::variant<std::monostate, DenseNativeIndex, DiagonalNativeIndex>;
+
+struct PayloadIdentity final {
+	std::uintptr_t value{};
+	auto operator<=>(PayloadIdentity const&) const = default;
+};
+
+struct NativeMatrixKey final {
+	PayloadIdentity payload{};
+	NativeRepresentation representation{};
+	gates::Orientation orientation{};
+	auto operator<=>(NativeMatrixKey const&) const = default;
+};
+
+namespace testing {
+
+struct NativeCacheLimits final {
+	std::size_t entry_limit{std::numeric_limits<std::uint32_t>::max()};
+	std::size_t dense_max_size{std::numeric_limits<std::size_t>::max()};
+	std::size_t diagonal_max_size{std::numeric_limits<std::size_t>::max()};
+	std::size_t lookup_max_size{std::numeric_limits<std::size_t>::max()};
+	std::size_t next_index_limit{std::numeric_limits<std::uint32_t>::max()};
+	std::size_t native_arity_limit{static_cast<std::size_t>(INT_MAX)};
+	bool operator==(NativeCacheLimits const&) const = default;
+};
+
+struct NativeCacheProbe;
+
+}  // namespace testing
+
+namespace native_cache_detail {
+
+struct NativeLookupEntry final {
+	NativeMatrixKey key{};
+	NativeResourceRef resource{};
+};
+
+static_assert(std::is_nothrow_move_constructible_v<NativeMatrixKey>);
+static_assert(std::is_nothrow_move_constructible_v<DenseNativeIndex>);
+static_assert(std::is_nothrow_move_constructible_v<DiagonalNativeIndex>);
+static_assert(std::is_nothrow_move_constructible_v<NativeResourceRef>);
+static_assert(std::is_nothrow_move_constructible_v<NativeLookupEntry>);
+static_assert(std::is_nothrow_constructible_v<NativeMatrixKey,
+                                              PayloadIdentity,
+                                              NativeRepresentation,
+                                              gates::Orientation>);
+static_assert(
+		std::is_nothrow_constructible_v<NativeResourceRef, DenseNativeIndex>);
+static_assert(
+		std::is_nothrow_constructible_v<NativeResourceRef, DiagonalNativeIndex>);
+static_assert(std::is_nothrow_constructible_v<NativeLookupEntry,
+                                              NativeMatrixKey,
+                                              NativeResourceRef>);
+
+[[nodiscard]] inline auto validate_plan(
+		NativeCachePlan plan,
+		testing::NativeCacheLimits limits) noexcept
+		-> std::expected<NativeCachePlan, NativeCacheIssue> {
+	if (plan.dense_entries > limits.entry_limit) {
+		return std::unexpected(NativeCacheIssue{
+				.code = NativeCacheIssueCode::size_overflow,
+				.bank = NativeCacheBank::dense,
+				.current_size = 0U,
+				.append_count = plan.dense_entries,
+				.capacity = limits.entry_limit,
+		});
+	}
+	if (plan.diagonal_entries > limits.entry_limit) {
+		return std::unexpected(NativeCacheIssue{
+				.code = NativeCacheIssueCode::size_overflow,
+				.bank = NativeCacheBank::diagonal,
+				.current_size = 0U,
+				.append_count = plan.diagonal_entries,
+				.capacity = limits.entry_limit,
+		});
+	}
+	auto const lookup = saturating_add(plan.dense_entries, plan.diagonal_entries);
+	if (lookup.overflow || lookup.value > limits.entry_limit) {
+		return std::unexpected(NativeCacheIssue{
+				.code = NativeCacheIssueCode::size_overflow,
+				.bank = NativeCacheBank::lookup,
+				.current_size = plan.dense_entries,
+				.append_count = plan.diagonal_entries,
+				.capacity = lookup.overflow ? std::numeric_limits<std::size_t>::max()
+		                                : limits.entry_limit,
+		});
+	}
+	if (plan.dense_entries > limits.dense_max_size) {
+		return std::unexpected(NativeCacheIssue{
+				.code = NativeCacheIssueCode::size_overflow,
+				.bank = NativeCacheBank::dense,
+				.current_size = 0U,
+				.append_count = plan.dense_entries,
+				.capacity = limits.dense_max_size,
+		});
+	}
+	if (plan.diagonal_entries > limits.diagonal_max_size) {
+		return std::unexpected(NativeCacheIssue{
+				.code = NativeCacheIssueCode::size_overflow,
+				.bank = NativeCacheBank::diagonal,
+				.current_size = 0U,
+				.append_count = plan.diagonal_entries,
+				.capacity = limits.diagonal_max_size,
+		});
+	}
+	if (lookup.value > limits.lookup_max_size) {
+		return std::unexpected(NativeCacheIssue{
+				.code = NativeCacheIssueCode::size_overflow,
+				.bank = NativeCacheBank::lookup,
+				.current_size = 0U,
+				.append_count = lookup.value,
+				.capacity = limits.lookup_max_size,
+		});
+	}
+	return plan;
+}
+
+inline void add_stat(NativeMatrixCacheStats& stats,
+                     std::size_t NativeMatrixCacheStats::* field,
+                     std::size_t amount) noexcept {
+	auto const sum = saturating_add(stats.*field, amount);
+	stats.*field = sum.value;
+	stats.overflow = stats.overflow || sum.overflow;
+}
+
+template <class Handle>
+[[nodiscard]] auto payload_identity(Handle const& handle) noexcept
+		-> PayloadIdentity {
+	assert(handle != nullptr);
+	return PayloadIdentity{
+			.value = reinterpret_cast<std::uintptr_t>(handle.get()),
+	};
+}
+
+[[nodiscard]] inline auto native_value(std::complex<double> value) noexcept
+		-> qcomp {
+	return {static_cast<qreal>(value.real()), static_cast<qreal>(value.imag())};
+}
+
+[[nodiscard]] inline auto dense_arity(
+		circuit::UnitaryHandle const& payload) noexcept -> std::size_t {
+	assert(payload != nullptr);
+	auto const rows = static_cast<std::size_t>(payload->value().rows());
+	assert(rows > 0U);
+	assert(std::has_single_bit(rows));
+	return static_cast<std::size_t>(std::countr_zero(rows));
+}
+
+[[nodiscard]] inline auto diagonal_arity(
+		circuit::DiagonalHandle const& payload) noexcept -> std::size_t {
+	assert(payload != nullptr);
+	auto const elements = static_cast<std::size_t>(payload->value().size());
+	assert(elements > 0U);
+	assert(std::has_single_bit(elements));
+	return static_cast<std::size_t>(std::countr_zero(elements));
+}
+
+}  // namespace native_cache_detail
+
+template <class Api>
+	requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+class NativeMatrixCache final {
+ public:
+	[[nodiscard]] static auto create(Api& api, NativeCachePlan plan)
+			-> std::expected<NativeMatrixCache, NativeCacheError> {
+		NativeMatrixCache cache{api, plan};
+		auto limits = testing::NativeCacheLimits{};
+		limits.dense_max_size = cache.dense_.max_size();
+		limits.diagonal_max_size = cache.diagonal_.max_size();
+		limits.lookup_max_size = cache.lookup_.max_size();
+		return std::move(cache).reserve(limits);
+	}
+
+	~NativeMatrixCache() noexcept {
+		while (!dense_.empty()) {
+			dense_.pop_back();
+		}
+		while (!diagonal_.empty()) {
+			diagonal_.pop_back();
+		}
+	}
+
+	NativeMatrixCache(NativeMatrixCache const&) = delete;
+	auto operator=(NativeMatrixCache const&) -> NativeMatrixCache& = delete;
+
+	NativeMatrixCache(NativeMatrixCache&& other) noexcept
+			: api_{std::exchange(other.api_, nullptr)},
+				dense_capacity_{std::exchange(other.dense_capacity_, 0U)},
+				diagonal_capacity_{std::exchange(other.diagonal_capacity_, 0U)},
+				lookup_capacity_{std::exchange(other.lookup_capacity_, 0U)},
+				stats_{std::exchange(other.stats_, NativeMatrixCacheStats{})} {
+		dense_.swap(other.dense_);
+		diagonal_.swap(other.diagonal_);
+		lookup_.swap(other.lookup_);
+	}
+
+	auto operator=(NativeMatrixCache&&) -> NativeMatrixCache& = delete;
+
+	[[nodiscard]] auto get_or_compile(circuit::UnitaryHandle const& payload,
+	                                  gates::Orientation orientation)
+			-> std::expected<DenseNativeIndex, NativeCacheError> {
+		return get_or_compile_dense(payload, orientation,
+		                            testing::NativeCacheLimits{});
+	}
+
+	[[nodiscard]] auto get_or_compile(circuit::DiagonalHandle const& payload,
+	                                  gates::Orientation orientation)
+			-> std::expected<DiagonalNativeIndex, NativeCacheError> {
+		return get_or_compile_diagonal(payload, orientation,
+		                               testing::NativeCacheLimits{});
+	}
+
+	[[nodiscard]] auto dense_at(DenseNativeIndex index) noexcept ->
+			typename Api::CompMatrix& {
+		assert(index.value() < dense_.size());
+		return dense_[index.value()].get();
+	}
+
+	[[nodiscard]] auto diagonal_at(DiagonalNativeIndex index) noexcept ->
+			typename Api::DiagMatrix& {
+		assert(index.value() < diagonal_.size());
+		return diagonal_[index.value()].get();
+	}
+
+	[[nodiscard]] auto stats() const noexcept -> NativeMatrixCacheStats {
+		return stats_;
+	}
+
+ private:
+	using DenseOwner = UniqueNativeCompMatr<Api>;
+	using DiagonalOwner = UniqueNativeDiagMatr<Api>;
+	using LookupEntry = native_cache_detail::NativeLookupEntry;
+
+	inline static constexpr bool publication_types_nothrow =
+			std::is_nothrow_move_constructible_v<DenseOwner> &&
+			std::is_nothrow_move_constructible_v<DiagonalOwner> &&
+			std::is_nothrow_constructible_v<NativeMatrixKey,
+	                                    PayloadIdentity,
+	                                    NativeRepresentation,
+	                                    gates::Orientation> &&
+			std::is_nothrow_move_constructible_v<NativeMatrixKey> &&
+			noexcept(DenseNativeIndex{0U}) && noexcept(DiagonalNativeIndex{0U}) &&
+			std::is_nothrow_move_constructible_v<DenseNativeIndex> &&
+			std::is_nothrow_move_constructible_v<DiagonalNativeIndex> &&
+			std::is_nothrow_constructible_v<NativeResourceRef, DenseNativeIndex> &&
+			std::is_nothrow_constructible_v<NativeResourceRef, DiagonalNativeIndex> &&
+			std::is_nothrow_move_constructible_v<NativeResourceRef> &&
+			std::is_nothrow_constructible_v<LookupEntry,
+	                                    NativeMatrixKey,
+	                                    NativeResourceRef> &&
+			std::is_nothrow_move_constructible_v<LookupEntry>;
+
+	static_assert(publication_types_nothrow);
+
+	explicit NativeMatrixCache(Api& api, NativeCachePlan plan) noexcept
+			: api_{std::addressof(api)},
+				dense_capacity_{plan.dense_entries},
+				diagonal_capacity_{plan.diagonal_entries} {}
+
+	[[nodiscard]] static auto create_with_limits(
+			Api& api,
+			NativeCachePlan plan,
+			testing::NativeCacheLimits limits)
+			-> std::expected<NativeMatrixCache, NativeCacheError> {
+		NativeMatrixCache cache{api, plan};
+		return std::move(cache).reserve(limits);
+	}
+
+	[[nodiscard]] auto reserve(
+			testing::NativeCacheLimits
+					limits) && -> std::expected<NativeMatrixCache, NativeCacheError> {
+		auto const plan = NativeCachePlan{dense_capacity_, diagonal_capacity_};
+		auto validated = native_cache_detail::validate_plan(plan, limits);
+		if (!validated) {
+			return std::unexpected(NativeCacheError{validated.error()});
+		}
+		lookup_capacity_ = dense_capacity_ + diagonal_capacity_;
+		dense_.reserve(dense_capacity_);
+		diagonal_.reserve(diagonal_capacity_);
+		lookup_.reserve(lookup_capacity_);
+		return std::expected<NativeMatrixCache, NativeCacheError>{std::move(*this)};
+	}
+
+	[[nodiscard]] auto find(NativeMatrixKey const& key) noexcept -> LookupEntry* {
+		auto found = std::ranges::find(lookup_, key, &LookupEntry::key);
+		return found == lookup_.end() ? nullptr : std::addressof(*found);
+	}
+
+	[[nodiscard]] auto check_miss(NativeCacheBank bank,
+	                              std::size_t current,
+	                              std::size_t capacity,
+	                              std::size_t arity,
+	                              testing::NativeCacheLimits limits)
+			const noexcept -> std::expected<void, NativeCacheIssue> {
+		if (current >= capacity) {
+			return std::unexpected(NativeCacheIssue{
+					.code = NativeCacheIssueCode::plan_exhausted,
+					.bank = bank,
+					.current_size = current,
+					.append_count = 1U,
+					.capacity = capacity,
+			});
+		}
+		if (lookup_.size() >= lookup_capacity_) {
+			return std::unexpected(NativeCacheIssue{
+					.code = NativeCacheIssueCode::plan_exhausted,
+					.bank = NativeCacheBank::lookup,
+					.current_size = lookup_.size(),
+					.append_count = 1U,
+					.capacity = lookup_capacity_,
+			});
+		}
+		if (current >= limits.next_index_limit) {
+			return std::unexpected(NativeCacheIssue{
+					.code = NativeCacheIssueCode::size_overflow,
+					.bank = bank,
+					.current_size = current,
+					.append_count = 1U,
+					.capacity = limits.next_index_limit,
+			});
+		}
+		if (arity > limits.native_arity_limit) {
+			return std::unexpected(NativeCacheIssue{
+					.code = NativeCacheIssueCode::size_overflow,
+					.bank = bank,
+					.current_size = arity,
+					.append_count = 0U,
+					.capacity = limits.native_arity_limit,
+			});
+		}
+		return {};
+	}
+
+	void commit_compilation(NativeCacheBank bank, std::size_t bytes) noexcept {
+		native_cache_detail::add_stat(
+				stats_, &NativeMatrixCacheStats::native_matrix_compilations, 1U);
+		auto resource_field =
+				bank == NativeCacheBank::dense
+						? &NativeMatrixCacheStats::dense_native_matrices
+						: &NativeMatrixCacheStats::diagonal_native_matrices;
+		native_cache_detail::add_stat(stats_, resource_field, 1U);
+		native_cache_detail::add_stat(
+				stats_, &NativeMatrixCacheStats::native_host_element_bytes, bytes);
+		stats_.peak_native_host_element_bytes =
+				std::max(stats_.peak_native_host_element_bytes,
+		             stats_.native_host_element_bytes);
+		native_cache_detail::add_stat(
+				stats_, &NativeMatrixCacheStats::live_native_handles, 1U);
+	}
+
+	void commit_hit() noexcept {
+		native_cache_detail::add_stat(
+				stats_, &NativeMatrixCacheStats::native_matrix_cache_hits, 1U);
+	}
+
+	[[nodiscard]] auto get_or_compile_dense(circuit::UnitaryHandle const& payload,
+	                                        gates::Orientation orientation,
+	                                        testing::NativeCacheLimits limits)
+			-> std::expected<DenseNativeIndex, NativeCacheError> {
+		assert(payload != nullptr);
+		auto const key = NativeMatrixKey{
+				.payload = native_cache_detail::payload_identity(payload),
+				.representation = NativeRepresentation::dense,
+				.orientation = orientation,
+		};
+		if (auto* cached = find(key)) {
+			commit_hit();
+			return std::get<DenseNativeIndex>(cached->resource);
+		}
+		auto const arity = native_cache_detail::dense_arity(payload);
+		if (auto checked = check_miss(NativeCacheBank::dense, dense_.size(),
+		                              dense_capacity_, arity, limits);
+		    !checked) {
+			return std::unexpected(NativeCacheError{checked.error()});
+		}
+		auto owner = DenseOwner::create(*api_, static_cast<std::uint32_t>(arity));
+		if (!owner) {
+			return std::unexpected(NativeCacheError{owner.error()});
+		}
+		auto const dimension = static_cast<std::size_t>(payload->value().rows());
+		for (auto const row : std::views::iota(std::size_t{}, dimension)) {
+			for (auto const column : std::views::iota(std::size_t{}, dimension)) {
+				auto const source =
+						orientation == gates::Orientation::forward
+								? payload->value()(static_cast<Eigen::Index>(row),
+				                           static_cast<Eigen::Index>(column))
+								: std::conj(payload->value()(static_cast<Eigen::Index>(column),
+				                                     static_cast<Eigen::Index>(row)));
+				auto written =
+						api_->write_comp(owner->get(), row, column,
+				                     native_cache_detail::native_value(source));
+				if (!written) {
+					return std::unexpected(NativeCacheError{written.error()});
+				}
+			}
+		}
+		if (auto synced = api_->sync_comp(owner->get()); !synced) {
+			return std::unexpected(NativeCacheError{synced.error()});
+		}
+		auto const index =
+				DenseNativeIndex{static_cast<std::uint32_t>(dense_.size())};
+		auto entry = LookupEntry{.key = key, .resource = NativeResourceRef{index}};
+		assert(dense_.size() < dense_.capacity());
+		assert(lookup_.size() < lookup_.capacity());
+		dense_.push_back(std::move(*owner));
+		lookup_.push_back(std::move(entry));
+		commit_compilation(NativeCacheBank::dense, payload->bytes());
+		return index;
+	}
+
+	[[nodiscard]] auto get_or_compile_diagonal(
+			circuit::DiagonalHandle const& payload,
+			gates::Orientation orientation,
+			testing::NativeCacheLimits limits)
+			-> std::expected<DiagonalNativeIndex, NativeCacheError> {
+		assert(payload != nullptr);
+		auto const key = NativeMatrixKey{
+				.payload = native_cache_detail::payload_identity(payload),
+				.representation = NativeRepresentation::diagonal,
+				.orientation = orientation,
+		};
+		if (auto* cached = find(key)) {
+			commit_hit();
+			return std::get<DiagonalNativeIndex>(cached->resource);
+		}
+		auto const arity = native_cache_detail::diagonal_arity(payload);
+		if (auto checked = check_miss(NativeCacheBank::diagonal, diagonal_.size(),
+		                              diagonal_capacity_, arity, limits);
+		    !checked) {
+			return std::unexpected(NativeCacheError{checked.error()});
+		}
+		auto owner =
+				DiagonalOwner::create(*api_, static_cast<std::uint32_t>(arity));
+		if (!owner) {
+			return std::unexpected(NativeCacheError{owner.error()});
+		}
+		auto const dimension = static_cast<std::size_t>(payload->value().size());
+		for (auto const index : std::views::iota(std::size_t{}, dimension)) {
+			auto const source =
+					orientation == gates::Orientation::forward
+							? payload->value()[static_cast<Eigen::Index>(index)]
+							: std::conj(payload->value()[static_cast<Eigen::Index>(index)]);
+			auto written = api_->write_diag(
+					owner->get(), index, native_cache_detail::native_value(source));
+			if (!written) {
+				return std::unexpected(NativeCacheError{written.error()});
+			}
+		}
+		if (auto synced = api_->sync_diag(owner->get()); !synced) {
+			return std::unexpected(NativeCacheError{synced.error()});
+		}
+		auto const index =
+				DiagonalNativeIndex{static_cast<std::uint32_t>(diagonal_.size())};
+		auto entry = LookupEntry{.key = key, .resource = NativeResourceRef{index}};
+		assert(diagonal_.size() < diagonal_.capacity());
+		assert(lookup_.size() < lookup_.capacity());
+		diagonal_.push_back(std::move(*owner));
+		lookup_.push_back(std::move(entry));
+		commit_compilation(NativeCacheBank::diagonal, payload->bytes());
+		return index;
+	}
+
+	Api* api_{};
+	std::size_t dense_capacity_{};
+	std::size_t diagonal_capacity_{};
+	std::size_t lookup_capacity_{};
+	NativeMatrixCacheStats stats_{};
+	std::vector<DenseOwner> dense_{};
+	std::vector<DiagonalOwner> diagonal_{};
+	std::vector<LookupEntry> lookup_{};
+
+	friend struct testing::NativeCacheProbe;
+};
+
+namespace testing {
+
+struct NativeCacheProbe final {
+	[[nodiscard]] static auto validate_plan(NativeCachePlan plan,
+	                                        NativeCacheLimits limits) noexcept
+			-> std::expected<NativeCachePlan, NativeCacheIssue> {
+		return native_cache_detail::validate_plan(plan, limits);
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto create(Api& api,
+	                                 NativeCachePlan plan,
+	                                 NativeCacheLimits limits)
+			-> std::expected<NativeMatrixCache<Api>, NativeCacheError> {
+		return NativeMatrixCache<Api>::create_with_limits(api, plan, limits);
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto get_or_compile(
+			NativeMatrixCache<Api>& cache,
+			circuit::UnitaryHandle const& payload,
+			gates::Orientation orientation,
+			NativeCacheLimits limits)
+			-> std::expected<DenseNativeIndex, NativeCacheError> {
+		return cache.get_or_compile_dense(payload, orientation, limits);
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto get_or_compile(
+			NativeMatrixCache<Api>& cache,
+			circuit::DiagonalHandle const& payload,
+			gates::Orientation orientation,
+			NativeCacheLimits limits)
+			-> std::expected<DiagonalNativeIndex, NativeCacheError> {
+		return cache.get_or_compile_diagonal(payload, orientation, limits);
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	static void set_logical_capacities(NativeMatrixCache<Api>& cache,
+	                                   NativeCachePlan plan,
+	                                   std::size_t lookup) noexcept {
+		cache.dense_capacity_ = plan.dense_entries;
+		cache.diagonal_capacity_ = plan.diagonal_entries;
+		cache.lookup_capacity_ = lookup;
+	}
+
+	[[nodiscard]] static auto add_stat(
+			NativeMatrixCacheStats stats,
+			std::size_t NativeMatrixCacheStats::* field,
+			std::size_t amount) noexcept -> NativeMatrixCacheStats {
+		native_cache_detail::add_stat(stats, field, amount);
+		return stats;
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	inline static constexpr bool publication_types_nothrow =
+			NativeMatrixCache<Api>::publication_types_nothrow;
+};
+
+}  // namespace testing
+
+}  // namespace qsvt_tools::backend::quest::detail
