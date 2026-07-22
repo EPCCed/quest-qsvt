@@ -3,20 +3,17 @@
 #include "native_cache.hpp"
 #include "structured_scratch.hpp"
 
-#include <cstdint>
 #include <expected>
 #include <variant>
 
 namespace qsvt_tools::backend::quest::detail {
 
-enum class ProgramPlanningStage : std::uint8_t {
-	native_cache,
-	structured_scratch,
-};
-
-struct ProgramPlanningObserver final {
+struct ProgramPlannerFunctions final {
 	void* context{};
-	void (*record)(void*, ProgramPlanningStage) noexcept {};
+	std::expected<NativeCachePlan, NativeCachePlanError> (
+			*native_cache)(void*, ValidatedLoweredProgram const&){};
+	std::expected<ScratchPlan, ScratchIssue> (
+			*structured_scratch)(void*, ValidatedLoweredProgram const&){};
 };
 
 template <class... Issue>
@@ -36,13 +33,23 @@ struct ValidatedProgramPlan final {
 [[nodiscard]] auto plan_validated_program(LoweredProgram const&,
                                           NumericEnvironmentFingerprint const&)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue>;
+auto plan_validated_program(LoweredProgram&&,
+                            NumericEnvironmentFingerprint const&) = delete;
+auto plan_validated_program(LoweredProgram const&&,
+                            NumericEnvironmentFingerprint const&) = delete;
 
 namespace testing {
 
 [[nodiscard]] auto plan_validated_program(LoweredProgram const&,
                                           NumericEnvironmentFingerprint const&,
-                                          ProgramPlanningObserver)
+                                          ProgramPlannerFunctions)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue>;
+auto plan_validated_program(LoweredProgram&&,
+                            NumericEnvironmentFingerprint const&,
+                            ProgramPlannerFunctions) = delete;
+auto plan_validated_program(LoweredProgram const&&,
+                            NumericEnvironmentFingerprint const&,
+                            ProgramPlannerFunctions) = delete;
 
 }  // namespace testing
 }  // namespace qsvt_tools::backend::quest::detail

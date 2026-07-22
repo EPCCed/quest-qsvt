@@ -1,5 +1,6 @@
 #include "detail/planning.hpp"
 
+#include <cassert>
 #include <expected>
 #include <utility>
 #include <variant>
@@ -7,12 +8,25 @@
 namespace qsvt_tools::backend::quest::detail {
 namespace {
 
-void observe(ProgramPlanningObserver observer,
-             ProgramPlanningStage stage) noexcept {
-	if (observer.record != nullptr) {
-		observer.record(observer.context, stage);
-	}
+[[nodiscard]] auto plan_production_native_cache(
+		void*,
+		ValidatedLoweredProgram const& program) noexcept
+		-> std::expected<NativeCachePlan, NativeCachePlanError> {
+	return plan_native_cache(program);
 }
+
+[[nodiscard]] auto plan_production_structured_scratch(
+		void*,
+		ValidatedLoweredProgram const& program)
+		-> std::expected<ScratchPlan, ScratchIssue> {
+	return plan_structured_scratch(program);
+}
+
+inline constexpr auto production_planners = ProgramPlannerFunctions{
+		.context = nullptr,
+		.native_cache = &plan_production_native_cache,
+		.structured_scratch = &plan_production_structured_scratch,
+};
 
 template <class Error>
 [[nodiscard]] auto planning_issue(Error const& error) -> ProgramPlanningIssue {
@@ -23,19 +37,20 @@ template <class Error>
 [[nodiscard]] auto plan_validated_program_impl(
 		LoweredProgram const& program,
 		NumericEnvironmentFingerprint const& fingerprint,
-		ProgramPlanningObserver observer)
+		ProgramPlannerFunctions planners)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue> {
+	assert(planners.native_cache != nullptr);
+	assert(planners.structured_scratch != nullptr);
 	auto validated = validate_lowered_program(program, fingerprint);
 	if (!validated) {
 		return std::unexpected(planning_issue(validated.error()));
 	}
-	observe(observer, ProgramPlanningStage::native_cache);
-	auto native_cache = plan_native_cache(*validated);
+	auto native_cache = planners.native_cache(planners.context, *validated);
 	if (!native_cache) {
 		return std::unexpected(planning_issue(native_cache.error()));
 	}
-	observe(observer, ProgramPlanningStage::structured_scratch);
-	auto structured_scratch = plan_structured_scratch(*validated);
+	auto structured_scratch =
+			planners.structured_scratch(planners.context, *validated);
 	if (!structured_scratch) {
 		return std::unexpected(ProgramPlanningIssue{structured_scratch.error()});
 	}
@@ -51,16 +66,16 @@ template <class Error>
 auto plan_validated_program(LoweredProgram const& program,
                             NumericEnvironmentFingerprint const& fingerprint)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue> {
-	return plan_validated_program_impl(program, fingerprint, {});
+	return plan_validated_program_impl(program, fingerprint, production_planners);
 }
 
 namespace testing {
 
 auto plan_validated_program(LoweredProgram const& program,
                             NumericEnvironmentFingerprint const& fingerprint,
-                            ProgramPlanningObserver observer)
+                            ProgramPlannerFunctions planners)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue> {
-	return plan_validated_program_impl(program, fingerprint, observer);
+	return plan_validated_program_impl(program, fingerprint, planners);
 }
 
 }  // namespace testing

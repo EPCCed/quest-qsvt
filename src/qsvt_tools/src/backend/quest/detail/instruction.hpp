@@ -4,14 +4,23 @@
 #include <circuit/values.hpp>
 #include <gates/traits.hpp>
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace qsvt_tools::backend::quest::detail {
+
+class ValidatedLoweredProgram;
+namespace testing {
+struct ValidationLeaseProbe;
+}
 
 struct Slice32 {
 	std::uint32_t offset{};
@@ -37,12 +46,87 @@ struct LoweredInstruction {
 };
 
 struct LoweredProgram {
+	LoweredProgram() = default;
+	LoweredProgram(LoweredProgram const& other) {
+		assert(!other.validation_lease_active_);
+		instructions = other.instructions;
+		targets = other.targets;
+		controls = other.controls;
+		scalars = other.scalars;
+		payloads = other.payloads;
+		required_qubits = other.required_qubits;
+	}
+	LoweredProgram(LoweredProgram&& other) noexcept {
+		assert(!other.validation_lease_active_);
+		instructions = std::move(other.instructions);
+		targets = std::move(other.targets);
+		controls = std::move(other.controls);
+		scalars = std::move(other.scalars);
+		payloads = std::move(other.payloads);
+		required_qubits = other.required_qubits;
+	}
+	auto operator=(LoweredProgram const& other) -> LoweredProgram& {
+		assert(!validation_lease_active_);
+		assert(!other.validation_lease_active_);
+		if (this == std::addressof(other)) {
+			return *this;
+		}
+		instructions = other.instructions;
+		targets = other.targets;
+		controls = other.controls;
+		scalars = other.scalars;
+		payloads = other.payloads;
+		required_qubits = other.required_qubits;
+		return *this;
+	}
+	auto operator=(LoweredProgram&& other) noexcept -> LoweredProgram& {
+		assert(!validation_lease_active_);
+		assert(!other.validation_lease_active_);
+		if (this == std::addressof(other)) {
+			return *this;
+		}
+		instructions = std::move(other.instructions);
+		targets = std::move(other.targets);
+		controls = std::move(other.controls);
+		scalars = std::move(other.scalars);
+		payloads = std::move(other.payloads);
+		required_qubits = other.required_qubits;
+		return *this;
+	}
+	~LoweredProgram() noexcept { assert(!validation_lease_active_); }
+
 	std::vector<LoweredInstruction> instructions;
 	std::vector<circuit::Qubit> targets;
 	std::vector<circuit::Control> controls;
 	std::vector<double> scalars;
 	std::vector<PreparedPayloadHandle> payloads;
 	std::uint32_t required_qubits{};
+
+ private:
+	[[nodiscard]] auto acquire_validation_lease() const noexcept
+			-> std::uint64_t {
+		assert(!validation_lease_active_);
+		validation_generation_ =
+				validation_generation_ == std::numeric_limits<std::uint64_t>::max()
+						? 1U
+						: validation_generation_ + 1U;
+		validation_lease_active_ = true;
+		return validation_generation_;
+	}
+	void release_validation_lease(std::uint64_t generation) const noexcept {
+		assert(validation_lease_active_);
+		assert(validation_generation_ == generation);
+		validation_lease_active_ = false;
+	}
+	[[nodiscard]] auto authorizes_validation_lease(
+			std::uint64_t generation) const noexcept -> bool {
+		return validation_lease_active_ && validation_generation_ == generation;
+	}
+
+	mutable std::uint64_t validation_generation_{};
+	mutable bool validation_lease_active_{};
+	friend class ValidatedLoweredProgram;
+	friend struct testing::ValidationLeaseProbe;
 };
 
 enum class OperandBank : std::uint8_t {

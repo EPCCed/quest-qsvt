@@ -1590,8 +1590,10 @@ TEST_CASE(
 	CHECK(decoded.values == coordinate_projector_values(ProjectorTransform::phase,
 	                                                    0.31,
 	                                                    Orientation::forward));
-	auto validated = validated_program(program);
-	auto plan = plan_structured_scratch(validated);
+	auto plan = [&program] {
+		auto validated = validated_program(program);
+		return plan_structured_scratch(validated);
+	}();
 	REQUIRE(plan);
 	auto workspace = CoordinateWorkspace::prepare(*plan);
 	REQUIRE(workspace);

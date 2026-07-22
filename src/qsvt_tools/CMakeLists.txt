@@ -79,6 +79,7 @@ target_link_libraries(
 target_sources(
 	qsvt_quest_executor
 	PRIVATE src/backend/quest/detail/instruction.hpp
+				src/backend/quest/detail/instruction_validation.hpp
 				src/backend/quest/detail/lowering.hpp
 				src/backend/quest/detail/native_api.hpp
 				src/backend/quest/detail/native_cache.hpp

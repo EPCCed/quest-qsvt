@@ -2,6 +2,7 @@
 
 #include "detail/structured_scratch.hpp"
 
+#include <quest.h>
 #include <boost/mp11/algorithm.hpp>
 #include <boost/mp11/list.hpp>
 
@@ -132,22 +133,6 @@ template <class Arity>
 	}
 }
 
-template <class Gate>
-[[nodiscard]] constexpr auto valid_payload_count(std::size_t count) noexcept
-		-> bool {
-	if constexpr (std::same_as<Gate, gates::PauliString> ||
-	              std::same_as<Gate, gates::PauliGadget> ||
-	              std::same_as<Gate, gates::DiagonalUnitary> ||
-	              std::same_as<Gate, gates::DenseUnitary>) {
-		return count == 1U;
-	} else if constexpr (std::same_as<Gate, gates::ProjectorPhase> ||
-	                     std::same_as<Gate, gates::ProjectorReflection>) {
-		return count == 1U || count == 2U;
-	} else {
-		return count == 0U;
-	}
-}
-
 template <class Handle>
 [[nodiscard]] auto typed_payload(InstructionView const& view,
                                  std::size_t position)
@@ -184,67 +169,142 @@ template <class Handle>
 	return std::size_t{1U} << arity;
 }
 
-template <class Gate>
-[[nodiscard]] auto validate_payload_shape(InstructionView const& view)
+[[nodiscard]] auto validate_payload(InstructionView const&,
+                                    LoweredProgram const&,
+                                    NoPayloadValidation) noexcept
 		-> std::expected<void, InstructionIssue> {
-	if constexpr (std::same_as<Gate, gates::PauliString> ||
-	              std::same_as<Gate, gates::PauliGadget>) {
-		auto payload = typed_payload<circuit::PauliHandle>(view, 0U);
-		if (!payload) {
-			return std::unexpected(payload.error());
-		}
-		auto const& word = payload->get()->value();
-		if (word.size() != view.targets.size()) {
-			return std::unexpected(instruction_issue(
-					InstructionIssueCode::invalid, InstructionField::pauli_mask,
-					view.instruction_index, word.size(), view.targets.size()));
-		}
-		auto const invalid = std::ranges::find_if(word, [](char value) {
-			return value != 'I' && value != 'X' && value != 'Y' && value != 'Z';
-		});
-		if (invalid != word.end()) {
-			return std::unexpected(instruction_issue(
-					InstructionIssueCode::invalid, InstructionField::pauli_mask,
-					view.instruction_index,
-					static_cast<std::size_t>(std::distance(word.begin(), invalid)),
-					static_cast<unsigned char>(*invalid)));
-		}
-	} else if constexpr (std::same_as<Gate, gates::DiagonalUnitary>) {
-		auto payload = typed_payload<circuit::DiagonalHandle>(view, 0U);
-		if (!payload) {
-			return std::unexpected(payload.error());
-		}
-		auto dimension =
-				expected_dimension(view.targets.size(), view.instruction_index);
-		if (!dimension) {
-			return std::unexpected(dimension.error());
-		}
-		auto const actual =
-				static_cast<std::size_t>(payload->get()->value().size());
-		if (actual != *dimension) {
-			return std::unexpected(instruction_issue(
-					InstructionIssueCode::invalid, InstructionField::matrix_dimension,
-					view.instruction_index, *dimension, actual));
-		}
-	} else if constexpr (std::same_as<Gate, gates::DenseUnitary>) {
-		auto payload = typed_payload<circuit::UnitaryHandle>(view, 0U);
-		if (!payload) {
-			return std::unexpected(payload.error());
-		}
-		auto dimension =
-				expected_dimension(view.targets.size(), view.instruction_index);
-		if (!dimension) {
-			return std::unexpected(dimension.error());
-		}
-		auto const actual =
-				static_cast<std::size_t>(payload->get()->value().rows());
-		if (actual != *dimension) {
-			return std::unexpected(instruction_issue(
-					InstructionIssueCode::invalid, InstructionField::matrix_dimension,
-					view.instruction_index, *dimension, actual));
-		}
+	return {};
+}
+
+[[nodiscard]] auto validate_payload(InstructionView const& view,
+                                    LoweredProgram const&,
+                                    PauliPayloadValidation)
+		-> std::expected<void, InstructionIssue> {
+	auto payload = typed_payload<circuit::PauliHandle>(view, 0U);
+	if (!payload) {
+		return std::unexpected(payload.error());
+	}
+	auto const& word = payload->get()->value();
+	if (word.size() != view.targets.size()) {
+		return std::unexpected(instruction_issue(
+				InstructionIssueCode::invalid, InstructionField::pauli_mask,
+				view.instruction_index, word.size(), view.targets.size()));
+	}
+	constexpr auto pauli_mask_width = sizeof(PAULI_MASK_TYPE) * CHAR_BIT;
+	if (view.targets.size() > pauli_mask_width) {
+		return std::unexpected(instruction_issue(
+				InstructionIssueCode::invalid, InstructionField::pauli_mask,
+				view.instruction_index, view.targets.size(), pauli_mask_width));
+	}
+	auto const invalid_target = std::ranges::find_if(
+			view.targets,
+			[](circuit::Qubit target) { return target.value >= pauli_mask_width; });
+	if (invalid_target != view.targets.end()) {
+		return std::unexpected(
+				instruction_issue(InstructionIssueCode::invalid,
+		                      InstructionField::pauli_mask, view.instruction_index,
+		                      static_cast<std::size_t>(std::distance(
+															view.targets.begin(), invalid_target)),
+		                      invalid_target->value, pauli_mask_width));
+	}
+	auto const invalid = std::ranges::find_if(word, [](char value) {
+		return value != 'I' && value != 'X' && value != 'Y' && value != 'Z';
+	});
+	if (invalid != word.end()) {
+		return std::unexpected(instruction_issue(
+				InstructionIssueCode::invalid, InstructionField::pauli_mask,
+				view.instruction_index,
+				static_cast<std::size_t>(std::distance(word.begin(), invalid)),
+				static_cast<unsigned char>(*invalid)));
 	}
 	return {};
+}
+
+[[nodiscard]] auto validate_payload(InstructionView const& view,
+                                    LoweredProgram const&,
+                                    DiagonalPayloadValidation)
+		-> std::expected<void, InstructionIssue> {
+	auto payload = typed_payload<circuit::DiagonalHandle>(view, 0U);
+	if (!payload) {
+		return std::unexpected(payload.error());
+	}
+	auto dimension =
+			expected_dimension(view.targets.size(), view.instruction_index);
+	if (!dimension) {
+		return std::unexpected(dimension.error());
+	}
+	auto const actual = static_cast<std::size_t>(payload->get()->value().size());
+	if (actual != *dimension) {
+		return std::unexpected(instruction_issue(
+				InstructionIssueCode::invalid, InstructionField::matrix_dimension,
+				view.instruction_index, *dimension, actual));
+	}
+	return {};
+}
+
+[[nodiscard]] auto validate_payload(InstructionView const& view,
+                                    LoweredProgram const&,
+                                    DensePayloadValidation)
+		-> std::expected<void, InstructionIssue> {
+	auto payload = typed_payload<circuit::UnitaryHandle>(view, 0U);
+	if (!payload) {
+		return std::unexpected(payload.error());
+	}
+	auto dimension =
+			expected_dimension(view.targets.size(), view.instruction_index);
+	if (!dimension) {
+		return std::unexpected(dimension.error());
+	}
+	auto const actual = static_cast<std::size_t>(payload->get()->value().rows());
+	if (actual != *dimension) {
+		return std::unexpected(instruction_issue(
+				InstructionIssueCode::invalid, InstructionField::matrix_dimension,
+				view.instruction_index, *dimension, actual));
+	}
+	return {};
+}
+
+[[nodiscard]] auto validate_payload(InstructionView const& view,
+                                    LoweredProgram const& program,
+                                    ProjectorPayloadValidation)
+		-> std::expected<void, InstructionIssue> {
+	if (view.payloads.front().index() !=
+	    payload_alternative<circuit::ProjectorHandle>) {
+		return std::unexpected(instruction_issue(
+				InstructionIssueCode::invalid, InstructionField::payloads,
+				view.instruction_index,
+				static_cast<std::size_t>(view.instruction.get().payloads.offset),
+				view.payloads.front().index(),
+				payload_alternative<circuit::ProjectorHandle>));
+	}
+	for (auto const position :
+	     std::views::iota(std::size_t{}, view.payloads.size())) {
+		auto const global =
+				static_cast<std::size_t>(view.instruction.get().payloads.offset) +
+				position;
+		if (auto classified =
+		        classify_native_request(view.payloads[position], global);
+		    !classified) {
+			return std::unexpected(payload_issue_as_instruction(
+					classified.error(), view.instruction_index,
+					InstructionField::payloads));
+		}
+	}
+	auto decoded = decode_projector(program, view.instruction_index);
+	if (!decoded) {
+		return std::unexpected(
+				scratch_issue_as_instruction(decoded.error(), view.instruction_index));
+	}
+	return {};
+}
+
+template <class Gate>
+[[nodiscard]] auto validate_payload(InstructionView const& view,
+                                    LoweredProgram const& program)
+		-> std::expected<void, InstructionIssue> {
+	using PayloadValidation =
+			typename instruction_validation_traits<Gate>::payload_validation;
+	return validate_payload(view, program, PayloadValidation{});
 }
 
 [[nodiscard]] auto payload_environment_issue(
@@ -321,7 +381,8 @@ template <class Gate>
 		                      InstructionField::scalars, view.instruction_index,
 		                      view.scalars.size(), Traits::scalar_names.size()));
 	}
-	if (!valid_payload_count<Gate>(view.payloads.size())) {
+	if (!instruction_validation_traits<Gate>::accepts_payload_count(
+					view.payloads.size())) {
 		return std::unexpected(instruction_issue(
 				InstructionIssueCode::invalid, InstructionField::payloads,
 				view.instruction_index, view.payloads.size()));
@@ -410,51 +471,8 @@ template <class Gate>
 					control_position, target->value));
 		}
 	}
-	if constexpr (std::same_as<Gate, gates::AxisRotation>) {
-		auto const norm = std::sqrt(view.scalars[1] * view.scalars[1] +
-		                            view.scalars[2] * view.scalars[2] +
-		                            view.scalars[3] * view.scalars[3]);
-		auto const residual = std::abs(norm - 1.0);
-		if (!std::isfinite(norm) || !std::isfinite(residual) ||
-		    residual > 1e-10 * std::max(1.0, norm)) {
-			return std::unexpected(instruction_issue(InstructionIssueCode::invalid,
-			                                         InstructionField::coefficient,
-			                                         view.instruction_index, 1U));
-		}
-	}
-	if constexpr (std::same_as<Gate, gates::ProjectorPhase> ||
-	              std::same_as<Gate, gates::ProjectorReflection>) {
-		if (view.payloads.front().index() !=
-		    payload_alternative<circuit::ProjectorHandle>) {
-			return std::unexpected(instruction_issue(
-					InstructionIssueCode::invalid, InstructionField::payloads,
-					view.instruction_index,
-					static_cast<std::size_t>(view.instruction.get().payloads.offset),
-					view.payloads.front().index(),
-					payload_alternative<circuit::ProjectorHandle>));
-		}
-		for (auto const position :
-		     std::views::iota(std::size_t{}, view.payloads.size())) {
-			auto const global =
-					static_cast<std::size_t>(view.instruction.get().payloads.offset) +
-					position;
-			if (auto classified =
-			        classify_native_request(view.payloads[position], global);
-			    !classified) {
-				return std::unexpected(payload_issue_as_instruction(
-						classified.error(), view.instruction_index,
-						InstructionField::payloads));
-			}
-		}
-		auto decoded = decode_projector(program, view.instruction_index);
-		if (!decoded) {
-			return std::unexpected(scratch_issue_as_instruction(
-					decoded.error(), view.instruction_index));
-		}
-	} else {
-		if (auto payload = validate_payload_shape<Gate>(view); !payload) {
-			return payload;
-		}
+	if (auto payload = validate_payload<Gate>(view, program); !payload) {
+		return payload;
 	}
 	for (auto const position :
 	     std::views::iota(std::size_t{}, view.payloads.size())) {
