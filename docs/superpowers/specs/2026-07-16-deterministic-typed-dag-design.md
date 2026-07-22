@@ -1466,6 +1466,7 @@ struct NativeRequest final {
 
 enum class PayloadIssueCode : std::uint8_t {
   null_handle,
+  numeric_environment_mismatch,
 };
 
 struct PayloadIssue final {
@@ -1476,6 +1477,8 @@ struct PayloadIssue final {
 };
 
 using ProgramIssue = std::variant<InstructionIssue, PayloadIssue>;
+
+struct NumericEnvironmentFingerprint;
 
 class ValidatedLoweredProgram final {
  public:
@@ -1490,7 +1493,8 @@ class ValidatedLoweredProgram final {
  private:
   explicit ValidatedLoweredProgram(LoweredProgram const&) noexcept;
   LoweredProgram const* program_{};
-  friend auto validate_lowered_program(LoweredProgram const&)
+  friend auto validate_lowered_program(
+      LoweredProgram const&, NumericEnvironmentFingerprint const&)
       -> std::expected<ValidatedLoweredProgram, ProgramIssue>;
 };
 
@@ -1500,7 +1504,8 @@ class ValidatedLoweredProgram final {
 [[nodiscard]] auto classify_native_request(
     PreparedPayloadHandle const&, std::size_t payload_index) noexcept
     -> std::expected<std::optional<NativeRequest>, PayloadIssue>;
-[[nodiscard]] auto validate_lowered_program(LoweredProgram const&)
+[[nodiscard]] auto validate_lowered_program(
+    LoweredProgram const&, NumericEnvironmentFingerprint const&)
     -> std::expected<ValidatedLoweredProgram, ProgramIssue>;
 [[nodiscard]] auto prepare_instruction(
     ValidatedLoweredProgram const&, std::size_t instruction_index,
@@ -1534,13 +1539,15 @@ Task 14 removes the former independent classification from
 `backend/quest/native_cache.cpp`; neither preparation nor application
 reimplements payload-alternative rules.
 
-Preparation validates the complete lowered stream before invoking either pure
-planner. `validate_lowered_program()` is the only pass that calls
+Preparation validates the complete lowered stream against the captured
+fingerprint before invoking either pure planner. `validate_lowered_program()` is the only pass that calls
 `checked_instruction()` and the registry-generated trait validator. It then
 scans the payload bank in ascending index order, so even a malformed unreferenced
-null handle returns `PayloadIssue` before planning. A referenced null retains
-the earlier logical-instruction precedence and is wrapped as an
-`InstructionIssue`. Only then does validation return a non-owning,
+null handle or numerical-fingerprint mismatch returns `PayloadIssue` before
+planning. A referenced null or mismatch retains the earlier
+logical-instruction precedence and is wrapped as an `InstructionIssue`; a
+fingerprint mismatch uses `InstructionField::coefficient`. Only then does
+validation return a non-owning,
 nonforgeable `ValidatedLoweredProgram` capability. The token is source-private,
 move-only, created only after its `LoweredProgram` is at its final address,
 passed synchronously by const reference, never stored in `PreparedCircuit`, and
@@ -1573,13 +1580,18 @@ Any failure destroys only private transaction state. No `PreparedCircuit`,
 native handle, storage-publication counter, or target mutation is observable.
 
 At the public preparation boundary, an invalid `InstructionIssue` maps to
-`lowering_failed` with its instruction index; a size-overflow instruction issue
-maps to `size_overflow` with the same index. An unreferenced-null `PayloadIssue`
-maps to `lowering_failed` with no instruction index and fixed detail containing
-its payload index and alternative. A referenced null was already wrapped as an
-invalid instruction issue and therefore retains its logical instruction. All
-detail text is formatted from these typed values rather than parsed from an
-internal string.
+`lowering_failed` with its instruction index except that the
+`InstructionField::coefficient` issue emitted solely for a referenced numerical-
+fingerprint mismatch maps to `quest_validation_incompatible` with that index. A
+size-overflow instruction issue maps to `size_overflow` with the same index. An
+unreferenced-null `PayloadIssue` maps to `lowering_failed` with no instruction
+index and fixed detail containing its payload index and alternative. An
+unreferenced `numeric_environment_mismatch` maps to
+`quest_validation_incompatible` without an instruction index and with the same
+typed payload evidence. Referenced payload failures were already wrapped as
+instruction issues and therefore retain their logical instruction. All detail
+text is formatted from these typed values rather than parsed from an internal
+string.
 
 Preparation builds a final `vector<PreparedInstruction>` indexed one-to-one
 with `LoweredProgram::instructions` and a final
@@ -3034,6 +3046,9 @@ Core runtime tests cover:
 - strict matrix-factory admission under rounding, subnormal, and FTZ/DAZ
   variants, unchanged caller FP state, exact fingerprint retention, and the
   Pauli/coordinate exemptions;
+- referenced and unreferenced payload-fingerprint mismatches, preserving the
+  logical instruction only for the referenced case and mapping both to
+  `quest_validation_incompatible` before either planner;
 - sequence and wrapper canonicalization;
 - imported-segment and payload identity sharing;
 - exact stats without double counting;
