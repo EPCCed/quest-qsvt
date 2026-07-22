@@ -3,6 +3,7 @@
 #include <circuit/errors.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <Eigen/Core>
 #include <expected>
 #include <memory>
@@ -17,6 +18,8 @@ class IsometryPayload;
 class DiagonalPayload;
 class PauliPayload;
 class DenseProjectorPayload;
+class PayloadFactoryAccess;
+class PayloadNumericsAccess;
 
 using UnitaryHandle = std::shared_ptr<UnitaryPayload const>;
 using IsometryHandle = std::shared_ptr<IsometryPayload const>;
@@ -49,12 +52,30 @@ class UnitaryPayload final {
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
  private:
-	UnitaryPayload(Eigen::MatrixXcd value, std::size_t bytes);
+	struct FingerprintStorage final {
+		std::uint32_t proof_model_version{};
+		int rounding_mode{};
+		bool gradual_underflow{};
+		std::uint64_t relevant_fp_control_bits{};
+	};
+	struct NumericsStorage final {
+		std::size_t dimension{};
+		double left_gram_error_bound{};
+		double right_gram_error_bound{};
+		double max_row_norm_bound{};
+		double max_column_norm_bound{};
+	};
+	UnitaryPayload(Eigen::MatrixXcd value,
+	               std::size_t bytes,
+	               FingerprintStorage,
+	               NumericsStorage);
 	Eigen::MatrixXcd value_;
 	std::size_t bytes_;
+	FingerprintStorage fingerprint_;
+	NumericsStorage numerics_;
 
-	friend auto make_unitary(Eigen::MatrixXcd, ValidationTolerance)
-			-> std::expected<UnitaryHandle, BuildError>;
+	friend class PayloadFactoryAccess;
+	friend class PayloadNumericsAccess;
 };
 
 class IsometryPayload final {
@@ -63,12 +84,29 @@ class IsometryPayload final {
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
  private:
-	IsometryPayload(Eigen::MatrixXcd value, std::size_t bytes);
+	struct FingerprintStorage final {
+		std::uint32_t proof_model_version{};
+		int rounding_mode{};
+		bool gradual_underflow{};
+		std::uint64_t relevant_fp_control_bits{};
+	};
+	struct NumericsStorage final {
+		std::size_t rows{};
+		std::size_t columns{};
+		double gram_operator_norm_bound{};
+		double max_row_norm_bound{};
+	};
+	IsometryPayload(Eigen::MatrixXcd value,
+	                std::size_t bytes,
+	                FingerprintStorage,
+	                NumericsStorage);
 	Eigen::MatrixXcd value_;
 	std::size_t bytes_;
+	FingerprintStorage fingerprint_;
+	NumericsStorage numerics_;
 
-	friend auto make_isometry(Eigen::MatrixXcd, ValidationTolerance)
-			-> std::expected<IsometryHandle, BuildError>;
+	friend class PayloadFactoryAccess;
+	friend class PayloadNumericsAccess;
 };
 
 class DiagonalPayload final {
@@ -77,12 +115,27 @@ class DiagonalPayload final {
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
  private:
-	DiagonalPayload(Eigen::VectorXcd value, std::size_t bytes);
+	struct FingerprintStorage final {
+		std::uint32_t proof_model_version{};
+		int rounding_mode{};
+		bool gradual_underflow{};
+		std::uint64_t relevant_fp_control_bits{};
+	};
+	struct NumericsStorage final {
+		std::size_t dimension{};
+		double max_modulus_error_bound{};
+	};
+	DiagonalPayload(Eigen::VectorXcd value,
+	                std::size_t bytes,
+	                FingerprintStorage,
+	                NumericsStorage);
 	Eigen::VectorXcd value_;
 	std::size_t bytes_;
+	FingerprintStorage fingerprint_;
+	NumericsStorage numerics_;
 
-	friend auto make_diagonal(Eigen::VectorXcd, ValidationTolerance)
-			-> std::expected<DiagonalHandle, BuildError>;
+	friend class PayloadFactoryAccess;
+	friend class PayloadNumericsAccess;
 };
 
 class PauliPayload final {
@@ -105,12 +158,32 @@ class DenseProjectorPayload final {
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
  private:
-	DenseProjectorPayload(Eigen::MatrixXcd value, std::size_t bytes);
+	struct FingerprintStorage final {
+		std::uint32_t proof_model_version{};
+		int rounding_mode{};
+		bool gradual_underflow{};
+		std::uint64_t relevant_fp_control_bits{};
+	};
+	struct NumericsStorage final {
+		std::size_t dimension{};
+		double antihermitian_error_bound{};
+		double left_idempotence_error_bound{};
+		double right_idempotence_error_bound{};
+		double max_entry_bound{};
+		double max_row_norm_bound{};
+		double max_column_norm_bound{};
+	};
+	DenseProjectorPayload(Eigen::MatrixXcd value,
+	                      std::size_t bytes,
+	                      FingerprintStorage,
+	                      NumericsStorage);
 	Eigen::MatrixXcd value_;
 	std::size_t bytes_;
+	FingerprintStorage fingerprint_;
+	NumericsStorage numerics_;
 
-	friend auto make_dense_projector(Eigen::MatrixXcd, ValidationTolerance)
-			-> std::expected<DenseProjectorHandle, BuildError>;
+	friend class PayloadFactoryAccess;
+	friend class PayloadNumericsAccess;
 };
 
 struct CoordinateProjector {

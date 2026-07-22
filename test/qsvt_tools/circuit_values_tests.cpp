@@ -147,6 +147,8 @@ TEST_CASE("Controls sort by qubit while preserving each state",
 TEST_CASE("Build errors format every code and active context value",
           "[circuit][values]") {
 	constexpr std::array codes{
+			std::pair{BuildErrorCode::unsupported_numeric_environment,
+	              "unsupported_numeric_environment"sv},
 			std::pair{BuildErrorCode::duplicate_control, "duplicate_control"sv},
 			std::pair{BuildErrorCode::duplicate_target, "duplicate_target"sv},
 			std::pair{BuildErrorCode::empty_targets, "empty_targets"sv},

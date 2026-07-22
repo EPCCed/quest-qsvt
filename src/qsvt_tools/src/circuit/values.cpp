@@ -14,6 +14,8 @@ namespace {
 
 constexpr auto name(BuildErrorCode code) noexcept -> std::string_view {
 	switch (code) {
+		case BuildErrorCode::unsupported_numeric_environment:
+			return "unsupported_numeric_environment";
 		case BuildErrorCode::duplicate_control:
 			return "duplicate_control";
 		case BuildErrorCode::duplicate_target:

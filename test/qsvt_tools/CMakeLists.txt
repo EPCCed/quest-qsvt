@@ -259,6 +259,7 @@ target_sources(
 	unit_tests_circuit_core
 	PRIVATE circuit_values_tests.cpp
 				circuit_payload_tests.cpp
+				circuit_numeric_environment_tests.cpp
 				circuit_expression_tests.cpp
 				circuit_freeze_tests.cpp
 				circuit_inspection_tests.cpp

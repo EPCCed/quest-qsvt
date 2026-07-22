@@ -42,6 +42,10 @@ target_sources(
 	PRIVATE src/circuit/freeze.cpp
 				src/circuit/execution_walk_v1.hpp
 				src/circuit/inspection.cpp
+				src/circuit/numeric_bounds.cpp
+				src/circuit/numeric_bounds.hpp
+				src/circuit/numeric_environment.cpp
+				src/circuit/numeric_environment.hpp
 				src/circuit/recording.cpp
 				src/circuit/semantic_view_v1.hpp
 				src/circuit/stats.cpp
@@ -49,6 +53,14 @@ target_sources(
 				src/circuit/gates.cpp
 				src/circuit/payloads.cpp
 				src/circuit/values.cpp
+)
+set_source_files_properties(
+	src/circuit/numeric_bounds.cpp
+	src/circuit/numeric_environment.cpp
+	src/circuit/payloads.cpp
+	PROPERTIES
+		COMPILE_OPTIONS
+			"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-ffp-contract=off>;$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/fp:strict>"
 )
 
 add_library(qsvt_quest_executor)

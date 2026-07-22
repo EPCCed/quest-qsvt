@@ -1,18 +1,36 @@
 #include <circuit/payloads.hpp>
 
+#include "numeric_bounds.hpp"
+#include "numeric_environment.hpp"
+
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cfloat>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <Eigen/Core>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
+
+#if defined(__FAST_MATH__)
+#error "numeric proofs require fast-math to be disabled"
+#endif
+
+#if FLT_EVAL_METHOD != 0
+#error "numeric proofs require FLT_EVAL_METHOD == 0"
+#endif
+
+#pragma STDC FP_CONTRACT OFF
 
 namespace qsvt_tools::circuit {
 namespace {
@@ -123,20 +141,480 @@ auto matrix_bytes(Eigen::MatrixXcd const& value, std::int64_t field_ordinal)
 	                     field_ordinal);
 }
 
-auto within_relative(double residual,
-                     double reference,
-                     ValidationTolerance tolerance) -> bool {
+struct Interval final {
+	double lower{};
+	double upper{};
+};
+
+class ProofArithmetic final {
+ public:
+	[[nodiscard]] auto valid() const noexcept -> bool { return valid_; }
+	void invalidate() noexcept { valid_ = false; }
+
+	[[nodiscard]] auto add_upward(double left, double right) -> double {
+		return take(add_up(left, right));
+	}
+
+	[[nodiscard]] auto add_downward(double left, double right) -> double {
+		return take(add_down(left, right));
+	}
+
+	[[nodiscard]] auto subtract_upward(double left, double right) -> double {
+		return take(sub_up(left, right));
+	}
+
+	[[nodiscard]] auto subtract_downward(double left, double right) -> double {
+		return take(sub_down(left, right));
+	}
+
+	[[nodiscard]] auto multiply_upward(double left, double right) -> double {
+		return take(mul_up(left, right));
+	}
+
+	[[nodiscard]] auto multiply_downward(double left, double right) -> double {
+		return take(mul_down(left, right));
+	}
+
+	[[nodiscard]] auto square_upward(double value) -> double {
+		return take(square_up(value));
+	}
+
+	[[nodiscard]] auto square_downward(double value) -> double {
+		return take(square_down(value));
+	}
+
+	[[nodiscard]] auto root_upward(double value) -> double {
+		return take(sqrt_up(value));
+	}
+
+	[[nodiscard]] auto root_downward(double value) -> double {
+		return take(sqrt_down(value));
+	}
+
+	[[nodiscard]] auto accumulation(std::size_t operations,
+	                                double magnitude_bound) -> double {
+		return take(accumulation_up(operations, magnitude_bound));
+	}
+
+ private:
+	[[nodiscard]] auto take(NumericBound result) noexcept -> double {
+		if (!result) {
+			valid_ = false;
+			return 0.0;
+		}
+		return *result;
+	}
+
+	bool valid_{true};
+};
+
+auto interval_add(ProofArithmetic& proof, Interval left, Interval right)
+		-> Interval {
+	return {.lower = proof.add_downward(left.lower, right.lower),
+	        .upper = proof.add_upward(left.upper, right.upper)};
+}
+
+auto interval_subtract(ProofArithmetic& proof, Interval left, Interval right)
+		-> Interval {
+	return {.lower = proof.subtract_downward(left.lower, right.upper),
+	        .upper = proof.subtract_upward(left.upper, right.lower)};
+}
+
+auto interval_multiply(ProofArithmetic& proof, double left, double right)
+		-> Interval {
+	auto const lower = proof.multiply_downward(left, right);
+	auto const upper = proof.multiply_upward(left, right);
+	return {.lower = std::min(lower, upper), .upper = std::max(lower, upper)};
+}
+
+struct ComplexInterval final {
+	Interval real{};
+	Interval imaginary{};
+};
+
+auto complex_dot_term(ProofArithmetic& proof,
+                      std::complex<double> conjugated,
+                      std::complex<double> ordinary) -> ComplexInterval {
+	auto const real = interval_add(
+			proof, interval_multiply(proof, conjugated.real(), ordinary.real()),
+			interval_multiply(proof, conjugated.imag(), ordinary.imag()));
+	auto const imaginary = interval_subtract(
+			proof, interval_multiply(proof, conjugated.real(), ordinary.imag()),
+			interval_multiply(proof, conjugated.imag(), ordinary.real()));
+	return {.real = real, .imaginary = imaginary};
+}
+
+auto complex_add(ProofArithmetic& proof,
+                 ComplexInterval left,
+                 ComplexInterval right) -> ComplexInterval {
+	return {.real = interval_add(proof, left.real, right.real),
+	        .imaginary = interval_add(proof, left.imaginary, right.imaginary)};
+}
+
+auto complex_subtract(ProofArithmetic& proof,
+                      ComplexInterval left,
+                      std::complex<double> right) -> ComplexInterval {
+	auto result = ComplexInterval{
+			.real = interval_subtract(proof, left.real,
+	                              Interval{right.real(), right.real()}),
+			.imaginary = interval_subtract(proof, left.imaginary,
+	                                   Interval{right.imag(), right.imag()})};
+	auto const magnitude =
+			std::max({std::abs(left.real.lower), std::abs(left.real.upper),
+	              std::abs(left.imaginary.lower), std::abs(left.imaginary.upper),
+	              std::abs(right.real()), std::abs(right.imag())});
+	auto const envelope = proof.accumulation(1U, magnitude);
+	result.real.lower = proof.subtract_downward(result.real.lower, envelope);
+	result.real.upper = proof.add_upward(result.real.upper, envelope);
+	result.imaginary.lower =
+			proof.subtract_downward(result.imaginary.lower, envelope);
+	result.imaginary.upper = proof.add_upward(result.imaginary.upper, envelope);
+	return result;
+}
+
+auto magnitude_upper(ProofArithmetic& proof, ComplexInterval value) -> double {
+	auto const maximum_real =
+			std::max(std::abs(value.real.lower), std::abs(value.real.upper));
+	auto const maximum_imaginary = std::max(std::abs(value.imaginary.lower),
+	                                        std::abs(value.imaginary.upper));
+	auto const sum = proof.add_upward(proof.square_upward(maximum_real),
+	                                  proof.square_upward(maximum_imaginary));
+	return proof.root_upward(sum);
+}
+
+auto source_magnitude_bounds(ProofArithmetic& proof, std::complex<double> value)
+		-> Interval {
+	auto const lower_sum = proof.add_downward(
+			proof.square_downward(value.real()), proof.square_downward(value.imag()));
+	auto const upper_sum = proof.add_upward(proof.square_upward(value.real()),
+	                                        proof.square_upward(value.imag()));
+	return {.lower = proof.root_downward(std::max(0.0, lower_sum)),
+	        .upper = proof.root_upward(upper_sum)};
+}
+
+enum class ProductKind : std::uint8_t { left_gram, right_gram };
+
+auto product_entry(ProofArithmetic& proof,
+                   Eigen::MatrixXcd const& value,
+                   ProductKind kind,
+                   Eigen::Index row,
+                   Eigen::Index column) -> ComplexInterval {
+	auto sum = ComplexInterval{};
+	auto magnitude_sum = 0.0;
+	auto const inner =
+			kind == ProductKind::left_gram ? value.rows() : value.cols();
+	for (Eigen::Index index = 0; index < inner; ++index) {
+		auto const conjugated = kind == ProductKind::left_gram
+		                            ? value(index, row)
+		                            : value(column, index);
+		auto const ordinary = kind == ProductKind::left_gram ? value(index, column)
+		                                                     : value(row, index);
+		auto const left_magnitude = source_magnitude_bounds(proof, conjugated);
+		auto const right_magnitude = source_magnitude_bounds(proof, ordinary);
+		magnitude_sum = proof.add_upward(
+				magnitude_sum,
+				proof.multiply_upward(left_magnitude.upper, right_magnitude.upper));
+		sum =
+				complex_add(proof, sum, complex_dot_term(proof, conjugated, ordinary));
+	}
+	if (inner < 0 || static_cast<std::size_t>(inner) >
+	                     std::numeric_limits<std::size_t>::max() / 8U) {
+		proof.invalidate();
+		return {};
+	}
+	auto const envelope =
+			proof.accumulation(8U * static_cast<std::size_t>(inner), magnitude_sum);
+	sum.real.lower = proof.subtract_downward(sum.real.lower, envelope);
+	sum.real.upper = proof.add_upward(sum.real.upper, envelope);
+	sum.imaginary.lower = proof.subtract_downward(sum.imaginary.lower, envelope);
+	sum.imaginary.upper = proof.add_upward(sum.imaginary.upper, envelope);
+	return sum;
+}
+
+struct MatrixBound final {
+	double operator_norm{};
+	double max_entry{};
+};
+
+template <class Entry>
+auto matrix_bound(ProofArithmetic& proof,
+                  Eigen::Index rows,
+                  Eigen::Index columns,
+                  Entry entry) -> MatrixBound {
+	auto row_sums = std::vector<double>(static_cast<std::size_t>(rows), 0.0);
+	auto column_sums =
+			std::vector<double>(static_cast<std::size_t>(columns), 0.0);
+	auto maximum_entry = 0.0;
+	for (Eigen::Index row = 0; row < rows; ++row) {
+		for (Eigen::Index column = 0; column < columns; ++column) {
+			auto const absolute = magnitude_upper(proof, entry(row, column));
+			maximum_entry = std::max(maximum_entry, absolute);
+			auto const row_index = static_cast<std::size_t>(row);
+			auto const column_index = static_cast<std::size_t>(column);
+			row_sums[row_index] = proof.add_upward(row_sums[row_index], absolute);
+			column_sums[column_index] =
+					proof.add_upward(column_sums[column_index], absolute);
+		}
+	}
+	auto const maximum_row = *std::ranges::max_element(row_sums, std::less<>{});
+	auto const maximum_column =
+			*std::ranges::max_element(column_sums, std::less<>{});
+	auto const norm =
+			proof.root_upward(proof.multiply_upward(maximum_row, maximum_column));
+	return {.operator_norm = norm, .max_entry = maximum_entry};
+}
+
+struct SourceBounds final {
+	double max_entry{};
+	double max_row_norm{};
+	double max_column_norm{};
+};
+
+auto source_bounds(ProofArithmetic& proof, Eigen::MatrixXcd const& value)
+		-> SourceBounds {
+	auto row_squares =
+			std::vector<double>(static_cast<std::size_t>(value.rows()), 0.0);
+	auto column_squares =
+			std::vector<double>(static_cast<std::size_t>(value.cols()), 0.0);
+	auto maximum_entry = 0.0;
+	for (Eigen::Index row = 0; row < value.rows(); ++row) {
+		for (Eigen::Index column = 0; column < value.cols(); ++column) {
+			auto const magnitude = source_magnitude_bounds(proof, value(row, column));
+			maximum_entry = std::max(maximum_entry, magnitude.upper);
+			auto const squared = proof.square_upward(magnitude.upper);
+			auto const row_index = static_cast<std::size_t>(row);
+			auto const column_index = static_cast<std::size_t>(column);
+			row_squares[row_index] =
+					proof.add_upward(row_squares[row_index], squared);
+			column_squares[column_index] =
+					proof.add_upward(column_squares[column_index], squared);
+		}
+	}
+	auto const maximum_row_squared =
+			*std::ranges::max_element(row_squares, std::less<>{});
+	auto const maximum_column_squared =
+			*std::ranges::max_element(column_squares, std::less<>{});
+	return {.max_entry = maximum_entry,
+	        .max_row_norm = proof.root_upward(maximum_row_squared),
+	        .max_column_norm = proof.root_upward(maximum_column_squared)};
+}
+
+auto gram_bound(ProofArithmetic& proof,
+                Eigen::MatrixXcd const& value,
+                ProductKind kind) -> MatrixBound {
+	auto const dimension =
+			kind == ProductKind::left_gram ? value.cols() : value.rows();
+	return matrix_bound(
+			proof, dimension, dimension, [&](Eigen::Index row, Eigen::Index column) {
+				auto product = product_entry(proof, value, kind, row, column);
+				auto const identity = row == column ? std::complex<double>{1.0, 0.0}
+		                                        : std::complex<double>{};
+				return complex_subtract(proof, product, identity);
+			});
+}
+
+auto unitary_numerics(Eigen::MatrixXcd const& value)
+		-> std::expected<UnitaryNumerics, BuildError> {
+	auto proof = ProofArithmetic{};
+	auto const left = gram_bound(proof, value, ProductKind::left_gram);
+	auto const right = gram_bound(proof, value, ProductKind::right_gram);
+	auto const source = source_bounds(proof, value);
+	if (!proof.valid()) {
+		return std::unexpected{
+				error(BuildErrorCode::nonunitary_matrix, value.rows())};
+	}
+	return UnitaryNumerics{
+			.dimension = static_cast<std::size_t>(value.rows()),
+			.left_gram_error_bound = left.operator_norm,
+			.right_gram_error_bound = right.operator_norm,
+			.max_row_norm_bound = source.max_row_norm,
+			.max_column_norm_bound = source.max_column_norm,
+	};
+}
+
+auto isometry_numerics(Eigen::MatrixXcd const& value)
+		-> std::expected<IsometryNumerics, BuildError> {
+	auto proof = ProofArithmetic{};
+	auto const gram = gram_bound(proof, value, ProductKind::left_gram);
+	auto const source = source_bounds(proof, value);
+	if (!proof.valid()) {
+		return std::unexpected{
+				error(BuildErrorCode::invalid_isometry, value.rows(), value.cols())};
+	}
+	return IsometryNumerics{
+			.rows = static_cast<std::size_t>(value.rows()),
+			.columns = static_cast<std::size_t>(value.cols()),
+			.gram_operator_norm_bound = gram.operator_norm,
+			.max_row_norm_bound = source.max_row_norm,
+	};
+}
+
+auto diagonal_numerics(Eigen::VectorXcd const& value)
+		-> std::expected<DiagonalNumerics, BuildError> {
+	auto proof = ProofArithmetic{};
+	auto maximum_error = 0.0;
+	for (Eigen::Index index = 0; index < value.size(); ++index) {
+		auto const magnitude = source_magnitude_bounds(proof, value(index));
+		if (!proof.valid()) {
+			return std::unexpected{error(BuildErrorCode::nonunitary_matrix, index)};
+		}
+		auto const lower_error =
+				std::abs(proof.subtract_downward(magnitude.lower, 1.0));
+		auto const upper_error =
+				std::abs(proof.subtract_upward(magnitude.upper, 1.0));
+		maximum_error = std::max({maximum_error, lower_error, upper_error});
+	}
+	if (!proof.valid()) {
+		return std::unexpected{error(BuildErrorCode::nonunitary_matrix)};
+	}
+	return DiagonalNumerics{
+			.dimension = static_cast<std::size_t>(value.size()),
+			.max_modulus_error_bound = maximum_error,
+	};
+}
+
+auto projector_numerics(Eigen::MatrixXcd const& value)
+		-> std::expected<ProjectorNumerics, BuildError> {
+	auto proof = ProofArithmetic{};
+	auto const source = source_bounds(proof, value);
+	auto const antihermitian = matrix_bound(
+			proof, value.rows(), value.cols(),
+			[&](Eigen::Index row, Eigen::Index column) {
+				auto const left = ComplexInterval{
+						.real = {value(row, column).real(), value(row, column).real()},
+						.imaginary = {value(row, column).imag(), value(row, column).imag()},
+				};
+				auto const adjoint =
+						std::conj(static_cast<std::complex<double>>(value(column, row)));
+				return complex_subtract(proof, left, adjoint);
+			});
+	auto const left = matrix_bound(
+			proof, value.rows(), value.cols(),
+			[&](Eigen::Index row, Eigen::Index column) {
+				return complex_subtract(
+						proof,
+						product_entry(proof, value, ProductKind::left_gram, row, column),
+						value(row, column));
+			});
+	auto const right = matrix_bound(
+			proof, value.rows(), value.cols(),
+			[&](Eigen::Index row, Eigen::Index column) {
+				return complex_subtract(
+						proof,
+						product_entry(proof, value, ProductKind::right_gram, row, column),
+						value(row, column));
+			});
+	if (!proof.valid()) {
+		return std::unexpected{
+				error(BuildErrorCode::invalid_projector, 1, value.rows())};
+	}
+	return ProjectorNumerics{
+			.dimension = static_cast<std::size_t>(value.rows()),
+			.antihermitian_error_bound = antihermitian.operator_norm,
+			.left_idempotence_error_bound = left.operator_norm,
+			.right_idempotence_error_bound = right.operator_norm,
+			.max_entry_bound = source.max_entry,
+			.max_row_norm_bound = source.max_row_norm,
+			.max_column_norm_bound = source.max_column_norm,
+	};
+}
+
+auto within_relative_bound(double residual,
+                           double reference,
+                           ValidationTolerance tolerance) -> bool {
 	if (!std::isfinite(residual) || !std::isfinite(reference)) {
 		return false;
 	}
-	auto const bound = tolerance.relative * std::max(1.0, reference);
-	return std::isfinite(bound) && residual <= bound;
+	auto const bound = mul_up(tolerance.relative, std::max(1.0, reference));
+	return bound && residual <= *bound;
+}
+
+auto admitted_environment(testing::NumericEnvironmentCapture capture)
+		-> std::expected<NumericEnvironmentFingerprint, BuildError> {
+	auto const environment = capture();
+	if (!environment) {
+		return std::unexpected{
+				error(BuildErrorCode::unsupported_numeric_environment)};
+	}
+	return *environment;
 }
 
 }  // namespace
 
-UnitaryPayload::UnitaryPayload(Eigen::MatrixXcd value, std::size_t bytes)
-		: value_(std::move(value)), bytes_(bytes) {}
+class PayloadFactoryAccess final {
+ public:
+	static auto unitary(Eigen::MatrixXcd value,
+	                    std::size_t bytes,
+	                    NumericEnvironmentFingerprint const& environment,
+	                    UnitaryNumerics const& numerics) -> UnitaryHandle {
+		return UnitaryHandle{new UnitaryPayload{
+				std::move(value), bytes,
+				UnitaryPayload::FingerprintStorage{
+						environment.proof_model_version, environment.rounding_mode,
+						environment.gradual_underflow,
+						environment.relevant_fp_control_bits},
+				UnitaryPayload::NumericsStorage{
+						numerics.dimension, numerics.left_gram_error_bound,
+						numerics.right_gram_error_bound, numerics.max_row_norm_bound,
+						numerics.max_column_norm_bound}}};
+	}
+
+	static auto isometry(Eigen::MatrixXcd value,
+	                     std::size_t bytes,
+	                     NumericEnvironmentFingerprint const& environment,
+	                     IsometryNumerics const& numerics) -> IsometryHandle {
+		return IsometryHandle{new IsometryPayload{
+				std::move(value), bytes,
+				IsometryPayload::FingerprintStorage{
+						environment.proof_model_version, environment.rounding_mode,
+						environment.gradual_underflow,
+						environment.relevant_fp_control_bits},
+				IsometryPayload::NumericsStorage{numerics.rows, numerics.columns,
+		                                     numerics.gram_operator_norm_bound,
+		                                     numerics.max_row_norm_bound}}};
+	}
+
+	static auto diagonal(Eigen::VectorXcd value,
+	                     std::size_t bytes,
+	                     NumericEnvironmentFingerprint const& environment,
+	                     DiagonalNumerics const& numerics) -> DiagonalHandle {
+		return DiagonalHandle{new DiagonalPayload{
+				std::move(value), bytes,
+				DiagonalPayload::FingerprintStorage{
+						environment.proof_model_version, environment.rounding_mode,
+						environment.gradual_underflow,
+						environment.relevant_fp_control_bits},
+				DiagonalPayload::NumericsStorage{numerics.dimension,
+		                                     numerics.max_modulus_error_bound}}};
+	}
+
+	static auto projector(Eigen::MatrixXcd value,
+	                      std::size_t bytes,
+	                      NumericEnvironmentFingerprint const& environment,
+	                      ProjectorNumerics const& numerics)
+			-> DenseProjectorHandle {
+		return DenseProjectorHandle{new DenseProjectorPayload{
+				std::move(value), bytes,
+				DenseProjectorPayload::FingerprintStorage{
+						environment.proof_model_version, environment.rounding_mode,
+						environment.gradual_underflow,
+						environment.relevant_fp_control_bits},
+				DenseProjectorPayload::NumericsStorage{
+						numerics.dimension, numerics.antihermitian_error_bound,
+						numerics.left_idempotence_error_bound,
+						numerics.right_idempotence_error_bound, numerics.max_entry_bound,
+						numerics.max_row_norm_bound, numerics.max_column_norm_bound}}};
+	}
+};
+
+UnitaryPayload::UnitaryPayload(Eigen::MatrixXcd value,
+                               std::size_t bytes,
+                               FingerprintStorage fingerprint,
+                               NumericsStorage numerics)
+		: value_(std::move(value)),
+			bytes_(bytes),
+			fingerprint_(fingerprint),
+			numerics_(numerics) {}
 
 auto UnitaryPayload::value() const noexcept -> Eigen::MatrixXcd const& {
 	return value_;
@@ -146,8 +624,14 @@ auto UnitaryPayload::bytes() const noexcept -> std::size_t {
 	return bytes_;
 }
 
-IsometryPayload::IsometryPayload(Eigen::MatrixXcd value, std::size_t bytes)
-		: value_(std::move(value)), bytes_(bytes) {}
+IsometryPayload::IsometryPayload(Eigen::MatrixXcd value,
+                                 std::size_t bytes,
+                                 FingerprintStorage fingerprint,
+                                 NumericsStorage numerics)
+		: value_(std::move(value)),
+			bytes_(bytes),
+			fingerprint_(fingerprint),
+			numerics_(numerics) {}
 
 auto IsometryPayload::value() const noexcept -> Eigen::MatrixXcd const& {
 	return value_;
@@ -157,8 +641,14 @@ auto IsometryPayload::bytes() const noexcept -> std::size_t {
 	return bytes_;
 }
 
-DiagonalPayload::DiagonalPayload(Eigen::VectorXcd value, std::size_t bytes)
-		: value_(std::move(value)), bytes_(bytes) {}
+DiagonalPayload::DiagonalPayload(Eigen::VectorXcd value,
+                                 std::size_t bytes,
+                                 FingerprintStorage fingerprint,
+                                 NumericsStorage numerics)
+		: value_(std::move(value)),
+			bytes_(bytes),
+			fingerprint_(fingerprint),
+			numerics_(numerics) {}
 
 auto DiagonalPayload::value() const noexcept -> Eigen::VectorXcd const& {
 	return value_;
@@ -180,8 +670,13 @@ auto PauliPayload::bytes() const noexcept -> std::size_t {
 }
 
 DenseProjectorPayload::DenseProjectorPayload(Eigen::MatrixXcd value,
-                                             std::size_t bytes)
-		: value_(std::move(value)), bytes_(bytes) {}
+                                             std::size_t bytes,
+                                             FingerprintStorage fingerprint,
+                                             NumericsStorage numerics)
+		: value_(std::move(value)),
+			bytes_(bytes),
+			fingerprint_(fingerprint),
+			numerics_(numerics) {}
 
 auto DenseProjectorPayload::value() const noexcept -> Eigen::MatrixXcd const& {
 	return value_;
@@ -191,8 +686,81 @@ auto DenseProjectorPayload::bytes() const noexcept -> std::size_t {
 	return bytes_;
 }
 
-auto make_unitary(Eigen::MatrixXcd value, ValidationTolerance tolerance)
+auto PayloadNumericsAccess::fingerprint(UnitaryPayload const& payload) noexcept
+		-> NumericEnvironmentFingerprint {
+	return {payload.fingerprint_.proof_model_version,
+	        payload.fingerprint_.rounding_mode,
+	        payload.fingerprint_.gradual_underflow,
+	        payload.fingerprint_.relevant_fp_control_bits};
+}
+
+auto PayloadNumericsAccess::fingerprint(IsometryPayload const& payload) noexcept
+		-> NumericEnvironmentFingerprint {
+	return {payload.fingerprint_.proof_model_version,
+	        payload.fingerprint_.rounding_mode,
+	        payload.fingerprint_.gradual_underflow,
+	        payload.fingerprint_.relevant_fp_control_bits};
+}
+
+auto PayloadNumericsAccess::fingerprint(DiagonalPayload const& payload) noexcept
+		-> NumericEnvironmentFingerprint {
+	return {payload.fingerprint_.proof_model_version,
+	        payload.fingerprint_.rounding_mode,
+	        payload.fingerprint_.gradual_underflow,
+	        payload.fingerprint_.relevant_fp_control_bits};
+}
+
+auto PayloadNumericsAccess::fingerprint(
+		DenseProjectorPayload const& payload) noexcept
+		-> NumericEnvironmentFingerprint {
+	return {payload.fingerprint_.proof_model_version,
+	        payload.fingerprint_.rounding_mode,
+	        payload.fingerprint_.gradual_underflow,
+	        payload.fingerprint_.relevant_fp_control_bits};
+}
+
+auto PayloadNumericsAccess::numerics(UnitaryPayload const& payload) noexcept
+		-> UnitaryNumerics {
+	return {payload.numerics_.dimension, payload.numerics_.left_gram_error_bound,
+	        payload.numerics_.right_gram_error_bound,
+	        payload.numerics_.max_row_norm_bound,
+	        payload.numerics_.max_column_norm_bound};
+}
+
+auto PayloadNumericsAccess::numerics(IsometryPayload const& payload) noexcept
+		-> IsometryNumerics {
+	return {payload.numerics_.rows, payload.numerics_.columns,
+	        payload.numerics_.gram_operator_norm_bound,
+	        payload.numerics_.max_row_norm_bound};
+}
+
+auto PayloadNumericsAccess::numerics(DiagonalPayload const& payload) noexcept
+		-> DiagonalNumerics {
+	return {payload.numerics_.dimension,
+	        payload.numerics_.max_modulus_error_bound};
+}
+
+auto PayloadNumericsAccess::numerics(
+		DenseProjectorPayload const& payload) noexcept -> ProjectorNumerics {
+	return {payload.numerics_.dimension,
+	        payload.numerics_.antihermitian_error_bound,
+	        payload.numerics_.left_idempotence_error_bound,
+	        payload.numerics_.right_idempotence_error_bound,
+	        payload.numerics_.max_entry_bound,
+	        payload.numerics_.max_row_norm_bound,
+	        payload.numerics_.max_column_norm_bound};
+}
+
+namespace testing {
+
+auto make_unitary_with_capture(Eigen::MatrixXcd value,
+                               ValidationTolerance tolerance,
+                               NumericEnvironmentCapture capture)
 		-> std::expected<UnitaryHandle, BuildError> {
+	auto const environment = admitted_environment(capture);
+	if (!environment) {
+		return std::unexpected{environment.error()};
+	}
 	if (auto const result = valid_tolerance(tolerance); !result) {
 		return std::unexpected{result.error()};
 	}
@@ -203,10 +771,13 @@ auto make_unitary(Eigen::MatrixXcd value, ValidationTolerance tolerance)
 	if (auto const [row, column] = first_nonfinite(value); row >= 0) {
 		return std::unexpected{error(BuildErrorCode::invalid_payload, row, column)};
 	}
-
-	auto const identity = Eigen::MatrixXcd::Identity(value.rows(), value.cols());
-	auto const gram = (value.adjoint() * value).eval();
-	if (!within_relative((gram - identity).norm(), identity.norm(), tolerance)) {
+	auto const numerics = unitary_numerics(value);
+	if (!numerics) {
+		return std::unexpected{numerics.error()};
+	}
+	if (!within_relative_bound(numerics->left_gram_error_bound, 1.0, tolerance) ||
+	    !within_relative_bound(numerics->right_gram_error_bound, 1.0,
+	                           tolerance)) {
 		return std::unexpected{
 				error(BuildErrorCode::nonunitary_matrix, value.rows())};
 	}
@@ -214,11 +785,18 @@ auto make_unitary(Eigen::MatrixXcd value, ValidationTolerance tolerance)
 	if (!bytes) {
 		return std::unexpected{bytes.error()};
 	}
-	return UnitaryHandle{new UnitaryPayload{std::move(value), bytes.value()}};
+	return PayloadFactoryAccess::unitary(std::move(value), *bytes, *environment,
+	                                     *numerics);
 }
 
-auto make_isometry(Eigen::MatrixXcd value, ValidationTolerance tolerance)
+auto make_isometry_with_capture(Eigen::MatrixXcd value,
+                                ValidationTolerance tolerance,
+                                NumericEnvironmentCapture capture)
 		-> std::expected<IsometryHandle, BuildError> {
+	auto const environment = admitted_environment(capture);
+	if (!environment) {
+		return std::unexpected{environment.error()};
+	}
 	if (auto const result = valid_tolerance(tolerance); !result) {
 		return std::unexpected{result.error()};
 	}
@@ -229,10 +807,12 @@ auto make_isometry(Eigen::MatrixXcd value, ValidationTolerance tolerance)
 	if (auto const [row, column] = first_nonfinite(value); row >= 0) {
 		return std::unexpected{error(BuildErrorCode::invalid_payload, row, column)};
 	}
-
-	auto const identity = Eigen::MatrixXcd::Identity(value.cols(), value.cols());
-	auto const gram = (value.adjoint() * value).eval();
-	if (!within_relative((gram - identity).norm(), identity.norm(), tolerance)) {
+	auto const numerics = isometry_numerics(value);
+	if (!numerics) {
+		return std::unexpected{numerics.error()};
+	}
+	if (!within_relative_bound(numerics->gram_operator_norm_bound, 1.0,
+	                           tolerance)) {
 		return std::unexpected{
 				error(BuildErrorCode::invalid_isometry, value.rows(), value.cols())};
 	}
@@ -240,11 +820,18 @@ auto make_isometry(Eigen::MatrixXcd value, ValidationTolerance tolerance)
 	if (!bytes) {
 		return std::unexpected{bytes.error()};
 	}
-	return IsometryHandle{new IsometryPayload{std::move(value), bytes.value()}};
+	return PayloadFactoryAccess::isometry(std::move(value), *bytes, *environment,
+	                                      *numerics);
 }
 
-auto make_diagonal(Eigen::VectorXcd value, ValidationTolerance tolerance)
+auto make_diagonal_with_capture(Eigen::VectorXcd value,
+                                ValidationTolerance tolerance,
+                                NumericEnvironmentCapture capture)
 		-> std::expected<DiagonalHandle, BuildError> {
+	auto const environment = admitted_environment(capture);
+	if (!environment) {
+		return std::unexpected{environment.error()};
+	}
 	if (auto const result = valid_tolerance(tolerance); !result) {
 		return std::unexpected{result.error()};
 	}
@@ -256,18 +843,94 @@ auto make_diagonal(Eigen::VectorXcd value, ValidationTolerance tolerance)
 	if (auto const index = first_nonfinite(value); index >= 0) {
 		return std::unexpected{error(BuildErrorCode::invalid_payload, index)};
 	}
-	for (Eigen::Index index = 0; index < value.size(); ++index) {
-		auto const magnitude = std::abs(value(index));
-		if (!within_relative(std::abs(magnitude - 1.0), magnitude, tolerance)) {
-			return std::unexpected{error(BuildErrorCode::nonunitary_matrix, index)};
+	auto const numerics = diagonal_numerics(value);
+	if (!numerics) {
+		return std::unexpected{numerics.error()};
+	}
+	if (!within_relative_bound(numerics->max_modulus_error_bound, 1.0,
+	                           tolerance)) {
+		for (Eigen::Index index = 0; index < value.size(); ++index) {
+			auto const individual = diagonal_numerics(value.segment(index, 1));
+			if (!individual ||
+			    !within_relative_bound(individual->max_modulus_error_bound, 1.0,
+			                           tolerance)) {
+				return std::unexpected{error(BuildErrorCode::nonunitary_matrix, index)};
+			}
 		}
+		return std::unexpected{error(BuildErrorCode::nonunitary_matrix)};
 	}
 	auto const bytes = checked_bytes(static_cast<std::size_t>(value.size()),
 	                                 sizeof(std::complex<double>), 2);
 	if (!bytes) {
 		return std::unexpected{bytes.error()};
 	}
-	return DiagonalHandle{new DiagonalPayload{std::move(value), bytes.value()}};
+	return PayloadFactoryAccess::diagonal(std::move(value), *bytes, *environment,
+	                                      *numerics);
+}
+
+auto make_dense_projector_with_capture(Eigen::MatrixXcd value,
+                                       ValidationTolerance tolerance,
+                                       NumericEnvironmentCapture capture)
+		-> std::expected<DenseProjectorHandle, BuildError> {
+	auto const environment = admitted_environment(capture);
+	if (!environment) {
+		return std::unexpected{environment.error()};
+	}
+	if (auto const result = valid_tolerance(tolerance); !result) {
+		return std::unexpected{result.error()};
+	}
+	if (!valid_matrix_dimension(value.rows(), value.cols())) {
+		return std::unexpected{error(BuildErrorCode::invalid_matrix_dimension,
+		                             value.rows(), value.cols())};
+	}
+	if (auto const [row, column] = first_nonfinite(value); row >= 0) {
+		return std::unexpected{
+				error(BuildErrorCode::invalid_projector, 0, row, column)};
+	}
+	auto const numerics = projector_numerics(value);
+	if (!numerics) {
+		return std::unexpected{numerics.error()};
+	}
+	auto const reference = std::max(
+			{1.0, numerics->max_row_norm_bound, numerics->max_column_norm_bound});
+	if (!within_relative_bound(numerics->antihermitian_error_bound, reference,
+	                           tolerance)) {
+		return std::unexpected{
+				error(BuildErrorCode::invalid_projector, 1, value.rows())};
+	}
+	if (!within_relative_bound(numerics->left_idempotence_error_bound, reference,
+	                           tolerance) ||
+	    !within_relative_bound(numerics->right_idempotence_error_bound, reference,
+	                           tolerance)) {
+		return std::unexpected{
+				error(BuildErrorCode::invalid_projector, 2, value.rows())};
+	}
+	auto const bytes = matrix_bytes(value, 4);
+	if (!bytes) {
+		return std::unexpected{bytes.error()};
+	}
+	return PayloadFactoryAccess::projector(std::move(value), *bytes, *environment,
+	                                       *numerics);
+}
+
+}  // namespace testing
+
+auto make_unitary(Eigen::MatrixXcd value, ValidationTolerance tolerance)
+		-> std::expected<UnitaryHandle, BuildError> {
+	return testing::make_unitary_with_capture(std::move(value), tolerance,
+	                                          &capture_numeric_environment);
+}
+
+auto make_isometry(Eigen::MatrixXcd value, ValidationTolerance tolerance)
+		-> std::expected<IsometryHandle, BuildError> {
+	return testing::make_isometry_with_capture(std::move(value), tolerance,
+	                                           &capture_numeric_environment);
+}
+
+auto make_diagonal(Eigen::VectorXcd value, ValidationTolerance tolerance)
+		-> std::expected<DiagonalHandle, BuildError> {
+	return testing::make_diagonal_with_capture(std::move(value), tolerance,
+	                                           &capture_numeric_environment);
 }
 
 auto make_pauli_word(std::string value)
@@ -287,39 +950,13 @@ auto make_pauli_word(std::string value)
 	if (!bytes) {
 		return std::unexpected{bytes.error()};
 	}
-	return PauliHandle{new PauliPayload{std::move(value), bytes.value()}};
+	return PauliHandle{new PauliPayload{std::move(value), *bytes}};
 }
 
 auto make_dense_projector(Eigen::MatrixXcd value, ValidationTolerance tolerance)
 		-> std::expected<DenseProjectorHandle, BuildError> {
-	if (auto const result = valid_tolerance(tolerance); !result) {
-		return std::unexpected{result.error()};
-	}
-	if (!valid_matrix_dimension(value.rows(), value.cols())) {
-		return std::unexpected{error(BuildErrorCode::invalid_matrix_dimension,
-		                             value.rows(), value.cols())};
-	}
-	if (auto const [row, column] = first_nonfinite(value); row >= 0) {
-		return std::unexpected{
-				error(BuildErrorCode::invalid_projector, 0, row, column)};
-	}
-
-	if (!within_relative((value - value.adjoint()).norm(), value.norm(),
-	                     tolerance)) {
-		return std::unexpected{
-				error(BuildErrorCode::invalid_projector, 1, value.rows())};
-	}
-	auto const squared = (value * value).eval();
-	if (!within_relative((squared - value).norm(), value.norm(), tolerance)) {
-		return std::unexpected{
-				error(BuildErrorCode::invalid_projector, 2, value.rows())};
-	}
-	auto const bytes = matrix_bytes(value, 4);
-	if (!bytes) {
-		return std::unexpected{bytes.error()};
-	}
-	return DenseProjectorHandle{
-			new DenseProjectorPayload{std::move(value), bytes.value()}};
+	return testing::make_dense_projector_with_capture(
+			std::move(value), tolerance, &capture_numeric_environment);
 }
 
 auto make_projector(CoordinateProjector projector)

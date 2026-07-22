@@ -11,6 +11,7 @@
 namespace qsvt_tools::circuit {
 
 enum class BuildErrorCode : std::uint8_t {
+	unsupported_numeric_environment,
 	duplicate_control,
 	duplicate_target,
 	empty_targets,
