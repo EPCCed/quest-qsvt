@@ -213,8 +213,13 @@ gate, negates stored parameters, or creates an adjoint payload. It changes an
 entries toggle `forward` and `adjoint`. Backend lowering interprets orientation
 exactly, including `R(theta, phi, lambda)^dagger`, `S^dagger`, `T^dagger`,
 inverse square-root swap, conjugated diagonals, dense conjugate transpose, and
-negated projector phase. This preserves payload identity and makes the native
-cache key `(payload identity, representation, orientation)` sufficient.
+oriented projector phase/reflection access. The self-adjoint list is exactly
+Pauli X/Y/Z, Hadamard, Swap, MultiQubitPhaseFlip, and PauliString.
+`ProjectorReflection` is deliberately oriented: a rounded stored dense or
+isometry-generated projector need not be exactly Hermitian, so adjoint lowering
+must access its conjugate transpose even though the ideal mathematical
+reflection is self-adjoint. This preserves payload identity and makes the
+native cache key `(payload identity, representation, orientation)` sufficient.
 
 `gate_traits` has an intentionally undefined primary template. Every explicit
 specialization provides this exact vocabulary:
@@ -786,6 +791,19 @@ Backend-neutral installed headers do not include `<quest.h>` or expose
 publicly where their declarations require it. Every installed header receives
 a standalone compile test.
 
+Task 14 publishes `qsvt_quest_executor` with `EXPORT_NAME executor` and the
+build-tree alias `quest_qsvt::quest_executor`. Because
+`backend/quest_executor.hpp` names `Qureg`, it includes `<quest.h>` and the
+executor target links `QuEST::QuEST` as a `PUBLIC` dependency; a downstream
+consumer receives the include path and ABI without relying on the test target's
+private includes. The target declares an installable CMake `FILE_SET HEADERS`
+containing the executor header and the backend-neutral
+`circuit/circuit.hpp`/semantic-view surface. Task 14 tests that file set from a
+genuinely public-only compile-and-link target. Task 23 adds the final
+`install(TARGETS ... FILE_SET HEADERS)`/export consumer workflow; Task 14 does
+not claim that the repository-wide optional-QuEST install migration is already
+complete.
+
 ## Backend contract
 
 Backend support is compile-time exhaustive. A backend declares its supported
@@ -933,8 +951,58 @@ are fields 0 through 4; invalid ordinal `[ordinal]`; invalid payload index
 `[resolved_qubit]`; and instruction overflow `[]`.
 
 Backends do not inspect private arena storage directly. A private, versioned
-read-only traversal interface supplies validated node views. This prevents
-Hadamard, tests, or future backends from creating their own raw-node walkers.
+read-only traversal interface supplies validated node views. The only installed
+bridge into that interface is a backend-neutral, opaque lifetime token:
+
+```cpp
+namespace qsvt_tools::circuit {
+
+namespace detail {
+struct SemanticCircuitViewAccessV1;
+}
+
+class SemanticCircuitViewV1 final {
+ public:
+  SemanticCircuitViewV1(SemanticCircuitViewV1 const&) noexcept = default;
+  SemanticCircuitViewV1(SemanticCircuitViewV1&& other) noexcept
+      : graph_(other.graph_) {}
+  auto operator=(SemanticCircuitViewV1 const&) noexcept
+      -> SemanticCircuitViewV1& = default;
+  auto operator=(SemanticCircuitViewV1&& other) noexcept
+      -> SemanticCircuitViewV1& {
+    graph_ = other.graph_;
+    return *this;
+  }
+
+ private:
+  explicit SemanticCircuitViewV1(std::shared_ptr<void const> graph) noexcept;
+  std::shared_ptr<void const> graph_;
+  friend struct detail::SemanticCircuitViewAccessV1;
+  template<CircuitCapabilities Caps>
+  friend auto semantic_view_v1(Circuit<Caps> const&) noexcept
+      -> SemanticCircuitViewV1;
+};
+
+template<CircuitCapabilities Caps>
+[[nodiscard]] auto semantic_view_v1(Circuit<Caps> const& circuit) noexcept
+    -> SemanticCircuitViewV1;
+
+}  // namespace qsvt_tools::circuit
+```
+
+`SemanticCircuitViewV1` has no public/default/raw-pointer constructor and no
+public unwrapping member. `semantic_view_v1()` is an inline `Circuit<Caps>`
+adapter which converts the circuit's `shared_ptr<FrozenGraph const>` to the
+type-erased `shared_ptr<void const>`, retaining the graph and its import closure
+for every copy of the view. Move construction/assignment intentionally copies
+that shared handle, matching `Circuit`: both the source and destination remain
+valid opaque views, including after self-move. The source-private, backend-neutral
+`SemanticCircuitViewAccessV1` is the only friend which recovers
+`FrozenGraph const&`; lowering accepts the opaque view and immediately uses
+that accessor. No QuEST type or QuEST-specific friend enters `Circuit`, and no
+executor can hold a dangling raw graph borrow. The supported installed API
+therefore exposes no raw graph access while giving installed template adapters
+a complete lifetime-safe boundary.
 
 ## QuEST 4.3 execution
 
@@ -967,21 +1035,37 @@ It provides cold and prepared paths through a separate executor object:
 ```cpp
 class QuESTExecutor {
  public:
-  [[nodiscard]] auto execute(Circuit const& circuit, Qureg& target)
+  template<circuit::CircuitCapabilities Caps>
+  [[nodiscard]] auto execute(circuit::Circuit<Caps> const& circuit,
+                             Qureg& target) const
       -> std::expected<ExecutionStats, ExecutionError>;
 
-  [[nodiscard]] auto prepare(Circuit const& circuit)
+  template<circuit::CircuitCapabilities Caps>
+  [[nodiscard]] auto prepare(circuit::Circuit<Caps> const& circuit) const
+      -> std::expected<PreparedCircuit, PrepareError>;
+
+ private:
+  [[nodiscard]] auto execute_erased(
+      circuit::SemanticCircuitViewV1, Qureg&) const
+      -> std::expected<ExecutionStats, ExecutionError>;
+  [[nodiscard]] auto prepare_erased(
+      circuit::SemanticCircuitViewV1) const
       -> std::expected<PreparedCircuit, PrepareError>;
 };
 
 class PreparedCircuit {
  public:
+  ~PreparedCircuit();
   PreparedCircuit(PreparedCircuit&&) noexcept;
   auto operator=(PreparedCircuit&&) noexcept -> PreparedCircuit&;
   PreparedCircuit(PreparedCircuit const&) = delete;
 
   [[nodiscard]] auto execute(Qureg& target)
       -> std::expected<ExecutionStats, ExecutionError>;
+  [[nodiscard]] auto valid() const noexcept -> bool;
+  [[nodiscard]] auto stats() const noexcept -> PreparedCircuitStats;
+  [[nodiscard]] auto required_qubits() const noexcept
+      -> std::optional<std::uint32_t>;
 };
 ```
 
@@ -1000,6 +1084,48 @@ The caller externally synchronizes preparation, execution, destruction,
 environment finalization, and validation-configuration changes. Execution
 requires a live `Qureg` created by QuEST; public struct fields can support
 defensive checks but cannot prove pointer ownership.
+
+The inline templates call `semantic_view_v1(circuit)` and forward the opaque
+owning view to non-template erased workers declared in the installed executor
+header and defined in `executor.cpp`. The erased boundary accepts no `void*` or
+raw borrow. Cold execution retains a failed preparation as a typed
+`PrepareError` cause inside `ExecutionError`; it never reduces it to a formatted
+string.
+
+`PreparedCircuit::Impl` is allocated at its final address and uses explicit
+staged engagement because the cache, workspaces, and scratch pool are
+nondefault-constructible and nonassignable. In declaration order it contains:
+
+1. stable `QuestNativeApi`/`QuestExecutionApi` state;
+2. immutable `LoweredProgram` and its strong payload handles;
+3. finalized native resource bindings and prepared-instruction metadata;
+4. every fixed execution buffer, including the structural-phase control/state
+   workspace;
+5. `optional<NativeMatrixCache<QuestNativeApi>>`;
+6. `optional<CoordinateWorkspace>`; and
+7. `optional<StructuredScratchPool<QuestNativeApi>>`.
+
+Each Task 12/13 atomic factory may return its owner-bearing aggregate by value
+and publish it through exactly one nothrow move into its disengaged final
+optional. Owners bind the already-final API object, never the aggregate or entry
+address. No aggregate is moved or assigned after that publication; record its
+final vector pointers/capacities only after optional emplacement. The API is
+therefore stable before every owner, payload handles outlive
+pointer-identity cache keys, and reverse declaration-order destruction releases
+scratch and cache owners before payload handles and finally the API. The binding
+and prepared-instruction tables plus every execution buffer are resized to
+their final logical size and have their actual pointers/capacities recorded
+before the first native create. Task 13's one atomic scratch factory remains the
+only scratch construction path: it reserves/checks its own entry vector and
+then creates owners. No split reserve/create API is introduced.
+
+Moving `PreparedCircuit` moves only `unique_ptr<Impl>`. The source becomes
+invalid; `valid()` returns false, `stats()` returns a value-initialized stats
+object, `required_qubits()` returns `nullopt`, and `execute()` returns
+`ExecutionErrorCode::invalid_prepared_circuit` without touching a register.
+This makes moved-from observation explicit without returning references into a
+possibly null implementation. A valid prepared object is non-thread-safe and
+its external synchronization/lifetime preconditions remain unchanged.
 
 `createCompMatr()` and `createDiagMatr()` return native handles. Their sync,
 destroy, and application functions return `void`. QuEST's default validation
@@ -1040,7 +1166,100 @@ struct NativeError {
   std::optional<std::size_t> attempt_ordinal{};
   auto operator==(NativeError const&) const -> bool = default;
 };
+
+struct ApplicationFailure final {
+  NativeError native{};
+  std::size_t instruction_index{};
+  auto operator==(ApplicationFailure const&) const -> bool = default;
+};
+
+struct NativeOperandView final {
+  std::span<int> targets;
+  std::span<int> controls;
+  std::span<int> states;
+};
+
+struct NativeFixedCall;
+struct NativeRotationCall;
+struct NativeInlineComp1Call;
+struct NativeInlineComp2Call;
+struct NativeInlineDiag1Call;
+struct NativePauliCall;
+struct NativePauliGadgetCall;
+struct NativePhaseGadgetCall;
+struct NativeDenseCall;
+struct NativeDiagonalCall;
+
+using NativeCall = std::variant<NativeFixedCall,
+                                NativeRotationCall,
+                                NativeInlineComp1Call,
+                                NativeInlineComp2Call,
+                                NativeInlineDiag1Call,
+                                NativePauliCall,
+                                NativePauliGadgetCall,
+                                NativePhaseGadgetCall,
+                                NativeDenseCall,
+                                NativeDiagonalCall>;
+
+template<class Api>
+concept NativeExecutionApi = requires(
+    Api& api, Api const& const_api, Qureg& qureg, NativeCall const& call) {
+  { const_api.environment_active() } noexcept -> std::same_as<bool>;
+  { const_api.validation_epsilon() } -> std::same_as<double>;
+  { api.apply(qureg, call) }
+      -> std::same_as<std::expected<void, NativeError>>;
+};
 ```
+
+Every `Native*Call` is a trivially/nothrow-copyable synchronous view containing
+only the relevant primitive enum/scalars, initialized inline matrix, prebuilt
+`PauliStr`, strong native reference, immutable `UnitaryProof`, and
+`NativeOperandView`. It owns no vector/string/matrix storage and cannot retain a
+span. A `UnitaryCertificate` is instead a lexically scoped implementation detail
+created only inside `with_unitary_certificate()` and is never a call or prepared
+metadata field. `QuestExecutionApi::apply()` visits this primitive variant and calls only
+pinned pointer/count overloads; the injected fake implements the same concept.
+Every `NativeOperandView` span is mutable solely because pinned QuEST accepts
+`int*`; real and fake adapters must neither modify nor retain any operand.
+Both return `expected<void, NativeError>` without allocating. A fake failure is
+wrapped immediately with the current zero-based instruction in
+`ApplicationFailure` and stops the current multi-step gate and the instruction
+stream. Production cannot produce `operation_failed`; reaching that alternative
+through the real adapter is a violated internal invariant and terminates rather
+than inventing a public recoverable error.
+
+Application dispatch is compile-time exhaustive without another gate list:
+
+```cpp
+template<class Gate>
+struct application_traits;  // deliberately incomplete
+
+template<class Gate>
+concept CompleteApplicationTraits = gates::UnitaryGate<Gate> && requires(
+    InstructionView const& view,
+    PreparationContext& preparation,
+    ApplicationContext& application,
+    PreparedInstruction const& prepared) {
+  { application_traits<Gate>::shape } -> std::convertible_to<OperandShape>;
+  { application_traits<Gate>::prepare(view, preparation, prepared) }
+      -> std::same_as<std::expected<void, InstructionIssue>>;
+  { application_traits<Gate>::apply(application, prepared) }
+      -> std::same_as<std::expected<void, ApplicationFailure>>;
+};
+
+inline constexpr auto application_dispatch =
+    make_application_dispatch(gates::gate_registry{});
+static_assert(complete_application_traits(gates::gate_registry{}));
+```
+
+The primary template remains incomplete. Individual specializations state the
+operand shape and primitive lowering, while both the checked preparation table
+and warm application table are generated directly from the one authoritative
+`gates::gate_registry`. Adding a gate to the registry without a specialization
+is a compile error. Task 14 also removes Task 10's redundant macro registry:
+generic `lowering_traits<Gate>` derives its ordinal with `mp_find` and the
+registry itself drives traversal dispatch. There is no second or third manual
+gate roster.
 
 `operation_failed` is emitted only by an injected fake adapter. It remains an
 internal preparation/application result and is never mapped to a public
@@ -1050,6 +1269,127 @@ default terminating path or an exception thrown by a caller-installed foreign
 error handler. `environment_inactive` is the only real-path `NativeError`: the
 owner factory reports it before invoking native creation so the final public
 boundary can map it to the existing environment error.
+
+Preparation and warm execution share one checked classification product rather
+than parallel switch statements:
+
+```cpp
+enum class InstructionField : std::uint8_t {
+  ordinal,
+  targets,
+  controls,
+  scalars,
+  payloads,
+  qubit,
+  control_state,
+  overlap,
+  matrix_dimension,
+  pauli_mask,
+  coefficient,
+};
+
+struct InstructionIssue final {
+  InstructionField field{};
+  std::size_t instruction_index{};
+  std::array<std::uint64_t, 4> context{};
+  std::uint8_t context_size{};
+};
+
+enum class PreparedStorageBank : std::uint8_t {
+  bindings,
+  metadata,
+  targets,
+  controls,
+  states,
+  structural_controls,
+  structural_states,
+};
+
+enum class PreparedStorageLimit : std::uint8_t {
+  elements,
+  bytes,
+};
+
+struct PreparedStorageIssue final {
+  PreparedStorageBank bank{};
+  PreparedStorageLimit limit{};
+  std::size_t requested{};
+  std::size_t element_size{};
+  std::size_t capacity{};
+};
+
+struct InstructionView final {
+  std::size_t instruction_index{};
+  std::reference_wrapper<LoweredInstruction const> instruction;
+  std::span<circuit::Qubit const> targets;
+  std::span<circuit::Control const> controls;
+  std::span<double const> scalars;
+  std::span<PreparedPayloadHandle const> payloads;
+};
+
+struct NativeRequest final {
+  NativeRepresentation representation{};
+  PayloadIdentity identity{};
+};
+
+[[nodiscard]] auto checked_instruction(
+    LoweredProgram const&, std::size_t instruction_index) noexcept
+    -> std::expected<InstructionView, InstructionIssue>;
+[[nodiscard]] auto classify_native_request(
+    PreparedPayloadHandle const&) noexcept -> std::optional<NativeRequest>;
+[[nodiscard]] auto prepare_instruction(
+    LoweredProgram const&, std::size_t instruction_index,
+    PreparationContext&) -> std::expected<PreparedInstruction, InstructionIssue>;
+```
+
+`checked_instruction()` is the sole checked slice accessor. It validates the
+instruction index, ordinal, and targets/controls/scalars/payloads slices in that
+order before any subspan, including checked `offset+count` and `count<=INT_MAX`.
+The registry-generated trait then validates exact fixed/dynamic target arity,
+exact scalar/payload counts and alternatives, finite scalars, payload identity,
+and dimensions. It converts every qubit/count once, rejects target duplicates,
+same-state duplicate controls, conflicting-state controls, and
+control/target overlap, and records only normalized `int` operands or checked
+bank offsets in `PreparedInstruction`. Task 13 projector gates delegate all
+outer/nested projector identity and dimension work to `decode_projector()`.
+The shared `classify_native_request()` is used by Task 12's planner, cache
+compilation/binding, and instruction preparation; only unitary and diagonal
+payload alternatives return a request. Orientation is added from the checked
+instruction when forming the cache key. Neither preparation nor application
+reimplements payload-alternative rules.
+
+Preparation builds a final `vector<PreparedInstruction>` indexed one-to-one
+with `LoweredProgram::instructions` and a final
+`vector<NativeResourceRef>` indexed one-to-one with
+`LoweredProgram::payloads`. Warm execution consumes those tables directly; it
+does not rescan raw operand banks, repeat slice classification, call
+`getPauliStr()`, or infer a native representation. Re-decoding a projector is
+permitted only through Task 13's `decode_projector()` because its structured
+coefficients and coordinate basis drive refill/emission; this is a deliberate
+shared decoder call, not duplicated classification.
+
+Before resizing any Task 14-owned vector, one shared validator checks the seven
+banks in the enum order above. For each bank it first checks requested elements
+against that real vector's `max_size()`, then checks
+`requested*sizeof(value_type)` without overflow against the production byte
+limit. An injected `PreparedStorageLimits` changes only those same element/byte
+limits. Any failure maps typed evidence to public `size_overflow`. Only after
+all fourteen checks succeed are the vectors resized in that same order and
+their final capacities observed. This prevents `length_error` from becoming
+domain control flow. Ordinary `std::bad_alloc` remains the project-wide
+untranslated allocation-failure policy.
+
+Before the first native create, preparation checks `required_qubits<=INT_MAX`,
+then visits instructions in logical order with this exact per-instruction
+precedence: checked slices; trait operand shape; finite scalars; qubit/count
+narrowing and register range; target uniqueness; control uniqueness/conflict;
+target/control disjointness; payload nonnull/type/shape; Pauli mask range; and
+QuEST numerical compatibility. A matrix dimension is formed only after its
+arity/exponent check. A `PauliStr` is constructed once for each `PauliString`
+or `PauliGadget` instruction after proving every index is below
+`sizeof(PAULI_MASK_TYPE)*CHAR_BIT` (two masks, two bits per Pauli), and is stored
+in its prepared metadata. No warm path calls `getPauliStr()` or relies on its
+fatal validator.
 
 Preparation performs all graph traversal, wrapper accumulation, instruction
 allocation, persistent payload-matrix compilation, and structured-scratch
@@ -1080,6 +1420,56 @@ matrix per distinct target arity. Coordinate-projector phases and reflections
 instead use arbitrary-state-controlled `DiagMatr1` operations and no dense
 scratch matrix. QuEST's projector/postselection operations are never used as
 unitary circuit lowering.
+
+The trait mapping is fixed and reviewable:
+
+| Gate family | Native call |
+|---|---|
+| Pauli X/Y/Z, Hadamard, Swap | matching un/`MultiStateControlled` primitive |
+| Phase and T | forward named S/T; adjoint initialized `DiagMatr1{1,-i}` / `DiagMatr1{1,(1-i)/sqrt(2)}` |
+| Rotate X/Y/Z, AxisRotation | matching primitive with the angle negated for adjoint |
+| GQSVTRotation | initialized `CompMatr1` from `[[e^(i(phi+lambda))c,e^(i phi)s],[e^(i lambda)s,-c]]`; conjugate transpose for adjoint |
+| SqrtSwap | forward named primitive; adjoint initialized conjugate transpose of QuEST's `CompMatr2` |
+| PhaseGadget, PauliGadget | matching multi-state primitive with signed angle |
+| PauliString | matching multi-state `PauliStr` primitive using the prepared value |
+| DenseUnitary, DiagonalUnitary | cache binding selected by payload identity/representation/orientation |
+| MultiQubitPhaseFlip/Shift | one structural `DiagMatr1` call described below |
+| coordinate projector | Task 13 coordinate emitter into `NativeInlineDiag1Call` |
+| structured projector | Task 13 refill, certificate, then `NativeDenseCall` |
+
+All inline `CompMatr1`, `CompMatr2`, and `DiagMatr1` metadata fields are set by
+one pure constructor before validation or application. Every structural control
+uses the multi-state form, including a single control and zero-state controls;
+an empty control span uses the uncontrolled form. This preserves controlled
+global phase rather than rewriting gates into phase-insensitive rotations.
+
+Pinned QuEST 4.3 has no controlled `applyMultiQubitPhaseFlip/Shift` entry
+point. These gates therefore use one prepared structural workspace containing
+two `vector<int>` buffers, both resized once to
+`max(outer_controls + target_count - 1)` across these instructions. At each
+application, without growth, choose `pivot=targets[0]`, copy the original
+structural controls/states first, append `targets[1:]` in original order with
+state one, and form `DiagMatr1{1,-1}` for flip or
+`DiagMatr1{1,exp(i*theta)}` for shift, where `theta=angle` forward and
+`theta=-angle` adjoint. Empty combined controls use `applyDiagMatr1`; otherwise
+use `applyMultiStateControlledDiagMatr1`. This represents exactly the phase on
+the all-one target subspace under the outer structural controls. The checked
+classifier has already proved nonempty unique targets, disjoint controls,
+aligned counts, finite angle, and workspace fit. The workspace spans are
+mutable only for QuEST's `int*` API, are valid for the synchronous call, and are
+never retained or modified by the adapter. Its actual capacities are included
+with the other execution workspaces.
+
+Each `application_traits` specialization also declares a runtime
+`dense_mix_targets` profile for the distributed preflight. Dense mixing includes
+GQSVTRotation, X, Y, H, RotateX, RotateY, AxisRotation, both SqrtSwap
+orientations, DenseUnitary, and structured projector `CompMatr` calls. Z,
+S/T/RotateZ,
+multi-qubit phase, cached diagonal, and coordinate projector calls are
+diagonal; Swap, phase/Pauli gadgets, PauliString, and the forward named
+specialized QuEST paths do not receive the generic dense node-local bound. The
+profile is stored in `PreparedInstruction`, not inferred from payload kind
+during execution.
 
 The source-private cache is planned before native creation. Its exact planning,
 failure, and accounting values are:
@@ -1132,11 +1522,19 @@ struct NativeMatrixCacheStats final {
   std::size_t diagonal_native_matrices{};
   std::size_t native_host_element_bytes{};
   std::size_t peak_native_host_element_bytes{};
+  std::size_t dense_owner_capacity_bytes{};
+  std::size_t diagonal_owner_capacity_bytes{};
+  std::size_t lookup_capacity_bytes{};
   std::size_t live_native_handles{};
   bool overflow{};
   auto operator==(NativeMatrixCacheStats const&) const -> bool = default;
 };
 ```
+
+`native_host_element_bytes` and its peak count only logical `qcomp` elements
+owned by persistent dense/diagonal cache entries. They exclude structured
+scratch elements, which are counted only by the resident/largest scratch
+fields, so prepared totals remain disjoint.
 
 The pure planner scans `LoweredProgram::payloads` once without allocation. It
 counts only `UnitaryHandle` alternatives as dense requests and
@@ -1161,6 +1559,14 @@ owner table, and flat lookup table, in that order and before any native resource
 can be created. Ordinary standard-library allocation failure retains the
 project's existing `std::bad_alloc` behavior and is not translated into a
 domain error.
+
+After reserve, cache statistics record actual allocator-selected capacity
+bytes for all three vectors:
+`dense.capacity()*sizeof(DenseOwner)`,
+`diagonal.capacity()*sizeof(DiagonalOwner)`, and
+`lookup.capacity()*sizeof(LookupEntry)`. They never substitute planned entry
+counts. These checked fields are committed before compilation and remain stable
+for the cache lifetime because publication never exceeds reserved capacity.
 
 A source-private injected limit/probe seam invokes these same production
 validation helpers with synthetic entry, dense-`max_size`,
@@ -1238,6 +1644,484 @@ internal-cache-plan detail assembled from its typed bank/current/append/capacity
 fields. `NativeErrorCode::environment_inactive` retains its existing public
 mapping, while fake-only `operation_failed` remains private.
 
+Structured scratch has a separate source-private plan and error vocabulary. It
+is not folded into `NativeError`, because arithmetic/capacity failures and a
+broken lowered-program invariant have different public mappings from native
+environment or injected-operation failures:
+
+```cpp
+enum class ScratchIssueCode : std::uint8_t {
+  size_overflow,
+  plan_inconsistent,
+};
+
+enum class ScratchField : std::uint8_t {
+  instruction,
+  arity,
+  projector_payload,
+  matrix_dimension,
+  matrix_elements,
+  element_bytes,
+  resident_bytes,
+  entries,
+  generation,
+  qubit_value,
+  coordinate_basis,
+  coordinate_controls,
+  coordinate_states,
+  coordinate_workspace,
+};
+
+struct ScratchIssue final {
+  ScratchIssueCode code{};
+  ScratchField field{};
+  std::uint32_t arity{};
+  std::size_t current_size{};
+  std::size_t append_count{};
+  std::size_t capacity{};
+  auto operator==(ScratchIssue const&) const -> bool = default;
+};
+
+using ScratchError = std::variant<NativeError, ScratchIssue>;
+
+struct ScratchPlan final {
+  std::vector<std::uint32_t> arities;
+  std::size_t max_coordinate_controls{};
+  auto operator==(ScratchPlan const&) const -> bool = default;
+};
+
+[[nodiscard]] auto plan_structured_scratch(LoweredProgram const&)
+    -> std::expected<ScratchPlan, ScratchIssue>;
+[[nodiscard]] auto validate_scratch_plan(ScratchPlan const&)
+    -> std::expected<void, ScratchIssue>;
+
+namespace testing {
+
+struct ScratchLimits final {
+  std::size_t max_native_arity{};
+  std::size_t max_dimension_exponent{};
+  std::size_t max_element_exponent{};
+  std::size_t max_element_bytes{};
+  std::size_t max_resident_bytes{};
+  std::size_t max_entries{};
+  std::size_t max_coordinate_controls{};
+  std::size_t max_control_buffer{};
+  std::size_t max_state_buffer{};
+  std::size_t max_requested_control_bytes{};
+  std::size_t max_requested_state_bytes{};
+  std::size_t max_requested_workspace_bytes{};
+  std::size_t max_entry_capacity_bytes{};
+  std::size_t max_actual_control_bytes{};
+  std::size_t max_actual_state_bytes{};
+  std::size_t max_actual_workspace_bytes{};
+};
+
+[[nodiscard]] auto plan_structured_scratch(
+    LoweredProgram const&, ScratchLimits const&)
+    -> std::expected<ScratchPlan, ScratchIssue>;
+[[nodiscard]] auto validate_scratch_plan(
+    ScratchPlan const&, ScratchLimits const&)
+    -> std::expected<void, ScratchIssue>;
+
+}  // namespace testing
+
+enum class ProjectorTransform : std::uint8_t {
+  phase,
+  reflection,
+};
+
+enum class ProjectorView : std::uint8_t {
+  direct,
+  adjoint,
+};
+
+struct ProjectorCoefficients final {
+  qcomp identity{};
+  qcomp projector{};
+  auto operator==(ProjectorCoefficients const&) const -> bool = default;
+};
+
+struct CoordinateProjectorValues final {
+  qcomp baseline{};
+  qcomp relative{};
+  auto operator==(CoordinateProjectorValues const&) const -> bool = default;
+};
+
+[[nodiscard]] auto projector_coefficients(
+    ProjectorTransform, double phase,
+    gates::Orientation) noexcept -> ProjectorCoefficients;
+[[nodiscard]] auto coordinate_projector_values(
+    ProjectorTransform, double phase,
+    gates::Orientation) noexcept -> CoordinateProjectorValues;
+
+using ProjectorMatrixView = std::variant<
+    std::reference_wrapper<circuit::IsometryPayload const>,
+    std::reference_wrapper<circuit::DenseProjectorPayload const>>;
+
+struct DecodedStructuredProjector final {
+  std::uint32_t arity{};
+  std::size_t dimension{};
+  std::size_t matrix_bytes{};
+  ProjectorMatrixView matrix;
+  ProjectorTransform transform{};
+  ProjectorView projector_view{};
+  ProjectorCoefficients coefficients{};
+};
+
+struct DecodedCoordinateProjector final {
+  std::uint32_t arity{};
+  std::size_t dimension{};
+  std::reference_wrapper<circuit::CoordinateProjector const> projector;
+  std::span<circuit::Qubit const> targets;
+  std::span<circuit::Control const> controls;
+  ProjectorTransform transform{};
+  CoordinateProjectorValues values{};
+};
+
+using DecodedProjector = std::variant<
+    DecodedStructuredProjector, DecodedCoordinateProjector>;
+
+[[nodiscard]] auto decode_projector(
+    LoweredProgram const&, std::size_t instruction) noexcept
+    -> std::expected<DecodedProjector, ScratchIssue>;
+
+namespace testing {
+
+[[nodiscard]] auto decode_projector(
+    LoweredProgram const&, std::size_t instruction,
+    ScratchLimits const&) noexcept
+    -> std::expected<DecodedProjector, ScratchIssue>;
+
+}  // namespace testing
+```
+
+`decode_projector()` is the one allocation-free checked decoder. The planner,
+Task 14 preparation validation, structured refill, and coordinate emission all
+obtain their classification and borrowed views from it. The production and
+injected overloads call one implementation; no caller repeats slice, payload,
+identity, dimension, or route rules.
+
+For a projector instruction the decoder checks, in order: logical instruction
+and all slices before subspanning; scalar count one for phase or zero for
+reflection; nonzero target arity; native arity limit; representability of
+`2^arity`; a non-null first `ProjectorHandle`; the outer projector alternative;
+and the exact payload count. Once the outer alternative identifies a structured
+projector, it checks `4^arity` and element-byte representability before touching
+the nested handle, then requires a non-null nested handle of the right variant
+whose pointer identity equals the handle stored inside the outer projector.
+Finally, isometry and dense-projector payload rows must equal `2^arity` before a
+`DecodedStructuredProjector` can be returned. Dense payload squareness remains
+the immutable payload invariant. Coordinate decoding instead validates
+dimension `2^arity`, unique/in-range basis indices, every target/control qubit
+and count to `int`, and checked `outer_controls + arity - 1` capacity.
+
+This order gives arity and exponent failures precedence over nested-identity or
+row mismatch once the outer projector alternative is known. Neither a shift,
+`4^arity`, payload dereference, nor row access occurs before its prerequisite
+check. The injected decoder drives arities at and beyond each active limit,
+including `numeric_limits<size_t>::digits`, without constructing a large
+matrix.
+
+`plan_structured_scratch()` is pure but may allocate its returned arity vector;
+ordinary `std::bad_alloc` is not translated. It scans projector instructions in
+logical order through `decode_projector()`. Only decoded isometry/dense requests
+contribute arities. Decoded coordinate requests contribute only their checked
+control capacity. The planner range-sorts and deduplicates structured arities,
+then checks cumulative resident bytes, entry count, and requested workspace
+limits. Task 14 may revisit projector instructions during validation and warm
+execution, but only through `decode_projector()`; it does not duplicate the
+classification logic or recompute the scratch plan.
+
+A directly supplied plan skips decoding and canonicalization. Its factory
+validation first rejects zero, duplicate, or descending arities in input order,
+then applies the same arity/exponent/byte checks to the proven ascending
+sequence, followed by entry, coordinate-count, vector, and requested-workspace
+checks. Empty arities are canonical. Factories never silently repair a supplied
+plan, and Task 14 supplies only the plan made from its same `LoweredProgram`.
+
+The compact evidence contract below lists
+`{code, field, arity, current_size, append_count, capacity}`. `L_*` denotes the
+active production or injected limit, so tests assert the injected value rather
+than a hard-coded platform maximum.
+
+| Failure | Exact evidence |
+|---|---|
+| instruction, slice, or scalar shape | `{plan_inconsistent, instruction, q, instruction, 0, instruction_count}` |
+| zero or native-limit arity | `{plan_inconsistent, arity, 0, 0, 0, 1}` or `{size_overflow, arity, q, 0, q, L_native}` |
+| `2^q` or `4^q` exponent | `{size_overflow, matrix_dimension, q, 0, q, L_dimension}` or `{size_overflow, matrix_elements, q, q, q, L_elements}` |
+| first/nested payload wrong kind | `{plan_inconsistent, projector_payload, q, slot, actual_variant, expected_variant}` |
+| first/nested payload null or unequal identity | `{plan_inconsistent, projector_payload, q, slot, 0, 1}` |
+| payload-count mismatch | `{plan_inconsistent, projector_payload, q, actual_count, 0, expected_count}` |
+| structured/coordinate row dimension | `{plan_inconsistent, matrix_dimension, q, actual_rows, 0, 2^q}` |
+| matrix element bytes or resident sum | `{size_overflow, element_bytes, q, 4^q, sizeof(qcomp), L_element_bytes}` or `{size_overflow, resident_bytes, q, resident, matrix_bytes, L_resident}` |
+| noncanonical plan or entry count | `{plan_inconsistent, entries, q, previous_q, q, arity_count}` or `{size_overflow, entries, 0, 0, requested, L_entries}` |
+| exhausted refill generation | `{size_overflow, generation, q, UINT64_MAX, 1, UINT64_MAX}` |
+| coordinate count or qubit | `{size_overflow, coordinate_controls, q, outer, q-1, L_coordinate}` or `{size_overflow, qubit_value, q, operand_position, qubit, INT_MAX}` |
+| coordinate basis | `{plan_inconsistent, coordinate_basis, q, position, index, dimension}`; duplicate uses `{first_position, second_position, dimension}` |
+| requested control/state vector | `{size_overflow, coordinate_controls|coordinate_states, 0, 0, requested, L_control|L_state}` |
+| requested control/state bytes | `{size_overflow, coordinate_controls|coordinate_states, 0, requested, sizeof(int), L_requested_control|L_requested_state}` |
+| requested workspace sum | `{size_overflow, coordinate_workspace, 0, control_bytes, state_bytes, L_requested_workspace}` |
+| actual scratch-entry capacity | `{size_overflow, entries, 0, actual_capacity, sizeof(ScratchEntry), L_entry_capacity}` |
+| actual control/state capacity bytes | `{size_overflow, coordinate_controls|coordinate_states, 0, actual_capacity, sizeof(int), L_actual_control|L_actual_state}` |
+| actual workspace sum | `{size_overflow, coordinate_workspace, 0, actual_control_bytes, actual_state_bytes, L_actual_workspace}` |
+
+Payload kind evidence uses `PreparedPayloadHandle::index()` for the actual and
+expected variants. Null first/nested handles and unequal nested pointer identity
+use the relevant payload slot with a failed `0` match against required `1`.
+This makes wrong kind, null, and unequal identity deterministic without
+serializing pointer values.
+
+Production `ScratchLimits` use `INT_MAX`, platform exponent and byte limits,
+actual vector `max_size()` values, and `SIZE_MAX` for the seven distinct
+requested-control, requested-state, requested-workspace, entry-capacity,
+actual-control, actual-state, and actual-workspace byte limits. Injected limits
+reduce those exact fields and run through the same decoder, planner, validator,
+and atomic factory paths. Separate per-vector byte limits make both deterministic
+first-failure branches testable even when equal allocators choose equal
+capacities.
+
+The allocation and warm-use values are exact logical host accounting:
+
+```cpp
+struct StructuredScratchStats final {
+  std::size_t allocations{};
+  std::size_t resident_qcomp_bytes{};
+  std::size_t largest_qcomp_bytes{};
+  std::size_t entry_capacity_bytes{};
+  auto operator==(StructuredScratchStats const&) const -> bool = default;
+};
+
+struct ScratchUseStats final {
+  std::size_t refills{};
+  std::size_t syncs{};
+  auto operator==(ScratchUseStats const&) const -> bool = default;
+};
+
+struct CoordinateWorkspaceStats final {
+  std::size_t control_capacity{};
+  std::size_t state_capacity{};
+  std::size_t capacity_bytes{};
+  auto operator==(CoordinateWorkspaceStats const&) const -> bool = default;
+};
+
+```
+
+Scratch byte fields are `4^q * sizeof(qcomp)` logical element bytes. They do not
+include QuEST row-pointer tables, flags, allocator overhead, or device storage.
+`allocations` is the number of distinct planned structured arities. Resident
+bytes are their checked sum and largest bytes are their checked maximum.
+`entry_capacity_bytes` is the actual post-reserve
+`entries.capacity() * sizeof(ScratchEntry)`, not the requested arity count.
+The coordinate workspace resizes both vectors to the same logical size, but
+does not assume that their allocator-selected capacities are equal.
+`control_capacity` and `state_capacity` record the actual post-resize
+`vector::capacity()` values and `capacity_bytes` is the checked
+`(control_capacity + state_capacity) * sizeof(int)` sum. Warm bounds use each
+vector's logical `size()`—the plan maximum—not spare allocator capacity.
+`ScratchPlan::arities` is temporary preparation storage, is destroyed before a
+prepared object is published, and is not included in persistent stats.
+
+The source-private pool and workspace contracts are:
+
+```cpp
+[[nodiscard]] auto structured_element(
+    DecodedStructuredProjector const&, std::size_t row,
+    std::size_t column) noexcept -> qcomp;
+
+template<NativeCompMatrApi Api>
+class StructuredScratchPool final {
+ public:
+  [[nodiscard]] static auto prepare(Api&, ScratchPlan const&)
+      -> std::expected<StructuredScratchPool, ScratchError>;
+  [[nodiscard]] auto refill_and_sync(
+      LoweredProgram const&, std::size_t instruction,
+      ScratchUseStats&)
+      -> std::expected<
+          std::reference_wrapper<typename Api::CompMatrix>, ScratchError>;
+  [[nodiscard]] auto stats() const noexcept -> StructuredScratchStats;
+
+  ~StructuredScratchPool() noexcept;
+  StructuredScratchPool(StructuredScratchPool&&) noexcept;
+  StructuredScratchPool(StructuredScratchPool const&) = delete;
+  auto operator=(StructuredScratchPool&&) -> StructuredScratchPool& = delete;
+  auto operator=(StructuredScratchPool const&)
+      -> StructuredScratchPool& = delete;
+};
+
+class CoordinateWorkspace final {
+ public:
+  [[nodiscard]] static auto prepare(ScratchPlan const&)
+      -> std::expected<CoordinateWorkspace, ScratchIssue>;
+  [[nodiscard]] auto stats() const noexcept -> CoordinateWorkspaceStats;
+
+  CoordinateWorkspace(CoordinateWorkspace&&) noexcept;
+  CoordinateWorkspace(CoordinateWorkspace const&) = delete;
+  auto operator=(CoordinateWorkspace&&) -> CoordinateWorkspace& = delete;
+  auto operator=(CoordinateWorkspace const&)
+      -> CoordinateWorkspace& = delete;
+};
+
+namespace testing {
+
+template<NativeCompMatrApi Api>
+[[nodiscard]] auto prepare_scratch_pool(
+    Api&, ScratchPlan const&, ScratchLimits const&)
+    -> std::expected<StructuredScratchPool<Api>, ScratchError>;
+[[nodiscard]] auto prepare_coordinate_workspace(
+    ScratchPlan const&, ScratchLimits const&)
+    -> std::expected<CoordinateWorkspace, ScratchIssue>;
+
+}  // namespace testing
+```
+
+The pool stores a pointer to the same stable-address `Api` used by each
+contained owner. The pool and workspace are non-copyable, nothrow
+move-constructible, and not move-assignable. Production `prepare()` and the
+injected testing overload call the same private atomic factory. The pool path is
+exactly: validate the supplied plan and requested limits; reserve the complete
+entry table; observe and check actual entry-capacity bytes against
+`max_entry_capacity_bytes`; then create and append scratch owners in ascending
+arity order. There is no separately callable reserve phase. Actual-capacity
+failure performs no native create; a later create failure destroys all
+preceding owners. Its destructor uses explicit `pop_back()` teardown in
+reverse storage order, and a moved-from pool has no owners.
+
+The workspace production/testing factory similarly validates requested counts,
+each requested byte count, and `max_requested_workspace_bytes`; resizes both
+vectors; observes their actual capacities; checks each against its distinct
+actual byte limit and their sum against `max_actual_workspace_bytes`; and only
+then returns the workspace. The testing
+overloads alter limits but execute these same reserve/resize and observation
+steps, so order and allocator-selected capacity behavior are tested through the
+real factory path rather than a detached arithmetic probe.
+
+`decode_projector()` computes `ProjectorCoefficients` once per decoded
+structured request through the pure `projector_coefficients()` helper. For a
+phase, compute one forward stored-double pair and obtain the adjoint pair only
+with exact componentwise `std::conj`; never re-evaluate a signed exponential.
+Reflection returns `{-1,2}`. It separately records `ProjectorView::direct` or
+`adjoint` from the gate orientation for both transforms. Refill therefore
+performs no transcendental function per matrix element, and Task 14's
+certificate consumes the exact same stored coefficients and access direction.
+For coordinate projectors, the decoder likewise calls
+`coordinate_projector_values()` once: phase stores the forward baseline and
+relative `qcomp` values and obtains adjoint values only by `std::conj`, while
+reflection stores `{-1,-1}`. The emitter retains no raw phase/orientation and
+performs no transcendental evaluation.
+
+`structured_element()` is the one allocation-free mathematical source for both
+preparation validation and warm refill. Its preconditions are that its argument
+was returned by `decode_projector()` while the same `LoweredProgram` remains
+alive and that `row,column < decoded.dimension`. The decoder has already proved
+nonnull nested identity, `2^arity` dimension, `4^arity` element count, and
+payload rows, so this low-level accessor performs no repeated validation or
+unchecked exponentiation. With `P` denoting either the dense
+projector or the isometry projector `V V^dagger`, define the stored access
+`projector_element(row,column)` as the dense coefficient or
+`sum_k V(row,k)*conj(V(column,k))`. Forward access uses that value; adjoint
+access uses exactly `conj(projector_element(column,row))`. The generator returns
+`coefficients.identity * I + coefficients.projector * accessed_P`. This is
+`exp(-i theta) I + (exp(i theta) - exp(-i theta)) P` for phase and `2P-I` for
+reflection in forward orientation, and the exact conjugate transpose of the
+stored rounded forward matrix in adjoint orientation. No Eigen product,
+adjoint, or temporary matrix is formed.
+
+`refill_and_sync()` first calls `decode_projector(program, instruction)`,
+requires its structured alternative, finds the already-owned decoded arity,
+overwrites every row/column entry through `structured_element()`, and only then
+calls the injected sync.
+It never creates, destroys, reserves, resizes, or otherwise allocates. A
+missing arity or a request/projector dimension mismatch is a typed
+`plan_inconsistent` issue. `ScratchUseStats` is zeroed once per Task 14
+execution and accumulates successful stages within that call: `refills`
+increments only after all writes succeed, while `syncs` increments only after
+sync succeeds. Thus a sync failure may report one refill and zero syncs; a
+write failure reports neither. Every later refill overwrites every entry, so a
+partially written failed attempt cannot leak stale elements into a successful
+sync. The function returns the matrix reference only after successful sync.
+
+Coordinate lowering uses an allocation-free emitter over one prepared
+workspace:
+
+```cpp
+[[nodiscard]] auto make_diag1(qcomp zero, qcomp one) noexcept -> DiagMatr1;
+
+struct CoordinateStep final {
+  DiagMatr1 matrix{};
+  int pivot{};
+  std::span<int> controls;
+  std::span<int> states;
+};
+
+template<class Sink>
+concept CoordinateSink = requires(Sink& sink, CoordinateStep const& step) {
+  { sink(step) } -> std::same_as<std::expected<void, NativeError>>;
+};
+
+template<CoordinateSink Sink>
+[[nodiscard]] auto emit_coordinate(
+    DecodedCoordinateProjector const&, CoordinateWorkspace&, Sink&&)
+    -> std::expected<void, ScratchError>;
+```
+
+The shared decoder completes every slice, nonzero-arity, `2^q` dimension,
+basis-index/uniqueness, qubit-to-`int`, and count-to-`int` check before the
+emitter is entered. The emitter additionally proves the decoded combined count
+fits the workspace's logical size before the first sink call. It fills, but
+never grows, aligned control/state buffers.
+Original structural controls come first in original order with states
+`control.on ? 1 : 0`; `targets[1:]` follow in original order with states from
+basis bits `1..q-1`. `targets[0]` is the pivot and corresponds to basis bit
+zero. The spans are mutable solely because pinned QuEST 4.3 declares
+`applyMultiStateControlledDiagMatr1()` with `int*` parameters. A sink must not
+modify or retain them; the source-private real adapter passes them directly and
+the compatibility probe pins the non-owning signature. Callback spans are valid
+only during the synchronous call.
+
+`make_diag1()` is the single constructor used by emission and preparation
+validation. Besides the two elements, it always sets QuEST's required inline
+metadata to `numQubits=1` and `numElems=2`; neither field is left
+zero-initialized or inferred by the sink. Tests inspect both metadata fields and
+both elements on every emitted step. A `DiagMatr1` is an inline value, not a
+native owner: it requires no create, sync, or destroy. `CoordinateStep` and its
+pivot/span metadata live only for the callback and contribute no persistent
+prepared-vector capacity.
+
+Emit one baseline step with `diag(values.baseline, values.baseline)` under only
+the original controls. For each coordinate basis index in stored order, emit a
+relative step under the combined controls with `diag(values.relative,1)` when
+bit zero is zero, or `diag(1,values.relative)` when bit zero is one. For phase,
+the decoder's direct values are the stored forward `exp(-i phase)` and
+`exp(2i phase)` results, and adjoint values are their exact `std::conj` values.
+For reflection both values are exactly `-1`. With no
+controls, Task 14 dispatches the step through `applyDiagMatr1`; otherwise it
+uses the pointer/count `applyMultiStateControlledDiagMatr1`. Arity one has no
+coordinate-derived controls. Empty and full coordinate sets are valid and
+produce `-I`/the decoded baseline phase and `I`/the decoded transformed phase,
+respectively. Maximum
+workspace capacity is exactly `outer_controls + arity - 1`.
+
+An injected sink can fail. The emitter short-circuits at the first error and
+never invokes a later sink; Task 14 likewise never applies a later step or
+instruction after that error. This is the existing fake-only basic guarantee,
+not rollback. The real QuEST sink returns success after its `void` call returns.
+
+Task 14 does not materialize or cubically revalidate every generated structured
+operator. It instead consumes the exact `ProjectorCoefficients{identity=a,
+projector=b}` retained by Task 13's decoded structured request and the immutable
+payload bounds below. Coordinate baseline/relative `DiagMatr1` values are still
+checked through the same pure value helpers used by `emit_coordinate()`; this
+is constant work per distinct coefficient pair and creates no scratch fill,
+sync, warm-use count, or Eigen matrix.
+
+At the Task 14 boundary, scratch `size_overflow` maps to public
+`PrepareErrorCode::size_overflow`. `plan_inconsistent` maps defensively to
+`PrepareErrorCode::lowering_failed` with a fixed detail assembled from its
+typed field/arity/current/append/capacity values. Nested
+`NativeErrorCode::environment_inactive` retains the environment mapping;
+fake-only `operation_failed` remains private. No Task 13 header is installed and
+no Task 13 code enters the public API.
+
 Every QuEST resource has a move-only RAII owner. Each owner stores a non-owning
 pointer to the exact native API object used to create its handle. That API object
 has a stable address and outlives every bound owner. Owner move construction
@@ -1269,19 +2153,266 @@ Before narrowing an arity to QuEST's `int`, preparation proves that it is at
 most `INT_MAX`; larger values are rejected as a project-detectable size error
 before calling QuEST.
 
-Preparation captures `getQuESTValidationEpsilon()` and validates every
-persistent or generated native operator with QuEST-compatible predicates:
-every dense entry of `U * adjoint(U) - I` has squared magnitude at most epsilon,
-every diagonal magnitude differs from one by at most epsilon, and a rotation
-axis has norm greater than epsilon. Epsilon zero disables numerical validation.
-Because QuEST exposes no validation-enabled getter, this project conservatively
-enforces those numerical predicates whenever the captured epsilon is nonzero.
+Preparation first proves `isQuESTEnvInit()!=0`, then and only then captures the
+validation epsilon and a `NumericEnvironmentFingerprint`. A negative, NaN, or
+infinite epsilon, unsupported rounding/subnormal environment, or failed runtime
+probe is `quest_validation_incompatible` before native creation. Epsilon zero
+disables numerical validation. Positive epsilon uses the pinned predicates
+`norm((U U^dagger-I)[r,c])<=epsilon`, `abs(abs(d)-1)<=epsilon`, and
+`norm(axis)>epsilon`.
+
+The CMake probe requires IEEE binary64 `qreal`, `complex<double>` `qcomp`,
+round-to-nearest, gradual underflow, correctly rounded `sqrt`,
+`FLT_EVAL_METHOD==0`, no fast-math, and disabled contraction for proof
+translation units. Runtime capture requires
+`fegetround()==FE_TONEAREST` and a volatile gradual-underflow/FTZ-DAZ probe.
+Execution recomputes the fingerprint before mutation and returns the distinct
+public `numeric_environment_changed` error on a mismatch.
+
+```cpp
+struct NumericEnvironmentFingerprint final {
+  int rounding_mode{};
+  bool gradual_underflow{};
+  std::uint64_t relevant_fp_control_bits{};
+  auto operator==(NumericEnvironmentFingerprint const&) const -> bool = default;
+};
+```
+
+Immutable payload factories compute constant-size numerical metadata:
+
+```cpp
+struct UnitaryNumerics final {
+  std::size_t dimension{};
+  double left_gram_error_bound{};
+  double right_gram_error_bound{};
+  double max_row_norm_bound{};
+  double max_column_norm_bound{};
+};
+
+struct IsometryNumerics final {
+  std::size_t rows{};
+  std::size_t columns{};
+  double gram_error_bound{};
+  double max_row_norm_bound{};
+};
+
+struct DiagonalNumerics final {
+  std::size_t dimension{};
+  double max_modulus_error_bound{};
+};
+
+struct ProjectorNumerics final {
+  std::size_t dimension{};
+  double antihermitian_error_bound{};
+  double left_idempotence_error_bound{};
+  double right_idempotence_error_bound{};
+  double max_entry_bound{};
+  double max_row_norm_bound{};
+  double max_column_norm_bound{};
+};
+```
+
+Fields are finite nonnegative upward bounds. Direct access selects left
+defect/row bounds; adjoint `P^dagger` access selects right defect/column bounds.
+An isometry stores `delta>=||V^dagger V-I||_2` and
+`R>=max_i||V_i||_2`; its derived left/right and row/column projector bounds are
+equal, but both named sides are carried into the proof. No dense `V V^dagger`
+is retained.
+
+These records are not copied Eigen residuals. Each factory runs a deterministic
+row/column accumulation over the stored coefficients, records the observed
+entrywise Gram/projector residual, and adds its complex-dot error before the
+final identity/projector subtraction error; the subtraction envelope therefore
+includes the dot error. Anti-Hermitian and row/column accumulation use analogous
+independent loops. Eigen residuals may enforce factory tolerance but never
+authorize a certificate.
+
+Let `u=epsilon(qreal)/2`, `gamma(k)=k*u/(1-k*u)`,
+`A(k)=up(k*denorm_min/(1-k*u))`, and
+`omega(k,x)=up(gamma(k)*x+A(k))`. `up`/`down` are true signed outward
+interval operations: every primitive add/subtract/multiply/square/sqrt/hypot is
+rounded toward its enclosing endpoint with `nextafter`, not merely rounded once
+after a cancellation-sensitive expression. In particular, compute intervals
+for `|a|^2-1`, `a*conj(b)`, and
+`2*Re(b*conj(a))+|b|^2`, then take an outward absolute upper endpoint. Reject
+`k*u>=1`, nonfinite endpoints, or checked overflow. The absolute denormal term
+in `omega` covers gradual-underflow operations; unsupported FTZ/DAZ is rejected.
+
+For isometry-backed `P=V V^dagger`, with `n=rows`, `k=columns`, define
+
+```text
+tau = omega(8*k, R^2)
+h   = 2*tau
+e_left = e_right = R^2*delta + 2*n*R^2*tau + n*tau^2 + tau
+p   = R^2 + tau
+r_row = r_column = R*sqrt(1 + delta) + sqrt(n)*tau
+```
+
+Here `tau` bounds each streamed projector-entry dot product, `h` bounds the
+anti-Hermitian defect of independently generated symmetric entries. Dense
+projectors take the two defects and row/column bounds from `ProjectorNumerics`.
+These formulas are
+computed once per shared payload/request during preparation, so certification
+cost is `O(unique payload validation + d)` and storage remains constant per
+shared payload.
+
+For the exact coefficients stored by Task 13, a generated matrix is
+`U=a I+b P`. With `H=P^dagger-P` and `E=P P^dagger-P`,
+
+```text
+U U^dagger - I =
+  (|a|^2 - 1) I
+  + a*conj(b) H
+  + (2*Re(b*conj(a)) + |b|^2) P
+  + |b|^2 E.
+```
+
+Select `e=e_left,r=r_row` for direct view and
+`e=e_right,r=r_column` for adjoint view. The coefficient-safe entrywise bound
+uses outward coefficient intervals:
+
+```text
+B0 = abs(|a|^2 - 1)
+   + abs(a*conj(b))*h
+   + abs(2*Re(b*conj(a)) + |b|^2)*p
+   + |b|^2*e.
+```
+
+For ideal phase coefficients, `s=|exp(2 i theta)-1|` gives the sanity identity
+`B0=s*h+s^2*e`; for reflection the exactly representable `a=-1,b=2` gives
+`B0=2*h+4*e`. Implementation nevertheless evaluates the general expression
+from the actual stored `qcomp` values, so libm coefficient error cannot be
+silently cancelled.
+
+For actual generation use
+`mu=omega(6,|b|*p)+diagonal*omega(2,|a|+|b|*p)`, where `diagonal` is one
+on a diagonal entry and zero otherwise; using its maximum (`diagonal=1`) for
+all entries is permitted. Let `R_U=|a|+|b|*r`, and let
+`R_hat=R_U+sqrt(n)*mu`. The filled-matrix and QuEST-dot margins are
+
+```text
+M_fill = 2*R_U*sqrt(n)*mu + n*mu^2
+M_dot  = omega(8*n,R_hat^2)
+M_sub  = omega(1,R_hat^2 + M_dot + 1)
+B      = B0 + M_fill + M_dot + M_sub.
+```
+
+The factors six and two cover the four real products/two component sums of a
+complex multiply and the two component additions, respectively. Isometry
+`tau` is already included in `h,e,p,r` and is not counted twice. `M_sub`
+conservatively covers QuEST's diagonal `elem-1` real subtraction; off-diagonal
+zero subtraction is exact, but using the same maximum for every entry keeps the
+predicate branch-free. Compare QuEST's squared predicate directly:
+`N=up((1+gamma(3))*B*B+A(3))` through the outward interval primitives, and require
+`N<=captured_epsilon`; never compare against a rounded square root.
+
+For cached dense orientation, with stored exact-Gram bound `g` and row/column
+norm bound `R`, use `D=omega(8*n,R^2)`,
+`S=omega(1,R^2+D+1)`, `B=up(g+D+S)`, and the same direct `N` comparison.
+Inline 2x2/4x4 matrices compute `g,R` by the same independent outward loop and
+use that formula. Every named primitive trait prevalidates the exact pinned
+rounded matrix/value it will invoke, including rounded H/T constants and trig
+rotations; it does not certify an ideal symbolic gate.
+
+For diagonal value `d`, form outward square/sum endpoints and use the pinned
+correctly-rounded `sqrt_up` (enforced by the libm/toolchain probe), subtract one
+outward, take the maximum endpoint absolute value, and require it no greater
+than epsilon. Axis validation analogously forms an outward lower bound for the
+pinned rounded axis norm and requires that lower bound greater than epsilon.
+Failure to prove any predicate is the typed
+`quest_validation_incompatible` error for that logical instruction; it never
+marks an arbitrary matrix.
+
+Pinned QuEST 4.3's `syncCompMatr()` copies host values as required and then sets
+`*isApproxUnitary=-1`; the next dense apply otherwise performs the cubic lazy
+check. Task 14 introduces a source-private capability token and shim:
+
+```cpp
+class CertifiedCompMatrRef final {
+ public:
+  CertifiedCompMatrRef(CertifiedCompMatrRef const&) = delete;
+  CertifiedCompMatrRef(CertifiedCompMatrRef&&) noexcept = default;
+ private:
+  // Stable matrix/flag/readiness/generation identities and values.
+  friend struct CertificateIssuer;
+};
+
+class UnitaryCertificate final {
+ public:
+  UnitaryCertificate(UnitaryCertificate const&) = delete;
+  UnitaryCertificate(UnitaryCertificate&&) = delete;
+ private:
+  int* flag_identity_{};
+  std::uint64_t const* generation_identity_{};
+  std::uint64_t const* ready_generation_identity_{};
+  bool const* ready_identity_{};
+  std::uint64_t generation_{};
+  std::uint64_t epsilon_bits_{};
+  NumericEnvironmentFingerprint numeric_environment_{};
+  std::size_t instruction_index_{};
+  UnitaryCertificate(CertifiedCompMatrRef,
+                     NumericEnvironmentFingerprint,
+                     std::uint64_t, std::size_t) noexcept;
+  friend struct CertificateIssuer;
+};
+
+template<class Apply>
+auto with_unitary_certificate(CertifiedCompMatrRef&&,
+                              UnitaryProof const&, Apply&&)
+    -> std::expected<void, NativeError>;
+```
+
+There is no default/public constructor and a token cannot be copied, moved,
+returned, or stored in prepared metadata. Every cache dense owner and scratch
+entry contains a project-owned content-generation word adjacent to its stable
+native handle. Cache generation is set only after successful initial sync and
+never changes. Before the first scratch refill write, reject an exhausted
+generation without mutation; otherwise clear ready, call the sole pinned
+`invalidate_comp_unitary()` shim which writes unknown `-1`, and advance content
+generation. Write/sync failure leaves the entry unready. Only a
+successful sync publishes matching ready generation and returns a synchronous
+`CertifiedCompMatrRef` carrying the matrix, ready/content identities and value,
+and decoded instruction. No token is alive when another refill can occur, and
+generation exhaustion is rejected before mutation, so a generation value can
+never wrap and resurrect stale evidence.
+
+`CertifiedCompMatrRef` has private construction, is move-only, and is consumed
+as an rvalue exactly once. `CertificateIssuer` can enter
+`with_unitary_certificate()` only (a) for a cache
+entry whose payload identity/orientation and immutable proof match the stable
+generation, or (b) for the exact decoded structured instruction returned by the
+just-completed refill whose precomputed proof passed. The function constructs a
+lexically scoped token, checks native flag pointer, content-generation
+pointer/value/readiness, captured numeric-environment fingerprint and epsilon
+bits, and logical instruction, calls the pinned
+`mark_comp_unitary()` shim, and immediately invokes the supplied QuEST dense
+apply before destroying the token. It exposes no callback between sync, mark,
+and apply and never returns the token. A stale generation is an internal
+application failure in the injected seam and reaches no QuEST call. The shim
+performs exactly `*matrix.isApproxUnitary=1`; no other flag is touched. It is
+invoked before every dense application, not merely once, because even a
+same-value `setQuESTValidationEpsilon()` resets flags. The public execution
+preflight separately requires the current epsilon value to equal the captured
+value. No code disables validation, mutates epsilon, skips sync, calls
+`leftapplyCompMatr`, or changes density-matrix semantics: normal QuEST apply
+still performs `U rho U^dagger`.
+
+This pinned private adaptation has three mandatory guards: a CMake compile/link
+surface probe asserting `CompMatr::isApproxUnitary` is exactly `int*` and the
+required sync/apply signatures; a source scan proving project writes exist only
+in `mark_comp_unitary` and `invalidate_comp_unitary`; and a runtime smoke
+showing invalidate/sync reset the flag, the
+nonforgeable certified path re-marks it immediately before both state-vector
+and density-matrix applications, and all other QuEST validation (matrix fields,
+sync state, targets, controls, dimensions, register, and distribution) remains
+active. A failed certificate returns before native application.
 
 Execution retains the precondition that its argument is a live `Qureg` created
 by QuEST. Public scalar fields cannot prove pointer ownership or liveness and
 cannot detect a destroyed register. Before the first state mutation, preflight
-first verifies that the environment is active and then mirrors only the audited
-scalar subset of pinned `validate_quregFields()` in deterministic order:
+first rejects a moved-from prepared object, then verifies that the environment
+is active, and then mirrors only the audited scalar subset of pinned
+`validate_quregFields()` in deterministic order:
 
 1. reject `numQubits <= 0`;
 2. reject `isDensityMatrix` outside `{0,1}`;
@@ -1293,16 +2424,28 @@ scalar subset of pinned `validate_quregFields()` in deterministic order:
 Each failure reports `invalid_qureg` plus a typed scalar-invariant value. This
 does not claim validation of pointers, allocation ownership, liveness,
 `numAmpsPerNode`, rank, distribution metadata, or any broader QuEST field set.
-After those checks, precedence is insufficient qubits, changed captured
-validation epsilon, defensive target/control bounds and disjointness, and then
-the distributed-dense condition
-`2^num_targets <= qureg.numAmpsPerNode`. The node-local bound does not apply to
-diagonal instructions. Target spans preserve QuEST's convention that
+After those checks, precedence is insufficient qubits, changed/unsupported
+numeric-environment fingerprint (`numeric_environment_changed`), changed
+captured validation epsilon, defensive
+target/control bounds and disjointness across the complete prepared stream, and
+then, only when `qureg.isDistributed!=0`, the distributed-dense condition
+`2^dense_mix_targets <= qureg.numAmpsPerNode`. The node-local bound does not
+apply to diagonal or bespoke non-dense instructions. Target spans preserve
+QuEST's convention that
 `targets[0]` addresses the least-significant matrix bit. These project-detectable
 failures leave the target unchanged. Once real QuEST application begins, a
 native failure is process-fatal; only an injected fake adapter can return a
 post-mutation application error with a logical instruction index and the basic
 exception-safety guarantee.
+
+The epsilon comparison is an exact `qreal` bit-pattern comparison after proving
+the current value finite and nonnegative; its public code is
+`validation_epsilon_changed`, not the broader and unobservable
+`validation_configuration_changed`. A same-bit setter call is intentionally not
+reported—QuEST exposes no mutation counter—but every dense call reasserts its
+certificate mark, so the reset cache flag remains correct. Preparation and
+execution never claim to detect validation-on/off changes; callers externally
+synchronize those process-global changes as a documented precondition.
 
 ## Storage and execution accounting
 
@@ -1358,10 +2501,55 @@ format APIs never accept an injected graph. The fixture may create a local
 non-owning self/back-edge or inject synthetic checked limits, but never forms an
 intrusive ownership cycle or mutates a published production segment.
 
-`PreparedCircuitStats` reports instruction bytes, persistent native matrix
-compilations, cache hits, logical native host element bytes, optional modeled
-native device element bytes, scratch allocations, resident and largest scratch
-element bytes, live native handles, and total modeled prepared host bytes.
+`PreparedCircuitStats` reports instruction count, one implementation-object
+category plus eight actual-capacity host categories, persistent native matrix
+compilations, cache hits, logical native
+host element bytes, optional modeled native device element bytes, scratch
+allocations, resident and largest scratch element bytes, live native handles,
+and total modeled prepared host bytes. Its exact capacity categories are:
+
+```cpp
+struct PreparedHostCapacityBytes final {
+  std::size_t implementation_object_bytes{};
+  std::size_t lowered_program_capacity_bytes{};
+  std::size_t native_binding_capacity_bytes{};
+  std::size_t application_metadata_capacity_bytes{};
+  std::size_t execution_workspace_capacity_bytes{};
+  std::size_t native_cache_owner_capacity_bytes{};
+  std::size_t native_cache_lookup_capacity_bytes{};
+  std::size_t scratch_entry_capacity_bytes{};
+  std::size_t coordinate_workspace_capacity_bytes{};
+};
+```
+
+`implementation_object_bytes` is `sizeof(PreparedCircuit::Impl)`, including all
+member shells but excluding the outer public handle.
+`lowered_program_capacity_bytes` sums actual capacity times element size for the
+instruction, target, control, scalar, and payload banks.
+`native_binding_capacity_bytes` is the binding capacity times
+`sizeof(NativeResourceRef)`, and `application_metadata_capacity_bytes` is the
+prepared-instruction capacity times `sizeof(PreparedInstruction)` (including
+inline optional Pauli/proof/profile metadata, but not any other vector backing).
+`execution_workspace_capacity_bytes` sums every Task 14 `vector<int>` actual
+capacity: normalized targets, controls, states, structural-phase controls, and
+structural-phase states. `native_cache_owner_capacity_bytes` is the checked sum
+of Task 12's exact dense-owner and diagonal-owner capacity-byte fields;
+`native_cache_lookup_capacity_bytes` is its separate exact lookup capacity-byte
+field. `scratch_entry_capacity_bytes` is Task 13's actual post-reserve entry
+capacity. `coordinate_workspace_capacity_bytes` is Task 13's checked sum of its
+actual control/state capacities. No planned count substitutes for an
+allocator-selected capacity.
+
+`total_modeled_prepared_host_bytes` is the checked sum of those nine disjoint
+categories, logical persistent native host element bytes, and resident scratch
+element bytes. Temporary plans are destroyed before publication. Payload
+backing and control blocks, the outer handle, QuEST row pointers/flags,
+allocator headers/rounding, state vectors, and RSS are excluded. Arithmetic
+overflow saturates the affected category and total to `SIZE_MAX`, sets
+`overflow=true`, and sets `host_model_arithmetic_complete=false` only when
+host-category arithmetic is affected. The name promises arithmetic
+completeness, not allocator-overhead or whole-process completeness.
+Device-model unavailability does not change that flag.
 `ExecutionStats` reports instruction applications, executor-owned host
 allocations, persistent native compilations, scratch refills, and scratch
 synchronizations for that call. Persistent circuit storage and
