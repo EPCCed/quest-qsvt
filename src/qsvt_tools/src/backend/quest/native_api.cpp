@@ -35,6 +35,11 @@ auto QuestNativeApi::sync_comp(CompMatrix& matrix)
 	return {};
 }
 
+auto QuestNativeApi::comp_unitary_flag_identity(
+		CompMatrix const& matrix) const noexcept -> void const* {
+	return matrix.isApproxUnitary;
+}
+
 void QuestNativeApi::invalidate_comp_unitary(CompMatrix& matrix) noexcept {
 	assert(matrix.isApproxUnitary != nullptr);
 	*matrix.isApproxUnitary = -1;

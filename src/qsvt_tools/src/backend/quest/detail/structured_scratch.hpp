@@ -3,6 +3,7 @@
 #include "application_identity.hpp"
 #include "native_api.hpp"
 #include "native_resource.hpp"
+#include "projector_values.hpp"
 #include "validation.hpp"
 
 #include <circuit/payloads.hpp>
@@ -111,37 +112,6 @@ struct ScratchPoolProbe;
 
 }  // namespace testing
 
-enum class ProjectorTransform : std::uint8_t {
-	phase,
-	reflection,
-};
-
-enum class ProjectorView : std::uint8_t {
-	direct,
-	adjoint,
-};
-
-struct ProjectorCoefficients final {
-	qcomp identity{};
-	qcomp projector{};
-	auto operator==(ProjectorCoefficients const&) const -> bool = default;
-};
-
-struct CoordinateProjectorValues final {
-	qcomp baseline{};
-	qcomp relative{};
-	auto operator==(CoordinateProjectorValues const&) const -> bool = default;
-};
-
-[[nodiscard]] auto projector_coefficients(ProjectorTransform,
-                                          double phase,
-                                          gates::Orientation) noexcept
-		-> ProjectorCoefficients;
-[[nodiscard]] auto coordinate_projector_values(ProjectorTransform,
-                                               double phase,
-                                               gates::Orientation) noexcept
-		-> CoordinateProjectorValues;
-
 using ProjectorMatrixView =
 		std::variant<std::reference_wrapper<circuit::IsometryPayload const>,
                  std::reference_wrapper<circuit::DenseProjectorPayload const>>;
@@ -212,6 +182,7 @@ class SynchronizedScratchRef final {
 
  private:
 	SynchronizedScratchRef(Matrix const& matrix,
+	                       void const* flag_identity,
 	                       std::uint64_t const* content_identity,
 	                       std::uint64_t const* ready_generation,
 	                       bool const* readiness,
@@ -222,8 +193,10 @@ class SynchronizedScratchRef final {
 				ready_identity{readiness},
 				generation{selected_generation},
 				application{selected_application},
-				matrix_{std::addressof(matrix)} {}
+				matrix_{std::addressof(matrix)},
+				flag_identity_{flag_identity} {}
 	Matrix const* matrix_{};
+	void const* flag_identity_{};
 
 	template <NativeCompMatrApi Api>
 	friend class StructuredScratchPool;
@@ -549,6 +522,7 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 	entry->ready = true;
 	return SynchronizedScratchRef<typename Api::CompMatrix>{
 			entry->matrix.get(),
+			entry->matrix.unitary_flag_identity(),
 			std::addressof(entry->content_generation),
 			std::addressof(entry->ready_generation),
 			std::addressof(entry->ready),

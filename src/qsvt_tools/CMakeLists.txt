@@ -87,6 +87,7 @@ target_sources(
 				src/backend/quest/detail/native_resource.hpp
 				src/backend/quest/detail/numerical_proof.hpp
 				src/backend/quest/detail/planning.hpp
+				src/backend/quest/detail/projector_values.hpp
 				src/backend/quest/detail/structured_scratch.hpp
 				src/backend/quest/detail/unitary_certificate.hpp
 				src/backend/quest/detail/validation.hpp

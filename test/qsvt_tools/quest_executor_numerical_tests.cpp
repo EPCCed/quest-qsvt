@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <boost/multiprecision/cpp_bin_float.hpp>
 #include <boost/multiprecision/cpp_dec_float.hpp>
 
 #include <Eigen/Core>
@@ -58,6 +59,374 @@ void check_equality_boundary(
 	CHECK(bits(equal->required_epsilon()) == bits(initial->required_epsilon()));
 	auto below =
 			prover(proof_context(std::nextafter(initial->required_epsilon(), 0.0)));
+	REQUIRE_FALSE(below);
+	CHECK(below.error().code == ProofIssueCode::tolerance_exceeded);
+}
+
+using HighPrecision =
+		boost::multiprecision::number<boost::multiprecision::cpp_bin_float<4096>>;
+
+class IndependentDirected final {
+ public:
+	[[nodiscard]] static auto add_up(double left, double right) -> double {
+		return round_up(HighPrecision{left} + HighPrecision{right});
+	}
+	[[nodiscard]] static auto add_down(double left, double right) -> double {
+		return round_down(HighPrecision{left} + HighPrecision{right});
+	}
+	[[nodiscard]] static auto sub_up(double left, double right) -> double {
+		return round_up(HighPrecision{left} - HighPrecision{right});
+	}
+	[[nodiscard]] static auto sub_down(double left, double right) -> double {
+		return round_down(HighPrecision{left} - HighPrecision{right});
+	}
+	[[nodiscard]] static auto mul_up(double left, double right) -> double {
+		return round_up(HighPrecision{left} * HighPrecision{right});
+	}
+	[[nodiscard]] static auto mul_down(double left, double right) -> double {
+		return round_down(HighPrecision{left} * HighPrecision{right});
+	}
+	[[nodiscard]] static auto square_up(double value) -> double {
+		return mul_up(value, value);
+	}
+	[[nodiscard]] static auto square_down(double value) -> double {
+		return std::max(0.0, mul_down(value, value));
+	}
+	[[nodiscard]] static auto sqrt_up(double value) -> double {
+		return round_up(boost::multiprecision::sqrt(HighPrecision{value}));
+	}
+	[[nodiscard]] static auto sqrt_down(double value) -> double {
+		return round_down(boost::multiprecision::sqrt(HighPrecision{value}));
+	}
+	[[nodiscard]] static auto size_up(std::size_t value) -> double {
+		return round_up(HighPrecision{value});
+	}
+	[[nodiscard]] static auto gamma_up(std::size_t operations) -> double {
+		if (operations == 0U) {
+			return 0.0;
+		}
+		constexpr auto unit_roundoff = std::numeric_limits<double>::epsilon() / 2.0;
+		auto const scaled = mul_up(size_up(operations), unit_roundoff);
+		auto const denominator = sub_down(1.0, scaled);
+		return std::nextafter(scaled / denominator,
+		                      std::numeric_limits<double>::infinity());
+	}
+	[[nodiscard]] static auto omega_up(std::size_t operations, double magnitude)
+			-> double {
+		if (operations == 0U) {
+			return 0.0;
+		}
+		constexpr auto unit_roundoff = std::numeric_limits<double>::epsilon() / 2.0;
+		auto const count = size_up(operations);
+		auto const scaled = mul_up(count, unit_roundoff);
+		auto const denominator = sub_down(1.0, scaled);
+		auto const numerator =
+				mul_up(count, std::numeric_limits<double>::denorm_min());
+		auto const absolute = std::nextafter(
+				numerator / denominator, std::numeric_limits<double>::infinity());
+		return add_up(mul_up(gamma_up(operations), magnitude), absolute);
+	}
+
+ private:
+	[[nodiscard]] static auto round_up(HighPrecision const& exact) -> double {
+		auto rounded = exact.convert_to<double>();
+		while (HighPrecision{rounded} < exact) {
+			rounded =
+					std::nextafter(rounded, std::numeric_limits<double>::infinity());
+		}
+		for (auto previous =
+		         std::nextafter(rounded, -std::numeric_limits<double>::infinity());
+		     HighPrecision{previous} >= exact;
+		     previous = std::nextafter(rounded,
+		                               -std::numeric_limits<double>::infinity())) {
+			rounded = previous;
+		}
+		return rounded;
+	}
+	[[nodiscard]] static auto round_down(HighPrecision const& exact) -> double {
+		auto rounded = exact.convert_to<double>();
+		while (HighPrecision{rounded} > exact) {
+			rounded =
+					std::nextafter(rounded, -std::numeric_limits<double>::infinity());
+		}
+		for (auto following =
+		         std::nextafter(rounded, std::numeric_limits<double>::infinity());
+		     HighPrecision{following} <= exact;
+		     following =
+		         std::nextafter(rounded, std::numeric_limits<double>::infinity())) {
+			rounded = following;
+		}
+		return rounded;
+	}
+};
+
+struct IndependentInterval final {
+	double lower{};
+	double upper{};
+};
+
+struct IndependentComplexInterval final {
+	IndependentInterval real{};
+	IndependentInterval imaginary{};
+};
+
+[[nodiscard]] auto independent_add(IndependentInterval left,
+                                   IndependentInterval right)
+		-> IndependentInterval {
+	return {IndependentDirected::add_down(left.lower, right.lower),
+	        IndependentDirected::add_up(left.upper, right.upper)};
+}
+
+[[nodiscard]] auto independent_dot(qcomp left, qcomp right)
+		-> IndependentComplexInterval {
+	auto const real_lower = IndependentDirected::add_down(
+			IndependentDirected::mul_down(left.real(), right.real()),
+			IndependentDirected::mul_down(left.imag(), right.imag()));
+	auto const real_upper = IndependentDirected::add_up(
+			IndependentDirected::mul_up(left.real(), right.real()),
+			IndependentDirected::mul_up(left.imag(), right.imag()));
+	auto const imaginary_lower = IndependentDirected::sub_down(
+			IndependentDirected::mul_down(left.imag(), right.real()),
+			IndependentDirected::mul_up(left.real(), right.imag()));
+	auto const imaginary_upper = IndependentDirected::sub_up(
+			IndependentDirected::mul_up(left.imag(), right.real()),
+			IndependentDirected::mul_down(left.real(), right.imag()));
+	return {{real_lower, real_upper}, {imaginary_lower, imaginary_upper}};
+}
+
+[[nodiscard]] auto independent_add(IndependentComplexInterval left,
+                                   IndependentComplexInterval right)
+		-> IndependentComplexInterval {
+	return {independent_add(left.real, right.real),
+	        independent_add(left.imaginary, right.imaginary)};
+}
+
+[[nodiscard]] auto independent_magnitude(IndependentComplexInterval value)
+		-> double {
+	auto const real =
+			std::max(std::abs(value.real.lower), std::abs(value.real.upper));
+	auto const imaginary = std::max(std::abs(value.imaginary.lower),
+	                                std::abs(value.imaginary.upper));
+	return IndependentDirected::sqrt_up(
+			IndependentDirected::add_up(IndependentDirected::square_up(real),
+	                                IndependentDirected::square_up(imaginary)));
+}
+
+[[nodiscard]] auto independent_magnitude(qcomp value) -> double {
+	return IndependentDirected::sqrt_up(IndependentDirected::add_up(
+			IndependentDirected::square_up(value.real()),
+			IndependentDirected::square_up(value.imag())));
+}
+
+[[nodiscard]] auto independent_required_from_residual(double residual)
+		-> double {
+	auto const gamma = IndependentDirected::gamma_up(3U);
+	auto const relative =
+			IndependentDirected::mul_up(IndependentDirected::add_up(1.0, gamma),
+	                                IndependentDirected::square_up(residual));
+	return IndependentDirected::add_up(relative,
+	                                   IndependentDirected::omega_up(3U, 0.0));
+}
+
+[[nodiscard]] auto independent_dense_required(std::size_t dimension,
+                                              double gram_error,
+                                              double max_row_norm) -> double {
+	auto const row_squared = IndependentDirected::square_up(max_row_norm);
+	auto const dot = IndependentDirected::omega_up(8U * dimension, row_squared);
+	auto const subtraction_magnitude = IndependentDirected::add_up(
+			IndependentDirected::add_up(row_squared, dot), 1.0);
+	auto const subtraction =
+			IndependentDirected::omega_up(1U, subtraction_magnitude);
+	auto const residual = IndependentDirected::add_up(
+			IndependentDirected::add_up(gram_error, dot), subtraction);
+	return independent_required_from_residual(residual);
+}
+
+template <std::size_t Dimension, class Entry>
+[[nodiscard]] auto independent_inline_dense_required(Entry&& entry) -> double {
+	auto gram_error = 0.0;
+	auto max_row_norm = 0.0;
+	for (std::size_t row = 0U; row < Dimension; ++row) {
+		auto row_squared = 0.0;
+		for (std::size_t column = 0U; column < Dimension; ++column) {
+			auto const value = entry(row, column);
+			row_squared = IndependentDirected::add_up(
+					row_squared, IndependentDirected::add_up(
+													 IndependentDirected::square_up(value.real()),
+													 IndependentDirected::square_up(value.imag())));
+		}
+		max_row_norm =
+				std::max(max_row_norm, IndependentDirected::sqrt_up(row_squared));
+		for (std::size_t column = 0U; column < Dimension; ++column) {
+			auto sum = IndependentComplexInterval{};
+			for (std::size_t inner = 0U; inner < Dimension; ++inner) {
+				sum = independent_add(
+						sum, independent_dot(entry(row, inner), entry(column, inner)));
+			}
+			auto const identity = row == column ? 1.0 : 0.0;
+			sum.real.lower = IndependentDirected::sub_down(sum.real.lower, identity);
+			sum.real.upper = IndependentDirected::sub_up(sum.real.upper, identity);
+			gram_error = std::max(gram_error, independent_magnitude(sum));
+		}
+	}
+	return independent_dense_required(Dimension, gram_error, max_row_norm);
+}
+
+[[nodiscard]] auto independent_axis_matrix(double angle,
+                                           std::array<double, 3> const& axis)
+		-> std::array<qcomp, 4> {
+	auto const norm =
+			std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+	auto const cosine = std::cos(angle / 2.0);
+	auto const sine = std::sin(angle / 2.0);
+	auto const x = axis[0] / norm;
+	auto const y = axis[1] / norm;
+	auto const z = axis[2] / norm;
+	return {
+			qcomp{cosine, -sine * z},
+			qcomp{-sine * y, -sine * x},
+			qcomp{sine * y, -sine * x},
+			qcomp{cosine, sine * z},
+	};
+}
+
+struct IndependentProjectorTerms final {
+	double diagonal_subtraction{};
+	double without_diagonal_subtraction{};
+	double required_epsilon{};
+};
+
+[[nodiscard]] auto independent_projector_terms(
+		std::size_t dimension,
+		double antihermitian,
+		double idempotence,
+		double max_entry,
+		double max_row_norm,
+		ProjectorCoefficients coefficients) -> IndependentProjectorTerms {
+	auto const absolute_a = independent_magnitude(coefficients.identity);
+	auto const absolute_b = independent_magnitude(coefficients.projector);
+	auto const a_norm_lower = IndependentDirected::add_down(
+			IndependentDirected::square_down(coefficients.identity.real()),
+			IndependentDirected::square_down(coefficients.identity.imag()));
+	auto const a_norm_upper = IndependentDirected::add_up(
+			IndependentDirected::square_up(coefficients.identity.real()),
+			IndependentDirected::square_up(coefficients.identity.imag()));
+	auto const b_norm_lower = IndependentDirected::add_down(
+			IndependentDirected::square_down(coefficients.projector.real()),
+			IndependentDirected::square_down(coefficients.projector.imag()));
+	auto const b_norm_upper = IndependentDirected::add_up(
+			IndependentDirected::square_up(coefficients.projector.real()),
+			IndependentDirected::square_up(coefficients.projector.imag()));
+	auto const a_unit_error =
+			std::max(std::abs(IndependentDirected::sub_down(a_norm_lower, 1.0)),
+	             std::abs(IndependentDirected::sub_up(a_norm_upper, 1.0)));
+	auto const cross_absolute =
+			IndependentDirected::mul_up(absolute_a, absolute_b);
+	auto const cross_real_lower = IndependentDirected::add_down(
+			IndependentDirected::mul_down(coefficients.projector.real(),
+	                                  coefficients.identity.real()),
+			IndependentDirected::mul_down(coefficients.projector.imag(),
+	                                  coefficients.identity.imag()));
+	auto const cross_real_upper = IndependentDirected::add_up(
+			IndependentDirected::mul_up(coefficients.projector.real(),
+	                                coefficients.identity.real()),
+			IndependentDirected::mul_up(coefficients.projector.imag(),
+	                                coefficients.identity.imag()));
+	auto const projector_factor_lower = IndependentDirected::add_down(
+			IndependentDirected::mul_down(2.0, cross_real_lower), b_norm_lower);
+	auto const projector_factor_upper = IndependentDirected::add_up(
+			IndependentDirected::mul_up(2.0, cross_real_upper), b_norm_upper);
+	auto const projector_factor = std::max(std::abs(projector_factor_lower),
+	                                       std::abs(projector_factor_upper));
+	auto base = a_unit_error;
+	base = IndependentDirected::add_up(
+			base, IndependentDirected::mul_up(cross_absolute, antihermitian));
+	base = IndependentDirected::add_up(
+			base, IndependentDirected::mul_up(projector_factor, max_entry));
+	base = IndependentDirected::add_up(
+			base, IndependentDirected::mul_up(b_norm_upper, idempotence));
+
+	auto const b_times_p = IndependentDirected::mul_up(absolute_b, max_entry);
+	auto const mu = IndependentDirected::add_up(
+			IndependentDirected::omega_up(6U, b_times_p),
+			IndependentDirected::omega_up(
+					2U, IndependentDirected::add_up(absolute_a, b_times_p)));
+	auto const row_u = IndependentDirected::add_up(
+			absolute_a, IndependentDirected::mul_up(absolute_b, max_row_norm));
+	auto const sqrt_dimension =
+			IndependentDirected::sqrt_up(IndependentDirected::size_up(dimension));
+	auto const row_hat = IndependentDirected::add_up(
+			row_u, IndependentDirected::mul_up(sqrt_dimension, mu));
+	auto const fill = IndependentDirected::add_up(
+			IndependentDirected::mul_up(
+					IndependentDirected::mul_up(IndependentDirected::mul_up(2.0, row_u),
+	                                    sqrt_dimension),
+					mu),
+			IndependentDirected::mul_up(IndependentDirected::size_up(dimension),
+	                                IndependentDirected::square_up(mu)));
+	auto const row_hat_squared = IndependentDirected::square_up(row_hat);
+	auto const dot =
+			IndependentDirected::omega_up(8U * dimension, row_hat_squared);
+	auto const subtraction = IndependentDirected::omega_up(
+			1U, IndependentDirected::add_up(
+							IndependentDirected::add_up(row_hat_squared, dot), 1.0));
+	auto const without_residual =
+			IndependentDirected::add_up(IndependentDirected::add_up(base, fill), dot);
+	auto const residual =
+			IndependentDirected::add_up(without_residual, subtraction);
+	return {
+			.diagonal_subtraction = subtraction,
+			.without_diagonal_subtraction =
+					independent_required_from_residual(without_residual),
+			.required_epsilon = independent_required_from_residual(residual),
+	};
+}
+
+[[nodiscard]] auto independent_isometry_projector_required(
+		circuit::IsometryNumerics evidence,
+		ProjectorCoefficients coefficients) -> double {
+	auto const row_squared =
+			IndependentDirected::square_up(evidence.max_row_norm_bound);
+	auto const tau =
+			IndependentDirected::omega_up(8U * evidence.columns, row_squared);
+	auto const antihermitian = IndependentDirected::mul_up(2.0, tau);
+	auto const rows = IndependentDirected::size_up(evidence.rows);
+	auto idempotence = IndependentDirected::mul_up(
+			row_squared, evidence.gram_operator_norm_bound);
+	idempotence = IndependentDirected::add_up(
+			idempotence, IndependentDirected::mul_up(
+											 IndependentDirected::mul_up(
+													 IndependentDirected::mul_up(2.0, rows), row_squared),
+											 tau));
+	idempotence = IndependentDirected::add_up(
+			idempotence,
+			IndependentDirected::mul_up(rows, IndependentDirected::square_up(tau)));
+	idempotence = IndependentDirected::add_up(idempotence, tau);
+	auto const max_entry = IndependentDirected::add_up(row_squared, tau);
+	auto const max_row = IndependentDirected::add_up(
+			IndependentDirected::mul_up(
+					evidence.max_row_norm_bound,
+					IndependentDirected::sqrt_up(IndependentDirected::add_up(
+							1.0, evidence.gram_operator_norm_bound))),
+			IndependentDirected::mul_up(IndependentDirected::sqrt_up(rows), tau));
+	return independent_projector_terms(evidence.rows, antihermitian, idempotence,
+	                                   max_entry, max_row, coefficients)
+	    .required_epsilon;
+}
+
+template <class Prover>
+void check_independent_boundary(
+		double expected,
+		Prover&& prover,
+		double observation_epsilon = std::numeric_limits<double>::max()) {
+	REQUIRE(expected > 0.0);
+	auto observed = prover(proof_context(observation_epsilon));
+	REQUIRE(observed);
+	REQUIRE(bits(observed->required_epsilon()) == bits(expected));
+	auto equal = prover(proof_context(expected));
+	REQUIRE(equal);
+	CHECK(bits(equal->required_epsilon()) == bits(expected));
+	auto below = prover(proof_context(std::nextafter(expected, 0.0)));
 	REQUIRE_FALSE(below);
 	CHECK(below.error().code == ProofIssueCode::tolerance_exceeded);
 }
@@ -316,9 +685,16 @@ TEST_CASE(
 		return prove_inline(diagonal, context);
 	});
 	auto const axis = std::array{2.0, -3.0, 5.0};
-	auto axis_value = prepare_axis_rotation(0.61, axis, Orientation::forward);
+	constexpr auto angle = 0.61;
+	auto axis_value = prepare_axis_rotation(angle, axis, Orientation::forward);
 	REQUIRE(axis_value);
-	check_equality_boundary(
+	auto const independent_axis = independent_axis_matrix(angle, axis);
+	auto const axis_reference = independent_inline_dense_required<2U>(
+			[&](std::size_t row, std::size_t column) {
+				return independent_axis[row * 2U + column];
+			});
+	check_independent_boundary(
+			axis_reference,
 			[&](ProofContext const& context) {
 				return prove_axis_rotation(*axis_value, axis, context);
 			},
@@ -382,9 +758,12 @@ TEST_CASE(
 			.gram_operator_norm_bound = 0x1p-35,
 			.max_row_norm_bound = 0.75,
 	};
-	check_equality_boundary([&](ProofContext const& context) {
-		return prove_isometry_projector(isometry, coefficients, context);
-	});
+	auto const isometry_reference =
+			independent_isometry_projector_required(isometry, coefficients);
+	check_independent_boundary(
+			isometry_reference, [&](ProofContext const& context) {
+				return prove_isometry_projector(isometry, coefficients, context);
+			});
 	auto zero_delta = isometry;
 	zero_delta.gram_operator_norm_bound = 0.0;
 	auto with_operator_bound = prove_isometry_projector(
@@ -407,10 +786,15 @@ TEST_CASE(
 			.max_row_norm_bound = 1.01,
 			.max_column_norm_bound = 1.2,
 	};
-	check_equality_boundary([&](ProofContext const& context) {
-		return prove_dense_projector(dense, ProjectorView::direct, coefficients,
-		                             context);
-	});
+	auto const dense_reference = independent_projector_terms(
+			dense.dimension, dense.antihermitian_error_bound,
+			dense.left_idempotence_error_bound, dense.max_entry_bound,
+			dense.max_row_norm_bound, coefficients);
+	check_independent_boundary(
+			dense_reference.required_epsilon, [&](ProofContext const& context) {
+				return prove_dense_projector(dense, ProjectorView::direct, coefficients,
+		                                 context);
+			});
 	auto direct =
 			prove_dense_projector(dense, ProjectorView::direct, coefficients,
 	                          proof_context(std::numeric_limits<double>::max()));
@@ -471,11 +855,10 @@ TEST_CASE("General projector proof includes the mandatory diagonal subtraction",
 			.identity = qcomp{0.93, 0.07},
 			.projector = qcomp{-1.81, 0.13},
 	};
-	auto terms = testing::projector_proof_terms(2U, 0x1p-40, 0x1p-38, 1.001, 1.01,
-	                                            coefficients);
-	REQUIRE(terms);
-	CHECK(terms->diagonal_subtraction > 0.0);
-	CHECK(terms->required_epsilon > terms->without_diagonal_subtraction);
+	auto const terms = independent_projector_terms(2U, 0x1p-40, 0x1p-38, 1.001,
+	                                               1.01, coefficients);
+	CHECK(terms.diagonal_subtraction > 0.0);
+	CHECK(terms.required_epsilon > terms.without_diagonal_subtraction);
 
 	auto const evidence = circuit::ProjectorNumerics{
 			.dimension = 2U,
@@ -488,9 +871,14 @@ TEST_CASE("General projector proof includes the mandatory diagonal subtraction",
 	};
 	auto omitted =
 			prove_dense_projector(evidence, ProjectorView::direct, coefficients,
-	                          proof_context(terms->without_diagonal_subtraction));
+	                          proof_context(terms.without_diagonal_subtraction));
 	REQUIRE_FALSE(omitted);
 	CHECK(omitted.error().code == ProofIssueCode::tolerance_exceeded);
+	check_independent_boundary(
+			terms.required_epsilon, [&](ProofContext const& context) {
+				return prove_dense_projector(evidence, ProjectorView::direct,
+		                                 coefficients, context);
+			});
 }
 
 TEST_CASE(
@@ -653,6 +1041,30 @@ TEST_CASE("Prepared native-call seam observes the exact selected objects",
 
 TEST_CASE("Certificate capability is scoped and rejects stale identities",
           "[quest_executor_numerical][certificate][identity]") {
+	struct TestingApply final {
+		auto operator()(CompMatr const&) -> std::expected<void, NativeError> {
+			return {};
+		}
+	};
+	using ProductionCertificateEntry =
+			auto (*)(CertifiedCompMatrRef, UnitaryProof, DenseApplication const&)
+					->std::expected<void, CertificateError>;
+	using ErasedCertificateEntry = auto (*)(CertifiedCompMatrRef, UnitaryProof,
+	                                        void*, testing::ErasedCertifiedApply)
+	                                   ->std::expected<void, CertificateError>;
+	using TestingCertificateEntry =
+			auto (*)(CertifiedCompMatrRef, UnitaryProof, TestingApply&&)
+					->std::expected<void, CertificateError>;
+	STATIC_REQUIRE(std::same_as<decltype(static_cast<ProductionCertificateEntry>(
+																	&with_unitary_certificate)),
+	                            ProductionCertificateEntry>);
+	STATIC_REQUIRE(std::same_as<decltype(static_cast<ErasedCertificateEntry>(
+																	&testing::with_unitary_certificate_erased)),
+	                            ErasedCertificateEntry>);
+	STATIC_REQUIRE(
+			std::same_as<decltype(static_cast<TestingCertificateEntry>(
+											 &testing::with_unitary_certificate<TestingApply>)),
+	                 TestingCertificateEntry>);
 	static_assert(!std::is_default_constructible_v<UnitaryCertificate>);
 	static_assert(!std::is_copy_constructible_v<UnitaryCertificate>);
 	static_assert(!std::is_move_constructible_v<UnitaryCertificate>);
@@ -683,6 +1095,7 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 		change_proof(*proof_value);
 		auto capability = testing::UnitaryCertificateProbe::bind(
 				fixture.matrix, std::addressof(fixture.matrix),
+				fixture.matrix.isApproxUnitary,
 				std::addressof(fixture.content_generation),
 				std::addressof(fixture.ready_generation), std::addressof(fixture.ready),
 				11U, binding_context);
@@ -715,7 +1128,8 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 			unchanged_proof, CertificateIssueCode::epsilon_mismatch);
 	run([](Fixture&, ProofContext& context) { ++context.instruction_index; },
 	    unchanged_proof, CertificateIssueCode::instruction_mismatch);
-	run([](Fixture&, ProofContext& context) { ++context.application.value; },
+	run([](Fixture&,
+	       ProofContext& context) { ++context.application.parameter_bits; },
 	    unchanged_proof, CertificateIssueCode::application_mismatch);
 	run(
 			unchanged_binding,
@@ -732,6 +1146,7 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 		REQUIRE(proof);
 		auto capability = testing::UnitaryCertificateProbe::bind(
 				fixture.matrix, std::addressof(other.matrix),
+				fixture.matrix.isApproxUnitary,
 				std::addressof(fixture.content_generation),
 				std::addressof(fixture.ready_generation), std::addressof(fixture.ready),
 				11U, context);
@@ -752,6 +1167,7 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 		REQUIRE(proof);
 		auto capability = testing::UnitaryCertificateProbe::bind(
 				fixture.matrix, std::addressof(fixture.matrix),
+				fixture.matrix.isApproxUnitary,
 				std::addressof(fixture.content_generation),
 				std::addressof(fixture.ready_generation), std::addressof(fixture.ready),
 				11U, context);
@@ -763,20 +1179,25 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 		expect_issue(result, CertificateIssueCode::flag_identity_mismatch);
 	}
 	SECTION("wrong flag state") {
-		Fixture fixture;
-		fixture.flag = 0;
-		auto context = proof_context(std::numeric_limits<double>::max());
-		auto proof = prove_inline(prepare_hadamard(), context);
-		REQUIRE(proof);
-		auto capability = testing::UnitaryCertificateProbe::bind(
-				fixture.matrix, std::addressof(fixture.matrix),
-				std::addressof(fixture.content_generation),
-				std::addressof(fixture.ready_generation), std::addressof(fixture.ready),
-				11U, context);
-		auto result = testing::with_unitary_certificate(
-				std::move(capability), std::move(*proof),
-				[](CompMatr const&) -> std::expected<void, NativeError> { return {}; });
-		expect_issue(result, CertificateIssueCode::flag_state_mismatch);
+		for (auto const invalid_state : std::array{0, 2, -2}) {
+			Fixture fixture;
+			fixture.flag = invalid_state;
+			auto context = proof_context(std::numeric_limits<double>::max());
+			auto proof = prove_inline(prepare_hadamard(), context);
+			REQUIRE(proof);
+			auto capability = testing::UnitaryCertificateProbe::bind(
+					fixture.matrix, std::addressof(fixture.matrix),
+					fixture.matrix.isApproxUnitary,
+					std::addressof(fixture.content_generation),
+					std::addressof(fixture.ready_generation),
+					std::addressof(fixture.ready), 11U, context);
+			auto result = testing::with_unitary_certificate(
+					std::move(capability), std::move(*proof),
+					[](CompMatr const&) -> std::expected<void, NativeError> {
+						return {};
+					});
+			expect_issue(result, CertificateIssueCode::flag_state_mismatch);
+		}
 	}
 }
 
@@ -796,8 +1217,9 @@ TEST_CASE("Certificate marks immediately before apply and preserves failures",
 	};
 	auto make_capability = [&] {
 		return testing::UnitaryCertificateProbe::bind(
-				matrix, std::addressof(matrix), std::addressof(content_generation),
-				std::addressof(ready_generation), std::addressof(ready), 3U, context);
+				matrix, std::addressof(matrix), matrix.isApproxUnitary,
+				std::addressof(content_generation), std::addressof(ready_generation),
+				std::addressof(ready), 3U, context);
 	};
 	auto calls = 0U;
 	auto success = testing::with_unitary_certificate(
@@ -809,6 +1231,16 @@ TEST_CASE("Certificate marks immediately before apply and preserves failures",
 			});
 	REQUIRE(success);
 	CHECK(calls == 1U);
+
+	auto consecutive = testing::with_unitary_certificate(
+			make_capability(), make_proof(),
+			[&](CompMatr const&) -> std::expected<void, NativeError> {
+				CHECK(flag == 1);
+				++calls;
+				return {};
+			});
+	REQUIRE(consecutive);
+	CHECK(calls == 2U);
 
 	flag = -1;
 	auto native_failure =
@@ -824,7 +1256,7 @@ TEST_CASE("Certificate marks immediately before apply and preserves failures",
 	REQUIRE_FALSE(failed);
 	REQUIRE(std::holds_alternative<NativeError>(failed.error()));
 	CHECK(std::get<NativeError>(failed.error()) == native_failure);
-	CHECK(calls == 2U);
+	CHECK(calls == 3U);
 
 	flag = -1;
 	auto stale = make_capability();
@@ -836,7 +1268,44 @@ TEST_CASE("Certificate marks immediately before apply and preserves failures",
 				return {};
 			});
 	REQUIRE_FALSE(stale_result);
-	CHECK(calls == 2U);
+	CHECK(calls == 3U);
+}
+
+TEST_CASE("Certificate capabilities are consumed exactly once",
+          "[quest_executor_numerical][certificate][single_use]") {
+	int flag = -1;
+	CompMatr matrix{};
+	matrix.isApproxUnitary = std::addressof(flag);
+	std::uint64_t content_generation = 3U;
+	std::uint64_t ready_generation = 3U;
+	bool ready = true;
+	auto const context = proof_context(std::numeric_limits<double>::max());
+	auto make_proof = [&] {
+		auto proof = prove_inline(prepare_hadamard(), context);
+		REQUIRE(proof);
+		return std::move(*proof);
+	};
+	auto capability = testing::UnitaryCertificateProbe::bind(
+			matrix, std::addressof(matrix), matrix.isApproxUnitary,
+			std::addressof(content_generation), std::addressof(ready_generation),
+			std::addressof(ready), 3U, context);
+	auto calls = 0U;
+	auto apply = [&](CompMatr const&) -> std::expected<void, NativeError> {
+		++calls;
+		return {};
+	};
+
+	REQUIRE(testing::with_unitary_certificate(std::move(capability), make_proof(),
+	                                          apply));
+	CHECK(calls == 1U);
+	flag = -1;
+	auto reused = testing::with_unitary_certificate(std::move(capability),
+	                                                make_proof(), apply);
+	REQUIRE_FALSE(reused);
+	REQUIRE(std::holds_alternative<CertificateIssue>(reused.error()));
+	CHECK(std::get<CertificateIssue>(reused.error()).code ==
+	      CertificateIssueCode::matrix_identity_mismatch);
+	CHECK(calls == 1U);
 }
 
 TEST_CASE("Cache certificate identity is derived independently from its key",
@@ -887,6 +1356,30 @@ TEST_CASE("Cache certificate identity is derived independently from its key",
 			});
 	REQUIRE(accepted);
 	CHECK(calls == 1U);
+
+	auto const& cached = testing::NativeCacheProbe::dense_matrix(*cache, *index);
+	auto* original_flag = cached.isApproxUnitary;
+	REQUIRE(original_flag != nullptr);
+	int replacement_flag = -1;
+	const_cast<CompMatr&>(cached).isApproxUnitary =
+			std::addressof(replacement_flag);
+	auto corrupted_proof =
+			prove_dense(circuit::PayloadNumericsAccess::numerics(**payload),
+	                Orientation::forward, context);
+	REQUIRE(corrupted_proof);
+	auto prebind_corruption = testing::with_unitary_certificate(
+			cache->bind_dense_certificate(*index, context),
+			std::move(*corrupted_proof),
+			[&](CompMatr const&) -> std::expected<void, NativeError> {
+				++calls;
+				return {};
+			});
+	const_cast<CompMatr&>(cached).isApproxUnitary = original_flag;
+	REQUIRE_FALSE(prebind_corruption);
+	REQUIRE(std::holds_alternative<CertificateIssue>(prebind_corruption.error()));
+	CHECK(std::get<CertificateIssue>(prebind_corruption.error()).code ==
+	      CertificateIssueCode::flag_identity_mismatch);
+	CHECK(calls == 1U);
 }
 
 TEST_CASE("Real QuEST sync and epsilon reset require certificate re-marking",
@@ -922,9 +1415,12 @@ TEST_CASE("Real QuEST sync and epsilon reset require certificate re-marking",
 	};
 	auto bind = [&] {
 		return testing::UnitaryCertificateProbe::bind(
-				matrix, std::addressof(matrix), std::addressof(content_generation),
-				std::addressof(ready_generation), std::addressof(ready), 1U, context);
+				matrix, std::addressof(matrix), matrix.isApproxUnitary,
+				std::addressof(content_generation), std::addressof(ready_generation),
+				std::addressof(ready), 1U, context);
 	};
+	REQUIRE(with_unitary_certificate(bind(), make_proof(), application));
+	REQUIRE(*matrix.isApproxUnitary == 1);
 	REQUIRE(with_unitary_certificate(bind(), make_proof(), application));
 	REQUIRE(*matrix.isApproxUnitary == 1);
 	setQuESTValidationEpsilon(context.epsilon);

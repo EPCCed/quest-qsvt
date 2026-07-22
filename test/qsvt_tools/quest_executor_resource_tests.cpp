@@ -46,6 +46,8 @@ struct NonConstEnvironmentApi final {
 	[[nodiscard]] auto write_comp(CompMatrix&, std::size_t, std::size_t, qcomp)
 			-> std::expected<void, NativeError>;
 	[[nodiscard]] auto sync_comp(CompMatrix&) -> std::expected<void, NativeError>;
+	[[nodiscard]] auto comp_unitary_flag_identity(
+			CompMatrix const&) const noexcept -> void const*;
 	void destroy_comp(CompMatrix&) noexcept;
 	[[nodiscard]] auto create_diag_matrix(std::uint32_t)
 			-> std::expected<DiagMatrix, NativeError>;

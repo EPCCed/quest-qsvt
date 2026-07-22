@@ -21,6 +21,8 @@ struct UnitaryCertificateProbe;
 template <class Api>
 	requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
 class NativeMatrixCache;
+template <class Matrix>
+class SynchronizedScratchRef;
 struct UnitaryCertificateAccess;
 
 enum class CertificateIssueCode : std::uint8_t {
@@ -62,6 +64,7 @@ class CertifiedCompMatrRef final {
  private:
 	CertifiedCompMatrRef(CompMatr const&,
 	                     CompMatr const*,
+	                     void const*,
 	                     std::uint64_t const*,
 	                     std::uint64_t const*,
 	                     bool const*,
@@ -91,7 +94,7 @@ class CertifiedCompMatrRef final {
 		SynchronizedScratchRef<CompMatr> const&,
 		ProofContext) noexcept -> CertifiedCompMatrRef;
 
-[[nodiscard]] auto with_unitary_certificate(CertifiedCompMatrRef&&,
+[[nodiscard]] auto with_unitary_certificate(CertifiedCompMatrRef,
                                             UnitaryProof,
                                             DenseApplication const&)
 		-> std::expected<void, CertificateError>;
@@ -144,7 +147,7 @@ namespace testing {
 using ErasedCertifiedApply = auto (*)(void*, CompMatr const&)
 		-> std::expected<void, NativeError>;
 
-[[nodiscard]] auto with_unitary_certificate_erased(CertifiedCompMatrRef&&,
+[[nodiscard]] auto with_unitary_certificate_erased(CertifiedCompMatrRef,
                                                    UnitaryProof,
                                                    void*,
                                                    ErasedCertifiedApply)
@@ -154,7 +157,7 @@ template <class Apply>
 	requires std::invocable<Apply&, CompMatr const&> &&
            std::same_as<std::invoke_result_t<Apply&, CompMatr const&>,
                         std::expected<void, NativeError>>
-[[nodiscard]] auto with_unitary_certificate(CertifiedCompMatrRef&& matrix,
+[[nodiscard]] auto with_unitary_certificate(CertifiedCompMatrRef matrix,
                                             UnitaryProof proof,
                                             Apply&& apply)
 		-> std::expected<void, CertificateError> {
@@ -172,6 +175,7 @@ struct UnitaryCertificateProbe final {
 	[[nodiscard]] static auto bind(
 			CompMatr const& matrix,
 			CompMatr const* expected_matrix_identity,
+			void const* expected_flag_identity,
 			std::uint64_t const* content_generation_identity,
 			std::uint64_t const* ready_generation_identity,
 			bool const* ready_identity,

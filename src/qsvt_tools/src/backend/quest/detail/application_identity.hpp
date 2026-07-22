@@ -5,9 +5,9 @@
 namespace qsvt_tools::backend::quest::detail {
 
 struct ApplicationIdentity final {
-	std::uint64_t owner{};
-	std::uint64_t value{};
-	std::uint64_t orientation{};
+	std::uint64_t source_identity{};
+	std::uint64_t parameter_bits{};
+	std::uint64_t mode_bits{};
 	auto operator==(ApplicationIdentity const&) const -> bool = default;
 };
 

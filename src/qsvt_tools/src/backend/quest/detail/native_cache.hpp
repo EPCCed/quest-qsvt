@@ -339,6 +339,7 @@ class NativeMatrixCache final {
 		context.application = dense_application_identity(index);
 		return CertifiedCompMatrRef{entry.owner.get(),
 		                            std::addressof(entry.owner.get()),
+		                            entry.owner.unitary_flag_identity(),
 		                            std::addressof(entry.content_generation),
 		                            std::addressof(entry.ready_generation),
 		                            std::addressof(entry.ready),
@@ -351,10 +352,11 @@ class NativeMatrixCache final {
 		assert(index.value() < dense_.size());
 		auto const& entry = dense_[index.value()];
 		return ApplicationIdentity{
-				.owner = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(
-						std::addressof(entry.owner.get()))),
-				.value = static_cast<std::uint64_t>(entry.payload.value),
-				.orientation = static_cast<std::uint64_t>(entry.orientation),
+				.source_identity =
+						static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(
+								std::addressof(entry.owner.get()))),
+				.parameter_bits = static_cast<std::uint64_t>(entry.payload.value),
+				.mode_bits = static_cast<std::uint64_t>(entry.orientation),
 		};
 	}
 

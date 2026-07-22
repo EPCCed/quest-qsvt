@@ -1,7 +1,7 @@
 #pragma once
 
 #include "application_identity.hpp"
-#include "structured_scratch.hpp"
+#include "projector_values.hpp"
 
 #include <circuit/numeric_environment.hpp>
 #include <gates/traits.hpp>

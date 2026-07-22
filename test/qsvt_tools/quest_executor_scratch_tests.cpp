@@ -1441,9 +1441,11 @@ TEST_CASE(
 	CHECK(*recovered->ready_identity);
 	CHECK(*recovered->content_generation_identity == recovered->generation);
 	CHECK(*recovered->ready_generation_identity == recovered->generation);
-	CHECK(recovered->application.owner == first_application.owner);
-	CHECK(recovered->application.orientation == first_application.orientation);
-	CHECK(recovered->application.value != first_application.value);
+	CHECK(recovered->application.source_identity ==
+	      first_application.source_identity);
+	CHECK(recovered->application.mode_bits == first_application.mode_bits);
+	CHECK(recovered->application.parameter_bits !=
+	      first_application.parameter_bits);
 	CHECK(stats == ScratchUseStats{2U, 2U});
 }
 
@@ -1775,6 +1777,30 @@ TEST_CASE("Quest scratch refill and coordinate steps use live native resources",
 					++calls;
 					return {};
 				}));
+		CHECK(calls == 1U);
+		auto const& certified_matrix = testing::ScratchPoolProbe::matrix(*matrix);
+		auto* original_flag = certified_matrix.isApproxUnitary;
+		REQUIRE(original_flag != nullptr);
+		int replacement_flag = -1;
+		const_cast<CompMatr&>(certified_matrix).isApproxUnitary =
+				std::addressof(replacement_flag);
+		auto corruption_proof = prove_isometry_projector(
+				circuit::PayloadNumericsAccess::numerics(payload), decoded.coefficients,
+				context);
+		REQUIRE(corruption_proof);
+		auto prebind_corruption = testing::with_unitary_certificate(
+				bind_scratch_certificate(*matrix, context),
+				std::move(*corruption_proof),
+				[&](CompMatr const&) -> std::expected<void, NativeError> {
+					++calls;
+					return {};
+				});
+		const_cast<CompMatr&>(certified_matrix).isApproxUnitary = original_flag;
+		REQUIRE_FALSE(prebind_corruption);
+		REQUIRE(
+				std::holds_alternative<CertificateIssue>(prebind_corruption.error()));
+		CHECK(std::get<CertificateIssue>(prebind_corruption.error()).code ==
+		      CertificateIssueCode::flag_identity_mismatch);
 		CHECK(calls == 1U);
 		auto refilled = pool->refill_and_sync(program, 0U, stats);
 		REQUIRE(refilled);

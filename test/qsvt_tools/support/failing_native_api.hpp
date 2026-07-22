@@ -111,6 +111,11 @@ class FailingNativeApi final {
 		return {};
 	}
 
+	[[nodiscard]] auto comp_unitary_flag_identity(
+			CompMatrix const&) const noexcept -> void const* {
+		return nullptr;
+	}
+
 	void invalidate_comp_unitary(CompMatrix& matrix) noexcept {
 		if (matrix.id == 0U || matrix.id > comp_invalidations_.size()) {
 			std::terminate();

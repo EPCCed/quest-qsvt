@@ -34,14 +34,16 @@ class UniqueNativeCompMatr final {
 		if (!matrix) {
 			return std::unexpected(matrix.error());
 		}
-		return UniqueNativeCompMatr{api, std::move(*matrix)};
+		auto const* flag_identity = api.comp_unitary_flag_identity(*matrix);
+		return UniqueNativeCompMatr{api, std::move(*matrix), flag_identity};
 	}
 
 	~UniqueNativeCompMatr() noexcept { reset(); }
 
 	UniqueNativeCompMatr(UniqueNativeCompMatr&& other) noexcept
 			: api_{std::exchange(other.api_, nullptr)},
-				matrix_{std::move(other.matrix_)} {
+				matrix_{std::move(other.matrix_)},
+				flag_identity_{std::exchange(other.flag_identity_, nullptr)} {
 		other.matrix_.reset();
 	}
 
@@ -53,6 +55,7 @@ class UniqueNativeCompMatr final {
 		reset();
 		api_ = std::exchange(other.api_, nullptr);
 		matrix_ = std::move(other.matrix_);
+		flag_identity_ = std::exchange(other.flag_identity_, nullptr);
 		other.matrix_.reset();
 		return *this;
 	}
@@ -68,11 +71,17 @@ class UniqueNativeCompMatr final {
 		assert(matrix_.has_value());
 		return *matrix_;
 	}
+	[[nodiscard]] auto unitary_flag_identity() const noexcept -> void const* {
+		return flag_identity_;
+	}
 
  private:
 	explicit UniqueNativeCompMatr(Api& api,
-	                              typename Api::CompMatrix&& matrix) noexcept
-			: api_{std::addressof(api)}, matrix_{std::in_place, std::move(matrix)} {}
+	                              typename Api::CompMatrix&& matrix,
+	                              void const* flag_identity) noexcept
+			: api_{std::addressof(api)},
+				matrix_{std::in_place, std::move(matrix)},
+				flag_identity_{flag_identity} {}
 
 	void reset() noexcept {
 		if (matrix_) {
@@ -81,10 +90,12 @@ class UniqueNativeCompMatr final {
 			matrix_.reset();
 		}
 		api_ = nullptr;
+		flag_identity_ = nullptr;
 	}
 
 	Api* api_{};
 	std::optional<typename Api::CompMatrix> matrix_{};
+	void const* flag_identity_{};
 };
 
 template <NativeDiagMatrApi Api>

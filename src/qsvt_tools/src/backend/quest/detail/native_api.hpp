@@ -59,6 +59,9 @@ concept NativeCompMatrApi =
 			{
 				api.sync_comp(matrix)
 			} -> std::same_as<std::expected<void, NativeError>>;
+			{
+				const_api.comp_unitary_flag_identity(matrix)
+			} noexcept -> std::same_as<void const*>;
 			{ api.invalidate_comp_unitary(matrix) } noexcept -> std::same_as<void>;
 			{ api.destroy_comp(matrix) } noexcept -> std::same_as<void>;
 		};
@@ -110,6 +113,8 @@ class QuestNativeApi final {
 			-> std::expected<void, NativeError>;
 	[[nodiscard]] auto sync_comp(CompMatrix& matrix)
 			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto comp_unitary_flag_identity(
+			CompMatrix const& matrix) const noexcept -> void const*;
 	void invalidate_comp_unitary(CompMatrix& matrix) noexcept;
 	void destroy_comp(CompMatrix& matrix) noexcept;
 

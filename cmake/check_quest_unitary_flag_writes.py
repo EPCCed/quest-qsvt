@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Token-aware allowlist for every QuEST isApproxUnitary access.
+
+The scanner ignores comments and all ordinary/raw string and character
+literals. Every real identifier token must then occur in one exact audited
+expression. This prevents a write from being hidden behind a reference,
+pointer, helper, macro, mutation call, index, or compound assignment while
+remaining independent of compiler-specific AST tooling.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+import sys
+
+
+FLAG = "isApproxUnitary"
+
+
+@dataclass(frozen=True)
+class Token:
+    value: str
+    line: int
+
+
+def _raw_literal_end(source: str, start: int) -> int | None:
+    for prefix in ("u8R\"", "uR\"", "UR\"", "LR\"", "R\""):
+        if not source.startswith(prefix, start):
+            continue
+        delimiter_start = start + len(prefix)
+        opening = source.find("(", delimiter_start, delimiter_start + 17)
+        if opening < 0:
+            return None
+        delimiter = source[delimiter_start:opening]
+        closing = source.find(")" + delimiter + '"', opening + 1)
+        return len(source) if closing < 0 else closing + len(delimiter) + 2
+    return None
+
+
+def _quoted_literal_end(source: str, start: int) -> int | None:
+    prefixes = (
+        "u8\"", "u\"", "U\"", "L\"", "\"",
+        "u8'", "u'", "U'", "L'", "'",
+    )
+    for prefix in prefixes:
+        if not source.startswith(prefix, start):
+            continue
+        quote = prefix[-1]
+        index = start + len(prefix)
+        while index < len(source):
+            if source[index] == "\\":
+                index += 2
+                continue
+            if source[index] == quote:
+                return index + 1
+            index += 1
+        return len(source)
+    return None
+
+
+def cpp_tokens(source: str) -> list[Token]:
+    tokens: list[Token] = []
+    index = 0
+    line = 1
+    multi = ("->*", "<<=", ">>=", "<=>", "::", "->", "==", "!=",
+             "<=", ">=", "++", "--", "+=", "-=", "*=", "/=", "%=",
+             "&=", "|=", "^=", "&&", "||", "<<", ">>", "##", ".*")
+    while index < len(source):
+        char = source[index]
+        if char.isspace():
+            if char == "\n":
+                line += 1
+            index += 1
+            continue
+        if source.startswith("//", index):
+            end = source.find("\n", index + 2)
+            if end < 0:
+                break
+            index = end
+            continue
+        if source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            end = len(source) if end < 0 else end + 2
+            line += source.count("\n", index, end)
+            index = end
+            continue
+        literal_end = _raw_literal_end(source, index)
+        if literal_end is None:
+            literal_end = _quoted_literal_end(source, index)
+        if literal_end is not None:
+            line += source.count("\n", index, literal_end)
+            index = literal_end
+            continue
+        if char.isalpha() or char == "_":
+            end = index + 1
+            while end < len(source) and (source[end].isalnum() or
+                                         source[end] == "_"):
+                end += 1
+            tokens.append(Token(source[index:end], line))
+            index = end
+            continue
+        if char.isdigit():
+            end = index + 1
+            while end < len(source) and (source[end].isalnum() or
+                                         source[end] in "._'"):
+                end += 1
+            tokens.append(Token(source[index:end], line))
+            index = end
+            continue
+        operator = next((value for value in multi
+                         if source.startswith(value, index)), None)
+        if operator is not None:
+            tokens.append(Token(operator, line))
+            index += len(operator)
+            continue
+        tokens.append(Token(char, line))
+        index += 1
+    return tokens
+
+
+@dataclass(frozen=True)
+class AllowedPattern:
+    name: str
+    values: tuple[str, ...]
+
+
+ALLOWLIST: dict[str, tuple[AllowedPattern, ...]] = {
+    "src/backend/quest/native_api.cpp": (
+        AllowedPattern("capture", ("return", "matrix", ".", FLAG, ";")),
+        AllowedPattern("invalidate-null-assert", ("assert", "(", "matrix", ".",
+                                                  FLAG, "!=", "nullptr", ")", ";")),
+        AllowedPattern("invalidate", ("*", "matrix", ".", FLAG,
+                                      "=", "-", "1", ";")),
+    ),
+    "src/backend/quest/unitary_certificate.cpp": (
+        AllowedPattern("mark-null-assert", ("assert", "(", "matrix", ".",
+                                            FLAG, "!=", "nullptr", ")", ";")),
+        AllowedPattern("certify", ("*", "matrix", ".", FLAG,
+                                   "=", "1", ";")),
+        AllowedPattern("validate-null", ("matrix", ".", "matrix_", "->",
+                                         FLAG, "==", "nullptr")),
+        AllowedPattern("validate-identity", ("matrix", ".", "matrix_", "->",
+                                             FLAG, "!=", "matrix", ".",
+                                             "flag_identity_")),
+        AllowedPattern("read-state", ("*", "matrix", ".", "matrix_", "->",
+                                       FLAG)),
+    ),
+}
+
+
+def _matches(tokens: list[Token], flag_index: int,
+             values: tuple[str, ...]) -> bool:
+    flag_offset = values.index(FLAG)
+    start = flag_index - flag_offset
+    if start < 0 or start + len(values) > len(tokens):
+        return False
+    return tuple(token.value for token in tokens[start:start + len(values)]) == values
+
+
+def audit_file(source_root: Path, path: Path) -> list[str]:
+    relative = path.relative_to(source_root).as_posix()
+    tokens = cpp_tokens(path.read_text(encoding="utf-8"))
+    errors: list[str] = []
+    if any(token.value == "##" for token in tokens):
+        errors.append(f"{relative}: token-pasting macros are forbidden in the "
+                      "unitary-flag audited source tree")
+    patterns = ALLOWLIST.get(relative, ())
+    counts = {pattern.name: 0 for pattern in patterns}
+    for index, token in enumerate(tokens):
+        if token.value != FLAG:
+            continue
+        matches = [pattern for pattern in patterns
+                   if _matches(tokens, index, pattern.values)]
+        if len(matches) != 1:
+            errors.append(f"{relative}:{token.line}: non-allowlisted {FLAG} access")
+            continue
+        counts[matches[0].name] += 1
+    for pattern in patterns:
+        if counts[pattern.name] != 1:
+            errors.append(f"{relative}: expected exactly one {pattern.name} "
+                          f"access, found {counts[pattern.name]}")
+    return errors
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source-root", required=True, type=Path)
+    arguments = parser.parse_args()
+    source_root = arguments.source_root.resolve()
+    files = sorted((*source_root.rglob("*.cpp"), *source_root.rglob("*.hpp")))
+    errors: list[str] = []
+    for path in files:
+        errors.extend(audit_file(source_root, path))
+    for relative in ALLOWLIST:
+        if not (source_root / relative).is_file():
+            errors.append(f"missing audited source: {relative}")
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    print("Verified token-aware QuEST unitary-flag access: "
+          "invalidate=-1, certify=1")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

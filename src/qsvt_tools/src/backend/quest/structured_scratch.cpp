@@ -41,12 +41,12 @@ template <class Payload>
 		ProjectorView view,
 		ProjectorTransform transform) noexcept -> ApplicationIdentity {
 	return ApplicationIdentity{
-			.owner = static_cast<std::uint64_t>(
+			.source_identity = static_cast<std::uint64_t>(
 					reinterpret_cast<std::uintptr_t>(std::addressof(payload))),
-			.value = std::bit_cast<std::uint64_t>(phase),
-			.orientation = static_cast<std::uint64_t>(orientation) |
-	                   (static_cast<std::uint64_t>(view) << 8U) |
-	                   (static_cast<std::uint64_t>(transform) << 16U),
+			.parameter_bits = std::bit_cast<std::uint64_t>(phase),
+			.mode_bits = static_cast<std::uint64_t>(orientation) |
+	                 (static_cast<std::uint64_t>(view) << 8U) |
+	                 (static_cast<std::uint64_t>(transform) << 16U),
 	};
 }
 

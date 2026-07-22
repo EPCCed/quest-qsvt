@@ -415,6 +415,22 @@ catch_discover_tests(
 	.xml
 )
 
+add_test(
+	NAME cmake.quest_unitary_flag_audit
+	COMMAND "${CMAKE_COMMAND}"
+		-D "PROJECT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+		-D "Python3_EXECUTABLE=${Python3_EXECUTABLE}"
+		-P "${CMAKE_SOURCE_DIR}/cmake/CheckQuESTUnitaryFlagWrites.cmake"
+)
+add_test(
+	NAME cmake.quest_unitary_flag_audit_fixtures
+	COMMAND "${CMAKE_COMMAND}"
+		-D "PROJECT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+		-D "BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/unitary-flag-audit-fixtures"
+		-D "Python3_EXECUTABLE=${Python3_EXECUTABLE}"
+		-P "${CMAKE_SOURCE_DIR}/cmake/TestQuESTUnitaryFlagWriteAudit.cmake"
+)
+
 # ######################################################################################################################
 
 add_executable(unit_tests_matrix_sqrt)
