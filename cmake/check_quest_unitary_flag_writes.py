@@ -20,6 +20,25 @@ import sys
 
 FLAG = "isApproxUnitary"
 
+CPP23_KEYWORDS = frozenset({
+    "alignas", "alignof", "and", "and_eq", "asm", "atomic_cancel",
+    "atomic_commit", "atomic_noexcept", "auto", "bitand", "bitor", "bool",
+    "break", "case", "catch", "char", "char8_t", "char16_t", "char32_t",
+    "class", "co_await", "co_return", "co_yield", "compl", "concept", "const",
+    "consteval", "constexpr", "constinit", "const_cast", "continue", "decltype",
+    "default", "delete", "do", "double", "dynamic_cast", "else", "enum",
+    "explicit", "export", "extern", "false", "final", "float", "for", "friend",
+    "goto", "if", "import", "inline", "int", "long", "module", "mutable",
+    "namespace", "new", "noexcept", "not", "not_eq", "nullptr", "operator",
+    "or", "or_eq", "override", "private", "protected", "public", "register",
+    "reinterpret_cast", "requires", "return", "short", "signed", "sizeof",
+    "static", "static_assert", "static_cast", "struct", "switch", "synchronized",
+    "template", "this", "thread_local", "throw", "transaction_safe",
+    "transaction_safe_dynamic", "true", "try", "typedef", "typeid", "typename",
+    "union", "unsigned", "using", "virtual", "void", "volatile", "wchar_t",
+    "while", "xor", "xor_eq",
+})
+
 
 @dataclass(frozen=True)
 class Token:
@@ -74,7 +93,7 @@ def cpp_tokens(source: str) -> list[Token]:
     tokens: list[Token] = []
     index = 0
     line = 1
-    multi = ("%:%:", "->*", "<<=", ">>=", "<=>", "::", "->", "==", "!=",
+    multi = ("%:%:", "%:", "->*", "<<=", ">>=", "<=>", "::", "->", "==", "!=",
              "<=", ">=", "++", "--", "+=", "-=", "*=", "/=", "%=",
              "&=", "|=", "^=", "&&", "||", "<<", ">>", "##", ".*")
     while index < len(source):
@@ -157,6 +176,15 @@ ALLOWLIST: dict[str, tuple[AllowedPattern, ...]] = {
     ),
 }
 
+ALLOWLIST_IDENTIFIERS = frozenset(
+    value
+    for patterns in ALLOWLIST.values()
+    for pattern in patterns
+    for value in pattern.values
+    if value.isidentifier()
+)
+PROTECTED_MACRO_NAMES = CPP23_KEYWORDS | ALLOWLIST_IDENTIFIERS
+
 
 def _matches(tokens: list[Token], flag_index: int,
              values: tuple[str, ...]) -> bool:
@@ -167,6 +195,28 @@ def _matches(tokens: list[Token], flag_index: int,
     return tuple(token.value for token in tokens[start:start + len(values)]) == values
 
 
+def _protected_macro_errors(relative: str, tokens: list[Token]) -> list[str]:
+    errors: list[str] = []
+    for index, marker in enumerate(tokens):
+        if marker.value not in {"#", "%:"}:
+            continue
+        if index > 0 and tokens[index - 1].line == marker.line:
+            continue
+        if index + 2 >= len(tokens):
+            continue
+        directive, name = tokens[index + 1:index + 3]
+        if directive.line != marker.line or name.line != marker.line:
+            continue
+        if directive.value not in {"define", "undef"}:
+            continue
+        if name.value in PROTECTED_MACRO_NAMES:
+            errors.append(
+                f"{relative}:{marker.line}: #{directive.value} of protected "
+                f"identifier {name.value} is forbidden"
+            )
+    return errors
+
+
 def audit_file(source_root: Path, path: Path) -> list[str]:
     relative = path.relative_to(source_root).as_posix()
     try:
@@ -175,6 +225,7 @@ def audit_file(source_root: Path, path: Path) -> list[str]:
         return [f"{relative}: audited source is not UTF-8: {error}"]
     tokens = cpp_tokens(source)
     errors: list[str] = []
+    errors.extend(_protected_macro_errors(relative, tokens))
     if any(token.value in {"##", "%:%:"} for token in tokens):
         errors.append(f"{relative}: token-pasting macros are forbidden in the "
                       "unitary-flag audited source tree")
@@ -201,10 +252,7 @@ def main() -> int:
     parser.add_argument("--source-root", required=True, type=Path)
     arguments = parser.parse_args()
     source_root = arguments.source_root.resolve()
-    files = sorted(path for path in source_root.rglob("*")
-                   if path.is_file()
-                   and path.name != "CMakeLists.txt"
-                   and path.suffix != ".cmake")
+    files = sorted(path for path in source_root.rglob("*") if path.is_file())
     errors: list[str] = []
     for path in files:
         errors.extend(audit_file(source_root, path))

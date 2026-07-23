@@ -50,7 +50,10 @@ function(write_attack_source root attack)
 endfunction()
 
 function(write_fixture_source root fixture)
-	if(fixture STREQUAL "alias_replacement")
+	if(fixture STREQUAL "alias_replacement" OR
+			fixture STREQUAL "keyword_macro" OR
+			fixture STREQUAL "keyword_macro_digraph" OR
+			fixture STREQUAL "protected_identifier_macro")
 		file(READ "${fixture_dir}/${fixture}.cpp" flag_read)
 		write_attack_source("${root}" "" "${flag_read}")
 	else()
@@ -60,6 +63,10 @@ function(write_fixture_source root fixture)
 	if(fixture STREQUAL "included_fragment")
 		file(COPY_FILE "${fixture_dir}/evil.inc"
 			"${root}/src/qsvt_tools/src/backend/quest/evil.inc")
+	endif()
+	if(fixture STREQUAL "included_cmake")
+		file(COPY_FILE "${fixture_dir}/evil.cmake"
+			"${root}/src/qsvt_tools/src/backend/quest/evil.cmake")
 	endif()
 endfunction()
 
@@ -76,7 +83,11 @@ foreach(fixture
 		line_spliced
 		alias_replacement
 		included_fragment
-		digraph)
+		digraph
+		included_cmake
+		keyword_macro
+		keyword_macro_digraph
+		protected_identifier_macro)
 	set(root "${work_root}/${fixture}")
 	file(REMOVE_RECURSE "${root}")
 	write_fixture_source("${root}" "${fixture}")
