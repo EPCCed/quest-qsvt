@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <span>
@@ -109,6 +110,7 @@ struct ScratchLimits final {
 [[nodiscard]] auto production_scratch_limits() noexcept -> ScratchLimits;
 
 struct ScratchPoolProbe;
+struct StructuredStorageProbe;
 
 }  // namespace testing
 
@@ -171,6 +173,27 @@ struct ScratchUseStats final {
 	auto operator==(ScratchUseStats const&) const -> bool = default;
 };
 
+struct ScratchEntryStorageSnapshot final {
+	void const* data_identity{};
+	std::size_t size{};
+	std::size_t capacity{};
+	std::size_t element_bytes{};
+	auto operator==(ScratchEntryStorageSnapshot const&) const -> bool = default;
+};
+
+struct ScratchFactoryObserverRef final {
+	void* context{};
+	void (*entries_finalized)(void*,
+	                          ScratchEntryStorageSnapshot const&) noexcept{};
+
+	void finalize_entries(
+			ScratchEntryStorageSnapshot const& snapshot) const noexcept {
+		if (entries_finalized != nullptr) {
+			entries_finalized(context, snapshot);
+		}
+	}
+};
+
 template <class Matrix>
 class SynchronizedScratchRef final {
  public:
@@ -201,6 +224,7 @@ class SynchronizedScratchRef final {
 	template <NativeCompMatrApi Api>
 	friend class StructuredScratchPool;
 	friend struct testing::ScratchPoolProbe;
+	friend struct testing::StructuredStorageProbe;
 	friend auto bind_scratch_certificate(SynchronizedScratchRef<CompMatr> const&,
 	                                     ProofContext) noexcept
 			-> CertifiedCompMatrRef;
@@ -222,13 +246,19 @@ template <NativeCompMatrApi Api>
 template <NativeCompMatrApi Api>
 class StructuredScratchPool final {
  public:
-	[[nodiscard]] static auto prepare(Api& api, ScratchPlan const& plan)
+	[[nodiscard]] static auto prepare(Api& api,
+	                                  ScratchPlan const& plan,
+	                                  ScratchFactoryObserverRef observer = {})
 			-> std::expected<StructuredScratchPool, ScratchError>;
 	[[nodiscard]] auto refill_and_sync(LoweredProgram const& program,
 	                                   std::size_t instruction,
 	                                   ScratchUseStats& stats)
 			-> std::expected<SynchronizedScratchRef<typename Api::CompMatrix>,
-	                     ScratchError>;
+		                     ScratchError>;
+	[[nodiscard]] auto refill_and_sync(DecodedStructuredProjector const&,
+	                                   ScratchUseStats&)
+			-> std::expected<SynchronizedScratchRef<typename Api::CompMatrix>,
+		                     ScratchError>;
 	[[nodiscard]] auto stats() const noexcept -> StructuredScratchStats {
 		return stats_;
 	}
@@ -248,7 +278,7 @@ class StructuredScratchPool final {
  private:
 	struct ScratchEntry final {
 		std::uint32_t arity{};
-		UniqueNativeCompMatr<Api> matrix;
+		std::optional<UniqueNativeCompMatr<Api>> matrix;
 		std::uint64_t content_generation{};
 		std::uint64_t ready_generation{};
 		bool ready{};
@@ -263,7 +293,8 @@ class StructuredScratchPool final {
 
 	[[nodiscard]] static auto prepare_with_limits(Api&,
 	                                              ScratchPlan const&,
-	                                              testing::ScratchLimits const&)
+	                                              testing::ScratchLimits const&,
+	                                              ScratchFactoryObserverRef = {})
 			-> std::expected<StructuredScratchPool, ScratchError>;
 
 	void clear() noexcept {
@@ -283,6 +314,7 @@ class StructuredScratchPool final {
 	                                          testing::ScratchLimits const&)
 			-> std::expected<StructuredScratchPool<OtherApi>, ScratchError>;
 	friend struct testing::ScratchPoolProbe;
+	friend struct testing::StructuredStorageProbe;
 };
 
 struct CoordinateWorkspaceStats final {
@@ -360,11 +392,69 @@ class CoordinateWorkspace final {
 			ScratchPlan const&,
 			testing::ScratchLimits const&)
 			-> std::expected<CoordinateWorkspace, ScratchIssue>;
+	friend struct testing::StructuredStorageProbe;
 	template <CoordinateSink Sink>
 	friend auto emit_coordinate(DecodedCoordinateProjector const&,
 	                            CoordinateWorkspace&,
 	                            Sink&&) -> std::expected<void, ScratchError>;
 };
+
+namespace testing {
+
+struct StructuredVectorStorageSnapshot final {
+	void const* data_identity{};
+	std::size_t size{};
+	std::size_t capacity{};
+	std::size_t element_bytes{};
+	auto operator==(StructuredVectorStorageSnapshot const&) const
+			-> bool = default;
+};
+
+struct CoordinateStorageSnapshot final {
+	StructuredVectorStorageSnapshot controls{};
+	StructuredVectorStorageSnapshot states{};
+	auto operator==(CoordinateStorageSnapshot const&) const -> bool = default;
+};
+
+struct ScratchStorageSnapshot final {
+	StructuredVectorStorageSnapshot entries{};
+	auto operator==(ScratchStorageSnapshot const&) const -> bool = default;
+};
+
+struct StructuredStorageProbe final {
+	[[nodiscard]] static auto snapshot(
+			CoordinateWorkspace const& workspace) noexcept
+			-> CoordinateStorageSnapshot {
+		return {
+				.controls =
+						{workspace.controls_.data(), workspace.controls_.size(),
+						 workspace.controls_.capacity(), sizeof(int)},
+				.states =
+						{workspace.states_.data(), workspace.states_.size(),
+						 workspace.states_.capacity(), sizeof(int)},
+		};
+	}
+
+	template <NativeCompMatrApi Api>
+	[[nodiscard]] static auto snapshot(
+			StructuredScratchPool<Api> const& pool) noexcept
+			-> ScratchStorageSnapshot {
+		using Entry = typename StructuredScratchPool<Api>::ScratchEntry;
+		return {.entries = {pool.entries_.data(), pool.entries_.size(),
+		                    pool.entries_.capacity(), sizeof(Entry)}};
+	}
+
+	template <NativeCompMatrApi Api>
+	[[nodiscard]] static auto pristine(
+			StructuredScratchPool<Api> const& pool) noexcept -> bool {
+		return std::ranges::all_of(pool.entries_, [](auto const& entry) {
+			return entry.content_generation == 0U &&
+			       entry.ready_generation == 0U && !entry.ready;
+		});
+	}
+};
+
+}  // namespace testing
 
 namespace scratch_detail {
 
@@ -402,16 +492,20 @@ namespace scratch_detail {
 }  // namespace scratch_detail
 
 template <NativeCompMatrApi Api>
-auto StructuredScratchPool<Api>::prepare(Api& api, ScratchPlan const& plan)
+auto StructuredScratchPool<Api>::prepare(Api& api,
+                                         ScratchPlan const& plan,
+	                                     ScratchFactoryObserverRef observer)
 		-> std::expected<StructuredScratchPool, ScratchError> {
-	return prepare_with_limits(api, plan, testing::production_scratch_limits());
+	return prepare_with_limits(api, plan, testing::production_scratch_limits(),
+	                           observer);
 }
 
 template <NativeCompMatrApi Api>
 auto StructuredScratchPool<Api>::prepare_with_limits(
 		Api& api,
 		ScratchPlan const& plan,
-		testing::ScratchLimits const& limits)
+		testing::ScratchLimits const& limits,
+		ScratchFactoryObserverRef observer)
 		-> std::expected<StructuredScratchPool, ScratchError> {
 	auto entries = std::vector<ScratchEntry>{};
 	auto active_limits = limits;
@@ -436,7 +530,24 @@ auto StructuredScratchPool<Api>::prepare_with_limits(
 			.allocations = plan.arities.size(),
 			.entry_capacity_bytes = *entry_capacity_bytes,
 	};
-	for (auto const arity : plan.arities) {
+	std::ranges::transform(plan.arities, std::back_inserter(entries),
+	                       [](std::uint32_t arity) {
+		                       return ScratchEntry{
+				                       .arity = arity,
+				                       .matrix = std::nullopt,
+				                       .content_generation = 0U,
+				                       .ready_generation = 0U,
+				                       .ready = false,
+		                       };
+	                       });
+	observer.finalize_entries(ScratchEntryStorageSnapshot{
+			.data_identity = entries.data(),
+			.size = entries.size(),
+			.capacity = entries.capacity(),
+			.element_bytes = sizeof(ScratchEntry),
+	});
+	for (auto& entry : entries) {
+		auto const arity = entry.arity;
 		auto const exponent = static_cast<std::size_t>(arity) * 2U;
 		auto const matrix_bytes = scratch_detail::checked_bytes(
 				std::size_t{1} << exponent, sizeof(qcomp),
@@ -458,10 +569,7 @@ auto StructuredScratchPool<Api>::prepare_with_limits(
 			return std::unexpected(
 					ScratchError{std::in_place_type<NativeError>, matrix.error()});
 		}
-		entries.push_back(ScratchEntry{
-				.arity = arity,
-				.matrix = std::move(*matrix),
-		});
+		entry.matrix.emplace(std::move(*matrix));
 	}
 	return StructuredScratchPool{api, std::move(entries), result_stats};
 }
@@ -482,7 +590,16 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 				ScratchIssueCode::plan_inconsistent, ScratchField::projector_payload,
 				coordinate.arity, 0U, 1U, 0U}));
 	}
-	auto const& request = std::get<DecodedStructuredProjector>(*decoded);
+	return refill_and_sync(std::get<DecodedStructuredProjector>(*decoded),
+	                       use_stats);
+}
+
+template <NativeCompMatrApi Api>
+auto StructuredScratchPool<Api>::refill_and_sync(
+		DecodedStructuredProjector const& request,
+		ScratchUseStats& use_stats)
+		-> std::expected<SynchronizedScratchRef<typename Api::CompMatrix>,
+		                 ScratchError> {
 	auto entry = std::ranges::lower_bound(entries_, request.arity, {},
 	                                      &ScratchEntry::arity);
 	if (entry == entries_.end() || entry->arity != request.arity) {
@@ -499,12 +616,13 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 
 	entry->ready = false;
 	assert(api_ != nullptr);
-	api_->invalidate_comp_unitary(entry->matrix.get());
+	assert(entry->matrix.has_value());
+	api_->invalidate_comp_unitary(entry->matrix->get());
 	++entry->content_generation;
 	for (std::size_t row = 0U; row < request.dimension; ++row) {
 		for (std::size_t column = 0U; column < request.dimension; ++column) {
 			if (auto written =
-			        api_->write_comp(entry->matrix.get(), row, column,
+			        api_->write_comp(entry->matrix->get(), row, column,
 			                         structured_element(request, row, column));
 			    !written) {
 				return std::unexpected(
@@ -513,7 +631,7 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 		}
 	}
 	++use_stats.refills;
-	if (auto synchronized = api_->sync_comp(entry->matrix.get()); !synchronized) {
+	if (auto synchronized = api_->sync_comp(entry->matrix->get()); !synchronized) {
 		return std::unexpected(
 				ScratchError{std::in_place_type<NativeError>, synchronized.error()});
 	}
@@ -521,8 +639,8 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 	entry->ready_generation = entry->content_generation;
 	entry->ready = true;
 	return SynchronizedScratchRef<typename Api::CompMatrix>{
-			entry->matrix.get(),
-			entry->matrix.unitary_flag_identity(),
+			entry->matrix->get(),
+			entry->matrix->unitary_flag_identity(),
 			std::addressof(entry->content_generation),
 			std::addressof(entry->ready_generation),
 			std::addressof(entry->ready),

@@ -1,0 +1,645 @@
+# Review package: 886c65af44b7a223b441f5f93dda1a0ac5a85f10..814ff6d501746421c51f36f89f79f3aa2c0ea581
+
+## Commits
+814ff6d feat(circuit): add strong composition values
+
+## Files changed
+ src/qsvt_tools/CMakeLists.txt             |  30 ++++
+ src/qsvt_tools/include/circuit/errors.hpp |  93 ++++++++++++
+ src/qsvt_tools/include/circuit/values.hpp |  58 ++++++++
+ src/qsvt_tools/src/circuit/values.cpp     | 129 +++++++++++++++++
+ test/qsvt_tools/CMakeLists.txt            |  35 +++++
+ test/qsvt_tools/circuit_values_tests.cpp  | 231 ++++++++++++++++++++++++++++++
+ 6 files changed, 576 insertions(+)
+
+## Diff
+diff --git a/src/qsvt_tools/CMakeLists.txt b/src/qsvt_tools/CMakeLists.txt
+index ae61248..ffbf2e3 100644
+--- a/src/qsvt_tools/CMakeLists.txt
++++ b/src/qsvt_tools/CMakeLists.txt
+@@ -1,10 +1,40 @@
++add_library(qsvt_circuit_core)
++add_library(quest_qsvt::circuit_core ALIAS qsvt_circuit_core)
++target_compile_features(qsvt_circuit_core PUBLIC cxx_std_23)
++target_link_libraries(
++	qsvt_circuit_core
++	PRIVATE quest_qsvt_options quest_qsvt_warnings
++)
++target_link_libraries(
++	qsvt_circuit_core
++	PUBLIC Eigen3::Eigen
++					fmt::fmt-header-only
++					range-v3::range-v3
++					Boost::mp11
++					Boost::hana
++)
++set_target_properties(qsvt_circuit_core PROPERTIES EXPORT_NAME circuit_core)
++target_sources(
++	qsvt_circuit_core
++	PUBLIC FILE_SET
++				 qsvt_headers
++				 TYPE
++				 HEADERS
++				 BASE_DIRS
++				 include
++				 FILES
++				 include/circuit/errors.hpp
++				 include/circuit/values.hpp
++	PRIVATE src/circuit/values.cpp
++)
++
+ add_library(qsvt_tools)
+ 
+ add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)
+ target_link_libraries(qsvt_tools PRIVATE quest_qsvt_options quest_qsvt_warnings)
+ target_link_libraries(qsvt_tools PUBLIC fmt::fmt-header-only)
+ target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog_header_only)
+ target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
+ target_link_libraries(qsvt_tools PUBLIC range-v3::range-v3)
+ 
+ target_link_libraries(qsvt_tools PUBLIC utilities)
+diff --git a/src/qsvt_tools/include/circuit/errors.hpp b/src/qsvt_tools/include/circuit/errors.hpp
+new file mode 100644
+index 0000000..6f104da
+--- /dev/null
++++ b/src/qsvt_tools/include/circuit/errors.hpp
+@@ -0,0 +1,93 @@
++#pragma once
++
++#include <fmt/format.h>
++#include <array>
++#include <cstdint>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace qsvt_tools::circuit {
++
++enum class BuildErrorCode : std::uint8_t {
++	duplicate_control,
++	duplicate_target,
++	empty_targets,
++	nonfinite_parameter,
++	invalid_axis,
++	invalid_pauli_word,
++	invalid_payload,
++	invalid_matrix_dimension,
++	nonunitary_matrix,
++	invalid_isometry,
++	invalid_projector,
++	arithmetic_overflow,
++};
++
++struct BuildError {
++	BuildErrorCode code;
++	std::array<std::int64_t, 4> context{};
++	std::uint8_t context_size{};
++	auto operator==(BuildError const&) const -> bool = default;
++};
++
++enum class FreezeErrorCode : std::uint8_t {
++	invalid_gate,
++	qubit_out_of_register,
++	duplicate_target,
++	conflicting_control,
++	control_target_overlap,
++	negative_shift,
++	qubit_overflow,
++	node_id_overflow,
++	segment_slot_overflow,
++	pool_offset_overflow,
++	byte_count_overflow,
++};
++
++struct ExpressionPath {
++	std::vector<std::uint32_t> elements;
++	auto operator==(ExpressionPath const&) const -> bool = default;
++};
++
++struct FreezeError {
++	FreezeErrorCode code;
++	ExpressionPath path;
++	std::string_view gate{};
++	std::array<std::int64_t, 4> context{};
++	std::uint8_t context_size{};
++	auto operator==(FreezeError const&) const -> bool = default;
++};
++
++[[nodiscard]] auto format_as(BuildError const&) -> std::string;
++[[nodiscard]] auto format_as(FreezeError const&) -> std::string;
++
++}  // namespace qsvt_tools::circuit
++
++template <>
++struct fmt::formatter<qsvt_tools::circuit::BuildError> {
++	constexpr auto parse(fmt::format_parse_context& context) {
++		return context.begin();
++	}
++
++	template <typename FormatContext>
++	auto format(qsvt_tools::circuit::BuildError const& error,
++	            FormatContext& context) const {
++		return fmt::format_to(context.out(), "{}",
++		                      qsvt_tools::circuit::format_as(error));
++	}
++};
++
++template <>
++struct fmt::formatter<qsvt_tools::circuit::FreezeError> {
++	constexpr auto parse(fmt::format_parse_context& context) {
++		return context.begin();
++	}
++
++	template <typename FormatContext>
++	auto format(qsvt_tools::circuit::FreezeError const& error,
++	            FormatContext& context) const {
++		return fmt::format_to(context.out(), "{}",
++		                      qsvt_tools::circuit::format_as(error));
++	}
++};
+diff --git a/src/qsvt_tools/include/circuit/values.hpp b/src/qsvt_tools/include/circuit/values.hpp
+new file mode 100644
+index 0000000..05539ac
+--- /dev/null
++++ b/src/qsvt_tools/include/circuit/values.hpp
+@@ -0,0 +1,58 @@
++#pragma once
++
++#include <circuit/errors.hpp>
++
++#include <compare>
++#include <cstddef>
++#include <cstdint>
++#include <expected>
++#include <span>
++#include <vector>
++
++namespace qsvt_tools::circuit {
++
++struct Qubit {
++	std::uint32_t value;
++	auto operator<=>(Qubit const&) const = default;
++};
++
++struct QubitOffset {
++	std::int32_t value;
++	auto operator<=>(QubitOffset const&) const = default;
++};
++
++struct Radians {
++	double value;
++	auto operator<=>(Radians const&) const = default;
++};
++
++struct Control {
++	Qubit qubit;
++	bool on;
++	auto operator<=>(Control const&) const = default;
++};
++
++class Controls final {
++ public:
++	[[nodiscard]] static auto make(std::span<Control const> controls)
++			-> std::expected<Controls, BuildError>;
++	[[nodiscard]] auto values() const noexcept -> std::span<Control const>;
++	[[nodiscard]] auto empty() const noexcept -> bool;
++	[[nodiscard]] auto size() const noexcept -> std::size_t;
++
++ private:
++	explicit Controls(std::vector<Control> values);
++	std::vector<Control> values_;
++};
++
++struct RegisterShape {
++	std::uint32_t qubits;
++	auto operator<=>(RegisterShape const&) const = default;
++};
++
++[[nodiscard]] constexpr auto contains(RegisterShape shape, Qubit qubit) noexcept
++		-> bool {
++	return qubit.value < shape.qubits;
++}
++
++}  // namespace qsvt_tools::circuit
+diff --git a/src/qsvt_tools/src/circuit/values.cpp b/src/qsvt_tools/src/circuit/values.cpp
+new file mode 100644
+index 0000000..5f526a3
+--- /dev/null
++++ b/src/qsvt_tools/src/circuit/values.cpp
+@@ -0,0 +1,129 @@
++#include <circuit/values.hpp>
++
++#include <fmt/format.h>
++#include <fmt/ranges.h>
++#include <algorithm>
++#include <cstddef>
++#include <ranges>
++#include <span>
++#include <string_view>
++#include <utility>
++
++namespace qsvt_tools::circuit {
++namespace {
++
++constexpr auto name(BuildErrorCode code) noexcept -> std::string_view {
++	switch (code) {
++		case BuildErrorCode::duplicate_control:
++			return "duplicate_control";
++		case BuildErrorCode::duplicate_target:
++			return "duplicate_target";
++		case BuildErrorCode::empty_targets:
++			return "empty_targets";
++		case BuildErrorCode::nonfinite_parameter:
++			return "nonfinite_parameter";
++		case BuildErrorCode::invalid_axis:
++			return "invalid_axis";
++		case BuildErrorCode::invalid_pauli_word:
++			return "invalid_pauli_word";
++		case BuildErrorCode::invalid_payload:
++			return "invalid_payload";
++		case BuildErrorCode::invalid_matrix_dimension:
++			return "invalid_matrix_dimension";
++		case BuildErrorCode::nonunitary_matrix:
++			return "nonunitary_matrix";
++		case BuildErrorCode::invalid_isometry:
++			return "invalid_isometry";
++		case BuildErrorCode::invalid_projector:
++			return "invalid_projector";
++		case BuildErrorCode::arithmetic_overflow:
++			return "arithmetic_overflow";
++	}
++	return "unknown";
++}
++
++constexpr auto name(FreezeErrorCode code) noexcept -> std::string_view {
++	switch (code) {
++		case FreezeErrorCode::invalid_gate:
++			return "invalid_gate";
++		case FreezeErrorCode::qubit_out_of_register:
++			return "qubit_out_of_register";
++		case FreezeErrorCode::duplicate_target:
++			return "duplicate_target";
++		case FreezeErrorCode::conflicting_control:
++			return "conflicting_control";
++		case FreezeErrorCode::control_target_overlap:
++			return "control_target_overlap";
++		case FreezeErrorCode::negative_shift:
++			return "negative_shift";
++		case FreezeErrorCode::qubit_overflow:
++			return "qubit_overflow";
++		case FreezeErrorCode::node_id_overflow:
++			return "node_id_overflow";
++		case FreezeErrorCode::segment_slot_overflow:
++			return "segment_slot_overflow";
++		case FreezeErrorCode::pool_offset_overflow:
++			return "pool_offset_overflow";
++		case FreezeErrorCode::byte_count_overflow:
++			return "byte_count_overflow";
++	}
++	return "unknown";
++}
++
++auto active_context(std::array<std::int64_t, 4> const& values,
++                    std::uint8_t size) noexcept
++		-> std::span<std::int64_t const> {
++	auto const active_size =
++			std::min<std::size_t>(static_cast<std::size_t>(size), values.size());
++	return {values.data(), active_size};
++}
++
++}  // namespace
++
++Controls::Controls(std::vector<Control> values) : values_(std::move(values)) {}
++
++auto Controls::make(std::span<Control const> controls)
++		-> std::expected<Controls, BuildError> {
++	auto values = std::vector<Control>{controls.begin(), controls.end()};
++	std::ranges::stable_sort(
++			values, {}, [](Control const& control) { return control.qubit.value; });
++
++	auto const duplicate = std::ranges::adjacent_find(
++			values, std::ranges::equal_to{}, &Control::qubit);
++	if (duplicate != values.end()) {
++		return std::unexpected(BuildError{
++				.code = BuildErrorCode::duplicate_control,
++				.context = {static_cast<std::int64_t>(duplicate->qubit.value)},
++				.context_size = std::uint8_t{1},
++		});
++	}
++
++	return Controls{std::move(values)};
++}
++
++auto Controls::values() const noexcept -> std::span<Control const> {
++	return values_;
++}
++
++auto Controls::empty() const noexcept -> bool {
++	return values_.empty();
++}
++
++auto Controls::size() const noexcept -> std::size_t {
++	return values_.size();
++}
++
++auto format_as(BuildError const& error) -> std::string {
++	return fmt::format(
++			"BuildError{{code={}, context=[{}]}}", name(error.code),
++			fmt::join(active_context(error.context, error.context_size), ", "));
++}
++
++auto format_as(FreezeError const& error) -> std::string {
++	return fmt::format(
++			"FreezeError{{code={}, path=[{}], gate={:?}, context=[{}]}}",
++			name(error.code), fmt::join(error.path.elements, ", "), error.gate,
++			fmt::join(active_context(error.context, error.context_size), ", "));
++}
++
++}  // namespace qsvt_tools::circuit
+diff --git a/test/qsvt_tools/CMakeLists.txt b/test/qsvt_tools/CMakeLists.txt
+index c0eb3d6..1ad465d 100644
+--- a/test/qsvt_tools/CMakeLists.txt
++++ b/test/qsvt_tools/CMakeLists.txt
+@@ -1,10 +1,45 @@
++add_executable(unit_tests_circuit_core)
++target_sources(unit_tests_circuit_core PRIVATE circuit_values_tests.cpp)
++target_link_libraries(
++	unit_tests_circuit_core
++	PRIVATE quest_qsvt::quest_qsvt_warnings
++					quest_qsvt::quest_qsvt_options
++					Catch2::Catch2WithMain
++					quest_qsvt::circuit_core
++)
++
++add_public_header_checks(
++	TARGET
++	qsvt_circuit_core
++	FILE_SET
++	qsvt_headers
++	CHECK_TARGET
++	public_header_checks
++)
++
++catch_discover_tests(
++	unit_tests_circuit_core
++	TEST_PREFIX
++	"unittests.circuit_core."
++	REPORTER
++	XML
++	OUTPUT_DIR
++	.
++	OUTPUT_PREFIX
++	"unittests.circuit_core."
++	OUTPUT_SUFFIX
++	.xml
++)
++
++# ######################################################################################################################
++
+ add_executable(unit_tests_matrix_sqrt)
+ target_sources(unit_tests_matrix_sqrt PRIVATE unit_tests_matrix_sqrt.cpp)
+ target_link_libraries(
+ 	unit_tests_matrix_sqrt
+ 	PRIVATE quest_qsvt::quest_qsvt_warnings
+ 					quest_qsvt::quest_qsvt_options
+ 					Catch2::Catch2WithMain
+ 					quest_qsvt::quest_test_support
+ 					range-v3::range-v3
+ 					Eigen3::Eigen
+diff --git a/test/qsvt_tools/circuit_values_tests.cpp b/test/qsvt_tools/circuit_values_tests.cpp
+new file mode 100644
+index 0000000..a48067f
+--- /dev/null
++++ b/test/qsvt_tools/circuit_values_tests.cpp
+@@ -0,0 +1,231 @@
++#if defined(__clang__)
++#pragma clang diagnostic ignored "-Wc2y-extensions"
++#endif
++
++#include <circuit/errors.hpp>
++#include <circuit/values.hpp>
++
++#include <fmt/format.h>
++#include <algorithm>
++#include <array>
++#include <catch2/catch_test_macros.hpp>
++#include <concepts>
++#include <cstdint>
++#include <limits>
++#include <string>
++#include <string_view>
++#include <type_traits>
++#include <utility>
++
++namespace {
++
++using namespace std::literals;
++using qsvt_tools::circuit::BuildError;
++using qsvt_tools::circuit::BuildErrorCode;
++using qsvt_tools::circuit::contains;
++using qsvt_tools::circuit::Control;
++using qsvt_tools::circuit::Controls;
++using qsvt_tools::circuit::ExpressionPath;
++using qsvt_tools::circuit::format_as;
++using qsvt_tools::circuit::FreezeError;
++using qsvt_tools::circuit::FreezeErrorCode;
++using qsvt_tools::circuit::Qubit;
++using qsvt_tools::circuit::QubitOffset;
++using qsvt_tools::circuit::Radians;
++using qsvt_tools::circuit::RegisterShape;
++
++TEST_CASE("Circuit composition values are strongly typed with fixed widths",
++          "[circuit][values]") {
++	STATIC_REQUIRE((std::same_as<decltype(Qubit::value), std::uint32_t>));
++	STATIC_REQUIRE((std::same_as<decltype(QubitOffset::value), std::int32_t>));
++	STATIC_REQUIRE((std::same_as<decltype(Radians::value), double>));
++	STATIC_REQUIRE(
++			(std::same_as<decltype(RegisterShape::qubits), std::uint32_t>));
++	STATIC_REQUIRE(
++			(std::same_as<std::underlying_type_t<BuildErrorCode>, std::uint8_t>));
++	STATIC_REQUIRE(
++			(std::same_as<std::underlying_type_t<FreezeErrorCode>, std::uint8_t>));
++
++	STATIC_REQUIRE_FALSE((std::convertible_to<std::uint32_t, Qubit>));
++	STATIC_REQUIRE_FALSE((std::convertible_to<Qubit, std::uint32_t>));
++	STATIC_REQUIRE_FALSE((std::convertible_to<std::int32_t, QubitOffset>));
++	STATIC_REQUIRE_FALSE((std::convertible_to<QubitOffset, std::int32_t>));
++	STATIC_REQUIRE_FALSE((std::convertible_to<double, Radians>));
++	STATIC_REQUIRE_FALSE((std::convertible_to<Radians, double>));
++	STATIC_REQUIRE_FALSE((std::convertible_to<std::uint32_t, RegisterShape>));
++	STATIC_REQUIRE_FALSE((std::convertible_to<RegisterShape, std::uint32_t>));
++}
++
++TEST_CASE("Circuit composition values preserve numeric boundaries",
++          "[circuit][values]") {
++	constexpr auto max_qubit = std::numeric_limits<std::uint32_t>::max();
++	constexpr auto min_offset = std::numeric_limits<std::int32_t>::min();
++	constexpr auto max_offset = std::numeric_limits<std::int32_t>::max();
++
++	STATIC_REQUIRE(Qubit{0U} < Qubit{max_qubit});
++	STATIC_REQUIRE(Qubit{max_qubit}.value == max_qubit);
++	STATIC_REQUIRE(QubitOffset{min_offset}.value == min_offset);
++	STATIC_REQUIRE(QubitOffset{max_offset}.value == max_offset);
++	STATIC_REQUIRE(Radians{std::numeric_limits<double>::lowest()}.value ==
++	               std::numeric_limits<double>::lowest());
++	STATIC_REQUIRE(Radians{std::numeric_limits<double>::max()}.value ==
++	               std::numeric_limits<double>::max());
++
++	STATIC_REQUIRE_FALSE(contains(RegisterShape{0U}, Qubit{0U}));
++	STATIC_REQUIRE(contains(RegisterShape{max_qubit}, Qubit{max_qubit - 1U}));
++	STATIC_REQUIRE_FALSE(contains(RegisterShape{max_qubit}, Qubit{max_qubit}));
++}
++
++TEST_CASE("Controls accept an empty set", "[circuit][values]") {
++	std::array<Control, 0> const input{};
++	auto const controls = Controls::make(input);
++
++	REQUIRE(controls.has_value());
++	CHECK(controls->empty());
++	CHECK(controls->size() == 0U);
++	CHECK(controls->values().empty());
++}
++
++TEST_CASE("Controls reject duplicate qubits regardless of control state",
++          "[circuit][values]") {
++	auto const expected_error = BuildError{
++			.code = BuildErrorCode::duplicate_control,
++			.context = {7},
++			.context_size = std::uint8_t{1},
++	};
++
++	SECTION("same state") {
++		std::array const input{
++				Control{Qubit{7U}, true},
++				Control{Qubit{7U}, true},
++		};
++		auto const controls = Controls::make(input);
++
++		REQUIRE_FALSE(controls.has_value());
++		CHECK(controls.error() == expected_error);
++	}
++
++	SECTION("conflicting state") {
++		std::array const input{
++				Control{Qubit{7U}, true},
++				Control{Qubit{7U}, false},
++		};
++		auto const controls = Controls::make(input);
++
++		REQUIRE_FALSE(controls.has_value());
++		CHECK(controls.error() == expected_error);
++	}
++}
++
++TEST_CASE("Controls sort by qubit while preserving each state",
++          "[circuit][values]") {
++	constexpr auto max_qubit = std::numeric_limits<std::uint32_t>::max();
++	std::array const input{
++			Control{Qubit{max_qubit}, true},
++			Control{Qubit{0U}, false},
++			Control{Qubit{19U}, true},
++			Control{Qubit{3U}, false},
++	};
++	auto const original = input;
++	std::array const expected{
++			Control{Qubit{0U}, false},
++			Control{Qubit{3U}, false},
++			Control{Qubit{19U}, true},
++			Control{Qubit{max_qubit}, true},
++	};
++
++	auto const controls = Controls::make(input);
++
++	REQUIRE(controls.has_value());
++	CHECK_FALSE(controls->empty());
++	CHECK(controls->size() == expected.size());
++	CHECK(std::ranges::equal(controls->values(), expected));
++	CHECK(input == original);
++}
++
++TEST_CASE("Build errors format every code and active context value",
++          "[circuit][values]") {
++	constexpr std::array codes{
++			std::pair{BuildErrorCode::duplicate_control, "duplicate_control"sv},
++			std::pair{BuildErrorCode::duplicate_target, "duplicate_target"sv},
++			std::pair{BuildErrorCode::empty_targets, "empty_targets"sv},
++			std::pair{BuildErrorCode::nonfinite_parameter, "nonfinite_parameter"sv},
++			std::pair{BuildErrorCode::invalid_axis, "invalid_axis"sv},
++			std::pair{BuildErrorCode::invalid_pauli_word, "invalid_pauli_word"sv},
++			std::pair{BuildErrorCode::invalid_payload, "invalid_payload"sv},
++			std::pair{BuildErrorCode::invalid_matrix_dimension,
++	              "invalid_matrix_dimension"sv},
++			std::pair{BuildErrorCode::nonunitary_matrix, "nonunitary_matrix"sv},
++			std::pair{BuildErrorCode::invalid_isometry, "invalid_isometry"sv},
++			std::pair{BuildErrorCode::invalid_projector, "invalid_projector"sv},
++			std::pair{BuildErrorCode::arithmetic_overflow, "arithmetic_overflow"sv},
++	};
++
++	for (auto const& [code, name] : codes) {
++		CAPTURE(name);
++		CHECK(format_as(BuildError{.code = code}) ==
++		      "BuildError{code=" + std::string{name} + ", context=[]}");
++	}
++
++	auto const error = BuildError{
++			.code = BuildErrorCode::invalid_axis,
++			.context = {-2, 17, 99, 4},
++			.context_size = std::uint8_t{4},
++	};
++	auto const expected =
++			"BuildError{code=invalid_axis, context=[-2, 17, 99, 4]}"s;
++	CHECK(format_as(error) == expected);
++	CHECK(fmt::format("{}", error) == expected);
++
++	auto const oversized = BuildError{
++			.code = BuildErrorCode::invalid_payload,
++			.context = {1, 2, 3, 4},
++			.context_size = std::numeric_limits<std::uint8_t>::max(),
++	};
++	CHECK(format_as(oversized) ==
++	      "BuildError{code=invalid_payload, context=[1, 2, 3, 4]}");
++}
++
++TEST_CASE("Freeze errors format every code, path, gate, and context value",
++          "[circuit][values]") {
++	constexpr std::array codes{
++			std::pair{FreezeErrorCode::invalid_gate, "invalid_gate"sv},
++			std::pair{FreezeErrorCode::qubit_out_of_register,
++	              "qubit_out_of_register"sv},
++			std::pair{FreezeErrorCode::duplicate_target, "duplicate_target"sv},
++			std::pair{FreezeErrorCode::conflicting_control, "conflicting_control"sv},
++			std::pair{FreezeErrorCode::control_target_overlap,
++	              "control_target_overlap"sv},
++			std::pair{FreezeErrorCode::negative_shift, "negative_shift"sv},
++			std::pair{FreezeErrorCode::qubit_overflow, "qubit_overflow"sv},
++			std::pair{FreezeErrorCode::node_id_overflow, "node_id_overflow"sv},
++			std::pair{FreezeErrorCode::segment_slot_overflow,
++	              "segment_slot_overflow"sv},
++			std::pair{FreezeErrorCode::pool_offset_overflow,
++	              "pool_offset_overflow"sv},
++			std::pair{FreezeErrorCode::byte_count_overflow, "byte_count_overflow"sv},
++	};
++
++	for (auto const& [code, name] : codes) {
++		CAPTURE(name);
++		CHECK(format_as(FreezeError{.code = code, .path = {}}) ==
++		      "FreezeError{code=" + std::string{name} +
++		          ", path=[], gate=\"\", context=[]}");
++	}
++
++	auto const error = FreezeError{
++			.code = FreezeErrorCode::control_target_overlap,
++			.path =
++					ExpressionPath{{0U, 4U, std::numeric_limits<std::uint32_t>::max()}},
++			.gate = "projector_phase",
++			.context = {-1, 8, 21, 34},
++			.context_size = std::uint8_t{4},
++	};
++	auto const expected =
++			"FreezeError{code=control_target_overlap, path=[0, 4, 4294967295], "
++			"gate=\"projector_phase\", context=[-1, 8, 21, 34]}"s;
++	CHECK(format_as(error) == expected);
++	CHECK(fmt::format("{}", error) == expected);
++}
++
++}  // namespace

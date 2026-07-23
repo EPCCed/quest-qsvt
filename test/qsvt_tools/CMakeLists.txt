@@ -309,6 +309,13 @@ target_sources(
 	PRIVATE quest_executor_lowering_tests.cpp
 				quest_executor_validation_tests.cpp
 				quest_executor_numerical_tests.cpp
+				quest_executor_all_gate_tests.cpp
+				quest_executor_api_tests.cpp
+				quest_executor_application_tests.cpp
+				quest_executor_execution_tests.cpp
+				quest_executor_injected_tests.cpp
+				quest_executor_prepared_storage_tests.cpp
+				quest_executor_stats_tests.cpp
 				quest_executor_cache_tests.cpp
 				quest_executor_scratch_tests.cpp
 				quest_executor_resource_tests.cpp
@@ -323,6 +330,96 @@ target_link_libraries(
 				quest_qsvt::quest_qsvt_options
 				quest_test_runner
 				qsvt_quest_executor
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[quest_executor_all_gates]"
+	TEST_PREFIX
+	"unittests.quest_executor.all_gates."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.all_gates."
+	OUTPUT_SUFFIX
+	.xml
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[quest_executor_api]"
+	TEST_PREFIX
+	"unittests.quest_executor.api."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.api."
+	OUTPUT_SUFFIX
+	.xml
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[quest_executor_execution]"
+	TEST_PREFIX
+	"unittests.quest_executor.execution."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.execution."
+	OUTPUT_SUFFIX
+	.xml
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[quest_executor_injected]"
+	TEST_PREFIX
+	"unittests.quest_executor.injected."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.injected."
+	OUTPUT_SUFFIX
+	.xml
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[quest_executor_prepared_storage]"
+	TEST_PREFIX
+	"unittests.quest_executor.validation.prepared_storage."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.validation.prepared_storage."
+	OUTPUT_SUFFIX
+	.xml
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[quest_executor_stats]"
+	TEST_PREFIX
+	"unittests.quest_executor.stats."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.stats."
+	OUTPUT_SUFFIX
+	.xml
 )
 catch_discover_tests(
 	unit_tests_quest_executor
@@ -413,6 +510,32 @@ catch_discover_tests(
 	"unittests.quest_executor.scratch."
 	OUTPUT_SUFFIX
 	.xml
+)
+
+add_executable(
+	quest_executor_public_header_test
+	quest_executor_public_header_test.cpp
+)
+target_link_libraries(
+	quest_executor_public_header_test
+	PRIVATE quest_qsvt::quest_executor
+)
+add_test(
+	NAME unittests.quest_executor.public_header.compile_link
+	COMMAND quest_executor_public_header_test
+)
+
+add_executable(
+	quest_executor_inactive_environment_test
+	quest_executor_inactive_environment_test.cpp
+)
+target_link_libraries(
+	quest_executor_inactive_environment_test
+	PRIVATE quest_qsvt::quest_executor
+)
+add_test(
+	NAME unittests.quest_executor.api.inactive_environment
+	COMMAND quest_executor_inactive_environment_test
 )
 
 add_test(

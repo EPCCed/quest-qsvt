@@ -3,6 +3,7 @@
 #include "arena.hpp"
 #include "frozen_graph.hpp"
 
+#include <circuit/circuit.hpp>
 #include <gates/registry.hpp>
 
 #include <array>
@@ -18,6 +19,13 @@
 #include <vector>
 
 namespace qsvt_tools::circuit::detail {
+
+struct SemanticCircuitViewAccessV1 final {
+	[[nodiscard]] static auto graph(SemanticCircuitViewV1 const& view) noexcept
+			-> FrozenGraph const& {
+		return *static_cast<FrozenGraph const*>(view.owner_.get());
+	}
+};
 
 enum class SemanticFailureCode : std::uint8_t {
 	null_segment,

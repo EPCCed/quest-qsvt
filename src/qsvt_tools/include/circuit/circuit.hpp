@@ -21,6 +21,7 @@ namespace detail {
 
 class FrozenGraph;
 struct CircuitAccess;
+struct SemanticCircuitViewAccessV1;
 struct frozen_expression_category {};
 
 template <class Caps, class = void>
@@ -48,6 +49,36 @@ concept CircuitCapabilities = detail::valid_circuit_capabilities<Caps>::value;
 
 template <CircuitCapabilities Caps = unitary_capabilities>
 class Circuit;
+
+/** Opaque owning view used to cross backend implementation boundaries. */
+class SemanticCircuitViewV1 final {
+ public:
+	SemanticCircuitViewV1(SemanticCircuitViewV1 const&) noexcept = default;
+	SemanticCircuitViewV1(SemanticCircuitViewV1&& other) noexcept
+			: owner_{other.owner_} {}
+	auto operator=(SemanticCircuitViewV1 const&) noexcept
+			-> SemanticCircuitViewV1& = default;
+	auto operator=(SemanticCircuitViewV1&& other) noexcept
+			-> SemanticCircuitViewV1& {
+		owner_ = other.owner_;
+		return *this;
+	}
+
+ private:
+	explicit SemanticCircuitViewV1(std::shared_ptr<void const> owner) noexcept
+			: owner_{std::move(owner)} {}
+
+	std::shared_ptr<void const> owner_;
+
+	friend struct detail::SemanticCircuitViewAccessV1;
+	template <CircuitCapabilities Caps>
+	friend auto semantic_view_v1(Circuit<Caps> const&) noexcept
+			-> SemanticCircuitViewV1;
+};
+
+template <CircuitCapabilities Caps>
+[[nodiscard]] auto semantic_view_v1(Circuit<Caps> const&) noexcept
+		-> SemanticCircuitViewV1;
 
 class Recording;
 struct RecordingError;
@@ -121,10 +152,19 @@ class Circuit final {
 	template <CircuitCapabilities OtherCaps>
 	friend auto record(Circuit<OtherCaps> const&)
 			-> std::expected<Recording, RecordingError>;
+	template <CircuitCapabilities OtherCaps>
+	friend auto semantic_view_v1(Circuit<OtherCaps> const&) noexcept
+			-> SemanticCircuitViewV1;
 	template <Expression E>
 	friend auto freeze(E&&, RegisterShape)
 			-> std::expected<Circuit<capabilities_t<E>>, FreezeError>;
 };
+
+template <CircuitCapabilities Caps>
+auto semantic_view_v1(Circuit<Caps> const& circuit) noexcept
+		-> SemanticCircuitViewV1 {
+	return SemanticCircuitViewV1{circuit.graph_};
+}
 
 using UnitaryCircuit = Circuit<unitary_capabilities>;
 

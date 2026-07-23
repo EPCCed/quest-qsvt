@@ -12,12 +12,19 @@ auto QuestNativeApi::environment_active() const noexcept -> bool {
 	return isQuESTEnvInit() != 0;
 }
 
+void QuestNativeApi::set_lifetime_observer(
+		NativeLifetimeObserverRef observer) noexcept {
+	lifetime_observer_ = observer;
+}
+
 auto QuestNativeApi::create_comp_matrix(std::uint32_t qubits)
 		-> std::expected<CompMatrix, NativeError> {
 	// The preparation boundary rejects arities above INT_MAX before calling this
 	// source-private adapter.
 	assert(std::in_range<int>(qubits));
-	return createCompMatr(static_cast<int>(qubits));
+	auto matrix = createCompMatr(static_cast<int>(qubits));
+	lifetime_observer_.observe_created(NativeResourceKind::dense);
+	return matrix;
 }
 
 auto QuestNativeApi::write_comp(CompMatrix& matrix,
@@ -47,6 +54,7 @@ void QuestNativeApi::invalidate_comp_unitary(CompMatrix& matrix) noexcept {
 
 void QuestNativeApi::destroy_comp(CompMatrix& matrix) noexcept {
 	destroyCompMatr(matrix);
+	lifetime_observer_.observe_destroyed(NativeResourceKind::dense);
 }
 
 auto QuestNativeApi::create_diag_matrix(std::uint32_t qubits)
@@ -54,7 +62,9 @@ auto QuestNativeApi::create_diag_matrix(std::uint32_t qubits)
 	// The preparation boundary rejects arities above INT_MAX before calling this
 	// source-private adapter.
 	assert(std::in_range<int>(qubits));
-	return createDiagMatr(static_cast<int>(qubits));
+	auto matrix = createDiagMatr(static_cast<int>(qubits));
+	lifetime_observer_.observe_created(NativeResourceKind::diagonal);
+	return matrix;
 }
 
 auto QuestNativeApi::write_diag(DiagMatrix& matrix,
@@ -73,6 +83,7 @@ auto QuestNativeApi::sync_diag(DiagMatrix& matrix)
 
 void QuestNativeApi::destroy_diag(DiagMatrix& matrix) noexcept {
 	destroyDiagMatr(matrix);
+	lifetime_observer_.observe_destroyed(NativeResourceKind::diagonal);
 }
 
 }  // namespace qsvt_tools::backend::quest::detail

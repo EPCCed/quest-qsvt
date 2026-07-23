@@ -70,6 +70,17 @@ struct InstructionView final {
 	std::span<PreparedPayloadHandle const> payloads;
 };
 
+struct ValidationObserverRef final {
+	void* context{};
+	void (*instruction_validated)(void*, std::size_t) noexcept{};
+
+	constexpr void observe(std::size_t instruction) const noexcept {
+		if (instruction_validated != nullptr) {
+			instruction_validated(context, instruction);
+		}
+	}
+};
+
 enum class NativeRepresentation : std::uint8_t {
 	dense,
 	diagonal,
@@ -107,6 +118,8 @@ class ValidatedLoweredProgram final {
 		assert(authorizes());
 		return *program_;
 	}
+	[[nodiscard]] auto instruction(std::size_t) const noexcept
+			-> InstructionView;
 
  private:
 	explicit ValidatedLoweredProgram(LoweredProgram const& program) noexcept
@@ -120,6 +133,10 @@ class ValidatedLoweredProgram final {
 	std::uint64_t generation_{};
 	friend auto validate_lowered_program(LoweredProgram const&,
 	                                     NumericEnvironmentFingerprint const&)
+			-> std::expected<ValidatedLoweredProgram, ProgramIssue>;
+	friend auto validate_lowered_program(LoweredProgram const&,
+	                                     NumericEnvironmentFingerprint const&,
+	                                     ValidationObserverRef)
 			-> std::expected<ValidatedLoweredProgram, ProgramIssue>;
 	friend struct testing::ValidationLeaseProbe;
 };
@@ -158,6 +175,11 @@ struct ValidationLeaseProbe final {
 [[nodiscard]] auto validate_lowered_program(
 		LoweredProgram const&,
 		NumericEnvironmentFingerprint const&)
+		-> std::expected<ValidatedLoweredProgram, ProgramIssue>;
+[[nodiscard]] auto validate_lowered_program(
+		LoweredProgram const&,
+		NumericEnvironmentFingerprint const&,
+		ValidationObserverRef)
 		-> std::expected<ValidatedLoweredProgram, ProgramIssue>;
 auto validate_lowered_program(LoweredProgram&&,
                               NumericEnvironmentFingerprint const&) = delete;

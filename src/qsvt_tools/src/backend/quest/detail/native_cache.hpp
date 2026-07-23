@@ -74,14 +74,62 @@ struct SaturatingSize final {
 	return {left + right, false};
 }
 
+[[nodiscard]] constexpr auto saturating_multiply(std::size_t left,
+                                                 std::size_t right) noexcept
+		-> SaturatingSize {
+	auto const maximum = std::numeric_limits<std::size_t>::max();
+	if (left != 0U && right > maximum / left) {
+		return {maximum, true};
+	}
+	return {left * right, false};
+}
+
+struct NativeCacheCapacityInput final {
+	std::size_t dense_capacity{};
+	std::size_t dense_element_bytes{};
+	std::size_t diagonal_capacity{};
+	std::size_t diagonal_element_bytes{};
+	std::size_t lookup_capacity{};
+	std::size_t lookup_element_bytes{};
+	auto operator==(NativeCacheCapacityInput const&) const -> bool = default;
+};
+
+struct NativeCacheCapacityBytes final {
+	std::size_t dense_owner_capacity_bytes{};
+	std::size_t diagonal_owner_capacity_bytes{};
+	std::size_t lookup_capacity_bytes{};
+	bool overflow{};
+	auto operator==(NativeCacheCapacityBytes const&) const -> bool = default;
+};
+
+[[nodiscard]] constexpr auto native_cache_capacity_bytes(
+		NativeCacheCapacityInput input) noexcept -> NativeCacheCapacityBytes {
+	auto const dense =
+			saturating_multiply(input.dense_capacity, input.dense_element_bytes);
+	auto const diagonal = saturating_multiply(input.diagonal_capacity,
+	                                          input.diagonal_element_bytes);
+	auto const lookup =
+			saturating_multiply(input.lookup_capacity, input.lookup_element_bytes);
+	return {
+			.dense_owner_capacity_bytes = dense.value,
+			.diagonal_owner_capacity_bytes = diagonal.value,
+			.lookup_capacity_bytes = lookup.value,
+			.overflow = dense.overflow || diagonal.overflow || lookup.overflow,
+	};
+}
+
 struct NativeMatrixCacheStats final {
 	std::size_t native_matrix_compilations{};
 	std::size_t native_matrix_cache_hits{};
 	std::size_t dense_native_matrices{};
 	std::size_t diagonal_native_matrices{};
+	std::size_t dense_owner_capacity_bytes{};
+	std::size_t diagonal_owner_capacity_bytes{};
+	std::size_t lookup_capacity_bytes{};
 	std::size_t native_host_element_bytes{};
 	std::size_t peak_native_host_element_bytes{};
 	std::size_t live_native_handles{};
+	bool host_arithmetic_overflow{};
 	bool overflow{};
 	auto operator==(NativeMatrixCacheStats const&) const -> bool = default;
 };
@@ -243,6 +291,31 @@ inline void add_stat(NativeMatrixCacheStats& stats,
 	auto const sum = saturating_add(stats.*field, amount);
 	stats.*field = sum.value;
 	stats.overflow = stats.overflow || sum.overflow;
+	stats.host_arithmetic_overflow =
+			stats.host_arithmetic_overflow ||
+			(sum.overflow &&
+	     field == &NativeMatrixCacheStats::native_host_element_bytes);
+}
+
+inline void record_capacity_bytes(NativeMatrixCacheStats& stats,
+                                  NativeCacheCapacityBytes bytes) noexcept {
+	stats.dense_owner_capacity_bytes = bytes.dense_owner_capacity_bytes;
+	stats.diagonal_owner_capacity_bytes = bytes.diagonal_owner_capacity_bytes;
+	stats.lookup_capacity_bytes = bytes.lookup_capacity_bytes;
+	stats.host_arithmetic_overflow =
+			stats.host_arithmetic_overflow || bytes.overflow;
+	stats.overflow = stats.overflow || bytes.overflow;
+}
+
+[[nodiscard]] constexpr auto dense_application_identity(
+		PayloadIdentity payload,
+		gates::Orientation orientation) noexcept -> ApplicationIdentity {
+	constexpr auto dense_domain_bit = std::uint64_t{1U} << 63U;
+	return {
+			.source_identity = static_cast<std::uint64_t>(payload.value),
+			.parameter_bits = 0U,
+			.mode_bits = dense_domain_bit | static_cast<std::uint64_t>(orientation),
+	};
 }
 
 [[nodiscard]] inline auto native_value(std::complex<double> value) noexcept
@@ -329,6 +402,21 @@ class NativeMatrixCache final {
 		return diagonal_[index.value()].get();
 	}
 
+	[[nodiscard]] auto dense_application_identity(
+			circuit::UnitaryHandle const& payload,
+			gates::Orientation orientation) const noexcept
+			-> std::expected<ApplicationIdentity, PayloadIssue> {
+		auto classified =
+				classify_native_request(PreparedPayloadHandle{payload}, 0U);
+		if (!classified) {
+			return std::unexpected(classified.error());
+		}
+		assert(classified->has_value());
+		assert((*classified)->representation == NativeRepresentation::dense);
+		return native_cache_detail::dense_application_identity(
+				(*classified)->identity, orientation);
+	}
+
 	[[nodiscard]] auto bind_dense_certificate(DenseNativeIndex index,
 	                                          ProofContext context) const noexcept
 			-> CertifiedCompMatrRef
@@ -350,14 +438,7 @@ class NativeMatrixCache final {
 	[[nodiscard]] auto dense_application_identity(
 			DenseNativeIndex index) const noexcept -> ApplicationIdentity {
 		assert(index.value() < dense_.size());
-		auto const& entry = dense_[index.value()];
-		return ApplicationIdentity{
-				.source_identity =
-						static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(
-								std::addressof(entry.owner.get()))),
-				.parameter_bits = static_cast<std::uint64_t>(entry.payload.value),
-				.mode_bits = static_cast<std::uint64_t>(entry.orientation),
-		};
+		return dense_[index.value()].application;
 	}
 
 	[[nodiscard]] auto stats() const noexcept -> NativeMatrixCacheStats {
@@ -378,15 +459,11 @@ class NativeMatrixCache final {
 		std::uint64_t content_generation{};
 		std::uint64_t ready_generation{};
 		bool ready{};
-		PayloadIdentity payload{};
-		gates::Orientation orientation{};
+		ApplicationIdentity application{};
 
 		explicit DenseEntry(DenseOwner&& value,
-		                    PayloadIdentity identity,
-		                    gates::Orientation selected_orientation) noexcept
-				: owner{std::move(value)},
-					payload{identity},
-					orientation{selected_orientation} {}
+		                    ApplicationIdentity identity) noexcept
+				: owner{std::move(value)}, application{identity} {}
 		DenseEntry(DenseEntry&&) noexcept = default;
 		auto operator=(DenseEntry&&) -> DenseEntry& = delete;
 		DenseEntry(DenseEntry const&) = delete;
@@ -440,6 +517,16 @@ class NativeMatrixCache final {
 		dense_.reserve(dense_capacity_);
 		diagonal_.reserve(diagonal_capacity_);
 		lookup_.reserve(lookup_capacity_);
+		auto const capacity_bytes =
+				native_cache_capacity_bytes(NativeCacheCapacityInput{
+						.dense_capacity = dense_.capacity(),
+						.dense_element_bytes = sizeof(DenseEntry),
+						.diagonal_capacity = diagonal_.capacity(),
+						.diagonal_element_bytes = sizeof(DiagonalOwner),
+						.lookup_capacity = lookup_.capacity(),
+						.lookup_element_bytes = sizeof(LookupEntry),
+				});
+		native_cache_detail::record_capacity_bytes(stats_, capacity_bytes);
 		return std::expected<NativeMatrixCache, NativeCacheError>{std::move(*this)};
 	}
 
@@ -546,7 +633,9 @@ class NativeMatrixCache final {
 		if (!owner) {
 			return std::unexpected(NativeCacheError{owner.error()});
 		}
-		auto dense_entry = DenseEntry{std::move(*owner), key.payload, orientation};
+		auto dense_entry = DenseEntry{
+				std::move(*owner), native_cache_detail::dense_application_identity(
+															 key.payload, orientation)};
 		++dense_entry.content_generation;
 		auto const dimension = static_cast<std::size_t>(payload->value().rows());
 		for (auto const row : std::views::iota(std::size_t{}, dimension)) {
@@ -654,6 +743,22 @@ class NativeMatrixCache final {
 
 namespace testing {
 
+struct NativeCacheVectorStorageSnapshot final {
+	std::size_t size{};
+	std::size_t capacity{};
+	std::size_t element_bytes{};
+	void const* data_identity{};
+	auto operator==(NativeCacheVectorStorageSnapshot const&) const
+			-> bool = default;
+};
+
+struct NativeCacheStorageSnapshot final {
+	NativeCacheVectorStorageSnapshot dense{};
+	NativeCacheVectorStorageSnapshot diagonal{};
+	NativeCacheVectorStorageSnapshot lookup{};
+	auto operator==(NativeCacheStorageSnapshot const&) const -> bool = default;
+};
+
 struct NativeCacheProbe final {
 	struct DenseGeneration final {
 		std::uint64_t const* content_identity{};
@@ -667,6 +772,49 @@ struct NativeCacheProbe final {
 	                                        NativeCacheLimits limits) noexcept
 			-> std::expected<NativeCachePlan, NativeCacheIssue> {
 		return native_cache_detail::validate_plan(plan, limits);
+	}
+
+	[[nodiscard]] static constexpr auto capacity_bytes(
+			NativeCacheCapacityInput input) noexcept -> NativeCacheCapacityBytes {
+		return native_cache_capacity_bytes(input);
+	}
+
+	[[nodiscard]] static auto record_capacity_bytes(
+			NativeMatrixCacheStats stats,
+			NativeCacheCapacityBytes bytes) noexcept -> NativeMatrixCacheStats {
+		native_cache_detail::record_capacity_bytes(stats, bytes);
+		return stats;
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto storage_snapshot(
+			NativeMatrixCache<Api> const& cache) noexcept
+			-> NativeCacheStorageSnapshot {
+		using Cache = NativeMatrixCache<Api>;
+		return {
+				.dense =
+						NativeCacheVectorStorageSnapshot{
+								.size = cache.dense_.size(),
+								.capacity = cache.dense_.capacity(),
+								.element_bytes = sizeof(typename Cache::DenseEntry),
+								.data_identity = cache.dense_.data(),
+						},
+				.diagonal =
+						NativeCacheVectorStorageSnapshot{
+								.size = cache.diagonal_.size(),
+								.capacity = cache.diagonal_.capacity(),
+								.element_bytes = sizeof(typename Cache::DiagonalOwner),
+								.data_identity = cache.diagonal_.data(),
+						},
+				.lookup =
+						NativeCacheVectorStorageSnapshot{
+								.size = cache.lookup_.size(),
+								.capacity = cache.lookup_.capacity(),
+								.element_bytes = sizeof(typename Cache::LookupEntry),
+								.data_identity = cache.lookup_.data(),
+						},
+		};
 	}
 
 	template <class Api>

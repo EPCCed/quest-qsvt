@@ -64,7 +64,9 @@ set_source_files_properties(
 )
 
 add_library(qsvt_quest_executor)
+add_library(quest_qsvt::quest_executor ALIAS qsvt_quest_executor)
 target_compile_features(qsvt_quest_executor PUBLIC cxx_std_23)
+set_target_properties(qsvt_quest_executor PROPERTIES EXPORT_NAME executor)
 target_include_directories(
 	qsvt_quest_executor
 	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src
@@ -72,26 +74,43 @@ target_include_directories(
 target_link_libraries(
 	qsvt_quest_executor
 	PUBLIC qsvt_circuit_core
+			QuEST::QuEST
 	PRIVATE quest_qsvt_options
 				quest_qsvt_warnings
-				QuEST::QuEST
 )
 target_sources(
 	qsvt_quest_executor
+	PUBLIC FILE_SET
+				 qsvt_headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/backend/quest_executor.hpp
 	PRIVATE src/backend/quest/detail/instruction.hpp
 				src/backend/quest/detail/application_identity.hpp
+				src/backend/quest/detail/application_traits.hpp
+				src/backend/quest/detail/apply_instruction.hpp
+				src/backend/quest/detail/execution_context.hpp
 				src/backend/quest/detail/instruction_validation.hpp
 				src/backend/quest/detail/lowering.hpp
 				src/backend/quest/detail/native_api.hpp
+				src/backend/quest/detail/native_execution.hpp
 				src/backend/quest/detail/native_cache.hpp
 				src/backend/quest/detail/native_resource.hpp
 				src/backend/quest/detail/numerical_proof.hpp
 				src/backend/quest/detail/planning.hpp
+				src/backend/quest/detail/preparation_transaction.hpp
+				src/backend/quest/detail/prepared_stats.hpp
+				src/backend/quest/detail/prepared_stats_layout.hpp
+				src/backend/quest/detail/prepared_storage.hpp
 				src/backend/quest/detail/projector_values.hpp
 				src/backend/quest/detail/structured_scratch.hpp
 				src/backend/quest/detail/unitary_certificate.hpp
 				src/backend/quest/detail/validation.hpp
 				src/backend/quest/lowering.cpp
+				src/backend/quest/executor.cpp
 				src/backend/quest/native_api.cpp
 				src/backend/quest/native_cache.cpp
 				src/backend/quest/numerical_proof.cpp

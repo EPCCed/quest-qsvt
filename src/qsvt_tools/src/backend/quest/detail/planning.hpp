@@ -33,6 +33,11 @@ struct ValidatedProgramPlan final {
 [[nodiscard]] auto plan_validated_program(LoweredProgram const&,
                                           NumericEnvironmentFingerprint const&)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue>;
+[[nodiscard]] auto plan_validated_program(LoweredProgram const&,
+	                                      NumericEnvironmentFingerprint const&,
+	                                      ProgramPlannerFunctions,
+	                                      ValidationObserverRef = {})
+		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue>;
 auto plan_validated_program(LoweredProgram&&,
                             NumericEnvironmentFingerprint const&) = delete;
 auto plan_validated_program(LoweredProgram const&&,
@@ -42,7 +47,8 @@ namespace testing {
 
 [[nodiscard]] auto plan_validated_program(LoweredProgram const&,
                                           NumericEnvironmentFingerprint const&,
-                                          ProgramPlannerFunctions)
+                                          ProgramPlannerFunctions,
+                                          ValidationObserverRef = {})
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue>;
 auto plan_validated_program(LoweredProgram&&,
                             NumericEnvironmentFingerprint const&,

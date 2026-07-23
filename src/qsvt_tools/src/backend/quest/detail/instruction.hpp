@@ -126,8 +126,14 @@ struct LoweredProgram {
 	mutable std::uint64_t validation_generation_{};
 	mutable bool validation_lease_active_{};
 	friend class ValidatedLoweredProgram;
+	friend auto validation_lease_active(LoweredProgram const&) noexcept -> bool;
 	friend struct testing::ValidationLeaseProbe;
 };
+
+[[nodiscard]] inline auto validation_lease_active(
+		LoweredProgram const& program) noexcept -> bool {
+	return program.validation_lease_active_;
+}
 
 enum class OperandBank : std::uint8_t {
 	targets,

@@ -1,0 +1,633 @@
+# Review package: 264779b30ca693ddefe33b68dabaedb6baeb314d..134a52af530ecd6c7df9c20f3ecf0ade92b024d6
+
+## Commits
+134a52a build: quarantine unsupported sampling headers
+
+## Files changed
+ AGENTS.md                                      | 64 +++++------------
+ CMakeLists.txt                                 |  1 +
+ README.md                                      | 14 +++-
+ cmake/AddPublicHeaderChecks.cmake              | 91 +++++++++++++++++++++++
+ src/qsvt_tools/CMakeLists.txt                  |  5 +-
+ src/qsvt_tools/include/sampling/channel.hpp    | 53 --------------
+ src/qsvt_tools/include/sampling/ensemble.hpp   | 99 --------------------------
+ src/qsvt_tools/include/sampling/stochastic.hpp | 52 --------------
+ test/CMakeLists.txt                            |  1 +
+ test/public_headers/CMakeLists.txt             |  8 +++
+ 10 files changed, 134 insertions(+), 254 deletions(-)
+
+## Diff
+diff --git a/AGENTS.md b/AGENTS.md
+index 055965f..9643ff3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -148,22 +148,23 @@ Key integration points:
+ 
+ ## Input/Output Format
+ 
+ **Matrices (HDF5)**  
+ - Root `/matrix` group with `shape`, `dtype`, and optional `format` attributes  
+ - Dense payloads live in `/matrix/dense`; sparse matrices follow SciPy CSR/CSC datasets (`data`, `indices`, `indptr`, with optional `index_base`)  
+ - Load with `utils::reader::read_h5_matrix(path)`; the result is a `MatrixFormat` variant spanning dense and sparse Eigen types  
+ - Legacy MATLAB `.mat` files remain available via `utils::load_matlab_data()` when compatibility is required
+ 
+ **QSP input (`--qsp` / `--angles`)**  
+-- Phase list: `{ "angles": [theta0, theta1, ...] }`  
+-- Generalised QSP payload: `{ "phi": [...], "psi": [...], "lambda": 0.0 }`  
++- py-qsp symmetric `Wx`: `{ "convention": "pyqsp-wx-symmetric", "angles": [theta0, theta1, ...] }`
++- py-qsp Laurent `Wx`: `{ "convention": "pyqsp-wx-laurent", "angles": [theta0, theta1, ...] }`
++- Generalised QSP payload: `{ "phi": [...], "psi": [...] }`
+ - Polynomial definition:
+   ```json
+   {
+     "coefficients": [1.0, 0.0, -0.5],
+     "basis": "Chebyshev",
+     "parameters": [],
+     "minimum_order": 0
+   }
+   ```
+   Supported bases: `Monomial`, `Chebyshev`, `Hermite`, `Laguerre`, `Jacobi`, `Laurent`. Polynomial payloads are solved at runtime using the NLFT solver to obtain GQSP phases.
+@@ -251,90 +252,63 @@ The implementation supports Generalized QSVT, which extends standard QSVT to han
+ ### Query Complexity
+ - **Deterministic QSVT**: \f$\mathcal{O}(d)\f$ queries for degree-d polynomial
+ - **Space Complexity**: \f$\mathcal{O}(\log{n})\f$ qubits for n×n matrix
+ - **Classical Preprocessing**: Polynomial in matrix dimensions
+ 
+ ### Simulation Scalability
+ - Supports matrices up to ~20 qubits \f$(1M\times1M)\f$ on typical hardware
+ - MPI parallelization for distributed simulation
+ - Memory-efficient state vector representation
+ 
+-## Roadmap: Stochastic QSVT Implementation
++## Roadmap: Deterministic Core, Then Channels and Stochastic QSVT
+ 
+-### Planned Enhancement: Stochastic Quantum Signal Processing
++The current independently shippable milestone is limited to a backend-neutral,
++typed immutable deterministic circuit DAG and a dedicated QuEST executor. Its
++circuit registry remains unitary; route-level projection and postselection are
++transform metadata and high-level execution operations.
+ 
+-Based on recent theoretical advances (Martyn and Rall, "Halving the cost of quantum algorithms with randomization"), we plan to implement stochastic QSVT that achieves:
++A channel layer will be designed separately after the deterministic API is
++complete. Only that later milestone may introduce probabilistic mixtures,
++projection and postselection as channel operations, partial trace,
++density-matrix execution, sampled trajectories, and stochastic-QSVT
++certificates. There is no provisional public channel, stochastic ensemble,
++density-matrix policy, or random-number API in this milestone. Do not restore or
++adapt the removed sampling prototypes.
+ 
+-#### Performance Improvements
+-- **~50% reduction** in average query complexity
+-- **Quadratic error suppression** \f$(\varepsilon → \mathcal{O}(\varepsilon^{2}))\f$ through randomized compilation
+-- **Enhanced simulation capabilities** for studying quantum algorithm performance
++Martyn and Rall's "Halving the cost of quantum algorithms with randomization"
++motivates stochastic QSVT as a future research direction, including a target of
++roughly halving average query complexity while retaining the required accuracy.
+ 
+ #### Mathematical Foundation
+ 
+ **Mixing Lemma (Hastings-Campbell)**: For target unitary \f$V\f$ and ensemble \f${U_j}\f$ with probabilities \f${p_j}\f$, the quantum channel \f$\Lambda(\rho) = \sum_j p_j U_j \rho U_{j}^{\dagger}\f$ satisfies:
+ 
+ \f[
+ \left\|\mathcal{\Lambda} - \mathcal{V}\right\|_{\diamond} ≤ a^{2} + 2b
+ \f]
+ 
+ where \f$a = \text{max}_j \left\|U_j - V\right\|\f$ and \f$b = \left\|\sum_j p_j U_j - V\right\|\f$.
+ 
+ **Polynomial Ensemble Construction**: For target function \f$F(x)\f$ with Chebyshev expansion \f$F(x) = \sum_n c_n T_n(x)\f$, construct polynomials:
+ 
+ \f[
+ P_j(x) = \sum_{n=0}^{d/2} c_n T_n(x) + c_{(d/2+j)} T_{(d/2+j)}(x)
+ \f]
+ 
+ with probability distribution \f$p_j \propto \left|c_{(d/2+j)}\right|\f$.
+ 
+-#### Implementation Strategy
+-
+-**Phase 1**: Core infrastructure extension
+-- `StochasticPolynomialEnsemble` class for ensemble management
+-- `StochasticQSVTChannel` for density matrix quantum channels
+-- Integration with existing block encoding framework
+-
+-**Phase 2**: Quantum channel implementation
+-- Leverage QuEST's density matrix support (`createDensityQureg`)
+-- Implement channel application: \f$\Lambda(\rho) = \sum_j p_j P_j \rho P_j^{\dagger}\f$
+-- Statistical sampling and expectation value estimation
+-
+-**Phase 3**: Advanced features
+-- Adaptive sampling strategies
+-- Parallelization across multiple quantum states
+-- Benchmarking against deterministic implementation
+-
+-#### Expected Outcomes
++#### Research Targets
+ 
+ | Metric | Deterministic QSVT | Stochastic QSVT | Improvement |
+ |--------|-------------------|-----------------|-------------|
+ | Average Query Complexity | \f$d\f$ | \f$d/2 + \mathcal{O}(1)\f$ | \f$\approx 2\times\f$ speedup |
+ | Error Scaling | \f$\mathcal{O}(\varepsilon)\f$ | \f$\mathcal{O}(\varepsilon)\f$ | Same accuracy |
+-| Memory Usage | Single circuit | Ensemble storage | Modest increase |
+-
+-#### Technical Implementation
+-
+-```cpp
+-// Planned API extensions
+-namespace qsvt_tools::stochastic {
+-  class StochasticQSVTChannel {
+-    // Apply stochastic channel to density matrix
+-    auto apply_channel(Qureg& density_qureg, size_t num_samples, std::mt19937& rng) const -> bool;
+-    
+-    // Estimate expectation value via sampling
+-    template<typename Observable>
+-    auto estimate_expectation(Observable const& obs, size_t num_samples, std::mt19937& rng) const 
+-        -> std::pair<double, double>; // mean, std_dev
+-  };
+-}
+-```
+ 
+ ### Future Extensions
+ 1. **Noise-Aware Stochastic QSP**: Integration with QuEST's noise models
+ 2. **Hardware-Specific Optimization**: Device-tailored sampling strategies
+ 3. **Machine Learning Integration**: ML-optimized polynomial ensembles
+ 4. **Distributed Computing**: Multi-simulator scaling
+ 
+ ---
+ 
+ ## Agent Contribution Guidelines
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 249e6fd..9ca2d77 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -12,20 +12,21 @@ project(
+ 	quest_qsvt
+ 	VERSION 0.2.0
+ 	DESCRIPTION "QSVT and QSP with QuEST"
+ 	HOMEPAGE_URL "https://github.com/eessmann/quest-qsvt"
+ 	LANGUAGES CXX C
+ )
+ 
+ include(GNUInstallDirs)
+ 
+ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
++include(cmake/AddPublicHeaderChecks.cmake)
+ include(cmake/PreventInSourceBuilds.cmake)
+ include(cmake/CPM.cmake)
+ include(ProjectOptions.cmake)
+ 
+ quest_qsvt_setup_options()
+ quest_qsvt_global_options()
+ quest_qsvt_local_options()
+ quest_qsvt_find_dependencies()
+ 
+ # don't know if this should be set globally from here or not...
+diff --git a/README.md b/README.md
+index 02ced7c..461222b 100644
+--- a/README.md
++++ b/README.md
+@@ -354,21 +354,33 @@ This implementation supports Generalized QSVT extensions:
+     - Enhanced numerical stability through robust angle-finding
+     - Complex polynomial transformations
+     - Integration with modern quantum simulation frameworks
+ 
+ ### Performance Characteristics
+ 
+ - **Query Complexity**: \f$\mathcal{O}(d)\f$ for degree-d polynomial transformation
+ - **Space Complexity**: \f$\mathcal{O}(\log{n})\f$ qubits for n×n matrix
+ - **Simulation Scale**: Supports matrices up to ~20 qubits \f$(1M\times1M)\f$
+ 
+-## Roadmap: Stochastic QSVT
++## Roadmap: Deterministic Core, Then Channels and Stochastic QSVT
++
++The current milestone completes the backend-neutral typed immutable
++deterministic circuit DAG and its dedicated QuEST executor while preserving
++deterministic QSP/QSVT semantics. The circuit registry remains unitary;
++route-level projection and postselection stay in transform metadata and
++high-level execution.
++
++A separately designed channel layer and stochastic QSVT follow only after the
++deterministic API is complete. No provisional public channel, sampling,
++stochastic-ensemble, density-matrix-policy, or random-number API is supported in
++this milestone; future replacements will be designed against the completed
++deterministic core rather than adapted from the removed prototypes.
+ 
+ ### Planned Enhancement
+ 
+ Based on recent advances in stochastic quantum algorithms, we plan to implement **Stochastic Quantum Signal Processing** that will provide:
+ 
+ #### Key Benefits
+ - **~50% reduction** in average query complexity
+ - **Quadratic error suppression** \f$(\varepsilon → \mathcal{O}(\varepsilon^{2}))\f$
+ - **Enhanced simulation capabilities** for quantum algorithm research
+ 
+diff --git a/cmake/AddPublicHeaderChecks.cmake b/cmake/AddPublicHeaderChecks.cmake
+new file mode 100644
+index 0000000..54f0886
+--- /dev/null
++++ b/cmake/AddPublicHeaderChecks.cmake
+@@ -0,0 +1,91 @@
++include_guard(GLOBAL)
++
++function(add_public_header_checks)
++	cmake_parse_arguments(
++		PARSE_ARGV
++		0
++		arg
++		""
++		"TARGET;FILE_SET;CHECK_TARGET"
++		""
++	)
++
++	if(arg_UNPARSED_ARGUMENTS)
++		message(FATAL_ERROR "add_public_header_checks received unexpected arguments: ${arg_UNPARSED_ARGUMENTS}")
++	endif()
++
++	foreach(required_argument TARGET FILE_SET CHECK_TARGET)
++		if(NOT arg_${required_argument})
++			message(FATAL_ERROR "add_public_header_checks requires ${required_argument}")
++		endif()
++	endforeach()
++
++	if(NOT TARGET "${arg_TARGET}")
++		message(FATAL_ERROR "add_public_header_checks target does not exist: ${arg_TARGET}")
++	endif()
++
++	get_target_property(public_headers "${arg_TARGET}" "HEADER_SET_${arg_FILE_SET}")
++	get_target_property(header_base_directories "${arg_TARGET}" "HEADER_DIRS_${arg_FILE_SET}")
++	if(NOT public_headers OR NOT header_base_directories)
++		message(FATAL_ERROR "${arg_TARGET} does not define the public header file set ${arg_FILE_SET}")
++	endif()
++
++	if(NOT TARGET "${arg_CHECK_TARGET}")
++		add_custom_target("${arg_CHECK_TARGET}")
++	endif()
++
++	foreach(public_header IN LISTS public_headers)
++		cmake_path(
++			NORMAL_PATH
++			public_header
++			OUTPUT_VARIABLE
++			normalized_header
++		)
++		unset(public_include_path)
++		foreach(header_base_directory IN LISTS header_base_directories)
++			cmake_path(
++				NORMAL_PATH
++				header_base_directory
++				OUTPUT_VARIABLE
++				normalized_base_directory
++			)
++			cmake_path(
++				RELATIVE_PATH
++				normalized_header
++				BASE_DIRECTORY
++				"${normalized_base_directory}"
++				OUTPUT_VARIABLE
++				candidate_include_path
++			)
++			if(NOT
++				 candidate_include_path
++				 STREQUAL
++				 ".."
++				 AND NOT
++						 candidate_include_path
++						 MATCHES
++						 "^\\.\\./"
++			)
++				set(public_include_path "${candidate_include_path}")
++				break()
++			endif()
++		endforeach()
++
++		if(NOT public_include_path)
++			message(FATAL_ERROR "Public header ${public_header} is outside ${arg_FILE_SET}'s base directories")
++		endif()
++
++		string(MAKE_C_IDENTIFIER "${arg_TARGET}_${arg_FILE_SET}_${public_include_path}" check_identifier)
++		set(object_target "${arg_CHECK_TARGET}_${check_identifier}")
++		set(check_source "${CMAKE_CURRENT_BINARY_DIR}/${object_target}.cpp")
++		file(
++			GENERATE
++			OUTPUT "${check_source}"
++			CONTENT "#include <${public_include_path}>\n"
++		)
++
++		add_library("${object_target}" OBJECT EXCLUDE_FROM_ALL "${check_source}")
++		target_link_libraries("${object_target}" PRIVATE "${arg_TARGET}")
++		add_dependencies("${arg_CHECK_TARGET}" "${object_target}")
++	endforeach()
++endfunction()
+diff --git a/src/qsvt_tools/CMakeLists.txt b/src/qsvt_tools/CMakeLists.txt
+index 01dba30..ae61248 100644
+--- a/src/qsvt_tools/CMakeLists.txt
++++ b/src/qsvt_tools/CMakeLists.txt
+@@ -1,21 +1,21 @@
+ add_library(qsvt_tools)
+ 
+ add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)
+ target_link_libraries(qsvt_tools PRIVATE quest_qsvt_options quest_qsvt_warnings)
+ target_link_libraries(qsvt_tools PUBLIC fmt::fmt-header-only)
+ target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog_header_only)
+ target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
+ target_link_libraries(qsvt_tools PUBLIC range-v3::range-v3)
+ 
+ target_link_libraries(qsvt_tools PUBLIC utilities)
+-target_link_libraries(qsvt_tools PRIVATE QuEST::QuEST)
++target_link_libraries(qsvt_tools PUBLIC QuEST::QuEST)
+ target_link_libraries(qsvt_tools PUBLIC qsvt_config)
+ target_link_libraries(qsvt_tools PUBLIC convert)
+ target_link_libraries(qsvt_tools PUBLIC qsp_phase_conventions)
+ 
+ target_sources(
+ 	qsvt_tools
+ 	PUBLIC FILE_SET
+ 				 qsvt_headers
+ 				 TYPE
+ 				 HEADERS
+@@ -25,23 +25,20 @@ target_sources(
+ 				 include/qsvt.hpp
+ 				 include/base.hpp
+ 				 include/circuit.hpp
+ 				 include/error_analysis.hpp
+ 				 include/matrix_payload.hpp
+ 				 include/circuit_utils.hpp
+ 				 include/standard_qsvt.hpp
+ 				 include/encoding/block_encoding.hpp
+ 				 include/encoding/hermitianization.hpp
+ 				 include/encoding/projected_unitary_encoding.hpp
+-				 include/sampling/channel.hpp
+-				 include/sampling/ensemble.hpp
+-				 include/sampling/stochastic.hpp
+ 				 include/gates.hpp
+ 				 include/gates/base.hpp
+ 				 include/gates/controlled.hpp
+ 				 include/gates/multi_qubit.hpp
+ 				 include/gates/projector.hpp
+ 				 include/gates/single_qubit.hpp
+ 				 include/gates/variant.hpp
+ 				 include/hadamard.hpp
+ 				 include/pauli_decomposer.hpp
+ )
+diff --git a/src/qsvt_tools/include/sampling/channel.hpp b/src/qsvt_tools/include/sampling/channel.hpp
+deleted file mode 100644
+index ca3cbc1..0000000
+--- a/src/qsvt_tools/include/sampling/channel.hpp
++++ /dev/null
+@@ -1,53 +0,0 @@
+-//
+-// Created by Erich Essmann on 16/09/2025.
+-//
+-#pragma once
+-#include <quest.h>
+-#include <Eigen/Eigen>
+-#include <numeric>
+-#include <optional>
+-#include <random>
+-#include <utility>
+-#include <vector>
+-
+-#include "block_encoding.hpp"
+-#include "circuit.hpp"
+-
+-namespace qsvt_tools::stochastic::operation {
+-struct BlockAccessResult {
+-	Qureg rho_sys;
+-	double success_prob;
+-};
+-
+-BlockAccessResult apply_block_access_once(
+-		Qureg const& rho0_ext,
+-		Circuit const& Uj,
+-		std::vector<int> const& anc,
+-		std::vector<int> const& sys,
+-		QuESTEnv env,
+-		bool trace_out_ancillas = true) {
+-	// work = clone (so caller can reuse rho0_ext for many j’s)
+-	Qureg work =
+-			createCloneQureg(rho0_ext, env);  // same dimension & density/pureness
+-	cloneQureg(work, rho0_ext);
+-
+-	// Apply the compiled GQSVT circuit U_j
+-	Uj.apply(work);
+-
+-	//  Project all block ancillas to |0...0>
+-	std::vector<int> outcomes(anc.size(), 0);
+-	applyMultiQubitProjector(work, anc.data(), outcomes.data(),
+-	                         (int)anc.size());  // non-TP projector
+-	// success probability = trace after projection
+-	double p_succ = calcTotalProb(work);  // on density matrix
+-
+-	// Optionally reduce to the system only (trace out ancillas)
+-	Qureg rho_sys = work;
+-	if (trace_out_ancillas) {
+-		rho_sys = calcReducedDensityMatrix(work, sys.data(), (int)sys.size());
+-		destroyQureg(work, env);
+-	}
+-	return {rho_sys, p_succ};
+-}
+-
+-}  // namespace qsvt_tools::stochastic::operation
+diff --git a/src/qsvt_tools/include/sampling/ensemble.hpp b/src/qsvt_tools/include/sampling/ensemble.hpp
+deleted file mode 100644
+index eb05a58..0000000
+--- a/src/qsvt_tools/include/sampling/ensemble.hpp
++++ /dev/null
+@@ -1,99 +0,0 @@
+-//
+-// Created by Erich Essmann on 16/09/2025.
+-//
+-#pragma once
+-#include <quest.h>
+-#include <Eigen/Eigen>
+-#include <numeric>
+-#include <optional>
+-#include <random>
+-#include <utility>
+-#include <vector>
+-
+-#include "block_encoding.hpp"
+-#include "circuit.hpp"
+-
+-namespace qsvt_tools::stochastic::ensemble {
+-
+-// One member of the stochastic ensemble
+-struct EnsembleMember {
+-	std::vector<std::pair<double, double>> angles;  // (theta_k, phi_k)
+-	double lambda = 0.0;  // global lambda shift (optional)
+-	double weight = 0.0;  // p_j; sum to 1.0 across ensemble
+-};
+-
+-// Paper-exact accessed-block projector helper: P = |0>_{gqsp} |0>_{herm}
+-inline void apply_access_block_projector(Qureg& qureg,
+-                                           int gqsp_ancilla,
+-                                           int herm_ancilla) {
+-	std::vector<int> proj_qubits = {gqsp_ancilla, herm_ancilla};
+-	std::vector<int> proj_outcomes = {0, 0};
+-	applyMultiQubitProjector(qureg, proj_qubits,
+-	                         proj_outcomes);  // P ρ P (trace-nonincreasing)
+-	// QuEST docs: multi-qubit projector overload with vectors; this breaks
+-	// normalisation by design. See QuEST "Projectors" + vector overloads.
+-}
+-
+-struct StochasticEnsemble {
+-	int d;       // full degree
+-	int d_star;  // cutoff ~ d/2 + O(1)
+-	std::vector<EnsembleMember> members;
+-	double alpha_bound;  // (1 + 2*sqrt(eps)) for scaling
+-};
+-
+-StochasticEnsemble make_stochastic_ensemble(
+-		Polynomial<std::complex<double>, Basis::Chebyshev> const& P_deg_d,
+-		double eps) {
+-	auto c = P_deg_d.cheb_coeffs();  // c[0..d]
+-	int const d = static_cast<int>(c.size()) - 1;
+-
+-	// 1) Fit exp. envelope |c_n| <= C e^{-q n} for n >= d/2.
+-	//    (paper uses two-point fit heuristics)
+-	int n1 = d / 2;
+-	int n2 = std::min(d, n1 + std::max(1, d / 10));
+-	auto abs1 = std::abs(c[n1]);
+-	auto abs2 = std::abs(c[n2]);
+-	double q =
+-			std::max(1e-12, std::log(abs1 / std::max(1e-300, abs2)) / (n2 - n1));
+-	double C = abs1 / std::exp(-q * n1);
+-
+-	// 2) Compute cutoff d* (Eq. (36) in Methods)
+-	double dstar_real =
+-			d / 2.0 +
+-			(std::log(std::max(C, 1e-300)) - std::log(1 - std::exp(-q))) / (2.0 * q);
+-	int d_star = std::clamp((int)std::ceil(dstar_real), 0, d - 1);
+-
+-	// 3) Build probs p_j ∝ |c_{d*+j}| and P_j = P_{<=d*} + (c_{d*+j}/p_j)
+-	// T_{d*+j}
+-	int m = d - d_star;
+-	std::vector<double> w(m, 0.0);
+-	for (int j = 1; j <= m; ++j)
+-		w[j - 1] = std::abs(c[d_star + j]);
+-	double Z = std::accumulate(w.begin(), w.end(), 0.0);
+-	// if Z == 0, fallback to deterministic P_{<=d*}
+-	std::vector<double> p(m, 0.0);
+-	if (Z > 0)
+-		for (int j = 0; j < m; ++j)
+-			p[j] = w[j] / Z;
+-
+-	// P_{<=d*}
+-	auto P_trunc = truncate_chebyshev(P_deg_d, d_star);
+-
+-	std::vector<Polynomial<std::complex<double>, Basis::Chebyshev>> Ps;
+-	Ps.reserve(m);
+-	for (int j = 1; j <= m; ++j) {
+-		auto Pj = P_trunc;
+-		if (p[j - 1] > 0 && std::abs(c[d_star + j]) > 0) {
+-			// add (c_{d*+j}/p_j) T_{d*+j}
+-			Pj.add_chebyshev_term(d_star + j, c[d_star + j] / p[j - 1]);
+-		}
+-		Ps.push_back(std::move(Pj));
+-	}
+-
+-	return {.d = d,
+-	        .d_star = d_star,
+-	        .probs = std::move(p),
+-	        .polys = std::move(Ps),
+-	        .alpha_bound = 1.0 + 2.0 * std::sqrt(eps)};
+-}
+-}  // namespace qsvt_tools::stochastic::ensemble
+\ No newline at end of file
+diff --git a/src/qsvt_tools/include/sampling/stochastic.hpp b/src/qsvt_tools/include/sampling/stochastic.hpp
+deleted file mode 100644
+index e55208f..0000000
+--- a/src/qsvt_tools/include/sampling/stochastic.hpp
++++ /dev/null
+@@ -1,52 +0,0 @@
+-
+-//
+-// Created by Erich Essmann on 16/09/2025.
+-//
+-#pragma once
+-#include <quest.h>
+-#include <Eigen/Eigen>
+-#include <numeric>
+-#include <optional>
+-#include <random>
+-#include <utility>
+-#include <vector>
+-
+-#include "block_encoding.hpp"
+-#include "circuit.hpp"
+-
+-namespace qsvt_tools::stochastic::sampling {
+-
+-struct StochasticSpec {
+-	// one entry per sampled polynomial P_j(A)
+-	std::vector<Circuit> circuits;  // GQSVT circuits U_j
+-	std::vector<double> probs;      // probabilities p_j (sum to 1)
+-};
+-
+-Qureg apply_stochastic_gqsvt(
+-		Qureg const& rho0_ext,        // |0...0><0...0|_anc ⊗ ρ_in  (density matrix)
+-		std::vector<int> const& anc,  // block ancillas
+-		std::vector<int> const& sys,  // system qubits to keep
+-		StochasticSpec const& spec,   // {U_j, p_j}
+-		QuESTEnv env) {
+-	// Compute the first component
+-	auto [rho_mix, p0] = apply_block_access_once(
+-			rho0_ext, spec.circuits[0], anc, sys, env, /*trace_out_ancillas=*/true);
+-
+-	// We'll build the convex combination exactly:  out = (Σ p_j ρ_j)
+-	double w = spec.probs[0];  // accumulated weight
+-	for (size_t j = 1; j < spec.circuits.size(); ++j) {
+-		auto [rho_j, pj] = apply_block_access_once(
+-				rho0_ext, spec.circuits[j], anc, sys, env, true);
+-
+-		// out ← (w/(w+pj)) * out  + (pj/(w+pj)) * rho_j
+-		double alpha = pj / (w + pj);
+-		mixQureg(rho_mix, rho_j, alpha);  // linear blend in-place
+-		w += pj;
+-
+-		destroyQureg(rho_j, env);
+-	}
+-	// Since Σ p_j = 1, rho_mix is exactly Σ p_j ρ_j (non-TP channel output).
+-	return rho_mix;
+-}
+-
+-}  // namespace qsvt_tools::stochastic::sampling
+\ No newline at end of file
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index d530ff5..810db4f 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -83,20 +83,21 @@ target_sources(
+ 	INTERFACE
+ 		FILE_SET test_support_headers
+ 		TYPE HEADERS
+ 		BASE_DIRS support
+ 		FILES support/test_helpers.hpp support/qsp_oracles.hpp
+ )
+ 
+ add_subdirectory(utils)
+ add_subdirectory(qsp_tools)
+ add_subdirectory(qsvt_tools)
++add_subdirectory(public_headers)
+ if(quest_qsvt_ENABLE_INTERVALS)
+ 	add_subdirectory(intervals)
+ endif()
+ option(quest_qsvt_ENABLE_IO_TESTS "Enable the file reading unit tests" OFF)
+ 
+ set(TEST_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+ set(CLI_FIXTURE_DIR "${TEST_FIXTURE_DIR}/cli")
+ set(COMMITTED_CLI_FIXTURE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/cli")
+ if(EXISTS "${COMMITTED_CLI_FIXTURE_DIR}/half_x.json"
+ 		AND EXISTS "${COMMITTED_CLI_FIXTURE_DIR}/basis_2_0.h5"
+diff --git a/test/public_headers/CMakeLists.txt b/test/public_headers/CMakeLists.txt
+new file mode 100644
+index 0000000..b537e06
+--- /dev/null
++++ b/test/public_headers/CMakeLists.txt
+@@ -0,0 +1,8 @@
++add_public_header_checks(
++	TARGET
++	qsvt_tools
++	FILE_SET
++	qsvt_headers
++	CHECK_TARGET
++	public_header_checks
++)

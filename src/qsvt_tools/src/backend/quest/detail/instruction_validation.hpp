@@ -6,9 +6,32 @@
 #include <boost/mp11/list.hpp>
 #include <concepts>
 #include <cstddef>
+#include <limits>
+#include <optional>
 #include <type_traits>
 
 namespace qsvt_tools::backend::quest::detail {
+
+template <class Gate>
+inline constexpr auto uses_structural_control_workspace =
+		std::same_as<Gate, gates::MultiQubitPhaseFlip> ||
+		std::same_as<Gate, gates::MultiQubitPhaseShift>;
+
+[[nodiscard]] constexpr auto structural_control_count(
+		std::size_t target_count,
+		std::size_t outer_controls,
+		std::size_t limit =
+				static_cast<std::size_t>(std::numeric_limits<int>::max())) noexcept
+		-> std::optional<std::size_t> {
+	if (target_count == 0U) {
+		return std::nullopt;
+	}
+	auto const derived = target_count - 1U;
+	if (derived > limit || outer_controls > limit - derived) {
+		return std::nullopt;
+	}
+	return outer_controls + derived;
+}
 
 struct NoPayloadValidation final {
 	[[nodiscard]] static constexpr auto accepts(std::size_t count) noexcept

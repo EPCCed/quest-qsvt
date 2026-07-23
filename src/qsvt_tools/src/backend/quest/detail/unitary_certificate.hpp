@@ -24,6 +24,7 @@ class NativeMatrixCache;
 template <class Matrix>
 class SynchronizedScratchRef;
 struct UnitaryCertificateAccess;
+class NativeExecutionRef;
 
 enum class CertificateIssueCode : std::uint8_t {
 	matrix_identity_mismatch,
@@ -47,6 +48,14 @@ struct CertificateIssue final {
 using CertificateError = std::variant<CertificateIssue, NativeError>;
 
 struct DenseApplication final {
+	Qureg qureg{};
+	std::span<int> targets;
+	std::span<int> controls;
+	std::span<int> control_states;
+};
+
+struct CertifiedDenseApplication final {
+	NativeExecutionRef const& execution;
 	Qureg qureg{};
 	std::span<int> targets;
 	std::span<int> controls;
@@ -97,6 +106,11 @@ class CertifiedCompMatrRef final {
 [[nodiscard]] auto with_unitary_certificate(CertifiedCompMatrRef,
                                             UnitaryProof,
                                             DenseApplication const&)
+		-> std::expected<void, CertificateError>;
+
+[[nodiscard]] auto with_unitary_certificate(CertifiedCompMatrRef,
+                                            UnitaryProof,
+                                            CertifiedDenseApplication const&)
 		-> std::expected<void, CertificateError>;
 
 template <class Value>
@@ -167,8 +181,9 @@ template <class Apply>
 		return std::invoke(*static_cast<std::remove_reference_t<Apply>*>(erased),
 		                   certified);
 	};
-	return with_unitary_certificate_erased(std::move(matrix), std::move(proof),
-	                                       std::addressof(apply), invoke);
+	return qsvt_tools::backend::quest::detail::testing::
+			with_unitary_certificate_erased(std::move(matrix), std::move(proof),
+			                                std::addressof(apply), invoke);
 }
 
 struct UnitaryCertificateProbe final {

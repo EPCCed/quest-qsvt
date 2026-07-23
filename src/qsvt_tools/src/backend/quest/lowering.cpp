@@ -193,6 +193,16 @@ auto lower_program_semantic_v1(circuit::detail::FrozenGraph const& graph,
 	return std::move(policy).finish();
 }
 
+auto lower_program(circuit::SemanticCircuitViewV1 const& view)
+		-> std::expected<LoweredProgram, LoweringError> {
+	auto const& graph = circuit::detail::SemanticCircuitViewAccessV1::graph(view);
+	auto lowered = lower_program_semantic_v1(graph, LoweringLimits{});
+	if (lowered) {
+		lowered->required_qubits = graph.shape().qubits;
+	}
+	return lowered;
+}
+
 namespace testing {
 
 auto retain_traversal_failure(TraversalLoweringError failure) noexcept

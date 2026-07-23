@@ -168,6 +168,16 @@ TEST_CASE("Native cache types expose the exact private contract",
 	STATIC_REQUIRE(
 			std::same_as<decltype(std::declval<FakeNativeCache&>().stats()),
 	                 NativeMatrixCacheStats>);
+	STATIC_REQUIRE(std::same_as<
+								 decltype(std::declval<FakeNativeCache const&>()
+	                            .dense_application_identity(
+																	std::declval<circuit::UnitaryHandle const&>(),
+																	gates::Orientation::forward)),
+								 std::expected<ApplicationIdentity, PayloadIssue>>);
+	STATIC_REQUIRE(noexcept(
+			std::declval<FakeNativeCache const&>().dense_application_identity(
+					std::declval<circuit::UnitaryHandle const&>(),
+					gates::Orientation::forward)));
 }
 
 TEST_CASE("Saturating native cache arithmetic reports exact limits",
@@ -177,6 +187,120 @@ TEST_CASE("Saturating native cache arithmetic reports exact limits",
 	STATIC_REQUIRE(saturating_add(maximum - 1U, 1U) ==
 	               SaturatingSize{maximum, false});
 	STATIC_REQUIRE(saturating_add(maximum, 1U) == SaturatingSize{maximum, true});
+	STATIC_REQUIRE(saturating_multiply(0U, maximum) == SaturatingSize{0U, false});
+	STATIC_REQUIRE(saturating_multiply(maximum, 1U) ==
+	               SaturatingSize{maximum, false});
+	STATIC_REQUIRE(saturating_multiply(maximum, 2U) ==
+	               SaturatingSize{maximum, true});
+}
+
+TEST_CASE("Native cache capacity statistics use exact reserved vector storage",
+          "[quest_executor][cache][stats][capacity]") {
+	FailingNativeApi api;
+	auto cache = FakeNativeCache::create(api, NativeCachePlan{3U, 2U});
+	REQUIRE(cache);
+
+	auto const storage = NativeCacheProbe::storage_snapshot(*cache);
+	auto const stats = cache->stats();
+
+	CHECK(stats.dense_owner_capacity_bytes ==
+	      storage.dense.capacity * storage.dense.element_bytes);
+	CHECK(stats.diagonal_owner_capacity_bytes ==
+	      storage.diagonal.capacity * storage.diagonal.element_bytes);
+	CHECK(stats.lookup_capacity_bytes ==
+	      storage.lookup.capacity * storage.lookup.element_bytes);
+	CHECK(stats.native_host_element_bytes == 0U);
+	CHECK_FALSE(stats.host_arithmetic_overflow);
+	CHECK_FALSE(stats.overflow);
+}
+
+TEST_CASE("Native cache capacity storage remains stable across misses and hits",
+          "[quest_executor][cache][stats][capacity]") {
+	FailingNativeApi api;
+	auto const dense = make_asymmetric_unitary();
+	auto const diagonal = make_complex_diagonal();
+	auto cache = FakeNativeCache::create(api, NativeCachePlan{2U, 2U});
+	REQUIRE(cache);
+	auto const reserved = NativeCacheProbe::storage_snapshot(*cache);
+	auto const reserved_stats = cache->stats();
+
+	REQUIRE(cache->get_or_compile(dense, gates::Orientation::forward));
+	REQUIRE(cache->get_or_compile(dense, gates::Orientation::forward));
+	REQUIRE(cache->get_or_compile(diagonal, gates::Orientation::forward));
+	REQUIRE(cache->get_or_compile(diagonal, gates::Orientation::forward));
+
+	auto const populated = NativeCacheProbe::storage_snapshot(*cache);
+	auto const populated_stats = cache->stats();
+	CHECK(populated.dense.capacity == reserved.dense.capacity);
+	CHECK(populated.diagonal.capacity == reserved.diagonal.capacity);
+	CHECK(populated.lookup.capacity == reserved.lookup.capacity);
+	CHECK(populated.dense.data_identity == reserved.dense.data_identity);
+	CHECK(populated.diagonal.data_identity == reserved.diagonal.data_identity);
+	CHECK(populated.lookup.data_identity == reserved.lookup.data_identity);
+	CHECK(populated_stats.dense_owner_capacity_bytes ==
+	      reserved_stats.dense_owner_capacity_bytes);
+	CHECK(populated_stats.diagonal_owner_capacity_bytes ==
+	      reserved_stats.diagonal_owner_capacity_bytes);
+	CHECK(populated_stats.lookup_capacity_bytes ==
+	      reserved_stats.lookup_capacity_bytes);
+	CHECK(populated_stats.native_host_element_bytes ==
+	      dense->bytes() + diagonal->bytes());
+	CHECK(populated_stats.native_matrix_compilations == 2U);
+	CHECK(populated_stats.native_matrix_cache_hits == 2U);
+
+	REQUIRE(cache->get_or_compile(dense, gates::Orientation::forward));
+	REQUIRE(cache->get_or_compile(diagonal, gates::Orientation::forward));
+
+	CHECK(NativeCacheProbe::storage_snapshot(*cache) == populated);
+	auto const warmed_stats = cache->stats();
+	CHECK(warmed_stats.dense_owner_capacity_bytes ==
+	      populated_stats.dense_owner_capacity_bytes);
+	CHECK(warmed_stats.diagonal_owner_capacity_bytes ==
+	      populated_stats.diagonal_owner_capacity_bytes);
+	CHECK(warmed_stats.lookup_capacity_bytes ==
+	      populated_stats.lookup_capacity_bytes);
+	CHECK(warmed_stats.native_host_element_bytes ==
+	      populated_stats.native_host_element_bytes);
+	CHECK(warmed_stats.native_matrix_compilations == 2U);
+	CHECK(warmed_stats.native_matrix_cache_hits == 4U);
+}
+
+TEST_CASE("Every native cache capacity byte product saturates independently",
+          "[quest_executor][cache][stats][capacity][boundary]") {
+	constexpr auto maximum = std::numeric_limits<std::size_t>::max();
+	constexpr auto exact = NativeCacheProbe::capacity_bytes(
+			NativeCacheCapacityInput{.dense_capacity = maximum,
+	                             .dense_element_bytes = 1U,
+	                             .diagonal_capacity = maximum,
+	                             .diagonal_element_bytes = 1U,
+	                             .lookup_capacity = maximum,
+	                             .lookup_element_bytes = 1U});
+	STATIC_REQUIRE(exact ==
+	               NativeCacheCapacityBytes{maximum, maximum, maximum, false});
+
+	auto const cases = std::array{
+			NativeCacheCapacityInput{.dense_capacity = maximum,
+	                             .dense_element_bytes = 2U},
+			NativeCacheCapacityInput{.diagonal_capacity = maximum,
+	                             .diagonal_element_bytes = 2U},
+			NativeCacheCapacityInput{.lookup_capacity = maximum,
+	                             .lookup_element_bytes = 2U},
+	};
+	for (auto const index : std::views::iota(std::size_t{}, cases.size())) {
+		CAPTURE(index);
+		auto const bytes = NativeCacheProbe::capacity_bytes(cases[index]);
+		CHECK(bytes.overflow);
+		auto const fields = std::array{
+				bytes.dense_owner_capacity_bytes,
+				bytes.diagonal_owner_capacity_bytes,
+				bytes.lookup_capacity_bytes,
+		};
+		CHECK(fields[index] == maximum);
+		CHECK(std::ranges::count(fields, std::size_t{}) == 2);
+		auto const stats = NativeCacheProbe::record_capacity_bytes({}, bytes);
+		CHECK(stats.overflow);
+		CHECK(stats.host_arithmetic_overflow);
+	}
 }
 
 TEST_CASE("Native cache planning counts typed payload occurrences only",
@@ -355,7 +479,17 @@ TEST_CASE("Native cache plan and vector limits are exactly inclusive",
 		FailingNativeApi api;
 		auto cache = NativeCacheProbe::create(api, test.plan, test.limits);
 		REQUIRE(cache);
-		CHECK(cache->stats() == NativeMatrixCacheStats{});
+		auto const storage = NativeCacheProbe::storage_snapshot(*cache);
+		auto const stats = cache->stats();
+		CHECK(stats.native_matrix_compilations == 0U);
+		CHECK(stats.native_matrix_cache_hits == 0U);
+		CHECK(stats.native_host_element_bytes == 0U);
+		CHECK(stats.dense_owner_capacity_bytes ==
+		      storage.dense.capacity * storage.dense.element_bytes);
+		CHECK(stats.diagonal_owner_capacity_bytes ==
+		      storage.diagonal.capacity * storage.diagonal.element_bytes);
+		CHECK(stats.lookup_capacity_bytes ==
+		      storage.lookup.capacity * storage.lookup.element_bytes);
 		CHECK(api.attempt_records().empty());
 	}
 }
@@ -373,6 +507,12 @@ TEST_CASE("Native cache compilation shares null-safe payload classification",
 			dense.error(),
 			PayloadIssue{PayloadIssueCode::null_handle, 0U,
 	                 PreparedPayloadHandle{circuit::UnitaryHandle{}}.index()});
+	auto identity = cache->dense_application_identity(
+			circuit::UnitaryHandle{}, gates::Orientation::forward);
+	REQUIRE_FALSE(identity);
+	CHECK(identity.error() ==
+	      PayloadIssue{PayloadIssueCode::null_handle, 0U,
+	                   PreparedPayloadHandle{circuit::UnitaryHandle{}}.index()});
 
 	auto diagonal = cache->get_or_compile(circuit::DiagonalHandle{},
 	                                      gates::Orientation::forward);
@@ -510,6 +650,7 @@ TEST_CASE("Dense cache keys preserve identity and orientation",
 	auto const payload = make_asymmetric_unitary();
 	auto cache = FakeNativeCache::create(api, NativeCachePlan{2U, 0U});
 	REQUIRE(cache);
+	auto const reserved_stats = cache->stats();
 
 	auto forward = cache->get_or_compile(payload, gates::Orientation::forward);
 	auto forward_hit =
@@ -563,10 +704,66 @@ TEST_CASE("Dense cache keys preserve identity and orientation",
 						.native_matrix_cache_hits = 2U,
 						.dense_native_matrices = 2U,
 						.diagonal_native_matrices = 0U,
+						.dense_owner_capacity_bytes =
+								reserved_stats.dense_owner_capacity_bytes,
+						.diagonal_owner_capacity_bytes =
+								reserved_stats.diagonal_owner_capacity_bytes,
+						.lookup_capacity_bytes = reserved_stats.lookup_capacity_bytes,
 						.native_host_element_bytes = 2U * payload->bytes(),
 						.peak_native_host_element_bytes = 2U * payload->bytes(),
 						.live_native_handles = 2U,
 						.overflow = false});
+}
+
+TEST_CASE("Dense application identity is fixed before native compilation",
+          "[quest_executor][cache][dense][identity]") {
+	FailingNativeApi api;
+	auto const payload = make_asymmetric_unitary();
+	auto const equal_payload = make_asymmetric_unitary();
+	auto cache = FakeNativeCache::create(api, NativeCachePlan{2U, 0U});
+	REQUIRE(cache);
+	FailingNativeApi second_api;
+	auto second_cache =
+			FakeNativeCache::create(second_api, NativeCachePlan{1U, 0U});
+	REQUIRE(second_cache);
+
+	auto const precompiled =
+			cache->dense_application_identity(payload, gates::Orientation::forward);
+	auto const repeated =
+			cache->dense_application_identity(payload, gates::Orientation::forward);
+	auto const adjoint =
+			cache->dense_application_identity(payload, gates::Orientation::adjoint);
+	auto const independent = cache->dense_application_identity(
+			equal_payload, gates::Orientation::forward);
+	auto const across_cache = second_cache->dense_application_identity(
+			payload, gates::Orientation::forward);
+	REQUIRE(precompiled);
+	REQUIRE(repeated);
+	REQUIRE(adjoint);
+	REQUIRE(independent);
+	REQUIRE(across_cache);
+	constexpr auto dense_domain_bit = std::uint64_t{1U} << 63U;
+	CHECK((precompiled->mode_bits & dense_domain_bit) != 0U);
+	auto const non_dense_identity = ApplicationIdentity{
+			.source_identity = precompiled->source_identity,
+			.parameter_bits = precompiled->parameter_bits,
+			.mode_bits = precompiled->mode_bits & ~dense_domain_bit,
+	};
+	CHECK(*precompiled == *repeated);
+	CHECK(*precompiled == *across_cache);
+	CHECK(*precompiled != *adjoint);
+	CHECK(*precompiled != *independent);
+	CHECK(*precompiled != non_dense_identity);
+	CHECK(api.attempt_records().empty());
+	CHECK(second_api.attempt_records().empty());
+
+	auto compiled = cache->get_or_compile(payload, gates::Orientation::forward);
+	auto hit = cache->get_or_compile(payload, gates::Orientation::forward);
+	REQUIRE(compiled);
+	REQUIRE(hit);
+	CHECK(compiled->value() == hit->value());
+	CHECK(cache->dense_application_identity(*compiled) == *precompiled);
+	CHECK(cache->dense_application_identity(*hit) == *precompiled);
 }
 
 TEST_CASE("Diagonal cache keys preserve identity and orientation",
@@ -575,6 +772,7 @@ TEST_CASE("Diagonal cache keys preserve identity and orientation",
 	auto const payload = make_complex_diagonal();
 	auto cache = FakeNativeCache::create(api, NativeCachePlan{0U, 2U});
 	REQUIRE(cache);
+	auto const reserved_stats = cache->stats();
 
 	auto forward = cache->get_or_compile(payload, gates::Orientation::forward);
 	auto forward_hit =
@@ -603,6 +801,11 @@ TEST_CASE("Diagonal cache keys preserve identity and orientation",
 						.native_matrix_cache_hits = 2U,
 						.dense_native_matrices = 0U,
 						.diagonal_native_matrices = 2U,
+						.dense_owner_capacity_bytes =
+								reserved_stats.dense_owner_capacity_bytes,
+						.diagonal_owner_capacity_bytes =
+								reserved_stats.diagonal_owner_capacity_bytes,
+						.lookup_capacity_bytes = reserved_stats.lookup_capacity_bytes,
 						.native_host_element_bytes = 2U * payload->bytes(),
 						.peak_native_host_element_bytes = 2U * payload->bytes(),
 						.live_native_handles = 2U,
@@ -712,6 +915,7 @@ TEST_CASE("Dense cache compilation rolls back every injected failure",
 		{
 			auto cache = FakeNativeCache::create(api, NativeCachePlan{1U, 0U});
 			REQUIRE(cache);
+			auto const reserved_stats = cache->stats();
 			auto result = cache->get_or_compile(payload, gates::Orientation::forward);
 			REQUIRE_FALSE(result);
 			auto const operation = failure == 0U ? NativeOperation::create
@@ -722,7 +926,7 @@ TEST_CASE("Dense cache compilation rolls back every injected failure",
 					result.error(),
 					NativeError{NativeErrorCode::operation_failed, operation,
 			                NativeResourceKind::dense, failure});
-			CHECK(cache->stats() == NativeMatrixCacheStats{});
+			CHECK(cache->stats() == reserved_stats);
 			CHECK(payload->value() == original);
 			CHECK(api.counts(NativeResourceKind::dense).live == 0U);
 			auto retried =
@@ -749,6 +953,7 @@ TEST_CASE("Diagonal cache compilation rolls back every injected failure",
 		{
 			auto cache = FakeNativeCache::create(api, NativeCachePlan{0U, 1U});
 			REQUIRE(cache);
+			auto const reserved_stats = cache->stats();
 			auto result = cache->get_or_compile(payload, gates::Orientation::forward);
 			REQUIRE_FALSE(result);
 			auto const operation = failure == 0U ? NativeOperation::create
@@ -759,7 +964,7 @@ TEST_CASE("Diagonal cache compilation rolls back every injected failure",
 					result.error(),
 					NativeError{NativeErrorCode::operation_failed, operation,
 			                NativeResourceKind::diagonal, failure});
-			CHECK(cache->stats() == NativeMatrixCacheStats{});
+			CHECK(cache->stats() == reserved_stats);
 			CHECK(payload->value() == original);
 			CHECK(api.counts(NativeResourceKind::diagonal).live == 0U);
 			auto retried =
@@ -823,15 +1028,60 @@ TEST_CASE("Cache teardown is reverse storage order per representation",
 TEST_CASE("Moved native caches transfer all ownership once",
           "[quest_executor][cache][move]") {
 	FailingNativeApi api;
-	auto const payload = make_asymmetric_unitary();
+	auto const dense = make_asymmetric_unitary();
+	auto const diagonal = make_complex_diagonal();
 	{
-		auto created = FakeNativeCache::create(api, NativeCachePlan{1U, 0U});
+		auto created = FakeNativeCache::create(api, NativeCachePlan{1U, 1U});
 		REQUIRE(created);
-		REQUIRE(created->get_or_compile(payload, gates::Orientation::forward));
+		auto const dense_identity = created->dense_application_identity(
+				dense, gates::Orientation::forward);
+		REQUIRE(dense_identity);
+		auto dense_index =
+				created->get_or_compile(dense, gates::Orientation::forward);
+		REQUIRE(dense_index);
+		REQUIRE(created->get_or_compile(diagonal, gates::Orientation::forward));
+		auto const populated = NativeCacheProbe::storage_snapshot(*created);
+		auto const populated_stats = created->stats();
+
 		FakeNativeCache moved{std::move(*created)};
-		CHECK(moved.stats().live_native_handles == 1U);
+
+		CHECK(moved.dense_application_identity(*dense_index) == *dense_identity);
+		CHECK(NativeCacheProbe::storage_snapshot(moved) == populated);
+		auto const moved_stats = moved.stats();
+		CHECK(moved_stats.dense_owner_capacity_bytes ==
+		      populated_stats.dense_owner_capacity_bytes);
+		CHECK(moved_stats.diagonal_owner_capacity_bytes ==
+		      populated_stats.diagonal_owner_capacity_bytes);
+		CHECK(moved_stats.lookup_capacity_bytes ==
+		      populated_stats.lookup_capacity_bytes);
+		CHECK(moved_stats.live_native_handles == 2U);
+
+		auto const moved_from_storage =
+				NativeCacheProbe::storage_snapshot(*created);
+		CHECK(moved_from_storage.dense.size == 0U);
+		CHECK(moved_from_storage.dense.capacity == 0U);
+		CHECK(moved_from_storage.diagonal.size == 0U);
+		CHECK(moved_from_storage.diagonal.capacity == 0U);
+		CHECK(moved_from_storage.lookup.size == 0U);
+		CHECK(moved_from_storage.lookup.capacity == 0U);
+
+		auto const moved_from_stats = created->stats();
+		CHECK(moved_from_stats.native_matrix_compilations == 0U);
+		CHECK(moved_from_stats.native_matrix_cache_hits == 0U);
+		CHECK(moved_from_stats.dense_native_matrices == 0U);
+		CHECK(moved_from_stats.diagonal_native_matrices == 0U);
+		CHECK(moved_from_stats.dense_owner_capacity_bytes == 0U);
+		CHECK(moved_from_stats.diagonal_owner_capacity_bytes == 0U);
+		CHECK(moved_from_stats.lookup_capacity_bytes == 0U);
+		CHECK(moved_from_stats.native_host_element_bytes == 0U);
+		CHECK(moved_from_stats.peak_native_host_element_bytes == 0U);
+		CHECK(moved_from_stats.live_native_handles == 0U);
+		CHECK_FALSE(moved_from_stats.host_arithmetic_overflow);
+		CHECK_FALSE(moved_from_stats.overflow);
 	}
 	CHECK(api.counts(NativeResourceKind::dense) ==
+	      NativeResourceCounts{1U, 1U, 0U});
+	CHECK(api.counts(NativeResourceKind::diagonal) ==
 	      NativeResourceCounts{1U, 1U, 0U});
 }
 
@@ -843,7 +1093,6 @@ TEST_CASE("Every additive cache statistic uses saturating arithmetic",
 			&NativeMatrixCacheStats::native_matrix_cache_hits,
 			&NativeMatrixCacheStats::dense_native_matrices,
 			&NativeMatrixCacheStats::diagonal_native_matrices,
-			&NativeMatrixCacheStats::native_host_element_bytes,
 			&NativeMatrixCacheStats::live_native_handles,
 	};
 	for (auto const field : fields) {
@@ -852,7 +1101,16 @@ TEST_CASE("Every additive cache statistic uses saturating arithmetic",
 		auto const updated = NativeCacheProbe::add_stat(initial, field, 1U);
 		CHECK(updated.*field == maximum);
 		CHECK(updated.overflow);
+		CHECK_FALSE(updated.host_arithmetic_overflow);
 	}
+
+	auto host_bytes = NativeMatrixCacheStats{};
+	host_bytes.native_host_element_bytes = maximum;
+	host_bytes = NativeCacheProbe::add_stat(
+			host_bytes, &NativeMatrixCacheStats::native_host_element_bytes, 1U);
+	CHECK(host_bytes.native_host_element_bytes == maximum);
+	CHECK(host_bytes.overflow);
+	CHECK(host_bytes.host_arithmetic_overflow);
 }
 
 TEST_CASE("Quest cache compiles exact forward and adjoint native values",

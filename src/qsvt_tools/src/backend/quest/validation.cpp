@@ -395,6 +395,14 @@ template <class Gate>
 					view.instruction_index, position));
 		}
 	}
+	if constexpr (uses_structural_control_workspace<Gate>) {
+		if (!structural_control_count(view.targets.size(), view.controls.size())) {
+			return std::unexpected(instruction_issue(
+					InstructionIssueCode::size_overflow, InstructionField::controls,
+					view.instruction_index, view.controls.size(),
+					view.targets.size() - 1U, static_cast<std::size_t>(INT_MAX)));
+		}
+	}
 	for (auto const position :
 	     std::views::iota(std::size_t{}, view.targets.size())) {
 		auto const value = view.targets[position].value;
@@ -566,6 +574,25 @@ auto checked_instruction(LoweredProgram const& program,
 	};
 }
 
+auto ValidatedLoweredProgram::instruction(std::size_t instruction_index)
+		const noexcept -> InstructionView {
+	auto const& selected_program = program();
+	assert(instruction_index < selected_program.instructions.size());
+	auto const& selected = selected_program.instructions[instruction_index];
+	return InstructionView{
+			.instruction_index = instruction_index,
+			.instruction = std::cref(selected),
+			.targets = std::span{selected_program.targets}.subspan(
+					selected.targets.offset, selected.targets.count),
+			.controls = std::span{selected_program.controls}.subspan(
+					selected.controls.offset, selected.controls.count),
+			.scalars = std::span{selected_program.scalars}.subspan(
+					selected.scalars.offset, selected.scalars.count),
+			.payloads = std::span{selected_program.payloads}.subspan(
+					selected.payloads.offset, selected.payloads.count),
+	};
+}
+
 auto classify_native_request(PreparedPayloadHandle const& payload,
                              std::size_t payload_index) noexcept
 		-> std::expected<std::optional<NativeRequest>, PayloadIssue> {
@@ -601,6 +628,13 @@ auto classify_native_request(PreparedPayloadHandle const& payload,
 auto validate_lowered_program(LoweredProgram const& program,
                               NumericEnvironmentFingerprint const& fingerprint)
 		-> std::expected<ValidatedLoweredProgram, ProgramIssue> {
+	return validate_lowered_program(program, fingerprint, {});
+}
+
+auto validate_lowered_program(LoweredProgram const& program,
+	                          NumericEnvironmentFingerprint const& fingerprint,
+	                          ValidationObserverRef observer)
+		-> std::expected<ValidatedLoweredProgram, ProgramIssue> {
 	if (program.required_qubits > static_cast<std::uint32_t>(INT_MAX)) {
 		return std::unexpected(ProgramIssue{instruction_issue(
 				InstructionIssueCode::size_overflow, InstructionField::qubit, 0U,
@@ -625,6 +659,7 @@ auto validate_lowered_program(LoweredProgram const& program,
 					position;
 			validated_payloads[payload_index] = true;
 		}
+		observer.observe(instruction_index);
 	}
 	for (auto const payload_index :
 	     std::views::iota(std::size_t{}, program.payloads.size())) {

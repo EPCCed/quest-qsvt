@@ -3,7 +3,6 @@
 #include "instruction.hpp"
 
 #include <circuit/circuit.hpp>
-#include <circuit/circuit_access.hpp>
 #include <circuit/execution_walk_v1.hpp>
 #include <circuit/inspection.hpp>
 #include <gates/registry.hpp>
@@ -28,51 +27,19 @@ using LoweringError = std::variant<TraversalLoweringError, OperandBankOverflow>;
 template <class Gate>
 struct lowering_traits;
 
-#define QSVT_QUEST_LOWERING_GATES(X) \
-	X(gates::GQSVTRotation)            \
-	X(gates::PauliX)                   \
-	X(gates::PauliY)                   \
-	X(gates::PauliZ)                   \
-	X(gates::Hadamard)                 \
-	X(gates::Phase)                    \
-	X(gates::TGate)                    \
-	X(gates::RotateX)                  \
-	X(gates::RotateY)                  \
-	X(gates::RotateZ)                  \
-	X(gates::AxisRotation)             \
-	X(gates::Swap)                     \
-	X(gates::SqrtSwap)                 \
-	X(gates::MultiQubitPhaseFlip)      \
-	X(gates::MultiQubitPhaseShift)     \
-	X(gates::PhaseGadget)              \
-	X(gates::PauliString)              \
-	X(gates::PauliGadget)              \
-	X(gates::DiagonalUnitary)          \
-	X(gates::DenseUnitary)             \
-	X(gates::ProjectorPhase)           \
-	X(gates::ProjectorReflection)
+template <gates::UnitaryGate Gate>
+struct lowering_traits<Gate> {
+	inline static constexpr std::uint16_t gate_ordinal =
+			static_cast<std::uint16_t>(
+					boost::mp11::mp_find<gates::gate_registry, Gate>::value);
+	template <class Sink>
+	static auto lower(Sink& sink, circuit::detail::ExecutionEmissionV1 emission)
+			-> decltype(sink.template append<Gate>(emission)) {
+		return sink.template append<Gate>(emission);
+	}
+};
 
-#define QSVT_QUEST_LOWERING_TYPE(Gate) Gate,
-using lowering_registry = boost::mp11::mp_list<QSVT_QUEST_LOWERING_GATES(
-		QSVT_QUEST_LOWERING_TYPE) void>;
-using lowering_gate_registry = boost::mp11::mp_pop_back<lowering_registry>;
-#undef QSVT_QUEST_LOWERING_TYPE
-
-#define QSVT_QUEST_DECLARE_LOWERING(Gate)                                 \
-	template <>                                                             \
-	struct lowering_traits<Gate> {                                          \
-		inline static constexpr std::uint16_t gate_ordinal =                  \
-				static_cast<std::uint16_t>(                                       \
-						boost::mp11::mp_find<gates::gate_registry, Gate>::value);     \
-		template <class Sink>                                                 \
-		static auto lower(Sink& sink, circuit::detail::ExecutionEmissionV1 e) \
-				-> decltype(sink.template append<Gate>(e)) {                      \
-			return sink.template append<Gate>(e);                               \
-		}                                                                     \
-	};
-QSVT_QUEST_LOWERING_GATES(QSVT_QUEST_DECLARE_LOWERING)
-#undef QSVT_QUEST_DECLARE_LOWERING
-#undef QSVT_QUEST_LOWERING_GATES
+using lowering_gate_registry = gates::gate_registry;
 
 struct LoweringTraitsProbe {
 	template <gates::UnitaryGate Gate>
@@ -118,15 +85,13 @@ struct LoweringLimits {
 		circuit::detail::FrozenGraph const& graph,
 		LoweringLimits limits) -> std::expected<LoweredProgram, LoweringError>;
 
+[[nodiscard]] auto lower_program(circuit::SemanticCircuitViewV1 const&)
+		-> std::expected<LoweredProgram, LoweringError>;
+
 template <circuit::CircuitCapabilities Caps>
 [[nodiscard]] auto lower_program(circuit::Circuit<Caps> const& circuit)
 		-> std::expected<LoweredProgram, LoweringError> {
-	auto graph = circuit::detail::CircuitAccess::graph(circuit);
-	auto lowered = lower_program_semantic_v1(*graph, LoweringLimits{});
-	if (lowered) {
-		lowered->required_qubits = circuit::required_qubits(circuit);
-	}
-	return lowered;
+	return lower_program(circuit::semantic_view_v1(circuit));
 }
 
 namespace testing {
@@ -155,10 +120,11 @@ template <circuit::CircuitCapabilities Caps>
 [[nodiscard]] auto lower_program_with_limits(
 		circuit::Circuit<Caps> const& circuit,
 		LoweringLimits limits) -> std::expected<LoweredProgram, LoweringError> {
-	auto graph = circuit::detail::CircuitAccess::graph(circuit);
-	auto lowered = lower_program_semantic_v1(*graph, limits);
+	auto const view = circuit::semantic_view_v1(circuit);
+	auto const& graph = circuit::detail::SemanticCircuitViewAccessV1::graph(view);
+	auto lowered = lower_program_semantic_v1(graph, limits);
 	if (lowered) {
-		lowered->required_qubits = circuit::required_qubits(circuit);
+		lowered->required_qubits = graph.shape().qubits;
 	}
 	return lowered;
 }

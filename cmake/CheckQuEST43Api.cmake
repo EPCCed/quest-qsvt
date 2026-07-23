@@ -38,10 +38,19 @@ function(quest_qsvt_check_quest43_api quest_target)
 
 #include <concepts>
 #include <complex>
+#include <utility>
 
 static_assert(std::same_as<qreal, double>);
 static_assert(std::same_as<qcomp, std::complex<double>>);
 static_assert(std::same_as<qindex, long long>);
+static_assert(std::same_as<decltype(std::declval<Qureg>().numQubits), int>);
+static_assert(
+		std::same_as<decltype(std::declval<Qureg>().isDensityMatrix), int>);
+static_assert(std::same_as<decltype(std::declval<Qureg>().numAmps), qindex>);
+static_assert(
+		std::same_as<decltype(std::declval<Qureg>().isDistributed), int>);
+static_assert(
+		std::same_as<decltype(std::declval<Qureg>().numAmpsPerNode), qindex>);
 
 int main() {
 	return 0;
@@ -94,8 +103,16 @@ int main() {
 #include <concepts>
 #include <utility>
 
+static_assert(std::same_as<decltype(std::declval<CompMatr>().numQubits), int>);
+static_assert(std::same_as<decltype(std::declval<CompMatr>().numRows), qindex>);
 static_assert(std::same_as<
-	decltype(std::declval<CompMatr>().isApproxUnitary), int*>);
+		decltype(std::declval<CompMatr>().isApproxUnitary), int*>);
+static_assert(std::same_as<decltype(std::declval<CompMatr>().cpuElems), qcomp**>);
+static_assert(
+		std::same_as<decltype(std::declval<CompMatr>().cpuElemsFlat), qcomp*>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr>().numQubits), int>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr>().numElems), qindex>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr>().cpuElems), qcomp*>);
 
 template <class Pointer>
 void require_symbol(Pointer pointer) {
@@ -123,7 +140,24 @@ int main() {
 		[=[
 #include <quest.h>
 
+#include <concepts>
 #include <cstdlib>
+#include <utility>
+
+static_assert(std::same_as<decltype(std::declval<CompMatr1>().numQubits), int>);
+static_assert(std::same_as<decltype(std::declval<CompMatr1>().numRows), qindex>);
+static_assert(
+		std::same_as<decltype(std::declval<CompMatr1>().elems), qcomp[2][2]>);
+static_assert(std::same_as<decltype(std::declval<CompMatr2>().numQubits), int>);
+static_assert(std::same_as<decltype(std::declval<CompMatr2>().numRows), qindex>);
+static_assert(
+		std::same_as<decltype(std::declval<CompMatr2>().elems), qcomp[4][4]>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr1>().numQubits), int>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr1>().numElems), qindex>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr1>().elems), qcomp[2]>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr2>().numQubits), int>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr2>().numElems), qindex>);
+static_assert(std::same_as<decltype(std::declval<DiagMatr2>().elems), qcomp[4]>);
 
 template <class Pointer>
 void require_symbol(Pointer pointer) {
@@ -199,7 +233,7 @@ int main() {
 
 	_quest_qsvt_check_quest43_group(
 		"${quest_target}"
-		"named gate dispatch"
+		"named executor primitives"
 		[=[
 #include <quest.h>
 
@@ -218,12 +252,6 @@ int main() {
 	using ControlledOneTarget = void(Qureg, int*, int*, int, int);
 	using TwoTarget = void(Qureg, int, int);
 	using ControlledTwoTarget = void(Qureg, int*, int*, int, int, int);
-	using Rotation = void(Qureg, int, qreal);
-	using ControlledRotation = void(Qureg, int*, int*, int, int, qreal);
-	using AxisRotation = void(Qureg, int, qreal, qreal, qreal, qreal);
-	using ControlledAxisRotation =
-			void(Qureg, int*, int*, int, int, qreal, qreal, qreal, qreal);
-	using MultiTarget = void(Qureg, int*, int);
 	using MultiTargetRotation = void(Qureg, int*, int, qreal);
 	using ControlledMultiTargetRotation =
 			void(Qureg, int*, int*, int, int*, int, qreal);
@@ -234,15 +262,10 @@ int main() {
 			void(Qureg, int*, int*, int, PauliStr, qreal);
 
 	require_symbol(static_cast<OneTarget*>(&applyS));
-	require_symbol(static_cast<OneTarget*>(&applyT));
-	require_symbol(static_cast<OneTarget*>(&applyHadamard));
 	require_symbol(static_cast<OneTarget*>(&applyPauliX));
 	require_symbol(static_cast<OneTarget*>(&applyPauliY));
 	require_symbol(static_cast<OneTarget*>(&applyPauliZ));
 	require_symbol(static_cast<ControlledOneTarget*>(&applyMultiStateControlledS));
-	require_symbol(static_cast<ControlledOneTarget*>(&applyMultiStateControlledT));
-	require_symbol(static_cast<ControlledOneTarget*>(
-			&applyMultiStateControlledHadamard));
 	require_symbol(static_cast<ControlledOneTarget*>(
 			&applyMultiStateControlledPauliX));
 	require_symbol(static_cast<ControlledOneTarget*>(
@@ -250,25 +273,8 @@ int main() {
 	require_symbol(static_cast<ControlledOneTarget*>(
 			&applyMultiStateControlledPauliZ));
 	require_symbol(static_cast<TwoTarget*>(&applySwap));
-	require_symbol(static_cast<TwoTarget*>(&applySqrtSwap));
 	require_symbol(static_cast<ControlledTwoTarget*>(
 			&applyMultiStateControlledSwap));
-	require_symbol(static_cast<ControlledTwoTarget*>(
-			&applyMultiStateControlledSqrtSwap));
-	require_symbol(static_cast<Rotation*>(&applyRotateX));
-	require_symbol(static_cast<Rotation*>(&applyRotateY));
-	require_symbol(static_cast<Rotation*>(&applyRotateZ));
-	require_symbol(static_cast<ControlledRotation*>(
-			&applyMultiStateControlledRotateX));
-	require_symbol(static_cast<ControlledRotation*>(
-			&applyMultiStateControlledRotateY));
-	require_symbol(static_cast<ControlledRotation*>(
-			&applyMultiStateControlledRotateZ));
-	require_symbol(static_cast<AxisRotation*>(&applyRotateAroundAxis));
-	require_symbol(static_cast<ControlledAxisRotation*>(
-			&applyMultiStateControlledRotateAroundAxis));
-	require_symbol(static_cast<MultiTarget*>(&applyMultiQubitPhaseFlip));
-	require_symbol(static_cast<MultiTargetRotation*>(&applyMultiQubitPhaseShift));
 	require_symbol(static_cast<MultiTargetRotation*>(&applyPhaseGadget));
 	require_symbol(static_cast<ControlledMultiTargetRotation*>(
 			&applyMultiStateControlledPhaseGadget));
@@ -289,7 +295,20 @@ int main() {
 		[=[
 #include <quest.h>
 
+#include <climits>
+#include <concepts>
 #include <cstdlib>
+#include <limits>
+#include <utility>
+
+static_assert(std::numeric_limits<PAULI_MASK_TYPE>::is_integer);
+static_assert(!std::numeric_limits<PAULI_MASK_TYPE>::is_signed);
+static_assert(std::numeric_limits<PAULI_MASK_TYPE>::digits == 64);
+static_assert(sizeof(PAULI_MASK_TYPE) * CHAR_BIT == 64);
+static_assert(std::same_as<
+		decltype(std::declval<PauliStr>().lowPaulis), PAULI_MASK_TYPE>);
+static_assert(std::same_as<
+		decltype(std::declval<PauliStr>().highPaulis), PAULI_MASK_TYPE>);
 
 template <class Pointer>
 void require_symbol(Pointer pointer) {

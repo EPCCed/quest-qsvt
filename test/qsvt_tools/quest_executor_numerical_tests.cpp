@@ -1313,7 +1313,7 @@ TEST_CASE("Certificate capabilities are consumed exactly once",
 	CHECK(calls == 1U);
 }
 
-TEST_CASE("Cache certificate identity is derived independently from its key",
+TEST_CASE("Precompiled cache proof identity survives native compilation",
           "[quest_executor_numerical][certificate][cache_identity]") {
 	constexpr auto inverse_root_two = 0x1.6a09e667f3bcdp-1;
 	Eigen::Matrix2cd value;
@@ -1325,8 +1325,22 @@ TEST_CASE("Cache certificate identity is derived independently from its key",
 	auto cache =
 			NativeMatrixCache<QuestNativeApi>::create(api, NativeCachePlan{1U, 0U});
 	REQUIRE(cache);
+	auto const precompiled_identity =
+			cache->dense_application_identity(*payload, Orientation::forward);
+	REQUIRE(precompiled_identity);
+	auto context = proof_context(std::numeric_limits<double>::max());
+	context.application = *precompiled_identity;
+	auto proof = prove_dense(circuit::PayloadNumericsAccess::numerics(**payload),
+	                         Orientation::forward, context);
+	REQUIRE(proof);
+
 	auto index = cache->get_or_compile(*payload, Orientation::forward);
+	auto hit = cache->get_or_compile(*payload, Orientation::forward);
 	REQUIRE(index);
+	REQUIRE(hit);
+	CHECK(hit->value() == index->value());
+	CHECK(cache->dense_application_identity(*index) == *precompiled_identity);
+	CHECK(cache->dense_application_identity(*hit) == *precompiled_identity);
 
 	auto forged_context = proof_context(std::numeric_limits<double>::max());
 	forged_context.application = ApplicationIdentity{7U, 8U, 9U};
@@ -1348,11 +1362,6 @@ TEST_CASE("Cache certificate identity is derived independently from its key",
 	      CertificateIssueCode::application_mismatch);
 	CHECK(calls == 0U);
 
-	auto context = proof_context(std::numeric_limits<double>::max());
-	context.application = cache->dense_application_identity(*index);
-	auto proof = prove_dense(circuit::PayloadNumericsAccess::numerics(**payload),
-	                         Orientation::forward, context);
-	REQUIRE(proof);
 	auto accepted = testing::with_unitary_certificate(
 			cache->bind_dense_certificate(*index, context), std::move(*proof),
 			[&](CompMatr const&) -> std::expected<void, NativeError> {

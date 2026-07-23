@@ -37,11 +37,12 @@ template <class Error>
 [[nodiscard]] auto plan_validated_program_impl(
 		LoweredProgram const& program,
 		NumericEnvironmentFingerprint const& fingerprint,
-		ProgramPlannerFunctions planners)
+		ProgramPlannerFunctions planners,
+		ValidationObserverRef observer = {})
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue> {
 	assert(planners.native_cache != nullptr);
 	assert(planners.structured_scratch != nullptr);
-	auto validated = validate_lowered_program(program, fingerprint);
+	auto validated = validate_lowered_program(program, fingerprint, observer);
 	if (!validated) {
 		return std::unexpected(planning_issue(validated.error()));
 	}
@@ -69,13 +70,23 @@ auto plan_validated_program(LoweredProgram const& program,
 	return plan_validated_program_impl(program, fingerprint, production_planners);
 }
 
+auto plan_validated_program(LoweredProgram const& program,
+	                        NumericEnvironmentFingerprint const& fingerprint,
+	                        ProgramPlannerFunctions planners,
+	                        ValidationObserverRef observer)
+		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue> {
+	return plan_validated_program_impl(program, fingerprint, planners, observer);
+}
+
 namespace testing {
 
 auto plan_validated_program(LoweredProgram const& program,
                             NumericEnvironmentFingerprint const& fingerprint,
-                            ProgramPlannerFunctions planners)
+                            ProgramPlannerFunctions planners,
+	                        ValidationObserverRef observer)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue> {
-	return plan_validated_program_impl(program, fingerprint, planners);
+	return ::qsvt_tools::backend::quest::detail::plan_validated_program(
+			program, fingerprint, planners, observer);
 }
 
 }  // namespace testing

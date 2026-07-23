@@ -80,6 +80,32 @@ enum class NativeResourceKind : std::uint8_t {
 	diagonal,
 };
 
+/**
+ * Non-owning callbacks for observing native matrix lifetimes.
+ *
+ * The pointed-to context must outlive the QuestNativeApi using this observer.
+ * Callbacks run synchronously after a successful QuEST create or destroy call
+ * and are required to be allocation-free as part of this source-private
+ * diagnostic contract.
+ */
+struct NativeLifetimeObserverRef final {
+	void* context{};
+	void (*created)(void*, NativeResourceKind) noexcept{};
+	void (*destroyed)(void*, NativeResourceKind) noexcept{};
+
+	constexpr void observe_created(NativeResourceKind resource) const noexcept {
+		if (created != nullptr) {
+			created(context, resource);
+		}
+	}
+
+	constexpr void observe_destroyed(NativeResourceKind resource) const noexcept {
+		if (destroyed != nullptr) {
+			destroyed(context, resource);
+		}
+	}
+};
+
 struct NativeError final {
 	NativeErrorCode code{};
 	NativeOperation operation{};
@@ -154,6 +180,7 @@ class QuestNativeApi final {
 	auto operator=(QuestNativeApi&&) -> QuestNativeApi& = delete;
 
 	[[nodiscard]] auto environment_active() const noexcept -> bool;
+	void set_lifetime_observer(NativeLifetimeObserverRef observer) noexcept;
 
 	[[nodiscard]] auto create_comp_matrix(std::uint32_t qubits)
 			-> std::expected<CompMatrix, NativeError>;
@@ -178,6 +205,9 @@ class QuestNativeApi final {
 	[[nodiscard]] auto sync_diag(DiagMatrix& matrix)
 			-> std::expected<void, NativeError>;
 	void destroy_diag(DiagMatrix& matrix) noexcept;
+
+ private:
+	NativeLifetimeObserverRef lifetime_observer_{};
 };
 
 static_assert(NativeCompMatrApi<QuestNativeApi>);
