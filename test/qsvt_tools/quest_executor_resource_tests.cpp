@@ -191,11 +191,12 @@ TEST_CASE("Native resource types expose the exact private contract",
 	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<QuestNativeApi>);
 	STATIC_REQUIRE_FALSE(std::move_constructible<QuestNativeApi>);
 	STATIC_REQUIRE_FALSE(std::is_move_assignable_v<QuestNativeApi>);
-	STATIC_REQUIRE(sizeof(UnitaryFlagIdentity) == sizeof(int const*));
+	STATIC_REQUIRE(sizeof(UnitaryFlagIdentity) <= 2U * sizeof(std::uintptr_t));
 	STATIC_REQUIRE(std::equality_comparable<UnitaryFlagIdentity>);
 	STATIC_REQUIRE(std::is_nothrow_copy_constructible_v<UnitaryFlagIdentity>);
 	STATIC_REQUIRE(std::is_nothrow_copy_assignable_v<UnitaryFlagIdentity>);
 	STATIC_REQUIRE_FALSE(std::default_initializable<UnitaryFlagIdentity>);
+	STATIC_REQUIRE_FALSE(std::is_standard_layout_v<UnitaryFlagIdentity>);
 	STATIC_REQUIRE_FALSE(std::is_trivially_copyable_v<UnitaryFlagIdentity>);
 	STATIC_REQUIRE_FALSE(
 			std::constructible_from<UnitaryFlagIdentity, int const*>);
@@ -281,6 +282,21 @@ TEST_CASE("Native resource types expose the exact private contract",
 	                            FakeCompMatrix&>);
 	STATIC_REQUIRE(std::same_as<decltype(std::declval<FakeDiagOwner&>().get()),
 	                            FakeDiagMatrix&>);
+}
+
+TEST_CASE("Unitary flag identities expose equality without their address",
+          "[quest_executor][resources][identity]") {
+	auto first_flag = -1;
+	auto second_flag = -1;
+	auto const first =
+			testing::UnitaryFlagIdentityProbe::capture(std::addressof(first_flag));
+	auto const first_again =
+			testing::UnitaryFlagIdentityProbe::capture(std::addressof(first_flag));
+	auto const second =
+			testing::UnitaryFlagIdentityProbe::capture(std::addressof(second_flag));
+
+	CHECK(first == first_again);
+	CHECK_FALSE(first == second);
 }
 
 TEMPLATE_TEST_CASE("Inactive environments reject native owner creation",

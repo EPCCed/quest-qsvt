@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Token-aware allowlist for every QuEST isApproxUnitary access.
 
-The scanner removes C++ translation-phase-two line splices, then ignores
-comments and all ordinary/raw string and character literals. Every real
-identifier token must then occur in one exact audited expression. This prevents
-a write from being hidden behind a reference, pointer, helper, macro, mutation
-call, index, compound assignment, or physical-line boundary while remaining
+The scanner examines every UTF-8 compiler fragment below the source root,
+removes C++ translation-phase-two line splices, then ignores comments and all
+ordinary/raw string and character literals. Every real identifier token must
+then occur in one exact audited expression. This prevents a write from being
+hidden behind a reference, pointer, helper, macro, mutation call, include,
+index, compound assignment, or physical-line boundary while remaining
 independent of compiler-specific AST tooling.
 """
 
@@ -73,7 +74,7 @@ def cpp_tokens(source: str) -> list[Token]:
     tokens: list[Token] = []
     index = 0
     line = 1
-    multi = ("->*", "<<=", ">>=", "<=>", "::", "->", "==", "!=",
+    multi = ("%:%:", "->*", "<<=", ">>=", "<=>", "::", "->", "==", "!=",
              "<=", ">=", "++", "--", "+=", "-=", "*=", "/=", "%=",
              "&=", "|=", "^=", "&&", "||", "<<", ">>", "##", ".*")
     while index < len(source):
@@ -151,8 +152,8 @@ ALLOWLIST: dict[str, tuple[AllowedPattern, ...]] = {
                                    "=", "1", ";")),
         AllowedPattern("validate-null", ("matrix", ".", "matrix_", "->",
                                          FLAG, "==", "nullptr")),
-        AllowedPattern("read-state", ("*", "matrix", ".", "matrix_", "->",
-                                       FLAG)),
+        AllowedPattern("read-state", ("auto", "const", "flag_state", "=", "*",
+                                      "matrix", ".", "matrix_", "->", FLAG, ";")),
     ),
 }
 
@@ -168,9 +169,13 @@ def _matches(tokens: list[Token], flag_index: int,
 
 def audit_file(source_root: Path, path: Path) -> list[str]:
     relative = path.relative_to(source_root).as_posix()
-    tokens = cpp_tokens(path.read_bytes().decode("utf-8"))
+    try:
+        source = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        return [f"{relative}: audited source is not UTF-8: {error}"]
+    tokens = cpp_tokens(source)
     errors: list[str] = []
-    if any(token.value == "##" for token in tokens):
+    if any(token.value in {"##", "%:%:"} for token in tokens):
         errors.append(f"{relative}: token-pasting macros are forbidden in the "
                       "unitary-flag audited source tree")
     patterns = ALLOWLIST.get(relative, ())
@@ -196,7 +201,10 @@ def main() -> int:
     parser.add_argument("--source-root", required=True, type=Path)
     arguments = parser.parse_args()
     source_root = arguments.source_root.resolve()
-    files = sorted((*source_root.rglob("*.cpp"), *source_root.rglob("*.hpp")))
+    files = sorted(path for path in source_root.rglob("*")
+                   if path.is_file()
+                   and path.name != "CMakeLists.txt"
+                   and path.suffix != ".cmake")
     errors: list[str] = []
     for path in files:
         errors.extend(audit_file(source_root, path))

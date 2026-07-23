@@ -21,6 +21,12 @@ endif()
 function(write_attack_source root attack)
 	set(source_root "${root}/src/qsvt_tools/src/backend/quest")
 	file(MAKE_DIRECTORY "${source_root}")
+	if(ARGC GREATER 2)
+		set(flag_read "${ARGV2}")
+	else()
+		set(flag_read
+			"  auto const flag_state = *matrix.matrix_->isApproxUnitary;\n")
+	endif()
 	file(WRITE "${source_root}/native_api.cpp"
 		"UnitaryFlagIdentity capture_flag(CompMatr const& matrix) {\n"
 		"  return UnitaryFlagIdentity{matrix.isApproxUnitary};\n"
@@ -39,15 +45,25 @@ function(write_attack_source root attack)
 		"  if (matrix.matrix_->isApproxUnitary == nullptr) return;\n"
 		"  if (QuestNativeApi{}.comp_unitary_flag_identity(*matrix.matrix_) !=\n"
 		"      matrix.flag_identity_) return;\n"
-		"  auto const flag_state = *matrix.matrix_->isApproxUnitary;\n"
+		"${flag_read}"
 		"}\n")
 endfunction()
 
 function(write_fixture_source root fixture)
-	file(READ "${fixture_dir}/${fixture}.cpp" attack)
-	write_attack_source("${root}" "${attack}")
+	if(fixture STREQUAL "alias_replacement")
+		file(READ "${fixture_dir}/${fixture}.cpp" flag_read)
+		write_attack_source("${root}" "" "${flag_read}")
+	else()
+		file(READ "${fixture_dir}/${fixture}.cpp" attack)
+		write_attack_source("${root}" "${attack}")
+	endif()
+	if(fixture STREQUAL "included_fragment")
+		file(COPY_FILE "${fixture_dir}/evil.inc"
+			"${root}/src/qsvt_tools/src/backend/quest/evil.inc")
+	endif()
 endfunction()
 
+set(accepted_fixtures)
 foreach(fixture
 		indexed
 		reference
@@ -57,7 +73,10 @@ foreach(fixture
 		mutation_call
 		macro
 		compound
-		line_spliced)
+		line_spliced
+		alias_replacement
+		included_fragment
+		digraph)
 	set(root "${work_root}/${fixture}")
 	file(REMOVE_RECURSE "${root}")
 	write_fixture_source("${root}" "${fixture}")
@@ -70,9 +89,7 @@ foreach(fixture
 		ERROR_VARIABLE error
 	)
 	if(result EQUAL 0)
-		message(FATAL_ERROR
-			"unitary-flag audit accepted forbidden ${fixture} fixture:\n"
-			"${output}\n${error}")
+		list(APPEND accepted_fixtures "${fixture}")
 	endif()
 endforeach()
 
@@ -100,11 +117,16 @@ foreach(fixture line_spliced_crlf line_spliced_cr)
 		ERROR_VARIABLE error
 	)
 	if(result EQUAL 0)
-		message(FATAL_ERROR
-			"unitary-flag audit accepted forbidden ${fixture} fixture:\n"
-			"${output}\n${error}")
+		list(APPEND accepted_fixtures "${fixture}")
 	endif()
 endforeach()
+
+if(accepted_fixtures)
+	list(JOIN accepted_fixtures ", " accepted_fixture_list)
+	message(FATAL_ERROR
+		"unitary-flag audit accepted forbidden fixtures: "
+		"${accepted_fixture_list}")
+endif()
 
 set(root "${work_root}/comments_literals")
 file(REMOVE_RECURSE "${root}")

@@ -15,28 +15,41 @@ namespace testing {
 struct UnitaryFlagIdentityProbe;
 }  // namespace testing
 
+class UnitaryFlagIdentityPrefix {
+ protected:
+	UnitaryFlagIdentityPrefix() noexcept = default;
+
+ private:
+	[[maybe_unused]] std::uintptr_t const guard_{0x51A17E1U};
+};
+
 /** Equality-only identity for QuEST's private unitarity-cache flag. */
-class UnitaryFlagIdentity final {
+class UnitaryFlagIdentity final : private UnitaryFlagIdentityPrefix {
  public:
 	UnitaryFlagIdentity(UnitaryFlagIdentity const& other) noexcept
-			: address_{other.address_} {}
+			: UnitaryFlagIdentityPrefix{}, address_{other.address_} {}
 	auto operator=(UnitaryFlagIdentity const& other) noexcept
 			-> UnitaryFlagIdentity& {
 		address_ = other.address_;
 		return *this;
 	}
 	[[nodiscard]] auto operator==(UnitaryFlagIdentity const&) const noexcept
-			-> bool = default;
+			-> bool;
 
  private:
 	explicit UnitaryFlagIdentity(int const* address) noexcept
-			: address_{address} {}
+			: UnitaryFlagIdentityPrefix{}, address_{address} {}
 
 	int const* address_;
 
 	friend class QuestNativeApi;
 	friend struct testing::UnitaryFlagIdentityProbe;
 };
+
+inline auto UnitaryFlagIdentity::operator==(
+		UnitaryFlagIdentity const& other) const noexcept -> bool {
+	return address_ == other.address_;
+}
 
 namespace testing {
 
