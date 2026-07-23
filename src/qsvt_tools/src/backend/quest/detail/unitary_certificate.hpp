@@ -64,7 +64,7 @@ class CertifiedCompMatrRef final {
  private:
 	CertifiedCompMatrRef(CompMatr const&,
 	                     CompMatr const*,
-	                     void const*,
+	                     UnitaryFlagIdentity,
 	                     std::uint64_t const*,
 	                     std::uint64_t const*,
 	                     bool const*,
@@ -73,7 +73,7 @@ class CertifiedCompMatrRef final {
 
 	CompMatr const* matrix_{};
 	CompMatr const* expected_matrix_identity_{};
-	void const* flag_identity_{};
+	UnitaryFlagIdentity flag_identity_;
 	std::uint64_t const* content_generation_identity_{};
 	std::uint64_t const* ready_generation_identity_{};
 	bool const* ready_identity_{};
@@ -175,7 +175,7 @@ struct UnitaryCertificateProbe final {
 	[[nodiscard]] static auto bind(
 			CompMatr const& matrix,
 			CompMatr const* expected_matrix_identity,
-			void const* expected_flag_identity,
+			UnitaryFlagIdentity expected_flag_identity,
 			std::uint64_t const* content_generation_identity,
 			std::uint64_t const* ready_generation_identity,
 			bool const* ready_identity,

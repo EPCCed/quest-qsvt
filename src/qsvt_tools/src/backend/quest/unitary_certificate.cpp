@@ -35,7 +35,7 @@ struct UnitaryCertificateAccess final {
 CertifiedCompMatrRef::CertifiedCompMatrRef(
 		CompMatr const& matrix,
 		CompMatr const* expected_matrix_identity,
-		void const* expected_flag_identity,
+		UnitaryFlagIdentity expected_flag_identity,
 		std::uint64_t const* content_generation_identity,
 		std::uint64_t const* ready_generation_identity,
 		bool const* ready_identity,
@@ -43,7 +43,7 @@ CertifiedCompMatrRef::CertifiedCompMatrRef(
 		ProofContext context) noexcept
 		: matrix_{std::addressof(matrix)},
 			expected_matrix_identity_{expected_matrix_identity},
-			flag_identity_{expected_flag_identity},
+			flag_identity_{std::move(expected_flag_identity)},
 			content_generation_identity_{content_generation_identity},
 			ready_generation_identity_{ready_generation_identity},
 			ready_identity_{ready_identity},
@@ -55,7 +55,7 @@ CertifiedCompMatrRef::CertifiedCompMatrRef(
 		: matrix_{std::exchange(other.matrix_, nullptr)},
 			expected_matrix_identity_{
 					std::exchange(other.expected_matrix_identity_, nullptr)},
-			flag_identity_{std::exchange(other.flag_identity_, nullptr)},
+			flag_identity_{other.flag_identity_},
 			content_generation_identity_{
 					std::exchange(other.content_generation_identity_, nullptr)},
 			ready_generation_identity_{
@@ -89,8 +89,12 @@ auto UnitaryCertificateAccess::execute(CertifiedCompMatrRef matrix,
 		return std::unexpected(
 				issue(CertificateIssueCode::matrix_identity_mismatch, instruction));
 	}
-	if (matrix.matrix_->isApproxUnitary == nullptr ||
-	    matrix.matrix_->isApproxUnitary != matrix.flag_identity_) {
+	if (matrix.matrix_->isApproxUnitary == nullptr) {
+		return std::unexpected(
+				issue(CertificateIssueCode::flag_identity_mismatch, instruction));
+	}
+	if (QuestNativeApi{}.comp_unitary_flag_identity(*matrix.matrix_) !=
+	    matrix.flag_identity_) {
 		return std::unexpected(
 				issue(CertificateIssueCode::flag_identity_mismatch, instruction));
 	}
@@ -182,7 +186,7 @@ auto testing::with_unitary_certificate_erased(CertifiedCompMatrRef matrix,
 auto testing::UnitaryCertificateProbe::bind(
 		CompMatr const& matrix,
 		CompMatr const* expected_matrix_identity,
-		void const* expected_flag_identity,
+		UnitaryFlagIdentity expected_flag_identity,
 		std::uint64_t const* content_generation_identity,
 		std::uint64_t const* ready_generation_identity,
 		bool const* ready_identity,
@@ -190,7 +194,7 @@ auto testing::UnitaryCertificateProbe::bind(
 		ProofContext context) noexcept -> CertifiedCompMatrRef {
 	return CertifiedCompMatrRef{matrix,
 	                            expected_matrix_identity,
-	                            expected_flag_identity,
+	                            std::move(expected_flag_identity),
 	                            content_generation_identity,
 	                            ready_generation_identity,
 	                            ready_identity,

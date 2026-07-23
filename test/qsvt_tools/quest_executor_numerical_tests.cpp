@@ -47,6 +47,11 @@ void check_bits(qcomp actual, std::complex<double> expected) {
 	};
 }
 
+[[nodiscard]] auto unitary_flag_identity(CompMatr const& matrix) noexcept
+		-> UnitaryFlagIdentity {
+	return testing::UnitaryFlagIdentityProbe::capture(matrix.isApproxUnitary);
+}
+
 template <class Prover>
 void check_equality_boundary(
 		Prover&& prover,
@@ -1095,7 +1100,7 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 		change_proof(*proof_value);
 		auto capability = testing::UnitaryCertificateProbe::bind(
 				fixture.matrix, std::addressof(fixture.matrix),
-				fixture.matrix.isApproxUnitary,
+				unitary_flag_identity(fixture.matrix),
 				std::addressof(fixture.content_generation),
 				std::addressof(fixture.ready_generation), std::addressof(fixture.ready),
 				11U, binding_context);
@@ -1146,7 +1151,7 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 		REQUIRE(proof);
 		auto capability = testing::UnitaryCertificateProbe::bind(
 				fixture.matrix, std::addressof(other.matrix),
-				fixture.matrix.isApproxUnitary,
+				unitary_flag_identity(fixture.matrix),
 				std::addressof(fixture.content_generation),
 				std::addressof(fixture.ready_generation), std::addressof(fixture.ready),
 				11U, context);
@@ -1167,7 +1172,7 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 		REQUIRE(proof);
 		auto capability = testing::UnitaryCertificateProbe::bind(
 				fixture.matrix, std::addressof(fixture.matrix),
-				fixture.matrix.isApproxUnitary,
+				unitary_flag_identity(fixture.matrix),
 				std::addressof(fixture.content_generation),
 				std::addressof(fixture.ready_generation), std::addressof(fixture.ready),
 				11U, context);
@@ -1187,7 +1192,7 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 			REQUIRE(proof);
 			auto capability = testing::UnitaryCertificateProbe::bind(
 					fixture.matrix, std::addressof(fixture.matrix),
-					fixture.matrix.isApproxUnitary,
+					unitary_flag_identity(fixture.matrix),
 					std::addressof(fixture.content_generation),
 					std::addressof(fixture.ready_generation),
 					std::addressof(fixture.ready), 11U, context);
@@ -1217,7 +1222,7 @@ TEST_CASE("Certificate marks immediately before apply and preserves failures",
 	};
 	auto make_capability = [&] {
 		return testing::UnitaryCertificateProbe::bind(
-				matrix, std::addressof(matrix), matrix.isApproxUnitary,
+				matrix, std::addressof(matrix), unitary_flag_identity(matrix),
 				std::addressof(content_generation), std::addressof(ready_generation),
 				std::addressof(ready), 3U, context);
 	};
@@ -1286,7 +1291,7 @@ TEST_CASE("Certificate capabilities are consumed exactly once",
 		return std::move(*proof);
 	};
 	auto capability = testing::UnitaryCertificateProbe::bind(
-			matrix, std::addressof(matrix), matrix.isApproxUnitary,
+			matrix, std::addressof(matrix), unitary_flag_identity(matrix),
 			std::addressof(content_generation), std::addressof(ready_generation),
 			std::addressof(ready), 3U, context);
 	auto calls = 0U;
@@ -1415,7 +1420,7 @@ TEST_CASE("Real QuEST sync and epsilon reset require certificate re-marking",
 	};
 	auto bind = [&] {
 		return testing::UnitaryCertificateProbe::bind(
-				matrix, std::addressof(matrix), matrix.isApproxUnitary,
+				matrix, std::addressof(matrix), unitary_flag_identity(matrix),
 				std::addressof(content_generation), std::addressof(ready_generation),
 				std::addressof(ready), 1U, context);
 	};

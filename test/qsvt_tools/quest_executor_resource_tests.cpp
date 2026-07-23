@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -36,6 +37,19 @@ using FakeDiagOwner = UniqueNativeDiagMatr<FailingNativeApi>;
 using QuestCompOwner = UniqueNativeCompMatr<QuestNativeApi>;
 using QuestDiagOwner = UniqueNativeDiagMatr<QuestNativeApi>;
 
+template <class Owner>
+concept CallerCanRecoverUnitaryFlagAddress = requires(Owner const& owner) {
+	static_cast<int const*>(owner.unitary_flag_identity());
+};
+
+template <class Identity>
+concept CallerCanBitCastUnitaryFlagAddress =
+		requires(Identity identity) { std::bit_cast<int const*>(identity); };
+
+template <class Identity>
+concept CallerCanAccessUnitaryFlagAddress =
+		requires(Identity identity) { identity.address_; };
+
 struct NonConstEnvironmentApi final {
 	using CompMatrix = FakeCompMatrix;
 	using DiagMatrix = FakeDiagMatrix;
@@ -47,7 +61,7 @@ struct NonConstEnvironmentApi final {
 			-> std::expected<void, NativeError>;
 	[[nodiscard]] auto sync_comp(CompMatrix&) -> std::expected<void, NativeError>;
 	[[nodiscard]] auto comp_unitary_flag_identity(
-			CompMatrix const&) const noexcept -> void const*;
+			CompMatrix const&) const noexcept -> UnitaryFlagIdentity;
 	void destroy_comp(CompMatrix&) noexcept;
 	[[nodiscard]] auto create_diag_matrix(std::uint32_t)
 			-> std::expected<DiagMatrix, NativeError>;
@@ -177,6 +191,19 @@ TEST_CASE("Native resource types expose the exact private contract",
 	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<QuestNativeApi>);
 	STATIC_REQUIRE_FALSE(std::move_constructible<QuestNativeApi>);
 	STATIC_REQUIRE_FALSE(std::is_move_assignable_v<QuestNativeApi>);
+	STATIC_REQUIRE(sizeof(UnitaryFlagIdentity) == sizeof(int const*));
+	STATIC_REQUIRE(std::equality_comparable<UnitaryFlagIdentity>);
+	STATIC_REQUIRE(std::is_nothrow_copy_constructible_v<UnitaryFlagIdentity>);
+	STATIC_REQUIRE(std::is_nothrow_copy_assignable_v<UnitaryFlagIdentity>);
+	STATIC_REQUIRE_FALSE(std::default_initializable<UnitaryFlagIdentity>);
+	STATIC_REQUIRE_FALSE(std::is_trivially_copyable_v<UnitaryFlagIdentity>);
+	STATIC_REQUIRE_FALSE(
+			std::constructible_from<UnitaryFlagIdentity, int const*>);
+	STATIC_REQUIRE_FALSE(std::convertible_to<UnitaryFlagIdentity, int const*>);
+	STATIC_REQUIRE_FALSE(std::convertible_to<UnitaryFlagIdentity, void const*>);
+	STATIC_REQUIRE_FALSE(CallerCanBitCastUnitaryFlagAddress<UnitaryFlagIdentity>);
+	STATIC_REQUIRE_FALSE(CallerCanAccessUnitaryFlagAddress<UnitaryFlagIdentity>);
+	STATIC_REQUIRE_FALSE(CallerCanRecoverUnitaryFlagAddress<QuestCompOwner>);
 	STATIC_REQUIRE(NativeCompMatrApi<FailingNativeApi>);
 	STATIC_REQUIRE(NativeDiagMatrApi<FailingNativeApi>);
 	STATIC_REQUIRE(std::default_initializable<FailingNativeApi>);
@@ -213,6 +240,12 @@ TEST_CASE("Native resource types expose the exact private contract",
 			std::same_as<decltype(std::declval<QuestNativeApi&>().sync_comp(
 											 std::declval<QuestNativeApi::CompMatrix&>())),
 	                 std::expected<void, NativeError>>);
+	STATIC_REQUIRE(
+			std::same_as<
+					decltype(std::declval<QuestNativeApi const&>()
+	                     .comp_unitary_flag_identity(
+													 std::declval<QuestNativeApi::CompMatrix const&>())),
+					UnitaryFlagIdentity>);
 	STATIC_REQUIRE(
 			std::same_as<decltype(std::declval<QuestNativeApi&>().create_diag_matrix(
 											 1U)),

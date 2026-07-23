@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Token-aware allowlist for every QuEST isApproxUnitary access.
 
-The scanner ignores comments and all ordinary/raw string and character
-literals. Every real identifier token must then occur in one exact audited
-expression. This prevents a write from being hidden behind a reference,
-pointer, helper, macro, mutation call, index, or compound assignment while
-remaining independent of compiler-specific AST tooling.
+The scanner removes C++ translation-phase-two line splices, then ignores
+comments and all ordinary/raw string and character literals. Every real
+identifier token must then occur in one exact audited expression. This prevents
+a write from being hidden behind a reference, pointer, helper, macro, mutation
+call, index, compound assignment, or physical-line boundary while remaining
+independent of compiler-specific AST tooling.
 """
 
 from __future__ import annotations
@@ -23,6 +24,13 @@ FLAG = "isApproxUnitary"
 class Token:
     value: str
     line: int
+
+
+def _remove_phase_two_line_splices(source: str) -> str:
+    """Apply C++ translation phase 2 before recognizing comments/literals."""
+    return (source.replace("\\\r\n", "")
+                  .replace("\\\n", "")
+                  .replace("\\\r", ""))
 
 
 def _raw_literal_end(source: str, start: int) -> int | None:
@@ -61,6 +69,7 @@ def _quoted_literal_end(source: str, start: int) -> int | None:
 
 
 def cpp_tokens(source: str) -> list[Token]:
+    source = _remove_phase_two_line_splices(source)
     tokens: list[Token] = []
     index = 0
     line = 1
@@ -128,7 +137,8 @@ class AllowedPattern:
 
 ALLOWLIST: dict[str, tuple[AllowedPattern, ...]] = {
     "src/backend/quest/native_api.cpp": (
-        AllowedPattern("capture", ("return", "matrix", ".", FLAG, ";")),
+        AllowedPattern("capture", ("return", "UnitaryFlagIdentity", "{",
+                                   "matrix", ".", FLAG, "}", ";")),
         AllowedPattern("invalidate-null-assert", ("assert", "(", "matrix", ".",
                                                   FLAG, "!=", "nullptr", ")", ";")),
         AllowedPattern("invalidate", ("*", "matrix", ".", FLAG,
@@ -141,9 +151,6 @@ ALLOWLIST: dict[str, tuple[AllowedPattern, ...]] = {
                                    "=", "1", ";")),
         AllowedPattern("validate-null", ("matrix", ".", "matrix_", "->",
                                          FLAG, "==", "nullptr")),
-        AllowedPattern("validate-identity", ("matrix", ".", "matrix_", "->",
-                                             FLAG, "!=", "matrix", ".",
-                                             "flag_identity_")),
         AllowedPattern("read-state", ("*", "matrix", ".", "matrix_", "->",
                                        FLAG)),
     ),
@@ -161,7 +168,7 @@ def _matches(tokens: list[Token], flag_index: int,
 
 def audit_file(source_root: Path, path: Path) -> list[str]:
     relative = path.relative_to(source_root).as_posix()
-    tokens = cpp_tokens(path.read_text(encoding="utf-8"))
+    tokens = cpp_tokens(path.read_bytes().decode("utf-8"))
     errors: list[str] = []
     if any(token.value == "##" for token in tokens):
         errors.append(f"{relative}: token-pasting macros are forbidden in the "

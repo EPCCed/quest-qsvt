@@ -112,8 +112,8 @@ class FailingNativeApi final {
 	}
 
 	[[nodiscard]] auto comp_unitary_flag_identity(
-			CompMatrix const&) const noexcept -> void const* {
-		return nullptr;
+			CompMatrix const&) const noexcept -> UnitaryFlagIdentity {
+		return UnitaryFlagIdentityProbe::capture(nullptr);
 	}
 
 	void invalidate_comp_unitary(CompMatrix& matrix) noexcept {

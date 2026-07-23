@@ -11,6 +11,44 @@
 
 namespace qsvt_tools::backend::quest::detail {
 
+namespace testing {
+struct UnitaryFlagIdentityProbe;
+}  // namespace testing
+
+/** Equality-only identity for QuEST's private unitarity-cache flag. */
+class UnitaryFlagIdentity final {
+ public:
+	UnitaryFlagIdentity(UnitaryFlagIdentity const& other) noexcept
+			: address_{other.address_} {}
+	auto operator=(UnitaryFlagIdentity const& other) noexcept
+			-> UnitaryFlagIdentity& {
+		address_ = other.address_;
+		return *this;
+	}
+	[[nodiscard]] auto operator==(UnitaryFlagIdentity const&) const noexcept
+			-> bool = default;
+
+ private:
+	explicit UnitaryFlagIdentity(int const* address) noexcept
+			: address_{address} {}
+
+	int const* address_;
+
+	friend class QuestNativeApi;
+	friend struct testing::UnitaryFlagIdentityProbe;
+};
+
+namespace testing {
+
+struct UnitaryFlagIdentityProbe final {
+	[[nodiscard]] static auto capture(int const* address) noexcept
+			-> UnitaryFlagIdentity {
+		return UnitaryFlagIdentity{address};
+	}
+};
+
+}  // namespace testing
+
 enum class NativeErrorCode : std::uint8_t {
 	environment_inactive,
 	operation_failed,
@@ -61,7 +99,7 @@ concept NativeCompMatrApi =
 			} -> std::same_as<std::expected<void, NativeError>>;
 			{
 				const_api.comp_unitary_flag_identity(matrix)
-			} noexcept -> std::same_as<void const*>;
+			} noexcept -> std::same_as<UnitaryFlagIdentity>;
 			{ api.invalidate_comp_unitary(matrix) } noexcept -> std::same_as<void>;
 			{ api.destroy_comp(matrix) } noexcept -> std::same_as<void>;
 		};
@@ -114,7 +152,7 @@ class QuestNativeApi final {
 	[[nodiscard]] auto sync_comp(CompMatrix& matrix)
 			-> std::expected<void, NativeError>;
 	[[nodiscard]] auto comp_unitary_flag_identity(
-			CompMatrix const& matrix) const noexcept -> void const*;
+			CompMatrix const& matrix) const noexcept -> UnitaryFlagIdentity;
 	void invalidate_comp_unitary(CompMatrix& matrix) noexcept;
 	void destroy_comp(CompMatrix& matrix) noexcept;
 

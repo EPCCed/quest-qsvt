@@ -182,7 +182,7 @@ class SynchronizedScratchRef final {
 
  private:
 	SynchronizedScratchRef(Matrix const& matrix,
-	                       void const* flag_identity,
+	                       UnitaryFlagIdentity flag_identity,
 	                       std::uint64_t const* content_identity,
 	                       std::uint64_t const* ready_generation,
 	                       bool const* readiness,
@@ -196,7 +196,7 @@ class SynchronizedScratchRef final {
 				matrix_{std::addressof(matrix)},
 				flag_identity_{flag_identity} {}
 	Matrix const* matrix_{};
-	void const* flag_identity_{};
+	UnitaryFlagIdentity flag_identity_;
 
 	template <NativeCompMatrApi Api>
 	friend class StructuredScratchPool;
