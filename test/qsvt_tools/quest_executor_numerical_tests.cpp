@@ -731,11 +731,11 @@ TEST_CASE(
 
 	auto const u = High{std::numeric_limits<double>::epsilon()} / 2;
 	auto const denorm = High{std::numeric_limits<double>::denorm_min()};
-	auto omega = [&](std::size_t operations, High value) {
+	auto omega = [&](std::size_t operations, High value) -> High {
 		auto const k = High{operations};
 		auto const gamma = k * u / (1 - k * u);
 		auto const absolute = k * denorm / (1 - k * u);
-		return gamma * value + absolute;
+		return High{gamma * value + absolute};
 	};
 	auto const row = High{evidence.max_row_norm_bound};
 	auto const row_squared = row * row;
