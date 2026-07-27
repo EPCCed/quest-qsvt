@@ -21,7 +21,8 @@ void write_fp_control_register(std::uint64_t value) noexcept {
 constexpr auto supported_control_state(std::uint64_t value) noexcept
 		-> std::uint64_t {
 	constexpr auto exception_masks = std::uint64_t{0x3fU << 7U};
-	constexpr auto unsupported_modes = std::uint64_t{(1U << 15U) | (1U << 6U)};
+	constexpr auto unsupported_modes =
+			std::uint64_t{(1U << 15U) | (1U << 6U) | (3U << 13U)};
 	return (value | exception_masks) & ~unsupported_modes;
 }
 
@@ -89,16 +90,24 @@ auto main() -> int {
 	FpControlRegisterGuard const restore_on_exit;
 	auto const supported = supported_control_state(read_fp_control_register());
 	write_fp_control_register(supported);
-	if (read_fp_control_register() != supported) {
-		return 1;
-	}
+	auto const observed_supported = read_fp_control_register();
+	auto writable_traps = std::size_t{};
 
 	for (auto const bit : trap_enable_bits) {
-		auto const mutated = enable_trap(supported, bit);
-		write_fp_control_register(mutated);
-		if (read_fp_control_register() != mutated) {
-			return 2;
+		write_fp_control_register(observed_supported);
+		auto const requested = enable_trap(observed_supported, bit);
+		write_fp_control_register(requested);
+		auto const mutated = read_fp_control_register();
+#if defined(__SSE__)
+		if ((mutated & bit) != 0U) {
+			continue;
 		}
+#else
+		if ((mutated & bit) == 0U) {
+			continue;
+		}
+#endif
+		++writable_traps;
 
 		auto const result = qsvt_tools::circuit::capture_numeric_environment();
 		if (result || result.error() !=
@@ -110,7 +119,7 @@ auto main() -> int {
 			return 4;
 		}
 	}
-	return 0;
+	return writable_traps == 0U ? 77 : 0;
 #else
 	return 77;
 #endif

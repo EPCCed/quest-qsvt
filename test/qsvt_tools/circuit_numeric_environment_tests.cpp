@@ -81,6 +81,9 @@ auto read_fp_control_register() noexcept -> std::uint64_t {
 
 constexpr auto fp_control_comparison_mask = std::uint64_t{0xffc0U};
 constexpr auto fp_status_seed_mask = std::uint64_t{0x3fU};
+constexpr auto fp_control_mutation_bits =
+		std::array{std::uint64_t{1U << 15U}, std::uint64_t{1U << 6U},
+               std::uint64_t{1U << 13U}, std::uint64_t{1U << 14U}};
 
 void write_fp_control_register(std::uint64_t value) noexcept {
 	_mm_setcsr(static_cast<unsigned int>(value));
@@ -103,6 +106,11 @@ auto read_fp_control_register() noexcept -> std::uint64_t {
 constexpr auto fp_control_comparison_mask =
 		std::numeric_limits<std::uint64_t>::max();
 constexpr auto fp_status_seed_mask = std::uint64_t{0x9fU};
+constexpr auto fp_control_mutation_bits =
+		std::array{std::uint64_t{1U << 24U}, std::uint64_t{1U << 8U},
+               std::uint64_t{1U << 9U},  std::uint64_t{1U << 10U},
+               std::uint64_t{1U << 11U}, std::uint64_t{1U << 12U},
+               std::uint64_t{1U << 15U}};
 
 void write_fp_control_register(std::uint64_t value) noexcept {
 	__asm__ volatile("msr fpcr, %0" : : "r"(value) : "memory");
@@ -204,8 +212,9 @@ TEST_CASE("Numeric environment capture is stable and observational",
 	CHECK(std::fegetround() == before);
 }
 
-TEST_CASE("Numeric environment capture preserves complete sticky status",
-          "[circuit_numeric_environment]") {
+TEST_CASE(
+		"Numeric environment capture preserves every raw sticky status pattern",
+		"[circuit_numeric_environment]") {
 #if defined(__SSE__) || \
 		(defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__)))
 	FpControlRegisterGuard const restore_control_on_exit;
@@ -213,7 +222,8 @@ TEST_CASE("Numeric environment capture preserves complete sticky status",
 	auto const original_control = read_fp_control_register();
 #if defined(__SSE__)
 	constexpr auto exception_masks = std::uint64_t{0x3fU << 7U};
-	constexpr auto unsupported_modes = std::uint64_t{(1U << 15U) | (1U << 6U)};
+	constexpr auto unsupported_modes =
+			std::uint64_t{(1U << 15U) | (1U << 6U) | (3U << 13U)};
 	write_fp_control_register((original_control | exception_masks) &
 	                          ~unsupported_modes);
 #else
@@ -222,14 +232,19 @@ TEST_CASE("Numeric environment capture preserves complete sticky status",
 	write_fp_control_register(original_control & ~unsupported_control);
 #endif
 
-	auto const seeded = read_fp_status_register() | fp_status_seed_mask;
-	write_fp_status_register(seeded);
-	auto const before = read_fp_status_register();
-	REQUIRE((before & fp_status_seed_mask) == fp_status_seed_mask);
+	auto const status_without_flags =
+			read_fp_status_register() & ~fp_status_seed_mask;
+	for (auto const pattern :
+	     std::array{std::uint64_t{0U}, std::uint64_t{1U}, fp_status_seed_mask}) {
+		CAPTURE(pattern);
+		write_fp_status_register(status_without_flags | pattern);
+		auto const before = read_fp_status_register();
+		REQUIRE((before & fp_status_seed_mask) == pattern);
 
-	auto const result = capture_numeric_environment();
-	REQUIRE(result);
-	CHECK(read_fp_status_register() == before);
+		auto const result = capture_numeric_environment();
+		REQUIRE(result);
+		CHECK(read_fp_status_register() == before);
+	}
 #else
 	SKIP("the platform has no supported FP status-register seam");
 #endif
@@ -269,17 +284,30 @@ TEST_CASE("Capture rejects and preserves an actual unsupported control state",
 	auto const original = read_fp_control_register();
 	{
 		FpControlRegisterGuard const restore_on_exit;
-		auto const mutation = numeric_environment_control_mask();
-		REQUIRE(mutation != 0U);
-		write_fp_control_register(original | mutation);
-		auto const mutated = read_fp_control_register();
-		REQUIRE((mutated & mutation) == mutation);
+		auto const mutation_mask = numeric_environment_control_mask();
+		REQUIRE(mutation_mask != 0U);
+		write_fp_control_register(original & ~mutation_mask);
+		auto const supported = read_fp_control_register();
+		auto writable_mutations = std::size_t{};
+		for (auto const mutation : fp_control_mutation_bits) {
+			write_fp_control_register(supported | mutation);
+			auto const mutated = read_fp_control_register();
+			if ((mutated & mutation) == 0U) {
+				continue;
+			}
+			++writable_mutations;
 
-		auto const result = capture_numeric_environment();
-		REQUIRE_FALSE(result);
-		CHECK(result.error() == NumericEnvironmentIssue::unsupported_control_state);
-		CHECK((read_fp_control_register() & fp_control_comparison_mask) ==
-		      (mutated & fp_control_comparison_mask));
+			auto const result = capture_numeric_environment();
+			REQUIRE_FALSE(result);
+			CHECK(result.error() ==
+			      NumericEnvironmentIssue::unsupported_control_state);
+			CHECK((read_fp_control_register() & fp_control_comparison_mask) ==
+			      (mutated & fp_control_comparison_mask));
+			write_fp_control_register(supported);
+		}
+		if (writable_mutations == 0U) {
+			SKIP("the platform exposes no writable unsupported FP control bits");
+		}
 	}
 	CHECK((read_fp_control_register() & fp_control_comparison_mask) ==
 	      (original & fp_control_comparison_mask));

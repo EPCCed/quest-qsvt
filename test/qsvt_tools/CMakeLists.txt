@@ -326,6 +326,29 @@ set_tests_properties(
 	PROPERTIES SKIP_RETURN_CODE 77
 )
 
+add_executable(
+	circuit_numeric_environment_x86_rounding_test
+	circuit_numeric_environment_x86_rounding_test.cpp
+)
+target_include_directories(
+	circuit_numeric_environment_x86_rounding_test
+	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src/qsvt_tools/src/circuit
+)
+target_link_libraries(
+	circuit_numeric_environment_x86_rounding_test
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					quest_qsvt::circuit_core
+)
+add_test(
+	NAME unittests.circuit_core.numeric_environment.x86_split_rounding
+	COMMAND circuit_numeric_environment_x86_rounding_test
+)
+set_tests_properties(
+	unittests.circuit_core.numeric_environment.x86_split_rounding
+	PROPERTIES SKIP_RETURN_CODE 77
+)
+
 add_executable(unit_tests_quest_executor)
 target_sources(
 	unit_tests_quest_executor

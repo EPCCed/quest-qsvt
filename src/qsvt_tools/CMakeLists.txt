@@ -56,11 +56,20 @@ target_sources(
 )
 set_source_files_properties(
 	src/circuit/numeric_bounds.cpp
-	src/circuit/numeric_environment.cpp
 	src/circuit/payloads.cpp
 	PROPERTIES
 		COMPILE_OPTIONS
 			"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-ffp-contract=off>;$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/fp:strict>"
+)
+set_source_files_properties(
+	src/circuit/numeric_environment.cpp
+	PROPERTIES
+		COMPILE_OPTIONS
+			"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-ffp-model=strict>"
+			"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-ffp-contract=off>"
+			"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-frounding-math>"
+			"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-ftrapping-math>"
+			"$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/fp:strict>"
 )
 
 add_library(qsvt_quest_executor)

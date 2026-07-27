@@ -25,13 +25,15 @@ auto relevant_control_state() noexcept -> std::pair<bool, std::uint64_t> {
 #if defined(__SSE__)
 	constexpr auto unsupported_modes = std::uint64_t{(1U << 15U) | (1U << 6U)};
 	constexpr auto exception_masks = std::uint64_t{0x3fU << 7U};
+	constexpr auto rounding_control = std::uint64_t{3U << 13U};
 	auto const control = static_cast<std::uint64_t>(_mm_getcsr());
-	return {true, (control & unsupported_modes) | (~control & exception_masks)};
+	return {true, (control & (unsupported_modes | rounding_control)) |
+	                  (~control & exception_masks)};
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
 	constexpr auto mask =
 			std::uint64_t{(1U << 24U) | (0x1fU << 8U) | (1U << 15U)};
 	std::uint64_t fpcr{};
-	__asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+	__asm__ volatile("mrs %0, fpcr" : "=r"(fpcr) : : "memory");
 	return {true, fpcr & mask};
 #else
 	return {false, 0U};
@@ -44,13 +46,13 @@ auto gradual_underflow_probe() noexcept -> bool {
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
 	std::uint64_t saved_control{};
 	std::uint64_t saved_status{};
-	__asm__ volatile("mrs %0, fpcr" : "=r"(saved_control));
-	__asm__ volatile("mrs %0, fpsr" : "=r"(saved_status));
+	__asm__ volatile("mrs %0, fpcr" : "=r"(saved_control) : : "memory");
+	__asm__ volatile("mrs %0, fpsr" : "=r"(saved_status) : : "memory");
 #endif
 	auto const volatile smallest = std::numeric_limits<double>::denorm_min();
-	auto const volatile one = 1.0;
-	auto const volatile observed = smallest * one;
-	auto const gradual = observed == smallest && observed != 0.0;
+	auto const volatile scale = 1.5;
+	auto const volatile observed = smallest * scale;
+	auto const gradual = observed != 0.0;
 #if defined(__SSE__)
 	_mm_setcsr(saved_control_and_status);
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
@@ -65,7 +67,7 @@ auto gradual_underflow_probe() noexcept -> bool {
 
 auto numeric_environment_control_mask() noexcept -> std::uint64_t {
 #if defined(__SSE__)
-	return std::uint64_t{(1U << 15U) | (1U << 6U)};
+	return std::uint64_t{(1U << 15U) | (1U << 6U) | (3U << 13U)};
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
 	return std::uint64_t{(1U << 24U) | (0x1fU << 8U) | (1U << 15U)};
 #else
