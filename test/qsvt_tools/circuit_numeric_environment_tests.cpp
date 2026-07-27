@@ -80,8 +80,17 @@ auto read_fp_control_register() noexcept -> std::uint64_t {
 }
 
 constexpr auto fp_control_comparison_mask = std::uint64_t{0xffc0U};
+constexpr auto fp_status_seed_mask = std::uint64_t{0x3fU};
 
 void write_fp_control_register(std::uint64_t value) noexcept {
+	_mm_setcsr(static_cast<unsigned int>(value));
+}
+
+auto read_fp_status_register() noexcept -> std::uint64_t {
+	return _mm_getcsr();
+}
+
+void write_fp_status_register(std::uint64_t value) noexcept {
 	_mm_setcsr(static_cast<unsigned int>(value));
 }
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
@@ -93,9 +102,21 @@ auto read_fp_control_register() noexcept -> std::uint64_t {
 
 constexpr auto fp_control_comparison_mask =
 		std::numeric_limits<std::uint64_t>::max();
+constexpr auto fp_status_seed_mask = std::uint64_t{0x9fU};
 
 void write_fp_control_register(std::uint64_t value) noexcept {
 	__asm__ volatile("msr fpcr, %0" : : "r"(value) : "memory");
+	__asm__ volatile("isb" : : : "memory");
+}
+
+auto read_fp_status_register() noexcept -> std::uint64_t {
+	std::uint64_t value{};
+	__asm__ volatile("mrs %0, fpsr" : "=r"(value));
+	return value;
+}
+
+void write_fp_status_register(std::uint64_t value) noexcept {
+	__asm__ volatile("msr fpsr, %0" : : "r"(value) : "memory");
 	__asm__ volatile("isb" : : : "memory");
 }
 #endif
@@ -110,6 +131,19 @@ class FpControlRegisterGuard final {
 	FpControlRegisterGuard(FpControlRegisterGuard const&) = delete;
 	auto operator=(FpControlRegisterGuard const&)
 			-> FpControlRegisterGuard& = delete;
+
+ private:
+	std::uint64_t original_;
+};
+
+class FpStatusRegisterGuard final {
+ public:
+	FpStatusRegisterGuard() noexcept : original_{read_fp_status_register()} {}
+	~FpStatusRegisterGuard() { write_fp_status_register(original_); }
+
+	FpStatusRegisterGuard(FpStatusRegisterGuard const&) = delete;
+	auto operator=(FpStatusRegisterGuard const&)
+			-> FpStatusRegisterGuard& = delete;
 
  private:
 	std::uint64_t original_;
@@ -168,6 +202,37 @@ TEST_CASE("Numeric environment capture is stable and observational",
 	CHECK(first->gradual_underflow);
 	CHECK(first->relevant_fp_control_bits == 0U);
 	CHECK(std::fegetround() == before);
+}
+
+TEST_CASE("Numeric environment capture preserves complete sticky status",
+          "[circuit_numeric_environment]") {
+#if defined(__SSE__) || \
+		(defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__)))
+	FpControlRegisterGuard const restore_control_on_exit;
+	FpStatusRegisterGuard const restore_status_on_exit;
+	auto const original_control = read_fp_control_register();
+#if defined(__SSE__)
+	constexpr auto exception_masks = std::uint64_t{0x3fU << 7U};
+	constexpr auto unsupported_modes = std::uint64_t{(1U << 15U) | (1U << 6U)};
+	write_fp_control_register((original_control | exception_masks) &
+	                          ~unsupported_modes);
+#else
+	constexpr auto unsupported_control =
+			std::uint64_t{(1U << 24U) | (0x1fU << 8U) | (1U << 15U)};
+	write_fp_control_register(original_control & ~unsupported_control);
+#endif
+
+	auto const seeded = read_fp_status_register() | fp_status_seed_mask;
+	write_fp_status_register(seeded);
+	auto const before = read_fp_status_register();
+	REQUIRE((before & fp_status_seed_mask) == fp_status_seed_mask);
+
+	auto const result = capture_numeric_environment();
+	REQUIRE(result);
+	CHECK(read_fp_status_register() == before);
+#else
+	SKIP("the platform has no supported FP status-register seam");
+#endif
 }
 
 TEST_CASE("Numeric environment classification rejects unsupported seams",

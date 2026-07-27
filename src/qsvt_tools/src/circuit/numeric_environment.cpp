@@ -23,10 +23,13 @@ constexpr auto proof_model_version = std::uint32_t{1};
 
 auto relevant_control_state() noexcept -> std::pair<bool, std::uint64_t> {
 #if defined(__SSE__)
-	constexpr auto mask = std::uint64_t{(1U << 15U) | (1U << 6U)};
-	return {true, static_cast<std::uint64_t>(_mm_getcsr()) & mask};
+	constexpr auto unsupported_modes = std::uint64_t{(1U << 15U) | (1U << 6U)};
+	constexpr auto exception_masks = std::uint64_t{0x3fU << 7U};
+	auto const control = static_cast<std::uint64_t>(_mm_getcsr());
+	return {true, (control & unsupported_modes) | (~control & exception_masks)};
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
-	constexpr auto mask = std::uint64_t{1U << 24U};
+	constexpr auto mask =
+			std::uint64_t{(1U << 24U) | (0x1fU << 8U) | (1U << 15U)};
 	std::uint64_t fpcr{};
 	__asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
 	return {true, fpcr & mask};
@@ -36,10 +39,26 @@ auto relevant_control_state() noexcept -> std::pair<bool, std::uint64_t> {
 }
 
 auto gradual_underflow_probe() noexcept -> bool {
+#if defined(__SSE__)
+	auto const saved_control_and_status = _mm_getcsr();
+#elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+	std::uint64_t saved_control{};
+	std::uint64_t saved_status{};
+	__asm__ volatile("mrs %0, fpcr" : "=r"(saved_control));
+	__asm__ volatile("mrs %0, fpsr" : "=r"(saved_status));
+#endif
 	auto const volatile smallest = std::numeric_limits<double>::denorm_min();
 	auto const volatile one = 1.0;
 	auto const volatile observed = smallest * one;
-	return observed == smallest && observed != 0.0;
+	auto const gradual = observed == smallest && observed != 0.0;
+#if defined(__SSE__)
+	_mm_setcsr(saved_control_and_status);
+#elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+	__asm__ volatile("msr fpsr, %0" : : "r"(saved_status) : "memory");
+	__asm__ volatile("msr fpcr, %0" : : "r"(saved_control) : "memory");
+	__asm__ volatile("isb" : : : "memory");
+#endif
+	return gradual;
 }
 
 }  // namespace
@@ -48,7 +67,7 @@ auto numeric_environment_control_mask() noexcept -> std::uint64_t {
 #if defined(__SSE__)
 	return std::uint64_t{(1U << 15U) | (1U << 6U)};
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
-	return std::uint64_t{1U << 24U};
+	return std::uint64_t{(1U << 24U) | (0x1fU << 8U) | (1U << 15U)};
 #else
 	return 0U;
 #endif
@@ -58,7 +77,8 @@ auto observe_numeric_environment() noexcept -> NumericEnvironmentObservation {
 	auto const [observable, bits] = relevant_control_state();
 	return NumericEnvironmentObservation{
 			.rounding_mode = std::fegetround(),
-			.gradual_underflow = gradual_underflow_probe(),
+			.gradual_underflow =
+					observable && bits == 0U && gradual_underflow_probe(),
 			.control_state_observable = observable,
 			.relevant_fp_control_bits = bits,
 	};
@@ -78,12 +98,12 @@ auto classify_numeric_environment(
 		return std::unexpected{
 				NumericEnvironmentIssue::unsupported_evaluation_method};
 	}
-	if (observation.rounding_mode != FE_TONEAREST) {
-		return std::unexpected{NumericEnvironmentIssue::unsupported_rounding};
-	}
 	if (!observation.control_state_observable ||
 	    observation.relevant_fp_control_bits != 0U) {
 		return std::unexpected{NumericEnvironmentIssue::unsupported_control_state};
+	}
+	if (observation.rounding_mode != FE_TONEAREST) {
+		return std::unexpected{NumericEnvironmentIssue::unsupported_rounding};
 	}
 	if (!observation.gradual_underflow) {
 		return std::unexpected{NumericEnvironmentIssue::unsupported_subnormals};
