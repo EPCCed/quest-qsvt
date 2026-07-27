@@ -161,9 +161,9 @@ auto UnitaryCertificateAccess::execute_dense(
 	       CompMatr const& certified) -> std::expected<void, NativeError> {
 		auto const& request =
 				*static_cast<CertifiedDenseApplication const*>(erased);
-		return request.execution.apply_dense(
-				request.qureg, request.targets, request.controls,
-				request.control_states, certified);
+		return request.execution.apply_dense(request.qureg, request.targets,
+		                                     request.controls,
+		                                     request.control_states, certified);
 	};
 	auto request = application;
 	return execute(std::move(matrix), std::move(proof), std::addressof(request),
@@ -202,8 +202,8 @@ auto with_unitary_certificate(CertifiedCompMatrRef matrix,
                               UnitaryProof proof,
                               CertifiedDenseApplication const& application)
 		-> std::expected<void, CertificateError> {
-	return UnitaryCertificateAccess::execute_dense(
-			std::move(matrix), std::move(proof), application);
+	return UnitaryCertificateAccess::execute_dense(std::move(matrix),
+	                                               std::move(proof), application);
 }
 
 auto testing::with_unitary_certificate_erased(CertifiedCompMatrRef matrix,

@@ -100,7 +100,7 @@ template <class Value>
 		case ScratchField::coordinate_basis:
 			return InstructionField::matrix_dimension;
 		case ScratchField::generation:
-			return InstructionField::coefficient;
+			return InstructionField::projector_generation;
 		case ScratchField::arity:
 		case ScratchField::matrix_dimension:
 		case ScratchField::matrix_elements:
@@ -516,6 +516,12 @@ inline constexpr auto validation_dispatch =
 
 }  // namespace
 
+auto testing::projector_issue_as_instruction(ScratchIssue const& issue,
+                                             std::size_t instruction) noexcept
+		-> InstructionIssue {
+	return scratch_issue_as_instruction(issue, instruction);
+}
+
 auto checked_instruction(LoweredProgram const& program,
                          std::size_t instruction_index) noexcept
 		-> std::expected<InstructionView, InstructionIssue> {
@@ -574,8 +580,8 @@ auto checked_instruction(LoweredProgram const& program,
 	};
 }
 
-auto ValidatedLoweredProgram::instruction(std::size_t instruction_index)
-		const noexcept -> InstructionView {
+auto ValidatedLoweredProgram::instruction(
+		std::size_t instruction_index) const noexcept -> InstructionView {
 	auto const& selected_program = program();
 	assert(instruction_index < selected_program.instructions.size());
 	auto const& selected = selected_program.instructions[instruction_index];
@@ -632,8 +638,8 @@ auto validate_lowered_program(LoweredProgram const& program,
 }
 
 auto validate_lowered_program(LoweredProgram const& program,
-	                          NumericEnvironmentFingerprint const& fingerprint,
-	                          ValidationObserverRef observer)
+                              NumericEnvironmentFingerprint const& fingerprint,
+                              ValidationObserverRef observer)
 		-> std::expected<ValidatedLoweredProgram, ProgramIssue> {
 	if (program.required_qubits > static_cast<std::uint32_t>(INT_MAX)) {
 		return std::unexpected(ProgramIssue{instruction_issue(

@@ -183,7 +183,7 @@ template <class Apply>
 	};
 	return qsvt_tools::backend::quest::detail::testing::
 			with_unitary_certificate_erased(std::move(matrix), std::move(proof),
-			                                std::addressof(apply), invoke);
+	                                    std::addressof(apply), invoke);
 }
 
 struct UnitaryCertificateProbe final {

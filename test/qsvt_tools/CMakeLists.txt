@@ -382,13 +382,13 @@ catch_discover_tests(
 	TEST_SPEC
 	"[quest_executor_all_gates]"
 	TEST_PREFIX
-	"unittests.quest_executor.all_gates."
+	"unittests.quest_executor.execution.all_gates."
 	REPORTER
 	XML
 	OUTPUT_DIR
 	.
 	OUTPUT_PREFIX
-	"unittests.quest_executor.all_gates."
+	"unittests.quest_executor.execution.all_gates."
 	OUTPUT_SUFFIX
 	.xml
 )
@@ -427,13 +427,13 @@ catch_discover_tests(
 	TEST_SPEC
 	"[quest_executor_injected]"
 	TEST_PREFIX
-	"unittests.quest_executor.injected."
+	"unittests.quest_executor.execution.injected."
 	REPORTER
 	XML
 	OUTPUT_DIR
 	.
 	OUTPUT_PREFIX
-	"unittests.quest_executor.injected."
+	"unittests.quest_executor.execution.injected."
 	OUTPUT_SUFFIX
 	.xml
 )

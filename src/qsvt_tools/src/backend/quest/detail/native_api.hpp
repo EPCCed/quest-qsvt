@@ -90,8 +90,8 @@ enum class NativeResourceKind : std::uint8_t {
  */
 struct NativeLifetimeObserverRef final {
 	void* context{};
-	void (*created)(void*, NativeResourceKind) noexcept{};
-	void (*destroyed)(void*, NativeResourceKind) noexcept{};
+	void (*created)(void*, NativeResourceKind) noexcept {};
+	void (*destroyed)(void*, NativeResourceKind) noexcept {};
 
 	constexpr void observe_created(NativeResourceKind resource) const noexcept {
 		if (created != nullptr) {

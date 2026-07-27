@@ -91,16 +91,15 @@ struct PreparedStructuredProjector final {
 	std::optional<UnitaryProof> proof;
 };
 
-using PreparedOperation =
-		std::variant<PreparedNamed,
-		             PreparedInlineComp1,
-		             PreparedInlineComp2,
-		             PreparedInlineDiag1,
-		             PreparedCachedDense,
-		             PreparedCachedDiagonal,
-		             PreparedStructuralPhase,
-		             PreparedCoordinateProjector,
-		             PreparedStructuredProjector>;
+using PreparedOperation = std::variant<PreparedNamed,
+                                       PreparedInlineComp1,
+                                       PreparedInlineComp2,
+                                       PreparedInlineDiag1,
+                                       PreparedCachedDense,
+                                       PreparedCachedDiagonal,
+                                       PreparedStructuralPhase,
+                                       PreparedCoordinateProjector,
+                                       PreparedStructuredProjector>;
 
 struct PreparedInstruction final {
 	std::uint16_t gate_ordinal{};
@@ -129,13 +128,13 @@ struct ApplicationFailure final {
 
 template <class Gate>
 [[nodiscard]] auto prepare_application(InstructionView const&,
-	                                    PreparationContext&,
-	                                    PreparedInstruction&)
+                                       PreparationContext&,
+                                       PreparedInstruction&)
 		-> std::expected<void, InstructionIssue>;
 
 template <class Gate>
 [[nodiscard]] auto apply_application(ApplicationContext&,
-	                                  PreparedInstruction const&)
+                                     PreparedInstruction const&)
 		-> std::expected<void, ApplicationFailure>;
 
 template <class Gate>
@@ -254,20 +253,21 @@ struct application_traits<gates::ProjectorReflection>
 		: registered_application_traits<gates::ProjectorReflection> {};
 
 template <class Gate>
-concept CompleteApplicationTraits = gates::UnitaryGate<Gate> && requires(
-		InstructionView const& view,
-		PreparationContext& preparation,
-		ApplicationContext& application,
-		PreparedInstruction& mutable_prepared,
-		PreparedInstruction const& immutable_prepared) {
-	{ application_traits<Gate>::shape } -> std::convertible_to<OperandShape>;
-	{
-		application_traits<Gate>::prepare(view, preparation, mutable_prepared)
-	} -> std::same_as<std::expected<void, InstructionIssue>>;
-	{
-		application_traits<Gate>::apply(application, immutable_prepared)
-	} -> std::same_as<std::expected<void, ApplicationFailure>>;
-};
+concept CompleteApplicationTraits =
+		gates::UnitaryGate<Gate> &&
+		requires(InstructionView const& view,
+             PreparationContext& preparation,
+             ApplicationContext& application,
+             PreparedInstruction& mutable_prepared,
+             PreparedInstruction const& immutable_prepared) {
+			{ application_traits<Gate>::shape } -> std::convertible_to<OperandShape>;
+			{
+				application_traits<Gate>::prepare(view, preparation, mutable_prepared)
+			} -> std::same_as<std::expected<void, InstructionIssue>>;
+			{
+				application_traits<Gate>::apply(application, immutable_prepared)
+			} -> std::same_as<std::expected<void, ApplicationFailure>>;
+		};
 
 template <class... Gate>
 [[nodiscard]] consteval auto complete_application_traits(
@@ -277,6 +277,6 @@ template <class... Gate>
 
 static_assert(complete_application_traits(gates::gate_registry{}));
 static_assert(std::same_as<boost::mp11::mp_unique<gates::gate_registry>,
-	                       gates::gate_registry>);
+                           gates::gate_registry>);
 
 }  // namespace qsvt_tools::backend::quest::detail

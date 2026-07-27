@@ -10,11 +10,11 @@
 namespace qsvt_tools::backend::quest::detail {
 
 using PrepareInstructionFunction = auto (*)(InstructionView const&,
-	                                           PreparationContext&,
-	                                           PreparedInstruction&)
+                                            PreparationContext&,
+                                            PreparedInstruction&)
 		-> std::expected<void, InstructionIssue>;
 using ApplyInstructionFunction = auto (*)(ApplicationContext&,
-	                                         PreparedInstruction const&)
+                                          PreparedInstruction const&)
 		-> std::expected<void, ApplicationFailure>;
 
 template <class... Gate>
@@ -46,11 +46,11 @@ inline constexpr auto structural_workspace_dispatch =
 		make_structural_workspace_dispatch(gates::gate_registry{});
 
 static_assert(preparation_dispatch.size() ==
-	          boost::mp11::mp_size<gates::gate_registry>::value);
+              boost::mp11::mp_size<gates::gate_registry>::value);
 static_assert(application_dispatch.size() ==
-	          boost::mp11::mp_size<gates::gate_registry>::value);
+              boost::mp11::mp_size<gates::gate_registry>::value);
 static_assert(structural_workspace_dispatch.size() ==
-	          boost::mp11::mp_size<gates::gate_registry>::value);
+              boost::mp11::mp_size<gates::gate_registry>::value);
 
 [[nodiscard]] inline auto apply_prepared_program(
 		std::span<PreparedInstruction const> instructions,
@@ -58,8 +58,8 @@ static_assert(structural_workspace_dispatch.size() ==
 		-> std::expected<std::size_t, ApplicationFailure> {
 	auto applied = std::size_t{};
 	for (auto const& instruction : instructions) {
-		auto result = application_dispatch[instruction.gate_ordinal](context,
-		                                                            instruction);
+		auto result =
+				application_dispatch[instruction.gate_ordinal](context, instruction);
 		if (!result) {
 			return std::unexpected(result.error());
 		}

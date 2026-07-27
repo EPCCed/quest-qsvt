@@ -34,9 +34,9 @@ struct ValidatedProgramPlan final {
                                           NumericEnvironmentFingerprint const&)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue>;
 [[nodiscard]] auto plan_validated_program(LoweredProgram const&,
-	                                      NumericEnvironmentFingerprint const&,
-	                                      ProgramPlannerFunctions,
-	                                      ValidationObserverRef = {})
+                                          NumericEnvironmentFingerprint const&,
+                                          ProgramPlannerFunctions,
+                                          ValidationObserverRef = {})
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue>;
 auto plan_validated_program(LoweredProgram&&,
                             NumericEnvironmentFingerprint const&) = delete;

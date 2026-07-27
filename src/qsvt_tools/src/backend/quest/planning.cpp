@@ -71,9 +71,9 @@ auto plan_validated_program(LoweredProgram const& program,
 }
 
 auto plan_validated_program(LoweredProgram const& program,
-	                        NumericEnvironmentFingerprint const& fingerprint,
-	                        ProgramPlannerFunctions planners,
-	                        ValidationObserverRef observer)
+                            NumericEnvironmentFingerprint const& fingerprint,
+                            ProgramPlannerFunctions planners,
+                            ValidationObserverRef observer)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue> {
 	return plan_validated_program_impl(program, fingerprint, planners, observer);
 }
@@ -83,7 +83,7 @@ namespace testing {
 auto plan_validated_program(LoweredProgram const& program,
                             NumericEnvironmentFingerprint const& fingerprint,
                             ProgramPlannerFunctions planners,
-	                        ValidationObserverRef observer)
+                            ValidationObserverRef observer)
 		-> std::expected<ValidatedProgramPlan, ProgramPlanningIssue> {
 	return ::qsvt_tools::backend::quest::detail::plan_validated_program(
 			program, fingerprint, planners, observer);

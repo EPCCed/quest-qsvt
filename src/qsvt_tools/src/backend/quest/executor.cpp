@@ -46,10 +46,10 @@ struct PreparationActivity final {
 auto QuestExecutionApi::apply(Qureg qureg, NativeCall const& call)
 		-> std::expected<void, NativeError> {
 	if (isQuESTEnvInit() == 0) {
-		return std::unexpected(NativeError{
-				.code = NativeErrorCode::environment_inactive,
-				.operation = NativeOperation::apply,
-				.resource = NativeResourceKind::none});
+		return std::unexpected(
+				NativeError{.code = NativeErrorCode::environment_inactive,
+		                .operation = NativeOperation::apply,
+		                .resource = NativeResourceKind::none});
 	}
 	std::visit(
 			[&](auto const& request) {
@@ -86,23 +86,23 @@ auto QuestExecutionApi::apply(Qureg qureg, NativeCall const& call)
 							switch (request.primitive) {
 								case NativePrimitive::pauli_x:
 									applyMultiStateControlledPauliX(
-											qureg, request.controls.data(), request.states.data(), count,
-											target);
+											qureg, request.controls.data(), request.states.data(),
+											count, target);
 									break;
 								case NativePrimitive::pauli_y:
 									applyMultiStateControlledPauliY(
-											qureg, request.controls.data(), request.states.data(), count,
-											target);
+											qureg, request.controls.data(), request.states.data(),
+											count, target);
 									break;
 								case NativePrimitive::pauli_z:
 									applyMultiStateControlledPauliZ(
-											qureg, request.controls.data(), request.states.data(), count,
-											target);
+											qureg, request.controls.data(), request.states.data(),
+											count, target);
 									break;
 								case NativePrimitive::phase_s:
-									applyMultiStateControlledS(
-											qureg, request.controls.data(), request.states.data(), count,
-											target);
+									applyMultiStateControlledS(qureg, request.controls.data(),
+							                               request.states.data(), count,
+							                               target);
 									break;
 								default:
 									std::unreachable();
@@ -116,15 +116,15 @@ auto QuestExecutionApi::apply(Qureg qureg, NativeCall const& call)
 							} else {
 								applyMultiStateControlledSwap(
 										qureg, request.controls.data(), request.states.data(),
-										static_cast<int>(request.controls.size()), request.targets[0],
-										request.targets[1]);
+										static_cast<int>(request.controls.size()),
+										request.targets[0], request.targets[1]);
 							}
 							break;
 						case NativePrimitive::phase_gadget:
 							if (request.controls.empty()) {
 								applyPhaseGadget(qureg, request.targets.data(),
-								                 static_cast<int>(request.targets.size()),
-								                 request.angle);
+						                     static_cast<int>(request.targets.size()),
+						                     request.angle);
 							} else {
 								applyMultiStateControlledPhaseGadget(
 										qureg, request.controls.data(), request.states.data(),
@@ -167,7 +167,7 @@ auto QuestExecutionApi::apply(Qureg qureg, NativeCall const& call)
 					assert(request.targets.size() == 2U);
 					if (request.controls.empty()) {
 						applyCompMatr2(qureg, request.targets[0], request.targets[1],
-						               request.matrix);
+				                   request.matrix);
 					} else {
 						applyMultiStateControlledCompMatr2(
 								qureg, request.controls.data(), request.states.data(),
@@ -186,14 +186,14 @@ auto QuestExecutionApi::apply(Qureg qureg, NativeCall const& call)
 				} else if constexpr (std::same_as<Call, NativeDiagMatrCall>) {
 					if (request.controls.empty()) {
 						applyDiagMatr(qureg, request.targets.data(),
-						              static_cast<int>(request.targets.size()),
-						              request.matrix.get());
+				                  static_cast<int>(request.targets.size()),
+				                  request.matrix.get());
 					} else {
 						applyMultiStateControlledDiagMatr(
 								qureg, request.controls.data(), request.states.data(),
 								static_cast<int>(request.controls.size()),
-								request.targets.data(), static_cast<int>(request.targets.size()),
-								request.matrix.get());
+								request.targets.data(),
+								static_cast<int>(request.targets.size()), request.matrix.get());
 					}
 				} else {
 					static_assert(!sizeof(Call), "unsupported native execution call");
@@ -204,16 +204,16 @@ auto QuestExecutionApi::apply(Qureg qureg, NativeCall const& call)
 }
 
 auto QuestExecutionApi::apply_dense(Qureg qureg,
-	                                 std::span<int> targets,
-	                                 std::span<int> controls,
-	                                 std::span<int> states,
-	                                 CompMatr const& matrix)
+                                    std::span<int> targets,
+                                    std::span<int> controls,
+                                    std::span<int> states,
+                                    CompMatr const& matrix)
 		-> std::expected<void, NativeError> {
 	if (isQuESTEnvInit() == 0) {
-		return std::unexpected(NativeError{
-				.code = NativeErrorCode::environment_inactive,
-				.operation = NativeOperation::apply,
-				.resource = NativeResourceKind::none});
+		return std::unexpected(
+				NativeError{.code = NativeErrorCode::environment_inactive,
+		                .operation = NativeOperation::apply,
+		                .resource = NativeResourceKind::none});
 	}
 	assert(!targets.empty());
 	assert(controls.size() == states.size());
@@ -223,9 +223,8 @@ auto QuestExecutionApi::apply_dense(Qureg qureg,
 		return {};
 	}
 	applyMultiStateControlledCompMatr(
-			qureg, controls.data(), states.data(),
-			static_cast<int>(controls.size()), targets.data(),
-			static_cast<int>(targets.size()), matrix);
+			qureg, controls.data(), states.data(), static_cast<int>(controls.size()),
+			targets.data(), static_cast<int>(targets.size()), matrix);
 	return {};
 }
 
@@ -265,6 +264,12 @@ namespace {
 			return "matrix_dimension";
 		case detail::InstructionField::pauli_mask:
 			return "pauli_mask";
+		case detail::InstructionField::prepared_value:
+			return "prepared_value";
+		case detail::InstructionField::numerical_proof:
+			return "numerical_proof";
+		case detail::InstructionField::projector_generation:
+			return "projector_generation";
 		case detail::InstructionField::coefficient:
 			return "coefficient";
 	}
@@ -474,21 +479,23 @@ namespace {
 
 template <class Value, std::size_t Extent>
 [[nodiscard]] auto format_context(std::array<Value, Extent> const& context,
-	                              std::uint8_t requested_size) -> std::string {
-	auto const active_size = std::min(static_cast<std::size_t>(requested_size),
-	                                  context.size());
-	return fmt::format("[{}]", fmt::join(std::span{context}.first(active_size),
-	                                   ", "));
+                                  std::uint8_t requested_size) -> std::string {
+	auto const active_size =
+			std::min(static_cast<std::size_t>(requested_size), context.size());
+	return fmt::format("[{}]",
+	                   fmt::join(std::span{context}.first(active_size), ", "));
 }
 
 [[nodiscard]] auto production_native_plan(
-		void*, ValidatedLoweredProgram const& program)
+		void*,
+		ValidatedLoweredProgram const& program)
 		-> std::expected<NativeCachePlan, NativeCachePlanError> {
 	return plan_native_cache(program);
 }
 
 [[nodiscard]] auto production_scratch_plan(
-		void*, ValidatedLoweredProgram const& program)
+		void*,
+		ValidatedLoweredProgram const& program)
 		-> std::expected<ScratchPlan, ScratchIssue> {
 	return plan_structured_scratch(program);
 }
@@ -505,34 +512,29 @@ struct ObservedPlanners final {
 		}
 	}
 
-	[[nodiscard]] auto functions() noexcept
-			-> ProgramPlannerFunctions {
+	[[nodiscard]] auto functions() noexcept -> ProgramPlannerFunctions {
 		return {
 				.context = this,
-				.native_cache =
-						[](void* context,
-						   ValidatedLoweredProgram const& program)
-								-> std::expected<NativeCachePlan,
-								                 NativeCachePlanError> {
-							auto& self = *static_cast<ObservedPlanners*>(context);
-							self.enter();
-							return self.selected.native_cache(self.selected.context, program);
-						},
-				.structured_scratch =
-						[](void* context,
-						   ValidatedLoweredProgram const& program)
-								-> std::expected<ScratchPlan, ScratchIssue> {
-							auto& self = *static_cast<ObservedPlanners*>(context);
-							self.enter();
-							return self.selected.structured_scratch(self.selected.context,
-							                                        program);
-						},
+				.native_cache = [](void* context,
+		                       ValidatedLoweredProgram const& program)
+						-> std::expected<NativeCachePlan, NativeCachePlanError> {
+					auto& self = *static_cast<ObservedPlanners*>(context);
+					self.enter();
+					return self.selected.native_cache(self.selected.context, program);
+				},
+				.structured_scratch = [](void* context,
+		                             ValidatedLoweredProgram const& program)
+						-> std::expected<ScratchPlan, ScratchIssue> {
+					auto& self = *static_cast<ObservedPlanners*>(context);
+					self.enter();
+					return self.selected.structured_scratch(self.selected.context,
+			                                            program);
+				},
 		};
 	}
 };
 
-[[nodiscard]] auto selected_planners(
-		ProgramPlannerFunctions injected)
+[[nodiscard]] auto selected_planners(ProgramPlannerFunctions injected)
 		-> ProgramPlannerFunctions {
 	auto const has_native = injected.native_cache != nullptr;
 	auto const has_scratch = injected.structured_scratch != nullptr;
@@ -549,26 +551,26 @@ struct ObservedPlanners final {
 
 template <class... Value>
 [[nodiscard]] auto instruction_issue(InstructionIssueCode code,
-	                                  InstructionField field,
-	                                  std::size_t instruction,
-	                                  Value... values) noexcept
+                                     InstructionField field,
+                                     std::size_t instruction,
+                                     Value... values) noexcept
 		-> InstructionIssue {
 	static_assert(sizeof...(Value) <= 4U);
 	auto context = std::array<std::uint64_t, 4>{};
 	auto const supplied = std::array<std::uint64_t, sizeof...(Value)>{
 			static_cast<std::uint64_t>(values)...};
 	std::ranges::copy(supplied, context.begin());
-	return InstructionIssue{.code = code,
-	                        .field = field,
-	                        .instruction_index = instruction,
-	                        .context = context,
-	                        .context_size =
-								static_cast<std::uint8_t>(supplied.size())};
+	return InstructionIssue{
+			.code = code,
+			.field = field,
+			.instruction_index = instruction,
+			.context = context,
+			.context_size = static_cast<std::uint8_t>(supplied.size())};
 }
 
 [[nodiscard]] auto proof_context(InstructionView const& view,
-	                              PreparationContext const& context,
-	                              ApplicationIdentity identity = {}) noexcept
+                                 PreparationContext const& context,
+                                 ApplicationIdentity identity = {}) noexcept
 		-> ProofContext {
 	return ProofContext{.fingerprint = context.fingerprint,
 	                    .epsilon = context.epsilon,
@@ -576,35 +578,48 @@ template <class... Value>
 	                    .application = identity};
 }
 
-[[nodiscard]] auto proof_failure(InstructionView const& view,
-	                              ProofIssue const& issue) noexcept
+[[nodiscard]] auto proof_failure(std::size_t instruction,
+                                 ProofIssue const& issue) noexcept
 		-> InstructionIssue {
-	return instruction_issue(InstructionIssueCode::invalid,
-	                         InstructionField::coefficient,
-	                         view.instruction_index,
+	return instruction_issue(issue.code == ProofIssueCode::size_overflow
+	                             ? InstructionIssueCode::size_overflow
+	                             : InstructionIssueCode::invalid,
+	                         InstructionField::numerical_proof, instruction,
 	                         static_cast<std::uint8_t>(issue.code),
 	                         static_cast<std::uint8_t>(issue.field));
 }
 
-[[nodiscard]] auto prepared_value_failure(InstructionView const& view,
-	                                       PreparedValueIssue issue) noexcept
+[[nodiscard]] auto proof_failure(InstructionView const& view,
+                                 ProofIssue const& issue) noexcept
+		-> InstructionIssue {
+	return proof_failure(view.instruction_index, issue);
+}
+
+[[nodiscard]] auto prepared_value_failure(std::size_t instruction,
+                                          PreparedValueIssue issue) noexcept
 		-> InstructionIssue {
 	return instruction_issue(InstructionIssueCode::invalid,
-	                         InstructionField::coefficient,
-	                         view.instruction_index,
+	                         InstructionField::prepared_value, instruction,
 	                         static_cast<std::uint8_t>(issue));
+}
+
+[[nodiscard]] auto prepared_value_failure(InstructionView const& view,
+                                          PreparedValueIssue issue) noexcept
+		-> InstructionIssue {
+	return prepared_value_failure(view.instruction_index, issue);
 }
 
 [[nodiscard]] auto instruction_identity(InstructionView const& view) noexcept
 		-> ApplicationIdentity {
 	auto const& instruction = view.instruction.get();
 	return ApplicationIdentity{
-			.source_identity = static_cast<std::uint64_t>(view.instruction_index + 1U),
-			.parameter_bits = view.scalars.empty()
-			                      ? 0U
-			                      : std::bit_cast<std::uint64_t>(view.scalars.front()),
+			.source_identity =
+					static_cast<std::uint64_t>(view.instruction_index + 1U),
+			.parameter_bits = view.scalars.empty() ? 0U
+	                                           : std::bit_cast<std::uint64_t>(
+																									 view.scalars.front()),
 			.mode_bits = static_cast<std::uint64_t>(instruction.gate_ordinal) |
-			             (static_cast<std::uint64_t>(instruction.orientation) << 32U),
+	                 (static_cast<std::uint64_t>(instruction.orientation) << 32U),
 	};
 }
 
@@ -639,7 +654,7 @@ template <class Gate>
 }
 
 [[nodiscard]] auto prove_coordinate(DecodedCoordinateProjector const& decoded,
-	                                 ProofContext const& context)
+                                    ProofContext const& context)
 		-> std::expected<void, ProofIssue> {
 	auto const baseline = PreparedDiagMatr1{
 			.matrix = make_diag1(decoded.values.baseline, decoded.values.baseline)};
@@ -660,12 +675,11 @@ template <class Gate>
 }
 
 [[nodiscard]] auto prove_structured(DecodedStructuredProjector const& decoded,
-	                                 ProofContext const& context)
+                                    ProofContext const& context)
 		-> std::expected<UnitaryProof, ProofIssue> {
 	return std::visit(
 			[&](auto const& reference) -> std::expected<UnitaryProof, ProofIssue> {
-				using Payload =
-						std::remove_cvref_t<decltype(reference.get())>;
+				using Payload = std::remove_cvref_t<decltype(reference.get())>;
 				if constexpr (std::same_as<Payload, circuit::IsometryPayload>) {
 					return prove_isometry_projector(
 							circuit::PayloadNumericsAccess::numerics(reference.get()),
@@ -680,57 +694,56 @@ template <class Gate>
 }
 
 [[nodiscard]] auto target_span(PreparedInstruction const& prepared,
-	                            ExecutionBuffers& buffers) noexcept
+                               ExecutionBuffers& buffers) noexcept
 		-> std::span<int> {
 	return std::span<int>{buffers.targets}.subspan(prepared.targets.offset,
-	                                                prepared.targets.count);
+	                                               prepared.targets.count);
 }
 
 [[nodiscard]] auto control_span(PreparedInstruction const& prepared,
-	                             ExecutionBuffers& buffers) noexcept
+                                ExecutionBuffers& buffers) noexcept
 		-> std::span<int> {
 	return std::span<int>{buffers.controls}.subspan(prepared.controls.offset,
-	                                                 prepared.controls.count);
+	                                                prepared.controls.count);
 }
 
 [[nodiscard]] auto state_span(PreparedInstruction const& prepared,
-	                           ExecutionBuffers& buffers) noexcept
+                              ExecutionBuffers& buffers) noexcept
 		-> std::span<int> {
 	return std::span<int>{buffers.states}.subspan(prepared.controls.offset,
-	                                               prepared.controls.count);
+	                                              prepared.controls.count);
 }
 
 [[nodiscard]] auto application_failure(std::size_t instruction,
-	                                    NativeError const& error)
+                                       NativeError const& error)
 		-> ApplicationFailure {
 	return ApplicationFailure{ApplicationFailureCode::native, instruction, error};
 }
 
 [[nodiscard]] auto application_failure(std::size_t instruction,
-	                                    ScratchError const& error)
+                                       ScratchError const& error)
 		-> ApplicationFailure {
 	return std::visit(
 			[&](auto const& cause) {
 				using Cause = std::remove_cvref_t<decltype(cause)>;
-				return ApplicationFailure{
-						std::same_as<Cause, NativeError> ? ApplicationFailureCode::native
-						                                 : ApplicationFailureCode::scratch,
-						instruction, cause};
+				return ApplicationFailure{std::same_as<Cause, NativeError>
+		                                  ? ApplicationFailureCode::native
+		                                  : ApplicationFailureCode::scratch,
+		                              instruction, cause};
 			},
 			error);
 }
 
 [[nodiscard]] auto application_failure(std::size_t instruction,
-	                                    CertificateError const& error)
+                                       CertificateError const& error)
 		-> ApplicationFailure {
 	return std::visit(
 			[&](auto const& cause) {
 				using Cause = std::remove_cvref_t<decltype(cause)>;
-				return ApplicationFailure{
-						std::same_as<Cause, NativeError>
-								? ApplicationFailureCode::native
-								: ApplicationFailureCode::certificate,
-						instruction, cause};
+				return ApplicationFailure{std::same_as<Cause, NativeError>
+		                                  ? ApplicationFailureCode::native
+		                                  : ApplicationFailureCode::certificate,
+		                              instruction, cause};
 			},
 			error);
 }
@@ -739,8 +752,8 @@ template <class Gate>
 
 template <class Gate>
 auto prepare_application(InstructionView const& view,
-	                     PreparationContext& context,
-	                     PreparedInstruction& prepared)
+                         PreparationContext& context,
+                         PreparedInstruction& prepared)
 		-> std::expected<void, InstructionIssue> {
 	auto const& instruction = view.instruction.get();
 	if (context.pass == PreparationPass::materialize) {
@@ -764,31 +777,28 @@ auto prepare_application(InstructionView const& view,
 		} else if constexpr (std::same_as<Gate, gates::PhaseGadget>) {
 			auto const sign =
 					instruction.orientation == gates::Orientation::forward ? 1.0 : -1.0;
-			prepared.operation = PreparedNamed{NamedOperation::phase_gadget,
-			                                   sign * view.scalars[0]};
+			prepared.operation =
+					PreparedNamed{NamedOperation::phase_gadget, sign * view.scalars[0]};
 		} else if constexpr (std::same_as<Gate, gates::PauliString> ||
 		                     std::same_as<Gate, gates::PauliGadget>) {
 			auto const& handle = std::get<circuit::PauliHandle>(view.payloads[0]);
 			auto indices = std::span<int>{context.buffers.targets}.subspan(
 					instruction.targets.offset, instruction.targets.count);
 			auto const pauli = getPauliStr(handle->value().c_str(), indices.data(),
-			                              static_cast<int>(indices.size()));
+			                               static_cast<int>(indices.size()));
 			auto const sign =
 					instruction.orientation == gates::Orientation::forward ? 1.0 : -1.0;
 			prepared.operation = PreparedNamed{
-					std::same_as<Gate, gates::PauliString>
-							? NamedOperation::pauli_string
-							: NamedOperation::pauli_gadget,
-					std::same_as<Gate, gates::PauliGadget> ? sign * view.scalars[0]
-					                                        : 0.0,
+					std::same_as<Gate, gates::PauliString> ? NamedOperation::pauli_string
+																								 : NamedOperation::pauli_gadget,
+					std::same_as<Gate, gates::PauliGadget> ? sign * view.scalars[0] : 0.0,
 					pauli};
 		} else if constexpr (std::same_as<Gate, gates::Hadamard>) {
-			prepared.operation = PreparedInlineComp1{
-					.value = prepare_hadamard(), .proof = std::nullopt};
+			prepared.operation = PreparedInlineComp1{.value = prepare_hadamard(),
+			                                         .proof = std::nullopt};
 		} else if constexpr (std::same_as<Gate, gates::TGate>) {
-			prepared.operation =
-					PreparedInlineDiag1{.value = prepare_t(instruction.orientation),
-					                    .proof = std::nullopt};
+			prepared.operation = PreparedInlineDiag1{
+					.value = prepare_t(instruction.orientation), .proof = std::nullopt};
 		} else if constexpr (std::same_as<Gate, gates::RotateX>) {
 			prepared.operation = PreparedInlineComp1{
 					.value = prepare_rotate_x(view.scalars[0], instruction.orientation),
@@ -816,11 +826,11 @@ auto prepare_application(InstructionView const& view,
 					.value = prepare_sqrt_swap(instruction.orientation),
 					.proof = std::nullopt};
 		} else if constexpr (std::same_as<Gate, gates::GQSVTRotation>) {
-			prepared.operation = PreparedInlineComp1{
-					.value = prepare_gqsvt_rotation(
-							view.scalars[0], view.scalars[1], view.scalars[2],
-							instruction.orientation),
-					.proof = std::nullopt};
+			prepared.operation =
+					PreparedInlineComp1{.value = prepare_gqsvt_rotation(
+																	view.scalars[0], view.scalars[1],
+																	view.scalars[2], instruction.orientation),
+			                        .proof = std::nullopt};
 		} else if constexpr (std::same_as<Gate, gates::MultiQubitPhaseFlip> ||
 		                     std::same_as<Gate, gates::MultiQubitPhaseShift>) {
 			auto value = [&] {
@@ -831,11 +841,10 @@ auto prepare_application(InstructionView const& view,
 					                                instruction.orientation);
 				}
 			}();
-			prepared.operation = PreparedStructuralPhase{
-					.value = value, .proof = std::nullopt};
+			prepared.operation =
+					PreparedStructuralPhase{.value = value, .proof = std::nullopt};
 		} else if constexpr (std::same_as<Gate, gates::DenseUnitary>) {
-			auto const global =
-					static_cast<std::size_t>(instruction.payloads.offset);
+			auto const global = static_cast<std::size_t>(instruction.payloads.offset);
 			auto const& handle = std::get<circuit::UnitaryHandle>(view.payloads[0]);
 			auto application = context.cache.dense_application_identity(
 					handle, instruction.orientation);
@@ -844,10 +853,9 @@ auto prepare_application(InstructionView const& view,
 						InstructionIssueCode::invalid, InstructionField::payloads,
 						view.instruction_index, global));
 			}
-			prepared.operation = PreparedCachedDense{
-					.binding_index = global,
-					.application = *application,
-					.proof = std::nullopt};
+			prepared.operation = PreparedCachedDense{.binding_index = global,
+			                                         .application = *application,
+			                                         .proof = std::nullopt};
 		} else if constexpr (std::same_as<Gate, gates::DiagonalUnitary>) {
 			prepared.operation = PreparedCachedDiagonal{
 					.binding_index =
@@ -866,7 +874,7 @@ auto prepare_application(InstructionView const& view,
 						decoded.error().append_count, decoded.error().capacity));
 			}
 			if (auto* coordinate =
-						std::get_if<DecodedCoordinateProjector>(&*decoded)) {
+			        std::get_if<DecodedCoordinateProjector>(&*decoded)) {
 				prepared.dense_mix = DenseMixProfile::none;
 				prepared.operation = PreparedCoordinateProjector{*coordinate};
 			} else {
@@ -884,8 +892,9 @@ auto prepare_application(InstructionView const& view,
 	assert(prepared.instruction_index == view.instruction_index);
 	assert(prepared.orientation == instruction.orientation);
 	auto const proof = proof_context(view, context, instruction_identity(view));
-	auto store_inline_proof = [&]<class Prepared>(Prepared& operation)
-			-> std::expected<void, InstructionIssue> {
+	auto store_inline_proof =
+			[&]<class Prepared>(
+					Prepared& operation) -> std::expected<void, InstructionIssue> {
 		auto certified = prove_inline(operation.value, proof);
 		if (!certified) {
 			return std::unexpected(proof_failure(view, certified.error()));
@@ -932,10 +941,10 @@ auto prepare_application(InstructionView const& view,
 	} else if constexpr (std::same_as<Gate, gates::DenseUnitary>) {
 		auto& operation = std::get<PreparedCachedDense>(prepared.operation);
 		auto const& handle = std::get<circuit::UnitaryHandle>(view.payloads[0]);
-		auto certified = prove_dense(
-				circuit::PayloadNumericsAccess::numerics(*handle),
-				instruction.orientation,
-				proof_context(view, context, operation.application));
+		auto certified =
+				prove_dense(circuit::PayloadNumericsAccess::numerics(*handle),
+		                instruction.orientation,
+		                proof_context(view, context, operation.application));
 		if (!certified) {
 			return std::unexpected(proof_failure(view, certified.error()));
 		}
@@ -952,7 +961,7 @@ auto prepare_application(InstructionView const& view,
 	} else if constexpr (std::same_as<Gate, gates::ProjectorPhase> ||
 	                     std::same_as<Gate, gates::ProjectorReflection>) {
 		if (auto const* coordinate =
-					std::get_if<PreparedCoordinateProjector>(&prepared.operation)) {
+		        std::get_if<PreparedCoordinateProjector>(&prepared.operation)) {
 			if (auto certified = prove_coordinate(coordinate->decoded, proof);
 			    !certified) {
 				return std::unexpected(proof_failure(view, certified.error()));
@@ -976,14 +985,14 @@ auto prepare_application(InstructionView const& view,
 
 template <class Gate>
 auto apply_application(ApplicationContext& context,
-	                   PreparedInstruction const& prepared)
+                       PreparedInstruction const& prepared)
 		-> std::expected<void, ApplicationFailure> {
 	auto targets = target_span(prepared, context.buffers);
 	auto controls = control_span(prepared, context.buffers);
 	auto states = state_span(prepared, context.buffers);
 	auto const instruction = prepared.instruction_index;
-	auto invoke = [&](NativeCall const& call)
-			-> std::expected<void, ApplicationFailure> {
+	auto invoke =
+			[&](NativeCall const& call) -> std::expected<void, ApplicationFailure> {
 		auto result = context.execution.apply(context.qureg, call);
 		if (!result) {
 			return std::unexpected(application_failure(instruction, result.error()));
@@ -994,16 +1003,14 @@ auto apply_application(ApplicationContext& context,
 	if constexpr (std::same_as<Gate, gates::PauliX> ||
 	              std::same_as<Gate, gates::PauliY> ||
 	              std::same_as<Gate, gates::PauliZ>) {
-		auto constexpr primitive = std::same_as<Gate, gates::PauliX>
-		                                   ? NativePrimitive::pauli_x
-		                           : std::same_as<Gate, gates::PauliY>
-		                                   ? NativePrimitive::pauli_y
-		                                   : NativePrimitive::pauli_z;
-		if (auto result = invoke(NativePrimitiveCall{
-				.primitive = primitive,
-				.targets = targets,
-				.controls = controls,
-				.states = states});
+		auto constexpr primitive =
+				std::same_as<Gate, gates::PauliX>   ? NativePrimitive::pauli_x
+				: std::same_as<Gate, gates::PauliY> ? NativePrimitive::pauli_y
+																						: NativePrimitive::pauli_z;
+		if (auto result = invoke(NativePrimitiveCall{.primitive = primitive,
+		                                             .targets = targets,
+		                                             .controls = controls,
+		                                             .states = states});
 		    !result) {
 			return result;
 		}
@@ -1012,55 +1019,55 @@ auto apply_application(ApplicationContext& context,
 				prepared.orientation == gates::Orientation::forward ? 1U : 3U;
 		for ([[maybe_unused]] auto const repetition :
 		     std::views::iota(std::size_t{}, repetitions)) {
-			if (auto result = invoke(NativePrimitiveCall{
-					.primitive = NativePrimitive::phase_s,
-					.targets = targets,
-					.controls = controls,
-					.states = states});
+			if (auto result =
+			        invoke(NativePrimitiveCall{.primitive = NativePrimitive::phase_s,
+			                                   .targets = targets,
+			                                   .controls = controls,
+			                                   .states = states});
 			    !result) {
 				return result;
 			}
 		}
 	} else if constexpr (std::same_as<Gate, gates::Swap>) {
-		if (auto result = invoke(NativePrimitiveCall{
-				.primitive = NativePrimitive::swap,
-				.targets = targets,
-				.controls = controls,
-				.states = states});
+		if (auto result =
+		        invoke(NativePrimitiveCall{.primitive = NativePrimitive::swap,
+		                                   .targets = targets,
+		                                   .controls = controls,
+		                                   .states = states});
 		    !result) {
 			return result;
 		}
 	} else if constexpr (std::same_as<Gate, gates::PhaseGadget>) {
 		auto const& value = std::get<PreparedNamed>(prepared.operation);
-		if (auto result = invoke(NativePrimitiveCall{
-				.primitive = NativePrimitive::phase_gadget,
-				.targets = targets,
-				.controls = controls,
-				.states = states,
-				.angle = value.angle});
+		if (auto result = invoke(
+						NativePrimitiveCall{.primitive = NativePrimitive::phase_gadget,
+		                            .targets = targets,
+		                            .controls = controls,
+		                            .states = states,
+		                            .angle = value.angle});
 		    !result) {
 			return result;
 		}
 	} else if constexpr (std::same_as<Gate, gates::PauliString>) {
 		auto const& value = std::get<PreparedNamed>(prepared.operation);
-		if (auto result = invoke(NativePrimitiveCall{
-				.primitive = NativePrimitive::pauli_string,
-				.targets = targets,
-				.controls = controls,
-				.states = states,
-				.pauli = value.pauli});
+		if (auto result = invoke(
+						NativePrimitiveCall{.primitive = NativePrimitive::pauli_string,
+		                            .targets = targets,
+		                            .controls = controls,
+		                            .states = states,
+		                            .pauli = value.pauli});
 		    !result) {
 			return result;
 		}
 	} else if constexpr (std::same_as<Gate, gates::PauliGadget>) {
 		auto const& value = std::get<PreparedNamed>(prepared.operation);
-		if (auto result = invoke(NativePrimitiveCall{
-				.primitive = NativePrimitive::pauli_gadget,
-				.targets = targets,
-				.controls = controls,
-				.states = states,
-				.angle = value.angle,
-				.pauli = value.pauli});
+		if (auto result = invoke(
+						NativePrimitiveCall{.primitive = NativePrimitive::pauli_gadget,
+		                            .targets = targets,
+		                            .controls = controls,
+		                            .states = states,
+		                            .angle = value.angle,
+		                            .pauli = value.pauli});
 		    !result) {
 			return result;
 		}
@@ -1071,13 +1078,12 @@ auto apply_application(ApplicationContext& context,
 	                     std::same_as<Gate, gates::GQSVTRotation>) {
 		auto const& value = std::get<PreparedInlineComp1>(prepared.operation);
 		assert(value.proof.has_value());
-		auto result = with_prepared_native_value(
-				value.value, [&](CompMatr1 const& matrix) {
-					return invoke(NativeCompMatr1Call{
-							.targets = targets,
-							.controls = controls,
-							.states = states,
-							.matrix = matrix});
+		auto result =
+				with_prepared_native_value(value.value, [&](CompMatr1 const& matrix) {
+					return invoke(NativeCompMatr1Call{.targets = targets,
+			                                      .controls = controls,
+			                                      .states = states,
+			                                      .matrix = matrix});
 				});
 		if (!result) {
 			return result;
@@ -1086,13 +1092,12 @@ auto apply_application(ApplicationContext& context,
 	                     std::same_as<Gate, gates::RotateZ>) {
 		auto const& value = std::get<PreparedInlineDiag1>(prepared.operation);
 		assert(value.proof.has_value());
-		auto result = with_prepared_native_value(
-				value.value, [&](DiagMatr1 const& matrix) {
-					return invoke(NativeDiagMatr1Call{
-							.target = targets.front(),
-							.controls = controls,
-							.states = states,
-							.matrix = matrix});
+		auto result =
+				with_prepared_native_value(value.value, [&](DiagMatr1 const& matrix) {
+					return invoke(NativeDiagMatr1Call{.target = targets.front(),
+			                                      .controls = controls,
+			                                      .states = states,
+			                                      .matrix = matrix});
 				});
 		if (!result) {
 			return result;
@@ -1100,63 +1105,57 @@ auto apply_application(ApplicationContext& context,
 	} else if constexpr (std::same_as<Gate, gates::SqrtSwap>) {
 		auto const& value = std::get<PreparedInlineComp2>(prepared.operation);
 		assert(value.proof.has_value());
-		auto result = with_prepared_native_value(
-				value.value, [&](CompMatr2 const& matrix) {
-					return invoke(NativeCompMatr2Call{
-							.targets = targets,
-							.controls = controls,
-							.states = states,
-							.matrix = matrix});
+		auto result =
+				with_prepared_native_value(value.value, [&](CompMatr2 const& matrix) {
+					return invoke(NativeCompMatr2Call{.targets = targets,
+			                                      .controls = controls,
+			                                      .states = states,
+			                                      .matrix = matrix});
 				});
 		if (!result) {
 			return result;
 		}
 	} else if constexpr (std::same_as<Gate, gates::MultiQubitPhaseFlip> ||
 	                     std::same_as<Gate, gates::MultiQubitPhaseShift>) {
-		auto const& value =
-				std::get<PreparedStructuralPhase>(prepared.operation);
+		auto const& value = std::get<PreparedStructuralPhase>(prepared.operation);
 		assert(value.proof.has_value());
 		auto const derived = targets.size() - 1U;
 		auto const combined = controls.size() + derived;
 		assert(combined <= context.buffers.structural_controls.size());
 		assert(combined <= context.buffers.structural_states.size());
-		std::ranges::copy(controls,
-		                  context.buffers.structural_controls.begin());
+		std::ranges::copy(controls, context.buffers.structural_controls.begin());
 		std::ranges::copy(states, context.buffers.structural_states.begin());
 		for (auto index : std::views::iota(std::size_t{1U}, targets.size())) {
 			context.buffers.structural_controls[controls.size() + index - 1U] =
 					targets[index];
 			context.buffers.structural_states[controls.size() + index - 1U] = 1;
 		}
-		auto structural_controls = std::span<int>{
-				context.buffers.structural_controls.data(), combined};
-		auto structural_states = std::span<int>{
-				context.buffers.structural_states.data(), combined};
-		auto result = with_prepared_native_value(
-				value.value, [&](DiagMatr1 const& matrix) {
-					return invoke(NativeDiagMatr1Call{
-							.target = targets.front(),
-							.controls = structural_controls,
-							.states = structural_states,
-							.matrix = matrix});
+		auto structural_controls =
+				std::span<int>{context.buffers.structural_controls.data(), combined};
+		auto structural_states =
+				std::span<int>{context.buffers.structural_states.data(), combined};
+		auto result =
+				with_prepared_native_value(value.value, [&](DiagMatr1 const& matrix) {
+					return invoke(NativeDiagMatr1Call{.target = targets.front(),
+			                                      .controls = structural_controls,
+			                                      .states = structural_states,
+			                                      .matrix = matrix});
 				});
 		if (!result) {
 			return result;
 		}
 	} else if constexpr (std::same_as<Gate, gates::DiagonalUnitary>) {
-		auto const& value =
-				std::get<PreparedCachedDiagonal>(prepared.operation);
+		auto const& value = std::get<PreparedCachedDiagonal>(prepared.operation);
 		assert(value.proof.has_value());
 		assert(value.binding_index < context.bindings.size());
 		auto const* index = std::get_if<DiagonalNativeIndex>(
 				&context.bindings[value.binding_index]);
 		assert(index != nullptr);
 		auto const& matrix = context.cache.diagonal_at(*index);
-		if (auto result = invoke(NativeDiagMatrCall{
-				.targets = targets,
-				.controls = controls,
-				.states = states,
-				.matrix = std::cref(matrix)});
+		if (auto result = invoke(NativeDiagMatrCall{.targets = targets,
+		                                            .controls = controls,
+		                                            .states = states,
+		                                            .matrix = std::cref(matrix)});
 		    !result) {
 			return result;
 		}
@@ -1168,34 +1167,31 @@ auto apply_application(ApplicationContext& context,
 				std::get_if<DenseNativeIndex>(&context.bindings[value.binding_index]);
 		assert(index != nullptr);
 		auto certified = context.cache.bind_dense_certificate(
-				*index,
-				ProofContext{.fingerprint = context.fingerprint,
-				             .epsilon = context.epsilon,
-				             .instruction_index = instruction});
+				*index, ProofContext{.fingerprint = context.fingerprint,
+		                         .epsilon = context.epsilon,
+		                         .instruction_index = instruction});
 		auto applied = with_unitary_certificate(
 				std::move(certified), *value.proof,
 				CertifiedDenseApplication{.execution = context.execution,
-				                          .qureg = context.qureg,
-				                          .targets = targets,
-				                          .controls = controls,
-				                          .control_states = states});
+		                              .qureg = context.qureg,
+		                              .targets = targets,
+		                              .controls = controls,
+		                              .control_states = states});
 		if (!applied) {
 			return std::unexpected(application_failure(instruction, applied.error()));
 		}
 	} else if constexpr (std::same_as<Gate, gates::ProjectorPhase> ||
 	                     std::same_as<Gate, gates::ProjectorReflection>) {
 		if (auto const* coordinate =
-					std::get_if<PreparedCoordinateProjector>(&prepared.operation)) {
+		        std::get_if<PreparedCoordinateProjector>(&prepared.operation)) {
 			auto emitted = emit_coordinate(
 					coordinate->decoded, context.coordinate,
-					[&](CoordinateStep const& step)
-							-> std::expected<void, NativeError> {
+					[&](CoordinateStep const& step) -> std::expected<void, NativeError> {
 						return context.execution.apply(
-								context.qureg,
-								NativeDiagMatr1Call{.target = step.pivot,
-								                    .controls = step.controls,
-								                    .states = step.states,
-								                    .matrix = step.matrix});
+								context.qureg, NativeDiagMatr1Call{.target = step.pivot,
+				                                           .controls = step.controls,
+				                                           .states = step.states,
+				                                           .matrix = step.matrix});
 					});
 			if (!emitted) {
 				return std::unexpected(
@@ -1214,17 +1210,16 @@ auto apply_application(ApplicationContext& context,
 						application_failure(instruction, synchronized.error()));
 			}
 			auto certified = bind_scratch_certificate(
-					*synchronized,
-					ProofContext{.fingerprint = context.fingerprint,
-					             .epsilon = context.epsilon,
-					             .instruction_index = instruction});
-				auto applied = with_unitary_certificate(
-						std::move(certified), *structured.proof,
-						CertifiedDenseApplication{.execution = context.execution,
-						                          .qureg = context.qureg,
-						                          .targets = targets,
-						                          .controls = controls,
-						                          .control_states = states});
+					*synchronized, ProofContext{.fingerprint = context.fingerprint,
+			                                .epsilon = context.epsilon,
+			                                .instruction_index = instruction});
+			auto applied = with_unitary_certificate(
+					std::move(certified), *structured.proof,
+					CertifiedDenseApplication{.execution = context.execution,
+			                              .qureg = context.qureg,
+			                              .targets = targets,
+			                              .controls = controls,
+			                              .control_states = states});
 			if (!applied) {
 				return std::unexpected(
 						application_failure(instruction, applied.error()));
@@ -1260,8 +1255,8 @@ using detail::format_context;
 using detail::name;
 
 [[nodiscard]] auto prepare_error(PrepareErrorCode code,
-	                              std::string detail,
-	                              std::optional<std::size_t> instruction = {})
+                                 std::string detail,
+                                 std::optional<std::size_t> instruction = {})
 		-> PrepareError {
 	return PrepareError{code, instruction, std::move(detail)};
 }
@@ -1269,28 +1264,28 @@ using detail::name;
 [[nodiscard]] auto map_instruction_issue(detail::InstructionIssue const& issue)
 		-> PrepareError {
 	auto const code = issue.code == detail::InstructionIssueCode::size_overflow
-	                          ? PrepareErrorCode::size_overflow
-	                          : issue.field == detail::InstructionField::coefficient
-	                                  ? PrepareErrorCode::quest_validation_incompatible
-	                                  : PrepareErrorCode::lowering_failed;
+	                      ? PrepareErrorCode::size_overflow
+	                  : issue.field == detail::InstructionField::coefficient
+	                      ? PrepareErrorCode::quest_validation_incompatible
+	                      : PrepareErrorCode::lowering_failed;
 	return prepare_error(
 			code,
 			fmt::format("instruction validation failed: code={} field={} context={}",
-			            name(issue.code), name(issue.field),
-			            format_context(issue.context, issue.context_size)),
+	                name(issue.code), name(issue.field),
+	                format_context(issue.context, issue.context_size)),
 			issue.instruction_index);
 }
 
 [[nodiscard]] auto map_payload_issue(detail::PayloadIssue const& issue)
 		-> PrepareError {
-	auto const code = issue.code == detail::PayloadIssueCode::numeric_environment_mismatch
-	                          ? PrepareErrorCode::quest_validation_incompatible
-	                          : PrepareErrorCode::lowering_failed;
+	auto const code =
+			issue.code == detail::PayloadIssueCode::numeric_environment_mismatch
+					? PrepareErrorCode::quest_validation_incompatible
+					: PrepareErrorCode::lowering_failed;
 	return prepare_error(
-			code,
-			fmt::format(
-					"payload validation failed: code={} payload={} alternative={}",
-					name(issue.code), issue.payload_index, issue.alternative));
+			code, fmt::format(
+								"payload validation failed: code={} payload={} alternative={}",
+								name(issue.code), issue.payload_index, issue.alternative));
 }
 
 [[nodiscard]] auto map_native_error(detail::NativeError const& issue)
@@ -1299,48 +1294,48 @@ using detail::name;
 			issue.code == detail::NativeErrorCode::environment_inactive
 					? PrepareErrorCode::environment_inactive
 					: PrepareErrorCode::lowering_failed,
-			fmt::format("native preparation failed: code={} operation={} resource={} attempt={}",
-			            name(issue.code), name(issue.operation), name(issue.resource),
-			            issue.attempt_ordinal
-							? fmt::format("{}", *issue.attempt_ordinal)
-							: std::string{"none"}));
+			fmt::format("native preparation failed: code={} operation={} resource={} "
+	                "attempt={}",
+	                name(issue.code), name(issue.operation), name(issue.resource),
+	                issue.attempt_ordinal
+	                    ? fmt::format("{}", *issue.attempt_ordinal)
+	                    : std::string{"none"}));
 }
 
 [[nodiscard]] auto map_cache_issue(detail::NativeCacheIssue const& issue)
 		-> PrepareError {
 	auto const code = issue.code == detail::NativeCacheIssueCode::size_overflow
-	                          ? PrepareErrorCode::size_overflow
-	                          : PrepareErrorCode::lowering_failed;
+	                      ? PrepareErrorCode::size_overflow
+	                      : PrepareErrorCode::lowering_failed;
 	return prepare_error(
-			code,
-			fmt::format(
-					"native cache plan failed: code={} bank={} current={} append={} capacity={}",
-					name(issue.code), name(issue.bank), issue.current_size,
-					issue.append_count, issue.capacity));
+			code, fmt::format("native cache plan failed: code={} bank={} current={} "
+	                      "append={} capacity={}",
+	                      name(issue.code), name(issue.bank), issue.current_size,
+	                      issue.append_count, issue.capacity));
 }
 
 [[nodiscard]] auto map_scratch_issue(detail::ScratchIssue const& issue)
 		-> PrepareError {
 	auto const code = issue.code == detail::ScratchIssueCode::size_overflow
-	                          ? PrepareErrorCode::size_overflow
-	                          : PrepareErrorCode::lowering_failed;
+	                      ? PrepareErrorCode::size_overflow
+	                      : PrepareErrorCode::lowering_failed;
 	return prepare_error(
 			code,
-			fmt::format(
-					"structured scratch plan failed: code={} field={} arity={} current={} append={} capacity={}",
-					name(issue.code), name(issue.field), issue.arity, issue.current_size,
-					issue.append_count, issue.capacity));
+			fmt::format("structured scratch plan failed: code={} field={} arity={} "
+	                "current={} append={} capacity={}",
+	                name(issue.code), name(issue.field), issue.arity,
+	                issue.current_size, issue.append_count, issue.capacity));
 }
 
 [[nodiscard]] auto map_prepared_storage_issue(
 		detail::PreparedStorageIssue const& issue) -> PrepareError {
 	return prepare_error(
 			PrepareErrorCode::size_overflow,
-			fmt::format(
-					"prepared storage admission failed: bank={} limit={} requested={} element={} capacity={}",
-					static_cast<unsigned>(issue.bank),
-					static_cast<unsigned>(issue.limit), issue.requested,
-					issue.element_size, issue.capacity));
+			fmt::format("prepared storage admission failed: bank={} limit={} "
+	                "requested={} element={} capacity={}",
+	                static_cast<unsigned>(issue.bank),
+	                static_cast<unsigned>(issue.limit), issue.requested,
+	                issue.element_size, issue.capacity));
 }
 
 template <class Variant>
@@ -1370,22 +1365,23 @@ template <class Variant>
 			[](auto const& issue) -> PrepareError {
 				using Issue = std::remove_cvref_t<decltype(issue)>;
 				if constexpr (std::same_as<Issue, detail::OperandBankOverflow>) {
-					return prepare_error(
-							PrepareErrorCode::size_overflow,
-							fmt::format(
-									"operand bank overflow: bank={} current={} append={} gate=\"{}\"",
-									name(issue.bank), issue.current_size,
-									issue.append_count, issue.gate),
-							issue.logical_instruction);
+					return prepare_error(PrepareErrorCode::size_overflow,
+			                         fmt::format("operand bank overflow: bank={} "
+			                                     "current={} append={} gate=\"{}\"",
+			                                     name(issue.bank), issue.current_size,
+			                                     issue.append_count, issue.gate),
+			                         issue.logical_instruction);
 				} else {
-					auto const code =
-							issue.code == circuit::detail::ExecutionFailureCodeV1::instruction_overflow
-									? PrepareErrorCode::size_overflow
-									: PrepareErrorCode::lowering_failed;
+					auto const code = issue.code ==
+			                              circuit::detail::ExecutionFailureCodeV1::
+			                                  instruction_overflow
+			                          ? PrepareErrorCode::size_overflow
+			                          : PrepareErrorCode::lowering_failed;
 					return prepare_error(
 							code,
 							fmt::format(
-									"circuit lowering failed: code={} semantic_code={} semantic_field={} semantic_value={} gate=\"{}\" context={}",
+									"circuit lowering failed: code={} semantic_code={} "
+									"semantic_field={} semantic_value={} gate=\"{}\" context={}",
 									name(issue.code), name(issue.semantic.code),
 									name(issue.semantic.field), issue.semantic.value, issue.gate,
 									format_context(issue.context, issue.context_size)),
@@ -1396,8 +1392,8 @@ template <class Variant>
 }
 
 void saturating_add_to(std::size_t& destination,
-	                   std::size_t amount,
-	                   bool& overflow) noexcept {
+                       std::size_t amount,
+                       bool& overflow) noexcept {
 	auto const maximum = std::numeric_limits<std::size_t>::max();
 	if (amount > maximum - destination) {
 		destination = maximum;
@@ -1432,31 +1428,27 @@ template <class Implementation>
 			.states = snapshot(impl.buffers.states),
 			.structural_controls = snapshot(impl.buffers.structural_controls),
 			.structural_states = snapshot(impl.buffers.structural_states),
-			.cache = impl.cache
-			                 ? detail::testing::NativeCacheProbe::storage_snapshot(
-								   *impl.cache)
-			                 : detail::testing::NativeCacheStorageSnapshot{},
-			.coordinate =
-					impl.coordinate
-							? detail::testing::StructuredStorageProbe::snapshot(
-									  *impl.coordinate)
-							: detail::testing::CoordinateStorageSnapshot{},
-			.scratch = impl.scratch
-			                   ? detail::testing::StructuredStorageProbe::snapshot(
-								     *impl.scratch)
-			                   : detail::testing::ScratchStorageSnapshot{},
+			.cache = impl.cache ? detail::testing::NativeCacheProbe::storage_snapshot(
+																*impl.cache)
+	                        : detail::testing::NativeCacheStorageSnapshot{},
+			.coordinate = impl.coordinate
+	                      ? detail::testing::StructuredStorageProbe::snapshot(
+															*impl.coordinate)
+	                      : detail::testing::CoordinateStorageSnapshot{},
+			.scratch =
+					impl.scratch
+							? detail::testing::StructuredStorageProbe::snapshot(*impl.scratch)
+							: detail::testing::ScratchStorageSnapshot{},
 	};
 }
 
 template <class Implementation>
 [[nodiscard]] auto compute_stats(
 		Implementation const& impl,
-		detail::PreparedStorageAccounting const& storage)
-		-> PreparedCircuitStats {
+		detail::PreparedStorageAccounting const& storage) -> PreparedCircuitStats {
 	auto result = PreparedCircuitStats{
 			.host_capacity_bytes = storage.host_capacity_bytes,
-			.host_model_arithmetic_complete =
-					storage.host_model_arithmetic_complete,
+			.host_model_arithmetic_complete = storage.host_model_arithmetic_complete,
 			.overflow = storage.overflow,
 	};
 	auto cache_host_arithmetic_overflow = false;
@@ -1489,68 +1481,66 @@ template <class Implementation>
 	});
 }
 
-[[nodiscard]] auto map_application_error(detail::ApplicationFailure const& error)
-		-> ExecutionError {
+[[nodiscard]] auto map_application_error(
+		detail::ApplicationFailure const& error) -> ExecutionError {
 	if (error.code == detail::ApplicationFailureCode::native &&
 	    std::holds_alternative<detail::NativeError>(error.cause) &&
 	    std::get<detail::NativeError>(error.cause).code ==
-				detail::NativeErrorCode::environment_inactive) {
+	        detail::NativeErrorCode::environment_inactive) {
 		return ExecutionError{
 				.code = ExecutionErrorCode::environment_inactive,
 				.instruction_index = error.instruction_index,
 				.detail = "QuEST environment became inactive during execution"};
 	}
-	return ExecutionError{
-			.code = ExecutionErrorCode::invalid_prepared_circuit,
-			.instruction_index = error.instruction_index,
-			.detail = "prepared execution invariant failed"};
+	return ExecutionError{.code = ExecutionErrorCode::invalid_prepared_circuit,
+	                      .instruction_index = error.instruction_index,
+	                      .detail = "prepared execution invariant failed"};
 }
 
 [[nodiscard]] auto scalar_error(QuregScalarInvariant invariant,
-	                             std::string detail) -> ExecutionError {
+                                std::string detail) -> ExecutionError {
 	return ExecutionError{.code = ExecutionErrorCode::invalid_qureg,
 	                      .qureg_invariant = invariant,
 	                      .detail = std::move(detail)};
 }
 
 template <class Implementation>
-[[nodiscard]] auto preflight(Implementation const& impl,
-	                          Qureg const& qureg)
+[[nodiscard]] auto preflight(Implementation const& impl, Qureg const& qureg)
 		-> std::expected<void, ExecutionError> {
 	if (!impl.native_api.environment_active()) {
-		return std::unexpected(ExecutionError{
-				.code = ExecutionErrorCode::environment_inactive,
-				.detail = "QuEST environment is inactive"});
+		return std::unexpected(
+				ExecutionError{.code = ExecutionErrorCode::environment_inactive,
+		                   .detail = "QuEST environment is inactive"});
 	}
 	if (qureg.numQubits <= 0) {
-		return std::unexpected(scalar_error(
-				QuregScalarInvariant::nonpositive_num_qubits,
-				"Qureg numQubits must be positive"));
+		return std::unexpected(
+				scalar_error(QuregScalarInvariant::nonpositive_num_qubits,
+		                 "Qureg numQubits must be positive"));
 	}
 	if (qureg.isDensityMatrix != 0 && qureg.isDensityMatrix != 1) {
-		return std::unexpected(scalar_error(
-				QuregScalarInvariant::invalid_density_flag,
-				"Qureg density flag must be zero or one"));
+		return std::unexpected(
+				scalar_error(QuregScalarInvariant::invalid_density_flag,
+		                 "Qureg density flag must be zero or one"));
 	}
 	auto const multiplier = qureg.isDensityMatrix == 0 ? 1U : 2U;
 	auto const qubits = static_cast<std::size_t>(qureg.numQubits);
 	if (qubits > std::numeric_limits<std::size_t>::max() / multiplier) {
-		return std::unexpected(scalar_error(
-				QuregScalarInvariant::amplitude_exponent_overflow,
-				"Qureg amplitude exponent overflow"));
+		return std::unexpected(
+				scalar_error(QuregScalarInvariant::amplitude_exponent_overflow,
+		                 "Qureg amplitude exponent overflow"));
 	}
 	auto const exponent = qubits * multiplier;
-	if (exponent >= static_cast<std::size_t>(
-				std::numeric_limits<qindex>::digits)) {
-		return std::unexpected(scalar_error(
-				QuregScalarInvariant::amplitude_exponent_overflow,
-				"Qureg amplitude exponent is not representable"));
+	if (exponent >=
+	    static_cast<std::size_t>(std::numeric_limits<qindex>::digits)) {
+		return std::unexpected(
+				scalar_error(QuregScalarInvariant::amplitude_exponent_overflow,
+		                 "Qureg amplitude exponent is not representable"));
 	}
 	auto const expected = qindex{1} << exponent;
 	if (qureg.numAmps != expected) {
-		return std::unexpected(scalar_error(
-				QuregScalarInvariant::amplitude_count_mismatch,
-				"Qureg amplitude count does not match scalar dimensions"));
+		return std::unexpected(
+				scalar_error(QuregScalarInvariant::amplitude_count_mismatch,
+		                 "Qureg amplitude count does not match scalar dimensions"));
 	}
 	if (static_cast<std::uint32_t>(qureg.numQubits) <
 	    impl.lowered.required_qubits) {
@@ -1567,7 +1557,7 @@ template <class Implementation>
 	auto const epsilon = static_cast<double>(getQuESTValidationEpsilon());
 	if (!std::isfinite(epsilon) || epsilon < 0.0 ||
 	    std::bit_cast<std::uint64_t>(epsilon) !=
-				std::bit_cast<std::uint64_t>(impl.validation_epsilon)) {
+	        std::bit_cast<std::uint64_t>(impl.validation_epsilon)) {
 		return std::unexpected(ExecutionError{
 				.code = ExecutionErrorCode::validation_epsilon_changed,
 				.detail = "QuEST validation epsilon changed after preparation"});
@@ -1585,33 +1575,32 @@ template <class Implementation>
 					.instruction_index = instruction.instruction_index,
 					.detail = "prepared operand slice exceeds its backing buffer"});
 		}
-		if (std::ranges::any_of(*targets, [&](int value) {
-			    return value < 0 || value >= qureg.numQubits;
-		    }) ||
+		if (std::ranges::any_of(
+						*targets,
+						[&](int value) { return value < 0 || value >= qureg.numQubits; }) ||
 		    std::ranges::any_of(*controls, [&](int value) {
-			    return value < 0 || value >= qureg.numQubits;
-		    })) {
+					return value < 0 || value >= qureg.numQubits;
+				})) {
 			return std::unexpected(ExecutionError{
 					.code = ExecutionErrorCode::invalid_prepared_circuit,
 					.instruction_index = instruction.instruction_index,
 					.detail = "prepared target or control is outside the Qureg"});
 		}
 		if (std::ranges::any_of(*targets, [&](int target) {
-			    return std::ranges::find(*controls, target) != controls->end();
-		    })) {
-			return std::unexpected(ExecutionError{
-					.code = ExecutionErrorCode::invalid_prepared_circuit,
-					.instruction_index = instruction.instruction_index,
-					.detail = "prepared targets and controls overlap"});
+					return std::ranges::find(*controls, target) != controls->end();
+				})) {
+			return std::unexpected(
+					ExecutionError{.code = ExecutionErrorCode::invalid_prepared_circuit,
+			                   .instruction_index = instruction.instruction_index,
+			                   .detail = "prepared targets and controls overlap"});
 		}
 		if (qureg.isDistributed != 0 &&
 		    instruction.dense_mix != detail::DenseMixProfile::none) {
-			auto dense_targets = instruction.dense_mix == detail::DenseMixProfile::one
-			                             ? 1U
-			                     : instruction.dense_mix ==
-														detail::DenseMixProfile::two
-			                             ? 2U
-				                             : targets->size();
+			auto dense_targets =
+					instruction.dense_mix == detail::DenseMixProfile::one ? 1U
+					: instruction.dense_mix == detail::DenseMixProfile::two
+							? 2U
+							: targets->size();
 			if (dense_targets >=
 			        static_cast<std::size_t>(std::numeric_limits<qindex>::digits) ||
 			    (qindex{1} << dense_targets) > qureg.numAmpsPerNode) {
@@ -1637,7 +1626,9 @@ PreparedCircuit::PreparedCircuit(PreparedCircuit&&) noexcept = default;
 auto PreparedCircuit::operator=(PreparedCircuit&&) noexcept
 		-> PreparedCircuit& = default;
 
-auto PreparedCircuit::valid() const noexcept -> bool { return impl_ != nullptr; }
+auto PreparedCircuit::valid() const noexcept -> bool {
+	return impl_ != nullptr;
+}
 
 auto PreparedCircuit::stats() const noexcept -> PreparedCircuitStats {
 	return impl_ == nullptr ? PreparedCircuitStats{} : impl_->statistics;
@@ -1646,35 +1637,50 @@ auto PreparedCircuit::stats() const noexcept -> PreparedCircuitStats {
 auto PreparedCircuit::required_qubits() const noexcept
 		-> std::optional<std::uint32_t> {
 	return impl_ == nullptr
-	             ? std::nullopt
-	             : std::optional<std::uint32_t>{impl_->lowered.required_qubits};
+	           ? std::nullopt
+	           : std::optional<std::uint32_t>{impl_->lowered.required_qubits};
 }
 
 auto PreparedCircuit::execute(Qureg& target)
 		-> std::expected<ExecutionStats, ExecutionError> {
 	if (impl_ == nullptr) {
-		return std::unexpected(ExecutionError{
-				.code = ExecutionErrorCode::invalid_prepared_circuit,
-				.detail = "prepared circuit is moved from"});
+		return std::unexpected(
+				ExecutionError{.code = ExecutionErrorCode::invalid_prepared_circuit,
+		                   .detail = "prepared circuit is moved from"});
 	}
-	if (auto checked = preflight(*impl_, target); !checked) {
+	return detail::PreparationTransactionAccess::execute_prepared(
+			*this, target, detail::NativeExecutionRef{impl_->execution_api});
+}
+
+auto detail::PreparationTransactionAccess::execute_prepared(
+		PreparedCircuit& prepared,
+		Qureg& target,
+		detail::NativeExecutionRef execution)
+		-> std::expected<ExecutionStats, ExecutionError> {
+	if (prepared.impl_ == nullptr) {
+		return std::unexpected(
+				ExecutionError{.code = ExecutionErrorCode::invalid_prepared_circuit,
+		                   .detail = "prepared circuit is moved from"});
+	}
+	auto& impl = *prepared.impl_;
+	if (auto checked = preflight(impl, target); !checked) {
 		return std::unexpected(checked.error());
 	}
 	auto stats = ExecutionStats{};
-		auto context = detail::ApplicationContext{
-				.qureg = target,
-				.execution = detail::NativeExecutionRef{impl_->execution_api},
-				.bindings = impl_->bindings,
-				.cache = *impl_->cache,
-			.scratch = *impl_->scratch,
-			.coordinate = *impl_->coordinate,
-			.buffers = impl_->buffers,
-			.fingerprint = impl_->fingerprint,
-			.epsilon = impl_->validation_epsilon,
+	auto context = detail::ApplicationContext{
+			.qureg = target,
+			.execution = execution,
+			.bindings = impl.bindings,
+			.cache = *impl.cache,
+			.scratch = *impl.scratch,
+			.coordinate = *impl.coordinate,
+			.buffers = impl.buffers,
+			.fingerprint = impl.fingerprint,
+			.epsilon = impl.validation_epsilon,
 			.stats = stats,
 	};
-	auto applied = detail::apply_prepared_program(impl_->prepared_instructions,
-	                                             context);
+	auto applied =
+			detail::apply_prepared_program(impl.prepared_instructions, context);
 	if (!applied) {
 		return std::unexpected(map_application_error(applied.error()));
 	}
@@ -1691,14 +1697,14 @@ auto detail::PreparationTransactionAccess::prepare(
 	auto impl = std::make_unique<PreparedCircuit::Impl>();
 	impl->native_api.set_lifetime_observer(controls.native_lifetime);
 	if (!impl->native_api.environment_active()) {
-		return std::unexpected(prepare_error(
-				PrepareErrorCode::environment_inactive, "QuEST environment is inactive"));
+		return std::unexpected(prepare_error(PrepareErrorCode::environment_inactive,
+		                                     "QuEST environment is inactive"));
 	}
 	auto fingerprint = circuit::capture_numeric_environment();
 	if (!fingerprint) {
-		return std::unexpected(prepare_error(
-				PrepareErrorCode::quest_validation_incompatible,
-				"current numeric environment is unsupported"));
+		return std::unexpected(
+				prepare_error(PrepareErrorCode::quest_validation_incompatible,
+		                  "current numeric environment is unsupported"));
 	}
 	auto const epsilon = static_cast<double>(getQuESTValidationEpsilon());
 	if (!std::isfinite(epsilon) || epsilon < 0.0) {
@@ -1721,7 +1727,8 @@ auto detail::PreparationTransactionAccess::prepare(
 			.observer = observer,
 	};
 	auto planner_functions = observed_planners.functions();
-	auto scratch_plan = [&]() -> std::expected<detail::ScratchPlan, PrepareError> {
+	auto scratch_plan =
+			[&]() -> std::expected<detail::ScratchPlan, PrepareError> {
 		auto planned = detail::plan_validated_program(
 				impl->lowered, *fingerprint, planner_functions,
 				observer.validation_observer());
@@ -1754,8 +1761,8 @@ auto detail::PreparationTransactionAccess::prepare(
 				impl->bindings, impl->prepared_instructions, impl->buffers.targets,
 				impl->buffers.controls, impl->buffers.states,
 				impl->buffers.structural_controls, impl->buffers.structural_states);
-		if (auto admitted = detail::admit_prepared_storage(
-					storage_requests, controls.storage_limits);
+		if (auto admitted = detail::admit_prepared_storage(storage_requests,
+		                                                   controls.storage_limits);
 		    !admitted) {
 			observer.reject_storage(admitted.error());
 			return std::unexpected(map_prepared_storage_issue(admitted.error()));
@@ -1767,19 +1774,17 @@ auto detail::PreparationTransactionAccess::prepare(
 		impl->buffers.states.resize(impl->lowered.controls.size());
 		impl->buffers.structural_controls.resize(max_structural);
 		impl->buffers.structural_states.resize(max_structural);
-		std::ranges::transform(impl->lowered.targets, impl->buffers.targets.begin(),
-		                       [](circuit::Qubit target) {
-			                       return static_cast<int>(target.value);
-		                       });
+		std::ranges::transform(
+				impl->lowered.targets, impl->buffers.targets.begin(),
+				[](circuit::Qubit target) { return static_cast<int>(target.value); });
 		std::ranges::transform(impl->lowered.controls,
 		                       impl->buffers.controls.begin(),
 		                       [](circuit::Control control) {
-			                       return static_cast<int>(control.qubit.value);
-		                       });
-		std::ranges::transform(impl->lowered.controls, impl->buffers.states.begin(),
-		                       [](circuit::Control control) {
-			                       return control.on ? 1 : 0;
-		                       });
+														 return static_cast<int>(control.qubit.value);
+													 });
+		std::ranges::transform(
+				impl->lowered.controls, impl->buffers.states.begin(),
+				[](circuit::Control control) { return control.on ? 1 : 0; });
 
 		auto cache = detail::NativeMatrixCache<detail::QuestNativeApi>::create(
 				impl->native_api, planned->native_cache);
@@ -1807,9 +1812,9 @@ auto detail::PreparationTransactionAccess::prepare(
 		for (auto const index :
 		     std::views::iota(std::size_t{}, impl->lowered.instructions.size())) {
 			auto view = planned->validated.instruction(index);
-			auto prepared = detail::preparation_dispatch[
-					view.instruction.get().gate_ordinal](
-					view, preparation, impl->prepared_instructions[index]);
+			auto prepared =
+					detail::preparation_dispatch[view.instruction.get().gate_ordinal](
+							view, preparation, impl->prepared_instructions[index]);
 			if (!prepared) {
 				return std::unexpected(map_instruction_issue(prepared.error()));
 			}
@@ -1820,9 +1825,9 @@ auto detail::PreparationTransactionAccess::prepare(
 		for (auto const index :
 		     std::views::iota(std::size_t{}, impl->lowered.instructions.size())) {
 			auto view = planned->validated.instruction(index);
-			auto certified = detail::preparation_dispatch[
-					view.instruction.get().gate_ordinal](
-					view, preparation, impl->prepared_instructions[index]);
+			auto certified =
+					detail::preparation_dispatch[view.instruction.get().gate_ordinal](
+							view, preparation, impl->prepared_instructions[index]);
 			if (!certified) {
 				return std::unexpected(map_instruction_issue(certified.error()));
 			}
@@ -1836,29 +1841,26 @@ auto detail::PreparationTransactionAccess::prepare(
 	observer.release_validation(lease_active);
 	assert(!lease_active);
 
-	observer.enter(
-			detail::PreparationStage::publish_native_owners_and_scratch);
+	observer.enter(detail::PreparationStage::publish_native_owners_and_scratch);
 	observer.start_native_publication();
 	for (auto const& prepared : impl->prepared_instructions) {
 		if (auto const* dense =
-					std::get_if<detail::PreparedCachedDense>(&prepared.operation)) {
+		        std::get_if<detail::PreparedCachedDense>(&prepared.operation)) {
 			assert(dense->binding_index < impl->lowered.payloads.size());
 			auto const& handle = std::get<circuit::UnitaryHandle>(
 					impl->lowered.payloads[dense->binding_index]);
-			auto compiled =
-					impl->cache->get_or_compile(handle, prepared.orientation);
+			auto compiled = impl->cache->get_or_compile(handle, prepared.orientation);
 			if (!compiled) {
 				return std::unexpected(map_preparation_variant(compiled.error()));
 			}
 			impl->bindings[dense->binding_index] = *compiled;
 		} else if (auto const* diagonal =
-					           std::get_if<detail::PreparedCachedDiagonal>(
-								   &prepared.operation)) {
+		               std::get_if<detail::PreparedCachedDiagonal>(
+											 &prepared.operation)) {
 			assert(diagonal->binding_index < impl->lowered.payloads.size());
 			auto const& handle = std::get<circuit::DiagonalHandle>(
 					impl->lowered.payloads[diagonal->binding_index]);
-			auto compiled =
-					impl->cache->get_or_compile(handle, prepared.orientation);
+			auto compiled = impl->cache->get_or_compile(handle, prepared.orientation);
 			if (!compiled) {
 				return std::unexpected(map_preparation_variant(compiled.error()));
 			}
@@ -1897,7 +1899,7 @@ auto detail::PreparationTransactionAccess::scratch_pristine(
 		PreparedCircuit const& prepared) noexcept -> bool {
 	return prepared.impl_ != nullptr && prepared.impl_->scratch.has_value() &&
 	       detail::testing::StructuredStorageProbe::pristine(
-				   *prepared.impl_->scratch);
+						 *prepared.impl_->scratch);
 }
 
 auto detail::PreparationTransactionAccess::inject_preflight_fault(
@@ -1929,9 +1931,8 @@ auto detail::PreparationTransactionAccess::inject_preflight_fault(
 			impl.buffers.controls[instruction.controls.offset] = -1;
 			return true;
 		case detail::testing::PreparedPreflightFault::target_control_overlap:
-			if (instruction.targets.count == 0U ||
-			    instruction.controls.count == 0U || impl.buffers.targets.empty() ||
-			    impl.buffers.controls.empty()) {
+			if (instruction.targets.count == 0U || instruction.controls.count == 0U ||
+			    impl.buffers.targets.empty() || impl.buffers.controls.empty()) {
 				return false;
 			}
 			impl.buffers.controls[instruction.controls.offset] =
@@ -1946,8 +1947,8 @@ auto detail::testing::map_prepare_error(
 	return map_preparation_variant(issue);
 }
 
-auto detail::testing::map_prepare_error(
-		detail::NativeCacheError const& issue) -> PrepareError {
+auto detail::testing::map_prepare_error(detail::NativeCacheError const& issue)
+		-> PrepareError {
 	return map_preparation_variant(issue);
 }
 
@@ -1961,6 +1962,19 @@ auto detail::testing::map_prepare_error(detail::LoweringError const& issue)
 	return map_lowering_error(issue);
 }
 
+auto detail::testing::map_prepare_error(std::size_t instruction,
+                                        detail::ProofIssue const& issue)
+		-> PrepareError {
+	return map_instruction_issue(detail::proof_failure(instruction, issue));
+}
+
+auto detail::testing::map_prepare_error(std::size_t instruction,
+                                        detail::PreparedValueIssue issue)
+		-> PrepareError {
+	return map_instruction_issue(
+			detail::prepared_value_failure(instruction, issue));
+}
+
 auto QuESTExecutor::prepare_erased(circuit::SemanticCircuitViewV1 circuit) const
 		-> std::expected<PreparedCircuit, PrepareError> {
 	return detail::PreparationTransactionAccess::prepare(std::move(circuit));
@@ -1969,34 +1983,39 @@ auto QuESTExecutor::prepare_erased(circuit::SemanticCircuitViewV1 circuit) const
 auto detail::PreparationTransactionAccess::execute_cold(
 		circuit::SemanticCircuitViewV1 circuit,
 		Qureg& target,
-		detail::PreparationControls controls)
+		detail::PreparationControls controls,
+		detail::NativeExecutionRef const* application_api)
 		-> std::expected<ExecutionStats, ExecutionError> {
 	auto prepared = detail::PreparationTransactionAccess::prepare(
 			std::move(circuit), controls);
 	if (!prepared) {
-		return std::unexpected(ExecutionError{
-				.code = ExecutionErrorCode::preparation_failed,
-				.preparation_cause = prepared.error(),
-				.detail = "cold execution preparation failed"});
+		return std::unexpected(
+				ExecutionError{.code = ExecutionErrorCode::preparation_failed,
+		                   .preparation_cause = prepared.error(),
+		                   .detail = "cold execution preparation failed"});
 	}
 	auto const preparation = prepared->impl_->preparation_activity;
-	auto application = prepared->execute(target);
+	auto application =
+			application_api == nullptr
+					? prepared->execute(target)
+					: detail::PreparationTransactionAccess::execute_prepared(
+								*prepared, target, *application_api);
 	if (!application) {
 		return std::unexpected(std::move(application.error()));
 	}
 	application->preparation_storage_blocks = preparation.storage_blocks;
-	auto const added = detail::saturating_add(
-			preparation.native_matrix_compilations,
-			application->native_matrix_compilations);
+	auto const added =
+			detail::saturating_add(preparation.native_matrix_compilations,
+	                           application->native_matrix_compilations);
 	application->native_matrix_compilations = added.value;
 	return application;
 }
 
 auto QuESTExecutor::execute_erased(circuit::SemanticCircuitViewV1 circuit,
-	                               Qureg& target) const
+                                   Qureg& target) const
 		-> std::expected<ExecutionStats, ExecutionError> {
-	return detail::PreparationTransactionAccess::execute_cold(
-			std::move(circuit), target);
+	return detail::PreparationTransactionAccess::execute_cold(std::move(circuit),
+	                                                          target);
 }
 
 }  // namespace qsvt_tools::backend::quest

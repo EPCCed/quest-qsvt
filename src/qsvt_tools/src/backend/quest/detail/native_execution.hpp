@@ -65,10 +65,10 @@ struct NativeDiagMatrCall final {
 };
 
 using NativeCall = std::variant<NativePrimitiveCall,
-	                            NativeCompMatr1Call,
-		                            NativeCompMatr2Call,
-		                            NativeDiagMatr1Call,
-		                            NativeDiagMatrCall>;
+                                NativeCompMatr1Call,
+                                NativeCompMatr2Call,
+                                NativeDiagMatr1Call,
+                                NativeDiagMatrCall>;
 
 class QuestExecutionApi final {
  public:
@@ -81,7 +81,7 @@ class QuestExecutionApi final {
 	[[nodiscard]] auto apply(Qureg, NativeCall const&)
 			-> std::expected<void, NativeError>;
 
-	private:
+ private:
 	[[nodiscard]] auto apply_dense(Qureg,
 	                               std::span<int>,
 	                               std::span<int>,
@@ -93,35 +93,37 @@ class QuestExecutionApi final {
 };
 
 template <class Api>
-concept NativeExecutionApi = requires(Api& api, Qureg qureg,
-	                                  NativeCall const& call) {
-	{ api.apply(qureg, call) } -> std::same_as<std::expected<void, NativeError>>;
-};
+concept NativeExecutionApi =
+		requires(Api& api, Qureg qureg, NativeCall const& call) {
+			{
+				api.apply(qureg, call)
+			} -> std::same_as<std::expected<void, NativeError>>;
+		};
 
 class NativeExecutionRef final {
  public:
 	template <NativeExecutionApi Api>
 	explicit NativeExecutionRef(Api& api) noexcept
 			: context_{std::addressof(api)},
-			  apply_{+[](void* context, Qureg qureg, NativeCall const& call) {
-				  return static_cast<Api*>(context)->apply(qureg, call);
-			  }},
-			  apply_dense_{+[](void* context,
-			                    Qureg qureg,
-			                    std::span<int> targets,
-			                    std::span<int> controls,
-			                    std::span<int> states,
-			                    CompMatr const& matrix) {
-				  return static_cast<Api*>(context)->apply_dense(
-						  qureg, targets, controls, states, matrix);
-			  }} {}
+				apply_{+[](void* context, Qureg qureg, NativeCall const& call) {
+					return static_cast<Api*>(context)->apply(qureg, call);
+				}},
+				apply_dense_{+[](void* context,
+	                       Qureg qureg,
+	                       std::span<int> targets,
+	                       std::span<int> controls,
+	                       std::span<int> states,
+	                       CompMatr const& matrix) {
+					return static_cast<Api*>(context)->apply_dense(
+							qureg, targets, controls, states, matrix);
+				}} {}
 
 	[[nodiscard]] auto apply(Qureg qureg, NativeCall const& call) const
 			-> std::expected<void, NativeError> {
 		return apply_(context_, qureg, call);
 	}
 
-	private:
+ private:
 	[[nodiscard]] auto apply_dense(Qureg qureg,
 	                               std::span<int> targets,
 	                               std::span<int> controls,
@@ -135,11 +137,11 @@ class NativeExecutionRef final {
 	auto (*apply_)(void*, Qureg, NativeCall const&)
 			-> std::expected<void, NativeError>{};
 	auto (*apply_dense_)(void*,
-	                    Qureg,
-	                    std::span<int>,
-	                    std::span<int>,
-	                    std::span<int>,
-	                    CompMatr const&) -> std::expected<void, NativeError>{};
+	                     Qureg,
+	                     std::span<int>,
+	                     std::span<int>,
+	                     std::span<int>,
+	                     CompMatr const&) -> std::expected<void, NativeError>{};
 
 	friend struct UnitaryCertificateAccess;
 };

@@ -19,6 +19,8 @@
 
 namespace qsvt_tools::backend::quest::detail {
 
+struct ScratchIssue;
+
 enum class InstructionField : std::uint8_t {
 	ordinal,
 	targets,
@@ -30,6 +32,9 @@ enum class InstructionField : std::uint8_t {
 	overlap,
 	matrix_dimension,
 	pauli_mask,
+	prepared_value,
+	numerical_proof,
+	projector_generation,
 	coefficient,
 };
 
@@ -72,7 +77,7 @@ struct InstructionView final {
 
 struct ValidationObserverRef final {
 	void* context{};
-	void (*instruction_validated)(void*, std::size_t) noexcept{};
+	void (*instruction_validated)(void*, std::size_t) noexcept {};
 
 	constexpr void observe(std::size_t instruction) const noexcept {
 		if (instruction_validated != nullptr) {
@@ -118,8 +123,7 @@ class ValidatedLoweredProgram final {
 		assert(authorizes());
 		return *program_;
 	}
-	[[nodiscard]] auto instruction(std::size_t) const noexcept
-			-> InstructionView;
+	[[nodiscard]] auto instruction(std::size_t) const noexcept -> InstructionView;
 
  private:
 	explicit ValidatedLoweredProgram(LoweredProgram const& program) noexcept
@@ -163,6 +167,10 @@ struct ValidationLeaseProbe final {
 		return validated.authorizes();
 	}
 };
+
+[[nodiscard]] auto projector_issue_as_instruction(
+		ScratchIssue const&,
+		std::size_t instruction) noexcept -> InstructionIssue;
 
 }  // namespace testing
 

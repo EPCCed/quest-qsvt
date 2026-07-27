@@ -758,6 +758,25 @@ TEST_CASE("Projector decoder issues retain typed instruction evidence",
 	                         std::array<std::uint64_t, 4>{1U, 4U, 0U, 2U}));
 }
 
+TEST_CASE(
+		"Projector generation issues do not impersonate fingerprint "
+		"mismatches",
+		"[quest_executor_validation][projector][generation]") {
+	auto issue = testing::projector_issue_as_instruction(
+			ScratchIssue{.code = ScratchIssueCode::plan_inconsistent,
+	                 .field = ScratchField::generation,
+	                 .arity = 4U,
+	                 .current_size = 5U,
+	                 .append_count = 6U,
+	                 .capacity = 7U},
+			17U);
+	CHECK(issue.code == InstructionIssueCode::invalid);
+	CHECK(issue.field == InstructionField::projector_generation);
+	CHECK(issue.instruction_index == 17U);
+	CHECK(std::ranges::equal(issue_context(issue),
+	                         std::array<std::uint64_t, 4>{4U, 5U, 6U, 7U}));
+}
+
 TEST_CASE("Referenced nested projector payloads retain instruction evidence",
           "[quest_executor_validation][projector][nested]") {
 	SECTION("null isometry") {

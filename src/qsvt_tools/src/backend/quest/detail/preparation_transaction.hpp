@@ -1,6 +1,8 @@
 #pragma once
 
 #include "native_cache.hpp"
+#include "native_execution.hpp"
+#include "numerical_proof.hpp"
 #include "planning.hpp"
 #include "prepared_storage.hpp"
 
@@ -11,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 
 namespace qsvt_tools::backend::quest::detail {
 
@@ -29,12 +32,12 @@ enum class PreparationStage : std::uint8_t {
 
 struct PreparationObserverRef final {
 	void* context{};
-	void (*stage)(void*, PreparationStage) noexcept{};
-	void (*validated_instruction)(void*, std::size_t) noexcept{};
-	void (*storage_rejected)(void*, PreparedStorageIssue const&) noexcept{};
-	void (*storage_finalized)(void*, PreparedStorageSnapshot const&) noexcept{};
-	void (*validation_released)(void*, bool) noexcept{};
-	void (*native_publication_started)(void*) noexcept{};
+	void (*stage)(void*, PreparationStage) noexcept {};
+	void (*validated_instruction)(void*, std::size_t) noexcept {};
+	void (*storage_rejected)(void*, PreparedStorageIssue const&) noexcept {};
+	void (*storage_finalized)(void*, PreparedStorageSnapshot const&) noexcept {};
+	void (*validation_released)(void*, bool) noexcept {};
+	void (*native_publication_started)(void*) noexcept {};
 
 	void enter(PreparationStage selected) const noexcept {
 		if (stage != nullptr) {
@@ -44,8 +47,7 @@ struct PreparationObserverRef final {
 
 	[[nodiscard]] auto validation_observer() const noexcept
 			-> ValidationObserverRef {
-		return {.context = context,
-		        .instruction_validated = validated_instruction};
+		return {.context = context, .instruction_validated = validated_instruction};
 	}
 
 	void reject_storage(PreparedStorageIssue const& issue) const noexcept {
@@ -54,7 +56,8 @@ struct PreparationObserverRef final {
 		}
 	}
 
-	void finalize_storage(PreparedStorageSnapshot const& snapshot) const noexcept {
+	void finalize_storage(
+			PreparedStorageSnapshot const& snapshot) const noexcept {
 		if (storage_finalized != nullptr) {
 			storage_finalized(context, snapshot);
 		}
@@ -126,7 +129,12 @@ struct PreparationTransactionAccess final {
 			-> std::expected<PreparedCircuit, PrepareError>;
 	[[nodiscard]] static auto execute_cold(circuit::SemanticCircuitViewV1,
 	                                       Qureg&,
-	                                       PreparationControls = {})
+	                                       PreparationControls = {},
+	                                       NativeExecutionRef const* = nullptr)
+			-> std::expected<ExecutionStats, ExecutionError>;
+	[[nodiscard]] static auto execute_prepared(PreparedCircuit&,
+	                                           Qureg&,
+	                                           NativeExecutionRef)
 			-> std::expected<ExecutionStats, ExecutionError>;
 	[[nodiscard]] static auto storage_snapshot(PreparedCircuit const&) noexcept
 			-> PreparedStorageSnapshot;
@@ -141,7 +149,7 @@ namespace testing {
 
 template <circuit::CircuitCapabilities Caps>
 [[nodiscard]] auto prepare(circuit::Circuit<Caps> const& circuit,
-	                       PreparationControls controls)
+                           PreparationControls controls)
 		-> std::expected<PreparedCircuit, PrepareError> {
 	return PreparationTransactionAccess::prepare(
 			circuit::semantic_view_v1(circuit), controls);
@@ -149,11 +157,23 @@ template <circuit::CircuitCapabilities Caps>
 
 template <circuit::CircuitCapabilities Caps>
 [[nodiscard]] auto execute_cold(circuit::Circuit<Caps> const& circuit,
-	                            Qureg& target,
-	                            PreparationControls controls)
+                                Qureg& target,
+                                PreparationControls controls)
 		-> std::expected<ExecutionStats, ExecutionError> {
 	return PreparationTransactionAccess::execute_cold(
 			circuit::semantic_view_v1(circuit), target, controls);
+}
+
+template <circuit::CircuitCapabilities Caps, NativeExecutionApi Api>
+[[nodiscard]] auto execute_cold(circuit::Circuit<Caps> const& circuit,
+                                Qureg& target,
+                                PreparationControls controls,
+                                Api& application_api)
+		-> std::expected<ExecutionStats, ExecutionError> {
+	auto application = NativeExecutionRef{application_api};
+	return PreparationTransactionAccess::execute_cold(
+			circuit::semantic_view_v1(circuit), target, controls,
+			std::addressof(application));
 }
 
 [[nodiscard]] inline auto storage_snapshot(
@@ -177,6 +197,10 @@ template <circuit::CircuitCapabilities Caps>
 [[nodiscard]] auto map_prepare_error(NativeCacheError const&) -> PrepareError;
 [[nodiscard]] auto map_prepare_error(ScratchError const&) -> PrepareError;
 [[nodiscard]] auto map_prepare_error(LoweringError const&) -> PrepareError;
+[[nodiscard]] auto map_prepare_error(std::size_t, ProofIssue const&)
+		-> PrepareError;
+[[nodiscard]] auto map_prepare_error(std::size_t, PreparedValueIssue)
+		-> PrepareError;
 
 }  // namespace testing
 }  // namespace qsvt_tools::backend::quest::detail

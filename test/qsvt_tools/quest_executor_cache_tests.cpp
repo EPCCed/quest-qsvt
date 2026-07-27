@@ -1033,8 +1033,8 @@ TEST_CASE("Moved native caches transfer all ownership once",
 	{
 		auto created = FakeNativeCache::create(api, NativeCachePlan{1U, 1U});
 		REQUIRE(created);
-		auto const dense_identity = created->dense_application_identity(
-				dense, gates::Orientation::forward);
+		auto const dense_identity =
+				created->dense_application_identity(dense, gates::Orientation::forward);
 		REQUIRE(dense_identity);
 		auto dense_index =
 				created->get_or_compile(dense, gates::Orientation::forward);

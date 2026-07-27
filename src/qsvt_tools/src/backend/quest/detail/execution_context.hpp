@@ -30,9 +30,9 @@ struct PreparedSliceIssue final {
 };
 
 template <class Value>
-[[nodiscard]] constexpr auto checked_prepared_slice(
-		std::span<Value> values,
-		Slice32 slice) noexcept -> std::expected<std::span<Value>, PreparedSliceIssue> {
+[[nodiscard]] constexpr auto checked_prepared_slice(std::span<Value> values,
+                                                    Slice32 slice) noexcept
+		-> std::expected<std::span<Value>, PreparedSliceIssue> {
 	auto const offset = static_cast<std::size_t>(slice.offset);
 	auto const count = static_cast<std::size_t>(slice.count);
 	if (offset > values.size() || count > values.size() - offset) {
@@ -69,9 +69,9 @@ struct ApplicationContext final {
 	ExecutionStats& stats;
 };
 
-[[nodiscard]] constexpr auto with_scratch_use(
-		ExecutionStats stats,
-		ScratchUseStats use) noexcept -> ExecutionStats {
+[[nodiscard]] constexpr auto with_scratch_use(ExecutionStats stats,
+                                              ScratchUseStats use) noexcept
+		-> ExecutionStats {
 	stats.scratch_refills += use.refills;
 	stats.scratch_syncs += use.syncs;
 	return stats;
