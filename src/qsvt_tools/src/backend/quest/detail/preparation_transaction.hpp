@@ -164,7 +164,8 @@ template <circuit::CircuitCapabilities Caps>
 			circuit::semantic_view_v1(circuit), target, controls);
 }
 
-template <circuit::CircuitCapabilities Caps, NativeExecutionApi Api>
+template <circuit::CircuitCapabilities Caps, class Api>
+	requires std::constructible_from<NativeExecutionRef, Api&>
 [[nodiscard]] auto execute_cold(circuit::Circuit<Caps> const& circuit,
                                 Qureg& target,
                                 PreparationControls controls,

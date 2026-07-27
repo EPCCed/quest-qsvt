@@ -16,6 +16,7 @@
 #include <array>
 #include <climits>
 #include <complex>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -307,7 +308,34 @@ struct FailingColdExecutionApi final {
 	}
 };
 
+struct ApplyOnlyColdExecutionApi final {
+	[[nodiscard]] auto apply(Qureg, detail::NativeCall const&)
+			-> std::expected<void, detail::NativeError> {
+		return {};
+	}
+};
+
+template <class Api>
+concept ColdInjectableExecutionApi =
+		requires(circuit::UnitaryCircuit const& source,
+             Qureg& target,
+             detail::PreparationControls preparation,
+             Api& api) {
+			{
+				detail::testing::execute_cold(source, target, preparation, api)
+			} -> std::same_as<std::expected<ExecutionStats, ExecutionError>>;
+		};
+
+static_assert(detail::NativeExecutionApi<ApplyOnlyColdExecutionApi>);
+static_assert(!std::constructible_from<detail::NativeExecutionRef,
+                                       ApplyOnlyColdExecutionApi&>);
+static_assert(!ColdInjectableExecutionApi<ApplyOnlyColdExecutionApi>);
 static_assert(detail::NativeExecutionApi<FailingColdExecutionApi>);
+static_assert(std::constructible_from<detail::NativeExecutionRef,
+                                      FailingColdExecutionApi&>);
+static_assert(ColdInjectableExecutionApi<FailingColdExecutionApi>);
+static_assert(std::constructible_from<detail::NativeExecutionRef,
+                                      detail::QuestExecutionApi&>);
 
 auto controls(PreparationRecord& record,
               detail::PreparedStorageLimits limits = {})

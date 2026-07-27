@@ -101,8 +101,23 @@ concept NativeExecutionApi =
 		};
 
 class NativeExecutionRef final {
+ private:
+	template <class Api>
+	static constexpr bool compatible_api =
+			NativeExecutionApi<Api> && requires(Api& api,
+	                                        Qureg qureg,
+	                                        std::span<int> targets,
+	                                        std::span<int> controls,
+	                                        std::span<int> states,
+	                                        CompMatr const& matrix) {
+				{
+					api.apply_dense(qureg, targets, controls, states, matrix)
+				} -> std::same_as<std::expected<void, NativeError>>;
+			};
+
  public:
-	template <NativeExecutionApi Api>
+	template <class Api>
+		requires compatible_api<Api>
 	explicit NativeExecutionRef(Api& api) noexcept
 			: context_{std::addressof(api)},
 				apply_{+[](void* context, Qureg qureg, NativeCall const& call) {
