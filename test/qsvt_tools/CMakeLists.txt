@@ -627,7 +627,10 @@ add_executable(
 )
 target_link_libraries(
 	quest_executor_public_header_test
-	PRIVATE quest_qsvt::quest_executor
+	PRIVATE
+		quest_qsvt::quest_executor
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 )
 add_test(
 	NAME unittests.quest_executor.public_header.compile_link
@@ -640,7 +643,10 @@ add_executable(
 )
 target_link_libraries(
 	quest_executor_inactive_environment_test
-	PRIVATE quest_qsvt::quest_executor
+	PRIVATE
+		quest_qsvt::quest_executor
+		quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 )
 add_test(
 	NAME unittests.quest_executor.api.inactive_environment
