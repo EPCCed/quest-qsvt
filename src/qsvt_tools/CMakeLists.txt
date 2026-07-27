@@ -188,12 +188,14 @@ target_sources(
 				 include/encoding/projected_unitary_encoding.hpp
 				 include/guarantees.hpp
 				 include/pauli_decomposer.hpp
+				 include/standard_qsvt.hpp
 				 include/transform.hpp
 	PRIVATE src/base.cpp
 				src/circuit_utils.cpp
 				src/pauli_decomposer.cpp
 				src/transforms/layout.cpp
 				src/transforms/projected_unitary_encoding.cpp
+				src/transforms/standard_qsvt.cpp
 )
 
 add_library(qsvt_legacy_tools)

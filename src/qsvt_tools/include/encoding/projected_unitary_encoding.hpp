@@ -18,6 +18,12 @@ class ProjectedEncodingFactoryAccess;
 
 class ProjectedSubspace final {
  public:
+	ProjectedSubspace(ProjectedSubspace const&) noexcept = default;
+	ProjectedSubspace(ProjectedSubspace&& other) noexcept;
+	auto operator=(ProjectedSubspace const&) noexcept
+			-> ProjectedSubspace& = default;
+	auto operator=(ProjectedSubspace&& other) noexcept -> ProjectedSubspace&;
+
 	[[nodiscard]] auto layout() const noexcept
 			-> std::shared_ptr<LogicalSubspaceLayout const> const&;
 	[[nodiscard]] auto query() const noexcept -> std::span<circuit::Qubit const>;
@@ -40,12 +46,12 @@ class ProjectedUnitaryEncodingCircuit final {
  public:
 	ProjectedUnitaryEncodingCircuit(ProjectedUnitaryEncodingCircuit const&) =
 			default;
-	ProjectedUnitaryEncodingCircuit(ProjectedUnitaryEncodingCircuit&&) noexcept =
-			default;
+	ProjectedUnitaryEncodingCircuit(
+			ProjectedUnitaryEncodingCircuit&& other) noexcept;
 	auto operator=(ProjectedUnitaryEncodingCircuit const&)
 			-> ProjectedUnitaryEncodingCircuit& = default;
-	auto operator=(ProjectedUnitaryEncodingCircuit&&) noexcept
-			-> ProjectedUnitaryEncodingCircuit& = default;
+	auto operator=(ProjectedUnitaryEncodingCircuit&& other) noexcept
+			-> ProjectedUnitaryEncodingCircuit&;
 
 	[[nodiscard]] auto unitary() const noexcept
 			-> circuit::UnitaryCircuit const&;

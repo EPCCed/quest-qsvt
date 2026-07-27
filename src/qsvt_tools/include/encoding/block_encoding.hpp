@@ -4,7 +4,6 @@
 #pragma once
 #include "config/eigen.hpp"
 
-#include <spdlog/spdlog.h>
 #include <bit>
 #include <cmath>
 #include <complex>
@@ -165,14 +164,15 @@ auto pad_isometry_to_power_of_2(Eigen::MatrixBase<Derived> const& isometry,
  * @brief Estimate spectral norm \f$\left\|A\right\|_{2}\f$ via largest singular
  * value.
  *
- * Uses BDCSVD to compute \f$\sigma_{\text{max}}\f$. Returns nullopt if
+ * Uses BDCSVD to compute \f$\sigma_{\text{max}}\f$. Returns nullopt for an
+ * empty or non-finite matrix, an invalid tolerance, decomposition failure, or
  * \f$\sigma_{\text{max}} < tol\f$.
  *
  * @tparam Derived Eigen matrix base type.
  * @param mat     Input matrix.
  * @param tol     Threshold under which the matrix is considered singular.
- * @return Optional real value of \f$\sigma_{\text{max}}\f$, or nullopt if below
- * tol.
+ * @return Optional real value of \f$\sigma_{\text{max}}\f$, or nullopt when
+ * validation or decomposition fails or the result is below `tol`.
  */
 template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
@@ -180,10 +180,17 @@ auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
 	using MatrixType = typename Derived::PlainObject;
 	using RealScalar = typename MatrixType::RealScalar;
 
+	if (mat.rows() <= 0 || mat.cols() <= 0 || !std::isfinite(tol) || tol < 0.0 ||
+	    !mat.array().isFinite().all()) {
+		return std::nullopt;
+	}
 	Eigen::BDCSVD<MatrixType> svd(mat.derived());
-	RealScalar const alpha = svd.singularValues()[0];
-	if (alpha < tol) {
-		return {};
+	if (svd.info() != Eigen::Success || svd.singularValues().size() == 0) {
+		return std::nullopt;
+	}
+	RealScalar const alpha = svd.singularValues().maxCoeff();
+	if (!std::isfinite(alpha) || alpha < tol) {
+		return std::nullopt;
 	}
 	return alpha;
 }
@@ -222,7 +229,6 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 	// 2) Inspect the eigenvalues
 	// If any eigenvalue is < -tol => definitely negative => not semidef
 	if (ranges::any_of(es.eigenvalues(), [tol](auto x) { return x < -tol; })) {
-		spdlog::error("Matrix is not PSD, square root is ill defined");
 		return std::nullopt;
 	}
 
@@ -391,10 +397,6 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 
 	Padded_Matrix A;
 	if (requires_padding) {
-		spdlog::info(
-				"Matrix dimensions ({} x {}) are not powers of 2, applying padding",
-				original_m, original_n);
-
 		// Pad the matrix to power of 2 dimensions
 		A = pad_matrix_to_power_of_2(A_orig);
 	} else {
@@ -408,17 +410,13 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	auto const m = A.rows();
 	auto const n = A.cols();
 
-	spdlog::debug("Creating block encoding for {}x{} matrix", m, n);
-
 	constexpr RealScalar norm_tolerance = RealScalar{1e-12};
 	auto alphaOpt = spectral_norm(A, norm_tolerance);
 	if (!alphaOpt) {
 		if (A.size() == 0 || A.cwiseAbs().maxCoeff() > norm_tolerance) {
-			spdlog::error("Matrix is effectively singular. Largest SVD < tol");
 			return std::nullopt;
 		}
 		alphaOpt = RealScalar{1};
-		spdlog::debug("Zero matrix block encoding uses alpha=1");
 	}
 	RealScalar alpha = *alphaOpt;
 
@@ -432,14 +430,12 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 
 	auto sqrtB_opt = matrix_sqrt(B);
 	if (!sqrtB_opt) {
-		spdlog::error("sqrt(B) failed (B is not PSD).");
 		return std::nullopt;
 	}
 	BMatrix const sqrtB = *sqrtB_opt;
 
 	auto sqrtC_opt = matrix_sqrt(C);
 	if (!sqrtC_opt) {
-		spdlog::error("sqrt(C) failed (C is not PSD).");
 		return std::nullopt;
 	}
 	CMatrix const sqrtC = *sqrtC_opt;
@@ -475,16 +471,6 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	result.U.block(m, n, n, m) = -Aprime.adjoint();
 
 	result.alpha = alpha;
-
-	if (requires_padding) {
-		spdlog::info(
-				"Created block encoding for padded {}x{} matrix (original: {}x{})", m,
-				n, original_m, original_n);
-	} else if (ambient_dim != canonical_dim) {
-		spdlog::info(
-				"Extended canonical {}x{} block encoding to ambient power-of-two dimension {}",
-				canonical_dim, canonical_dim, ambient_dim);
-	}
 
 	return result;
 }

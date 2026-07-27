@@ -18,6 +18,10 @@ class ProjectedEncodingFactoryAccess;
 
 namespace qsvt_tools {
 
+namespace detail {
+class StandardQSVTFactoryAccess;
+}
+
 enum class TransformBuildErrorCode : std::uint8_t {
 	invalid_encoding,
 	invalid_phase_sequence,
@@ -51,6 +55,7 @@ class LogicalSubspaceLayout final {
 	circuit::IsometryHandle isometry_;
 
 	friend class encoding::detail::ProjectedEncodingFactoryAccess;
+	friend class detail::StandardQSVTFactoryAccess;
 };
 
 }  // namespace qsvt_tools

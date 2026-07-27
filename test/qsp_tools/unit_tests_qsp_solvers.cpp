@@ -13,6 +13,8 @@
 #include <numbers>
 #include <random>
 #include <span>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "formatter.hpp"
@@ -29,6 +31,14 @@ static_assert(QSPPhaseConvention<WxLaurentPhases<double>>);
 static_assert(QSPPhaseConvention<CanonicalWxImagU00Phases<double>>);
 static_assert(std::same_as<typename QSPAngleResult<double>::value_type,
                            WxSymmetricPhases<double>>);
+static_assert(std::is_nothrow_move_constructible_v<WxSymmetricPhases<double>>);
+static_assert(std::is_nothrow_move_assignable_v<WxSymmetricPhases<double>>);
+static_assert(std::is_nothrow_move_constructible_v<WxLaurentPhases<double>>);
+static_assert(std::is_nothrow_move_assignable_v<WxLaurentPhases<double>>);
+static_assert(
+		std::is_nothrow_move_constructible_v<CanonicalWxImagU00Phases<double>>);
+static_assert(
+		std::is_nothrow_move_assignable_v<CanonicalWxImagU00Phases<double>>);
 
 namespace {
 auto wx_signal(double x) -> Eigen::Matrix2cd {
@@ -200,6 +210,33 @@ TEST_CASE("QSP phase conventions validate and lower explicitly",
 		auto rejected = make_pyqsp_wx_symmetric_phases<double>(non_finite);
 		REQUIRE_FALSE(rejected);
 		CHECK(rejected.error() == QSPPhaseError::NonFinite);
+	}
+
+	SECTION("phase moves preserve the validated non-empty invariant") {
+		std::array const symmetric_raw{0.2, -0.4, 0.2};
+		auto symmetric = make_pyqsp_wx_symmetric_phases<double>(symmetric_raw);
+		REQUIRE(symmetric);
+		auto symmetric_owner = std::move(*symmetric);
+		CHECK(std::ranges::equal(symmetric->values(), symmetric_raw));
+		CHECK(std::ranges::equal(symmetric_owner.values(), symmetric_raw));
+		CHECK(lower_to_canonical(*symmetric).values().size() ==
+		      symmetric_raw.size());
+
+		std::array const laurent_raw{0.1, -0.3};
+		std::array const replacement_raw{0.8};
+		auto laurent = make_pyqsp_wx_laurent_phases<double>(laurent_raw);
+		auto replacement = make_pyqsp_wx_laurent_phases<double>(replacement_raw);
+		REQUIRE(laurent);
+		REQUIRE(replacement);
+		*replacement = std::move(*laurent);
+		CHECK(std::ranges::equal(laurent->values(), laurent_raw));
+		CHECK(std::ranges::equal(replacement->values(), laurent_raw));
+
+		auto canonical = lower_to_canonical(*laurent);
+		auto canonical_owner = std::move(canonical);
+		CHECK(canonical.values().size() == laurent_raw.size());
+		CHECK(std::ranges::equal(canonical.values(), canonical_owner.values()));
+		CHECK(wx_to_projector_phases(canonical).size() == laurent_raw.size());
 	}
 
 	SECTION("canonical Wx lowering uses the single projector conversion") {

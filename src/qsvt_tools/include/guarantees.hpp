@@ -19,8 +19,8 @@ struct ValidationEvidence {
 	bool qsvt_bounded = false;
 	bool reference_contractive = false;
 	bool encoding_contractive = false;
-	double observed_unitarity_defect = 0.0;
-	double observed_isometry_defect = 0.0;
+	std::optional<double> observed_unitarity_defect{};
+	std::optional<double> observed_isometry_defect{};
 	std::vector<std::string> assumptions{};
 	std::vector<std::string> provenance{};
 };

@@ -6,10 +6,12 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <ranges>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace qsp_tools::solvers {
@@ -82,17 +84,29 @@ class WxSymmetricPhases {
 	static constexpr std::string_view convention = "pyqsp-wx-symmetric";
 	static constexpr QSPResponse response = QSPResponse::ImagU00;
 
-	[[nodiscard]] auto values() const -> std::span<Real const> { return values_; }
+	WxSymmetricPhases(WxSymmetricPhases const&) = default;
+	/** Preserve both immutable values across a move. */
+	WxSymmetricPhases(WxSymmetricPhases&& other) noexcept
+			: values_(other.values_) {}
+	auto operator=(WxSymmetricPhases const&) -> WxSymmetricPhases& = default;
+	auto operator=(WxSymmetricPhases&& other) noexcept -> WxSymmetricPhases& {
+		values_ = other.values_;
+		return *this;
+	}
+
+	[[nodiscard]] auto values() const -> std::span<Real const> {
+		return *values_;
+	}
 
  private:
 	explicit WxSymmetricPhases(std::vector<Real> values)
-			: values_(std::move(values)) {}
+			: values_(std::make_shared<std::vector<Real> const>(std::move(values))) {}
 
 	template <std::floating_point T>
 	friend auto make_pyqsp_wx_symmetric_phases(std::span<T const>, T)
 			-> std::expected<WxSymmetricPhases<T>, QSPPhaseError>;
 
-	std::vector<Real> values_;
+	std::shared_ptr<std::vector<Real> const> values_;
 };
 
 template <std::floating_point Real>
@@ -103,17 +117,28 @@ class WxLaurentPhases {
 	static constexpr std::string_view convention = "pyqsp-wx-laurent";
 	static constexpr QSPResponse response = QSPResponse::XBasisExpectation;
 
-	[[nodiscard]] auto values() const -> std::span<Real const> { return values_; }
+	WxLaurentPhases(WxLaurentPhases const&) = default;
+	/** Preserve both immutable values across a move. */
+	WxLaurentPhases(WxLaurentPhases&& other) noexcept : values_(other.values_) {}
+	auto operator=(WxLaurentPhases const&) -> WxLaurentPhases& = default;
+	auto operator=(WxLaurentPhases&& other) noexcept -> WxLaurentPhases& {
+		values_ = other.values_;
+		return *this;
+	}
+
+	[[nodiscard]] auto values() const -> std::span<Real const> {
+		return *values_;
+	}
 
  private:
 	explicit WxLaurentPhases(std::vector<Real> values)
-			: values_(std::move(values)) {}
+			: values_(std::make_shared<std::vector<Real> const>(std::move(values))) {}
 
 	template <std::floating_point T>
 	friend auto make_pyqsp_wx_laurent_phases(std::span<T const>)
 			-> std::expected<WxLaurentPhases<T>, QSPPhaseError>;
 
-	std::vector<Real> values_;
+	std::shared_ptr<std::vector<Real> const> values_;
 };
 
 template <std::floating_point Real>
@@ -124,11 +149,25 @@ class CanonicalWxImagU00Phases {
 	static constexpr std::string_view convention = "canonical-wx-imag-u00";
 	static constexpr QSPResponse response = QSPResponse::ImagU00;
 
-	[[nodiscard]] auto values() const -> std::span<Real const> { return values_; }
+	CanonicalWxImagU00Phases(CanonicalWxImagU00Phases const&) = default;
+	/** Preserve both immutable values across a move. */
+	CanonicalWxImagU00Phases(CanonicalWxImagU00Phases&& other) noexcept
+			: values_(other.values_) {}
+	auto operator=(CanonicalWxImagU00Phases const&)
+			-> CanonicalWxImagU00Phases& = default;
+	auto operator=(CanonicalWxImagU00Phases&& other) noexcept
+			-> CanonicalWxImagU00Phases& {
+		values_ = other.values_;
+		return *this;
+	}
+
+	[[nodiscard]] auto values() const -> std::span<Real const> {
+		return *values_;
+	}
 
  private:
 	explicit CanonicalWxImagU00Phases(std::vector<Real> values)
-			: values_(std::move(values)) {}
+			: values_(std::make_shared<std::vector<Real> const>(std::move(values))) {}
 
 	template <std::floating_point T>
 	friend auto lower_to_canonical(WxSymmetricPhases<T> const&)
@@ -140,7 +179,7 @@ class CanonicalWxImagU00Phases {
 	friend auto canonical_wx_conjugate_response(
 			CanonicalWxImagU00Phases<T> const&) -> CanonicalWxImagU00Phases<T>;
 
-	std::vector<Real> values_;
+	std::shared_ptr<std::vector<Real> const> values_;
 };
 
 namespace detail {

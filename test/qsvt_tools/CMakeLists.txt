@@ -792,6 +792,37 @@ catch_discover_tests(
 	.xml
 )
 
+add_executable(unit_tests_qsvt_transforms)
+target_sources(
+	unit_tests_qsvt_transforms
+	PRIVATE typed_standard_qsvt_tests.cpp
+			typed_standard_qsvt_execution_tests.cpp
+)
+target_link_libraries(
+	unit_tests_qsvt_transforms
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				quest_test_runner
+				quest_qsvt::quest_test_support
+				qsvt_transforms
+				qsvt_quest_executor
+				glaze::glaze
+				spdlog::spdlog_header_only
+)
+catch_discover_tests(
+	unit_tests_qsvt_transforms
+	TEST_PREFIX
+	"unittests.qsvt_transforms."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.qsvt_transforms."
+	OUTPUT_SUFFIX
+	.xml
+)
+
 foreach(fixture_mode plain conditional direct object compatible)
 	add_test(
 		NAME "cmake.circuit_ir_isolation.${fixture_mode}"

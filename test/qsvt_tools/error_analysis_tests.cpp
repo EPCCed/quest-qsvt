@@ -96,6 +96,10 @@ TEST_CASE(
 TEST_CASE(
 		"error reports reject invalid guarantees, defects, and budget entries",
 		"[qsvt][error-analysis][validation]") {
+	auto const unmeasured = BlockEncodingGuarantee{};
+	CHECK_FALSE(unmeasured.validation.observed_unitarity_defect.has_value());
+	CHECK_FALSE(unmeasured.validation.observed_isometry_defect.has_value());
+
 	auto invalid_alpha = BlockEncodingGuarantee{.alpha = 0.0};
 	CHECK(validate(invalid_alpha) ==
 	      std::unexpected(GuaranteeError::InvalidNormalization));

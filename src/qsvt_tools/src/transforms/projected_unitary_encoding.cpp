@@ -131,6 +131,16 @@ ProjectedSubspace::ProjectedSubspace(
 		circuit::ProjectorHandle projector) noexcept
 		: layout_(std::move(layout)), projector_(std::move(projector)) {}
 
+ProjectedSubspace::ProjectedSubspace(ProjectedSubspace&& other) noexcept
+		: layout_(other.layout_), projector_(other.projector_) {}
+
+auto ProjectedSubspace::operator=(ProjectedSubspace&& other) noexcept
+		-> ProjectedSubspace& {
+	layout_ = other.layout_;
+	projector_ = other.projector_;
+	return *this;
+}
+
 auto ProjectedSubspace::layout() const noexcept
 		-> std::shared_ptr<LogicalSubspaceLayout const> const& {
 	return layout_;
@@ -164,6 +174,27 @@ ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
 		  alpha_(alpha),
 		  num_qubits_(num_qubits),
 		  projected_hermitian_(is_projected_hermitian) {}
+
+ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
+		ProjectedUnitaryEncodingCircuit&& other) noexcept
+		: unitary_(other.unitary_),
+			left_(other.left_),
+			right_(other.right_),
+			alpha_(other.alpha_),
+			num_qubits_(other.num_qubits_),
+			projected_hermitian_(other.projected_hermitian_) {}
+
+auto ProjectedUnitaryEncodingCircuit::operator=(
+		ProjectedUnitaryEncodingCircuit&& other) noexcept
+		-> ProjectedUnitaryEncodingCircuit& {
+	unitary_ = other.unitary_;
+	left_ = other.left_;
+	right_ = other.right_;
+	alpha_ = other.alpha_;
+	num_qubits_ = other.num_qubits_;
+	projected_hermitian_ = other.projected_hermitian_;
+	return *this;
+}
 
 auto ProjectedUnitaryEncodingCircuit::unitary() const noexcept
 		-> circuit::UnitaryCircuit const& {

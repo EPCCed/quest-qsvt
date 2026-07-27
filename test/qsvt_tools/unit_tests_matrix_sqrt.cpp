@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <Eigen/Dense>
+#include <limits>
 #include <random>
 
 #include "encoding/block_encoding.hpp"
@@ -91,4 +92,18 @@ TEMPLATE_TEST_CASE_SIG("Matrix Square Root",
 			std::println("matrix sqrt (complex) error: {}", err);
 		}
 	}
+}
+
+TEST_CASE("Spectral norm rejects invalid decomposition inputs",
+          "[unit][matrix][spectral_norm]") {
+	auto const empty = Eigen::MatrixXcd{0, 0};
+	CHECK_FALSE(qsvt_tools::block_encoding::spectral_norm(empty).has_value());
+
+	auto non_finite = Eigen::MatrixXcd::Identity(2, 2).eval();
+	non_finite(0, 0) = std::numeric_limits<double>::infinity();
+	CHECK_FALSE(
+			qsvt_tools::block_encoding::spectral_norm(non_finite).has_value());
+	CHECK_FALSE(qsvt_tools::block_encoding::spectral_norm(
+									Eigen::Matrix2cd::Identity(), -1.0)
+	                .has_value());
 }
