@@ -1,6 +1,6 @@
 add_public_header_checks(
 	TARGET
-	qsvt_tools
+	qsvt_transforms
 	FILE_SET
 	qsvt_headers
 	CHECK_TARGET

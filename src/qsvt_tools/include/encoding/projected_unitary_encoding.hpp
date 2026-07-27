@@ -1,75 +1,92 @@
-//
-// Circuit-level projected-unitary encodings used by QSVT builders.
-//
 #pragma once
 
-#include "config/eigen.hpp"
+#include <circuit/circuit.hpp>
+#include <circuit/payloads.hpp>
+#include <encoding/block_encoding.hpp>
+#include <transform.hpp>
 
-#include "circuit.hpp"
-#include "encoding/block_encoding.hpp"
-
-#include <functional>
-#include <optional>
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <span>
 
 namespace qsvt_tools::encoding {
 
-/**
- * @brief Factory for a circuit flipping a flag on the projector complement.
- */
-using ComplementFlagFactory =
-		std::function<std::optional<circuit::Circuit>(int)>;
+namespace detail {
+class ProjectedEncodingFactoryAccess;
+}
 
-/**
- * @brief Circuit representation of a projector used in a projected unitary.
- *
- * The reflection and phase circuits act on the logical query register described
- * by `layout`. The optional flag flip is used by product encodings such as
- * U†(I - 2(I-P_L)⊗|1><1|)U without requiring callers to know the projector
- * matrix.
- */
-struct ProjectorCircuit {
-	circuit::LogicalSubspaceLayout layout{};
-	circuit::ProjectorDescriptorHandle descriptor{};
-	circuit::Circuit reflection{};
-	ComplementFlagFactory flag_flip_factory{};
+class ProjectedSubspace final {
+ public:
+	[[nodiscard]] auto layout() const noexcept
+			-> std::shared_ptr<LogicalSubspaceLayout const> const&;
+	[[nodiscard]] auto query() const noexcept -> std::span<circuit::Qubit const>;
+	[[nodiscard]] auto isometry() const noexcept
+			-> circuit::IsometryHandle const&;
+	[[nodiscard]] auto projector() const noexcept
+			-> circuit::ProjectorHandle const&;
 
-	[[nodiscard]] auto phase(double angle) const
-			-> std::optional<circuit::Circuit>;
+ private:
+	ProjectedSubspace(std::shared_ptr<LogicalSubspaceLayout const> layout,
+	                  circuit::ProjectorHandle projector) noexcept;
 
-	[[nodiscard]] auto mark_complement(int flag_qubit) const
-			-> std::optional<circuit::Circuit>;
+	std::shared_ptr<LogicalSubspaceLayout const> layout_;
+	circuit::ProjectorHandle projector_;
+
+	friend class detail::ProjectedEncodingFactoryAccess;
+};
+
+class ProjectedUnitaryEncodingCircuit final {
+ public:
+	ProjectedUnitaryEncodingCircuit(ProjectedUnitaryEncodingCircuit const&) =
+			default;
+	ProjectedUnitaryEncodingCircuit(ProjectedUnitaryEncodingCircuit&&) noexcept =
+			default;
+	auto operator=(ProjectedUnitaryEncodingCircuit const&)
+			-> ProjectedUnitaryEncodingCircuit& = default;
+	auto operator=(ProjectedUnitaryEncodingCircuit&&) noexcept
+			-> ProjectedUnitaryEncodingCircuit& = default;
+
+	[[nodiscard]] auto unitary() const noexcept
+			-> circuit::UnitaryCircuit const&;
+	[[nodiscard]] auto left() const noexcept -> ProjectedSubspace const&;
+	[[nodiscard]] auto right() const noexcept -> ProjectedSubspace const&;
+	[[nodiscard]] auto alpha() const noexcept -> double;
+	[[nodiscard]] auto num_qubits() const noexcept -> std::uint32_t;
+	[[nodiscard]] auto projected_hermitian() const noexcept -> bool;
+
+ private:
+	ProjectedUnitaryEncodingCircuit(circuit::UnitaryCircuit unitary,
+	                                ProjectedSubspace left,
+	                                ProjectedSubspace right,
+	                                double alpha,
+	                                std::uint32_t num_qubits,
+	                                bool projected_hermitian) noexcept;
+
+	circuit::UnitaryCircuit unitary_;
+	ProjectedSubspace left_;
+	ProjectedSubspace right_;
+	double alpha_;
+	std::uint32_t num_qubits_;
+	bool projected_hermitian_;
+
+	friend class detail::ProjectedEncodingFactoryAccess;
 };
 
 /**
- * @brief Circuit-level projected unitary encoding of A/alpha.
+ * Convert a validated block encoding into the typed projected-unitary form.
  *
- * This is the circuit analogue of a projected unitary encoding
- * (P_L, U, P_R): `unitary` and `adjoint` are reusable circuits for U and U†,
- * while `left` and `right` expose the projected subspaces needed by QSVT and
- * GQSVT synthesis.
+ * The ambient oracle dimension must be a square power of two of at least two,
+ * because every typed dense-unitary gate acts on at least one qubit.
  */
-struct ProjectedUnitaryEncodingCircuit {
-	int num_qubits = 0;
-	circuit::Circuit unitary{};
-	circuit::Circuit adjoint{};
-	ProjectorCircuit left{};
-	ProjectorCircuit right{};
-	double alpha = 1.0;
-	bool projected_hermitian = false;
-};
-
 [[nodiscard]] auto from_block_encoding(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& block_encoding,
 		double hermiticity_tolerance = 1e-12)
-		-> std::optional<ProjectedUnitaryEncodingCircuit>;
+		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError>;
 
 [[nodiscard]] auto create_projected_unitary_encoding(
 		Eigen::MatrixXcd const& matrix,
 		double hermiticity_tolerance = 1e-12)
-		-> std::optional<ProjectedUnitaryEncodingCircuit>;
-
-[[nodiscard]] auto multiply_adjoint_self(
-		ProjectedUnitaryEncodingCircuit const& encoding)
-		-> std::optional<ProjectedUnitaryEncodingCircuit>;
+		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError>;
 
 }  // namespace qsvt_tools::encoding

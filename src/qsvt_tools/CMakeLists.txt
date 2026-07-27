@@ -1,6 +1,16 @@
 add_library(qsvt_circuit_core)
 add_library(quest_qsvt::circuit_core ALIAS qsvt_circuit_core)
 target_compile_features(qsvt_circuit_core PUBLIC cxx_std_23)
+target_compile_definitions(
+	qsvt_circuit_core
+	PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
+)
+set_target_properties(
+	qsvt_circuit_core
+	PROPERTIES
+		QSVT_CIRCUIT_IR_FAMILY typed
+		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
+)
 target_link_libraries(
 	qsvt_circuit_core
 	PRIVATE quest_qsvt_options quest_qsvt_warnings
@@ -23,6 +33,7 @@ target_sources(
 				 BASE_DIRS
 				 include
 				 FILES
+				 include/circuit.hpp
 				 include/circuit/backend.hpp
 				 include/circuit/capabilities.hpp
 				 include/circuit/circuit.hpp
@@ -32,11 +43,13 @@ target_sources(
 				 include/circuit/expression.hpp
 				 include/circuit/freeze.hpp
 				 include/circuit/inspection.hpp
+				 include/circuit/ir_family.hpp
 				 include/circuit/payloads.hpp
 				 include/circuit/recording.hpp
 				 include/circuit/stats.hpp
 				 include/circuit/values.hpp
 				 include/gates/gates.hpp
+				 include/gates.hpp
 				 include/gates/registry.hpp
 				 include/gates/traits.hpp
 	PRIVATE src/circuit/freeze.cpp
@@ -135,23 +148,32 @@ set_source_files_properties(
 			"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-ffp-contract=off>;$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/fp:strict>"
 )
 
-add_library(qsvt_tools)
-
-add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)
-target_link_libraries(qsvt_tools PRIVATE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(qsvt_tools PUBLIC fmt::fmt-header-only)
-target_link_libraries(qsvt_tools PUBLIC spdlog::spdlog_header_only)
-target_link_libraries(qsvt_tools PUBLIC Eigen3::Eigen)
-target_link_libraries(qsvt_tools PUBLIC range-v3::range-v3)
-
-target_link_libraries(qsvt_tools PUBLIC utilities)
-target_link_libraries(qsvt_tools PUBLIC QuEST::QuEST)
-target_link_libraries(qsvt_tools PUBLIC qsvt_config)
-target_link_libraries(qsvt_tools PUBLIC convert)
-target_link_libraries(qsvt_tools PUBLIC qsp_phase_conventions)
-
+add_library(qsvt_transforms)
+add_library(quest_qsvt::transforms ALIAS qsvt_transforms)
+target_compile_features(qsvt_transforms PUBLIC cxx_std_23)
+target_compile_definitions(
+	qsvt_transforms
+	PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
+)
+set_target_properties(
+	qsvt_transforms
+	PROPERTIES
+		EXPORT_NAME transforms
+		QSVT_CIRCUIT_IR_FAMILY typed
+		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
+)
+target_link_libraries(
+	qsvt_transforms
+	PUBLIC qsvt_circuit_core
+			Eigen3::Eigen
+			spdlog::spdlog_header_only
+			qsvt_config
+			utilities
+			qsp_phase_conventions
+	PRIVATE quest_qsvt_options quest_qsvt_warnings
+)
 target_sources(
-	qsvt_tools
+	qsvt_transforms
 	PUBLIC FILE_SET
 				 qsvt_headers
 				 TYPE
@@ -159,29 +181,55 @@ target_sources(
 				 BASE_DIRS
 				 include
 				 FILES
-				 include/qsvt.hpp
 				 include/base.hpp
-				 include/circuit.hpp
-				 include/error_analysis.hpp
-				 include/matrix_payload.hpp
 				 include/circuit_utils.hpp
-				 include/standard_qsvt.hpp
 				 include/encoding/block_encoding.hpp
 				 include/encoding/hermitianization.hpp
 				 include/encoding/projected_unitary_encoding.hpp
-				 include/gates.hpp
-				 include/gates/base.hpp
-				 include/gates/controlled.hpp
-				 include/gates/multi_qubit.hpp
-				 include/gates/projector.hpp
-				 include/gates/single_qubit.hpp
-				 include/gates/variant.hpp
-				 include/hadamard.hpp
+				 include/guarantees.hpp
 				 include/pauli_decomposer.hpp
+				 include/transform.hpp
+	PRIVATE src/base.cpp
+				src/circuit_utils.cpp
+				src/pauli_decomposer.cpp
+				src/transforms/layout.cpp
+				src/transforms/projected_unitary_encoding.cpp
 )
 
+add_library(qsvt_legacy_tools)
+target_compile_features(qsvt_legacy_tools PUBLIC cxx_std_23)
+target_compile_definitions(
+	qsvt_legacy_tools
+	PUBLIC QSVT_CIRCUIT_IR_FAMILY_LEGACY=1
+)
+set_target_properties(
+	qsvt_legacy_tools
+	PROPERTIES
+		QSVT_CIRCUIT_IR_FAMILY legacy
+		INTERFACE_QSVT_CIRCUIT_IR_FAMILY legacy
+		QUEST_QSVT_PRIVATE_NONINSTALLABLE TRUE
+)
+target_include_directories(
+	qsvt_legacy_tools
+	PUBLIC
+		$<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/legacy/include>
+		$<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>
+)
+target_link_libraries(
+	qsvt_legacy_tools
+	PUBLIC fmt::fmt-header-only
+			spdlog::spdlog_header_only
+			Eigen3::Eigen
+			range-v3::range-v3
+			utilities
+			QuEST::QuEST
+			qsvt_config
+			convert
+			qsp_phase_conventions
+	PRIVATE quest_qsvt_options quest_qsvt_warnings
+)
 target_sources(
-	qsvt_tools
+	qsvt_legacy_tools
 	PRIVATE src/base.cpp
 					src/error_analysis.cpp
 					src/circuit/factories.cpp
@@ -195,18 +243,52 @@ target_sources(
 					src/gates.cpp
 					src/hadamard.cpp
 					src/pauli_decomposer.cpp
+					legacy/include/qsvt.hpp
+					legacy/include/circuit.hpp
+					legacy/include/error_analysis.hpp
+					legacy/include/matrix_payload.hpp
+					legacy/include/standard_qsvt.hpp
+					legacy/include/encoding/projected_unitary_encoding.hpp
+					legacy/include/gates.hpp
+					legacy/include/gates/base.hpp
+					legacy/include/gates/controlled.hpp
+					legacy/include/gates/multi_qubit.hpp
+					legacy/include/gates/projector.hpp
+					legacy/include/gates/single_qubit.hpp
+					legacy/include/gates/variant.hpp
+					legacy/include/hadamard.hpp
+					include/base.hpp
+					include/circuit_utils.hpp
+					include/encoding/block_encoding.hpp
+					include/encoding/hermitianization.hpp
+					include/guarantees.hpp
+					include/pauli_decomposer.hpp
+)
+
+add_library(qsvt_tools INTERFACE)
+add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)
+target_link_libraries(qsvt_tools INTERFACE qsvt_legacy_tools)
+set_target_properties(
+	qsvt_tools
+	PROPERTIES
+		QSVT_CIRCUIT_IR_FAMILY legacy
+		INTERFACE_QSVT_CIRCUIT_IR_FAMILY legacy
+		QUEST_QSVT_PRIVATE_NONINSTALLABLE TRUE
 )
 
 if(OpenMP_FOUND)
-	target_link_libraries(qsvt_tools PRIVATE OpenMP::OpenMP_CXX)
+	target_link_libraries(qsvt_transforms PRIVATE OpenMP::OpenMP_CXX)
+	target_link_libraries(qsvt_legacy_tools PRIVATE OpenMP::OpenMP_CXX)
 endif()
 if(MPI_FOUND)
-	target_link_libraries(qsvt_tools PRIVATE MPI::MPI_CXX)
+	target_link_libraries(qsvt_legacy_tools PRIVATE MPI::MPI_CXX)
 endif()
 
 if(BLAS_FOUND)
-	target_link_libraries(qsvt_tools PUBLIC BLAS::BLAS)
+	target_link_libraries(qsvt_transforms PUBLIC BLAS::BLAS)
+	target_link_libraries(qsvt_legacy_tools PUBLIC BLAS::BLAS)
 endif()
 if(LAPACK_FOUND)
-	target_link_libraries(qsvt_tools PUBLIC LAPACK::LAPACK)
+	target_link_libraries(qsvt_transforms PUBLIC LAPACK::LAPACK)
+	target_link_libraries(qsvt_legacy_tools PUBLIC LAPACK::LAPACK)
 endif()

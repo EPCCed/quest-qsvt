@@ -3,6 +3,8 @@
 //
 #pragma once
 
+#include <circuit/ir_family.hpp>
+
 #include "circuit.hpp"
 #include "qsvt.hpp"
 

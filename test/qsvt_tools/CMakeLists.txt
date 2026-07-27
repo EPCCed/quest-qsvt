@@ -1,6 +1,36 @@
 find_package(Threads REQUIRED)
 
 get_target_property(
+	qsvt_tools_private_noninstallable
+	qsvt_tools
+	QUEST_QSVT_PRIVATE_NONINSTALLABLE
+)
+if(NOT qsvt_tools_private_noninstallable)
+	message(FATAL_ERROR
+		"the legacy qsvt_tools compatibility facade must not be auto-exported")
+endif()
+
+get_target_property(
+	qsvt_transform_public_headers
+	qsvt_transforms
+	HEADER_SET_qsvt_headers
+)
+foreach(
+	required_header
+	IN ITEMS
+		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/include/base.hpp"
+		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/include/circuit_utils.hpp"
+		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/include/encoding/block_encoding.hpp"
+		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/include/encoding/hermitianization.hpp"
+		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/include/pauli_decomposer.hpp"
+)
+	if(NOT required_header IN_LIST qsvt_transform_public_headers)
+		message(FATAL_ERROR
+			"qsvt_transforms is missing neutral public header ${required_header}")
+	endif()
+endforeach()
+
+get_target_property(
 	quest43_fixture_includes
 	QuEST::QuEST
 	INTERFACE_INCLUDE_DIRECTORIES
@@ -737,6 +767,87 @@ catch_discover_tests(
 	"unittests."
 	OUTPUT_SUFFIX
 	.xml
+)
+
+add_executable(unit_tests_typed_encoding)
+target_sources(unit_tests_typed_encoding PRIVATE typed_encoding_tests.cpp)
+target_link_libraries(
+	unit_tests_typed_encoding
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Catch2::Catch2WithMain
+				quest_qsvt::transforms
+)
+catch_discover_tests(
+	unit_tests_typed_encoding
+	TEST_PREFIX
+	"unittests.typed."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.typed."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+foreach(fixture_mode plain conditional direct object compatible)
+	add_test(
+		NAME "cmake.circuit_ir_isolation.${fixture_mode}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "SOURCE_DIR=${CMAKE_CURRENT_LIST_DIR}/circuit_ir_isolation_fixture"
+			-D "BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/circuit-ir-isolation-${fixture_mode}"
+			-D "QUEST_QSVT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+			-D "FIXTURE_MODE=${fixture_mode}"
+			-P "${CMAKE_CURRENT_LIST_DIR}/circuit_ir_isolation_fixture/run.cmake"
+	)
+endforeach()
+
+foreach(family_mode no_family both_families)
+	set(target_name "circuit_ir_leaf_${family_mode}")
+	add_library(
+		${target_name}
+		OBJECT EXCLUDE_FROM_ALL
+		circuit_ir_leaf_header_probe.cpp
+	)
+	target_compile_features(${target_name} PRIVATE cxx_std_23)
+	target_include_directories(
+		${target_name}
+		PRIVATE "${CMAKE_SOURCE_DIR}/src/qsvt_tools/include"
+	)
+	target_link_libraries(${target_name} PRIVATE fmt::fmt-header-only)
+	if(family_mode STREQUAL "both_families")
+		target_compile_definitions(
+			${target_name}
+			PRIVATE
+				QSVT_CIRCUIT_IR_FAMILY_LEGACY=1
+				QSVT_CIRCUIT_IR_FAMILY_TYPED=1
+		)
+	endif()
+endforeach()
+
+function(add_circuit_ir_leaf_negative_test name target diagnostic)
+	add_test(
+		NAME "cmake.circuit_ir_leaf_header.${name}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+			-D "CONFIG=$<CONFIG>"
+			-D "TARGET=${target}"
+			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
+			-P "${CMAKE_CURRENT_LIST_DIR}/circuit_ir_leaf_header_fixture/run.cmake"
+	)
+endfunction()
+
+add_circuit_ir_leaf_negative_test(
+	no_family
+	circuit_ir_leaf_no_family
+	"quest-qsvt circuit IR family admission violation: consume circuit headers through qsvt_legacy_tools or qsvt_transforms/circuit_core"
+)
+add_circuit_ir_leaf_negative_test(
+	both_families
+	circuit_ir_leaf_both_families
+	"quest-qsvt circuit IR family isolation violation: legacy and typed circuit models cannot occur in one linked image"
 )
 
 # ######################################################################################################################

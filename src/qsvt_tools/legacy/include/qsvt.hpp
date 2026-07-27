@@ -2,6 +2,7 @@
 // Created by erich on 12/02/2025.
 //
 #pragma once
+#include <circuit/ir_family.hpp>
 #include "config/eigen.hpp"
 
 #include "base.hpp"

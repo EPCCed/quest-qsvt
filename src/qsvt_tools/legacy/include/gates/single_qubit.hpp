@@ -1,5 +1,7 @@
 #pragma once
 
+#include <circuit/ir_family.hpp>
+
 #include "gates/base.hpp"
 
 namespace qsvt_tools::gates {

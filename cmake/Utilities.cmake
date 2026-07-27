@@ -106,10 +106,16 @@ function(get_all_installable_targets var)
 	get_all_targets(targets)
 	foreach(_target ${targets})
 		get_target_property(_target_type ${_target} TYPE)
+		get_target_property(
+			_target_private_noninstallable
+			${_target}
+			QUEST_QSVT_PRIVATE_NONINSTALLABLE
+		)
 		if(NOT
 			 ${_target_type}
 			 MATCHES
 			 ".*LIBRARY|EXECUTABLE"
+			 OR _target_private_noninstallable
 		)
 			list(REMOVE_ITEM targets ${_target})
 		endif()

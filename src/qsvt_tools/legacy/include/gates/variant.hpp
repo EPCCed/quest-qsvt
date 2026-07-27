@@ -1,5 +1,7 @@
 #pragma once
 
+#include <circuit/ir_family.hpp>
+
 #include "gates/controlled.hpp"
 #include "gates/multi_qubit.hpp"
 #include "gates/projector.hpp"

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <circuit/ir_family.hpp>
 #include <gates/traits.hpp>
 
 #include <boost/hana/tuple.hpp>

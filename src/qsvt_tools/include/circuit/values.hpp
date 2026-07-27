@@ -1,5 +1,6 @@
 #pragma once
 
+#include <circuit/ir_family.hpp>
 #include <circuit/errors.hpp>
 
 #include <compare>

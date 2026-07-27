@@ -3,6 +3,8 @@
 //
 #pragma once
 
+#include <circuit/ir_family.hpp>
+
 #include "config/eigen.hpp"
 #include "qsp_phase_convention.hpp"
 #include "qsvt.hpp"

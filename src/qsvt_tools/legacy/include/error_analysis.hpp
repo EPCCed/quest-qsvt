@@ -1,6 +1,9 @@
 #pragma once
 
+#include <circuit/ir_family.hpp>
+
 #include "circuit.hpp"
+#include "guarantees.hpp"
 
 #include <complex>
 #include <cstddef>
@@ -33,34 +36,6 @@ enum class GuaranteeError : std::uint8_t {
 	MissingLayout,
 	DimensionMismatch,
 	ExecutionFailure,
-};
-
-/** Recorded premises and observed defects are deliberately separate. */
-struct ValidationEvidence {
-	bool finite_matrices = false;
-	bool power_of_two_dimensions = false;
-	bool unitary_controls = false;
-	bool controls_disjoint = false;
-	bool normalized_isometries = false;
-	bool route_contract = false;
-	bool postselection_layout = false;
-	bool polynomial_has_required_parity = false;
-	bool qsvt_bounded = false;
-	bool reference_contractive = false;
-	bool encoding_contractive = false;
-	double observed_unitarity_defect = 0.0;
-	double observed_isometry_defect = 0.0;
-	std::vector<std::string> assumptions{};
-	std::vector<std::string> provenance{};
-};
-
-/** Conditional (alpha, epsilon) block-encoding guarantee. */
-struct BlockEncodingGuarantee {
-	double alpha = 1.0;
-	double block_error = 0.0;
-	std::optional<double> full_oracle_error{};
-	std::string provenance{};
-	ValidationEvidence validation{};
 };
 
 /** Independent numerical-error budget entries. */

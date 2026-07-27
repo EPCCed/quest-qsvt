@@ -1,5 +1,6 @@
 #pragma once
 
+#include <circuit/ir_family.hpp>
 #include <circuit/detail/expression_traits.hpp>
 #include <circuit/values.hpp>
 

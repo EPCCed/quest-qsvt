@@ -1,5 +1,7 @@
 #pragma once
 
+#include <circuit/ir_family.hpp>
+
 #include <fmt/format.h>
 #include <array>
 #include <cstdint>
