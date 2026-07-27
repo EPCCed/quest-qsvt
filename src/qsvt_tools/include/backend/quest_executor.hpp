@@ -100,10 +100,11 @@ struct PreparedCircuitStats final {
 /**
  * Move-only prepared QuEST execution plan with stable native ownership.
  *
- * A prepared circuit owns the semantic graph view and payload lifetime needed
- * by its plan; the source Circuit therefore remains immutable and may be read
- * concurrently. It borrows the caller's already-active QuEST environment and
- * must be destroyed before that environment is finalized.
+ * A prepared circuit owns its lowered semantic program, retained payload
+ * lifetimes, and native execution storage; the source Circuit therefore
+ * remains immutable and may be read concurrently. It borrows the caller's
+ * already-active QuEST environment and must be destroyed before that
+ * environment is finalized.
  *
  * Moving transfers that ownership. A moved-from object is invalid:
  * valid() is false, stats() is value-initialized, required_qubits() is

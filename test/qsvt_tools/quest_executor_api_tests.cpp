@@ -168,7 +168,7 @@ TEST_CASE("Executor templates link through weakened circuit capabilities",
 	      std::vector<qcomp>{qcomp{0.0, 0.0}, qcomp{1.0, 0.0}});
 }
 
-TEST_CASE("Prepared circuits own graph and payload lifetime",
+TEST_CASE("Prepared circuits retain payload lifetime after lowering",
           "[quest_executor][quest_executor_api][lifetime]") {
 	auto prepared = std::optional<PreparedCircuit>{};
 	auto payload_lifetime = std::weak_ptr<circuit::UnitaryPayload const>{};
