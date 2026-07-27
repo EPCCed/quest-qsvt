@@ -350,12 +350,51 @@ set_tests_properties(
 )
 
 add_executable(unit_tests_quest_executor)
+
+add_executable(
+	quest_executor_legacy_oracle
+	quest_executor_differential_tests.cpp
+)
+target_compile_definitions(
+	quest_executor_legacy_oracle
+	PRIVATE QSVT_TEST_LEGACY_ORACLE=1
+)
+target_link_libraries(
+	quest_executor_legacy_oracle
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				quest_qsvt::qsvt_tools
+)
+set(
+	quest_executor_legacy_reference
+	"${CMAKE_CURRENT_BINARY_DIR}/quest_executor_legacy_reference_$<CONFIG>.bin"
+)
+add_custom_command(
+	OUTPUT "${quest_executor_legacy_reference}"
+	COMMAND
+		quest_executor_legacy_oracle
+		"${quest_executor_legacy_reference}"
+	DEPENDS
+		quest_executor_legacy_oracle
+		"${CMAKE_CURRENT_LIST_DIR}/../../src/qsvt_tools/include/gates/registry.hpp"
+		"${CMAKE_CURRENT_LIST_DIR}/quest_executor_differential_tests.cpp"
+		"${CMAKE_CURRENT_LIST_DIR}/support/dense_circuit_reference.hpp"
+		"${CMAKE_CURRENT_LIST_DIR}/support/gate_samples.hpp"
+	COMMENT "Generating process-isolated legacy executor references"
+	VERBATIM
+)
+add_custom_target(
+	quest_executor_legacy_reference_data
+	DEPENDS "${quest_executor_legacy_reference}"
+)
+
 target_sources(
 	unit_tests_quest_executor
 	PRIVATE quest_executor_lowering_tests.cpp
 				quest_executor_validation_tests.cpp
 				quest_executor_numerical_tests.cpp
 				quest_executor_all_gate_tests.cpp
+				quest_executor_differential_tests.cpp
 				quest_executor_api_tests.cpp
 				quest_executor_application_tests.cpp
 				quest_executor_execution_tests.cpp
@@ -365,6 +404,15 @@ target_sources(
 				quest_executor_cache_tests.cpp
 				quest_executor_scratch_tests.cpp
 				quest_executor_resource_tests.cpp
+)
+add_dependencies(
+	unit_tests_quest_executor
+	quest_executor_legacy_reference_data
+)
+target_compile_definitions(
+	unit_tests_quest_executor
+	PRIVATE
+		"QSVT_TEST_LEGACY_REFERENCE_PATH=\"${quest_executor_legacy_reference}\""
 )
 target_include_directories(
 	unit_tests_quest_executor
@@ -376,6 +424,21 @@ target_link_libraries(
 				quest_qsvt::quest_qsvt_options
 				quest_test_runner
 				qsvt_quest_executor
+)
+catch_discover_tests(
+	unit_tests_quest_executor
+	TEST_SPEC
+	"[quest_executor_differential]"
+	TEST_PREFIX
+	"unittests.quest_executor.differential."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.quest_executor.differential."
+	OUTPUT_SUFFIX
+	.xml
 )
 catch_discover_tests(
 	unit_tests_quest_executor
