@@ -1,728 +1,748 @@
-//
-// Created by Linnea Gilius on 06/11/2025.
-//
+#include <hadamard.hpp>
 
-#include "hadamard.hpp"
+#include <circuit.hpp>
+#include <gates.hpp>
 
-#include "encoding/block_encoding.hpp"
+#include "backend/quest/detail/logical_projector.hpp"
+#include "backend/quest/detail/native_api.hpp"
+#include "backend/quest/detail/prepared_transform_stages.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <cmath>
 #include <complex>
-#include <functional>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <limits>
+#include <memory>
 #include <numbers>
-#include <variant>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <quest.h>
+#include <Eigen/QR>
 
 namespace qsvt_tools::hadamard {
 namespace {
 
-constexpr double kProbTol = 1e-15;
-constexpr double kNormTol = 1e-9;
-constexpr double kOrthoTol = 1e-10;
+constexpr auto state_norm_tolerance = 1e-10;
 
-template <typename... Operations>
-auto gate_sequence(Operations&&... operations)
-		-> std::optional<qsvt_tools::circuit::Circuit> {
-	std::vector<qsvt_tools::circuit::Circuit> nodes;
-	nodes.reserve(sizeof...(Operations));
-	bool valid = true;
-	auto append = [&](qsvt_tools::gates::QuantumGate operation) {
-		auto node = qsvt_tools::circuit::Circuit::from_gate(std::move(operation));
-		if (!node) {
-			valid = false;
-			return;
-		}
-		nodes.push_back(std::move(*node));
-	};
-	(append(qsvt_tools::gates::QuantumGate{std::forward<Operations>(operations)}),
-	 ...);
-	if (!valid) {
-		return std::nullopt;
-	}
-	auto sequence = qsvt_tools::circuit::Circuit::from_sequence(nodes);
-	return sequence ? std::optional{std::move(*sequence)} : std::nullopt;
+[[nodiscard]] auto error(HadamardErrorCode code, std::string detail)
+		-> HadamardError {
+	return {.code = code, .detail = std::move(detail), .cause = {}};
 }
 
-struct ScopedQureg {
-	explicit ScopedQureg(int num_qubits) : qureg(createQureg(num_qubits)) {}
-	explicit ScopedQureg(Qureg const& source)
-			: qureg(createQureg(source.numQubits)) {
-		auto const amps = getQuregAmps(source, 0, source.numAmps);
-		setQuregAmps(qureg, 0, amps);
+template <class Cause>
+[[nodiscard]] auto error(HadamardErrorCode code,
+                         std::string detail,
+                         Cause cause) -> HadamardError {
+	return {.code = code, .detail = std::move(detail), .cause = std::move(cause)};
+}
+
+class QuregOwner final {
+ public:
+	explicit QuregOwner(std::uint32_t qubits)
+			: value_{createQureg(static_cast<int>(qubits))} {}
+	explicit QuregOwner(Qureg const& source)
+			: QuregOwner{static_cast<std::uint32_t>(source.numQubits)} {
+		setQuregToClone(value_, source);
 	}
-	~ScopedQureg() { destroyQureg(qureg); }
+	~QuregOwner() { destroyQureg(value_); }
 
-	ScopedQureg(ScopedQureg const&) = delete;
-	auto operator=(ScopedQureg const&) -> ScopedQureg& = delete;
-	ScopedQureg(ScopedQureg&&) = delete;
-	auto operator=(ScopedQureg&&) -> ScopedQureg& = delete;
+	QuregOwner(QuregOwner const&) = delete;
+	auto operator=(QuregOwner const&) -> QuregOwner& = delete;
+	QuregOwner(QuregOwner&&) = delete;
+	auto operator=(QuregOwner&&) -> QuregOwner& = delete;
 
-	Qureg qureg;
+	[[nodiscard]] auto get() noexcept -> Qureg& { return value_; }
+	[[nodiscard]] auto get() const noexcept -> Qureg const& { return value_; }
+
+ private:
+	Qureg value_;
 };
 
-auto qubits_from_dimension(Eigen::Index dim) -> std::optional<int> {
-	if (dim <= 0) {
+using NativeProjector = backend::quest::detail::PreparedLogicalProjector<
+		backend::quest::detail::QuestNativeApi>;
+
+struct PreparedOutputProjector final {
+	std::optional<NativeProjector> projector;
+	std::vector<int> query;
+	std::vector<int> ancillas;
+	std::vector<int> states;
+	std::unique_ptr<QuregOwner> active_scratch;
+	std::unique_ptr<QuregOwner> inactive_scratch;
+};
+
+[[nodiscard]] auto state_qubits(Eigen::Index dimension)
+		-> std::optional<std::uint32_t> {
+	if (dimension <= 0) {
 		return std::nullopt;
 	}
-	auto const dim_u64 = static_cast<std::uint64_t>(dim);
-	if (!std::has_single_bit(dim_u64)) {
+	auto const value = static_cast<std::uint64_t>(dimension);
+	if (!std::has_single_bit(value)) {
 		return std::nullopt;
 	}
-	return std::countr_zero(dim_u64);
+	return static_cast<std::uint32_t>(std::countr_zero(value));
 }
 
-auto contiguous_qubits(int first, int count) -> std::vector<int> {
-	std::vector<int> qubits(static_cast<std::size_t>(count));
-	for (int idx = 0; idx < count; ++idx) {
-		qubits[static_cast<std::size_t>(idx)] = first + idx;
+[[nodiscard]] auto validate_state(Eigen::VectorXcd const& state,
+                                  std::string_view name)
+		-> std::expected<std::uint32_t, HadamardError> {
+	auto const qubits = state_qubits(state.size());
+	if (!qubits) {
+		return std::unexpected(error(
+				HadamardErrorCode::invalid_state_dimension,
+				std::string{name} + " must have a nonempty power-of-two dimension"));
 	}
-	return qubits;
-}
-
-auto append_contiguous_qubits(std::vector<int>& qubits, int first, int count)
-		-> void {
-	for (int idx = 0; idx < count; ++idx) {
-		qubits.push_back(first + idx);
+	if (!state.allFinite()) {
+		return std::unexpected(error(HadamardErrorCode::state_not_normalized,
+		                             std::string{name} + " must be finite"));
 	}
+	if (std::abs(state.squaredNorm() - 1.0) > state_norm_tolerance) {
+		return std::unexpected(error(HadamardErrorCode::state_not_normalized,
+		                             std::string{name} + " must be normalized"));
+	}
+	return *qubits;
 }
 
-template <typename T, typename Error>
-auto optional_cref_or(std::optional<T> const& opt, Error error)
-		-> std::expected<std::reference_wrapper<T const>, Error> {
-	return opt
-	    .transform([](T const& value)
-	                   -> std::expected<std::reference_wrapper<T const>, Error> {
-				return std::cref(value);
-			})
-	    .value_or(std::unexpected(error));
+[[nodiscard]] auto validate_unitary_states(OverlapStates const& states)
+		-> std::expected<std::uint32_t, HadamardError> {
+	auto psi = validate_state(states.psi, "psi");
+	auto phi = validate_state(states.phi, "phi");
+	if (!psi || !phi) {
+		return std::unexpected(psi ? phi.error() : psi.error());
+	}
+	if (states.psi.size() != states.phi.size()) {
+		return std::unexpected(
+				error(HadamardErrorCode::invalid_state_dimension,
+		          "low-level unitary psi and phi dimensions must match"));
+	}
+	return *psi;
 }
 
-auto has_controls(std::optional<qsvt_tools::GQSVTControls> const& values)
-		-> bool {
-	return values
-	    .transform([](auto const& controls) {
-				return !controls.sequence().gates.empty();
-			})
-	    .value_or(false);
-}
-
-auto normalized_overlap(double overlap_estimate, OverlapOptions const& options)
-		-> std::optional<double> {
-	return options.solution_norm.and_then(
-			[&](double norm) -> std::optional<double> {
-				if (norm <= 0.0) {
-					return std::nullopt;
-				}
-				return overlap_estimate / norm;
-			});
-}
-
-auto validate_normalized(Eigen::VectorXcd const& state)
+[[nodiscard]] auto validate_options(OverlapOptions const& options)
 		-> std::expected<void, HadamardError> {
-	if (state.size() <= 0) {
-		return std::unexpected(HadamardError::InvalidStateDimension);
+	if (!std::isfinite(options.scale) || options.scale == 0.0) {
+		return std::unexpected(error(HadamardErrorCode::invalid_scale,
+		                             "overlap scale must be finite and nonzero"));
 	}
-	double const sq_norm = state.squaredNorm();
-	if (!std::isfinite(sq_norm) || std::abs(sq_norm - 1.0) > kNormTol) {
-		return std::unexpected(HadamardError::StateNotNormalized);
+	if (options.solution_norm && (!std::isfinite(*options.solution_norm) ||
+	                              *options.solution_norm <= 0.0)) {
+		return std::unexpected(
+				error(HadamardErrorCode::invalid_scale,
+		          "solution norm must be finite and positive when supplied"));
 	}
 	return {};
 }
 
-auto fit_state_to_dimension(Eigen::VectorXcd const& state,
-                            Eigen::Index target_dim)
-		-> std::expected<Eigen::VectorXcd, HadamardError> {
-	if (target_dim <= 0) {
-		return std::unexpected(HadamardError::InvalidStateDimension);
+[[nodiscard]] auto loader_payload(Eigen::VectorXcd const& state)
+		-> std::expected<circuit::UnitaryHandle, HadamardError> {
+	auto seed = Eigen::MatrixXcd::Identity(state.size(), state.size()).eval();
+	seed.col(0) = state;
+	auto qr = Eigen::HouseholderQR<Eigen::MatrixXcd>{seed};
+	auto unitary = (qr.householderQ() *
+	                Eigen::MatrixXcd::Identity(state.size(), state.size()))
+	                   .eval();
+	auto const alignment = state.dot(unitary.col(0));
+	if (!std::isfinite(alignment.real()) || !std::isfinite(alignment.imag()) ||
+	    std::abs(alignment) <= state_norm_tolerance) {
+		return std::unexpected(error(
+				HadamardErrorCode::circuit_construction_failed,
+				"state loader orthogonalization produced an invalid first column"));
 	}
-	if (state.size() > target_dim || state.size() <= 0) {
-		return std::unexpected(HadamardError::InvalidStateDimension);
+	unitary.col(0) *= std::conj(alignment) / std::abs(alignment);
+	if (!unitary.col(0).isApprox(state, state_norm_tolerance)) {
+		return std::unexpected(error(
+				HadamardErrorCode::circuit_construction_failed,
+				"state loader does not map the zero state to the requested vector"));
 	}
-	if (state.size() == target_dim) {
-		return state;
+	auto payload = circuit::make_unitary(std::move(unitary));
+	if (!payload) {
+		return std::unexpected(error(HadamardErrorCode::circuit_construction_failed,
+		                             "state loader is not unitary"));
 	}
-	Eigen::VectorXcd padded = Eigen::VectorXcd::Zero(target_dim);
-	padded.head(state.size()) = state;
-	return padded;
+	return std::move(*payload);
 }
 
-auto build_loader_unitary(Eigen::VectorXcd const& state)
-		-> std::expected<Eigen::MatrixXcd, HadamardError> {
-	auto norm_ok = validate_normalized(state);
-	if (!norm_ok) {
-		return std::unexpected(norm_ok.error());
-	}
-	auto const dim = state.size();
-	if (qubits_from_dimension(dim).value_or(-1) < 0) {
-		return std::unexpected(HadamardError::InvalidStateDimension);
-	}
+[[nodiscard]] auto data_targets(std::uint32_t qubits)
+		-> std::vector<circuit::Qubit> {
+	auto targets = std::vector<circuit::Qubit>{};
+	targets.reserve(qubits);
+	std::ranges::transform(std::views::iota(std::uint32_t{1}, qubits + 1U),
+	                       std::back_inserter(targets), [](std::uint32_t value) {
+													 return circuit::Qubit{value};
+												 });
+	return targets;
+}
 
-	Eigen::MatrixXcd unitary = Eigen::MatrixXcd::Zero(dim, dim);
-	unitary.col(0) = state;
-	if (dim == 1) {
-		return unitary;
+[[nodiscard]] auto outer_control(bool state)
+		-> std::expected<circuit::Controls, HadamardError> {
+	auto const value = circuit::Control{.qubit = circuit::Qubit{0U}, .on = state};
+	auto controls = circuit::Controls::make(std::span{&value, std::size_t{1}});
+	if (!controls) {
+		return std::unexpected(error(HadamardErrorCode::circuit_construction_failed,
+		                             "outer Hadamard control is invalid"));
 	}
+	return std::move(*controls);
+}
 
-	std::vector<Eigen::VectorXcd> canonical;
-	canonical.reserve(static_cast<std::size_t>(dim));
-	for (Eigen::Index i = 0; i < dim; ++i) {
-		Eigen::VectorXcd basis = Eigen::VectorXcd::Zero(dim);
-		basis(i) = 1.0;
-		canonical.push_back(std::move(basis));
+[[nodiscard]] auto prepare_unitary_prefix(
+		backend::quest::QuESTExecutor const& executor,
+		circuit::UnitaryCircuit const& unitary,
+		OverlapStates const& states,
+		OverlapOptions const& options)
+		-> std::expected<backend::quest::PreparedCircuit, HadamardError> {
+	auto const source_qubits = circuit::required_qubits(unitary);
+	auto const admitted_state_qubits = validate_unitary_states(states);
+	if (!admitted_state_qubits) {
+		return std::unexpected(admitted_state_qubits.error());
 	}
+	if (source_qubits == 0U || source_qubits != *admitted_state_qubits) {
+		return std::unexpected(error(
+				HadamardErrorCode::invalid_state_dimension,
+				"state dimension does not match circuit::required_qubits(unitary)"));
+	}
+	if (source_qubits == std::numeric_limits<std::uint32_t>::max()) {
+		return std::unexpected(error(HadamardErrorCode::invalid_state_dimension,
+		                             "Hadamard register width overflows"));
+	}
+	if (auto valid = validate_options(options); !valid) {
+		return std::unexpected(valid.error());
+	}
+	auto psi_loader = loader_payload(states.psi);
+	if (!psi_loader) {
+		return std::unexpected(psi_loader.error());
+	}
+	auto phi_loader = loader_payload(states.phi);
+	if (!phi_loader) {
+		return std::unexpected(phi_loader.error());
+	}
+	auto active = outer_control(options.active_state);
+	auto inactive = outer_control(!options.active_state);
+	if (!active || !inactive) {
+		return std::unexpected(active ? inactive.error() : active.error());
+	}
+	auto const targets = data_targets(source_qubits);
+	auto frozen = circuit::freeze(
+			circuit::sequence(
+					circuit::gate(gates::Hadamard{circuit::Qubit{0U}}),
+					circuit::control(
+							circuit::gate(gates::DenseUnitary{targets, *phi_loader}),
+							std::move(*inactive)),
+					circuit::control(
+							circuit::gate(gates::DenseUnitary{targets, *psi_loader}),
+							*active),
+					circuit::control(circuit::shift(unitary, circuit::QubitOffset{1}),
+	                         std::move(*active))),
+			circuit::RegisterShape{source_qubits + 1U});
+	if (!frozen) {
+		return std::unexpected(error(HadamardErrorCode::circuit_construction_failed,
+		                             "typed Hadamard prefix freezing failed"));
+	}
+	auto prepared = executor.prepare(*frozen);
+	if (!prepared) {
+		return std::unexpected(error(
+				HadamardErrorCode::resource_preparation_failed,
+				"typed Hadamard prefix preparation failed: " + prepared.error().detail,
+				prepared.error()));
+	}
+	return std::move(*prepared);
+}
 
-	for (Eigen::Index col = 1; col < dim; ++col) {
-		bool found = false;
-		for (auto const& basis : canonical) {
-			Eigen::VectorXcd candidate = basis;
-			for (Eigen::Index prev = 0; prev < col; ++prev) {
-				candidate -= unitary.col(prev) * unitary.col(prev).dot(candidate);
-			}
-			double const nrm = candidate.norm();
-			if (nrm > kOrthoTol) {
-				unitary.col(col) = candidate / nrm;
-				found = true;
-				break;
-			}
+[[nodiscard]] auto freeze_leaf(auto expression, circuit::RegisterShape shape)
+		-> std::expected<circuit::UnitaryCircuit, HadamardError> {
+	auto frozen = circuit::freeze(std::move(expression), shape);
+	if (!frozen) {
+		return std::unexpected(error(HadamardErrorCode::circuit_construction_failed,
+		                             "logical state-loader leaf freezing failed"));
+	}
+	return std::move(*frozen);
+}
+
+[[nodiscard]] auto make_layout_loader(LogicalSubspaceLayout const& layout,
+                                      Eigen::VectorXcd const& logical,
+                                      circuit::RegisterShape shape)
+		-> std::expected<circuit::UnitaryCircuit, HadamardError> {
+	auto const& isometry = layout.isometry();
+	if (!isometry || logical.size() != isometry->value().cols()) {
+		return std::unexpected(
+				error(HadamardErrorCode::invalid_state_dimension,
+		          "logical state dimension does not match transform layout"));
+	}
+	auto physical = (isometry->value() * logical).eval();
+	auto payload = loader_payload(physical);
+	if (!payload) {
+		return std::unexpected(payload.error());
+	}
+	auto leaves = std::vector<circuit::UnitaryCircuit>{};
+	leaves.reserve(layout.ancillas().size() + 1U);
+	for (auto const control : layout.ancillas().values()) {
+		if (!control.on) {
+			continue;
 		}
-		if (!found) {
-			return std::unexpected(HadamardError::LoaderConstructionFailed);
+		auto leaf = freeze_leaf(circuit::gate(gates::PauliX{control.qubit}), shape);
+		if (!leaf) {
+			return std::unexpected(leaf.error());
 		}
+		leaves.emplace_back(std::move(*leaf));
 	}
-
-	Eigen::MatrixXcd const identity = Eigen::MatrixXcd::Identity(dim, dim);
-	if ((unitary.adjoint() * unitary - identity).norm() >
-	    1e-8 * std::sqrt(static_cast<double>(dim))) {
-		return std::unexpected(HadamardError::LoaderConstructionFailed);
+	auto targets =
+			std::vector<circuit::Qubit>{layout.query().begin(), layout.query().end()};
+	auto dense = freeze_leaf(
+			circuit::gate(gates::DenseUnitary{std::move(targets), *payload}), shape);
+	if (!dense) {
+		return std::unexpected(dense.error());
 	}
-
-	return unitary;
+	leaves.emplace_back(std::move(*dense));
+	auto combined = circuit::freeze(circuit::sequence(std::move(leaves)), shape);
+	if (!combined) {
+		return std::unexpected(
+				error(HadamardErrorCode::circuit_construction_failed,
+		          "logical state-loader sequence freezing failed"));
+	}
+	return std::move(*combined);
 }
 
-auto postselect_basis_state(Qureg& qureg,
-                            std::vector<int> const& qubits,
-                            std::vector<int> const& outcomes) -> double {
-	if (qubits.empty()) {
-		return calcTotalProb(qureg);
+[[nodiscard]] auto prepare_standard_prefix(
+		backend::quest::QuESTExecutor const& executor,
+		QSVTTransform const& transform,
+		OverlapStates const& states,
+		OverlapOptions const& options)
+		-> std::expected<backend::quest::PreparedCircuit, HadamardError> {
+	auto psi = validate_state(states.psi, "psi");
+	auto phi = validate_state(states.phi, "phi");
+	if (!psi || !phi) {
+		return std::unexpected(psi ? phi.error() : psi.error());
 	}
-	auto mutable_outcomes = outcomes;
-	applyMultiQubitProjector(qureg, const_cast<int*>(qubits.data()),
-	                         mutable_outcomes.data(),
-	                         static_cast<int>(qubits.size()));
-	return calcTotalProb(qureg);
+	if (auto valid = validate_options(options); !valid) {
+		return std::unexpected(valid.error());
+	}
+	auto const source_shape = transform.circuit().shape();
+	if (source_shape.qubits == std::numeric_limits<std::uint32_t>::max() ||
+	    !transform.input_layout() || !transform.output_layout()) {
+		return std::unexpected(error(HadamardErrorCode::invalid_layout,
+		                             "standard transform layout is invalid"));
+	}
+	auto psi_loader =
+			make_layout_loader(*transform.input_layout(), states.psi, source_shape);
+	auto phi_loader =
+			make_layout_loader(*transform.output_layout(), states.phi, source_shape);
+	if (!psi_loader || !phi_loader) {
+		return std::unexpected(psi_loader ? phi_loader.error()
+		                                  : psi_loader.error());
+	}
+	auto active = outer_control(options.active_state);
+	auto inactive = outer_control(!options.active_state);
+	if (!active || !inactive) {
+		return std::unexpected(active ? inactive.error() : active.error());
+	}
+	auto frozen = circuit::freeze(
+			circuit::sequence(
+					circuit::gate(gates::Hadamard{circuit::Qubit{0U}}),
+					circuit::control(circuit::shift(*phi_loader, circuit::QubitOffset{1}),
+	                         *inactive),
+					circuit::control(circuit::shift(*psi_loader, circuit::QubitOffset{1}),
+	                         *active),
+					circuit::control(
+							circuit::shift(transform.circuit(), circuit::QubitOffset{1}),
+							std::move(*active))),
+			circuit::RegisterShape{source_shape.qubits + 1U});
+	if (!frozen) {
+		return std::unexpected(error(HadamardErrorCode::circuit_construction_failed,
+		                             "standard Hadamard prefix freezing failed"));
+	}
+	auto prepared = executor.prepare(*frozen);
+	if (!prepared) {
+		return std::unexpected(
+				error(HadamardErrorCode::resource_preparation_failed,
+		          "standard Hadamard prefix preparation failed: " +
+		              prepared.error().detail,
+		          prepared.error()));
+	}
+	return std::move(*prepared);
 }
 
-auto postselect_all_zero(Qureg& qureg, std::vector<int> const& qubits)
-		-> double {
-	return postselect_basis_state(qureg, qubits,
-	                              std::vector<int>(qubits.size(), 0));
+[[nodiscard]] auto prepare_gqsvt_prefix(
+		backend::quest::QuESTExecutor const& executor,
+		GQSVTTransform const& transform,
+		OverlapStates const& states,
+		OverlapOptions const& options)
+		-> std::expected<backend::quest::PreparedCircuit, HadamardError> {
+	auto psi = validate_state(states.psi, "psi");
+	auto phi = validate_state(states.phi, "phi");
+	if (!psi || !phi) {
+		return std::unexpected(psi ? phi.error() : psi.error());
+	}
+	if (auto valid = validate_options(options); !valid) {
+		return std::unexpected(valid.error());
+	}
+	auto const& layout = transform.layout();
+	auto const shape = transform.circuit().shape();
+	if (!layout || !layout->input() ||
+	    shape.qubits == std::numeric_limits<std::uint32_t>::max()) {
+		return std::unexpected(error(HadamardErrorCode::invalid_layout,
+		                             "generalized transform layout is invalid"));
+	}
+	auto const& output = layout->output() ? **layout->output() : *layout->input();
+	auto psi_loader = make_layout_loader(*layout->input(), states.psi, shape);
+	auto phi_loader = make_layout_loader(output, states.phi, shape);
+	if (!psi_loader || !phi_loader) {
+		return std::unexpected(psi_loader ? phi_loader.error()
+		                                  : psi_loader.error());
+	}
+	auto active = outer_control(options.active_state);
+	auto inactive = outer_control(!options.active_state);
+	if (!active || !inactive) {
+		return std::unexpected(active ? inactive.error() : active.error());
+	}
+	auto frozen = circuit::freeze(
+			circuit::sequence(
+					circuit::gate(gates::Hadamard{circuit::Qubit{0U}}),
+					circuit::control(circuit::shift(*phi_loader, circuit::QubitOffset{1}),
+	                         std::move(*inactive)),
+					circuit::control(circuit::shift(*psi_loader, circuit::QubitOffset{1}),
+	                         std::move(*active))),
+			circuit::RegisterShape{shape.qubits + 1U});
+	if (!frozen) {
+		return std::unexpected(
+				error(HadamardErrorCode::circuit_construction_failed,
+		          "generalized Hadamard prefix freezing failed"));
+	}
+	auto prepared = executor.prepare(*frozen);
+	if (!prepared) {
+		return std::unexpected(
+				error(HadamardErrorCode::resource_preparation_failed,
+		          "generalized Hadamard prefix preparation failed: " +
+		              prepared.error().detail,
+		          prepared.error()));
+	}
+	return std::move(*prepared);
 }
 
-auto probability_of_outcome(Qureg const& source,
-                            std::vector<int> const& qubits,
-                            std::vector<int> outcomes) -> double {
-	ScopedQureg probe(source);
-	if (!qubits.empty()) {
-		applyMultiQubitProjector(probe.qureg, const_cast<int*>(qubits.data()),
-		                         outcomes.data(), static_cast<int>(qubits.size()));
+[[nodiscard]] auto prepare_output_projector(
+		backend::quest::detail::QuestNativeApi& native,
+		LogicalSubspaceLayout const& layout,
+		std::uint32_t total_qubits)
+		-> std::expected<PreparedOutputProjector, HadamardError> {
+	if (!layout.projector()) {
+		return std::unexpected(error(HadamardErrorCode::invalid_layout,
+		                             "output layout has no projector"));
 	}
-	return calcTotalProb(probe.qureg);
+	auto projector = NativeProjector::prepare(native, layout.projector());
+	if (!projector) {
+		return std::unexpected(error(HadamardErrorCode::resource_preparation_failed,
+		                             "output projector preparation failed"));
+	}
+	auto prepared = PreparedOutputProjector{};
+	prepared.projector.emplace(std::move(*projector));
+	prepared.query.reserve(layout.query().size());
+	std::ranges::transform(
+			layout.query(), std::back_inserter(prepared.query),
+			[](circuit::Qubit qubit) { return static_cast<int>(qubit.value + 1U); });
+	prepared.ancillas.reserve(layout.ancillas().size());
+	prepared.states.reserve(layout.ancillas().size());
+	std::ranges::transform(layout.ancillas().values(),
+	                       std::back_inserter(prepared.ancillas),
+	                       [](circuit::Control control) {
+													 return static_cast<int>(control.qubit.value + 1U);
+												 });
+	std::ranges::transform(
+			layout.ancillas().values(), std::back_inserter(prepared.states),
+			[](circuit::Control control) { return control.on ? 1 : 0; });
+	prepared.active_scratch = std::make_unique<QuregOwner>(total_qubits);
+	prepared.inactive_scratch = std::make_unique<QuregOwner>(total_qubits);
+	return prepared;
 }
 
-auto max_gate_qubit(auto const& op) -> int {
-	int result = -1;
-	for (int q : op.target_qubits()) {
-		result = std::max(result, q);
+[[nodiscard]] auto apply_branch_projector(
+		backend::quest::detail::QuestNativeApi& native,
+		PreparedOutputProjector& prepared,
+		Qureg& target,
+		bool active_state) -> std::expected<void, HadamardError> {
+	if (!prepared.projector || !prepared.active_scratch ||
+	    !prepared.inactive_scratch) {
+		return std::unexpected(error(HadamardErrorCode::resource_preparation_failed,
+		                             "branch projector is incomplete"));
 	}
-	if constexpr (requires { op.control_qubits(); }) {
-		for (int q : op.control_qubits()) {
-			result = std::max(result, q);
-		}
+	auto projected =
+			backend::quest::detail::apply_branch_preserving_logical_projector(
+					native, *prepared.projector, target, prepared.active_scratch->get(),
+					prepared.inactive_scratch->get(), 0, active_state, prepared.ancillas,
+					prepared.states, prepared.query);
+	if (!projected) {
+		return std::unexpected(error(HadamardErrorCode::execution_failed,
+		                             "active logical projection failed"));
 	}
-	return result;
+	return {};
 }
 
-auto required_qubits(qsvt_tools::circuit::Circuit const& circuit) -> int {
-	struct Frame {
-		qsvt_tools::circuit::CircuitNodeHandle node;
-		int shift = 0;
-	};
-
-	int max_index = -1;
-	std::vector<Frame> stack{{.node = circuit.root_handle(), .shift = 0}};
-	while (!stack.empty()) {
-		auto frame = std::move(stack.back());
-		stack.pop_back();
-		std::visit(
-				[&](auto const& node) {
-					using node_type = std::remove_cvref_t<decltype(node)>;
-					if constexpr (std::same_as<node_type,
-			                               qsvt_tools::circuit::GateNode>) {
-						max_index = std::max(
-								max_index,
-								std::visit([](auto const& op) { return max_gate_qubit(op); },
-				                   node.gate) +
-										frame.shift);
-					} else if constexpr (std::same_as<
-																	 node_type,
-																	 qsvt_tools::circuit::SequenceNode>) {
-						std::ranges::transform(node.children, std::back_inserter(stack),
-				                           [&](auto const& child) {
-																		 return Frame{.node = child,
-					                                        .shift = frame.shift};
-																	 });
-					} else if constexpr (std::same_as<node_type,
-			                                      qsvt_tools::circuit::ShiftedNode>) {
-						stack.push_back(
-								{.node = node.child, .shift = frame.shift + node.offset});
-					} else if constexpr (std::same_as<
-																	 node_type,
-																	 qsvt_tools::circuit::ControlledNode>) {
-						if (!node.control_qubits.empty()) {
-							max_index = std::max(
-									max_index,
-									*std::ranges::max_element(node.control_qubits) + frame.shift);
-						}
-						stack.push_back({.node = node.child, .shift = frame.shift});
-					} else if constexpr (std::same_as<node_type,
-			                                      qsvt_tools::circuit::AdjointNode>) {
-						stack.push_back({.node = node.child, .shift = frame.shift});
-					}
-				},
-				frame.node->value);
+[[nodiscard]] auto read_zero_probability(Qureg const& source,
+                                         bool imaginary,
+                                         bool active_state) -> double {
+	auto probe = QuregOwner{source};
+	if (imaginary) {
+		applyPhaseShift(
+				probe.get(), 0,
+				active_state ? -std::numbers::pi / 2.0 : std::numbers::pi / 2.0);
 	}
-	return std::max(1, max_index + 1);
-}
-
-auto standard_pipeline(Eigen::VectorXcd const& psi,
-                       Eigen::VectorXcd const& phi,
-                       OverlapOptions const& options)
-		-> std::expected<OverlapResult, HadamardError> {
-	if (psi.size() != phi.size()) {
-		return std::unexpected(HadamardError::InvalidStateDimension);
-	}
-	int const data_qubits = qubits_from_dimension(psi.size()).value_or(-1);
-	if (data_qubits < 0) {
-		return std::unexpected(HadamardError::InvalidStateDimension);
-	}
-	auto psi_norm = validate_normalized(psi);
-	if (!psi_norm) {
-		return std::unexpected(psi_norm.error());
-	}
-	auto phi_norm = validate_normalized(phi);
-	if (!phi_norm) {
-		return std::unexpected(phi_norm.error());
-	}
-
-	auto loader_psi = build_loader_unitary(psi);
-	if (!loader_psi) {
-		return std::unexpected(loader_psi.error());
-	}
-	auto loader_phi = build_loader_unitary(phi);
-	if (!loader_phi) {
-		return std::unexpected(loader_phi.error());
-	}
-
-	int const total_qubits = 1 + data_qubits;
-
-	ScopedQureg qureg(total_qubits);
-	initZeroState(qureg.qureg);
-
-	auto const data_targets = contiguous_qubits(1, data_qubits);
-	std::vector<int> const control_qubit = {0};
-
-	auto circuit =
-			gate_sequence(qsvt_tools::gates::HadamardOperation(0),
-	                  qsvt_tools::gates::StateControlledUnitaryOperation(
-												control_qubit, {1}, data_targets, *loader_psi),
-	                  qsvt_tools::gates::StateControlledUnitaryOperation(
-												control_qubit, {0}, data_targets, *loader_phi),
-	                  qsvt_tools::gates::HadamardOperation(0));
-	if (!circuit) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	circuit->apply(qureg.qureg);
-
-	double const p_zero =
-			std::clamp(probability_of_outcome(qureg.qureg, {0}, {0}), 0.0, 1.0);
-	OverlapResult result{};
-	result.p_zero = p_zero;
-	result.e_success = 1.0;
-	result.signal_2p_minus_1 = 2.0 * p_zero - 1.0;
-	result.overlap_estimate = result.signal_2p_minus_1;
-	result.normalized_overlap =
-			normalized_overlap(result.overlap_estimate, options);
-	return result;
-}
-
-auto matvec_pipeline(OverlapInputs const& inputs, OverlapOptions const& options)
-		-> std::expected<OverlapResult, HadamardError> {
-	auto matrix_ref =
-			optional_cref_or(inputs.matrix, HadamardError::MatrixRequired);
-	if (!matrix_ref) {
-		return std::unexpected(matrix_ref.error());
-	}
-	auto const& matrix = matrix_ref->get();
-	if (matrix.rows() != matrix.cols()) {
-		return std::unexpected(HadamardError::InvalidMatrixDimensions);
-	}
-
-	auto block_encoding =
-			qsvt_tools::block_encoding::create_block_encoding(matrix);
-	if (!block_encoding) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	auto const& encoding = *block_encoding;
-
-	auto const data_dim = encoding.PiR.cols();
-	auto psi_fit = fit_state_to_dimension(inputs.psi, data_dim);
-	if (!psi_fit) {
-		return std::unexpected(psi_fit.error());
-	}
-	auto phi_fit = fit_state_to_dimension(inputs.phi, data_dim);
-	if (!phi_fit) {
-		return std::unexpected(phi_fit.error());
-	}
-	auto psi_norm = validate_normalized(*psi_fit);
-	if (!psi_norm) {
-		return std::unexpected(psi_norm.error());
-	}
-	auto phi_norm = validate_normalized(*phi_fit);
-	if (!phi_norm) {
-		return std::unexpected(phi_norm.error());
-	}
-
-	auto loader_psi = build_loader_unitary(*psi_fit);
-	if (!loader_psi) {
-		return std::unexpected(loader_psi.error());
-	}
-	auto loader_phi = build_loader_unitary(*phi_fit);
-	if (!loader_phi) {
-		return std::unexpected(loader_phi.error());
-	}
-
-	int const data_qubits = qubits_from_dimension(data_dim).value_or(-1);
-	int const query_qubits =
-			qubits_from_dimension(encoding.U.rows()).value_or(-1);
-	if (data_qubits < 0 || query_qubits < 0) {
-		return std::unexpected(HadamardError::InvalidMatrixDimensions);
-	}
-	if (query_qubits <= data_qubits) {
-		return std::unexpected(HadamardError::InvalidMatrixDimensions);
-	}
-
-	int const total_qubits = 1 + query_qubits;
-	auto const data_targets = contiguous_qubits(1, data_qubits);
-
-	auto ancilla_targets = std::vector<int>{};
-	std::vector<int> unitary_targets = data_targets;
-	append_contiguous_qubits(ancilla_targets, data_qubits + 1,
-	                         query_qubits - data_qubits);
-	append_contiguous_qubits(unitary_targets, data_qubits + 1,
-	                         query_qubits - data_qubits);
-
-	ScopedQureg qureg(total_qubits);
-	initZeroState(qureg.qureg);
-
-	auto circuit =
-			gate_sequence(qsvt_tools::gates::HadamardOperation(0),
-	                  qsvt_tools::gates::StateControlledUnitaryOperation(
-												{0}, {1}, data_targets, *loader_psi),
-	                  // Target order is [data..., ancilla...] so the ancilla
-	                  // qubits are the most significant tensor factors, matching
-	                  // the top-left block interpretation.
-	                  qsvt_tools::gates::StateControlledUnitaryOperation(
-												{0}, {1}, unitary_targets, encoding.U),
-	                  qsvt_tools::gates::StateControlledUnitaryOperation(
-												{0}, {0}, data_targets, *loader_phi));
-	if (!circuit) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	circuit->apply(qureg.qureg);
-
-	double const e_success = postselect_all_zero(qureg.qureg, ancilla_targets);
-	if (e_success <= kProbTol) {
-		return std::unexpected(HadamardError::AncillaPostselectionFailed);
-	}
-
-	applyHadamard(qureg.qureg, 0);
-	double const p_joint = probability_of_outcome(qureg.qureg, {0}, {0});
-	double const p_zero = std::clamp(p_joint / e_success, 0.0, 1.0);
-
-	OverlapResult result{};
-	result.p_zero = p_zero;
-	result.e_success = e_success;
-	result.signal_2p_minus_1 = 2.0 * p_zero - 1.0;
-	result.overlap_estimate = result.signal_2p_minus_1 *
-	                          static_cast<double>(encoding.alpha) * e_success;
-	result.normalized_overlap =
-			normalized_overlap(result.overlap_estimate, options);
-	return result;
-}
-
-auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
-                           OverlapOptions const& options)
-		-> std::expected<OverlapResult, HadamardError> {
-	auto matrix_ref =
-			optional_cref_or(inputs.matrix, HadamardError::MatrixRequired);
-	if (!matrix_ref) {
-		return std::unexpected(matrix_ref.error());
-	}
-	auto const& matrix = matrix_ref->get();
-	if (!has_controls(inputs.gqsvt_controls)) {
-		return std::unexpected(HadamardError::ControlsRequired);
-	}
-	if (std::abs(options.explicit_scale_c) <= kProbTol) {
-		return std::unexpected(HadamardError::ScaleFactorRequired);
-	}
-	if (matrix.rows() != matrix.cols()) {
-		return std::unexpected(HadamardError::InvalidMatrixDimensions);
-	}
-
-	auto block_encoding =
-			qsvt_tools::block_encoding::create_block_encoding(matrix);
-	if (!block_encoding) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	auto projected_encoding =
-			qsvt_tools::encoding::from_block_encoding(*block_encoding);
-	if (!projected_encoding) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	auto const data_dim = block_encoding->PiR.cols();
-	auto psi_fit = fit_state_to_dimension(inputs.psi, data_dim);
-	if (!psi_fit) {
-		return std::unexpected(psi_fit.error());
-	}
-	auto phi_fit = fit_state_to_dimension(inputs.phi, data_dim);
-	if (!phi_fit) {
-		return std::unexpected(phi_fit.error());
-	}
-	auto psi_norm = validate_normalized(*psi_fit);
-	if (!psi_norm) {
-		return std::unexpected(psi_norm.error());
-	}
-	auto phi_norm = validate_normalized(*phi_fit);
-	if (!phi_norm) {
-		return std::unexpected(phi_norm.error());
-	}
-
-	auto loader_psi = build_loader_unitary(*psi_fit);
-	if (!loader_psi) {
-		return std::unexpected(loader_psi.error());
-	}
-	auto loader_phi = build_loader_unitary(*phi_fit);
-	if (!loader_phi) {
-		return std::unexpected(loader_phi.error());
-	}
-
-	auto qsvt_circuit = [&]() -> qsvt_tools::circuit::CircuitBuildResult {
-		if (!inputs.gqsvt_controls ||
-		    inputs.gqsvt_controls->sequence().gates.empty()) {
-			return std::unexpected(
-					qsvt_tools::circuit::CircuitBuildError::EmptyControlSequence);
-		}
-		return qsvt_tools::create_gqsvt_circuit(
-				*projected_encoding, *inputs.gqsvt_controls, inputs.postselection);
-	}();
-	if (!qsvt_circuit) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-
-	auto controlled_qsvt = qsvt_circuit->shifted(1).controlled({0}, {1});
-	if (!controlled_qsvt) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	int const total_qubits = required_qubits(*controlled_qsvt);
-	int const data_qubits = qubits_from_dimension(data_dim).value_or(-1);
-	if (data_qubits < 0) {
-		return std::unexpected(HadamardError::InvalidStateDimension);
-	}
-	if (data_qubits >= total_qubits) {
-		return std::unexpected(HadamardError::InvalidMatrixDimensions);
-	}
-
-	int const data_start = total_qubits - data_qubits;
-	auto const data_targets = contiguous_qubits(data_start, data_qubits);
-
-	ScopedQureg qureg(total_qubits);
-	initZeroState(qureg.qureg);
-
-	auto prefix =
-			gate_sequence(qsvt_tools::gates::HadamardOperation(0),
-	                  qsvt_tools::gates::StateControlledUnitaryOperation(
-												{0}, {1}, data_targets, *loader_psi));
-	auto suffix =
-			gate_sequence(qsvt_tools::gates::StateControlledUnitaryOperation(
-					{0}, {0}, data_targets, *loader_phi));
-	if (!prefix || !suffix) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	auto circuit = qsvt_tools::circuit::Circuit::from_sequence(
-			std::array{*prefix, *controlled_qsvt, *suffix});
-	if (!circuit) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	circuit->apply(qureg.qureg);
-
-	auto const gqsvt_layout = controlled_qsvt->gqsvt_layout();
-	if (!gqsvt_layout || !gqsvt_layout->output.has_value()) {
-		return std::unexpected(HadamardError::CircuitConstructionFailed);
-	}
-	auto const& output_layout = gqsvt_layout->output.value();
-	double const e_success = postselect_basis_state(
-			qureg.qureg, output_layout.ancilla_qubits, output_layout.ancilla_state);
-	if (e_success <= kProbTol) {
-		return std::unexpected(HadamardError::AncillaPostselectionFailed);
-	}
-
-	OverlapResult result{};
-	result.e_success = e_success;
-
-	if (options.compute_modulus_pass) {
-		double const p_one_before_final_h =
-				probability_of_outcome(qureg.qureg, {0}, {1});
-		result.w_norm =
-				std::abs(options.explicit_scale_c) *
-				std::sqrt(std::max(0.0, 2.0 * e_success * p_one_before_final_h));
-	}
-
-	applyHadamard(qureg.qureg, 0);
-	double const p_joint = probability_of_outcome(qureg.qureg, {0}, {0});
-	double const p_zero = std::clamp(p_joint / e_success, 0.0, 1.0);
-
-	result.p_zero = p_zero;
-	result.signal_2p_minus_1 = 2.0 * p_zero - 1.0;
-	result.overlap_estimate =
-			result.signal_2p_minus_1 * options.explicit_scale_c * e_success;
-	result.normalized_overlap =
-			normalized_overlap(result.overlap_estimate, options);
-	return result;
+	applyHadamard(probe.get(), 0);
+	return calcProbOfQubitOutcome(probe.get(), 0, 0);
 }
 
 }  // namespace
 
-auto to_string(HadamardError error) -> std::string_view {
-	switch (error) {
-		case HadamardError::UnsupportedMode:
-			return "unsupported mode";
-		case HadamardError::InvalidStateDimension:
-			return "invalid state dimensions";
-		case HadamardError::InvalidMatrixDimensions:
-			return "invalid matrix dimensions";
-		case HadamardError::StateNotNormalized:
-			return "state vectors must be normalized";
-		case HadamardError::MatrixRequired:
-			return "matrix input required";
-		case HadamardError::ControlsRequired:
-			return "gqsvt controls required";
-		case HadamardError::ScaleFactorRequired:
-			return "non-zero scale factor required";
-		case HadamardError::CircuitConstructionFailed:
-			return "circuit construction failed";
-		case HadamardError::AncillaPostselectionFailed:
-			return "ancilla postselection failed";
-		case HadamardError::LoaderConstructionFailed:
-			return "state loader construction failed";
-	}
-	return "hadamard error";
+struct PreparedOverlap::Impl final {
+	backend::quest::detail::QuestNativeApi native_api;
+	std::optional<backend::quest::PreparedCircuit> coherent_program;
+	std::optional<PreparedOutputProjector> output_projector;
+	std::unique_ptr<backend::quest::detail::PreparedTransformStages>
+			staged_transform;
+	OverlapOptions options;
+	std::uint32_t required_qubits{};
+	std::size_t observation_count{};
+	std::optional<backend::quest::ExecutionStats> last_coherent_execution;
+};
+
+PreparedOverlap::~PreparedOverlap() = default;
+PreparedOverlap::PreparedOverlap(std::unique_ptr<Impl> impl) noexcept
+		: impl_{std::move(impl)} {}
+PreparedOverlap::PreparedOverlap(PreparedOverlap&&) noexcept = default;
+auto PreparedOverlap::operator=(PreparedOverlap&&) noexcept
+		-> PreparedOverlap& = default;
+
+auto PreparedOverlap::valid() const noexcept -> bool {
+	return impl_ != nullptr && impl_->coherent_program.has_value();
 }
 
-auto run_overlap_test(OverlapInputs const& inputs,
-                      OverlapOptions const& options)
-		-> std::expected<OverlapResult, HadamardError> {
-	if (inputs.psi.size() <= 0 || inputs.phi.size() <= 0 ||
-	    inputs.psi.size() != inputs.phi.size()) {
-		return std::unexpected(HadamardError::InvalidStateDimension);
+auto PreparedOverlap::stats() const noexcept -> PreparedOverlapStats {
+	if (!valid()) {
+		return {};
 	}
+	return {
+			.prepared_programs = impl_->staged_transform ? 2U : 1U,
+			.observation_count = impl_->observation_count,
+			.required_qubits = impl_->required_qubits,
+			.coherent_program = impl_->coherent_program->stats(),
+			.staged_transform =
+					impl_->staged_transform
+							? std::optional{impl_->staged_transform->statistics}
+							: std::nullopt,
+			.last_coherent_execution = impl_->last_coherent_execution,
+	};
+}
 
-	switch (inputs.mode) {
-		case HadamardMode::Standard:
-			return standard_pipeline(inputs.psi, inputs.phi, options);
-		case HadamardMode::MatVec:
-			return matvec_pipeline(inputs, options);
-		case HadamardMode::QsvtInverse:
-			return qsvt_inverse_pipeline(inputs, options);
+auto PreparedOverlap::observe() -> std::expected<OverlapResult, HadamardError> {
+	if (!valid()) {
+		return std::unexpected(
+				error(HadamardErrorCode::resource_preparation_failed,
+		          "prepared overlap is moved from or incomplete"));
 	}
-	return std::unexpected(HadamardError::UnsupportedMode);
+	auto state = QuregOwner{impl_->required_qubits};
+	initZeroState(state.get());
+	auto executed = impl_->coherent_program->execute(state.get());
+	if (!executed) {
+		return std::unexpected(error(
+				HadamardErrorCode::execution_failed,
+				"coherent Hadamard prefix execution failed: " + executed.error().detail,
+				executed.error()));
+	}
+	impl_->last_coherent_execution = *executed;
+	if (impl_->staged_transform) {
+		auto staged = backend::quest::detail::execute_transform_stages(
+				*impl_->staged_transform, state.get());
+		if (!staged) {
+			return std::unexpected(
+					error(HadamardErrorCode::execution_failed,
+			          "generalized staged transform execution failed: " +
+			              staged.error().detail,
+			          staged.error()));
+		}
+	}
+	if (impl_->output_projector) {
+		if (auto projected =
+		        apply_branch_projector(impl_->native_api, *impl_->output_projector,
+		                               state.get(), impl_->options.active_state);
+		    !projected) {
+			return std::unexpected(projected.error());
+		}
+	}
+	auto const total_success = calcTotalProb(state.get());
+	auto const active_probability = calcProbOfQubitOutcome(
+			state.get(), 0, impl_->options.active_state ? 1 : 0);
+	auto const real_zero =
+			read_zero_probability(state.get(), false, impl_->options.active_state);
+	auto const imaginary_zero =
+			read_zero_probability(state.get(), true, impl_->options.active_state);
+	if (!std::isfinite(total_success) || !std::isfinite(active_probability) ||
+	    !std::isfinite(real_zero) || !std::isfinite(imaginary_zero) ||
+	    total_success <= 0.0 || active_probability < 0.0) {
+		return std::unexpected(error(HadamardErrorCode::probability_read_failed,
+		                             "Hadamard probability is invalid"));
+	}
+	auto const scale = impl_->options.scale;
+	auto const overlap = scale * std::complex<double>{
+																	 2.0 * real_zero - total_success,
+																	 2.0 * imaginary_zero - total_success,
+															 };
+	auto const transformed_norm =
+			std::abs(scale) * std::sqrt(2.0 * active_probability);
+	impl_->observation_count += 1U;
+	return OverlapResult{
+			.overlap = overlap,
+			.overlap_modulus = std::abs(overlap),
+			.transformed_state_norm = transformed_norm,
+			.total_success_probability = total_success,
+			.active_probability_absolute = active_probability,
+			.real = {.zero_probability_absolute = real_zero,
+	             .zero_probability_conditional = real_zero / total_success},
+			.imaginary =
+					{
+							.zero_probability_absolute = imaginary_zero,
+							.zero_probability_conditional = imaginary_zero / total_success,
+					},
+			.normalized_overlap = impl_->options.solution_norm.transform(
+					[&](double norm) { return overlap / norm; }),
+	};
+}
+
+auto prepare_overlap(backend::quest::QuESTExecutor const& executor,
+                     circuit::UnitaryCircuit const& unitary,
+                     OverlapStates const& states,
+                     OverlapOptions const& options)
+		-> std::expected<PreparedOverlap, HadamardError> {
+	auto prepared = prepare_unitary_prefix(executor, unitary, states, options);
+	if (!prepared) {
+		return std::unexpected(prepared.error());
+	}
+	auto impl = std::make_unique<PreparedOverlap::Impl>();
+	impl->required_qubits = circuit::required_qubits(unitary) + 1U;
+	impl->options = options;
+	impl->coherent_program.emplace(std::move(*prepared));
+	return PreparedOverlap{std::move(impl)};
+}
+
+auto run_overlap(backend::quest::QuESTExecutor const& executor,
+                 circuit::UnitaryCircuit const& unitary,
+                 OverlapStates const& states,
+                 OverlapOptions const& options)
+		-> std::expected<OverlapResult, HadamardError> {
+	auto prepared = prepare_overlap(executor, unitary, states, options);
+	if (!prepared) {
+		return std::unexpected(prepared.error());
+	}
+	return prepared->observe();
+}
+
+auto prepare_overlap(backend::quest::QuESTExecutor const& executor,
+                     QSVTTransform const& transform,
+                     OverlapStates const& states,
+                     OverlapOptions const& options)
+		-> std::expected<PreparedOverlap, HadamardError> {
+	auto prepared = prepare_standard_prefix(executor, transform, states, options);
+	if (!prepared) {
+		return std::unexpected(prepared.error());
+	}
+	auto impl = std::make_unique<PreparedOverlap::Impl>();
+	impl->required_qubits = transform.circuit().shape().qubits + 1U;
+	impl->options = options;
+	impl->coherent_program.emplace(std::move(*prepared));
+	auto projector = prepare_output_projector(
+			impl->native_api, *transform.output_layout(), impl->required_qubits);
+	if (!projector) {
+		return std::unexpected(projector.error());
+	}
+	impl->output_projector.emplace(std::move(*projector));
+	return PreparedOverlap{std::move(impl)};
+}
+
+auto run_overlap(backend::quest::QuESTExecutor const& executor,
+                 QSVTTransform const& transform,
+                 OverlapStates const& states,
+                 OverlapOptions const& options)
+		-> std::expected<OverlapResult, HadamardError> {
+	auto prepared = prepare_overlap(executor, transform, states, options);
+	if (!prepared) {
+		return std::unexpected(prepared.error());
+	}
+	return prepared->observe();
+}
+
+auto prepare_overlap(backend::quest::QuESTExecutor const& executor,
+                     GQSVTTransform const& transform,
+                     OverlapStates const& states,
+                     OverlapOptions const& options)
+		-> std::expected<PreparedOverlap, HadamardError> {
+	auto coherent = prepare_gqsvt_prefix(executor, transform, states, options);
+	if (!coherent) {
+		return std::unexpected(coherent.error());
+	}
+	auto staged = backend::quest::detail::prepare_transform_stages(
+			executor, transform,
+			backend::quest::detail::TransformBranch{
+					.outer = circuit::Qubit{0U},
+					.on = options.active_state,
+					.offset = circuit::QubitOffset{1},
+			});
+	if (!staged) {
+		return std::unexpected(
+				error(HadamardErrorCode::resource_preparation_failed,
+		          "generalized staged transform preparation failed: " +
+		              staged.error().detail,
+		          staged.error()));
+	}
+	auto impl = std::make_unique<PreparedOverlap::Impl>();
+	impl->required_qubits = transform.circuit().shape().qubits + 1U;
+	impl->options = options;
+	impl->coherent_program.emplace(std::move(*coherent));
+	impl->staged_transform = std::move(*staged);
+	if (!transform.postselection().output()) {
+		auto projector = prepare_output_projector(
+				impl->native_api, *transform.layout()->input(), impl->required_qubits);
+		if (!projector) {
+			return std::unexpected(projector.error());
+		}
+		impl->output_projector.emplace(std::move(*projector));
+	}
+	return PreparedOverlap{std::move(impl)};
+}
+
+auto run_overlap(backend::quest::QuESTExecutor const& executor,
+                 GQSVTTransform const& transform,
+                 OverlapStates const& states,
+                 OverlapOptions const& options)
+		-> std::expected<OverlapResult, HadamardError> {
+	auto prepared = prepare_overlap(executor, transform, states, options);
+	if (!prepared) {
+		return std::unexpected(prepared.error());
+	}
+	return prepared->observe();
+}
+
+auto to_string(HadamardErrorCode code) noexcept -> std::string_view {
+	switch (code) {
+		case HadamardErrorCode::invalid_state_dimension:
+			return "invalid state dimension";
+		case HadamardErrorCode::state_not_normalized:
+			return "state not normalized";
+		case HadamardErrorCode::invalid_scale:
+			return "invalid scale";
+		case HadamardErrorCode::invalid_layout:
+			return "invalid layout";
+		case HadamardErrorCode::circuit_construction_failed:
+			return "circuit construction failed";
+		case HadamardErrorCode::resource_preparation_failed:
+			return "resource preparation failed";
+		case HadamardErrorCode::execution_failed:
+			return "execution failed";
+		case HadamardErrorCode::probability_read_failed:
+			return "probability read failed";
+	}
+	return "unknown Hadamard error";
 }
 
 }  // namespace qsvt_tools::hadamard
-
-namespace {
-
-struct ScopedCompatibilityQureg {
-	explicit ScopedCompatibilityQureg(int num_qubits)
-			: qureg(createQureg(num_qubits)) {}
-	~ScopedCompatibilityQureg() { destroyQureg(qureg); }
-
-	ScopedCompatibilityQureg(ScopedCompatibilityQureg const&) = delete;
-	auto operator=(ScopedCompatibilityQureg const&)
-			-> ScopedCompatibilityQureg& = delete;
-	ScopedCompatibilityQureg(ScopedCompatibilityQureg&&) = delete;
-	auto operator=(ScopedCompatibilityQureg&&)
-			-> ScopedCompatibilityQureg& = delete;
-
-	Qureg qureg;
-};
-
-}  // namespace
-
-auto hadamard_unitary(Qureg& target, Eigen::MatrixXcd unitary)
-		-> std::tuple<int, qreal> {
-	if (unitary.rows() <= 0 || unitary.rows() != unitary.cols()) {
-		return {1, 0.0};
-	}
-	Eigen::VectorXcd phi = Eigen::VectorXcd::Zero(unitary.rows());
-	phi(0) = 1.0;
-	Eigen::VectorXcd psi = unitary * phi;
-
-	qsvt_tools::hadamard::OverlapInputs inputs{};
-	inputs.mode = qsvt_tools::hadamard::HadamardMode::Standard;
-	inputs.psi = psi;
-	inputs.phi = phi;
-	auto result = qsvt_tools::hadamard::run_overlap_test(inputs);
-	if (!result) {
-		return {1, 0.0};
-	}
-
-	qreal const probability = static_cast<qreal>(result->p_zero);
-	int const outcome = probability >= qreal{0.5} ? 0 : 1;
-	(void)target;
-	return {outcome, probability};
-}
-
-auto hadamard_circuit(Qureg& target, qsvt_tools::circuit::Circuit input)
-		-> std::tuple<int, qreal> {
-	if (target.numQubits <= 0 || target.numAmps <= 0) {
-		return {1, 0.0};
-	}
-
-	ScopedCompatibilityQureg prepared(target.numQubits);
-	initZeroState(prepared.qureg);
-	input.apply(prepared.qureg);
-	auto const amps = getQuregAmps(prepared.qureg, 0, prepared.qureg.numAmps);
-
-	Eigen::VectorXcd psi(prepared.qureg.numAmps);
-	for (Eigen::Index i = 0; i < psi.size(); ++i) {
-		psi(i) = amps[static_cast<std::size_t>(i)];
-	}
-	Eigen::VectorXcd phi = Eigen::VectorXcd::Zero(prepared.qureg.numAmps);
-	phi(0) = 1.0;
-
-	qsvt_tools::hadamard::OverlapInputs inputs{};
-	inputs.mode = qsvt_tools::hadamard::HadamardMode::Standard;
-	inputs.psi = psi;
-	inputs.phi = phi;
-	auto result = qsvt_tools::hadamard::run_overlap_test(inputs);
-	if (!result) {
-		return {1, 0.0};
-	}
-
-	qreal const probability = static_cast<qreal>(result->p_zero);
-	int const outcome = probability >= qreal{0.5} ? 0 : 1;
-	return {outcome, probability};
-}

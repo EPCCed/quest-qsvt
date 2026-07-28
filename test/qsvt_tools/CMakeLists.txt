@@ -30,6 +30,23 @@ foreach(
 	endif()
 endforeach()
 
+get_target_property(hadamard_ir_family qsvt_hadamard QSVT_CIRCUIT_IR_FAMILY)
+if(NOT hadamard_ir_family STREQUAL "typed")
+	message(FATAL_ERROR "qsvt_hadamard must expose the typed circuit family")
+endif()
+get_target_property(hadamard_public_links qsvt_hadamard INTERFACE_LINK_LIBRARIES)
+if(NOT qsvt_transforms IN_LIST hadamard_public_links OR
+	NOT qsvt_quest_executor IN_LIST hadamard_public_links)
+	message(FATAL_ERROR
+		"qsvt_hadamard must publicly link transforms and the QuEST executor")
+endif()
+foreach(forbidden_link IN ITEMS qsvt_legacy_tools qsvt_tools)
+	if(forbidden_link IN_LIST hadamard_public_links)
+		message(FATAL_ERROR
+			"qsvt_hadamard must not expose legacy target ${forbidden_link}")
+	endif()
+endforeach()
+
 get_target_property(
 	quest43_fixture_includes
 	QuEST::QuEST
@@ -329,6 +346,14 @@ add_public_header_checks(
 add_public_header_checks(
 	TARGET
 	qsvt_quest_diagnostics
+	FILE_SET
+	qsvt_headers
+	CHECK_TARGET
+	public_header_checks
+)
+add_public_header_checks(
+	TARGET
+	qsvt_hadamard
 	FILE_SET
 	qsvt_headers
 	CHECK_TARGET
@@ -1150,6 +1175,10 @@ catch_discover_tests(
 
 add_executable(unit_tests_hadamard)
 target_sources(unit_tests_hadamard PRIVATE unit_tests_hadamard.cpp)
+target_include_directories(
+	unit_tests_hadamard
+	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src/qsvt_tools/src
+)
 target_link_libraries(
 	unit_tests_hadamard
 	PRIVATE quest_qsvt::quest_qsvt_warnings
@@ -1160,10 +1189,34 @@ target_link_libraries(
 					range-v3::range-v3
 					fmt::fmt-header-only
 					spdlog::spdlog_header_only
-					quest_qsvt::qsvt_tools
+					quest_qsvt::hadamard
 					quest_qsvt::utilities
 					quest_qsvt::qsvt_config
 					QuEST::QuEST
+)
+
+add_executable(hadamard_public_header_test hadamard_public_header_test.cpp)
+target_link_libraries(
+	hadamard_public_header_test
+	PRIVATE quest_qsvt::hadamard
+			quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+)
+add_test(
+	NAME unittests.hadamard.public_header.compile_link
+	COMMAND hadamard_public_header_test
+)
+
+add_executable(hadamard_lifecycle_test hadamard_lifecycle_test.cpp)
+target_link_libraries(
+	hadamard_lifecycle_test
+	PRIVATE quest_qsvt::hadamard
+			quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+)
+add_test(
+	NAME unittests.hadamard.lifecycle.process_isolated
+	COMMAND hadamard_lifecycle_test
 )
 
 catch_discover_tests(

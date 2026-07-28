@@ -6,6 +6,7 @@
 #include <circuit/payloads.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <complex>
 #include <cstddef>
@@ -214,5 +215,49 @@ class PreparedLogicalProjector final {
 	LogicalProjectorStorage storage_{};
 	std::size_t host_element_bytes_{};
 };
+
+/**
+ * Project only one outer-control branch and commit the recombined state after
+ * every fallible native operation succeeds. The outer control is deliberately
+ * separate from the logical layout ancillas.
+ */
+template <TransformNativeApi Api>
+[[nodiscard]] auto apply_branch_preserving_logical_projector(
+		Api& api,
+		PreparedLogicalProjector<Api>& projector,
+		Qureg target,
+		Qureg active_scratch,
+		Qureg inactive_scratch,
+		int outer_qubit,
+		bool active_state,
+		std::span<int> ancillas,
+		std::span<int> states,
+		std::span<int> query) -> std::expected<void, NativeError> {
+	setQuregToClone(active_scratch, target);
+	setQuregToClone(inactive_scratch, target);
+	auto outer = std::array{outer_qubit};
+	auto active = std::array{active_state ? 1 : 0};
+	auto inactive = std::array{active_state ? 0 : 1};
+	if (auto selected = api.apply_basis_projector(active_scratch, outer, active);
+	    !selected) {
+		return std::unexpected(selected.error());
+	}
+	if (auto projected =
+	        projector.apply(api, active_scratch, ancillas, states, query);
+	    !projected) {
+		return std::unexpected(projected.error());
+	}
+	if (auto selected =
+	        api.apply_basis_projector(inactive_scratch, outer, inactive);
+	    !selected) {
+		return std::unexpected(selected.error());
+	}
+	auto coefficients = std::array{qcomp{1.0, 0.0}, qcomp{1.0, 0.0}};
+	auto components = std::array{inactive_scratch, active_scratch};
+	setQuregToWeightedSum(active_scratch, coefficients.data(), components.data(),
+	                      static_cast<int>(components.size()));
+	setQuregToClone(target, active_scratch);
+	return {};
+}
 
 }  // namespace qsvt_tools::backend::quest::detail

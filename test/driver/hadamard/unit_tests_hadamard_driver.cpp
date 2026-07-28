@@ -3,11 +3,15 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
+#include <complex>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -22,7 +26,21 @@
 #include <state_vector_io.hpp>
 #include "test_helpers.hpp"
 
+namespace qsvt::hadamard_driver::testing {
+struct DriverReport final {
+	std::string mode;
+	double p_zero{};
+	double e_success{};
+	double signal_2p_minus_1{};
+	double overlap_estimate{};
+	std::optional<double> normalized_overlap;
+	std::optional<double> w_norm;
+};
+}  // namespace qsvt::hadamard_driver::testing
+
 namespace {
+
+using DriverReport = qsvt::hadamard_driver::testing::DriverReport;
 
 class TempPath {
  public:
@@ -123,10 +141,12 @@ TEST_CASE("hadamard driver standard mode emits json report",
 	TempPath phi_file{"phi", ".h5"};
 	TempPath out_json{"report", ".json"};
 
-	Eigen::VectorXcd const state = test::support::normalize(
-			Eigen::VectorXcd::Constant(4, std::complex<double>{1.0, 0.0}));
-	REQUIRE(utils::io::state_vector::write_state_vector(psi_file.path, state));
-	REQUIRE(utils::io::state_vector::write_state_vector(phi_file.path, state));
+	auto psi = Eigen::Vector2cd{1.0, 0.0}.eval();
+	auto phi =
+			Eigen::Vector2cd{std::complex<double>{0.3, -0.4}, std::sqrt(3.0) / 2.0}
+					.eval();
+	REQUIRE(utils::io::state_vector::write_state_vector(psi_file.path, psi));
+	REQUIRE(utils::io::state_vector::write_state_vector(phi_file.path, phi));
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::Standard,
 	                           psi_file.path, phi_file.path);
@@ -137,8 +157,15 @@ TEST_CASE("hadamard driver standard mode emits json report",
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());
-	CHECK(text.find("\"mode\":\"standard\"") != std::string::npos);
-	CHECK(text.find("\"overlap_estimate\"") != std::string::npos);
+	auto report = glz::read_json<DriverReport>(text);
+	REQUIRE(report);
+	CHECK(report->mode == "standard");
+	CHECK_THAT(report->p_zero, Catch::Matchers::WithinAbs(0.65, 2e-10));
+	CHECK_THAT(report->e_success, Catch::Matchers::WithinAbs(1.0, 2e-10));
+	CHECK_THAT(report->signal_2p_minus_1, Catch::Matchers::WithinAbs(0.3, 2e-10));
+	CHECK_THAT(report->overlap_estimate, Catch::Matchers::WithinAbs(0.3, 2e-10));
+	CHECK_FALSE(report->normalized_overlap);
+	CHECK_FALSE(report->w_norm);
 }
 
 TEST_CASE("hadamard driver matvec mode runs end-to-end",

@@ -24,6 +24,7 @@ struct PreparedTransformStats final {
 	std::size_t structured_scratch_matrices{};
 	std::size_t resident_scratch_element_bytes{};
 	PreparedCircuitStats shared_program{};
+	ExecutionStats last_execution{};
 };
 
 /**

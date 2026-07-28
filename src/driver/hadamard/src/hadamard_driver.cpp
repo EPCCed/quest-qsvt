@@ -1,6 +1,10 @@
 #include "hadamard_driver.hpp"
 
+#include "circuit.hpp"
 #include "cli_driver.hpp"
+#include "encoding/projected_unitary_encoding.hpp"
+#include "gates.hpp"
+#include "gqsvt.hpp"
 #include "hadamard.hpp"
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
@@ -9,8 +13,11 @@
 #include "state_vector_io.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <fstream>
@@ -239,21 +246,71 @@ auto parse_qsp_payload(std::filesystem::path const& path)
 	    .and_then([](auto&& parsed) { return std::move(parsed); });
 }
 
-void print_summary(qsvt_tools::hadamard::OverlapResult const& result) {
+void print_summary(qsvt_tools::hadamard::OverlapResult const& result,
+                   bool include_norm) {
 	fmt::print(
 			"Hadamard overlap result:\n"
 			"  P(0)               = {:.12f}\n"
 			"  E(success)         = {:.12f}\n"
 			"  2P-1               = {:.12f}\n"
 			"  overlap estimate   = {:.12f}\n",
-			result.p_zero, result.e_success, result.signal_2p_minus_1,
-			result.overlap_estimate);
+			result.real.zero_probability_conditional,
+			result.total_success_probability,
+			2.0 * result.real.zero_probability_conditional - 1.0,
+			result.overlap.real());
 	if (result.normalized_overlap) {
-		fmt::print("  normalized overlap = {:.12f}\n", *result.normalized_overlap);
+		fmt::print("  normalized overlap = {:.12f}\n",
+		           result.normalized_overlap->real());
 	}
-	if (result.w_norm) {
-		fmt::print("  |w|                = {:.12f}\n", *result.w_norm);
+	if (include_norm) {
+		fmt::print("  |w|                = {:.12f}\n",
+		           result.transformed_state_norm);
 	}
+}
+
+auto identity_circuit(Eigen::Index dimension)
+		-> std::expected<qsvt_tools::circuit::UnitaryCircuit, std::string> {
+	if (dimension <= 1 ||
+	    !std::has_single_bit(static_cast<std::uint64_t>(dimension))) {
+		return std::unexpected(
+				"standard mode requires a state dimension that is a power of two "
+				"and at least two");
+	}
+	auto payload = qsvt_tools::circuit::make_unitary(
+			Eigen::MatrixXcd::Identity(dimension, dimension));
+	if (!payload) {
+		return std::unexpected("failed to construct the identity workflow");
+	}
+	auto const qubits = static_cast<std::uint32_t>(
+			std::countr_zero(static_cast<std::uint64_t>(dimension)));
+	auto targets = std::vector<qsvt_tools::circuit::Qubit>{};
+	targets.reserve(qubits);
+	for (auto index = std::uint32_t{}; index < qubits; ++index) {
+		targets.push_back(qsvt_tools::circuit::Qubit{index});
+	}
+	auto frozen = qsvt_tools::circuit::freeze(
+			qsvt_tools::circuit::gate(
+					qsvt_tools::gates::DenseUnitary{std::move(targets), *payload}),
+			qsvt_tools::circuit::RegisterShape{qubits});
+	if (!frozen) {
+		return std::unexpected("failed to freeze the identity workflow");
+	}
+	return std::move(*frozen);
+}
+
+auto monomial_transform(Eigen::MatrixXcd const& matrix)
+		-> std::expected<qsvt_tools::QSVTTransform, std::string> {
+	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
+			std::array{0.26179938779914946, 0.26179938779914946});
+	if (!phases) {
+		return std::unexpected("failed to admit the monomial-x phase fixture");
+	}
+	auto transform = qsvt_tools::create_qsvt_transform(matrix, *phases);
+	if (!transform) {
+		return std::unexpected("failed to construct the typed matvec transform: " +
+		                       transform.error().detail);
+	}
+	return std::move(*transform);
 }
 
 auto serialize_json_report(JsonReport const& report)
@@ -352,26 +409,16 @@ auto run(CliConfig const& config) -> int {
 		return EXIT_FAILURE;
 	}
 
-	qsvt_tools::hadamard::OverlapInputs inputs{};
-	inputs.psi = *psi_result;
-	inputs.phi = *phi_result;
-	qsvt_tools::hadamard::OverlapOptions options{
-			.explicit_scale_c = config.scale_c,
-			.solution_norm = config.solution_norm,
-			.compute_modulus_pass = config.compute_modulus_pass,
+	auto states = qsvt_tools::hadamard::OverlapStates{
+			.psi = *psi_result,
+			.phi = *phi_result,
 	};
-
-	switch (config.mode) {
-		case Mode::Standard:
-			inputs.mode = qsvt_tools::hadamard::HadamardMode::Standard;
-			break;
-		case Mode::MatVec:
-			inputs.mode = qsvt_tools::hadamard::HadamardMode::MatVec;
-			break;
-		case Mode::QsvtInverse:
-			inputs.mode = qsvt_tools::hadamard::HadamardMode::QsvtInverse;
-			break;
-	}
+	qsvt_tools::hadamard::OverlapOptions options{
+			.active_state = true,
+			.scale = 1.0,
+			.solution_norm = config.solution_norm,
+	};
+	auto matrix = std::optional<Eigen::MatrixXcd>{};
 
 	if (config.mode == Mode::MatVec || config.mode == Mode::QsvtInverse) {
 		if (!config.matrix_path) {
@@ -385,7 +432,34 @@ auto run(CliConfig const& config) -> int {
 			              config.matrix_path->string(), matrix_result.error());
 			return EXIT_FAILURE;
 		}
-		inputs.matrix = driver_common::matrix_to_dense(*matrix_result);
+		matrix = driver_common::matrix_to_dense(*matrix_result);
+	}
+
+	auto result = std::expected<qsvt_tools::hadamard::OverlapResult,
+	                            qsvt_tools::hadamard::HadamardError>{
+			std::unexpected(qsvt_tools::hadamard::HadamardError{
+					.code = qsvt_tools::hadamard::HadamardErrorCode::invalid_layout,
+					.detail = "workflow was not constructed",
+					.cause = {},
+			})};
+	if (config.mode == Mode::Standard) {
+		auto unitary = identity_circuit(states.psi.size());
+		if (!unitary) {
+			spdlog::error("{}", unitary.error());
+			return EXIT_FAILURE;
+		}
+		result = qsvt_tools::hadamard::run_overlap(
+				qsvt_tools::backend::quest::QuESTExecutor{}, *unitary, states, options);
+	} else if (config.mode == Mode::MatVec) {
+		auto transform = monomial_transform(*matrix);
+		if (!transform) {
+			spdlog::error("{}", transform.error());
+			return EXIT_FAILURE;
+		}
+		options.scale = 2.0 * transform->normalization();
+		result = qsvt_tools::hadamard::run_overlap(
+				qsvt_tools::backend::quest::QuESTExecutor{}, *transform, states,
+				options);
 	}
 
 	if (config.mode == Mode::QsvtInverse) {
@@ -396,7 +470,7 @@ auto run(CliConfig const& config) -> int {
 		auto parsed = config.qsp_input_path
 		                  ? parse_qsp_payload(*config.qsp_input_path)
 		                  : [&]() -> std::expected<ControlPayload, std::string> {
-			auto condition_number = analyze_inverse_condition_number(*inputs.matrix);
+			auto condition_number = analyze_inverse_condition_number(*matrix);
 			if (!condition_number) {
 				return std::unexpected(condition_number.error());
 			}
@@ -424,30 +498,53 @@ auto run(CliConfig const& config) -> int {
 			spdlog::error("Generalized controls violate the Ni convention");
 			return EXIT_FAILURE;
 		}
-		inputs.gqsvt_controls = std::move(*admitted);
-		inputs.postselection = config.postselection == PostselectionMode::Auto
-		                           ? qsvt_tools::GQSVTPostselection::Odd
-		                           : to_library_postselection(config.postselection);
+		auto encoding =
+				qsvt_tools::encoding::create_projected_unitary_encoding(*matrix);
+		if (!encoding) {
+			spdlog::error("Failed to construct projected encoding: {}",
+			              encoding.error().detail);
+			return EXIT_FAILURE;
+		}
+		auto const postselection =
+				config.postselection == PostselectionMode::Auto
+						? qsvt_tools::GQSVTPostselection::Odd
+						: to_library_postselection(config.postselection);
+		auto transform = qsvt_tools::create_gqsvt_transform(
+				*encoding, *admitted, postselection, qsvt_tools::GQSVTStrategy::Auto);
+		if (!transform) {
+			spdlog::error("Failed to construct typed inverse transform: {}",
+			              transform.error().detail);
+			return EXIT_FAILURE;
+		}
+		options.scale = config.scale_c;
+		result = qsvt_tools::hadamard::run_overlap(
+				qsvt_tools::backend::quest::QuESTExecutor{}, *transform, states,
+				options);
 	}
 
-	auto result = qsvt_tools::hadamard::run_overlap_test(inputs, options);
 	if (!result) {
-		spdlog::error("Hadamard test failed: {}",
-		              qsvt_tools::hadamard::to_string(result.error()));
+		spdlog::error("Hadamard test failed ({}): {}",
+		              qsvt_tools::hadamard::to_string(result.error().code),
+		              result.error().detail);
 		return EXIT_FAILURE;
 	}
 
 	if (is_root) {
-		print_summary(*result);
+		auto const include_norm =
+				config.mode == Mode::QsvtInverse && config.compute_modulus_pass;
+		print_summary(*result, include_norm);
 
 		JsonReport report{
 				.mode = std::string(mode_label(config.mode)),
-				.p_zero = result->p_zero,
-				.e_success = result->e_success,
-				.signal_2p_minus_1 = result->signal_2p_minus_1,
-				.overlap_estimate = result->overlap_estimate,
-				.normalized_overlap = result->normalized_overlap,
-				.w_norm = result->w_norm,
+				.p_zero = result->real.zero_probability_conditional,
+				.e_success = result->total_success_probability,
+				.signal_2p_minus_1 =
+						2.0 * result->real.zero_probability_conditional - 1.0,
+				.overlap_estimate = result->overlap.real(),
+				.normalized_overlap = result->normalized_overlap.transform(
+						[](std::complex<double> value) { return value.real(); }),
+				.w_norm = include_norm ? std::optional{result->transformed_state_norm}
+		                           : std::nullopt,
 		};
 		auto emit = emit_json(report);
 		if (!emit) {

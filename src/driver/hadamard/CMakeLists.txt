@@ -29,7 +29,8 @@ target_link_libraries(
 				 range-v3::range-v3
 				 qsvt_config
 				 qsp_tools
-				 qsvt_tools
+				 quest_qsvt::hadamard
+				 quest_qsvt::transforms
 				 io_manager
 				 utilities
 				 convert

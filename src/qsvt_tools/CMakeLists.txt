@@ -129,6 +129,7 @@ target_sources(
 				src/backend/quest/detail/preparation_transaction.hpp
 				src/backend/quest/detail/prepared_stats.hpp
 				src/backend/quest/detail/prepared_stats_layout.hpp
+				src/backend/quest/detail/prepared_transform_stages.hpp
 				src/backend/quest/detail/prepared_storage.hpp
 				src/backend/quest/detail/projector_values.hpp
 				src/backend/quest/detail/structured_scratch.hpp
@@ -247,6 +248,42 @@ target_sources(
 )
 
 if(TARGET qsvt_quest_executor)
+	add_library(qsvt_hadamard)
+	add_library(quest_qsvt::hadamard ALIAS qsvt_hadamard)
+	target_compile_features(qsvt_hadamard PUBLIC cxx_std_23)
+	target_compile_definitions(
+		qsvt_hadamard
+		PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
+	)
+	set_target_properties(
+		qsvt_hadamard
+		PROPERTIES
+			EXPORT_NAME hadamard
+			QSVT_CIRCUIT_IR_FAMILY typed
+			INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
+	)
+	target_include_directories(
+		qsvt_hadamard
+		PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src
+	)
+	target_link_libraries(
+		qsvt_hadamard
+		PUBLIC qsvt_transforms qsvt_quest_executor
+		PRIVATE quest_qsvt_options quest_qsvt_warnings
+	)
+	target_sources(
+		qsvt_hadamard
+		PUBLIC FILE_SET
+				 qsvt_headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/hadamard.hpp
+		PRIVATE src/hadamard.cpp
+	)
+
 	add_library(qsvt_quest_diagnostics)
 	add_library(quest_qsvt::quest_diagnostics ALIAS qsvt_quest_diagnostics)
 	target_compile_features(qsvt_quest_diagnostics PUBLIC cxx_std_23)
@@ -329,7 +366,6 @@ target_sources(
 					src/projected_unitary_encoding.cpp
 					src/standard_qsvt.cpp
 					src/gates.cpp
-					src/hadamard.cpp
 					src/pauli_decomposer.cpp
 					legacy/include/qsvt.hpp
 					legacy/include/circuit.hpp
@@ -344,7 +380,6 @@ target_sources(
 					legacy/include/gates/projector.hpp
 					legacy/include/gates/single_qubit.hpp
 					legacy/include/gates/variant.hpp
-					legacy/include/hadamard.hpp
 					include/base.hpp
 					include/circuit_utils.hpp
 					include/encoding/block_encoding.hpp

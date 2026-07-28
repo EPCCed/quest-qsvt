@@ -7,6 +7,7 @@
 #include "detail/logical_projector.hpp"
 #include "detail/native_api.hpp"
 #include "detail/preparation_transaction.hpp"
+#include "detail/prepared_transform_stages.hpp"
 #include "detail/transform_native.hpp"
 #include "detail/transform_preparation.hpp"
 #include "detail/transform_transaction.hpp"
@@ -278,24 +279,31 @@ auto checked_logical_gate_count(circuit::UnitaryCircuit const& circuit)
 
 }  // namespace
 
+struct detail::PreparedTransformStages::BranchScratch final {
+	explicit BranchScratch(std::uint32_t qubits)
+			: active{createQureg(static_cast<int>(qubits))},
+				inactive{createQureg(static_cast<int>(qubits))} {}
+	~BranchScratch() {
+		destroyQureg(inactive);
+		destroyQureg(active);
+	}
+
+	BranchScratch(BranchScratch const&) = delete;
+	auto operator=(BranchScratch const&) -> BranchScratch& = delete;
+	Qureg active;
+	Qureg inactive;
+};
+
+detail::PreparedTransformStages::PreparedTransformStages() = default;
+detail::PreparedTransformStages::~PreparedTransformStages() = default;
+
 struct PreparedTransform::Impl final {
-	detail::QuestNativeApi native_api;
-	std::vector<NativeProjector> projectors;
-	std::vector<detail::PreparedTransformLayout> layouts;
-	std::optional<PreparedCircuit> program;
-	detail::PreparedInstructionRange main_stage{};
-	detail::PreparedInstructionRange continuation_stage{};
-	std::optional<std::size_t> input_layout;
-	std::optional<std::size_t> bridge_layout;
-	std::optional<std::size_t> output_layout;
-	std::uint32_t required_qubits{};
-	PreparedTransformStats statistics{};
+	std::unique_ptr<detail::PreparedTransformStages> stages;
 };
 
 namespace {
 
-template <class Implementation>
-auto finalize_stats(Implementation& impl) noexcept -> void {
+auto finalize_stats(detail::PreparedTransformStages& impl) noexcept -> void {
 	impl.statistics.prepared_programs = impl.program ? 1U : 0U;
 	impl.statistics.logical_unitary_stages =
 			impl.continuation_stage.count == 0U ? 1U : 2U;
@@ -319,8 +327,7 @@ auto finalize_stats(Implementation& impl) noexcept -> void {
 	}
 }
 
-template <class Implementation>
-auto preflight_layout_application(Implementation const& impl,
+auto preflight_layout_application(detail::PreparedTransformStages const& impl,
                                   detail::PreparedTransformLayout const& layout,
                                   Qureg const& qureg)
 		-> std::expected<void, TransformExecutionError> {
@@ -341,18 +348,50 @@ auto preflight_layout_application(Implementation const& impl,
 	return {};
 }
 
-template <class Implementation>
-auto apply_layout(Implementation& impl,
+auto apply_layout(detail::PreparedTransformStages& impl,
                   std::size_t index,
                   Qureg& qureg,
                   TransformExecutionErrorCode error_code,
                   std::string stage)
 		-> std::expected<void, TransformExecutionError> {
 	auto& layout = impl.layouts[index];
+	if (impl.branch) {
+		if (!impl.branch_scratch) {
+			return std::unexpected(execution_error(
+					TransformExecutionErrorCode::resource_preparation_failed,
+					"controlled transform projector scratch is incomplete"));
+		}
+		auto const projected = detail::apply_branch_preserving_logical_projector(
+				impl.native_api, impl.projectors[layout.native_projector], qureg,
+				impl.branch_scratch->active, impl.branch_scratch->inactive,
+				static_cast<int>(impl.branch->outer.value), impl.branch->on,
+				layout.ancillas, layout.states, layout.query);
+		if (!projected) {
+			return std::unexpected(execution_error(
+					error_code, std::move(stage) + " postselection failed"));
+		}
+		return {};
+	}
 	return detail::apply_postselection_projector(
 			impl.native_api, impl.projectors[layout.native_projector], qureg,
 			layout.ancillas, layout.states, layout.query, error_code,
 			std::move(stage));
+}
+
+auto accumulate_execution(ExecutionStats& total,
+                          ExecutionStats const& stage) noexcept -> void {
+	total.instructions_applied =
+			add_saturating(total.instructions_applied, stage.instructions_applied);
+	total.preparation_storage_blocks = add_saturating(
+			total.preparation_storage_blocks, stage.preparation_storage_blocks);
+	total.application_storage_blocks = add_saturating(
+			total.application_storage_blocks, stage.application_storage_blocks);
+	total.native_matrix_compilations = add_saturating(
+			total.native_matrix_compilations, stage.native_matrix_compilations);
+	total.scratch_refills =
+			add_saturating(total.scratch_refills, stage.scratch_refills);
+	total.scratch_syncs =
+			add_saturating(total.scratch_syncs, stage.scratch_syncs);
 }
 
 }  // namespace
@@ -366,33 +405,85 @@ auto PreparedTransform::operator=(PreparedTransform&&) noexcept
 		-> PreparedTransform& = default;
 
 auto PreparedTransform::valid() const noexcept -> bool {
-	return impl_ != nullptr;
+	return impl_ != nullptr && impl_->stages != nullptr;
 }
 
 auto PreparedTransform::stats() const noexcept -> PreparedTransformStats {
-	return impl_ ? impl_->statistics : PreparedTransformStats{};
+	return valid() ? impl_->stages->statistics : PreparedTransformStats{};
 }
 
 auto PreparedTransform::required_qubits() const noexcept
 		-> std::optional<std::uint32_t> {
-	return impl_ ? std::optional{impl_->required_qubits} : std::nullopt;
+	return valid() ? std::optional{impl_->stages->required_qubits} : std::nullopt;
 }
 
-auto prepare(QuESTExecutor const& executor, GQSVTTransform const& transform)
-		-> std::expected<PreparedTransform, TransformExecutionError> {
+auto detail::prepare_transform_stages(QuESTExecutor const& executor,
+                                      GQSVTTransform const& transform,
+                                      std::optional<TransformBranch> branch)
+		-> std::expected<std::unique_ptr<PreparedTransformStages>,
+                     TransformExecutionError> {
 	auto contract = validate_transform_contract(transform);
 	if (!contract) {
 		return std::unexpected(contract.error());
 	}
-	auto impl = std::make_unique<PreparedTransform::Impl>();
+	auto impl = std::make_unique<PreparedTransformStages>();
 	impl->required_qubits = *contract;
+	impl->branch = branch;
+	if (branch) {
+		if (branch->offset.value < 0 ||
+		    branch->outer.value >= std::numeric_limits<std::uint32_t>::max() ||
+		    *contract > std::numeric_limits<std::uint32_t>::max() -
+		                    static_cast<std::uint32_t>(branch->offset.value)) {
+			return std::unexpected(execution_error(
+					TransformExecutionErrorCode::invalid_layout,
+					"controlled transform relocation is not representable"));
+		}
+		impl->required_qubits =
+				*contract + static_cast<std::uint32_t>(branch->offset.value);
+		if (branch->outer.value >= impl->required_qubits) {
+			return std::unexpected(
+					execution_error(TransformExecutionErrorCode::invalid_layout,
+			                    "controlled transform outer qubit is out of range"));
+		}
+	}
 	impl->projectors.reserve(3U);
 	impl->layouts.reserve(3U);
 	auto main_count = checked_logical_gate_count(transform.circuit());
 	if (!main_count) {
 		return std::unexpected(main_count.error());
 	}
-	auto staged = transform.circuit();
+	auto stage_circuits = std::vector<circuit::UnitaryCircuit>{};
+	stage_circuits.reserve(transform.postselection().continuation() ? 2U : 1U);
+	auto relocate_and_control = [&](circuit::UnitaryCircuit const& source)
+			-> std::expected<circuit::UnitaryCircuit, TransformExecutionError> {
+		if (!branch) {
+			return source;
+		}
+		auto const control =
+				circuit::Control{.qubit = branch->outer, .on = branch->on};
+		auto controls = circuit::Controls::make(
+				std::span<circuit::Control const>{&control, std::size_t{1}});
+		if (!controls) {
+			return std::unexpected(execution_error(
+					TransformExecutionErrorCode::resource_preparation_failed,
+					"controlled transform branch construction failed"));
+		}
+		auto frozen =
+				circuit::freeze(circuit::control(circuit::shift(source, branch->offset),
+		                                     std::move(*controls)),
+		                    circuit::RegisterShape{impl->required_qubits});
+		if (!frozen) {
+			return std::unexpected(execution_error(
+					TransformExecutionErrorCode::resource_preparation_failed,
+					"controlled transform stage freezing failed"));
+		}
+		return std::move(*frozen);
+	};
+	auto main = relocate_and_control(transform.circuit());
+	if (!main) {
+		return std::unexpected(main.error());
+	}
+	stage_circuits.emplace_back(std::move(*main));
 	auto continuation_count = std::size_t{};
 	if (transform.postselection().continuation()) {
 		auto const& continuation =
@@ -408,17 +499,20 @@ auto prepare(QuESTExecutor const& executor, GQSVTTransform const& transform)
 					TransformExecutionErrorCode::resource_preparation_failed,
 					"staged circuit instruction boundary overflows size_t"));
 		}
-		auto combined =
-				circuit::freeze(circuit::sequence(transform.circuit(), continuation),
-		                    transform.circuit().shape());
-		if (!combined) {
-			return std::unexpected(execution_error(
-					TransformExecutionErrorCode::resource_preparation_failed,
-					"shared staged program freezing failed"));
+		auto continued = relocate_and_control(continuation);
+		if (!continued) {
+			return std::unexpected(continued.error());
 		}
-		staged = std::move(*combined);
+		stage_circuits.emplace_back(std::move(*continued));
 	}
-	auto prepared = executor.prepare(staged);
+	auto staged = circuit::freeze(circuit::sequence(std::move(stage_circuits)),
+	                              circuit::RegisterShape{impl->required_qubits});
+	if (!staged) {
+		return std::unexpected(execution_error(
+				TransformExecutionErrorCode::resource_preparation_failed,
+				"shared staged program freezing failed"));
+	}
+	auto prepared = executor.prepare(*staged);
 	if (!prepared) {
 		return std::unexpected(
 				map_prepare_error(prepared.error(), "shared staged program"));
@@ -446,94 +540,205 @@ auto prepare(QuESTExecutor const& executor, GQSVTTransform const& transform)
 	impl->bridge_layout = layouts->bridge_layout;
 	impl->output_layout = layouts->output_layout;
 	impl->statistics.projector_cache_hits = layouts->projector_cache_hits;
+	if (branch) {
+		for (auto& layout : impl->layouts) {
+			for (auto& query : layout.query) {
+				query += branch->offset.value;
+			}
+			for (auto& ancilla : layout.ancillas) {
+				ancilla += branch->offset.value;
+			}
+		}
+		impl->branch_scratch =
+				std::make_unique<PreparedTransformStages::BranchScratch>(
+						impl->required_qubits);
+	}
 	finalize_stats(*impl);
-	return PreparedTransform{std::move(impl)};
+	return impl;
 }
 
-auto PreparedTransform::execute(Qureg& qureg)
+auto detail::execute_transform_stages(PreparedTransformStages& impl,
+                                      Qureg& qureg)
 		-> std::expected<PostselectionResult, TransformExecutionError> {
-	if (!impl_ || !impl_->program) {
+	if (!impl.program) {
 		return std::unexpected(execution_error(
 				TransformExecutionErrorCode::resource_preparation_failed,
 				"prepared transform is moved from or incomplete"));
 	}
-	if (auto valid =
-	        validate_qureg(impl_->native_api, qureg, impl_->required_qubits);
+	if (auto valid = validate_qureg(impl.native_api, qureg, impl.required_qubits);
 	    !valid) {
 		return std::unexpected(valid.error());
 	}
 	if (auto valid = detail::PreparationTransactionAccess::preflight_prepared(
-					*impl_->program, qureg);
+					*impl.program, qureg);
 	    !valid) {
 		return std::unexpected(map_circuit_error(
 				valid.error(), TransformExecutionErrorCode::circuit_execution_failed,
 				"shared staged program preflight"));
 	}
-	for (auto const& layout : impl_->layouts) {
-		if (auto valid = preflight_layout_application(*impl_, layout, qureg);
+	for (auto const& layout : impl.layouts) {
+		if (auto valid = preflight_layout_application(impl, layout, qureg);
 		    !valid) {
 			return std::unexpected(valid.error());
 		}
 	}
 	auto input_probability = std::expected<double, TransformExecutionError>{};
-	if (impl_->input_layout) {
+	if (impl.input_layout) {
 		if (auto projected = apply_layout(
-						*impl_, *impl_->input_layout, qureg,
+						impl, *impl.input_layout, qureg,
 						TransformExecutionErrorCode::input_postselection_failed, "input");
 		    !projected) {
 			return std::unexpected(projected.error());
 		}
 		input_probability = detail::read_postselection_probability(
-				impl_->native_api, qureg, "input postselection");
+				impl.native_api, qureg, "input postselection");
 	} else {
 		input_probability = detail::read_postselection_probability(
-				impl_->native_api, qureg, "initial");
+				impl.native_api, qureg, "initial");
 	}
 	if (!input_probability) {
 		return std::unexpected(input_probability.error());
 	}
+	auto execution = ExecutionStats{};
 	if (auto executed =
 	        detail::PreparationTransactionAccess::execute_preflighted_range(
-							*impl_->program, qureg, impl_->main_stage);
+							*impl.program, qureg, impl.main_stage);
 	    !executed) {
 		return std::unexpected(map_circuit_error(
 				executed.error(), TransformExecutionErrorCode::circuit_execution_failed,
 				"main circuit"));
+	} else {
+		accumulate_execution(execution, *executed);
 	}
-	if (impl_->bridge_layout) {
+	if (impl.bridge_layout) {
 		if (auto projected = apply_layout(
-						*impl_, *impl_->bridge_layout, qureg,
+						impl, *impl.bridge_layout, qureg,
 						TransformExecutionErrorCode::bridge_postselection_failed, "bridge");
 		    !projected) {
 			return std::unexpected(projected.error());
 		}
 	}
-	if (impl_->continuation_stage.count != 0U) {
+	if (impl.continuation_stage.count != 0U) {
 		if (auto executed =
 		        detail::PreparationTransactionAccess::execute_preflighted_range(
-								*impl_->program, qureg, impl_->continuation_stage);
+								*impl.program, qureg, impl.continuation_stage);
 		    !executed) {
 			return std::unexpected(map_circuit_error(
 					executed.error(),
 					TransformExecutionErrorCode::continuation_execution_failed,
 					"continuation circuit"));
+		} else {
+			accumulate_execution(execution, *executed);
 		}
 	}
-	if (impl_->output_layout) {
+	if (impl.output_layout) {
 		if (auto projected = apply_layout(
-						*impl_, *impl_->output_layout, qureg,
+						impl, *impl.output_layout, qureg,
 						TransformExecutionErrorCode::output_postselection_failed, "output");
 		    !projected) {
 			return std::unexpected(projected.error());
 		}
 	}
 	auto output_probability = detail::read_postselection_probability(
-			impl_->native_api, qureg, "output postselection");
+			impl.native_api, qureg, "output postselection");
 	if (!output_probability) {
 		return std::unexpected(output_probability.error());
 	}
+	impl.statistics.last_execution = execution;
 	return PostselectionResult{.input_probability = *input_probability,
 	                           .output_probability = *output_probability};
+}
+
+auto detail::testing::execute_transform_stage(PreparedTransformStages& impl,
+                                              TransformStage stage,
+                                              Qureg& qureg)
+		-> std::expected<void, TransformExecutionError> {
+	if (!impl.program) {
+		return std::unexpected(execution_error(
+				TransformExecutionErrorCode::resource_preparation_failed,
+				"prepared transform is moved from or incomplete"));
+	}
+	if (auto valid = validate_qureg(impl.native_api, qureg, impl.required_qubits);
+	    !valid) {
+		return std::unexpected(valid.error());
+	}
+	if (auto valid = detail::PreparationTransactionAccess::preflight_prepared(
+					*impl.program, qureg);
+	    !valid) {
+		return std::unexpected(map_circuit_error(
+				valid.error(), TransformExecutionErrorCode::circuit_execution_failed,
+				"shared staged program preflight"));
+	}
+	auto apply_optional =
+			[&](std::optional<std::size_t> layout, TransformExecutionErrorCode code,
+	        std::string name) -> std::expected<void, TransformExecutionError> {
+		return layout ? apply_layout(impl, *layout, qureg, code, std::move(name))
+		              : std::expected<void, TransformExecutionError>{};
+	};
+	auto execute_range =
+			[&](detail::PreparedInstructionRange range,
+	        TransformExecutionErrorCode code,
+	        std::string name) -> std::expected<void, TransformExecutionError> {
+		if (range.count == 0U) {
+			return {};
+		}
+		auto executed =
+				detail::PreparationTransactionAccess::execute_preflighted_range(
+						*impl.program, qureg, range);
+		if (!executed) {
+			return std::unexpected(
+					map_circuit_error(executed.error(), code, std::move(name)));
+		}
+		return {};
+	};
+	switch (stage) {
+		case TransformStage::input_projector:
+			return apply_optional(
+					impl.input_layout,
+					TransformExecutionErrorCode::input_postselection_failed, "input");
+		case TransformStage::main_unitary:
+			return execute_range(
+					impl.main_stage,
+					TransformExecutionErrorCode::circuit_execution_failed,
+					"main circuit");
+		case TransformStage::bridge_projector:
+			return apply_optional(
+					impl.bridge_layout,
+					TransformExecutionErrorCode::bridge_postselection_failed, "bridge");
+		case TransformStage::continuation_unitary:
+			return execute_range(
+					impl.continuation_stage,
+					TransformExecutionErrorCode::continuation_execution_failed,
+					"continuation circuit");
+		case TransformStage::output_projector:
+			return apply_optional(
+					impl.output_layout,
+					TransformExecutionErrorCode::output_postselection_failed, "output");
+	}
+	return std::unexpected(
+			execution_error(TransformExecutionErrorCode::invalid_layout,
+	                    "unknown prepared transform stage"));
+}
+
+auto prepare(QuESTExecutor const& executor, GQSVTTransform const& transform)
+		-> std::expected<PreparedTransform, TransformExecutionError> {
+	auto stages = detail::prepare_transform_stages(executor, transform);
+	if (!stages) {
+		return std::unexpected(stages.error());
+	}
+	auto impl = std::make_unique<PreparedTransform::Impl>();
+	impl->stages = std::move(*stages);
+	return PreparedTransform{std::move(impl)};
+}
+
+auto PreparedTransform::execute(Qureg& qureg)
+		-> std::expected<PostselectionResult, TransformExecutionError> {
+	if (!valid()) {
+		return std::unexpected(execution_error(
+				TransformExecutionErrorCode::resource_preparation_failed,
+				"prepared transform is moved from or incomplete"));
+	}
+	return detail::execute_transform_stages(*impl_->stages, qureg);
 }
 
 auto execute(QuESTExecutor const& executor,
