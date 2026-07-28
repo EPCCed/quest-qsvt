@@ -136,6 +136,12 @@ static_assert(std::same_as<decltype(qsvt_tools::analysis::ValidationEvidence{}
 static_assert(std::same_as<decltype(qsvt_tools::analysis::ValidationEvidence{}
                                         .observed_isometry_defect),
                            std::optional<double>>);
+static_assert(std::same_as<decltype(qsvt_tools::analysis::ValidationEvidence{}
+                                        .observed_oracle_hermiticity_defect),
+                           std::optional<double>>);
+static_assert(std::same_as<decltype(qsvt_tools::analysis::ValidationEvidence{}
+                                        .hermiticity_tolerance),
+                           std::optional<double>>);
 static_assert(std::is_nothrow_move_constructible_v<
 							qsvt_tools::encoding::ProjectedSubspace>);
 static_assert(

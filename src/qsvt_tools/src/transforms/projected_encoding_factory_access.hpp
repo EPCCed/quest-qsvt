@@ -31,11 +31,18 @@ class ProjectedEncodingFactoryAccess final {
 	                                   ProjectedSubspace right,
 	                                   double alpha,
 	                                   std::uint32_t num_qubits,
-	                                   bool is_projected_hermitian)
+	                                   bool is_projected_hermitian,
+	                                   double observed_oracle_hermiticity_defect,
+	                                   double hermiticity_tolerance)
 			-> ProjectedUnitaryEncodingCircuit {
-		return ProjectedUnitaryEncodingCircuit{
-				std::move(unitary), std::move(left),       std::move(right), alpha,
-				num_qubits,         is_projected_hermitian};
+		return ProjectedUnitaryEncodingCircuit{std::move(unitary),
+		                                       std::move(left),
+		                                       std::move(right),
+		                                       alpha,
+		                                       num_qubits,
+		                                       is_projected_hermitian,
+		                                       observed_oracle_hermiticity_defect,
+		                                       hermiticity_tolerance};
 	}
 };
 

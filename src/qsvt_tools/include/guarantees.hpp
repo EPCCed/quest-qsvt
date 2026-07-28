@@ -21,6 +21,8 @@ struct ValidationEvidence {
 	bool encoding_contractive = false;
 	std::optional<double> observed_unitarity_defect{};
 	std::optional<double> observed_isometry_defect{};
+	std::optional<double> observed_oracle_hermiticity_defect{};
+	std::optional<double> hermiticity_tolerance{};
 	std::vector<std::string> assumptions{};
 	std::vector<std::string> provenance{};
 };

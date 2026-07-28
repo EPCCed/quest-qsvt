@@ -171,7 +171,8 @@ auto conditional_projected_encoding() -> ProjectedUnitaryEncodingCircuit {
 					std::move(layout), *projector);
 	auto right = subspace;
 	return qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::encoding(
-			std::move(*frozen), std::move(subspace), std::move(right), 1.0, 2U, true);
+			std::move(*frozen), std::move(subspace), std::move(right), 1.0, 2U, true,
+			0.0, 0.0);
 }
 
 auto direct_transform(
@@ -400,6 +401,83 @@ TEST_CASE("typed direct GQSVT rejects route and projection mismatches",
 		           qsvt_tools::TransformBuildErrorCode::unsupported_route ||
 		       result.error().code ==
 		           qsvt_tools::TransformBuildErrorCode::invalid_encoding));
+	}
+
+	SECTION("loose encoding tolerance cannot relax the direct theorem") {
+		auto isometry = Eigen::MatrixXcd::Zero(2, 1).eval();
+		isometry(0, 0) = 1.0;
+		auto source = qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>{
+				.U = (Eigen::Matrix2cd{} << std::complex<double>{0.0, 1.0}, 0.0, 0.0,
+		          std::complex<double>{0.0, -1.0})
+		             .finished(),
+				.PiL = isometry,
+				.PiR = std::move(isometry),
+				.alpha = 1.0,
+		};
+		auto loosely_admitted =
+				qsvt_tools::encoding::from_block_encoding(source, 2.0);
+		REQUIRE(loosely_admitted.has_value());
+		REQUIRE(loosely_admitted->projected_hermitian());
+
+		auto result = direct_transform(*loosely_admitted, *direct);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().code ==
+		      qsvt_tools::TransformBuildErrorCode::invalid_route_contract);
+	}
+
+	SECTION(
+			"direct route caps loose admission and preserves stricter rejection") {
+		auto phase_encoding = [](double phase, double tolerance) {
+			auto isometry = Eigen::MatrixXcd::Zero(2, 1).eval();
+			isometry(0, 0) = 1.0;
+			auto const imaginary = std::complex<double>{0.0, 1.0};
+			auto source = qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>{
+					.U = (Eigen::Matrix2cd{} << std::exp(imaginary * phase), 0.0, 0.0,
+			          std::exp(-imaginary * phase))
+			             .finished(),
+					.PiL = isometry,
+					.PiR = std::move(isometry),
+					.alpha = 1.0,
+			};
+			return qsvt_tools::encoding::from_block_encoding(source, tolerance);
+		};
+
+		constexpr auto below_route_phase = 2e-13;
+		auto admitted = phase_encoding(below_route_phase, 1e-12);
+		REQUIRE(admitted.has_value());
+		REQUIRE(admitted->projected_hermitian());
+		CHECK(admitted->observed_oracle_hermiticity_defect() ==
+		      Catch::Approx(2.0 * std::sin(below_route_phase)).margin(1e-18));
+		auto accepted = direct_transform(*admitted, *direct);
+		REQUIRE(accepted.has_value());
+		CHECK(accepted->guarantee().block_error == 0.0);
+		CHECK_FALSE(accepted->guarantee().full_oracle_error.has_value());
+		REQUIRE(accepted->guarantee()
+		            .validation.observed_oracle_hermiticity_defect.has_value());
+		CHECK(
+				*accepted->guarantee().validation.observed_oracle_hermiticity_defect ==
+				Catch::Approx(admitted->observed_oracle_hermiticity_defect()));
+		REQUIRE(accepted->guarantee().validation.hermiticity_tolerance.has_value());
+		CHECK(*accepted->guarantee().validation.hermiticity_tolerance ==
+		      Catch::Approx(admitted->hermiticity_tolerance()));
+
+		auto stricter = phase_encoding(below_route_phase, 0.0);
+		REQUIRE(stricter.has_value());
+		REQUIRE_FALSE(stricter->projected_hermitian());
+		auto stricter_result = direct_transform(*stricter, *direct);
+		REQUIRE_FALSE(stricter_result.has_value());
+		CHECK(stricter_result.error().code ==
+		      qsvt_tools::TransformBuildErrorCode::unsupported_route);
+
+		constexpr auto above_route_phase = 8e-13;
+		auto loose = phase_encoding(above_route_phase, 2.0);
+		REQUIRE(loose.has_value());
+		REQUIRE(loose->projected_hermitian());
+		CHECK(loose->observed_oracle_hermiticity_defect() > 1e-12);
+		auto loose_result = direct_transform(*loose, *direct);
+		REQUIRE_FALSE(loose_result.has_value());
+		CHECK(loose_result.error().code ==
+		      qsvt_tools::TransformBuildErrorCode::invalid_route_contract);
 	}
 
 	SECTION("projected-Hermitian admission retains nonshared subspaces") {

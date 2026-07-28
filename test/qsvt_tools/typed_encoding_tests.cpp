@@ -3,6 +3,7 @@
 #include <encoding/block_encoding.hpp>
 #include <encoding/projected_unitary_encoding.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -45,6 +46,8 @@ concept FactoryOnlyProjectedEncoding = requires(Encoding const& encoding) {
 	{ encoding.alpha() } -> std::same_as<double>;
 	{ encoding.num_qubits() } -> std::same_as<std::uint32_t>;
 	{ encoding.projected_hermitian() } -> std::same_as<bool>;
+	{ encoding.observed_oracle_hermiticity_defect() } -> std::same_as<double>;
+	{ encoding.hermiticity_tolerance() } -> std::same_as<double>;
 };
 
 template <typename Layout>
@@ -178,13 +181,22 @@ TEST_CASE("typed projected encoding keeps coordinate projectors structural",
 
 TEST_CASE("typed projected hermiticity requires both oracle and subspace symmetry",
           "[encoding][typed][validation]") {
-	SECTION("non-Hermitian unitary") {
+	SECTION("non-Hermitian unitary retains defect independent of tolerance") {
 		auto source = identity_encoding();
-		source.U(1, 1) = std::complex<double>{0.0, 1.0};
+		source.U = (Eigen::Matrix2cd{} << std::complex<double>{0.0, 1.0}, 0.0, 0.0,
+		            std::complex<double>{0.0, -1.0})
+		               .finished();
 
-		auto encoding = from_block_encoding(source);
-		REQUIRE(encoding.has_value());
-		CHECK_FALSE(encoding->projected_hermitian());
+		auto strict = from_block_encoding(source);
+		auto loose = from_block_encoding(source, 2.0);
+		REQUIRE(strict.has_value());
+		REQUIRE(loose.has_value());
+		CHECK_FALSE(strict->projected_hermitian());
+		CHECK(loose->projected_hermitian());
+		CHECK(strict->observed_oracle_hermiticity_defect() == Catch::Approx(2.0));
+		CHECK(loose->observed_oracle_hermiticity_defect() == Catch::Approx(2.0));
+		CHECK(strict->hermiticity_tolerance() == Catch::Approx(1e-12));
+		CHECK(loose->hermiticity_tolerance() == Catch::Approx(2.0));
 	}
 
 	SECTION("distinct left and right subspaces") {

@@ -3,6 +3,7 @@
 #include <backend/quest_executor.hpp>
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
+#include <circuit/recording.hpp>
 #include <gates/gates.hpp>
 #include <qsvt.hpp>
 
@@ -24,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #ifndef QSVT_TEST_GQSVT_LEGACY_REFERENCE_PATH
@@ -291,15 +293,15 @@ TEST_CASE("direct GQSVT effective blocks satisfy the C8 Chebyshev contract",
 	}
 }
 
-TEST_CASE("direct GQSVT degree zero and non-coordinate reflection retain phase",
-          "[qsvt_transforms][typed][gqsvt][direct][quest][projector]") {
+TEST_CASE("direct GQSVT degree zero retains the complex response phase",
+          "[qsvt_transforms][typed][gqsvt][direct][quest][degree_zero]") {
 	constexpr auto psi = std::array{0.37};
 	constexpr auto phi = std::array{-0.48};
 	auto controls = admitted_controls(psi, phi);
 	auto logical = (Eigen::Matrix2cd{} << 0.3, std::complex<double>{0.2, -0.1},
 	                std::complex<double>{0.2, 0.1}, -0.22)
 	                   .finished();
-	auto fixture = hermitian_encoding(logical, 1.0, noncoordinate_basis());
+	auto fixture = hermitian_encoding(logical);
 	auto transform = create_transform(fixture, controls);
 
 	auto const actual_full = execute_full_unitary(transform.circuit());
@@ -312,6 +314,42 @@ TEST_CASE("direct GQSVT degree zero and non-coordinate reflection retain phase",
 			actual_full, transform.layout()->input()->isometry()->value());
 	CHECK(actual_block.isApprox(expected_constant * Eigen::Matrix2cd::Identity(),
 	                            3e-11));
+}
+
+TEST_CASE("direct GQSVT executes a non-coordinate projector inside the walk",
+          "[qsvt_transforms][typed][gqsvt][direct][quest][projector]") {
+	constexpr auto psi = std::array{0.37, -0.22};
+	constexpr auto phi = std::array{-0.48, 0.61};
+	auto controls = admitted_controls(psi, phi);
+	auto logical = (Eigen::Matrix2cd{} << 0.3, std::complex<double>{0.2, -0.1},
+	                std::complex<double>{0.2, 0.1}, -0.22)
+	                   .finished();
+	auto fixture = hermitian_encoding(logical, 1.0, noncoordinate_basis());
+	auto encoding = qsvt_tools::encoding::from_block_encoding(fixture.source);
+	REQUIRE(encoding.has_value());
+	CHECK(std::holds_alternative<qsvt_tools::circuit::IsometryProjector>(
+			*encoding->right().projector()));
+	auto transform = qsvt_tools::create_gqsvt_transform(*encoding, controls);
+	REQUIRE(transform.has_value());
+
+	auto recording = qsvt_tools::circuit::record(transform->circuit());
+	REQUIRE(recording.has_value());
+	CHECK(std::ranges::count_if(recording->instructions(), [](auto const& step) {
+					return step.gate == "projector_reflection";
+				}) == 1);
+
+	auto const actual_full = execute_full_unitary(transform->circuit());
+	auto const expected_full = reference::full_transform(
+			fixture.source.U, fixture.source.PiR, controls.sequence().gates);
+	CAPTURE(reference::max_error(actual_full, expected_full));
+	CHECK(actual_full.isApprox(expected_full, 3e-11));
+
+	auto wrong_coordinate_isometry = Eigen::MatrixXcd::Zero(4, 2).eval();
+	wrong_coordinate_isometry.topRows(2).setIdentity();
+	auto const wrong_coordinate = reference::full_transform(
+			fixture.source.U, wrong_coordinate_isometry, controls.sequence().gates);
+	CAPTURE(reference::max_error(expected_full, wrong_coordinate));
+	CHECK(reference::max_error(expected_full, wrong_coordinate) > 0.1);
 }
 
 TEST_CASE("an outer control detects the direct GQSVT absolute phase",

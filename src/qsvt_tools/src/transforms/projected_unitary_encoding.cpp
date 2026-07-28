@@ -85,9 +85,10 @@ auto relative_difference(Eigen::MatrixXcd const& left,
 
 auto projected_hermitian(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& source,
-		double tolerance) -> bool {
+		double tolerance,
+		double observed_oracle_hermiticity_defect) -> bool {
 	return source.PiL.cols() == source.PiR.cols() &&
-	       relative_difference(source.U, source.U.adjoint()) <= tolerance &&
+	       observed_oracle_hermiticity_defect <= tolerance &&
 	       relative_difference(source.PiL, source.PiR) <= tolerance;
 }
 
@@ -134,13 +135,17 @@ ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
 		ProjectedSubspace right,
 		double alpha,
 		std::uint32_t num_qubits,
-		bool is_projected_hermitian) noexcept
+		bool is_projected_hermitian,
+		double observed_oracle_hermiticity_defect,
+		double hermiticity_tolerance) noexcept
 		: unitary_(std::move(unitary)),
-		  left_(std::move(left)),
-		  right_(std::move(right)),
-		  alpha_(alpha),
-		  num_qubits_(num_qubits),
-		  projected_hermitian_(is_projected_hermitian) {}
+			left_(std::move(left)),
+			right_(std::move(right)),
+			alpha_(alpha),
+			num_qubits_(num_qubits),
+			projected_hermitian_(is_projected_hermitian),
+			observed_oracle_hermiticity_defect_(observed_oracle_hermiticity_defect),
+			hermiticity_tolerance_(hermiticity_tolerance) {}
 
 ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
 		ProjectedUnitaryEncodingCircuit&& other) noexcept
@@ -149,7 +154,10 @@ ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
 			right_(other.right_),
 			alpha_(other.alpha_),
 			num_qubits_(other.num_qubits_),
-			projected_hermitian_(other.projected_hermitian_) {}
+			projected_hermitian_(other.projected_hermitian_),
+			observed_oracle_hermiticity_defect_(
+					other.observed_oracle_hermiticity_defect_),
+			hermiticity_tolerance_(other.hermiticity_tolerance_) {}
 
 auto ProjectedUnitaryEncodingCircuit::operator=(
 		ProjectedUnitaryEncodingCircuit&& other) noexcept
@@ -160,6 +168,9 @@ auto ProjectedUnitaryEncodingCircuit::operator=(
 	alpha_ = other.alpha_;
 	num_qubits_ = other.num_qubits_;
 	projected_hermitian_ = other.projected_hermitian_;
+	observed_oracle_hermiticity_defect_ =
+			other.observed_oracle_hermiticity_defect_;
+	hermiticity_tolerance_ = other.hermiticity_tolerance_;
 	return *this;
 }
 
@@ -190,6 +201,16 @@ auto ProjectedUnitaryEncodingCircuit::num_qubits() const noexcept
 auto ProjectedUnitaryEncodingCircuit::projected_hermitian() const noexcept
 		-> bool {
 	return projected_hermitian_;
+}
+
+auto ProjectedUnitaryEncodingCircuit::observed_oracle_hermiticity_defect()
+		const noexcept -> double {
+	return observed_oracle_hermiticity_defect_;
+}
+
+auto ProjectedUnitaryEncodingCircuit::hermiticity_tolerance() const noexcept
+		-> double {
+	return hermiticity_tolerance_;
 }
 
 namespace {
@@ -320,10 +341,14 @@ auto from_block_encoding(
 		return std::unexpected(right.error());
 	}
 
+	auto const observed_oracle_hermiticity_defect =
+			relative_difference(source.U, source.U.adjoint());
 	return detail::ProjectedEncodingFactoryAccess::encoding(
 			std::move(*frozen), std::move(left->value), std::move(right->value),
 			source.alpha, num_qubits,
-			projected_hermitian(source, hermiticity_tolerance));
+			projected_hermitian(source, hermiticity_tolerance,
+	                        observed_oracle_hermiticity_defect),
+			observed_oracle_hermiticity_defect, hermiticity_tolerance);
 }
 
 auto create_projected_unitary_encoding(Eigen::MatrixXcd const& matrix,

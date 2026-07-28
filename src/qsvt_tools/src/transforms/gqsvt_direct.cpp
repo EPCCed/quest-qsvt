@@ -183,6 +183,7 @@ namespace {
 
 using ProjectedEncoding = encoding::ProjectedUnitaryEncodingCircuit;
 using TransformResult = std::expected<GQSVTTransform, TransformBuildError>;
+constexpr double direct_oracle_hermiticity_tolerance = 1e-12;
 
 auto error(TransformBuildErrorCode code, std::string detail)
 		-> TransformBuildError {
@@ -288,6 +289,14 @@ auto validate_direct_encoding(ProjectedEncoding const& encoding)
 				error(TransformBuildErrorCode::unsupported_route,
 		          "direct GQSVT requires a projected-Hermitian encoding")};
 	}
+	if (!std::isfinite(encoding.observed_oracle_hermiticity_defect()) ||
+	    encoding.observed_oracle_hermiticity_defect() >
+	        direct_oracle_hermiticity_tolerance) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_route_contract,
+		          "direct GQSVT full-oracle Hermiticity defect exceeds the fixed "
+		          "route tolerance")};
+	}
 	if (auto valid =
 	        validate_direct_subspace(encoding.left(), encoding.num_qubits());
 	    !valid) {
@@ -377,11 +386,19 @@ auto direct_guarantee(ProjectedEncoding const& encoding)
 							.qsvt_bounded = false,
 							.reference_contractive = false,
 							.encoding_contractive = true,
+							.observed_oracle_hermiticity_defect =
+									encoding.observed_oracle_hermiticity_defect(),
+							.hermiticity_tolerance = encoding.hermiticity_tolerance(),
 							.assumptions =
 									{"admitted Ni control product defines the requested "
 	                 "generalized response",
-	                 "projected Hermiticity was checked at encoding "
-	                 "admission; the numerical defect was not retained",
+	                 "block_error is exact only relative to the admitted logical "
+	                 "block",
+	                 "full-oracle Hermiticity defect is a conditional numerical "
+	                 "premise bounded by min(caller tolerance, direct-route "
+	                 "tolerance 1e-12)",
+	                 "no perturbative GQET error bound is claimed for a nonzero "
+	                 "full-oracle Hermiticity defect",
 	                 "no independent target-polynomial certificate was "
 	                 "supplied"},
 							.provenance = {"Suenderhauf Definition 2 and Eqs. (B3), (C1), "

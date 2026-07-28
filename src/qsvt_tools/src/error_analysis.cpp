@@ -135,7 +135,12 @@ auto validate(BlockEncodingGuarantee const& guarantee)
 	    (guarantee.validation.observed_unitarity_defect &&
 	     !valid_error(*guarantee.validation.observed_unitarity_defect)) ||
 	    (guarantee.validation.observed_isometry_defect &&
-	     !valid_error(*guarantee.validation.observed_isometry_defect))) {
+	     !valid_error(*guarantee.validation.observed_isometry_defect)) ||
+	    (guarantee.validation.observed_oracle_hermiticity_defect &&
+	     !valid_error(
+					 *guarantee.validation.observed_oracle_hermiticity_defect)) ||
+	    (guarantee.validation.hermiticity_tolerance &&
+	     !valid_error(*guarantee.validation.hermiticity_tolerance))) {
 		return std::unexpected(GuaranteeError::InvalidError);
 	}
 	return {};

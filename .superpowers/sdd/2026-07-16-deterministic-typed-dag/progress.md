@@ -4,8 +4,10 @@ Tasks 1-14: complete (prior reviewed checkpoints through `2a87d50`; see git hist
 Task 15: complete (commits `b4e5a62`..`c7253c1`, review clean).
 Task 16: complete (commits `0112b86`..`1d7e4be`, review clean).
 
-Task 17: implementation complete at `cb8e0ad`; review hardening is complete in
-this follow-up, with the root-owned full preset and final review still pending.
+Task 17: implementation complete at `cb8e0ad`; first review hardening is at
+`091cc78`, and the Definition 2 admission/evidence plus degree-positive
+non-coordinate reflection follow-up is complete in this checkpoint. The
+root-owned full preset and final review are still pending.
 Direct Hermitian construction is governed by Suenderhauf Definition 2,
 equations (B3), (C1), and (C5)-(C8). The typed route must remain independent of
 the quarantined legacy IR; legacy is disposable differential evidence and is

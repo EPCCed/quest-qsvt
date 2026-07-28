@@ -67,6 +67,33 @@ source layout carrying an ancilla predicate. A source-private factory-access
 header provides the latter fixture without adding a public construction seam
 or changing the circuit-IR family boundary.
 
+## Second review follow-up: Definition 2 admission and reflection witness
+
+The second independent audit found that the encoding factory's caller-selected
+Hermiticity tolerance could be looser than the direct theorem. In particular,
+`U = diag(i, -i)`, `PiL = PiR = |0>`, `alpha = 1`, and tolerance `2.0` was
+classified as projected-Hermitian even though the full oracle is not
+Hermitian. The direct route now:
+
+- retains the relative full-oracle defect and the caller-selected tolerance as
+  separate immutable encoding metadata;
+- treats `projected_hermitian()` only as the caller-tolerance classification,
+  not as a standalone Definition 2 certificate;
+- requires that classification, an exact shared projected subspace, and a
+  full-oracle defect no greater than the fixed route-owned `1e-12` ceiling;
+- records both the observed defect and caller tolerance in validation evidence
+  while leaving `block_error = 0` relative to the admitted logical block and
+  leaving `full_oracle_error` unknown;
+- states explicitly that the retained nonzero defect is a conditional
+  numerical premise and that no perturbative GQET error bound is claimed.
+
+The degree-zero phase test is now separate from the non-coordinate-projector
+execution witness. The latter uses two complex controls, proves an
+`IsometryProjector` reflection occurs inside the walk, compares the full QuEST
+unitary to an independent dense construction using
+`R_Pi = 2 Pi Pi^dagger - I`, and differs from a deliberately wrong coordinate
+reflection by more than `0.1`.
+
 ## RED evidence
 
 The tests were written before the production implementation.
@@ -91,6 +118,17 @@ The tests were written before the production implementation.
 7. The source-ancilla fixture first failed to compile because no private test
    seam existed. Moving the existing friend factory into a source-private
    header enabled the negative route test without exposing it publicly.
+8. The exact loose-tolerance counterexample initially failed at the expected
+   assertion because direct construction succeeded (`81/82` assertions).
+   Retaining the full-oracle defect and enforcing the route ceiling made the
+   same case reject.
+9. The evidence API test initially failed to compile because neither the
+   observed full-oracle defect nor the caller tolerance was retained. The
+   immutable encoding and guarantee evidence now expose both separately.
+10. A deliberate missing-reflection mutation made the degree-positive
+    non-coordinate test fail (`16/18` assertions): it recorded zero projector
+    reflections and the full-unitary error was `1.06441348120868717`. Restoring
+    `R_Pi` returned the test to GREEN.
 
 ## Independent acceptance evidence
 
@@ -101,8 +139,10 @@ rotation factors or reuse the production graph. Coverage includes:
 
 - a non-symmetric complex mixed-parity C8 witness which differs from the known
   forward-order defect by more than `0.1`;
-- zero, rank-deficient, clustered, near-unit, scaled complex-Hermitian, and
-  non-coordinate-projector cases;
+- zero, rank-deficient, clustered, near-unit, and scaled complex-Hermitian
+  cases;
+- a degree-positive non-coordinate-projector case with an explicit wrong-
+  coordinate negative witness;
 - degree zero and absolute-phase-sensitive outer-control interference;
 - exact structural recording of `K, raw G_d, W, ..., G_0`;
 - a degree-slope storage check showing one shared dense oracle rather than a
@@ -115,8 +155,20 @@ rotation factors or reuse the production graph. Coverage includes:
 All commands used `out/build/clion-clang-debug`.
 
 ```text
+unit_tests_typed_encoding
+  92 assertions, 6 test cases, passed
+
 unit_tests_qsvt_transforms '[gqsvt][direct]'
-  295 assertions, 12 test cases, passed
+  379 assertions, 13 test cases, passed
+
+unit_tests_qsvt_transforms '[qsvt_transforms][typed][gqsvt][direct][route]'
+  124 assertions, 1 test case, passed
+
+unit_tests_qsvt_transforms '[qsvt_transforms][typed][gqsvt][direct][quest][projector]'
+  18 assertions, 1 test case, passed
+
+unit_tests_qsvt '[qsvt][error-analysis][validation]'
+  10 assertions, 1 test case, passed
 
 unit_tests_qsvt '[direct],[legacy-contract]'
   589 assertions, 4 test cases, passed
@@ -131,10 +183,10 @@ unit_tests_hadamard '[qsvt]'
   36 assertions, 1 test case, passed
 
 unit_tests_qsvt_transforms
-  1783 assertions, 27 test cases, passed
+  1867 assertions, 28 test cases, passed
 
 unit_tests_qsvt
-  3180 assertions, 36 test cases, passed
+  3184 assertions, 36 test cases, passed
 
 ctest -R '^cmake\.circuit_ir_isolation\.'
   5/5 passed

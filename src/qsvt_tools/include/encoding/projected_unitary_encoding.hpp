@@ -59,7 +59,15 @@ class ProjectedUnitaryEncodingCircuit final {
 	[[nodiscard]] auto right() const noexcept -> ProjectedSubspace const&;
 	[[nodiscard]] auto alpha() const noexcept -> double;
 	[[nodiscard]] auto num_qubits() const noexcept -> std::uint32_t;
+	/** Caller-tolerance classification; not by itself a direct-route certificate.
+	 */
 	[[nodiscard]] auto projected_hermitian() const noexcept -> bool;
+	/** Relative full-oracle defect ||U-U^dagger|| / max(1, ||U||, ||U^dagger||).
+	 */
+	[[nodiscard]] auto observed_oracle_hermiticity_defect() const noexcept
+			-> double;
+	/** Caller-selected tolerance used to compute projected_hermitian(). */
+	[[nodiscard]] auto hermiticity_tolerance() const noexcept -> double;
 
  private:
 	ProjectedUnitaryEncodingCircuit(circuit::UnitaryCircuit unitary,
@@ -67,7 +75,9 @@ class ProjectedUnitaryEncodingCircuit final {
 	                                ProjectedSubspace right,
 	                                double alpha,
 	                                std::uint32_t num_qubits,
-	                                bool projected_hermitian) noexcept;
+	                                bool projected_hermitian,
+	                                double observed_oracle_hermiticity_defect,
+	                                double hermiticity_tolerance) noexcept;
 
 	circuit::UnitaryCircuit unitary_;
 	ProjectedSubspace left_;
@@ -75,6 +85,8 @@ class ProjectedUnitaryEncodingCircuit final {
 	double alpha_;
 	std::uint32_t num_qubits_;
 	bool projected_hermitian_;
+	double observed_oracle_hermiticity_defect_;
+	double hermiticity_tolerance_;
 
 	friend class detail::ProjectedEncodingFactoryAccess;
 };

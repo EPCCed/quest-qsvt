@@ -99,6 +99,9 @@ TEST_CASE(
 	auto const unmeasured = BlockEncodingGuarantee{};
 	CHECK_FALSE(unmeasured.validation.observed_unitarity_defect.has_value());
 	CHECK_FALSE(unmeasured.validation.observed_isometry_defect.has_value());
+	CHECK_FALSE(
+			unmeasured.validation.observed_oracle_hermiticity_defect.has_value());
+	CHECK_FALSE(unmeasured.validation.hermiticity_tolerance.has_value());
 
 	auto invalid_alpha = BlockEncodingGuarantee{.alpha = 0.0};
 	CHECK(validate(invalid_alpha) ==
@@ -107,6 +110,18 @@ TEST_CASE(
 	auto invalid_defect = BlockEncodingGuarantee{};
 	invalid_defect.validation.observed_unitarity_defect = -1.0;
 	CHECK(validate(invalid_defect) ==
+	      std::unexpected(GuaranteeError::InvalidError));
+
+	auto invalid_hermiticity_defect = BlockEncodingGuarantee{};
+	invalid_hermiticity_defect.validation.observed_oracle_hermiticity_defect =
+			-1.0;
+	CHECK(validate(invalid_hermiticity_defect) ==
+	      std::unexpected(GuaranteeError::InvalidError));
+
+	auto invalid_hermiticity_tolerance = BlockEncodingGuarantee{};
+	invalid_hermiticity_tolerance.validation.hermiticity_tolerance =
+			std::numeric_limits<double>::infinity();
+	CHECK(validate(invalid_hermiticity_tolerance) ==
 	      std::unexpected(GuaranteeError::InvalidError));
 
 	auto valid = BlockEncodingGuarantee{};
