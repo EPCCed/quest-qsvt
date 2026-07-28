@@ -194,6 +194,16 @@ ctest -R '^cmake\.circuit_ir_isolation\.'
 ctest -R '(gqsvt.*direct|route.*direct|legacy-contract.*direct)'
   1/1 passed
 
+ctest --preset=test-clion-clang-debug --output-on-failure
+  702/702 passed in 240.44 seconds
+  one architecture-specific x86 rounding test skipped on arm64
+
+qsp_oracle_validate
+  passed
+
+quest-qsvt-docs
+  passed with the established Doxygen warnings
+
 git diff --check
   passed
 ```
@@ -211,8 +221,19 @@ explicit direct request rejects that sector selector. Hadamard inverse tests
 likewise use admitted typed controls and retain their historical
 Hermitianized/postselected behavior.
 
-The repository-wide preset checkpoint was intentionally left to the root Task
-17 review, as requested; this implementation run did not claim the full preset.
+The root Task 17 checkpoint reran the complete preset after the second review
+fix. Two independent final read-only audits reported zero Critical, Important,
+or Minor findings. They separately confirmed the Definition 2 full-oracle
+Hermiticity premise, exact shared-projector admission, Ni-to-Suenderhauf
+physical order, conditional guarantee wording, degree-positive non-coordinate
+reflection witness, immutable factory-only API, and typed/legacy IR isolation.
+
+The accepted residual limits remain explicit: Hermiticity and control
+admission are numerical policies rather than exact proofs; no perturbative
+GQET bound is claimed for a nonzero Hermiticity defect; and target-polynomial
+identity and contractivity remain synthesis premises without an independent
+certificate. The process-isolated legacy oracle is supplementary evidence,
+not the normative mathematical contract.
 
 ## Files
 
