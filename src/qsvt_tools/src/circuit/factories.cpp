@@ -80,11 +80,14 @@ auto multiplication_circuit(
 }
 
 auto resolve_strategy(encoding::ProjectedUnitaryEncodingCircuit const& encoding,
+                      qsvt_tools::GQSVTPostselection requested_postselection,
                       qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<qsvt_tools::GQSVTStrategy, CircuitBuildError> {
 	switch (requested_strategy) {
 		case qsvt_tools::GQSVTStrategy::Auto:
-			return encoding.projected_hermitian
+			return encoding.projected_hermitian &&
+			               requested_postselection ==
+			                   qsvt_tools::GQSVTPostselection::None
 			           ? qsvt_tools::GQSVTStrategy::DirectHermitian
 			           : qsvt_tools::GQSVTStrategy::Hermitianized;
 		case qsvt_tools::GQSVTStrategy::DirectHermitian:
@@ -106,18 +109,22 @@ auto control_contract_error(qsvt_tools::GQSVTControls const& controls,
                             qsvt_tools::GQSVTPostselection postselection,
                             qsvt_tools::GQSVTStrategy strategy)
 		-> std::expected<void, CircuitBuildError> {
-	if (controls.gates.empty()) {
+	if (controls.sequence().gates.empty()) {
 		return std::unexpected(CircuitBuildError::EmptyControlSequence);
 	}
 
-	if (controls.kind == qsvt_tools::GQSVTControlKind::Direct) {
+	if (controls.kind() == qsvt_tools::GQSVTControlKind::Direct) {
 		if (strategy == qsvt_tools::GQSVTStrategy::Multiplication) {
+			return std::unexpected(CircuitBuildError::InvalidRouteContract);
+		}
+		if (strategy == qsvt_tools::GQSVTStrategy::DirectHermitian &&
+		    postselection != qsvt_tools::GQSVTPostselection::None) {
 			return std::unexpected(CircuitBuildError::InvalidRouteContract);
 		}
 		return {};
 	}
 
-	if (controls.kind != qsvt_tools::GQSVTControlKind::Reduced) {
+	if (controls.kind() != qsvt_tools::GQSVTControlKind::Reduced) {
 		return std::unexpected(CircuitBuildError::InvalidRouteContract);
 	}
 
@@ -125,8 +132,8 @@ auto control_contract_error(qsvt_tools::GQSVTControls const& controls,
 		return std::unexpected(CircuitBuildError::InvalidRouteContract);
 	}
 
-	if (controls.parity != qsvt_tools::GQSVTParity::Odd &&
-	    controls.parity != qsvt_tools::GQSVTParity::Even) {
+	if (controls.parity() != qsvt_tools::GQSVTParity::Odd &&
+	    controls.parity() != qsvt_tools::GQSVTParity::Even) {
 		return std::unexpected(CircuitBuildError::InvalidRouteContract);
 	}
 
@@ -134,7 +141,7 @@ auto control_contract_error(qsvt_tools::GQSVTControls const& controls,
 		return std::unexpected(CircuitBuildError::InvalidRouteContract);
 	}
 
-	if (postselection_to_parity(postselection) != controls.parity) {
+	if (postselection_to_parity(postselection) != controls.parity()) {
 		return std::unexpected(CircuitBuildError::InvalidRouteContract);
 	}
 
@@ -148,30 +155,31 @@ CircuitBuildResult create_gqsvt_circuit(
 		qsvt_tools::GQSVTControls const& controls,
 		qsvt_tools::GQSVTPostselection requested_postselection,
 		qsvt_tools::GQSVTStrategy strategy) {
-	auto const contract =
-			control_contract_error(controls, requested_postselection, strategy);
+	auto resolved_strategy =
+			resolve_strategy(encoding, requested_postselection, strategy);
+	if (!resolved_strategy) {
+		return std::unexpected(resolved_strategy.error());
+	}
+	auto const contract = control_contract_error(
+			controls, requested_postselection, *resolved_strategy);
 	if (!contract) {
 		spdlog::error("Invalid typed GQSVT controls: {}",
 		              circuit_build_error_label(contract.error()));
 		return std::unexpected(contract.error());
 	}
-	auto resolved_strategy = resolve_strategy(encoding, strategy);
-	if (!resolved_strategy) {
-		return std::unexpected(resolved_strategy.error());
-	}
 
 	switch (*resolved_strategy) {
 		case qsvt_tools::GQSVTStrategy::DirectHermitian:
 			spdlog::info("Building GQSVT circuit via direct Hermitian qubitization");
-			return build_direct_generalized_circuit(encoding, controls.gates,
-			                                        requested_postselection);
+			return build_direct_generalized_circuit(
+					encoding, controls.sequence().gates, requested_postselection);
 		case qsvt_tools::GQSVTStrategy::Hermitianized:
 			spdlog::info("Building GQSVT circuit via circuit Hermitianization");
-			return hermitianized_circuit(encoding, controls.gates,
+			return hermitianized_circuit(encoding, controls.sequence().gates,
 			                             requested_postselection);
 		case qsvt_tools::GQSVTStrategy::Multiplication:
 			spdlog::info("Building GQSVT circuit via circuit multiplication");
-			return multiplication_circuit(encoding, controls.gates,
+			return multiplication_circuit(encoding, controls.sequence().gates,
 			                              requested_postselection);
 		case qsvt_tools::GQSVTStrategy::Auto:
 			break;

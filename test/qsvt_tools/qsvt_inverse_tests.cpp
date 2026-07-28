@@ -35,7 +35,7 @@ TEST_CASE(
 			Eigen::VectorXcd padded = Eigen::VectorXcd::Zero(rhs_dim);
 			padded.head(rhs.size()) = rhs;
 			auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-					solve_matrix, qsvt_tools::GQSVTControls::direct(controls_res->gates),
+					solve_matrix, admit_direct_controls(controls_res->gates),
 					qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 			REQUIRE(circuit_opt.has_value());
 			auto const& layout = require_gqsvt_layout(*circuit_opt);
@@ -291,8 +291,7 @@ TEST_CASE("GQSVT block-encoding factory override",
 		};
 
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(controls), 1e-12,
-				mock_factory);
+				matrix, admit_direct_controls(controls), 1e-12, mock_factory);
 		REQUIRE(factory_called);
 		REQUIRE(circuit_opt);
 	}
@@ -311,7 +310,7 @@ TEST_CASE("GQSVT block-encoding factory override",
 		initZeroState(qureg);
 
 		bool const success = qsvt_tools::apply_gqsvt(
-				qureg, matrix, qsvt_tools::GQSVTControls::direct(controls),
+				qureg, matrix, admit_direct_controls(controls),
 				qsvt_tools::GQSVTPostselection::None, true, 1e-12, mock_factory);
 
 		REQUIRE(success);

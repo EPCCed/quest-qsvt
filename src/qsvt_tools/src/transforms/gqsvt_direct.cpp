@@ -1,0 +1,488 @@
+#include <gqsvt.hpp>
+
+#include <circuit/expression.hpp>
+#include <circuit/freeze.hpp>
+#include <gates/gates.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <iterator>
+#include <limits>
+#include <memory>
+#include <numbers>
+#include <ranges>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace qsvt_tools {
+
+namespace detail {
+
+class GQSVTFactoryAccess final {
+ public:
+	[[nodiscard]] static auto logical_layout(circuit::Controls ancillas,
+	                                         std::vector<circuit::Qubit> query,
+	                                         circuit::IsometryHandle isometry)
+			-> std::shared_ptr<LogicalSubspaceLayout const> {
+		return std::shared_ptr<LogicalSubspaceLayout const>(
+				new LogicalSubspaceLayout{std::move(ancillas), std::move(query),
+		                              std::move(isometry)});
+	}
+
+	[[nodiscard]] static auto layout(
+			std::vector<circuit::Qubit> query,
+			std::shared_ptr<LogicalSubspaceLayout const> input)
+			-> std::shared_ptr<GQSVTLayout const> {
+		return std::shared_ptr<GQSVTLayout const>(
+				new GQSVTLayout{std::move(query), std::move(input), std::nullopt});
+	}
+
+	[[nodiscard]] static auto transform(
+			circuit::UnitaryCircuit circuit,
+			std::shared_ptr<GQSVTLayout const> layout,
+			GQSVTStrategy route,
+			GQSVTParity parity,
+			double normalization,
+			GQSVTPostselection requested,
+			analysis::BlockEncodingGuarantee guarantee) -> GQSVTTransform {
+		auto input = layout->input();
+		return GQSVTTransform{
+				std::move(circuit),
+				std::move(layout),
+				route,
+				parity,
+				normalization,
+				PostselectionContract{requested, std::move(input), std::nullopt},
+				std::make_shared<analysis::BlockEncodingGuarantee const>(
+						std::move(guarantee))};
+	}
+};
+
+}  // namespace detail
+
+GQSVTLayout::GQSVTLayout(
+		std::vector<circuit::Qubit> query,
+		std::shared_ptr<LogicalSubspaceLayout const> input,
+		std::optional<std::shared_ptr<LogicalSubspaceLayout const>> output) noexcept
+		: query_(std::move(query)),
+			input_(std::move(input)),
+			output_(std::move(output)) {}
+
+auto GQSVTLayout::query() const noexcept -> std::span<circuit::Qubit const> {
+	return query_;
+}
+
+auto GQSVTLayout::input() const noexcept
+		-> std::shared_ptr<LogicalSubspaceLayout const> const& {
+	return input_;
+}
+
+auto GQSVTLayout::output() const noexcept
+		-> std::optional<std::shared_ptr<LogicalSubspaceLayout const>> const& {
+	return output_;
+}
+
+PostselectionContract::PostselectionContract(
+		GQSVTPostselection requested,
+		std::shared_ptr<LogicalSubspaceLayout const> input,
+		std::optional<std::shared_ptr<LogicalSubspaceLayout const>> output) noexcept
+		: requested_(requested),
+			input_(std::move(input)),
+			output_(std::move(output)) {}
+
+auto PostselectionContract::requested() const noexcept -> GQSVTPostselection {
+	return requested_;
+}
+
+auto PostselectionContract::input() const noexcept
+		-> std::shared_ptr<LogicalSubspaceLayout const> const& {
+	return input_;
+}
+
+auto PostselectionContract::output() const noexcept
+		-> std::optional<std::shared_ptr<LogicalSubspaceLayout const>> const& {
+	return output_;
+}
+
+GQSVTTransform::GQSVTTransform(
+		circuit::UnitaryCircuit circuit,
+		std::shared_ptr<GQSVTLayout const> layout,
+		GQSVTStrategy route,
+		GQSVTParity parity,
+		double normalization,
+		PostselectionContract postselection,
+		std::shared_ptr<analysis::BlockEncodingGuarantee const> guarantee) noexcept
+		: circuit_(std::move(circuit)),
+			layout_(std::move(layout)),
+			route_(route),
+			parity_(parity),
+			normalization_(normalization),
+			postselection_(std::move(postselection)),
+			guarantee_(std::move(guarantee)) {}
+
+GQSVTTransform::GQSVTTransform(GQSVTTransform&& other) noexcept
+		: circuit_(other.circuit_),
+			layout_(other.layout_),
+			route_(other.route_),
+			parity_(other.parity_),
+			normalization_(other.normalization_),
+			postselection_(other.postselection_),
+			guarantee_(other.guarantee_) {}
+
+auto GQSVTTransform::operator=(GQSVTTransform&& other) noexcept
+		-> GQSVTTransform& {
+	circuit_ = other.circuit_;
+	layout_ = other.layout_;
+	route_ = other.route_;
+	parity_ = other.parity_;
+	normalization_ = other.normalization_;
+	postselection_ = other.postselection_;
+	guarantee_ = other.guarantee_;
+	return *this;
+}
+
+auto GQSVTTransform::circuit() const noexcept
+		-> circuit::UnitaryCircuit const& {
+	return circuit_;
+}
+
+auto GQSVTTransform::layout() const noexcept
+		-> std::shared_ptr<GQSVTLayout const> const& {
+	return layout_;
+}
+
+auto GQSVTTransform::route() const noexcept -> GQSVTStrategy {
+	return route_;
+}
+
+auto GQSVTTransform::parity() const noexcept -> GQSVTParity {
+	return parity_;
+}
+
+auto GQSVTTransform::normalization() const noexcept -> double {
+	return normalization_;
+}
+
+auto GQSVTTransform::postselection() const noexcept
+		-> PostselectionContract const& {
+	return postselection_;
+}
+
+auto GQSVTTransform::guarantee() const noexcept
+		-> analysis::BlockEncodingGuarantee const& {
+	return *guarantee_;
+}
+
+namespace {
+
+using ProjectedEncoding = encoding::ProjectedUnitaryEncodingCircuit;
+using TransformResult = std::expected<GQSVTTransform, TransformBuildError>;
+
+auto error(TransformBuildErrorCode code, std::string detail)
+		-> TransformBuildError {
+	return {.code = code, .cause = std::monostate{}, .detail = std::move(detail)};
+}
+
+auto error(circuit::BuildError cause, std::string detail)
+		-> TransformBuildError {
+	return {.code = TransformBuildErrorCode::circuit_build_failed,
+	        .cause = cause,
+	        .detail = std::move(detail)};
+}
+
+auto error(circuit::FreezeError cause, std::string detail)
+		-> TransformBuildError {
+	return {.code = TransformBuildErrorCode::circuit_freeze_failed,
+	        .cause = std::move(cause),
+	        .detail = std::move(detail)};
+}
+
+auto projector_dimension(circuit::Projector const& projector)
+		-> std::optional<std::size_t> {
+	return std::visit(
+			[](auto const& value) -> std::optional<std::size_t> {
+				using value_type = std::remove_cvref_t<decltype(value)>;
+				if constexpr (std::same_as<value_type, circuit::CoordinateProjector>) {
+					return value.dimension;
+				} else if constexpr (std::same_as<value_type,
+		                                      circuit::IsometryProjector>) {
+					return value.isometry ? std::optional{static_cast<std::size_t>(
+																			value.isometry->value().rows())}
+			                          : std::nullopt;
+				} else {
+					return value.projector ? std::optional{static_cast<std::size_t>(
+																			 value.projector->value().rows())}
+			                           : std::nullopt;
+				}
+			},
+			projector);
+}
+
+auto validate_direct_subspace(encoding::ProjectedSubspace const& subspace,
+                              std::uint32_t num_qubits)
+		-> std::expected<void, TransformBuildError> {
+	auto const& layout = subspace.layout();
+	if (!layout || !layout->isometry() || !subspace.projector()) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_encoding,
+		          "direct GQSVT subspace contains an empty immutable handle")};
+	}
+
+	auto const query = layout->query();
+	if (query.empty() ||
+	    query.size() >= std::numeric_limits<std::size_t>::digits ||
+	    std::ranges::any_of(query, [num_qubits](circuit::Qubit qubit) {
+				return qubit.value >= num_qubits;
+			})) {
+		return std::unexpected{error(
+				TransformBuildErrorCode::invalid_encoding,
+				"direct GQSVT query layout is empty, out of range, or too large")};
+	}
+	auto sorted = std::vector<circuit::Qubit>{query.begin(), query.end()};
+	std::ranges::sort(sorted, {}, &circuit::Qubit::value);
+	if (std::ranges::adjacent_find(sorted) != sorted.end()) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_encoding,
+		          "direct GQSVT query layout contains duplicate qubits")};
+	}
+
+	// The direct theorem uses the full joint reflection R_Pi on the query
+	// register.  A source layout with external ancilla predicates would instead
+	// describe a nested, query-only reflection and is therefore not admitted.
+	if (!layout->ancillas().empty()) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_route_contract,
+		          "direct GQSVT requires an unconditional projected subspace")};
+	}
+
+	auto const dimension = std::size_t{1} << query.size();
+	auto const& isometry = layout->isometry()->value();
+	auto const projector = projector_dimension(*subspace.projector());
+	if (isometry.rows() != static_cast<Eigen::Index>(dimension) ||
+	    isometry.cols() <= 0 || isometry.cols() > isometry.rows() || !projector ||
+	    *projector != dimension) {
+		return std::unexpected{error(
+				TransformBuildErrorCode::invalid_encoding,
+				"direct GQSVT projection dimensions do not match the query layout")};
+	}
+	return {};
+}
+
+auto validate_direct_encoding(ProjectedEncoding const& encoding)
+		-> std::expected<void, TransformBuildError> {
+	if (!std::isfinite(encoding.alpha()) || encoding.alpha() <= 0.0 ||
+	    encoding.num_qubits() == 0U || encoding.unitary().empty() ||
+	    encoding.unitary().shape().qubits != encoding.num_qubits()) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_encoding,
+		          "direct GQSVT encoding has inconsistent oracle metadata")};
+	}
+	if (!encoding.projected_hermitian()) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::unsupported_route,
+		          "direct GQSVT requires a projected-Hermitian encoding")};
+	}
+	if (auto valid =
+	        validate_direct_subspace(encoding.left(), encoding.num_qubits());
+	    !valid) {
+		return valid;
+	}
+	if (auto valid =
+	        validate_direct_subspace(encoding.right(), encoding.num_qubits());
+	    !valid) {
+		return valid;
+	}
+	if (encoding.left().layout() != encoding.right().layout() ||
+	    encoding.left().projector() != encoding.right().projector()) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_route_contract,
+		          "direct GQSVT requires one exact shared projected subspace")};
+	}
+	return {};
+}
+
+auto response_open_control()
+		-> std::expected<circuit::Controls, TransformBuildError> {
+	constexpr auto value =
+			std::array{circuit::Control{circuit::Qubit{0U}, false}};
+	auto controls = circuit::Controls::make(value);
+	if (!controls) {
+		return std::unexpected{
+				error(controls.error(), "response open-control construction failed")};
+	}
+	return std::move(*controls);
+}
+
+/** Pure Ni-product to column-state physical execution order conversion. */
+auto ni_to_suenderhauf_physical_indices(std::size_t control_count)
+		-> std::vector<std::size_t> {
+	auto indices = std::vector<std::size_t>{};
+	if (control_count <= 1U) {
+		return indices;
+	}
+	indices.reserve(control_count - 1U);
+	for (auto index = control_count - 1U; index-- > 0U;) {
+		indices.push_back(index);
+	}
+	return indices;
+}
+
+auto rotation(GQSVTControlFactor const& factor) {
+	return circuit::gate(gates::GQSVTRotation{
+			circuit::Qubit{0U}, circuit::Radians{factor.theta},
+			circuit::Radians{factor.phi}, circuit::Radians{factor.lambda}});
+}
+
+auto shifted_query(encoding::ProjectedSubspace const& subspace)
+		-> std::expected<std::vector<circuit::Qubit>, TransformBuildError> {
+	if (std::ranges::any_of(subspace.query(), [](circuit::Qubit qubit) {
+				return qubit.value == std::numeric_limits<std::uint32_t>::max();
+			})) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_layout,
+		          "response-ancilla shift overflows a source query qubit")};
+	}
+	auto result = std::vector<circuit::Qubit>{};
+	result.reserve(subspace.query().size());
+	std::ranges::transform(
+			subspace.query(), std::back_inserter(result),
+			[](circuit::Qubit qubit) { return circuit::Qubit{qubit.value + 1U}; });
+	return result;
+}
+
+auto direct_guarantee(ProjectedEncoding const& encoding)
+		-> analysis::BlockEncodingGuarantee {
+	return {
+			.alpha = encoding.alpha(),
+			.block_error = 0.0,
+			.full_oracle_error = std::nullopt,
+			.provenance =
+					"direct projected-Hermitian generalized eigenvalue transform",
+			.validation =
+					{
+							.finite_matrices = true,
+							.power_of_two_dimensions = true,
+							.unitary_controls = true,
+							.controls_disjoint = true,
+							.normalized_isometries = true,
+							.route_contract = true,
+							.postselection_layout = true,
+							.polynomial_has_required_parity = false,
+							.qsvt_bounded = false,
+							.reference_contractive = false,
+							.encoding_contractive = true,
+							.assumptions =
+									{"admitted Ni control product defines the requested "
+	                 "generalized response",
+	                 "projected Hermiticity was checked at encoding "
+	                 "admission; the numerical defect was not retained",
+	                 "no independent target-polynomial certificate was "
+	                 "supplied"},
+							.provenance = {"Suenderhauf Definition 2 and Eqs. (B3), (C1), "
+	                           "(C5)--(C8)"},
+					},
+	};
+}
+
+auto build_direct_transform(ProjectedEncoding const& encoding,
+                            GQSVTControls const& controls) -> TransformResult {
+	if (encoding.num_qubits() == std::numeric_limits<std::uint32_t>::max()) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_layout,
+		          "response ancilla overflows the physical register size")};
+	}
+	auto open = response_open_control();
+	if (!open) {
+		return std::unexpected(open.error());
+	}
+	auto query = shifted_query(encoding.right());
+	if (!query) {
+		return std::unexpected(query.error());
+	}
+
+	auto const factors = controls.factors();
+	auto const& final = factors.back();
+	if (!final.prepend_target_upper_left ||
+	    std::ranges::any_of(factors.first(factors.size() - 1U),
+	                        &GQSVTControlFactor::prepend_target_upper_left)) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_phase_sequence,
+		          "admitted Ni controls have inconsistent final-K metadata")};
+	}
+
+	auto const k = GQSVTControlFactor{
+			.theta = std::numbers::pi / 2.0,
+			.phi = std::numbers::pi,
+			.lambda = 0.0,
+			.prepend_target_upper_left = false,
+	};
+	auto oracle = circuit::share(encoding.unitary());
+	auto reflection = circuit::share(circuit::gate(gates::ProjectorReflection{
+			std::vector<circuit::Qubit>{encoding.right().query().begin(),
+	                                encoding.right().query().end()},
+			encoding.right().projector()}));
+	auto indices = ni_to_suenderhauf_physical_indices(factors.size());
+	auto rounds =
+			indices | std::views::transform([&](std::size_t index) {
+				return circuit::sequence(
+						circuit::control(circuit::shift(oracle, circuit::QubitOffset{1}),
+		                         *open),
+						circuit::control(
+								circuit::shift(reflection, circuit::QubitOffset{1}), *open),
+						rotation(factors[index]));
+			});
+	auto expression = circuit::sequence(rotation(k), rotation(final),
+	                                    circuit::sequence(rounds));
+	auto frozen =
+			circuit::freeze(std::move(expression),
+	                    circuit::RegisterShape{encoding.num_qubits() + 1U});
+	if (!frozen) {
+		return std::unexpected{
+				error(frozen.error(), "direct GQSVT circuit freezing failed")};
+	}
+
+	auto input = detail::GQSVTFactoryAccess::logical_layout(
+			std::move(*open), *query, encoding.right().isometry());
+	auto layout = detail::GQSVTFactoryAccess::layout(*query, std::move(input));
+	return detail::GQSVTFactoryAccess::transform(
+			std::move(*frozen), std::move(layout), GQSVTStrategy::DirectHermitian,
+			GQSVTParity::None, encoding.alpha(), GQSVTPostselection::None,
+			direct_guarantee(encoding));
+}
+
+}  // namespace
+
+auto create_gqsvt_transform(ProjectedEncoding const& encoding,
+                            GQSVTControls const& controls,
+                            GQSVTPostselection postselection,
+                            GQSVTStrategy strategy) -> TransformResult {
+	if (controls.kind() != GQSVTControlKind::Direct ||
+	    controls.parity() != GQSVTParity::None) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_route_contract,
+		          "direct GQSVT requires direct, parity-free response controls")};
+	}
+	if (postselection != GQSVTPostselection::None) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_route_contract,
+		          "direct GQSVT does not admit odd/even postselection")};
+	}
+	if (strategy != GQSVTStrategy::Auto &&
+	    strategy != GQSVTStrategy::DirectHermitian) {
+		return std::unexpected{error(
+				TransformBuildErrorCode::unsupported_route,
+				"typed GQSVT currently implements only the direct Hermitian route")};
+	}
+	if (auto valid = validate_direct_encoding(encoding); !valid) {
+		return std::unexpected(valid.error());
+	}
+	return build_direct_transform(encoding, controls);
+}
+
+}  // namespace qsvt_tools

@@ -6,24 +6,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <array>
 #include <cmath>
 #include <complex>
-#include <vector>
 
 namespace {
-
-auto inverse_test_controls() -> std::vector<Eigen::Matrix2cd> {
-	return {
-			qsvt_tools::gates::qubit_r_gate_matrix(4.442390455611707,
-	                                           1.231958350719552),
-			qsvt_tools::gates::qubit_r_gate_matrix(0.417173705629521,
-	                                           4.955999489946786),
-			qsvt_tools::gates::qubit_r_gate_matrix(3.816870969844594,
-	                                           0.548008281191282),
-			qsvt_tools::gates::qubit_r_gate_matrix(2.967466739212089,
-	                                           5.83058152134815),
-	};
-}
 
 auto make_inputs(qsvt_tools::hadamard::HadamardMode mode,
                  Eigen::VectorXcd psi,
@@ -144,8 +131,14 @@ TEST_CASE("Hadamard qsvt-inverse mode enforces scaling relations",
 			make_inputs(HadamardMode::QsvtInverse, test::support::basis_state(2, 0),
 	                test::support::basis_state(2, 0));
 	inputs.matrix = matrix;
-	inputs.gqsvt_controls =
-			qsvt_tools::GQSVTControls::direct(inverse_test_controls());
+	constexpr auto psi = std::array{0.31, -0.42, 0.18};
+	constexpr auto phi = std::array{0.27, -0.16, 0.63};
+	auto sequence =
+			qsp_tools::solvers::make_gqsp_control_sequence<double>(psi, phi);
+	REQUIRE(sequence.has_value());
+	auto controls = qsvt_tools::GQSVTControls::direct(std::move(*sequence));
+	REQUIRE(controls.has_value());
+	inputs.gqsvt_controls = std::move(*controls);
 	inputs.postselection = qsvt_tools::GQSVTPostselection::Odd;
 
 	OverlapOptions opts_c1{};

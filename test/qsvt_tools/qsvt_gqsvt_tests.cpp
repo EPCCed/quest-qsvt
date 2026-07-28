@@ -17,8 +17,7 @@ TEST_CASE(
 
 		for (double x : std::array{-0.9, -0.5, 0.0, 0.3, 0.8}) {
 			auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-					make_scalar_matrix(x),
-					qsvt_tools::GQSVTControls::direct(controls_res->gates),
+					make_scalar_matrix(x), admit_direct_controls(controls_res->gates),
 					qsvt_tools::GQSVTPostselection::None,
 					qsvt_tools::GQSVTStrategy::DirectHermitian, 1e-12,
 					[x](Eigen::MatrixXcd const&) {
@@ -49,6 +48,42 @@ TEST_CASE(
 	}
 }
 
+TEST_CASE("Legacy direct GQSVT preserves complex mixed-parity Ni order",
+          "[integration][qsvt][generalized][direct][order]") {
+	constexpr auto psi = std::array{0.23, -0.41, 0.17};
+	constexpr auto phi = std::array{0.37, -0.29, 0.61};
+	auto sequence =
+			qsp_tools::solvers::make_gqsp_control_sequence<double>(psi, phi);
+	REQUIRE(sequence.has_value());
+	auto controls = admit_direct_controls(sequence->gates);
+	double constexpr x = 0.37;
+	auto circuit = qsvt_tools::create_gqsvt_circuit(
+			make_scalar_matrix(x), controls, qsvt_tools::GQSVTPostselection::None,
+			qsvt_tools::GQSVTStrategy::DirectHermitian, 1e-12,
+			[x](Eigen::MatrixXcd const&) {
+				return std::optional{make_scalar_block_encoding(x)};
+			});
+	REQUIRE(circuit.has_value());
+	auto const& layout = require_gqsvt_layout(*circuit);
+	Qureg qureg = createQureg(layout.total_qubits());
+	set_qureg_state(qureg,
+	                embed_generalized_input(*circuit, Eigen::VectorXcd::Ones(1)));
+	REQUIRE(qsvt_tools::apply_gqsvt(qureg, *circuit,
+	                                qsvt_tools::GQSVTPostselection::None, false));
+	auto const output = extract_generalized_output(
+			*circuit, qureg, qsvt_tools::GQSVTPostselection::None);
+	destroyQureg(qureg);
+
+	auto const c0 =
+			std::complex<double>{0.19212372158445937, 0.074517714082836514};
+	auto const c1 =
+			std::complex<double>{-0.36199021278139093, 0.12406578859787783};
+	auto const c2 =
+			std::complex<double>{0.12382809133408047, 0.086545788713196389};
+	auto const expected = c0 + c1 * x + c2 * (2.0 * x * x - 1.0);
+	CHECK(std::abs(output(0) - expected) < 2e-11);
+}
+
 TEST_CASE("Generalized public builder accepts projected-unitary encodings",
           "[integration][qsvt][generalized][scalar][circuit-encoding]") {
 	using Scalar = std::complex<double>;
@@ -62,7 +97,7 @@ TEST_CASE("Generalized public builder accepts projected-unitary encodings",
 	double constexpr x = -0.6;
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
 			make_scalar_projected_encoding(x),
-			qsvt_tools::GQSVTControls::direct(controls_res->gates),
+			admit_direct_controls(controls_res->gates),
 			qsvt_tools::GQSVTPostselection::None,
 			qsvt_tools::GQSVTStrategy::DirectHermitian);
 	REQUIRE(circuit_opt.has_value());
@@ -85,9 +120,9 @@ TEST_CASE("Generalized public builder accepts projected-unitary encodings",
 TEST_CASE("Typed GQSVT controls validate route contracts",
           "[unit][qsvt][generalized][controls]") {
 	auto const gates = generate_test_controls(3);
-	auto const direct = qsvt_tools::GQSVTControls::direct(gates);
-	auto const odd = qsvt_tools::GQSVTControls::reduced_odd(gates);
-	auto const even = qsvt_tools::GQSVTControls::reduced_even(gates);
+	auto const direct = admit_direct_controls(gates);
+	auto const odd = admit_reduced_odd_controls(gates);
+	auto const even = admit_reduced_even_controls(gates);
 	auto const encoding = make_scalar_projected_encoding(0.7);
 
 	SECTION("direct controls are rejected on the multiplication route") {
@@ -121,12 +156,10 @@ TEST_CASE("Typed GQSVT controls validate route contracts",
 		CHECK(layout.parity == qsvt_tools::GQSVTParity::Even);
 	}
 
-	SECTION("empty typed controls are rejected before route construction") {
-		auto circuit = qsvt_tools::create_gqsvt_circuit(
-				encoding, qsvt_tools::GQSVTControls::direct({}),
-				qsvt_tools::GQSVTPostselection::None,
-				qsvt_tools::GQSVTStrategy::DirectHermitian);
-		CHECK_FALSE(circuit.has_value());
+	SECTION("empty typed controls are rejected at semantic admission") {
+		auto admitted = qsvt_tools::GQSVTControls::direct(
+				qsp_tools::solvers::GQSPControlSequence<double>{});
+		CHECK_FALSE(admitted.has_value());
 	}
 }
 
@@ -146,7 +179,7 @@ TEST_CASE("Typed GQSVT controls preserve scalar route action",
 
 	SECTION("direct controls apply p(x)") {
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				encoding, qsvt_tools::GQSVTControls::direct(controls_res->gates),
+				encoding, admit_direct_controls(controls_res->gates),
 				qsvt_tools::GQSVTPostselection::None,
 				qsvt_tools::GQSVTStrategy::DirectHermitian);
 		REQUIRE(circuit_opt.has_value());
@@ -167,7 +200,7 @@ TEST_CASE("Typed GQSVT controls preserve scalar route action",
 
 	SECTION("multiplication controls apply q(x^2) then append x") {
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				encoding, qsvt_tools::GQSVTControls::reduced_odd(controls_res->gates),
+				encoding, admit_reduced_odd_controls(controls_res->gates),
 				qsvt_tools::GQSVTPostselection::Odd,
 				qsvt_tools::GQSVTStrategy::Multiplication);
 		REQUIRE(circuit_opt.has_value());
@@ -203,7 +236,7 @@ TEST_CASE(
 	double constexpr x = 0.7;
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
 			make_scalar_projected_encoding(x),
-			qsvt_tools::GQSVTControls::reduced_odd(controls_res->gates),
+			admit_reduced_odd_controls(controls_res->gates),
 			qsvt_tools::GQSVTPostselection::Odd,
 			qsvt_tools::GQSVTStrategy::Multiplication);
 	REQUIRE(circuit_opt.has_value());

@@ -37,11 +37,13 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 		if (!controls) {
 			return std::unexpected(controls.error());
 		}
-		return build_gqsvt_spec(
-				operator_input.matrix,
-				capture_block_encoding_factory(*runtime_encoding),
-				qsvt_tools::GQSVTControls::direct(std::move(*controls)), *postselection,
-				original_strategy);
+		auto admitted = make_direct_controls(std::move(*controls));
+		if (!admitted) {
+			return std::unexpected(admitted.error());
+		}
+		return build_gqsvt_spec(operator_input.matrix,
+		                        capture_block_encoding_factory(*runtime_encoding),
+		                        *admitted, *postselection, original_strategy);
 	};
 
 	if (*strategy == qsvt_tools::GQSVTStrategy::Multiplication) {
@@ -150,7 +152,7 @@ auto build_gqsvt_spec(Eigen::MatrixXcd const& matrix,
 			.strategy = layout.strategy,
 			.postselection = postselection,
 			.parity = layout.parity,
-			.control_gate_count = controls.gates.size(),
+			.control_gate_count = controls.sequence().gates.size(),
 			.total_qubits = layout.total_qubits(),
 	};
 }
@@ -192,7 +194,8 @@ auto resolve_generalized_strategy(
 	using enum qsvt_tools::GQSVTStrategy;
 	switch (requested_strategy) {
 		case Auto:
-			if (projected_hermitian) {
+			if (projected_hermitian &&
+			    resolved_postselection == qsvt_tools::GQSVTPostselection::None) {
 				return DirectHermitian;
 			}
 			if (multiplication_compatible &&
@@ -205,6 +208,11 @@ auto resolve_generalized_strategy(
 				return std::unexpected(
 						"Direct Hermitian generalized QSVT requires a projected-Hermitian "
 						"block encoding");
+			}
+			if (resolved_postselection != qsvt_tools::GQSVTPostselection::None) {
+				return std::unexpected(
+						"Direct Hermitian generalized QSVT does not support odd or "
+						"even postselection");
 			}
 			return DirectHermitian;
 		case Hermitianized:
@@ -268,10 +276,14 @@ auto make_gqsp_spec(json_gqsp_angles const& input,
 				"Failed to construct generalized control sequence from phi/psi "
 				"payload");
 	}
-	return build_gqsvt_spec(
-			operator_input.matrix, capture_block_encoding_factory(*runtime_encoding),
-			qsvt_tools::GQSVTControls::direct(std::move(controls->gates)),
-			*postselection, *strategy);
+	auto admitted = qsvt_tools::GQSVTControls::direct(std::move(*controls));
+	if (!admitted) {
+		return std::unexpected(
+				"Explicit generalized controls violate the Ni convention");
+	}
+	return build_gqsvt_spec(operator_input.matrix,
+	                        capture_block_encoding_factory(*runtime_encoding),
+	                        *admitted, *postselection, *strategy);
 }
 
 auto polynomial_gqsvt_spec(json_poly const& input,
@@ -313,11 +325,13 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 		if (!controls) {
 			return std::unexpected(controls.error());
 		}
-		return build_gqsvt_spec(
-				operator_input.matrix,
-				capture_block_encoding_factory(*runtime_encoding),
-				qsvt_tools::GQSVTControls::direct(std::move(*controls)), *postselection,
-				original_strategy);
+		auto admitted = make_direct_controls(std::move(*controls));
+		if (!admitted) {
+			return std::unexpected(admitted.error());
+		}
+		return build_gqsvt_spec(operator_input.matrix,
+		                        capture_block_encoding_factory(*runtime_encoding),
+		                        *admitted, *postselection, original_strategy);
 	};
 
 	if (*strategy == qsvt_tools::GQSVTStrategy::Multiplication) {

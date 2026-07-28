@@ -417,8 +417,14 @@ auto run(CliConfig const& config) -> int {
 					"Ignoring --inverse-max-error because an explicit --qsp payload was "
 					"provided");
 		}
-		inputs.gqsvt_controls =
-				qsvt_tools::GQSVTControls::direct(std::move(parsed->control_gates));
+		auto admitted = qsvt_tools::GQSVTControls::direct(
+				qsp_tools::solvers::GQSPControlSequence<double>{
+						std::move(parsed->control_gates)});
+		if (!admitted) {
+			spdlog::error("Generalized controls violate the Ni convention");
+			return EXIT_FAILURE;
+		}
+		inputs.gqsvt_controls = std::move(*admitted);
 		inputs.postselection = config.postselection == PostselectionMode::Auto
 		                           ? qsvt_tools::GQSVTPostselection::Odd
 		                           : to_library_postselection(config.postselection);

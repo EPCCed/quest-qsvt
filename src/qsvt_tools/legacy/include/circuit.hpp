@@ -5,6 +5,7 @@
 
 #include <circuit/ir_family.hpp>
 
+#include <gqsvt_controls.hpp>
 #include "config/eigen.hpp"
 #include "encoding/block_encoding.hpp"
 #include "gates.hpp"
@@ -30,51 +31,6 @@
 #include <utility>
 #include <variant>
 #include <vector>
-
-namespace qsvt_tools {
-
-enum class GQSVTPostselection : std::uint8_t { None, Odd, Even };
-
-enum class GQSVTStrategy : std::uint8_t {
-	Auto,
-	DirectHermitian,
-	Hermitianized,
-	/// Applies GQET to A†A. Controls encode the route-specific reduced q.
-	Multiplication
-};
-
-enum class GQSVTParity : std::uint8_t { None, Odd, Even };
-enum class GQSVTControlKind : std::uint8_t { Direct, Reduced };
-
-/** Route-aware generalized control sequence. */
-struct GQSVTControls {
-	std::vector<Eigen::Matrix2cd> gates{};
-	GQSVTControlKind kind = GQSVTControlKind::Direct;
-	GQSVTParity parity = GQSVTParity::None;
-
-	[[nodiscard]] static auto direct(std::vector<Eigen::Matrix2cd> gates)
-			-> GQSVTControls {
-		return {.gates = std::move(gates),
-		        .kind = GQSVTControlKind::Direct,
-		        .parity = GQSVTParity::None};
-	}
-
-	[[nodiscard]] static auto reduced_odd(std::vector<Eigen::Matrix2cd> gates)
-			-> GQSVTControls {
-		return {.gates = std::move(gates),
-		        .kind = GQSVTControlKind::Reduced,
-		        .parity = GQSVTParity::Odd};
-	}
-
-	[[nodiscard]] static auto reduced_even(std::vector<Eigen::Matrix2cd> gates)
-			-> GQSVTControls {
-		return {.gates = std::move(gates),
-		        .kind = GQSVTControlKind::Reduced,
-		        .parity = GQSVTParity::Even};
-	}
-};
-
-}  // namespace qsvt_tools
 
 namespace qsvt_tools::encoding {
 struct ProjectedUnitaryEncodingCircuit;

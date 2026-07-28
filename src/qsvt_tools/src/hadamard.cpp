@@ -103,7 +103,9 @@ auto optional_cref_or(std::optional<T> const& opt, Error error)
 auto has_controls(std::optional<qsvt_tools::GQSVTControls> const& values)
 		-> bool {
 	return values
-	    .transform([](auto const& controls) { return !controls.gates.empty(); })
+	    .transform([](auto const& controls) {
+				return !controls.sequence().gates.empty();
+			})
 	    .value_or(false);
 }
 
@@ -518,7 +520,8 @@ auto qsvt_inverse_pipeline(OverlapInputs const& inputs,
 	}
 
 	auto qsvt_circuit = [&]() -> qsvt_tools::circuit::CircuitBuildResult {
-		if (!inputs.gqsvt_controls || inputs.gqsvt_controls->gates.empty()) {
+		if (!inputs.gqsvt_controls ||
+		    inputs.gqsvt_controls->sequence().gates.empty()) {
 			return std::unexpected(
 					qsvt_tools::circuit::CircuitBuildError::EmptyControlSequence);
 		}

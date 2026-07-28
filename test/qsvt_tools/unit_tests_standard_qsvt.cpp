@@ -84,7 +84,7 @@ TEST_CASE("QSVT circuit creation with tagged py-qsp Wx phases",
 	SECTION("Circuit Differs From GQSVT Construction") {
 		auto const controls = wx_runtime_controls(qsvt_phases->values());
 		auto gqsvt_circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(controls));
+				matrix, admit_direct_controls(controls));
 		REQUIRE(gqsvt_circuit_opt);
 		REQUIRE(circuit.to_string() != gqsvt_circuit_opt->to_string());
 	}

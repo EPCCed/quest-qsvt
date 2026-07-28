@@ -169,6 +169,7 @@ target_link_libraries(
 			spdlog::spdlog_header_only
 			qsvt_config
 			utilities
+			qsp_solver
 			qsp_phase_conventions
 	PRIVATE quest_qsvt_options quest_qsvt_warnings
 )
@@ -186,8 +187,11 @@ target_sources(
 				 include/encoding/block_encoding.hpp
 				 include/encoding/hermitianization.hpp
 				 include/encoding/projected_unitary_encoding.hpp
+				 include/gqsvt.hpp
+				 include/gqsvt_controls.hpp
 				 include/guarantees.hpp
 				 include/pauli_decomposer.hpp
+				 include/qsvt.hpp
 				 include/standard_qsvt.hpp
 				 include/transform.hpp
 	PRIVATE src/base.cpp
@@ -195,6 +199,7 @@ target_sources(
 				src/pauli_decomposer.cpp
 				src/transforms/layout.cpp
 				src/transforms/projected_unitary_encoding.cpp
+				src/transforms/gqsvt_direct.cpp
 				src/transforms/standard_qsvt.cpp
 )
 
@@ -227,6 +232,7 @@ target_link_libraries(
 			QuEST::QuEST
 			qsvt_config
 			convert
+			qsp_solver
 			qsp_phase_conventions
 	PRIVATE quest_qsvt_options quest_qsvt_warnings
 )
@@ -263,6 +269,7 @@ target_sources(
 					include/circuit_utils.hpp
 					include/encoding/block_encoding.hpp
 					include/encoding/hermitianization.hpp
+					include/gqsvt_controls.hpp
 					include/guarantees.hpp
 					include/pauli_decomposer.hpp
 )

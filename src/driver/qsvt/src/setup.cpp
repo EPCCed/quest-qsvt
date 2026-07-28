@@ -60,14 +60,34 @@ auto parity_to_postselection(qsvt_tools::GQSVTParity parity)
 	return qsvt_tools::GQSVTPostselection::None;
 }
 
+auto make_direct_controls(std::vector<Eigen::Matrix2cd> gates)
+		-> std::expected<qsvt_tools::GQSVTControls, std::string> {
+	auto admitted = qsvt_tools::GQSVTControls::direct(
+			qsp_tools::solvers::GQSPControlSequence<double>{std::move(gates)});
+	if (!admitted) {
+		return std::unexpected("Generalized controls violate the Ni convention");
+	}
+	return std::move(*admitted);
+}
+
 auto make_multiplication_controls(std::vector<Eigen::Matrix2cd> gates,
                                   qsvt_tools::GQSVTPostselection postselection)
 		-> std::expected<qsvt_tools::GQSVTControls, std::string> {
 	switch (postselection) {
 		case qsvt_tools::GQSVTPostselection::Odd:
-			return qsvt_tools::GQSVTControls::reduced_odd(std::move(gates));
+			if (auto admitted = qsvt_tools::GQSVTControls::reduced_odd(
+							qsp_tools::solvers::GQSPControlSequence<double>{
+									std::move(gates)})) {
+				return std::move(*admitted);
+			}
+			return std::unexpected("Reduced odd controls violate the Ni convention");
 		case qsvt_tools::GQSVTPostselection::Even:
-			return qsvt_tools::GQSVTControls::reduced_even(std::move(gates));
+			if (auto admitted = qsvt_tools::GQSVTControls::reduced_even(
+							qsp_tools::solvers::GQSPControlSequence<double>{
+									std::move(gates)})) {
+				return std::move(*admitted);
+			}
+			return std::unexpected("Reduced even controls violate the Ni convention");
 		case qsvt_tools::GQSVTPostselection::None:
 			return std::unexpected(
 					"Multiplication controls require odd or even postselection");

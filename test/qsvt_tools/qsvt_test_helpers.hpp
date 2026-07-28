@@ -64,12 +64,44 @@ template <typename Scalar>
 	static auto gen = test::support::make_rng(7U);
 	auto const angle_pairs = test::support::random_angle_pairs(
 			static_cast<std::size_t>(num_angles), gen);
-	std::vector<Eigen::Matrix2cd> controls;
-	controls.reserve(angle_pairs.size());
-	for (auto const& [theta, phi] : angle_pairs) {
-		controls.push_back(qsvt_tools::gates::qubit_r_gate_matrix(theta, phi));
+	auto psi = std::vector<double>{};
+	auto phi = std::vector<double>{};
+	psi.reserve(angle_pairs.size());
+	phi.reserve(angle_pairs.size());
+	for (auto const& [theta, pair_phi] : angle_pairs) {
+		psi.push_back(theta);
+		phi.push_back(pair_phi);
 	}
-	return controls;
+	auto controls =
+			qsp_tools::solvers::make_gqsp_control_sequence<double>(psi, phi);
+	if (!controls) {
+		throw std::runtime_error("failed to construct test Ni controls");
+	}
+	return std::move(controls->gates);
+}
+
+[[maybe_unused]] auto admit_direct_controls(std::vector<Eigen::Matrix2cd> gates)
+		-> qsvt_tools::GQSVTControls {
+	auto admitted = qsvt_tools::GQSVTControls::direct(
+			qsp_tools::solvers::GQSPControlSequence<double>{std::move(gates)});
+	REQUIRE(admitted.has_value());
+	return std::move(*admitted);
+}
+
+[[maybe_unused]] auto admit_reduced_odd_controls(
+		std::vector<Eigen::Matrix2cd> gates) -> qsvt_tools::GQSVTControls {
+	auto admitted = qsvt_tools::GQSVTControls::reduced_odd(
+			qsp_tools::solvers::GQSPControlSequence<double>{std::move(gates)});
+	REQUIRE(admitted.has_value());
+	return std::move(*admitted);
+}
+
+[[maybe_unused]] auto admit_reduced_even_controls(
+		std::vector<Eigen::Matrix2cd> gates) -> qsvt_tools::GQSVTControls {
+	auto admitted = qsvt_tools::GQSVTControls::reduced_even(
+			qsp_tools::solvers::GQSPControlSequence<double>{std::move(gates)});
+	REQUIRE(admitted.has_value());
+	return std::move(*admitted);
 }
 
 [[maybe_unused]] auto query_qubits(Eigen::MatrixXcd const& matrix) -> int {
@@ -199,8 +231,7 @@ template <typename Scalar>
 	double const tol = oracle.min_abs_x > 0.0 ? 2e-5 : 1e-6;
 	for (auto const& sample : oracle.samples) {
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				make_scalar_matrix(sample.x),
-				qsvt_tools::GQSVTControls::direct(controls->gates),
+				make_scalar_matrix(sample.x), admit_direct_controls(controls->gates),
 				qsvt_tools::GQSVTPostselection::None,
 				qsvt_tools::GQSVTStrategy::DirectHermitian, 1e-12,
 				[sample](Eigen::MatrixXcd const&) {
@@ -513,7 +544,7 @@ template <typename Scalar>
 	if (method == InverseMethod::Generalized) {
 		auto const controls = default_inverse_controls(matrix);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(controls),
+				matrix, admit_direct_controls(controls),
 				qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 		if (!circuit_opt) {
 			throw std::runtime_error("failed to build generalized default inverse");
@@ -643,7 +674,7 @@ template <typename Engine>
 	if (method == InverseMethod::Generalized) {
 		auto const controls = default_inverse_controls(matrix);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				solve_matrix, qsvt_tools::GQSVTControls::direct(controls),
+				solve_matrix, admit_direct_controls(controls),
 				qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 		if (!circuit_opt) {
 			throw std::runtime_error(
@@ -723,7 +754,7 @@ template <typename Engine>
 		std::vector<Eigen::Matrix2cd> const& controls,
 		Eigen::Vector2cd const& input_state) -> double {
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, qsvt_tools::GQSVTControls::direct(controls),
+			matrix, admit_direct_controls(controls),
 			qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 	if (!circuit_opt) {
 		return std::numeric_limits<double>::infinity();

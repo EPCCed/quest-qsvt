@@ -39,8 +39,8 @@ class ContractQureg {
 };
 
 void check_complex_vector(Eigen::VectorXcd const& actual,
-	                        Eigen::VectorXcd const& expected,
-	                        double tolerance = kTransformTolerance) {
+                          Eigen::VectorXcd const& expected,
+                          double tolerance = kTransformTolerance) {
 	REQUIRE(actual.size() == expected.size());
 	for (Eigen::Index index = 0; index < actual.size(); ++index) {
 		CAPTURE(index);
@@ -58,24 +58,22 @@ auto contract_input() -> Eigen::Vector2cd {
 }
 
 auto nonhermitian_matrix() -> Eigen::Matrix2cd {
-	return (Eigen::Matrix2cd{} << complex_t{0.41, 0.08},
-	        complex_t{-0.19, 0.04}, complex_t{0.13, -0.11},
-	        complex_t{0.56, -0.03})
-			.finished();
+	return (Eigen::Matrix2cd{} << complex_t{0.41, 0.08}, complex_t{-0.19, 0.04},
+	        complex_t{0.13, -0.11}, complex_t{0.56, -0.03})
+	    .finished();
 }
 
 auto positive_hermitian_matrix() -> Eigen::Matrix2cd {
 	return (Eigen::Matrix2cd{} << 0.72, complex_t{0.14, 0.05},
 	        complex_t{0.14, -0.05}, 0.39)
-			.finished();
+	    .finished();
 }
 
 auto monomial_controls(std::size_t power, double coefficient)
 		-> std::vector<Eigen::Matrix2cd> {
 	using scalar_type = std::complex<double>;
 	qsp_tools::polynomial::Monomial<scalar_type> polynomial(
-			Eigen::VectorX<scalar_type>::Zero(
-					static_cast<Eigen::Index>(power + 1U)));
+			Eigen::VectorX<scalar_type>::Zero(static_cast<Eigen::Index>(power + 1U)));
 	polynomial.coeffs_dense()(static_cast<Eigen::Index>(power)) = coefficient;
 	qsp_tools::solvers::NLFTSolver<scalar_type> solver;
 	auto controls = solver.find_gqsp_control_gates(polynomial);
@@ -89,8 +87,7 @@ auto monomial_phases(std::size_t power, double coefficient)
 		-> qsp_tools::solvers::WxSymmetricPhases<double> {
 	using scalar_type = std::complex<double>;
 	qsp_tools::polynomial::Monomial<scalar_type> polynomial(
-			Eigen::VectorX<scalar_type>::Zero(
-					static_cast<Eigen::Index>(power + 1U)));
+			Eigen::VectorX<scalar_type>::Zero(static_cast<Eigen::Index>(power + 1U)));
 	polynomial.coeffs_dense()(static_cast<Eigen::Index>(power)) = coefficient;
 	qsp_tools::solvers::NLFTSolver<scalar_type> solver;
 	auto phases = solver.find_qsp_angles(polynomial);
@@ -103,21 +100,20 @@ auto monomial_phases(std::size_t power, double coefficient)
 enum class SVDOutput { LeftFromRight, LeftFromLeft, RightFromRight };
 
 auto svd_polynomial_operator(Eigen::MatrixXcd const& matrix,
-	                           std::size_t power,
-	                           double coefficient,
-	                           SVDOutput output) -> Eigen::MatrixXcd {
+                             std::size_t power,
+                             double coefficient,
+                             SVDOutput output) -> Eigen::MatrixXcd {
 	Eigen::JacobiSVD<Eigen::MatrixXcd> svd(
 			matrix, Eigen::ComputeFullU | Eigen::ComputeFullV);
-	if (svd.singularValues().size() == 0 ||
-	    svd.singularValues()(0) <= 0.0) {
+	if (svd.singularValues().size() == 0 || svd.singularValues()(0) <= 0.0) {
 		throw std::runtime_error("characterization matrix has no singular values");
 	}
 	auto const alpha = svd.singularValues()(0);
 	Eigen::VectorXcd transformed(svd.singularValues().size());
 	for (Eigen::Index index = 0; index < transformed.size(); ++index) {
-		transformed(index) = coefficient *
-		                     std::pow(svd.singularValues()(index) / alpha,
-		                              static_cast<double>(power));
+		transformed(index) =
+				coefficient * std::pow(svd.singularValues()(index) / alpha,
+		                           static_cast<double>(power));
 	}
 	Eigen::MatrixXcd const diagonal = transformed.asDiagonal();
 	if (output == SVDOutput::LeftFromRight) {
@@ -147,44 +143,44 @@ void check_route(RouteSpec const& spec, double coefficient) {
 	CHECK(layout.strategy == spec.strategy);
 	CHECK(layout.parity ==
 	      (spec.postselection == qsvt_tools::GQSVTPostselection::Odd
-				 ? qsvt_tools::GQSVTParity::Odd
-				 : qsvt_tools::GQSVTParity::Even));
+	           ? qsvt_tools::GQSVTParity::Odd
+	           : qsvt_tools::GQSVTParity::Even));
 	REQUIRE(layout.output);
 
 	auto const input = contract_input();
 	ContractQureg qureg(layout.total_qubits());
 	set_qureg_state(qureg.value(), embed_generalized_input(*circuit, input));
-	REQUIRE(qsvt_tools::apply_gqsvt(qureg.value(), *circuit,
-	                                spec.postselection, false));
+	REQUIRE(qsvt_tools::apply_gqsvt(qureg.value(), *circuit, spec.postselection,
+	                                false));
 
 	auto const extracted =
 			extract_generalized_output(*circuit, qureg.value(), spec.postselection);
 	Eigen::VectorXcd const actual = extracted.head(input.size());
 	Eigen::VectorXcd const expected =
 			svd_polynomial_operator(spec.matrix, spec.expected_power, coefficient,
-			                        spec.output) *
+	                            spec.output) *
 			input;
 	check_complex_vector(actual, expected);
-	CHECK_THAT(calcTotalProb(qureg.value()),
-	           Catch::Matchers::WithinAbs(expected.squaredNorm(),
-	                                      kTransformTolerance));
+	CHECK_THAT(
+			calcTotalProb(qureg.value()),
+			Catch::Matchers::WithinAbs(expected.squaredNorm(), kTransformTolerance));
 }
 
 template <typename Phases>
 void check_pyqsp_samples(test::oracles::PyQSPConventionCase const& oracle,
-	                       Phases const& phases) {
+                         Phases const& phases) {
 	for (auto const& sample : oracle.samples) {
 		CAPTURE(sample.x);
 		ContractQureg qureg(2);
 		set_classic_top_block_input(qureg.value(), Eigen::VectorXcd::Ones(1));
-		REQUIRE(qsvt_tools::apply_qsvt(
-				qureg.value(), make_scalar_matrix(sample.x), phases,
-				qsvt_tools::GQSVTPostselection::None,
-				[x = sample.x](Eigen::MatrixXcd const&) {
-					return std::optional{make_scalar_block_encoding(x)};
-				}));
-		auto const actual = extract_classic_output_block(
-				qureg.value(), 1, phases.values().size());
+		REQUIRE(qsvt_tools::apply_qsvt(qureg.value(), make_scalar_matrix(sample.x),
+		                               phases, qsvt_tools::GQSVTPostselection::None,
+		                               [x = sample.x](Eigen::MatrixXcd const&) {
+																		 return std::optional{
+																				 make_scalar_block_encoding(x)};
+																	 }));
+		auto const actual =
+				extract_classic_output_block(qureg.value(), 1, phases.values().size());
 		CHECK_THAT(actual(0).real(),
 		           Catch::Matchers::WithinAbs(sample.value, 1e-6));
 		CHECK_THAT(actual(0).imag(), Catch::Matchers::WithinAbs(0.0, 1e-6));
@@ -194,7 +190,7 @@ void check_pyqsp_samples(test::oracles::PyQSPConventionCase const& oracle,
 }  // namespace
 
 TEST_CASE("legacy contract standard QSVT matches the dense SVD output block",
-	          "[legacy-contract][transform]") {
+          "[legacy-contract][transform]") {
 	double constexpr coefficient = 0.23;
 	auto const matrix = nonhermitian_matrix();
 	auto const input = contract_input();
@@ -209,7 +205,7 @@ TEST_CASE("legacy contract standard QSVT matches the dense SVD output block",
 			odd_qureg.value(), 2, odd_phases.values().size());
 	Eigen::VectorXcd const odd_expected =
 			svd_polynomial_operator(matrix, 1, coefficient,
-			                        SVDOutput::LeftFromRight) *
+	                            SVDOutput::LeftFromRight) *
 			input;
 	check_complex_vector(odd_actual, odd_expected);
 	CHECK_THAT(calcTotalProb(odd_qureg.value()),
@@ -223,15 +219,14 @@ TEST_CASE("legacy contract standard QSVT matches the dense SVD output block",
 			even_qureg.value(), 2, even_phases.values().size());
 	Eigen::VectorXcd const even_expected =
 			svd_polynomial_operator(matrix, 2, coefficient,
-			                        SVDOutput::RightFromRight) *
+	                            SVDOutput::RightFromRight) *
 			input;
 	Eigen::VectorXcd const left_from_right =
 			svd_polynomial_operator(matrix, 2, coefficient,
-			                        SVDOutput::LeftFromRight) *
+	                            SVDOutput::LeftFromRight) *
 			input;
 	Eigen::VectorXcd const left_from_left =
-			svd_polynomial_operator(matrix, 2, coefficient,
-			                        SVDOutput::LeftFromLeft) *
+			svd_polynomial_operator(matrix, 2, coefficient, SVDOutput::LeftFromLeft) *
 			input;
 	REQUIRE((even_expected - left_from_right).norm() > 1e-3);
 	REQUIRE((even_expected - left_from_left).norm() > 1e-3);
@@ -242,24 +237,23 @@ TEST_CASE("legacy contract standard QSVT matches the dense SVD output block",
 	ContractQureg odd_rejected(required);
 	set_classic_top_block_input(odd_rejected.value(), input);
 	Eigen::VectorXcd const odd_before = qureg_state(odd_rejected.value());
-	CHECK(qsvt_tools::apply_qsvt_checked(
-			odd_rejected.value(), matrix, odd_phases,
-			qsvt_tools::GQSVTPostselection::Odd) ==
+	CHECK(qsvt_tools::apply_qsvt_checked(odd_rejected.value(), matrix, odd_phases,
+	                                     qsvt_tools::GQSVTPostselection::Odd) ==
 	      qsvt_tools::QSVTApplyStatus::UnsupportedPostselection);
 	check_complex_vector(qureg_state(odd_rejected.value()), odd_before, 0.0);
 
 	ContractQureg even_rejected(required);
 	set_classic_top_block_input(even_rejected.value(), input);
 	Eigen::VectorXcd const even_before = qureg_state(even_rejected.value());
-	CHECK(qsvt_tools::apply_qsvt_checked(
-			even_rejected.value(), matrix, even_phases,
-			qsvt_tools::GQSVTPostselection::Even) ==
+	CHECK(qsvt_tools::apply_qsvt_checked(even_rejected.value(), matrix,
+	                                     even_phases,
+	                                     qsvt_tools::GQSVTPostselection::Even) ==
 	      qsvt_tools::QSVTApplyStatus::UnsupportedPostselection);
 	check_complex_vector(qureg_state(even_rejected.value()), even_before, 0.0);
 }
 
 TEST_CASE("legacy contract GQSVT routes preserve postselected SVD blocks",
-	          "[legacy-contract][transform]") {
+          "[legacy-contract][transform]") {
 	double constexpr coefficient = 0.23;
 	auto const linear = monomial_controls(1, coefficient);
 	auto const quadratic = monomial_controls(2, coefficient);
@@ -267,57 +261,55 @@ TEST_CASE("legacy contract GQSVT routes preserve postselected SVD blocks",
 	auto const general = nonhermitian_matrix();
 
 	std::vector<RouteSpec> const routes{
-			{.name = "direct Hermitian odd",
-			 .matrix = hermitian,
-			 .controls = qsvt_tools::GQSVTControls::direct(linear),
-			 .postselection = qsvt_tools::GQSVTPostselection::Odd,
-			 .strategy = qsvt_tools::GQSVTStrategy::DirectHermitian,
-			 .expected_power = 1,
-			 .output = SVDOutput::LeftFromRight},
-			{.name = "direct Hermitian even",
-			 .matrix = hermitian,
-			 .controls = qsvt_tools::GQSVTControls::direct(quadratic),
-			 .postselection = qsvt_tools::GQSVTPostselection::Even,
-			 .strategy = qsvt_tools::GQSVTStrategy::DirectHermitian,
-			 .expected_power = 2,
-			 .output = SVDOutput::RightFromRight},
 			{.name = "Hermitianized odd",
-			 .matrix = general,
-			 .controls = qsvt_tools::GQSVTControls::direct(linear),
-			 .postselection = qsvt_tools::GQSVTPostselection::Odd,
-			 .strategy = qsvt_tools::GQSVTStrategy::Hermitianized,
-			 .expected_power = 1,
-			 .output = SVDOutput::LeftFromRight},
+	     .matrix = general,
+	     .controls = admit_direct_controls(linear),
+	     .postselection = qsvt_tools::GQSVTPostselection::Odd,
+	     .strategy = qsvt_tools::GQSVTStrategy::Hermitianized,
+	     .expected_power = 1,
+	     .output = SVDOutput::LeftFromRight},
 			{.name = "Hermitianized even",
-			 .matrix = general,
-			 .controls = qsvt_tools::GQSVTControls::direct(quadratic),
-			 .postselection = qsvt_tools::GQSVTPostselection::Even,
-			 .strategy = qsvt_tools::GQSVTStrategy::Hermitianized,
-			 .expected_power = 2,
-			 .output = SVDOutput::RightFromRight},
+	     .matrix = general,
+	     .controls = admit_direct_controls(quadratic),
+	     .postselection = qsvt_tools::GQSVTPostselection::Even,
+	     .strategy = qsvt_tools::GQSVTStrategy::Hermitianized,
+	     .expected_power = 2,
+	     .output = SVDOutput::RightFromRight},
 			{.name = "multiplication odd",
-			 .matrix = general,
-			 .controls = qsvt_tools::GQSVTControls::reduced_odd(linear),
-			 .postselection = qsvt_tools::GQSVTPostselection::Odd,
-			 .strategy = qsvt_tools::GQSVTStrategy::Multiplication,
-			 .expected_power = 3,
-			 .output = SVDOutput::LeftFromRight},
+	     .matrix = general,
+	     .controls = admit_reduced_odd_controls(linear),
+	     .postselection = qsvt_tools::GQSVTPostselection::Odd,
+	     .strategy = qsvt_tools::GQSVTStrategy::Multiplication,
+	     .expected_power = 3,
+	     .output = SVDOutput::LeftFromRight},
 			{.name = "multiplication even",
-			 .matrix = general,
-			 .controls = qsvt_tools::GQSVTControls::reduced_even(linear),
-			 .postselection = qsvt_tools::GQSVTPostselection::Even,
-			 .strategy = qsvt_tools::GQSVTStrategy::Multiplication,
-			 .expected_power = 2,
-			 .output = SVDOutput::RightFromRight},
+	     .matrix = general,
+	     .controls = admit_reduced_even_controls(linear),
+	     .postselection = qsvt_tools::GQSVTPostselection::Even,
+	     .strategy = qsvt_tools::GQSVTStrategy::Multiplication,
+	     .expected_power = 2,
+	     .output = SVDOutput::RightFromRight},
 	};
 
 	for (auto const& route : routes) {
-		DYNAMIC_SECTION(route.name) { check_route(route, coefficient); }
+		DYNAMIC_SECTION(route.name) {
+			check_route(route, coefficient);
+		}
+	}
+
+	for (auto const postselection : {qsvt_tools::GQSVTPostselection::Odd,
+	                                 qsvt_tools::GQSVTPostselection::Even}) {
+		auto rejected = qsvt_tools::create_gqsvt_circuit(
+				hermitian, admit_direct_controls(linear), postselection,
+				qsvt_tools::GQSVTStrategy::DirectHermitian);
+		REQUIRE_FALSE(rejected.has_value());
+		CHECK(rejected.error() ==
+		      qsvt_tools::circuit::CircuitBuildError::InvalidRouteContract);
 	}
 }
 
 TEST_CASE("legacy contract tagged py-qsp fixtures preserve phase order",
-	          "[legacy-contract][transform]") {
+          "[legacy-contract][transform]") {
 	auto const fixture = test::oracles::load_pyqsp_conventions();
 	REQUIRE(fixture);
 	REQUIRE(fixture->pyqsp_version == "0.2.0");
@@ -339,9 +331,8 @@ TEST_CASE("legacy contract tagged py-qsp fixtures preserve phase order",
 				check_pyqsp_samples(oracle, *phases);
 			} else {
 				REQUIRE(oracle.convention == "pyqsp-wx-laurent");
-				auto phases =
-						qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(
-								oracle.angles);
+				auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(
+						oracle.angles);
 				REQUIRE(phases);
 				REQUIRE(phases->values().size() == oracle.angles.size());
 				for (std::size_t index = 0; index < oracle.angles.size(); ++index) {

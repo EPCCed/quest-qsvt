@@ -138,6 +138,8 @@ auto postselection_to_parity(qsvt_tools::GQSVTPostselection postselection)
 		-> qsvt_tools::GQSVTParity;
 auto parity_to_postselection(qsvt_tools::GQSVTParity parity)
 		-> qsvt_tools::GQSVTPostselection;
+auto make_direct_controls(std::vector<Eigen::Matrix2cd> gates)
+		-> std::expected<qsvt_tools::GQSVTControls, std::string>;
 auto make_multiplication_controls(std::vector<Eigen::Matrix2cd> gates,
                                   qsvt_tools::GQSVTPostselection postselection)
 		-> std::expected<qsvt_tools::GQSVTControls, std::string>;

@@ -9,7 +9,7 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 	SECTION("Hermitian matrix") {
 		auto matrix = random_hermitian_matrix(matrix_size);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(controls));
+				matrix, admit_direct_controls(controls));
 		REQUIRE(circuit_opt);
 		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
 		auto const& layout = require_gqsvt_layout(*circuit_opt);
@@ -21,7 +21,7 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 		auto matrix = qsvt_tools::block_encoding::pad_matrix_to_power_of_2(
 				random_matrix<std::complex<double>>(matrix_size, matrix_size));
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(controls));
+				matrix, admit_direct_controls(controls));
 		REQUIRE(circuit_opt);
 		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
 		auto const& layout = require_gqsvt_layout(*circuit_opt);
@@ -40,7 +40,7 @@ TEST_CASE("GQSVT circuit construction validates dimensions",
 		REQUIRE(utils::matrix::is_power_of_2(encoding->U.rows()));
 
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(controls));
+				matrix, admit_direct_controls(controls));
 		REQUIRE(circuit_opt);
 		CHECK(circuit_opt->size() >= static_cast<std::size_t>(num_angles));
 		auto const& layout = require_gqsvt_layout(*circuit_opt);
@@ -56,7 +56,7 @@ TEST_CASE("Generalized routing records layout metadata",
 	SECTION("Hermitian square inputs use the explicit direct Hermitian route") {
 		auto const matrix = random_hermitian_matrix(4);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(controls),
+				matrix, admit_direct_controls(controls),
 				qsvt_tools::GQSVTPostselection::None,
 				qsvt_tools::GQSVTStrategy::DirectHermitian);
 		REQUIRE(circuit_opt.has_value());
@@ -70,14 +70,10 @@ TEST_CASE("Generalized routing records layout metadata",
 
 	SECTION("Non-Hermitian explicit controls remain on the Hermitianized route") {
 		Eigen::MatrixXcd const matrix = random_matrix<std::complex<double>>(4, 4);
-		std::vector<Eigen::Matrix2cd> control_gates{
-				qsvt_tools::gates::qubit_r_gate_matrix(0.2, 0.4, 0.1),
-				qsvt_tools::gates::qubit_r_gate_matrix(0.5, 0.1, 0.0),
-				qsvt_tools::gates::qubit_r_gate_matrix(0.3, 0.7, 0.0),
-		};
+		auto control_gates = generate_test_controls(3);
 
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(control_gates),
+				matrix, admit_direct_controls(control_gates),
 				qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 		REQUIRE(circuit_opt.has_value());
 		REQUIRE(circuit_opt->gqsvt_layout().has_value());
@@ -88,12 +84,23 @@ TEST_CASE("Generalized routing records layout metadata",
 		CHECK(layout.output->ancilla_state == std::vector<int>{0, 0});
 	}
 
+	SECTION("Direct Hermitian rejects odd/even postselection") {
+		auto const matrix = random_hermitian_matrix(4);
+		for (auto const postselection : {qsvt_tools::GQSVTPostselection::Odd,
+		                                 qsvt_tools::GQSVTPostselection::Even}) {
+			auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
+					matrix, admit_direct_controls(controls), postselection,
+					qsvt_tools::GQSVTStrategy::DirectHermitian);
+			CHECK_FALSE(circuit_opt.has_value());
+		}
+	}
+
 	SECTION("Controlled generalized circuits shift layout metadata") {
 		auto const matrix = random_hermitian_matrix(4);
 		auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, qsvt_tools::GQSVTControls::direct(controls),
+				matrix, admit_direct_controls(controls),
 				qsvt_tools::GQSVTPostselection::Even,
-				qsvt_tools::GQSVTStrategy::DirectHermitian);
+				qsvt_tools::GQSVTStrategy::Hermitianized);
 		REQUIRE(circuit_opt.has_value());
 		REQUIRE(circuit_opt->gqsvt_layout().has_value());
 
@@ -107,7 +114,8 @@ TEST_CASE("Generalized routing records layout metadata",
 		REQUIRE(original_layout.output.has_value());
 		REQUIRE(controlled_layout.output.has_value());
 		CHECK(controlled_layout.input.ancilla_qubits ==
-		      std::vector<int>{original_layout.input.ancilla_qubits[0] + 1});
+		      std::vector<int>{original_layout.input.ancilla_qubits[0] + 1,
+		                       original_layout.input.ancilla_qubits[1] + 1});
 		CHECK(controlled_layout.query_qubits.front() ==
 		      original_layout.query_qubits.front() + 1);
 		CHECK(controlled_layout.output->query_qubits.front() ==
@@ -121,7 +129,7 @@ TEST_CASE("GQSVT postselection fails on empty support",
 	auto controls = generate_test_controls(3);
 
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, qsvt_tools::GQSVTControls::direct(controls),
+			matrix, admit_direct_controls(controls),
 			qsvt_tools::GQSVTPostselection::Odd,
 			qsvt_tools::GQSVTStrategy::Hermitianized);
 	REQUIRE(circuit_opt.has_value());
@@ -139,7 +147,7 @@ TEST_CASE("GQSVT inverse polynomial matches expected odd SVT on basis states",
           "[integration][qsvt][inverse][basis]") {
 	auto [matrix, controls, expected_inverse] = inverse_poly_test_inputs();
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, qsvt_tools::GQSVTControls::direct(controls),
+			matrix, admit_direct_controls(controls),
 			qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 	REQUIRE(circuit_opt.has_value());
 	auto const& layout = require_gqsvt_layout(*circuit_opt);
@@ -178,7 +186,7 @@ TEST_CASE("GQSVT inverse polynomial maps arbitrary state vector correctly",
           "[integration][qsvt][inverse][state]") {
 	auto [matrix, controls, expected_inverse] = inverse_poly_test_inputs();
 	auto circuit_opt = qsvt_tools::create_gqsvt_circuit(
-			matrix, qsvt_tools::GQSVTControls::direct(controls),
+			matrix, admit_direct_controls(controls),
 			qsvt_tools::GQSVTPostselection::Odd, qsvt_tools::GQSVTStrategy::Auto);
 	REQUIRE(circuit_opt.has_value());
 	auto const& layout = require_gqsvt_layout(*circuit_opt);

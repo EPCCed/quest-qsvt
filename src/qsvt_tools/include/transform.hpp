@@ -19,8 +19,9 @@ class ProjectedEncodingFactoryAccess;
 namespace qsvt_tools {
 
 namespace detail {
+class GQSVTFactoryAccess;
 class StandardQSVTFactoryAccess;
-}
+}  // namespace detail
 
 enum class TransformBuildErrorCode : std::uint8_t {
 	invalid_encoding,
@@ -55,6 +56,7 @@ class LogicalSubspaceLayout final {
 	circuit::IsometryHandle isometry_;
 
 	friend class encoding::detail::ProjectedEncodingFactoryAccess;
+	friend class detail::GQSVTFactoryAccess;
 	friend class detail::StandardQSVTFactoryAccess;
 };
 

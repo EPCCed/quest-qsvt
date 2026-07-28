@@ -59,19 +59,21 @@ CircuitBuildResult Circuit::build_gqsvt_circuit(
 		return std::unexpected(qubitized_operator.error());
 	}
 
-	auto first_control =
+	auto final_control =
 			Circuit::from_gate(gates::StateControlledUnitaryOperation(
-					{}, {}, {gqsp_ancilla}, control_gates.front()));
-	if (!first_control) {
-		return std::unexpected(first_control.error());
+					{}, {}, {gqsp_ancilla}, control_gates.back()));
+	if (!final_control) {
+		return std::unexpected(final_control.error());
 	}
 	std::vector<Circuit> nodes;
 	nodes.reserve(2U * control_gates.size() - 1U);
-	nodes.push_back(std::move(*first_control));
+	// The controls encode the algebraic Ni product.  Reverse them into physical
+	// time so column-state multiplication recovers G0 D ... D GdK.
+	nodes.push_back(std::move(*final_control));
 
 	std::vector<int> const gqsp_control = {gqsp_ancilla};
 	std::vector<int> const anti_control_state = {0};
-	for (std::size_t i = 1; i < control_gates.size(); ++i) {
+	for (auto i = control_gates.size() - 1U; i-- > 0U;) {
 		auto controlled_operator =
 				qubitized_operator->controlled(gqsp_control, anti_control_state);
 		if (!controlled_operator) {

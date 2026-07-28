@@ -19,11 +19,15 @@ auto constant_controls(driver_common::PolyVariant const& poly_variant)
 		                std::abs(constant)));
 	}
 
-	double const off_diagonal = std::sqrt(std::max(0.0, 1.0 - magnitude_sq));
-	Eigen::Matrix2cd gate;
-	gate << constant, off_diagonal, off_diagonal, -std::conj(constant);
+	auto const psi = std::array{std::asin(std::min(1.0, std::abs(constant)))};
+	auto const phi = std::array{std::arg(constant)};
+	auto controls =
+			driver_common::qsp_solvers::make_gqsp_control_sequence<double>(psi, phi);
+	if (!controls) {
+		return std::unexpected("Failed to construct constant Ni controls");
+	}
 	return std::optional<std::vector<Eigen::Matrix2cd>>{
-			std::vector<Eigen::Matrix2cd>{gate}};
+			std::move(controls->gates)};
 }
 
 auto solve_controls(driver_common::PolyVariant const& poly_variant)
