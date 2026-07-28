@@ -26,7 +26,6 @@
 #include <block_encoding_io.hpp>
 #include <cli_driver.hpp>
 #include <encoding/block_encoding.hpp>
-#include <gates.hpp>
 #include <json_reader.hpp>
 #include <pennylane_inverse_catalog.hpp>
 #include <qsvt_driver.hpp>
@@ -212,6 +211,17 @@ class TempPath {
                                             std::vector<double> const& angles) {
 	test::support::ClassicPhaseJson payload{
 			.convention = "pyqsp-wx-symmetric",
+			.angles = angles,
+	};
+	auto err = glz::write_file_json(payload, path.string(), std::string{});
+	REQUIRE_FALSE(err);
+}
+
+[[maybe_unused]] void write_laurent_angles_json(
+		std::filesystem::path const& path,
+		std::vector<double> const& angles) {
+	test::support::ClassicPhaseJson payload{
+			.convention = "pyqsp-wx-laurent",
 			.angles = angles,
 	};
 	auto err = glz::write_file_json(payload, path.string(), std::string{});

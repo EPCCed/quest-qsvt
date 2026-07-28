@@ -3,11 +3,10 @@
 namespace qsvt::driver::impl {
 
 auto constant_controls(driver_common::PolyVariant const& poly_variant)
-		-> std::expected<std::optional<std::vector<Eigen::Matrix2cd>>,
-                     std::string> {
+		-> std::expected<std::optional<GQSPControlSequence>, std::string> {
 	auto constant_target = constant_target_from_variant(poly_variant);
 	if (!constant_target) {
-		return std::optional<std::vector<Eigen::Matrix2cd>>{};
+		return std::optional<GQSPControlSequence>{};
 	}
 
 	std::complex<double> const constant = *constant_target;
@@ -26,12 +25,11 @@ auto constant_controls(driver_common::PolyVariant const& poly_variant)
 	if (!controls) {
 		return std::unexpected("Failed to construct constant Ni controls");
 	}
-	return std::optional<std::vector<Eigen::Matrix2cd>>{
-			std::move(controls->gates)};
+	return std::optional<GQSPControlSequence>{std::move(*controls)};
 }
 
 auto solve_controls(driver_common::PolyVariant const& poly_variant)
-		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
+		-> std::expected<GQSPControlSequence, std::string> {
 	auto constant = constant_controls(poly_variant);
 	if (!constant) {
 		return std::unexpected(constant.error());
@@ -86,18 +84,17 @@ auto solve_controls(driver_common::PolyVariant const& poly_variant)
 	if (controls.gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
-	return controls.gates;
+	return controls;
 }
 
 auto solve_route_controls(PolynomialRouteInfo const& route)
-		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
+		-> std::expected<GQSPControlSequence, std::string> {
 	return solve_controls(route.original_variant);
 }
 
 auto solve_inverse_controls(inverse_selection const& selection)
-		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
-	return driver_common::detail::with_inverse_catalog_retry<
-			std::vector<Eigen::Matrix2cd>>(
+		-> std::expected<GQSPControlSequence, std::string> {
+	return driver_common::detail::with_inverse_catalog_retry<GQSPControlSequence>(
 			selection,
 			{
 					.relaxed_after = "NLFT synthesis failure",

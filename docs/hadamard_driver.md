@@ -11,7 +11,8 @@ It covers CLI usage, input/output contracts, subcommand behavior, and implementa
 
 ## 1. Purpose
 
-`hadamard_test_bin` is an end-user CLI wrapper around `qsvt_tools::hadamard::run_overlap_test(...)`.
+`hadamard_test_bin` is an end-user CLI wrapper around the typed
+`qsvt_tools::hadamard::run_overlap(...)` overloads.
 
 It provides:
 
@@ -160,8 +161,8 @@ Output JSON keys:
 - `e_success` (number)
 - `signal_2p_minus_1` (number)
 - `overlap_estimate` (number)
-- `normalized_overlap` (number or `null`)
-- `w_norm` (number or `null`)
+- `normalized_overlap` (number, omitted when unavailable)
+- `w_norm` (number, omitted when the modulus pass is disabled or unavailable)
 
 Example:
 
@@ -172,29 +173,48 @@ Example:
   "e_success": 0.50123,
   "signal_2p_minus_1": 0.000246,
   "overlap_estimate": 0.000247,
-  "normalized_overlap": null,
   "w_norm": 0.102
 }
 ```
+
+`e_success` is the absolute success probability of the complete transformed
+branch, not a probability conditional on an earlier projection. The real
+overlap estimate obeys
+
+```text
+overlap_estimate = signal_2p_minus_1 * scale_c * e_success
+```
+
+for `qsvt-inverse`. Optional keys are omitted rather than serialized as
+`null`, so consumers should distinguish an unavailable measurement from a
+measured zero.
 
 ## 6. Runtime Flow (Implementation)
 
 In `qsvt::hadamard_driver::run(...)`:
 
 1. Configure log level from `--quiet/--verbose`.
-2. Initialize QuEST environment (RAII guard).
+2. Ensure the process QuEST environment is initialized, then enter a lexical
+   scope that destroys every prepared native owner before finalization.
 3. Load `psi` and `phi` state vectors.
-4. Translate the selected subcommand to `qsvt_tools::hadamard::HadamardMode`.
+4. Translate the selected subcommand to the matching typed overlap overload.
 5. Load matrix when required (`matvec`, `qsvt-inverse`).
 6. For `qsvt-inverse`:
    - enforce `--scale-c`
    - parse `--qsp` payload if provided, else select a Pennylane inverse family by condition number
-   - convert parsed payload to exact generalized control gates
-   - map postselection enum to library enum
-7. Invoke `qsvt_tools::hadamard::run_overlap_test(inputs, options)`.
+   - preserve paper-native `phi`/`psi` order in a `GQSPControlSequence`
+   - admit it with `GQSVTControls::direct(...)`
+   - construct a `GQSVTTransform`; its selected route, parity, layout, and
+     continuation stages are authoritative
+   - map `auto` to odd postselection and explicit values directly
+7. Invoke the matching typed `qsvt_tools::hadamard::run_overlap(...)`
+   overload. The overlap engine prepares the immutable DAG and, for staged
+   generalized transforms, retains every continuation and projector resource.
 8. Print summary + JSON.
 9. Optionally write JSON file.
-10. Return `EXIT_SUCCESS` on success, `EXIT_FAILURE` on validation/load/solver/runtime errors.
+10. Destroy all prepared native owners before the borrowed QuEST environment
+    is finalized, then return `EXIT_SUCCESS`; validation/load/solver/runtime
+    errors return `EXIT_FAILURE` without writing a report file.
 
 ## 7. Postselection Semantics
 
@@ -202,10 +222,14 @@ Driver flag `--postselection` accepts `auto|odd|even|none`.
 
 Current mapping in the driver implementation:
 
-- `auto` maps to `none`
+- `auto` maps to `odd`
 - `odd`, `even`, `none` map directly
 
-Note: the overlap core currently performs explicit ancilla-success projection internally per mode; `OverlapInputs::postselection` exists for extended compatibility and future controls.
+Odd and even modes report the absolute retained probability across the full
+typed transform. `none` performs no projector and is valid only for the
+admitted unitary circuit. Conditioning is an explicit operation in the typed
+execution layer; the overlap result keeps its absolute and conditional
+probability ledger separate.
 
 ## 8. Error Behavior
 

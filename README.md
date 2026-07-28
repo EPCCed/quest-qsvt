@@ -170,52 +170,48 @@ Polynomial solving is solver-first. When `solve` omits `--qsp`, the driver selec
 ### C++ API
 
 ```cpp
+#include "backend/quest_executor.hpp"
+#include "circuit/stats.hpp"
 #include "matrix_reader.hpp"
+#include "qsp_phase_convention.hpp"
 #include "standard_qsvt.hpp"
-#include "qsvt_driver.hpp"
 
-// Initialise QuEST
+// Keep one continuously active environment around every prepared owner.
 initQuESTEnv();
+auto const succeeded = [&] {
+    Eigen::MatrixXcd dense = Eigen::MatrixXcd::Identity(2, 2);
+    auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
+            std::array{0.1, 0.2, 0.1});
+    if (!phases) {
+        spdlog::error("Invalid py-qsp phase sequence");
+        return false;
+    }
 
-auto matrix_result = utils::reader::read_h5_matrix("matrix.h5");
-if (!matrix_result) {
-    spdlog::error("Matrix load failed: {}", matrix_result.error());
-    return 1;
-}
+    auto transform = qsvt_tools::create_qsvt_transform(dense, *phases);
+    if (!transform) {
+        spdlog::error("QSVT transform admission failed: {}",
+                      transform.error().detail);
+        return false;
+    }
 
-Eigen::MatrixXcd dense =
-        qsvt::driver::detail::convert_to_dense(matrix_result.value());
+    qsvt_tools::backend::quest::QuESTExecutor executor;
+    auto prepared = executor.prepare(transform->circuit());
+    if (!prepared || !prepared->required_qubits()) {
+        spdlog::error("QSVT preparation failed");
+        return false;
+    }
 
-auto const qubits_expected =
-        qsvt::driver::detail::compute_required_qubits(
-                dense, qsvt::driver::QSVTMethod::Classic);
-if (!qubits_expected) {
-    spdlog::error("{}", qubits_expected.error());
-    return 1;
-}
-
-Qureg qureg = createQureg(qubits_expected.value());
-initZeroState(qureg);
-
-auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
-        std::array{0.1, 0.2, 0.1});
-if (!phases) {
-    spdlog::error("Invalid py-qsp phase sequence");
-    return 1;
-}
-
-auto circuit = qsvt_tools::create_qsvt_circuit(dense, *phases);
-if (!circuit) {
-    spdlog::error("QSVT circuit build failed: {}",
-                  qsvt_tools::circuit::circuit_build_error_label(circuit.error()));
-    return 1;
-}
-
-circuit->apply(qureg);
-reportQureg(qureg);
-
-destroyQureg(qureg);
+    Qureg qureg = createQureg(*prepared->required_qubits());
+    initZeroState(qureg);
+    auto execution = prepared->execute(qureg);
+    if (execution) {
+        reportQureg(qureg);
+    }
+    destroyQureg(qureg);
+    return execution.has_value();
+}(); // The prepared plan is destroyed here, while QuEST is still active.
 finalizeQuESTEnv();
+return succeeded ? 0 : 1;
 ```
 
 ### Input File Formats
@@ -270,16 +266,38 @@ Precomputed angle sets are spectrum-specific artifacts. Reusing fixed angles acr
 qubit shift add only scalar graph nodes; they do not copy dense matrices. Dense
 oracles are held by identity-shared immutable payloads, while canonical
 coordinate projectors execute through QuEST phase primitives without a dense
-matrix. Each application owns its native-matrix cache and one arity-sized
-structured scratch allocation, and releases every native resource before
-returning.
+matrix. A prepared execution owner retains its native-matrix cache and one
+arity-sized structured scratch allocation for warm reuse, then releases every
+native resource when that owner leaves its active-environment scope. One-shot
+execution helpers destroy their temporary prepared owner before returning.
 
 The degree-100, `1024 x 1024` standard-QSVT case that would contain roughly
 12.6 GiB of duplicated matrices in a fully expanded operation vector now keeps
 one shared oracle payload, structural projectors, bounded execution storage,
-and `O(d)` scalar DAG nodes. Use `Circuit::storage_stats()` and
-`Circuit::apply_with_stats()` to inspect those properties. Opt-in Catch2
-benchmarks cover degrees 1, 16, 64, and 128.
+and `O(d)` scalar DAG nodes. Inspect persistent storage with
+`circuit::storage_stats(transform.circuit())`, then prepare once with
+`backend::quest::QuESTExecutor::prepare(...)` and inspect the returned
+`PreparedCircuit::stats()`.
+
+Memory reports deliberately keep distinct quantities separate:
+
+- persistent immutable-DAG host bytes;
+- total prepared host-model bytes;
+- native host element bytes and, where QuEST exposes enough information, the
+  modeled native-device element bytes;
+- resident and largest structured-scratch bytes;
+- the Qureg's logical amplitude bytes; and
+- externally measured process peak RSS.
+
+The shared main/continuation program, transform-owner shells, and projector
+elements are checked, non-overlapping breakdowns of the corresponding prepared
+aggregate, not additional memory to add a second time.
+The Qureg figure is a single-node state-vector model,
+`numAmps * sizeof(qcomp)`; it excludes allocator overhead, distributed or
+device copies, and the different storage model of a density-matrix register.
+Allocator overhead and backend-private storage make RSS a separate empirical
+observation, so the driver never presents a synthetic sum as process memory.
+Opt-in Catch2 benchmarks cover degrees 1, 16, 64, and 128.
 
 **External oracle validation**
 

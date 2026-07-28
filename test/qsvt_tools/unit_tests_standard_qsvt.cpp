@@ -8,51 +8,21 @@
 
 #include <quest.h>
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 #include <cmath>
 #include <complex>
 #include <Eigen/Eigen>
-#include <numbers>
 #include <numeric>
 #include <ranges>
-#include <span>
+#include <utility>
 #include <vector>
 
 namespace {
 auto random_hermitian_matrix(int size) -> Eigen::MatrixXcd {
 	static auto rng = test::support::make_rng(42U);
 	return test::support::random_hermitian_matrix(size, rng);
-}
-
-auto wx_to_runtime_phases(std::span<double const> phases)
-		-> std::vector<double> {
-	std::vector<double> shifted{phases.begin(), phases.end()};
-	if (shifted.empty()) {
-		return shifted;
-	}
-	shifted.front() -= std::numbers::pi / 4.0;
-	if (shifted.size() == 1U) {
-		shifted.front() -= std::numbers::pi / 4.0;
-		return shifted;
-	}
-	for (std::size_t idx = 1; idx + 1 < shifted.size(); ++idx) {
-		shifted[idx] -= std::numbers::pi / 2.0;
-	}
-	shifted.back() -= std::numbers::pi / 4.0;
-	return shifted;
-}
-
-auto wx_runtime_controls(std::span<double const> phases)
-		-> std::vector<Eigen::Matrix2cd> {
-	auto const shifted = wx_to_runtime_phases(phases);
-	std::vector<Eigen::Matrix2cd> controls;
-	controls.reserve(shifted.size());
-	for (double const phase : shifted) {
-		controls.push_back(
-				qsvt_tools::gates::qubit_r_gate_matrix(std::numbers::pi / 2.0, phase));
-	}
-	return controls;
 }
 }  // namespace
 
@@ -82,9 +52,16 @@ TEST_CASE("QSVT circuit creation with tagged py-qsp Wx phases",
 	REQUIRE(circuit.size() > 2 * num_phases - 1);
 
 	SECTION("Circuit Differs From GQSVT Construction") {
-		auto const controls = wx_runtime_controls(qsvt_phases->values());
-		auto gqsvt_circuit_opt = qsvt_tools::create_gqsvt_circuit(
-				matrix, admit_direct_controls(controls));
+		constexpr auto psi = std::array{0.23, -0.41, 0.17};
+		constexpr auto phi = std::array{0.37, -0.29, 0.61};
+		auto controls =
+				qsp_tools::solvers::make_gqsp_control_sequence<double>(psi, phi);
+		REQUIRE(controls);
+		auto admitted_controls =
+				qsvt_tools::GQSVTControls::direct(std::move(*controls));
+		REQUIRE(admitted_controls);
+		auto gqsvt_circuit_opt =
+				qsvt_tools::create_gqsvt_circuit(matrix, std::move(*admitted_controls));
 		REQUIRE(gqsvt_circuit_opt);
 		REQUIRE(circuit.to_string() != gqsvt_circuit_opt->to_string());
 	}

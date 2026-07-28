@@ -1,9 +1,13 @@
 #pragma once
 
-#include <circuit/ir_family.hpp>
 #include <circuit/circuit.hpp>
+#include <circuit/ir_family.hpp>
 
 #include <cstddef>
+#include <iterator>
+#include <ranges>
+#include <span>
+#include <vector>
 
 namespace qsvt_tools::circuit {
 
@@ -58,12 +62,30 @@ namespace detail {
 
 [[nodiscard]] auto storage_stats_semantic_v1(void const* graph)
 		-> CircuitStorageStats;
+[[nodiscard]] auto storage_stats_semantic_v1(
+		std::span<void const* const> graphs) -> CircuitStorageStats;
 
 }  // namespace detail
 
 template <CircuitCapabilities Caps>
 auto storage_stats(Circuit<Caps> const& circuit) -> CircuitStorageStats {
 	return detail::storage_stats_semantic_v1(circuit.graph_.get());
+}
+
+// Identity-deduplicated storage retained jointly by several circuit roots.
+// Physical graphs, segments, and payloads are counted once by identity. The
+// logical gate count is the sum over supplied roots because each root remains
+// an execution stage. Root Circuit handles are excluded, as for one root.
+template <CircuitCapabilities Caps>
+auto storage_stats(std::span<Circuit<Caps> const> circuits)
+		-> CircuitStorageStats {
+	auto graphs = std::vector<void const*>{};
+	graphs.reserve(circuits.size());
+	std::ranges::transform(
+			circuits, std::back_inserter(graphs), [](auto const& circuit) {
+				return static_cast<void const*>(circuit.graph_.get());
+			});
+	return detail::storage_stats_semantic_v1(graphs);
 }
 
 }  // namespace qsvt_tools::circuit

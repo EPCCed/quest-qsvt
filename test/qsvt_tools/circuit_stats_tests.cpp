@@ -70,6 +70,10 @@ static_assert(std::same_as<decltype(CircuitStorageStats{}.complete), bool>);
 static_assert(
 		std::same_as<decltype(storage_stats(std::declval<UnitaryCircuit const&>())),
                  CircuitStorageStats>);
+static_assert(
+		std::same_as<decltype(storage_stats(
+										 std::declval<std::span<UnitaryCircuit const>>())),
+                 CircuitStorageStats>);
 static_assert(!HasArenaAccessor<UnitaryCircuit>);
 static_assert(noexcept(testing::probe_checked_stats_add(0U, 0U)));
 static_assert(noexcept(testing::probe_checked_stats_add(0U, 0U, 0U, 0U)));
@@ -258,6 +262,34 @@ TEST_CASE("Copies aliases and wrappers preserve identity-deduplicated backing",
 	CHECK(wrapper_stats.total_unique_payload_bytes ==
 	      original_stats.total_unique_payload_bytes);
 	CHECK(wrapper_stats.logical_gate_count == original_stats.logical_gate_count);
+}
+
+TEST_CASE("Multi-root stats deduplicate storage shared across execution stages",
+          "[circuit][stats][identity][multi-root]") {
+	auto const unitary = identity_unitary();
+	auto base =
+			freeze(gate(DenseUnitary{{Qubit{0U}}, unitary}), RegisterShape{2U});
+	REQUIRE(base);
+	auto first = freeze(adjoint(*base), RegisterShape{2U});
+	REQUIRE(first);
+	auto second = freeze(control(*base, controls({Control{Qubit{1U}, true}})),
+	                     RegisterShape{2U});
+	REQUIRE(second);
+
+	auto const roots = std::array{*first, *second};
+	auto const aggregate = storage_stats(std::span<UnitaryCircuit const>{roots});
+	auto const first_stats = storage_stats(*first);
+	auto const second_stats = storage_stats(*second);
+
+	CHECK(aggregate.unique_segment_count == 3U);
+	CHECK(aggregate.unique_unitary_payload_count == 1U);
+	CHECK(aggregate.unique_unitary_payload_bytes == unitary->bytes());
+	CHECK(aggregate.logical_gate_count == 2U);
+	CHECK(aggregate.total_unique_persistent_host_bytes <
+	      first_stats.total_unique_persistent_host_bytes +
+	          second_stats.total_unique_persistent_host_bytes);
+	CHECK(aggregate.complete);
+	CHECK_FALSE(aggregate.overflow);
 }
 
 TEST_CASE(

@@ -1,5 +1,288 @@
 #include "qsvt_driver_test_helpers.hpp"
 
+#include "detail.hpp"
+
+#include <charconv>
+#include <sstream>
+
+#include <spdlog/sinks/ostream_sink.h>
+
+namespace {
+
+class ScopedDefaultLogger final {
+ public:
+	explicit ScopedDefaultLogger(std::ostream& output)
+			: previous_{spdlog::default_logger()},
+				captured_{std::make_shared<spdlog::logger>(
+						"qsvt-driver-capture",
+						std::make_shared<spdlog::sinks::ostream_sink_mt>(output))} {
+		captured_->set_level(spdlog::level::trace);
+		captured_->set_pattern("%v");
+		spdlog::set_default_logger(captured_);
+	}
+
+	~ScopedDefaultLogger() { spdlog::set_default_logger(previous_); }
+
+	ScopedDefaultLogger(ScopedDefaultLogger const&) = delete;
+	auto operator=(ScopedDefaultLogger const&) -> ScopedDefaultLogger& = delete;
+	ScopedDefaultLogger(ScopedDefaultLogger&&) = delete;
+	auto operator=(ScopedDefaultLogger&&) -> ScopedDefaultLogger& = delete;
+
+ private:
+	std::shared_ptr<spdlog::logger> previous_;
+	std::shared_ptr<spdlog::logger> captured_;
+};
+
+auto logged_size(std::string_view text, std::string_view label)
+		-> std::optional<std::size_t> {
+	auto const found = text.find(label);
+	if (found == std::string_view::npos) {
+		return std::nullopt;
+	}
+	auto const first = text.find_first_not_of(' ', found + label.size());
+	if (first == std::string_view::npos) {
+		return std::nullopt;
+	}
+	auto value = std::size_t{};
+	auto const last = text.find('\n', first);
+	auto const end =
+			text.data() + (last == std::string_view::npos ? text.size() : last);
+	auto const parsed = std::from_chars(text.data() + first, end, value);
+	return parsed.ec == std::errc{} ? std::optional{value} : std::nullopt;
+}
+
+}  // namespace
+
+TEST_CASE("verbose typed execution reports disjoint storage categories",
+          "[qsvt-driver][integration][verbose][storage]") {
+	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
+	matrix(0, 1) = 0.75;
+	TempPath matrix_file{"matrix-verbose", ".h5"};
+	TempPath polynomial_file{"poly-verbose", ".json"};
+	write_dense_matrix_h5(matrix_file.path, matrix);
+	write_polynomial_json(polynomial_file.path, {0.0, 0.5},
+	                      utils::reader::json::Basis::Monomial);
+
+	auto const config = qsvt::driver::CliConfig{
+			.matrix_path = matrix_file.path,
+			.embedded_operator_file = std::nullopt,
+			.qsp_input_path = polynomial_file.path,
+			.verbose = true,
+			.quiet = true,
+			.workflow = WorkflowMode::Embedded,
+			.method = QSVTMethod::Generalized,
+			.rhs_state_file = std::nullopt,
+			.state_file = std::nullopt,
+			.data_state_file = std::nullopt,
+			.preset_state = InitialStatePreset::Plus,
+			.state_output = std::nullopt,
+			.solution_output = std::nullopt,
+			.postselection = PostselectionMode::Auto,
+			.generalized_strategy = qsvt_tools::GQSVTStrategy::Auto,
+	};
+
+	std::ostringstream log;
+	{
+		ScopedDefaultLogger capture{log};
+		REQUIRE(qsvt::driver::run_simulation(config) == EXIT_SUCCESS);
+	}
+	auto const text = log.str();
+	for (auto const label : {
+					 "Postselection input probability (absolute):",
+					 "Postselection success probability (absolute):",
+					 "Postselection conditioned:",
+					 "Circuit persistent host model bytes:",
+					 "Circuit persistent storage complete:",
+					 "Circuit persistent storage overflow:",
+					 "Prepared host model total bytes:",
+					 "Prepared shared program host model bytes:",
+					 "Prepared transform owner host bytes:",
+					 "Prepared native host element bytes:",
+					 "Prepared modeled native device element bytes:",
+					 "Prepared structured scratch resident bytes:",
+					 "Prepared largest structured scratch bytes:",
+					 "Prepared structured scratch matrix count:",
+					 "Prepared native matrix compilations:",
+					 "Prepared native matrix cache hits:",
+					 "Prepared live native handles:",
+					 "Prepared main instruction count:",
+					 "Prepared continuation instruction count:",
+					 "Prepared host model arithmetic complete:",
+					 "Prepared host model overflow:",
+					 "Warm execution instructions applied:",
+					 "Warm execution preparation storage blocks:",
+					 "Warm execution application storage blocks:",
+					 "Warm execution native matrix compilations:",
+					 "Warm execution scratch refills:",
+					 "Warm execution scratch syncs:",
+					 "QuEST state-vector logical amplitude bytes:",
+					 "Measured process peak RSS (external): not measured by driver",
+			 }) {
+		INFO(label);
+		CHECK(text.find(label) != std::string::npos);
+	}
+	auto const total = logged_size(text, "Prepared host model total bytes:");
+	auto const shared =
+			logged_size(text, "Prepared shared program host model bytes:");
+	auto const owners = logged_size(text, "Prepared transform owner host bytes:");
+	auto const projectors =
+			logged_size(text, "Prepared projector host element bytes:");
+	auto const main = logged_size(text, "Prepared main instruction count:");
+	auto const continuation =
+			logged_size(text, "Prepared continuation instruction count:");
+	auto const applied =
+			logged_size(text, "Warm execution instructions applied:");
+	REQUIRE(total);
+	REQUIRE(shared);
+	REQUIRE(owners);
+	REQUIRE(projectors);
+	REQUIRE(main);
+	REQUIRE(continuation);
+	REQUIRE(applied);
+	CHECK(*total == *shared + *owners + *projectors);
+	CHECK(*applied == *main + *continuation);
+	CHECK(text.find("Prepared host model arithmetic complete: true") !=
+	      std::string::npos);
+	CHECK(text.find("Prepared host model overflow: false") != std::string::npos);
+}
+
+TEST_CASE(
+		"typed execution records absolute probability before separate conditioning",
+		"[qsvt-driver][integration][postselection][typed]") {
+	using namespace qsvt::driver::impl;
+	auto const matrix = Eigen::Matrix2cd::Identity().eval();
+	auto const input = OperatorInput{
+			.matrix = matrix,
+			.geometry = describe_matrix_geometry(matrix),
+			.factory = {},
+			.alpha = 0.0,
+	};
+	auto const polynomial = utils::reader::json::Polynomial{
+			.coefficients = {0.0, 0.5},
+			.basis = utils::reader::json::Basis::Monomial,
+			.parameters = {},
+			.minimum_order = 0,
+	};
+	auto built = polynomial_gqsvt_spec(polynomial, input, WorkflowMode::Embedded,
+	                                   PostselectionMode::Auto,
+	                                   qsvt_tools::GQSVTStrategy::Auto);
+	REQUIRE(built);
+	REQUIRE(built->transform.postselection().requested() ==
+	        qsvt_tools::GQSVTPostselection::Odd);
+	auto spec = TransformSpec{std::in_place_type<GQSVTSpec>, std::move(*built)};
+
+	auto solve_plan = prepare_transform(spec);
+	REQUIRE(solve_plan);
+	auto width = required_qubits(*solve_plan);
+	REQUIRE(width);
+	auto embedded_input = embed_logical_state(
+			input_layout(spec), test::support::basis_state(2, 0), *width);
+	REQUIRE(embedded_input);
+	auto initialize = [&](Qureg& qureg) {
+		auto amplitudes = eigen_to_qcomp_vector(*embedded_input);
+		initArbitraryPureState(qureg, amplitudes.data());
+	};
+
+	QuregGuard solve_register{*width};
+	initialize(solve_register.qureg);
+	auto subnormalised = run_transform(*solve_plan, spec, solve_register.qureg,
+	                                   WorkflowMode::Solve);
+	REQUIRE(subnormalised);
+	REQUIRE(subnormalised->postselection);
+	CHECK_FALSE(subnormalised->conditioned);
+	CHECK_THAT(calcTotalProb(solve_register.qureg),
+	           Catch::Matchers::WithinAbs(
+								 subnormalised->postselection->output_probability, 1e-12));
+	CHECK(subnormalised->postselection->output_probability < 1.0);
+
+	auto conditioned = qsvt_tools::backend::quest::condition(
+			solve_register.qureg, *subnormalised->postselection);
+	REQUIRE(conditioned);
+	CHECK_THAT(calcTotalProb(solve_register.qureg),
+	           Catch::Matchers::WithinAbs(1.0, 1e-12));
+	auto const manually_conditioned = qureg_amps_to_eigen(solve_register.qureg);
+
+	auto embedded_plan = prepare_transform(spec);
+	REQUIRE(embedded_plan);
+	QuregGuard embedded_register{*width};
+	initialize(embedded_register.qureg);
+	auto embedded = run_transform(*embedded_plan, spec, embedded_register.qureg,
+	                              WorkflowMode::Embedded);
+	REQUIRE(embedded);
+	REQUIRE(embedded->postselection);
+	CHECK(embedded->conditioned);
+	CHECK_THAT(embedded->postselection->output_probability,
+	           Catch::Matchers::WithinAbs(
+								 subnormalised->postselection->output_probability, 1e-12));
+	CHECK_THAT(calcTotalProb(embedded_register.qureg),
+	           Catch::Matchers::WithinAbs(1.0, 1e-12));
+	auto const embedded_conditioned =
+			qureg_amps_to_eigen(embedded_register.qureg);
+	CHECK((embedded_conditioned - manually_conditioned).norm() < 1e-12);
+}
+
+TEST_CASE("typed driver none postselection executes only the admitted unitary",
+          "[qsvt-driver][integration][postselection][none][typed]") {
+	using namespace qsvt::driver::impl;
+	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
+	matrix(0, 1) = 0.75;
+	auto const input = OperatorInput{
+			.matrix = matrix,
+			.geometry = describe_matrix_geometry(matrix),
+			.factory = {},
+			.alpha = 0.0,
+	};
+	auto const angles = json_gqsp_angles{
+			.phi = {0.2, -0.1, 0.3},
+			.psi = {0.0, 0.1, -0.2},
+	};
+	auto built = make_gqsp_spec(angles, input, WorkflowMode::Embedded,
+	                            PostselectionMode::None,
+	                            qsvt_tools::GQSVTStrategy::Hermitianized);
+	REQUIRE(built);
+	REQUIRE(built->transform.postselection().requested() ==
+	        qsvt_tools::GQSVTPostselection::None);
+	auto spec = TransformSpec{std::in_place_type<GQSVTSpec>, std::move(*built)};
+	auto plan = prepare_transform(spec);
+	REQUIRE(plan);
+	auto width = required_qubits(*plan);
+	REQUIRE(width);
+
+	Eigen::VectorXcd state(static_cast<Eigen::Index>(
+			std::size_t{1} << static_cast<unsigned>(*width)));
+	std::ranges::generate(state, [index = std::size_t{}]() mutable {
+		auto const value = static_cast<double>(index++);
+		return std::complex<double>{0.25 + 0.03 * value, -0.1 + 0.02 * value};
+	});
+	state.normalize();
+	auto initialize = [&](Qureg& qureg) {
+		auto amplitudes = eigen_to_qcomp_vector(state);
+		initArbitraryPureState(qureg, amplitudes.data());
+	};
+
+	QuregGuard actual_register{*width};
+	QuregGuard reference_register{*width};
+	initialize(actual_register.qureg);
+	initialize(reference_register.qureg);
+	auto actual =
+			run_transform(*plan, spec, actual_register.qureg, WorkflowMode::Embedded);
+	REQUIRE(actual);
+	REQUIRE(actual->postselection);
+	CHECK_FALSE(actual->conditioned);
+	CHECK_THAT(actual->postselection->input_probability,
+	           Catch::Matchers::WithinAbs(1.0, 1e-12));
+	CHECK_THAT(actual->postselection->output_probability,
+	           Catch::Matchers::WithinAbs(1.0, 1e-12));
+
+	auto const& transform = std::get<GQSVTSpec>(spec).transform;
+	auto reference = qsvt_tools::backend::quest::QuESTExecutor{}.execute(
+			transform.circuit(), reference_register.qureg);
+	REQUIRE(reference);
+	CHECK((qureg_amps_to_eigen(actual_register.qureg) -
+	       qureg_amps_to_eigen(reference_register.qureg))
+	          .norm() < 1e-12);
+}
+
 TEST_CASE(
 		"run_simulation generalized auto routes postselected Hermitian polynomials "
 		"through Hermitianization and rejects direct",
@@ -95,6 +378,9 @@ TEST_CASE(
 	auto aligned_multiplication =
 			align_global_phase(*multiplication_state, *auto_state);
 	REQUIRE((aligned_multiplication - *auto_state).norm() < 1e-10);
+	auto aligned_hermitianized =
+			align_global_phase(*hermitianized_state, *auto_state);
+	REQUIRE((aligned_hermitianized - *auto_state).norm() < 1e-10);
 }
 
 TEST_CASE(
@@ -249,6 +535,7 @@ TEST_CASE(
 
 		qsvt::driver::CliConfig const cfg{
 				.matrix_path = matrix_file.path,
+				.embedded_operator_file = std::nullopt,
 				.qsp_input_path = poly_file.path,
 				.verbose = false,
 				.quiet = true,

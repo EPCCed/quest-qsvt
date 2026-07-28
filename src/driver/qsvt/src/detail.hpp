@@ -9,24 +9,31 @@
 #include "qsvt_driver.hpp"
 #include "standard_qsvt.hpp"
 
+#include <backend/quest_executor.hpp>
+#include <backend/quest_transforms.hpp>
+#include <circuit/stats.hpp>
+
 #include <quest.h>
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <complex>
+#include <concepts>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -56,6 +63,7 @@ using RuntimeBlockEncoding =
 		qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>;
 using ProjectedUnitaryEncoding =
 		qsvt_tools::encoding::ProjectedUnitaryEncodingCircuit;
+using GQSPControlSequence = qsp_tools::solvers::GQSPControlSequence<double>;
 
 template <typename T>
 constexpr bool always_false_v = false;
@@ -109,14 +117,42 @@ struct PolynomialRouteInfo {
 };
 
 struct GQSVTSpec {
-	qsvt_tools::circuit::Circuit circuit;
-	qsvt_tools::GQSVTStrategy strategy = qsvt_tools::GQSVTStrategy::Hermitianized;
-	qsvt_tools::GQSVTPostselection postselection =
-			qsvt_tools::GQSVTPostselection::None;
-	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
-	std::size_t control_gate_count = 0;
-	int total_qubits = 0;
+	qsvt_tools::GQSVTTransform transform;
+	std::size_t presentation_gate_count;
 };
+
+struct QSVTSpec {
+	qsvt_tools::QSVTTransform transform;
+	std::size_t presentation_phase_count;
+};
+
+using TransformSpec = std::variant<QSVTSpec, GQSVTSpec>;
+using PreparedTransform =
+		std::variant<qsvt_tools::backend::quest::PreparedCircuit,
+                 qsvt_tools::backend::quest::PreparedTransform>;
+
+struct TransformRunResult {
+	std::optional<qsvt_tools::PostselectionResult> postselection;
+	qsvt_tools::backend::quest::ExecutionStats execution;
+	bool conditioned = false;
+};
+
+using DriverErrorCause =
+		std::variant<std::string,
+                 qsvt_tools::TransformBuildError,
+                 qsvt_tools::backend::quest::PrepareError,
+                 qsvt_tools::backend::quest::ExecutionError,
+                 qsvt_tools::TransformExecutionError>;
+
+struct DriverError final {
+	template <typename Error>
+		requires std::constructible_from<DriverErrorCause, Error>
+	DriverError(Error&& error) : cause(std::forward<Error>(error)) {}
+
+	DriverErrorCause cause;
+};
+
+[[nodiscard]] auto format_driver_error(DriverError const& error) -> std::string;
 
 struct QuregGuard {
 	explicit QuregGuard(int num_qubits) : qureg{createQureg(num_qubits)} {}
@@ -138,9 +174,9 @@ auto postselection_to_parity(qsvt_tools::GQSVTPostselection postselection)
 		-> qsvt_tools::GQSVTParity;
 auto parity_to_postselection(qsvt_tools::GQSVTParity parity)
 		-> qsvt_tools::GQSVTPostselection;
-auto make_direct_controls(std::vector<Eigen::Matrix2cd> gates)
+auto make_direct_controls(GQSPControlSequence sequence)
 		-> std::expected<qsvt_tools::GQSVTControls, std::string>;
-auto make_multiplication_controls(std::vector<Eigen::Matrix2cd> gates,
+auto make_multiplication_controls(GQSPControlSequence sequence,
                                   qsvt_tools::GQSVTPostselection postselection)
 		-> std::expected<qsvt_tools::GQSVTControls, std::string>;
 auto resolve_classic_postselection(PostselectionMode requested)
@@ -159,11 +195,13 @@ auto load_vector(std::filesystem::path const& path,
 		-> std::expected<Eigen::VectorXcd, std::string>;
 auto make_preset_state(Eigen::Index dim, InitialStatePreset preset)
 		-> Eigen::VectorXcd;
-auto embed_original_rhs_classic(Eigen::VectorXcd const& rhs, int total_qubits)
-		-> Eigen::VectorXcd;
-auto extract_classic_solution(Eigen::VectorXcd const& state,
-                              Eigen::Index padded_dim,
-                              std::size_t phase_count) -> Eigen::VectorXcd;
+auto embed_logical_state(qsvt_tools::LogicalSubspaceLayout const& layout,
+                         Eigen::VectorXcd const& logical_state,
+                         int total_qubits)
+		-> std::expected<Eigen::VectorXcd, std::string>;
+auto extract_logical_state(qsvt_tools::LogicalSubspaceLayout const& layout,
+                           Eigen::VectorXcd const& physical_state)
+		-> std::expected<Eigen::VectorXcd, std::string>;
 auto crop_original_solution(Eigen::VectorXcd const& padded_solution,
                             Eigen::Index original_dim) -> Eigen::VectorXcd;
 auto normalize_solution(Eigen::VectorXcd solution)
@@ -176,26 +214,28 @@ auto make_runtime_block_encoding(
 auto make_block_encoding_factory(
 		utils::io::block_encoding::StoredBlockEncoding const& stored)
 		-> BlockEncodingFactory;
-auto capture_block_encoding_factory(RuntimeBlockEncoding const& encoding)
-		-> BlockEncodingFactory;
-auto load_runtime_block_encoding(OperatorInput const& input)
-		-> std::expected<RuntimeBlockEncoding, std::string>;
 auto load_projected_unitary_encoding(Eigen::MatrixXcd const& matrix,
                                      BlockEncodingFactory const& factory)
-		-> std::expected<ProjectedUnitaryEncoding, std::string>;
-auto is_projected_hermitian(RuntimeBlockEncoding const& encoding,
-                            double tolerance = 1e-12) -> bool;
+		-> std::expected<ProjectedUnitaryEncoding, DriverError>;
 auto analyze_solve_matrix(Eigen::MatrixXcd const& matrix)
 		-> std::expected<SolveMatrixInfo, std::string>;
-auto run_gqsvt(Qureg& qureg,
-               qsvt_tools::circuit::Circuit const& circuit,
-               qsvt_tools::GQSVTPostselection postselection,
-               bool renormalize_postselection) -> bool;
-auto run_qsvt(Qureg& qureg,
-              Eigen::MatrixXcd const& matrix,
-              ClassicPayload const& payload,
-              qsvt_tools::GQSVTPostselection postselection,
-              BlockEncodingFactory block_encoding_factory = {}) -> bool;
+auto prepare_transform(TransformSpec const& spec)
+		-> std::expected<PreparedTransform, DriverError>;
+auto run_transform(PreparedTransform& prepared,
+                   TransformSpec const& spec,
+                   Qureg& qureg,
+                   WorkflowMode workflow)
+		-> std::expected<TransformRunResult, DriverError>;
+auto required_qubits(PreparedTransform const& prepared)
+		-> std::expected<int, std::string>;
+auto input_layout(TransformSpec const& spec)
+		-> qsvt_tools::LogicalSubspaceLayout const&;
+auto output_layout(TransformSpec const& spec) -> std::optional<
+		std::reference_wrapper<qsvt_tools::LogicalSubspaceLayout const>>;
+void log_storage_stats(TransformSpec const& spec,
+                       PreparedTransform const& prepared,
+                       TransformRunResult const& run,
+                       Qureg const& qureg);
 
 auto route_poly(driver_common::PolyVariant const& variant)
 		-> std::expected<driver_common::PolyMonomial, std::string>;
@@ -211,13 +251,13 @@ auto compress_polynomial_by_parity(
 		-> std::expected<driver_common::PolyMonomial, std::string>;
 
 auto constant_controls(driver_common::PolyVariant const& poly_variant)
-		-> std::expected<std::optional<std::vector<Eigen::Matrix2cd>>, std::string>;
+		-> std::expected<std::optional<GQSPControlSequence>, std::string>;
 auto solve_controls(driver_common::PolyVariant const& poly_variant)
-		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string>;
+		-> std::expected<GQSPControlSequence, std::string>;
 auto solve_route_controls(PolynomialRouteInfo const& route)
-		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string>;
+		-> std::expected<GQSPControlSequence, std::string>;
 auto solve_inverse_controls(inverse_selection const& selection)
-		-> std::expected<std::vector<Eigen::Matrix2cd>, std::string>;
+		-> std::expected<GQSPControlSequence, std::string>;
 auto solve_classic_payload_from_variant(
 		driver_common::PolyVariant const& poly_variant)
 		-> std::expected<ClassicPayload, std::string>;
@@ -227,42 +267,39 @@ auto classic_inverse_payload(inverse_selection const& selection)
 auto inverse_gqsvt_spec(inverse_selection const& selection,
                         OperatorInput const& operator_input,
                         qsvt_tools::GQSVTStrategy requested_strategy)
-		-> std::expected<GQSVTSpec, std::string>;
-auto build_gqsvt_spec(Eigen::MatrixXcd const& matrix,
-                      BlockEncodingFactory block_encoding_factory,
+		-> std::expected<GQSVTSpec, DriverError>;
+auto build_gqsvt_spec(ProjectedUnitaryEncoding const& encoding,
                       qsvt_tools::GQSVTControls const& controls,
                       qsvt_tools::GQSVTPostselection postselection,
                       qsvt_tools::GQSVTStrategy strategy)
-		-> std::expected<GQSVTSpec, std::string>;
+		-> std::expected<GQSVTSpec, DriverError>;
+auto build_qsvt_spec(OperatorInput const& operator_input,
+                     ClassicPayload const& payload,
+                     PostselectionMode requested_postselection)
+		-> std::expected<QSVTSpec, DriverError>;
 auto embedded_postselection(PostselectionMode requested,
                             qsvt_tools::GQSVTParity parity)
 		-> std::expected<qsvt_tools::GQSVTPostselection, std::string>;
 auto solve_postselection(qsvt_tools::GQSVTParity parity)
 		-> std::expected<qsvt_tools::GQSVTPostselection, std::string>;
-auto resolve_generalized_strategy(
-		qsvt_tools::GQSVTStrategy requested_strategy,
-		bool projected_hermitian,
-		bool multiplication_compatible,
-		qsvt_tools::GQSVTPostselection resolved_postselection)
-		-> std::expected<qsvt_tools::GQSVTStrategy, std::string>;
 auto make_gqsp_spec(json_gqsp_angles const& input,
                     OperatorInput const& operator_input,
                     WorkflowMode workflow,
                     PostselectionMode requested_postselection,
                     qsvt_tools::GQSVTStrategy requested_strategy)
-		-> std::expected<GQSVTSpec, std::string>;
+		-> std::expected<GQSVTSpec, DriverError>;
 auto polynomial_gqsvt_spec(json_poly const& input,
                            OperatorInput const& operator_input,
                            WorkflowMode workflow,
                            PostselectionMode requested_postselection,
                            qsvt_tools::GQSVTStrategy requested_strategy)
-		-> std::expected<GQSVTSpec, std::string>;
+		-> std::expected<GQSVTSpec, DriverError>;
 auto make_gqsvt_spec(json_input const& input,
                      OperatorInput const& operator_input,
                      WorkflowMode workflow,
                      PostselectionMode requested_postselection,
                      qsvt_tools::GQSVTStrategy requested_strategy)
-		-> std::expected<GQSVTSpec, std::string>;
+		-> std::expected<GQSVTSpec, DriverError>;
 auto resolve_classic_payload(json_input const& input)
 		-> std::expected<ClassicPayload, std::string>;
 auto validate_solve_polynomial(driver_common::PolyVariant const& poly)

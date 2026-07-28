@@ -5,7 +5,15 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
+
+namespace qsvt_tools {
+struct TransformBuildError;
+namespace hadamard {
+struct HadamardError;
+}
+}  // namespace qsvt_tools
 
 namespace qsvt::hadamard_driver {
 
@@ -36,6 +44,13 @@ struct CliConfig {
 		-> std::optional<PostselectionMode>;
 [[nodiscard]] auto postselection_label(PostselectionMode mode)
 		-> std::string_view;
+
+namespace detail {
+[[nodiscard]] auto format_transform_build_error(
+		qsvt_tools::TransformBuildError const&) -> std::string;
+[[nodiscard]] auto format_hadamard_error(
+		qsvt_tools::hadamard::HadamardError const&) -> std::string;
+}  // namespace detail
 
 [[nodiscard]] auto run(CliConfig const& config) -> int;
 

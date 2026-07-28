@@ -23,6 +23,15 @@ struct PreparedTransformStats final {
 	std::size_t native_projector_host_element_bytes{};
 	std::size_t structured_scratch_matrices{};
 	std::size_t resident_scratch_element_bytes{};
+	/** Heap-owned transform/layout/projector shells, excluding native elements.
+	 */
+	std::size_t transform_owner_host_bytes{};
+	/** Shared program plus transform owners and native projector elements. */
+	std::size_t total_modeled_prepared_host_bytes{};
+	/** Shared-program and projector native host elements, counted once. */
+	std::size_t total_native_host_element_bytes{};
+	bool host_model_arithmetic_complete{true};
+	bool overflow{false};
 	PreparedCircuitStats shared_program{};
 	ExecutionStats last_execution{};
 };

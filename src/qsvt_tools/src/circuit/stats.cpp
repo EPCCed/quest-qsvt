@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -426,26 +427,58 @@ auto logical_gate_count_checked_v1(FrozenGraph const& graph)
 
 auto storage_stats_semantic_v1(void const* graph_pointer)
 		-> CircuitStorageStats {
+	auto const graph_pointers = std::array{graph_pointer};
+	return storage_stats_semantic_v1(graph_pointers);
+}
+
+auto storage_stats_semantic_v1(std::span<void const* const> graph_pointers)
+		-> CircuitStorageStats {
 	auto stats = CircuitStorageStats{};
 	auto checked = CheckedStats{stats};
-	if (graph_pointer == nullptr) {
-		stats.complete = false;
+	auto retained_graphs = std::unordered_set<FrozenGraph const*>{};
+	auto retained = std::unordered_set<ArenaSegment const*>{};
+	auto pending = std::vector<ArenaSegment const*>{};
+	auto payloads = PayloadAccounting{stats, checked};
+	auto logical = LogicalGateCountV1{};
+	auto logical_total = LogicalMemoCount{};
+	auto const* validation_graph = static_cast<FrozenGraph const*>(nullptr);
+	for (auto const* graph_pointer : graph_pointers) {
+		if (graph_pointer == nullptr) {
+			checked.incomplete();
+			continue;
+		}
+		auto const* graph = static_cast<FrozenGraph const*>(graph_pointer);
+		validation_graph = graph;
+		auto const root_logical = logical_gate_count_checked_v1(*graph);
+		logical_total = checked_logical_add(
+				logical_total,
+				LogicalMemoCount{.value = root_logical.value,
+		                     .saturated = root_logical.overflow},
+				logical);
+		logical.complete = logical.complete && root_logical.complete;
+		logical.overflow = logical.overflow || root_logical.overflow;
+		if (!retained_graphs.insert(graph).second) {
+			continue;
+		}
+		checked.add_bytes(stats.graph_capacity_bytes, sizeof(FrozenGraph));
+		checked.add_product(stats.graph_capacity_bytes,
+		                    graph->summary().used_qubits.capacity(), sizeof(Qubit));
+		checked.add_product(stats.graph_capacity_bytes,
+		                    graph->summary().target_qubits.capacity(),
+		                    sizeof(Qubit));
+		checked.add_product(stats.graph_capacity_bytes,
+		                    graph->summary().root_guards.capacity(),
+		                    sizeof(Control));
+		pending.push_back(graph->segment().get());
+	}
+	stats.logical_gate_count = logical_total.value;
+	stats.overflow = stats.overflow || logical.overflow;
+	stats.complete = stats.complete && logical.complete && !stats.overflow;
+
+	if (validation_graph == nullptr) {
 		return stats;
 	}
-	auto const& graph = *static_cast<FrozenGraph const*>(graph_pointer);
-	auto const view = SemanticViewV1{graph};
-
-	checked.add_bytes(stats.graph_capacity_bytes, sizeof(FrozenGraph));
-	checked.add_product(stats.graph_capacity_bytes,
-	                    graph.summary().used_qubits.capacity(), sizeof(Qubit));
-	checked.add_product(stats.graph_capacity_bytes,
-	                    graph.summary().target_qubits.capacity(), sizeof(Qubit));
-	checked.add_product(stats.graph_capacity_bytes,
-	                    graph.summary().root_guards.capacity(), sizeof(Control));
-
-	auto retained = std::unordered_set<ArenaSegment const*>{};
-	auto pending = std::vector<ArenaSegment const*>{graph.segment().get()};
-	auto payloads = PayloadAccounting{stats, checked};
+	auto const view = SemanticViewV1{*validation_graph};
 	while (!pending.empty()) {
 		auto const* segment = pending.back();
 		pending.pop_back();
@@ -525,11 +558,6 @@ auto storage_stats_semantic_v1(void const* graph_pointer)
 			}
 		}
 	}
-
-	auto const logical = logical_gate_count_checked_v1(graph);
-	stats.logical_gate_count = logical.value;
-	stats.overflow = stats.overflow || logical.overflow;
-	stats.complete = stats.complete && logical.complete && !stats.overflow;
 
 	checked.add_bytes(stats.total_unique_payload_bytes,
 	                  stats.unique_unitary_payload_bytes);

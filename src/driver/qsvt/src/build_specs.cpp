@@ -5,10 +5,11 @@ namespace qsvt::driver::impl {
 auto inverse_gqsvt_spec(inverse_selection const& selection,
                         OperatorInput const& operator_input,
                         qsvt_tools::GQSVTStrategy requested_strategy)
-		-> std::expected<GQSVTSpec, std::string> {
-	auto runtime_encoding = load_runtime_block_encoding(operator_input);
-	if (!runtime_encoding) {
-		return std::unexpected(runtime_encoding.error());
+		-> std::expected<GQSVTSpec, DriverError> {
+	auto encoding = load_projected_unitary_encoding(operator_input.matrix,
+	                                                operator_input.factory);
+	if (!encoding) {
+		return std::unexpected(encoding.error());
 	}
 
 	auto polynomial_route =
@@ -23,16 +24,9 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 		return std::unexpected(postselection.error());
 	}
 
-	auto strategy = resolve_generalized_strategy(
-			requested_strategy, is_projected_hermitian(*runtime_encoding),
-			polynomial_route->multiplication_compatible, *postselection);
-	if (!strategy) {
-		return std::unexpected(strategy.error());
-	}
-
 	auto const build_original_route =
 			[&](qsvt_tools::GQSVTStrategy original_strategy)
-			-> std::expected<GQSVTSpec, std::string> {
+			-> std::expected<GQSVTSpec, DriverError> {
 		auto controls = solve_inverse_controls(selection);
 		if (!controls) {
 			return std::unexpected(controls.error());
@@ -41,14 +35,20 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 		if (!admitted) {
 			return std::unexpected(admitted.error());
 		}
-		return build_gqsvt_spec(operator_input.matrix,
-		                        capture_block_encoding_factory(*runtime_encoding),
-		                        *admitted, *postselection, original_strategy);
+		return build_gqsvt_spec(*encoding, *admitted, *postselection,
+		                        original_strategy);
 	};
 
-	if (*strategy == qsvt_tools::GQSVTStrategy::Multiplication) {
+	auto const multiplication_requested =
+			requested_strategy == qsvt_tools::GQSVTStrategy::Multiplication;
+	auto const multiplication_candidate =
+			multiplication_requested ||
+			(requested_strategy == qsvt_tools::GQSVTStrategy::Auto &&
+	     polynomial_route->multiplication_compatible &&
+	     *postselection != qsvt_tools::GQSVTPostselection::None);
+	if (multiplication_candidate) {
 		if (!polynomial_route->monomial.has_value()) {
-			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+			if (multiplication_requested) {
 				return std::unexpected(
 						"Multiplication routing requires a polynomial payload convertible "
 						"to non-negative monomial support");
@@ -56,14 +56,14 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 			spdlog::warn(
 					"Falling back to hermitianized generalized routing because "
 					"multiplication preprocessing requires a monomial conversion");
-			return build_original_route(qsvt_tools::GQSVTStrategy::Hermitianized);
+			return build_original_route(qsvt_tools::GQSVTStrategy::Auto);
 		}
 
 		auto reduced_poly = compress_polynomial_by_parity(
 				*polynomial_route->monomial, postselection_to_parity(*postselection));
 		if (reduced_poly) {
 			auto reduced_controls = driver_common::detail::with_inverse_catalog_retry<
-					std::vector<Eigen::Matrix2cd>>(
+					GQSPControlSequence>(
 					selection,
 					{
 							.initial_error =
@@ -73,7 +73,7 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 							.exhausted_prefix = "",
 					},
 					[postselection](inverse_family const& family)
-							-> std::expected<std::vector<Eigen::Matrix2cd>, std::string> {
+							-> std::expected<GQSPControlSequence, std::string> {
 						auto family_route = classify_polynomial_route(
 								driver_common::make_inverse_polynomial_payload(family));
 						if (!family_route || !family_route->monomial.has_value()) {
@@ -97,20 +97,20 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 				if (!typed_controls) {
 					return std::unexpected(typed_controls.error());
 				}
-				return build_gqsvt_spec(
-						operator_input.matrix,
-						capture_block_encoding_factory(*runtime_encoding), *typed_controls,
-						*postselection, qsvt_tools::GQSVTStrategy::Multiplication);
+				return build_gqsvt_spec(*encoding, *typed_controls, *postselection,
+				                        multiplication_requested
+				                            ? qsvt_tools::GQSVTStrategy::Multiplication
+				                            : qsvt_tools::GQSVTStrategy::Auto);
 			}
 
-			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+			if (multiplication_requested) {
 				return std::unexpected(reduced_controls.error());
 			}
 			spdlog::warn(
 					"Falling back to hermitianized generalized routing after "
 					"multiplication synthesis failed: {}",
 					reduced_controls.error());
-		} else if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+		} else if (multiplication_requested) {
 			return std::unexpected(reduced_poly.error());
 		} else {
 			spdlog::warn(
@@ -119,41 +119,58 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 					reduced_poly.error());
 		}
 
-		return build_original_route(qsvt_tools::GQSVTStrategy::Hermitianized);
+		return build_original_route(qsvt_tools::GQSVTStrategy::Auto);
 	}
 
-	return build_original_route(*strategy);
+	if (multiplication_requested) {
+		return std::unexpected(
+				"Multiplication routing requires a polynomial payload with definite "
+				"odd or even parity in non-negative monomial support");
+	}
+	return build_original_route(requested_strategy);
 }
 
-auto build_gqsvt_spec(Eigen::MatrixXcd const& matrix,
-                      BlockEncodingFactory block_encoding_factory,
+auto build_gqsvt_spec(ProjectedUnitaryEncoding const& encoding,
                       qsvt_tools::GQSVTControls const& controls,
                       qsvt_tools::GQSVTPostselection postselection,
                       qsvt_tools::GQSVTStrategy strategy)
-		-> std::expected<GQSVTSpec, std::string> {
-	auto encoding =
-			load_projected_unitary_encoding(matrix, block_encoding_factory);
+		-> std::expected<GQSVTSpec, DriverError> {
+	auto transform = qsvt_tools::create_gqsvt_transform(encoding, controls,
+	                                                    postselection, strategy);
+	if (!transform) {
+		return std::unexpected(transform.error());
+	}
+	return GQSVTSpec{
+			.transform = std::move(*transform),
+			.presentation_gate_count = controls.sequence().gates.size(),
+	};
+}
+
+auto build_qsvt_spec(OperatorInput const& operator_input,
+                     ClassicPayload const& payload,
+                     PostselectionMode requested_postselection)
+		-> std::expected<QSVTSpec, DriverError> {
+	if (resolve_classic_postselection(requested_postselection) !=
+	    qsvt_tools::GQSVTPostselection::None) {
+		return std::unexpected(
+				"Classic QSVT does not support odd or even postselection");
+	}
+	auto encoding = load_projected_unitary_encoding(operator_input.matrix,
+	                                                operator_input.factory);
 	if (!encoding) {
 		return std::unexpected(encoding.error());
 	}
-	auto circuit = qsvt_tools::create_gqsvt_circuit(*encoding, controls,
-	                                                postselection, strategy);
-	if (!circuit) {
-		return std::unexpected("Failed to build generalized QSVT circuit");
+	auto transform = std::visit(
+			[&](auto const& phases) {
+				return qsvt_tools::create_qsvt_transform(*encoding, phases);
+			},
+			payload.phases);
+	if (!transform) {
+		return std::unexpected(transform.error());
 	}
-	auto const& layout_opt = circuit->gqsvt_layout();
-	if (!layout_opt.has_value()) {
-		return std::unexpected(
-				"Generalized QSVT circuit was built without layout metadata");
-	}
-	auto const layout = *layout_opt;
-	return GQSVTSpec{
-			.circuit = std::move(*circuit),
-			.strategy = layout.strategy,
-			.postselection = postselection,
-			.parity = layout.parity,
-			.control_gate_count = controls.sequence().gates.size(),
-			.total_qubits = layout.total_qubits(),
+	return QSVTSpec{
+			.transform = std::move(*transform),
+			.presentation_phase_count = phase_count_of(payload),
 	};
 }
 
@@ -185,64 +202,16 @@ auto solve_postselection(qsvt_tools::GQSVTParity parity)
 	return qsvt_tools::GQSVTPostselection::Odd;
 }
 
-auto resolve_generalized_strategy(
-		qsvt_tools::GQSVTStrategy requested_strategy,
-		bool projected_hermitian,
-		bool multiplication_compatible,
-		qsvt_tools::GQSVTPostselection resolved_postselection)
-		-> std::expected<qsvt_tools::GQSVTStrategy, std::string> {
-	using enum qsvt_tools::GQSVTStrategy;
-	switch (requested_strategy) {
-		case Auto:
-			if (projected_hermitian &&
-			    resolved_postselection == qsvt_tools::GQSVTPostselection::None) {
-				return DirectHermitian;
-			}
-			if (multiplication_compatible &&
-			    resolved_postselection != qsvt_tools::GQSVTPostselection::None) {
-				return Multiplication;
-			}
-			return Hermitianized;
-		case DirectHermitian:
-			if (!projected_hermitian) {
-				return std::unexpected(
-						"Direct Hermitian generalized QSVT requires a projected-Hermitian "
-						"block encoding");
-			}
-			if (resolved_postselection != qsvt_tools::GQSVTPostselection::None) {
-				return std::unexpected(
-						"Direct Hermitian generalized QSVT does not support odd or "
-						"even postselection");
-			}
-			return DirectHermitian;
-		case Hermitianized:
-			return Hermitianized;
-		case Multiplication:
-			if (!multiplication_compatible) {
-				return std::unexpected(
-						"Multiplication generalized QSVT requires a polynomial payload "
-						"with definite odd or even parity in non-negative monomial "
-						"support");
-			}
-			if (resolved_postselection == qsvt_tools::GQSVTPostselection::None) {
-				return std::unexpected(
-						"Multiplication generalized QSVT requires odd or even "
-						"postselection");
-			}
-			return Multiplication;
-	}
-	return std::unexpected("Unsupported generalized QSVT strategy");
-}
-
 auto make_gqsp_spec(json_gqsp_angles const& input,
                     OperatorInput const& operator_input,
                     WorkflowMode workflow,
                     PostselectionMode requested_postselection,
                     qsvt_tools::GQSVTStrategy requested_strategy)
-		-> std::expected<GQSVTSpec, std::string> {
-	auto runtime_encoding = load_runtime_block_encoding(operator_input);
-	if (!runtime_encoding) {
-		return std::unexpected(runtime_encoding.error());
+		-> std::expected<GQSVTSpec, DriverError> {
+	auto encoding = load_projected_unitary_encoding(operator_input.matrix,
+	                                                operator_input.factory);
+	if (!encoding) {
+		return std::unexpected(encoding.error());
 	}
 
 	if (input.phi.size() != input.psi.size() || input.phi.empty()) {
@@ -261,13 +230,6 @@ auto make_gqsp_spec(json_gqsp_angles const& input,
 		return std::unexpected(postselection.error());
 	}
 
-	auto strategy = resolve_generalized_strategy(
-			requested_strategy, is_projected_hermitian(*runtime_encoding), false,
-			*postselection);
-	if (!strategy) {
-		return std::unexpected(strategy.error());
-	}
-
 	auto const controls =
 			driver_common::qsp_solvers::make_gqsp_control_sequence<double>(input.psi,
 	                                                                   input.phi);
@@ -281,9 +243,8 @@ auto make_gqsp_spec(json_gqsp_angles const& input,
 		return std::unexpected(
 				"Explicit generalized controls violate the Ni convention");
 	}
-	return build_gqsvt_spec(operator_input.matrix,
-	                        capture_block_encoding_factory(*runtime_encoding),
-	                        *admitted, *postselection, *strategy);
+	return build_gqsvt_spec(*encoding, *admitted, *postselection,
+	                        requested_strategy);
 }
 
 auto polynomial_gqsvt_spec(json_poly const& input,
@@ -291,10 +252,11 @@ auto polynomial_gqsvt_spec(json_poly const& input,
                            WorkflowMode workflow,
                            PostselectionMode requested_postselection,
                            qsvt_tools::GQSVTStrategy requested_strategy)
-		-> std::expected<GQSVTSpec, std::string> {
-	auto runtime_encoding = load_runtime_block_encoding(operator_input);
-	if (!runtime_encoding) {
-		return std::unexpected(runtime_encoding.error());
+		-> std::expected<GQSVTSpec, DriverError> {
+	auto encoding = load_projected_unitary_encoding(operator_input.matrix,
+	                                                operator_input.factory);
+	if (!encoding) {
+		return std::unexpected(encoding.error());
 	}
 
 	auto polynomial_route = classify_polynomial_route(input);
@@ -311,16 +273,9 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 		return std::unexpected(postselection.error());
 	}
 
-	auto strategy = resolve_generalized_strategy(
-			requested_strategy, is_projected_hermitian(*runtime_encoding),
-			polynomial_route->multiplication_compatible, *postselection);
-	if (!strategy) {
-		return std::unexpected(strategy.error());
-	}
-
 	auto const build_original_route =
 			[&](qsvt_tools::GQSVTStrategy original_strategy)
-			-> std::expected<GQSVTSpec, std::string> {
+			-> std::expected<GQSVTSpec, DriverError> {
 		auto controls = solve_route_controls(*polynomial_route);
 		if (!controls) {
 			return std::unexpected(controls.error());
@@ -329,14 +284,20 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 		if (!admitted) {
 			return std::unexpected(admitted.error());
 		}
-		return build_gqsvt_spec(operator_input.matrix,
-		                        capture_block_encoding_factory(*runtime_encoding),
-		                        *admitted, *postselection, original_strategy);
+		return build_gqsvt_spec(*encoding, *admitted, *postselection,
+		                        original_strategy);
 	};
 
-	if (*strategy == qsvt_tools::GQSVTStrategy::Multiplication) {
+	auto const multiplication_requested =
+			requested_strategy == qsvt_tools::GQSVTStrategy::Multiplication;
+	auto const multiplication_candidate =
+			multiplication_requested ||
+			(requested_strategy == qsvt_tools::GQSVTStrategy::Auto &&
+	     polynomial_route->multiplication_compatible &&
+	     *postselection != qsvt_tools::GQSVTPostselection::None);
+	if (multiplication_candidate) {
 		if (!polynomial_route->monomial.has_value()) {
-			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+			if (multiplication_requested) {
 				return std::unexpected(
 						"Multiplication routing requires a polynomial payload convertible "
 						"to non-negative monomial support");
@@ -344,7 +305,7 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 			spdlog::warn(
 					"Falling back to hermitianized generalized routing because "
 					"multiplication preprocessing requires a monomial conversion");
-			return build_original_route(qsvt_tools::GQSVTStrategy::Hermitianized);
+			return build_original_route(qsvt_tools::GQSVTStrategy::Auto);
 		}
 
 		auto reduced_poly = compress_polynomial_by_parity(
@@ -358,19 +319,19 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 				if (!typed_controls) {
 					return std::unexpected(typed_controls.error());
 				}
-				return build_gqsvt_spec(
-						operator_input.matrix,
-						capture_block_encoding_factory(*runtime_encoding), *typed_controls,
-						*postselection, qsvt_tools::GQSVTStrategy::Multiplication);
+				return build_gqsvt_spec(*encoding, *typed_controls, *postselection,
+				                        multiplication_requested
+				                            ? qsvt_tools::GQSVTStrategy::Multiplication
+				                            : qsvt_tools::GQSVTStrategy::Auto);
 			}
-			if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+			if (multiplication_requested) {
 				return std::unexpected(reduced_controls.error());
 			}
 			spdlog::warn(
 					"Falling back to hermitianized generalized routing after "
 					"multiplication synthesis failed: {}",
 					reduced_controls.error());
-		} else if (requested_strategy != qsvt_tools::GQSVTStrategy::Auto) {
+		} else if (multiplication_requested) {
 			return std::unexpected(reduced_poly.error());
 		} else {
 			spdlog::warn(
@@ -379,10 +340,15 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 					reduced_poly.error());
 		}
 
-		return build_original_route(qsvt_tools::GQSVTStrategy::Hermitianized);
+		return build_original_route(qsvt_tools::GQSVTStrategy::Auto);
 	}
 
-	return build_original_route(*strategy);
+	if (multiplication_requested) {
+		return std::unexpected(
+				"Multiplication routing requires a polynomial payload with definite "
+				"odd or even parity in non-negative monomial support");
+	}
+	return build_original_route(requested_strategy);
 }
 
 auto make_gqsvt_spec(json_input const& input,
@@ -390,9 +356,9 @@ auto make_gqsvt_spec(json_input const& input,
                      WorkflowMode workflow,
                      PostselectionMode requested_postselection,
                      qsvt_tools::GQSVTStrategy requested_strategy)
-		-> std::expected<GQSVTSpec, std::string> {
+		-> std::expected<GQSVTSpec, DriverError> {
 	return std::visit(
-			[&](auto const& payload) -> std::expected<GQSVTSpec, std::string> {
+			[&](auto const& payload) -> std::expected<GQSVTSpec, DriverError> {
 				using T = std::decay_t<decltype(payload)>;
 				if constexpr (std::is_same_v<T, json_qsp_symmetric> ||
 		                  std::is_same_v<T, json_qsp_laurent>) {

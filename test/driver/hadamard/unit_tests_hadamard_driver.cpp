@@ -20,6 +20,7 @@
 #include <glaze/glaze.hpp>
 
 #include <cli_driver.hpp>
+#include <hadamard.hpp>
 #include <hadamard_driver.hpp>
 #include <json_reader.hpp>
 #include <pennylane_inverse_catalog.hpp>
@@ -83,9 +84,10 @@ void write_json(std::filesystem::path const& path, Payload const& payload) {
 }
 
 void write_qsp_angles_json(std::filesystem::path const& path,
+                           std::string convention,
                            std::vector<double> const& angles) {
 	test::support::ClassicPhaseJson payload{
-			.convention = "pyqsp-wx-symmetric",
+			.convention = std::move(convention),
 			.angles = angles,
 	};
 	write_json(path, payload);
@@ -133,6 +135,24 @@ auto make_cli_config(qsvt::hadamard_driver::Mode mode,
 	return cfg;
 }
 
+void check_inverse_report(DriverReport const& report,
+                          std::string const& serialized,
+                          double scale) {
+	CHECK(report.mode == "qsvt-inverse");
+	CHECK(report.p_zero >= 0.0);
+	CHECK(report.p_zero <= 1.0);
+	CHECK(report.e_success >= 0.0);
+	CHECK(report.e_success <= 1.0);
+	CHECK_THAT(report.overlap_estimate,
+	           Catch::Matchers::WithinAbs(
+								 report.signal_2p_minus_1 * scale * report.e_success, 2e-10));
+	CHECK_FALSE(report.normalized_overlap);
+	REQUIRE(report.w_norm);
+	CHECK(*report.w_norm >= 0.0);
+	CHECK(serialized.find("\"normalized_overlap\"") == std::string::npos);
+	CHECK(serialized.find("\"w_norm\"") != std::string::npos);
+}
+
 }  // namespace
 
 TEST_CASE("hadamard driver standard mode emits json report",
@@ -166,6 +186,8 @@ TEST_CASE("hadamard driver standard mode emits json report",
 	CHECK_THAT(report->overlap_estimate, Catch::Matchers::WithinAbs(0.3, 2e-10));
 	CHECK_FALSE(report->normalized_overlap);
 	CHECK_FALSE(report->w_norm);
+	CHECK(text.find("\"normalized_overlap\"") == std::string::npos);
+	CHECK(text.find("\"w_norm\"") == std::string::npos);
 }
 
 TEST_CASE("hadamard driver matvec mode runs end-to-end",
@@ -203,9 +225,50 @@ TEST_CASE("hadamard driver matvec mode runs end-to-end",
 	CHECK_THAT(report->signal_2p_minus_1,
 	           Catch::Matchers::WithinAbs(12.0 / 13.0, 2e-10));
 	CHECK_THAT(report->overlap_estimate, Catch::Matchers::WithinAbs(2.0, 2e-10));
+	CHECK_FALSE(report->normalized_overlap);
+	CHECK_FALSE(report->w_norm);
+	CHECK(text.find("\"normalized_overlap\"") == std::string::npos);
+	CHECK(text.find("\"w_norm\"") == std::string::npos);
 }
 
-TEST_CASE("hadamard driver qsvt-inverse mode rejects classic qsp payload",
+TEST_CASE("hadamard driver formats nested typed execution failures",
+          "[hadamard-driver][errors][typed]") {
+	using namespace qsvt_tools::backend::quest;
+	auto const nested = PrepareError{
+			.code = PrepareErrorCode::lowering_failed,
+			.instruction_index = 3U,
+			.detail = "lowering detail",
+	};
+	auto const cause = ExecutionError{
+			.code = ExecutionErrorCode::preparation_failed,
+			.instruction_index = 7U,
+			.qureg_invariant = QuregScalarInvariant::amplitude_count_mismatch,
+			.preparation_cause = nested,
+			.detail = "execution detail",
+	};
+	auto const error = qsvt_tools::hadamard::HadamardError{
+			.code = qsvt_tools::hadamard::HadamardErrorCode::execution_failed,
+			.detail = "overlap detail",
+			.cause = cause,
+	};
+	auto const formatted =
+			qsvt::hadamard_driver::detail::format_hadamard_error(error);
+	for (auto const evidence : {
+					 "execution-failed",
+					 "overlap detail",
+					 "preparation-failed",
+					 "instruction 7",
+					 "amplitude-count-mismatch",
+					 "lowering-failed",
+					 "instruction 3",
+					 "lowering detail",
+			 }) {
+		INFO(evidence);
+		CHECK(formatted.find(evidence) != std::string::npos);
+	}
+}
+
+TEST_CASE("hadamard driver qsvt-inverse rejects both classic phase conventions",
           "[hadamard-driver][qsvt]") {
 	TempPath psi_file{"psi", ".h5"};
 	TempPath phi_file{"phi", ".h5"};
@@ -220,23 +283,24 @@ TEST_CASE("hadamard driver qsvt-inverse mode rejects classic qsp payload",
 
 	Eigen::Matrix2d const matrix = Eigen::Matrix2d::Identity();
 	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_qsp_angles_json(qsp_file.path, {0.3, -0.2, 0.3});
+	for (auto const convention : {"pyqsp-wx-symmetric", "pyqsp-wx-laurent"}) {
+		DYNAMIC_SECTION(convention) {
+			write_qsp_angles_json(qsp_file.path, convention, {0.3, -0.2, 0.3});
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file.path, phi_file.path);
-	cfg.matrix_path = matrix_file.path;
-	cfg.qsp_input_path = qsp_file.path;
-	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
-	cfg.scale_c = 2.0;
-	cfg.has_scale_c = true;
-	cfg.compute_modulus_pass = true;
-	cfg.output_json_path = out_json.path;
+			auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
+			                           psi_file.path, phi_file.path);
+			cfg.matrix_path = matrix_file.path;
+			cfg.qsp_input_path = qsp_file.path;
+			cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
+			cfg.scale_c = 2.0;
+			cfg.has_scale_c = true;
+			cfg.compute_modulus_pass = true;
+			cfg.output_json_path = out_json.path;
 
-	int const rc = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc == EXIT_FAILURE);
-
-	auto const text = read_text(out_json.path);
-	CHECK(text.empty());
+			CHECK(qsvt::hadamard_driver::run(cfg) == EXIT_FAILURE);
+			CHECK(read_text(out_json.path).empty());
+		}
+	}
 }
 
 TEST_CASE(
@@ -272,7 +336,57 @@ TEST_CASE(
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());
-	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
+	auto report = glz::read_json<DriverReport>(text);
+	REQUIRE(report);
+	check_inverse_report(*report, text, cfg.scale_c);
+}
+
+TEST_CASE(
+		"hadamard driver inverse report matches an independent diagonal oracle",
+		"[hadamard-driver][qsvt][dense-oracle][schema]") {
+	TempPath psi_file{"psi", ".h5"};
+	TempPath phi_file{"phi", ".h5"};
+	TempPath matrix_file{"matrix", ".h5"};
+	TempPath poly_file{"poly-linear", ".json"};
+	TempPath out_json{"report", ".json"};
+	REQUIRE(utils::io::state_vector::write_state_vector(
+			psi_file.path, test::support::basis_state(2, 0)));
+	REQUIRE(utils::io::state_vector::write_state_vector(
+			phi_file.path, test::support::basis_state(2, 0)));
+	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
+	matrix.diagonal() << 1.0, 0.5;
+	write_dense_matrix_h5(matrix_file.path, matrix);
+	write_polynomial_json(poly_file.path, {0.0, 0.5},
+	                      utils::reader::json::Basis::Monomial);
+
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
+	                           psi_file.path, phi_file.path);
+	cfg.matrix_path = matrix_file.path;
+	cfg.qsp_input_path = poly_file.path;
+	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
+	cfg.scale_c = 2.0;
+	cfg.has_scale_c = true;
+	cfg.solution_norm = 2.0;
+	cfg.compute_modulus_pass = false;
+	cfg.output_json_path = out_json.path;
+	REQUIRE(qsvt::hadamard_driver::run(cfg) == EXIT_SUCCESS);
+
+	auto const text = read_text(out_json.path);
+	auto report = glz::read_json<DriverReport>(text);
+	REQUIRE(report);
+	// The dense oracle is T = 0.5 A on |0>: ||T|0>||^2 = 1/4 and
+	// <0|T|0> = 1/2. The inactive Hadamard branch contributes probability 1/2.
+	CHECK_THAT(report->e_success, Catch::Matchers::WithinAbs(5.0 / 8.0, 2e-10));
+	CHECK_THAT(report->p_zero, Catch::Matchers::WithinAbs(9.0 / 10.0, 2e-10));
+	CHECK_THAT(report->signal_2p_minus_1,
+	           Catch::Matchers::WithinAbs(4.0 / 5.0, 2e-10));
+	CHECK_THAT(report->overlap_estimate, Catch::Matchers::WithinAbs(1.0, 2e-10));
+	REQUIRE(report->normalized_overlap);
+	CHECK_THAT(*report->normalized_overlap,
+	           Catch::Matchers::WithinAbs(0.5, 2e-10));
+	CHECK_FALSE(report->w_norm);
+	CHECK(text.find("\"normalized_overlap\"") != std::string::npos);
+	CHECK(text.find("\"w_norm\"") == std::string::npos);
 }
 
 TEST_CASE(
@@ -309,7 +423,9 @@ TEST_CASE(
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());
-	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
+	auto report = glz::read_json<DriverReport>(text);
+	REQUIRE(report);
+	check_inverse_report(*report, text, cfg.scale_c);
 }
 
 TEST_CASE(
@@ -339,7 +455,9 @@ TEST_CASE(
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());
-	CHECK(text.find("\"mode\":\"qsvt-inverse\"") != std::string::npos);
+	auto report = glz::read_json<DriverReport>(text);
+	REQUIRE(report);
+	check_inverse_report(*report, text, cfg.scale_c);
 }
 
 TEST_CASE(

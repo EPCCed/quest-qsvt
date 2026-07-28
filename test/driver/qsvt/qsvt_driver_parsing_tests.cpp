@@ -1,5 +1,36 @@
 #include "qsvt_driver_test_helpers.hpp"
 
+#include "detail.hpp"
+
+#include <concepts>
+
+namespace {
+
+template <typename Spec>
+concept TypedGeneralizedSpec =
+		requires(Spec const& spec) {
+			{ spec.transform } -> std::same_as<qsvt_tools::GQSVTTransform const&>;
+			{ spec.presentation_gate_count } -> std::same_as<std::size_t const&>;
+		} && !requires(Spec const& spec) { spec.circuit; } &&
+		!requires(Spec const& spec) { spec.strategy; } &&
+		!requires(Spec const& spec) { spec.postselection; } &&
+		!requires(Spec const& spec) { spec.parity; } &&
+		!requires(Spec const& spec) { spec.total_qubits; };
+
+template <typename Spec>
+concept TypedClassicSpec =
+		requires(Spec const& spec) {
+			{ spec.transform } -> std::same_as<qsvt_tools::QSVTTransform const&>;
+			{ spec.presentation_phase_count } -> std::same_as<std::size_t const&>;
+		} && !requires(Spec const& spec) { spec.circuit; } &&
+		!requires(Spec const& spec) { spec.phases; } &&
+		!requires(Spec const& spec) { spec.total_qubits; };
+
+static_assert(TypedGeneralizedSpec<qsvt::driver::impl::GQSVTSpec>);
+static_assert(TypedClassicSpec<qsvt::driver::impl::QSVTSpec>);
+
+}  // namespace
+
 TEST_CASE("driver tests start with a live QuEST environment",
           "[qsvt-driver][quest-env]") {
 	REQUIRE(isQuESTEnvInit() != 0);
@@ -88,14 +119,66 @@ TEST_CASE("parse_generalized_strategy recognises supported routes",
 TEST_CASE("qsp_error_to_string describes typed invalid polynomial reasons",
           "[qsvt-driver][errors]") {
 	auto const non_contractive = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::QSPError::
-					InvalidPolynomialNonContractive);
+			qsvt::cli_driver::qsp_solvers::QSPError::InvalidPolynomialNonContractive);
 	CHECK(non_contractive.find("||B||_inf < 1") != std::string_view::npos);
 
 	auto const basis = qsvt::cli_driver::qsp_error_to_string(
 			qsvt::cli_driver::qsp_solvers::QSPError::
 					InvalidPolynomialBasisConversion);
 	CHECK(basis.find("basis conversion") != std::string_view::npos);
+}
+
+TEST_CASE("driver error formatting preserves every structured executor family",
+          "[qsvt-driver][errors][structured]") {
+	using qsvt::driver::impl::DriverError;
+	using qsvt::driver::impl::format_driver_error;
+
+	auto const build =
+			format_driver_error(DriverError{qsvt_tools::TransformBuildError{
+					.code = qsvt_tools::TransformBuildErrorCode::circuit_build_failed,
+					.cause =
+							qsvt_tools::circuit::BuildError{
+									.code = qsvt_tools::circuit::BuildErrorCode::duplicate_target,
+							},
+					.detail = "factory rejected the circuit",
+			}});
+	CHECK(build.find("[circuit-build-failed]") != std::string::npos);
+	CHECK(build.find("factory rejected the circuit") != std::string::npos);
+	CHECK(build.find("cause:") != std::string::npos);
+
+	auto const preparation = qsvt_tools::backend::quest::PrepareError{
+			.code = qsvt_tools::backend::quest::PrepareErrorCode::lowering_failed,
+			.instruction_index = 7U,
+			.detail = "native lowering rejected a gate",
+	};
+	auto const prepared = format_driver_error(DriverError{preparation});
+	CHECK(prepared.find("[lowering-failed]") != std::string::npos);
+	CHECK(prepared.find("instruction 7") != std::string::npos);
+	CHECK(prepared.find("native lowering rejected a gate") != std::string::npos);
+
+	auto const executed = format_driver_error(
+			DriverError{qsvt_tools::backend::quest::ExecutionError{
+					.code = qsvt_tools::backend::quest::ExecutionErrorCode::
+							preparation_failed,
+					.instruction_index = 3U,
+					.qureg_invariant = qsvt_tools::backend::quest::QuregScalarInvariant::
+							amplitude_count_mismatch,
+					.preparation_cause = preparation,
+					.detail = "execution could not start",
+			}});
+	CHECK(executed.find("[preparation-failed]") != std::string::npos);
+	CHECK(executed.find("instruction 3") != std::string::npos);
+	CHECK(executed.find("amplitude-count-mismatch") != std::string::npos);
+	CHECK(executed.find("[lowering-failed]") != std::string::npos);
+
+	auto const transformed =
+			format_driver_error(DriverError{qsvt_tools::TransformExecutionError{
+					.code = qsvt_tools::TransformExecutionErrorCode::
+							output_postselection_failed,
+					.detail = "projector application failed",
+			}});
+	CHECK(transformed.find("[output-postselection-failed]") != std::string::npos);
+	CHECK(transformed.find("projector application failed") != std::string::npos);
 }
 
 TEST_CASE("convert_to_dense handles sparse matrices", "[qsvt-driver][matrix]") {
@@ -120,8 +203,8 @@ TEST_CASE("compute_required_qubits validates power of two sizes",
 	auto ok = qsvt::driver::detail::compute_required_qubits(matrix);
 	REQUIRE(ok);
 	CHECK(*ok >= 0);
-	auto classic =
-			qsvt::driver::detail::compute_required_qubits(matrix, QSVTMethod::Classic);
+	auto classic = qsvt::driver::detail::compute_required_qubits(
+			matrix, QSVTMethod::Classic);
 	REQUIRE(classic);
 	CHECK(*classic < *ok);
 

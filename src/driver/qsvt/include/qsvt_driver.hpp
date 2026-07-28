@@ -1,6 +1,6 @@
 #pragma once
 
-#include "circuit.hpp"
+#include "gqsvt_controls.hpp"
 #include "io_manager.hpp"
 
 #include <cstdint>
@@ -43,10 +43,12 @@ struct CliConfig {
 
 [[nodiscard]] auto parse_init_state(std::string_view name)
 		-> std::optional<InitialStatePreset>;
-[[nodiscard]] auto init_state_label(InitialStatePreset preset) -> std::string_view;
+[[nodiscard]] auto init_state_label(InitialStatePreset preset)
+		-> std::string_view;
 [[nodiscard]] auto parse_postselection(std::string_view name)
 		-> std::optional<PostselectionMode>;
-[[nodiscard]] auto postselection_label(PostselectionMode mode) -> std::string_view;
+[[nodiscard]] auto postselection_label(PostselectionMode mode)
+		-> std::string_view;
 [[nodiscard]] auto parse_method(std::string_view name)
 		-> std::optional<QSVTMethod>;
 [[nodiscard]] auto method_label(QSVTMethod method) -> std::string_view;
@@ -58,12 +60,14 @@ struct CliConfig {
 [[nodiscard]] auto run_simulation(CliConfig const& config) -> int;
 
 namespace detail {
-	using MatrixVariant = utils::reader::MatrixFormat;
+using MatrixVariant = utils::reader::MatrixFormat;
 
-	[[nodiscard]] auto convert_to_dense(MatrixVariant const& variant) -> Eigen::MatrixXcd;
-	[[nodiscard]] auto compute_required_qubits(Eigen::MatrixXcd const& matrix,
-	                                           QSVTMethod method = QSVTMethod::Generalized)
-			-> std::expected<int, std::string>;
+[[nodiscard]] auto convert_to_dense(MatrixVariant const& variant)
+		-> Eigen::MatrixXcd;
+[[nodiscard]] auto compute_required_qubits(
+		Eigen::MatrixXcd const& matrix,
+		QSVTMethod method = QSVTMethod::Generalized)
+		-> std::expected<int, std::string>;
 }  // namespace detail
 
 }  // namespace qsvt::driver

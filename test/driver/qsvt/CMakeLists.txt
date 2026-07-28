@@ -1,4 +1,8 @@
 add_executable(unit_tests_qsvt_driver)
+target_include_directories(
+	unit_tests_qsvt_driver
+	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../src/driver/qsvt/src
+)
 target_sources(
 	unit_tests_qsvt_driver
 	PRIVATE qsvt_driver_embedded_tests.cpp
@@ -140,3 +144,34 @@ add_test(
 		--no-postselection
 )
 set_tests_properties(qsvt_cli.rejects_no_postselection_flag PROPERTIES WILL_FAIL TRUE)
+
+# Process isolation is intentional: the state-length rejection happens after
+# typed preparation, so normal process exit exercises prepared-native cleanup
+# before the driver's QuEST atexit finalizer.
+add_test(
+	NAME qsvt_cli.prepared_early_failure_lifecycle
+	COMMAND
+		${CMAKE_COMMAND}
+		"-DQSVT_BIN=$<TARGET_FILE:qsvt_bin>"
+		"-DMATRIX=${QSVT_CLI_TEST_MATRIX}"
+		"-DQSP=${QSVT_CLI_TEST_QSP}"
+		"-DSTATE=${CLI_TEST_STATE}"
+		-DMETHOD=classic
+		-P "${CMAKE_CURRENT_LIST_DIR}/verify_prepared_failure.cmake"
+)
+
+# This variant forces the odd multiplication route so the prepared owner also
+# retains native projectors and a continuation program when state validation
+# returns early.  Process exit then exercises their lexical teardown before
+# the driver's QuEST atexit finalizer.
+add_test(
+	NAME qsvt_cli.prepared_gqsvt_early_failure_lifecycle
+	COMMAND
+		${CMAKE_COMMAND}
+		"-DQSVT_BIN=$<TARGET_FILE:qsvt_bin>"
+		"-DMATRIX=${QSVT_CLI_TEST_MATRIX}"
+		"-DQSP=${QSVT_CLI_TEST_QSP}"
+		"-DSTATE=${CLI_TEST_STATE}"
+		-DMETHOD=generalized
+		-P "${CMAKE_CURRENT_LIST_DIR}/verify_prepared_failure.cmake"
+)

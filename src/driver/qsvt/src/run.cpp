@@ -140,7 +140,9 @@ auto compute_required_qubits(Eigen::MatrixXcd const& matrix, QSVTMethod method)
 
 }  // namespace detail
 
-auto run_simulation(CliConfig const& config) -> int {
+namespace {
+
+auto run_with_active_environment(CliConfig const& config) -> int {
 	bool const rhs_selected = static_cast<bool>(config.rhs_state_file);
 	bool const state_file_selected = static_cast<bool>(config.state_file);
 	bool const data_state_selected = static_cast<bool>(config.data_state_file);
@@ -148,7 +150,6 @@ auto run_simulation(CliConfig const& config) -> int {
 	bool const matrix_selected = static_cast<bool>(config.matrix_path);
 	bool const embedded_operator_selected =
 			static_cast<bool>(config.embedded_operator_file);
-	driver_common::QuestEnvGuard env_guard{};
 	auto const quest_env = getQuESTEnv();
 	bool const is_root = quest_env.rank == 0;
 	bool const is_distributed = quest_env.numNodes > 1;
@@ -381,9 +382,7 @@ auto run_simulation(CliConfig const& config) -> int {
 		solve_scale = *scale_expected;
 	}
 
-	std::optional<GQSVTSpec> gqsvt_spec;
-	std::optional<ClassicPayload> classic_payload;
-	std::optional<std::size_t> classic_phase_count;
+	std::optional<TransformSpec> transform_spec;
 	if (config.method == QSVTMethod::Generalized) {
 		auto spec_expected =
 				qsp_payload
@@ -392,17 +391,19 @@ auto run_simulation(CliConfig const& config) -> int {
 						: inverse_gqsvt_spec(*inverse_plan, operator_input,
 		                             config.generalized_strategy);
 		if (!spec_expected) {
-			spdlog::error("{}", spec_expected.error());
+			spdlog::error("{}", format_driver_error(spec_expected.error()));
 			return EXIT_FAILURE;
 		}
-		gqsvt_spec = std::move(spec_expected.value());
+		transform_spec.emplace(std::in_place_type<GQSVTSpec>,
+		                       std::move(*spec_expected));
+		auto const& spec = std::get<GQSVTSpec>(*transform_spec);
 		spdlog::info(
 				"Applying {} QSVT with {} generalized control gates (route = {}, "
 				"postselection = {}, parity = {})",
-				method_label(config.method), gqsvt_spec->control_gate_count,
-				gqsvt_strategy_label(gqsvt_spec->strategy),
-				gqsvt_postselection_label(gqsvt_spec->postselection),
-				gqsvt_parity_label(gqsvt_spec->parity));
+				method_label(config.method), spec.presentation_gate_count,
+				gqsvt_strategy_label(spec.transform.route()),
+				gqsvt_postselection_label(spec.transform.postselection().requested()),
+				gqsvt_parity_label(spec.transform.parity()));
 	} else {
 		auto payload_expected = qsp_payload
 		                            ? resolve_classic_payload(*qsp_payload)
@@ -411,22 +412,35 @@ auto run_simulation(CliConfig const& config) -> int {
 			spdlog::error("{}", payload_expected.error());
 			return EXIT_FAILURE;
 		}
-		classic_payload = std::move(*payload_expected);
-		classic_phase_count = phase_count_of(*classic_payload);
-	}
-
-	int total_qubits = 0;
-	if (gqsvt_spec) {
-		total_qubits = gqsvt_spec->total_qubits;
-	} else {
-		auto const qubits_expected = detail::compute_required_qubits(
-				operator_input.geometry.block_dimension, config.method);
-		if (!qubits_expected) {
-			spdlog::error("{}", qubits_expected.error());
+		auto spec_expected = build_qsvt_spec(operator_input, *payload_expected,
+		                                     config.postselection);
+		if (!spec_expected) {
+			spdlog::error("{}", format_driver_error(spec_expected.error()));
 			return EXIT_FAILURE;
 		}
-		total_qubits = qubits_expected.value();
+		transform_spec.emplace(std::in_place_type<QSVTSpec>,
+		                       std::move(*spec_expected));
+		auto const& spec = std::get<QSVTSpec>(*transform_spec);
+		spdlog::info("Applying classic QSVT with {} py-qsp Wx phase angles",
+		             spec.presentation_phase_count);
 	}
+
+	if (!transform_spec) {
+		spdlog::error("QSVT workflow did not construct a typed transform");
+		return EXIT_FAILURE;
+	}
+	auto prepared_expected = prepare_transform(*transform_spec);
+	if (!prepared_expected) {
+		spdlog::error("{}", format_driver_error(prepared_expected.error()));
+		return EXIT_FAILURE;
+	}
+	auto prepared = std::move(*prepared_expected);
+	auto qubits_expected = required_qubits(prepared);
+	if (!qubits_expected) {
+		spdlog::error("{}", qubits_expected.error());
+		return EXIT_FAILURE;
+	}
+	int const total_qubits = *qubits_expected;
 
 	QuregGuard qureg_guard{total_qubits};
 	auto& qureg = qureg_guard.qureg;
@@ -468,20 +482,14 @@ auto run_simulation(CliConfig const& config) -> int {
 		rhs_padded.head(rhs_original.size()) = rhs_original / *rhs_norm;
 
 		Eigen::VectorXcd full_state;
-		if (gqsvt_spec) {
-			auto const& layout = gqsvt_spec->circuit.gqsvt_layout().value();
-			auto embedded = qsvt_tools::circuit::embed_logical_state(
-					layout.input, rhs_padded, qureg.numQubits);
-			if (!embedded) {
-				spdlog::error(
-						"Failed to embed the solve right-hand-side into the generalized "
-						"circuit layout");
-				return EXIT_FAILURE;
-			}
-			full_state = std::move(*embedded);
-		} else {
-			full_state = embed_original_rhs_classic(rhs_padded, qureg.numQubits);
+		auto embedded = embed_logical_state(input_layout(*transform_spec),
+		                                    rhs_padded, qureg.numQubits);
+		if (!embedded) {
+			spdlog::error("Failed to embed the solve right-hand-side: {}",
+			              embedded.error());
+			return EXIT_FAILURE;
 		}
+		full_state = std::move(*embedded);
 		auto amps = eigen_to_qcomp_vector(full_state);
 		initArbitraryPureState(qureg, amps.data());
 	} else if (state_file_selected) {
@@ -519,20 +527,14 @@ auto run_simulation(CliConfig const& config) -> int {
 				Eigen::VectorXcd::Zero(operator_input.geometry.padded_cols);
 		padded.head(data_expected->size()) = *data_expected;
 		Eigen::VectorXcd full_state;
-		if (gqsvt_spec) {
-			auto const& layout = gqsvt_spec->circuit.gqsvt_layout().value();
-			auto embedded = qsvt_tools::circuit::embed_logical_state(
-					layout.input, padded, qureg.numQubits);
-			if (!embedded) {
-				spdlog::error(
-						"Failed to embed the data-state payload into the generalized "
-						"circuit layout");
-				return EXIT_FAILURE;
-			}
-			full_state = std::move(*embedded);
-		} else {
-			full_state = embed_original_rhs_classic(padded, qureg.numQubits);
+		auto embedded = embed_logical_state(input_layout(*transform_spec), padded,
+		                                    qureg.numQubits);
+		if (!embedded) {
+			spdlog::error("Failed to embed the data-state payload: {}",
+			              embedded.error());
+			return EXIT_FAILURE;
 		}
+		full_state = std::move(*embedded);
 		auto amps = eigen_to_qcomp_vector(full_state);
 		initArbitraryPureState(qureg, amps.data());
 	} else {
@@ -550,24 +552,20 @@ auto run_simulation(CliConfig const& config) -> int {
 		}
 	}
 
-	bool applied = false;
-	if (gqsvt_spec) {
-		applied = run_gqsvt(qureg, gqsvt_spec->circuit, gqsvt_spec->postselection,
-		                    config.workflow == WorkflowMode::Embedded);
-	} else {
-		auto const& payload = *classic_payload;
-		auto const postselection =
-				resolve_classic_postselection(config.postselection);
-		spdlog::info("Applying classic QSVT with {} py-qsp Wx phase angles",
-		             phase_count_of(payload));
-		applied = run_qsvt(qureg, operator_input.matrix, payload, postselection,
-		                   operator_input.factory);
-	}
-
-	if (!applied) {
+	auto run_result =
+			run_transform(prepared, *transform_spec, qureg, config.workflow);
+	if (!run_result) {
+		spdlog::error("{}", format_driver_error(run_result.error()));
 		spdlog::error("Failed to apply {} QSVT transformation",
 		              method_label(config.method));
 		return EXIT_FAILURE;
+	}
+	if (run_result->postselection) {
+		spdlog::info("Postselection input probability (absolute): {:.12g}",
+		             run_result->postselection->input_probability);
+		spdlog::info("Postselection success probability (absolute): {:.12g}",
+		             run_result->postselection->success_probability());
+		spdlog::info("Postselection conditioned: {}", run_result->conditioned);
 	}
 
 	spdlog::info("{} QSVT transformation applied successfully",
@@ -590,27 +588,18 @@ auto run_simulation(CliConfig const& config) -> int {
 			}
 		} else {
 			Eigen::VectorXcd extracted_padded;
-			if (gqsvt_spec) {
-				auto const& layout_opt = gqsvt_spec->circuit.gqsvt_layout();
-				if (!layout_opt || !layout_opt->output.has_value()) {
-					spdlog::error(
-							"Generalized solve extraction requires an output layout");
-					return EXIT_FAILURE;
-				}
-				auto extracted = qsvt_tools::circuit::extract_logical_state(
-						full_state, *layout_opt->output);
-				if (!extracted) {
-					spdlog::error(
-							"Failed to extract the generalized solve output from the circuit "
-							"layout");
-					return EXIT_FAILURE;
-				}
-				extracted_padded = std::move(*extracted);
-			} else {
-				extracted_padded = extract_classic_solution(
-						full_state, solve_info->solve_geometry.padded_rows,
-						classic_phase_count.value_or(0U));
+			auto layout = output_layout(*transform_spec);
+			if (!layout) {
+				spdlog::error("Solve extraction requires a typed output layout");
+				return EXIT_FAILURE;
 			}
+			auto extracted = extract_logical_state(layout->get(), full_state);
+			if (!extracted) {
+				spdlog::error("Failed to extract the solve output: {}",
+				              extracted.error());
+				return EXIT_FAILURE;
+			}
+			extracted_padded = std::move(*extracted);
 			double const physical_scale =
 					solve_info->sigma_max * solve_scale->reciprocal_scale;
 			Eigen::VectorXcd const solution_padded =
@@ -636,10 +625,18 @@ auto run_simulation(CliConfig const& config) -> int {
 	}
 
 	if (config.verbose) {
+		log_storage_stats(*transform_spec, prepared, *run_result, qureg);
 		spdlog::info("Final quantum state amplitudes:");
 		reportQureg(qureg);
 	}
 
 	return EXIT_SUCCESS;
+}
+
+}  // namespace
+
+auto run_simulation(CliConfig const& config) -> int {
+	driver_common::QuestEnvGuard environment{};
+	return run_with_active_environment(config);
 }
 }  // namespace qsvt::driver

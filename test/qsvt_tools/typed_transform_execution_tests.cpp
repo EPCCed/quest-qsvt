@@ -289,6 +289,10 @@ TEST_CASE(
 			.native_projector_host_element_bytes = 160U,
 			.structured_scratch_matrices = 1U,
 			.resident_scratch_element_bytes = 64U,
+			.transform_owner_host_bytes = 128U,
+			.total_modeled_prepared_host_bytes = 352U,
+			.host_model_arithmetic_complete = true,
+			.overflow = false,
 	};
 	CHECK(stats.prepared_programs == 1U);
 	CHECK(stats.logical_unitary_stages == 2U);
@@ -300,6 +304,10 @@ TEST_CASE(
 	CHECK(stats.native_projector_host_element_bytes == 160U);
 	CHECK(stats.structured_scratch_matrices == 1U);
 	CHECK(stats.resident_scratch_element_bytes == 64U);
+	CHECK(stats.transform_owner_host_bytes == 128U);
+	CHECK(stats.total_modeled_prepared_host_bytes == 352U);
+	CHECK(stats.host_model_arithmetic_complete);
+	CHECK_FALSE(stats.overflow);
 }
 
 TEST_CASE("multiplication execution preserves the absolute staged probability",
@@ -323,6 +331,13 @@ TEST_CASE("multiplication execution preserves the absolute staged probability",
 		CHECK(stats.unique_projectors ==
 		      (parity == qsvt_tools::GQSVTParity::Odd ? 2U : 1U));
 		CHECK(stats.projector_cache_hits == 1U);
+		CHECK(stats.total_modeled_prepared_host_bytes >=
+		      stats.shared_program.total_modeled_prepared_host_bytes);
+		CHECK(stats.total_modeled_prepared_host_bytes >=
+		      stats.native_projector_host_element_bytes);
+		CHECK(stats.transform_owner_host_bytes > 0U);
+		CHECK(stats.host_model_arithmetic_complete);
+		CHECK_FALSE(stats.overflow);
 
 		auto register_owner = ScopedQureg{3};
 		set_amplitudes(register_owner.get(), right_input());

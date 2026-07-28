@@ -1,5 +1,15 @@
 add_library(qsvt_driver OBJECT)
 add_library(quest_qsvt::qsvt_driver ALIAS qsvt_driver)
+target_compile_definitions(
+	qsvt_driver
+	PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
+)
+set_target_properties(
+	qsvt_driver
+	PROPERTIES
+		QSVT_CIRCUIT_IR_FAMILY typed
+		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
+)
 
 target_sources(
 	qsvt_driver
@@ -41,7 +51,8 @@ target_link_libraries(
 				 range-v3::range-v3
 				 qsvt_config
 				 qsp_tools
-				 qsvt_tools
+				 quest_qsvt::transforms
+				 quest_qsvt::quest_executor
 				 utilities
 				 convert
 				 io_manager

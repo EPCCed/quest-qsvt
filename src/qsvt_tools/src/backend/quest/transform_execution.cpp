@@ -76,6 +76,33 @@ auto add_saturating(std::size_t left, std::size_t right) noexcept
 	           : left + right;
 }
 
+struct CheckedBytes final {
+	std::size_t value{};
+	bool overflow{};
+};
+
+[[nodiscard]] constexpr auto add_bytes(CheckedBytes accumulated,
+                                       std::size_t amount) noexcept
+		-> CheckedBytes {
+	auto const maximum = std::numeric_limits<std::size_t>::max();
+	auto const overflow = amount > maximum - accumulated.value;
+	return {
+			.value = overflow ? maximum : accumulated.value + amount,
+			.overflow = accumulated.overflow || overflow,
+	};
+}
+
+[[nodiscard]] constexpr auto add_capacity(CheckedBytes accumulated,
+                                          std::size_t count,
+                                          std::size_t element_bytes) noexcept
+		-> CheckedBytes {
+	auto const maximum = std::numeric_limits<std::size_t>::max();
+	auto const overflow = count != 0U && element_bytes > maximum / count;
+	return add_bytes({.value = accumulated.value,
+	                  .overflow = accumulated.overflow || overflow},
+	                 overflow ? maximum : count * element_bytes);
+}
+
 auto validate_layout(LogicalSubspaceLayout const& layout,
                      std::uint32_t required_qubits)
 		-> std::expected<void, TransformExecutionError> {
@@ -325,12 +352,33 @@ auto finalize_stats(detail::PreparedTransformStages& impl) noexcept -> void {
 			impl.continuation_stage.count;
 	impl.statistics.unique_projectors = impl.projectors.size();
 	impl.statistics.native_projector_compilations = impl.projectors.size();
-	auto projector_bytes = std::size_t{};
+	auto projector_bytes = CheckedBytes{};
 	for (auto const& projector : impl.projectors) {
 		projector_bytes =
-				add_saturating(projector_bytes, projector.host_element_bytes());
+				add_bytes(projector_bytes, projector.host_element_bytes());
 	}
-	impl.statistics.native_projector_host_element_bytes = projector_bytes;
+	impl.statistics.native_projector_host_element_bytes = projector_bytes.value;
+	auto owners = add_bytes({}, sizeof(detail::PreparedTransformStages));
+	owners = add_capacity(owners, impl.projectors.capacity(),
+	                      sizeof(decltype(impl.projectors)::value_type));
+	owners = add_capacity(owners, impl.layouts.capacity(),
+	                      sizeof(decltype(impl.layouts)::value_type));
+	owners = std::ranges::fold_left(
+			impl.layouts, owners,
+			[](CheckedBytes accumulated,
+	       detail::PreparedTransformLayout const& layout) noexcept {
+				for (auto const capacity :
+		         {layout.query.capacity(), layout.ancillas.capacity(),
+		          layout.states.capacity()}) {
+					accumulated = add_capacity(accumulated, capacity, sizeof(int));
+				}
+				return accumulated;
+			});
+	if (impl.branch_scratch) {
+		owners = add_bytes(owners,
+		                   sizeof(detail::PreparedTransformStages::BranchScratch));
+	}
+	impl.statistics.transform_owner_host_bytes = owners.value;
 	if (impl.program) {
 		impl.statistics.shared_program = impl.program->stats();
 		impl.statistics.structured_scratch_matrices =
@@ -338,6 +386,24 @@ auto finalize_stats(detail::PreparedTransformStages& impl) noexcept -> void {
 		impl.statistics.resident_scratch_element_bytes =
 				impl.statistics.shared_program.resident_scratch_element_bytes;
 	}
+	auto native = add_bytes(
+			{.value = impl.statistics.shared_program.native_host_element_bytes,
+	     .overflow = impl.statistics.shared_program.overflow},
+			projector_bytes.value);
+	impl.statistics.total_native_host_element_bytes = native.value;
+	auto total = add_bytes(
+			{.value =
+	         impl.statistics.shared_program.total_modeled_prepared_host_bytes,
+	     .overflow = impl.statistics.shared_program.overflow},
+			owners.value);
+	total = add_bytes(total, projector_bytes.value);
+	impl.statistics.total_modeled_prepared_host_bytes = total.value;
+	impl.statistics.overflow = projector_bytes.overflow || owners.overflow ||
+	                           native.overflow || total.overflow ||
+	                           impl.statistics.shared_program.overflow;
+	impl.statistics.host_model_arithmetic_complete =
+			impl.statistics.shared_program.host_model_arithmetic_complete &&
+			!impl.statistics.overflow;
 }
 
 auto preflight_layout_application(detail::PreparedTransformStages const& impl,
@@ -418,7 +484,22 @@ auto PreparedTransform::valid() const noexcept -> bool {
 }
 
 auto PreparedTransform::stats() const noexcept -> PreparedTransformStats {
-	return valid() ? impl_->stages->statistics : PreparedTransformStats{};
+	if (!valid()) {
+		return {};
+	}
+	auto result = impl_->stages->statistics;
+	auto owners = add_bytes(
+			{.value = result.transform_owner_host_bytes, .overflow = result.overflow},
+			sizeof(Impl));
+	auto total = add_bytes({.value = result.total_modeled_prepared_host_bytes,
+	                        .overflow = result.overflow},
+	                       sizeof(Impl));
+	result.transform_owner_host_bytes = owners.value;
+	result.total_modeled_prepared_host_bytes = total.value;
+	result.overflow = result.overflow || owners.overflow || total.overflow;
+	result.host_model_arithmetic_complete =
+			result.host_model_arithmetic_complete && !result.overflow;
+	return result;
 }
 
 auto PreparedTransform::required_qubits() const noexcept

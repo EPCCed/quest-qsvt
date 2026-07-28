@@ -23,9 +23,11 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -53,13 +55,182 @@ using json_poly = utils::reader::json::Polynomial;
 using inverse_catalog = utils::reader::inverse::PennylaneInverseCatalog;
 using inverse_selection = inverse_catalog::Selection;
 namespace driver_common = qsvt::cli_driver;
+using ControlSequence = qsp_tools::solvers::GQSPControlSequence<double>;
 
-struct ControlPayload {
-	std::vector<Eigen::Matrix2cd> control_gates;
-};
+constexpr auto error_label(qsvt_tools::TransformBuildErrorCode code)
+		-> std::string_view {
+	using enum qsvt_tools::TransformBuildErrorCode;
+	switch (code) {
+		case invalid_encoding:
+			return "invalid-encoding";
+		case invalid_phase_sequence:
+			return "invalid-phase-sequence";
+		case invalid_layout:
+			return "invalid-layout";
+		case unsupported_route:
+			return "unsupported-route";
+		case invalid_route_contract:
+			return "invalid-route-contract";
+		case circuit_build_failed:
+			return "circuit-build-failed";
+		case circuit_freeze_failed:
+			return "circuit-freeze-failed";
+	}
+	return "unknown";
+}
+
+constexpr auto error_label(qsvt_tools::backend::quest::PrepareErrorCode code)
+		-> std::string_view {
+	using enum qsvt_tools::backend::quest::PrepareErrorCode;
+	switch (code) {
+		case environment_inactive:
+			return "environment-inactive";
+		case lowering_failed:
+			return "lowering-failed";
+		case size_overflow:
+			return "size-overflow";
+		case quest_validation_incompatible:
+			return "quest-validation-incompatible";
+	}
+	return "unknown";
+}
+
+constexpr auto error_label(qsvt_tools::backend::quest::ExecutionErrorCode code)
+		-> std::string_view {
+	using enum qsvt_tools::backend::quest::ExecutionErrorCode;
+	switch (code) {
+		case invalid_prepared_circuit:
+			return "invalid-prepared-circuit";
+		case environment_inactive:
+			return "environment-inactive";
+		case invalid_qureg:
+			return "invalid-qureg";
+		case insufficient_qubits:
+			return "insufficient-qubits";
+		case distributed_matrix_too_large:
+			return "distributed-matrix-too-large";
+		case numeric_environment_changed:
+			return "numeric-environment-changed";
+		case validation_epsilon_changed:
+			return "validation-epsilon-changed";
+		case preparation_failed:
+			return "preparation-failed";
+	}
+	return "unknown";
+}
+
+constexpr auto error_label(
+		qsvt_tools::backend::quest::QuregScalarInvariant code) -> std::string_view {
+	using enum qsvt_tools::backend::quest::QuregScalarInvariant;
+	switch (code) {
+		case nonpositive_num_qubits:
+			return "nonpositive-num-qubits";
+		case invalid_density_flag:
+			return "invalid-density-flag";
+		case amplitude_exponent_overflow:
+			return "amplitude-exponent-overflow";
+		case amplitude_count_mismatch:
+			return "amplitude-count-mismatch";
+	}
+	return "unknown";
+}
+
+constexpr auto error_label(qsvt_tools::TransformExecutionErrorCode code)
+		-> std::string_view {
+	using enum qsvt_tools::TransformExecutionErrorCode;
+	switch (code) {
+		case invalid_layout:
+			return "invalid-layout";
+		case invalid_register:
+			return "invalid-register";
+		case resource_preparation_failed:
+			return "resource-preparation-failed";
+		case input_postselection_failed:
+			return "input-postselection-failed";
+		case circuit_execution_failed:
+			return "circuit-execution-failed";
+		case bridge_postselection_failed:
+			return "bridge-postselection-failed";
+		case continuation_execution_failed:
+			return "continuation-execution-failed";
+		case output_postselection_failed:
+			return "output-postselection-failed";
+		case probability_read_failed:
+			return "probability-read-failed";
+		case conditioning_failed:
+			return "conditioning-failed";
+		case invalid_probability:
+			return "invalid-probability";
+		case stale_postselection_result:
+			return "stale-postselection-result";
+		case zero_success_probability:
+			return "zero-success-probability";
+	}
+	return "unknown";
+}
+
+constexpr auto error_label(qsvt_tools::hadamard::HadamardErrorCode code)
+		-> std::string_view {
+	using enum qsvt_tools::hadamard::HadamardErrorCode;
+	switch (code) {
+		case invalid_state_dimension:
+			return "invalid-state-dimension";
+		case state_not_normalized:
+			return "state-not-normalized";
+		case invalid_scale:
+			return "invalid-scale";
+		case invalid_layout:
+			return "invalid-layout";
+		case circuit_construction_failed:
+			return "circuit-construction-failed";
+		case resource_preparation_failed:
+			return "resource-preparation-failed";
+		case execution_failed:
+			return "execution-failed";
+		case probability_read_failed:
+			return "probability-read-failed";
+	}
+	return "unknown";
+}
+
+auto instruction_context(std::optional<std::size_t> instruction)
+		-> std::string {
+	return instruction ? fmt::format(" at instruction {}", *instruction)
+	                   : std::string{};
+}
+
+auto format_prepare_error(qsvt_tools::backend::quest::PrepareError const& error)
+		-> std::string {
+	return fmt::format(
+			"QuEST preparation failed [{}]{}: {}", error_label(error.code),
+			instruction_context(error.instruction_index), error.detail);
+}
+
+auto format_execution_error(
+		qsvt_tools::backend::quest::ExecutionError const& error) -> std::string {
+	auto const invariant = error.qureg_invariant
+	                           ? fmt::format(" (Qureg invariant: {})",
+	                                         error_label(*error.qureg_invariant))
+	                           : std::string{};
+	auto const cause =
+			error.preparation_cause
+					? fmt::format("; cause: {}",
+	                      format_prepare_error(*error.preparation_cause))
+					: std::string{};
+	return fmt::format("QuEST execution failed [{}]{}{}: {}{}",
+	                   error_label(error.code),
+	                   instruction_context(error.instruction_index), invariant,
+	                   error.detail, cause);
+}
+
+auto format_transform_execution_error(
+		qsvt_tools::TransformExecutionError const& error) -> std::string {
+	return fmt::format("Transform execution failed [{}]: {}",
+	                   error_label(error.code), error.detail);
+}
 
 auto gqsp_payload_to_controls(utils::reader::json::GQSPPhaseAngles const& input)
-		-> std::expected<ControlPayload, std::string> {
+		-> std::expected<ControlSequence, std::string> {
 	if (input.phi.size() != input.psi.size() || input.phi.empty()) {
 		return std::unexpected(
 				"gqsp phi and psi arrays must be equal and non-empty");
@@ -73,9 +244,7 @@ auto gqsp_payload_to_controls(utils::reader::json::GQSPPhaseAngles const& input)
 				"failed to build generalized control sequence from phi/psi arrays");
 	}
 
-	return ControlPayload{
-			.control_gates = std::move(controls->gates),
-	};
+	return std::move(*controls);
 }
 
 auto to_library_postselection(PostselectionMode mode)
@@ -137,7 +306,7 @@ auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
 }
 
 auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
-		-> std::expected<ControlPayload, std::string> {
+		-> std::expected<ControlSequence, std::string> {
 	auto solver_variant =
 			driver_common::make_gqsp_solver_polynomial(poly_variant);
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
@@ -174,13 +343,11 @@ auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 	if (controls.gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
-	return ControlPayload{
-			.control_gates = controls.gates,
-	};
+	return controls;
 }
 
 auto solve_polynomial_payload(json_poly const& poly)
-		-> std::expected<ControlPayload, std::string> {
+		-> std::expected<ControlSequence, std::string> {
 	auto poly_variant = driver_common::make_polynomial_variant(poly, true);
 	if (!poly_variant) {
 		return std::unexpected(poly_variant.error());
@@ -189,8 +356,8 @@ auto solve_polynomial_payload(json_poly const& poly)
 }
 
 auto solve_catalog_inverse_selection(inverse_selection const& selection)
-		-> std::expected<ControlPayload, std::string> {
-	return driver_common::detail::with_inverse_catalog_retry<ControlPayload>(
+		-> std::expected<ControlSequence, std::string> {
+	return driver_common::detail::with_inverse_catalog_retry<ControlSequence>(
 			selection,
 			{
 					.relaxed_after = "NLFT synthesis failure",
@@ -204,14 +371,14 @@ auto solve_catalog_inverse_selection(inverse_selection const& selection)
 }
 
 auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)
-		-> std::expected<ControlPayload, std::string> {
+		-> std::expected<ControlSequence, std::string> {
 	using qsp_symmetric = qsp_tools::solvers::WxSymmetricPhases<double>;
 	using qsp_laurent = qsp_tools::solvers::WxLaurentPhases<double>;
 	using gqsp_phase = utils::reader::json::GQSPPhaseAngles;
 	using poly = utils::reader::json::Polynomial;
 
 	return std::visit(
-			[](auto const& input) -> std::expected<ControlPayload, std::string> {
+			[](auto const& input) -> std::expected<ControlSequence, std::string> {
 				using T = std::decay_t<decltype(input)>;
 				if constexpr (std::is_same_v<T, qsp_symmetric> ||
 		                  std::is_same_v<T, qsp_laurent>) {
@@ -236,7 +403,7 @@ auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)
 }
 
 auto parse_qsp_payload(std::filesystem::path const& path)
-		-> std::expected<ControlPayload, std::string> {
+		-> std::expected<ControlSequence, std::string> {
 	return utils::reader::json::read_json_input(path)
 	    .transform(
 					[&](auto const& payload) { return parse_qsp_payload(payload); })
@@ -283,11 +450,10 @@ auto identity_circuit(Eigen::Index dimension)
 	}
 	auto const qubits = static_cast<std::uint32_t>(
 			std::countr_zero(static_cast<std::uint64_t>(dimension)));
-	auto targets = std::vector<qsvt_tools::circuit::Qubit>{};
-	targets.reserve(qubits);
-	for (auto index = std::uint32_t{}; index < qubits; ++index) {
-		targets.push_back(qsvt_tools::circuit::Qubit{index});
-	}
+	auto targets = std::vector<qsvt_tools::circuit::Qubit>(qubits);
+	std::ranges::transform(
+			std::views::iota(std::uint32_t{}, qubits), targets.begin(),
+			[](std::uint32_t index) { return qsvt_tools::circuit::Qubit{index}; });
 	auto frozen = qsvt_tools::circuit::freeze(
 			qsvt_tools::circuit::gate(
 					qsvt_tools::gates::DenseUnitary{std::move(targets), *payload}),
@@ -299,18 +465,18 @@ auto identity_circuit(Eigen::Index dimension)
 }
 
 auto monomial_transform(Eigen::MatrixXcd const& matrix)
-		-> std::expected<qsvt_tools::QSVTTransform, std::string> {
+		-> std::expected<qsvt_tools::QSVTTransform,
+                     qsvt_tools::TransformBuildError> {
 	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
 			std::array{0.7853981633974483, 0.7853981633974483});
 	if (!phases) {
-		return std::unexpected("failed to admit the monomial-x phase fixture");
+		return std::unexpected(qsvt_tools::TransformBuildError{
+				.code = qsvt_tools::TransformBuildErrorCode::invalid_phase_sequence,
+				.cause = {},
+				.detail = "failed to admit the monomial-x phase fixture",
+		});
 	}
-	auto transform = qsvt_tools::create_qsvt_transform(matrix, *phases);
-	if (!transform) {
-		return std::unexpected("failed to construct the typed matvec transform: " +
-		                       transform.error().detail);
-	}
-	return std::move(*transform);
+	return qsvt_tools::create_qsvt_transform(matrix, *phases);
 }
 
 auto serialize_json_report(JsonReport const& report)
@@ -354,6 +520,51 @@ auto save_json(std::filesystem::path const& path, JsonReport const& report)
 
 }  // namespace
 
+namespace detail {
+
+auto format_transform_build_error(qsvt_tools::TransformBuildError const& error)
+		-> std::string {
+	auto const cause = std::visit(
+			[](auto const& value) -> std::string {
+				using Cause = std::remove_cvref_t<decltype(value)>;
+				if constexpr (std::same_as<Cause, std::monostate>) {
+					return {};
+				} else {
+					return fmt::format("; cause: {}", value);
+				}
+			},
+			error.cause);
+	return fmt::format("Transform build failed [{}]: {}{}",
+	                   error_label(error.code), error.detail, cause);
+}
+
+auto format_hadamard_error(qsvt_tools::hadamard::HadamardError const& error)
+		-> std::string {
+	auto const cause = std::visit(
+			[](auto const& value) -> std::string {
+				using Cause = std::remove_cvref_t<decltype(value)>;
+				if constexpr (std::same_as<Cause, std::monostate>) {
+					return {};
+				} else if constexpr (std::same_as<
+																 Cause,
+																 qsvt_tools::backend::quest::PrepareError>) {
+					return fmt::format("; cause: {}", format_prepare_error(value));
+				} else if constexpr (std::same_as<
+																 Cause,
+																 qsvt_tools::backend::quest::ExecutionError>) {
+					return fmt::format("; cause: {}", format_execution_error(value));
+				} else {
+					return fmt::format("; cause: {}",
+			                       format_transform_execution_error(value));
+				}
+			},
+			error.cause);
+	return fmt::format("Hadamard test failed [{}]: {}{}", error_label(error.code),
+	                   error.detail, cause);
+}
+
+}  // namespace detail
+
 auto mode_label(Mode mode) -> std::string_view {
 	switch (mode) {
 		case Mode::Standard:
@@ -375,7 +586,9 @@ auto postselection_label(PostselectionMode mode) -> std::string_view {
 	return driver_common::postselection_label(mode);
 }
 
-auto run(CliConfig const& config) -> int {
+namespace {
+
+auto run_with_active_environment(CliConfig const& config) -> int {
 	if (config.quiet) {
 		spdlog::set_level(spdlog::level::err);
 	} else if (config.verbose) {
@@ -384,7 +597,6 @@ auto run(CliConfig const& config) -> int {
 		spdlog::set_level(spdlog::level::info);
 	}
 
-	driver_common::QuestEnvGuard env_guard{};
 	auto const quest_env = getQuESTEnv();
 	bool const is_root = quest_env.rank == 0;
 	bool const is_distributed = quest_env.numNodes > 1;
@@ -453,7 +665,8 @@ auto run(CliConfig const& config) -> int {
 	} else if (config.mode == Mode::MatVec) {
 		auto transform = monomial_transform(*matrix);
 		if (!transform) {
-			spdlog::error("{}", transform.error());
+			spdlog::error("{}",
+			              detail::format_transform_build_error(transform.error()));
 			return EXIT_FAILURE;
 		}
 		options.scale = transform->normalization();
@@ -469,7 +682,7 @@ auto run(CliConfig const& config) -> int {
 		}
 		auto parsed = config.qsp_input_path
 		                  ? parse_qsp_payload(*config.qsp_input_path)
-		                  : [&]() -> std::expected<ControlPayload, std::string> {
+		                  : [&]() -> std::expected<ControlSequence, std::string> {
 			auto condition_number = analyze_inverse_condition_number(*matrix);
 			if (!condition_number) {
 				return std::unexpected(condition_number.error());
@@ -491,9 +704,8 @@ auto run(CliConfig const& config) -> int {
 					"Ignoring --inverse-max-error because an explicit --qsp payload was "
 					"provided");
 		}
-		auto admitted = qsvt_tools::GQSVTControls::direct(
-				qsp_tools::solvers::GQSPControlSequence<double>{
-						std::move(parsed->control_gates)});
+		auto admitted =
+				qsvt_tools::GQSVTControls::direct(std::move(parsed).value());
 		if (!admitted) {
 			spdlog::error("Generalized controls violate the Ni convention");
 			return EXIT_FAILURE;
@@ -502,7 +714,7 @@ auto run(CliConfig const& config) -> int {
 				qsvt_tools::encoding::create_projected_unitary_encoding(*matrix);
 		if (!encoding) {
 			spdlog::error("Failed to construct projected encoding: {}",
-			              encoding.error().detail);
+			              detail::format_transform_build_error(encoding.error()));
 			return EXIT_FAILURE;
 		}
 		auto const postselection =
@@ -513,7 +725,7 @@ auto run(CliConfig const& config) -> int {
 				*encoding, *admitted, postselection, qsvt_tools::GQSVTStrategy::Auto);
 		if (!transform) {
 			spdlog::error("Failed to construct typed inverse transform: {}",
-			              transform.error().detail);
+			              detail::format_transform_build_error(transform.error()));
 			return EXIT_FAILURE;
 		}
 		options.scale = config.scale_c;
@@ -523,9 +735,7 @@ auto run(CliConfig const& config) -> int {
 	}
 
 	if (!result) {
-		spdlog::error("Hadamard test failed ({}): {}",
-		              qsvt_tools::hadamard::to_string(result.error().code),
-		              result.error().detail);
+		spdlog::error("{}", detail::format_hadamard_error(result.error()));
 		return EXIT_FAILURE;
 	}
 
@@ -562,6 +772,13 @@ auto run(CliConfig const& config) -> int {
 	}
 
 	return EXIT_SUCCESS;
+}
+
+}  // namespace
+
+auto run(CliConfig const& config) -> int {
+	driver_common::QuestEnvGuard environment{};
+	return run_with_active_environment(config);
 }
 
 }  // namespace qsvt::hadamard_driver

@@ -1,8 +1,8 @@
 #pragma once
 
-#include <circuit/ir_family.hpp>
 #include <circuit/capabilities.hpp>
 #include <circuit/errors.hpp>
+#include <circuit/ir_family.hpp>
 #include <circuit/values.hpp>
 
 #include <boost/mp11/algorithm.hpp>
@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -106,6 +107,10 @@ template <CircuitCapabilities Caps>
 [[nodiscard]] auto storage_stats(Circuit<Caps> const&) -> CircuitStorageStats;
 
 template <CircuitCapabilities Caps>
+[[nodiscard]] auto storage_stats(std::span<Circuit<Caps> const>)
+		-> CircuitStorageStats;
+
+template <CircuitCapabilities Caps>
 [[nodiscard]] auto record(Circuit<Caps> const&)
 		-> std::expected<Recording, RecordingError>;
 
@@ -150,6 +155,9 @@ class Circuit final {
 	friend auto format_as(Circuit<OtherCaps> const&) -> std::string;
 	template <CircuitCapabilities OtherCaps>
 	friend auto storage_stats(Circuit<OtherCaps> const&) -> CircuitStorageStats;
+	template <CircuitCapabilities OtherCaps>
+	friend auto storage_stats(std::span<Circuit<OtherCaps> const>)
+			-> CircuitStorageStats;
 	template <CircuitCapabilities OtherCaps>
 	friend auto record(Circuit<OtherCaps> const&)
 			-> std::expected<Recording, RecordingError>;
