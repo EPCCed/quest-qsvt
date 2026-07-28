@@ -1022,6 +1022,40 @@ add_circuit_ir_leaf_negative_test(
 	"quest-qsvt circuit IR family isolation violation: legacy and typed circuit models cannot occur in one linked image"
 )
 
+set(removed_hadamard_apis
+	run_overlap_test
+	hadamard_unitary
+	hadamard_circuit
+)
+set(removed_hadamard_api_index 0)
+foreach(removed_api IN LISTS removed_hadamard_apis)
+	math(EXPR removed_hadamard_api_index "${removed_hadamard_api_index} + 1")
+	set(target_name "hadamard_removed_api_${removed_api}")
+	add_library(
+		${target_name}
+		OBJECT EXCLUDE_FROM_ALL
+		hadamard_removed_api_probe.cpp
+	)
+	target_compile_definitions(
+		${target_name}
+		PRIVATE QSVT_REMOVED_HADAMARD_API=${removed_hadamard_api_index}
+	)
+	if(EXISTS "${CMAKE_SOURCE_DIR}/src/qsvt_tools/legacy/include/hadamard.hpp")
+		target_link_libraries(${target_name} PRIVATE qsvt_legacy_tools)
+	else()
+		target_link_libraries(${target_name} PRIVATE qsvt_hadamard)
+	endif()
+	add_test(
+		NAME "cmake.hadamard_removed_api.${removed_api}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+			-D "CONFIG=$<CONFIG>"
+			-D "TARGET=${target_name}"
+			-D "EXPECTED_DIAGNOSTIC=${removed_api}"
+			-P "${CMAKE_CURRENT_LIST_DIR}/hadamard_removed_api_fixture/run.cmake"
+	)
+endforeach()
+
 # ######################################################################################################################
 
 add_executable(unit_tests_qsvt)

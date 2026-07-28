@@ -219,16 +219,32 @@ TEST_CASE("Typed Hadamard overlap prepares once and remains warm",
 			hadamard::prepare_overlap(QuESTExecutor{}, unitary, complex_states());
 	REQUIRE(prepared);
 	auto const cold = prepared->stats();
-	CHECK(cold.prepared_programs == 1U);
+	CHECK(cold.prepared_programs == 3U);
 	CHECK(cold.observation_count == 0U);
+	CHECK(cold.real_readout_program.instruction_count == 1U);
+	CHECK(cold.imaginary_readout_program.instruction_count == 2U);
 
 	auto first = prepared->observe();
 	REQUIRE(first);
 	auto const after_first = prepared->stats();
 	REQUIRE(after_first.last_coherent_execution);
+	REQUIRE(after_first.last_real_readout_execution);
+	REQUIRE(after_first.last_imaginary_readout_execution);
 	CHECK(after_first.last_coherent_execution->preparation_storage_blocks == 0U);
 	CHECK(after_first.last_coherent_execution->application_storage_blocks == 0U);
 	CHECK(after_first.last_coherent_execution->native_matrix_compilations == 0U);
+	CHECK(after_first.last_real_readout_execution->preparation_storage_blocks ==
+	      0U);
+	CHECK(after_first.last_real_readout_execution->application_storage_blocks ==
+	      0U);
+	CHECK(after_first.last_real_readout_execution->native_matrix_compilations ==
+	      0U);
+	CHECK(after_first.last_imaginary_readout_execution
+	          ->preparation_storage_blocks == 0U);
+	CHECK(after_first.last_imaginary_readout_execution
+	          ->application_storage_blocks == 0U);
+	CHECK(after_first.last_imaginary_readout_execution
+	          ->native_matrix_compilations == 0U);
 	CHECK(after_first.prepared_programs == cold.prepared_programs);
 	CHECK(after_first.coherent_program.instruction_count ==
 	      cold.coherent_program.instruction_count);
@@ -236,17 +252,43 @@ TEST_CASE("Typed Hadamard overlap prepares once and remains warm",
 	      cold.coherent_program.native_matrix_compilations);
 	CHECK(after_first.coherent_program.live_native_handles ==
 	      cold.coherent_program.live_native_handles);
+	CHECK(after_first.real_readout_program.instruction_count ==
+	      cold.real_readout_program.instruction_count);
+	CHECK(after_first.real_readout_program.native_matrix_compilations ==
+	      cold.real_readout_program.native_matrix_compilations);
+	CHECK(after_first.imaginary_readout_program.instruction_count ==
+	      cold.imaginary_readout_program.instruction_count);
+	CHECK(after_first.imaginary_readout_program.native_matrix_compilations ==
+	      cold.imaginary_readout_program.native_matrix_compilations);
 
 	auto second = prepared->observe();
 	REQUIRE(second);
 	auto const after_second = prepared->stats();
 	CHECK(after_second.observation_count == 2U);
 	REQUIRE(after_second.last_coherent_execution);
+	REQUIRE(after_second.last_real_readout_execution);
+	REQUIRE(after_second.last_imaginary_readout_execution);
 	CHECK(after_second.last_coherent_execution->preparation_storage_blocks == 0U);
 	CHECK(after_second.last_coherent_execution->application_storage_blocks == 0U);
 	CHECK(after_second.last_coherent_execution->native_matrix_compilations == 0U);
+	CHECK(after_second.last_real_readout_execution->preparation_storage_blocks ==
+	      0U);
+	CHECK(after_second.last_real_readout_execution->application_storage_blocks ==
+	      0U);
+	CHECK(after_second.last_real_readout_execution->native_matrix_compilations ==
+	      0U);
+	CHECK(after_second.last_imaginary_readout_execution
+	          ->preparation_storage_blocks == 0U);
+	CHECK(after_second.last_imaginary_readout_execution
+	          ->application_storage_blocks == 0U);
+	CHECK(after_second.last_imaginary_readout_execution
+	          ->native_matrix_compilations == 0U);
 	CHECK(after_second.coherent_program.native_matrix_compilations ==
 	      cold.coherent_program.native_matrix_compilations);
+	CHECK(after_second.real_readout_program.native_matrix_compilations ==
+	      cold.real_readout_program.native_matrix_compilations);
+	CHECK(after_second.imaginary_readout_program.native_matrix_compilations ==
+	      cold.imaginary_readout_program.native_matrix_compilations);
 	CHECK_THAT(second->overlap.real(),
 	           Catch::Matchers::WithinAbs(first->overlap.real(), 2e-10));
 	CHECK_THAT(second->overlap.imag(),

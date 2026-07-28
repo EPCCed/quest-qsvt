@@ -10,10 +10,12 @@ publicly links the typed transform and QuEST-executor targets and has no
 legacy-IR dependency.
 
 `PreparedOverlap` freezes and prepares the coherent state-loading and
-interferometer prefix once, then reuses it for real, imaginary, modulus, and
-norm observations. Register width comes from `circuit::required_qubits()` or
-the admitted immutable transform shape. The implementation contains no raw
-node walker, legacy gate constructor, compatibility wrapper, or loose
+interferometer prefix and the real and imaginary readout programs once, then
+reuses them for real, imaginary, modulus, and norm observations. Persistent
+statevector storage is move-only, checked, and owned through the source-private
+native seam. Register width comes from `circuit::required_qubits()` or the
+admitted immutable transform shape. The implementation contains no raw node
+walker, legacy gate constructor, compatibility wrapper, or loose
 matrix/phase/control overload.
 
 ## Overlap and transform contract
@@ -28,8 +30,10 @@ matrix/phase/control overload.
   exactly `J_R -> V_q -> J_R -> U -> J_L`.
 - Branch-selective projectors use two persistent scratch registers, preserve
   the inactive branch, keep the outer interferometer qubit out of the logical
-  ancilla set, and copy the recombined result back only after all fallible
-  projector operations succeed.
+  ancilla set, and copy the recombined result back only after both snapshots,
+  both branch selections, logical projection, and recombination succeed. Every
+  step is injectable and reports its exact transaction stage; failures are
+  retryable and leave the target bitwise unchanged.
 - Input and output logical state dimensions are validated separately, so
   rectangular transforms are admitted.
 - The public result distinguishes overlap modulus, transformed-state norm,
@@ -52,7 +56,9 @@ typed `GQSVTTransform` including its staged postselection contract.
 
 The established human and JSON field contract is retained for Task 21.
 Broader CLI result-schema redesign and Pennylane/catalog workflow changes
-remain Task 22 scope; physical deletion of the retained legacy Hadamard files
+remain Task 22 scope. The obsolete legacy `hadamard.hpp` public surface is now
+deleted and guarded by compile-negative probes for `run_overlap_test`,
+`hadamard_unitary`, and `hadamard_circuit`; broader legacy-component deletion
 and QuEST-optional topology remain Task 23 scope.
 
 ## Independent acceptance evidence
@@ -76,7 +82,15 @@ production overlap or extraction helper. They cover:
 - invalid dimensions, normalization, scales, and transform-layout admission;
 - moved-from behavior, structured executor/transform error provenance, warm
   zero-allocation/zero-compilation statistics, public-header compile/link, and
-  process-isolated QuEST lifetime teardown.
+  process-isolated QuEST lifetime teardown;
+- prepared real and imaginary readout programs whose repeated executions
+  allocate no preparation/application storage and compile no native matrices;
+- injected failure at all seven branch-transaction steps for both active
+  states, including exact cause ordinal, bitwise target preservation,
+  successful retry, and balanced scratch/projector teardown;
+- an independent MatVec ledger for `A = diag(2, 3)` and
+  `psi = phi = |0>`, checking `P(0) = 25/26`, `E(success) = 13/18`,
+  signal `12/13`, and overlap `2`.
 
 The public-header executable forces link definitions for all six prepare/run
 overloads and rejects raw matrices, phase vectors, and raw control lists at
@@ -97,10 +111,28 @@ then link-failed on the undefined `GQSVTTransform` overload. Finally, the odd
 route stayed red until the Task 19 prepared-stage seam was factored and every
 branch-preserving projection and continuation was executed in semantic order.
 
+Fix round 1 added four further RED/GREEN checkpoints:
+
+- The MatVec ledger first returned `P(0) = 0.8`, `E(success) = 5/9`, signal
+  `0.6`, and overlap `2`; using the exact monomial-x phase fixture and applying
+  the transform normalization once made all four independent references green.
+- The warm-readout test first failed to compile because no prepared readout
+  statistics existed. Preparing immutable S/S-adjoint plus Hadamard readouts
+  and persistent checked probe registers made the zero-allocation and
+  zero-compilation checks green.
+- The branch-transaction tests first failed to compile because clone,
+  recombination, statevector ownership, and transaction-stage injection were
+  absent. The complete seven-step injectable transaction then passed 361
+  assertions in two focused cases.
+- All three removed-API CTests deliberately failed while the legacy header was
+  present because the obsolete declarations still compiled. After deletion,
+  the identical compiler probes pass by rejecting each exact symbol.
+
 Focused GREEN milestones progressed from 35 assertions/2 cases through
 46/3, 69/5, 107/7, 155/9, 169/10, and 190/12 to the final 203 assertions in
-13 component cases. The typed driver adapter finishes at 50 assertions in
-8 cases.
+13 component cases before review. Fix round 1 finishes at 227 assertions in
+13 component cases, 55 driver assertions in 8 cases, and 3820 transform
+assertions in 91 cases.
 
 ## Final verification
 
@@ -113,20 +145,20 @@ cmake --build out/build/clion-clang-debug \
 Result: exit 0
 
 ./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_hadamard
-All tests passed (203 assertions in 13 test cases)
+All tests passed (227 assertions in 13 test cases)
 
 ./out/build/clion-clang-debug/test/driver/hadamard/unit_tests_hadamard_driver
-All tests passed (50 assertions in 8 test cases)
+All tests passed (55 assertions in 8 test cases)
 
 ./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms
-All tests passed (3459 assertions in 89 test cases)
+All tests passed (3820 assertions in 91 test cases)
 
 ./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_quest_executor
 All tests passed (79111 assertions in 172 test cases)
 
 ctest --test-dir out/build/clion-clang-debug --output-on-failure \
-  -R '(unittests\.hadamard\.|hadamard_driver)'
-100% tests passed, 23/23
+  -R '(unittests\.hadamard\.|hadamard_driver|^cmake\.hadamard_removed_api\.)'
+100% tests passed, 26/26
 
 ctest --test-dir out/build/clion-clang-debug --output-on-failure \
   -R '^cmake\.circuit_ir_'
@@ -134,6 +166,16 @@ ctest --test-dir out/build/clion-clang-debug --output-on-failure \
 
 git diff --check
 Result: exit 0
+
+clang-format --dry-run --Werror <all changed C++ files>
+Result: exit 0
+
+rg 'createQureg|destroyQureg|setQuregToClone|setQuregToWeightedSum|\
+    applyPhaseShift|applyHadamard|calcProbOfQubitOutcome|calcTotalProb' \
+  src/qsvt_tools/src/hadamard.cpp \
+  src/qsvt_tools/src/backend/quest/transform_execution.cpp \
+  src/qsvt_tools/src/backend/quest/detail/logical_projector.hpp
+Result: no matches
 ```
 
 Build output retained the repository-wide Catch2 `__COUNTER__` C2y-extension

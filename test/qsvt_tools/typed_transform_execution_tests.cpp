@@ -1,4 +1,5 @@
 #include <backend/quest/detail/isometry_projector.hpp>
+#include <backend/quest/detail/statevector.hpp>
 #include <backend/quest/detail/transform_native.hpp>
 #include <backend/quest/detail/transform_preparation.hpp>
 #include <backend/quest/detail/transform_transaction.hpp>
@@ -29,6 +30,8 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -895,6 +898,147 @@ TEST_CASE(
 		CHECK(zero.error().code ==
 		      qsvt_tools::TransformExecutionErrorCode::zero_success_probability);
 		CHECK(api.attempt_records().empty());
+	}
+}
+
+TEST_CASE("branch projector transaction is fail-before-effect at every step",
+          "[postselection][resources][failure-injection][branch-transaction]") {
+	namespace detail = qsvt_tools::backend::quest::detail;
+	using detail::BranchTransactionStep;
+	using detail::NativeOperation;
+	using detail::NativeResourceKind;
+	using detail::UniqueStatevector;
+	using detail::testing::FailingNativeApi;
+
+	auto descriptor = qsvt_tools::circuit::make_projector(
+			qsvt_tools::circuit::CoordinateProjector{.dimension = 2U,
+	                                             .basis_indices = {0U, 1U}});
+	REQUIRE(descriptor);
+	auto const steps = std::array{
+			BranchTransactionStep::active_snapshot,
+			BranchTransactionStep::inactive_snapshot,
+			BranchTransactionStep::active_selection,
+			BranchTransactionStep::logical_projection,
+			BranchTransactionStep::inactive_selection,
+			BranchTransactionStep::recombination,
+			BranchTransactionStep::commit,
+	};
+
+	for (auto const active_state : {false, true}) {
+		for (auto const offset : std::views::iota(std::size_t{}, steps.size())) {
+			auto const step = steps[offset];
+			CAPTURE(active_state, offset, step);
+			FailingNativeApi api;
+			{
+				auto projector =
+						detail::PreparedLogicalProjector<FailingNativeApi>::prepare(
+								api, *descriptor);
+				REQUIRE(projector);
+				auto target = UniqueStatevector<FailingNativeApi>::create(api, 2U);
+				auto active = UniqueStatevector<FailingNativeApi>::create(api, 2U);
+				auto inactive = UniqueStatevector<FailingNativeApi>::create(api, 2U);
+				REQUIRE(target);
+				REQUIRE(active);
+				REQUIRE(inactive);
+				auto input = Eigen::Vector4cd{};
+				input << 0.5, std::complex<double>{0.0, 0.5}, -0.5, 0.5;
+				set_amplitudes(target->get(), input);
+				auto const before = amplitudes(target->get());
+				auto const failure = api.next_attempt_ordinal() + offset;
+				api.set_failure_ordinal(failure);
+
+				auto query = std::array{1};
+				auto failed = detail::apply_branch_preserving_logical_projector(
+						api, *projector, target->get(), active->get(), inactive->get(), 0,
+						active_state, std::span<int>{}, std::span<int>{}, query);
+				REQUIRE_FALSE(failed);
+				CHECK(failed.error().step == step);
+				CHECK(failed.error().cause.attempt_ordinal == failure);
+				CHECK(amplitudes(target->get()) == before);
+				CHECK(api.last_scale_factor() == std::nullopt);
+				CHECK(std::ranges::none_of(
+						api.attempt_records(), [](auto const& attempt) {
+							return attempt.operation == NativeOperation::probability ||
+					           attempt.operation == NativeOperation::scale;
+						}));
+
+				auto retried = detail::apply_branch_preserving_logical_projector(
+						api, *projector, target->get(), active->get(), inactive->get(), 0,
+						active_state, std::span<int>{}, std::span<int>{}, query);
+				REQUIRE(retried);
+				CHECK(amplitudes(target->get()) == before);
+				CHECK(api.counts(NativeResourceKind::diagonal).live == 1U);
+			}
+			CHECK(api.statevector_counts() ==
+			      detail::testing::NativeResourceCounts{
+								.successful_creates = 3U, .destroys = 3U, .live = 0U});
+			CHECK(api.counts(NativeResourceKind::diagonal) ==
+			      detail::testing::NativeResourceCounts{
+								.successful_creates = 1U, .destroys = 1U, .live = 0U});
+			CHECK_FALSE(api.destroy_trace_overflowed());
+		}
+	}
+}
+
+TEST_CASE("branch projector errors retain layout and transaction stages",
+          "[postselection][resources][failure-injection][branch-transaction]") {
+	namespace detail = qsvt_tools::backend::quest::detail;
+	using detail::BranchTransactionStep;
+	using detail::UniqueStatevector;
+	using detail::testing::FailingNativeApi;
+
+	auto descriptor = qsvt_tools::circuit::make_projector(
+			qsvt_tools::circuit::CoordinateProjector{.dimension = 2U,
+	                                             .basis_indices = {0U, 1U}});
+	REQUIRE(descriptor);
+	auto const stages = std::array{
+			std::pair{
+					qsvt_tools::TransformExecutionErrorCode::input_postselection_failed,
+					std::string_view{"input"}},
+			std::pair{
+					qsvt_tools::TransformExecutionErrorCode::bridge_postselection_failed,
+					std::string_view{"bridge"}},
+			std::pair{
+					qsvt_tools::TransformExecutionErrorCode::output_postselection_failed,
+					std::string_view{"output"}},
+	};
+	auto const steps = std::array{
+			std::pair{std::size_t{2}, BranchTransactionStep::active_selection},
+			std::pair{std::size_t{3}, BranchTransactionStep::logical_projection},
+			std::pair{std::size_t{4}, BranchTransactionStep::inactive_selection},
+			std::pair{std::size_t{5}, BranchTransactionStep::recombination},
+			std::pair{std::size_t{6}, BranchTransactionStep::commit},
+	};
+
+	for (auto const& [code, stage] : stages) {
+		for (auto const& [offset, step] : steps) {
+			CAPTURE(code, stage, step);
+			FailingNativeApi api;
+			auto projector =
+					detail::PreparedLogicalProjector<FailingNativeApi>::prepare(
+							api, *descriptor);
+			REQUIRE(projector);
+			auto target = UniqueStatevector<FailingNativeApi>::create(api, 2U);
+			auto active = UniqueStatevector<FailingNativeApi>::create(api, 2U);
+			auto inactive = UniqueStatevector<FailingNativeApi>::create(api, 2U);
+			REQUIRE(target);
+			REQUIRE(active);
+			REQUIRE(inactive);
+			initPlusState(target->get());
+			auto const before = amplitudes(target->get());
+			api.set_failure_ordinal(api.next_attempt_ordinal() + offset);
+			auto query = std::array{1};
+			auto failed = detail::apply_branch_postselection_projector(
+					api, *projector, target->get(), active->get(), inactive->get(), 0,
+					true, std::span<int>{}, std::span<int>{}, query, code,
+					std::string{stage});
+			REQUIRE_FALSE(failed);
+			CHECK(failed.error().code == code);
+			CHECK(failed.error().detail.find(stage) != std::string::npos);
+			CHECK(failed.error().detail.find(detail::to_string(step)) !=
+			      std::string::npos);
+			CHECK(amplitudes(target->get()) == before);
+		}
 	}
 }
 

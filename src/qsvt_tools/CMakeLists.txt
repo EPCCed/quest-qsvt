@@ -132,6 +132,7 @@ target_sources(
 				src/backend/quest/detail/prepared_transform_stages.hpp
 				src/backend/quest/detail/prepared_storage.hpp
 				src/backend/quest/detail/projector_values.hpp
+				src/backend/quest/detail/statevector.hpp
 				src/backend/quest/detail/structured_scratch.hpp
 				src/backend/quest/detail/transform_native.hpp
 				src/backend/quest/detail/transform_preparation.hpp

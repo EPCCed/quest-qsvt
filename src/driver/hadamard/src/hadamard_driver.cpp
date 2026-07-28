@@ -301,7 +301,7 @@ auto identity_circuit(Eigen::Index dimension)
 auto monomial_transform(Eigen::MatrixXcd const& matrix)
 		-> std::expected<qsvt_tools::QSVTTransform, std::string> {
 	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
-			std::array{0.26179938779914946, 0.26179938779914946});
+			std::array{0.7853981633974483, 0.7853981633974483});
 	if (!phases) {
 		return std::unexpected("failed to admit the monomial-x phase fixture");
 	}
@@ -456,7 +456,7 @@ auto run(CliConfig const& config) -> int {
 			spdlog::error("{}", transform.error());
 			return EXIT_FAILURE;
 		}
-		options.scale = 2.0 * transform->normalization();
+		options.scale = transform->normalization();
 		result = qsvt_tools::hadamard::run_overlap(
 				qsvt_tools::backend::quest::QuESTExecutor{}, *transform, states,
 				options);

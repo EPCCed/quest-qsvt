@@ -195,7 +195,14 @@ TEST_CASE("hadamard driver matvec mode runs end-to-end",
 
 	auto const text = read_text(out_json.path);
 	REQUIRE_FALSE(text.empty());
-	CHECK(text.find("\"mode\":\"matvec\"") != std::string::npos);
+	auto report = glz::read_json<DriverReport>(text);
+	REQUIRE(report);
+	CHECK(report->mode == "matvec");
+	CHECK_THAT(report->p_zero, Catch::Matchers::WithinAbs(25.0 / 26.0, 2e-10));
+	CHECK_THAT(report->e_success, Catch::Matchers::WithinAbs(13.0 / 18.0, 2e-10));
+	CHECK_THAT(report->signal_2p_minus_1,
+	           Catch::Matchers::WithinAbs(12.0 / 13.0, 2e-10));
+	CHECK_THAT(report->overlap_estimate, Catch::Matchers::WithinAbs(2.0, 2e-10));
 }
 
 TEST_CASE("hadamard driver qsvt-inverse mode rejects classic qsp payload",

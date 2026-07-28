@@ -128,13 +128,17 @@ class FailingNativeApi final {
 		destroy(matrix.id, NativeResourceKind::dense, comp_live_, comp_counts_);
 	}
 
-	[[nodiscard]] auto apply_basis_projector(Qureg,
-	                                         std::span<int>,
-	                                         std::span<int>)
+	[[nodiscard]] auto apply_basis_projector(Qureg qureg,
+	                                         std::span<int> qubits,
+	                                         std::span<int> states)
 			-> std::expected<void, NativeError> {
 		if (auto failure =
 		        attempt(NativeOperation::apply, NativeResourceKind::none, 0U)) {
 			return std::unexpected(*failure);
+		}
+		if (qureg.cpuAmps != nullptr && !qubits.empty()) {
+			leftapplyMultiQubitProjector(qureg, qubits.data(), states.data(),
+			                             static_cast<int>(qubits.size()));
 		}
 		++application_effects_;
 		return {};
@@ -184,8 +188,90 @@ class FailingNativeApi final {
 		return {};
 	}
 
+	[[nodiscard]] auto create_statevector(std::uint32_t qubits)
+			-> std::expected<Qureg, NativeError> {
+		auto const id = statevector_counts_.successful_creates + 1U;
+		if (auto failure =
+		        attempt(NativeOperation::create, NativeResourceKind::none, id)) {
+			return std::unexpected(*failure);
+		}
+		++statevector_counts_.successful_creates;
+		++statevector_counts_.live;
+		return createQureg(static_cast<int>(qubits));
+	}
+
+	void destroy_statevector(Qureg& qureg) noexcept {
+		if (statevector_counts_.live == 0U) {
+			std::terminate();
+		}
+		destroyQureg(qureg);
+		++statevector_counts_.destroys;
+		--statevector_counts_.live;
+	}
+
+	[[nodiscard]] auto initialize_zero(Qureg qureg)
+			-> std::expected<void, NativeError> {
+		if (auto failure =
+		        attempt(NativeOperation::apply, NativeResourceKind::none, 0U)) {
+			return std::unexpected(*failure);
+		}
+		initZeroState(qureg);
+		++application_effects_;
+		return {};
+	}
+
+	[[nodiscard]] auto clone_statevector(Qureg destination, Qureg source)
+			-> std::expected<void, NativeError> {
+		if (auto failure =
+		        attempt(NativeOperation::apply, NativeResourceKind::none, 0U)) {
+			return std::unexpected(*failure);
+		}
+		setQuregToClone(destination, source);
+		++application_effects_;
+		return {};
+	}
+
+	[[nodiscard]] auto weighted_sum_statevectors(Qureg destination,
+	                                             std::span<qcomp> coefficients,
+	                                             std::span<Qureg> components)
+			-> std::expected<void, NativeError> {
+		if (auto failure =
+		        attempt(NativeOperation::apply, NativeResourceKind::none, 0U)) {
+			return std::unexpected(*failure);
+		}
+		setQuregToWeightedSum(destination, coefficients.data(), components.data(),
+		                      static_cast<int>(components.size()));
+		++application_effects_;
+		return {};
+	}
+
+	[[nodiscard]] auto qubit_outcome_probability(Qureg qureg,
+	                                             int qubit,
+	                                             int outcome)
+			-> std::expected<double, NativeError> {
+		if (auto failure = attempt(NativeOperation::probability,
+		                           NativeResourceKind::none, 0U)) {
+			return std::unexpected(*failure);
+		}
+		return static_cast<double>(calcProbOfQubitOutcome(qureg, qubit, outcome));
+	}
+
 	void set_total_probability(double value) noexcept {
 		total_probability_ = value;
+	}
+
+	void set_failure_ordinal(
+			std::optional<std::size_t> failure_ordinal) noexcept {
+		failure_ordinal_ = failure_ordinal;
+	}
+
+	[[nodiscard]] auto next_attempt_ordinal() const noexcept -> std::size_t {
+		return next_attempt_;
+	}
+
+	[[nodiscard]] auto statevector_counts() const noexcept
+			-> NativeResourceCounts {
+		return statevector_counts_;
 	}
 
 	[[nodiscard]] auto application_effects() const noexcept -> std::size_t {
@@ -363,6 +449,7 @@ class FailingNativeApi final {
 	bool destroy_trace_overflowed_{};
 	NativeResourceCounts comp_counts_{};
 	NativeResourceCounts diag_counts_{};
+	NativeResourceCounts statevector_counts_{};
 	std::vector<std::vector<qcomp>> comp_values_;
 	std::vector<std::size_t> comp_invalidations_;
 	std::vector<std::vector<qcomp>> diag_values_;
@@ -375,6 +462,7 @@ class FailingNativeApi final {
 
 static_assert(NativeCompMatrApi<FailingNativeApi>);
 static_assert(NativeDiagMatrApi<FailingNativeApi>);
+static_assert(NativeStatevectorApi<FailingNativeApi>);
 static_assert(TransformNativeApi<FailingNativeApi>);
 
 }  // namespace qsvt_tools::backend::quest::detail::testing

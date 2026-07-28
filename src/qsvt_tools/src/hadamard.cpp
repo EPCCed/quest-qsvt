@@ -6,6 +6,8 @@
 #include "backend/quest/detail/logical_projector.hpp"
 #include "backend/quest/detail/native_api.hpp"
 #include "backend/quest/detail/prepared_transform_stages.hpp"
+#include "backend/quest/detail/statevector.hpp"
+#include "backend/quest/detail/transform_transaction.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -16,7 +18,6 @@
 #include <expected>
 #include <limits>
 #include <memory>
-#include <numbers>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -44,29 +45,41 @@ template <class Cause>
 	return {.code = code, .detail = std::move(detail), .cause = std::move(cause)};
 }
 
-class QuregOwner final {
- public:
-	explicit QuregOwner(std::uint32_t qubits)
-			: value_{createQureg(static_cast<int>(qubits))} {}
-	explicit QuregOwner(Qureg const& source)
-			: QuregOwner{static_cast<std::uint32_t>(source.numQubits)} {
-		setQuregToClone(value_, source);
-	}
-	~QuregOwner() { destroyQureg(value_); }
+[[nodiscard]] auto native_prepare_error(
+		backend::quest::detail::NativeError const& cause,
+		std::string detail) -> HadamardError {
+	auto prepared = backend::quest::PrepareError{
+			.code =
+					cause.code ==
+									backend::quest::detail::NativeErrorCode::environment_inactive
+							? backend::quest::PrepareErrorCode::environment_inactive
+							: backend::quest::PrepareErrorCode::quest_validation_incompatible,
+			.instruction_index = std::nullopt,
+			.detail = detail,
+	};
+	return error(HadamardErrorCode::resource_preparation_failed,
+	             std::move(detail), std::move(prepared));
+}
 
-	QuregOwner(QuregOwner const&) = delete;
-	auto operator=(QuregOwner const&) -> QuregOwner& = delete;
-	QuregOwner(QuregOwner&&) = delete;
-	auto operator=(QuregOwner&&) -> QuregOwner& = delete;
-
-	[[nodiscard]] auto get() noexcept -> Qureg& { return value_; }
-	[[nodiscard]] auto get() const noexcept -> Qureg const& { return value_; }
-
- private:
-	Qureg value_;
-};
+[[nodiscard]] auto native_execution_error(
+		backend::quest::detail::NativeError const& cause,
+		std::string detail) -> backend::quest::ExecutionError {
+	return {
+			.code =
+					cause.code ==
+									backend::quest::detail::NativeErrorCode::environment_inactive
+							? backend::quest::ExecutionErrorCode::environment_inactive
+							: backend::quest::ExecutionErrorCode::preparation_failed,
+			.instruction_index = std::nullopt,
+			.qureg_invariant = std::nullopt,
+			.preparation_cause = std::nullopt,
+			.detail = std::move(detail),
+	};
+}
 
 using NativeProjector = backend::quest::detail::PreparedLogicalProjector<
+		backend::quest::detail::QuestNativeApi>;
+using NativeStatevector = backend::quest::detail::UniqueStatevector<
 		backend::quest::detail::QuestNativeApi>;
 
 struct PreparedOutputProjector final {
@@ -74,8 +87,16 @@ struct PreparedOutputProjector final {
 	std::vector<int> query;
 	std::vector<int> ancillas;
 	std::vector<int> states;
-	std::unique_ptr<QuregOwner> active_scratch;
-	std::unique_ptr<QuregOwner> inactive_scratch;
+	std::optional<NativeStatevector> active_scratch;
+	std::optional<NativeStatevector> inactive_scratch;
+};
+
+struct PreparedObservationResources final {
+	backend::quest::PreparedCircuit real_readout;
+	backend::quest::PreparedCircuit imaginary_readout;
+	NativeStatevector state;
+	NativeStatevector real_probe;
+	NativeStatevector imaginary_probe;
 };
 
 [[nodiscard]] auto state_qubits(Eigen::Index dimension)
@@ -189,6 +210,72 @@ struct PreparedOutputProjector final {
 		                             "outer Hadamard control is invalid"));
 	}
 	return std::move(*controls);
+}
+
+[[nodiscard]] auto prepare_observation_resources(
+		backend::quest::QuESTExecutor const& executor,
+		backend::quest::detail::QuestNativeApi& native,
+		std::uint32_t required_qubits,
+		bool active_state)
+		-> std::expected<PreparedObservationResources, HadamardError> {
+	auto const shape = circuit::RegisterShape{required_qubits};
+	auto real = circuit::freeze(
+			circuit::gate(gates::Hadamard{circuit::Qubit{0U}}), shape);
+	auto imaginary = [&]() {
+		if (active_state) {
+			return circuit::freeze(
+					circuit::sequence(
+							circuit::adjoint(circuit::gate(gates::Phase{circuit::Qubit{0U}})),
+							circuit::gate(gates::Hadamard{circuit::Qubit{0U}})),
+					shape);
+		}
+		return circuit::freeze(
+				circuit::sequence(circuit::gate(gates::Phase{circuit::Qubit{0U}}),
+		                      circuit::gate(gates::Hadamard{circuit::Qubit{0U}})),
+				shape);
+	}();
+	if (!real || !imaginary) {
+		return std::unexpected(error(HadamardErrorCode::circuit_construction_failed,
+		                             "Hadamard readout circuit freezing failed"));
+	}
+	auto prepared_real = executor.prepare(*real);
+	if (!prepared_real) {
+		return std::unexpected(error(HadamardErrorCode::resource_preparation_failed,
+		                             "real Hadamard readout preparation failed: " +
+		                                 prepared_real.error().detail,
+		                             prepared_real.error()));
+	}
+	auto prepared_imaginary = executor.prepare(*imaginary);
+	if (!prepared_imaginary) {
+		return std::unexpected(
+				error(HadamardErrorCode::resource_preparation_failed,
+		          "imaginary Hadamard readout preparation failed: " +
+		              prepared_imaginary.error().detail,
+		          prepared_imaginary.error()));
+	}
+	auto state = NativeStatevector::create(native, required_qubits);
+	if (!state) {
+		return std::unexpected(
+				native_prepare_error(state.error(), "statevector preparation failed"));
+	}
+	auto real_probe = NativeStatevector::create(native, required_qubits);
+	if (!real_probe) {
+		return std::unexpected(native_prepare_error(
+				real_probe.error(), "real readout statevector preparation failed"));
+	}
+	auto imaginary_probe = NativeStatevector::create(native, required_qubits);
+	if (!imaginary_probe) {
+		return std::unexpected(native_prepare_error(
+				imaginary_probe.error(),
+				"imaginary readout statevector preparation failed"));
+	}
+	return PreparedObservationResources{
+			.real_readout = std::move(*prepared_real),
+			.imaginary_readout = std::move(*prepared_imaginary),
+			.state = std::move(*state),
+			.real_probe = std::move(*real_probe),
+			.imaginary_probe = std::move(*imaginary_probe),
+	};
 }
 
 [[nodiscard]] auto prepare_unitary_prefix(
@@ -454,8 +541,19 @@ struct PreparedOutputProjector final {
 	std::ranges::transform(
 			layout.ancillas().values(), std::back_inserter(prepared.states),
 			[](circuit::Control control) { return control.on ? 1 : 0; });
-	prepared.active_scratch = std::make_unique<QuregOwner>(total_qubits);
-	prepared.inactive_scratch = std::make_unique<QuregOwner>(total_qubits);
+	auto active_scratch = NativeStatevector::create(native, total_qubits);
+	if (!active_scratch) {
+		return std::unexpected(native_prepare_error(
+				active_scratch.error(), "active projector scratch preparation failed"));
+	}
+	auto inactive_scratch = NativeStatevector::create(native, total_qubits);
+	if (!inactive_scratch) {
+		return std::unexpected(
+				native_prepare_error(inactive_scratch.error(),
+		                         "inactive projector scratch preparation failed"));
+	}
+	prepared.active_scratch.emplace(std::move(*active_scratch));
+	prepared.inactive_scratch.emplace(std::move(*inactive_scratch));
 	return prepared;
 }
 
@@ -469,29 +567,18 @@ struct PreparedOutputProjector final {
 		return std::unexpected(error(HadamardErrorCode::resource_preparation_failed,
 		                             "branch projector is incomplete"));
 	}
-	auto projected =
-			backend::quest::detail::apply_branch_preserving_logical_projector(
-					native, *prepared.projector, target, prepared.active_scratch->get(),
-					prepared.inactive_scratch->get(), 0, active_state, prepared.ancillas,
-					prepared.states, prepared.query);
+	auto projected = backend::quest::detail::apply_branch_postselection_projector(
+			native, *prepared.projector, target, prepared.active_scratch->get(),
+			prepared.inactive_scratch->get(), 0, active_state, prepared.ancillas,
+			prepared.states, prepared.query,
+			TransformExecutionErrorCode::output_postselection_failed, "output");
 	if (!projected) {
-		return std::unexpected(error(HadamardErrorCode::execution_failed,
-		                             "active logical projection failed"));
+		return std::unexpected(
+				error(HadamardErrorCode::execution_failed,
+		          "active logical projection failed: " + projected.error().detail,
+		          projected.error()));
 	}
 	return {};
-}
-
-[[nodiscard]] auto read_zero_probability(Qureg const& source,
-                                         bool imaginary,
-                                         bool active_state) -> double {
-	auto probe = QuregOwner{source};
-	if (imaginary) {
-		applyPhaseShift(
-				probe.get(), 0,
-				active_state ? -std::numbers::pi / 2.0 : std::numbers::pi / 2.0);
-	}
-	applyHadamard(probe.get(), 0);
-	return calcProbOfQubitOutcome(probe.get(), 0, 0);
 }
 
 }  // namespace
@@ -502,10 +589,14 @@ struct PreparedOverlap::Impl final {
 	std::optional<PreparedOutputProjector> output_projector;
 	std::unique_ptr<backend::quest::detail::PreparedTransformStages>
 			staged_transform;
+	std::optional<PreparedObservationResources> observation;
 	OverlapOptions options;
 	std::uint32_t required_qubits{};
 	std::size_t observation_count{};
 	std::optional<backend::quest::ExecutionStats> last_coherent_execution;
+	std::optional<backend::quest::ExecutionStats> last_real_readout_execution;
+	std::optional<backend::quest::ExecutionStats>
+			last_imaginary_readout_execution;
 };
 
 PreparedOverlap::~PreparedOverlap() = default;
@@ -516,7 +607,13 @@ auto PreparedOverlap::operator=(PreparedOverlap&&) noexcept
 		-> PreparedOverlap& = default;
 
 auto PreparedOverlap::valid() const noexcept -> bool {
-	return impl_ != nullptr && impl_->coherent_program.has_value();
+	return impl_ != nullptr && impl_->coherent_program.has_value() &&
+	       impl_->observation.has_value() &&
+	       impl_->observation->real_readout.valid() &&
+	       impl_->observation->imaginary_readout.valid() &&
+	       impl_->observation->state.valid() &&
+	       impl_->observation->real_probe.valid() &&
+	       impl_->observation->imaginary_probe.valid();
 }
 
 auto PreparedOverlap::stats() const noexcept -> PreparedOverlapStats {
@@ -524,15 +621,21 @@ auto PreparedOverlap::stats() const noexcept -> PreparedOverlapStats {
 		return {};
 	}
 	return {
-			.prepared_programs = impl_->staged_transform ? 2U : 1U,
+			.prepared_programs = impl_->staged_transform ? 4U : 3U,
 			.observation_count = impl_->observation_count,
 			.required_qubits = impl_->required_qubits,
 			.coherent_program = impl_->coherent_program->stats(),
+			.real_readout_program = impl_->observation->real_readout.stats(),
+			.imaginary_readout_program =
+					impl_->observation->imaginary_readout.stats(),
 			.staged_transform =
 					impl_->staged_transform
 							? std::optional{impl_->staged_transform->statistics}
 							: std::nullopt,
 			.last_coherent_execution = impl_->last_coherent_execution,
+			.last_real_readout_execution = impl_->last_real_readout_execution,
+			.last_imaginary_readout_execution =
+					impl_->last_imaginary_readout_execution,
 	};
 }
 
@@ -542,9 +645,16 @@ auto PreparedOverlap::observe() -> std::expected<OverlapResult, HadamardError> {
 				error(HadamardErrorCode::resource_preparation_failed,
 		          "prepared overlap is moved from or incomplete"));
 	}
-	auto state = QuregOwner{impl_->required_qubits};
-	initZeroState(state.get());
-	auto executed = impl_->coherent_program->execute(state.get());
+	auto& observation = *impl_->observation;
+	auto& state = observation.state.get();
+	if (auto initialized = impl_->native_api.initialize_zero(state);
+	    !initialized) {
+		auto cause = native_execution_error(initialized.error(),
+		                                    "Hadamard state initialization failed");
+		return std::unexpected(error(HadamardErrorCode::execution_failed,
+		                             cause.detail, std::move(cause)));
+	}
+	auto executed = impl_->coherent_program->execute(state);
 	if (!executed) {
 		return std::unexpected(error(
 				HadamardErrorCode::execution_failed,
@@ -554,7 +664,7 @@ auto PreparedOverlap::observe() -> std::expected<OverlapResult, HadamardError> {
 	impl_->last_coherent_execution = *executed;
 	if (impl_->staged_transform) {
 		auto staged = backend::quest::detail::execute_transform_stages(
-				*impl_->staged_transform, state.get());
+				*impl_->staged_transform, state);
 		if (!staged) {
 			return std::unexpected(
 					error(HadamardErrorCode::execution_failed,
@@ -566,44 +676,103 @@ auto PreparedOverlap::observe() -> std::expected<OverlapResult, HadamardError> {
 	if (impl_->output_projector) {
 		if (auto projected =
 		        apply_branch_projector(impl_->native_api, *impl_->output_projector,
-		                               state.get(), impl_->options.active_state);
+		                               state, impl_->options.active_state);
 		    !projected) {
 			return std::unexpected(projected.error());
 		}
 	}
-	auto const total_success = calcTotalProb(state.get());
-	auto const active_probability = calcProbOfQubitOutcome(
-			state.get(), 0, impl_->options.active_state ? 1 : 0);
-	auto const real_zero =
-			read_zero_probability(state.get(), false, impl_->options.active_state);
-	auto const imaginary_zero =
-			read_zero_probability(state.get(), true, impl_->options.active_state);
-	if (!std::isfinite(total_success) || !std::isfinite(active_probability) ||
-	    !std::isfinite(real_zero) || !std::isfinite(imaginary_zero) ||
-	    total_success <= 0.0 || active_probability < 0.0) {
+	auto total_success = impl_->native_api.total_probability(state);
+	if (!total_success) {
+		auto cause = native_execution_error(
+				total_success.error(), "Hadamard total probability read failed");
+		return std::unexpected(error(HadamardErrorCode::probability_read_failed,
+		                             cause.detail, std::move(cause)));
+	}
+	auto active_probability = impl_->native_api.qubit_outcome_probability(
+			state, 0, impl_->options.active_state ? 1 : 0);
+	if (!active_probability) {
+		auto cause = native_execution_error(
+				active_probability.error(), "Hadamard active probability read failed");
+		return std::unexpected(error(HadamardErrorCode::probability_read_failed,
+		                             cause.detail, std::move(cause)));
+	}
+	if (auto cloned = impl_->native_api.clone_statevector(
+					observation.real_probe.get(), state);
+	    !cloned) {
+		auto cause = native_execution_error(cloned.error(),
+		                                    "real Hadamard readout clone failed");
+		return std::unexpected(error(HadamardErrorCode::execution_failed,
+		                             cause.detail, std::move(cause)));
+	}
+	if (auto cloned = impl_->native_api.clone_statevector(
+					observation.imaginary_probe.get(), state);
+	    !cloned) {
+		auto cause = native_execution_error(
+				cloned.error(), "imaginary Hadamard readout clone failed");
+		return std::unexpected(error(HadamardErrorCode::execution_failed,
+		                             cause.detail, std::move(cause)));
+	}
+	auto real_executed =
+			observation.real_readout.execute(observation.real_probe.get());
+	if (!real_executed) {
+		return std::unexpected(error(HadamardErrorCode::execution_failed,
+		                             "real Hadamard readout execution failed: " +
+		                                 real_executed.error().detail,
+		                             real_executed.error()));
+	}
+	impl_->last_real_readout_execution = *real_executed;
+	auto imaginary_executed =
+			observation.imaginary_readout.execute(observation.imaginary_probe.get());
+	if (!imaginary_executed) {
+		return std::unexpected(
+				error(HadamardErrorCode::execution_failed,
+		          "imaginary Hadamard readout execution failed: " +
+		              imaginary_executed.error().detail,
+		          imaginary_executed.error()));
+	}
+	impl_->last_imaginary_readout_execution = *imaginary_executed;
+	auto real_zero = impl_->native_api.qubit_outcome_probability(
+			observation.real_probe.get(), 0, 0);
+	if (!real_zero) {
+		auto cause = native_execution_error(
+				real_zero.error(), "real Hadamard probability read failed");
+		return std::unexpected(error(HadamardErrorCode::probability_read_failed,
+		                             cause.detail, std::move(cause)));
+	}
+	auto imaginary_zero = impl_->native_api.qubit_outcome_probability(
+			observation.imaginary_probe.get(), 0, 0);
+	if (!imaginary_zero) {
+		auto cause = native_execution_error(
+				imaginary_zero.error(), "imaginary Hadamard probability read failed");
+		return std::unexpected(error(HadamardErrorCode::probability_read_failed,
+		                             cause.detail, std::move(cause)));
+	}
+	if (!std::isfinite(*total_success) || !std::isfinite(*active_probability) ||
+	    !std::isfinite(*real_zero) || !std::isfinite(*imaginary_zero) ||
+	    *total_success <= 0.0 || *active_probability < 0.0) {
 		return std::unexpected(error(HadamardErrorCode::probability_read_failed,
 		                             "Hadamard probability is invalid"));
 	}
 	auto const scale = impl_->options.scale;
 	auto const overlap = scale * std::complex<double>{
-																	 2.0 * real_zero - total_success,
-																	 2.0 * imaginary_zero - total_success,
+																	 2.0 * *real_zero - *total_success,
+																	 2.0 * *imaginary_zero - *total_success,
 															 };
 	auto const transformed_norm =
-			std::abs(scale) * std::sqrt(2.0 * active_probability);
+			std::abs(scale) * std::sqrt(2.0 * *active_probability);
 	impl_->observation_count += 1U;
 	return OverlapResult{
 			.overlap = overlap,
 			.overlap_modulus = std::abs(overlap),
 			.transformed_state_norm = transformed_norm,
-			.total_success_probability = total_success,
-			.active_probability_absolute = active_probability,
-			.real = {.zero_probability_absolute = real_zero,
-	             .zero_probability_conditional = real_zero / total_success},
+			.total_success_probability = *total_success,
+			.active_probability_absolute = *active_probability,
+			.real = {.zero_probability_absolute = *real_zero,
+	             .zero_probability_conditional = *real_zero / *total_success},
 			.imaginary =
 					{
-							.zero_probability_absolute = imaginary_zero,
-							.zero_probability_conditional = imaginary_zero / total_success,
+							.zero_probability_absolute = *imaginary_zero,
+							.zero_probability_conditional = *imaginary_zero / *total_success,
 					},
 			.normalized_overlap = impl_->options.solution_norm.transform(
 					[&](double norm) { return overlap / norm; }),
@@ -623,6 +792,12 @@ auto prepare_overlap(backend::quest::QuESTExecutor const& executor,
 	impl->required_qubits = circuit::required_qubits(unitary) + 1U;
 	impl->options = options;
 	impl->coherent_program.emplace(std::move(*prepared));
+	auto observation = prepare_observation_resources(
+			executor, impl->native_api, impl->required_qubits, options.active_state);
+	if (!observation) {
+		return std::unexpected(observation.error());
+	}
+	impl->observation.emplace(std::move(*observation));
 	return PreparedOverlap{std::move(impl)};
 }
 
@@ -657,6 +832,12 @@ auto prepare_overlap(backend::quest::QuESTExecutor const& executor,
 		return std::unexpected(projector.error());
 	}
 	impl->output_projector.emplace(std::move(*projector));
+	auto observation = prepare_observation_resources(
+			executor, impl->native_api, impl->required_qubits, options.active_state);
+	if (!observation) {
+		return std::unexpected(observation.error());
+	}
+	impl->observation.emplace(std::move(*observation));
 	return PreparedOverlap{std::move(impl)};
 }
 
@@ -708,6 +889,12 @@ auto prepare_overlap(backend::quest::QuESTExecutor const& executor,
 		}
 		impl->output_projector.emplace(std::move(*projector));
 	}
+	auto observation = prepare_observation_resources(
+			executor, impl->native_api, impl->required_qubits, options.active_state);
+	if (!observation) {
+		return std::unexpected(observation.error());
+	}
+	impl->observation.emplace(std::move(*observation));
 	return PreparedOverlap{std::move(impl)};
 }
 

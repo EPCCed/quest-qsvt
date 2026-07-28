@@ -35,6 +35,21 @@ concept TransformNativeApi =
 			} -> std::same_as<std::expected<void, NativeError>>;
 		};
 
+template <class Api>
+concept BranchNativeApi =
+		TransformNativeApi<Api> && requires(Api& api,
+                                        Qureg destination,
+                                        Qureg source,
+                                        std::span<qcomp> coefficients,
+                                        std::span<Qureg> components) {
+			{
+				api.clone_statevector(destination, source)
+			} -> std::same_as<std::expected<void, NativeError>>;
+			{
+				api.weighted_sum_statevectors(destination, coefficients, components)
+			} -> std::same_as<std::expected<void, NativeError>>;
+		};
+
 template <TransformNativeApi Api>
 [[nodiscard]] auto apply_logical_projector(
 		Api& api,
@@ -68,5 +83,6 @@ template <TransformNativeApi Api>
 }
 
 static_assert(TransformNativeApi<QuestNativeApi>);
+static_assert(BranchNativeApi<QuestNativeApi>);
 
 }  // namespace qsvt_tools::backend::quest::detail

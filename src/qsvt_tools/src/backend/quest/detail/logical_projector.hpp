@@ -15,6 +15,7 @@
 #include <limits>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -221,7 +222,43 @@ class PreparedLogicalProjector final {
  * every fallible native operation succeeds. The outer control is deliberately
  * separate from the logical layout ancillas.
  */
-template <TransformNativeApi Api>
+enum class BranchTransactionStep : std::uint8_t {
+	active_snapshot,
+	inactive_snapshot,
+	active_selection,
+	logical_projection,
+	inactive_selection,
+	recombination,
+	commit,
+};
+
+[[nodiscard]] constexpr auto to_string(BranchTransactionStep step) noexcept
+		-> std::string_view {
+	switch (step) {
+		case BranchTransactionStep::active_snapshot:
+			return "active snapshot";
+		case BranchTransactionStep::inactive_snapshot:
+			return "inactive snapshot";
+		case BranchTransactionStep::active_selection:
+			return "active selection";
+		case BranchTransactionStep::logical_projection:
+			return "logical projection";
+		case BranchTransactionStep::inactive_selection:
+			return "inactive selection";
+		case BranchTransactionStep::recombination:
+			return "recombination";
+		case BranchTransactionStep::commit:
+			return "commit";
+	}
+	return "unknown branch transaction step";
+}
+
+struct BranchTransactionError final {
+	BranchTransactionStep step{};
+	NativeError cause{};
+};
+
+template <BranchNativeApi Api>
 [[nodiscard]] auto apply_branch_preserving_logical_projector(
 		Api& api,
 		PreparedLogicalProjector<Api>& projector,
@@ -232,31 +269,62 @@ template <TransformNativeApi Api>
 		bool active_state,
 		std::span<int> ancillas,
 		std::span<int> states,
-		std::span<int> query) -> std::expected<void, NativeError> {
-	setQuregToClone(active_scratch, target);
-	setQuregToClone(inactive_scratch, target);
+		std::span<int> query) -> std::expected<void, BranchTransactionError> {
+	if (auto cloned = api.clone_statevector(active_scratch, target); !cloned) {
+		return std::unexpected(BranchTransactionError{
+				.step = BranchTransactionStep::active_snapshot,
+				.cause = cloned.error(),
+		});
+	}
+	if (auto cloned = api.clone_statevector(inactive_scratch, target); !cloned) {
+		return std::unexpected(BranchTransactionError{
+				.step = BranchTransactionStep::inactive_snapshot,
+				.cause = cloned.error(),
+		});
+	}
 	auto outer = std::array{outer_qubit};
 	auto active = std::array{active_state ? 1 : 0};
 	auto inactive = std::array{active_state ? 0 : 1};
 	if (auto selected = api.apply_basis_projector(active_scratch, outer, active);
 	    !selected) {
-		return std::unexpected(selected.error());
+		return std::unexpected(BranchTransactionError{
+				.step = BranchTransactionStep::active_selection,
+				.cause = selected.error(),
+		});
 	}
 	if (auto projected =
 	        projector.apply(api, active_scratch, ancillas, states, query);
 	    !projected) {
-		return std::unexpected(projected.error());
+		return std::unexpected(BranchTransactionError{
+				.step = BranchTransactionStep::logical_projection,
+				.cause = projected.error(),
+		});
 	}
 	if (auto selected =
 	        api.apply_basis_projector(inactive_scratch, outer, inactive);
 	    !selected) {
-		return std::unexpected(selected.error());
+		return std::unexpected(BranchTransactionError{
+				.step = BranchTransactionStep::inactive_selection,
+				.cause = selected.error(),
+		});
 	}
 	auto coefficients = std::array{qcomp{1.0, 0.0}, qcomp{1.0, 0.0}};
 	auto components = std::array{inactive_scratch, active_scratch};
-	setQuregToWeightedSum(active_scratch, coefficients.data(), components.data(),
-	                      static_cast<int>(components.size()));
-	setQuregToClone(target, active_scratch);
+	if (auto recombined = api.weighted_sum_statevectors(active_scratch,
+	                                                    coefficients, components);
+	    !recombined) {
+		return std::unexpected(BranchTransactionError{
+				.step = BranchTransactionStep::recombination,
+				.cause = recombined.error(),
+		});
+	}
+	if (auto committed = api.clone_statevector(target, active_scratch);
+	    !committed) {
+		return std::unexpected(BranchTransactionError{
+				.step = BranchTransactionStep::commit,
+				.cause = committed.error(),
+		});
+	}
 	return {};
 }
 

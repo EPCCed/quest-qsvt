@@ -136,6 +136,81 @@ auto QuestNativeApi::scale_statevector(Qureg qureg, double factor)
 	return {};
 }
 
+auto QuestNativeApi::create_statevector(std::uint32_t qubits)
+		-> std::expected<Qureg, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::create,
+				.resource = NativeResourceKind::none,
+		});
+	}
+	assert(std::in_range<int>(qubits));
+	return createQureg(static_cast<int>(qubits));
+}
+
+void QuestNativeApi::destroy_statevector(Qureg& qureg) noexcept {
+	destroyQureg(qureg);
+}
+
+auto QuestNativeApi::initialize_zero(Qureg qureg)
+		-> std::expected<void, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::apply,
+				.resource = NativeResourceKind::none,
+		});
+	}
+	initZeroState(qureg);
+	return {};
+}
+
+auto QuestNativeApi::clone_statevector(Qureg destination, Qureg source)
+		-> std::expected<void, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::apply,
+				.resource = NativeResourceKind::none,
+		});
+	}
+	setQuregToClone(destination, source);
+	return {};
+}
+
+auto QuestNativeApi::weighted_sum_statevectors(Qureg destination,
+                                               std::span<qcomp> coefficients,
+                                               std::span<Qureg> components)
+		-> std::expected<void, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::apply,
+				.resource = NativeResourceKind::none,
+		});
+	}
+	assert(coefficients.size() == components.size());
+	assert(std::in_range<int>(components.size()));
+	setQuregToWeightedSum(destination, coefficients.data(), components.data(),
+	                      static_cast<int>(components.size()));
+	return {};
+}
+
+auto QuestNativeApi::qubit_outcome_probability(Qureg qureg,
+                                               int qubit,
+                                               int outcome)
+		-> std::expected<double, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::probability,
+				.resource = NativeResourceKind::none,
+		});
+	}
+	return static_cast<double>(calcProbOfQubitOutcome(qureg, qubit, outcome));
+}
+
 auto QuestNativeApi::create_diag_matrix(std::uint32_t qubits)
 		-> std::expected<DiagMatrix, NativeError> {
 	// The preparation boundary rejects arities above INT_MAX before calling this

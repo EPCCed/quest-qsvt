@@ -8,6 +8,7 @@
 #include "detail/native_api.hpp"
 #include "detail/preparation_transaction.hpp"
 #include "detail/prepared_transform_stages.hpp"
+#include "detail/statevector.hpp"
 #include "detail/transform_native.hpp"
 #include "detail/transform_preparation.hpp"
 #include "detail/transform_transaction.hpp"
@@ -280,18 +281,30 @@ auto checked_logical_gate_count(circuit::UnitaryCircuit const& circuit)
 }  // namespace
 
 struct detail::PreparedTransformStages::BranchScratch final {
-	explicit BranchScratch(std::uint32_t qubits)
-			: active{createQureg(static_cast<int>(qubits))},
-				inactive{createQureg(static_cast<int>(qubits))} {}
-	~BranchScratch() {
-		destroyQureg(inactive);
-		destroyQureg(active);
+	using Owner = UniqueStatevector<QuestNativeApi>;
+
+	[[nodiscard]] static auto create(QuestNativeApi& api, std::uint32_t qubits)
+			-> std::expected<std::unique_ptr<BranchScratch>, NativeError> {
+		auto active = Owner::create(api, qubits);
+		if (!active) {
+			return std::unexpected(active.error());
+		}
+		auto inactive = Owner::create(api, qubits);
+		if (!inactive) {
+			return std::unexpected(inactive.error());
+		}
+		return std::unique_ptr<BranchScratch>{
+				new BranchScratch{std::move(*active), std::move(*inactive)}};
 	}
 
 	BranchScratch(BranchScratch const&) = delete;
 	auto operator=(BranchScratch const&) -> BranchScratch& = delete;
-	Qureg active;
-	Qureg inactive;
+	Owner active;
+	Owner inactive;
+
+ private:
+	BranchScratch(Owner active_owner, Owner inactive_owner) noexcept
+			: active{std::move(active_owner)}, inactive{std::move(inactive_owner)} {}
 };
 
 detail::PreparedTransformStages::PreparedTransformStages() = default;
@@ -361,16 +374,12 @@ auto apply_layout(detail::PreparedTransformStages& impl,
 					TransformExecutionErrorCode::resource_preparation_failed,
 					"controlled transform projector scratch is incomplete"));
 		}
-		auto const projected = detail::apply_branch_preserving_logical_projector(
+		return detail::apply_branch_postselection_projector(
 				impl.native_api, impl.projectors[layout.native_projector], qureg,
-				impl.branch_scratch->active, impl.branch_scratch->inactive,
+				impl.branch_scratch->active.get(), impl.branch_scratch->inactive.get(),
 				static_cast<int>(impl.branch->outer.value), impl.branch->on,
-				layout.ancillas, layout.states, layout.query);
-		if (!projected) {
-			return std::unexpected(execution_error(
-					error_code, std::move(stage) + " postselection failed"));
-		}
-		return {};
+				layout.ancillas, layout.states, layout.query, error_code,
+				std::move(stage));
 	}
 	return detail::apply_postselection_projector(
 			impl.native_api, impl.projectors[layout.native_projector], qureg,
@@ -549,9 +558,14 @@ auto detail::prepare_transform_stages(QuESTExecutor const& executor,
 				ancilla += branch->offset.value;
 			}
 		}
-		impl->branch_scratch =
-				std::make_unique<PreparedTransformStages::BranchScratch>(
-						impl->required_qubits);
+		auto branch_scratch = PreparedTransformStages::BranchScratch::create(
+				impl->native_api, impl->required_qubits);
+		if (!branch_scratch) {
+			return std::unexpected(execution_error(
+					TransformExecutionErrorCode::resource_preparation_failed,
+					"controlled transform statevector scratch preparation failed"));
+		}
+		impl->branch_scratch = std::move(*branch_scratch);
 	}
 	finalize_stats(*impl);
 	return impl;

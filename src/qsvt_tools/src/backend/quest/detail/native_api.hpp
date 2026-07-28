@@ -170,6 +170,33 @@ concept NativeDiagMatrApi =
 			{ api.destroy_diag(matrix) } noexcept -> std::same_as<void>;
 		};
 
+template <class Api>
+concept NativeStatevectorApi = requires(Api& api,
+                                        Qureg destination,
+                                        Qureg source,
+                                        std::uint32_t qubits,
+                                        int qubit,
+                                        int outcome,
+                                        std::span<qcomp> coefficients,
+                                        std::span<Qureg> components) {
+	{
+		api.create_statevector(qubits)
+	} -> std::same_as<std::expected<Qureg, NativeError>>;
+	{ api.destroy_statevector(destination) } noexcept -> std::same_as<void>;
+	{
+		api.initialize_zero(destination)
+	} -> std::same_as<std::expected<void, NativeError>>;
+	{
+		api.clone_statevector(destination, source)
+	} -> std::same_as<std::expected<void, NativeError>>;
+	{
+		api.weighted_sum_statevectors(destination, coefficients, components)
+	} -> std::same_as<std::expected<void, NativeError>>;
+	{
+		api.qubit_outcome_probability(source, qubit, outcome)
+	} -> std::same_as<std::expected<double, NativeError>>;
+};
+
 class QuestNativeApi final {
  public:
 	using CompMatrix = CompMatr;
@@ -214,6 +241,18 @@ class QuestNativeApi final {
 			-> std::expected<double, NativeError>;
 	[[nodiscard]] auto scale_statevector(Qureg, double)
 			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto create_statevector(std::uint32_t qubits)
+			-> std::expected<Qureg, NativeError>;
+	void destroy_statevector(Qureg&) noexcept;
+	[[nodiscard]] auto initialize_zero(Qureg) -> std::expected<void, NativeError>;
+	[[nodiscard]] auto clone_statevector(Qureg destination, Qureg source)
+			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto weighted_sum_statevectors(Qureg destination,
+	                                             std::span<qcomp> coefficients,
+	                                             std::span<Qureg> components)
+			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto qubit_outcome_probability(Qureg, int qubit, int outcome)
+			-> std::expected<double, NativeError>;
 
 	[[nodiscard]] auto create_diag_matrix(std::uint32_t qubits)
 			-> std::expected<DiagMatrix, NativeError>;
@@ -231,5 +270,6 @@ class QuestNativeApi final {
 
 static_assert(NativeCompMatrApi<QuestNativeApi>);
 static_assert(NativeDiagMatrApi<QuestNativeApi>);
+static_assert(NativeStatevectorApi<QuestNativeApi>);
 
 }  // namespace qsvt_tools::backend::quest::detail

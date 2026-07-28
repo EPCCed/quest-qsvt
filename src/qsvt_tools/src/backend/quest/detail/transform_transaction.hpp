@@ -64,6 +64,32 @@ template <TransformNativeApi Api>
 	return {};
 }
 
+template <BranchNativeApi Api>
+[[nodiscard]] auto apply_branch_postselection_projector(
+		Api& api,
+		PreparedLogicalProjector<Api>& projector,
+		Qureg target,
+		Qureg active_scratch,
+		Qureg inactive_scratch,
+		int outer_qubit,
+		bool active_state,
+		std::span<int> ancillas,
+		std::span<int> states,
+		std::span<int> query,
+		TransformExecutionErrorCode error_code,
+		std::string stage) -> std::expected<void, TransformExecutionError> {
+	auto applied = apply_branch_preserving_logical_projector(
+			api, projector, target, active_scratch, inactive_scratch, outer_qubit,
+			active_state, ancillas, states, query);
+	if (!applied) {
+		return std::unexpected(transform_execution_error(
+				error_code, std::move(stage) + " branch " +
+												std::string{to_string(applied.error().step)} +
+												" failed"));
+	}
+	return {};
+}
+
 template <TransformNativeApi Api>
 [[nodiscard]] auto read_postselection_probability(Api& api,
                                                   Qureg qureg,

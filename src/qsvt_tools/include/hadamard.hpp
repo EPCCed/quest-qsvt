@@ -75,8 +75,13 @@ struct PreparedOverlapStats final {
 	std::size_t observation_count{};
 	std::uint32_t required_qubits{};
 	backend::quest::PreparedCircuitStats coherent_program{};
+	backend::quest::PreparedCircuitStats real_readout_program{};
+	backend::quest::PreparedCircuitStats imaginary_readout_program{};
 	std::optional<backend::quest::PreparedTransformStats> staged_transform;
 	std::optional<backend::quest::ExecutionStats> last_coherent_execution;
+	std::optional<backend::quest::ExecutionStats> last_real_readout_execution;
+	std::optional<backend::quest::ExecutionStats>
+			last_imaginary_readout_execution;
 };
 
 /** Move-only prepared Hadamard workflow borrowing one active QuEST environment.
