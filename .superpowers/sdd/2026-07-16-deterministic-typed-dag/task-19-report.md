@@ -169,5 +169,5 @@ All untracked Task 19 files were additionally checked with
 ## Scope
 
 The legacy circuit implementation is intentionally retained for the later
-removal task. No Task 19 file has been staged or committed pending checkpoint
-review.
+removal task. The reviewed Task 19 implementation is committed at `f87a7f6`;
+the SDD checkpoint records the clean task verdict separately.

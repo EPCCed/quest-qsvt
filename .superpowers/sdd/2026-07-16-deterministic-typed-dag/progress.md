@@ -31,3 +31,15 @@ evidence, and provenance are preserved without inventing generalized
 polynomial premises. The final affected verification passed 2,370 transform,
 103 encoding, and 1,971 circuit-core assertions, 15 focused CTest cases, and
 all seven IR-isolation fixtures. Task 19 is next.
+
+Task 19: minor (resolved in checkpoint): the implementation report's
+pre-commit scope sentence was updated after the reviewed commit landed.
+Task 19: complete (commits `93e2742`..`f87a7f6`, review clean). The typed
+multiplication route follows Suenderhauf's defining product identity with the
+left projector at the bridge, preserves Ni physical control order, and keeps
+odd continuation plus input/output projection explicit. The final gate passed
+3,081 transform and 79,111 executor assertions, 30 focused multiplication or
+postselection CTest cases, the standalone public-header test, and all seven
+IR-isolation fixtures. Both first-review findings were directly closed by a
+second-distinct-projector rollback transaction and clustered/near-unit
+multi-singular even/odd dense-and-SVD fixtures.
