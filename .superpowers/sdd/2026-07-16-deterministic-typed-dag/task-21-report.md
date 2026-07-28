@@ -9,6 +9,15 @@ Replaced the legacy Hadamard component with the conditional typed
 publicly links the typed transform and QuEST-executor targets and has no
 legacy-IR dependency.
 
+The README-linked `docs/hadamard_overlap.md` now documents this typed surface
+instead of the removed legacy API. It covers both `prepare_overlap` and
+`run_overlap`, prepared-object reuse and process-global QuEST lifetime rules,
+typed unitary/QSVT/GQSVT admission, states and options, structured errors, and
+the absolute/conditional probability ledger. In particular, it distinguishes
+the reference overlap magnitude from the norm of the entire transformed
+active branch. The established CLI documentation and Task 22 result schema
+remain unchanged.
+
 `PreparedOverlap` freezes and prepares the coherent state-loading and
 interferometer prefix and the real and imaginary readout programs once, then
 reuses them for real, imaginary, modulus, and norm observations. Persistent
@@ -99,6 +108,13 @@ public target dependencies. The existing plain, conditional, direct-link,
 object, and compatible IR-isolation fixtures all pass, including
 `INTERFACE_LINK_LIBRARIES_DIRECT` rejection.
 
+The same public-header target now also compiles and links the README-linked
+documentation pattern: prepare one `PreparedOverlap`, call `observe()` twice,
+propagate `HadamardError`, and keep the prepared object inside the active QuEST
+environment lifetime. This keeps the documented prepared-reuse example checked
+against the public header; running the target executable also confirms the
+example symbol survives linking.
+
 ## RED/GREEN evidence
 
 The first configure failed because `quest_qsvt::hadamard` did not exist.
@@ -128,6 +144,14 @@ Fix round 1 added four further RED/GREEN checkpoints:
   present because the obsolete declarations still compiled. After deletion,
   the identical compiler probes pass by rejecting each exact symbol.
 
+Fix round 2 added a strict documentation RED/GREEN checkpoint. A temporary
+public-header probe copied the stale page's `HadamardMode::Standard` and
+`run_overlap_test` usage and failed to compile because neither symbol exists.
+Replacing it with the documented typed `prepare_overlap` plus two-observation
+reuse pattern made the same compile/link target and executable green. The
+rewritten page also builds through Doxygen without warnings attributed to
+`docs/hadamard_overlap.md`.
+
 Focused GREEN milestones progressed from 35 assertions/2 cases through
 46/3, 69/5, 107/7, 155/9, 169/10, and 190/12 to the final 203 assertions in
 13 component cases before review. Fix round 1 finishes at 227 assertions in
@@ -142,6 +166,16 @@ cmake --build out/build/clion-clang-debug \
            hadamard_public_header_test hadamard_lifecycle_test \
            unit_tests_qsvt_transforms unit_tests_quest_executor \
   --parallel 4
+Result: exit 0
+
+cmake --build out/build/clion-clang-debug \
+  --target quest-qsvt-docs --parallel 4
+Result: exit 0; no warning references docs/hadamard_overlap.md
+
+./out/build/clion-clang-debug/test/qsvt_tools/hadamard_public_header_test
+Result: exit 0
+
+./out/build/clion-clang-debug/test/qsvt_tools/hadamard_lifecycle_test
 Result: exit 0
 
 ./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_hadamard
@@ -161,6 +195,10 @@ ctest --test-dir out/build/clion-clang-debug --output-on-failure \
 100% tests passed, 26/26
 
 ctest --test-dir out/build/clion-clang-debug --output-on-failure \
+  -R '(unittests\.hadamard\.|hadamard_driver)'
+100% tests passed, 23/23
+
+ctest --test-dir out/build/clion-clang-debug --output-on-failure \
   -R '^cmake\.circuit_ir_'
 100% tests passed, 7/7
 
@@ -169,6 +207,11 @@ Result: exit 0
 
 clang-format --dry-run --Werror <all changed C++ files>
 Result: exit 0
+
+rg -n 'run_overlap_test|HadamardMode|hadamard_unitary|hadamard_circuit|\
+        p_zero|e_success|signal_2p_minus_1|overlap_estimate|w_norm' \
+  docs/hadamard_overlap.md
+Result: no matches
 
 rg 'createQureg|destroyQureg|setQuregToClone|setQuregToWeightedSum|\
     applyPhaseShift|applyHadamard|calcProbOfQubitOutcome|calcTotalProb' \

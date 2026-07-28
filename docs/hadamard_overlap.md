@@ -1,265 +1,243 @@
-# Hadamard Overlap Tests: Theory, Mathematics, and Library Implementation
-
-This document describes the Hadamard-overlap testing module implemented in:
-
-- `src/qsvt_tools/include/hadamard.hpp`
-- `src/qsvt_tools/src/hadamard.cpp`
-
-It covers:
-
-- The mathematical identities used by each mode
-- How each circuit pipeline maps to the equations
-- API contracts and result semantics
-- Internal implementation details (qubit layout, postselection, validation)
-
-## 1. Scope and Modes
-
-`qsvt_tools::hadamard::run_overlap_test(...)` supports three overlap-test pipelines:
-
-- `HadamardMode::Standard`
-- `HadamardMode::MatVec`
-- `HadamardMode::QsvtInverse`
-
-All modes return an `OverlapResult` with a common interface:
-
-- `p_zero`: Hadamard-control probability of `|0>` (possibly conditional)
-- `e_success`: ancilla success probability `E` (equals `1` in standard mode)
-- `signal_2p_minus_1`: signed Hadamard signal `(2P - 1)`
-- `overlap_estimate`: real overlap estimate in the mode-specific scaling
-- `normalized_overlap` (optional): overlap divided by user-provided norm
-- `w_norm` (optional): modulus-pass estimate for inverse mode
-
-The function returns `std::expected<OverlapResult, HadamardError>`.
-
-## 2. Notation
-
-Let:
-
-- `|psi>` and `|phi>` be normalized states
-- `P := Pr(control = 0)` at the final Hadamard readout
-- `E := Pr(all required ancillas = 0)` from non-destructive projection
-- `s` be the block-encoding normalization (`encoding.alpha`)
-- `C` be the explicit inverse scaling supplied as `OverlapOptions::explicit_scale_c`
-
-The implementation estimates **real-part overlaps** (Hadamard-test observable).
-
-## 3. Standard Hadamard Test
-
-### 3.1 Theory
-
-Prepare:
-
-- control in `|+>`
-- data branch `|0...0>` loaded to `|psi>` when control is `|1>`
-- data branch loaded to `|phi>` when control is `|0>`
-
-After the final Hadamard on the control qubit:
-
-$$
-P = \frac{1}{2}\left(1 + \operatorname{Re}\langle \phi|\psi\rangle\right)
-$$
-
-So:
-
-$$
-\operatorname{Re}\langle \phi|\psi\rangle = 2P - 1.
-$$
-
-### 3.2 Implementation Mapping
-
-In `standard_pipeline(...)`:
-
-1. Validate equal state dimension and normalization.
-2. Build loader unitaries `L_psi`, `L_phi` with first column equal to the target state.
-3. Build circuit:
-   - `H` on control (qubit `0`)
-   - state-controlled `L_psi` for control state `|1>`
-   - state-controlled `L_phi` for control state `|0>`
-   - final `H` on control
-4. Extract `p_zero` by projector-based probability query.
-5. Set:
-   - `e_success = 1`
-   - `signal_2p_minus_1 = 2*p_zero - 1`
-   - `overlap_estimate = signal_2p_minus_1`
-
-## 4. Matrix-Vector Hadamard Test (Block-Encoding)
-
-This corresponds to the modified matrix-vector overlap test in Section 4.
-
-### 4.1 Theory
-
-Let `U_A` be a block encoding of `A` with normalization `s`:
-
-$$
-(\langle 0^m| \otimes I)\,U_A\,(|0^m\rangle \otimes I) = A/s.
-$$
-
-After the controlled construction and ancilla postselection:
-
-$$
-E = \frac{1}{2}\left(1 + \frac{1}{s^2}\|A|\psi\rangle\|^2\right)
-$$
-
-and the conditional Hadamard probability gives:
-
-$$
-P = \frac{1}{2} + \frac{1}{2sE}\operatorname{Re}\langle\phi|A|\psi\rangle.
-$$
-
-So:
-
-$$
-\operatorname{Re}\langle\phi|A|\psi\rangle = (2P-1)\,s\,E.
-$$
-
-### 4.2 Implementation Mapping
-
-In `matvec_pipeline(...)`:
-
-1. Build block encoding via `block_encoding::create_block_encoding(matrix)`.
-2. Fit/pad `psi` and `phi` to block-encoding data dimension and revalidate normalization.
-3. Build loader unitaries.
-4. Qubit mapping:
-   - control: `0`
-   - data: `1..data_qubits`
-   - block-encoding ancillas: `data_qubits+1 .. query_qubits`
-5. Circuit:
-   - `H(control)`
-   - controlled `L_psi` on `|1>`
-   - controlled `U_A` on `|1>`
-   - controlled `L_phi` on `|0>`
-6. Project ancilla register to all-zero and compute `E`.
-7. Apply final `H(control)`, compute joint probability `p_joint = Pr(control=0 and ancilla-success)`, then
-   $$P = p\_joint / E.$$
-8. Report overlap:
-   $$\texttt{overlap\_estimate} = (2P-1)\,s\,E.$$
-
-## 5. QSVT Inverse Hadamard Test
-
-This corresponds to the modified inversion overlap test (Section 5), using an explicit scaling constant `C`.
-
-### 5.1 Theory
-
-After controlled inverse-QSVT branch, ancilla success, and final Hadamard:
-
-$$
-\operatorname{Re}\langle \phi|w\rangle = (2P-1)\,C\,E,
-$$
-
-where `|w>` is the inverse-branch signal state represented by the QSVT path.
-
-If the true solution norm is supplied separately, a normalized overlap can be reported as:
-
-$$
-\text{normalized overlap} = \frac{\operatorname{Re}\langle \phi|w\rangle}{\|z\|}.
-$$
-
-### 5.2 Implementation Mapping
-
-In `qsvt_inverse_pipeline(...)`:
-
-1. Require:
-   - square matrix
-   - non-empty GQSVT control-gate list
-   - non-zero explicit `C`
-2. Build `create_gqsvt_circuit(matrix, gqsvt_controls)` and make it controlled.
-3. Determine total qubits from the controlled circuit and map data qubits to the tail segment.
-4. Circuit:
-   - `H(control)`
-   - controlled `L_psi` on control `|1>`
-   - append controlled-GQSVT operations
-   - controlled `L_phi` on control `|0>`
-5. Ancilla success projection is applied on fixed qubits `{1, 2}` (phase + hermitianization ancillas in this layout), yielding `E`.
-6. Optional modulus pass (`compute_modulus_pass = true`) computes:
-   $$
-   \texttt{w\_norm} = |C|\sqrt{\max\{0,\,2 E\,p\_1\}},
-   $$
-   where `p_1` is the projector-probability result for control `|1>` on the postselected register state.
-7. Apply final `H(control)`, compute conditional `P = p_joint/E`.
-8. Report:
-   $$
-   \texttt{overlap\_estimate} = (2P-1) C E.
-   $$
-
-## 6. API Contracts
-
-### 6.1 Inputs
-
-`OverlapInputs`:
-
-- Always required:
-  - `psi`, `phi`
-- `MatVec`:
-  - `matrix`
-- `QsvtInverse`:
-  - `matrix`
-  - `gqsvt_controls`
-
-`OverlapOptions`:
-
-- `explicit_scale_c` (required non-zero in inverse mode)
-- `solution_norm` (optional)
-- `compute_modulus_pass`
-
-### 6.2 Validation Rules
-
-- `psi` and `phi` must both be present, equal-sized, and non-empty.
-- Standard mode requires state dimension to be power-of-two.
-- All modes require normalized states (within tolerance).
-- MatVec / QSVT modes require square matrices.
-- Inverse mode requires non-empty controls and non-zero `C`.
-
-### 6.3 Error Taxonomy
-
-`HadamardError` values:
-
-- `UnsupportedMode`
-- `InvalidStateDimension`
-- `InvalidMatrixDimensions`
-- `StateNotNormalized`
-- `MatrixRequired`
-- `ControlsRequired`
-- `ScaleFactorRequired`
-- `CircuitConstructionFailed`
-- `AncillaPostselectionFailed`
-- `LoaderConstructionFailed`
-
-Use `to_string(HadamardError)` for human-readable labels.
-
-## 7. Qubit Layout and Endianness Notes
-
-The implementation keeps qubit-indexing explicit and stable:
-
-- Standard / MatVec control qubit is always index `0`.
-- MatVec data register starts at qubit `1`.
-- MatVec block-encoding ancillas are contiguous higher qubits.
-- For block encoding in MatVec mode, operator target order is `[data..., ancilla...]` so ancillas act as the most-significant tensor factor in the block interpretation.
-- QSVT inverse mode derives total circuit width from generated controlled circuit operations and maps data to the tail segment.
-
-## 8. Loader Construction Strategy
-
-`build_loader_unitary(...)` constructs a full unitary with first column equal to the target state by a Gram-Schmidt completion over canonical basis vectors. This guarantees compatibility with `add_state_controlled_unitary(...)` and avoids requiring pre-built user loader unitaries.
-
-## 9. Legacy Compatibility Wrappers
-
-Two historical entry points are retained:
-
-- `hadamard_unitary(Qureg&, Eigen::MatrixXcd)`
-- `hadamard_circuit(Qureg&, circuit::Circuit)`
-
-Both wrappers route through `HadamardMode::Standard` internally and return `(outcome, probability)` to preserve caller compatibility.
-
-## 10. Current Limits and Planned Extensions
-
-Current implementation scope:
-
-- Real-part overlap extraction via Hadamard measurements
-- No amplitude amplification in v1
-- Inverse-mode ancilla-success projection assumes fixed ancilla indices `{1,2}` in the current GQSVT layout
-
-Planned/possible extensions:
-
-- Explicit configurable ancilla map for inverse mode
-- Optional imaginary-part extraction (`S`-gate variant)
-- Amplitude amplification and shot-based statistical estimators
-- Additional postselection controls in `qsvt_tools::hadamard` execution path
+# Typed Hadamard overlap API
+
+The Hadamard component extracts a complex overlap from a typed unitary, QSVT,
+or GQSVT transform while retaining the unnormalised postselection ledger. Its
+public header is `src/qsvt_tools/include/hadamard.hpp`; consumers include
+`<hadamard.hpp>` and link `quest_qsvt::hadamard`.
+
+The component borrows an already-active QuEST environment. It does not
+initialise or finalise that environment.
+
+## Public entry points
+
+`qsvt_tools::hadamard` provides two overload families:
+
+- `prepare_overlap(executor, transform, states, options)` prepares a reusable,
+  move-only `PreparedOverlap`.
+- `run_overlap(executor, transform, states, options)` prepares and observes
+  once, returning `std::expected<OverlapResult, HadamardError>`.
+
+Both families accept exactly these typed transform inputs:
+
+- `circuit::UnitaryCircuit const&`
+- `QSVTTransform const&`
+- `GQSVTTransform const&`
+
+The transform type selects the workflow. Raw matrices, phase lists, control
+lists, and legacy circuit nodes are not public Hadamard inputs.
+
+### Prepared reuse example
+
+The following example is compile- and link-checked by
+`hadamard_public_header_test`:
+
+```cpp
+#include <hadamard.hpp>
+
+#include <array>
+#include <expected>
+#include <utility>
+
+namespace hadamard = qsvt_tools::hadamard;
+using Executor = qsvt_tools::backend::quest::QuESTExecutor;
+
+auto observe_twice(
+    Executor const& executor,
+    qsvt_tools::circuit::UnitaryCircuit const& transform,
+    hadamard::OverlapStates const& states,
+    hadamard::OverlapOptions const& options)
+    -> std::expected<std::array<hadamard::OverlapResult, 2>,
+                     hadamard::HadamardError> {
+    auto prepared =
+        hadamard::prepare_overlap(executor, transform, states, options);
+    if (!prepared) {
+        return std::unexpected(prepared.error());
+    }
+
+    auto first = prepared->observe();
+    if (!first) {
+        return std::unexpected(first.error());
+    }
+    auto second = prepared->observe();
+    if (!second) {
+        return std::unexpected(second.error());
+    }
+    return std::array{std::move(*first), std::move(*second)};
+}
+```
+
+Use `run_overlap(...)` when only one observation is needed. The call has the
+same arguments and returns one `OverlapResult` rather than `PreparedOverlap`.
+The same call pattern applies to the standard and generalised transform
+overloads.
+
+## Inputs and options
+
+`OverlapStates` contains two normalised logical states:
+
+- `psi` is loaded on the active interferometer branch and transformed.
+- `phi` is the reference state loaded on the inactive branch.
+
+Each vector must be finite, nonempty, power-of-two sized, and normalised within
+the component tolerance. For a `UnitaryCircuit`, their dimensions must be equal
+and their length must be `2^circuit::required_qubits(transform)`. For QSVT and
+GQSVT, `psi` must match the admitted input logical layout. `phi` must match the
+output logical layout when one is present; GQSVT falls back to its input layout
+when no output layout exists. Rectangular transforms can therefore use
+different input and output state dimensions.
+
+`OverlapOptions` has three fields:
+
+- `active_state` selects whether the transform branch is the outer control's
+  zero or one state. The default is `true`. Readout phases are adjusted so both
+  choices return the same overlap convention.
+- `scale` is a finite, nonzero real multiplier applied to the extracted overlap
+  and transformed-state norm. It never rescales reported probabilities. The
+  default is `1`.
+- `solution_norm`, when present, must be finite and positive. The result then
+  includes `normalized_overlap = overlap / solution_norm`.
+
+## Prepared object and QuEST lifetime
+
+`prepare_overlap(...)` validates the states and options and, for typed
+transforms, the logical layout. It then prepares the coherent interferometer,
+real and imaginary readout programs, and persistent statevectors. It also
+prepares native projectors and staged transform resources when the selected
+typed transform requires them.
+`PreparedOverlap::observe()` resets its internal state and reuses all of these
+resources; it does not rebuild the circuits or recompile native matrices.
+
+`PreparedOverlap` is move-only. A moved-from object reports `valid() == false`
+and cannot be observed. `stats()` reports the prepared program counts,
+required register width, observation count, optional staged-transform
+statistics, and the last coherent and quadrature execution statistics.
+
+The caller must:
+
+1. call `initQuESTEnv()` before preparation;
+2. keep the same process-global QuEST environment and numerical configuration
+   active while preparing, observing, moving, or destroying the object;
+3. destroy every `PreparedOverlap` before `finalizeQuESTEnv()`; and
+4. externally serialise QuEST-backed preparation, observation/execution,
+   movement, and destruction across all prepared objects, together with
+   environment finalisation and changes to QuEST validation, error-handler, or
+   numerical configuration.
+
+`QuESTExecutor` is a stateless entry point and does not own this lifetime.
+
+## Absolute and conditional probability ledger
+
+Let `T_H` denote the active-branch map executed by the complete Hadamard
+workflow. It includes the typed transform's requested postselection and, when
+GQSVT has no explicit output postselection, the fallback logical extraction
+through the input layout. Define its unnormalised output
+
+\f[
+|v\rangle = T_H|\psi\rangle.
+\f]
+
+After coherent execution and active-branch postselection, the two orthogonal
+outer-control branches have the form
+
+\f[
+|\Omega\rangle = \frac{1}{\sqrt{2}}
+\left(|\mathrm{inactive}\rangle|\phi\rangle
+      + |\mathrm{active}\rangle|v\rangle\right).
+\f]
+
+No conditioning or renormalisation is hidden in the result. Define:
+
+\f[
+E = \lVert\Omega\rVert^2
+  = \frac{1 + \lVert v\rVert^2}{2},
+\qquad
+A = \Pr(\mathrm{control}=\mathrm{active})
+  = \frac{\lVert v\rVert^2}{2}.
+\f]
+
+The real readout applies a Hadamard to the outer control. The imaginary readout
+uses the active-state-dependent S or S-adjoint convention followed by a
+Hadamard. Their absolute zero-outcome probabilities are
+
+\f[
+R_0 = \frac{E + \operatorname{Re}\langle\phi|v\rangle}{2},
+\qquad
+I_0 = \frac{E + \operatorname{Im}\langle\phi|v\rangle}{2}.
+\f]
+
+For `s = options.scale`, `OverlapResult` stores:
+
+| Field | Meaning |
+|---|---|
+| `total_success_probability` | `E`, the total retained mass |
+| `active_probability_absolute` | `A`, the active branch's absolute retained mass |
+| `real.zero_probability_absolute` | `R_0` |
+| `real.zero_probability_conditional` | `R_0 / E` |
+| `imaginary.zero_probability_absolute` | `I_0` |
+| `imaginary.zero_probability_conditional` | `I_0 / E` |
+| `overlap` | `s * ((2 R_0 - E) + i (2 I_0 - E)) = s * <phi|v>` |
+| `overlap_modulus` | `abs(overlap) = abs(s) * abs(<phi|v>)` |
+| `transformed_state_norm` | `abs(s) * sqrt(2 A) = abs(s) * norm(v)` |
+| `normalized_overlap` | `overlap / solution_norm`, when requested |
+
+The `*_absolute` probabilities are measured on the unnormalised retained
+state. The `*_conditional` fields divide only by `E` for callers that want the
+zero outcome conditioned on successful logical postselection. Overlap
+extraction uses the absolute ledger, so it does not multiply a conditional
+signal by a success probability later.
+
+`overlap_modulus` and `transformed_state_norm` answer different questions. The
+first is the magnitude of the reference overlap; the second is the norm of the
+entire transformed active branch. They coincide only for special states.
+
+For a unitary input there is no logical postselection: `E = 1`, `A = 1/2`, and
+`transformed_state_norm = abs(scale)`. QSVT and GQSVT results retain whatever
+mass survives their typed logical projectors and staged continuation.
+
+## Typed transform behaviour
+
+### `circuit::UnitaryCircuit`
+
+The data circuit is shifted above the outer-control qubit and executed only on
+the active branch. Both logical states have the circuit's full data dimension.
+
+### `QSVTTransform`
+
+The input and reference states are loaded through the transform's admitted
+input and output isometries. The immutable typed QSVT circuit runs on the
+active branch, and its output logical projector is applied only to that branch.
+
+### `GQSVTTransform`
+
+The complete prepared generalized-transform stage plan runs on the active
+branch. This includes route-specific input, bridge, and output postselection
+together with any continuation unitary, rather than only the transform's main
+circuit. The reference loader uses the output logical layout when present and
+otherwise the input layout.
+
+## Structured failures
+
+Every fallible preparation or observation entry point returns `std::expected`.
+`HadamardError` contains:
+
+- `code`, one of `invalid_state_dimension`, `state_not_normalized`,
+  `invalid_scale`, `invalid_layout`, `circuit_construction_failed`,
+  `resource_preparation_failed`, `execution_failed`, or
+  `probability_read_failed`;
+- `detail`, a contextual diagnostic string; and
+- `cause`, a variant containing no nested cause, a QuEST `PrepareError`, a
+  QuEST `ExecutionError`, or a `TransformExecutionError`.
+
+Use `to_string(error.code)` for the stable category label and inspect `detail`
+and `cause` when backend or transform provenance matters. Admission failures
+return without producing a prepared object; prepared execution owns and resets
+its internal state on each observation.
+
+## CLI boundary
+
+The `hadamard_test_bin` subcommands `standard`, `matvec`, and `qsvt-inverse`
+remain user-facing driver workflows. They are not C++ mode selectors. The
+driver parses files and flags, constructs the appropriate typed circuit or
+transform, chooses the physical scale, and then calls this API. See
+`docs/hadamard_driver.md` for CLI syntax and file contracts. Changes to the CLI
+result schema and catalogue workflows remain outside this API document.

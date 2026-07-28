@@ -84,7 +84,13 @@ struct PreparedOverlapStats final {
 			last_imaginary_readout_execution;
 };
 
-/** Move-only prepared Hadamard workflow borrowing one active QuEST environment.
+/**
+ * Move-only prepared Hadamard workflow borrowing one active QuEST environment.
+ *
+ * Preparation, observation, movement, and destruction must be externally
+ * synchronized with every other QuEST-backed operation and with changes to
+ * QuEST's process-global configuration. Destroy the object before finalizing
+ * the borrowed environment.
  */
 class PreparedOverlap final {
  public:

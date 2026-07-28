@@ -4,9 +4,11 @@
 #include <gqsvt.hpp>
 #include <standard_qsvt.hpp>
 
+#include <array>
 #include <concepts>
 #include <expected>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace hadamard = qsvt_tools::hadamard;
@@ -45,6 +47,28 @@ using PreparedResult =
 		std::expected<hadamard::PreparedOverlap, hadamard::HadamardError>;
 using OverlapResult =
 		std::expected<hadamard::OverlapResult, hadamard::HadamardError>;
+
+auto observe_twice(Executor const& executor,
+                   qsvt_tools::circuit::UnitaryCircuit const& transform,
+                   hadamard::OverlapStates const& states,
+                   hadamard::OverlapOptions const& options)
+		-> std::expected<std::array<hadamard::OverlapResult, 2>,
+                     hadamard::HadamardError> {
+	auto prepared =
+			hadamard::prepare_overlap(executor, transform, states, options);
+	if (!prepared) {
+		return std::unexpected(prepared.error());
+	}
+	auto first = prepared->observe();
+	if (!first) {
+		return std::unexpected(first.error());
+	}
+	auto second = prepared->observe();
+	if (!second) {
+		return std::unexpected(second.error());
+	}
+	return std::array{std::move(*first), std::move(*second)};
+}
 
 template <class Transform>
 concept PublicHadamardTransform = requires(Executor const& executor,
@@ -94,11 +118,13 @@ auto const run_standard =
 auto const run_generalized =
 		static_cast<RunFunction<qsvt_tools::GQSVTTransform>>(
 				&hadamard::run_overlap);
+auto const documented_reuse = &observe_twice;
 
 auto main() -> int {
 	return prepare_unitary != nullptr && prepare_standard != nullptr &&
 	               prepare_generalized != nullptr && run_unitary != nullptr &&
-	               run_standard != nullptr && run_generalized != nullptr
+	               run_standard != nullptr && run_generalized != nullptr &&
+	               documented_reuse != nullptr
 	           ? 0
 	           : 1;
 }
