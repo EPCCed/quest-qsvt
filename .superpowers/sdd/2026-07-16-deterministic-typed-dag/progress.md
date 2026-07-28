@@ -54,3 +54,16 @@ canaries, and prove balanced prepared-map/Qureg reuse and cleanup under injected
 failures. Fresh controller verification passed 3,459 typed-transform and 3,144
 legacy assertions, all seven IR-isolation checks, and the changed-file format
 and diff gates.
+
+Task 21: complete (commits `74dee26`..`08ab4dc`, review clean after two fix
+rounds). Typed Hadamard workflows admit only `UnitaryCircuit`, `QSVTTransform`,
+or `GQSVTTransform`; prepare coherent and quadrature programs once; execute the
+complete staged generalized route; and retain the absolute/conditional
+probability ledger without reconstructing gates. Review corrections restored
+the exact MatVec ledger, moved statevector/readout work behind checked prepared
+execution, proved the seven-step branch transaction with injected failures,
+removed the dead legacy Hadamard facade, and replaced its README-linked guide
+with compile-checked typed documentation. Fresh controller verification passed
+227 Hadamard, 55 driver, 3,820 transform, and 79,111 executor assertions, all
+26 scoped Hadamard/driver/removed-API CTests, all seven IR-isolation checks, the
+documentation and public-header targets, and the changed-file format/diff gates.
