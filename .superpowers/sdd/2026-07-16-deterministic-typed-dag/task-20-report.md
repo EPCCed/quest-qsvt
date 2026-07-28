@@ -116,3 +116,108 @@ warning did not appear in either test run.
 The backend-neutral header/source contain no QuEST, `Qureg`, legacy circuit,
 or logging dependency. Standalone public-header checks passed for both new
 file sets.
+
+## Fix Round 1/5: certificate and diagnostic evidence hardening
+
+Starting checkpoint:
+
+```text
+8e637ebf2877d8024862a67c135b871d6b51c7fd
+refactor(analysis): consume validated typed transforms
+```
+
+### Certificate corrections
+
+- Matrix admission now publishes `reference_contractive` only when the
+  independently computed source spectral norm satisfies the strict theorem
+  condition `norm <= alpha`. A custom source with norm `alpha + 5e-11` still
+  passes the independent residual tolerance but remains uncertified. The
+  structural projected-unitary admission remains first, so malformed custom
+  sources retain the existing circuit-build error taxonomy.
+- Product evidence no longer attributes a left or right scalar observation to
+  the composite guarantee. Unitarity, isometry, oracle-hermiticity, and
+  hermiticity-tolerance observations survive only when both operands publish
+  the identical value; distinct or one-sided evidence is unset. Assumptions
+  and provenance still retain both operand records, and self-products preserve
+  their common observation.
+- The estimator and source-private `standard_premise_classifier.hpp` share one
+  classifier. Tests independently toggle every one of the eleven premise
+  fields and assert both one-at-a-time classification and the complete literal
+  stable order. Public-transform coverage remains for the three source-level
+  premises; construction-derived premises use the non-installed classifier
+  seam because the typed factory correctly establishes them.
+- Literal semantic-count fixtures now cover standard, direct, and
+  Hermitianized degree 0 and 3, plus even/odd multiplication degree 0 and 3.
+  They assert Hermitianized source counts `{d,d}`, multiplication totals
+  `2m`/`2m+1`, and exact telescoping against `eta=1/128`.
+
+### Diagnostic validation and independent canaries
+
+Reference dimensions and randomized probe/iteration counts are validated
+from typed logical layouts before `prepare_map` or `createQureg`. The new
+`diagnostics_prevalidation_no_env` executable deliberately omits
+`quest_test_runner` and creates no QuEST environment; it returns
+`DimensionMismatch` and `InvalidOptions` successfully, proving invalid
+requests cannot reach native preparation.
+
+Independent fixtures now cover:
+
+- a zero logical 2x2 transform with error `diag(3/5,4/5)`, distinguishing the
+  required spectral norm `4/5` from Frobenius norm `1`;
+- the literal first eight complex-Rademacher sign pairs for seed `0x51535654`,
+  plus exact one-probe seed discriminators `3/(4 sqrt(10))` and
+  `3/(4 sqrt(2))`;
+- the exact 66x65 rank-one error `E=(3/4) f_0 e_1^dagger`, whose second power
+  iteration reaches `3/4`. The matrix-free estimator is a source-private
+  production seam used by the public path; this avoids preparing an unrelated
+  dense 256x256 test oracle while preserving the exact rectangular fixture;
+- the Task 19 distinct-projector odd multiplication fixture, with direct
+  private prepared-map checks of `(1+i)/4` forward and `(1-i)/4` adjoint, and
+  a forced public randomized observation `1/(2 sqrt(2))`.
+
+Source-private telemetry verifies one combined program preparation, one
+bridge-projector preparation, and one Qureg reused across three probes and two
+iterations. The observed six forward and six adjoint applications each pass
+through the expected main, bridge, and continuation ranges. Ten injected
+failures cover program preparation, bridge preparation, both orientations of
+main/bridge/continuation execution, and reference forward/adjoint evaluation;
+every path balances prepared-map and Qureg lifetime counters.
+
+### Link closure and final evidence
+
+The typed transform test linked `qsvt_transforms`, `qsvt_analysis`, and
+`qsvt_quest_executor` both directly and transitively through
+`qsvt_quest_diagnostics`. Removing the redundant direct edges preserved the
+typed IR compile definition and produced a link line with each static library
+exactly once; the previous `ld: ignoring duplicate libraries` warning is gone.
+
+RED observations in this round included the near-boundary false certificate,
+four left-biased composite observation fields, all eight construction-derived
+premises being inaccessible through source mutation, dimension mismatch
+reaching native preparation in the no-environment executable, and the
+pathologically expensive dense-oracle preparation in the first 66x65 public
+fixture. Each was resolved without weakening the mathematical fixture or
+public typed-transform boundary.
+
+Final focused verification:
+
+```text
+cmake --build out/build/clion-clang-debug \
+  --target unit_tests_qsvt_transforms diagnostics_prevalidation_no_env \
+  --parallel 4
+Result: exit 0
+
+./out/build/clion-clang-debug/test/qsvt_tools/diagnostics_prevalidation_no_env
+Result: exit 0 with no active QuEST environment
+
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms
+All tests passed (3459 assertions in 89 test cases)
+
+git diff --check
+Result: exit 0
+```
+
+Build output retains the repository-wide Catch2 `__COUNTER__` C2y-extension
+warnings and Ninja's recovered generated `.ninja_deps` warning. Production
+diagnostics compile without warnings, and the duplicate-library warning has
+been eliminated.

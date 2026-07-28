@@ -2,6 +2,8 @@
 #include <gqsvt.hpp>
 #include <standard_qsvt.hpp>
 
+#include "standard_premise_classifier.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -34,6 +36,12 @@ namespace {
 		return std::unexpected(GuaranteeError::ArithmeticOverflow);
 	}
 	return result;
+}
+
+[[nodiscard]] auto attributable_observation(std::optional<double> const& left,
+                                            std::optional<double> const& right)
+		-> std::optional<double> {
+	return left == right ? left : std::nullopt;
 }
 
 [[nodiscard]] auto conjunct(ValidationEvidence const& left,
@@ -72,19 +80,15 @@ namespace {
 			.qsp_completion = left.qsp_completion && right.qsp_completion,
 			.finite_certificate_data =
 					left.finite_certificate_data && right.finite_certificate_data,
-			.observed_unitarity_defect = left.observed_unitarity_defect
-	                                     ? left.observed_unitarity_defect
-	                                     : right.observed_unitarity_defect,
-			.observed_isometry_defect = left.observed_isometry_defect
-	                                    ? left.observed_isometry_defect
-	                                    : right.observed_isometry_defect,
+			.observed_unitarity_defect = attributable_observation(
+					left.observed_unitarity_defect, right.observed_unitarity_defect),
+			.observed_isometry_defect = attributable_observation(
+					left.observed_isometry_defect, right.observed_isometry_defect),
 			.observed_oracle_hermiticity_defect =
-					left.observed_oracle_hermiticity_defect
-							? left.observed_oracle_hermiticity_defect
-							: right.observed_oracle_hermiticity_defect,
-			.hermiticity_tolerance = left.hermiticity_tolerance
-	                                 ? left.hermiticity_tolerance
-	                                 : right.hermiticity_tolerance,
+					attributable_observation(left.observed_oracle_hermiticity_defect,
+	                                 right.observed_oracle_hermiticity_defect),
+			.hermiticity_tolerance = attributable_observation(
+					left.hermiticity_tolerance, right.hermiticity_tolerance),
 			.assumptions = left.assumptions,
 			.provenance = left.provenance,
 	};
@@ -148,6 +152,21 @@ auto make_report(BlockEncodingGuarantee const& guarantee,
 }
 
 }  // namespace
+
+namespace detail {
+
+auto missing_standard_premises(ValidationEvidence const& evidence)
+		-> std::vector<StandardPremise> {
+	auto missing = std::vector<StandardPremise>{};
+	for (auto const& [premise, field] : standard_premises) {
+		if (!(evidence.*field)) {
+			missing.push_back(premise);
+		}
+	}
+	return missing;
+}
+
+}  // namespace detail
 
 auto validate(BlockEncodingGuarantee const& guarantee)
 		-> std::expected<void, GuaranteeError> {
@@ -253,11 +272,8 @@ auto estimate_standard(QSVTTransform const& transform, ErrorBudget budget)
 	}
 	auto report = make_report(guarantee, TransformRoute::Standard,
 	                          GQSVTParity::None, transform.degree(), budget);
-	for (auto const& [premise, field] : standard_premises) {
-		if (!(guarantee.validation.*field)) {
-			report.missing_premises.push_back(premise);
-		}
-	}
+	report.missing_premises =
+			detail::missing_standard_premises(guarantee.validation);
 	if (report.missing_premises.empty()) {
 		auto const ratio = guarantee.block_error / guarantee.alpha;
 		auto robustness = checked_multiply(

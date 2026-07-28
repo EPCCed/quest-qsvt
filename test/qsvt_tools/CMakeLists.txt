@@ -904,12 +904,26 @@ target_link_libraries(
 				quest_qsvt::quest_qsvt_options
 				quest_test_runner
 				quest_qsvt::quest_test_support
-				qsvt_transforms
-				qsvt_quest_executor
-				qsvt_analysis
 				qsvt_quest_diagnostics
 				glaze::glaze
 				spdlog::spdlog_header_only
+)
+
+# Deliberately does not link quest_test_runner: invalid diagnostic requests must
+# be rejected from typed layouts before native preparation needs a QuEST env.
+add_executable(
+	diagnostics_prevalidation_no_env
+	diagnostics_prevalidation_no_env.cpp
+)
+target_link_libraries(
+	diagnostics_prevalidation_no_env
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			qsvt_quest_diagnostics
+)
+add_test(
+	NAME unittests.qsvt_transforms.diagnostics_prevalidation_no_env
+	COMMAND diagnostics_prevalidation_no_env
 )
 catch_discover_tests(
 	unit_tests_qsvt_transforms

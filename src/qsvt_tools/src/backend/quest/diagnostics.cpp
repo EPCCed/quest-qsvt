@@ -7,6 +7,10 @@
 #include "detail/native_api.hpp"
 #include "detail/preparation_transaction.hpp"
 #include "detail/transform_transaction.hpp"
+#include "diagnostic_estimator.hpp"
+#include "diagnostic_prepared_map.hpp"
+#include "diagnostic_random.hpp"
+#include "diagnostic_telemetry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +29,68 @@
 #include <vector>
 
 namespace qsvt_tools::analysis {
+
+namespace detail {
+
+auto complex_rademacher(std::mt19937_64& engine) noexcept
+		-> std::complex<double> {
+	auto constexpr inverse_sqrt_two = 0.707106781186547524400844362104849;
+	auto const bits = engine();
+	return inverse_sqrt_two *
+	       std::complex<double>{(bits & 1U) == 0U ? -1.0 : 1.0,
+	                            (bits & 2U) == 0U ? -1.0 : 1.0};
+}
+
+auto estimate_randomized_operator_error(OperatorErrorAction const& error,
+                                        ErrorEstimationOptions const& options,
+                                        TransformRoute route)
+		-> std::expected<EmpiricalTransformEvidence, GuaranteeError> {
+	if (error.input_dimension <= 0 || error.output_dimension <= 0 ||
+	    !error.forward || !error.adjoint || options.probes == 0U ||
+	    options.power_iterations == 0U) {
+		return std::unexpected(GuaranteeError::InvalidOptions);
+	}
+	auto engine = std::mt19937_64{options.seed};
+	auto observed = 0.0;
+	for (std::size_t probe = 0; probe < options.probes; ++probe) {
+		auto x = Eigen::VectorXcd{error.input_dimension};
+		for (Eigen::Index index = 0; index < error.input_dimension; ++index) {
+			x(index) = complex_rademacher(engine);
+		}
+		x.normalize();
+		for (std::size_t iteration = 0; iteration < options.power_iterations;
+		     ++iteration) {
+			auto y = error.forward(x);
+			if (!y) {
+				return std::unexpected(y.error());
+			}
+			observed = std::max(observed, y->norm());
+			auto z = error.adjoint(*y);
+			if (!z) {
+				return std::unexpected(z.error());
+			}
+			auto const norm = z->norm();
+			if (!std::isfinite(norm)) {
+				return std::unexpected(GuaranteeError::ExecutionFailure);
+			}
+			if (norm <= std::numeric_limits<double>::epsilon()) {
+				break;
+			}
+			x = *z / norm;
+		}
+	}
+	return EmpiricalTransformEvidence{
+			.observed_error = observed,
+			.method = EmpiricalMethod::RandomizedPowerIteration,
+			.seed = options.seed,
+			.probes = options.probes,
+			.iterations = options.power_iterations,
+			.route = route,
+			.certified_upper_bound = false};
+}
+
+}  // namespace detail
+
 namespace {
 
 using backend::quest::PreparedCircuit;
@@ -35,14 +101,26 @@ using NativeProjector =
 
 class ScopedQureg final {
  public:
-	explicit ScopedQureg(int qubits) : value_{createQureg(qubits)} {}
-	~ScopedQureg() { destroyQureg(value_); }
+	explicit ScopedQureg(int qubits,
+	                     detail::DiagnosticTelemetry* telemetry = nullptr)
+			: value_{createQureg(qubits)}, telemetry_{telemetry} {
+		if (telemetry_) {
+			++telemetry_->quregs_created;
+		}
+	}
+	~ScopedQureg() {
+		destroyQureg(value_);
+		if (telemetry_) {
+			++telemetry_->quregs_destroyed;
+		}
+	}
 	ScopedQureg(ScopedQureg const&) = delete;
 	auto operator=(ScopedQureg const&) -> ScopedQureg& = delete;
 	[[nodiscard]] auto get() noexcept -> Qureg& { return value_; }
 
  private:
 	Qureg value_;
+	detail::DiagnosticTelemetry* telemetry_{};
 };
 
 [[nodiscard]] auto physical_basis_index(LogicalSubspaceLayout const& layout,
@@ -96,7 +174,20 @@ class ScopedQureg final {
 	return stats.logical_gate_count;
 }
 
+struct PreparedMapLifetime final {
+	detail::DiagnosticTelemetry* telemetry{};
+	~PreparedMapLifetime() {
+		if (telemetry) {
+			++telemetry->maps_destroyed;
+		}
+	}
+};
+
 struct PreparedLogicalMap final {
+	explicit PreparedLogicalMap(detail::DiagnosticTelemetry* telemetry,
+	                            detail::DiagnosticFailurePoint failure)
+			: lifetime{telemetry}, telemetry{telemetry}, failure{failure} {}
+	PreparedMapLifetime lifetime;
 	quest_detail::QuestNativeApi native;
 	std::optional<PreparedCircuit> program;
 	std::optional<NativeProjector> bridge;
@@ -110,6 +201,8 @@ struct PreparedLogicalMap final {
 	std::vector<int> bridge_ancillas;
 	std::vector<int> bridge_states;
 	std::uint32_t qubits{};
+	detail::DiagnosticTelemetry* telemetry{};
+	detail::DiagnosticFailurePoint failure{};
 };
 
 [[nodiscard]] auto prepare_map(
@@ -117,7 +210,10 @@ struct PreparedLogicalMap final {
 		std::shared_ptr<LogicalSubspaceLayout const> input,
 		std::shared_ptr<LogicalSubspaceLayout const> output,
 		std::optional<PostselectionContinuation> const& continuation,
-		QuESTExecutor const& executor)
+		QuESTExecutor const& executor,
+		detail::DiagnosticTelemetry* telemetry = nullptr,
+		detail::DiagnosticFailurePoint failure =
+				detail::DiagnosticFailurePoint::None)
 		-> std::expected<std::unique_ptr<PreparedLogicalMap>, GuaranteeError> {
 	auto main_count = count(main);
 	if (!main_count)
@@ -138,11 +234,20 @@ struct PreparedLogicalMap final {
 	}
 	if (!combined)
 		return std::unexpected(GuaranteeError::PreparationFailure);
+	if (failure == detail::DiagnosticFailurePoint::Preparation) {
+		return std::unexpected(GuaranteeError::PreparationFailure);
+	}
 	auto prepared = executor.prepare(*combined);
 	if (!prepared)
 		return std::unexpected(GuaranteeError::PreparationFailure);
+	if (telemetry) {
+		++telemetry->programs_prepared;
+	}
 
-	auto result = std::make_unique<PreparedLogicalMap>();
+	auto result = std::make_unique<PreparedLogicalMap>(telemetry, failure);
+	if (telemetry) {
+		++telemetry->maps_created;
+	}
 	result->program.emplace(std::move(*prepared));
 	result->main_forward = {.offset = 0U, .count = *main_count};
 	result->continuation_forward = {.offset = *main_count,
@@ -155,6 +260,9 @@ struct PreparedLogicalMap final {
 	result->output = std::move(output);
 	result->qubits = main.shape().qubits;
 	if (continuation) {
+		if (failure == detail::DiagnosticFailurePoint::BridgePreparation) {
+			return std::unexpected(GuaranteeError::PreparationFailure);
+		}
 		auto const& layout = *continuation->layout();
 		auto projector = quest_detail::prepare_postselection_projector(
 				result->native, layout.projector());
@@ -162,6 +270,9 @@ struct PreparedLogicalMap final {
 			return std::unexpected(GuaranteeError::PreparationFailure);
 		}
 		result->bridge.emplace(std::move(*projector));
+		if (telemetry) {
+			++telemetry->bridges_prepared;
+		}
 		std::ranges::transform(
 				layout.query(), std::back_inserter(result->bridge_query),
 				[](circuit::Qubit value) { return static_cast<int>(value.value); });
@@ -235,19 +346,61 @@ auto write_state(Qureg& qureg, Eigen::VectorXcd const& state) -> void {
 		return std::unexpected(GuaranteeError::ExecutionFailure);
 	}
 	if (!adjoint) {
+		if (map.telemetry) {
+			++map.telemetry->forward_applications;
+		}
+		if (map.failure == detail::DiagnosticFailurePoint::MainForward) {
+			return std::unexpected(GuaranteeError::ExecutionFailure);
+		}
 		if (auto done = execute_range(map, qureg, map.main_forward); !done)
 			return std::unexpected(done.error());
+		if (map.telemetry) {
+			++map.telemetry->main_forward_executions;
+		}
+		if (map.failure == detail::DiagnosticFailurePoint::BridgeForward) {
+			return std::unexpected(GuaranteeError::ProjectionFailure);
+		}
 		if (auto done = apply_bridge(map, qureg); !done)
 			return std::unexpected(done.error());
+		if (map.telemetry && map.bridge) {
+			++map.telemetry->bridge_forward_executions;
+		}
+		if (map.failure == detail::DiagnosticFailurePoint::ContinuationForward) {
+			return std::unexpected(GuaranteeError::ExecutionFailure);
+		}
 		if (auto done = execute_range(map, qureg, map.continuation_forward); !done)
 			return std::unexpected(done.error());
+		if (map.telemetry && map.continuation_forward.count != 0U) {
+			++map.telemetry->continuation_forward_executions;
+		}
 	} else {
+		if (map.telemetry) {
+			++map.telemetry->adjoint_applications;
+		}
+		if (map.failure == detail::DiagnosticFailurePoint::ContinuationAdjoint) {
+			return std::unexpected(GuaranteeError::ExecutionFailure);
+		}
 		if (auto done = execute_range(map, qureg, map.continuation_adjoint); !done)
 			return std::unexpected(done.error());
+		if (map.telemetry && map.continuation_adjoint.count != 0U) {
+			++map.telemetry->continuation_adjoint_executions;
+		}
+		if (map.failure == detail::DiagnosticFailurePoint::BridgeAdjoint) {
+			return std::unexpected(GuaranteeError::ProjectionFailure);
+		}
 		if (auto done = apply_bridge(map, qureg); !done)
 			return std::unexpected(done.error());
+		if (map.telemetry && map.bridge) {
+			++map.telemetry->bridge_adjoint_executions;
+		}
+		if (map.failure == detail::DiagnosticFailurePoint::MainAdjoint) {
+			return std::unexpected(GuaranteeError::ExecutionFailure);
+		}
 		if (auto done = execute_range(map, qureg, map.main_adjoint); !done)
 			return std::unexpected(done.error());
+		if (map.telemetry) {
+			++map.telemetry->main_adjoint_executions;
+		}
 	}
 	return extract(destination, read_state(qureg));
 }
@@ -315,6 +468,9 @@ struct ReferenceAction final {
 			return std::unexpected(GuaranteeError::InvalidReference);
 		}
 		return ReferenceAction{.dense = dense->value,
+		                       .left = {},
+		                       .right = {},
+		                       .diagonal = {},
 		                       .rows = dense->value.rows(),
 		                       .columns = dense->value.cols()};
 	}
@@ -345,7 +501,8 @@ struct ReferenceAction final {
 		if (!diagonal.array().isFinite().all()) {
 			return std::unexpected(GuaranteeError::InvalidReference);
 		}
-		return ReferenceAction{.left = decomposition.matrixU().leftCols(k).eval(),
+		return ReferenceAction{.dense = std::nullopt,
+		                       .left = decomposition.matrixU().leftCols(k).eval(),
 		                       .right = decomposition.matrixV().leftCols(k).eval(),
 		                       .diagonal = std::move(diagonal),
 		                       .rows = value.normalized_source.rows(),
@@ -363,7 +520,8 @@ struct ReferenceAction final {
 	if (!diagonal.array().isFinite().all()) {
 		return std::unexpected(GuaranteeError::InvalidReference);
 	}
-	return ReferenceAction{.left = decomposition.matrixV(),
+	return ReferenceAction{.dense = std::nullopt,
+	                       .left = decomposition.matrixV(),
 	                       .right = decomposition.matrixV(),
 	                       .diagonal = std::move(diagonal),
 	                       .rows = value.normalized_source.cols(),
@@ -386,20 +544,37 @@ struct ReferenceAction final {
 	return result;
 }
 
-[[nodiscard]] auto estimate(std::unique_ptr<PreparedLogicalMap> map,
-                            ReferenceAction reference,
-                            ErrorEstimationOptions const& options,
-                            TransformRoute route)
-		-> std::expected<EmpiricalTransformEvidence, GuaranteeError> {
-	auto const input_dimension = map->input->isometry()->value().cols();
-	auto const output_dimension = map->output->isometry()->value().cols();
+[[nodiscard]] auto validate_request(LogicalSubspaceLayout const& input,
+                                    LogicalSubspaceLayout const& output,
+                                    ReferenceAction const& reference,
+                                    ErrorEstimationOptions const& options)
+		-> std::expected<void, GuaranteeError> {
+	auto const input_dimension = input.isometry()->value().cols();
+	auto const output_dimension = output.isometry()->value().cols();
 	if (reference.rows != output_dimension ||
 	    reference.columns != input_dimension) {
 		return std::unexpected(GuaranteeError::DimensionMismatch);
 	}
 	auto const logical_dimension =
 			static_cast<std::size_t>(std::max(input_dimension, output_dimension));
-	auto owner = ScopedQureg{static_cast<int>(map->qubits)};
+	if (logical_dimension > options.dense_dimension_limit &&
+	    (options.probes == 0U || options.power_iterations == 0U)) {
+		return std::unexpected(GuaranteeError::InvalidOptions);
+	}
+	return {};
+}
+
+[[nodiscard]] auto estimate(std::unique_ptr<PreparedLogicalMap> map,
+                            ReferenceAction reference,
+                            ErrorEstimationOptions const& options,
+                            TransformRoute route,
+                            detail::DiagnosticTelemetry* telemetry = nullptr)
+		-> std::expected<EmpiricalTransformEvidence, GuaranteeError> {
+	auto const input_dimension = map->input->isometry()->value().cols();
+	auto const output_dimension = map->output->isometry()->value().cols();
+	auto const logical_dimension =
+			static_cast<std::size_t>(std::max(input_dimension, output_dimension));
+	auto owner = ScopedQureg{static_cast<int>(map->qubits), telemetry};
 	if (logical_dimension <= options.dense_dimension_limit) {
 		auto actual = Eigen::MatrixXcd{output_dimension, input_dimension};
 		for (Eigen::Index column = 0; column < input_dimension; ++column) {
@@ -422,48 +597,33 @@ struct ReferenceAction final {
 				.route = route,
 				.certified_upper_bound = false};
 	}
-	if (options.probes == 0U || options.power_iterations == 0U) {
-		return std::unexpected(GuaranteeError::InvalidOptions);
-	}
-	auto engine = std::mt19937_64{options.seed};
-	auto observed = 0.0;
-	auto constexpr inverse_sqrt_two = 0.707106781186547524400844362104849;
-	for (std::size_t probe = 0; probe < options.probes; ++probe) {
-		auto x = Eigen::VectorXcd{input_dimension};
-		for (Eigen::Index index = 0; index < input_dimension; ++index) {
-			auto const bits = engine();
-			x(index) = inverse_sqrt_two *
-			           std::complex<double>{(bits & 1U) == 0U ? -1.0 : 1.0,
-			                                (bits & 2U) == 0U ? -1.0 : 1.0};
-		}
-		x.normalize();
-		for (std::size_t iteration = 0; iteration < options.power_iterations;
-		     ++iteration) {
-			auto transformed = apply(*map, owner.get(), x, false);
-			if (!transformed)
-				return std::unexpected(transformed.error());
-			auto y = (*transformed - reference.forward(x)).eval();
-			observed = std::max(observed, y.norm());
-			auto transformed_adjoint = apply(*map, owner.get(), y, true);
-			if (!transformed_adjoint)
-				return std::unexpected(transformed_adjoint.error());
-			auto z = (*transformed_adjoint - reference.adjoint(y)).eval();
-			auto const norm = z.norm();
-			if (!std::isfinite(norm))
-				return std::unexpected(GuaranteeError::ExecutionFailure);
-			if (norm <= std::numeric_limits<double>::epsilon())
-				break;
-			x = z / norm;
-		}
-	}
-	return EmpiricalTransformEvidence{
-			.observed_error = observed,
-			.method = EmpiricalMethod::RandomizedPowerIteration,
-			.seed = options.seed,
-			.probes = options.probes,
-			.iterations = options.power_iterations,
-			.route = route,
-			.certified_upper_bound = false};
+	auto error = detail::OperatorErrorAction{
+			.input_dimension = input_dimension,
+			.output_dimension = output_dimension,
+			.forward = [&](Eigen::VectorXcd const& input)
+					-> std::expected<Eigen::VectorXcd, GuaranteeError> {
+				auto transformed = apply(*map, owner.get(), input, false);
+				if (!transformed) {
+					return std::unexpected(transformed.error());
+				}
+				if (map->failure == detail::DiagnosticFailurePoint::ReferenceForward) {
+					return std::unexpected(GuaranteeError::InvalidReference);
+				}
+				return (*transformed - reference.forward(input)).eval();
+			},
+			.adjoint = [&](Eigen::VectorXcd const& input)
+					-> std::expected<Eigen::VectorXcd, GuaranteeError> {
+				auto transformed = apply(*map, owner.get(), input, true);
+				if (!transformed) {
+					return std::unexpected(transformed.error());
+				}
+				if (map->failure == detail::DiagnosticFailurePoint::ReferenceAdjoint) {
+					return std::unexpected(GuaranteeError::InvalidReference);
+				}
+				return (*transformed - reference.adjoint(input)).eval();
+			},
+	};
+	return detail::estimate_randomized_operator_error(error, options, route);
 }
 
 [[nodiscard]] auto validate_options(ErrorEstimationOptions const& options)
@@ -477,34 +637,14 @@ struct ReferenceAction final {
 	return {};
 }
 
-}  // namespace
-
-auto estimate_empirical_transform(QSVTTransform const& transform,
-                                  QuESTExecutor const& executor,
-                                  TransformReference const& reference,
-                                  ErrorEstimationOptions const& options)
-		-> std::expected<EmpiricalTransformEvidence, GuaranteeError> {
-	if (auto valid = validate_options(options); !valid)
-		return std::unexpected(valid.error());
-	auto const parity =
-			(transform.degree() % 2U) == 0U ? GQSVTParity::Even : GQSVTParity::Odd;
-	if (auto valid = validate_reference_route(reference, parity, true); !valid)
-		return std::unexpected(valid.error());
-	auto action = make_reference_action(reference);
-	if (!action)
-		return std::unexpected(action.error());
-	auto map = prepare_map(transform.circuit(), transform.input_layout(),
-	                       transform.output_layout(), std::nullopt, executor);
-	if (!map)
-		return std::unexpected(map.error());
-	return estimate(std::move(*map), std::move(*action), options,
-	                TransformRoute::Standard);
-}
-
-auto estimate_empirical_transform(GQSVTTransform const& transform,
-                                  QuESTExecutor const& executor,
-                                  TransformReference const& reference,
-                                  ErrorEstimationOptions const& options)
+[[nodiscard]] auto estimate_generalized_impl(
+		GQSVTTransform const& transform,
+		QuESTExecutor const& executor,
+		TransformReference const& reference,
+		ErrorEstimationOptions const& options,
+		detail::DiagnosticTelemetry* telemetry = nullptr,
+		detail::DiagnosticFailurePoint failure =
+				detail::DiagnosticFailurePoint::None)
 		-> std::expected<EmpiricalTransformEvidence, GuaranteeError> {
 	if (auto valid = validate_options(options); !valid)
 		return std::unexpected(valid.error());
@@ -529,11 +669,94 @@ auto estimate_empirical_transform(GQSVTTransform const& transform,
 		return std::unexpected(action.error());
 	auto const& contract = transform.postselection();
 	auto output = contract.output() ? *contract.output() : contract.input();
+	if (auto valid =
+	        validate_request(*contract.input(), *output, *action, options);
+	    !valid) {
+		return std::unexpected(valid.error());
+	}
 	auto map = prepare_map(transform.circuit(), contract.input(), output,
-	                       contract.continuation(), executor);
+	                       contract.continuation(), executor, telemetry, failure);
 	if (!map)
 		return std::unexpected(map.error());
-	return estimate(std::move(*map), std::move(*action), options, *route);
+	return estimate(std::move(*map), std::move(*action), options, *route,
+	                telemetry);
+}
+
+}  // namespace
+
+namespace detail {
+
+auto apply_prepared_logical_map(GQSVTTransform const& transform,
+                                QuESTExecutor const& executor,
+                                Eigen::VectorXcd const& input,
+                                LogicalMapOrientation orientation)
+		-> std::expected<Eigen::VectorXcd, GuaranteeError> {
+	auto const& contract = transform.postselection();
+	auto output = contract.output() ? *contract.output() : contract.input();
+	auto const& source = orientation == LogicalMapOrientation::Adjoint
+	                         ? *output
+	                         : *contract.input();
+	if (input.size() != source.isometry()->value().cols()) {
+		return std::unexpected(GuaranteeError::DimensionMismatch);
+	}
+	auto map = prepare_map(transform.circuit(), contract.input(), output,
+	                       contract.continuation(), executor);
+	if (!map) {
+		return std::unexpected(map.error());
+	}
+	auto owner = ScopedQureg{static_cast<int>((*map)->qubits)};
+	return apply(**map, owner.get(), input,
+	             orientation == LogicalMapOrientation::Adjoint);
+}
+
+auto estimate_empirical_transform_observed(
+		GQSVTTransform const& transform,
+		QuESTExecutor const& executor,
+		TransformReference const& reference,
+		ErrorEstimationOptions const& options,
+		DiagnosticTelemetry& telemetry,
+		DiagnosticFailurePoint failure)
+		-> std::expected<EmpiricalTransformEvidence, GuaranteeError> {
+	return estimate_generalized_impl(transform, executor, reference, options,
+	                                 &telemetry, failure);
+}
+
+}  // namespace detail
+
+auto estimate_empirical_transform(QSVTTransform const& transform,
+                                  QuESTExecutor const& executor,
+                                  TransformReference const& reference,
+                                  ErrorEstimationOptions const& options)
+		-> std::expected<EmpiricalTransformEvidence, GuaranteeError> {
+	if (auto valid = validate_options(options); !valid)
+		return std::unexpected(valid.error());
+	auto const parity =
+			(transform.degree() % 2U) == 0U ? GQSVTParity::Even : GQSVTParity::Odd;
+	if (auto valid = validate_reference_route(reference, parity, true); !valid)
+		return std::unexpected(valid.error());
+	auto action = make_reference_action(reference);
+	if (!action)
+		return std::unexpected(action.error());
+	if (auto valid =
+	        validate_request(*transform.input_layout(),
+	                         *transform.output_layout(), *action, options);
+	    !valid) {
+		return std::unexpected(valid.error());
+	}
+	auto map = prepare_map(transform.circuit(), transform.input_layout(),
+	                       transform.output_layout(), std::nullopt, executor);
+	if (!map)
+		return std::unexpected(map.error());
+	return estimate(std::move(*map), std::move(*action), options,
+	                TransformRoute::Standard);
+}
+
+auto estimate_empirical_transform(GQSVTTransform const& transform,
+                                  QuESTExecutor const& executor,
+                                  TransformReference const& reference,
+                                  ErrorEstimationOptions const& options)
+		-> std::expected<EmpiricalTransformEvidence, GuaranteeError> {
+	return estimate_generalized_impl(transform, executor, reference, options);
 }
 
 }  // namespace qsvt_tools::analysis

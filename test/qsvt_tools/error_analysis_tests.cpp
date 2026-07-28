@@ -5,14 +5,22 @@
 
 #include <circuit/circuit.hpp>
 
+#include "backend/quest/diagnostic_estimator.hpp"
+#include "backend/quest/diagnostic_prepared_map.hpp"
+#include "backend/quest/diagnostic_random.hpp"
+#include "backend/quest/diagnostic_telemetry.hpp"
+#include "standard_premise_classifier.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <concepts>
 #include <expected>
 #include <limits>
 #include <optional>
+#include <random>
 #include <ranges>
 #include <string>
 #include <utility>
@@ -92,6 +100,9 @@ auto exact_product_left() -> BlockEncodingGuarantee {
 							.reference_contractive = true,
 							.encoding_contractive = true,
 							.observed_unitarity_defect = 7.0 / 64.0,
+							.observed_isometry_defect = 5.0 / 128.0,
+							.observed_oracle_hermiticity_defect = 3.0 / 256.0,
+							.hermiticity_tolerance = 1.0 / 1024.0,
 							.assumptions = {"A assumption"},
 							.provenance = {"A evidence"},
 					},
@@ -105,7 +116,10 @@ auto exact_product_right() -> BlockEncodingGuarantee {
 	result.full_oracle_error = 3.0 / 128.0;
 	result.provenance = "B";
 	result.validation.reference_contractive = false;
-	result.validation.observed_unitarity_defect.reset();
+	result.validation.observed_unitarity_defect = 9.0 / 64.0;
+	result.validation.observed_isometry_defect = 7.0 / 128.0;
+	result.validation.observed_oracle_hermiticity_defect = 5.0 / 256.0;
+	result.validation.hermiticity_tolerance = 3.0 / 1024.0;
 	result.validation.assumptions = {"B assumption"};
 	result.validation.provenance = {"B evidence"};
 	return result;
@@ -135,8 +149,8 @@ auto complete_standard_guarantee() -> BlockEncodingGuarantee {
 	return result;
 }
 
-auto standard_transform(BlockEncodingGuarantee guarantee)
-		-> qsvt_tools::QSVTTransform {
+auto standard_transform(BlockEncodingGuarantee guarantee,
+                        std::size_t degree = 3U) -> qsvt_tools::QSVTTransform {
 	auto column = Eigen::MatrixXcd::Zero(2, 1).eval();
 	column(0, 0) = 1.0;
 	auto source = qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>{
@@ -148,7 +162,62 @@ auto standard_transform(BlockEncodingGuarantee guarantee)
 	auto encoding =
 			qsvt_tools::encoding::from_block_encoding(source, std::move(guarantee));
 	REQUIRE(encoding.has_value());
-	constexpr auto raw = std::array{0.11, -0.23, 0.37, -0.41};
+	auto raw = std::vector<double>(degree + 1U);
+	for (std::size_t index = 0; index < raw.size(); ++index) {
+		raw[index] = 0.11 * static_cast<double>(index + 1U);
+	}
+	auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
+	REQUIRE(phases.has_value());
+	auto transform = qsvt_tools::create_qsvt_transform(*encoding, *phases);
+	REQUIRE(transform.has_value());
+	return std::move(*transform);
+}
+
+auto zero_standard_transform(std::size_t output_dimension,
+                             std::size_t input_dimension)
+		-> qsvt_tools::QSVTTransform {
+	auto const offset = std::max(output_dimension, input_dimension);
+	auto const ambient_dimension = std::bit_ceil(offset + input_dimension);
+	auto unitary =
+			Eigen::MatrixXcd::Identity(static_cast<Eigen::Index>(ambient_dimension),
+	                               static_cast<Eigen::Index>(ambient_dimension))
+					.eval();
+	for (std::size_t column = 0; column < input_dimension; ++column) {
+		auto const target = offset + column;
+		unitary(static_cast<Eigen::Index>(column),
+		        static_cast<Eigen::Index>(column)) = 0.0;
+		unitary(static_cast<Eigen::Index>(target),
+		        static_cast<Eigen::Index>(target)) = 0.0;
+		unitary(static_cast<Eigen::Index>(target),
+		        static_cast<Eigen::Index>(column)) = 1.0;
+		unitary(static_cast<Eigen::Index>(column),
+		        static_cast<Eigen::Index>(target)) = 1.0;
+	}
+	auto left =
+			Eigen::MatrixXcd::Zero(static_cast<Eigen::Index>(ambient_dimension),
+	                           static_cast<Eigen::Index>(output_dimension))
+					.eval();
+	left.topRows(static_cast<Eigen::Index>(output_dimension)).setIdentity();
+	auto right =
+			Eigen::MatrixXcd::Zero(static_cast<Eigen::Index>(ambient_dimension),
+	                           static_cast<Eigen::Index>(input_dimension))
+					.eval();
+	right.topRows(static_cast<Eigen::Index>(input_dimension)).setIdentity();
+
+	auto guarantee = complete_standard_guarantee();
+	guarantee.alpha = 1.0;
+	guarantee.block_error = 0.0;
+	guarantee.full_oracle_error = 0.0;
+	auto source = qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>{
+			.U = std::move(unitary),
+			.PiL = std::move(left),
+			.PiR = std::move(right),
+			.alpha = 1.0,
+	};
+	auto encoding =
+			qsvt_tools::encoding::from_block_encoding(source, std::move(guarantee));
+	REQUIRE(encoding.has_value());
+	constexpr auto raw = std::array{0.11, -0.23};
 	auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
 	REQUIRE(phases.has_value());
 	auto transform = qsvt_tools::create_qsvt_transform(*encoding, *phases);
@@ -179,10 +248,15 @@ auto generalized_source(BlockEncodingGuarantee guarantee, bool hermitian)
 	return std::move(*encoding);
 }
 
-auto identity_controls(qsvt_tools::GQSVTParity parity)
+auto identity_controls(qsvt_tools::GQSVTParity parity, std::size_t degree = 1U)
 		-> qsvt_tools::GQSVTControls {
+	auto gates =
+			degree == 0U
+					? std::vector{(Eigen::Matrix2cd{} << 0.0, -1.0, 1.0, 0.0).finished()}
+					: std::vector<Eigen::Matrix2cd>(degree + 1U,
+	                                        Eigen::Matrix2cd::Identity());
 	auto sequence = qsp_tools::solvers::GQSPControlSequence<double>{
-			.gates = {Eigen::Matrix2cd::Identity(), Eigen::Matrix2cd::Identity()}};
+			.gates = std::move(gates)};
 	auto controls =
 			parity == qsvt_tools::GQSVTParity::None
 					? qsvt_tools::GQSVTControls::direct(std::move(sequence))
@@ -194,19 +268,21 @@ auto identity_controls(qsvt_tools::GQSVTParity parity)
 }
 
 auto generalized_transform(qsvt_tools::GQSVTStrategy route,
-                           qsvt_tools::GQSVTParity parity)
+                           qsvt_tools::GQSVTParity parity,
+                           std::size_t degree = 1U)
 		-> qsvt_tools::GQSVTTransform {
 	auto guarantee = complete_standard_guarantee();
 	guarantee.alpha = 2.0;
 	guarantee.block_error = 1.0 / 16.0;
-	guarantee.full_oracle_error = 1.0 / 32.0;
+	guarantee.full_oracle_error = 1.0 / 128.0;
 	auto encoding =
 			generalized_source(std::move(guarantee),
 	                       route == qsvt_tools::GQSVTStrategy::DirectHermitian);
 	auto controls =
 			identity_controls(route == qsvt_tools::GQSVTStrategy::Multiplication
 	                          ? parity
-	                          : qsvt_tools::GQSVTParity::None);
+	                          : qsvt_tools::GQSVTParity::None,
+	                      degree);
 	auto request = parity == qsvt_tools::GQSVTParity::Odd
 	                   ? qsvt_tools::GQSVTPostselection::Odd
 	               : parity == qsvt_tools::GQSVTParity::Even
@@ -214,6 +290,31 @@ auto generalized_transform(qsvt_tools::GQSVTStrategy route,
 	                   : qsvt_tools::GQSVTPostselection::None;
 	auto transform =
 			qsvt_tools::create_gqsvt_transform(encoding, controls, request, route);
+	REQUIRE(transform.has_value());
+	return std::move(*transform);
+}
+
+auto exact_staged_multiplication_transform() -> qsvt_tools::GQSVTTransform {
+	auto constexpr inverse_sqrt_two = 0.707106781186547524400844362104849;
+	auto left = Eigen::MatrixXcd::Constant(2, 1, inverse_sqrt_two).eval();
+	auto right = Eigen::MatrixXcd::Zero(2, 1).eval();
+	right(0, 0) = inverse_sqrt_two;
+	right(1, 0) = std::complex<double>{0.0, inverse_sqrt_two};
+	auto source = qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>{
+			.U = Eigen::Matrix2cd::Identity(),
+			.PiL = std::move(left),
+			.PiR = std::move(right),
+			.alpha = 1.0,
+	};
+	auto encoding = qsvt_tools::encoding::from_block_encoding(source);
+	REQUIRE(encoding.has_value());
+	auto sequence = qsp_tools::solvers::GQSPControlSequence<double>{
+			.gates = {Eigen::Matrix2cd::Identity(), Eigen::Matrix2cd::Identity()}};
+	auto controls = qsvt_tools::GQSVTControls::reduced_odd(std::move(sequence));
+	REQUIRE(controls.has_value());
+	auto transform = qsvt_tools::create_gqsvt_transform(
+			*encoding, *controls, qsvt_tools::GQSVTPostselection::Odd,
+			qsvt_tools::GQSVTStrategy::Multiplication);
 	REQUIRE(transform.has_value());
 	return std::move(*transform);
 }
@@ -320,11 +421,24 @@ TEST_CASE(
 	CHECK(product->provenance == "product(A,B)");
 	CHECK_FALSE(product->validation.reference_contractive);
 	CHECK(product->validation.encoding_contractive);
-	CHECK(product->validation.observed_unitarity_defect == 7.0 / 64.0);
+	CHECK_FALSE(product->validation.observed_unitarity_defect.has_value());
+	CHECK_FALSE(product->validation.observed_isometry_defect.has_value());
+	CHECK_FALSE(
+			product->validation.observed_oracle_hermiticity_defect.has_value());
+	CHECK_FALSE(product->validation.hermiticity_tolerance.has_value());
 	CHECK(product->validation.assumptions ==
 	      std::vector<std::string>{"A assumption", "B assumption"});
 	CHECK(product->validation.provenance ==
 	      std::vector<std::string>{"A evidence", "B evidence"});
+
+	auto self_product =
+			qsvt_tools::analysis::product(exact_product_left(), exact_product_left());
+	REQUIRE(self_product.has_value());
+	CHECK(self_product->validation.observed_unitarity_defect == 7.0 / 64.0);
+	CHECK(self_product->validation.observed_isometry_defect == 5.0 / 128.0);
+	CHECK(self_product->validation.observed_oracle_hermiticity_defect ==
+	      3.0 / 256.0);
+	CHECK(self_product->validation.hermiticity_tolerance == 1.0 / 1024.0);
 
 	auto missing = exact_product_right();
 	missing.full_oracle_error.reset();
@@ -461,6 +575,60 @@ TEST_CASE(
 
 TEST_CASE("standard estimates enumerate every missing theorem premise",
           "[error-analysis][standard]") {
+	using Premise = qsvt_tools::analysis::StandardPremise;
+	struct Fixture final {
+		Premise premise;
+		bool ValidationEvidence::* field;
+	};
+	constexpr auto fixtures = std::array{
+			Fixture{Premise::NormalizationSemantics,
+	            &ValidationEvidence::normalization_semantics},
+			Fixture{Premise::AbsoluteBlockErrorSemantics,
+	            &ValidationEvidence::absolute_block_error_semantics},
+			Fixture{Premise::ReferenceContractive,
+	            &ValidationEvidence::reference_contractive},
+			Fixture{Premise::EncodingContractive,
+	            &ValidationEvidence::encoding_contractive},
+			Fixture{Premise::ProjectedUnitarySubspaces,
+	            &ValidationEvidence::projected_unitary_subspaces},
+			Fixture{Premise::StandardRouteAndExtraction,
+	            &ValidationEvidence::standard_route_and_extraction},
+			Fixture{Premise::DegreeMatchesPhaseSequence,
+	            &ValidationEvidence::degree_matches_phase_sequence},
+			Fixture{Premise::PhaseResponseLinked,
+	            &ValidationEvidence::phase_response_linked},
+			Fixture{Premise::RequiredParity,
+	            &ValidationEvidence::polynomial_has_required_parity},
+			Fixture{Premise::QSPCompletion, &ValidationEvidence::qsp_completion},
+			Fixture{Premise::FiniteCertificateData,
+	            &ValidationEvidence::finite_certificate_data},
+	};
+
+	for (auto const fixture : fixtures) {
+		auto evidence = complete_standard_guarantee().validation;
+		evidence.*(fixture.field) = false;
+		CAPTURE(static_cast<int>(fixture.premise));
+		CHECK(qsvt_tools::analysis::detail::missing_standard_premises(evidence) ==
+		      std::vector{fixture.premise});
+	}
+
+	auto all_missing = complete_standard_guarantee().validation;
+	for (auto const fixture : fixtures) {
+		all_missing.*(fixture.field) = false;
+	}
+	CHECK(qsvt_tools::analysis::detail::missing_standard_premises(all_missing) ==
+	      std::vector{Premise::NormalizationSemantics,
+	                  Premise::AbsoluteBlockErrorSemantics,
+	                  Premise::ReferenceContractive, Premise::EncodingContractive,
+	                  Premise::ProjectedUnitarySubspaces,
+	                  Premise::StandardRouteAndExtraction,
+	                  Premise::DegreeMatchesPhaseSequence,
+	                  Premise::PhaseResponseLinked, Premise::RequiredParity,
+	                  Premise::QSPCompletion, Premise::FiniteCertificateData});
+
+	// The three source-level premises remain independently mutable through the
+	// public admitted-transform path; construction-derived premises are covered
+	// through the source-private classifier above.
 	auto incomplete = complete_standard_guarantee();
 	incomplete.validation.normalization_semantics = false;
 	incomplete.validation.absolute_block_error_semantics = false;
@@ -472,10 +640,9 @@ TEST_CASE("standard estimates enumerate every missing theorem premise",
 	      qsvt_tools::analysis::CertificationStatus::Uncertified);
 	CHECK_FALSE(report->qsvt_robustness_bound.has_value());
 	CHECK(report->missing_premises ==
-	      std::vector{
-						qsvt_tools::analysis::StandardPremise::NormalizationSemantics,
-						qsvt_tools::analysis::StandardPremise::AbsoluteBlockErrorSemantics,
-						qsvt_tools::analysis::StandardPremise::ReferenceContractive});
+	      std::vector{Premise::NormalizationSemantics,
+	                  Premise::AbsoluteBlockErrorSemantics,
+	                  Premise::ReferenceContractive});
 }
 
 TEST_CASE("SVD polynomial references retain even nullspace semantics",
@@ -536,39 +703,71 @@ TEST_CASE("generalized reports use semantic route query counts",
 	struct Expected final {
 		qsvt_tools::GQSVTStrategy strategy;
 		qsvt_tools::GQSVTParity parity;
+		std::size_t degree;
 		qsvt_tools::analysis::TransformRoute route;
 		std::size_t queries;
 	};
 	for (auto const fixture : std::array{
 					 Expected{qsvt_tools::GQSVTStrategy::DirectHermitian,
-	                  qsvt_tools::GQSVTParity::None,
-	                  qsvt_tools::analysis::TransformRoute::DirectHermitian, 1U},
+	                  qsvt_tools::GQSVTParity::None, 0U,
+	                  qsvt_tools::analysis::TransformRoute::DirectHermitian, 0U},
+					 Expected{qsvt_tools::GQSVTStrategy::DirectHermitian,
+	                  qsvt_tools::GQSVTParity::None, 3U,
+	                  qsvt_tools::analysis::TransformRoute::DirectHermitian, 3U},
 					 Expected{qsvt_tools::GQSVTStrategy::Hermitianized,
-	                  qsvt_tools::GQSVTParity::Odd,
-	                  qsvt_tools::analysis::TransformRoute::Hermitianized, 1U},
+	                  qsvt_tools::GQSVTParity::Odd, 0U,
+	                  qsvt_tools::analysis::TransformRoute::Hermitianized, 0U},
+					 Expected{qsvt_tools::GQSVTStrategy::Hermitianized,
+	                  qsvt_tools::GQSVTParity::Odd, 3U,
+	                  qsvt_tools::analysis::TransformRoute::Hermitianized, 3U},
 					 Expected{qsvt_tools::GQSVTStrategy::Multiplication,
-	                  qsvt_tools::GQSVTParity::Even,
-	                  qsvt_tools::analysis::TransformRoute::Multiplication, 2U},
+	                  qsvt_tools::GQSVTParity::Even, 0U,
+	                  qsvt_tools::analysis::TransformRoute::Multiplication, 0U},
 					 Expected{qsvt_tools::GQSVTStrategy::Multiplication,
-	                  qsvt_tools::GQSVTParity::Odd,
+	                  qsvt_tools::GQSVTParity::Odd, 0U,
+	                  qsvt_tools::analysis::TransformRoute::Multiplication, 1U},
+					 Expected{qsvt_tools::GQSVTStrategy::Multiplication,
+	                  qsvt_tools::GQSVTParity::Even, 3U,
+	                  qsvt_tools::analysis::TransformRoute::Multiplication, 6U},
+					 Expected{qsvt_tools::GQSVTStrategy::Multiplication,
+	                  qsvt_tools::GQSVTParity::Odd, 3U,
 	                  qsvt_tools::analysis::TransformRoute::Multiplication,
-	                  3U}}) {
-		auto transform = generalized_transform(fixture.strategy, fixture.parity);
+	                  7U}}) {
+		auto transform =
+				generalized_transform(fixture.strategy, fixture.parity, fixture.degree);
 		auto report = qsvt_tools::analysis::estimate_generalized(transform);
 		REQUIRE(report.has_value());
 		CAPTURE(static_cast<int>(fixture.strategy),
-		        static_cast<int>(fixture.parity));
+		        static_cast<int>(fixture.parity), fixture.degree);
 		CHECK(report->route == fixture.route);
 		CHECK(report->parity == fixture.parity);
 		CHECK(report->status ==
 		      qsvt_tools::analysis::CertificationStatus::Uncertified);
 		CHECK(report->query_count == fixture.queries);
 		CHECK(report->oracle_query_telescoping_bound ==
-		      static_cast<double>(fixture.queries) / 32.0);
+		      static_cast<double>(fixture.queries) / 128.0);
+		if (fixture.strategy == qsvt_tools::GQSVTStrategy::Hermitianized) {
+			auto const expected = qsvt_tools::SourceQueryCounts{
+					.forward = fixture.degree, .adjoint = fixture.degree};
+			CHECK(transform.source_queries() == expected);
+		}
 		CHECK_FALSE(report->qsvt_robustness_bound.has_value());
 		CHECK(report->intermediate_encoding.has_value() ==
 		      (fixture.route ==
 		       qsvt_tools::analysis::TransformRoute::Multiplication));
+	}
+}
+
+TEST_CASE("standard reports use exact degree query counts at zero and three",
+          "[error-analysis][standard][queries]") {
+	for (auto const degree : {std::size_t{0U}, std::size_t{3U}}) {
+		auto report = qsvt_tools::analysis::estimate_standard(
+				standard_transform(complete_standard_guarantee(), degree));
+		REQUIRE(report.has_value());
+		CAPTURE(degree);
+		CHECK(report->query_count == degree);
+		CHECK(report->oracle_query_telescoping_bound ==
+		      static_cast<double>(degree) / 128.0);
 	}
 }
 
@@ -643,6 +842,91 @@ TEST_CASE("dense and randomized diagnostics report reproducible observations",
 	CHECK_FALSE(first->certified_upper_bound);
 }
 
+TEST_CASE("dense diagnostics distinguish spectral and Frobenius norms",
+          "[error-analysis][diagnostics][independent]") {
+	auto transform = zero_standard_transform(2U, 2U);
+	auto error = Eigen::Matrix2cd::Zero().eval();
+	error(0, 0) = 3.0 / 5.0;
+	error(1, 1) = 4.0 / 5.0;
+	auto evidence = qsvt_tools::analysis::estimate_empirical_transform(
+			transform, QuESTExecutor{},
+			TransformReference{qsvt_tools::analysis::DenseReferenceOperator{-error}},
+			ErrorEstimationOptions{.enabled = true});
+	REQUIRE(evidence.has_value());
+	CHECK(evidence->method ==
+	      qsvt_tools::analysis::EmpiricalMethod::DenseSpectralNorm);
+	CHECK(std::abs(evidence->observed_error - 4.0 / 5.0) < 2e-12);
+	CHECK(std::abs(error.norm() - 1.0) < 2e-12);
+}
+
+TEST_CASE("complex Rademacher sampling has a portable seed contract",
+          "[error-analysis][diagnostics][random][independent]") {
+	auto engine = std::mt19937_64{0x51535654U};
+	constexpr auto expected = std::array{
+			std::pair{1, 1},   std::pair{-1, -1}, std::pair{-1, 1}, std::pair{1, -1},
+			std::pair{-1, -1}, std::pair{-1, -1}, std::pair{-1, 1}, std::pair{-1, -1},
+	};
+	for (auto const [real, imaginary] : expected) {
+		auto const sampled =
+				qsvt_tools::analysis::detail::complex_rademacher(engine);
+		CHECK((sampled.real() > 0.0 ? 1 : -1) == real);
+		CHECK((sampled.imag() > 0.0 ? 1 : -1) == imaginary);
+	}
+
+	auto transform = zero_standard_transform(1U, 2U);
+	auto error = Eigen::MatrixXcd::Zero(1, 2).eval();
+	error << 3.0 / (4.0 * std::sqrt(5.0)), 6.0 / (4.0 * std::sqrt(5.0));
+	for (auto const [seed, expected_error] : std::array{
+					 std::pair{std::uint64_t{0x51535654U}, 3.0 / (4.0 * std::sqrt(10.0))},
+					 std::pair{std::uint64_t{1U}, 3.0 / (4.0 * std::sqrt(2.0))}}) {
+		auto evidence = qsvt_tools::analysis::estimate_empirical_transform(
+				transform, QuESTExecutor{},
+				TransformReference{
+						qsvt_tools::analysis::DenseReferenceOperator{-error}},
+				ErrorEstimationOptions{
+						.enabled = true,
+						.dense_dimension_limit = 0,
+						.probes = 1,
+						.power_iterations = 1,
+						.seed = seed,
+				});
+		REQUIRE(evidence.has_value());
+		CAPTURE(seed);
+		CHECK(std::abs(evidence->observed_error - expected_error) < 2e-12);
+	}
+}
+
+TEST_CASE("rectangular randomized power iteration reaches a rank-one norm",
+          "[error-analysis][diagnostics][random][independent]") {
+	auto error = Eigen::MatrixXcd::Zero(66, 65).eval();
+	error(0, 1) = 3.0 / 4.0;
+	auto evidence =
+			qsvt_tools::analysis::detail::estimate_randomized_operator_error(
+					qsvt_tools::analysis::detail::OperatorErrorAction{
+							.input_dimension = 65,
+							.output_dimension = 66,
+							.forward = [&error](Eigen::VectorXcd const& input)
+									-> std::expected<Eigen::VectorXcd, GuaranteeError> {
+								return (error * input).eval();
+							},
+							.adjoint = [&error](Eigen::VectorXcd const& input)
+									-> std::expected<Eigen::VectorXcd, GuaranteeError> {
+								return (error.adjoint() * input).eval();
+							},
+					},
+					ErrorEstimationOptions{
+							.enabled = true,
+							.probes = 1,
+							.power_iterations = 2,
+							.seed = 0x51535654U,
+					},
+					qsvt_tools::analysis::TransformRoute::Standard);
+	REQUIRE(evidence.has_value());
+	CHECK(evidence->method ==
+	      qsvt_tools::analysis::EmpiricalMethod::RandomizedPowerIteration);
+	CHECK(std::abs(evidence->observed_error - 3.0 / 4.0) < 2e-12);
+}
+
 TEST_CASE(
 		"odd multiplication diagnostics execute and reverse the complete stage "
 		"pipeline",
@@ -681,4 +965,93 @@ TEST_CASE(
 	                                 .probes = 0,
 	                                 .power_iterations = 2}) ==
 	      std::unexpected(GuaranteeError::InvalidOptions));
+}
+
+TEST_CASE("staged odd diagnostics preserve exact complex forward and adjoint",
+          "[error-analysis][diagnostics][staged][independent]") {
+	auto transform = exact_staged_multiplication_transform();
+	auto input = Eigen::VectorXcd::Ones(1).eval();
+	auto forward = qsvt_tools::analysis::detail::apply_prepared_logical_map(
+			transform, QuESTExecutor{}, input,
+			qsvt_tools::analysis::detail::LogicalMapOrientation::Forward);
+	auto adjoint = qsvt_tools::analysis::detail::apply_prepared_logical_map(
+			transform, QuESTExecutor{}, input,
+			qsvt_tools::analysis::detail::LogicalMapOrientation::Adjoint);
+	REQUIRE(forward.has_value());
+	REQUIRE(adjoint.has_value());
+	CHECK(std::abs((*forward)(0) - std::complex<double>{0.25, 0.25}) < 2e-12);
+	CHECK(std::abs((*adjoint)(0) - std::complex<double>{0.25, -0.25}) < 2e-12);
+
+	auto randomized = qsvt_tools::analysis::estimate_empirical_transform(
+			transform, QuESTExecutor{},
+			TransformReference{qsvt_tools::analysis::DenseReferenceOperator{
+					Eigen::MatrixXcd::Zero(1, 1)}},
+			ErrorEstimationOptions{
+					.enabled = true,
+					.dense_dimension_limit = 0,
+					.probes = 1,
+					.power_iterations = 1,
+					.seed = 0x51535654U,
+			});
+	REQUIRE(randomized.has_value());
+	CHECK(std::abs(randomized->observed_error - 1.0 / (2.0 * std::sqrt(2.0))) <
+	      2e-12);
+}
+
+TEST_CASE("diagnostics reuse prepared resources and clean every failure path",
+          "[error-analysis][diagnostics][resources][independent]") {
+	using Failure = qsvt_tools::analysis::detail::DiagnosticFailurePoint;
+	using Telemetry = qsvt_tools::analysis::detail::DiagnosticTelemetry;
+	auto transform = exact_staged_multiplication_transform();
+	auto const reference =
+			TransformReference{qsvt_tools::analysis::DenseReferenceOperator{
+					Eigen::MatrixXcd::Zero(1, 1)}};
+	auto const options = ErrorEstimationOptions{
+			.enabled = true,
+			.dense_dimension_limit = 0,
+			.probes = 3,
+			.power_iterations = 2,
+			.seed = 0x51535654U,
+	};
+
+	auto telemetry = Telemetry{};
+	auto evidence =
+			qsvt_tools::analysis::detail::estimate_empirical_transform_observed(
+					transform, QuESTExecutor{}, reference, options, telemetry);
+	REQUIRE(evidence.has_value());
+	CHECK(telemetry.programs_prepared == 1U);
+	CHECK(telemetry.bridges_prepared == 1U);
+	CHECK(telemetry.maps_created == 1U);
+	CHECK(telemetry.maps_destroyed == 1U);
+	CHECK(telemetry.quregs_created == 1U);
+	CHECK(telemetry.quregs_destroyed == 1U);
+	CHECK(telemetry.forward_applications == 6U);
+	CHECK(telemetry.adjoint_applications == 6U);
+	CHECK(telemetry.main_forward_executions == 6U);
+	CHECK(telemetry.continuation_forward_executions == 6U);
+	CHECK(telemetry.bridge_forward_executions == 6U);
+	CHECK(telemetry.continuation_adjoint_executions == 6U);
+	CHECK(telemetry.bridge_adjoint_executions == 6U);
+	CHECK(telemetry.main_adjoint_executions == 6U);
+
+	constexpr auto failures = std::array{
+			Failure::Preparation,         Failure::BridgePreparation,
+			Failure::MainForward,         Failure::BridgeForward,
+			Failure::ContinuationForward, Failure::ContinuationAdjoint,
+			Failure::BridgeAdjoint,       Failure::MainAdjoint,
+			Failure::ReferenceForward,    Failure::ReferenceAdjoint,
+	};
+	for (auto const failure : failures) {
+		auto failed_telemetry = Telemetry{};
+		auto result =
+				qsvt_tools::analysis::detail::estimate_empirical_transform_observed(
+						transform, QuESTExecutor{}, reference, options, failed_telemetry,
+						failure);
+		CAPTURE(static_cast<int>(failure));
+		CHECK_FALSE(result.has_value());
+		CHECK(failed_telemetry.maps_created == failed_telemetry.maps_destroyed);
+		CHECK(failed_telemetry.quregs_created == failed_telemetry.quregs_destroyed);
+		CHECK(failed_telemetry.programs_prepared <= 1U);
+		CHECK(failed_telemetry.bridges_prepared <= 1U);
+	}
 }

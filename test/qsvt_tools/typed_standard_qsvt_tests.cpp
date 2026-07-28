@@ -513,6 +513,26 @@ TEST_CASE("standard QSVT matrix factories are admitted strictly and once",
 		      std::string::npos);
 	}
 
+	SECTION("near-boundary source above its claimed normalization") {
+		Eigen::MatrixXcd near_boundary(1, 1);
+		near_boundary << 1.0 + 5e-11;
+		std::size_t invocations = 0U;
+		BlockEncodingFactory factory = [&](Eigen::MatrixXcd const& supplied) {
+			++invocations;
+			CHECK(supplied.isApprox(near_boundary, 0.0));
+			return std::optional{scalar_block_encoding(1.0)};
+		};
+		auto transform = qsvt_tools::create_qsvt_transform(
+				near_boundary, *phases, 1e-12, std::move(factory));
+		if (!transform) {
+			INFO(transform.error().detail);
+		}
+		REQUIRE(transform.has_value());
+		CHECK(invocations == 1U);
+		CHECK(transform->source_guarantee().block_error == Catch::Approx(5e-11));
+		CHECK_FALSE(transform->source_guarantee().validation.reference_contractive);
+	}
+
 	SECTION("malformed block") {
 		std::size_t invocations = 0U;
 		BlockEncodingFactory factory = [&](Eigen::MatrixXcd const&) {
