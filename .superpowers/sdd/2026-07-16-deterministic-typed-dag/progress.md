@@ -43,3 +43,14 @@ postselection CTest cases, the standalone public-header test, and all seven
 IR-isolation fixtures. Both first-review findings were directly closed by a
 second-distinct-projector rollback transaction and clustered/near-unit
 multi-singular even/odd dense-and-SVD fixtures.
+
+Task 20: fix round 1/5 (6 addressed, 0 open; commits `8e637eb`..`0c2de1e`).
+Task 20: complete (commits `80b7a70`..`0c2de1e`, review clean). Typed error
+analysis now separates certified premises and budgets from empirical evidence,
+uses exact route query counts and theorem-gated standard robustness bounds, and
+keeps generalized propagation explicitly uncertified. QuEST diagnostics
+prevalidate before native preparation, use independent dense and randomized
+canaries, and prove balanced prepared-map/Qureg reuse and cleanup under injected
+failures. Fresh controller verification passed 3,459 typed-transform and 3,144
+legacy assertions, all seven IR-isolation checks, and the changed-file format
+and diff gates.

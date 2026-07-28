@@ -221,3 +221,20 @@ Build output retains the repository-wide Catch2 `__COUNTER__` C2y-extension
 warnings and Ninja's recovered generated `.ninja_deps` warning. Production
 diagnostics compile without warnings, and the duplicate-library warning has
 been eliminated.
+
+## Controller checkpoint
+
+The scoped fix-round re-review marked all six original findings addressed and
+found no new Critical or Important breakage. Fresh controller-owned
+verification rebuilt the affected targets and passed:
+
+```text
+diagnostics_prevalidation_no_env: exit 0 without an active QuEST environment
+unit_tests_qsvt_transforms: 3459 assertions in 89 test cases
+unit_tests_qsvt: 3144 assertions in 31 test cases
+cmake.circuit_ir*: 7/7 tests
+clang-format --dry-run --Werror: exit 0 for every changed C++ file
+git diff --check 8e637eb..0c2de1e: exit 0
+```
+
+Task 20 is complete at `0c2de1e`.
