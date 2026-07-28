@@ -18,7 +18,7 @@ namespace detail {
 class GQSVTFactoryAccess;
 }
 
-/** Physical direct-GQET layout and immutable logical extraction metadata. */
+/** Physical GQET layout and immutable logical extraction metadata. */
 class GQSVTLayout final {
  public:
 	[[nodiscard]] auto query() const noexcept -> std::span<circuit::Qubit const>;
@@ -61,7 +61,7 @@ class PostselectionContract final {
 	friend class detail::GQSVTFactoryAccess;
 };
 
-/** Immutable typed direct-GQET circuit and its theorem-bearing metadata. */
+/** Immutable typed GQET circuit and its theorem-bearing metadata. */
 class GQSVTTransform final {
  public:
 	GQSVTTransform(GQSVTTransform const&) = default;
@@ -101,10 +101,13 @@ class GQSVTTransform final {
 };
 
 /**
- * Build direct Hermitian GQET from an admitted projected encoding.
+ * Build GQET from an admitted projected encoding.
  *
- * Task 17 admits only `DirectHermitian`, or `Auto` resolving to it, with no
- * odd/even postselection.
+ * `DirectHermitian` is available for an exactly shared projected-Hermitian
+ * source with no odd/even postselection. `Hermitianized` structurally embeds
+ * a general source oracle with one sector qubit and supports odd, even, or the
+ * full doubled C20 logical block. `Auto` selects the direct route only when
+ * its stricter contract is satisfied; multiplication remains unsupported.
  */
 [[nodiscard]] auto create_gqsvt_transform(
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,

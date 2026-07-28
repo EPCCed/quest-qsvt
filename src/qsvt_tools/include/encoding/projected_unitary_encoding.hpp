@@ -53,8 +53,7 @@ class ProjectedUnitaryEncodingCircuit final {
 	auto operator=(ProjectedUnitaryEncodingCircuit&& other) noexcept
 			-> ProjectedUnitaryEncodingCircuit&;
 
-	[[nodiscard]] auto unitary() const noexcept
-			-> circuit::UnitaryCircuit const&;
+	[[nodiscard]] auto unitary() const noexcept -> circuit::UnitaryCircuit const&;
 	[[nodiscard]] auto left() const noexcept -> ProjectedSubspace const&;
 	[[nodiscard]] auto right() const noexcept -> ProjectedSubspace const&;
 	[[nodiscard]] auto alpha() const noexcept -> double;
@@ -68,16 +67,21 @@ class ProjectedUnitaryEncodingCircuit final {
 			-> double;
 	/** Caller-selected tolerance used to compute projected_hermitian(). */
 	[[nodiscard]] auto hermiticity_tolerance() const noexcept -> double;
+	[[nodiscard]] auto source_guarantee() const noexcept
+			-> analysis::BlockEncodingGuarantee const&;
 
  private:
-	ProjectedUnitaryEncodingCircuit(circuit::UnitaryCircuit unitary,
-	                                ProjectedSubspace left,
-	                                ProjectedSubspace right,
-	                                double alpha,
-	                                std::uint32_t num_qubits,
-	                                bool projected_hermitian,
-	                                double observed_oracle_hermiticity_defect,
-	                                double hermiticity_tolerance) noexcept;
+	ProjectedUnitaryEncodingCircuit(
+			circuit::UnitaryCircuit unitary,
+			ProjectedSubspace left,
+			ProjectedSubspace right,
+			double alpha,
+			std::uint32_t num_qubits,
+			bool projected_hermitian,
+			double observed_oracle_hermiticity_defect,
+			double hermiticity_tolerance,
+			std::shared_ptr<analysis::BlockEncodingGuarantee const>
+					source_guarantee) noexcept;
 
 	circuit::UnitaryCircuit unitary_;
 	ProjectedSubspace left_;
@@ -87,6 +91,7 @@ class ProjectedUnitaryEncodingCircuit final {
 	bool projected_hermitian_;
 	double observed_oracle_hermiticity_defect_;
 	double hermiticity_tolerance_;
+	std::shared_ptr<analysis::BlockEncodingGuarantee const> source_guarantee_;
 
 	friend class detail::ProjectedEncodingFactoryAccess;
 };
@@ -99,6 +104,13 @@ class ProjectedUnitaryEncodingCircuit final {
  */
 [[nodiscard]] auto from_block_encoding(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& block_encoding,
+		double hermiticity_tolerance = 1e-12)
+		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError>;
+
+/** Admit a caller-certified block encoding without discarding its guarantee. */
+[[nodiscard]] auto from_block_encoding(
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& block_encoding,
+		analysis::BlockEncodingGuarantee source_guarantee,
 		double hermiticity_tolerance = 1e-12)
 		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError>;
 

@@ -89,8 +89,10 @@ auto valid_isometry_dimension(Eigen::Index rows, Eigen::Index columns) -> bool {
 	if (rows <= 0 || columns <= 0 || rows < columns) {
 		return false;
 	}
-	return std::has_single_bit(static_cast<std::size_t>(rows)) &&
-	       std::has_single_bit(static_cast<std::size_t>(columns));
+	// The ambient row space is a qubit register and must remain a power of two.
+	// A logical subspace need not itself have power-of-two rank (for example,
+	// the C20 direct sum of unequal left and right projected spaces).
+	return std::has_single_bit(static_cast<std::size_t>(rows));
 }
 
 auto finite(std::complex<double> value) -> bool {

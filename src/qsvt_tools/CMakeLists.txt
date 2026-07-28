@@ -200,6 +200,7 @@ target_sources(
 				src/transforms/layout.cpp
 				src/transforms/projected_unitary_encoding.cpp
 				src/transforms/gqsvt_direct.cpp
+				src/transforms/gqsvt_hermitianized.cpp
 				src/transforms/standard_qsvt.cpp
 )
 

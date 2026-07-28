@@ -161,7 +161,7 @@ TEST_CASE("Unitary payload validation is finite, dimensional, and relative",
 	}
 }
 
-TEST_CASE("Isometry payloads require normalized power-of-two columns",
+TEST_CASE("Isometry payloads require normalized columns in a qubit row space",
           "[circuit][payload]") {
 	SECTION("rows smaller than columns") {
 		auto const result = make_isometry(Eigen::MatrixXcd::Zero(2, 4));
@@ -169,11 +169,12 @@ TEST_CASE("Isometry payloads require normalized power-of-two columns",
 		CHECK(result.error() ==
 		      expected_error(BuildErrorCode::invalid_matrix_dimension, {2, 4}, 2U));
 	}
-	SECTION("non-power-of-two columns") {
-		auto const result = make_isometry(Eigen::MatrixXcd::Zero(4, 3));
-		REQUIRE_FALSE(result);
-		CHECK(result.error() ==
-		      expected_error(BuildErrorCode::invalid_matrix_dimension, {4, 3}, 2U));
+	SECTION("non-power-of-two logical rank") {
+		auto value = Eigen::MatrixXcd::Zero(4, 3).eval();
+		value.topRows(3) = Eigen::Matrix3cd::Identity();
+		auto const result = make_isometry(std::move(value));
+		REQUIRE(result.has_value());
+		CHECK(result.value()->value().cols() == 3);
 	}
 	SECTION("nonfinite") {
 		auto value = valid_isometry();

@@ -31,19 +31,19 @@ auto error(TransformBuildErrorCode code, std::string detail)
 }
 
 auto error(TransformBuildErrorCode code,
-	         circuit::BuildError cause,
-	         std::string detail) -> TransformBuildError {
+           circuit::BuildError cause,
+           std::string detail) -> TransformBuildError {
 	return {.code = code, .cause = cause, .detail = std::move(detail)};
 }
 
 auto error(TransformBuildErrorCode code,
-	         circuit::FreezeError cause,
-	         std::string detail) -> TransformBuildError {
+           circuit::FreezeError cause,
+           std::string detail) -> TransformBuildError {
 	return {.code = code, .cause = std::move(cause), .detail = std::move(detail)};
 }
 
-auto exact_equal(Eigen::MatrixXcd const& left,
-	               Eigen::MatrixXcd const& right) -> bool {
+auto exact_equal(Eigen::MatrixXcd const& left, Eigen::MatrixXcd const& right)
+		-> bool {
 	return left.rows() == right.rows() && left.cols() == right.cols() &&
 	       (left.array() == right.array()).all();
 }
@@ -77,7 +77,7 @@ auto coordinate_projector(Eigen::MatrixXcd const& isometry)
 }
 
 auto relative_difference(Eigen::MatrixXcd const& left,
-	                       Eigen::MatrixXcd const& right) -> double {
+                         Eigen::MatrixXcd const& right) -> double {
 	auto const scale = std::max(
 			{1.0, left.lpNorm<Eigen::Infinity>(), right.lpNorm<Eigen::Infinity>()});
 	return (left - right).lpNorm<Eigen::Infinity>() / scale;
@@ -90,6 +90,47 @@ auto projected_hermitian(
 	return source.PiL.cols() == source.PiR.cols() &&
 	       observed_oracle_hermiticity_defect <= tolerance &&
 	       relative_difference(source.PiL, source.PiR) <= tolerance;
+}
+
+auto valid_error(double value) -> bool {
+	return std::isfinite(value) && value >= 0.0;
+}
+
+auto valid_guarantee(analysis::BlockEncodingGuarantee const& guarantee)
+		-> bool {
+	auto const& evidence = guarantee.validation;
+	return std::isfinite(guarantee.alpha) && guarantee.alpha > 0.0 &&
+	       valid_error(guarantee.block_error) &&
+	       (!guarantee.full_oracle_error ||
+	        valid_error(*guarantee.full_oracle_error)) &&
+	       (!evidence.observed_unitarity_defect ||
+	        valid_error(*evidence.observed_unitarity_defect)) &&
+	       (!evidence.observed_isometry_defect ||
+	        valid_error(*evidence.observed_isometry_defect)) &&
+	       (!evidence.observed_oracle_hermiticity_defect ||
+	        valid_error(*evidence.observed_oracle_hermiticity_defect)) &&
+	       (!evidence.hermiticity_tolerance ||
+	        valid_error(*evidence.hermiticity_tolerance));
+}
+
+auto admitted_relative_guarantee(double alpha)
+		-> analysis::BlockEncodingGuarantee {
+	return {
+			.alpha = alpha,
+			.block_error = 0.0,
+			.provenance = "exact relative to the admitted logical block",
+			.validation =
+					{
+							.finite_matrices = true,
+							.power_of_two_dimensions = true,
+							.normalized_isometries = true,
+							.encoding_contractive = true,
+							.assumptions =
+									{"block_error is zero only relative to the caller-supplied "
+	                 "admitted logical block"},
+							.provenance = {"projected-unitary encoding admission"},
+					},
+	};
 }
 
 }  // namespace
@@ -137,7 +178,9 @@ ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
 		std::uint32_t num_qubits,
 		bool is_projected_hermitian,
 		double observed_oracle_hermiticity_defect,
-		double hermiticity_tolerance) noexcept
+		double hermiticity_tolerance,
+		std::shared_ptr<analysis::BlockEncodingGuarantee const>
+				source_guarantee) noexcept
 		: unitary_(std::move(unitary)),
 			left_(std::move(left)),
 			right_(std::move(right)),
@@ -145,7 +188,8 @@ ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
 			num_qubits_(num_qubits),
 			projected_hermitian_(is_projected_hermitian),
 			observed_oracle_hermiticity_defect_(observed_oracle_hermiticity_defect),
-			hermiticity_tolerance_(hermiticity_tolerance) {}
+			hermiticity_tolerance_(hermiticity_tolerance),
+			source_guarantee_(std::move(source_guarantee)) {}
 
 ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
 		ProjectedUnitaryEncodingCircuit&& other) noexcept
@@ -157,7 +201,8 @@ ProjectedUnitaryEncodingCircuit::ProjectedUnitaryEncodingCircuit(
 			projected_hermitian_(other.projected_hermitian_),
 			observed_oracle_hermiticity_defect_(
 					other.observed_oracle_hermiticity_defect_),
-			hermiticity_tolerance_(other.hermiticity_tolerance_) {}
+			hermiticity_tolerance_(other.hermiticity_tolerance_),
+			source_guarantee_(other.source_guarantee_) {}
 
 auto ProjectedUnitaryEncodingCircuit::operator=(
 		ProjectedUnitaryEncodingCircuit&& other) noexcept
@@ -171,6 +216,7 @@ auto ProjectedUnitaryEncodingCircuit::operator=(
 	observed_oracle_hermiticity_defect_ =
 			other.observed_oracle_hermiticity_defect_;
 	hermiticity_tolerance_ = other.hermiticity_tolerance_;
+	source_guarantee_ = other.source_guarantee_;
 	return *this;
 }
 
@@ -213,6 +259,11 @@ auto ProjectedUnitaryEncodingCircuit::hermiticity_tolerance() const noexcept
 	return hermiticity_tolerance_;
 }
 
+auto ProjectedUnitaryEncodingCircuit::source_guarantee() const noexcept
+		-> analysis::BlockEncodingGuarantee const& {
+	return *source_guarantee_;
+}
+
 namespace {
 
 struct BuiltSubspace final {
@@ -222,9 +273,9 @@ struct BuiltSubspace final {
 };
 
 auto build_subspace(Eigen::MatrixXcd const& source,
-	                  std::span<circuit::Qubit const> query,
-	                  Eigen::Index ambient_dimension,
-	                  circuit::ValidationTolerance tolerance)
+                    std::span<circuit::Qubit const> query,
+                    Eigen::Index ambient_dimension,
+                    circuit::ValidationTolerance tolerance)
 		-> std::expected<BuiltSubspace, TransformBuildError> {
 	if (source.rows() != ambient_dimension) {
 		return std::unexpected{error(
@@ -238,8 +289,8 @@ auto build_subspace(Eigen::MatrixXcd const& source,
 		                             "projected isometry validation failed")};
 	}
 
-	auto projector = [&]()
-			-> std::expected<circuit::ProjectorHandle, circuit::BuildError> {
+	auto projector =
+			[&]() -> std::expected<circuit::ProjectorHandle, circuit::BuildError> {
 		if (auto coordinate = coordinate_projector(source)) {
 			return circuit::make_projector(std::move(*coordinate));
 		}
@@ -251,8 +302,7 @@ auto build_subspace(Eigen::MatrixXcd const& source,
 		                             "projector descriptor validation failed")};
 	}
 
-	auto controls =
-			circuit::Controls::make(std::span<circuit::Control const>{});
+	auto controls = circuit::Controls::make(std::span<circuit::Control const>{});
 	if (!controls) {
 		return std::unexpected{error(TransformBuildErrorCode::invalid_layout,
 		                             controls.error(),
@@ -262,8 +312,8 @@ auto build_subspace(Eigen::MatrixXcd const& source,
 	auto layout = detail::ProjectedEncodingFactoryAccess::layout(
 			std::move(*controls), std::move(query_copy), *isometry);
 	return BuiltSubspace{
-			.value = detail::ProjectedEncodingFactoryAccess::subspace(layout,
-			                                                        *projector),
+			.value =
+					detail::ProjectedEncodingFactoryAccess::subspace(layout, *projector),
 			.isometry = std::move(*isometry),
 			.projector = std::move(*projector),
 	};
@@ -275,15 +325,31 @@ auto from_block_encoding(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& source,
 		double hermiticity_tolerance)
 		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError> {
+	return from_block_encoding(source, admitted_relative_guarantee(source.alpha),
+	                           hermiticity_tolerance);
+}
+
+auto from_block_encoding(
+		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& source,
+		analysis::BlockEncodingGuarantee source_guarantee,
+		double hermiticity_tolerance)
+		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError> {
 	if (!std::isfinite(hermiticity_tolerance) || hermiticity_tolerance < 0.0) {
-		return std::unexpected{error(
-				TransformBuildErrorCode::invalid_encoding,
-				"hermiticity tolerance must be finite and non-negative")};
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_encoding,
+		          "hermiticity tolerance must be finite and non-negative")};
 	}
 	if (!std::isfinite(source.alpha) || source.alpha <= 0.0) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_encoding,
+		          "block-encoding normalization must be finite and positive")};
+	}
+	if (!valid_guarantee(source_guarantee) ||
+	    source_guarantee.alpha != source.alpha) {
 		return std::unexpected{error(
 				TransformBuildErrorCode::invalid_encoding,
-				"block-encoding normalization must be finite and positive")};
+				"source guarantee is malformed or its normalization mismatches the "
+				"block encoding")};
 	}
 
 	auto const tolerance = circuit::ValidationTolerance{};
@@ -307,16 +373,17 @@ auto from_block_encoding(
 		                             "oracle unitary validation failed")};
 	}
 
-	auto const num_qubits = static_cast<std::uint32_t>(std::countr_zero(dimension));
+	auto const num_qubits =
+			static_cast<std::uint32_t>(std::countr_zero(dimension));
 	auto query = std::vector<circuit::Qubit>{};
 	query.reserve(num_qubits);
 	for (std::uint32_t index = 0; index < num_qubits; ++index) {
 		query.push_back(circuit::Qubit{index});
 	}
 
-	auto frozen = circuit::freeze(
-			circuit::gate(gates::DenseUnitary{query, *oracle}),
-			circuit::RegisterShape{num_qubits});
+	auto frozen =
+			circuit::freeze(circuit::gate(gates::DenseUnitary{query, *oracle}),
+	                    circuit::RegisterShape{num_qubits});
 	if (!frozen) {
 		return std::unexpected{error(TransformBuildErrorCode::circuit_freeze_failed,
 		                             frozen.error(),
@@ -328,8 +395,7 @@ auto from_block_encoding(
 		return std::unexpected(left.error());
 	}
 
-	auto right = [&]()
-			-> std::expected<BuiltSubspace, TransformBuildError> {
+	auto right = [&]() -> std::expected<BuiltSubspace, TransformBuildError> {
 		if (exact_equal(source.PiL, source.PiR)) {
 			return BuiltSubspace{.value = left->value,
 			                     .isometry = left->isometry,
@@ -348,25 +414,31 @@ auto from_block_encoding(
 			source.alpha, num_qubits,
 			projected_hermitian(source, hermiticity_tolerance,
 	                        observed_oracle_hermiticity_defect),
-			observed_oracle_hermiticity_defect, hermiticity_tolerance);
+			observed_oracle_hermiticity_defect, hermiticity_tolerance,
+			std::make_shared<analysis::BlockEncodingGuarantee const>(
+					std::move(source_guarantee)));
 }
 
 auto create_projected_unitary_encoding(Eigen::MatrixXcd const& matrix,
-	                                    double hermiticity_tolerance)
+                                       double hermiticity_tolerance)
 		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError> {
 	if (matrix.rows() <= 0 || matrix.cols() <= 0 ||
 	    !matrix.array().isFinite().all()) {
-		return std::unexpected{error(
-				TransformBuildErrorCode::invalid_encoding,
-				"source matrix must be non-empty and finite")};
+		return std::unexpected{error(TransformBuildErrorCode::invalid_encoding,
+		                             "source matrix must be non-empty and finite")};
 	}
 	auto encoded = block_encoding::create_block_encoding(matrix);
 	if (!encoded) {
-		return std::unexpected{error(
-				TransformBuildErrorCode::invalid_encoding,
-				"canonical block-encoding construction failed")};
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_encoding,
+		          "canonical block-encoding construction failed")};
 	}
-	return from_block_encoding(*encoded, hermiticity_tolerance);
+	auto guarantee = admitted_relative_guarantee(encoded->alpha);
+	guarantee.provenance = "canonical block encoding of source matrix";
+	guarantee.validation.assumptions = {
+			"canonical construction exactly encodes the admitted padded matrix"};
+	return from_block_encoding(*encoded, std::move(guarantee),
+	                           hermiticity_tolerance);
 }
 
 }  // namespace qsvt_tools::encoding

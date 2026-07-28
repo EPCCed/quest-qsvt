@@ -22,8 +22,8 @@
 
 namespace {
 
-using qsvt_tools::TransformBuildErrorCode;
 using qsvt_tools::LogicalSubspaceLayout;
+using qsvt_tools::TransformBuildErrorCode;
 using qsvt_tools::block_encoding::BlockEncoding;
 using qsvt_tools::circuit::BuildError;
 using qsvt_tools::circuit::BuildErrorCode;
@@ -34,9 +34,9 @@ using qsvt_tools::circuit::IsometryProjector;
 using qsvt_tools::circuit::ProjectorHandle;
 using qsvt_tools::circuit::Qubit;
 using qsvt_tools::circuit::UnitaryCircuit;
+using qsvt_tools::encoding::from_block_encoding;
 using qsvt_tools::encoding::ProjectedSubspace;
 using qsvt_tools::encoding::ProjectedUnitaryEncodingCircuit;
-using qsvt_tools::encoding::from_block_encoding;
 
 template <typename Encoding>
 concept FactoryOnlyProjectedEncoding = requires(Encoding const& encoding) {
@@ -48,6 +48,9 @@ concept FactoryOnlyProjectedEncoding = requires(Encoding const& encoding) {
 	{ encoding.projected_hermitian() } -> std::same_as<bool>;
 	{ encoding.observed_oracle_hermiticity_defect() } -> std::same_as<double>;
 	{ encoding.hermiticity_tolerance() } -> std::same_as<double>;
+	{
+		encoding.source_guarantee()
+	} -> std::same_as<qsvt_tools::analysis::BlockEncodingGuarantee const&>;
 };
 
 template <typename Layout>
@@ -59,8 +62,9 @@ concept ReadOnlyLogicalSubspaceLayout = requires(Layout const& layout) {
 
 template <typename Subspace>
 concept ReadOnlyProjectedSubspace = requires(Subspace const& subspace) {
-	{ subspace.layout() }
-			-> std::same_as<std::shared_ptr<LogicalSubspaceLayout const> const&>;
+	{
+		subspace.layout()
+	} -> std::same_as<std::shared_ptr<LogicalSubspaceLayout const> const&>;
 	{ subspace.query() } -> std::same_as<std::span<Qubit const>>;
 	{ subspace.isometry() } -> std::same_as<IsometryHandle const&>;
 	{ subspace.projector() } -> std::same_as<ProjectorHandle const&>;
@@ -71,22 +75,30 @@ static_assert(ReadOnlyLogicalSubspaceLayout<LogicalSubspaceLayout>);
 static_assert(ReadOnlyProjectedSubspace<ProjectedSubspace>);
 static_assert(!std::is_aggregate_v<ProjectedUnitaryEncodingCircuit>);
 static_assert(!std::default_initializable<ProjectedUnitaryEncodingCircuit>);
-static_assert(!std::is_constructible_v<
-		ProjectedUnitaryEncodingCircuit, UnitaryCircuit, ProjectedSubspace,
-		ProjectedSubspace, double, std::uint32_t, bool>);
+static_assert(!std::is_constructible_v<ProjectedUnitaryEncodingCircuit,
+                                       UnitaryCircuit,
+                                       ProjectedSubspace,
+                                       ProjectedSubspace,
+                                       double,
+                                       std::uint32_t,
+                                       bool>);
 static_assert(!std::is_aggregate_v<LogicalSubspaceLayout>);
 static_assert(!std::default_initializable<LogicalSubspaceLayout>);
-static_assert(!std::is_constructible_v<LogicalSubspaceLayout, Controls,
-	                                    std::vector<Qubit>, IsometryHandle>);
+static_assert(!std::is_constructible_v<LogicalSubspaceLayout,
+                                       Controls,
+                                       std::vector<Qubit>,
+                                       IsometryHandle>);
 static_assert(!std::is_aggregate_v<ProjectedSubspace>);
 static_assert(!std::default_initializable<ProjectedSubspace>);
-static_assert(!std::is_constructible_v<
-		ProjectedSubspace, std::shared_ptr<LogicalSubspaceLayout const>,
-		ProjectorHandle>);
-static_assert(std::same_as<
-		decltype(qsvt_tools::circuit::adjoint(
-				std::declval<ProjectedUnitaryEncodingCircuit const&>().unitary())),
-		qsvt_tools::circuit::AdjointExpr<UnitaryCircuit>>);
+static_assert(
+		!std::is_constructible_v<ProjectedSubspace,
+                             std::shared_ptr<LogicalSubspaceLayout const>,
+                             ProjectorHandle>);
+static_assert(
+		std::same_as<
+				decltype(qsvt_tools::circuit::adjoint(
+						std::declval<ProjectedUnitaryEncodingCircuit const&>().unitary())),
+				qsvt_tools::circuit::AdjointExpr<UnitaryCircuit>>);
 
 auto identity_encoding(std::size_t dimension = 2U)
 		-> BlockEncoding<Eigen::MatrixXcd> {
@@ -101,8 +113,9 @@ auto identity_encoding(std::size_t dimension = 2U)
 
 auto require_build_error(
 		std::expected<ProjectedUnitaryEncodingCircuit,
-		              qsvt_tools::TransformBuildError> const& result,
-		TransformBuildErrorCode code, BuildErrorCode cause) -> void {
+                  qsvt_tools::TransformBuildError> const& result,
+		TransformBuildErrorCode code,
+		BuildErrorCode cause) -> void {
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error().code == code);
 	auto const* build_error = std::get_if<BuildError>(&result.error().cause);
@@ -111,9 +124,9 @@ auto require_build_error(
 }
 
 auto materialize(CoordinateProjector const& projector) -> Eigen::MatrixXcd {
-	Eigen::MatrixXcd dense = Eigen::MatrixXcd::Zero(
-			static_cast<Eigen::Index>(projector.dimension),
-			static_cast<Eigen::Index>(projector.dimension));
+	Eigen::MatrixXcd dense =
+			Eigen::MatrixXcd::Zero(static_cast<Eigen::Index>(projector.dimension),
+	                           static_cast<Eigen::Index>(projector.dimension));
 	for (auto basis_index : projector.basis_indices) {
 		dense(static_cast<Eigen::Index>(basis_index),
 		      static_cast<Eigen::Index>(basis_index)) = 1.0;
@@ -123,13 +136,13 @@ auto materialize(CoordinateProjector const& projector) -> Eigen::MatrixXcd {
 
 }  // namespace
 
-TEST_CASE("typed projected encoding is factory-only and shares payload identity",
-          "[encoding][typed]") {
+TEST_CASE(
+		"typed projected encoding is factory-only and shares payload identity",
+		"[encoding][typed]") {
 	auto source = identity_encoding();
 	auto const inverse_sqrt_two = 1.0 / std::sqrt(2.0);
 	Eigen::MatrixXcd isometry(2, 1);
-	isometry << inverse_sqrt_two,
-			std::complex<double>{0.0, inverse_sqrt_two};
+	isometry << inverse_sqrt_two, std::complex<double>{0.0, inverse_sqrt_two};
 	source.PiL = isometry;
 	source.PiR = isometry;
 
@@ -165,8 +178,8 @@ TEST_CASE("typed projected encoding keeps coordinate projectors structural",
 
 	auto encoding = from_block_encoding(source);
 	REQUIRE(encoding.has_value());
-	auto const* coordinate = std::get_if<CoordinateProjector>(
-			encoding->left().projector().get());
+	auto const* coordinate =
+			std::get_if<CoordinateProjector>(encoding->left().projector().get());
 	REQUIRE(coordinate != nullptr);
 	CHECK(coordinate->dimension == 4U);
 	CHECK(coordinate->basis_indices == std::vector<std::size_t>{1U, 3U});
@@ -179,8 +192,9 @@ TEST_CASE("typed projected encoding keeps coordinate projectors structural",
 	CHECK(encoding->left().projector() == encoding->right().projector());
 }
 
-TEST_CASE("typed projected hermiticity requires both oracle and subspace symmetry",
-          "[encoding][typed][validation]") {
+TEST_CASE(
+		"typed projected hermiticity requires both oracle and subspace symmetry",
+		"[encoding][typed][validation]") {
 	SECTION("non-Hermitian unitary retains defect independent of tolerance") {
 		auto source = identity_encoding();
 		source.U = (Eigen::Matrix2cd{} << std::complex<double>{0.0, 1.0}, 0.0, 0.0,
@@ -223,16 +237,16 @@ TEST_CASE("typed projected encoding never snaps an approximate subspace",
 
 	auto encoding = from_block_encoding(source);
 	REQUIRE(encoding.has_value());
-	CHECK(std::holds_alternative<IsometryProjector>(
-			*encoding->left().projector()));
+	CHECK(
+			std::holds_alternative<IsometryProjector>(*encoding->left().projector()));
 }
 
-TEST_CASE("typed projected encoding rejects invalid normalization and tolerance",
-          "[encoding][typed][validation]") {
+TEST_CASE(
+		"typed projected encoding rejects invalid normalization and tolerance",
+		"[encoding][typed][validation]") {
 	auto source = identity_encoding();
 
-	for (auto alpha : {0.0, -1.0,
-	                   std::numeric_limits<double>::infinity(),
+	for (auto alpha : {0.0, -1.0, std::numeric_limits<double>::infinity(),
 	                   std::numeric_limits<double>::quiet_NaN()}) {
 		source.alpha = alpha;
 		auto result = from_block_encoding(source);
@@ -324,13 +338,13 @@ TEST_CASE("typed projected encoding preserves strict payload validation errors",
 		                    BuildErrorCode::invalid_payload);
 	}
 
-	SECTION("non-power-of-two logical dimension") {
+	SECTION("non-power-of-two logical rank in a qubit ambient space") {
 		auto source = identity_encoding(4U);
 		source.PiR = Eigen::MatrixXcd::Zero(4, 3);
 		source.PiR.topRows(3) = Eigen::Matrix3cd::Identity();
-		require_build_error(from_block_encoding(source),
-		                    TransformBuildErrorCode::invalid_layout,
-		                    BuildErrorCode::invalid_matrix_dimension);
+		auto result = from_block_encoding(source);
+		REQUIRE(result.has_value());
+		CHECK(result->right().isometry()->value().cols() == 3);
 	}
 
 	SECTION("inconsistent ambient layout") {
@@ -340,5 +354,74 @@ TEST_CASE("typed projected encoding preserves strict payload validation errors",
 		REQUIRE_FALSE(result.has_value());
 		CHECK(result.error().code == TransformBuildErrorCode::invalid_layout);
 		CHECK(std::holds_alternative<std::monostate>(result.error().cause));
+	}
+}
+
+TEST_CASE(
+		"typed projected encoding retains a supplied source guarantee by identity",
+		"[encoding][typed][guarantee]") {
+	auto source = identity_encoding();
+	auto guarantee = qsvt_tools::analysis::BlockEncodingGuarantee{
+			.alpha = 1.0,
+			.block_error = 0.03125,
+			.full_oracle_error = 0.0078125,
+			.provenance = "caller-certified projected encoding",
+			.validation =
+					{
+							.finite_matrices = true,
+							.power_of_two_dimensions = true,
+							.normalized_isometries = true,
+							.observed_unitarity_defect = 2.5e-13,
+							.observed_oracle_hermiticity_defect = 7.5e-13,
+							.assumptions = {"caller supplied the logical-block certificate"},
+							.provenance = {"independent source audit"},
+					},
+	};
+
+	auto admitted = from_block_encoding(source, guarantee);
+	REQUIRE(admitted.has_value());
+	CHECK(admitted->source_guarantee().alpha == 1.0);
+	CHECK(admitted->source_guarantee().block_error == 0.03125);
+	CHECK(admitted->source_guarantee().full_oracle_error == 0.0078125);
+	CHECK(admitted->source_guarantee().provenance ==
+	      "caller-certified projected encoding");
+	CHECK(admitted->source_guarantee()
+	          .validation.observed_oracle_hermiticity_defect == 7.5e-13);
+
+	auto copied = *admitted;
+	auto moved = std::move(copied);
+	CHECK(std::addressof(admitted->source_guarantee()) ==
+	      std::addressof(moved.source_guarantee()));
+}
+
+TEST_CASE("typed projected encoding rejects malformed or mismatched guarantees",
+          "[encoding][typed][guarantee][validation]") {
+	auto source = identity_encoding();
+	auto guarantee = qsvt_tools::analysis::BlockEncodingGuarantee{
+			.alpha = 1.0,
+			.block_error = 0.01,
+			.provenance = "caller guarantee",
+	};
+
+	SECTION("normalization mismatch") {
+		guarantee.alpha = 2.0;
+		auto result = from_block_encoding(source, guarantee);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().code == TransformBuildErrorCode::invalid_encoding);
+	}
+
+	SECTION("negative recorded block error") {
+		guarantee.block_error = -1e-9;
+		auto result = from_block_encoding(source, guarantee);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().code == TransformBuildErrorCode::invalid_encoding);
+	}
+
+	SECTION("non-finite observed evidence") {
+		guarantee.validation.observed_unitarity_defect =
+				std::numeric_limits<double>::infinity();
+		auto result = from_block_encoding(source, guarantee);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().code == TransformBuildErrorCode::invalid_encoding);
 	}
 }

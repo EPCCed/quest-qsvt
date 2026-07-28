@@ -26,14 +26,16 @@ class ProjectedEncodingFactoryAccess final {
 		return ProjectedSubspace{std::move(layout), std::move(projector)};
 	}
 
-	[[nodiscard]] static auto encoding(circuit::UnitaryCircuit unitary,
-	                                   ProjectedSubspace left,
-	                                   ProjectedSubspace right,
-	                                   double alpha,
-	                                   std::uint32_t num_qubits,
-	                                   bool is_projected_hermitian,
-	                                   double observed_oracle_hermiticity_defect,
-	                                   double hermiticity_tolerance)
+	[[nodiscard]] static auto encoding(
+			circuit::UnitaryCircuit unitary,
+			ProjectedSubspace left,
+			ProjectedSubspace right,
+			double alpha,
+			std::uint32_t num_qubits,
+			bool is_projected_hermitian,
+			double observed_oracle_hermiticity_defect,
+			double hermiticity_tolerance,
+			std::shared_ptr<analysis::BlockEncodingGuarantee const> source_guarantee)
 			-> ProjectedUnitaryEncodingCircuit {
 		return ProjectedUnitaryEncodingCircuit{std::move(unitary),
 		                                       std::move(left),
@@ -42,7 +44,8 @@ class ProjectedEncodingFactoryAccess final {
 		                                       num_qubits,
 		                                       is_projected_hermitian,
 		                                       observed_oracle_hermiticity_defect,
-		                                       hermiticity_tolerance};
+		                                       hermiticity_tolerance,
+		                                       std::move(source_guarantee)};
 	}
 };
 

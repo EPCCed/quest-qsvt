@@ -170,9 +170,15 @@ auto conditional_projected_encoding() -> ProjectedUnitaryEncodingCircuit {
 			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::subspace(
 					std::move(layout), *projector);
 	auto right = subspace;
+	auto guarantee =
+			std::make_shared<qsvt_tools::analysis::BlockEncodingGuarantee const>(
+					qsvt_tools::analysis::BlockEncodingGuarantee{
+							.alpha = 1.0,
+							.provenance = "conditional projected encoding test fixture",
+					});
 	return qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::encoding(
 			std::move(*frozen), std::move(subspace), std::move(right), 1.0, 2U, true,
-			0.0, 0.0);
+			0.0, 0.0, std::move(guarantee));
 }
 
 auto direct_transform(
@@ -384,24 +390,30 @@ TEST_CASE("typed direct GQSVT rejects route and projection mismatches",
 		CHECK(result.error().code ==
 		      qsvt_tools::TransformBuildErrorCode::invalid_route_contract);
 	}
-	for (auto const route :
-	     {GQSVTStrategy::Hermitianized, GQSVTStrategy::Multiplication}) {
-		auto result =
-				direct_transform(hermitian, *direct, GQSVTPostselection::None, route);
-		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error().code ==
-		      qsvt_tools::TransformBuildErrorCode::unsupported_route);
-	}
-	for (auto const route :
-	     {GQSVTStrategy::Auto, GQSVTStrategy::DirectHermitian}) {
-		auto result = direct_transform(nonhermitian, *direct,
-		                               GQSVTPostselection::None, route);
-		REQUIRE_FALSE(result.has_value());
-		CHECK((result.error().code ==
-		           qsvt_tools::TransformBuildErrorCode::unsupported_route ||
-		       result.error().code ==
-		           qsvt_tools::TransformBuildErrorCode::invalid_encoding));
-	}
+	auto hermitianized =
+			direct_transform(hermitian, *direct, GQSVTPostselection::None,
+	                     GQSVTStrategy::Hermitianized);
+	REQUIRE(hermitianized.has_value());
+	CHECK(hermitianized->route() == GQSVTStrategy::Hermitianized);
+	auto multiplication =
+			direct_transform(hermitian, *direct, GQSVTPostselection::None,
+	                     GQSVTStrategy::Multiplication);
+	REQUIRE_FALSE(multiplication.has_value());
+	CHECK(multiplication.error().code ==
+	      qsvt_tools::TransformBuildErrorCode::unsupported_route);
+
+	auto automatic = direct_transform(
+			nonhermitian, *direct, GQSVTPostselection::None, GQSVTStrategy::Auto);
+	REQUIRE(automatic.has_value());
+	CHECK(automatic->route() == GQSVTStrategy::Hermitianized);
+	auto forced_direct =
+			direct_transform(nonhermitian, *direct, GQSVTPostselection::None,
+	                     GQSVTStrategy::DirectHermitian);
+	REQUIRE_FALSE(forced_direct.has_value());
+	CHECK((forced_direct.error().code ==
+	           qsvt_tools::TransformBuildErrorCode::unsupported_route ||
+	       forced_direct.error().code ==
+	           qsvt_tools::TransformBuildErrorCode::invalid_encoding));
 
 	SECTION("loose encoding tolerance cannot relax the direct theorem") {
 		auto isometry = Eigen::MatrixXcd::Zero(2, 1).eval();
@@ -499,6 +511,10 @@ TEST_CASE("typed direct GQSVT rejects route and projection mismatches",
 		REQUIRE_FALSE(result.has_value());
 		CHECK(result.error().code ==
 		      qsvt_tools::TransformBuildErrorCode::invalid_route_contract);
+		auto automatic = direct_transform(
+				*nonshared, *direct, GQSVTPostselection::None, GQSVTStrategy::Auto);
+		REQUIRE(automatic.has_value());
+		CHECK(automatic->route() == GQSVTStrategy::Hermitianized);
 	}
 
 	SECTION("source ancilla predicates are rejected") {

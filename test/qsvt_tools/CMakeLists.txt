@@ -795,6 +795,36 @@ catch_discover_tests(
 add_executable(unit_tests_qsvt_transforms)
 
 add_executable(
+	gqsvt_hermitianized_legacy_oracle
+	gqsvt_hermitianized_legacy_oracle.cpp
+)
+target_link_libraries(
+	gqsvt_hermitianized_legacy_oracle
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			quest_qsvt::qsvt_tools
+)
+set(
+	gqsvt_hermitianized_legacy_reference
+	"${CMAKE_CURRENT_BINARY_DIR}/gqsvt_hermitianized_legacy_reference_$<CONFIG>.bin"
+)
+add_custom_command(
+	OUTPUT "${gqsvt_hermitianized_legacy_reference}"
+	COMMAND
+		gqsvt_hermitianized_legacy_oracle
+		"${gqsvt_hermitianized_legacy_reference}"
+	DEPENDS
+		gqsvt_hermitianized_legacy_oracle
+		"${CMAKE_CURRENT_LIST_DIR}/gqsvt_hermitianized_legacy_oracle.cpp"
+	COMMENT "Generating process-isolated legacy Hermitianized-GQSVT reference"
+	VERBATIM
+)
+add_custom_target(
+	gqsvt_hermitianized_legacy_reference_data
+	DEPENDS "${gqsvt_hermitianized_legacy_reference}"
+)
+
+add_executable(
 	gqsvt_direct_legacy_oracle
 	gqsvt_direct_legacy_oracle.cpp
 )
@@ -830,10 +860,13 @@ target_sources(
 			typed_standard_qsvt_execution_tests.cpp
 			typed_gqsvt_direct_tests.cpp
 			typed_gqsvt_direct_execution_tests.cpp
+			typed_gqsvt_hermitianized_tests.cpp
+			typed_gqsvt_hermitianized_execution_tests.cpp
 )
 add_dependencies(
 	unit_tests_qsvt_transforms
 	gqsvt_direct_legacy_reference_data
+	gqsvt_hermitianized_legacy_reference_data
 )
 target_include_directories(
 	unit_tests_qsvt_transforms
@@ -843,6 +876,7 @@ target_compile_definitions(
 	unit_tests_qsvt_transforms
 	PRIVATE
 		QSVT_TEST_GQSVT_LEGACY_REFERENCE_PATH="${gqsvt_direct_legacy_reference}"
+		QSVT_TEST_GQSVT_HERMITIANIZED_LEGACY_REFERENCE_PATH="${gqsvt_hermitianized_legacy_reference}"
 )
 target_link_libraries(
 	unit_tests_qsvt_transforms

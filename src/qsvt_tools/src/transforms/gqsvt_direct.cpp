@@ -4,6 +4,9 @@
 #include <circuit/freeze.hpp>
 #include <gates/gates.hpp>
 
+#include "gqsvt_factory_access.hpp"
+#include "gqsvt_hermitianized.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -21,50 +24,6 @@
 #include <vector>
 
 namespace qsvt_tools {
-
-namespace detail {
-
-class GQSVTFactoryAccess final {
- public:
-	[[nodiscard]] static auto logical_layout(circuit::Controls ancillas,
-	                                         std::vector<circuit::Qubit> query,
-	                                         circuit::IsometryHandle isometry)
-			-> std::shared_ptr<LogicalSubspaceLayout const> {
-		return std::shared_ptr<LogicalSubspaceLayout const>(
-				new LogicalSubspaceLayout{std::move(ancillas), std::move(query),
-		                              std::move(isometry)});
-	}
-
-	[[nodiscard]] static auto layout(
-			std::vector<circuit::Qubit> query,
-			std::shared_ptr<LogicalSubspaceLayout const> input)
-			-> std::shared_ptr<GQSVTLayout const> {
-		return std::shared_ptr<GQSVTLayout const>(
-				new GQSVTLayout{std::move(query), std::move(input), std::nullopt});
-	}
-
-	[[nodiscard]] static auto transform(
-			circuit::UnitaryCircuit circuit,
-			std::shared_ptr<GQSVTLayout const> layout,
-			GQSVTStrategy route,
-			GQSVTParity parity,
-			double normalization,
-			GQSVTPostselection requested,
-			analysis::BlockEncodingGuarantee guarantee) -> GQSVTTransform {
-		auto input = layout->input();
-		return GQSVTTransform{
-				std::move(circuit),
-				std::move(layout),
-				route,
-				parity,
-				normalization,
-				PostselectionContract{requested, std::move(input), std::nullopt},
-				std::make_shared<analysis::BlockEncodingGuarantee const>(
-						std::move(guarantee))};
-	}
-};
-
-}  // namespace detail
 
 GQSVTLayout::GQSVTLayout(
 		std::vector<circuit::Qubit> query,
@@ -489,7 +448,25 @@ auto create_gqsvt_transform(ProjectedEncoding const& encoding,
 	    controls.parity() != GQSVTParity::None) {
 		return std::unexpected{
 				error(TransformBuildErrorCode::invalid_route_contract,
-		          "direct GQSVT requires direct, parity-free response controls")};
+		          "GQSVT requires direct, parity-free response controls")};
+	}
+	if (strategy == GQSVTStrategy::Multiplication) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::unsupported_route,
+		          "typed multiplication GQSVT is reserved for the Task 19 route")};
+	}
+	if (strategy == GQSVTStrategy::Hermitianized) {
+		return detail::build_hermitianized_gqsvt_transform(encoding, controls,
+		                                                   postselection);
+	}
+	if (strategy == GQSVTStrategy::Auto) {
+		if (postselection == GQSVTPostselection::None) {
+			if (auto direct = validate_direct_encoding(encoding); direct) {
+				return build_direct_transform(encoding, controls);
+			}
+		}
+		return detail::build_hermitianized_gqsvt_transform(encoding, controls,
+		                                                   postselection);
 	}
 	if (postselection != GQSVTPostselection::None) {
 		return std::unexpected{
