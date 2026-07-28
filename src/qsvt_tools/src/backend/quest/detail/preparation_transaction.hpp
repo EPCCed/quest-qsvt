@@ -19,6 +19,14 @@ namespace qsvt_tools::backend::quest::detail {
 
 struct PreparedStorageSnapshot;
 
+/** Half-open instruction range within one fully preflighted prepared program.
+ */
+struct PreparedInstructionRange final {
+	std::size_t offset{};
+	std::size_t count{};
+	auto operator==(PreparedInstructionRange const&) const -> bool = default;
+};
+
 enum class PreparationStage : std::uint8_t {
 	environment_and_epsilon,
 	lowering,
@@ -136,6 +144,18 @@ struct PreparationTransactionAccess final {
 	                                           Qureg&,
 	                                           NativeExecutionRef)
 			-> std::expected<ExecutionStats, ExecutionError>;
+	[[nodiscard]] static auto execute_preflighted_range(PreparedCircuit&,
+	                                                    Qureg&,
+	                                                    PreparedInstructionRange,
+	                                                    NativeExecutionRef)
+			-> std::expected<ExecutionStats, ExecutionError>;
+	[[nodiscard]] static auto execute_preflighted_range(PreparedCircuit&,
+	                                                    Qureg&,
+	                                                    PreparedInstructionRange)
+			-> std::expected<ExecutionStats, ExecutionError>;
+	[[nodiscard]] static auto preflight_prepared(PreparedCircuit const&,
+	                                             Qureg const&)
+			-> std::expected<void, ExecutionError>;
 	[[nodiscard]] static auto storage_snapshot(PreparedCircuit const&) noexcept
 			-> PreparedStorageSnapshot;
 	[[nodiscard]] static auto scratch_pristine(PreparedCircuit const&) noexcept

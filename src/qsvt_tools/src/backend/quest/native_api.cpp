@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <span>
 #include <utility>
 
 namespace qsvt_tools::backend::quest::detail {
@@ -55,6 +56,84 @@ void QuestNativeApi::invalidate_comp_unitary(CompMatrix& matrix) noexcept {
 void QuestNativeApi::destroy_comp(CompMatrix& matrix) noexcept {
 	destroyCompMatr(matrix);
 	lifetime_observer_.observe_destroyed(NativeResourceKind::dense);
+}
+
+auto QuestNativeApi::apply_basis_projector(Qureg qureg,
+                                           std::span<int> qubits,
+                                           std::span<int> states)
+		-> std::expected<void, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::apply,
+				.resource = NativeResourceKind::none,
+		});
+	}
+	assert(!qubits.empty());
+	assert(qubits.size() == states.size());
+	leftapplyMultiQubitProjector(qureg, qubits.data(), states.data(),
+	                             static_cast<int>(qubits.size()));
+	return {};
+}
+
+auto QuestNativeApi::left_apply_comp(Qureg qureg,
+                                     std::span<int> targets,
+                                     CompMatrix const& matrix)
+		-> std::expected<void, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::apply,
+				.resource = NativeResourceKind::dense,
+		});
+	}
+	assert(!targets.empty());
+	leftapplyCompMatr(qureg, targets.data(), static_cast<int>(targets.size()),
+	                  matrix);
+	return {};
+}
+
+auto QuestNativeApi::left_apply_diag(Qureg qureg,
+                                     std::span<int> targets,
+                                     DiagMatrix const& matrix)
+		-> std::expected<void, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::apply,
+				.resource = NativeResourceKind::diagonal,
+		});
+	}
+	assert(!targets.empty());
+	leftapplyDiagMatr(qureg, targets.data(), static_cast<int>(targets.size()),
+	                  matrix);
+	return {};
+}
+
+auto QuestNativeApi::total_probability(Qureg qureg)
+		-> std::expected<double, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::probability,
+				.resource = NativeResourceKind::none,
+		});
+	}
+	return static_cast<double>(calcTotalProb(qureg));
+}
+
+auto QuestNativeApi::scale_statevector(Qureg qureg, double factor)
+		-> std::expected<void, NativeError> {
+	if (!environment_active()) {
+		return std::unexpected(NativeError{
+				.code = NativeErrorCode::environment_inactive,
+				.operation = NativeOperation::scale,
+				.resource = NativeResourceKind::none,
+		});
+	}
+	auto coefficient = qcomp{factor, 0.0};
+	setQuregToWeightedSum(qureg, &coefficient, &qureg, 1);
+	return {};
 }
 
 auto QuestNativeApi::create_diag_matrix(std::uint32_t qubits)

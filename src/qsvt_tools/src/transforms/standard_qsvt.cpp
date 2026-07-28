@@ -30,11 +30,12 @@ class StandardQSVTFactoryAccess final {
  public:
 	[[nodiscard]] static auto layout(circuit::Controls ancillas,
 	                                 std::vector<circuit::Qubit> query,
-	                                 circuit::IsometryHandle isometry)
+	                                 circuit::IsometryHandle isometry,
+	                                 circuit::ProjectorHandle projector)
 			-> std::shared_ptr<LogicalSubspaceLayout const> {
 		return std::shared_ptr<LogicalSubspaceLayout const>(
 				new LogicalSubspaceLayout{std::move(ancillas), std::move(query),
-		                              std::move(isometry)});
+		                              std::move(isometry), std::move(projector)});
 	}
 
 	[[nodiscard]] static auto transform(
@@ -303,7 +304,8 @@ auto shifted_layout(encoding::ProjectedSubspace const& subspace)
 			subspace.query(), std::back_inserter(query),
 			[](circuit::Qubit qubit) { return circuit::Qubit{qubit.value + 1U}; });
 	return detail::StandardQSVTFactoryAccess::layout(
-			std::move(*controls), std::move(query), subspace.isometry());
+			std::move(*controls), std::move(query), subspace.isometry(),
+			subspace.projector());
 }
 
 auto source_guarantee(ProjectedEncoding const& encoding,

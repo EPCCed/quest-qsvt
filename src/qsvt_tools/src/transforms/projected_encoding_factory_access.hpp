@@ -13,11 +13,12 @@ class ProjectedEncodingFactoryAccess final {
  public:
 	[[nodiscard]] static auto layout(circuit::Controls controls,
 	                                 std::vector<circuit::Qubit> query,
-	                                 circuit::IsometryHandle isometry)
+	                                 circuit::IsometryHandle isometry,
+	                                 circuit::ProjectorHandle projector)
 			-> std::shared_ptr<LogicalSubspaceLayout const> {
 		return std::shared_ptr<LogicalSubspaceLayout const>(
 				new LogicalSubspaceLayout{std::move(controls), std::move(query),
-		                              std::move(isometry)});
+		                              std::move(isometry), std::move(projector)});
 	}
 
 	[[nodiscard]] static auto subspace(

@@ -310,7 +310,7 @@ auto build_subspace(Eigen::MatrixXcd const& source,
 	}
 	auto query_copy = std::vector<circuit::Qubit>{query.begin(), query.end()};
 	auto layout = detail::ProjectedEncodingFactoryAccess::layout(
-			std::move(*controls), std::move(query_copy), *isometry);
+			std::move(*controls), std::move(query_copy), *isometry, *projector);
 	return BuiltSubspace{
 			.value =
 					detail::ProjectedEncodingFactoryAccess::subspace(layout, *projector),

@@ -13,11 +13,12 @@ class GQSVTFactoryAccess final {
  public:
 	[[nodiscard]] static auto logical_layout(circuit::Controls ancillas,
 	                                         std::vector<circuit::Qubit> query,
-	                                         circuit::IsometryHandle isometry)
+	                                         circuit::IsometryHandle isometry,
+	                                         circuit::ProjectorHandle projector)
 			-> std::shared_ptr<LogicalSubspaceLayout const> {
 		return std::shared_ptr<LogicalSubspaceLayout const>(
 				new LogicalSubspaceLayout{std::move(ancillas), std::move(query),
-		                              std::move(isometry)});
+		                              std::move(isometry), std::move(projector)});
 	}
 
 	[[nodiscard]] static auto layout(
@@ -35,8 +36,12 @@ class GQSVTFactoryAccess final {
 			GQSVTStrategy route,
 			GQSVTParity parity,
 			double normalization,
+			std::size_t degree,
+			SourceQueryCounts source_queries,
 			GQSVTPostselection requested,
-			analysis::BlockEncodingGuarantee guarantee) -> GQSVTTransform {
+			analysis::BlockEncodingGuarantee guarantee,
+			std::optional<PostselectionContinuation> continuation = std::nullopt)
+			-> GQSVTTransform {
 		auto input = layout->input();
 		auto output = layout->output();
 		return GQSVTTransform{
@@ -45,9 +50,18 @@ class GQSVTFactoryAccess final {
 				route,
 				parity,
 				normalization,
-				PostselectionContract{requested, std::move(input), std::move(output)},
+				degree,
+				source_queries,
+				PostselectionContract{requested, std::move(input), std::move(output),
+		                          std::move(continuation)},
 				std::make_shared<analysis::BlockEncodingGuarantee const>(
 						std::move(guarantee))};
+	}
+
+	[[nodiscard]] static auto continuation(
+			std::shared_ptr<LogicalSubspaceLayout const> layout,
+			circuit::UnitaryCircuit circuit) -> PostselectionContinuation {
+		return PostselectionContinuation{std::move(layout), std::move(circuit)};
 	}
 };
 

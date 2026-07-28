@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <type_traits>
 
 namespace qsvt_tools::backend::quest::detail {
@@ -72,6 +73,8 @@ enum class NativeOperation : std::uint8_t {
 	write,
 	sync,
 	apply,
+	probability,
+	scale,
 };
 
 enum class NativeResourceKind : std::uint8_t {
@@ -195,6 +198,22 @@ class QuestNativeApi final {
 			CompMatrix const& matrix) const noexcept -> UnitaryFlagIdentity;
 	void invalidate_comp_unitary(CompMatrix& matrix) noexcept;
 	void destroy_comp(CompMatrix& matrix) noexcept;
+	[[nodiscard]] auto apply_basis_projector(Qureg,
+	                                         std::span<int> qubits,
+	                                         std::span<int> states)
+			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto left_apply_comp(Qureg,
+	                                   std::span<int> targets,
+	                                   CompMatrix const&)
+			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto left_apply_diag(Qureg,
+	                                   std::span<int> targets,
+	                                   DiagMatrix const&)
+			-> std::expected<void, NativeError>;
+	[[nodiscard]] auto total_probability(Qureg)
+			-> std::expected<double, NativeError>;
+	[[nodiscard]] auto scale_statevector(Qureg, double)
+			-> std::expected<void, NativeError>;
 
 	[[nodiscard]] auto create_diag_matrix(std::uint32_t qubits)
 			-> std::expected<DiagMatrix, NativeError>;

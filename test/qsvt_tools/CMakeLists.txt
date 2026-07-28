@@ -862,6 +862,9 @@ target_sources(
 			typed_gqsvt_direct_execution_tests.cpp
 			typed_gqsvt_hermitianized_tests.cpp
 			typed_gqsvt_hermitianized_execution_tests.cpp
+			typed_gqsvt_multiplication_tests.cpp
+			typed_gqsvt_multiplication_execution_tests.cpp
+			typed_transform_execution_tests.cpp
 )
 add_dependencies(
 	unit_tests_qsvt_transforms

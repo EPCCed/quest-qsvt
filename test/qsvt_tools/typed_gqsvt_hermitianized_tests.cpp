@@ -429,5 +429,5 @@ TEST_CASE("hermitianized GQSVT rejects reduced controls and Task 19 routes",
 			GQSVTStrategy::Multiplication);
 	REQUIRE_FALSE(multiplication.has_value());
 	CHECK(multiplication.error().code ==
-	      TransformBuildErrorCode::unsupported_route);
+	      TransformBuildErrorCode::invalid_route_contract);
 }

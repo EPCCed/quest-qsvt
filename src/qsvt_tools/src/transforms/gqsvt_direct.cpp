@@ -6,6 +6,7 @@
 
 #include "gqsvt_factory_access.hpp"
 #include "gqsvt_hermitianized.hpp"
+#include "gqsvt_multiplication.hpp"
 
 #include <algorithm>
 #include <array>
@@ -47,34 +48,14 @@ auto GQSVTLayout::output() const noexcept
 	return output_;
 }
 
-PostselectionContract::PostselectionContract(
-		GQSVTPostselection requested,
-		std::shared_ptr<LogicalSubspaceLayout const> input,
-		std::optional<std::shared_ptr<LogicalSubspaceLayout const>> output) noexcept
-		: requested_(requested),
-			input_(std::move(input)),
-			output_(std::move(output)) {}
-
-auto PostselectionContract::requested() const noexcept -> GQSVTPostselection {
-	return requested_;
-}
-
-auto PostselectionContract::input() const noexcept
-		-> std::shared_ptr<LogicalSubspaceLayout const> const& {
-	return input_;
-}
-
-auto PostselectionContract::output() const noexcept
-		-> std::optional<std::shared_ptr<LogicalSubspaceLayout const>> const& {
-	return output_;
-}
-
 GQSVTTransform::GQSVTTransform(
 		circuit::UnitaryCircuit circuit,
 		std::shared_ptr<GQSVTLayout const> layout,
 		GQSVTStrategy route,
 		GQSVTParity parity,
 		double normalization,
+		std::size_t degree,
+		SourceQueryCounts source_queries,
 		PostselectionContract postselection,
 		std::shared_ptr<analysis::BlockEncodingGuarantee const> guarantee) noexcept
 		: circuit_(std::move(circuit)),
@@ -82,6 +63,8 @@ GQSVTTransform::GQSVTTransform(
 			route_(route),
 			parity_(parity),
 			normalization_(normalization),
+			degree_(degree),
+			source_queries_(source_queries),
 			postselection_(std::move(postselection)),
 			guarantee_(std::move(guarantee)) {}
 
@@ -91,6 +74,8 @@ GQSVTTransform::GQSVTTransform(GQSVTTransform&& other) noexcept
 			route_(other.route_),
 			parity_(other.parity_),
 			normalization_(other.normalization_),
+			degree_(other.degree_),
+			source_queries_(other.source_queries_),
 			postselection_(other.postselection_),
 			guarantee_(other.guarantee_) {}
 
@@ -101,6 +86,8 @@ auto GQSVTTransform::operator=(GQSVTTransform&& other) noexcept
 	route_ = other.route_;
 	parity_ = other.parity_;
 	normalization_ = other.normalization_;
+	degree_ = other.degree_;
+	source_queries_ = other.source_queries_;
 	postselection_ = other.postselection_;
 	guarantee_ = other.guarantee_;
 	return *this;
@@ -126,6 +113,14 @@ auto GQSVTTransform::parity() const noexcept -> GQSVTParity {
 
 auto GQSVTTransform::normalization() const noexcept -> double {
 	return normalization_;
+}
+
+auto GQSVTTransform::degree() const noexcept -> std::size_t {
+	return degree_;
+}
+
+auto GQSVTTransform::source_queries() const noexcept -> SourceQueryCounts {
+	return source_queries_;
 }
 
 auto GQSVTTransform::postselection() const noexcept
@@ -419,12 +414,14 @@ auto build_direct_transform(ProjectedEncoding const& encoding,
 	}
 
 	auto input = detail::GQSVTFactoryAccess::logical_layout(
-			std::move(*open), *query, encoding.right().isometry());
+			std::move(*open), *query, encoding.right().isometry(),
+			encoding.right().projector());
 	auto layout = detail::GQSVTFactoryAccess::layout(*query, std::move(input));
 	return detail::GQSVTFactoryAccess::transform(
 			std::move(*frozen), std::move(layout), GQSVTStrategy::DirectHermitian,
-			GQSVTParity::None, encoding.alpha(), GQSVTPostselection::None,
-			direct_guarantee(encoding));
+			GQSVTParity::None, encoding.alpha(), factors.size() - 1U,
+			SourceQueryCounts{.forward = factors.size() - 1U, .adjoint = 0U},
+			GQSVTPostselection::None, direct_guarantee(encoding));
 }
 
 }  // namespace
@@ -446,16 +443,35 @@ auto create_gqsvt_transform(ProjectedEncoding const& encoding,
 				error(TransformBuildErrorCode::invalid_phase_sequence,
 		          "direct GQSVT controls have inconsistent admitted storage")};
 	}
+	auto const known_strategy = strategy == GQSVTStrategy::Auto ||
+	                            strategy == GQSVTStrategy::DirectHermitian ||
+	                            strategy == GQSVTStrategy::Hermitianized ||
+	                            strategy == GQSVTStrategy::Multiplication;
+	if (!known_strategy) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_route_contract,
+		          "GQSVT strategy is outside the admitted route domain")};
+	}
+	if (controls.kind() == GQSVTControlKind::Reduced) {
+		if (strategy != GQSVTStrategy::Auto &&
+		    strategy != GQSVTStrategy::Multiplication) {
+			return std::unexpected{
+					error(TransformBuildErrorCode::invalid_route_contract,
+			          "reduced GQSVT controls require the multiplication route")};
+		}
+		return detail::build_multiplication_gqsvt_transform(encoding, controls,
+		                                                    postselection);
+	}
 	if (controls.kind() != GQSVTControlKind::Direct ||
 	    controls.parity() != GQSVTParity::None) {
 		return std::unexpected{
 				error(TransformBuildErrorCode::invalid_route_contract,
-		          "GQSVT requires direct, parity-free response controls")};
+		          "GQSVT controls have an unsupported kind or parity")};
 	}
 	if (strategy == GQSVTStrategy::Multiplication) {
 		return std::unexpected{
-				error(TransformBuildErrorCode::unsupported_route,
-		          "typed multiplication GQSVT is reserved for the Task 19 route")};
+				error(TransformBuildErrorCode::invalid_route_contract,
+		          "multiplication GQSVT requires reduced controls")};
 	}
 	if (strategy == GQSVTStrategy::Hermitianized) {
 		return detail::build_hermitianized_gqsvt_transform(encoding, controls,

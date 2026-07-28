@@ -233,6 +233,39 @@ int main() {
 
 	_quest_qsvt_check_quest43_group(
 		"${quest_target}"
+		"transform projection and conditioning"
+		[=[
+#include <quest.h>
+
+#include <cstdlib>
+
+template <class Pointer>
+void require_symbol(Pointer pointer) {
+	Pointer volatile retained = pointer;
+	if (retained == nullptr) {
+		std::abort();
+	}
+}
+
+int main() {
+	using LeftDense = void(Qureg, int*, int, CompMatr);
+	using LeftDiagonal = void(Qureg, int*, int, DiagMatr);
+	using BasisProjector = void(Qureg, int*, int*, int);
+	using Probability = qreal(Qureg);
+	using WeightedSum = void(Qureg, qcomp*, Qureg*, int);
+
+	require_symbol(static_cast<LeftDense*>(&leftapplyCompMatr));
+	require_symbol(static_cast<LeftDiagonal*>(&leftapplyDiagMatr));
+	require_symbol(static_cast<BasisProjector*>(&leftapplyMultiQubitProjector));
+	require_symbol(static_cast<Probability*>(&calcTotalProb));
+	require_symbol(static_cast<WeightedSum*>(&setQuregToWeightedSum));
+	return 0;
+}
+]=]
+	)
+
+	_quest_qsvt_check_quest43_group(
+		"${quest_target}"
 		"named executor primitives"
 		[=[
 #include <quest.h>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <backend/quest/detail/native_api.hpp>
+#include <backend/quest/detail/transform_native.hpp>
 
 #include <quest.h>
 
@@ -125,6 +126,75 @@ class FailingNativeApi final {
 
 	void destroy_comp(CompMatrix& matrix) noexcept {
 		destroy(matrix.id, NativeResourceKind::dense, comp_live_, comp_counts_);
+	}
+
+	[[nodiscard]] auto apply_basis_projector(Qureg,
+	                                         std::span<int>,
+	                                         std::span<int>)
+			-> std::expected<void, NativeError> {
+		if (auto failure =
+		        attempt(NativeOperation::apply, NativeResourceKind::none, 0U)) {
+			return std::unexpected(*failure);
+		}
+		++application_effects_;
+		return {};
+	}
+
+	[[nodiscard]] auto left_apply_comp(Qureg,
+	                                   std::span<int>,
+	                                   CompMatrix const& matrix)
+			-> std::expected<void, NativeError> {
+		if (auto failure = attempt(NativeOperation::apply,
+		                           NativeResourceKind::dense, matrix.id)) {
+			return std::unexpected(*failure);
+		}
+		++application_effects_;
+		return {};
+	}
+
+	[[nodiscard]] auto left_apply_diag(Qureg,
+	                                   std::span<int>,
+	                                   DiagMatrix const& matrix)
+			-> std::expected<void, NativeError> {
+		if (auto failure = attempt(NativeOperation::apply,
+		                           NativeResourceKind::diagonal, matrix.id)) {
+			return std::unexpected(*failure);
+		}
+		++application_effects_;
+		return {};
+	}
+
+	[[nodiscard]] auto total_probability(Qureg)
+			-> std::expected<double, NativeError> {
+		if (auto failure = attempt(NativeOperation::probability,
+		                           NativeResourceKind::none, 0U)) {
+			return std::unexpected(*failure);
+		}
+		return total_probability_;
+	}
+
+	[[nodiscard]] auto scale_statevector(Qureg, double factor)
+			-> std::expected<void, NativeError> {
+		if (auto failure =
+		        attempt(NativeOperation::scale, NativeResourceKind::none, 0U)) {
+			return std::unexpected(*failure);
+		}
+		last_scale_factor_ = factor;
+		++application_effects_;
+		return {};
+	}
+
+	void set_total_probability(double value) noexcept {
+		total_probability_ = value;
+	}
+
+	[[nodiscard]] auto application_effects() const noexcept -> std::size_t {
+		return application_effects_;
+	}
+
+	[[nodiscard]] auto last_scale_factor() const noexcept
+			-> std::optional<double> {
+		return last_scale_factor_;
 	}
 
 	[[nodiscard]] auto create_diag_matrix(std::uint32_t qubits)
@@ -298,9 +368,13 @@ class FailingNativeApi final {
 	std::vector<std::vector<qcomp>> diag_values_;
 	std::vector<bool> comp_live_;
 	std::vector<bool> diag_live_;
+	double total_probability_{1.0};
+	std::size_t application_effects_{};
+	std::optional<double> last_scale_factor_;
 };
 
 static_assert(NativeCompMatrApi<FailingNativeApi>);
 static_assert(NativeDiagMatrApi<FailingNativeApi>);
+static_assert(TransformNativeApi<FailingNativeApi>);
 
 }  // namespace qsvt_tools::backend::quest::detail::testing

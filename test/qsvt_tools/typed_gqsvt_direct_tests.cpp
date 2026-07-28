@@ -166,7 +166,7 @@ auto conditional_projected_encoding() -> ProjectedUnitaryEncodingCircuit {
 
 	auto layout =
 			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::layout(
-					std::move(*ancillas), std::vector{Qubit{1U}}, *isometry);
+					std::move(*ancillas), std::vector{Qubit{1U}}, *isometry, *projector);
 	auto subspace =
 			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::subspace(
 					std::move(layout), *projector);
@@ -462,7 +462,7 @@ TEST_CASE("typed direct GQSVT rejects route and projection mismatches",
 	                     GQSVTStrategy::Multiplication);
 	REQUIRE_FALSE(multiplication.has_value());
 	CHECK(multiplication.error().code ==
-	      qsvt_tools::TransformBuildErrorCode::unsupported_route);
+	      qsvt_tools::TransformBuildErrorCode::invalid_route_contract);
 
 	auto automatic = direct_transform(
 			nonhermitian, *direct, GQSVTPostselection::None, GQSVTStrategy::Auto);

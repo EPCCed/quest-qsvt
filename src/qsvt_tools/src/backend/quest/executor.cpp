@@ -309,6 +309,10 @@ namespace {
 			return "sync";
 		case detail::NativeOperation::apply:
 			return "apply";
+		case detail::NativeOperation::probability:
+			return "probability";
+		case detail::NativeOperation::scale:
+			return "scale";
 	}
 	std::unreachable();
 }
@@ -1666,6 +1670,34 @@ auto detail::PreparationTransactionAccess::execute_prepared(
 	if (auto checked = preflight(impl, target); !checked) {
 		return std::unexpected(checked.error());
 	}
+	return execute_preflighted_range(
+			prepared, target,
+			detail::PreparedInstructionRange{
+					.offset = 0U,
+					.count = impl.prepared_instructions.size(),
+			},
+			execution);
+}
+
+auto detail::PreparationTransactionAccess::execute_preflighted_range(
+		PreparedCircuit& prepared,
+		Qureg& target,
+		detail::PreparedInstructionRange range,
+		detail::NativeExecutionRef execution)
+		-> std::expected<ExecutionStats, ExecutionError> {
+	if (prepared.impl_ == nullptr) {
+		return std::unexpected(
+				ExecutionError{.code = ExecutionErrorCode::invalid_prepared_circuit,
+		                   .detail = "prepared circuit is moved from"});
+	}
+	auto& impl = *prepared.impl_;
+	if (range.offset > impl.prepared_instructions.size() ||
+	    range.count > impl.prepared_instructions.size() - range.offset) {
+		return std::unexpected(ExecutionError{
+				.code = ExecutionErrorCode::invalid_prepared_circuit,
+				.detail = "prepared instruction range exceeds the shared program",
+		});
+	}
 	auto stats = ExecutionStats{};
 	auto context = detail::ApplicationContext{
 			.qureg = target,
@@ -1679,13 +1711,41 @@ auto detail::PreparationTransactionAccess::execute_prepared(
 			.epsilon = impl.validation_epsilon,
 			.stats = stats,
 	};
-	auto applied =
-			detail::apply_prepared_program(impl.prepared_instructions, context);
+	auto const instructions =
+			std::span<detail::PreparedInstruction const>{impl.prepared_instructions}
+					.subspan(range.offset, range.count);
+	auto applied = detail::apply_prepared_program(instructions, context);
 	if (!applied) {
 		return std::unexpected(map_application_error(applied.error()));
 	}
 	stats.instructions_applied = *applied;
 	return stats;
+}
+
+auto detail::PreparationTransactionAccess::execute_preflighted_range(
+		PreparedCircuit& prepared,
+		Qureg& target,
+		detail::PreparedInstructionRange range)
+		-> std::expected<ExecutionStats, ExecutionError> {
+	if (prepared.impl_ == nullptr) {
+		return std::unexpected(
+				ExecutionError{.code = ExecutionErrorCode::invalid_prepared_circuit,
+		                   .detail = "prepared circuit is moved from"});
+	}
+	return execute_preflighted_range(
+			prepared, target, range,
+			detail::NativeExecutionRef{prepared.impl_->execution_api});
+}
+
+auto detail::PreparationTransactionAccess::preflight_prepared(
+		PreparedCircuit const& prepared,
+		Qureg const& target) -> std::expected<void, ExecutionError> {
+	if (prepared.impl_ == nullptr) {
+		return std::unexpected(
+				ExecutionError{.code = ExecutionErrorCode::invalid_prepared_circuit,
+		                   .detail = "prepared circuit is moved from"});
+	}
+	return preflight(*prepared.impl_, target);
 }
 
 auto detail::PreparationTransactionAccess::prepare(

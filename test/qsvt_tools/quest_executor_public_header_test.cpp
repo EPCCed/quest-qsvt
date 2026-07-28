@@ -1,4 +1,4 @@
-#include <backend/quest_executor.hpp>
+#include <backend/quest_transforms.hpp>
 
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
@@ -46,7 +46,11 @@ int main() {
 	using Capabilities = boost::mp11::mp_list<circuit::control_capability>;
 	using Circuit = circuit::Circuit<Capabilities>;
 	using Executor = backend::quest::QuESTExecutor;
+	using PreparedTransform = backend::quest::PreparedTransform;
 	static_assert(std::is_final_v<Executor>);
+	static_assert(std::is_final_v<PreparedTransform>);
+	static_assert(std::movable<PreparedTransform>);
+	static_assert(!std::copy_constructible<PreparedTransform>);
 	static_assert(std::same_as<decltype(std::declval<Executor const&>().prepare(
 																 std::declval<Circuit const&>())),
 	                           std::expected<backend::quest::PreparedCircuit,
@@ -56,6 +60,21 @@ int main() {
 											 std::declval<Circuit const&>(), std::declval<Qureg&>())),
 	                 std::expected<backend::quest::ExecutionStats,
 	                               backend::quest::ExecutionError>>);
+	static_assert(
+			std::same_as<decltype(backend::quest::prepare(
+											 std::declval<Executor const&>(),
+											 std::declval<GQSVTTransform const&>())),
+	                 std::expected<PreparedTransform, TransformExecutionError>>);
+	static_assert(
+			std::same_as<
+					decltype(backend::quest::execute(
+							std::declval<Executor const&>(),
+							std::declval<GQSVTTransform const&>(), std::declval<Qureg&>())),
+					std::expected<PostselectionResult, TransformExecutionError>>);
+	static_assert(std::same_as<decltype(backend::quest::condition(
+																 std::declval<Qureg&>(),
+																 std::declval<PostselectionResult const&>())),
+	                           std::expected<void, TransformExecutionError>>);
 
 	auto environment = ScopedQuESTEnvironment{};
 	auto register_owner = ScopedQureg{1};
@@ -83,5 +102,12 @@ int main() {
 	}
 	initZeroState(register_owner.get());
 	auto cold = Executor{}.execute(*source, register_owner.get());
-	return cold && cold->instructions_applied == 1U ? 0 : 5;
+	if (!cold || cold->instructions_applied != 1U) {
+		return 5;
+	}
+
+	initZeroState(register_owner.get());
+	auto conditioned = backend::quest::condition(register_owner.get(),
+	                                             PostselectionResult{1.0, 1.0});
+	return conditioned ? 0 : 6;
 }

@@ -344,9 +344,11 @@ auto build_hermitianized_gqsvt_transform(ProjectedEncoding const& encoding,
 	if (!query)
 		return std::unexpected(query.error());
 	auto left_layout = GQSVTFactoryAccess::logical_layout(
-			*response_h_left, *query, encoding.left().isometry());
+			*response_h_left, *query, encoding.left().isometry(),
+			encoding.left().projector());
 	auto right_layout = GQSVTFactoryAccess::logical_layout(
-			*response_h_right, *query, encoding.right().isometry());
+			*response_h_right, *query, encoding.right().isometry(),
+			encoding.right().projector());
 
 	auto parity = GQSVTParity::None;
 	auto input = right_layout;
@@ -363,15 +365,27 @@ auto build_hermitianized_gqsvt_transform(ProjectedEncoding const& encoding,
 			return std::unexpected(j_bar.error());
 		auto full_query = *query;
 		full_query.push_back(circuit::Qubit{1U});
+		auto j_bar_projector =
+				circuit::make_projector(circuit::IsometryProjector{*j_bar});
+		if (!j_bar_projector) {
+			return std::unexpected{
+					error(j_bar_projector.error(),
+			          "Hermitianized full-block projector construction failed")};
+		}
 		input = GQSVTFactoryAccess::logical_layout(*response, std::move(full_query),
-		                                           std::move(*j_bar));
+		                                           std::move(*j_bar),
+		                                           std::move(*j_bar_projector));
 	}
 	auto layout =
 			GQSVTFactoryAccess::layout(*query, std::move(input), std::move(output));
-	return GQSVTFactoryAccess::transform(std::move(*frozen), std::move(layout),
-	                                     GQSVTStrategy::Hermitianized, parity,
-	                                     encoding.alpha(), postselection,
-	                                     hermitianized_guarantee(encoding));
+	return GQSVTFactoryAccess::transform(
+			std::move(*frozen), std::move(layout), GQSVTStrategy::Hermitianized,
+			parity, encoding.alpha(), factors.size() - 1U,
+			SourceQueryCounts{
+					.forward = factors.size() - 1U,
+					.adjoint = factors.size() - 1U,
+			},
+			postselection, hermitianized_guarantee(encoding));
 }
 
 }  // namespace qsvt_tools::detail

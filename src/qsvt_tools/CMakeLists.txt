@@ -110,12 +110,15 @@ target_sources(
 				 include
 				 FILES
 				 include/backend/quest_executor.hpp
+				 include/backend/quest_transforms.hpp
 	PRIVATE src/backend/quest/detail/instruction.hpp
 				src/backend/quest/detail/application_identity.hpp
 				src/backend/quest/detail/application_traits.hpp
 				src/backend/quest/detail/apply_instruction.hpp
 				src/backend/quest/detail/execution_context.hpp
 				src/backend/quest/detail/instruction_validation.hpp
+				src/backend/quest/detail/isometry_projector.hpp
+				src/backend/quest/detail/logical_projector.hpp
 				src/backend/quest/detail/lowering.hpp
 				src/backend/quest/detail/native_api.hpp
 				src/backend/quest/detail/native_execution.hpp
@@ -129,11 +132,15 @@ target_sources(
 				src/backend/quest/detail/prepared_storage.hpp
 				src/backend/quest/detail/projector_values.hpp
 				src/backend/quest/detail/structured_scratch.hpp
+				src/backend/quest/detail/transform_native.hpp
+				src/backend/quest/detail/transform_preparation.hpp
+				src/backend/quest/detail/transform_transaction.hpp
 				src/backend/quest/detail/unitary_certificate.hpp
 				src/backend/quest/detail/validation.hpp
 				src/backend/quest/lowering.cpp
 				src/backend/quest/executor.cpp
 				src/backend/quest/native_api.cpp
+				src/backend/quest/transform_execution.cpp
 				src/backend/quest/native_cache.cpp
 				src/backend/quest/numerical_proof.cpp
 				src/backend/quest/planning.cpp
@@ -201,8 +208,11 @@ target_sources(
 				src/transforms/projected_unitary_encoding.cpp
 				src/transforms/gqsvt_direct.cpp
 				src/transforms/gqsvt_hermitianized.cpp
+				src/transforms/gqsvt_multiplication.cpp
 				src/transforms/standard_qsvt.cpp
 )
+
+target_link_libraries(qsvt_quest_executor PUBLIC qsvt_transforms)
 
 add_library(qsvt_legacy_tools)
 target_compile_features(qsvt_legacy_tools PUBLIC cxx_std_23)

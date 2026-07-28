@@ -39,28 +39,6 @@ class GQSVTLayout final {
 	friend class detail::GQSVTFactoryAccess;
 };
 
-/** Runtime projection request separated from the theorem extraction layout. */
-class PostselectionContract final {
- public:
-	[[nodiscard]] auto requested() const noexcept -> GQSVTPostselection;
-	[[nodiscard]] auto input() const noexcept
-			-> std::shared_ptr<LogicalSubspaceLayout const> const&;
-	[[nodiscard]] auto output() const noexcept
-			-> std::optional<std::shared_ptr<LogicalSubspaceLayout const>> const&;
-
- private:
-	PostselectionContract(
-			GQSVTPostselection requested,
-			std::shared_ptr<LogicalSubspaceLayout const> input,
-			std::optional<std::shared_ptr<LogicalSubspaceLayout const>>
-					output) noexcept;
-
-	GQSVTPostselection requested_;
-	std::shared_ptr<LogicalSubspaceLayout const> input_;
-	std::optional<std::shared_ptr<LogicalSubspaceLayout const>> output_;
-	friend class detail::GQSVTFactoryAccess;
-};
-
 /** Immutable typed GQET circuit and its theorem-bearing metadata. */
 class GQSVTTransform final {
  public:
@@ -75,6 +53,8 @@ class GQSVTTransform final {
 	[[nodiscard]] auto route() const noexcept -> GQSVTStrategy;
 	[[nodiscard]] auto parity() const noexcept -> GQSVTParity;
 	[[nodiscard]] auto normalization() const noexcept -> double;
+	[[nodiscard]] auto degree() const noexcept -> std::size_t;
+	[[nodiscard]] auto source_queries() const noexcept -> SourceQueryCounts;
 	[[nodiscard]] auto postselection() const noexcept
 			-> PostselectionContract const&;
 	[[nodiscard]] auto guarantee() const noexcept
@@ -86,6 +66,8 @@ class GQSVTTransform final {
 	               GQSVTStrategy route,
 	               GQSVTParity parity,
 	               double normalization,
+	               std::size_t degree,
+	               SourceQueryCounts source_queries,
 	               PostselectionContract postselection,
 	               std::shared_ptr<analysis::BlockEncodingGuarantee const>
 	                   guarantee) noexcept;
@@ -95,6 +77,8 @@ class GQSVTTransform final {
 	GQSVTStrategy route_;
 	GQSVTParity parity_;
 	double normalization_;
+	std::size_t degree_;
+	SourceQueryCounts source_queries_;
 	PostselectionContract postselection_;
 	std::shared_ptr<analysis::BlockEncodingGuarantee const> guarantee_;
 	friend class detail::GQSVTFactoryAccess;
@@ -106,8 +90,8 @@ class GQSVTTransform final {
  * `DirectHermitian` is available for an exactly shared projected-Hermitian
  * source with no odd/even postselection. `Hermitianized` structurally embeds
  * a general source oracle with one sector qubit and supports odd, even, or the
- * full doubled C20 logical block. `Auto` selects the direct route only when
- * its stricter contract is satisfied; multiplication remains unsupported.
+ * full doubled C20 logical block. Reduced controls select the multiplication
+ * route explicitly or through `Auto` and require matching odd/even staging.
  */
 [[nodiscard]] auto create_gqsvt_transform(
 		encoding::ProjectedUnitaryEncodingCircuit const& encoding,
