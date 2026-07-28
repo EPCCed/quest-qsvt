@@ -10,6 +10,7 @@
 #include <Eigen/Core>
 #include <expected>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <span>
 #include <utility>
@@ -30,7 +31,6 @@ enum class GQSVTParity : std::uint8_t { None, Odd, Even };
 enum class GQSVTControlKind : std::uint8_t { Direct, Reduced };
 
 enum class GQSVTControlAdmissionErrorCode : std::uint8_t {
-	invalid_tolerance,
 	empty_sequence,
 	non_finite_control,
 	non_unitary_control,
@@ -55,6 +55,7 @@ struct GQSVTControlFactor {
 namespace detail {
 
 using GQSPMatrix = qsp_tools::solvers::GQSPControlSequence<double>::gate_type;
+inline constexpr double gqsvt_control_admission_tolerance = 1e-10;
 
 [[nodiscard]] inline auto target_upper_left_matrix() -> GQSPMatrix {
 	return (GQSPMatrix{} << 0.0, -1.0, 1.0, 0.0).finished();
@@ -119,7 +120,8 @@ using GQSPMatrix = qsp_tools::solvers::GQSPControlSequence<double>::gate_type;
 			0.5 * (std::real(raw(0, 0)) + std::real(raw(1, 1))), -1.0, 1.0);
 	auto const sine = std::abs(raw(0, 1));
 	auto const psi = std::atan2(sine, cosine);
-	auto const phi = sine <= tolerance ? 0.0 : std::arg(raw(0, 1));
+	auto const phi =
+			raw(0, 1) == std::complex<double>{0.0, 0.0} ? 0.0 : std::arg(raw(0, 1));
 	auto const factor = GQSVTControlFactor{
 			.theta = std::numbers::pi - psi,
 			.phi = phi,
@@ -142,64 +144,75 @@ using GQSPMatrix = qsp_tools::solvers::GQSPControlSequence<double>::gate_type;
 /** Route-bearing, validated generalized-QSP response controls. */
 class GQSVTControls final {
  public:
+	GQSVTControls(GQSVTControls const&) noexcept = default;
+	GQSVTControls(GQSVTControls&& other) noexcept : storage_(other.storage_) {}
+	auto operator=(GQSVTControls const&) noexcept -> GQSVTControls& = default;
+	auto operator=(GQSVTControls&& other) noexcept -> GQSVTControls& {
+		storage_ = other.storage_;
+		return *this;
+	}
+
 	[[nodiscard]] static auto direct(
-			qsp_tools::solvers::GQSPControlSequence<double> sequence,
-			double tolerance = 1e-10)
+			qsp_tools::solvers::GQSPControlSequence<double> sequence)
 			-> std::expected<GQSVTControls, GQSVTControlAdmissionError> {
 		return admit(std::move(sequence), GQSVTControlKind::Direct,
-		             GQSVTParity::None, tolerance);
+		             GQSVTParity::None);
 	}
 
 	[[nodiscard]] static auto reduced_odd(
-			qsp_tools::solvers::GQSPControlSequence<double> sequence,
-			double tolerance = 1e-10)
+			qsp_tools::solvers::GQSPControlSequence<double> sequence)
 			-> std::expected<GQSVTControls, GQSVTControlAdmissionError> {
 		return admit(std::move(sequence), GQSVTControlKind::Reduced,
-		             GQSVTParity::Odd, tolerance);
+		             GQSVTParity::Odd);
 	}
 
 	[[nodiscard]] static auto reduced_even(
-			qsp_tools::solvers::GQSPControlSequence<double> sequence,
-			double tolerance = 1e-10)
+			qsp_tools::solvers::GQSPControlSequence<double> sequence)
 			-> std::expected<GQSVTControls, GQSVTControlAdmissionError> {
 		return admit(std::move(sequence), GQSVTControlKind::Reduced,
-		             GQSVTParity::Even, tolerance);
+		             GQSVTParity::Even);
 	}
 
 	[[nodiscard]] auto sequence() const noexcept
 			-> qsp_tools::solvers::GQSPControlSequence<double> const& {
-		return sequence_;
+		return storage_->sequence;
 	}
 	[[nodiscard]] auto factors() const noexcept
 			-> std::span<GQSVTControlFactor const> {
-		return factors_;
+		return storage_->factors;
 	}
-	[[nodiscard]] auto kind() const noexcept -> GQSVTControlKind { return kind_; }
-	[[nodiscard]] auto parity() const noexcept -> GQSVTParity { return parity_; }
-	[[nodiscard]] auto tolerance() const noexcept -> double { return tolerance_; }
+	[[nodiscard]] auto kind() const noexcept -> GQSVTControlKind {
+		return storage_->kind;
+	}
+	[[nodiscard]] auto parity() const noexcept -> GQSVTParity {
+		return storage_->parity;
+	}
 
  private:
+	struct Storage final {
+		qsp_tools::solvers::GQSPControlSequence<double> sequence;
+		std::vector<GQSVTControlFactor> factors;
+		GQSVTControlKind kind;
+		GQSVTParity parity;
+	};
+
 	GQSVTControls(qsp_tools::solvers::GQSPControlSequence<double> sequence,
 	              std::vector<GQSVTControlFactor> factors,
 	              GQSVTControlKind kind,
-	              GQSVTParity parity,
-	              double tolerance) noexcept
-			: sequence_(std::move(sequence)),
-				factors_(std::move(factors)),
-				kind_(kind),
-				parity_(parity),
-				tolerance_(tolerance) {}
+	              GQSVTParity parity)
+			: storage_(std::make_shared<Storage const>(Storage{
+						.sequence = std::move(sequence),
+						.factors = std::move(factors),
+						.kind = kind,
+						.parity = parity,
+				})) {}
 
 	[[nodiscard]] static auto admit(
 			qsp_tools::solvers::GQSPControlSequence<double> sequence,
 			GQSVTControlKind kind,
-			GQSVTParity parity,
-			double tolerance)
+			GQSVTParity parity)
 			-> std::expected<GQSVTControls, GQSVTControlAdmissionError> {
-		if (!std::isfinite(tolerance) || tolerance <= 0.0) {
-			return std::unexpected(GQSVTControlAdmissionError{
-					.code = GQSVTControlAdmissionErrorCode::invalid_tolerance});
-		}
+		auto constexpr tolerance = detail::gqsvt_control_admission_tolerance;
 		if (sequence.gates.empty()) {
 			return std::unexpected(GQSVTControlAdmissionError{
 					.code = GQSVTControlAdmissionErrorCode::empty_sequence});
@@ -243,15 +256,10 @@ class GQSVTControls final {
 			}
 			factors.push_back(*factor);
 		}
-		return GQSVTControls{std::move(sequence), std::move(factors), kind, parity,
-		                     tolerance};
+		return GQSVTControls{std::move(sequence), std::move(factors), kind, parity};
 	}
 
-	qsp_tools::solvers::GQSPControlSequence<double> sequence_;
-	std::vector<GQSVTControlFactor> factors_;
-	GQSVTControlKind kind_;
-	GQSVTParity parity_;
-	double tolerance_;
+	std::shared_ptr<Storage const> storage_;
 };
 
 }  // namespace qsvt_tools

@@ -44,6 +44,29 @@ legacy reference executable links only the legacy facade and writes a
 versioned neutral binary artifact, so the same-qualified typed and legacy IR
 models are never co-linked.
 
+## Review follow-up hardening
+
+The post-implementation review identified four admission and lifetime edges;
+the follow-up resolves each without widening the Task 17 route:
+
+- control admission now owns a fixed `1e-10` numerical policy, and the public
+  factories no longer accept caller-selected tolerances which could admit an
+  arbitrarily non-unitary sequence;
+- factorization canonicalizes the off-diagonal phase only for an exactly zero
+  entry, preserving the argument of every nonzero complex entry even when its
+  magnitude is below the admission tolerance;
+- admitted sequences, factors, kind, and parity live in one shared immutable
+  storage object. Copy-like `noexcept` moves, move assignment, and self-move
+  preserve a valid source object and the same storage identity;
+- direct construction defensively rejects empty or mismatched admitted storage
+  before indexing it, even though public factories maintain that invariant.
+
+The route-negative fixture now also proves that direct construction rejects a
+projected-Hermitian encoding whose left and right layouts are distinct and a
+source layout carrying an ancilla predicate. A source-private factory-access
+header provides the latter fixture without adding a public construction seam
+or changing the circuit-IR family boundary.
+
 ## RED evidence
 
 The tests were written before the production implementation.
@@ -57,6 +80,17 @@ The tests were written before the production implementation.
    unit had not explicitly included the projected-encoding declaration. Adding
    that legacy header repaired the process boundary without introducing a
    typed/legacy co-link.
+4. The review regression first compiled against the caller-selected tolerance
+   overload; removing that overload made the negative API concept hold.
+5. The tiny-phase witness initially reconstructed the wrong control because
+   its nonzero off-diagonal argument had been canonicalized to zero; exact-zero
+   canonicalization repaired both the factor and reconstructed matrix.
+6. The move witness initially observed different storage identities and an
+   empty moved-from sequence; shared immutable storage made source, destination,
+   assignment, and self-move all remain usable.
+7. The source-ancilla fixture first failed to compile because no private test
+   seam existed. Moving the existing friend factory into a source-private
+   header enabled the negative route test without exposing it publicly.
 
 ## Independent acceptance evidence
 
@@ -82,7 +116,7 @@ All commands used `out/build/clion-clang-debug`.
 
 ```text
 unit_tests_qsvt_transforms '[gqsvt][direct]'
-  239 assertions, 10 test cases, passed
+  295 assertions, 12 test cases, passed
 
 unit_tests_qsvt '[direct],[legacy-contract]'
   589 assertions, 4 test cases, passed
@@ -97,7 +131,7 @@ unit_tests_hadamard '[qsvt]'
   36 assertions, 1 test case, passed
 
 unit_tests_qsvt_transforms
-  1727 assertions, 25 test cases, passed
+  1783 assertions, 27 test cases, passed
 
 unit_tests_qsvt
   3180 assertions, 36 test cases, passed
@@ -112,6 +146,13 @@ git diff --check
   passed
 ```
 
+The build directory repeatedly emitted
+`ninja: warning: premature end of file; recovering` and rebuilt dependencies.
+An isolated object build exposed one missing test include, and a fresh scoped
+relink plus the test results above confirmed that the final binaries contain
+the follow-up sources. This is a build-directory/Ninja bookkeeping warning,
+not a source or test failure.
+
 The focused driver regression proves that `Auto` plus odd/even postselection
 on a projected-Hermitian encoding resolves through Hermitianization, while an
 explicit direct request rejects that sector selector. Hadamard inverse tests
@@ -124,8 +165,9 @@ The repository-wide preset checkpoint was intentionally left to the root Task
 ## Files
 
 Production additions are `gqsvt_controls.hpp`, `gqsvt.hpp`, typed `qsvt.hpp`,
-and `transforms/gqsvt_direct.cpp`. Existing legacy factories/builders and the
-QSVT/Hadamard driver seams were migrated to the validated neutral controls and
-the corrected route contract. Focused typed, independent-reference,
-process-oracle, legacy-regression, driver, and hadamard tests were added or
-updated beside their consumers.
+`transforms/gqsvt_direct.cpp`, and the source-private projected-encoding factory
+access seam. Existing legacy factories/builders and the QSVT/Hadamard driver
+seams were migrated to the validated neutral controls and the corrected route
+contract. Focused typed, independent-reference, process-oracle,
+legacy-regression, driver, and hadamard tests were added or updated beside
+their consumers.

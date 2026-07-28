@@ -1,9 +1,11 @@
 #include <qsvt.hpp>
 
+#include <circuit/expression.hpp>
 #include <circuit/recording.hpp>
 #include <circuit/stats.hpp>
 #include <gates/gates.hpp>
 #include <qsp_solver.hpp>
+#include <transforms/projected_encoding_factory_access.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -49,6 +51,11 @@ concept DirectControlInput = requires(T const& value) {
 	{ GQSVTControls::direct(value) } -> std::same_as<ControlAdmission>;
 };
 
+template <typename T>
+concept CallerSelectedControlTolerance = requires(T const& value) {
+	{ GQSVTControls::direct(value, 1.0) } -> std::same_as<ControlAdmission>;
+};
+
 template <typename Transform>
 concept ReadOnlyDirectTransform = requires(Transform const& transform) {
 	{ transform.circuit() } -> std::same_as<UnitaryCircuit const&>;
@@ -65,11 +72,14 @@ concept ReadOnlyDirectTransform = requires(Transform const& transform) {
 };
 
 static_assert(DirectControlInput<GQSPControlSequence<double>>);
+static_assert(!CallerSelectedControlTolerance<GQSPControlSequence<double>>);
 static_assert(!DirectControlInput<std::vector<Eigen::Matrix2cd>>);
 static_assert(!DirectControlInput<Eigen::Matrix2cd>);
 static_assert(ReadOnlyDirectTransform<GQSVTTransform>);
 static_assert(!std::default_initializable<GQSVTControls>);
 static_assert(!std::is_aggregate_v<GQSVTControls>);
+static_assert(std::is_nothrow_move_constructible_v<GQSVTControls>);
+static_assert(std::is_nothrow_move_assignable_v<GQSVTControls>);
 static_assert(!std::default_initializable<GQSVTLayout>);
 static_assert(!std::is_aggregate_v<GQSVTLayout>);
 static_assert(!std::default_initializable<PostselectionContract>);
@@ -128,6 +138,42 @@ auto make_encoding(
 	return std::move(*encoding);
 }
 
+auto conditional_projected_encoding() -> ProjectedUnitaryEncodingCircuit {
+	using qsvt_tools::circuit::Control;
+	using qsvt_tools::circuit::Qubit;
+
+	auto unitary =
+			qsvt_tools::circuit::make_unitary(Eigen::Matrix4cd::Identity().eval());
+	REQUIRE(unitary.has_value());
+	auto frozen = qsvt_tools::circuit::freeze(
+			qsvt_tools::circuit::gate(qsvt_tools::gates::DenseUnitary{
+					std::vector{Qubit{0U}, Qubit{1U}}, *unitary}),
+			qsvt_tools::circuit::RegisterShape{2U});
+	REQUIRE(frozen.has_value());
+
+	auto isometry_matrix = Eigen::MatrixXcd::Zero(2, 1).eval();
+	isometry_matrix(0, 0) = 1.0;
+	auto isometry = qsvt_tools::circuit::make_isometry(isometry_matrix);
+	REQUIRE(isometry.has_value());
+	auto projector = qsvt_tools::circuit::make_projector(
+			qsvt_tools::circuit::CoordinateProjector{.dimension = 2U,
+	                                             .basis_indices = {0U}});
+	REQUIRE(projector.has_value());
+	constexpr auto raw_controls = std::array{Control{Qubit{0U}, true}};
+	auto ancillas = qsvt_tools::circuit::Controls::make(raw_controls);
+	REQUIRE(ancillas.has_value());
+
+	auto layout =
+			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::layout(
+					std::move(*ancillas), std::vector{Qubit{1U}}, *isometry);
+	auto subspace =
+			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::subspace(
+					std::move(layout), *projector);
+	auto right = subspace;
+	return qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::encoding(
+			std::move(*frozen), std::move(subspace), std::move(right), 1.0, 2U, true);
+}
+
 auto direct_transform(
 		ProjectedUnitaryEncodingCircuit const& encoding,
 		GQSVTControls const& controls,
@@ -157,6 +203,12 @@ auto require_rotation(
 	REQUIRE(instruction.scalars.size() == 3U);
 	return rotation_matrix(instruction.scalars[0], instruction.scalars[1],
 	                       instruction.scalars[2]);
+}
+
+template <typename T>
+void self_move_assign(T& value) {
+	auto& alias = value;
+	value = std::move(alias);
 }
 
 }  // namespace
@@ -243,6 +295,23 @@ TEST_CASE(
 	CHECK(middle.isApprox(sequence.gates[1], 2e-12));
 	auto const first = require_rotation(instructions[7], {0U});
 	CHECK(first.isApprox(sequence.gates[0], 2e-12));
+}
+
+TEST_CASE("typed direct GQSVT preserves tiny nonzero Ni control phase",
+          "[qsvt_transforms][typed][gqsvt][direct][admission][phase]") {
+	constexpr auto psi = std::array{5e-11};
+	constexpr auto phi = std::array{1.1};
+	auto sequence = ni_controls(psi, phi);
+	auto admitted = GQSVTControls::direct(sequence);
+	REQUIRE(admitted.has_value());
+	REQUIRE(admitted->factors().size() == 1U);
+
+	auto const& factor = admitted->factors().front();
+	CHECK(factor.phi == Catch::Approx(phi.front()).margin(1e-12));
+	auto const k = (Eigen::Matrix2cd{} << 0.0, -1.0, 1.0, 0.0).finished();
+	auto const reconstructed =
+			(rotation_matrix(factor.theta, factor.phi, factor.lambda) * k).eval();
+	CHECK(reconstructed.isApprox(sequence.gates.front(), 1e-12));
 }
 
 TEST_CASE(
@@ -332,6 +401,36 @@ TEST_CASE("typed direct GQSVT rejects route and projection mismatches",
 		       result.error().code ==
 		           qsvt_tools::TransformBuildErrorCode::invalid_encoding));
 	}
+
+	SECTION("projected-Hermitian admission retains nonshared subspaces") {
+		auto left = Eigen::MatrixXcd::Zero(2, 1).eval();
+		left(0, 0) = 1.0;
+		auto right = Eigen::MatrixXcd::Zero(2, 1).eval();
+		right(1, 0) = 1.0;
+		auto source = qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>{
+				.U = Eigen::Matrix2cd::Identity().eval(),
+				.PiL = std::move(left),
+				.PiR = std::move(right),
+				.alpha = 1.0,
+		};
+		auto nonshared = qsvt_tools::encoding::from_block_encoding(source, 1.0);
+		REQUIRE(nonshared.has_value());
+		REQUIRE(nonshared->projected_hermitian());
+		REQUIRE(nonshared->left().layout() != nonshared->right().layout());
+		auto result = direct_transform(*nonshared, *direct);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().code ==
+		      qsvt_tools::TransformBuildErrorCode::invalid_route_contract);
+	}
+
+	SECTION("source ancilla predicates are rejected") {
+		auto conditional = conditional_projected_encoding();
+		REQUIRE_FALSE(conditional.left().layout()->ancillas().empty());
+		auto result = direct_transform(conditional, *direct);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().code ==
+		      qsvt_tools::TransformBuildErrorCode::invalid_route_contract);
+	}
 }
 
 TEST_CASE("typed direct GQSVT metadata identity survives copies and moves",
@@ -351,6 +450,36 @@ TEST_CASE("typed direct GQSVT metadata identity survives copies and moves",
 	CHECK(std::addressof(moved.guarantee()) ==
 	      std::addressof(transform->guarantee()));
 	CHECK(moved.circuit().shape() == transform->circuit().shape());
+}
+
+TEST_CASE("typed GQSVT controls retain immutable storage after moves",
+          "[qsvt_transforms][typed][gqsvt][direct][controls][move]") {
+	auto encoding = make_encoding(scalar_hermitian_encoding(0.37));
+	constexpr auto psi = std::array{0.23, -0.41};
+	constexpr auto phi = std::array{0.37, -0.29};
+	auto controls = direct_controls(psi, phi);
+	auto const* original_sequence = std::addressof(controls.sequence());
+	auto const* original_factors = controls.factors().data();
+
+	auto moved = std::move(controls);
+	REQUIRE(std::addressof(moved.sequence()) == original_sequence);
+	REQUIRE(std::addressof(controls.sequence()) == original_sequence);
+	REQUIRE(moved.factors().data() == original_factors);
+	REQUIRE(controls.factors().data() == original_factors);
+	REQUIRE_FALSE(controls.sequence().gates.empty());
+	REQUIRE_FALSE(controls.factors().empty());
+
+	auto reused = direct_transform(encoding, controls);
+	auto destination = direct_controls(psi, phi);
+	destination = std::move(controls);
+	auto assigned = direct_transform(encoding, destination);
+	REQUIRE(reused.has_value());
+	REQUIRE(assigned.has_value());
+	REQUIRE_FALSE(controls.sequence().gates.empty());
+
+	self_move_assign(controls);
+	CHECK(std::addressof(controls.sequence()) == original_sequence);
+	CHECK(direct_transform(encoding, controls).has_value());
 }
 
 TEST_CASE("typed direct GQSVT retains one degree-independent dense oracle",

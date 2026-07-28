@@ -462,6 +462,12 @@ auto create_gqsvt_transform(ProjectedEncoding const& encoding,
                             GQSVTControls const& controls,
                             GQSVTPostselection postselection,
                             GQSVTStrategy strategy) -> TransformResult {
+	if (controls.sequence().gates.empty() || controls.factors().empty() ||
+	    controls.sequence().gates.size() != controls.factors().size()) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_phase_sequence,
+		          "direct GQSVT controls have inconsistent admitted storage")};
+	}
 	if (controls.kind() != GQSVTControlKind::Direct ||
 	    controls.parity() != GQSVTParity::None) {
 		return std::unexpected{

@@ -1,0 +1,19 @@
+# SDD ledger — plan: docs/superpowers/plans/2026-07-16-deterministic-typed-dag.md
+
+Tasks 1-14: complete (prior reviewed checkpoints through `2a87d50`; see git history).
+Task 15: complete (commits `b4e5a62`..`c7253c1`, review clean).
+Task 16: complete (commits `0112b86`..`1d7e4be`, review clean).
+
+Task 17: implementation complete at `cb8e0ad`; review hardening is complete in
+this follow-up, with the root-owned full preset and final review still pending.
+Direct Hermitian construction is governed by Suenderhauf Definition 2,
+equations (B3), (C1), and (C5)-(C8). The typed route must remain independent of
+the quarantined legacy IR; legacy is disposable differential evidence and is
+removed in Task 23.
+
+The Ni-to-Suenderhauf control-order audit supersedes the legacy traversal and
+the forward-order portion of the first math report: Ni equation (13) stores
+the algebraic product `G0 D G1 ... D Gn K`, so column-state physical execution
+must be `K; Gn; W; G(n-1); ...; W; G0`, with every `W` applied as open-controlled
+`U` followed by `R_Pi`. Forward traversal is a legacy defect masked by the old
+real-monomial fixtures.

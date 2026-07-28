@@ -835,6 +835,10 @@ add_dependencies(
 	unit_tests_qsvt_transforms
 	gqsvt_direct_legacy_reference_data
 )
+target_include_directories(
+	unit_tests_qsvt_transforms
+	PRIVATE "${CMAKE_SOURCE_DIR}/src/qsvt_tools/src"
+)
 target_compile_definitions(
 	unit_tests_qsvt_transforms
 	PRIVATE
