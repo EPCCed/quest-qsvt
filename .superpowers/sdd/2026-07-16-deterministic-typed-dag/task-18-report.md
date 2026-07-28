@@ -25,6 +25,9 @@ remain out of scope.
 - `Auto` selects `DirectHermitian` only when the complete direct-route contract
   validates; otherwise it selects `Hermitianized`. Explicit multiplication is
   still rejected.
+- Postselection is validated as exactly `None`, `Odd`, or `Even` before any
+  route is built. Unknown enum values cannot fall through to the full C20
+  branch.
 - Isometry payloads retain a power-of-two ambient row dimension but now permit
   arbitrary normalized logical rank. This is required for unequal-rank
   `Pi_L direct-sum Pi_R`, whose column count need not be a power of two.
@@ -41,7 +44,16 @@ than leaving the field absent.
 Hermitianization copies this record, keeps `alpha`, `block_error`,
 `full_oracle_error`, and observed source defects unchanged, wraps the source
 provenance as `hermitianization(<source>)`, and appends only route-specific
-evidence. It does not call or link legacy `src/error_analysis.cpp`.
+evidence. The generalized route clears the unsupported
+`polynomial_has_required_parity`, `qsvt_bounded`, and
+`reference_contractive` flags instead of inheriting source-transform claims.
+
+The direct route now also derives its guarantee from `source_guarantee()`.
+It preserves nonzero block/full-oracle errors, source provenance, assumptions,
+and observed defects, fills route-observed Hermiticity evidence only when the
+source did not provide it, clears the same unsupported transform-specific
+flags, and appends direct-route provenance. Neither route calls or links legacy
+`src/error_analysis.cpp`.
 
 ## TDD transcript
 
@@ -92,8 +104,52 @@ Final route GREEN:
 ```text
 ./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms '[hermitianized]' --reporter compact
 Filters: [hermitianized]
-All tests passed (389 assertions in 11 test cases)
+All tests passed (466 assertions in 13 test cases)
 ```
+
+### Review-fix RED/GREEN cycles
+
+Direct/Auto source-guarantee RED:
+
+```text
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms \
+  'typed direct and Auto GQSVT preserve the source guarantee' --reporter compact
+FAILED: guarantee.block_error == 0.125 for: 0.0 == 0.125
+FAILED: guarantee.full_oracle_error.has_value() for: false
+test cases: 1 | 1 failed
+assertions: 7 | 5 passed | 2 failed
+```
+
+After deriving the route certificate from `encoding.source_guarantee()` and
+appending direct-route evidence, the focused test passed all 35 assertions for
+both explicit Direct and Auto.
+
+Unknown-postselection RED:
+
+```text
+FAILED: !(result.has_value()) for: !true
+test cases: 1 | 1 failed
+assertions: 4 | 3 passed | 1 failed
+```
+
+The failing explicit Hermitianized case demonstrated that enum value 255 was
+being interpreted as `None`. A domain check at the public dispatcher made both
+explicit Hermitianized and Auto pass all 9 focused assertions.
+
+Hostile inherited-flags RED:
+
+```text
+FAILED: !polynomial_has_required_parity for: !true
+FAILED: !qsvt_bounded for: !true
+FAILED: !reference_contractive for: !true
+test cases: 1 | 1 failed
+assertions: 23 | 20 passed | 3 failed
+```
+
+Clearing only those three transform-specific fields made the focused guarantee
+test pass while its nonzero block/full-oracle errors and observed unitary,
+isometry, and oracle defects remained unchanged. The expanded storage version
+of that test now passes 55 assertions.
 
 ## Independent reference evidence
 
@@ -113,14 +169,19 @@ Covered numerical cases: square and rectangular complex non-Hermitian inputs,
 nontrivial normalization, zero, rank-deficient/padded, clustered, near-unit
 singular values, non-coordinate source isometries/reflections, degree zero,
 rectangular right null directions with nonzero even response at zero,
-unnormalized postselection probability, and outer-control interference.
+unnormalized postselection probability, and outer-control interference. The
+padding case now includes a canonical 1-by-3 input padded to 1-by-4, its 5-by-5
+canonical unitary dilation identity-extended to ambient dimension 8, and a
+rank-4 right isometry with `PiL.cols() + PiR.cols() = 5 < U.rows()`. Independent
+dense, SVD, and QuEST checks agree on the nonzero even `p(0)` response over all
+three right-null directions, including the explicit fourth padding coordinate.
 
 Command and result:
 
 ```text
 ./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms '[hermitianized][quest]' --reporter compact
 Filters: [hermitianized] [quest]
-All tests passed (232 assertions in 5 test cases)
+All tests passed (262 assertions in 6 test cases)
 ```
 
 ## Legacy differential isolation
@@ -157,8 +218,9 @@ The `qsvt_transforms` archive query lists only typed/core objects, including
   occurrences and `d` controlled `X(h)` occurrences. Degree zero retains no
   unused oracle payload; each positive degree retains exactly one source
   payload with source-exact bytes.
-- Copy/move and adjoint/shared wrappers retain layout pointer identity and
-  unique source payload counts.
+- Transform/circuit copies plus adjoint, shift, and control wrappers retain
+  layout pointer identity and preserve the exact unitary/isometry/dense-projector
+  payload counts, bytes, and total unique payload bytes.
 
 ## Verification
 
@@ -184,7 +246,7 @@ Full affected binaries:
 
 ```text
 ./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms --reporter compact
-All tests passed (2258 assertions in 39 test cases)
+All tests passed (2370 assertions in 42 test cases)
 
 ./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_typed_encoding --reporter compact
 All tests passed (103 assertions in 8 test cases)
@@ -197,13 +259,14 @@ Prescribed focused CTest regex:
 
 ```text
 ctest --test-dir out/build/clion-clang-debug --output-on-failure -R '(hermitianiz|gqsvt.*hermitian|legacy-contract.*hermitian)'
-100% tests passed, 0 tests failed out of 2
+100% tests passed, 0 tests failed out of 15
 ```
 
-Catch-generated test names do not include the new source-level tags, so the
-full typed transform binary above is the binding verification for the new
-route. The two regex matches were the existing guarantee propagation and driver
-Auto-route tests.
+The lowercase regex now visibly binds all 13 Task-18 typed Hermitianized tests,
+including the canonical identity-extension padding, invalid-postselection,
+guarantee/storage, exact B18/B19 recording, C20/C24/C25 layout, dense/SVD,
+legacy-isolation, probability, and controlled-phase cases. The other two
+matches are the pre-existing guarantee-propagation and driver Auto-route tests.
 
 IR isolation fixtures:
 

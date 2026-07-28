@@ -191,6 +191,9 @@ auto hermitianized_guarantee(ProjectedEncoding const& encoding)
 	result.validation.normalized_isometries = true;
 	result.validation.route_contract = true;
 	result.validation.postselection_layout = true;
+	result.validation.polynomial_has_required_parity = false;
+	result.validation.qsvt_bounded = false;
+	result.validation.reference_contractive = false;
 	result.validation.encoding_contractive = true;
 	result.validation.assumptions.emplace_back(
 			"admitted direct Ni controls define the requested generalized response");

@@ -326,44 +326,39 @@ auto shifted_query(encoding::ProjectedSubspace const& subspace)
 
 auto direct_guarantee(ProjectedEncoding const& encoding)
 		-> analysis::BlockEncodingGuarantee {
-	return {
-			.alpha = encoding.alpha(),
-			.block_error = 0.0,
-			.full_oracle_error = std::nullopt,
-			.provenance =
-					"direct projected-Hermitian generalized eigenvalue transform",
-			.validation =
-					{
-							.finite_matrices = true,
-							.power_of_two_dimensions = true,
-							.unitary_controls = true,
-							.controls_disjoint = true,
-							.normalized_isometries = true,
-							.route_contract = true,
-							.postselection_layout = true,
-							.polynomial_has_required_parity = false,
-							.qsvt_bounded = false,
-							.reference_contractive = false,
-							.encoding_contractive = true,
-							.observed_oracle_hermiticity_defect =
-									encoding.observed_oracle_hermiticity_defect(),
-							.hermiticity_tolerance = encoding.hermiticity_tolerance(),
-							.assumptions =
-									{"admitted Ni control product defines the requested "
-	                 "generalized response",
-	                 "block_error is exact only relative to the admitted logical "
-	                 "block",
-	                 "full-oracle Hermiticity defect is a conditional numerical "
-	                 "premise bounded by min(caller tolerance, direct-route "
-	                 "tolerance 1e-12)",
-	                 "no perturbative GQET error bound is claimed for a nonzero "
-	                 "full-oracle Hermiticity defect",
-	                 "no independent target-polynomial certificate was "
-	                 "supplied"},
-							.provenance = {"Suenderhauf Definition 2 and Eqs. (B3), (C1), "
-	                           "(C5)--(C8)"},
-					},
-	};
+	auto result = encoding.source_guarantee();
+	result.provenance = "direct-gqsvt(" + result.provenance + ")";
+	result.validation.finite_matrices = true;
+	result.validation.power_of_two_dimensions = true;
+	result.validation.unitary_controls = true;
+	result.validation.controls_disjoint = true;
+	result.validation.normalized_isometries = true;
+	result.validation.route_contract = true;
+	result.validation.postselection_layout = true;
+	result.validation.polynomial_has_required_parity = false;
+	result.validation.qsvt_bounded = false;
+	result.validation.reference_contractive = false;
+	result.validation.encoding_contractive = true;
+	if (!result.validation.observed_oracle_hermiticity_defect) {
+		result.validation.observed_oracle_hermiticity_defect =
+				encoding.observed_oracle_hermiticity_defect();
+	}
+	if (!result.validation.hermiticity_tolerance) {
+		result.validation.hermiticity_tolerance = encoding.hermiticity_tolerance();
+	}
+	result.validation.assumptions.emplace_back(
+			"admitted Ni control product defines the requested generalized response");
+	result.validation.assumptions.emplace_back(
+			"full-oracle Hermiticity defect is a conditional numerical premise "
+			"bounded by min(caller tolerance, direct-route tolerance 1e-12)");
+	result.validation.assumptions.emplace_back(
+			"no perturbative GQET error bound is claimed for a nonzero full-oracle "
+			"Hermiticity defect");
+	result.validation.assumptions.emplace_back(
+			"no independent target-polynomial certificate was supplied");
+	result.validation.provenance.emplace_back(
+			"Suenderhauf Definition 2 and Eqs. (B3), (C1), (C5)--(C8)");
+	return result;
 }
 
 auto build_direct_transform(ProjectedEncoding const& encoding,
@@ -438,6 +433,13 @@ auto create_gqsvt_transform(ProjectedEncoding const& encoding,
                             GQSVTControls const& controls,
                             GQSVTPostselection postselection,
                             GQSVTStrategy strategy) -> TransformResult {
+	if (postselection != GQSVTPostselection::None &&
+	    postselection != GQSVTPostselection::Odd &&
+	    postselection != GQSVTPostselection::Even) {
+		return std::unexpected{
+				error(TransformBuildErrorCode::invalid_route_contract,
+		          "GQSVT postselection must be None, Odd, or Even")};
+	}
 	if (controls.sequence().gates.empty() || controls.factors().empty() ||
 	    controls.sequence().gates.size() != controls.factors().size()) {
 		return std::unexpected{

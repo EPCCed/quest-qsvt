@@ -16,6 +16,7 @@
 #include <memory>
 #include <ranges>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -107,9 +108,28 @@ auto expected_j_bar(ProjectedUnitaryEncodingCircuit const& encoding)
 	return result;
 }
 
+void check_same_dense_payloads(
+		qsvt_tools::circuit::CircuitStorageStats const& actual,
+		qsvt_tools::circuit::CircuitStorageStats const& expected) {
+	CHECK(actual.unique_unitary_payload_count ==
+	      expected.unique_unitary_payload_count);
+	CHECK(actual.unique_unitary_payload_bytes ==
+	      expected.unique_unitary_payload_bytes);
+	CHECK(actual.unique_isometry_payload_count ==
+	      expected.unique_isometry_payload_count);
+	CHECK(actual.unique_isometry_payload_bytes ==
+	      expected.unique_isometry_payload_bytes);
+	CHECK(actual.unique_dense_projector_payload_count ==
+	      expected.unique_dense_projector_payload_count);
+	CHECK(actual.unique_dense_projector_payload_bytes ==
+	      expected.unique_dense_projector_payload_bytes);
+	CHECK(actual.total_unique_payload_bytes ==
+	      expected.total_unique_payload_bytes);
+}
+
 }  // namespace
 
-TEST_CASE("typed Hermitianized GQSVT resolves explicit and Auto routes",
+TEST_CASE("typed hermitianized GQSVT resolves explicit and Auto routes",
           "[qsvt_transforms][typed][gqsvt][hermitianized][route]") {
 	auto sequence = controls();
 	for (auto source : {square_nonhermitian_source(), rectangular_source()}) {
@@ -135,7 +155,25 @@ TEST_CASE("typed Hermitianized GQSVT resolves explicit and Auto routes",
 	}
 }
 
-TEST_CASE("Hermitianized layouts publish the exact C20 C24 and C25 isometries",
+TEST_CASE("hermitianized and Auto GQSVT reject unknown postselection values",
+          "[qsvt_transforms][typed][gqsvt][hermitianized][rejection]") {
+	auto encoding = admitted(square_nonhermitian_source());
+	auto sequence = controls();
+	constexpr auto invalid = static_cast<GQSVTPostselection>(255U);
+
+	for (auto const strategy :
+	     {GQSVTStrategy::Hermitianized, GQSVTStrategy::Auto}) {
+		CAPTURE(static_cast<int>(strategy));
+		auto result = qsvt_tools::create_gqsvt_transform(encoding, sequence,
+		                                                 invalid, strategy);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error().code ==
+		      TransformBuildErrorCode::invalid_route_contract);
+		CHECK(result.error().detail.find("postselection") != std::string::npos);
+	}
+}
+
+TEST_CASE("hermitianized layouts publish the exact C20 C24 and C25 isometries",
           "[qsvt_transforms][typed][gqsvt][hermitianized][layout]") {
 	auto source = rectangular_source();
 	auto encoding = admitted(source);
@@ -186,7 +224,7 @@ TEST_CASE("Hermitianized layouts publish the exact C20 C24 and C25 isometries",
 	}
 }
 
-TEST_CASE("Hermitianized barred walks retain exact B18 B19 leaf order",
+TEST_CASE("hermitianized barred walks retain exact B18 B19 leaf order",
           "[qsvt_transforms][typed][gqsvt][hermitianized][recording]") {
 	auto encoding = admitted(square_nonhermitian_source());
 	auto transform = qsvt_tools::create_gqsvt_transform(
@@ -226,7 +264,7 @@ TEST_CASE("Hermitianized barred walks retain exact B18 B19 leaf order",
 }
 
 TEST_CASE(
-		"Hermitianization preserves source guarantee and immutable identities",
+		"hermitianization preserves source guarantee and immutable identities",
 		"[qsvt_transforms][typed][gqsvt][hermitianized][guarantee][storage]") {
 	auto guarantee = BlockEncodingGuarantee{
 			.alpha = 1.0,
@@ -235,7 +273,11 @@ TEST_CASE(
 			.provenance = "caller-certified source",
 			.validation =
 					{
+							.polynomial_has_required_parity = true,
+							.qsvt_bounded = true,
+							.reference_contractive = true,
 							.observed_unitarity_defect = 2.5e-13,
+							.observed_isometry_defect = 0.0625,
 							.observed_oracle_hermiticity_defect = 0.125,
 							.assumptions = {"caller certificate premise"},
 							.provenance = {"independent source audit"},
@@ -254,29 +296,70 @@ TEST_CASE(
 	CHECK(transform->guarantee().provenance ==
 	      "hermitianization(caller-certified source)");
 	CHECK(transform->guarantee().validation.observed_unitarity_defect == 2.5e-13);
+	CHECK(transform->guarantee().validation.observed_isometry_defect == 0.0625);
 	CHECK(transform->guarantee().validation.observed_oracle_hermiticity_defect ==
 	      0.125);
+	CHECK_FALSE(transform->guarantee().validation.polynomial_has_required_parity);
+	CHECK_FALSE(transform->guarantee().validation.qsvt_bounded);
+	CHECK_FALSE(transform->guarantee().validation.reference_contractive);
+	CHECK(std::ranges::find(transform->guarantee().validation.assumptions,
+	                        "caller certificate premise") !=
+	      transform->guarantee().validation.assumptions.end());
+	CHECK(std::ranges::find(transform->guarantee().validation.provenance,
+	                        "independent source audit") !=
+	      transform->guarantee().validation.provenance.end());
 
 	auto const layout = transform->layout();
 	auto const input = layout->input();
+	auto const baseline =
+			qsvt_tools::circuit::storage_stats(transform->circuit());
 	auto copied = *transform;
 	auto moved = std::move(copied);
 	CHECK(moved.layout() == layout);
 	CHECK(moved.layout()->input() == input);
 
-	auto wrapped = qsvt_tools::circuit::freeze(
+	auto circuit_copy = transform->circuit();
+	check_same_dense_payloads(qsvt_tools::circuit::storage_stats(circuit_copy),
+	                          baseline);
+	auto adjointed = qsvt_tools::circuit::freeze(
 			qsvt_tools::circuit::adjoint(
 					qsvt_tools::circuit::share(transform->circuit())),
 			transform->circuit().shape());
-	REQUIRE(wrapped.has_value());
-	CHECK(qsvt_tools::circuit::storage_stats(*wrapped)
-	          .unique_unitary_payload_count == 1U);
+	REQUIRE(adjointed.has_value());
+	check_same_dense_payloads(qsvt_tools::circuit::storage_stats(*adjointed),
+	                          baseline);
+
+	auto shifted = qsvt_tools::circuit::freeze(
+			qsvt_tools::circuit::shift(
+					qsvt_tools::circuit::share(transform->circuit()),
+					qsvt_tools::circuit::QubitOffset{1}),
+			qsvt_tools::circuit::RegisterShape{transform->circuit().shape().qubits +
+	                                       1U});
+	REQUIRE(shifted.has_value());
+	check_same_dense_payloads(qsvt_tools::circuit::storage_stats(*shifted),
+	                          baseline);
+
+	auto const outer_values =
+			std::array{Control{Qubit{transform->circuit().shape().qubits}, true}};
+	auto outer = qsvt_tools::circuit::Controls::make(outer_values);
+	REQUIRE(outer.has_value());
+	auto controlled = qsvt_tools::circuit::freeze(
+			qsvt_tools::circuit::control(
+					qsvt_tools::circuit::share(transform->circuit()), *outer),
+			qsvt_tools::circuit::RegisterShape{transform->circuit().shape().qubits +
+	                                       1U});
+	REQUIRE(controlled.has_value());
+	check_same_dense_payloads(qsvt_tools::circuit::storage_stats(*controlled),
+	                          baseline);
+
 	CHECK(transform->layout() == layout);
 	CHECK(transform->layout()->input() == input);
+	CHECK(moved.layout() == layout);
+	CHECK(moved.layout()->input() == input);
 }
 
 TEST_CASE(
-		"Hermitianized query counts and dense storage are degree exact",
+		"hermitianized query counts and dense storage are degree exact",
 		"[qsvt_transforms][typed][gqsvt][hermitianized][recording][storage]") {
 	auto encoding = admitted(square_nonhermitian_source());
 	auto const source_stats =
@@ -323,7 +406,7 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE("Hermitianized GQSVT rejects reduced controls and Task 19 routes",
+TEST_CASE("hermitianized GQSVT rejects reduced controls and Task 19 routes",
           "[qsvt_transforms][typed][gqsvt][hermitianized][rejection]") {
 	constexpr auto psi = std::array{0.23, -0.41};
 	constexpr auto phi = std::array{0.37, -0.29};

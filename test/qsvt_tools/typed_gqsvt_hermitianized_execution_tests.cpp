@@ -99,6 +99,39 @@ auto block_encoding(Eigen::MatrixXcd normalized,
 	        .alpha = alpha};
 }
 
+auto identity_extended_block_encoding(Eigen::MatrixXcd const& normalized,
+                                      double alpha = 1.0)
+		-> BlockEncoding<Eigen::MatrixXcd> {
+	constexpr auto ambient = Eigen::Index{8};
+	auto const left_dimension = normalized.rows();
+	auto const right_dimension = normalized.cols();
+	auto const canonical_dimension = left_dimension + right_dimension;
+	REQUIRE(canonical_dimension < ambient);
+
+	auto canonical =
+			Eigen::MatrixXcd::Zero(canonical_dimension, canonical_dimension).eval();
+	canonical.topLeftCorner(left_dimension, right_dimension) = normalized;
+	canonical.topRightCorner(left_dimension, left_dimension) =
+			sqrt_positive(Eigen::MatrixXcd::Identity(left_dimension, left_dimension) -
+	                  normalized * normalized.adjoint());
+	canonical.bottomLeftCorner(right_dimension, right_dimension) = sqrt_positive(
+			Eigen::MatrixXcd::Identity(right_dimension, right_dimension) -
+			normalized.adjoint() * normalized);
+	canonical.bottomRightCorner(right_dimension, left_dimension) =
+			-normalized.adjoint();
+
+	auto oracle = Eigen::MatrixXcd::Identity(ambient, ambient).eval();
+	oracle.topLeftCorner(canonical_dimension, canonical_dimension) = canonical;
+	auto left = Eigen::MatrixXcd::Zero(ambient, left_dimension).eval();
+	left.topRows(left_dimension).setIdentity();
+	auto right = Eigen::MatrixXcd::Zero(ambient, right_dimension).eval();
+	right.topRows(right_dimension).setIdentity();
+	return {.U = std::move(oracle),
+	        .PiL = std::move(left),
+	        .PiR = std::move(right),
+	        .alpha = alpha};
+}
+
 auto noncoordinate_basis() -> Eigen::Matrix4cd {
 	return ((Eigen::Matrix4cd{} << 1.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, -1.0, 1.0,
 	         1.0, -1.0, -1.0, 1.0, -1.0, -1.0, 1.0)
@@ -223,7 +256,7 @@ auto load_legacy_blocks() -> std::pair<Eigen::MatrixXcd, Eigen::MatrixXcd> {
 }  // namespace
 
 TEST_CASE(
-		"Hermitianized QuEST execution matches the independent B18 B19 unitary",
+		"hermitianized QuEST execution matches the independent B18 B19 unitary",
 		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][dense]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
@@ -244,7 +277,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Hermitianized odd even and C20 blocks match dense and SVD references",
+		"hermitianized odd even and C20 blocks match dense and SVD references",
 		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][svd]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
@@ -313,7 +346,56 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE("Hermitianized odd and even blocks match the isolated legacy route",
+TEST_CASE(
+		"hermitianized canonical identity extension preserves padded right space",
+		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][padding]") {
+	constexpr auto psi = std::array{0.23, -0.41, 0.17};
+	constexpr auto phi = std::array{0.37, -0.29, 0.61};
+	auto controls = admitted_controls(psi, phi);
+	auto const coefficients = mixed_coefficients();
+	// The fourth right-space coordinate is the canonical power-of-two padding
+	// of an original 1-by-3 logical matrix.  The resulting 5-by-5 canonical
+	// dilation is then identity-extended to the 8-dimensional oracle ambient.
+	auto normalized = Eigen::MatrixXcd::Zero(1, 4).eval();
+	normalized(0, 0) = std::complex<double>{0.54, 0.12};
+	auto source = identity_extended_block_encoding(normalized, 1.3);
+	REQUIRE(source.U.rows() == 8);
+	REQUIRE(source.PiR.cols() == 4);
+	REQUIRE(source.PiL.cols() + source.PiR.cols() == 5);
+	REQUIRE(source.U.rows() > source.PiL.cols() + source.PiR.cols());
+	REQUIRE(source.U.isUnitary(2e-12));
+
+	auto even = transform(source, controls, GQSVTPostselection::Even);
+	auto full = transform(source, controls, GQSVTPostselection::None);
+	auto const dense = reference::full_transform(source.U, source.PiL, source.PiR,
+	                                             controls.sequence().gates);
+	auto const jr = reference::j_right(source.PiR);
+	auto const dense_even = reference::extract(dense, jr, jr);
+	auto const svd_even =
+			reference::even_right_singular_transform(normalized, coefficients);
+	auto const quest_even = execute_block(even, jr, jr);
+	CHECK(dense_even.isApprox(svd_even, 8e-10));
+	CHECK(quest_even.isApprox(svd_even, 8e-10));
+
+	auto const p_zero = reference::chebyshev_value(0.0, coefficients, false);
+	REQUIRE(std::abs(p_zero) > 0.05);
+	auto const padded_response = (p_zero * Eigen::Matrix3cd::Identity()).eval();
+	CHECK(svd_even.bottomRightCorner(3, 3).isApprox(padded_response, 2e-12));
+	CHECK(dense_even.bottomRightCorner(3, 3).isApprox(padded_response, 8e-10));
+	CHECK(quest_even.bottomRightCorner(3, 3).isApprox(padded_response, 8e-10));
+
+	auto hermitian = Eigen::MatrixXcd::Zero(5, 5).eval();
+	hermitian.topRightCorner(1, 4) = normalized;
+	hermitian.bottomLeftCorner(4, 1) = normalized.adjoint();
+	auto const analytic_full =
+			reference::chebyshev_matrix_transform(hermitian, coefficients);
+	auto const jbar = reference::j_bar(source.PiL, source.PiR);
+	auto const dense_full = reference::extract(dense, jbar, jbar);
+	CHECK(dense_full.isApprox(analytic_full, 8e-10));
+	CHECK(execute_block(full, jbar, jbar).isApprox(analytic_full, 8e-10));
+}
+
+TEST_CASE("hermitianized odd and even blocks match the isolated legacy route",
           "[qsvt_transforms][typed][gqsvt][hermitianized][quest][legacy]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
@@ -334,7 +416,7 @@ TEST_CASE("Hermitianized odd and even blocks match the isolated legacy route",
 }
 
 TEST_CASE(
-		"Hermitianized degree zero and postselection probability are exact",
+		"hermitianized degree zero and postselection probability are exact",
 		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][probability]") {
 	SECTION("degree zero") {
 		constexpr auto psi = std::array{0.37};
@@ -379,7 +461,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"an outer control detects Hermitianized absolute phase",
+		"an outer control detects hermitianized absolute phase",
 		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][controlled_phase]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};

@@ -22,6 +22,7 @@
 #include <numbers>
 #include <ranges>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -254,6 +255,67 @@ TEST_CASE("typed direct GQSVT aggregate publishes immutable route metadata",
 		CHECK(transform->guarantee().validation.postselection_layout);
 		CHECK_FALSE(
 				transform->guarantee().validation.polynomial_has_required_parity);
+	}
+}
+
+TEST_CASE("typed direct and Auto GQSVT preserve the source guarantee",
+          "[qsvt_transforms][typed][gqsvt][direct][guarantee]") {
+	auto source = scalar_hermitian_encoding(0.37, 1.25);
+	auto source_guarantee = qsvt_tools::analysis::BlockEncodingGuarantee{
+			.alpha = 1.25,
+			.block_error = 0.125,
+			.full_oracle_error = 0.0625,
+			.provenance = "caller-certified direct source",
+			.validation =
+					{
+							.polynomial_has_required_parity = true,
+							.qsvt_bounded = true,
+							.reference_contractive = true,
+							.observed_unitarity_defect = 0.03125,
+							.observed_isometry_defect = 0.015625,
+							.observed_oracle_hermiticity_defect = 0.0,
+							.hermiticity_tolerance = 2e-13,
+							.assumptions = {"caller direct premise"},
+							.provenance = {"independent direct source audit"},
+					},
+	};
+	auto encoding = qsvt_tools::encoding::from_block_encoding(
+			source, std::move(source_guarantee));
+	REQUIRE(encoding.has_value());
+	constexpr auto psi = std::array{0.23, -0.41};
+	constexpr auto phi = std::array{0.37, -0.29};
+	auto controls = direct_controls(psi, phi);
+
+	for (auto const strategy :
+	     {GQSVTStrategy::DirectHermitian, GQSVTStrategy::Auto}) {
+		CAPTURE(static_cast<int>(strategy));
+		auto transform = direct_transform(*encoding, controls,
+		                                  GQSVTPostselection::None, strategy);
+		REQUIRE(transform.has_value());
+		auto const& guarantee = transform->guarantee();
+		CHECK(guarantee.alpha == Catch::Approx(1.25));
+		CHECK(guarantee.block_error == Catch::Approx(0.125));
+		REQUIRE(guarantee.full_oracle_error.has_value());
+		CHECK(*guarantee.full_oracle_error == Catch::Approx(0.0625));
+		CHECK(guarantee.provenance.find("caller-certified direct source") !=
+		      std::string::npos);
+		CHECK(guarantee.validation.observed_unitarity_defect == 0.03125);
+		CHECK(guarantee.validation.observed_isometry_defect == 0.015625);
+		CHECK(guarantee.validation.observed_oracle_hermiticity_defect == 0.0);
+		CHECK(guarantee.validation.hermiticity_tolerance == 2e-13);
+		CHECK(std::ranges::find(guarantee.validation.assumptions,
+		                        "caller direct premise") !=
+		      guarantee.validation.assumptions.end());
+		CHECK(std::ranges::find(guarantee.validation.provenance,
+		                        "independent direct source audit") !=
+		      guarantee.validation.provenance.end());
+		CHECK(std::ranges::any_of(
+				guarantee.validation.provenance, [](std::string const& evidence) {
+					return evidence.find("Suenderhauf") != std::string::npos;
+				}));
+		CHECK_FALSE(guarantee.validation.polynomial_has_required_parity);
+		CHECK_FALSE(guarantee.validation.qsvt_bounded);
+		CHECK_FALSE(guarantee.validation.reference_contractive);
 	}
 }
 
