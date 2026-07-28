@@ -318,6 +318,22 @@ add_public_header_checks(
 	CHECK_TARGET
 	public_header_checks
 )
+add_public_header_checks(
+	TARGET
+	qsvt_analysis
+	FILE_SET
+	qsvt_headers
+	CHECK_TARGET
+	public_header_checks
+)
+add_public_header_checks(
+	TARGET
+	qsvt_quest_diagnostics
+	FILE_SET
+	qsvt_headers
+	CHECK_TARGET
+	public_header_checks
+)
 
 catch_discover_tests(
 	unit_tests_circuit_core
@@ -857,6 +873,7 @@ add_custom_target(
 target_sources(
 	unit_tests_qsvt_transforms
 	PRIVATE typed_standard_qsvt_tests.cpp
+			error_analysis_tests.cpp
 			typed_standard_qsvt_execution_tests.cpp
 			typed_gqsvt_direct_tests.cpp
 			typed_gqsvt_direct_execution_tests.cpp
@@ -889,6 +906,8 @@ target_link_libraries(
 				quest_qsvt::quest_test_support
 				qsvt_transforms
 				qsvt_quest_executor
+				qsvt_analysis
+				qsvt_quest_diagnostics
 				glaze::glaze
 				spdlog::spdlog_header_only
 )
@@ -970,7 +989,6 @@ add_executable(unit_tests_qsvt)
 target_sources(
 	unit_tests_qsvt
 	PRIVATE qsvt_gqsvt_tests.cpp
-					error_analysis_tests.cpp
 					legacy_transform_contract_tests.cpp
 					qsvt_inverse_tests.cpp
 					qsvt_route_tests.cpp

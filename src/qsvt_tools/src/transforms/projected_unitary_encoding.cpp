@@ -121,10 +121,14 @@ auto admitted_relative_guarantee(double alpha)
 			.provenance = "exact relative to the admitted logical block",
 			.validation =
 					{
+							.normalization_semantics = true,
+							.absolute_block_error_semantics = true,
 							.finite_matrices = true,
 							.power_of_two_dimensions = true,
 							.normalized_isometries = true,
 							.encoding_contractive = true,
+							.projected_unitary_subspaces = true,
+							.finite_certificate_data = true,
 							.assumptions =
 									{"block_error is zero only relative to the caller-supplied "
 	                 "admitted logical block"},

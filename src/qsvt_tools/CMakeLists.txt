@@ -214,6 +214,76 @@ target_sources(
 
 target_link_libraries(qsvt_quest_executor PUBLIC qsvt_transforms)
 
+add_library(qsvt_analysis)
+add_library(quest_qsvt::analysis ALIAS qsvt_analysis)
+target_compile_features(qsvt_analysis PUBLIC cxx_std_23)
+target_compile_definitions(
+	qsvt_analysis
+	PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
+)
+set_target_properties(
+	qsvt_analysis
+	PROPERTIES
+		EXPORT_NAME analysis
+		QSVT_CIRCUIT_IR_FAMILY typed
+		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
+)
+target_link_libraries(
+	qsvt_analysis
+	PUBLIC qsvt_transforms
+	PRIVATE quest_qsvt_options quest_qsvt_warnings
+)
+target_sources(
+	qsvt_analysis
+	PUBLIC FILE_SET
+				 qsvt_headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/error_analysis.hpp
+	PRIVATE src/error_analysis.cpp
+)
+
+if(TARGET qsvt_quest_executor)
+	add_library(qsvt_quest_diagnostics)
+	add_library(quest_qsvt::quest_diagnostics ALIAS qsvt_quest_diagnostics)
+	target_compile_features(qsvt_quest_diagnostics PUBLIC cxx_std_23)
+	target_compile_definitions(
+		qsvt_quest_diagnostics
+		PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
+	)
+	set_target_properties(
+		qsvt_quest_diagnostics
+		PROPERTIES
+			EXPORT_NAME quest_diagnostics
+			QSVT_CIRCUIT_IR_FAMILY typed
+			INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
+	)
+	target_include_directories(
+		qsvt_quest_diagnostics
+		PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src
+	)
+	target_link_libraries(
+		qsvt_quest_diagnostics
+		PUBLIC qsvt_transforms qsvt_analysis qsvt_quest_executor QuEST::QuEST
+		PRIVATE quest_qsvt_options quest_qsvt_warnings
+	)
+	target_sources(
+		qsvt_quest_diagnostics
+		PUBLIC FILE_SET
+				 qsvt_headers
+				 TYPE
+				 HEADERS
+				 BASE_DIRS
+				 include
+				 FILES
+				 include/backend/quest_diagnostics.hpp
+		PRIVATE src/backend/quest/diagnostics.cpp
+	)
+endif()
+
 add_library(qsvt_legacy_tools)
 target_compile_features(qsvt_legacy_tools PUBLIC cxx_std_23)
 target_compile_definitions(
@@ -250,7 +320,6 @@ target_link_libraries(
 target_sources(
 	qsvt_legacy_tools
 	PRIVATE src/base.cpp
-					src/error_analysis.cpp
 					src/circuit/factories.cpp
 					src/circuit/gate_transforms.cpp
 					src/circuit/gqsvt_builders.cpp

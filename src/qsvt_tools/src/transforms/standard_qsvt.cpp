@@ -309,35 +309,34 @@ auto shifted_layout(encoding::ProjectedSubspace const& subspace)
 }
 
 auto source_guarantee(ProjectedEncoding const& encoding,
-                      double block_error,
-                      std::string provenance)
+                      std::optional<double> block_error,
+                      std::optional<std::string> provenance)
 		-> analysis::BlockEncodingGuarantee {
-	return {
-			.alpha = encoding.alpha(),
-			.block_error = block_error,
-			.full_oracle_error = std::nullopt,
-			.provenance = std::move(provenance),
-			.validation =
-					{
-							.finite_matrices = true,
-							.power_of_two_dimensions = true,
-							.unitary_controls = true,
-							.controls_disjoint = true,
-							.normalized_isometries = true,
-							.route_contract = true,
-							.postselection_layout = true,
-							.polynomial_has_required_parity = true,
-							.qsvt_bounded = true,
-							.reference_contractive = false,
-							.encoding_contractive = true,
-							.assumptions =
-									{"phase sequence defines the admitted QSP response",
-	                 "payload validity was checked at admission; exact "
-	                 "numerical defects were not retained"},
-							.provenance =
-									{"Tang--Tian Definition 7, Theorem 10, and Remark 11"},
-					},
-	};
+	auto result = encoding.source_guarantee();
+	if (block_error) {
+		result.block_error = *block_error;
+	}
+	if (provenance) {
+		result.provenance = std::move(*provenance);
+	}
+	result.validation.unitary_controls = true;
+	result.validation.controls_disjoint = true;
+	result.validation.route_contract = true;
+	result.validation.postselection_layout = true;
+	result.validation.polynomial_has_required_parity = true;
+	result.validation.qsvt_bounded = true;
+	result.validation.encoding_contractive = true;
+	result.validation.projected_unitary_subspaces = true;
+	result.validation.standard_route_and_extraction = true;
+	result.validation.degree_matches_phase_sequence = true;
+	result.validation.phase_response_linked = true;
+	result.validation.qsp_completion = true;
+	result.validation.finite_certificate_data = true;
+	result.validation.assumptions.push_back(
+			"phase sequence defines the admitted QSP response");
+	result.validation.provenance.push_back(
+			"Tang--Tian Definition 7, Theorem 10, and Remark 11");
+	return result;
 }
 
 auto conjugate_projector_phases(std::span<double const> phases)
@@ -426,8 +425,9 @@ auto freeze_transform(ProjectedEncoding const& encoding,
                       PositiveBranch positive,
                       ConjugateBranch conjugate,
                       std::size_t degree,
-                      double block_error,
-                      std::string provenance) -> TransformResult {
+                      std::optional<double> block_error,
+                      std::optional<std::string> provenance)
+		-> TransformResult {
 	auto controls = response_control();
 	if (!controls) {
 		return std::unexpected(controls.error());
@@ -480,8 +480,9 @@ auto freeze_transform(ProjectedEncoding const& encoding,
 
 auto create_canonical_transform(ProjectedEncoding const& encoding,
                                 CanonicalPhases const& canonical,
-                                double block_error,
-                                std::string provenance) -> TransformResult {
+                                std::optional<double> block_error,
+                                std::optional<std::string> provenance)
+		-> TransformResult {
 	if (auto valid = validate_projected_encoding(encoding); !valid) {
 		return std::unexpected(valid.error());
 	}
@@ -588,13 +589,44 @@ auto create_matrix_transform(Eigen::MatrixXcd const& matrix,
 				error(TransformBuildErrorCode::invalid_encoding,
 		          "block-encoding factory did not produce an encoding")};
 	}
-	auto admitted = encoding::from_block_encoding(*source, hermiticity_tolerance);
-	if (!admitted) {
-		return std::unexpected(admitted.error());
+	// Preserve admission error taxonomy before performing matrix-level residual
+	// checks; the factory itself is still invoked exactly once.
+	auto structurally_admitted =
+			encoding::from_block_encoding(*source, hermiticity_tolerance);
+	if (!structurally_admitted) {
+		return std::unexpected(structurally_admitted.error());
 	}
 	auto defect = validate_source_block(matrix, *source);
 	if (!defect) {
 		return std::unexpected(defect.error());
+	}
+	auto padded = block_encoding::pad_matrix_to_power_of_2(matrix).eval();
+	auto norm = spectral_norm(padded);
+	if (!norm) {
+		return std::unexpected(norm.error());
+	}
+	auto guarantee = analysis::BlockEncodingGuarantee{
+			.alpha = source->alpha,
+			.block_error = *defect,
+			.provenance = factory ? "validated custom source block encoding"
+	                          : "canonical source block encoding",
+			.validation =
+					{
+							.normalization_semantics = true,
+							.absolute_block_error_semantics = true,
+							.finite_matrices = true,
+							.power_of_two_dimensions = true,
+							.normalized_isometries = true,
+							.reference_contractive = *norm <= source->alpha * (1.0 + 1e-10),
+							.encoding_contractive = true,
+							.finite_certificate_data = true,
+							.provenance = {"matrix factory independent residual check"},
+					},
+	};
+	auto admitted = encoding::from_block_encoding(*source, std::move(guarantee),
+	                                              hermiticity_tolerance);
+	if (!admitted) {
+		return std::unexpected(admitted.error());
 	}
 	return create_canonical_transform(
 			*admitted, canonical, *defect,
@@ -612,10 +644,8 @@ auto create_qsvt_transform(
 		return std::unexpected(valid.error());
 	}
 	auto canonical = qsp_tools::solvers::lower_to_canonical(phases);
-	return create_canonical_transform(
-			encoding, canonical, 0.0,
-			"validated projected-unitary encoding; zero source block error is "
-			"relative to its admitted logical block");
+	return create_canonical_transform(encoding, canonical, std::nullopt,
+	                                  std::nullopt);
 }
 
 auto create_qsvt_transform(
@@ -626,10 +656,8 @@ auto create_qsvt_transform(
 		return std::unexpected(valid.error());
 	}
 	auto canonical = qsp_tools::solvers::lower_to_canonical(phases);
-	return create_canonical_transform(
-			encoding, canonical, 0.0,
-			"validated projected-unitary encoding; zero source block error is "
-			"relative to its admitted logical block");
+	return create_canonical_transform(encoding, canonical, std::nullopt,
+	                                  std::nullopt);
 }
 
 auto create_qsvt_transform(

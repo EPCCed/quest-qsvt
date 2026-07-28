@@ -1,164 +1,684 @@
-#include "error_analysis.hpp"
+#include <backend/quest_diagnostics.hpp>
+#include <error_analysis.hpp>
+#include <qsvt.hpp>
+#include <standard_qsvt.hpp>
+
+#include <circuit/circuit.hpp>
 
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <array>
+#include <cmath>
+#include <concepts>
+#include <expected>
 #include <limits>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
-using namespace qsvt_tools::analysis;
-using Catch::Matchers::WithinAbs;
 
-auto theorem_evidence() -> ValidationEvidence {
-	return ValidationEvidence{
-			.finite_matrices = true,
-			.power_of_two_dimensions = true,
-			.unitary_controls = true,
-			.controls_disjoint = true,
-			.normalized_isometries = true,
-			.route_contract = true,
-			.postselection_layout = true,
-			.polynomial_has_required_parity = true,
-			.qsvt_bounded = true,
-			.reference_contractive = true,
-			.encoding_contractive = true,
+using qsvt_tools::GQSVTTransform;
+using qsvt_tools::QSVTTransform;
+using qsvt_tools::analysis::BlockEncodingGuarantee;
+using qsvt_tools::analysis::EmpiricalTransformEvidence;
+using qsvt_tools::analysis::ErrorBudget;
+using qsvt_tools::analysis::ErrorEstimationOptions;
+using qsvt_tools::analysis::GuaranteeError;
+using qsvt_tools::analysis::TransformErrorReport;
+using qsvt_tools::analysis::TransformReference;
+using qsvt_tools::analysis::ValidationEvidence;
+using qsvt_tools::backend::quest::QuESTExecutor;
+
+using StandardEstimate = auto (*)(QSVTTransform const&, ErrorBudget)
+		-> std::expected<TransformErrorReport, GuaranteeError>;
+using GeneralizedEstimate = auto (*)(GQSVTTransform const&, ErrorBudget)
+		-> std::expected<TransformErrorReport, GuaranteeError>;
+using StandardDiagnostic = auto (*)(QSVTTransform const&,
+                                    QuESTExecutor const&,
+                                    TransformReference const&,
+                                    ErrorEstimationOptions const&)
+		-> std::expected<EmpiricalTransformEvidence, GuaranteeError>;
+using GeneralizedDiagnostic = auto (*)(GQSVTTransform const&,
+                                       QuESTExecutor const&,
+                                       TransformReference const&,
+                                       ErrorEstimationOptions const&)
+		-> std::expected<EmpiricalTransformEvidence, GuaranteeError>;
+
+static_assert(std::same_as<decltype(static_cast<StandardEstimate>(
+															 &qsvt_tools::analysis::estimate_standard)),
+                           StandardEstimate>);
+static_assert(std::same_as<decltype(static_cast<GeneralizedEstimate>(
+															 &qsvt_tools::analysis::estimate_generalized)),
+                           GeneralizedEstimate>);
+static_assert(
+		std::same_as<decltype(static_cast<StandardDiagnostic>(
+										 &qsvt_tools::analysis::estimate_empirical_transform)),
+                 StandardDiagnostic>);
+static_assert(
+		std::same_as<decltype(static_cast<GeneralizedDiagnostic>(
+										 &qsvt_tools::analysis::estimate_empirical_transform)),
+                 GeneralizedDiagnostic>);
+
+template <class... Arguments>
+concept EmpiricallyEstimable = requires(Arguments&&... arguments) {
+	qsvt_tools::analysis::estimate_empirical_transform(
+			std::forward<Arguments>(arguments)...);
+};
+
+static_assert(!EmpiricallyEstimable<qsvt_tools::circuit::UnitaryCircuit const&,
+                                    TransformReference const&,
+                                    ErrorEstimationOptions const&>);
+
+auto exact_product_left() -> BlockEncodingGuarantee {
+	return {
+			.alpha = 2.0,
+			.block_error = 1.0 / 8.0,
+			.full_oracle_error = 1.0 / 64.0,
+			.provenance = "A",
+			.validation =
+					{
+							.finite_matrices = true,
+							.power_of_two_dimensions = true,
+							.unitary_controls = true,
+							.controls_disjoint = true,
+							.normalized_isometries = true,
+							.route_contract = true,
+							.postselection_layout = true,
+							.polynomial_has_required_parity = true,
+							.qsvt_bounded = true,
+							.reference_contractive = true,
+							.encoding_contractive = true,
+							.observed_unitarity_defect = 7.0 / 64.0,
+							.assumptions = {"A assumption"},
+							.provenance = {"A evidence"},
+					},
 	};
 }
+
+auto exact_product_right() -> BlockEncodingGuarantee {
+	auto result = exact_product_left();
+	result.alpha = 3.0;
+	result.block_error = 1.0 / 16.0;
+	result.full_oracle_error = 3.0 / 128.0;
+	result.provenance = "B";
+	result.validation.reference_contractive = false;
+	result.validation.observed_unitarity_defect.reset();
+	result.validation.assumptions = {"B assumption"};
+	result.validation.provenance = {"B evidence"};
+	return result;
+}
+
+auto complete_standard_guarantee() -> BlockEncodingGuarantee {
+	auto result = BlockEncodingGuarantee{
+			.alpha = 8.0,
+			.block_error = 1.0 / 32.0,
+			.full_oracle_error = 1.0 / 128.0,
+			.provenance = "independently validated source",
+			.validation = {.normalization_semantics = true,
+	                   .absolute_block_error_semantics = true},
+	};
+	result.validation.reference_contractive = true;
+	result.validation.encoding_contractive = true;
+	result.validation.projected_unitary_subspaces = true;
+	result.validation.standard_route_and_extraction = true;
+	result.validation.degree_matches_phase_sequence = true;
+	result.validation.phase_response_linked = true;
+	result.validation.polynomial_has_required_parity = true;
+	result.validation.qsp_completion = true;
+	result.validation.finite_certificate_data = true;
+	result.validation.observed_unitarity_defect = 1.0 / 1024.0;
+	result.validation.assumptions = {"source assumption"};
+	result.validation.provenance = {"source evidence"};
+	return result;
+}
+
+auto standard_transform(BlockEncodingGuarantee guarantee)
+		-> qsvt_tools::QSVTTransform {
+	auto column = Eigen::MatrixXcd::Zero(2, 1).eval();
+	column(0, 0) = 1.0;
+	auto source = qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>{
+			.U = Eigen::Matrix2cd::Identity(),
+			.PiL = column,
+			.PiR = column,
+			.alpha = guarantee.alpha,
+	};
+	auto encoding =
+			qsvt_tools::encoding::from_block_encoding(source, std::move(guarantee));
+	REQUIRE(encoding.has_value());
+	constexpr auto raw = std::array{0.11, -0.23, 0.37, -0.41};
+	auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
+	REQUIRE(phases.has_value());
+	auto transform = qsvt_tools::create_qsvt_transform(*encoding, *phases);
+	REQUIRE(transform.has_value());
+	return std::move(*transform);
+}
+
+auto generalized_source(BlockEncodingGuarantee guarantee, bool hermitian)
+		-> qsvt_tools::encoding::ProjectedUnitaryEncodingCircuit {
+	auto left = Eigen::MatrixXcd::Zero(2, 1).eval();
+	left(0, 0) = 1.0;
+	auto right = left;
+	auto unitary = Eigen::Matrix2cd::Identity().eval();
+	if (!hermitian) {
+		right.setZero();
+		right(1, 0) = 1.0;
+		unitary << 0.0, 1.0, 1.0, 0.0;
+	}
+	auto source = qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>{
+			.U = unitary,
+			.PiL = left,
+			.PiR = right,
+			.alpha = guarantee.alpha,
+	};
+	auto encoding =
+			qsvt_tools::encoding::from_block_encoding(source, std::move(guarantee));
+	REQUIRE(encoding.has_value());
+	return std::move(*encoding);
+}
+
+auto identity_controls(qsvt_tools::GQSVTParity parity)
+		-> qsvt_tools::GQSVTControls {
+	auto sequence = qsp_tools::solvers::GQSPControlSequence<double>{
+			.gates = {Eigen::Matrix2cd::Identity(), Eigen::Matrix2cd::Identity()}};
+	auto controls =
+			parity == qsvt_tools::GQSVTParity::None
+					? qsvt_tools::GQSVTControls::direct(std::move(sequence))
+			: parity == qsvt_tools::GQSVTParity::Odd
+					? qsvt_tools::GQSVTControls::reduced_odd(std::move(sequence))
+					: qsvt_tools::GQSVTControls::reduced_even(std::move(sequence));
+	REQUIRE(controls.has_value());
+	return std::move(*controls);
+}
+
+auto generalized_transform(qsvt_tools::GQSVTStrategy route,
+                           qsvt_tools::GQSVTParity parity)
+		-> qsvt_tools::GQSVTTransform {
+	auto guarantee = complete_standard_guarantee();
+	guarantee.alpha = 2.0;
+	guarantee.block_error = 1.0 / 16.0;
+	guarantee.full_oracle_error = 1.0 / 32.0;
+	auto encoding =
+			generalized_source(std::move(guarantee),
+	                       route == qsvt_tools::GQSVTStrategy::DirectHermitian);
+	auto controls =
+			identity_controls(route == qsvt_tools::GQSVTStrategy::Multiplication
+	                          ? parity
+	                          : qsvt_tools::GQSVTParity::None);
+	auto request = parity == qsvt_tools::GQSVTParity::Odd
+	                   ? qsvt_tools::GQSVTPostselection::Odd
+	               : parity == qsvt_tools::GQSVTParity::Even
+	                   ? qsvt_tools::GQSVTPostselection::Even
+	                   : qsvt_tools::GQSVTPostselection::None;
+	auto transform =
+			qsvt_tools::create_gqsvt_transform(encoding, controls, request, route);
+	REQUIRE(transform.has_value());
+	return std::move(*transform);
+}
+
 }  // namespace
 
-TEST_CASE(
-		"block-encoding guarantees propagate product and hermitianization errors",
-		"[qsvt][error-analysis]") {
-	auto lhs = BlockEncodingGuarantee{
-			.alpha = 2.0, .block_error = 0.1, .provenance = "A"};
-	auto rhs = BlockEncodingGuarantee{
-			.alpha = 3.0, .block_error = 0.2, .provenance = "B"};
+TEST_CASE("guarantee validation rejects each malformed numeric field",
+          "[error-analysis][validation]") {
+	auto const invalid_values =
+			std::array{-1.0, std::numeric_limits<double>::infinity(),
+	               std::numeric_limits<double>::quiet_NaN()};
 
-	auto multiplied = product(lhs, rhs);
-	REQUIRE(multiplied.has_value());
-	CHECK_THAT(multiplied->alpha, WithinAbs(6.0, 1e-15));
-	CHECK_THAT(multiplied->block_error, WithinAbs(0.7, 1e-15));
-	CHECK_FALSE(multiplied->full_oracle_error.has_value());
+	for (auto const value : invalid_values) {
+		CAPTURE(value);
+		auto block = BlockEncodingGuarantee{};
+		block.block_error = value;
+		CHECK(qsvt_tools::analysis::validate(block) ==
+		      std::unexpected(GuaranteeError::InvalidError));
 
-	auto dilated = hermitianize(*multiplied);
-	REQUIRE(dilated.has_value());
-	CHECK_THAT(dilated->alpha, WithinAbs(6.0, 1e-15));
-	CHECK_THAT(dilated->block_error, WithinAbs(0.7, 1e-15));
+		auto eta = BlockEncodingGuarantee{};
+		eta.full_oracle_error = value;
+		CHECK(qsvt_tools::analysis::validate(eta) ==
+		      std::unexpected(GuaranteeError::InvalidError));
+
+		for (auto const field : std::views::iota(0, 4)) {
+			auto observed = BlockEncodingGuarantee{};
+			switch (field) {
+				case 0:
+					observed.validation.observed_unitarity_defect = value;
+					break;
+				case 1:
+					observed.validation.observed_isometry_defect = value;
+					break;
+				case 2:
+					observed.validation.observed_oracle_hermiticity_defect = value;
+					break;
+				case 3:
+					observed.validation.hermiticity_tolerance = value;
+					break;
+				default:
+					break;
+			}
+			CHECK(qsvt_tools::analysis::validate(observed) ==
+			      std::unexpected(GuaranteeError::InvalidError));
+		}
+	}
+
+	for (auto const alpha : {0.0, -1.0, std::numeric_limits<double>::infinity(),
+	                         std::numeric_limits<double>::quiet_NaN()}) {
+		auto guarantee = BlockEncodingGuarantee{.alpha = alpha};
+		CHECK(qsvt_tools::analysis::validate(guarantee) ==
+		      std::unexpected(GuaranteeError::InvalidNormalization));
+	}
+	CHECK(qsvt_tools::analysis::validate(BlockEncodingGuarantee{}).has_value());
+}
+
+TEST_CASE("budgets validate every entry and reject an overflowing total",
+          "[error-analysis][validation]") {
+	for (auto const field : std::views::iota(0, 4)) {
+		auto budget = ErrorBudget{};
+		auto const invalid =
+				field % 2 == 0 ? -1.0 : std::numeric_limits<double>::infinity();
+		switch (field) {
+			case 0:
+				budget.polynomial_approximation = invalid;
+				break;
+			case 1:
+				budget.phase_synthesis = invalid;
+				break;
+			case 2:
+				budget.encoding = invalid;
+				break;
+			case 3:
+				budget.execution = invalid;
+				break;
+			default:
+				break;
+		}
+		CHECK(qsvt_tools::analysis::validate(budget) ==
+		      std::unexpected(GuaranteeError::InvalidBudget));
+	}
+
+	auto const maximum = std::numeric_limits<double>::max();
+	auto const overflow = ErrorBudget{.polynomial_approximation = 0.75 * maximum,
+	                                  .phase_synthesis = 0.75 * maximum};
+	CHECK(overflow.total() ==
+	      std::unexpected(GuaranteeError::ArithmeticOverflow));
+	CHECK(ErrorBudget{.polynomial_approximation = 1.0 / 8.0,
+	                  .phase_synthesis = 1.0 / 16.0,
+	                  .encoding = 1.0 / 32.0,
+	                  .execution = 1.0 / 32.0}
+	          .total() == 0.25);
 }
 
 TEST_CASE(
-		"standard error report emits theorem bound only with recorded premises",
-		"[qsvt][error-analysis]") {
-	auto guarantee = BlockEncodingGuarantee{
-			.alpha = 2.0,
-			.block_error = 0.02,
-			.full_oracle_error = 0.001,
-			.provenance = "fixture",
-			.validation = theorem_evidence(),
+		"product guarantees use exact block arithmetic and conjunctive evidence",
+		"[error-analysis][propagation]") {
+	auto product = qsvt_tools::analysis::product(exact_product_left(),
+	                                             exact_product_right());
+	REQUIRE(product.has_value());
+	CHECK(product->alpha == 6.0);
+	CHECK(product->block_error == 0.5);
+	CHECK(product->full_oracle_error == 5.0 / 128.0);
+	CHECK(product->provenance == "product(A,B)");
+	CHECK_FALSE(product->validation.reference_contractive);
+	CHECK(product->validation.encoding_contractive);
+	CHECK(product->validation.observed_unitarity_defect == 7.0 / 64.0);
+	CHECK(product->validation.assumptions ==
+	      std::vector<std::string>{"A assumption", "B assumption"});
+	CHECK(product->validation.provenance ==
+	      std::vector<std::string>{"A evidence", "B evidence"});
+
+	auto missing = exact_product_right();
+	missing.full_oracle_error.reset();
+	REQUIRE(qsvt_tools::analysis::product(exact_product_left(), missing));
+	CHECK_FALSE(qsvt_tools::analysis::product(exact_product_left(), missing)
+	                ->full_oracle_error.has_value());
+	auto zero_left = exact_product_left();
+	auto zero_right = exact_product_right();
+	zero_left.full_oracle_error = 0.0;
+	zero_right.full_oracle_error = 0.0;
+	CHECK(
+			qsvt_tools::analysis::product(zero_left, zero_right)->full_oracle_error ==
+			0.0);
+}
+
+TEST_CASE(
+		"product and hermitianization reject finite-input arithmetic overflow",
+		"[error-analysis][propagation][validation]") {
+	auto left =
+			BlockEncodingGuarantee{.alpha = std::numeric_limits<double>::max()};
+	auto right = BlockEncodingGuarantee{.alpha = 2.0};
+	CHECK(qsvt_tools::analysis::product(left, right) ==
+	      std::unexpected(GuaranteeError::ArithmeticOverflow));
+
+	left = {.alpha = std::numeric_limits<double>::max() / 4.0,
+	        .block_error = 0.0};
+	right = {.alpha = 1.0, .block_error = 8.0};
+	CHECK(qsvt_tools::analysis::product(left, right) ==
+	      std::unexpected(GuaranteeError::ArithmeticOverflow));
+
+	left = {.alpha = 1.0,
+	        .block_error = 0.75 * std::numeric_limits<double>::max()};
+	right = left;
+	CHECK(qsvt_tools::analysis::product(left, right) ==
+	      std::unexpected(GuaranteeError::ArithmeticOverflow));
+}
+
+TEST_CASE(
+		"hermitianization preserves every source field except derivation "
+		"provenance",
+		"[error-analysis][propagation]") {
+	auto source = BlockEncodingGuarantee{
+			.alpha = 8.0,
+			.block_error = 3.0 / 32.0,
+			.full_oracle_error = 5.0 / 256.0,
+			.provenance = "source",
+			.validation =
+					{
+							.finite_matrices = true,
+							.power_of_two_dimensions = false,
+							.unitary_controls = true,
+							.controls_disjoint = false,
+							.normalized_isometries = true,
+							.route_contract = false,
+							.postselection_layout = true,
+							.polynomial_has_required_parity = false,
+							.qsvt_bounded = true,
+							.reference_contractive = false,
+							.encoding_contractive = true,
+							.observed_unitarity_defect = 1.0 / 512.0,
+							.observed_isometry_defect = 3.0 / 1024.0,
+							.observed_oracle_hermiticity_defect = 7.0 / 2048.0,
+							.hermiticity_tolerance = 1.0 / 4096.0,
+							.assumptions = {"first", "second"},
+							.provenance = {"evidence one", "evidence two"},
+					},
 	};
-	auto report = estimate_standard(guarantee, 5,
-	                                ErrorBudget{.polynomial_approximation = 0.1,
-	                                            .phase_synthesis = 0.01,
-	                                            .execution = 0.001});
+	auto result = qsvt_tools::analysis::hermitianize(source);
+	REQUIRE(result.has_value());
+	CHECK(result->alpha == 8.0);
+	CHECK(result->block_error == 3.0 / 32.0);
+	CHECK(result->full_oracle_error == 5.0 / 256.0);
+	CHECK(result->provenance == "hermitianization(source)");
+	CHECK(result->validation.finite_matrices ==
+	      source.validation.finite_matrices);
+	CHECK(result->validation.power_of_two_dimensions ==
+	      source.validation.power_of_two_dimensions);
+	CHECK(result->validation.unitary_controls ==
+	      source.validation.unitary_controls);
+	CHECK(result->validation.controls_disjoint ==
+	      source.validation.controls_disjoint);
+	CHECK(result->validation.normalized_isometries ==
+	      source.validation.normalized_isometries);
+	CHECK(result->validation.route_contract == source.validation.route_contract);
+	CHECK(result->validation.postselection_layout ==
+	      source.validation.postselection_layout);
+	CHECK(result->validation.polynomial_has_required_parity ==
+	      source.validation.polynomial_has_required_parity);
+	CHECK(result->validation.qsvt_bounded == source.validation.qsvt_bounded);
+	CHECK(result->validation.reference_contractive ==
+	      source.validation.reference_contractive);
+	CHECK(result->validation.encoding_contractive ==
+	      source.validation.encoding_contractive);
+	CHECK(result->validation.observed_unitarity_defect ==
+	      source.validation.observed_unitarity_defect);
+	CHECK(result->validation.observed_isometry_defect ==
+	      source.validation.observed_isometry_defect);
+	CHECK(result->validation.observed_oracle_hermiticity_defect ==
+	      source.validation.observed_oracle_hermiticity_defect);
+	CHECK(result->validation.hermiticity_tolerance ==
+	      source.validation.hermiticity_tolerance);
+	CHECK(result->validation.assumptions == source.validation.assumptions);
+	CHECK(result->validation.provenance == source.validation.provenance);
+}
+
+TEST_CASE(
+		"standard estimates preserve admitted evidence and use exact theorem "
+		"arithmetic",
+		"[error-analysis][standard]") {
+	auto transform = standard_transform(complete_standard_guarantee());
+	CHECK(transform.source_guarantee().block_error == 1.0 / 32.0);
+	CHECK(transform.source_guarantee().full_oracle_error == 1.0 / 128.0);
+	CHECK(transform.source_guarantee().validation.observed_unitarity_defect ==
+	      1.0 / 1024.0);
+	REQUIRE_FALSE(transform.source_guarantee().validation.assumptions.empty());
+	CHECK(transform.source_guarantee().validation.assumptions.front() ==
+	      "source assumption");
+
+	auto report = qsvt_tools::analysis::estimate_standard(
+			transform, {.polynomial_approximation = 1.0 / 64.0,
+	                .phase_synthesis = 1.0 / 128.0,
+	                .encoding = 1.0 / 256.0,
+	                .execution = 3.0 / 256.0});
 	REQUIRE(report.has_value());
-	CHECK(report->status == CertificationStatus::Certified);
-	REQUIRE(report->qsvt_robustness_bound.has_value());
-	CHECK_THAT(*report->qsvt_robustness_bound, WithinAbs(2.0, 1e-15));
-	REQUIRE(report->oracle_query_telescoping_bound.has_value());
-	CHECK_THAT(*report->oracle_query_telescoping_bound, WithinAbs(0.005, 1e-15));
-	CHECK_THAT(report->budget.encoding, WithinAbs(2.005, 1e-15));
-
-	guarantee.validation.qsvt_bounded = false;
-	auto withheld = estimate_standard(guarantee, 5);
-	REQUIRE(withheld.has_value());
-	CHECK(withheld->status == CertificationStatus::Uncertified);
-	CHECK_FALSE(withheld->qsvt_robustness_bound.has_value());
+	CHECK(report->status == qsvt_tools::analysis::CertificationStatus::Certified);
+	CHECK(report->route == qsvt_tools::analysis::TransformRoute::Standard);
+	CHECK(report->query_count == 3U);
+	CHECK(report->qsvt_robustness_bound == 3.0 / 4.0);
+	CHECK(report->oracle_query_telescoping_bound == 3.0 / 128.0);
+	CHECK(report->budget.encoding == 199.0 / 256.0);
+	CHECK(report->budget.total() == 13.0 / 16.0);
+	CHECK(report->missing_premises.empty());
 }
 
-TEST_CASE(
-		"generalized propagation preserves known budgets but remains uncertified",
-		"[qsvt][error-analysis]") {
-	auto guarantee = BlockEncodingGuarantee{
-			.alpha = 1.0,
-			.block_error = 1e-4,
-			.full_oracle_error = 2e-5,
-			.provenance = "generalized-fixture",
-	};
-	auto report =
-			estimate_generalized(guarantee, 7, TransformRoute::Multiplication,
-	                         ErrorBudget{.polynomial_approximation = 3e-4});
+TEST_CASE("standard estimates enumerate every missing theorem premise",
+          "[error-analysis][standard]") {
+	auto incomplete = complete_standard_guarantee();
+	incomplete.validation.normalization_semantics = false;
+	incomplete.validation.absolute_block_error_semantics = false;
+	incomplete.validation.reference_contractive = false;
+	auto report = qsvt_tools::analysis::estimate_standard(
+			standard_transform(std::move(incomplete)));
 	REQUIRE(report.has_value());
-	CHECK(report->status == CertificationStatus::Uncertified);
-	REQUIRE(report->oracle_query_telescoping_bound.has_value());
-	CHECK_THAT(*report->oracle_query_telescoping_bound, WithinAbs(1.4e-4, 1e-15));
+	CHECK(report->status ==
+	      qsvt_tools::analysis::CertificationStatus::Uncertified);
+	CHECK_FALSE(report->qsvt_robustness_bound.has_value());
+	CHECK(report->missing_premises ==
+	      std::vector{
+						qsvt_tools::analysis::StandardPremise::NormalizationSemantics,
+						qsvt_tools::analysis::StandardPremise::AbsoluteBlockErrorSemantics,
+						qsvt_tools::analysis::StandardPremise::ReferenceContractive});
 }
 
-TEST_CASE(
-		"error reports reject invalid guarantees, defects, and budget entries",
-		"[qsvt][error-analysis][validation]") {
-	auto const unmeasured = BlockEncodingGuarantee{};
-	CHECK_FALSE(unmeasured.validation.observed_unitarity_defect.has_value());
-	CHECK_FALSE(unmeasured.validation.observed_isometry_defect.has_value());
-	CHECK_FALSE(
-			unmeasured.validation.observed_oracle_hermiticity_defect.has_value());
-	CHECK_FALSE(unmeasured.validation.hermiticity_tolerance.has_value());
+TEST_CASE("SVD polynomial references retain even nullspace semantics",
+          "[error-analysis][reference]") {
+	auto source = Eigen::MatrixXcd::Zero(1, 2).eval();
+	source(0, 0) = 0.6;
+	auto even = qsvt_tools::analysis::reference_operator(
+			qsvt_tools::analysis::SVDPolynomialReference{
+					.normalized_source = source,
+					.polynomial =
+							[](double value) {
+								return std::complex<double>{0.25 + 0.5 * value * value};
+							},
+					.parity = qsvt_tools::GQSVTParity::Even});
+	REQUIRE(even.has_value());
+	REQUIRE(even->rows() == 2);
+	REQUIRE(even->cols() == 2);
+	CHECK(std::abs((*even)(0, 0) - 0.43) < 1e-13);
+	CHECK(std::abs((*even)(1, 1) - 0.25) < 1e-13);
+	CHECK(std::abs((*even)(0, 1)) < 1e-13);
 
-	auto invalid_alpha = BlockEncodingGuarantee{.alpha = 0.0};
-	CHECK(validate(invalid_alpha) ==
-	      std::unexpected(GuaranteeError::InvalidNormalization));
-
-	auto invalid_defect = BlockEncodingGuarantee{};
-	invalid_defect.validation.observed_unitarity_defect = -1.0;
-	CHECK(validate(invalid_defect) ==
-	      std::unexpected(GuaranteeError::InvalidError));
-
-	auto invalid_hermiticity_defect = BlockEncodingGuarantee{};
-	invalid_hermiticity_defect.validation.observed_oracle_hermiticity_defect =
-			-1.0;
-	CHECK(validate(invalid_hermiticity_defect) ==
-	      std::unexpected(GuaranteeError::InvalidError));
-
-	auto invalid_hermiticity_tolerance = BlockEncodingGuarantee{};
-	invalid_hermiticity_tolerance.validation.hermiticity_tolerance =
-			std::numeric_limits<double>::infinity();
-	CHECK(validate(invalid_hermiticity_tolerance) ==
-	      std::unexpected(GuaranteeError::InvalidError));
-
-	auto valid = BlockEncodingGuarantee{};
-	CHECK_FALSE(estimate_standard(valid, 2, ErrorBudget{.encoding = -1.0}));
-	CHECK_FALSE(estimate_generalized(
-			valid, 2, TransformRoute::Hermitianized,
-			ErrorBudget{.phase_synthesis = std::numeric_limits<double>::infinity()}));
+	auto odd = qsvt_tools::analysis::reference_operator(
+			qsvt_tools::analysis::SVDPolynomialReference{
+					.normalized_source = source,
+					.polynomial =
+							[](double value) { return std::complex<double>{0.5 * value}; },
+					.parity = qsvt_tools::GQSVTParity::Odd});
+	REQUIRE(odd.has_value());
+	REQUIRE(odd->rows() == 1);
+	REQUIRE(odd->cols() == 2);
+	CHECK(std::abs((*odd)(0, 0) - 0.3) < 1e-13);
+	CHECK(std::abs((*odd)(0, 1)) < 1e-13);
 }
 
-TEST_CASE("empirical diagnostics report observations rather than certificates",
-          "[qsvt][error-analysis]") {
-	qsvt_tools::circuit::Circuit const identity;
-	auto const layout = qsvt_tools::circuit::LogicalSubspaceLayout{
-			.query_qubits = {0},
-			.isometry = Eigen::Matrix2cd::Identity(),
+TEST_CASE("reference builders reject malformed inputs",
+          "[error-analysis][reference][validation]") {
+	auto nonfinite = Eigen::MatrixXcd::Ones(1, 1).eval();
+	nonfinite(0, 0) = std::numeric_limits<double>::infinity();
+	CHECK(qsvt_tools::analysis::reference_operator(
+						qsvt_tools::analysis::DenseReferenceOperator{nonfinite}) ==
+	      std::unexpected(GuaranteeError::InvalidReference));
+	CHECK(qsvt_tools::analysis::reference_operator(
+						qsvt_tools::analysis::SVDPolynomialReference{
+								.normalized_source = Eigen::MatrixXcd::Ones(1, 1),
+								.polynomial = {},
+								.parity = qsvt_tools::GQSVTParity::Odd}) ==
+	      std::unexpected(GuaranteeError::InvalidReference));
+	CHECK(qsvt_tools::analysis::reference_operator(
+						qsvt_tools::analysis::SVDPolynomialReference{
+								.normalized_source = Eigen::MatrixXcd::Ones(1, 1),
+								.polynomial = [](double) { return 1.0; },
+								.parity = qsvt_tools::GQSVTParity::None}) ==
+	      std::unexpected(GuaranteeError::UnsupportedReference));
+}
+
+TEST_CASE("generalized reports use semantic route query counts",
+          "[error-analysis][generalized]") {
+	struct Expected final {
+		qsvt_tools::GQSVTStrategy strategy;
+		qsvt_tools::GQSVTParity parity;
+		qsvt_tools::analysis::TransformRoute route;
+		std::size_t queries;
 	};
+	for (auto const fixture : std::array{
+					 Expected{qsvt_tools::GQSVTStrategy::DirectHermitian,
+	                  qsvt_tools::GQSVTParity::None,
+	                  qsvt_tools::analysis::TransformRoute::DirectHermitian, 1U},
+					 Expected{qsvt_tools::GQSVTStrategy::Hermitianized,
+	                  qsvt_tools::GQSVTParity::Odd,
+	                  qsvt_tools::analysis::TransformRoute::Hermitianized, 1U},
+					 Expected{qsvt_tools::GQSVTStrategy::Multiplication,
+	                  qsvt_tools::GQSVTParity::Even,
+	                  qsvt_tools::analysis::TransformRoute::Multiplication, 2U},
+					 Expected{qsvt_tools::GQSVTStrategy::Multiplication,
+	                  qsvt_tools::GQSVTParity::Odd,
+	                  qsvt_tools::analysis::TransformRoute::Multiplication,
+	                  3U}}) {
+		auto transform = generalized_transform(fixture.strategy, fixture.parity);
+		auto report = qsvt_tools::analysis::estimate_generalized(transform);
+		REQUIRE(report.has_value());
+		CAPTURE(static_cast<int>(fixture.strategy),
+		        static_cast<int>(fixture.parity));
+		CHECK(report->route == fixture.route);
+		CHECK(report->parity == fixture.parity);
+		CHECK(report->status ==
+		      qsvt_tools::analysis::CertificationStatus::Uncertified);
+		CHECK(report->query_count == fixture.queries);
+		CHECK(report->oracle_query_telescoping_bound ==
+		      static_cast<double>(fixture.queries) / 32.0);
+		CHECK_FALSE(report->qsvt_robustness_bound.has_value());
+		CHECK(report->intermediate_encoding.has_value() ==
+		      (fixture.route ==
+		       qsvt_tools::analysis::TransformRoute::Multiplication));
+	}
+}
+
+TEST_CASE("empirical diagnostics are opt-in and validate reference contracts",
+          "[error-analysis][diagnostics]") {
+	auto transform = standard_transform(complete_standard_guarantee());
+	auto const dense =
+			TransformReference{qsvt_tools::analysis::DenseReferenceOperator{
+					Eigen::MatrixXcd::Zero(1, 1)}};
+	CHECK(qsvt_tools::analysis::estimate_empirical_transform(
+						transform, QuESTExecutor{}, dense, {}) ==
+	      std::unexpected(GuaranteeError::DiagnosticsDisabled));
+	CHECK(qsvt_tools::analysis::estimate_empirical_transform(
+						transform, QuESTExecutor{}, dense,
+						ErrorEstimationOptions{.enabled = true,
+	                                 .dense_dimension_limit = 65}) ==
+	      std::unexpected(GuaranteeError::InvalidOptions));
+	CHECK(qsvt_tools::analysis::estimate_empirical_transform(
+						transform, QuESTExecutor{},
+						TransformReference{qsvt_tools::analysis::DenseReferenceOperator{
+								Eigen::MatrixXcd::Zero(2, 1)}},
+						ErrorEstimationOptions{.enabled = true}) ==
+	      std::unexpected(GuaranteeError::DimensionMismatch));
+	CHECK(qsvt_tools::analysis::estimate_empirical_transform(
+						transform, QuESTExecutor{},
+						TransformReference{qsvt_tools::analysis::SVDPolynomialReference{
+								.normalized_source = Eigen::MatrixXcd::Zero(1, 1),
+								.polynomial =
+										[](double value) {
+											return std::complex<double>{value * value};
+										},
+								.parity = qsvt_tools::GQSVTParity::Even}},
+						ErrorEstimationOptions{.enabled = true}) ==
+	      std::unexpected(GuaranteeError::UnsupportedReference));
+}
+
+TEST_CASE("dense and randomized diagnostics report reproducible observations",
+          "[error-analysis][diagnostics]") {
+	auto transform = standard_transform(complete_standard_guarantee());
 	auto const reference =
-			TransformReference{DenseReferenceOperator{Eigen::Matrix2cd::Identity()}};
-
-	auto dense = estimate_empirical_transform(
-			identity, layout, layout, reference, TransformRoute::Standard,
+			TransformReference{qsvt_tools::analysis::DenseReferenceOperator{
+					Eigen::MatrixXcd::Zero(1, 1)}};
+	auto dense = qsvt_tools::analysis::estimate_empirical_transform(
+			transform, QuESTExecutor{}, reference,
 			ErrorEstimationOptions{.enabled = true});
 	REQUIRE(dense.has_value());
-	CHECK_THAT(dense->observed_error, WithinAbs(0.0, 1e-15));
-	CHECK(dense->method == EmpiricalMethod::DenseSpectralNorm);
+	CHECK(dense->method ==
+	      qsvt_tools::analysis::EmpiricalMethod::DenseSpectralNorm);
+	CHECK(dense->route == qsvt_tools::analysis::TransformRoute::Standard);
 	CHECK_FALSE(dense->certified_upper_bound);
+	CHECK(std::isfinite(dense->observed_error));
 
-	auto randomized = estimate_empirical_transform(
-			identity, layout, layout, reference, TransformRoute::Standard,
+	auto const options = ErrorEstimationOptions{
+			.enabled = true,
+			.dense_dimension_limit = 0,
+			.probes = 5,
+			.power_iterations = 2,
+			.seed = 0x1234U,
+	};
+	auto first = qsvt_tools::analysis::estimate_empirical_transform(
+			transform, QuESTExecutor{}, reference, options);
+	auto second = qsvt_tools::analysis::estimate_empirical_transform(
+			transform, QuESTExecutor{}, reference, options);
+	REQUIRE(first.has_value());
+	REQUIRE(second.has_value());
+	CHECK(*first == *second);
+	CHECK(first->method ==
+	      qsvt_tools::analysis::EmpiricalMethod::RandomizedPowerIteration);
+	CHECK(first->seed == 0x1234U);
+	CHECK(first->probes == 5U);
+	CHECK(first->iterations == 2U);
+	CHECK_FALSE(first->certified_upper_bound);
+}
+
+TEST_CASE(
+		"odd multiplication diagnostics execute and reverse the complete stage "
+		"pipeline",
+		"[error-analysis][diagnostics][staged]") {
+	auto transform = generalized_transform(
+			qsvt_tools::GQSVTStrategy::Multiplication, qsvt_tools::GQSVTParity::Odd);
+	REQUIRE(transform.postselection().continuation().has_value());
+	auto const reference =
+			TransformReference{qsvt_tools::analysis::DenseReferenceOperator{
+					Eigen::MatrixXcd::Zero(1, 1)}};
+	auto exact = qsvt_tools::analysis::estimate_empirical_transform(
+			transform, QuESTExecutor{}, reference,
+			ErrorEstimationOptions{.enabled = true});
+	REQUIRE(exact.has_value());
+	CHECK(exact->route == qsvt_tools::analysis::TransformRoute::Multiplication);
+	CHECK(exact->method ==
+	      qsvt_tools::analysis::EmpiricalMethod::DenseSpectralNorm);
+
+	auto randomized = qsvt_tools::analysis::estimate_empirical_transform(
+			transform, QuESTExecutor{}, reference,
 			ErrorEstimationOptions{.enabled = true,
-	                           .dense_dimension_limit = 1,
-	                           .probes = 2,
+	                           .dense_dimension_limit = 0,
+	                           .probes = 3,
 	                           .power_iterations = 2,
-	                           .seed = 17});
+	                           .seed = 99});
 	REQUIRE(randomized.has_value());
-	CHECK_THAT(randomized->observed_error, WithinAbs(0.0, 1e-15));
-	CHECK(randomized->method == EmpiricalMethod::RandomizedPowerIteration);
-	CHECK(randomized->seed == 17);
+	CHECK(randomized->method ==
+	      qsvt_tools::analysis::EmpiricalMethod::RandomizedPowerIteration);
+	CHECK(randomized->observed_error == exact->observed_error);
 	CHECK_FALSE(randomized->certified_upper_bound);
+
+	CHECK(qsvt_tools::analysis::estimate_empirical_transform(
+						transform, QuESTExecutor{}, reference,
+						ErrorEstimationOptions{.enabled = true,
+	                                 .dense_dimension_limit = 0,
+	                                 .probes = 0,
+	                                 .power_iterations = 2}) ==
+	      std::unexpected(GuaranteeError::InvalidOptions));
 }
