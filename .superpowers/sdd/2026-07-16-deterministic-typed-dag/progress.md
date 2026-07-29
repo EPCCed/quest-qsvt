@@ -67,3 +67,18 @@ with compile-checked typed documentation. Fresh controller verification passed
 227 Hadamard, 55 driver, 3,820 transform, and 79,111 executor assertions, all
 26 scoped Hadamard/driver/removed-API CTests, all seven IR-isolation checks, the
 documentation and public-header targets, and the changed-file format/diff gates.
+
+Task 22: complete (commits `080c66a`..`db9dec3`, fresh review clean after one
+fix round). Both deterministic drivers now build, prepare, and execute only the
+typed QSVT/GQSVT contracts, retain py-qsp Wx and paper-native GQSP ordering,
+keep solve output subnormalised until explicit conditioning, and report the
+persistent, prepared, native, scratch, and state-vector memory categories
+separately. The review correction preserves complete QuEST preparation and
+execution causes beneath the backend-neutral stage context through both driver
+boundaries, and atomically isolates every temporary HDF5 artifact across
+parallel processes. Final verification passed the full 796-test preset, 3,857
+transform, 763 QSVT-driver, and 141 Hadamard-driver assertions, the standalone
+executor public-header probe, 700 parallel driver/CLI stress executions, and
+200 repetitions of the two former lock-contention cases. Controller reruns of
+the affected targets and the 70-test parallel slice were green; formatting,
+IR-boundary, status, and diff checks were clean. Task 23 is next.
