@@ -99,6 +99,9 @@ template <class Value>
 			return InstructionField::controls;
 		case ScratchField::coordinate_basis:
 			return InstructionField::matrix_dimension;
+		case ScratchField::coordinate_cover_entries:
+		case ScratchField::coordinate_cover_cubes:
+			return InstructionField::payloads;
 		case ScratchField::generation:
 			return InstructionField::projector_generation;
 		case ScratchField::arity:

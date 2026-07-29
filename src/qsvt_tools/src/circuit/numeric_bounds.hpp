@@ -30,4 +30,27 @@ using NumericBound = std::expected<double, NumericBoundIssue>;
 [[nodiscard]] auto accumulation_up(std::size_t operations,
                                    double magnitude_bound) -> NumericBound;
 
+namespace testing {
+
+struct DirectedSqrtWork final {
+	std::size_t calls{};
+	std::size_t binary_search_fallbacks{};
+	auto operator==(DirectedSqrtWork const&) const -> bool = default;
+};
+
+[[nodiscard]] auto sqrt_up_with_work(double value, DirectedSqrtWork& work)
+		-> NumericBound;
+[[nodiscard]] auto sqrt_down_with_work(double value, DirectedSqrtWork& work)
+		-> NumericBound;
+[[nodiscard]] auto sqrt_up_with_candidate(double value,
+                                          double candidate,
+                                          DirectedSqrtWork& work)
+		-> NumericBound;
+[[nodiscard]] auto sqrt_down_with_candidate(double value,
+                                            double candidate,
+                                            DirectedSqrtWork& work)
+		-> NumericBound;
+
+}  // namespace testing
+
 }  // namespace qsvt_tools::circuit

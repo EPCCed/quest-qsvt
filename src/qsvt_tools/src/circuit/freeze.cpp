@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -42,31 +43,53 @@ struct TracedSummary {
 	std::vector<GuardTrace> guards;
 };
 
-struct PlannedRef {
+auto summary_trace_count(TracedSummary const& summary) noexcept
+		-> std::uint64_t {
+	return static_cast<std::uint64_t>(summary.used.size()) +
+	       static_cast<std::uint64_t>(summary.targets.size()) +
+	       static_cast<std::uint64_t>(summary.guards.size());
+}
+
+struct TopologyRef {
 	bool imported{};
 	bool barrier{};
 	std::uint64_t local{};
 	std::shared_ptr<FrozenGraph const> graph;
-	TracedSummary summary;
 	bool empty{};
 };
+
+struct PlannedResult {
+	TopologyRef topology;
+	TracedSummary summary;
+};
+
+template <typename Type>
+concept CarriesTracedSummary = requires(Type value) { value.summary; };
+
+static_assert(!CarriesTracedSummary<TopologyRef>);
+static_assert(CarriesTracedSummary<PlannedResult>);
 
 struct PlannedNode {
 	NodeKind kind{NodeKind::empty};
 	ErasedGate gate;
-	std::vector<PlannedRef> children;
+	std::vector<TopologyRef> children;
 	std::vector<Control> controls;
 	std::int64_t offset{};
 };
 
 struct SequenceFrame {
-	std::size_t start{};
-	std::size_t child_count{};
+	std::size_t expected_child_count{};
+	std::size_t completed_child_count{};
+	std::size_t logical_child_count{};
+	std::vector<TopologyRef> children;
+	TracedSummary summary;
+	std::set<std::int64_t> used_coordinates;
+	std::set<std::int64_t> target_coordinates;
 };
 
 struct SharedMemo {
 	std::uintptr_t identity{};
-	PlannedRef reference;
+	PlannedResult result;
 	ExpressionPath first_child_path;
 };
 
@@ -82,6 +105,11 @@ auto qubit_less(QubitTrace const& left, QubitTrace const& right) -> bool {
 	return left.coordinate < right.coordinate;
 }
 
+auto guard_less(GuardTrace const& left, GuardTrace const& right) -> bool {
+	return std::pair{left.qubit.coordinate, left.on} <
+	       std::pair{right.qubit.coordinate, right.on};
+}
+
 void sort_unique_qubits(std::vector<QubitTrace>& values) {
 	std::ranges::stable_sort(values, qubit_less);
 	values.erase(std::ranges::unique(values, {}, &QubitTrace::coordinate).begin(),
@@ -89,11 +117,7 @@ void sort_unique_qubits(std::vector<QubitTrace>& values) {
 }
 
 void sort_unique_guards(std::vector<GuardTrace>& guards) {
-	std::ranges::stable_sort(guards,
-	                         [](GuardTrace const& left, GuardTrace const& right) {
-														 return std::pair{left.qubit.coordinate, left.on} <
-		                                std::pair{right.qubit.coordinate, right.on};
-													 });
+	std::ranges::stable_sort(guards, guard_less);
 	guards.erase(std::ranges::unique(guards, {},
 	                                 [](GuardTrace const& guard) {
 																		 return std::pair{guard.qubit.coordinate,
@@ -232,7 +256,7 @@ auto make_storage_plan(std::vector<PlannedNode> const& planned)
 	                        .pool_counts = {},
 	                        .imports = {},
 	                        .payloads = {}};
-	auto add_import = [&plan](PlannedRef const& reference) {
+	auto add_import = [&plan](TopologyRef const& reference) {
 		if (!reference.imported) {
 			return;
 		}
@@ -399,7 +423,7 @@ class Emitter final {
 	}
 
  private:
-	[[nodiscard]] auto reference(PlannedRef const& reference) const -> NodeRef {
+	[[nodiscard]] auto reference(TopologyRef const& reference) const -> NodeRef {
 		if (!reference.imported) {
 			assert(reference.local <= std::numeric_limits<std::uint32_t>::max());
 			return NodeRef{SegmentSlot{0U},
@@ -461,7 +485,9 @@ class Emitter final {
 
 class FreezePlanner::Impl final {
  public:
-	explicit Impl(RegisterShape shape) : shape_(shape) {}
+	explicit Impl(RegisterShape shape) : shape_(shape) {
+		testing::set_freeze_planner_summary_stats({});
+	}
 
 	auto gate(ErasedGate gate, ExpressionPath path)
 			-> std::expected<void, FreezeError> {
@@ -495,85 +521,99 @@ class FreezePlanner::Impl final {
 		}
 		sort_unique_qubits(summary.used);
 		sort_unique_qubits(summary.targets);
-		results_.push_back(append(PlannedNode{.kind = NodeKind::gate,
-		                                      .gate = std::move(gate),
-		                                      .children = {},
-		                                      .controls = {},
-		                                      .offset = {}},
-		                          std::move(summary), false));
+		auto topology = append(PlannedNode{.kind = NodeKind::gate,
+		                                   .gate = std::move(gate),
+		                                   .children = {},
+		                                   .controls = {},
+		                                   .offset = {}},
+		                       false);
+		push_result(PlannedResult{.topology = std::move(topology),
+		                          .summary = std::move(summary)});
 		return {};
 	}
 
 	void begin_sequence(std::size_t child_count) {
-		sequence_frames_.push_back(
-				SequenceFrame{.start = results_.size(), .child_count = child_count});
+		sequence_frames_.emplace_back();
+		auto& frame = sequence_frames_.back();
+		frame.expected_child_count = child_count;
+		frame.children.reserve(child_count);
+		auto const summary_capacity =
+				std::min(child_count, static_cast<std::size_t>(shape_.qubits));
+		frame.summary.used.reserve(summary_capacity);
+		frame.summary.targets.reserve(summary_capacity);
+	}
+
+	void end_sequence_child() {
+		assert(!sequence_frames_.empty());
+		assert(!results_.empty());
+		auto child = pop_result();
+		auto& frame = sequence_frames_.back();
+		++frame.completed_child_count;
+		assert(frame.completed_child_count <= frame.expected_child_count);
+		if (child.topology.empty) {
+			return;
+		}
+
+		fold_sequence_summary(frame, std::move(child.summary));
+		append_sequence_topology(frame, std::move(child.topology));
 	}
 
 	auto end_sequence(ExpressionPath) -> std::expected<void, FreezeError> {
-		auto const frame = sequence_frames_.back();
+		assert(!sequence_frames_.empty());
+		auto frame = std::move(sequence_frames_.back());
 		sequence_frames_.pop_back();
-		auto children = std::vector<PlannedRef>{};
-		children.reserve(frame.child_count);
-		for (auto iterator =
-		         results_.begin() + static_cast<std::ptrdiff_t>(frame.start);
-		     iterator != results_.end(); ++iterator) {
-			if (!iterator->empty) {
-				children.push_back(std::move(*iterator));
-			}
-		}
-		results_.erase(results_.begin() + static_cast<std::ptrdiff_t>(frame.start),
-		               results_.end());
+		assert(frame.completed_child_count == frame.expected_child_count);
+		live_sequence_summary_traces_ -= summary_trace_count(frame.summary);
+		sort_unique_qubits(frame.summary.used);
+		sort_unique_qubits(frame.summary.targets);
+		sort_unique_guards(frame.summary.guards);
 
-		auto flattened = std::vector<PlannedRef>{};
-		flattened.reserve(children.size());
-		for (auto& child : children) {
-			if (!child.imported && !child.barrier &&
-			    nodes_[child.local].kind == NodeKind::sequence) {
-				auto const& nested = nodes_[child.local].children;
-				flattened.insert(flattened.end(), nested.begin(), nested.end());
-			} else {
-				flattened.push_back(std::move(child));
-			}
-		}
-		children = std::move(flattened);
-		if (children.empty()) {
-			results_.push_back(empty_ref());
+		if (frame.logical_child_count == 0U) {
+			push_result(empty_result());
 			return {};
 		}
-		if (children.size() == 1U) {
-			results_.push_back(std::move(children.front()));
+		if (frame.logical_child_count == 1U) {
+			assert(frame.children.size() == 1U);
+			push_result(PlannedResult{.topology = std::move(frame.children.front()),
+			                          .summary = std::move(frame.summary)});
 			return {};
 		}
-		auto summary = sequence_summary(children);
-		results_.push_back(append(PlannedNode{.kind = NodeKind::sequence,
-		                                      .gate = {},
-		                                      .children = std::move(children),
-		                                      .controls = {},
-		                                      .offset = {}},
-		                          std::move(summary), false));
+
+		auto topology = append(PlannedNode{.kind = NodeKind::sequence,
+		                                   .gate = {},
+		                                   .children = std::move(frame.children),
+		                                   .controls = {},
+		                                   .offset = {}},
+		                       false);
+		push_result(PlannedResult{.topology = std::move(topology),
+		                          .summary = std::move(frame.summary)});
 		return {};
 	}
 
 	auto adjoint(ExpressionPath) -> std::expected<void, FreezeError> {
 		auto child = pop_result();
-		if (child.empty) {
-			results_.push_back(empty_ref());
+		if (child.topology.empty) {
+			push_result(empty_result());
 			return {};
 		}
-		if (!child.imported && !child.barrier &&
-		    nodes_[child.local].kind == NodeKind::adjoint) {
-			results_.push_back(nodes_[child.local].children.front());
+		if (!child.topology.imported && !child.topology.barrier &&
+		    nodes_[child.topology.local].kind == NodeKind::adjoint) {
+			auto topology = nodes_[child.topology.local].children.front();
+			push_result(PlannedResult{.topology = std::move(topology),
+			                          .summary = std::move(child.summary)});
 			return {};
 		}
-		auto summary = child.summary;
-		auto children = std::vector<PlannedRef>{};
-		children.push_back(std::move(child));
-		results_.push_back(append(PlannedNode{.kind = NodeKind::adjoint,
-		                                      .gate = {},
-		                                      .children = std::move(children),
-		                                      .controls = {},
-		                                      .offset = 0},
-		                          std::move(summary), false));
+		auto summary = std::move(child.summary);
+		auto children = std::vector<TopologyRef>{};
+		children.push_back(std::move(child.topology));
+		auto topology = append(PlannedNode{.kind = NodeKind::adjoint,
+		                                   .gate = {},
+		                                   .children = std::move(children),
+		                                   .controls = {},
+		                                   .offset = 0},
+		                       false);
+		push_result(PlannedResult{.topology = std::move(topology),
+		                          .summary = std::move(summary)});
 		return {};
 	}
 
@@ -596,12 +636,12 @@ class FreezePlanner::Impl final {
 	auto end_control(std::span<Control const> controls, ExpressionPath path)
 			-> std::expected<void, FreezeError> {
 		auto child = pop_result();
-		if (child.empty) {
-			results_.push_back(empty_ref());
+		if (child.topology.empty) {
+			push_result(empty_result());
 			return {};
 		}
 		if (controls.empty()) {
-			results_.push_back(std::move(child));
+			push_result(std::move(child));
 			return {};
 		}
 		for (auto const control : controls) {
@@ -626,7 +666,7 @@ class FreezePlanner::Impl final {
 				                             std::move(path), {}, {*resolved}, 1U));
 			}
 		}
-		auto summary = child.summary;
+		auto summary = std::move(child.summary);
 		for (auto const control : controls) {
 			auto trace = QubitTrace{
 					.coordinate = static_cast<std::int64_t>(control.qubit.value),
@@ -642,9 +682,10 @@ class FreezePlanner::Impl final {
 
 		auto canonical_controls =
 				std::vector<Control>{controls.begin(), controls.end()};
-		if (!child.imported && !child.barrier &&
-		    nodes_[child.local].kind == NodeKind::control) {
-			auto const& nested = nodes_[child.local];
+		auto topology = std::move(child.topology);
+		if (!topology.imported && !topology.barrier &&
+		    nodes_[topology.local].kind == NodeKind::control) {
+			auto const& nested = nodes_[topology.local];
 			canonical_controls.insert(canonical_controls.end(),
 			                          nested.controls.begin(), nested.controls.end());
 			std::ranges::sort(canonical_controls, {}, [](Control const& control) {
@@ -652,17 +693,19 @@ class FreezePlanner::Impl final {
 			});
 			canonical_controls.erase(std::ranges::unique(canonical_controls).begin(),
 			                         canonical_controls.end());
-			child = nested.children.front();
+			topology = nested.children.front();
 		}
-		auto children = std::vector<PlannedRef>{};
-		children.push_back(std::move(child));
-		results_.push_back(
-				append(PlannedNode{.kind = NodeKind::control,
-		                       .gate = {},
-		                       .children = std::move(children),
-		                       .controls = std::move(canonical_controls),
-		                       .offset = 0},
-		           std::move(summary), false));
+		auto children = std::vector<TopologyRef>{};
+		children.push_back(std::move(topology));
+		auto controlled = append(
+				PlannedNode{.kind = NodeKind::control,
+			              .gate = {},
+			              .children = std::move(children),
+			              .controls = std::move(canonical_controls),
+			              .offset = 0},
+				false);
+		push_result(PlannedResult{.topology = std::move(controlled),
+		                          .summary = std::move(summary)});
 		return {};
 	}
 
@@ -692,24 +735,25 @@ class FreezePlanner::Impl final {
 		}
 		auto child = pop_result();
 		current_offset_ = *parent_offset;
-		if (child.empty) {
-			results_.push_back(empty_ref());
+		if (child.topology.empty) {
+			push_result(empty_result());
 			return {};
 		}
-		auto shifted = shift_summary(child.summary, delta, path);
+		auto shifted = shift_summary(std::move(child.summary), delta, path);
 		if (!shifted) {
 			return std::unexpected(shifted.error());
 		}
 		if (delta == 0) {
 			child.summary = std::move(shifted).value();
-			results_.push_back(std::move(child));
+			push_result(std::move(child));
 			return {};
 		}
 
 		auto canonical_offset = delta;
-		if (!child.imported && !child.barrier &&
-		    nodes_[child.local].kind == NodeKind::shift) {
-			auto const& nested = nodes_[child.local];
+		auto topology = std::move(child.topology);
+		if (!topology.imported && !topology.barrier &&
+		    nodes_[topology.local].kind == NodeKind::shift) {
+			auto const& nested = nodes_[topology.local];
 			auto const combined = checked_add(nested.offset, delta);
 			if (!combined) {
 				return std::unexpected(error(
@@ -718,21 +762,26 @@ class FreezePlanner::Impl final {
 						std::move(path), {}, {0, saturated_add(nested.offset, delta)}, 2U));
 			}
 			canonical_offset = *combined;
-			child = nested.children.front();
-			child.summary = shifted.value();
+			topology = nested.children.front();
 			if (canonical_offset == 0) {
-				results_.push_back(std::move(child));
+				push_result(PlannedResult{
+						.topology = std::move(topology),
+						.summary = std::move(shifted).value(),
+				});
 				return {};
 			}
 		}
-		auto children = std::vector<PlannedRef>{};
-		children.push_back(std::move(child));
-		results_.push_back(append(PlannedNode{.kind = NodeKind::shift,
-		                                      .gate = {},
-		                                      .children = std::move(children),
-		                                      .controls = {},
-		                                      .offset = canonical_offset},
-		                          std::move(shifted).value(), false));
+		auto children = std::vector<TopologyRef>{};
+		children.push_back(std::move(topology));
+		auto shifted_topology = append(
+				PlannedNode{.kind = NodeKind::shift,
+			              .gate = {},
+			              .children = std::move(children),
+			              .controls = {},
+			              .offset = canonical_offset},
+				false);
+		push_result(PlannedResult{.topology = std::move(shifted_topology),
+		                          .summary = std::move(shifted).value()});
 		return {};
 	}
 
@@ -743,23 +792,25 @@ class FreezePlanner::Impl final {
 		if (found == shared_.end()) {
 			return true;
 		}
-		auto reference = found->reference;
+		auto result = found->result;
 		auto const new_child_path = child_path(std::move(path), 0U);
-		rebase_summary(reference.summary, found->first_child_path, new_child_path);
-		if (auto valid = validate_summary(reference.summary, current_offset_);
+		rebase_summary(result.summary, found->first_child_path, new_child_path);
+		if (auto valid = validate_summary(result.summary, current_offset_);
 		    !valid) {
 			return std::unexpected(valid.error());
 		}
-		results_.push_back(std::move(reference));
+		push_result(std::move(result));
 		return false;
 	}
 
 	auto end_shared(std::uintptr_t identity, ExpressionPath path)
 			-> std::expected<void, FreezeError> {
-		results_.back().barrier = true;
+		results_.back().topology.barrier = true;
+		memo_summary_traces_ += summary_trace_count(results_.back().summary);
 		shared_.push_back(SharedMemo{.identity = identity,
-		                             .reference = results_.back(),
+		                             .result = results_.back(),
 		                             .first_child_path = child_path(path, 0U)});
+		observe_retained_summary_traces();
 		return {};
 	}
 
@@ -777,12 +828,14 @@ class FreezePlanner::Impl final {
 			if (auto valid = validate_summary(summary, current_offset_); !valid) {
 				return valid;
 			}
-			results_.push_back(PlannedRef{.imported = true,
-			                              .barrier = true,
-			                              .local = 0,
-			                              .graph = memo->graph,
-			                              .summary = std::move(summary),
-			                              .empty = memo->graph->empty()});
+			push_result(PlannedResult{
+					.topology = TopologyRef{.imported = true,
+					                        .barrier = true,
+					                        .local = 0,
+					                        .graph = memo->graph,
+					                        .empty = memo->graph->empty()},
+					.summary = std::move(summary),
+			});
 			return {};
 		}
 
@@ -817,34 +870,43 @@ class FreezePlanner::Impl final {
 			return valid;
 		}
 		auto const is_empty = graph->empty();
+		memo_summary_traces_ += summary_trace_count(summary);
 		imported_roots_.push_back(ImportedRootMemo{.segment = segment,
 		                                           .root = root,
 		                                           .graph = graph,
 		                                           .summary = summary,
 		                                           .first_path = path});
-		results_.push_back(PlannedRef{.imported = true,
-		                              .barrier = true,
-		                              .local = 0,
-		                              .graph = std::move(graph),
-		                              .summary = std::move(summary),
-		                              .empty = is_empty});
+		push_result(PlannedResult{
+				.topology = TopologyRef{.imported = true,
+				                        .barrier = true,
+				                        .local = 0,
+				                        .graph = std::move(graph),
+				                        .empty = is_empty},
+				.summary = std::move(summary),
+		});
 		return {};
 	}
 
 	auto finish()
 			-> std::expected<std::shared_ptr<FrozenGraph const>, FreezeError> {
-		auto root = std::move(results_.back());
-		if (auto valid = validate_summary(root.summary, 0); !valid) {
+		assert(sequence_frames_.empty());
+		auto result = pop_result();
+		if (auto valid = validate_summary(result.summary, 0); !valid) {
 			return std::unexpected(valid.error());
 		}
+		summary_stats_.retained_summary_traces_before_compaction =
+				summary_trace_count(result.summary) + live_result_summary_traces_ +
+				live_sequence_summary_traces_ + memo_summary_traces_;
+		auto root = std::move(result.topology);
 		compact(root);
 		if (root.imported && nodes_.empty()) {
+			testing::set_freeze_planner_summary_stats(summary_stats_);
 			if (root.graph->shape() == shape_) {
 				return root.graph;
 			}
 			return std::make_shared<FrozenGraph const>(
 					shape_, root.graph->segment(), root.graph->root(),
-					semantic_summary(root.summary), root.empty);
+					semantic_summary(result.summary), root.empty);
 		}
 		if (root.empty && nodes_.empty()) {
 			root = append(PlannedNode{.kind = NodeKind::empty,
@@ -852,7 +914,7 @@ class FreezePlanner::Impl final {
 			                          .children = {},
 			                          .controls = {},
 			                          .offset = {}},
-			              {}, true);
+			              true);
 		}
 		auto storage_plan = make_storage_plan(nodes_);
 		if (!storage_plan) {
@@ -861,15 +923,16 @@ class FreezePlanner::Impl final {
 		auto emitter = Emitter{nodes_, std::move(storage_plan).value()};
 		emitter.reserve();
 		emitter.emit();
+		testing::set_freeze_planner_summary_stats(summary_stats_);
 		assert(root.local <= std::numeric_limits<std::uint32_t>::max());
 		return std::make_shared<FrozenGraph const>(
 				shape_, std::move(emitter).segment(),
 				NodeId{static_cast<std::uint32_t>(root.local)},
-				semantic_summary(root.summary), root.empty);
+				semantic_summary(result.summary), root.empty);
 	}
 
  private:
-	void compact(PlannedRef& root) {
+	void compact(TopologyRef& root) {
 		if (root.imported || root.empty) {
 			nodes_.clear();
 			return;
@@ -918,30 +981,57 @@ class FreezePlanner::Impl final {
 		nodes_ = std::move(compacted);
 	}
 
-	auto append(PlannedNode node, TracedSummary summary, bool empty)
-			-> PlannedRef {
+	auto append(PlannedNode node, bool empty) -> TopologyRef {
+		summary_stats_.topology_child_references +=
+				static_cast<std::uint64_t>(node.children.size());
 		auto const index = static_cast<std::uint64_t>(nodes_.size());
 		nodes_.push_back(std::move(node));
-		return PlannedRef{.imported = false,
-		                  .barrier = false,
-		                  .local = index,
-		                  .graph = {},
-		                  .summary = std::move(summary),
-		                  .empty = empty};
+		return TopologyRef{.imported = false,
+		                   .barrier = false,
+		                   .local = index,
+		                   .graph = {},
+		                   .empty = empty};
 	}
 
-	auto empty_ref() -> PlannedRef {
-		return PlannedRef{.imported = false,
-		                  .barrier = false,
-		                  .local = 0,
-		                  .graph = {},
-		                  .summary = {},
-		                  .empty = true};
+	auto empty_ref() -> TopologyRef {
+		return TopologyRef{.imported = false,
+		                   .barrier = false,
+		                   .local = 0,
+		                   .graph = {},
+		                   .empty = true};
 	}
 
-	auto pop_result() -> PlannedRef {
+	auto empty_result() -> PlannedResult {
+		return PlannedResult{.topology = empty_ref(), .summary = {}};
+	}
+
+	void observe_retained_summary_traces(std::uint64_t transient_traces = 0U) {
+		summary_stats_.result_summary_trace_high_water =
+				std::max(summary_stats_.result_summary_trace_high_water,
+		             live_result_summary_traces_);
+		summary_stats_.memo_summary_traces = memo_summary_traces_;
+		if (!sequence_frames_.empty()) {
+			summary_stats_.sequence_summary_trace_high_water =
+					std::max(summary_stats_.sequence_summary_trace_high_water,
+			             live_sequence_summary_traces_ + live_result_summary_traces_ +
+			                 transient_traces);
+		}
+		summary_stats_.retained_summary_trace_high_water =
+				std::max(summary_stats_.retained_summary_trace_high_water,
+		             live_sequence_summary_traces_ + live_result_summary_traces_ +
+		                 memo_summary_traces_ + transient_traces);
+	}
+
+	void push_result(PlannedResult result) {
+		live_result_summary_traces_ += summary_trace_count(result.summary);
+		results_.push_back(std::move(result));
+		observe_retained_summary_traces();
+	}
+
+	auto pop_result() -> PlannedResult {
 		auto result = std::move(results_.back());
 		results_.pop_back();
+		live_result_summary_traces_ -= summary_trace_count(result.summary);
 		return result;
 	}
 
@@ -1026,47 +1116,99 @@ class FreezePlanner::Impl final {
 		return summary;
 	}
 
-	auto sequence_summary(std::vector<PlannedRef> const& children)
-			-> TracedSummary {
-		auto summary = TracedSummary{};
-		bool first_nonempty = true;
-		for (auto const& child : children) {
-			summary.used.insert(summary.used.end(), child.summary.used.begin(),
-			                    child.summary.used.end());
-			summary.targets.insert(summary.targets.end(),
-			                       child.summary.targets.begin(),
-			                       child.summary.targets.end());
-			if (first_nonempty) {
-				summary.guards = child.summary.guards;
-				first_nonempty = false;
-			} else {
-				auto intersection = std::vector<GuardTrace>{};
-				for (auto const& candidate : summary.guards) {
-					if (std::ranges::any_of(child.summary.guards,
-					                        [&candidate](GuardTrace const& guard) {
-																		return guard.qubit.coordinate ==
-						                                   candidate.qubit.coordinate &&
-						                               guard.on == candidate.on;
-																	})) {
-						intersection.push_back(candidate);
-					}
-				}
-				summary.guards = std::move(intersection);
+	void update_live_sequence_summary_traces(std::uint64_t before,
+	                                         std::uint64_t after) {
+		if (after >= before) {
+			live_sequence_summary_traces_ += after - before;
+		} else {
+			assert(live_sequence_summary_traces_ >= before - after);
+			live_sequence_summary_traces_ -= before - after;
+		}
+	}
+
+	void fold_sequence_summary(SequenceFrame& frame, TracedSummary child) {
+		observe_retained_summary_traces(summary_trace_count(child));
+		auto const before = summary_trace_count(frame.summary);
+		summary_stats_.sequence_summary_trace_copy_work +=
+				static_cast<std::uint64_t>(child.used.size()) +
+				static_cast<std::uint64_t>(child.targets.size());
+		for (auto& trace : child.used) {
+			if (frame.used_coordinates.insert(trace.coordinate).second) {
+				frame.summary.used.push_back(std::move(trace));
 			}
 		}
-		sort_unique_qubits(summary.used);
-		sort_unique_qubits(summary.targets);
-		sort_unique_guards(summary.guards);
-		return summary;
+		for (auto& trace : child.targets) {
+			if (frame.target_coordinates.insert(trace.coordinate).second) {
+				frame.summary.targets.push_back(std::move(trace));
+			}
+		}
+		child.used.clear();
+		child.targets.clear();
+		auto const before_guards = summary_trace_count(frame.summary);
+		update_live_sequence_summary_traces(before, before_guards);
+
+		if (frame.logical_child_count == 0U) {
+			summary_stats_.sequence_summary_trace_copy_work +=
+					static_cast<std::uint64_t>(child.guards.size());
+			frame.summary.guards = std::move(child.guards);
+		} else {
+			auto intersection = std::vector<GuardTrace>{};
+			intersection.reserve(
+					std::min(frame.summary.guards.size(), child.guards.size()));
+			std::ranges::set_intersection(frame.summary.guards, child.guards,
+			                              std::back_inserter(intersection),
+			                              guard_less);
+			summary_stats_.sequence_summary_trace_copy_work +=
+					static_cast<std::uint64_t>(intersection.size());
+			observe_retained_summary_traces(
+					static_cast<std::uint64_t>(child.guards.size()) +
+					static_cast<std::uint64_t>(intersection.size()));
+			frame.summary.guards = std::move(intersection);
+		}
+
+		auto const after = summary_trace_count(frame.summary);
+		update_live_sequence_summary_traces(before_guards, after);
+		observe_retained_summary_traces();
+	}
+
+	void append_flattened_sequence_topology(std::vector<TopologyRef>& destination,
+	                                        TopologyRef topology) {
+		if (!topology.imported && !topology.barrier &&
+		    nodes_[topology.local].kind == NodeKind::sequence) {
+			auto const& nested = nodes_[topology.local].children;
+			destination.insert(destination.end(), nested.begin(), nested.end());
+			return;
+		}
+		destination.push_back(std::move(topology));
+	}
+
+	void append_sequence_topology(SequenceFrame& frame, TopologyRef topology) {
+		if (frame.logical_child_count == 0U) {
+			frame.children.push_back(std::move(topology));
+			frame.logical_child_count = 1U;
+			return;
+		}
+
+		if (frame.logical_child_count == 1U) {
+			auto first = std::move(frame.children.front());
+			frame.children.clear();
+			append_flattened_sequence_topology(frame.children, std::move(first));
+		}
+		append_flattened_sequence_topology(frame.children, std::move(topology));
+		++frame.logical_child_count;
 	}
 
 	RegisterShape shape_;
 	std::int64_t current_offset_{};
 	std::vector<PlannedNode> nodes_;
-	std::vector<PlannedRef> results_;
+	std::vector<PlannedResult> results_;
 	std::vector<SequenceFrame> sequence_frames_;
 	std::vector<SharedMemo> shared_;
 	std::vector<ImportedRootMemo> imported_roots_;
+	testing::FreezePlannerSummaryStats summary_stats_{};
+	std::uint64_t live_sequence_summary_traces_{};
+	std::uint64_t live_result_summary_traces_{};
+	std::uint64_t memo_summary_traces_{};
 };
 
 FreezePlanner::FreezePlanner(RegisterShape shape)
@@ -1084,6 +1226,10 @@ auto FreezePlanner::gate(ErasedGate gate, ExpressionPath path)
 
 void FreezePlanner::begin_sequence(std::size_t child_count) {
 	impl_->begin_sequence(child_count);
+}
+
+void FreezePlanner::end_sequence_child() {
+	impl_->end_sequence_child();
 }
 
 auto FreezePlanner::end_sequence(ExpressionPath path)
@@ -1143,6 +1289,7 @@ namespace testing {
 namespace {
 
 thread_local CheckedCountLimits active_limits{};
+thread_local FreezePlannerSummaryStats active_summary_stats{};
 
 }  // namespace
 
@@ -1156,6 +1303,15 @@ void reset_checked_count_limits() noexcept {
 
 auto checked_count_limits() noexcept -> CheckedCountLimits const& {
 	return active_limits;
+}
+
+void set_freeze_planner_summary_stats(FreezePlannerSummaryStats stats) noexcept {
+	active_summary_stats = stats;
+}
+
+auto freeze_planner_summary_stats() noexcept
+		-> FreezePlannerSummaryStats const& {
+	return active_summary_stats;
 }
 
 }  // namespace testing

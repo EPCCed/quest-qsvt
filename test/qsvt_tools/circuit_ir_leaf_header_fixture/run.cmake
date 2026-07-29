@@ -16,7 +16,7 @@ execute_process(
 set(output "${standard_output}\n${standard_error}")
 if(result EQUAL 0)
 	message(FATAL_ERROR
-		"leaf-header target ${TARGET} compiled without the required IR-family rejection")
+		"negative compile target ${TARGET} compiled without the required rejection")
 endif()
 
 string(FIND "${output}" "${EXPECTED_DIAGNOSTIC}" diagnostic_position)

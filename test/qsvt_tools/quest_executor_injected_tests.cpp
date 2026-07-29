@@ -425,6 +425,8 @@ TEST_CASE("The real transaction applies every prepared-storage limit first",
 			detail::PreparedStorageBank::states,
 			detail::PreparedStorageBank::structural_controls,
 			detail::PreparedStorageBank::structural_states,
+			detail::PreparedStorageBank::coordinate_cover_entries,
+			detail::PreparedStorageBank::coordinate_cover_cubes,
 	};
 	for (auto const bank : banks) {
 		for (auto const limit : {detail::PreparedStorageLimit::elements,

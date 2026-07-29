@@ -1,6 +1,30 @@
 #include "detail.hpp"
 
 namespace qsvt::driver::impl {
+namespace {
+auto require_multiplication_compatible(PolynomialRouteInfo const& route)
+		-> std::expected<void, std::string> {
+	if (route.multiplication_compatible) {
+		return {};
+	}
+	if (route.multiplication_incompatibility.has_value()) {
+		return std::unexpected(*route.multiplication_incompatibility);
+	}
+	if (!route.monomial.has_value()) {
+		return std::unexpected(
+				"Multiplication routing requires a polynomial payload convertible "
+				"to non-negative monomial support");
+	}
+	if (route.parity == qsvt_tools::GQSVTParity::None) {
+		return std::unexpected(
+				"Multiplication routing requires a polynomial payload with definite "
+				"odd or even parity in non-negative monomial support");
+	}
+	return std::unexpected(
+			"Multiplication routing requires a polynomial with non-negative "
+			"monomial support");
+}
+}  // namespace
 
 auto inverse_gqsvt_spec(inverse_selection const& selection,
                         OperatorInput const& operator_input,
@@ -41,6 +65,12 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 
 	auto const multiplication_requested =
 			requested_strategy == qsvt_tools::GQSVTStrategy::Multiplication;
+	if (multiplication_requested) {
+		auto compatible = require_multiplication_compatible(*polynomial_route);
+		if (!compatible) {
+			return std::unexpected(compatible.error());
+		}
+	}
 	auto const multiplication_candidate =
 			multiplication_requested ||
 			(requested_strategy == qsvt_tools::GQSVTStrategy::Auto &&
@@ -194,10 +224,10 @@ auto embedded_postselection(PostselectionMode requested,
 
 auto solve_postselection(qsvt_tools::GQSVTParity parity)
 		-> std::expected<qsvt_tools::GQSVTPostselection, std::string> {
-	if (parity == qsvt_tools::GQSVTParity::Even) {
+	if (parity != qsvt_tools::GQSVTParity::Odd) {
 		return std::unexpected(
-				"Solve workflow requires an odd generalized transform; even "
-				"postselection is not supported");
+				"Solve workflow only supports definite-odd polynomial payloads; use "
+				"'embedded' for even or parity-mixed transforms");
 	}
 	return qsvt_tools::GQSVTPostselection::Odd;
 }
@@ -253,12 +283,6 @@ auto polynomial_gqsvt_spec(json_poly const& input,
                            PostselectionMode requested_postselection,
                            qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GQSVTSpec, DriverError> {
-	auto encoding = load_projected_unitary_encoding(operator_input.matrix,
-	                                                operator_input.factory);
-	if (!encoding) {
-		return std::unexpected(encoding.error());
-	}
-
 	auto polynomial_route = classify_polynomial_route(input);
 	if (!polynomial_route) {
 		return std::unexpected(polynomial_route.error());
@@ -271,6 +295,21 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 	                                 polynomial_route->parity);
 	if (!postselection) {
 		return std::unexpected(postselection.error());
+	}
+
+	auto const multiplication_requested =
+			requested_strategy == qsvt_tools::GQSVTStrategy::Multiplication;
+	if (multiplication_requested) {
+		auto compatible = require_multiplication_compatible(*polynomial_route);
+		if (!compatible) {
+			return std::unexpected(compatible.error());
+		}
+	}
+
+	auto encoding = load_projected_unitary_encoding(operator_input.matrix,
+	                                                operator_input.factory);
+	if (!encoding) {
+		return std::unexpected(encoding.error());
 	}
 
 	auto const build_original_route =
@@ -288,8 +327,6 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 		                        original_strategy);
 	};
 
-	auto const multiplication_requested =
-			requested_strategy == qsvt_tools::GQSVTStrategy::Multiplication;
 	auto const multiplication_candidate =
 			multiplication_requested ||
 			(requested_strategy == qsvt_tools::GQSVTStrategy::Auto &&

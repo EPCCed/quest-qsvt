@@ -82,3 +82,21 @@ executor public-header probe, 700 parallel driver/CLI stress executions, and
 200 repetitions of the two former lock-contention cases. Controller reruns of
 the affected targets and the 70-test parallel slice were green; formatting,
 IR-boundary, status, and diff checks were clean. Task 23 is next.
+
+Task 23: complete. The final `refactor(circuit): retire the legacy deterministic
+IR` checkpoint removes the quarantined mutable family, makes the typed immutable
+DAG the sole production circuit representation, finalizes the QuEST-optional
+target/package boundary, and adds installed core and executor consumers. Exact
+Boolean-cube compilation reduces the real degree-8105 Hermitianized route from
+approximately 4.17 million coordinate calls to 16,210; streamed freeze summaries
+remove the degree-shaped live-allocation population and reduce the matched
+candidate RSS by 75.05%. The final Release median is 26.42 s versus 162.67 s on
+historical `develop`. The cavity fixture's measured kappa is 3440.64301112, so
+the forced kappa-1500 run is explicitly performance-only and makes no inverse
+certificate claim. Independent core, executor, freeze, package, and whole-diff
+reviews are clean. The strict projector-factory boundary is compile-probed
+against downstream test-seam impersonation. Fresh acceptance passed the
+779-test QuEST-on preset, both oracle validators, documentation, public headers,
+source scans, narrow benchmarks, core-only install and both consumers, and the
+QuEST 4.3 installed executor consumer. The deterministic typed-DAG milestone is
+complete; the channel and stochastic-QSVT layer remains intentionally deferred.

@@ -27,6 +27,7 @@ struct PreparedStorageLayout final {
 	PreparedStorageExtent native_cache_lookup{};
 	PreparedStorageExtent scratch_entries{};
 	std::array<PreparedStorageExtent, 2> coordinate_workspace{};
+	std::array<PreparedStorageExtent, 2> coordinate_cover_cache{};
 	auto operator==(PreparedStorageLayout const&) const -> bool = default;
 };
 
@@ -115,9 +116,12 @@ template <std::size_t Size>
 	auto const cache_lookup = account_category(layout.native_cache_lookup);
 	auto const scratch = account_category(layout.scratch_entries);
 	auto const coordinate = account_category(layout.coordinate_workspace);
+	auto const coordinate_covers =
+			account_category(layout.coordinate_cover_cache);
 	auto const categories = std::array{
 			implementation, lowered,      bindings, metadata,   execution,
 			cache_owners,   cache_lookup, scratch,  coordinate,
+			coordinate_covers,
 	};
 	auto const overflow = std::ranges::any_of(
 			categories, [](auto const& category) { return category.overflow; });
@@ -137,6 +141,7 @@ template <std::size_t Size>
 							.native_cache_lookup_capacity_bytes = cache_lookup.bytes,
 							.scratch_entry_capacity_bytes = scratch.bytes,
 							.coordinate_workspace_capacity_bytes = coordinate.bytes,
+							.coordinate_cover_capacity_bytes = coordinate_covers.bytes,
 					},
 			.preparation_storage_blocks = blocks,
 			.host_model_arithmetic_complete = !overflow,
@@ -163,6 +168,7 @@ struct PreparedStatsInput final {
 			host.native_cache_lookup_capacity_bytes,
 			host.scratch_entry_capacity_bytes,
 			host.coordinate_workspace_capacity_bytes,
+			host.coordinate_cover_capacity_bytes,
 			result.native_host_element_bytes,
 			result.resident_scratch_element_bytes,
 	};

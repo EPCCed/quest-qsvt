@@ -65,6 +65,7 @@ struct ExecutionStats final {
 	std::size_t native_matrix_compilations{};
 	std::size_t scratch_refills{};
 	std::size_t scratch_syncs{};
+	std::size_t coordinate_native_calls{};
 };
 
 struct PreparedHostCapacityBytes final {
@@ -77,6 +78,7 @@ struct PreparedHostCapacityBytes final {
 	std::size_t native_cache_lookup_capacity_bytes{};
 	std::size_t scratch_entry_capacity_bytes{};
 	std::size_t coordinate_workspace_capacity_bytes{};
+	std::size_t coordinate_cover_capacity_bytes{};
 };
 
 struct PreparedCircuitStats final {
@@ -91,6 +93,12 @@ struct PreparedCircuitStats final {
 	std::size_t structured_scratch_matrices{};
 	std::size_t resident_scratch_element_bytes{};
 	std::size_t largest_scratch_element_bytes{};
+	std::size_t coordinate_projector_compilations{};
+	std::size_t coordinate_projector_cache_hits{};
+	std::size_t coordinate_cover_cubes{};
+	std::size_t coordinate_cover_cube_capacity{};
+	std::size_t coordinate_uncompressed_selected_count{};
+	std::size_t predicted_coordinate_native_calls{};
 	std::size_t live_native_handles{};
 	std::size_t total_modeled_prepared_host_bytes{};
 	bool host_model_arithmetic_complete{true};

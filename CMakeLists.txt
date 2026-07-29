@@ -94,14 +94,39 @@ if(quest_qsvt_ENABLE_INSTALL)
 	set(CPACK_PACKAGE_FILE_NAME
 			"${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}-${GIT_SHORT_SHA}-${CMAKE_SYSTEM_NAME}-${CMAKE_BUILD_TYPE}-${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}"
 	)
-
-	install(
-		TARGETS
-			qsvt_bin
-			hadamard_test_bin
-		RUNTIME DESTINATION
-			"${CMAKE_INSTALL_BINDIR}"
+	include(cmake/PackageProject.cmake)
+	set(quest_qsvt_package_targets
+		quest_qsvt_options
+		quest_qsvt_warnings
+		qsvt_config
+		utilities
+		intervals
+		qsp_phase_conventions
+		qsp_utils
+		qsp_solver
+		qsvt_circuit_core
+		qsvt_transforms
+		qsvt_analysis
+		qsvt_tools
 	)
+	if(quest_qsvt_ENABLE_QUEST)
+		list(APPEND quest_qsvt_package_targets
+			qsvt_quest_executor
+			qsvt_quest_diagnostics
+			qsvt_hadamard
+		)
+	endif()
+	quest_qsvt_package_project(TARGETS ${quest_qsvt_package_targets})
+
+	if(quest_qsvt_ENABLE_QUEST)
+		install(
+			TARGETS
+				qsvt_bin
+				hadamard_test_bin
+			RUNTIME DESTINATION
+				"${CMAKE_INSTALL_BINDIR}"
+		)
+	endif()
 
 	install(
 		FILES

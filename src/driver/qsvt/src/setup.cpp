@@ -763,6 +763,8 @@ struct PreparedMemoryStats {
 	std::size_t host_model_bytes{};
 	std::size_t shared_program_host_model_bytes{};
 	std::size_t transform_owner_host_bytes{};
+	qsvt_tools::backend::quest::PreparedHostCapacityBytes
+			shared_program_host_capacity_bytes{};
 	std::size_t native_host_element_bytes{};
 	std::optional<std::size_t> native_device_element_bytes;
 	std::size_t projector_host_element_bytes{};
@@ -771,6 +773,12 @@ struct PreparedMemoryStats {
 	std::size_t scratch_matrix_count{};
 	std::size_t native_matrix_compilations{};
 	std::size_t native_matrix_cache_hits{};
+	std::size_t coordinate_projector_compilations{};
+	std::size_t coordinate_projector_cache_hits{};
+	std::size_t coordinate_cover_cubes{};
+	std::size_t coordinate_cover_cube_capacity{};
+	std::size_t coordinate_uncompressed_selected_count{};
+	std::size_t predicted_coordinate_native_calls{};
 	std::size_t live_native_handles{};
 	std::size_t main_instruction_count{};
 	std::size_t continuation_instruction_count{};
@@ -791,6 +799,7 @@ auto prepared_memory_stats(PreparedTransform const& prepared)
 							.shared_program_host_model_bytes =
 									stats.total_modeled_prepared_host_bytes,
 							.transform_owner_host_bytes = 0U,
+							.shared_program_host_capacity_bytes = stats.host_capacity_bytes,
 							.native_host_element_bytes = stats.native_host_element_bytes,
 							.native_device_element_bytes =
 									stats.modeled_native_device_element_bytes,
@@ -802,6 +811,17 @@ auto prepared_memory_stats(PreparedTransform const& prepared)
 							.scratch_matrix_count = stats.structured_scratch_matrices,
 							.native_matrix_compilations = stats.native_matrix_compilations,
 							.native_matrix_cache_hits = stats.native_matrix_cache_hits,
+							.coordinate_projector_compilations =
+									stats.coordinate_projector_compilations,
+							.coordinate_projector_cache_hits =
+									stats.coordinate_projector_cache_hits,
+							.coordinate_cover_cubes = stats.coordinate_cover_cubes,
+							.coordinate_cover_cube_capacity =
+									stats.coordinate_cover_cube_capacity,
+							.coordinate_uncompressed_selected_count =
+									stats.coordinate_uncompressed_selected_count,
+							.predicted_coordinate_native_calls =
+									stats.predicted_coordinate_native_calls,
 							.live_native_handles = stats.live_native_handles,
 							.main_instruction_count = stats.instruction_count,
 							.continuation_instruction_count = 0U,
@@ -816,6 +836,7 @@ auto prepared_memory_stats(PreparedTransform const& prepared)
 							.shared_program_host_model_bytes =
 									shared.total_modeled_prepared_host_bytes,
 							.transform_owner_host_bytes = stats.transform_owner_host_bytes,
+							.shared_program_host_capacity_bytes = shared.host_capacity_bytes,
 							.native_host_element_bytes =
 									stats.total_native_host_element_bytes,
 							.native_device_element_bytes =
@@ -831,6 +852,17 @@ auto prepared_memory_stats(PreparedTransform const& prepared)
 			                                      stats.native_projector_compilations,
 							.native_matrix_cache_hits =
 									shared.native_matrix_cache_hits + stats.projector_cache_hits,
+							.coordinate_projector_compilations =
+									shared.coordinate_projector_compilations,
+							.coordinate_projector_cache_hits =
+									shared.coordinate_projector_cache_hits,
+							.coordinate_cover_cubes = shared.coordinate_cover_cubes,
+							.coordinate_cover_cube_capacity =
+									shared.coordinate_cover_cube_capacity,
+							.coordinate_uncompressed_selected_count =
+									shared.coordinate_uncompressed_selected_count,
+							.predicted_coordinate_native_calls =
+									shared.predicted_coordinate_native_calls,
 							.live_native_handles =
 									shared.live_native_handles + stats.unique_projectors,
 							.main_instruction_count = stats.main_instruction_count,
@@ -884,6 +916,8 @@ void log_storage_stats(TransformSpec const& spec,
 	             persistent.graph_capacity_bytes);
 	spdlog::info("Circuit persistent payload bytes: {}",
 	             persistent.total_unique_payload_bytes);
+	spdlog::info("Circuit persistent unique unitary payload bytes: {}",
+	             persistent.unique_unitary_payload_bytes);
 	spdlog::info("Circuit persistent storage complete: {}", persistent.complete);
 	spdlog::info("Circuit persistent storage overflow: {}", persistent.overflow);
 	spdlog::info("Prepared host model total bytes: {}", memory.host_model_bytes);
@@ -891,6 +925,27 @@ void log_storage_stats(TransformSpec const& spec,
 	             memory.shared_program_host_model_bytes);
 	spdlog::info("Prepared transform owner host bytes: {}",
 	             memory.transform_owner_host_bytes);
+	auto const& host_capacity = memory.shared_program_host_capacity_bytes;
+	spdlog::info("Prepared shared program implementation object bytes: {}",
+	             host_capacity.implementation_object_bytes);
+	spdlog::info("Prepared shared program lowered program capacity bytes: {}",
+	             host_capacity.lowered_program_capacity_bytes);
+	spdlog::info("Prepared shared program native binding capacity bytes: {}",
+	             host_capacity.native_binding_capacity_bytes);
+	spdlog::info("Prepared shared program application metadata capacity bytes: {}",
+	             host_capacity.application_metadata_capacity_bytes);
+	spdlog::info("Prepared shared program execution workspace capacity bytes: {}",
+	             host_capacity.execution_workspace_capacity_bytes);
+	spdlog::info("Prepared shared program native cache owner capacity bytes: {}",
+	             host_capacity.native_cache_owner_capacity_bytes);
+	spdlog::info("Prepared shared program native cache lookup capacity bytes: {}",
+	             host_capacity.native_cache_lookup_capacity_bytes);
+	spdlog::info("Prepared shared program scratch entry capacity bytes: {}",
+	             host_capacity.scratch_entry_capacity_bytes);
+	spdlog::info("Prepared shared program coordinate workspace capacity bytes: {}",
+	             host_capacity.coordinate_workspace_capacity_bytes);
+	spdlog::info("Prepared shared program coordinate cover capacity bytes: {}",
+	             host_capacity.coordinate_cover_capacity_bytes);
 	spdlog::info("Prepared native host element bytes: {}",
 	             memory.native_host_element_bytes);
 	spdlog::info("Prepared projector host element bytes: {}",
@@ -911,6 +966,18 @@ void log_storage_stats(TransformSpec const& spec,
 	             memory.native_matrix_compilations);
 	spdlog::info("Prepared native matrix cache hits: {}",
 	             memory.native_matrix_cache_hits);
+	spdlog::info("Prepared coordinate projector compilations: {}",
+	             memory.coordinate_projector_compilations);
+	spdlog::info("Prepared coordinate projector cache hits: {}",
+	             memory.coordinate_projector_cache_hits);
+	spdlog::info("Prepared coordinate cover cube count: {}",
+	             memory.coordinate_cover_cubes);
+	spdlog::info("Prepared coordinate cover cube capacity: {}",
+	             memory.coordinate_cover_cube_capacity);
+	spdlog::info("Prepared coordinate uncompressed selected count: {}",
+	             memory.coordinate_uncompressed_selected_count);
+	spdlog::info("Prepared predicted coordinate native calls: {}",
+	             memory.predicted_coordinate_native_calls);
 	spdlog::info("Prepared live native handles: {}", memory.live_native_handles);
 	spdlog::info("Prepared main instruction count: {}",
 	             memory.main_instruction_count);
@@ -930,6 +997,8 @@ void log_storage_stats(TransformSpec const& spec,
 	spdlog::info("Warm execution scratch refills: {}",
 	             run.execution.scratch_refills);
 	spdlog::info("Warm execution scratch syncs: {}", run.execution.scratch_syncs);
+	spdlog::info("Warm execution coordinate native calls: {}",
+	             run.execution.coordinate_native_calls);
 	spdlog::info("QuEST state-vector logical amplitude bytes: {}", state_bytes);
 	spdlog::info("Measured process peak RSS (external): not measured by driver");
 }

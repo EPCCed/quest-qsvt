@@ -2,8 +2,11 @@
 
 #include "detail.hpp"
 
+#include <array>
 #include <cfenv>
 #include <charconv>
+#include <limits>
+#include <random>
 #include <sstream>
 
 #include <spdlog/sinks/ostream_sink.h>
@@ -106,11 +109,22 @@ TEST_CASE("verbose typed execution reports disjoint storage categories",
 					 "Postselection success probability (absolute):",
 					 "Postselection conditioned:",
 					 "Circuit persistent host model bytes:",
+					 "Circuit persistent unique unitary payload bytes:",
 					 "Circuit persistent storage complete:",
 					 "Circuit persistent storage overflow:",
 					 "Prepared host model total bytes:",
 					 "Prepared shared program host model bytes:",
 					 "Prepared transform owner host bytes:",
+					 "Prepared shared program implementation object bytes:",
+					 "Prepared shared program lowered program capacity bytes:",
+					 "Prepared shared program native binding capacity bytes:",
+					 "Prepared shared program application metadata capacity bytes:",
+					 "Prepared shared program execution workspace capacity bytes:",
+					 "Prepared shared program native cache owner capacity bytes:",
+					 "Prepared shared program native cache lookup capacity bytes:",
+					 "Prepared shared program scratch entry capacity bytes:",
+					 "Prepared shared program coordinate workspace capacity bytes:",
+					 "Prepared shared program coordinate cover capacity bytes:",
 					 "Prepared native host element bytes:",
 					 "Prepared modeled native device element bytes:",
 					 "Prepared structured scratch resident bytes:",
@@ -118,6 +132,12 @@ TEST_CASE("verbose typed execution reports disjoint storage categories",
 					 "Prepared structured scratch matrix count:",
 					 "Prepared native matrix compilations:",
 					 "Prepared native matrix cache hits:",
+					 "Prepared coordinate projector compilations:",
+					 "Prepared coordinate projector cache hits:",
+					 "Prepared coordinate cover cube count:",
+					 "Prepared coordinate cover cube capacity:",
+					 "Prepared coordinate uncompressed selected count:",
+					 "Prepared predicted coordinate native calls:",
 					 "Prepared live native handles:",
 					 "Prepared main instruction count:",
 					 "Prepared continuation instruction count:",
@@ -129,6 +149,7 @@ TEST_CASE("verbose typed execution reports disjoint storage categories",
 					 "Warm execution native matrix compilations:",
 					 "Warm execution scratch refills:",
 					 "Warm execution scratch syncs:",
+					 "Warm execution coordinate native calls:",
 					 "QuEST state-vector logical amplitude bytes:",
 					 "Measured process peak RSS (external): not measured by driver",
 			 }) {
@@ -146,6 +167,26 @@ TEST_CASE("verbose typed execution reports disjoint storage categories",
 			logged_size(text, "Prepared continuation instruction count:");
 	auto const applied =
 			logged_size(text, "Warm execution instructions applied:");
+	auto const unique_unitary = logged_size(
+			text, "Circuit persistent unique unitary payload bytes:");
+	auto const prepared_capacity_labels = std::array{
+			"Prepared shared program implementation object bytes:",
+			"Prepared shared program lowered program capacity bytes:",
+			"Prepared shared program native binding capacity bytes:",
+			"Prepared shared program application metadata capacity bytes:",
+			"Prepared shared program execution workspace capacity bytes:",
+			"Prepared shared program native cache owner capacity bytes:",
+			"Prepared shared program native cache lookup capacity bytes:",
+			"Prepared shared program scratch entry capacity bytes:",
+			"Prepared shared program coordinate workspace capacity bytes:",
+			"Prepared shared program coordinate cover capacity bytes:",
+	};
+	auto prepared_capacity_sum = std::size_t{};
+	for (auto const label : prepared_capacity_labels) {
+		auto const value = logged_size(text, label);
+		REQUIRE(value);
+		prepared_capacity_sum += *value;
+	}
 	REQUIRE(total);
 	REQUIRE(shared);
 	REQUIRE(owners);
@@ -153,7 +194,10 @@ TEST_CASE("verbose typed execution reports disjoint storage categories",
 	REQUIRE(main);
 	REQUIRE(continuation);
 	REQUIRE(applied);
+	REQUIRE(unique_unitary);
+	CHECK(*unique_unitary > 0U);
 	CHECK(*total == *shared + *owners + *projectors);
+	CHECK(prepared_capacity_sum <= *shared);
 	CHECK(*applied == *main + *continuation);
 	CHECK(text.find("Prepared host model arithmetic complete: true") !=
 	      std::string::npos);
@@ -544,6 +588,226 @@ TEST_CASE(
 	auto aligned_multiplication =
 			align_global_phase(*multiplication_state, *auto_state);
 	REQUIRE((aligned_multiplication - *auto_state).norm() < 1e-10);
+}
+
+TEST_CASE(
+		"explicit multiplication rejects mixed-parity polynomial payloads before "
+		"compression",
+		"[qsvt-driver][poly][route][multiplication][parity]") {
+	using namespace qsvt::driver::impl;
+	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
+	matrix(0, 1) = 1.0;
+	auto const input = OperatorInput{
+			.matrix = matrix,
+			.geometry = describe_matrix_geometry(matrix),
+			.factory = {},
+			.alpha = 0.0,
+	};
+	auto const mixed_parity = utils::reader::json::Polynomial{
+			.coefficients = {0.25, 0.25},
+			.basis = utils::reader::json::Basis::Monomial,
+			.parameters = {},
+			.minimum_order = 0,
+	};
+	auto const build = [&](WorkflowMode workflow,
+	                       PostselectionMode postselection) {
+		return polynomial_gqsvt_spec(
+				mixed_parity, input, workflow, postselection,
+				qsvt_tools::GQSVTStrategy::Multiplication);
+	};
+	auto const require_definite_parity_rejection = [](auto const& built) {
+		REQUIRE_FALSE(built);
+		CHECK(format_driver_error(built.error()).find(
+					"Multiplication routing requires a polynomial payload with definite "
+					"odd or even parity in non-negative monomial support") !=
+		      std::string::npos);
+	};
+
+	SECTION("embedded odd postselection") {
+		require_definite_parity_rejection(
+				build(WorkflowMode::Embedded, PostselectionMode::Odd));
+	}
+	SECTION("embedded even postselection") {
+		require_definite_parity_rejection(
+				build(WorkflowMode::Embedded, PostselectionMode::Even));
+	}
+	SECTION("solve workflow default postselection") {
+		auto built = build(WorkflowMode::Solve, PostselectionMode::Auto);
+		REQUIRE_FALSE(built);
+		CHECK(format_driver_error(built.error()).find(
+					"Solve workflow only supports definite-odd polynomial payloads") !=
+		      std::string::npos);
+	}
+}
+
+TEST_CASE(
+		"solve workflow rejects mixed-parity generalized polynomials before routing",
+		"[qsvt-driver][poly][route][solve][parity]") {
+	using namespace qsvt::driver::impl;
+	auto const matrix = Eigen::Matrix2cd::Identity().eval();
+	auto const input = OperatorInput{
+			.matrix = matrix,
+			.geometry = describe_matrix_geometry(matrix),
+			.factory = {},
+			.alpha = 0.0,
+	};
+	auto const mixed_parity = utils::reader::json::Polynomial{
+			.coefficients = {0.25, 0.25},
+			.basis = utils::reader::json::Basis::Monomial,
+			.parameters = {},
+			.minimum_order = 0,
+	};
+
+	for (auto const strategy : {qsvt_tools::GQSVTStrategy::Auto,
+	                            qsvt_tools::GQSVTStrategy::Hermitianized}) {
+		auto built = polynomial_gqsvt_spec(
+				mixed_parity, input, WorkflowMode::Solve, PostselectionMode::Auto,
+				strategy);
+		INFO("strategy=" << static_cast<int>(strategy));
+		REQUIRE_FALSE(built);
+		CHECK(format_driver_error(built.error()).find(
+					"Solve workflow only supports definite-odd polynomial payloads") !=
+		      std::string::npos);
+	}
+}
+
+TEST_CASE(
+		"Chebyshev routing preserves native parity without admitting implicit "
+		"multiplication conversion",
+		"[qsvt-driver][poly][route][multiplication][chebyshev]") {
+	using namespace qsvt::driver::impl;
+	auto const polynomial = utils::reader::json::Polynomial{
+			.coefficients = {0.0, 0.2, 0.0, 0.1},
+			.basis = utils::reader::json::Basis::Chebyshev,
+			.parameters = {},
+			.minimum_order = 0,
+	};
+	auto route = classify_polynomial_route(polynomial);
+	REQUIRE(route);
+	CHECK(route->parity == qsvt_tools::GQSVTParity::Odd);
+	CHECK_FALSE(route->multiplication_compatible);
+	CHECK_FALSE(route->monomial.has_value());
+
+	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
+	matrix(0, 1) = 1.0;
+	auto const input = OperatorInput{
+			.matrix = matrix,
+			.geometry = describe_matrix_geometry(matrix),
+			.factory = {},
+			.alpha = 0.0,
+	};
+	auto built = polynomial_gqsvt_spec(
+			polynomial, input, WorkflowMode::Embedded, PostselectionMode::Auto,
+			qsvt_tools::GQSVTStrategy::Auto);
+	REQUIRE(built);
+	CHECK(built->transform.route() == qsvt_tools::GQSVTStrategy::Hermitianized);
+}
+
+TEST_CASE(
+		"degree-8105 inverse catalog payload stays native odd and rejects explicit "
+		"multiplication without NLFT synthesis",
+		"[qsvt-driver][poly][route][multiplication][inverse-catalog]") {
+	using namespace qsvt::driver::impl;
+	auto const* family =
+			utils::reader::inverse::PennylaneInverseCatalog::find(1500, 0.001);
+	REQUIRE(family != nullptr);
+	REQUIRE(family->degree == 8105);
+	auto const polynomial =
+			qsvt::cli_driver::make_inverse_polynomial_payload(*family);
+
+	auto route = classify_polynomial_route(polynomial);
+	REQUIRE(route);
+	CHECK(route->parity == qsvt_tools::GQSVTParity::Odd);
+	CHECK_FALSE(route->multiplication_compatible);
+	CHECK_FALSE(route->monomial.has_value());
+	CHECK_FALSE(constant_target_from_variant(route->original_variant).has_value());
+
+	auto const matrix = Eigen::Matrix2cd::Identity().eval();
+	auto const input = OperatorInput{
+			.matrix = matrix,
+			.geometry = describe_matrix_geometry(matrix),
+			.factory = {},
+			.alpha = 0.0,
+	};
+	auto built = polynomial_gqsvt_spec(
+			polynomial, input, WorkflowMode::Solve, PostselectionMode::Auto,
+			qsvt_tools::GQSVTStrategy::Multiplication);
+	REQUIRE_FALSE(built);
+	CHECK(format_driver_error(built.error()).find(
+				"Multiplication routing only supports polynomial payloads already "
+				"expressed in Monomial basis or Laurent basis with non-negative "
+				"support") != std::string::npos);
+}
+
+TEST_CASE(
+		"multiplication parity reduction satisfies the independent square-variable "
+		"identity",
+		"[qsvt-driver][poly][route][multiplication][reduction]") {
+	using namespace qsvt::driver::impl;
+	using Scalar = std::complex<double>;
+	std::mt19937_64 rng{0x5eed'23ULL};
+	std::uniform_real_distribution<double> coefficient{-0.2, 0.2};
+	auto const samples = std::array{-1.0, -0.73, -0.25, 0.0,
+	                                0.19, 0.61, 1.0};
+
+	for (auto const parity : {qsvt_tools::GQSVTParity::Even,
+	                          qsvt_tools::GQSVTParity::Odd}) {
+		Eigen::VectorXcd coefficients = Eigen::VectorXcd::Zero(12);
+		int const first = parity == qsvt_tools::GQSVTParity::Even ? 0 : 1;
+		for (int exponent = first; exponent < coefficients.size(); exponent += 2) {
+			double sampled = coefficient(rng);
+			if (std::abs(sampled) < 0.01) {
+				sampled += 0.05;
+			}
+			coefficients(exponent) = Scalar{sampled, 0.0};
+		}
+		driver_common::PolyMonomial const polynomial{coefficients, 0};
+		auto reduced = compress_polynomial_by_parity(polynomial, parity);
+		REQUIRE(reduced);
+
+		for (double const x : samples) {
+			Scalar expected{};
+			for (int exponent = 0; exponent < coefficients.size(); ++exponent) {
+				expected += coefficients(exponent) * std::pow(x, exponent);
+			}
+			Scalar reduced_at_square{};
+			for (int exponent = 0; exponent < reduced->size(); ++exponent) {
+				reduced_at_square +=
+						reduced->at(exponent) * std::pow(x * x, exponent);
+			}
+			Scalar const reconstructed =
+					parity == qsvt_tools::GQSVTParity::Odd
+							? Scalar{x, 0.0} * reduced_at_square
+							: reduced_at_square;
+			INFO("parity=" << static_cast<int>(parity));
+			INFO("x=" << x);
+			CHECK_THAT(std::abs(reconstructed - expected),
+			           Catch::Matchers::WithinAbs(0.0, 1e-13));
+		}
+	}
+}
+
+TEST_CASE("driver constant shortcut rejects non-finite polynomial coefficients",
+			  "[qsvt-driver][poly][controls][invalid][finite]") {
+	using namespace qsvt::driver::impl;
+	for (double const invalid : {
+				 std::numeric_limits<double>::quiet_NaN(),
+				 std::numeric_limits<double>::infinity(),
+			 }) {
+		auto const payload = utils::reader::json::Polynomial{
+				.coefficients = {invalid},
+				.basis = utils::reader::json::Basis::Monomial,
+				.parameters = {},
+				.minimum_order = 0,
+		};
+		auto variant = driver_common::make_polynomial_variant(payload, false);
+		REQUIRE(variant);
+		CHECK_FALSE(constant_target_from_variant(*variant).has_value());
+		auto controls = solve_controls(*variant);
+		INFO("invalid=" << invalid);
+		REQUIRE_FALSE(controls);
+		CHECK(controls.error() == "Generalized phase solving failed");
+	}
 }
 
 TEST_CASE(

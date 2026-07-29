@@ -14,6 +14,10 @@
 #error "numeric proofs require fast-math to be disabled"
 #endif
 
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ != 0
+#error "numeric proofs require finite-math-only to be disabled"
+#endif
+
 #pragma STDC FP_CONTRACT OFF
 
 namespace qsvt_tools::circuit {

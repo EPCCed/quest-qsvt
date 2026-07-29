@@ -29,6 +29,7 @@ catch_discover_tests(
 	.xml
 )
 
+if(quest_qsvt_ENABLE_QUEST)
 add_executable(unit_tests_conversion)
 target_sources(unit_tests_conversion PRIVATE unit_test_conversion.cpp)
 target_link_libraries(
@@ -65,6 +66,7 @@ catch_discover_tests(
 	OUTPUT_SUFFIX
 	.xml
 )
+endif()
 
 add_executable(unit_test_dct)
 target_sources(unit_test_dct PRIVATE unit_test_dct.cpp)

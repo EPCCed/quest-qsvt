@@ -3,8 +3,15 @@
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
 #include <circuit/payloads.hpp>
+#include <circuit/recording.hpp>
+#include <circuit/stats.hpp>
 #include <circuit/values.hpp>
 #include <gates/gates.hpp>
+
+#include "backend/quest/detail/numerical_proof.hpp"
+#include "backend/quest/detail/preparation_transaction.hpp"
+#include "backend/quest/detail/structured_scratch.hpp"
+#include "circuit/freeze_inspector.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +27,7 @@
 #include <functional>
 #include <initializer_list>
 #include <limits>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -58,6 +66,21 @@ class ScopedRoundingMode final {
 	int previous_{};
 };
 
+class ScopedValidationEpsilon final {
+ public:
+	explicit ScopedValidationEpsilon(qreal epsilon)
+			: previous_{getQuESTValidationEpsilon()} {
+		setQuESTValidationEpsilon(epsilon);
+	}
+	~ScopedValidationEpsilon() { setQuESTValidationEpsilon(previous_); }
+	ScopedValidationEpsilon(ScopedValidationEpsilon const&) = delete;
+	auto operator=(ScopedValidationEpsilon const&)
+			-> ScopedValidationEpsilon& = delete;
+
+ private:
+	qreal previous_{};
+};
+
 auto controls(std::initializer_list<Control> values) -> Controls {
 	auto result = Controls::make(std::vector<Control>{values});
 	REQUIRE(result);
@@ -79,7 +102,7 @@ void check_complex(qcomp actual, qcomp expected, double margin = 1e-12) {
 }
 
 [[nodiscard]] auto storage_stats_snapshot(PreparedCircuitStats const& stats)
-		-> std::array<std::size_t, 17U> {
+		-> std::array<std::size_t, 24U> {
 	auto const& host = stats.host_capacity_bytes;
 	return {
 			host.implementation_object_bytes,
@@ -91,12 +114,19 @@ void check_complex(qcomp actual, qcomp expected, double margin = 1e-12) {
 			host.native_cache_lookup_capacity_bytes,
 			host.scratch_entry_capacity_bytes,
 			host.coordinate_workspace_capacity_bytes,
+			host.coordinate_cover_capacity_bytes,
 			stats.native_matrix_compilations,
 			stats.native_matrix_cache_hits,
 			stats.native_host_element_bytes,
 			stats.structured_scratch_matrices,
 			stats.resident_scratch_element_bytes,
 			stats.largest_scratch_element_bytes,
+			stats.coordinate_projector_compilations,
+			stats.coordinate_projector_cache_hits,
+			stats.coordinate_cover_cubes,
+			stats.coordinate_cover_cube_capacity,
+			stats.coordinate_uncompressed_selected_count,
+			stats.predicted_coordinate_native_calls,
 			stats.live_native_handles,
 			stats.total_modeled_prepared_host_bytes,
 	};
@@ -386,6 +416,237 @@ TEST_CASE(
 	CHECK(second->native_matrix_compilations == 0U);
 	CHECK(first->instructions_applied == 2U);
 	CHECK(second->instructions_applied == 2U);
+}
+
+TEST_CASE("Coordinate covers compile once and publish predicted and actual calls",
+          "[quest_executor][quest_executor_execution][coordinate][cover]") {
+	auto projector = circuit::make_projector(circuit::CoordinateProjector{
+			.dimension = 8U, .basis_indices = {0U, 1U, 4U}});
+	REQUIRE(projector);
+	auto source = frozen(
+			circuit::sequence(
+					circuit::gate(gates::ProjectorPhase{
+							{Qubit{2U}, Qubit{0U}, Qubit{1U}}, *projector,
+							Radians{0.23}}),
+					circuit::gate(gates::ProjectorReflection{
+							{Qubit{2U}, Qubit{0U}, Qubit{1U}}, *projector})),
+			3U);
+	auto prepared = QuESTExecutor{}.prepare(source);
+	REQUIRE(prepared);
+	auto const stats = prepared->stats();
+	CHECK(stats.coordinate_projector_compilations == 1U);
+	CHECK(stats.coordinate_projector_cache_hits == 1U);
+	CHECK(stats.coordinate_cover_cubes == 2U);
+	CHECK(stats.coordinate_cover_cube_capacity == 3U);
+	CHECK(stats.coordinate_uncompressed_selected_count == 3U);
+	CHECK(stats.predicted_coordinate_native_calls == 6U);
+	auto const storage_before = detail::testing::storage_snapshot(*prepared);
+
+	auto register_owner = ScopedQureg{3};
+	initPlusState(register_owner.get());
+	auto first = prepared->execute(register_owner.get());
+	REQUIRE(first);
+	CHECK(first->coordinate_native_calls ==
+	      stats.predicted_coordinate_native_calls);
+	CHECK(detail::testing::storage_snapshot(*prepared) == storage_before);
+	initPlusState(register_owner.get());
+	auto second = prepared->execute(register_owner.get());
+	REQUIRE(second);
+	CHECK(second->coordinate_native_calls ==
+	      stats.predicted_coordinate_native_calls);
+	CHECK(detail::testing::storage_snapshot(*prepared) == storage_before);
+}
+
+TEST_CASE(
+		"Degree 8105 coordinate schedules freeze record and prepare one cover",
+		"[quest_executor][quest_executor_execution][coordinate][degree8105]") {
+	constexpr auto degree = std::size_t{8105U};
+	auto basis = std::vector<std::size_t>{};
+	basis.reserve(256U);
+	for (auto const index : std::views::iota(std::size_t{}, std::size_t{256U})) {
+		basis.push_back(index);
+	}
+	auto projector = circuit::make_projector(circuit::CoordinateProjector{
+			.dimension = 512U,
+			.basis_indices = std::move(basis),
+	});
+	REQUIRE(projector);
+	auto const targets = std::vector<Qubit>{
+			Qubit{0U}, Qubit{1U}, Qubit{2U}, Qubit{3U}, Qubit{4U},
+			Qubit{5U}, Qubit{6U}, Qubit{7U}, Qubit{8U},
+	};
+	auto make_reflection = [&] {
+		return circuit::gate(gates::ProjectorReflection{targets, *projector});
+	};
+	using Reflection = decltype(make_reflection());
+	auto reflections = std::vector<Reflection>{};
+	reflections.reserve(degree);
+	for ([[maybe_unused]] auto const index :
+	     std::views::iota(std::size_t{}, degree)) {
+		reflections.push_back(make_reflection());
+	}
+
+	auto source = frozen(circuit::sequence(std::move(reflections)), 9U);
+	auto recording = circuit::record(source);
+	REQUIRE(recording);
+	CHECK(recording->instructions().size() == degree);
+	auto const storage = circuit::storage_stats(source);
+	CHECK(storage.logical_gate_count == degree);
+	CHECK(storage.unique_projector_payload_count == 1U);
+
+	auto prepared = QuESTExecutor{}.prepare(source);
+	REQUIRE(prepared);
+	auto const stats = prepared->stats();
+	CHECK(stats.coordinate_projector_compilations == 1U);
+	CHECK(stats.coordinate_projector_cache_hits == degree - 1U);
+	CHECK(stats.coordinate_cover_cubes == 1U);
+	CHECK(stats.coordinate_cover_cube_capacity == 256U);
+	CHECK(stats.coordinate_uncompressed_selected_count == 256U);
+	CHECK(stats.predicted_coordinate_native_calls == degree);
+}
+
+TEST_CASE(
+		"Real preparation and destruction handle one hundred thousand imported "
+    "wrappers",
+		"[quest_executor][quest_executor_execution][deep][prepare][destruction]") {
+	constexpr auto depth = std::size_t{100'000U};
+	auto const segment_baseline = circuit::detail::testing::live_segment_count();
+	auto payload = circuit::make_unitary(Eigen::Matrix2cd::Identity());
+	REQUIRE(payload);
+
+	{
+		auto current = circuit::freeze(
+				circuit::gate(gates::DenseUnitary{{Qubit{0U}}, *payload}),
+				RegisterShape{1U});
+		REQUIRE(current);
+		for ([[maybe_unused]] auto const index :
+		     std::views::iota(std::size_t{}, depth)) {
+			auto next =
+					circuit::freeze(circuit::adjoint(*current), RegisterShape{1U});
+			if (!next) {
+				FAIL("deep imported wrapper construction failed");
+			}
+			current = std::move(next);
+		}
+		CHECK(circuit::detail::testing::live_segment_count() ==
+		      segment_baseline + depth + 1U);
+
+		{
+			auto prepared = QuESTExecutor{}.prepare(*current);
+			REQUIRE(prepared);
+			auto const stats = prepared->stats();
+			CHECK(stats.instruction_count == 1U);
+			CHECK(stats.native_matrix_compilations == 1U);
+			CHECK(stats.live_native_handles == 1U);
+		}
+
+		CHECK(circuit::detail::testing::live_segment_count() ==
+		      segment_baseline + depth + 1U);
+	}
+	CHECK(circuit::detail::testing::live_segment_count() == segment_baseline);
+}
+
+TEST_CASE("Coordinate admission proves only matrices on the emitted path",
+          "[quest_executor][quest_executor_execution][coordinate][proof]") {
+	struct SeparatedCandidate final {
+		double phase{};
+		double baseline_required{};
+		double unused_selected_required{};
+	};
+	auto fingerprint = circuit::capture_numeric_environment();
+	REQUIRE(fingerprint);
+	auto candidate = std::optional<SeparatedCandidate>{};
+	for (std::size_t index = 1U; index < 4096U && !candidate; ++index) {
+		auto const phase = static_cast<double>(index) * 0.001;
+		auto const values = detail::coordinate_projector_values(
+				detail::ProjectorTransform::phase, phase,
+				gates::Orientation::forward);
+		auto const context = detail::ProofContext{
+				.fingerprint = *fingerprint,
+				.epsilon = 1.0,
+		};
+		auto const baseline = detail::prove_inline(
+				detail::PreparedDiagMatr1{.matrix = detail::make_diag1(
+						values.baseline, values.baseline)},
+				context);
+		auto const selected_value = values.baseline * values.relative;
+		auto const selected = detail::prove_inline(
+				detail::PreparedDiagMatr1{.matrix = detail::make_diag1(
+						selected_value, selected_value)},
+				context);
+		REQUIRE(baseline);
+		REQUIRE(selected);
+		if (baseline->required_epsilon() < selected->required_epsilon()) {
+			candidate = SeparatedCandidate{
+					.phase = phase,
+					.baseline_required = baseline->required_epsilon(),
+					.unused_selected_required = selected->required_epsilon(),
+			};
+		}
+	}
+	REQUIRE(candidate);
+	CAPTURE(candidate->phase, candidate->baseline_required,
+	        candidate->unused_selected_required);
+
+	auto const values = detail::coordinate_projector_values(
+			detail::ProjectorTransform::phase, candidate->phase,
+			gates::Orientation::forward);
+	auto const tight_context = detail::ProofContext{
+			.fingerprint = *fingerprint,
+			.epsilon = candidate->baseline_required,
+	};
+	REQUIRE(detail::prove_inline(
+			detail::PreparedDiagMatr1{.matrix = detail::make_diag1(
+					values.baseline, values.baseline)},
+			tight_context));
+	auto const selected_value = values.baseline * values.relative;
+	CHECK_FALSE(detail::prove_inline(
+			detail::PreparedDiagMatr1{.matrix = detail::make_diag1(
+					selected_value, selected_value)},
+			tight_context));
+
+	auto projector = circuit::make_projector(circuit::CoordinateProjector{
+			.dimension = 2U,
+			.basis_indices = {},
+	});
+	REQUIRE(projector);
+	auto source = frozen(
+			circuit::gate(gates::ProjectorPhase{
+					{Qubit{0U}}, *projector, Radians{candidate->phase}}),
+			1U);
+	auto epsilon = ScopedValidationEpsilon{
+			static_cast<qreal>(candidate->baseline_required)};
+	auto prepared = QuESTExecutor{}.prepare(source);
+	REQUIRE(prepared);
+	CHECK(prepared->stats().coordinate_cover_cubes == 0U);
+	CHECK(prepared->stats().predicted_coordinate_native_calls == 1U);
+}
+
+TEST_CASE("A prepared coordinate halfspace predicts and performs one native call",
+          "[quest_executor][quest_executor_execution][coordinate][halfspace]") {
+	auto basis = std::vector<std::size_t>{};
+	basis.reserve(256U);
+	for (std::size_t index = 0U; index < 256U; ++index) {
+		basis.push_back(index);
+	}
+	auto projector = circuit::make_projector(circuit::CoordinateProjector{
+			.dimension = 512U, .basis_indices = std::move(basis)});
+	REQUIRE(projector);
+	auto source = frozen(
+			circuit::gate(gates::ProjectorReflection{
+					{Qubit{6U}, Qubit{2U}, Qubit{8U}, Qubit{4U}, Qubit{7U},
+					 Qubit{0U}, Qubit{5U}, Qubit{3U}, Qubit{1U}},
+					*projector}),
+			9U);
+	auto prepared = QuESTExecutor{}.prepare(source);
+	REQUIRE(prepared);
+	CHECK(prepared->stats().coordinate_cover_cubes == 1U);
+	CHECK(prepared->stats().predicted_coordinate_native_calls == 1U);
+	auto register_owner = ScopedQureg{9};
+	initPlusState(register_owner.get());
+	auto execution = prepared->execute(register_owner.get());
+	REQUIRE(execution);
+	CHECK(execution->coordinate_native_calls == 1U);
 }
 
 TEST_CASE(

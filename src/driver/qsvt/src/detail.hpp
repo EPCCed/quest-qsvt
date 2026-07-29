@@ -114,6 +114,7 @@ struct PolynomialRouteInfo {
 	std::optional<driver_common::PolyMonomial> monomial;
 	qsvt_tools::GQSVTParity parity = qsvt_tools::GQSVTParity::None;
 	bool multiplication_compatible = false;
+	std::optional<std::string> multiplication_incompatibility;
 };
 
 struct GQSVTSpec {

@@ -2,6 +2,7 @@ include(cmake/SystemLink.cmake)
 include(CMakeDependentOption)
 include(CheckCXXCompilerFlag)
 include(cmake/CPM.cmake)
+include(cmake/RequireIntervals.cmake)
 
 macro(quest_qsvt_supports_sanitizers)
     if (
@@ -41,6 +42,24 @@ macro(quest_qsvt_setup_options)
 
     quest_qsvt_supports_sanitizers()
     option(quest_qsvt_FETCH_DEPS "Enable cmake to fetch dependencies" OFF)
+    option(
+            quest_qsvt_ENABLE_QUEST
+            "Build QuEST execution, diagnostics, Hadamard workflows, and drivers"
+            ON
+    )
+    option(
+            quest_qsvt_ENABLE_INTERVALS
+            "Build the required strict directed-rounding dependency for qsp_utils and qsvt_transforms"
+            ON
+    )
+    quest_qsvt_require_intervals()
+    cmake_dependent_option(
+            quest_qsvt_ENABLE_BENCHMARKS
+            "Build opt-in typed circuit construction and execution benchmarks"
+            OFF
+            quest_qsvt_ENABLE_QUEST
+            OFF
+    )
     if (PROJECT_IS_TOP_LEVEL)
         option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" ON)
     else ()
@@ -264,12 +283,14 @@ macro(quest_qsvt_find_dependencies)
     find_package(boost_hana CONFIG REQUIRED)
     find_package(boost_multiprecision CONFIG REQUIRED)
 
-    # QuEST's development 4.3 API still reports 4.2.0 package metadata.
-    # Exact compile-and-link compatibility, rather than the version string, is
-    # therefore the authority for the executor boundary.
-    find_package(QuEST CONFIG REQUIRED)
-    include(cmake/CheckQuEST43Api.cmake)
-    quest_qsvt_check_quest43_api(QuEST::QuEST)
+    if (quest_qsvt_ENABLE_QUEST)
+        # QuEST's development 4.3 API still reports 4.2.0 package metadata.
+        # Exact compile-and-link compatibility, rather than the version string, is
+        # therefore the authority for the executor boundary.
+        find_package(QuEST CONFIG REQUIRED)
+        include(cmake/CheckQuEST43Api.cmake)
+        quest_qsvt_check_quest43_api(QuEST::QuEST)
+    endif ()
 
     # glaze
     find_package(glaze REQUIRED)

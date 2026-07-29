@@ -28,11 +28,6 @@
 #include <variant>
 #include <vector>
 
-#ifndef QSVT_TEST_GQSVT_LEGACY_REFERENCE_PATH
-#error \
-		"QSVT_TEST_GQSVT_LEGACY_REFERENCE_PATH must name the isolated legacy artifact"
-#endif
-
 namespace {
 
 namespace reference = test::gqsvt_direct_reference;
@@ -41,10 +36,6 @@ using qsvt_tools::GQSVTControls;
 using qsvt_tools::GQSVTTransform;
 using qsvt_tools::backend::quest::QuESTExecutor;
 using qsvt_tools::block_encoding::BlockEncoding;
-
-constexpr auto legacy_reference_magic =
-		std::array<char, 8>{'G', 'Q', 'S', 'V', 'T', '1', '7', '\0'};
-constexpr std::uint32_t legacy_reference_version = 1U;
 
 class ScopedQureg final {
  public:
@@ -158,48 +149,6 @@ auto execute_full_unitary(qsvt_tools::circuit::UnitaryCircuit const& circuit)
 	return result;
 }
 
-template <class Value>
-auto read_value(std::istream& input) -> Value {
-	auto value = Value{};
-	input.read(reinterpret_cast<char*>(std::addressof(value)),
-	           static_cast<std::streamsize>(sizeof(value)));
-	if (!input) {
-		throw std::runtime_error{"truncated legacy GQSVT reference"};
-	}
-	return value;
-}
-
-auto load_legacy_full_unitary() -> Eigen::MatrixXcd {
-	auto input = std::ifstream{
-			std::filesystem::path{QSVT_TEST_GQSVT_LEGACY_REFERENCE_PATH},
-			std::ios::binary};
-	if (!input) {
-		throw std::runtime_error{"failed to open legacy GQSVT reference"};
-	}
-	auto magic = std::array<char, legacy_reference_magic.size()>{};
-	input.read(magic.data(), static_cast<std::streamsize>(magic.size()));
-	if (!input || magic != legacy_reference_magic) {
-		throw std::runtime_error{"invalid legacy GQSVT reference magic"};
-	}
-	auto const version = read_value<std::uint32_t>(input);
-	if (version != legacy_reference_version) {
-		throw std::runtime_error{"unsupported legacy GQSVT reference version"};
-	}
-	auto const dimension = read_value<std::uint32_t>(input);
-	if (dimension != 8U) {
-		throw std::runtime_error{"unexpected legacy GQSVT reference dimension"};
-	}
-	auto result = Eigen::MatrixXcd{dimension, dimension};
-	for (Eigen::Index column = 0; column < result.cols(); ++column) {
-		for (Eigen::Index row = 0; row < result.rows(); ++row) {
-			auto const real = read_value<double>(input);
-			auto const imaginary = read_value<double>(input);
-			result(row, column) = {real, imaginary};
-		}
-	}
-	return result;
-}
-
 auto logical_block(GQSVTTransform const& transform) -> Eigen::MatrixXcd {
 	auto const full = execute_full_unitary(transform.circuit());
 	return reference::effective_block(
@@ -241,9 +190,6 @@ TEST_CASE("direct GQSVT QuEST execution matches an independent dense circuit",
 			fixture.source.U, fixture.source.PiR, controls.sequence().gates);
 	CAPTURE(reference::max_error(actual, expected));
 	CHECK(actual.isApprox(expected, 3e-11));
-	auto const legacy = load_legacy_full_unitary();
-	CAPTURE(reference::max_error(actual, legacy));
-	CHECK(actual.isApprox(legacy, 3e-11));
 
 	// The mixed-parity complex example is a hard ordering witness: the known
 	// forward physical traversal differs by much more than roundoff.

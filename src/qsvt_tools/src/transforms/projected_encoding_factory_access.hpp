@@ -3,6 +3,7 @@
 #include <encoding/projected_unitary_encoding.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -48,6 +49,28 @@ class ProjectedEncodingFactoryAccess final {
 		                                       hermiticity_tolerance,
 		                                       std::move(source_guarantee)};
 	}
+
+	[[nodiscard]] static auto with_source_guarantee(
+			ProjectedUnitaryEncodingCircuit const& admitted,
+			std::shared_ptr<analysis::BlockEncodingGuarantee const> source_guarantee)
+			-> ProjectedUnitaryEncodingCircuit {
+		return ProjectedUnitaryEncodingCircuit{
+				admitted.unitary_,
+				admitted.left_,
+				admitted.right_,
+				admitted.alpha_,
+				admitted.num_qubits_,
+				admitted.projected_hermitian_,
+				admitted.observed_oracle_hermiticity_defect_,
+				admitted.hermiticity_tolerance_,
+				std::move(source_guarantee)};
+	}
 };
+
+/** Replace only certificate metadata on an already admitted encoding. */
+[[nodiscard]] auto replace_source_guarantee(
+		ProjectedUnitaryEncodingCircuit const& admitted,
+		analysis::BlockEncodingGuarantee source_guarantee)
+		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError>;
 
 }  // namespace qsvt_tools::encoding::detail

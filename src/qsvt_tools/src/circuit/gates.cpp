@@ -122,29 +122,6 @@ auto validate_dimension(std::size_t target_count, std::size_t actual)
 	return {};
 }
 
-auto validate_coordinate(circuit::CoordinateProjector const& projector)
-		-> validation_result {
-	if (projector.dimension == 0U || !std::has_single_bit(projector.dimension)) {
-		return std::unexpected{
-				error(circuit::BuildErrorCode::invalid_matrix_dimension,
-		          context_value(projector.dimension))};
-	}
-	for (std::size_t position = 0; position < projector.basis_indices.size();
-	     ++position) {
-		if (projector.basis_indices[position] >= projector.dimension) {
-			return std::unexpected{error(circuit::BuildErrorCode::invalid_projector,
-			                             3, context_value(position))};
-		}
-		for (std::size_t first = 0; first < position; ++first) {
-			if (projector.basis_indices[first] == projector.basis_indices[position]) {
-				return std::unexpected{error(circuit::BuildErrorCode::invalid_projector,
-				                             4, context_value(position))};
-			}
-		}
-	}
-	return {};
-}
-
 auto projector_dimension(circuit::Projector const& projector)
 		-> std::expected<std::size_t, circuit::BuildError> {
 	return std::visit(
@@ -170,19 +147,6 @@ auto projector_dimension(circuit::Projector const& projector)
 			projector);
 }
 
-auto validate_projector_contents(circuit::Projector const& projector)
-		-> validation_result {
-	return std::visit(
-			[](auto const& value) -> validation_result {
-				using value_type = std::remove_cvref_t<decltype(value)>;
-				if constexpr (std::same_as<value_type, circuit::CoordinateProjector>) {
-					return validate_coordinate(value);
-				}
-				return {};
-			},
-			projector);
-}
-
 template <class G>
 auto validate_projector_gate(G const& gate) -> validation_result {
 	if (auto const common = validate_dynamic_common(gate); !common) {
@@ -204,7 +168,7 @@ auto validate_projector_gate(G const& gate) -> validation_result {
 		                             context_value(expected.value()),
 		                             context_value(actual.value()))};
 	}
-	return validate_projector_contents(*gate.projector());
+	return {};
 }
 
 }  // namespace

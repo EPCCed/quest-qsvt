@@ -62,6 +62,8 @@ inline auto qsp_error_to_string(qsp_tools::solvers::QSPError err) -> std::string
 	switch (err) {
 		case ConvergenceFailure:
 			return "ConvergenceFailure";
+		case InvalidParameters:
+			return "InvalidParameters";
 		case InvalidPolynomial:
 			return "InvalidPolynomial";
 		case InvalidPolynomialBasisConversion:

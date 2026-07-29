@@ -29,10 +29,6 @@
 
 namespace {
 
-#ifndef QSVT_TEST_GQSVT_HERMITIANIZED_LEGACY_REFERENCE_PATH
-#error "Hermitianized legacy reference path is required"
-#endif
-
 namespace direct = test::gqsvt_direct_reference;
 namespace reference = test::gqsvt_hermitianized_reference;
 using qsp_tools::solvers::GQSPControlSequence;
@@ -213,46 +209,6 @@ auto mixed_coefficients() -> std::array<std::complex<double>, 3> {
 	};
 }
 
-template <class Value>
-auto read_value(std::istream& input) -> Value {
-	auto value = Value{};
-	input.read(reinterpret_cast<char*>(std::addressof(value)),
-	           static_cast<std::streamsize>(sizeof(value)));
-	if (!input)
-		throw std::runtime_error{"truncated legacy artifact"};
-	return value;
-}
-
-auto read_matrix(std::istream& input) -> Eigen::MatrixXcd {
-	auto const rows = read_value<std::uint32_t>(input);
-	auto const columns = read_value<std::uint32_t>(input);
-	auto result = Eigen::MatrixXcd{rows, columns};
-	for (Eigen::Index column = 0; column < result.cols(); ++column) {
-		for (Eigen::Index row = 0; row < result.rows(); ++row) {
-			result(row, column) = {read_value<double>(input),
-			                       read_value<double>(input)};
-		}
-	}
-	return result;
-}
-
-auto load_legacy_blocks() -> std::pair<Eigen::MatrixXcd, Eigen::MatrixXcd> {
-	constexpr auto magic =
-			std::array<char, 8>{'G', 'Q', 'H', '1', '8', 'L', 'E', '\0'};
-	auto input =
-			std::ifstream{std::filesystem::path{
-												QSVT_TEST_GQSVT_HERMITIANIZED_LEGACY_REFERENCE_PATH},
-	                  std::ios::binary};
-	if (!input)
-		throw std::runtime_error{"failed to open legacy artifact"};
-	auto observed = std::array<char, magic.size()>{};
-	input.read(observed.data(), static_cast<std::streamsize>(observed.size()));
-	if (!input || observed != magic || read_value<std::uint32_t>(input) != 1U) {
-		throw std::runtime_error{"invalid legacy artifact header"};
-	}
-	return {read_matrix(input), read_matrix(input)};
-}
-
 }  // namespace
 
 TEST_CASE(
@@ -393,26 +349,6 @@ TEST_CASE(
 	auto const dense_full = reference::extract(dense, jbar, jbar);
 	CHECK(dense_full.isApprox(analytic_full, 8e-10));
 	CHECK(execute_block(full, jbar, jbar).isApprox(analytic_full, 8e-10));
-}
-
-TEST_CASE("hermitianized odd and even blocks match the isolated legacy route",
-          "[qsvt_transforms][typed][gqsvt][hermitianized][quest][legacy]") {
-	constexpr auto psi = std::array{0.23, -0.41, 0.17};
-	constexpr auto phi = std::array{0.37, -0.29, 0.61};
-	auto controls = admitted_controls(psi, phi);
-	auto logical =
-			(Eigen::Matrix2cd{} << std::complex<double>{0.21, 0.08},
-	     std::complex<double>{0.31, 0.19}, std::complex<double>{-0.17, 0.11},
-	     std::complex<double>{-0.23, -0.06})
-					.finished();
-	auto source = block_encoding(logical, 1.25);
-	auto odd = transform(source, controls, GQSVTPostselection::Odd);
-	auto even = transform(source, controls, GQSVTPostselection::Even);
-	auto const jl = reference::j_left(source.PiL);
-	auto const jr = reference::j_right(source.PiR);
-	auto const [legacy_odd, legacy_even] = load_legacy_blocks();
-	CHECK(execute_block(odd, jl, jr).isApprox(legacy_odd, 8e-10));
-	CHECK(execute_block(even, jr, jr).isApprox(legacy_even, 8e-10));
 }
 
 TEST_CASE(

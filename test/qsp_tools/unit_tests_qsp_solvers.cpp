@@ -183,6 +183,21 @@ TEST_CASE("QSP phase conventions validate and lower explicitly",
 		CHECK(rejected.error() == QSPPhaseError::NotSymmetric);
 	}
 
+	SECTION("invalid symmetry tolerances are rejected before comparison") {
+		std::array const asymmetric{0.2, -0.4, 0.3};
+		for (auto const tolerance : {
+					-1.0,
+					std::numeric_limits<double>::infinity(),
+					std::numeric_limits<double>::quiet_NaN(),
+			}) {
+			auto rejected =
+					make_pyqsp_wx_symmetric_phases<double>(asymmetric, tolerance);
+			INFO("tolerance=" << tolerance);
+			REQUIRE_FALSE(rejected);
+			CHECK(rejected.error() == QSPPhaseError::InvalidTolerance);
+		}
+	}
+
 	SECTION("Laurent response is gauged into imag U00") {
 		std::array const raw{0.1, -0.2, 0.3};
 		auto phases = make_pyqsp_wx_laurent_phases<double>(raw);
@@ -515,6 +530,73 @@ TEST_CASE("Generalized QSP controls support the zero analytic target",
 		std::complex<double> const z = std::exp(std::complex<double>{0.0, theta});
 		CHECK_THAT(std::abs(eval_gqsp_sequence(controls->gates, z)(0, 0)),
 		           Catch::Matchers::WithinAbs(0.0, 1e-12));
+	}
+}
+
+TEST_CASE("NLFT solver rejects non-finite coefficients in every input basis",
+          "[unit][qsp_solver][invalid][finite]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+	auto const reject_non_finite = [&]<typename Poly>() {
+		for (double const invalid : {
+					 std::numeric_limits<double>::quiet_NaN(),
+					 std::numeric_limits<double>::infinity(),
+			 }) {
+			Eigen::VectorX<Scalar> coefficients(2);
+			coefficients << Scalar{0.0, 0.0}, Scalar{invalid, 0.0};
+			Poly const polynomial{coefficients, 0};
+			auto controls = solver.find_gqsp_control_gates(polynomial);
+			INFO("basis=" << static_cast<int>(Poly::basis_v));
+			INFO("invalid=" << invalid);
+			REQUIRE_FALSE(controls.has_value());
+			CHECK(controls.error() == QSPError::InvalidPolynomial);
+		}
+	};
+
+	reject_non_finite
+			.template operator()<polynomial::Monomial<Scalar>>();
+	reject_non_finite
+			.template operator()<polynomial::Chebyshev<Scalar>>();
+	reject_non_finite
+			.template operator()<polynomial::Hermite<Scalar>>();
+	reject_non_finite
+			.template operator()<polynomial::Laguerre<Scalar>>();
+	reject_non_finite
+			.template operator()<polynomial::Jacobi<Scalar>>();
+	reject_non_finite
+			.template operator()<polynomial::Laurent<Scalar>>();
+}
+
+TEST_CASE("NLFT solver rejects invalid public parameters before target analysis",
+          "[unit][qsp_solver][invalid][parameters]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+	polynomial::Monomial<Scalar> target{{Scalar{0.0, 0.0},
+	                                    Scalar{0.5, 0.0}},
+	                                   0};
+	auto const invalid_params = std::array{
+			QSPParams<double>{.tolerance =
+			                          std::numeric_limits<double>::quiet_NaN()},
+			QSPParams<double>{
+					.tolerance = std::numeric_limits<double>::infinity()},
+			QSPParams<double>{.tolerance = 0.0},
+			QSPParams<double>{.tolerance = -1.0},
+			QSPParams<double>{.tolerance = 1.0e-12, .max_iterations = 0},
+			QSPParams<double>{.tolerance = 1.0e-12, .max_iterations = -1},
+	};
+
+	for (auto const params : invalid_params) {
+		auto reflection = solver.solve_reflection(target, params);
+		auto classic = solver.find_qsp_angles(target, params);
+		auto generalized = solver.find_gqsp_control_gates(target, params);
+		INFO("tolerance=" << params.tolerance);
+		INFO("max_iterations=" << params.max_iterations);
+		REQUIRE_FALSE(reflection);
+		REQUIRE_FALSE(classic);
+		REQUIRE_FALSE(generalized);
+		CHECK(reflection.error() == QSPError::InvalidParameters);
+		CHECK(classic.error() == QSPError::InvalidParameters);
+		CHECK(generalized.error() == QSPError::InvalidParameters);
 	}
 }
 

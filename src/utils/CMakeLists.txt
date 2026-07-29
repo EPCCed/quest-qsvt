@@ -6,7 +6,12 @@ target_link_libraries(utilities INTERFACE Eigen3::Eigen)
 target_link_libraries(utilities INTERFACE range-v3::range-v3)
 target_link_libraries(utilities INTERFACE qsvt_config)
 target_link_libraries(utilities INTERFACE fmt::fmt-header-only)
-target_include_directories(utilities INTERFACE ${POCKETFFT_INCLUDE_DIRS})
+target_include_directories(
+	utilities
+	INTERFACE
+		$<BUILD_INTERFACE:${POCKETFFT_INCLUDE_DIRS}>
+		$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/quest_qsvt/third_party>
+)
 
 target_sources(
 	utilities
@@ -30,6 +35,7 @@ if(MPI_FOUND)
 	target_link_libraries(utilities INTERFACE MPI::MPI_CXX)
 endif()
 
+if(quest_qsvt_ENABLE_QUEST)
 add_library(convert)
 
 add_library(quest_qsvt::convert ALIAS convert)
@@ -52,3 +58,4 @@ target_sources(
 )
 
 target_sources(convert PRIVATE src/conversion.cpp)
+endif()

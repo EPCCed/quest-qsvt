@@ -96,13 +96,25 @@ template <class Gate>
 struct EmptyApplicationResources final {
 	QuestNativeApi native;
 	std::optional<NativeMatrixCache<QuestNativeApi>> cache;
+	std::optional<CoordinateCoverCache> coordinate_covers;
 	std::optional<CoordinateWorkspace> coordinate;
 	std::optional<StructuredScratchPool<QuestNativeApi>> scratch;
 
-	explicit EmptyApplicationResources(ScratchPlan const& plan = {}) {
+	explicit EmptyApplicationResources(
+			ScratchPlan const& plan = {},
+			circuit::ProjectorHandle const* coordinate_handle = nullptr) {
 		auto selected_cache = NativeMatrixCache<QuestNativeApi>::create(native, {});
 		REQUIRE(selected_cache);
 		cache.emplace(std::move(*selected_cache));
+		auto program = LoweredProgram{};
+		if (coordinate_handle != nullptr) {
+			program.payloads.push_back(*coordinate_handle);
+		}
+		auto cover_plan = CoordinateCoverCache::plan(program);
+		REQUIRE(cover_plan);
+		auto selected_covers = CoordinateCoverCache::prepare(*cover_plan);
+		REQUIRE(selected_covers);
+		coordinate_covers.emplace(std::move(*selected_covers));
 		auto selected_coordinate = CoordinateWorkspace::prepare(plan);
 		REQUIRE(selected_coordinate);
 		coordinate.emplace(std::move(*selected_coordinate));
@@ -136,6 +148,7 @@ TEST_CASE(
 			.execution = NativeExecutionRef{api},
 			.bindings = bindings,
 			.cache = *resources.cache,
+			.coordinate_covers = *resources.coordinate_covers,
 			.scratch = *resources.scratch,
 			.coordinate = *resources.coordinate,
 			.buffers = buffers,
@@ -183,6 +196,7 @@ TEST_CASE("Phase adjoint is exactly three S primitive applications",
 			.execution = NativeExecutionRef{api},
 			.bindings = bindings,
 			.cache = *resources.cache,
+			.coordinate_covers = *resources.coordinate_covers,
 			.scratch = *resources.scratch,
 			.coordinate = *resources.coordinate,
 			.buffers = buffers,
@@ -204,10 +218,13 @@ TEST_CASE("Phase adjoint is exactly three S primitive applications",
 
 TEST_CASE("Coordinate projector failures stop their logical instruction stream",
           "[quest_executor_execution][native_execution][coordinate]") {
-	auto const projector = circuit::CoordinateProjector{
+	auto projector_handle = circuit::make_projector(circuit::CoordinateProjector{
 			.dimension = 4U,
 			.basis_indices = {0U, 1U, 2U},
-	};
+	});
+	REQUIRE(projector_handle);
+	auto const& projector =
+			std::get<circuit::CoordinateProjector>(**projector_handle);
 	auto const targets = std::array{circuit::Qubit{1U}, circuit::Qubit{0U}};
 	auto const controls = std::array{circuit::Control{circuit::Qubit{2U}, false}};
 	auto const projector_instruction = PreparedInstruction{
@@ -217,25 +234,27 @@ TEST_CASE("Coordinate projector failures stop their logical instruction stream",
 			.controls = {.offset = 0U, .count = 1U},
 			.orientation = gates::Orientation::forward,
 			.dense_mix = DenseMixProfile::none,
-			.operation = PreparedCoordinateProjector{DecodedCoordinateProjector{
+			.operation = PreparedCoordinateProjector{.decoded = DecodedCoordinateProjector{
 					.arity = 2U,
 					.dimension = 4U,
+					.projector_identity = projector_handle->get(),
 					.projector = std::cref(projector),
 					.targets = targets,
 					.controls = controls,
 					.transform = ProjectorTransform::phase,
 					.values = coordinate_projector_values(ProjectorTransform::phase, 0.37,
 	                                              gates::Orientation::forward),
-			}},
+			}, .cover_index = 0U, .predicted_native_calls = 3U},
 	};
 	auto const sentinel = named_instruction<gates::PauliX>(
 			18U, gates::Orientation::forward, NamedOperation::pauli_x);
 	auto const instructions = std::array{projector_instruction, sentinel};
 
 	for (auto const failure :
-	     std::views::iota(std::size_t{}, projector.basis_indices.size() + 1U)) {
+	     std::views::iota(std::size_t{}, std::size_t{3U})) {
 		CAPTURE(failure);
-		auto resources = EmptyApplicationResources{ScratchPlan{{}, 2U}};
+		auto resources = EmptyApplicationResources{ScratchPlan{{}, 2U},
+		                                           &*projector_handle};
 		auto api = RecordingExecutionApi{.fail_on = failure};
 		auto buffers = ExecutionBuffers{
 				.targets = {1, 0},
@@ -251,6 +270,7 @@ TEST_CASE("Coordinate projector failures stop their logical instruction stream",
 				.execution = NativeExecutionRef{api},
 				.bindings = bindings,
 				.cache = *resources.cache,
+				.coordinate_covers = *resources.coordinate_covers,
 				.scratch = *resources.scratch,
 				.coordinate = *resources.coordinate,
 				.buffers = buffers,

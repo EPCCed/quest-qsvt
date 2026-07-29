@@ -1,5 +1,7 @@
 #include <standard_qsvt.hpp>
 
+#include "transforms/projected_encoding_factory_access.hpp"
+
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
 #include <circuit/recording.hpp>
@@ -569,6 +571,63 @@ TEST_CASE("standard QSVT matrix factories are admitted strictly and once",
 		      qsvt_tools::TransformBuildErrorCode::invalid_encoding);
 		CHECK(transform.error().detail.find("non-finite") != std::string::npos);
 	}
+}
+
+TEST_CASE("source guarantees replace without rebuilding admitted payloads",
+          "[qsvt_transforms][typed][standard][factory][admission][storage]") {
+	auto admitted =
+			qsvt_tools::encoding::from_block_encoding(asymmetric_encoding());
+	REQUIRE(admitted);
+	auto replacement = qsvt_tools::analysis::BlockEncodingGuarantee{
+			.alpha = admitted->alpha(),
+			.block_error = 0.125,
+			.provenance = "matrix-level residual",
+	};
+	auto replaced = qsvt_tools::encoding::detail::replace_source_guarantee(
+			*admitted, std::move(replacement));
+	REQUIRE(replaced);
+
+	auto const roots = std::array{admitted->unitary(), replaced->unitary()};
+	auto const stats = qsvt_tools::circuit::storage_stats(
+			std::span{roots.data(), roots.size()});
+	CHECK(stats.unique_unitary_payload_count == 1U);
+	CHECK(admitted->left().isometry() != admitted->right().isometry());
+	CHECK(replaced->left().isometry() == admitted->left().isometry());
+	CHECK(replaced->right().isometry() == admitted->right().isometry());
+	CHECK(replaced->left().projector() == admitted->left().projector());
+	CHECK(replaced->right().projector() == admitted->right().projector());
+	CHECK(replaced->projected_hermitian() == admitted->projected_hermitian());
+	CHECK(replaced->observed_oracle_hermiticity_defect() ==
+	      admitted->observed_oracle_hermiticity_defect());
+	CHECK(replaced->hermiticity_tolerance() == admitted->hermiticity_tolerance());
+	CHECK(replaced->source_guarantee().block_error == 0.125);
+	CHECK(replaced->source_guarantee().provenance == "matrix-level residual");
+
+	auto mismatched = qsvt_tools::analysis::BlockEncodingGuarantee{
+			.alpha = admitted->alpha() + 1.0,
+			.block_error = 0.0,
+			.provenance = "mismatched",
+	};
+	auto mismatch = qsvt_tools::encoding::detail::replace_source_guarantee(
+			*admitted, std::move(mismatched));
+	REQUIRE_FALSE(mismatch);
+	CHECK(mismatch.error().code ==
+	      qsvt_tools::TransformBuildErrorCode::invalid_encoding);
+	CHECK(mismatch.error().detail ==
+	      "source guarantee is malformed or its normalization mismatches the block "
+	      "encoding");
+
+	auto malformed = qsvt_tools::analysis::BlockEncodingGuarantee{
+			.alpha = admitted->alpha(),
+			.block_error = -1.0,
+			.provenance = "malformed",
+	};
+	auto rejected = qsvt_tools::encoding::detail::replace_source_guarantee(
+			*admitted, std::move(malformed));
+	REQUIRE_FALSE(rejected);
+	CHECK(rejected.error().code ==
+	      qsvt_tools::TransformBuildErrorCode::invalid_encoding);
+	CHECK(rejected.error().detail == mismatch.error().detail);
 }
 
 TEST_CASE("standard QSVT matrix construction does not log",

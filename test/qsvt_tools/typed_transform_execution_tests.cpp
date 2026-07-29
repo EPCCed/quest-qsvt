@@ -13,6 +13,8 @@
 #include <qsvt.hpp>
 #include <transform.hpp>
 
+#include <transforms/projected_encoding_factory_access.hpp>
+
 #include "backend/quest/detail/preparation_transaction.hpp"
 #include "support/failing_native_api.hpp"
 
@@ -164,6 +166,44 @@ auto coordinate_source() -> BlockEncoding<Eigen::MatrixXcd> {
 			.PiR = std::move(isometry),
 			.alpha = 1.0,
 	};
+}
+
+auto coordinate_oracle_encoding()
+		-> qsvt_tools::encoding::ProjectedUnitaryEncodingCircuit {
+	auto projector = qsvt_tools::circuit::make_projector(
+			qsvt_tools::circuit::CoordinateProjector{.dimension = 2U,
+			                                           .basis_indices = {0U}});
+	REQUIRE(projector);
+	auto oracle = qsvt_tools::circuit::freeze(
+			qsvt_tools::circuit::gate(qsvt_tools::gates::ProjectorReflection{
+					{qsvt_tools::circuit::Qubit{0U}}, *projector}),
+			qsvt_tools::circuit::RegisterShape{1U});
+	REQUIRE(oracle);
+
+	auto isometry_value = Eigen::MatrixXcd::Zero(2, 1).eval();
+	isometry_value(0, 0) = 1.0;
+	auto isometry = qsvt_tools::circuit::make_isometry(isometry_value);
+	REQUIRE(isometry);
+	auto ancillas = qsvt_tools::circuit::Controls::make(
+			std::span<qsvt_tools::circuit::Control const>{});
+	REQUIRE(ancillas);
+	auto layout =
+			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::layout(
+					std::move(*ancillas),
+					std::vector{qsvt_tools::circuit::Qubit{0U}}, *isometry, *projector);
+	auto left =
+			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::subspace(
+					std::move(layout), *projector);
+	auto right = left;
+	auto guarantee =
+			std::make_shared<qsvt_tools::analysis::BlockEncodingGuarantee const>(
+					qsvt_tools::analysis::BlockEncodingGuarantee{
+							.alpha = 1.0,
+							.provenance = "coordinate oracle aggregation fixture",
+					});
+	return qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::encoding(
+			std::move(*oracle), std::move(left), std::move(right), 1.0, 1U, true,
+			0.0, 0.0, std::move(guarantee));
 }
 
 auto identity_controls(qsvt_tools::GQSVTParity parity)
@@ -450,6 +490,36 @@ TEST_CASE(
 	CHECK(stats.unique_projectors == 1U);
 	CHECK(stats.native_projector_compilations == 1U);
 	CHECK(stats.native_projector_host_element_bytes == 2U * sizeof(qcomp));
+}
+
+TEST_CASE("prepared transform aggregates coordinate calls across both stages",
+          "[postselection][multiplication][coordinate][telemetry]") {
+	auto controls = identity_controls(qsvt_tools::GQSVTParity::Odd);
+	auto transform = qsvt_tools::create_gqsvt_transform(
+			coordinate_oracle_encoding(), controls,
+			qsvt_tools::GQSVTPostselection::Odd,
+			qsvt_tools::GQSVTStrategy::Multiplication);
+	REQUIRE(transform);
+	auto prepared =
+			qsvt_tools::backend::quest::prepare(QuESTExecutor{}, *transform);
+	REQUIRE(prepared);
+	auto const before = prepared->stats();
+	REQUIRE(before.main_instruction_count > 0U);
+	REQUIRE(before.continuation_instruction_count > 0U);
+	CHECK(before.shared_program.coordinate_projector_compilations == 1U);
+	CHECK(before.shared_program.coordinate_projector_cache_hits == 4U);
+	CHECK(before.shared_program.predicted_coordinate_native_calls == 5U);
+	CHECK(before.last_execution.coordinate_native_calls == 0U);
+
+	auto const required_qubits = prepared->required_qubits();
+	REQUIRE(required_qubits);
+	auto owner = ScopedQureg{static_cast<int>(*required_qubits)};
+	initZeroState(owner.get());
+	REQUIRE(prepared->execute(owner.get()));
+	auto const after = prepared->stats();
+	CHECK(after.last_execution.coordinate_native_calls == 5U);
+	CHECK(after.last_execution.coordinate_native_calls ==
+	      after.shared_program.predicted_coordinate_native_calls);
 }
 
 TEST_CASE("conditioning is explicit and stale-safe",

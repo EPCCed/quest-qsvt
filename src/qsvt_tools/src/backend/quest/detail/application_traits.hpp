@@ -84,6 +84,8 @@ struct PreparedStructuralPhase final {
 
 struct PreparedCoordinateProjector final {
 	DecodedCoordinateProjector decoded;
+	std::size_t cover_index{};
+	std::size_t predicted_native_calls{};
 };
 
 struct PreparedStructuredProjector final {

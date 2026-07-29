@@ -653,6 +653,9 @@ pending list, detaches and nulls every imported handle before deletion,
 decrements those imports, and iteratively pushes imports whose count reaches
 zero. Only this allocation-free path deletes an `ArenaSegment`; vector
 destruction must never recursively release an import chain.
+This private intrusive refinement is required specifically so teardown of deep
+import chains is iterative and allocation-free; it does not change public
+`Circuit` value semantics.
 
 The deep acceptance is staged. Task 7 freezes and destroys a 100,000-segment
 imported-wrapper chain and verifies source-private live-segment accounting
@@ -793,8 +796,12 @@ qsvt_transforms
   projected encodings, standard QSVT, GQSVT routes, validated layouts
   depends on circuit_core and the existing QSP convention/solver targets
 
-qsvt_analysis and qsvt_hadamard
-  deterministic diagnostics and overlap pipelines
+qsvt_analysis
+  backend-neutral guarantees and deterministic error analysis
+  depends on qsvt_transforms
+
+qsvt_quest_diagnostics and qsvt_hadamard
+  QuEST-bearing empirical diagnostics and overlap pipelines
   depend on qsvt_transforms and quest_executor
 
 qsvt_tools
@@ -806,7 +813,8 @@ Backend-neutral installed headers do not include `<quest.h>` or expose
 publicly where their declarations require it. Every installed header receives
 a standalone compile test.
 
-Task 14 publishes `qsvt_quest_executor` with `EXPORT_NAME executor` and the
+Task 14 publishes `qsvt_quest_executor`; the final package uses
+`EXPORT_NAME quest_executor` and the
 build-tree alias `quest_qsvt::quest_executor`. Because
 `backend/quest_executor.hpp` names `Qureg`, it includes `<quest.h>` and the
 executor target links `QuEST::QuEST` as a `PUBLIC` dependency; a downstream
@@ -1033,14 +1041,14 @@ symbols. The probe also requires `qreal` to be `double` and `qcomp` to be
 Optional GPU-cache diagnostics are probed separately from the required executor
 surface.
 
-During the staged migration, QuEST remains required at configure time because
-the legacy aggregate, drivers, and tests still depend on it. Task 10 removes the
-old fallback, applies the pinned API probe, and creates only the internal new
-executor/lowering target. It continues source/header and concrete-target scans
-which prove the new circuit core is QuEST-free, but does not introduce or test a
-project-wide QuEST-disabled configuration. Task 23 first adds
-`quest_qsvt_ENABLE_QUEST` after legacy removal and verifies the complete
-core-only configure, build, install, and consumer workflow.
+During the staged migration, QuEST remained required at configure time because
+the legacy aggregate, drivers, and tests depended on it. The completed target
+boundary now keeps `qsvt_circuit_core`, `qsvt_transforms`, `qsvt_analysis`, and
+the corresponding installed aggregate available with
+`quest_qsvt_ENABLE_QUEST=OFF`. The executor, QuEST diagnostics, Hadamard
+workflow, drivers, and their tests exist only when the option is ON. A
+core-only installed config contains no QuEST dependency lookup; an ON config
+runs the installed QuEST 4.3 API compile/link probe before importing targets.
 
 The backend borrows the already-active QuEST process environment. It never
 initializes or finalizes QuEST, never changes the process-global input-error
@@ -1209,9 +1217,8 @@ defensive checks but cannot prove pointer ownership.
 The inline templates call `semantic_view_v1(circuit)` and forward the opaque
 owning view to non-template erased workers declared in the installed executor
 header and defined in `executor.cpp`. The erased boundary accepts no `void*` or
-raw borrow. Cold execution retains a failed preparation as a typed
-`PrepareError` cause inside `ExecutionError`; it never reduces it to a formatted
-string.
+raw borrow. A failed preparation remains a typed `PrepareError` cause inside
+`ExecutionError`; it is never reduced to a formatted string.
 
 `PreparedCircuit::Impl` is allocated at its final address and uses explicit
 staged engagement because the cache, workspaces, and scratch pool are
@@ -1655,8 +1662,8 @@ allocate a host-side adjoint copy. Structural control preserves each gate's
 global phase exactly and uses arbitrary-state-control APIs directly where
 available. Dense `CompMatr` and diagonal `DiagMatr` use distinct move-only
 owners, native tables, synchronization paths, and strong native indices.
-Structured projector phase/reflection lowering prepares one dense RAII scratch
-matrix per distinct target arity. Coordinate-projector phases and reflections
+Structured projector phase/reflection lowering prepares an arity-indexed RAII
+scratch pool with one dense matrix for each distinct target arity. Coordinate-projector phases and reflections
 instead use arbitrary-state-controlled `DiagMatr1` operations and no dense
 scratch matrix. QuEST's projector/postselection operations are never used as
 unitary circuit lowering.
@@ -2994,10 +3001,9 @@ The following invariants are acceptance requirements:
 
 ## Migration strategy
 
-The new core and executor coexist internally with the current implementation
-until deterministic consumers are migrated. The legacy path is retained only
-as a differential test oracle and is not exposed through a compatibility
-adapter.
+The deterministic migration is complete: production, drivers, and retained
+tests consume the typed core and executor. The legacy raw-node implementation
+and its process oracles are deleted, and there is no compatibility adapter.
 
 The rollback-safe order is:
 

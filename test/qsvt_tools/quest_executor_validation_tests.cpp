@@ -7,6 +7,7 @@
 #include <circuit/numeric_environment.hpp>
 
 #include <circuit/payloads.hpp>
+#include <circuit/projector_test_support.hpp>
 #include <circuit/values.hpp>
 #include <gates/registry.hpp>
 
@@ -253,14 +254,13 @@ inline constexpr auto pauli_gate_cases = std::array{
 
 [[nodiscard]] auto isometry_projector_program(circuit::IsometryHandle nested)
 		-> LoweredProgram {
-	auto outer = std::make_shared<circuit::Projector const>(
+	auto outer = circuit::testing::make_projector_unchecked(
 			circuit::IsometryProjector{.isometry = nested});
 	auto program = LoweredProgram{};
 	program.required_qubits = 1U;
 	program.targets = {Qubit{0U}};
 	program.scalars = {0.25};
-	program.payloads = {circuit::ProjectorHandle{std::move(outer)},
-	                    std::move(nested)};
+	program.payloads = {std::move(outer), std::move(nested)};
 	program.instructions.push_back(LoweredInstruction{
 			.gate_ordinal = lowering_traits<gates::ProjectorPhase>::gate_ordinal,
 			.targets = Slice32{0U, 1U},
@@ -743,7 +743,7 @@ TEST_CASE("Complete payload-bank validation is ascending after instructions",
 TEST_CASE("Projector decoder issues retain typed instruction evidence",
           "[quest_executor_validation][projector]") {
 	auto program = coordinate_projector_program();
-	auto const malformed = std::make_shared<circuit::Projector const>(
+	auto const malformed = circuit::testing::make_projector_unchecked(
 			circuit::CoordinateProjector{.dimension = 4U, .basis_indices = {0U}});
 	program.payloads[0] = malformed;
 
@@ -806,9 +806,9 @@ TEST_CASE("Unreferenced nested projector payloads retain bank evidence",
           "[quest_executor_validation][projector][nested][bank]") {
 	SECTION("null isometry") {
 		auto program = dense_program(identity_unitary());
-		auto projector = std::make_shared<circuit::Projector const>(
+		auto projector = circuit::testing::make_projector_unchecked(
 				circuit::IsometryProjector{});
-		program.payloads.emplace_back(circuit::ProjectorHandle{projector});
+		program.payloads.emplace_back(projector);
 
 		auto result = validate_lowered_program(program, fingerprint());
 		REQUIRE_FALSE(result);
@@ -821,9 +821,9 @@ TEST_CASE("Unreferenced nested projector payloads retain bank evidence",
 
 	SECTION("numeric environment mismatch") {
 		auto program = dense_program(identity_unitary());
-		auto projector = std::make_shared<circuit::Projector const>(
+		auto projector = circuit::testing::make_projector_unchecked(
 				circuit::IsometryProjector{.isometry = mismatched_isometry()});
-		program.payloads.emplace_back(circuit::ProjectorHandle{projector});
+		program.payloads.emplace_back(projector);
 
 		auto result = validate_lowered_program(program, fingerprint());
 		REQUIRE_FALSE(result);

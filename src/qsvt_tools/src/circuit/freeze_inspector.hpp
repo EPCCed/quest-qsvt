@@ -49,6 +49,19 @@ struct FreezeSnapshot {
 	std::vector<NodeSnapshot> nodes;
 };
 
+struct FreezePlannerSummaryStats {
+	std::uint64_t topology_child_references{};
+	std::uint64_t topology_children_with_summaries{};
+	std::uint64_t topology_child_summary_traces{};
+	std::uint64_t sequence_summary_trace_high_water{};
+	std::uint64_t sequence_summary_trace_copy_work{};
+	std::uint64_t result_summary_trace_high_water{};
+	std::uint64_t memo_summary_traces{};
+	std::uint64_t retained_summary_trace_high_water{};
+	std::uint64_t retained_summary_traces_before_compaction{};
+	auto operator==(FreezePlannerSummaryStats const&) const -> bool = default;
+};
+
 inline constexpr auto maximum_node_count =
 		std::uint64_t{std::numeric_limits<std::uint32_t>::max()} + 1U;
 inline constexpr auto maximum_slice_count =
@@ -70,6 +83,9 @@ struct CheckedCountLimits {
 void set_checked_count_limits(CheckedCountLimits limits) noexcept;
 void reset_checked_count_limits() noexcept;
 [[nodiscard]] auto checked_count_limits() noexcept -> CheckedCountLimits const&;
+void set_freeze_planner_summary_stats(FreezePlannerSummaryStats stats) noexcept;
+[[nodiscard]] auto freeze_planner_summary_stats() noexcept
+		-> FreezePlannerSummaryStats const&;
 
 class ScopedCheckedCountLimits final {
  public:

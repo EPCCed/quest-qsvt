@@ -32,6 +32,14 @@ struct SevenBytes final {
 	std::array<std::byte, 7U> value{};
 };
 
+struct ElevenBytes final {
+	std::array<std::byte, 11U> value{};
+};
+
+struct ThirteenBytes final {
+	std::array<std::byte, 13U> value{};
+};
+
 constexpr auto banks = std::array{
 		PreparedStorageBank::bindings,
 		PreparedStorageBank::metadata,
@@ -40,12 +48,14 @@ constexpr auto banks = std::array{
 		PreparedStorageBank::states,
 		PreparedStorageBank::structural_controls,
 		PreparedStorageBank::structural_states,
+		PreparedStorageBank::coordinate_cover_entries,
+		PreparedStorageBank::coordinate_cover_cubes,
 };
 
 constexpr auto element_sizes = std::array{
 		sizeof(std::uint8_t),  sizeof(std::uint16_t), sizeof(std::uint32_t),
 		sizeof(std::uint64_t), sizeof(ThreeBytes),    sizeof(FiveBytes),
-		sizeof(SevenBytes),
+		sizeof(SevenBytes),    sizeof(ElevenBytes),  sizeof(ThirteenBytes),
 };
 
 [[nodiscard]] auto make_requests(std::size_t requested = 3U)
@@ -57,6 +67,8 @@ constexpr auto element_sizes = std::array{
 	auto states = std::vector<ThreeBytes>{};
 	auto structural_controls = std::vector<FiveBytes>{};
 	auto structural_states = std::vector<SevenBytes>{};
+	auto coordinate_cover_entries = std::vector<ElevenBytes>{};
+	auto coordinate_cover_cubes = std::vector<ThirteenBytes>{};
 	return make_prepared_storage_requests(
 			PreparedStorageCounts{
 					.bindings = requested,
@@ -66,9 +78,11 @@ constexpr auto element_sizes = std::array{
 					.states = requested,
 					.structural_controls = requested,
 					.structural_states = requested,
+					.coordinate_cover_entries = requested,
+					.coordinate_cover_cubes = requested,
 			},
 			bindings, metadata, targets, controls, states, structural_controls,
-			structural_states);
+			structural_states, coordinate_cover_entries, coordinate_cover_cubes);
 }
 
 [[nodiscard]] constexpr auto expected_issue(PreparedStorageBank bank,
@@ -112,6 +126,8 @@ TEST_CASE("Prepared storage exposes exact typed admission evidence",
 	auto const states = std::vector<ThreeBytes>{};
 	auto const structural_controls = std::vector<FiveBytes>{};
 	auto const structural_states = std::vector<SevenBytes>{};
+	auto const coordinate_cover_entries = std::vector<ElevenBytes>{};
+	auto const coordinate_cover_cubes = std::vector<ThirteenBytes>{};
 	auto const requests = make_prepared_storage_requests(
 			PreparedStorageCounts{
 					.bindings = 3U,
@@ -121,9 +137,11 @@ TEST_CASE("Prepared storage exposes exact typed admission evidence",
 					.states = 3U,
 					.structural_controls = 3U,
 					.structural_states = 3U,
+					.coordinate_cover_entries = 3U,
+					.coordinate_cover_cubes = 3U,
 			},
 			bindings, metadata, targets, controls, states, structural_controls,
-			structural_states);
+			structural_states, coordinate_cover_entries, coordinate_cover_cubes);
 	auto const evidence = prepared_storage_evidence(requests);
 	auto const max_elements = std::array{
 			bindings.max_size(),
@@ -133,6 +151,8 @@ TEST_CASE("Prepared storage exposes exact typed admission evidence",
 			states.max_size(),
 			structural_controls.max_size(),
 			structural_states.max_size(),
+			coordinate_cover_entries.max_size(),
+			coordinate_cover_cubes.max_size(),
 	};
 	REQUIRE(evidence.size() == banks.size());
 	CHECK(std::ranges::equal(

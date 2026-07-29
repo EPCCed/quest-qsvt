@@ -14,6 +14,7 @@
 #include <complex>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <Eigen/Core>
 #include <expected>
 #include <initializer_list>
@@ -311,7 +312,8 @@ TEST_CASE(
 		"Matrix backing is constant while scalar and logical counts are linear",
 		"[circuit][stats][linear]") {
 	auto const unitary = identity_unitary();
-	for (auto const degree : std::array<std::size_t, 4>{1U, 16U, 64U, 128U}) {
+	for (auto const degree :
+	     std::array<std::size_t, 5>{1U, 16U, 64U, 128U, 8105U}) {
 		auto rounds = std::vector<decltype(sequence(
 				gate(RotateX{Qubit{0U}, Radians{0.0}}),
 				gate(DenseUnitary{{Qubit{0U}}, unitary})))>{};
@@ -331,6 +333,48 @@ TEST_CASE(
 		CHECK(stats.unique_unitary_payload_bytes == unitary->bytes());
 		CHECK(stats.complete);
 	}
+}
+
+TEST_CASE("Degree-100 model shares one payload across 201 oracle occurrences",
+          "[circuit][stats][identity][model]") {
+	constexpr auto kibibyte = std::uint64_t{1024U};
+	constexpr auto mebibyte = kibibyte * kibibyte;
+	constexpr auto gibibyte = mebibyte * kibibyte;
+	constexpr auto expanded_occurrences = std::uint64_t{201U};
+	constexpr auto block_encoding_dimension = std::uint64_t{2048U};
+	constexpr auto complex_bytes =
+			static_cast<std::uint64_t>(sizeof(std::complex<double>));
+	constexpr auto uint64_max = std::numeric_limits<std::uint64_t>::max();
+	static_assert(block_encoding_dimension <=
+	              uint64_max / block_encoding_dimension);
+	constexpr auto block_encoding_entries =
+			block_encoding_dimension * block_encoding_dimension;
+	static_assert(complex_bytes <= uint64_max / block_encoding_entries);
+	constexpr auto unique_model_bytes = block_encoding_entries * complex_bytes;
+	static_assert(expanded_occurrences <= uint64_max / unique_model_bytes);
+	static_assert(unique_model_bytes == 64U * mebibyte);
+	static_assert(expanded_occurrences * unique_model_bytes ==
+	              12U * gibibyte + 576U * mebibyte);
+
+	auto const unitary = identity_unitary();
+	auto occurrences = std::vector<decltype(
+			gate(DenseUnitary{{Qubit{0U}}, unitary}))>{};
+	constexpr auto fixture_occurrences = std::size_t{201U};
+	static_assert(fixture_occurrences == expanded_occurrences);
+	occurrences.reserve(fixture_occurrences);
+	for (std::size_t index = 0U; index < fixture_occurrences; ++index) {
+		occurrences.push_back(gate(DenseUnitary{{Qubit{0U}}, unitary}));
+	}
+
+	auto frozen = freeze(sequence(std::move(occurrences)), RegisterShape{1U});
+	REQUIRE(frozen);
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.logical_gate_count == fixture_occurrences);
+	CHECK(stats.payload_index_count == fixture_occurrences);
+	CHECK(stats.unique_unitary_payload_count == 1U);
+	CHECK(stats.unique_unitary_payload_bytes == unitary->bytes());
+	CHECK(stats.complete);
+	CHECK_FALSE(stats.overflow);
 }
 
 TEST_CASE("Synthetic limits saturate affected fields and certify overflow",

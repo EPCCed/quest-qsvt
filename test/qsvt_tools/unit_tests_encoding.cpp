@@ -9,56 +9,14 @@
 #include <complex>
 #include <cstddef>
 #include <Eigen/Eigen>
+#include <optional>
 #include <random>
-#include <variant>
 
 #include "circuit_utils.hpp"
 #include "encoding/hermitianization.hpp"
-#include "encoding/projected_unitary_encoding.hpp"
-#include "gates.hpp"
 #include "utilities.hpp"
 
 static constexpr bool VERBOSE = false;
-
-namespace {
-
-struct UnitaryView {
-	qsvt_tools::gates::StateControlledUnitaryOperation const* operation = nullptr;
-	bool adjoint = false;
-};
-
-auto require_single_unitary(qsvt_tools::circuit::Circuit const& circuit)
-		-> UnitaryView {
-	REQUIRE(circuit.size() == 1U);
-	auto node = circuit.root_handle();
-	bool adjoint = false;
-	while (auto const* wrapper =
-	           std::get_if<qsvt_tools::circuit::AdjointNode>(&node->value)) {
-		adjoint = !adjoint;
-		node = wrapper->child;
-	}
-	auto const* gate = std::get_if<qsvt_tools::circuit::GateNode>(&node->value);
-	REQUIRE(gate != nullptr);
-	auto const* op =
-			std::get_if<qsvt_tools::gates::StateControlledUnitaryOperation>(
-					&gate->gate);
-	REQUIRE(op != nullptr);
-	return {.operation = op, .adjoint = adjoint};
-}
-
-template <typename Operation>
-auto require_single_gate(qsvt_tools::circuit::Circuit const& circuit)
-		-> Operation const& {
-	REQUIRE(circuit.size() == 1U);
-	auto const* gate =
-			std::get_if<qsvt_tools::circuit::GateNode>(&circuit.node().value);
-	REQUIRE(gate != nullptr);
-	auto const* operation = std::get_if<Operation>(&gate->gate);
-	REQUIRE(operation != nullptr);
-	return *operation;
-}
-
-}  // namespace
 
 TEST_CASE("Circuit utility helpers expose projector phases and qubit ranges",
           "[unit][encoding][circuit][utils]") {
@@ -175,83 +133,6 @@ TEMPLATE_TEST_CASE("Block Embedding Fixed Matrix",
 			std::println("Pi_bar:\n{}", Pibar);
 		}
 	}
-}
-
-TEST_CASE(
-		"Default projected-unitary circuit encoding lifts dense block encoding",
-		"[unit][encoding][circuit]") {
-	Eigen::MatrixXcd matrix(2, 2);
-	matrix << 0.25, std::complex<double>{0.0, -0.5},
-			std::complex<double>{0.125, 0.25}, -0.375;
-
-	auto const dense_encoding =
-			qsvt_tools::block_encoding::create_block_encoding(matrix);
-	REQUIRE(dense_encoding);
-
-	auto const circuit_encoding =
-			qsvt_tools::encoding::create_projected_unitary_encoding(matrix);
-	REQUIRE(circuit_encoding);
-
-	auto const query_qubits = static_cast<int>(
-			std::log2(static_cast<double>(dense_encoding->U.rows())));
-	REQUIRE(circuit_encoding->num_qubits == query_qubits);
-	CHECK(std::abs(circuit_encoding->alpha - dense_encoding->alpha) < 1e-12);
-	CHECK(circuit_encoding->left.layout.query_qubits == std::vector<int>{0, 1});
-	CHECK(circuit_encoding->right.layout.query_qubits == std::vector<int>{0, 1});
-
-	auto const unitary = require_single_unitary(circuit_encoding->unitary);
-	CHECK_FALSE(unitary.adjoint);
-	CHECK(unitary.operation->control_qubits().empty());
-	CHECK(unitary.operation->target_qubits() == std::vector<int>{0, 1});
-	CHECK_FALSE(unitary.operation->conjugate_transpose());
-	CHECK((unitary.operation->unitary() - dense_encoding->U)
-	          .lpNorm<Eigen::Infinity>() < 1e-12);
-
-	auto const adjoint = require_single_unitary(circuit_encoding->adjoint);
-	CHECK(adjoint.adjoint);
-	CHECK(adjoint.operation->target_qubits() == std::vector<int>{0, 1});
-	CHECK_FALSE(adjoint.operation->conjugate_transpose());
-	CHECK((adjoint.operation->unitary() - dense_encoding->U)
-	          .lpNorm<Eigen::Infinity>() < 1e-12);
-}
-
-TEST_CASE(
-		"Default projected-unitary projectors expose circuit phases and flags",
-		"[unit][encoding][circuit]") {
-	Eigen::MatrixXcd matrix(1, 1);
-	matrix << 0.5;
-	auto const dense_encoding =
-			qsvt_tools::block_encoding::create_block_encoding(matrix);
-	REQUIRE(dense_encoding);
-
-	auto const circuit_encoding =
-			qsvt_tools::encoding::create_projected_unitary_encoding(matrix);
-	REQUIRE(circuit_encoding);
-
-	double constexpr phase = 0.37;
-	auto left_phase = circuit_encoding->left.phase(phase);
-	REQUIRE(left_phase);
-	auto const& left_phase_gate =
-			require_single_gate<qsvt_tools::gates::ProjectorPhaseOperation>(
-					*left_phase);
-	CHECK(left_phase_gate.projector() == circuit_encoding->left.descriptor);
-	CHECK(left_phase_gate.target_qubits() == std::vector<int>{0});
-	CHECK(left_phase_gate.phase() == phase);
-
-	auto right_reflection = circuit_encoding->right.reflection;
-	auto const& reflection_gate =
-			require_single_gate<qsvt_tools::gates::ProjectorReflectionOperation>(
-					right_reflection);
-	CHECK(reflection_gate.projector() == circuit_encoding->right.descriptor);
-	CHECK(reflection_gate.target_qubits() == std::vector<int>{0});
-
-	auto flag_flip = circuit_encoding->left.mark_complement(1);
-	REQUIRE(flag_flip);
-	auto const flip_gate = require_single_unitary(*flag_flip);
-	CHECK_FALSE(flip_gate.adjoint);
-	CHECK(flip_gate.operation->target_qubits() == std::vector<int>{0, 1});
-	CHECK(utils::matrix::is_unitary(flip_gate.operation->unitary()));
-	CHECK(flip_gate.operation->unitary().rows() == dense_encoding->U.rows() * 2);
 }
 
 TEMPLATE_TEST_CASE("Block Embedding Dynamic Matrix",

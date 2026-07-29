@@ -423,6 +423,23 @@ auto from_block_encoding(
 					std::move(source_guarantee)));
 }
 
+auto detail::replace_source_guarantee(
+		ProjectedUnitaryEncodingCircuit const& admitted,
+		analysis::BlockEncodingGuarantee source_guarantee)
+		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError> {
+	if (!valid_guarantee(source_guarantee) ||
+	    source_guarantee.alpha != admitted.alpha()) {
+		return std::unexpected{error(
+				TransformBuildErrorCode::invalid_encoding,
+				"source guarantee is malformed or its normalization mismatches the "
+				"block encoding")};
+	}
+	return ProjectedEncodingFactoryAccess::with_source_guarantee(
+			admitted,
+			std::make_shared<analysis::BlockEncodingGuarantee const>(
+					std::move(source_guarantee)));
+}
+
 auto create_projected_unitary_encoding(Eigen::MatrixXcd const& matrix,
                                        double hermiticity_tolerance)
 		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError> {

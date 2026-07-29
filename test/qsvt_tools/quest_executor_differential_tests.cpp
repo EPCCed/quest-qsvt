@@ -4,271 +4,6 @@
 
 #include "support/dense_circuit_reference.hpp"
 
-#if defined(QSVT_TEST_LEGACY_ORACLE)
-
-#include "circuit.hpp"
-
-#include <quest.h>
-
-#include <array>
-#include <cstddef>
-#include <cstdint>
-#include <exception>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <memory>
-#include <span>
-#include <string_view>
-#include <utility>
-#include <vector>
-
-namespace {
-
-namespace dense = qsvt_tools::test::dense_reference;
-using qsvt_tools::circuit::Circuit;
-using qsvt_tools::circuit::CoordinateProjector;
-using qsvt_tools::circuit::DenseProjector;
-using qsvt_tools::circuit::IsometryProjector;
-using qsvt_tools::circuit::MatrixPayload;
-using qsvt_tools::circuit::MatrixPayloadHandle;
-using qsvt_tools::circuit::ProjectorDescriptor;
-using qsvt_tools::circuit::ProjectorDescriptorHandle;
-using qsvt_tools::gates::QuantumGate;
-
-class ScopedQuESTEnvironment final {
- public:
-	ScopedQuESTEnvironment() { initQuESTEnv(); }
-	~ScopedQuESTEnvironment() {
-		if (isQuESTEnvInit() != 0) {
-			finalizeQuESTEnv();
-		}
-	}
-};
-
-class ScopedQureg final {
- public:
-	explicit ScopedQureg(int qubits) : value_{createQureg(qubits)} {}
-	~ScopedQureg() { destroyQureg(value_); }
-	ScopedQureg(ScopedQureg const&) = delete;
-	auto operator=(ScopedQureg const&) -> ScopedQureg& = delete;
-
-	[[nodiscard]] auto get() noexcept -> Qureg& { return value_; }
-
- private:
-	Qureg value_;
-};
-
-struct LegacySample final {
-	dense::ReferenceKey key;
-	QuantumGate gate;
-};
-
-auto matrix_payload(Eigen::MatrixXcd matrix) -> MatrixPayloadHandle {
-	return std::make_shared<MatrixPayload const>(
-			MatrixPayload{std::move(matrix)});
-}
-
-auto projector_descriptors() -> std::vector<ProjectorDescriptorHandle> {
-	auto coordinate =
-			std::make_shared<ProjectorDescriptor const>(ProjectorDescriptor{
-					CoordinateProjector{.dimension = 4U, .basis_indices = {1U}}});
-	auto isometry =
-			std::make_shared<ProjectorDescriptor const>(ProjectorDescriptor{
-					IsometryProjector{matrix_payload(dense::isometry_value())}});
-	auto dense_projector =
-			std::make_shared<ProjectorDescriptor const>(ProjectorDescriptor{
-					DenseProjector{matrix_payload(dense::dense_projector_matrix())}});
-	return {std::move(coordinate), std::move(isometry),
-	        std::move(dense_projector)};
-}
-
-auto legacy_samples() -> std::vector<LegacySample> {
-	using namespace qsvt_tools::gates;
-	auto const targets = std::vector<int>{1, 0};
-	auto result = std::vector<LegacySample>{};
-	result.reserve(27U);
-	auto add = [&result](std::uint32_t ordinal, std::uint32_t sample,
-	                     QuantumGate gate) {
-		result.push_back(
-				{dense::ReferenceKey{ordinal, sample, false}, std::move(gate)});
-	};
-	add(0U, 0U, RGateOperation{0, dense::theta, dense::phi, dense::lambda});
-	add(1U, 0U, PauliXOperation{0});
-	add(2U, 0U, PauliYOperation{0});
-	add(3U, 0U, PauliZOperation{0});
-	add(4U, 0U, HadamardOperation{0});
-	add(5U, 0U, PhaseOperation{0});
-	add(6U, 0U, TGateOperation{0});
-	add(7U, 0U, RotateXOperation{0, dense::rx_angle});
-	add(8U, 0U, RotateYOperation{0, dense::ry_angle});
-	add(9U, 0U, RotateZOperation{0, dense::rz_angle});
-	add(10U, 0U, RotateAroundAxisOperation{0, dense::axis_angle, dense::axis()});
-	add(11U, 0U, SwapOperation{1, 0});
-	add(12U, 0U, SqrtSwapOperation{1, 0});
-	add(13U, 0U, MultiQubitPhaseFlipOperation{targets});
-	add(14U, 0U, MultiQubitPhaseShiftOperation{targets, dense::phase_shift});
-	add(15U, 0U, PhaseGadgetOperation{targets, dense::phase_gadget});
-	add(16U, 0U, PauliStringOperation{"XZ", targets});
-	add(17U, 0U, PauliGadgetOperation{"XZ", targets, dense::pauli_gadget});
-	add(18U, 0U, DiagonalMatrixOperation{targets, dense::diagonal_values()});
-	auto const global = std::polar(1.0, dense::controlled_global_phase);
-	add(18U, 1U,
-	    DiagonalMatrixOperation{{0}, Eigen::VectorXcd::Constant(2, global)});
-	auto unitary_payload = matrix_payload(dense::dense_unitary_matrix());
-	add(19U, 0U,
-	    StateControlledUnitaryOperation{{}, {}, targets, unitary_payload});
-	auto descriptors = projector_descriptors();
-	for (std::uint32_t sample = 0; sample < descriptors.size(); ++sample) {
-		add(20U, sample,
-		    ProjectorPhaseOperation{targets, descriptors[sample],
-		                            dense::projector_phase});
-	}
-	for (std::uint32_t sample = 0; sample < descriptors.size(); ++sample) {
-		add(21U, sample,
-		    ProjectorReflectionOperation{targets, descriptors[sample]});
-	}
-	return result;
-}
-
-void set_state(Qureg& qureg, Eigen::VectorXcd const& state) {
-	auto amplitudes = std::vector<qcomp>(static_cast<std::size_t>(state.size()));
-	for (Eigen::Index index = 0; index < state.size(); ++index) {
-		amplitudes[static_cast<std::size_t>(index)] = state(index);
-	}
-	setQuregAmps(qureg, 0, amplitudes);
-}
-
-auto amplitudes(Qureg const& qureg) -> std::vector<dense::complex_t> {
-	auto const values = getQuregAmps(qureg, 0, qureg.numAmps);
-	return {values.begin(), values.end()};
-}
-
-auto execute_shifted(Circuit circuit) -> std::vector<dense::complex_t> {
-	auto shifted = circuit.shifted(dense::qubit_shift);
-	ScopedQureg qureg{static_cast<int>(dense::register_qubits)};
-	set_state(qureg.get(), dense::deterministic_state(dense::register_qubits));
-	shifted.apply(qureg.get());
-	return amplitudes(qureg.get());
-}
-
-auto execute(Circuit circuit) -> std::vector<dense::complex_t> {
-	auto controlled = circuit.controlled({2, 3}, {0, 1});
-	if (!controlled) {
-		throw std::runtime_error{"legacy structural control construction failed"};
-	}
-	return execute_shifted(*controlled);
-}
-
-auto execute_structural_case() -> std::vector<dense::complex_t> {
-	auto payload = matrix_payload(dense::dense_unitary_matrix());
-	auto leaf =
-			Circuit::from_gate(qsvt_tools::gates::StateControlledUnitaryOperation{
-					{}, {}, {1, 0}, std::move(payload)});
-	if (!leaf) {
-		throw std::runtime_error{"legacy structural leaf construction failed"};
-	}
-	auto mixer = Circuit::from_gate(qsvt_tools::gates::PauliXOperation{0});
-	if (!mixer) {
-		throw std::runtime_error{"legacy structural mixer construction failed"};
-	}
-	auto sequence =
-			Circuit::from_sequence(std::array{*leaf, *leaf, *mixer, leaf->adjoint()});
-	if (!sequence) {
-		throw std::runtime_error{"legacy structural sequence construction failed"};
-	}
-	auto inner = sequence->controlled({3}, {1});
-	if (!inner) {
-		throw std::runtime_error{"legacy inner control construction failed"};
-	}
-	auto outer = inner->controlled({2}, {0});
-	if (!outer) {
-		throw std::runtime_error{"legacy outer control construction failed"};
-	}
-	return execute_shifted(*outer);
-}
-
-template <class Value>
-void write_value(std::ostream& output, Value const& value) {
-	output.write(reinterpret_cast<char const*>(std::addressof(value)),
-	             static_cast<std::streamsize>(sizeof(value)));
-	if (!output) {
-		throw std::runtime_error{"failed to write legacy reference data"};
-	}
-}
-
-void write_records(std::filesystem::path const& path,
-                   std::span<dense::ReferenceRecord const> records) {
-	auto output = std::ofstream{path, std::ios::binary | std::ios::trunc};
-	if (!output) {
-		throw std::runtime_error{"failed to open legacy reference output"};
-	}
-	write_value(output, dense::reference_magic);
-	write_value(output, dense::reference_version);
-	if (records.size() != dense::reference_record_count) {
-		throw std::runtime_error{"legacy reference has the wrong record count"};
-	}
-	auto const count = static_cast<std::uint32_t>(records.size());
-	write_value(output, count);
-	for (auto const& record : records) {
-		if (record.amplitudes.size() != dense::reference_amplitude_count) {
-			throw std::runtime_error{
-					"legacy reference record has the wrong amplitude count"};
-		}
-		write_value(output, record.key.gate_ordinal);
-		write_value(output, record.key.sample_index);
-		auto const adjoint = static_cast<std::uint8_t>(record.key.adjoint);
-		write_value(output, adjoint);
-		auto const size = static_cast<std::uint32_t>(record.amplitudes.size());
-		write_value(output, size);
-		for (auto const amplitude : record.amplitudes) {
-			auto const real = amplitude.real();
-			auto const imaginary = amplitude.imag();
-			write_value(output, real);
-			write_value(output, imaginary);
-		}
-	}
-}
-
-auto generate_records() -> std::vector<dense::ReferenceRecord> {
-	auto result = std::vector<dense::ReferenceRecord>{};
-	for (auto& sample : legacy_samples()) {
-		auto leaf = Circuit::from_gate(std::move(sample.gate));
-		if (!leaf) {
-			throw std::runtime_error{"legacy gate construction failed"};
-		}
-		for (auto const adjoint : {false, true}) {
-			auto circuit = adjoint ? leaf->adjoint() : *leaf;
-			auto key = sample.key;
-			key.adjoint = adjoint;
-			result.push_back({key, execute(std::move(circuit))});
-		}
-	}
-	result.push_back(
-			{dense::ReferenceKey{dense::structural_reference_ordinal, 0U, false},
-	     execute_structural_case()});
-	return result;
-}
-
-}  // namespace
-
-int main(int argc, char** argv) {
-	if (argc != 2) {
-		std::cerr << "usage: quest_executor_legacy_oracle OUTPUT\n";
-		return 2;
-	}
-	try {
-		auto const environment = ScopedQuESTEnvironment{};
-		auto const records = generate_records();
-		write_records(argv[1], records);
-		return 0;
-	} catch (std::exception const& error) {
-		std::cerr << error.what() << '\n';
-		return 1;
-	}
-}
-
-#else
 
 #include "support/gate_samples.hpp"
 
@@ -302,9 +37,6 @@ int main(int argc, char** argv) {
 #include <utility>
 #include <vector>
 
-#if !defined(QSVT_TEST_LEGACY_REFERENCE_PATH)
-#error "The isolated legacy reference artifact path is required"
-#endif
 
 namespace qsvt_tools::backend::quest {
 namespace {
@@ -388,122 +120,6 @@ void check_state(std::span<dense::complex_t const> actual,
 		CAPTURE(index);
 		check_complex(actual[index], expected[index]);
 	}
-}
-
-template <class Value>
-auto read_value(std::istream& input) -> std::optional<Value> {
-	auto result = Value{};
-	input.read(reinterpret_cast<char*>(std::addressof(result)),
-	           static_cast<std::streamsize>(sizeof(result)));
-	if (!input) {
-		return std::nullopt;
-	}
-	return result;
-}
-
-auto expected_legacy_keys() -> std::vector<dense::ReferenceKey> {
-	auto result = std::vector<dense::ReferenceKey>{};
-	auto ordinal = std::uint32_t{};
-	boost::mp11::mp_for_each<gate_sample_registry>([&](auto type) {
-		using Gate = typename decltype(type)::type;
-		auto const samples = test::gate_samples<Gate>::make();
-		for (std::uint32_t sample = 0; sample < samples.size(); ++sample) {
-			result.push_back({ordinal, sample, false});
-			result.push_back({ordinal, sample, true});
-		}
-		++ordinal;
-	});
-	result.push_back({dense::structural_reference_ordinal, 0U, false});
-	return result;
-}
-
-auto load_legacy_records(std::filesystem::path const& path)
-		-> std::expected<std::vector<dense::ReferenceRecord>, std::string> {
-	auto input = std::ifstream{path, std::ios::binary};
-	if (!input) {
-		return std::unexpected{"cannot open isolated legacy reference artifact"};
-	}
-	auto const magic = read_value<std::uint64_t>(input);
-	auto const version = read_value<std::uint32_t>(input);
-	auto const count = read_value<std::uint32_t>(input);
-	if (!magic || !version || !count || *magic != dense::reference_magic ||
-	    *version != dense::reference_version) {
-		return std::unexpected{"invalid isolated legacy reference header"};
-	}
-	auto const expected_keys = expected_legacy_keys();
-	if (expected_keys.size() != dense::reference_record_count ||
-	    *count != dense::reference_record_count) {
-		return std::unexpected{
-				"isolated legacy reference has the wrong record count"};
-	}
-	auto result = std::vector<dense::ReferenceRecord>{};
-	result.reserve(expected_keys.size());
-	for (std::uint32_t record_index = 0; record_index < *count; ++record_index) {
-		auto const ordinal = read_value<std::uint32_t>(input);
-		auto const sample = read_value<std::uint32_t>(input);
-		auto const adjoint = read_value<std::uint8_t>(input);
-		auto const size = read_value<std::uint32_t>(input);
-		if (!ordinal || !sample || !adjoint || !size || *adjoint > 1U) {
-			return std::unexpected{"truncated isolated legacy reference record"};
-		}
-		auto const key = dense::ReferenceKey{*ordinal, *sample, *adjoint != 0U};
-		if (*size != dense::reference_amplitude_count) {
-			return std::unexpected{
-					"isolated legacy reference has the wrong amplitude count"};
-		}
-		if (std::ranges::find(expected_keys, key) == expected_keys.end()) {
-			return std::unexpected{"isolated legacy reference has an unknown key"};
-		}
-		if (std::ranges::find(result, key, &dense::ReferenceRecord::key) !=
-		    result.end()) {
-			return std::unexpected{"isolated legacy reference has a duplicate key"};
-		}
-		auto values = std::vector<dense::complex_t>{};
-		values.reserve(dense::reference_amplitude_count);
-		for (std::uint32_t index = 0; index < *size; ++index) {
-			auto const real = read_value<double>(input);
-			auto const imaginary = read_value<double>(input);
-			if (!real || !imaginary) {
-				return std::unexpected{
-						"truncated isolated legacy reference amplitudes"};
-			}
-			values.emplace_back(*real, *imaginary);
-		}
-		result.push_back({key, std::move(values)});
-	}
-	for (auto const& key : expected_keys) {
-		if (std::ranges::find(result, key, &dense::ReferenceRecord::key) ==
-		    result.end()) {
-			return std::unexpected{"isolated legacy reference is missing a key"};
-		}
-	}
-	if (input.peek() != std::char_traits<char>::eof()) {
-		return std::unexpected{"isolated legacy reference has trailing data"};
-	}
-	return result;
-}
-
-auto legacy_records() -> std::vector<dense::ReferenceRecord> const& {
-	static auto const records = [] {
-		auto loaded = load_legacy_records(QSVT_TEST_LEGACY_REFERENCE_PATH);
-		if (!loaded) {
-			throw std::runtime_error{loaded.error()};
-		}
-		return *std::move(loaded);
-	}();
-	return records;
-}
-
-auto legacy_amplitudes(dense::ReferenceKey key)
-		-> std::span<dense::complex_t const> {
-	auto const& records = legacy_records();
-	for (auto const& record : records) {
-		if (record.key == key) {
-			return record.amplitudes;
-		}
-	}
-	FAIL("isolated legacy reference record is missing");
-	return {};
 }
 
 template <gates::Orientation Orientation, gates::UnitaryGate Gate>
@@ -595,15 +211,11 @@ void compare_sample(test::GateSample<Gate> const& sample,
 	CHECK(executed->native_matrix_compilations == 0U);
 	auto const actual = amplitudes(register_owner.get());
 	check_state(actual, expected);
-	auto const legacy = legacy_amplitudes(dense::ReferenceKey{
-			ordinal, sample_index, Orientation == gates::Orientation::adjoint});
-	check_state(legacy, expected);
-	check_state(actual, legacy);
 }
 
 TEST_CASE(
-		"Every registered gate matches recording dense and isolated legacy "
-		"references in both shifted controlled orientations",
+		"Every registered gate matches recording and independent dense references "
+		"in both shifted controlled orientations",
 		"[quest_executor][quest_executor_differential][registry]") {
 	auto ordinal = std::uint32_t{};
 	boost::mp11::mp_for_each<gate_sample_registry>([&ordinal](auto type) {
@@ -744,10 +356,6 @@ TEST_CASE(
 	auto const second_actual = amplitudes(second_register.get());
 	check_state(first_actual, expected);
 	check_state(second_actual, expected);
-	auto const legacy = legacy_amplitudes(
-			dense::ReferenceKey{dense::structural_reference_ordinal, 0U, false});
-	check_state(legacy, expected);
-	check_state(first_actual, legacy);
 
 	auto const after = prepared->stats();
 	CHECK(after.native_matrix_compilations == before.native_matrix_compilations);
@@ -759,5 +367,3 @@ TEST_CASE(
 
 }  // namespace
 }  // namespace qsvt_tools::backend::quest
-
-#endif

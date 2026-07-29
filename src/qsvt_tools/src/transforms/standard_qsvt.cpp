@@ -1,5 +1,7 @@
 #include <standard_qsvt.hpp>
 
+#include "projected_encoding_factory_access.hpp"
+
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
 #include <gates/gates.hpp>
@@ -623,8 +625,8 @@ auto create_matrix_transform(Eigen::MatrixXcd const& matrix,
 							.provenance = {"matrix factory independent residual check"},
 					},
 	};
-	auto admitted = encoding::from_block_encoding(*source, std::move(guarantee),
-	                                              hermiticity_tolerance);
+	auto admitted = encoding::detail::replace_source_guarantee(
+			*structurally_admitted, std::move(guarantee));
 	if (!admitted) {
 		return std::unexpected(admitted.error());
 	}

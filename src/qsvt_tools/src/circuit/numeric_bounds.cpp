@@ -15,6 +15,10 @@
 #error "numeric proofs require fast-math to be disabled"
 #endif
 
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ != 0
+#error "numeric proofs require finite-math-only to be disabled"
+#endif
+
 #if FLT_EVAL_METHOD != 0
 #error "numeric proofs require FLT_EVAL_METHOD == 0"
 #endif
@@ -147,6 +151,92 @@ auto exact_double_integer(double value) -> boost::multiprecision::cpp_int {
 	return significand >> -exponent;
 }
 
+struct SqrtBracket final {
+	double down{};
+	double up{};
+};
+
+auto binary_search_sqrt_bracket(double value) -> SqrtBracket {
+	auto lower = std::uint64_t{0};
+	auto upper = maximum_finite_bits;
+	auto result = std::uint64_t{0};
+	while (lower <= upper) {
+		auto const midpoint = lower + ((upper - lower) / 2U);
+		auto const candidate = std::bit_cast<double>(midpoint);
+		if (compare_exact_square(candidate, value) <= 0) {
+			result = midpoint;
+			lower = midpoint + 1U;
+		} else {
+			if (midpoint == 0U) {
+				break;
+			}
+			upper = midpoint - 1U;
+		}
+	}
+	auto const down = std::bit_cast<double>(result);
+	return {.down = down,
+	        .up = compare_exact_square(down, value) == 0
+	                      ? down
+	                      : std::nextafter(down, positive_infinity)};
+}
+
+auto sqrt_bracket_from_candidate(double value,
+                                 double candidate,
+                                 testing::DirectedSqrtWork* work)
+		-> std::expected<SqrtBracket, NumericBoundIssue> {
+	if (!std::isfinite(value) || value < 0.0) {
+		return std::unexpected{NumericBoundIssue::invalid_input};
+	}
+	if (work != nullptr) {
+		++work->calls;
+	}
+	if (value == 0.0) {
+		return SqrtBracket{};
+	}
+
+	if (std::isfinite(candidate) && candidate >= 0.0) {
+		auto const comparison = compare_exact_square(candidate, value);
+		if (comparison == 0) {
+			return SqrtBracket{.down = candidate, .up = candidate};
+		}
+		if (comparison < 0) {
+			auto const adjacent = std::nextafter(candidate, positive_infinity);
+			if (std::isfinite(adjacent)) {
+				auto const adjacent_comparison =
+						compare_exact_square(adjacent, value);
+				if (adjacent_comparison == 0) {
+					return SqrtBracket{.down = adjacent, .up = adjacent};
+				}
+				if (adjacent_comparison > 0) {
+					return SqrtBracket{.down = candidate, .up = adjacent};
+				}
+			}
+		} else {
+			auto const adjacent = std::nextafter(candidate, 0.0);
+			auto const adjacent_comparison = compare_exact_square(adjacent, value);
+			if (adjacent_comparison == 0) {
+				return SqrtBracket{.down = adjacent, .up = adjacent};
+			}
+			if (adjacent_comparison < 0) {
+				return SqrtBracket{.down = adjacent, .up = candidate};
+			}
+		}
+	}
+
+	if (work != nullptr) {
+		++work->binary_search_fallbacks;
+	}
+	return binary_search_sqrt_bracket(value);
+}
+
+auto sqrt_bracket(double value, testing::DirectedSqrtWork* work)
+		-> std::expected<SqrtBracket, NumericBoundIssue> {
+	if (!std::isfinite(value) || value < 0.0) {
+		return std::unexpected{NumericBoundIssue::invalid_input};
+	}
+	return sqrt_bracket_from_candidate(value, std::sqrt(value), work);
+}
+
 }  // namespace
 
 auto add_up(double left, double right) -> NumericBound {
@@ -237,41 +327,45 @@ auto size_to_down(std::size_t value) -> NumericBound {
 }
 
 auto sqrt_down(double value) -> NumericBound {
-	if (!std::isfinite(value) || value < 0.0) {
-		return std::unexpected{NumericBoundIssue::invalid_input};
-	}
-	if (value == 0.0) {
-		return 0.0;
-	}
-
-	auto lower = std::uint64_t{0};
-	auto upper = maximum_finite_bits;
-	auto result = std::uint64_t{0};
-	while (lower <= upper) {
-		auto const midpoint = lower + ((upper - lower) / 2U);
-		auto const candidate = std::bit_cast<double>(midpoint);
-		if (compare_exact_square(candidate, value) <= 0) {
-			result = midpoint;
-			lower = midpoint + 1U;
-		} else {
-			if (midpoint == 0U) {
-				break;
-			}
-			upper = midpoint - 1U;
-		}
-	}
-	return std::bit_cast<double>(result);
+	auto const bracket = sqrt_bracket(value, nullptr);
+	return bracket ? NumericBound{bracket->down}
+	               : NumericBound{std::unexpected{bracket.error()}};
 }
 
 auto sqrt_up(double value) -> NumericBound {
-	auto const down = sqrt_down(value);
-	if (!down) {
-		return std::unexpected{down.error()};
-	}
-	if (*down == 0.0 || compare_exact_square(*down, value) == 0) {
-		return *down;
-	}
-	return std::nextafter(*down, positive_infinity);
+	auto const bracket = sqrt_bracket(value, nullptr);
+	return bracket ? NumericBound{bracket->up}
+	               : NumericBound{std::unexpected{bracket.error()}};
+}
+
+auto testing::sqrt_down_with_work(double value, DirectedSqrtWork& work)
+		-> NumericBound {
+	auto const bracket = sqrt_bracket(value, &work);
+	return bracket ? NumericBound{bracket->down}
+	               : NumericBound{std::unexpected{bracket.error()}};
+}
+
+auto testing::sqrt_up_with_work(double value, DirectedSqrtWork& work)
+		-> NumericBound {
+	auto const bracket = sqrt_bracket(value, &work);
+	return bracket ? NumericBound{bracket->up}
+	               : NumericBound{std::unexpected{bracket.error()}};
+}
+
+auto testing::sqrt_down_with_candidate(double value,
+                                       double candidate,
+                                       DirectedSqrtWork& work) -> NumericBound {
+	auto const bracket = sqrt_bracket_from_candidate(value, candidate, &work);
+	return bracket ? NumericBound{bracket->down}
+	               : NumericBound{std::unexpected{bracket.error()}};
+}
+
+auto testing::sqrt_up_with_candidate(double value,
+                                     double candidate,
+                                     DirectedSqrtWork& work) -> NumericBound {
+	auto const bracket = sqrt_bracket_from_candidate(value, candidate, &work);
+	return bracket ? NumericBound{bracket->up}
+	               : NumericBound{std::unexpected{bracket.error()}};
 }
 
 auto gamma_up(std::size_t operations) -> NumericBound {

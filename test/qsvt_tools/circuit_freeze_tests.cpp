@@ -414,6 +414,78 @@ TEST_CASE("Copied shares plan one large subtree and retain repeated edges",
 	CHECK(snapshot.nodes.back().references[0].node == 128U);
 }
 
+TEST_CASE("High-degree freeze retains no summaries in topology children",
+          "[circuit][freeze][summary_storage][degree8105]") {
+	constexpr auto degree = std::size_t{8105U};
+	using Round = GateExpr<PauliX>;
+	auto rounds = std::vector<Round>(degree, gate(PauliX{Qubit{0U}}));
+	auto frozen = freeze(sequence(std::move(rounds)), RegisterShape{1U});
+	REQUIRE(frozen);
+	auto const snapshot = testing::inspect(*frozen);
+	REQUIRE(snapshot.nodes.size() == degree + 1U);
+	CHECK(snapshot.nodes.back().references.size() == degree);
+
+	auto const stats = testing::freeze_planner_summary_stats();
+	CHECK(stats.topology_child_references == degree);
+	CHECK(stats.topology_children_with_summaries == 0U);
+	CHECK(stats.topology_child_summary_traces == 0U);
+	CHECK(stats.sequence_summary_trace_high_water <= 4U);
+	CHECK(stats.sequence_summary_trace_copy_work == 2U * degree);
+	CHECK(stats.result_summary_trace_high_water == 2U);
+	CHECK(stats.memo_summary_traces == 0U);
+	CHECK(stats.retained_summary_trace_high_water <= 4U);
+	CHECK(stats.retained_summary_traces_before_compaction == 2U);
+}
+
+TEST_CASE("Distinct-coordinate summary union performs linear trace-copy work",
+          "[circuit][freeze][summary_storage][scaling]") {
+	constexpr auto degree = std::size_t{2048U};
+	using Round = GateExpr<PauliX>;
+	auto rounds = std::vector<Round>{};
+	rounds.reserve(degree);
+	for (auto index = std::size_t{}; index < degree; ++index) {
+		rounds.push_back(gate(PauliX{Qubit{static_cast<std::uint32_t>(index)}}));
+	}
+
+	auto frozen = freeze(sequence(std::move(rounds)), RegisterShape{degree});
+	REQUIRE(frozen);
+	auto const storage = testing::freeze_planner_summary_stats();
+
+	CHECK(storage.topology_child_references == degree);
+	CHECK(storage.topology_children_with_summaries == 0U);
+	CHECK(storage.topology_child_summary_traces == 0U);
+	CHECK(storage.sequence_summary_trace_high_water == 2U * degree);
+	CHECK(storage.sequence_summary_trace_copy_work == 2U * degree);
+	CHECK(storage.result_summary_trace_high_water == 2U * degree);
+	CHECK(storage.memo_summary_traces == 0U);
+	CHECK(storage.retained_summary_trace_high_water == 2U * degree);
+	CHECK(storage.retained_summary_traces_before_compaction == 2U * degree);
+}
+
+TEST_CASE("Nested high-degree rounds keep summary retention linear",
+          "[circuit][freeze][summary_storage][nested][scaling]") {
+	constexpr auto degree = std::size_t{2048U};
+	auto round = sequence(
+			adjoint(adjoint(control(gate(PauliX{Qubit{0U}}),
+	                            make_controls({Control{Qubit{2U}, true}})))),
+			shift(shift(gate(PauliY{Qubit{0U}}), QubitOffset{1}), QubitOffset{-1}));
+	using Round = decltype(round);
+	auto rounds = std::vector<Round>(degree, round);
+	auto frozen = freeze(sequence(std::move(rounds)), RegisterShape{3U});
+	REQUIRE(frozen);
+	auto const storage = testing::freeze_planner_summary_stats();
+
+	CHECK(storage.topology_child_references >= 2U * degree);
+	CHECK(storage.topology_children_with_summaries == 0U);
+	CHECK(storage.topology_child_summary_traces == 0U);
+	CHECK(storage.sequence_summary_trace_high_water <= 12U);
+	CHECK(storage.sequence_summary_trace_copy_work <= 10U * degree);
+	CHECK(storage.result_summary_trace_high_water <= 4U);
+	CHECK(storage.memo_summary_traces == 0U);
+	CHECK(storage.retained_summary_trace_high_water <= 12U);
+	CHECK(storage.retained_summary_traces_before_compaction == 3U);
+}
+
 TEST_CASE("Independent shares do not deduplicate physical nodes",
           "[circuit][freeze]") {
 	auto first = share(gate(PauliX{Qubit{0U}}));
@@ -620,6 +692,56 @@ TEST_CASE("Root controls reject targets and genuine nested conflicts only",
 	                            make_controls({Control{Qubit{1U}, false}}))),
 	           RegisterShape{2U});
 	CHECK(siblings.has_value());
+
+	SECTION("double-adjoint cancellation retains target summaries") {
+		auto cancelled = freeze(
+				control(adjoint(adjoint(gate(PauliX{Qubit{0U}}))),
+				        make_controls({Control{Qubit{0U}, true}})),
+				RegisterShape{1U});
+		REQUIRE_FALSE(cancelled);
+		CHECK(cancelled.error().code == FreezeErrorCode::control_target_overlap);
+	}
+
+	SECTION("cancelling shifts retain target summaries") {
+		auto cancelled = freeze(
+				control(shift(shift(gate(PauliX{Qubit{0U}}), QubitOffset{1}),
+				                      QubitOffset{-1}),
+				        make_controls({Control{Qubit{0U}, false}})),
+				RegisterShape{1U});
+		REQUIRE_FALSE(cancelled);
+		CHECK(cancelled.error().code == FreezeErrorCode::control_target_overlap);
+	}
+
+	SECTION("nested uniform sequence guards remain root conflicts") {
+		auto nested_uniform = sequence(
+				control(gate(PauliX{Qubit{0U}}),
+				        make_controls({Control{Qubit{1U}, true}})),
+				sequence(control(gate(PauliY{Qubit{0U}}),
+				                 make_controls({Control{Qubit{1U}, true}})),
+				         control(gate(PauliZ{Qubit{0U}}),
+				                 make_controls({Control{Qubit{1U}, true}}))));
+		auto conflict = freeze(
+				control(std::move(nested_uniform),
+				        make_controls({Control{Qubit{1U}, false}})),
+				RegisterShape{2U});
+		REQUIRE_FALSE(conflict);
+		CHECK(conflict.error().code == FreezeErrorCode::conflicting_control);
+	}
+
+	SECTION("nested mixed sequence guards are not promoted to the root") {
+		auto mixed = sequence(
+				control(gate(PauliX{Qubit{0U}}),
+				        make_controls({Control{Qubit{1U}, true}})),
+				sequence(control(gate(PauliY{Qubit{0U}}),
+				                 make_controls({Control{Qubit{1U}, true}})),
+				         gate(PauliZ{Qubit{0U}})));
+		auto frozen = freeze(
+				control(std::move(mixed),
+				        make_controls({Control{Qubit{1U}, false}})),
+				RegisterShape{2U});
+		REQUIRE(frozen);
+		CHECK_FALSE(frozen->empty());
+	}
 }
 
 TEST_CASE("Occurrence-specific shared validation and failed freezes are inert",
@@ -642,6 +764,50 @@ TEST_CASE("Occurrence-specific shared validation and failed freezes are inert",
 	CHECK(payload->value() == Eigen::Matrix2cd::Identity());
 	CHECK(testing::inspect(*base).graph_identity == before.graph_identity);
 	CHECK(testing::inspect(*base).segment_identity == before.segment_identity);
+}
+
+TEST_CASE(
+		"Sequence children stream only after their complete wrapped expression",
+		"[circuit][freeze][summary_storage][streaming]") {
+	SECTION(
+			"a wrapped nested sequence retains its targets through child commit") {
+		auto expression = sequence(
+				adjoint(sequence(gate(PauliX{Qubit{0U}}), gate(PauliY{Qubit{1U}}))),
+				gate(PauliZ{Qubit{2U}}));
+		auto failure = freeze(control(std::move(expression),
+		                              make_controls({Control{Qubit{0U}, true}})),
+		                      RegisterShape{3U});
+		REQUIRE_FALSE(failure);
+		CHECK(failure.error().code == FreezeErrorCode::control_target_overlap);
+		CHECK(std::ranges::equal(context(failure.error()),
+		                         std::array<std::int64_t, 1>{0}));
+	}
+
+	SECTION("a later failing child preserves its path after streamed siblings") {
+		auto failure =
+				freeze(sequence(gate(PauliX{Qubit{0U}}), gate(PauliY{Qubit{1U}}),
+		                    shift(gate(PauliZ{Qubit{0U}}), QubitOffset{-1})),
+		           RegisterShape{2U});
+		REQUIRE_FALSE(failure);
+		CHECK(failure.error().code == FreezeErrorCode::negative_shift);
+		CHECK(failure.error().path == ExpressionPath{{2U, 0U}});
+		CHECK(failure.error().gate == "pauli_z");
+		CHECK(std::ranges::equal(context(failure.error()),
+		                         std::array<std::int64_t, 2>{0, -1}));
+	}
+
+	SECTION("a reused shared sequence retains its first child provenance") {
+		auto shared =
+				share(sequence(gate(PauliX{Qubit{0U}}), gate(PauliY{Qubit{0U}})));
+		auto failure = freeze(sequence(shared, shift(shared, QubitOffset{-1})),
+		                      RegisterShape{1U});
+		REQUIRE_FALSE(failure);
+		CHECK(failure.error().code == FreezeErrorCode::negative_shift);
+		CHECK(failure.error().path == ExpressionPath{{1U, 0U, 0U, 0U}});
+		CHECK(failure.error().gate == "pauli_x");
+		CHECK(std::ranges::equal(context(failure.error()),
+		                         std::array<std::int64_t, 2>{0, -1}));
+	}
 }
 
 TEST_CASE("Shift reports uint32 qubit overflow before register bounds",

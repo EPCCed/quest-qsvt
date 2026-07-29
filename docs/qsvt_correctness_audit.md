@@ -33,11 +33,11 @@ and records Zotero as unavailable until the Desktop local API is enabled.
 
 | Route | Mathematical contract | Implementation | Coverage | Status |
 | --- | --- | --- | --- | --- |
-| Canonical block encoding | Build a unitary whose projected top block is `A / alpha`, with `alpha >= ||A||`. Zero matrices use `alpha = 1`, which is valid. | `src/qsvt_tools/include/encoding/block_encoding.hpp`, `src/qsvt_tools/src/projected_unitary_encoding.cpp` | `test/qsvt_tools/unit_tests_encoding.cpp`, split `test/qsvt_tools/qsvt_*_tests.cpp` | Correct for dense padded matrices; sparse/input IO is outside this audit. |
-| Standard QSVT | Apply the alternating left/right projected-unitary sequence and Tang--Tian odd/even extraction rules. The public boundary accepts only tagged py-qsp `Wx` strong types and lowers both response semantics to one canonical `imag(U00)` representation. | `Circuit::build_qsvt_circuit` in `src/qsvt_tools/src/circuit/standard_builders.cpp`, convention policies in `src/qsp_tools/conventions`, wrappers in `src/qsvt_tools/src/standard_qsvt.cpp` | Committed py-qsp 0.2.0 symmetric/Laurent fixtures, scalar monomials, degree zero, exact phase order, and non-Hermitian SVD regressions for odd left-from-right and degree-2 even right-from-right output | Correct for the documented py-qsp conventions. Public standard-QSVT postselection remains intentionally unsupported. |
-| Direct generalized QSVT | For projected-Hermitian encodings, controls encode the requested polynomial `p` directly and run on the qubitized projected unitary. | `GQSVTControls::direct`, `build_direct_generalized_circuit`, `resolve_strategy` | `Typed GQSVT controls preserve scalar route action`, route metadata tests | Hardened: typed direct controls are rejected if routed to multiplication. |
-| Hermitianized GQSVT | For non-Hermitian projected-unitary encodings, use the Hermitian dilation `[[0,U],[U^*,0]]`; odd/even postselection selects the left/right logical block. | `hermitianized_circuit`, `make_hermitianized_layout` | Generalized routing, layout, solve, and scalar action tests | Correct for the current circuit Hermitianization layout. |
-| Multiplication GQSVT | Apply generalized QSP to `A^* A` first. Controls must encode the reduced polynomial `q`: `q(x)=p_even(sqrt(x))` for even outputs or `q(x)=p_odd(sqrt(x))/sqrt(x)` for odd outputs. Odd extraction appends the final `A` factor. | `GQSVTControls::reduced_odd/even`, `encoding::multiply_adjoint_self`, `multiplication_circuit`, driver `compress_polynomial_by_parity` | Typed control validation, scalar route action, multiplication composition, driver route tests | Hardened: multiplication controls require odd/even postselection and matching parity; raw control-vector overloads have been removed. |
+| Canonical block encoding | Build a unitary whose projected top block is `A / alpha`, with `alpha >= ||A||`. Zero matrices use `alpha = 1`, which is valid. | `src/qsvt_tools/include/encoding/block_encoding.hpp`, `src/qsvt_tools/src/transforms/projected_unitary_encoding.cpp` | `unit_tests_encoding` combines the neutral block-encoding cases with `typed_encoding_tests.cpp` | Correct for dense padded matrices; sparse/input IO is outside this audit. |
+| Standard QSVT | Apply the alternating left/right projected-unitary sequence and Tang--Tian odd/even extraction rules. The public boundary accepts only tagged py-qsp `Wx` strong types and lowers both response semantics to one canonical `imag(U00)` representation. | `src/qsvt_tools/src/transforms/standard_qsvt.cpp` and the QSP convention targets | `typed_standard_qsvt_tests.cpp` plus independent full-unitary/SVD/py-qsp evidence in `typed_standard_qsvt_execution_tests.cpp` | Correct for the documented py-qsp conventions. Public standard-QSVT postselection remains intentionally unsupported. |
+| Direct generalized QSVT | For projected-Hermitian encodings, controls encode the requested polynomial `p` directly and run on the qubitized projected unitary. | `GQSVTControls::direct`, `src/qsvt_tools/src/transforms/gqsvt_direct.cpp`, `resolve_strategy` | Typed route tests plus independent dense references in `typed_gqsvt_direct_execution_tests.cpp` | Hardened: typed direct controls are rejected if routed to multiplication. |
+| Hermitianized GQSVT | For non-Hermitian projected-unitary encodings, use the Hermitian dilation `[[0,U],[U^*,0]]`; odd/even postselection selects the left/right logical block. | `src/qsvt_tools/src/transforms/gqsvt_hermitianized.cpp` | Typed route tests plus independent dense references in `typed_gqsvt_hermitianized_execution_tests.cpp` | Correct for the current circuit Hermitianization layout. |
+| Multiplication GQSVT | Apply generalized QSP to `A^* A` first. Controls must encode the reduced polynomial `q`: `q(x)=p_even(sqrt(x))` for even outputs or `q(x)=p_odd(sqrt(x))/sqrt(x)` for odd outputs. Odd extraction appends the final `A` factor. | `GQSVTControls::reduced_odd/even`, `encoding::multiply_adjoint_self`, `src/qsvt_tools/src/transforms/gqsvt_multiplication.cpp`, driver `compress_polynomial_by_parity` | Typed control/composition tests and independent state references in `typed_gqsvt_multiplication_execution_tests.cpp` | Hardened: multiplication controls require odd/even postselection and matching parity; raw control-vector overloads have been removed. |
 | Driver polynomial routing | Explicit phi/psi controls are treated as direct `p` controls. Polynomial and inverse payloads may use multiplication only after monomial support is non-negative, parity is definite, and `p` is reduced to `q`. | `classify_polynomial_route`, `compress_polynomial_by_parity`, `make_multiplication_controls`, `polynomial_gqsvt_spec`, `inverse_gqsvt_spec` | `unit_tests_qsvt_driver`, generalized/inverse tests in `unit_tests_qsvt` | Correct for supported polynomial bases. Unsupported basis/support falls back to hermitianized routing when strategy is `Auto`. |
 | QSP/NLFT boundary | NLFT/GQSP synthesis requires strict contractivity of the analytic target on the unit circle and preserves Ni et al. provenance. Analytic Laurent GQSP targets reject negative support at the solver boundary. | `src/qsp_tools/solvers`, `src/qsp_tools/utils`, driver diagnostics in `src/driver/qsvt/src/` | `unit_tests_qsp_solvers`, `unit_tests_nlft`, oracle fixtures | Correct by policy; boundary `||P||_inf >= 1` remains rejected because completion is ill-conditioned. |
 
@@ -78,47 +78,111 @@ route contract accidentally.
 
 ## Immutable Circuit IR and Storage
 
-`Circuit` is a shared handle to a `const` node. The public IR comprises
-`EmptyNode`, `GateNode`, `SequenceNode`, `AdjointNode`, `ControlledNode`, and
-`ShiftedNode`; read-only root access and visitors support custom
-transformations. Sequence, adjoint, control, and shift are lazy graph nodes.
+`Circuit<Caps>` is a small value-semantic handle to a private immutable arena
+graph. The public surface exposes typed expression composition, semantic
+inspection/recording, and storage statistics; it exposes no raw node class,
+root handle, or direct `apply(Qureg&)` member. Sequence, adjoint, control, and
+shift remain lazy typed expressions and freeze into compact arena segments.
 
-Dense matrices live in identity-based `shared_ptr<const MatrixPayload>`
-handles. Builders reuse handles explicitly rather than content-hashing equal
-values. Projectors are coordinate, shared-isometry, or dense fallback
-descriptors. Coordinate projector phases and reflections use QuEST phase
-primitives without dense materialization.
+Dense values live in identity-shared immutable typed payload handles. Builders
+reuse handles explicitly rather than content-hashing equal values. Projectors
+are coordinate, shared-isometry, or dense fallback descriptors. Coordinate
+projector phases and reflections use QuEST phase primitives without dense
+materialization.
 
 Execution traverses the graph iteratively while accumulating adjoint, control,
-and shift state. Each application owns an RAII native cache keyed by payload
-identity and orientation and one reusable structured scratch allocation.
+and shift state. Each prepared owner retains an RAII native cache keyed by
+payload identity and orientation and an arity-indexed structured-scratch pool.
 Instrumentation proves that graph transforms add no dense payload, host matrix
 bytes are independent of QSVT degree, native compilation is once per
-payload/orientation, and scratch high-water storage is bounded by the largest
-active structured matrix.
+payload/orientation, and resident scratch is the sum of one reusable allocation
+per active arity. The separately reported largest-allocation field records the
+largest single structured matrix.
 
-The black-box legacy characterization suite fixes the execution semantics of
-every deterministic unitary gate family, all standard and generalized routes,
-tagged py-qsp phase order, postselection probabilities, and unique-payload
-storage without inspecting circuit nodes or gate base classes. For degrees 1,
-16, 64, and 128, the suite requires unique dense payload bytes to remain
-degree-independent and requires copy, adjoint, control, and shift to add no
-dense payload bytes. Exact register sizes are derived from public factory
-arguments and generalized-layout metadata; because the legacy executor has no
-public required-qubit preflight, the suite does not deliberately invoke it on
-an undersized QuEST register, which would be unsafe to characterize in-process.
+The retained typed suites fix the execution semantics of every registered
+unitary gate family and every standard/generalized route. They compare state
+vectors and density matrices with independent dense references, standard QSVT
+with full-unitary/SVD and committed py-qsp references, and postselection with
+explicit subnormalised probability/conditioning contracts. These references
+do not call a retired implementation and do not treat a `U; U^dagger`
+round-trip as sufficient correctness evidence. Storage tests at degrees 1, 16,
+64, 128, and 8105 require degree-independent unique dense payload bytes and
+require copy, adjoint, control, and shift to add no payload backing.
 
 ### Model-Level Storage Comparison
 
-For the documented degree-100 QSVT model on a 1024 by 1024 input, eagerly
-expanding the repeated dense matrices would occupy about `12.56 GiB`, whereas
-identity-sharing the unique 2048 by 2048 complex block-encoding payload
-requires approximately `64 MiB` plus graph and scalar metadata. These are
+For the documented degree-100 QSVT model on a 1024 by 1024 input, 201 expanded
+copies of a 2048 by 2048 complex-double block encoding would occupy
+`12.5625 GiB`. Identity sharing retains one `67,108,864`-byte (`64 MiB`)
+unique dense payload plus graph and scalar metadata. These are
 model-level persistent circuit-storage quantities, not measurements of process
 resident set size (RSS). Prepared/native matrices, structured scratch, the
 QuEST state vector, allocator overhead, shared libraries, and measured RSS are
 separate categories. Consequently the unit tests assert exact persistent
 payload invariants and do not impose a platform-specific RSS bound.
+
+### Cavity RSS Acceptance Evidence
+
+The certificate-seeking Task 23 cavity command specified by the brief was
+attempted on 2026-07-29 with the unchanged
+`test/data/matrices/orig/cavity-pc-16x16-i100.h5` fixture. Before circuit
+construction, the fixture reported condition number `3440.64301112`. The
+inverse catalogue rejects values above its maximum `kappa = 1500`, so this input
+cannot truthfully select `pennylane-inverse-kappa1500-eps0p001-degree8105`.
+This is a mathematical-premise mismatch, not a driver or executor failure. The
+fixture was not mutated and the condition number was not silently clamped. The
+brief's required verbose `kappa = 1500`, `epsilon = 0.001` automatic-selection
+log was therefore infeasible and waived: the strict CLI correctly rejects the
+fixture before catalogue selection, and emitting that log would make a false
+claim about the input.
+
+For a matched performance-only comparison, the degree-8105, `kappa = 1500`,
+`epsilon = 0.001` catalogue payload was explicitly pinned. The historical
+baseline was commit `1fa4080869a2b4fa3fb1ea4991052537c3cab6a9`; measurements
+used arm64 macOS 26.5.2, a Homebrew Clang 22.1.8 Release build, and QuEST 4.3.0.
+The temporary JSON contained the coefficients from the committed
+`data/pennylane/inverse/inverse.h5` dataset `/poly/0.001/1500`, serialized as a
+Chebyshev polynomial with `minimum_order = 0`; its paired reciprocal scale was
+`1/3000`. The JSON SHA256 was
+`666a9ebe9ad410a828839c1adaaf2d824a075845d9b98b2af48bb0150371244a`, and the
+source dataset SHA256 was
+`dccb518a24395d73af9ab701a922431f4600f553e904cc57507b49863a6d30a3`.
+
+The controlled candidate command was:
+
+```bash
+/usr/bin/time -l env OMP_NUM_THREADS=1 ./out/build/clion-clang-release/src/driver/qsvt/qsvt_bin solve --verbose --matrix test/data/matrices/orig/cavity-pc-16x16-i100.h5 --qsp /tmp/pennylane-inverse-kappa1500-eps0p001-degree8105.json --init-state plus --method generalized --generalized-strategy hermitianized
+```
+
+Three quiet default-thread samples omitted the `env OMP_NUM_THREADS=1` pin and
+`--verbose` but otherwise matched that command. They measured
+`26.42 s / 127,729,664 B`,
+`27.73 s / 127,434,752 B`, and `26.15 s / 127,270,912 B`. Their medians are
+`26.42 s` and `127,434,752 B` (`121.531 MiB`). Against the historical `develop`
+medians of `162.67 s` and `74.078 MiB`, the candidate is `83.76%` faster. Its
+higher RSS is accepted only with the category reconciliation below. These runs
+measure construction, preparation, and execution performance; they do not
+certify the inverse polynomial on a matrix whose condition number exceeds the
+catalogue premise.
+
+The matched pre-streaming default-thread median was `27.55 s` and
+`510,672,896 B` (`487.016 MiB`): streaming improved elapsed time by `4.10%` and
+reduced peak RSS by `75.05%` on that path.
+
+The controlled `OMP_NUM_THREADS=1` verbose profiling run measured `24.06 s` and
+`129,368,064 B` (`123.375 MiB`). Its matched pre-streaming profile was
+`46.58 s` and approximately `509,542,400 B` (`485.938 MiB`), so streaming
+improved elapsed time by `48.35%` and reduced peak RSS by `74.61%` on that
+path. The final sampled maximum was
+`123,232 KiB` (`120.344 MiB`). It reconciles to a
+`46.328 MiB` pre-freeze process plateau, `4.238 MiB` retained circuit graph,
+`37.200 MiB` prepared model, and about `31.8 MiB` of allocator-retained empty
+large regions: `119.566 MiB` total, within `0.65%` of the sampled maximum. The
+`/usr/bin/time` peak leaves only `3.1%` unexplained, below the Task 23 `10%`
+gate. A live heap snapshot contained `45.78 MiB` in `4,964` allocations, with
+the former degree-shaped allocation bins absent. Path interning was therefore
+not added: its measured upper bound was only `208 KiB`, while it would enlarge
+the provenance design without materially changing RSS.
 
 ## Guarantees and Empirical Evidence
 
@@ -145,12 +209,15 @@ is always labelled observed, never a certified upper bound.
 
 ## Postselection Layouts
 
-- `GQSVTPostselection::None` applies the circuit without logical extraction.
+- `GQSVTPostselection::None` executes the unitary circuit without logical
+  extraction.
 - `Odd` and `Even` attach input/output `LogicalSubspaceLayout` metadata so
-  `apply_gqsvt_checked` can project ancillas and data isometries before and
-  after circuit execution.
+  `backend::quest::prepare`/`PreparedTransform::execute` can project ancillas
+  and data isometries before and after circuit execution.
 - Multiplication requires `Odd` or `Even`; `None` is mathematically incomplete
   for extracting the final singular-vector map.
+- Execution returns an unnormalised `PostselectionResult`; only an explicit,
+  fresh, nonzero-probability `condition(...)` call normalises the register.
 
 ## Remaining Limitations
 
@@ -163,13 +230,26 @@ is always labelled observed, never a certified upper bound.
   can prove it only when it owns the polynomial-to-controls pipeline.
 - Boundary targets with `||P||_inf == 1` remain intentionally unsupported in
   the NLFT/Weiss path.
+- The public QSP/transform target set requires `quest_qsvt::intervals`;
+  `quest_qsvt_ENABLE_INTERVALS=OFF` is rejected until a future
+  `qsp_utils`/transforms component split can make an interval-free build
+  truthful.
 - Floating-point certificates remain conditional mathematical bounds, not
   interval-arithmetic proofs of the executed numerical circuit.
 
 ## Current Verification
 
-- `cmake --build out/build/clion-clang-debug --target unit_tests_encoding unit_tests_qsvt unit_tests_gates unit_tests_qsp_solvers unit_tests_nlft unit_tests_compat unit_tests_qsvt_driver unit_tests_hadamard_driver --parallel 4`
+- `cmake --build out/build/clion-clang-debug --target unit_tests_circuit_core unit_tests_quest_executor unit_tests_encoding unit_tests_qsvt unit_tests_qsp_solvers unit_tests_nlft unit_tests_compat unit_tests_qsvt_driver unit_tests_hadamard_driver --parallel 4`
 - `ctest --preset=test-clion-clang-debug --output-on-failure`
-- `cmake --build out/build/clion-clang-debug --target qsp_oracle_validate`
+- `cmake --build out/build/clion-clang-debug --target qsp_oracle_validate pennylane_inverse_catalog_validate --parallel 4`
 - `cmake --build out/build/clion-clang-debug --target quest-qsvt-docs`
+- `cmake --build out/build/clion-clang-debug --target public_header_checks`
+- core-only and QuEST-enabled installed consumers under `test/install/`
+- ordinary degree-8105 freeze/record/storage and exact coordinate-preparation
+  coverage, without dense simulation
+- real QuEST preparation and destruction through 100,000 imported wrappers
+- opt-in `circuit_benchmarks` at degrees 1, 16, 64, and 128, plus a fixed
+  three-sample degree-8105 preparation probe without adaptive recalibration;
+  the documented narrow Task 23 filters exclude the separate slow strict-unitary
+  proof microbenchmark
 - `git diff --check`

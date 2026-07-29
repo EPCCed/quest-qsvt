@@ -79,18 +79,42 @@ Choose a preset for your platform and compiler:
 # Configure (examples)
 cmake --preset=unix-clang-debug     # macOS/Linux with Clang
 cmake --preset=unix-gcc-debug       # Linux with GCC
-cmake --preset=windows-debug        # Windows with MSVC
+cmake --preset=windows-clang-debug  # Windows with Clang
 
 # Build
 cmake --build out/build/unix-clang-debug
 
 # Run tests
 ctest --preset=test-unix-clang-debug
+
+# Build the backend-neutral core without discovering or linking QuEST
+cmake --preset=unix-clang-debug -B out/build/unix-clang-debug-core \
+  -Dquest_qsvt_ENABLE_QUEST=OFF
+cmake --build out/build/unix-clang-debug-core \
+  --target qsvt_circuit_core unit_tests_circuit_core public_header_checks
 ```
 
-Available configure presets:
-- Debug: `unix-clang-debug`, `unix-gcc-debug`, `windows-debug`
-- Release: `unix-clang-release`, `unix-gcc-release`, `windows-release`
+Supported configure presets:
+- Debug: `unix-clang-debug`, `unix-gcc-debug`, `windows-clang-debug`
+- Release: `unix-clang-release`, `unix-gcc-release`, `windows-clang-release`
+
+The public QSP/transform targets require the strict directed-rounding
+`quest_qsvt::intervals` target. Configuring with
+`quest_qsvt_ENABLE_INTERVALS=OFF` is therefore rejected before targets are
+created. Making intervals optional requires a future `qsp_utils`/transforms
+component split. The retained MSVC presets are not supported by this full
+target set until either that split or verified MSVC directed-rounding support
+is implemented.
+
+The installed target boundary is `quest_qsvt::circuit_core`,
+`quest_qsvt::transforms`, `quest_qsvt::analysis`, and the supported
+`quest_qsvt::qsvt_tools` aggregate in both modes. When
+`quest_qsvt_ENABLE_QUEST=ON` (the default), the package additionally exports
+`quest_qsvt::quest_executor`, `quest_qsvt::quest_diagnostics`, and
+`quest_qsvt::hadamard`. Those concrete targets, and the ON-mode
+`quest_qsvt::qsvt_tools` aggregate through them, bring QuEST into the dependency
+closure. A core-only installed package neither searches for QuEST nor exports
+those three targets.
 
 ## Usage
 
@@ -266,15 +290,17 @@ Precomputed angle sets are spectrum-specific artifacts. Reusing fixed angles acr
 qubit shift add only scalar graph nodes; they do not copy dense matrices. Dense
 oracles are held by identity-shared immutable payloads, while canonical
 coordinate projectors execute through QuEST phase primitives without a dense
-matrix. A prepared execution owner retains its native-matrix cache and one
-arity-sized structured scratch allocation for warm reuse, then releases every
+matrix. A prepared execution owner retains its native-matrix cache and an
+arity-indexed structured-scratch pool for warm reuse, then releases every
 native resource when that owner leaves its active-environment scope. One-shot
 execution helpers destroy their temporary prepared owner before returning.
 
-The degree-100, `1024 x 1024` standard-QSVT case that would contain roughly
-12.6 GiB of duplicated matrices in a fully expanded operation vector now keeps
-one shared oracle payload, structural projectors, bounded execution storage,
-and `O(d)` scalar DAG nodes. Inspect persistent storage with
+The degree-100, `1024 x 1024` standard-QSVT model uses a `2048 x 2048`
+complex-double block-encoding payload: `67,108,864` bytes, exactly `64 MiB`.
+A fully expanded 201-occurrence operation vector would retain `12.5625 GiB`
+of matrix coefficients. The typed circuit instead keeps that one `64 MiB`
+unique dense payload plus graph and scalar metadata; `64 MiB` is not a claim
+about total persistent storage or process RSS. Inspect persistent storage with
 `circuit::storage_stats(transform.circuit())`, then prepare once with
 `backend::quest::QuESTExecutor::prepare(...)` and inspect the returned
 `PreparedCircuit::stats()`.
@@ -282,7 +308,10 @@ and `O(d)` scalar DAG nodes. Inspect persistent storage with
 Memory reports deliberately keep distinct quantities separate:
 
 - persistent immutable-DAG host bytes;
-- total prepared host-model bytes;
+- the ten prepared shared-program host-capacity categories (implementation
+  object, lowered program, native bindings, application metadata, execution
+  workspaces, native-cache owners and lookup, scratch entries, and coordinate
+  cover and workspace) and their total prepared host model;
 - native host element bytes and, where QuEST exposes enough information, the
   modeled native-device element bytes;
 - resident and largest structured-scratch bytes;
@@ -297,7 +326,25 @@ The Qureg figure is a single-node state-vector model,
 device copies, and the different storage model of a density-matrix register.
 Allocator overhead and backend-private storage make RSS a separate empirical
 observation, so the driver never presents a synthetic sum as process memory.
-Opt-in Catch2 benchmarks cover degrees 1, 16, 64, and 128.
+Opt-in Catch2 benchmarks cover degrees 1, 16, 64, and 128. Degree 8105 stays
+out of dense simulation: the ordinary executor suite freezes, records, measures
+persistent storage, and checks exact coordinate-cover preparation once. Its
+opt-in preparation timing case uses three explicit cold samples instead of
+Catch2's adaptive benchmark calibration. The strict-unitary proof microbenchmark
+is a separate explicit slow case; in particular, neither Task 23 command below
+selects its 512 by 512 cubic proof workload.
+
+```bash
+cmake --preset=unix-clang-debug -Dquest_qsvt_ENABLE_BENCHMARKS=ON
+cmake --build out/build/unix-clang-debug --target circuit_benchmarks
+./out/build/unix-clang-debug/test/qsvt_tools/circuit_benchmarks \
+  '[task23_benchmark][dag_scaling]'
+./out/build/unix-clang-debug/test/qsvt_tools/circuit_benchmarks \
+  '[task23_benchmark][degree8105]'
+# Deliberately slow and outside the Task 23 benchmark filters:
+./out/build/unix-clang-debug/test/qsvt_tools/circuit_benchmarks \
+  '[slow][unitary_proof]'
+```
 
 **External oracle validation**
 

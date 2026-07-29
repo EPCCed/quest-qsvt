@@ -14,14 +14,24 @@ Use CMake presets for a reproducible, cross‑platform setup. Check `CMakeUserPr
 # Configure (choose appropriate preset for your platform)
 cmake --preset=unix-clang-debug     # macOS/Linux with Clang
 cmake --preset=unix-gcc-debug       # Linux with GCC
-cmake --preset=windows-debug        # Windows with MSVC
+cmake --preset=windows-clang-debug  # Windows with Clang
 cmake --preset=unix-clang-debug -Dquest_qsvt_ENABLE_IO_TESTS=ON  # enable fixture-backed IO tests
+cmake --preset=unix-clang-debug -Dquest_qsvt_ENABLE_BENCHMARKS=ON # opt-in circuit benchmarks
+
+# Configure a backend-neutral build which must not discover QuEST
+cmake --preset=unix-clang-debug -B out/build/unix-clang-debug-core \
+  -Dquest_qsvt_ENABLE_QUEST=OFF -DBUILD_TESTING=ON
 
 # Build
 cmake --build out/build/unix-clang-debug
 
 # Run tests
 ctest --preset=test-unix-clang-debug
+
+# Exercise the final typed target boundary
+cmake --build out/build/unix-clang-debug \
+  --target unit_tests_circuit_core unit_tests_quest_executor \
+           unit_tests_qsvt unit_tests_encoding unit_tests_compat
 
 # Build documentation (Doxygen)
 cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
@@ -43,6 +53,11 @@ Available configure presets:
 
 Notes:
 - Most presets inherit the vcpkg toolchain; ensure `VCPKG_ROOT` is set before configure. `nix-release` is the exception.
+- `quest_qsvt::intervals` is a required public dependency of `qsp_utils` and
+  transforms. `quest_qsvt_ENABLE_INTERVALS=OFF` is intentionally rejected;
+  making it optional requires a future component split. The MSVC presets are
+  retained but are not supported by the current strict directed-rounding
+  target.
 - The primary CLI is `src/driver/qsvt/qsvt_bin`, which now requires an explicit workflow subcommand (`solve` or `embedded`); `src/driver/hadamard/hadamard_test_bin` provides the overlap-test workflows.
 
 ## Code Architecture
@@ -51,15 +66,26 @@ The codebase is organized into several key components:
 
 ### Core Libraries
 
-- **qsvt_tools/**: Main QSVT implementation
-  - `qsvt.hpp`: Top-level API for GQSVT operations
-  - `circuit.hpp`: Quantum circuit representation and gate operations
+- **qsvt_tools/**: Typed deterministic circuit and transform implementation
+  - `quest_qsvt::circuit_core`: backend-neutral immutable expression/DAG,
+    values, registry, freezing, recording, and storage statistics
+  - `quest_qsvt::transforms`: backend-neutral projected encodings and typed
+    standard/generalized QSVT routes
+  - `quest_qsvt::analysis`: backend-neutral guarantees and error analysis
+  - `quest_qsvt::quest_executor`: QuEST 4.3 cold/prepared execution and native
+    resource accounting (only with `quest_qsvt_ENABLE_QUEST=ON`)
+  - `quest_qsvt::quest_diagnostics` and `quest_qsvt::hadamard`: QuEST-bearing
+    diagnostics and overlap workflows (ON only)
+  - `quest_qsvt::qsvt_tools`: supported aggregate over the targets available
+    in the selected configuration
+  - `qsvt.hpp`: typed top-level QSVT/GQSVT transform API
+  - `circuit.hpp`: supported expression, immutable circuit, inspection, and
+    storage-statistics umbrella
   - `encoding/`:
     - `block_encoding.hpp`: Block-encoding and matrix padding utilities
-    - `hermitianisation.hpp`: Dilation to Hermitian form
-  - `gates.hpp`: Quantum gate implementations
+    - `hermitianization.hpp`: Dilation to Hermitian form
+  - `gates.hpp`: Typed immutable gate-value umbrella
   - `pauli_decomposer.hpp`: Pauli decomposition for efficient quantum implementation
-  - `compatibility.hpp`: QSPPACK interop helpers
 
 - **qsp_tools/**: Quantum Signal Processing and utilities
   - `qsp_solver.hpp`: Phase optimization solvers (Fixed Point, Newton, L-BFGS)
@@ -112,7 +138,8 @@ Tests are organized by component (Catch2):
 - Driver tests in `test/driver/{qsvt,hadamard}/` cover CLI parsing for `qsvt_bin` (`solve`, `embedded`) and `hadamard_test_bin` (`standard`, `matvec`, `qsvt-inverse`)
 - IO regression tests live in `test/io/` (HDF5 matrix fixtures, JSON parsing, state-vector I/O) and are enabled with `-Dquest_qsvt_ENABLE_IO_TESTS=ON`
 - Integration tests in `test/quest_test.cpp`
-- Performance tests for FFT/DCT operations
+- Opt-in typed circuit benchmarks in `circuit_benchmarks` (not registered with
+  ordinary CTest)
 
 Run tests:
 ```bash
@@ -120,12 +147,25 @@ Run tests:
 ctest --preset=test-unix-clang-debug
 
 # Run specific component test binaries (paths vary by preset)
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_qsvt
+./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_circuit_core
+./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_quest_executor
+./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms
+./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_encoding
 ./out/build/unix-clang-debug/test/qsp_tools/unit_tests_qsp_solvers
 ./out/build/unix-clang-debug/test/utils/unit_tests_utils
 ./out/build/unix-clang-debug/test/driver/qsvt/unit_tests_qsvt_driver
 ./out/build/unix-clang-debug/test/driver/hadamard/unit_tests_hadamard_driver
 ./out/build/unix-clang-debug/test/io/unit_tests_h5_loader   # when IO tests are enabled
+
+# `unit_tests_qsvt` and `unit_tests_compat` are aggregate build targets.
+cmake --build out/build/unix-clang-debug --target unit_tests_qsvt unit_tests_compat
+
+# Opt-in Task 23 benchmarks; both are absent from ordinary CTest and exclude
+# the separate slow strict-unitary proof microbenchmark.
+./out/build/unix-clang-debug/test/qsvt_tools/circuit_benchmarks \
+  '[task23_benchmark][dag_scaling]'
+./out/build/unix-clang-debug/test/qsvt_tools/circuit_benchmarks \
+  '[task23_benchmark][degree8105]'
 ```
 
 Guidelines for agents:
@@ -138,11 +178,16 @@ Guidelines for agents:
 2. QSP Input: Parse phase lists, GQSP pairs, or polynomial payloads with `utils::reader::json::read_json_input()`. Polynomial payloads are solved with the NLFT solver before circuit construction.
 3. Block Encoding: Matrices are padded to powers of two and block‑encoded.
 4. Hermitianisation: Non‑Hermitian inputs are dilated to Hermitian form.
-5. Circuit Generation: Build QSVT/GQSVT sequences with parameterised rotations.
-6. Simulation & Snapshots: Execute circuits on the QuEST simulator, optionally seeding or saving amplitudes via `utils::io::state_vector`.
+5. Circuit Generation: Build an immutable typed QSVT/GQSVT transform; route
+   layouts and postselection remain transform metadata, not unitary DAG nodes.
+6. Simulation & Snapshots: With QuEST enabled, prepare the typed circuit once,
+   execute the retained owner while its QuEST environment is active, and
+   destroy it before finalization.
 
 Key integration points:
-- QuEST simulator integration requires proper initialization/cleanup (`initQuESTEnv()`, `finalizeQuESTEnv()`)
+- QuEST simulator integration requires proper initialization/cleanup
+  (`initQuESTEnv()`, `finalizeQuESTEnv()`); every `PreparedCircuit` or
+  `PreparedTransform` must be destroyed before finalization
 - Matrix compatibility checks ensure dimensions work with quantum register sizes
 - Pauli decomposition enables efficient quantum gate sequences
 
@@ -154,7 +199,7 @@ Key integration points:
 - Load with `utils::reader::read_h5_matrix(path)`; the result is a `MatrixFormat` variant spanning dense and sparse Eigen types  
 - Legacy MATLAB `.mat` files remain available via `utils::load_matlab_data()` when compatibility is required
 
-**QSP input (`--qsp` / `--angles`)**  
+**QSP input (`--qsp`)**
 - py-qsp symmetric `Wx`: `{ "convention": "pyqsp-wx-symmetric", "angles": [theta0, theta1, ...] }`
 - py-qsp Laurent `Wx`: `{ "convention": "pyqsp-wx-laurent", "angles": [theta0, theta1, ...] }`
 - Generalised QSP payload: `{ "phi": [...], "psi": [...] }`
@@ -174,7 +219,7 @@ Key integration points:
 - Attributes `length` (64-bit) and `dtype` (string) are mandatory and validated on IO  
 - Used by `--state-file` and `--state-output`, implemented in `utils::io::state_vector`
 
-Example ingestion:
+Example typed admission and prepared execution:
 ```cpp
 auto matrix = utils::reader::read_h5_matrix("matrix.h5");
 if (!matrix) {
@@ -183,33 +228,35 @@ if (!matrix) {
 }
 
 auto dense = qsvt::driver::detail::convert_to_dense(matrix.value());
-auto qubits = qsvt::driver::detail::compute_required_qubits(dense);
-if (!qubits) {
-    spdlog::error("{}", qubits.error());
+auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(
+        std::array{0.1, -0.2});
+if (!phases) {
+    spdlog::error("invalid tagged py-qsp phase sequence");
     return;
 }
 
-Qureg qureg = createQureg(qubits.value());
-initZeroState(qureg);
-
-auto qsp_payload = utils::reader::json::read_json_input("configs/gqsp_angles.json");
-if (!qsp_payload) {
-    spdlog::error("failed to parse QSP input: {}",
-                  glz::format_error(qsp_payload.error()));
+auto transform = qsvt_tools::create_qsvt_transform(dense, *phases);
+if (!transform) {
+    spdlog::error("transform admission failed: {}", transform.error().detail);
     return;
 }
 
-std::vector<std::pair<double, double>> angles{/* extract or solve */};
-// For precomputed φ/ψ pairs:
-if (auto* gqsp = std::get_if<utils::reader::json::GQSPPhaseAngles>(&qsp_payload.value())) {
-    angles.reserve(gqsp->phi.size());
-    for (std::size_t i = 0; i < gqsp->phi.size(); ++i) {
-        angles.emplace_back(gqsp->phi[i], gqsp->psi[i]);
+initQuESTEnv();
+auto const succeeded = [&] {
+    qsvt_tools::backend::quest::QuESTExecutor executor;
+    auto prepared = executor.prepare(transform->circuit());
+    if (!prepared || !prepared->required_qubits()) {
+        return false;
     }
-}
 
-qsvt_tools::apply_gqsvt(qureg, dense, angles);
-destroyQureg(qureg);
+    Qureg qureg = createQureg(static_cast<int>(*prepared->required_qubits()));
+    initZeroState(qureg);
+    auto executed = prepared->execute(qureg);
+    destroyQureg(qureg);
+    return executed.has_value();
+}(); // Prepared owner is gone before the environment is finalized.
+finalizeQuESTEnv();
+return succeeded ? EXIT_SUCCESS : EXIT_FAILURE;
 ```
 
 The main binary is `qsvt_bin` (under `out/build/<preset>/src/driver/qsvt`).

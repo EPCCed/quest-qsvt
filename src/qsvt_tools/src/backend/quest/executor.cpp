@@ -396,6 +396,10 @@ namespace {
 			return "coordinate_states";
 		case detail::ScratchField::coordinate_workspace:
 			return "coordinate_workspace";
+		case detail::ScratchField::coordinate_cover_entries:
+			return "coordinate_cover_entries";
+		case detail::ScratchField::coordinate_cover_cubes:
+			return "coordinate_cover_cubes";
 	}
 	std::unreachable();
 }
@@ -658,22 +662,76 @@ template <class Gate>
 }
 
 [[nodiscard]] auto prove_coordinate(DecodedCoordinateProjector const& decoded,
+                                    std::span<CoordinateCube const> cover,
                                     ProofContext const& context)
 		-> std::expected<void, ProofIssue> {
-	auto const baseline = PreparedDiagMatr1{
-			.matrix = make_diag1(decoded.values.baseline, decoded.values.baseline)};
-	if (auto proof = prove_inline(baseline, context); !proof) {
-		return std::unexpected(proof.error());
+	auto const identity = qcomp{1.0, 0.0};
+	auto const selected = decoded.values.baseline * decoded.values.relative;
+	auto certify = [&](qcomp zero, qcomp one)
+			-> std::expected<void, ProofIssue> {
+		auto const candidate =
+				PreparedDiagMatr1{.matrix = make_diag1(zero, one)};
+		if (auto proof = prove_inline(candidate, context); !proof) {
+			return std::unexpected(proof.error());
+		}
+		return {};
+	};
+	if (cover.empty()) {
+		return decoded.values.baseline == identity
+			       ? std::expected<void, ProofIssue>{}
+			       : certify(decoded.values.baseline, decoded.values.baseline);
 	}
-	auto const selected_zero = PreparedDiagMatr1{
-			.matrix = make_diag1(decoded.values.relative, qcomp{1.0, 0.0})};
-	if (auto proof = prove_inline(selected_zero, context); !proof) {
-		return std::unexpected(proof.error());
+	if (cover.size() == 1U && cover.front().fixed_mask == 0U) {
+		return selected == identity ? std::expected<void, ProofIssue>{}
+		                            : certify(selected, selected);
 	}
-	auto const selected_one = PreparedDiagMatr1{
-			.matrix = make_diag1(qcomp{1.0, 0.0}, decoded.values.relative)};
-	if (auto proof = prove_inline(selected_one, context); !proof) {
-		return std::unexpected(proof.error());
+	if (cover.size() == 1U && std::has_single_bit(cover.front().fixed_mask)) {
+		if (decoded.values.baseline == identity && selected == identity) {
+			return {};
+		}
+		return (cover.front().fixed_bits & cover.front().fixed_mask) != 0U
+			       ? certify(decoded.values.baseline, selected)
+			       : certify(selected, decoded.values.baseline);
+	}
+	if (decoded.values.baseline != identity) {
+		if (auto baseline =
+		        certify(decoded.values.baseline, decoded.values.baseline);
+		    !baseline) {
+			return baseline;
+		}
+	}
+	if (decoded.values.relative == identity) {
+		return {};
+	}
+	auto needs_uniform = false;
+	auto needs_selected_zero = false;
+	auto needs_selected_one = false;
+	auto const full_mask = decoded.dimension - 1U;
+	for (auto const cube : cover) {
+		if (cube.fixed_mask != full_mask) {
+			needs_uniform = true;
+		} else if ((cube.fixed_bits & 1U) == 0U) {
+			needs_selected_zero = true;
+		} else {
+			needs_selected_one = true;
+		}
+	}
+	if (needs_uniform) {
+		if (auto uniform =
+		        certify(decoded.values.relative, decoded.values.relative);
+		    !uniform) {
+			return uniform;
+		}
+	}
+	if (needs_selected_zero) {
+		if (auto zero = certify(decoded.values.relative, identity); !zero) {
+			return zero;
+		}
+	}
+	if (needs_selected_one) {
+		if (auto one = certify(identity, decoded.values.relative); !one) {
+			return one;
+		}
 	}
 	return {};
 }
@@ -879,8 +937,21 @@ auto prepare_application(InstructionView const& view,
 			}
 			if (auto* coordinate =
 			        std::get_if<DecodedCoordinateProjector>(&*decoded)) {
+				auto const cover_index =
+						context.coordinate_covers.find(coordinate->projector_identity);
+				if (!cover_index) {
+					return std::unexpected(instruction_issue(
+							InstructionIssueCode::invalid, InstructionField::payloads,
+							view.instruction_index));
+				}
+				auto const cover = context.coordinate_covers.cubes(*cover_index);
 				prepared.dense_mix = DenseMixProfile::none;
-				prepared.operation = PreparedCoordinateProjector{*coordinate};
+				prepared.operation = PreparedCoordinateProjector{
+						.decoded = *coordinate,
+						.cover_index = *cover_index,
+						.predicted_native_calls =
+								predicted_coordinate_native_calls(*coordinate, cover),
+				};
 			} else {
 				prepared.operation = PreparedStructuredProjector{
 						.decoded = std::get<DecodedStructuredProjector>(*decoded),
@@ -966,7 +1037,10 @@ auto prepare_application(InstructionView const& view,
 	                     std::same_as<Gate, gates::ProjectorReflection>) {
 		if (auto const* coordinate =
 		        std::get_if<PreparedCoordinateProjector>(&prepared.operation)) {
-			if (auto certified = prove_coordinate(coordinate->decoded, proof);
+			auto const cover =
+					context.coordinate_covers.cubes(coordinate->cover_index);
+			if (auto certified =
+			        prove_coordinate(coordinate->decoded, cover, proof);
 			    !certified) {
 				return std::unexpected(proof_failure(view, certified.error()));
 			}
@@ -1188,14 +1262,20 @@ auto apply_application(ApplicationContext& context,
 	                     std::same_as<Gate, gates::ProjectorReflection>) {
 		if (auto const* coordinate =
 		        std::get_if<PreparedCoordinateProjector>(&prepared.operation)) {
+			auto const cover =
+					context.coordinate_covers.cubes(coordinate->cover_index);
 			auto emitted = emit_coordinate(
-					coordinate->decoded, context.coordinate,
+					coordinate->decoded, cover, context.coordinate,
 					[&](CoordinateStep const& step) -> std::expected<void, NativeError> {
-						return context.execution.apply(
+						auto applied = context.execution.apply(
 								context.qureg, NativeDiagMatr1Call{.target = step.pivot,
-				                                           .controls = step.controls,
-				                                           .states = step.states,
-				                                           .matrix = step.matrix});
+					                                           .controls = step.controls,
+					                                           .states = step.states,
+					                                           .matrix = step.matrix});
+						if (applied) {
+							++context.stats.coordinate_native_calls;
+						}
+						return applied;
 					});
 			if (!emitted) {
 				return std::unexpected(
@@ -1245,6 +1325,7 @@ struct PreparedCircuit::Impl final {
 	std::vector<detail::PreparedInstruction> prepared_instructions;
 	detail::ExecutionBuffers buffers;
 	std::optional<detail::NativeMatrixCache<detail::QuestNativeApi>> cache;
+	std::optional<detail::CoordinateCoverCache> coordinate_covers;
 	std::optional<detail::CoordinateWorkspace> coordinate;
 	std::optional<detail::StructuredScratchPool<detail::QuestNativeApi>> scratch;
 	circuit::NumericEnvironmentFingerprint fingerprint{};
@@ -1433,8 +1514,13 @@ template <class Implementation>
 			.structural_controls = snapshot(impl.buffers.structural_controls),
 			.structural_states = snapshot(impl.buffers.structural_states),
 			.cache = impl.cache ? detail::testing::NativeCacheProbe::storage_snapshot(
-																*impl.cache)
+															*impl.cache)
 	                        : detail::testing::NativeCacheStorageSnapshot{},
+			.coordinate_covers =
+					impl.coordinate_covers
+							? detail::testing::StructuredStorageProbe::snapshot(
+										*impl.coordinate_covers)
+							: detail::testing::CoordinateCoverStorageSnapshot{},
 			.coordinate = impl.coordinate
 	                      ? detail::testing::StructuredStorageProbe::snapshot(
 															*impl.coordinate)
@@ -1478,6 +1564,26 @@ template <class Implementation>
 		saturating_add_to(result.live_native_handles, scratch.allocations,
 		                  counter_overflow);
 		result.overflow = result.overflow || counter_overflow;
+	}
+	if (impl.coordinate_covers) {
+		auto const covers = impl.coordinate_covers->stats();
+		result.coordinate_projector_compilations = covers.unique_entries;
+		result.coordinate_projector_cache_hits = covers.cache_hits;
+		result.coordinate_cover_cubes = covers.cubes;
+		result.coordinate_cover_cube_capacity = covers.cube_capacity;
+		result.coordinate_uncompressed_selected_count =
+				covers.uncompressed_selected_count;
+		for (auto const& prepared : impl.prepared_instructions) {
+			if (auto const* coordinate =
+			        std::get_if<detail::PreparedCoordinateProjector>(
+							&prepared.operation)) {
+				auto counter_overflow = false;
+				saturating_add_to(result.predicted_coordinate_native_calls,
+				                  coordinate->predicted_native_calls,
+				                  counter_overflow);
+				result.overflow = result.overflow || counter_overflow;
+			}
+		}
 	}
 	return detail::complete_prepared_stats(detail::PreparedStatsInput{
 			.partial = result,
@@ -1704,6 +1810,7 @@ auto detail::PreparationTransactionAccess::execute_preflighted_range(
 			.execution = execution,
 			.bindings = impl.bindings,
 			.cache = *impl.cache,
+			.coordinate_covers = *impl.coordinate_covers,
 			.scratch = *impl.scratch,
 			.coordinate = *impl.coordinate,
 			.buffers = impl.buffers,
@@ -1797,6 +1904,10 @@ auto detail::PreparationTransactionAccess::prepare(
 		}
 
 		observer.enter(detail::PreparationStage::storage_and_reserve_factories);
+		auto cover_plan = detail::CoordinateCoverCache::plan(impl->lowered);
+		if (!cover_plan) {
+			return std::unexpected(map_scratch_issue(cover_plan.error()));
+		}
 		auto max_structural = std::size_t{};
 		for (auto const& instruction : impl->lowered.instructions) {
 			if (!detail::structural_workspace_dispatch[instruction.gate_ordinal]) {
@@ -1817,10 +1928,14 @@ auto detail::PreparationTransactionAccess::prepare(
 						.states = impl->lowered.controls.size(),
 						.structural_controls = max_structural,
 						.structural_states = max_structural,
+						.coordinate_cover_entries = cover_plan->unique_entries,
+						.coordinate_cover_cubes = cover_plan->cube_capacity,
 				},
 				impl->bindings, impl->prepared_instructions, impl->buffers.targets,
 				impl->buffers.controls, impl->buffers.states,
-				impl->buffers.structural_controls, impl->buffers.structural_states);
+				impl->buffers.structural_controls, impl->buffers.structural_states,
+				std::vector<detail::CoordinateCoverEntry>{},
+				std::vector<detail::CoordinateCube>{});
 		if (auto admitted = detail::admit_prepared_storage(storage_requests,
 		                                                   controls.storage_limits);
 		    !admitted) {
@@ -1852,6 +1967,12 @@ auto detail::PreparationTransactionAccess::prepare(
 			return std::unexpected(map_preparation_variant(cache.error()));
 		}
 		impl->cache.emplace(std::move(*cache));
+		auto coordinate_covers =
+				detail::CoordinateCoverCache::prepare(*cover_plan);
+		if (!coordinate_covers) {
+			return std::unexpected(map_scratch_issue(coordinate_covers.error()));
+		}
+		impl->coordinate_covers.emplace(std::move(*coordinate_covers));
 		auto coordinate =
 				detail::CoordinateWorkspace::prepare(planned->structured_scratch);
 		if (!coordinate) {
@@ -1863,6 +1984,7 @@ auto detail::PreparationTransactionAccess::prepare(
 		auto preparation = detail::PreparationContext{
 				.program = impl->lowered,
 				.cache = *impl->cache,
+				.coordinate_covers = *impl->coordinate_covers,
 				.buffers = impl->buffers,
 				.fingerprint = *fingerprint,
 				.epsilon = epsilon,

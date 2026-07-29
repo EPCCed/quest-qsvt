@@ -3,6 +3,7 @@
 #endif
 
 #include <gates/registry.hpp>
+#include "projector_test_support.hpp"
 
 #include <algorithm>
 #include <array>
@@ -350,8 +351,9 @@ TEST_CASE("Payload gates validate null handles and target dimensions",
 
 TEST_CASE("Gate validation reports dimension before projector details",
           "[circuit][registry]") {
-	auto const malformed = std::make_shared<Projector const>(
-			CoordinateProjector{.dimension = 4, .basis_indices = {7}});
+	auto const malformed =
+			qsvt_tools::circuit::testing::make_projector_unchecked(
+					CoordinateProjector{.dimension = 4, .basis_indices = {7}});
 	auto const result =
 			validation(ProjectorReflection{{Qubit{0U}}, std::move(malformed)});
 	REQUIRE_FALSE(result);

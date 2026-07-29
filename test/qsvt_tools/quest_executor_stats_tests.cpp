@@ -106,6 +106,7 @@ auto expected_modeled_host_bytes(PreparedHostCapacityBytes const& host,
 			host.native_cache_lookup_capacity_bytes,
 			host.scratch_entry_capacity_bytes,
 			host.coordinate_workspace_capacity_bytes,
+			host.coordinate_cover_capacity_bytes,
 			native_elements,
 			scratch_elements,
 	});
@@ -182,7 +183,10 @@ template <class Snapshot>
 			.native_cache_lookup = extent(snapshot.cache.lookup),
 			.scratch_entries = extent(snapshot.scratch.entries),
 			.coordinate_workspace = {extent(snapshot.coordinate.controls),
-	                             extent(snapshot.coordinate.states)},
+		                             extent(snapshot.coordinate.states)},
+			.coordinate_cover_cache = {
+					extent(snapshot.coordinate_covers.entries),
+					extent(snapshot.coordinate_covers.cubes)},
 	};
 }
 
@@ -206,6 +210,8 @@ void check_host_categories(PreparedHostCapacityBytes const& actual,
 	      expected.scratch_entry_capacity_bytes);
 	CHECK(actual.coordinate_workspace_capacity_bytes ==
 	      expected.coordinate_workspace_capacity_bytes);
+	CHECK(actual.coordinate_cover_capacity_bytes ==
+	      expected.coordinate_cover_capacity_bytes);
 }
 
 [[nodiscard]] constexpr auto host_category_values(
@@ -220,6 +226,7 @@ void check_host_categories(PreparedHostCapacityBytes const& actual,
 			host.native_cache_lookup_capacity_bytes,
 			host.scratch_entry_capacity_bytes,
 			host.coordinate_workspace_capacity_bytes,
+			host.coordinate_cover_capacity_bytes,
 	};
 }
 
@@ -269,6 +276,10 @@ TEST_CASE("Prepared accounting derives every host category from raw capacities",
 					raw_capacity_bytes(snapshot.coordinate.controls),
 					raw_capacity_bytes(snapshot.coordinate.states),
 			}),
+			.coordinate_cover_capacity_bytes = require_sum(std::array{
+					raw_capacity_bytes(snapshot.coordinate_covers.entries),
+					raw_capacity_bytes(snapshot.coordinate_covers.cubes),
+			}),
 	};
 	auto const backing_capacities = std::array{
 			snapshot.lowered_instructions.capacity,
@@ -289,6 +300,8 @@ TEST_CASE("Prepared accounting derives every host category from raw capacities",
 			snapshot.scratch.entries.capacity,
 			snapshot.coordinate.controls.capacity,
 			snapshot.coordinate.states.capacity,
+			snapshot.coordinate_covers.entries.capacity,
+			snapshot.coordinate_covers.cubes.capacity,
 	};
 	auto const expected_blocks =
 			std::size_t{1U} + static_cast<std::size_t>(std::ranges::count_if(
@@ -301,7 +314,7 @@ TEST_CASE("Prepared accounting derives every host category from raw capacities",
 	CHECK(stats.instruction_count == 5U);
 	check_host_categories(stats.host_capacity_bytes, expected_host);
 	check_host_categories(accounted.host_capacity_bytes, expected_host);
-	CHECK(expected_blocks == 19U);
+	CHECK(expected_blocks == 21U);
 	CHECK(accounted.preparation_storage_blocks == expected_blocks);
 	CHECK(accounted.host_model_arithmetic_complete);
 	CHECK_FALSE(accounted.overflow);
@@ -318,6 +331,13 @@ TEST_CASE("Prepared accounting derives every host category from raw capacities",
 	CHECK(stats.host_capacity_bytes.native_cache_lookup_capacity_bytes > 0U);
 	CHECK(stats.host_capacity_bytes.scratch_entry_capacity_bytes > 0U);
 	CHECK(stats.host_capacity_bytes.coordinate_workspace_capacity_bytes > 0U);
+	CHECK(stats.host_capacity_bytes.coordinate_cover_capacity_bytes > 0U);
+	CHECK(stats.coordinate_projector_compilations == 1U);
+	CHECK(stats.coordinate_projector_cache_hits == 0U);
+	CHECK(stats.coordinate_cover_cubes == 2U);
+	CHECK(stats.coordinate_cover_cube_capacity == 2U);
+	CHECK(stats.coordinate_uncompressed_selected_count == 2U);
+	CHECK(stats.predicted_coordinate_native_calls == 3U);
 	auto const modeled_host_bytes = expected_modeled_host_bytes(
 			expected_host, native_element_bytes, scratch_element_bytes);
 	REQUIRE(modeled_host_bytes);
@@ -374,6 +394,10 @@ TEST_CASE("Every host category saturates through pure capacity accounting",
 			std::pair{&PreparedHostCapacityBytes::coordinate_workspace_capacity_bytes,
 	              overflow_injector{+[](detail::PreparedStorageLayout& layout) {
 									layout.coordinate_workspace[0] = overflowing_extent();
+								}}},
+			std::pair{&PreparedHostCapacityBytes::coordinate_cover_capacity_bytes,
+	              overflow_injector{+[](detail::PreparedStorageLayout& layout) {
+									layout.coordinate_cover_cache[0] = overflowing_extent();
 								}}},
 	};
 
@@ -472,9 +496,10 @@ TEST_CASE("Counter overflow preserves complete prepared host accounting",
 							.native_cache_lookup_capacity_bytes = 7U,
 							.scratch_entry_capacity_bytes = 8U,
 							.coordinate_workspace_capacity_bytes = 9U,
+							.coordinate_cover_capacity_bytes = 10U,
 					},
-			.native_host_element_bytes = 10U,
-			.resident_scratch_element_bytes = 11U,
+			.native_host_element_bytes = 11U,
+			.resident_scratch_element_bytes = 12U,
 			.overflow = true,
 	};
 
@@ -482,7 +507,7 @@ TEST_CASE("Counter overflow preserves complete prepared host accounting",
 			detail::PreparedStatsInput{.partial = partial});
 	CHECK(stats.overflow);
 	CHECK(stats.host_model_arithmetic_complete);
-	CHECK(stats.total_modeled_prepared_host_bytes == 66U);
+	CHECK(stats.total_modeled_prepared_host_bytes == 78U);
 }
 
 TEST_CASE("Host-byte overflow invalidates prepared host accounting",

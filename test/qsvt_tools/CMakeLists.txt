@@ -1,14 +1,22 @@
 find_package(Threads REQUIRED)
 
-get_target_property(
-	qsvt_tools_private_noninstallable
-	qsvt_tools
-	QUEST_QSVT_PRIVATE_NONINSTALLABLE
-)
-if(NOT qsvt_tools_private_noninstallable)
-	message(FATAL_ERROR
-		"the legacy qsvt_tools compatibility facade must not be auto-exported")
+foreach(required_target IN ITEMS circuit_core transforms analysis qsvt_tools)
+	if(NOT TARGET "quest_qsvt::${required_target}")
+		message(FATAL_ERROR "missing public target quest_qsvt::${required_target}")
+	endif()
+endforeach()
+if(quest_qsvt_ENABLE_QUEST)
+	foreach(required_target IN ITEMS quest_executor quest_diagnostics hadamard)
+		if(NOT TARGET "quest_qsvt::${required_target}")
+			message(FATAL_ERROR "missing QuEST target quest_qsvt::${required_target}")
+		endif()
+	endforeach()
 endif()
+foreach(retired_target IN ITEMS qsvt_legacy_tools quest_qsvt::qsvt_legacy_tools)
+	if(TARGET "${retired_target}")
+		message(FATAL_ERROR "retired target ${retired_target} must not exist")
+	endif()
+endforeach()
 
 get_target_property(
 	qsvt_transform_public_headers
@@ -30,6 +38,7 @@ foreach(
 	endif()
 endforeach()
 
+if(quest_qsvt_ENABLE_QUEST)
 get_target_property(hadamard_ir_family qsvt_hadamard QSVT_CIRCUIT_IR_FAMILY)
 if(NOT hadamard_ir_family STREQUAL "typed")
 	message(FATAL_ERROR "qsvt_hadamard must expose the typed circuit family")
@@ -40,10 +49,10 @@ if(NOT qsvt_transforms IN_LIST hadamard_public_links OR
 	message(FATAL_ERROR
 		"qsvt_hadamard must publicly link transforms and the QuEST executor")
 endif()
-foreach(forbidden_link IN ITEMS qsvt_legacy_tools qsvt_tools)
+foreach(forbidden_link IN ITEMS qsvt_tools)
 	if(forbidden_link IN_LIST hadamard_public_links)
 		message(FATAL_ERROR
-			"qsvt_hadamard must not expose legacy target ${forbidden_link}")
+			"qsvt_hadamard must not expose aggregate target ${forbidden_link}")
 	endif()
 endforeach()
 
@@ -300,6 +309,7 @@ add_quest43_compatibility_test(
 	"Undefined symbols|undefined reference|undefined symbol:|unresolved external"
 	TRUE
 )
+endif()
 
 add_executable(unit_tests_circuit_core)
 target_sources(
@@ -343,6 +353,15 @@ add_public_header_checks(
 	CHECK_TARGET
 	public_header_checks
 )
+if(quest_qsvt_ENABLE_QUEST)
+add_public_header_checks(
+	TARGET
+	qsvt_quest_executor
+	FILE_SET
+	qsvt_headers
+	CHECK_TARGET
+	public_header_checks
+)
 add_public_header_checks(
 	TARGET
 	qsvt_quest_diagnostics
@@ -359,6 +378,20 @@ add_public_header_checks(
 	CHECK_TARGET
 	public_header_checks
 )
+endif()
+add_dependencies(
+	public_header_checks
+	qsp_utils qsp_solver qsvt_circuit_core qsvt_transforms qsvt_analysis
+)
+if(TARGET intervals)
+	add_dependencies(public_header_checks intervals)
+endif()
+if(quest_qsvt_ENABLE_QUEST)
+	add_dependencies(
+		public_header_checks
+		qsvt_quest_executor qsvt_quest_diagnostics qsvt_hadamard
+	)
+endif()
 
 catch_discover_tests(
 	unit_tests_circuit_core
@@ -419,45 +452,14 @@ set_tests_properties(
 	unittests.circuit_core.numeric_environment.x86_split_rounding
 	PROPERTIES SKIP_RETURN_CODE 77
 )
+add_dependencies(
+	unit_tests_circuit_core
+	circuit_numeric_environment_trap_test
+	circuit_numeric_environment_x86_rounding_test
+)
 
+if(quest_qsvt_ENABLE_QUEST)
 add_executable(unit_tests_quest_executor)
-
-add_executable(
-	quest_executor_legacy_oracle
-	quest_executor_differential_tests.cpp
-)
-target_compile_definitions(
-	quest_executor_legacy_oracle
-	PRIVATE QSVT_TEST_LEGACY_ORACLE=1
-)
-target_link_libraries(
-	quest_executor_legacy_oracle
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-				quest_qsvt::quest_qsvt_options
-				quest_qsvt::qsvt_tools
-)
-set(
-	quest_executor_legacy_reference
-	"${CMAKE_CURRENT_BINARY_DIR}/quest_executor_legacy_reference_$<CONFIG>.bin"
-)
-add_custom_command(
-	OUTPUT "${quest_executor_legacy_reference}"
-	COMMAND
-		quest_executor_legacy_oracle
-		"${quest_executor_legacy_reference}"
-	DEPENDS
-		quest_executor_legacy_oracle
-		"${CMAKE_CURRENT_LIST_DIR}/../../src/qsvt_tools/include/gates/registry.hpp"
-		"${CMAKE_CURRENT_LIST_DIR}/quest_executor_differential_tests.cpp"
-		"${CMAKE_CURRENT_LIST_DIR}/support/dense_circuit_reference.hpp"
-		"${CMAKE_CURRENT_LIST_DIR}/support/gate_samples.hpp"
-	COMMENT "Generating process-isolated legacy executor references"
-	VERBATIM
-)
-add_custom_target(
-	quest_executor_legacy_reference_data
-	DEPENDS "${quest_executor_legacy_reference}"
-)
 
 target_sources(
 	unit_tests_quest_executor
@@ -475,15 +477,6 @@ target_sources(
 				quest_executor_cache_tests.cpp
 				quest_executor_scratch_tests.cpp
 				quest_executor_resource_tests.cpp
-)
-add_dependencies(
-	unit_tests_quest_executor
-	quest_executor_legacy_reference_data
-)
-target_compile_definitions(
-	unit_tests_quest_executor
-	PRIVATE
-		"QSVT_TEST_LEGACY_REFERENCE_PATH=\"${quest_executor_legacy_reference}\""
 )
 target_include_directories(
 	unit_tests_quest_executor
@@ -740,6 +733,22 @@ add_test(
 		-P "${CMAKE_SOURCE_DIR}/cmake/TestQuESTUnitaryFlagWriteAudit.cmake"
 )
 
+if(quest_qsvt_ENABLE_BENCHMARKS)
+	add_executable(circuit_benchmarks circuit_benchmarks.cpp)
+	target_include_directories(
+		circuit_benchmarks
+		PRIVATE "${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit"
+	)
+	target_link_libraries(
+		circuit_benchmarks
+		PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				quest_test_runner
+				quest_qsvt::quest_executor
+	)
+endif()
+endif()
+
 # ######################################################################################################################
 
 add_executable(unit_tests_matrix_sqrt)
@@ -754,7 +763,7 @@ target_link_libraries(
 					Eigen3::Eigen
 					fmt::fmt-header-only
 					spdlog::spdlog_header_only
-					quest_qsvt::qsvt_tools
+					quest_qsvt::transforms
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 )
@@ -778,7 +787,10 @@ catch_discover_tests(
 # ######################################################################################################################
 
 add_executable(unit_tests_encoding)
-target_sources(unit_tests_encoding PRIVATE unit_tests_encoding.cpp)
+target_sources(
+	unit_tests_encoding
+	PRIVATE unit_tests_encoding.cpp typed_encoding_tests.cpp
+)
 target_link_libraries(
 	unit_tests_encoding
 	PRIVATE quest_qsvt::quest_qsvt_warnings
@@ -788,10 +800,9 @@ target_link_libraries(
 					Eigen3::Eigen
 					fmt::fmt-header-only
 					spdlog::spdlog_header_only
-					quest_qsvt::qsvt_tools
+					quest_qsvt::transforms
 					quest_qsvt::utilities
 					quest_qsvt::qsvt_config
-					QuEST::QuEST
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
@@ -799,101 +810,19 @@ target_link_libraries(
 catch_discover_tests(
 	unit_tests_encoding
 	TEST_PREFIX
-	"unittests."
+	"unittests.encoding."
 	REPORTER
 	XML
 	OUTPUT_DIR
 	.
 	OUTPUT_PREFIX
-	"unittests."
+	"unittests.encoding."
 	OUTPUT_SUFFIX
 	.xml
 )
 
-add_executable(unit_tests_typed_encoding)
-target_sources(unit_tests_typed_encoding PRIVATE typed_encoding_tests.cpp)
-target_link_libraries(
-	unit_tests_typed_encoding
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-				quest_qsvt::quest_qsvt_options
-				Catch2::Catch2WithMain
-				quest_qsvt::transforms
-)
-catch_discover_tests(
-	unit_tests_typed_encoding
-	TEST_PREFIX
-	"unittests.typed."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.typed."
-	OUTPUT_SUFFIX
-	.xml
-)
-
+if(quest_qsvt_ENABLE_QUEST)
 add_executable(unit_tests_qsvt_transforms)
-
-add_executable(
-	gqsvt_hermitianized_legacy_oracle
-	gqsvt_hermitianized_legacy_oracle.cpp
-)
-target_link_libraries(
-	gqsvt_hermitianized_legacy_oracle
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-			quest_qsvt::quest_qsvt_options
-			quest_qsvt::qsvt_tools
-)
-set(
-	gqsvt_hermitianized_legacy_reference
-	"${CMAKE_CURRENT_BINARY_DIR}/gqsvt_hermitianized_legacy_reference_$<CONFIG>.bin"
-)
-add_custom_command(
-	OUTPUT "${gqsvt_hermitianized_legacy_reference}"
-	COMMAND
-		gqsvt_hermitianized_legacy_oracle
-		"${gqsvt_hermitianized_legacy_reference}"
-	DEPENDS
-		gqsvt_hermitianized_legacy_oracle
-		"${CMAKE_CURRENT_LIST_DIR}/gqsvt_hermitianized_legacy_oracle.cpp"
-	COMMENT "Generating process-isolated legacy Hermitianized-GQSVT reference"
-	VERBATIM
-)
-add_custom_target(
-	gqsvt_hermitianized_legacy_reference_data
-	DEPENDS "${gqsvt_hermitianized_legacy_reference}"
-)
-
-add_executable(
-	gqsvt_direct_legacy_oracle
-	gqsvt_direct_legacy_oracle.cpp
-)
-target_link_libraries(
-	gqsvt_direct_legacy_oracle
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-				quest_qsvt::quest_qsvt_options
-				quest_qsvt::qsvt_tools
-)
-set(
-	gqsvt_direct_legacy_reference
-	"${CMAKE_CURRENT_BINARY_DIR}/gqsvt_direct_legacy_reference_$<CONFIG>.bin"
-)
-add_custom_command(
-	OUTPUT "${gqsvt_direct_legacy_reference}"
-	COMMAND
-		gqsvt_direct_legacy_oracle
-		"${gqsvt_direct_legacy_reference}"
-	DEPENDS
-		gqsvt_direct_legacy_oracle
-		"${CMAKE_CURRENT_LIST_DIR}/gqsvt_direct_legacy_oracle.cpp"
-	COMMENT "Generating process-isolated legacy direct-GQSVT reference"
-	VERBATIM
-)
-add_custom_target(
-	gqsvt_direct_legacy_reference_data
-	DEPENDS "${gqsvt_direct_legacy_reference}"
-)
 
 target_sources(
 	unit_tests_qsvt_transforms
@@ -908,20 +837,9 @@ target_sources(
 			typed_gqsvt_multiplication_execution_tests.cpp
 			typed_transform_execution_tests.cpp
 )
-add_dependencies(
-	unit_tests_qsvt_transforms
-	gqsvt_direct_legacy_reference_data
-	gqsvt_hermitianized_legacy_reference_data
-)
 target_include_directories(
 	unit_tests_qsvt_transforms
 	PRIVATE "${CMAKE_SOURCE_DIR}/src/qsvt_tools/src"
-)
-target_compile_definitions(
-	unit_tests_qsvt_transforms
-	PRIVATE
-		QSVT_TEST_GQSVT_LEGACY_REFERENCE_PATH="${gqsvt_direct_legacy_reference}"
-		QSVT_TEST_GQSVT_HERMITIANIZED_LEGACY_REFERENCE_PATH="${gqsvt_hermitianized_legacy_reference}"
 )
 target_link_libraries(
 	unit_tests_qsvt_transforms
@@ -963,6 +881,12 @@ catch_discover_tests(
 	OUTPUT_SUFFIX
 	.xml
 )
+add_custom_target(unit_tests_qsvt DEPENDS unit_tests_qsvt_transforms)
+add_custom_target(
+	unit_tests_compat
+	DEPENDS unit_tests_qsvt_transforms unit_tests_qsp_solvers
+)
+endif()
 
 foreach(fixture_mode plain conditional direct object compatible)
 	add_test(
@@ -976,7 +900,16 @@ foreach(fixture_mode plain conditional direct object compatible)
 	)
 endforeach()
 
-foreach(family_mode no_family both_families)
+add_test(
+	NAME cmake.required_intervals.rejects_disabled
+	COMMAND "${CMAKE_COMMAND}"
+		-D "SOURCE_DIR=${CMAKE_CURRENT_LIST_DIR}/required_intervals_fixture"
+		-D "BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/required-intervals-fixture"
+		-D "QUEST_QSVT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_LIST_DIR}/required_intervals_fixture/run.cmake"
+)
+
+foreach(family_mode no_family legacy_only both_families)
 	set(target_name "circuit_ir_leaf_${family_mode}")
 	add_library(
 		${target_name}
@@ -989,11 +922,17 @@ foreach(family_mode no_family both_families)
 		PRIVATE "${CMAKE_SOURCE_DIR}/src/qsvt_tools/include"
 	)
 	target_link_libraries(${target_name} PRIVATE fmt::fmt-header-only)
-	if(family_mode STREQUAL "both_families")
+	if(family_mode STREQUAL "legacy_only" OR family_mode STREQUAL "both_families")
 		target_compile_definitions(
 			${target_name}
 			PRIVATE
 				QSVT_CIRCUIT_IR_FAMILY_LEGACY=1
+		)
+	endif()
+	if(family_mode STREQUAL "both_families")
+		target_compile_definitions(
+			${target_name}
+			PRIVATE
 				QSVT_CIRCUIT_IR_FAMILY_TYPED=1
 		)
 	endif()
@@ -1011,17 +950,65 @@ function(add_circuit_ir_leaf_negative_test name target diagnostic)
 	)
 endfunction()
 
+add_library(
+	circuit_projector_factory_admission_probe
+	OBJECT EXCLUDE_FROM_ALL
+	circuit_projector_factory_admission_probe.cpp
+)
+target_link_libraries(
+	circuit_projector_factory_admission_probe
+	PRIVATE quest_qsvt::circuit_core
+)
+add_circuit_ir_leaf_negative_test(
+	projector_factory_admission
+	circuit_projector_factory_admission_probe
+	"private"
+)
+
 add_circuit_ir_leaf_negative_test(
 	no_family
 	circuit_ir_leaf_no_family
-	"quest-qsvt circuit IR family admission violation: consume circuit headers through qsvt_legacy_tools or qsvt_transforms/circuit_core"
+	"quest-qsvt circuit IR family admission violation: consume circuit headers through circuit_core, transforms, analysis, or qsvt_tools"
+)
+add_circuit_ir_leaf_negative_test(
+	legacy_only
+	circuit_ir_leaf_legacy_only
+	"quest-qsvt legacy circuit IR family is retired: consume circuit headers through circuit_core, transforms, analysis, or qsvt_tools"
 )
 add_circuit_ir_leaf_negative_test(
 	both_families
 	circuit_ir_leaf_both_families
-	"quest-qsvt circuit IR family isolation violation: legacy and typed circuit models cannot occur in one linked image"
+	"quest-qsvt legacy circuit IR family is retired: consume circuit headers through circuit_core, transforms, analysis, or qsvt_tools"
 )
 
+set(retired_circuit_type_names
+	CircuitNode
+	CircuitNodeHandle
+	GateOperation
+	QuantumGate
+)
+set(retired_circuit_type_index 0)
+foreach(retired_type IN LISTS retired_circuit_type_names)
+	math(EXPR retired_circuit_type_index "${retired_circuit_type_index} + 1")
+	set(target_name "circuit_removed_legacy_type_${retired_type}")
+	add_library(
+		${target_name}
+		OBJECT EXCLUDE_FROM_ALL
+		circuit_removed_legacy_type_probe.cpp
+	)
+	target_compile_definitions(
+		${target_name}
+		PRIVATE QSVT_REMOVED_LEGACY_TYPE=${retired_circuit_type_index}
+	)
+	target_link_libraries(${target_name} PRIVATE quest_qsvt::qsvt_tools)
+	add_circuit_ir_leaf_negative_test(
+		"removed_legacy_type.${retired_type}"
+		${target_name}
+		"${retired_type}"
+	)
+endforeach()
+
+if(quest_qsvt_ENABLE_QUEST)
 set(removed_hadamard_apis
 	run_overlap_test
 	hadamard_unitary
@@ -1040,11 +1027,7 @@ foreach(removed_api IN LISTS removed_hadamard_apis)
 		${target_name}
 		PRIVATE QSVT_REMOVED_HADAMARD_API=${removed_hadamard_api_index}
 	)
-	if(EXISTS "${CMAKE_SOURCE_DIR}/src/qsvt_tools/legacy/include/hadamard.hpp")
-		target_link_libraries(${target_name} PRIVATE qsvt_legacy_tools)
-	else()
-		target_link_libraries(${target_name} PRIVATE qsvt_hadamard)
-	endif()
+	target_link_libraries(${target_name} PRIVATE qsvt_hadamard)
 	add_test(
 		NAME "cmake.hadamard_removed_api.${removed_api}"
 		COMMAND "${CMAKE_COMMAND}"
@@ -1055,51 +1038,9 @@ foreach(removed_api IN LISTS removed_hadamard_apis)
 			-P "${CMAKE_CURRENT_LIST_DIR}/hadamard_removed_api_fixture/run.cmake"
 	)
 endforeach()
+endif()
 
 # ######################################################################################################################
-
-add_executable(unit_tests_qsvt)
-target_sources(
-	unit_tests_qsvt
-	PRIVATE qsvt_gqsvt_tests.cpp
-					legacy_transform_contract_tests.cpp
-					qsvt_inverse_tests.cpp
-					qsvt_route_tests.cpp
-					qsvt_standard_tests.cpp
-)
-target_link_libraries(
-		unit_tests_qsvt
-		PRIVATE quest_qsvt::quest_qsvt_warnings
-		        quest_qsvt::quest_qsvt_options
-		        quest_test_runner
-		        quest_qsvt::quest_test_support
-		        Eigen3::Eigen
-		        range-v3::range-v3
-		        fmt::fmt-header-only
-		        glaze::glaze
-		        spdlog::spdlog_header_only
-	        quest_qsvt::qsvt_tools
-		        quest_qsvt::qsp_tools
-		        json_reader
-		        quest_qsvt::utilities
-		        quest_qsvt::qsvt_config
-		        QuEST::QuEST)
-
-# automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
-# to whatever you want, or use different for different binaries
-catch_discover_tests(
-	unit_tests_qsvt
-	TEST_PREFIX
-	"unittests."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests."
-	OUTPUT_SUFFIX
-	.xml
-)
 
 add_executable(unit_tests_pauli)
 target_sources(unit_tests_pauli PRIVATE unit_tests_pauli.cpp)
@@ -1113,10 +1054,9 @@ target_link_libraries(
 					range-v3::range-v3
 					fmt::fmt-header-only
 					spdlog::spdlog_header_only
-					quest_qsvt::qsvt_tools
+					quest_qsvt::transforms
 					quest_qsvt::utilities
 					quest_qsvt::qsvt_config
-					QuEST::QuEST
 )
 
 # automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
@@ -1135,78 +1075,7 @@ catch_discover_tests(
 	.xml
 )
 
-add_executable(unit_tests_compat)
-target_sources(unit_tests_compat PRIVATE unit_tests_standard_qsvt.cpp)
-target_link_libraries(
-	unit_tests_compat
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					quest_test_runner
-					quest_qsvt::quest_test_support
-					Eigen3::Eigen
-					range-v3::range-v3
-					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					quest_qsvt::qsvt_tools
-					quest_qsvt::utilities
-					quest_qsvt::qsvt_config
-					QuEST::QuEST
-)
-
-# automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
-# to whatever you want, or use different for different binaries
-catch_discover_tests(
-	unit_tests_compat
-	TEST_PREFIX
-	"unittests."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests."
-	OUTPUT_SUFFIX
-	.xml
-)
-
-add_executable(unit_tests_gates)
-target_sources(
-	unit_tests_gates
-	PRIVATE unit_tests_gates.cpp
-					circuit_ir_tests.cpp
-					legacy_circuit_contract_tests.cpp
-					legacy_memory_contract_tests.cpp
-)
-target_link_libraries(
-	unit_tests_gates
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					quest_test_runner
-					quest_qsvt::quest_test_support
-					Eigen3::Eigen
-					range-v3::range-v3
-					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					quest_qsvt::qsvt_tools
-					quest_qsvt::utilities
-					quest_qsvt::qsvt_config
-					QuEST::QuEST
-)
-
-catch_discover_tests(
-	unit_tests_gates
-	TEST_PREFIX
-	"unittests.gates."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.gates."
-	OUTPUT_SUFFIX
-	.xml
-)
-
+if(quest_qsvt_ENABLE_QUEST)
 add_executable(unit_tests_hadamard)
 target_sources(unit_tests_hadamard PRIVATE unit_tests_hadamard.cpp)
 target_include_directories(
@@ -1266,12 +1135,12 @@ catch_discover_tests(
 	OUTPUT_SUFFIX
 	.xml
 )
+endif()
 
 if(MPI_FOUND)
 	target_link_libraries(unit_tests_encoding PRIVATE MPI::MPI_CXX)
-	target_link_libraries(unit_tests_qsvt PRIVATE MPI::MPI_CXX)
 	target_link_libraries(unit_tests_pauli PRIVATE MPI::MPI_CXX)
-	target_link_libraries(unit_tests_compat PRIVATE MPI::MPI_CXX)
-	target_link_libraries(unit_tests_gates PRIVATE MPI::MPI_CXX)
-	target_link_libraries(unit_tests_hadamard PRIVATE MPI::MPI_CXX)
+	if(quest_qsvt_ENABLE_QUEST)
+		target_link_libraries(unit_tests_hadamard PRIVATE MPI::MPI_CXX)
+	endif()
 endif()

@@ -62,6 +62,7 @@ class FreezePlanner final {
 	[[nodiscard]] auto gate(ErasedGate gate, ExpressionPath path)
 			-> std::expected<void, FreezeError>;
 	void begin_sequence(std::size_t child_count);
+	void end_sequence_child();
 	[[nodiscard]] auto end_sequence(ExpressionPath path)
 			-> std::expected<void, FreezeError>;
 	[[nodiscard]] auto adjoint(ExpressionPath path)
@@ -134,18 +135,19 @@ template <Expression E, class CircuitGraphAccessor>
 						std::remove_cvref_t<decltype(expression.expressions())>>);
 		auto result = std::expected<void, FreezeError>{};
 		std::size_t index{};
-		std::apply(
-				[&](auto const&... child) {
-					((result =
-			          result
-			              ? dispatch_freeze(
-													child, planner,
-													child_path(path, static_cast<std::uint32_t>(index++)),
-													graph_accessor)
-			              : result),
-			     ...);
-				},
-				expression.expressions());
+		auto dispatch_child = [&](auto const& child) {
+			if (!result) {
+				return;
+			}
+			result = dispatch_freeze(
+					child, planner, child_path(path, static_cast<std::uint32_t>(index++)),
+					graph_accessor);
+			if (result) {
+				planner.end_sequence_child();
+			}
+		};
+		std::apply([&](auto const&... child) { (dispatch_child(child), ...); },
+		           expression.expressions());
 		if (!result) {
 			return result;
 		}
@@ -159,6 +161,7 @@ template <Expression E, class CircuitGraphAccessor>
 			    !result) {
 				return result;
 			}
+			planner.end_sequence_child();
 		}
 		return planner.end_sequence(std::move(path));
 	} else if constexpr (std::same_as<category, adjoint_category>) {

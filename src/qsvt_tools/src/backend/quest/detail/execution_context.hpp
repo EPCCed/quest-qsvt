@@ -50,6 +50,7 @@ enum class PreparationPass : std::uint8_t { materialize, certify };
 struct PreparationContext final {
 	LoweredProgram const& program;
 	NativeMatrixCache<QuestNativeApi> const& cache;
+	CoordinateCoverCache const& coordinate_covers;
 	ExecutionBuffers& buffers;
 	NumericEnvironmentFingerprint fingerprint;
 	double epsilon{};
@@ -61,6 +62,7 @@ struct ApplicationContext final {
 	NativeExecutionRef execution;
 	std::span<NativeResourceRef const> bindings;
 	NativeMatrixCache<QuestNativeApi> const& cache;
+	CoordinateCoverCache const& coordinate_covers;
 	StructuredScratchPool<QuestNativeApi>& scratch;
 	CoordinateWorkspace& coordinate;
 	ExecutionBuffers& buffers;

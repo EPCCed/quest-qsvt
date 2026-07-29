@@ -2,6 +2,7 @@
 
 #include "numeric_bounds.hpp"
 #include "numeric_environment.hpp"
+#include "payload_factory_access.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -26,11 +28,16 @@
 #error "numeric proofs require fast-math to be disabled"
 #endif
 
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ != 0
+#error "numeric proofs require finite-math-only to be disabled"
+#endif
+
 #if FLT_EVAL_METHOD != 0
 #error "numeric proofs require FLT_EVAL_METHOD == 0"
 #endif
 
 #pragma STDC FP_CONTRACT OFF
+#pragma STDC FENV_ACCESS ON
 
 namespace qsvt_tools::circuit {
 namespace {
@@ -187,6 +194,11 @@ class ProofArithmetic final {
 
 	[[nodiscard]] auto root_upward(double value) -> double {
 		return take(sqrt_up(value));
+	}
+
+	[[nodiscard]] auto root_upward(double value,
+	                               testing::DirectedSqrtWork& work) -> double {
+		return take(testing::sqrt_up_with_work(value, work));
 	}
 
 	[[nodiscard]] auto root_downward(double value) -> double {
@@ -404,6 +416,153 @@ auto source_bounds(ProofArithmetic& proof, Eigen::MatrixXcd const& value)
 	        .max_column_norm = proof.root_upward(maximum_column_squared)};
 }
 
+struct CertifiedUnitarySourceBounds final {
+	double max_row_norm{};
+	double max_column_norm{};
+	double max_column_squared{};
+};
+
+auto certified_unitary_source_bounds(ProofArithmetic& proof,
+		                                   Eigen::MatrixXcd const& value,
+		                                   testing::UnitaryProofWork* work)
+		-> CertifiedUnitarySourceBounds {
+	auto row_squares =
+			std::vector<double>(static_cast<std::size_t>(value.rows()), 0.0);
+	auto column_squares =
+			std::vector<double>(static_cast<std::size_t>(value.cols()), 0.0);
+	for (Eigen::Index row = 0; row < value.rows(); ++row) {
+		for (Eigen::Index column = 0; column < value.cols(); ++column) {
+			auto const entry = value(row, column);
+			auto const squared = proof.add_upward(
+					proof.square_upward(entry.real()),
+					proof.square_upward(entry.imag()));
+			auto const row_index = static_cast<std::size_t>(row);
+			auto const column_index = static_cast<std::size_t>(column);
+			row_squares[row_index] =
+					proof.add_upward(row_squares[row_index], squared);
+			column_squares[column_index] =
+					proof.add_upward(column_squares[column_index], squared);
+			if (work != nullptr) {
+				++work->source_squared_terms;
+			}
+		}
+	}
+
+	auto const maximum_row_squared =
+			*std::ranges::max_element(row_squares, std::less<>{});
+	auto const maximum_column_squared =
+			*std::ranges::max_element(column_squares, std::less<>{});
+	auto sqrt_work = testing::DirectedSqrtWork{};
+	auto const maximum_row = proof.root_upward(maximum_row_squared, sqrt_work);
+	auto const maximum_column =
+			proof.root_upward(maximum_column_squared, sqrt_work);
+	if (work != nullptr) {
+		work->source_norm_roots += sqrt_work.calls;
+		work->sqrt_binary_search_fallbacks +=
+				sqrt_work.binary_search_fallbacks;
+	}
+	return {
+			.max_row_norm = maximum_row,
+			.max_column_norm = maximum_column,
+			.max_column_squared = maximum_column_squared,
+	};
+}
+
+struct ScalarGramCenter final {
+	double real{};
+	double imaginary{};
+};
+
+auto scalar_gram_center(ProofArithmetic& proof,
+		                      Eigen::MatrixXcd const& value,
+		                      Eigen::Index row,
+		                      Eigen::Index column,
+		                      testing::UnitaryProofWork* work) -> ScalarGramCenter {
+	auto real_sum = 0.0;
+	auto imaginary_sum = 0.0;
+	for (Eigen::Index inner = 0; inner < value.rows(); ++inner) {
+		auto const left = value(inner, row);
+		auto const right = value(inner, column);
+		auto const ar = left.real();
+		auto const ai = left.imag();
+		auto const br = right.real();
+		auto const bi = right.imag();
+
+		auto const real_left = ar * br;
+		auto const real_right = ai * bi;
+		auto const real_term = real_left + real_right;
+		real_sum = real_sum + real_term;
+
+		auto const imaginary_left = ar * bi;
+		auto const imaginary_right = ai * br;
+		auto const imaginary_term = imaginary_left - imaginary_right;
+		imaginary_sum = imaginary_sum + imaginary_term;
+
+		if (work != nullptr) {
+			++work->scalar_dot_terms;
+		}
+	}
+	if (!std::isfinite(real_sum) || !std::isfinite(imaginary_sum)) {
+		proof.invalidate();
+		return {};
+	}
+	return {.real = real_sum, .imaginary = imaginary_sum};
+}
+
+auto interval_maximum_absolute(Interval value) noexcept -> double {
+	return std::max(std::abs(value.lower), std::abs(value.upper));
+}
+
+auto certified_unitary_gram_bound(ProofArithmetic& proof,
+		                                Eigen::MatrixXcd const& value,
+		                                CertifiedUnitarySourceBounds const& source,
+		                                testing::UnitaryProofWork* work) -> double {
+	auto const dimension = static_cast<std::size_t>(value.rows());
+	if (dimension > std::numeric_limits<std::size_t>::max() / 8U) {
+		proof.invalidate();
+		return 0.0;
+	}
+	auto const dot_operations = 8U * dimension;
+	auto const tau =
+			proof.accumulation(dot_operations, source.max_column_squared);
+	auto row_sums = std::vector<double>(dimension, 0.0);
+	if (work != nullptr) {
+		++work->gram_centers;
+	}
+
+	for (std::size_t row = 0; row < dimension; ++row) {
+		for (std::size_t column = row; column < dimension; ++column) {
+			auto const center = scalar_gram_center(
+					proof, value, static_cast<Eigen::Index>(row),
+					static_cast<Eigen::Index>(column), work);
+			auto real = Interval{
+					.lower = proof.subtract_downward(center.real, tau),
+					.upper = proof.add_upward(center.real, tau),
+			};
+			auto const imaginary = Interval{
+					.lower = proof.subtract_downward(center.imaginary, tau),
+					.upper = proof.add_upward(center.imaginary, tau),
+			};
+			if (row == column) {
+				real = interval_subtract(proof, real, Interval{1.0, 1.0});
+			}
+
+			auto const absolute = proof.add_upward(
+					interval_maximum_absolute(real),
+					interval_maximum_absolute(imaginary));
+			row_sums[row] = proof.add_upward(row_sums[row], absolute);
+			if (column != row) {
+				row_sums[column] =
+						proof.add_upward(row_sums[column], absolute);
+			}
+			if (work != nullptr) {
+				++work->gram_cells;
+			}
+		}
+	}
+	return *std::ranges::max_element(row_sums, std::less<>{});
+}
+
 auto gram_bound(ProofArithmetic& proof,
                 Eigen::MatrixXcd const& value,
                 ProductKind kind) -> MatrixBound {
@@ -419,25 +578,24 @@ auto gram_bound(ProofArithmetic& proof,
 			});
 }
 
-auto unitary_numerics(Eigen::MatrixXcd const& value)
+auto unitary_numerics(Eigen::MatrixXcd const& value,
+		                    testing::UnitaryProofWork* work = nullptr)
 		-> std::expected<UnitaryNumerics, BuildError> {
 	auto proof = ProofArithmetic{};
-	// QuEST validates M M^dagger. The direct view therefore retains the
-	// source-times-adjoint defect and row norm; its adjoint retains M^dagger M
-	// and the corresponding source column norm.
-	auto const left =
-			gram_bound(proof, value, ProductKind::source_times_source_adjoint);
-	auto const right =
-			gram_bound(proof, value, ProductKind::source_adjoint_times_source);
-	auto const source = source_bounds(proof, value);
+	auto const source = certified_unitary_source_bounds(proof, value, work);
+	// The square factory has already validated the shape. U^dagger U - I is
+	// Hermitian, so an upper-triangle absolute envelope is symmetric. Moreover,
+	// U^dagger U - I and U U^dagger - I have the same singular-spectrum defect;
+	// the single Gram bound therefore certifies both QuEST orientations.
+	auto const gram = certified_unitary_gram_bound(proof, value, source, work);
 	if (!proof.valid()) {
 		return std::unexpected{
 				error(BuildErrorCode::nonunitary_matrix, value.rows())};
 	}
 	return UnitaryNumerics{
 			.dimension = static_cast<std::size_t>(value.rows()),
-			.left_gram_error_bound = left.operator_norm,
-			.right_gram_error_bound = right.operator_norm,
+			.left_gram_error_bound = gram,
+			.right_gram_error_bound = gram,
 			.max_row_norm_bound = source.max_row_norm,
 			.max_column_norm_bound = source.max_column_norm,
 	};
@@ -556,72 +714,6 @@ auto admitted_environment(testing::NumericEnvironmentCapture capture)
 }
 
 }  // namespace
-
-class PayloadFactoryAccess final {
- public:
-	static auto unitary(Eigen::MatrixXcd value,
-	                    std::size_t bytes,
-	                    NumericEnvironmentFingerprint const& environment,
-	                    UnitaryNumerics const& numerics) -> UnitaryHandle {
-		return UnitaryHandle{new UnitaryPayload{
-				std::move(value), bytes,
-				UnitaryPayload::FingerprintStorage{
-						environment.proof_model_version, environment.rounding_mode,
-						environment.gradual_underflow,
-						environment.relevant_fp_control_bits},
-				UnitaryPayload::NumericsStorage{
-						numerics.dimension, numerics.left_gram_error_bound,
-						numerics.right_gram_error_bound, numerics.max_row_norm_bound,
-						numerics.max_column_norm_bound}}};
-	}
-
-	static auto isometry(Eigen::MatrixXcd value,
-	                     std::size_t bytes,
-	                     NumericEnvironmentFingerprint const& environment,
-	                     IsometryNumerics const& numerics) -> IsometryHandle {
-		return IsometryHandle{new IsometryPayload{
-				std::move(value), bytes,
-				IsometryPayload::FingerprintStorage{
-						environment.proof_model_version, environment.rounding_mode,
-						environment.gradual_underflow,
-						environment.relevant_fp_control_bits},
-				IsometryPayload::NumericsStorage{numerics.rows, numerics.columns,
-		                                     numerics.gram_operator_norm_bound,
-		                                     numerics.max_row_norm_bound}}};
-	}
-
-	static auto diagonal(Eigen::VectorXcd value,
-	                     std::size_t bytes,
-	                     NumericEnvironmentFingerprint const& environment,
-	                     DiagonalNumerics const& numerics) -> DiagonalHandle {
-		return DiagonalHandle{new DiagonalPayload{
-				std::move(value), bytes,
-				DiagonalPayload::FingerprintStorage{
-						environment.proof_model_version, environment.rounding_mode,
-						environment.gradual_underflow,
-						environment.relevant_fp_control_bits},
-				DiagonalPayload::NumericsStorage{numerics.dimension,
-		                                     numerics.max_modulus_error_bound}}};
-	}
-
-	static auto projector(Eigen::MatrixXcd value,
-	                      std::size_t bytes,
-	                      NumericEnvironmentFingerprint const& environment,
-	                      ProjectorNumerics const& numerics)
-			-> DenseProjectorHandle {
-		return DenseProjectorHandle{new DenseProjectorPayload{
-				std::move(value), bytes,
-				DenseProjectorPayload::FingerprintStorage{
-						environment.proof_model_version, environment.rounding_mode,
-						environment.gradual_underflow,
-						environment.relevant_fp_control_bits},
-				DenseProjectorPayload::NumericsStorage{
-						numerics.dimension, numerics.antihermitian_error_bound,
-						numerics.left_idempotence_error_bound,
-						numerics.right_idempotence_error_bound, numerics.max_entry_bound,
-						numerics.max_row_norm_bound, numerics.max_column_norm_bound}}};
-	}
-};
 
 UnitaryPayload::UnitaryPayload(Eigen::MatrixXcd value,
                                std::size_t bytes,
@@ -769,9 +861,12 @@ auto PayloadNumericsAccess::numerics(
 
 namespace testing {
 
-auto make_unitary_with_capture(Eigen::MatrixXcd value,
-                               ValidationTolerance tolerance,
-                               NumericEnvironmentCapture capture)
+namespace {
+
+auto make_unitary_with_capture_impl(Eigen::MatrixXcd value,
+		                                  ValidationTolerance tolerance,
+		                                  NumericEnvironmentCapture capture,
+		                                  UnitaryProofWork* work)
 		-> std::expected<UnitaryHandle, BuildError> {
 	auto const environment = admitted_environment(capture);
 	if (!environment) {
@@ -787,13 +882,15 @@ auto make_unitary_with_capture(Eigen::MatrixXcd value,
 	if (auto const [row, column] = first_nonfinite(value); row >= 0) {
 		return std::unexpected{error(BuildErrorCode::invalid_payload, row, column)};
 	}
-	auto const identity = Eigen::MatrixXcd::Identity(value.rows(), value.cols());
-	auto const gram = (value.adjoint() * value).eval();
-	if (!within_relative((gram - identity).norm(), identity.norm(), tolerance)) {
-		return std::unexpected{
-				error(BuildErrorCode::nonunitary_matrix, value.rows())};
+	{
+		auto const identity = Eigen::MatrixXcd::Identity(value.rows(), value.cols());
+		auto const gram = (value.adjoint() * value).eval();
+		if (!within_relative((gram - identity).norm(), identity.norm(), tolerance)) {
+			return std::unexpected{
+					error(BuildErrorCode::nonunitary_matrix, value.rows())};
+		}
 	}
-	auto const numerics = unitary_numerics(value);
+	auto const numerics = unitary_numerics(value, work);
 	if (!numerics) {
 		return std::unexpected{numerics.error()};
 	}
@@ -803,6 +900,25 @@ auto make_unitary_with_capture(Eigen::MatrixXcd value,
 	}
 	return PayloadFactoryAccess::unitary(std::move(value), *bytes, *environment,
 	                                     *numerics);
+}
+
+}  // namespace
+
+auto make_unitary_with_capture(Eigen::MatrixXcd value,
+		                             ValidationTolerance tolerance,
+		                             NumericEnvironmentCapture capture)
+		-> std::expected<UnitaryHandle, BuildError> {
+	return make_unitary_with_capture_impl(std::move(value), tolerance, capture,
+	                                      nullptr);
+}
+
+auto make_unitary_with_capture_and_work(Eigen::MatrixXcd value,
+		                                      ValidationTolerance tolerance,
+		                                      NumericEnvironmentCapture capture,
+		                                      UnitaryProofWork& work)
+		-> std::expected<UnitaryHandle, BuildError> {
+	return make_unitary_with_capture_impl(std::move(value), tolerance, capture,
+	                                      &work);
 }
 
 auto make_isometry_with_capture(Eigen::MatrixXcd value,
@@ -972,6 +1088,8 @@ auto make_projector(CoordinateProjector projector)
 		return std::unexpected{error(BuildErrorCode::invalid_matrix_dimension,
 		                             context_value(projector.dimension))};
 	}
+	auto seen = std::unordered_set<std::size_t>{};
+	seen.reserve(projector.basis_indices.size());
 	for (std::size_t position = 0; position < projector.basis_indices.size();
 	     ++position) {
 		auto const index = projector.basis_indices[position];
@@ -979,13 +1097,13 @@ auto make_projector(CoordinateProjector projector)
 			return std::unexpected{
 					error(BuildErrorCode::invalid_projector, 3, context_value(position))};
 		}
-		auto const preceding = std::span{projector.basis_indices.data(), position};
-		if (std::ranges::find(preceding, index) != preceding.end()) {
+		if (!seen.insert(index).second) {
 			return std::unexpected{
 					error(BuildErrorCode::invalid_projector, 4, context_value(position))};
 		}
 	}
-	return std::make_shared<Projector const>(std::move(projector));
+	std::ranges::sort(projector.basis_indices);
+	return PayloadFactoryAccess::projector_handle(std::move(projector));
 }
 
 auto make_projector(IsometryProjector projector)
@@ -993,7 +1111,7 @@ auto make_projector(IsometryProjector projector)
 	if (!projector.isometry) {
 		return std::unexpected{error(BuildErrorCode::invalid_projector, 5)};
 	}
-	return std::make_shared<Projector const>(std::move(projector));
+	return PayloadFactoryAccess::projector_handle(std::move(projector));
 }
 
 auto make_projector(DenseProjector projector)
@@ -1001,7 +1119,7 @@ auto make_projector(DenseProjector projector)
 	if (!projector.projector) {
 		return std::unexpected{error(BuildErrorCode::invalid_projector, 5)};
 	}
-	return std::make_shared<Projector const>(std::move(projector));
+	return PayloadFactoryAccess::projector_handle(std::move(projector));
 }
 
 }  // namespace qsvt_tools::circuit

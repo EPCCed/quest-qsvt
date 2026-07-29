@@ -68,12 +68,14 @@ endif()
 # Provide a simple smoke test to make sure that the CLI works and can display a --help message add_test(NAME
 # cli.has_help COMMAND intro --help)
 
+if(quest_qsvt_ENABLE_QUEST)
 add_library(quest_test_runner EXCLUDE_FROM_ALL )
 target_sources(quest_test_runner PRIVATE catch_main.cpp)
 target_link_libraries(quest_test_runner PUBLIC QuEST::QuEST)
 target_link_libraries(quest_test_runner PUBLIC Catch2::Catch2)
 if(MPI_FOUND)
 	target_link_libraries(quest_test_runner PUBLIC MPI::MPI_CXX)
+endif()
 endif()
 
 add_library(quest_test_support INTERFACE)
@@ -96,6 +98,8 @@ if(quest_qsvt_ENABLE_INTERVALS)
 endif()
 option(quest_qsvt_ENABLE_IO_TESTS "Enable the file reading unit tests" OFF)
 
+add_custom_target(test_fixtures)
+if(quest_qsvt_ENABLE_QUEST)
 set(TEST_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 set(CLI_FIXTURE_DIR "${TEST_FIXTURE_DIR}/cli")
 set(COMMITTED_CLI_FIXTURE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/cli")
@@ -125,7 +129,7 @@ endif()
 set(QSVT_DRIVER_CLI_FIXTURE_DIR "${QSVT_DRIVER_CLI_FIXTURE_DIR}" CACHE INTERNAL
 	"Directory containing CLI driver fixtures")
 
-add_custom_target(test_fixtures DEPENDS cli_fixtures)
+add_dependencies(test_fixtures cli_fixtures)
 add_subdirectory(driver)
 
 add_test(
@@ -136,8 +140,10 @@ add_test(
 		--build-dir ${CMAKE_BINARY_DIR}
 		--prefix ${CMAKE_CURRENT_BINARY_DIR}/install-check
 )
+endif()
 
 if(quest_qsvt_ENABLE_IO_TESTS)
+	set(TEST_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 	# Where compiled tests will look for fixtures
 	# ---- H5 fixtures (single stamp output)
 	set(H5_STAMP "${TEST_FIXTURE_DIR}/h5.stamp")
@@ -159,6 +165,7 @@ if(quest_qsvt_ENABLE_IO_TESTS)
 	add_subdirectory(io)
 endif()
 
+if(quest_qsvt_ENABLE_QUEST)
 add_executable(quest_test)
 target_sources(quest_test PRIVATE quest_test.cpp)
 target_link_libraries(quest_test PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options QuEST::QuEST)
@@ -168,6 +175,7 @@ target_link_libraries(quest_test PRIVATE spdlog::spdlog_header_only)
 target_link_libraries(quest_test PRIVATE Eigen3::Eigen)
 if(MPI_FOUND)
 	target_link_libraries(quest_test PRIVATE MPI::MPI_CXX)
+endif()
 endif()
 
 add_executable(poly_examples EXCLUDE_FROM_ALL)
@@ -227,31 +235,27 @@ endif()
 find_program(H5LS_EXECUTABLE NAMES h5ls)
 find_program(H5DUMP_EXECUTABLE NAMES h5dump)
 if(H5LS_EXECUTABLE AND H5DUMP_EXECUTABLE)
-	if(NOT Python3_Interpreter_FOUND)
-		find_package(
-			Python3
-			COMPONENTS Interpreter
-			REQUIRED
-		)
-	endif()
-
-	add_custom_target(
-		pennylane_inverse_catalog_validate
-		COMMAND
-			${Python3_EXECUTABLE}
-			${CMAKE_CURRENT_SOURCE_DIR}/data/check_pennylane_inverse_catalog.py
-		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-		COMMENT "Validating committed Pennylane inverse catalog against inverse.h5 via h5ls/h5dump"
-		VERBATIM
-	)
-
-	add_custom_target(
-		pennylane_inverse_catalog_regen
-		COMMAND
-			${Python3_EXECUTABLE}
-			${CMAKE_CURRENT_SOURCE_DIR}/data/gen_pennylane_inverse_catalog.py
-		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-		COMMENT "Regenerating committed Pennylane inverse catalog from inverse.h5 via h5ls/h5dump"
-		VERBATIM
-	)
+	set(PENNYLANE_CATALOG_PYTHON_COMMAND ${Python3_EXECUTABLE})
+else()
+	set(PENNYLANE_CATALOG_PYTHON_COMMAND ${PYTHON_TOOL_RUN_COMMAND})
 endif()
+
+add_custom_target(
+	pennylane_inverse_catalog_validate
+	COMMAND
+		${PENNYLANE_CATALOG_PYTHON_COMMAND}
+		${CMAKE_CURRENT_SOURCE_DIR}/data/check_pennylane_inverse_catalog.py
+	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	COMMENT "Validating committed Pennylane inverse catalog against inverse.h5"
+	VERBATIM
+)
+
+add_custom_target(
+	pennylane_inverse_catalog_regen
+	COMMAND
+		${PENNYLANE_CATALOG_PYTHON_COMMAND}
+		${CMAKE_CURRENT_SOURCE_DIR}/data/gen_pennylane_inverse_catalog.py
+	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	COMMENT "Regenerating committed Pennylane inverse catalog from inverse.h5"
+	VERBATIM
+)

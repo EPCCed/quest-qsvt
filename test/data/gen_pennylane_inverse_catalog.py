@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate the committed Pennylane inverse catalog C++ source from inverse.h5.
 
-The script intentionally uses the HDF5 CLI tools (`h5dump`, `h5ls`) and only
-the Python standard library so it can run in lightweight dev environments.
+The script prefers the HDF5 CLI tools (``h5dump`` and ``h5ls``) and falls back
+to h5py when those tools are unavailable.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import math
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -51,13 +52,27 @@ def run_command(*args: str) -> str:
     return subprocess.check_output(args, text=True)
 
 
+def have_hdf5_cli() -> bool:
+    return shutil.which("h5ls") is not None and shutil.which("h5dump") is not None
+
+
 def discover_grid(path: Path) -> tuple[list[float], list[int]]:
-    output = run_command("h5ls", "-r", str(path))
-    entries = re.findall(r"/poly/([0-9.]+)/([0-9]+)", output)
-    epsilons = sorted({float(epsilon) for epsilon, _ in entries})
-    kappas = sorted({int(kappa) for _, kappa in entries})
+    if have_hdf5_cli():
+        output = run_command("h5ls", "-r", str(path))
+        entries = re.findall(r"/poly/([0-9.]+)/([0-9]+)", output)
+        epsilons = sorted({float(epsilon) for epsilon, _ in entries})
+        kappas = sorted({int(kappa) for _, kappa in entries})
+    else:
+        import h5py
+
+        with h5py.File(path, "r") as handle:
+            poly = handle["poly"]
+            epsilons = sorted(float(epsilon) for epsilon in poly.keys())
+            kappas = sorted(
+                {int(kappa) for epsilon in poly.values() for kappa in epsilon.keys()}
+            )
     if not epsilons or not kappas:
-        raise RuntimeError("failed to discover Pennylane inverse grid from h5ls output")
+        raise RuntimeError("failed to discover the Pennylane inverse grid")
     return epsilons, kappas
 
 
@@ -69,8 +84,16 @@ def extract_dataset_values(text: str) -> list[float]:
 
 
 def load_dataset(path: Path, dataset: str) -> list[float]:
-    output = run_command("h5dump", "-y", "-w", "0", "-m", "%.17g", "-d", dataset, str(path))
-    return extract_dataset_values(output)
+    if have_hdf5_cli():
+        output = run_command(
+            "h5dump", "-y", "-w", "0", "-m", "%.17g", "-d", dataset, str(path)
+        )
+        return extract_dataset_values(output)
+
+    import h5py
+
+    with h5py.File(path, "r") as handle:
+        return [float(value) for value in handle[dataset][:]]
 
 
 def chebyshev_value(x: float, coefficients: tuple[float, ...]) -> float:

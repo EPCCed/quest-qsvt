@@ -9,6 +9,7 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -202,7 +203,45 @@ struct DenseProjector {
 
 using Projector =
 		std::variant<CoordinateProjector, IsometryProjector, DenseProjector>;
-using ProjectorHandle = std::shared_ptr<Projector const>;
+
+/** Factory-admitted immutable projector identity. */
+class ProjectorHandle final {
+ public:
+	ProjectorHandle() noexcept = default;
+	ProjectorHandle(ProjectorHandle const&) noexcept = default;
+	ProjectorHandle(ProjectorHandle&&) noexcept = default;
+	auto operator=(ProjectorHandle const&) noexcept -> ProjectorHandle& = default;
+	auto operator=(ProjectorHandle&&) noexcept -> ProjectorHandle& = default;
+	~ProjectorHandle() = default;
+
+	[[nodiscard]] explicit operator bool() const noexcept {
+		return static_cast<bool>(owner_);
+	}
+	[[nodiscard]] auto get() const noexcept -> Projector const* {
+		return owner_.get();
+	}
+	[[nodiscard]] auto operator*() const noexcept -> Projector const& {
+		return *owner_;
+	}
+	[[nodiscard]] auto operator->() const noexcept -> Projector const* {
+		return owner_.get();
+	}
+
+	friend auto operator==(ProjectorHandle const&,
+	                       ProjectorHandle const&) noexcept -> bool = default;
+	friend auto operator==(ProjectorHandle const& handle,
+	                       std::nullptr_t) noexcept -> bool {
+		return !handle;
+	}
+
+ private:
+	explicit ProjectorHandle(std::shared_ptr<Projector const> owner) noexcept
+			: owner_{std::move(owner)} {}
+
+	std::shared_ptr<Projector const> owner_;
+
+	friend class PayloadFactoryAccess;
+};
 
 [[nodiscard]] auto make_projector(CoordinateProjector projector)
 		-> std::expected<ProjectorHandle, BuildError>;

@@ -97,10 +97,25 @@ namespace testing {
 using NumericEnvironmentCapture = auto (*)() noexcept
 		-> std::expected<NumericEnvironmentFingerprint, NumericEnvironmentIssue>;
 
+struct UnitaryProofWork final {
+	std::size_t gram_centers{};
+	std::size_t source_squared_terms{};
+	std::size_t source_norm_roots{};
+	std::size_t gram_cells{};
+	std::size_t scalar_dot_terms{};
+	std::size_t sqrt_binary_search_fallbacks{};
+	auto operator==(UnitaryProofWork const&) const -> bool = default;
+};
+
 [[nodiscard]] auto make_unitary_with_capture(Eigen::MatrixXcd,
                                              ValidationTolerance,
                                              NumericEnvironmentCapture)
 		-> std::expected<UnitaryHandle, BuildError>;
+[[nodiscard]] auto make_unitary_with_capture_and_work(
+		Eigen::MatrixXcd,
+		ValidationTolerance,
+		NumericEnvironmentCapture,
+		UnitaryProofWork&) -> std::expected<UnitaryHandle, BuildError>;
 [[nodiscard]] auto make_isometry_with_capture(Eigen::MatrixXcd,
                                               ValidationTolerance,
                                               NumericEnvironmentCapture)

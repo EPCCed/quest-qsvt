@@ -115,6 +115,7 @@ struct PreparedStorageSnapshot final {
 	VectorStorageSnapshot structural_controls{};
 	VectorStorageSnapshot structural_states{};
 	testing::NativeCacheStorageSnapshot cache{};
+	testing::CoordinateCoverStorageSnapshot coordinate_covers{};
 	testing::CoordinateStorageSnapshot coordinate{};
 	testing::ScratchStorageSnapshot scratch{};
 	auto operator==(PreparedStorageSnapshot const&) const -> bool = default;

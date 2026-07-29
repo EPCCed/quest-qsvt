@@ -26,6 +26,7 @@ enum class QSPResponse : std::uint8_t {
 enum class QSPPhaseError : std::uint8_t {
 	Empty,
 	NonFinite,
+	InvalidTolerance,
 	NotSymmetric,
 };
 
@@ -36,6 +37,8 @@ enum class QSPPhaseError : std::uint8_t {
 			return "phase sequence is empty";
 		case QSPPhaseError::NonFinite:
 			return "phase sequence contains a non-finite value";
+		case QSPPhaseError::InvalidTolerance:
+			return "symmetry tolerance must be finite and non-negative";
 		case QSPPhaseError::NotSymmetric:
 			return "phase sequence is not symmetric modulo 2pi";
 	}
@@ -212,6 +215,9 @@ template <std::floating_point Real>
 		-> std::expected<WxSymmetricPhases<Real>, QSPPhaseError> {
 	if (auto valid = detail::validate_phase_values(values); !valid) {
 		return std::unexpected(valid.error());
+	}
+	if (!std::isfinite(symmetry_tolerance) || symmetry_tolerance < Real{0}) {
+		return std::unexpected(QSPPhaseError::InvalidTolerance);
 	}
 
 	auto const indices = std::views::iota(std::size_t{0}, values.size() / 2U);

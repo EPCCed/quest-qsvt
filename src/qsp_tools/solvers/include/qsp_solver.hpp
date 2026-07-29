@@ -6,6 +6,7 @@
 #include "config/eigen.hpp"
 #include "qsp_phase_convention.hpp"
 
+#include <cmath>
 #include <complex>
 #include <expected>
 #include <memory>
@@ -89,6 +90,7 @@ struct NLFTReflectionSolution {
  */
 enum class QSPError : uint8_t {
 	ConvergenceFailure,
+	InvalidParameters,
 	InvalidPolynomial,
 	InvalidPolynomialBasisConversion,
 	InvalidPolynomialNonContractive,
@@ -272,14 +274,39 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 		std::vector<real_type> phi;
 	};
 
+	static auto finite(real_type const& value) -> bool {
+		using std::isfinite;
+		return isfinite(value);
+	}
+
+	static auto validate_params(QSPParams<real_type> const& params)
+			-> std::expected<void, QSPError> {
+		if (!finite(params.tolerance) || params.tolerance <= real_type{0} ||
+		    params.max_iterations <= 0) {
+			return std::unexpected(QSPError::InvalidParameters);
+		}
+		return {};
+	}
+
+	template <typename Poly>
+	static auto has_only_finite_coefficients(Poly const& poly) -> bool {
+		return poly.coeffs_dense().allFinite();
+	}
+
 	template <typename Poly>
 	static auto solve_reflection_from_poly_impl(Poly const& poly,
 	                                            QSPParams<real_type> params = {})
 			-> NLFTReflectionResult<real_type> {
+		if (!has_only_finite_coefficients(poly)) {
+			return std::unexpected(QSPError::InvalidPolynomial);
+		}
 		auto laurent_poly_res =
 				poly.template convert_to<polynomial::Basis::Laurent>();
 		if (!laurent_poly_res) {
 			return std::unexpected(QSPError::InvalidPolynomialBasisConversion);
+		}
+		if (!has_only_finite_coefficients(laurent_poly_res.value())) {
+			return std::unexpected(QSPError::InvalidPolynomial);
 		}
 		return solve_reflection_from_laurent_impl(laurent_poly_res.value(), params);
 	}
@@ -287,6 +314,9 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	static auto solve_reflection_from_laurent_impl(
 			polynomial::Laurent<complex_type> laurent_target,
 			QSPParams<real_type> params = {}) -> NLFTReflectionResult<real_type> {
+		if (!has_only_finite_coefficients(laurent_target)) {
+			return std::unexpected(QSPError::InvalidPolynomial);
+		}
 		// WLOG normalization from the paper: shift support so min degree is 0.
 		// If B(z) has minimum degree m, replace B with z^{-m} B.
 		if (int const offset = laurent_target.offset(); offset != 0) {
@@ -327,6 +357,9 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	static auto make_gqsp_laurent_target(
 			polynomial::Laurent<LaurentScalar> laurent_target)
 			-> std::expected<polynomial::Laurent<complex_type>, QSPError> {
+		if (!has_only_finite_coefficients(laurent_target)) {
+			return std::unexpected(QSPError::InvalidPolynomial);
+		}
 		laurent_target = laurent_target.trimmed();
 		if (laurent_target.size() == 0) {
 			return polynomial::Laurent<complex_type>{
@@ -337,6 +370,9 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 		}
 		auto const target_coeffs =
 				laurent_target.coeffs_dense().template cast<complex_type>();
+		if (!target_coeffs.allFinite()) {
+			return std::unexpected(QSPError::InvalidPolynomial);
+		}
 		if (laurent_target.offset() == 0) {
 			return polynomial::Laurent<complex_type>{target_coeffs, 0};
 		}
@@ -379,12 +415,18 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	static auto make_qsp_laurent_target(Poly const& poly,
 	                                    QSPParams<real_type> params = {})
 			-> std::expected<polynomial::Laurent<complex_type>, QSPError> {
+		if (!has_only_finite_coefficients(poly)) {
+			return std::unexpected(QSPError::InvalidPolynomial);
+		}
 		auto cheb_res = poly.template convert_to<polynomial::Basis::Chebyshev>();
 		if (!cheb_res) {
 			return std::unexpected(QSPError::InvalidPolynomialBasisConversion);
 		}
 
 		auto cheb_poly = cheb_res.value().trimmed();
+		if (!has_only_finite_coefficients(cheb_poly)) {
+			return std::unexpected(QSPError::InvalidPolynomial);
+		}
 		auto const coeff_tol =
 				std::max<real_type>(params.tolerance * real_type{100}, real_type{1e-9});
 
@@ -431,12 +473,18 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	                                      QSPParams<real_type> params = {})
 			-> std::expected<polynomial::Monomial<complex_type>, QSPError> {
 		(void)params;
+		if (!has_only_finite_coefficients(poly)) {
+			return std::unexpected(QSPError::InvalidPolynomial);
+		}
 		auto cheb_res = poly.template convert_to<polynomial::Basis::Chebyshev>();
 		if (!cheb_res) {
 			return std::unexpected(QSPError::InvalidPolynomialBasisConversion);
 		}
 
 		auto cheb_poly = cheb_res.value().trimmed();
+		if (!has_only_finite_coefficients(cheb_poly)) {
+			return std::unexpected(QSPError::InvalidPolynomial);
+		}
 		return polynomial::Monomial<complex_type>{cheb_poly.coeffs_dense(), 0};
 	}
 
@@ -483,6 +531,9 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	auto solve_reflection(Poly const& poly,
 	                      QSPParams<real_type> params = {}) const
 			-> NLFTReflectionResult<real_type> {
+		if (auto valid = validate_params(params); !valid) {
+			return std::unexpected(valid.error());
+		}
 		return solve_reflection_from_poly_impl(poly, params);
 	}
 
@@ -490,6 +541,9 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	auto find_qsp_angles_impl(Poly const& poly,
 	                          QSPParams<real_type> params = {}) const
 			-> QSPAngleResult<real_type> {
+		if (auto valid = validate_params(params); !valid) {
+			return std::unexpected(valid.error());
+		}
 		auto laurent_target = make_qsp_laurent_target(poly, params);
 		if (!laurent_target) {
 			return std::unexpected(laurent_target.error());
@@ -506,6 +560,9 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	auto find_gqsp_control_gates_impl(Poly const& poly,
 	                                  QSPParams<real_type> params = {}) const
 			-> GQSPControlResult<real_type> {
+		if (auto valid = validate_params(params); !valid) {
+			return std::unexpected(valid.error());
+		}
 		if constexpr (Poly::basis_v == polynomial::Basis::Laurent) {
 			auto analytic_target = make_gqsp_laurent_target(poly);
 			if (!analytic_target) {

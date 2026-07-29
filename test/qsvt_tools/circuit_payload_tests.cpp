@@ -331,10 +331,29 @@ TEST_CASE("Dense projectors validate finite Hermitian idempotence",
 
 TEST_CASE("Structured projector factories validate identity descriptors",
           "[circuit][payload]") {
+	STATIC_REQUIRE(std::is_final_v<ProjectorHandle>);
+	STATIC_REQUIRE(sizeof(ProjectorHandle) ==
+	               sizeof(std::shared_ptr<Projector const>));
+	STATIC_REQUIRE_FALSE(std::is_constructible_v<
+	                     ProjectorHandle, std::shared_ptr<Projector const>>);
+	STATIC_REQUIRE_FALSE(
+			std::is_constructible_v<ProjectorHandle, Projector const*>);
+	STATIC_REQUIRE(std::is_default_constructible_v<ProjectorHandle>);
+	STATIC_REQUIRE(std::is_copy_constructible_v<ProjectorHandle>);
+	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<ProjectorHandle>);
+
 	auto const coordinate = make_projector(
 			CoordinateProjector{.dimension = 4, .basis_indices = {0, 3}});
 	REQUIRE(coordinate);
 	CHECK(std::holds_alternative<CoordinateProjector>(*coordinate.value()));
+	auto const coordinate_identity_copy = *coordinate;
+	CHECK(coordinate_identity_copy.get() == coordinate->get());
+
+	auto const unsorted = make_projector(
+			CoordinateProjector{.dimension = 4, .basis_indices = {3, 0, 2}});
+	REQUIRE(unsorted);
+	auto const& canonical = std::get<CoordinateProjector>(**unsorted);
+	CHECK(canonical.basis_indices == std::vector<std::size_t>{0, 2, 3});
 
 	auto const bad_dimension =
 			make_projector(CoordinateProjector{.dimension = 3, .basis_indices = {0}});
@@ -353,6 +372,16 @@ TEST_CASE("Structured projector factories validate identity descriptors",
 	REQUIRE_FALSE(duplicate);
 	CHECK(duplicate.error() ==
 	      expected_error(BuildErrorCode::invalid_projector, {4, 1}, 2U));
+	auto const early_duplicate = make_projector(
+			CoordinateProjector{.dimension = 4, .basis_indices = {2, 2, 1}});
+	REQUIRE_FALSE(early_duplicate);
+	CHECK(early_duplicate.error() ==
+	      expected_error(BuildErrorCode::invalid_projector, {4, 1}, 2U));
+	auto const separated_duplicate = make_projector(
+			CoordinateProjector{.dimension = 4, .basis_indices = {2, 1, 2}});
+	REQUIRE_FALSE(separated_duplicate);
+	CHECK(separated_duplicate.error() ==
+	      expected_error(BuildErrorCode::invalid_projector, {4, 2}, 2U));
 
 	auto const null_isometry = make_projector(IsometryProjector{.isometry = {}});
 	REQUIRE_FALSE(null_isometry);

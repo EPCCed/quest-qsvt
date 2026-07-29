@@ -132,6 +132,10 @@ TEST_CASE("parse_generalized_strategy recognises supported routes",
 
 TEST_CASE("qsp_error_to_string describes typed invalid polynomial reasons",
           "[qsvt-driver][errors]") {
+	auto const parameters = qsvt::cli_driver::qsp_error_to_string(
+			qsvt::cli_driver::qsp_solvers::QSPError::InvalidParameters);
+	CHECK(parameters.find("parameters") != std::string_view::npos);
+
 	auto const non_contractive = qsvt::cli_driver::qsp_error_to_string(
 			qsvt::cli_driver::qsp_solvers::QSPError::InvalidPolynomialNonContractive);
 	CHECK(non_contractive.find("||B||_inf < 1") != std::string_view::npos);

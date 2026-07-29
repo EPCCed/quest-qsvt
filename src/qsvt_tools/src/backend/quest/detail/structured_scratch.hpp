@@ -24,6 +24,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -55,6 +56,8 @@ enum class ScratchField : std::uint8_t {
 	coordinate_controls,
 	coordinate_states,
 	coordinate_workspace,
+	coordinate_cover_entries,
+	coordinate_cover_cubes,
 };
 
 struct ScratchIssue final {
@@ -132,6 +135,7 @@ struct DecodedStructuredProjector final {
 struct DecodedCoordinateProjector final {
 	std::uint32_t arity{};
 	std::size_t dimension{};
+	void const* projector_identity{};
 	std::reference_wrapper<circuit::CoordinateProjector const> projector;
 	std::span<circuit::Qubit const> targets;
 	std::span<circuit::Control const> controls;
@@ -324,9 +328,93 @@ struct CoordinateWorkspaceStats final {
 	auto operator==(CoordinateWorkspaceStats const&) const -> bool = default;
 };
 
+/** One disjoint Boolean cube over logical target-bit positions. */
+struct CoordinateCube final {
+	std::size_t fixed_mask{};
+	std::size_t fixed_bits{};
+	auto operator==(CoordinateCube const&) const -> bool = default;
+};
+
+struct CoordinateCoverEntry final {
+	circuit::ProjectorHandle projector;
+	Slice32 cubes{};
+	std::size_t dimension{};
+	std::size_t selected_count{};
+	auto operator==(CoordinateCoverEntry const&) const -> bool = default;
+};
+
+struct CoordinateCoverPlanEntry final {
+	circuit::ProjectorHandle projector;
+	auto operator==(CoordinateCoverPlanEntry const&) const -> bool = default;
+};
+
+/**
+ * Preparation-only sorted identity plan retaining one owning handle per unique
+ * coordinate projector. Its vector capacity is transient and is not part of
+ * resident prepared-host storage telemetry.
+ */
+struct CoordinateCoverPlan final {
+	std::vector<CoordinateCoverPlanEntry> entries;
+	std::size_t unique_entries{};
+	std::size_t cube_capacity{};
+	std::size_t coordinate_instructions{};
+	std::size_t cache_hits{};
+	std::size_t uncompressed_selected_count{};
+	auto operator==(CoordinateCoverPlan const&) const -> bool = default;
+};
+
+struct CoordinateCoverCacheStats final {
+	std::size_t unique_entries{};
+	std::size_t cubes{};
+	std::size_t cube_capacity{};
+	std::size_t cache_hits{};
+	std::size_t uncompressed_selected_count{};
+	auto operator==(CoordinateCoverCacheStats const&) const -> bool = default;
+};
+
+class CoordinateCoverCache final {
+ public:
+	[[nodiscard]] static auto plan(LoweredProgram const&)
+			-> std::expected<CoordinateCoverPlan, ScratchIssue>;
+	[[nodiscard]] static auto prepare(CoordinateCoverPlan const&)
+			-> std::expected<CoordinateCoverCache, ScratchIssue>;
+	[[nodiscard]] auto find(void const* projector_identity) const noexcept
+			-> std::optional<std::size_t>;
+	[[nodiscard]] auto entry(std::size_t index) const noexcept
+			-> CoordinateCoverEntry const&;
+	[[nodiscard]] auto cubes(std::size_t index) const noexcept
+			-> std::span<CoordinateCube const>;
+	[[nodiscard]] auto stats() const noexcept -> CoordinateCoverCacheStats;
+
+	CoordinateCoverCache(CoordinateCoverCache&&) noexcept = default;
+	CoordinateCoverCache(CoordinateCoverCache const&) = delete;
+	auto operator=(CoordinateCoverCache&&) -> CoordinateCoverCache& = delete;
+	auto operator=(CoordinateCoverCache const&) -> CoordinateCoverCache& = delete;
+
+ private:
+	CoordinateCoverCache(std::vector<CoordinateCoverEntry>&& entries,
+	                     std::vector<CoordinateCube>&& cubes,
+	                     std::size_t cache_hits,
+	                     std::size_t uncompressed_selected_count) noexcept
+			: entries_{std::move(entries)},
+				cubes_{std::move(cubes)},
+				cache_hits_{cache_hits},
+				uncompressed_selected_count_{uncompressed_selected_count} {}
+
+	std::vector<CoordinateCoverEntry> entries_;
+	std::vector<CoordinateCube> cubes_;
+	std::size_t cache_hits_{};
+	std::size_t uncompressed_selected_count_{};
+
+	friend struct testing::StructuredStorageProbe;
+};
+
 class CoordinateWorkspace;
 
 [[nodiscard]] auto make_diag1(qcomp zero, qcomp one) noexcept -> DiagMatr1;
+[[nodiscard]] auto predicted_coordinate_native_calls(
+		DecodedCoordinateProjector const&,
+		std::span<CoordinateCube const>) noexcept -> std::size_t;
 
 struct CoordinateStep final {
 	DiagMatr1 matrix{};
@@ -342,14 +430,27 @@ concept CoordinateSink = requires(Sink& sink, CoordinateStep const& step) {
 
 template <CoordinateSink Sink>
 [[nodiscard]] auto emit_coordinate(DecodedCoordinateProjector const&,
+	                                 std::span<CoordinateCube const>,
                                    CoordinateWorkspace&,
                                    Sink&&) -> std::expected<void, ScratchError>;
 
 namespace testing {
 
+struct CoordinateCoverPlanWork final {
+	std::size_t payloads_scanned{};
+	std::size_t identity_order_comparisons{};
+	std::size_t identity_equality_comparisons{};
+};
+
+[[nodiscard]] auto plan_coordinate_cover(LoweredProgram const&,
+                                         CoordinateCoverPlanWork&)
+		-> std::expected<CoordinateCoverPlan, ScratchIssue>;
+
 [[nodiscard]] auto prepare_coordinate_workspace(ScratchPlan const&,
                                                 ScratchLimits const&)
 		-> std::expected<CoordinateWorkspace, ScratchIssue>;
+[[nodiscard]] auto compile_coordinate_cover(
+		circuit::CoordinateProjector const&) -> std::vector<CoordinateCube>;
 
 }  // namespace testing
 
@@ -395,6 +496,7 @@ class CoordinateWorkspace final {
 	friend struct testing::StructuredStorageProbe;
 	template <CoordinateSink Sink>
 	friend auto emit_coordinate(DecodedCoordinateProjector const&,
+	                            std::span<CoordinateCube const>,
 	                            CoordinateWorkspace&,
 	                            Sink&&) -> std::expected<void, ScratchError>;
 };
@@ -416,12 +518,28 @@ struct CoordinateStorageSnapshot final {
 	auto operator==(CoordinateStorageSnapshot const&) const -> bool = default;
 };
 
+struct CoordinateCoverStorageSnapshot final {
+	StructuredVectorStorageSnapshot entries{};
+	StructuredVectorStorageSnapshot cubes{};
+	auto operator==(CoordinateCoverStorageSnapshot const&) const -> bool = default;
+};
+
 struct ScratchStorageSnapshot final {
 	StructuredVectorStorageSnapshot entries{};
 	auto operator==(ScratchStorageSnapshot const&) const -> bool = default;
 };
 
 struct StructuredStorageProbe final {
+	[[nodiscard]] static auto snapshot(
+			CoordinateCoverCache const& cache) noexcept
+			-> CoordinateCoverStorageSnapshot {
+		return {
+				.entries = {cache.entries_.data(), cache.entries_.size(),
+				            cache.entries_.capacity(), sizeof(CoordinateCoverEntry)},
+				.cubes = {cache.cubes_.data(), cache.cubes_.size(),
+				          cache.cubes_.capacity(), sizeof(CoordinateCube)},
+		};
+	}
 	[[nodiscard]] static auto snapshot(
 			CoordinateWorkspace const& workspace) noexcept
 			-> CoordinateStorageSnapshot {
@@ -662,6 +780,7 @@ auto prepare_scratch_pool(Api& api,
 
 template <CoordinateSink Sink>
 auto emit_coordinate(DecodedCoordinateProjector const& decoded,
+	                   std::span<CoordinateCube const> cover,
                      CoordinateWorkspace& workspace,
                      Sink&& sink) -> std::expected<void, ScratchError> {
 	auto const outer = decoded.controls.size();
@@ -685,40 +804,84 @@ auto emit_coordinate(DecodedCoordinateProjector const& decoded,
 				static_cast<int>(decoded.controls[index].qubit.value);
 		workspace.states_[index] = decoded.controls[index].on ? 1 : 0;
 	}
-	for (std::size_t index = 1U; index < decoded.targets.size(); ++index) {
-		workspace.controls_[outer + index - 1U] =
-				static_cast<int>(decoded.targets[index].value);
-	}
-
-	auto const pivot = static_cast<int>(decoded.targets[0].value);
-	auto baseline_step = CoordinateStep{
-			.matrix = make_diag1(decoded.values.baseline, decoded.values.baseline),
-			.pivot = pivot,
-			.controls = {workspace.controls_.data(), outer},
-			.states = {workspace.states_.data(), outer},
-	};
-	if (auto result = sink(baseline_step); !result) {
-		return std::unexpected(
-				ScratchError{std::in_place_type<NativeError>, result.error()});
-	}
-
-	for (auto const basis : decoded.projector.get().basis_indices) {
-		for (std::size_t bit = 1U; bit < decoded.targets.size(); ++bit) {
-			workspace.states_[outer + bit - 1U] =
-					((basis >> bit) & std::size_t{1}) == 0U ? 0 : 1;
-		}
-		auto const selected = (basis & std::size_t{1}) != 0U;
-		auto relative_step = CoordinateStep{
-				.matrix = selected
-		                  ? make_diag1(qcomp{1.0, 0.0}, decoded.values.relative)
-		                  : make_diag1(decoded.values.relative, qcomp{1.0, 0.0}),
-				.pivot = pivot,
-				.controls = {workspace.controls_.data(), combined},
-				.states = {workspace.states_.data(), combined},
+	auto const identity = qcomp{1.0, 0.0};
+	auto const selected_value = decoded.values.baseline * decoded.values.relative;
+	auto emit = [&](DiagMatr1 matrix, std::size_t pivot_bit,
+	                std::size_t control_count)
+			-> std::expected<void, ScratchError> {
+		auto const step = CoordinateStep{
+				.matrix = matrix,
+				.pivot = static_cast<int>(decoded.targets[pivot_bit].value),
+				.controls = {workspace.controls_.data(), control_count},
+				.states = {workspace.states_.data(), control_count},
 		};
-		if (auto result = sink(relative_step); !result) {
+		if (auto result = sink(step); !result) {
 			return std::unexpected(
 					ScratchError{std::in_place_type<NativeError>, result.error()});
+		}
+		return {};
+	};
+	auto emit_uniform = [&](qcomp value) -> std::expected<void, ScratchError> {
+		if (value == identity) {
+			return {};
+		}
+		return emit(make_diag1(value, value), 0U, outer);
+	};
+
+	if (cover.empty()) {
+		return emit_uniform(decoded.values.baseline);
+	}
+	if (cover.size() == 1U && cover.front().fixed_mask == 0U) {
+		return emit_uniform(selected_value);
+	}
+	if (cover.size() == 1U && std::has_single_bit(cover.front().fixed_mask)) {
+		auto const cube = cover.front();
+		auto const pivot_bit =
+				static_cast<std::size_t>(std::countr_zero(cube.fixed_mask));
+		auto const selected_on = (cube.fixed_bits & cube.fixed_mask) != 0U;
+		auto const matrix = selected_on
+				                    ? make_diag1(decoded.values.baseline, selected_value)
+				                    : make_diag1(selected_value, decoded.values.baseline);
+		if (matrix.elems[0] == identity && matrix.elems[1] == identity) {
+			return {};
+		}
+		return emit(matrix, pivot_bit, outer);
+	}
+
+	if (auto baseline = emit_uniform(decoded.values.baseline); !baseline) {
+		return baseline;
+	}
+	if (decoded.values.relative == identity) {
+		return {};
+	}
+	auto const full_mask = decoded.dimension - 1U;
+	for (auto const cube : cover) {
+		auto const free_mask = full_mask & ~cube.fixed_mask;
+		auto const pivot_bit = free_mask != 0U
+				                       ? static_cast<std::size_t>(
+					                         std::countr_zero(free_mask))
+				                       : 0U;
+		auto control_count = outer;
+		for (auto const bit :
+		     std::views::iota(std::size_t{}, decoded.targets.size())) {
+			if ((cube.fixed_mask & (std::size_t{1U} << bit)) == 0U ||
+			    bit == pivot_bit) {
+				continue;
+			}
+			workspace.controls_[control_count] =
+					static_cast<int>(decoded.targets[bit].value);
+			workspace.states_[control_count] =
+					(cube.fixed_bits & (std::size_t{1U} << bit)) != 0U ? 1 : 0;
+			++control_count;
+		}
+		auto const matrix =
+				free_mask != 0U
+						? make_diag1(decoded.values.relative, decoded.values.relative)
+						: (cube.fixed_bits & std::size_t{1U}) != 0U
+								? make_diag1(identity, decoded.values.relative)
+								: make_diag1(decoded.values.relative, identity);
+		if (auto result = emit(matrix, pivot_bit, control_count); !result) {
+			return result;
 		}
 	}
 	return {};

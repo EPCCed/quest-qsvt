@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.28)
+project(quest_qsvt_core_consumer LANGUAGES CXX)
+
+find_package(quest_qsvt CONFIG REQUIRED)
+
+foreach(required_target IN ITEMS circuit_core transforms analysis qsvt_tools)
+	if(NOT TARGET "quest_qsvt::${required_target}")
+		message(FATAL_ERROR "missing installed target quest_qsvt::${required_target}")
+	endif()
+endforeach()
+foreach(quest_target IN ITEMS quest_executor quest_diagnostics hadamard)
+	if(TARGET "quest_qsvt::${quest_target}")
+		message(FATAL_ERROR
+			"core-only package unexpectedly exports quest_qsvt::${quest_target}")
+	endif()
+endforeach()
+if(quest_qsvt_WITH_QUEST)
+	message(FATAL_ERROR "core-only package incorrectly reports QuEST support")
+endif()
+
+add_executable(core_consumer main.cpp)
+target_link_libraries(core_consumer PRIVATE quest_qsvt::circuit_core)
+
+add_executable(core_aggregate_consumer main.cpp)
+target_link_libraries(core_aggregate_consumer PRIVATE quest_qsvt::qsvt_tools)
