@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -16,7 +15,6 @@
 #include <string_view>
 #include <vector>
 
-#include <fmt/format.h>
 #include <h5pp/h5pp.h>
 #include <quest.h>
 #include <glaze/glaze.hpp>
@@ -40,28 +38,7 @@ using qsvt::driver::WorkflowMode;
 namespace {
 
 using inverse_catalog = utils::reader::inverse::PennylaneInverseCatalog;
-
-class TempPath {
- public:
-	explicit TempPath(std::string_view prefix, std::string_view ext) {
-		auto const stamp =
-				std::chrono::steady_clock::now().time_since_epoch().count();
-		path = std::filesystem::temp_directory_path() /
-		       fmt::format("quest-qsvt-driver-{}-{}{}", prefix, stamp, ext);
-	}
-
-	TempPath(TempPath const&) = delete;
-	auto operator=(TempPath const&) -> TempPath& = delete;
-	TempPath(TempPath&&) = delete;
-	auto operator=(TempPath&&) -> TempPath& = delete;
-
-	~TempPath() {
-		std::error_code ec;
-		std::filesystem::remove(path, ec);
-	}
-
-	std::filesystem::path path;
-};
+using test::support::TempPath;
 
 [[maybe_unused]] void write_dense_matrix_h5(std::filesystem::path const& path,
                                             Eigen::MatrixXd const& matrix) {

@@ -224,9 +224,25 @@ auto format_execution_error(
 }
 
 auto format_transform_execution_error(
-		qsvt_tools::TransformExecutionError const& error) -> std::string {
-	return fmt::format("Transform execution failed [{}]: {}",
-	                   error_label(error.code), error.detail);
+		qsvt_tools::backend::quest::QuestTransformError const& error)
+		-> std::string {
+	auto const cause = std::visit(
+			[](auto const& value) -> std::string {
+				using Cause = std::remove_cvref_t<decltype(value)>;
+				if constexpr (std::same_as<Cause, std::monostate>) {
+					return {};
+				} else if constexpr (std::same_as<
+																 Cause,
+																 qsvt_tools::backend::quest::PrepareError>) {
+					return fmt::format("; cause: {}", format_prepare_error(value));
+				} else {
+					return fmt::format("; cause: {}", format_execution_error(value));
+				}
+			},
+			error.cause);
+	return fmt::format("Transform execution failed [{}]: {}{}",
+	                   error_label(error.context.code), error.context.detail,
+	                   cause);
 }
 
 auto gqsp_payload_to_controls(utils::reader::json::GQSPPhaseAngles const& input)

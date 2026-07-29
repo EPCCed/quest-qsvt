@@ -56,10 +56,10 @@ class PreparedTransformStages final {
 		GQSVTTransform const&,
 		std::optional<TransformBranch> = std::nullopt)
 		-> std::expected<std::unique_ptr<PreparedTransformStages>,
-                     TransformExecutionError>;
+                     QuestTransformError>;
 
 [[nodiscard]] auto execute_transform_stages(PreparedTransformStages&, Qureg&)
-		-> std::expected<PostselectionResult, TransformExecutionError>;
+		-> std::expected<PostselectionResult, QuestTransformError>;
 
 namespace testing {
 
@@ -74,7 +74,7 @@ enum class TransformStage : std::uint8_t {
 [[nodiscard]] auto execute_transform_stage(PreparedTransformStages&,
                                            TransformStage,
                                            Qureg&)
-		-> std::expected<void, TransformExecutionError>;
+		-> std::expected<void, QuestTransformError>;
 
 }  // namespace testing
 

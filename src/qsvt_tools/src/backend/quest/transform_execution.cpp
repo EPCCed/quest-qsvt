@@ -37,8 +37,11 @@ using NativeProjector =
 		detail::PreparedLogicalProjector<detail::QuestNativeApi>;
 
 auto execution_error(TransformExecutionErrorCode code, std::string detail)
-		-> TransformExecutionError {
-	return {.code = code, .detail = std::move(detail)};
+		-> QuestTransformError {
+	return {
+			.context = {.code = code, .detail = std::move(detail)},
+			.cause = {},
+	};
 }
 
 auto checked_power_of_two(std::size_t exponent) -> std::optional<std::size_t> {
@@ -105,7 +108,7 @@ struct CheckedBytes final {
 
 auto validate_layout(LogicalSubspaceLayout const& layout,
                      std::uint32_t required_qubits)
-		-> std::expected<void, TransformExecutionError> {
+		-> std::expected<void, QuestTransformError> {
 	auto const query = layout.query();
 	auto const& handle = layout.isometry();
 	auto const& projector = layout.projector();
@@ -163,7 +166,7 @@ auto validate_layout(LogicalSubspaceLayout const& layout,
 }
 
 auto validate_transform_contract(GQSVTTransform const& transform)
-		-> std::expected<std::uint32_t, TransformExecutionError> {
+		-> std::expected<std::uint32_t, QuestTransformError> {
 	auto const required = transform.circuit().shape().qubits;
 	auto const& layout = transform.layout();
 	auto const& contract = transform.postselection();
@@ -222,7 +225,7 @@ auto validate_transform_contract(GQSVTTransform const& transform)
 auto validate_qureg(detail::QuestNativeApi const& native,
                     Qureg const& qureg,
                     std::optional<std::uint32_t> exact_qubits = std::nullopt)
-		-> std::expected<void, TransformExecutionError> {
+		-> std::expected<void, QuestTransformError> {
 	if (!native.environment_active()) {
 		return std::unexpected(
 				execution_error(TransformExecutionErrorCode::invalid_register,
@@ -280,21 +283,32 @@ auto validate_qureg(detail::QuestNativeApi const& native,
 }
 
 auto map_prepare_error(PrepareError const& cause, std::string stage)
-		-> TransformExecutionError {
-	return execution_error(
-			TransformExecutionErrorCode::resource_preparation_failed,
-			std::move(stage) + " preparation failed: " + cause.detail);
+		-> QuestTransformError {
+	return {
+			.context =
+					{
+							.code = TransformExecutionErrorCode::resource_preparation_failed,
+							.detail = std::move(stage) + " preparation failed",
+					},
+			.cause = cause,
+	};
 }
 
 auto map_circuit_error(ExecutionError const& cause,
                        TransformExecutionErrorCode code,
-                       std::string stage) -> TransformExecutionError {
-	return execution_error(
-			code, std::move(stage) + " execution failed: " + cause.detail);
+                       std::string stage) -> QuestTransformError {
+	return {
+			.context =
+					{
+							.code = code,
+							.detail = std::move(stage) + " execution failed",
+					},
+			.cause = cause,
+	};
 }
 
 auto checked_logical_gate_count(circuit::UnitaryCircuit const& circuit)
-		-> std::expected<std::size_t, TransformExecutionError> {
+		-> std::expected<std::size_t, QuestTransformError> {
 	auto const stats = circuit::storage_stats(circuit);
 	if (!stats.complete || stats.overflow) {
 		return std::unexpected(execution_error(
@@ -409,7 +423,7 @@ auto finalize_stats(detail::PreparedTransformStages& impl) noexcept -> void {
 auto preflight_layout_application(detail::PreparedTransformStages const& impl,
                                   detail::PreparedTransformLayout const& layout,
                                   Qureg const& qureg)
-		-> std::expected<void, TransformExecutionError> {
+		-> std::expected<void, QuestTransformError> {
 	if (qureg.isDistributed != 0) {
 		auto const dimension = checked_power_of_two(layout.query.size());
 		if (!dimension ||
@@ -432,7 +446,7 @@ auto apply_layout(detail::PreparedTransformStages& impl,
                   Qureg& qureg,
                   TransformExecutionErrorCode error_code,
                   std::string stage)
-		-> std::expected<void, TransformExecutionError> {
+		-> std::expected<void, QuestTransformError> {
 	auto& layout = impl.layouts[index];
 	if (impl.branch) {
 		if (!impl.branch_scratch) {
@@ -511,7 +525,7 @@ auto detail::prepare_transform_stages(QuESTExecutor const& executor,
                                       GQSVTTransform const& transform,
                                       std::optional<TransformBranch> branch)
 		-> std::expected<std::unique_ptr<PreparedTransformStages>,
-                     TransformExecutionError> {
+                     QuestTransformError> {
 	auto contract = validate_transform_contract(transform);
 	if (!contract) {
 		return std::unexpected(contract.error());
@@ -545,7 +559,7 @@ auto detail::prepare_transform_stages(QuESTExecutor const& executor,
 	auto stage_circuits = std::vector<circuit::UnitaryCircuit>{};
 	stage_circuits.reserve(transform.postselection().continuation() ? 2U : 1U);
 	auto relocate_and_control = [&](circuit::UnitaryCircuit const& source)
-			-> std::expected<circuit::UnitaryCircuit, TransformExecutionError> {
+			-> std::expected<circuit::UnitaryCircuit, QuestTransformError> {
 		if (!branch) {
 			return source;
 		}
@@ -654,7 +668,7 @@ auto detail::prepare_transform_stages(QuESTExecutor const& executor,
 
 auto detail::execute_transform_stages(PreparedTransformStages& impl,
                                       Qureg& qureg)
-		-> std::expected<PostselectionResult, TransformExecutionError> {
+		-> std::expected<PostselectionResult, QuestTransformError> {
 	if (!impl.program) {
 		return std::unexpected(execution_error(
 				TransformExecutionErrorCode::resource_preparation_failed,
@@ -677,7 +691,7 @@ auto detail::execute_transform_stages(PreparedTransformStages& impl,
 			return std::unexpected(valid.error());
 		}
 	}
-	auto input_probability = std::expected<double, TransformExecutionError>{};
+	auto input_probability = std::expected<double, QuestTransformError>{};
 	if (impl.input_layout) {
 		if (auto projected = apply_layout(
 						impl, *impl.input_layout, qureg,
@@ -747,7 +761,7 @@ auto detail::execute_transform_stages(PreparedTransformStages& impl,
 auto detail::testing::execute_transform_stage(PreparedTransformStages& impl,
                                               TransformStage stage,
                                               Qureg& qureg)
-		-> std::expected<void, TransformExecutionError> {
+		-> std::expected<void, QuestTransformError> {
 	if (!impl.program) {
 		return std::unexpected(execution_error(
 				TransformExecutionErrorCode::resource_preparation_failed,
@@ -766,14 +780,14 @@ auto detail::testing::execute_transform_stage(PreparedTransformStages& impl,
 	}
 	auto apply_optional =
 			[&](std::optional<std::size_t> layout, TransformExecutionErrorCode code,
-	        std::string name) -> std::expected<void, TransformExecutionError> {
+	        std::string name) -> std::expected<void, QuestTransformError> {
 		return layout ? apply_layout(impl, *layout, qureg, code, std::move(name))
-		              : std::expected<void, TransformExecutionError>{};
+		              : std::expected<void, QuestTransformError>{};
 	};
 	auto execute_range =
 			[&](detail::PreparedInstructionRange range,
 	        TransformExecutionErrorCode code,
-	        std::string name) -> std::expected<void, TransformExecutionError> {
+	        std::string name) -> std::expected<void, QuestTransformError> {
 		if (range.count == 0U) {
 			return {};
 		}
@@ -816,7 +830,7 @@ auto detail::testing::execute_transform_stage(PreparedTransformStages& impl,
 }
 
 auto prepare(QuESTExecutor const& executor, GQSVTTransform const& transform)
-		-> std::expected<PreparedTransform, TransformExecutionError> {
+		-> std::expected<PreparedTransform, QuestTransformError> {
 	auto stages = detail::prepare_transform_stages(executor, transform);
 	if (!stages) {
 		return std::unexpected(stages.error());
@@ -827,7 +841,7 @@ auto prepare(QuESTExecutor const& executor, GQSVTTransform const& transform)
 }
 
 auto PreparedTransform::execute(Qureg& qureg)
-		-> std::expected<PostselectionResult, TransformExecutionError> {
+		-> std::expected<PostselectionResult, QuestTransformError> {
 	if (!valid()) {
 		return std::unexpected(execution_error(
 				TransformExecutionErrorCode::resource_preparation_failed,
@@ -839,7 +853,7 @@ auto PreparedTransform::execute(Qureg& qureg)
 auto execute(QuESTExecutor const& executor,
              GQSVTTransform const& transform,
              Qureg& qureg)
-		-> std::expected<PostselectionResult, TransformExecutionError> {
+		-> std::expected<PostselectionResult, QuestTransformError> {
 	auto prepared = prepare(executor, transform);
 	if (!prepared) {
 		return std::unexpected(prepared.error());
@@ -849,8 +863,7 @@ auto execute(QuESTExecutor const& executor,
 
 auto condition(Qureg& qureg,
                PostselectionResult const& result,
-               double tolerance)
-		-> std::expected<void, TransformExecutionError> {
+               double tolerance) -> std::expected<void, QuestTransformError> {
 	auto native = detail::QuestNativeApi{};
 	if (auto valid = validate_qureg(native, qureg); !valid) {
 		return std::unexpected(valid.error());

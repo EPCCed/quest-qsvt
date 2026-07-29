@@ -9,8 +9,16 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <string>
+#include <variant>
 
 namespace qsvt_tools::backend::quest {
+
+/** QuEST failure retained beneath its backend-neutral transform context. */
+struct QuestTransformError final {
+	qsvt_tools::TransformExecutionError context;
+	std::variant<std::monostate, PrepareError, ExecutionError> cause;
+};
 
 struct PreparedTransformStats final {
 	std::size_t prepared_programs{};
@@ -54,7 +62,7 @@ class PreparedTransform final {
 	auto operator=(PreparedTransform const&) -> PreparedTransform& = delete;
 
 	[[nodiscard]] auto execute(Qureg&)
-			-> std::expected<PostselectionResult, TransformExecutionError>;
+			-> std::expected<PostselectionResult, QuestTransformError>;
 	[[nodiscard]] auto valid() const noexcept -> bool;
 	[[nodiscard]] auto stats() const noexcept -> PreparedTransformStats;
 	[[nodiscard]] auto required_qubits() const noexcept
@@ -66,18 +74,18 @@ class PreparedTransform final {
 	std::unique_ptr<Impl> impl_;
 
 	friend auto prepare(QuESTExecutor const&, GQSVTTransform const&)
-			-> std::expected<PreparedTransform, TransformExecutionError>;
+			-> std::expected<PreparedTransform, QuestTransformError>;
 };
 
 [[nodiscard]] auto prepare(QuESTExecutor const&, GQSVTTransform const&)
-		-> std::expected<PreparedTransform, TransformExecutionError>;
+		-> std::expected<PreparedTransform, QuestTransformError>;
 
 [[nodiscard]] auto execute(QuESTExecutor const&, GQSVTTransform const&, Qureg&)
-		-> std::expected<PostselectionResult, TransformExecutionError>;
+		-> std::expected<PostselectionResult, QuestTransformError>;
 
 [[nodiscard]] auto condition(Qureg&,
                              PostselectionResult const&,
                              double tolerance = 1e-15)
-		-> std::expected<void, TransformExecutionError>;
+		-> std::expected<void, QuestTransformError>;
 
 }  // namespace qsvt_tools::backend::quest

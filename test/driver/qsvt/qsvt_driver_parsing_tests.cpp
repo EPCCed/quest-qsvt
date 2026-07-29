@@ -36,6 +36,20 @@ TEST_CASE("driver tests start with a live QuEST environment",
 	REQUIRE(isQuESTEnvInit() != 0);
 }
 
+TEST_CASE("temporary directory claims skip occupied candidates",
+          "[driver-test-support][temp-directory]") {
+	test::support::TempPath sandbox{"claim-sandbox", ".unused"};
+	auto const root = sandbox.path.parent_path();
+	auto const occupied = root / "collision-0";
+	REQUIRE(std::filesystem::create_directory(occupied));
+
+	auto const claimed =
+			test::support::detail::claim_unique_temp_directory(root, "collision", 2U);
+
+	CHECK(claimed == root / "collision-1");
+	CHECK(std::filesystem::is_directory(claimed));
+}
+
 TEST_CASE("parse_init_state recognises presets", "[qsvt-driver][init]") {
 	auto zero = qsvt::driver::parse_init_state("zero");
 	REQUIRE(zero);
@@ -171,14 +185,31 @@ TEST_CASE("driver error formatting preserves every structured executor family",
 	CHECK(executed.find("amplitude-count-mismatch") != std::string::npos);
 	CHECK(executed.find("[lowering-failed]") != std::string::npos);
 
-	auto const transformed =
-			format_driver_error(DriverError{qsvt_tools::TransformExecutionError{
-					.code = qsvt_tools::TransformExecutionErrorCode::
-							output_postselection_failed,
-					.detail = "projector application failed",
+	auto const transformed = format_driver_error(
+			DriverError{qsvt_tools::backend::quest::QuestTransformError{
+					.context =
+							{
+									.code = qsvt_tools::TransformExecutionErrorCode::
+											output_postselection_failed,
+									.detail = "projector application failed",
+							},
+					.cause =
+							qsvt_tools::backend::quest::ExecutionError{
+									.code = qsvt_tools::backend::quest::ExecutionErrorCode::
+											preparation_failed,
+									.instruction_index = 3U,
+									.qureg_invariant = qsvt_tools::backend::quest::
+											QuregScalarInvariant::amplitude_count_mismatch,
+									.preparation_cause = preparation,
+									.detail = "execution could not start",
+							},
 			}});
 	CHECK(transformed.find("[output-postselection-failed]") != std::string::npos);
 	CHECK(transformed.find("projector application failed") != std::string::npos);
+	CHECK(transformed.find("[preparation-failed]") != std::string::npos);
+	CHECK(transformed.find("instruction 3") != std::string::npos);
+	CHECK(transformed.find("amplitude-count-mismatch") != std::string::npos);
+	CHECK(transformed.find("[lowering-failed]") != std::string::npos);
 }
 
 TEST_CASE("convert_to_dense handles sparse matrices", "[qsvt-driver][matrix]") {

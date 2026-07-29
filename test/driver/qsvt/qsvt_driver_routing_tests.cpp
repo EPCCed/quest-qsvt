@@ -2,6 +2,7 @@
 
 #include "detail.hpp"
 
+#include <cfenv>
 #include <charconv>
 #include <sstream>
 
@@ -31,6 +32,19 @@ class ScopedDefaultLogger final {
  private:
 	std::shared_ptr<spdlog::logger> previous_;
 	std::shared_ptr<spdlog::logger> captured_;
+};
+
+class ScopedRoundingMode final {
+ public:
+	explicit ScopedRoundingMode(int mode) : previous_{std::fegetround()} {
+		REQUIRE(std::fesetround(mode) == 0);
+	}
+	~ScopedRoundingMode() { static_cast<void>(std::fesetround(previous_)); }
+	ScopedRoundingMode(ScopedRoundingMode const&) = delete;
+	auto operator=(ScopedRoundingMode const&) -> ScopedRoundingMode& = delete;
+
+ private:
+	int previous_{};
 };
 
 auto logged_size(std::string_view text, std::string_view label)
@@ -219,6 +233,60 @@ TEST_CASE(
 	auto const embedded_conditioned =
 			qureg_amps_to_eigen(embedded_register.qureg);
 	CHECK((embedded_conditioned - manually_conditioned).norm() < 1e-12);
+}
+
+TEST_CASE("qsvt driver preserves a real generalized preparation failure",
+          "[qsvt-driver][integration][errors][structured]") {
+	using namespace qsvt::driver::impl;
+	auto const matrix = Eigen::Matrix2cd::Identity().eval();
+	auto const input = OperatorInput{
+			.matrix = matrix,
+			.geometry = describe_matrix_geometry(matrix),
+			.factory = {},
+			.alpha = 0.0,
+	};
+	auto const polynomial = utils::reader::json::Polynomial{
+			.coefficients = {0.0, 0.5},
+			.basis = utils::reader::json::Basis::Monomial,
+			.parameters = {},
+			.minimum_order = 0,
+	};
+	auto built = polynomial_gqsvt_spec(polynomial, input, WorkflowMode::Embedded,
+	                                   PostselectionMode::Auto,
+	                                   qsvt_tools::GQSVTStrategy::Auto);
+	REQUIRE(built);
+	auto spec = TransformSpec{std::in_place_type<GQSVTSpec>, std::move(*built)};
+	auto rejected =
+			std::optional<std::expected<PreparedTransform, DriverError>>{};
+	{
+		auto rounding = ScopedRoundingMode{FE_DOWNWARD};
+		rejected.emplace(prepare_transform(spec));
+	}
+
+	REQUIRE(rejected);
+	REQUIRE_FALSE(*rejected);
+	auto const* staged =
+			std::get_if<qsvt_tools::backend::quest::QuestTransformError>(
+					&rejected->error().cause);
+	REQUIRE(staged != nullptr);
+	CHECK(staged->context.code ==
+	      qsvt_tools::TransformExecutionErrorCode::resource_preparation_failed);
+	auto const* cause =
+			std::get_if<qsvt_tools::backend::quest::PrepareError>(&staged->cause);
+	REQUIRE(cause != nullptr);
+	CHECK(cause->code == qsvt_tools::backend::quest::PrepareErrorCode::
+	                         quest_validation_incompatible);
+
+	auto const formatted = format_driver_error(rejected->error());
+	for (auto const evidence : {
+					 "resource-preparation-failed",
+					 "shared staged program preparation failed",
+					 "quest-validation-incompatible",
+					 "numeric environment",
+			 }) {
+		INFO(evidence);
+		CHECK(formatted.find(evidence) != std::string::npos);
+	}
 }
 
 TEST_CASE("typed driver none postselection executes only the admitted unitary",

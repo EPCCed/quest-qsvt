@@ -16,6 +16,10 @@
 
 namespace qsvt_tools::hadamard {
 
+namespace testing {
+struct PreparedOverlapTestAccess;
+}
+
 /** Normalized logical input and reference states. */
 struct OverlapStates final {
 	Eigen::VectorXcd psi;
@@ -64,7 +68,7 @@ struct HadamardError final {
 	std::variant<std::monostate,
 	             backend::quest::PrepareError,
 	             backend::quest::ExecutionError,
-	             TransformExecutionError>
+	             backend::quest::QuestTransformError>
 			cause;
 };
 
@@ -124,6 +128,7 @@ class PreparedOverlap final {
 	                            OverlapStates const&,
 	                            OverlapOptions const&)
 			-> std::expected<PreparedOverlap, HadamardError>;
+	friend struct testing::PreparedOverlapTestAccess;
 };
 
 [[nodiscard]] auto prepare_overlap(backend::quest::QuESTExecutor const&,

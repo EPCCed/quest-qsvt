@@ -2,18 +2,96 @@
 
 #include <Eigen/Dense>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <numbers>
 #include <random>
 #include <ranges>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace test::support {
+
+namespace detail {
+
+inline auto claim_unique_temp_directory(std::filesystem::path const& root,
+                                        std::string_view stem,
+                                        std::size_t max_attempts)
+		-> std::filesystem::path {
+	auto claimed = std::filesystem::path{};
+	auto failure = std::error_code{};
+	auto const attempts = std::views::iota(std::size_t{0}, max_attempts);
+	[[maybe_unused]] auto const stop =
+			std::ranges::find_if(attempts, [&](std::size_t attempt) {
+				auto candidate =
+						root / (std::string{stem} + "-" + std::to_string(attempt));
+				auto error = std::error_code{};
+				if (std::filesystem::create_directory(candidate, error)) {
+					claimed = std::move(candidate);
+					return true;
+				}
+				if (error && error != std::errc::file_exists) {
+					failure = error;
+					return true;
+				}
+				return false;
+			});
+
+	if (!claimed.empty()) {
+		return claimed;
+	}
+	if (failure) {
+		throw std::filesystem::filesystem_error{
+				"failed to claim temporary directory", root, failure};
+	}
+	throw std::runtime_error{"exhausted temporary directory claim attempts"};
+}
+
+inline auto unique_temp_stem(std::string_view prefix) -> std::string {
+	static std::atomic<std::uint64_t> sequence{0U};
+	auto const stamp =
+			std::chrono::steady_clock::now().time_since_epoch().count();
+	auto const ticket = sequence.fetch_add(1U, std::memory_order_relaxed);
+	return std::string{"quest-qsvt-"} + std::string{prefix} + "-" +
+	       std::to_string(stamp) + "-" + std::to_string(ticket);
+}
+
+}  // namespace detail
+
+class TempPath final {
+ private:
+	std::filesystem::path directory_;
+
+ public:
+	explicit TempPath(std::string_view prefix, std::string_view extension)
+			: directory_(detail::claim_unique_temp_directory(
+						std::filesystem::temp_directory_path(),
+						detail::unique_temp_stem(prefix),
+						128U)),
+				path(directory_ / (std::string{prefix} + std::string{extension})) {}
+
+	TempPath(TempPath const&) = delete;
+	auto operator=(TempPath const&) -> TempPath& = delete;
+	TempPath(TempPath&&) = delete;
+	auto operator=(TempPath&&) -> TempPath& = delete;
+
+	~TempPath() {
+		auto error = std::error_code{};
+		std::filesystem::remove_all(directory_, error);
+	}
+
+	std::filesystem::path path;
+};
 
 struct ClassicPhaseJson {
 	std::string convention;

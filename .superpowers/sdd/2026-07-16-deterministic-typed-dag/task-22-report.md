@@ -134,6 +134,42 @@ Additional focused checkpoints were:
   `make_gqsp_control_sequence` and strict `GQSVTControls::direct` admission
   made the compile and all three compatibility cases GREEN.
 
+### Fix-round RED/GREEN evidence
+
+The final parallel driver check exposed a genuine cross-process test-artifact
+race. The first `-j 4` run completed only 65 of 67 tests: both
+`hadamard driver qsvt-inverse omitted qsp selects the Pennylane catalog` and
+`hadamard driver matvec mode runs end-to-end` failed in HDF5 with errno 35,
+`Resource temporarily unavailable`, while trying to lock a shared temporary
+file. `Testing/Temporary/LastTestsFailed.log` retained both failures. The two
+test processes generated names from a prefix and `steady_clock` alone, so
+separate processes could select the same path. A subsequent pre-fix 50-repeat
+run of only those two tests did not reproduce the timing-dependent failure;
+that non-reproduction was not treated as contrary evidence.
+
+The replacement `TempPath` first claims a unique directory with atomic
+`std::filesystem::create_directory`, retries occupied candidates, and owns the
+whole directory through RAII. A deterministic unit test occupies candidate
+zero and proves that candidate one is selected. The exact 70-test driver/CLI
+slice is now GREEN at `-j 4`, all 70 tests remain GREEN under
+`-j 8 --repeat until-fail:10` (700 executions), and the two originally failing
+tests are each GREEN for 100 consecutive parallel repetitions.
+
+Review also found that generalized staged failures flattened QuEST causes
+into an outer detail string. The first structured test was compile-RED because
+the staged error carried no typed cause. The neutral `TransformExecutionError`
+contract in `transform.hpp` remains unchanged; the QuEST backend now returns a
+`QuestTransformError` containing that outer stage context plus a typed
+`PrepareError` or `ExecutionError`. Actual factory preparation under a
+non-default floating-point environment and actual prepared-program execution
+with a malformed operand slice prove retention of the QuEST error code,
+instruction index, and failure-before-mutation behavior. Recursive formatter
+tests additionally carry a Qureg invariant and nested preparation cause
+through both driver boundaries. The actual failure paths are verified through
+the real QSVT preparation boundary and public Hadamard
+`PreparedOverlap::observe` boundary, so the integration claims do not rely on
+synthetic-only evidence.
+
 ## Independent review
 
 The independent Task 22 review is clean with no remaining Critical or
@@ -151,6 +187,12 @@ Important findings. Review rounds identified and verified fixes for:
 The reviewer independently reran the asymmetric layout oracle, both exact
 lifecycle wrappers, focused IR/driver tests, CLI help surfaces, and diff
 checks before reporting `CLEAN`.
+
+The fix-round re-review is also `APPROVED` with no actionable findings. It
+independently verified the unchanged backend-neutral contract, complete nested
+QuEST error preservation, actual backend/QSVT/Hadamard failure paths, atomic
+temporary-directory admission, three parallel driver-suite repetitions, and
+the public-header/IR-boundary tests.
 
 ## Final verification
 
@@ -208,6 +250,53 @@ Result: no matches
 
 rg -n 'quest_qsvt_ENABLE_QUEST' . --glob '!out/**' --glob '!.git/**'
 Result: plan/design documents only; Task 22 introduces no build option
+
+git diff --check
+Result: exit 0
+```
+
+Fix-round verification after the review findings:
+
+```text
+cmake --build out/build/clion-clang-debug --parallel 4
+Result: exit 0; the documentation target also completed
+
+./out/build/clion-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms
+All tests passed (3857 assertions in 93 test cases)
+
+./out/build/clion-clang-debug/test/driver/qsvt/unit_tests_qsvt_driver
+All tests passed (763 assertions in 42 test cases)
+
+./out/build/clion-clang-debug/test/driver/hadamard/unit_tests_hadamard_driver
+All tests passed (141 assertions in 11 test cases)
+
+./out/build/clion-clang-debug/test/qsvt_tools/quest_executor_public_header_test
+Result: exit 0
+
+ctest --preset=test-clion-clang-debug --output-on-failure
+100% tests passed, 796/796; the architecture-specific x86 rounding test was
+skipped on Apple Silicon
+
+ctest --test-dir out/build/clion-clang-debug --output-on-failure -j 4 \
+  -R '^(unittests\.qsvt_driver\.|qsvt_cli\.|\
+       unittests\.hadamard_driver\.|hadamard_cli\.)'
+100% tests passed, 70/70
+
+ctest --test-dir out/build/clion-clang-debug --output-on-failure -j 8 \
+  --repeat until-fail:10 \
+  -R '^(unittests\.qsvt_driver\.|qsvt_cli\.|\
+       unittests\.hadamard_driver\.|hadamard_cli\.)'
+100% tests passed, all 70 tests survived ten repetitions; 700 executions
+
+ctest --test-dir out/build/clion-clang-debug --output-on-failure -j 2 \
+  --repeat until-fail:100 \
+  -R '^(unittests\.hadamard_driver\.hadamard driver qsvt-inverse omitted \
+       qsp selects the Pennylane catalog|unittests\.hadamard_driver\.hadamard \
+       driver matvec mode runs end-to-end)$'
+100% tests passed, both tests survived 100 repetitions; 200 executions
+
+clang-format --dry-run --Werror <all fix-round changed C++ files>
+Result: exit 0
 
 git diff --check
 Result: exit 0

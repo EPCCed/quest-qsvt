@@ -1,4 +1,5 @@
 #include <backend/quest/detail/isometry_projector.hpp>
+#include <backend/quest/detail/prepared_transform_stages.hpp>
 #include <backend/quest/detail/statevector.hpp>
 #include <backend/quest/detail/transform_native.hpp>
 #include <backend/quest/detail/transform_preparation.hpp>
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfenv>
 #include <cmath>
 #include <complex>
 #include <concepts>
@@ -40,11 +42,11 @@ namespace {
 
 using qsvt_tools::PostselectionContinuation;
 using qsvt_tools::PostselectionResult;
-using qsvt_tools::TransformExecutionError;
 using qsvt_tools::backend::quest::PreparedTransform;
 using qsvt_tools::backend::quest::PreparedTransformStats;
 using qsvt_tools::backend::quest::QuESTExecutor;
 using qsvt_tools::block_encoding::BlockEncoding;
+using TransformExecutionError = qsvt_tools::backend::quest::QuestTransformError;
 
 struct DenseOnlyTransformApi final {
 	using CompMatrix =
@@ -96,6 +98,19 @@ class ScopedQureg final {
 
  private:
 	Qureg value_;
+};
+
+class ScopedRoundingMode final {
+ public:
+	explicit ScopedRoundingMode(int mode) : previous_{std::fegetround()} {
+		REQUIRE(std::fesetround(mode) == 0);
+	}
+	~ScopedRoundingMode() { static_cast<void>(std::fesetround(previous_)); }
+	ScopedRoundingMode(ScopedRoundingMode const&) = delete;
+	auto operator=(ScopedRoundingMode const&) -> ScopedRoundingMode& = delete;
+
+ private:
+	int previous_{};
 };
 
 auto amplitudes(Qureg& qureg) -> std::vector<qcomp> {
@@ -310,6 +325,59 @@ TEST_CASE(
 	CHECK_FALSE(stats.overflow);
 }
 
+TEST_CASE("generalized preparation retains its typed QuEST cause",
+          "[postselection][errors][prepare][structured]") {
+	auto transform = multiplication_transform(qsvt_tools::GQSVTParity::Odd);
+	auto rejected = std::optional<
+			std::expected<PreparedTransform, TransformExecutionError>>{};
+	{
+		auto rounding = ScopedRoundingMode{FE_DOWNWARD};
+		rejected.emplace(
+				qsvt_tools::backend::quest::prepare(QuESTExecutor{}, transform));
+	}
+
+	REQUIRE(rejected);
+	REQUIRE_FALSE(*rejected);
+	CHECK(rejected->error().context.code ==
+	      qsvt_tools::TransformExecutionErrorCode::resource_preparation_failed);
+	auto const* cause = std::get_if<qsvt_tools::backend::quest::PrepareError>(
+			&rejected->error().cause);
+	REQUIRE(cause != nullptr);
+	CHECK(cause->code == qsvt_tools::backend::quest::PrepareErrorCode::
+	                         quest_validation_incompatible);
+	CHECK(cause->detail.find("numeric environment") != std::string::npos);
+}
+
+TEST_CASE("generalized execution retains an instruction-indexed QuEST cause",
+          "[postselection][errors][execute][structured][failure-injection]") {
+	namespace detail = qsvt_tools::backend::quest::detail;
+	auto transform = multiplication_transform(qsvt_tools::GQSVTParity::Odd);
+	auto stages = detail::prepare_transform_stages(QuESTExecutor{}, transform);
+	REQUIRE(stages);
+	REQUIRE((*stages)->program);
+	REQUIRE(detail::testing::inject_preflight_fault(
+			*(*stages)->program,
+			detail::testing::PreparedPreflightFault::malformed_target_slice));
+
+	auto owner = ScopedQureg{3};
+	initZeroState(owner.get());
+	auto const before = amplitudes(owner.get());
+	auto failed = detail::execute_transform_stages(**stages, owner.get());
+
+	REQUIRE_FALSE(failed);
+	CHECK(failed.error().context.code ==
+	      qsvt_tools::TransformExecutionErrorCode::circuit_execution_failed);
+	auto const* cause = std::get_if<qsvt_tools::backend::quest::ExecutionError>(
+			&failed.error().cause);
+	REQUIRE(cause != nullptr);
+	CHECK(
+			cause->code ==
+			qsvt_tools::backend::quest::ExecutionErrorCode::invalid_prepared_circuit);
+	CHECK(cause->instruction_index == 0U);
+	CHECK(cause->detail == "prepared operand slice exceeds its backing buffer");
+	CHECK(amplitudes(owner.get()) == before);
+}
+
 TEST_CASE("multiplication execution preserves the absolute staged probability",
           "[postselection][multiplication][quest][dense]") {
 	for (auto const parity :
@@ -404,7 +472,7 @@ TEST_CASE("conditioning is explicit and stale-safe",
 	auto const before_stale = amplitudes(owner.get());
 	auto stale = qsvt_tools::backend::quest::condition(owner.get(), *executed);
 	REQUIRE_FALSE(stale.has_value());
-	CHECK(stale.error().code ==
+	CHECK(stale.error().context.code ==
 	      qsvt_tools::TransformExecutionErrorCode::stale_postselection_result);
 	CHECK(amplitudes(owner.get()) == before_stale);
 }
@@ -441,7 +509,7 @@ TEST_CASE("conditioning preserves the register on every pre-scale rejection",
 		auto rejected =
 				qsvt_tools::backend::quest::condition(owner.get(), result, tolerance);
 		REQUIRE_FALSE(rejected.has_value());
-		CHECK(rejected.error().code == code);
+		CHECK(rejected.error().context.code == code);
 		CHECK(amplitudes(owner.get()) == before);
 	};
 	auto const finite = PostselectionResult{
@@ -472,7 +540,7 @@ TEST_CASE("conditioning preserves the register on every pre-scale rejection",
 			owner.get(),
 			PostselectionResult{.input_probability = 0.0, .output_probability = 0.0});
 	REQUIRE_FALSE(rejected_zero.has_value());
-	CHECK(rejected_zero.error().code ==
+	CHECK(rejected_zero.error().context.code ==
 	      qsvt_tools::TransformExecutionErrorCode::zero_success_probability);
 	CHECK(amplitudes(owner.get()) == zero_before);
 
@@ -482,7 +550,7 @@ TEST_CASE("conditioning preserves the register on every pre-scale rejection",
 	auto rejected_density =
 			qsvt_tools::backend::quest::condition(density.get(), finite);
 	REQUIRE_FALSE(rejected_density.has_value());
-	CHECK(rejected_density.error().code ==
+	CHECK(rejected_density.error().context.code ==
 	      qsvt_tools::TransformExecutionErrorCode::invalid_register);
 	CHECK(density_amplitudes(density.get()) == density_before);
 }
@@ -524,7 +592,7 @@ TEST_CASE("postselection rejects incompatible registers before mutation",
 	auto const density_before = density_amplitudes(density.get());
 	auto density_result = prepared->execute(density.get());
 	REQUIRE_FALSE(density_result.has_value());
-	CHECK(density_result.error().code ==
+	CHECK(density_result.error().context.code ==
 	      qsvt_tools::TransformExecutionErrorCode::invalid_register);
 	CHECK(density_amplitudes(density.get()) == density_before);
 
@@ -533,7 +601,7 @@ TEST_CASE("postselection rejects incompatible registers before mutation",
 	auto const oversized_before = amplitudes(oversized.get());
 	auto oversized_result = prepared->execute(oversized.get());
 	REQUIRE_FALSE(oversized_result.has_value());
-	CHECK(oversized_result.error().code ==
+	CHECK(oversized_result.error().context.code ==
 	      qsvt_tools::TransformExecutionErrorCode::invalid_register);
 	CHECK(amplitudes(oversized.get()) == oversized_before);
 
@@ -545,7 +613,7 @@ TEST_CASE("postselection rejects incompatible registers before mutation",
 		mutate(malformed);
 		auto result = prepared->execute(malformed);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error().code ==
+		CHECK(result.error().context.code ==
 		      qsvt_tools::TransformExecutionErrorCode::invalid_register);
 		CHECK(amplitudes(owner.get()) == before);
 	};
@@ -735,7 +803,7 @@ TEST_CASE("prepared transform projector transaction cleans native failures",
 				qsvt_tools::backend::quest::detail::prepare_postselection_projector(
 						api, *dense_descriptor);
 		REQUIRE_FALSE(prepared.has_value());
-		CHECK(prepared.error().code ==
+		CHECK(prepared.error().context.code ==
 		      qsvt_tools::TransformExecutionErrorCode::resource_preparation_failed);
 		REQUIRE_FALSE(api.attempt_records().empty());
 		CHECK(api.attempt_records().back().ordinal == failure);
@@ -803,9 +871,9 @@ TEST_CASE(
 					api, transform.postselection());
 
 	REQUIRE_FALSE(transaction.has_value());
-	CHECK(transaction.error().code ==
+	CHECK(transaction.error().context.code ==
 	      qsvt_tools::TransformExecutionErrorCode::resource_preparation_failed);
-	REQUIRE(transaction.error().detail ==
+	REQUIRE(transaction.error().context.detail ==
 	        "native logical projector compilation failed");
 	REQUIRE(api.attempt_records().size() == 7U);
 	CHECK(api.attempt_records().back() ==
@@ -860,7 +928,7 @@ TEST_CASE(
 							"input");
 			REQUIRE_FALSE(applied.has_value());
 			CHECK(
-					applied.error().code ==
+					applied.error().context.code ==
 					qsvt_tools::TransformExecutionErrorCode::input_postselection_failed);
 			CHECK(api.application_effects() == (failure == 6U ? 0U : 1U));
 		}
@@ -876,7 +944,7 @@ TEST_CASE(
 				qsvt_tools::backend::quest::detail::condition_postselected_state(
 						api, qureg, evidence, 1e-15);
 		REQUIRE_FALSE(conditioned.has_value());
-		CHECK(conditioned.error().code ==
+		CHECK(conditioned.error().context.code ==
 		      qsvt_tools::TransformExecutionErrorCode::probability_read_failed);
 		CHECK(api.application_effects() == 0U);
 	}
@@ -887,7 +955,7 @@ TEST_CASE(
 				qsvt_tools::backend::quest::detail::condition_postselected_state(
 						api, qureg, evidence, 1e-15);
 		REQUIRE_FALSE(conditioned.has_value());
-		CHECK(conditioned.error().code ==
+		CHECK(conditioned.error().context.code ==
 		      qsvt_tools::TransformExecutionErrorCode::conditioning_failed);
 		CHECK(api.application_effects() == 0U);
 	}
@@ -910,7 +978,7 @@ TEST_CASE(
 		                            .output_probability = 0.0},
 						1e-15);
 		REQUIRE_FALSE(zero.has_value());
-		CHECK(zero.error().code ==
+		CHECK(zero.error().context.code ==
 		      qsvt_tools::TransformExecutionErrorCode::zero_success_probability);
 		CHECK(api.attempt_records().empty());
 	}
@@ -1048,9 +1116,9 @@ TEST_CASE("branch projector errors retain layout and transaction stages",
 					true, std::span<int>{}, std::span<int>{}, query, code,
 					std::string{stage});
 			REQUIRE_FALSE(failed);
-			CHECK(failed.error().code == code);
-			CHECK(failed.error().detail.find(stage) != std::string::npos);
-			CHECK(failed.error().detail.find(detail::to_string(step)) !=
+			CHECK(failed.error().context.code == code);
+			CHECK(failed.error().context.detail.find(stage) != std::string::npos);
+			CHECK(failed.error().context.detail.find(detail::to_string(step)) !=
 			      std::string::npos);
 			CHECK(amplitudes(target->get()) == before);
 		}

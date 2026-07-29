@@ -8,6 +8,7 @@
 #include "backend/quest/detail/prepared_transform_stages.hpp"
 #include "backend/quest/detail/statevector.hpp"
 #include "backend/quest/detail/transform_transaction.hpp"
+#include "hadamard_test_access.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -573,10 +574,9 @@ struct PreparedObservationResources final {
 			prepared.states, prepared.query,
 			TransformExecutionErrorCode::output_postselection_failed, "output");
 	if (!projected) {
-		return std::unexpected(
-				error(HadamardErrorCode::execution_failed,
-		          "active logical projection failed: " + projected.error().detail,
-		          projected.error()));
+		return std::unexpected(error(HadamardErrorCode::execution_failed,
+		                             "active logical projection failed",
+		                             projected.error()));
 	}
 	return {};
 }
@@ -598,6 +598,18 @@ struct PreparedOverlap::Impl final {
 	std::optional<backend::quest::ExecutionStats>
 			last_imaginary_readout_execution;
 };
+
+auto testing::PreparedOverlapTestAccess::inject_malformed_staged_target_slice(
+		PreparedOverlap& prepared) noexcept -> bool {
+	if (!prepared.impl_ || !prepared.impl_->staged_transform ||
+	    !prepared.impl_->staged_transform->program) {
+		return false;
+	}
+	return backend::quest::detail::testing::inject_preflight_fault(
+			*prepared.impl_->staged_transform->program,
+			backend::quest::detail::testing::PreparedPreflightFault::
+					malformed_target_slice);
+}
 
 PreparedOverlap::~PreparedOverlap() = default;
 PreparedOverlap::PreparedOverlap(std::unique_ptr<Impl> impl) noexcept
@@ -666,11 +678,9 @@ auto PreparedOverlap::observe() -> std::expected<OverlapResult, HadamardError> {
 		auto staged = backend::quest::detail::execute_transform_stages(
 				*impl_->staged_transform, state);
 		if (!staged) {
-			return std::unexpected(
-					error(HadamardErrorCode::execution_failed,
-			          "generalized staged transform execution failed: " +
-			              staged.error().detail,
-			          staged.error()));
+			return std::unexpected(error(
+					HadamardErrorCode::execution_failed,
+					"generalized staged transform execution failed", staged.error()));
 		}
 	}
 	if (impl_->output_projector) {
@@ -870,11 +880,9 @@ auto prepare_overlap(backend::quest::QuESTExecutor const& executor,
 					.offset = circuit::QubitOffset{1},
 			});
 	if (!staged) {
-		return std::unexpected(
-				error(HadamardErrorCode::resource_preparation_failed,
-		          "generalized staged transform preparation failed: " +
-		              staged.error().detail,
-		          staged.error()));
+		return std::unexpected(error(
+				HadamardErrorCode::resource_preparation_failed,
+				"generalized staged transform preparation failed", staged.error()));
 	}
 	auto impl = std::make_unique<PreparedOverlap::Impl>();
 	impl->required_qubits = transform.circuit().shape().qubits + 1U;

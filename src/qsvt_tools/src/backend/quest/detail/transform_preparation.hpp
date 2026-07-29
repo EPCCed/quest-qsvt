@@ -52,14 +52,14 @@ template <TransformNativeApi Api>
 [[nodiscard]] auto prepare_transform_layouts(
 		Api& api,
 		PostselectionContract const& contract)
-		-> std::expected<PreparedTransformLayouts<Api>, TransformExecutionError> {
+		-> std::expected<PreparedTransformLayouts<Api>, QuestTransformError> {
 	auto prepared = PreparedTransformLayouts<Api>{};
 	prepared.projectors.reserve(3U);
 	prepared.layouts.reserve(3U);
 
 	auto ensure_layout =
 			[&](std::shared_ptr<LogicalSubspaceLayout const> const& layout)
-			-> std::expected<std::size_t, TransformExecutionError> {
+			-> std::expected<std::size_t, QuestTransformError> {
 		if (!layout || !layout->projector()) {
 			return std::unexpected(transform_execution_error(
 					TransformExecutionErrorCode::invalid_layout,

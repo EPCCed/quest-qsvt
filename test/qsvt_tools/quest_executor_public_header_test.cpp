@@ -47,6 +47,7 @@ int main() {
 	using Circuit = circuit::Circuit<Capabilities>;
 	using Executor = backend::quest::QuESTExecutor;
 	using PreparedTransform = backend::quest::PreparedTransform;
+	using QuestTransformError = backend::quest::QuestTransformError;
 	static_assert(std::is_final_v<Executor>);
 	static_assert(std::is_final_v<PreparedTransform>);
 	static_assert(std::movable<PreparedTransform>);
@@ -64,17 +65,17 @@ int main() {
 			std::same_as<decltype(backend::quest::prepare(
 											 std::declval<Executor const&>(),
 											 std::declval<GQSVTTransform const&>())),
-	                 std::expected<PreparedTransform, TransformExecutionError>>);
+	                 std::expected<PreparedTransform, QuestTransformError>>);
 	static_assert(
-			std::same_as<
-					decltype(backend::quest::execute(
-							std::declval<Executor const&>(),
-							std::declval<GQSVTTransform const&>(), std::declval<Qureg&>())),
-					std::expected<PostselectionResult, TransformExecutionError>>);
+			std::same_as<decltype(backend::quest::execute(
+											 std::declval<Executor const&>(),
+											 std::declval<GQSVTTransform const&>(),
+											 std::declval<Qureg&>())),
+	                 std::expected<PostselectionResult, QuestTransformError>>);
 	static_assert(std::same_as<decltype(backend::quest::condition(
 																 std::declval<Qureg&>(),
 																 std::declval<PostselectionResult const&>())),
-	                           std::expected<void, TransformExecutionError>>);
+	                           std::expected<void, QuestTransformError>>);
 
 	auto environment = ScopedQuESTEnvironment{};
 	auto register_owner = ScopedQureg{1};

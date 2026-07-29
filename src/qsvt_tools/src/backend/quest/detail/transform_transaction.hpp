@@ -2,7 +2,7 @@
 
 #include "logical_projector.hpp"
 
-#include <transform.hpp>
+#include <backend/quest_transforms.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -15,8 +15,11 @@ namespace qsvt_tools::backend::quest::detail {
 
 [[nodiscard]] inline auto transform_execution_error(
 		TransformExecutionErrorCode code,
-		std::string detail) -> TransformExecutionError {
-	return {.code = code, .detail = std::move(detail)};
+		std::string detail) -> QuestTransformError {
+	return {
+			.context = {.code = code, .detail = std::move(detail)},
+			.cause = {},
+	};
 }
 
 [[nodiscard]] inline auto probabilities_agree(double current,
@@ -35,7 +38,7 @@ template <TransformNativeApi Api>
 [[nodiscard]] auto prepare_postselection_projector(
 		Api& api,
 		circuit::ProjectorHandle descriptor)
-		-> std::expected<PreparedLogicalProjector<Api>, TransformExecutionError> {
+		-> std::expected<PreparedLogicalProjector<Api>, QuestTransformError> {
 	auto prepared =
 			PreparedLogicalProjector<Api>::prepare(api, std::move(descriptor));
 	if (!prepared) {
@@ -55,7 +58,7 @@ template <TransformNativeApi Api>
 		std::span<int> states,
 		std::span<int> query,
 		TransformExecutionErrorCode error_code,
-		std::string stage) -> std::expected<void, TransformExecutionError> {
+		std::string stage) -> std::expected<void, QuestTransformError> {
 	if (auto applied = projector.apply(api, qureg, ancillas, states, query);
 	    !applied) {
 		return std::unexpected(transform_execution_error(
@@ -77,7 +80,7 @@ template <BranchNativeApi Api>
 		std::span<int> states,
 		std::span<int> query,
 		TransformExecutionErrorCode error_code,
-		std::string stage) -> std::expected<void, TransformExecutionError> {
+		std::string stage) -> std::expected<void, QuestTransformError> {
 	auto applied = apply_branch_preserving_logical_projector(
 			api, projector, target, active_scratch, inactive_scratch, outer_qubit,
 			active_state, ancillas, states, query);
@@ -94,7 +97,7 @@ template <TransformNativeApi Api>
 [[nodiscard]] auto read_postselection_probability(Api& api,
                                                   Qureg qureg,
                                                   std::string stage)
-		-> std::expected<double, TransformExecutionError> {
+		-> std::expected<double, QuestTransformError> {
 	auto probability = api.total_probability(qureg);
 	if (!probability) {
 		return std::unexpected(transform_execution_error(
@@ -114,7 +117,7 @@ template <TransformNativeApi Api>
 		Api& api,
 		Qureg qureg,
 		PostselectionResult const& result,
-		double tolerance) -> std::expected<void, TransformExecutionError> {
+		double tolerance) -> std::expected<void, QuestTransformError> {
 	if (!std::isfinite(tolerance) || tolerance < 0.0 ||
 	    !std::isfinite(result.input_probability) ||
 	    result.input_probability < 0.0 ||

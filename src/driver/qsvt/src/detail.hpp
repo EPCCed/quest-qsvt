@@ -142,7 +142,7 @@ using DriverErrorCause =
                  qsvt_tools::TransformBuildError,
                  qsvt_tools::backend::quest::PrepareError,
                  qsvt_tools::backend::quest::ExecutionError,
-                 qsvt_tools::TransformExecutionError>;
+                 qsvt_tools::backend::quest::QuestTransformError>;
 
 struct DriverError final {
 	template <typename Error>
