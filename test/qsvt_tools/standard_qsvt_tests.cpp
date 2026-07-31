@@ -588,8 +588,8 @@ TEST_CASE("source guarantees replace without rebuilding admitted payloads",
 	REQUIRE(replaced);
 
 	auto const roots = std::array{admitted->unitary(), replaced->unitary()};
-	auto const stats = qsvt_tools::circuit::storage_stats(
-			std::span{roots.data(), roots.size()});
+	auto const stats =
+			qsvt_tools::circuit::storage_stats(std::span{roots.data(), roots.size()});
 	CHECK(stats.unique_unitary_payload_count == 1U);
 	CHECK(admitted->left().isometry() != admitted->right().isometry());
 	CHECK(replaced->left().isometry() == admitted->left().isometry());
@@ -613,9 +613,10 @@ TEST_CASE("source guarantees replace without rebuilding admitted payloads",
 	REQUIRE_FALSE(mismatch);
 	CHECK(mismatch.error().code ==
 	      qsvt_tools::TransformBuildErrorCode::invalid_encoding);
-	CHECK(mismatch.error().detail ==
-	      "source guarantee is malformed or its normalization mismatches the block "
-	      "encoding");
+	CHECK(
+			mismatch.error().detail ==
+			"source guarantee is malformed or its normalization mismatches the block "
+			"encoding");
 
 	auto malformed = qsvt_tools::analysis::BlockEncodingGuarantee{
 			.alpha = admitted->alpha(),

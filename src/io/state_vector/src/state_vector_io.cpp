@@ -57,10 +57,11 @@ auto read_dtype(h5pp::File const& file)
 		-> std::expected<StoredDtype, StateIoError> {
 	try {
 		auto const raw = file.readAttribute<std::string>(kDatasetPath, kDtypeAttr);
-		if (auto parsed = parse_dtype(raw).or_else([&]() -> std::optional<StoredDtype> {
-			    spdlog::error("dtype attribute '{}' unsupported", raw);
-			    return std::nullopt;
-		    });
+		if (auto parsed =
+		        parse_dtype(raw).or_else([&]() -> std::optional<StoredDtype> {
+							spdlog::error("dtype attribute '{}' unsupported", raw);
+							return std::nullopt;
+						});
 		    parsed) {
 			return *parsed;
 		}

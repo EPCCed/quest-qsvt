@@ -11,4 +11,4 @@
 namespace utils::reader {
 auto read_h5_matrix(std::filesystem::path const& fpath)
 		-> ReadResult<MatrixFormat>;
-}  // namespace utils::loader
+}  // namespace utils::reader

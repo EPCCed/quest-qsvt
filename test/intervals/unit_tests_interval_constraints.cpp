@@ -9,15 +9,15 @@ namespace {
 
 enum class branch { left, right };
 
-} // namespace
+}  // namespace
 
 template <>
 struct quest_qsvt::intervals::finite_set_traits<branch> {
 	inline static constexpr auto values = std::array{branch::left, branch::right};
 };
 
-TEST_CASE("interval relations expose set-valued truth without implicit bool", "[intervals]")
-{
+TEST_CASE("interval relations expose set-valued truth without implicit bool",
+          "[intervals]") {
 	using quest_qsvt::intervals::always;
 	using quest_qsvt::intervals::contingent;
 	using quest_qsvt::intervals::interval;
@@ -25,7 +25,8 @@ TEST_CASE("interval relations expose set-valued truth without implicit bool", "[
 	using quest_qsvt::intervals::possibly;
 	using quest_qsvt::intervals::vacuous;
 
-	auto const overlapping = interval<double>{0.0, 2.0} == interval<double>{1.0, 3.0};
+	auto const overlapping =
+			interval<double>{0.0, 2.0} == interval<double>{1.0, 3.0};
 	STATIC_REQUIRE_FALSE(std::is_convertible_v<decltype(overlapping), bool>);
 
 	REQUIRE(contingent(overlapping));
@@ -35,8 +36,8 @@ TEST_CASE("interval relations expose set-valued truth without implicit bool", "[
 	REQUIRE(vacuous(interval<double>::empty() == interval<double>{1.0, 2.0}));
 }
 
-TEST_CASE("interval relations support scalar operands and if_else", "[intervals]")
-{
+TEST_CASE("interval relations support scalar operands and if_else",
+          "[intervals]") {
 	using quest_qsvt::intervals::always;
 	using quest_qsvt::intervals::contingent;
 	using quest_qsvt::intervals::if_else;
@@ -49,17 +50,19 @@ TEST_CASE("interval relations support scalar operands and if_else", "[intervals]
 	REQUIRE(always(4.0 > x));
 
 	auto const branch_result = if_else(x < 2.0, branch::left, branch::right);
-	REQUIRE(branch_result.to_bits() == set<branch>{branch::left, branch::right}.to_bits());
+	REQUIRE(branch_result.to_bits() ==
+	        set<branch>{branch::left, branch::right}.to_bits());
 }
 
-TEST_CASE("equality constraints narrow both sides to their intersection", "[intervals]")
-{
+TEST_CASE("equality constraints narrow both sides to their intersection",
+          "[intervals]") {
 	using quest_qsvt::intervals::constrain;
 	using quest_qsvt::intervals::constraint_status;
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
 
-	auto const result = constrain(interval<double>{0.0, 3.0} == interval<double>{2.0, 5.0});
+	auto const result =
+			constrain(interval<double>{0.0, 3.0} == interval<double>{2.0, 5.0});
 
 	REQUIRE(result.left.status == constraint_status::narrowed);
 	REQUIRE(result.right.status == constraint_status::narrowed);
@@ -67,8 +70,8 @@ TEST_CASE("equality constraints narrow both sides to their intersection", "[inte
 	REQUIRE(same_interval(result.right.value, interval<double>{2.0, 3.0}));
 }
 
-TEST_CASE("ordering constraints narrow conservatively without expanding inputs", "[intervals]")
-{
+TEST_CASE("ordering constraints narrow conservatively without expanding inputs",
+          "[intervals]") {
 	using quest_qsvt::intervals::constrain;
 	using quest_qsvt::intervals::constraint_status;
 	using quest_qsvt::intervals::interval;
@@ -86,21 +89,22 @@ TEST_CASE("ordering constraints narrow conservatively without expanding inputs",
 	REQUIRE(right.contains(result.right.value));
 }
 
-TEST_CASE("unsatisfiable constraints return empty values", "[intervals]")
-{
+TEST_CASE("unsatisfiable constraints return empty values", "[intervals]") {
 	using quest_qsvt::intervals::constrain;
 	using quest_qsvt::intervals::constrain_left;
 	using quest_qsvt::intervals::constraint_status;
 	using quest_qsvt::intervals::interval;
 
 	auto const singleton_inequality =
-		constrain(interval<double>::point(2.0) != interval<double>::point(2.0));
+			constrain(interval<double>::point(2.0) != interval<double>::point(2.0));
 	REQUIRE(singleton_inequality.left.status == constraint_status::unsatisfiable);
-	REQUIRE(singleton_inequality.right.status == constraint_status::unsatisfiable);
+	REQUIRE(singleton_inequality.right.status ==
+	        constraint_status::unsatisfiable);
 	REQUIRE(singleton_inequality.left.value.is_empty());
 	REQUIRE(singleton_inequality.right.value.is_empty());
 
-	auto const impossible_order = constrain_left(interval<double>{4.0, 5.0} < 3.0);
+	auto const impossible_order =
+			constrain_left(interval<double>{4.0, 5.0} < 3.0);
 	REQUIRE(impossible_order.status == constraint_status::unsatisfiable);
 	REQUIRE(impossible_order.value.is_empty());
 }

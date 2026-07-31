@@ -7,8 +7,8 @@
 #include "polynomial.hpp"
 #include "qsp_solver.hpp"
 
-#include <expected>
 #include <complex>
+#include <expected>
 #include <functional>
 #include <optional>
 #include <span>
@@ -18,9 +18,9 @@
 #include <variant>
 #include <vector>
 
-#include <Eigen/Dense>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
+#include <Eigen/Dense>
 
 namespace qsvt::cli_driver {
 
@@ -37,14 +37,16 @@ using PolyHermite =
 		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Hermite>;
 using PolyLaguerre =
 		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Laguerre>;
-using PolyJacobi =
-		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Jacobi>;
+using PolyJacobi = qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Jacobi>;
 using PolyLaurent =
 		qsp_poly::Polynomial<ComplexScalar, qsp_poly::Basis::Laurent>;
 
-using PolyVariant =
-		std::variant<PolyMonomial, PolyChebyshev, PolyHermite, PolyLaguerre,
-		             PolyJacobi, PolyLaurent>;
+using PolyVariant = std::variant<PolyMonomial,
+                                 PolyChebyshev,
+                                 PolyHermite,
+                                 PolyLaguerre,
+                                 PolyJacobi,
+                                 PolyLaurent>;
 
 [[nodiscard]] auto basis_name(utils::reader::json::Basis basis)
 		-> std::string_view;
@@ -65,8 +67,8 @@ using PolyVariant =
 		bool warn_unused_parameters = false)
 		-> std::expected<PolyVariant, std::string>;
 
-[[nodiscard]] auto make_chebyshev_polynomial(std::span<double const> coefficients)
-		-> PolyChebyshev;
+[[nodiscard]] auto make_chebyshev_polynomial(
+		std::span<double const> coefficients) -> PolyChebyshev;
 
 [[nodiscard]] auto make_inverse_chebyshev_polynomial(
 		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
@@ -76,11 +78,10 @@ using PolyVariant =
 		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
 		-> utils::reader::json::Polynomial;
 
-[[nodiscard]] auto select_inverse_catalog(
-		double condition_number,
-		double max_error)
+[[nodiscard]] auto select_inverse_catalog(double condition_number,
+                                          double max_error)
 		-> std::expected<utils::reader::inverse::PennylaneInverseCatalog::Selection,
-		                 std::string>;
+                     std::string>;
 
 [[nodiscard]] auto format_epsilon_bucket(double epsilon) -> std::string;
 
@@ -89,7 +90,8 @@ using PolyVariant =
 		-> std::string;
 
 void log_inverse_selection(
-		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection);
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const&
+				selection);
 
 namespace detail {
 
@@ -112,7 +114,8 @@ template <typename Result, typename TryFamily>
 		if (result) {
 			if (idx != 0U) {
 				spdlog::warn(
-						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket {} after {}",
+						"Relaxed Pennylane inverse max error to epsilon={} in kappa bucket "
+						"{} after {}",
 						format_epsilon_bucket(family.epsilon), selection.kappa_bucket,
 						messages.relaxed_after);
 			}
@@ -123,7 +126,8 @@ template <typename Result, typename TryFamily>
 		if (idx + 1U < selection.families.size()) {
 			auto const& next_family = selection.families[idx + 1U].get();
 			spdlog::warn(
-					"{} for Pennylane inverse family '{}' (epsilon={}): {}. Retrying with looser epsilon={}",
+					"{} for Pennylane inverse family '{}' (epsilon={}): {}. Retrying "
+					"with looser epsilon={}",
 					messages.retry_prefix, family.id,
 					format_epsilon_bucket(family.epsilon), last_error,
 					format_epsilon_bucket(next_family.epsilon));
@@ -133,10 +137,11 @@ template <typename Result, typename TryFamily>
 	if (messages.exhausted_prefix.empty()) {
 		return std::unexpected(last_error);
 	}
-	return std::unexpected(fmt::format(
-			"{} for the Pennylane inverse catalog in kappa bucket {} after trying epsilon buckets {}. Last error: {}",
-			messages.exhausted_prefix, selection.kappa_bucket,
-			format_inverse_relaxation_path(selection), last_error));
+	return std::unexpected(
+			fmt::format("{} for the Pennylane inverse catalog in kappa bucket {} "
+	                "after trying epsilon buckets {}. Last error: {}",
+	                messages.exhausted_prefix, selection.kappa_bucket,
+	                format_inverse_relaxation_path(selection), last_error));
 }
 
 }  // namespace detail
@@ -168,7 +173,6 @@ class QuestEnvGuard {
 	auto operator=(QuestEnvGuard const&) -> QuestEnvGuard& = delete;
 	QuestEnvGuard(QuestEnvGuard&&) = delete;
 	auto operator=(QuestEnvGuard&&) -> QuestEnvGuard& = delete;
-
 };
 
 }  // namespace qsvt::cli_driver

@@ -20,16 +20,18 @@ constexpr std::string_view kOriginalColsAttr = "original_cols";
 constexpr std::string_view kPaddedRowsAttr = "padded_rows";
 constexpr std::string_view kPaddedColsAttr = "padded_cols";
 
-[[nodiscard]] auto read_attr_i64(h5pp::File const& file,
-                                 std::string_view attr)
+[[nodiscard]] auto read_attr_i64(h5pp::File const& file, std::string_view attr)
 		-> std::expected<std::int64_t, BlockEncodingIoError> {
 	try {
-		return file.readAttribute<std::int64_t>(std::string{kGroup}, std::string{attr});
+		return file.readAttribute<std::int64_t>(std::string{kGroup},
+		                                        std::string{attr});
 	} catch (std::exception const& e) {
-		spdlog::error("readAttribute('{}','{}') failed: {}", kGroup, attr, e.what());
+		spdlog::error("readAttribute('{}','{}') failed: {}", kGroup, attr,
+		              e.what());
 		return std::unexpected(BlockEncodingIoError::MetadataMissing);
 	} catch (...) {
-		spdlog::error("readAttribute('{}','{}') failed: unknown error", kGroup, attr);
+		spdlog::error("readAttribute('{}','{}') failed: unknown error", kGroup,
+		              attr);
 		return std::unexpected(BlockEncodingIoError::MetadataMissing);
 	}
 }
@@ -40,10 +42,12 @@ constexpr std::string_view kPaddedColsAttr = "padded_cols";
 	try {
 		return file.readAttribute<double>(std::string{kGroup}, std::string{attr});
 	} catch (std::exception const& e) {
-		spdlog::error("readAttribute('{}','{}') failed: {}", kGroup, attr, e.what());
+		spdlog::error("readAttribute('{}','{}') failed: {}", kGroup, attr,
+		              e.what());
 		return std::unexpected(BlockEncodingIoError::MetadataMissing);
 	} catch (...) {
-		spdlog::error("readAttribute('{}','{}') failed: unknown error", kGroup, attr);
+		spdlog::error("readAttribute('{}','{}') failed: unknown error", kGroup,
+		              attr);
 		return std::unexpected(BlockEncodingIoError::MetadataMissing);
 	}
 }
@@ -89,10 +93,12 @@ auto read_block_encoding(std::filesystem::path const& fpath)
 	try {
 		file = h5pp::File(fpath.string(), h5pp::FileAccess::READONLY);
 	} catch (std::exception const& e) {
-		spdlog::error("failed to open '{}' for reading: {}", fpath.string(), e.what());
+		spdlog::error("failed to open '{}' for reading: {}", fpath.string(),
+		              e.what());
 		return std::unexpected(BlockEncodingIoError::OpenFailed);
 	} catch (...) {
-		spdlog::error("failed to open '{}' for reading: unknown error", fpath.string());
+		spdlog::error("failed to open '{}' for reading: unknown error",
+		              fpath.string());
 		return std::unexpected(BlockEncodingIoError::OpenFailed);
 	}
 
@@ -100,7 +106,8 @@ auto read_block_encoding(std::filesystem::path const& fpath)
 		spdlog::error("group '{}' missing in '{}'", kGroup, fpath.string());
 		return std::unexpected(BlockEncodingIoError::GroupMissing);
 	}
-	if (!file.linkExists(std::string{kUDataset}) || !file.linkExists(std::string{kPiLDataset}) ||
+	if (!file.linkExists(std::string{kUDataset}) ||
+	    !file.linkExists(std::string{kPiLDataset}) ||
 	    !file.linkExists(std::string{kPiRDataset})) {
 		spdlog::error("block-encoding datasets missing in '{}'", fpath.string());
 		return std::unexpected(BlockEncodingIoError::DatasetMissing);
@@ -112,7 +119,8 @@ auto read_block_encoding(std::filesystem::path const& fpath)
 	auto original_cols = read_attr_i64(file, kOriginalColsAttr);
 	auto padded_rows = read_attr_i64(file, kPaddedRowsAttr);
 	auto padded_cols = read_attr_i64(file, kPaddedColsAttr);
-	if (!alpha || !original_rows || !original_cols || !padded_rows || !padded_cols) {
+	if (!alpha || !original_rows || !original_cols || !padded_rows ||
+	    !padded_cols) {
 		return std::unexpected(BlockEncodingIoError::MetadataMissing);
 	}
 
@@ -125,8 +133,9 @@ auto read_block_encoding(std::filesystem::path const& fpath)
 		              fpath.string(), e.what());
 		return std::unexpected(BlockEncodingIoError::ReadFailed);
 	} catch (...) {
-		spdlog::error("failed to read block-encoding datasets from '{}': unknown error",
-		              fpath.string());
+		spdlog::error(
+				"failed to read block-encoding datasets from '{}': unknown error",
+				fpath.string());
 		return std::unexpected(BlockEncodingIoError::ReadFailed);
 	}
 
@@ -138,8 +147,8 @@ auto read_block_encoding(std::filesystem::path const& fpath)
 
 	auto valid = validate_shapes(encoding);
 	if (!valid) {
-		spdlog::error("stored block encoding '{}' is inconsistent: {}", fpath.string(),
-		              to_string(valid.error()));
+		spdlog::error("stored block encoding '{}' is inconsistent: {}",
+		              fpath.string(), to_string(valid.error()));
 		return std::unexpected(valid.error());
 	}
 
@@ -158,10 +167,12 @@ auto write_block_encoding(std::filesystem::path const& fpath,
 	try {
 		file = h5pp::File(fpath.string(), h5pp::FileAccess::REPLACE);
 	} catch (std::exception const& e) {
-		spdlog::error("failed to open '{}' for writing: {}", fpath.string(), e.what());
+		spdlog::error("failed to open '{}' for writing: {}", fpath.string(),
+		              e.what());
 		return std::unexpected(BlockEncodingIoError::OpenFailed);
 	} catch (...) {
-		spdlog::error("failed to open '{}' for writing: unknown error", fpath.string());
+		spdlog::error("failed to open '{}' for writing: unknown error",
+		              fpath.string());
 		return std::unexpected(BlockEncodingIoError::OpenFailed);
 	}
 
@@ -169,7 +180,8 @@ auto write_block_encoding(std::filesystem::path const& fpath,
 		file.writeDataset(encoding.U, std::string{kUDataset});
 		file.writeDataset(encoding.PiL, std::string{kPiLDataset});
 		file.writeDataset(encoding.PiR, std::string{kPiRDataset});
-		file.writeAttribute(encoding.alpha, std::string{kGroup}, std::string{kAlphaAttr});
+		file.writeAttribute(encoding.alpha, std::string{kGroup},
+		                    std::string{kAlphaAttr});
 		file.writeAttribute(encoding.original_rows, std::string{kGroup},
 		                    std::string{kOriginalRowsAttr});
 		file.writeAttribute(encoding.original_cols, std::string{kGroup},
@@ -179,10 +191,12 @@ auto write_block_encoding(std::filesystem::path const& fpath,
 		file.writeAttribute(encoding.padded_cols, std::string{kGroup},
 		                    std::string{kPaddedColsAttr});
 	} catch (std::exception const& e) {
-		spdlog::error("failed to write block encoding '{}': {}", fpath.string(), e.what());
+		spdlog::error("failed to write block encoding '{}': {}", fpath.string(),
+		              e.what());
 		return std::unexpected(BlockEncodingIoError::WriteFailed);
 	} catch (...) {
-		spdlog::error("failed to write block encoding '{}': unknown error", fpath.string());
+		spdlog::error("failed to write block encoding '{}': unknown error",
+		              fpath.string());
 		return std::unexpected(BlockEncodingIoError::WriteFailed);
 	}
 

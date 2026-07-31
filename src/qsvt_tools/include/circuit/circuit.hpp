@@ -59,8 +59,7 @@ class SemanticCircuitView final {
 			: owner_{other.owner_} {}
 	auto operator=(SemanticCircuitView const&) noexcept
 			-> SemanticCircuitView& = default;
-	auto operator=(SemanticCircuitView&& other) noexcept
-			-> SemanticCircuitView& {
+	auto operator=(SemanticCircuitView&& other) noexcept -> SemanticCircuitView& {
 		owner_ = other.owner_;
 		return *this;
 	}

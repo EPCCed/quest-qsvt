@@ -55,12 +55,11 @@ using GeneralizedDiagnostic = auto (*)(GQSVTTransform const&,
                                        ErrorEstimationOptions const&)
 		-> std::expected<EmpiricalTransformEvidence, GuaranteeError>;
 
-static_assert(std::same_as<decltype(static_cast<StandardEstimate>(
-															 &qsvt_tools::analysis::estimate_standard)),
+static_assert(std::same_as<decltype(&qsvt_tools::analysis::estimate_standard),
                            StandardEstimate>);
-static_assert(std::same_as<decltype(static_cast<GeneralizedEstimate>(
-															 &qsvt_tools::analysis::estimate_generalized)),
-                           GeneralizedEstimate>);
+static_assert(
+		std::same_as<decltype(&qsvt_tools::analysis::estimate_generalized),
+                 GeneralizedEstimate>);
 static_assert(
 		std::same_as<decltype(static_cast<StandardDiagnostic>(
 										 &qsvt_tools::analysis::estimate_empirical_transform)),
@@ -866,7 +865,7 @@ TEST_CASE("complex Rademacher sampling has a portable seed contract",
 			std::pair{1, 1},   std::pair{-1, -1}, std::pair{-1, 1}, std::pair{1, -1},
 			std::pair{-1, -1}, std::pair{-1, -1}, std::pair{-1, 1}, std::pair{-1, -1},
 	};
-	for (auto const [real, imaginary] : expected) {
+	for (auto const& [real, imaginary] : expected) {
 		auto const sampled =
 				qsvt_tools::analysis::detail::complex_rademacher(engine);
 		CHECK((sampled.real() > 0.0 ? 1 : -1) == real);

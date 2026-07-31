@@ -1,11 +1,11 @@
-#include <complex>
 #include <cmath>
+#include <complex>
 #include <initializer_list>
 #include <map>
 #include <numeric>
 #include <optional>
-#include <ranges>
 #include <random>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -21,8 +21,8 @@
 #include <Eigen/Eigen>
 
 #include "formatter.hpp"
-#include "nlft_bench_models.hpp"
 #include "nlft.hpp"
+#include "nlft_bench_models.hpp"
 #include "polynomial.hpp"
 #include "random_poly_helpers.hpp"
 #include "weiss.hpp"
@@ -47,13 +47,16 @@ double compute_L_infinity_error(Eigen::MatrixBase<Derived> const& original,
 }
 
 template <typename Poly>
-auto enforce_contractivity_by_l1(Poly const& poly, double target_sup = 0.5) -> Poly {
+auto enforce_contractivity_by_l1(Poly const& poly, double target_sup = 0.5)
+		-> Poly {
 	using scalar_type = typename Poly::scalar_type;
 	using real_type = qsp_tools::real_t<scalar_type>;
 	auto const& coeffs = poly.coeffs_dense();
-	real_type const l1 = std::accumulate(
-			coeffs.begin(), coeffs.end(), real_type{0},
-			[](real_type acc, scalar_type const& coeff) { return acc + std::abs(coeff); });
+	real_type const l1 =
+			std::accumulate(coeffs.begin(), coeffs.end(), real_type{0},
+	                    [](real_type acc, scalar_type const& coeff) {
+												return acc + std::abs(coeff);
+											});
 
 	if (l1 <= real_type{0} || l1 <= static_cast<real_type>(target_sup)) {
 		return poly;
@@ -229,12 +232,10 @@ auto scale_to_eta(PolyType const& poly, double eta = 0.5) -> PolyType {
 auto make_industrial_inverse() -> polynomial::Monomial<S> {
 	Eigen::VectorX<S> coeffs(16);
 	coeffs << S{0.0, 0.0}, S{5.687499981705958, 0.0}, S{0.0, 0.0},
-			S{-39.00312529727978, 0.0}, S{0.0, 0.0},
-			S{147.49218470787685, 0.0}, S{0.0, 0.0},
-			S{-336.75880901595315, 0.0}, S{0.0, 0.0},
-			S{476.1441175137327, 0.0}, S{0.0, 0.0},
-			S{-407.9015577146133, 0.0}, S{0.0, 0.0},
-			S{193.9757595753754, 0.0}, S{0.0, 0.0},
+			S{-39.00312529727978, 0.0}, S{0.0, 0.0}, S{147.49218470787685, 0.0},
+			S{0.0, 0.0}, S{-336.75880901595315, 0.0}, S{0.0, 0.0},
+			S{476.1441175137327, 0.0}, S{0.0, 0.0}, S{-407.9015577146133, 0.0},
+			S{0.0, 0.0}, S{193.9757595753754, 0.0}, S{0.0, 0.0},
 			S{-39.286229787424425, 0.0};
 	return scale_to_eta(polynomial::Monomial<S>{std::move(coeffs)}, 0.5);
 }
@@ -270,8 +271,7 @@ auto solver_targets() -> std::map<std::string, SolverTarget>& {
 
 		auto chebyshev =
 				test::qsp::random_poly<polynomial::Chebyshev<S>>(200, 0.5, rng);
-		auto chebyshev_m =
-				chebyshev.convert_to<polynomial::Basis::Monomial>();
+		auto chebyshev_m = chebyshev.convert_to<polynomial::Basis::Monomial>();
 		if (!chebyshev_m) {
 			throw std::runtime_error("chebyshev->monomial conversion failed");
 		}
@@ -289,8 +289,7 @@ auto solver_targets() -> std::map<std::string, SolverTarget>& {
 
 		auto laguerre =
 				test::qsp::random_poly<polynomial::Laguerre<S>>(200, 0.5, rng);
-		auto laguerre_m =
-				laguerre.convert_to<polynomial::Basis::Monomial>();
+		auto laguerre_m = laguerre.convert_to<polynomial::Basis::Monomial>();
 		if (!laguerre_m) {
 			throw std::runtime_error("laguerre->monomial conversion failed");
 		}
@@ -305,7 +304,8 @@ auto solver_targets() -> std::map<std::string, SolverTarget>& {
 		out.emplace("random_basis_jacobi_d200",
 		            SolverTarget{.degree = 200, .poly = jacobi_m.value()});
 
-		auto laurent = test::qsp::random_poly<polynomial::Laurent<S>>(200, 0.5, rng);
+		auto laurent =
+				test::qsp::random_poly<polynomial::Laurent<S>>(200, 0.5, rng);
 		out.emplace("random_basis_laurent_d200",
 		            SolverTarget{.degree = 200, .poly = laurent});
 
@@ -320,8 +320,9 @@ auto solver_targets() -> std::map<std::string, SolverTarget>& {
 			throw std::runtime_error(
 					"industrial filter chebyshev->monomial conversion failed");
 		}
-		out.emplace("industrial_filter_chebyshev_d127",
-		            SolverTarget{.degree = 127, .poly = industrial_filter_m.value()});
+		out.emplace(
+				"industrial_filter_chebyshev_d127",
+				SolverTarget{.degree = 127, .poly = industrial_filter_m.value()});
 
 		auto industrial_heat = make_heat_chebyshev(127);
 		auto industrial_heat_m =
@@ -370,14 +371,15 @@ static std::map<int, Poly>& targets() {
 		meter.measure([&] { return nlft::inverse_transform(a, b); });              \
 	}
 
-#define SOLVER_BENCH(_title, _key)                                                \
-	BENCHMARK_ADVANCED(_title)(Catch::Benchmark::Chronometer meter) {                \
-		auto const& target = solver_targets().at(_key);                                 \
-		meter.measure([&] {                                                             \
-			auto result = test::nlft_bench::run_solver_once(target.poly, target.degree); \
-			REQUIRE(result.has_value());                                                  \
-			return result.value();                                                        \
-		});                                                                              \
+#define SOLVER_BENCH(_title, _key)                                       \
+	BENCHMARK_ADVANCED(_title)(Catch::Benchmark::Chronometer meter) {      \
+		auto const& target = solver_targets().at(_key);                      \
+		meter.measure([&] {                                                  \
+			auto result =                                                      \
+					test::nlft_bench::run_solver_once(target.poly, target.degree); \
+			REQUIRE(result.has_value());                                       \
+			return result.value();                                             \
+		});                                                                  \
 	}
 
 TEST_CASE("Benchmark: Inverse Transformation (quick)",

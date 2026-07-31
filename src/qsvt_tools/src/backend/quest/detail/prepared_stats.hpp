@@ -120,8 +120,7 @@ template <std::size_t Size>
 			account_category(layout.coordinate_cover_cache);
 	auto const categories = std::array{
 			implementation, lowered,      bindings, metadata,   execution,
-			cache_owners,   cache_lookup, scratch,  coordinate,
-			coordinate_covers,
+			cache_owners,   cache_lookup, scratch,  coordinate, coordinate_covers,
 	};
 	auto const overflow = std::ranges::any_of(
 			categories, [](auto const& category) { return category.overflow; });

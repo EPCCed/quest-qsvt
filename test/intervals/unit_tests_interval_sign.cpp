@@ -4,8 +4,8 @@
 
 #include <limits>
 
-TEST_CASE("sign values support unary and multiplicative algebra", "[intervals]")
-{
+TEST_CASE("sign values support unary and multiplicative algebra",
+          "[intervals]") {
 	using quest_qsvt::intervals::sign;
 
 	REQUIRE(+sign::negative == sign::negative);
@@ -16,8 +16,7 @@ TEST_CASE("sign values support unary and multiplicative algebra", "[intervals]")
 	REQUIRE(sign::zero * sign::positive == sign::zero);
 }
 
-TEST_CASE("scalar sign classification is optional for NaN", "[intervals]")
-{
+TEST_CASE("scalar sign classification is optional for NaN", "[intervals]") {
 	using quest_qsvt::intervals::sgn;
 	using quest_qsvt::intervals::sign;
 
@@ -26,25 +25,28 @@ TEST_CASE("scalar sign classification is optional for NaN", "[intervals]")
 	REQUIRE(sgn(2.5F).value() == sign::positive);
 	REQUIRE_FALSE(sgn(std::numeric_limits<double>::quiet_NaN()).has_value());
 	REQUIRE((sign::negative * -2.0).value() == sign::positive);
-	REQUIRE_FALSE((sign::positive * std::numeric_limits<double>::quiet_NaN()).has_value());
+	REQUIRE_FALSE(
+			(sign::positive * std::numeric_limits<double>::quiet_NaN()).has_value());
 }
 
-TEST_CASE("interval sign classification includes every possible sign", "[intervals]")
-{
+TEST_CASE("interval sign classification includes every possible sign",
+          "[intervals]") {
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::sgn;
 	using quest_qsvt::intervals::sign;
 
 	REQUIRE(sgn(interval<double>::empty()).empty());
 	REQUIRE(sgn(interval<double>{-3.0, -0.5}).to_bits() ==
-			quest_qsvt::intervals::sign_set{sign::negative}.to_bits());
-	REQUIRE(sgn(interval<double>{0.0, 4.0}).contains(quest_qsvt::intervals::sign_set{
-		sign::zero,
-		sign::positive,
-	}));
-	REQUIRE(sgn(interval<double>{-1.0, 1.0}).contains(quest_qsvt::intervals::sign_set{
-		sign::negative,
-		sign::zero,
-		sign::positive,
-	}));
+	        quest_qsvt::intervals::sign_set{sign::negative}.to_bits());
+	REQUIRE(sgn(interval<double>{0.0, 4.0})
+	            .contains(quest_qsvt::intervals::sign_set{
+									sign::zero,
+									sign::positive,
+							}));
+	REQUIRE(sgn(interval<double>{-1.0, 1.0})
+	            .contains(quest_qsvt::intervals::sign_set{
+									sign::negative,
+									sign::zero,
+									sign::positive,
+							}));
 }

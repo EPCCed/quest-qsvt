@@ -320,8 +320,7 @@ auto probe_checked_stats_add(std::size_t first, std::size_t second) noexcept
 
 }  // namespace testing
 
-auto logical_gate_count_checked(FrozenGraph const& graph)
-		-> LogicalGateCount {
+auto logical_gate_count_checked(FrozenGraph const& graph) -> LogicalGateCount {
 	auto result = LogicalGateCount{};
 	auto const view = SemanticView{graph};
 	auto root = view.root();
@@ -425,8 +424,7 @@ auto logical_gate_count_checked(FrozenGraph const& graph)
 	return result;
 }
 
-auto storage_stats_semantic(void const* graph_pointer)
-		-> CircuitStorageStats {
+auto storage_stats_semantic(void const* graph_pointer) -> CircuitStorageStats {
 	auto const graph_pointers = std::array{graph_pointer};
 	return storage_stats_semantic(graph_pointers);
 }

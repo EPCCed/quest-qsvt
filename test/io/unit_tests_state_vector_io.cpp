@@ -7,16 +7,16 @@
 #include <string>
 #include <vector>
 
-#include <Eigen/Dense>
 #include <fmt/format.h>
 #include <h5pp/h5pp.h>
+#include <Eigen/Dense>
 
 #include <state_vector_io.hpp>
 #include "test_helpers.hpp"
 
 using utils::io::state_vector::read_state_vector;
-using utils::io::state_vector::write_state_vector;
 using utils::io::state_vector::StateIoError;
+using utils::io::state_vector::write_state_vector;
 
 namespace {
 struct TempPath {
@@ -87,9 +87,10 @@ TEST_CASE("state vector reader accepts real64 datasets",
 
 	auto const read_res = read_state_vector(tmp.path);
 	REQUIRE(read_res);
-	Eigen::VectorXcd expected = Eigen::Map<Eigen::VectorXd const>(
-			payload.data(), static_cast<Eigen::Index>(payload.size()))
-	                               .cast<std::complex<double>>();
+	Eigen::VectorXcd expected =
+			Eigen::Map<Eigen::VectorXd const>(
+					payload.data(), static_cast<Eigen::Index>(payload.size()))
+					.cast<std::complex<double>>();
 	CHECK_THAT(test::support::dense_abs_diffs(*read_res, expected),
 	           Catch::Matchers::AllMatch(Catch::Matchers::WithinAbs(0.0, 1e-12)));
 }

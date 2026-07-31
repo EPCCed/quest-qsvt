@@ -3,17 +3,16 @@
 //
 #include "io_manager.hpp"
 
-#include <vector>
 #include <string_view>
+#include <vector>
 
 namespace {
 using namespace std::literals::string_view_literals;
 constexpr std::array<std::string_view, 2> FORMAT_REGISTRY{"HDF5"sv, "JSON"sv};
-}
-
+}  // namespace
 
 namespace io {
-auto supported_formats() -> std::span<const std::string_view> {
+auto supported_formats() -> std::span<std::string_view const> {
 	return FORMAT_REGISTRY;
 }
 

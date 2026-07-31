@@ -172,7 +172,7 @@ auto coordinate_oracle_encoding()
 		-> qsvt_tools::encoding::ProjectedUnitaryEncodingCircuit {
 	auto projector = qsvt_tools::circuit::make_projector(
 			qsvt_tools::circuit::CoordinateProjector{.dimension = 2U,
-			                                           .basis_indices = {0U}});
+	                                             .basis_indices = {0U}});
 	REQUIRE(projector);
 	auto oracle = qsvt_tools::circuit::freeze(
 			qsvt_tools::circuit::gate(qsvt_tools::gates::ProjectorReflection{
@@ -189,8 +189,8 @@ auto coordinate_oracle_encoding()
 	REQUIRE(ancillas);
 	auto layout =
 			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::layout(
-					std::move(*ancillas),
-					std::vector{qsvt_tools::circuit::Qubit{0U}}, *isometry, *projector);
+					std::move(*ancillas), std::vector{qsvt_tools::circuit::Qubit{0U}},
+					*isometry, *projector);
 	auto left =
 			qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::subspace(
 					std::move(layout), *projector);
@@ -202,8 +202,8 @@ auto coordinate_oracle_encoding()
 							.provenance = "coordinate oracle aggregation fixture",
 					});
 	return qsvt_tools::encoding::detail::ProjectedEncodingFactoryAccess::encoding(
-			std::move(*oracle), std::move(left), std::move(right), 1.0, 1U, true,
-			0.0, 0.0, std::move(guarantee));
+			std::move(*oracle), std::move(left), std::move(right), 1.0, 1U, true, 0.0,
+			0.0, std::move(guarantee));
 }
 
 auto identity_controls(qsvt_tools::GQSVTParity parity)

@@ -58,11 +58,11 @@ struct EmbeddedArgs {
 };
 
 using ConfigResult = std::expected<qsvt::driver::CliConfig, std::string>;
-using PresetResult = std::expected<std::optional<InitialStatePreset>, std::string>;
+using PresetResult =
+		std::expected<std::optional<InitialStatePreset>, std::string>;
 using MethodResult = std::expected<QSVTMethod, std::string>;
 using PostselectionResult = std::expected<PostselectionMode, std::string>;
-using StrategyResult =
-		std::expected<qsvt_tools::GQSVTStrategy, std::string>;
+using StrategyResult = std::expected<qsvt_tools::GQSVTStrategy, std::string>;
 using InverseErrorResult = std::expected<double, std::string>;
 
 [[nodiscard]] auto maybe_path(std::filesystem::path const& path)
@@ -79,7 +79,8 @@ using InverseErrorResult = std::expected<double, std::string>;
 	}
 	auto const preset = qsvt::driver::parse_init_state(name);
 	if (!preset) {
-		return std::unexpected("unsupported init-state preset '" + std::string{name} + "'");
+		return std::unexpected("unsupported init-state preset '" +
+		                       std::string{name} + "'");
 	}
 	return preset;
 }
@@ -97,7 +98,7 @@ using InverseErrorResult = std::expected<double, std::string>;
 	auto const mode = qsvt::driver::parse_postselection(name);
 	if (!mode) {
 		return std::unexpected("unsupported postselection mode '" +
-		                      std::string{name} + "'");
+		                       std::string{name} + "'");
 	}
 	return *mode;
 }
@@ -107,7 +108,7 @@ using InverseErrorResult = std::expected<double, std::string>;
 	auto const strategy = qsvt::driver::parse_generalized_strategy(name);
 	if (!strategy) {
 		return std::unexpected("unsupported generalized strategy '" +
-		                      std::string{name} + "'");
+		                       std::string{name} + "'");
 	}
 	return *strategy;
 }
@@ -123,8 +124,8 @@ using InverseErrorResult = std::expected<double, std::string>;
 	if (name == "0.001") {
 		return 0.001;
 	}
-	return std::unexpected("unsupported inverse max error '" +
-	                      std::string{name} + "'");
+	return std::unexpected("unsupported inverse max error '" + std::string{name} +
+	                       "'");
 }
 
 void set_log_level(RootArgs const& root) {
@@ -139,8 +140,8 @@ void set_log_level(RootArgs const& root) {
 	spdlog::set_level(spdlog::level::info);
 }
 
-[[nodiscard]] auto build_solve_config(RootArgs const& root, SolveArgs const& raw)
-		-> ConfigResult {
+[[nodiscard]] auto build_solve_config(RootArgs const& root,
+                                      SolveArgs const& raw) -> ConfigResult {
 	bool const rhs_selected = !raw.rhs_state_file.empty();
 	bool const preset_selected = !raw.init_state_name.empty();
 	if (static_cast<int>(rhs_selected) + static_cast<int>(preset_selected) != 1) {
@@ -193,24 +194,26 @@ void set_log_level(RootArgs const& root) {
 }
 
 [[nodiscard]] auto build_embedded_config(RootArgs const& root,
-	                                     EmbeddedArgs const& raw)
+                                         EmbeddedArgs const& raw)
 		-> ConfigResult {
 	bool const matrix_selected = !raw.matrix_path.empty();
 	bool const operator_selected = !raw.embedded_operator_file.empty();
 	if (static_cast<int>(matrix_selected) + static_cast<int>(operator_selected) !=
 	    1) {
 		return std::unexpected(
-				"'embedded' requires exactly one of --matrix or --embedded-operator-file");
+				"'embedded' requires exactly one of --matrix or "
+				"--embedded-operator-file");
 	}
 
 	bool const state_selected = !raw.state_file.empty();
 	bool const data_selected = !raw.data_state_file.empty();
 	bool const preset_selected = !raw.init_state_name.empty();
 	if (static_cast<int>(state_selected) + static_cast<int>(data_selected) +
-	            static_cast<int>(preset_selected) !=
+	        static_cast<int>(preset_selected) !=
 	    1) {
 		return std::unexpected(
-				"'embedded' requires exactly one of --state-file, --data-state-file, or --init-state");
+				"'embedded' requires exactly one of --state-file, --data-state-file, "
+				"or --init-state");
 	}
 
 	auto const method = parse_method_name(raw.method_name);
@@ -264,8 +267,7 @@ auto configure_root(CLI::App& app) -> RootFlagOptions {
 	app.subcommand_fallthrough(false);
 	app.fallthrough();
 
-	auto* verbose_flag =
-			app.add_flag("-v,--verbose", "Enable verbose logging");
+	auto* verbose_flag = app.add_flag("-v,--verbose", "Enable verbose logging");
 	auto* quiet_flag =
 			app.add_flag("-q,--quiet", "Suppress informational logging");
 	verbose_flag->excludes(quiet_flag);
@@ -278,12 +280,12 @@ void add_shared_formatting(CLI::App& cmd) {
 }
 
 void add_qsp_option(CLI::App& cmd,
-	                std::filesystem::path& path,
-	                std::string_view group,
-	                bool required) {
+                    std::filesystem::path& path,
+                    std::string_view group,
+                    bool required) {
 	auto* option =
 			cmd.add_option("--qsp", path,
-			               "JSON input describing QSP, GQSP, or polynomial payloads")
+	                   "JSON input describing QSP, GQSP, or polynomial payloads")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group(std::string{group});
@@ -295,26 +297,20 @@ void add_qsp_option(CLI::App& cmd,
 void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 	add_shared_formatting(cmd);
 
-	auto method_choices =
-			CLI::CheckedTransformer({{"generalized", "generalized"},
-			                         {"classic", "classic"}},
-			                        CLI::ignore_case);
+	auto method_choices = CLI::CheckedTransformer(
+			{{"generalized", "generalized"}, {"classic", "classic"}},
+			CLI::ignore_case);
 	auto generalized_strategy_choices =
 			CLI::CheckedTransformer({{"auto", "auto"},
-			                         {"direct-hermitian", "direct-hermitian"},
-			                         {"hermitianized", "hermitianized"},
-			                         {"multiplication", "multiplication"}},
-			                        CLI::ignore_case);
-	auto inverse_error_choices =
-			CLI::CheckedTransformer({{"0.1", "0.1"},
-			                         {"0.01", "0.01"},
-			                         {"0.001", "0.001"}},
-			                        CLI::ignore_case);
-	auto init_choices =
-			CLI::CheckedTransformer({{"zero", "zero"},
-			                         {"plus", "plus"},
-			                         {"random", "random"}},
-			                        CLI::ignore_case);
+	                             {"direct-hermitian", "direct-hermitian"},
+	                             {"hermitianized", "hermitianized"},
+	                             {"multiplication", "multiplication"}},
+	                            CLI::ignore_case);
+	auto inverse_error_choices = CLI::CheckedTransformer(
+			{{"0.1", "0.1"}, {"0.01", "0.01"}, {"0.001", "0.001"}}, CLI::ignore_case);
+	auto init_choices = CLI::CheckedTransformer(
+			{{"zero", "zero"}, {"plus", "plus"}, {"random", "random"}},
+			CLI::ignore_case);
 
 	cmd.add_option("-m,--matrix", raw.matrix_path,
 	               "Input original-space matrix file (.h5)")
@@ -322,30 +318,31 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 			->check(CLI::ExistingFile)
 			->type_name("FILE")
 			->group("Inputs");
-	add_qsp_option(
-			cmd, raw.qsp_path, "Inputs", false);
+	add_qsp_option(cmd, raw.qsp_path, "Inputs", false);
 
 	auto* rhs_option =
-			cmd.add_option("--rhs-state-file", raw.rhs_state_file,
-			               "Load the original-space right-hand side b from an HDF5 file")
+			cmd.add_option(
+						 "--rhs-state-file", raw.rhs_state_file,
+						 "Load the original-space right-hand side b from an HDF5 file")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("State source");
-	auto* init_option =
-			cmd.add_option("--init-state", raw.init_state_name,
-			               "Initialise |b> to a preset state")
-					->transform(init_choices)
-					->type_name("PRESET")
-					->group("State source");
+	auto* init_option = cmd.add_option("--init-state", raw.init_state_name,
+	                                   "Initialise |b> to a preset state")
+	                        ->transform(init_choices)
+	                        ->type_name("PRESET")
+	                        ->group("State source");
 	rhs_option->excludes(init_option);
 	init_option->excludes(rhs_option);
 
-	cmd.add_option("--state-output", raw.state_output,
-	               "Write the normalized original-space solution state to an HDF5 file")
+	cmd.add_option(
+				 "--state-output", raw.state_output,
+				 "Write the normalized original-space solution state to an HDF5 file")
 			->type_name("FILE")
 			->group("Outputs");
 	cmd.add_option("--solution-output", raw.solution_output,
-	               "Write the reconstructed original-space solution vector x to an HDF5 file")
+	               "Write the reconstructed original-space solution vector x to "
+	               "an HDF5 file")
 			->type_name("FILE")
 			->group("Outputs");
 
@@ -356,25 +353,27 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 			->capture_default_str()
 			->group("Algorithm");
 	cmd.add_option("--generalized-strategy", raw.generalized_strategy_name,
-	               "Generalized QSVT route to use (auto|direct-hermitian|hermitianized|multiplication)")
+	               "Generalized QSVT route to use "
+	               "(auto|direct-hermitian|hermitianized|multiplication)")
 			->transform(generalized_strategy_choices)
 			->type_name("ROUTE")
 			->capture_default_str()
 			->group("Algorithm");
 	auto* scale_option =
-			cmd.add_option("--transform-scale", raw.transform_scale,
-			               "Expected reciprocal scale factor c for custom solve payloads")
+			cmd.add_option(
+						 "--transform-scale", raw.transform_scale,
+						 "Expected reciprocal scale factor c for custom solve payloads")
 					->type_name("REAL")
 					->capture_default_str()
 					->group("Algorithm");
 	auto* inverse_error_option =
-			cmd.add_option(
-					"--inverse-max-error", raw.inverse_max_error_name,
-					"Requested maximum approximation bucket for the selected Pennylane inverse family (0.1|0.01|0.001)")
+			cmd.add_option("--inverse-max-error", raw.inverse_max_error_name,
+	                   "Requested maximum approximation bucket for the selected "
+	                   "Pennylane inverse family (0.1|0.01|0.001)")
 					->transform(inverse_error_choices)
 					->type_name("EPS")
 					->capture_default_str()
-			->group("Algorithm");
+					->group("Algorithm");
 
 	cmd.callback([&raw, scale_option, inverse_error_option]() {
 		raw.has_transform_scale = scale_option->count() > 0;
@@ -385,37 +384,32 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 	add_shared_formatting(cmd);
 
-	auto method_choices =
-			CLI::CheckedTransformer({{"generalized", "generalized"},
-			                         {"classic", "classic"}},
-			                        CLI::ignore_case);
+	auto method_choices = CLI::CheckedTransformer(
+			{{"generalized", "generalized"}, {"classic", "classic"}},
+			CLI::ignore_case);
 	auto generalized_strategy_choices =
 			CLI::CheckedTransformer({{"auto", "auto"},
-			                         {"direct-hermitian", "direct-hermitian"},
-			                         {"hermitianized", "hermitianized"},
-			                         {"multiplication", "multiplication"}},
-			                        CLI::ignore_case);
-	auto init_choices =
-			CLI::CheckedTransformer({{"zero", "zero"},
-			                         {"plus", "plus"},
-			                         {"random", "random"}},
-			                        CLI::ignore_case);
-	auto postselection_choices =
-			CLI::CheckedTransformer({{"auto", "auto"},
-			                         {"odd", "odd"},
-			                         {"even", "even"},
-			                         {"none", "none"}},
-			                        CLI::ignore_case);
+	                             {"direct-hermitian", "direct-hermitian"},
+	                             {"hermitianized", "hermitianized"},
+	                             {"multiplication", "multiplication"}},
+	                            CLI::ignore_case);
+	auto init_choices = CLI::CheckedTransformer(
+			{{"zero", "zero"}, {"plus", "plus"}, {"random", "random"}},
+			CLI::ignore_case);
+	auto postselection_choices = CLI::CheckedTransformer(
+			{{"auto", "auto"}, {"odd", "odd"}, {"even", "even"}, {"none", "none"}},
+			CLI::ignore_case);
 
 	auto* matrix_option =
 			cmd.add_option("-m,--matrix", raw.matrix_path,
-			               "Input original matrix file (.h5 supported by the loader)")
+	                   "Input original matrix file (.h5 supported by the loader)")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("Inputs");
 	auto* embedded_option =
 			cmd.add_option("--embedded-operator-file", raw.embedded_operator_file,
-			               "Load a serialized canonical block encoding instead of constructing one from --matrix")
+	                   "Load a serialized canonical block encoding instead of "
+	                   "constructing one from --matrix")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("Inputs");
@@ -424,19 +418,20 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 
 	auto* state_file_option =
 			cmd.add_option("--state-file", raw.state_file,
-			               "Load a full-register embedded state from an HDF5 file")
+	                   "Load a full-register embedded state from an HDF5 file")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("State source");
 	auto* data_state_option =
 			cmd.add_option("--data-state-file", raw.data_state_file,
-			               "Load a data-register state from an HDF5 file and embed it automatically")
+	                   "Load a data-register state from an HDF5 file and embed "
+	                   "it automatically")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("State source");
 	auto* init_option =
 			cmd.add_option("--init-state", raw.init_state_name,
-			               "Initialise the raw register to a preset state")
+	                   "Initialise the raw register to a preset state")
 					->transform(init_choices)
 					->type_name("PRESET")
 					->group("State source");
@@ -453,8 +448,9 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 			->group("Outputs");
 
 	add_qsp_option(cmd, raw.qsp_path, "Inputs", true);
-	cmd.add_option("--postselection", raw.postselection_name,
-	               "Embedded generalized-QSVT postselection mode (auto|odd|even|none)")
+	cmd.add_option(
+				 "--postselection", raw.postselection_name,
+				 "Embedded generalized-QSVT postselection mode (auto|odd|even|none)")
 			->transform(postselection_choices)
 			->type_name("MODE")
 			->capture_default_str()
@@ -466,7 +462,8 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 			->capture_default_str()
 			->group("Algorithm");
 	cmd.add_option("--generalized-strategy", raw.generalized_strategy_name,
-	               "Generalized QSVT route to use (auto|direct-hermitian|hermitianized|multiplication)")
+	               "Generalized QSVT route to use "
+	               "(auto|direct-hermitian|hermitianized|multiplication)")
 			->transform(generalized_strategy_choices)
 			->type_name("ROUTE")
 			->capture_default_str()

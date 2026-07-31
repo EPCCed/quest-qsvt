@@ -486,8 +486,8 @@ struct ReferenceAction final {
 	if (decomposition.info() != Eigen::Success) {
 		return std::unexpected(GuaranteeError::SVDNonconvergence);
 	}
-	auto const singular = decomposition.singularValues();
-	auto const k = static_cast<Eigen::Index>(singular.size());
+	auto const& singular = decomposition.singularValues();
+	auto const k = singular.size();
 	if (value.parity == GQSVTParity::Odd) {
 		auto const zero = value.polynomial(0.0);
 		if (!std::isfinite(zero.real()) || !std::isfinite(zero.imag()) ||

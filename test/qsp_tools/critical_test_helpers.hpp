@@ -21,10 +21,7 @@
 struct adapted_endpoint_scalar {
 	double value{};
 
-	constexpr operator double() const
-	{
-		return value;
-	}
+	constexpr operator double() const { return value; }
 };
 
 template <>
@@ -36,7 +33,8 @@ struct quest_qsvt::intervals::custom_scalar_traits<adapted_endpoint_scalar> {
 	static constexpr bool is_supported = true;
 	static constexpr bool is_production_endpoint = true;
 	static constexpr bool supports_directed_rounding = true;
-	static constexpr auto category = quest_qsvt::intervals::scalar_category::endpoint;
+	static constexpr auto category =
+			quest_qsvt::intervals::scalar_category::endpoint;
 };
 
 using namespace qsp_tools;

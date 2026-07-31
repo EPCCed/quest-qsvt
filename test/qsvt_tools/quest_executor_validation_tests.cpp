@@ -216,8 +216,8 @@ inline constexpr auto pauli_gate_cases = std::array{
 	auto payload = circuit::make_pauli_word(std::move(word));
 	REQUIRE(payload);
 	auto program = LoweredProgram{};
-	program.required_qubits = static_cast<std::uint32_t>(
-			std::ranges::max(targets, {}, &Qubit::value).value + 1U);
+	program.required_qubits =
+			std::ranges::max(targets, {}, &Qubit::value).value + 1U;
 	program.targets = std::move(targets);
 	program.scalars = gate.has_angle ? std::vector{0.25} : std::vector<double>{};
 	program.payloads.emplace_back(*payload);

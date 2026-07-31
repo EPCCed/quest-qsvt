@@ -22,9 +22,10 @@ auto projector_phase_unitary(Eigen::MatrixXcd const& projector, double phase)
 	std::complex<double> const positive =
 			std::exp(std::complex<double>{0.0, phase});
 	std::complex<double> const negative = std::conj(positive);
-	return (negative * Eigen::MatrixXcd::Identity(projector.rows(), projector.cols()) +
+	return (negative *
+	            Eigen::MatrixXcd::Identity(projector.rows(), projector.cols()) +
 	        (positive - negative) * projector)
-			.eval();
+	    .eval();
 }
 
 auto qubits_for_dimension(Eigen::Index dimension) -> std::optional<int> {
@@ -35,7 +36,7 @@ auto qubits_for_dimension(Eigen::Index dimension) -> std::optional<int> {
 	if (!std::has_single_bit(unsigned_dimension)) {
 		return std::nullopt;
 	}
-	return static_cast<int>(std::countr_zero(unsigned_dimension));
+	return std::countr_zero(unsigned_dimension);
 }
 
 auto contiguous_qubit_range(int start, int count) -> std::vector<int> {
@@ -43,15 +44,18 @@ auto contiguous_qubit_range(int start, int count) -> std::vector<int> {
 		return {};
 	}
 	return ranges::views::iota(0, count) |
-	       ranges::views::transform([start](int offset) { return start + offset; }) |
+	       ranges::views::transform(
+						 [start](int const offset) -> int { return start + offset; }) |
 	       ranges::to<std::vector>();
 }
 
-auto shifted_qubits(std::span<int const> qubits, int offset) -> std::vector<int> {
+auto shifted_qubits(std::span<int const> qubits, int offset)
+		-> std::vector<int> {
 	std::vector<int> shifted;
 	shifted.reserve(qubits.size());
-	std::ranges::transform(qubits, std::back_inserter(shifted),
-	                       [offset](int qubit) { return qubit + offset; });
+	std::ranges::transform(
+			qubits, std::back_inserter(shifted),
+			[offset](int const qubit) -> int { return qubit + offset; });
 	return shifted;
 }
 

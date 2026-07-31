@@ -851,7 +851,7 @@ TEST_CASE("Recording failure precedence is stable before instruction limits",
           "[circuit][recording][error][precedence]") {
 	auto const scoped = testing::ScopedRecordingCheckedLimits{
 			testing::RecordingCheckedLimits{.instruction_limit = 0U}};
-	for (auto const [malformed, expected_code] :
+	for (auto const& [malformed, expected_code] :
 	     {std::pair{testing::RecordingMalformedGraph::target_out_of_range,
 	                RecordingErrorCode::qubit_out_of_range},
 	      std::pair{testing::RecordingMalformedGraph::control_target_overlap,

@@ -100,7 +100,9 @@ auto monomial_to_orthogonal(Polynomial<Scalar, Basis::Monomial> const& p)
 		M.col(j) = P[static_cast<size_t>(j)];
 	}
 	// Solve M * c = mon  (least squares for robustness)
-	Eigen::BDCSVD<Eigen::MatrixX<Scalar>, Eigen::ComputeThinU | Eigen::ComputeThinV> svd(M);
+	Eigen::BDCSVD<Eigen::MatrixX<Scalar>,
+	              Eigen::ComputeThinU | Eigen::ComputeThinV>
+			svd(M);
 	Eigen::VectorX<Scalar> c = svd.solve(p.coeffs_dense());
 
 	return Polynomial<Scalar, To>{std::move(c), 0, p.params()};

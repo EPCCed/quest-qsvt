@@ -64,9 +64,7 @@ void write_dense_matrix_h5(std::filesystem::path const& path,
 	h5pp::File file(path.string(), h5pp::FileAccess::REPLACE);
 	file.writeDataset(matrix, "/matrix/dense");
 	file.writeAttribute<std::array<std::int64_t, 2>>(
-			{static_cast<std::int64_t>(matrix.rows()),
-	     static_cast<std::int64_t>(matrix.cols())},
-			"/matrix", "shape");
+			{matrix.rows(), matrix.cols()}, "/matrix", "shape");
 	file.writeAttribute(std::string{"float64"}, "/matrix", "dtype");
 	file.writeAttribute(std::string{"dense"}, "/matrix", "format");
 }

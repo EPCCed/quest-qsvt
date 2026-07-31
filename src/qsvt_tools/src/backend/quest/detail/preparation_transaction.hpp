@@ -172,8 +172,8 @@ template <circuit::CircuitCapabilities Caps>
 [[nodiscard]] auto prepare(circuit::Circuit<Caps> const& circuit,
                            PreparationControls controls)
 		-> std::expected<PreparedCircuit, PrepareError> {
-	return PreparationTransactionAccess::prepare(
-			circuit::semantic_view(circuit), controls);
+	return PreparationTransactionAccess::prepare(circuit::semantic_view(circuit),
+	                                             controls);
 }
 
 template <circuit::CircuitCapabilities Caps>

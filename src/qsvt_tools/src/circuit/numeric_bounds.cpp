@@ -176,8 +176,8 @@ auto binary_search_sqrt_bracket(double value) -> SqrtBracket {
 	auto const down = std::bit_cast<double>(result);
 	return {.down = down,
 	        .up = compare_exact_square(down, value) == 0
-	                      ? down
-	                      : std::nextafter(down, positive_infinity)};
+	                  ? down
+	                  : std::nextafter(down, positive_infinity)};
 }
 
 auto sqrt_bracket_from_candidate(double value,
@@ -202,8 +202,7 @@ auto sqrt_bracket_from_candidate(double value,
 		if (comparison < 0) {
 			auto const adjacent = std::nextafter(candidate, positive_infinity);
 			if (std::isfinite(adjacent)) {
-				auto const adjacent_comparison =
-						compare_exact_square(adjacent, value);
+				auto const adjacent_comparison = compare_exact_square(adjacent, value);
 				if (adjacent_comparison == 0) {
 					return SqrtBracket{.down = adjacent, .up = adjacent};
 				}

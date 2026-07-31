@@ -694,50 +694,47 @@ TEST_CASE("Root controls reject targets and genuine nested conflicts only",
 	CHECK(siblings.has_value());
 
 	SECTION("double-adjoint cancellation retains target summaries") {
-		auto cancelled = freeze(
-				control(adjoint(adjoint(gate(PauliX{Qubit{0U}}))),
-				        make_controls({Control{Qubit{0U}, true}})),
-				RegisterShape{1U});
+		auto cancelled = freeze(control(adjoint(adjoint(gate(PauliX{Qubit{0U}}))),
+		                                make_controls({Control{Qubit{0U}, true}})),
+		                        RegisterShape{1U});
 		REQUIRE_FALSE(cancelled);
 		CHECK(cancelled.error().code == FreezeErrorCode::control_target_overlap);
 	}
 
 	SECTION("cancelling shifts retain target summaries") {
-		auto cancelled = freeze(
-				control(shift(shift(gate(PauliX{Qubit{0U}}), QubitOffset{1}),
-				                      QubitOffset{-1}),
-				        make_controls({Control{Qubit{0U}, false}})),
-				RegisterShape{1U});
+		auto cancelled =
+				freeze(control(shift(shift(gate(PauliX{Qubit{0U}}), QubitOffset{1}),
+		                         QubitOffset{-1}),
+		                   make_controls({Control{Qubit{0U}, false}})),
+		           RegisterShape{1U});
 		REQUIRE_FALSE(cancelled);
 		CHECK(cancelled.error().code == FreezeErrorCode::control_target_overlap);
 	}
 
 	SECTION("nested uniform sequence guards remain root conflicts") {
-		auto nested_uniform = sequence(
-				control(gate(PauliX{Qubit{0U}}),
-				        make_controls({Control{Qubit{1U}, true}})),
-				sequence(control(gate(PauliY{Qubit{0U}}),
-				                 make_controls({Control{Qubit{1U}, true}})),
-				         control(gate(PauliZ{Qubit{0U}}),
-				                 make_controls({Control{Qubit{1U}, true}}))));
-		auto conflict = freeze(
-				control(std::move(nested_uniform),
-				        make_controls({Control{Qubit{1U}, false}})),
-				RegisterShape{2U});
+		auto nested_uniform =
+				sequence(control(gate(PauliX{Qubit{0U}}),
+		                     make_controls({Control{Qubit{1U}, true}})),
+		             sequence(control(gate(PauliY{Qubit{0U}}),
+		                              make_controls({Control{Qubit{1U}, true}})),
+		                      control(gate(PauliZ{Qubit{0U}}),
+		                              make_controls({Control{Qubit{1U}, true}}))));
+		auto conflict = freeze(control(std::move(nested_uniform),
+		                               make_controls({Control{Qubit{1U}, false}})),
+		                       RegisterShape{2U});
 		REQUIRE_FALSE(conflict);
 		CHECK(conflict.error().code == FreezeErrorCode::conflicting_control);
 	}
 
 	SECTION("nested mixed sequence guards are not promoted to the root") {
-		auto mixed = sequence(
-				control(gate(PauliX{Qubit{0U}}),
-				        make_controls({Control{Qubit{1U}, true}})),
-				sequence(control(gate(PauliY{Qubit{0U}}),
-				                 make_controls({Control{Qubit{1U}, true}})),
-				         gate(PauliZ{Qubit{0U}})));
+		auto mixed =
+				sequence(control(gate(PauliX{Qubit{0U}}),
+		                     make_controls({Control{Qubit{1U}, true}})),
+		             sequence(control(gate(PauliY{Qubit{0U}}),
+		                              make_controls({Control{Qubit{1U}, true}})),
+		                      gate(PauliZ{Qubit{0U}})));
 		auto frozen = freeze(
-				control(std::move(mixed),
-				        make_controls({Control{Qubit{1U}, false}})),
+				control(std::move(mixed), make_controls({Control{Qubit{1U}, false}})),
 				RegisterShape{2U});
 		REQUIRE(frozen);
 		CHECK_FALSE(frozen->empty());

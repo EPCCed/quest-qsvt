@@ -120,7 +120,8 @@ struct Solution {
 };
 
 template <interval_real T>
-using SolutionResult = std::expected<std::vector<Solution<T>>, CriticalPointError>;
+using SolutionResult =
+		std::expected<std::vector<Solution<T>>, CriticalPointError>;
 
 namespace details {
 constexpr std::size_t MAX_ITERARIONS = 1000;

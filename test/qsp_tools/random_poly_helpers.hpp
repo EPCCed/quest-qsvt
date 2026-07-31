@@ -41,8 +41,9 @@ auto random_poly(int deg, double eta, RNG& rng) -> Poly {
 	                     qsp_tools::polynomial::Basis::Laguerre) {
 		poly = Poly{std::move(coeffs), 0, {.laguerre_alpha = Real(0.3)}};
 	} else if constexpr (Poly::basis_v == qsp_tools::polynomial::Basis::Jacobi) {
-		poly = Poly{
-				std::move(coeffs), 0, {.jacobi_alpha = Real(0.2), .jacobi_beta = Real(0.4)}};
+		poly = Poly{std::move(coeffs),
+		            0,
+		            {.jacobi_alpha = Real(0.2), .jacobi_beta = Real(0.4)}};
 	} else {
 		poly = Poly{std::move(coeffs)};
 	}

@@ -45,9 +45,7 @@ struct TracedSummary {
 
 auto summary_trace_count(TracedSummary const& summary) noexcept
 		-> std::uint64_t {
-	return static_cast<std::uint64_t>(summary.used.size()) +
-	       static_cast<std::uint64_t>(summary.targets.size()) +
-	       static_cast<std::uint64_t>(summary.guards.size());
+	return summary.used.size() + summary.targets.size() + summary.guards.size();
 }
 
 struct TopologyRef {
@@ -321,7 +319,7 @@ auto make_storage_plan(std::vector<PlannedNode> const& planned)
 		return std::unexpected(error(FreezeErrorCode::node_id_overflow, {}, {},
 		                             {context_value(plan.node_count)}, 1U));
 	}
-	auto const import_count = static_cast<std::uint64_t>(plan.imports.size());
+	auto const import_count = plan.imports.size();
 	auto const import_limit =
 			std::min(limits.imports, testing::maximum_slice_count);
 	if (import_count > import_limit) {
@@ -697,13 +695,13 @@ class FreezePlanner::Impl final {
 		}
 		auto children = std::vector<TopologyRef>{};
 		children.push_back(std::move(topology));
-		auto controlled = append(
-				PlannedNode{.kind = NodeKind::control,
-			              .gate = {},
-			              .children = std::move(children),
-			              .controls = std::move(canonical_controls),
-			              .offset = 0},
-				false);
+		auto controlled =
+				append(PlannedNode{.kind = NodeKind::control,
+		                       .gate = {},
+		                       .children = std::move(children),
+		                       .controls = std::move(canonical_controls),
+		                       .offset = 0},
+		           false);
 		push_result(PlannedResult{.topology = std::move(controlled),
 		                          .summary = std::move(summary)});
 		return {};
@@ -773,13 +771,12 @@ class FreezePlanner::Impl final {
 		}
 		auto children = std::vector<TopologyRef>{};
 		children.push_back(std::move(topology));
-		auto shifted_topology = append(
-				PlannedNode{.kind = NodeKind::shift,
-			              .gate = {},
-			              .children = std::move(children),
-			              .controls = {},
-			              .offset = canonical_offset},
-				false);
+		auto shifted_topology = append(PlannedNode{.kind = NodeKind::shift,
+		                                           .gate = {},
+		                                           .children = std::move(children),
+		                                           .controls = {},
+		                                           .offset = canonical_offset},
+		                               false);
 		push_result(PlannedResult{.topology = std::move(shifted_topology),
 		                          .summary = std::move(shifted).value()});
 		return {};
@@ -830,10 +827,10 @@ class FreezePlanner::Impl final {
 			}
 			push_result(PlannedResult{
 					.topology = TopologyRef{.imported = true,
-					                        .barrier = true,
-					                        .local = 0,
-					                        .graph = memo->graph,
-					                        .empty = memo->graph->empty()},
+			                            .barrier = true,
+			                            .local = 0,
+			                            .graph = memo->graph,
+			                            .empty = memo->graph->empty()},
 					.summary = std::move(summary),
 			});
 			return {};
@@ -878,10 +875,10 @@ class FreezePlanner::Impl final {
 		                                           .first_path = path});
 		push_result(PlannedResult{
 				.topology = TopologyRef{.imported = true,
-				                        .barrier = true,
-				                        .local = 0,
-				                        .graph = std::move(graph),
-				                        .empty = is_empty},
+		                            .barrier = true,
+		                            .local = 0,
+		                            .graph = std::move(graph),
+		                            .empty = is_empty},
 				.summary = std::move(summary),
 		});
 		return {};
@@ -964,7 +961,7 @@ class FreezePlanner::Impl final {
 			if (reachable[old_id] == 0U) {
 				continue;
 			}
-			remap[old_id] = static_cast<std::uint64_t>(compacted.size());
+			remap[old_id] = compacted.size();
 			auto node = std::move(nodes_[old_id]);
 			for (auto& child : node.children) {
 				if (!child.imported && !child.empty) {
@@ -982,9 +979,8 @@ class FreezePlanner::Impl final {
 	}
 
 	auto append(PlannedNode node, bool empty) -> TopologyRef {
-		summary_stats_.topology_child_references +=
-				static_cast<std::uint64_t>(node.children.size());
-		auto const index = static_cast<std::uint64_t>(nodes_.size());
+		summary_stats_.topology_child_references += node.children.size();
+		auto const index = nodes_.size();
 		nodes_.push_back(std::move(node));
 		return TopologyRef{.imported = false,
 		                   .barrier = false,
@@ -1130,8 +1126,7 @@ class FreezePlanner::Impl final {
 		observe_retained_summary_traces(summary_trace_count(child));
 		auto const before = summary_trace_count(frame.summary);
 		summary_stats_.sequence_summary_trace_copy_work +=
-				static_cast<std::uint64_t>(child.used.size()) +
-				static_cast<std::uint64_t>(child.targets.size());
+				child.used.size() + child.targets.size();
 		for (auto& trace : child.used) {
 			if (frame.used_coordinates.insert(trace.coordinate).second) {
 				frame.summary.used.push_back(std::move(trace));
@@ -1148,8 +1143,7 @@ class FreezePlanner::Impl final {
 		update_live_sequence_summary_traces(before, before_guards);
 
 		if (frame.logical_child_count == 0U) {
-			summary_stats_.sequence_summary_trace_copy_work +=
-					static_cast<std::uint64_t>(child.guards.size());
+			summary_stats_.sequence_summary_trace_copy_work += child.guards.size();
 			frame.summary.guards = std::move(child.guards);
 		} else {
 			auto intersection = std::vector<GuardTrace>{};
@@ -1158,11 +1152,9 @@ class FreezePlanner::Impl final {
 			std::ranges::set_intersection(frame.summary.guards, child.guards,
 			                              std::back_inserter(intersection),
 			                              guard_less);
-			summary_stats_.sequence_summary_trace_copy_work +=
-					static_cast<std::uint64_t>(intersection.size());
-			observe_retained_summary_traces(
-					static_cast<std::uint64_t>(child.guards.size()) +
-					static_cast<std::uint64_t>(intersection.size()));
+			summary_stats_.sequence_summary_trace_copy_work += intersection.size();
+			observe_retained_summary_traces(child.guards.size() +
+			                                intersection.size());
 			frame.summary.guards = std::move(intersection);
 		}
 
@@ -1305,7 +1297,8 @@ auto checked_count_limits() noexcept -> CheckedCountLimits const& {
 	return active_limits;
 }
 
-void set_freeze_planner_summary_stats(FreezePlannerSummaryStats stats) noexcept {
+void set_freeze_planner_summary_stats(
+		FreezePlannerSummaryStats stats) noexcept {
 	active_summary_stats = stats;
 }
 

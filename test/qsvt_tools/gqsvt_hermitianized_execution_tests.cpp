@@ -351,9 +351,8 @@ TEST_CASE(
 	CHECK(execute_block(full, jbar, jbar).isApprox(analytic_full, 8e-10));
 }
 
-TEST_CASE(
-		"hermitianized degree zero and postselection probability are exact",
-		"[qsvt_transforms][gqsvt][hermitianized][quest][probability]") {
+TEST_CASE("hermitianized degree zero and postselection probability are exact",
+          "[qsvt_transforms][gqsvt][hermitianized][quest][probability]") {
 	SECTION("degree zero") {
 		constexpr auto psi = std::array{0.37};
 		constexpr auto phi = std::array{-0.48};
@@ -396,9 +395,8 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE(
-		"an outer control detects hermitianized absolute phase",
-		"[qsvt_transforms][gqsvt][hermitianized][quest][controlled_phase]") {
+TEST_CASE("an outer control detects hermitianized absolute phase",
+          "[qsvt_transforms][gqsvt][hermitianized][quest][controlled_phase]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
 	auto controls = admitted_controls(psi, phi);

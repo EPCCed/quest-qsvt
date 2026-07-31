@@ -12,13 +12,13 @@ enum class rounding_error {
 	set_upward_failed,
 };
 
-[[nodiscard]] constexpr auto to_string(rounding_error error) noexcept -> std::string_view
-{
+[[nodiscard]] constexpr auto to_string(rounding_error error) noexcept
+		-> std::string_view {
 	switch (error) {
-	case rounding_error::current_mode_unavailable:
-		return "current floating-point rounding mode is unavailable";
-	case rounding_error::set_upward_failed:
-		return "failed to set upward floating-point rounding mode";
+		case rounding_error::current_mode_unavailable:
+			return "current floating-point rounding mode is unavailable";
+		case rounding_error::set_upward_failed:
+			return "failed to set upward floating-point rounding mode";
 	}
 
 	return "unknown rounding error";
@@ -27,8 +27,9 @@ enum class rounding_error {
 [[nodiscard]] auto rounding_mode_is_upward() noexcept -> bool;
 
 class scoped_rounding {
-public:
-	[[nodiscard]] static auto create() -> std::expected<scoped_rounding, rounding_error>;
+ public:
+	[[nodiscard]] static auto create()
+			-> std::expected<scoped_rounding, rounding_error>;
 
 	~scoped_rounding() noexcept;
 
@@ -40,7 +41,7 @@ public:
 
 	[[nodiscard]] auto previous_mode() const noexcept -> int;
 
-private:
+ private:
 	explicit scoped_rounding(int previous_mode) noexcept;
 
 	int previous_mode_{};
@@ -49,14 +50,13 @@ private:
 
 namespace detail {
 
-inline auto require_upward_rounding() noexcept -> void
-{
+inline auto require_upward_rounding() noexcept -> void {
 	if (!rounding_mode_is_upward()) {
 		assert(false && "interval arithmetic requires FE_UPWARD");
 		std::terminate();
 	}
 }
 
-} // namespace detail
+}  // namespace detail
 
-} // namespace quest_qsvt::intervals
+}  // namespace quest_qsvt::intervals

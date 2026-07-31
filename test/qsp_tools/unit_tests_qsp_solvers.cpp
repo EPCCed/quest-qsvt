@@ -186,10 +186,10 @@ TEST_CASE("QSP phase conventions validate and lower explicitly",
 	SECTION("invalid symmetry tolerances are rejected before comparison") {
 		std::array const asymmetric{0.2, -0.4, 0.3};
 		for (auto const tolerance : {
-					-1.0,
-					std::numeric_limits<double>::infinity(),
-					std::numeric_limits<double>::quiet_NaN(),
-			}) {
+						 -1.0,
+						 std::numeric_limits<double>::infinity(),
+						 std::numeric_limits<double>::quiet_NaN(),
+				 }) {
 			auto rejected =
 					make_pyqsp_wx_symmetric_phases<double>(asymmetric, tolerance);
 			INFO("tolerance=" << tolerance);
@@ -539,9 +539,9 @@ TEST_CASE("NLFT solver rejects non-finite coefficients in every input basis",
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 	auto const reject_non_finite = [&]<typename Poly>() {
 		for (double const invalid : {
-					 std::numeric_limits<double>::quiet_NaN(),
-					 std::numeric_limits<double>::infinity(),
-			 }) {
+						 std::numeric_limits<double>::quiet_NaN(),
+						 std::numeric_limits<double>::infinity(),
+				 }) {
 			Eigen::VectorX<Scalar> coefficients(2);
 			coefficients << Scalar{0.0, 0.0}, Scalar{invalid, 0.0};
 			Poly const polynomial{coefficients, 0};
@@ -553,32 +553,23 @@ TEST_CASE("NLFT solver rejects non-finite coefficients in every input basis",
 		}
 	};
 
-	reject_non_finite
-			.template operator()<polynomial::Monomial<Scalar>>();
-	reject_non_finite
-			.template operator()<polynomial::Chebyshev<Scalar>>();
-	reject_non_finite
-			.template operator()<polynomial::Hermite<Scalar>>();
-	reject_non_finite
-			.template operator()<polynomial::Laguerre<Scalar>>();
-	reject_non_finite
-			.template operator()<polynomial::Jacobi<Scalar>>();
-	reject_non_finite
-			.template operator()<polynomial::Laurent<Scalar>>();
+	reject_non_finite.template operator()<polynomial::Monomial<Scalar>>();
+	reject_non_finite.template operator()<polynomial::Chebyshev<Scalar>>();
+	reject_non_finite.template operator()<polynomial::Hermite<Scalar>>();
+	reject_non_finite.template operator()<polynomial::Laguerre<Scalar>>();
+	reject_non_finite.template operator()<polynomial::Jacobi<Scalar>>();
+	reject_non_finite.template operator()<polynomial::Laurent<Scalar>>();
 }
 
-TEST_CASE("NLFT solver rejects invalid public parameters before target analysis",
-          "[unit][qsp_solver][invalid][parameters]") {
+TEST_CASE(
+		"NLFT solver rejects invalid public parameters before target analysis",
+		"[unit][qsp_solver][invalid][parameters]") {
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
-	polynomial::Monomial<Scalar> target{{Scalar{0.0, 0.0},
-	                                    Scalar{0.5, 0.0}},
-	                                   0};
+	polynomial::Monomial<Scalar> target{{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0};
 	auto const invalid_params = std::array{
-			QSPParams<double>{.tolerance =
-			                          std::numeric_limits<double>::quiet_NaN()},
-			QSPParams<double>{
-					.tolerance = std::numeric_limits<double>::infinity()},
+			QSPParams<double>{.tolerance = std::numeric_limits<double>::quiet_NaN()},
+			QSPParams<double>{.tolerance = std::numeric_limits<double>::infinity()},
 			QSPParams<double>{.tolerance = 0.0},
 			QSPParams<double>{.tolerance = -1.0},
 			QSPParams<double>{.tolerance = 1.0e-12, .max_iterations = 0},

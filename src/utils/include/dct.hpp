@@ -143,7 +143,8 @@ auto dct2(Eigen::MatrixBase<Derived> const& input) ->
 		padded_input << input, input.reverse();
 	} else {
 		padded_input.resize(N);
-		padded_input << input(Eigen::seq(0, Eigen::indexing::last - 1, Eigen::fix<2>)),
+		padded_input << input(
+				Eigen::seq(0, Eigen::indexing::last - 1, Eigen::fix<2>)),
 				input(Eigen::seq(Eigen::indexing::last, 1, Eigen::fix<-2>));
 	}
 

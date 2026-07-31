@@ -136,9 +136,8 @@ auto materialize(CoordinateProjector const& projector) -> Eigen::MatrixXcd {
 
 }  // namespace
 
-TEST_CASE(
-		"projected encoding is factory-only and shares payload identity",
-		"[encoding]") {
+TEST_CASE("projected encoding is factory-only and shares payload identity",
+          "[encoding]") {
 	auto source = identity_encoding();
 	auto const inverse_sqrt_two = 1.0 / std::sqrt(2.0);
 	Eigen::MatrixXcd isometry(2, 1);
@@ -192,9 +191,8 @@ TEST_CASE("projected encoding keeps coordinate projectors structural",
 	CHECK(encoding->left().projector() == encoding->right().projector());
 }
 
-TEST_CASE(
-		"projected hermiticity requires both oracle and subspace symmetry",
-		"[encoding][validation]") {
+TEST_CASE("projected hermiticity requires both oracle and subspace symmetry",
+          "[encoding][validation]") {
 	SECTION("non-Hermitian unitary retains defect independent of tolerance") {
 		auto source = identity_encoding();
 		source.U = (Eigen::Matrix2cd{} << std::complex<double>{0.0, 1.0}, 0.0, 0.0,
@@ -241,9 +239,8 @@ TEST_CASE("projected encoding never snaps an approximate subspace",
 			std::holds_alternative<IsometryProjector>(*encoding->left().projector()));
 }
 
-TEST_CASE(
-		"projected encoding rejects invalid normalization and tolerance",
-		"[encoding][validation]") {
+TEST_CASE("projected encoding rejects invalid normalization and tolerance",
+          "[encoding][validation]") {
 	auto source = identity_encoding();
 
 	for (auto alpha : {0.0, -1.0, std::numeric_limits<double>::infinity(),
@@ -357,9 +354,8 @@ TEST_CASE("projected encoding preserves strict payload validation errors",
 	}
 }
 
-TEST_CASE(
-		"projected encoding retains a supplied source guarantee by identity",
-		"[encoding][guarantee]") {
+TEST_CASE("projected encoding retains a supplied source guarantee by identity",
+          "[encoding][guarantee]") {
 	auto source = identity_encoding();
 	auto guarantee = qsvt_tools::analysis::BlockEncodingGuarantee{
 			.alpha = 1.0,

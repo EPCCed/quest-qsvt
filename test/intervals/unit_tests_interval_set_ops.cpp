@@ -7,18 +7,19 @@
 #include <limits>
 #include <vector>
 
-TEST_CASE("same_interval preserves structural equality for canonical intervals", "[intervals]")
-{
+TEST_CASE("same_interval preserves structural equality for canonical intervals",
+          "[intervals]") {
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
 
-	REQUIRE(same_interval(interval<double>{1.0, 2.0}, interval<double>{1.0, 2.0}));
-	REQUIRE_FALSE(same_interval(interval<double>{1.0, 2.0}, interval<double>{1.0, 3.0}));
+	REQUIRE(
+			same_interval(interval<double>{1.0, 2.0}, interval<double>{1.0, 2.0}));
+	REQUIRE_FALSE(
+			same_interval(interval<double>{1.0, 2.0}, interval<double>{1.0, 3.0}));
 	REQUIRE(same_interval(interval<double>{2.0, 1.0}, interval<double>::empty()));
 }
 
-TEST_CASE("closed intervals overlap when their sets intersect", "[intervals]")
-{
+TEST_CASE("closed intervals overlap when their sets intersect", "[intervals]") {
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::overlap;
 
@@ -31,61 +32,67 @@ TEST_CASE("closed intervals overlap when their sets intersect", "[intervals]")
 	REQUIRE_FALSE(overlap(x, interval<double>::empty()));
 }
 
-TEST_CASE("hull covers overlapping and disjoint intervals", "[intervals]")
-{
+TEST_CASE("hull covers overlapping and disjoint intervals", "[intervals]") {
 	using quest_qsvt::intervals::hull;
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
 
-	REQUIRE(same_interval(hull(interval<double>{1.0, 3.0}, interval<double>{2.0, 5.0}),
-						  interval<double>{1.0, 5.0}));
-	REQUIRE(same_interval(hull(interval<double>{1.0, 2.0}, interval<double>{4.0, 5.0}),
-						  interval<double>{1.0, 5.0}));
-	REQUIRE(same_interval(hull(interval<double>::empty(), interval<double>{4.0, 5.0}),
-						  interval<double>{4.0, 5.0}));
-	REQUIRE(hull(interval<double>::empty(), interval<double>::empty()).is_empty());
+	REQUIRE(same_interval(
+			hull(interval<double>{1.0, 3.0}, interval<double>{2.0, 5.0}),
+			interval<double>{1.0, 5.0}));
+	REQUIRE(same_interval(
+			hull(interval<double>{1.0, 2.0}, interval<double>{4.0, 5.0}),
+			interval<double>{1.0, 5.0}));
+	REQUIRE(
+			same_interval(hull(interval<double>::empty(), interval<double>{4.0, 5.0}),
+	                  interval<double>{4.0, 5.0}));
+	REQUIRE(
+			hull(interval<double>::empty(), interval<double>::empty()).is_empty());
 }
 
-TEST_CASE("intersection returns the common set or empty", "[intervals]")
-{
+TEST_CASE("intersection returns the common set or empty", "[intervals]") {
 	using quest_qsvt::intervals::intersection;
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
 
-	REQUIRE(same_interval(intersection(interval<double>{1.0, 4.0}, interval<double>{3.0, 5.0}),
-						  interval<double>{3.0, 4.0}));
-	auto const adjacent = intersection(interval<double>{1.0, 2.0}, interval<double>{2.0, 3.0});
+	REQUIRE(same_interval(
+			intersection(interval<double>{1.0, 4.0}, interval<double>{3.0, 5.0}),
+			interval<double>{3.0, 4.0}));
+	auto const adjacent =
+			intersection(interval<double>{1.0, 2.0}, interval<double>{2.0, 3.0});
 	REQUIRE_FALSE(adjacent.is_empty());
 	REQUIRE(same_interval(adjacent, interval<double>{2.0, 2.0}));
-	REQUIRE(intersection(interval<double>{1.0, 2.0}, interval<double>{3.0, 5.0}).is_empty());
-	REQUIRE(intersection(interval<double>{1.0, 2.0}, interval<double>::empty()).is_empty());
+	REQUIRE(intersection(interval<double>{1.0, 2.0}, interval<double>{3.0, 5.0})
+	            .is_empty());
+	REQUIRE(intersection(interval<double>{1.0, 2.0}, interval<double>::empty())
+	            .is_empty());
 }
 
-TEST_CASE("n-ary hull and intersection accept initializer lists and ranges", "[intervals]")
-{
+TEST_CASE("n-ary hull and intersection accept initializer lists and ranges",
+          "[intervals]") {
 	using quest_qsvt::intervals::hull;
 	using quest_qsvt::intervals::intersection;
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
 
-	REQUIRE(same_interval(hull({interval<double>{2.0, 3.0},
-								interval<double>::empty(),
-								interval<double>{-1.0, 0.0}}),
-						  interval<double>{-1.0, 3.0}));
+	REQUIRE(
+			same_interval(hull({interval<double>{2.0, 3.0}, interval<double>::empty(),
+	                        interval<double>{-1.0, 0.0}}),
+	                  interval<double>{-1.0, 3.0}));
 
-	REQUIRE(same_interval(intersection({interval<double>{-2.0, 4.0},
-										interval<double>{1.0, 5.0},
-										interval<double>{2.0, 3.0}}),
-						  interval<double>{2.0, 3.0}));
+	REQUIRE(same_interval(
+			intersection({interval<double>{-2.0, 4.0}, interval<double>{1.0, 5.0},
+	                  interval<double>{2.0, 3.0}}),
+			interval<double>{2.0, 3.0}));
 
 	std::array const hull_range{interval<double>{4.0, 5.0},
-								interval<double>{-2.0, -1.0},
-								interval<double>{1.0, 3.0}};
+	                            interval<double>{-2.0, -1.0},
+	                            interval<double>{1.0, 3.0}};
 	REQUIRE(same_interval(hull(hull_range), interval<double>{-2.0, 5.0}));
 
 	std::vector const intersection_range{interval<double>{-2.0, 4.0},
-										 interval<double>{1.0, 5.0},
-										 interval<double>::empty()};
+	                                     interval<double>{1.0, 5.0},
+	                                     interval<double>::empty()};
 	REQUIRE(intersection(intersection_range).is_empty());
 
 	std::vector<interval<double>> const empty_range;
@@ -93,8 +100,7 @@ TEST_CASE("n-ary hull and intersection accept initializer lists and ranges", "[i
 	REQUIRE(intersection(empty_range).is_empty());
 }
 
-TEST_CASE("bisect splits an interval at its midpoint", "[intervals]")
-{
+TEST_CASE("bisect splits an interval at its midpoint", "[intervals]") {
 	using quest_qsvt::intervals::bisect;
 	using quest_qsvt::intervals::hull;
 	using quest_qsvt::intervals::interval;
@@ -112,8 +118,9 @@ TEST_CASE("bisect splits an interval at its midpoint", "[intervals]")
 	REQUIRE(empty_right.is_empty());
 }
 
-TEST_CASE("bisect handles symmetric max finite bounds without midpoint overflow", "[intervals]")
-{
+TEST_CASE(
+		"bisect handles symmetric max finite bounds without midpoint overflow",
+		"[intervals]") {
 	using quest_qsvt::intervals::bisect;
 	using quest_qsvt::intervals::hull;
 	using quest_qsvt::intervals::interval;

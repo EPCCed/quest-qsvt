@@ -6,10 +6,10 @@
 #include <numbers>
 #include <type_traits>
 
-#include <Eigen/Sparse>
 #include <fmt/format.h>
 #include <quest.h>
 #include <spdlog/spdlog.h>
+#include <Eigen/Sparse>
 
 namespace qsvt::cli_driver {
 
@@ -117,9 +117,8 @@ auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,
 		return std::unexpected("Polynomial coefficients must not be empty");
 	}
 
-	auto const coeff_size =
-			static_cast<Eigen::Index>(poly.coefficients.size());
-	Eigen::Map<const Eigen::VectorXd> real_coeffs(poly.coefficients.data(),
+	auto const coeff_size = static_cast<Eigen::Index>(poly.coefficients.size());
+	Eigen::Map<Eigen::VectorXd const> real_coeffs(poly.coefficients.data(),
 	                                              coeff_size);
 	Eigen::VectorXcd coeffs = real_coeffs.template cast<ComplexScalar>();
 
@@ -152,7 +151,7 @@ auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,
 
 auto make_chebyshev_polynomial(std::span<double const> coefficients)
 		-> PolyChebyshev {
-	Eigen::Map<const Eigen::VectorXd> real_coeffs(
+	Eigen::Map<Eigen::VectorXd const> real_coeffs(
 			coefficients.data(), static_cast<Eigen::Index>(coefficients.size()));
 	return PolyChebyshev{real_coeffs.cast<ComplexScalar>(), 0};
 }
@@ -167,23 +166,19 @@ auto make_inverse_polynomial_payload(
 		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
 		-> utils::reader::json::Polynomial {
 	return utils::reader::json::Polynomial{
-			.coefficients =
-					std::vector<double>(family.chebyshev_coefficients.begin(),
-					                   family.chebyshev_coefficients.end()),
+			.coefficients = std::vector<double>(family.chebyshev_coefficients.begin(),
+	                                        family.chebyshev_coefficients.end()),
 			.basis = utils::reader::json::Basis::Chebyshev,
 			.parameters = {},
 			.minimum_order = 0,
 	};
 }
 
-auto select_inverse_catalog(
-		double condition_number,
-		double max_error)
+auto select_inverse_catalog(double condition_number, double max_error)
 		-> std::expected<utils::reader::inverse::PennylaneInverseCatalog::Selection,
-		                 std::string> {
-	auto selection =
-			utils::reader::inverse::PennylaneInverseCatalog::
-					select_for_condition_number(condition_number, max_error);
+                     std::string> {
+	auto selection = utils::reader::inverse::PennylaneInverseCatalog::
+			select_for_condition_number(condition_number, max_error);
 	if (!selection) {
 		return std::unexpected(selection.error());
 	}
@@ -208,15 +203,18 @@ auto format_inverse_relaxation_path(
 }
 
 void log_inverse_selection(
-		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection) {
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const&
+				selection) {
 	auto const& family = selection.families.front().get();
 	spdlog::info(
-			"Using Pennylane inverse family '{}' (kappa={}, epsilon={}, degree={}, reciprocal_scale={:.12g})",
+			"Using Pennylane inverse family '{}' (kappa={}, epsilon={}, degree={}, "
+			"reciprocal_scale={:.12g})",
 			family.id, family.kappa, format_epsilon_bucket(family.epsilon),
 			family.degree, family.reciprocal_scale);
 	if (selection.families.size() > 1U) {
 		spdlog::info(
-				"If NLFT synthesis fails, relaxing within kappa={} through epsilon buckets {}",
+				"If NLFT synthesis fails, relaxing within kappa={} through epsilon "
+				"buckets {}",
 				selection.kappa_bucket, format_inverse_relaxation_path(selection));
 	}
 }
@@ -244,8 +242,8 @@ auto make_gqsp_solver_polynomial(PolyVariant const& poly) -> PolyVariant {
 				if constexpr (PolyT::basis_v == qsp_poly::Basis::Laurent) {
 					auto normalized = variant_poly.trimmed();
 					if (normalized.size() == 0) {
-						return PolyVariant{PolyLaurent{
-								Eigen::VectorXcd::Zero(1), 0, variant_poly.params()}};
+						return PolyVariant{PolyLaurent{Eigen::VectorXcd::Zero(1), 0,
+				                                   variant_poly.params()}};
 					}
 					if (int const offset = normalized.offset(); offset < 0) {
 						normalized.shift(-offset);
@@ -312,7 +310,8 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 		case InvalidPolynomialBasisConversion:
 			return "invalid polynomial: unsupported basis conversion to Laurent";
 		case InvalidPolynomialNonContractive:
-			return "invalid polynomial: unit-circle sup norm must satisfy ||B||_inf < 1";
+			return "invalid polynomial: unit-circle sup norm must satisfy ||B||_inf "
+						 "< 1";
 		case NumericalInstability:
 			return "numerical instability";
 		case UnknownError:
@@ -334,25 +333,21 @@ auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
 					[](Eigen::MatrixXcf const& matrix) -> Eigen::MatrixXcd {
 						return matrix.cast<std::complex<double>>().eval();
 					},
-					[](Eigen::MatrixXcd const& matrix) -> Eigen::MatrixXcd { return matrix.eval(); },
+					[](Eigen::MatrixXcd const& matrix) -> Eigen::MatrixXcd {
+						return matrix.eval();
+					},
 					[](Eigen::SparseMatrix<float> const& matrix) -> Eigen::MatrixXcd {
-						return Eigen::MatrixXf(matrix)
-								.cast<std::complex<double>>()
-								.eval();
+						return Eigen::MatrixXf(matrix).cast<std::complex<double>>().eval();
 					},
 					[](Eigen::SparseMatrix<double> const& matrix) -> Eigen::MatrixXcd {
-						return Eigen::MatrixXd(matrix)
-								.cast<std::complex<double>>()
-								.eval();
+						return Eigen::MatrixXd(matrix).cast<std::complex<double>>().eval();
 					},
-					[](Eigen::SparseMatrix<std::complex<float>> const& matrix) -> Eigen::MatrixXcd {
-						return Eigen::MatrixXcf(matrix)
-								.cast<std::complex<double>>()
-								.eval();
+					[](Eigen::SparseMatrix<std::complex<float>> const& matrix)
+							-> Eigen::MatrixXcd {
+						return Eigen::MatrixXcf(matrix).cast<std::complex<double>>().eval();
 					},
-					[](Eigen::SparseMatrix<std::complex<double>> const& matrix) -> Eigen::MatrixXcd {
-						return Eigen::MatrixXcd(matrix).eval();
-					}},
+					[](Eigen::SparseMatrix<std::complex<double>> const& matrix)
+							-> Eigen::MatrixXcd { return Eigen::MatrixXcd(matrix).eval(); }},
 			variant);
 }
 

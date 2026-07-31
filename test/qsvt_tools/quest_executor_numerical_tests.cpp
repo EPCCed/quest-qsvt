@@ -1063,12 +1063,11 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 	STATIC_REQUIRE(std::same_as<decltype(static_cast<ProductionCertificateEntry>(
 																	&with_unitary_certificate)),
 	                            ProductionCertificateEntry>);
-	STATIC_REQUIRE(std::same_as<decltype(static_cast<ErasedCertificateEntry>(
-																	&testing::with_unitary_certificate_erased)),
-	                            ErasedCertificateEntry>);
 	STATIC_REQUIRE(
-			std::same_as<decltype(static_cast<TestingCertificateEntry>(
-											 &testing::with_unitary_certificate<TestingApply>)),
+			std::same_as<decltype(&testing::with_unitary_certificate_erased),
+	                 ErasedCertificateEntry>);
+	STATIC_REQUIRE(
+			std::same_as<decltype(&testing::with_unitary_certificate<TestingApply>),
 	                 TestingCertificateEntry>);
 	static_assert(!std::is_default_constructible_v<UnitaryCertificate>);
 	static_assert(!std::is_copy_constructible_v<UnitaryCertificate>);

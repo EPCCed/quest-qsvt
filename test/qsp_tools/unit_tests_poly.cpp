@@ -109,10 +109,10 @@ void require_range_close(ActualRange const& actual,
 
 	REQUIRE(std::ranges::size(actual) == std::ranges::size(expected));
 	REQUIRE_THAT(actual,
-	             Matchers::RangeEquals(expected,
-	                                  [&tolerance](auto const& lhs, auto const& rhs) {
-		                                  return abs(lhs - rhs) <= tolerance;
-	                                  }));
+	             Matchers::RangeEquals(
+									 expected, [&tolerance](auto const& lhs, auto const& rhs) {
+										 return abs(lhs - rhs) <= tolerance;
+									 }));
 }
 }  // namespace
 // ------------------------------------------------------------------------------------------
@@ -353,8 +353,7 @@ TEST_CASE("Derivative & integral (Monomial)", "[unit][polynomial]") {
 	REQUIRE(ip.size() == 4);
 	auto test_coeff = ip.coeffs_dense().tail(3);
 	require_range_close(std::vector(test_coeff.begin(), test_coeff.end()),
-	                    std::vector<double>{1.0, -1.0, 1.0},
-	                    1e-12);
+	                    std::vector<double>{1.0, -1.0, 1.0}, 1e-12);
 }
 
 TEST_CASE("Compose p(q(x)) vs direct evaluation", "[unit][polynomial]") {

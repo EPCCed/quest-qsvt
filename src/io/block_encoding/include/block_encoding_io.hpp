@@ -5,8 +5,8 @@
 #include <filesystem>
 #include <string_view>
 
-#include <Eigen/Dense>
 #include <fmt/format.h>
+#include <Eigen/Dense>
 
 namespace utils::io::block_encoding {
 

@@ -7,29 +7,33 @@
 #include <limits>
 #include <numbers>
 
-TEST_CASE("same_decorated_interval preserves structural equality for canonical decorations",
-		  "[intervals]")
-{
+TEST_CASE(
+		"same_decorated_interval preserves structural equality for canonical "
+		"decorations",
+		"[intervals]") {
 	using quest_qsvt::intervals::decorated_interval;
 	using quest_qsvt::intervals::decoration;
 	using quest_qsvt::intervals::interval;
-	using quest_qsvt::intervals::same_interval;
 	using quest_qsvt::intervals::same_decorated_interval;
+	using quest_qsvt::intervals::same_interval;
 
-	auto const x = decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::dac};
+	auto const x =
+			decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::dac};
 	REQUIRE(same_decorated_interval(
-		x, decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::dac}));
+			x,
+			decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::dac}));
 	REQUIRE_FALSE(same_decorated_interval(
-		x, decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::def}));
-	REQUIRE(same_decorated_interval(decorated_interval<double>{interval<double>::empty(),
-																decoration::com},
-									 decorated_interval<double>{interval<double>::empty(),
-																decoration::trv}));
+			x,
+			decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::def}));
+	REQUIRE(same_decorated_interval(
+			decorated_interval<double>{interval<double>::empty(), decoration::com},
+			decorated_interval<double>{interval<double>::empty(), decoration::trv}));
 }
 
-TEST_CASE("decorated interval addition and multiplication propagate minimum decorations",
-		  "[intervals]")
-{
+TEST_CASE(
+		"decorated interval addition and multiplication propagate minimum "
+		"decorations",
+		"[intervals]") {
 	using quest_qsvt::intervals::decorated_interval;
 	using quest_qsvt::intervals::decoration;
 	using quest_qsvt::intervals::interval;
@@ -37,9 +41,12 @@ TEST_CASE("decorated interval addition and multiplication propagate minimum deco
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	REQUIRE(rounding);
 
-	auto const x = decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
-	auto const y = decorated_interval<double>{interval<double>{3.0, 5.0}, decoration::def};
-	auto const z = decorated_interval<double>{interval<double>{-2.0, 4.0}, decoration::dac};
+	auto const x =
+			decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
+	auto const y =
+			decorated_interval<double>{interval<double>{3.0, 5.0}, decoration::def};
+	auto const z =
+			decorated_interval<double>{interval<double>{-2.0, 4.0}, decoration::dac};
 
 	auto const sum = x + y;
 	REQUIRE(same_interval(sum.bare(), interval<double>{4.0, 7.0}));
@@ -50,9 +57,10 @@ TEST_CASE("decorated interval addition and multiplication propagate minimum deco
 	REQUIRE(product.decoration_value() == decoration::def);
 }
 
-TEST_CASE("decorated interval division by zero-containing denominator lowers to trivial",
-		  "[intervals]")
-{
+TEST_CASE(
+		"decorated interval division by zero-containing denominator lowers to "
+		"trivial",
+		"[intervals]") {
 	using quest_qsvt::intervals::decorated_interval;
 	using quest_qsvt::intervals::decoration;
 	using quest_qsvt::intervals::interval;
@@ -60,9 +68,10 @@ TEST_CASE("decorated interval division by zero-containing denominator lowers to 
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	REQUIRE(rounding);
 
-	auto const numerator = decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
+	auto const numerator =
+			decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
 	auto const denominator =
-		decorated_interval<double>{interval<double>{-1.0, 1.0}, decoration::com};
+			decorated_interval<double>{interval<double>{-1.0, 1.0}, decoration::com};
 	auto const quotient = numerator / denominator;
 
 	REQUIRE(std::isinf(quotient.bare().lower()));
@@ -72,16 +81,18 @@ TEST_CASE("decorated interval division by zero-containing denominator lowers to 
 	REQUIRE(quotient.decoration_value() == decoration::trv);
 }
 
-TEST_CASE("decorated interval division by zero-containing denominator does not require rounding guard",
-		  "[intervals]")
-{
+TEST_CASE(
+		"decorated interval division by zero-containing denominator does not "
+		"require rounding guard",
+		"[intervals]") {
 	using quest_qsvt::intervals::decorated_interval;
 	using quest_qsvt::intervals::decoration;
 	using quest_qsvt::intervals::interval;
 
-	auto const numerator = decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
+	auto const numerator =
+			decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
 	auto const denominator =
-		decorated_interval<double>{interval<double>{-1.0, 1.0}, decoration::dac};
+			decorated_interval<double>{interval<double>{-1.0, 1.0}, decoration::dac};
 	auto const quotient = numerator / denominator;
 
 	REQUIRE(std::isinf(quotient.bare().lower()));
@@ -89,14 +100,16 @@ TEST_CASE("decorated interval division by zero-containing denominator does not r
 	REQUIRE(quotient.decoration_value() == decoration::trv);
 }
 
-TEST_CASE("decorated interval NaI propagates without reading invalid bare bounds", "[intervals]")
-{
+TEST_CASE(
+		"decorated interval NaI propagates without reading invalid bare bounds",
+		"[intervals]") {
 	using quest_qsvt::intervals::decorated_interval;
 	using quest_qsvt::intervals::decoration;
 	using quest_qsvt::intervals::interval;
 
 	auto const nai = decorated_interval<double>::nai();
-	auto const x = decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
+	auto const x =
+			decorated_interval<double>{interval<double>{1.0, 2.0}, decoration::com};
 
 	REQUIRE((+nai).is_nai());
 	REQUIRE((-nai).is_nai());
@@ -106,9 +119,9 @@ TEST_CASE("decorated interval NaI propagates without reading invalid bare bounds
 	REQUIRE((x / nai).is_nai());
 }
 
-TEST_CASE("decorated reciprocal, powers, and sign-safe powers propagate decorations",
-		  "[intervals]")
-{
+TEST_CASE(
+		"decorated reciprocal, powers, and sign-safe powers propagate decorations",
+		"[intervals]") {
 	using quest_qsvt::intervals::cube;
 	using quest_qsvt::intervals::decorated_interval;
 	using quest_qsvt::intervals::decoration;
@@ -121,19 +134,20 @@ TEST_CASE("decorated reciprocal, powers, and sign-safe powers propagate decorati
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	REQUIRE(rounding);
 
-	auto const x = decorated_interval<double>{interval<double>{2.0, 4.0}, decoration::dac};
+	auto const x =
+			decorated_interval<double>{interval<double>{2.0, 4.0}, decoration::dac};
 	auto const reciprocal_result = reciprocal(x);
 	REQUIRE(reciprocal_result.bare().contains(interval<double>{0.25, 0.5}));
 	REQUIRE(reciprocal_result.decoration_value() == decoration::dac);
 
-	auto const crossing_zero =
-		reciprocal(decorated_interval<double>{interval<double>{-1.0, 1.0}, decoration::com});
+	auto const crossing_zero = reciprocal(
+			decorated_interval<double>{interval<double>{-1.0, 1.0}, decoration::com});
 	REQUIRE(std::isinf(crossing_zero.bare().lower()));
 	REQUIRE(std::isinf(crossing_zero.bare().upper()));
 	REQUIRE(crossing_zero.decoration_value() == decoration::trv);
 
-	auto const square_result =
-		square(decorated_interval<double>{interval<double>{-2.0, 3.0}, decoration::def});
+	auto const square_result = square(
+			decorated_interval<double>{interval<double>{-2.0, 3.0}, decoration::def});
 	REQUIRE(same_interval(square_result.bare(), interval<double>{0.0, 9.0}));
 	REQUIRE(square_result.decoration_value() == decoration::def);
 
@@ -146,9 +160,9 @@ TEST_CASE("decorated reciprocal, powers, and sign-safe powers propagate decorati
 	REQUIRE(reciprocal(decorated_interval<double>::nai()).is_nai());
 }
 
-TEST_CASE("decorated elementary functions lower decorations on domain violations",
-		  "[intervals]")
-{
+TEST_CASE(
+		"decorated elementary functions lower decorations on domain violations",
+		"[intervals]") {
 	using quest_qsvt::intervals::decorated_interval;
 	using quest_qsvt::intervals::decoration;
 	using quest_qsvt::intervals::interval;
@@ -159,27 +173,29 @@ TEST_CASE("decorated elementary functions lower decorations on domain violations
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	REQUIRE(rounding);
 
-	auto const sqrt_domain_crossing =
-		sqrt(decorated_interval<double>{interval<double>{-1.0, 4.0}, decoration::com});
-	REQUIRE(same_interval(sqrt_domain_crossing.bare(), interval<double>{0.0, 2.0}));
+	auto const sqrt_domain_crossing = sqrt(
+			decorated_interval<double>{interval<double>{-1.0, 4.0}, decoration::com});
+	REQUIRE(
+			same_interval(sqrt_domain_crossing.bare(), interval<double>{0.0, 2.0}));
 	REQUIRE(sqrt_domain_crossing.decoration_value() == decoration::trv);
 
-	auto const sqrt_inside =
-		sqrt(decorated_interval<double>{interval<double>{1.0, 4.0}, decoration::dac});
+	auto const sqrt_inside = sqrt(
+			decorated_interval<double>{interval<double>{1.0, 4.0}, decoration::dac});
 	REQUIRE(same_interval(sqrt_inside.bare(), interval<double>{1.0, 2.0}));
 	REQUIRE(sqrt_inside.decoration_value() == decoration::dac);
 
-	auto const log_domain_crossing =
-		log(decorated_interval<double>{interval<double>{0.0, 1.0}, decoration::com});
+	auto const log_domain_crossing = log(
+			decorated_interval<double>{interval<double>{0.0, 1.0}, decoration::com});
 	REQUIRE(log_domain_crossing.decoration_value() == decoration::trv);
 	REQUIRE(std::isinf(log_domain_crossing.bare().lower()));
 
 	REQUIRE(sqrt(decorated_interval<double>::nai()).is_nai());
 }
 
-TEST_CASE("decorated expanded elementary functions propagate NaI and conservative decorations",
-		  "[intervals]")
-{
+TEST_CASE(
+		"decorated expanded elementary functions propagate NaI and conservative "
+		"decorations",
+		"[intervals]") {
 	using quest_qsvt::intervals::acos;
 	using quest_qsvt::intervals::asin;
 	using quest_qsvt::intervals::atan;
@@ -199,7 +215,8 @@ TEST_CASE("decorated expanded elementary functions propagate NaI and conservativ
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	REQUIRE(rounding);
 
-	auto const dac_value = decorated_interval<double>{interval<double>{-0.25, 0.25}, decoration::dac};
+	auto const dac_value = decorated_interval<double>{
+			interval<double>{-0.25, 0.25}, decoration::dac};
 	REQUIRE(cbrt(dac_value).decoration_value() == decoration::dac);
 	REQUIRE(floor(dac_value).decoration_value() == decoration::dac);
 	REQUIRE(ceil(dac_value).decoration_value() == decoration::dac);
@@ -210,18 +227,18 @@ TEST_CASE("decorated expanded elementary functions propagate NaI and conservativ
 	REQUIRE(cos(dac_value).decoration_value() == decoration::dac);
 	REQUIRE(tan(dac_value).decoration_value() == decoration::dac);
 
-	auto const asin_crossing =
-		asin(decorated_interval<double>{interval<double>{-2.0, 0.5}, decoration::com});
+	auto const asin_crossing = asin(
+			decorated_interval<double>{interval<double>{-2.0, 0.5}, decoration::com});
 	REQUIRE(asin_crossing.decoration_value() == decoration::trv);
 	REQUIRE(asin_crossing.bare().contains(-std::numbers::pi_v<double> / 2.0));
 
-	auto const acos_outside =
-		acos(decorated_interval<double>{interval<double>{1.25, 2.0}, decoration::com});
+	auto const acos_outside = acos(
+			decorated_interval<double>{interval<double>{1.25, 2.0}, decoration::com});
 	REQUIRE(acos_outside.bare().is_empty());
 	REQUIRE(acos_outside.decoration_value() == decoration::trv);
 
-	auto const tan_crossing_pole =
-		tan(decorated_interval<double>{interval<double>{1.5, 1.6}, decoration::com});
+	auto const tan_crossing_pole = tan(
+			decorated_interval<double>{interval<double>{1.5, 1.6}, decoration::com});
 	REQUIRE(std::isinf(tan_crossing_pole.bare().lower()));
 	REQUIRE(std::isinf(tan_crossing_pole.bare().upper()));
 	REQUIRE(tan_crossing_pole.decoration_value() == decoration::trv);

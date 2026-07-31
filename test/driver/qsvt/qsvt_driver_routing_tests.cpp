@@ -24,9 +24,8 @@ class ScopedRoundingMode final {
 
 }  // namespace
 
-TEST_CASE(
-		"execution records absolute probability before separate conditioning",
-		"[qsvt-driver][integration][postselection]") {
+TEST_CASE("execution records absolute probability before separate conditioning",
+          "[qsvt-driver][integration][postselection]") {
 	using namespace qsvt::driver::impl;
 	auto const matrix = Eigen::Matrix2cd::Identity().eval();
 	auto const input = OperatorInput{
@@ -215,9 +214,8 @@ TEST_CASE("none postselection executes only the admitted unitary",
 	          .norm() < 1e-12);
 }
 
-TEST_CASE(
-		"Auto hermitianizes postselected Hermitian polynomials",
-		"[qsvt-driver][integration][poly][route][direct][hermitianized]") {
+TEST_CASE("Auto hermitianizes postselected Hermitian polynomials",
+          "[qsvt-driver][integration][poly][route][direct][hermitianized]") {
 	Eigen::Matrix2d const matrix = (Eigen::Vector2d(-0.5, 1.0)).asDiagonal();
 	TempPath matrix_file{"matrix", ".h5"};
 	TempPath poly_file{"poly-odd", ".json"};
@@ -430,15 +428,15 @@ TEST_CASE(
 	};
 	auto const build = [&](WorkflowMode workflow,
 	                       PostselectionMode postselection) {
-		return polynomial_gqsvt_spec(
-				mixed_parity, input, workflow, postselection,
-				qsvt_tools::GQSVTStrategy::Multiplication);
+		return polynomial_gqsvt_spec(mixed_parity, input, workflow, postselection,
+		                             qsvt_tools::GQSVTStrategy::Multiplication);
 	};
 	auto const require_definite_parity_rejection = [](auto const& built) {
 		REQUIRE_FALSE(built);
-		CHECK(format_driver_error(built.error()).find(
-					"Multiplication routing requires a polynomial payload with definite "
-					"odd or even parity in non-negative monomial support") !=
+		CHECK(format_driver_error(built.error())
+		          .find("Multiplication routing requires a polynomial payload with "
+		                "definite "
+		                "odd or even parity in non-negative monomial support") !=
 		      std::string::npos);
 	};
 
@@ -453,14 +451,15 @@ TEST_CASE(
 	SECTION("solve workflow default postselection") {
 		auto built = build(WorkflowMode::Solve, PostselectionMode::Auto);
 		REQUIRE_FALSE(built);
-		CHECK(format_driver_error(built.error()).find(
-					"Solve workflow only supports definite-odd polynomial payloads") !=
-		      std::string::npos);
+		CHECK(format_driver_error(built.error())
+		          .find("Solve workflow only supports definite-odd polynomial "
+		                "payloads") != std::string::npos);
 	}
 }
 
 TEST_CASE(
-		"solve workflow rejects mixed-parity generalized polynomials before routing",
+		"solve workflow rejects mixed-parity generalized polynomials before "
+		"routing",
 		"[qsvt-driver][poly][route][solve][parity]") {
 	using namespace qsvt::driver::impl;
 	auto const matrix = Eigen::Matrix2cd::Identity().eval();
@@ -479,20 +478,18 @@ TEST_CASE(
 
 	for (auto const strategy : {qsvt_tools::GQSVTStrategy::Auto,
 	                            qsvt_tools::GQSVTStrategy::Hermitianized}) {
-		auto built = polynomial_gqsvt_spec(
-				mixed_parity, input, WorkflowMode::Solve, PostselectionMode::Auto,
-				strategy);
+		auto built = polynomial_gqsvt_spec(mixed_parity, input, WorkflowMode::Solve,
+		                                   PostselectionMode::Auto, strategy);
 		INFO("strategy=" << static_cast<int>(strategy));
 		REQUIRE_FALSE(built);
-		CHECK(format_driver_error(built.error()).find(
-					"Solve workflow only supports definite-odd polynomial payloads") !=
-		      std::string::npos);
+		CHECK(format_driver_error(built.error())
+		          .find("Solve workflow only supports definite-odd polynomial "
+		                "payloads") != std::string::npos);
 	}
 }
 
-TEST_CASE(
-		"Chebyshev inputs preserve native parity",
-		"[qsvt-driver][poly][route][multiplication][chebyshev]") {
+TEST_CASE("Chebyshev inputs preserve native parity",
+          "[qsvt-driver][poly][route][multiplication][chebyshev]") {
 	using namespace qsvt::driver::impl;
 	auto const polynomial = utils::reader::json::Polynomial{
 			.coefficients = {0.0, 0.2, 0.0, 0.1},
@@ -514,16 +511,15 @@ TEST_CASE(
 			.factory = {},
 			.alpha = 0.0,
 	};
-	auto built = polynomial_gqsvt_spec(
-			polynomial, input, WorkflowMode::Embedded, PostselectionMode::Auto,
-			qsvt_tools::GQSVTStrategy::Auto);
+	auto built = polynomial_gqsvt_spec(polynomial, input, WorkflowMode::Embedded,
+	                                   PostselectionMode::Auto,
+	                                   qsvt_tools::GQSVTStrategy::Auto);
 	REQUIRE(built);
 	CHECK(built->transform.route() == qsvt_tools::GQSVTStrategy::Hermitianized);
 }
 
-TEST_CASE(
-		"Inverse catalog payloads reject multiplication routing",
-		"[qsvt-driver][poly][route][multiplication][inverse-catalog]") {
+TEST_CASE("Inverse catalog payloads reject multiplication routing",
+          "[qsvt-driver][poly][route][multiplication][inverse-catalog]") {
 	using namespace qsvt::driver::impl;
 	auto const* family =
 			utils::reader::inverse::PennylaneInverseCatalog::find(1500, 0.001);
@@ -537,7 +533,8 @@ TEST_CASE(
 	CHECK(route->parity == qsvt_tools::GQSVTParity::Odd);
 	CHECK_FALSE(route->multiplication_compatible);
 	CHECK_FALSE(route->monomial.has_value());
-	CHECK_FALSE(constant_target_from_variant(route->original_variant).has_value());
+	CHECK_FALSE(
+			constant_target_from_variant(route->original_variant).has_value());
 
 	auto const matrix = Eigen::Matrix2cd::Identity().eval();
 	auto const input = OperatorInput{
@@ -546,14 +543,17 @@ TEST_CASE(
 			.factory = {},
 			.alpha = 0.0,
 	};
-	auto built = polynomial_gqsvt_spec(
-			polynomial, input, WorkflowMode::Solve, PostselectionMode::Auto,
-			qsvt_tools::GQSVTStrategy::Multiplication);
+	auto built = polynomial_gqsvt_spec(polynomial, input, WorkflowMode::Solve,
+	                                   PostselectionMode::Auto,
+	                                   qsvt_tools::GQSVTStrategy::Multiplication);
 	REQUIRE_FALSE(built);
-	CHECK(format_driver_error(built.error()).find(
-				"Multiplication routing only supports polynomial payloads already "
-				"expressed in Monomial basis or Laurent basis with non-negative "
-				"support") != std::string::npos);
+	CHECK(
+			format_driver_error(built.error())
+					.find(
+							"Multiplication routing only supports polynomial payloads "
+							"already "
+							"expressed in Monomial basis or Laurent basis with non-negative "
+							"support") != std::string::npos);
 }
 
 TEST_CASE(
@@ -564,11 +564,10 @@ TEST_CASE(
 	using Scalar = std::complex<double>;
 	std::mt19937_64 rng{0x5eed'23ULL};
 	std::uniform_real_distribution<double> coefficient{-0.2, 0.2};
-	auto const samples = std::array{-1.0, -0.73, -0.25, 0.0,
-	                                0.19, 0.61, 1.0};
+	auto const samples = std::array{-1.0, -0.73, -0.25, 0.0, 0.19, 0.61, 1.0};
 
-	for (auto const parity : {qsvt_tools::GQSVTParity::Even,
-	                          qsvt_tools::GQSVTParity::Odd}) {
+	for (auto const parity :
+	     {qsvt_tools::GQSVTParity::Even, qsvt_tools::GQSVTParity::Odd}) {
 		Eigen::VectorXcd coefficients = Eigen::VectorXcd::Zero(12);
 		int const first = parity == qsvt_tools::GQSVTParity::Even ? 0 : 1;
 		for (int exponent = first; exponent < coefficients.size(); exponent += 2) {
@@ -589,13 +588,11 @@ TEST_CASE(
 			}
 			Scalar reduced_at_square{};
 			for (int exponent = 0; exponent < reduced->size(); ++exponent) {
-				reduced_at_square +=
-						reduced->at(exponent) * std::pow(x * x, exponent);
+				reduced_at_square += reduced->at(exponent) * std::pow(x * x, exponent);
 			}
-			Scalar const reconstructed =
-					parity == qsvt_tools::GQSVTParity::Odd
-							? Scalar{x, 0.0} * reduced_at_square
-							: reduced_at_square;
+			Scalar const reconstructed = parity == qsvt_tools::GQSVTParity::Odd
+			                                 ? Scalar{x, 0.0} * reduced_at_square
+			                                 : reduced_at_square;
 			INFO("parity=" << static_cast<int>(parity));
 			INFO("x=" << x);
 			CHECK_THAT(std::abs(reconstructed - expected),
@@ -605,11 +602,11 @@ TEST_CASE(
 }
 
 TEST_CASE("driver constant shortcut rejects non-finite polynomial coefficients",
-			  "[qsvt-driver][poly][controls][invalid][finite]") {
+          "[qsvt-driver][poly][controls][invalid][finite]") {
 	using namespace qsvt::driver::impl;
 	for (double const invalid : {
-				 std::numeric_limits<double>::quiet_NaN(),
-				 std::numeric_limits<double>::infinity(),
+					 std::numeric_limits<double>::quiet_NaN(),
+					 std::numeric_limits<double>::infinity(),
 			 }) {
 		auto const payload = utils::reader::json::Polynomial{
 				.coefficients = {invalid},
@@ -627,9 +624,8 @@ TEST_CASE("driver constant shortcut rejects non-finite polynomial coefficients",
 	}
 }
 
-TEST_CASE(
-		"Auto hermitianizes non-Hermitian GQSP inputs",
-		"[qsvt-driver][integration][gqsp][route][fallback]") {
+TEST_CASE("Auto hermitianizes non-Hermitian GQSP inputs",
+          "[qsvt-driver][integration][gqsp][route][fallback]") {
 	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
 	matrix(0, 1) = 1.0;
 	TempPath matrix_file{"matrix", ".h5"};

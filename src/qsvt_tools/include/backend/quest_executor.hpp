@@ -169,8 +169,7 @@ class QuESTExecutor final {
 	}
 
  private:
-	[[nodiscard]] auto execute_erased(circuit::SemanticCircuitView,
-	                                  Qureg&) const
+	[[nodiscard]] auto execute_erased(circuit::SemanticCircuitView, Qureg&) const
 			-> std::expected<ExecutionStats, ExecutionError>;
 	[[nodiscard]] auto prepare_erased(circuit::SemanticCircuitView) const
 			-> std::expected<PreparedCircuit, PrepareError>;

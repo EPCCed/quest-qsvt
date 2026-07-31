@@ -313,8 +313,7 @@ auto make_recording_malformed_circuit(RecordingMalformedGraph malformed)
 namespace {
 
 struct PayloadIdentityHash {
-	auto operator()(TypedPayloadIdentity identity) const noexcept
-			-> std::size_t {
+	auto operator()(TypedPayloadIdentity identity) const noexcept -> std::size_t {
 		auto const first = std::hash<std::size_t>{}(identity.category);
 		auto const second = std::hash<void const*>{}(identity.address);
 		return first ^ (second + 0x9e3779b9U + (first << 6U) + (first >> 2U));
@@ -428,8 +427,7 @@ class RecordingPolicy final {
 				}));
 			}
 			auto const identity = typed_payload_identity(payload->get());
-			auto const next =
-					PayloadKey{static_cast<std::uint64_t>(payloads_.size())};
+			auto const next = PayloadKey{payloads_.size()};
 			auto const [position, inserted] = payloads_.try_emplace(identity, next);
 			static_cast<void>(inserted);
 			payload_keys_.push_back(position->second);

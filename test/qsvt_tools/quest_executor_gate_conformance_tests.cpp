@@ -604,12 +604,11 @@ void require_distributed_candidate_passes_preflight(
 }
 
 template <class Candidate, class Sentinel>
-void check_distributed_arity_boundaries(
-		Candidate candidate,
-		Sentinel sentinel,
-		std::uint32_t qubits,
-		qindex equality,
-		qindex above) {
+void check_distributed_arity_boundaries(Candidate candidate,
+                                        Sentinel sentinel,
+                                        std::uint32_t qubits,
+                                        qindex equality,
+                                        qindex above) {
 	auto forward_equality = candidate;
 	auto forward_above = candidate;
 	auto adjoint_equality = candidate;
@@ -640,13 +639,12 @@ void require_real_pair(Expression expression,
 	REQUIRE(prepared);
 	ScopedQureg register_owner{static_cast<int>(qubits)};
 	initPlusState(register_owner.get());
-	auto const before = getQuregAmps(register_owner.get(), 0,
-	                                 static_cast<qindex>(qindex{1} << qubits));
+	auto const before =
+			getQuregAmps(register_owner.get(), 0, qindex{1} << qubits);
 	auto result = prepared->execute(register_owner.get());
 	REQUIRE(result);
 	CHECK(result->instructions_applied == 2U);
-	check_same_state(getQuregAmps(register_owner.get(), 0,
-	                              static_cast<qindex>(qindex{1} << qubits)),
+	check_same_state(getQuregAmps(register_owner.get(), 0, qindex{1} << qubits),
 	                 before);
 }
 
@@ -661,19 +659,17 @@ void require_real_uncontrolled_pair(Expression expression,
 	REQUIRE(prepared);
 	ScopedQureg register_owner{static_cast<int>(qubits)};
 	initPlusState(register_owner.get());
-	auto const before = getQuregAmps(register_owner.get(), 0,
-	                                 static_cast<qindex>(qindex{1} << qubits));
+	auto const before =
+			getQuregAmps(register_owner.get(), 0, qindex{1} << qubits);
 	auto result = prepared->execute(register_owner.get());
 	REQUIRE(result);
 	CHECK(result->instructions_applied == 2U);
-	check_same_state(getQuregAmps(register_owner.get(), 0,
-	                              static_cast<qindex>(qindex{1} << qubits)),
+	check_same_state(getQuregAmps(register_owner.get(), 0, qindex{1} << qubits),
 	                 before);
 }
 
-TEST_CASE(
-		"Registered gates dispatch through QuEST in both orientations",
-		"[quest_executor][gate_conformance][real_quest][registry]") {
+TEST_CASE("Registered gates dispatch through QuEST in both orientations",
+          "[quest_executor][gate_conformance][real_quest][registry]") {
 	STATIC_REQUIRE(std::same_as<boost::mp11::mp_unique<gates::gate_registry>,
 	                            gates::gate_registry>);
 	constexpr auto registry_size =
@@ -702,9 +698,8 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE(
-		"Projector payload kinds round-trip through QuEST",
-		"[quest_executor][gate_conformance][real_quest][projector]") {
+TEST_CASE("Projector payload kinds round-trip through QuEST",
+          "[quest_executor][gate_conformance][real_quest][projector]") {
 	auto const payloads = payload_fixtures();
 	for (auto const active : {false, true}) {
 		for (auto const& projector :
@@ -751,9 +746,8 @@ TEST_CASE(
 	CHECK(rejected.error().code == PrepareErrorCode::lowering_failed);
 }
 
-TEST_CASE(
-		"Distributed dense operations enforce local arity limits",
-		"[quest_executor][gate_conformance][real_quest][distributed]") {
+TEST_CASE("Distributed dense operations enforce local arity limits",
+          "[quest_executor][gate_conformance][real_quest][distributed]") {
 	auto const payloads = payload_fixtures();
 	auto structured = payloads.isometry;
 	auto require_both_orientations = [](auto expression, std::uint32_t qubits) {
@@ -864,9 +858,8 @@ TEST_CASE(
 			one_target_sentinel, 2U, qindex{1});
 }
 
-TEST_CASE(
-		"QuEST primitives accept open and closed controls",
-		"[quest_executor][gate_conformance][real_quest][controls]") {
+TEST_CASE("QuEST primitives accept open and closed controls",
+          "[quest_executor][gate_conformance][real_quest][controls]") {
 	auto const payloads = payload_fixtures();
 	auto const mixed =
 			controls({Control{Qubit{2U}, false}, Control{Qubit{3U}, true}});
@@ -917,9 +910,8 @@ TEST_CASE(
 			gates::MultiQubitPhaseShift{{Qubit{0U}, Qubit{1U}}, Radians{0.24}}));
 }
 
-TEST_CASE(
-		"QuEST gates match independent state and density references",
-		"[quest_executor][gate_conformance][real_quest][reference]") {
+TEST_CASE("QuEST gates match independent state and density references",
+          "[quest_executor][gate_conformance][real_quest][reference]") {
 	constexpr auto theta = 0.31;
 	constexpr auto phi = -0.27;
 	constexpr auto lambda = 0.19;

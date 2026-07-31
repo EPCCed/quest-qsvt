@@ -19,9 +19,8 @@ namespace qsvt_tools::block_encoding {
 
 constexpr auto next_power_of_two_or_dynamic(auto dim) {
 	return (dim == Eigen::Dynamic || dim <= 0)
-	               ? Eigen::Dynamic
-	               : static_cast<int>(
-		                 std::bit_ceil(static_cast<std::uint64_t>(dim)));
+	           ? Eigen::Dynamic
+	           : static_cast<int>(std::bit_ceil(static_cast<std::uint64_t>(dim)));
 }
 
 /**
@@ -39,7 +38,8 @@ constexpr auto next_power_of_two_or_dynamic(auto dim) {
  * \f[
  *	U = \begin{bmatrix}
  *			\frac{A}{\alpha} & \sqrt{\text{I} - \frac{1}{\alpha^2}A A^{\dagger}} \\
- *			\sqrt{\text{I} - \frac{1}{\alpha^2}A^{\dagger} A} & -\frac{A^{\dagger}}{\alpha}
+ *			\sqrt{\text{I} - \frac{1}{\alpha^2}A^{\dagger} A} &
+ * -\frac{A^{\dagger}}{\alpha}
  *		\end{bmatrix},
  * \f]
  *

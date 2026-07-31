@@ -342,8 +342,7 @@ TEST_CASE("Degree-100 model shares one payload across 201 oracle occurrences",
 	constexpr auto gibibyte = mebibyte * kibibyte;
 	constexpr auto expanded_occurrences = std::uint64_t{201U};
 	constexpr auto block_encoding_dimension = std::uint64_t{2048U};
-	constexpr auto complex_bytes =
-			static_cast<std::uint64_t>(sizeof(std::complex<double>));
+	constexpr auto complex_bytes = sizeof(std::complex<double>);
 	constexpr auto uint64_max = std::numeric_limits<std::uint64_t>::max();
 	static_assert(block_encoding_dimension <=
 	              uint64_max / block_encoding_dimension);
@@ -357,8 +356,8 @@ TEST_CASE("Degree-100 model shares one payload across 201 oracle occurrences",
 	              12U * gibibyte + 576U * mebibyte);
 
 	auto const unitary = identity_unitary();
-	auto occurrences = std::vector<decltype(
-			gate(DenseUnitary{{Qubit{0U}}, unitary}))>{};
+	auto occurrences =
+			std::vector<decltype(gate(DenseUnitary{{Qubit{0U}}, unitary}))>{};
 	constexpr auto fixture_occurrences = std::size_t{201U};
 	static_assert(fixture_occurrences == expanded_occurrences);
 	occurrences.reserve(fixture_occurrences);

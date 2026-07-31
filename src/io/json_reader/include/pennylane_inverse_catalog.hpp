@@ -31,8 +31,8 @@ class PennylaneInverseCatalog {
 	[[nodiscard]] static auto supported_errors() -> std::span<double const>;
 	[[nodiscard]] static auto supported_kappas() -> std::span<int const>;
 	[[nodiscard]] static auto find(int kappa, double epsilon) -> Family const*;
-	[[nodiscard]] static auto select_for_condition_number(
-			double condition_number, double max_error)
+	[[nodiscard]] static auto select_for_condition_number(double condition_number,
+	                                                      double max_error)
 			-> std::expected<Selection, std::string>;
 };
 

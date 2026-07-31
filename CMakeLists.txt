@@ -6,6 +6,7 @@ if(NOT DEFINED CMAKE_CXX_STANDARD)
 endif()
 set(CMAKE_CXX_EXTENSIONS OFF)
 cmake_policy(SET CMP0167 NEW)
+set(CMAKE_C_STANDARD 23)
 
 # Set the project name and language
 project(

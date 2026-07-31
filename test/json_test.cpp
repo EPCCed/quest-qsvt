@@ -9,15 +9,15 @@
 int main() {
 	spdlog::info("Generating JSON example files");
 	utils::reader::json::Polynomial const example{
-		.coefficients = {1.0, 2.0, 3.0, 2.0, 1.0},
-		.basis = utils::reader::json::Basis::Laurent,
-		.parameters ={},
-		.minimum_order = -2
-	};
+			.coefficients = {1.0, 2.0, 3.0, 2.0, 1.0},
+			.basis = utils::reader::json::Basis::Laurent,
+			.parameters = {},
+			.minimum_order = -2};
 
 	utils::reader::json::QSPReadResult const input{example};
 
-	auto err = glz::write_file_json<glz::opts{.prettify = true}>(example, "./example.json", std::string{});
+	auto err = glz::write_file_json<glz::opts{.prettify = true}>(
+			example, "./example.json", std::string{});
 
 	if (err) {
 		spdlog::error("Writing file failed!");
@@ -34,7 +34,8 @@ int main() {
 	auto& parsed_data = parse_res.value();
 
 	if (std::holds_alternative<utils::reader::json::Polynomial>(parsed_data)) {
-		auto& loaded_example = std::get<utils::reader::json::Polynomial>(parsed_data);
+		auto& loaded_example =
+				std::get<utils::reader::json::Polynomial>(parsed_data);
 		if (example == loaded_example) {
 			spdlog::info("Round trip data matches");
 		}

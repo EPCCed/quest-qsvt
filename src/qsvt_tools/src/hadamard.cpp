@@ -334,10 +334,10 @@ struct PreparedObservationResources final {
 	}
 	auto prepared = executor.prepare(*frozen);
 	if (!prepared) {
-		return std::unexpected(error(
-				HadamardErrorCode::resource_preparation_failed,
-				"Hadamard prefix preparation failed: " + prepared.error().detail,
-				prepared.error()));
+		return std::unexpected(
+				error(HadamardErrorCode::resource_preparation_failed,
+		          "Hadamard prefix preparation failed: " + prepared.error().detail,
+		          prepared.error()));
 	}
 	return std::move(*prepared);
 }

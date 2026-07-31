@@ -69,8 +69,7 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 	// Horner on the non-negative part: q(x) = sum_i c_i x^i
 	result_type q = static_cast<result_type>(p.coeffs_dense()[n - 1]);
 	for (int i = n - 2; i >= 0; --i) {
-		q = static_cast<result_type>(p.coeffs_dense()[i]) +
-		    (result_type{x} * q);
+		q = static_cast<result_type>(p.coeffs_dense()[i]) + (result_type{x} * q);
 	}
 
 	if (emin == 0) {
@@ -322,7 +321,7 @@ auto make_colleague_matrix_three_term(
 		return Mat(0, 0);
 	}
 	int n = degree;  // degree
-	int N = n;         // matrix size is n×n
+	int N = n;       // matrix size is n×n
 
 	// coefficients c_0..c_n
 	Vec c = poly.coeffs_dense();

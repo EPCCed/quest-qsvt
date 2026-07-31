@@ -9,29 +9,27 @@
 namespace {
 
 class restore_rounding_mode {
-public:
-	restore_rounding_mode() noexcept
-		: saved_mode_{std::fegetround()}
-	{}
+ public:
+	restore_rounding_mode() noexcept : saved_mode_{std::fegetround()} {}
 
-	~restore_rounding_mode() noexcept
-	{
+	~restore_rounding_mode() noexcept {
 		if (saved_mode_ >= 0) {
 			static_cast<void>(std::fesetround(saved_mode_));
 		}
 	}
 
 	restore_rounding_mode(restore_rounding_mode const&) = delete;
-	auto operator=(restore_rounding_mode const&) -> restore_rounding_mode& = delete;
+	auto operator=(restore_rounding_mode const&)
+			-> restore_rounding_mode& = delete;
 
-private:
+ private:
 	int saved_mode_{};
 };
 
-} // namespace
+}  // namespace
 
-TEST_CASE("scoped rounding switches to upward and restores the previous mode", "[intervals]")
-{
+TEST_CASE("scoped rounding switches to upward and restores the previous mode",
+          "[intervals]") {
 	restore_rounding_mode restore_mode;
 
 	REQUIRE(std::fesetround(FE_TONEAREST) == 0);
@@ -47,8 +45,8 @@ TEST_CASE("scoped rounding switches to upward and restores the previous mode", "
 	REQUIRE(std::fegetround() == FE_TONEAREST);
 }
 
-TEST_CASE("nested scoped rounding guards restore in stack order", "[intervals]")
-{
+TEST_CASE("nested scoped rounding guards restore in stack order",
+          "[intervals]") {
 	restore_rounding_mode restore_mode;
 
 	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
@@ -70,8 +68,8 @@ TEST_CASE("nested scoped rounding guards restore in stack order", "[intervals]")
 	REQUIRE(std::fegetround() == FE_DOWNWARD);
 }
 
-TEST_CASE("move-constructed scoped rounding guard owns restoration", "[intervals]")
-{
+TEST_CASE("move-constructed scoped rounding guard owns restoration",
+          "[intervals]") {
 	restore_rounding_mode restore_mode;
 
 	REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
@@ -81,7 +79,8 @@ TEST_CASE("move-constructed scoped rounding guard owns restoration", "[intervals
 			auto moved_from = quest_qsvt::intervals::scoped_rounding::create();
 			REQUIRE(moved_from.has_value());
 			REQUIRE(std::fegetround() == FE_UPWARD);
-			return quest_qsvt::intervals::scoped_rounding{std::move(moved_from.value())};
+			return quest_qsvt::intervals::scoped_rounding{
+					std::move(moved_from.value())};
 		}();
 
 		REQUIRE(std::fegetround() == FE_UPWARD);
@@ -90,8 +89,9 @@ TEST_CASE("move-constructed scoped rounding guard owns restoration", "[intervals
 	REQUIRE(std::fegetround() == FE_DOWNWARD);
 }
 
-TEST_CASE("scoped rounding guard cannot be copied", "[intervals]")
-{
-	STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<quest_qsvt::intervals::scoped_rounding>);
-	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<quest_qsvt::intervals::scoped_rounding>);
+TEST_CASE("scoped rounding guard cannot be copied", "[intervals]") {
+	STATIC_REQUIRE_FALSE(
+			std::is_copy_constructible_v<quest_qsvt::intervals::scoped_rounding>);
+	STATIC_REQUIRE_FALSE(
+			std::is_copy_assignable_v<quest_qsvt::intervals::scoped_rounding>);
 }

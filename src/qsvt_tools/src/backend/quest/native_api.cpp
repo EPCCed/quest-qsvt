@@ -119,7 +119,7 @@ auto QuestNativeApi::total_probability(Qureg qureg)
 				.resource = NativeResourceKind::none,
 		});
 	}
-	return static_cast<double>(calcTotalProb(qureg));
+	return calcTotalProb(qureg);
 }
 
 auto QuestNativeApi::scale_statevector(Qureg qureg, double factor)
@@ -208,7 +208,7 @@ auto QuestNativeApi::qubit_outcome_probability(Qureg qureg,
 				.resource = NativeResourceKind::none,
 		});
 	}
-	return static_cast<double>(calcProbOfQubitOutcome(qureg, qubit, outcome));
+	return calcProbOfQubitOutcome(qureg, qubit, outcome);
 }
 
 auto QuestNativeApi::create_diag_matrix(std::uint32_t qubits)

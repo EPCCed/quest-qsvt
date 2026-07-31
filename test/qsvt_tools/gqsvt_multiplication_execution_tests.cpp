@@ -199,15 +199,14 @@ auto q_t_controls() -> GQSPControlSequence<double> {
 auto q_mix_controls() -> GQSPControlSequence<double> {
 	auto const inverse_sqrt_two = 1.0 / std::sqrt(2.0);
 	auto const phase = std::polar(1.0, std::numbers::pi / 3.0);
-	auto first =
-			((Eigen::Matrix2cd{} << 1.0, std::complex<double>{0.0, 1.0},
-			  std::complex<double>{0.0, 1.0}, 1.0)
-			         .finished() *
-			 inverse_sqrt_two)
-					.eval();
+	auto first = ((Eigen::Matrix2cd{} << 1.0, std::complex<double>{0.0, 1.0},
+	               std::complex<double>{0.0, 1.0}, 1.0)
+	                  .finished() *
+	              inverse_sqrt_two)
+	                 .eval();
 	auto last =
 			((Eigen::Matrix2cd{} << phase, -1.0, 1.0, std::conj(phase)).finished() *
-			 inverse_sqrt_two)
+	     inverse_sqrt_two)
 					.eval();
 	return {.gates = {std::move(first), std::move(last)}};
 }

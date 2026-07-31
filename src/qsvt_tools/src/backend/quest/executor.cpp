@@ -420,8 +420,7 @@ namespace {
 }
 
 [[nodiscard]] constexpr auto name(
-		circuit::detail::ExecutionFailureCode value) noexcept
-		-> std::string_view {
+		circuit::detail::ExecutionFailureCode value) noexcept -> std::string_view {
 	switch (value) {
 		case circuit::detail::ExecutionFailureCode::semantic:
 			return "semantic";
@@ -542,7 +541,7 @@ struct ObservedPlanners final {
 	}
 };
 
-[[nodiscard]] auto selected_planners(ProgramPlannerFunctions injected)
+[[nodiscard]] auto selected_planners(ProgramPlannerFunctions const& injected)
 		-> ProgramPlannerFunctions {
 	auto const has_native = injected.native_cache != nullptr;
 	auto const has_scratch = injected.structured_scratch != nullptr;
@@ -621,8 +620,7 @@ template <class... Value>
 		-> ApplicationIdentity {
 	auto const& instruction = view.instruction.get();
 	return ApplicationIdentity{
-			.source_identity =
-					static_cast<std::uint64_t>(view.instruction_index + 1U),
+			.source_identity = view.instruction_index + 1U,
 			.parameter_bits = view.scalars.empty() ? 0U
 	                                           : std::bit_cast<std::uint64_t>(
 																									 view.scalars.front()),
@@ -667,10 +665,8 @@ template <class Gate>
 		-> std::expected<void, ProofIssue> {
 	auto const identity = qcomp{1.0, 0.0};
 	auto const selected = decoded.values.baseline * decoded.values.relative;
-	auto certify = [&](qcomp zero, qcomp one)
-			-> std::expected<void, ProofIssue> {
-		auto const candidate =
-				PreparedDiagMatr1{.matrix = make_diag1(zero, one)};
+	auto certify = [&](qcomp zero, qcomp one) -> std::expected<void, ProofIssue> {
+		auto const candidate = PreparedDiagMatr1{.matrix = make_diag1(zero, one)};
 		if (auto proof = prove_inline(candidate, context); !proof) {
 			return std::unexpected(proof.error());
 		}
@@ -678,8 +674,8 @@ template <class Gate>
 	};
 	if (cover.empty()) {
 		return decoded.values.baseline == identity
-			       ? std::expected<void, ProofIssue>{}
-			       : certify(decoded.values.baseline, decoded.values.baseline);
+		           ? std::expected<void, ProofIssue>{}
+		           : certify(decoded.values.baseline, decoded.values.baseline);
 	}
 	if (cover.size() == 1U && cover.front().fixed_mask == 0U) {
 		return selected == identity ? std::expected<void, ProofIssue>{}
@@ -690,8 +686,8 @@ template <class Gate>
 			return {};
 		}
 		return (cover.front().fixed_bits & cover.front().fixed_mask) != 0U
-			       ? certify(decoded.values.baseline, selected)
-			       : certify(selected, decoded.values.baseline);
+		           ? certify(decoded.values.baseline, selected)
+		           : certify(selected, decoded.values.baseline);
 	}
 	if (decoded.values.baseline != identity) {
 		if (auto baseline =
@@ -1039,8 +1035,7 @@ auto prepare_application(InstructionView const& view,
 		        std::get_if<PreparedCoordinateProjector>(&prepared.operation)) {
 			auto const cover =
 					context.coordinate_covers.cubes(coordinate->cover_index);
-			if (auto certified =
-			        prove_coordinate(coordinate->decoded, cover, proof);
+			if (auto certified = prove_coordinate(coordinate->decoded, cover, proof);
 			    !certified) {
 				return std::unexpected(proof_failure(view, certified.error()));
 			}
@@ -1269,9 +1264,9 @@ auto apply_application(ApplicationContext& context,
 					[&](CoordinateStep const& step) -> std::expected<void, NativeError> {
 						auto applied = context.execution.apply(
 								context.qureg, NativeDiagMatr1Call{.target = step.pivot,
-					                                           .controls = step.controls,
-					                                           .states = step.states,
-					                                           .matrix = step.matrix});
+				                                           .controls = step.controls,
+				                                           .states = step.states,
+				                                           .matrix = step.matrix});
 						if (applied) {
 							++context.stats.coordinate_native_calls;
 						}
@@ -1315,9 +1310,8 @@ auto apply_application(ApplicationContext& context,
 	return {};
 }
 
-auto apply_prepared_program(
-		std::span<PreparedInstruction const> instructions,
-		ApplicationContext& context)
+auto apply_prepared_program(std::span<PreparedInstruction const> instructions,
+                            ApplicationContext& context)
 		-> std::expected<std::size_t, ApplicationFailure> {
 	auto applied = std::size_t{};
 	for (auto const& instruction : instructions) {
@@ -1530,7 +1524,7 @@ template <class Implementation>
 			.structural_controls = snapshot(impl.buffers.structural_controls),
 			.structural_states = snapshot(impl.buffers.structural_states),
 			.cache = impl.cache ? detail::testing::NativeCacheProbe::storage_snapshot(
-															*impl.cache)
+																*impl.cache)
 	                        : detail::testing::NativeCacheStorageSnapshot{},
 			.coordinate_covers =
 					impl.coordinate_covers
@@ -1592,11 +1586,10 @@ template <class Implementation>
 		for (auto const& prepared : impl.prepared_instructions) {
 			if (auto const* coordinate =
 			        std::get_if<detail::PreparedCoordinateProjector>(
-							&prepared.operation)) {
+									&prepared.operation)) {
 				auto counter_overflow = false;
 				saturating_add_to(result.predicted_coordinate_native_calls,
-				                  coordinate->predicted_native_calls,
-				                  counter_overflow);
+				                  coordinate->predicted_native_calls, counter_overflow);
 				result.overflow = result.overflow || counter_overflow;
 			}
 		}
@@ -1680,7 +1673,7 @@ template <class Implementation>
 				.code = ExecutionErrorCode::numeric_environment_changed,
 				.detail = "numeric environment changed after preparation"});
 	}
-	auto const epsilon = static_cast<double>(getQuESTValidationEpsilon());
+	auto const epsilon = getQuESTValidationEpsilon();
 	if (!std::isfinite(epsilon) || epsilon < 0.0 ||
 	    std::bit_cast<std::uint64_t>(epsilon) !=
 	        std::bit_cast<std::uint64_t>(impl.validation_epsilon)) {
@@ -1889,7 +1882,7 @@ auto detail::PreparationTransactionAccess::prepare(
 				prepare_error(PrepareErrorCode::quest_validation_incompatible,
 		                  "current numeric environment is unsupported"));
 	}
-	auto const epsilon = static_cast<double>(getQuESTValidationEpsilon());
+	auto const epsilon = getQuESTValidationEpsilon();
 	if (!std::isfinite(epsilon) || epsilon < 0.0) {
 		return std::unexpected(prepare_error(
 				PrepareErrorCode::quest_validation_incompatible,
@@ -1983,8 +1976,7 @@ auto detail::PreparationTransactionAccess::prepare(
 			return std::unexpected(map_preparation_variant(cache.error()));
 		}
 		impl->cache.emplace(std::move(*cache));
-		auto coordinate_covers =
-				detail::CoordinateCoverCache::prepare(*cover_plan);
+		auto coordinate_covers = detail::CoordinateCoverCache::prepare(*cover_plan);
 		if (!coordinate_covers) {
 			return std::unexpected(map_scratch_issue(coordinate_covers.error()));
 		}

@@ -121,8 +121,7 @@ class LoweringPolicy final {
 	explicit LoweringPolicy(LoweringLimits limits) noexcept : limits_(limits) {}
 
 	[[nodiscard]] auto map_failure(
-			circuit::detail::ExecutionFailure const& failure) const
-			-> LoweringError {
+			circuit::detail::ExecutionFailure const& failure) const -> LoweringError {
 		return failure;
 	}
 
@@ -141,13 +140,12 @@ class LoweringPolicy final {
 		     ++index) {
 			auto payload = emission.view->payload(emission.cursor, index);
 			if (!payload) {
-				return std::unexpected(
-						LoweringError{circuit::detail::ExecutionFailure{
-								.code = circuit::detail::ExecutionFailureCode::semantic,
-								.semantic = payload.error(),
-								.logical_instruction = emission.instruction,
-								.gate = gates::gate_traits<Gate>::name,
-						}});
+				return std::unexpected(LoweringError{circuit::detail::ExecutionFailure{
+						.code = circuit::detail::ExecutionFailureCode::semantic,
+						.semantic = payload.error(),
+						.logical_instruction = emission.instruction,
+						.gate = gates::gate_traits<Gate>::name,
+				}});
 			}
 			payload_scratch_.push_back(retain_payload(payload->get()));
 		}
@@ -179,7 +177,7 @@ class LoweringPolicy final {
 }  // namespace
 
 auto lower_program_semantic(circuit::detail::FrozenGraph const& graph,
-                               LoweringLimits limits)
+                            LoweringLimits limits)
 		-> std::expected<LoweredProgram, LoweringError> {
 	auto policy = LoweringPolicy{limits};
 	auto walked = circuit::detail::execution_walk(

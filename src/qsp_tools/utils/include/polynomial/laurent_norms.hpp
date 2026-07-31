@@ -22,8 +22,8 @@ auto has_negative_support(Polynomial<Scalar, Basis::Laurent> const& p,
                           real_t<Scalar> tol = machine_threshold<Scalar>())
 		-> bool {
 	return p.min_order(tol)
-			.transform([](int min_order) { return min_order < 0; })
-			.value_or(false);
+	    .transform([](int min_order) { return min_order < 0; })
+	    .value_or(false);
 }
 
 // ---------------------------------------------------------------------------
@@ -45,11 +45,12 @@ static auto adaptive_sup_interval(P const& p,
 	auto const deg = std::max(1, p.effective_order());
 	auto const topK = std::max(1, config.topK);
 	auto const levels = std::max(0, config.levels);
-	auto const target_initial = static_cast<int>(std::bit_ceil(
-			static_cast<unsigned>(std::clamp(2 * deg, 128, 1024))));
-	auto const target_refine = static_cast<int>(std::bit_ceil(
-			static_cast<unsigned>(std::clamp(4 * deg, 256, 2048))));
-	auto const initial_M = std::max(3, std::max(config.initial_M, target_initial));
+	auto const target_initial = static_cast<int>(
+			std::bit_ceil(static_cast<unsigned>(std::clamp(2 * deg, 128, 1024))));
+	auto const target_refine = static_cast<int>(
+			std::bit_ceil(static_cast<unsigned>(std::clamp(4 * deg, 256, 2048))));
+	auto const initial_M =
+			std::max(3, std::max(config.initial_M, target_initial));
 	auto const refine_M = std::max(3, std::max(config.refine_M, target_refine));
 	auto const stagnation_patience = std::max(1, config.stagnation_patience);
 	auto const stagnation_rel = std::max(Real(0), config.stagnation_rel_improve);
@@ -162,10 +163,8 @@ static auto adaptive_sup_interval(P const& p,
 	if (config.golden_polish) {
 		using qsp_tools::golden_search::golden_section_minimise;
 		using qsp_tools::golden_search::GoldenConfig;
-		Real const sample_step =
-				(b - a) / Real(std::max(refine_M - 1, 1));
-		Real const polish_tol =
-				std::max(config.golden_tol, sample_step / Real(8));
+		Real const sample_step = (b - a) / Real(std::max(refine_M - 1, 1));
+		Real const polish_tol = std::max(config.golden_tol, sample_step / Real(8));
 		auto neg_phi = [&](Real x) -> Real { return -eval_cached(x); };
 		auto cfg = GoldenConfig<Real>{.tolerance = polish_tol,
 		                              .max_iterations = 512,
@@ -198,11 +197,12 @@ static auto adaptive_sup_disc(P const& p,
 	auto const deg = std::max(1, p.effective_order());
 	auto const topK = std::max(1, config.topK);
 	auto const levels = std::max(0, config.levels);
-	auto const target_initial = static_cast<int>(std::bit_ceil(
-			static_cast<unsigned>(std::clamp(2 * deg, 128, 1024))));
-	auto const target_refine = static_cast<int>(std::bit_ceil(
-			static_cast<unsigned>(std::clamp(4 * deg, 256, 2048))));
-	auto const initial_M = std::max(4, std::max(config.initial_M, target_initial));
+	auto const target_initial = static_cast<int>(
+			std::bit_ceil(static_cast<unsigned>(std::clamp(2 * deg, 128, 1024))));
+	auto const target_refine = static_cast<int>(
+			std::bit_ceil(static_cast<unsigned>(std::clamp(4 * deg, 256, 2048))));
+	auto const initial_M =
+			std::max(4, std::max(config.initial_M, target_initial));
 	auto const refine_M = std::max(4, std::max(config.refine_M, target_refine));
 	auto const stagnation_patience = std::max(1, config.stagnation_patience);
 	auto const stagnation_rel = std::max(Real(0), config.stagnation_rel_improve);
@@ -353,8 +353,7 @@ static auto adaptive_sup_disc(P const& p,
 		using golden_search::GoldenConfig;
 		auto neg_phi = [&](Real th) -> Real { return -phi(th); };
 		Real const angular_step = twoPi / Real(std::max(refine_M, 4));
-		Real const polish_tol =
-				std::max(config.golden_tol, angular_step / Real(8));
+		Real const polish_tol = std::max(config.golden_tol, angular_step / Real(8));
 		auto cfg = GoldenConfig<Real>{.tolerance = polish_tol,
 		                              .max_iterations = 256,
 		                              .verbose_output = false};

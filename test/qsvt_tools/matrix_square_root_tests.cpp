@@ -47,9 +47,8 @@ TEMPLATE_TEST_CASE_SIG("Matrix Square Root",
 
 	SECTION("Random Hermitian Matrices (Real)") {
 		static auto gen = test::support::make_rng(1234U);
-		matrix_t mat_a = matrix_t::NullaryExpr([]() {
-			return test::support::uniform_real(gen, -10.0, 10.0);
-		});
+		matrix_t mat_a = matrix_t::NullaryExpr(
+				[]() { return test::support::uniform_real(gen, -10.0, 10.0); });
 		auto res_norm = qsvt_tools::block_encoding::spectral_norm(mat_a);
 		REQUIRE(res_norm);
 

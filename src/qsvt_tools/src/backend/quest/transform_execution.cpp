@@ -481,8 +481,8 @@ auto accumulate_execution(ExecutionStats& total,
 			add_saturating(total.scratch_refills, stage.scratch_refills);
 	total.scratch_syncs =
 			add_saturating(total.scratch_syncs, stage.scratch_syncs);
-	total.coordinate_native_calls = add_saturating(
-			total.coordinate_native_calls, stage.coordinate_native_calls);
+	total.coordinate_native_calls = add_saturating(total.coordinate_native_calls,
+	                                               stage.coordinate_native_calls);
 }
 
 }  // namespace

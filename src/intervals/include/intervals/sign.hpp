@@ -15,7 +15,8 @@ enum class sign { negative, zero, positive };
 
 template <>
 struct finite_set_traits<sign> {
-	inline static constexpr auto values = std::array{sign::negative, sign::zero, sign::positive};
+	inline static constexpr auto values =
+			std::array{sign::negative, sign::zero, sign::positive};
 };
 
 using sign_set = set<sign>;
@@ -24,33 +25,30 @@ namespace detail {
 
 template <typename T>
 concept arithmetic_scalar =
-	scalar_operand<T> && requires(std::remove_cv_t<T> value) {
-		{ value < std::remove_cv_t<T>{0} } -> std::convertible_to<bool>;
-		{ std::remove_cv_t<T>{0} < value } -> std::convertible_to<bool>;
-	};
+		scalar_operand<T> && requires(std::remove_cv_t<T> value) {
+			{ value < std::remove_cv_t<T>{0} } -> std::convertible_to<bool>;
+			{ std::remove_cv_t<T>{0} < value } -> std::convertible_to<bool>;
+		};
 
-} // namespace detail
+}  // namespace detail
 
-[[nodiscard]] constexpr auto operator+(sign value) -> sign
-{
+[[nodiscard]] constexpr auto operator+(sign value) -> sign {
 	return value;
 }
 
-[[nodiscard]] constexpr auto operator-(sign value) -> sign
-{
+[[nodiscard]] constexpr auto operator-(sign value) -> sign {
 	switch (value) {
-	case sign::negative:
-		return sign::positive;
-	case sign::zero:
-		return sign::zero;
-	case sign::positive:
-		return sign::negative;
+		case sign::negative:
+			return sign::positive;
+		case sign::zero:
+			return sign::zero;
+		case sign::positive:
+			return sign::negative;
 	}
 	return sign::zero;
 }
 
-[[nodiscard]] constexpr auto operator*(sign lhs, sign rhs) -> sign
-{
+[[nodiscard]] constexpr auto operator*(sign lhs, sign rhs) -> sign {
 	if (lhs == sign::zero || rhs == sign::zero) {
 		return sign::zero;
 	}
@@ -61,8 +59,7 @@ concept arithmetic_scalar =
 }
 
 template <detail::arithmetic_scalar T>
-[[nodiscard]] constexpr auto sgn(T value) -> std::optional<sign>
-{
+[[nodiscard]] constexpr auto sgn(T value) -> std::optional<sign> {
 	if constexpr (std::floating_point<T>) {
 		if (std::isnan(value)) {
 			return std::nullopt;
@@ -79,8 +76,7 @@ template <detail::arithmetic_scalar T>
 }
 
 template <detail::arithmetic_scalar T>
-[[nodiscard]] constexpr auto operator*(sign lhs, T rhs) -> std::optional<sign>
-{
+[[nodiscard]] constexpr auto operator*(sign lhs, T rhs) -> std::optional<sign> {
 	auto const rhs_sign = sgn(rhs);
 	if (!rhs_sign) {
 		return std::nullopt;
@@ -89,14 +85,12 @@ template <detail::arithmetic_scalar T>
 }
 
 template <detail::arithmetic_scalar T>
-[[nodiscard]] constexpr auto operator*(T lhs, sign rhs) -> std::optional<sign>
-{
+[[nodiscard]] constexpr auto operator*(T lhs, sign rhs) -> std::optional<sign> {
 	return rhs * lhs;
 }
 
 template <detail::interval_endpoint T>
-[[nodiscard]] constexpr auto sgn(interval<T> const& value) -> sign_set
-{
+[[nodiscard]] constexpr auto sgn(interval<T> const& value) -> sign_set {
 	if (value.is_empty()) {
 		return {};
 	}
@@ -114,4 +108,4 @@ template <detail::interval_endpoint T>
 	return sign_set::from_bits(bits);
 }
 
-} // namespace quest_qsvt::intervals
+}  // namespace quest_qsvt::intervals

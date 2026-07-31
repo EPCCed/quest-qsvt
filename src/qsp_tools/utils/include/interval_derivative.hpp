@@ -18,8 +18,8 @@ namespace qi = quest_qsvt::intervals;
  * @file interval_derivative.hpp
  * @brief Interval arithmetic types and autodiff-based interval derivatives.
  *
- * This header provides interval types backed by quest_qsvt::intervals, along with
- * convenience aliases for autodiff dual numbers whose base domain is an
+ * This header provides interval types backed by quest_qsvt::intervals, along
+ * with convenience aliases for autodiff dual numbers whose base domain is an
  * interval. It also exposes `make_interval_derivatives`, a factory that
  * returns first- and second-derivative callables computing interval-valued
  * derivatives using automatic differentiation over interval dual numbers.
@@ -33,7 +33,8 @@ namespace qi = quest_qsvt::intervals;
  * @brief Primary interval type alias for critical-point routines.
  */
 template <typename T>
-concept interval_real = qi::production_interval_endpoint<std::remove_cvref_t<T>>;
+concept interval_real =
+		qi::production_interval_endpoint<std::remove_cvref_t<T>>;
 
 template <typename T>
 using interval_t = qi::interval<T>;
@@ -54,8 +55,7 @@ namespace qsp_tools::critical_point {
  * @brief First-order autodiff dual with interval base and epsilon parts.
  */
 template <qi::production_interval_endpoint T>
-using interval_dual =
-		autodiff::Dual<interval_t<T>, interval_t<T>>;
+using interval_dual = autodiff::Dual<interval_t<T>, interval_t<T>>;
 
 /**
  * @brief Second-order autodiff dual with interval base (for f'').
@@ -75,7 +75,8 @@ concept interval_derivative_argument =
 		(qi::is_interval_v<T> || std::convertible_to<T, derivative_scalar_t<T>>);
 
 template <typename T>
-[[nodiscard]] auto make_rounding_failure() -> interval_t<derivative_scalar_t<T>> {
+[[nodiscard]] auto make_rounding_failure()
+		-> interval_t<derivative_scalar_t<T>> {
 	return interval_t<derivative_scalar_t<T>>::empty();
 }
 

@@ -678,7 +678,8 @@ class Polynomial : public PolyBase {
 				}
 			}
 
-			Vec n_coeffs = coeffs_(Eigen::seq(-offset_, Eigen::indexing::last)) * Scalar{2};
+			Vec n_coeffs =
+					coeffs_(Eigen::seq(-offset_, Eigen::indexing::last)) * Scalar{2};
 			n_coeffs(0) /= Scalar{2};
 			return Polynomial<Scalar, Basis::Chebyshev>{std::move(n_coeffs), 0,
 			                                            params_};

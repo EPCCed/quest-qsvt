@@ -388,9 +388,8 @@ auto reference_operator(TransformReference const& reference)
 					if (decomposition.info() != Eigen::Success) {
 						return std::unexpected(GuaranteeError::SVDNonconvergence);
 					}
-					auto const singular = decomposition.singularValues();
-					auto const rank_dimension =
-							static_cast<Eigen::Index>(singular.size());
+					auto const& singular = decomposition.singularValues();
+					auto const rank_dimension = singular.size();
 					if (value.parity == GQSVTParity::Odd) {
 						auto const zero = value.polynomial(0.0);
 						if (!std::isfinite(zero.real()) || !std::isfinite(zero.imag()) ||

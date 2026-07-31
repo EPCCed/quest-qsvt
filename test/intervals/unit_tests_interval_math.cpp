@@ -6,8 +6,7 @@
 #include <limits>
 #include <numbers>
 
-TEST_CASE("interval abs covers sign cases and empty input", "[intervals]")
-{
+TEST_CASE("interval abs covers sign cases and empty input", "[intervals]") {
 	using quest_qsvt::intervals::abs;
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
@@ -15,15 +14,19 @@ TEST_CASE("interval abs covers sign cases and empty input", "[intervals]")
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	REQUIRE(rounding);
 
-	REQUIRE(same_interval(abs(interval<double>{1.0, 3.0}), interval<double>{1.0, 3.0}));
-	REQUIRE(same_interval(abs(interval<double>{-3.0, -2.0}), interval<double>{2.0, 3.0}));
-	REQUIRE(same_interval(abs(interval<double>{-2.0, 3.0}), interval<double>{0.0, 3.0}));
-	REQUIRE(same_interval(abs(interval<double>{-4.0, 3.0}), interval<double>{0.0, 4.0}));
+	REQUIRE(same_interval(abs(interval<double>{1.0, 3.0}),
+	                      interval<double>{1.0, 3.0}));
+	REQUIRE(same_interval(abs(interval<double>{-3.0, -2.0}),
+	                      interval<double>{2.0, 3.0}));
+	REQUIRE(same_interval(abs(interval<double>{-2.0, 3.0}),
+	                      interval<double>{0.0, 3.0}));
+	REQUIRE(same_interval(abs(interval<double>{-4.0, 3.0}),
+	                      interval<double>{0.0, 4.0}));
 	REQUIRE(abs(interval<double>::empty()).is_empty());
 }
 
-TEST_CASE("interval sqrt clamps lower domain and encloses inexact roots", "[intervals]")
-{
+TEST_CASE("interval sqrt clamps lower domain and encloses inexact roots",
+          "[intervals]") {
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
 	using quest_qsvt::intervals::sqrt;
@@ -42,8 +45,8 @@ TEST_CASE("interval sqrt clamps lower domain and encloses inexact roots", "[inte
 	REQUIRE(root_two.lower() <= root_two.upper());
 }
 
-TEST_CASE("interval exp and log apply monotone outward rounding with domains", "[intervals]")
-{
+TEST_CASE("interval exp and log apply monotone outward rounding with domains",
+          "[intervals]") {
 	using quest_qsvt::intervals::exp;
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::log;
@@ -67,9 +70,10 @@ TEST_CASE("interval exp and log apply monotone outward rounding with domains", "
 	REQUIRE(exp(interval<double>::empty()).is_empty());
 }
 
-TEST_CASE("interval cbrt and integer rounding functions preserve containment and empties",
-		  "[intervals]")
-{
+TEST_CASE(
+		"interval cbrt and integer rounding functions preserve containment and "
+		"empties",
+		"[intervals]") {
 	using quest_qsvt::intervals::cbrt;
 	using quest_qsvt::intervals::ceil;
 	using quest_qsvt::intervals::floor;
@@ -85,15 +89,21 @@ TEST_CASE("interval cbrt and integer rounding functions preserve containment and
 	REQUIRE(cube_root.contains(interval<double>{-2.0, 3.0}));
 	REQUIRE(cbrt(interval<double>{2.0, 2.0}).contains(std::cbrt(2.0)));
 
-	REQUIRE(same_interval(floor(interval<double>{-1.25, 2.75}), interval<double>{-2.0, 2.0}));
-	REQUIRE(same_interval(ceil(interval<double>{-1.25, 2.75}), interval<double>{-1.0, 3.0}));
-	REQUIRE(same_interval(round(interval<double>{-1.5, 2.5}), interval<double>{-2.0, 3.0}));
+	REQUIRE(same_interval(floor(interval<double>{-1.25, 2.75}),
+	                      interval<double>{-2.0, 2.0}));
+	REQUIRE(same_interval(ceil(interval<double>{-1.25, 2.75}),
+	                      interval<double>{-1.0, 3.0}));
+	REQUIRE(same_interval(round(interval<double>{-1.5, 2.5}),
+	                      interval<double>{-2.0, 3.0}));
 
 	auto const narrow_fraction = frac(interval<double>{2.25, 2.75});
 	REQUIRE(narrow_fraction.contains(interval<double>{0.25, 0.75}));
-	REQUIRE(same_interval(frac(interval<double>{-1.75, -1.25}), interval<double>{0.25, 0.75}));
-	REQUIRE(same_interval(frac(interval<double>{0.75, 1.25}), interval<double>{0.0, 1.0}));
-	REQUIRE(same_interval(frac(interval<double>{4.0, 5.0}), interval<double>{0.0, 1.0}));
+	REQUIRE(same_interval(frac(interval<double>{-1.75, -1.25}),
+	                      interval<double>{0.25, 0.75}));
+	REQUIRE(same_interval(frac(interval<double>{0.75, 1.25}),
+	                      interval<double>{0.0, 1.0}));
+	REQUIRE(same_interval(frac(interval<double>{4.0, 5.0}),
+	                      interval<double>{0.0, 1.0}));
 
 	REQUIRE(cbrt(interval<double>::empty()).is_empty());
 	REQUIRE(floor(interval<double>::empty()).is_empty());
@@ -102,8 +112,8 @@ TEST_CASE("interval cbrt and integer rounding functions preserve containment and
 	REQUIRE(frac(interval<double>::empty()).is_empty());
 }
 
-TEST_CASE("interval inverse trig functions clamp natural domains", "[intervals]")
-{
+TEST_CASE("interval inverse trig functions clamp natural domains",
+          "[intervals]") {
 	using quest_qsvt::intervals::acos;
 	using quest_qsvt::intervals::asin;
 	using quest_qsvt::intervals::atan;
@@ -131,8 +141,8 @@ TEST_CASE("interval inverse trig functions clamp natural domains", "[intervals]"
 	REQUIRE(atan(interval<double>::empty()).is_empty());
 }
 
-TEST_CASE("interval periodic trig functions enclose extrema and tangent poles", "[intervals]")
-{
+TEST_CASE("interval periodic trig functions enclose extrema and tangent poles",
+          "[intervals]") {
 	using quest_qsvt::intervals::cos;
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
@@ -143,23 +153,27 @@ TEST_CASE("interval periodic trig functions enclose extrema and tangent poles", 
 	REQUIRE(rounding);
 
 	auto const quarter_turn = std::numbers::pi_v<double> / 2.0;
-	auto const sine_extremum = sin(interval<double>{quarter_turn - 0.01, quarter_turn + 0.01});
+	auto const sine_extremum =
+			sin(interval<double>{quarter_turn - 0.01, quarter_turn + 0.01});
 	REQUIRE(sine_extremum.contains(1.0));
 	REQUIRE(sine_extremum.upper() == 1.0);
 
-	auto const cosine_extremum = cos(interval<double>{std::numbers::pi_v<double> - 0.01,
-													 std::numbers::pi_v<double> + 0.01});
+	auto const cosine_extremum = cos(interval<double>{
+			std::numbers::pi_v<double> - 0.01, std::numbers::pi_v<double> + 0.01});
 	REQUIRE(cosine_extremum.contains(-1.0));
 	REQUIRE(cosine_extremum.lower() == -1.0);
 
-	REQUIRE(same_interval(sin(interval<double>{-10.0, 10.0}), interval<double>{-1.0, 1.0}));
-	REQUIRE(same_interval(cos(interval<double>{-10.0, 10.0}), interval<double>{-1.0, 1.0}));
+	REQUIRE(same_interval(sin(interval<double>{-10.0, 10.0}),
+	                      interval<double>{-1.0, 1.0}));
+	REQUIRE(same_interval(cos(interval<double>{-10.0, 10.0}),
+	                      interval<double>{-1.0, 1.0}));
 
 	auto const tangent_monotone = tan(interval<double>{-0.25, 0.25});
 	REQUIRE(tangent_monotone.contains(std::tan(-0.25)));
 	REQUIRE(tangent_monotone.contains(std::tan(0.25)));
 
-	auto const tangent_pole = tan(interval<double>{quarter_turn - 0.01, quarter_turn + 0.01});
+	auto const tangent_pole =
+			tan(interval<double>{quarter_turn - 0.01, quarter_turn + 0.01});
 	REQUIRE(std::isinf(tangent_pole.lower()));
 	REQUIRE(std::isinf(tangent_pole.upper()));
 	REQUIRE(tangent_pole.lower() < 0.0);
@@ -170,9 +184,10 @@ TEST_CASE("interval periodic trig functions enclose extrema and tangent poles", 
 	REQUIRE(tan(interval<double>::empty()).is_empty());
 }
 
-TEST_CASE("large finite trig intervals stay conservative near periodic critical points",
-		  "[intervals]")
-{
+TEST_CASE(
+		"large finite trig intervals stay conservative near periodic critical "
+		"points",
+		"[intervals]") {
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::sin;
 	using quest_qsvt::intervals::tan;
@@ -180,10 +195,12 @@ TEST_CASE("large finite trig intervals stay conservative near periodic critical 
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	REQUIRE(rounding);
 
-	auto const sine_large_maximum = sin(interval<double>{6283185308.750382, 6283185308.750383});
+	auto const sine_large_maximum =
+			sin(interval<double>{6283185308.750382, 6283185308.750383});
 	REQUIRE(sine_large_maximum.contains(1.0));
 
-	auto const tangent_large_pole = tan(interval<double>{3141592655.160589, 3141592655.1605897});
+	auto const tangent_large_pole =
+			tan(interval<double>{3141592655.160589, 3141592655.1605897});
 	REQUIRE(std::isinf(tangent_large_pole.lower()));
 	REQUIRE(std::isinf(tangent_large_pole.upper()));
 	REQUIRE(tangent_large_pole.lower() < 0.0);

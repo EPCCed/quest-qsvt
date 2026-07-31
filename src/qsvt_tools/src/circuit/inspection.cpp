@@ -33,8 +33,7 @@ struct PhysicalNodeHash {
 };
 
 struct PayloadIdentityHash {
-	auto operator()(TypedPayloadIdentity identity) const noexcept
-			-> std::size_t {
+	auto operator()(TypedPayloadIdentity identity) const noexcept -> std::size_t {
 		auto const first = std::hash<std::size_t>{}(identity.category);
 		auto const second = std::hash<void const*>{}(identity.address);
 		return first ^ (second + 0x9e3779b9U + (first << 6U) + (first >> 2U));

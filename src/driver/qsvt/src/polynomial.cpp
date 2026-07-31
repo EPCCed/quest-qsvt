@@ -8,9 +8,9 @@ auto classify_support_parity(std::vector<int> const& support)
 		return qsvt_tools::GQSVTParity::None;
 	}
 	int const parity = support.front() & 1;
-	if (!std::ranges::all_of(
-				support,
-				[parity](int exponent) { return (exponent & 1) == parity; })) {
+	if (!std::ranges::all_of(support, [parity](int exponent) {
+				return (exponent & 1) == parity;
+			})) {
 		return qsvt_tools::GQSVTParity::None;
 	}
 	return parity == 0 ? qsvt_tools::GQSVTParity::Even
@@ -25,11 +25,14 @@ auto classify_native_parity(driver_common::PolyVariant const& variant)
 				if (!poly.coeffs_dense().allFinite()) {
 					return qsvt_tools::GQSVTParity::None;
 				}
-				if constexpr (
-						PolyT::basis_v == driver_common::qsp_poly::Basis::Monomial ||
-						PolyT::basis_v == driver_common::qsp_poly::Basis::Chebyshev ||
-						PolyT::basis_v == driver_common::qsp_poly::Basis::Hermite ||
-						PolyT::basis_v == driver_common::qsp_poly::Basis::Laurent) {
+				if constexpr (PolyT::basis_v ==
+		                      driver_common::qsp_poly::Basis::Monomial ||
+		                  PolyT::basis_v ==
+		                      driver_common::qsp_poly::Basis::Chebyshev ||
+		                  PolyT::basis_v ==
+		                      driver_common::qsp_poly::Basis::Hermite ||
+		                  PolyT::basis_v ==
+		                      driver_common::qsp_poly::Basis::Laurent) {
 					return classify_support_parity(poly.support(1e-9));
 				}
 				return qsvt_tools::GQSVTParity::None;
@@ -38,8 +41,7 @@ auto classify_native_parity(driver_common::PolyVariant const& variant)
 }
 }  // namespace
 
-auto route_poly(
-		driver_common::PolyVariant const& variant)
+auto route_poly(driver_common::PolyVariant const& variant)
 		-> std::expected<driver_common::PolyMonomial, std::string> {
 	return std::visit(
 			[](auto const& poly)
@@ -50,29 +52,28 @@ auto route_poly(
 							"Multiplication routing requires finite polynomial coefficients");
 				}
 				if constexpr (PolyT::basis_v ==
-				              driver_common::qsp_poly::Basis::Monomial) {
+		                  driver_common::qsp_poly::Basis::Monomial) {
 					return poly.trimmed(1e-12);
 				}
 				if constexpr (PolyT::basis_v ==
-				              driver_common::qsp_poly::Basis::Laurent) {
+		                  driver_common::qsp_poly::Basis::Laurent) {
 					auto const trimmed = poly.trimmed(1e-12);
 					auto const support = trimmed.support(1e-12);
 					if (support.empty()) {
-						return driver_common::PolyMonomial{
-								Eigen::VectorXcd::Zero(0), 0, poly.params()};
+						return driver_common::PolyMonomial{Eigen::VectorXcd::Zero(0), 0,
+				                                       poly.params()};
 					}
 					if (support.front() < 0) {
 						return std::unexpected(
 								"Failed to convert the polynomial payload to monomial basis");
 					}
 
-					Eigen::VectorXcd coeffs =
-							Eigen::VectorXcd::Zero(support.back() + 1);
+					Eigen::VectorXcd coeffs = Eigen::VectorXcd::Zero(support.back() + 1);
 					for (int const exponent : support) {
 						coeffs(exponent) = trimmed.at(exponent);
 					}
-					return driver_common::PolyMonomial{
-							std::move(coeffs), 0, trimmed.params()};
+					return driver_common::PolyMonomial{std::move(coeffs), 0,
+			                                       trimmed.params()};
 				}
 				return std::unexpected(
 						"Multiplication routing only supports polynomial payloads already "
@@ -93,8 +94,8 @@ auto constant_target_from_variant(driver_common::PolyVariant const& variant)
 				if (support.empty()) {
 					return driver_common::ComplexScalar{0.0, 0.0};
 				}
-				if (std::ranges::all_of(
-						    support, [](int exponent) { return exponent == 0; })) {
+				if (std::ranges::all_of(support,
+		                            [](int exponent) { return exponent == 0; })) {
 					return poly.at(0);
 				}
 				return std::nullopt;
@@ -109,9 +110,9 @@ auto classify_monomial_parity(driver_common::PolyMonomial const& polynomial,
 	}
 	auto const support = polynomial.support(tol);
 	if (support.empty() ||
-	    polynomial.min_order(tol).transform([](int min_order) {
-								    return min_order < 0;
-							    }).value_or(true)) {
+	    polynomial.min_order(tol)
+	        .transform([](int min_order) { return min_order < 0; })
+	        .value_or(true)) {
 		return qsvt_tools::GQSVTParity::None;
 	}
 
@@ -120,8 +121,7 @@ auto classify_monomial_parity(driver_common::PolyMonomial const& polynomial,
 
 auto classify_polynomial_route(json_poly const& input)
 		-> std::expected<PolynomialRouteInfo, std::string> {
-	auto poly_variant =
-			driver_common::make_polynomial_variant(input, true);
+	auto poly_variant = driver_common::make_polynomial_variant(input, true);
 	if (!poly_variant) {
 		return std::unexpected(poly_variant.error());
 	}
@@ -160,17 +160,18 @@ auto classify_polynomial_route(json_poly const& input)
 	}
 	return PolynomialRouteInfo{
 			.original_variant = *poly_variant,
-			.monomial = monomial ? std::optional<driver_common::PolyMonomial>{
-					*monomial}
-				                  : std::nullopt,
+			.monomial = monomial
+	                    ? std::optional<driver_common::PolyMonomial>{*monomial}
+	                    : std::nullopt,
 			.parity = parity,
 			.multiplication_compatible = multiplication_compatible,
 			.multiplication_incompatibility = std::move(incompatibility),
 	};
 }
 
-auto compress_polynomial_by_parity(driver_common::PolyMonomial const& polynomial,
-                                   qsvt_tools::GQSVTParity parity)
+auto compress_polynomial_by_parity(
+		driver_common::PolyMonomial const& polynomial,
+		qsvt_tools::GQSVTParity parity)
 		-> std::expected<driver_common::PolyMonomial, std::string> {
 	if (parity == qsvt_tools::GQSVTParity::None) {
 		return std::unexpected(
@@ -182,10 +183,10 @@ auto compress_polynomial_by_parity(driver_common::PolyMonomial const& polynomial
 	}
 
 	auto const support = polynomial.support(1e-9);
-	if (support.empty() ||
-	    polynomial.min_order(1e-9).value_or(-1) < 0) {
+	if (support.empty() || polynomial.min_order(1e-9).value_or(-1) < 0) {
 		return std::unexpected(
-				"Multiplication routing requires a polynomial with non-negative monomial support");
+				"Multiplication routing requires a polynomial with non-negative "
+				"monomial support");
 	}
 
 	auto const matches_parity = [parity](int exponent) {
@@ -211,8 +212,8 @@ auto compress_polynomial_by_parity(driver_common::PolyMonomial const& polynomial
 	for (int const exponent : matching_support) {
 		coeffs(exponent / 2) = polynomial.at(exponent);
 	}
-	auto reduced = driver_common::PolyMonomial{
-			std::move(coeffs), 0, polynomial.params()};
+	auto reduced =
+			driver_common::PolyMonomial{std::move(coeffs), 0, polynomial.params()};
 	if (!reduced.coeffs_dense().allFinite()) {
 		return std::unexpected(
 				"Multiplication routing reduction produced non-finite coefficients");

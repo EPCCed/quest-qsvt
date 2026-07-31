@@ -932,8 +932,9 @@ void log_storage_stats(TransformSpec const& spec,
 	             host_capacity.lowered_program_capacity_bytes);
 	spdlog::info("Prepared shared program native binding capacity bytes: {}",
 	             host_capacity.native_binding_capacity_bytes);
-	spdlog::info("Prepared shared program application metadata capacity bytes: {}",
-	             host_capacity.application_metadata_capacity_bytes);
+	spdlog::info(
+			"Prepared shared program application metadata capacity bytes: {}",
+			host_capacity.application_metadata_capacity_bytes);
 	spdlog::info("Prepared shared program execution workspace capacity bytes: {}",
 	             host_capacity.execution_workspace_capacity_bytes);
 	spdlog::info("Prepared shared program native cache owner capacity bytes: {}",
@@ -942,8 +943,9 @@ void log_storage_stats(TransformSpec const& spec,
 	             host_capacity.native_cache_lookup_capacity_bytes);
 	spdlog::info("Prepared shared program scratch entry capacity bytes: {}",
 	             host_capacity.scratch_entry_capacity_bytes);
-	spdlog::info("Prepared shared program coordinate workspace capacity bytes: {}",
-	             host_capacity.coordinate_workspace_capacity_bytes);
+	spdlog::info(
+			"Prepared shared program coordinate workspace capacity bytes: {}",
+			host_capacity.coordinate_workspace_capacity_bytes);
 	spdlog::info("Prepared shared program coordinate cover capacity bytes: {}",
 	             host_capacity.coordinate_cover_capacity_bytes);
 	spdlog::info("Prepared native host element bytes: {}",

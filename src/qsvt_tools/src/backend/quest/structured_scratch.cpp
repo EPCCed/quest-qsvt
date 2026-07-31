@@ -41,8 +41,8 @@ template <class Payload>
 		ProjectorView view,
 		ProjectorTransform transform) noexcept -> ApplicationIdentity {
 	return ApplicationIdentity{
-			.source_identity = static_cast<std::uint64_t>(
-					reinterpret_cast<std::uintptr_t>(std::addressof(payload))),
+			.source_identity =
+					reinterpret_cast<std::uintptr_t>(std::addressof(payload)),
 			.parameter_bits = std::bit_cast<std::uint64_t>(phase),
 			.mode_bits = static_cast<std::uint64_t>(orientation) |
 	                 (static_cast<std::uint64_t>(view) << 8U) |
@@ -135,7 +135,7 @@ template <class Value>
 [[nodiscard]] auto coordinate_payload(
 		PreparedPayloadHandle const& payload) noexcept
 		-> std::pair<circuit::ProjectorHandle const*,
-		             circuit::CoordinateProjector const*> {
+                 circuit::CoordinateProjector const*> {
 	auto const* handle = std::get_if<circuit::ProjectorHandle>(&payload);
 	if (handle == nullptr || !*handle) {
 		return {};
@@ -146,30 +146,27 @@ template <class Value>
 }
 
 void merge_coordinate_cubes(std::vector<CoordinateCube>& cubes,
-	                          std::size_t offset,
-	                          std::size_t arity) {
+                            std::size_t offset,
+                            std::size_t arity) {
 	auto merged_in_pass = false;
 	do {
 		merged_in_pass = false;
 		for (auto const bit : std::views::iota(std::size_t{}, arity)) {
 			auto const bit_mask = std::size_t{1U} << bit;
 			auto const first = cubes.begin() + static_cast<std::ptrdiff_t>(offset);
-			std::ranges::sort(std::ranges::subrange{first, cubes.end()},
-			                  [bit_mask](CoordinateCube left,
-			                             CoordinateCube right) noexcept {
-				                  if (left.fixed_mask != right.fixed_mask) {
-					                  return left.fixed_mask < right.fixed_mask;
-				                  }
-				                  auto const left_prefix =
-					                  left.fixed_bits & ~bit_mask;
-				                  auto const right_prefix =
-					                  right.fixed_bits & ~bit_mask;
-				                  if (left_prefix != right_prefix) {
-					                  return left_prefix < right_prefix;
-				                  }
-				                  return (left.fixed_bits & bit_mask) <
-				                         (right.fixed_bits & bit_mask);
-			                  });
+			std::ranges::sort(
+					std::ranges::subrange{first, cubes.end()},
+					[bit_mask](CoordinateCube left, CoordinateCube right) noexcept {
+						if (left.fixed_mask != right.fixed_mask) {
+							return left.fixed_mask < right.fixed_mask;
+						}
+						auto const left_prefix = left.fixed_bits & ~bit_mask;
+						auto const right_prefix = right.fixed_bits & ~bit_mask;
+						if (left_prefix != right_prefix) {
+							return left_prefix < right_prefix;
+						}
+						return (left.fixed_bits & bit_mask) < (right.fixed_bits & bit_mask);
+					});
 
 			auto read = offset;
 			auto write = offset;
@@ -209,22 +206,21 @@ void merge_coordinate_cubes(std::vector<CoordinateCube>& cubes,
 	auto const first = cubes.begin() + static_cast<std::ptrdiff_t>(offset);
 	std::ranges::sort(std::ranges::subrange{first, cubes.end()},
 	                  [](CoordinateCube left, CoordinateCube right) noexcept {
-		                  return left.fixed_mask != right.fixed_mask
-			                         ? left.fixed_mask < right.fixed_mask
-			                         : left.fixed_bits < right.fixed_bits;
-	                  });
+											return left.fixed_mask != right.fixed_mask
+		                             ? left.fixed_mask < right.fixed_mask
+		                             : left.fixed_bits < right.fixed_bits;
+										});
 }
 
 void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
-	                           circuit::CoordinateProjector const& projector) {
+                             circuit::CoordinateProjector const& projector) {
 	auto const offset = cubes.size();
 	auto const full_mask = projector.dimension - 1U;
-	std::ranges::transform(
-			projector.basis_indices, std::back_inserter(cubes),
-			[full_mask](std::size_t basis) {
-				return CoordinateCube{.fixed_mask = full_mask,
-				                      .fixed_bits = basis};
-			});
+	std::ranges::transform(projector.basis_indices, std::back_inserter(cubes),
+	                       [full_mask](std::size_t basis) {
+													 return CoordinateCube{.fixed_mask = full_mask,
+		                                             .fixed_bits = basis};
+												 });
 	merge_coordinate_cubes(
 			cubes, offset,
 			static_cast<std::size_t>(std::bit_width(projector.dimension) - 1));
@@ -332,11 +328,11 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 					                                 arity, position, basis, dimension));
 						}
 						if (position != 0U &&
-						    projector.basis_indices[position - 1U] >= basis) {
-							return std::unexpected(issue(
-									ScratchIssueCode::plan_inconsistent,
-									ScratchField::coordinate_basis, arity, position - 1U,
-									position, dimension));
+				        projector.basis_indices[position - 1U] >= basis) {
+							return std::unexpected(issue(ScratchIssueCode::plan_inconsistent,
+					                                 ScratchField::coordinate_basis,
+					                                 arity, position - 1U, position,
+					                                 dimension));
 						}
 					}
 					for (std::size_t position = 0U; position < targets.size();
@@ -618,9 +614,8 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 	auto result = CoordinateCoverPlan{};
 	if (program.payloads.size() > result.entries.max_size()) {
 		return std::unexpected(issue(
-				ScratchIssueCode::size_overflow,
-				ScratchField::coordinate_cover_entries, 0U, 0U,
-				program.payloads.size(), result.entries.max_size()));
+				ScratchIssueCode::size_overflow, ScratchField::coordinate_cover_entries,
+				0U, 0U, program.payloads.size(), result.entries.max_size()));
 	}
 	result.entries.reserve(program.payloads.size());
 	for (auto const& payload : program.payloads) {
@@ -633,11 +628,10 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 		}
 		if (result.coordinate_instructions ==
 		    std::numeric_limits<std::size_t>::max()) {
-			return std::unexpected(issue(
-					ScratchIssueCode::size_overflow,
-					ScratchField::coordinate_cover_entries, 0U,
-					result.coordinate_instructions, 1U,
-					std::numeric_limits<std::size_t>::max()));
+			return std::unexpected(issue(ScratchIssueCode::size_overflow,
+			                             ScratchField::coordinate_cover_entries, 0U,
+			                             result.coordinate_instructions, 1U,
+			                             std::numeric_limits<std::size_t>::max()));
 		}
 		++result.coordinate_instructions;
 		result.entries.push_back(CoordinateCoverPlanEntry{
@@ -664,11 +658,10 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 	result.entries.erase(unique.begin(), unique.end());
 	result.unique_entries = result.entries.size();
 	if (result.unique_entries > std::numeric_limits<std::uint32_t>::max()) {
-		return std::unexpected(issue(
-				ScratchIssueCode::size_overflow,
-				ScratchField::coordinate_cover_entries, 0U, 0U,
-				result.unique_entries,
-				std::numeric_limits<std::uint32_t>::max()));
+		return std::unexpected(issue(ScratchIssueCode::size_overflow,
+		                             ScratchField::coordinate_cover_entries, 0U, 0U,
+		                             result.unique_entries,
+		                             std::numeric_limits<std::uint32_t>::max()));
 	}
 	result.cache_hits = result.coordinate_instructions - result.unique_entries;
 	for (auto const& entry : result.entries) {
@@ -676,22 +669,20 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 				std::get_if<circuit::CoordinateProjector>(entry.projector.get());
 		assert(coordinate != nullptr);
 		auto const selected = coordinate->basis_indices.size();
-		if (selected > std::numeric_limits<std::uint32_t>::max() -
-		                   result.cube_capacity) {
-			return std::unexpected(issue(
-					ScratchIssueCode::size_overflow,
-					ScratchField::coordinate_cover_cubes, 0U,
-					result.cube_capacity, selected,
-					std::numeric_limits<std::uint32_t>::max()));
+		if (selected >
+		    std::numeric_limits<std::uint32_t>::max() - result.cube_capacity) {
+			return std::unexpected(issue(ScratchIssueCode::size_overflow,
+			                             ScratchField::coordinate_cover_cubes, 0U,
+			                             result.cube_capacity, selected,
+			                             std::numeric_limits<std::uint32_t>::max()));
 		}
 		result.cube_capacity += selected;
 		if (selected > std::numeric_limits<std::size_t>::max() -
 		                   result.uncompressed_selected_count) {
-			return std::unexpected(issue(
-					ScratchIssueCode::size_overflow,
-					ScratchField::coordinate_cover_cubes, 0U,
-					result.uncompressed_selected_count, selected,
-					std::numeric_limits<std::size_t>::max()));
+			return std::unexpected(issue(ScratchIssueCode::size_overflow,
+			                             ScratchField::coordinate_cover_cubes, 0U,
+			                             result.uncompressed_selected_count, selected,
+			                             std::numeric_limits<std::size_t>::max()));
 		}
 		result.uncompressed_selected_count += selected;
 	}
@@ -850,7 +841,7 @@ auto CoordinateCoverCache::prepare(CoordinateCoverPlan const& expected)
 	if (expected.entries.size() != expected.unique_entries ||
 	    expected.coordinate_instructions < expected.unique_entries ||
 	    expected.cache_hits !=
-	            expected.coordinate_instructions - expected.unique_entries) {
+	        expected.coordinate_instructions - expected.unique_entries) {
 		return std::unexpected(issue(
 				ScratchIssueCode::plan_inconsistent,
 				ScratchField::coordinate_cover_entries, 0U, expected.unique_entries,
@@ -860,49 +851,46 @@ auto CoordinateCoverCache::prepare(CoordinateCoverPlan const& expected)
 	for (auto const index :
 	     std::views::iota(std::size_t{}, expected.entries.size())) {
 		auto const& entry = expected.entries[index];
-		auto const* coordinate = entry.projector
-		                                 ? std::get_if<circuit::CoordinateProjector>(
-		                                           entry.projector.get())
-		                                 : nullptr;
+		auto const* coordinate =
+				entry.projector
+						? std::get_if<circuit::CoordinateProjector>(entry.projector.get())
+						: nullptr;
 		if (coordinate == nullptr ||
 		    (index != 0U &&
-		     !std::less<void const*>{}(
-					     expected.entries[index - 1U].projector.get(),
-					     entry.projector.get()))) {
-			return std::unexpected(issue(
-					ScratchIssueCode::plan_inconsistent,
-					ScratchField::coordinate_cover_entries, 0U, index, 1U,
-					expected.unique_entries));
+		     !std::less<void const*>{}(expected.entries[index - 1U].projector.get(),
+		                               entry.projector.get()))) {
+			return std::unexpected(issue(ScratchIssueCode::plan_inconsistent,
+			                             ScratchField::coordinate_cover_entries, 0U,
+			                             index, 1U, expected.unique_entries));
 		}
 		auto const selected = coordinate->basis_indices.size();
 		if (selected_capacity > expected.cube_capacity ||
 		    selected > expected.cube_capacity - selected_capacity) {
-			return std::unexpected(issue(
-					ScratchIssueCode::plan_inconsistent,
-					ScratchField::coordinate_cover_cubes, 0U, selected_capacity,
-					selected, expected.cube_capacity));
+			return std::unexpected(issue(ScratchIssueCode::plan_inconsistent,
+			                             ScratchField::coordinate_cover_cubes, 0U,
+			                             selected_capacity, selected,
+			                             expected.cube_capacity));
 		}
 		selected_capacity += selected;
 	}
 	if (selected_capacity != expected.cube_capacity ||
 	    selected_capacity != expected.uncompressed_selected_count) {
-		return std::unexpected(issue(
-				ScratchIssueCode::plan_inconsistent,
-				ScratchField::coordinate_cover_cubes, 0U, selected_capacity,
-				expected.uncompressed_selected_count, expected.cube_capacity));
+		return std::unexpected(
+				issue(ScratchIssueCode::plan_inconsistent,
+		          ScratchField::coordinate_cover_cubes, 0U, selected_capacity,
+		          expected.uncompressed_selected_count, expected.cube_capacity));
 	}
 	auto entries = std::vector<CoordinateCoverEntry>{};
 	auto cubes = std::vector<CoordinateCube>{};
 	if (expected.unique_entries > entries.max_size()) {
-		return std::unexpected(issue(
-				ScratchIssueCode::size_overflow,
-				ScratchField::coordinate_cover_entries, 0U, 0U,
-				expected.unique_entries, entries.max_size()));
+		return std::unexpected(issue(ScratchIssueCode::size_overflow,
+		                             ScratchField::coordinate_cover_entries, 0U, 0U,
+		                             expected.unique_entries, entries.max_size()));
 	}
 	if (expected.cube_capacity > cubes.max_size()) {
-		return std::unexpected(issue(
-				ScratchIssueCode::size_overflow, ScratchField::coordinate_cover_cubes,
-				0U, 0U, expected.cube_capacity, cubes.max_size()));
+		return std::unexpected(issue(ScratchIssueCode::size_overflow,
+		                             ScratchField::coordinate_cover_cubes, 0U, 0U,
+		                             expected.cube_capacity, cubes.max_size()));
 	}
 	entries.reserve(expected.unique_entries);
 	cubes.reserve(expected.cube_capacity);
@@ -918,7 +906,7 @@ auto CoordinateCoverCache::prepare(CoordinateCoverPlan const& expected)
 		entries.push_back(CoordinateCoverEntry{
 				.projector = planned.projector,
 				.cubes = {.offset = static_cast<std::uint32_t>(offset),
-				          .count = static_cast<std::uint32_t>(count)},
+		              .count = static_cast<std::uint32_t>(count)},
 				.dimension = coordinate->dimension,
 				.selected_count = coordinate->basis_indices.size(),
 		});
@@ -937,8 +925,7 @@ auto CoordinateCoverCache::find(void const* projector_identity) const noexcept
 			[](CoordinateCoverEntry const& entry, void const* identity) {
 				return std::less<void const*>{}(entry.projector.get(), identity);
 			});
-	if (found == entries_.end() ||
-	    found->projector.get() != projector_identity) {
+	if (found == entries_.end() || found->projector.get() != projector_identity) {
 		return std::nullopt;
 	}
 	return static_cast<std::size_t>(std::distance(entries_.begin(), found));
@@ -956,12 +943,11 @@ auto CoordinateCoverCache::cubes(std::size_t index) const noexcept
 	assert(static_cast<std::size_t>(selected.cubes.offset) <= cubes_.size());
 	assert(static_cast<std::size_t>(selected.cubes.count) <=
 	       cubes_.size() - selected.cubes.offset);
-	return std::span<CoordinateCube const>{cubes_}.subspan(
-			selected.cubes.offset, selected.cubes.count);
+	return std::span<CoordinateCube const>{cubes_}.subspan(selected.cubes.offset,
+	                                                       selected.cubes.count);
 }
 
-auto CoordinateCoverCache::stats() const noexcept
-		-> CoordinateCoverCacheStats {
+auto CoordinateCoverCache::stats() const noexcept -> CoordinateCoverCacheStats {
 	return {
 			.unique_entries = entries_.size(),
 			.cubes = cubes_.size(),
@@ -1036,10 +1022,9 @@ auto predicted_coordinate_native_calls(
 	if (cover.size() == 1U && cover.front().fixed_mask == 0U) {
 		return selected == identity ? 0U : 1U;
 	}
-	if (cover.size() == 1U &&
-	    std::has_single_bit(cover.front().fixed_mask)) {
+	if (cover.size() == 1U && std::has_single_bit(cover.front().fixed_mask)) {
 		return decoded.values.baseline == identity && selected == identity ? 0U
-		                                                               : 1U;
+		                                                                   : 1U;
 	}
 	return (decoded.values.baseline == identity ? 0U : 1U) +
 	       (decoded.values.relative == identity ? 0U : cover.size());

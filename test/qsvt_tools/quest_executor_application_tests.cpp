@@ -234,27 +234,32 @@ TEST_CASE("Coordinate projector failures stop their logical instruction stream",
 			.controls = {.offset = 0U, .count = 1U},
 			.orientation = gates::Orientation::forward,
 			.dense_mix = DenseMixProfile::none,
-			.operation = PreparedCoordinateProjector{.decoded = DecodedCoordinateProjector{
-					.arity = 2U,
-					.dimension = 4U,
-					.projector_identity = projector_handle->get(),
-					.projector = std::cref(projector),
-					.targets = targets,
-					.controls = controls,
-					.transform = ProjectorTransform::phase,
-					.values = coordinate_projector_values(ProjectorTransform::phase, 0.37,
-	                                              gates::Orientation::forward),
-			}, .cover_index = 0U, .predicted_native_calls = 3U},
+			.operation =
+					PreparedCoordinateProjector{
+							.decoded =
+									DecodedCoordinateProjector{
+											.arity = 2U,
+											.dimension = 4U,
+											.projector_identity = projector_handle->get(),
+											.projector = std::cref(projector),
+											.targets = targets,
+											.controls = controls,
+											.transform = ProjectorTransform::phase,
+											.values = coordinate_projector_values(
+													ProjectorTransform::phase, 0.37,
+													gates::Orientation::forward),
+									},
+							.cover_index = 0U,
+							.predicted_native_calls = 3U},
 	};
 	auto const sentinel = named_instruction<gates::PauliX>(
 			18U, gates::Orientation::forward, NamedOperation::pauli_x);
 	auto const instructions = std::array{projector_instruction, sentinel};
 
-	for (auto const failure :
-	     std::views::iota(std::size_t{}, std::size_t{3U})) {
+	for (auto const failure : std::views::iota(std::size_t{}, std::size_t{3U})) {
 		CAPTURE(failure);
-		auto resources = EmptyApplicationResources{ScratchPlan{{}, 2U},
-		                                           &*projector_handle};
+		auto resources =
+				EmptyApplicationResources{ScratchPlan{{}, 2U}, &*projector_handle};
 		auto api = RecordingExecutionApi{.fail_on = failure};
 		auto buffers = ExecutionBuffers{
 				.targets = {1, 0},

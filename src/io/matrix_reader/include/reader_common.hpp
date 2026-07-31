@@ -235,7 +235,7 @@ using MatrixFormat = std::variant<Eigen::MatrixXf,
                                   Eigen::SparseMatrix<std::complex<float>>,
                                   Eigen::SparseMatrix<std::complex<double>>>;
 
-}  // namespace utils::loader
+}  // namespace utils::reader
 
 template <>
 struct fmt::formatter<utils::reader::SciPyFormat>

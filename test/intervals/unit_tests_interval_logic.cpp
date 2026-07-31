@@ -9,15 +9,15 @@ namespace {
 
 enum class branch_value { left, right };
 
-} // namespace
+}  // namespace
 
 template <>
 struct quest_qsvt::intervals::finite_set_traits<branch_value> {
-	inline static constexpr auto values = std::array{branch_value::left, branch_value::right};
+	inline static constexpr auto values =
+			std::array{branch_value::left, branch_value::right};
 };
 
-TEST_CASE("plain bool logic predicates are exact", "[intervals]")
-{
+TEST_CASE("plain bool logic predicates are exact", "[intervals]") {
 	using namespace quest_qsvt::intervals;
 
 	REQUIRE(possibly(true));
@@ -28,8 +28,9 @@ TEST_CASE("plain bool logic predicates are exact", "[intervals]")
 	REQUIRE_FALSE(vacuous(true));
 }
 
-TEST_CASE("set-valued bool predicates distinguish true false and vacuous states", "[intervals]")
-{
+TEST_CASE(
+		"set-valued bool predicates distinguish true false and vacuous states",
+		"[intervals]") {
 	using quest_qsvt::intervals::always;
 	using quest_qsvt::intervals::contingent;
 	using quest_qsvt::intervals::never;
@@ -48,8 +49,8 @@ TEST_CASE("set-valued bool predicates distinguish true false and vacuous states"
 	REQUIRE_FALSE(never(set<bool>{}));
 }
 
-TEST_CASE("set-valued logical operators enumerate possible boolean outcomes", "[intervals]")
-{
+TEST_CASE("set-valued logical operators enumerate possible boolean outcomes",
+          "[intervals]") {
 	using quest_qsvt::intervals::always;
 	using quest_qsvt::intervals::contingent;
 	using quest_qsvt::intervals::never;
@@ -67,8 +68,8 @@ TEST_CASE("set-valued logical operators enumerate possible boolean outcomes", "[
 	REQUIRE(always(false | truth));
 }
 
-TEST_CASE("if_else unions branches that a set-valued condition can select", "[intervals]")
-{
+TEST_CASE("if_else unions branches that a set-valued condition can select",
+          "[intervals]") {
 	using quest_qsvt::intervals::if_else;
 	using quest_qsvt::intervals::set;
 
@@ -77,9 +78,11 @@ TEST_CASE("if_else unions branches that a set-valued condition can select", "[in
 
 	REQUIRE(if_else(set<bool>{true}, left, right).to_bits() == left.to_bits());
 	REQUIRE(if_else(set<bool>{false}, left, right).to_bits() == right.to_bits());
-	REQUIRE(if_else(set<bool>{false, true}, left, right).contains(set<branch_value>{
-		branch_value::left,
-		branch_value::right,
-	}));
-	REQUIRE(if_else(false, branch_value::left, right).to_bits() == right.to_bits());
+	REQUIRE(if_else(set<bool>{false, true}, left, right)
+	            .contains(set<branch_value>{
+									branch_value::left,
+									branch_value::right,
+							}));
+	REQUIRE(if_else(false, branch_value::left, right).to_bits() ==
+	        right.to_bits());
 }

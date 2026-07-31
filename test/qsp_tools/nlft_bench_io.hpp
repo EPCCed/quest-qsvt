@@ -1,7 +1,7 @@
 #pragma once
 
-#include <chrono>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -81,8 +81,8 @@ inline auto tool_versions() -> std::map<std::string, std::string> {
 			{"compiler", compiler_string()},
 			{"cpp_standard", std::to_string(__cplusplus)},
 			{"quest_qsvt", "0.2.0"},
-			{"eigen", fmt::format("{}.{}.{}", EIGEN_WORLD_VERSION, EIGEN_MAJOR_VERSION,
-			                       EIGEN_MINOR_VERSION)},
+			{"eigen", fmt::format("{}.{}.{}", EIGEN_WORLD_VERSION,
+	                          EIGEN_MAJOR_VERSION, EIGEN_MINOR_VERSION)},
 	};
 }
 
@@ -110,7 +110,8 @@ inline auto find_case(Corpus const& corpus, std::string_view case_id)
 	return std::unexpected(fmt::format("case_id not found: {}", case_id));
 }
 
-inline auto append_jsonl(std::filesystem::path const& path, ResultRow const& row)
+inline auto append_jsonl(std::filesystem::path const& path,
+                         ResultRow const& row)
 		-> std::expected<void, std::string> {
 	auto encoded = glz::write_json(row);
 	if (!encoded) {
@@ -122,16 +123,16 @@ inline auto append_jsonl(std::filesystem::path const& path, ResultRow const& row
 	if (!parent.empty()) {
 		std::filesystem::create_directories(parent, ec);
 		if (ec) {
-			return std::unexpected(fmt::format(
-					"failed to create output directories '{}': {}", parent.string(),
-					ec.message()));
+			return std::unexpected(
+					fmt::format("failed to create output directories '{}': {}",
+			                parent.string(), ec.message()));
 		}
 	}
 
 	std::ofstream out(path, std::ios::out | std::ios::app);
 	if (!out.is_open()) {
 		return std::unexpected(fmt::format("failed to open output '{}': {}",
-		                                  path.string(), std::strerror(errno)));
+		                                   path.string(), std::strerror(errno)));
 	}
 	out << *encoded << '\n';
 	if (!out.good()) {
@@ -148,53 +149,84 @@ namespace glz {
 template <>
 struct meta<test::nlft_bench::CorpusCase> {
 	using T = test::nlft_bench::CorpusCase;
-	static constexpr auto value = object(
-			"case_id", &T::case_id,
-			"family", &T::family,
-			"source_basis", &T::source_basis,
-			"source_parameters", &T::source_parameters,
-			"source_minimum_order", &T::source_minimum_order,
-			"source_coefficients_real", &T::source_coefficients_real,
-			"source_coefficients_imag", &T::source_coefficients_imag,
-			"canonical_coefficients_real", &T::canonical_coefficients_real,
-			"canonical_coefficients_imag", &T::canonical_coefficients_imag,
-			"canonical_minimum_order", &T::canonical_minimum_order,
-			"degree", &T::degree,
-			"eta_target", &T::eta_target,
-			"sup_norm_estimate", &T::sup_norm_estimate,
-			"tags", &T::tags);
+	static constexpr auto value = object("case_id",
+	                                     &T::case_id,
+	                                     "family",
+	                                     &T::family,
+	                                     "source_basis",
+	                                     &T::source_basis,
+	                                     "source_parameters",
+	                                     &T::source_parameters,
+	                                     "source_minimum_order",
+	                                     &T::source_minimum_order,
+	                                     "source_coefficients_real",
+	                                     &T::source_coefficients_real,
+	                                     "source_coefficients_imag",
+	                                     &T::source_coefficients_imag,
+	                                     "canonical_coefficients_real",
+	                                     &T::canonical_coefficients_real,
+	                                     "canonical_coefficients_imag",
+	                                     &T::canonical_coefficients_imag,
+	                                     "canonical_minimum_order",
+	                                     &T::canonical_minimum_order,
+	                                     "degree",
+	                                     &T::degree,
+	                                     "eta_target",
+	                                     &T::eta_target,
+	                                     "sup_norm_estimate",
+	                                     &T::sup_norm_estimate,
+	                                     "tags",
+	                                     &T::tags);
 };
 
 template <>
 struct meta<test::nlft_bench::Corpus> {
 	using T = test::nlft_bench::Corpus;
-	static constexpr auto value = object(
-			"schema_version", &T::schema_version,
-			"campaign_profile", &T::campaign_profile,
-			"seed", &T::seed,
-			"generation_timestamp_utc", &T::generation_timestamp_utc,
-			"cases", &T::cases);
+	static constexpr auto value = object("schema_version",
+	                                     &T::schema_version,
+	                                     "campaign_profile",
+	                                     &T::campaign_profile,
+	                                     "seed",
+	                                     &T::seed,
+	                                     "generation_timestamp_utc",
+	                                     &T::generation_timestamp_utc,
+	                                     "cases",
+	                                     &T::cases);
 };
 
 template <>
 struct meta<test::nlft_bench::ResultRow> {
 	using T = test::nlft_bench::ResultRow;
-	static constexpr auto value = object(
-			"schema_version", &T::schema_version,
-			"language", &T::language,
-			"pipeline", &T::pipeline,
-			"case_id", &T::case_id,
-			"status", &T::status,
-			"duration_ns", &T::duration_ns,
-			"completion_error_l2", &T::completion_error_l2,
-			"inlft_error_l2", &T::inlft_error_l2,
-			"inlft_error_linf", &T::inlft_error_linf,
-			"gamma_count", &T::gamma_count,
-			"message", &T::message,
-			"tool_versions", &T::tool_versions,
-			"timestamp_utc", &T::timestamp_utc,
-			"repeat", &T::repeat,
-			"duration_samples_ns", &T::duration_samples_ns);
+	static constexpr auto value = object("schema_version",
+	                                     &T::schema_version,
+	                                     "language",
+	                                     &T::language,
+	                                     "pipeline",
+	                                     &T::pipeline,
+	                                     "case_id",
+	                                     &T::case_id,
+	                                     "status",
+	                                     &T::status,
+	                                     "duration_ns",
+	                                     &T::duration_ns,
+	                                     "completion_error_l2",
+	                                     &T::completion_error_l2,
+	                                     "inlft_error_l2",
+	                                     &T::inlft_error_l2,
+	                                     "inlft_error_linf",
+	                                     &T::inlft_error_linf,
+	                                     "gamma_count",
+	                                     &T::gamma_count,
+	                                     "message",
+	                                     &T::message,
+	                                     "tool_versions",
+	                                     &T::tool_versions,
+	                                     "timestamp_utc",
+	                                     &T::timestamp_utc,
+	                                     "repeat",
+	                                     &T::repeat,
+	                                     "duration_samples_ns",
+	                                     &T::duration_samples_ns);
 };
 
 }  // namespace glz

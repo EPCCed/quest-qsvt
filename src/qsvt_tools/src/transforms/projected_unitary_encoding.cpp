@@ -435,9 +435,8 @@ auto detail::replace_source_guarantee(
 				"block encoding")};
 	}
 	return ProjectedEncodingFactoryAccess::with_source_guarantee(
-			admitted,
-			std::make_shared<analysis::BlockEncodingGuarantee const>(
-					std::move(source_guarantee)));
+			admitted, std::make_shared<analysis::BlockEncodingGuarantee const>(
+										std::move(source_guarantee)));
 }
 
 auto create_projected_unitary_encoding(Eigen::MatrixXcd const& matrix,

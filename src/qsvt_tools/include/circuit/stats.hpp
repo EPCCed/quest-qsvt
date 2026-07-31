@@ -60,8 +60,8 @@ namespace detail {
 
 [[nodiscard]] auto storage_stats_semantic(void const* graph)
 		-> CircuitStorageStats;
-[[nodiscard]] auto storage_stats_semantic(
-		std::span<void const* const> graphs) -> CircuitStorageStats;
+[[nodiscard]] auto storage_stats_semantic(std::span<void const* const> graphs)
+		-> CircuitStorageStats;
 
 }  // namespace detail
 

@@ -95,8 +95,11 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 														Catch::Matchers::WithinAbs(0.0, 1e-12)));
 	}
 
-	SECTION("Interval arithmetic failures abort instead of falling back to endpoints") {
-		auto interval_failure_func = []<typename Scalar>(Scalar const& x) -> Scalar {
+	SECTION(
+			"Interval arithmetic failures abort instead of falling back to "
+			"endpoints") {
+		auto interval_failure_func =
+				[]<typename Scalar>(Scalar const& x) -> Scalar {
 			if constexpr (qsp_tools::autodiff_expr<Scalar>) {
 				using interval = qsp_tools::critical_point::interval_t<double>;
 				return Scalar{interval::empty()};
@@ -236,7 +239,9 @@ TEST_CASE("Remez Approximation - Arbitrary Interval [a,b]",
 		REQUIRE_THAT(approx_val, Catch::Matchers::WithinAbs(std::log(2.0), 1e-6));
 	}
 
-	SECTION("Logarithm fallback scan completes when critical search hits work budget") {
+	SECTION(
+			"Logarithm fallback scan completes when critical search hits work "
+			"budget") {
 		auto log_func = []<typename Scalar>(Scalar x) -> Scalar { return log(x); };
 
 		RemezParams<double> params;
@@ -249,8 +254,9 @@ TEST_CASE("Remez Approximation - Arbitrary Interval [a,b]",
 		auto result = *res;
 
 		REQUIRE(result.critical_point_error);
-		REQUIRE(*result.critical_point_error ==
-		        qsp_tools::critical_point::CriticalPointError::MaxIterationsExceeded);
+		REQUIRE(
+				*result.critical_point_error ==
+				qsp_tools::critical_point::CriticalPointError::MaxIterationsExceeded);
 
 		for (double const x : {1.25, 2.0, 2.75}) {
 			auto approx_val = evaluate_remez_result(result, x);

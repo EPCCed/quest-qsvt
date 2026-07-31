@@ -263,11 +263,11 @@ auto sup_norm_on_disc(
 		};
 		auto record_refined_peak =
 				[&](std::optional<std::pair<Real, Real>> const& refined) {
-			if (refined && refined->second > glob_best_val) {
-				glob_best_val = refined->second;
-				glob_best_th = refined->first;
-			}
-		};
+					if (refined && refined->second > glob_best_val) {
+						glob_best_val = refined->second;
+						glob_best_th = refined->first;
+					}
+				};
 
 		// handle periodic wrap
 		if (U < L) {

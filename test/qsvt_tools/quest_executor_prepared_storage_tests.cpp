@@ -55,7 +55,7 @@ constexpr auto banks = std::array{
 constexpr auto element_sizes = std::array{
 		sizeof(std::uint8_t),  sizeof(std::uint16_t), sizeof(std::uint32_t),
 		sizeof(std::uint64_t), sizeof(ThreeBytes),    sizeof(FiveBytes),
-		sizeof(SevenBytes),    sizeof(ElevenBytes),  sizeof(ThirteenBytes),
+		sizeof(SevenBytes),    sizeof(ElevenBytes),   sizeof(ThirteenBytes),
 };
 
 [[nodiscard]] auto make_requests(std::size_t requested = 3U)
@@ -157,7 +157,7 @@ TEST_CASE("Prepared storage reports admission evidence by bank",
 }
 
 TEST_CASE("Prepared storage limits every bank by elements and bytes",
-					"[quest_executor_prepared_storage][prepared_storage][limits]") {
+          "[quest_executor_prepared_storage][prepared_storage][limits]") {
 	auto const requests = make_requests();
 
 	for (auto const index : std::views::iota(std::size_t{0}, banks.size())) {
@@ -167,7 +167,7 @@ TEST_CASE("Prepared storage limits every bank by elements and bytes",
 			check_rejected(
 					admit_prepared_storage(requests, element_limits),
 					expected_issue(banks[index], PreparedStorageLimit::elements, 3U,
-				                   element_sizes[index], 2U));
+			                   element_sizes[index], 2U));
 
 			auto byte_limits = PreparedStorageLimits{};
 			auto const capacity = 3U * element_sizes[index] - 1U;

@@ -1,7 +1,8 @@
 #include "qsvt_driver_test_helpers.hpp"
 
-TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods",
-          "[qsvt-driver][integration][solve][inverse]") {
+TEST_CASE(
+		"solve workflow applies inverse polynomial end-to-end for both methods",
+		"[qsvt-driver][integration][solve][inverse]") {
 	// Nontrivial conditioned case: kappa = 2.
 	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
 	matrix(0, 0) = 1.0;
@@ -18,21 +19,20 @@ TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods
 	Eigen::Vector2cd input;
 	input << std::complex<double>{0.63, 0.12}, std::complex<double>{-0.21, 0.74};
 	input.normalize();
-	REQUIRE(
-			utils::io::state_vector::write_state_vector(input_state_file.path, input));
+	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path,
+	                                                    input));
 	Eigen::Vector2cd expected =
 			(expected_inverse_operator(matrix, family) * input).normalized();
 
 	for (auto method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
-		TempPath output_state_file{
-				method == QSVTMethod::Generalized ? "state-out-gqsvt"
-				                                  : "state-out-qsvt",
-				".h5"};
-		int const rc = run_driver_solve_with_rhs(matrix_file.path, qsp_file.path,
-		                                         input_state_file.path,
-		                                         output_state_file.path, std::nullopt,
-		                                         method,
-		                                         family.reciprocal_scale, true);
+		TempPath output_state_file{method == QSVTMethod::Generalized
+		                               ? "state-out-gqsvt"
+		                               : "state-out-qsvt",
+		                           ".h5"};
+		int const rc = run_driver_solve_with_rhs(
+				matrix_file.path, qsp_file.path, input_state_file.path,
+				output_state_file.path, std::nullopt, method, family.reciprocal_scale,
+				true);
 		REQUIRE(rc == EXIT_SUCCESS);
 
 		auto output_state =
@@ -59,7 +59,8 @@ TEST_CASE("Generalized default inverse uses reflection solving",
 
 	Eigen::Vector2cd rhs;
 	rhs << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 0.0};
-	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path, rhs));
+	REQUIRE(
+			utils::io::state_vector::write_state_vector(input_state_file.path, rhs));
 
 	int const rc_without_fallback = run_driver_solve_with_rhs(
 			matrix_file.path, std::nullopt, input_state_file.path,
@@ -102,8 +103,10 @@ TEST_CASE("Inverse catalog selection honors exact and minimum buckets",
 	CHECK(floored->families.front().get().kappa == 5);
 }
 
-TEST_CASE("Pennylane inverse catalog rejects condition numbers above the supported range",
-          "[qsvt-driver][inverse-catalog][selection]") {
+TEST_CASE(
+		"Pennylane inverse catalog rejects condition numbers above the supported "
+		"range",
+		"[qsvt-driver][inverse-catalog][selection]") {
 	auto plan = utils::reader::inverse::PennylaneInverseCatalog::
 			select_for_condition_number(2000.0, 0.01);
 	REQUIRE_FALSE(plan);
@@ -125,10 +128,10 @@ TEST_CASE("Default inverse uses the selected catalog scale",
 	rhs(1) = std::complex<double>{1.0, 0.0};
 	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
 
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
-	                                  std::nullopt, solution_output.path,
-	                                  QSVTMethod::Generalized, 0.73, true,
-	                                  0.01, false) == EXIT_SUCCESS);
+	REQUIRE(run_driver_solve_with_rhs(
+							matrix_file.path, std::nullopt, rhs_file.path, std::nullopt,
+							solution_output.path, QSVTMethod::Generalized, 0.73, true, 0.01,
+							false) == EXIT_SUCCESS);
 
 	auto solution =
 			utils::io::state_vector::read_state_vector(solution_output.path);
@@ -136,7 +139,8 @@ TEST_CASE("Default inverse uses the selected catalog scale",
 	REQUIRE(solution->size() == 2);
 
 	Eigen::VectorXcd const expected =
-			expected_default_inverse_operator(matrix.cast<std::complex<double>>()) * rhs;
+			expected_default_inverse_operator(matrix.cast<std::complex<double>>()) *
+			rhs;
 	auto aligned = align_global_phase(*solution, expected);
 	CHECK((aligned - expected).norm() < 1e-3);
 }
@@ -160,7 +164,8 @@ TEST_CASE("Classic and generalized solves agree on a contractive polynomial",
 	Eigen::Vector2cd rhs;
 	rhs << std::complex<double>{0.54, -0.11}, std::complex<double>{-0.28, 0.79};
 	rhs.normalize();
-	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file.path, rhs));
+	REQUIRE(
+			utils::io::state_vector::write_state_vector(input_state_file.path, rhs));
 
 	double const alpha = matrix.jacobiSvd().singularValues()(0);
 	Eigen::Vector2cd const expected =
@@ -202,12 +207,11 @@ TEST_CASE("Default inverse reconstructs full-rank square systems",
           "[qsvt-driver][integration][solve][general-square]") {
 	std::array<Eigen::MatrixXd, 3> const matrices{
 			(Eigen::Matrix2d{} << 0.82, 0.18, -0.14, 0.63).finished(),
-			(Eigen::Matrix3d{}
-					 << 0.80, 0.10, -0.18, 0.12, 0.67, 0.36, 0.44, -0.15, 0.72)
+			(Eigen::Matrix3d{} << 0.80, 0.10, -0.18, 0.12, 0.67, 0.36, 0.44, -0.15,
+	     0.72)
 					.finished(),
-			(Eigen::Matrix4d{}
-					 << 0.85, -0.25, 0.10, 0.00, 0.05, 0.62, -0.18, 0.35, -0.11,
-					    0.09, 0.74, 0.21, 0.08, -0.17, 0.12, 0.68)
+			(Eigen::Matrix4d{} << 0.85, -0.25, 0.10, 0.00, 0.05, 0.62, -0.18, 0.35,
+	     -0.11, 0.09, 0.74, 0.21, 0.08, -0.17, 0.12, 0.68)
 					.finished(),
 	};
 
@@ -215,9 +219,8 @@ TEST_CASE("Default inverse reconstructs full-rank square systems",
 		Eigen::MatrixXcd const matrix = matrix_real.cast<std::complex<double>>();
 		Eigen::VectorXcd rhs(matrix.rows());
 		for (Eigen::Index idx = 0; idx < rhs.size(); ++idx) {
-			rhs(idx) = std::complex<double>{
-					0.23 * static_cast<double>(idx + 1),
-					(idx & 1) == 0 ? -0.11 : 0.07};
+			rhs(idx) = std::complex<double>{0.23 * static_cast<double>(idx + 1),
+			                                (idx & 1) == 0 ? -0.11 : 0.07};
 		}
 
 		Eigen::VectorXcd const expected_solution =
@@ -230,19 +233,19 @@ TEST_CASE("Default inverse reconstructs full-rank square systems",
 		REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
 
 		for (auto method : {QSVTMethod::Generalized, QSVTMethod::Classic}) {
-			TempPath state_output{
-					method == QSVTMethod::Generalized ? "solve-state-gqsvt"
-					                                  : "solve-state-qsvt",
-					".h5"};
-			TempPath solution_output{
-					method == QSVTMethod::Generalized ? "solve-vector-gqsvt"
-					                                  : "solve-vector-qsvt",
-					".h5"};
+			TempPath state_output{method == QSVTMethod::Generalized
+			                          ? "solve-state-gqsvt"
+			                          : "solve-state-qsvt",
+			                      ".h5"};
+			TempPath solution_output{method == QSVTMethod::Generalized
+			                             ? "solve-vector-gqsvt"
+			                             : "solve-vector-qsvt",
+			                         ".h5"};
 
 			REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt,
 			                                  rhs_file.path, state_output.path,
-			                                  solution_output.path, method) ==
-			        EXIT_SUCCESS);
+			                                  solution_output.path,
+			                                  method) == EXIT_SUCCESS);
 
 			auto actual_state =
 					utils::io::state_vector::read_state_vector(state_output.path);
@@ -263,9 +266,8 @@ TEST_CASE("Default inverse reconstructs full-rank square systems",
 					expected_solution.norm();
 
 			INFO("shape=" << matrix.rows() << "x" << matrix.cols());
-			INFO("method="
-			     << (method == QSVTMethod::Generalized ? "generalized"
-			                                           : "classic"));
+			INFO("method=" << (method == QSVTMethod::Generalized ? "generalized"
+			                                                     : "classic"));
 			INFO("solution_rel_error=" << solution_rel_error);
 
 			REQUIRE(solution_rel_error < 5e-2);
@@ -274,8 +276,10 @@ TEST_CASE("Default inverse reconstructs full-rank square systems",
 	}
 }
 
-TEST_CASE("solve workflow reconstructs inverse operators on seeded general square matrices",
-          "[qsvt-driver][integration][solve][seeded][general-square]") {
+TEST_CASE(
+		"solve workflow reconstructs inverse operators on seeded general square "
+		"matrices",
+		"[qsvt-driver][integration][solve][seeded][general-square]") {
 	std::array<Eigen::Index, 3> const sizes{2, 3, 4};
 	std::array<std::uint32_t, 3> const seeds{20260411U, 20260412U, 20260413U};
 	constexpr double kOperatorTol = 1e-3;
@@ -318,9 +322,8 @@ TEST_CASE("solve workflow reconstructs inverse operators on seeded general squar
 
 				INFO("seed=" << seed);
 				INFO("shape=" << size << "x" << size);
-				INFO("method="
-				     << (method == QSVTMethod::Generalized ? "generalized"
-				                                           : "classic"));
+				INFO("method=" << (method == QSVTMethod::Generalized ? "generalized"
+				                                                     : "classic"));
 				INFO("operator_rel_error=" << operator_rel_error);
 				INFO("solution_rel_error=" << solution_rel_error);
 
@@ -339,18 +342,18 @@ TEST_CASE("solve workflow rejects rank-deficient matrices",
 					.finished();
 	Eigen::Vector3cd rhs;
 	rhs << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 1.0},
-	        std::complex<double>{0.5, -0.25};
+			std::complex<double>{0.5, -0.25};
 
 	TempPath matrix_file{"rank-deficient", ".h5"};
 	TempPath rhs_file{"rhs", ".h5"};
 	write_dense_matrix_h5(matrix_file.path, matrix);
 	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
 
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
-	                                  std::nullopt, std::nullopt,
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt,
+	                                  rhs_file.path, std::nullopt, std::nullopt,
 	                                  QSVTMethod::Generalized) == EXIT_FAILURE);
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
-	                                  std::nullopt, std::nullopt,
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt,
+	                                  rhs_file.path, std::nullopt, std::nullopt,
 	                                  QSVTMethod::Classic) == EXIT_FAILURE);
 }
 
@@ -361,17 +364,17 @@ TEST_CASE("solve workflow rejects non-square matrices",
 					.finished();
 	Eigen::Vector3cd rhs;
 	rhs << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 1.0},
-	        std::complex<double>{0.5, -0.25};
+			std::complex<double>{0.5, -0.25};
 
 	TempPath matrix_file{"non-square", ".h5"};
 	TempPath rhs_file{"rhs", ".h5"};
 	write_dense_matrix_h5(matrix_file.path, matrix);
 	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
 
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
-	                                  std::nullopt, std::nullopt,
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt,
+	                                  rhs_file.path, std::nullopt, std::nullopt,
 	                                  QSVTMethod::Generalized) == EXIT_FAILURE);
-	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt, rhs_file.path,
-	                                  std::nullopt, std::nullopt,
+	REQUIRE(run_driver_solve_with_rhs(matrix_file.path, std::nullopt,
+	                                  rhs_file.path, std::nullopt, std::nullopt,
 	                                  QSVTMethod::Classic) == EXIT_FAILURE);
 }

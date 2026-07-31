@@ -152,19 +152,22 @@ template <PreparedStorageContainer Bindings,
 		Controls const& controls,
 		States const& states,
 		StructuralControls const& structural_controls,
-		StructuralStates const&
-				structural_states,
+		StructuralStates const& structural_states,
 		CoordinateCoverEntries const& coordinate_cover_entries,
 		CoordinateCoverCubes const&
 				coordinate_cover_cubes) noexcept(noexcept(bindings.max_size()) &&
-                                    noexcept(metadata.max_size()) &&
-                                    noexcept(targets.max_size()) &&
-                                    noexcept(controls.max_size()) &&
-                                    noexcept(states.max_size()) &&
-                                    noexcept(structural_controls.max_size()) &&
-                                    noexcept(structural_states.max_size()) &&
-                                    noexcept(coordinate_cover_entries.max_size()) &&
-                                    noexcept(coordinate_cover_cubes.max_size()))
+                                         noexcept(metadata.max_size()) &&
+                                         noexcept(targets.max_size()) &&
+                                         noexcept(controls.max_size()) &&
+                                         noexcept(states.max_size()) &&
+                                         noexcept(
+																						 structural_controls.max_size()) &&
+                                         noexcept(
+																						 structural_states.max_size()) &&
+                                         noexcept(coordinate_cover_entries
+                                                      .max_size()) &&
+                                         noexcept(
+																						 coordinate_cover_cubes.max_size()))
 		-> PreparedStorageRequests {
 	return {
 			.bindings = make_prepared_storage_request<PreparedStorageBank::bindings>(
@@ -207,18 +210,17 @@ template <PreparedStorageContainer Bindings,
 		Controls const& controls,
 		States const& states,
 		StructuralControls const& structural_controls,
-		StructuralStates const& structural_states)
-		-> PreparedStorageRequests {
+		StructuralStates const& structural_states) -> PreparedStorageRequests {
 	struct EmptyPreparedStorage final {
 		using value_type = std::byte;
-		[[nodiscard]] constexpr auto max_size() const noexcept -> std::size_t {
+		[[nodiscard]] static constexpr auto max_size() noexcept -> std::size_t {
 			return std::numeric_limits<std::size_t>::max();
 		}
 	};
 	return make_prepared_storage_requests(
 			requested, bindings, metadata, targets, controls, states,
-			structural_controls, structural_states,
-			EmptyPreparedStorage{}, EmptyPreparedStorage{});
+			structural_controls, structural_states, EmptyPreparedStorage{},
+			EmptyPreparedStorage{});
 }
 
 template <PreparedStorageBank Bank>

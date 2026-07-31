@@ -7,4 +7,4 @@ auto read_h5_matrix(std::filesystem::path const& fpath)
 	return hdf5::read_h5_matrix(fpath);
 }
 
-}  // namespace utils::loader
+}  // namespace utils::reader

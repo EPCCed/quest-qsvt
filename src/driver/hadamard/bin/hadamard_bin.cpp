@@ -42,7 +42,8 @@ struct InverseArgs {
 	bool has_inverse_max_error = false;
 };
 
-using ConfigResult = std::expected<qsvt::hadamard_driver::CliConfig, std::string>;
+using ConfigResult =
+		std::expected<qsvt::hadamard_driver::CliConfig, std::string>;
 using PostselectionResult =
 		std::expected<qsvt::hadamard_driver::PostselectionMode, std::string>;
 using InverseErrorResult = std::expected<double, std::string>;
@@ -60,7 +61,7 @@ using InverseErrorResult = std::expected<double, std::string>;
 	auto const mode = qsvt::hadamard_driver::parse_postselection(name);
 	if (!mode) {
 		return std::unexpected("unsupported postselection mode '" +
-		                      std::string{name} + "'");
+		                       std::string{name} + "'");
 	}
 	return *mode;
 }
@@ -76,8 +77,8 @@ using InverseErrorResult = std::expected<double, std::string>;
 	if (name == "0.001") {
 		return 0.001;
 	}
-	return std::unexpected("unsupported inverse max error '" +
-	                      std::string{name} + "'");
+	return std::unexpected("unsupported inverse max error '" + std::string{name} +
+	                       "'");
 }
 
 void set_log_level(RootArgs const& root) {
@@ -99,20 +100,18 @@ auto configure_root(CLI::App& app, RootArgs& root) -> RootFlagOptions {
 	app.subcommand_fallthrough(false);
 	app.fallthrough();
 
-	auto* psi_option =
-			app.add_option("--psi-state", root.psi_state_path,
-			               "Input HDF5 state vector for |psi>")
-					->required()
-					->check(CLI::ExistingFile)
-					->type_name("FILE")
-					->group("Inputs");
-	auto* phi_option =
-			app.add_option("--phi-state", root.phi_state_path,
-			               "Input HDF5 state vector for |phi>")
-					->required()
-					->check(CLI::ExistingFile)
-					->type_name("FILE")
-					->group("Inputs");
+	auto* psi_option = app.add_option("--psi-state", root.psi_state_path,
+	                                  "Input HDF5 state vector for |psi>")
+	                       ->required()
+	                       ->check(CLI::ExistingFile)
+	                       ->type_name("FILE")
+	                       ->group("Inputs");
+	auto* phi_option = app.add_option("--phi-state", root.phi_state_path,
+	                                  "Input HDF5 state vector for |phi>")
+	                       ->required()
+	                       ->check(CLI::ExistingFile)
+	                       ->type_name("FILE")
+	                       ->group("Inputs");
 	(void)psi_option;
 	(void)phi_option;
 
@@ -120,8 +119,7 @@ auto configure_root(CLI::App& app, RootArgs& root) -> RootFlagOptions {
 	               "Optional output path for a JSON report")
 			->type_name("FILE")
 			->group("Outputs");
-	auto* verbose_flag =
-			app.add_flag("-v,--verbose", "Enable verbose logging");
+	auto* verbose_flag = app.add_flag("-v,--verbose", "Enable verbose logging");
 	auto* quiet_flag =
 			app.add_flag("-q,--quiet", "Suppress informational logging");
 	verbose_flag->excludes(quiet_flag);
@@ -133,7 +131,9 @@ void configure_subcommand(CLI::App& cmd) {
 	(void)cmd;
 }
 
-void configure_standard(CLI::App& cmd) { configure_subcommand(cmd); }
+void configure_standard(CLI::App& cmd) {
+	configure_subcommand(cmd);
+}
 
 void configure_matvec(CLI::App& cmd, MatVecArgs& raw) {
 	configure_subcommand(cmd);
@@ -147,26 +147,20 @@ void configure_matvec(CLI::App& cmd, MatVecArgs& raw) {
 void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 	configure_subcommand(cmd);
 
-	auto postselection_choices =
-			CLI::CheckedTransformer({{"auto", "auto"},
-			                         {"odd", "odd"},
-			                         {"even", "even"},
-			                         {"none", "none"}},
-			                        CLI::ignore_case);
-	auto inverse_error_choices =
-			CLI::CheckedTransformer({{"0.1", "0.1"},
-			                         {"0.01", "0.01"},
-			                         {"0.001", "0.001"}},
-			                        CLI::ignore_case);
+	auto postselection_choices = CLI::CheckedTransformer(
+			{{"auto", "auto"}, {"odd", "odd"}, {"even", "even"}, {"none", "none"}},
+			CLI::ignore_case);
+	auto inverse_error_choices = CLI::CheckedTransformer(
+			{{"0.1", "0.1"}, {"0.01", "0.01"}, {"0.001", "0.001"}}, CLI::ignore_case);
 
 	cmd.add_option("--matrix", raw.matrix_path, "Input matrix file (.h5)")
 			->required()
 			->check(CLI::ExistingFile)
 			->type_name("FILE")
 			->group("Inputs");
-	cmd.add_option(
-			"--qsp", raw.qsp_path,
-			"QSP/GQSP angle JSON or polynomial JSON (optional; omitted uses the vendored Pennylane inverse family)")
+	cmd.add_option("--qsp", raw.qsp_path,
+	               "QSP/GQSP angle JSON or polynomial JSON (optional; omitted "
+	               "uses the vendored Pennylane inverse family)")
 			->check(CLI::ExistingFile)
 			->type_name("FILE")
 			->group("Inputs");
@@ -176,9 +170,8 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			->type_name("MODE")
 			->capture_default_str()
 			->group("Algorithm");
-	cmd.add_option(
-			"--scale-c", raw.scale_c,
-			"Explicit scaling constant C used in overlap=(2P-1)*C*E")
+	cmd.add_option("--scale-c", raw.scale_c,
+	               "Explicit scaling constant C used in overlap=(2P-1)*C*E")
 			->required()
 			->type_name("REAL")
 			->group("Algorithm");
@@ -186,19 +179,19 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 	               "Optional solution norm used for normalized overlap output")
 			->type_name("REAL")
 			->group("Algorithm");
-	auto* no_modulus_option = cmd.add_flag(
-			"--no-modulus-pass",
-			"Disable the extra modulus pass used for inexact QSVT")
-			->disable_flag_override()
-			->group("Algorithm");
+	auto* no_modulus_option =
+			cmd.add_flag("--no-modulus-pass",
+	                 "Disable the extra modulus pass used for inexact QSVT")
+					->disable_flag_override()
+					->group("Algorithm");
 	auto* inverse_error_option =
-			cmd.add_option(
-					"--inverse-max-error", raw.inverse_max_error_name,
-					"Requested maximum approximation bucket for the selected Pennylane inverse family (0.1|0.01|0.001)")
+			cmd.add_option("--inverse-max-error", raw.inverse_max_error_name,
+	                   "Requested maximum approximation bucket for the selected "
+	                   "Pennylane inverse family (0.1|0.01|0.001)")
 					->transform(inverse_error_choices)
 					->type_name("EPS")
 					->capture_default_str()
-			->group("Algorithm");
+					->group("Algorithm");
 
 	cmd.callback([&raw, inverse_error_option, no_modulus_option]() {
 		raw.no_modulus_pass = no_modulus_option->count() > 0;
@@ -227,7 +220,7 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 }
 
 [[nodiscard]] auto build_matvec_config(RootArgs const& root,
-	                                     MatVecArgs const& raw) -> ConfigResult {
+                                       MatVecArgs const& raw) -> ConfigResult {
 	return qsvt::hadamard_driver::CliConfig{
 			.mode = qsvt::hadamard_driver::Mode::MatVec,
 			.psi_state_path = root.psi_state_path,
@@ -248,7 +241,7 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 }
 
 [[nodiscard]] auto build_inverse_config(RootArgs const& root,
-	                                      InverseArgs const& raw)
+                                        InverseArgs const& raw)
 		-> ConfigResult {
 	auto const postselection = parse_postselection_name(raw.postselection_name);
 	if (!postselection) {
@@ -298,13 +291,12 @@ auto main(int argc, char* argv[]) -> int {
 			app.add_subcommand("standard", "Run the standard Hadamard overlap test");
 	configure_standard(*standard_cmd);
 
-	auto* matvec_cmd =
-			app.add_subcommand("matvec", "Run the matrix-vector modified Hadamard test");
+	auto* matvec_cmd = app.add_subcommand(
+			"matvec", "Run the matrix-vector modified Hadamard test");
 	configure_matvec(*matvec_cmd, matvec);
 
 	auto* inverse_cmd = app.add_subcommand(
-			"qsvt-inverse",
-			"Run the QSVT-inverse modified Hadamard test");
+			"qsvt-inverse", "Run the QSVT-inverse modified Hadamard test");
 	configure_inverse(*inverse_cmd, inverse);
 
 	try {

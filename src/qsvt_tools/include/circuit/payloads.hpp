@@ -228,8 +228,8 @@ class ProjectorHandle final {
 
 	friend auto operator==(ProjectorHandle const&,
 	                       ProjectorHandle const&) noexcept -> bool = default;
-	friend auto operator==(ProjectorHandle const& handle,
-	                       std::nullptr_t) noexcept -> bool {
+	friend auto operator==(ProjectorHandle const& handle, std::nullptr_t) noexcept
+			-> bool {
 		return !handle;
 	}
 

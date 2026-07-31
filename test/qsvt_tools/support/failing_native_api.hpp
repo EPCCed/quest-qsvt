@@ -253,7 +253,7 @@ class FailingNativeApi final {
 		                           NativeResourceKind::none, 0U)) {
 			return std::unexpected(*failure);
 		}
-		return static_cast<double>(calcProbOfQubitOutcome(qureg, qubit, outcome));
+		return calcProbOfQubitOutcome(qureg, qubit, outcome);
 	}
 
 	void set_total_probability(double value) noexcept {

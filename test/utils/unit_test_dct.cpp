@@ -328,8 +328,8 @@ TEST_CASE("DCT‑I self‑inverse property", "[dct][dct1][transform]") {
 
 	ranges::for_each(sizes, [&](std::size_t N) {
 		std::vector<double> buff(N);
-		ranges::generate(buff,
-		                 [&] { return test::support::uniform_real(rng, -10.0, 10.0); });
+		ranges::generate(
+				buff, [&] { return test::support::uniform_real(rng, -10.0, 10.0); });
 		Eigen::Map<Eigen::VectorXd const> x(buff.data(),
 		                                    static_cast<Eigen::Index>(N));
 
@@ -384,8 +384,8 @@ TEST_CASE("DCT‑IV self‑inverse property", "[dct][dct4][transform]") {
 
 	ranges::for_each(sizes, [&](std::size_t N) {
 		std::vector<double> buff(N);
-		ranges::generate(buff,
-		                 [&] { return test::support::uniform_real(rng, -10.0, 10.0); });
+		ranges::generate(
+				buff, [&] { return test::support::uniform_real(rng, -10.0, 10.0); });
 		Eigen::Map<Eigen::VectorXd const> x(buff.data(),
 		                                    static_cast<Eigen::Index>(N));
 

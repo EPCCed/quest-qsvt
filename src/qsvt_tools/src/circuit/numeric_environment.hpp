@@ -111,11 +111,11 @@ struct UnitaryProofWork final {
                                              ValidationTolerance,
                                              NumericEnvironmentCapture)
 		-> std::expected<UnitaryHandle, BuildError>;
-[[nodiscard]] auto make_unitary_with_capture_and_work(
-		Eigen::MatrixXcd,
-		ValidationTolerance,
-		NumericEnvironmentCapture,
-		UnitaryProofWork&) -> std::expected<UnitaryHandle, BuildError>;
+[[nodiscard]] auto make_unitary_with_capture_and_work(Eigen::MatrixXcd,
+                                                      ValidationTolerance,
+                                                      NumericEnvironmentCapture,
+                                                      UnitaryProofWork&)
+		-> std::expected<UnitaryHandle, BuildError>;
 [[nodiscard]] auto make_isometry_with_capture(Eigen::MatrixXcd,
                                               ValidationTolerance,
                                               NumericEnvironmentCapture)

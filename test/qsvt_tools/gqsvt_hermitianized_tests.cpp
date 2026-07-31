@@ -358,9 +358,8 @@ TEST_CASE(
 	CHECK(moved.layout()->input() == input);
 }
 
-TEST_CASE(
-		"hermitianized query counts and dense storage are degree exact",
-		"[qsvt_transforms][gqsvt][hermitianized][recording][storage]") {
+TEST_CASE("hermitianized query counts and dense storage are degree exact",
+          "[qsvt_transforms][gqsvt][hermitianized][recording][storage]") {
 	auto encoding = admitted(square_nonhermitian_source());
 	auto const source_stats =
 			qsvt_tools::circuit::storage_stats(encoding.unitary());

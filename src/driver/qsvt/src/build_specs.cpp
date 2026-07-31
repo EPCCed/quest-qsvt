@@ -127,11 +127,10 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 				if (!multiplication_controls) {
 					return std::unexpected(multiplication_controls.error());
 				}
-				return build_gqsvt_spec(*encoding, *multiplication_controls,
-				                        *postselection,
-				                        multiplication_requested
-				                            ? qsvt_tools::GQSVTStrategy::Multiplication
-				                            : qsvt_tools::GQSVTStrategy::Auto);
+				return build_gqsvt_spec(
+						*encoding, *multiplication_controls, *postselection,
+						multiplication_requested ? qsvt_tools::GQSVTStrategy::Multiplication
+																		 : qsvt_tools::GQSVTStrategy::Auto);
 			}
 
 			if (multiplication_requested) {
@@ -269,7 +268,7 @@ auto make_gqsp_spec(json_gqsp_angles const& input,
 				"Failed to construct generalized control sequence from phi/psi "
 				"payload");
 	}
-	auto admitted = qsvt_tools::GQSVTControls::direct(std::move(*controls));
+	auto admitted = qsvt_tools::GQSVTControls::direct(*controls);
 	if (!admitted) {
 		return std::unexpected(
 				"Explicit generalized controls violate the Ni convention");
@@ -357,11 +356,10 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 				if (!multiplication_controls) {
 					return std::unexpected(multiplication_controls.error());
 				}
-				return build_gqsvt_spec(*encoding, *multiplication_controls,
-				                        *postselection,
-				                        multiplication_requested
-				                            ? qsvt_tools::GQSVTStrategy::Multiplication
-				                            : qsvt_tools::GQSVTStrategy::Auto);
+				return build_gqsvt_spec(
+						*encoding, *multiplication_controls, *postselection,
+						multiplication_requested ? qsvt_tools::GQSVTStrategy::Multiplication
+																		 : qsvt_tools::GQSVTStrategy::Auto);
 			}
 			if (multiplication_requested) {
 				return std::unexpected(reduced_controls.error());

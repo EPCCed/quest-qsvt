@@ -11,19 +11,18 @@ namespace {
 
 enum class test_domain { low, mid, high };
 
-} // namespace
+}  // namespace
 
 template <>
 struct quest_qsvt::intervals::finite_set_traits<test_domain> {
 	inline static constexpr auto values = std::array{
-		test_domain::low,
-		test_domain::mid,
-		test_domain::high,
+			test_domain::low,
+			test_domain::mid,
+			test_domain::high,
 	};
 };
 
-TEST_CASE("finite sets model small trait-provided domains", "[intervals]")
-{
+TEST_CASE("finite sets model small trait-provided domains", "[intervals]") {
 	using quest_qsvt::intervals::set;
 
 	STATIC_REQUIRE(std::is_trivially_copyable_v<set<test_domain>>);
@@ -57,8 +56,7 @@ TEST_CASE("finite sets model small trait-provided domains", "[intervals]")
 	REQUIRE(values.empty());
 }
 
-TEST_CASE("finite sets expose stable compact bits", "[intervals]")
-{
+TEST_CASE("finite sets expose stable compact bits", "[intervals]") {
 	using quest_qsvt::intervals::set;
 
 	auto values = set<test_domain>{test_domain::low, test_domain::high};
@@ -66,11 +64,12 @@ TEST_CASE("finite sets expose stable compact bits", "[intervals]")
 
 	REQUIRE(bits != std::uint64_t{0});
 	REQUIRE(set<test_domain>::from_bits(bits).contains(values));
-	REQUIRE(set<test_domain>::from_bits(bits | (std::uint64_t{1} << 9U)).to_bits() == bits);
+	REQUIRE(
+			set<test_domain>::from_bits(bits | (std::uint64_t{1} << 9U)).to_bits() ==
+			bits);
 }
 
-TEST_CASE("finite set equality reports possible truth values", "[intervals]")
-{
+TEST_CASE("finite set equality reports possible truth values", "[intervals]") {
 	using quest_qsvt::intervals::always;
 	using quest_qsvt::intervals::contingent;
 	using quest_qsvt::intervals::never;

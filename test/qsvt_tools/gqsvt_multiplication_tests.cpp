@@ -148,9 +148,8 @@ TEST_CASE("multiplication publishes exact even and staged odd layouts",
 	      encoding.left().isometry());
 }
 
-TEST_CASE(
-		"multiplication walk retains the exact structural product order",
-		"[qsvt_transforms][gqsvt][multiplication][recording][storage]") {
+TEST_CASE("multiplication walk retains the exact structural product order",
+          "[qsvt_transforms][gqsvt][multiplication][recording][storage]") {
 	auto encoding = admitted_source();
 	auto controls = reduced_controls(GQSVTParity::Odd);
 	auto transform = qsvt_tools::create_gqsvt_transform(

@@ -5,8 +5,7 @@
 
 #include <limits>
 
-TEST_CASE("intervals represent empty and point sets", "[intervals]")
-{
+TEST_CASE("intervals represent empty and point sets", "[intervals]") {
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::same_interval;
 
@@ -35,8 +34,8 @@ TEST_CASE("intervals represent empty and point sets", "[intervals]")
 	REQUIRE(same_interval(unordered, interval<double>{-2.0, 4.0}));
 }
 
-TEST_CASE("intervals expose scalar observations for non-empty bounds", "[intervals]")
-{
+TEST_CASE("intervals expose scalar observations for non-empty bounds",
+          "[intervals]") {
 	using quest_qsvt::intervals::interval;
 
 	auto const x = interval<double>{1.5, 5.5};
@@ -52,8 +51,8 @@ TEST_CASE("intervals expose scalar observations for non-empty bounds", "[interva
 	REQUIRE(quest_qsvt::intervals::midpoint(x) == 3.5);
 }
 
-TEST_CASE("interval containment supports scalar values and intervals", "[intervals]")
-{
+TEST_CASE("interval containment supports scalar values and intervals",
+          "[intervals]") {
 	using quest_qsvt::intervals::contains;
 	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::zero_in;
@@ -73,12 +72,12 @@ TEST_CASE("interval containment supports scalar values and intervals", "[interva
 	REQUIRE_FALSE(interval<double>::empty().contains(x));
 }
 
-TEST_CASE("interval core supports constexpr construction and predicates", "[intervals]")
-{
+TEST_CASE("interval core supports constexpr construction and predicates",
+          "[intervals]") {
 	using quest_qsvt::intervals::bisect;
 	using quest_qsvt::intervals::contains;
-	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::intersection;
+	using quest_qsvt::intervals::interval;
 	using quest_qsvt::intervals::overlap;
 	using quest_qsvt::intervals::same_interval;
 
@@ -94,7 +93,7 @@ TEST_CASE("interval core supports constexpr construction and predicates", "[inte
 	STATIC_REQUIRE(contains(x, 1.0));
 	STATIC_REQUIRE(overlap(x, interval<double>{1.0, 2.0}));
 	STATIC_REQUIRE(same_interval(intersection(x, interval<double>{0.5, 2.0}),
-								 interval<double>{0.5, 1.0}));
+	                             interval<double>{0.5, 1.0}));
 	STATIC_REQUIRE(same_interval(split.first, interval<double>{0.0, 0.5}));
 	STATIC_REQUIRE(same_interval(split.second, interval<double>{0.5, 1.0}));
 }

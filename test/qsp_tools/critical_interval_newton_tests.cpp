@@ -129,17 +129,18 @@ TEST_CASE("IntervalNewtonSolver - Simple Polynomial Roots",
 	using T = double;
 
 	SECTION("Critical-point intervals use the project interval type") {
-		STATIC_REQUIRE(std::same_as<interval_t<T>, quest_qsvt::intervals::interval<T>>);
+		STATIC_REQUIRE(
+				std::same_as<interval_t<T>, quest_qsvt::intervals::interval<T>>);
 		STATIC_REQUIRE(std::same_as<scalar_value_t<interval_t<T>>, T>);
 		STATIC_REQUIRE(std::same_as<scalar_value_t<interval_dual<T>>, T>);
 		STATIC_REQUIRE(
 				qsp_tools::critical_point::detail::interval_derivative_argument<T>);
-		STATIC_REQUIRE(qsp_tools::critical_point::detail::
-				               interval_derivative_argument<interval_t<T>>);
+		STATIC_REQUIRE(
+				qsp_tools::critical_point::detail::interval_derivative_argument<
+						interval_t<T>>);
 
-		using dual_expr_t =
-				decltype(std::declval<interval_dual<T>>() +
-		              std::declval<interval_dual<T>>());
+		using dual_expr_t = decltype(std::declval<interval_dual<T>>() +
+		                             std::declval<interval_dual<T>>());
 		STATIC_REQUIRE(autodiff_expr<dual_expr_t>);
 		STATIC_REQUIRE(std::same_as<scalar_value_t<dual_expr_t>, T>);
 	}
@@ -155,78 +156,81 @@ TEST_CASE("IntervalNewtonSolver - Simple Polynomial Roots",
 		REQUIRE_THAT(test_val, EqualsInterval(analytical_val));
 
 		auto const scalar_derivative = df(T{0.25});
-		STATIC_REQUIRE(std::same_as<decltype(scalar_derivative), interval_t<T> const>);
-			REQUIRE_FALSE(scalar_derivative.is_empty());
-		}
+		STATIC_REQUIRE(
+				std::same_as<decltype(scalar_derivative), interval_t<T> const>);
+		REQUIRE_FALSE(scalar_derivative.is_empty());
+	}
 
-		SECTION("Automatic differentiation supports production endpoint types") {
-			auto quadratic = []<typename Scalar>(Scalar const& x) -> Scalar {
-				return x * x + Scalar{2} * x;
-			};
-			auto [df, d2f] = make_interval_derivatives(quadratic);
+	SECTION("Automatic differentiation supports production endpoint types") {
+		auto quadratic = []<typename Scalar>(Scalar const& x) -> Scalar {
+			return x * x + Scalar{2} * x;
+		};
+		auto [df, d2f] = make_interval_derivatives(quadratic);
 
-			auto const float_derivative = df(0.5F);
-			STATIC_REQUIRE(std::same_as<decltype(float_derivative), interval_t<float> const>);
-			REQUIRE_FALSE(float_derivative.is_empty());
-			REQUIRE(float_derivative.contains(3.0F));
+		auto const float_derivative = df(0.5F);
+		STATIC_REQUIRE(
+				std::same_as<decltype(float_derivative), interval_t<float> const>);
+		REQUIRE_FALSE(float_derivative.is_empty());
+		REQUIRE(float_derivative.contains(3.0F));
 
-			auto const long_double_second_derivative = d2f(0.5L);
-			STATIC_REQUIRE(
-					std::same_as<decltype(long_double_second_derivative),
-					             interval_t<long double> const>);
-			REQUIRE_FALSE(long_double_second_derivative.is_empty());
-			REQUIRE(long_double_second_derivative.contains(2.0L));
+		auto const long_double_second_derivative = d2f(0.5L);
+		STATIC_REQUIRE(std::same_as<decltype(long_double_second_derivative),
+		                            interval_t<long double> const>);
+		REQUIRE_FALSE(long_double_second_derivative.is_empty());
+		REQUIRE(long_double_second_derivative.contains(2.0L));
 
-			STATIC_REQUIRE(std::same_as<scalar_value_t<adapted_endpoint_scalar>, T>);
-			STATIC_REQUIRE(qsp_tools::critical_point::detail::
-					               interval_derivative_argument<adapted_endpoint_scalar>);
-			auto const adapted_derivative = df(adapted_endpoint_scalar{0.5});
-			STATIC_REQUIRE(std::same_as<decltype(adapted_derivative), interval_t<T> const>);
-			REQUIRE_FALSE(adapted_derivative.is_empty());
-			REQUIRE(adapted_derivative.contains(3.0));
-		}
+		STATIC_REQUIRE(std::same_as<scalar_value_t<adapted_endpoint_scalar>, T>);
+		STATIC_REQUIRE(
+				qsp_tools::critical_point::detail::interval_derivative_argument<
+						adapted_endpoint_scalar>);
+		auto const adapted_derivative = df(adapted_endpoint_scalar{0.5});
+		STATIC_REQUIRE(
+				std::same_as<decltype(adapted_derivative), interval_t<T> const>);
+		REQUIRE_FALSE(adapted_derivative.is_empty());
+		REQUIRE(adapted_derivative.contains(3.0));
+	}
 
-		SECTION("Automatic differentiation preserves zero interval residuals") {
-			auto direct_error = []<typename Scalar>(Scalar x) -> Scalar {
-				auto const residual = x * x + 2.0 * x - 1.0;
-				return residual - residual;
-			};
-			auto [df, d2f] = make_interval_derivatives(direct_error);
+	SECTION("Automatic differentiation preserves zero interval residuals") {
+		auto direct_error = []<typename Scalar>(Scalar x) -> Scalar {
+			auto const residual = x * x + 2.0 * x - 1.0;
+			return residual - residual;
+		};
+		auto [df, d2f] = make_interval_derivatives(direct_error);
 
-			auto const scalar_derivative = df(T{0.0});
-			auto const interval_derivative = df(interval_t<T>{T{-1.0}, T{1.0}});
-			auto const interval_second_derivative = d2f(interval_t<T>{T{-1.0}, T{1.0}});
+		auto const scalar_derivative = df(T{0.0});
+		auto const interval_derivative = df(interval_t<T>{T{-1.0}, T{1.0}});
+		auto const interval_second_derivative = d2f(interval_t<T>{T{-1.0}, T{1.0}});
 
-			REQUIRE_FALSE(scalar_derivative.is_empty());
-			REQUIRE_FALSE(interval_derivative.is_empty());
-			REQUIRE_FALSE(interval_second_derivative.is_empty());
-			REQUIRE(qi::zero_in(scalar_derivative));
-			REQUIRE(qi::zero_in(interval_derivative));
-			REQUIRE(qi::zero_in(interval_second_derivative));
+		REQUIRE_FALSE(scalar_derivative.is_empty());
+		REQUIRE_FALSE(interval_derivative.is_empty());
+		REQUIRE_FALSE(interval_second_derivative.is_empty());
+		REQUIRE(qi::zero_in(scalar_derivative));
+		REQUIRE(qi::zero_in(interval_derivative));
+		REQUIRE(qi::zero_in(interval_second_derivative));
 
-			Eigen::VectorX<T> exact_chebyshev(3);
-			exact_chebyshev << T{-0.5}, T{2.0}, T{0.5};
-			auto chebyshev_error =
-					[exact_chebyshev]<typename Scalar>(Scalar x) -> Scalar {
-				return x * x + 2.0 * x - 1.0 -
-				       chebyshev::evaluate_chebyshev(exact_chebyshev, x);
-			};
-			auto [cheb_df, cheb_d2f] = make_interval_derivatives(chebyshev_error);
+		Eigen::VectorX<T> exact_chebyshev(3);
+		exact_chebyshev << T{-0.5}, T{2.0}, T{0.5};
+		auto chebyshev_error =
+				[exact_chebyshev]<typename Scalar>(Scalar x) -> Scalar {
+			return x * x + 2.0 * x - 1.0 -
+			       chebyshev::evaluate_chebyshev(exact_chebyshev, x);
+		};
+		auto [cheb_df, cheb_d2f] = make_interval_derivatives(chebyshev_error);
 
-			auto const cheb_interval_derivative =
-					cheb_df(interval_t<T>{T{-1.0}, T{1.0}});
-			auto const cheb_second_derivative =
-					cheb_d2f(interval_t<T>{T{-1.0}, T{1.0}});
+		auto const cheb_interval_derivative =
+				cheb_df(interval_t<T>{T{-1.0}, T{1.0}});
+		auto const cheb_second_derivative =
+				cheb_d2f(interval_t<T>{T{-1.0}, T{1.0}});
 
-			REQUIRE_FALSE(cheb_interval_derivative.is_empty());
-			REQUIRE_FALSE(cheb_second_derivative.is_empty());
-			REQUIRE(qi::zero_in(cheb_interval_derivative));
-			REQUIRE(qi::zero_in(cheb_second_derivative));
-		}
+		REQUIRE_FALSE(cheb_interval_derivative.is_empty());
+		REQUIRE_FALSE(cheb_second_derivative.is_empty());
+		REQUIRE(qi::zero_in(cheb_interval_derivative));
+		REQUIRE(qi::zero_in(cheb_second_derivative));
+	}
 
-		SECTION("Quadratic: x² - 2 = 0") {
-			auto f = [](auto x) { return x * x - 2.0; };
-			auto df = [](auto x) { return 2.0 * x; };
+	SECTION("Quadratic: x² - 2 = 0") {
+		auto f = [](auto x) { return x * x - 2.0; };
+		auto df = [](auto x) { return 2.0 * x; };
 
 		auto solver = make_interval_newton_solver<T>(f, df);
 
@@ -329,7 +333,8 @@ TEST_CASE("IntervalNewtonSolver - Error Handling",
 		REQUIRE(roots.empty());
 	}
 
-	SECTION("Identically zero function returns the non-isolated root interval once") {
+	SECTION(
+			"Identically zero function returns the non-isolated root interval once") {
 		auto f = []<typename scalar>(scalar const&) { return scalar{0.0}; };
 		auto df = []<typename scalar>(scalar const&) { return scalar{0.0}; };
 
@@ -344,7 +349,8 @@ TEST_CASE("IntervalNewtonSolver - Error Handling",
 		REQUIRE(qi::upper(roots[0].interval) == qi::upper(search_domain));
 	}
 
-	SECTION("Critical-point classification rejects empty second-derivative images") {
+	SECTION(
+			"Critical-point classification rejects empty second-derivative images") {
 		auto first_derivative = []<typename scalar>(scalar x) { return x; };
 		auto empty_second_derivative = [](interval_t<T> const&) {
 			return interval_t<T>::empty();

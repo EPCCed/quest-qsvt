@@ -196,8 +196,8 @@ class ProofArithmetic final {
 		return take(sqrt_up(value));
 	}
 
-	[[nodiscard]] auto root_upward(double value,
-	                               testing::DirectedSqrtWork& work) -> double {
+	[[nodiscard]] auto root_upward(double value, testing::DirectedSqrtWork& work)
+			-> double {
 		return take(testing::sqrt_up_with_work(value, work));
 	}
 
@@ -423,8 +423,8 @@ struct CertifiedUnitarySourceBounds final {
 };
 
 auto certified_unitary_source_bounds(ProofArithmetic& proof,
-		                                   Eigen::MatrixXcd const& value,
-		                                   testing::UnitaryProofWork* work)
+                                     Eigen::MatrixXcd const& value,
+                                     testing::UnitaryProofWork* work)
 		-> CertifiedUnitarySourceBounds {
 	auto row_squares =
 			std::vector<double>(static_cast<std::size_t>(value.rows()), 0.0);
@@ -433,9 +433,8 @@ auto certified_unitary_source_bounds(ProofArithmetic& proof,
 	for (Eigen::Index row = 0; row < value.rows(); ++row) {
 		for (Eigen::Index column = 0; column < value.cols(); ++column) {
 			auto const entry = value(row, column);
-			auto const squared = proof.add_upward(
-					proof.square_upward(entry.real()),
-					proof.square_upward(entry.imag()));
+			auto const squared = proof.add_upward(proof.square_upward(entry.real()),
+			                                      proof.square_upward(entry.imag()));
 			auto const row_index = static_cast<std::size_t>(row);
 			auto const column_index = static_cast<std::size_t>(column);
 			row_squares[row_index] =
@@ -458,8 +457,7 @@ auto certified_unitary_source_bounds(ProofArithmetic& proof,
 			proof.root_upward(maximum_column_squared, sqrt_work);
 	if (work != nullptr) {
 		work->source_norm_roots += sqrt_work.calls;
-		work->sqrt_binary_search_fallbacks +=
-				sqrt_work.binary_search_fallbacks;
+		work->sqrt_binary_search_fallbacks += sqrt_work.binary_search_fallbacks;
 	}
 	return {
 			.max_row_norm = maximum_row,
@@ -474,10 +472,10 @@ struct ScalarGramCenter final {
 };
 
 auto scalar_gram_center(ProofArithmetic& proof,
-		                      Eigen::MatrixXcd const& value,
-		                      Eigen::Index row,
-		                      Eigen::Index column,
-		                      testing::UnitaryProofWork* work) -> ScalarGramCenter {
+                        Eigen::MatrixXcd const& value,
+                        Eigen::Index row,
+                        Eigen::Index column,
+                        testing::UnitaryProofWork* work) -> ScalarGramCenter {
 	auto real_sum = 0.0;
 	auto imaginary_sum = 0.0;
 	for (Eigen::Index inner = 0; inner < value.rows(); ++inner) {
@@ -514,9 +512,9 @@ auto interval_maximum_absolute(Interval value) noexcept -> double {
 }
 
 auto certified_unitary_gram_bound(ProofArithmetic& proof,
-		                                Eigen::MatrixXcd const& value,
-		                                CertifiedUnitarySourceBounds const& source,
-		                                testing::UnitaryProofWork* work) -> double {
+                                  Eigen::MatrixXcd const& value,
+                                  CertifiedUnitarySourceBounds const& source,
+                                  testing::UnitaryProofWork* work) -> double {
 	auto const dimension = static_cast<std::size_t>(value.rows());
 	if (dimension > std::numeric_limits<std::size_t>::max() / 8U) {
 		proof.invalidate();
@@ -532,9 +530,9 @@ auto certified_unitary_gram_bound(ProofArithmetic& proof,
 
 	for (std::size_t row = 0; row < dimension; ++row) {
 		for (std::size_t column = row; column < dimension; ++column) {
-			auto const center = scalar_gram_center(
-					proof, value, static_cast<Eigen::Index>(row),
-					static_cast<Eigen::Index>(column), work);
+			auto const center =
+					scalar_gram_center(proof, value, static_cast<Eigen::Index>(row),
+			                       static_cast<Eigen::Index>(column), work);
 			auto real = Interval{
 					.lower = proof.subtract_downward(center.real, tau),
 					.upper = proof.add_upward(center.real, tau),
@@ -547,13 +545,12 @@ auto certified_unitary_gram_bound(ProofArithmetic& proof,
 				real = interval_subtract(proof, real, Interval{1.0, 1.0});
 			}
 
-			auto const absolute = proof.add_upward(
-					interval_maximum_absolute(real),
-					interval_maximum_absolute(imaginary));
+			auto const absolute =
+					proof.add_upward(interval_maximum_absolute(real),
+			                     interval_maximum_absolute(imaginary));
 			row_sums[row] = proof.add_upward(row_sums[row], absolute);
 			if (column != row) {
-				row_sums[column] =
-						proof.add_upward(row_sums[column], absolute);
+				row_sums[column] = proof.add_upward(row_sums[column], absolute);
 			}
 			if (work != nullptr) {
 				++work->gram_cells;
@@ -579,7 +576,7 @@ auto gram_bound(ProofArithmetic& proof,
 }
 
 auto unitary_numerics(Eigen::MatrixXcd const& value,
-		                    testing::UnitaryProofWork* work = nullptr)
+                      testing::UnitaryProofWork* work = nullptr)
 		-> std::expected<UnitaryNumerics, BuildError> {
 	auto proof = ProofArithmetic{};
 	auto const source = certified_unitary_source_bounds(proof, value, work);
@@ -864,9 +861,9 @@ namespace testing {
 namespace {
 
 auto make_unitary_with_capture_impl(Eigen::MatrixXcd value,
-		                                  ValidationTolerance tolerance,
-		                                  NumericEnvironmentCapture capture,
-		                                  UnitaryProofWork* work)
+                                    ValidationTolerance tolerance,
+                                    NumericEnvironmentCapture capture,
+                                    UnitaryProofWork* work)
 		-> std::expected<UnitaryHandle, BuildError> {
 	auto const environment = admitted_environment(capture);
 	if (!environment) {
@@ -883,9 +880,11 @@ auto make_unitary_with_capture_impl(Eigen::MatrixXcd value,
 		return std::unexpected{error(BuildErrorCode::invalid_payload, row, column)};
 	}
 	{
-		auto const identity = Eigen::MatrixXcd::Identity(value.rows(), value.cols());
+		auto const identity =
+				Eigen::MatrixXcd::Identity(value.rows(), value.cols());
 		auto const gram = (value.adjoint() * value).eval();
-		if (!within_relative((gram - identity).norm(), identity.norm(), tolerance)) {
+		if (!within_relative((gram - identity).norm(), identity.norm(),
+		                     tolerance)) {
 			return std::unexpected{
 					error(BuildErrorCode::nonunitary_matrix, value.rows())};
 		}
@@ -905,17 +904,17 @@ auto make_unitary_with_capture_impl(Eigen::MatrixXcd value,
 }  // namespace
 
 auto make_unitary_with_capture(Eigen::MatrixXcd value,
-		                             ValidationTolerance tolerance,
-		                             NumericEnvironmentCapture capture)
+                               ValidationTolerance tolerance,
+                               NumericEnvironmentCapture capture)
 		-> std::expected<UnitaryHandle, BuildError> {
 	return make_unitary_with_capture_impl(std::move(value), tolerance, capture,
 	                                      nullptr);
 }
 
 auto make_unitary_with_capture_and_work(Eigen::MatrixXcd value,
-		                                      ValidationTolerance tolerance,
-		                                      NumericEnvironmentCapture capture,
-		                                      UnitaryProofWork& work)
+                                        ValidationTolerance tolerance,
+                                        NumericEnvironmentCapture capture,
+                                        UnitaryProofWork& work)
 		-> std::expected<UnitaryHandle, BuildError> {
 	return make_unitary_with_capture_impl(std::move(value), tolerance, capture,
 	                                      &work);

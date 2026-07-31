@@ -4,7 +4,6 @@
 
 #include "support/dense_circuit_reference.hpp"
 
-
 #include "support/gate_samples.hpp"
 
 #include <backend/quest/detail/preparation_transaction.hpp>
@@ -36,7 +35,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
 
 namespace qsvt_tools::backend::quest {
 namespace {
@@ -213,9 +211,8 @@ void compare_sample(test::GateSample<Gate> const& sample,
 	check_state(actual, expected);
 }
 
-TEST_CASE(
-		"Registered gates match recording and dense references",
-		"[quest_executor][quest_executor_differential][registry]") {
+TEST_CASE("Registered gates match recording and dense references",
+          "[quest_executor][quest_executor_differential][registry]") {
 	auto ordinal = std::uint32_t{};
 	boost::mp11::mp_for_each<gate_sample_registry>([&ordinal](auto type) {
 		using Gate = typename decltype(type)::type;
@@ -233,9 +230,8 @@ TEST_CASE(
 	CHECK(ordinal == boost::mp11::mp_size<gates::gate_registry>::value);
 }
 
-TEST_CASE(
-		"Controlled global phase preserves relative amplitudes",
-		"[quest_executor][quest_executor_differential][global_phase]") {
+TEST_CASE("Controlled global phase preserves relative amplitudes",
+          "[quest_executor][quest_executor_differential][global_phase]") {
 	auto const sample = test::gate_samples<gates::DiagonalUnitary>::make().at(1);
 	auto source = frozen(circuit::control(circuit::gate(sample.gate),
 	                                      controls({Control{Qubit{1U}, true}})),
@@ -268,9 +264,8 @@ TEST_CASE(
 	check_state(amplitudes(register_owner.get()), expected);
 }
 
-TEST_CASE(
-		"Nested imports preserve execution, caching, and warm storage",
-		"[quest_executor][quest_executor_differential][structure]") {
+TEST_CASE("Nested imports preserve execution, caching, and warm storage",
+          "[quest_executor][quest_executor_differential][structure]") {
 	auto payload = circuit::make_unitary(dense::dense_unitary_matrix()).value();
 	auto leaf = frozen(
 			circuit::gate(gates::DenseUnitary{{Qubit{1U}, Qubit{0U}}, payload}), 2U);

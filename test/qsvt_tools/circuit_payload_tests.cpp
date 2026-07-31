@@ -334,8 +334,9 @@ TEST_CASE("Structured projector factories validate identity descriptors",
 	STATIC_REQUIRE(std::is_final_v<ProjectorHandle>);
 	STATIC_REQUIRE(sizeof(ProjectorHandle) ==
 	               sizeof(std::shared_ptr<Projector const>));
-	STATIC_REQUIRE_FALSE(std::is_constructible_v<
-	                     ProjectorHandle, std::shared_ptr<Projector const>>);
+	STATIC_REQUIRE_FALSE(
+			std::is_constructible_v<ProjectorHandle,
+	                            std::shared_ptr<Projector const>>);
 	STATIC_REQUIRE_FALSE(
 			std::is_constructible_v<ProjectorHandle, Projector const*>);
 	STATIC_REQUIRE(std::is_default_constructible_v<ProjectorHandle>);

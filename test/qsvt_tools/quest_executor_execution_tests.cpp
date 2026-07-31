@@ -260,11 +260,11 @@ TEST_CASE("Qureg scalar preflight is ordered and bit-identical on failure",
 	constexpr auto state_exponent_overflow_qubits =
 			static_cast<int>(std::numeric_limits<qindex>::digits);
 	constexpr auto density_exponent_overflow_qubits =
-			static_cast<int>((std::numeric_limits<qindex>::digits + 1) / 2);
-	auto const state_snapshot = [](Qureg& value) {
+			(std::numeric_limits<qindex>::digits + 1) / 2;
+	auto const state_snapshot = [](Qureg const& value) {
 		return getQuregAmps(value, 0, 2);
 	};
-	auto const density_snapshot = [](Qureg& value) {
+	auto const density_snapshot = [](Qureg const& value) {
 		return getDensityQuregAmps(value, 0, 0, 2, 2);
 	};
 
@@ -418,16 +418,16 @@ TEST_CASE(
 	CHECK(second->instructions_applied == 2U);
 }
 
-TEST_CASE("Coordinate covers compile once and publish predicted and actual calls",
-          "[quest_executor][quest_executor_execution][coordinate][cover]") {
+TEST_CASE(
+		"Coordinate covers compile once and publish predicted and actual calls",
+		"[quest_executor][quest_executor_execution][coordinate][cover]") {
 	auto projector = circuit::make_projector(circuit::CoordinateProjector{
 			.dimension = 8U, .basis_indices = {0U, 1U, 4U}});
 	REQUIRE(projector);
 	auto source = frozen(
 			circuit::sequence(
 					circuit::gate(gates::ProjectorPhase{
-							{Qubit{2U}, Qubit{0U}, Qubit{1U}}, *projector,
-							Radians{0.23}}),
+							{Qubit{2U}, Qubit{0U}, Qubit{1U}}, *projector, Radians{0.23}}),
 					circuit::gate(gates::ProjectorReflection{
 							{Qubit{2U}, Qubit{0U}, Qubit{1U}}, *projector})),
 			3U);
@@ -558,20 +558,19 @@ TEST_CASE("Coordinate admission proves only matrices on the emitted path",
 	for (std::size_t index = 1U; index < 4096U && !candidate; ++index) {
 		auto const phase = static_cast<double>(index) * 0.001;
 		auto const values = detail::coordinate_projector_values(
-				detail::ProjectorTransform::phase, phase,
-				gates::Orientation::forward);
+				detail::ProjectorTransform::phase, phase, gates::Orientation::forward);
 		auto const context = detail::ProofContext{
 				.fingerprint = *fingerprint,
 				.epsilon = 1.0,
 		};
 		auto const baseline = detail::prove_inline(
-				detail::PreparedDiagMatr1{.matrix = detail::make_diag1(
-						values.baseline, values.baseline)},
+				detail::PreparedDiagMatr1{
+						.matrix = detail::make_diag1(values.baseline, values.baseline)},
 				context);
 		auto const selected_value = values.baseline * values.relative;
 		auto const selected = detail::prove_inline(
-				detail::PreparedDiagMatr1{.matrix = detail::make_diag1(
-						selected_value, selected_value)},
+				detail::PreparedDiagMatr1{
+						.matrix = detail::make_diag1(selected_value, selected_value)},
 				context);
 		REQUIRE(baseline);
 		REQUIRE(selected);
@@ -595,13 +594,13 @@ TEST_CASE("Coordinate admission proves only matrices on the emitted path",
 			.epsilon = candidate->baseline_required,
 	};
 	REQUIRE(detail::prove_inline(
-			detail::PreparedDiagMatr1{.matrix = detail::make_diag1(
-					values.baseline, values.baseline)},
+			detail::PreparedDiagMatr1{
+					.matrix = detail::make_diag1(values.baseline, values.baseline)},
 			tight_context));
 	auto const selected_value = values.baseline * values.relative;
 	CHECK_FALSE(detail::prove_inline(
-			detail::PreparedDiagMatr1{.matrix = detail::make_diag1(
-					selected_value, selected_value)},
+			detail::PreparedDiagMatr1{
+					.matrix = detail::make_diag1(selected_value, selected_value)},
 			tight_context));
 
 	auto projector = circuit::make_projector(circuit::CoordinateProjector{
@@ -609,20 +608,20 @@ TEST_CASE("Coordinate admission proves only matrices on the emitted path",
 			.basis_indices = {},
 	});
 	REQUIRE(projector);
-	auto source = frozen(
-			circuit::gate(gates::ProjectorPhase{
-					{Qubit{0U}}, *projector, Radians{candidate->phase}}),
-			1U);
-	auto epsilon = ScopedValidationEpsilon{
-			static_cast<qreal>(candidate->baseline_required)};
+	auto source = frozen(circuit::gate(gates::ProjectorPhase{
+													 {Qubit{0U}}, *projector, Radians{candidate->phase}}),
+	                     1U);
+	auto epsilon =
+			ScopedValidationEpsilon{static_cast<qreal>(candidate->baseline_required)};
 	auto prepared = QuESTExecutor{}.prepare(source);
 	REQUIRE(prepared);
 	CHECK(prepared->stats().coordinate_cover_cubes == 0U);
 	CHECK(prepared->stats().predicted_coordinate_native_calls == 1U);
 }
 
-TEST_CASE("A prepared coordinate halfspace predicts and performs one native call",
-          "[quest_executor][quest_executor_execution][coordinate][halfspace]") {
+TEST_CASE(
+		"A prepared coordinate halfspace predicts and performs one native call",
+		"[quest_executor][quest_executor_execution][coordinate][halfspace]") {
 	auto basis = std::vector<std::size_t>{};
 	basis.reserve(256U);
 	for (std::size_t index = 0U; index < 256U; ++index) {
@@ -631,12 +630,12 @@ TEST_CASE("A prepared coordinate halfspace predicts and performs one native call
 	auto projector = circuit::make_projector(circuit::CoordinateProjector{
 			.dimension = 512U, .basis_indices = std::move(basis)});
 	REQUIRE(projector);
-	auto source = frozen(
-			circuit::gate(gates::ProjectorReflection{
-					{Qubit{6U}, Qubit{2U}, Qubit{8U}, Qubit{4U}, Qubit{7U},
-					 Qubit{0U}, Qubit{5U}, Qubit{3U}, Qubit{1U}},
-					*projector}),
-			9U);
+	auto source =
+			frozen(circuit::gate(gates::ProjectorReflection{
+								 {Qubit{6U}, Qubit{2U}, Qubit{8U}, Qubit{4U}, Qubit{7U},
+	                Qubit{0U}, Qubit{5U}, Qubit{3U}, Qubit{1U}},
+								 *projector}),
+	           9U);
 	auto prepared = QuESTExecutor{}.prepare(source);
 	REQUIRE(prepared);
 	CHECK(prepared->stats().coordinate_cover_cubes == 1U);

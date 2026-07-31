@@ -342,12 +342,12 @@ void check_qcomp(qcomp actual, std::complex<double> expected) {
 					? stored_projector_element(decoded, row, column)
 					: std::conj(stored_projector_element(decoded, column, row));
 	auto const identity = row == column ? 1.0 : 0.0;
-	auto const identity_coefficient = std::complex<double>{
-			static_cast<double>(decoded.coefficients.identity.real()),
-			static_cast<double>(decoded.coefficients.identity.imag())};
-	auto const projector_coefficient = std::complex<double>{
-			static_cast<double>(decoded.coefficients.projector.real()),
-			static_cast<double>(decoded.coefficients.projector.imag())};
+	auto const identity_coefficient =
+			std::complex<double>{decoded.coefficients.identity.real(),
+	                         decoded.coefficients.identity.imag()};
+	auto const projector_coefficient =
+			std::complex<double>{decoded.coefficients.projector.real(),
+	                         decoded.coefficients.projector.imag()};
 	return identity_coefficient * identity + projector_coefficient * p;
 }
 
@@ -381,8 +381,7 @@ struct RecordedCoordinateStep final {
 
 [[nodiscard]] auto canonical_targets(std::size_t dimension)
 		-> std::vector<Qubit> {
-	auto const rank =
-			static_cast<std::size_t>(std::bit_width(dimension)) - 1U;
+	auto const rank = static_cast<std::size_t>(std::bit_width(dimension)) - 1U;
 	auto targets = std::vector<Qubit>{};
 	targets.reserve(rank);
 	for (auto const bit : std::views::iota(std::size_t{}, rank)) {
@@ -484,8 +483,7 @@ TEST_CASE(
 		for (auto const member : members) {
 			auto offset_program = projector_program(outer, {Qubit{1U}, Qubit{0U}});
 			(offset_program.instructions[0].*member).offset =
-					static_cast<std::uint32_t>(
-							(offset_program.instructions[0].*member).count + 3U);
+					(offset_program.instructions[0].*member).count + 3U;
 			auto offset_result = decode_projector(offset_program, 0U);
 			REQUIRE_FALSE(offset_result);
 			CHECK(offset_result.error() ==
@@ -494,7 +492,7 @@ TEST_CASE(
 
 			auto count_program = projector_program(outer, {Qubit{1U}, Qubit{0U}});
 			auto& slice = count_program.instructions[0].*member;
-			slice.count = static_cast<std::uint32_t>(slice.count + 3U);
+			slice.count = slice.count + 3U;
 			auto count_result = decode_projector(count_program, 0U);
 			REQUIRE_FALSE(count_result);
 			auto const expected_arity =
@@ -1534,20 +1532,20 @@ TEST_CASE("Inline one-qubit diagonals initialize every QuEST field",
 	CHECK(matrix.elems[1] == one);
 }
 
-TEST_CASE("Coordinate emission is exact for every subset through dimension sixteen",
-          "[quest_executor][scratch][coordinate][exhaustive]") {
-	for (auto const dimension : {std::size_t{2U}, std::size_t{4U},
-	                             std::size_t{8U}, std::size_t{16U}}) {
+TEST_CASE(
+		"Coordinate emission is exact for every subset through dimension sixteen",
+		"[quest_executor][scratch][coordinate][exhaustive]") {
+	for (auto const dimension :
+	     {std::size_t{2U}, std::size_t{4U}, std::size_t{8U}, std::size_t{16U}}) {
 		auto const targets = canonical_targets(dimension);
 		auto const maximum_controls =
 				static_cast<std::size_t>(std::bit_width(dimension)) - 2U;
-		auto workspace = CoordinateWorkspace::prepare(
-				ScratchPlan{{}, maximum_controls});
+		auto workspace =
+				CoordinateWorkspace::prepare(ScratchPlan{{}, maximum_controls});
 		REQUIRE(workspace);
 		auto semantics_match = true;
 		for (auto const mask :
-		     std::views::iota(std::uint32_t{},
-		                      std::uint32_t{1U} << dimension)) {
+		     std::views::iota(std::uint32_t{}, std::uint32_t{1U} << dimension)) {
 			auto program = projector_program(
 					coordinate_projector(dimension, selected_basis(dimension, mask)),
 					targets, {}, RequestKind::phase, Orientation::forward, 0.31);
@@ -1556,11 +1554,10 @@ TEST_CASE("Coordinate emission is exact for every subset through dimension sixte
 			REQUIRE(steps);
 			auto const diagonal = emitted_diagonal(*steps, dimension);
 			for (auto const index : std::views::iota(std::size_t{}, dimension)) {
-				auto const selected =
-						(mask & (std::uint32_t{1U} << index)) != 0U;
-				auto const expected = selected
-								? decoded.values.baseline * decoded.values.relative
-								: decoded.values.baseline;
+				auto const selected = (mask & (std::uint32_t{1U} << index)) != 0U;
+				auto const expected =
+						selected ? decoded.values.baseline * decoded.values.relative
+										 : decoded.values.baseline;
 				semantics_match =
 						semantics_match && std::abs(diagonal[index] - expected) < 1e-14;
 			}
@@ -1570,14 +1567,14 @@ TEST_CASE("Coordinate emission is exact for every subset through dimension sixte
 	}
 }
 
-TEST_CASE("Coordinate cube covers are deterministic disjoint and locally maximal",
-          "[quest_executor][scratch][coordinate][cover][exhaustive]") {
-	for (auto const dimension : {std::size_t{2U}, std::size_t{4U},
-	                             std::size_t{8U}, std::size_t{16U}}) {
+TEST_CASE(
+		"Coordinate cube covers are deterministic disjoint and locally maximal",
+		"[quest_executor][scratch][coordinate][cover][exhaustive]") {
+	for (auto const dimension :
+	     {std::size_t{2U}, std::size_t{4U}, std::size_t{8U}, std::size_t{16U}}) {
 		auto all_valid = true;
 		for (auto const mask :
-		     std::views::iota(std::uint32_t{},
-		                      std::uint32_t{1U} << dimension)) {
+		     std::views::iota(std::uint32_t{}, std::uint32_t{1U} << dimension)) {
 			auto const projector = circuit::CoordinateProjector{
 					.dimension = dimension,
 					.basis_indices = selected_basis(dimension, mask),
@@ -1591,25 +1588,22 @@ TEST_CASE("Coordinate cube covers are deterministic disjoint and locally maximal
 				            (cube.fixed_bits & ~cube.fixed_mask) == 0U;
 			}
 			for (auto const basis : std::views::iota(std::size_t{}, dimension)) {
-				auto const represented = static_cast<std::size_t>(std::ranges::count_if(
-						first, [basis](CoordinateCube cube) {
+				auto const represented = static_cast<std::size_t>(
+						std::ranges::count_if(first, [basis](CoordinateCube cube) {
 							return (basis & cube.fixed_mask) == cube.fixed_bits;
 						}));
-				auto const selected =
-						(mask & (std::uint32_t{1U} << basis)) != 0U;
+				auto const selected = (mask & (std::uint32_t{1U} << basis)) != 0U;
 				all_valid = all_valid && represented == (selected ? 1U : 0U);
 			}
-			for (auto const left :
-			     std::views::iota(std::size_t{}, first.size())) {
-				for (auto const right :
-				     std::views::iota(left + 1U, first.size())) {
+			for (auto const left : std::views::iota(std::size_t{}, first.size())) {
+				for (auto const right : std::views::iota(left + 1U, first.size())) {
 					auto const& lhs = first[left];
 					auto const& rhs = first[right];
-					auto const overlap =
-							((lhs.fixed_bits ^ rhs.fixed_bits) &
-							 (lhs.fixed_mask & rhs.fixed_mask)) == 0U;
-					auto const siblings = lhs.fixed_mask == rhs.fixed_mask &&
-						std::has_single_bit(lhs.fixed_bits ^ rhs.fixed_bits);
+					auto const overlap = ((lhs.fixed_bits ^ rhs.fixed_bits) &
+					                      (lhs.fixed_mask & rhs.fixed_mask)) == 0U;
+					auto const siblings =
+							lhs.fixed_mask == rhs.fixed_mask &&
+							std::has_single_bit(lhs.fixed_bits ^ rhs.fixed_bits);
 					all_valid = all_valid && !overlap && !siblings;
 				}
 			}
@@ -1624,28 +1618,26 @@ TEST_CASE("Coordinate cube merging finds non-prefix logical halfspaces",
 	auto hermitianized = std::vector<std::size_t>{};
 	hermitianized.reserve(512U);
 	for (auto const high : {std::size_t{0U}, std::size_t{512U}}) {
-		for (auto const low :
-		     std::views::iota(std::size_t{}, std::size_t{256U})) {
+		for (auto const low : std::views::iota(std::size_t{}, std::size_t{256U})) {
 			hermitianized.push_back(high + low);
 		}
 	}
-	auto const cover = testing::compile_coordinate_cover(
-			circuit::CoordinateProjector{.dimension = 1024U,
-			                             .basis_indices = hermitianized});
+	auto const cover =
+			testing::compile_coordinate_cover(circuit::CoordinateProjector{
+					.dimension = 1024U, .basis_indices = hermitianized});
 	CHECK(cover == std::vector<CoordinateCube>{
-			               CoordinateCube{.fixed_mask = 256U, .fixed_bits = 0U}});
+										 CoordinateCube{.fixed_mask = 256U, .fixed_bits = 0U}});
 
 	auto even = std::vector<std::size_t>{};
-	for (auto const index :
-	     std::views::iota(std::size_t{}, std::size_t{16U})) {
+	for (auto const index : std::views::iota(std::size_t{}, std::size_t{16U})) {
 		if ((index & 1U) == 0U) {
 			even.push_back(index);
 		}
 	}
 	CHECK(testing::compile_coordinate_cover(circuit::CoordinateProjector{
-				.dimension = 16U, .basis_indices = even}) ==
+						.dimension = 16U, .basis_indices = even}) ==
 	      std::vector<CoordinateCube>{
-					CoordinateCube{.fixed_mask = 1U, .fixed_bits = 0U}});
+						CoordinateCube{.fixed_mask = 1U, .fixed_bits = 0U}});
 }
 
 TEST_CASE("Coordinate cover cache deduplicates identity but not equal values",
@@ -1662,16 +1654,15 @@ TEST_CASE("Coordinate cover cache deduplicates identity but not equal values",
 	CHECK(plan->cache_hits == 1U);
 	CHECK(plan->uncompressed_selected_count == 6U);
 	REQUIRE(plan->entries.size() == 2U);
-	CHECK(plan->entries[0U].projector.get() !=
-	      plan->entries[1U].projector.get());
+	CHECK(plan->entries[0U].projector.get() != plan->entries[1U].projector.get());
 	auto cache = CoordinateCoverCache::prepare(*plan);
 	REQUIRE(cache);
-	CHECK(cache->stats() == CoordinateCoverCacheStats{
-			                        .unique_entries = 2U,
-			                        .cubes = 4U,
-			                        .cube_capacity = 6U,
-			                        .cache_hits = 1U,
-			                        .uncompressed_selected_count = 6U});
+	CHECK(cache->stats() ==
+	      CoordinateCoverCacheStats{.unique_entries = 2U,
+	                                .cubes = 4U,
+	                                .cube_capacity = 6U,
+	                                .cache_hits = 1U,
+	                                .uncompressed_selected_count = 6U});
 	REQUIRE(cache->find(first.get()));
 	REQUIRE(cache->find(equal_but_distinct.get()));
 	CHECK(*cache->find(first.get()) != *cache->find(equal_but_distinct.get()));
@@ -1699,8 +1690,9 @@ TEST_CASE("Coordinate cover plans own projector identities through preparation",
 	CHECK(cache->stats().cubes == 2U);
 }
 
-TEST_CASE("Coordinate cover planning scales logarithmically in distinct identities",
-          "[quest_executor][scratch][coordinate][cover][scaling]") {
+TEST_CASE(
+		"Coordinate cover planning scales logarithmically in distinct identities",
+		"[quest_executor][scratch][coordinate][cover][scaling]") {
 	constexpr auto count = std::size_t{2048U};
 	auto program = LoweredProgram{};
 	program.payloads.reserve(count);
@@ -1731,22 +1723,23 @@ TEST_CASE("A coordinate halfspace compiles to one outer-controlled native call",
 	auto const basis = [] {
 		auto result = std::vector<std::size_t>{};
 		result.reserve(256U);
-		for (auto const index : std::views::iota(std::size_t{}, std::size_t{256U})) {
+		for (auto const index :
+		     std::views::iota(std::size_t{}, std::size_t{256U})) {
 			result.push_back(index);
 		}
 		return result;
 	}();
-	auto const targets = std::vector<Qubit>{Qubit{6U}, Qubit{2U}, Qubit{9U},
-	                                        Qubit{4U}, Qubit{8U}, Qubit{0U},
-	                                        Qubit{7U}, Qubit{3U}, Qubit{5U}};
+	auto const targets =
+			std::vector<Qubit>{Qubit{6U}, Qubit{2U}, Qubit{9U}, Qubit{4U}, Qubit{8U},
+	                       Qubit{0U}, Qubit{7U}, Qubit{3U}, Qubit{5U}};
 	auto workspace = CoordinateWorkspace::prepare(ScratchPlan{{}, 9U});
 	REQUIRE(workspace);
 	for (auto const request : {RequestKind::phase, RequestKind::reflection}) {
 		for (auto const orientation :
 		     {Orientation::forward, Orientation::adjoint}) {
-			auto program = projector_program(
-					coordinate_projector(512U, basis), targets,
-					{Control{Qubit{10U}, false}}, request, orientation, 0.31);
+			auto program = projector_program(coordinate_projector(512U, basis),
+			                                 targets, {Control{Qubit{10U}, false}},
+			                                 request, orientation, 0.31);
 			auto const decoded = decoded_coordinate(program);
 			auto const steps = record_steps(decoded, *workspace);
 			CAPTURE(static_cast<int>(request), static_cast<int>(orientation));
@@ -1867,7 +1860,8 @@ TEST_CASE("Coordinate emission short-circuits before later sink calls",
 			return {};
 		};
 		auto const decoded = decoded_coordinate(program);
-		auto const cover = testing::compile_coordinate_cover(decoded.projector.get());
+		auto const cover =
+				testing::compile_coordinate_cover(decoded.projector.get());
 		auto result = emit_coordinate(decoded, cover, *workspace, sink);
 		REQUIRE_FALSE(result);
 		check_native_error(

@@ -1,8 +1,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <expected>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-#include <CLI/CLI.hpp>
 #include <fmt/format.h>
+#include <CLI/CLI.hpp>
 #include <glaze/glaze.hpp>
 
 #include "nlft_bench_io.hpp"
@@ -53,13 +53,15 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 			->check(CLI::IsMember({"canonical", "native-basis"}));
 }
 
-auto mean_duration(std::vector<std::uint64_t> const& durations) -> std::uint64_t {
+auto mean_duration(std::vector<std::uint64_t> const& durations)
+		-> std::uint64_t {
 	if (durations.empty()) {
 		return 0;
 	}
-	long double const total =
-			std::accumulate(durations.begin(), durations.end(), static_cast<long double>(0));
-	return static_cast<std::uint64_t>(total / static_cast<long double>(durations.size()));
+	long double const total = std::accumulate(durations.begin(), durations.end(),
+	                                          static_cast<long double>(0));
+	return static_cast<std::uint64_t>(total /
+	                                  static_cast<long double>(durations.size()));
 }
 
 }  // namespace
@@ -123,14 +125,15 @@ int main(int argc, char* argv[]) {
 				result.completion_error_l2 = kernel_res->completion_error_l2;
 				result.inlft_error_l2 = kernel_res->inlft_error_l2;
 				result.inlft_error_linf = kernel_res->inlft_error_linf;
-				result.gamma_count = static_cast<std::uint64_t>(kernel_res->gamma_count);
+				result.gamma_count =
+						static_cast<std::uint64_t>(kernel_res->gamma_count);
 			}
 			auto const stop = clock::now();
 			auto const duration =
 					std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start)
 							.count();
 			result.duration_samples_ns.push_back(
-						static_cast<std::uint64_t>(std::max<std::int64_t>(duration, 0)));
+					static_cast<std::uint64_t>(std::max<std::int64_t>(duration, 0)));
 		}
 
 		if (cli.pipeline == "solver") {
@@ -141,8 +144,7 @@ int main(int argc, char* argv[]) {
 			result.completion_error_l2 = kernel_res->completion_error_l2;
 			result.inlft_error_l2 = kernel_res->inlft_error_l2;
 			result.inlft_error_linf = kernel_res->inlft_error_linf;
-			result.gamma_count = static_cast<std::uint64_t>(
-					solver_gamma_count.value_or(kernel_res->gamma_count));
+			result.gamma_count = solver_gamma_count.value_or(kernel_res->gamma_count);
 		}
 
 		result.duration_ns = mean_duration(result.duration_samples_ns);
@@ -160,7 +162,8 @@ int main(int argc, char* argv[]) {
 
 	auto write_res = append_jsonl(cli.output, result);
 	if (!write_res) {
-		fmt::print(stderr, "failed to append jsonl output: {}\n", write_res.error());
+		fmt::print(stderr, "failed to append jsonl output: {}\n",
+		           write_res.error());
 		return 1;
 	}
 

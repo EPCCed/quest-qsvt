@@ -133,7 +133,7 @@ TEST_CASE("SemanticCircuitView is an opaque copy-safe owning token",
 	STATIC_REQUIRE_FALSE(PublicUnwrapAccess<circuit::SemanticCircuitView>);
 
 	auto first = [] {
-		auto source = one_x_circuit();
+		auto const source = one_x_circuit();
 		return circuit::semantic_view(source);
 	}();
 	auto second = std::move(first);

@@ -197,25 +197,25 @@ struct HighPrecisionComplex final {
 };
 
 auto high_precision_gram_entry(Eigen::MatrixXcd const& value,
-		                             std::size_t row,
-		                             std::size_t column,
-		                             bool source_adjoint_times_source)
+                               std::size_t row,
+                               std::size_t column,
+                               bool source_adjoint_times_source)
 		-> HighPrecisionComplex {
 	auto result = HighPrecisionComplex{};
 	for (Eigen::Index inner = 0; inner < value.rows(); ++inner) {
 		auto const first = source_adjoint_times_source
-		                         ? value(inner, static_cast<Eigen::Index>(row))
-		                         : value(static_cast<Eigen::Index>(row), inner);
+		                       ? value(inner, static_cast<Eigen::Index>(row))
+		                       : value(static_cast<Eigen::Index>(row), inner);
 		auto const second = source_adjoint_times_source
-		                          ? value(inner, static_cast<Eigen::Index>(column))
-		                          : value(static_cast<Eigen::Index>(column), inner);
+		                        ? value(inner, static_cast<Eigen::Index>(column))
+		                        : value(static_cast<Eigen::Index>(column), inner);
 		auto const ar = HighPrecision{first.real()};
 		auto const ai = HighPrecision{first.imag()};
 		auto const br = HighPrecision{second.real()};
 		auto const bi = HighPrecision{second.imag()};
 		result.real += ar * br + ai * bi;
-		result.imaginary += source_adjoint_times_source ? ar * bi - ai * br
-		                                                : ai * br - ar * bi;
+		result.imaginary +=
+				source_adjoint_times_source ? ar * bi - ai * br : ai * br - ar * bi;
 	}
 	if (row == column) {
 		result.real -= HighPrecision{1};
@@ -224,7 +224,7 @@ auto high_precision_gram_entry(Eigen::MatrixXcd const& value,
 }
 
 auto high_precision_gram_spectral_norm(Eigen::MatrixXcd const& value,
-		                                     bool source_adjoint_times_source)
+                                       bool source_adjoint_times_source)
 		-> HighPrecision {
 	REQUIRE(value.rows() == 2);
 	REQUIRE(value.cols() == 2);
@@ -237,11 +237,10 @@ auto high_precision_gram_spectral_norm(Eigen::MatrixXcd const& value,
 	auto const trace = top_left.real + bottom_right.real;
 	auto const difference = top_left.real - bottom_right.real;
 	using boost::multiprecision::sqrt;
-	auto const discriminant = sqrt(
-			difference * difference +
-			HighPrecision{4} *
-					(top_right.real * top_right.real +
-					 top_right.imaginary * top_right.imaginary));
+	auto const discriminant =
+			sqrt(difference * difference +
+	         HighPrecision{4} * (top_right.real * top_right.real +
+	                             top_right.imaginary * top_right.imaginary));
 	auto const first = (trace + discriminant) / HighPrecision{2};
 	auto const second = (trace - discriminant) / HighPrecision{2};
 	using boost::multiprecision::abs;
@@ -546,7 +545,7 @@ TEST_CASE("All matrix payloads retain an injected fingerprint exactly",
 }
 
 TEST_CASE("Certified unitary evidence exposes call-local proof work",
-	          "[circuit_numeric_environment][unitary_proof]") {
+          "[circuit_numeric_environment][unitary_proof]") {
 	testing::UnitaryProofWork work{};
 	auto const unitary = testing::make_unitary_with_capture_and_work(
 			Eigen::MatrixXcd::Identity(4, 4), ValidationTolerance{},
@@ -596,10 +595,9 @@ TEST_CASE(
 
 	SECTION("cancelling irrational rotation") {
 		auto const inverse_root_two = 1.0 / std::sqrt(2.0);
-		auto const value =
-				(Eigen::Matrix2cd{} << inverse_root_two, inverse_root_two,
-				 -inverse_root_two, inverse_root_two)
-						.finished();
+		auto const value = (Eigen::Matrix2cd{} << inverse_root_two,
+		                    inverse_root_two, -inverse_root_two, inverse_root_two)
+		                       .finished();
 		require_enclosure(value, ValidationTolerance{1.0e-12});
 	}
 
@@ -610,8 +608,7 @@ TEST_CASE(
 	}
 
 	SECTION("loose-admitted nonnormal square matrix") {
-		auto const value =
-				(Eigen::Matrix2cd{} << 1.0, 0.125, 0.0, 0.75).finished();
+		auto const value = (Eigen::Matrix2cd{} << 1.0, 0.125, 0.0, 0.75).finished();
 		testing::UnitaryProofWork work{};
 		auto unitary = testing::make_unitary_with_capture_and_work(
 				value, ValidationTolerance{0.5}, &distinctive_environment, work);
@@ -626,14 +623,14 @@ TEST_CASE(
 }
 
 TEST_CASE("Exact identity and permutation retain zero-tolerance admission",
-	          "[circuit_numeric_environment][unitary_proof]") {
+          "[circuit_numeric_environment][unitary_proof]") {
 	auto permutation = Eigen::MatrixXcd::Zero(4, 4).eval();
 	permutation(0, 3) = 1.0;
 	permutation(1, 0) = 1.0;
 	permutation(2, 1) = std::complex<double>{0.0, 1.0};
 	permutation(3, 2) = -1.0;
-	CHECK(make_unitary(Eigen::MatrixXcd::Identity(4, 4),
-	                   ValidationTolerance{0.0}));
+	CHECK(
+			make_unitary(Eigen::MatrixXcd::Identity(4, 4), ValidationTolerance{0.0}));
 	CHECK(make_unitary(std::move(permutation), ValidationTolerance{0.0}));
 }
 
@@ -689,7 +686,7 @@ TEST_CASE("Software directed square roots bracket exact dyadics",
 		CHECK(std::bit_cast<std::uint64_t>(*up) == 0U);
 	}
 
-	for (auto const [radicand, exact_root] :
+	for (auto const& [radicand, exact_root] :
 	     {std::pair{1.0, 1.0}, std::pair{4.0, 2.0}, std::pair{0.25, 0.5},
 	      std::pair{std::numeric_limits<double>::denorm_min(),
 	                std::ldexp(1.0, -537)},
@@ -714,15 +711,15 @@ TEST_CASE("Software directed square roots bracket exact dyadics",
 	CHECK(compare_exact_square(*up, adjacent) > 0);
 
 	for (auto const bits : std::array{
-				 std::uint64_t{0x0000000000000001},
-				 std::uint64_t{0x000fffffffffffff},
-				 std::uint64_t{0x0010000000000000},
-				 std::uint64_t{0x0010000000000001},
-				 std::uint64_t{0x3fefffffffffffff},
-				 std::uint64_t{0x3ff0000000000001},
-				 std::uint64_t{0x4000000000000001},
-				 std::uint64_t{0x7fefffffffffffff},
-		 }) {
+					 std::uint64_t{0x0000000000000001},
+					 std::uint64_t{0x000fffffffffffff},
+					 std::uint64_t{0x0010000000000000},
+					 std::uint64_t{0x0010000000000001},
+					 std::uint64_t{0x3fefffffffffffff},
+					 std::uint64_t{0x3ff0000000000001},
+					 std::uint64_t{0x4000000000000001},
+					 std::uint64_t{0x7fefffffffffffff},
+			 }) {
 		auto const radicand = std::bit_cast<double>(bits);
 		auto const seeded_down = testing::sqrt_down_with_work(radicand, work);
 		auto const seeded_up = testing::sqrt_up_with_work(radicand, work);
@@ -731,10 +728,10 @@ TEST_CASE("Software directed square roots bracket exact dyadics",
 		REQUIRE(seeded_up);
 		CHECK(compare_exact_square(*seeded_down, radicand) <= 0);
 		CHECK(compare_exact_square(*seeded_up, radicand) >= 0);
-		CHECK((*seeded_down == *seeded_up ||
-		       std::nextafter(*seeded_down,
-		                      std::numeric_limits<double>::infinity()) ==
-						 *seeded_up));
+		CHECK((
+				*seeded_down == *seeded_up ||
+				std::nextafter(*seeded_down, std::numeric_limits<double>::infinity()) ==
+						*seeded_up));
 	}
 	CHECK(work.calls == 32U);
 	CHECK(work.binary_search_fallbacks <= work.calls);

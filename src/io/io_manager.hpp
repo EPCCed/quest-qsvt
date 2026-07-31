@@ -4,16 +4,16 @@
 #pragma once
 #include "config/eigen.hpp"
 
-#include <string_view>
 #include <span>
+#include <string_view>
 
+#include "block_encoding_io.hpp"
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
 #include "state_vector_io.hpp"
-#include "block_encoding_io.hpp"
 
-namespace  io {
+namespace io {
 
-auto supported_formats() -> std::span<const std::string_view>;
+auto supported_formats() -> std::span<std::string_view const>;
 
 }

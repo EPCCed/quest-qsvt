@@ -320,7 +320,7 @@ inline void record_capacity_bytes(NativeMatrixCacheStats& stats,
 
 [[nodiscard]] inline auto native_value(std::complex<double> value) noexcept
 		-> qcomp {
-	return {static_cast<qreal>(value.real()), static_cast<qreal>(value.imag())};
+	return {value.real(), value.imag()};
 }
 
 [[nodiscard]] inline auto dense_arity(

@@ -319,9 +319,8 @@ TEST_CASE("direct and Auto GQSVT preserve the source guarantee",
 	}
 }
 
-TEST_CASE(
-		"direct GQSVT emits the exact open-controlled walk and Ni controls",
-		"[qsvt_transforms][gqsvt][direct][structure]") {
+TEST_CASE("direct GQSVT emits the exact open-controlled walk and Ni controls",
+          "[qsvt_transforms][gqsvt][direct][structure]") {
 	auto encoding = make_encoding(scalar_hermitian_encoding(-0.31));
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
@@ -383,9 +382,8 @@ TEST_CASE("direct GQSVT preserves tiny nonzero Ni control phase",
 	CHECK(reconstructed.isApprox(sequence.gates.front(), 1e-12));
 }
 
-TEST_CASE(
-		"direct GQSVT rejects controls outside the admitted Ni contract",
-		"[qsvt_transforms][gqsvt][direct][admission]") {
+TEST_CASE("direct GQSVT rejects controls outside the admitted Ni contract",
+          "[qsvt_transforms][gqsvt][direct][admission]") {
 	SECTION("empty") {
 		auto result = GQSVTControls::direct(GQSPControlSequence<double>{});
 		REQUIRE_FALSE(result.has_value());

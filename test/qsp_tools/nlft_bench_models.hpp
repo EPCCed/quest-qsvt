@@ -1,8 +1,8 @@
 #pragma once
 
 #include <algorithm>
-#include <cstddef>
 #include <complex>
+#include <cstddef>
 #include <expected>
 #include <limits>
 #include <map>
@@ -57,7 +57,8 @@ struct BenchMetrics {
 	std::size_t gamma_count = 0;
 };
 
-inline auto qsp_error_to_string(qsp_tools::solvers::QSPError err) -> std::string {
+inline auto qsp_error_to_string(qsp_tools::solvers::QSPError err)
+		-> std::string {
 	using enum qsp_tools::solvers::QSPError;
 	switch (err) {
 		case ConvergenceFailure:
@@ -78,7 +79,8 @@ inline auto qsp_error_to_string(qsp_tools::solvers::QSPError err) -> std::string
 	return "UnknownError";
 }
 
-inline auto nlft_error_to_string(qsp_tools::nlft::NLFTError err) -> std::string {
+inline auto nlft_error_to_string(qsp_tools::nlft::NLFTError err)
+		-> std::string {
 	using enum qsp_tools::nlft::NLFTError;
 	switch (err) {
 		case InvalidInput:
@@ -93,8 +95,8 @@ inline auto nlft_error_to_string(qsp_tools::nlft::NLFTError err) -> std::string 
 	return "UnknownNLFTError";
 }
 
-inline auto polynomial_error_to_string(qsp_tools::polynomial::PolynomialError err)
-		-> std::string {
+inline auto polynomial_error_to_string(
+		qsp_tools::polynomial::PolynomialError err) -> std::string {
 	using enum qsp_tools::polynomial::PolynomialError;
 	switch (err) {
 		case SizeMismatch:
@@ -109,7 +111,8 @@ inline auto polynomial_error_to_string(qsp_tools::polynomial::PolynomialError er
 	return "UnknownPolynomialError";
 }
 
-inline auto weiss_error_to_string(qsp_tools::weiss::WeissError err) -> std::string {
+inline auto weiss_error_to_string(qsp_tools::weiss::WeissError err)
+		-> std::string {
 	using enum qsp_tools::weiss::WeissError;
 	switch (err) {
 		case InvalidPolynomial:
@@ -173,10 +176,9 @@ inline auto convert_basis_to_monomial(SourcePoly&& source_poly,
 	auto monomial_res =
 			source_poly.template convert_to<qsp_tools::polynomial::Basis::Monomial>();
 	if (!monomial_res) {
-		return std::unexpected(fmt::format("{}->monomial conversion failed: {}",
-		                                   source_basis,
-		                                   polynomial_error_to_string(
-				                                   monomial_res.error())));
+		return std::unexpected(
+				fmt::format("{}->monomial conversion failed: {}", source_basis,
+		                polynomial_error_to_string(monomial_res.error())));
 	}
 	return monomial_res.value();
 }
@@ -185,7 +187,7 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 		-> std::expected<poly_variant, std::string> {
 	if (mode == "canonical") {
 		auto coeffs = make_complex_coeffs(item.canonical_coefficients_real,
-		                                 item.canonical_coefficients_imag);
+		                                  item.canonical_coefficients_imag);
 		if (!coeffs) {
 			return std::unexpected(coeffs.error());
 		}
@@ -200,8 +202,8 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 		return std::unexpected("mode must be canonical or native-basis");
 	}
 
-	auto coeffs =
-			make_complex_coeffs(item.source_coefficients_real, item.source_coefficients_imag);
+	auto coeffs = make_complex_coeffs(item.source_coefficients_real,
+	                                  item.source_coefficients_imag);
 	if (!coeffs) {
 		return std::unexpected(coeffs.error());
 	}
@@ -209,7 +211,8 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 
 	if (item.source_basis == "Monomial") {
 		if (item.source_minimum_order < 0) {
-			return std::unexpected("monomial source_minimum_order must be non-negative");
+			return std::unexpected(
+					"monomial source_minimum_order must be non-negative");
 		}
 		auto coeffs_adj = prepend_zeros(*coeffs, item.source_minimum_order);
 		return poly_variant{monomial_poly{std::move(coeffs_adj), 0, params}};
@@ -251,17 +254,16 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 		if (item.source_minimum_order != 0) {
 			return std::unexpected("jacobi source_minimum_order must be zero");
 		}
-		auto monomial_res =
-				convert_basis_to_monomial(jacobi_poly{std::move(*coeffs), 0, params},
-				                          "jacobi");
+		auto monomial_res = convert_basis_to_monomial(
+				jacobi_poly{std::move(*coeffs), 0, params}, "jacobi");
 		if (!monomial_res) {
 			return std::unexpected(monomial_res.error());
 		}
 		return poly_variant{std::move(*monomial_res)};
 	}
 	if (item.source_basis == "Laurent") {
-		return poly_variant{laurent_poly{std::move(*coeffs), item.source_minimum_order,
-		                                params}};
+		return poly_variant{
+				laurent_poly{std::move(*coeffs), item.source_minimum_order, params}};
 	}
 
 	return std::unexpected("unsupported source_basis: " + item.source_basis);
@@ -286,14 +288,17 @@ inline auto recommended_tolerance(int degree) -> double {
 	return degree <= 10000 ? 1e-12 : 1e-10;
 }
 
-inline auto max_abs_diff(laurent_poly const& lhs, laurent_poly const& rhs) -> double {
+inline auto max_abs_diff(laurent_poly const& lhs, laurent_poly const& rhs)
+		-> double {
 	if (lhs.size() == 0 && rhs.size() == 0) {
 		return 0.0;
 	}
 	auto const lhs_min = lhs.offset();
 	auto const rhs_min = rhs.offset();
-	auto const lhs_max = lhs.size() == 0 ? lhs_min - 1 : lhs.offset() + lhs.size() - 1;
-	auto const rhs_max = rhs.size() == 0 ? rhs_min - 1 : rhs.offset() + rhs.size() - 1;
+	auto const lhs_max =
+			lhs.size() == 0 ? lhs_min - 1 : lhs.offset() + lhs.size() - 1;
+	auto const rhs_max =
+			rhs.size() == 0 ? rhs_min - 1 : rhs.offset() + rhs.size() - 1;
 
 	auto const start = std::min(lhs_min, rhs_min);
 	auto const stop = std::max(lhs_max, rhs_max);
@@ -305,9 +310,10 @@ inline auto max_abs_diff(laurent_poly const& lhs, laurent_poly const& rhs) -> do
 	return max_val;
 }
 
-inline auto compute_kernel_metrics(poly_variant const& poly,
-                                   int degree,
-                                   std::optional<double> tol_override = std::nullopt)
+inline auto compute_kernel_metrics(
+		poly_variant const& poly,
+		int degree,
+		std::optional<double> tol_override = std::nullopt)
 		-> std::expected<BenchMetrics, std::string> {
 	auto poly_laurent_res = to_laurent(poly);
 	if (!poly_laurent_res) {
@@ -368,10 +374,12 @@ inline auto compute_kernel_metrics(poly_variant const& poly,
 
 inline auto run_solver_once(poly_variant const& poly,
                             int degree,
-                            std::optional<qsp_tools::solvers::QSPParams<double>> params_override =
-				std::nullopt) -> std::expected<std::size_t, std::string> {
+                            std::optional<qsp_tools::solvers::QSPParams<double>>
+                                params_override = std::nullopt)
+		-> std::expected<std::size_t, std::string> {
 	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
-	auto params = params_override.value_or(qsp_tools::solvers::QSPParams<double>{});
+	auto params =
+			params_override.value_or(qsp_tools::solvers::QSPParams<double>{});
 	if (!params_override.has_value()) {
 		params.tolerance = recommended_tolerance(degree);
 	}

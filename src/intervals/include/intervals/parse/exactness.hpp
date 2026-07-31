@@ -5,24 +5,25 @@
 namespace quest_qsvt::intervals::detail {
 
 template <production_interval_endpoint T>
-[[nodiscard]] auto finite_hexadecimal_token_exactness(std::string_view token, long double value)
-	-> parse_exactness
-{
+[[nodiscard]] auto finite_hexadecimal_token_exactness(std::string_view token,
+                                                      long double value)
+		-> parse_exactness {
 	if (!std::isfinite(value)) {
 		return parse_exactness::exact;
 	}
 
 	auto const exponent_marker = token.find_first_of("pP");
 	auto const exponent =
-		exponent_marker == std::string_view::npos ? std::optional<long long>{0LL}
-												  : parse_decimal_exponent(token.substr(exponent_marker + 1U));
+			exponent_marker == std::string_view::npos
+					? std::optional<long long>{0LL}
+					: parse_decimal_exponent(token.substr(exponent_marker + 1U));
 	if (!exponent) {
 		return parse_exactness::outward_rounded;
 	}
 
 	auto const mantissa = exponent_marker == std::string_view::npos
-							  ? token.substr(2U)
-							  : token.substr(2U, exponent_marker - 2U);
+	                          ? token.substr(2U)
+	                          : token.substr(2U, exponent_marker - 2U);
 	auto digits = std::string{};
 	auto fractional_hex_digits = 0LL;
 	auto saw_digit = false;
@@ -52,9 +53,10 @@ template <production_interval_endpoint T>
 	}
 
 	auto const last_nonzero = digits.find_last_not_of('0');
-	auto const trailing_zero_digits = static_cast<long long>(digits.size() - last_nonzero - 1U);
-	auto significant =
-		std::string_view{digits}.substr(first_nonzero, last_nonzero - first_nonzero + 1U);
+	auto const trailing_zero_digits =
+			static_cast<long long>(digits.size() - last_nonzero - 1U);
+	auto significant = std::string_view{digits}.substr(
+			first_nonzero, last_nonzero - first_nonzero + 1U);
 	if (significant.size() > 16U) {
 		return parse_exactness::outward_rounded;
 	}
@@ -65,7 +67,8 @@ template <production_interval_endpoint T>
 	}
 
 	auto integer = *parsed_integer;
-	auto binary_scale = *exponent - 4LL * fractional_hex_digits + 4LL * trailing_zero_digits;
+	auto binary_scale =
+			*exponent - 4LL * fractional_hex_digits + 4LL * trailing_zero_digits;
 	while (binary_scale < 0LL && integer % 2U == 0U) {
 		integer /= 2U;
 		++binary_scale;
@@ -79,14 +82,15 @@ template <production_interval_endpoint T>
 		return parse_exactness::outward_rounded;
 	}
 
-	return bit_width(integer) <= std::numeric_limits<T>::digits ? parse_exactness::exact
-																: parse_exactness::outward_rounded;
+	return bit_width(integer) <= std::numeric_limits<T>::digits
+	           ? parse_exactness::exact
+	           : parse_exactness::outward_rounded;
 }
 
 template <production_interval_endpoint T>
-[[nodiscard]] auto finite_decimal_token_exactness(std::string_view token, long double value)
-	-> parse_exactness
-{
+[[nodiscard]] auto finite_decimal_token_exactness(std::string_view token,
+                                                  long double value)
+		-> parse_exactness {
 	if (!std::isfinite(value)) {
 		return parse_exactness::exact;
 	}
@@ -98,16 +102,19 @@ template <production_interval_endpoint T>
 	if (token.front() == '+' || token.front() == '-') {
 		token.remove_prefix(1U);
 	}
-	if (token.size() >= 2U && token[0] == '0' && (token[1] == 'x' || token[1] == 'X')) {
+	if (token.size() >= 2U && token[0] == '0' &&
+	    (token[1] == 'x' || token[1] == 'X')) {
 		return finite_hexadecimal_token_exactness<T>(token, value);
 	}
 
 	auto const exponent_marker = token.find_first_of("eE");
 	auto const mantissa = token.substr(0U, exponent_marker);
-	auto const exponent_text =
-		exponent_marker == std::string_view::npos ? std::string_view{} : token.substr(exponent_marker + 1U);
-	auto const exponent = exponent_text.empty() ? std::optional<long long>{0LL}
-												: parse_decimal_exponent(exponent_text);
+	auto const exponent_text = exponent_marker == std::string_view::npos
+	                               ? std::string_view{}
+	                               : token.substr(exponent_marker + 1U);
+	auto const exponent = exponent_text.empty()
+	                          ? std::optional<long long>{0LL}
+	                          : parse_decimal_exponent(exponent_text);
 	if (!exponent) {
 		return parse_exactness::outward_rounded;
 	}
@@ -148,8 +155,9 @@ template <production_interval_endpoint T>
 		if (binary_scale < min_subnormal_binary_exponent<T>()) {
 			return parse_exactness::outward_rounded;
 		}
-		return bit_width(integer) <= std::numeric_limits<T>::digits ? parse_exactness::exact
-																	: parse_exactness::outward_rounded;
+		return bit_width(integer) <= std::numeric_limits<T>::digits
+		           ? parse_exactness::exact
+		           : parse_exactness::outward_rounded;
 	}
 
 	auto denominator_fives = -decimal_scale;
@@ -165,32 +173,34 @@ template <production_interval_endpoint T>
 	if (binary_scale < min_subnormal_binary_exponent<T>()) {
 		return parse_exactness::outward_rounded;
 	}
-	return bit_width(integer) <= std::numeric_limits<T>::digits ? parse_exactness::exact
-																: parse_exactness::outward_rounded;
+	return bit_width(integer) <= std::numeric_limits<T>::digits
+	           ? parse_exactness::exact
+	           : parse_exactness::outward_rounded;
 }
 
-[[nodiscard]] constexpr auto trim_ascii(std::string_view value) -> std::string_view
-{
+[[nodiscard]] constexpr auto trim_ascii(std::string_view value)
+		-> std::string_view {
 	auto first = std::size_t{0};
 	while (first < value.size() &&
-		   (value[first] == ' ' || value[first] == '\t' || value[first] == '\n' ||
-			value[first] == '\r' || value[first] == '\f' || value[first] == '\v')) {
+	       (value[first] == ' ' || value[first] == '\t' || value[first] == '\n' ||
+	        value[first] == '\r' || value[first] == '\f' ||
+	        value[first] == '\v')) {
 		++first;
 	}
 
 	auto last = value.size();
 	while (first < last &&
-		   (value[last - 1U] == ' ' || value[last - 1U] == '\t' ||
-			value[last - 1U] == '\n' || value[last - 1U] == '\r' ||
-			value[last - 1U] == '\f' || value[last - 1U] == '\v')) {
+	       (value[last - 1U] == ' ' || value[last - 1U] == '\t' ||
+	        value[last - 1U] == '\n' || value[last - 1U] == '\r' ||
+	        value[last - 1U] == '\f' || value[last - 1U] == '\v')) {
 		--last;
 	}
 
 	return value.substr(first, last - first);
 }
 
-[[nodiscard]] inline auto parse_long_double_token(std::string_view token) -> parsed_long_double
-{
+[[nodiscard]] inline auto parse_long_double_token(std::string_view token)
+		-> parsed_long_double {
 	token = trim_ascii(token);
 	if (token.empty()) {
 		return {.error = parse_error::invalid_endpoint};

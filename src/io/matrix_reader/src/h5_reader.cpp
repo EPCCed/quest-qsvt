@@ -156,4 +156,4 @@ auto read_h5_matrix(std::filesystem::path const& fpath,
 	}
 }
 
-}  // namespace utils::loader::hdf5
+}  // namespace utils::reader::hdf5

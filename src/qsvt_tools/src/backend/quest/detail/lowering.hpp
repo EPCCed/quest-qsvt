@@ -29,9 +29,8 @@ struct lowering_traits;
 
 template <gates::UnitaryGate Gate>
 struct lowering_traits<Gate> {
-	inline static constexpr std::uint16_t gate_ordinal =
-			static_cast<std::uint16_t>(
-					boost::mp11::mp_find<gates::gate_registry, Gate>::value);
+	static constexpr std::uint16_t gate_ordinal = static_cast<std::uint16_t>(
+			boost::mp11::mp_find<gates::gate_registry, Gate>::value);
 	template <class Sink>
 	static auto lower(Sink& sink, circuit::detail::ExecutionEmission emission)
 			-> decltype(sink.template append<Gate>(emission)) {

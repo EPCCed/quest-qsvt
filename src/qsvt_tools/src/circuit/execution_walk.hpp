@@ -71,7 +71,7 @@ struct ExecutionNodeIdentityHash {
 };
 
 [[nodiscard]] inline auto checked_shift_add(std::int64_t accumulated,
-                                               std::int64_t local)
+                                            std::int64_t local)
 		-> std::optional<std::int64_t> {
 	if ((local > 0 &&
 	     accumulated > std::numeric_limits<std::int64_t>::max() - local) ||
@@ -83,8 +83,8 @@ struct ExecutionNodeIdentityHash {
 }
 
 [[nodiscard]] inline auto resolve_qubit(Qubit original,
-                                           std::int64_t shift,
-                                           RegisterShape shape)
+                                        std::int64_t shift,
+                                        RegisterShape shape)
 		-> std::optional<Qubit> {
 	auto resolved = std::uint64_t{};
 	if (shift < 0) {
@@ -109,9 +109,7 @@ struct ExecutionNodeIdentityHash {
 }
 
 template <class Policy, gates::UnitaryGate G>
-auto dispatch_gate(Policy& policy,
-                      ExecutionEmission emission,
-                      bool adjointed)
+auto dispatch_gate(Policy& policy, ExecutionEmission emission, bool adjointed)
 		-> std::expected<void, typename Policy::error_type> {
 	emission.orientation = adjointed ? gates::gate_traits<G>::adjoint_orientation(
 																				 gates::Orientation::forward)
@@ -132,8 +130,8 @@ inline constexpr auto execution_dispatch_table =
 
 template <class Policy>
 auto execution_walk(FrozenGraph const& graph,
-                       Policy& policy,
-                       ExecutionWalkOptions options = {})
+                    Policy& policy,
+                    ExecutionWalkOptions options = {})
 		-> std::expected<void, typename Policy::error_type> {
 	auto const view = SemanticView{graph};
 	auto root = view.root();
@@ -153,8 +151,8 @@ auto execution_walk(FrozenGraph const& graph,
 		std::size_t restore_controls{};
 	};
 
-	auto active = std::unordered_set<ExecutionNodeIdentity,
-	                                 ExecutionNodeIdentityHash>{};
+	auto active =
+			std::unordered_set<ExecutionNodeIdentity, ExecutionNodeIdentityHash>{};
 	auto active_controls = std::vector<Control>{};
 	auto pending = std::vector<Frame>{Frame{.cursor = *root}};
 	auto resolved_targets = std::vector<Qubit>{};

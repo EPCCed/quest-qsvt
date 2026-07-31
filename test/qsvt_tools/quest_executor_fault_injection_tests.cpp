@@ -504,9 +504,8 @@ TEST_CASE("Prepared preflight rejects corrupted operands without mutation",
 	}
 }
 
-TEST_CASE(
-		"Numeric fingerprint mismatches retain their instruction",
-		"[quest_executor][fault_injection][mapping][fingerprint]") {
+TEST_CASE("Numeric fingerprint mismatches retain their instruction",
+          "[quest_executor][fault_injection][mapping][fingerprint]") {
 	auto payload = circuit::testing::make_unitary_with_capture(
 			Eigen::Matrix2cd::Identity(), circuit::ValidationTolerance{},
 			&incompatible_fingerprint);

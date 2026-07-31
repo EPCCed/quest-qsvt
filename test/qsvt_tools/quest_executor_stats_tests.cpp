@@ -183,10 +183,9 @@ template <class Snapshot>
 			.native_cache_lookup = extent(snapshot.cache.lookup),
 			.scratch_entries = extent(snapshot.scratch.entries),
 			.coordinate_workspace = {extent(snapshot.coordinate.controls),
-		                             extent(snapshot.coordinate.states)},
-			.coordinate_cover_cache = {
-					extent(snapshot.coordinate_covers.entries),
-					extent(snapshot.coordinate_covers.cubes)},
+	                             extent(snapshot.coordinate.states)},
+			.coordinate_cover_cache = {extent(snapshot.coordinate_covers.entries),
+	                               extent(snapshot.coordinate_covers.cubes)},
 	};
 }
 

@@ -310,9 +310,10 @@ class IntervalNewtonSolver {
 						return std::unexpected(solution_valid.error());
 					}
 					if (*solution_valid) {
-						results.emplace_back(Solution<T>{.interval = current_interval,
-						                                 .width = qi::width(current_interval),
-						                                 .iterations = iterations + 1});
+						results.emplace_back(
+								Solution<T>{.interval = current_interval,
+						                .width = qi::width(current_interval),
+						                .iterations = iterations + 1});
 						continue;
 					}
 				}
@@ -389,8 +390,7 @@ class IntervalNewtonSolver {
 	/**
 	 * @brief Convenience API: solve and merge, returning all isolated roots.
 	 */
-	auto find_all_roots(interval_t<T> const& search_domain)
-			-> SolutionResult<T> {
+	auto find_all_roots(interval_t<T> const& search_domain) -> SolutionResult<T> {
 		auto solutions = solve(search_domain);
 		if (!solutions) {
 			return std::unexpected(solutions.error());
@@ -447,7 +447,8 @@ class IntervalNewtonSolver {
 	}
 
 	[[nodiscard]] auto should_merge_solutions(Solution<T> const& a,
-	                                          Solution<T> const& b) const -> bool {
+	                                          Solution<T> const& b) const
+			-> bool {
 		T const gap = qi::lower(b.interval) - qi::upper(a.interval);
 		return qi::overlap(a.interval, b.interval) ||
 		       std::abs(gap) < config_.tolerance * 100;
@@ -457,8 +458,8 @@ class IntervalNewtonSolver {
 			Solution<T> const& candidate,
 			std::vector<Solution<T>> const& solutions) const -> bool {
 		return std::ranges::any_of(solutions, [&](Solution<T> const& existing) {
-			T const center_diff =
-					std::abs(qi::midpoint(candidate.interval) - qi::midpoint(existing.interval));
+			T const center_diff = std::abs(qi::midpoint(candidate.interval) -
+			                               qi::midpoint(existing.interval));
 			return center_diff < config_.tolerance * 10;
 		});
 	}

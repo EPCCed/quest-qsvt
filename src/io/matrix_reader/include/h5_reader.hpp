@@ -38,8 +38,9 @@ namespace utils::reader::hdf5 {
 auto link_exists(h5pp::File const& file, std::string_view path) -> bool;
 
 template <class T>
-auto read_attr(h5pp::File const& file, std::string_view obj, std::string_view name)
-		-> ReadResult<T> {
+auto read_attr(h5pp::File const& file,
+               std::string_view obj,
+               std::string_view name) -> ReadResult<T> {
 	try {
 		return file.readAttribute<T>(obj, name);
 	} catch (std::exception const& e) {
@@ -78,7 +79,8 @@ auto read_vec(h5pp::File const& file, std::string_view path)
 }
 
 template <typename T>
-auto read_mat(h5pp::File const& file, std::string_view path) -> ReadResult<Eigen::MatrixX<T>> {
+auto read_mat(h5pp::File const& file, std::string_view path)
+		-> ReadResult<Eigen::MatrixX<T>> {
 	try {
 		return file.readDataset<Eigen::MatrixX<T>>(path);
 	} catch (std::exception const& e) {
@@ -90,7 +92,6 @@ auto read_mat(h5pp::File const& file, std::string_view path) -> ReadResult<Eigen
 	}
 }
 
-
 auto read_shape(h5pp::File const& file, std::string_view obj)
 		-> ReadResult<std::pair<Eigen::Index, Eigen::Index>>;
 
@@ -99,7 +100,8 @@ auto read_shape(h5pp::File const& file, std::string_view obj)
 auto parse_scalar_kind(std::string_view s) -> ScalarKind;
 
 // Try int32, fall back to int64, return as Eigen::Index
-auto read_index_vector(h5pp::File const& file, std::string_view path) -> ReadResult<Eigen::VectorXi>;
+auto read_index_vector(h5pp::File const& file, std::string_view path)
+		-> ReadResult<Eigen::VectorXi>;
 auto looks_sparse(h5pp::File const& f) -> bool;
 auto looks_dense(h5pp::File const& f) -> bool;
 
@@ -109,14 +111,13 @@ auto looks_dense(h5pp::File const& f) -> bool;
 template <readable Scalar>
 auto read_dense_impl(h5pp::File const& file, Eigen::Index m, Eigen::Index n)
 		-> ReadResult<MatrixFormat> {
-
 	auto mat_res = read_mat<Scalar>(file, "/matrix/dense");
 	if (!mat_res) {
 		return std::unexpected(mat_res.error());
 	}
 	if (mat_res->rows() != m || mat_res->cols() != n) {
 		spdlog::error("dense size mismatch: got {}x{}, expected {}x{}",
-										mat_res->cols(), mat_res->rows(), m, n);
+		              mat_res->cols(), mat_res->rows(), m, n);
 		return std::unexpected(Error{H5SparseError::ShapeMismatch});
 	}
 
@@ -242,10 +243,8 @@ auto read_sparse_impl(h5pp::File& file,
 		Eigen::Index const start = indptr(outerIdx);
 		Eigen::Index const stop = indptr(outerIdx + 1);
 		for (Eigen::Index k = start; k < stop; ++k) {
-			Eigen::Index const r =
-					isCSR ? outerIdx : indices(k);
-			Eigen::Index const c =
-					isCSR ? indices(k) : outerIdx;
+			Eigen::Index const r = isCSR ? outerIdx : indices(k);
+			Eigen::Index const c = isCSR ? indices(k) : outerIdx;
 			triplets.emplace_back(static_cast<int>(r), static_cast<int>(c),
 			                      values(k));
 		}
@@ -282,4 +281,4 @@ auto read_h5_matrix(std::filesystem::path const& fpath,
                     std::optional<SciPyFormat> force_format = std::nullopt)
 		-> ReadResult<MatrixFormat>;
 
-}  // namespace utils::loader::hdf5
+}  // namespace utils::reader::hdf5

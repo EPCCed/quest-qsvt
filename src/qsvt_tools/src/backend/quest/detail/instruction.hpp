@@ -113,7 +113,8 @@ struct LoweredProgram {
 		validation_lease_active_ = true;
 		return validation_generation_;
 	}
-	void release_validation_lease(std::uint64_t generation) const noexcept {
+	void release_validation_lease(
+			[[maybe_unused]] std::uint64_t generation) const noexcept {
 		assert(validation_lease_active_);
 		assert(validation_generation_ == generation);
 		validation_lease_active_ = false;

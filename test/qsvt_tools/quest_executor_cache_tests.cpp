@@ -91,7 +91,7 @@ using RealNativeCache = NativeMatrixCache<QuestNativeApi>;
 }
 
 [[nodiscard]] auto as_qcomp(std::complex<double> value) noexcept -> qcomp {
-	return {static_cast<qreal>(value.real()), static_cast<qreal>(value.imag())};
+	return {value.real(), value.imag()};
 }
 
 void check_cache_issue(NativeCacheError const& error,
