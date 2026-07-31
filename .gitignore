@@ -10,6 +10,9 @@ conan-cache/
 
 # User spesific settings
 CMakeUserPresets.json
+poetry.lock
+uv.lock
+
 
 # IDE files
 .vs/
