@@ -130,7 +130,7 @@ TEST_CASE("parse_generalized_strategy recognises supported routes",
 	CHECK_FALSE(invalid.has_value());
 }
 
-TEST_CASE("qsp_error_to_string describes typed invalid polynomial reasons",
+TEST_CASE("qsp_error_to_string describes invalid polynomial reasons",
           "[qsvt-driver][errors]") {
 	auto const parameters = qsvt::cli_driver::qsp_error_to_string(
 			qsvt::cli_driver::qsp_solvers::QSPError::InvalidParameters);

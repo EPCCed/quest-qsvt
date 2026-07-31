@@ -39,7 +39,7 @@ class GQSVTLayout final {
 	friend class detail::GQSVTFactoryAccess;
 };
 
-/** Immutable typed GQET circuit and its theorem-bearing metadata. */
+/** Immutable GQET circuit and its theorem-bearing metadata. */
 class GQSVTTransform final {
  public:
 	GQSVTTransform(GQSVTTransform const&) = default;

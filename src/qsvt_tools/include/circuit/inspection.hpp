@@ -1,6 +1,5 @@
 #pragma once
 
-#include <circuit/ir_family.hpp>
 #include <circuit/circuit.hpp>
 #include <circuit/values.hpp>
 
@@ -53,12 +52,12 @@ struct InspectionCallback {
 	void (*invoke)(void*, NodeView const&){};
 };
 
-void walk_semantic_v1(void const* graph, InspectionCallback callback);
-[[nodiscard]] auto required_qubits_semantic_v1(void const* graph) noexcept
+void walk_semantic(void const* graph, InspectionCallback callback);
+[[nodiscard]] auto required_qubits_semantic(void const* graph) noexcept
 		-> std::uint32_t;
-[[nodiscard]] auto logical_gate_count_semantic_v1(void const* graph)
+[[nodiscard]] auto logical_gate_count_semantic(void const* graph)
 		-> std::size_t;
-[[nodiscard]] auto format_semantic_v1(void const* graph) -> std::string;
+[[nodiscard]] auto format_semantic(void const* graph) -> std::string;
 
 }  // namespace detail
 
@@ -75,22 +74,22 @@ auto walk(Circuit<Caps> const& circuit, Visitor&& visitor) -> void {
 						std::invoke(*static_cast<decltype(adapter)*>(context), node);
 					},
 	};
-	detail::walk_semantic_v1(graph.get(), callback);
+	detail::walk_semantic(graph.get(), callback);
 }
 
 template <CircuitCapabilities Caps>
 auto required_qubits(Circuit<Caps> const& circuit) noexcept -> std::uint32_t {
-	return detail::required_qubits_semantic_v1(circuit.graph_.get());
+	return detail::required_qubits_semantic(circuit.graph_.get());
 }
 
 template <CircuitCapabilities Caps>
 auto logical_gate_count(Circuit<Caps> const& circuit) -> std::size_t {
-	return detail::logical_gate_count_semantic_v1(circuit.graph_.get());
+	return detail::logical_gate_count_semantic(circuit.graph_.get());
 }
 
 template <CircuitCapabilities Caps>
 auto format_as(Circuit<Caps> const& circuit) -> std::string {
-	return detail::format_semantic_v1(circuit.graph_.get());
+	return detail::format_semantic(circuit.graph_.get());
 }
 
 }  // namespace qsvt_tools::circuit

@@ -2,7 +2,6 @@
 
 #include <circuit/capabilities.hpp>
 #include <circuit/errors.hpp>
-#include <circuit/ir_family.hpp>
 #include <circuit/values.hpp>
 
 #include <boost/mp11/algorithm.hpp>
@@ -23,7 +22,7 @@ namespace detail {
 
 class FrozenGraph;
 struct CircuitAccess;
-struct SemanticCircuitViewAccessV1;
+struct SemanticCircuitViewAccess;
 struct frozen_expression_category {};
 
 template <class Caps, class = void>
@@ -53,34 +52,34 @@ template <CircuitCapabilities Caps = unitary_capabilities>
 class Circuit;
 
 /** Opaque owning view used to cross backend implementation boundaries. */
-class SemanticCircuitViewV1 final {
+class SemanticCircuitView final {
  public:
-	SemanticCircuitViewV1(SemanticCircuitViewV1 const&) noexcept = default;
-	SemanticCircuitViewV1(SemanticCircuitViewV1&& other) noexcept
+	SemanticCircuitView(SemanticCircuitView const&) noexcept = default;
+	SemanticCircuitView(SemanticCircuitView&& other) noexcept
 			: owner_{other.owner_} {}
-	auto operator=(SemanticCircuitViewV1 const&) noexcept
-			-> SemanticCircuitViewV1& = default;
-	auto operator=(SemanticCircuitViewV1&& other) noexcept
-			-> SemanticCircuitViewV1& {
+	auto operator=(SemanticCircuitView const&) noexcept
+			-> SemanticCircuitView& = default;
+	auto operator=(SemanticCircuitView&& other) noexcept
+			-> SemanticCircuitView& {
 		owner_ = other.owner_;
 		return *this;
 	}
 
  private:
-	explicit SemanticCircuitViewV1(std::shared_ptr<void const> owner) noexcept
+	explicit SemanticCircuitView(std::shared_ptr<void const> owner) noexcept
 			: owner_{std::move(owner)} {}
 
 	std::shared_ptr<void const> owner_;
 
-	friend struct detail::SemanticCircuitViewAccessV1;
+	friend struct detail::SemanticCircuitViewAccess;
 	template <CircuitCapabilities Caps>
-	friend auto semantic_view_v1(Circuit<Caps> const&) noexcept
-			-> SemanticCircuitViewV1;
+	friend auto semantic_view(Circuit<Caps> const&) noexcept
+			-> SemanticCircuitView;
 };
 
 template <CircuitCapabilities Caps>
-[[nodiscard]] auto semantic_view_v1(Circuit<Caps> const&) noexcept
-		-> SemanticCircuitViewV1;
+[[nodiscard]] auto semantic_view(Circuit<Caps> const&) noexcept
+		-> SemanticCircuitView;
 
 class Recording;
 struct RecordingError;
@@ -162,17 +161,17 @@ class Circuit final {
 	friend auto record(Circuit<OtherCaps> const&)
 			-> std::expected<Recording, RecordingError>;
 	template <CircuitCapabilities OtherCaps>
-	friend auto semantic_view_v1(Circuit<OtherCaps> const&) noexcept
-			-> SemanticCircuitViewV1;
+	friend auto semantic_view(Circuit<OtherCaps> const&) noexcept
+			-> SemanticCircuitView;
 	template <Expression E>
 	friend auto freeze(E&&, RegisterShape)
 			-> std::expected<Circuit<capabilities_t<E>>, FreezeError>;
 };
 
 template <CircuitCapabilities Caps>
-auto semantic_view_v1(Circuit<Caps> const& circuit) noexcept
-		-> SemanticCircuitViewV1 {
-	return SemanticCircuitViewV1{circuit.graph_};
+auto semantic_view(Circuit<Caps> const& circuit) noexcept
+		-> SemanticCircuitView {
+	return SemanticCircuitView{circuit.graph_};
 }
 
 using UnitaryCircuit = Circuit<unitary_capabilities>;

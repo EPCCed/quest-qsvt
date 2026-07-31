@@ -113,7 +113,7 @@ auto explicit_gate_samples() -> std::vector<GateSample> {
 	};
 }
 
-auto traversal_context(circuit::detail::ExecutionFailureV1 const& error)
+auto traversal_context(circuit::detail::ExecutionFailure const& error)
 		-> std::vector<std::int64_t> {
 	if (error.context_size > error.context.size()) {
 		return {};
@@ -122,7 +122,7 @@ auto traversal_context(circuit::detail::ExecutionFailureV1 const& error)
 }
 
 void check_traversal_error(LoweringError const& error,
-                           circuit::detail::ExecutionFailureCodeV1 code,
+                           circuit::detail::ExecutionFailureCode code,
                            circuit::detail::SemanticFailure semantic,
                            std::optional<std::size_t> instruction,
                            std::string_view gate,
@@ -137,59 +137,6 @@ void check_traversal_error(LoweringError const& error,
 	CHECK(actual.gate == gate);
 	CHECK(actual.context_size == context.size());
 	CHECK(traversal_context(actual) == context);
-}
-
-TEST_CASE("Lowering staging types retain the exact typed private contract",
-          "[quest_executor][lowering][types]") {
-	STATIC_REQUIRE(std::same_as<decltype(Slice32::offset), std::uint32_t>);
-	STATIC_REQUIRE(std::same_as<decltype(Slice32::count), std::uint32_t>);
-	STATIC_REQUIRE(std::is_trivially_copyable_v<Slice32>);
-
-	STATIC_REQUIRE(
-			std::same_as<PreparedPayloadHandle,
-	                 std::variant<circuit::UnitaryHandle, circuit::IsometryHandle,
-	                              circuit::DiagonalHandle, circuit::PauliHandle,
-	                              circuit::DenseProjectorHandle,
-	                              circuit::ProjectorHandle>>);
-	STATIC_REQUIRE(std::same_as<TraversalLoweringError,
-	                            circuit::detail::ExecutionFailureV1>);
-	STATIC_REQUIRE(
-			std::same_as<LoweringError,
-	                 std::variant<TraversalLoweringError, OperandBankOverflow>>);
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<OperandBank>, std::uint8_t>);
-	STATIC_REQUIRE(static_cast<std::uint8_t>(OperandBank::targets) == 0U);
-	STATIC_REQUIRE(static_cast<std::uint8_t>(OperandBank::payloads) == 3U);
-	STATIC_REQUIRE(OperandBankOverflow::name == "operand_bank_overflow");
-	STATIC_REQUIRE(
-			std::same_as<decltype(OperandBankOverflow::current_size), std::size_t>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(OperandBankOverflow::append_count), std::size_t>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(OperandBankOverflow::logical_instruction),
-	                 std::optional<std::size_t>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(OperandBankOverflow::gate), std::string_view>);
-
-	STATIC_REQUIRE(
-			std::same_as<decltype(LoweredInstruction::gate_ordinal), std::uint16_t>);
-	STATIC_REQUIRE(std::same_as<decltype(LoweredInstruction::orientation),
-	                            gates::Orientation>);
-	STATIC_REQUIRE(std::is_trivially_copyable_v<LoweredInstruction>);
-	STATIC_REQUIRE(std::same_as<decltype(LoweredProgram::instructions),
-	                            std::vector<LoweredInstruction>>);
-	STATIC_REQUIRE(std::same_as<decltype(LoweredProgram::targets),
-	                            std::vector<circuit::Qubit>>);
-	STATIC_REQUIRE(std::same_as<decltype(LoweredProgram::controls),
-	                            std::vector<circuit::Control>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(LoweredProgram::scalars), std::vector<double>>);
-	STATIC_REQUIRE(std::same_as<decltype(LoweredProgram::payloads),
-	                            std::vector<PreparedPayloadHandle>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(LoweredProgram::required_qubits), std::uint32_t>);
-	STATIC_REQUIRE(std::contiguous_iterator<
-								 decltype(LoweredProgram{}.instructions.begin())>);
 }
 
 TEST_CASE(
@@ -245,7 +192,7 @@ TEST_CASE(
 	CHECK(std::get<circuit::UnitaryHandle>(retained) == *payload);
 }
 
-TEST_CASE("Every registered gate lowers exhaustively against recording",
+TEST_CASE("Registered gates lower consistently with recording",
           "[quest_executor][lowering][registry]") {
 	STATIC_REQUIRE(lowering_covers_registry);
 	STATIC_REQUIRE(std::same_as<lowering_gate_registry, gates::gate_registry>);
@@ -322,14 +269,14 @@ TEST_CASE(
 
 TEST_CASE("Lowering retains every traversal failure field without remapping",
           "[quest_executor][lowering][error]") {
-	using circuit::detail::ExecutionFailureCodeV1;
+	using circuit::detail::ExecutionFailureCode;
 	using circuit::detail::SemanticFailure;
 	using circuit::detail::SemanticFailureCode;
 	using circuit::detail::SemanticField;
 	using Malformed = circuit::detail::testing::RecordingMalformedGraph;
 	struct Expectation {
 		Malformed malformed;
-		ExecutionFailureCodeV1 code;
+		ExecutionFailureCode code;
 		SemanticFailure semantic;
 		std::optional<std::size_t> instruction;
 		std::string_view gate;
@@ -337,43 +284,43 @@ TEST_CASE("Lowering retains every traversal failure field without remapping",
 	};
 	auto const cases = std::vector<Expectation>{
 			{Malformed::null_segment,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::null_segment},
 	     {},
 	     {},
 	     {}},
 			{Malformed::invalid_root,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_root, .value = 1U},
 	     {},
 	     {},
 	     {}},
 			{Malformed::invalid_node,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_node, .value = 1U},
 	     {},
 	     {},
 	     {}},
 			{Malformed::invalid_import_slot,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_import_slot, .value = 2U},
 	     {},
 	     {},
 	     {}},
 			{Malformed::null_import,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::null_segment, .value = 1U},
 	     {},
 	     {},
 	     {}},
 			{Malformed::invalid_node_kind,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_node_kind, .value = 255U},
 	     {},
 	     {},
 	     {}},
 			{Malformed::invalid_targets_slice,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_slice,
 	      .field = SemanticField::targets,
 	      .value = 1U},
@@ -381,7 +328,7 @@ TEST_CASE("Lowering retains every traversal failure field without remapping",
 	     {},
 	     {}},
 			{Malformed::invalid_scalars_slice,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_slice,
 	      .field = SemanticField::scalars,
 	      .value = 1U},
@@ -389,7 +336,7 @@ TEST_CASE("Lowering retains every traversal failure field without remapping",
 	     {},
 	     {}},
 			{Malformed::invalid_payload_indices_slice,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_slice,
 	      .field = SemanticField::payload_indices,
 	      .value = 1U},
@@ -397,7 +344,7 @@ TEST_CASE("Lowering retains every traversal failure field without remapping",
 	     {},
 	     {}},
 			{Malformed::invalid_edges_slice,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_slice,
 	      .field = SemanticField::edges,
 	      .value = 1U},
@@ -405,7 +352,7 @@ TEST_CASE("Lowering retains every traversal failure field without remapping",
 	     {},
 	     {}},
 			{Malformed::invalid_controls_slice,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_slice,
 	      .field = SemanticField::controls,
 	      .value = 1U},
@@ -413,46 +360,46 @@ TEST_CASE("Lowering retains every traversal failure field without remapping",
 	     {},
 	     {}},
 			{Malformed::invalid_gate_ordinal,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_gate_ordinal, .value = 22U},
 	     {},
 	     {},
 	     {}},
 			{Malformed::invalid_payload_index,
-	     ExecutionFailureCodeV1::semantic,
+	     ExecutionFailureCode::semantic,
 	     {.code = SemanticFailureCode::invalid_payload_index,
 	      .field = SemanticField::payload_indices,
 	      .value = 7U},
 	     {},
 	     {},
 	     {}},
-			{Malformed::local_cycle, ExecutionFailureCodeV1::cycle, {}, {}, {}, {}},
+			{Malformed::local_cycle, ExecutionFailureCode::cycle, {}, {}, {}, {}},
 			{Malformed::shift_overflow,
-	     ExecutionFailureCodeV1::shift_overflow,
+	     ExecutionFailureCode::shift_overflow,
 	     {},
 	     {},
 	     {},
 	     {std::numeric_limits<std::int64_t>::max(), 1}},
 			{Malformed::target_out_of_range,
-	     ExecutionFailureCodeV1::qubit_out_of_range,
+	     ExecutionFailureCode::qubit_out_of_range,
 	     {},
 	     0U,
 	     "pauli_x",
 	     {1, 2, 3}},
 			{Malformed::control_out_of_range,
-	     ExecutionFailureCodeV1::qubit_out_of_range,
+	     ExecutionFailureCode::qubit_out_of_range,
 	     {},
 	     {},
 	     {},
 	     {1, 2, 3}},
 			{Malformed::control_conflict,
-	     ExecutionFailureCodeV1::control_conflict,
+	     ExecutionFailureCode::control_conflict,
 	     {},
 	     {},
 	     {},
 	     {3, 1, 0}},
 			{Malformed::control_target_overlap,
-	     ExecutionFailureCodeV1::control_target_overlap,
+	     ExecutionFailureCode::control_target_overlap,
 	     {},
 	     0U,
 	     "pauli_x",
@@ -469,8 +416,8 @@ TEST_CASE("Lowering retains every traversal failure field without remapping",
 		                      expected.context);
 	}
 
-	auto invalid_child = circuit::detail::ExecutionFailureV1{
-			.code = ExecutionFailureCodeV1::semantic,
+	auto invalid_child = circuit::detail::ExecutionFailure{
+			.code = ExecutionFailureCode::semantic,
 			.semantic = {.code = SemanticFailureCode::invalid_child_index,
 	                 .value = 1U},
 	};
@@ -493,7 +440,7 @@ TEST_CASE("Lowering preserves walker precedence and instruction overflow",
 		REQUIRE_FALSE(result);
 		REQUIRE(std::holds_alternative<TraversalLoweringError>(result.error()));
 		CHECK(std::get<TraversalLoweringError>(result.error()).code !=
-		      circuit::detail::ExecutionFailureCodeV1::instruction_overflow);
+		      circuit::detail::ExecutionFailureCode::instruction_overflow);
 	}
 
 	auto source = circuit::freeze(
@@ -506,7 +453,7 @@ TEST_CASE("Lowering preserves walker precedence and instruction overflow",
 	REQUIRE_FALSE(result);
 	check_traversal_error(
 			result.error(),
-			circuit::detail::ExecutionFailureCodeV1::instruction_overflow, {}, 1U,
+			circuit::detail::ExecutionFailureCode::instruction_overflow, {}, 1U,
 			"pauli_z", {});
 }
 

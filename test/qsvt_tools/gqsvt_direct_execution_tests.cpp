@@ -175,7 +175,7 @@ auto noncoordinate_basis() -> Eigen::Matrix4cd {
 }  // namespace
 
 TEST_CASE("direct GQSVT QuEST execution matches an independent dense circuit",
-          "[qsvt_transforms][typed][gqsvt][direct][quest][dense]") {
+          "[qsvt_transforms][gqsvt][direct][quest][dense]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
 	auto controls = admitted_controls(psi, phi);
@@ -199,7 +199,7 @@ TEST_CASE("direct GQSVT QuEST execution matches an independent dense circuit",
 }
 
 TEST_CASE("direct GQSVT effective blocks satisfy the C8 Chebyshev contract",
-          "[qsvt_transforms][typed][gqsvt][direct][quest][chebyshev]") {
+          "[qsvt_transforms][gqsvt][direct][quest][chebyshev]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
 	auto controls = admitted_controls(psi, phi);
@@ -240,7 +240,7 @@ TEST_CASE("direct GQSVT effective blocks satisfy the C8 Chebyshev contract",
 }
 
 TEST_CASE("direct GQSVT degree zero retains the complex response phase",
-          "[qsvt_transforms][typed][gqsvt][direct][quest][degree_zero]") {
+          "[qsvt_transforms][gqsvt][direct][quest][degree_zero]") {
 	constexpr auto psi = std::array{0.37};
 	constexpr auto phi = std::array{-0.48};
 	auto controls = admitted_controls(psi, phi);
@@ -263,7 +263,7 @@ TEST_CASE("direct GQSVT degree zero retains the complex response phase",
 }
 
 TEST_CASE("direct GQSVT executes a non-coordinate projector inside the walk",
-          "[qsvt_transforms][typed][gqsvt][direct][quest][projector]") {
+          "[qsvt_transforms][gqsvt][direct][quest][projector]") {
 	constexpr auto psi = std::array{0.37, -0.22};
 	constexpr auto phi = std::array{-0.48, 0.61};
 	auto controls = admitted_controls(psi, phi);
@@ -299,7 +299,7 @@ TEST_CASE("direct GQSVT executes a non-coordinate projector inside the walk",
 }
 
 TEST_CASE("an outer control detects the direct GQSVT absolute phase",
-          "[qsvt_transforms][typed][gqsvt][direct][quest][controlled_phase]") {
+          "[qsvt_transforms][gqsvt][direct][quest][controlled_phase]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
 	auto controls = admitted_controls(psi, phi);

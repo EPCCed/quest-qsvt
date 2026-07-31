@@ -420,22 +420,22 @@ namespace {
 }
 
 [[nodiscard]] constexpr auto name(
-		circuit::detail::ExecutionFailureCodeV1 value) noexcept
+		circuit::detail::ExecutionFailureCode value) noexcept
 		-> std::string_view {
 	switch (value) {
-		case circuit::detail::ExecutionFailureCodeV1::semantic:
+		case circuit::detail::ExecutionFailureCode::semantic:
 			return "semantic";
-		case circuit::detail::ExecutionFailureCodeV1::cycle:
+		case circuit::detail::ExecutionFailureCode::cycle:
 			return "cycle";
-		case circuit::detail::ExecutionFailureCodeV1::shift_overflow:
+		case circuit::detail::ExecutionFailureCode::shift_overflow:
 			return "shift_overflow";
-		case circuit::detail::ExecutionFailureCodeV1::qubit_out_of_range:
+		case circuit::detail::ExecutionFailureCode::qubit_out_of_range:
 			return "qubit_out_of_range";
-		case circuit::detail::ExecutionFailureCodeV1::control_conflict:
+		case circuit::detail::ExecutionFailureCode::control_conflict:
 			return "control_conflict";
-		case circuit::detail::ExecutionFailureCodeV1::control_target_overlap:
+		case circuit::detail::ExecutionFailureCode::control_target_overlap:
 			return "control_target_overlap";
-		case circuit::detail::ExecutionFailureCodeV1::instruction_overflow:
+		case circuit::detail::ExecutionFailureCode::instruction_overflow:
 			return "instruction_overflow";
 	}
 	std::unreachable();
@@ -1458,7 +1458,7 @@ template <class Variant>
 			                         issue.logical_instruction);
 				} else {
 					auto const code = issue.code ==
-			                              circuit::detail::ExecutionFailureCodeV1::
+			                              circuit::detail::ExecutionFailureCode::
 			                                  instruction_overflow
 			                          ? PrepareErrorCode::size_overflow
 			                          : PrepareErrorCode::lowering_failed;
@@ -1856,7 +1856,7 @@ auto detail::PreparationTransactionAccess::preflight_prepared(
 }
 
 auto detail::PreparationTransactionAccess::prepare(
-		circuit::SemanticCircuitViewV1 circuit,
+		circuit::SemanticCircuitView circuit,
 		detail::PreparationControls controls)
 		-> std::expected<PreparedCircuit, PrepareError> {
 	auto const observer = controls.observer;
@@ -2124,46 +2124,13 @@ auto detail::PreparationTransactionAccess::inject_preflight_fault(
 	std::unreachable();
 }
 
-auto detail::testing::map_prepare_error(
-		detail::ProgramPlanningIssue const& issue) -> PrepareError {
-	return map_preparation_variant(issue);
-}
-
-auto detail::testing::map_prepare_error(detail::NativeCacheError const& issue)
-		-> PrepareError {
-	return map_preparation_variant(issue);
-}
-
-auto detail::testing::map_prepare_error(detail::ScratchError const& issue)
-		-> PrepareError {
-	return map_preparation_variant(issue);
-}
-
-auto detail::testing::map_prepare_error(detail::LoweringError const& issue)
-		-> PrepareError {
-	return map_lowering_error(issue);
-}
-
-auto detail::testing::map_prepare_error(std::size_t instruction,
-                                        detail::ProofIssue const& issue)
-		-> PrepareError {
-	return map_instruction_issue(detail::proof_failure(instruction, issue));
-}
-
-auto detail::testing::map_prepare_error(std::size_t instruction,
-                                        detail::PreparedValueIssue issue)
-		-> PrepareError {
-	return map_instruction_issue(
-			detail::prepared_value_failure(instruction, issue));
-}
-
-auto QuESTExecutor::prepare_erased(circuit::SemanticCircuitViewV1 circuit) const
+auto QuESTExecutor::prepare_erased(circuit::SemanticCircuitView circuit) const
 		-> std::expected<PreparedCircuit, PrepareError> {
 	return detail::PreparationTransactionAccess::prepare(std::move(circuit));
 }
 
 auto detail::PreparationTransactionAccess::execute_cold(
-		circuit::SemanticCircuitViewV1 circuit,
+		circuit::SemanticCircuitView circuit,
 		Qureg& target,
 		detail::PreparationControls controls,
 		detail::NativeExecutionRef const* application_api)
@@ -2193,7 +2160,7 @@ auto detail::PreparationTransactionAccess::execute_cold(
 	return application;
 }
 
-auto QuESTExecutor::execute_erased(circuit::SemanticCircuitViewV1 circuit,
+auto QuESTExecutor::execute_erased(circuit::SemanticCircuitView circuit,
                                    Qureg& target) const
 		-> std::expected<ExecutionStats, ExecutionError> {
 	return detail::PreparationTransactionAccess::execute_cold(std::move(circuit),

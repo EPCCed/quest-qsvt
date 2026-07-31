@@ -45,7 +45,7 @@ TEST_CASE("solve workflow applies inverse polynomial end-to-end for both methods
 	}
 }
 
-TEST_CASE("solve workflow default inverse uses the shared reflection solve in generalized mode",
+TEST_CASE("Generalized default inverse uses reflection solving",
           "[qsvt-driver][integration][solve][reflection]") {
 	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
 	matrix(0, 0) = 1.0;
@@ -67,7 +67,7 @@ TEST_CASE("solve workflow default inverse uses the shared reflection solve in ge
 	REQUIRE(rc_without_fallback == EXIT_SUCCESS);
 }
 
-TEST_CASE("Pennylane inverse catalog selection uses ceiling kappa buckets and ordered relaxation",
+TEST_CASE("Inverse catalog selection rounds condition numbers upward",
           "[qsvt-driver][inverse-catalog][selection]") {
 	auto plan = utils::reader::inverse::PennylaneInverseCatalog::
 			select_for_condition_number(37.0, 0.001);
@@ -85,7 +85,7 @@ TEST_CASE("Pennylane inverse catalog selection uses ceiling kappa buckets and or
 	           Catch::Matchers::WithinAbs(0.1, 1e-12));
 }
 
-TEST_CASE("Pennylane inverse catalog selection preserves exact buckets and floors to kappa five",
+TEST_CASE("Inverse catalog selection honors exact and minimum buckets",
           "[qsvt-driver][inverse-catalog][selection]") {
 	auto exact = utils::reader::inverse::PennylaneInverseCatalog::
 			select_for_condition_number(50.0, 0.01);
@@ -110,7 +110,7 @@ TEST_CASE("Pennylane inverse catalog rejects condition numbers above the support
 	CHECK(plan.error().find("1500") != std::string::npos);
 }
 
-TEST_CASE("solve workflow default inverse uses the selected family reciprocal scale when qsp is omitted",
+TEST_CASE("Default inverse uses the selected catalog scale",
           "[qsvt-driver][integration][solve][inverse-catalog]") {
 	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
 	matrix(0, 0) = 1.0;
@@ -141,7 +141,7 @@ TEST_CASE("solve workflow default inverse uses the selected family reciprocal sc
 	CHECK((aligned - expected).norm() < 1e-3);
 }
 
-TEST_CASE("solve workflow matches between generalized and classic methods on contractive polynomial",
+TEST_CASE("Classic and generalized solves agree on a contractive polynomial",
           "[qsvt-driver][integration][solve][agreement]") {
 	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
 	matrix(0, 0) = 0.9;
@@ -198,7 +198,7 @@ TEST_CASE("solve workflow matches between generalized and classic methods on con
 	CHECK((classic - generalized).norm() < 1e-3);
 }
 
-TEST_CASE("solve workflow reconstructs inverse solutions for full-rank general square matrices",
+TEST_CASE("Default inverse reconstructs full-rank square systems",
           "[qsvt-driver][integration][solve][general-square]") {
 	std::array<Eigen::MatrixXd, 3> const matrices{
 			(Eigen::Matrix2d{} << 0.82, 0.18, -0.14, 0.63).finished(),

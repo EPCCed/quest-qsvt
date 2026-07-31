@@ -121,19 +121,19 @@ class LoweringPolicy final {
 	explicit LoweringPolicy(LoweringLimits limits) noexcept : limits_(limits) {}
 
 	[[nodiscard]] auto map_failure(
-			circuit::detail::ExecutionFailureV1 const& failure) const
+			circuit::detail::ExecutionFailure const& failure) const
 			-> LoweringError {
 		return failure;
 	}
 
 	template <gates::UnitaryGate Gate>
-	auto lower(circuit::detail::ExecutionEmissionV1 const& emission)
+	auto lower(circuit::detail::ExecutionEmission const& emission)
 			-> std::expected<void, LoweringError> {
 		return lowering_traits<Gate>::lower(*this, emission);
 	}
 
 	template <gates::UnitaryGate Gate>
-	auto append(circuit::detail::ExecutionEmissionV1 const& emission)
+	auto append(circuit::detail::ExecutionEmission const& emission)
 			-> std::expected<void, LoweringError> {
 		payload_scratch_.clear();
 		payload_scratch_.reserve(emission.node.payload_indices.size());
@@ -142,8 +142,8 @@ class LoweringPolicy final {
 			auto payload = emission.view->payload(emission.cursor, index);
 			if (!payload) {
 				return std::unexpected(
-						LoweringError{circuit::detail::ExecutionFailureV1{
-								.code = circuit::detail::ExecutionFailureCodeV1::semantic,
+						LoweringError{circuit::detail::ExecutionFailure{
+								.code = circuit::detail::ExecutionFailureCode::semantic,
 								.semantic = payload.error(),
 								.logical_instruction = emission.instruction,
 								.gate = gates::gate_traits<Gate>::name,
@@ -178,13 +178,13 @@ class LoweringPolicy final {
 
 }  // namespace
 
-auto lower_program_semantic_v1(circuit::detail::FrozenGraph const& graph,
+auto lower_program_semantic(circuit::detail::FrozenGraph const& graph,
                                LoweringLimits limits)
 		-> std::expected<LoweredProgram, LoweringError> {
 	auto policy = LoweringPolicy{limits};
-	auto walked = circuit::detail::execution_walk_v1(
+	auto walked = circuit::detail::execution_walk(
 			graph, policy,
-			circuit::detail::ExecutionWalkOptionsV1{
+			circuit::detail::ExecutionWalkOptions{
 					.instruction_limit = limits.instruction_limit,
 			});
 	if (!walked) {
@@ -193,10 +193,10 @@ auto lower_program_semantic_v1(circuit::detail::FrozenGraph const& graph,
 	return std::move(policy).finish();
 }
 
-auto lower_program(circuit::SemanticCircuitViewV1 const& view)
+auto lower_program(circuit::SemanticCircuitView const& view)
 		-> std::expected<LoweredProgram, LoweringError> {
-	auto const& graph = circuit::detail::SemanticCircuitViewAccessV1::graph(view);
-	auto lowered = lower_program_semantic_v1(graph, LoweringLimits{});
+	auto const& graph = circuit::detail::SemanticCircuitViewAccess::graph(view);
+	auto lowered = lower_program_semantic(graph, LoweringLimits{});
 	if (lowered) {
 		lowered->required_qubits = graph.shape().qubits;
 	}

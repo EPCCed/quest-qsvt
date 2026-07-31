@@ -740,7 +740,7 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 		auto transform = qsvt_tools::create_gqsvt_transform(
 				*encoding, *admitted, postselection, qsvt_tools::GQSVTStrategy::Auto);
 		if (!transform) {
-			spdlog::error("Failed to construct typed inverse transform: {}",
+			spdlog::error("Failed to construct inverse transform: {}",
 			              detail::format_transform_build_error(transform.error()));
 			return EXIT_FAILURE;
 		}

@@ -297,7 +297,7 @@ auto independently_pad(Eigen::MatrixXcd const& matrix) -> Eigen::MatrixXcd {
 
 TEST_CASE(
 		"all py-qsp 0.2.0 fixtures execute with their public response semantics",
-		"[qsvt_transforms][typed][standard][quest][pyqsp]") {
+		"[qsvt_transforms][standard][quest][pyqsp]") {
 	auto fixture = test::oracles::load_pyqsp_conventions();
 	REQUIRE(fixture.has_value());
 	REQUIRE(fixture->pyqsp_version == "0.2.0");
@@ -328,7 +328,7 @@ TEST_CASE(
 
 TEST_CASE(
 		"QuEST full-unitary execution preserves projector side and phase order",
-		"[qsvt_transforms][typed][standard][quest][phase_order]") {
+		"[qsvt_transforms][standard][quest][phase_order]") {
 	auto source = asymmetric_encoding();
 	auto encoding = qsvt_tools::encoding::from_block_encoding(source);
 	REQUIRE(encoding.has_value());
@@ -349,7 +349,7 @@ TEST_CASE(
 }
 
 TEST_CASE("standard QSVT effective blocks match direct full-SVD references",
-          "[qsvt_transforms][typed][standard][quest][svd][rectangular]") {
+          "[qsvt_transforms][standard][quest][svd][rectangular]") {
 	auto fixture = test::oracles::load_pyqsp_conventions();
 	REQUIRE(fixture.has_value());
 	for (auto const& sample : operator_cases()) {
@@ -370,7 +370,7 @@ TEST_CASE("standard QSVT effective blocks match direct full-SVD references",
 }
 
 TEST_CASE("standard QSVT padded layouts match explicit padded SVD references",
-          "[qsvt_transforms][typed][standard][quest][svd][padding]") {
+          "[qsvt_transforms][standard][quest][svd][padding]") {
 	auto fixture = test::oracles::load_pyqsp_conventions();
 	REQUIRE(fixture.has_value());
 	Eigen::MatrixXcd tall(3, 2);
@@ -421,7 +421,7 @@ TEST_CASE("standard QSVT padded layouts match explicit padded SVD references",
 }
 
 TEST_CASE("rectangular standard QSVT covers interior singular values",
-          "[qsvt_transforms][typed][standard][quest][svd][rectangular]"
+          "[qsvt_transforms][standard][quest][svd][rectangular]"
           "[interior]") {
 	auto fixture = test::oracles::load_pyqsp_conventions();
 	REQUIRE(fixture.has_value());
@@ -470,7 +470,7 @@ TEST_CASE("rectangular standard QSVT covers interior singular values",
 }
 
 TEST_CASE("prepared standard QSVT compiles each used oracle orientation once",
-          "[qsvt_transforms][typed][standard][quest][prepared][cache]") {
+          "[qsvt_transforms][standard][quest][prepared][cache]") {
 	auto encoding =
 			qsvt_tools::encoding::from_block_encoding(asymmetric_encoding());
 	REQUIRE(encoding.has_value());

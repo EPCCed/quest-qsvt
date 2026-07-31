@@ -214,8 +214,7 @@ void compare_sample(test::GateSample<Gate> const& sample,
 }
 
 TEST_CASE(
-		"Every registered gate matches recording and independent dense references "
-		"in both shifted controlled orientations",
+		"Registered gates match recording and dense references",
 		"[quest_executor][quest_executor_differential][registry]") {
 	auto ordinal = std::uint32_t{};
 	boost::mp11::mp_for_each<gate_sample_registry>([&ordinal](auto type) {
@@ -235,8 +234,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"A controlled global phase preserves relative complex amplitudes across "
-		"controlled and uncontrolled branches",
+		"Controlled global phase preserves relative amplitudes",
 		"[quest_executor][quest_executor_differential][global_phase]") {
 	auto const sample = test::gate_samples<gates::DiagonalUnitary>::make().at(1);
 	auto source = frozen(circuit::control(circuit::gate(sample.gate),
@@ -271,8 +269,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Imported nested structure preserves order identity cache bounds and warm "
-		"allocation freedom",
+		"Nested imports preserve execution, caching, and warm storage",
 		"[quest_executor][quest_executor_differential][structure]") {
 	auto payload = circuit::make_unitary(dense::dense_unitary_matrix()).value();
 	auto leaf = frozen(

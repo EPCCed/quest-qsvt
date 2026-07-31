@@ -221,8 +221,8 @@ void self_move_assign(T& value) {
 
 }  // namespace
 
-TEST_CASE("typed direct GQSVT aggregate publishes immutable route metadata",
-          "[qsvt_transforms][typed][gqsvt][direct][api]") {
+TEST_CASE("direct GQSVT publishes immutable route metadata",
+          "[qsvt_transforms][gqsvt][direct][api]") {
 	auto encoding = make_encoding(scalar_hermitian_encoding(0.37, 1.25));
 	constexpr auto psi = std::array{0.23, -0.41};
 	constexpr auto phi = std::array{0.37, -0.29};
@@ -258,8 +258,8 @@ TEST_CASE("typed direct GQSVT aggregate publishes immutable route metadata",
 	}
 }
 
-TEST_CASE("typed direct and Auto GQSVT preserve the source guarantee",
-          "[qsvt_transforms][typed][gqsvt][direct][guarantee]") {
+TEST_CASE("direct and Auto GQSVT preserve the source guarantee",
+          "[qsvt_transforms][gqsvt][direct][guarantee]") {
 	auto source = scalar_hermitian_encoding(0.37, 1.25);
 	auto source_guarantee = qsvt_tools::analysis::BlockEncodingGuarantee{
 			.alpha = 1.25,
@@ -320,8 +320,8 @@ TEST_CASE("typed direct and Auto GQSVT preserve the source guarantee",
 }
 
 TEST_CASE(
-		"typed direct GQSVT emits the exact open-controlled walk and Ni controls",
-		"[qsvt_transforms][typed][gqsvt][direct][structure]") {
+		"direct GQSVT emits the exact open-controlled walk and Ni controls",
+		"[qsvt_transforms][gqsvt][direct][structure]") {
 	auto encoding = make_encoding(scalar_hermitian_encoding(-0.31));
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
@@ -366,8 +366,8 @@ TEST_CASE(
 	CHECK(first.isApprox(sequence.gates[0], 2e-12));
 }
 
-TEST_CASE("typed direct GQSVT preserves tiny nonzero Ni control phase",
-          "[qsvt_transforms][typed][gqsvt][direct][admission][phase]") {
+TEST_CASE("direct GQSVT preserves tiny nonzero Ni control phase",
+          "[qsvt_transforms][gqsvt][direct][admission][phase]") {
 	constexpr auto psi = std::array{5e-11};
 	constexpr auto phi = std::array{1.1};
 	auto sequence = ni_controls(psi, phi);
@@ -384,8 +384,8 @@ TEST_CASE("typed direct GQSVT preserves tiny nonzero Ni control phase",
 }
 
 TEST_CASE(
-		"typed direct GQSVT rejects controls outside the admitted Ni contract",
-		"[qsvt_transforms][typed][gqsvt][direct][admission]") {
+		"direct GQSVT rejects controls outside the admitted Ni contract",
+		"[qsvt_transforms][gqsvt][direct][admission]") {
 	SECTION("empty") {
 		auto result = GQSVTControls::direct(GQSPControlSequence<double>{});
 		REQUIRE_FALSE(result.has_value());
@@ -425,8 +425,8 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE("typed direct GQSVT rejects route and projection mismatches",
-          "[qsvt_transforms][typed][gqsvt][direct][route]") {
+TEST_CASE("direct GQSVT rejects route and projection mismatches",
+          "[qsvt_transforms][gqsvt][direct][route]") {
 	constexpr auto psi = std::array{0.23, -0.41};
 	constexpr auto phi = std::array{0.37, -0.29};
 	auto sequence = ni_controls(psi, phi);
@@ -589,8 +589,8 @@ TEST_CASE("typed direct GQSVT rejects route and projection mismatches",
 	}
 }
 
-TEST_CASE("typed direct GQSVT metadata identity survives copies and moves",
-          "[qsvt_transforms][typed][gqsvt][direct][metadata]") {
+TEST_CASE("direct GQSVT metadata identity survives copies and moves",
+          "[qsvt_transforms][gqsvt][direct][metadata]") {
 	auto encoding = make_encoding(scalar_hermitian_encoding(0.37));
 	constexpr auto psi = std::array{0.23, -0.41};
 	constexpr auto phi = std::array{0.37, -0.29};
@@ -608,8 +608,8 @@ TEST_CASE("typed direct GQSVT metadata identity survives copies and moves",
 	CHECK(moved.circuit().shape() == transform->circuit().shape());
 }
 
-TEST_CASE("typed GQSVT controls retain immutable storage after moves",
-          "[qsvt_transforms][typed][gqsvt][direct][controls][move]") {
+TEST_CASE("GQSVT controls retain immutable storage after moves",
+          "[qsvt_transforms][gqsvt][direct][controls][move]") {
 	auto encoding = make_encoding(scalar_hermitian_encoding(0.37));
 	constexpr auto psi = std::array{0.23, -0.41};
 	constexpr auto phi = std::array{0.37, -0.29};
@@ -638,8 +638,8 @@ TEST_CASE("typed GQSVT controls retain immutable storage after moves",
 	CHECK(direct_transform(encoding, controls).has_value());
 }
 
-TEST_CASE("typed direct GQSVT retains one degree-independent dense oracle",
-          "[qsvt_transforms][typed][gqsvt][direct][storage]") {
+TEST_CASE("direct GQSVT retains one degree-independent dense oracle",
+          "[qsvt_transforms][gqsvt][direct][storage]") {
 	auto encoding = make_encoding(scalar_hermitian_encoding(0.37));
 	auto build = [&](std::size_t count) {
 		auto psi = std::vector<double>(count, 0.23);

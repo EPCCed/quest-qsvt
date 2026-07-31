@@ -129,8 +129,8 @@ void check_same_dense_payloads(
 
 }  // namespace
 
-TEST_CASE("typed hermitianized GQSVT resolves explicit and Auto routes",
-          "[qsvt_transforms][typed][gqsvt][hermitianized][route]") {
+TEST_CASE("hermitianized GQSVT resolves explicit and Auto routes",
+          "[qsvt_transforms][gqsvt][hermitianized][route]") {
 	auto sequence = controls();
 	for (auto source : {square_nonhermitian_source(), rectangular_source()}) {
 		auto encoding = admitted(source);
@@ -156,7 +156,7 @@ TEST_CASE("typed hermitianized GQSVT resolves explicit and Auto routes",
 }
 
 TEST_CASE("hermitianized and Auto GQSVT reject unknown postselection values",
-          "[qsvt_transforms][typed][gqsvt][hermitianized][rejection]") {
+          "[qsvt_transforms][gqsvt][hermitianized][rejection]") {
 	auto encoding = admitted(square_nonhermitian_source());
 	auto sequence = controls();
 	constexpr auto invalid = static_cast<GQSVTPostselection>(255U);
@@ -174,7 +174,7 @@ TEST_CASE("hermitianized and Auto GQSVT reject unknown postselection values",
 }
 
 TEST_CASE("hermitianized layouts publish the exact C20 C24 and C25 isometries",
-          "[qsvt_transforms][typed][gqsvt][hermitianized][layout]") {
+          "[qsvt_transforms][gqsvt][hermitianized][layout]") {
 	auto source = rectangular_source();
 	auto encoding = admitted(source);
 	auto sequence = controls();
@@ -225,7 +225,7 @@ TEST_CASE("hermitianized layouts publish the exact C20 C24 and C25 isometries",
 }
 
 TEST_CASE("hermitianized barred walks retain exact B18 B19 leaf order",
-          "[qsvt_transforms][typed][gqsvt][hermitianized][recording]") {
+          "[qsvt_transforms][gqsvt][hermitianized][recording]") {
 	auto encoding = admitted(square_nonhermitian_source());
 	auto transform = qsvt_tools::create_gqsvt_transform(
 			encoding, controls(), GQSVTPostselection::Odd,
@@ -265,7 +265,7 @@ TEST_CASE("hermitianized barred walks retain exact B18 B19 leaf order",
 
 TEST_CASE(
 		"hermitianization preserves source guarantee and immutable identities",
-		"[qsvt_transforms][typed][gqsvt][hermitianized][guarantee][storage]") {
+		"[qsvt_transforms][gqsvt][hermitianized][guarantee][storage]") {
 	auto guarantee = BlockEncodingGuarantee{
 			.alpha = 1.0,
 			.block_error = 0.03125,
@@ -360,7 +360,7 @@ TEST_CASE(
 
 TEST_CASE(
 		"hermitianized query counts and dense storage are degree exact",
-		"[qsvt_transforms][typed][gqsvt][hermitianized][recording][storage]") {
+		"[qsvt_transforms][gqsvt][hermitianized][recording][storage]") {
 	auto encoding = admitted(square_nonhermitian_source());
 	auto const source_stats =
 			qsvt_tools::circuit::storage_stats(encoding.unitary());
@@ -407,7 +407,7 @@ TEST_CASE(
 }
 
 TEST_CASE("hermitianized GQSVT rejects reduced controls and Task 19 routes",
-          "[qsvt_transforms][typed][gqsvt][hermitianized][rejection]") {
+          "[qsvt_transforms][gqsvt][hermitianized][rejection]") {
 	constexpr auto psi = std::array{0.23, -0.41};
 	constexpr auto phi = std::array{0.37, -0.29};
 	auto sequence =

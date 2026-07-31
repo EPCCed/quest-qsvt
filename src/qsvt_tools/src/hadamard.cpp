@@ -326,17 +326,17 @@ struct PreparedObservationResources final {
 							circuit::gate(gates::DenseUnitary{targets, *psi_loader}),
 							*active),
 					circuit::control(circuit::shift(unitary, circuit::QubitOffset{1}),
-	                         std::move(*active))),
+	                         *active)),
 			circuit::RegisterShape{source_qubits + 1U});
 	if (!frozen) {
 		return std::unexpected(error(HadamardErrorCode::circuit_construction_failed,
-		                             "typed Hadamard prefix freezing failed"));
+		                             "Hadamard prefix freezing failed"));
 	}
 	auto prepared = executor.prepare(*frozen);
 	if (!prepared) {
 		return std::unexpected(error(
 				HadamardErrorCode::resource_preparation_failed,
-				"typed Hadamard prefix preparation failed: " + prepared.error().detail,
+				"Hadamard prefix preparation failed: " + prepared.error().detail,
 				prepared.error()));
 	}
 	return std::move(*prepared);
@@ -438,7 +438,7 @@ struct PreparedObservationResources final {
 	                         *active),
 					circuit::control(
 							circuit::shift(transform.circuit(), circuit::QubitOffset{1}),
-							std::move(*active))),
+							*active)),
 			circuit::RegisterShape{source_shape.qubits + 1U});
 	if (!frozen) {
 		return std::unexpected(error(HadamardErrorCode::circuit_construction_failed,

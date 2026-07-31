@@ -133,10 +133,10 @@ enum class PreparedPreflightFault : std::uint8_t {
 }  // namespace testing
 
 struct PreparationTransactionAccess final {
-	[[nodiscard]] static auto prepare(circuit::SemanticCircuitViewV1,
+	[[nodiscard]] static auto prepare(circuit::SemanticCircuitView,
 	                                  PreparationControls = {})
 			-> std::expected<PreparedCircuit, PrepareError>;
-	[[nodiscard]] static auto execute_cold(circuit::SemanticCircuitViewV1,
+	[[nodiscard]] static auto execute_cold(circuit::SemanticCircuitView,
 	                                       Qureg&,
 	                                       PreparationControls = {},
 	                                       NativeExecutionRef const* = nullptr)
@@ -173,7 +173,7 @@ template <circuit::CircuitCapabilities Caps>
                            PreparationControls controls)
 		-> std::expected<PreparedCircuit, PrepareError> {
 	return PreparationTransactionAccess::prepare(
-			circuit::semantic_view_v1(circuit), controls);
+			circuit::semantic_view(circuit), controls);
 }
 
 template <circuit::CircuitCapabilities Caps>
@@ -182,7 +182,7 @@ template <circuit::CircuitCapabilities Caps>
                                 PreparationControls controls)
 		-> std::expected<ExecutionStats, ExecutionError> {
 	return PreparationTransactionAccess::execute_cold(
-			circuit::semantic_view_v1(circuit), target, controls);
+			circuit::semantic_view(circuit), target, controls);
 }
 
 template <circuit::CircuitCapabilities Caps, class Api>
@@ -194,7 +194,7 @@ template <circuit::CircuitCapabilities Caps, class Api>
 		-> std::expected<ExecutionStats, ExecutionError> {
 	auto application = NativeExecutionRef{application_api};
 	return PreparationTransactionAccess::execute_cold(
-			circuit::semantic_view_v1(circuit), target, controls,
+			circuit::semantic_view(circuit), target, controls,
 			std::addressof(application));
 }
 
@@ -213,16 +213,6 @@ template <circuit::CircuitCapabilities Caps, class Api>
 		PreparedPreflightFault fault) noexcept -> bool {
 	return PreparationTransactionAccess::inject_preflight_fault(prepared, fault);
 }
-
-[[nodiscard]] auto map_prepare_error(ProgramPlanningIssue const&)
-		-> PrepareError;
-[[nodiscard]] auto map_prepare_error(NativeCacheError const&) -> PrepareError;
-[[nodiscard]] auto map_prepare_error(ScratchError const&) -> PrepareError;
-[[nodiscard]] auto map_prepare_error(LoweringError const&) -> PrepareError;
-[[nodiscard]] auto map_prepare_error(std::size_t, ProofIssue const&)
-		-> PrepareError;
-[[nodiscard]] auto map_prepare_error(std::size_t, PreparedValueIssue)
-		-> PrepareError;
 
 }  // namespace testing
 }  // namespace qsvt_tools::backend::quest::detail

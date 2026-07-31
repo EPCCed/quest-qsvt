@@ -1,8 +1,6 @@
 #pragma once
 
 #include <circuit/circuit.hpp>
-#include <circuit/ir_family.hpp>
-
 #include <cstddef>
 #include <iterator>
 #include <ranges>
@@ -60,16 +58,16 @@ struct CircuitStorageStats {
 
 namespace detail {
 
-[[nodiscard]] auto storage_stats_semantic_v1(void const* graph)
+[[nodiscard]] auto storage_stats_semantic(void const* graph)
 		-> CircuitStorageStats;
-[[nodiscard]] auto storage_stats_semantic_v1(
+[[nodiscard]] auto storage_stats_semantic(
 		std::span<void const* const> graphs) -> CircuitStorageStats;
 
 }  // namespace detail
 
 template <CircuitCapabilities Caps>
 auto storage_stats(Circuit<Caps> const& circuit) -> CircuitStorageStats {
-	return detail::storage_stats_semantic_v1(circuit.graph_.get());
+	return detail::storage_stats_semantic(circuit.graph_.get());
 }
 
 // Identity-deduplicated storage retained jointly by several circuit roots.
@@ -85,7 +83,7 @@ auto storage_stats(std::span<Circuit<Caps> const> circuits)
 			circuits, std::back_inserter(graphs), [](auto const& circuit) {
 				return static_cast<void const*>(circuit.graph_.get());
 			});
-	return detail::storage_stats_semantic_v1(graphs);
+	return detail::storage_stats_semantic(graphs);
 }
 
 }  // namespace qsvt_tools::circuit

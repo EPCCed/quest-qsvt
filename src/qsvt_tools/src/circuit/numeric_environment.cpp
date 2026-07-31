@@ -1,5 +1,6 @@
 #include "numeric_environment.hpp"
 
+#include <bit>
 #include <cfenv>
 #include <cfloat>
 #include <cstdint>
@@ -56,7 +57,9 @@ auto gradual_underflow_probe() noexcept -> bool {
 	auto const volatile smallest = std::numeric_limits<double>::denorm_min();
 	auto const volatile scale = 1.5;
 	auto const volatile observed = smallest * scale;
-	auto const gradual = observed != 0.0;
+	auto const observed_bits =
+			std::bit_cast<std::uint64_t>(static_cast<double>(observed));
+	auto const gradual = observed_bits != 0U;
 #if defined(__SSE__)
 	_mm_setcsr(saved_control_and_status);
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))

@@ -92,8 +92,8 @@ static_assert(requires(qsvt_tools::GQSVTTransform const& transform) {
 
 }  // namespace
 
-TEST_CASE("reduced controls select the typed multiplication route",
-          "[qsvt_transforms][typed][gqsvt][multiplication][route]") {
+TEST_CASE("reduced controls select the multiplication route",
+          "[qsvt_transforms][gqsvt][multiplication][route]") {
 	auto encoding = admitted_source(1.75);
 
 	for (auto const parity : {GQSVTParity::Odd, GQSVTParity::Even}) {
@@ -119,7 +119,7 @@ TEST_CASE("reduced controls select the typed multiplication route",
 }
 
 TEST_CASE("multiplication publishes exact even and staged odd layouts",
-          "[qsvt_transforms][typed][gqsvt][multiplication][layout]") {
+          "[qsvt_transforms][gqsvt][multiplication][layout]") {
 	auto encoding = admitted_source();
 	auto even_controls = reduced_controls(GQSVTParity::Even);
 	auto odd_controls = reduced_controls(GQSVTParity::Odd);
@@ -150,7 +150,7 @@ TEST_CASE("multiplication publishes exact even and staged odd layouts",
 
 TEST_CASE(
 		"multiplication walk retains the exact structural product order",
-		"[qsvt_transforms][typed][gqsvt][multiplication][recording][storage]") {
+		"[qsvt_transforms][gqsvt][multiplication][recording][storage]") {
 	auto encoding = admitted_source();
 	auto controls = reduced_controls(GQSVTParity::Odd);
 	auto transform = qsvt_tools::create_gqsvt_transform(
@@ -213,7 +213,7 @@ TEST_CASE(
 }
 
 TEST_CASE("multiplication publishes exact reduced degree and source queries",
-          "[qsvt_transforms][typed][gqsvt][multiplication][queries]") {
+          "[qsvt_transforms][gqsvt][multiplication][queries]") {
 	auto encoding = admitted_source();
 	for (auto const degree :
 	     {std::size_t{0U}, std::size_t{1U}, std::size_t{2U}}) {
@@ -244,7 +244,7 @@ TEST_CASE("multiplication publishes exact reduced degree and source queries",
 }
 
 TEST_CASE("multiplication rejects incompatible control and route contracts",
-          "[qsvt_transforms][typed][gqsvt][multiplication][rejection]") {
+          "[qsvt_transforms][gqsvt][multiplication][rejection]") {
 	auto encoding = admitted_source();
 	auto odd = reduced_controls(GQSVTParity::Odd);
 	auto even = reduced_controls(GQSVTParity::Even);

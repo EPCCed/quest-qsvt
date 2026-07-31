@@ -213,7 +213,7 @@ auto mixed_coefficients() -> std::array<std::complex<double>, 3> {
 
 TEST_CASE(
 		"hermitianized QuEST execution matches the independent B18 B19 unitary",
-		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][dense]") {
+		"[qsvt_transforms][gqsvt][hermitianized][quest][dense]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
 	auto controls = admitted_controls(psi, phi);
@@ -234,7 +234,7 @@ TEST_CASE(
 
 TEST_CASE(
 		"hermitianized odd even and C20 blocks match dense and SVD references",
-		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][svd]") {
+		"[qsvt_transforms][gqsvt][hermitianized][quest][svd]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
 	auto controls = admitted_controls(psi, phi);
@@ -304,7 +304,7 @@ TEST_CASE(
 
 TEST_CASE(
 		"hermitianized canonical identity extension preserves padded right space",
-		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][padding]") {
+		"[qsvt_transforms][gqsvt][hermitianized][quest][padding]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
 	auto controls = admitted_controls(psi, phi);
@@ -353,7 +353,7 @@ TEST_CASE(
 
 TEST_CASE(
 		"hermitianized degree zero and postselection probability are exact",
-		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][probability]") {
+		"[qsvt_transforms][gqsvt][hermitianized][quest][probability]") {
 	SECTION("degree zero") {
 		constexpr auto psi = std::array{0.37};
 		constexpr auto phi = std::array{-0.48};
@@ -398,7 +398,7 @@ TEST_CASE(
 
 TEST_CASE(
 		"an outer control detects hermitianized absolute phase",
-		"[qsvt_transforms][typed][gqsvt][hermitianized][quest][controlled_phase]") {
+		"[qsvt_transforms][gqsvt][hermitianized][quest][controlled_phase]") {
 	constexpr auto psi = std::array{0.23, -0.41, 0.17};
 	constexpr auto phi = std::array{0.37, -0.29, 0.61};
 	auto controls = admitted_controls(psi, phi);

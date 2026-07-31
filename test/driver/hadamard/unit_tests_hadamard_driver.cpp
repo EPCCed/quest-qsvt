@@ -225,8 +225,8 @@ TEST_CASE("hadamard driver matvec mode runs end-to-end",
 	CHECK(text.find("\"w_norm\"") == std::string::npos);
 }
 
-TEST_CASE("hadamard driver formats nested typed execution failures",
-          "[hadamard-driver][errors][typed]") {
+TEST_CASE("hadamard driver formats nested execution failures",
+          "[hadamard-driver][errors]") {
 	using namespace qsvt_tools::backend::quest;
 	auto const nested = PrepareError{
 			.code = PrepareErrorCode::lowering_failed,
@@ -274,7 +274,7 @@ TEST_CASE("hadamard driver formats nested typed execution failures",
 }
 
 TEST_CASE("hadamard driver preserves a real generalized staged failure",
-          "[hadamard-driver][errors][typed][generalized]") {
+          "[hadamard-driver][errors][generalized]") {
 	auto transform = direct_identity_transform();
 	auto states = qsvt_tools::hadamard::OverlapStates{
 			.psi = test::support::basis_state(2, 0),

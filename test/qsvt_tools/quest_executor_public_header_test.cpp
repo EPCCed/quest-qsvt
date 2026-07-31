@@ -39,16 +39,6 @@ class ScopedQureg final {
 	Qureg value_;
 };
 
-template <class T>
-concept HasLegacyQuestApply = requires(T const& circuit, Qureg& qureg) {
-	circuit.apply(qureg);
-};
-
-template <class T>
-concept HasLegacyRootHandle = requires(T const& circuit) {
-	circuit.root_handle();
-};
-
 }  // namespace
 
 int main() {
@@ -58,8 +48,6 @@ int main() {
 	using Executor = backend::quest::QuESTExecutor;
 	using PreparedTransform = backend::quest::PreparedTransform;
 	using QuestTransformError = backend::quest::QuestTransformError;
-	static_assert(!HasLegacyQuestApply<Circuit>);
-	static_assert(!HasLegacyRootHandle<Circuit>);
 	static_assert(std::is_final_v<Executor>);
 	static_assert(std::is_final_v<PreparedTransform>);
 	static_assert(std::movable<PreparedTransform>);

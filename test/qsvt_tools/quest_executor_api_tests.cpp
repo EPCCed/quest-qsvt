@@ -117,24 +117,24 @@ TEST_CASE("The executor public surface is complete and strongly typed",
 	                            std::optional<std::uint32_t>>);
 }
 
-TEST_CASE("SemanticCircuitViewV1 is an opaque copy-safe owning token",
+TEST_CASE("SemanticCircuitView is an opaque copy-safe owning token",
           "[quest_executor][quest_executor_api][semantic_view][lifetime]") {
 	STATIC_REQUIRE_FALSE(
-			std::default_initializable<circuit::SemanticCircuitViewV1>);
-	STATIC_REQUIRE(std::copy_constructible<circuit::SemanticCircuitViewV1>);
+			std::default_initializable<circuit::SemanticCircuitView>);
+	STATIC_REQUIRE(std::copy_constructible<circuit::SemanticCircuitView>);
 	STATIC_REQUIRE(
-			std::is_nothrow_move_constructible_v<circuit::SemanticCircuitViewV1>);
+			std::is_nothrow_move_constructible_v<circuit::SemanticCircuitView>);
 	STATIC_REQUIRE(
-			std::is_nothrow_move_assignable_v<circuit::SemanticCircuitViewV1>);
+			std::is_nothrow_move_assignable_v<circuit::SemanticCircuitView>);
 	STATIC_REQUIRE_FALSE(
-			std::constructible_from<circuit::SemanticCircuitViewV1, void const*>);
-	STATIC_REQUIRE_FALSE(PublicDataAccess<circuit::SemanticCircuitViewV1>);
-	STATIC_REQUIRE_FALSE(PublicGetAccess<circuit::SemanticCircuitViewV1>);
-	STATIC_REQUIRE_FALSE(PublicUnwrapAccess<circuit::SemanticCircuitViewV1>);
+			std::constructible_from<circuit::SemanticCircuitView, void const*>);
+	STATIC_REQUIRE_FALSE(PublicDataAccess<circuit::SemanticCircuitView>);
+	STATIC_REQUIRE_FALSE(PublicGetAccess<circuit::SemanticCircuitView>);
+	STATIC_REQUIRE_FALSE(PublicUnwrapAccess<circuit::SemanticCircuitView>);
 
 	auto first = [] {
 		auto source = one_x_circuit();
-		return circuit::semantic_view_v1(source);
+		return circuit::semantic_view(source);
 	}();
 	auto second = std::move(first);
 	first = std::move(first);
@@ -251,7 +251,7 @@ TEST_CASE("PreparedCircuit move state is deterministic and register inert",
 	CHECK(destination.required_qubits() == 1U);
 }
 
-TEST_CASE("Cold preparation failures retain the typed cause and register bits",
+TEST_CASE("Cold preparation failures retain the cause and register bits",
           "[quest_executor][quest_executor_api][error][cold]") {
 	auto source = one_x_circuit();
 	ScopedQureg register_owner{1};

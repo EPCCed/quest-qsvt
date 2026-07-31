@@ -1,4 +1,4 @@
-#include "semantic_view_v1.hpp"
+#include "semantic_view.hpp"
 
 #include <circuit/inspection.hpp>
 
@@ -33,7 +33,7 @@ struct PhysicalNodeHash {
 };
 
 struct PayloadIdentityHash {
-	auto operator()(TypedPayloadIdentityV1 identity) const noexcept
+	auto operator()(TypedPayloadIdentity identity) const noexcept
 			-> std::size_t {
 		auto const first = std::hash<std::size_t>{}(identity.category);
 		auto const second = std::hash<void const*>{}(identity.address);
@@ -96,8 +96,8 @@ void append_scalars(std::string& output, std::span<double const> scalars) {
 }
 
 void append_payload_categories(std::string& output,
-                               SemanticViewV1 const& view,
-                               SemanticCursorV1 cursor,
+                               SemanticView const& view,
+                               SemanticCursor cursor,
                                std::size_t count) {
 	for (std::size_t index = 0; index < count; ++index) {
 		if (index != 0U) {
@@ -110,17 +110,17 @@ void append_payload_categories(std::string& output,
 
 }  // namespace
 
-void walk_semantic_v1(void const* graph, InspectionCallback callback) {
+void walk_semantic(void const* graph, InspectionCallback callback) {
 	if (callback.invoke == nullptr) {
 		std::terminate();
 	}
 	auto const& frozen = graph_from(graph);
-	auto const view = SemanticViewV1{frozen};
-	auto pending = std::vector<SemanticCursorV1>{};
+	auto const view = SemanticView{frozen};
+	auto pending = std::vector<SemanticCursor>{};
 	pending.push_back(value_or_terminate(view.root()));
 	auto node_keys = std::unordered_map<PhysicalNodeIdentity, std::uint64_t,
 	                                    PhysicalNodeHash>{};
-	auto payload_keys = std::unordered_map<TypedPayloadIdentityV1, std::uint64_t,
+	auto payload_keys = std::unordered_map<TypedPayloadIdentity, std::uint64_t,
 	                                       PayloadIdentityHash>{};
 	auto callback_payload_keys = std::vector<PayloadKey>{};
 
@@ -166,7 +166,7 @@ void walk_semantic_v1(void const* graph, InspectionCallback callback) {
 	}
 }
 
-auto required_qubits_semantic_v1(void const* graph) noexcept -> std::uint32_t {
+auto required_qubits_semantic(void const* graph) noexcept -> std::uint32_t {
 	if (graph == nullptr) {
 		std::terminate();
 	}
@@ -182,17 +182,17 @@ auto required_qubits_semantic_v1(void const* graph) noexcept -> std::uint32_t {
 	return maximum + 1U;
 }
 
-auto logical_gate_count_semantic_v1(void const* graph) -> std::size_t {
-	return logical_gate_count_checked_v1(graph_from(graph)).value;
+auto logical_gate_count_semantic(void const* graph) -> std::size_t {
+	return logical_gate_count_checked(graph_from(graph)).value;
 }
 
-auto format_semantic_v1(void const* graph) -> std::string {
+auto format_semantic(void const* graph) -> std::string {
 	auto const& frozen = graph_from(graph);
-	auto const view = SemanticViewV1{frozen};
+	auto const view = SemanticView{frozen};
 	enum class EventKind : std::uint8_t { enter, close };
 	struct Event {
 		EventKind kind{};
-		SemanticCursorV1 cursor{};
+		SemanticCursor cursor{};
 		bool leading_space{};
 	};
 

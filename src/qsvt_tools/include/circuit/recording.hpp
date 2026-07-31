@@ -1,6 +1,5 @@
 #pragma once
 
-#include <circuit/ir_family.hpp>
 #include <circuit/backend.hpp>
 #include <circuit/circuit.hpp>
 #include <circuit/values.hpp>
@@ -103,7 +102,7 @@ static_assert(backend_covers_registry_v<RecordingBackend>);
 
 namespace detail {
 
-[[nodiscard]] auto record_semantic_v1(void const* graph)
+[[nodiscard]] auto record_semantic(void const* graph)
 		-> std::expected<Recording, RecordingError>;
 
 }  // namespace detail
@@ -112,7 +111,7 @@ template <CircuitCapabilities Caps>
 auto record(Circuit<Caps> const& circuit)
 		-> std::expected<Recording, RecordingError> {
 	auto graph = circuit.graph_;
-	return detail::record_semantic_v1(graph.get());
+	return detail::record_semantic(graph.get());
 }
 
 }  // namespace qsvt_tools::circuit

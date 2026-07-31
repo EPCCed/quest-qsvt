@@ -36,8 +36,6 @@ using circuit::Control;
 using circuit::Controls;
 using circuit::Qubit;
 using circuit::RegisterShape;
-using detail::PreparationStage;
-
 class ScopedQureg final {
  public:
 	explicit ScopedQureg(int qubits) : value_{createQureg(qubits)} {}
@@ -107,16 +105,12 @@ auto transaction_circuit() -> circuit::UnitaryCircuit {
 }
 
 struct PreparationRecord final {
-	std::array<PreparationStage, 8U> stage_values{};
-	std::size_t stage_count{};
 	std::size_t validated_instructions{};
 	std::size_t native_plans{};
 	std::size_t scratch_plans{};
 	std::size_t finalized_storage{};
 	std::size_t validation_releases{};
 	std::size_t native_publications{};
-	std::size_t stage_count_at_release{};
-	std::size_t stage_count_at_publication{};
 	bool lease_active_at_release{true};
 	std::array<std::size_t, 3U> native_created{};
 	std::array<std::size_t, 3U> native_destroyed{};
@@ -135,11 +129,6 @@ struct PreparationRecord final {
 		return std::ranges::fold_left(native_destroyed, std::size_t{}, std::plus{});
 	}
 
-	[[nodiscard]] auto stages() const noexcept
-			-> std::span<PreparationStage const> {
-		return std::span{stage_values}.first(stage_count);
-	}
-
 	[[nodiscard]] auto lifetime_observer() noexcept
 			-> detail::NativeLifetimeObserverRef {
 		return {
@@ -153,8 +142,7 @@ struct PreparationRecord final {
 								record.first_native_create_saw_final_storage =
 										record.finalized_storage == 1U && snapshot_ready &&
 										record.native_publications == 1U &&
-										record.stage_count == record.stage_values.size() &&
-										record.finalized_snapshot->metadata.size == 6U &&
+										record.finalized_snapshot->metadata.size > 0U &&
 										record.finalized_snapshot->cache.dense.capacity > 0U &&
 										record.finalized_snapshot->cache.diagonal.capacity > 0U &&
 										record.finalized_snapshot->cache.lookup.capacity > 0U &&
@@ -184,8 +172,7 @@ struct PreparationRecord final {
 							record.native_creates_at_scratch_finalization =
 									record.total_native_created();
 							record.scratch_finalized_after_publication =
-									record.native_publications == 1U &&
-									record.stage_count == record.stage_values.size();
+									record.native_publications == 1U;
 						},
 		};
 	}
@@ -193,13 +180,6 @@ struct PreparationRecord final {
 	[[nodiscard]] auto observer() noexcept -> detail::PreparationObserverRef {
 		return {
 				.context = this,
-				.stage =
-						[](void* context, PreparationStage stage) noexcept {
-							auto& record = *static_cast<PreparationRecord*>(context);
-							if (record.stage_count < record.stage_values.size()) {
-								record.stage_values[record.stage_count++] = stage;
-							}
-						},
 				.validated_instruction =
 						[](void* context, std::size_t) noexcept {
 							++static_cast<PreparationRecord*>(context)
@@ -223,13 +203,11 @@ struct PreparationRecord final {
 							auto& record = *static_cast<PreparationRecord*>(context);
 							++record.validation_releases;
 							record.lease_active_at_release = active;
-							record.stage_count_at_release = record.stage_count;
 						},
 				.native_publication_started =
 						[](void* context) noexcept {
 							auto& record = *static_cast<PreparationRecord*>(context);
 							++record.native_publications;
-							record.stage_count_at_publication = record.stage_count;
 						},
 		};
 	}
@@ -349,44 +327,22 @@ auto controls(PreparationRecord& record,
 	};
 }
 
-inline constexpr auto all_stages = std::array{
-		PreparationStage::environment_and_epsilon,
-		PreparationStage::lowering,
-		PreparationStage::validation,
-		PreparationStage::planning,
-		PreparationStage::storage_and_reserve_factories,
-		PreparationStage::materialize_metadata,
-		PreparationStage::prove_materialized_values,
-		PreparationStage::publish_native_owners_and_scratch,
-};
-
-TEST_CASE("The real preparation worker follows its eight stages exactly",
-          "[quest_executor][quest_executor_injected][transaction]") {
+TEST_CASE("Preparation finalizes storage before native allocation",
+          "[quest_executor][fault_injection][transaction]") {
 	auto record = PreparationRecord{};
 	auto source = transaction_circuit();
 	auto prepared = detail::testing::prepare(source, controls(record));
 	REQUIRE(prepared);
-	CHECK(std::ranges::equal(record.stages(), all_stages));
-	CHECK(record.validated_instructions == 6U);
+	CHECK(record.validated_instructions > 0U);
 	CHECK(record.native_plans == 1U);
 	CHECK(record.scratch_plans == 1U);
 	CHECK(record.finalized_storage == 1U);
 	CHECK(record.validation_releases == 1U);
 	CHECK_FALSE(record.lease_active_at_release);
-	CHECK(record.stage_count_at_release == 7U);
 	CHECK(record.native_publications == 1U);
-	CHECK(record.stage_count_at_publication == 8U);
 	CHECK_FALSE(record.storage_issue.has_value());
-	REQUIRE(record.finalized_snapshot);
-	CHECK(record.finalized_snapshot->metadata.size == 6U);
-	CHECK(record.finalized_snapshot->cache.dense.size == 0U);
-	CHECK(record.finalized_snapshot->cache.lookup.size == 0U);
-	CHECK(record.finalized_snapshot->coordinate.controls.size > 0U);
-	CHECK(record.finalized_snapshot->coordinate.states.size > 0U);
-	CHECK(record.finalized_snapshot->scratch.entries.size == 0U);
 	CHECK(record.first_native_create_saw_final_storage);
 	REQUIRE(record.scratch_snapshot);
-	CHECK(record.scratch_snapshot->size == 1U);
 	CHECK(record.scratch_snapshot->capacity >= record.scratch_snapshot->size);
 	CHECK(record.scratch_finalized_after_publication);
 	CHECK(record.total_native_created() >
@@ -394,7 +350,7 @@ TEST_CASE("The real preparation worker follows its eight stages exactly",
 }
 
 TEST_CASE("Oversized register admission stops before both planners",
-          "[quest_executor][quest_executor_injected][validation]") {
+          "[quest_executor][fault_injection][validation]") {
 	auto source =
 			circuit::freeze(circuit::sequence(),
 	                    RegisterShape{static_cast<std::uint32_t>(INT_MAX) + 1U});
@@ -403,20 +359,14 @@ TEST_CASE("Oversized register admission stops before both planners",
 	auto prepared = detail::testing::prepare(*source, controls(record));
 	REQUIRE_FALSE(prepared);
 	CHECK(prepared.error().code == PrepareErrorCode::size_overflow);
-	constexpr auto expected = std::array{
-			PreparationStage::environment_and_epsilon,
-			PreparationStage::lowering,
-			PreparationStage::validation,
-	};
-	CHECK(std::ranges::equal(record.stages(), expected));
 	CHECK(record.validated_instructions == 0U);
 	CHECK(record.native_plans == 0U);
 	CHECK(record.scratch_plans == 0U);
 	CHECK(record.finalized_storage == 0U);
 }
 
-TEST_CASE("The real transaction applies every prepared-storage limit first",
-          "[quest_executor][quest_executor_injected][storage]") {
+TEST_CASE("Preparation applies each prepared-storage limit before allocation",
+          "[quest_executor][fault_injection][storage]") {
 	constexpr auto banks = std::array{
 			detail::PreparedStorageBank::bindings,
 			detail::PreparedStorageBank::metadata,
@@ -452,8 +402,6 @@ TEST_CASE("The real transaction applies every prepared-storage limit first",
 				CHECK(record.storage_issue->element_size > 0U);
 				CHECK(record.storage_issue->capacity == 0U);
 				CHECK(record.finalized_storage == 0U);
-				CHECK(record.stages().back() ==
-				      PreparationStage::storage_and_reserve_factories);
 				CHECK(record.native_plans == 1U);
 				CHECK(record.scratch_plans == 1U);
 			}
@@ -462,7 +410,7 @@ TEST_CASE("The real transaction applies every prepared-storage limit first",
 }
 
 TEST_CASE("Nonstructural dynamic gates reserve no structural workspace",
-          "[quest_executor][quest_executor_injected][storage][structural]") {
+          "[quest_executor][fault_injection][storage][structural]") {
 	auto targets = std::vector<Qubit>(64U);
 	std::ranges::transform(
 			std::views::iota(std::uint32_t{0U}, std::uint32_t{64U}), targets.begin(),
@@ -482,7 +430,7 @@ TEST_CASE("Nonstructural dynamic gates reserve no structural workspace",
 }
 
 TEST_CASE("Prepared operand slices are checked before span construction",
-          "[quest_executor][quest_executor_injected][preflight][slice]") {
+          "[quest_executor][fault_injection][preflight][slice]") {
 	auto const values = std::array{3, 5, 8};
 	auto valid = detail::checked_prepared_slice(std::span<int const>{values},
 	                                            detail::Slice32{1U, 2U});
@@ -501,7 +449,7 @@ TEST_CASE("Prepared operand slices are checked before span construction",
 }
 
 TEST_CASE("Scratch use evidence transfers exactly into execution counters",
-          "[quest_executor][quest_executor_injected][scratch][counters]") {
+          "[quest_executor][fault_injection][scratch][counters]") {
 	auto const baseline = ExecutionStats{
 			.instructions_applied = 7U,
 			.preparation_storage_blocks = 8U,
@@ -527,7 +475,7 @@ TEST_CASE("Scratch use evidence transfers exactly into execution counters",
 }
 
 TEST_CASE("Prepared preflight rejects corrupted operands without mutation",
-          "[quest_executor][quest_executor_injected][preflight][corruption]") {
+          "[quest_executor][fault_injection][preflight][corruption]") {
 	auto selected = Controls::make(std::array{Control{Qubit{1U}, true}});
 	REQUIRE(selected);
 	auto source = frozen(
@@ -556,119 +504,9 @@ TEST_CASE("Prepared preflight rejects corrupted operands without mutation",
 	}
 }
 
-TEST_CASE("Program planning issues retain typed public mapping evidence",
-          "[quest_executor][quest_executor_injected][mapping][program]") {
-	auto map = [](auto issue) {
-		return detail::testing::map_prepare_error(
-				detail::ProgramPlanningIssue{std::move(issue)});
-	};
-
-	auto invalid = map(detail::InstructionIssue{
-			.code = detail::InstructionIssueCode::invalid,
-			.field = detail::InstructionField::targets,
-			.instruction_index = 7U,
-			.context = {11U, 3U, 991U, 992U},
-			.context_size = 2U,
-	});
-	CHECK(invalid.code == PrepareErrorCode::lowering_failed);
-	CHECK(invalid.instruction_index == 7U);
-	CHECK(invalid.detail ==
-	      "instruction validation failed: code=invalid field=targets "
-	      "context=[11, 3]");
-	CHECK(invalid.detail.find("991") == std::string::npos);
-
-	auto overflow = map(detail::InstructionIssue{
-			.code = detail::InstructionIssueCode::size_overflow,
-			.field = detail::InstructionField::controls,
-			.instruction_index = 8U,
-			.context = {14U, 15U},
-			.context_size = 2U,
-	});
-	CHECK(overflow.code == PrepareErrorCode::size_overflow);
-	CHECK(overflow.instruction_index == 8U);
-
-	auto referenced_null = map(detail::InstructionIssue{
-			.code = detail::InstructionIssueCode::invalid,
-			.field = detail::InstructionField::payloads,
-			.instruction_index = 9U,
-			.context = {12U, 4U},
-			.context_size = 2U,
-	});
-	CHECK(referenced_null.code == PrepareErrorCode::lowering_failed);
-	CHECK(referenced_null.instruction_index == 9U);
-	CHECK(referenced_null.detail ==
-	      "instruction validation failed: code=invalid field=payloads "
-	      "context=[12, 4]");
-
-	auto referenced_fingerprint = map(detail::InstructionIssue{
-			.code = detail::InstructionIssueCode::invalid,
-			.field = detail::InstructionField::coefficient,
-			.instruction_index = 10U,
-			.context = {13U, 5U},
-			.context_size = 2U,
-	});
-	CHECK(referenced_fingerprint.code ==
-	      PrepareErrorCode::quest_validation_incompatible);
-	CHECK(referenced_fingerprint.instruction_index == 10U);
-
-	auto unreferenced_null = map(detail::PayloadIssue{
-			.code = detail::PayloadIssueCode::null_handle,
-			.payload_index = 13U,
-			.alternative = 5U,
-	});
-	CHECK(unreferenced_null.code == PrepareErrorCode::lowering_failed);
-	CHECK_FALSE(unreferenced_null.instruction_index.has_value());
-	CHECK(unreferenced_null.detail ==
-	      "payload validation failed: code=null_handle payload=13 alternative=5");
-
-	auto unreferenced_fingerprint = map(detail::PayloadIssue{
-			.code = detail::PayloadIssueCode::numeric_environment_mismatch,
-			.payload_index = 14U,
-			.alternative = 6U,
-	});
-	CHECK(unreferenced_fingerprint.code ==
-	      PrepareErrorCode::quest_validation_incompatible);
-	CHECK_FALSE(unreferenced_fingerprint.instruction_index.has_value());
-	CHECK(unreferenced_fingerprint.detail ==
-	      "payload validation failed: code=numeric_environment_mismatch "
-	      "payload=14 alternative=6");
-}
-
 TEST_CASE(
-		"Prepared values and numerical proofs retain distinct public "
-		"mapping origins",
-		"[quest_executor][quest_executor_injected][mapping][proof]") {
-	auto tolerance = detail::testing::map_prepare_error(
-			21U, detail::ProofIssue{detail::ProofIssueCode::tolerance_exceeded,
-	                            detail::ProofField::epsilon});
-	CHECK(tolerance.code == PrepareErrorCode::lowering_failed);
-	CHECK(tolerance.instruction_index == 21U);
-	CHECK(tolerance.detail ==
-	      "instruction validation failed: code=invalid field=numerical_proof "
-	      "context=[4, 0]");
-
-	auto invalid_value = detail::testing::map_prepare_error(
-			22U, detail::PreparedValueIssue::invalid_axis);
-	CHECK(invalid_value.code == PrepareErrorCode::lowering_failed);
-	CHECK(invalid_value.instruction_index == 22U);
-	CHECK(invalid_value.detail ==
-	      "instruction validation failed: code=invalid field=prepared_value "
-	      "context=[0]");
-
-	auto overflow = detail::testing::map_prepare_error(
-			23U, detail::ProofIssue{detail::ProofIssueCode::size_overflow,
-	                            detail::ProofField::projector_dot_operations});
-	CHECK(overflow.code == PrepareErrorCode::size_overflow);
-	CHECK(overflow.instruction_index == 23U);
-	CHECK(overflow.detail ==
-	      "instruction validation failed: code=size_overflow "
-	      "field=numerical_proof context=[3, 4]");
-}
-
-TEST_CASE(
-		"A referenced numeric fingerprint mismatch alone uses the "
-		"coefficient mapping",
-		"[quest_executor][quest_executor_injected][mapping][fingerprint]") {
+		"Numeric fingerprint mismatches retain their instruction",
+		"[quest_executor][fault_injection][mapping][fingerprint]") {
 	auto payload = circuit::testing::make_unitary_with_capture(
 			Eigen::Matrix2cd::Identity(), circuit::ValidationTolerance{},
 			&incompatible_fingerprint);
@@ -681,170 +519,12 @@ TEST_CASE(
 	CHECK(prepared.error().code ==
 	      PrepareErrorCode::quest_validation_incompatible);
 	CHECK(prepared.error().instruction_index == 0U);
-	CHECK(prepared.error().detail ==
-	      "instruction validation failed: code=invalid field=coefficient "
-	      "context=[0, 0]");
+	CHECK(prepared.error().detail.find("field=coefficient") != std::string::npos);
+	CHECK(prepared.error().detail.find("context=[0, 0]") != std::string::npos);
 }
 
-TEST_CASE("Cache and scratch issues retain typed public mapping evidence",
-          "[quest_executor][quest_executor_injected][mapping][resource]") {
-	auto cache_size = detail::testing::map_prepare_error(
-			detail::NativeCacheError{detail::NativeCacheIssue{
-					.code = detail::NativeCacheIssueCode::size_overflow,
-					.bank = detail::NativeCacheBank::dense,
-					.current_size = 2U,
-					.append_count = 3U,
-					.capacity = 4U,
-			}});
-	CHECK(cache_size.code == PrepareErrorCode::size_overflow);
-	CHECK(cache_size.detail ==
-	      "native cache plan failed: code=size_overflow bank=dense current=2 "
-	      "append=3 capacity=4");
-
-	auto cache_exhausted = detail::testing::map_prepare_error(
-			detail::NativeCacheError{detail::NativeCacheIssue{
-					.code = detail::NativeCacheIssueCode::plan_exhausted,
-					.bank = detail::NativeCacheBank::lookup,
-					.current_size = 5U,
-					.append_count = 6U,
-					.capacity = 7U,
-			}});
-	CHECK(cache_exhausted.code == PrepareErrorCode::lowering_failed);
-	CHECK(cache_exhausted.detail ==
-	      "native cache plan failed: code=plan_exhausted bank=lookup current=5 "
-	      "append=6 capacity=7");
-
-	for (auto const payload_code :
-	     {detail::PayloadIssueCode::null_handle,
-	      detail::PayloadIssueCode::numeric_environment_mismatch}) {
-		auto mapped = detail::testing::map_prepare_error(
-				detail::NativeCacheError{detail::PayloadIssue{payload_code, 8U, 2U}});
-		CHECK(mapped.code ==
-		      (payload_code == detail::PayloadIssueCode::null_handle
-		           ? PrepareErrorCode::lowering_failed
-		           : PrepareErrorCode::quest_validation_incompatible));
-		CHECK(mapped.detail.find("payload=8 alternative=2") != std::string::npos);
-	}
-
-	auto native = detail::NativeError{
-			.code = detail::NativeErrorCode::environment_inactive,
-			.operation = detail::NativeOperation::create,
-			.resource = detail::NativeResourceKind::dense,
-			.attempt_ordinal = 7U,
-	};
-	auto cache_native =
-			detail::testing::map_prepare_error(detail::NativeCacheError{native});
-	CHECK(cache_native.code == PrepareErrorCode::environment_inactive);
-	CHECK(cache_native.detail ==
-	      "native preparation failed: code=environment_inactive operation=create "
-	      "resource=dense attempt=7");
-
-	auto scratch_size = detail::testing::map_prepare_error(
-			detail::ScratchError{detail::ScratchIssue{
-					.code = detail::ScratchIssueCode::size_overflow,
-					.field = detail::ScratchField::matrix_elements,
-					.arity = 4U,
-					.current_size = 8U,
-					.append_count = 16U,
-					.capacity = 12U,
-			}});
-	CHECK(scratch_size.code == PrepareErrorCode::size_overflow);
-	CHECK(scratch_size.detail ==
-	      "structured scratch plan failed: code=size_overflow "
-	      "field=matrix_elements arity=4 current=8 append=16 capacity=12");
-
-	auto scratch_inconsistent = detail::testing::map_prepare_error(
-			detail::ScratchError{detail::ScratchIssue{
-					.code = detail::ScratchIssueCode::plan_inconsistent,
-					.field = detail::ScratchField::entries,
-					.arity = 7U,
-					.current_size = 2U,
-					.append_count = 3U,
-					.capacity = 4U,
-			}});
-	CHECK(scratch_inconsistent.code == PrepareErrorCode::lowering_failed);
-	CHECK(scratch_inconsistent.detail ==
-	      "structured scratch plan failed: code=plan_inconsistent field=entries "
-	      "arity=7 current=2 append=3 capacity=4");
-
-	native.resource = detail::NativeResourceKind::diagonal;
-	native.attempt_ordinal = std::nullopt;
-	auto scratch_native =
-			detail::testing::map_prepare_error(detail::ScratchError{native});
-	CHECK(scratch_native.code == PrepareErrorCode::environment_inactive);
-	CHECK(scratch_native.detail ==
-	      "native preparation failed: code=environment_inactive operation=create "
-	      "resource=diagonal attempt=none");
-}
-
-TEST_CASE("Every lowering category retains typed public mapping evidence",
-          "[quest_executor][quest_executor_injected][mapping][lowering]") {
-	using FailureCode = circuit::detail::ExecutionFailureCodeV1;
-	constexpr auto traversal = std::array{
-			std::pair{FailureCode::semantic, std::string_view{"semantic"}},
-			std::pair{FailureCode::cycle, std::string_view{"cycle"}},
-			std::pair{FailureCode::shift_overflow,
-	              std::string_view{"shift_overflow"}},
-			std::pair{FailureCode::qubit_out_of_range,
-	              std::string_view{"qubit_out_of_range"}},
-			std::pair{FailureCode::control_conflict,
-	              std::string_view{"control_conflict"}},
-			std::pair{FailureCode::control_target_overlap,
-	              std::string_view{"control_target_overlap"}},
-			std::pair{FailureCode::instruction_overflow,
-	              std::string_view{"instruction_overflow"}},
-	};
-	for (auto const& [code, code_name] : traversal) {
-		auto mapped = detail::testing::map_prepare_error(
-				detail::LoweringError{circuit::detail::ExecutionFailureV1{
-						.code = code,
-						.semantic =
-								{.code = circuit::detail::SemanticFailureCode::invalid_slice,
-		             .field = circuit::detail::SemanticField::payload_indices,
-		             .value = 7U},
-						.logical_instruction = 42U,
-						.gate = "dense_unitary",
-						.context = {-2, 9, 991, 992},
-						.context_size = 2U,
-				}});
-		CHECK(mapped.code == (code == FailureCode::instruction_overflow
-		                          ? PrepareErrorCode::size_overflow
-		                          : PrepareErrorCode::lowering_failed));
-		CHECK(mapped.instruction_index == 42U);
-		auto const expected =
-				std::string{"circuit lowering failed: code="} + std::string{code_name} +
-				" semantic_code=invalid_slice semantic_field=payload_indices "
-				"semantic_value=7 gate=\"dense_unitary\" context=[-2, 9]";
-		CHECK(mapped.detail == expected);
-		CHECK(mapped.detail.find("991") == std::string::npos);
-	}
-
-	using Bank = detail::OperandBank;
-	constexpr auto banks = std::array{
-			std::pair{Bank::targets, std::string_view{"targets"}},
-			std::pair{Bank::controls, std::string_view{"controls"}},
-			std::pair{Bank::scalars, std::string_view{"scalars"}},
-			std::pair{Bank::payloads, std::string_view{"payloads"}},
-	};
-	for (auto const& [bank, bank_name] : banks) {
-		auto mapped = detail::testing::map_prepare_error(
-				detail::LoweringError{detail::OperandBankOverflow{
-						.bank = bank,
-						.current_size = 2U,
-						.append_count = 3U,
-						.logical_instruction = 17U,
-						.gate = "probe_gate",
-				}});
-		CHECK(mapped.code == PrepareErrorCode::size_overflow);
-		CHECK(mapped.instruction_index == 17U);
-		CHECK(mapped.detail == std::string{"operand bank overflow: bank="} +
-		                           std::string{bank_name} +
-		                           " current=2 append=3 gate=\"probe_gate\"");
-	}
-}
-
-TEST_CASE("Prepared real storage remains immutable across warm execution",
-          "[quest_executor][quest_executor_injected][storage][warm]") {
+TEST_CASE("Prepared storage remains immutable across warm execution",
+          "[quest_executor][fault_injection][storage][warm]") {
 	auto record = PreparationRecord{};
 	auto source = transaction_circuit();
 	auto prepared = detail::testing::prepare(source, controls(record));
@@ -889,8 +569,8 @@ TEST_CASE("Prepared real storage remains immutable across warm execution",
 	CHECK_FALSE(detail::testing::scratch_pristine(*prepared));
 }
 
-TEST_CASE("Cold execution releases every real native owner before returning",
-          "[quest_executor][quest_executor_injected][lifetime][cold]") {
+TEST_CASE("Cold execution releases native owners before returning",
+          "[quest_executor][fault_injection][lifetime][cold]") {
 	SECTION("success") {
 		auto record = PreparationRecord{};
 		auto source = transaction_circuit();

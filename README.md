@@ -114,7 +114,10 @@ The installed target boundary is `quest_qsvt::circuit_core`,
 `quest_qsvt::hadamard`. Those concrete targets, and the ON-mode
 `quest_qsvt::qsvt_tools` aggregate through them, bring QuEST into the dependency
 closure. A core-only installed package neither searches for QuEST nor exports
-those three targets.
+those three targets. QuEST-enabled consumer projects must enable both C and C++
+because `QuEST::QuEST` publicly requires C11 and C++17; compatibility is checked
+by compiling and linking the real executor consumer rather than a separate
+configure-time API probe.
 
 ## Usage
 
@@ -298,7 +301,7 @@ execution helpers destroy their temporary prepared owner before returning.
 The degree-100, `1024 x 1024` standard-QSVT model uses a `2048 x 2048`
 complex-double block-encoding payload: `67,108,864` bytes, exactly `64 MiB`.
 A fully expanded 201-occurrence operation vector would retain `12.5625 GiB`
-of matrix coefficients. The typed circuit instead keeps that one `64 MiB`
+of matrix coefficients. The immutable circuit instead keeps that one `64 MiB`
 unique dense payload plus graph and scalar metadata; `64 MiB` is not a claim
 about total persistent storage or process RSS. Inspect persistent storage with
 `circuit::storage_stats(transform.circuit())`, then prepare once with
@@ -428,7 +431,7 @@ This implementation supports Generalized QSVT extensions:
 
 ## Roadmap: Deterministic Core, Then Channels and Stochastic QSVT
 
-The current milestone completes the backend-neutral typed immutable
+The current milestone completes the backend-neutral immutable
 deterministic circuit DAG and its dedicated QuEST executor while preserving
 deterministic QSP/QSVT semantics. The circuit registry remains unitary;
 route-level projection and postselection stay in transform metadata and

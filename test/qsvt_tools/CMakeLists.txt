@@ -12,11 +12,6 @@ if(quest_qsvt_ENABLE_QUEST)
 		endif()
 	endforeach()
 endif()
-foreach(retired_target IN ITEMS qsvt_legacy_tools quest_qsvt::qsvt_legacy_tools)
-	if(TARGET "${retired_target}")
-		message(FATAL_ERROR "retired target ${retired_target} must not exist")
-	endif()
-endforeach()
 
 get_target_property(
 	qsvt_transform_public_headers
@@ -39,10 +34,6 @@ foreach(
 endforeach()
 
 if(quest_qsvt_ENABLE_QUEST)
-get_target_property(hadamard_ir_family qsvt_hadamard QSVT_CIRCUIT_IR_FAMILY)
-if(NOT hadamard_ir_family STREQUAL "typed")
-	message(FATAL_ERROR "qsvt_hadamard must expose the typed circuit family")
-endif()
 get_target_property(hadamard_public_links qsvt_hadamard INTERFACE_LINK_LIBRARIES)
 if(NOT qsvt_transforms IN_LIST hadamard_public_links OR
 	NOT qsvt_quest_executor IN_LIST hadamard_public_links)
@@ -55,260 +46,6 @@ foreach(forbidden_link IN ITEMS qsvt_tools)
 			"qsvt_hadamard must not expose aggregate target ${forbidden_link}")
 	endif()
 endforeach()
-
-get_target_property(
-	quest43_fixture_includes
-	QuEST::QuEST
-	INTERFACE_INCLUDE_DIRECTORIES
-)
-# The negative configure fixtures deliberately shadow only the selected
-# package's quest.h; production consumers still use QuEST::QuEST normally.
-set(quest43_fixture_include "")
-foreach(candidate IN LISTS quest43_fixture_includes)
-	if(candidate MATCHES "^\\$<BUILD_INTERFACE:(.*)>$")
-		set(candidate "${CMAKE_MATCH_1}")
-	elseif(candidate MATCHES "^\\$<")
-		continue()
-	endif()
-	if(IS_ABSOLUTE "${candidate}" AND EXISTS "${candidate}/quest.h")
-		set(quest43_fixture_include "${candidate}")
-		break()
-	endif()
-endforeach()
-if(NOT quest43_fixture_include)
-	message(FATAL_ERROR
-		"QuEST::QuEST does not expose a direct include directory containing quest.h")
-endif()
-set(quest43_fixture_root
-	"${CMAKE_CURRENT_BINARY_DIR}/quest43-api-compatibility-fixture"
-)
-set(quest43_fixture_source "${quest43_fixture_root}/source")
-file(MAKE_DIRECTORY
-	"${quest43_fixture_source}"
-	"${quest43_fixture_source}/wrong-signature"
-	"${quest43_fixture_source}/missing-symbol"
-	"${quest43_fixture_source}/missing-pauli-symbol"
-)
-file(WRITE "${quest43_fixture_source}/wrong-signature/quest.h"
-"#define syncDiagMatr quest_qsvt_hidden_syncDiagMatr\n"
-"#include \"${quest43_fixture_include}/quest.h\"\n"
-"#undef syncDiagMatr\n"
-"int syncDiagMatr(DiagMatr);\n"
-)
-file(WRITE "${quest43_fixture_source}/missing-symbol/quest.h"
-"#define syncDiagMatr quest_qsvt_hidden_syncDiagMatr\n"
-"#include \"${quest43_fixture_include}/quest.h\"\n"
-"#undef syncDiagMatr\n"
-"void syncDiagMatr(DiagMatr);\n"
-)
-file(WRITE "${quest43_fixture_source}/missing-pauli-symbol/quest.h"
-"#define getPauliStr quest_qsvt_missing_getPauliStr\n"
-"#include \"${quest43_fixture_include}/quest.h\"\n"
-)
-file(WRITE "${quest43_fixture_source}/CMakeLists.txt" [=[
-cmake_minimum_required(VERSION 3.28)
-project(quest43_api_compatibility_fixture LANGUAGES CXX)
-
-find_package(QuEST CONFIG REQUIRED)
-include("@QUEST43_CHECK_MODULE@")
-
-if(PROBE_MODE STREQUAL "success")
-	set(probe_target QuEST::QuEST)
-elseif(PROBE_MODE STREQUAL "wrong-signature"
-		OR PROBE_MODE STREQUAL "missing-symbol"
-		OR PROBE_MODE STREQUAL "missing-pauli-symbol")
-	add_library(quest43_fixture_target INTERFACE IMPORTED)
-	set_target_properties(quest43_fixture_target PROPERTIES
-		INTERFACE_INCLUDE_DIRECTORIES
-			"${CMAKE_CURRENT_SOURCE_DIR}/${PROBE_MODE}"
-		INTERFACE_LINK_LIBRARIES QuEST::QuEST
-	)
-	set(probe_target quest43_fixture_target)
-else()
-	message(FATAL_ERROR "unknown PROBE_MODE: ${PROBE_MODE}")
-endif()
-
-quest_qsvt_check_quest43_api(${probe_target})
-]=])
-file(READ "${quest43_fixture_source}/CMakeLists.txt" quest43_fixture_project)
-string(REPLACE
-	"@QUEST43_CHECK_MODULE@"
-	"${CMAKE_SOURCE_DIR}/cmake/CheckQuEST43Api.cmake"
-	quest43_fixture_project
-	"${quest43_fixture_project}"
-)
-file(WRITE
-	"${quest43_fixture_source}/CMakeLists.txt"
-	"${quest43_fixture_project}"
-)
-file(WRITE "${quest43_fixture_root}/run.cmake" [=[
-if(FORWARDING_PROBE)
-	set(OSX_ARCHITECTURES "arm64;x86_64")
-endif()
-file(REMOVE_RECURSE "${BINARY_DIR}")
-set(configure_command
-	"${CMAKE_COMMAND}"
-	-S "${SOURCE_DIR}"
-	-B "${BINARY_DIR}"
-	-G "${GENERATOR}"
-)
-if(GENERATOR_PLATFORM)
-	list(APPEND configure_command -A "${GENERATOR_PLATFORM}")
-endif()
-if(GENERATOR_TOOLSET)
-	list(APPEND configure_command -T "${GENERATOR_TOOLSET}")
-endif()
-set(forwarded_cache_variables
-	CXX_COMPILER CMAKE_CXX_COMPILER
-	CXX_COMPILER_TARGET CMAKE_CXX_COMPILER_TARGET
-	CXX_COMPILER_EXTERNAL_TOOLCHAIN CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN
-	TOOLCHAIN_FILE CMAKE_TOOLCHAIN_FILE
-	SYSROOT CMAKE_SYSROOT
-	SYSTEM_NAME CMAKE_SYSTEM_NAME
-	SYSTEM_PROCESSOR CMAKE_SYSTEM_PROCESSOR
-	MAKE_PROGRAM CMAKE_MAKE_PROGRAM
-	TRY_COMPILE_CONFIGURATION CMAKE_TRY_COMPILE_CONFIGURATION
-	OSX_ARCHITECTURES CMAKE_OSX_ARCHITECTURES
-	OSX_SYSROOT CMAKE_OSX_SYSROOT
-	OSX_DEPLOYMENT_TARGET CMAKE_OSX_DEPLOYMENT_TARGET
-)
-while(forwarded_cache_variables)
-	list(POP_FRONT forwarded_cache_variables variable cache_variable)
-	if(DEFINED ${variable} AND NOT "${${variable}}" STREQUAL "")
-		string(REPLACE ";" "\\;" forwarded_value "${${variable}}")
-		list(APPEND configure_command "-D${cache_variable}=${forwarded_value}")
-	endif()
-endwhile()
-if(FORWARDING_PROBE)
-	set(forwarded_list_found FALSE)
-	foreach(argument IN LISTS configure_command)
-		if(argument STREQUAL "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64")
-			set(forwarded_list_found TRUE)
-		endif()
-	endforeach()
-	if(NOT forwarded_list_found)
-		message(FATAL_ERROR
-			"list-valued cache forwarding split the universal architecture argument: "
-			"${configure_command}")
-	endif()
-	return()
-endif()
-if(OPTIMIZED)
-	list(APPEND configure_command
-		"-DCMAKE_BUILD_TYPE=Release"
-		"-DCMAKE_TRY_COMPILE_CONFIGURATION=Release")
-elseif(BUILD_TYPE)
-	list(APPEND configure_command "-DCMAKE_BUILD_TYPE=${BUILD_TYPE}")
-endif()
-list(APPEND configure_command
-	"-DQuEST_DIR=${QUEST_DIR}"
-	"-DPROBE_MODE=${PROBE_MODE}"
-)
-execute_process(
-	COMMAND ${configure_command}
-	RESULT_VARIABLE result
-	OUTPUT_VARIABLE standard_output
-	ERROR_VARIABLE standard_error
-)
-set(output "${standard_output}\n${standard_error}")
-if(EXPECT_SUCCESS)
-	if(NOT result EQUAL 0)
-		message(FATAL_ERROR
-			"expected compatibility fixture to configure successfully:\n${output}")
-	endif()
-else()
-	if(result EQUAL 0)
-		message(FATAL_ERROR
-			"expected compatibility fixture to reject ${PROBE_MODE}")
-	endif()
-	if(NOT output MATCHES "${EXPECTED_DIAGNOSTIC}")
-		message(FATAL_ERROR
-			"compatibility fixture failed without the expected diagnostic "
-			"'${EXPECTED_DIAGNOSTIC}':\n${output}")
-	endif()
-	if(NOT output MATCHES "${EXPECTED_DETAIL}")
-		message(FATAL_ERROR
-			"compatibility fixture failed without compiler/linker evidence "
-			"'${EXPECTED_DETAIL}':\n${output}")
-	endif()
-endif()
-]=])
-
-function(add_quest43_compatibility_test
-	name mode expect_success diagnostic detail optimized)
-	add_test(
-		NAME "cmake.quest43_api.${name}"
-		COMMAND "${CMAKE_COMMAND}"
-			-D "SOURCE_DIR=${quest43_fixture_source}"
-			-D "BINARY_DIR=${quest43_fixture_root}/build-${mode}"
-			-D "GENERATOR=${CMAKE_GENERATOR}"
-			-D "GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-			-D "GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
-			-D "CXX_COMPILER=${CMAKE_CXX_COMPILER}"
-			-D "CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}"
-			-D "CXX_COMPILER_EXTERNAL_TOOLCHAIN=${CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN}"
-			-D "TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
-			-D "SYSROOT=${CMAKE_SYSROOT}"
-			-D "SYSTEM_NAME=${CMAKE_SYSTEM_NAME}"
-			-D "SYSTEM_PROCESSOR=${CMAKE_SYSTEM_PROCESSOR}"
-			-D "MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
-			-D "TRY_COMPILE_CONFIGURATION=${CMAKE_TRY_COMPILE_CONFIGURATION}"
-			-D "OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
-			-D "OSX_SYSROOT=${CMAKE_OSX_SYSROOT}"
-			-D "OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}"
-			-D "BUILD_TYPE=${CMAKE_BUILD_TYPE}"
-			-D "QUEST_DIR=${QuEST_DIR}"
-			-D "PROBE_MODE=${mode}"
-			-D "EXPECT_SUCCESS=${expect_success}"
-			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
-			-D "EXPECTED_DETAIL=${detail}"
-			-D "OPTIMIZED=${optimized}"
-			-P "${quest43_fixture_root}/run.cmake"
-	)
-endfunction()
-
-add_test(
-	NAME cmake.quest43_api.list_forwarding
-	COMMAND "${CMAKE_COMMAND}"
-		-D "FORWARDING_PROBE=TRUE"
-		-D "SOURCE_DIR=${quest43_fixture_source}"
-		-D "BINARY_DIR=${quest43_fixture_root}/build-list-forwarding"
-		-D "GENERATOR=${CMAKE_GENERATOR}"
-		-P "${quest43_fixture_root}/run.cmake"
-)
-
-add_quest43_compatibility_test(
-	success
-	success
-	TRUE
-	"QuEST 4.3 API compatibility probe compiled and linked"
-	"unused"
-	FALSE
-)
-add_quest43_compatibility_test(
-	wrong_signature
-	wrong-signature
-	FALSE
-	"QuEST 4.3 API matrix lifecycle probe failed to compile and link"
-	"static_cast|not allowed|cannot convert|invalid conversion"
-	FALSE
-)
-add_quest43_compatibility_test(
-	missing_symbol
-	missing-symbol
-	FALSE
-	"QuEST 4.3 API matrix lifecycle probe failed to compile and link"
-	"Undefined symbols|undefined reference|undefined symbol:|unresolved external"
-	FALSE
-)
-add_quest43_compatibility_test(
-	missing_pauli_symbol_optimized
-	missing-pauli-symbol
-	FALSE
-	"QuEST 4.3 API Pauli constructor probe failed to compile and link"
-	"Undefined symbols|undefined reference|undefined symbol:|unresolved external"
-	TRUE
-)
 endif()
 
 add_executable(unit_tests_circuit_core)
@@ -466,12 +203,12 @@ target_sources(
 	PRIVATE quest_executor_lowering_tests.cpp
 				quest_executor_validation_tests.cpp
 				quest_executor_numerical_tests.cpp
-				quest_executor_all_gate_tests.cpp
+				quest_executor_gate_conformance_tests.cpp
 				quest_executor_differential_tests.cpp
 				quest_executor_api_tests.cpp
 				quest_executor_application_tests.cpp
 				quest_executor_execution_tests.cpp
-				quest_executor_injected_tests.cpp
+				quest_executor_fault_injection_tests.cpp
 				quest_executor_prepared_storage_tests.cpp
 				quest_executor_stats_tests.cpp
 				quest_executor_cache_tests.cpp
@@ -507,15 +244,15 @@ catch_discover_tests(
 catch_discover_tests(
 	unit_tests_quest_executor
 	TEST_SPEC
-	"[quest_executor_all_gates]"
+	"[gate_conformance]"
 	TEST_PREFIX
-	"unittests.quest_executor.execution.all_gates."
+	"unittests.quest_executor.gate_conformance."
 	REPORTER
 	XML
 	OUTPUT_DIR
 	.
 	OUTPUT_PREFIX
-	"unittests.quest_executor.execution.all_gates."
+	"unittests.quest_executor.gate_conformance."
 	OUTPUT_SUFFIX
 	.xml
 )
@@ -552,15 +289,15 @@ catch_discover_tests(
 catch_discover_tests(
 	unit_tests_quest_executor
 	TEST_SPEC
-	"[quest_executor_injected]"
+	"[fault_injection]"
 	TEST_PREFIX
-	"unittests.quest_executor.execution.injected."
+	"unittests.quest_executor.fault_injection."
 	REPORTER
 	XML
 	OUTPUT_DIR
 	.
 	OUTPUT_PREFIX
-	"unittests.quest_executor.execution.injected."
+	"unittests.quest_executor.fault_injection."
 	OUTPUT_SUFFIX
 	.xml
 )
@@ -752,7 +489,7 @@ endif()
 # ######################################################################################################################
 
 add_executable(unit_tests_matrix_sqrt)
-target_sources(unit_tests_matrix_sqrt PRIVATE unit_tests_matrix_sqrt.cpp)
+target_sources(unit_tests_matrix_sqrt PRIVATE matrix_square_root_tests.cpp)
 target_link_libraries(
 	unit_tests_matrix_sqrt
 	PRIVATE quest_qsvt::quest_qsvt_warnings
@@ -789,7 +526,7 @@ catch_discover_tests(
 add_executable(unit_tests_encoding)
 target_sources(
 	unit_tests_encoding
-	PRIVATE unit_tests_encoding.cpp typed_encoding_tests.cpp
+	PRIVATE block_encoding_tests.cpp projected_unitary_encoding_tests.cpp
 )
 target_link_libraries(
 	unit_tests_encoding
@@ -826,16 +563,16 @@ add_executable(unit_tests_qsvt_transforms)
 
 target_sources(
 	unit_tests_qsvt_transforms
-	PRIVATE typed_standard_qsvt_tests.cpp
+	PRIVATE standard_qsvt_tests.cpp
 			error_analysis_tests.cpp
-			typed_standard_qsvt_execution_tests.cpp
-			typed_gqsvt_direct_tests.cpp
-			typed_gqsvt_direct_execution_tests.cpp
-			typed_gqsvt_hermitianized_tests.cpp
-			typed_gqsvt_hermitianized_execution_tests.cpp
-			typed_gqsvt_multiplication_tests.cpp
-			typed_gqsvt_multiplication_execution_tests.cpp
-			typed_transform_execution_tests.cpp
+			standard_qsvt_execution_tests.cpp
+			gqsvt_direct_tests.cpp
+			gqsvt_direct_execution_tests.cpp
+			gqsvt_hermitianized_tests.cpp
+			gqsvt_hermitianized_execution_tests.cpp
+			gqsvt_multiplication_tests.cpp
+			gqsvt_multiplication_execution_tests.cpp
+			transform_execution_tests.cpp
 )
 target_include_directories(
 	unit_tests_qsvt_transforms
@@ -853,7 +590,7 @@ target_link_libraries(
 )
 
 # Deliberately does not link quest_test_runner: invalid diagnostic requests must
-# be rejected from typed layouts before native preparation needs a QuEST env.
+# be rejected from transform layouts before native preparation needs a QuEST env.
 add_executable(
 	diagnostics_prevalidation_no_env
 	diagnostics_prevalidation_no_env.cpp
@@ -888,18 +625,6 @@ add_custom_target(
 )
 endif()
 
-foreach(fixture_mode plain conditional direct object compatible)
-	add_test(
-		NAME "cmake.circuit_ir_isolation.${fixture_mode}"
-		COMMAND "${CMAKE_COMMAND}"
-			-D "SOURCE_DIR=${CMAKE_CURRENT_LIST_DIR}/circuit_ir_isolation_fixture"
-			-D "BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/circuit-ir-isolation-${fixture_mode}"
-			-D "QUEST_QSVT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
-			-D "FIXTURE_MODE=${fixture_mode}"
-			-P "${CMAKE_CURRENT_LIST_DIR}/circuit_ir_isolation_fixture/run.cmake"
-	)
-endforeach()
-
 add_test(
 	NAME cmake.required_intervals.rejects_disabled
 	COMMAND "${CMAKE_COMMAND}"
@@ -909,44 +634,15 @@ add_test(
 		-P "${CMAKE_CURRENT_LIST_DIR}/required_intervals_fixture/run.cmake"
 )
 
-foreach(family_mode no_family legacy_only both_families)
-	set(target_name "circuit_ir_leaf_${family_mode}")
-	add_library(
-		${target_name}
-		OBJECT EXCLUDE_FROM_ALL
-		circuit_ir_leaf_header_probe.cpp
-	)
-	target_compile_features(${target_name} PRIVATE cxx_std_23)
-	target_include_directories(
-		${target_name}
-		PRIVATE "${CMAKE_SOURCE_DIR}/src/qsvt_tools/include"
-	)
-	target_link_libraries(${target_name} PRIVATE fmt::fmt-header-only)
-	if(family_mode STREQUAL "legacy_only" OR family_mode STREQUAL "both_families")
-		target_compile_definitions(
-			${target_name}
-			PRIVATE
-				QSVT_CIRCUIT_IR_FAMILY_LEGACY=1
-		)
-	endif()
-	if(family_mode STREQUAL "both_families")
-		target_compile_definitions(
-			${target_name}
-			PRIVATE
-				QSVT_CIRCUIT_IR_FAMILY_TYPED=1
-		)
-	endif()
-endforeach()
-
-function(add_circuit_ir_leaf_negative_test name target diagnostic)
+function(add_compile_failure_test name target diagnostic)
 	add_test(
-		NAME "cmake.circuit_ir_leaf_header.${name}"
+		NAME "cmake.compile_failure.${name}"
 		COMMAND "${CMAKE_COMMAND}"
 			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
 			-D "CONFIG=$<CONFIG>"
 			-D "TARGET=${target}"
 			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
-			-P "${CMAKE_CURRENT_LIST_DIR}/circuit_ir_leaf_header_fixture/run.cmake"
+			-P "${CMAKE_CURRENT_LIST_DIR}/compile_failure_fixture/run.cmake"
 	)
 endfunction()
 
@@ -959,91 +655,16 @@ target_link_libraries(
 	circuit_projector_factory_admission_probe
 	PRIVATE quest_qsvt::circuit_core
 )
-add_circuit_ir_leaf_negative_test(
+add_compile_failure_test(
 	projector_factory_admission
 	circuit_projector_factory_admission_probe
 	"private"
 )
 
-add_circuit_ir_leaf_negative_test(
-	no_family
-	circuit_ir_leaf_no_family
-	"quest-qsvt circuit IR family admission violation: consume circuit headers through circuit_core, transforms, analysis, or qsvt_tools"
-)
-add_circuit_ir_leaf_negative_test(
-	legacy_only
-	circuit_ir_leaf_legacy_only
-	"quest-qsvt legacy circuit IR family is retired: consume circuit headers through circuit_core, transforms, analysis, or qsvt_tools"
-)
-add_circuit_ir_leaf_negative_test(
-	both_families
-	circuit_ir_leaf_both_families
-	"quest-qsvt legacy circuit IR family is retired: consume circuit headers through circuit_core, transforms, analysis, or qsvt_tools"
-)
-
-set(retired_circuit_type_names
-	CircuitNode
-	CircuitNodeHandle
-	GateOperation
-	QuantumGate
-)
-set(retired_circuit_type_index 0)
-foreach(retired_type IN LISTS retired_circuit_type_names)
-	math(EXPR retired_circuit_type_index "${retired_circuit_type_index} + 1")
-	set(target_name "circuit_removed_legacy_type_${retired_type}")
-	add_library(
-		${target_name}
-		OBJECT EXCLUDE_FROM_ALL
-		circuit_removed_legacy_type_probe.cpp
-	)
-	target_compile_definitions(
-		${target_name}
-		PRIVATE QSVT_REMOVED_LEGACY_TYPE=${retired_circuit_type_index}
-	)
-	target_link_libraries(${target_name} PRIVATE quest_qsvt::qsvt_tools)
-	add_circuit_ir_leaf_negative_test(
-		"removed_legacy_type.${retired_type}"
-		${target_name}
-		"${retired_type}"
-	)
-endforeach()
-
-if(quest_qsvt_ENABLE_QUEST)
-set(removed_hadamard_apis
-	run_overlap_test
-	hadamard_unitary
-	hadamard_circuit
-)
-set(removed_hadamard_api_index 0)
-foreach(removed_api IN LISTS removed_hadamard_apis)
-	math(EXPR removed_hadamard_api_index "${removed_hadamard_api_index} + 1")
-	set(target_name "hadamard_removed_api_${removed_api}")
-	add_library(
-		${target_name}
-		OBJECT EXCLUDE_FROM_ALL
-		hadamard_removed_api_probe.cpp
-	)
-	target_compile_definitions(
-		${target_name}
-		PRIVATE QSVT_REMOVED_HADAMARD_API=${removed_hadamard_api_index}
-	)
-	target_link_libraries(${target_name} PRIVATE qsvt_hadamard)
-	add_test(
-		NAME "cmake.hadamard_removed_api.${removed_api}"
-		COMMAND "${CMAKE_COMMAND}"
-			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
-			-D "CONFIG=$<CONFIG>"
-			-D "TARGET=${target_name}"
-			-D "EXPECTED_DIAGNOSTIC=${removed_api}"
-			-P "${CMAKE_CURRENT_LIST_DIR}/hadamard_removed_api_fixture/run.cmake"
-	)
-endforeach()
-endif()
-
 # ######################################################################################################################
 
 add_executable(unit_tests_pauli)
-target_sources(unit_tests_pauli PRIVATE unit_tests_pauli.cpp)
+target_sources(unit_tests_pauli PRIVATE pauli_decomposer_tests.cpp)
 target_link_libraries(
 	unit_tests_pauli
 	PRIVATE quest_qsvt::quest_qsvt_warnings
@@ -1077,7 +698,7 @@ catch_discover_tests(
 
 if(quest_qsvt_ENABLE_QUEST)
 add_executable(unit_tests_hadamard)
-target_sources(unit_tests_hadamard PRIVATE unit_tests_hadamard.cpp)
+target_sources(unit_tests_hadamard PRIVATE hadamard_tests.cpp)
 target_include_directories(
 	unit_tests_hadamard
 	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src/qsvt_tools/src

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(quest_qsvt_executor_consumer LANGUAGES CXX)
+project(quest_qsvt_executor_consumer LANGUAGES C CXX)
 
 find_package(quest_qsvt CONFIG REQUIRED)
 

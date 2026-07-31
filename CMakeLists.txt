@@ -20,7 +20,6 @@ include(GNUInstallDirs)
 
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
 include(cmake/AddPublicHeaderChecks.cmake)
-include(cmake/CircuitIRIsolation.cmake)
 include(cmake/PreventInSourceBuilds.cmake)
 include(cmake/CPM.cmake)
 include(ProjectOptions.cmake)
@@ -66,13 +65,6 @@ add_subdirectory(extern)
 
 # Adding the src:
 add_subdirectory(src)
-
-cmake_language(
-	DEFER
-	DIRECTORY "${CMAKE_SOURCE_DIR}"
-	ID quest_qsvt_circuit_ir_finalization
-	CALL quest_qsvt_audit_circuit_ir_link_closures
-)
 
 # Don't even look at tests if we're not top level
 if(NOT PROJECT_IS_TOP_LEVEL)

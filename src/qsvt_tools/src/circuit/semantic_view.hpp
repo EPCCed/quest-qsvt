@@ -20,8 +20,8 @@
 
 namespace qsvt_tools::circuit::detail {
 
-struct SemanticCircuitViewAccessV1 final {
-	[[nodiscard]] static auto graph(SemanticCircuitViewV1 const& view) noexcept
+struct SemanticCircuitViewAccess final {
+	[[nodiscard]] static auto graph(SemanticCircuitView const& view) noexcept
 			-> FrozenGraph const& {
 		return *static_cast<FrozenGraph const*>(view.owner_.get());
 	}
@@ -54,13 +54,13 @@ struct SemanticFailure {
 	std::uint64_t value{};
 };
 
-struct SemanticCursorV1 {
+struct SemanticCursor {
 	ArenaSegment const* segment{};
 	NodeId node{};
-	auto operator==(SemanticCursorV1 const&) const -> bool = default;
+	auto operator==(SemanticCursor const&) const -> bool = default;
 };
 
-struct SemanticNodeV1 {
+struct SemanticNode {
 	NodeKind kind{NodeKind::empty};
 	std::uint16_t gate_ordinal{};
 	std::span<Qubit const> targets{};
@@ -109,15 +109,15 @@ inline constexpr auto runtime_gate_names =
 	return names[payload.index()];
 }
 
-struct TypedPayloadIdentityV1 {
+struct TypedPayloadIdentity {
 	std::size_t category{};
 	void const* address{};
-	auto operator==(TypedPayloadIdentityV1 const&) const -> bool = default;
+	auto operator==(TypedPayloadIdentity const&) const -> bool = default;
 };
 
 [[nodiscard]] inline auto typed_payload_identity(
-		PayloadValue const& payload) noexcept -> TypedPayloadIdentityV1 {
-	return TypedPayloadIdentityV1{
+		PayloadValue const& payload) noexcept -> TypedPayloadIdentity {
+	return TypedPayloadIdentity{
 			.category = payload.index(),
 			.address = std::visit(
 					[](auto const& handle) -> void const* { return handle.get(); },
@@ -125,12 +125,12 @@ struct TypedPayloadIdentityV1 {
 	};
 }
 
-class SemanticViewV1 final {
+class SemanticView final {
  public:
-	explicit SemanticViewV1(FrozenGraph const& graph) noexcept : graph_(graph) {}
+	explicit SemanticView(FrozenGraph const& graph) noexcept : graph_(graph) {}
 
 	[[nodiscard]] auto root() const
-			-> std::expected<SemanticCursorV1, SemanticFailure> {
+			-> std::expected<SemanticCursor, SemanticFailure> {
 		auto const* segment = graph_.segment().get();
 		if (segment == nullptr) {
 			return std::unexpected(
@@ -141,11 +141,11 @@ class SemanticViewV1 final {
 					SemanticFailure{.code = SemanticFailureCode::invalid_root,
 			                    .value = graph_.root().value});
 		}
-		return SemanticCursorV1{segment, graph_.root()};
+		return SemanticCursor{segment, graph_.root()};
 	}
 
-	[[nodiscard]] auto node(SemanticCursorV1 cursor) const
-			-> std::expected<SemanticNodeV1, SemanticFailure> {
+	[[nodiscard]] auto node(SemanticCursor cursor) const
+			-> std::expected<SemanticNode, SemanticFailure> {
 		if (cursor.segment == nullptr) {
 			return std::unexpected(
 					SemanticFailure{.code = SemanticFailureCode::null_segment});
@@ -201,7 +201,7 @@ class SemanticViewV1 final {
 				                    .value = payload_index});
 			}
 		}
-		return SemanticNodeV1{
+		return SemanticNode{
 				.kind = record.kind,
 				.gate_ordinal = record.gate_ordinal,
 				.targets = *targets,
@@ -214,8 +214,8 @@ class SemanticViewV1 final {
 		};
 	}
 
-	[[nodiscard]] auto child(SemanticCursorV1 cursor, std::size_t index) const
-			-> std::expected<SemanticCursorV1, SemanticFailure> {
+	[[nodiscard]] auto child(SemanticCursor cursor, std::size_t index) const
+			-> std::expected<SemanticCursor, SemanticFailure> {
 		auto semantic_node = node(cursor);
 		if (!semantic_node) {
 			return std::unexpected(semantic_node.error());
@@ -242,7 +242,7 @@ class SemanticViewV1 final {
 		return resolve(cursor.segment, reference);
 	}
 
-	[[nodiscard]] auto payload(SemanticCursorV1 cursor, std::size_t index) const
+	[[nodiscard]] auto payload(SemanticCursor cursor, std::size_t index) const
 			-> std::expected<std::reference_wrapper<PayloadValue const>,
 	                     SemanticFailure> {
 		auto semantic_node = node(cursor);
@@ -291,7 +291,7 @@ class SemanticViewV1 final {
 
 	[[nodiscard]] static auto resolve(ArenaSegment const* source,
 	                                  NodeRef reference)
-			-> std::expected<SemanticCursorV1, SemanticFailure> {
+			-> std::expected<SemanticCursor, SemanticFailure> {
 		auto const* target = source;
 		if (reference.segment.value != 0U) {
 			auto const import_index =
@@ -313,19 +313,19 @@ class SemanticViewV1 final {
 					SemanticFailure{.code = SemanticFailureCode::invalid_node,
 			                    .value = reference.node.value});
 		}
-		return SemanticCursorV1{target, reference.node};
+		return SemanticCursor{target, reference.node};
 	}
 
 	FrozenGraph const& graph_;
 };
 
-struct LogicalGateCountV1 {
+struct LogicalGateCount {
 	std::size_t value{};
 	bool overflow{};
 	bool complete{true};
 };
 
-[[nodiscard]] auto logical_gate_count_checked_v1(FrozenGraph const& graph)
-		-> LogicalGateCountV1;
+[[nodiscard]] auto logical_gate_count_checked(FrozenGraph const& graph)
+		-> LogicalGateCount;
 
 }  // namespace qsvt_tools::circuit::detail

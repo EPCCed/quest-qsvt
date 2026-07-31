@@ -506,8 +506,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Real preparation and destruction handle one hundred thousand imported "
-    "wrappers",
+		"Deep imported wrappers prepare and release iteratively",
 		"[quest_executor][quest_executor_execution][deep][prepare][destruction]") {
 	constexpr auto depth = std::size_t{100'000U};
 	auto const segment_baseline = circuit::detail::testing::live_segment_count();

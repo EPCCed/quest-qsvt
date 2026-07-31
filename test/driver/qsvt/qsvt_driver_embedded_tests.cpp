@@ -86,8 +86,8 @@ TEST_CASE("generalized workflow rejects both tagged classic phase types",
 }
 
 TEST_CASE(
-		"typed driver layout helpers preserve asymmetric rectangular subspaces",
-		"[qsvt-driver][layout][typed][rectangular]") {
+		"driver layout helpers preserve asymmetric rectangular subspaces",
+		"[qsvt-driver][layout][rectangular]") {
 	auto oracle = Eigen::Matrix4cd::Identity().eval();
 	auto left = Eigen::MatrixXcd::Zero(4, 3).eval();
 	left(0, 0) = 1.0;

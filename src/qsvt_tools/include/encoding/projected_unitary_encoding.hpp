@@ -97,10 +97,10 @@ class ProjectedUnitaryEncodingCircuit final {
 };
 
 /**
- * Convert a validated block encoding into the typed projected-unitary form.
+ * Convert a validated block encoding into projected-unitary form.
  *
  * The ambient oracle dimension must be a square power of two of at least two,
- * because every typed dense-unitary gate acts on at least one qubit.
+ * because every dense-unitary gate acts on at least one qubit.
  */
 [[nodiscard]] auto from_block_encoding(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& block_encoding,

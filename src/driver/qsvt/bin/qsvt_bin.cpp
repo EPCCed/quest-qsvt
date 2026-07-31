@@ -24,6 +24,11 @@ struct RootArgs {
 	bool quiet = false;
 };
 
+struct RootFlagOptions {
+	CLI::Option* verbose;
+	CLI::Option* quiet;
+};
+
 struct SolveArgs {
 	std::filesystem::path matrix_path;
 	std::filesystem::path qsp_path;
@@ -252,7 +257,7 @@ void set_log_level(RootArgs const& root) {
 	};
 }
 
-void configure_root(CLI::App& app, RootArgs& root) {
+auto configure_root(CLI::App& app) -> RootFlagOptions {
 	app.set_version_flag("--version", "1.0.0");
 	app.failure_message(CLI::FailureMessage::help);
 	app.require_subcommand(1);
@@ -260,11 +265,12 @@ void configure_root(CLI::App& app, RootArgs& root) {
 	app.fallthrough();
 
 	auto* verbose_flag =
-			app.add_flag("-v,--verbose", root.verbose, "Enable verbose logging");
+			app.add_flag("-v,--verbose", "Enable verbose logging");
 	auto* quiet_flag =
-			app.add_flag("-q,--quiet", root.quiet, "Suppress informational logging");
+			app.add_flag("-q,--quiet", "Suppress informational logging");
 	verbose_flag->excludes(quiet_flag);
 	quiet_flag->excludes(verbose_flag);
+	return {.verbose = verbose_flag, .quiet = quiet_flag};
 }
 
 void add_shared_formatting(CLI::App& cmd) {
@@ -480,7 +486,7 @@ auto main(int argc, char* argv[]) -> int {
 	EmbeddedArgs embedded{};
 
 	CLI::App app{"Quantum Singular Value Transformation (QSVT) Application"};
-	configure_root(app, root);
+	auto const root_flags = configure_root(app);
 
 	auto* solve_cmd = app.add_subcommand(
 			"solve",
@@ -496,6 +502,8 @@ auto main(int argc, char* argv[]) -> int {
 	} catch (CLI::ParseError const& e) {
 		return app.exit(e);
 	}
+	root.verbose = root_flags.verbose->count() > 0;
+	root.quiet = root_flags.quiet->count() > 0;
 
 	set_log_level(root);
 

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <circuit/ir_family.hpp>
-
 #include <circuit/backend.hpp>
 #include <circuit/capabilities.hpp>
 #include <circuit/circuit.hpp>

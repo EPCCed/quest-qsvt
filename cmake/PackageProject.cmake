@@ -31,9 +31,7 @@ function(quest_qsvt_package_project)
 	if(quest_qsvt_ENABLE_QUEST)
 		set(
 			QUEST_QSVT_QUEST_DEPENDENCY_BLOCK
-			[=[find_dependency(QuEST CONFIG)
-include("${CMAKE_CURRENT_LIST_DIR}/CheckQuEST43Api.cmake")
-quest_qsvt_check_quest43_api(QuEST::QuEST)]=]
+			[=[find_dependency(QuEST CONFIG)]=]
 		)
 	else()
 		set(QUEST_QSVT_QUEST_DEPENDENCY_BLOCK "")
@@ -81,13 +79,6 @@ quest_qsvt_check_quest43_api(QuEST::QuEST)]=]
 			"${package_version}"
 		DESTINATION "${package_destination}"
 	)
-	if(quest_qsvt_ENABLE_QUEST)
-		install(
-			FILES "${CMAKE_SOURCE_DIR}/cmake/CheckQuEST43Api.cmake"
-			DESTINATION "${package_destination}"
-		)
-	endif()
-
 	# qsp_utils exposes autodiff types. The dependency is vendored by this
 	# project, so install its relocatable header-only package beside ours.
 	install(

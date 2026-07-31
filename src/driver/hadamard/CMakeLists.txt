@@ -1,17 +1,6 @@
 add_library(hadamard_driver OBJECT)
 add_library(quest_qsvt::hadamard_driver ALIAS hadamard_driver)
 
-target_compile_definitions(
-	hadamard_driver
-	PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
-)
-set_target_properties(
-	hadamard_driver
-	PROPERTIES
-		QSVT_CIRCUIT_IR_FAMILY typed
-		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
-)
-
 target_sources(
 	hadamard_driver
 	PRIVATE src/hadamard_driver.cpp
@@ -30,7 +19,7 @@ target_link_libraries(
 	PRIVATE quest_qsvt::quest_qsvt_options
 					quest_qsvt::quest_qsvt_warnings
 					fmt::fmt-header-only
-					spdlog::spdlog_header_only
+					spdlog::spdlog
 					glaze::glaze
 )
 target_link_libraries(
@@ -58,6 +47,7 @@ target_link_libraries(
 					quest_qsvt::hadamard_driver
 					quest_qsvt::cli_driver
 					CLI11::CLI11
+					spdlog::spdlog
 )
 
 if(MPI_FOUND)

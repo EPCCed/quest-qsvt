@@ -17,7 +17,7 @@ using complex_t = std::complex<double>;
 	return (Eigen::Matrix2cd{} << 0.0, -1.0, 1.0, 0.0).finished();
 }
 
-/** Ni et al. Eq. (12), evaluated independently of typed gate lowering. */
+/** Ni et al. Eq. (12), evaluated independently of production gate lowering. */
 [[nodiscard]] inline auto ni_gate(double psi, double phi) -> Eigen::Matrix2cd {
 	auto constexpr imaginary = complex_t{0.0, 1.0};
 	auto const cosine = std::cos(psi);
@@ -91,7 +91,7 @@ using complex_t = std::complex<double>;
  * Direct Definition-2/C5 circuit in physical column-state execution order.
  *
  * The expected value is built from the admitted matrices themselves, not from
- * typed rotation factors or the production expression graph.
+ * production rotation factors or the expression graph.
  */
 [[nodiscard]] inline auto full_transform(
 		Eigen::MatrixXcd const& oracle,

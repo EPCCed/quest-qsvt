@@ -137,8 +137,8 @@ auto materialize(CoordinateProjector const& projector) -> Eigen::MatrixXcd {
 }  // namespace
 
 TEST_CASE(
-		"typed projected encoding is factory-only and shares payload identity",
-		"[encoding][typed]") {
+		"projected encoding is factory-only and shares payload identity",
+		"[encoding]") {
 	auto source = identity_encoding();
 	auto const inverse_sqrt_two = 1.0 / std::sqrt(2.0);
 	Eigen::MatrixXcd isometry(2, 1);
@@ -167,8 +167,8 @@ TEST_CASE(
 	CHECK(stats.unique_unitary_payload_count == 1U);
 }
 
-TEST_CASE("typed projected encoding keeps coordinate projectors structural",
-          "[encoding][typed]") {
+TEST_CASE("projected encoding keeps coordinate projectors structural",
+          "[encoding]") {
 	auto source = identity_encoding(4U);
 	Eigen::MatrixXcd isometry = Eigen::MatrixXcd::Zero(4, 2);
 	isometry(3, 0) = std::complex<double>{0.0, 1.0};
@@ -193,8 +193,8 @@ TEST_CASE("typed projected encoding keeps coordinate projectors structural",
 }
 
 TEST_CASE(
-		"typed projected hermiticity requires both oracle and subspace symmetry",
-		"[encoding][typed][validation]") {
+		"projected hermiticity requires both oracle and subspace symmetry",
+		"[encoding][validation]") {
 	SECTION("non-Hermitian unitary retains defect independent of tolerance") {
 		auto source = identity_encoding();
 		source.U = (Eigen::Matrix2cd{} << std::complex<double>{0.0, 1.0}, 0.0, 0.0,
@@ -226,8 +226,8 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE("typed projected encoding never snaps an approximate subspace",
-          "[encoding][typed][validation]") {
+TEST_CASE("projected encoding never snaps an approximate subspace",
+          "[encoding][validation]") {
 	auto source = identity_encoding();
 	constexpr auto delta = 5e-11;
 	Eigen::MatrixXcd isometry(2, 1);
@@ -242,8 +242,8 @@ TEST_CASE("typed projected encoding never snaps an approximate subspace",
 }
 
 TEST_CASE(
-		"typed projected encoding rejects invalid normalization and tolerance",
-		"[encoding][typed][validation]") {
+		"projected encoding rejects invalid normalization and tolerance",
+		"[encoding][validation]") {
 	auto source = identity_encoding();
 
 	for (auto alpha : {0.0, -1.0, std::numeric_limits<double>::infinity(),
@@ -264,8 +264,8 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE("typed projected encoding preserves strict payload validation errors",
-          "[encoding][typed][validation]") {
+TEST_CASE("projected encoding preserves strict payload validation errors",
+          "[encoding][validation]") {
 	SECTION("non-finite oracle") {
 		auto source = identity_encoding();
 		source.U(0, 0) = std::numeric_limits<double>::quiet_NaN();
@@ -299,7 +299,7 @@ TEST_CASE("typed projected encoding preserves strict payload validation errors",
 		                    BuildErrorCode::invalid_matrix_dimension);
 	}
 
-	SECTION("dimension-one oracle has no representable typed gate") {
+	SECTION("dimension-one oracle has no representable gate") {
 		auto source = identity_encoding(1U);
 		require_build_error(from_block_encoding(source),
 		                    TransformBuildErrorCode::invalid_encoding,
@@ -358,8 +358,8 @@ TEST_CASE("typed projected encoding preserves strict payload validation errors",
 }
 
 TEST_CASE(
-		"typed projected encoding retains a supplied source guarantee by identity",
-		"[encoding][typed][guarantee]") {
+		"projected encoding retains a supplied source guarantee by identity",
+		"[encoding][guarantee]") {
 	auto source = identity_encoding();
 	auto guarantee = qsvt_tools::analysis::BlockEncodingGuarantee{
 			.alpha = 1.0,
@@ -394,8 +394,8 @@ TEST_CASE(
 	      std::addressof(moved.source_guarantee()));
 }
 
-TEST_CASE("typed projected encoding rejects malformed or mismatched guarantees",
-          "[encoding][typed][guarantee][validation]") {
+TEST_CASE("projected encoding rejects malformed or mismatched guarantees",
+          "[encoding][guarantee][validation]") {
 	auto source = identity_encoding();
 	auto guarantee = qsvt_tools::analysis::BlockEncodingGuarantee{
 			.alpha = 1.0,

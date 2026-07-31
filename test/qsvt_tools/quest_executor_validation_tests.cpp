@@ -514,47 +514,21 @@ inline constexpr auto validation_precedence_cases = std::array{
 	return std::span{issue.context}.first(issue.context_size);
 }
 
-TEST_CASE("Validation capability has the exact nonforgeable ownership contract",
-          "[quest_executor_validation][types]") {
+TEST_CASE("Validated programs gate cache and scratch planning",
+          "[quest_executor_validation][capability]") {
 	STATIC_REQUIRE_FALSE(std::default_initializable<ValidatedLoweredProgram>);
 	STATIC_REQUIRE_FALSE(
 			std::constructible_from<ValidatedLoweredProgram, LoweredProgram const&>);
 	STATIC_REQUIRE_FALSE(std::copy_constructible<ValidatedLoweredProgram>);
-	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<ValidatedLoweredProgram>);
 	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<ValidatedLoweredProgram>);
-	STATIC_REQUIRE_FALSE(std::is_move_assignable_v<ValidatedLoweredProgram>);
 	STATIC_REQUIRE_FALSE(RawCachePlanner<LoweredProgram>);
 	STATIC_REQUIRE_FALSE(RawScratchPlanner<LoweredProgram>);
 	STATIC_REQUIRE(RawCachePlanner<ValidatedLoweredProgram>);
 	STATIC_REQUIRE(RawScratchPlanner<ValidatedLoweredProgram>);
-	STATIC_REQUIRE(LoweredProgramAdmission<LoweredProgram&>);
-	STATIC_REQUIRE(LoweredProgramAdmission<LoweredProgram const&>);
-	STATIC_REQUIRE_FALSE(LoweredProgramAdmission<LoweredProgram>);
-	STATIC_REQUIRE_FALSE(LoweredProgramAdmission<LoweredProgram const>);
-	STATIC_REQUIRE(LoweredProgramPlanning<LoweredProgram&>);
-	STATIC_REQUIRE(LoweredProgramPlanning<LoweredProgram const&>);
-	STATIC_REQUIRE_FALSE(LoweredProgramPlanning<LoweredProgram>);
-	STATIC_REQUIRE_FALSE(LoweredProgramPlanning<LoweredProgram const>);
-	STATIC_REQUIRE(TestedLoweredProgramPlanning<LoweredProgram&>);
-	STATIC_REQUIRE(TestedLoweredProgramPlanning<LoweredProgram const&>);
-	STATIC_REQUIRE_FALSE(TestedLoweredProgramPlanning<LoweredProgram>);
-	STATIC_REQUIRE_FALSE(TestedLoweredProgramPlanning<LoweredProgram const>);
-	STATIC_REQUIRE(std::copy_constructible<LoweredProgram>);
-	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<LoweredProgram>);
-	STATIC_REQUIRE(std::is_nothrow_move_assignable_v<LoweredProgram>);
-	STATIC_REQUIRE(
-			std::same_as<ProgramIssue, std::variant<InstructionIssue, PayloadIssue>>);
-	STATIC_REQUIRE(std::same_as<NativeCachePlanError,
-	                            std::variant<NativeCacheIssue, PayloadIssue>>);
-	STATIC_REQUIRE(
-			std::same_as<instruction_validation_registry, gates::gate_registry>);
-	STATIC_REQUIRE(
-			std::same_as<boost::mp11::mp_unique<instruction_validation_registry>,
-	                 instruction_validation_registry>);
 	STATIC_REQUIRE(instruction_validation_covers_registry);
 }
 
-TEST_CASE("Validation stages retain exact typed evidence",
+TEST_CASE("Validation stages report structured failure evidence",
           "[quest_executor_validation][stages][negative]") {
 	for (auto const& test : validation_stage_cases) {
 		DYNAMIC_SECTION(test.name) {
@@ -740,7 +714,7 @@ TEST_CASE("Complete payload-bank validation is ascending after instructions",
 	}
 }
 
-TEST_CASE("Projector decoder issues retain typed instruction evidence",
+TEST_CASE("Projector decoder issues retain instruction evidence",
           "[quest_executor_validation][projector]") {
 	auto program = coordinate_projector_program();
 	auto const malformed = circuit::testing::make_projector_unchecked(

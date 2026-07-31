@@ -69,11 +69,11 @@ Each row is labeled with `Primary / Secondary` classification.
 | Slide(s) | Reported issue | Interpretation | Primary / Secondary | How addressed | Verification evidence |
 |---|---|---|---|---|---|
 | 3-5 | Must provide full 32-amplitude state and nontrivial ordering for 2-qubit data vector | User intent was data-register input, but CLI exposed only full-register load semantics | Document / Code | Added `--data-state-file`; enforced exactly one init source (`--state-file`, `--data-state-file`, `--init-state`); added automatic embedding on odd-right branch with `idx = (i << 2) \| 0b10`; kept strict full-register semantics for `--state-file` | Integration test: data-state embedding equivalence in `unit_tests_qsvt_driver` |
-| 6-7 | Chebyshev path computes phases but QSVT apply fails | Solver path worked; default extraction policy caused avoidable postselection failures | Code / Document | Changed solver-polynomial `auto` postselection to `none`; preserved explicit `odd/even`; typed preparation and execution now retain the exact failure stage and cause | Integration tests: polynomial `auto` success and explicit odd failure path in `unit_tests_qsvt_driver`; typed transform/executor error checks |
+| 6-7 | Chebyshev path computes phases but QSVT apply fails | Solver path worked; default extraction policy caused avoidable postselection failures | Code / Document | Changed solver-polynomial `auto` postselection to `none`; preserved explicit `odd/even`; preparation and execution now retain the failure stage and cause | Integration tests: polynomial `auto` success and explicit odd failure path in `unit_tests_qsvt_driver`; transform/executor error checks |
 | 8 | Monomial `1/x` rejected with `\|\|B\|\|_inf < 1` | Expected behavior under NLFT contractivity constraints | Theory / Document | Kept strict rejection; added quantitative diagnostics (`||B||_inf`, `eta = 1 - ||B||_inf`) and remediation hints in drivers | Driver logs now include measured sup norm and eta; regression path in driver tests for non-contractive payload |
 | 9 | Simple monomials produced mostly-zero angle pairs; only `0.5x` looked right | Sparse phase structure can be valid; forced postselection was the practical failure mode | Theory / Document | Removed polynomial auto parity extraction (`auto -> none`); added regression set for `0.5x^n` (`n=1..5`); documented sparse-angle validity and extraction semantics | Integration test loop in `unit_tests_qsvt_driver` |
 | 10-11 | pyqsp QSP angle convention appeared opposite expected GQSP mapping | Conventions were compatible but under-explained (gauge/parameterization confusion) | Document / Theory | Added explicit conversion/convention section in README, including pyqsp interoperability table and caution on semantic vs gauge-equivalent transforms; added committed oracle fixtures and live `uv` validation against `pyqsp` and `nlft-qsp` | README convention and interoperability section updated; fixture-backed tests under `test/data/qsp_oracles` and oracle-backed solver/runtime tests |
-| 12 | QSP path ignored requested postselection | The retired compatibility wrapper hardcoded `postselection=None`; the typed driver now owns this policy explicitly | Code / Document | Replaced the wrapper path with typed transform preparation/execution; the driver resolves `auto` by payload semantics, forwards explicit `odd/even/none`, records the absolute subnormalised probability, and conditions only as a separate checked step | Typed driver integration tests cover explicit/automatic selection, absolute probability, and conditioning equivalence; transform tests cover stale/zero-probability rejection without register mutation |
+| 12 | QSP path ignored requested postselection | The retired compatibility wrapper hardcoded `postselection=None`; the current driver owns this policy explicitly | Code / Document | Replaced the wrapper path with transform preparation/execution; the driver resolves `auto` by payload semantics, forwards explicit `odd/even/none`, records the absolute subnormalised probability, and conditions only as a separate checked step | Driver integration tests cover explicit/automatic selection, absolute probability, and conditioning equivalence; transform tests cover stale/zero-probability rejection without register mutation |
 | 13A | Built-in precomputed inverse worked for one matrix but failed on another with same `(alpha, kappa)` | Matrix-agnostic fallback masked matrix/spectrum sensitivity | Code / Theory | Implemented solver-first default; fallback requires explicit `--allow-precomputed-fallback`; added warning when fallback is used; applied in both `qsvt_bin` and `hadamard_test_bin` | Fallback-gating tests in `unit_tests_qsvt_driver` and `unit_tests_hadamard_driver` |
 | 13B | Degree-3 unit-test angles worked on one diagonal family but degraded on another | Precomputed angles are matrix/spectrum-specific, not portable by `(alpha, kappa)` alone | Theory / Document | Added portability caveat to docs; added regression that reuses fixed angle set on shifted spectrum and asserts materially larger error | New regression in `unit_tests_qsvt` (`matrix-specific and not portable`) |
 
@@ -89,15 +89,15 @@ Key runtime/API updates:
 - `qsvt_bin`: `--data-state-file`, `--allow-precomputed-fallback`
 - `hadamard_test_bin`: `--allow-precomputed-fallback`
 - `CliConfig` additions in qsvt/hadamard drivers
-- typed `create_qsvt_transform(...)` / `create_gqsvt_transform(...)` admission
+- validated `create_qsvt_transform(...)` / `create_gqsvt_transform(...)` admission
 - `backend::quest::prepare(...)`, `PreparedTransform::execute(...)`, and
   explicit `condition(...)` over `PostselectionResult`
 
 Key tests added/updated:
 - `test/driver/qsvt/qsvt_driver_*_tests.cpp`
 - `test/driver/hadamard/unit_tests_hadamard_driver.cpp`
-- `test/qsvt_tools/typed_standard_qsvt*_tests.cpp`
-- `test/qsvt_tools/typed_gqsvt_*_tests.cpp`
+- `test/qsvt_tools/standard_qsvt*_tests.cpp`
+- `test/qsvt_tools/gqsvt_*_tests.cpp`
 - `test/qsp_tools/unit_tests_qsp_solvers.cpp`
 - `test/data/qsp_oracles/*.json`
 

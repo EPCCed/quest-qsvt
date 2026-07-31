@@ -7,6 +7,7 @@
 #include <cfloat>
 #include <cmath>
 #include <complex>
+#include <concepts>
 #include <cstddef>
 #include <expected>
 #include <limits>
@@ -41,6 +42,8 @@ namespace {
 static_assert(std::numeric_limits<double>::is_iec559);
 static_assert(std::numeric_limits<double>::radix == 2);
 static_assert(std::numeric_limits<double>::digits == 53);
+static_assert(std::same_as<qreal, double>);
+static_assert(std::same_as<qcomp, std::complex<double>>);
 
 constexpr auto inverse_root_two = 0x1.6a09e667f3bcdp-1;
 

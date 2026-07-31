@@ -1,19 +1,9 @@
 add_library(qsvt_circuit_core)
 add_library(quest_qsvt::circuit_core ALIAS qsvt_circuit_core)
 target_compile_features(qsvt_circuit_core PUBLIC cxx_std_23)
-target_compile_definitions(
-	qsvt_circuit_core
-	PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
-)
 target_include_directories(
 	qsvt_circuit_core
 	PUBLIC $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-set_target_properties(
-	qsvt_circuit_core
-	PROPERTIES
-		QSVT_CIRCUIT_IR_FAMILY typed
-		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
 )
 target_link_libraries(
 	qsvt_circuit_core
@@ -47,7 +37,6 @@ target_sources(
 				 include/circuit/expression.hpp
 				 include/circuit/freeze.hpp
 				 include/circuit/inspection.hpp
-				 include/circuit/ir_family.hpp
 				 include/circuit/payloads.hpp
 				 include/circuit/recording.hpp
 				 include/circuit/stats.hpp
@@ -57,7 +46,7 @@ target_sources(
 				 include/gates/registry.hpp
 				 include/gates/traits.hpp
 	PRIVATE src/circuit/freeze.cpp
-				src/circuit/execution_walk_v1.hpp
+				src/circuit/execution_walk.hpp
 				src/circuit/inspection.cpp
 				src/circuit/numeric_bounds.cpp
 				src/circuit/numeric_bounds.hpp
@@ -65,7 +54,7 @@ target_sources(
 				src/circuit/numeric_environment.hpp
 				src/circuit/payload_factory_access.hpp
 				src/circuit/recording.cpp
-				src/circuit/semantic_view_v1.hpp
+				src/circuit/semantic_view.hpp
 				src/circuit/stats.cpp
 				src/circuit/stats_test_fixture.hpp
 				src/circuit/gates.cpp
@@ -89,8 +78,6 @@ if(quest_qsvt_ENABLE_QUEST)
 		qsvt_quest_executor
 		PROPERTIES
 			EXPORT_NAME quest_executor
-			QSVT_CIRCUIT_IR_FAMILY typed
-			INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
 	)
 	target_include_directories(
 		qsvt_quest_executor
@@ -164,16 +151,10 @@ endif()
 add_library(qsvt_transforms)
 add_library(quest_qsvt::transforms ALIAS qsvt_transforms)
 target_compile_features(qsvt_transforms PUBLIC cxx_std_23)
-target_compile_definitions(
-	qsvt_transforms
-	PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
-)
 set_target_properties(
 	qsvt_transforms
 	PROPERTIES
 		EXPORT_NAME transforms
-		QSVT_CIRCUIT_IR_FAMILY typed
-		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
 )
 target_link_libraries(
 	qsvt_transforms
@@ -225,16 +206,10 @@ endif()
 add_library(qsvt_analysis)
 add_library(quest_qsvt::analysis ALIAS qsvt_analysis)
 target_compile_features(qsvt_analysis PUBLIC cxx_std_23)
-target_compile_definitions(
-	qsvt_analysis
-	PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
-)
 set_target_properties(
 	qsvt_analysis
 	PROPERTIES
 		EXPORT_NAME analysis
-		QSVT_CIRCUIT_IR_FAMILY typed
-		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
 )
 target_link_libraries(
 	qsvt_analysis
@@ -258,16 +233,10 @@ if(quest_qsvt_ENABLE_QUEST)
 	add_library(qsvt_hadamard)
 	add_library(quest_qsvt::hadamard ALIAS qsvt_hadamard)
 	target_compile_features(qsvt_hadamard PUBLIC cxx_std_23)
-	target_compile_definitions(
-		qsvt_hadamard
-		PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
-	)
 	set_target_properties(
 		qsvt_hadamard
 		PROPERTIES
 			EXPORT_NAME hadamard
-			QSVT_CIRCUIT_IR_FAMILY typed
-			INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
 	)
 	target_include_directories(
 		qsvt_hadamard
@@ -294,16 +263,10 @@ if(quest_qsvt_ENABLE_QUEST)
 	add_library(qsvt_quest_diagnostics)
 	add_library(quest_qsvt::quest_diagnostics ALIAS qsvt_quest_diagnostics)
 	target_compile_features(qsvt_quest_diagnostics PUBLIC cxx_std_23)
-	target_compile_definitions(
-		qsvt_quest_diagnostics
-		PUBLIC QSVT_CIRCUIT_IR_FAMILY_TYPED=1
-	)
 	set_target_properties(
 		qsvt_quest_diagnostics
 		PROPERTIES
 			EXPORT_NAME quest_diagnostics
-			QSVT_CIRCUIT_IR_FAMILY typed
-			INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
 	)
 	target_include_directories(
 		qsvt_quest_diagnostics
@@ -330,10 +293,6 @@ endif()
 
 add_library(qsvt_tools INTERFACE)
 add_library(quest_qsvt::qsvt_tools ALIAS qsvt_tools)
-target_compile_definitions(
-	qsvt_tools
-	INTERFACE QSVT_CIRCUIT_IR_FAMILY_TYPED=1
-)
 target_link_libraries(
 	qsvt_tools
 	INTERFACE qsvt_circuit_core qsvt_transforms qsvt_analysis
@@ -348,8 +307,6 @@ set_target_properties(
 	qsvt_tools
 	PROPERTIES
 		EXPORT_NAME qsvt_tools
-		QSVT_CIRCUIT_IR_FAMILY typed
-		INTERFACE_QSVT_CIRCUIT_IR_FAMILY typed
 )
 
 if(OpenMP_FOUND)

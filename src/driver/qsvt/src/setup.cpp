@@ -448,7 +448,7 @@ auto embed_logical_state(qsvt_tools::LogicalSubspaceLayout const& layout,
 	    static_cast<std::size_t>(total_qubits) >=
 	        std::numeric_limits<std::size_t>::digits) {
 		return std::unexpected(
-				"Logical state and typed transform layout dimensions are incompatible");
+				"Logical state and transform layout dimensions are incompatible");
 	}
 	auto logical = Eigen::VectorXcd::Zero(isometry.cols()).eval();
 	logical.head(logical_state.size()) = logical_state;
@@ -463,7 +463,7 @@ auto embed_logical_state(qsvt_tools::LogicalSubspaceLayout const& layout,
 				physical_basis_index(layout, static_cast<std::size_t>(basis));
 		if (index >= static_cast<std::size_t>(physical.size())) {
 			return std::unexpected(
-					"Typed transform layout addresses outside the quantum register");
+					"Transform layout addresses outside the quantum register");
 		}
 		physical(static_cast<Eigen::Index>(index)) = ambient(basis);
 	}
@@ -476,7 +476,7 @@ auto extract_logical_state(qsvt_tools::LogicalSubspaceLayout const& layout,
 	if (physical_state.size() <= 0 ||
 	    !std::has_single_bit(static_cast<std::uint64_t>(physical_state.size()))) {
 		return std::unexpected(
-				"Quantum state dimension is incompatible with typed extraction");
+				"Quantum state dimension is incompatible with transform extraction");
 	}
 	auto const& isometry = layout.isometry()->value();
 	auto ambient = Eigen::VectorXcd::Zero(isometry.rows()).eval();
@@ -485,7 +485,7 @@ auto extract_logical_state(qsvt_tools::LogicalSubspaceLayout const& layout,
 				physical_basis_index(layout, static_cast<std::size_t>(basis));
 		if (index >= static_cast<std::size_t>(physical_state.size())) {
 			return std::unexpected(
-					"Typed extraction layout addresses outside the quantum register");
+					"Extraction layout addresses outside the quantum register");
 		}
 		ambient(basis) = physical_state(static_cast<Eigen::Index>(index));
 	}
@@ -708,7 +708,7 @@ auto run_transform(PreparedTransform& prepared,
 					};
 				} else {
 					return std::unexpected(
-							"Prepared execution plan does not match its typed transform");
+							"Prepared execution plan does not match its transform");
 				}
 			},
 			prepared, spec);

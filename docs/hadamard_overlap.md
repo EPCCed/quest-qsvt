@@ -1,6 +1,6 @@
-# Typed Hadamard overlap API
+# Hadamard overlap API
 
-The Hadamard component extracts a complex overlap from a typed unitary, QSVT,
+The Hadamard component extracts a complex overlap from a unitary, QSVT,
 or GQSVT transform while retaining the unnormalised postselection ledger. Its
 public header is `src/qsvt_tools/include/hadamard.hpp`; consumers include
 `<hadamard.hpp>` and link `quest_qsvt::hadamard`.
@@ -17,14 +17,14 @@ initialise or finalise that environment.
 - `run_overlap(executor, transform, states, options)` prepares and observes
   once, returning `std::expected<OverlapResult, HadamardError>`.
 
-Both families accept exactly these typed transform inputs:
+Both families accept exactly these transform inputs:
 
 - `circuit::UnitaryCircuit const&`
 - `QSVTTransform const&`
 - `GQSVTTransform const&`
 
-The transform type selects the workflow. Raw matrices, phase lists, control
-lists, and legacy circuit nodes are not public Hadamard inputs.
+The transform type selects the workflow. Raw matrices, phase lists, and control
+lists are not public Hadamard inputs.
 
 ### Prepared reuse example
 
@@ -99,11 +99,11 @@ different input and output state dimensions.
 
 ## Prepared object and QuEST lifetime
 
-`prepare_overlap(...)` validates the states and options and, for typed
+`prepare_overlap(...)` validates the states and options and, for
 transforms, the logical layout. It then prepares the coherent interferometer,
 real and imaginary readout programs, and persistent statevectors. It also
 prepares native projectors and staged transform resources when the selected
-typed transform requires them.
+the transform requires them.
 `PreparedOverlap::observe()` resets its internal state and reuses all of these
 resources; it does not rebuild the circuits or recompile native matrices.
 
@@ -128,7 +128,7 @@ The caller must:
 ## Absolute and conditional probability ledger
 
 Let `T_H` denote the active-branch map executed by the complete Hadamard
-workflow. It includes the typed transform's requested postselection and, when
+workflow. It includes the transform's requested postselection and, when
 GQSVT has no explicit output postselection, the fallback logical extraction
 through the input layout. Define its unnormalised output
 
@@ -192,9 +192,9 @@ entire transformed active branch. They coincide only for special states.
 
 For a unitary input there is no logical postselection: `E = 1`, `A = 1/2`, and
 `transformed_state_norm = abs(scale)`. QSVT and GQSVT results retain whatever
-mass survives their typed logical projectors and staged continuation.
+mass survives their logical projectors and staged continuation.
 
-## Typed transform behaviour
+## Transform behaviour
 
 ### `circuit::UnitaryCircuit`
 
@@ -204,7 +204,7 @@ the active branch. Both logical states have the circuit's full data dimension.
 ### `QSVTTransform`
 
 The input and reference states are loaded through the transform's admitted
-input and output isometries. The immutable typed QSVT circuit runs on the
+input and output isometries. The immutable QSVT circuit runs on the
 active branch, and its output logical projector is applied only to that branch.
 
 ### `GQSVTTransform`
@@ -237,7 +237,7 @@ its internal state on each observation.
 
 The `hadamard_test_bin` subcommands `standard`, `matvec`, and `qsvt-inverse`
 remain user-facing driver workflows. They are not C++ mode selectors. The
-driver parses files and flags, constructs the appropriate typed circuit or
+driver parses files and flags, constructs the appropriate circuit or
 transform, chooses the physical scale, and then calls this API. See
 `docs/hadamard_driver.md` for CLI syntax and file contracts. Changes to the CLI
 result schema and catalogue workflows remain outside this API document.

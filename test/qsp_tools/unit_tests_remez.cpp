@@ -241,7 +241,7 @@ TEST_CASE("Remez Approximation - Arbitrary Interval [a,b]",
 
 		RemezParams<double> params;
 		params.max_iterations = 20;
-		params.finder_config.max_work_items = 1;
+		params.finder_config.max_work_items = 0;
 		params.finder_config.max_queue_size = 8;
 
 		auto res = remez_approximation(log_func, 8, 1.0, 3.0, params);

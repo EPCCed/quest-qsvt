@@ -365,7 +365,7 @@ TEST_CASE(
 	CHECK_FALSE(stats.overflow);
 }
 
-TEST_CASE("generalized preparation retains its typed QuEST cause",
+TEST_CASE("generalized preparation retains its QuEST cause",
           "[postselection][errors][prepare][structured]") {
 	auto transform = multiplication_transform(qsvt_tools::GQSVTParity::Odd);
 	auto rejected = std::optional<

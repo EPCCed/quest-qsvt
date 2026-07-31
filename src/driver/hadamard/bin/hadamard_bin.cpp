@@ -22,6 +22,11 @@ struct RootArgs {
 	bool quiet = false;
 };
 
+struct RootFlagOptions {
+	CLI::Option* verbose;
+	CLI::Option* quiet;
+};
+
 struct MatVecArgs {
 	std::filesystem::path matrix_path;
 };
@@ -87,7 +92,7 @@ void set_log_level(RootArgs const& root) {
 	spdlog::set_level(spdlog::level::info);
 }
 
-void configure_root(CLI::App& app, RootArgs& root) {
+auto configure_root(CLI::App& app, RootArgs& root) -> RootFlagOptions {
 	app.set_version_flag("--version", "1.0.0");
 	app.failure_message(CLI::FailureMessage::help);
 	app.require_subcommand(1);
@@ -116,11 +121,12 @@ void configure_root(CLI::App& app, RootArgs& root) {
 			->type_name("FILE")
 			->group("Outputs");
 	auto* verbose_flag =
-			app.add_flag("-v,--verbose", root.verbose, "Enable verbose logging");
+			app.add_flag("-v,--verbose", "Enable verbose logging");
 	auto* quiet_flag =
-			app.add_flag("-q,--quiet", root.quiet, "Suppress informational logging");
+			app.add_flag("-q,--quiet", "Suppress informational logging");
 	verbose_flag->excludes(quiet_flag);
 	quiet_flag->excludes(verbose_flag);
+	return {.verbose = verbose_flag, .quiet = quiet_flag};
 }
 
 void configure_subcommand(CLI::App& cmd) {
@@ -180,8 +186,9 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 	               "Optional solution norm used for normalized overlap output")
 			->type_name("REAL")
 			->group("Algorithm");
-	cmd.add_flag("--no-modulus-pass", raw.no_modulus_pass,
-	             "Disable the extra modulus pass used for inexact QSVT")
+	auto* no_modulus_option = cmd.add_flag(
+			"--no-modulus-pass",
+			"Disable the extra modulus pass used for inexact QSVT")
 			->disable_flag_override()
 			->group("Algorithm");
 	auto* inverse_error_option =
@@ -193,7 +200,8 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 					->capture_default_str()
 			->group("Algorithm");
 
-	cmd.callback([&raw, inverse_error_option]() {
+	cmd.callback([&raw, inverse_error_option, no_modulus_option]() {
+		raw.no_modulus_pass = no_modulus_option->count() > 0;
 		raw.has_inverse_max_error = inverse_error_option->count() > 0;
 	});
 }
@@ -284,7 +292,7 @@ auto main(int argc, char* argv[]) -> int {
 	InverseArgs inverse{};
 
 	CLI::App app{"Hadamard overlap-test driver"};
-	configure_root(app, root);
+	auto const root_flags = configure_root(app, root);
 
 	auto* standard_cmd =
 			app.add_subcommand("standard", "Run the standard Hadamard overlap test");
@@ -304,6 +312,8 @@ auto main(int argc, char* argv[]) -> int {
 	} catch (CLI::ParseError const& e) {
 		return app.exit(e);
 	}
+	root.verbose = root_flags.verbose->count() > 0;
+	root.quiet = root_flags.quiet->count() > 0;
 
 	set_log_level(root);
 

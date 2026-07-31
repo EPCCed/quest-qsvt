@@ -299,8 +299,8 @@ auto projector_marker(qsvt_tools::encoding::ProjectedSubspace const& subspace) {
 
 }  // namespace
 
-TEST_CASE("typed standard QSVT public surface links independently",
-          "[qsvt_transforms][typed][standard][api]") {
+TEST_CASE("standard QSVT public surface links independently",
+          "[qsvt_transforms][standard][api]") {
 	auto encoding =
 			qsvt_tools::encoding::from_block_encoding(identity_block_encoding());
 	REQUIRE(encoding.has_value());
@@ -314,7 +314,7 @@ TEST_CASE("typed standard QSVT public surface links independently",
 }
 
 TEST_CASE("standard QSVT records the Tang--Tian physical schedule",
-          "[qsvt_transforms][typed][standard][recording]") {
+          "[qsvt_transforms][standard][recording]") {
 	auto encoding =
 			qsvt_tools::encoding::from_block_encoding(asymmetric_encoding());
 	REQUIRE(encoding.has_value());
@@ -388,7 +388,7 @@ TEST_CASE("standard QSVT records the Tang--Tian physical schedule",
 }
 
 TEST_CASE("conjugate projector phases are the exact canonical response image",
-          "[qsvt_transforms][typed][standard][convention]") {
+          "[qsvt_transforms][standard][convention]") {
 	constexpr auto raw = std::array{0.17, -0.41, 0.73, 1.19};
 	auto public_phases =
 			qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
@@ -404,7 +404,7 @@ TEST_CASE("conjugate projector phases are the exact canonical response image",
 }
 
 TEST_CASE("standard QSVT metadata preserves the admitted logical subspaces",
-          "[qsvt_transforms][typed][standard][metadata]") {
+          "[qsvt_transforms][standard][metadata]") {
 	auto source = asymmetric_encoding();
 	source.alpha = 2.75;
 	auto encoding = qsvt_tools::encoding::from_block_encoding(source);
@@ -457,7 +457,7 @@ TEST_CASE("standard QSVT metadata preserves the admitted logical subspaces",
 }
 
 TEST_CASE("standard QSVT matrix factories are admitted strictly and once",
-          "[qsvt_transforms][typed][standard][factory][validation]") {
+          "[qsvt_transforms][standard][factory][validation]") {
 	constexpr auto raw = std::array{0.31, -0.27};
 	auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(raw);
 	REQUIRE(phases.has_value());
@@ -574,7 +574,7 @@ TEST_CASE("standard QSVT matrix factories are admitted strictly and once",
 }
 
 TEST_CASE("source guarantees replace without rebuilding admitted payloads",
-          "[qsvt_transforms][typed][standard][factory][admission][storage]") {
+          "[qsvt_transforms][standard][factory][admission][storage]") {
 	auto admitted =
 			qsvt_tools::encoding::from_block_encoding(asymmetric_encoding());
 	REQUIRE(admitted);
@@ -631,7 +631,7 @@ TEST_CASE("source guarantees replace without rebuilding admitted payloads",
 }
 
 TEST_CASE("standard QSVT matrix construction does not log",
-          "[qsvt_transforms][typed][standard][validation][logging]") {
+          "[qsvt_transforms][standard][validation][logging]") {
 	constexpr auto raw = std::array{0.21};
 	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(raw);
 	REQUIRE(phases.has_value());
@@ -669,7 +669,7 @@ TEST_CASE("standard QSVT matrix construction does not log",
 }
 
 TEST_CASE("standard QSVT preserves public phase values across moves",
-          "[qsvt_transforms][typed][standard][lifetime][moved_phase]") {
+          "[qsvt_transforms][standard][lifetime][moved_phase]") {
 	auto encoding =
 			qsvt_tools::encoding::from_block_encoding(identity_block_encoding());
 	REQUIRE(encoding.has_value());
@@ -738,7 +738,7 @@ TEST_CASE("standard QSVT preserves public phase values across moves",
 }
 
 TEST_CASE("immutable QSVT handles preserve both values across moves",
-          "[qsvt_transforms][typed][standard][lifetime][copy_like_move]") {
+          "[qsvt_transforms][standard][lifetime][copy_like_move]") {
 	auto admitted =
 			qsvt_tools::encoding::from_block_encoding(identity_block_encoding());
 	REQUIRE(admitted.has_value());
@@ -790,7 +790,7 @@ TEST_CASE("immutable QSVT handles preserve both values across moves",
 }
 
 TEST_CASE("standard QSVT retains one oracle payload with linear scalar storage",
-          "[qsvt_transforms][typed][standard][storage]") {
+          "[qsvt_transforms][standard][storage]") {
 	auto encoding =
 			qsvt_tools::encoding::from_block_encoding(asymmetric_encoding());
 	REQUIRE(encoding.has_value());

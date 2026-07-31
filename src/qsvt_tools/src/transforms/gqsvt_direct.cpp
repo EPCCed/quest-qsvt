@@ -495,7 +495,7 @@ auto create_gqsvt_transform(ProjectedEncoding const& encoding,
 	    strategy != GQSVTStrategy::DirectHermitian) {
 		return std::unexpected{error(
 				TransformBuildErrorCode::unsupported_route,
-				"typed GQSVT currently implements only the direct Hermitian route")};
+				"GQSVT currently implements only the direct Hermitian route")};
 	}
 	if (auto valid = validate_direct_encoding(encoding); !valid) {
 		return std::unexpected(valid.error());

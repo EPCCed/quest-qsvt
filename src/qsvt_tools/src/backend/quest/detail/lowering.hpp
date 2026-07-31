@@ -3,7 +3,7 @@
 #include "instruction.hpp"
 
 #include <circuit/circuit.hpp>
-#include <circuit/execution_walk_v1.hpp>
+#include <circuit/execution_walk.hpp>
 #include <circuit/inspection.hpp>
 #include <gates/registry.hpp>
 
@@ -21,7 +21,7 @@
 
 namespace qsvt_tools::backend::quest::detail {
 
-using TraversalLoweringError = circuit::detail::ExecutionFailureV1;
+using TraversalLoweringError = circuit::detail::ExecutionFailure;
 using LoweringError = std::variant<TraversalLoweringError, OperandBankOverflow>;
 
 template <class Gate>
@@ -33,7 +33,7 @@ struct lowering_traits<Gate> {
 			static_cast<std::uint16_t>(
 					boost::mp11::mp_find<gates::gate_registry, Gate>::value);
 	template <class Sink>
-	static auto lower(Sink& sink, circuit::detail::ExecutionEmissionV1 emission)
+	static auto lower(Sink& sink, circuit::detail::ExecutionEmission emission)
 			-> decltype(sink.template append<Gate>(emission)) {
 		return sink.template append<Gate>(emission);
 	}
@@ -43,7 +43,7 @@ using lowering_gate_registry = gates::gate_registry;
 
 struct LoweringTraitsProbe {
 	template <gates::UnitaryGate Gate>
-	auto append(circuit::detail::ExecutionEmissionV1)
+	auto append(circuit::detail::ExecutionEmission)
 			-> std::expected<void, LoweringError>;
 };
 
@@ -55,7 +55,7 @@ concept CompleteLoweringTraits = gates::UnitaryGate<Gate> && requires {
 	{
 		lowering_traits<Gate>::lower(
 				std::declval<LoweringTraitsProbe&>(),
-				std::declval<circuit::detail::ExecutionEmissionV1>())
+				std::declval<circuit::detail::ExecutionEmission>())
 	} -> std::same_as<std::expected<void, LoweringError>>;
 };
 
@@ -81,17 +81,17 @@ struct LoweringLimits {
 	std::size_t instruction_limit{std::numeric_limits<std::size_t>::max()};
 };
 
-[[nodiscard]] auto lower_program_semantic_v1(
+[[nodiscard]] auto lower_program_semantic(
 		circuit::detail::FrozenGraph const& graph,
 		LoweringLimits limits) -> std::expected<LoweredProgram, LoweringError>;
 
-[[nodiscard]] auto lower_program(circuit::SemanticCircuitViewV1 const&)
+[[nodiscard]] auto lower_program(circuit::SemanticCircuitView const&)
 		-> std::expected<LoweredProgram, LoweringError>;
 
 template <circuit::CircuitCapabilities Caps>
 [[nodiscard]] auto lower_program(circuit::Circuit<Caps> const& circuit)
 		-> std::expected<LoweredProgram, LoweringError> {
-	return lower_program(circuit::semantic_view_v1(circuit));
+	return lower_program(circuit::semantic_view(circuit));
 }
 
 namespace testing {
@@ -120,9 +120,9 @@ template <circuit::CircuitCapabilities Caps>
 [[nodiscard]] auto lower_program_with_limits(
 		circuit::Circuit<Caps> const& circuit,
 		LoweringLimits limits) -> std::expected<LoweredProgram, LoweringError> {
-	auto const view = circuit::semantic_view_v1(circuit);
-	auto const& graph = circuit::detail::SemanticCircuitViewAccessV1::graph(view);
-	auto lowered = lower_program_semantic_v1(graph, limits);
+	auto const view = circuit::semantic_view(circuit);
+	auto const& graph = circuit::detail::SemanticCircuitViewAccess::graph(view);
+	auto lowered = lower_program_semantic(graph, limits);
 	if (lowered) {
 		lowered->required_qubits = graph.shape().qubits;
 	}

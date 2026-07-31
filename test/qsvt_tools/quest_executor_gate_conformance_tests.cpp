@@ -604,7 +604,7 @@ void require_distributed_candidate_passes_preflight(
 }
 
 template <class Candidate, class Sentinel>
-void require_distributed_equality_and_above_both_orientations(
+void check_distributed_arity_boundaries(
 		Candidate candidate,
 		Sentinel sentinel,
 		std::uint32_t qubits,
@@ -672,9 +672,8 @@ void require_real_uncontrolled_pair(Expression expression,
 }
 
 TEST_CASE(
-		"Every registered deterministic gate reaches public real-QuEST "
-		"dispatch in a forward-adjoint smoke sequence",
-		"[quest_executor][quest_executor_all_gates][real_quest][registry]") {
+		"Registered gates dispatch through QuEST in both orientations",
+		"[quest_executor][gate_conformance][real_quest][registry]") {
 	STATIC_REQUIRE(std::same_as<boost::mp11::mp_unique<gates::gate_registry>,
 	                            gates::gate_registry>);
 	constexpr auto registry_size =
@@ -704,9 +703,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Coordinate and both structured projector payloads reach the public "
-		"real-QuEST scratch paths in a round-trip smoke sequence",
-		"[quest_executor][quest_executor_all_gates][real_quest][projector]") {
+		"Projector payload kinds round-trip through QuEST",
+		"[quest_executor][gate_conformance][real_quest][projector]") {
 	auto const payloads = payload_fixtures();
 	for (auto const active : {false, true}) {
 		for (auto const& projector :
@@ -728,7 +726,7 @@ TEST_CASE(
 TEST_CASE(
 		"Pauli target masks retain explicit target order and public mask "
 		"bounds",
-		"[quest_executor][quest_executor_all_gates][real_quest][pauli]") {
+		"[quest_executor][gate_conformance][real_quest][pauli]") {
 	auto pauli = circuit::make_pauli_word("XZ");
 	auto single_pauli = circuit::make_pauli_word("X");
 	REQUIRE(pauli);
@@ -754,9 +752,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Distributed dense profile boundaries reject every locally "
-		"preflightable dense family and orientation",
-		"[quest_executor][quest_executor_all_gates][real_quest][distributed]") {
+		"Distributed dense operations enforce local arity limits",
+		"[quest_executor][gate_conformance][real_quest][distributed]") {
 	auto const payloads = payload_fixtures();
 	auto structured = payloads.isometry;
 	auto require_both_orientations = [](auto expression, std::uint32_t qubits) {
@@ -804,7 +801,7 @@ TEST_CASE(
 	// equality and above-boundary admission without mutating a fake distributed
 	// Qureg.
 	auto require_one_target_boundaries = [&](auto candidate) {
-		require_distributed_equality_and_above_both_orientations(
+		check_distributed_arity_boundaries(
 				std::move(candidate), one_target_sentinel, 2U, qindex{2}, qindex{3});
 	};
 	require_one_target_boundaries(circuit::gate(gates::GQSVTRotation{
@@ -820,7 +817,7 @@ TEST_CASE(
 			gates::AxisRotation{Qubit{0U}, Radians{0.2}, Eigen::Vector3d::UnitY()}));
 
 	auto require_multi_target_boundaries = [&](auto candidate) {
-		require_distributed_equality_and_above_both_orientations(
+		check_distributed_arity_boundaries(
 				std::move(candidate), three_target_sentinel, 3U, qindex{4}, qindex{5});
 	};
 	require_multi_target_boundaries(
@@ -868,9 +865,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Every real-QuEST primitive family accepts empty and mixed "
-		"zero-one structural controls",
-		"[quest_executor][quest_executor_all_gates][real_quest][controls]") {
+		"QuEST primitives accept open and closed controls",
+		"[quest_executor][gate_conformance][real_quest][controls]") {
 	auto const payloads = payload_fixtures();
 	auto const mixed =
 			controls({Control{Qubit{2U}, false}, Control{Qubit{3U}, true}});
@@ -922,9 +918,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Every registered gate matches an independent state and density "
-		"matrix reference in both orientations and control modes",
-		"[quest_executor][quest_executor_all_gates][real_quest][reference]") {
+		"QuEST gates match independent state and density references",
+		"[quest_executor][gate_conformance][real_quest][reference]") {
 	constexpr auto theta = 0.31;
 	constexpr auto phi = -0.27;
 	constexpr auto lambda = 0.19;

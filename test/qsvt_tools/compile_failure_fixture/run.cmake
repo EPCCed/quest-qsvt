@@ -16,12 +16,12 @@ execute_process(
 set(output "${standard_output}\n${standard_error}")
 if(result EQUAL 0)
 	message(FATAL_ERROR
-		"removed Hadamard API target ${TARGET} still compiled")
+		"negative compile target ${TARGET} compiled without the required rejection")
 endif()
 
 string(FIND "${output}" "${EXPECTED_DIAGNOSTIC}" diagnostic_position)
 if(diagnostic_position EQUAL -1)
 	message(FATAL_ERROR
-		"removed Hadamard API target ${TARGET} failed without diagnostic "
+		"compile-failure target ${TARGET} failed without the expected diagnostic "
 		"'${EXPECTED_DIAGNOSTIC}':\n${output}")
 endif()

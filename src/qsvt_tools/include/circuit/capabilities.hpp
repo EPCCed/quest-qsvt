@@ -1,7 +1,5 @@
 #pragma once
 
-#include <circuit/ir_family.hpp>
-
 #include <boost/mp11/algorithm.hpp>
 #include <boost/mp11/list.hpp>
 #include <boost/mp11/set.hpp>

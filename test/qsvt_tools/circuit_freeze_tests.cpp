@@ -583,7 +583,7 @@ TEST_CASE("Circuit rvalue operations are noexcept copy-like total values",
 	CHECK(testing::inspect(*refrozen).graph_identity == source_identity);
 }
 
-TEST_CASE("Every arena pool is reserved once with sufficient capacity",
+TEST_CASE("Arena pools reserve their planned capacity once",
           "[circuit][freeze]") {
 	auto const payload = identity_unitary();
 	auto expression = control(sequence(gate(DenseUnitary{{Qubit{0U}}, payload}),

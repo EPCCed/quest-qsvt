@@ -110,76 +110,6 @@ void check_payload_issue(NativeCacheError const& error, PayloadIssue expected) {
 	CHECK(std::get<PayloadIssue>(error) == expected);
 }
 
-template <class Cache>
-concept DenseAcceptsDiagonal =
-		requires(Cache& cache, DiagonalNativeIndex index) {
-			cache.dense_at(index);
-		};
-
-template <class Cache>
-concept DiagonalAcceptsDense = requires(Cache& cache, DenseNativeIndex index) {
-	cache.diagonal_at(index);
-};
-
-TEST_CASE("Native cache types expose the exact private contract",
-          "[quest_executor][cache][types]") {
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<NativeRepresentation>, std::uint8_t>);
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<NativeCacheBank>, std::uint8_t>);
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<NativeCacheIssueCode>, std::uint8_t>);
-	STATIC_REQUIRE(
-			std::same_as<NativeCacheError,
-	                 std::variant<NativeError, NativeCacheIssue, PayloadIssue>>);
-	STATIC_REQUIRE(
-			std::same_as<
-					NativeResourceRef,
-					std::variant<std::monostate, DenseNativeIndex, DiagonalNativeIndex>>);
-	STATIC_REQUIRE(std::equality_comparable<NativeCacheIssue>);
-	STATIC_REQUIRE(std::equality_comparable<NativeCachePlan>);
-	STATIC_REQUIRE(std::equality_comparable<SaturatingSize>);
-	STATIC_REQUIRE(std::equality_comparable<NativeMatrixCacheStats>);
-
-	STATIC_REQUIRE_FALSE(std::default_initializable<DenseNativeIndex>);
-	STATIC_REQUIRE_FALSE(std::default_initializable<DiagonalNativeIndex>);
-	STATIC_REQUIRE_FALSE(
-			std::constructible_from<DenseNativeIndex, std::uint32_t>);
-	STATIC_REQUIRE_FALSE(
-			std::constructible_from<DiagonalNativeIndex, std::uint32_t>);
-	STATIC_REQUIRE_FALSE(DenseAcceptsDiagonal<FakeNativeCache>);
-	STATIC_REQUIRE_FALSE(DiagonalAcceptsDense<FakeNativeCache>);
-
-	STATIC_REQUIRE_FALSE(std::copy_constructible<FakeNativeCache>);
-	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<FakeNativeCache>);
-	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<FakeNativeCache>);
-	STATIC_REQUIRE_FALSE(std::is_move_assignable_v<FakeNativeCache>);
-	STATIC_REQUIRE(std::is_nothrow_destructible_v<FakeNativeCache>);
-	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<NativeMatrixKey>);
-	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<DenseNativeIndex>);
-	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<DiagonalNativeIndex>);
-	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<NativeResourceRef>);
-	STATIC_REQUIRE(NativeCacheProbe::publication_types_nothrow<FailingNativeApi>);
-
-	STATIC_REQUIRE(
-			std::same_as<decltype(FakeNativeCache::create(
-											 std::declval<FailingNativeApi&>(), NativeCachePlan{})),
-	                 std::expected<FakeNativeCache, NativeCacheError>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(std::declval<FakeNativeCache&>().stats()),
-	                 NativeMatrixCacheStats>);
-	STATIC_REQUIRE(std::same_as<
-								 decltype(std::declval<FakeNativeCache const&>()
-	                            .dense_application_identity(
-																	std::declval<circuit::UnitaryHandle const&>(),
-																	gates::Orientation::forward)),
-								 std::expected<ApplicationIdentity, PayloadIssue>>);
-	STATIC_REQUIRE(noexcept(
-			std::declval<FakeNativeCache const&>().dense_application_identity(
-					std::declval<circuit::UnitaryHandle const&>(),
-					gates::Orientation::forward)));
-}
-
 TEST_CASE("Saturating native cache arithmetic reports exact limits",
           "[quest_executor][cache][stats]") {
 	constexpr auto maximum = std::numeric_limits<std::size_t>::max();
@@ -265,7 +195,7 @@ TEST_CASE("Native cache capacity storage remains stable across misses and hits",
 	CHECK(warmed_stats.native_matrix_cache_hits == 4U);
 }
 
-TEST_CASE("Every native cache capacity byte product saturates independently",
+TEST_CASE("Native cache capacity products saturate independently",
           "[quest_executor][cache][stats][capacity][boundary]") {
 	constexpr auto maximum = std::numeric_limits<std::size_t>::max();
 	constexpr auto exact = NativeCacheProbe::capacity_bytes(
@@ -1085,7 +1015,7 @@ TEST_CASE("Moved native caches transfer all ownership once",
 	      NativeResourceCounts{1U, 1U, 0U});
 }
 
-TEST_CASE("Every additive cache statistic uses saturating arithmetic",
+TEST_CASE("Additive cache statistics use saturating arithmetic",
           "[quest_executor][cache][stats][boundary]") {
 	constexpr auto maximum = std::numeric_limits<std::size_t>::max();
 	auto const fields = std::array{

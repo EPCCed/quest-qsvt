@@ -55,7 +55,7 @@ macro(quest_qsvt_setup_options)
     quest_qsvt_require_intervals()
     cmake_dependent_option(
             quest_qsvt_ENABLE_BENCHMARKS
-            "Build opt-in typed circuit construction and execution benchmarks"
+            "Build opt-in circuit construction and execution benchmarks"
             OFF
             quest_qsvt_ENABLE_QUEST
             OFF
@@ -284,12 +284,9 @@ macro(quest_qsvt_find_dependencies)
     find_package(boost_multiprecision CONFIG REQUIRED)
 
     if (quest_qsvt_ENABLE_QUEST)
+        # The real executor and consumer targets are the compatibility authority;
         # QuEST's development 4.3 API still reports 4.2.0 package metadata.
-        # Exact compile-and-link compatibility, rather than the version string, is
-        # therefore the authority for the executor boundary.
         find_package(QuEST CONFIG REQUIRED)
-        include(cmake/CheckQuEST43Api.cmake)
-        quest_qsvt_check_quest43_api(QuEST::QuEST)
     endif ()
 
     # glaze

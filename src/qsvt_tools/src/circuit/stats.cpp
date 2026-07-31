@@ -1,4 +1,4 @@
-#include "semantic_view_v1.hpp"
+#include "semantic_view.hpp"
 #include "stats_test_fixture.hpp"
 
 #include <circuit/expression.hpp>
@@ -277,7 +277,7 @@ struct LogicalMemoCount {
 
 auto checked_logical_add(LogicalMemoCount left,
                          LogicalMemoCount right,
-                         LogicalGateCountV1& result) noexcept
+                         LogicalGateCount& result) noexcept
 		-> LogicalMemoCount {
 	auto const limit = testing::stats_checked_limits().logical_gate_limit;
 	if (left.saturated || right.saturated ||
@@ -320,10 +320,10 @@ auto probe_checked_stats_add(std::size_t first, std::size_t second) noexcept
 
 }  // namespace testing
 
-auto logical_gate_count_checked_v1(FrozenGraph const& graph)
-		-> LogicalGateCountV1 {
-	auto result = LogicalGateCountV1{};
-	auto const view = SemanticViewV1{graph};
+auto logical_gate_count_checked(FrozenGraph const& graph)
+		-> LogicalGateCount {
+	auto result = LogicalGateCount{};
+	auto const view = SemanticView{graph};
 	auto root = view.root();
 	if (!root) {
 		result.complete = false;
@@ -337,7 +337,7 @@ auto logical_gate_count_checked_v1(FrozenGraph const& graph)
 	};
 	enum class FrameKind : std::uint8_t { enter, leave };
 	struct Frame {
-		SemanticCursorV1 cursor{};
+		SemanticCursor cursor{};
 		FrameKind kind{FrameKind::enter};
 	};
 
@@ -425,13 +425,13 @@ auto logical_gate_count_checked_v1(FrozenGraph const& graph)
 	return result;
 }
 
-auto storage_stats_semantic_v1(void const* graph_pointer)
+auto storage_stats_semantic(void const* graph_pointer)
 		-> CircuitStorageStats {
 	auto const graph_pointers = std::array{graph_pointer};
-	return storage_stats_semantic_v1(graph_pointers);
+	return storage_stats_semantic(graph_pointers);
 }
 
-auto storage_stats_semantic_v1(std::span<void const* const> graph_pointers)
+auto storage_stats_semantic(std::span<void const* const> graph_pointers)
 		-> CircuitStorageStats {
 	auto stats = CircuitStorageStats{};
 	auto checked = CheckedStats{stats};
@@ -439,7 +439,7 @@ auto storage_stats_semantic_v1(std::span<void const* const> graph_pointers)
 	auto retained = std::unordered_set<ArenaSegment const*>{};
 	auto pending = std::vector<ArenaSegment const*>{};
 	auto payloads = PayloadAccounting{stats, checked};
-	auto logical = LogicalGateCountV1{};
+	auto logical = LogicalGateCount{};
 	auto logical_total = LogicalMemoCount{};
 	auto const* validation_graph = static_cast<FrozenGraph const*>(nullptr);
 	for (auto const* graph_pointer : graph_pointers) {
@@ -449,7 +449,7 @@ auto storage_stats_semantic_v1(std::span<void const* const> graph_pointers)
 		}
 		auto const* graph = static_cast<FrozenGraph const*>(graph_pointer);
 		validation_graph = graph;
-		auto const root_logical = logical_gate_count_checked_v1(*graph);
+		auto const root_logical = logical_gate_count_checked(*graph);
 		logical_total = checked_logical_add(
 				logical_total,
 				LogicalMemoCount{.value = root_logical.value,
@@ -478,7 +478,7 @@ auto storage_stats_semantic_v1(std::span<void const* const> graph_pointers)
 	if (validation_graph == nullptr) {
 		return stats;
 	}
-	auto const view = SemanticViewV1{*validation_graph};
+	auto const view = SemanticView{*validation_graph};
 	while (!pending.empty()) {
 		auto const* segment = pending.back();
 		pending.pop_back();
@@ -544,7 +544,7 @@ auto storage_stats_semantic_v1(std::span<void const* const> graph_pointers)
 		}
 		for (std::size_t index = 0; index < segment->nodes.size(); ++index) {
 			auto const cursor =
-					SemanticCursorV1{segment, NodeId{static_cast<std::uint32_t>(index)}};
+					SemanticCursor{segment, NodeId{static_cast<std::uint32_t>(index)}};
 			auto node = view.node(cursor);
 			if (!node) {
 				checked.incomplete();

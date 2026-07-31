@@ -162,7 +162,7 @@ TEST_CASE("Expression traits are explicit and capability sets are type-safe",
 	STATIC_REQUIRE(unique_capabilities_v<no_capability>);
 }
 
-TEST_CASE("Every expression combinator has the exact category and capabilities",
+TEST_CASE("Expression combinators expose their categories and capabilities",
           "[circuit][expression]") {
 	using gate_expression = GateExpr<PauliX>;
 	using adjoint_shift =

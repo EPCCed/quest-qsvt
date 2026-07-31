@@ -426,7 +426,7 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 	}
 
 	if (!transform_spec) {
-		spdlog::error("QSVT workflow did not construct a typed transform");
+		spdlog::error("QSVT workflow did not construct a transform");
 		return EXIT_FAILURE;
 	}
 	auto prepared_expected = prepare_transform(*transform_spec);
@@ -590,7 +590,7 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 			Eigen::VectorXcd extracted_padded;
 			auto layout = output_layout(*transform_spec);
 			if (!layout) {
-				spdlog::error("Solve extraction requires a typed output layout");
+				spdlog::error("Solve extraction requires an output layout");
 				return EXIT_FAILURE;
 			}
 			auto extracted = extract_logical_state(layout->get(), full_state);

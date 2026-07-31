@@ -1,6 +1,5 @@
 #pragma once
 
-#include <circuit/ir_family.hpp>
 #include <circuit/circuit.hpp>
 
 #include <quest.h>
@@ -160,20 +159,20 @@ class QuESTExecutor final {
 	[[nodiscard]] auto execute(circuit::Circuit<Caps> const& circuit,
 	                           Qureg& target) const
 			-> std::expected<ExecutionStats, ExecutionError> {
-		return execute_erased(circuit::semantic_view_v1(circuit), target);
+		return execute_erased(circuit::semantic_view(circuit), target);
 	}
 
 	template <circuit::CircuitCapabilities Caps>
 	[[nodiscard]] auto prepare(circuit::Circuit<Caps> const& circuit) const
 			-> std::expected<PreparedCircuit, PrepareError> {
-		return prepare_erased(circuit::semantic_view_v1(circuit));
+		return prepare_erased(circuit::semantic_view(circuit));
 	}
 
  private:
-	[[nodiscard]] auto execute_erased(circuit::SemanticCircuitViewV1,
+	[[nodiscard]] auto execute_erased(circuit::SemanticCircuitView,
 	                                  Qureg&) const
 			-> std::expected<ExecutionStats, ExecutionError>;
-	[[nodiscard]] auto prepare_erased(circuit::SemanticCircuitViewV1) const
+	[[nodiscard]] auto prepare_erased(circuit::SemanticCircuitView) const
 			-> std::expected<PreparedCircuit, PrepareError>;
 };
 

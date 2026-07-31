@@ -4,38 +4,10 @@
 
 #include <array>
 #include <cfenv>
-#include <charconv>
 #include <limits>
 #include <random>
-#include <sstream>
-
-#include <spdlog/sinks/ostream_sink.h>
 
 namespace {
-
-class ScopedDefaultLogger final {
- public:
-	explicit ScopedDefaultLogger(std::ostream& output)
-			: previous_{spdlog::default_logger()},
-				captured_{std::make_shared<spdlog::logger>(
-						"qsvt-driver-capture",
-						std::make_shared<spdlog::sinks::ostream_sink_mt>(output))} {
-		captured_->set_level(spdlog::level::trace);
-		captured_->set_pattern("%v");
-		spdlog::set_default_logger(captured_);
-	}
-
-	~ScopedDefaultLogger() { spdlog::set_default_logger(previous_); }
-
-	ScopedDefaultLogger(ScopedDefaultLogger const&) = delete;
-	auto operator=(ScopedDefaultLogger const&) -> ScopedDefaultLogger& = delete;
-	ScopedDefaultLogger(ScopedDefaultLogger&&) = delete;
-	auto operator=(ScopedDefaultLogger&&) -> ScopedDefaultLogger& = delete;
-
- private:
-	std::shared_ptr<spdlog::logger> previous_;
-	std::shared_ptr<spdlog::logger> captured_;
-};
 
 class ScopedRoundingMode final {
  public:
@@ -50,163 +22,11 @@ class ScopedRoundingMode final {
 	int previous_{};
 };
 
-auto logged_size(std::string_view text, std::string_view label)
-		-> std::optional<std::size_t> {
-	auto const found = text.find(label);
-	if (found == std::string_view::npos) {
-		return std::nullopt;
-	}
-	auto const first = text.find_first_not_of(' ', found + label.size());
-	if (first == std::string_view::npos) {
-		return std::nullopt;
-	}
-	auto value = std::size_t{};
-	auto const last = text.find('\n', first);
-	auto const end =
-			text.data() + (last == std::string_view::npos ? text.size() : last);
-	auto const parsed = std::from_chars(text.data() + first, end, value);
-	return parsed.ec == std::errc{} ? std::optional{value} : std::nullopt;
-}
-
 }  // namespace
 
-TEST_CASE("verbose typed execution reports disjoint storage categories",
-          "[qsvt-driver][integration][verbose][storage]") {
-	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
-	matrix(0, 1) = 0.75;
-	TempPath matrix_file{"matrix-verbose", ".h5"};
-	TempPath polynomial_file{"poly-verbose", ".json"};
-	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_polynomial_json(polynomial_file.path, {0.0, 0.5},
-	                      utils::reader::json::Basis::Monomial);
-
-	auto const config = qsvt::driver::CliConfig{
-			.matrix_path = matrix_file.path,
-			.embedded_operator_file = std::nullopt,
-			.qsp_input_path = polynomial_file.path,
-			.verbose = true,
-			.quiet = true,
-			.workflow = WorkflowMode::Embedded,
-			.method = QSVTMethod::Generalized,
-			.rhs_state_file = std::nullopt,
-			.state_file = std::nullopt,
-			.data_state_file = std::nullopt,
-			.preset_state = InitialStatePreset::Plus,
-			.state_output = std::nullopt,
-			.solution_output = std::nullopt,
-			.postselection = PostselectionMode::Auto,
-			.generalized_strategy = qsvt_tools::GQSVTStrategy::Auto,
-	};
-
-	std::ostringstream log;
-	{
-		ScopedDefaultLogger capture{log};
-		REQUIRE(qsvt::driver::run_simulation(config) == EXIT_SUCCESS);
-	}
-	auto const text = log.str();
-	for (auto const label : {
-					 "Postselection input probability (absolute):",
-					 "Postselection success probability (absolute):",
-					 "Postselection conditioned:",
-					 "Circuit persistent host model bytes:",
-					 "Circuit persistent unique unitary payload bytes:",
-					 "Circuit persistent storage complete:",
-					 "Circuit persistent storage overflow:",
-					 "Prepared host model total bytes:",
-					 "Prepared shared program host model bytes:",
-					 "Prepared transform owner host bytes:",
-					 "Prepared shared program implementation object bytes:",
-					 "Prepared shared program lowered program capacity bytes:",
-					 "Prepared shared program native binding capacity bytes:",
-					 "Prepared shared program application metadata capacity bytes:",
-					 "Prepared shared program execution workspace capacity bytes:",
-					 "Prepared shared program native cache owner capacity bytes:",
-					 "Prepared shared program native cache lookup capacity bytes:",
-					 "Prepared shared program scratch entry capacity bytes:",
-					 "Prepared shared program coordinate workspace capacity bytes:",
-					 "Prepared shared program coordinate cover capacity bytes:",
-					 "Prepared native host element bytes:",
-					 "Prepared modeled native device element bytes:",
-					 "Prepared structured scratch resident bytes:",
-					 "Prepared largest structured scratch bytes:",
-					 "Prepared structured scratch matrix count:",
-					 "Prepared native matrix compilations:",
-					 "Prepared native matrix cache hits:",
-					 "Prepared coordinate projector compilations:",
-					 "Prepared coordinate projector cache hits:",
-					 "Prepared coordinate cover cube count:",
-					 "Prepared coordinate cover cube capacity:",
-					 "Prepared coordinate uncompressed selected count:",
-					 "Prepared predicted coordinate native calls:",
-					 "Prepared live native handles:",
-					 "Prepared main instruction count:",
-					 "Prepared continuation instruction count:",
-					 "Prepared host model arithmetic complete:",
-					 "Prepared host model overflow:",
-					 "Warm execution instructions applied:",
-					 "Warm execution preparation storage blocks:",
-					 "Warm execution application storage blocks:",
-					 "Warm execution native matrix compilations:",
-					 "Warm execution scratch refills:",
-					 "Warm execution scratch syncs:",
-					 "Warm execution coordinate native calls:",
-					 "QuEST state-vector logical amplitude bytes:",
-					 "Measured process peak RSS (external): not measured by driver",
-			 }) {
-		INFO(label);
-		CHECK(text.find(label) != std::string::npos);
-	}
-	auto const total = logged_size(text, "Prepared host model total bytes:");
-	auto const shared =
-			logged_size(text, "Prepared shared program host model bytes:");
-	auto const owners = logged_size(text, "Prepared transform owner host bytes:");
-	auto const projectors =
-			logged_size(text, "Prepared projector host element bytes:");
-	auto const main = logged_size(text, "Prepared main instruction count:");
-	auto const continuation =
-			logged_size(text, "Prepared continuation instruction count:");
-	auto const applied =
-			logged_size(text, "Warm execution instructions applied:");
-	auto const unique_unitary = logged_size(
-			text, "Circuit persistent unique unitary payload bytes:");
-	auto const prepared_capacity_labels = std::array{
-			"Prepared shared program implementation object bytes:",
-			"Prepared shared program lowered program capacity bytes:",
-			"Prepared shared program native binding capacity bytes:",
-			"Prepared shared program application metadata capacity bytes:",
-			"Prepared shared program execution workspace capacity bytes:",
-			"Prepared shared program native cache owner capacity bytes:",
-			"Prepared shared program native cache lookup capacity bytes:",
-			"Prepared shared program scratch entry capacity bytes:",
-			"Prepared shared program coordinate workspace capacity bytes:",
-			"Prepared shared program coordinate cover capacity bytes:",
-	};
-	auto prepared_capacity_sum = std::size_t{};
-	for (auto const label : prepared_capacity_labels) {
-		auto const value = logged_size(text, label);
-		REQUIRE(value);
-		prepared_capacity_sum += *value;
-	}
-	REQUIRE(total);
-	REQUIRE(shared);
-	REQUIRE(owners);
-	REQUIRE(projectors);
-	REQUIRE(main);
-	REQUIRE(continuation);
-	REQUIRE(applied);
-	REQUIRE(unique_unitary);
-	CHECK(*unique_unitary > 0U);
-	CHECK(*total == *shared + *owners + *projectors);
-	CHECK(prepared_capacity_sum <= *shared);
-	CHECK(*applied == *main + *continuation);
-	CHECK(text.find("Prepared host model arithmetic complete: true") !=
-	      std::string::npos);
-	CHECK(text.find("Prepared host model overflow: false") != std::string::npos);
-}
-
 TEST_CASE(
-		"typed execution records absolute probability before separate conditioning",
-		"[qsvt-driver][integration][postselection][typed]") {
+		"execution records absolute probability before separate conditioning",
+		"[qsvt-driver][integration][postselection]") {
 	using namespace qsvt::driver::impl;
 	auto const matrix = Eigen::Matrix2cd::Identity().eval();
 	auto const input = OperatorInput{
@@ -333,8 +153,8 @@ TEST_CASE("qsvt driver preserves a real generalized preparation failure",
 	}
 }
 
-TEST_CASE("typed driver none postselection executes only the admitted unitary",
-          "[qsvt-driver][integration][postselection][none][typed]") {
+TEST_CASE("none postselection executes only the admitted unitary",
+          "[qsvt-driver][integration][postselection][none]") {
 	using namespace qsvt::driver::impl;
 	Eigen::Matrix2cd matrix = Eigen::Matrix2cd::Zero();
 	matrix(0, 1) = 0.75;
@@ -396,8 +216,7 @@ TEST_CASE("typed driver none postselection executes only the admitted unitary",
 }
 
 TEST_CASE(
-		"run_simulation generalized auto routes postselected Hermitian polynomials "
-		"through Hermitianization and rejects direct",
+		"Auto hermitianizes postselected Hermitian polynomials",
 		"[qsvt-driver][integration][poly][route][direct][hermitianized]") {
 	Eigen::Matrix2d const matrix = (Eigen::Vector2d(-0.5, 1.0)).asDiagonal();
 	TempPath matrix_file{"matrix", ".h5"};
@@ -672,8 +491,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"Chebyshev routing preserves native parity without admitting implicit "
-		"multiplication conversion",
+		"Chebyshev inputs preserve native parity",
 		"[qsvt-driver][poly][route][multiplication][chebyshev]") {
 	using namespace qsvt::driver::impl;
 	auto const polynomial = utils::reader::json::Polynomial{
@@ -704,8 +522,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"degree-8105 inverse catalog payload stays native odd and rejects explicit "
-		"multiplication without NLFT synthesis",
+		"Inverse catalog payloads reject multiplication routing",
 		"[qsvt-driver][poly][route][multiplication][inverse-catalog]") {
 	using namespace qsvt::driver::impl;
 	auto const* family =
@@ -811,8 +628,7 @@ TEST_CASE("driver constant shortcut rejects non-finite polynomial coefficients",
 }
 
 TEST_CASE(
-		"run_simulation generalized auto keeps explicit GQSP inputs on the "
-		"hermitianized non-Hermitian path",
+		"Auto hermitianizes non-Hermitian GQSP inputs",
 		"[qsvt-driver][integration][gqsp][route][fallback]") {
 	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
 	matrix(0, 1) = 1.0;

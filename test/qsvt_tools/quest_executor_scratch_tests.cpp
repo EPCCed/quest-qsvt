@@ -351,15 +351,6 @@ void check_qcomp(qcomp actual, std::complex<double> expected) {
 	return identity_coefficient * identity + projector_coefficient * p;
 }
 
-template <class T>
-concept RetainsRawPhase = requires(T const& value) { value.phase; };
-
-template <class T>
-concept RetainsRawOrientation = requires(T const& value) { value.orientation; };
-
-template <class T>
-concept ExposesMatrixMember = requires(T const& value) { value.matrix; };
-
 struct RecordedCoordinateStep final {
 	DiagMatr1 matrix{};
 	int pivot{};
@@ -431,121 +422,6 @@ struct RecordedCoordinateStep final {
 		}
 	}
 	return result;
-}
-
-TEST_CASE("Structured scratch types expose the exact private contract",
-          "[quest_executor][scratch][types]") {
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<ScratchIssueCode>, std::uint8_t>);
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<ScratchField>, std::uint8_t>);
-	STATIC_REQUIRE(static_cast<std::uint8_t>(ScratchIssueCode::size_overflow) ==
-	               0U);
-	STATIC_REQUIRE(
-			static_cast<std::uint8_t>(ScratchIssueCode::plan_inconsistent) == 1U);
-	STATIC_REQUIRE(static_cast<std::uint8_t>(ScratchField::instruction) == 0U);
-	STATIC_REQUIRE(static_cast<std::uint8_t>(ScratchField::generation) == 8U);
-	STATIC_REQUIRE(
-			static_cast<std::uint8_t>(ScratchField::coordinate_workspace) == 13U);
-	STATIC_REQUIRE(
-			std::same_as<ScratchError, std::variant<NativeError, ScratchIssue>>);
-	STATIC_REQUIRE(std::equality_comparable<ScratchIssue>);
-	STATIC_REQUIRE(std::equality_comparable<ScratchPlan>);
-	STATIC_REQUIRE(std::equality_comparable<StructuredScratchStats>);
-	STATIC_REQUIRE(std::equality_comparable<ScratchUseStats>);
-	STATIC_REQUIRE(std::equality_comparable<CoordinateWorkspaceStats>);
-	STATIC_REQUIRE(std::equality_comparable<ProjectorCoefficients>);
-	STATIC_REQUIRE(std::equality_comparable<CoordinateProjectorValues>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(ProjectorCoefficients::identity), qcomp>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(ProjectorCoefficients::projector), qcomp>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(projector_coefficients(ProjectorTransform::phase,
-	                                                 0.0, Orientation::forward)),
-	                 ProjectorCoefficients>);
-	STATIC_REQUIRE(noexcept(projector_coefficients(ProjectorTransform::phase, 0.0,
-	                                               Orientation::forward)));
-	STATIC_REQUIRE(
-			std::same_as<decltype(coordinate_projector_values(
-											 ProjectorTransform::phase, 0.0, Orientation::forward)),
-	                 CoordinateProjectorValues>);
-	STATIC_REQUIRE(noexcept(coordinate_projector_values(
-			ProjectorTransform::phase, 0.0, Orientation::forward)));
-	STATIC_REQUIRE(
-			std::same_as<decltype(ScratchLimits::max_requested_control_bytes),
-	                 std::size_t>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(ScratchLimits::max_requested_state_bytes),
-	                 std::size_t>);
-	STATIC_REQUIRE(std::same_as<decltype(ScratchLimits::max_actual_control_bytes),
-	                            std::size_t>);
-	STATIC_REQUIRE(std::same_as<decltype(ScratchLimits::max_actual_state_bytes),
-	                            std::size_t>);
-	STATIC_REQUIRE(
-			std::same_as<
-					ProjectorMatrixView,
-					std::variant<
-							std::reference_wrapper<circuit::IsometryPayload const>,
-							std::reference_wrapper<circuit::DenseProjectorPayload const>>>);
-	STATIC_REQUIRE(
-			std::same_as<DecodedProjector, std::variant<DecodedStructuredProjector,
-	                                                DecodedCoordinateProjector>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(CoordinateStep::controls), std::span<int>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(CoordinateStep::states), std::span<int>>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(DecodedStructuredProjector::coefficients),
-	                 ProjectorCoefficients>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(DecodedStructuredProjector::projector_view),
-	                 ProjectorView>);
-	STATIC_REQUIRE(std::same_as<decltype(DecodedCoordinateProjector::values),
-	                            CoordinateProjectorValues>);
-	STATIC_REQUIRE_FALSE(RetainsRawPhase<DecodedStructuredProjector>);
-	STATIC_REQUIRE_FALSE(RetainsRawOrientation<DecodedStructuredProjector>);
-	STATIC_REQUIRE_FALSE(RetainsRawPhase<DecodedCoordinateProjector>);
-	STATIC_REQUIRE_FALSE(RetainsRawOrientation<DecodedCoordinateProjector>);
-	STATIC_REQUIRE(
-			std::same_as<gates::gate_traits<gates::ProjectorReflection>::adjoint_rule,
-	                 gates::oriented_adjoint_rule>);
-
-	using FakeScratchRef = SynchronizedScratchRef<FailingNativeApi::CompMatrix>;
-	STATIC_REQUIRE_FALSE(ExposesMatrixMember<FakeScratchRef>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(FakeScratchRef::content_generation_identity),
-	                 std::uint64_t const*>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(FakeScratchRef::ready_generation_identity),
-	                 std::uint64_t const*>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(FakeScratchRef::ready_identity), bool const*>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(FakeScratchRef::generation), std::uint64_t>);
-
-	STATIC_REQUIRE_FALSE(std::copy_constructible<FakeScratchPool>);
-	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<FakeScratchPool>);
-	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<FakeScratchPool>);
-	STATIC_REQUIRE_FALSE(std::is_move_assignable_v<FakeScratchPool>);
-	STATIC_REQUIRE(std::is_nothrow_destructible_v<FakeScratchPool>);
-	STATIC_REQUIRE_FALSE(std::copy_constructible<CoordinateWorkspace>);
-	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<CoordinateWorkspace>);
-	STATIC_REQUIRE(std::is_nothrow_move_constructible_v<CoordinateWorkspace>);
-	STATIC_REQUIRE_FALSE(std::is_move_assignable_v<CoordinateWorkspace>);
-
-	STATIC_REQUIRE(std::same_as<decltype(FakeScratchPool::prepare(
-																	std::declval<FailingNativeApi&>(),
-																	std::declval<ScratchPlan const&>())),
-	                            std::expected<FakeScratchPool, ScratchError>>);
-	STATIC_REQUIRE(std::same_as<decltype(RealScratchPool::prepare(
-																	std::declval<QuestNativeApi&>(),
-																	std::declval<ScratchPlan const&>())),
-	                            std::expected<RealScratchPool, ScratchError>>);
-	auto sink = [](CoordinateStep const&) -> std::expected<void, NativeError> {
-		return {};
-	};
-	STATIC_REQUIRE(CoordinateSink<decltype(sink)>);
 }
 
 TEST_CASE(

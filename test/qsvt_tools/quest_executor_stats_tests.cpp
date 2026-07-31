@@ -355,7 +355,7 @@ TEST_CASE("Prepared accounting derives every host category from raw capacities",
 	CHECK(cold->application_storage_blocks == 0U);
 }
 
-TEST_CASE("Every host category saturates through pure capacity accounting",
+TEST_CASE("Host capacity categories saturate independently",
           "[quest_executor][quest_executor_stats][overflow]") {
 	using overflow_injector = void (*)(detail::PreparedStorageLayout&);
 	auto constexpr cases = std::array{

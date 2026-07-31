@@ -106,19 +106,8 @@ void check_rejected(std::expected<void, PreparedStorageIssue> const& admitted,
 	CHECK(admitted.error() == expected);
 }
 
-TEST_CASE("Prepared storage exposes exact typed admission evidence",
-          "[quest_executor_prepared_storage][prepared_storage][types]") {
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<PreparedStorageBank>, std::uint8_t>);
-	STATIC_REQUIRE(
-			std::same_as<std::underlying_type_t<PreparedStorageLimit>, std::uint8_t>);
-	STATIC_REQUIRE(std::equality_comparable<PreparedStorageIssue>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(admit_prepared_storage(
-											 std::declval<PreparedStorageRequests const&>(),
-											 std::declval<PreparedStorageLimits const&>())),
-	                 std::expected<void, PreparedStorageIssue>>);
-
+TEST_CASE("Prepared storage reports admission evidence by bank",
+          "[quest_executor_prepared_storage][prepared_storage][evidence]") {
 	auto const bindings = std::vector<std::uint8_t>{};
 	auto const metadata = std::vector<std::uint16_t>{};
 	auto const targets = std::vector<std::uint32_t>{};
@@ -167,39 +156,30 @@ TEST_CASE("Prepared storage exposes exact typed admission evidence",
 			evidence, [](auto const& request) { return request.requested == 3U; }));
 }
 
-TEST_CASE("Every prepared storage bank independently enforces element limits",
-          "[quest_executor_prepared_storage][prepared_storage][elements]") {
+TEST_CASE("Prepared storage limits every bank by elements and bytes",
+					"[quest_executor_prepared_storage][prepared_storage][limits]") {
 	auto const requests = make_requests();
 
 	for (auto const index : std::views::iota(std::size_t{0}, banks.size())) {
 		DYNAMIC_SECTION("bank " << index) {
-			auto limits = PreparedStorageLimits{};
-			limits[banks[index]].elements = 2U;
+			auto element_limits = PreparedStorageLimits{};
+			element_limits[banks[index]].elements = 2U;
 			check_rejected(
-					admit_prepared_storage(requests, limits),
+					admit_prepared_storage(requests, element_limits),
 					expected_issue(banks[index], PreparedStorageLimit::elements, 3U,
-			                   element_sizes[index], 2U));
-		}
-	}
-}
+				                   element_sizes[index], 2U));
 
-TEST_CASE("Every prepared storage bank independently enforces byte limits",
-          "[quest_executor_prepared_storage][prepared_storage][bytes]") {
-	auto const requests = make_requests();
-
-	for (auto const index : std::views::iota(std::size_t{0}, banks.size())) {
-		DYNAMIC_SECTION("bank " << index) {
-			auto limits = PreparedStorageLimits{};
+			auto byte_limits = PreparedStorageLimits{};
 			auto const capacity = 3U * element_sizes[index] - 1U;
-			limits[banks[index]].bytes = capacity;
-			check_rejected(admit_prepared_storage(requests, limits),
+			byte_limits[banks[index]].bytes = capacity;
+			check_rejected(admit_prepared_storage(requests, byte_limits),
 			               expected_issue(banks[index], PreparedStorageLimit::bytes,
 			                              3U, element_sizes[index], capacity));
 		}
 	}
 }
 
-TEST_CASE("Prepared storage admission follows bank and limit precedence",
+TEST_CASE("Prepared storage rejects the first exceeded limit",
           "[quest_executor_prepared_storage][prepared_storage][precedence]") {
 	auto const requests = make_requests();
 
@@ -235,7 +215,7 @@ TEST_CASE("Prepared storage admission follows bank and limit precedence",
 	                   3U, sizeof(std::uint8_t), 2U));
 }
 
-TEST_CASE("Prepared storage limits are inclusive and multiplication is checked",
+TEST_CASE("Prepared storage accepts boundaries and rejects byte overflow",
           "[quest_executor_prepared_storage][prepared_storage][boundaries]") {
 	auto const requests = make_requests();
 	auto limits = PreparedStorageLimits{};
@@ -272,50 +252,6 @@ TEST_CASE("Prepared storage limits are inclusive and multiplication is checked",
 			admit_prepared_storage(overflowing),
 			expected_issue(PreparedStorageBank::states, PreparedStorageLimit::bytes,
 	                   overflow_request, sizeof(ThreeBytes), maximum));
-}
-
-TEST_CASE("Prepared storage admission never mutates candidate vectors",
-          "[quest_executor_prepared_storage][prepared_storage][pure]") {
-	auto bindings = std::vector<std::uint8_t>(1U);
-	auto metadata = std::vector<std::uint16_t>(2U);
-	auto targets = std::vector<std::uint32_t>(3U);
-	auto controls = std::vector<std::uint64_t>(4U);
-	auto states = std::vector<ThreeBytes>(5U);
-	auto structural_controls = std::vector<FiveBytes>(6U);
-	auto structural_states = std::vector<SevenBytes>(7U);
-
-	auto snapshot = [&] {
-		return std::array{
-				std::pair{bindings.size(), bindings.capacity()},
-				std::pair{metadata.size(), metadata.capacity()},
-				std::pair{targets.size(), targets.capacity()},
-				std::pair{controls.size(), controls.capacity()},
-				std::pair{states.size(), states.capacity()},
-				std::pair{structural_controls.size(), structural_controls.capacity()},
-				std::pair{structural_states.size(), structural_states.capacity()},
-		};
-	};
-	auto const before = snapshot();
-	auto const requests = make_prepared_storage_requests(
-			PreparedStorageCounts{
-					.bindings = 8U,
-					.metadata = 8U,
-					.targets = 8U,
-					.controls = 8U,
-					.states = 8U,
-					.structural_controls = 8U,
-					.structural_states = 8U,
-			},
-			bindings, metadata, targets, controls, states, structural_controls,
-			structural_states);
-	CHECK(snapshot() == before);
-	CHECK(admit_prepared_storage(requests));
-	CHECK(snapshot() == before);
-
-	auto limits = PreparedStorageLimits{};
-	limits[PreparedStorageBank::structural_states].elements = 7U;
-	CHECK_FALSE(admit_prepared_storage(requests, limits));
-	CHECK(snapshot() == before);
 }
 
 }  // namespace

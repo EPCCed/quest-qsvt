@@ -20,7 +20,7 @@ target_link_libraries(
 	PRIVATE quest_qsvt::quest_qsvt_options
 					quest_qsvt::quest_qsvt_warnings
 					fmt::fmt-header-only
-					spdlog::spdlog_header_only
+					spdlog::spdlog
 					QuEST::QuEST
 )
 target_link_libraries(

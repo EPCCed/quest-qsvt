@@ -1,6 +1,6 @@
 #pragma once
 
-#include "semantic_view_v1.hpp"
+#include "semantic_view.hpp"
 
 #include <circuit/values.hpp>
 #include <gates/registry.hpp>
@@ -22,7 +22,7 @@
 
 namespace qsvt_tools::circuit::detail {
 
-enum class ExecutionFailureCodeV1 : std::uint8_t {
+enum class ExecutionFailureCode : std::uint8_t {
 	semantic,
 	cycle,
 	shift_overflow,
@@ -32,8 +32,8 @@ enum class ExecutionFailureCodeV1 : std::uint8_t {
 	instruction_overflow,
 };
 
-struct ExecutionFailureV1 {
-	ExecutionFailureCodeV1 code{};
+struct ExecutionFailure {
+	ExecutionFailureCode code{};
 	SemanticFailure semantic{};
 	std::optional<std::size_t> logical_instruction{};
 	std::string_view gate{};
@@ -41,28 +41,28 @@ struct ExecutionFailureV1 {
 	std::uint8_t context_size{};
 };
 
-struct ExecutionEmissionV1 {
-	SemanticViewV1 const* view{};
-	SemanticCursorV1 cursor{};
-	SemanticNodeV1 node{};
+struct ExecutionEmission {
+	SemanticView const* view{};
+	SemanticCursor cursor{};
+	SemanticNode node{};
 	std::span<Qubit const> targets{};
 	std::span<Control const> controls{};
 	gates::Orientation orientation{};
 	std::size_t instruction{};
 };
 
-struct ExecutionWalkOptionsV1 {
+struct ExecutionWalkOptions {
 	std::size_t instruction_limit{std::numeric_limits<std::size_t>::max()};
 };
 
-struct ExecutionNodeIdentityV1 {
+struct ExecutionNodeIdentity {
 	ArenaSegment const* segment{};
 	std::uint32_t node{};
-	auto operator==(ExecutionNodeIdentityV1 const&) const -> bool = default;
+	auto operator==(ExecutionNodeIdentity const&) const -> bool = default;
 };
 
-struct ExecutionNodeIdentityHashV1 {
-	auto operator()(ExecutionNodeIdentityV1 const& identity) const noexcept
+struct ExecutionNodeIdentityHash {
+	auto operator()(ExecutionNodeIdentity const& identity) const noexcept
 			-> std::size_t {
 		auto const first = std::hash<ArenaSegment const*>{}(identity.segment);
 		auto const second = std::hash<std::uint32_t>{}(identity.node);
@@ -70,7 +70,7 @@ struct ExecutionNodeIdentityHashV1 {
 	}
 };
 
-[[nodiscard]] inline auto checked_shift_add_v1(std::int64_t accumulated,
+[[nodiscard]] inline auto checked_shift_add(std::int64_t accumulated,
                                                std::int64_t local)
 		-> std::optional<std::int64_t> {
 	if ((local > 0 &&
@@ -82,7 +82,7 @@ struct ExecutionNodeIdentityHashV1 {
 	return accumulated + local;
 }
 
-[[nodiscard]] inline auto resolve_qubit_v1(Qubit original,
+[[nodiscard]] inline auto resolve_qubit(Qubit original,
                                            std::int64_t shift,
                                            RegisterShape shape)
 		-> std::optional<Qubit> {
@@ -109,8 +109,8 @@ struct ExecutionNodeIdentityHashV1 {
 }
 
 template <class Policy, gates::UnitaryGate G>
-auto dispatch_gate_v1(Policy& policy,
-                      ExecutionEmissionV1 emission,
+auto dispatch_gate(Policy& policy,
+                      ExecutionEmission emission,
                       bool adjointed)
 		-> std::expected<void, typename Policy::error_type> {
 	emission.orientation = adjointed ? gates::gate_traits<G>::adjoint_orientation(
@@ -120,41 +120,41 @@ auto dispatch_gate_v1(Policy& policy,
 }
 
 template <class Policy, class... G>
-consteval auto make_execution_dispatch_table_v1(boost::mp11::mp_list<G...>) {
-	using Function = auto (*)(Policy&, ExecutionEmissionV1, bool)
+consteval auto make_execution_dispatch_table(boost::mp11::mp_list<G...>) {
+	using Function = auto (*)(Policy&, ExecutionEmission, bool)
 	                     ->std::expected<void, typename Policy::error_type>;
-	return std::array<Function, sizeof...(G)>{&dispatch_gate_v1<Policy, G>...};
+	return std::array<Function, sizeof...(G)>{&dispatch_gate<Policy, G>...};
 }
 
 template <class Policy>
-inline constexpr auto execution_dispatch_table_v1 =
-		make_execution_dispatch_table_v1<Policy>(gates::gate_registry{});
+inline constexpr auto execution_dispatch_table =
+		make_execution_dispatch_table<Policy>(gates::gate_registry{});
 
 template <class Policy>
-auto execution_walk_v1(FrozenGraph const& graph,
+auto execution_walk(FrozenGraph const& graph,
                        Policy& policy,
-                       ExecutionWalkOptionsV1 options = {})
+                       ExecutionWalkOptions options = {})
 		-> std::expected<void, typename Policy::error_type> {
-	auto const view = SemanticViewV1{graph};
+	auto const view = SemanticView{graph};
 	auto root = view.root();
 	if (!root) {
-		return std::unexpected(policy.map_failure(ExecutionFailureV1{
-				.code = ExecutionFailureCodeV1::semantic,
+		return std::unexpected(policy.map_failure(ExecutionFailure{
+				.code = ExecutionFailureCode::semantic,
 				.semantic = root.error(),
 		}));
 	}
 
 	enum class FrameKind : std::uint8_t { enter, leave };
 	struct Frame {
-		SemanticCursorV1 cursor{};
+		SemanticCursor cursor{};
 		FrameKind kind{FrameKind::enter};
 		std::int64_t shift{};
 		bool adjointed{};
 		std::size_t restore_controls{};
 	};
 
-	auto active = std::unordered_set<ExecutionNodeIdentityV1,
-	                                 ExecutionNodeIdentityHashV1>{};
+	auto active = std::unordered_set<ExecutionNodeIdentity,
+	                                 ExecutionNodeIdentityHash>{};
 	auto active_controls = std::vector<Control>{};
 	auto pending = std::vector<Frame>{Frame{.cursor = *root}};
 	auto resolved_targets = std::vector<Qubit>{};
@@ -163,7 +163,7 @@ auto execution_walk_v1(FrozenGraph const& graph,
 	while (!pending.empty()) {
 		auto const frame = pending.back();
 		pending.pop_back();
-		auto const identity = ExecutionNodeIdentityV1{
+		auto const identity = ExecutionNodeIdentity{
 				.segment = frame.cursor.segment,
 				.node = frame.cursor.node.value,
 		};
@@ -174,14 +174,14 @@ auto execution_walk_v1(FrozenGraph const& graph,
 		}
 
 		if (!active.insert(identity).second) {
-			return std::unexpected(policy.map_failure(ExecutionFailureV1{
-					.code = ExecutionFailureCodeV1::cycle,
+			return std::unexpected(policy.map_failure(ExecutionFailure{
+					.code = ExecutionFailureCode::cycle,
 			}));
 		}
 		auto node = view.node(frame.cursor);
 		if (!node) {
-			return std::unexpected(policy.map_failure(ExecutionFailureV1{
-					.code = ExecutionFailureCodeV1::semantic,
+			return std::unexpected(policy.map_failure(ExecutionFailure{
+					.code = ExecutionFailureCode::semantic,
 					.semantic = node.error(),
 			}));
 		}
@@ -196,8 +196,8 @@ auto execution_walk_v1(FrozenGraph const& graph,
 		        bool adjointed) -> std::optional<typename Policy::error_type> {
 			auto child = view.child(frame.cursor, index);
 			if (!child) {
-				return policy.map_failure(ExecutionFailureV1{
-						.code = ExecutionFailureCodeV1::semantic,
+				return policy.map_failure(ExecutionFailure{
+						.code = ExecutionFailureCode::semantic,
 						.semantic = child.error(),
 				});
 			}
@@ -233,10 +233,10 @@ auto execution_walk_v1(FrozenGraph const& graph,
 				}
 				break;
 			case NodeKind::shift: {
-				auto shifted = checked_shift_add_v1(frame.shift, node->offset);
+				auto shifted = checked_shift_add(frame.shift, node->offset);
 				if (!shifted) {
-					return std::unexpected(policy.map_failure(ExecutionFailureV1{
-							.code = ExecutionFailureCodeV1::shift_overflow,
+					return std::unexpected(policy.map_failure(ExecutionFailure{
+							.code = ExecutionFailureCode::shift_overflow,
 							.context = {frame.shift, node->offset},
 							.context_size = 2U,
 					}));
@@ -249,10 +249,10 @@ auto execution_walk_v1(FrozenGraph const& graph,
 			case NodeKind::control:
 				for (auto const local : node->controls) {
 					auto resolved =
-							resolve_qubit_v1(local.qubit, frame.shift, graph.shape());
+							resolve_qubit(local.qubit, frame.shift, graph.shape());
 					if (!resolved) {
-						return std::unexpected(policy.map_failure(ExecutionFailureV1{
-								.code = ExecutionFailureCodeV1::qubit_out_of_range,
+						return std::unexpected(policy.map_failure(ExecutionFailure{
+								.code = ExecutionFailureCode::qubit_out_of_range,
 								.context = {local.qubit.value, frame.shift,
 						                graph.shape().qubits},
 								.context_size = 3U,
@@ -263,8 +263,8 @@ auto execution_walk_v1(FrozenGraph const& graph,
 							continue;
 						}
 						if (earlier.on != local.on) {
-							return std::unexpected(policy.map_failure(ExecutionFailureV1{
-									.code = ExecutionFailureCodeV1::control_conflict,
+							return std::unexpected(policy.map_failure(ExecutionFailure{
+									.code = ExecutionFailureCode::control_conflict,
 									.context = {resolved->value, earlier.on, local.on},
 									.context_size = 3U,
 							}));
@@ -282,10 +282,10 @@ auto execution_walk_v1(FrozenGraph const& graph,
 				resolved_targets.clear();
 				resolved_targets.reserve(node->targets.size());
 				for (auto const local : node->targets) {
-					auto resolved = resolve_qubit_v1(local, frame.shift, graph.shape());
+					auto resolved = resolve_qubit(local, frame.shift, graph.shape());
 					if (!resolved) {
-						return std::unexpected(policy.map_failure(ExecutionFailureV1{
-								.code = ExecutionFailureCodeV1::qubit_out_of_range,
+						return std::unexpected(policy.map_failure(ExecutionFailure{
+								.code = ExecutionFailureCode::qubit_out_of_range,
 								.logical_instruction = instruction,
 								.gate = gate_name,
 								.context = {local.value, frame.shift, graph.shape().qubits},
@@ -312,8 +312,8 @@ auto execution_walk_v1(FrozenGraph const& graph,
 				for (auto const control : normalized_controls) {
 					if (std::find(resolved_targets.begin(), resolved_targets.end(),
 					              control.qubit) != resolved_targets.end()) {
-						return std::unexpected(policy.map_failure(ExecutionFailureV1{
-								.code = ExecutionFailureCodeV1::control_target_overlap,
+						return std::unexpected(policy.map_failure(ExecutionFailure{
+								.code = ExecutionFailureCode::control_target_overlap,
 								.logical_instruction = instruction,
 								.gate = gate_name,
 								.context = {control.qubit.value},
@@ -322,13 +322,13 @@ auto execution_walk_v1(FrozenGraph const& graph,
 					}
 				}
 				if (instruction >= options.instruction_limit) {
-					return std::unexpected(policy.map_failure(ExecutionFailureV1{
-							.code = ExecutionFailureCodeV1::instruction_overflow,
+					return std::unexpected(policy.map_failure(ExecutionFailure{
+							.code = ExecutionFailureCode::instruction_overflow,
 							.logical_instruction = instruction,
 							.gate = gate_name,
 					}));
 				}
-				auto emission = ExecutionEmissionV1{
+				auto emission = ExecutionEmission{
 						.view = &view,
 						.cursor = frame.cursor,
 						.node = *node,
@@ -337,7 +337,7 @@ auto execution_walk_v1(FrozenGraph const& graph,
 						.orientation = gates::Orientation::forward,
 						.instruction = instruction,
 				};
-				auto lowered = execution_dispatch_table_v1<Policy>[node->gate_ordinal](
+				auto lowered = execution_dispatch_table<Policy>[node->gate_ordinal](
 						policy, emission, frame.adjointed);
 				if (!lowered) {
 					return std::unexpected(lowered.error());

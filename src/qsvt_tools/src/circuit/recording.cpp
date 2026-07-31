@@ -1,4 +1,4 @@
-#include "execution_walk_v1.hpp"
+#include "execution_walk.hpp"
 #include "stats_test_fixture.hpp"
 
 #include <circuit/recording.hpp>
@@ -313,7 +313,7 @@ auto make_recording_malformed_circuit(RecordingMalformedGraph malformed)
 namespace {
 
 struct PayloadIdentityHash {
-	auto operator()(TypedPayloadIdentityV1 identity) const noexcept
+	auto operator()(TypedPayloadIdentity identity) const noexcept
 			-> std::size_t {
 		auto const first = std::hash<std::size_t>{}(identity.category);
 		auto const second = std::hash<void const*>{}(identity.address);
@@ -328,7 +328,7 @@ class RecordingPolicy final {
 	explicit RecordingPolicy(RecordingBackend& backend) noexcept
 			: backend_(backend) {}
 
-	[[nodiscard]] auto map_failure(ExecutionFailureV1 const& failure) const
+	[[nodiscard]] auto map_failure(ExecutionFailure const& failure) const
 			-> RecordingError {
 		auto error = RecordingError{
 				.logical_instruction = failure.logical_instruction,
@@ -337,7 +337,7 @@ class RecordingPolicy final {
 				.context_size = failure.context_size,
 		};
 		switch (failure.code) {
-			case ExecutionFailureCodeV1::semantic:
+			case ExecutionFailureCode::semantic:
 				switch (failure.semantic.code) {
 					case SemanticFailureCode::null_segment:
 					case SemanticFailureCode::invalid_root:
@@ -389,22 +389,22 @@ class RecordingPolicy final {
 						break;
 				}
 				break;
-			case ExecutionFailureCodeV1::cycle:
+			case ExecutionFailureCode::cycle:
 				error.code = RecordingErrorCode::cycle;
 				break;
-			case ExecutionFailureCodeV1::shift_overflow:
+			case ExecutionFailureCode::shift_overflow:
 				error.code = RecordingErrorCode::shift_overflow;
 				break;
-			case ExecutionFailureCodeV1::qubit_out_of_range:
+			case ExecutionFailureCode::qubit_out_of_range:
 				error.code = RecordingErrorCode::qubit_out_of_range;
 				break;
-			case ExecutionFailureCodeV1::control_conflict:
+			case ExecutionFailureCode::control_conflict:
 				error.code = RecordingErrorCode::control_conflict;
 				break;
-			case ExecutionFailureCodeV1::control_target_overlap:
+			case ExecutionFailureCode::control_target_overlap:
 				error.code = RecordingErrorCode::control_target_overlap;
 				break;
-			case ExecutionFailureCodeV1::instruction_overflow:
+			case ExecutionFailureCode::instruction_overflow:
 				error.code = RecordingErrorCode::instruction_overflow;
 				break;
 		}
@@ -412,7 +412,7 @@ class RecordingPolicy final {
 	}
 
 	template <gates::UnitaryGate G>
-	auto lower(ExecutionEmissionV1 const& emission)
+	auto lower(ExecutionEmission const& emission)
 			-> std::expected<void, RecordingError> {
 		payload_keys_.clear();
 		payload_keys_.reserve(emission.node.payload_indices.size());
@@ -420,8 +420,8 @@ class RecordingPolicy final {
 		     ++index) {
 			auto payload = emission.view->payload(emission.cursor, index);
 			if (!payload) {
-				return std::unexpected(map_failure(ExecutionFailureV1{
-						.code = ExecutionFailureCodeV1::semantic,
+				return std::unexpected(map_failure(ExecutionFailure{
+						.code = ExecutionFailureCode::semantic,
 						.semantic = payload.error(),
 						.logical_instruction = emission.instruction,
 						.gate = gates::gate_traits<G>::name,
@@ -445,7 +445,7 @@ class RecordingPolicy final {
 
  private:
 	RecordingBackend& backend_;
-	std::unordered_map<TypedPayloadIdentityV1, PayloadKey, PayloadIdentityHash>
+	std::unordered_map<TypedPayloadIdentity, PayloadKey, PayloadIdentityHash>
 			payloads_;
 	std::vector<PayloadKey> payload_keys_;
 };
@@ -457,8 +457,8 @@ namespace testing {
 auto probe_invalid_child_recording_error() -> RecordingError {
 	auto backend = RecordingBackend{};
 	auto policy = RecordingPolicy{backend};
-	return policy.map_failure(ExecutionFailureV1{
-			.code = ExecutionFailureCodeV1::semantic,
+	return policy.map_failure(ExecutionFailure{
+			.code = ExecutionFailureCode::semantic,
 			.semantic =
 					SemanticFailure{
 							.code = SemanticFailureCode::invalid_child_index,
@@ -469,7 +469,7 @@ auto probe_invalid_child_recording_error() -> RecordingError {
 
 }  // namespace testing
 
-auto record_semantic_v1(void const* graph)
+auto record_semantic(void const* graph)
 		-> std::expected<Recording, RecordingError> {
 	if (graph == nullptr) {
 		return std::unexpected(RecordingError{
@@ -480,9 +480,9 @@ auto record_semantic_v1(void const* graph)
 	}
 	auto backend = RecordingBackend{};
 	auto policy = RecordingPolicy{backend};
-	auto walked = execution_walk_v1(
+	auto walked = execution_walk(
 			*static_cast<FrozenGraph const*>(graph), policy,
-			ExecutionWalkOptionsV1{
+			ExecutionWalkOptions{
 					.instruction_limit =
 							testing::recording_checked_limits().instruction_limit,
 			});

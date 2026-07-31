@@ -33,11 +33,11 @@ and records Zotero as unavailable until the Desktop local API is enabled.
 
 | Route | Mathematical contract | Implementation | Coverage | Status |
 | --- | --- | --- | --- | --- |
-| Canonical block encoding | Build a unitary whose projected top block is `A / alpha`, with `alpha >= ||A||`. Zero matrices use `alpha = 1`, which is valid. | `src/qsvt_tools/include/encoding/block_encoding.hpp`, `src/qsvt_tools/src/transforms/projected_unitary_encoding.cpp` | `unit_tests_encoding` combines the neutral block-encoding cases with `typed_encoding_tests.cpp` | Correct for dense padded matrices; sparse/input IO is outside this audit. |
-| Standard QSVT | Apply the alternating left/right projected-unitary sequence and Tang--Tian odd/even extraction rules. The public boundary accepts only tagged py-qsp `Wx` strong types and lowers both response semantics to one canonical `imag(U00)` representation. | `src/qsvt_tools/src/transforms/standard_qsvt.cpp` and the QSP convention targets | `typed_standard_qsvt_tests.cpp` plus independent full-unitary/SVD/py-qsp evidence in `typed_standard_qsvt_execution_tests.cpp` | Correct for the documented py-qsp conventions. Public standard-QSVT postselection remains intentionally unsupported. |
-| Direct generalized QSVT | For projected-Hermitian encodings, controls encode the requested polynomial `p` directly and run on the qubitized projected unitary. | `GQSVTControls::direct`, `src/qsvt_tools/src/transforms/gqsvt_direct.cpp`, `resolve_strategy` | Typed route tests plus independent dense references in `typed_gqsvt_direct_execution_tests.cpp` | Hardened: typed direct controls are rejected if routed to multiplication. |
-| Hermitianized GQSVT | For non-Hermitian projected-unitary encodings, use the Hermitian dilation `[[0,U],[U^*,0]]`; odd/even postselection selects the left/right logical block. | `src/qsvt_tools/src/transforms/gqsvt_hermitianized.cpp` | Typed route tests plus independent dense references in `typed_gqsvt_hermitianized_execution_tests.cpp` | Correct for the current circuit Hermitianization layout. |
-| Multiplication GQSVT | Apply generalized QSP to `A^* A` first. Controls must encode the reduced polynomial `q`: `q(x)=p_even(sqrt(x))` for even outputs or `q(x)=p_odd(sqrt(x))/sqrt(x)` for odd outputs. Odd extraction appends the final `A` factor. | `GQSVTControls::reduced_odd/even`, `encoding::multiply_adjoint_self`, `src/qsvt_tools/src/transforms/gqsvt_multiplication.cpp`, driver `compress_polynomial_by_parity` | Typed control/composition tests and independent state references in `typed_gqsvt_multiplication_execution_tests.cpp` | Hardened: multiplication controls require odd/even postselection and matching parity; raw control-vector overloads have been removed. |
+| Canonical block encoding | Build a unitary whose projected top block is `A / alpha`, with `alpha >= ||A||`. Zero matrices use `alpha = 1`, which is valid. | `src/qsvt_tools/include/encoding/block_encoding.hpp`, `src/qsvt_tools/src/transforms/projected_unitary_encoding.cpp` | `unit_tests_encoding` combines the block-encoding cases with `projected_unitary_encoding_tests.cpp` | Correct for dense padded matrices; sparse/input IO is outside this audit. |
+| Standard QSVT | Apply the alternating left/right projected-unitary sequence and Tang--Tian odd/even extraction rules. The public boundary accepts only tagged py-qsp `Wx` strong types and lowers both response semantics to one canonical `imag(U00)` representation. | `src/qsvt_tools/src/transforms/standard_qsvt.cpp` and the QSP convention targets | `standard_qsvt_tests.cpp` plus independent full-unitary/SVD/py-qsp evidence in `standard_qsvt_execution_tests.cpp` | Correct for the documented py-qsp conventions. Public standard-QSVT postselection remains intentionally unsupported. |
+| Direct generalized QSVT | For projected-Hermitian encodings, controls encode the requested polynomial `p` directly and run on the qubitized projected unitary. | `GQSVTControls::direct`, `src/qsvt_tools/src/transforms/gqsvt_direct.cpp`, `resolve_strategy` | Route tests plus independent dense references in `gqsvt_direct_execution_tests.cpp` | Hardened: direct controls are rejected if routed to multiplication. |
+| Hermitianized GQSVT | For non-Hermitian projected-unitary encodings, use the Hermitian dilation `[[0,U],[U^*,0]]`; odd/even postselection selects the left/right logical block. | `src/qsvt_tools/src/transforms/gqsvt_hermitianized.cpp` | Route tests plus independent dense references in `gqsvt_hermitianized_execution_tests.cpp` | Correct for the current circuit Hermitianization layout. |
+| Multiplication GQSVT | Apply generalized QSP to `A^* A` first. Controls must encode the reduced polynomial `q`: `q(x)=p_even(sqrt(x))` for even outputs or `q(x)=p_odd(sqrt(x))/sqrt(x)` for odd outputs. Odd extraction appends the final `A` factor. | `GQSVTControls::reduced_odd/even`, `encoding::multiply_adjoint_self`, `src/qsvt_tools/src/transforms/gqsvt_multiplication.cpp`, driver `compress_polynomial_by_parity` | Control/composition tests and independent state references in `gqsvt_multiplication_execution_tests.cpp` | Hardened: multiplication controls require odd/even postselection and matching parity; raw control-vector overloads have been removed. |
 | Driver polynomial routing | Explicit phi/psi controls are treated as direct `p` controls. Polynomial and inverse payloads may use multiplication only after monomial support is non-negative, parity is definite, and `p` is reduced to `q`. | `classify_polynomial_route`, `compress_polynomial_by_parity`, `make_multiplication_controls`, `polynomial_gqsvt_spec`, `inverse_gqsvt_spec` | `unit_tests_qsvt_driver`, generalized/inverse tests in `unit_tests_qsvt` | Correct for supported polynomial bases. Unsupported basis/support falls back to hermitianized routing when strategy is `Auto`. |
 | QSP/NLFT boundary | NLFT/GQSP synthesis requires strict contractivity of the analytic target on the unit circle and preserves Ni et al. provenance. Analytic Laurent GQSP targets reject negative support at the solver boundary. | `src/qsp_tools/solvers`, `src/qsp_tools/utils`, driver diagnostics in `src/driver/qsvt/src/` | `unit_tests_qsp_solvers`, `unit_tests_nlft`, oracle fixtures | Correct by policy; boundary `||P||_inf >= 1` remains rejected because completion is ill-conditioned. |
 
@@ -59,16 +59,16 @@ must carry `"convention":"pyqsp-wx-symmetric"` or
 `"convention":"pyqsp-wx-laurent"`; untagged arrays and the former classic
 `lambda` shift are rejected. Generalized `phi`/`psi` remains paper-native.
 
-## Typed Control Contract
+## Control Contract
 
-New code should use `qsvt_tools::GQSVTControls`:
+Callers use `qsvt_tools::GQSVTControls`:
 
 - `GQSVTControls::direct(gates)` means the gates encode the target polynomial
   `p` directly. This is valid for `DirectHermitian` and `Hermitianized`.
 - `GQSVTControls::reduced_odd(gates)` and
   `GQSVTControls::reduced_even(gates)` mean the gates already encode the
   reduced `q` polynomial for the multiplication route.
-- Typed controls are rejected at the circuit boundary if empty, if direct
+- Controls are rejected at the circuit boundary if empty, if direct
   controls are sent to `Multiplication`, if reduced controls are used outside
   `Multiplication`, or if reduced controls do not match odd/even postselection.
 
@@ -79,12 +79,12 @@ route contract accidentally.
 ## Immutable Circuit IR and Storage
 
 `Circuit<Caps>` is a small value-semantic handle to a private immutable arena
-graph. The public surface exposes typed expression composition, semantic
+graph. The public surface exposes capability-checked expression composition, semantic
 inspection/recording, and storage statistics; it exposes no raw node class,
 root handle, or direct `apply(Qureg&)` member. Sequence, adjoint, control, and
-shift remain lazy typed expressions and freeze into compact arena segments.
+shift remain lazy expressions and freeze into compact arena segments.
 
-Dense values live in identity-shared immutable typed payload handles. Builders
+Dense values live in identity-shared immutable payload handles. Builders
 reuse handles explicitly rather than content-hashing equal values. Projectors
 are coordinate, shared-isometry, or dense fallback descriptors. Coordinate
 projector phases and reflections use QuEST phase primitives without dense
@@ -99,7 +99,7 @@ payload/orientation, and resident scratch is the sum of one reusable allocation
 per active arity. The separately reported largest-allocation field records the
 largest single structured matrix.
 
-The retained typed suites fix the execution semantics of every registered
+The retained conformance suites fix the execution semantics of every registered
 unitary gate family and every standard/generalized route. They compare state
 vectors and density matrices with independent dense references, standard QSVT
 with full-unitary/SVD and committed py-qsp references, and postselection with
@@ -225,8 +225,8 @@ is always labelled observed, never a certified upper bound.
   non-negative monomial support with definite parity. Other payloads use the
   original direct/hermitianized route or return an error when multiplication is
   explicitly requested.
-- The implementation does not prove that arbitrary typed gate matrices encode
-  the claimed polynomial. The typed wrapper is a semantic contract; the driver
+- The implementation does not prove that arbitrary gate matrices encode
+  the claimed polynomial. The transform wrapper is a semantic contract; the driver
   can prove it only when it owns the polynomial-to-controls pipeline.
 - Boundary targets with `||P||_inf == 1` remain intentionally unsupported in
   the NLFT/Weiss path.

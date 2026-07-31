@@ -241,7 +241,7 @@ TEST_CASE("degree 8105 coordinate preparation fixed-sample benchmark",
 	           samples[0U].count(), samples[1U].count(), samples[2U].count());
 }
 
-TEST_CASE("typed circuit construction and QuEST execution scale by degree",
+TEST_CASE("circuit construction and QuEST execution scale by degree",
           "[.][!benchmark][circuit][task23_benchmark][dag_scaling]") {
 	constexpr auto kibibyte = std::uint64_t{1024U};
 	constexpr auto mebibyte = kibibyte * kibibyte;

@@ -149,7 +149,7 @@ class PreparedOverlap final {
                                    OverlapOptions const& = {})
 		-> std::expected<PreparedOverlap, HadamardError>;
 
-/** Prepare and observe a typed unitary overlap once. */
+/** Prepare and observe a unitary overlap once. */
 [[nodiscard]] auto run_overlap(backend::quest::QuESTExecutor const&,
                                circuit::UnitaryCircuit const&,
                                OverlapStates const&,

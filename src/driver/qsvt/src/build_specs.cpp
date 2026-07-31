@@ -122,12 +122,13 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 						return solve_controls(driver_common::PolyVariant{*family_reduced});
 					});
 			if (reduced_controls) {
-				auto typed_controls = make_multiplication_controls(
+				auto multiplication_controls = make_multiplication_controls(
 						std::move(*reduced_controls), *postselection);
-				if (!typed_controls) {
-					return std::unexpected(typed_controls.error());
+				if (!multiplication_controls) {
+					return std::unexpected(multiplication_controls.error());
 				}
-				return build_gqsvt_spec(*encoding, *typed_controls, *postselection,
+				return build_gqsvt_spec(*encoding, *multiplication_controls,
+				                        *postselection,
 				                        multiplication_requested
 				                            ? qsvt_tools::GQSVTStrategy::Multiplication
 				                            : qsvt_tools::GQSVTStrategy::Auto);
@@ -351,12 +352,13 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 			auto reduced_controls =
 					solve_controls(driver_common::PolyVariant{*reduced_poly});
 			if (reduced_controls) {
-				auto typed_controls = make_multiplication_controls(
+				auto multiplication_controls = make_multiplication_controls(
 						std::move(*reduced_controls), *postselection);
-				if (!typed_controls) {
-					return std::unexpected(typed_controls.error());
+				if (!multiplication_controls) {
+					return std::unexpected(multiplication_controls.error());
 				}
-				return build_gqsvt_spec(*encoding, *typed_controls, *postselection,
+				return build_gqsvt_spec(*encoding, *multiplication_controls,
+				                        *postselection,
 				                        multiplication_requested
 				                            ? qsvt_tools::GQSVTStrategy::Multiplication
 				                            : qsvt_tools::GQSVTStrategy::Auto);

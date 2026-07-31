@@ -1,6 +1,5 @@
 #pragma once
 
-#include <circuit/ir_family.hpp>
 #include <circuit/inspection.hpp>
 #include <gates/registry.hpp>
 

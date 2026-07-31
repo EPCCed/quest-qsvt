@@ -146,7 +146,7 @@ add_test(
 set_tests_properties(qsvt_cli.rejects_no_postselection_flag PROPERTIES WILL_FAIL TRUE)
 
 # Process isolation is intentional: the state-length rejection happens after
-# typed preparation, so normal process exit exercises prepared-native cleanup
+# transform preparation, so normal process exit exercises prepared-native cleanup
 # before the driver's QuEST atexit finalizer.
 add_test(
 	NAME qsvt_cli.prepared_early_failure_lifecycle

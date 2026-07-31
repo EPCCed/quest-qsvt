@@ -28,7 +28,7 @@ cmake --build out/build/unix-clang-debug
 # Run tests
 ctest --preset=test-unix-clang-debug
 
-# Exercise the final typed target boundary
+# Exercise the final target boundary
 cmake --build out/build/unix-clang-debug \
   --target unit_tests_circuit_core unit_tests_quest_executor \
            unit_tests_qsvt unit_tests_encoding unit_tests_compat
@@ -66,10 +66,10 @@ The codebase is organized into several key components:
 
 ### Core Libraries
 
-- **qsvt_tools/**: Typed deterministic circuit and transform implementation
+- **qsvt_tools/**: Deterministic circuit and transform implementation
   - `quest_qsvt::circuit_core`: backend-neutral immutable expression/DAG,
     values, registry, freezing, recording, and storage statistics
-  - `quest_qsvt::transforms`: backend-neutral projected encodings and typed
+  - `quest_qsvt::transforms`: backend-neutral projected encodings and validated
     standard/generalized QSVT routes
   - `quest_qsvt::analysis`: backend-neutral guarantees and error analysis
   - `quest_qsvt::quest_executor`: QuEST 4.3 cold/prepared execution and native
@@ -78,13 +78,13 @@ The codebase is organized into several key components:
     diagnostics and overlap workflows (ON only)
   - `quest_qsvt::qsvt_tools`: supported aggregate over the targets available
     in the selected configuration
-  - `qsvt.hpp`: typed top-level QSVT/GQSVT transform API
+  - `qsvt.hpp`: top-level QSVT/GQSVT transform API
   - `circuit.hpp`: supported expression, immutable circuit, inspection, and
     storage-statistics umbrella
   - `encoding/`:
     - `block_encoding.hpp`: Block-encoding and matrix padding utilities
     - `hermitianization.hpp`: Dilation to Hermitian form
-  - `gates.hpp`: Typed immutable gate-value umbrella
+  - `gates.hpp`: Immutable gate-value umbrella
   - `pauli_decomposer.hpp`: Pauli decomposition for efficient quantum implementation
 
 - **qsp_tools/**: Quantum Signal Processing and utilities
@@ -138,7 +138,7 @@ Tests are organized by component (Catch2):
 - Driver tests in `test/driver/{qsvt,hadamard}/` cover CLI parsing for `qsvt_bin` (`solve`, `embedded`) and `hadamard_test_bin` (`standard`, `matvec`, `qsvt-inverse`)
 - IO regression tests live in `test/io/` (HDF5 matrix fixtures, JSON parsing, state-vector I/O) and are enabled with `-Dquest_qsvt_ENABLE_IO_TESTS=ON`
 - Integration tests in `test/quest_test.cpp`
-- Opt-in typed circuit benchmarks in `circuit_benchmarks` (not registered with
+- Opt-in circuit benchmarks in `circuit_benchmarks` (not registered with
   ordinary CTest)
 
 Run tests:
@@ -178,9 +178,9 @@ Guidelines for agents:
 2. QSP Input: Parse phase lists, GQSP pairs, or polynomial payloads with `utils::reader::json::read_json_input()`. Polynomial payloads are solved with the NLFT solver before circuit construction.
 3. Block Encoding: Matrices are padded to powers of two and block‑encoded.
 4. Hermitianisation: Non‑Hermitian inputs are dilated to Hermitian form.
-5. Circuit Generation: Build an immutable typed QSVT/GQSVT transform; route
+5. Circuit Generation: Build an immutable QSVT/GQSVT transform; route
    layouts and postselection remain transform metadata, not unitary DAG nodes.
-6. Simulation & Snapshots: With QuEST enabled, prepare the typed circuit once,
+6. Simulation & Snapshots: With QuEST enabled, prepare the circuit once,
    execute the retained owner while its QuEST environment is active, and
    destroy it before finalization.
 
@@ -219,7 +219,7 @@ Key integration points:
 - Attributes `length` (64-bit) and `dtype` (string) are mandatory and validated on IO  
 - Used by `--state-file` and `--state-output`, implemented in `utils::io::state_vector`
 
-Example typed admission and prepared execution:
+Example transform admission and prepared execution:
 ```cpp
 auto matrix = utils::reader::read_h5_matrix("matrix.h5");
 if (!matrix) {
@@ -309,7 +309,7 @@ The implementation supports Generalized QSVT, which extends standard QSVT to han
 ## Roadmap: Deterministic Core, Then Channels and Stochastic QSVT
 
 The current independently shippable milestone is limited to a backend-neutral,
-typed immutable deterministic circuit DAG and a dedicated QuEST executor. Its
+immutable deterministic circuit DAG and a dedicated QuEST executor. Its
 circuit registry remains unitary; route-level projection and postselection are
 transform metadata and high-level execution operations.
 

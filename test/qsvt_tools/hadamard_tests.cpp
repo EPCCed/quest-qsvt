@@ -183,8 +183,8 @@ auto rectangular_projected_encoding()
 
 }  // namespace
 
-TEST_CASE("Typed Hadamard overlap preserves the 0.3+0.4i convention",
-          "[unit][hadamard][typed][complex]") {
+TEST_CASE("Hadamard overlap preserves the 0.3+0.4i convention",
+          "[unit][hadamard][complex]") {
 	auto const unitary = identity_circuit();
 	auto const states = complex_states();
 
@@ -212,8 +212,8 @@ TEST_CASE("Typed Hadamard overlap preserves the 0.3+0.4i convention",
 	}
 }
 
-TEST_CASE("Typed Hadamard overlap prepares once and remains warm",
-          "[unit][hadamard][typed][prepared]") {
+TEST_CASE("Hadamard overlap prepares once and remains warm",
+          "[unit][hadamard][prepared]") {
 	auto const unitary = identity_circuit();
 	auto prepared =
 			hadamard::prepare_overlap(QuESTExecutor{}, unitary, complex_states());
@@ -296,7 +296,7 @@ TEST_CASE("Typed Hadamard overlap prepares once and remains warm",
 }
 
 TEST_CASE("Prepared overlap move and execution failures stay structured",
-          "[unit][hadamard][typed][prepared][errors]") {
+          "[unit][hadamard][prepared][errors]") {
 	auto unitary = identity_circuit();
 	auto prepared =
 			hadamard::prepare_overlap(QuESTExecutor{}, unitary, complex_states());
@@ -325,8 +325,8 @@ TEST_CASE("Prepared overlap move and execution failures stay structured",
 	REQUIRE(recovered);
 }
 
-TEST_CASE("Typed Hadamard admission rejects invalid states and scales",
-          "[unit][hadamard][typed][admission]") {
+TEST_CASE("Hadamard admission rejects invalid states and scales",
+          "[unit][hadamard][admission]") {
 	auto unitary = identity_circuit();
 	auto states = complex_states();
 	auto unequal = states;
@@ -369,7 +369,7 @@ TEST_CASE("Typed Hadamard admission rejects invalid states and scales",
 
 TEST_CASE(
 		"Transform overlap admits unequal input and output logical dimensions",
-		"[unit][hadamard][typed][standard][rectangular]") {
+		"[unit][hadamard][standard][rectangular]") {
 	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
 			std::array{0.26179938779914946, 0.26179938779914946});
 	REQUIRE(phases);
@@ -394,7 +394,7 @@ TEST_CASE(
 }
 
 TEST_CASE("Standard QSVT overlap uses distinct input and output layouts",
-          "[unit][hadamard][typed][standard]") {
+          "[unit][hadamard][standard]") {
 	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
 			std::array{0.26179938779914946, 0.26179938779914946});
 	REQUIRE(phases);
@@ -420,8 +420,8 @@ TEST_CASE("Standard QSVT overlap uses distinct input and output layouts",
 	           Catch::Matchers::WithinAbs(13.0 / 32.0, 2e-10));
 }
 
-TEST_CASE("Typed Hadamard overlap preserves controlled global phase",
-          "[unit][hadamard][typed][controls][global-phase]") {
+TEST_CASE("Hadamard overlap preserves controlled global phase",
+          "[unit][hadamard][controls][global-phase]") {
 	auto const phase = std::polar(1.0, std::numbers::pi / 3.0);
 	auto payload = circuit::make_unitary(phase * Eigen::Matrix4cd::Identity());
 	REQUIRE(payload);
@@ -453,8 +453,8 @@ TEST_CASE("Typed Hadamard overlap preserves controlled global phase",
 	}
 }
 
-TEST_CASE("Typed Hadamard overlap preserves noncanonical target order",
-          "[unit][hadamard][typed][controls][target-order]") {
+TEST_CASE("Hadamard overlap preserves noncanonical target order",
+          "[unit][hadamard][controls][target-order]") {
 	auto const phase = std::polar(1.0, std::numbers::pi / 3.0);
 	auto ordered = Eigen::Matrix4cd::Zero().eval();
 	for (auto basis = Eigen::Index{}; basis < ordered.rows(); ++basis) {
@@ -493,7 +493,7 @@ TEST_CASE("Typed Hadamard overlap preserves noncanonical target order",
 }
 
 TEST_CASE("QSVT inverse scaling uses absolute active probability",
-          "[unit][hadamard][typed][inverse]") {
+          "[unit][hadamard][inverse]") {
 	auto phases = qsp_tools::solvers::make_pyqsp_wx_symmetric_phases<double>(
 			std::array{0.25268025514207865});
 	REQUIRE(phases);
@@ -521,7 +521,7 @@ TEST_CASE("QSVT inverse scaling uses absolute active probability",
 }
 
 TEST_CASE("Direct GQSVT overlap preserves its absolute degree-zero phase",
-          "[unit][hadamard][typed][gqsvt][direct]") {
+          "[unit][hadamard][gqsvt][direct]") {
 	auto transform = direct_gqsvt_transform();
 	auto psi = Eigen::Vector2cd::Zero().eval();
 	psi(0) = 1.0;
@@ -545,7 +545,7 @@ TEST_CASE("Direct GQSVT overlap preserves its absolute degree-zero phase",
 }
 
 TEST_CASE("Odd multiplication overlap consumes the entire staged plan",
-          "[unit][hadamard][typed][gqsvt][multiplication][odd]") {
+          "[unit][hadamard][gqsvt][multiplication][odd]") {
 	auto transform = odd_multiplication_transform();
 	auto logical = Eigen::VectorXcd::Ones(1).eval();
 	for (auto const active_state : {false, true}) {
@@ -587,7 +587,7 @@ TEST_CASE("Odd multiplication overlap consumes the entire staged plan",
 }
 
 TEST_CASE("Controlled transform stages preserve an inactive sentinel bitwise",
-          "[unit][hadamard][typed][gqsvt][stages][sentinel]") {
+          "[unit][hadamard][gqsvt][stages][sentinel]") {
 	namespace detail = qsvt_tools::backend::quest::detail;
 	auto transform = odd_multiplication_transform();
 	auto stages = detail::prepare_transform_stages(
@@ -614,7 +614,7 @@ TEST_CASE("Controlled transform stages preserve an inactive sentinel bitwise",
 }
 
 TEST_CASE("Odd multiplication returns a valid zero active-success row",
-          "[unit][hadamard][typed][gqsvt][multiplication][zero]") {
+          "[unit][hadamard][gqsvt][multiplication][zero]") {
 	auto transform = zero_odd_multiplication_transform();
 	auto logical = Eigen::VectorXcd::Ones(1).eval();
 	for (auto const active_state : {false, true}) {

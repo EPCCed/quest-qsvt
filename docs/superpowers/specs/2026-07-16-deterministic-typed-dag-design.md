@@ -1031,15 +1031,16 @@ a complete lifetime-safe boundary.
 
 The QuEST backend targets the API-complete QuEST `devel` revision
 `187e93669f4fd25e76d307fbb5980d3f40626df8`. Its package metadata still reports
-4.2.0, so compatibility is established by compiling and linking exact function
-pointer signatures against `QuEST::QuEST`, not by a semantic-version check. The
-source build-tree package is incomplete; development uses either a fresh
-installation of that pinned revision or the installed prefix
+4.2.0, so the package version is not a compatibility authority. Compatibility
+is established by compiling and linking the real executor and consumer targets
+against `QuEST::QuEST`; source-private assertions require `qreal` to be `double`
+and `qcomp` to be `std::complex<double>` because immutable circuit payloads use
+that precision. The source build-tree package is incomplete; development uses
+either a fresh installation of that pinned revision or the installed prefix
 `/Users/erich/Projects/opt/quest` after verifying its public headers and linked
-symbols. The probe also requires `qreal` to be `double` and `qcomp` to be
-`std::complex<double>` because immutable circuit payloads use that precision.
-Optional GPU-cache diagnostics are probed separately from the required executor
-surface.
+symbols. A 2026-07-30 portability amendment retired the redundant standalone
+configure-time function-signature probe after it proved brittle with QuEST's
+combined C11/C++17 target features.
 
 During the staged migration, QuEST remained required at configure time because
 the legacy aggregate, drivers, and tests depended on it. The completed target
@@ -1047,8 +1048,10 @@ boundary now keeps `qsvt_circuit_core`, `qsvt_transforms`, `qsvt_analysis`, and
 the corresponding installed aggregate available with
 `quest_qsvt_ENABLE_QUEST=OFF`. The executor, QuEST diagnostics, Hadamard
 workflow, drivers, and their tests exist only when the option is ON. A
-core-only installed config contains no QuEST dependency lookup; an ON config
-runs the installed QuEST 4.3 API compile/link probe before importing targets.
+core-only installed config contains no QuEST dependency lookup. An ON config
+resolves `QuEST::QuEST` before importing targets, and QuEST-enabled consumer
+projects enable both C and C++ because the upstream target publicly requires
+C11 and C++17.
 
 The backend borrows the already-active QuEST process environment. It never
 initializes or finalizes QuEST, never changes the process-global input-error
@@ -2356,8 +2359,8 @@ basis bits `1..q-1`. `targets[0]` is the pivot and corresponds to basis bit
 zero. The spans are mutable solely because pinned QuEST 4.3 declares
 `applyMultiStateControlledDiagMatr1()` with `int*` parameters. A sink must not
 modify or retain them; the source-private real adapter passes them directly and
-the compatibility probe pins the non-owning signature. Callback spans are valid
-only during the synchronous call.
+its exact call pins the non-owning signature. Callback spans are valid only
+during the synchronous call.
 
 `make_diag1()` is the single constructor used by emission and preparation
 validation. Besides the two elements, it always sets QuEST's required inline
@@ -2558,8 +2561,8 @@ Projector defects, anti-Hermitian defects, and row/column norms use analogous
 independent outward loops. Eigen residuals may enforce factory tolerance but
 never authorize a certificate.
 
-Let `u=std::numeric_limits<double>::epsilon()/2`, using the compatibility probe's
-requirement that `qreal` is exactly `double`. Define `gamma(k)=k*u/(1-k*u)`,
+Let `u=std::numeric_limits<double>::epsilon()/2`, using the source-private
+assertion that `qreal` is exactly `double`. Define `gamma(k)=k*u/(1-k*u)`,
 `A(k)=up(k*std::numeric_limits<double>::denorm_min()/(1-k*u))`, and
 `omega(k,x)=up(gamma(k)*x+A(k))`. `up`/`down` are true signed outward
 interval operations: add/subtract/multiply/square use the adjacent binary64
@@ -3131,7 +3134,7 @@ cmake --build out/build/clion-clang-debug \
   --target unit_tests_quest_executor quest_executor_public_header_test \
   --parallel 4
 ctest --test-dir out/build/clion-clang-debug \
-  -R '^(unittests\.quest_executor\.|cmake\.quest43_api\.)' \
+  -R '^unittests\.quest_executor\.' \
   --output-on-failure
 cmake --build out/build/clion-clang-debug --parallel 4
 ctest --preset=test-clion-clang-debug --output-on-failure
