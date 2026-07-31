@@ -1315,6 +1315,22 @@ auto apply_application(ApplicationContext& context,
 	return {};
 }
 
+auto apply_prepared_program(
+		std::span<PreparedInstruction const> instructions,
+		ApplicationContext& context)
+		-> std::expected<std::size_t, ApplicationFailure> {
+	auto applied = std::size_t{};
+	for (auto const& instruction : instructions) {
+		auto result =
+				application_dispatch[instruction.gate_ordinal](context, instruction);
+		if (!result) {
+			return std::unexpected(result.error());
+		}
+		++applied;
+	}
+	return applied;
+}
+
 }  // namespace detail
 
 struct PreparedCircuit::Impl final {

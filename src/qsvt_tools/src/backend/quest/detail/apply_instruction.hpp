@@ -52,20 +52,9 @@ static_assert(application_dispatch.size() ==
 static_assert(structural_workspace_dispatch.size() ==
               boost::mp11::mp_size<gates::gate_registry>::value);
 
-[[nodiscard]] inline auto apply_prepared_program(
+[[nodiscard]] auto apply_prepared_program(
 		std::span<PreparedInstruction const> instructions,
 		ApplicationContext& context)
-		-> std::expected<std::size_t, ApplicationFailure> {
-	auto applied = std::size_t{};
-	for (auto const& instruction : instructions) {
-		auto result =
-				application_dispatch[instruction.gate_ordinal](context, instruction);
-		if (!result) {
-			return std::unexpected(result.error());
-		}
-		++applied;
-	}
-	return applied;
-}
+		-> std::expected<std::size_t, ApplicationFailure>;
 
 }  // namespace qsvt_tools::backend::quest::detail
