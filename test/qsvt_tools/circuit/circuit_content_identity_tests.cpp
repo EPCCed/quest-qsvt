@@ -213,8 +213,135 @@ TEST_CASE("One freeze pool shares equal coordinate projector storage",
 	auto const stats = storage_stats(*frozen);
 	CHECK(stats.unique_projector_payload_count == 1U);
 	CHECK(stats.unique_projector_payload_bytes == 3U * sizeof(std::size_t));
-	CHECK(stats.physically_retained_payload_content_bytes ==
-	      3U * sizeof(std::size_t));
+	CHECK(
+			stats.physically_retained_payload_content_bytes ==
+			std::get<CoordinateProjector>(*retained_first).basis_indices.capacity() *
+					sizeof(std::size_t));
+}
+
+TEST_CASE(
+		"Coordinate projector physical storage counts retained vector capacity",
+		"[circuit][content-identity][projector][stats][capacity]") {
+	SECTION("non-empty projector") {
+		auto indices = std::vector<std::size_t>{4U, 0U, 1U};
+		indices.reserve(64U);
+		REQUIRE(indices.capacity() >= 64U);
+		auto const projector = coordinate_projector(8U, std::move(indices));
+		auto const& retained = std::get<CoordinateProjector>(*projector);
+		REQUIRE(retained.basis_indices.capacity() >= 64U);
+
+		auto frozen = freeze(
+				gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, projector}),
+				RegisterShape{3U});
+		REQUIRE(frozen);
+		auto const stats = storage_stats(*frozen);
+		auto const retained_bytes =
+				retained.basis_indices.capacity() * sizeof(std::size_t);
+
+		CHECK(stats.unique_projector_payload_bytes == 3U * sizeof(std::size_t));
+		CHECK(stats.physically_retained_payload_content_bytes == retained_bytes);
+		CHECK(stats.total_unique_persistent_host_bytes ==
+		      stats.graph_capacity_bytes + retained_bytes +
+		          sizeof(circuit_detail::CoordinateProjectorDescriptor));
+	}
+
+	SECTION("empty projector") {
+		auto indices = std::vector<std::size_t>{};
+		indices.reserve(64U);
+		REQUIRE(indices.capacity() >= 64U);
+		auto const projector = coordinate_projector(8U, std::move(indices));
+		auto const& retained = std::get<CoordinateProjector>(*projector);
+		REQUIRE(retained.basis_indices.empty());
+		REQUIRE(retained.basis_indices.capacity() >= 64U);
+
+		auto frozen = freeze(
+				gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, projector}),
+				RegisterShape{3U});
+		REQUIRE(frozen);
+		auto const stats = storage_stats(*frozen);
+		auto const retained_bytes =
+				retained.basis_indices.capacity() * sizeof(std::size_t);
+
+		CHECK(stats.unique_projector_payload_bytes == 0U);
+		CHECK(stats.physically_retained_payload_content_bytes == retained_bytes);
+		CHECK(stats.total_unique_persistent_host_bytes ==
+		      stats.graph_capacity_bytes + retained_bytes +
+		          sizeof(circuit_detail::CoordinateProjectorDescriptor));
+	}
+}
+
+TEST_CASE("Coordinate projector pooling counts one retained vector capacity",
+          "[circuit][content-identity][pool][projector][stats][capacity]") {
+	auto first_indices = std::vector<std::size_t>{0U, 1U, 4U};
+	first_indices.reserve(64U);
+	auto equal_indices = std::vector<std::size_t>{4U, 1U, 0U};
+	equal_indices.reserve(128U);
+	auto const first = coordinate_projector(8U, std::move(first_indices));
+	auto const equal = coordinate_projector(8U, std::move(equal_indices));
+
+	auto frozen = freeze(
+			sequence(
+					gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, first}),
+					gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, equal})),
+			RegisterShape{3U});
+	REQUIRE(frozen);
+	auto const payloads = testing::inspect_payloads(*frozen);
+	REQUIRE(payloads.size() == 2U);
+	auto const retained_first = std::get<ProjectorHandle>(payloads[0]);
+	auto const retained_equal = std::get<ProjectorHandle>(payloads[1]);
+	REQUIRE(retained_first.get() == retained_equal.get());
+	auto const& retained = std::get<CoordinateProjector>(*retained_first);
+	REQUIRE(retained.basis_indices.capacity() >= 64U);
+	auto const retained_bytes =
+			retained.basis_indices.capacity() * sizeof(std::size_t);
+
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.unique_projector_payload_count == 1U);
+	CHECK(stats.unique_projector_payload_bytes == 3U * sizeof(std::size_t));
+	CHECK(stats.physically_retained_payload_content_bytes == retained_bytes);
+	CHECK(stats.payload_descriptor_evidence_count == 1U);
+	CHECK(stats.total_unique_persistent_host_bytes ==
+	      stats.graph_capacity_bytes + retained_bytes +
+	          sizeof(circuit_detail::CoordinateProjectorDescriptor));
+}
+
+TEST_CASE("Independent coordinate imports count every retained vector capacity",
+          "[circuit][content-identity][import][projector][stats][capacity]") {
+	auto first_indices = std::vector<std::size_t>{0U, 1U, 4U};
+	first_indices.reserve(64U);
+	auto second_indices = std::vector<std::size_t>{4U, 1U, 0U};
+	second_indices.reserve(128U);
+	auto const first = coordinate_projector(8U, std::move(first_indices));
+	auto const second = coordinate_projector(8U, std::move(second_indices));
+	auto first_circuit = freeze(
+			gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, first}),
+			RegisterShape{3U});
+	auto second_circuit = freeze(
+			gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, second}),
+			RegisterShape{3U});
+	REQUIRE(first_circuit);
+	REQUIRE(second_circuit);
+	auto combined =
+			freeze(sequence(*first_circuit, *second_circuit), RegisterShape{3U});
+	REQUIRE(combined);
+
+	auto const first_capacity =
+			std::get<CoordinateProjector>(*first).basis_indices.capacity();
+	auto const second_capacity =
+			std::get<CoordinateProjector>(*second).basis_indices.capacity();
+	REQUIRE(first_capacity >= 64U);
+	REQUIRE(second_capacity >= 128U);
+	auto const retained_bytes =
+			(first_capacity + second_capacity) * sizeof(std::size_t);
+	auto const stats = storage_stats(*combined);
+
+	CHECK(stats.unique_projector_payload_count == 1U);
+	CHECK(stats.unique_projector_payload_bytes == 3U * sizeof(std::size_t));
+	CHECK(stats.physically_retained_payload_content_bytes == retained_bytes);
+	CHECK(stats.payload_descriptor_evidence_count == 2U);
+	CHECK(stats.total_unique_persistent_host_bytes ==
+	      stats.graph_capacity_bytes + retained_bytes +
+	          2U * sizeof(circuit_detail::CoordinateProjectorDescriptor));
 }
 
 TEST_CASE("Projector storage stats account for coordinate digests exactly",
@@ -238,10 +365,13 @@ TEST_CASE("Projector storage stats account for coordinate digests exactly",
 	CHECK(coordinate_stats.payload_descriptor_evidence_count == 1U);
 	CHECK(coordinate_stats.payload_descriptor_evidence_bytes ==
 	      sizeof(circuit_detail::CoordinateProjectorDescriptor));
+	auto const coordinate_content_bytes =
+			std::get<CoordinateProjector>(*coordinate).basis_indices.capacity() *
+			sizeof(std::size_t);
 	CHECK(coordinate_stats.physically_retained_payload_content_bytes ==
-	      sizeof(std::size_t));
+	      coordinate_content_bytes);
 	CHECK(coordinate_stats.total_unique_persistent_host_bytes ==
-	      coordinate_stats.graph_capacity_bytes + sizeof(std::size_t) +
+	      coordinate_stats.graph_capacity_bytes + coordinate_content_bytes +
 	          sizeof(circuit_detail::CoordinateProjectorDescriptor));
 
 	CHECK(wrapper_stats.payload_descriptor_evidence_count == 2U);

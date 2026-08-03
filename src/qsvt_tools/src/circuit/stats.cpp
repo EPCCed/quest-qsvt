@@ -298,7 +298,7 @@ class PayloadAccounting final {
 					if constexpr (std::same_as<projector_type, CoordinateProjector>) {
 						checked_.add_product(
 								stats_.physically_retained_payload_content_bytes,
-								projector.basis_indices.size(), sizeof(std::size_t));
+								projector.basis_indices.capacity(), sizeof(std::size_t));
 						if (!exact) {
 							checked_.add_product(stats_.unique_projector_payload_bytes,
 					                         projector.basis_indices.size(),
