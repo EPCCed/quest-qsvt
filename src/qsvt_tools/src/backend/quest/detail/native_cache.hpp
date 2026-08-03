@@ -175,13 +175,6 @@ class DiagonalNativeIndex final {
 using NativeResourceRef =
 		std::variant<std::monostate, DenseNativeIndex, DiagonalNativeIndex>;
 
-struct NativeMatrixKey final {
-	PayloadIdentity payload{};
-	NativeRepresentation representation{};
-	gates::Orientation orientation{};
-	auto operator<=>(NativeMatrixKey const&) const = default;
-};
-
 namespace testing {
 
 struct NativeCacheLimits final {
@@ -211,7 +204,7 @@ static_assert(std::is_nothrow_move_constructible_v<DiagonalNativeIndex>);
 static_assert(std::is_nothrow_move_constructible_v<NativeResourceRef>);
 static_assert(std::is_nothrow_move_constructible_v<NativeLookupEntry>);
 static_assert(std::is_nothrow_constructible_v<NativeMatrixKey,
-                                              PayloadIdentity,
+                                              ContentId,
                                               NativeRepresentation,
                                               gates::Orientation>);
 static_assert(
@@ -307,17 +300,6 @@ inline void record_capacity_bytes(NativeMatrixCacheStats& stats,
 	stats.overflow = stats.overflow || bytes.overflow;
 }
 
-[[nodiscard]] constexpr auto dense_application_identity(
-		PayloadIdentity payload,
-		gates::Orientation orientation) noexcept -> ApplicationIdentity {
-	constexpr auto dense_domain_bit = std::uint64_t{1U} << 63U;
-	return {
-			.source_identity = static_cast<std::uint64_t>(payload.value),
-			.parameter_bits = 0U,
-			.mode_bits = dense_domain_bit | static_cast<std::uint64_t>(orientation),
-	};
-}
-
 [[nodiscard]] inline auto native_value(std::complex<double> value) noexcept
 		-> qcomp {
 	return {value.real(), value.imag()};
@@ -374,7 +356,8 @@ class NativeMatrixCache final {
 				dense_capacity_{std::exchange(other.dense_capacity_, 0U)},
 				diagonal_capacity_{std::exchange(other.diagonal_capacity_, 0U)},
 				lookup_capacity_{std::exchange(other.lookup_capacity_, 0U)},
-				stats_{std::exchange(other.stats_, NativeMatrixCacheStats{})} {
+				stats_{std::exchange(other.stats_, NativeMatrixCacheStats{})},
+				catalog_{std::move(other.catalog_)} {
 		dense_.swap(other.dense_);
 		diagonal_.swap(other.diagonal_);
 		lookup_.swap(other.lookup_);
@@ -402,10 +385,10 @@ class NativeMatrixCache final {
 		return diagonal_[index.value()].get();
 	}
 
-	[[nodiscard]] auto dense_application_identity(
+	[[nodiscard]] auto dense_application_key(
 			circuit::UnitaryHandle const& payload,
-			gates::Orientation orientation) const noexcept
-			-> std::expected<ApplicationIdentity, PayloadIssue> {
+			gates::Orientation orientation)
+			-> std::expected<ApplicationKey, PayloadIssue> {
 		auto classified =
 				classify_native_request(PreparedPayloadHandle{payload}, 0U);
 		if (!classified) {
@@ -413,8 +396,26 @@ class NativeMatrixCache final {
 		}
 		assert(classified->has_value());
 		assert((*classified)->representation == NativeRepresentation::dense);
-		return native_cache_detail::dense_application_identity(
-				(*classified)->identity, orientation);
+		return detail::dense_application_key(catalog_.intern(payload), orientation);
+	}
+
+	template <class Handle>
+	[[nodiscard]] auto content_id(Handle const& payload) -> ContentId {
+		return catalog_.intern(payload);
+	}
+
+	void catalog_payloads(std::span<PreparedPayloadHandle const> payloads) {
+		for (auto const& payload : payloads) {
+			std::visit(
+					[&](auto const& handle) {
+						using Handle = std::remove_cvref_t<decltype(handle)>;
+						if constexpr (!std::same_as<Handle, circuit::ProjectorHandle>) {
+							assert(handle != nullptr);
+							(void)catalog_.intern(handle);
+						}
+					},
+					payload);
+		}
 	}
 
 	[[nodiscard]] auto bind_dense_certificate(DenseNativeIndex index,
@@ -424,7 +425,7 @@ class NativeMatrixCache final {
 	{
 		assert(index.value() < dense_.size());
 		auto const& entry = dense_[index.value()];
-		context.application = dense_application_identity(index);
+		context.application = dense_application_key(index);
 		return CertifiedCompMatrRef{entry.owner.get(),
 		                            std::addressof(entry.owner.get()),
 		                            entry.owner.unitary_flag_identity(),
@@ -435,8 +436,8 @@ class NativeMatrixCache final {
 		                            context};
 	}
 
-	[[nodiscard]] auto dense_application_identity(
-			DenseNativeIndex index) const noexcept -> ApplicationIdentity {
+	[[nodiscard]] auto dense_application_key(
+			DenseNativeIndex index) const noexcept -> ApplicationKey {
 		assert(index.value() < dense_.size());
 		return dense_[index.value()].application;
 	}
@@ -459,11 +460,10 @@ class NativeMatrixCache final {
 		std::uint64_t content_generation{};
 		std::uint64_t ready_generation{};
 		bool ready{};
-		ApplicationIdentity application{};
+		ApplicationKey application{};
 
-		explicit DenseEntry(DenseOwner&& value,
-		                    ApplicationIdentity identity) noexcept
-				: owner{std::move(value)}, application{identity} {}
+		explicit DenseEntry(DenseOwner&& value, ApplicationKey key) noexcept
+				: owner{std::move(value)}, application{key} {}
 		DenseEntry(DenseEntry&&) noexcept = default;
 		auto operator=(DenseEntry&&) -> DenseEntry& = delete;
 		DenseEntry(DenseEntry const&) = delete;
@@ -474,7 +474,7 @@ class NativeMatrixCache final {
 			std::is_nothrow_move_constructible_v<DenseEntry> &&
 			std::is_nothrow_move_constructible_v<DiagonalOwner> &&
 			std::is_nothrow_constructible_v<NativeMatrixKey,
-	                                    PayloadIdentity,
+	                                    ContentId,
 	                                    NativeRepresentation,
 	                                    gates::Orientation> &&
 			std::is_nothrow_move_constructible_v<NativeMatrixKey> &&
@@ -615,7 +615,7 @@ class NativeMatrixCache final {
 		auto const request = **classified;
 		assert(request.representation == NativeRepresentation::dense);
 		auto const key = NativeMatrixKey{
-				.payload = request.identity,
+				.content = catalog_.intern(payload),
 				.representation = request.representation,
 				.orientation = orientation,
 		};
@@ -633,9 +633,9 @@ class NativeMatrixCache final {
 		if (!owner) {
 			return std::unexpected(NativeCacheError{owner.error()});
 		}
-		auto dense_entry = DenseEntry{
-				std::move(*owner), native_cache_detail::dense_application_identity(
-															 key.payload, orientation)};
+		auto dense_entry =
+				DenseEntry{std::move(*owner),
+		               detail::dense_application_key(key.content, orientation)};
 		++dense_entry.content_generation;
 		auto const dimension = static_cast<std::size_t>(payload->value().rows());
 		for (auto const row : std::views::iota(std::size_t{}, dimension)) {
@@ -684,7 +684,7 @@ class NativeMatrixCache final {
 		auto const request = **classified;
 		assert(request.representation == NativeRepresentation::diagonal);
 		auto const key = NativeMatrixKey{
-				.payload = request.identity,
+				.content = catalog_.intern(payload),
 				.representation = request.representation,
 				.orientation = orientation,
 		};
@@ -737,6 +737,7 @@ class NativeMatrixCache final {
 	std::vector<DenseEntry> dense_{};
 	std::vector<DiagonalOwner> diagonal_{};
 	std::vector<LookupEntry> lookup_{};
+	PreparationContentCatalog catalog_{};
 
 	friend struct testing::NativeCacheProbe;
 };

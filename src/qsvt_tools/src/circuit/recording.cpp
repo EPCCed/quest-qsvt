@@ -312,10 +312,10 @@ auto make_recording_malformed_circuit(RecordingMalformedGraph malformed)
 }  // namespace testing
 namespace {
 
-struct PayloadIdentityHash {
-	auto operator()(TypedPayloadIdentity identity) const noexcept -> std::size_t {
-		auto const first = std::hash<std::size_t>{}(identity.category);
-		auto const second = std::hash<void const*>{}(identity.address);
+struct PayloadAliasHash {
+	auto operator()(TypedPayloadAlias alias) const noexcept -> std::size_t {
+		auto const first = std::hash<std::size_t>{}(alias.category);
+		auto const second = std::hash<void const*>{}(alias.address);
 		return first ^ (second + 0x9e3779b9U + (first << 6U) + (first >> 2U));
 	}
 };
@@ -426,9 +426,9 @@ class RecordingPolicy final {
 						.gate = gates::gate_traits<G>::name,
 				}));
 			}
-			auto const identity = typed_payload_identity(payload->get());
+			auto const alias = typed_payload_alias(payload->get());
 			auto const next = PayloadKey{payloads_.size()};
-			auto const [position, inserted] = payloads_.try_emplace(identity, next);
+			auto const [position, inserted] = payloads_.try_emplace(alias, next);
 			static_cast<void>(inserted);
 			payload_keys_.push_back(position->second);
 		}
@@ -443,8 +443,7 @@ class RecordingPolicy final {
 
  private:
 	RecordingBackend& backend_;
-	std::unordered_map<TypedPayloadIdentity, PayloadKey, PayloadIdentityHash>
-			payloads_;
+	std::unordered_map<TypedPayloadAlias, PayloadKey, PayloadAliasHash> payloads_;
 	std::vector<PayloadKey> payload_keys_;
 };
 

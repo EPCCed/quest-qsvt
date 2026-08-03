@@ -4,6 +4,7 @@
 
 #include <array>
 #include <bit>
+#include <cassert>
 #include <complex>
 #include <concepts>
 #include <cstddef>
@@ -261,6 +262,18 @@ namespace qsvt_tools::circuit {
 
 class PayloadContentAccess final {
  public:
+	template <class Handle>
+	[[nodiscard]] static auto content_address(Handle const& handle) noexcept {
+		return handle ? handle->content_.get() : nullptr;
+	}
+
+	template <class Handle>
+	[[nodiscard]] static auto content_digest(Handle const& handle) noexcept
+			-> detail::ContentDigest {
+		assert(handle != nullptr);
+		return handle->content_->digest();
+	}
+
 	[[nodiscard]] static auto same_content(UnitaryHandle const& left,
 	                                       UnitaryHandle const& right) noexcept
 			-> bool {

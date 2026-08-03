@@ -43,7 +43,12 @@ void check_bits(qcomp actual, std::complex<double> expected) {
 			.fingerprint = *fingerprint,
 			.epsilon = epsilon,
 			.instruction_index = instruction,
-			.application = ApplicationIdentity{0x1234U, 0x5678U, 0x9abcU},
+			.application =
+					InlineApplicationKey{
+							.gate_ordinal = 3U,
+							.orientation = Orientation::forward,
+							.normalized_parameters = {0x1234U, 0x5678U, 0x9abcU, 0U},
+							.parameter_count = 3U},
 	};
 }
 
@@ -1132,9 +1137,12 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 			unchanged_proof, CertificateIssueCode::epsilon_mismatch);
 	run([](Fixture&, ProofContext& context) { ++context.instruction_index; },
 	    unchanged_proof, CertificateIssueCode::instruction_mismatch);
-	run([](Fixture&,
-	       ProofContext& context) { ++context.application.parameter_bits; },
-	    unchanged_proof, CertificateIssueCode::application_mismatch);
+	run(
+			[](Fixture&, ProofContext& context) {
+				++std::get<InlineApplicationKey>(context.application)
+							.normalized_parameters[0];
+			},
+			unchanged_proof, CertificateIssueCode::application_mismatch);
 	run(
 			unchanged_binding,
 			[](UnitaryProof& proof) {
@@ -1312,7 +1320,7 @@ TEST_CASE("Certificate capabilities are consumed exactly once",
 	CHECK(calls == 1U);
 }
 
-TEST_CASE("Precompiled cache proof identity survives native compilation",
+TEST_CASE("Precompiled cache proof key survives native compilation",
           "[quest_executor_numerical][certificate][cache_identity]") {
 	constexpr auto inverse_root_two = 0x1.6a09e667f3bcdp-1;
 	Eigen::Matrix2cd value;
@@ -1324,11 +1332,11 @@ TEST_CASE("Precompiled cache proof identity survives native compilation",
 	auto cache =
 			NativeMatrixCache<QuestNativeApi>::create(api, NativeCachePlan{1U, 0U});
 	REQUIRE(cache);
-	auto const precompiled_identity =
-			cache->dense_application_identity(*payload, Orientation::forward);
-	REQUIRE(precompiled_identity);
+	auto const precompiled_key =
+			cache->dense_application_key(*payload, Orientation::forward);
+	REQUIRE(precompiled_key);
 	auto context = proof_context(std::numeric_limits<double>::max());
-	context.application = *precompiled_identity;
+	context.application = *precompiled_key;
 	auto proof = prove_dense(circuit::PayloadNumericsAccess::numerics(**payload),
 	                         Orientation::forward, context);
 	REQUIRE(proof);
@@ -1338,11 +1346,11 @@ TEST_CASE("Precompiled cache proof identity survives native compilation",
 	REQUIRE(index);
 	REQUIRE(hit);
 	CHECK(hit->value() == index->value());
-	CHECK(cache->dense_application_identity(*index) == *precompiled_identity);
-	CHECK(cache->dense_application_identity(*hit) == *precompiled_identity);
+	CHECK(cache->dense_application_key(*index) == *precompiled_key);
+	CHECK(cache->dense_application_key(*hit) == *precompiled_key);
 
 	auto forged_context = proof_context(std::numeric_limits<double>::max());
-	forged_context.application = ApplicationIdentity{7U, 8U, 9U};
+	forged_context.application = DiagonalApplicationKey{};
 	auto forged_proof =
 			prove_dense(circuit::PayloadNumericsAccess::numerics(**payload),
 	                Orientation::forward, forged_context);

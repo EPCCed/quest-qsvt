@@ -1,6 +1,6 @@
 #pragma once
 
-#include "application_identity.hpp"
+#include "application_key.hpp"
 #include "projector_values.hpp"
 
 #include <circuit/numeric_environment.hpp>
@@ -65,7 +65,7 @@ struct ProofContext final {
 	circuit::NumericEnvironmentFingerprint fingerprint{};
 	double epsilon{};
 	std::size_t instruction_index{};
-	ApplicationIdentity application{};
+	ApplicationKey application{};
 };
 
 class UnitaryProof final {

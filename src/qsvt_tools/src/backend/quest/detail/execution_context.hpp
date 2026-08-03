@@ -49,7 +49,7 @@ enum class PreparationPass : std::uint8_t { materialize, certify };
 
 struct PreparationContext final {
 	LoweredProgram const& program;
-	NativeMatrixCache<QuestNativeApi> const& cache;
+	NativeMatrixCache<QuestNativeApi>& cache;
 	CoordinateCoverCache const& coordinate_covers;
 	ExecutionBuffers& buffers;
 	NumericEnvironmentFingerprint fingerprint;

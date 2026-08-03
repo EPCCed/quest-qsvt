@@ -1,6 +1,6 @@
 #pragma once
 
-#include "application_identity.hpp"
+#include "application_key.hpp"
 #include "native_api.hpp"
 #include "native_resource.hpp"
 #include "projector_values.hpp"
@@ -129,7 +129,6 @@ struct DecodedStructuredProjector final {
 	ProjectorTransform transform{};
 	ProjectorView projector_view{};
 	ProjectorCoefficients coefficients{};
-	ApplicationIdentity application{};
 };
 
 struct DecodedCoordinateProjector final {
@@ -205,7 +204,7 @@ class SynchronizedScratchRef final {
 	std::uint64_t const* ready_generation_identity{};
 	bool const* ready_identity{};
 	std::uint64_t generation{};
-	ApplicationIdentity application{};
+	ApplicationKey application{};
 
  private:
 	SynchronizedScratchRef(Matrix const& matrix,
@@ -214,7 +213,7 @@ class SynchronizedScratchRef final {
 	                       std::uint64_t const* ready_generation,
 	                       bool const* readiness,
 	                       std::uint64_t selected_generation,
-	                       ApplicationIdentity selected_application) noexcept
+	                       ApplicationKey selected_application) noexcept
 			: content_generation_identity{content_identity},
 				ready_generation_identity{ready_generation},
 				ready_identity{readiness},
@@ -260,6 +259,7 @@ class StructuredScratchPool final {
 			-> std::expected<SynchronizedScratchRef<typename Api::CompMatrix>,
 	                     ScratchError>;
 	[[nodiscard]] auto refill_and_sync(DecodedStructuredProjector const&,
+	                                   ApplicationKey const&,
 	                                   ScratchUseStats&)
 			-> std::expected<SynchronizedScratchRef<typename Api::CompMatrix>,
 	                     ScratchError>;
@@ -271,7 +271,8 @@ class StructuredScratchPool final {
 	StructuredScratchPool(StructuredScratchPool&& other) noexcept
 			: api_{std::exchange(other.api_, nullptr)},
 				entries_{std::move(other.entries_)},
-				stats_{std::exchange(other.stats_, {})} {
+				stats_{std::exchange(other.stats_, {})},
+				direct_catalog_{std::move(other.direct_catalog_)} {
 		assert(other.entries_.empty());
 	}
 	StructuredScratchPool(StructuredScratchPool const&) = delete;
@@ -311,6 +312,7 @@ class StructuredScratchPool final {
 	Api* api_{};
 	std::vector<ScratchEntry> entries_;
 	StructuredScratchStats stats_{};
+	PreparationContentCatalog direct_catalog_{};
 
 	template <NativeCompMatrApi OtherApi>
 	friend auto testing::prepare_scratch_pool(OtherApi&,
@@ -706,13 +708,34 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 				ScratchIssueCode::plan_inconsistent, ScratchField::projector_payload,
 				coordinate.arity, 0U, 1U, 0U}));
 	}
-	return refill_and_sync(std::get<DecodedStructuredProjector>(*decoded),
-	                       use_stats);
+	auto const& request = std::get<DecodedStructuredProjector>(*decoded);
+	auto const& lowered = program.instructions[instruction];
+	assert(lowered.payloads.count == 2U);
+	auto const phase = request.transform == ProjectorTransform::phase
+	                       ? program.scalars[lowered.scalars.offset]
+	                       : 0.0;
+	auto const content = std::visit(
+			[&](auto const& matrix) {
+				using Payload = std::remove_cvref_t<decltype(matrix.get())>;
+				if constexpr (std::same_as<Payload, circuit::IsometryPayload>) {
+					return direct_catalog_.intern(std::get<circuit::IsometryHandle>(
+							program.payloads[lowered.payloads.offset + 1U]));
+				} else {
+					return direct_catalog_.intern(std::get<circuit::DenseProjectorHandle>(
+							program.payloads[lowered.payloads.offset + 1U]));
+				}
+			},
+			request.matrix);
+	auto const key = structured_projector_application_key(
+			content, phase, lowered.orientation, request.projector_view,
+			request.transform);
+	return refill_and_sync(request, key, use_stats);
 }
 
 template <NativeCompMatrApi Api>
 auto StructuredScratchPool<Api>::refill_and_sync(
 		DecodedStructuredProjector const& request,
+		ApplicationKey const& application,
 		ScratchUseStats& use_stats)
 		-> std::expected<SynchronizedScratchRef<typename Api::CompMatrix>,
                      ScratchError> {
@@ -762,7 +785,7 @@ auto StructuredScratchPool<Api>::refill_and_sync(
 			std::addressof(entry->ready_generation),
 			std::addressof(entry->ready),
 			entry->ready_generation,
-			request.application,
+			application,
 	};
 }
 

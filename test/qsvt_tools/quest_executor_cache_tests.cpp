@@ -5,6 +5,7 @@
 
 #include "support/failing_native_api.hpp"
 
+#include <circuit/content_identity.hpp>
 #include <circuit/expression.hpp>
 #include <circuit/freeze.hpp>
 #include <circuit/payloads.hpp>
@@ -437,10 +438,10 @@ TEST_CASE("Native cache compilation shares null-safe payload classification",
 			dense.error(),
 			PayloadIssue{PayloadIssueCode::null_handle, 0U,
 	                 PreparedPayloadHandle{circuit::UnitaryHandle{}}.index()});
-	auto identity = cache->dense_application_identity(
-			circuit::UnitaryHandle{}, gates::Orientation::forward);
-	REQUIRE_FALSE(identity);
-	CHECK(identity.error() ==
+	auto key = cache->dense_application_key(circuit::UnitaryHandle{},
+	                                        gates::Orientation::forward);
+	REQUIRE_FALSE(key);
+	CHECK(key.error() ==
 	      PayloadIssue{PayloadIssueCode::null_handle, 0U,
 	                   PreparedPayloadHandle{circuit::UnitaryHandle{}}.index()});
 
@@ -645,8 +646,8 @@ TEST_CASE("Dense cache keys preserve identity and orientation",
 						.overflow = false});
 }
 
-TEST_CASE("Dense application identity is fixed before native compilation",
-          "[quest_executor][cache][dense][identity]") {
+TEST_CASE("Dense application keys are fixed before native compilation",
+          "[quest_executor][cache][dense][key]") {
 	FailingNativeApi api;
 	auto const payload = make_asymmetric_unitary();
 	auto const equal_payload = make_asymmetric_unitary();
@@ -658,32 +659,25 @@ TEST_CASE("Dense application identity is fixed before native compilation",
 	REQUIRE(second_cache);
 
 	auto const precompiled =
-			cache->dense_application_identity(payload, gates::Orientation::forward);
+			cache->dense_application_key(payload, gates::Orientation::forward);
 	auto const repeated =
-			cache->dense_application_identity(payload, gates::Orientation::forward);
+			cache->dense_application_key(payload, gates::Orientation::forward);
 	auto const adjoint =
-			cache->dense_application_identity(payload, gates::Orientation::adjoint);
-	auto const independent = cache->dense_application_identity(
-			equal_payload, gates::Orientation::forward);
-	auto const across_cache = second_cache->dense_application_identity(
-			payload, gates::Orientation::forward);
+			cache->dense_application_key(payload, gates::Orientation::adjoint);
+	auto const independent =
+			cache->dense_application_key(equal_payload, gates::Orientation::forward);
+	auto const across_cache =
+			second_cache->dense_application_key(payload, gates::Orientation::forward);
 	REQUIRE(precompiled);
 	REQUIRE(repeated);
 	REQUIRE(adjoint);
 	REQUIRE(independent);
 	REQUIRE(across_cache);
-	constexpr auto dense_domain_bit = std::uint64_t{1U} << 63U;
-	CHECK((precompiled->mode_bits & dense_domain_bit) != 0U);
-	auto const non_dense_identity = ApplicationIdentity{
-			.source_identity = precompiled->source_identity,
-			.parameter_bits = precompiled->parameter_bits,
-			.mode_bits = precompiled->mode_bits & ~dense_domain_bit,
-	};
+	auto const non_dense_key = ApplicationKey{DiagonalApplicationKey{}};
 	CHECK(*precompiled == *repeated);
-	CHECK(*precompiled == *across_cache);
 	CHECK(*precompiled != *adjoint);
-	CHECK(*precompiled != *independent);
-	CHECK(*precompiled != non_dense_identity);
+	CHECK(*precompiled == *independent);
+	CHECK(*precompiled != non_dense_key);
 	CHECK(api.attempt_records().empty());
 	CHECK(second_api.attempt_records().empty());
 
@@ -692,8 +686,105 @@ TEST_CASE("Dense application identity is fixed before native compilation",
 	REQUIRE(compiled);
 	REQUIRE(hit);
 	CHECK(compiled->value() == hit->value());
-	CHECK(cache->dense_application_identity(*compiled) == *precompiled);
-	CHECK(cache->dense_application_identity(*hit) == *precompiled);
+	CHECK(cache->dense_application_key(*compiled) == *precompiled);
+	CHECK(cache->dense_application_key(*hit) == *precompiled);
+}
+
+TEST_CASE("Application keys use tagged semantic alternatives",
+          "[quest_executor][cache][key][tagged]") {
+	auto const content = ContentId{};
+	auto const dense =
+			ApplicationKey{DenseApplicationKey{content, gates::Orientation::forward}};
+	auto const diagonal = ApplicationKey{
+			DiagonalApplicationKey{content, gates::Orientation::forward}};
+	CHECK(dense != diagonal);
+
+	auto const projector = [&](double phase, gates::Orientation orientation,
+	                           ProjectorView view, ProjectorTransform transform) {
+		return structured_projector_application_key(content, phase, orientation,
+		                                            view, transform);
+	};
+	auto const baseline =
+			projector(0.0, gates::Orientation::forward, ProjectorView::direct,
+	              ProjectorTransform::phase);
+	CHECK(baseline == projector(-0.0, gates::Orientation::forward,
+	                            ProjectorView::direct,
+	                            ProjectorTransform::phase));
+	CHECK(baseline != projector(0.25, gates::Orientation::forward,
+	                            ProjectorView::direct,
+	                            ProjectorTransform::phase));
+	CHECK(baseline != projector(0.0, gates::Orientation::adjoint,
+	                            ProjectorView::direct,
+	                            ProjectorTransform::phase));
+	CHECK(baseline != projector(0.0, gates::Orientation::forward,
+	                            ProjectorView::adjoint,
+	                            ProjectorTransform::phase));
+	CHECK(baseline != projector(0.0, gates::Orientation::forward,
+	                            ProjectorView::direct,
+	                            ProjectorTransform::reflection));
+	auto const pauli = ApplicationKey{PauliApplicationKey{
+			content, normalized_parameter_bits(0.0), gates::Orientation::forward,
+			PauliApplicationMode::string}};
+	auto const inline_application = ApplicationKey{InlineApplicationKey{}};
+	CHECK(pauli != inline_application);
+}
+
+TEST_CASE(
+		"The preparation catalog retains canonical content against address reuse",
+		"[quest_executor][cache][content][lifetime]") {
+	auto catalog = PreparationContentCatalog{};
+	auto first = make_asymmetric_unitary();
+	auto const lifetime = std::weak_ptr<circuit::UnitaryPayload const>{first};
+	auto const first_id = catalog.intern(first);
+	first.reset();
+	CHECK_FALSE(lifetime.expired());
+
+	auto equal = make_asymmetric_unitary();
+	auto const equal_lifetime =
+			std::weak_ptr<circuit::UnitaryPayload const>{equal};
+	CHECK(catalog.intern(equal) == first_id);
+	equal.reset();
+	CHECK_FALSE(equal_lifetime.expired());
+	CHECK(testing::ContentCatalogProbe::retained_count(catalog) == 1U);
+}
+
+TEST_CASE("The preparation catalog assigns opaque IDs in first-encounter order",
+          "[quest_executor][cache][content][order]") {
+	auto catalog = PreparationContentCatalog{};
+	auto const first = make_asymmetric_unitary();
+	auto const second = make_complex_diagonal();
+	auto const equal_first = make_asymmetric_unitary();
+	auto pauli = circuit::make_pauli_word("XY");
+	REQUIRE(pauli);
+
+	auto const first_id = catalog.intern(first);
+	auto const second_id = catalog.intern(second);
+	auto const equal_id = catalog.intern(equal_first);
+	auto const third_id = catalog.intern(*pauli);
+	CHECK(equal_id == first_id);
+	CHECK(testing::ContentCatalogProbe::ordinal(first_id) == 0U);
+	CHECK(testing::ContentCatalogProbe::ordinal(second_id) == 1U);
+	CHECK(testing::ContentCatalogProbe::ordinal(third_id) == 2U);
+}
+
+TEST_CASE("Digest collisions still require exact payload equality",
+          "[quest_executor][cache][content][collision]") {
+	circuit::detail::testing::ScopedContentDigestCollision collision;
+	auto identity = circuit::make_unitary(Eigen::Matrix2cd::Identity());
+	auto asymmetric = circuit::make_unitary(asymmetric_unitary());
+	REQUIRE(identity);
+	REQUIRE(asymmetric);
+	FailingNativeApi api;
+	auto cache = FakeNativeCache::create(api, NativeCachePlan{2U, 0U});
+	REQUIRE(cache);
+
+	auto first = cache->get_or_compile(*identity, gates::Orientation::forward);
+	auto second = cache->get_or_compile(*asymmetric, gates::Orientation::forward);
+	REQUIRE(first);
+	REQUIRE(second);
+	CHECK(first->value() != second->value());
+	CHECK(cache->stats().native_matrix_compilations == 2U);
+	CHECK(cache->stats().native_matrix_cache_hits == 0U);
 }
 
 TEST_CASE("Diagonal cache keys preserve identity and orientation",
@@ -762,7 +853,7 @@ TEST_CASE("A cache hit succeeds after miss capacity is exhausted",
 	CHECK(cache->stats() == expected);
 }
 
-TEST_CASE("Equal-valued independent payloads never content-deduplicate",
+TEST_CASE("Equal-valued independent payloads compile once per representation",
           "[quest_executor][cache][identity]") {
 	FailingNativeApi api;
 	auto const first_dense = make_asymmetric_unitary();
@@ -787,20 +878,22 @@ TEST_CASE("Equal-valued independent payloads never content-deduplicate",
 	REQUIRE(dense_two);
 	REQUIRE(diagonal_one);
 	REQUIRE(diagonal_two);
-	CHECK(dense_one->value() != dense_two->value());
-	CHECK(diagonal_one->value() != diagonal_two->value());
-	CHECK(cache->stats().native_matrix_compilations == 4U);
-	CHECK(cache->stats().native_matrix_cache_hits == 0U);
+	CHECK(dense_one->value() == dense_two->value());
+	CHECK(diagonal_one->value() == diagonal_two->value());
+	CHECK(cache->stats().native_matrix_compilations == 2U);
+	CHECK(cache->stats().native_matrix_cache_hits == 2U);
 }
 
-TEST_CASE("Lowered imported segments retain one cache identity",
+TEST_CASE("Equal independently frozen imports retain one cache identity",
           "[quest_executor][cache][identity]") {
-	auto const payload = make_asymmetric_unitary();
+	auto const first_payload = make_asymmetric_unitary();
+	auto const second_payload = make_asymmetric_unitary();
+	REQUIRE(first_payload.get() != second_payload.get());
 	auto first = circuit::freeze(
-			circuit::gate(gates::DenseUnitary{{circuit::Qubit{0U}}, payload}),
+			circuit::gate(gates::DenseUnitary{{circuit::Qubit{0U}}, first_payload}),
 			circuit::RegisterShape{1U});
 	auto second = circuit::freeze(
-			circuit::gate(gates::DenseUnitary{{circuit::Qubit{0U}}, payload}),
+			circuit::gate(gates::DenseUnitary{{circuit::Qubit{0U}}, second_payload}),
 			circuit::RegisterShape{1U});
 	REQUIRE(first);
 	REQUIRE(second);
@@ -814,7 +907,7 @@ TEST_CASE("Lowered imported segments retain one cache identity",
 			std::get<circuit::UnitaryHandle>(lowered->payloads[0]);
 	auto const& second_handle =
 			std::get<circuit::UnitaryHandle>(lowered->payloads[1]);
-	REQUIRE(first_handle.get() == second_handle.get());
+	REQUIRE(first_handle.get() != second_handle.get());
 	auto validated = validated_program(*lowered);
 	auto plan = plan_native_cache(validated);
 	REQUIRE(plan);
@@ -963,9 +1056,9 @@ TEST_CASE("Moved native caches transfer all ownership once",
 	{
 		auto created = FakeNativeCache::create(api, NativeCachePlan{1U, 1U});
 		REQUIRE(created);
-		auto const dense_identity =
-				created->dense_application_identity(dense, gates::Orientation::forward);
-		REQUIRE(dense_identity);
+		auto const dense_key =
+				created->dense_application_key(dense, gates::Orientation::forward);
+		REQUIRE(dense_key);
 		auto dense_index =
 				created->get_or_compile(dense, gates::Orientation::forward);
 		REQUIRE(dense_index);
@@ -975,7 +1068,7 @@ TEST_CASE("Moved native caches transfer all ownership once",
 
 		FakeNativeCache moved{std::move(*created)};
 
-		CHECK(moved.dense_application_identity(*dense_index) == *dense_identity);
+		CHECK(moved.dense_application_key(*dense_index) == *dense_key);
 		CHECK(NativeCacheProbe::storage_snapshot(moved) == populated);
 		auto const moved_stats = moved.stats();
 		CHECK(moved_stats.dense_owner_capacity_bytes ==

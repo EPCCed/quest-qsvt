@@ -33,23 +33,6 @@ static_assert(prepared_payload_index<circuit::DenseProjectorHandle> <
 static_assert(prepared_payload_index<circuit::ProjectorHandle> <
               std::variant_size_v<PreparedPayloadHandle>);
 
-template <class Payload>
-[[nodiscard]] auto structured_application_identity(
-		Payload const& payload,
-		double phase,
-		gates::Orientation orientation,
-		ProjectorView view,
-		ProjectorTransform transform) noexcept -> ApplicationIdentity {
-	return ApplicationIdentity{
-			.source_identity =
-					reinterpret_cast<std::uintptr_t>(std::addressof(payload)),
-			.parameter_bits = std::bit_cast<std::uint64_t>(phase),
-			.mode_bits = static_cast<std::uint64_t>(orientation) |
-	                 (static_cast<std::uint64_t>(view) << 8U) |
-	                 (static_cast<std::uint64_t>(transform) << 16U),
-	};
-}
-
 [[nodiscard]] constexpr auto issue(ScratchIssueCode code,
                                    ScratchField field,
                                    std::uint32_t arity,
@@ -431,9 +414,6 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 										.projector_view = projector_view,
 										.coefficients = projector_coefficients(
 												transform, phase, instruction.orientation),
-										.application = structured_application_identity(
-												*nested, phase, instruction.orientation, projector_view,
-												transform),
 								}};
 					} else {
 						constexpr auto nested_index =
@@ -469,9 +449,6 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 										.projector_view = projector_view,
 										.coefficients = projector_coefficients(
 												transform, phase, instruction.orientation),
-										.application = structured_application_identity(
-												*nested, phase, instruction.orientation, projector_view,
-												transform),
 								}};
 					}
 				}

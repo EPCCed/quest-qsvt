@@ -1,5 +1,6 @@
 #pragma once
 
+#include "application_key.hpp"
 #include "instruction_validation.hpp"
 #include "lowering.hpp"
 
@@ -86,19 +87,8 @@ struct ValidationObserverRef final {
 	}
 };
 
-enum class NativeRepresentation : std::uint8_t {
-	dense,
-	diagonal,
-};
-
-struct PayloadIdentity final {
-	std::uintptr_t value{};
-	auto operator<=>(PayloadIdentity const&) const = default;
-};
-
 struct NativeRequest final {
 	NativeRepresentation representation{};
-	PayloadIdentity identity{};
 	auto operator==(NativeRequest const&) const -> bool = default;
 };
 

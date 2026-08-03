@@ -32,10 +32,10 @@ struct PhysicalNodeHash {
 	}
 };
 
-struct PayloadIdentityHash {
-	auto operator()(TypedPayloadIdentity identity) const noexcept -> std::size_t {
-		auto const first = std::hash<std::size_t>{}(identity.category);
-		auto const second = std::hash<void const*>{}(identity.address);
+struct PayloadAliasHash {
+	auto operator()(TypedPayloadAlias alias) const noexcept -> std::size_t {
+		auto const first = std::hash<std::size_t>{}(alias.category);
+		auto const second = std::hash<void const*>{}(alias.address);
 		return first ^ (second + 0x9e3779b9U + (first << 6U) + (first >> 2U));
 	}
 };
@@ -119,8 +119,8 @@ void walk_semantic(void const* graph, InspectionCallback callback) {
 	pending.push_back(value_or_terminate(view.root()));
 	auto node_keys = std::unordered_map<PhysicalNodeIdentity, std::uint64_t,
 	                                    PhysicalNodeHash>{};
-	auto payload_keys = std::unordered_map<TypedPayloadIdentity, std::uint64_t,
-	                                       PayloadIdentityHash>{};
+	auto payload_keys =
+			std::unordered_map<TypedPayloadAlias, std::uint64_t, PayloadAliasHash>{};
 	auto callback_payload_keys = std::vector<PayloadKey>{};
 
 	while (!pending.empty()) {
@@ -137,9 +137,9 @@ void walk_semantic(void const* graph, InspectionCallback callback) {
 		callback_payload_keys.reserve(node.payload_indices.size());
 		for (std::size_t index = 0; index < node.payload_indices.size(); ++index) {
 			auto payload = value_or_terminate(view.payload(cursor, index));
-			auto const identity = typed_payload_identity(payload.get());
+			auto const alias = typed_payload_alias(payload.get());
 			auto const [payload_key, payload_inserted] =
-					payload_keys.try_emplace(identity, next_ordinal(payload_keys.size()));
+					payload_keys.try_emplace(alias, next_ordinal(payload_keys.size()));
 			static_cast<void>(payload_inserted);
 			callback_payload_keys.push_back(PayloadKey{payload_key->second});
 		}

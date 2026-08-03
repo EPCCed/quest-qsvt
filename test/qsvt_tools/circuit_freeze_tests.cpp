@@ -564,23 +564,23 @@ TEST_CASE("Circuit rvalue operations are noexcept copy-like total values",
 
 	auto source = freeze(gate(PauliX{Qubit{0U}}), RegisterShape{1U});
 	REQUIRE(source);
-	auto const source_identity = testing::inspect(*source).graph_identity;
+	auto const graph_address = testing::inspect(*source).graph_identity;
 
 	auto moved = UnitaryCircuit{std::move(*source)};
 	CHECK(testing::has_graph(*source));
-	CHECK(testing::inspect(moved).graph_identity == source_identity);
-	CHECK(testing::inspect(*source).graph_identity == source_identity);
+	CHECK(testing::inspect(moved).graph_identity == graph_address);
+	CHECK(testing::inspect(*source).graph_identity == graph_address);
 
 	auto destination = freeze(gate(PauliY{Qubit{0U}}), RegisterShape{1U});
 	REQUIRE(destination);
 	*destination = std::move(*source);
 	CHECK(testing::has_graph(*source));
-	CHECK(testing::inspect(*destination).graph_identity == source_identity);
-	CHECK(testing::inspect(*source).graph_identity == source_identity);
+	CHECK(testing::inspect(*destination).graph_identity == graph_address);
+	CHECK(testing::inspect(*source).graph_identity == graph_address);
 
 	auto refrozen = freeze(*source, RegisterShape{1U});
 	REQUIRE(refrozen);
-	CHECK(testing::inspect(*refrozen).graph_identity == source_identity);
+	CHECK(testing::inspect(*refrozen).graph_identity == graph_address);
 }
 
 TEST_CASE("Arena pools reserve their planned capacity once",

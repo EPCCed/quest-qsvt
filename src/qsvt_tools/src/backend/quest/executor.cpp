@@ -14,6 +14,8 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <boost/mp11/algorithm.hpp>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -577,12 +579,12 @@ template <class... Value>
 
 [[nodiscard]] auto proof_context(InstructionView const& view,
                                  PreparationContext const& context,
-                                 ApplicationIdentity identity = {}) noexcept
+                                 ApplicationKey key = {}) noexcept
 		-> ProofContext {
 	return ProofContext{.fingerprint = context.fingerprint,
 	                    .epsilon = context.epsilon,
 	                    .instruction_index = view.instruction_index,
-	                    .application = identity};
+	                    .application = key};
 }
 
 [[nodiscard]] auto proof_failure(std::size_t instruction,
@@ -616,17 +618,37 @@ template <class... Value>
 	return prepared_value_failure(view.instruction_index, issue);
 }
 
-[[nodiscard]] auto instruction_identity(InstructionView const& view) noexcept
-		-> ApplicationIdentity {
+[[nodiscard]] auto instruction_application_key(
+		InstructionView const& view,
+		PreparationContext& context) noexcept -> ApplicationKey {
 	auto const& instruction = view.instruction.get();
-	return ApplicationIdentity{
-			.source_identity = view.instruction_index + 1U,
-			.parameter_bits = view.scalars.empty() ? 0U
-	                                           : std::bit_cast<std::uint64_t>(
-																									 view.scalars.front()),
-			.mode_bits = static_cast<std::uint64_t>(instruction.gate_ordinal) |
-	                 (static_cast<std::uint64_t>(instruction.orientation) << 32U),
+	constexpr auto pauli_string_ordinal = static_cast<std::uint16_t>(
+			boost::mp11::mp_find<gates::gate_registry, gates::PauliString>::value);
+	constexpr auto pauli_gadget_ordinal = static_cast<std::uint16_t>(
+			boost::mp11::mp_find<gates::gate_registry, gates::PauliGadget>::value);
+	if (instruction.gate_ordinal == pauli_string_ordinal ||
+	    instruction.gate_ordinal == pauli_gadget_ordinal) {
+		auto const& handle = std::get<circuit::PauliHandle>(view.payloads[0]);
+		return PauliApplicationKey{
+				.content = context.cache.content_id(handle),
+				.normalized_phase = view.scalars.empty()
+		                            ? 0U
+		                            : normalized_parameter_bits(view.scalars[0]),
+				.orientation = instruction.orientation,
+				.mode = instruction.gate_ordinal == pauli_string_ordinal
+		                ? PauliApplicationMode::string
+		                : PauliApplicationMode::gadget,
+		};
+	}
+	auto key = InlineApplicationKey{
+			.gate_ordinal = instruction.gate_ordinal,
+			.orientation = instruction.orientation,
+			.parameter_count = static_cast<std::uint8_t>(view.scalars.size()),
 	};
+	assert(view.scalars.size() <= key.normalized_parameters.size());
+	std::ranges::transform(view.scalars, key.normalized_parameters.begin(),
+	                       &normalized_parameter_bits);
+	return key;
 }
 
 template <class Gate>
@@ -904,8 +926,8 @@ auto prepare_application(InstructionView const& view,
 		} else if constexpr (std::same_as<Gate, gates::DenseUnitary>) {
 			auto const global = static_cast<std::size_t>(instruction.payloads.offset);
 			auto const& handle = std::get<circuit::UnitaryHandle>(view.payloads[0]);
-			auto application = context.cache.dense_application_identity(
-					handle, instruction.orientation);
+			auto application =
+					context.cache.dense_application_key(handle, instruction.orientation);
 			if (!application) {
 				return std::unexpected(instruction_issue(
 						InstructionIssueCode::invalid, InstructionField::payloads,
@@ -915,9 +937,12 @@ auto prepare_application(InstructionView const& view,
 			                                         .application = *application,
 			                                         .proof = std::nullopt};
 		} else if constexpr (std::same_as<Gate, gates::DiagonalUnitary>) {
+			auto const& handle = std::get<circuit::DiagonalHandle>(view.payloads[0]);
 			prepared.operation = PreparedCachedDiagonal{
 					.binding_index =
 							static_cast<std::size_t>(instruction.payloads.offset),
+					.application = diagonal_application_key(
+							context.cache.content_id(handle), instruction.orientation),
 					.proof = std::nullopt};
 		} else if constexpr (std::same_as<Gate, gates::ProjectorPhase> ||
 		                     std::same_as<Gate, gates::ProjectorReflection>) {
@@ -949,8 +974,27 @@ auto prepare_application(InstructionView const& view,
 								predicted_coordinate_native_calls(*coordinate, cover),
 				};
 			} else {
+				auto& structured = std::get<DecodedStructuredProjector>(*decoded);
+				auto const content = std::visit(
+						[&](auto const& matrix) {
+							using Payload = std::remove_cvref_t<decltype(matrix.get())>;
+							if constexpr (std::same_as<Payload, circuit::IsometryPayload>) {
+								return context.cache.content_id(
+										std::get<circuit::IsometryHandle>(view.payloads[1]));
+							} else {
+								return context.cache.content_id(
+										std::get<circuit::DenseProjectorHandle>(view.payloads[1]));
+							}
+						},
+						structured.matrix);
+				auto const phase = structured.transform == ProjectorTransform::phase
+				                       ? view.scalars[0]
+				                       : 0.0;
 				prepared.operation = PreparedStructuredProjector{
-						.decoded = std::get<DecodedStructuredProjector>(*decoded),
+						.decoded = structured,
+						.application = structured_projector_application_key(
+								content, phase, instruction.orientation,
+								structured.projector_view, structured.transform),
 						.proof = std::nullopt};
 			}
 		} else {
@@ -962,7 +1006,8 @@ auto prepare_application(InstructionView const& view,
 	assert(prepared.gate_ordinal == instruction.gate_ordinal);
 	assert(prepared.instruction_index == view.instruction_index);
 	assert(prepared.orientation == instruction.orientation);
-	auto const proof = proof_context(view, context, instruction_identity(view));
+	auto const proof =
+			proof_context(view, context, instruction_application_key(view, context));
 	auto store_inline_proof =
 			[&]<class Prepared>(
 					Prepared& operation) -> std::expected<void, InstructionIssue> {
@@ -1023,8 +1068,9 @@ auto prepare_application(InstructionView const& view,
 	} else if constexpr (std::same_as<Gate, gates::DiagonalUnitary>) {
 		auto& operation = std::get<PreparedCachedDiagonal>(prepared.operation);
 		auto const& handle = std::get<circuit::DiagonalHandle>(view.payloads[0]);
-		auto certified = prove_diagonal(
-				circuit::PayloadNumericsAccess::numerics(*handle), proof);
+		auto certified =
+				prove_diagonal(circuit::PayloadNumericsAccess::numerics(*handle),
+		                   proof_context(view, context, operation.application));
 		if (!certified) {
 			return std::unexpected(proof_failure(view, certified.error()));
 		}
@@ -1044,7 +1090,7 @@ auto prepare_application(InstructionView const& view,
 					std::get<PreparedStructuredProjector>(prepared.operation);
 			auto certified = prove_structured(
 					structured.decoded,
-					proof_context(view, context, structured.decoded.application));
+					proof_context(view, context, structured.application));
 			if (!certified) {
 				return std::unexpected(proof_failure(view, certified.error()));
 			}
@@ -1281,8 +1327,8 @@ auto apply_application(ApplicationContext& context,
 					std::get<PreparedStructuredProjector>(prepared.operation);
 			assert(structured.proof.has_value());
 			auto use = ScratchUseStats{};
-			auto synchronized =
-					context.scratch.refill_and_sync(structured.decoded, use);
+			auto synchronized = context.scratch.refill_and_sync(
+					structured.decoded, structured.application, use);
 			context.stats = with_scratch_use(context.stats, use);
 			if (!synchronized) {
 				return std::unexpected(
@@ -1976,6 +2022,7 @@ auto detail::PreparationTransactionAccess::prepare(
 			return std::unexpected(map_preparation_variant(cache.error()));
 		}
 		impl->cache.emplace(std::move(*cache));
+		impl->cache->catalog_payloads(impl->lowered.payloads);
 		auto coordinate_covers = detail::CoordinateCoverCache::prepare(*cover_plan);
 		if (!coordinate_covers) {
 			return std::unexpected(map_scratch_issue(coordinate_covers.error()));

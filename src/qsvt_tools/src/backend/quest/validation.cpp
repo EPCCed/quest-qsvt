@@ -619,14 +619,10 @@ auto classify_native_request(PreparedPayloadHandle const& payload,
 				if constexpr (std::same_as<Handle, circuit::UnitaryHandle>) {
 					return NativeRequest{
 							.representation = NativeRepresentation::dense,
-							.identity = PayloadIdentity{reinterpret_cast<std::uintptr_t>(
-									handle.get())},
 					};
 				} else if constexpr (std::same_as<Handle, circuit::DiagonalHandle>) {
 					return NativeRequest{
 							.representation = NativeRepresentation::diagonal,
-							.identity = PayloadIdentity{reinterpret_cast<std::uintptr_t>(
-									handle.get())},
 					};
 				}
 				return std::optional<NativeRequest>{};

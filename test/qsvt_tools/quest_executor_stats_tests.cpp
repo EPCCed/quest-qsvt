@@ -430,21 +430,24 @@ TEST_CASE("Host capacity categories saturate independently",
 	}
 }
 
-TEST_CASE("Prepared cache hits do not duplicate native logical storage",
+TEST_CASE("Equal independent imports do not duplicate native logical storage",
           "[quest_executor][quest_executor_stats][cache]") {
-	auto payload = circuit::make_unitary(Eigen::Matrix2cd::Identity());
-	REQUIRE(payload);
-	auto source =
-			frozen(circuit::sequence(
-								 circuit::gate(gates::DenseUnitary{{Qubit{0U}}, *payload}),
-								 circuit::gate(gates::DenseUnitary{{Qubit{0U}}, *payload})),
-	           1U);
+	auto first_payload = circuit::make_unitary(Eigen::Matrix2cd::Identity());
+	auto second_payload = circuit::make_unitary(Eigen::Matrix2cd::Identity());
+	REQUIRE(first_payload);
+	REQUIRE(second_payload);
+	REQUIRE(first_payload->get() != second_payload->get());
+	auto first = frozen(
+			circuit::gate(gates::DenseUnitary{{Qubit{0U}}, *first_payload}), 1U);
+	auto second = frozen(
+			circuit::gate(gates::DenseUnitary{{Qubit{0U}}, *second_payload}), 1U);
+	auto source = frozen(circuit::sequence(first, second), 1U);
 	auto prepared = QuESTExecutor{}.prepare(source);
 	REQUIRE(prepared);
 	auto const stats = prepared->stats();
 	CHECK(stats.native_matrix_compilations == 1U);
 	CHECK(stats.native_matrix_cache_hits == 1U);
-	CHECK(stats.native_host_element_bytes == payload.value()->bytes());
+	CHECK(stats.native_host_element_bytes == first_payload.value()->bytes());
 	CHECK(stats.peak_native_host_element_bytes ==
 	      stats.native_host_element_bytes);
 }

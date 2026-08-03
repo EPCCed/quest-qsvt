@@ -109,15 +109,15 @@ inline constexpr auto runtime_gate_names =
 	return names[payload.index()];
 }
 
-struct TypedPayloadIdentity {
+struct TypedPayloadAlias {
 	std::size_t category{};
 	void const* address{};
-	auto operator==(TypedPayloadIdentity const&) const -> bool = default;
+	auto operator==(TypedPayloadAlias const&) const -> bool = default;
 };
 
-[[nodiscard]] inline auto typed_payload_identity(
-		PayloadValue const& payload) noexcept -> TypedPayloadIdentity {
-	return TypedPayloadIdentity{
+[[nodiscard]] inline auto typed_payload_alias(
+		PayloadValue const& payload) noexcept -> TypedPayloadAlias {
+	return TypedPayloadAlias{
 			.category = payload.index(),
 			.address = std::visit(
 					[](auto const& handle) -> void const* { return handle.get(); },

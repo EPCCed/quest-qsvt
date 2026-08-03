@@ -1373,11 +1373,19 @@ TEST_CASE(
 	CHECK(*recovered->ready_identity);
 	CHECK(*recovered->content_generation_identity == recovered->generation);
 	CHECK(*recovered->ready_generation_identity == recovered->generation);
-	CHECK(recovered->application.source_identity ==
-	      first_application.source_identity);
-	CHECK(recovered->application.mode_bits == first_application.mode_bits);
-	CHECK(recovered->application.parameter_bits !=
-	      first_application.parameter_bits);
+	REQUIRE(std::holds_alternative<StructuredProjectorApplicationKey>(
+			first_application));
+	REQUIRE(std::holds_alternative<StructuredProjectorApplicationKey>(
+			recovered->application));
+	auto const& first_key =
+			std::get<StructuredProjectorApplicationKey>(first_application);
+	auto const& recovered_key =
+			std::get<StructuredProjectorApplicationKey>(recovered->application);
+	CHECK(recovered_key.content == first_key.content);
+	CHECK(recovered_key.orientation == first_key.orientation);
+	CHECK(recovered_key.view == first_key.view);
+	CHECK(recovered_key.transform == first_key.transform);
+	CHECK(recovered_key.normalized_phase != first_key.normalized_phase);
 	CHECK(stats == ScratchUseStats{2U, 2U});
 }
 

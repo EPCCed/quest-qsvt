@@ -102,7 +102,8 @@ if(quest_qsvt_ENABLE_QUEST)
 				 include/backend/quest_executor.hpp
 				 include/backend/quest_transforms.hpp
 		PRIVATE src/backend/quest/detail/instruction.hpp
-					src/backend/quest/detail/application_identity.hpp
+					src/backend/quest/detail/application_key.hpp
+					src/backend/quest/detail/content_catalog.hpp
 					src/backend/quest/detail/application_traits.hpp
 					src/backend/quest/detail/apply_instruction.hpp
 					src/backend/quest/detail/execution_context.hpp

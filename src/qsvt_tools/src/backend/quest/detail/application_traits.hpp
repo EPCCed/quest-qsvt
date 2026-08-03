@@ -68,12 +68,13 @@ struct PreparedInlineDiag1 final {
 
 struct PreparedCachedDense final {
 	std::size_t binding_index{};
-	ApplicationIdentity application{};
+	ApplicationKey application{};
 	std::optional<UnitaryProof> proof;
 };
 
 struct PreparedCachedDiagonal final {
 	std::size_t binding_index{};
+	ApplicationKey application{};
 	std::optional<UnitaryProof> proof;
 };
 
@@ -90,6 +91,7 @@ struct PreparedCoordinateProjector final {
 
 struct PreparedStructuredProjector final {
 	DecodedStructuredProjector decoded;
+	ApplicationKey application{};
 	std::optional<UnitaryProof> proof;
 };
 
