@@ -613,7 +613,7 @@ TEST_CASE("Arena pools reserve their planned capacity once",
 	CHECK(snapshot.pools[5].planned == 1U);
 }
 
-TEST_CASE("Payload deduplication uses typed handle identity, not contents",
+TEST_CASE("Freeze payload table retains distinct admitted descriptors",
           "[circuit][freeze]") {
 	auto const first = identity_unitary();
 	auto const first_copy = first;

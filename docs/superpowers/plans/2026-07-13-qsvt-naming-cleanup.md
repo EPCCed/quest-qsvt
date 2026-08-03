@@ -1,5 +1,12 @@
 # QSVT Naming Cleanup Implementation Plan
 
+> **Historical implementation plan.** The identifiers record the naming
+> checkpoint, but its flat source and test paths predate the responsibility
+> layout and driver reorganization completed later. Current QSVT tests live
+> under `test/qsvt_tools/{circuit,executor,encoding,transforms,pauli,hadamard}`;
+> see `docs/content_identity_and_test_infrastructure.md` for the current test
+> boundary. Paths below are retained as historical task evidence.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Apply the approved shorter, meaningful names across QSP conventions, circuit IR, diagnostics, validation, encoding, and support utilities without changing behavior.

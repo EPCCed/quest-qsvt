@@ -294,17 +294,28 @@ Precomputed angle sets are spectrum-specific artifacts. Reusing fixed angles acr
 and qubit shift add only scalar graph nodes; they do not copy dense matrices.
 Payload descriptors retain their own validation and numerical-environment
 evidence, while exact finite numerical content is eligible for sharing.
-Content equality includes kind, dimensions, and exact canonical value bits;
-signed zero is normalized. A two-lane digest is only a lookup prefilter, and
-every match receives a full exact comparison.
+Matrix/vector content includes kind, dimensions, and exact canonical value
+bits; Pauli content includes kind and the exact string; coordinate-projector
+content includes kind, dimension, and the factory-sorted basis indices. Signed
+zero is normalized. A two-lane digest is only a lookup prefilter, and every
+match receives the corresponding full exact comparison; a coordinate digest
+hit still confirms the exact dimension and complete index sequence.
 
 Freezing canonicalizes content within one build domain without flattening O(1)
 imports. QuEST preparation canonicalizes again across the complete traversal
 and assigns first-encounter `ContentId` values. These IDs are local to one
 preparation and MPI rank: they are never serialized, exchanged, or compared
-between ranks. UUIDs would identify allocations rather than equal values and
-are therefore unsuitable for this cache. Canonical coordinate projectors
-execute through QuEST phase primitives without a dense matrix.
+between ranks. `NativeMatrixKey` contains `ContentId`, representation, and
+orientation. The separate tagged `ApplicationKey` alternatives remain
+disjoint: dense and diagonal each contain `ContentId` and orientation;
+structured projectors contain `ContentId`, normalized phase, orientation,
+view, and transform; coordinate projectors contain `ContentId`, normalized
+phase, orientation, and transform; Pauli applications contain `ContentId`,
+normalized phase, orientation, and mode; and inline gates contain gate ordinal,
+orientation, normalized parameter count, and parameter words. UUIDs would
+identify allocations rather than equal values and are therefore unsuitable for
+this cache. Canonical coordinate projectors execute through QuEST phase
+primitives without a dense matrix.
 
 A prepared execution owner retains its native-matrix cache and an arity-indexed
 structured-scratch pool for warm reuse, then releases every native resource
@@ -315,11 +326,14 @@ The degree-100, `1024 x 1024` standard-QSVT model uses a `2048 x 2048`
 complex-double block-encoding payload: `67,108,864` bytes, exactly `64 MiB`.
 A fully expanded 201-occurrence operation vector would retain `12.5625 GiB`
 of matrix coefficients. The immutable circuit instead keeps that one `64 MiB`
-physical dense-content allocation plus graph, descriptor/evidence, and scalar
-metadata; `64 MiB` is not a claim about total persistent storage or process
-RSS. Independently frozen imports can retain separate physical allocations for
-one exact value, so `CircuitStorageStats` reports exact-content categories and
-physically retained content separately. Inspect persistent storage with
+modeled dense-content contribution plus graph, descriptor/evidence, and scalar
+metadata; `64 MiB` is not a claim about actual allocation size, total
+persistent storage, or process RSS. Independently frozen imports can retain
+separate physical allocations for one exact value, so `CircuitStorageStats`
+reports exact-content categories and content bytes selected by retained
+identity separately. Its bounded byte model excludes shared-pointer control
+blocks, content-object shells, container spare capacity, and allocator
+metadata. Inspect persistent storage with
 `circuit::storage_stats(transform.circuit())`, then prepare once with
 `backend::quest::QuESTExecutor::prepare(...)` and inspect the returned
 `PreparedCircuit::stats()`.

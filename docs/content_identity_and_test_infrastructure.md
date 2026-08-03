@@ -5,27 +5,37 @@ by the deterministic circuit DAG. These contracts are implementation details;
 public payload factories, handles, circuit expressions, and prepared-execution
 APIs remain the supported boundaries.
 
-## Payload descriptors and numerical content
+## Payload descriptors and content
 
-A matrix-bearing payload has two immutable parts:
+Factory-admitted payloads separate shareable content from their immutable
+descriptors. Matrix-bearing descriptors retain validation bounds,
+numeric-environment fingerprints, and other admission evidence. Independently
+admitted descriptors remain distinct when their evidence differs, even when
+their equal numerical content shares storage.
 
-- numerical content, which is eligible for sharing; and
-- a descriptor containing the validation bounds, numerical-environment
-  fingerprint, and other evidence produced when that payload was admitted.
+Exact content has a kind-specific canonical form:
 
-Descriptors remain distinct when independently admitted values carry different
-evidence. Their numerical storage may nevertheless be shared. Exact content
-equality is kind-safe and compares the payload kind, dimensions, and every
-finite value bit-for-bit after normalizing `-0.0` to `+0.0`. Matrix-bearing
-factories reject non-finite values before constructing a payload.
+- matrix and vector payloads include their content kind, dimensions, and every
+  finite complex value bit-for-bit after normalizing `-0.0` to `+0.0`;
+- Pauli payloads include their content kind and exact admitted Pauli string;
+  and
+- coordinate projectors include the coordinate-projector kind, power-of-two
+  dimension, and exact ascending basis-index sequence. Their factory rejects
+  out-of-range or duplicate indices before sorting the accepted sequence.
 
-Each numerical content allocation retains a private two-lane 64-bit
-`ContentDigest` over its canonical words. The digest only selects candidates:
-every digest match is confirmed by the full exact comparison. A digest
-collision can therefore add comparison work but cannot merge unequal values.
-Typed content pointers provide a transient fast path when two handles already
-refer to the same allocation; pointer values are never semantic identifiers.
-There is no global interner or mutable process registry.
+Isometry- and dense-projector wrappers derive content equality from their
+nested isometry or dense-projector content while retaining their own wrapper
+descriptor. Matrix-bearing factories reject non-finite values before
+constructing a payload.
+
+Each shareable matrix/vector, Pauli, or coordinate canonical form has a private
+two-lane 64-bit `ContentDigest`. The digest only selects candidates: every
+digest match receives a full kind-specific exact comparison.
+Coordinate-projector matches therefore confirm both dimension and the complete
+canonical index sequence. A collision can add comparison work but cannot merge
+unequal values. Typed content pointers provide a transient fast path when two
+handles already refer to the same allocation; pointer values are never
+semantic identifiers. There is no global interner or mutable process registry.
 
 UUIDs are intentionally not used here. A random UUID identifies one creation
 event, so equal values would normally receive different UUIDs. A UUID derived
@@ -43,23 +53,48 @@ equal.
 
 QuEST preparation canonicalizes again across the complete circuit traversal,
 including imported segments. First encounter assigns an opaque `ContentId` to
-each exact value, and native caches use that ID together with the representation
-and orientation. IDs are preparation-local, rank-local, nonserialized, and not
-stable across traversals. Every MPI rank builds and consumes its own catalog;
-no identity collective or cross-rank ID comparison is required for equivalent
-execution.
+each exact numerical or structural value. IDs are preparation-local,
+rank-local, nonserialized, and not stable across traversals. Every MPI rank
+builds and consumes its own catalog; no identity collective or cross-rank ID
+comparison is required for equivalent execution. Coordinate-cover compilation
+uses the coordinate projector's `ContentId`, so independently admitted equal
+coordinate projectors compile one cover within the preparation.
 
-`CircuitStorageStats` keeps two views separate:
+Native compilation and application/proof identity are separate layers:
+
+- `NativeMatrixKey` is `{ContentId, NativeRepresentation, Orientation}`.
+- The tagged `ApplicationKey` alternatives keep their semantic fields
+  disjoint: dense and diagonal applications use `ContentId` plus orientation;
+  structured projectors use `ContentId`, normalized phase, orientation,
+  projector view, and transform; coordinate projectors use `ContentId`,
+  normalized phase, orientation, and transform; Pauli applications use
+  `ContentId`, normalized phase, orientation, and string/gadget mode; inline
+  gates use gate ordinal, orientation, and the normalized parameter count and
+  words.
+
+The alternative tag distinguishes dense from diagonal applications even where
+their fields have the same shape. Phase and inline parameter words normalize
+signed zero. These keys identify the exact proof/application semantics; their
+phase, view, transform, mode, and parameter fields are not optional cache
+optimizations.
+
+`CircuitStorageStats` keeps two modeled views separate:
 
 - `unique_*_payload_*` and `total_unique_payload_bytes` describe exact-content
   categories; and
-- `physically_retained_*` plus `payload_descriptor_evidence_*` describe the
-  allocations actually retained by the inspected circuit closure.
+- `physically_retained_*` reports logical content counts and bytes, keyed once
+  per physically retained content token, while
+  `payload_descriptor_evidence_*` reports descriptor counts and shell bytes
+  using `sizeof`.
 
-`total_unique_persistent_host_bytes` combines graph capacity, physically
-retained content, and descriptor/evidence storage without counting an
-exact-content category a second time. Native QuEST storage, simulator state,
-allocator overhead, and process RSS remain separate measurements.
+Coordinate content contributes `basis_indices.size() * sizeof(std::size_t)`,
+not vector capacity. `total_unique_persistent_host_bytes` combines graph
+capacity, modeled physically retained content, and descriptor/evidence shell
+bytes without counting an exact-content category a second time. This is a
+bounded persistent-host byte model, not allocator-accurate allocation
+accounting. It excludes shared-pointer control blocks, content-object shells,
+container spare capacity, allocator metadata, the root `Circuit` handle,
+native/prepared backend resources, simulator state, and process RSS.
 
 ## Temporary test storage
 
@@ -85,8 +120,10 @@ at most 16 UUID candidates when a name already exists. Entropy, temporary-root,
 creation, and retry failures are returned as `TempError`; they are not core
 exception control flow. `child()` accepts only one safe path component.
 `cleanup()` is explicit, idempotent, and retains ownership if removal fails.
-Move operations transfer cleanup ownership, and the `noexcept` destructor makes
-a best-effort cleanup attempt.
+Move construction transfers ownership and empties the source. Transactional
+move assignment first cleans the destination and transfers only after that
+cleanup succeeds; if cleanup fails or throws, both objects retain their
+original roots. The `noexcept` destructor makes a best-effort cleanup attempt.
 
 ## QSVT test layout and private-header access
 

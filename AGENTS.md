@@ -182,19 +182,34 @@ Guidelines for agents:
   public production target.
 - Create filesystem fixtures with move-only `test::support::TempDirectory` and
   named `child()` paths. Do not invent fixed paths or another temporary-file
-  owner.
+  owner. Move construction transfers ownership; move assignment transfers only
+  after destination cleanup succeeds and otherwise preserves both owners.
 
 ### Payload content identity
 
 Payload descriptors retain admission evidence independently from immutable
-numerical content. Exact content equality is kind- and shape-sensitive,
-compares finite canonical value bits, and normalizes signed zero. The private
-two-lane digest only narrows the lookup; an exact comparison confirms every
-match. Freezing shares equal content within its build domain, while QuEST
+numerical content. Matrix/vector identity uses kind, dimensions, and exact
+finite canonical value bits; Pauli identity uses kind and exact string;
+coordinate-projector structural identity uses kind, dimension, and the
+factory-sorted basis indices. Signed zero is normalized. The private two-lane
+digest only narrows the lookup; a kind-specific exact comparison confirms every
+match, including the coordinate dimension and complete index sequence.
+Freezing shares equal content within its build domain, while QuEST
 preparation canonicalizes across the complete traversal and assigns
 first-encounter, rank-local `ContentId` values. They are not persistent
-identifiers and are never serialized or compared across MPI ranks. Typed
-pointers may be used only as transient alias/lifetime keys. See
+identifiers and are never serialized or compared across MPI ranks.
+
+Do not conflate `NativeMatrixKey` with tagged `ApplicationKey`. Native matrices
+key `ContentId`, representation, and orientation. The application alternatives
+remain disjoint: dense and diagonal each contain `ContentId` and orientation;
+structured projectors contain `ContentId`, normalized phase, orientation, view,
+and transform; coordinate projectors contain `ContentId`, normalized phase,
+orientation, and transform; Pauli applications contain `ContentId`, normalized
+phase, orientation, and mode; and inline gates contain gate ordinal,
+orientation, normalized parameter count, and parameter words. Typed pointers
+may be used only as transient alias/lifetime keys. `CircuitStorageStats` is a
+bounded byte model, not actual allocator accounting; it excludes control
+blocks, content-object shells, spare capacity, and allocator metadata. See
 `docs/content_identity_and_test_infrastructure.md` for the full contract.
 
 ## Development Workflow
