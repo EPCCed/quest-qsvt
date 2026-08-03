@@ -1,9 +1,13 @@
 add_executable(unit_tests_hadamard_driver)
-target_include_directories(
+target_sources(
 	unit_tests_hadamard_driver
-	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../src/qsvt_tools/src
+	PRIVATE unit_tests_hadamard_driver.cpp
+	PRIVATE
+		FILE_SET hadamard_driver_private_test_headers
+		TYPE HEADERS
+		BASE_DIRS "${CMAKE_SOURCE_DIR}/src/qsvt_tools/src"
+		FILES "${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/hadamard_test_access.hpp"
 )
-target_sources(unit_tests_hadamard_driver PRIVATE unit_tests_hadamard_driver.cpp)
 target_link_libraries(
 	unit_tests_hadamard_driver
 	PRIVATE quest_qsvt::quest_qsvt_warnings

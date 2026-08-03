@@ -49,6 +49,11 @@ target_sources(
 			unit_tests_interval_decorated_ops.cpp
 			unit_tests_interval_format.cpp
 			unit_tests_interval_parse.cpp
+	PRIVATE
+		FILE_SET interval_test_headers
+		TYPE HEADERS
+		BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
+		FILES support/interval_oracle.hpp
 )
 target_link_libraries(
 	unit_tests_intervals

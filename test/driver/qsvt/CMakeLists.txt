@@ -1,20 +1,20 @@
 add_executable(unit_tests_qsvt_driver)
-target_include_directories(
-	unit_tests_qsvt_driver
-	PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../src/driver/qsvt/src
-)
 target_sources(
 	unit_tests_qsvt_driver
 	PRIVATE qsvt_driver_embedded_tests.cpp
 				qsvt_driver_parsing_tests.cpp
 				qsvt_driver_routing_tests.cpp
 				qsvt_driver_solve_tests.cpp
-	PRIVATE FILE_SET
-				qsvt_driver_test_headers
-				TYPE
-				HEADERS
-				FILES
-				qsvt_driver_test_helpers.hpp
+	PRIVATE
+		FILE_SET qsvt_driver_test_headers
+		TYPE HEADERS
+		BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
+		FILES qsvt_driver_test_helpers.hpp
+	PRIVATE
+		FILE_SET qsvt_driver_private_test_headers
+		TYPE HEADERS
+		BASE_DIRS "${CMAKE_SOURCE_DIR}/src/driver/qsvt/src"
+		FILES "${CMAKE_SOURCE_DIR}/src/driver/qsvt/src/detail.hpp"
 )
 target_link_libraries(
 	unit_tests_qsvt_driver

@@ -1,5 +1,16 @@
 find_package(CLI11 CONFIG REQUIRED)
 
+function(qsp_add_test_headers target set_name)
+	target_sources(
+		${target}
+		PRIVATE
+			FILE_SET ${set_name}
+			TYPE HEADERS
+			BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
+			FILES ${ARGN}
+	)
+endfunction()
+
 add_executable(unit_tests_remez)
 target_sources(unit_tests_remez PRIVATE unit_tests_remez.cpp)
 target_link_libraries(
@@ -36,8 +47,10 @@ add_executable(unit_tests_critical)
 target_sources(
 	unit_tests_critical
 	PRIVATE critical_finder_tests.cpp
-	        critical_interval_newton_tests.cpp
-	        critical_test_helpers.hpp
+		critical_interval_newton_tests.cpp
+)
+qsp_add_test_headers(
+	unit_tests_critical critical_test_headers critical_test_helpers.hpp
 )
 target_link_libraries(
 	unit_tests_critical
@@ -136,10 +149,12 @@ add_executable(unit_tests_poly)
 target_sources(
 	unit_tests_poly
 	PRIVATE unit_tests_poly.cpp
-	        poly_disc_norm_tests.cpp
-	        poly_interval_norm_tests.cpp
-	        poly_laurent_norm_tests.cpp
-	        poly_norm_test_helpers.hpp
+		poly_disc_norm_tests.cpp
+		poly_interval_norm_tests.cpp
+		poly_laurent_norm_tests.cpp
+)
+qsp_add_test_headers(
+	unit_tests_poly poly_norm_test_headers poly_norm_test_helpers.hpp
 )
 target_link_libraries(
 	unit_tests_poly
@@ -174,9 +189,11 @@ add_executable(unit_tests_chebyshev)
 target_sources(
 	unit_tests_chebyshev
 	PRIVATE chebyshev_conversion_tests.cpp
-	        chebyshev_eval_tests.cpp
-	        chebyshev_roundtrip_tests.cpp
-	        chebyshev_test_helpers.hpp
+		chebyshev_eval_tests.cpp
+		chebyshev_roundtrip_tests.cpp
+)
+qsp_add_test_headers(
+	unit_tests_chebyshev chebyshev_test_headers chebyshev_test_helpers.hpp
 )
 target_link_libraries(
 	unit_tests_chebyshev
@@ -208,6 +225,12 @@ catch_discover_tests(
 
 add_executable(unit_tests_nlft)
 target_sources(unit_tests_nlft PRIVATE unit_tests_nlft.cpp)
+qsp_add_test_headers(
+	unit_tests_nlft
+	nlft_test_headers
+	nlft_bench_models.hpp
+	random_poly_helpers.hpp
+)
 target_link_libraries(
 	unit_tests_nlft
 	PRIVATE quest_qsvt::quest_qsvt_warnings
@@ -240,8 +263,12 @@ add_executable(nlft_bench_harness)
 target_sources(
 	nlft_bench_harness
 	PRIVATE nlft_bench_harness.cpp
-	        nlft_bench_models.hpp
-	        nlft_bench_io.hpp
+)
+qsp_add_test_headers(
+	nlft_bench_harness
+	nlft_bench_headers
+	nlft_bench_models.hpp
+	nlft_bench_io.hpp
 )
 target_link_libraries(
 	nlft_bench_harness
@@ -260,6 +287,9 @@ target_link_libraries(
 
 add_executable(unit_tests_weiss)
 target_sources(unit_tests_weiss PRIVATE unit_tests_weiss.cpp)
+qsp_add_test_headers(
+	unit_tests_weiss weiss_test_headers random_poly_helpers.hpp
+)
 target_link_libraries(
 	unit_tests_weiss
 	PRIVATE quest_qsvt::quest_qsvt_warnings
