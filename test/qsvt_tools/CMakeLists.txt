@@ -10,6 +10,77 @@ function(qsvt_test_pin_runtime_output target)
 	)
 endfunction()
 
+function(qsvt_add_private_test_access
+		target file_set family source_base consumer_source_dir)
+	set(relative_headers ${ARGN})
+	set(staging_root
+		"${QSVT_TOOLS_TEST_BINARY_DIR}/private-test-access/${family}")
+	file(REMOVE_RECURSE "${staging_root}")
+
+	set(source_manifest)
+	set(staged_manifest)
+	foreach(relative_header IN LISTS relative_headers)
+		set(source_header "${source_base}/${relative_header}")
+		if(NOT EXISTS "${source_header}")
+			message(FATAL_ERROR
+				"private test-access header does not exist: ${source_header}")
+		endif()
+		set(staged_header "${staging_root}/${relative_header}")
+		get_filename_component(staged_directory "${staged_header}" DIRECTORY)
+		file(MAKE_DIRECTORY "${staged_directory}")
+		configure_file("${source_header}" "${staged_header}" COPYONLY)
+		list(APPEND source_manifest "${source_header}")
+		list(APPEND staged_manifest "${staged_header}")
+	endforeach()
+
+	# An explicit manifest must include every production-private header reached
+	# by the admitted headers, including conditionally compiled dependencies.
+	foreach(source_header IN LISTS source_manifest)
+		file(READ "${source_header}" source_contents)
+		string(REGEX MATCHALL
+			"#[ \t]*include[ \t]*[<\"][^>\"]+[>\"]"
+			include_directives "${source_contents}")
+		get_filename_component(source_directory "${source_header}" DIRECTORY)
+		foreach(include_directive IN LISTS include_directives)
+			string(REGEX REPLACE
+				"#[ \t]*include[ \t]*[<\"]([^>\"]+)[>\"]"
+				"\\1" include_spelling "${include_directive}")
+			set(private_dependency "${source_base}/${include_spelling}")
+			if(NOT EXISTS "${private_dependency}")
+				set(private_dependency
+					"${source_directory}/${include_spelling}")
+			endif()
+			if(EXISTS "${private_dependency}")
+				get_filename_component(private_dependency
+					"${private_dependency}" ABSOLUTE)
+				if(NOT private_dependency IN_LIST source_manifest)
+					message(FATAL_ERROR
+						"${target} omits private dependency ${private_dependency} "
+						"required by ${source_header}")
+				endif()
+			endif()
+		endforeach()
+	endforeach()
+
+	add_library(${target} INTERFACE)
+	target_sources(
+		${target}
+		INTERFACE
+			FILE_SET ${file_set}
+			TYPE HEADERS
+			BASE_DIRS "${staging_root}"
+			FILES ${staged_manifest}
+	)
+	set_target_properties(
+		${target}
+		PROPERTIES
+			QSVT_PRIVATE_TEST_SOURCE_BASE "${source_base}"
+			QSVT_PRIVATE_TEST_SOURCE_MANIFEST "${source_manifest}"
+			QSVT_PRIVATE_TEST_STAGING_ROOT "${staging_root}"
+			QSVT_PRIVATE_TEST_CONSUMER_SOURCE_DIR "${consumer_source_dir}"
+	)
+endfunction()
+
 foreach(required_target IN ITEMS circuit_core transforms analysis qsvt_tools)
 	if(NOT TARGET "quest_qsvt::${required_target}")
 		message(FATAL_ERROR "missing public target quest_qsvt::${required_target}")

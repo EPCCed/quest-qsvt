@@ -1,19 +1,5 @@
-string(CONCAT _include_directory_command "target_" "include_" "directories")
-file(GLOB_RECURSE _test_cmake_sources CONFIGURE_DEPENDS
-	"${CMAKE_SOURCE_DIR}/test/CMakeLists.txt"
-	"${CMAKE_SOURCE_DIR}/test/*/CMakeLists.txt"
-)
-
-foreach(_test_cmake_source IN LISTS _test_cmake_sources)
-	file(READ "${_test_cmake_source}" _test_cmake_contents)
-	string(TOLOWER "${_test_cmake_contents}" _test_cmake_contents)
-	string(FIND "${_test_cmake_contents}" "${_include_directory_command}" _command_offset)
-	if(NOT _command_offset EQUAL -1)
-		message(FATAL_ERROR
-			"${_test_cmake_source} uses the forbidden test include-directory command"
-		)
-	endif()
-endforeach()
+include("${CMAKE_CURRENT_LIST_DIR}/RejectForbiddenTestCMakeCommand.cmake")
+qsvt_reject_forbidden_test_cmake_command("${CMAKE_SOURCE_DIR}/test")
 
 function(_require_test_target target)
 	if(NOT TARGET ${target})
@@ -27,21 +13,85 @@ function(_reject_test_target target)
 	endif()
 endfunction()
 
-function(_require_exact_header_set target set_name)
-	set(_expected_headers ${ARGN})
-	get_target_property(_actual_headers ${target} "HEADER_SET_${set_name}")
-	if(NOT _actual_headers)
+function(_require_exact_private_access
+		target set_name family expected_source_base expected_consumer_dir)
+	set(_expected_relative_headers ${ARGN})
+	set(_expected_staging_root
+		"${QSVT_TOOLS_TEST_BINARY_DIR}/private-test-access/${family}")
+	set(_expected_source_headers)
+	set(_expected_staged_headers)
+	foreach(_relative_header IN LISTS _expected_relative_headers)
+		list(APPEND _expected_source_headers
+			"${expected_source_base}/${_relative_header}")
+		list(APPEND _expected_staged_headers
+			"${_expected_staging_root}/${_relative_header}")
+	endforeach()
+
+	get_target_property(_source_base
+		${target} QSVT_PRIVATE_TEST_SOURCE_BASE)
+	get_target_property(_source_headers
+		${target} QSVT_PRIVATE_TEST_SOURCE_MANIFEST)
+	get_target_property(_staging_root
+		${target} QSVT_PRIVATE_TEST_STAGING_ROOT)
+	get_target_property(_consumer_dir
+		${target} QSVT_PRIVATE_TEST_CONSUMER_SOURCE_DIR)
+	get_target_property(_staged_headers ${target} "HEADER_SET_${set_name}")
+	get_target_property(_header_base_dirs ${target} "HEADER_DIRS_${set_name}")
+	if(NOT _staged_headers OR NOT _header_base_dirs)
 		message(FATAL_ERROR
-			"test access target ${target} is missing header set ${set_name}"
+			"test access target ${target} is missing staged header set ${set_name}"
 		)
 	endif()
-	list(SORT _actual_headers)
-	list(SORT _expected_headers)
-	if(NOT _actual_headers STREQUAL _expected_headers)
+
+	if(NOT _source_base STREQUAL "${expected_source_base}" OR
+		NOT _staging_root STREQUAL "${_expected_staging_root}" OR
+		NOT _consumer_dir STREQUAL "${expected_consumer_dir}" OR
+		NOT _header_base_dirs STREQUAL "${_expected_staging_root}")
 		message(FATAL_ERROR
-			"test access target ${target} exposes an unexpected private-header set"
+			"test access target ${target} has an unexpected effective access root"
 		)
 	endif()
+
+	list(SORT _source_headers)
+	list(SORT _expected_source_headers)
+	list(SORT _staged_headers)
+	list(SORT _expected_staged_headers)
+	if(NOT _source_headers STREQUAL _expected_source_headers OR
+		NOT _staged_headers STREQUAL _expected_staged_headers)
+		message(FATAL_ERROR
+			"test access target ${target} exposes an unexpected private-header manifest"
+		)
+	endif()
+
+	file(GLOB_RECURSE _staged_tree_contents
+		LIST_DIRECTORIES false "${_expected_staging_root}/*")
+	list(SORT _staged_tree_contents)
+	if(NOT _staged_tree_contents STREQUAL _expected_staged_headers)
+		message(FATAL_ERROR
+			"test access target ${target} staging tree differs from its exact manifest"
+		)
+	endif()
+
+	file(GLOB _consumer_sources "${expected_consumer_dir}/*.cpp")
+	foreach(_consumer_source IN LISTS _consumer_sources)
+		file(READ "${_consumer_source}" _consumer_contents)
+		string(REGEX MATCHALL
+			"#[ \t]*include[ \t]*[<\"][^>\"]+[>\"]"
+			_consumer_includes "${_consumer_contents}")
+		foreach(_consumer_include IN LISTS _consumer_includes)
+			string(REGEX REPLACE
+				"#[ \t]*include[ \t]*[<\"]([^>\"]+)[>\"]"
+				"\\1" _include_spelling "${_consumer_include}")
+			set(_private_source
+				"${expected_source_base}/${_include_spelling}")
+			if(EXISTS "${_private_source}" AND
+				NOT _private_source IN_LIST _expected_source_headers)
+				message(FATAL_ERROR
+					"${_consumer_source} directly includes unmanifested private header "
+					"${_include_spelling} through ${target}")
+			endif()
+		endforeach()
+	endforeach()
 endfunction()
 
 foreach(_required_target IN ITEMS
@@ -57,15 +107,23 @@ foreach(_required_target IN ITEMS
 	_require_test_target(${_required_target})
 endforeach()
 
-_require_exact_header_set(
+_require_exact_private_access(
 	qsvt_circuit_test_access
 	qsvt_circuit_test_headers
-	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/content_identity_test_support.hpp"
-	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/freeze_inspector.hpp"
-	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/numeric_bounds.hpp"
-	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/numeric_environment.hpp"
-	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/projector_test_support.hpp"
-	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/stats_test_fixture.hpp"
+	circuit
+	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit"
+	"${QSVT_TOOLS_TEST_SOURCE_DIR}/circuit"
+	arena.hpp
+	circuit_access.hpp
+	content_identity.hpp
+	content_identity_test_support.hpp
+	freeze_inspector.hpp
+	frozen_graph.hpp
+	numeric_bounds.hpp
+	numeric_environment.hpp
+	payload_factory_access.hpp
+	projector_test_support.hpp
+	stats_test_fixture.hpp
 )
 
 if(quest_qsvt_ENABLE_QUEST)
@@ -86,52 +144,124 @@ if(quest_qsvt_ENABLE_QUEST)
 		_require_test_target(${_required_target})
 	endforeach()
 
-	_require_exact_header_set(
+	_require_exact_private_access(
 		qsvt_executor_test_access
 		qsvt_executor_test_headers
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/apply_instruction.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/execution_context.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/instruction.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/lowering.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/native_api.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/native_cache.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/native_resource.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/numerical_proof.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/planning.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/preparation_transaction.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/prepared_stats.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/prepared_storage.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/structured_scratch.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/transform_native.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/unitary_certificate.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/validation.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/freeze_inspector.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/numeric_environment.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/projector_test_support.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/stats_test_fixture.hpp"
+		executor
+		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src"
+		"${QSVT_TOOLS_TEST_SOURCE_DIR}/executor"
+		backend/quest/detail/application_key.hpp
+		backend/quest/detail/application_traits.hpp
+		backend/quest/detail/apply_instruction.hpp
+		backend/quest/detail/content_catalog.hpp
+		backend/quest/detail/execution_context.hpp
+		backend/quest/detail/instruction.hpp
+		backend/quest/detail/instruction_validation.hpp
+		backend/quest/detail/lowering.hpp
+		backend/quest/detail/native_api.hpp
+		backend/quest/detail/native_cache.hpp
+		backend/quest/detail/native_execution.hpp
+		backend/quest/detail/native_resource.hpp
+		backend/quest/detail/numerical_proof.hpp
+		backend/quest/detail/planning.hpp
+		backend/quest/detail/preparation_transaction.hpp
+		backend/quest/detail/prepared_stats.hpp
+		backend/quest/detail/prepared_storage.hpp
+		backend/quest/detail/projector_values.hpp
+		backend/quest/detail/structured_scratch.hpp
+		backend/quest/detail/transform_native.hpp
+		backend/quest/detail/unitary_certificate.hpp
+		backend/quest/detail/validation.hpp
+		circuit/arena.hpp
+		circuit/circuit_access.hpp
+		circuit/content_identity.hpp
+		circuit/execution_walk.hpp
+		circuit/freeze_inspector.hpp
+		circuit/frozen_graph.hpp
+		circuit/numeric_environment.hpp
+		circuit/payload_factory_access.hpp
+		circuit/projector_test_support.hpp
+		circuit/semantic_view.hpp
+		circuit/stats_test_fixture.hpp
 	)
-	_require_exact_header_set(
+	_require_exact_private_access(
 		qsvt_transform_test_access
 		qsvt_transform_test_headers
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/isometry_projector.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/native_api.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/preparation_transaction.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/prepared_transform_stages.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/statevector.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/transform_native.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/transform_preparation.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/transform_transaction.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/diagnostic_estimator.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/diagnostic_prepared_map.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/diagnostic_random.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/diagnostic_telemetry.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/standard_premise_classifier.hpp"
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/transforms/projected_encoding_factory_access.hpp"
+		transform
+		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src"
+		"${QSVT_TOOLS_TEST_SOURCE_DIR}/transforms"
+		backend/quest/detail/application_key.hpp
+		backend/quest/detail/content_catalog.hpp
+		backend/quest/detail/instruction.hpp
+		backend/quest/detail/instruction_validation.hpp
+		backend/quest/detail/isometry_projector.hpp
+		backend/quest/detail/logical_projector.hpp
+		backend/quest/detail/lowering.hpp
+		backend/quest/detail/native_api.hpp
+		backend/quest/detail/native_cache.hpp
+		backend/quest/detail/native_execution.hpp
+		backend/quest/detail/native_resource.hpp
+		backend/quest/detail/numerical_proof.hpp
+		backend/quest/detail/planning.hpp
+		backend/quest/detail/preparation_transaction.hpp
+		backend/quest/detail/prepared_storage.hpp
+		backend/quest/detail/prepared_transform_stages.hpp
+		backend/quest/detail/projector_values.hpp
+		backend/quest/detail/statevector.hpp
+		backend/quest/detail/structured_scratch.hpp
+		backend/quest/detail/transform_native.hpp
+		backend/quest/detail/transform_preparation.hpp
+		backend/quest/detail/transform_transaction.hpp
+		backend/quest/detail/unitary_certificate.hpp
+		backend/quest/detail/validation.hpp
+		backend/quest/diagnostic_estimator.hpp
+		backend/quest/diagnostic_prepared_map.hpp
+		backend/quest/diagnostic_random.hpp
+		backend/quest/diagnostic_telemetry.hpp
+		circuit/arena.hpp
+		circuit/content_identity.hpp
+		circuit/execution_walk.hpp
+		circuit/frozen_graph.hpp
+		circuit/numeric_environment.hpp
+		circuit/semantic_view.hpp
+		standard_premise_classifier.hpp
+		transforms/projected_encoding_factory_access.hpp
 	)
-	_require_exact_header_set(
+	_require_exact_private_access(
 		qsvt_hadamard_test_access
 		qsvt_hadamard_test_headers
-		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/prepared_transform_stages.hpp"
+		hadamard
+		"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src"
+		"${QSVT_TOOLS_TEST_SOURCE_DIR}/hadamard"
+		backend/quest/detail/application_key.hpp
+		backend/quest/detail/content_catalog.hpp
+		backend/quest/detail/instruction.hpp
+		backend/quest/detail/instruction_validation.hpp
+		backend/quest/detail/isometry_projector.hpp
+		backend/quest/detail/logical_projector.hpp
+		backend/quest/detail/lowering.hpp
+		backend/quest/detail/native_api.hpp
+		backend/quest/detail/native_cache.hpp
+		backend/quest/detail/native_execution.hpp
+		backend/quest/detail/native_resource.hpp
+		backend/quest/detail/numerical_proof.hpp
+		backend/quest/detail/planning.hpp
+		backend/quest/detail/preparation_transaction.hpp
+		backend/quest/detail/prepared_storage.hpp
+		backend/quest/detail/prepared_transform_stages.hpp
+		backend/quest/detail/projector_values.hpp
+		backend/quest/detail/structured_scratch.hpp
+		backend/quest/detail/transform_native.hpp
+		backend/quest/detail/transform_preparation.hpp
+		backend/quest/detail/transform_transaction.hpp
+		backend/quest/detail/unitary_certificate.hpp
+		backend/quest/detail/validation.hpp
+		circuit/arena.hpp
+		circuit/content_identity.hpp
+		circuit/execution_walk.hpp
+		circuit/frozen_graph.hpp
+		circuit/numeric_environment.hpp
+		circuit/semantic_view.hpp
 	)
 
 	if(quest_qsvt_ENABLE_BENCHMARKS)

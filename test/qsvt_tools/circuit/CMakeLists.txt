@@ -1,17 +1,20 @@
-add_library(qsvt_circuit_test_access INTERFACE)
-target_sources(
+qsvt_add_private_test_access(
 	qsvt_circuit_test_access
-	INTERFACE
-		FILE_SET qsvt_circuit_test_headers
-		TYPE HEADERS
-		BASE_DIRS "${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit"
-		FILES
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/content_identity_test_support.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/freeze_inspector.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/numeric_bounds.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/numeric_environment.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/projector_test_support.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/stats_test_fixture.hpp"
+	qsvt_circuit_test_headers
+	circuit
+	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit"
+	"${CMAKE_CURRENT_SOURCE_DIR}"
+	arena.hpp
+	circuit_access.hpp
+	content_identity.hpp
+	content_identity_test_support.hpp
+	freeze_inspector.hpp
+	frozen_graph.hpp
+	numeric_bounds.hpp
+	numeric_environment.hpp
+	payload_factory_access.hpp
+	projector_test_support.hpp
+	stats_test_fixture.hpp
 )
 
 add_executable(unit_tests_circuit_core)

@@ -1,31 +1,42 @@
-add_library(qsvt_executor_test_access INTERFACE)
-target_sources(
+qsvt_add_private_test_access(
 	qsvt_executor_test_access
-	INTERFACE
-		FILE_SET qsvt_executor_test_headers
-		TYPE HEADERS
-		BASE_DIRS "${CMAKE_SOURCE_DIR}/src/qsvt_tools/src"
-		FILES
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/apply_instruction.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/execution_context.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/instruction.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/lowering.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/native_api.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/native_cache.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/native_resource.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/numerical_proof.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/planning.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/preparation_transaction.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/prepared_stats.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/prepared_storage.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/structured_scratch.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/transform_native.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/unitary_certificate.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/backend/quest/detail/validation.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/freeze_inspector.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/numeric_environment.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/projector_test_support.hpp"
-			"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src/circuit/stats_test_fixture.hpp"
+	qsvt_executor_test_headers
+	executor
+	"${CMAKE_SOURCE_DIR}/src/qsvt_tools/src"
+	"${CMAKE_CURRENT_SOURCE_DIR}"
+	backend/quest/detail/application_key.hpp
+	backend/quest/detail/application_traits.hpp
+	backend/quest/detail/apply_instruction.hpp
+	backend/quest/detail/content_catalog.hpp
+	backend/quest/detail/execution_context.hpp
+	backend/quest/detail/instruction.hpp
+	backend/quest/detail/instruction_validation.hpp
+	backend/quest/detail/lowering.hpp
+	backend/quest/detail/native_api.hpp
+	backend/quest/detail/native_cache.hpp
+	backend/quest/detail/native_execution.hpp
+	backend/quest/detail/native_resource.hpp
+	backend/quest/detail/numerical_proof.hpp
+	backend/quest/detail/planning.hpp
+	backend/quest/detail/preparation_transaction.hpp
+	backend/quest/detail/prepared_stats.hpp
+	backend/quest/detail/prepared_storage.hpp
+	backend/quest/detail/projector_values.hpp
+	backend/quest/detail/structured_scratch.hpp
+	backend/quest/detail/transform_native.hpp
+	backend/quest/detail/unitary_certificate.hpp
+	backend/quest/detail/validation.hpp
+	circuit/arena.hpp
+	circuit/circuit_access.hpp
+	circuit/content_identity.hpp
+	circuit/execution_walk.hpp
+	circuit/freeze_inspector.hpp
+	circuit/frozen_graph.hpp
+	circuit/numeric_environment.hpp
+	circuit/payload_factory_access.hpp
+	circuit/projector_test_support.hpp
+	circuit/semantic_view.hpp
+	circuit/stats_test_fixture.hpp
 )
 
 add_executable(unit_tests_quest_executor)
