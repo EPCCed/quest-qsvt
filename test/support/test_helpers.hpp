@@ -28,6 +28,16 @@ namespace detail {
 
 inline constexpr std::size_t temp_directory_attempts = 16U;
 
+using TempDirectoryRemoveAll = std::uintmax_t (*) (
+		std::filesystem::path const&, std::error_code&);
+
+inline auto remove_temp_directory(std::filesystem::path const& root,
+							  std::error_code& error) -> std::uintmax_t {
+	return std::filesystem::remove_all(root, error);
+}
+
+struct TempDirectoryTestAccess;
+
 inline auto is_valid_temp_component(std::string_view name) -> bool {
 	if (name.empty() || name == "." || name == ".." ||
 			name.contains('/') || name.contains('\\')) {
@@ -99,23 +109,38 @@ auto create_uuid_temp_directory(std::filesystem::path const& root,
 class TempDirectory final {
  private:
 	std::filesystem::path root_;
+	detail::TempDirectoryRemoveAll remove_all_ = detail::remove_temp_directory;
 
 	explicit TempDirectory(std::filesystem::path root) : root_(std::move(root)) {}
+
+	friend struct detail::TempDirectoryTestAccess;
 
  public:
 	TempDirectory(TempDirectory const&) = delete;
 	auto operator=(TempDirectory const&) -> TempDirectory& = delete;
 
-	TempDirectory(TempDirectory&& other) noexcept : root_(std::move(other.root_)) {
+	TempDirectory(TempDirectory&& other) noexcept
+			: root_(std::move(other.root_)),
+			  remove_all_(std::exchange(other.remove_all_, detail::remove_temp_directory)) {
 		other.root_.clear();
 	}
 
 	auto operator=(TempDirectory&& other) noexcept -> TempDirectory& {
-		if (this != &other) {
-			static_cast<void>(cleanup());
-			root_ = std::move(other.root_);
-			other.root_.clear();
+		if (this == &other) {
+			return *this;
 		}
+
+		try {
+			auto const cleaned = cleanup();
+			if (!cleaned) {
+				return *this;
+			}
+		} catch (...) {
+			return *this;
+		}
+
+		root_.swap(other.root_);
+		std::swap(remove_all_, other.remove_all_);
 		return *this;
 	}
 
@@ -183,7 +208,7 @@ class TempDirectory final {
 		}
 
 		auto error = std::error_code{};
-		std::filesystem::remove_all(root_, error);
+		remove_all_(root_, error);
 		if (error) {
 			return std::unexpected{TempError{
 					.code = TempErrorCode::CleanupFailure,
@@ -194,6 +219,21 @@ class TempDirectory final {
 		return {};
 	}
 };
+
+namespace detail {
+
+struct TempDirectoryTestAccess final {
+	static auto set_remover(TempDirectory& directory,
+							TempDirectoryRemoveAll remover) noexcept -> void {
+		directory.remove_all_ = remover;
+	}
+
+	static auto reset_remover(TempDirectory& directory) noexcept -> void {
+		directory.remove_all_ = remove_temp_directory;
+	}
+};
+
+}  // namespace detail
 
 struct ClassicPhaseJson {
 	std::string convention;

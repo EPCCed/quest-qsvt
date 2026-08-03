@@ -24,6 +24,17 @@ auto unwrap(std::expected<TempDirectory, test::support::TempError> created)
 	return std::move(*created);
 }
 
+auto fail_remove_all(std::filesystem::path const&, std::error_code& error)
+		-> std::uintmax_t {
+	error = std::make_error_code(std::errc::permission_denied);
+	return 0U;
+}
+
+auto throw_remove_all(std::filesystem::path const&, std::error_code&)
+		-> std::uintmax_t {
+	throw std::runtime_error{"injected removal failure"};
+}
+
 TEST_CASE("TempDirectory creates UUIDv4 sandboxes with validated children",
 		  "[test-support][temp-directory]") {
 	auto sandbox = unwrap(TempDirectory::create("uuid-shape"));
@@ -97,6 +108,87 @@ TEST_CASE("TempDirectory move transfers cleanup ownership",
 	CHECK_FALSE(original.child("unowned.txt"));
 	REQUIRE(moved.cleanup());
 	CHECK_FALSE(std::filesystem::exists(root));
+}
+
+TEST_CASE("TempDirectory move assignment transfers ownership after cleanup",
+		  "[test-support][temp-directory]") {
+	auto target = unwrap(TempDirectory::create("move-assignment-target"));
+	auto source = unwrap(TempDirectory::create("move-assignment-source"));
+	auto const old_root = target.root();
+	auto const source_root = source.root();
+
+	auto& assigned = target = std::move(source);
+
+	CHECK(&assigned == &target);
+	CHECK(target.root() == source_root);
+	CHECK(source.root().empty());
+	CHECK_FALSE(std::filesystem::exists(old_root));
+	REQUIRE(target.cleanup());
+}
+
+TEST_CASE("TempDirectory cleanup retains ownership after a removal error",
+		  "[test-support][temp-directory]") {
+	auto sandbox = unwrap(TempDirectory::create("cleanup-error"));
+	auto const root = sandbox.root();
+
+	test::support::detail::TempDirectoryTestAccess::set_remover(
+			sandbox, fail_remove_all);
+	auto cleaned = sandbox.cleanup();
+
+	REQUIRE_FALSE(cleaned);
+	CHECK(cleaned.error().code == test::support::TempErrorCode::CleanupFailure);
+	CHECK(cleaned.error().system_error == std::errc::permission_denied);
+	CHECK(sandbox.root() == root);
+	CHECK(std::filesystem::exists(root));
+
+	test::support::detail::TempDirectoryTestAccess::reset_remover(sandbox);
+	REQUIRE(sandbox.cleanup());
+	CHECK_FALSE(std::filesystem::exists(root));
+	REQUIRE(sandbox.cleanup());
+}
+
+TEST_CASE("TempDirectory move assignment retains owners when cleanup fails",
+		  "[test-support][temp-directory]") {
+	auto target = unwrap(TempDirectory::create("move-assignment-error-target"));
+	auto source = unwrap(TempDirectory::create("move-assignment-error-source"));
+	auto const target_root = target.root();
+	auto const source_root = source.root();
+
+	test::support::detail::TempDirectoryTestAccess::set_remover(
+			target, fail_remove_all);
+	auto& assigned = target = std::move(source);
+
+	CHECK(&assigned == &target);
+	CHECK(target.root() == target_root);
+	CHECK(source.root() == source_root);
+	CHECK(std::filesystem::exists(target_root));
+	CHECK(std::filesystem::exists(source_root));
+
+	test::support::detail::TempDirectoryTestAccess::reset_remover(target);
+	REQUIRE(target.cleanup());
+	REQUIRE(source.cleanup());
+}
+
+TEST_CASE("TempDirectory move assignment contains cleanup exceptions",
+		  "[test-support][temp-directory]") {
+	auto target = unwrap(TempDirectory::create("move-assignment-throw-target"));
+	auto source = unwrap(TempDirectory::create("move-assignment-throw-source"));
+	auto const target_root = target.root();
+	auto const source_root = source.root();
+
+	test::support::detail::TempDirectoryTestAccess::set_remover(
+			target, throw_remove_all);
+	auto& assigned = target = std::move(source);
+
+	CHECK(&assigned == &target);
+	CHECK(target.root() == target_root);
+	CHECK(source.root() == source_root);
+	CHECK(std::filesystem::exists(target_root));
+	CHECK(std::filesystem::exists(source_root));
+
+	test::support::detail::TempDirectoryTestAccess::reset_remover(target);
+	REQUIRE(target.cleanup());
+	REQUIRE(source.cleanup());
 }
 
 TEST_CASE("TempDirectory cleanup is explicit and idempotent",
