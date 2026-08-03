@@ -86,6 +86,7 @@ struct PreparationObserverRef final {
 
 struct PreparationControls final {
 	PreparedStorageLimits storage_limits{};
+	ContentCatalogLimits content_catalog_limits{};
 	ProgramPlannerFunctions planners{};
 	PreparationObserverRef observer{};
 	NativeLifetimeObserverRef native_lifetime{};
@@ -159,6 +160,10 @@ struct PreparationTransactionAccess final {
 			-> std::expected<void, ExecutionError>;
 	[[nodiscard]] static auto storage_snapshot(PreparedCircuit const&) noexcept
 			-> PreparedStorageSnapshot;
+	[[nodiscard]] static auto content_catalog_active(
+			PreparedCircuit const&) noexcept -> bool;
+	[[nodiscard]] static auto content_catalog_backing_blocks(
+			PreparedCircuit const&) noexcept -> std::size_t;
 	[[nodiscard]] static auto scratch_pristine(PreparedCircuit const&) noexcept
 			-> bool;
 	[[nodiscard]] static auto inject_preflight_fault(
@@ -201,6 +206,16 @@ template <circuit::CircuitCapabilities Caps, class Api>
 [[nodiscard]] inline auto storage_snapshot(
 		PreparedCircuit const& prepared) noexcept -> PreparedStorageSnapshot {
 	return PreparationTransactionAccess::storage_snapshot(prepared);
+}
+
+[[nodiscard]] inline auto content_catalog_active(
+		PreparedCircuit const& prepared) noexcept -> bool {
+	return PreparationTransactionAccess::content_catalog_active(prepared);
+}
+
+[[nodiscard]] inline auto content_catalog_backing_blocks(
+		PreparedCircuit const& prepared) noexcept -> std::size_t {
+	return PreparationTransactionAccess::content_catalog_backing_blocks(prepared);
 }
 
 [[nodiscard]] inline auto scratch_pristine(

@@ -1455,6 +1455,14 @@ using detail::name;
 	                      issue.append_count, issue.capacity));
 }
 
+[[nodiscard]] auto map_content_catalog_issue(
+		detail::ContentCatalogIssue const& issue) -> PrepareError {
+	return prepare_error(
+			PrepareErrorCode::size_overflow,
+			fmt::format("content catalog exhausted: current={} capacity={}",
+			            issue.current_size, issue.capacity));
+}
+
 [[nodiscard]] auto map_scratch_issue(detail::ScratchIssue const& issue)
 		-> PrepareError {
 	auto const code = issue.code == detail::ScratchIssueCode::size_overflow
@@ -2017,12 +2025,16 @@ auto detail::PreparationTransactionAccess::prepare(
 				[](circuit::Control control) { return control.on ? 1 : 0; });
 
 		auto cache = detail::NativeMatrixCache<detail::QuestNativeApi>::create(
-				impl->native_api, planned->native_cache);
+				impl->native_api, planned->native_cache,
+				controls.content_catalog_limits);
 		if (!cache) {
 			return std::unexpected(map_preparation_variant(cache.error()));
 		}
 		impl->cache.emplace(std::move(*cache));
-		impl->cache->catalog_payloads(impl->lowered.payloads);
+		if (auto cataloged = impl->cache->catalog_payloads(impl->lowered.payloads);
+		    !cataloged) {
+			return std::unexpected(map_content_catalog_issue(cataloged.error()));
+		}
 		auto coordinate_covers = detail::CoordinateCoverCache::prepare(*cover_plan);
 		if (!coordinate_covers) {
 			return std::unexpected(map_scratch_issue(coordinate_covers.error()));
@@ -2104,6 +2116,7 @@ auto detail::PreparationTransactionAccess::prepare(
 			impl->bindings[diagonal->binding_index] = *compiled;
 		}
 	}
+	impl->cache->release_content_catalog();
 
 	auto scratch = detail::StructuredScratchPool<detail::QuestNativeApi>::prepare(
 			impl->native_api, *scratch_plan, controls.scratch_factory);
@@ -2130,6 +2143,22 @@ auto detail::PreparationTransactionAccess::storage_snapshot(
 	auto const& impl = *prepared.impl_;
 	assert(impl.cache.has_value());
 	return prepared_storage_snapshot(impl);
+}
+
+auto detail::PreparationTransactionAccess::content_catalog_active(
+		PreparedCircuit const& prepared) noexcept -> bool {
+	assert(prepared.impl_ != nullptr);
+	assert(prepared.impl_->cache.has_value());
+	return detail::testing::NativeCacheProbe::content_catalog_active(
+			*prepared.impl_->cache);
+}
+
+auto detail::PreparationTransactionAccess::content_catalog_backing_blocks(
+		PreparedCircuit const& prepared) noexcept -> std::size_t {
+	assert(prepared.impl_ != nullptr);
+	assert(prepared.impl_->cache.has_value());
+	return detail::testing::NativeCacheProbe::content_catalog_backing_blocks(
+			*prepared.impl_->cache);
 }
 
 auto detail::PreparationTransactionAccess::scratch_pristine(

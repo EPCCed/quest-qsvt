@@ -1150,6 +1150,29 @@ TEST_CASE("Certificate capability is scoped and rejects stale identities",
 			},
 			CertificateIssueCode::uncertified_proof);
 
+	SECTION("matching invalid default application keys") {
+		Fixture fixture;
+		auto context = proof_context(std::numeric_limits<double>::max());
+		context.application = ApplicationKey{};
+		auto proof = prove_inline(prepare_hadamard(), context);
+		REQUIRE(proof);
+		auto capability = testing::UnitaryCertificateProbe::bind(
+				fixture.matrix, std::addressof(fixture.matrix),
+				unitary_flag_identity(fixture.matrix),
+				std::addressof(fixture.content_generation),
+				std::addressof(fixture.ready_generation), std::addressof(fixture.ready),
+				11U, context);
+		auto calls = 0U;
+		auto rejected = testing::with_unitary_certificate(
+				std::move(capability), std::move(*proof),
+				[&](CompMatr const&) -> std::expected<void, NativeError> {
+					++calls;
+					return {};
+				});
+		expect_issue(rejected, CertificateIssueCode::invalid_application);
+		CHECK(calls == 0U);
+	}
+
 	SECTION("wrong matrix identity") {
 		Fixture fixture;
 		Fixture other;
@@ -1350,7 +1373,9 @@ TEST_CASE("Precompiled cache proof key survives native compilation",
 	CHECK(cache->dense_application_key(*hit) == *precompiled_key);
 
 	auto forged_context = proof_context(std::numeric_limits<double>::max());
-	forged_context.application = DiagonalApplicationKey{};
+	forged_context.application = *precompiled_key;
+	std::get<DenseApplicationKey>(forged_context.application).orientation =
+			Orientation::adjoint;
 	auto forged_proof =
 			prove_dense(circuit::PayloadNumericsAccess::numerics(**payload),
 	                Orientation::forward, forged_context);

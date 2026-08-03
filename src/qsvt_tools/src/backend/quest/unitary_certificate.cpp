@@ -132,6 +132,11 @@ auto UnitaryCertificateAccess::execute(CertifiedCompMatrRef matrix,
 		return std::unexpected(
 				issue(CertificateIssueCode::instruction_mismatch, instruction));
 	}
+	if (!application_key_is_valid(matrix.context_.application) ||
+	    !application_key_is_valid(proof_context.application)) {
+		return std::unexpected(
+				issue(CertificateIssueCode::invalid_application, instruction));
+	}
 	if (matrix.context_.application != proof_context.application) {
 		return std::unexpected(
 				issue(CertificateIssueCode::application_mismatch, instruction));

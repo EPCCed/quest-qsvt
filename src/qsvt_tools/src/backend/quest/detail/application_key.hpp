@@ -7,8 +7,10 @@
 
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <variant>
 
 namespace qsvt_tools::backend::quest::detail {
@@ -78,6 +80,21 @@ using ApplicationKey = std::variant<DenseApplicationKey,
                                     StructuredProjectorApplicationKey,
                                     PauliApplicationKey,
                                     InlineApplicationKey>;
+
+[[nodiscard]] constexpr auto application_key_is_valid(
+		ApplicationKey const& key) noexcept -> bool {
+	return std::visit(
+			[](auto const& selected) noexcept {
+				using Key = std::remove_cvref_t<decltype(selected)>;
+				if constexpr (std::same_as<Key, InlineApplicationKey>) {
+					return selected.parameter_count <=
+					       selected.normalized_parameters.size();
+				} else {
+					return selected.content.valid();
+				}
+			},
+			key);
+}
 
 [[nodiscard]] constexpr auto dense_application_key(
 		ContentId content,

@@ -35,6 +35,7 @@ enum class CertificateIssueCode : std::uint8_t {
 	fingerprint_mismatch,
 	epsilon_mismatch,
 	instruction_mismatch,
+	invalid_application,
 	application_mismatch,
 	uncertified_proof,
 };

@@ -271,8 +271,7 @@ class StructuredScratchPool final {
 	StructuredScratchPool(StructuredScratchPool&& other) noexcept
 			: api_{std::exchange(other.api_, nullptr)},
 				entries_{std::move(other.entries_)},
-				stats_{std::exchange(other.stats_, {})},
-				direct_catalog_{std::move(other.direct_catalog_)} {
+				stats_{std::exchange(other.stats_, {})} {
 		assert(other.entries_.empty());
 	}
 	StructuredScratchPool(StructuredScratchPool const&) = delete;
@@ -312,7 +311,6 @@ class StructuredScratchPool final {
 	Api* api_{};
 	std::vector<ScratchEntry> entries_;
 	StructuredScratchStats stats_{};
-	PreparationContentCatalog direct_catalog_{};
 
 	template <NativeCompMatrApi OtherApi>
 	friend auto testing::prepare_scratch_pool(OtherApi&,
@@ -714,20 +712,27 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 	auto const phase = request.transform == ProjectorTransform::phase
 	                       ? program.scalars[lowered.scalars.offset]
 	                       : 0.0;
+	auto catalog = PreparationContentCatalog{};
 	auto const content = std::visit(
 			[&](auto const& matrix) {
 				using Payload = std::remove_cvref_t<decltype(matrix.get())>;
 				if constexpr (std::same_as<Payload, circuit::IsometryPayload>) {
-					return direct_catalog_.intern(std::get<circuit::IsometryHandle>(
+					return catalog.intern(std::get<circuit::IsometryHandle>(
 							program.payloads[lowered.payloads.offset + 1U]));
 				} else {
-					return direct_catalog_.intern(std::get<circuit::DenseProjectorHandle>(
+					return catalog.intern(std::get<circuit::DenseProjectorHandle>(
 							program.payloads[lowered.payloads.offset + 1U]));
 				}
 			},
 			request.matrix);
+	if (!content) {
+		return std::unexpected(scratch_detail::scratch_error(ScratchIssue{
+				ScratchIssueCode::size_overflow, ScratchField::projector_payload,
+				request.arity, content.error().current_size, 1U,
+				content.error().capacity}));
+	}
 	auto const key = structured_projector_application_key(
-			content, phase, lowered.orientation, request.projector_view,
+			*content, phase, lowered.orientation, request.projector_view,
 			request.transform);
 	return refill_and_sync(request, key, use_stats);
 }

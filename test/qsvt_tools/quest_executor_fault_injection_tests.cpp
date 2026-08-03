@@ -349,6 +349,28 @@ TEST_CASE("Preparation finalizes storage before native allocation",
 	      record.native_creates_at_scratch_finalization);
 }
 
+TEST_CASE("Published preparation retains no content-catalog backing",
+          "[quest_executor][fault_injection][transaction][content]") {
+	auto source = transaction_circuit();
+	auto prepared = QuESTExecutor{}.prepare(source);
+	REQUIRE(prepared);
+	CHECK_FALSE(detail::testing::content_catalog_active(*prepared));
+	CHECK(detail::testing::content_catalog_backing_blocks(*prepared) == 0U);
+}
+
+TEST_CASE("Content-ID exhaustion rejects preparation before publication",
+          "[quest_executor][fault_injection][transaction][content]") {
+	auto record = PreparationRecord{};
+	auto source = transaction_circuit();
+	auto constrained = controls(record);
+	constrained.content_catalog_limits.max_content_ids = 1U;
+	auto prepared = detail::testing::prepare(source, constrained);
+	REQUIRE_FALSE(prepared);
+	CHECK(prepared.error().code == PrepareErrorCode::size_overflow);
+	CHECK(prepared.error().detail.find("content catalog") != std::string::npos);
+	CHECK(record.native_publications == 0U);
+}
+
 TEST_CASE("Oversized register admission stops before both planners",
           "[quest_executor][fault_injection][validation]") {
 	auto source =

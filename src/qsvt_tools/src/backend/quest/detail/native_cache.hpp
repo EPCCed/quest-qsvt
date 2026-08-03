@@ -17,6 +17,7 @@
 #include <expected>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <type_traits>
 #include <utility>
@@ -329,9 +330,12 @@ template <class Api>
 	requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
 class NativeMatrixCache final {
  public:
-	[[nodiscard]] static auto create(Api& api, NativeCachePlan plan)
+	[[nodiscard]] static auto create(
+			Api& api,
+			NativeCachePlan plan,
+			ContentCatalogLimits content_catalog_limits = {})
 			-> std::expected<NativeMatrixCache, NativeCacheError> {
-		NativeMatrixCache cache{api, plan};
+		NativeMatrixCache cache{api, plan, content_catalog_limits};
 		auto limits = testing::NativeCacheLimits{};
 		limits.dense_max_size = cache.dense_.max_size();
 		limits.diagonal_max_size = cache.diagonal_.max_size();
@@ -361,6 +365,7 @@ class NativeMatrixCache final {
 		dense_.swap(other.dense_);
 		diagonal_.swap(other.diagonal_);
 		lookup_.swap(other.lookup_);
+		other.catalog_.reset();
 	}
 
 	auto operator=(NativeMatrixCache&&) -> NativeMatrixCache& = delete;
@@ -396,27 +401,65 @@ class NativeMatrixCache final {
 		}
 		assert(classified->has_value());
 		assert((*classified)->representation == NativeRepresentation::dense);
-		return detail::dense_application_key(catalog_.intern(payload), orientation);
+		assert(catalog_.has_value());
+		return detail::dense_application_key(known_content_id(payload), orientation);
 	}
 
 	template <class Handle>
 	[[nodiscard]] auto content_id(Handle const& payload) -> ContentId {
-		return catalog_.intern(payload);
+		return known_content_id(payload);
 	}
 
-	void catalog_payloads(std::span<PreparedPayloadHandle const> payloads) {
+	[[nodiscard]] auto catalog_payloads(
+			std::span<PreparedPayloadHandle const> payloads)
+			-> std::expected<void, ContentCatalogIssue> {
+		auto counts = ContentCatalogCounts{};
 		for (auto const& payload : payloads) {
 			std::visit(
 					[&](auto const& handle) {
 						using Handle = std::remove_cvref_t<decltype(handle)>;
-						if constexpr (!std::same_as<Handle, circuit::ProjectorHandle>) {
-							assert(handle != nullptr);
-							(void)catalog_.intern(handle);
+						if constexpr (std::same_as<Handle, circuit::UnitaryHandle>) {
+							++counts.unitaries;
+						} else if constexpr (std::same_as<Handle,
+				                                      circuit::IsometryHandle>) {
+							++counts.isometries;
+						} else if constexpr (std::same_as<Handle,
+				                                      circuit::DiagonalHandle>) {
+							++counts.diagonals;
+						} else if constexpr (std::same_as<Handle, circuit::PauliHandle>) {
+							++counts.paulis;
+						} else if constexpr (std::same_as<Handle,
+				                                      circuit::DenseProjectorHandle>) {
+							++counts.dense_projectors;
 						}
 					},
 					payload);
 		}
+		assert(catalog_.has_value());
+		catalog_->reserve(counts);
+		for (auto const& payload : payloads) {
+			auto interned = std::visit(
+					[&](auto const& handle) {
+						using Handle = std::remove_cvref_t<decltype(handle)>;
+						if constexpr (!std::same_as<Handle, circuit::ProjectorHandle>) {
+							assert(handle != nullptr);
+							auto id = catalog_->intern(handle);
+							if (!id) {
+								return std::expected<void, ContentCatalogIssue>{
+										std::unexpected(id.error())};
+							}
+						}
+						return std::expected<void, ContentCatalogIssue>{};
+					},
+					payload);
+			if (!interned) {
+				return interned;
+			}
+		}
+		return {};
 	}
+
+	void release_content_catalog() noexcept { catalog_.reset(); }
 
 	[[nodiscard]] auto bind_dense_certificate(DenseNativeIndex index,
 	                                          ProofContext context) const noexcept
@@ -491,10 +534,13 @@ class NativeMatrixCache final {
 
 	static_assert(publication_types_nothrow);
 
-	explicit NativeMatrixCache(Api& api, NativeCachePlan plan) noexcept
+	explicit NativeMatrixCache(Api& api,
+	                           NativeCachePlan plan,
+	                           ContentCatalogLimits content_catalog_limits = {}) noexcept
 			: api_{std::addressof(api)},
 				dense_capacity_{plan.dense_entries},
-				diagonal_capacity_{plan.diagonal_entries} {}
+				diagonal_capacity_{plan.diagonal_entries},
+				catalog_{std::in_place, content_catalog_limits} {}
 
 	[[nodiscard]] static auto create_with_limits(
 			Api& api,
@@ -533,6 +579,14 @@ class NativeMatrixCache final {
 	[[nodiscard]] auto find(NativeMatrixKey const& key) noexcept -> LookupEntry* {
 		auto found = std::ranges::find(lookup_, key, &LookupEntry::key);
 		return found == lookup_.end() ? nullptr : std::addressof(*found);
+	}
+
+	template <class Handle>
+	[[nodiscard]] auto known_content_id(Handle const& payload) -> ContentId {
+		assert(catalog_.has_value());
+		auto id = catalog_->intern(payload);
+		assert(id.has_value());
+		return *id;
 	}
 
 	[[nodiscard]] auto check_miss(NativeCacheBank bank,
@@ -615,7 +669,7 @@ class NativeMatrixCache final {
 		auto const request = **classified;
 		assert(request.representation == NativeRepresentation::dense);
 		auto const key = NativeMatrixKey{
-				.content = catalog_.intern(payload),
+				.content = known_content_id(payload),
 				.representation = request.representation,
 				.orientation = orientation,
 		};
@@ -684,7 +738,7 @@ class NativeMatrixCache final {
 		auto const request = **classified;
 		assert(request.representation == NativeRepresentation::diagonal);
 		auto const key = NativeMatrixKey{
-				.content = catalog_.intern(payload),
+				.content = known_content_id(payload),
 				.representation = request.representation,
 				.orientation = orientation,
 		};
@@ -737,7 +791,7 @@ class NativeMatrixCache final {
 	std::vector<DenseEntry> dense_{};
 	std::vector<DiagonalOwner> diagonal_{};
 	std::vector<LookupEntry> lookup_{};
-	PreparationContentCatalog catalog_{};
+	std::optional<PreparationContentCatalog> catalog_;
 
 	friend struct testing::NativeCacheProbe;
 };
@@ -816,6 +870,30 @@ struct NativeCacheProbe final {
 								.data_identity = cache.lookup_.data(),
 						},
 		};
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto content_catalog_active(
+			NativeMatrixCache<Api> const& cache) noexcept -> bool {
+		return cache.catalog_.has_value();
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto content_catalog_backing_blocks(
+			NativeMatrixCache<Api> const& cache) noexcept -> std::size_t {
+		return cache.catalog_.has_value()
+		             ? ContentCatalogProbe::backing_blocks(*cache.catalog_)
+		             : 0U;
+	}
+
+	template <class Api>
+		requires NativeCompMatrApi<Api> && NativeDiagMatrApi<Api>
+	[[nodiscard]] static auto content_catalog_work(
+			NativeMatrixCache<Api> const& cache) noexcept -> ContentCatalogWork {
+		assert(cache.catalog_.has_value());
+		return ContentCatalogProbe::work(*cache.catalog_);
 	}
 
 	template <class Api>

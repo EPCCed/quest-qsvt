@@ -3,14 +3,17 @@
 #include <circuit/content_identity.hpp>
 #include <circuit/payloads.hpp>
 
-#include <algorithm>
 #include <cassert>
 #include <compare>
 #include <cstddef>
-#include <iterator>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <limits>
 #include <memory>
 #include <ranges>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -24,6 +27,36 @@ namespace testing {
 struct ContentCatalogProbe;
 }
 
+struct ContentCatalogCounts final {
+	std::size_t unitaries{};
+	std::size_t isometries{};
+	std::size_t diagonals{};
+	std::size_t paulis{};
+	std::size_t dense_projectors{};
+};
+
+struct ContentCatalogWork final {
+	std::size_t alias_index_lookups{};
+	std::size_t digest_index_lookups{};
+	std::size_t exact_content_comparisons{};
+	auto operator==(ContentCatalogWork const&) const -> bool = default;
+};
+
+struct ContentCatalogLimits final {
+	std::size_t max_content_ids{std::numeric_limits<std::size_t>::max()};
+};
+
+enum class ContentCatalogIssueCode : std::uint8_t {
+	exhausted,
+};
+
+struct ContentCatalogIssue final {
+	ContentCatalogIssueCode code{};
+	std::size_t current_size{};
+	std::size_t capacity{};
+	auto operator==(ContentCatalogIssue const&) const -> bool = default;
+};
+
 /**
  * An opaque value name allocated by one local preparation traversal.
  *
@@ -36,10 +69,13 @@ class ContentId final {
  public:
 	ContentId() noexcept = default;
 	auto operator<=>(ContentId const&) const = default;
+	[[nodiscard]] constexpr auto valid() const noexcept -> bool {
+		return ordinal_ != std::numeric_limits<std::size_t>::max();
+	}
 
  private:
 	explicit ContentId(std::size_t ordinal) noexcept : ordinal_{ordinal} {}
-	std::size_t ordinal_{};
+	std::size_t ordinal_{std::numeric_limits<std::size_t>::max()};
 
 	template <class Handle>
 	friend class content_catalog_detail::TypedContentCatalog;
@@ -54,7 +90,6 @@ using ContentPointer = decltype(circuit::PayloadContentAccess::content_address(
 
 template <class Handle>
 struct AliasEntry final {
-	ContentPointer<Handle> address{};
 	ContentId id{};
 	Handle retained;
 };
@@ -65,60 +100,93 @@ struct CanonicalEntry final {
 	Handle retained;
 };
 
-template <class Handle>
-struct DigestBucket final {
-	circuit::detail::ContentDigest digest{};
-	std::vector<CanonicalEntry<Handle>> entries;
+struct ContentDigestHash final {
+	[[nodiscard]] auto operator()(circuit::detail::ContentDigest const& digest)
+			const noexcept -> std::size_t {
+		auto const first = std::hash<std::uint64_t>{}(digest.first);
+		auto const second = std::hash<std::uint64_t>{}(digest.second);
+		return first ^
+		       (second + std::size_t{0x9e3779b9U} + (first << 6U) + (first >> 2U));
+	}
 };
 
 template <class Handle>
 class TypedContentCatalog final {
  public:
-	[[nodiscard]] auto intern(Handle const& handle, std::size_t& next_ordinal)
-			-> ContentId {
+	void reserve(std::size_t count) {
+		aliases_.reserve(count);
+		buckets_.reserve(count);
+	}
+
+	[[nodiscard]] auto intern(Handle const& handle,
+	                          std::size_t& next_ordinal,
+	                          std::size_t ordinal_limit,
+	                          ContentCatalogWork& work)
+			-> std::expected<ContentId, ContentCatalogIssue> {
 		assert(handle != nullptr);
 		auto const address = circuit::PayloadContentAccess::content_address(handle);
-		if (auto const alias =
-		        std::ranges::find(aliases_, address, &AliasEntry<Handle>::address);
-		    alias != aliases_.end()) {
-			return alias->id;
+		++work.alias_index_lookups;
+		if (auto const alias = aliases_.find(address); alias != aliases_.end()) {
+			return alias->second.id;
 		}
 
 		auto const digest = circuit::PayloadContentAccess::content_digest(handle);
-		auto bucket =
-				std::ranges::find(buckets_, digest, &DigestBucket<Handle>::digest);
+		++work.digest_index_lookups;
+		auto bucket = buckets_.find(digest);
 		if (bucket != buckets_.end()) {
 			auto const equal = std::ranges::find_if(
-					bucket->entries, [&](CanonicalEntry<Handle> const& candidate) {
+					bucket->second, [&](CanonicalEntry<Handle> const& candidate) {
+						++work.exact_content_comparisons;
 						return circuit::PayloadContentAccess::same_content(
 								handle, candidate.retained);
 					});
-			if (equal != bucket->entries.end()) {
-				aliases_.push_back(AliasEntry<Handle>{address, equal->id, handle});
+			if (equal != bucket->second.end()) {
+				aliases_.emplace(address, AliasEntry<Handle>{equal->id, handle});
 				return equal->id;
 			}
-		} else {
-			buckets_.push_back(DigestBucket<Handle>{.digest = digest, .entries = {}});
-			bucket = std::prev(buckets_.end());
+		}
+		if (next_ordinal >= ordinal_limit) {
+			return std::unexpected(ContentCatalogIssue{
+					.code = ContentCatalogIssueCode::exhausted,
+					.current_size = next_ordinal,
+					.capacity = ordinal_limit,
+			});
+		}
+		if (bucket == buckets_.end()) {
+			bucket = buckets_.try_emplace(digest).first;
 		}
 
 		auto const id = ContentId{next_ordinal++};
-		bucket->entries.push_back(CanonicalEntry<Handle>{id, handle});
-		aliases_.push_back(AliasEntry<Handle>{address, id, handle});
+		bucket->second.push_back(CanonicalEntry<Handle>{id, handle});
+		aliases_.emplace(address, AliasEntry<Handle>{id, handle});
 		return id;
 	}
 
 	[[nodiscard]] auto retained_count() const noexcept -> std::size_t {
 		auto total = std::size_t{};
-		for (auto const& bucket : buckets_) {
-			total += bucket.entries.size();
+		for (auto const& [digest, entries] : buckets_) {
+			(void)digest;
+			total += entries.size();
 		}
 		return total;
 	}
 
+	[[nodiscard]] auto backing_blocks() const noexcept -> std::size_t {
+		auto blocks = aliases_.empty() ? 0U : aliases_.size() + 1U;
+		blocks += buckets_.empty() ? 0U : buckets_.size() + 1U;
+		for (auto const& [digest, entries] : buckets_) {
+			(void)digest;
+			blocks += entries.capacity() == 0U ? 0U : 1U;
+		}
+		return blocks;
+	}
+
  private:
-	std::vector<AliasEntry<Handle>> aliases_;
-	std::vector<DigestBucket<Handle>> buckets_;
+	std::unordered_map<ContentPointer<Handle>, AliasEntry<Handle>> aliases_;
+	std::unordered_map<circuit::detail::ContentDigest,
+	                   std::vector<CanonicalEntry<Handle>>,
+	                   ContentDigestHash>
+			buckets_;
 };
 
 }  // namespace content_catalog_detail
@@ -126,9 +194,21 @@ class TypedContentCatalog final {
 /** Preparation-local, rank-local exact-content canonicalization catalog. */
 class PreparationContentCatalog final {
  public:
+	explicit PreparationContentCatalog(ContentCatalogLimits limits = {}) noexcept
+			: ordinal_limit_{limits.max_content_ids} {}
+
+	void reserve(ContentCatalogCounts const& counts) {
+		unitaries_.reserve(counts.unitaries);
+		isometries_.reserve(counts.isometries);
+		diagonals_.reserve(counts.diagonals);
+		paulis_.reserve(counts.paulis);
+		dense_projectors_.reserve(counts.dense_projectors);
+	}
+
 	template <class Handle>
-	[[nodiscard]] auto intern(Handle const& handle) -> ContentId {
-		return selected<Handle>().intern(handle, next_ordinal_);
+	[[nodiscard]] auto intern(Handle const& handle)
+			-> std::expected<ContentId, ContentCatalogIssue> {
+		return selected<Handle>().intern(handle, next_ordinal_, ordinal_limit_, work_);
 	}
 
  private:
@@ -149,6 +229,8 @@ class PreparationContentCatalog final {
 	}
 
 	std::size_t next_ordinal_{};
+	std::size_t ordinal_limit_{};
+	ContentCatalogWork work_{};
 	content_catalog_detail::TypedContentCatalog<circuit::UnitaryHandle>
 			unitaries_;
 	content_catalog_detail::TypedContentCatalog<circuit::IsometryHandle>
@@ -176,6 +258,20 @@ struct ContentCatalogProbe final {
 		       catalog.diagonals_.retained_count() +
 		       catalog.paulis_.retained_count() +
 		       catalog.dense_projectors_.retained_count();
+	}
+
+	[[nodiscard]] static auto work(
+			PreparationContentCatalog const& catalog) noexcept -> ContentCatalogWork {
+		return catalog.work_;
+	}
+
+	[[nodiscard]] static auto backing_blocks(
+			PreparationContentCatalog const& catalog) noexcept -> std::size_t {
+		return catalog.unitaries_.backing_blocks() +
+		       catalog.isometries_.backing_blocks() +
+		       catalog.diagonals_.backing_blocks() +
+		       catalog.paulis_.backing_blocks() +
+		       catalog.dense_projectors_.backing_blocks();
 	}
 };
 
