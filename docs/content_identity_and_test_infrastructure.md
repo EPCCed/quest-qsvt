@@ -82,19 +82,25 @@ optimizations.
 
 - `unique_*_payload_*` and `total_unique_payload_bytes` describe exact-content
   categories; and
-- `physically_retained_*` reports logical content counts and bytes, keyed once
+- `physically_retained_*` reports modeled backing counts and bytes, keyed once
   per physically retained content token, while
   `payload_descriptor_evidence_*` reports descriptor counts and shell bytes
   using `sizeof`.
 
-Coordinate content contributes `basis_indices.size() * sizeof(std::size_t)`,
-not vector capacity. `total_unique_persistent_host_bytes` combines graph
-capacity, modeled physically retained content, and descriptor/evidence shell
-bytes without counting an exact-content category a second time. This is a
-bounded persistent-host byte model, not allocator-accurate allocation
-accounting. It excludes shared-pointer control blocks, content-object shells,
-container spare capacity, allocator metadata, the root `Circuit` handle,
-native/prepared backend resources, simulator state, and process RSS.
+Coordinate-projector logical exact-content/category bytes use
+`basis_indices.size() * sizeof(std::size_t)`. Its physically retained content
+instead uses `basis_indices.capacity() * sizeof(std::size_t)`, so basis-index
+vector spare capacity appears only in the physical view and the persistent
+total, never in the logical exact-content category.
+`total_unique_persistent_host_bytes` combines graph capacity, modeled
+physically retained content, and descriptor/evidence shell bytes without
+counting an exact-content category a second time. This is a bounded
+persistent-host model, not allocator-accurate allocation accounting or a
+process RSS measurement. It includes the explicitly modeled graph and
+coordinate-vector capacities, but excludes shared-pointer control blocks,
+content-object shells, allocator metadata, the root `Circuit` handle,
+unmodeled container capacity, native/prepared backend resources, and simulator
+state.
 
 ## Temporary test storage
 

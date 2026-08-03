@@ -138,10 +138,16 @@ descriptor/evidence, and scalar metadata. These are bounded model-level
 persistent circuit-storage quantities, not measurements of process resident set
 size (RSS). Prepared/native matrices, structured scratch, the QuEST state
 vector, shared libraries, and measured RSS are tracked separately.
-Shared-pointer control blocks, content-object shells, container spare capacity,
-and allocator metadata are excluded rather than claimed as actual allocation
-bytes. Consequently the unit tests assert exact persistent payload invariants
-and do not impose a platform-specific RSS bound.
+Coordinate-projector logical category bytes use
+`basis_indices.size() * sizeof(std::size_t)`, while physically retained content
+and the persistent total use
+`basis_indices.capacity() * sizeof(std::size_t)`. Basis-index vector spare
+capacity is therefore included only in the physical view. Shared-pointer
+control blocks, content-object shells, allocator metadata, and unmodeled
+container capacity are excluded rather than claimed as actual allocation
+bytes. The result remains a bounded model, not allocator-accurate accounting or
+an RSS measurement. Consequently the unit tests assert exact persistent
+payload invariants and do not impose a platform-specific RSS bound.
 
 The detailed content-equality, storage-accounting, MPI, UUID, and test-access
 contracts are recorded in `docs/content_identity_and_test_infrastructure.md`.

@@ -229,6 +229,7 @@ target_link_libraries(
 					range-v3::range-v3
 					quest_qsvt::qsvt_config
 					glaze::glaze
+					quest_qsvt::quest_test_support
 					json_reader
 )
 

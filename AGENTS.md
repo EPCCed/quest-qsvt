@@ -208,8 +208,13 @@ orientation, and transform; Pauli applications contain `ContentId`, normalized
 phase, orientation, and mode; and inline gates contain gate ordinal,
 orientation, normalized parameter count, and parameter words. Typed pointers
 may be used only as transient alias/lifetime keys. `CircuitStorageStats` is a
-bounded byte model, not actual allocator accounting; it excludes control
-blocks, content-object shells, spare capacity, and allocator metadata. See
+bounded byte model, not actual allocator accounting or process RSS.
+Coordinate-projector logical category bytes use
+`basis_indices.size() * sizeof(std::size_t)`, while physically retained content
+and the persistent total use
+`basis_indices.capacity() * sizeof(std::size_t)`, so basis-index spare capacity
+is included only in the physical view. The model excludes control blocks,
+content-object shells, allocator metadata, and unmodeled container capacity. See
 `docs/content_identity_and_test_infrastructure.md` for the full contract.
 
 ## Development Workflow

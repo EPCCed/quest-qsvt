@@ -332,9 +332,14 @@ persistent storage, or process RSS. Independently frozen imports can retain
 separate physical allocations for one exact value, so `CircuitStorageStats`
 reports exact-content categories and content bytes selected by retained
 identity separately. Its bounded byte model excludes shared-pointer control
-blocks, content-object shells, container spare capacity, and allocator
-metadata. Inspect persistent storage with
-`circuit::storage_stats(transform.circuit())`, then prepare once with
+blocks, content-object shells, allocator metadata, and unmodeled container
+capacity. Coordinate-projector logical category bytes use
+`basis_indices.size() * sizeof(std::size_t)`, while physically retained content
+and the persistent total use
+`basis_indices.capacity() * sizeof(std::size_t)`; basis-index spare capacity is
+therefore charged only to the physical view. These modeled quantities are not
+allocator-accurate allocation counts or process RSS. Inspect persistent storage
+with `circuit::storage_stats(transform.circuit())`, then prepare once with
 `backend::quest::QuESTExecutor::prepare(...)` and inspect the returned
 `PreparedCircuit::stats()`.
 
