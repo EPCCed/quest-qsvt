@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <Eigen/Core>
 #include <expected>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -80,6 +81,39 @@ auto coordinate_projector(std::size_t dimension,
 	});
 	REQUIRE(made);
 	return *made;
+}
+
+auto distinct_unitary_gates(std::size_t count) {
+	auto gates = std::vector<decltype(gate(
+			DenseUnitary{{Qubit{0U}}, std::declval<UnitaryHandle>()}))>{};
+	gates.reserve(count);
+	for (auto const index : std::views::iota(std::size_t{0}, count)) {
+		auto value = Eigen::Matrix2cd::Identity().eval();
+		value(0, 0) = std::polar(1.0, static_cast<double>(index + 1U) / 1024.0);
+		auto payload = make_unitary(std::move(value));
+		REQUIRE(payload);
+		gates.push_back(gate(DenseUnitary{{Qubit{0U}}, *payload}));
+	}
+	return gates;
+}
+
+auto distinct_isometry_projector_gates(std::size_t count) {
+	auto gates = std::vector<decltype(gate(
+			ProjectorReflection{{Qubit{0U}}, std::declval<ProjectorHandle>()}))>{};
+	gates.reserve(count);
+	for (auto const index : std::views::iota(std::size_t{0}, count)) {
+		auto const angle =
+				static_cast<double>(index + 1U) / static_cast<double>(2U * count + 1U);
+		auto value = Eigen::MatrixXcd{2, 1};
+		value << std::complex<double>{std::cos(angle), 0.0},
+				std::complex<double>{std::sin(angle), 0.0};
+		auto isometry = make_isometry(std::move(value));
+		REQUIRE(isometry);
+		auto projector = make_projector(IsometryProjector{*isometry});
+		REQUIRE(projector);
+		gates.push_back(gate(ProjectorReflection{{Qubit{0U}}, *projector}));
+	}
+	return gates;
 }
 
 TEST_CASE("Canonical content identity is kind shape and exact-value sensitive",
@@ -176,6 +210,72 @@ TEST_CASE("A digest collision cannot merge unequal numerical content",
 	auto const stats = storage_stats(*frozen);
 	CHECK(stats.unique_unitary_payload_count == 2U);
 	CHECK(stats.physically_retained_numerical_content_count == 2U);
+}
+
+TEST_CASE("Distinct payload indexing performs no cross-digest comparisons",
+          "[circuit][content-identity][work][linear]") {
+	constexpr auto count = std::size_t{96U};
+	auto gates = distinct_unitary_gates(count);
+	// The freeze pool indexes the digests retained by factory admission.
+	testing::reset_exact_content_index_work();
+
+	auto frozen = freeze(sequence(std::move(gates)), RegisterShape{1U});
+	REQUIRE(frozen);
+	auto const freeze_work = testing::exact_content_index_work();
+	CHECK(freeze_work.alias_index_lookups == count);
+	CHECK(freeze_work.digest_index_lookups == count);
+	CHECK(freeze_work.exact_content_comparisons == 0U);
+
+	testing::reset_exact_content_index_work();
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.unique_unitary_payload_count == count);
+	auto const stats_work = testing::exact_content_index_work();
+	CHECK(stats_work.alias_index_lookups == count);
+	CHECK(stats_work.digest_index_lookups == count);
+	CHECK(stats_work.exact_content_comparisons == 0U);
+}
+
+TEST_CASE("Forced digest buckets retain exact collision comparisons",
+          "[circuit][content-identity][work][collision]") {
+	constexpr auto count = std::size_t{24U};
+	constexpr auto collision_comparisons = count * (count - 1U) / 2U;
+	auto const collision = testing::ScopedContentDigestCollision{};
+	auto gates = distinct_unitary_gates(count);
+	testing::reset_exact_content_index_work();
+
+	auto frozen = freeze(sequence(std::move(gates)), RegisterShape{1U});
+	REQUIRE(frozen);
+	CHECK(testing::exact_content_index_work().exact_content_comparisons ==
+	      collision_comparisons);
+
+	testing::reset_exact_content_index_work();
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.unique_unitary_payload_count == count);
+	CHECK(testing::exact_content_index_work().exact_content_comparisons ==
+	      collision_comparisons);
+}
+
+TEST_CASE("Nested projector rewrites use typed alias indexes",
+          "[circuit][content-identity][work][projector]") {
+	constexpr auto count = std::size_t{48U};
+	auto gates = distinct_isometry_projector_gates(count);
+	testing::reset_exact_content_index_work();
+
+	auto frozen = freeze(sequence(std::move(gates)), RegisterShape{1U});
+	REQUIRE(frozen);
+	auto const freeze_work = testing::exact_content_index_work();
+	CHECK(freeze_work.alias_index_lookups == 2U * count);
+	CHECK(freeze_work.digest_index_lookups == count);
+	CHECK(freeze_work.exact_content_comparisons == 0U);
+
+	testing::reset_exact_content_index_work();
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.unique_projector_payload_count == count);
+	CHECK(stats.unique_isometry_payload_count == count);
+	auto const stats_work = testing::exact_content_index_work();
+	CHECK(stats_work.alias_index_lookups == 3U * count);
+	CHECK(stats_work.digest_index_lookups == 2U * count);
+	CHECK(stats_work.exact_content_comparisons == 0U);
 }
 
 TEST_CASE("Coordinate projector content is canonical and exactly compared",

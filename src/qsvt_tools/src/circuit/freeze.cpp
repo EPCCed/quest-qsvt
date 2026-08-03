@@ -19,6 +19,8 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -194,14 +196,6 @@ auto error(FreezeErrorCode code,
 	                   .cause = std::nullopt};
 }
 
-auto payload_identity(PayloadValue const& payload) noexcept
-		-> std::pair<std::size_t, void const*> {
-	return {
-			payload.index(),
-			std::visit([](auto const& handle) -> void const* { return handle.get(); },
-	               payload)};
-}
-
 auto context_value(std::uint64_t value) noexcept -> std::int64_t {
 	constexpr auto maximum =
 			static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
@@ -226,11 +220,85 @@ auto saturated_add(std::int64_t left, std::int64_t right) noexcept
 	                 : std::numeric_limits<std::int64_t>::max();
 }
 
+class PayloadSourceIndex final {
+ public:
+	[[nodiscard]] auto insert(PayloadValue const& payload, std::size_t ordinal)
+			-> bool {
+		return std::visit(
+				[this, ordinal](auto const& handle) {
+					return selected(handle).try_emplace(handle.get(), ordinal).second;
+				},
+				payload);
+	}
+
+	[[nodiscard]] auto find(PayloadValue const& payload) const
+			-> std::optional<std::size_t> {
+		return std::visit(
+				[this](auto const& handle) -> std::optional<std::size_t> {
+					auto const& index = selected(handle);
+					auto const found = index.find(handle.get());
+					return found == index.end()
+			               ? std::nullopt
+			               : std::optional<std::size_t>{found->second};
+				},
+				payload);
+	}
+
+ private:
+	template <class Handle>
+	using Index = std::unordered_map<DescriptorPointer<Handle>, std::size_t>;
+
+	template <class Handle>
+	[[nodiscard]] auto selected(Handle const&) -> Index<Handle>& {
+		if constexpr (std::same_as<Handle, UnitaryHandle>) {
+			return unitaries_;
+		} else if constexpr (std::same_as<Handle, IsometryHandle>) {
+			return isometries_;
+		} else if constexpr (std::same_as<Handle, DiagonalHandle>) {
+			return diagonals_;
+		} else if constexpr (std::same_as<Handle, PauliHandle>) {
+			return paulis_;
+		} else if constexpr (std::same_as<Handle, DenseProjectorHandle>) {
+			return dense_projectors_;
+		} else {
+			static_assert(std::same_as<Handle, ProjectorHandle>);
+			return projectors_;
+		}
+	}
+
+	template <class Handle>
+	[[nodiscard]] auto selected(Handle const&) const -> Index<Handle> const& {
+		if constexpr (std::same_as<Handle, UnitaryHandle>) {
+			return unitaries_;
+		} else if constexpr (std::same_as<Handle, IsometryHandle>) {
+			return isometries_;
+		} else if constexpr (std::same_as<Handle, DiagonalHandle>) {
+			return diagonals_;
+		} else if constexpr (std::same_as<Handle, PauliHandle>) {
+			return paulis_;
+		} else if constexpr (std::same_as<Handle, DenseProjectorHandle>) {
+			return dense_projectors_;
+		} else {
+			static_assert(std::same_as<Handle, ProjectorHandle>);
+			return projectors_;
+		}
+	}
+
+	Index<UnitaryHandle> unitaries_;
+	Index<IsometryHandle> isometries_;
+	Index<DiagonalHandle> diagonals_;
+	Index<PauliHandle> paulis_;
+	Index<DenseProjectorHandle> dense_projectors_;
+	Index<ProjectorHandle> projectors_;
+};
+
 struct StoragePlan final {
 	std::uint64_t node_count{};
 	std::array<std::uint64_t, 6> pool_counts{};
 	std::vector<std::shared_ptr<FrozenGraph const>> imports;
+	std::unordered_map<ArenaSegment const*, std::size_t> import_indices;
 	std::vector<PayloadValue> payload_sources;
+	PayloadSourceIndex payload_source_indices;
 	std::vector<PayloadValue> payloads;
 };
 
@@ -271,11 +339,11 @@ class ContentPool final {
 			                                      IsometryProjector>) {
 						return PayloadContentAccess::share_nested_content(
 								descriptor,
-								retained_descriptor(projector.isometry, isometry_rewrites_));
+								retained_descriptor(projector.isometry, isometries_));
 					} else if constexpr (std::same_as<projector_type, DenseProjector>) {
 						return PayloadContentAccess::share_nested_content(
-								descriptor, retained_descriptor(projector.projector,
-				                                        dense_projector_rewrites_));
+								descriptor,
+								retained_descriptor(projector.projector, dense_projectors_));
 					} else {
 						return descriptor;
 					}
@@ -285,70 +353,43 @@ class ContentPool final {
 
  private:
 	template <class Handle>
-	struct DescriptorRewrite final {
-		Handle source;
-		Handle retained;
-	};
-
-	template <class Handle>
 	[[nodiscard]] static auto retained_descriptor(
 			Handle const& source,
-			std::vector<DescriptorRewrite<Handle>> const& rewrites) -> Handle {
-		auto const found = std::ranges::find_if(
-				rewrites, [&source](DescriptorRewrite<Handle> const& candidate) {
-					return candidate.source.get() == source.get();
-				});
-		assert(found != rewrites.end());
-		return found == rewrites.end() ? source : found->retained;
+			ExactContentIndex<Handle> const& index) -> Handle {
+		auto const* retained = index.retained_alias(source);
+		assert(retained != nullptr);
+		return retained == nullptr ? source : *retained;
 	}
 
 	template <class Handle>
 	[[nodiscard]] auto intern_numerical(Handle const& handle,
-	                                    std::vector<Handle>& canonical)
+	                                    ExactContentIndex<Handle>& canonical)
 			-> Handle {
-		auto const found =
-				std::ranges::find_if(canonical, [&handle](Handle const& candidate) {
-					return PayloadContentAccess::same_content(handle, candidate);
+		auto const indexed = canonical.intern(
+				handle, [](Handle const& descriptor, Handle const& retained) {
+					return PayloadContentAccess::share_content(descriptor, retained);
 				});
-		if (found == canonical.end()) {
-			canonical.push_back(handle);
-			return handle;
-		}
-		return PayloadContentAccess::share_content(handle, *found);
-	}
-
-	template <class Handle>
-	[[nodiscard]] auto intern_nested_numerical(
-			Handle const& handle,
-			std::vector<Handle>& canonical,
-			std::vector<DescriptorRewrite<Handle>>& rewrites) -> Handle {
-		auto retained = intern_numerical(handle, canonical);
-		rewrites.push_back(DescriptorRewrite<Handle>{handle, retained});
-		return retained;
+		return indexed.retained;
 	}
 
 	[[nodiscard]] auto intern(UnitaryHandle const& handle) -> UnitaryHandle {
 		return intern_numerical(handle, unitaries_);
 	}
 	[[nodiscard]] auto intern(IsometryHandle const& handle) -> IsometryHandle {
-		return intern_nested_numerical(handle, isometries_, isometry_rewrites_);
+		return intern_numerical(handle, isometries_);
 	}
 	[[nodiscard]] auto intern(DiagonalHandle const& handle) -> DiagonalHandle {
 		return intern_numerical(handle, diagonals_);
 	}
 	[[nodiscard]] auto intern(DenseProjectorHandle const& handle)
 			-> DenseProjectorHandle {
-		return intern_nested_numerical(handle, dense_projectors_,
-		                               dense_projector_rewrites_);
+		return intern_numerical(handle, dense_projectors_);
 	}
-	std::vector<UnitaryHandle> unitaries_;
-	std::vector<IsometryHandle> isometries_;
-	std::vector<DiagonalHandle> diagonals_;
-	std::vector<DenseProjectorHandle> dense_projectors_;
-	std::vector<ProjectorHandle> coordinate_projectors_;
-	std::vector<DescriptorRewrite<IsometryHandle>> isometry_rewrites_;
-	std::vector<DescriptorRewrite<DenseProjectorHandle>>
-			dense_projector_rewrites_;
+	ExactContentIndex<UnitaryHandle> unitaries_;
+	ExactContentIndex<IsometryHandle> isometries_;
+	ExactContentIndex<DiagonalHandle> diagonals_;
+	ExactContentIndex<DenseProjectorHandle> dense_projectors_;
+	ExactContentIndex<ProjectorHandle> coordinate_projectors_;
 };
 
 auto checked_pool_add(StoragePlan& plan,
@@ -372,16 +413,16 @@ auto make_storage_plan(std::vector<PlannedNode> const& planned)
 	auto plan = StoragePlan{.node_count = planned.size(),
 	                        .pool_counts = {},
 	                        .imports = {},
+	                        .import_indices = {},
 	                        .payload_sources = {},
+	                        .payload_source_indices = {},
 	                        .payloads = {}};
 	auto add_import = [&plan](TopologyRef const& reference) {
 		if (!reference.imported) {
 			return;
 		}
 		auto const identity = reference.graph->segment().get();
-		if (std::ranges::none_of(plan.imports, [identity](auto const& graph) {
-					return graph->segment().get() == identity;
-				})) {
+		if (plan.import_indices.try_emplace(identity, plan.imports.size()).second) {
 			plan.imports.push_back(reference.graph);
 		}
 	};
@@ -403,11 +444,8 @@ auto make_storage_plan(std::vector<PlannedNode> const& planned)
 					return std::unexpected(counted.error());
 				}
 				for (auto const& payload : node.gate.payloads) {
-					auto const identity = payload_identity(payload);
-					if (std::ranges::none_of(plan.payload_sources,
-					                         [&identity](auto const& value) {
-																		 return payload_identity(value) == identity;
-																	 })) {
+					if (plan.payload_source_indices.insert(payload,
+					                                       plan.payload_sources.size())) {
 						plan.payload_sources.push_back(payload);
 					}
 				}
@@ -560,13 +598,10 @@ class Emitter final {
 			               NodeId{static_cast<std::uint32_t>(reference.local)}};
 		}
 		auto const identity = reference.graph->segment().get();
-		auto const found =
-				std::ranges::find_if(plan_.imports, [identity](auto const& graph) {
-					return graph->segment().get() == identity;
-				});
-		assert(found != plan_.imports.end());
-		auto const distance = std::ranges::distance(plan_.imports.begin(), found);
-		assert(distance >= 0);
+		auto const found = plan_.import_indices.find(identity);
+		assert(found != plan_.import_indices.end());
+		auto const distance =
+				found == plan_.import_indices.end() ? std::size_t{} : found->second;
 		assert(static_cast<std::uint64_t>(distance) <
 		       std::numeric_limits<std::uint32_t>::max());
 		auto const index = static_cast<std::uint32_t>(distance);
@@ -593,15 +628,10 @@ class Emitter final {
 		auto const offset =
 				static_cast<std::uint32_t>(segment_->payload_indices.size());
 		for (auto const& payload : payloads) {
-			auto const identity = payload_identity(payload);
-			auto const found = std::ranges::find_if(
-					plan_.payload_sources, [&identity](auto const& candidate) {
-						return payload_identity(candidate) == identity;
-					});
-			assert(found != plan_.payload_sources.end());
-			auto const index = static_cast<std::uint32_t>(
-					std::ranges::distance(plan_.payload_sources.begin(), found));
-			segment_->payload_indices.push_back(index);
+			auto const found = plan_.payload_source_indices.find(payload);
+			assert(found.has_value());
+			segment_->payload_indices.push_back(
+					static_cast<std::uint32_t>(found.value_or(0U)));
 		}
 		return Slice32{offset, static_cast<std::uint32_t>(payloads.size())};
 	}

@@ -199,25 +199,35 @@ class PayloadAccounting final {
 
  private:
 	template <class Handle>
+	using ContentPointer = decltype(PayloadContentAccess::content_address(
+			std::declval<Handle const&>()));
+
+	template <class Handle>
+	using PhysicalContentSet = std::unordered_set<ContentPointer<Handle>>;
+
+	template <class Handle>
 	void add_content(Handle const& handle,
-	                 std::size_t category,
 	                 std::size_t& count,
 	                 std::size_t& bytes,
-	                 std::vector<Handle>& exact_contents,
+	                 ExactContentIndex<Handle>& exact_contents,
+	                 PhysicalContentSet<Handle>& physical_contents,
 	                 bool numerical) {
 		if (!handle) {
 			checked_.incomplete();
 			return;
 		}
-		if (!descriptor_identities_[category].insert(handle.get()).second) {
+		auto const indexed = exact_contents.intern(
+				handle,
+				[](Handle const& descriptor, Handle const&) { return descriptor; });
+		if (!indexed.first_descriptor) {
 			return;
 		}
 		checked_.add_count(stats_.payload_descriptor_evidence_count, 1U);
 		checked_.add_bytes(stats_.payload_descriptor_evidence_bytes,
 		                   sizeof(typename Handle::element_type));
 
-		auto const content = PayloadContentAccess::content_token(handle).value;
-		if (physical_content_identities_[category].insert(content).second) {
+		auto const content = PayloadContentAccess::content_address(handle);
+		if (physical_contents.insert(content).second) {
 			checked_.add_bytes(stats_.physically_retained_payload_content_bytes,
 			                   handle->bytes());
 			if (numerical) {
@@ -228,40 +238,41 @@ class PayloadAccounting final {
 			}
 		}
 
-		if (std::ranges::any_of(exact_contents, [&handle](auto const& candidate) {
-					return PayloadContentAccess::same_content(handle, candidate);
-				})) {
+		if (!indexed.first_content) {
 			return;
 		}
-		exact_contents.push_back(handle);
 		checked_.add_count(count, 1U);
 		checked_.add_bytes(bytes, handle->bytes());
 	}
 
 	void add_handle(UnitaryHandle const& handle) {
-		add_content(handle, 0U, stats_.unique_unitary_payload_count,
-		            stats_.unique_unitary_payload_bytes, unitaries_, true);
+		add_content(handle, stats_.unique_unitary_payload_count,
+		            stats_.unique_unitary_payload_bytes, unitaries_,
+		            physical_unitaries_, true);
 	}
 
 	void add_handle(IsometryHandle const& handle) {
-		add_content(handle, 1U, stats_.unique_isometry_payload_count,
-		            stats_.unique_isometry_payload_bytes, isometries_, true);
+		add_content(handle, stats_.unique_isometry_payload_count,
+		            stats_.unique_isometry_payload_bytes, isometries_,
+		            physical_isometries_, true);
 	}
 
 	void add_handle(DiagonalHandle const& handle) {
-		add_content(handle, 2U, stats_.unique_diagonal_payload_count,
-		            stats_.unique_diagonal_payload_bytes, diagonals_, true);
+		add_content(handle, stats_.unique_diagonal_payload_count,
+		            stats_.unique_diagonal_payload_bytes, diagonals_,
+		            physical_diagonals_, true);
 	}
 
 	void add_handle(PauliHandle const& handle) {
-		add_content(handle, 3U, stats_.unique_pauli_payload_count,
-		            stats_.unique_pauli_payload_bytes, paulis_, false);
+		add_content(handle, stats_.unique_pauli_payload_count,
+		            stats_.unique_pauli_payload_bytes, paulis_, physical_paulis_,
+		            false);
 	}
 
 	void add_handle(DenseProjectorHandle const& handle) {
-		add_content(handle, 4U, stats_.unique_dense_projector_payload_count,
+		add_content(handle, stats_.unique_dense_projector_payload_count,
 		            stats_.unique_dense_projector_payload_bytes, dense_projectors_,
-		            true);
+		            physical_dense_projectors_, true);
 	}
 
 	void add_handle(ProjectorHandle const& handle) {
@@ -269,7 +280,11 @@ class PayloadAccounting final {
 			checked_.incomplete();
 			return;
 		}
-		if (!descriptor_identities_[5U].insert(handle.get()).second) {
+		auto const indexed = projectors_.intern(
+				handle, [](ProjectorHandle const& descriptor, ProjectorHandle const&) {
+					return descriptor;
+				});
+		if (!indexed.first_descriptor) {
 			return;
 		}
 		checked_.add_count(stats_.payload_descriptor_evidence_count, 1U);
@@ -284,21 +299,21 @@ class PayloadAccounting final {
 				*handle);
 		checked_.add_bytes(stats_.payload_descriptor_evidence_bytes,
 		                   descriptor_bytes);
-		auto const exact = std::ranges::any_of(
-				projectors_, [&handle](ProjectorHandle const& candidate) {
-					return PayloadContentAccess::same_content(handle, candidate);
-				});
-		if (!exact) {
-			projectors_.push_back(handle);
+		auto const exact = !indexed.first_content;
+		if (indexed.first_content) {
 			checked_.add_count(stats_.unique_projector_payload_count, 1U);
 		}
 		std::visit(
-				[this, exact](auto const& projector) {
+				[this, exact, &handle](auto const& projector) {
 					using projector_type = std::remove_cvref_t<decltype(projector)>;
 					if constexpr (std::same_as<projector_type, CoordinateProjector>) {
-						checked_.add_product(
-								stats_.physically_retained_payload_content_bytes,
-								projector.basis_indices.capacity(), sizeof(std::size_t));
+						auto const content =
+								PayloadContentAccess::content_address(handle);
+						if (physical_coordinate_projectors_.insert(content).second) {
+							checked_.add_product(
+									stats_.physically_retained_payload_content_bytes,
+									projector.basis_indices.capacity(), sizeof(std::size_t));
+						}
 						if (!exact) {
 							checked_.add_product(stats_.unique_projector_payload_bytes,
 					                         projector.basis_indices.size(),
@@ -317,14 +332,19 @@ class PayloadAccounting final {
 
 	CircuitStorageStats& stats_;
 	CheckedStats& checked_;
-	std::array<std::unordered_set<void const*>, 6> descriptor_identities_{};
-	std::array<std::unordered_set<void const*>, 5> physical_content_identities_{};
-	std::vector<UnitaryHandle> unitaries_;
-	std::vector<IsometryHandle> isometries_;
-	std::vector<DiagonalHandle> diagonals_;
-	std::vector<PauliHandle> paulis_;
-	std::vector<DenseProjectorHandle> dense_projectors_;
-	std::vector<ProjectorHandle> projectors_;
+	ExactContentIndex<UnitaryHandle> unitaries_;
+	ExactContentIndex<IsometryHandle> isometries_;
+	ExactContentIndex<DiagonalHandle> diagonals_;
+	ExactContentIndex<PauliHandle> paulis_;
+	ExactContentIndex<DenseProjectorHandle> dense_projectors_;
+	ExactContentIndex<ProjectorHandle> projectors_;
+	PhysicalContentSet<UnitaryHandle> physical_unitaries_;
+	PhysicalContentSet<IsometryHandle> physical_isometries_;
+	PhysicalContentSet<DiagonalHandle> physical_diagonals_;
+	PhysicalContentSet<PauliHandle> physical_paulis_;
+	PhysicalContentSet<DenseProjectorHandle> physical_dense_projectors_;
+	std::unordered_set<CoordinateProjectorDescriptor const*>
+			physical_coordinate_projectors_;
 };
 
 struct LogicalMemoCount {

@@ -67,6 +67,26 @@ TEST_CASE("TempDirectory rejects unsafe prefix and child components",
 	}
 }
 
+TEST_CASE("TempDirectory rejects length-preserving embedded NUL components",
+          "[test-support][temp-directory]") {
+	auto const prefix_storage = std::string{"prefix\0suffix", 13U};
+	auto const prefix =
+			std::string_view{prefix_storage.data(), prefix_storage.size()};
+	REQUIRE(prefix.size() == prefix_storage.size());
+	auto created = TempDirectory::create(prefix);
+	REQUIRE_FALSE(created);
+	CHECK(created.error().code == test::support::TempErrorCode::InvalidName);
+
+	auto sandbox = unwrap(TempDirectory::create("embedded-nul-child"));
+	auto const child_storage = std::string{"payload.h5\0ignored", 18U};
+	auto const child =
+			std::string_view{child_storage.data(), child_storage.size()};
+	REQUIRE(child.size() == child_storage.size());
+	auto made_child = sandbox.child(child);
+	REQUIRE_FALSE(made_child);
+	CHECK(made_child.error().code == test::support::TempErrorCode::InvalidName);
+}
+
 TEST_CASE("TempDirectory retries an atomically occupied UUID candidate",
 		  "[test-support][temp-directory]") {
 	auto container = unwrap(TempDirectory::create("collision-container"));

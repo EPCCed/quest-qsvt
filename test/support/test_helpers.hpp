@@ -39,8 +39,8 @@ inline auto remove_temp_directory(std::filesystem::path const& root,
 struct TempDirectoryTestAccess;
 
 inline auto is_valid_temp_component(std::string_view name) -> bool {
-	if (name.empty() || name == "." || name == ".." ||
-			name.contains('/') || name.contains('\\')) {
+	if (name.empty() || name == "." || name == ".." || name.contains('\0') ||
+	    name.contains('/') || name.contains('\\')) {
 		return false;
 	}
 

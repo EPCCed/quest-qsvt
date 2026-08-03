@@ -10,11 +10,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <Eigen/Core>
+#include <functional>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace qsvt_tools::circuit::detail {
 
@@ -41,7 +45,16 @@ struct ContentDigestWork final {
 	auto operator==(ContentDigestWork const&) const -> bool = default;
 };
 
+struct ExactContentIndexWork final {
+	std::size_t alias_index_lookups{};
+	std::size_t digest_index_lookups{};
+	std::size_t exact_content_comparisons{};
+	auto operator==(ExactContentIndexWork const&) const -> bool = default;
+};
+
 inline thread_local auto active_content_digest_work = ContentDigestWork{};
+inline thread_local auto active_exact_content_index_work =
+		ExactContentIndexWork{};
 inline thread_local bool force_content_digest_collision{};
 
 inline void reset_content_digest_work() noexcept {
@@ -50,6 +63,15 @@ inline void reset_content_digest_work() noexcept {
 
 [[nodiscard]] inline auto content_digest_work() noexcept -> ContentDigestWork {
 	return active_content_digest_work;
+}
+
+inline void reset_exact_content_index_work() noexcept {
+	active_exact_content_index_work = {};
+}
+
+[[nodiscard]] inline auto exact_content_index_work() noexcept
+		-> ExactContentIndexWork {
+	return active_exact_content_index_work;
 }
 
 class ScopedContentDigestCollision final {
@@ -319,18 +341,30 @@ class PayloadContentAccess final {
 		return handle ? handle->content_.get() : nullptr;
 	}
 
-	[[nodiscard]] static auto content_digest(
-			ProjectorHandle const& handle) noexcept -> detail::ContentDigest {
-		assert(handle != nullptr);
-		assert(std::holds_alternative<CoordinateProjector>(*handle));
-		return content_address(handle)->digest_;
-	}
-
 	template <class Handle>
 	[[nodiscard]] static auto content_digest(Handle const& handle) noexcept
 			-> detail::ContentDigest {
 		assert(handle != nullptr);
 		return handle->content_->digest();
+	}
+
+	[[nodiscard]] static auto content_digest(
+			ProjectorHandle const& handle) noexcept -> detail::ContentDigest {
+		assert(handle != nullptr);
+		return std::visit(
+				[&handle](auto const& projector) noexcept {
+					using projector_type = std::remove_cvref_t<decltype(projector)>;
+					if constexpr (std::same_as<projector_type, CoordinateProjector>) {
+						return content_address(handle)->digest_;
+					} else if constexpr (std::same_as<projector_type,
+			                                      IsometryProjector>) {
+						return content_digest(projector.isometry);
+					} else {
+						static_assert(std::same_as<projector_type, DenseProjector>);
+						return content_digest(projector.projector);
+					}
+				},
+				*handle);
 	}
 
 	[[nodiscard]] static auto same_content(UnitaryHandle const& left,
@@ -481,3 +515,97 @@ class PayloadContentAccess final {
 };
 
 }  // namespace qsvt_tools::circuit
+
+namespace qsvt_tools::circuit::detail {
+
+struct ContentDigestHash final {
+	[[nodiscard]] auto operator()(ContentDigest const& digest) const noexcept
+			-> std::size_t {
+		auto const first = std::hash<std::uint64_t>{}(digest.first);
+		auto const second = std::hash<std::uint64_t>{}(digest.second);
+		return first ^
+		       (second + std::size_t{0x9e3779b9U} + (first << 6U) + (first >> 2U));
+	}
+};
+
+template <class Handle>
+using DescriptorPointer = decltype(std::declval<Handle const&>().get());
+
+template <class Handle>
+struct ExactContentIndexResult final {
+	Handle retained;
+	bool first_descriptor{};
+	bool first_content{};
+};
+
+/**
+ * Descriptor-alias fast path followed by digest-bucketed exact comparison.
+ *
+ * A digest only chooses candidates. Equality is always confirmed by
+ * PayloadContentAccess::same_content(), so a collision changes work rather than
+ * correctness. Bucket insertion order preserves first-encounter
+ * canonicalization.
+ */
+template <class Handle>
+class ExactContentIndex final {
+ public:
+	template <class Canonicalize>
+	[[nodiscard]] auto intern(Handle const& handle, Canonicalize&& canonicalize)
+			-> ExactContentIndexResult<Handle> {
+		++testing::active_exact_content_index_work.alias_index_lookups;
+		auto const descriptor = handle.get();
+		if (auto const alias = aliases_.find(descriptor); alias != aliases_.end()) {
+			return ExactContentIndexResult<Handle>{
+					.retained = alias->second,
+					.first_descriptor = false,
+					.first_content = false,
+			};
+		}
+
+		++testing::active_exact_content_index_work.digest_index_lookups;
+		auto const digest = PayloadContentAccess::content_digest(handle);
+		auto bucket = buckets_.find(digest);
+		if (bucket != buckets_.end()) {
+			auto const equal = std::ranges::find_if(
+					bucket->second, [&handle](Handle const& candidate) {
+						++testing::active_exact_content_index_work
+								.exact_content_comparisons;
+						return PayloadContentAccess::same_content(handle, candidate);
+					});
+			if (equal != bucket->second.end()) {
+				auto retained = std::invoke(std::forward<Canonicalize>(canonicalize),
+				                            handle, *equal);
+				aliases_.emplace(descriptor, retained);
+				return ExactContentIndexResult<Handle>{
+						.retained = std::move(retained),
+						.first_descriptor = true,
+						.first_content = false,
+				};
+			}
+		} else {
+			bucket = buckets_.try_emplace(digest).first;
+		}
+
+		bucket->second.push_back(handle);
+		aliases_.emplace(descriptor, handle);
+		return ExactContentIndexResult<Handle>{
+				.retained = handle,
+				.first_descriptor = true,
+				.first_content = true,
+		};
+	}
+
+	[[nodiscard]] auto retained_alias(Handle const& source) const
+			-> Handle const* {
+		++testing::active_exact_content_index_work.alias_index_lookups;
+		auto const found = aliases_.find(source.get());
+		return found == aliases_.end() ? nullptr : std::addressof(found->second);
+	}
+
+ private:
+	std::unordered_map<DescriptorPointer<Handle>, Handle> aliases_;
+	std::unordered_map<ContentDigest, std::vector<Handle>, ContentDigestHash>
+			buckets_;
+};
+
+}  // namespace qsvt_tools::circuit::detail
