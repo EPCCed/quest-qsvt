@@ -88,8 +88,15 @@ class PayloadFactoryAccess final {
 	}
 
 	static auto projector_handle(Projector projector) -> ProjectorHandle {
-		return ProjectorHandle{
-				std::make_shared<Projector const>(std::move(projector))};
+		if (auto const* coordinate = std::get_if<CoordinateProjector>(&projector)) {
+			auto const digest = detail::make_digest(
+					detail::ContentKind::coordinate_projector, *coordinate);
+			return ProjectorHandle{
+					std::make_shared<detail::CoordinateProjectorDescriptor const>(
+							std::move(projector), digest)};
+		}
+		return ProjectorHandle{std::make_shared<detail::ProjectorDescriptor const>(
+				std::move(projector))};
 	}
 };
 

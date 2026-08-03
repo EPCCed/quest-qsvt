@@ -240,7 +240,6 @@ TEST_CASE("Coordinate projector failures stop their logical instruction stream",
 									DecodedCoordinateProjector{
 											.arity = 2U,
 											.dimension = 4U,
-											.projector_identity = projector_handle->get(),
 											.projector = std::cref(projector),
 											.targets = targets,
 											.controls = controls,

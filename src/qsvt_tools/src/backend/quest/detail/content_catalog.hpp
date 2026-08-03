@@ -26,6 +26,7 @@ class TypedContentCatalog;
 namespace testing {
 struct ContentCatalogProbe;
 }
+struct ContentIdHash;
 
 struct ContentCatalogCounts final {
 	std::size_t unitaries{};
@@ -33,6 +34,7 @@ struct ContentCatalogCounts final {
 	std::size_t diagonals{};
 	std::size_t paulis{};
 	std::size_t dense_projectors{};
+	std::size_t coordinate_projectors{};
 };
 
 struct ContentCatalogWork final {
@@ -79,7 +81,14 @@ class ContentId final {
 
 	template <class Handle>
 	friend class content_catalog_detail::TypedContentCatalog;
+	friend struct ContentIdHash;
 	friend struct testing::ContentCatalogProbe;
+};
+
+struct ContentIdHash final {
+	[[nodiscard]] auto operator()(ContentId id) const noexcept -> std::size_t {
+		return std::hash<std::size_t>{}(id.ordinal_);
+	}
 };
 
 namespace content_catalog_detail {
@@ -181,6 +190,11 @@ class TypedContentCatalog final {
 		return blocks;
 	}
 
+	[[nodiscard]] auto retains_alias(
+			ContentPointer<Handle> address) const noexcept -> bool {
+		return aliases_.contains(address);
+	}
+
  private:
 	std::unordered_map<ContentPointer<Handle>, AliasEntry<Handle>> aliases_;
 	std::unordered_map<circuit::detail::ContentDigest,
@@ -203,12 +217,14 @@ class PreparationContentCatalog final {
 		diagonals_.reserve(counts.diagonals);
 		paulis_.reserve(counts.paulis);
 		dense_projectors_.reserve(counts.dense_projectors);
+		coordinate_projectors_.reserve(counts.coordinate_projectors);
 	}
 
 	template <class Handle>
 	[[nodiscard]] auto intern(Handle const& handle)
 			-> std::expected<ContentId, ContentCatalogIssue> {
-		return selected<Handle>().intern(handle, next_ordinal_, ordinal_limit_, work_);
+		return selected<Handle>().intern(handle, next_ordinal_, ordinal_limit_,
+		                                 work_);
 	}
 
  private:
@@ -222,6 +238,8 @@ class PreparationContentCatalog final {
 			return diagonals_;
 		} else if constexpr (std::same_as<Handle, circuit::PauliHandle>) {
 			return paulis_;
+		} else if constexpr (std::same_as<Handle, circuit::ProjectorHandle>) {
+			return coordinate_projectors_;
 		} else {
 			static_assert(std::same_as<Handle, circuit::DenseProjectorHandle>);
 			return dense_projectors_;
@@ -240,6 +258,8 @@ class PreparationContentCatalog final {
 	content_catalog_detail::TypedContentCatalog<circuit::PauliHandle> paulis_;
 	content_catalog_detail::TypedContentCatalog<circuit::DenseProjectorHandle>
 			dense_projectors_;
+	content_catalog_detail::TypedContentCatalog<circuit::ProjectorHandle>
+			coordinate_projectors_;
 
 	friend struct testing::ContentCatalogProbe;
 };
@@ -257,7 +277,8 @@ struct ContentCatalogProbe final {
 		       catalog.isometries_.retained_count() +
 		       catalog.diagonals_.retained_count() +
 		       catalog.paulis_.retained_count() +
-		       catalog.dense_projectors_.retained_count();
+		       catalog.dense_projectors_.retained_count() +
+		       catalog.coordinate_projectors_.retained_count();
 	}
 
 	[[nodiscard]] static auto work(
@@ -271,7 +292,15 @@ struct ContentCatalogProbe final {
 		       catalog.isometries_.backing_blocks() +
 		       catalog.diagonals_.backing_blocks() +
 		       catalog.paulis_.backing_blocks() +
-		       catalog.dense_projectors_.backing_blocks();
+		       catalog.dense_projectors_.backing_blocks() +
+		       catalog.coordinate_projectors_.backing_blocks();
+	}
+
+	[[nodiscard]] static auto retains_coordinate_alias(
+			PreparationContentCatalog const& catalog,
+			circuit::detail::CoordinateProjectorDescriptor const* address) noexcept
+			-> bool {
+		return catalog.coordinate_projectors_.retains_alias(address);
 	}
 };
 

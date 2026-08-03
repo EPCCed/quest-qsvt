@@ -30,6 +30,7 @@ using namespace qsvt_tools::circuit;
 using namespace qsvt_tools::gates;
 namespace testing = qsvt_tools::circuit::detail::testing;
 namespace numeric_testing = qsvt_tools::circuit::testing;
+namespace circuit_detail = qsvt_tools::circuit::detail;
 using qsvt_tools::circuit::detail::PayloadValue;
 
 constexpr auto first_fingerprint = NumericEnvironmentFingerprint{
@@ -66,6 +67,17 @@ auto make_basis_isometry(Eigen::Index rows) -> IsometryHandle {
 	auto value = Eigen::MatrixXcd::Zero(rows, 1).eval();
 	value(0, 0) = 1.0;
 	auto made = make_isometry(std::move(value));
+	REQUIRE(made);
+	return *made;
+}
+
+auto coordinate_projector(std::size_t dimension,
+                          std::vector<std::size_t> basis_indices)
+		-> ProjectorHandle {
+	auto made = make_projector(CoordinateProjector{
+			.dimension = dimension,
+			.basis_indices = std::move(basis_indices),
+	});
 	REQUIRE(made);
 	return *made;
 }
@@ -164,6 +176,98 @@ TEST_CASE("A digest collision cannot merge unequal numerical content",
 	auto const stats = storage_stats(*frozen);
 	CHECK(stats.unique_unitary_payload_count == 2U);
 	CHECK(stats.physically_retained_numerical_content_count == 2U);
+}
+
+TEST_CASE("Coordinate projector content is canonical and exactly compared",
+          "[circuit][content-identity][projector][coordinate]") {
+	auto const first = coordinate_projector(8U, {4U, 0U, 1U});
+	auto const equal = coordinate_projector(8U, {1U, 4U, 0U});
+	auto const one_index = coordinate_projector(8U, {0U, 1U, 5U});
+	auto const one_dimension = coordinate_projector(16U, {0U, 1U, 4U});
+
+	CHECK(testing::exact_projector_equal(first, equal));
+	CHECK_FALSE(testing::exact_projector_equal(first, one_index));
+	CHECK_FALSE(testing::exact_projector_equal(first, one_dimension));
+	CHECK(testing::content_token(first) != testing::content_token(equal));
+}
+
+TEST_CASE("One freeze pool shares equal coordinate projector storage",
+          "[circuit][content-identity][pool][projector][coordinate]") {
+	auto const first = coordinate_projector(8U, {0U, 1U, 4U});
+	auto const equal = coordinate_projector(8U, {4U, 1U, 0U});
+	REQUIRE(first.get() != equal.get());
+
+	auto frozen = freeze(
+			sequence(
+					gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, first}),
+					gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, equal})),
+			RegisterShape{3U});
+	REQUIRE(frozen);
+	auto const payloads = testing::inspect_payloads(*frozen);
+	REQUIRE(payloads.size() == 2U);
+	auto const retained_first = std::get<ProjectorHandle>(payloads[0]);
+	auto const retained_equal = std::get<ProjectorHandle>(payloads[1]);
+	CHECK(testing::content_token(retained_first) ==
+	      testing::content_token(retained_equal));
+
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.unique_projector_payload_count == 1U);
+	CHECK(stats.unique_projector_payload_bytes == 3U * sizeof(std::size_t));
+	CHECK(stats.physically_retained_payload_content_bytes ==
+	      3U * sizeof(std::size_t));
+}
+
+TEST_CASE("Projector storage stats account for coordinate digests exactly",
+          "[circuit][content-identity][projector][stats]") {
+	auto const coordinate = coordinate_projector(2U, {0U});
+	auto coordinate_circuit = freeze(
+			gate(ProjectorReflection{{Qubit{0U}}, coordinate}), RegisterShape{1U});
+	REQUIRE(coordinate_circuit);
+	auto const coordinate_stats = storage_stats(*coordinate_circuit);
+
+	auto const isometry = make_basis_isometry(2);
+	auto const wrapper = make_projector(IsometryProjector{isometry});
+	REQUIRE(wrapper);
+	auto wrapper_circuit = freeze(
+			gate(ProjectorReflection{{Qubit{0U}}, *wrapper}), RegisterShape{1U});
+	REQUIRE(wrapper_circuit);
+	auto const wrapper_stats = storage_stats(*wrapper_circuit);
+
+	STATIC_REQUIRE(sizeof(circuit_detail::CoordinateProjectorDescriptor) >
+	               sizeof(circuit_detail::ProjectorDescriptor));
+	CHECK(coordinate_stats.payload_descriptor_evidence_count == 1U);
+	CHECK(coordinate_stats.payload_descriptor_evidence_bytes ==
+	      sizeof(circuit_detail::CoordinateProjectorDescriptor));
+	CHECK(coordinate_stats.physically_retained_payload_content_bytes ==
+	      sizeof(std::size_t));
+	CHECK(coordinate_stats.total_unique_persistent_host_bytes ==
+	      coordinate_stats.graph_capacity_bytes + sizeof(std::size_t) +
+	          sizeof(circuit_detail::CoordinateProjectorDescriptor));
+
+	CHECK(wrapper_stats.payload_descriptor_evidence_count == 2U);
+	CHECK(wrapper_stats.payload_descriptor_evidence_bytes ==
+	      sizeof(circuit_detail::ProjectorDescriptor) + sizeof(IsometryPayload));
+}
+
+TEST_CASE("A coordinate digest collision cannot merge unequal structure",
+          "[circuit][content-identity][collision][projector][coordinate]") {
+	auto const collision = testing::ScopedContentDigestCollision{};
+	auto const first = coordinate_projector(8U, {0U, 1U, 4U});
+	auto const one_index = coordinate_projector(8U, {0U, 1U, 5U});
+	REQUIRE_FALSE(testing::exact_projector_equal(first, one_index));
+
+	auto frozen = freeze(
+			sequence(
+					gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}}, first}),
+					gate(ProjectorReflection{{Qubit{0U}, Qubit{1U}, Qubit{2U}},
+	                                 one_index})),
+			RegisterShape{3U});
+	REQUIRE(frozen);
+	auto const payloads = testing::inspect_payloads(*frozen);
+	REQUIRE(payloads.size() == 2U);
+	CHECK(testing::content_token(std::get<ProjectorHandle>(payloads[0])) !=
+	      testing::content_token(std::get<ProjectorHandle>(payloads[1])));
+	CHECK(storage_stats(*frozen).unique_projector_payload_count == 2U);
 }
 
 TEST_CASE("Isometry projector wrappers retain exact flattened descriptors",

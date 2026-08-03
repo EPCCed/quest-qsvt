@@ -40,6 +40,19 @@
 #pragma STDC FENV_ACCESS ON
 
 namespace qsvt_tools::circuit {
+
+auto ProjectorHandle::get() const noexcept -> Projector const* {
+	return owner_ == nullptr ? nullptr : std::addressof(owner_->value());
+}
+
+auto ProjectorHandle::operator*() const noexcept -> Projector const& {
+	return owner_->value();
+}
+
+auto ProjectorHandle::operator->() const noexcept -> Projector const* {
+	return get();
+}
+
 namespace {
 
 auto error(BuildErrorCode code) -> BuildError {

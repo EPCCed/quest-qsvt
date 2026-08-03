@@ -958,8 +958,10 @@ auto prepare_application(InstructionView const& view,
 			}
 			if (auto* coordinate =
 			        std::get_if<DecodedCoordinateProjector>(&*decoded)) {
-				auto const cover_index =
-						context.coordinate_covers.find(coordinate->projector_identity);
+				auto const& handle =
+						std::get<circuit::ProjectorHandle>(view.payloads[0]);
+				auto const content = context.cache.content_id(handle);
+				auto const cover_index = context.coordinate_covers.find(content);
 				if (!cover_index) {
 					return std::unexpected(instruction_issue(
 							InstructionIssueCode::invalid, InstructionField::payloads,
@@ -967,8 +969,13 @@ auto prepare_application(InstructionView const& view,
 				}
 				auto const cover = context.coordinate_covers.cubes(*cover_index);
 				prepared.dense_mix = DenseMixProfile::none;
+				auto const phase = coordinate->transform == ProjectorTransform::phase
+				                       ? view.scalars[0]
+				                       : 0.0;
 				prepared.operation = PreparedCoordinateProjector{
 						.decoded = *coordinate,
+						.application = coordinate_projector_application_key(
+								content, phase, instruction.orientation, coordinate->transform),
 						.cover_index = *cover_index,
 						.predicted_native_calls =
 								predicted_coordinate_native_calls(*coordinate, cover),
@@ -1081,7 +1088,9 @@ auto prepare_application(InstructionView const& view,
 		        std::get_if<PreparedCoordinateProjector>(&prepared.operation)) {
 			auto const cover =
 					context.coordinate_covers.cubes(coordinate->cover_index);
-			if (auto certified = prove_coordinate(coordinate->decoded, cover, proof);
+			if (auto certified = prove_coordinate(
+							coordinate->decoded, cover,
+							proof_context(view, context, coordinate->application));
 			    !certified) {
 				return std::unexpected(proof_failure(view, certified.error()));
 			}
@@ -1460,7 +1469,7 @@ using detail::name;
 	return prepare_error(
 			PrepareErrorCode::size_overflow,
 			fmt::format("content catalog exhausted: current={} capacity={}",
-			            issue.current_size, issue.capacity));
+	                issue.current_size, issue.capacity));
 }
 
 [[nodiscard]] auto map_scratch_issue(detail::ScratchIssue const& issue)
@@ -1967,7 +1976,19 @@ auto detail::PreparationTransactionAccess::prepare(
 		}
 
 		observer.enter(detail::PreparationStage::storage_and_reserve_factories);
-		auto cover_plan = detail::CoordinateCoverCache::plan(impl->lowered);
+		auto cache = detail::NativeMatrixCache<detail::QuestNativeApi>::create(
+				impl->native_api, planned->native_cache,
+				controls.content_catalog_limits);
+		if (!cache) {
+			return std::unexpected(map_preparation_variant(cache.error()));
+		}
+		impl->cache.emplace(std::move(*cache));
+		if (auto cataloged = impl->cache->catalog_payloads(impl->lowered.payloads);
+		    !cataloged) {
+			return std::unexpected(map_content_catalog_issue(cataloged.error()));
+		}
+		auto cover_plan = detail::CoordinateCoverCache::plan(
+				impl->lowered, impl->cache->active_content_catalog());
 		if (!cover_plan) {
 			return std::unexpected(map_scratch_issue(cover_plan.error()));
 		}
@@ -2024,17 +2045,6 @@ auto detail::PreparationTransactionAccess::prepare(
 				impl->lowered.controls, impl->buffers.states.begin(),
 				[](circuit::Control control) { return control.on ? 1 : 0; });
 
-		auto cache = detail::NativeMatrixCache<detail::QuestNativeApi>::create(
-				impl->native_api, planned->native_cache,
-				controls.content_catalog_limits);
-		if (!cache) {
-			return std::unexpected(map_preparation_variant(cache.error()));
-		}
-		impl->cache.emplace(std::move(*cache));
-		if (auto cataloged = impl->cache->catalog_payloads(impl->lowered.payloads);
-		    !cataloged) {
-			return std::unexpected(map_content_catalog_issue(cataloged.error()));
-		}
 		auto coordinate_covers = detail::CoordinateCoverCache::prepare(*cover_plan);
 		if (!coordinate_covers) {
 			return std::unexpected(map_scratch_issue(coordinate_covers.error()));
@@ -2151,9 +2161,9 @@ auto detail::PreparationTransactionAccess::content_catalog_active(
 	assert(prepared.impl_->cache.has_value());
 	assert(prepared.impl_->scratch.has_value());
 	return detail::testing::NativeCacheProbe::content_catalog_active(
-			       *prepared.impl_->cache) ||
+						 *prepared.impl_->cache) ||
 	       detail::testing::StructuredStorageProbe::content_catalog_active(
-			       *prepared.impl_->scratch);
+						 *prepared.impl_->scratch);
 }
 
 auto detail::PreparationTransactionAccess::content_catalog_backing_blocks(

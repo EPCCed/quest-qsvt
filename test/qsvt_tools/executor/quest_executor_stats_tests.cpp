@@ -452,6 +452,36 @@ TEST_CASE("Equal independent imports do not duplicate native logical storage",
 	      stats.native_host_element_bytes);
 }
 
+TEST_CASE("Equal independent coordinate imports compile one structural cover",
+          "[quest_executor][quest_executor_stats][cache][coordinate]") {
+	auto first_payload = circuit::make_projector(circuit::CoordinateProjector{
+			.dimension = 8U,
+			.basis_indices = {0U, 1U, 4U},
+	});
+	auto second_payload = circuit::make_projector(circuit::CoordinateProjector{
+			.dimension = 8U,
+			.basis_indices = {4U, 1U, 0U},
+	});
+	REQUIRE(first_payload);
+	REQUIRE(second_payload);
+	REQUIRE(first_payload->get() != second_payload->get());
+	auto const targets = std::vector<Qubit>{Qubit{0U}, Qubit{1U}, Qubit{2U}};
+	auto first = frozen(
+			circuit::gate(gates::ProjectorReflection{targets, *first_payload}), 3U);
+	auto second = frozen(
+			circuit::gate(gates::ProjectorReflection{targets, *second_payload}), 3U);
+	auto source = frozen(circuit::sequence(first, second), 3U);
+
+	auto prepared = QuESTExecutor{}.prepare(source);
+	REQUIRE(prepared);
+	auto const stats = prepared->stats();
+	CHECK(stats.coordinate_projector_compilations == 1U);
+	CHECK(stats.coordinate_projector_cache_hits == 1U);
+	CHECK(stats.coordinate_cover_cubes == 2U);
+	CHECK(stats.coordinate_cover_cube_capacity == 3U);
+	CHECK(stats.coordinate_uncompressed_selected_count == 3U);
+}
+
 TEST_CASE(
 		"Cold execution reports preparation while prepared execution does not",
 		"[quest_executor][quest_executor_stats][cold]") {

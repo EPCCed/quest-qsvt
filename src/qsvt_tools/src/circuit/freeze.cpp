@@ -265,7 +265,10 @@ class ContentPool final {
 		return std::visit(
 				[this, &descriptor](auto const& projector) -> PayloadValue {
 					using projector_type = std::remove_cvref_t<decltype(projector)>;
-					if constexpr (std::same_as<projector_type, IsometryProjector>) {
+					if constexpr (std::same_as<projector_type, CoordinateProjector>) {
+						return intern_numerical(descriptor, coordinate_projectors_);
+					} else if constexpr (std::same_as<projector_type,
+			                                      IsometryProjector>) {
 						return PayloadContentAccess::share_nested_content(
 								descriptor,
 								retained_descriptor(projector.isometry, isometry_rewrites_));
@@ -342,6 +345,7 @@ class ContentPool final {
 	std::vector<IsometryHandle> isometries_;
 	std::vector<DiagonalHandle> diagonals_;
 	std::vector<DenseProjectorHandle> dense_projectors_;
+	std::vector<ProjectorHandle> coordinate_projectors_;
 	std::vector<DescriptorRewrite<IsometryHandle>> isometry_rewrites_;
 	std::vector<DescriptorRewrite<DenseProjectorHandle>>
 			dense_projector_rewrites_;

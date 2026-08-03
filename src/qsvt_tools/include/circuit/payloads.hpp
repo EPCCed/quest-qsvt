@@ -14,20 +14,21 @@
 
 namespace qsvt_tools::circuit {
 
+class PayloadFactoryAccess;
+class PayloadContentAccess;
+class PayloadNumericsAccess;
+
 namespace detail {
 template <class Value>
 class PayloadContent;
-}
+class ProjectorDescriptor;
+}  // namespace detail
 
 class UnitaryPayload;
 class IsometryPayload;
 class DiagonalPayload;
 class PauliPayload;
 class DenseProjectorPayload;
-class PayloadFactoryAccess;
-class PayloadContentAccess;
-class PayloadNumericsAccess;
-
 using UnitaryHandle = std::shared_ptr<UnitaryPayload const>;
 using IsometryHandle = std::shared_ptr<IsometryPayload const>;
 using DiagonalHandle = std::shared_ptr<DiagonalPayload const>;
@@ -223,15 +224,9 @@ class ProjectorHandle final {
 	[[nodiscard]] explicit operator bool() const noexcept {
 		return static_cast<bool>(owner_);
 	}
-	[[nodiscard]] auto get() const noexcept -> Projector const* {
-		return owner_.get();
-	}
-	[[nodiscard]] auto operator*() const noexcept -> Projector const& {
-		return *owner_;
-	}
-	[[nodiscard]] auto operator->() const noexcept -> Projector const* {
-		return owner_.get();
-	}
+	[[nodiscard]] auto get() const noexcept -> Projector const*;
+	[[nodiscard]] auto operator*() const noexcept -> Projector const&;
+	[[nodiscard]] auto operator->() const noexcept -> Projector const*;
 
 	friend auto operator==(ProjectorHandle const&,
 	                       ProjectorHandle const&) noexcept -> bool = default;
@@ -241,10 +236,11 @@ class ProjectorHandle final {
 	}
 
  private:
-	explicit ProjectorHandle(std::shared_ptr<Projector const> owner) noexcept
+	explicit ProjectorHandle(
+			std::shared_ptr<detail::ProjectorDescriptor const> owner) noexcept
 			: owner_{std::move(owner)} {}
 
-	std::shared_ptr<Projector const> owner_;
+	std::shared_ptr<detail::ProjectorDescriptor const> owner_;
 
 	friend class PayloadFactoryAccess;
 	friend class PayloadContentAccess;

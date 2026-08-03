@@ -71,6 +71,17 @@ using RealNativeCache = NativeMatrixCache<QuestNativeApi>;
 	return *payload;
 }
 
+[[nodiscard]] auto make_coordinate_projector(
+		std::size_t dimension,
+		std::vector<std::size_t> basis_indices) -> circuit::ProjectorHandle {
+	auto payload = circuit::make_projector(circuit::CoordinateProjector{
+			.dimension = dimension,
+			.basis_indices = std::move(basis_indices),
+	});
+	REQUIRE(payload);
+	return *payload;
+}
+
 [[nodiscard]] auto validated_program(LoweredProgram const& program)
 		-> ValidatedLoweredProgram {
 	auto fingerprint = circuit::capture_numeric_environment();
@@ -697,8 +708,8 @@ TEST_CASE("Application keys use tagged semantic alternatives",
 	auto payload = make_asymmetric_unitary();
 	auto const content = catalog.intern(payload);
 	REQUIRE(content);
-	auto const dense =
-			ApplicationKey{DenseApplicationKey{*content, gates::Orientation::forward}};
+	auto const dense = ApplicationKey{
+			DenseApplicationKey{*content, gates::Orientation::forward}};
 	auto const diagonal = ApplicationKey{
 			DiagonalApplicationKey{*content, gates::Orientation::forward}};
 	CHECK(application_key_is_valid(dense));
@@ -728,11 +739,89 @@ TEST_CASE("Application keys use tagged semantic alternatives",
 	CHECK(baseline != projector(0.0, gates::Orientation::forward,
 	                            ProjectorView::direct,
 	                            ProjectorTransform::reflection));
+	auto coordinate_payload = make_coordinate_projector(4U, {0U, 3U});
+	auto coordinate_content = catalog.intern(coordinate_payload);
+	REQUIRE(coordinate_content);
+	auto const coordinate = [&](double phase, gates::Orientation orientation,
+	                            ProjectorTransform transform) {
+		return coordinate_projector_application_key(*coordinate_content, phase,
+		                                            orientation, transform);
+	};
+	auto const coordinate_baseline =
+			coordinate(0.0, gates::Orientation::forward, ProjectorTransform::phase);
+	CHECK(coordinate_baseline == coordinate(-0.0, gates::Orientation::forward,
+	                                        ProjectorTransform::phase));
+	CHECK(coordinate_baseline != coordinate(0.25, gates::Orientation::forward,
+	                                        ProjectorTransform::phase));
+	CHECK(coordinate_baseline != coordinate(0.0, gates::Orientation::adjoint,
+	                                        ProjectorTransform::phase));
+	CHECK(coordinate_baseline != coordinate(0.0, gates::Orientation::forward,
+	                                        ProjectorTransform::reflection));
+	CHECK(coordinate_baseline !=
+	      structured_projector_application_key(
+						*coordinate_content, 0.0, gates::Orientation::forward,
+						ProjectorView::direct, ProjectorTransform::phase));
 	auto const pauli = ApplicationKey{PauliApplicationKey{
 			*content, normalized_parameter_bits(0.0), gates::Orientation::forward,
 			PauliApplicationMode::string}};
 	auto const inline_application = ApplicationKey{InlineApplicationKey{}};
 	CHECK(pauli != inline_application);
+}
+
+TEST_CASE("Coordinate content IDs require exact structural equality",
+          "[quest_executor][cache][content][coordinate]") {
+	auto catalog = PreparationContentCatalog{};
+	auto const first = make_coordinate_projector(8U, {0U, 1U, 4U});
+	auto const equal = make_coordinate_projector(8U, {4U, 1U, 0U});
+	auto const one_index = make_coordinate_projector(8U, {0U, 1U, 5U});
+	auto const one_dimension = make_coordinate_projector(16U, {0U, 1U, 4U});
+
+	auto const first_id = catalog.intern(first);
+	auto const equal_id = catalog.intern(equal);
+	auto const index_id = catalog.intern(one_index);
+	auto const dimension_id = catalog.intern(one_dimension);
+	REQUIRE(first_id);
+	REQUIRE(equal_id);
+	REQUIRE(index_id);
+	REQUIRE(dimension_id);
+	CHECK(*equal_id == *first_id);
+	CHECK(*index_id != *first_id);
+	CHECK(*dimension_id != *first_id);
+	CHECK(testing::ContentCatalogProbe::retained_count(catalog) == 3U);
+}
+
+TEST_CASE("Coordinate digest collisions still require exact structure",
+          "[quest_executor][cache][content][coordinate][collision]") {
+	auto const collision =
+			circuit::detail::testing::ScopedContentDigestCollision{};
+	auto catalog = PreparationContentCatalog{};
+	auto const first = make_coordinate_projector(8U, {0U, 1U, 4U});
+	auto const unequal = make_coordinate_projector(8U, {0U, 1U, 5U});
+	auto const first_id = catalog.intern(first);
+	auto const unequal_id = catalog.intern(unequal);
+	REQUIRE(first_id);
+	REQUIRE(unequal_id);
+	CHECK(*first_id != *unequal_id);
+	CHECK(testing::ContentCatalogProbe::work(catalog).exact_content_comparisons ==
+	      1U);
+}
+
+TEST_CASE("Coordinate aliases are retained against address reuse",
+          "[quest_executor][cache][content][coordinate][lifetime]") {
+	auto catalog = PreparationContentCatalog{};
+	auto first = make_coordinate_projector(8U, {0U, 1U, 4U});
+	auto const* first_address =
+			circuit::PayloadContentAccess::content_address(first);
+	auto const first_id = catalog.intern(first);
+	REQUIRE(first_id);
+	first = {};
+	CHECK(testing::ContentCatalogProbe::retains_coordinate_alias(catalog,
+	                                                             first_address));
+
+	auto different = make_coordinate_projector(8U, {0U, 1U, 5U});
+	auto const different_id = catalog.intern(different);
+	REQUIRE(different_id);
+	CHECK(*different_id != *first_id);
 }
 
 TEST_CASE(
@@ -789,8 +878,8 @@ TEST_CASE("The preparation catalog assigns opaque IDs in first-encounter order",
 
 TEST_CASE("The preparation catalog fails closed at content-ID exhaustion",
           "[quest_executor][cache][content][exhaustion]") {
-	auto catalog = PreparationContentCatalog{
-			ContentCatalogLimits{.max_content_ids = 1U}};
+	auto catalog =
+			PreparationContentCatalog{ContentCatalogLimits{.max_content_ids = 1U}};
 	auto first = make_asymmetric_unitary();
 	auto second = make_complex_diagonal();
 	auto first_id = catalog.intern(first);

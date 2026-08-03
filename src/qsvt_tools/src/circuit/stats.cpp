@@ -273,8 +273,17 @@ class PayloadAccounting final {
 			return;
 		}
 		checked_.add_count(stats_.payload_descriptor_evidence_count, 1U);
+		auto const descriptor_bytes = std::visit(
+				[]<class ProjectorType>(ProjectorType const&) constexpr {
+					if constexpr (std::same_as<ProjectorType, CoordinateProjector>) {
+						return sizeof(detail::CoordinateProjectorDescriptor);
+					} else {
+						return sizeof(detail::ProjectorDescriptor);
+					}
+				},
+				*handle);
 		checked_.add_bytes(stats_.payload_descriptor_evidence_bytes,
-		                   sizeof(Projector));
+		                   descriptor_bytes);
 		auto const exact = std::ranges::any_of(
 				projectors_, [&handle](ProjectorHandle const& candidate) {
 					return PayloadContentAccess::same_content(handle, candidate);

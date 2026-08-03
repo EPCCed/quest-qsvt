@@ -54,6 +54,15 @@ struct StructuredProjectorApplicationKey final {
 			-> bool = default;
 };
 
+struct CoordinateProjectorApplicationKey final {
+	ContentId content{};
+	std::uint64_t normalized_phase{};
+	gates::Orientation orientation{};
+	ProjectorTransform transform{};
+	auto operator==(CoordinateProjectorApplicationKey const&) const
+			-> bool = default;
+};
+
 enum class PauliApplicationMode : std::uint8_t {
 	string,
 	gadget,
@@ -78,6 +87,7 @@ struct InlineApplicationKey final {
 using ApplicationKey = std::variant<DenseApplicationKey,
                                     DiagonalApplicationKey,
                                     StructuredProjectorApplicationKey,
+                                    CoordinateProjectorApplicationKey,
                                     PauliApplicationKey,
                                     InlineApplicationKey>;
 
@@ -88,7 +98,7 @@ using ApplicationKey = std::variant<DenseApplicationKey,
 				using Key = std::remove_cvref_t<decltype(selected)>;
 				if constexpr (std::same_as<Key, InlineApplicationKey>) {
 					return selected.parameter_count <=
-					       selected.normalized_parameters.size();
+			           selected.normalized_parameters.size();
 				} else {
 					return selected.content.valid();
 				}
@@ -116,6 +126,15 @@ using ApplicationKey = std::variant<DenseApplicationKey,
 		ProjectorTransform transform) noexcept -> ApplicationKey {
 	return StructuredProjectorApplicationKey{
 			content, normalized_parameter_bits(phase), orientation, view, transform};
+}
+
+[[nodiscard]] constexpr auto coordinate_projector_application_key(
+		ContentId content,
+		double phase,
+		gates::Orientation orientation,
+		ProjectorTransform transform) noexcept -> ApplicationKey {
+	return CoordinateProjectorApplicationKey{
+			content, normalized_parameter_bits(phase), orientation, transform};
 }
 
 }  // namespace qsvt_tools::backend::quest::detail

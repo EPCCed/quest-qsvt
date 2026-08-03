@@ -130,8 +130,7 @@ using RealScratchPool = StructuredScratchPool<QuestNativeApi>;
 	return *result;
 }
 
-[[nodiscard]] auto basis_isometry(std::size_t rows,
-                                  std::size_t selected_row)
+[[nodiscard]] auto basis_isometry(std::size_t rows, std::size_t selected_row)
 		-> circuit::IsometryHandle {
 	auto value = Eigen::MatrixXcd{
 			Eigen::MatrixXcd::Zero(static_cast<Eigen::Index>(rows), 1)};
@@ -1659,37 +1658,43 @@ TEST_CASE("Coordinate cube merging finds non-prefix logical halfspaces",
 						CoordinateCube{.fixed_mask = 1U, .fixed_bits = 0U}});
 }
 
-TEST_CASE("Coordinate cover cache deduplicates identity but not equal values",
+TEST_CASE("Coordinate cover cache deduplicates exact structural content",
           "[quest_executor][scratch][coordinate][cover][cache]") {
 	auto first = coordinate_projector(8U, {0U, 1U, 4U});
 	auto equal_but_distinct = coordinate_projector(8U, {0U, 1U, 4U});
 	auto program = LoweredProgram{};
 	program.payloads = {first, first, equal_but_distinct};
-	auto plan = CoordinateCoverCache::plan(program);
+	auto catalog = PreparationContentCatalog{};
+	auto plan = CoordinateCoverCache::plan(program, catalog);
 	REQUIRE(plan);
-	CHECK(plan->unique_entries == 2U);
-	CHECK(plan->cube_capacity == 6U);
+	CHECK(plan->unique_entries == 1U);
+	CHECK(plan->cube_capacity == 3U);
 	CHECK(plan->coordinate_instructions == 3U);
-	CHECK(plan->cache_hits == 1U);
-	CHECK(plan->uncompressed_selected_count == 6U);
-	REQUIRE(plan->entries.size() == 2U);
-	CHECK(plan->entries[0U].projector.get() != plan->entries[1U].projector.get());
+	CHECK(plan->cache_hits == 2U);
+	CHECK(plan->uncompressed_selected_count == 3U);
+	REQUIRE(plan->entries.size() == 1U);
+	auto const first_content = catalog.intern(first);
+	auto const equal_content = catalog.intern(equal_but_distinct);
+	REQUIRE(first_content);
+	REQUIRE(equal_content);
+	CHECK(*first_content == *equal_content);
+	CHECK(plan->entries.front().content == *first_content);
 	auto cache = CoordinateCoverCache::prepare(*plan);
 	REQUIRE(cache);
 	CHECK(cache->stats() ==
-	      CoordinateCoverCacheStats{.unique_entries = 2U,
-	                                .cubes = 4U,
-	                                .cube_capacity = 6U,
-	                                .cache_hits = 1U,
-	                                .uncompressed_selected_count = 6U});
-	REQUIRE(cache->find(first.get()));
-	REQUIRE(cache->find(equal_but_distinct.get()));
-	CHECK(*cache->find(first.get()) != *cache->find(equal_but_distinct.get()));
+	      CoordinateCoverCacheStats{.unique_entries = 1U,
+	                                .cubes = 2U,
+	                                .cube_capacity = 3U,
+	                                .cache_hits = 2U,
+	                                .uncompressed_selected_count = 3U});
+	REQUIRE(cache->find(*first_content));
+	REQUIRE(cache->find(*equal_content));
+	CHECK(*cache->find(*first_content) == *cache->find(*equal_content));
 }
 
-TEST_CASE("Coordinate cover plans own projector identities through preparation",
+TEST_CASE("Coordinate cover plans own structural content through preparation",
           "[quest_executor][scratch][coordinate][cover][lifetime]") {
-	auto identity = static_cast<void const*>(nullptr);
+	auto content = ContentId{};
 	auto cache = [&]() -> std::expected<CoordinateCoverCache, ScratchIssue> {
 		auto plan = [] {
 			auto program = LoweredProgram{};
@@ -1698,19 +1703,20 @@ TEST_CASE("Coordinate cover plans own projector identities through preparation",
 		}();
 		REQUIRE(plan);
 		REQUIRE(plan->entries.size() == 1U);
-		identity = plan->entries.front().projector.get();
+		content = plan->entries.front().content;
 		return CoordinateCoverCache::prepare(*plan);
 	}();
 	REQUIRE(cache);
-	REQUIRE(identity != nullptr);
-	REQUIRE(cache->find(identity));
-	CHECK(cache->entry(*cache->find(identity)).projector.get() == identity);
+	REQUIRE(content.valid());
+	REQUIRE(cache->find(content));
+	CHECK(cache->entry(*cache->find(content)).content == content);
 	CHECK(cache->stats().unique_entries == 1U);
 	CHECK(cache->stats().cubes == 2U);
 }
 
 TEST_CASE(
-		"Coordinate cover planning scales logarithmically in distinct identities",
+		"Coordinate cover planning is expected-linear for equal independent "
+    "content",
 		"[quest_executor][scratch][coordinate][cover][scaling]") {
 	constexpr auto count = std::size_t{2048U};
 	auto program = LoweredProgram{};
@@ -1719,22 +1725,25 @@ TEST_CASE(
 	     std::views::iota(std::size_t{}, count)) {
 		program.payloads.emplace_back(coordinate_projector(2U, {0U}));
 	}
+	auto catalog = PreparationContentCatalog{};
 	auto work = testing::CoordinateCoverPlanWork{};
-	auto plan = testing::plan_coordinate_cover(program, work);
+	auto plan = testing::plan_coordinate_cover(program, catalog, work);
 	REQUIRE(plan);
-	CHECK(plan->unique_entries == count);
+	CHECK(plan->unique_entries == 1U);
 	CHECK(plan->coordinate_instructions == count);
-	CHECK(plan->cache_hits == 0U);
-	CHECK(plan->cube_capacity == count);
+	CHECK(plan->cache_hits == count - 1U);
+	CHECK(plan->cube_capacity == 1U);
 	CHECK(work.payloads_scanned == count);
-	CHECK(work.identity_equality_comparisons == count - 1U);
-	auto const logarithm = static_cast<std::size_t>(std::bit_width(count));
-	CHECK(work.identity_order_comparisons <= 4U * count * logarithm);
+	CHECK(work.content_id_lookups == count);
+	auto const catalog_work = testing::ContentCatalogProbe::work(catalog);
+	CHECK(catalog_work.alias_index_lookups == count);
+	CHECK(catalog_work.digest_index_lookups == count);
+	CHECK(catalog_work.exact_content_comparisons == count - 1U);
 
 	auto cache = CoordinateCoverCache::prepare(*plan);
 	REQUIRE(cache);
-	CHECK(cache->stats().unique_entries == count);
-	CHECK(cache->stats().cubes == count);
+	CHECK(cache->stats().unique_entries == 1U);
+	CHECK(cache->stats().cubes == 1U);
 }
 
 TEST_CASE("A coordinate halfspace compiles to one outer-controlled native call",
@@ -2076,9 +2085,9 @@ TEST_CASE("Direct scratch refills share one exact-content certificate scope",
 
 		auto first = complex_isometry(2U);
 		first_lifetime = first;
-		auto first_program = projector_program(
-				isometry_projector(first), {Qubit{0U}}, {}, RequestKind::phase,
-				Orientation::forward, 0.37);
+		auto first_program =
+				projector_program(isometry_projector(first), {Qubit{0U}}, {},
+		                      RequestKind::phase, Orientation::forward, 0.37);
 		auto first_ref = pool->refill_and_sync(first_program, 0U, stats);
 		REQUIRE(first_ref);
 		auto first_proof = [&] {
@@ -2103,9 +2112,9 @@ TEST_CASE("Direct scratch refills share one exact-content certificate scope",
 
 		auto equal = complex_isometry(2U);
 		equal_lifetime = equal;
-		auto equal_program = projector_program(
-				isometry_projector(equal), {Qubit{0U}}, {}, RequestKind::phase,
-				Orientation::forward, 0.37);
+		auto equal_program =
+				projector_program(isometry_projector(equal), {Qubit{0U}}, {},
+		                      RequestKind::phase, Orientation::forward, 0.37);
 		auto equal_ref = pool->refill_and_sync(equal_program, 0U, stats);
 		REQUIRE(equal_ref);
 		CHECK(equal_ref->application == first_ref->application);
@@ -2114,9 +2123,9 @@ TEST_CASE("Direct scratch refills share one exact-content certificate scope",
 		CHECK_FALSE(equal_lifetime.expired());
 
 		auto distinct = basis_isometry(2U, 0U);
-		auto distinct_program = projector_program(
-				isometry_projector(distinct), {Qubit{0U}}, {}, RequestKind::phase,
-				Orientation::forward, 0.37);
+		auto distinct_program =
+				projector_program(isometry_projector(distinct), {Qubit{0U}}, {},
+		                      RequestKind::phase, Orientation::forward, 0.37);
 		auto distinct_ref = pool->refill_and_sync(distinct_program, 0U, stats);
 		REQUIRE(distinct_ref);
 		CHECK(distinct_ref->application != first_ref->application);

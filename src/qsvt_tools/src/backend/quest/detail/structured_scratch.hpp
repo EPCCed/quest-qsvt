@@ -134,7 +134,6 @@ struct DecodedStructuredProjector final {
 struct DecodedCoordinateProjector final {
 	std::uint32_t arity{};
 	std::size_t dimension{};
-	void const* projector_identity{};
 	std::reference_wrapper<circuit::CoordinateProjector const> projector;
 	std::span<circuit::Qubit const> targets;
 	std::span<circuit::Control const> controls;
@@ -338,6 +337,7 @@ struct CoordinateCube final {
 };
 
 struct CoordinateCoverEntry final {
+	ContentId content{};
 	circuit::ProjectorHandle projector;
 	Slice32 cubes{};
 	std::size_t dimension{};
@@ -346,6 +346,7 @@ struct CoordinateCoverEntry final {
 };
 
 struct CoordinateCoverPlanEntry final {
+	ContentId content{};
 	circuit::ProjectorHandle projector;
 	auto operator==(CoordinateCoverPlanEntry const&) const -> bool = default;
 };
@@ -378,9 +379,12 @@ class CoordinateCoverCache final {
  public:
 	[[nodiscard]] static auto plan(LoweredProgram const&)
 			-> std::expected<CoordinateCoverPlan, ScratchIssue>;
+	[[nodiscard]] static auto plan(LoweredProgram const&,
+	                               PreparationContentCatalog&)
+			-> std::expected<CoordinateCoverPlan, ScratchIssue>;
 	[[nodiscard]] static auto prepare(CoordinateCoverPlan const&)
 			-> std::expected<CoordinateCoverCache, ScratchIssue>;
-	[[nodiscard]] auto find(void const* projector_identity) const noexcept
+	[[nodiscard]] auto find(ContentId content) const noexcept
 			-> std::optional<std::size_t>;
 	[[nodiscard]] auto entry(std::size_t index) const noexcept
 			-> CoordinateCoverEntry const&;
@@ -440,11 +444,11 @@ namespace testing {
 
 struct CoordinateCoverPlanWork final {
 	std::size_t payloads_scanned{};
-	std::size_t identity_order_comparisons{};
-	std::size_t identity_equality_comparisons{};
+	std::size_t content_id_lookups{};
 };
 
 [[nodiscard]] auto plan_coordinate_cover(LoweredProgram const&,
+                                         PreparationContentCatalog&,
                                          CoordinateCoverPlanWork&)
 		-> std::expected<CoordinateCoverPlan, ScratchIssue>;
 
@@ -581,8 +585,8 @@ struct StructuredStorageProbe final {
 	[[nodiscard]] static auto content_catalog_backing_blocks(
 			StructuredScratchPool<Api> const& pool) noexcept -> std::size_t {
 		return pool.direct_catalog_ != nullptr
-		             ? ContentCatalogProbe::backing_blocks(*pool.direct_catalog_)
-		             : 0U;
+		           ? ContentCatalogProbe::backing_blocks(*pool.direct_catalog_)
+		           : 0U;
 	}
 };
 
@@ -740,7 +744,7 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 				} else {
 					return direct_catalog_->intern(
 							std::get<circuit::DenseProjectorHandle>(
-							program.payloads[lowered.payloads.offset + 1U]));
+									program.payloads[lowered.payloads.offset + 1U]));
 				}
 			},
 			request.matrix);

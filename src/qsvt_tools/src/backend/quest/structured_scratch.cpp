@@ -13,6 +13,7 @@
 #include <ranges>
 #include <span>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -353,7 +354,6 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 							DecodedCoordinateProjector{
 									.arity = arity,
 									.dimension = dimension,
-									.projector_identity = outer.get(),
 									.projector = projector,
 									.targets = targets,
 									.controls = controls,
@@ -586,6 +586,7 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 
 [[nodiscard]] auto plan_coordinate_cover_impl(
 		LoweredProgram const& program,
+		PreparationContentCatalog& catalog,
 		testing::CoordinateCoverPlanWork* work)
 		-> std::expected<CoordinateCoverPlan, ScratchIssue> {
 	auto result = CoordinateCoverPlan{};
@@ -595,6 +596,8 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 				0U, 0U, program.payloads.size(), result.entries.max_size()));
 	}
 	result.entries.reserve(program.payloads.size());
+	auto seen = std::unordered_set<ContentId, ContentIdHash>{};
+	seen.reserve(program.payloads.size());
 	for (auto const& payload : program.payloads) {
 		if (work != nullptr) {
 			++work->payloads_scanned;
@@ -611,28 +614,25 @@ void append_coordinate_cover(std::vector<CoordinateCube>& cubes,
 			                             std::numeric_limits<std::size_t>::max()));
 		}
 		++result.coordinate_instructions;
+		if (work != nullptr) {
+			++work->content_id_lookups;
+		}
+		auto const content = catalog.intern(*handle);
+		if (!content) {
+			return std::unexpected(issue(ScratchIssueCode::size_overflow,
+			                             ScratchField::coordinate_cover_entries, 0U,
+			                             content.error().current_size, 1U,
+			                             content.error().capacity));
+		}
+		if (!seen.insert(*content).second) {
+			continue;
+		}
 		result.entries.push_back(CoordinateCoverPlanEntry{
+				.content = *content,
 				.projector = *handle,
 		});
 	}
-	auto order = [&](CoordinateCoverPlanEntry const& left,
-	                 CoordinateCoverPlanEntry const& right) {
-		if (work != nullptr) {
-			++work->identity_order_comparisons;
-		}
-		return std::less<void const*>{}(left.projector.get(),
-		                                right.projector.get());
-	};
-	std::ranges::sort(result.entries, order);
-	auto equal = [&](CoordinateCoverPlanEntry const& left,
-	                 CoordinateCoverPlanEntry const& right) {
-		if (work != nullptr) {
-			++work->identity_equality_comparisons;
-		}
-		return left.projector.get() == right.projector.get();
-	};
-	auto const unique = std::ranges::unique(result.entries, equal);
-	result.entries.erase(unique.begin(), unique.end());
+	std::ranges::sort(result.entries, {}, &CoordinateCoverPlanEntry::content);
 	result.unique_entries = result.entries.size();
 	if (result.unique_entries > std::numeric_limits<std::uint32_t>::max()) {
 		return std::unexpected(issue(ScratchIssueCode::size_overflow,
@@ -720,9 +720,10 @@ auto prepare_coordinate_workspace(ScratchPlan const& plan,
 }
 
 auto plan_coordinate_cover(LoweredProgram const& program,
+                           PreparationContentCatalog& catalog,
                            CoordinateCoverPlanWork& work)
 		-> std::expected<CoordinateCoverPlan, ScratchIssue> {
-	return plan_coordinate_cover_impl(program, &work);
+	return plan_coordinate_cover_impl(program, catalog, &work);
 }
 
 }  // namespace testing
@@ -810,7 +811,17 @@ auto structured_element(DecodedStructuredProjector const& decoded,
 
 auto CoordinateCoverCache::plan(LoweredProgram const& program)
 		-> std::expected<CoordinateCoverPlan, ScratchIssue> {
-	return plan_coordinate_cover_impl(program, nullptr);
+	auto catalog = PreparationContentCatalog{};
+	catalog.reserve(ContentCatalogCounts{
+			.coordinate_projectors = program.payloads.size(),
+	});
+	return plan_coordinate_cover_impl(program, catalog, nullptr);
+}
+
+auto CoordinateCoverCache::plan(LoweredProgram const& program,
+                                PreparationContentCatalog& catalog)
+		-> std::expected<CoordinateCoverPlan, ScratchIssue> {
+	return plan_coordinate_cover_impl(program, catalog, nullptr);
 }
 
 auto CoordinateCoverCache::prepare(CoordinateCoverPlan const& expected)
@@ -834,8 +845,8 @@ auto CoordinateCoverCache::prepare(CoordinateCoverPlan const& expected)
 						: nullptr;
 		if (coordinate == nullptr ||
 		    (index != 0U &&
-		     !std::less<void const*>{}(expected.entries[index - 1U].projector.get(),
-		                               entry.projector.get()))) {
+		     !(expected.entries[index - 1U].content < entry.content)) ||
+		    !entry.content.valid()) {
 			return std::unexpected(issue(ScratchIssueCode::plan_inconsistent,
 			                             ScratchField::coordinate_cover_entries, 0U,
 			                             index, 1U, expected.unique_entries));
@@ -881,6 +892,7 @@ auto CoordinateCoverCache::prepare(CoordinateCoverPlan const& expected)
 		assert(offset <= std::numeric_limits<std::uint32_t>::max());
 		assert(count <= std::numeric_limits<std::uint32_t>::max());
 		entries.push_back(CoordinateCoverEntry{
+				.content = planned.content,
 				.projector = planned.projector,
 				.cubes = {.offset = static_cast<std::uint32_t>(offset),
 		              .count = static_cast<std::uint32_t>(count)},
@@ -895,14 +907,14 @@ auto CoordinateCoverCache::prepare(CoordinateCoverPlan const& expected)
 	                            expected.uncompressed_selected_count};
 }
 
-auto CoordinateCoverCache::find(void const* projector_identity) const noexcept
+auto CoordinateCoverCache::find(ContentId content) const noexcept
 		-> std::optional<std::size_t> {
 	auto const found = std::lower_bound(
-			entries_.begin(), entries_.end(), projector_identity,
-			[](CoordinateCoverEntry const& entry, void const* identity) {
-				return std::less<void const*>{}(entry.projector.get(), identity);
+			entries_.begin(), entries_.end(), content,
+			[](CoordinateCoverEntry const& entry, ContentId selected) {
+				return entry.content < selected;
 			});
-	if (found == entries_.end() || found->projector.get() != projector_identity) {
+	if (found == entries_.end() || found->content != content) {
 		return std::nullopt;
 	}
 	return static_cast<std::size_t>(std::distance(entries_.begin(), found));

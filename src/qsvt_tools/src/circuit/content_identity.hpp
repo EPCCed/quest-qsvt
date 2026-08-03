@@ -24,6 +24,7 @@ enum class ContentKind : std::uint64_t {
 	diagonal = 3U,
 	pauli = 4U,
 	dense_projector = 5U,
+	coordinate_projector = 6U,
 };
 
 struct ContentDigest final {
@@ -159,6 +160,19 @@ inline void append_complex(DigestBuilder& builder,
 	return builder.finish();
 }
 
+[[nodiscard]] inline auto make_digest(ContentKind kind,
+                                      CoordinateProjector const& value) noexcept
+		-> ContentDigest {
+	auto builder = DigestBuilder{};
+	builder.metadata(static_cast<std::uint64_t>(kind));
+	builder.metadata(static_cast<std::uint64_t>(value.dimension));
+	builder.metadata(static_cast<std::uint64_t>(value.basis_indices.size()));
+	for (auto const basis : value.basis_indices) {
+		builder.value(static_cast<std::uint64_t>(basis), sizeof(std::size_t));
+	}
+	return builder.finish();
+}
+
 template <class Value>
 class PayloadContent final {
  public:
@@ -256,15 +270,60 @@ template <class Value>
 	return exact_values_equal(left->value(), right->value());
 }
 
+/** Immutable owner for one public projector descriptor. */
+class ProjectorDescriptor {
+ public:
+	explicit ProjectorDescriptor(Projector value) : value_{std::move(value)} {}
+
+	[[nodiscard]] auto value() const noexcept -> Projector const& {
+		return value_;
+	}
+
+ private:
+	Projector value_;
+
+	friend class qsvt_tools::circuit::PayloadFactoryAccess;
+	friend class qsvt_tools::circuit::PayloadContentAccess;
+};
+
+/** Coordinate-only descriptor extension retaining its structural digest. */
+class CoordinateProjectorDescriptor final : public ProjectorDescriptor {
+ public:
+	CoordinateProjectorDescriptor(Projector value, ContentDigest digest)
+			: ProjectorDescriptor{std::move(value)}, digest_{digest} {}
+
+ private:
+	ContentDigest digest_{};
+
+	friend class qsvt_tools::circuit::PayloadFactoryAccess;
+	friend class qsvt_tools::circuit::PayloadContentAccess;
+};
+
 }  // namespace qsvt_tools::circuit::detail
 
 namespace qsvt_tools::circuit {
 
 class PayloadContentAccess final {
  public:
+	[[nodiscard]] static auto content_address(
+			ProjectorHandle const& handle) noexcept
+			-> detail::CoordinateProjectorDescriptor const* {
+		assert(handle != nullptr);
+		assert(std::holds_alternative<CoordinateProjector>(*handle));
+		return static_cast<detail::CoordinateProjectorDescriptor const*>(
+				handle.owner_.get());
+	}
+
 	template <class Handle>
 	[[nodiscard]] static auto content_address(Handle const& handle) noexcept {
 		return handle ? handle->content_.get() : nullptr;
+	}
+
+	[[nodiscard]] static auto content_digest(
+			ProjectorHandle const& handle) noexcept -> detail::ContentDigest {
+		assert(handle != nullptr);
+		assert(std::holds_alternative<CoordinateProjector>(*handle));
+		return content_address(handle)->digest_;
 	}
 
 	template <class Handle>
@@ -314,13 +373,14 @@ class PayloadContentAccess final {
 			return false;
 		}
 		return std::visit(
-				[](auto const& first, auto const& second) noexcept {
+				[&left, &right](auto const& first, auto const& second) noexcept {
 					using first_type = std::remove_cvref_t<decltype(first)>;
 					using second_type = std::remove_cvref_t<decltype(second)>;
 					if constexpr (!std::same_as<first_type, second_type>) {
 						return false;
 					} else if constexpr (std::same_as<first_type, CoordinateProjector>) {
-						return first.dimension == second.dimension &&
+						return content_digest(left) == content_digest(right) &&
+				           first.dimension == second.dimension &&
 				           first.basis_indices == second.basis_indices;
 					} else if constexpr (std::same_as<first_type, IsometryProjector>) {
 						return same_content(first.isometry, second.isometry);
@@ -330,6 +390,11 @@ class PayloadContentAccess final {
 					}
 				},
 				*left, *right);
+	}
+
+	[[nodiscard]] static auto content_token(
+			ProjectorHandle const& handle) noexcept -> detail::testing::ContentToken {
+		return {content_address(handle)};
 	}
 
 	template <class Handle>
@@ -377,6 +442,15 @@ class PayloadContentAccess final {
 		return DenseProjectorHandle{new DenseProjectorPayload{
 				canonical->content_, descriptor->fingerprint_, descriptor->numerics_}};
 	}
+	[[nodiscard]] static auto share_content(ProjectorHandle const& descriptor,
+	                                        ProjectorHandle const& canonical)
+			-> ProjectorHandle {
+		assert(descriptor != nullptr);
+		assert(canonical != nullptr);
+		assert(std::holds_alternative<CoordinateProjector>(*descriptor));
+		assert(std::holds_alternative<CoordinateProjector>(*canonical));
+		return descriptor.get() == canonical.get() ? descriptor : canonical;
+	}
 	[[nodiscard]] static auto share_nested_content(
 			ProjectorHandle const& descriptor,
 			IsometryHandle const& replacement) -> ProjectorHandle {
@@ -388,8 +462,8 @@ class PayloadContentAccess final {
 		if (original.get() == replacement.get()) {
 			return descriptor;
 		}
-		return ProjectorHandle{
-				std::make_shared<Projector const>(IsometryProjector{replacement})};
+		return ProjectorHandle{std::make_shared<detail::ProjectorDescriptor const>(
+				IsometryProjector{replacement})};
 	}
 	[[nodiscard]] static auto share_nested_content(
 			ProjectorHandle const& descriptor,
@@ -401,8 +475,8 @@ class PayloadContentAccess final {
 		if (original.get() == replacement.get()) {
 			return descriptor;
 		}
-		return ProjectorHandle{
-				std::make_shared<Projector const>(DenseProjector{replacement})};
+		return ProjectorHandle{std::make_shared<detail::ProjectorDescriptor const>(
+				DenseProjector{replacement})};
 	}
 };
 
