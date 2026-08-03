@@ -1,6 +1,7 @@
 #include <circuit/freeze.hpp>
 
 #include "arena.hpp"
+#include "content_identity.hpp"
 #include "freeze_inspector.hpp"
 #include "frozen_graph.hpp"
 
@@ -86,7 +87,7 @@ struct SequenceFrame {
 };
 
 struct SharedMemo {
-	std::uintptr_t identity{};
+	SharedExpressionToken identity{};
 	PlannedResult result;
 	ExpressionPath first_child_path;
 };
@@ -229,7 +230,100 @@ struct StoragePlan final {
 	std::uint64_t node_count{};
 	std::array<std::uint64_t, 6> pool_counts{};
 	std::vector<std::shared_ptr<FrozenGraph const>> imports;
+	std::vector<PayloadValue> payload_sources;
 	std::vector<PayloadValue> payloads;
+};
+
+class ContentPool final {
+ public:
+	[[nodiscard]] auto intern_numerical_payload(PayloadValue payload)
+			-> PayloadValue {
+		return std::visit(
+				[this](auto const& handle) -> PayloadValue {
+					using handle_type = std::remove_cvref_t<decltype(handle)>;
+					if constexpr (std::same_as<handle_type, UnitaryHandle> ||
+			                  std::same_as<handle_type, IsometryHandle> ||
+			                  std::same_as<handle_type, DiagonalHandle> ||
+			                  std::same_as<handle_type, DenseProjectorHandle>) {
+						return this->intern(handle);
+					} else {
+						return handle;
+					}
+				},
+				std::move(payload));
+	}
+
+	[[nodiscard]] auto intern_projector_payload(PayloadValue payload)
+			-> PayloadValue {
+		if (!std::holds_alternative<ProjectorHandle>(payload)) {
+			return payload;
+		}
+		auto const& descriptor = std::get<ProjectorHandle>(payload);
+		if (!descriptor) {
+			return descriptor;
+		}
+		return std::visit(
+				[this, &descriptor](auto const& projector) -> PayloadValue {
+					using projector_type = std::remove_cvref_t<decltype(projector)>;
+					if constexpr (std::same_as<projector_type, IsometryProjector>) {
+						return PayloadContentAccess::share_nested_content(
+								descriptor, canonical(projector.isometry, isometries_));
+					} else if constexpr (std::same_as<projector_type, DenseProjector>) {
+						return PayloadContentAccess::share_nested_content(
+								descriptor, canonical(projector.projector, dense_projectors_));
+					} else {
+						return descriptor;
+					}
+				},
+				*descriptor);
+	}
+
+ private:
+	template <class Handle>
+	[[nodiscard]] static auto canonical(Handle const& handle,
+	                                    std::vector<Handle> const& values)
+			-> Handle {
+		auto const found =
+				std::ranges::find_if(values, [&handle](Handle const& candidate) {
+					return PayloadContentAccess::same_content(handle, candidate);
+				});
+		return found == values.end()
+		           ? handle
+		           : PayloadContentAccess::share_content(handle, *found);
+	}
+
+	template <class Handle>
+	[[nodiscard]] auto intern_numerical(Handle const& handle,
+	                                    std::vector<Handle>& canonical)
+			-> Handle {
+		auto const found =
+				std::ranges::find_if(canonical, [&handle](Handle const& candidate) {
+					return PayloadContentAccess::same_content(handle, candidate);
+				});
+		if (found == canonical.end()) {
+			canonical.push_back(handle);
+			return handle;
+		}
+		return PayloadContentAccess::share_content(handle, *found);
+	}
+
+	[[nodiscard]] auto intern(UnitaryHandle const& handle) -> UnitaryHandle {
+		return intern_numerical(handle, unitaries_);
+	}
+	[[nodiscard]] auto intern(IsometryHandle const& handle) -> IsometryHandle {
+		return intern_numerical(handle, isometries_);
+	}
+	[[nodiscard]] auto intern(DiagonalHandle const& handle) -> DiagonalHandle {
+		return intern_numerical(handle, diagonals_);
+	}
+	[[nodiscard]] auto intern(DenseProjectorHandle const& handle)
+			-> DenseProjectorHandle {
+		return intern_numerical(handle, dense_projectors_);
+	}
+	std::vector<UnitaryHandle> unitaries_;
+	std::vector<IsometryHandle> isometries_;
+	std::vector<DiagonalHandle> diagonals_;
+	std::vector<DenseProjectorHandle> dense_projectors_;
 };
 
 auto checked_pool_add(StoragePlan& plan,
@@ -253,6 +347,7 @@ auto make_storage_plan(std::vector<PlannedNode> const& planned)
 	auto plan = StoragePlan{.node_count = planned.size(),
 	                        .pool_counts = {},
 	                        .imports = {},
+	                        .payload_sources = {},
 	                        .payloads = {}};
 	auto add_import = [&plan](TopologyRef const& reference) {
 		if (!reference.imported) {
@@ -284,11 +379,11 @@ auto make_storage_plan(std::vector<PlannedNode> const& planned)
 				}
 				for (auto const& payload : node.gate.payloads) {
 					auto const identity = payload_identity(payload);
-					if (std::ranges::none_of(plan.payloads,
+					if (std::ranges::none_of(plan.payload_sources,
 					                         [&identity](auto const& value) {
 																		 return payload_identity(value) == identity;
 																	 })) {
-						plan.payloads.push_back(payload);
+						plan.payload_sources.push_back(payload);
 					}
 				}
 				break;
@@ -311,6 +406,18 @@ auto make_storage_plan(std::vector<PlannedNode> const& planned)
 			add_import(child);
 		}
 	}
+	auto content_pool = ContentPool{};
+	plan.payloads = plan.payload_sources;
+	std::ranges::transform(
+			plan.payloads, plan.payloads.begin(),
+			[&content_pool](PayloadValue payload) {
+				return content_pool.intern_numerical_payload(std::move(payload));
+			});
+	std::ranges::transform(
+			plan.payloads, plan.payloads.begin(),
+			[&content_pool](PayloadValue payload) {
+				return content_pool.intern_projector_payload(std::move(payload));
+			});
 	plan.pool_counts[5] = plan.payloads.size();
 
 	auto const& limits = testing::checked_count_limits();
@@ -463,12 +570,12 @@ class Emitter final {
 		for (auto const& payload : payloads) {
 			auto const identity = payload_identity(payload);
 			auto const found = std::ranges::find_if(
-					segment_->payloads, [&identity](auto const& candidate) {
+					plan_.payload_sources, [&identity](auto const& candidate) {
 						return payload_identity(candidate) == identity;
 					});
-			assert(found != segment_->payloads.end());
+			assert(found != plan_.payload_sources.end());
 			auto const index = static_cast<std::uint32_t>(
-					std::ranges::distance(segment_->payloads.begin(), found));
+					std::ranges::distance(plan_.payload_sources.begin(), found));
 			segment_->payload_indices.push_back(index);
 		}
 		return Slice32{offset, static_cast<std::uint32_t>(payloads.size())};
@@ -782,7 +889,7 @@ class FreezePlanner::Impl final {
 		return {};
 	}
 
-	auto begin_shared(std::uintptr_t identity, ExpressionPath path)
+	auto begin_shared(SharedExpressionToken identity, ExpressionPath path)
 			-> std::expected<bool, FreezeError> {
 		auto const found =
 				std::ranges::find(shared_, identity, &SharedMemo::identity);
@@ -800,7 +907,7 @@ class FreezePlanner::Impl final {
 		return false;
 	}
 
-	auto end_shared(std::uintptr_t identity, ExpressionPath path)
+	auto end_shared(SharedExpressionToken identity, ExpressionPath path)
 			-> std::expected<void, FreezeError> {
 		results_.back().topology.barrier = true;
 		memo_summary_traces_ += summary_trace_count(results_.back().summary);
@@ -1256,12 +1363,14 @@ auto FreezePlanner::end_shift(QubitOffset offset, ExpressionPath path)
 	return impl_->end_shift(offset, std::move(path));
 }
 
-auto FreezePlanner::begin_shared(std::uintptr_t identity, ExpressionPath path)
+auto FreezePlanner::begin_shared(SharedExpressionToken identity,
+                                 ExpressionPath path)
 		-> std::expected<bool, FreezeError> {
 	return impl_->begin_shared(identity, std::move(path));
 }
 
-auto FreezePlanner::end_shared(std::uintptr_t identity, ExpressionPath path)
+auto FreezePlanner::end_shared(SharedExpressionToken identity,
+                               ExpressionPath path)
 		-> std::expected<void, FreezeError> {
 	return impl_->end_shared(identity, std::move(path));
 }

@@ -12,10 +12,12 @@ namespace qsvt_tools::circuit {
 /**
  * Persistent circuit storage measured over the retained segment closure.
  *
- * Payload values report logical backing bytes. Payload object/control-block
- * shells, allocator metadata, the root Circuit handle, native/prepared
- * resources, simulator state vectors, and process RSS are intentionally
- * excluded. FrozenGraph and ArenaSegment shells are included in
+ * Category payload fields report exact-content uniqueness. Physical content
+ * bytes and retained descriptor/evidence shells are reported separately so
+ * independently frozen imports and locally pooled payloads are not conflated.
+ * Shared-pointer control blocks, allocator metadata, the root Circuit handle,
+ * native/prepared resources, simulator state vectors, and process RSS are
+ * intentionally excluded. FrozenGraph and ArenaSegment shells are included in
  * graph_capacity_bytes.
  */
 struct CircuitStorageStats {
@@ -50,6 +52,11 @@ struct CircuitStorageStats {
 	std::size_t unique_dense_projector_payload_bytes{};
 	std::size_t unique_projector_payload_count{};
 	std::size_t unique_projector_payload_bytes{};
+	std::size_t physically_retained_numerical_content_count{};
+	std::size_t physically_retained_numerical_content_bytes{};
+	std::size_t physically_retained_payload_content_bytes{};
+	std::size_t payload_descriptor_evidence_count{};
+	std::size_t payload_descriptor_evidence_bytes{};
 	std::size_t total_unique_payload_bytes{};
 	std::size_t total_unique_persistent_host_bytes{};
 	bool overflow{};
@@ -70,10 +77,11 @@ auto storage_stats(Circuit<Caps> const& circuit) -> CircuitStorageStats {
 	return detail::storage_stats_semantic(circuit.graph_.get());
 }
 
-// Identity-deduplicated storage retained jointly by several circuit roots.
-// Physical graphs, segments, and payloads are counted once by identity. The
-// logical gate count is the sum over supplied roots because each root remains
-// an execution stage. Root Circuit handles are excluded, as for one root.
+// Storage retained jointly by several circuit roots. Physical graphs, segments,
+// descriptor/evidence objects, and content allocations are counted once by
+// retained identity; category uniqueness uses exact content. The logical gate
+// count is the sum over supplied roots because each root remains an execution
+// stage. Root Circuit handles are excluded, as for one root.
 template <CircuitCapabilities Caps>
 auto storage_stats(std::span<Circuit<Caps> const> circuits)
 		-> CircuitStorageStats {

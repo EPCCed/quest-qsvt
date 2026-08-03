@@ -38,6 +38,11 @@ struct ErasedGate final {
 	std::optional<BuildError> validation_error;
 };
 
+struct SharedExpressionToken final {
+	void const* value{};
+	auto operator==(SharedExpressionToken const&) const -> bool = default;
+};
+
 static_assert(boost::mp11::mp_size<gates::gate_registry>::value <=
               std::size_t{std::numeric_limits<std::uint16_t>::max()} + 1U);
 
@@ -76,9 +81,11 @@ class FreezePlanner final {
 			-> std::expected<void, FreezeError>;
 	[[nodiscard]] auto end_shift(QubitOffset offset, ExpressionPath path)
 			-> std::expected<void, FreezeError>;
-	[[nodiscard]] auto begin_shared(std::uintptr_t identity, ExpressionPath path)
+	[[nodiscard]] auto begin_shared(SharedExpressionToken identity,
+	                                ExpressionPath path)
 			-> std::expected<bool, FreezeError>;
-	[[nodiscard]] auto end_shared(std::uintptr_t identity, ExpressionPath path)
+	[[nodiscard]] auto end_shared(SharedExpressionToken identity,
+	                              ExpressionPath path)
 			-> std::expected<void, FreezeError>;
 	[[nodiscard]] auto imported(std::shared_ptr<FrozenGraph const> graph,
 	                            ExpressionPath path)
@@ -193,8 +200,7 @@ template <Expression E, class CircuitGraphAccessor>
 		}
 		return planner.end_shift(expression.offset(), std::move(path));
 	} else if constexpr (std::same_as<category, shared_category>) {
-		auto const identity =
-				reinterpret_cast<std::uintptr_t>(expression.identity());
+		auto const identity = SharedExpressionToken{expression.identity()};
 		auto descend = planner.begin_shared(identity, path);
 		if (!descend) {
 			return std::unexpected(descend.error());

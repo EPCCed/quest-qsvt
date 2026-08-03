@@ -712,83 +712,80 @@ auto admitted_environment(testing::NumericEnvironmentCapture capture)
 
 }  // namespace
 
-UnitaryPayload::UnitaryPayload(Eigen::MatrixXcd value,
-                               std::size_t bytes,
-                               FingerprintStorage fingerprint,
-                               NumericsStorage numerics)
-		: value_(std::move(value)),
-			bytes_(bytes),
+UnitaryPayload::UnitaryPayload(
+		std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content,
+		FingerprintStorage fingerprint,
+		NumericsStorage numerics)
+		: content_(std::move(content)),
 			fingerprint_(fingerprint),
 			numerics_(numerics) {}
 
 auto UnitaryPayload::value() const noexcept -> Eigen::MatrixXcd const& {
-	return value_;
+	return content_->value();
 }
 
 auto UnitaryPayload::bytes() const noexcept -> std::size_t {
-	return bytes_;
+	return content_->bytes();
 }
 
-IsometryPayload::IsometryPayload(Eigen::MatrixXcd value,
-                                 std::size_t bytes,
-                                 FingerprintStorage fingerprint,
-                                 NumericsStorage numerics)
-		: value_(std::move(value)),
-			bytes_(bytes),
+IsometryPayload::IsometryPayload(
+		std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content,
+		FingerprintStorage fingerprint,
+		NumericsStorage numerics)
+		: content_(std::move(content)),
 			fingerprint_(fingerprint),
 			numerics_(numerics) {}
 
 auto IsometryPayload::value() const noexcept -> Eigen::MatrixXcd const& {
-	return value_;
+	return content_->value();
 }
 
 auto IsometryPayload::bytes() const noexcept -> std::size_t {
-	return bytes_;
+	return content_->bytes();
 }
 
-DiagonalPayload::DiagonalPayload(Eigen::VectorXcd value,
-                                 std::size_t bytes,
-                                 FingerprintStorage fingerprint,
-                                 NumericsStorage numerics)
-		: value_(std::move(value)),
-			bytes_(bytes),
+DiagonalPayload::DiagonalPayload(
+		std::shared_ptr<detail::PayloadContent<Eigen::VectorXcd> const> content,
+		FingerprintStorage fingerprint,
+		NumericsStorage numerics)
+		: content_(std::move(content)),
 			fingerprint_(fingerprint),
 			numerics_(numerics) {}
 
 auto DiagonalPayload::value() const noexcept -> Eigen::VectorXcd const& {
-	return value_;
+	return content_->value();
 }
 
 auto DiagonalPayload::bytes() const noexcept -> std::size_t {
-	return bytes_;
+	return content_->bytes();
 }
 
-PauliPayload::PauliPayload(std::string value, std::size_t bytes)
-		: value_(std::move(value)), bytes_(bytes) {}
+PauliPayload::PauliPayload(
+		std::shared_ptr<detail::PayloadContent<std::string> const> content)
+		: content_(std::move(content)) {}
 
 auto PauliPayload::value() const noexcept -> std::string const& {
-	return value_;
+	return content_->value();
 }
 
 auto PauliPayload::bytes() const noexcept -> std::size_t {
-	return bytes_;
+	return content_->bytes();
 }
 
-DenseProjectorPayload::DenseProjectorPayload(Eigen::MatrixXcd value,
-                                             std::size_t bytes,
-                                             FingerprintStorage fingerprint,
-                                             NumericsStorage numerics)
-		: value_(std::move(value)),
-			bytes_(bytes),
+DenseProjectorPayload::DenseProjectorPayload(
+		std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content,
+		FingerprintStorage fingerprint,
+		NumericsStorage numerics)
+		: content_(std::move(content)),
 			fingerprint_(fingerprint),
 			numerics_(numerics) {}
 
 auto DenseProjectorPayload::value() const noexcept -> Eigen::MatrixXcd const& {
-	return value_;
+	return content_->value();
 }
 
 auto DenseProjectorPayload::bytes() const noexcept -> std::size_t {
-	return bytes_;
+	return content_->bytes();
 }
 
 auto PayloadNumericsAccess::fingerprint(UnitaryPayload const& payload) noexcept
@@ -1072,7 +1069,9 @@ auto make_pauli_word(std::string value)
 	if (!bytes) {
 		return std::unexpected{bytes.error()};
 	}
-	return PauliHandle{new PauliPayload{std::move(value), *bytes}};
+	auto content = detail::make_payload_content(detail::ContentKind::pauli,
+	                                            std::move(value), *bytes);
+	return PauliHandle{new PauliPayload{std::move(content)}};
 }
 
 auto make_dense_projector(Eigen::MatrixXcd value, ValidationTolerance tolerance)

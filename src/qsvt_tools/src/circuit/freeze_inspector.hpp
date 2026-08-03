@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -33,9 +34,19 @@ struct PoolSnapshot {
 	std::uint32_t reserve_calls{};
 };
 
+struct GraphToken final {
+	FrozenGraph const* value{};
+	auto operator<=>(GraphToken const&) const = default;
+};
+
+struct SegmentToken final {
+	ArenaSegment const* value{};
+	auto operator<=>(SegmentToken const&) const = default;
+};
+
 struct FreezeSnapshot {
-	std::uintptr_t graph_identity{};
-	std::uintptr_t segment_identity{};
+	GraphToken graph_identity{};
+	SegmentToken segment_identity{};
 	std::uint32_t root_node{};
 	std::uint64_t planned_nodes{};
 	std::uint64_t emitted_nodes{};
@@ -129,8 +140,8 @@ template <CircuitCapabilities Caps>
 	auto const& graph = CircuitAccess::graph(circuit);
 	auto const* segment = graph->segment().get();
 	auto snapshot = FreezeSnapshot{
-			.graph_identity = reinterpret_cast<std::uintptr_t>(graph.get()),
-			.segment_identity = reinterpret_cast<std::uintptr_t>(segment),
+			.graph_identity = GraphToken{graph.get()},
+			.segment_identity = SegmentToken{segment},
 			.root_node = graph->root().value,
 			.planned_nodes = segment->accounting.planned_nodes,
 			.emitted_nodes = segment->nodes.size(),
@@ -195,6 +206,16 @@ template <CircuitCapabilities Caps>
 		snapshot.nodes.push_back(std::move(node));
 	}
 	return snapshot;
+}
+
+template <CircuitCapabilities Caps>
+[[nodiscard]] auto inspect_payloads(Circuit<Caps> const& circuit) noexcept
+		-> std::span<PayloadValue const> {
+	auto const& graph = CircuitAccess::graph(circuit);
+	if (!graph || !graph->segment()) {
+		return {};
+	}
+	return graph->segment()->payloads;
 }
 
 }  // namespace qsvt_tools::circuit::detail::testing

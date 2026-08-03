@@ -164,7 +164,9 @@ TEST_CASE("Storage stats account every retained arena bank and import exactly",
 	CHECK(stats.complete);
 	CHECK_FALSE(stats.overflow);
 	CHECK(stats.total_unique_persistent_host_bytes ==
-	      stats.graph_capacity_bytes + stats.total_unique_payload_bytes);
+	      stats.graph_capacity_bytes +
+	          stats.physically_retained_payload_content_bytes +
+	          stats.payload_descriptor_evidence_bytes);
 }
 
 TEST_CASE("All six typed payload categories deduplicate recursive identities",
@@ -206,13 +208,8 @@ TEST_CASE("All six typed payload categories deduplicate recursive identities",
 	CHECK(retained.payload_table_entry_count ==
 	      direct_gate_payload_count + nested_projector_dependency_count);
 	CHECK(stats.payload_table_entry_count == retained.payload_table_entry_count);
-	CHECK(stats.payload_table_entry_count ==
-	      stats.unique_unitary_payload_count +
-	          stats.unique_isometry_payload_count +
-	          stats.unique_diagonal_payload_count +
-	          stats.unique_pauli_payload_count +
-	          stats.unique_dense_projector_payload_count +
-	          stats.unique_projector_payload_count);
+	CHECK(stats.payload_descriptor_evidence_count ==
+	      retained.payload_table_entry_count);
 
 	CHECK(stats.unique_unitary_payload_count == 1U);
 	CHECK(stats.unique_unitary_payload_bytes == unitary->bytes());
@@ -224,13 +221,29 @@ TEST_CASE("All six typed payload categories deduplicate recursive identities",
 	CHECK(stats.unique_pauli_payload_bytes == pauli->bytes());
 	CHECK(stats.unique_dense_projector_payload_count == 1U);
 	CHECK(stats.unique_dense_projector_payload_bytes == dense->bytes());
-	CHECK(stats.unique_projector_payload_count == 5U);
+	CHECK(stats.unique_projector_payload_count == 3U);
 	CHECK(stats.unique_projector_payload_bytes == sizeof(std::size_t));
 	CHECK(stats.total_unique_payload_bytes ==
 	      unitary->bytes() + isometry->bytes() + diagonal->bytes() +
 	          pauli->bytes() + dense->bytes() + sizeof(std::size_t));
 	CHECK(stats.complete);
 	CHECK_FALSE(stats.overflow);
+}
+
+TEST_CASE("Independent equal numerical handles have one exact content identity",
+          "[circuit][stats][payload][content-identity]") {
+	auto const first = identity_unitary();
+	auto const second = identity_unitary();
+	REQUIRE(first.get() != second.get());
+
+	auto frozen = freeze(sequence(gate(DenseUnitary{{Qubit{0U}}, first}),
+	                              gate(DenseUnitary{{Qubit{0U}}, second})),
+	                     RegisterShape{1U});
+	REQUIRE(frozen);
+
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.unique_unitary_payload_count == 1U);
+	CHECK(stats.unique_unitary_payload_bytes == first->bytes());
 }
 
 TEST_CASE("Copies aliases and wrappers preserve identity-deduplicated backing",

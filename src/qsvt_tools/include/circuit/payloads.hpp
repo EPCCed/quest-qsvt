@@ -14,12 +14,18 @@
 
 namespace qsvt_tools::circuit {
 
+namespace detail {
+template <class Value>
+class PayloadContent;
+}
+
 class UnitaryPayload;
 class IsometryPayload;
 class DiagonalPayload;
 class PauliPayload;
 class DenseProjectorPayload;
 class PayloadFactoryAccess;
+class PayloadContentAccess;
 class PayloadNumericsAccess;
 
 using UnitaryHandle = std::shared_ptr<UnitaryPayload const>;
@@ -66,16 +72,16 @@ class UnitaryPayload final {
 		double max_row_norm_bound{};
 		double max_column_norm_bound{};
 	};
-	UnitaryPayload(Eigen::MatrixXcd value,
-	               std::size_t bytes,
-	               FingerprintStorage,
-	               NumericsStorage);
-	Eigen::MatrixXcd value_;
-	std::size_t bytes_;
+	UnitaryPayload(
+			std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content,
+			FingerprintStorage,
+			NumericsStorage);
+	std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content_;
 	FingerprintStorage fingerprint_;
 	NumericsStorage numerics_;
 
 	friend class PayloadFactoryAccess;
+	friend class PayloadContentAccess;
 	friend class PayloadNumericsAccess;
 };
 
@@ -97,16 +103,16 @@ class IsometryPayload final {
 		double gram_operator_norm_bound{};
 		double max_row_norm_bound{};
 	};
-	IsometryPayload(Eigen::MatrixXcd value,
-	                std::size_t bytes,
-	                FingerprintStorage,
-	                NumericsStorage);
-	Eigen::MatrixXcd value_;
-	std::size_t bytes_;
+	IsometryPayload(
+			std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content,
+			FingerprintStorage,
+			NumericsStorage);
+	std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content_;
 	FingerprintStorage fingerprint_;
 	NumericsStorage numerics_;
 
 	friend class PayloadFactoryAccess;
+	friend class PayloadContentAccess;
 	friend class PayloadNumericsAccess;
 };
 
@@ -126,16 +132,16 @@ class DiagonalPayload final {
 		std::size_t dimension{};
 		double max_modulus_error_bound{};
 	};
-	DiagonalPayload(Eigen::VectorXcd value,
-	                std::size_t bytes,
-	                FingerprintStorage,
-	                NumericsStorage);
-	Eigen::VectorXcd value_;
-	std::size_t bytes_;
+	DiagonalPayload(
+			std::shared_ptr<detail::PayloadContent<Eigen::VectorXcd> const> content,
+			FingerprintStorage,
+			NumericsStorage);
+	std::shared_ptr<detail::PayloadContent<Eigen::VectorXcd> const> content_;
 	FingerprintStorage fingerprint_;
 	NumericsStorage numerics_;
 
 	friend class PayloadFactoryAccess;
+	friend class PayloadContentAccess;
 	friend class PayloadNumericsAccess;
 };
 
@@ -145,12 +151,13 @@ class PauliPayload final {
 	[[nodiscard]] auto bytes() const noexcept -> std::size_t;
 
  private:
-	PauliPayload(std::string value, std::size_t bytes);
-	std::string value_;
-	std::size_t bytes_;
+	PauliPayload(
+			std::shared_ptr<detail::PayloadContent<std::string> const> content);
+	std::shared_ptr<detail::PayloadContent<std::string> const> content_;
 
 	friend auto make_pauli_word(std::string)
 			-> std::expected<PauliHandle, BuildError>;
+	friend class PayloadContentAccess;
 };
 
 class DenseProjectorPayload final {
@@ -174,16 +181,16 @@ class DenseProjectorPayload final {
 		double max_row_norm_bound{};
 		double max_column_norm_bound{};
 	};
-	DenseProjectorPayload(Eigen::MatrixXcd value,
-	                      std::size_t bytes,
-	                      FingerprintStorage,
-	                      NumericsStorage);
-	Eigen::MatrixXcd value_;
-	std::size_t bytes_;
+	DenseProjectorPayload(
+			std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content,
+			FingerprintStorage,
+			NumericsStorage);
+	std::shared_ptr<detail::PayloadContent<Eigen::MatrixXcd> const> content_;
 	FingerprintStorage fingerprint_;
 	NumericsStorage numerics_;
 
 	friend class PayloadFactoryAccess;
+	friend class PayloadContentAccess;
 	friend class PayloadNumericsAccess;
 };
 
@@ -240,6 +247,7 @@ class ProjectorHandle final {
 	std::shared_ptr<Projector const> owner_;
 
 	friend class PayloadFactoryAccess;
+	friend class PayloadContentAccess;
 };
 
 [[nodiscard]] auto make_projector(CoordinateProjector projector)

@@ -1,3 +1,4 @@
+#include "content_identity.hpp"
 #include "semantic_view.hpp"
 #include "stats_test_fixture.hpp"
 
@@ -198,44 +199,69 @@ class PayloadAccounting final {
 
  private:
 	template <class Handle>
-	void add_matrix_like(Handle const& handle,
-	                     std::size_t category,
-	                     std::size_t& count,
-	                     std::size_t& bytes) {
+	void add_content(Handle const& handle,
+	                 std::size_t category,
+	                 std::size_t& count,
+	                 std::size_t& bytes,
+	                 std::vector<Handle>& exact_contents,
+	                 bool numerical) {
 		if (!handle) {
 			checked_.incomplete();
 			return;
 		}
-		if (!identities_[category].insert(handle.get()).second) {
+		if (!descriptor_identities_[category].insert(handle.get()).second) {
 			return;
 		}
+		checked_.add_count(stats_.payload_descriptor_evidence_count, 1U);
+		checked_.add_bytes(stats_.payload_descriptor_evidence_bytes,
+		                   sizeof(typename Handle::element_type));
+
+		auto const content = PayloadContentAccess::content_token(handle).value;
+		if (physical_content_identities_[category].insert(content).second) {
+			checked_.add_bytes(stats_.physically_retained_payload_content_bytes,
+			                   handle->bytes());
+			if (numerical) {
+				checked_.add_count(stats_.physically_retained_numerical_content_count,
+				                   1U);
+				checked_.add_bytes(stats_.physically_retained_numerical_content_bytes,
+				                   handle->bytes());
+			}
+		}
+
+		if (std::ranges::any_of(exact_contents, [&handle](auto const& candidate) {
+					return PayloadContentAccess::same_content(handle, candidate);
+				})) {
+			return;
+		}
+		exact_contents.push_back(handle);
 		checked_.add_count(count, 1U);
 		checked_.add_bytes(bytes, handle->bytes());
 	}
 
 	void add_handle(UnitaryHandle const& handle) {
-		add_matrix_like(handle, 0U, stats_.unique_unitary_payload_count,
-		                stats_.unique_unitary_payload_bytes);
+		add_content(handle, 0U, stats_.unique_unitary_payload_count,
+		            stats_.unique_unitary_payload_bytes, unitaries_, true);
 	}
 
 	void add_handle(IsometryHandle const& handle) {
-		add_matrix_like(handle, 1U, stats_.unique_isometry_payload_count,
-		                stats_.unique_isometry_payload_bytes);
+		add_content(handle, 1U, stats_.unique_isometry_payload_count,
+		            stats_.unique_isometry_payload_bytes, isometries_, true);
 	}
 
 	void add_handle(DiagonalHandle const& handle) {
-		add_matrix_like(handle, 2U, stats_.unique_diagonal_payload_count,
-		                stats_.unique_diagonal_payload_bytes);
+		add_content(handle, 2U, stats_.unique_diagonal_payload_count,
+		            stats_.unique_diagonal_payload_bytes, diagonals_, true);
 	}
 
 	void add_handle(PauliHandle const& handle) {
-		add_matrix_like(handle, 3U, stats_.unique_pauli_payload_count,
-		                stats_.unique_pauli_payload_bytes);
+		add_content(handle, 3U, stats_.unique_pauli_payload_count,
+		            stats_.unique_pauli_payload_bytes, paulis_, false);
 	}
 
 	void add_handle(DenseProjectorHandle const& handle) {
-		add_matrix_like(handle, 4U, stats_.unique_dense_projector_payload_count,
-		                stats_.unique_dense_projector_payload_bytes);
+		add_content(handle, 4U, stats_.unique_dense_projector_payload_count,
+		            stats_.unique_dense_projector_payload_bytes, dense_projectors_,
+		            true);
 	}
 
 	void add_handle(ProjectorHandle const& handle) {
@@ -243,17 +269,32 @@ class PayloadAccounting final {
 			checked_.incomplete();
 			return;
 		}
-		if (!identities_[5U].insert(handle.get()).second) {
+		if (!descriptor_identities_[5U].insert(handle.get()).second) {
 			return;
 		}
-		checked_.add_count(stats_.unique_projector_payload_count, 1U);
+		checked_.add_count(stats_.payload_descriptor_evidence_count, 1U);
+		checked_.add_bytes(stats_.payload_descriptor_evidence_bytes,
+		                   sizeof(Projector));
+		auto const exact = std::ranges::any_of(
+				projectors_, [&handle](ProjectorHandle const& candidate) {
+					return PayloadContentAccess::same_content(handle, candidate);
+				});
+		if (!exact) {
+			projectors_.push_back(handle);
+			checked_.add_count(stats_.unique_projector_payload_count, 1U);
+		}
 		std::visit(
-				[this](auto const& projector) {
+				[this, exact](auto const& projector) {
 					using projector_type = std::remove_cvref_t<decltype(projector)>;
 					if constexpr (std::same_as<projector_type, CoordinateProjector>) {
-						checked_.add_product(stats_.unique_projector_payload_bytes,
-				                         projector.basis_indices.size(),
-				                         sizeof(std::size_t));
+						checked_.add_product(
+								stats_.physically_retained_payload_content_bytes,
+								projector.basis_indices.size(), sizeof(std::size_t));
+						if (!exact) {
+							checked_.add_product(stats_.unique_projector_payload_bytes,
+					                         projector.basis_indices.size(),
+					                         sizeof(std::size_t));
+						}
 					} else if constexpr (std::same_as<projector_type,
 			                                      IsometryProjector>) {
 						add_handle(projector.isometry);
@@ -267,7 +308,14 @@ class PayloadAccounting final {
 
 	CircuitStorageStats& stats_;
 	CheckedStats& checked_;
-	std::array<std::unordered_set<void const*>, 6> identities_{};
+	std::array<std::unordered_set<void const*>, 6> descriptor_identities_{};
+	std::array<std::unordered_set<void const*>, 5> physical_content_identities_{};
+	std::vector<UnitaryHandle> unitaries_;
+	std::vector<IsometryHandle> isometries_;
+	std::vector<DiagonalHandle> diagonals_;
+	std::vector<PauliHandle> paulis_;
+	std::vector<DenseProjectorHandle> dense_projectors_;
+	std::vector<ProjectorHandle> projectors_;
 };
 
 struct LogicalMemoCount {
@@ -572,7 +620,9 @@ auto storage_stats_semantic(std::span<void const* const> graph_pointers)
 	checked.add_bytes(stats.total_unique_persistent_host_bytes,
 	                  stats.graph_capacity_bytes);
 	checked.add_bytes(stats.total_unique_persistent_host_bytes,
-	                  stats.total_unique_payload_bytes);
+	                  stats.physically_retained_payload_content_bytes);
+	checked.add_bytes(stats.total_unique_persistent_host_bytes,
+	                  stats.payload_descriptor_evidence_bytes);
 	return stats;
 }
 

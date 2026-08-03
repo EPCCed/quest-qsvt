@@ -907,7 +907,7 @@ TEST_CASE("Segment ownership handles fan-in and diamond release cascades",
 		for (auto& owner : owners) {
 			owner.reserve(alias_count / worker_count);
 		}
-		auto graph_identities = std::vector<std::uintptr_t>{};
+		auto graph_identities = std::vector<testing::GraphToken>{};
 		graph_identities.reserve(alias_count);
 		auto all_share_segment = true;
 		{

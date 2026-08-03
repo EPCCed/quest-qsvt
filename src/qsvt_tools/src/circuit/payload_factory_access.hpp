@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content_identity.hpp"
 #include "numeric_environment.hpp"
 
 #include <circuit/payloads.hpp>
@@ -19,8 +20,10 @@ class PayloadFactoryAccess final {
 	                    std::size_t bytes,
 	                    NumericEnvironmentFingerprint const& environment,
 	                    UnitaryNumerics const& numerics) -> UnitaryHandle {
+		auto content = detail::make_payload_content(detail::ContentKind::unitary,
+		                                            std::move(value), bytes);
 		return UnitaryHandle{new UnitaryPayload{
-				std::move(value), bytes,
+				std::move(content),
 				UnitaryPayload::FingerprintStorage{
 						environment.proof_model_version, environment.rounding_mode,
 						environment.gradual_underflow,
@@ -35,8 +38,10 @@ class PayloadFactoryAccess final {
 	                     std::size_t bytes,
 	                     NumericEnvironmentFingerprint const& environment,
 	                     IsometryNumerics const& numerics) -> IsometryHandle {
+		auto content = detail::make_payload_content(detail::ContentKind::isometry,
+		                                            std::move(value), bytes);
 		return IsometryHandle{new IsometryPayload{
-				std::move(value), bytes,
+				std::move(content),
 				IsometryPayload::FingerprintStorage{
 						environment.proof_model_version, environment.rounding_mode,
 						environment.gradual_underflow,
@@ -50,8 +55,10 @@ class PayloadFactoryAccess final {
 	                     std::size_t bytes,
 	                     NumericEnvironmentFingerprint const& environment,
 	                     DiagonalNumerics const& numerics) -> DiagonalHandle {
+		auto content = detail::make_payload_content(detail::ContentKind::diagonal,
+		                                            std::move(value), bytes);
 		return DiagonalHandle{new DiagonalPayload{
-				std::move(value), bytes,
+				std::move(content),
 				DiagonalPayload::FingerprintStorage{
 						environment.proof_model_version, environment.rounding_mode,
 						environment.gradual_underflow,
@@ -65,8 +72,10 @@ class PayloadFactoryAccess final {
 	                      NumericEnvironmentFingerprint const& environment,
 	                      ProjectorNumerics const& numerics)
 			-> DenseProjectorHandle {
+		auto content = detail::make_payload_content(
+				detail::ContentKind::dense_projector, std::move(value), bytes);
 		return DenseProjectorHandle{new DenseProjectorPayload{
-				std::move(value), bytes,
+				std::move(content),
 				DenseProjectorPayload::FingerprintStorage{
 						environment.proof_model_version, environment.rounding_mode,
 						environment.gradual_underflow,
