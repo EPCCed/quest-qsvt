@@ -271,7 +271,8 @@ class StructuredScratchPool final {
 	StructuredScratchPool(StructuredScratchPool&& other) noexcept
 			: api_{std::exchange(other.api_, nullptr)},
 				entries_{std::move(other.entries_)},
-				stats_{std::exchange(other.stats_, {})} {
+				stats_{std::exchange(other.stats_, {})},
+				direct_catalog_{std::move(other.direct_catalog_)} {
 		assert(other.entries_.empty());
 	}
 	StructuredScratchPool(StructuredScratchPool const&) = delete;
@@ -311,6 +312,7 @@ class StructuredScratchPool final {
 	Api* api_{};
 	std::vector<ScratchEntry> entries_;
 	StructuredScratchStats stats_{};
+	std::unique_ptr<PreparationContentCatalog> direct_catalog_;
 
 	template <NativeCompMatrApi OtherApi>
 	friend auto testing::prepare_scratch_pool(OtherApi&,
@@ -568,6 +570,20 @@ struct StructuredStorageProbe final {
 			       !entry.ready;
 		});
 	}
+
+	template <NativeCompMatrApi Api>
+	[[nodiscard]] static auto content_catalog_active(
+			StructuredScratchPool<Api> const& pool) noexcept -> bool {
+		return pool.direct_catalog_ != nullptr;
+	}
+
+	template <NativeCompMatrApi Api>
+	[[nodiscard]] static auto content_catalog_backing_blocks(
+			StructuredScratchPool<Api> const& pool) noexcept -> std::size_t {
+		return pool.direct_catalog_ != nullptr
+		             ? ContentCatalogProbe::backing_blocks(*pool.direct_catalog_)
+		             : 0U;
+	}
 };
 
 }  // namespace testing
@@ -712,15 +728,18 @@ auto StructuredScratchPool<Api>::refill_and_sync(LoweredProgram const& program,
 	auto const phase = request.transform == ProjectorTransform::phase
 	                       ? program.scalars[lowered.scalars.offset]
 	                       : 0.0;
-	auto catalog = PreparationContentCatalog{};
+	if (direct_catalog_ == nullptr) {
+		direct_catalog_ = std::make_unique<PreparationContentCatalog>();
+	}
 	auto const content = std::visit(
 			[&](auto const& matrix) {
 				using Payload = std::remove_cvref_t<decltype(matrix.get())>;
 				if constexpr (std::same_as<Payload, circuit::IsometryPayload>) {
-					return catalog.intern(std::get<circuit::IsometryHandle>(
+					return direct_catalog_->intern(std::get<circuit::IsometryHandle>(
 							program.payloads[lowered.payloads.offset + 1U]));
 				} else {
-					return catalog.intern(std::get<circuit::DenseProjectorHandle>(
+					return direct_catalog_->intern(
+							std::get<circuit::DenseProjectorHandle>(
 							program.payloads[lowered.payloads.offset + 1U]));
 				}
 			},

@@ -2149,16 +2149,25 @@ auto detail::PreparationTransactionAccess::content_catalog_active(
 		PreparedCircuit const& prepared) noexcept -> bool {
 	assert(prepared.impl_ != nullptr);
 	assert(prepared.impl_->cache.has_value());
+	assert(prepared.impl_->scratch.has_value());
 	return detail::testing::NativeCacheProbe::content_catalog_active(
-			*prepared.impl_->cache);
+			       *prepared.impl_->cache) ||
+	       detail::testing::StructuredStorageProbe::content_catalog_active(
+			       *prepared.impl_->scratch);
 }
 
 auto detail::PreparationTransactionAccess::content_catalog_backing_blocks(
 		PreparedCircuit const& prepared) noexcept -> std::size_t {
 	assert(prepared.impl_ != nullptr);
 	assert(prepared.impl_->cache.has_value());
-	return detail::testing::NativeCacheProbe::content_catalog_backing_blocks(
-			*prepared.impl_->cache);
+	assert(prepared.impl_->scratch.has_value());
+	auto const cache =
+			detail::testing::NativeCacheProbe::content_catalog_backing_blocks(
+					*prepared.impl_->cache);
+	auto const scratch =
+			detail::testing::StructuredStorageProbe::content_catalog_backing_blocks(
+					*prepared.impl_->scratch);
+	return detail::saturating_add(cache, scratch).value;
 }
 
 auto detail::PreparationTransactionAccess::scratch_pristine(

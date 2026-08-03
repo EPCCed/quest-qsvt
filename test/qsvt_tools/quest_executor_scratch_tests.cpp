@@ -130,6 +130,17 @@ using RealScratchPool = StructuredScratchPool<QuestNativeApi>;
 	return *result;
 }
 
+[[nodiscard]] auto basis_isometry(std::size_t rows,
+                                  std::size_t selected_row)
+		-> circuit::IsometryHandle {
+	auto value = Eigen::MatrixXcd{
+			Eigen::MatrixXcd::Zero(static_cast<Eigen::Index>(rows), 1)};
+	value(static_cast<Eigen::Index>(selected_row), 0) = 1.0;
+	auto result = circuit::make_isometry(std::move(value));
+	REQUIRE(result);
+	return *result;
+}
+
 [[nodiscard]] auto dense_projector(circuit::IsometryHandle const& isometry)
 		-> circuit::DenseProjectorHandle {
 	auto value = (isometry->value() * isometry->value().adjoint()).eval();
@@ -2050,6 +2061,89 @@ TEST_CASE("Quest scratch refill and coordinate steps use live native resources",
 	check_qcomp(amplitudes[2], {-1.0, 0.0});
 	check_qcomp(amplitudes[3], {0.0, 0.0});
 	destroyQureg(qureg);
+}
+
+TEST_CASE("Direct scratch refills share one exact-content certificate scope",
+          "[quest_executor][scratch][certificate][content]") {
+	auto first_lifetime = std::weak_ptr<circuit::IsometryPayload const>{};
+	auto equal_lifetime = std::weak_ptr<circuit::IsometryPayload const>{};
+	{
+		QuestNativeApi api;
+		REQUIRE(api.environment_active());
+		auto pool = RealScratchPool::prepare(api, ScratchPlan{{1U}, 0U});
+		REQUIRE(pool);
+		auto stats = ScratchUseStats{};
+
+		auto first = complex_isometry(2U);
+		first_lifetime = first;
+		auto first_program = projector_program(
+				isometry_projector(first), {Qubit{0U}}, {}, RequestKind::phase,
+				Orientation::forward, 0.37);
+		auto first_ref = pool->refill_and_sync(first_program, 0U, stats);
+		REQUIRE(first_ref);
+		auto first_proof = [&] {
+			auto fingerprint = circuit::capture_numeric_environment();
+			REQUIRE(fingerprint);
+			auto const decoded = decoded_structured(first_program);
+			auto context = ProofContext{
+					.fingerprint = *fingerprint,
+					.epsilon = std::numeric_limits<double>::max(),
+					.instruction_index = 0U,
+					.application = first_ref->application,
+			};
+			auto proved = prove_isometry_projector(
+					circuit::PayloadNumericsAccess::numerics(*first),
+					decoded.coefficients, context);
+			REQUIRE(proved);
+			return std::move(*proved);
+		}();
+		first_program = {};
+		first.reset();
+		CHECK_FALSE(first_lifetime.expired());
+
+		auto equal = complex_isometry(2U);
+		equal_lifetime = equal;
+		auto equal_program = projector_program(
+				isometry_projector(equal), {Qubit{0U}}, {}, RequestKind::phase,
+				Orientation::forward, 0.37);
+		auto equal_ref = pool->refill_and_sync(equal_program, 0U, stats);
+		REQUIRE(equal_ref);
+		CHECK(equal_ref->application == first_ref->application);
+		equal_program = {};
+		equal.reset();
+		CHECK_FALSE(equal_lifetime.expired());
+
+		auto distinct = basis_isometry(2U, 0U);
+		auto distinct_program = projector_program(
+				isometry_projector(distinct), {Qubit{0U}}, {}, RequestKind::phase,
+				Orientation::forward, 0.37);
+		auto distinct_ref = pool->refill_and_sync(distinct_program, 0U, stats);
+		REQUIRE(distinct_ref);
+		CHECK(distinct_ref->application != first_ref->application);
+		auto fingerprint = circuit::capture_numeric_environment();
+		REQUIRE(fingerprint);
+		auto distinct_context = ProofContext{
+				.fingerprint = *fingerprint,
+				.epsilon = std::numeric_limits<double>::max(),
+				.instruction_index = 0U,
+				.application = distinct_ref->application,
+		};
+		auto calls = 0U;
+		auto rejected = testing::with_unitary_certificate(
+				bind_scratch_certificate(*distinct_ref, distinct_context),
+				std::move(first_proof),
+				[&](CompMatr const&) -> std::expected<void, NativeError> {
+					++calls;
+					return {};
+				});
+		REQUIRE_FALSE(rejected);
+		REQUIRE(std::holds_alternative<CertificateIssue>(rejected.error()));
+		CHECK(std::get<CertificateIssue>(rejected.error()).code ==
+		      CertificateIssueCode::application_mismatch);
+		CHECK(calls == 0U);
+	}
+	CHECK(first_lifetime.expired());
+	CHECK(equal_lifetime.expired());
 }
 
 }  // namespace
