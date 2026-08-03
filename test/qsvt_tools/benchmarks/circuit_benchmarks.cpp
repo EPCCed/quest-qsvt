@@ -24,10 +24,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <Eigen/Core>
+#include <expected>
 #include <iterator>
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -182,7 +185,141 @@ auto coordinate_halfspace_schedule(std::size_t degree) {
 	return qsvt_tools::circuit::sequence(std::move(reflections));
 }
 
+enum class BenchmarkTelemetryError : std::uint8_t {
+	incomplete_circuit_storage,
+	circuit_storage_overflow,
+	incomplete_prepared_host_model,
+	prepared_storage_overflow,
+	common_core_overflow,
+};
+
+struct BenchmarkStorageTelemetry final {
+	std::string_view benchmark;
+	std::size_t degree{};
+	std::size_t graph_capacity_bytes{};
+	std::size_t physically_retained_payload_content_bytes{};
+	std::size_t physically_retained_numerical_content_bytes{};
+	std::size_t payload_descriptor_evidence_bytes{};
+	std::size_t total_unique_payload_bytes{};
+	std::size_t total_unique_persistent_host_bytes{};
+	std::size_t common_core_persistent_host_bytes{};
+	std::size_t total_modeled_prepared_host_bytes{};
+};
+
+[[nodiscard]] auto make_benchmark_storage_telemetry(
+		std::string_view benchmark,
+		std::size_t degree,
+		qsvt_tools::circuit::CircuitStorageStats const& storage,
+		qsvt_tools::backend::quest::PreparedCircuitStats const& prepared) noexcept
+		-> std::expected<BenchmarkStorageTelemetry, BenchmarkTelemetryError> {
+	if (!storage.complete) {
+		return std::unexpected{BenchmarkTelemetryError::incomplete_circuit_storage};
+	}
+	if (storage.overflow) {
+		return std::unexpected{BenchmarkTelemetryError::circuit_storage_overflow};
+	}
+	if (!prepared.host_model_arithmetic_complete) {
+		return std::unexpected{
+				BenchmarkTelemetryError::incomplete_prepared_host_model};
+	}
+	if (prepared.overflow) {
+		return std::unexpected{BenchmarkTelemetryError::prepared_storage_overflow};
+	}
+	if (storage.physically_retained_payload_content_bytes >
+	    std::numeric_limits<std::size_t>::max() - storage.graph_capacity_bytes) {
+		return std::unexpected{BenchmarkTelemetryError::common_core_overflow};
+	}
+
+	return BenchmarkStorageTelemetry{
+			.benchmark = benchmark,
+			.degree = degree,
+			.graph_capacity_bytes = storage.graph_capacity_bytes,
+			.physically_retained_payload_content_bytes =
+					storage.physically_retained_payload_content_bytes,
+			.physically_retained_numerical_content_bytes =
+					storage.physically_retained_numerical_content_bytes,
+			.payload_descriptor_evidence_bytes =
+					storage.payload_descriptor_evidence_bytes,
+			.total_unique_payload_bytes = storage.total_unique_payload_bytes,
+			.total_unique_persistent_host_bytes =
+					storage.total_unique_persistent_host_bytes,
+			.common_core_persistent_host_bytes =
+					storage.graph_capacity_bytes +
+					storage.physically_retained_payload_content_bytes,
+			.total_modeled_prepared_host_bytes =
+					prepared.total_modeled_prepared_host_bytes,
+	};
+}
+
+[[nodiscard]] auto format_benchmark_storage_telemetry(
+		BenchmarkStorageTelemetry const& telemetry) -> std::string {
+	return fmt::format(
+			"QSVT_BENCHMARK_STORAGE_V1 benchmark={} degree={} "
+			"graph_capacity_bytes={} "
+			"physically_retained_payload_content_bytes={} "
+			"physically_retained_numerical_content_bytes={} "
+			"payload_descriptor_evidence_bytes={} "
+			"total_unique_payload_bytes={} "
+			"total_unique_persistent_host_bytes={} "
+			"common_core_persistent_host_bytes={} "
+			"total_modeled_prepared_host_bytes={}",
+			telemetry.benchmark, telemetry.degree, telemetry.graph_capacity_bytes,
+			telemetry.physically_retained_payload_content_bytes,
+			telemetry.physically_retained_numerical_content_bytes,
+			telemetry.payload_descriptor_evidence_bytes,
+			telemetry.total_unique_payload_bytes,
+			telemetry.total_unique_persistent_host_bytes,
+			telemetry.common_core_persistent_host_bytes,
+			telemetry.total_modeled_prepared_host_bytes);
+}
+
+auto print_benchmark_storage_telemetry(
+		BenchmarkStorageTelemetry const& telemetry) -> void {
+	fmt::print("\n{}\n", format_benchmark_storage_telemetry(telemetry));
+}
+
 }  // namespace
+
+TEST_CASE("benchmark storage telemetry has a stable machine format",
+          "[circuit][benchmark_telemetry]") {
+	auto const storage = qsvt_tools::circuit::CircuitStorageStats{
+			.graph_capacity_bytes = 11U,
+			.physically_retained_numerical_content_bytes = 12U,
+			.physically_retained_payload_content_bytes = 13U,
+			.payload_descriptor_evidence_bytes = 17U,
+			.total_unique_payload_bytes = 19U,
+			.total_unique_persistent_host_bytes = 41U,
+	};
+	auto const prepared = qsvt_tools::backend::quest::PreparedCircuitStats{
+			.total_modeled_prepared_host_bytes = 23U,
+	};
+	auto const telemetry =
+			make_benchmark_storage_telemetry("dag_scaling", 7U, storage, prepared);
+	REQUIRE(telemetry);
+	CHECK(format_benchmark_storage_telemetry(*telemetry) ==
+	      "QSVT_BENCHMARK_STORAGE_V1 benchmark=dag_scaling degree=7 "
+	      "graph_capacity_bytes=11 "
+	      "physically_retained_payload_content_bytes=13 "
+	      "physically_retained_numerical_content_bytes=12 "
+	      "payload_descriptor_evidence_bytes=17 "
+	      "total_unique_payload_bytes=19 "
+	      "total_unique_persistent_host_bytes=41 "
+	      "common_core_persistent_host_bytes=24 "
+	      "total_modeled_prepared_host_bytes=23");
+}
+
+TEST_CASE("benchmark storage telemetry rejects common-core overflow",
+          "[circuit][benchmark_telemetry]") {
+	auto const storage = qsvt_tools::circuit::CircuitStorageStats{
+			.graph_capacity_bytes = std::numeric_limits<std::size_t>::max(),
+			.physically_retained_payload_content_bytes = 1U,
+	};
+	auto const prepared = qsvt_tools::backend::quest::PreparedCircuitStats{};
+	auto const telemetry =
+			make_benchmark_storage_telemetry("dag_scaling", 7U, storage, prepared);
+	REQUIRE_FALSE(telemetry);
+	CHECK(telemetry.error() == BenchmarkTelemetryError::common_core_overflow);
+}
 
 TEST_CASE("certified unitary admission exposes cubic scalar work",
           "[.][circuit][unitary_proof][slow]") {
@@ -225,9 +362,14 @@ TEST_CASE("degree 8105 coordinate preparation fixed-sample benchmark",
 	auto frozen = qsvt_tools::circuit::freeze(
 			coordinate_halfspace_schedule(degree), RegisterShape{9U});
 	REQUIRE(frozen);
+	auto const storage = qsvt_tools::circuit::storage_stats(*frozen);
+	REQUIRE(storage.complete);
+	REQUIRE_FALSE(storage.overflow);
 	auto const executor = qsvt_tools::backend::quest::QuESTExecutor{};
 
 	auto samples = std::array<std::chrono::nanoseconds, sample_count>{};
+	auto prepared_stats =
+			std::optional<qsvt_tools::backend::quest::PreparedCircuitStats>{};
 	for (auto const sample : std::views::iota(std::size_t{}, sample_count)) {
 		auto const started = Clock::now();
 		auto prepared = executor.prepare(*frozen);
@@ -235,10 +377,18 @@ TEST_CASE("degree 8105 coordinate preparation fixed-sample benchmark",
 				Clock::now() - started);
 		REQUIRE(prepared);
 		REQUIRE(prepared->stats().predicted_coordinate_native_calls == degree);
+		if (sample + 1U == sample_count) {
+			prepared_stats = prepared->stats();
+		}
 	}
 
 	fmt::print("degree 8105 coordinate preparation samples (ns): {}, {}, {}\n",
 	           samples[0U].count(), samples[1U].count(), samples[2U].count());
+	REQUIRE(prepared_stats);
+	auto const telemetry = make_benchmark_storage_telemetry(
+			"degree8105", degree, storage, *prepared_stats);
+	REQUIRE(telemetry);
+	print_benchmark_storage_telemetry(*telemetry);
 }
 
 TEST_CASE("circuit construction and QuEST execution scale by degree",
@@ -339,5 +489,10 @@ TEST_CASE("circuit construction and QuEST execution scale by degree",
 				return result ? result->instructions_applied : std::size_t{};
 			});
 		};
+
+		auto const telemetry = make_benchmark_storage_telemetry(
+				"dag_scaling", degree, storage, prepared_stats);
+		REQUIRE(telemetry);
+		print_benchmark_storage_telemetry(*telemetry);
 	}
 }
