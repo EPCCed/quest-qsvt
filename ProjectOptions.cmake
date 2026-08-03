@@ -60,6 +60,13 @@ macro(quest_qsvt_setup_options)
             quest_qsvt_ENABLE_QUEST
             OFF
     )
+    cmake_dependent_option(
+            quest_qsvt_ENABLE_MPI_TESTS
+            "Build the opt-in two-rank QuEST executor acceptance test"
+            OFF
+            quest_qsvt_ENABLE_QUEST
+            OFF
+    )
     if (PROJECT_IS_TOP_LEVEL)
         option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" ON)
     else ()

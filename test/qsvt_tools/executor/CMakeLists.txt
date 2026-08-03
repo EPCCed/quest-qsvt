@@ -172,3 +172,69 @@ add_test(
 		-D "Python3_EXECUTABLE=${Python3_EXECUTABLE}"
 		-P "${CMAKE_SOURCE_DIR}/cmake/TestQuESTUnitaryFlagWriteAudit.cmake"
 )
+
+if(quest_qsvt_ENABLE_MPI_TESTS)
+	if(NOT MPI_CXX_FOUND)
+		message(FATAL_ERROR
+			"quest_qsvt_ENABLE_MPI_TESTS requires an MPI C++ implementation")
+	endif()
+	if(NOT MPIEXEC_EXECUTABLE OR NOT EXISTS "${MPIEXEC_EXECUTABLE}")
+		message(FATAL_ERROR
+			"quest_qsvt_ENABLE_MPI_TESTS requires an available MPI launcher")
+	endif()
+	if(MPIEXEC_MAX_NUMPROCS AND MPIEXEC_MAX_NUMPROCS LESS 2)
+		message(FATAL_ERROR
+			"quest_qsvt_ENABLE_MPI_TESTS requires at least two MPI processes")
+	endif()
+
+	include(CMakePushCheckState)
+	include(CheckCXXSourceCompiles)
+	cmake_push_check_state(RESET)
+	set(CMAKE_REQUIRED_LIBRARIES QuEST::QuEST MPI::MPI_CXX)
+	unset(quest_qsvt_QUEST_COMPILED_WITH_MPI CACHE)
+	check_cxx_source_compiles(
+		[=[
+			#include <quest.h>
+			#if !QUEST_COMPILE_MPI
+			#error "QuEST is not MPI-enabled"
+			#endif
+			int main() { return 0; }
+		]=]
+		quest_qsvt_QUEST_COMPILED_WITH_MPI
+	)
+	cmake_pop_check_state()
+	if(NOT quest_qsvt_QUEST_COMPILED_WITH_MPI)
+		message(FATAL_ERROR
+			"quest_qsvt_ENABLE_MPI_TESTS requires an MPI-enabled QuEST package")
+	endif()
+
+	add_executable(quest_executor_mpi_test quest_executor_mpi_test.cpp)
+	target_link_libraries(
+		quest_executor_mpi_test
+		PRIVATE
+			quest_qsvt::quest_executor
+			quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Eigen3::Eigen
+			fmt::fmt-header-only
+			MPI::MPI_CXX
+	)
+	qsvt_test_pin_runtime_output(quest_executor_mpi_test)
+	add_test(
+		NAME unittests.quest_executor.mpi.two_rank
+		COMMAND
+			"${MPIEXEC_EXECUTABLE}" "${MPIEXEC_NUMPROC_FLAG}" 2
+			${MPIEXEC_PREFLAGS}
+			$<TARGET_FILE:quest_executor_mpi_test>
+			${MPIEXEC_POSTFLAGS}
+	)
+	set_tests_properties(
+		unittests.quest_executor.mpi.two_rank
+		PROPERTIES
+			LABELS "mpi;quest_executor"
+			PROCESSORS 2
+			RUN_SERIAL TRUE
+			TIMEOUT 60
+			ENVIRONMENT "OMP_NUM_THREADS=1"
+	)
+endif()
