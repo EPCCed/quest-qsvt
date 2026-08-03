@@ -282,6 +282,7 @@ macro(quest_qsvt_find_dependencies)
     find_package(boost_mp11 CONFIG REQUIRED)
     find_package(boost_hana CONFIG REQUIRED)
     find_package(boost_multiprecision CONFIG REQUIRED)
+    find_package(boost_uuid CONFIG REQUIRED)
 
     if (quest_qsvt_ENABLE_QUEST)
         # The real executor and consumer targets are the compatibility authority;

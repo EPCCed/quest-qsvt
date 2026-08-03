@@ -3,94 +3,196 @@
 #include <Eigen/Dense>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <exception>
 #include <filesystem>
 #include <numbers>
 #include <random>
 #include <ranges>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include <boost/uuid/random_generator.hpp>
+#include <boost/uuid/uuid_io.hpp>
+
 namespace test::support {
 
 namespace detail {
 
-inline auto claim_unique_temp_directory(std::filesystem::path const& root,
-                                        std::string_view stem,
-                                        std::size_t max_attempts)
-		-> std::filesystem::path {
-	auto claimed = std::filesystem::path{};
-	auto failure = std::error_code{};
-	auto const attempts = std::views::iota(std::size_t{0}, max_attempts);
-	[[maybe_unused]] auto const stop =
-			std::ranges::find_if(attempts, [&](std::size_t attempt) {
-				auto candidate =
-						root / (std::string{stem} + "-" + std::to_string(attempt));
-				auto error = std::error_code{};
-				if (std::filesystem::create_directory(candidate, error)) {
-					claimed = std::move(candidate);
-					return true;
-				}
-				if (error && error != std::errc::file_exists) {
-					failure = error;
-					return true;
-				}
-				return false;
-			});
+inline constexpr std::size_t temp_directory_attempts = 16U;
 
-	if (!claimed.empty()) {
-		return claimed;
+inline auto is_valid_temp_component(std::string_view name) -> bool {
+	if (name.empty() || name == "." || name == ".." ||
+			name.contains('/') || name.contains('\\')) {
+		return false;
 	}
-	if (failure) {
-		throw std::filesystem::filesystem_error{
-				"failed to claim temporary directory", root, failure};
-	}
-	throw std::runtime_error{"exhausted temporary directory claim attempts"};
-}
 
-inline auto unique_temp_stem(std::string_view prefix) -> std::string {
-	static std::atomic<std::uint64_t> sequence{0U};
-	auto const stamp =
-			std::chrono::steady_clock::now().time_since_epoch().count();
-	auto const ticket = sequence.fetch_add(1U, std::memory_order_relaxed);
-	return std::string{"quest-qsvt-"} + std::string{prefix} + "-" +
-	       std::to_string(stamp) + "-" + std::to_string(ticket);
+	auto const path = std::filesystem::path{name};
+	return !path.is_absolute() && !path.has_parent_path() &&
+	       path.filename() == path;
 }
 
 }  // namespace detail
 
-class TempPath final {
- private:
-	std::filesystem::path directory_;
+enum class TempErrorCode {
+	InvalidName,
+	NoTemporaryDirectory,
+	EntropyFailure,
+	CreateDirectoryFailure,
+	ExhaustedCandidates,
+	NoOwnership,
+	CleanupFailure,
+};
 
- public:
-	explicit TempPath(std::string_view prefix, std::string_view extension)
-			: directory_(detail::claim_unique_temp_directory(
-						std::filesystem::temp_directory_path(),
-						detail::unique_temp_stem(prefix),
-						128U)),
-				path(directory_ / (std::string{prefix} + std::string{extension})) {}
+struct TempError final {
+	TempErrorCode code;
+	std::error_code system_error{};
+};
 
-	TempPath(TempPath const&) = delete;
-	auto operator=(TempPath const&) -> TempPath& = delete;
-	TempPath(TempPath&&) = delete;
-	auto operator=(TempPath&&) -> TempPath& = delete;
+namespace detail {
 
-	~TempPath() {
+template <typename Generator>
+auto create_uuid_temp_directory(std::filesystem::path const& root,
+	                              std::string_view prefix,
+	                              Generator&& generator)
+		-> std::expected<std::filesystem::path, TempError> {
+	for ([[maybe_unused]] auto const attempt :
+		 std::views::iota(std::size_t{0}, temp_directory_attempts)) {
+		auto uuid = boost::uuids::uuid{};
+		try {
+			uuid = std::forward<Generator>(generator)();
+		} catch (std::exception const&) {
+			return std::unexpected{
+					TempError{.code = TempErrorCode::EntropyFailure}};
+		} catch (...) {
+			return std::unexpected{
+					TempError{.code = TempErrorCode::EntropyFailure}};
+		}
+
+		auto const candidate =
+				root / (std::string{"quest-qsvt-"} + std::string{prefix} + "-" +
+				        boost::uuids::to_string(uuid));
 		auto error = std::error_code{};
-		std::filesystem::remove_all(directory_, error);
+		if (std::filesystem::create_directory(candidate, error)) {
+			return candidate;
+		}
+		if (error && error != std::errc::file_exists) {
+			return std::unexpected{TempError{
+					.code = TempErrorCode::CreateDirectoryFailure,
+					.system_error = error,
+			}};
+		}
 	}
 
-	std::filesystem::path path;
+	return std::unexpected{TempError{.code = TempErrorCode::ExhaustedCandidates}};
+}
+
+}  // namespace detail
+
+class TempDirectory final {
+ private:
+	std::filesystem::path root_;
+
+	explicit TempDirectory(std::filesystem::path root) : root_(std::move(root)) {}
+
+ public:
+	TempDirectory(TempDirectory const&) = delete;
+	auto operator=(TempDirectory const&) -> TempDirectory& = delete;
+
+	TempDirectory(TempDirectory&& other) noexcept : root_(std::move(other.root_)) {
+		other.root_.clear();
+	}
+
+	auto operator=(TempDirectory&& other) noexcept -> TempDirectory& {
+		if (this != &other) {
+			static_cast<void>(cleanup());
+			root_ = std::move(other.root_);
+			other.root_.clear();
+		}
+		return *this;
+	}
+
+	~TempDirectory() noexcept {
+		try {
+			static_cast<void>(cleanup());
+		} catch (...) {
+		}
+	}
+
+	[[nodiscard]] static auto create(std::string_view prefix)
+			-> std::expected<TempDirectory, TempError> {
+		if (!detail::is_valid_temp_component(prefix)) {
+			return std::unexpected{TempError{.code = TempErrorCode::InvalidName}};
+		}
+
+		auto error = std::error_code{};
+		auto root = std::filesystem::temp_directory_path(error);
+		if (error) {
+			return std::unexpected{TempError{
+					.code = TempErrorCode::NoTemporaryDirectory,
+					.system_error = error,
+			}};
+		}
+
+		try {
+			auto generator = boost::uuids::random_generator{};
+			auto claimed = detail::create_uuid_temp_directory(root, prefix, generator);
+			if (!claimed) {
+				return std::unexpected{claimed.error()};
+			}
+			return TempDirectory{std::move(*claimed)};
+		} catch (std::filesystem::filesystem_error const& failure) {
+			return std::unexpected{TempError{
+					.code = TempErrorCode::CreateDirectoryFailure,
+					.system_error = failure.code(),
+			}};
+		} catch (std::exception const&) {
+			return std::unexpected{
+					TempError{.code = TempErrorCode::EntropyFailure}};
+		} catch (...) {
+			return std::unexpected{
+					TempError{.code = TempErrorCode::EntropyFailure}};
+		}
+	}
+
+	[[nodiscard]] auto root() const noexcept -> std::filesystem::path const& {
+		return root_;
+	}
+
+	[[nodiscard]] auto child(std::string_view name) const
+			-> std::expected<std::filesystem::path, TempError> {
+		if (!detail::is_valid_temp_component(name)) {
+			return std::unexpected{TempError{.code = TempErrorCode::InvalidName}};
+		}
+		if (root_.empty()) {
+			return std::unexpected{TempError{.code = TempErrorCode::NoOwnership}};
+		}
+		return root_ / std::filesystem::path{name};
+	}
+
+	auto cleanup() -> std::expected<void, TempError> {
+		if (root_.empty()) {
+			return {};
+		}
+
+		auto error = std::error_code{};
+		std::filesystem::remove_all(root_, error);
+		if (error) {
+			return std::unexpected{TempError{
+					.code = TempErrorCode::CleanupFailure,
+					.system_error = error,
+			}};
+		}
+		root_.clear();
+		return {};
+	}
 };
 
 struct ClassicPhaseJson {

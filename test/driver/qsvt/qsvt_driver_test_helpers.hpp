@@ -12,6 +12,7 @@
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -38,7 +39,26 @@ using qsvt::driver::WorkflowMode;
 namespace {
 
 using inverse_catalog = utils::reader::inverse::PennylaneInverseCatalog;
-using test::support::TempPath;
+using test::support::TempDirectory;
+
+class TestSandbox final {
+ private:
+	TempDirectory directory_;
+
+ public:
+	explicit TestSandbox(std::string_view prefix) : directory_([&] {
+		auto created = TempDirectory::create(prefix);
+		REQUIRE(created);
+		return std::move(*created);
+	}()) {}
+
+	auto file(std::string_view stem, std::string_view extension)
+			-> std::filesystem::path {
+		auto child = directory_.child(std::string{stem} + std::string{extension});
+		REQUIRE(child);
+		return std::move(*child);
+	}
+};
 
 [[maybe_unused]] void write_dense_matrix_h5(std::filesystem::path const& path,
                                             Eigen::MatrixXd const& matrix) {
@@ -453,22 +473,23 @@ struct SolveOutputs {
 };
 
 [[maybe_unused]] auto solve_from_rhs(
+		TestSandbox& sandbox,
 		std::filesystem::path const& matrix_path,
 		std::optional<std::filesystem::path> qsp_path,
 		Eigen::VectorXcd const& rhs,
 		QSVTMethod method) -> SolveOutputs {
-	TempPath rhs_file{"rhs", ".h5"};
-	TempPath state_output{"solve-state", ".h5"};
-	TempPath solution_output{"solve-solution", ".h5"};
+	auto rhs_file = sandbox.file("rhs", ".h5");
+	auto state_output = sandbox.file("solve-state", ".h5");
+	auto solution_output = sandbox.file("solve-solution", ".h5");
 
-	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file.path, rhs));
-	REQUIRE(run_driver_solve_with_rhs(matrix_path, qsp_path, rhs_file.path,
-	                                  state_output.path, solution_output.path,
+	REQUIRE(utils::io::state_vector::write_state_vector(rhs_file, rhs));
+	REQUIRE(run_driver_solve_with_rhs(matrix_path, qsp_path, rhs_file,
+	                                  state_output, solution_output,
 	                                  method) == EXIT_SUCCESS);
 
-	auto state = utils::io::state_vector::read_state_vector(state_output.path);
+	auto state = utils::io::state_vector::read_state_vector(state_output);
 	auto solution =
-			utils::io::state_vector::read_state_vector(solution_output.path);
+			utils::io::state_vector::read_state_vector(solution_output);
 	REQUIRE(state);
 	REQUIRE(solution);
 	return SolveOutputs{
@@ -478,6 +499,7 @@ struct SolveOutputs {
 }
 
 [[maybe_unused]] auto reconstruct_solve_operator(
+		TestSandbox& sandbox,
 		std::filesystem::path const& matrix_path,
 		std::optional<std::filesystem::path> qsp_path,
 		Eigen::Index dim,
@@ -485,7 +507,7 @@ struct SolveOutputs {
 	Eigen::MatrixXcd inverse(dim, dim);
 	for (Eigen::Index col = 0; col < dim; ++col) {
 		auto const outputs = solve_from_rhs(
-				matrix_path, qsp_path, test::support::basis_state(dim, col), method);
+				sandbox, matrix_path, qsp_path, test::support::basis_state(dim, col), method);
 		inverse.col(col) = outputs.solution;
 	}
 	return inverse;

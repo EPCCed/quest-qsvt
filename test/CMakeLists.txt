@@ -80,6 +80,7 @@ endif()
 
 add_library(quest_test_support INTERFACE)
 add_library(quest_qsvt::quest_test_support ALIAS quest_test_support)
+target_link_libraries(quest_test_support INTERFACE Boost::uuid)
 target_sources(
 	quest_test_support
 	INTERFACE
@@ -87,6 +88,29 @@ target_sources(
 		TYPE HEADERS
 		BASE_DIRS support
 		FILES support/test_helpers.hpp support/qsp_oracles.hpp
+)
+
+add_executable(unit_tests_temp_directory support/unit_tests_temp_directory.cpp)
+target_link_libraries(
+	unit_tests_temp_directory
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					quest_qsvt::quest_test_support
+					Eigen3::Eigen
+)
+catch_discover_tests(
+	unit_tests_temp_directory
+	TEST_PREFIX
+	"unittests.temp_directory."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.temp_directory."
+	OUTPUT_SUFFIX
+	.xml
 )
 
 add_subdirectory(utils)

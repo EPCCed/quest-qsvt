@@ -41,7 +41,26 @@ struct DriverReport final {
 namespace {
 
 using DriverReport = qsvt::hadamard_driver::testing::DriverReport;
-using test::support::TempPath;
+using test::support::TempDirectory;
+
+class TestSandbox final {
+ private:
+	TempDirectory directory_;
+
+ public:
+	explicit TestSandbox(std::string_view prefix) : directory_([&] {
+		auto created = TempDirectory::create(prefix);
+		REQUIRE(created);
+		return std::move(*created);
+	}()) {}
+
+	auto file(std::string_view stem, std::string_view extension)
+			-> std::filesystem::path {
+		auto child = directory_.child(std::string{stem} + std::string{extension});
+		REQUIRE(child);
+		return std::move(*child);
+	}
+};
 
 auto direct_identity_transform() -> qsvt_tools::GQSVTTransform {
 	auto encoding = qsvt_tools::encoding::create_projected_unitary_encoding(
@@ -149,25 +168,26 @@ void check_inverse_report(DriverReport const& report,
 
 TEST_CASE("hadamard driver standard mode emits json report",
           "[hadamard-driver][standard]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath out_json{"report", ".json"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto out_json = sandbox.file("report", ".json");
 
 	auto psi = Eigen::Vector2cd{1.0, 0.0}.eval();
 	auto phi =
 			Eigen::Vector2cd{std::complex<double>{0.3, -0.4}, std::sqrt(3.0) / 2.0}
 					.eval();
-	REQUIRE(utils::io::state_vector::write_state_vector(psi_file.path, psi));
-	REQUIRE(utils::io::state_vector::write_state_vector(phi_file.path, phi));
+	REQUIRE(utils::io::state_vector::write_state_vector(psi_file, psi));
+	REQUIRE(utils::io::state_vector::write_state_vector(phi_file, phi));
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::Standard,
-	                           psi_file.path, phi_file.path);
-	cfg.output_json_path = out_json.path;
+	                           psi_file, phi_file);
+	cfg.output_json_path = out_json;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);
 	REQUIRE(rc == EXIT_SUCCESS);
 
-	auto const text = read_text(out_json.path);
+	auto const text = read_text(out_json);
 	REQUIRE_FALSE(text.empty());
 	auto report = glz::read_json<DriverReport>(text);
 	REQUIRE(report);
@@ -184,30 +204,31 @@ TEST_CASE("hadamard driver standard mode emits json report",
 
 TEST_CASE("hadamard driver matvec mode runs end-to-end",
           "[hadamard-driver][matvec]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath matrix_file{"matrix", ".h5"};
-	TempPath out_json{"report", ".json"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto matrix_file = sandbox.file("matrix", ".h5");
+	auto out_json = sandbox.file("report", ".json");
 
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			psi_file.path, test::support::basis_state(2, 0)));
+			psi_file, test::support::basis_state(2, 0)));
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			phi_file.path, test::support::basis_state(2, 0)));
+			phi_file, test::support::basis_state(2, 0)));
 
 	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
 	matrix(0, 0) = 2.0;
 	matrix(1, 1) = 3.0;
-	write_dense_matrix_h5(matrix_file.path, matrix);
+	write_dense_matrix_h5(matrix_file, matrix);
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::MatVec, psi_file.path,
-	                           phi_file.path);
-	cfg.matrix_path = matrix_file.path;
-	cfg.output_json_path = out_json.path;
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::MatVec, psi_file,
+	                           phi_file);
+	cfg.matrix_path = matrix_file;
+	cfg.output_json_path = out_json;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);
 	REQUIRE(rc == EXIT_SUCCESS);
 
-	auto const text = read_text(out_json.path);
+	auto const text = read_text(out_json);
 	REQUIRE_FALSE(text.empty());
 	auto report = glz::read_json<DriverReport>(text);
 	REQUIRE(report);
@@ -225,6 +246,7 @@ TEST_CASE("hadamard driver matvec mode runs end-to-end",
 
 TEST_CASE("hadamard driver formats nested execution failures",
           "[hadamard-driver][errors]") {
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
 	using namespace qsvt_tools::backend::quest;
 	auto const nested = PrepareError{
 			.code = PrepareErrorCode::lowering_failed,
@@ -273,6 +295,7 @@ TEST_CASE("hadamard driver formats nested execution failures",
 
 TEST_CASE("hadamard driver preserves a real generalized staged failure",
           "[hadamard-driver][errors][generalized]") {
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
 	auto transform = direct_identity_transform();
 	auto states = qsvt_tools::hadamard::OverlapStates{
 			.psi = test::support::basis_state(2, 0),
@@ -317,35 +340,36 @@ TEST_CASE("hadamard driver preserves a real generalized staged failure",
 
 TEST_CASE("hadamard driver qsvt-inverse rejects both classic phase conventions",
           "[hadamard-driver][qsvt]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath matrix_file{"matrix", ".h5"};
-	TempPath qsp_file{"qsp", ".json"};
-	TempPath out_json{"report", ".json"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto matrix_file = sandbox.file("matrix", ".h5");
+	auto qsp_file = sandbox.file("qsp", ".json");
+	auto out_json = sandbox.file("report", ".json");
 
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			psi_file.path, test::support::basis_state(2, 0)));
+			psi_file, test::support::basis_state(2, 0)));
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			phi_file.path, test::support::basis_state(2, 0)));
+			phi_file, test::support::basis_state(2, 0)));
 
 	Eigen::Matrix2d const matrix = Eigen::Matrix2d::Identity();
-	write_dense_matrix_h5(matrix_file.path, matrix);
+	write_dense_matrix_h5(matrix_file, matrix);
 	for (auto const convention : {"pyqsp-wx-symmetric", "pyqsp-wx-laurent"}) {
 		DYNAMIC_SECTION(convention) {
-			write_qsp_angles_json(qsp_file.path, convention, {0.3, -0.2, 0.3});
+			write_qsp_angles_json(qsp_file, convention, {0.3, -0.2, 0.3});
 
 			auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-			                           psi_file.path, phi_file.path);
-			cfg.matrix_path = matrix_file.path;
-			cfg.qsp_input_path = qsp_file.path;
+			                           psi_file, phi_file);
+			cfg.matrix_path = matrix_file;
+			cfg.qsp_input_path = qsp_file;
 			cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
 			cfg.scale_c = 2.0;
 			cfg.has_scale_c = true;
 			cfg.compute_modulus_pass = true;
-			cfg.output_json_path = out_json.path;
+			cfg.output_json_path = out_json;
 
 			CHECK(qsvt::hadamard_driver::run(cfg) == EXIT_FAILURE);
-			CHECK(read_text(out_json.path).empty());
+			CHECK(read_text(out_json).empty());
 		}
 	}
 }
@@ -353,35 +377,36 @@ TEST_CASE("hadamard driver qsvt-inverse rejects both classic phase conventions",
 TEST_CASE(
 		"hadamard driver qsvt-inverse polynomial payload solves with NLFT controls",
 		"[hadamard-driver][qsvt][poly]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath matrix_file{"matrix", ".h5"};
-	TempPath poly_file{"poly", ".json"};
-	TempPath out_json{"report", ".json"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto matrix_file = sandbox.file("matrix", ".h5");
+	auto poly_file = sandbox.file("poly", ".json");
+	auto out_json = sandbox.file("report", ".json");
 
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			psi_file.path, test::support::basis_state(2, 0)));
+			psi_file, test::support::basis_state(2, 0)));
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			phi_file.path, test::support::basis_state(2, 0)));
+			phi_file, test::support::basis_state(2, 0)));
 
 	Eigen::Matrix2d const matrix = Eigen::Matrix2d::Identity();
-	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_default_inverse_poly_json(poly_file.path);
+	write_dense_matrix_h5(matrix_file, matrix);
+	write_default_inverse_poly_json(poly_file);
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file.path, phi_file.path);
-	cfg.matrix_path = matrix_file.path;
-	cfg.qsp_input_path = poly_file.path;
+	                           psi_file, phi_file);
+	cfg.matrix_path = matrix_file;
+	cfg.qsp_input_path = poly_file;
 	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
 	cfg.scale_c = 2.0;
 	cfg.has_scale_c = true;
 	cfg.compute_modulus_pass = true;
-	cfg.output_json_path = out_json.path;
+	cfg.output_json_path = out_json;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);
 	REQUIRE(rc == EXIT_SUCCESS);
 
-	auto const text = read_text(out_json.path);
+	auto const text = read_text(out_json);
 	REQUIRE_FALSE(text.empty());
 	auto report = glz::read_json<DriverReport>(text);
 	REQUIRE(report);
@@ -391,34 +416,35 @@ TEST_CASE(
 TEST_CASE(
 		"hadamard driver inverse report matches an independent diagonal oracle",
 		"[hadamard-driver][qsvt][dense-oracle][schema]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath matrix_file{"matrix", ".h5"};
-	TempPath poly_file{"poly-linear", ".json"};
-	TempPath out_json{"report", ".json"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto matrix_file = sandbox.file("matrix", ".h5");
+	auto poly_file = sandbox.file("poly-linear", ".json");
+	auto out_json = sandbox.file("report", ".json");
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			psi_file.path, test::support::basis_state(2, 0)));
+			psi_file, test::support::basis_state(2, 0)));
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			phi_file.path, test::support::basis_state(2, 0)));
+			phi_file, test::support::basis_state(2, 0)));
 	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
 	matrix.diagonal() << 1.0, 0.5;
-	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_polynomial_json(poly_file.path, {0.0, 0.5},
+	write_dense_matrix_h5(matrix_file, matrix);
+	write_polynomial_json(poly_file, {0.0, 0.5},
 	                      utils::reader::json::Basis::Monomial);
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file.path, phi_file.path);
-	cfg.matrix_path = matrix_file.path;
-	cfg.qsp_input_path = poly_file.path;
+	                           psi_file, phi_file);
+	cfg.matrix_path = matrix_file;
+	cfg.qsp_input_path = poly_file;
 	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
 	cfg.scale_c = 2.0;
 	cfg.has_scale_c = true;
 	cfg.solution_norm = 2.0;
 	cfg.compute_modulus_pass = false;
-	cfg.output_json_path = out_json.path;
+	cfg.output_json_path = out_json;
 	REQUIRE(qsvt::hadamard_driver::run(cfg) == EXIT_SUCCESS);
 
-	auto const text = read_text(out_json.path);
+	auto const text = read_text(out_json);
 	auto report = glz::read_json<DriverReport>(text);
 	REQUIRE(report);
 	// The dense oracle is T = 0.5 A on |0>: ||T|0>||^2 = 1/4 and
@@ -440,35 +466,36 @@ TEST_CASE(
 		"hadamard driver qsvt-inverse accepts Laurent payload with negative "
 		"minimum_order",
 		"[hadamard-driver][qsvt][poly][wlog-shift]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath matrix_file{"matrix", ".h5"};
-	TempPath poly_file{"poly-laurent", ".json"};
-	TempPath out_json{"report", ".json"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto matrix_file = sandbox.file("matrix", ".h5");
+	auto poly_file = sandbox.file("poly-laurent", ".json");
+	auto out_json = sandbox.file("report", ".json");
 
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			psi_file.path, test::support::basis_state(2, 0)));
+			psi_file, test::support::basis_state(2, 0)));
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			phi_file.path, test::support::basis_state(2, 0)));
+			phi_file, test::support::basis_state(2, 0)));
 
-	write_dense_matrix_h5(matrix_file.path, Eigen::Matrix2d::Identity());
-	write_polynomial_json(poly_file.path, {0.3, 0.4},
+	write_dense_matrix_h5(matrix_file, Eigen::Matrix2d::Identity());
+	write_polynomial_json(poly_file, {0.3, 0.4},
 	                      utils::reader::json::Basis::Laurent, -1);
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file.path, phi_file.path);
-	cfg.matrix_path = matrix_file.path;
-	cfg.qsp_input_path = poly_file.path;
+	                           psi_file, phi_file);
+	cfg.matrix_path = matrix_file;
+	cfg.qsp_input_path = poly_file;
 	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
 	cfg.scale_c = 2.0;
 	cfg.has_scale_c = true;
 	cfg.compute_modulus_pass = true;
-	cfg.output_json_path = out_json.path;
+	cfg.output_json_path = out_json;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);
 	REQUIRE(rc == EXIT_SUCCESS);
 
-	auto const text = read_text(out_json.path);
+	auto const text = read_text(out_json);
 	REQUIRE_FALSE(text.empty());
 	auto report = glz::read_json<DriverReport>(text);
 	REQUIRE(report);
@@ -478,29 +505,30 @@ TEST_CASE(
 TEST_CASE(
 		"hadamard driver qsvt-inverse omitted qsp selects the Pennylane catalog",
 		"[hadamard-driver][qsvt][catalog-default]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath matrix_file{"matrix", ".h5"};
-	TempPath out_json{"report", ".json"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto matrix_file = sandbox.file("matrix", ".h5");
+	auto out_json = sandbox.file("report", ".json");
 
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			psi_file.path, test::support::basis_state(2, 0)));
+			psi_file, test::support::basis_state(2, 0)));
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			phi_file.path, test::support::basis_state(2, 0)));
-	write_dense_matrix_h5(matrix_file.path, Eigen::Matrix2d::Identity());
+			phi_file, test::support::basis_state(2, 0)));
+	write_dense_matrix_h5(matrix_file, Eigen::Matrix2d::Identity());
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file.path, phi_file.path);
-	cfg.matrix_path = matrix_file.path;
+	                           psi_file, phi_file);
+	cfg.matrix_path = matrix_file;
 	cfg.scale_c = 2.0;
 	cfg.has_scale_c = true;
 	cfg.compute_modulus_pass = true;
-	cfg.output_json_path = out_json.path;
+	cfg.output_json_path = out_json;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);
 	REQUIRE(rc == EXIT_SUCCESS);
 
-	auto const text = read_text(out_json.path);
+	auto const text = read_text(out_json);
 	REQUIRE_FALSE(text.empty());
 	auto report = glz::read_json<DriverReport>(text);
 	REQUIRE(report);
@@ -511,55 +539,57 @@ TEST_CASE(
 		"hadamard driver qsvt-inverse omitted qsp matches the explicit Pennylane "
 		"family",
 		"[hadamard-driver][qsvt][catalog-default][selection]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath matrix_file{"matrix", ".h5"};
-	TempPath poly_file{"poly", ".json"};
-	TempPath auto_json{"report-auto", ".json"};
-	TempPath explicit_json{"report-explicit", ".json"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto matrix_file = sandbox.file("matrix", ".h5");
+	auto poly_file = sandbox.file("poly", ".json");
+	auto auto_json = sandbox.file("report-auto", ".json");
+	auto explicit_json = sandbox.file("report-explicit", ".json");
 
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			psi_file.path, test::support::basis_state(2, 0)));
+			psi_file, test::support::basis_state(2, 0)));
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			phi_file.path, test::support::basis_state(2, 0)));
+			phi_file, test::support::basis_state(2, 0)));
 	Eigen::Matrix2d matrix = Eigen::Matrix2d::Zero();
 	matrix(0, 0) = 1.0;
 	matrix(1, 1) = 0.2;
-	write_dense_matrix_h5(matrix_file.path, matrix);
-	write_default_inverse_poly_json(poly_file.path);
+	write_dense_matrix_h5(matrix_file, matrix);
+	write_default_inverse_poly_json(poly_file);
 
 	auto auto_cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                                psi_file.path, phi_file.path);
-	auto_cfg.matrix_path = matrix_file.path;
+	                                psi_file, phi_file);
+	auto_cfg.matrix_path = matrix_file;
 	auto_cfg.scale_c = 2.0;
 	auto_cfg.has_scale_c = true;
 	auto_cfg.compute_modulus_pass = true;
-	auto_cfg.output_json_path = auto_json.path;
+	auto_cfg.output_json_path = auto_json;
 	REQUIRE(qsvt::hadamard_driver::run(auto_cfg) == EXIT_SUCCESS);
 
 	auto explicit_cfg = auto_cfg;
-	explicit_cfg.qsp_input_path = poly_file.path;
-	explicit_cfg.output_json_path = explicit_json.path;
+	explicit_cfg.qsp_input_path = poly_file;
+	explicit_cfg.output_json_path = explicit_json;
 	REQUIRE(qsvt::hadamard_driver::run(explicit_cfg) == EXIT_SUCCESS);
 
-	CHECK(read_text(auto_json.path) == read_text(explicit_json.path));
+	CHECK(read_text(auto_json) == read_text(explicit_json));
 }
 
 TEST_CASE("hadamard driver rejects qsvt-inverse run without explicit scale-c",
           "[hadamard-driver][qsvt][scale-c]") {
-	TempPath psi_file{"psi", ".h5"};
-	TempPath phi_file{"phi", ".h5"};
-	TempPath matrix_file{"matrix", ".h5"};
+	auto sandbox = TestSandbox{"hadamard-driver-test"};
+	auto psi_file = sandbox.file("psi", ".h5");
+	auto phi_file = sandbox.file("phi", ".h5");
+	auto matrix_file = sandbox.file("matrix", ".h5");
 
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			psi_file.path, test::support::basis_state(2, 0)));
+			psi_file, test::support::basis_state(2, 0)));
 	REQUIRE(utils::io::state_vector::write_state_vector(
-			phi_file.path, test::support::basis_state(2, 0)));
-	write_dense_matrix_h5(matrix_file.path, Eigen::Matrix2d::Identity());
+			phi_file, test::support::basis_state(2, 0)));
+	write_dense_matrix_h5(matrix_file, Eigen::Matrix2d::Identity());
 
 	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file.path, phi_file.path);
-	cfg.matrix_path = matrix_file.path;
+	                           psi_file, phi_file);
+	cfg.matrix_path = matrix_file;
 	cfg.has_scale_c = false;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);

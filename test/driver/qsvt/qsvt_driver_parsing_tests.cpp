@@ -33,24 +33,12 @@ static_assert(TypedClassicSpec<qsvt::driver::impl::QSVTSpec>);
 
 TEST_CASE("driver tests start with a live QuEST environment",
           "[qsvt-driver][quest-env]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	REQUIRE(isQuESTEnvInit() != 0);
 }
 
-TEST_CASE("temporary directory claims skip occupied candidates",
-          "[driver-test-support][temp-directory]") {
-	test::support::TempPath sandbox{"claim-sandbox", ".unused"};
-	auto const root = sandbox.path.parent_path();
-	auto const occupied = root / "collision-0";
-	REQUIRE(std::filesystem::create_directory(occupied));
-
-	auto const claimed =
-			test::support::detail::claim_unique_temp_directory(root, "collision", 2U);
-
-	CHECK(claimed == root / "collision-1");
-	CHECK(std::filesystem::is_directory(claimed));
-}
-
 TEST_CASE("parse_init_state recognises presets", "[qsvt-driver][init]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	auto zero = qsvt::driver::parse_init_state("zero");
 	REQUIRE(zero);
 	CHECK(*zero == InitialStatePreset::Zero);
@@ -69,6 +57,7 @@ TEST_CASE("parse_init_state recognises presets", "[qsvt-driver][init]") {
 
 TEST_CASE("parse_postselection recognises all modes",
           "[qsvt-driver][postselection]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	auto auto_mode = qsvt::driver::parse_postselection("auto");
 	REQUIRE(auto_mode);
 	CHECK(*auto_mode == PostselectionMode::Auto);
@@ -92,6 +81,7 @@ TEST_CASE("parse_postselection recognises all modes",
 
 TEST_CASE("parse_method recognises supported methods",
           "[qsvt-driver][method]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	auto generalized = qsvt::driver::parse_method("generalized");
 	REQUIRE(generalized);
 	CHECK(*generalized == QSVTMethod::Generalized);
@@ -107,6 +97,7 @@ TEST_CASE("parse_method recognises supported methods",
 
 TEST_CASE("parse_generalized_strategy recognises supported routes",
           "[qsvt-driver][strategy]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	auto auto_route = qsvt::driver::parse_generalized_strategy("auto");
 	REQUIRE(auto_route.has_value());
 	CHECK(*auto_route == qsvt_tools::GQSVTStrategy::Auto);
@@ -132,6 +123,7 @@ TEST_CASE("parse_generalized_strategy recognises supported routes",
 
 TEST_CASE("qsp_error_to_string describes invalid polynomial reasons",
           "[qsvt-driver][errors]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	auto const parameters = qsvt::cli_driver::qsp_error_to_string(
 			qsvt::cli_driver::qsp_solvers::QSPError::InvalidParameters);
 	CHECK(parameters.find("parameters") != std::string_view::npos);
@@ -148,6 +140,7 @@ TEST_CASE("qsp_error_to_string describes invalid polynomial reasons",
 
 TEST_CASE("driver error formatting preserves every structured executor family",
           "[qsvt-driver][errors][structured]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	using qsvt::driver::impl::DriverError;
 	using qsvt::driver::impl::format_driver_error;
 
@@ -217,6 +210,7 @@ TEST_CASE("driver error formatting preserves every structured executor family",
 }
 
 TEST_CASE("convert_to_dense handles sparse matrices", "[qsvt-driver][matrix]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	Eigen::SparseMatrix<double> sparse(2, 2);
 	sparse.insert(0, 0) = 1.0;
 	sparse.insert(1, 1) = -0.5;
@@ -234,6 +228,7 @@ TEST_CASE("convert_to_dense handles sparse matrices", "[qsvt-driver][matrix]") {
 
 TEST_CASE("compute_required_qubits validates power of two sizes",
           "[qsvt-driver][qubits]") {
+	auto sandbox = TestSandbox{"driver-test"};
 	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Zero(2, 2);
 	auto ok = qsvt::driver::detail::compute_required_qubits(matrix);
 	REQUIRE(ok);

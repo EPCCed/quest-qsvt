@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -11,38 +10,32 @@
 #include <variant>
 #include <vector>
 
-#include <fmt/format.h>
 #include <glaze/glaze.hpp>
 
 #include "json_reader.hpp"
+#include "test_helpers.hpp"
 
 namespace {
 
-class TempPath {
- public:
-	explicit TempPath(std::string_view prefix) {
-		auto const stamp =
-				std::chrono::steady_clock::now().time_since_epoch().count();
-		path = std::filesystem::temp_directory_path() /
-		       fmt::format("quest-qsvt-json-{}-{}.json", prefix, stamp);
-	}
+using test::support::TempDirectory;
 
-	TempPath(TempPath const&) = delete;
-	auto operator=(TempPath const&) -> TempPath& = delete;
-	TempPath(TempPath&&) = delete;
-	auto operator=(TempPath&&) -> TempPath& = delete;
+auto make_sandbox(std::string_view prefix) -> TempDirectory {
+	auto sandbox = TempDirectory::create(prefix);
+	REQUIRE(sandbox);
+	return std::move(*sandbox);
+}
 
-	~TempPath() {
-		std::error_code ec;
-		std::filesystem::remove(path, ec);
-	}
-
-	std::filesystem::path path;
-};
+auto child_path(TempDirectory const& sandbox, std::string_view name)
+		-> std::filesystem::path {
+	auto child = sandbox.child(name);
+	REQUIRE(child);
+	return std::move(*child);
+}
 
 template <typename T>
-auto write_sample_to_disk(T const& sample, TempPath& tmp) -> glz::error_ctx {
-	return glz::write_file_json(sample, tmp.path.string(), std::string{});
+auto write_sample_to_disk(T const& sample, std::filesystem::path const& path)
+		-> glz::error_ctx {
+	return glz::write_file_json(sample, path.string(), std::string{});
 }
 
 }  // namespace
@@ -50,13 +43,14 @@ auto write_sample_to_disk(T const& sample, TempPath& tmp) -> glz::error_ctx {
 TEST_CASE("read_json_input requires tagged py-qsp phase conventions",
           "[io][json_reader]") {
 	SECTION("symmetric convention") {
-		TempPath tmp{"qsp-symmetric"};
+		auto sandbox = make_sandbox("qsp-symmetric");
+		auto const tmp = child_path(sandbox, "input.json");
 		{
-			std::ofstream out(tmp.path);
+			std::ofstream out(tmp);
 			out << R"({"convention":"pyqsp-wx-symmetric","angles":[0.125,-0.5,0.125]})";
 		}
 
-		auto const parse = utils::reader::json::read_json_input(tmp.path);
+		auto const parse = utils::reader::json::read_json_input(tmp);
 		REQUIRE(parse);
 		using phases_t = qsp_tools::solvers::WxSymmetricPhases<double>;
 		REQUIRE(std::holds_alternative<phases_t>(*parse));
@@ -66,13 +60,14 @@ TEST_CASE("read_json_input requires tagged py-qsp phase conventions",
 	}
 
 	SECTION("Laurent convention") {
-		TempPath tmp{"qsp-laurent"};
+		auto sandbox = make_sandbox("qsp-laurent");
+		auto const tmp = child_path(sandbox, "input.json");
 		{
-			std::ofstream out(tmp.path);
+			std::ofstream out(tmp);
 			out << R"({"convention":"pyqsp-wx-laurent","angles":[0.125,-0.5,1.25]})";
 		}
 
-		auto const parse = utils::reader::json::read_json_input(tmp.path);
+		auto const parse = utils::reader::json::read_json_input(tmp);
 		REQUIRE(parse);
 		using phases_t = qsp_tools::solvers::WxLaurentPhases<double>;
 		REQUIRE(std::holds_alternative<phases_t>(*parse));
@@ -80,23 +75,25 @@ TEST_CASE("read_json_input requires tagged py-qsp phase conventions",
 	}
 
 	SECTION("untagged classic arrays are rejected") {
-		TempPath tmp{"qsp-untagged"};
+		auto sandbox = make_sandbox("qsp-untagged");
+		auto const tmp = child_path(sandbox, "input.json");
 		{
-			std::ofstream out(tmp.path);
+			std::ofstream out(tmp);
 			out << R"({"angles":[0.125,-0.5,0.125]})";
 		}
-		auto const parse = utils::reader::json::read_json_input(tmp.path);
+		auto const parse = utils::reader::json::read_json_input(tmp);
 		REQUIRE_FALSE(parse);
 		REQUIRE(parse.error().find("convention") != std::string::npos);
 	}
 
 	SECTION("invalid tagged arrays are rejected at the boundary") {
-		TempPath tmp{"qsp-asymmetric"};
+		auto sandbox = make_sandbox("qsp-asymmetric");
+		auto const tmp = child_path(sandbox, "input.json");
 		{
-			std::ofstream out(tmp.path);
+			std::ofstream out(tmp);
 			out << R"({"convention":"pyqsp-wx-symmetric","angles":[0.1,0.2,0.3]})";
 		}
-		auto const parse = utils::reader::json::read_json_input(tmp.path);
+		auto const parse = utils::reader::json::read_json_input(tmp);
 		REQUIRE_FALSE(parse);
 		REQUIRE(parse.error().find("symmetric") != std::string::npos);
 	}
@@ -107,11 +104,12 @@ TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
 			.phi = {0.1, 0.2},
 			.psi = {0.3, 0.4},
 	};
-	TempPath tmp{"gqsp"};
+	auto sandbox = make_sandbox("gqsp");
+	auto const tmp = child_path(sandbox, "input.json");
 	auto const write_result = write_sample_to_disk(sample, tmp);
 	REQUIRE_FALSE(write_result);
 
-	auto const parse = utils::reader::json::read_json_input(tmp.path);
+	auto const parse = utils::reader::json::read_json_input(tmp);
 	REQUIRE(parse);
 
 	auto const& parsed_variant = *parse;
@@ -126,25 +124,27 @@ TEST_CASE("read_json_input parses GQSP phase angles", "[io][json_reader]") {
 TEST_CASE("read_json_input rejects legacy generalized keys",
           "[io][json_reader]") {
 	SECTION("theta is rejected") {
-		TempPath tmp{"gqsp-legacy-theta"};
+		auto sandbox = make_sandbox("gqsp-legacy-theta");
+		auto const tmp = child_path(sandbox, "input.json");
 		{
-			std::ofstream out(tmp.path);
+			std::ofstream out(tmp);
 			out << R"({"theta":[0.1,0.2],"psi":[0.3,0.4]})";
 		}
 
-		auto const parse = utils::reader::json::read_json_input(tmp.path);
+		auto const parse = utils::reader::json::read_json_input(tmp);
 		REQUIRE_FALSE(parse);
 		REQUIRE(parse.error().find("'theta' or 'lambda'") != std::string::npos);
 	}
 
 	SECTION("lambda is rejected") {
-		TempPath tmp{"gqsp-legacy-lambda"};
+		auto sandbox = make_sandbox("gqsp-legacy-lambda");
+		auto const tmp = child_path(sandbox, "input.json");
 		{
-			std::ofstream out(tmp.path);
+			std::ofstream out(tmp);
 			out << R"({"phi":[0.1,0.2],"psi":[0.3,0.4],"lambda":0.5})";
 		}
 
-		auto const parse = utils::reader::json::read_json_input(tmp.path);
+		auto const parse = utils::reader::json::read_json_input(tmp);
 		REQUIRE_FALSE(parse);
 		REQUIRE(parse.error().find("'theta' or 'lambda'") != std::string::npos);
 	}
@@ -157,11 +157,12 @@ TEST_CASE("read_json_input parses polynomials", "[io][json_reader]") {
 			.parameters = {2.0, 3.0},
 			.minimum_order = -1,
 	};
-	TempPath tmp{"poly"};
+	auto sandbox = make_sandbox("poly");
+	auto const tmp = child_path(sandbox, "input.json");
 	auto const write_result = write_sample_to_disk(sample, tmp);
 	REQUIRE_FALSE(write_result);
 
-	auto const parse = utils::reader::json::read_json_input(tmp.path);
+	auto const parse = utils::reader::json::read_json_input(tmp);
 	REQUIRE(parse);
 
 	auto const& parsed_variant = *parse;
@@ -173,13 +174,14 @@ TEST_CASE("read_json_input parses polynomials", "[io][json_reader]") {
 }
 
 TEST_CASE("read_json_input surfaces parsing errors", "[io][json_reader]") {
-	TempPath tmp{"invalid"};
+	auto sandbox = make_sandbox("invalid");
+	auto const tmp = child_path(sandbox, "input.json");
 	{
-		std::ofstream out(tmp.path);
+		std::ofstream out(tmp);
 		out << "{not valid json]";
 	}
 
-	auto const parse = utils::reader::json::read_json_input(tmp.path);
+	auto const parse = utils::reader::json::read_json_input(tmp);
 	REQUIRE_FALSE(parse);
 	REQUIRE_FALSE(parse.error().empty());
 }
