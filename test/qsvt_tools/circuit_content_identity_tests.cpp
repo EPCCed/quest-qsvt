@@ -166,8 +166,8 @@ TEST_CASE("A digest collision cannot merge unequal numerical content",
 	CHECK(stats.physically_retained_numerical_content_count == 2U);
 }
 
-TEST_CASE("Projector descriptors retain locally pooled nested content",
-          "[circuit][content-identity][pool][projector]") {
+TEST_CASE("Isometry projector wrappers retain exact flattened descriptors",
+          "[circuit][content-identity][pool][projector][descriptor]") {
 	auto const first_isometry = make_basis_isometry(2);
 	auto const second_isometry = make_basis_isometry(2);
 	REQUIRE(first_isometry.get() != second_isometry.get());
@@ -187,6 +187,7 @@ TEST_CASE("Projector descriptors retain locally pooled nested content",
 	REQUIRE(payloads.size() == 4U);
 	auto const retained_first = std::get<IsometryHandle>(payloads[1]);
 	auto const retained_second = std::get<IsometryHandle>(payloads[3]);
+	REQUIRE(retained_first.get() != retained_second.get());
 	CHECK(testing::content_token(retained_first) ==
 	      testing::content_token(retained_second));
 
@@ -194,12 +195,47 @@ TEST_CASE("Projector descriptors retain locally pooled nested content",
 			std::get<IsometryProjector>(*std::get<ProjectorHandle>(payloads[0]));
 	auto const second_nested =
 			std::get<IsometryProjector>(*std::get<ProjectorHandle>(payloads[2]));
-	CHECK(testing::content_token(first_nested.isometry) ==
-	      testing::content_token(retained_first));
-	CHECK(testing::content_token(second_nested.isometry) ==
-	      testing::content_token(retained_first));
-	CHECK(storage_stats(*frozen).physically_retained_numerical_content_count ==
-	      1U);
+	CHECK(first_nested.isometry.get() == retained_first.get());
+	CHECK(second_nested.isometry.get() == retained_second.get());
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.physically_retained_numerical_content_count == 1U);
+	CHECK(stats.payload_descriptor_evidence_count == payloads.size());
+}
+
+TEST_CASE("Dense projector wrappers retain exact flattened descriptors",
+          "[circuit][content-identity][pool][projector][descriptor]") {
+	auto const first_dense = make_dense_projector(Eigen::Matrix2cd::Identity());
+	auto const second_dense = make_dense_projector(Eigen::Matrix2cd::Identity());
+	REQUIRE(first_dense);
+	REQUIRE(second_dense);
+	REQUIRE(first_dense->get() != second_dense->get());
+	auto const first_projector = make_projector(DenseProjector{*first_dense});
+	auto const second_projector = make_projector(DenseProjector{*second_dense});
+	REQUIRE(first_projector);
+	REQUIRE(second_projector);
+
+	auto frozen = freeze(
+			sequence(gate(ProjectorReflection{{Qubit{0U}}, *first_projector}),
+	             gate(ProjectorReflection{{Qubit{0U}}, *second_projector})),
+			RegisterShape{1U});
+	REQUIRE(frozen);
+	auto const payloads = testing::inspect_payloads(*frozen);
+	REQUIRE(payloads.size() == 4U);
+	auto const retained_first = std::get<DenseProjectorHandle>(payloads[1]);
+	auto const retained_second = std::get<DenseProjectorHandle>(payloads[3]);
+	REQUIRE(retained_first.get() != retained_second.get());
+	CHECK(testing::content_token(retained_first) ==
+	      testing::content_token(retained_second));
+
+	auto const first_nested =
+			std::get<DenseProjector>(*std::get<ProjectorHandle>(payloads[0]));
+	auto const second_nested =
+			std::get<DenseProjector>(*std::get<ProjectorHandle>(payloads[2]));
+	CHECK(first_nested.projector.get() == retained_first.get());
+	CHECK(second_nested.projector.get() == retained_second.get());
+	auto const stats = storage_stats(*frozen);
+	CHECK(stats.physically_retained_numerical_content_count == 1U);
+	CHECK(stats.payload_descriptor_evidence_count == payloads.size());
 }
 
 TEST_CASE("Independent frozen imports remain O(1) and physically independent",

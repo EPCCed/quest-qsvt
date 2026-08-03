@@ -1,5 +1,6 @@
 #include <backend/quest/detail/instruction.hpp>
 #include <backend/quest/detail/lowering.hpp>
+#include <backend/quest/detail/structured_scratch.hpp>
 #include <backend/quest/detail/validation.hpp>
 #include <circuit/stats_test_fixture.hpp>
 
@@ -236,6 +237,50 @@ TEST_CASE("Registered gates lower consistently with recording",
 							sample.payloads));
 				},
 				sample.gate);
+	}
+}
+
+TEST_CASE("Projector decoding accepts locally pooled descriptors",
+          "[quest_executor][lowering][projector][content_identity]") {
+	auto const check_accepted = [](auto const& first, auto const& second) {
+		auto first_projector = circuit::make_projector(first);
+		auto second_projector = circuit::make_projector(second);
+		REQUIRE(first_projector);
+		REQUIRE(second_projector);
+		auto frozen = circuit::freeze(
+				circuit::sequence(circuit::gate(gates::ProjectorReflection{
+															{Qubit{0U}}, *first_projector}),
+		                      circuit::gate(gates::ProjectorReflection{
+															{Qubit{0U}}, *second_projector})),
+				RegisterShape{1U});
+		REQUIRE(frozen);
+		auto lowered = lower_program(*frozen);
+		REQUIRE(lowered);
+		REQUIRE(decode_projector(*lowered, 0U));
+		REQUIRE(decode_projector(*lowered, 1U));
+	};
+
+	SECTION("isometry projector") {
+		auto first_value = Eigen::MatrixXcd::Zero(2, 1).eval();
+		first_value(0, 0) = 1.0;
+		auto second_value = first_value;
+		auto first = circuit::make_isometry(std::move(first_value));
+		auto second = circuit::make_isometry(std::move(second_value));
+		REQUIRE(first);
+		REQUIRE(second);
+		REQUIRE(first->get() != second->get());
+		check_accepted(circuit::IsometryProjector{*first},
+		               circuit::IsometryProjector{*second});
+	}
+
+	SECTION("dense projector") {
+		auto first = circuit::make_dense_projector(Eigen::Matrix2cd::Identity());
+		auto second = circuit::make_dense_projector(Eigen::Matrix2cd::Identity());
+		REQUIRE(first);
+		REQUIRE(second);
+		REQUIRE(first->get() != second->get());
+		check_accepted(circuit::DenseProjector{*first},
+		               circuit::DenseProjector{*second});
 	}
 }
 

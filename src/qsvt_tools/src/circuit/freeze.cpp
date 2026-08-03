@@ -267,10 +267,12 @@ class ContentPool final {
 					using projector_type = std::remove_cvref_t<decltype(projector)>;
 					if constexpr (std::same_as<projector_type, IsometryProjector>) {
 						return PayloadContentAccess::share_nested_content(
-								descriptor, canonical(projector.isometry, isometries_));
+								descriptor,
+								retained_descriptor(projector.isometry, isometry_rewrites_));
 					} else if constexpr (std::same_as<projector_type, DenseProjector>) {
 						return PayloadContentAccess::share_nested_content(
-								descriptor, canonical(projector.projector, dense_projectors_));
+								descriptor, retained_descriptor(projector.projector,
+				                                        dense_projector_rewrites_));
 					} else {
 						return descriptor;
 					}
@@ -280,16 +282,21 @@ class ContentPool final {
 
  private:
 	template <class Handle>
-	[[nodiscard]] static auto canonical(Handle const& handle,
-	                                    std::vector<Handle> const& values)
-			-> Handle {
-		auto const found =
-				std::ranges::find_if(values, [&handle](Handle const& candidate) {
-					return PayloadContentAccess::same_content(handle, candidate);
+	struct DescriptorRewrite final {
+		Handle source;
+		Handle retained;
+	};
+
+	template <class Handle>
+	[[nodiscard]] static auto retained_descriptor(
+			Handle const& source,
+			std::vector<DescriptorRewrite<Handle>> const& rewrites) -> Handle {
+		auto const found = std::ranges::find_if(
+				rewrites, [&source](DescriptorRewrite<Handle> const& candidate) {
+					return candidate.source.get() == source.get();
 				});
-		return found == values.end()
-		           ? handle
-		           : PayloadContentAccess::share_content(handle, *found);
+		assert(found != rewrites.end());
+		return found == rewrites.end() ? source : found->retained;
 	}
 
 	template <class Handle>
@@ -307,23 +314,37 @@ class ContentPool final {
 		return PayloadContentAccess::share_content(handle, *found);
 	}
 
+	template <class Handle>
+	[[nodiscard]] auto intern_nested_numerical(
+			Handle const& handle,
+			std::vector<Handle>& canonical,
+			std::vector<DescriptorRewrite<Handle>>& rewrites) -> Handle {
+		auto retained = intern_numerical(handle, canonical);
+		rewrites.push_back(DescriptorRewrite<Handle>{handle, retained});
+		return retained;
+	}
+
 	[[nodiscard]] auto intern(UnitaryHandle const& handle) -> UnitaryHandle {
 		return intern_numerical(handle, unitaries_);
 	}
 	[[nodiscard]] auto intern(IsometryHandle const& handle) -> IsometryHandle {
-		return intern_numerical(handle, isometries_);
+		return intern_nested_numerical(handle, isometries_, isometry_rewrites_);
 	}
 	[[nodiscard]] auto intern(DiagonalHandle const& handle) -> DiagonalHandle {
 		return intern_numerical(handle, diagonals_);
 	}
 	[[nodiscard]] auto intern(DenseProjectorHandle const& handle)
 			-> DenseProjectorHandle {
-		return intern_numerical(handle, dense_projectors_);
+		return intern_nested_numerical(handle, dense_projectors_,
+		                               dense_projector_rewrites_);
 	}
 	std::vector<UnitaryHandle> unitaries_;
 	std::vector<IsometryHandle> isometries_;
 	std::vector<DiagonalHandle> diagonals_;
 	std::vector<DenseProjectorHandle> dense_projectors_;
+	std::vector<DescriptorRewrite<IsometryHandle>> isometry_rewrites_;
+	std::vector<DescriptorRewrite<DenseProjectorHandle>>
+			dense_projector_rewrites_;
 };
 
 auto checked_pool_add(StoragePlan& plan,
