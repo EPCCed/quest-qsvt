@@ -1,5 +1,12 @@
 # Deterministic Typed Circuit DAG and QuEST Executor Implementation Plan
 
+> **Historical implementation plan.** Completed task instructions below record
+> the design as implemented at that checkpoint. Statements about handle-only
+> payload identity and the former flat test infrastructure were superseded on
+> 2026-08-03. The current exact-content, rank-local executor, UUIDv4 temporary
+> storage, and test file-set contracts are documented in
+> `docs/content_identity_and_test_infrastructure.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the pointer-per-node deterministic circuit and gate-inheritance executor with a backend-neutral, capability-typed immutable DAG plus a QuEST 4.3 cold/prepared executor, then migrate every deterministic QSVT/GQSVT consumer without losing the existing dense-payload memory advantage.

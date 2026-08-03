@@ -84,20 +84,29 @@ inspection/recording, and storage statistics; it exposes no raw node class,
 root handle, or direct `apply(Qureg&)` member. Sequence, adjoint, control, and
 shift remain lazy expressions and freeze into compact arena segments.
 
-Dense values live in identity-shared immutable payload handles. Builders
-reuse handles explicitly rather than content-hashing equal values. Projectors
-are coordinate, shared-isometry, or dense fallback descriptors. Coordinate
-projector phases and reflections use QuEST phase primitives without dense
-materialization.
+Payload descriptors retain validation bounds, numerical-environment
+fingerprints, and other admission evidence separately from immutable numerical
+content. Within one freeze, equal finite content is canonicalized by kind,
+shape, and exact value bits after signed-zero normalization. The private
+two-lane digest is only a prefilter: every match receives a full exact
+comparison, so collisions cannot merge unequal values. Independently admitted
+descriptors remain distinct even when their numerical storage is shared.
+Projectors are coordinate, shared-isometry, or dense fallback descriptors.
+Coordinate projector phases and reflections use QuEST phase primitives without
+dense materialization.
 
 Execution traverses the graph iteratively while accumulating adjoint, control,
-and shift state. Each prepared owner retains an RAII native cache keyed by
-payload identity and orientation and an arity-indexed structured-scratch pool.
+and shift state. Preparation canonicalizes exact content across the complete
+traversal, including O(1) imported segments, then assigns first-encounter
+`ContentId` values. They are preparation-local and rank-local, never serialized
+or exchanged between MPI ranks. Each prepared owner retains an RAII native
+cache keyed by content, representation, and orientation, plus an arity-indexed
+structured-scratch pool.
 Instrumentation proves that graph transforms add no dense payload, host matrix
-bytes are independent of QSVT degree, native compilation is once per
-payload/orientation, and resident scratch is the sum of one reusable allocation
-per active arity. The separately reported largest-allocation field records the
-largest single structured matrix.
+bytes are independent of QSVT degree, native compilation is once per exact
+content/representation/orientation, and resident scratch is the sum of one
+reusable allocation per active arity. The separately reported
+largest-allocation field records the largest single structured matrix.
 
 The retained conformance suites fix the execution semantics of every registered
 unitary gate family and every standard/generalized route. They compare state
@@ -113,13 +122,17 @@ require copy, adjoint, control, and shift to add no payload backing.
 
 For the documented degree-100 QSVT model on a 1024 by 1024 input, 201 expanded
 copies of a 2048 by 2048 complex-double block encoding would occupy
-`12.5625 GiB`. Identity sharing retains one `67,108,864`-byte (`64 MiB`)
-unique dense payload plus graph and scalar metadata. These are
+`12.5625 GiB`. Freeze-local exact-content sharing retains one
+`67,108,864`-byte (`64 MiB`) physical dense-content allocation plus graph,
+descriptor/evidence, and scalar metadata. These are
 model-level persistent circuit-storage quantities, not measurements of process
 resident set size (RSS). Prepared/native matrices, structured scratch, the
 QuEST state vector, allocator overhead, shared libraries, and measured RSS are
 separate categories. Consequently the unit tests assert exact persistent
 payload invariants and do not impose a platform-specific RSS bound.
+
+The detailed content-equality, storage-accounting, MPI, UUID, and test-access
+contracts are recorded in `docs/content_identity_and_test_infrastructure.md`.
 
 ### Cavity RSS Acceptance Evidence
 

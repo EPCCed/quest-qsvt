@@ -14,7 +14,7 @@ QuEST-QSVT provides a comprehensive framework for simulating polynomial transfor
 - **Quantum Signal Processing** with polynomial approximations
 - **Unified HDF5 matrix ingestion** for dense and SciPy sparse layouts
 - **Convention-tagged QSP inputs** supporting py-qsp `Wx` phases, GQSP pairs, or polynomial definitions
-- **Immutable circuit DAGs** with shared dense payloads and structural projectors
+- **Immutable circuit DAGs** with exact-content sharing and structural projectors
 - **State-vector snapshots** for deterministic seeding and result capture via HDF5
 - **Modern C++23** design with template metaprogramming
 - **Comprehensive testing** and benchmarking framework
@@ -26,7 +26,7 @@ The project is organized into several components:
 - **qsvt_tools**: Core implementation of QSVT algorithms
   - Block-encoding and hermitianization
   - Immutable circuit DAG with lazy sequence, adjoint, control, and shift nodes
-  - Identity-shared matrix payloads and structural projector operations
+  - Exact-content-canonicalized payloads with separately retained admission evidence
   - Pauli decomposition for efficient implementation
   - Matrix compatibility utilities
   - Encoding techniques for arbitrary matrices
@@ -63,7 +63,8 @@ The project is organized into several components:
 - **range-v3**: Lazy range algorithms and views
 
 **Resolved via vcpkg/system packages**
-- **Boost (multiprecision)**: High-precision arithmetic
+- **Boost (multiprecision, MP11, Hana)**: Numerical and metaprogramming support
+- **Boost.UUID**: UUIDv4 temporary test sandboxes
 - **Catch2**: Unit test framework
 - **fmt**: Safe formatting primitives
 - **spdlog**: Structured logging
@@ -289,21 +290,36 @@ Precomputed angle sets are spectrum-specific artifacts. Reusing fixed angles acr
 
 **Circuit storage and execution**
 
-`Circuit` is a shared handle to a public read-only DAG. Copy, adjoint, control, and
-qubit shift add only scalar graph nodes; they do not copy dense matrices. Dense
-oracles are held by identity-shared immutable payloads, while canonical
-coordinate projectors execute through QuEST phase primitives without a dense
-matrix. A prepared execution owner retains its native-matrix cache and an
-arity-indexed structured-scratch pool for warm reuse, then releases every
-native resource when that owner leaves its active-environment scope. One-shot
-execution helpers destroy their temporary prepared owner before returning.
+`Circuit` is a shared handle to a public read-only DAG. Copy, adjoint, control,
+and qubit shift add only scalar graph nodes; they do not copy dense matrices.
+Payload descriptors retain their own validation and numerical-environment
+evidence, while exact finite numerical content is eligible for sharing.
+Content equality includes kind, dimensions, and exact canonical value bits;
+signed zero is normalized. A two-lane digest is only a lookup prefilter, and
+every match receives a full exact comparison.
+
+Freezing canonicalizes content within one build domain without flattening O(1)
+imports. QuEST preparation canonicalizes again across the complete traversal
+and assigns first-encounter `ContentId` values. These IDs are local to one
+preparation and MPI rank: they are never serialized, exchanged, or compared
+between ranks. UUIDs would identify allocations rather than equal values and
+are therefore unsuitable for this cache. Canonical coordinate projectors
+execute through QuEST phase primitives without a dense matrix.
+
+A prepared execution owner retains its native-matrix cache and an arity-indexed
+structured-scratch pool for warm reuse, then releases every native resource
+when that owner leaves its active-environment scope. One-shot execution helpers
+destroy their temporary prepared owner before returning.
 
 The degree-100, `1024 x 1024` standard-QSVT model uses a `2048 x 2048`
 complex-double block-encoding payload: `67,108,864` bytes, exactly `64 MiB`.
 A fully expanded 201-occurrence operation vector would retain `12.5625 GiB`
 of matrix coefficients. The immutable circuit instead keeps that one `64 MiB`
-unique dense payload plus graph and scalar metadata; `64 MiB` is not a claim
-about total persistent storage or process RSS. Inspect persistent storage with
+physical dense-content allocation plus graph, descriptor/evidence, and scalar
+metadata; `64 MiB` is not a claim about total persistent storage or process
+RSS. Independently frozen imports can retain separate physical allocations for
+one exact value, so `CircuitStorageStats` reports exact-content categories and
+physically retained content separately. Inspect persistent storage with
 `circuit::storage_stats(transform.circuit())`, then prepare once with
 `backend::quest::QuESTExecutor::prepare(...)` and inspect the returned
 `PreparedCircuit::stats()`.
@@ -329,6 +345,10 @@ The Qureg figure is a single-node state-vector model,
 device copies, and the different storage model of a density-matrix register.
 Allocator overhead and backend-private storage make RSS a separate empirical
 observation, so the driver never presents a synthetic sum as process memory.
+The complete identity, MPI, storage-accounting, temporary-directory, and test
+access contracts are documented in
+[`docs/content_identity_and_test_infrastructure.md`](docs/content_identity_and_test_infrastructure.md).
+
 Opt-in Catch2 benchmarks cover degrees 1, 16, 64, and 128. Degree 8105 stays
 out of dense simulation: the ordinary executor suite freezes, records, measures
 persistent storage, and checks exact coordinate-cover preparation once. Its
@@ -380,6 +400,9 @@ open out/build/unix-clang-debug/docs/html/index.html   # macOS
 
 The docs cover all public headers with detailed descriptions of QSVT, QSP,
 Chebyshev utilities, block‑encoding, Hermitianization, solvers, and transforms.
+For exact payload identity, rank-local QuEST caching, UUIDv4 test sandboxes, and
+the responsibility-based QSVT test layout, see
+[`docs/content_identity_and_test_infrastructure.md`](docs/content_identity_and_test_infrastructure.md).
 
 ### Hadamard Overlap Test Docs
 

@@ -68,7 +68,7 @@ The codebase is organized into several key components:
 
 - **qsvt_tools/**: Deterministic circuit and transform implementation
   - `quest_qsvt::circuit_core`: backend-neutral immutable expression/DAG,
-    values, registry, freezing, recording, and storage statistics
+    values, freeze-local exact-content sharing, recording, and storage statistics
   - `quest_qsvt::transforms`: backend-neutral projected encodings and validated
     standard/generalized QSVT routes
   - `quest_qsvt::analysis`: backend-neutral guarantees and error analysis
@@ -115,7 +115,8 @@ The codebase is organized into several key components:
 - range-v3: Lazy range algorithms used across loaders and solvers
 
 **Resolved via vcpkg/system packages (see `vcpkg.json`):**
-- Boost multiprecision: high-precision support
+- Boost multiprecision, MP11, and Hana: numerical and metaprogramming support
+- Boost.UUID: UUIDv4 temporary test sandboxes
 - Catch2 ≥3.8: Unit testing
 - fmt ≥12: Type-safe formatting
 - spdlog ≥1.16: Logging
@@ -135,6 +136,9 @@ The codebase is organized into several key components:
 Tests are organized by component (Catch2):
 - Unit tests use Catch2 framework
 - Component-specific test suites in `test/{component}/`
+- QSVT tests are split by responsibility under
+  `test/qsvt_tools/{circuit,executor,encoding,transforms,pauli,hadamard,benchmarks,support,cmake}`;
+  the root CMake file only dispatches to those leaves
 - Driver tests in `test/driver/{qsvt,hadamard}/` cover CLI parsing for `qsvt_bin` (`solve`, `embedded`) and `hadamard_test_bin` (`standard`, `matvec`, `qsvt-inverse`)
 - IO regression tests live in `test/io/` (HDF5 matrix fixtures, JSON parsing, state-vector I/O) and are enabled with `-Dquest_qsvt_ENABLE_IO_TESTS=ON`
 - Integration tests in `test/quest_test.cpp`
@@ -171,6 +175,27 @@ cmake --build out/build/unix-clang-debug --target unit_tests_qsvt unit_tests_com
 Guidelines for agents:
 - Prefer adding focused unit tests alongside changes.
 - Do not widen test matrix or fix unrelated tests unless requested.
+- Use header `FILE_SET`s for test helpers and one-consumer seams.
+  Production-private QSVT headers are admitted only through the exact
+  non-installed test-access targets; do not add test-side
+  `target_include_directories()` calls or expose private headers through a
+  public production target.
+- Create filesystem fixtures with move-only `test::support::TempDirectory` and
+  named `child()` paths. Do not invent fixed paths or another temporary-file
+  owner.
+
+### Payload content identity
+
+Payload descriptors retain admission evidence independently from immutable
+numerical content. Exact content equality is kind- and shape-sensitive,
+compares finite canonical value bits, and normalizes signed zero. The private
+two-lane digest only narrows the lookup; an exact comparison confirms every
+match. Freezing shares equal content within its build domain, while QuEST
+preparation canonicalizes across the complete traversal and assigns
+first-encounter, rank-local `ContentId` values. They are not persistent
+identifiers and are never serialized or compared across MPI ranks. Typed
+pointers may be used only as transient alias/lifetime keys. See
+`docs/content_identity_and_test_infrastructure.md` for the full contract.
 
 ## Development Workflow
 

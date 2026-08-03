@@ -51,6 +51,7 @@ inline auto is_valid_temp_component(std::string_view name) -> bool {
 
 }  // namespace detail
 
+/** Failure categories returned by TempDirectory operations. */
 enum class TempErrorCode {
 	InvalidName,
 	NoTemporaryDirectory,
@@ -61,6 +62,7 @@ enum class TempErrorCode {
 	CleanupFailure,
 };
 
+/** Recoverable temporary-storage failure with optional filesystem evidence. */
 struct TempError final {
 	TempErrorCode code;
 	std::error_code system_error{};
@@ -106,6 +108,12 @@ auto create_uuid_temp_directory(std::filesystem::path const& root,
 
 }  // namespace detail
 
+/**
+ * Move-only owner of an isolated UUIDv4 test sandbox.
+ *
+ * Use create() and child() instead of composing unvalidated temporary paths.
+ * Explicit cleanup reports errors; destruction performs best-effort cleanup.
+ */
 class TempDirectory final {
  private:
 	std::filesystem::path root_;
@@ -151,6 +159,7 @@ class TempDirectory final {
 		}
 	}
 
+	/** Create and atomically claim a sandbox below the system temporary root. */
 	[[nodiscard]] static auto create(std::string_view prefix)
 			-> std::expected<TempDirectory, TempError> {
 		if (!detail::is_valid_temp_component(prefix)) {
@@ -187,10 +196,12 @@ class TempDirectory final {
 		}
 	}
 
+	/** Return the owned sandbox root, or an empty path after ownership moves. */
 	[[nodiscard]] auto root() const noexcept -> std::filesystem::path const& {
 		return root_;
 	}
 
+	/** Form a child path from one validated path component. */
 	[[nodiscard]] auto child(std::string_view name) const
 			-> std::expected<std::filesystem::path, TempError> {
 		if (!detail::is_valid_temp_component(name)) {
@@ -202,6 +213,7 @@ class TempDirectory final {
 		return root_ / std::filesystem::path{name};
 	}
 
+	/** Remove the sandbox; retain ownership and evidence when removal fails. */
 	auto cleanup() -> std::expected<void, TempError> {
 		if (root_.empty()) {
 			return {};

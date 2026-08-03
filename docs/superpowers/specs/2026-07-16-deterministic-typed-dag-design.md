@@ -1,5 +1,12 @@
 # Deterministic Typed Circuit DAG and QuEST Executor — Design
 
+> **Historical specification.** The deterministic DAG and executor design
+> remains the architectural record, but its handle-identity payload and test
+> infrastructure passages were superseded on 2026-08-03 by exact-content
+> canonicalization, rank-local preparation `ContentId`s, UUIDv4 test sandboxes,
+> and responsibility-local CMake file sets. See
+> `docs/content_identity_and_test_infrastructure.md` for the current contract.
+
 **Goal:** Replace the current pointer-per-node circuit representation and
 gate-inheritance execution surface with a backend-neutral, compile-time typed,
 immutable deterministic circuit DAG and a robust QuEST 4.3 executor, while

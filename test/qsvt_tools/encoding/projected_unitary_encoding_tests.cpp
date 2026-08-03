@@ -136,7 +136,7 @@ auto materialize(CoordinateProjector const& projector) -> Eigen::MatrixXcd {
 
 }  // namespace
 
-TEST_CASE("projected encoding is factory-only and shares payload identity",
+TEST_CASE("projected encoding reuses shared isometry and projector handles",
           "[encoding]") {
 	auto source = identity_encoding();
 	auto const inverse_sqrt_two = 1.0 / std::sqrt(2.0);
