@@ -7,10 +7,10 @@ namespace qsvt_tools::circuit {
 
 class ProjectorHandleTestAccess final {
  public:
-	[[nodiscard]] static auto make_unchecked(Projector projector)
+	[[nodiscard]] static auto make_unchecked(
+			std::shared_ptr<detail::ProjectorDescriptor const> owner)
 			-> ProjectorHandle {
-		return ProjectorHandle{
-				std::make_shared<Projector const>(std::move(projector))};
+		return ProjectorHandle{std::move(owner)};
 	}
 };
 

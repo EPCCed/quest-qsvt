@@ -7,6 +7,13 @@ add_test(
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/required_intervals_fixture/run.cmake"
 )
 
+add_test(
+	NAME cmake.compile_failure.diagnostic_matcher
+	COMMAND "${CMAKE_COMMAND}"
+		-D "MATCHER=${CMAKE_CURRENT_SOURCE_DIR}/compile_failure_fixture/CompilerDiagnostic.cmake"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/compile_failure_fixture/compiler_diagnostic_tests.cmake"
+)
+
 function(add_compile_failure_test name target diagnostic)
 	add_test(
 		NAME "cmake.compile_failure.${name}"

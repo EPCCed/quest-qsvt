@@ -19,9 +19,11 @@ if(result EQUAL 0)
 		"negative compile target ${TARGET} compiled without the required rejection")
 endif()
 
-string(FIND "${output}" "${EXPECTED_DIAGNOSTIC}" diagnostic_position)
-if(diagnostic_position EQUAL -1)
+include("${CMAKE_CURRENT_LIST_DIR}/CompilerDiagnostic.cmake")
+compiler_error_contains("${output}" "${EXPECTED_DIAGNOSTIC}" diagnostic_found)
+
+if(NOT diagnostic_found)
 	message(FATAL_ERROR
-		"compile-failure target ${TARGET} failed without the expected diagnostic "
+		"compile-failure target ${TARGET} failed without the expected error diagnostic "
 		"'${EXPECTED_DIAGNOSTIC}':\n${output}")
 endif()
