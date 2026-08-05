@@ -26,13 +26,15 @@ endif()
 # These aliases describe build-tree-only integration seams. They are not part
 # of the installed package export and must therefore use the distinct marker.
 set(QUEST_QSVT_DOCUMENTED_BUILD_TARGETS
-	quest_qsvt::convert
 	quest_qsvt::io_manager
 	quest_qsvt::block_encoding_io
 	quest_qsvt::json_reader
 	quest_qsvt::matrix_reader
 	quest_qsvt::state_vector_io
 )
+if(quest_qsvt_ENABLE_QUEST)
+	list(APPEND QUEST_QSVT_DOCUMENTED_BUILD_TARGETS quest_qsvt::convert)
+endif()
 
 set(QUEST_QSVT_DOCUMENTED_EXECUTABLES)
 if(quest_qsvt_ENABLE_QUEST)

@@ -18,6 +18,12 @@ cmake --build out/build/unix-clang-docs --target documentation_checks
 ctest --preset=test-unix-clang-docs -R documentation.contract
 ```
 
+The standalone command checks document structure, links, examples, and
+figures, then explicitly reports that inventory validation is skipped. CTest
+supplies the authoritative installed and build-tree target lists, so only the
+configured `documentation.contract` performs the strict bidirectional
+inventory check.
+
 Use `<!-- documentation-example: docs/examples/name.cpp -->` immediately before
 the corresponding fenced `cpp` block. The file must be named directly by a
 non-comment CMake source list, and the validator byte-compares the block to the

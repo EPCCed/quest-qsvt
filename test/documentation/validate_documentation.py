@@ -19,6 +19,7 @@ ARCHIVE_DIRECTORIES = ("history", "plans", "superpowers")
 FORBIDDEN_TERMS = ("TODO", "TBD", "FIXME")
 LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 REFERENCE_LINK_PATTERN = re.compile(r"!?\[([^\]]+)\]\[([^\]]*)\]")
+SHORTCUT_REFERENCE_PATTERN = re.compile(r"\[([^\]\n]+)\](?![\[(\:])")
 REFERENCE_DEFINITION_PATTERN = re.compile(
     r"^[ \t]{0,3}\[([^\]]+)\]:\s*(?:<([^>]+)>|(\S+))(?:\s+.*)?$", re.MULTILINE
 )
@@ -82,8 +83,9 @@ def _source_is_compiled(root: pathlib.Path, example: pathlib.Path) -> bool:
         if ".git" in cmake_file.parts or "out" in cmake_file.parts:
             continue
         cmake = re.sub(r"#.*$", "", cmake_file.read_text(encoding="utf-8"), flags=re.MULTILINE)
-        if normalized in cmake:
-            return True
+        for command in re.finditer(r"\b(?:add_executable|add_library|target_sources)\s*\((.*?)\)", cmake, re.DOTALL):
+            if normalized in command.group(1):
+                return True
     return False
 
 
@@ -174,11 +176,19 @@ def validate(
 
         links = list(LINK_PATTERN.findall(text))
         references = _reference_definitions(text)
-        for label, reference in REFERENCE_LINK_PATTERN.findall(text):
+        reference_links = list(REFERENCE_LINK_PATTERN.finditer(text))
+        for reference_link in reference_links:
+            label, reference = reference_link.groups()
             destination = references.get(_reference_key(reference or label))
             if destination is None:
                 errors.append(f"{document.relative_to(root)} has missing reference link definition: [{reference or label}]")
             else:
+                links.append(destination)
+        for shortcut in SHORTCUT_REFERENCE_PATTERN.finditer(text):
+            if any(reference.start() <= shortcut.start() < reference.end() for reference in reference_links):
+                continue
+            destination = references.get(_reference_key(shortcut.group(1)))
+            if destination is not None:
                 links.append(destination)
         links.extend(HTML_IMAGE_PATTERN.findall(text))
         for raw_link in links:
@@ -220,18 +230,19 @@ def validate(
     required_targets = required_targets or set()
     build_targets = build_targets or set()
     required_executables = required_executables or set()
-    for target in sorted(required_targets - documented_targets):
-        errors.append(f"documented target inventory omits: {target}")
-    for target in sorted(documented_targets - required_targets):
-        errors.append(f"unknown documented target: {target}")
-    for target in sorted(build_targets - documented_build_targets):
-        errors.append(f"documented build-target inventory omits: {target}")
-    for target in sorted(documented_build_targets - build_targets):
-        errors.append(f"unknown documented build target: {target}")
-    for executable in sorted(required_executables - documented_executables):
-        errors.append(f"documented executable inventory omits: {executable}")
-    for executable in sorted(documented_executables - required_executables):
-        errors.append(f"unknown documented executable: {executable}")
+    if required_targets or build_targets or required_executables:
+        for target in sorted(required_targets - documented_targets):
+            errors.append(f"documented target inventory omits: {target}")
+        for target in sorted(documented_targets - required_targets):
+            errors.append(f"unknown documented target: {target}")
+        for target in sorted(build_targets - documented_build_targets):
+            errors.append(f"documented build-target inventory omits: {target}")
+        for target in sorted(documented_build_targets - build_targets):
+            errors.append(f"unknown documented build target: {target}")
+        for executable in sorted(required_executables - documented_executables):
+            errors.append(f"documented executable inventory omits: {executable}")
+        for executable in sorted(documented_executables - required_executables):
+            errors.append(f"unknown documented executable: {executable}")
     return _report(errors)
 
 
@@ -242,6 +253,8 @@ def main() -> int:
     parser.add_argument("--build-target", action="append", default=[], help="required documented build-tree target")
     parser.add_argument("--executable", action="append", default=[], help="required documented executable")
     arguments = parser.parse_args()
+    if not (arguments.target or arguments.build_target or arguments.executable):
+        print("documentation.contract: inventory validation skipped; CTest supplies authoritative target lists", file=sys.stderr)
     return validate(
         arguments.root,
         required_targets=set(arguments.target),

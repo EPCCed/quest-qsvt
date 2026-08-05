@@ -90,7 +90,11 @@ struct FunctionTraits<R (C::*)(Args...) noexcept> : FunctionTraits<R(Args...)> {
  * @brief Fallback for functors/lambdas via `&F::operator()`.
  */
 template <typename F>
+#if defined(DOXYGEN)
+struct FunctionTraits {};
+#else
 struct FunctionTraits : FunctionTraits<decltype(&F::operator())> {};
+#endif
 
 /**
  * @brief Shorthand wrapper exposing key function information for a callable.

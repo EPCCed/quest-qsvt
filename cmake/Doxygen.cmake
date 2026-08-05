@@ -6,8 +6,11 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 
 	# set better defaults for doxygen
 	set(DOXYGEN_QUIET YES)
-	set(DOXYGEN_CALLER_GRAPH YES)
-	set(DOXYGEN_CALL_GRAPH YES)
+	# Doxygen 1.16 emits colliding call-graph artifacts for overloaded template
+	# functions. Keep class and manual diagrams, but omit unstable call graphs so
+	# warning-fatal builds remain reproducible.
+	set(DOXYGEN_CALLER_GRAPH NO)
+	set(DOXYGEN_CALL_GRAPH NO)
 	set(DOXYGEN_EXTRACT_ALL YES)
 	set(DOXYGEN_GENERATE_TREEVIEW YES)
 	# svg files are much smaller than jpeg and png, and yet they have higher quality
@@ -15,10 +18,11 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_DOT_TRANSPARENT YES)
 	set(DOXYGEN_WARN_AS_ERROR YES)
 	set(DOXYGEN_FILE_PATTERNS "*.md" "*.hpp")
+	set(DOXYGEN_PREDEFINED "DOXYGEN=1")
 
 	# If not specified, exclude the vcpkg files and the files CMake downloads under _deps (like project_options)
 	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
-		set(DOXYGEN_EXCLUDE_PATTERNS
+	set(DOXYGEN_EXCLUDE_PATTERNS
 				"${CMAKE_CURRENT_BINARY_DIR}/vcpkg_installed/*"
 				"${CMAKE_CURRENT_BINARY_DIR}/_deps/*"
 				"${PROJECT_SOURCE_DIR}/out/*"
@@ -29,6 +33,14 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 				"${PROJECT_SOURCE_DIR}/docs/superpowers/*"
 				"${PROJECT_SOURCE_DIR}/docs/figures/*"
 				"*/detail/*"
+		)
+	endif()
+	if(NOT quest_qsvt_ENABLE_QUEST)
+		list(APPEND DOXYGEN_EXCLUDE_PATTERNS
+			"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include/backend/quest_executor.hpp"
+			"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include/backend/quest_transforms.hpp"
+			"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include/backend/quest_diagnostics.hpp"
+			"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include/hadamard.hpp"
 		)
 	endif()
 
@@ -84,18 +96,34 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_MATHJAX_EXTENSIONS mathtools)
 	set(DOXYGEN_ALIASES "complexity=\\xrefitem complexity \\\"Complexity\\\" \\\"Complexity\\\"")
 
-	# Inputs are deliberately exact: only active Markdown and installed public
-	# headers, including headers configured above. Do not filter generated roots
-	# with EXISTS; this function is ordered after configured_files precisely so
-	# the generated API is included in every documentation target.
+	# Inputs are deliberately exact: active Markdown, examples, and every
+	# installed public-header root, including headers configured above. Do not
+	# filter generated roots with EXISTS; this function is ordered after
+	# configured_files precisely so the generated API is included in every target.
 	set(_quest_qsvt_doxygen_inputs
+		"${PROJECT_SOURCE_DIR}/docs/doxygen/external_template_stubs.hpp"
 		"${PROJECT_SOURCE_DIR}/README.md"
 		"${PROJECT_SOURCE_DIR}/docs"
 		"${CMAKE_BINARY_DIR}/configured_files/include/config/config.hpp"
 		"${CMAKE_BINARY_DIR}/configured_files/include/config/eigen.hpp"
 		"${PROJECT_SOURCE_DIR}/src/qsp_tools/qsp.hpp"
 		"${PROJECT_SOURCE_DIR}/src/io/io_manager.hpp"
+		"${PROJECT_SOURCE_DIR}/src/intervals/include"
+		"${PROJECT_SOURCE_DIR}/src/io/block_encoding/include"
+		"${PROJECT_SOURCE_DIR}/src/io/json_reader/include"
+		"${PROJECT_SOURCE_DIR}/src/io/matrix_reader/include/matrix_reader.hpp"
+		"${PROJECT_SOURCE_DIR}/src/io/state_vector/include"
+		"${PROJECT_SOURCE_DIR}/src/qsp_tools/conventions/include"
+		"${PROJECT_SOURCE_DIR}/src/qsp_tools/solvers/include"
+		"${PROJECT_SOURCE_DIR}/src/qsp_tools/utils/include"
+		"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include"
+		"${PROJECT_SOURCE_DIR}/src/utils/include"
 	)
+	# Examples are an optional source directory in this revision. Generated
+	# headers above are intentionally unconditional; they are configured first.
+	if(EXISTS "${PROJECT_SOURCE_DIR}/examples")
+		list(APPEND _quest_qsvt_doxygen_inputs "${PROJECT_SOURCE_DIR}/examples")
+	endif()
 
 	doxygen_add_docs(
 		quest-qsvt-docs ALL ${_quest_qsvt_doxygen_inputs}

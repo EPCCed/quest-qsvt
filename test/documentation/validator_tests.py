@@ -73,6 +73,9 @@ class DocumentationValidatorTests(unittest.TestCase):
             0,
         )
 
+    def test_accepts_a_complete_fixture_without_inventory_arguments(self) -> None:
+        self.assertEqual(validate(self.make_root(self.valid_root())), 0)
+
     def test_rejects_an_unreachable_active_markdown_file(self) -> None:
         files = self.valid_root()
         files["docs/orphan.md"] = "# Orphan\n"
@@ -96,6 +99,11 @@ class DocumentationValidatorTests(unittest.TestCase):
     def test_rejects_a_marker_that_only_appears_in_a_cmake_comment(self) -> None:
         files = self.valid_root()
         files["CMakeLists.txt"] = "# add_executable(qsvt_bin docs/examples/hello.cpp)\n"
+        self.assertTrue(any("not compiled" in error for error in self.errors_for(files)))
+
+    def test_rejects_an_unused_cmake_variable_that_names_an_example(self) -> None:
+        files = self.valid_root()
+        files["CMakeLists.txt"] = "set(NOT_COMPILED docs/examples/hello.cpp)\n"
         self.assertTrue(any("not compiled" in error for error in self.errors_for(files)))
 
     def test_rejects_a_compiled_example_with_different_documented_bytes(self) -> None:
@@ -152,6 +160,11 @@ class DocumentationValidatorTests(unittest.TestCase):
     def test_rejects_a_missing_html_image(self) -> None:
         files = self.valid_root()
         files["docs/guide.md"] += '\n<img src="figures/missing.svg" alt="Missing">\n'
+        self.assertTrue(any("missing local file" in error for error in self.errors_for(files)))
+
+    def test_rejects_a_missing_shortcut_reference_link(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] += "\n[Missing]\n\n[Missing]: missing.md\n"
         self.assertTrue(any("missing local file" in error for error in self.errors_for(files)))
 
 
