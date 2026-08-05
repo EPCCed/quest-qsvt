@@ -1,3 +1,16 @@
+function(_quest_qsvt_append_public_header_set TARGET OUTPUT)
+	get_target_property(_quest_qsvt_header_sets "${TARGET}" INTERFACE_HEADER_SETS)
+	foreach(_quest_qsvt_header_set IN LISTS _quest_qsvt_header_sets)
+		get_target_property(
+			_quest_qsvt_headers
+			"${TARGET}"
+			"HEADER_SET_${_quest_qsvt_header_set}"
+		)
+		list(APPEND _quest_qsvt_public_headers ${_quest_qsvt_headers})
+	endforeach()
+	set("${OUTPUT}" "${_quest_qsvt_public_headers}" PARENT_SCOPE)
+endfunction()
+
 function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# If not specified, use the top readme file as the first page
 	if((NOT DOXYGEN_USE_MDFILE_AS_MAINPAGE) AND EXISTS "${PROJECT_SOURCE_DIR}/README.md")
@@ -17,12 +30,18 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_DOT_IMAGE_FORMAT svg)
 	set(DOXYGEN_DOT_TRANSPARENT YES)
 	set(DOXYGEN_WARN_AS_ERROR YES)
-	set(DOXYGEN_FILE_PATTERNS "*.md" "*.hpp")
+	set(DOXYGEN_FILE_PATTERNS "*.md" "*.hpp" "*.cpp" "*.dox")
+	set(DOXYGEN_EXTENSION_MAPPING "dox=C++")
 	set(DOXYGEN_PREDEFINED "DOXYGEN=1")
+	set(DOXYGEN_EXCLUDE_SYMBOLS
+		"autodiff::detail::ArithmeticTraits*"
+		"glz::meta*"
+		"glz::enumerate*"
+	)
 
 	# If not specified, exclude the vcpkg files and the files CMake downloads under _deps (like project_options)
 	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
-	set(DOXYGEN_EXCLUDE_PATTERNS
+		set(DOXYGEN_EXCLUDE_PATTERNS
 				"${CMAKE_CURRENT_BINARY_DIR}/vcpkg_installed/*"
 				"${CMAKE_CURRENT_BINARY_DIR}/_deps/*"
 				"${PROJECT_SOURCE_DIR}/out/*"
@@ -96,31 +115,50 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_MATHJAX_EXTENSIONS mathtools)
 	set(DOXYGEN_ALIASES "complexity=\\xrefitem complexity \\\"Complexity\\\" \\\"Complexity\\\"")
 
-	# Inputs are deliberately exact: active Markdown, examples, and every
-	# installed public-header root, including headers configured above. Do not
-	# filter generated roots with EXISTS; this function is ordered after
-	# configured_files precisely so the generated API is included in every target.
+	# Inputs are deliberately exact: active Markdown plus the active
+	# configuration's installed public-header FILE_SETs. This keeps conditional
+	# APIs (such as convert and the QuEST executor) out of a backend-neutral
+	# build rather than discovering them through a broad include-directory scan.
 	set(_quest_qsvt_doxygen_inputs
-		"${PROJECT_SOURCE_DIR}/docs/doxygen/external_template_stubs.hpp"
+		"${PROJECT_SOURCE_DIR}/docs/doxygen/external_template_stubs.dox"
 		"${PROJECT_SOURCE_DIR}/README.md"
 		"${PROJECT_SOURCE_DIR}/docs"
-		"${CMAKE_BINARY_DIR}/configured_files/include/config/config.hpp"
-		"${CMAKE_BINARY_DIR}/configured_files/include/config/eigen.hpp"
-		"${PROJECT_SOURCE_DIR}/src/qsp_tools/qsp.hpp"
-		"${PROJECT_SOURCE_DIR}/src/io/io_manager.hpp"
-		"${PROJECT_SOURCE_DIR}/src/intervals/include"
-		"${PROJECT_SOURCE_DIR}/src/io/block_encoding/include"
-		"${PROJECT_SOURCE_DIR}/src/io/json_reader/include"
-		"${PROJECT_SOURCE_DIR}/src/io/matrix_reader/include/matrix_reader.hpp"
-		"${PROJECT_SOURCE_DIR}/src/io/state_vector/include"
-		"${PROJECT_SOURCE_DIR}/src/qsp_tools/conventions/include"
-		"${PROJECT_SOURCE_DIR}/src/qsp_tools/solvers/include"
-		"${PROJECT_SOURCE_DIR}/src/qsp_tools/utils/include"
-		"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include"
-		"${PROJECT_SOURCE_DIR}/src/utils/include"
 	)
-	# Examples are an optional source directory in this revision. Generated
-	# headers above are intentionally unconditional; they are configured first.
+	set(_quest_qsvt_documented_targets
+		qsvt_config
+		utilities
+		intervals
+		qsp_phase_conventions
+		qsp_utils
+		qsp_solver
+		qsp_tools
+		io_manager
+		block_encoding_io
+		json_reader
+		matrix_reader
+		state_vector_io
+		qsvt_circuit_core
+		qsvt_transforms
+		qsvt_analysis
+	)
+	if(quest_qsvt_ENABLE_QUEST)
+		list(APPEND _quest_qsvt_documented_targets
+			convert
+			qsvt_quest_executor
+			qsvt_hadamard
+			qsvt_quest_diagnostics
+		)
+	endif()
+	foreach(_quest_qsvt_target IN LISTS _quest_qsvt_documented_targets)
+		_quest_qsvt_append_public_header_set(
+			"${_quest_qsvt_target}"
+			_quest_qsvt_target_headers
+		)
+		list(APPEND _quest_qsvt_doxygen_inputs ${_quest_qsvt_target_headers})
+	endforeach()
+	# Source examples are opt-in and may contain C++ translation units. Their
+	# directory is the only source root included; implementation source trees
+	# remain absent from Doxygen's input list.
 	if(EXISTS "${PROJECT_SOURCE_DIR}/examples")
 		list(APPEND _quest_qsvt_doxygen_inputs "${PROJECT_SOURCE_DIR}/examples")
 	endif()

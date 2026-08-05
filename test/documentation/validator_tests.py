@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,7 +30,31 @@ class DocumentationValidatorTests(unittest.TestCase):
             destination.write_text(content, encoding="utf-8")
         return root
 
-    def errors_for(self, files: dict[str, str]) -> list[str]:
+    def configured_example_sources(self, root: pathlib.Path) -> set[str]:
+        build = root / "cmake-build"
+        subprocess.run(
+            ["cmake", "-S", str(root), "-B", str(build)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        sources = (build / "documentation-example-sources.txt").read_text(encoding="utf-8").split(";")
+        return {
+            pathlib.Path(source).resolve().relative_to(root).as_posix()
+            if pathlib.Path(source).is_absolute()
+            else pathlib.Path(source).as_posix()
+            for source in sources
+            if source
+        }
+
+    def errors_for(
+        self,
+        files: dict[str, str],
+        *,
+        compiled_examples: set[str] | None = None,
+    ) -> list[str]:
+        if compiled_examples is None:
+            compiled_examples = {"docs/examples/hello.cpp"}
         stream = io.StringIO()
         with contextlib.redirect_stderr(stream):
             result = validate(
@@ -37,6 +62,7 @@ class DocumentationValidatorTests(unittest.TestCase):
                 required_targets={"quest_qsvt::qsvt_tools"},
                 build_targets={"quest_qsvt::qsvt_tools"},
                 required_executables={"qsvt_bin"},
+                compiled_examples=compiled_examples,
             )
         self.assertNotEqual(result, 0)
         return stream.getvalue().splitlines()
@@ -69,6 +95,7 @@ class DocumentationValidatorTests(unittest.TestCase):
                 required_targets={"quest_qsvt::qsvt_tools"},
                 build_targets={"quest_qsvt::qsvt_tools"},
                 required_executables={"qsvt_bin"},
+                compiled_examples={"docs/examples/hello.cpp"},
             ),
             0,
         )
@@ -99,12 +126,42 @@ class DocumentationValidatorTests(unittest.TestCase):
     def test_rejects_a_marker_that_only_appears_in_a_cmake_comment(self) -> None:
         files = self.valid_root()
         files["CMakeLists.txt"] = "# add_executable(qsvt_bin docs/examples/hello.cpp)\n"
-        self.assertTrue(any("not compiled" in error for error in self.errors_for(files)))
+        self.assertTrue(any("not compiled" in error for error in self.errors_for(files, compiled_examples=set())))
 
     def test_rejects_an_unused_cmake_variable_that_names_an_example(self) -> None:
         files = self.valid_root()
         files["CMakeLists.txt"] = "set(NOT_COMPILED docs/examples/hello.cpp)\n"
-        self.assertTrue(any("not compiled" in error for error in self.errors_for(files)))
+        self.assertTrue(any("not compiled" in error for error in self.errors_for(files, compiled_examples=set())))
+
+    def test_rejects_an_example_from_a_disabled_cmake_target(self) -> None:
+        files = self.valid_root()
+        files["CMakeLists.txt"] = (
+            "if(FALSE)\n"
+            "  add_executable(dead_example docs/examples/hello.cpp)\n"
+            "endif()\n"
+        )
+        self.assertTrue(any("not compiled" in error for error in self.errors_for(files, compiled_examples=set())))
+
+    def test_accepts_an_authoritatively_configured_example_source(self) -> None:
+        files = self.valid_root()
+        files["CMakeLists.txt"] = (
+            "cmake_minimum_required(VERSION 3.28)\n"
+            "project(documentation_example LANGUAGES CXX)\n"
+            "add_executable(live_example docs/examples/hello.cpp)\n"
+            "get_target_property(example_sources live_example SOURCES)\n"
+            "file(WRITE \"${CMAKE_BINARY_DIR}/documentation-example-sources.txt\" \"${example_sources}\")\n"
+        )
+        root = self.make_root(files)
+        self.assertEqual(
+            validate(
+                root,
+                required_targets={"quest_qsvt::qsvt_tools"},
+                build_targets={"quest_qsvt::qsvt_tools"},
+                required_executables={"qsvt_bin"},
+                compiled_examples=self.configured_example_sources(root),
+            ),
+            0,
+        )
 
     def test_rejects_a_compiled_example_with_different_documented_bytes(self) -> None:
         files = self.valid_root()

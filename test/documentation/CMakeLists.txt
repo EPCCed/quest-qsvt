@@ -41,6 +41,50 @@ if(quest_qsvt_ENABLE_QUEST)
 	list(APPEND QUEST_QSVT_DOCUMENTED_EXECUTABLES qsvt_bin hadamard_test_bin)
 endif()
 
+function(_quest_qsvt_collect_documentation_example_sources DIRECTORY OUTPUT)
+	set(_quest_qsvt_examples)
+	get_property(_quest_qsvt_targets DIRECTORY "${DIRECTORY}" PROPERTY BUILDSYSTEM_TARGETS)
+	foreach(_quest_qsvt_target IN LISTS _quest_qsvt_targets)
+		get_target_property(_quest_qsvt_source_directory "${_quest_qsvt_target}" SOURCE_DIR)
+		get_target_property(_quest_qsvt_sources "${_quest_qsvt_target}" SOURCES)
+		foreach(_quest_qsvt_source IN LISTS _quest_qsvt_sources)
+			if(_quest_qsvt_source MATCHES "^\\$<")
+				continue()
+			endif()
+			if(IS_ABSOLUTE "${_quest_qsvt_source}")
+				set(_quest_qsvt_absolute_source "${_quest_qsvt_source}")
+			else()
+				get_filename_component(
+					_quest_qsvt_absolute_source
+					"${_quest_qsvt_source_directory}/${_quest_qsvt_source}"
+					ABSOLUTE
+				)
+			endif()
+			file(RELATIVE_PATH _quest_qsvt_relative_source "${CMAKE_SOURCE_DIR}" "${_quest_qsvt_absolute_source}")
+			if(_quest_qsvt_relative_source MATCHES "^docs/examples/.+\\.cpp$")
+				list(APPEND _quest_qsvt_examples "${_quest_qsvt_relative_source}")
+			endif()
+		endforeach()
+	endforeach()
+
+	get_property(_quest_qsvt_subdirectories DIRECTORY "${DIRECTORY}" PROPERTY SUBDIRECTORIES)
+	foreach(_quest_qsvt_subdirectory IN LISTS _quest_qsvt_subdirectories)
+		_quest_qsvt_collect_documentation_example_sources(
+			"${_quest_qsvt_subdirectory}"
+			_quest_qsvt_child_examples
+		)
+		list(APPEND _quest_qsvt_examples ${_quest_qsvt_child_examples})
+	endforeach()
+
+	list(REMOVE_DUPLICATES _quest_qsvt_examples)
+	set("${OUTPUT}" "${_quest_qsvt_examples}" PARENT_SCOPE)
+endfunction()
+
+_quest_qsvt_collect_documentation_example_sources(
+	"${CMAKE_SOURCE_DIR}"
+	QUEST_QSVT_DOCUMENTED_EXAMPLE_SOURCES
+)
+
 set(_quest_qsvt_documentation_arguments --root "${CMAKE_SOURCE_DIR}")
 foreach(_quest_qsvt_target IN LISTS QUEST_QSVT_DOCUMENTED_INSTALLED_TARGETS)
 	list(APPEND _quest_qsvt_documentation_arguments --target "${_quest_qsvt_target}")
@@ -50,6 +94,10 @@ foreach(_quest_qsvt_target IN LISTS QUEST_QSVT_DOCUMENTED_BUILD_TARGETS)
 endforeach()
 foreach(_quest_qsvt_executable IN LISTS QUEST_QSVT_DOCUMENTED_EXECUTABLES)
 	list(APPEND _quest_qsvt_documentation_arguments --executable "${_quest_qsvt_executable}")
+endforeach()
+list(APPEND _quest_qsvt_documentation_arguments --compiled-examples-configured)
+foreach(_quest_qsvt_example IN LISTS QUEST_QSVT_DOCUMENTED_EXAMPLE_SOURCES)
+	list(APPEND _quest_qsvt_documentation_arguments --compiled-example "${_quest_qsvt_example}")
 endforeach()
 
 add_test(

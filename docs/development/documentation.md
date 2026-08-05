@@ -18,16 +18,17 @@ cmake --build out/build/unix-clang-docs --target documentation_checks
 ctest --preset=test-unix-clang-docs -R documentation.contract
 ```
 
-The standalone command checks document structure, links, examples, and
-figures, then explicitly reports that inventory validation is skipped. CTest
-supplies the authoritative installed and build-tree target lists, so only the
+The standalone command checks document structure, links, example bytes, and
+figures, then explicitly reports that target inventory and configured-example
+membership are skipped. CTest supplies the authoritative installed/build-tree
+target lists and enabled `docs/examples/*.cpp` target sources, so only the
 configured `documentation.contract` performs the strict bidirectional
-inventory check.
+inventory and compilation-membership checks.
 
 Use `<!-- documentation-example: docs/examples/name.cpp -->` immediately before
-the corresponding fenced `cpp` block. The file must be named directly by a
-non-comment CMake source list, and the validator byte-compares the block to the
-compiled source. Active pages identify each installed consumer target with
+the corresponding fenced `cpp` block. An enabled CMake target must list the
+file as a source, and the validator byte-compares the block to the compiled
+source. Active pages identify each installed consumer target with
 `<!-- documentation-target: quest_qsvt::name -->`; build-tree-only targets use
 `<!-- documentation-build-target: quest_qsvt::name -->`. Executables use
 `<!-- documentation-executable: name -->`. The markers make a bidirectional

@@ -63,17 +63,17 @@ add_library(quest_qsvt::quest_qsvt_warnings ALIAS quest_qsvt_warnings)
 # configure files based on CMake configuration options
 add_subdirectory(configured_files)
 
-# The generated public headers above must exist before Doxygen receives its
-# curated input list.
-if(quest_qsvt_ENABLE_DOCS)
-	include(cmake/Doxygen.cmake)
-	quest_qsvt_enable_doxygen("awesome")
-endif()
-
 add_subdirectory(extern)
 
 # Adding the src:
 add_subdirectory(src)
+
+# Public targets now exist, so Doxygen can receive their configured public
+# header sets rather than scanning broad source roots.
+if(quest_qsvt_ENABLE_DOCS)
+	include(cmake/Doxygen.cmake)
+	quest_qsvt_enable_doxygen("awesome")
+endif()
 
 # Don't even look at tests if we're not top level
 if(NOT PROJECT_IS_TOP_LEVEL)

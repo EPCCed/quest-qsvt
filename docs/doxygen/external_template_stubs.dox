@@ -1,0 +1,21 @@
+/**
+ * @brief Parser-only declarations for external primary templates.
+ *
+ * This `.dox` input is deliberately hidden from the generated file list. It
+ * supplies only the external primary-template context needed to parse project
+ * specializations and is neither compiled nor installed.
+ */
+#pragma once
+
+namespace autodiff::detail {
+template <typename T>
+struct ArithmeticTraits;
+}
+
+namespace glz {
+template <typename T>
+struct meta;
+
+template <typename... T>
+constexpr int enumerate(T&&...);
+}

@@ -77,16 +77,14 @@ def _is_external(destination: str) -> bool:
     return destination.startswith(("http://", "https://", "mailto:", "tel:", "data:")) or "://" in destination
 
 
-def _source_is_compiled(root: pathlib.Path, example: pathlib.Path) -> bool:
-    normalized = example.as_posix()
-    for cmake_file in root.rglob("CMakeLists.txt"):
-        if ".git" in cmake_file.parts or "out" in cmake_file.parts:
-            continue
-        cmake = re.sub(r"#.*$", "", cmake_file.read_text(encoding="utf-8"), flags=re.MULTILINE)
-        for command in re.finditer(r"\b(?:add_executable|add_library|target_sources)\s*\((.*?)\)", cmake, re.DOTALL):
-            if normalized in command.group(1):
-                return True
-    return False
+def _source_is_compiled(example: pathlib.Path, compiled_examples: set[str] | None) -> bool:
+    """Return whether CMake reported *example* as an enabled target source.
+
+    ``None`` represents an unconfigured standalone invocation, where target
+    source membership is deliberately outside the validator's authority. An
+    empty set is the authoritative configured answer that no examples exist.
+    """
+    return compiled_examples is None or example.as_posix() in compiled_examples
 
 
 def _reference_key(value: str) -> str:
@@ -123,6 +121,7 @@ def validate(
     required_targets: set[str] | None = None,
     build_targets: set[str] | None = None,
     required_executables: set[str] | None = None,
+    compiled_examples: set[str] | None = None,
 ) -> int:
     """Validate active docs beneath *root*, returning a process-style status."""
     root = root.resolve()
@@ -167,7 +166,7 @@ def validate(
                 continue
             if not example.is_file():
                 errors.append(f"{document.relative_to(root)} names missing compiled example: {marker}")
-            elif not _source_is_compiled(root, example.relative_to(root)):
+            elif not _source_is_compiled(example.relative_to(root), compiled_examples):
                 errors.append(f"{document.relative_to(root)} names example not compiled by CMake: {marker}")
             elif not marker.startswith("docs/examples/") or example.suffix != ".cpp":
                 errors.append(f"{document.relative_to(root)} example marker must name docs/examples/*.cpp: {marker}")
@@ -252,14 +251,30 @@ def main() -> int:
     parser.add_argument("--target", action="append", default=[], help="required documented library target")
     parser.add_argument("--build-target", action="append", default=[], help="required documented build-tree target")
     parser.add_argument("--executable", action="append", default=[], help="required documented executable")
+    parser.add_argument(
+        "--compiled-examples-configured",
+        action="store_true",
+        help="treat --compiled-example values as CMake's authoritative enabled-source list",
+    )
+    parser.add_argument("--compiled-example", action="append", default=[], help="enabled CMake example source")
     arguments = parser.parse_args()
-    if not (arguments.target or arguments.build_target or arguments.executable):
-        print("documentation.contract: inventory validation skipped; CTest supplies authoritative target lists", file=sys.stderr)
+    if not (
+        arguments.target
+        or arguments.build_target
+        or arguments.executable
+        or arguments.compiled_examples_configured
+    ):
+        print(
+            "documentation.contract: inventory and compiled-example validation skipped; "
+            "CTest supplies authoritative CMake lists",
+            file=sys.stderr,
+        )
     return validate(
         arguments.root,
         required_targets=set(arguments.target),
         build_targets=set(arguments.build_target),
         required_executables=set(arguments.executable),
+        compiled_examples=set(arguments.compiled_example) if arguments.compiled_examples_configured else None,
     )
 
 
