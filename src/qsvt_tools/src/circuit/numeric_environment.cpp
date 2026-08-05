@@ -19,8 +19,6 @@
 #error "numeric proofs require finite-math-only to be disabled"
 #endif
 
-#pragma STDC FP_CONTRACT OFF
-
 namespace qsvt_tools::circuit {
 namespace {
 

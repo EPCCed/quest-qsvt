@@ -61,13 +61,23 @@ target_sources(
 				src/circuit/payloads.cpp
 				src/circuit/values.cpp
 )
-set_source_files_properties(
+# These proof translation units require one consistent strict floating-point
+# model. Keep the compiler options authoritative because support for the STDC
+# floating-point pragmas is not consistent across C++ compilers.
+set_property(
+	SOURCE
 	src/circuit/numeric_bounds.cpp
 	src/circuit/numeric_environment.cpp
 	src/circuit/payloads.cpp
-	PROPERTIES
-		COMPILE_OPTIONS
-			"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-ffp-model=strict>;$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-fast-math>;$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-ffp-contract=off>;$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-frounding-math>;$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-ftrapping-math>;$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/fp:strict>"
+	src/backend/quest/numerical_proof.cpp
+	APPEND
+	PROPERTY COMPILE_OPTIONS
+		"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-ffp-model=strict>"
+		"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-fast-math>"
+		"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-ffp-contract=off>"
+		"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-frounding-math>"
+		"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-ftrapping-math>"
+		"$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/fp:strict>"
 )
 
 if(quest_qsvt_ENABLE_QUEST)
@@ -140,12 +150,6 @@ if(quest_qsvt_ENABLE_QUEST)
 					src/backend/quest/structured_scratch.cpp
 					src/backend/quest/unitary_certificate.cpp
 					src/backend/quest/validation.cpp
-	)
-	set_source_files_properties(
-		src/backend/quest/numerical_proof.cpp
-		PROPERTIES
-			COMPILE_OPTIONS
-				"$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-ffp-model=strict>;$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-fast-math>;$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,GNU>:-ffp-contract=off>;$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-frounding-math>;$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-ftrapping-math>;$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/fp:strict>"
 	)
 endif()
 

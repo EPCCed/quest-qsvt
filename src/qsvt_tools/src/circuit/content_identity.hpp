@@ -187,10 +187,10 @@ inline void append_complex(DigestBuilder& builder,
 		-> ContentDigest {
 	auto builder = DigestBuilder{};
 	builder.metadata(static_cast<std::uint64_t>(kind));
-	builder.metadata(static_cast<std::uint64_t>(value.dimension));
-	builder.metadata(static_cast<std::uint64_t>(value.basis_indices.size()));
+	builder.metadata(value.dimension);
+	builder.metadata(value.basis_indices.size());
 	for (auto const basis : value.basis_indices) {
-		builder.value(static_cast<std::uint64_t>(basis), sizeof(std::size_t));
+		builder.value(basis, sizeof(std::size_t));
 	}
 	return builder.finish();
 }

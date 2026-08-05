@@ -26,8 +26,6 @@
 #error "numeric proofs require FLT_EVAL_METHOD == 0"
 #endif
 
-#pragma STDC FP_CONTRACT OFF
-
 namespace qsvt_tools::backend::quest::detail {
 
 struct NumericalProofAccess final {

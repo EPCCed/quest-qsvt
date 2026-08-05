@@ -546,7 +546,7 @@ struct ObservedPlanners final {
 [[nodiscard]] auto selected_planners(ProgramPlannerFunctions const& injected)
 		-> ProgramPlannerFunctions {
 	auto const has_native = injected.native_cache != nullptr;
-	auto const has_scratch = injected.structured_scratch != nullptr;
+	[[maybe_unused]] auto const has_scratch = injected.structured_scratch != nullptr;
 	assert(has_native == has_scratch);
 	if (has_native) {
 		return injected;
