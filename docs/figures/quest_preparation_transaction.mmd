@@ -1,0 +1,47 @@
+flowchart TB
+    subgraph Host["Admission and host planning"]
+        direction LR
+        A["1 Environment active<br/>fingerprint + epsilon"]
+        L["2 Iterative lowering<br/>LoweredProgram"]
+        V["3 Validation lease<br/>instructions, slices, payloads"]
+        P["4 Cache/scratch plans<br/>and storage admission"]
+        K["5 Whole-traversal<br/>ContentId catalog"]
+        C["6 Coordinate covers<br/>and host workspace"]
+        A --> L --> V --> P --> K --> C
+    end
+
+    subgraph Proof["Materialization and proof"]
+        direction LR
+        M["7 Materialize prepared<br/>instructions"]
+        N["8 Prove exact selected<br/>native values"]
+        R["9 Release validation lease"]
+        M --> N --> R
+    end
+
+    subgraph Native["Native publication"]
+        direction LR
+        D["10 Publish dense/diagonal<br/>native owners"]
+        T["11 Release catalog, then<br/>publish per-arity scratch"]
+        O["PreparedCircuit"]
+        D --> T --> O
+    end
+
+    C --> M
+    R --> D
+
+    F["Any failure unwinds<br/>private RAII state;<br/>no partial owner published"]
+    A -.-> F
+    V -.-> F
+    P -.-> F
+    N -.-> F
+    D -.-> F
+    T -.-> F
+
+    classDef stage fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef proof fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef published fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef failure fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    class A,L,V,P,K,C,M stage
+    class N,R proof
+    class D,T,O published
+    class F failure

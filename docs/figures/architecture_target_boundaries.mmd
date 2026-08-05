@@ -1,0 +1,43 @@
+flowchart TB
+    subgraph Installed["Installed and exported CMake targets"]
+        F["Foundation<br/>utilities, intervals,<br/>phase conventions, QSP"]
+        C["Backend-neutral QSVT<br/>circuit_core"]
+        T["transforms"]
+        A["analysis"]
+        G["qsvt_tools aggregate"]
+        Q["QuEST-conditional<br/>quest_executor, diagnostics,<br/>hadamard"]
+        F --> C
+        F --> T
+        C --> T --> A
+        C --> G
+        T --> G
+        A --> G
+        Q --> G
+    end
+
+    subgraph Build["Build-tree integration only"]
+        IO["IO libraries<br/>matrix, JSON, state,<br/>block encoding"]
+        D["Driver object libraries<br/>common, QSVT, Hadamard"]
+        X["Installed executables<br/>qsvt_bin, hadamard_test_bin"]
+        IO --> D --> X
+        G --> D
+    end
+
+    subgraph Dev["Developer-only seams"]
+        TA["Private test-access targets"]
+        UT["Unit and MPI tests"]
+        OR["QSP oracle validate/regen"]
+        BM["Opt-in benchmarks"]
+        TA --> UT
+    end
+
+    C -. "exact private access" .-> TA
+    T -. "exact private access" .-> TA
+    Q -. "exact private access" .-> TA
+
+    classDef installed fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef build fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef dev fill:#f8efe2,stroke:#99611f,color:#4d3217
+    class F,C,T,A,G,Q installed
+    class IO,D,X build
+    class TA,UT,OR,BM dev

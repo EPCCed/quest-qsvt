@@ -1,0 +1,35 @@
+flowchart TB
+    E["Admitted projected-unitary encoding"]
+    C["Admitted controls<br/>direct or parity-reduced"]
+    S{"Requested strategy"}
+    V{"Strict direct contract?<br/>full oracle defect <= 1e-12,<br/>exact shared subspace"}
+
+    D["Direct Hermitian<br/>one main stage<br/>no postselection"]
+    H["Hermitianized<br/>main stage<br/>optional bridge + continuation"]
+    M["Multiplication<br/>parity-reduced controls<br/>odd route has continuation"]
+
+    O["Immutable GQSVTTransform<br/>circuit stages, layouts,<br/>normalization, query metadata"]
+    X["Admission error"]
+
+    E --> S
+    C --> S
+    S -->|"DirectHermitian"| V
+    S -->|"Hermitianized"| H
+    S -->|"Multiplication"| M
+    S -->|"Auto + direct controls"| V
+    S -->|"Auto + reduced controls"| M
+    V -->|"yes"| D
+    V -->|"no, Auto"| H
+    V -->|"no, explicit Direct"| X
+    D --> O
+    H --> O
+    M --> O
+
+    classDef admitted fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef route fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef decision fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef failure fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    class E,C admitted
+    class D,H,M,O route
+    class S,V decision
+    class X failure

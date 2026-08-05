@@ -8,7 +8,6 @@ set(QUEST_QSVT_DOCUMENTED_INSTALLED_TARGETS
 	quest_qsvt::qsp_phase_conventions
 	quest_qsvt::qsp_utils
 	quest_qsvt::qsp_solver
-	quest_qsvt::qsp_tools
 	quest_qsvt::circuit_core
 	quest_qsvt::transforms
 	quest_qsvt::analysis
@@ -26,6 +25,7 @@ endif()
 # These aliases describe build-tree-only integration seams. They are not part
 # of the installed package export and must therefore use the distinct marker.
 set(QUEST_QSVT_DOCUMENTED_BUILD_TARGETS
+	quest_qsvt::qsp_tools
 	quest_qsvt::io_manager
 	quest_qsvt::block_encoding_io
 	quest_qsvt::json_reader
@@ -34,6 +34,105 @@ set(QUEST_QSVT_DOCUMENTED_BUILD_TARGETS
 )
 if(quest_qsvt_ENABLE_QUEST)
 	list(APPEND QUEST_QSVT_DOCUMENTED_BUILD_TARGETS quest_qsvt::convert)
+endif()
+
+# Keep the documentation inventory aligned with the explicit package export
+# list. Public build-tree aliases are not sufficient evidence of installation.
+# The root package list is declared after the test subtree, so resolve the
+# directory-scoped aliases here and defer the comparison until the root
+# directory has finished configuring.
+function(_quest_qsvt_resolve_documented_target DOCUMENTED_TARGET OUTPUT)
+	if(TARGET "${DOCUMENTED_TARGET}")
+		get_target_property(_quest_qsvt_raw_target "${DOCUMENTED_TARGET}" ALIASED_TARGET)
+	else()
+		string(REGEX REPLACE "^quest_qsvt::" "" _quest_qsvt_raw_target "${DOCUMENTED_TARGET}")
+		if(NOT TARGET "${_quest_qsvt_raw_target}")
+			message(FATAL_ERROR "Documented target ${DOCUMENTED_TARGET} does not exist")
+		endif()
+	endif()
+	set("${OUTPUT}" "${_quest_qsvt_raw_target}" PARENT_SCOPE)
+endfunction()
+
+set(_quest_qsvt_documented_installed_raw_targets)
+foreach(_quest_qsvt_documented_target IN LISTS QUEST_QSVT_DOCUMENTED_INSTALLED_TARGETS)
+	_quest_qsvt_resolve_documented_target(
+		"${_quest_qsvt_documented_target}"
+		_quest_qsvt_documented_raw_target
+	)
+	list(APPEND
+		_quest_qsvt_documented_installed_raw_targets
+		"${_quest_qsvt_documented_raw_target}"
+	)
+endforeach()
+set(_quest_qsvt_documented_build_raw_targets)
+foreach(_quest_qsvt_documented_target IN LISTS QUEST_QSVT_DOCUMENTED_BUILD_TARGETS)
+	_quest_qsvt_resolve_documented_target(
+		"${_quest_qsvt_documented_target}"
+		_quest_qsvt_documented_raw_target
+	)
+	list(APPEND
+		_quest_qsvt_documented_build_raw_targets
+		"${_quest_qsvt_documented_raw_target}"
+	)
+endforeach()
+set_property(
+	GLOBAL PROPERTY QUEST_QSVT_DOCUMENTED_INSTALLED_RAW_TARGETS
+	"${_quest_qsvt_documented_installed_raw_targets}"
+)
+set_property(
+	GLOBAL PROPERTY QUEST_QSVT_DOCUMENTED_BUILD_RAW_TARGETS
+	"${_quest_qsvt_documented_build_raw_targets}"
+)
+
+function(_quest_qsvt_verify_documented_target_inventory)
+	if(NOT DEFINED quest_qsvt_package_targets)
+		message(FATAL_ERROR "The quest_qsvt package export list is unavailable")
+	endif()
+
+	get_property(
+		_quest_qsvt_documented_installed_raw_targets
+		GLOBAL PROPERTY QUEST_QSVT_DOCUMENTED_INSTALLED_RAW_TARGETS
+	)
+	get_property(
+		_quest_qsvt_documented_build_raw_targets
+		GLOBAL PROPERTY QUEST_QSVT_DOCUMENTED_BUILD_RAW_TARGETS
+	)
+
+	set(_quest_qsvt_documented_package_targets ${quest_qsvt_package_targets})
+	list(SORT _quest_qsvt_documented_installed_raw_targets)
+	list(SORT _quest_qsvt_documented_package_targets)
+	if(
+		NOT "${_quest_qsvt_documented_installed_raw_targets}"
+		STREQUAL "${_quest_qsvt_documented_package_targets}"
+	)
+		message(
+			FATAL_ERROR
+			"Documented installed targets do not match the quest_qsvt package export list:\n"
+			"  documented: ${_quest_qsvt_documented_installed_raw_targets}\n"
+			"  exported: ${_quest_qsvt_documented_package_targets}"
+		)
+	endif()
+	foreach(
+		_quest_qsvt_documented_raw_target
+		IN LISTS _quest_qsvt_documented_build_raw_targets
+	)
+		if(_quest_qsvt_documented_raw_target IN_LIST quest_qsvt_package_targets)
+			message(
+				FATAL_ERROR
+				"Documented build-tree target ${_quest_qsvt_documented_raw_target} is in "
+				"the quest_qsvt package export list"
+			)
+		endif()
+	endforeach()
+
+	message(STATUS "Verified documentation target inventory against package exports")
+endfunction()
+
+if(quest_qsvt_ENABLE_INSTALL AND NOT CMAKE_SKIP_INSTALL_RULES)
+	cmake_language(
+		DEFER DIRECTORY "${CMAKE_SOURCE_DIR}"
+		CALL _quest_qsvt_verify_documented_target_inventory
+	)
 endif()
 
 set(QUEST_QSVT_DOCUMENTED_EXECUTABLES)

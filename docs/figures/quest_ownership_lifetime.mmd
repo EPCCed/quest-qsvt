@@ -1,0 +1,30 @@
+flowchart LR
+    B["Caller initializes<br/>QuEST environment"]
+    E["Active environment<br/>continuous lifetime"]
+    P["prepare()<br/>move-only PreparedCircuit<br/>or PreparedTransform"]
+    Q["Caller-owned Qureg"]
+    X["Repeated execute()<br/>external synchronization"]
+    D["Destroy Qureg"]
+    R["Destroy prepared owner<br/>native RAII teardown"]
+    F["finalizeQuESTEnv()"]
+
+    B --> E --> P
+    E --> Q
+    P --> X
+    Q --> X
+    X --> D --> R --> F
+
+    L["Borrowed, never owned<br/>by prepared objects"]
+    E -.-> L
+    Z["Forbidden ordering:<br/>finalize while a prepared<br/>owner or Qureg survives"]
+    P -.-> Z
+    Q -.-> Z
+
+    classDef environment fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef owner fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef lifecycle fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef failure fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    class B,E,L environment
+    class P,Q,X owner
+    class D,R,F lifecycle
+    class Z failure
