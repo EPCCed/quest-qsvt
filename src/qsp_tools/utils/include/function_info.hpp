@@ -14,6 +14,10 @@
 #include <type_traits>
 #include <utility>
 
+#if defined(DOXYGEN)
+QUEST_QSVT_DOXYGEN_AUTODIFF_TRAITS
+#endif
+
 template <typename T>
 /**
  * @file function_info.hpp

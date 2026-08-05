@@ -117,3 +117,17 @@ add_custom_target(
 	COMMENT "Checking active Markdown documentation contracts"
 	VERBATIM
 )
+
+if(quest_qsvt_ENABLE_DOCS)
+	add_custom_target(
+		documentation_doxygen_output_checks
+		COMMAND ${Python3_EXECUTABLE}
+			"${CMAKE_CURRENT_SOURCE_DIR}/verify_doxygen_output.py"
+			--html "${CMAKE_BINARY_DIR}/docs/html"
+		DEPENDS quest-qsvt-docs
+		WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+		COMMENT "Checking rendered Doxygen output contracts"
+		VERBATIM
+	)
+	add_dependencies(documentation_checks documentation_doxygen_output_checks)
+endif()

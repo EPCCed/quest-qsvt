@@ -14,6 +14,10 @@
 #include <glaze/glaze.hpp>
 #include "qsp_phase_convention.hpp"
 
+#if defined(DOXYGEN)
+QUEST_QSVT_DOXYGEN_GLAZE_META
+#endif
+
 namespace utils::reader::json {
 
 enum class Basis : std::uint8_t {
