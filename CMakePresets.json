@@ -165,6 +165,18 @@
       }
     },
     {
+      "name": "unix-clang-docs",
+      "displayName": "clang documentation checks",
+      "description": "Target Unix-like OS with documentation and fixture-backed IO checks enabled",
+      "inherits": "unix-clang-debug",
+      "cacheVariables": {
+        "quest_qsvt_ENABLE_DOCS": "ON",
+        "quest_qsvt_ENABLE_IO_TESTS": "ON",
+        "quest_qsvt_ENABLE_MPI_TESTS": "OFF",
+        "quest_qsvt_ENABLE_BENCHMARKS": "OFF"
+      }
+    },
+    {
       "name": "unix-clang-release",
       "displayName": "clang Release",
       "description": "Target Unix-like OS with the clang compiler, release build type",
@@ -209,6 +221,11 @@
       "name": "build-unix-clang-debug",
       "description": "Build clang debug",
       "configurePreset": "unix-clang-debug"
+    },
+    {
+      "name": "build-unix-clang-docs",
+      "description": "Build clang documentation checks",
+      "configurePreset": "unix-clang-docs"
     },
     {
       "name": "build-unix-clang-release",
@@ -277,6 +294,13 @@
       "description": "Enable output and stop on failure",
       "inherits": "test-common",
       "configurePreset": "unix-clang-debug"
+    },
+    {
+      "name": "test-unix-clang-docs",
+      "displayName": "Strict documentation checks",
+      "description": "Enable output and stop on failure",
+      "inherits": "test-common",
+      "configurePreset": "unix-clang-docs"
     },
     {
       "name": "test-unix-clang-release",

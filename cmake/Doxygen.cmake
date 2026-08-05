@@ -1,4 +1,3 @@
-# Enable doxygen doc builds of source
 function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# If not specified, use the top readme file as the first page
 	if((NOT DOXYGEN_USE_MDFILE_AS_MAINPAGE) AND EXISTS "${PROJECT_SOURCE_DIR}/README.md")
@@ -14,6 +13,7 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# svg files are much smaller than jpeg and png, and yet they have higher quality
 	set(DOXYGEN_DOT_IMAGE_FORMAT svg)
 	set(DOXYGEN_DOT_TRANSPARENT YES)
+	set(DOXYGEN_WARN_AS_ERROR YES)
 
 	# If not specified, exclude the vcpkg files and the files CMake downloads under _deps (like project_options)
 	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
@@ -23,6 +23,10 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 				"${PROJECT_SOURCE_DIR}/out/*"
 				"${PROJECT_SOURCE_DIR}/extern/*"
 				"${PROJECT_SOURCE_DIR}/test/*"
+				"${PROJECT_SOURCE_DIR}/docs/history/*"
+				"${PROJECT_SOURCE_DIR}/docs/plans/*"
+				"${PROJECT_SOURCE_DIR}/docs/superpowers/*"
+				"*/detail/*"
 		)
 	endif()
 
@@ -31,10 +35,11 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	endif()
 
 	if("${DOXYGEN_THEME}" STREQUAL "awesome" OR "${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
-		# use a modern doxygen theme https://github.com/jothepro/doxygen-awesome-css v1.6.1
+		# Keep the CSS release reproducible; the commit is Doxygen Awesome v2.4.2.
 		include(FetchContent)
 		FetchContent_Declare(
-			doxygen-awesome-css URL https://github.com/jothepro/doxygen-awesome-css/archive/refs/heads/main.zip
+			doxygen-awesome-css
+			URL https://github.com/jothepro/doxygen-awesome-css/archive/d52eafe3e9303399fda15661f3d7bb8fe3d7eabc.zip
 		)
 		FetchContent_MakeAvailable(doxygen-awesome-css)
 
@@ -56,8 +61,7 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# find doxygen and dot if available
 	find_package(Doxygen REQUIRED OPTIONAL_COMPONENTS dot)
 
-	# add doxygen-docs target
-	message(STATUS "Adding `doxygen-docs` target that builds the documentation.")
+	message(STATUS "Adding `quest-qsvt-docs` target that builds the documentation.")
 
 	set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/docs")
 	set(DOXYGEN_BUILTIN_STL_SUPPORT YES)
@@ -78,8 +82,28 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 
 	set(DOXYGEN_ALIASES "complexity=\\xrefitem complexity \\\"Complexity\\\" \\\"Complexity\\\"")
 
+	set(_quest_qsvt_doxygen_inputs "${PROJECT_SOURCE_DIR}/README.md")
+	foreach(_quest_qsvt_doxygen_path
+		"${PROJECT_SOURCE_DIR}/docs"
+		"${PROJECT_SOURCE_DIR}/examples"
+		"${PROJECT_SOURCE_DIR}/src/intervals/include"
+		"${PROJECT_SOURCE_DIR}/src/io/block_encoding/include"
+		"${PROJECT_SOURCE_DIR}/src/io/json_reader/include"
+		"${PROJECT_SOURCE_DIR}/src/io/matrix_reader/include"
+		"${PROJECT_SOURCE_DIR}/src/io/state_vector/include"
+		"${PROJECT_SOURCE_DIR}/src/qsp_tools/conventions/include"
+		"${PROJECT_SOURCE_DIR}/src/qsp_tools/solvers/include"
+		"${PROJECT_SOURCE_DIR}/src/qsp_tools/utils/include"
+		"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include"
+		"${PROJECT_SOURCE_DIR}/src/utils/include"
+	)
+		if(EXISTS "${_quest_qsvt_doxygen_path}")
+			list(APPEND _quest_qsvt_doxygen_inputs "${_quest_qsvt_doxygen_path}")
+		endif()
+	endforeach()
+
 	doxygen_add_docs(
-		quest-qsvt-docs ALL ${PROJECT_SOURCE_DIR}
+		quest-qsvt-docs ALL ${_quest_qsvt_doxygen_inputs}
 		COMMENT "Generating documentation - entry file: ${CMAKE_CURRENT_BINARY_DIR}/html/index.html"
 	)
 endfunction()

@@ -1,0 +1,115 @@
+"""Contract tests for the repository documentation validator.
+
+Each fixture is deliberately tiny: it isolates one broken documentation
+contract a contributor could otherwise commit.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+
+from validate_documentation import validate
+
+
+class DocumentationValidatorTests(unittest.TestCase):
+    def make_root(self, files: dict[str, str]) -> pathlib.Path:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = pathlib.Path(temporary.name)
+        for relative_path, content in files.items():
+            destination = root / relative_path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(content, encoding="utf-8")
+        return root
+
+    def errors_for(self, files: dict[str, str]) -> list[str]:
+        stream = io.StringIO()
+        with contextlib.redirect_stderr(stream):
+            result = validate(
+                self.make_root(files),
+                required_targets={"quest_qsvt::qsvt_tools"},
+                required_executables={"qsvt_bin"},
+            )
+        self.assertNotEqual(result, 0)
+        return stream.getvalue().splitlines()
+
+    def valid_root(self) -> dict[str, str]:
+        return {
+            "docs/index.md": "# Manual\n\n[Guide](guide.md)\n\n[Development](development/documentation.md)\n",
+            "docs/guide.md": (
+                "# Guide\n\n"
+                "![Architecture](figures/architecture.svg)\n\n"
+                "[Details](details.md#details)\n\n"
+                "<!-- documentation-example: examples/hello.cpp -->\n"
+                "<!-- documentation-target: quest_qsvt::qsvt_tools -->\n"
+                "<!-- documentation-executable: qsvt_bin -->\n"
+            ),
+            "docs/details.md": "# Details\n",
+            "docs/figures/architecture.mmd": "graph TD; A --> B\n",
+            "docs/figures/architecture.svg": "<svg/>\n",
+            "examples/hello.cpp": "int main() {}\n",
+            "CMakeLists.txt": "add_executable(qsvt_bin examples/hello.cpp)\n",
+            "docs/development/documentation.md": "# Documentation\n",
+        }
+
+    def test_accepts_a_complete_fixture(self) -> None:
+        self.assertEqual(
+            validate(
+                self.make_root(self.valid_root()),
+                required_targets={"quest_qsvt::qsvt_tools"},
+                required_executables={"qsvt_bin"},
+            ),
+            0,
+        )
+
+    def test_rejects_an_unreachable_active_markdown_file(self) -> None:
+        files = self.valid_root()
+        files["docs/orphan.md"] = "# Orphan\n"
+        self.assertTrue(any("unreachable" in error for error in self.errors_for(files)))
+
+    def test_rejects_a_missing_local_file_link(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] = "# Guide\n\n[Missing](missing.md)\n"
+        self.assertTrue(any("missing local file" in error for error in self.errors_for(files)))
+
+    def test_rejects_a_missing_local_fragment(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] = "# Guide\n\n[Missing](details.md#missing)\n"
+        self.assertTrue(any("missing anchor" in error for error in self.errors_for(files)))
+
+    def test_rejects_a_missing_compiled_example(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] = "# Guide\n\n<!-- documentation-example: examples/missing.cpp -->\n"
+        self.assertTrue(any("compiled example" in error for error in self.errors_for(files)))
+
+    def test_rejects_an_unpaired_figure_source(self) -> None:
+        files = self.valid_root()
+        files.pop("docs/figures/architecture.svg")
+        self.assertTrue(any("rendered SVG" in error for error in self.errors_for(files)))
+
+    def test_rejects_history_in_active_navigation(self) -> None:
+        files = self.valid_root()
+        files["docs/index.md"] = "# Manual\n\n[Old plan](history/old.md)\n"
+        files["docs/history/old.md"] = "# Old\n"
+        self.assertTrue(any("archive" in error for error in self.errors_for(files)))
+
+    def test_rejects_forbidden_terms_in_active_docs(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] = "# Guide\n\nThis has TODO prose.\n"
+        self.assertTrue(any("forbidden term" in error for error in self.errors_for(files)))
+
+    def test_rejects_an_incomplete_documented_inventory(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] = "# Guide\n\n<!-- documentation-target: quest_qsvt::qsvt_tools -->\n"
+        self.assertTrue(any("inventory" in error for error in self.errors_for(files)))
+
+
+if __name__ == "__main__":
+    unittest.main()
