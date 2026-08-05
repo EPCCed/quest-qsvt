@@ -14,6 +14,10 @@
 #include <glaze/glaze.hpp>
 #include "qsp_phase_convention.hpp"
 
+#if defined(DOXYGEN)
+QUEST_QSVT_DOXYGEN_GLAZE_META
+#endif
+
 namespace utils::reader::json {
 
 enum class Basis : std::uint8_t {
@@ -53,6 +57,15 @@ using QSPToolsInput =
                  Polynomial>;
 using QSPReadResult = std::expected<QSPToolsInput, std::string>;
 
+/**
+ * Parse one tagged classic phase sequence, paper-native generalized angle
+ * pair, or polynomial payload.
+ *
+ * Structural and phase-convention admission is performed here; polynomial
+ * synthesis and route checks remain driver/transform responsibilities. Error
+ * text is a human diagnostic, not a stable enum. This build-tree integration
+ * header is not installed.
+ */
 [[nodiscard]] auto read_json_input(std::filesystem::path const& fpath)
 		-> QSPReadResult;
 

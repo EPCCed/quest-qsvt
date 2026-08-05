@@ -18,8 +18,10 @@
 
 namespace qsvt_tools {
 
+/** Requested logical extraction; projection is executed outside the unitary DAG. */
 enum class GQSVTPostselection : std::uint8_t { None, Odd, Even };
 
+/** Admitted generalized-transform route policy. */
 enum class GQSVTStrategy : std::uint8_t {
 	Auto,
 	DirectHermitian,
@@ -28,6 +30,8 @@ enum class GQSVTStrategy : std::uint8_t {
 };
 
 enum class GQSVTParity : std::uint8_t { None, Odd, Even };
+/** Direct controls encode the target response; reduced controls encode a
+ * polynomial in the multiplication route's squared variable. */
 enum class GQSVTControlKind : std::uint8_t { Direct, Reduced };
 
 enum class GQSVTControlAdmissionErrorCode : std::uint8_t {
@@ -141,7 +145,15 @@ inline constexpr double gqsvt_control_admission_tolerance = 1e-10;
 
 }  // namespace detail
 
-/** Route-bearing, validated generalized-QSP response controls. */
+/**
+ * Route-bearing, validated generalized-QSP response controls.
+ *
+ * Admission requires a nonempty finite unitary sequence in the supported
+ * Ni-et-al. structural convention. It removes and verifies the solver's fixed
+ * final upper-left-placement factor, retaining exact typed rotation factors.
+ * `direct()` carries no parity restriction; `reduced_odd()` and
+ * `reduced_even()` authorize only the matching multiplication staging.
+ */
 class GQSVTControls final {
  public:
 	GQSVTControls(GQSVTControls const&) noexcept = default;

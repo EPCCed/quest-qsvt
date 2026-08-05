@@ -21,6 +21,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, required=True)
     parser.add_argument("--prefix", type=Path, required=True)
+    parser.add_argument("--libdir", required=True)
+    parser.add_argument("--autodiff-consumer-source", type=Path, required=True)
     return parser.parse_args()
 
 
@@ -45,7 +47,19 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
+    consumer_source = args.autodiff_consumer_source.resolve()
+    consumer_build = prefix / "autodiff-consumer-build"
+    autodiff_dir = prefix / args.libdir / "cmake" / "autodiff"
+    subprocess.check_call([
+        "cmake",
+        "-S", str(consumer_source),
+        "-B", str(consumer_build),
+        f"-Dautodiff_DIR={autodiff_dir}",
+    ])
+    subprocess.check_call(["cmake", "--build", str(consumer_build)])
+
     print(f"validated installed dataset: {dataset_path}")
+    print(f"validated installed autodiff package: {autodiff_dir}")
     return 0
 
 

@@ -16,6 +16,13 @@ namespace detail {
 class ProjectedEncodingFactoryAccess;
 }
 
+/**
+ * Admitted logical subspace of an ambient unitary register.
+ *
+ * The layout owns the normalized isometry and its query-qubit mapping; the
+ * projector is the execution representation selected during admission
+ * (coordinate when exact structure permits, otherwise isometry-backed).
+ */
 class ProjectedSubspace final {
  public:
 	ProjectedSubspace(ProjectedSubspace const&) noexcept = default;
@@ -42,6 +49,15 @@ class ProjectedSubspace final {
 	friend class detail::ProjectedEncodingFactoryAccess;
 };
 
+/**
+ * Immutable projected-unitary encoding with validated left/right layouts.
+ *
+ * Admission proves the ambient oracle unitary and both logical isometries,
+ * retains the source normalization and guarantee, and records a
+ * tolerance-dependent projected-Hermitian classification. That classification
+ * is evidence for route selection only when the route's additional contract
+ * is also satisfied.
+ */
 class ProjectedUnitaryEncodingCircuit final {
  public:
 	ProjectedUnitaryEncodingCircuit(ProjectedUnitaryEncodingCircuit const&) =
@@ -100,20 +116,34 @@ class ProjectedUnitaryEncodingCircuit final {
  * Convert a validated block encoding into projected-unitary form.
  *
  * The ambient oracle dimension must be a square power of two of at least two,
- * because every dense-unitary gate acts on at least one qubit.
+ * because every dense-unitary gate acts on at least one qubit. The oracle,
+ * both isometries, normalization, layouts, and finite nonnegative
+ * hermiticity tolerance are validated. The generated guarantee is exact only
+ * relative to the caller-supplied admitted logical block.
  */
 [[nodiscard]] auto from_block_encoding(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& block_encoding,
 		double hermiticity_tolerance = 1e-12)
 		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError>;
 
-/** Admit a caller-certified block encoding without discarding its guarantee. */
+/**
+ * Admit a caller-certified block encoding without discarding its guarantee.
+ *
+ * The guarantee must be finite, nonnegative where applicable, and carry the
+ * same normalization as the block encoding. Admission retains assumptions,
+ * evidence, and provenance rather than converting an observed defect into a
+ * stronger theorem claim.
+ */
 [[nodiscard]] auto from_block_encoding(
 		block_encoding::BlockEncoding<Eigen::MatrixXcd> const& block_encoding,
 		analysis::BlockEncodingGuarantee source_guarantee,
 		double hermiticity_tolerance = 1e-12)
 		-> std::expected<ProjectedUnitaryEncodingCircuit, TransformBuildError>;
 
+/**
+ * Construct the canonical padded block encoding of a finite nonempty matrix,
+ * then admit its projected layouts and relative source guarantee.
+ */
 [[nodiscard]] auto create_projected_unitary_encoding(
 		Eigen::MatrixXcd const& matrix,
 		double hermiticity_tolerance = 1e-12)

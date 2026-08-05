@@ -35,10 +35,21 @@ using DiagonalHandle = std::shared_ptr<DiagonalPayload const>;
 using PauliHandle = std::shared_ptr<PauliPayload const>;
 using DenseProjectorHandle = std::shared_ptr<DenseProjectorPayload const>;
 
+/** Relative tolerance used only during payload admission proofs. */
 struct ValidationTolerance {
 	double relative = 1e-10;
 };
 
+/**
+ * Admit immutable payload descriptors.
+ *
+ * Numerical factories reject non-finite or structurally invalid values and
+ * retain proof bounds plus the numerical-environment fingerprint in each
+ * descriptor. Immutable numerical content is a separate value object: equal
+ * content may later be pooled without merging independently admitted
+ * descriptors or discarding their evidence. Signed zero is normalized only
+ * for exact-content identity, not by mutating the exposed numerical value.
+ */
 [[nodiscard]] auto make_unitary(Eigen::MatrixXcd value,
                                 ValidationTolerance tolerance = {})
 		-> std::expected<UnitaryHandle, BuildError>;
@@ -54,6 +65,7 @@ struct ValidationTolerance {
                                         ValidationTolerance tolerance = {})
 		-> std::expected<DenseProjectorHandle, BuildError>;
 
+/** Factory-admitted unitary descriptor retaining content and proof evidence. */
 class UnitaryPayload final {
  public:
 	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
@@ -86,6 +98,7 @@ class UnitaryPayload final {
 	friend class PayloadNumericsAccess;
 };
 
+/** Factory-admitted isometry descriptor retaining content and proof evidence. */
 class IsometryPayload final {
  public:
 	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
@@ -117,6 +130,7 @@ class IsometryPayload final {
 	friend class PayloadNumericsAccess;
 };
 
+/** Factory-admitted unit-modulus diagonal descriptor and proof evidence. */
 class DiagonalPayload final {
  public:
 	[[nodiscard]] auto value() const noexcept -> Eigen::VectorXcd const&;
@@ -146,6 +160,7 @@ class DiagonalPayload final {
 	friend class PayloadNumericsAccess;
 };
 
+/** Factory-admitted exact Pauli-word descriptor. */
 class PauliPayload final {
  public:
 	[[nodiscard]] auto value() const noexcept -> std::string const&;
@@ -161,6 +176,7 @@ class PauliPayload final {
 	friend class PayloadContentAccess;
 };
 
+/** Factory-admitted Hermitian-idempotent descriptor and proof evidence. */
 class DenseProjectorPayload final {
  public:
 	[[nodiscard]] auto value() const noexcept -> Eigen::MatrixXcd const&;
@@ -195,6 +211,7 @@ class DenseProjectorPayload final {
 	friend class PayloadNumericsAccess;
 };
 
+/** Structural projector whose sorted unique indices select basis states. */
 struct CoordinateProjector {
 	std::size_t dimension;
 	std::vector<std::size_t> basis_indices;
@@ -211,7 +228,12 @@ struct DenseProjector {
 using Projector =
 		std::variant<CoordinateProjector, IsometryProjector, DenseProjector>;
 
-/** Factory-admitted immutable projector identity. */
+/**
+ * Factory-admitted immutable projector descriptor.
+ *
+ * The alternative preserves coordinate structure or the nested isometry/dense
+ * descriptor. Descriptor identity remains distinct from exact nested content.
+ */
 class ProjectorHandle final {
  public:
 	ProjectorHandle() noexcept = default;

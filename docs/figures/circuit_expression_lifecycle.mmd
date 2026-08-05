@@ -1,0 +1,25 @@
+flowchart LR
+    R["Raw matrix, vector,<br/>Pauli word, or projector"]
+    F["Public factory admission<br/>validation and evidence"]
+    H["Immutable payload handle<br/>descriptor plus content"]
+    G["Registered gate value<br/>traits define metadata"]
+    E["Owned expression values<br/>sequence and wrappers"]
+    Z["freeze(expression, shape)"]
+    C["Opaque Circuit&lt;Caps&gt;<br/>immutable frozen graph"]
+    I["Inspection, recording,<br/>stats, and backends"]
+
+    R --> F
+    F -->|"failure: BuildError"| X["No handle"]
+    F -->|"success"| H
+    H --> G --> E --> Z
+    Z -->|"failure: FreezeError"| Y["No circuit published"]
+    Z -->|"success"| C --> I
+
+    classDef input fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef admitted fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef expression fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef failure fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    class R input
+    class F,H,C,I admitted
+    class G,E,Z expression
+    class X,Y failure

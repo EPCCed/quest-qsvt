@@ -126,6 +126,13 @@ concept PreparedStorageContainer = requires(Storage const& storage) {
 	{ storage.max_size() } -> std::convertible_to<std::size_t>;
 };
 
+struct UnboundedPreparedStorage final {
+	using value_type = std::byte;
+	[[nodiscard]] static constexpr auto max_size() noexcept -> std::size_t {
+		return std::numeric_limits<std::size_t>::max();
+	}
+};
+
 template <PreparedStorageBank Bank, PreparedStorageContainer Storage>
 [[nodiscard]] constexpr auto make_prepared_storage_request(
 		Storage const& storage,
@@ -211,16 +218,10 @@ template <PreparedStorageContainer Bindings,
 		States const& states,
 		StructuralControls const& structural_controls,
 		StructuralStates const& structural_states) -> PreparedStorageRequests {
-	struct EmptyPreparedStorage final {
-		using value_type = std::byte;
-		[[nodiscard]] static constexpr auto max_size() noexcept -> std::size_t {
-			return std::numeric_limits<std::size_t>::max();
-		}
-	};
 	return make_prepared_storage_requests(
 			requested, bindings, metadata, targets, controls, states,
-			structural_controls, structural_states, EmptyPreparedStorage{},
-			EmptyPreparedStorage{});
+			structural_controls, structural_states, UnboundedPreparedStorage{},
+			UnboundedPreparedStorage{});
 }
 
 template <PreparedStorageBank Bank>

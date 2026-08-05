@@ -39,7 +39,16 @@ struct QuadratureResult final {
 	double zero_probability_conditional{};
 };
 
-/** Unnormalised probability ledger and extracted complex overlap. */
+/**
+ * Unnormalised probability ledger and extracted complex overlap.
+ *
+ * `total_success_probability`, `active_probability_absolute`, and both
+ * quadratures' absolute fields retain the measured mass after all requested
+ * transform stages. Conditional quadratures divide only by the total retained
+ * mass. `overlap` and `transformed_state_norm` include `OverlapOptions::scale`;
+ * probabilities do not. The optional normalized overlap is present only when
+ * a valid solution norm was requested.
+ */
 struct OverlapResult final {
 	std::complex<double> overlap{};
 	double overlap_modulus{};

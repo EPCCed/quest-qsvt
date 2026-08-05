@@ -1,4 +1,6 @@
+#if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc2y-extensions"
+#endif
 
 #include <backend/quest/detail/lowering.hpp>
 #include <backend/quest/detail/native_cache.hpp>

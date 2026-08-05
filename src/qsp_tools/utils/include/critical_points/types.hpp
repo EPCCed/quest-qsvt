@@ -93,9 +93,10 @@ enum struct NewtonResult : std::uint8_t {
  * @brief Result of a single Newton refinement on an interval.
  *
  * @tparam T Real floating-point type.
- * @var refined_interval  Intersection of the Newton image with the input.
- * @var result            Outcome classification.
- * @var contraction_ratio new_width / old_width (for progress heuristics).
+ * Members:
+ * - `refined_interval`: intersection of the Newton image with the input.
+ * - `result`: outcome classification.
+ * - `contraction_ratio`: `new_width / old_width` for progress heuristics.
  */
 template <interval_real T>
 struct NewtonStep {
@@ -108,9 +109,10 @@ struct NewtonStep {
  * @brief A finalized isolated solution interval produced by the solver.
  *
  * @tparam T Real floating-point type.
- * @var interval    The isolated interval believed to contain a unique root.
- * @var width       Cached width of the interval.
- * @var iterations  Iteration count used to isolate this interval.
+ * Members:
+ * - `interval`: the isolated interval believed to contain a unique root.
+ * - `width`: cached width of the interval.
+ * - `iterations`: iteration count used to isolate this interval.
  */
 template <interval_real T>
 struct Solution {

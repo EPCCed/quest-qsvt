@@ -14,6 +14,10 @@
 #include <type_traits>
 #include <utility>
 
+#if defined(DOXYGEN)
+QUEST_QSVT_DOXYGEN_AUTODIFF_TRAITS
+#endif
+
 template <typename T>
 /**
  * @file function_info.hpp
@@ -90,7 +94,11 @@ struct FunctionTraits<R (C::*)(Args...) noexcept> : FunctionTraits<R(Args...)> {
  * @brief Fallback for functors/lambdas via `&F::operator()`.
  */
 template <typename F>
+#if defined(DOXYGEN)
+struct FunctionTraits {};
+#else
 struct FunctionTraits : FunctionTraits<decltype(&F::operator())> {};
+#endif
 
 /**
  * @brief Shorthand wrapper exposing key function information for a callable.

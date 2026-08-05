@@ -19,3 +19,18 @@ target_link_libraries(
 	quest_executor_consumer
 	PRIVATE quest_qsvt::quest_executor
 )
+
+set(
+	QUEST_QSVT_DOCUMENTATION_EXAMPLES_DIR
+	"${CMAKE_CURRENT_LIST_DIR}/../../../docs/examples"
+	CACHE PATH
+	"Path to the checked documentation examples"
+)
+add_executable(
+	documentation_example_quest_executor
+	"${QUEST_QSVT_DOCUMENTATION_EXAMPLES_DIR}/quest_executor.cpp"
+)
+target_link_libraries(
+	documentation_example_quest_executor
+	PRIVATE quest_qsvt::quest_executor
+)

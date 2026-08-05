@@ -137,7 +137,19 @@ TEST_CASE("SemanticCircuitView is an opaque copy-safe owning token",
 		return circuit::semantic_view(source);
 	}();
 	auto second = std::move(first);
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wself-move"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wself-move"
+#endif
 	first = std::move(first);
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 	auto first_lowered = detail::lower_program(first);
 	auto second_lowered = detail::lower_program(second);

@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+
+if(NOT TARGET autodiff::autodiff)
+	include("${CMAKE_CURRENT_LIST_DIR}/autodiffTargets.cmake")
+endif()
+
+find_package(Eigen3 QUIET)
+if(Eigen3_FOUND)
+	add_definitions(-DAUTODIFF_EIGEN_FOUND)
+endif()
+
+check_required_components(autodiff)

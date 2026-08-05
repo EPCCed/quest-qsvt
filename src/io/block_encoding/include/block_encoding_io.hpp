@@ -33,9 +33,17 @@ enum class BlockEncodingIoError : std::uint8_t {
 	WriteFailed,
 };
 
+/**
+ * Read canonical `/block_encoding/{U,PiL,PiR}` data and geometry metadata.
+ *
+ * IO validates metadata and shapes, not numerical unitarity or isometry;
+ * projected-encoding admission performs those proofs. This is a build-tree
+ * driver API rather than an installed package header.
+ */
 [[nodiscard]] auto read_block_encoding(std::filesystem::path const& fpath)
 		-> std::expected<StoredBlockEncoding, BlockEncodingIoError>;
 
+/** Replace the destination with the canonical stored block-encoding schema. */
 [[nodiscard]] auto write_block_encoding(std::filesystem::path const& fpath,
                                         StoredBlockEncoding const& encoding)
 		-> std::expected<void, BlockEncodingIoError>;

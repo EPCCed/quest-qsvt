@@ -58,9 +58,17 @@ if(UV_EXECUTABLE)
 	set(UV_CACHE_DIR "${CMAKE_BINARY_DIR}/.cache/uv")
 	set(UV_PROJECT_RUN_COMMAND
 		${CMAKE_COMMAND} -E env UV_CACHE_DIR=${UV_CACHE_DIR}
-		${UV_EXECUTABLE} run --locked
+		${UV_EXECUTABLE} run --project "${CMAKE_SOURCE_DIR}" --locked
 	)
 	set(PYTHON_TOOL_RUN_COMMAND ${UV_PROJECT_RUN_COMMAND} python)
+	add_test(
+		NAME tooling.uv_project_dependencies.available_from_build_directory
+		COMMAND ${UV_PROJECT_RUN_COMMAND} python -c "import h5py, numpy, scipy"
+	)
+	set_tests_properties(
+		tooling.uv_project_dependencies.available_from_build_directory
+		PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+	)
 else()
 	set(PYTHON_TOOL_RUN_COMMAND ${Python3_EXECUTABLE})
 endif()
@@ -117,6 +125,7 @@ add_subdirectory(utils)
 add_subdirectory(qsp_tools)
 add_subdirectory(qsvt_tools)
 add_subdirectory(public_headers)
+add_subdirectory(documentation)
 if(quest_qsvt_ENABLE_INTERVALS)
 	add_subdirectory(intervals)
 endif()
@@ -163,6 +172,9 @@ add_test(
 		${CMAKE_CURRENT_SOURCE_DIR}/data/check_installed_data.py
 		--build-dir ${CMAKE_BINARY_DIR}
 		--prefix ${CMAKE_CURRENT_BINARY_DIR}/install-check
+		--libdir ${CMAKE_INSTALL_LIBDIR}
+		--autodiff-consumer-source
+			${CMAKE_CURRENT_SOURCE_DIR}/install/autodiff_consumer
 )
 endif()
 

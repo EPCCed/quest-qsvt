@@ -1,0 +1,28 @@
+flowchart TD
+    A["Admitted GQSVT controls"]
+    B{"Control kind?"}
+    C{"Reduced parity matches<br/>Odd or Even request?"}
+    D["Multiplication route<br/>even: d,d<br/>odd: d+1,d"]
+    E{"Direct controls:<br/>Odd or Even requested?"}
+    F["Hermitianized route<br/>d forward, d adjoint"]
+    G{"Strict direct admission?<br/>None request, unconditional,<br/>shared layout/projector,<br/>Hermitian defect at most 1e-12"}
+    H["Direct Hermitian route<br/>d forward, 0 adjoint"]
+    I["Reject incompatible<br/>route contract"]
+
+    A --> B
+    B -->|"reduced"| C
+    C -->|"yes"| D
+    C -->|"no"| I
+    B -->|"direct"| E
+    E -->|"yes"| F
+    E -->|"no; request None"| G
+    G -->|"yes"| H
+    G -->|"no; Auto"| F
+    G -->|"no; forced direct"| I
+
+    classDef decision fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef route fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef reject fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    class B,C,E,G decision
+    class D,F,H route
+    class I reject

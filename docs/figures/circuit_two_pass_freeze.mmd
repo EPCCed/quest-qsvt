@@ -1,0 +1,41 @@
+flowchart TD
+    E["Expression dispatch<br/>deterministic source paths"]
+    P["Planner<br/>validate, summarize, canonicalize"]
+    M["Share/import memos<br/>barrier roots"]
+    C["Reachability compaction<br/>remap local node IDs"]
+    SP["Storage plan<br/>counts, imports, content pooling"]
+    V{"All fixed-width and<br/>byte limits valid?"}
+    R["Reserve once<br/>nodes, imports, six banks"]
+    EM["Emitter<br/>children before parents"]
+    PUB["Publish FrozenGraph<br/>shape, segment, root, summary"]
+    ERR["FreezeError<br/>no circuit published"]
+
+    E --> P
+    P <--> M
+    P -->|"occurrence failure"| ERR
+    P --> C --> SP --> V
+    V -->|"no"| ERR
+    V -->|"yes"| R --> EM --> PUB
+
+    subgraph Pass1["Planning and canonicalization"]
+        E
+        P
+        M
+        C
+    end
+    subgraph Pass2["Counted storage emission"]
+        SP
+        V
+        R
+        EM
+        PUB
+    end
+
+    classDef plan fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef emit fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef success fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef failure fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    class E,P,M,C plan
+    class SP,V,R,EM emit
+    class PUB success
+    class ERR failure

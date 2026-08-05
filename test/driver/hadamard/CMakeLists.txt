@@ -38,6 +38,15 @@ catch_discover_tests(
 )
 
 add_test(
+	NAME hadamard_cli.reports_configured_project_version
+	COMMAND
+		${CMAKE_COMMAND}
+		-DCLI_EXECUTABLE=$<TARGET_FILE:hadamard_test_bin>
+		-DEXPECTED_VERSION=${CMAKE_PROJECT_VERSION}
+		-P ${CMAKE_SOURCE_DIR}/test/driver/check_cli_version.cmake
+)
+
+add_test(
 	NAME hadamard_cli.standard_subcommand_parses_options
 	COMMAND
 		$<TARGET_FILE:hadamard_test_bin>

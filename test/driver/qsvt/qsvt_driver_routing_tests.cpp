@@ -699,10 +699,12 @@ TEST_CASE(
 				.verbose = false,
 				.quiet = true,
 				.workflow = WorkflowMode::Embedded,
+				.rhs_state_file = std::nullopt,
 				.state_file = std::nullopt,
 				.data_state_file = std::nullopt,
 				.preset_state = InitialStatePreset::Plus,
 				.state_output = std::nullopt,
+				.solution_output = std::nullopt,
 				.postselection = PostselectionMode::Auto,
 		};
 		REQUIRE(qsvt::driver::run_simulation(cfg) == EXIT_SUCCESS);

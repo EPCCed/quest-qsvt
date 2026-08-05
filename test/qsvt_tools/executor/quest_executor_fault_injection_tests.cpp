@@ -1,4 +1,6 @@
+#if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc2y-extensions"
+#endif
 
 #include <backend/quest/detail/execution_context.hpp>
 #include <backend/quest/detail/preparation_transaction.hpp>

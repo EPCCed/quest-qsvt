@@ -18,7 +18,13 @@ namespace detail {
 class GQSVTFactoryAccess;
 }
 
-/** Physical GQET layout and immutable logical extraction metadata. */
+/**
+ * Physical GQET query register and immutable logical extraction metadata.
+ *
+ * The input layout is always present. A route may omit a distinct output
+ * layout; callers must consult the transform's postselection contract rather
+ * than infer extraction from query width or circuit shape.
+ */
 class GQSVTLayout final {
  public:
 	[[nodiscard]] auto query() const noexcept -> std::span<circuit::Qubit const>;
@@ -39,7 +45,15 @@ class GQSVTLayout final {
 	friend class detail::GQSVTFactoryAccess;
 };
 
-/** Immutable GQET circuit and its theorem-bearing metadata. */
+/**
+ * Immutable GQET circuit with route, layout, staging, and guarantee metadata.
+ *
+ * `circuit()` is only the unitary main stage. `postselection()` is
+ * authoritative for input/bridge/output projections and continuation;
+ * `source_queries()` records forward/adjoint source-oracle occurrences
+ * independently of canonical graph sharing. The guarantee remains conditional
+ * on its recorded evidence and assumptions.
+ */
 class GQSVTTransform final {
  public:
 	GQSVTTransform(GQSVTTransform const&) = default;

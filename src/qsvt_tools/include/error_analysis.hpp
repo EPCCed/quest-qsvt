@@ -91,6 +91,7 @@ enum class StandardPremise : std::uint8_t {
 	return "unknown";
 }
 
+/** Caller-supplied nonnegative absolute error terms composed by analysis. */
 struct ErrorBudget final {
 	double polynomial_approximation{};
 	double phase_synthesis{};
@@ -100,6 +101,14 @@ struct ErrorBudget final {
 	[[nodiscard]] auto total() const -> std::expected<double, GuaranteeError>;
 };
 
+/**
+ * Analytical result with explicit certification, premises, and provenance.
+ *
+ * `Certified` means every premise required by the implemented standard-QSVT
+ * theorem path is present. Missing premises remain listed rather than being
+ * replaced by assumptions. Generalized-route reports are currently returned
+ * as `Uncertified` even when their finite metadata validates.
+ */
 struct TransformErrorReport final {
 	TransformRoute route{TransformRoute::Standard};
 	GQSVTParity parity{GQSVTParity::None};
@@ -131,6 +140,12 @@ enum class EmpiricalMethod : std::uint8_t {
 	RandomizedPowerIteration,
 };
 
+/**
+ * Reproducible finite numerical observation, not an analytical certificate.
+ *
+ * Method, seed, probes, iterations, and route record how the estimate was
+ * produced. Current estimators set `certified_upper_bound` to false.
+ */
 struct EmpiricalTransformEvidence final {
 	double observed_error{};
 	EmpiricalMethod method{EmpiricalMethod::DenseSpectralNorm};
@@ -168,6 +183,7 @@ using TransformReference =
 [[nodiscard]] auto estimate_standard(QSVTTransform const& transform,
                                      ErrorBudget budget = {})
 		-> std::expected<TransformErrorReport, GuaranteeError>;
+/** Return a validated but currently uncertified generalized-route report. */
 [[nodiscard]] auto estimate_generalized(GQSVTTransform const& transform,
                                         ErrorBudget budget = {})
 		-> std::expected<TransformErrorReport, GuaranteeError>;

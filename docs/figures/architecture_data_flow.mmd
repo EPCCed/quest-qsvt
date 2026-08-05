@@ -1,0 +1,32 @@
+flowchart LR
+    M["Matrix HDF5 or<br/>stored block encoding"]
+    P["Tagged QSP/GQSP JSON,<br/>polynomial, or inverse catalog"]
+    S["State-vector HDF5<br/>or preset state"]
+
+    I["Validated IO values"]
+    Y["Phase/control synthesis"]
+    E["Projected-unitary encoding<br/>and admission evidence"]
+    R["Standard or generalized<br/>route construction"]
+    C["Immutable circuit plus<br/>layout/postselection metadata"]
+    A["Static guarantee report<br/>and optional diagnostics"]
+    Q["QuEST preparation<br/>resident native resources"]
+    W["Warm execution,<br/>projection, conditioning"]
+    O["State HDF5, solution vector,<br/>overlap JSON, logs/stats"]
+
+    M --> I --> E --> R
+    P --> Y --> R
+    R --> C
+    C --> A
+    C --> Q
+    S --> W
+    Q --> W --> O
+    A -. "evidence, not mutation" .-> O
+
+    classDef input fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef neutral fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef quest fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef output fill:#f2eafb,stroke:#7148a1,color:#3e2758
+    class M,P,S input
+    class I,Y,E,R,C,A neutral
+    class Q,W quest
+    class O output

@@ -1,0 +1,23 @@
+flowchart LR
+    SH["Freeze-local share token<br/>same copied handle"]
+    FH["Retained typed handles<br/>descriptor and exact content"]
+    WK["One structural walk<br/>NodeKey and PayloadKey"]
+    PR["One preparation on one rank<br/>first-encounter ContentId"]
+
+    SH -->|"planner emits repeated edge"| FH
+    FH -->|"walk assigns transient ordinals"| WK
+    FH -->|"exact kind/value catalog"| PR
+
+    N1["Not cross-freeze identity"]
+    N2["Not serialized identity"]
+    N3["Not cross-walk identity"]
+    N4["Not cross-rank identity"]
+    SH -.-> N1
+    FH -.-> N2
+    WK -.-> N3
+    PR -.-> N4
+
+    classDef domain fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef warning fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    class SH,FH,WK,PR domain
+    class N1,N2,N3,N4 warning

@@ -219,11 +219,6 @@ macro(quest_qsvt_local_options)
         endif ()
     endif ()
 
-    if (quest_qsvt_ENABLE_DOCS)
-        include(cmake/Doxygen.cmake)
-        quest_qsvt_enable_doxygen("awesome")
-    endif ()
-
     include(CheckCXXSymbolExists)
     if (cxx_std_20 IN_LIST CMAKE_CXX_COMPILE_FEATURES)
         set(header version)

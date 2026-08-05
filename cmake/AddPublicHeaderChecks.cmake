@@ -86,6 +86,11 @@ function(add_public_header_checks)
 
 		add_library("${object_target}" OBJECT EXCLUDE_FROM_ALL "${check_source}")
 		target_link_libraries("${object_target}" PRIVATE "${arg_TARGET}")
+		target_compile_options(
+			"${object_target}"
+			PRIVATE
+				$<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Werror=undefined-inline>
+		)
 		add_dependencies("${arg_CHECK_TARGET}" "${object_target}")
 	endforeach()
 endfunction()

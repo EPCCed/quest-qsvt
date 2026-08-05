@@ -5,7 +5,25 @@
 namespace quest_qsvt::intervals::detail {
 
 [[nodiscard]] constexpr auto trim_ascii(std::string_view value)
-		-> std::string_view;
+		-> std::string_view {
+	auto first = std::size_t{0};
+	while (first < value.size() &&
+	       (value[first] == ' ' || value[first] == '\t' || value[first] == '\n' ||
+	        value[first] == '\r' || value[first] == '\f' ||
+	        value[first] == '\v')) {
+		++first;
+	}
+
+	auto last = value.size();
+	while (first < last &&
+	       (value[last - 1U] == ' ' || value[last - 1U] == '\t' ||
+	        value[last - 1U] == '\n' || value[last - 1U] == '\r' ||
+	        value[last - 1U] == '\f' || value[last - 1U] == '\v')) {
+		--last;
+	}
+
+	return value.substr(first, last - first);
+}
 
 [[nodiscard]] constexpr auto decimal_digit(char value) -> bool {
 	return '0' <= value && value <= '9';

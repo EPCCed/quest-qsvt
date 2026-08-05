@@ -1,4 +1,6 @@
+#if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc2y-extensions"
+#endif
 
 #include "backend/quest/detail/native_cache.hpp"
 #include "backend/quest/detail/numerical_proof.hpp"
@@ -911,9 +913,11 @@ TEST_CASE(
 
 	using Complex = std::complex<long double>;
 	auto const a =
-			Complex{coefficients.identity.real(), coefficients.identity.imag()};
+			Complex{static_cast<long double>(coefficients.identity.real()),
+	            static_cast<long double>(coefficients.identity.imag())};
 	auto const b =
-			Complex{coefficients.projector.real(), coefficients.projector.imag()};
+			Complex{static_cast<long double>(coefficients.projector.real()),
+	            static_cast<long double>(coefficients.projector.imag())};
 	auto const first = a + b;
 	auto const second = a;
 	auto const first_error = std::norm(first) - 1.0L;

@@ -184,9 +184,11 @@ struct PreparedMapLifetime final {
 };
 
 struct PreparedLogicalMap final {
-	explicit PreparedLogicalMap(detail::DiagnosticTelemetry* telemetry,
-	                            detail::DiagnosticFailurePoint failure)
-			: lifetime{telemetry}, telemetry{telemetry}, failure{failure} {}
+	explicit PreparedLogicalMap(detail::DiagnosticTelemetry* telemetry_source,
+	                            detail::DiagnosticFailurePoint failure_point)
+			: lifetime{telemetry_source},
+				telemetry{telemetry_source},
+				failure{failure_point} {}
 	PreparedMapLifetime lifetime;
 	quest_detail::QuestNativeApi native;
 	std::optional<PreparedCircuit> program;

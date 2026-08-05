@@ -23,9 +23,18 @@ enum class StateIoError : std::uint8_t {
 	WriteFailed
 };
 
+/**
+ * Read `/state/vector` from the repository's HDF5 state schema.
+ *
+ * The one-dimensional dataset must carry matching `length` metadata and a
+ * supported real64 or complex128 dtype spelling; real values are promoted to
+ * complex amplitudes. Normalization and workflow dimensions are checked by
+ * callers. This is a build-tree driver API, not an installed package header.
+ */
 [[nodiscard]] auto read_state_vector(std::filesystem::path const& fpath)
 		-> std::expected<Eigen::VectorXcd, StateIoError>;
 
+/** Replace the destination with canonical complex128 state data and metadata. */
 [[nodiscard]] auto write_state_vector(std::filesystem::path const& fpath,
                                       Eigen::VectorXcd const& amplitudes)
 		-> std::expected<void, StateIoError>;

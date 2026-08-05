@@ -51,7 +51,10 @@ struct PreparedTransformStats final {
  * active QuEST environment in which they were created. It must be destroyed
  * before `finalizeQuESTEnv()`. Preparation, execution, movement, destruction,
  * QuEST validation-setting changes, and environment finalization require
- * external synchronization.
+ * external synchronization. `execute()` runs the admitted main, projection,
+ * and continuation stages and returns absolute probability evidence without
+ * conditioning the register. A moved-from object is invalid and reports a
+ * structured error instead of touching the supplied register.
  */
 class PreparedTransform final {
  public:
@@ -77,12 +80,23 @@ class PreparedTransform final {
 			-> std::expected<PreparedTransform, QuestTransformError>;
 };
 
+/** Prepare every unitary, projector, and continuation in one owned stage plan. */
 [[nodiscard]] auto prepare(QuESTExecutor const&, GQSVTTransform const&)
 		-> std::expected<PreparedTransform, QuestTransformError>;
 
+/** Cold prepare-and-execute convenience preserving absolute postselection mass. */
 [[nodiscard]] auto execute(QuESTExecutor const&, GQSVTTransform const&, Qureg&)
 		-> std::expected<PostselectionResult, QuestTransformError>;
 
+/**
+ * Normalize a pure-state register using previously returned absolute evidence.
+ *
+ * The function validates finite nonnegative inputs, rejects zero success, and
+ * rereads the register's current total probability. It mutates the register
+ * only when that value agrees with `result.output_probability` within the
+ * supplied finite nonnegative tolerance, so stale evidence is rejected. A
+ * density-matrix register is not a supported conditioning target.
+ */
 [[nodiscard]] auto condition(Qureg&,
                              PostselectionResult const&,
                              double tolerance = 1e-15)

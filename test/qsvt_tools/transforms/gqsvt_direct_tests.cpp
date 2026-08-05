@@ -571,10 +571,10 @@ TEST_CASE("direct GQSVT rejects route and projection mismatches",
 		REQUIRE_FALSE(result.has_value());
 		CHECK(result.error().code ==
 		      qsvt_tools::TransformBuildErrorCode::invalid_route_contract);
-		auto automatic = direct_transform(
+		auto nonshared_auto = direct_transform(
 				*nonshared, *direct, GQSVTPostselection::None, GQSVTStrategy::Auto);
-		REQUIRE(automatic.has_value());
-		CHECK(automatic->route() == GQSVTStrategy::Hermitianized);
+		REQUIRE(nonshared_auto.has_value());
+		CHECK(nonshared_auto->route() == GQSVTStrategy::Hermitianized);
 	}
 
 	SECTION("source ancilla predicates are rejected") {

@@ -1,5 +1,15 @@
 add_executable(unit_tests_intervals)
 
+add_executable(intervals_rationals_header_consumer rationals_header_consumer.cpp)
+target_link_libraries(
+	intervals_rationals_header_consumer
+	PRIVATE quest_qsvt::quest_qsvt_options quest_qsvt::intervals
+)
+add_test(
+	NAME intervals.rationals_header_consumer
+	COMMAND intervals_rationals_header_consumer
+)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
 	set(_rounding_option "-frounding-math")
 
