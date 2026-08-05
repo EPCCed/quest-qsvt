@@ -14,6 +14,7 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_DOT_IMAGE_FORMAT svg)
 	set(DOXYGEN_DOT_TRANSPARENT YES)
 	set(DOXYGEN_WARN_AS_ERROR YES)
+	set(DOXYGEN_FILE_PATTERNS "*.md" "*.hpp")
 
 	# If not specified, exclude the vcpkg files and the files CMake downloads under _deps (like project_options)
 	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
@@ -26,6 +27,7 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 				"${PROJECT_SOURCE_DIR}/docs/history/*"
 				"${PROJECT_SOURCE_DIR}/docs/plans/*"
 				"${PROJECT_SOURCE_DIR}/docs/superpowers/*"
+				"${PROJECT_SOURCE_DIR}/docs/figures/*"
 				"*/detail/*"
 		)
 	endif()
@@ -71,36 +73,29 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	set(DOXYGEN_HIDE_UNDOC_CLASSES NO)
 	set(DOXYGEN_HIDE_UNDOC_NAMESPACES NO)
 	set(DOXYGEN_HIDE_FRIEND_COMPOUNDS NO)
-	set(DOXYGEN_CLANG_ASSISTED_PARSING YES)
-	set(DOXYGEN_CLANG_DATABASE_PATH "${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json")
+	# Clang parsing needs toolchain resource discovery that is not portable across
+	# supported documentation hosts. The curated public headers parse reliably
+	# with Doxygen's native parser, and warnings remain fatal.
+	set(DOXYGEN_CLANG_ASSISTED_PARSING NO)
 	set(DOXYGEN_GENERATE_LATEX YES)
 	set(DOXYGEN_USE_MATHJAX YES)
 	set(DOXYGEN_MATHJAX_VERSION MathJax_4)
 	set(DOXYGEN_MATHJAX_FORMAT chtml)
 	set(DOXYGEN_MATHJAX_EXTENSIONS mathtools)
-	set(DOXYGEN_EXCLUDE "${CMAKE_SOURCE_DIR}/AGENTS.md")
-
 	set(DOXYGEN_ALIASES "complexity=\\xrefitem complexity \\\"Complexity\\\" \\\"Complexity\\\"")
 
-	set(_quest_qsvt_doxygen_inputs "${PROJECT_SOURCE_DIR}/README.md")
-	foreach(_quest_qsvt_doxygen_path
+	# Inputs are deliberately exact: only active Markdown and installed public
+	# headers, including headers configured above. Do not filter generated roots
+	# with EXISTS; this function is ordered after configured_files precisely so
+	# the generated API is included in every documentation target.
+	set(_quest_qsvt_doxygen_inputs
+		"${PROJECT_SOURCE_DIR}/README.md"
 		"${PROJECT_SOURCE_DIR}/docs"
-		"${PROJECT_SOURCE_DIR}/examples"
-		"${PROJECT_SOURCE_DIR}/src/intervals/include"
-		"${PROJECT_SOURCE_DIR}/src/io/block_encoding/include"
-		"${PROJECT_SOURCE_DIR}/src/io/json_reader/include"
-		"${PROJECT_SOURCE_DIR}/src/io/matrix_reader/include"
-		"${PROJECT_SOURCE_DIR}/src/io/state_vector/include"
-		"${PROJECT_SOURCE_DIR}/src/qsp_tools/conventions/include"
-		"${PROJECT_SOURCE_DIR}/src/qsp_tools/solvers/include"
-		"${PROJECT_SOURCE_DIR}/src/qsp_tools/utils/include"
-		"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include"
-		"${PROJECT_SOURCE_DIR}/src/utils/include"
+		"${CMAKE_BINARY_DIR}/configured_files/include/config/config.hpp"
+		"${CMAKE_BINARY_DIR}/configured_files/include/config/eigen.hpp"
+		"${PROJECT_SOURCE_DIR}/src/qsp_tools/qsp.hpp"
+		"${PROJECT_SOURCE_DIR}/src/io/io_manager.hpp"
 	)
-		if(EXISTS "${_quest_qsvt_doxygen_path}")
-			list(APPEND _quest_qsvt_doxygen_inputs "${_quest_qsvt_doxygen_path}")
-		endif()
-	endforeach()
 
 	doxygen_add_docs(
 		quest-qsvt-docs ALL ${_quest_qsvt_doxygen_inputs}

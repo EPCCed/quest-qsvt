@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,18 @@ import tempfile
 
 
 ROOT = pathlib.Path(__file__).resolve().parent
+GRAPHVIZ_VERSION = "14.1.4"
+
+
+def graphviz_version_is_pinned(executable: str) -> bool:
+    """Return whether *executable* reports the SVG-producing Graphviz pin."""
+    completed = subprocess.run(
+        [executable, "-V"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return re.search(rf"\bversion {re.escape(GRAPHVIZ_VERSION)}\b", completed.stderr) is not None
 
 
 def render(source: pathlib.Path, destination: pathlib.Path) -> None:
@@ -28,6 +41,8 @@ def render(source: pathlib.Path, destination: pathlib.Path) -> None:
         executable = shutil.which("dot")
         if executable is None:
             raise RuntimeError("Graphviz 'dot' is required to render .dot figures")
+        if not graphviz_version_is_pinned(executable):
+            raise RuntimeError(f"Graphviz {GRAPHVIZ_VERSION} is required for reproducible .dot SVGs")
         command = [executable, "-Tsvg", str(source), "-o", str(destination)]
     else:
         raise ValueError(f"unsupported figure source: {source}")

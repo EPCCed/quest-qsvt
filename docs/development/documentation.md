@@ -1,8 +1,8 @@
 # Documentation development
 
-The active manual starts at [`docs/index.md`](../index.md). It describes the
-current implementation and its supported interfaces. Historical audits, plans,
-and superseded design records are reference material only: keep them under an
+The active manual starts at `docs/index.md`. It describes the current
+implementation and its supported interfaces. Historical audits, plans, and
+superseded design records are reference material only: keep them under an
 archive directory and never link to them from active manual navigation.
 
 ## Local checks
@@ -18,11 +18,14 @@ cmake --build out/build/unix-clang-docs --target documentation_checks
 ctest --preset=test-unix-clang-docs -R documentation.contract
 ```
 
-Use `<!-- documentation-example: relative/path.cpp -->` next to a snippet that
-is compiled by CMake. Active pages identify each supported library target with
-`<!-- documentation-target: quest_qsvt::name -->` and each executable with
-`<!-- documentation-executable: name -->`; the markers make inventory coverage
-machine-checkable without changing rendered prose.
+Use `<!-- documentation-example: docs/examples/name.cpp -->` immediately before
+the corresponding fenced `cpp` block. The file must be named directly by a
+non-comment CMake source list, and the validator byte-compares the block to the
+compiled source. Active pages identify each installed consumer target with
+`<!-- documentation-target: quest_qsvt::name -->`; build-tree-only targets use
+`<!-- documentation-build-target: quest_qsvt::name -->`. Executables use
+`<!-- documentation-executable: name -->`. The markers make a bidirectional
+inventory check possible without changing rendered prose.
 
 ## Figures
 
@@ -39,6 +42,8 @@ python render.py --write
 python render.py --check
 ```
 
-`@mermaid-js/mermaid-cli` is pinned in `package-lock.json`; Graphviz `dot`
-renders `.dot` files. `--check` renders only to a temporary directory and
-leaves the worktree unchanged.
+`@mermaid-js/mermaid-cli` is pinned in `package-lock.json`. Graphviz `dot`
+renders `.dot` files only when it reports the exact supported version 14.1.4;
+SVG output varies between Graphviz releases, so this pin makes byte comparison
+defensible. `--check` renders only to a temporary directory and leaves the
+worktree unchanged.

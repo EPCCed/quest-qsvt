@@ -18,10 +18,17 @@ from urllib.parse import unquote
 ARCHIVE_DIRECTORIES = ("history", "plans", "superpowers")
 FORBIDDEN_TERMS = ("TODO", "TBD", "FIXME")
 LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+REFERENCE_LINK_PATTERN = re.compile(r"!?\[([^\]]+)\]\[([^\]]*)\]")
+REFERENCE_DEFINITION_PATTERN = re.compile(
+    r"^[ \t]{0,3}\[([^\]]+)\]:\s*(?:<([^>]+)>|(\S+))(?:\s+.*)?$", re.MULTILINE
+)
+HTML_IMAGE_PATTERN = re.compile(r"<img\b[^>]*\bsrc=[\"']([^\"']+)[\"'][^>]*>", re.IGNORECASE)
 HEADING_PATTERN = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
+EXPLICIT_HEADING_ID_PATTERN = re.compile(r"\s*\{#([A-Za-z][\w:.-]*)\}\s*$")
 HTML_ANCHOR_PATTERN = re.compile(r"<a\s+(?:name|id)=[\"']([^\"']+)[\"']", re.IGNORECASE)
 EXAMPLE_PATTERN = re.compile(r"<!--\s*documentation-example:\s*([^\s]+)\s*-->")
 TARGET_PATTERN = re.compile(r"<!--\s*documentation-target:\s*([^\s]+)\s*-->")
+BUILD_TARGET_PATTERN = re.compile(r"<!--\s*documentation-build-target:\s*([^\s]+)\s*-->")
 EXECUTABLE_PATTERN = re.compile(r"<!--\s*documentation-executable:\s*([^\s]+)\s*-->")
 
 
@@ -43,7 +50,14 @@ def _slug(value: str) -> str:
 
 
 def _anchors(markdown: str) -> set[str]:
-    anchors = {_slug(match.group(1)) for match in HEADING_PATTERN.finditer(markdown)}
+    anchors: set[str] = set()
+    for match in HEADING_PATTERN.finditer(markdown):
+        heading = match.group(1)
+        explicit_id = EXPLICIT_HEADING_ID_PATTERN.search(heading)
+        if explicit_id:
+            anchors.add(explicit_id.group(1))
+            heading = heading[: explicit_id.start()]
+        anchors.add(_slug(heading))
     anchors.update(match.group(1) for match in HTML_ANCHOR_PATTERN.finditer(markdown))
     return anchors
 
@@ -67,9 +81,31 @@ def _source_is_compiled(root: pathlib.Path, example: pathlib.Path) -> bool:
     for cmake_file in root.rglob("CMakeLists.txt"):
         if ".git" in cmake_file.parts or "out" in cmake_file.parts:
             continue
-        if normalized in cmake_file.read_text(encoding="utf-8"):
+        cmake = re.sub(r"#.*$", "", cmake_file.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        if normalized in cmake:
             return True
     return False
+
+
+def _reference_key(value: str) -> str:
+    return " ".join(value.lower().split())
+
+
+def _reference_definitions(markdown: str) -> dict[str, str]:
+    return {
+        _reference_key(match.group(1)): match.group(2) or match.group(3)
+        for match in REFERENCE_DEFINITION_PATTERN.finditer(markdown)
+    }
+
+
+def _example_block(markdown: str, marker: str) -> bytes | None:
+    expression = re.compile(
+        re.escape(f"<!-- documentation-example: {marker} -->")
+        + r"\s*```(?:cpp|c\+\+|C\+\+)?\s*\n(.*?)\n```",
+        re.DOTALL,
+    )
+    match = expression.search(markdown)
+    return None if match is None else (match.group(1) + "\n").encode()
 
 
 def _report(errors: Iterable[str]) -> int:
@@ -83,6 +119,7 @@ def validate(
     root: pathlib.Path,
     *,
     required_targets: set[str] | None = None,
+    build_targets: set[str] | None = None,
     required_executables: set[str] | None = None,
 ) -> int:
     """Validate active docs beneath *root*, returning a process-style status."""
@@ -99,6 +136,7 @@ def validate(
     reachable: set[pathlib.Path] = set()
     pending = [index]
     documented_targets: set[str] = set()
+    documented_build_targets: set[str] = set()
     documented_executables: set[str] = set()
 
     while pending:
@@ -108,6 +146,7 @@ def validate(
         reachable.add(document)
         text = contents[document]
         documented_targets.update(TARGET_PATTERN.findall(text))
+        documented_build_targets.update(BUILD_TARGET_PATTERN.findall(text))
         documented_executables.update(EXECUTABLE_PATTERN.findall(text))
 
         for term in FORBIDDEN_TERMS:
@@ -116,6 +155,9 @@ def validate(
 
         for marker in EXAMPLE_PATTERN.findall(text):
             example = (root / marker).resolve()
+            documented_bytes = _example_block(text, marker)
+            if documented_bytes is None:
+                errors.append(f"{document.relative_to(root)} marker lacks an associated C++ fenced block: {marker}")
             try:
                 example.relative_to(root)
             except ValueError:
@@ -125,8 +167,21 @@ def validate(
                 errors.append(f"{document.relative_to(root)} names missing compiled example: {marker}")
             elif not _source_is_compiled(root, example.relative_to(root)):
                 errors.append(f"{document.relative_to(root)} names example not compiled by CMake: {marker}")
+            elif not marker.startswith("docs/examples/") or example.suffix != ".cpp":
+                errors.append(f"{document.relative_to(root)} example marker must name docs/examples/*.cpp: {marker}")
+            elif documented_bytes is not None and example.read_bytes() != documented_bytes:
+                errors.append(f"{document.relative_to(root)} fenced example does not match source bytes: {marker}")
 
-        for raw_link in LINK_PATTERN.findall(text):
+        links = list(LINK_PATTERN.findall(text))
+        references = _reference_definitions(text)
+        for label, reference in REFERENCE_LINK_PATTERN.findall(text):
+            destination = references.get(_reference_key(reference or label))
+            if destination is None:
+                errors.append(f"{document.relative_to(root)} has missing reference link definition: [{reference or label}]")
+            else:
+                links.append(destination)
+        links.extend(HTML_IMAGE_PATTERN.findall(text))
+        for raw_link in links:
             destination, fragment = _link_destination(raw_link)
             if not destination and not fragment or _is_external(destination):
                 continue
@@ -162,10 +217,21 @@ def validate(
             if not svg.with_suffix(".mmd").is_file() and not svg.with_suffix(".dot").is_file():
                 errors.append(f"rendered SVG lacks .mmd or .dot source: {svg.relative_to(root)}")
 
-    for target in sorted((required_targets or set()) - documented_targets):
+    required_targets = required_targets or set()
+    build_targets = build_targets or set()
+    required_executables = required_executables or set()
+    for target in sorted(required_targets - documented_targets):
         errors.append(f"documented target inventory omits: {target}")
-    for executable in sorted((required_executables or set()) - documented_executables):
+    for target in sorted(documented_targets - required_targets):
+        errors.append(f"unknown documented target: {target}")
+    for target in sorted(build_targets - documented_build_targets):
+        errors.append(f"documented build-target inventory omits: {target}")
+    for target in sorted(documented_build_targets - build_targets):
+        errors.append(f"unknown documented build target: {target}")
+    for executable in sorted(required_executables - documented_executables):
         errors.append(f"documented executable inventory omits: {executable}")
+    for executable in sorted(documented_executables - required_executables):
+        errors.append(f"unknown documented executable: {executable}")
     return _report(errors)
 
 
@@ -173,11 +239,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path.cwd())
     parser.add_argument("--target", action="append", default=[], help="required documented library target")
+    parser.add_argument("--build-target", action="append", default=[], help="required documented build-tree target")
     parser.add_argument("--executable", action="append", default=[], help="required documented executable")
     arguments = parser.parse_args()
     return validate(
         arguments.root,
         required_targets=set(arguments.target),
+        build_targets=set(arguments.build_target),
         required_executables=set(arguments.executable),
     )
 

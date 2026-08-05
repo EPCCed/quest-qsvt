@@ -35,6 +35,7 @@ class DocumentationValidatorTests(unittest.TestCase):
             result = validate(
                 self.make_root(files),
                 required_targets={"quest_qsvt::qsvt_tools"},
+                build_targets={"quest_qsvt::qsvt_tools"},
                 required_executables={"qsvt_bin"},
             )
         self.assertNotEqual(result, 0)
@@ -47,15 +48,17 @@ class DocumentationValidatorTests(unittest.TestCase):
                 "# Guide\n\n"
                 "![Architecture](figures/architecture.svg)\n\n"
                 "[Details](details.md#details)\n\n"
-                "<!-- documentation-example: examples/hello.cpp -->\n"
+                "<!-- documentation-example: docs/examples/hello.cpp -->\n"
+                "```cpp\nint main() {}\n```\n"
                 "<!-- documentation-target: quest_qsvt::qsvt_tools -->\n"
+                "<!-- documentation-build-target: quest_qsvt::qsvt_tools -->\n"
                 "<!-- documentation-executable: qsvt_bin -->\n"
             ),
-            "docs/details.md": "# Details\n",
+            "docs/details.md": "# Details {#details}\n",
             "docs/figures/architecture.mmd": "graph TD; A --> B\n",
             "docs/figures/architecture.svg": "<svg/>\n",
-            "examples/hello.cpp": "int main() {}\n",
-            "CMakeLists.txt": "add_executable(qsvt_bin examples/hello.cpp)\n",
+            "docs/examples/hello.cpp": "int main() {}\n",
+            "CMakeLists.txt": "add_executable(qsvt_bin docs/examples/hello.cpp)\n",
             "docs/development/documentation.md": "# Documentation\n",
         }
 
@@ -64,6 +67,7 @@ class DocumentationValidatorTests(unittest.TestCase):
             validate(
                 self.make_root(self.valid_root()),
                 required_targets={"quest_qsvt::qsvt_tools"},
+                build_targets={"quest_qsvt::qsvt_tools"},
                 required_executables={"qsvt_bin"},
             ),
             0,
@@ -86,8 +90,18 @@ class DocumentationValidatorTests(unittest.TestCase):
 
     def test_rejects_a_missing_compiled_example(self) -> None:
         files = self.valid_root()
-        files["docs/guide.md"] = "# Guide\n\n<!-- documentation-example: examples/missing.cpp -->\n"
+        files["docs/guide.md"] = "# Guide\n\n<!-- documentation-example: docs/examples/missing.cpp -->\n"
         self.assertTrue(any("compiled example" in error for error in self.errors_for(files)))
+
+    def test_rejects_a_marker_that_only_appears_in_a_cmake_comment(self) -> None:
+        files = self.valid_root()
+        files["CMakeLists.txt"] = "# add_executable(qsvt_bin docs/examples/hello.cpp)\n"
+        self.assertTrue(any("not compiled" in error for error in self.errors_for(files)))
+
+    def test_rejects_a_compiled_example_with_different_documented_bytes(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] = files["docs/guide.md"].replace("int main() {}", "int main() { return 1; }")
+        self.assertTrue(any("does not match" in error for error in self.errors_for(files)))
 
     def test_rejects_an_unpaired_figure_source(self) -> None:
         files = self.valid_root()
@@ -109,6 +123,36 @@ class DocumentationValidatorTests(unittest.TestCase):
         files = self.valid_root()
         files["docs/guide.md"] = "# Guide\n\n<!-- documentation-target: quest_qsvt::qsvt_tools -->\n"
         self.assertTrue(any("inventory" in error for error in self.errors_for(files)))
+
+    def test_rejects_a_misspelled_documented_target(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] = files["docs/guide.md"].replace(
+            "quest_qsvt::qsvt_tools", "quest_qsvt::qsvt_toosl"
+        )
+        self.assertTrue(any("unknown documented target" in error for error in self.errors_for(files)))
+
+    def test_accepts_reference_style_links_and_images(self) -> None:
+        files = self.valid_root()
+        files["docs/index.md"] = (
+            "# Manual\n\n[Guide][guide]\n\n[Development](development/documentation.md)\n\n[guide]: guide.md\n"
+        )
+        files["docs/guide.md"] = files["docs/guide.md"].replace(
+            "![Architecture](figures/architecture.svg)", "![Architecture][architecture]"
+        ) + "\n[architecture]: figures/architecture.svg\n"
+        self.assertEqual(
+            validate(
+                self.make_root(files),
+                required_targets={"quest_qsvt::qsvt_tools"},
+                build_targets={"quest_qsvt::qsvt_tools"},
+                required_executables={"qsvt_bin"},
+            ),
+            0,
+        )
+
+    def test_rejects_a_missing_html_image(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] += '\n<img src="figures/missing.svg" alt="Missing">\n'
+        self.assertTrue(any("missing local file" in error for error in self.errors_for(files)))
 
 
 if __name__ == "__main__":
