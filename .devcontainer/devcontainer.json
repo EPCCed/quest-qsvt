@@ -1,9 +1,12 @@
 {
   "name": "Quest-QSVT",
   "build": {
-    "context": ".",
-    "dockerfile": "container/Dockerfile"
+    "dockerfile": "container/Dockerfile",
+    "target": "cuda"
   },
+  "runArgs": [
+    "--gpu=all"
+  ],
   "customizations" : {
     "jetbrains" : {
       "backend" : "IntelliJ",
