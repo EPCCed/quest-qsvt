@@ -19,17 +19,25 @@ hadamard_test_bin \
   standard
 ```
 
-The vectors must have equal power-of-two length and satisfy the exact state
-schema. The standard route additionally requires dimension at least two. The
-program prints a human-readable report and JSON on the root rank. Use
+Each vector must have a nonempty power-of-two length and satisfy the exact
+state schema. The low-level unitary route used by `standard` also requires
+equal `psi` and `phi` lengths and dimension at least two. Transform-backed
+routes instead validate `psi` against the transform input layout and `phi`
+against its output layout; their lengths may differ for a rectangular
+transform. This distinction is enforced by the
+[Hadamard implementation](../../src/qsvt_tools/src/hadamard.cpp) and exercised
+by `Transform overlap admits unequal input and output logical dimensions` in
+[the Hadamard tests](../../test/qsvt_tools/hadamard/hadamard_tests.cpp).
+
+The program prints a human-readable report and JSON on the root rank. Use
 `--output-json` to write the JSON report to a file. `--verbose` and `--quiet`
 are mutually exclusive.
 
 Every report contains:
 
 - `mode`;
-- `p_zero`, the ancilla-zero probability;
-- `e_success`, the retained success mass;
+- `p_zero`, the ancilla-zero probability conditional on the retained branch;
+- `e_success`, the absolute total retained success probability;
 - `signal_2p_minus_1`; and
 - `overlap_estimate`.
 
@@ -98,9 +106,16 @@ generalized inverse route.
 
 Postselection accepts `auto`, `odd`, `even`, and `none`; `auto` resolves to the
 odd inverse route. An explicit mode still has to match the admitted transform.
-The default extra modulus pass estimates the norm of the transformed branch
-for inexact QSVT. `--no-modulus-pass` disables it and therefore omits the
-independently estimated `w_norm` contribution.
+Every inverse run performs one overlap execution, which also computes the
+transformed-state norm. By default that norm is reported as `w_norm`;
+`--no-modulus-pass` only suppresses the field in the human-readable and JSON
+reports. It does not skip execution or change the computed overlap and
+probabilities. The reporting branch is visible in
+[the Hadamard driver](../../src/driver/hadamard/src/hadamard_driver.cpp), and
+`hadamard driver inverse report matches an independent diagonal oracle` in
+[the driver tests](../../test/driver/hadamard/unit_tests_hadamard_driver.cpp)
+checks that disabling the flag omits `w_norm` while preserving the numerical
+result.
 
 ## Prepared coherent execution
 

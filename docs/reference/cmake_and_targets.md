@@ -15,7 +15,8 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_INTERVALS` | `ON` | Required strict directed-rounding support; `OFF` is rejected. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
-| `ENABLE_DOCS` | `OFF` | Add Doxygen and documentation verification targets. |
+| `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
+| `ENABLE_DOCS` | `OFF` | Add warning-fatal Doxygen generation; when the top-level test tree is enabled, also add rendered-output verification. |
 | `ENABLE_INSTALL` | top level `ON` | Add package/install rules; defaults to `OFF` as a subproject. |
 | `FETCH_DEPS` | `OFF` | Permit the limited CPM fallback paths implemented by the dependency setup. |
 | `ENABLE_IPO` | `OFF` | Enable interprocedural optimization. |
@@ -121,21 +122,37 @@ QuEST-enabled builds also contain these driver seams:
 Do not advertise or consume those targets from an installed application. Their
 headers, dependency closure, and source compatibility are repository-internal.
 
-## Useful build targets
+## Useful build targets and availability
 
-| Target | Purpose |
-|---|---|
-| `unit_tests_qsvt` | Aggregate build target for QSVT transform tests; it is not a CTest test. |
-| `unit_tests_compat` | Aggregate build target for transform and QSP solver tests. |
-| `public_header_checks` | Compile configured public headers in isolation. |
-| `documentation_example_circuit_core` | Compile the exact circuit guide example. |
-| `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. |
-| `documentation_example_quest_executor` | Compile the exact QuEST guide example when enabled. |
-| `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures when `uv` is available. |
-| `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. |
-| `quest-qsvt-docs` | Generate warning-fatal Doxygen output when docs are enabled. |
-| `documentation_doxygen_output_checks` | Check rendered Doxygen contracts. |
-| `documentation_checks` | Run rendered-output and active Markdown contracts. |
+The repository test subtree is added only for a top-level configure with
+`BUILD_TESTING=ON`. Consequently every test, test-side example, and oracle
+target below has that baseline unless the availability column says otherwise.
+
+| Target | Purpose | Additional availability |
+|---|---|---|
+| `unit_tests_qsvt` | Aggregate build target for QSVT transform tests; it is not a CTest test. | `ENABLE_QUEST=ON`. |
+| `unit_tests_compat` | Aggregate build target for transform and QSP solver tests. | `ENABLE_QUEST=ON`. |
+| `public_header_checks` | Compile configured public headers in isolation. | No additional option. |
+| IO test binaries and fixtures | Exercise HDF5 matrix, JSON, and state-vector readers. | `ENABLE_IO_TESTS=ON`. |
+| `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
+| `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
+| `documentation_example_quest_executor` | Compile the exact QuEST guide example. | `ENABLE_QUEST=ON`. |
+| `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | `uv` found at configure time. |
+| `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. |
+| `quest-qsvt-docs` | Generate warning-fatal Doxygen output. | `ENABLE_DOCS=ON`; unlike test-side targets, it does not require `BUILD_TESTING` or a top-level configure. |
+| `documentation_doxygen_output_checks` | Check rendered Doxygen contracts. | `ENABLE_DOCS=ON`. |
+| `documentation_checks` | Run active Markdown contracts and, with docs enabled, rendered-output checks. | Rendered-output dependency only with `ENABLE_DOCS=ON`. |
+| `quest_executor_mpi_test` and `unittests.quest_executor.mpi.two_rank` | Build and register the two-rank acceptance test. | `ENABLE_QUEST=ON`, `ENABLE_MPI_TESTS=ON`, MPI C++, a usable two-rank launcher, and MPI-enabled QuEST. |
+| `circuit_benchmarks` | Build the unregistered circuit benchmark executable. | `ENABLE_QUEST=ON` and `ENABLE_BENCHMARKS=ON`; never added to ordinary CTest. |
+
+The `test/install/circuit_core_consumer` and
+`test/install/quest_executor_consumer` directories are separate manual CMake
+projects for checking an already installed package. They are not added by the
+repository configure and call neither `enable_testing()` nor `add_test()`, so
+ordinary CTest does not run them. The distinct
+`install_tree.includes_pennylane_inverse_dataset` CTest case is registered by
+a top-level testing build with `ENABLE_QUEST=ON`; it checks installed package
+data rather than compiling those consumers.
 
 The benchmark executable is deliberately not part of ordinary CTest. Several
 developer utilities are likewise unregistered; see

@@ -17,10 +17,9 @@ ctest --preset=test-unix-clang-debug
 
 The backend-neutral configuration covers circuit construction/freezing,
 encodings, transforms available without execution, QSP solvers and utilities,
-interval arithmetic, compile-failure contracts, CMake layout, installed core
-consumption, and documentation contracts. Enabling QuEST adds preparation,
-execution, generalized staged transforms, diagnostics, Hadamard workflows,
-driver parsers, and CLI behavior.
+interval arithmetic, compile-failure contracts, CMake layout, and documentation
+contracts. Enabling QuEST adds preparation, execution, generalized staged
+transforms, diagnostics, Hadamard workflows, driver parsers, and CLI behavior.
 
 Fixture-backed HDF5 and JSON regression tests are opt-in outside the docs
 preset:
@@ -54,10 +53,29 @@ only when it occurs at the expected boundary with the expected diagnostic.
 
 `public_header_checks` compiles configured public header file sets in
 isolation. It detects missing public includes and accidental reliance on
-private include paths. Installed-consumer fixtures go further: they install a
-core-only or QuEST-enabled package into a temporary prefix, find it as a
-separate project, compile the exact documentation examples, and verify the
-conditional export set.
+private include paths.
+
+The installed-consumer projects are manual, unregistered fixtures rather than
+ordinary CTest cases. After installing the matching package, configure and
+build them explicitly:
+
+```bash
+cmake -S test/install/circuit_core_consumer \
+  -B out/consumer/circuit-core \
+  -DCMAKE_PREFIX_PATH=/path/to/core-only/prefix
+cmake --build out/consumer/circuit-core
+
+cmake -S test/install/quest_executor_consumer \
+  -B out/consumer/quest-executor \
+  -DCMAKE_PREFIX_PATH=/path/to/quest-enabled/prefix
+cmake --build out/consumer/quest-executor
+```
+
+The standalone projects find the installed package, compile the exact
+documentation examples, and verify the conditional export set during
+configuration. Neither project registers tests, so `ctest` does not execute
+the resulting consumers or examples; run the built executables explicitly
+when runtime evidence is required.
 
 ## Offline QSP oracle consumption
 
@@ -136,7 +154,7 @@ prepared storage categories.
 
 There is also a separate strict-unitary proof microbenchmark inside the
 benchmark executable. It exercises numerical admission work and is not part of
-the two Task-23 performance commands above.
+the two tagged performance commands above.
 
 Benchmark times are empirical for the current host, build type, simulator, and
 backend. The storage telemetry follows documented bounded models; it is not

@@ -67,7 +67,8 @@ Inverse postselection uses the same four mode strings and maps `auto` to odd.
 The inverse error buckets and explicit-QSP precedence match `solve`. The
 generalized inverse workflow accepts paper-native controls or polynomial
 payloads, not classic phase JSON. `--solution-norm` enables normalized-overlap
-output; `--no-modulus-pass` disables the auxiliary transformed-norm estimate.
+output. `--no-modulus-pass` suppresses `w_norm` reporting; the single overlap
+execution still computes the transformed-state norm and all other results.
 
 ## Process behavior
 

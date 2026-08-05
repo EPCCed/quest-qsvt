@@ -43,8 +43,16 @@ one-based convention; the value `1` is normalized by subtracting one from
 indices and pointers. Other values receive no such normalization.
 
 Format may be forced with `format=csr` or `format=csc`. Without it, pointer
-length is used to infer CSR from `rows + 1` or CSC from `columns + 1`. A shape
-that cannot determine the representation is rejected.
+length is tested for CSR first (`rows + 1`) and then CSC (`columns + 1`). An
+untagged square CSC payload therefore also matches the first test and is read
+as CSR; it is not diagnosed as ambiguous. Producers of square CSC data should
+always write `format=csc`. A shape whose pointer length matches neither
+dimension is rejected.
+
+`indices` and `indptr` are currently requested and retained as signed 32-bit
+integer vectors. HDF5 may convert a compatible stored integer type during that
+read, but the reader implements no second signed-64-bit read or fallback and
+does not preserve a 64-bit index width.
 
 ### Matrix dtype behavior
 
