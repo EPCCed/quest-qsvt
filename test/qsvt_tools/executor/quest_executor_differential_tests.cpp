@@ -111,15 +111,6 @@ void check_state(std::span<dense::complex_t const> actual,
 	}
 }
 
-void check_state(std::span<dense::complex_t const> actual,
-                 std::span<dense::complex_t const> expected) {
-	REQUIRE(actual.size() == expected.size());
-	for (std::size_t index = 0; index < expected.size(); ++index) {
-		CAPTURE(index);
-		check_complex(actual[index], expected[index]);
-	}
-}
-
 template <gates::Orientation Orientation, gates::UnitaryGate Gate>
 auto oriented_gate(Gate gate) {
 	if constexpr (Orientation == gates::Orientation::adjoint) {

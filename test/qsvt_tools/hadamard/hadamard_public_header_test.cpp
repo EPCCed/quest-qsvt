@@ -121,10 +121,12 @@ auto const run_generalized =
 auto const documented_reuse = &observe_twice;
 
 auto main() -> int {
-	return prepare_unitary != nullptr && prepare_standard != nullptr &&
-	               prepare_generalized != nullptr && run_unitary != nullptr &&
-	               run_standard != nullptr && run_generalized != nullptr &&
-	               documented_reuse != nullptr
-	           ? 0
-	           : 1;
+	(void)prepare_unitary;
+	(void)prepare_standard;
+	(void)prepare_generalized;
+	(void)run_unitary;
+	(void)run_standard;
+	(void)run_generalized;
+	(void)documented_reuse;
+	return 0;
 }

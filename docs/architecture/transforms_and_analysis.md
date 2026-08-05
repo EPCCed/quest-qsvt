@@ -284,7 +284,7 @@ false, so neither is promoted into a theorem certificate.
 
 Projected-encoding claims were checked against
 `src/qsvt_tools/include/encoding/projected_unitary_encoding.hpp` and
-`src/qsvt_tools/src/encoding/projected_unitary_encoding.cpp`. Standard
+`src/qsvt_tools/src/transforms/projected_unitary_encoding.cpp`. Standard
 construction was checked against `src/qsvt_tools/include/standard_qsvt.hpp` and
 `src/qsvt_tools/src/transforms/standard_qsvt.cpp`.
 

@@ -115,7 +115,7 @@ defaults to zero. The parameter rules are deliberately narrow:
 Extra parameters are ignored with a warning. `minimum_order` is used only as
 the Laurent coefficient offset. Other bases are constructed with offset zero.
 The complete JSON grammar and reader boundary are in
-[file formats](../reference/file_formats.md#qsp-and-polynomial-json).
+[file formats](../reference/file_formats.md).
 
 ## Importing phase data
 

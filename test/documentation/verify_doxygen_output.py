@@ -26,21 +26,37 @@ PUBLIC_CIRCUIT_PAGES = (
 )
 
 
-class ImageSourceParser(HTMLParser):
-    """Collect image sources from one generated HTML document."""
+class LocalReferenceParser(HTMLParser):
+    """Collect local-reference candidates from one generated HTML document."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.sources: list[str] = []
+        self.links: list[str] = []
 
     def handle_starttag(
         self, tag: str, attributes: list[tuple[str, str | None]]
     ) -> None:
-        if tag != "img":
-            return
         for name, value in attributes:
-            if name == "src" and value:
+            if tag == "img" and name == "src" and value:
                 self.sources.append(value)
+            if tag in {"a", "area"} and name == "href" and value:
+                self.links.append(value)
+
+
+class AnchorParser(HTMLParser):
+    """Collect HTML identifiers which may be local-link fragment targets."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.identifiers: set[str] = set()
+
+    def handle_starttag(
+        self, tag: str, attributes: list[tuple[str, str | None]]
+    ) -> None:
+        for name, value in attributes:
+            if value and (name == "id" or (tag == "a" and name == "name")):
+                self.identifiers.add(value)
 
 
 def local_image_target(
@@ -54,6 +70,23 @@ def local_image_target(
     if path.startswith("/"):
         return html_root / path.lstrip("/")
     return page.parent / path
+
+
+def local_link_target(
+    html_root: pathlib.Path, page: pathlib.Path, link: str
+) -> tuple[pathlib.Path, str] | None:
+    """Resolve a local link and retain its decoded fragment, if any."""
+    parsed = urlsplit(link)
+    if parsed.scheme or parsed.netloc:
+        return None
+    path = unquote(parsed.path)
+    if not path:
+        target = page
+    elif path.startswith("/"):
+        target = html_root / path.lstrip("/")
+    else:
+        target = page.parent / path
+    return target, unquote(parsed.fragment)
 
 
 def validate(html_root: pathlib.Path) -> list[str]:
@@ -112,8 +145,9 @@ def validate(html_root: pathlib.Path) -> list[str]:
                 f"{navigation_file.relative_to(html_root)}"
             )
 
+    anchor_cache: dict[pathlib.Path, set[str]] = {}
     for page in html_root.rglob("*.html"):
-        parser = ImageSourceParser()
+        parser = LocalReferenceParser()
         parser.feed(page.read_text(encoding="utf-8", errors="replace"))
         for source in parser.sources:
             target = local_image_target(html_root, page, source)
@@ -121,6 +155,28 @@ def validate(html_root: pathlib.Path) -> list[str]:
                 errors.append(
                     "local image target is missing: "
                     f"{page.relative_to(html_root)} -> {source}"
+                )
+        for link in parser.links:
+            resolved = local_link_target(html_root, page, link)
+            if resolved is None:
+                continue
+            target, fragment = resolved
+            if not target.is_file():
+                errors.append(
+                    "local link target is missing: "
+                    f"{page.relative_to(html_root)} -> {link}"
+                )
+                continue
+            if not fragment or target.suffix.lower() != ".html":
+                continue
+            if target not in anchor_cache:
+                anchors = AnchorParser()
+                anchors.feed(target.read_text(encoding="utf-8", errors="replace"))
+                anchor_cache[target] = anchors.identifiers
+            if fragment not in anchor_cache[target]:
+                errors.append(
+                    "local link fragment is missing: "
+                    f"{page.relative_to(html_root)} -> {link}"
                 )
     return errors
 

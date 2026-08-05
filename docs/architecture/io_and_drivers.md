@@ -243,7 +243,7 @@ overlap estimate; an optional solution norm supplies an additional normalized
 result. The prepared workflow preserves the probability ledger across
 postselection rather than replacing absolute success mass with a conditional
 probability. The conceptual derivation is in
-the [Hadamard guide](../guides/hadamard.md#absolute-probability-ledger).
+the [Hadamard guide](../guides/hadamard.md).
 
 ### Output and MPI behavior
 

@@ -148,9 +148,9 @@ high-level QuEST operations. This keeps the circuit layer unitary.
 ## Implementation evidence
 
 Export and install claims were checked against `CMakeLists.txt`,
-`cmake/PackageProject.cmake`, `cmake/ProjectConfig.cmake.in`, and every leaf
+`cmake/PackageProject.cmake`, `cmake/quest_qsvtConfig.cmake.in`, and every leaf
 `CMakeLists.txt` under `src/{qsp_tools,qsvt_tools,io,driver}`. Dependency
-discovery was checked against `cmake/ProjectOptions.cmake`. The backend-neutral
+discovery was checked against `ProjectOptions.cmake`. The backend-neutral
 aggregate and conditional QuEST links were checked against
 `src/qsvt_tools/CMakeLists.txt`.
 

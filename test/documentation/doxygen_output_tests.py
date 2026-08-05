@@ -61,6 +61,37 @@ class DoxygenOutputTests(unittest.TestCase):
         errors = validate(root)
         self.assertTrue(any("local image target is missing" in error for error in errors))
 
+    def test_accepts_resolved_local_link_targets_and_fragments(self) -> None:
+        root = self.html_root()
+        self.add_public_circuit_pages(root)
+        (root / "guide.html").write_text(
+            '<h2 id="details">Details</h2>', encoding="utf-8"
+        )
+        (root / "manual.html").write_text(
+            '<a href="guide.html#details">Guide details</a>', encoding="utf-8"
+        )
+        self.assertEqual(validate(root), [])
+
+    def test_rejects_missing_local_link_targets(self) -> None:
+        root = self.html_root()
+        self.add_public_circuit_pages(root)
+        (root / "manual.html").write_text(
+            '<a href="../guides/missing.md#details">Missing guide</a>',
+            encoding="utf-8",
+        )
+        errors = validate(root)
+        self.assertTrue(any("local link target is missing" in error for error in errors))
+
+    def test_rejects_missing_local_link_fragments(self) -> None:
+        root = self.html_root()
+        self.add_public_circuit_pages(root)
+        (root / "guide.html").write_text("<h2>Guide</h2>", encoding="utf-8")
+        (root / "manual.html").write_text(
+            '<a href="guide.html#missing">Missing section</a>', encoding="utf-8"
+        )
+        errors = validate(root)
+        self.assertTrue(any("local link fragment is missing" in error for error in errors))
+
     def test_rejects_parser_shim_pages_search_entries_and_namespaces(self) -> None:
         root = self.html_root()
         self.add_public_circuit_pages(root)

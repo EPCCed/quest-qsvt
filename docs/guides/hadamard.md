@@ -24,10 +24,9 @@ state schema. The low-level unitary route used by `standard` also requires
 equal `psi` and `phi` lengths and dimension at least two. Transform-backed
 routes instead validate `psi` against the transform input layout and `phi`
 against its output layout; their lengths may differ for a rectangular
-transform. This distinction is enforced by the
-[Hadamard implementation](../../src/qsvt_tools/src/hadamard.cpp) and exercised
-by `Transform overlap admits unequal input and output logical dimensions` in
-[the Hadamard tests](../../test/qsvt_tools/hadamard/hadamard_tests.cpp).
+transform. This distinction is enforced in `src/qsvt_tools/src/hadamard.cpp`
+and exercised by `Transform overlap admits unequal input and output logical
+dimensions` in `test/qsvt_tools/hadamard/hadamard_tests.cpp`.
 
 The program prints a human-readable report and JSON on the root rank. Use
 `--output-json` to write the JSON report to a file. `--verbose` and `--quiet`
@@ -111,11 +110,10 @@ transformed-state norm. By default that norm is reported as `w_norm`;
 `--no-modulus-pass` only suppresses the field in the human-readable and JSON
 reports. It does not skip execution or change the computed overlap and
 probabilities. The reporting branch is visible in
-[the Hadamard driver](../../src/driver/hadamard/src/hadamard_driver.cpp), and
-`hadamard driver inverse report matches an independent diagonal oracle` in
-[the driver tests](../../test/driver/hadamard/unit_tests_hadamard_driver.cpp)
-checks that disabling the flag omits `w_norm` while preserving the numerical
-result.
+`src/driver/hadamard/src/hadamard_driver.cpp`, and `hadamard driver inverse
+report matches an independent diagonal oracle` in
+`test/driver/hadamard/unit_tests_hadamard_driver.cpp` checks that disabling the
+flag omits `w_norm` while preserving the numerical result.
 
 ## Prepared coherent execution
 

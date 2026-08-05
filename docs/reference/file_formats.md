@@ -171,7 +171,7 @@ Supported case-sensitive basis names are `Monomial`, `Chebyshev`, `Hermite`,
 `Laguerre`, `Jacobi`, and `Laurent`. Defaults are Chebyshev basis, no
 parameters, and minimum order zero. The driver requires coefficients, applies
 the basis parameter rules described in the
-[QSP synthesis guide](../guides/qsp_synthesis.md#polynomial-admission), and
+[QSP synthesis guide](../guides/qsp_synthesis.md), and
 runs NLFT synthesis. JSON numbers are real; complex targets are available
 through the C++ polynomial API or paper-native generalized controls.
 
