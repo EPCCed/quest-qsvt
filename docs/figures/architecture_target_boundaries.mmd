@@ -15,20 +15,30 @@ flowchart TB
         Q --> G
     end
 
-    subgraph Build["Build-tree integration only"]
+    subgraph Build["Build-tree integration only<br/>(selected dependencies)"]
         QS["qsp_tools aggregate"]
         IO["IO libraries<br/>matrix, JSON, state,<br/>block encoding"]
-        D["Driver object-library aliases<br/>cli_driver, qsvt_driver,<br/>hadamard_driver"]
-        QS --> D
-        IO --> D
-        G --> D
-        Q --> D
+        CL["cli_driver"]
+        QD["qsvt_driver"]
+        HD["hadamard_driver"]
+        QS --> CL
+        IO --> CL
+        CL --> QD
+        CL --> HD
+        IO --> QD
+        IO --> HD
+        T --> QD
+        T --> HD
+        Q -->|"quest_executor"| QD
+        Q -->|"hadamard"| HD
     end
 
     subgraph Programs["Installed programs when QuEST is enabled<br/>(not exported CMake library targets)"]
-        X["qsvt_bin<br/>hadamard_test_bin"]
+        QB["qsvt_bin"]
+        HB["hadamard_test_bin"]
     end
-    D --> X
+    QD --> QB
+    HD --> HB
 
     subgraph Dev["Developer-only seams"]
         TA["Private test-access targets"]
@@ -47,6 +57,6 @@ flowchart TB
     classDef program fill:#efe8f8,stroke:#68469a,color:#35244d
     classDef dev fill:#f8efe2,stroke:#99611f,color:#4d3217
     class F,C,T,A,G,Q installed
-    class QS,IO,D build
-    class X program
+    class QS,IO,CL,QD,HD build
+    class QB,HB program
     class TA,UT,OR,BM dev
