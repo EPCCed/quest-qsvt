@@ -1,0 +1,25 @@
+flowchart TD
+    G["Frozen root plus retained segment closure"]
+    SW["Structural preorder<br/>imports transparent; wrappers visible"]
+    EW["Execution occurrence walk<br/>adjoint order; resolved shifts and controls"]
+    MW["Memoized logical count<br/>gates through every edge"]
+    ST["Retained-storage closure<br/>segments and allocations once"]
+
+    G --> SW
+    G --> EW
+    G --> MW
+    G --> ST
+
+    SW --> W["walk(): callback spans<br/>and traversal-local keys"]
+    SW --> F["format_as(): deterministic<br/>structural text"]
+    EW --> R["record(): copied instructions<br/>emission-local payload keys"]
+    EW --> L["QuEST lowering:<br/>compact retained operand banks"]
+    MW --> C["logical_gate_count()"]
+    ST --> S["storage_stats(): logical and<br/>physical accounting views"]
+
+    classDef root fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef traversal fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef result fill:#eaf6ec,stroke:#377a42,color:#234a28
+    class G root
+    class SW,EW,MW,ST traversal
+    class W,F,R,L,C,S result
