@@ -1,0 +1,181 @@
+# QSP conventions and phase lowering
+
+Quantum signal processing conventions differ by signal matrix, phase order,
+readout observable, and harmless-looking gauge changes. A bare
+`std::vector<double>` cannot communicate those choices. The installed public
+API therefore admits tagged phase types and lowers them to one internal
+canonical response before standard QSVT construction.
+
+## The `Wx` phase order
+
+For phases \(\Phi=(\phi_0,\ldots,\phi_d)\), the repository's QSP oracle uses
+
+\[
+ U_\Phi(x)=R_z(\phi_0)
+   \prod_{j=1}^{d}\left(W_x(x)R_z(\phi_j)\right),
+\]
+
+where the product is ordered from lower to higher \(j\),
+
+\[
+ R_z(\phi)=\begin{bmatrix}e^{i\phi}&0\\0&e^{-i\phi}\end{bmatrix},
+ \qquad
+ W_x(x)=\begin{bmatrix}
+ x&i\sqrt{1-x^2}\\i\sqrt{1-x^2}&x
+ \end{bmatrix}.
+\]
+
+A sequence of \(d+1\) phases has degree \(d\). A single phase is therefore a
+valid degree-zero sequence; it contains no signal query.
+
+## Installed public phase types
+
+Standard QSVT has public overloads for exactly two strong types:
+
+| Public type | Convention tag | Public response | Admission |
+|---|---|---|---|
+| `WxSymmetricPhases` | `pyqsp-wx-symmetric` | \(\operatorname{Im}(U_{00})\) | Nonempty, finite, and symmetric modulo \(2\pi\) within a positive finite tolerance. |
+| `WxLaurentPhases` | `pyqsp-wx-laurent` | \(\operatorname{Re}\langle +|U|+\rangle\) | Nonempty and finite; no symmetry requirement. |
+
+The internal `CanonicalWxImagU00Phases` also uses
+\(\operatorname{Im}(U_{00})\), but it has private construction and is not a
+JSON or installed standard-QSVT input convention. This boundary prevents an
+internal lowering form from being mistaken for a supported interchange format.
+
+Symmetric admission compares mirrored phases modulo \(2\pi\), so phases that
+differ by whole turns represent the same symmetry class. It rejects an empty
+sequence, any non-finite phase, an invalid tolerance, and a sequence whose
+mirrored entries are not equivalent. Laurent admission rejects empty and
+non-finite input but intentionally does not impose mirror symmetry.
+
+## Laurent gauge lowering
+
+The Laurent response is converted to the canonical `imag(U00)` response by
+adding \(\pi/2\) to the first phase only:
+
+\[
+ (\phi_0,\phi_1,\ldots,\phi_d)
+ \longmapsto
+ (\phi_0+\tfrac{\pi}{2},\phi_1,\ldots,\phi_d).
+\]
+
+Symmetric phases pass through unchanged. This is a response-convention gauge,
+not a reversal or a change in polynomial degree. The py-qsp 0.2.0 oracle
+fixtures evaluate the public Laurent response before lowering and the canonical
+response after lowering; both reproduce the stored target samples.
+
+![Public QSP tags lower to one internal response and then to projector phases.](../figures/qsp_convention_lowering.svg)
+
+## Projector-phase conversion
+
+The standard-QSVT circuit uses projected-subspace phase operations rather than
+the raw `Wx` rotations. After canonical response lowering, a phase sequence is
+converted componentwise to \(E=(E_0,\ldots,E_d)\):
+
+\[
+ E_j=\begin{cases}
+ \phi_j-\pi/4,&j=0\text{ or }j=d,\\
+ \phi_j-\pi/2,&0<j<d.
+ \end{cases}
+\]
+
+For degree zero the only phase is both endpoints, so both endpoint corrections
+apply and
+
+\[
+ E_0=\phi_0-\pi/2.
+\]
+
+That special case is explicitly tested. A generic “subtract \(\pi/4\) from
+each end” implementation that touches the sole element only once would be
+wrong.
+
+The negative-response branch used by standard QSVT applies the negated
+projector phases. The canonical conjugate-response phase map is also defined
+explicitly:
+
+\[
+ \phi'_0=\pi-\phi_0 \quad (d=0),
+\]
+
+and, for \(d>0\),
+
+\[
+ \phi'_j=\begin{cases}
+ \pi/2-\phi_j,&j\in\{0,d\},\\
+ \pi-\phi_j,&0<j<d.
+ \end{cases}
+\]
+
+These transformations are code-level convention identities. They should not
+be replaced by an algebraically plausible gauge unless the response oracle and
+transform tests are changed together.
+
+## A small fixture-anchored example
+
+Consider public Laurent phases \((0.1,-0.2)\). Admission gives degree one.
+Canonical lowering gives
+
+\[
+ (0.1+\pi/2,-0.2),
+\]
+
+and projector conversion then gives
+
+\[
+ (0.1+\pi/4,-0.2-\pi/4).
+\]
+
+The corresponding standard-QSVT transform has one oracle query. Its
+phase/layout schedule is described in [Standard QSVT](qsvt.md). This example
+illustrates the lowering arithmetic only; it does not assert that the chosen
+numbers synthesize a particular target polynomial.
+
+## Response verification
+
+The locked oracle data under `test/data/qsp_oracles/` cover degree zero, odd and
+even degrees, gauge cases, and phase ordering. For each sample \(x\), the tests
+form the complete \(2\times2\) signal matrix and read the observable associated
+with the tagged convention:
+
+- symmetric `Wx`: \(\operatorname{Im}(U_{00})\);
+- Laurent `Wx`: \(\operatorname{Re}\langle+|U|+\rangle\);
+- either public form after lowering: \(\operatorname{Im}(U_{00})\).
+
+This is stronger than comparing phase arrays: it tests the phase order, signal
+matrix, response observable, and lowering as one contract.
+
+## Failure boundary
+
+Phase admission establishes representation-level facts only. It does not prove
+that the represented polynomial is contractive, that a block encoding is
+valid, or that all standard-QSVT theorem premises hold. Those facts enter at
+polynomial synthesis, projected-encoding admission, and transform guarantee
+construction respectively. Keeping the stages separate makes typed failures
+meaningful:
+
+1. malformed or ambiguous phase data fail tagged-convention admission;
+2. polynomial completion or synthesis failures occur before a phase type is
+   produced;
+3. transform admission failures report encoding, route, or layout problems;
+4. certification may remain unavailable even when circuit construction
+   succeeds.
+
+## Primary sources
+
+The general QSP mechanism originates in Guang Hao Low and Isaac L. Chuang,
+[*Optimal Hamiltonian Simulation by Quantum Signal Processing*](https://arxiv.org/abs/1606.02685).
+The response and gauge choices above are repository-specific contracts rather
+than universal notation. General SU(2) controls are developed by Danial
+Motlagh and Nathan Wiebe in
+[*Generalized Quantum Signal Processing*](https://arxiv.org/abs/2308.01501).
+
+## Implementation evidence
+
+Public tags, admission, response enums, Laurent gauge lowering, projector-phase
+conversion, conjugate-response conversion, and constructor visibility were
+checked against `src/qsp_tools/conventions/include/qsp_phase_convention.hpp`.
+The installed standard-QSVT overload boundary was checked against
+`src/qsvt_tools/include/standard_qsvt.hpp`. Phase order and response behavior
+were checked against `test/qsp_tools/unit_tests_qsp_solvers.cpp` and the fixture
+contract in `test/data/qsp_oracles/README.md`.

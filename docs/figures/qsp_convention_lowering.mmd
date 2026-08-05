@@ -1,0 +1,20 @@
+flowchart TD
+    S["WxSymmetricPhases<br/>tag: pyqsp-wx-symmetric<br/>response: imag U00"]
+    L["WxLaurentPhases<br/>tag: pyqsp-wx-laurent<br/>response: real &lt;+|U|+&gt;"]
+    G["Laurent gauge<br/>add pi/2 to first phase"]
+    C["Internal canonical phases<br/>response: imag U00"]
+    P["Projector phases E"]
+    Z["Degree zero<br/>sole phase receives both endpoint shifts"]
+    Q["Standard QSVT builder"]
+
+    S -->|"unchanged"| C
+    L --> G --> C
+    C --> P --> Q
+    Z -. "E0 = phi0 - pi/2" .-> P
+
+    classDef public fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef internal fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef boundary fill:#eaf6ec,stroke:#377a42,color:#234a28
+    class S,L public
+    class G,C,P,Z internal
+    class Q boundary
