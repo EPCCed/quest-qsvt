@@ -131,8 +131,7 @@ The application path is a sequence of explicit admission boundaries:
 
 At no point does route metadata become a probabilistic node in the immutable
 circuit registry. Projection, conditioning, and overlap readout remain
-high-level QuEST operations. This keeps the deterministic circuit layer unitary
-and leaves future channel/stochastic work outside the current API.
+high-level QuEST operations. This keeps the circuit layer unitary.
 
 ## Where to read next
 

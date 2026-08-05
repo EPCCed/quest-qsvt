@@ -46,6 +46,15 @@ catch_discover_tests(
 )
 
 add_test(
+	NAME qsvt_cli.reports_configured_project_version
+	COMMAND
+		${CMAKE_COMMAND}
+		-DCLI_EXECUTABLE=$<TARGET_FILE:qsvt_bin>
+		-DEXPECTED_VERSION=${CMAKE_PROJECT_VERSION}
+		-P ${CMAKE_SOURCE_DIR}/test/driver/check_cli_version.cmake
+)
+
+add_test(
 	NAME qsvt_cli.solve_subcommand_parses_options
 	COMMAND
 		$<TARGET_FILE:qsvt_bin>

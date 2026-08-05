@@ -3,11 +3,9 @@
 The interval library is exposed as the CMake target `quest_qsvt::intervals`.
 Include `<intervals.hpp>` and use the `quest_qsvt::intervals` namespace.
 
-Status: interval modernization stages 0-8 are implemented on the
-`modern-interval-library` branch. Production QSP/QSVT interval arithmetic uses
-this library rather than Boost.Interval. The staged plan and acceptance baseline are
-tracked in
-[`docs/intervals_roadmap.md`](intervals_roadmap.md).
+Production QSP/QSVT interval arithmetic uses this target rather than
+Boost.Interval. It is a required dependency of the installed QSP utilities and
+transforms.
 
 ```cpp
 #include <intervals.hpp>
@@ -30,10 +28,10 @@ with `-frounding-math` on supported GNU, Clang, and AppleClang configurations.
 Missing the guard is treated as a contract violation and terminates instead of
 silently computing under the ambient rounding mode.
 
-The target is controlled by `quest_qsvt_ENABLE_INTERVALS`. It is enabled by
-default only for GNU, Clang, and AppleClang configurations because strict
-directed rounding is required. Forcing it on an unsupported compiler is a
-configure-time error.
+`quest_qsvt_ENABLE_INTERVALS=OFF` is intentionally rejected. GNU, Clang, and
+AppleClang configurations receive the required strict rounding flags; a
+compiler without the implemented directed-rounding contract is rejected at
+configure time.
 
 Production interval endpoints are currently limited to the IEEE floating types
 `float`, `double`, and `long double`. Endpoint policy lives in

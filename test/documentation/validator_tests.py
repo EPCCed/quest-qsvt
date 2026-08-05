@@ -103,6 +103,47 @@ class DocumentationValidatorTests(unittest.TestCase):
     def test_accepts_a_complete_fixture_without_inventory_arguments(self) -> None:
         self.assertEqual(validate(self.make_root(self.valid_root())), 0)
 
+    def test_accepts_documented_items_known_to_another_configuration(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] += (
+            "\n<!-- documentation-target: quest_qsvt::quest_executor -->\n"
+            "<!-- documentation-build-target: quest_qsvt::qsvt_driver -->\n"
+            "<!-- documentation-executable: qsvt_bin_quest -->\n"
+            "<!-- documentation-example: docs/examples/quest.cpp -->\n"
+            "```cpp\nint quest() {}\n```\n"
+        )
+        files["docs/examples/quest.cpp"] = "int quest() {}\n"
+        self.assertEqual(
+            validate(
+                self.make_root(files),
+                required_targets={"quest_qsvt::qsvt_tools"},
+                build_targets={"quest_qsvt::qsvt_tools"},
+                required_executables={"qsvt_bin"},
+                compiled_examples={"docs/examples/hello.cpp"},
+                optional_targets={"quest_qsvt::quest_executor"},
+                optional_build_targets={"quest_qsvt::qsvt_driver"},
+                optional_executables={"qsvt_bin_quest"},
+                optional_compiled_examples={"docs/examples/quest.cpp"},
+            ),
+            0,
+        )
+
+    def test_ignores_renderer_dependency_and_cache_artifacts(self) -> None:
+        files = self.valid_root()
+        files["docs/figures/node_modules/renderer/README.md"] = "# Dependency\n"
+        files["docs/figures/node_modules/renderer/example.mmd"] = "graph TD; X --> Y\n"
+        files["docs/figures/__pycache__/notes.md"] = "# Cache artifact\n"
+        self.assertEqual(
+            validate(
+                self.make_root(files),
+                required_targets={"quest_qsvt::qsvt_tools"},
+                build_targets={"quest_qsvt::qsvt_tools"},
+                required_executables={"qsvt_bin"},
+                compiled_examples={"docs/examples/hello.cpp"},
+            ),
+            0,
+        )
+
     def test_rejects_an_unreachable_active_markdown_file(self) -> None:
         files = self.valid_root()
         files["docs/orphan.md"] = "# Orphan\n"
@@ -210,6 +251,24 @@ class DocumentationValidatorTests(unittest.TestCase):
                 required_targets={"quest_qsvt::qsvt_tools"},
                 build_targets={"quest_qsvt::qsvt_tools"},
                 required_executables={"qsvt_bin"},
+            ),
+            0,
+        )
+
+    def test_ignores_link_syntax_inside_fenced_code(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] += (
+            "\n```bash\n"
+            "tool '[benchmark][large]' --output '[missing](not-a-document.md)'\n"
+            "```\n"
+        )
+        self.assertEqual(
+            validate(
+                self.make_root(files),
+                required_targets={"quest_qsvt::qsvt_tools"},
+                build_targets={"quest_qsvt::qsvt_tools"},
+                required_executables={"qsvt_bin"},
+                compiled_examples={"docs/examples/hello.cpp"},
             ),
             0,
         )

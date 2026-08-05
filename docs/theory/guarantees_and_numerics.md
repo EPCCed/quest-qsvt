@@ -212,9 +212,8 @@ not contradictory global settings.
 - Caller-supplied assumptions and provenance remain assertions, not checks.
 - Projected-Hermitian classification at a caller-selected tolerance is not the
   strict direct-route theorem check.
-- The shipped circuit model is deterministic and unitary. It does not expose a
-  provisional stochastic ensemble, channel, density-matrix policy, or random
-  trajectory API.
+- The circuit registry is unitary. Projection and conditioning remain
+  transform-execution operations rather than circuit nodes.
 
 ## Primary source
 

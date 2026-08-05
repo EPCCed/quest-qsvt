@@ -1,11 +1,16 @@
 # Deterministic Typed Circuit DAG and QuEST Executor Implementation Plan
 
+> **Historical implementation plan (July 2026).** This completed migration
+> record is preserved for provenance and is not the current API contract. See
+> the [active manual](../../index.md) for the shipped architecture.
+
 > **Historical implementation plan.** Completed task instructions below record
 > the design as implemented at that checkpoint. Statements about handle-only
 > payload identity and the former flat test infrastructure were superseded on
 > 2026-08-03. The current exact-content, rank-local executor, UUIDv4 temporary
-> storage, and test file-set contracts are documented in
-> `docs/content_identity_and_test_infrastructure.md`.
+> storage, and test file-set contracts are documented in [Circuit freezing and
+> storage](../../architecture/circuit_freezing_and_storage.md) and [Correctness
+> and evidence](../../development/correctness_and_evidence.md).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

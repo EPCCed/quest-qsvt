@@ -1,5 +1,10 @@
 # QSVT/GQSVT Correctness Audit
 
+> **Historical dated audit.** Findings and measurements below describe the
+> audited revision and are not a continuously updated contract. See
+> [Correctness and evidence](../../development/correctness_and_evidence.md) for
+> current verification guidance.
+
 This is the canonical implementation audit for the current QSVT and
 generalized-QSVT routes. It maps each implemented route to its mathematical
 contract, source files, test coverage, references, and remaining limitations.

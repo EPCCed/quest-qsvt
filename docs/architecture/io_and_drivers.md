@@ -42,7 +42,7 @@ Matrix errors use the tagged `Error` variant. `IoError` distinguishes file/open
 and generic read failures; `H5SparseError` distinguishes group, format, shape,
 dtype, HDF5 read, pointer, length, and index failures. A legacy NPZ error enum
 remains in the common taxonomy, but the public matrix entry point documented
-here is HDF5. There is no MATLAB loader in the current tree.
+here is HDF5.
 
 ### Tagged phase, control, and polynomial JSON
 
@@ -243,7 +243,7 @@ overlap estimate; an optional solution norm supplies an additional normalized
 result. The prepared workflow preserves the probability ledger across
 postselection rather than replacing absolute success mass with a conditional
 probability. The conceptual derivation is in
-[Hadamard overlap](../hadamard_overlap.md).
+the [Hadamard guide](../guides/hadamard.md#absolute-probability-ledger).
 
 ### Output and MPI behavior
 

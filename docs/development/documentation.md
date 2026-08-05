@@ -25,13 +25,13 @@ target lists and enabled `docs/examples/*.cpp` target sources, so only the
 configured `documentation.contract` performs the strict bidirectional
 inventory and compilation-membership checks.
 
-Use `<!-- documentation-example: docs/examples/name.cpp -->` immediately before
-the corresponding fenced `cpp` block. An enabled CMake target must list the
-file as a source, and the validator byte-compares the block to the compiled
-source. Active pages identify each installed consumer target with
-`<!-- documentation-target: quest_qsvt::name -->`; build-tree-only targets use
-`<!-- documentation-build-target: quest_qsvt::name -->`. Executables use
-`<!-- documentation-executable: name -->`. The markers make a bidirectional
+Use a `documentation-example` HTML comment containing the exact
+`docs/examples/name.cpp` path immediately before the corresponding fenced
+`cpp` block. An enabled CMake target must list the file as a source, and the
+validator byte-compares the block to the compiled source. Active pages identify
+each installed consumer target with a `documentation-target` HTML comment;
+build-tree-only targets use the distinct `documentation-build-target` form,
+and executables use `documentation-executable`. The markers make a bidirectional
 inventory check possible without changing rendered prose.
 
 ## Figures

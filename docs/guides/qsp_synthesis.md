@@ -82,6 +82,13 @@ admission or numerical failures. Important categories distinguish invalid
 parameters, an invalid polynomial, basis-conversion failure,
 non-contractivity, convergence failure, and numerical instability.
 
+For example, the analytic target \f$B(z)=z^2-0.5\f$ is not admissible: on the
+unit circle its modulus reaches \f$1.5\f$. The solver rejects it instead of
+silently rescaling it. A target such as \f$0.6z^2-0.3\f$ has supremum at most
+\f$0.9\f$ and leaves a visible contractivity margin. This is a synthesis
+precondition, not a statement about whether either polynomial is a useful
+approximation for an application.
+
 For JSON polynomial payloads, the driver performs the same construction. The
 schema is:
 

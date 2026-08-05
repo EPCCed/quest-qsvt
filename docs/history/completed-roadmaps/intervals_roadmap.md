@@ -1,5 +1,9 @@
 # Interval Library Modernization Roadmap
 
+> **Historical completed roadmap.** This staged implementation record is kept
+> for provenance, not as current user guidance. See the
+> [active interval guide](../../intervals.md) for the shipped contract.
+
 This document is the staged status tracker for bringing the QuEST-QSVT interval
 arithmetic library up to Moore/mbeutel-level quality and coverage while keeping
 the implementation idiomatic C++23.

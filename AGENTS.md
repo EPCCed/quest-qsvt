@@ -1,421 +1,183 @@
 # AGENTS.md
 
-Guidance for coding agents (Claude Code, OpenAI Codex CLI, etc.) contributing to this repository.
+Guidance for coding agents contributing to QuEST-QSVT.
 
-## Project Overview
+## Project and authority
 
-QuEST-QSVT is a modern C++23 implementation of Quantum Singular Value Transformation (QSVT) and Quantum Signal Processing (QSP) integrated with the QuEST quantum simulator. The project implements quantum algorithms for matrix transformations using block-encoding techniques.
+QuEST-QSVT is a C++23 implementation of QSP, standard QSVT, and generalized
+QSVT. The shipped architecture consists of a backend-neutral immutable circuit
+and transform layer plus optional QuEST 4.3 preparation, execution,
+diagnostics, Hadamard workflows, and CLI programs.
 
-## Build System and Common Commands
+Use these authorities in order:
 
-Use CMake presets for a reproducible, cross‑platform setup. Check `CMakeUserPresets.json` first if it exists, and prefer presets defined there when they fit the task; otherwise fall back to `CMakePresets.json`:
+1. production code and tests for implemented behavior;
+2. the [active manual](docs/index.md) for supported theory, architecture, and
+   workflows;
+3. primary papers for mathematical claims; and
+4. `docs/history/` only as historical provenance.
+
+Do not present source-private symbols or build-tree IO/driver targets as
+installed API.
+
+## Configure, build, and test
+
+Check `CMakeUserPresets.json` first when it exists. Otherwise use
+`CMakePresets.json`.
 
 ```bash
-# Configure (choose appropriate preset for your platform)
-cmake --preset=unix-clang-debug     # macOS/Linux with Clang
-cmake --preset=unix-gcc-debug       # Linux with GCC
-cmake --preset=windows-clang-debug  # Windows with Clang
-cmake --preset=unix-clang-debug -Dquest_qsvt_ENABLE_IO_TESTS=ON  # enable fixture-backed IO tests
-cmake --preset=unix-clang-debug -Dquest_qsvt_ENABLE_BENCHMARKS=ON # opt-in circuit benchmarks
-
-# Configure a backend-neutral build which must not discover QuEST
-cmake --preset=unix-clang-debug -B out/build/unix-clang-debug-core \
-  -Dquest_qsvt_ENABLE_QUEST=OFF -DBUILD_TESTING=ON
-
-# Build
+# Clang or GCC debug builds
+cmake --preset=unix-clang-debug
+cmake --preset=unix-gcc-debug
 cmake --build out/build/unix-clang-debug
-
-# Run tests
 ctest --preset=test-unix-clang-debug
 
-# Exercise the final target boundary
+# Documentation, rendered contracts, and fixture-backed IO
+cmake --preset=unix-clang-docs
+cmake --build --preset=build-unix-clang-docs \
+  --target documentation_checks quest-qsvt-docs public_header_checks
+ctest --preset=test-unix-clang-docs
+
+# Backend-neutral configuration: QuEST must not be discovered
+cmake --preset=unix-clang-debug \
+  -B out/build/unix-clang-debug-core \
+  -Dquest_qsvt_ENABLE_QUEST=OFF
+cmake --build out/build/unix-clang-debug-core \
+  --target public_header_checks \
+           documentation_example_circuit_core \
+           documentation_example_qsp_synthesis
+```
+
+Most presets use the vcpkg toolchain and require `VCPKG_ROOT`; `nix-release`
+does not. Debug and release presets exist for Unix GCC/Clang and Windows
+MSVC/Clang, plus `nix-release`. The current interval target requires strict
+directed rounding: GNU, Clang, and AppleClang are supported, while the retained
+MSVC presets are not supported by that target.
+
+`quest_qsvt::intervals` is a required public dependency.
+`quest_qsvt_ENABLE_INTERVALS=OFF` is intentionally rejected. QuEST, IO tests,
+MPI tests, benchmarks, and documentation checks have separate options; use the
+[CMake target reference](docs/reference/cmake_and_targets.md) rather than
+guessing availability.
+
+Useful focused targets and binaries include:
+
+```bash
 cmake --build out/build/unix-clang-debug \
   --target unit_tests_circuit_core unit_tests_quest_executor \
            unit_tests_qsvt unit_tests_encoding unit_tests_compat
 
-# Build documentation (Doxygen)
-cmake --build out/build/unix-clang-debug --target quest-qsvt-docs
+./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_circuit_core
+./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_quest_executor
+./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms
+./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_encoding
+./out/build/unix-clang-debug/test/qsp_tools/unit_tests_qsp_solvers
+./out/build/unix-clang-debug/test/driver/qsvt/unit_tests_qsvt_driver
+./out/build/unix-clang-debug/test/driver/hadamard/unit_tests_hadamard_driver
 
-# Validate/regenerate committed QSP oracle fixtures (when `uv` is available)
-cmake --build out/build/unix-clang-debug --target qsp_oracle_validate
-cmake --build out/build/unix-clang-debug --target qsp_oracle_regen
-
-# Inspect the CLI workflows
 ./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin --help
 ./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin solve --help
 ./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin embedded --help
 ./out/build/unix-clang-debug/src/driver/hadamard/hadamard_test_bin --help
 ```
 
-Available configure presets:
-- Debug: `unix-clang-debug`, `unix-gcc-debug`, `windows-debug`, `windows-clang-debug`
-- Release: `unix-clang-release`, `unix-gcc-release`, `windows-release`, `windows-clang-release`, `nix-release`
+QSP oracle and inverse-catalog validation are maintainer checks, not ordinary
+unit tests:
 
-Notes:
-- Most presets inherit the vcpkg toolchain; ensure `VCPKG_ROOT` is set before configure. `nix-release` is the exception.
-- `quest_qsvt::intervals` is a required public dependency of `qsp_utils` and
-  transforms. `quest_qsvt_ENABLE_INTERVALS=OFF` is intentionally rejected;
-  making it optional requires a future component split. The MSVC presets are
-  retained but are not supported by the current strict directed-rounding
-  target.
-- The primary CLI is `src/driver/qsvt/qsvt_bin`, which now requires an explicit workflow subcommand (`solve` or `embedded`); `src/driver/hadamard/hadamard_test_bin` provides the overlap-test workflows.
-
-## Code Architecture
-
-The codebase is organized into several key components:
-
-### Core Libraries
-
-- **qsvt_tools/**: Deterministic circuit and transform implementation
-  - `quest_qsvt::circuit_core`: backend-neutral immutable expression/DAG,
-    values, freeze-local exact-content sharing, recording, and storage statistics
-  - `quest_qsvt::transforms`: backend-neutral projected encodings and validated
-    standard/generalized QSVT routes
-  - `quest_qsvt::analysis`: backend-neutral guarantees and error analysis
-  - `quest_qsvt::quest_executor`: QuEST 4.3 cold/prepared execution and native
-    resource accounting (only with `quest_qsvt_ENABLE_QUEST=ON`)
-  - `quest_qsvt::quest_diagnostics` and `quest_qsvt::hadamard`: QuEST-bearing
-    diagnostics and overlap workflows (ON only)
-  - `quest_qsvt::qsvt_tools`: supported aggregate over the targets available
-    in the selected configuration
-  - `qsvt.hpp`: top-level QSVT/GQSVT transform API
-  - `circuit.hpp`: supported expression, immutable circuit, inspection, and
-    storage-statistics umbrella
-  - `encoding/`:
-    - `block_encoding.hpp`: Block-encoding and matrix padding utilities
-    - `hermitianization.hpp`: Dilation to Hermitian form
-  - `gates.hpp`: Immutable gate-value umbrella
-  - `pauli_decomposer.hpp`: Pauli decomposition for efficient quantum implementation
-
-- **qsp_tools/**: Quantum Signal Processing and utilities
-  - `qsp_solver.hpp`: Phase optimization solvers (Fixed Point, Newton, L-BFGS)
-  - `remez.hpp`: Remez algorithm for polynomial approximation
-  - `utils/include/`: Critical points, golden search, Chebyshev, NLFT, polynomial tools
-
-- **io/**: Data ingestion and serialisation
-  - `matrix_reader/`: HDF5 loaders (dense + CSR/CSC) with shared error taxonomy
-  - `json_reader/`: Glaze-backed parser for QSP/GQSP phases and polynomial payloads
-  - `state_vector/`: HDF5 helpers for `/state/vector` snapshots used by the CLI
-
-- **utils/**: Supporting utilities
-  - `matlab_loader.hpp`: Legacy MATLAB `.mat` loader kept for backwards compatibility
-  - `dct.hpp`: Discrete Cosine Transform implementations
-  - `conversion.hpp`: Data format conversion utilities
-  - `matrices.hpp`: Matrix operation utilities
-  - `function_info.hpp`: Concepts, traits, and result‑type deduction
-
-### External Dependencies
-
-**Vendored in `extern/`:**
-- autodiff: Automatic differentiation primitives for QSP solvers
-- CLI11: Command line parsing framework
-- Eigen3: Core linear algebra backend
-- glaze: JSON reflection/serialization for angles and polynomial payloads
-- h5pp: High-level HDF5 convenience API built on HDF5
-- range-v3: Lazy range algorithms used across loaders and solvers
-
-**Resolved via vcpkg/system packages (see `vcpkg.json`):**
-- Boost multiprecision, MP11, and Hana: numerical and metaprogramming support
-- Boost.UUID: UUIDv4 temporary test sandboxes
-- Catch2 ≥3.8: Unit testing
-- fmt ≥12: Type-safe formatting
-- spdlog ≥1.16: Logging
-- HDF5 ≥1.14.6: Low-level storage for `.h5` ingestion
-- pocketfft ≥2023-09-25: FFT backend for DCT utilities
-- QuEST: Quantum simulator runtime (add to toolchain or provided by package manager)
-
-### Key Design Patterns
-
-1. **Template-heavy design**: Heavy use of C++23 templates and concepts for compile-time optimization
-2. **RAII resource management**: QuEST quantum registers are managed with RAII patterns
-3. **Error handling**: Uses `std::optional` and `std::expected` for error propagation
-4. **Functional composition**: Components are designed for composability (e.g., encoding → hermitianization → circuit creation)
-
-## Testing Framework
-
-Tests are organized by component (Catch2):
-- Unit tests use Catch2 framework
-- Component-specific test suites in `test/{component}/`
-- QSVT tests are split by responsibility under
-  `test/qsvt_tools/{circuit,executor,encoding,transforms,pauli,hadamard,benchmarks,support,cmake}`;
-  the root CMake file only dispatches to those leaves
-- Driver tests in `test/driver/{qsvt,hadamard}/` cover CLI parsing for `qsvt_bin` (`solve`, `embedded`) and `hadamard_test_bin` (`standard`, `matvec`, `qsvt-inverse`)
-- IO regression tests live in `test/io/` (HDF5 matrix fixtures, JSON parsing, state-vector I/O) and are enabled with `-Dquest_qsvt_ENABLE_IO_TESTS=ON`
-- Integration tests in `test/quest_test.cpp`
-- Opt-in circuit benchmarks in `circuit_benchmarks` (not registered with
-  ordinary CTest)
-
-Run tests:
 ```bash
-# Run all tests
-ctest --preset=test-unix-clang-debug
-
-# Run specific component test binaries (paths vary by preset)
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_circuit_core
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_quest_executor
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_qsvt_transforms
-./out/build/unix-clang-debug/test/qsvt_tools/unit_tests_encoding
-./out/build/unix-clang-debug/test/qsp_tools/unit_tests_qsp_solvers
-./out/build/unix-clang-debug/test/utils/unit_tests_utils
-./out/build/unix-clang-debug/test/driver/qsvt/unit_tests_qsvt_driver
-./out/build/unix-clang-debug/test/driver/hadamard/unit_tests_hadamard_driver
-./out/build/unix-clang-debug/test/io/unit_tests_h5_loader   # when IO tests are enabled
-
-# `unit_tests_qsvt` and `unit_tests_compat` are aggregate build targets.
-cmake --build out/build/unix-clang-debug --target unit_tests_qsvt unit_tests_compat
-
-# Opt-in Task 23 benchmarks; both are absent from ordinary CTest and exclude
-# the separate slow strict-unitary proof microbenchmark.
-./out/build/unix-clang-debug/test/qsvt_tools/circuit_benchmarks \
-  '[task23_benchmark][dag_scaling]'
-./out/build/unix-clang-debug/test/qsvt_tools/circuit_benchmarks \
-  '[task23_benchmark][degree8105]'
+cmake --build out/build/unix-clang-debug --target qsp_oracle_validate
+cmake --build out/build/unix-clang-debug \
+  --target pennylane_inverse_catalog_validate
 ```
 
-Guidelines for agents:
-- Prefer adding focused unit tests alongside changes.
-- Do not widen test matrix or fix unrelated tests unless requested.
-- Use header `FILE_SET`s for test helpers and one-consumer seams.
-  Production-private QSVT headers are admitted only through the exact
-  non-installed test-access targets; do not add test-side
-  `target_include_directories()` calls or expose private headers through a
-  public production target.
-- Create filesystem fixtures with move-only `test::support::TempDirectory` and
-  named `child()` paths. Do not invent fixed paths or another temporary-file
-  owner. Move construction transfers ownership; move assignment transfers only
-  after destination cleanup succeeds and otherwise preserves both owners.
+## Architecture boundaries
 
-### Payload content identity
+- `src/qsvt_tools/` contains the installed circuit core, projected encodings,
+  standard/generalized transforms, analysis, and conditional QuEST execution,
+  diagnostics, and Hadamard APIs.
+- `src/qsp_tools/` contains installed phase conventions, polynomial and
+  interval-assisted numerical utilities, Weiss/inverse-NLFT synthesis, and
+  solver APIs. The `qsp_tools` aggregate itself is build-tree-only.
+- `src/intervals/` and `src/utils/` provide installed numerical foundations.
+- `src/io/` contains HDF5 matrix/state/block-encoding readers and Glaze JSON
+  readers used by repository drivers. These targets are build-tree integration
+  seams and are not installed consumer APIs.
+- `src/driver/` contains build-tree driver libraries and the QuEST-conditional
+  `qsvt_bin` and `hadamard_test_bin` programs.
 
-Payload descriptors retain admission evidence independently from immutable
-numerical content. Matrix/vector identity uses kind, dimensions, and exact
-finite canonical value bits; Pauli identity uses kind and exact string;
-coordinate-projector structural identity uses kind, dimension, and the
-factory-sorted basis indices. Signed zero is normalized. The private two-lane
-digest only narrows the lookup; a kind-specific exact comparison confirms every
-match, including the coordinate dimension and complete index sequence.
-Freezing shares equal content within its build domain, while QuEST
-preparation canonicalizes across the complete traversal and assigns
-first-encounter, rank-local `ContentId` values. They are not persistent
-identifiers and are never serialized or compared across MPI ranks.
+The exact installed and build-tree target lists are maintained in
+`docs/reference/cmake_and_targets.md` and checked against CMake configuration.
+Do not rename public targets or change the installation layout without an
+explicit compatibility task.
 
-Do not conflate `NativeMatrixKey` with tagged `ApplicationKey`. Native matrices
-key `ContentId`, representation, and orientation. The application alternatives
-remain disjoint: dense and diagonal each contain `ContentId` and orientation;
-structured projectors contain `ContentId`, normalized phase, orientation, view,
-and transform; coordinate projectors contain `ContentId`, normalized phase,
-orientation, and transform; Pauli applications contain `ContentId`, normalized
-phase, orientation, and mode; and inline gates contain gate ordinal,
-orientation, normalized parameter count, and parameter words. Typed pointers
-may be used only as transient alias/lifetime keys. `CircuitStorageStats` is a
-bounded byte model, not actual allocator accounting or process RSS.
-Coordinate-projector logical category bytes use
-`basis_indices.size() * sizeof(std::size_t)`, while physically retained content
-and the persistent total use
-`basis_indices.capacity() * sizeof(std::size_t)`, so basis-index spare capacity
-is included only in the physical view. The model excludes control blocks,
-content-object shells, allocator metadata, and unmodeled container capacity. See
-`docs/content_identity_and_test_infrastructure.md` for the full contract.
+Circuit values are admitted through factories, composed as capability-typed
+expressions, and frozen into immutable segmented graphs. Projected layouts,
+route selection, projection, continuation, and postselection are transform
+metadata and execution stages, not unitary DAG nodes. QuEST preparation owns
+native resources transactionally and returns move-only prepared owners; every
+prepared owner and `Qureg` must be destroyed before `finalizeQuESTEnv()`.
 
-## Development Workflow
+Payload descriptors retain admission evidence independently of immutable
+exact content. Freeze-local sharing, traversal keys, preparation-local
+`ContentId`, native-matrix keys, and application keys have different domains.
+Use [Circuit freezing and storage](docs/architecture/circuit_freezing_and_storage.md)
+and [QuEST execution](docs/architecture/quest_execution.md) before changing
+identity, accounting, traversal, or prepared-resource code.
 
-1. Matrix Input: Ingest matrices via `utils::reader::read_h5_matrix()`. Legacy MATLAB loading remains available through `utils::load_matlab_data()` when required.
-2. QSP Input: Parse phase lists, GQSP pairs, or polynomial payloads with `utils::reader::json::read_json_input()`. Polynomial payloads are solved with the NLFT solver before circuit construction.
-3. Block Encoding: Matrices are padded to powers of two and block‑encoded.
-4. Hermitianisation: Non‑Hermitian inputs are dilated to Hermitian form.
-5. Circuit Generation: Build an immutable QSVT/GQSVT transform; route
-   layouts and postselection remain transform metadata, not unitary DAG nodes.
-6. Simulation & Snapshots: With QuEST enabled, prepare the circuit once,
-   execute the retained owner while its QuEST environment is active, and
-   destroy it before finalization.
+## Testing rules
 
-Key integration points:
-- QuEST simulator integration requires proper initialization/cleanup
-  (`initQuESTEnv()`, `finalizeQuESTEnv()`); every `PreparedCircuit` or
-  `PreparedTransform` must be destroyed before finalization
-- Matrix compatibility checks ensure dimensions work with quantum register sizes
-- Pauli decomposition enables efficient quantum gate sequences
+- Add focused Catch2 tests beside the changed component. Do not widen the test
+  matrix or repair unrelated failures unless requested.
+- Test public behavior through supported targets. Production-private QSVT
+  headers are available only through the exact non-installed
+  `qsvt_circuit_test_access`, `qsvt_executor_test_access`,
+  `qsvt_transform_test_access`, and `qsvt_hadamard_test_access` targets.
+  Do not add test-side `target_include_directories()` or expose a private
+  header through a public production target.
+- Compile installed public headers through their target `FILE_SET`s and
+  `public_header_checks`; do not maintain a separate hand-written include
+  inventory.
+- Create filesystem fixtures with move-only
+  `test::support::TempDirectory::create()` and named `child()` paths. Do not
+  invent fixed paths or another temporary-file owner. Move assignment
+  transfers only after destination cleanup succeeds.
+- Fixture-backed HDF5/JSON/state tests require
+  `quest_qsvt_ENABLE_IO_TESTS=ON`. MPI and circuit benchmarks remain opt-in;
+  benchmarks are not registered with ordinary CTest.
+- `unit_tests_qsvt` and `unit_tests_compat` are aggregate build targets, not
+  CTest tests. Installed-consumer directories are separate manual CMake
+  projects unless a specific registered install test says otherwise.
 
-## Input/Output Format
+## Documentation rules
 
-**Matrices (HDF5)**  
-- Root `/matrix` group with `shape`, `dtype`, and optional `format` attributes  
-- Dense payloads live in `/matrix/dense`; sparse matrices follow SciPy CSR/CSC datasets (`data`, `indices`, `indptr`, with optional `index_base`)  
-- Load with `utils::reader::read_h5_matrix(path)`; the result is a `MatrixFormat` variant spanning dense and sparse Eigen types  
-- Legacy MATLAB `.mat` files remain available via `utils::load_matlab_data()` when compatibility is required
+- Public API comments belong in installed headers and use brief, accurate
+  Doxygen. Keep source-private entities unpublished.
+- Active manual pages live under `docs/theory`, `docs/architecture`,
+  `docs/guides`, `docs/reference`, and `docs/development`, rooted at
+  `docs/index.md`. Historical plans, roadmaps, and audits live under
+  `docs/history` and are excluded from active navigation and Doxygen.
+- Mathematical claims cite primary sources and name implementation/test
+  evidence. Empirical claims must be dated and reproducible.
+- Reader-facing flows use Mermaid; low-level arena topology may use Graphviz.
+  Commit source and matching SVG. Ordinary builds consume committed figures.
+- Documentation examples under `docs/examples/` are exact-byte checked against
+  manual code blocks and compiled through consumer fixtures.
+- Run `documentation_checks`, warning-fatal `quest-qsvt-docs`, figure
+  `--check`, and `git diff --check` for documentation changes.
 
-**QSP input (`--qsp`)**
-- py-qsp symmetric `Wx`: `{ "convention": "pyqsp-wx-symmetric", "angles": [theta0, theta1, ...] }`
-- py-qsp Laurent `Wx`: `{ "convention": "pyqsp-wx-laurent", "angles": [theta0, theta1, ...] }`
-- Generalised QSP payload: `{ "phi": [...], "psi": [...] }`
-- Polynomial definition:
-  ```json
-  {
-    "coefficients": [1.0, 0.0, -0.5],
-    "basis": "Chebyshev",
-    "parameters": [],
-    "minimum_order": 0
-  }
-  ```
-  Supported bases: `Monomial`, `Chebyshev`, `Hermite`, `Laguerre`, `Jacobi`, `Laurent`. Polynomial payloads are solved at runtime using the NLFT solver to obtain GQSP phases.
+## Coding guidelines
 
-**State vectors (HDF5)**  
-- Dataset `/state/vector` storing `complex128` amplitudes (or `real64`, which is promoted to complex)  
-- Attributes `length` (64-bit) and `dtype` (string) are mandatory and validated on IO  
-- Used by `--state-file` and `--state-output`, implemented in `utils::io::state_vector`
+- Make minimal, targeted changes and preserve unrelated work.
+- Follow existing C++23 style, concepts, Eigen expression discipline, and RAII
+  ownership. Avoid unnecessary copies; use `.eval()` where lifetime or aliasing
+  requires materialization.
+- Follow existing `std::optional` and `std::expected` error paths; avoid adding
+  exceptions to core control flow.
+- Preserve numerical stability: prefer Clenshaw evaluation for Chebyshev data,
+  avoid ill-conditioned high-degree basis conversion, and keep strict
+  floating-point/interval assumptions explicit.
+- Keep CMake target names, presets, and install destinations stable.
+- Use preset build paths in commands and examples: `out/build/<preset>/...`.
 
-Example transform admission and prepared execution:
-```cpp
-auto matrix = utils::reader::read_h5_matrix("matrix.h5");
-if (!matrix) {
-    spdlog::error("matrix load failed: {}", matrix.error());
-    return;
-}
-
-auto dense = qsvt::driver::detail::convert_to_dense(matrix.value());
-auto phases = qsp_tools::solvers::make_pyqsp_wx_laurent_phases<double>(
-        std::array{0.1, -0.2});
-if (!phases) {
-    spdlog::error("invalid tagged py-qsp phase sequence");
-    return;
-}
-
-auto transform = qsvt_tools::create_qsvt_transform(dense, *phases);
-if (!transform) {
-    spdlog::error("transform admission failed: {}", transform.error().detail);
-    return;
-}
-
-initQuESTEnv();
-auto const succeeded = [&] {
-    qsvt_tools::backend::quest::QuESTExecutor executor;
-    auto prepared = executor.prepare(transform->circuit());
-    if (!prepared || !prepared->required_qubits()) {
-        return false;
-    }
-
-    Qureg qureg = createQureg(static_cast<int>(*prepared->required_qubits()));
-    initZeroState(qureg);
-    auto executed = prepared->execute(qureg);
-    destroyQureg(qureg);
-    return executed.has_value();
-}(); // Prepared owner is gone before the environment is finalized.
-finalizeQuESTEnv();
-return succeeded ? EXIT_SUCCESS : EXIT_FAILURE;
-```
-
-The main binary is `qsvt_bin` (under `out/build/<preset>/src/driver/qsvt`).
-## Theoretical Background
-
-### Quantum Singular Value Transformation (QSVT)
-
-QSVT is a meta-algorithm that enables polynomial transformations of the singular values of a block-encoded matrix. Given a matrix A with block encoding U_A and a target polynomial P(x), QSVT constructs a quantum circuit that implements P(A) with optimal query complexity.
-
-#### Key Concepts:
-
-1. **Block Encoding**: For matrix A with spectral norm α, constructs unitary U such that:
-   \f[
-   U = \begin{bmatrix}
-   \frac{A}{\alpha} & \sqrt{\text{I} - \frac{1}{\alpha^2} A^{\dagger}A} \\
-   \sqrt{\text{I} - \frac{1}{\alpha^2} AA^{\dagger}} & -\frac{A^{\dagger}}{\alpha}
-   \end{bmatrix}
-   \f]
-
-2. **Hermitianisation**: Converts non-Hermitian matrices into Hermitian form for QSVT processing:
-   \f[
-   H = \begin{bmatrix}
-   0 & A \\
-   A^{\dagger} & 0
-   \end{bmatrix}
-   \f]
-
-3. **Quantum Signal Processing (QSP)**: Core subroutine that applies polynomial transformations using alternating controlled rotations and oracle queries.
-
-### Generalized QSVT (GQSVT)
-
-The implementation supports Generalized QSVT, which extends standard QSVT to handle:
-- Non-square matrices
-- Complex polynomial transformations
-- Robust angle-finding algorithms
-- Enhanced numerical stability
-
-## Performance Characteristics
-
-### Query Complexity
-- **Deterministic QSVT**: \f$\mathcal{O}(d)\f$ queries for degree-d polynomial
-- **Space Complexity**: \f$\mathcal{O}(\log{n})\f$ qubits for n×n matrix
-- **Classical Preprocessing**: Polynomial in matrix dimensions
-
-### Simulation Scalability
-- Supports matrices up to ~20 qubits \f$(1M\times1M)\f$ on typical hardware
-- MPI parallelization for distributed simulation
-- Memory-efficient state vector representation
-
-## Roadmap: Deterministic Core, Then Channels and Stochastic QSVT
-
-The current independently shippable milestone is limited to a backend-neutral,
-immutable deterministic circuit DAG and a dedicated QuEST executor. Its
-circuit registry remains unitary; route-level projection and postselection are
-transform metadata and high-level execution operations.
-
-A channel layer will be designed separately after the deterministic API is
-complete. Only that later milestone may introduce probabilistic mixtures,
-projection and postselection as channel operations, partial trace,
-density-matrix execution, sampled trajectories, and stochastic-QSVT
-certificates. There is no provisional public channel, stochastic ensemble,
-density-matrix policy, or random-number API in this milestone. Do not restore or
-adapt the removed sampling prototypes.
-
-Martyn and Rall's "Halving the cost of quantum algorithms with randomization"
-motivates stochastic QSVT as a future research direction, including a target of
-roughly halving average query complexity while retaining the required accuracy.
-
-#### Mathematical Foundation
-
-**Mixing Lemma (Hastings-Campbell)**: For target unitary \f$V\f$ and ensemble \f${U_j}\f$ with probabilities \f${p_j}\f$, the quantum channel \f$\Lambda(\rho) = \sum_j p_j U_j \rho U_{j}^{\dagger}\f$ satisfies:
-
-\f[
-\left\|\mathcal{\Lambda} - \mathcal{V}\right\|_{\diamond} ≤ a^{2} + 2b
-\f]
-
-where \f$a = \text{max}_j \left\|U_j - V\right\|\f$ and \f$b = \left\|\sum_j p_j U_j - V\right\|\f$.
-
-**Polynomial Ensemble Construction**: For target function \f$F(x)\f$ with Chebyshev expansion \f$F(x) = \sum_n c_n T_n(x)\f$, construct polynomials:
-
-\f[
-P_j(x) = \sum_{n=0}^{d/2} c_n T_n(x) + c_{(d/2+j)} T_{(d/2+j)}(x)
-\f]
-
-with probability distribution \f$p_j \propto \left|c_{(d/2+j)}\right|\f$.
-
-#### Research Targets
-
-| Metric | Deterministic QSVT | Stochastic QSVT | Improvement |
-|--------|-------------------|-----------------|-------------|
-| Average Query Complexity | \f$d\f$ | \f$d/2 + \mathcal{O}(1)\f$ | \f$\approx 2\times\f$ speedup |
-| Error Scaling | \f$\mathcal{O}(\varepsilon)\f$ | \f$\mathcal{O}(\varepsilon)\f$ | Same accuracy |
-
-### Future Extensions
-1. **Noise-Aware Stochastic QSP**: Integration with QuEST's noise models
-2. **Hardware-Specific Optimization**: Device-tailored sampling strategies
-3. **Machine Learning Integration**: ML-optimized polynomial ensembles
-4. **Distributed Computing**: Multi-simulator scaling
-
----
-
-## Agent Contribution Guidelines
-
-When making changes as an automated agent, follow these rules to keep diffs safe and reviewable:
-
-- Scope: Make minimal, targeted changes. Avoid broad refactors unless asked.
-- Style: Conform to existing code style (C++23, Eigen idioms, RAII). Prefer concepts/`requires` when appropriate.
-- Docs: Prefer Doxygen comments in headers for public APIs. Keep brief and accurate. Don’t add license headers.
-- Errors: Use `std::optional`/`std::expected` per existing patterns. Avoid exceptions in core paths.
-- Numerics: Respect stability (use Clenshaw for Chebyshev, avoid ill‑conditioned conversions at high degree). Add notes to docs when relevant.
-- Performance: Avoid unnecessary copies; use Eigen expressions and `.eval()` judiciously.
-- Testing: Add or update focused tests next to the code you change. Use existing test presets to run.
-- Build: Keep CMake target names and presets intact. Don’t rename public targets or change install layout.
-- Docs Build: Use `quest-qsvt-docs` target for Doxygen.
-- Paths: Use preset build paths in examples: `out/build/<preset>/...`.
-
-If a task is ambiguous, propose a short plan in your PR or commit message (or update this file’s TODOs) and proceed incrementally.
+When a task is ambiguous, state a short incremental plan and verify each public
+boundary it changes.

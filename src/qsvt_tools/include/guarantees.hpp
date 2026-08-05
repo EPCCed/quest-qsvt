@@ -6,7 +6,16 @@
 
 namespace qsvt_tools::analysis {
 
-/** Recorded theorem premises and observed numerical defects. */
+/**
+ * Recorded theorem premises, finite observations, assumptions, and provenance.
+ *
+ * Boolean fields state which named premises admission established. Optional
+ * defects record observed finite calculations and do not by themselves prove
+ * the corresponding theorem premise. `assumptions` identify facts supplied by
+ * the caller or construction; `provenance` records how evidence was obtained.
+ * Composition combines these fields explicitly rather than inferring missing
+ * evidence.
+ */
 struct ValidationEvidence {
 	bool normalization_semantics = false;
 	bool absolute_block_error_semantics = false;
@@ -35,7 +44,16 @@ struct ValidationEvidence {
 	std::vector<std::string> provenance{};
 };
 
-/** Conditional (alpha, epsilon) block-encoding guarantee. */
+/**
+ * Conditional block-encoding guarantee for a logical block approximating the
+ * represented operator divided by `alpha`.
+ *
+ * `alpha` is finite and positive. `block_error` is the nonnegative absolute
+ * projected-block error, not a relative percentage. `full_oracle_error`, when
+ * present, is a separate full-unitary bound. The guarantee is meaningful only
+ * under its validation premises, assumptions, and provenance; a default or
+ * partially populated value is not automatically certified.
+ */
 struct BlockEncodingGuarantee {
 	double alpha = 1.0;
 	double block_error = 0.0;

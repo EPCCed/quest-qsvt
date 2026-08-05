@@ -14,11 +14,15 @@ set(QUEST_QSVT_DOCUMENTED_INSTALLED_TARGETS
 	quest_qsvt::qsvt_tools
 )
 
+set(QUEST_QSVT_QUEST_ONLY_INSTALLED_TARGETS
+	quest_qsvt::quest_executor
+	quest_qsvt::quest_diagnostics
+	quest_qsvt::hadamard
+)
+
 if(quest_qsvt_ENABLE_QUEST)
 	list(APPEND QUEST_QSVT_DOCUMENTED_INSTALLED_TARGETS
-		quest_qsvt::quest_executor
-		quest_qsvt::quest_diagnostics
-		quest_qsvt::hadamard
+		${QUEST_QSVT_QUEST_ONLY_INSTALLED_TARGETS}
 	)
 endif()
 
@@ -32,12 +36,15 @@ set(QUEST_QSVT_DOCUMENTED_BUILD_TARGETS
 	quest_qsvt::matrix_reader
 	quest_qsvt::state_vector_io
 )
+set(QUEST_QSVT_QUEST_ONLY_BUILD_TARGETS
+	quest_qsvt::convert
+	quest_qsvt::cli_driver
+	quest_qsvt::qsvt_driver
+	quest_qsvt::hadamard_driver
+)
 if(quest_qsvt_ENABLE_QUEST)
 	list(APPEND QUEST_QSVT_DOCUMENTED_BUILD_TARGETS
-		quest_qsvt::convert
-		quest_qsvt::cli_driver
-		quest_qsvt::qsvt_driver
-		quest_qsvt::hadamard_driver
+		${QUEST_QSVT_QUEST_ONLY_BUILD_TARGETS}
 	)
 endif()
 
@@ -141,8 +148,11 @@ if(quest_qsvt_ENABLE_INSTALL AND NOT CMAKE_SKIP_INSTALL_RULES)
 endif()
 
 set(QUEST_QSVT_DOCUMENTED_EXECUTABLES)
+set(QUEST_QSVT_QUEST_ONLY_EXECUTABLES qsvt_bin hadamard_test_bin)
 if(quest_qsvt_ENABLE_QUEST)
-	list(APPEND QUEST_QSVT_DOCUMENTED_EXECUTABLES qsvt_bin hadamard_test_bin)
+	list(APPEND QUEST_QSVT_DOCUMENTED_EXECUTABLES
+		${QUEST_QSVT_QUEST_ONLY_EXECUTABLES}
+	)
 endif()
 
 add_executable(
@@ -232,6 +242,20 @@ list(APPEND _quest_qsvt_documentation_arguments --compiled-examples-configured)
 foreach(_quest_qsvt_example IN LISTS QUEST_QSVT_DOCUMENTED_EXAMPLE_SOURCES)
 	list(APPEND _quest_qsvt_documentation_arguments --compiled-example "${_quest_qsvt_example}")
 endforeach()
+if(NOT quest_qsvt_ENABLE_QUEST)
+	foreach(_quest_qsvt_target IN LISTS QUEST_QSVT_QUEST_ONLY_INSTALLED_TARGETS)
+		list(APPEND _quest_qsvt_documentation_arguments --optional-target "${_quest_qsvt_target}")
+	endforeach()
+	foreach(_quest_qsvt_target IN LISTS QUEST_QSVT_QUEST_ONLY_BUILD_TARGETS)
+		list(APPEND _quest_qsvt_documentation_arguments --optional-build-target "${_quest_qsvt_target}")
+	endforeach()
+	foreach(_quest_qsvt_executable IN LISTS QUEST_QSVT_QUEST_ONLY_EXECUTABLES)
+		list(APPEND _quest_qsvt_documentation_arguments --optional-executable "${_quest_qsvt_executable}")
+	endforeach()
+	list(APPEND _quest_qsvt_documentation_arguments
+		--optional-compiled-example docs/examples/quest_executor.cpp
+	)
+endif()
 
 add_test(
 	NAME documentation.contract

@@ -55,6 +55,14 @@ struct SourceQueryCounts final {
 	auto operator==(SourceQueryCounts const&) const -> bool = default;
 };
 
+/**
+ * Immutable map between a logical vector and an ambient register subspace.
+ *
+ * `ancillas()` fixes logical-sector controls; `query()` orders the ambient
+ * query qubits; the isometry loads/extracts logical amplitudes and the
+ * projector selects the same admitted subspace. Returned references and spans
+ * borrow this layout.
+ */
 class LogicalSubspaceLayout final {
  public:
 	[[nodiscard]] auto ancillas() const noexcept -> circuit::Controls const&;
@@ -80,7 +88,13 @@ class LogicalSubspaceLayout final {
 	friend class detail::StandardQSVTFactoryAccess;
 };
 
-/** Immutable staged unitary applied after an explicit bridge projection. */
+/**
+ * Immutable route continuation applied only after its bridge projection.
+ *
+ * The associated layout identifies the bridge subspace. The continuation is
+ * transform metadata and an execution stage, not a node appended to the main
+ * unitary circuit by callers.
+ */
 class PostselectionContinuation final {
  public:
 	[[nodiscard]] auto layout() const noexcept
@@ -96,7 +110,14 @@ class PostselectionContinuation final {
 	friend class detail::GQSVTFactoryAccess;
 };
 
-/** Runtime projection request separated from theorem extraction metadata. */
+/**
+ * Runtime projection and staging contract separated from unitary DAG shape.
+ *
+ * `input()` is the admitted logical input stage. `output()` is present when
+ * the requested odd/even extraction has a distinct final layout, and
+ * `continuation()` describes any unitary that follows an explicit bridge
+ * projection. Execution must preserve this order.
+ */
 class PostselectionContract final {
  public:
 	[[nodiscard]] auto requested() const noexcept -> GQSVTPostselection;
@@ -121,7 +142,14 @@ class PostselectionContract final {
 	friend class detail::GQSVTFactoryAccess;
 };
 
-/** Absolute probability evidence produced by an explicit projection pipeline.
+/**
+ * Absolute probability evidence produced by an explicit projection pipeline.
+ *
+ * Both fields are measured on the evolving unnormalised register:
+ * `input_probability` follows input projection (or the initial state when no
+ * input projection is required), and `output_probability` follows every main,
+ * bridge, continuation, and output stage. `success_probability()` is the
+ * absolute final mass, never a conditional ratio.
  */
 struct PostselectionResult final {
 	double input_probability{};

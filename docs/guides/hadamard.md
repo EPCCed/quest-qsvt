@@ -130,6 +130,43 @@ first state mutation. Registers and prepared owners are destroyed while the
 QuEST environment is still active. Under MPI, every rank participates in the
 numerical work and only the root rank reports.
 
-For the mathematical derivation and probability distinctions, see
-[Hadamard overlap](../hadamard_overlap.md). For parser details and errors, see
-[CLI and errors](../reference/cli_and_errors.md).
+The installed `quest_qsvt::hadamard` target exposes `prepare_overlap(...)` and
+`run_overlap(...)` overloads for an immutable unitary circuit, `QSVTTransform`,
+or `GQSVTTransform`. Preparation returns a move-only `PreparedOverlap`; repeated
+`observe()` calls reset its internal states and reuse the compiled coherent,
+quadrature, projector, and continuation resources. The object borrows an
+already-active QuEST environment and must be moved, observed, and destroyed
+under the same external synchronization contract as other prepared QuEST
+owners.
+
+### Absolute probability ledger
+
+Let the complete transformed active branch, including requested logical
+projection, be \f$|v\rangle=T_H|\psi\rangle\f$. The retained coherent state is
+
+\f[
+ |\Omega\rangle=\frac{1}{\sqrt2}
+ \left(|\mathrm{inactive}\rangle|\phi\rangle+
+       |\mathrm{active}\rangle|v\rangle\right).
+\f]
+
+The total retained mass and absolute active-branch mass are
+
+\f[
+ E=\lVert\Omega\rVert^2=\frac{1+\lVert v\rVert^2}{2},
+ \qquad A=\frac{\lVert v\rVert^2}{2}.
+\f]
+
+Real and imaginary readout produce absolute zero probabilities
+\f$R_0=(E+\operatorname{Re}\langle\phi|v\rangle)/2\f$ and
+\f$I_0=(E+\operatorname{Im}\langle\phi|v\rangle)/2\f$. `OverlapResult`
+retains those absolute values, their explicit divisions by \f$E\f$, the scaled
+complex overlap, and the transformed-state norm. It never substitutes a
+conditional probability for absolute retained mass. `overlap_modulus` is the
+magnitude of the reference overlap; `transformed_state_norm` is the norm of
+the complete transformed branch, so the two need not agree.
+
+For parser details and errors, see
+[CLI and errors](../reference/cli_and_errors.md). The ownership and staged
+projection mechanics are developed in
+[QuEST execution](../architecture/quest_execution.md).

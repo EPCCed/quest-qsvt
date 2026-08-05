@@ -142,6 +142,23 @@ Choose checks that intersect the changed boundary:
 The exact commands and opt-in distinctions are in
 [testing, oracles, and benchmarks](../reference/testing_oracles_and_benchmarks.md).
 
+## Repository test infrastructure
+
+Filesystem fixtures use the move-only `test::support::TempDirectory` from
+`test/support/test_helpers.hpp`. `create()` atomically claims a validated
+`quest-qsvt-<prefix>-<uuidv4>` directory below the system temporary root;
+`child()` accepts one safe path component. Explicit cleanup reports failure,
+the destructor performs best-effort cleanup, and move assignment transfers
+ownership only after destination cleanup succeeds. Tests should not introduce
+fixed temporary paths or a second sandbox owner.
+
+Production-private QSVT headers are admitted only through the non-installed
+`qsvt_circuit_test_access`, `qsvt_executor_test_access`,
+`qsvt_transform_test_access`, and `qsvt_hadamard_test_access` targets. Their
+exact header file sets preserve one-consumer seams without broad include
+directories or accidental installation. Public-header checks are separate:
+they compile every installed header file set through its supported target.
+
 ## Reporting standard
 
 A completion claim should include:

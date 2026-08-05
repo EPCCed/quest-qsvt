@@ -1,5 +1,9 @@
 # Slide Deck Issues (Slides 3-13)
 
+> **Historical resolution ledger.** This dated review is preserved as project
+> provenance and is excluded from the active manual. See the
+> [active manual](../../index.md) for current theory and architecture.
+
 This document combines the executive summary and full remediation report for the issues reported in `Quest-qsvt issues.pptx` (slides 3-13).
 
 Scope:

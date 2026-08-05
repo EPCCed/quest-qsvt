@@ -2,6 +2,7 @@
 
 #include <CLI/CLI.hpp>
 #include <CLI/ExtraValidators.hpp>
+#include <config/config.hpp>
 
 #include <cstdlib>
 #include <expected>
@@ -261,7 +262,7 @@ void set_log_level(RootArgs const& root) {
 }
 
 auto configure_root(CLI::App& app) -> RootFlagOptions {
-	app.set_version_flag("--version", "1.0.0");
+	app.set_version_flag("--version", quest_qsvt::cmake::project_version.data());
 	app.failure_message(CLI::FailureMessage::help);
 	app.require_subcommand(1);
 	app.subcommand_fallthrough(false);
