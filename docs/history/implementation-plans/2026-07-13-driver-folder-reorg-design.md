@@ -1,5 +1,12 @@
 # Driver Folder Reorganization — Design
 
+> **Historical design specification (July 2026).** The reorganization described
+> here has been completed. Use the [current manual](../../index.md) and [CMake
+> target reference](../../reference/cmake_and_targets.md) for supported paths,
+> presets, and targets. In particular, references below to
+> `clion-clang-debug` describe the historical workflow and are not current
+> commands; the body is preserved as implementation evidence.
+
 **Goal:** Split the flat driver source and test folders by workflow, with each
 workflow owning its CMake declarations. Use CMake header file sets instead of
 manual include-directory declarations and use OBJECT libraries for the three
