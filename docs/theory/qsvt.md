@@ -10,51 +10,51 @@ give a useful cosine-sine derivation.
 
 Let the source encoding satisfy
 
-\[
+\f[
  L^\dagger U R\approx A/\alpha.
-\]
+\f]
 
 The public builder accepts either `WxSymmetricPhases<double>` or
 `WxLaurentPhases<double>`. It does not accept an untagged vector or expose the
 internal canonical-response phase type as a public overload. The convention is
 first lowered as described in [QSP conventions](qsp_conventions.md), producing
-projector phases \(E_0,\ldots,E_d\).
+projector phases \f$E_0,\ldots,E_d\f$.
 
-The transform's `normalization()` is \(\alpha\), and the scalar polynomial acts
-on \(A/\alpha\). The number of source-oracle calls is exactly the degree
-\(d\), including zero calls at degree zero.
+The transform's `normalization()` is \f$\alpha\f$, and the scalar polynomial acts
+on \f$A/\alpha\f$. The number of source-oracle calls is exactly the degree
+\f$d\f$, including zero calls at degree zero.
 
 ## Alternating route
 
-The implementation walks backward from \(E_d\) to \(E_0\). Phase \(E_k\) is
-applied to the right projected subspace when \(k\) has the same parity as
-\(d\), and to the left projected subspace otherwise. Between \(E_k\) and
-\(E_{k-1}\), it uses
+The implementation walks backward from \f$E_d\f$ to \f$E_0\f$. Phase \f$E_k\f$ is
+applied to the right projected subspace when \f$k\f$ has the same parity as
+\f$d\f$, and to the left projected subspace otherwise. Between \f$E_k\f$ and
+\f$E_{k-1}\f$, it uses
 
-\[
+\f[
  \begin{cases}
  U,&k\equiv d\pmod2,\\
  U^\dagger,&k\not\equiv d\pmod2.
  \end{cases}
-\]
+\f]
 
 ![The standard route alternates right and left projector phases with forward and adjoint source queries.](../figures/standard_qsvt_sequence.svg)
 
 Expanded at the high-degree end, the rounds are
 
-\[
+\f[
  E_d^{(R)}\;U\;E_{d-1}^{(L)}\;U^\dagger\;
  E_{d-2}^{(R)}\;U\;\cdots.
-\]
+\f]
 
-For even \(d\), the tail is \(E_0^{(R)}\). For odd \(d\), it is
-\(E_1^{(R)}UE_0^{(L)}\). The expression above is a schedule description in the
+For even \f$d\f$, the tail is \f$E_0^{(R)}\f$. For odd \f$d\f$, it is
+\f$E_1^{(R)}UE_0^{(L)}\f$. The expression above is a schedule description in the
 repository's circuit recording order; it should not be read as an independent
 choice of operator-composition typography.
 
 The circuit multiplexes the positive and conjugate responses with a response
-ancilla. The conjugate branch uses \(-E_k\). Response-basis wrappers and a
-degree-dependent readout \(R_z\) correction combine the branches into the
+ancilla. The conjugate branch uses \f$-E_k\f$. Response-basis wrappers and a
+degree-dependent readout \f$R_z\f$ correction combine the branches into the
 installed standard transform. These operations are included in the immutable
 circuit rather than represented as route-level postselection.
 
@@ -62,9 +62,9 @@ circuit rather than represented as route-level postselection.
 
 The focused recording tests make the boundary cases concrete:
 
-- \(d=0\): one right-subspace phase and no source oracle;
-- \(d=1\): right phase, forward \(U\), left phase;
-- \(d=2\): right phase, forward \(U\), left phase, adjoint \(U^\dagger\),
+- \f$d=0\f$: one right-subspace phase and no source oracle;
+- \f$d=1\f$: right phase, forward \f$U\f$, left phase;
+- \f$d=2\f$: right phase, forward \f$U\f$, left phase, adjoint \f$U^\dagger\f$,
   right phase.
 
 The tests check the exact phase values after convention conversion, the
@@ -93,24 +93,24 @@ immutable circuit and use its layout contract explicitly.
 
 ## What polynomial is extracted?
 
-For a valid degree-\(d\) phase sequence whose response is a polynomial \(p\),
-the parity is fixed by \(d\). On singular values of \(A/\alpha\), the route
+For a valid degree-\f$d\f$ phase sequence whose response is a polynomial \f$p\f$,
+the parity is fixed by \f$d\f$. On singular values of \f$A/\alpha\f$, the route
 extracts
 
-\[
+\f[
  \sum_j p(\sigma_j/\alpha)
    |u_j\rangle\langle v_j|
-\]
+\f]
 
-for odd \(d\), and
+for odd \f$d\f$, and
 
-\[
+\f[
  \sum_j p(\sigma_j/\alpha)
    |v_j\rangle\langle v_j|
    +p(0)\Pi_{\ker A}
-\]
+\f]
 
-for even \(d\). Numerical execution tests compare the full extracted operator,
+for even \f$d\f$. Numerical execution tests compare the full extracted operator,
 not only individual amplitudes, for square, rectangular, padded, zero, and
 rank-deficient inputs and for all locked py-qsp phase fixtures.
 
@@ -120,26 +120,26 @@ Construction records facts it can derive, including route/layout consistency,
 degree/phase agreement, response linkage, and required parity. A standard
 analytical report is certified only when all eleven theorem premises are
 present; successful circuit construction alone is insufficient. If the source
-has absolute block error \(\varepsilon\), the implemented theorem term is
+has absolute block error \f$\varepsilon\f$, the implemented theorem term is
 
-\[
+\f[
  4d\sqrt{\varepsilon/\alpha}.
-\]
+\f]
 
-If a separate full-oracle error \(\delta\) is supplied, the report also adds
-the telescoping term \(d\delta\). The detailed premise and error semantics are
+If a separate full-oracle error \f$\delta\f$ is supplied, the report also adds
+the telescoping term \f$d\delta\f$. The detailed premise and error semantics are
 in [Guarantees and numerics](guarantees_and_numerics.md).
 
 ## Worked layout example
 
-Suppose \(A\) is \(1\times2\), with distinct left and right isometries, and the
-phase sequence contains four phases. Then \(d=3\):
+Suppose \f$A\f$ is \f$1\times2\f$, with distinct left and right isometries, and the
+phase sequence contains four phases. Then \f$d=3\f$:
 
 1. the circuit makes three source calls in the orientation pattern
-   \(U,U^\dagger,U\);
+   \f$U,U^\dagger,U\f$;
 2. the logical input is right;
 3. the logical output is left;
-4. the polynomial is evaluated on \(\sigma/\alpha\);
+4. the polynomial is evaluated on \f$\sigma/\alpha\f$;
 5. no standard `PostselectionResult` is produced by a high-level transform
    execution overload.
 

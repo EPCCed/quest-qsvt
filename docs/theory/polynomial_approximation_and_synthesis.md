@@ -18,31 +18,31 @@ function.
 `Polynomial<Scalar, Basis>` stores coefficients in increasing basis order.
 For non-Laurent bases,
 
-\[
+\f[
  p(x)=\sum_{k=0}^{N-1}c_k B_k(x),
-\]
+\f]
 
 and the stored offset is forced to zero. The supported bases are:
 
-| Basis | \(B_k\) and parameters | Evaluation route |
+| Basis | \f$B_k\f$ and parameters | Evaluation route |
 |---|---|---|
-| Monomial | \(x^k\) | Horner evaluation. |
-| Chebyshev | \(T_k(x)\) | Clenshaw recurrence. |
+| Monomial | \f$x^k\f$ | Horner evaluation. |
+| Chebyshev | \f$T_k(x)\f$ | Clenshaw recurrence. |
 | Hermite | Physicists' form by default; `hermite_kind=0` selects probabilists' form. | Three-term recurrence. |
-| Laguerre | Generalized Laguerre with `alpha`, default \(0\). | Three-term recurrence. |
-| Jacobi | Jacobi with `alpha` and `beta`, both default \(0\). | Three-term recurrence. |
-| Laurent | \(z^k\) for positive or negative integer \(k\). | Shifted Horner evaluation. |
+| Laguerre | Generalized Laguerre with `alpha`, default \f$0\f$. | Three-term recurrence. |
+| Jacobi | Jacobi with `alpha` and `beta`, both default \f$0\f$. | Three-term recurrence. |
+| Laurent | \f$z^k\f$ for positive or negative integer \f$k\f$. | Shifted Horner evaluation. |
 
-For a Laurent polynomial with offset \(m\), coefficient `c[i]` multiplies
-\(z^{m+i}\):
+For a Laurent polynomial with offset \f$m\f$, coefficient `c[i]` multiplies
+\f$z^{m+i}\f$:
 
-\[
+\f[
  p(z)=\sum_{i=0}^{N-1}c_i z^{m+i}.
-\]
+\f]
 
 The numerical support is the exponent set whose coefficients exceed a supplied
 tolerance. Trimming leading Laurent zeros advances the offset so the function
-does not change. At \(z=0\), negative support is a pole; the real evaluation
+does not change. At \f$z=0\f$, negative support is a pole; the real evaluation
 path reports positive infinity rather than pretending the value is finite.
 
 The parameter comments give the mathematical domains for generalized
@@ -54,22 +54,25 @@ construction as proof that every orthogonality condition holds.
 
 Standard QSP synthesis first converts its target to Chebyshev form. Significant
 coefficients must be real and occupy a single parity class: only even indices
-or only odd indices. If the Chebyshev degree is \(d\), the conversion to the
-Laurent variable \(z=e^{2i\theta}\) maps
+or only odd indices. If the Chebyshev degree is \f$d\f$, set
+\f$x=\cos\theta\f$ and \f$z=e^{2i\theta}\f$. The implementation includes the
+degree carrier \f$e^{id\theta}\f$, so the correspondence is
 
-\[
- c_kT_k(x)\longmapsto
+\f[
+ e^{id\theta}c_kT_k(\cos\theta)\longmapsto
  \frac{c_k}{2}
  \left(z^{(d+k)/2}+z^{(d-k)/2}\right).
-\]
+\f]
 
-The common parity ensures both exponents are integers. Mixed significant
-parity is rejected as an invalid classic-QSP target.
+This follows from \f$T_k(\cos\theta)=\cos(k\theta)\f$. The carrier shifts both
+Fourier exponents into the stored analytic range, and the common parity ensures
+both powers of \f$z\f$ are integers. Mixed significant parity is rejected as an
+invalid classic-QSP target.
 
 The general polynomial conversion layer provides direct
 Chebyshev–monomial, monomial–orthogonal, and selected Laurent conversions.
 Chebyshev to Laurent builds the symmetric coefficient pair implied by
-\(T_k\). Laurent to Chebyshev is accepted only when positive and negative
+\f$T_k\f$. Laurent to Chebyshev is accepted only when positive and negative
 coefficients have the required symmetry. Laurent to monomial rejects negative
 allocated exponents.
 
@@ -81,28 +84,33 @@ a proof that every high-degree conversion is accurate.
 ## Contractivity and completion
 
 Unitary signal processing requires a bounded response. The Weiss completion
-implemented here begins with a Laurent target \(B\) and requires the strict
-condition
+implemented here begins with a Laurent target \f$B\f$. Mathematically it
+requires strict contractivity,
 
-\[
+\f[
  \lVert B\rVert_\infty<1.
-\]
+\f]
+
+The effective numerical admission has a tolerance margin. With computed disc
+supremum \f$s\f$ and \f$\eta=1-s\f$, the implementation rejects
+\f$\eta\leq\mathrm{tol}\f$; equivalently, it admits only computed
+\f$s<1-\mathrm{tol}\f$.
 
 It samples the unit circle, forms
 
-\[
+\f[
  r(e^{i\theta})=\tfrac12\log\left(1-|B(e^{i\theta})|^2\right),
-\]
+\f]
 
 applies a discrete Schwarz transform, exponentiates, interpolates, and retains
-the completion support required for \(A\). A successful pair should satisfy
+the completion support required for \f$A\f$. A successful pair should satisfy
 
-\[
+\f[
  |A(z)|^2+|B(z)|^2\approx1
  \qquad (|z|=1).
-\]
+\f]
 
-The implementation measures the residual in an \(\ell_2\) coefficient norm,
+The implementation measures the residual in an \f$\ell_2\f$ coefficient norm,
 increases the sample count on successive attempts, and rejects non-finite,
 non-contractive, or non-convergent inputs. A value at the contractivity
 boundary is not silently clipped into the open unit ball.
@@ -112,40 +120,40 @@ boundary is not silently clipped into the open unit ball.
 After completion, the inverse nonlinear Fourier transform factors the paired
 Laurent data into reflection coefficients. The classic path requires those
 coefficients to be real within tolerance and returns scalar QSP angles. The
-generalized path maps a reflection coefficient \(\gamma_j\) to
+generalized path maps a reflection coefficient \f$\gamma_j\f$ to
 
-\[
+\f[
  \psi_j=\arctan|\gamma_j|,
  \qquad \phi_j=\arg(\gamma_j),
-\]
+\f]
 
-and constructs explicit \(2\times2\) controls
+and constructs explicit \f$2\times2\f$ controls
 
-\[
+\f[
  C(\psi,\phi)=
  \begin{bmatrix}
  \cos\psi&e^{i\phi}\sin\psi\\
  -e^{-i\phi}\sin\psi&\cos\psi
  \end{bmatrix}.
-\]
+\f]
 
 The final returned control is right-multiplied by
 
-\[
+\f[
  K=\begin{bmatrix}0&-1\\1&0\end{bmatrix},
-\]
+\f]
 
 which moves the synthesized response from the upper-right to the upper-left
 entry. GQSVT control admission later removes this known final factor and checks
 the structural convention.
 
 For the low-level `solve_reflection` operation, a Laurent support beginning at
-\(m\) is normalized by multiplication with \(z^{-m}\). The higher-level GQSP
+\f$m\f$ is normalized by multiplication with \f$z^{-m}\f$. The higher-level GQSP
 entry point has a different contract: it rejects negative support and preserves
 positive support by zero-padding down to exponent zero. This distinction is
 covered by focused tests and is important when interpreting delays.
 
-A zero generalized target produces one final \(K\) control. The classic and
+A zero generalized target produces one final \f$K\f$ control. The classic and
 generalized entry points reject empty or non-finite data and propagate typed
 completion and NLFT failures.
 
@@ -156,20 +164,20 @@ guarantee outside the validated input and parameter regime of this code.
 ## Remez approximation
 
 The Remez routine constructs a practical minimax Chebyshev approximation on a
-finite interval. For degree \(d\), it starts from \(d+2\) Chebyshev-distributed
+finite interval. For degree \f$d\f$, it starts from \f$d+2\f$ Chebyshev-distributed
 exchange points and solves the alternating linear system for the coefficients
 and error amplitude. It then searches for extrema of the error function,
 includes interval endpoints, and exchanges the weakest point. Convergence is
 based on relative and absolute equioscillation tolerances.
 
 Critical-point discovery uses roots of the first derivative. Interval Newton
-steps contract an interval \(X\) using
+steps contract an interval \f$X\f$ using
 
-\[
+\f[
  N(X)=m-\frac{f(m)}{f'(X)},\qquad m=\operatorname{mid}(X),
-\]
+\f]
 
-then intersect \(N(X)\) with \(X\). If \(f'(X)\) contains zero or the step
+then intersect \f$N(X)\f$ with \f$X\f$. If \f$f'(X)\f$ contains zero or the step
 does not contract sufficiently, the solver bisects. The second derivative's
 interval sign classifies a local minimum or maximum. If its interval contains
 zero, the implementation's `InflectionPoint` label is conservative naming for
@@ -182,7 +190,7 @@ therefore understates the dense-scan part of current behavior.
 
 ## Solver controls and typed failures
 
-`QSPParams` defaults to tolerance \(10^{-12}\), `max_iterations=1000`, and
+`QSPParams` defaults to tolerance \f$10^{-12}\f$, `max_iterations=1000`, and
 non-verbose operation. The tolerance must be finite and positive and the
 iteration limit must be nonzero. Failures distinguish convergence, invalid
 parameters, invalid polynomial data, unsupported basis conversion,
@@ -198,15 +206,15 @@ interchangeable estimates of approximation error.
 
 Let
 
-\[
+\f[
  p(x)=0.2T_0(x)+0.3T_2(x).
-\]
+\f]
 
-The significant Chebyshev indices are even and \(d=2\), so classic conversion
-is admissible. It contributes Laurent terms at exponents \(0,1,2\): the
-\(T_0\) contribution duplicates at exponent one and the implementation's
+The significant Chebyshev indices are even and \f$d=2\f$, so classic conversion
+is admissible. It contributes Laurent terms at exponents \f$0,1,2\f$: the
+\f$T_0\f$ contribution duplicates at exponent one and the implementation's
 accumulation restores its full constant contribution. Adding a nonzero
-\(T_1\) coefficient would mix parity and the classic path would reject the
+\f$T_1\f$ coefficient would mix parity and the classic path would reject the
 target before Weiss completion.
 
 For generalized synthesis, the public polynomial payload route removes the

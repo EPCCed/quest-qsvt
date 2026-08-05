@@ -8,8 +8,8 @@ layouts, extraction, and source-query costs are different.
 
 ## Controls and degree
 
-The synthesis layer returns a `GQSPControlSequence` of \(d+1\) unitary
-\(2\times2\) gates. `GQSVTControls` is a strong admitted type with three forms:
+The synthesis layer returns a `GQSPControlSequence` of \f$d+1\f$ unitary
+\f$2\times2\f$ gates. `GQSVTControls` is a strong admitted type with three forms:
 
 - **direct**, for the full GQSP response;
 - **reduced odd**, for the multiplication construction of an odd target;
@@ -19,9 +19,9 @@ Admission rejects empty, non-finite, non-unitary, or structurally incompatible
 control sequences. It checks the Ni control convention and removes the known
 final
 
-\[
+\f[
  K=\begin{bmatrix}0&-1\\1&0\end{bmatrix}
-\]
+\f]
 
 factor. The transform degree is the number of remaining signal steps,
 `controls.size() - 1`. Raw matrices are not accepted in place of this admitted
@@ -55,7 +55,7 @@ strict. It requires:
 3. the same left and right layout and the same projector handle;
 4. projected-Hermitian classification; and
 5. an observed full-oracle Hermiticity defect no greater than the route's fixed
-   \(10^{-12}\) threshold.
+   \f$10^{-12}\f$ threshold.
 
 The projected encoding's `projected_hermitian()` flag is classified using an
 admission tolerance supplied at encoding construction. It is therefore only
@@ -65,11 +65,11 @@ threshold. Likewise, equal-looking projected matrices with distinct layout
 identities do not satisfy the shared-layout requirement. `Auto` falls back to
 Hermitianization in these cases.
 
-The direct circuit adds one response qubit. For degree \(d\), it makes
+The direct circuit adds one response qubit. For degree \f$d\f$, it makes
 
-\[
+\f[
  N_U=d,\qquad N_{U^\dagger}=0.
-\]
+\f]
 
 It uses the same shared source subspace for input and qubitized reflection and
 publishes no odd/even output projection. Its parity is `None`; extraction is
@@ -83,29 +83,29 @@ projected encoding. It adds two qubits:
 
 - a response qubit selecting the GQSP response;
 - a sector qubit implementing
-  \(\overline U=\left[\begin{smallmatrix}0&U\\U^\dagger&0\end{smallmatrix}\right]\).
+  \f$\overline U=\left[\begin{smallmatrix}0&U\\U^\dagger&0\end{smallmatrix}\right]\f$.
 
 One barred-oracle use contains one forward and one adjoint use of the original
-source, controlled on opposite sector values. Therefore degree \(d\) records
+source, controlled on opposite sector values. Therefore degree \f$d\f$ records
 
-\[
+\f[
  N_U=d,\qquad N_{U^\dagger}=d.
-\]
+\f]
 
 The query register shifts the source qubits by two. For parity-selecting
 requests, the input is the right source isometry in the sector-one branch:
 
-\[
+\f[
  |0\rangle_{\rm response}|1\rangle_{\rm sector}R.
-\]
+\f]
 
 Odd extraction publishes the left isometry in sector zero; even extraction
 returns to the right isometry in sector one. With request `None`, the layout
 instead retains the doubled theorem isometry
 
-\[
+\f[
  \overline J=\operatorname{diag}(L,R)
-\]
+\f]
 
 and has no runtime output projection. Thus `None` is not shorthand for applying
 both odd and even postselections.
@@ -113,44 +113,44 @@ both odd and even postselections.
 ## Multiplication route
 
 The multiplication route first constructs a projected encoding of the positive
-operator \(A^\dagger A/\alpha^2\). Its signal variable is
+operator \f$A^\dagger A/\alpha^2\f$. Its signal variable is
 
-\[
+\f[
  t=(\sigma/\alpha)^2.
-\]
+\f]
 
-For an even target \(p_{\rm e}(x)\), synthesis supplies the reduced polynomial
+For an even target \f$p_{\rm e}(x)\f$, synthesis supplies the reduced polynomial
 
-\[
+\f[
  q_{\rm e}(t)=p_{\rm e}(\sqrt t).
-\]
+\f]
 
-For an odd target \(p_{\rm o}(x)\), it supplies
+For an odd target \f$p_{\rm o}(x)\f$, it supplies
 
-\[
+\f[
  q_{\rm o}(t)=\frac{p_{\rm o}(\sqrt t)}{\sqrt t},
-\]
+\f]
 
 with the value at zero defined by the removable limit implied by odd parity.
-The product core alternates forward \(U\), a left-subspace reflection,
-adjoint \(U^\dagger\), and a right-subspace reflection. It requires matching
+The product core alternates forward \f$U\f$, a left-subspace reflection,
+adjoint \f$U^\dagger\f$, and a right-subspace reflection. It requires matching
 query layouts and unconditional source subspaces.
 
-If the reduced-control degree is \(d\), even extraction ends in the right
+If the reduced-control degree is \f$d\f$, even extraction ends in the right
 space and uses
 
-\[
+\f[
  N_U=d,\qquad N_{U^\dagger}=d.
-\]
+\f]
 
 Odd extraction first projects the product result onto the right bridge space,
-then executes a separately frozen final forward \(U\) continuation to reach
+then executes a separately frozen final forward \f$U\f$ continuation to reach
 the left space:
 
-\[
+\f[
  N_U=d+1,
  \qquad N_{U^\dagger}=d.
-\]
+\f]
 
 The separately retained continuation is part of the public postselection
 contract, not merely an optimization detail. At degree zero, even multiplication
@@ -172,8 +172,8 @@ layouts exist:
 norms of the possibly already subnormalised register. `success_probability()`
 returns the absolute output probability; it is not automatically divided by
 the input probability. For example, the execution tests record input
-probability \(0.25\) and output probability \(0.03125\), and success is
-\(0.03125\), not \(0.125\).
+probability \f$0.25\f$ and output probability \f$0.03125\f$, and success is
+\f$0.03125\f$, not \f$0.125\f$.
 
 `condition()` is a separate mutation. It rescales by the recorded output
 probability only after checking that the current register norm still matches

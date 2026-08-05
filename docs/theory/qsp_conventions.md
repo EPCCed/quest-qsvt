@@ -8,24 +8,24 @@ canonical response before standard QSVT construction.
 
 ## The `Wx` phase order
 
-For phases \(\Phi=(\phi_0,\ldots,\phi_d)\), the repository's QSP oracle uses
+For phases \f$\Phi=(\phi_0,\ldots,\phi_d)\f$, the repository's QSP oracle uses
 
-\[
+\f[
  U_\Phi(x)=R_z(\phi_0)
    \prod_{j=1}^{d}\left(W_x(x)R_z(\phi_j)\right),
-\]
+\f]
 
-where the product is ordered from lower to higher \(j\),
+where the product is ordered from lower to higher \f$j\f$,
 
-\[
+\f[
  R_z(\phi)=\begin{bmatrix}e^{i\phi}&0\\0&e^{-i\phi}\end{bmatrix},
  \qquad
  W_x(x)=\begin{bmatrix}
  x&i\sqrt{1-x^2}\\i\sqrt{1-x^2}&x
  \end{bmatrix}.
-\]
+\f]
 
-A sequence of \(d+1\) phases has degree \(d\). A single phase is therefore a
+A sequence of \f$d+1\f$ phases has degree \f$d\f$. A single phase is therefore a
 valid degree-zero sequence; it contains no signal query.
 
 ## Installed public phase types
@@ -34,15 +34,15 @@ Standard QSVT has public overloads for exactly two strong types:
 
 | Public type | Convention tag | Public response | Admission |
 |---|---|---|---|
-| `WxSymmetricPhases` | `pyqsp-wx-symmetric` | \(\operatorname{Im}(U_{00})\) | Nonempty, finite, and symmetric modulo \(2\pi\) within a positive finite tolerance. |
-| `WxLaurentPhases` | `pyqsp-wx-laurent` | \(\operatorname{Re}\langle +|U|+\rangle\) | Nonempty and finite; no symmetry requirement. |
+| `WxSymmetricPhases` | `pyqsp-wx-symmetric` | \f$\operatorname{Im}(U_{00})\f$ | Nonempty, finite, and symmetric modulo \f$2\pi\f$ within a finite non-negative tolerance. |
+| `WxLaurentPhases` | `pyqsp-wx-laurent` | \f$\operatorname{Re}\langle +|U|+\rangle\f$ | Nonempty and finite; no symmetry requirement. |
 
 The internal `CanonicalWxImagU00Phases` also uses
-\(\operatorname{Im}(U_{00})\), but it has private construction and is not a
+\f$\operatorname{Im}(U_{00})\f$, but it has private construction and is not a
 JSON or installed standard-QSVT input convention. This boundary prevents an
 internal lowering form from being mistaken for a supported interchange format.
 
-Symmetric admission compares mirrored phases modulo \(2\pi\), so phases that
+Symmetric admission compares mirrored phases modulo \f$2\pi\f$, so phases that
 differ by whole turns represent the same symmetry class. It rejects an empty
 sequence, any non-finite phase, an invalid tolerance, and a sequence whose
 mirrored entries are not equivalent. Laurent admission rejects empty and
@@ -51,13 +51,13 @@ non-finite input but intentionally does not impose mirror symmetry.
 ## Laurent gauge lowering
 
 The Laurent response is converted to the canonical `imag(U00)` response by
-adding \(\pi/2\) to the first phase only:
+adding \f$\pi/2\f$ to the first phase only:
 
-\[
+\f[
  (\phi_0,\phi_1,\ldots,\phi_d)
  \longmapsto
  (\phi_0+\tfrac{\pi}{2},\phi_1,\ldots,\phi_d).
-\]
+\f]
 
 Symmetric phases pass through unchanged. This is a response-convention gauge,
 not a reversal or a change in polynomial degree. The py-qsp 0.2.0 oracle
@@ -70,23 +70,23 @@ response after lowering; both reproduce the stored target samples.
 
 The standard-QSVT circuit uses projected-subspace phase operations rather than
 the raw `Wx` rotations. After canonical response lowering, a phase sequence is
-converted componentwise to \(E=(E_0,\ldots,E_d)\):
+converted componentwise to \f$E=(E_0,\ldots,E_d)\f$:
 
-\[
+\f[
  E_j=\begin{cases}
  \phi_j-\pi/4,&j=0\text{ or }j=d,\\
  \phi_j-\pi/2,&0<j<d.
  \end{cases}
-\]
+\f]
 
 For degree zero the only phase is both endpoints, so both endpoint corrections
 apply and
 
-\[
+\f[
  E_0=\phi_0-\pi/2.
-\]
+\f]
 
-That special case is explicitly tested. A generic “subtract \(\pi/4\) from
+That special case is explicitly tested. A generic “subtract \f$\pi/4\f$ from
 each end” implementation that touches the sole element only once would be
 wrong.
 
@@ -94,18 +94,18 @@ The negative-response branch used by standard QSVT applies the negated
 projector phases. The canonical conjugate-response phase map is also defined
 explicitly:
 
-\[
+\f[
  \phi'_0=\pi-\phi_0 \quad (d=0),
-\]
+\f]
 
-and, for \(d>0\),
+and, for \f$d>0\f$,
 
-\[
+\f[
  \phi'_j=\begin{cases}
  \pi/2-\phi_j,&j\in\{0,d\},\\
  \pi-\phi_j,&0<j<d.
  \end{cases}
-\]
+\f]
 
 These transformations are code-level convention identities. They should not
 be replaced by an algebraically plausible gauge unless the response oracle and
@@ -113,18 +113,18 @@ transform tests are changed together.
 
 ## A small fixture-anchored example
 
-Consider public Laurent phases \((0.1,-0.2)\). Admission gives degree one.
+Consider public Laurent phases \f$(0.1,-0.2)\f$. Admission gives degree one.
 Canonical lowering gives
 
-\[
+\f[
  (0.1+\pi/2,-0.2),
-\]
+\f]
 
 and projector conversion then gives
 
-\[
+\f[
  (0.1+\pi/4,-0.2-\pi/4).
-\]
+\f]
 
 The corresponding standard-QSVT transform has one oracle query. Its
 phase/layout schedule is described in [Standard QSVT](qsvt.md). This example
@@ -134,13 +134,13 @@ numbers synthesize a particular target polynomial.
 ## Response verification
 
 The locked oracle data under `test/data/qsp_oracles/` cover degree zero, odd and
-even degrees, gauge cases, and phase ordering. For each sample \(x\), the tests
-form the complete \(2\times2\) signal matrix and read the observable associated
+even degrees, gauge cases, and phase ordering. For each sample \f$x\f$, the tests
+form the complete \f$2\times2\f$ signal matrix and read the observable associated
 with the tagged convention:
 
-- symmetric `Wx`: \(\operatorname{Im}(U_{00})\);
-- Laurent `Wx`: \(\operatorname{Re}\langle+|U|+\rangle\);
-- either public form after lowering: \(\operatorname{Im}(U_{00})\).
+- symmetric `Wx`: \f$\operatorname{Im}(U_{00})\f$;
+- Laurent `Wx`: \f$\operatorname{Re}\langle+|U|+\rangle\f$;
+- either public form after lowering: \f$\operatorname{Im}(U_{00})\f$.
 
 This is stronger than comparing phase arrays: it tests the phase order, signal
 matrix, response observable, and lowering as one contract.
