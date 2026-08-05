@@ -1,3 +1,19 @@
+function(_quest_qsvt_canonicalize_existing_paths OUTPUT)
+	set(_quest_qsvt_canonical_paths)
+	foreach(_quest_qsvt_path IN LISTS ARGN)
+		if(NOT EXISTS "${_quest_qsvt_path}")
+			message(FATAL_ERROR "Doxygen input path does not exist: ${_quest_qsvt_path}")
+		endif()
+		file(
+			REAL_PATH "${_quest_qsvt_path}"
+			_quest_qsvt_canonical_path
+			BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+		)
+		list(APPEND _quest_qsvt_canonical_paths "${_quest_qsvt_canonical_path}")
+	endforeach()
+	set("${OUTPUT}" "${_quest_qsvt_canonical_paths}" PARENT_SCOPE)
+endfunction()
+
 function(_quest_qsvt_append_public_header_set TARGET OUTPUT)
 	get_target_property(_quest_qsvt_header_sets "${TARGET}" INTERFACE_HEADER_SETS)
 	foreach(_quest_qsvt_header_set IN LISTS _quest_qsvt_header_sets)
@@ -12,9 +28,23 @@ function(_quest_qsvt_append_public_header_set TARGET OUTPUT)
 endfunction()
 
 function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
+	_quest_qsvt_canonicalize_existing_paths(
+		_quest_qsvt_doxygen_roots
+		"${PROJECT_SOURCE_DIR}"
+		"${CMAKE_CURRENT_BINARY_DIR}"
+	)
+	list(GET _quest_qsvt_doxygen_roots 0 _quest_qsvt_doxygen_source_root)
+	list(GET _quest_qsvt_doxygen_roots 1 _quest_qsvt_doxygen_binary_root)
+
 	# If not specified, use the top readme file as the first page
-	if((NOT DOXYGEN_USE_MDFILE_AS_MAINPAGE) AND EXISTS "${PROJECT_SOURCE_DIR}/README.md")
-		set(DOXYGEN_USE_MDFILE_AS_MAINPAGE "${PROJECT_SOURCE_DIR}/README.md")
+	if((NOT DOXYGEN_USE_MDFILE_AS_MAINPAGE) AND EXISTS "${_quest_qsvt_doxygen_source_root}/README.md")
+		set(DOXYGEN_USE_MDFILE_AS_MAINPAGE "${_quest_qsvt_doxygen_source_root}/README.md")
+	endif()
+	if(DOXYGEN_USE_MDFILE_AS_MAINPAGE)
+		_quest_qsvt_canonicalize_existing_paths(
+			DOXYGEN_USE_MDFILE_AS_MAINPAGE
+			"${DOXYGEN_USE_MDFILE_AS_MAINPAGE}"
+		)
 	endif()
 
 	# set better defaults for doxygen
@@ -55,24 +85,24 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# If not specified, exclude the vcpkg files and the files CMake downloads under _deps (like project_options)
 	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
 		set(DOXYGEN_EXCLUDE_PATTERNS
-				"${CMAKE_CURRENT_BINARY_DIR}/vcpkg_installed/*"
-				"${CMAKE_CURRENT_BINARY_DIR}/_deps/*"
-				"${PROJECT_SOURCE_DIR}/out/*"
-				"${PROJECT_SOURCE_DIR}/extern/*"
-				"${PROJECT_SOURCE_DIR}/test/*"
-				"${PROJECT_SOURCE_DIR}/docs/history/*"
-				"${PROJECT_SOURCE_DIR}/docs/plans/*"
-				"${PROJECT_SOURCE_DIR}/docs/superpowers/*"
-				"${PROJECT_SOURCE_DIR}/docs/figures/*"
+				"${_quest_qsvt_doxygen_binary_root}/vcpkg_installed/*"
+				"${_quest_qsvt_doxygen_binary_root}/_deps/*"
+				"${_quest_qsvt_doxygen_source_root}/out/*"
+				"${_quest_qsvt_doxygen_source_root}/extern/*"
+				"${_quest_qsvt_doxygen_source_root}/test/*"
+				"${_quest_qsvt_doxygen_source_root}/docs/history/*"
+				"${_quest_qsvt_doxygen_source_root}/docs/plans/*"
+				"${_quest_qsvt_doxygen_source_root}/docs/superpowers/*"
+				"${_quest_qsvt_doxygen_source_root}/docs/figures/*"
 				"*/detail/*"
 		)
 	endif()
 	if(NOT quest_qsvt_ENABLE_QUEST)
 		list(APPEND DOXYGEN_EXCLUDE_PATTERNS
-			"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include/backend/quest_executor.hpp"
-			"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include/backend/quest_transforms.hpp"
-			"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include/backend/quest_diagnostics.hpp"
-			"${PROJECT_SOURCE_DIR}/src/qsvt_tools/include/hadamard.hpp"
+			"${_quest_qsvt_doxygen_source_root}/src/qsvt_tools/include/backend/quest_executor.hpp"
+			"${_quest_qsvt_doxygen_source_root}/src/qsvt_tools/include/backend/quest_transforms.hpp"
+			"${_quest_qsvt_doxygen_source_root}/src/qsvt_tools/include/backend/quest_diagnostics.hpp"
+			"${_quest_qsvt_doxygen_source_root}/src/qsvt_tools/include/hadamard.hpp"
 		)
 	endif()
 
@@ -113,7 +143,7 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	file(
 		GLOB _quest_qsvt_documentation_figures
 		CONFIGURE_DEPENDS
-		"${PROJECT_SOURCE_DIR}/docs/figures/*.svg"
+		"${_quest_qsvt_doxygen_source_root}/docs/figures/*.svg"
 	)
 	list(SORT _quest_qsvt_documentation_figures)
 	set(DOXYGEN_BUILTIN_STL_SUPPORT YES)
@@ -139,8 +169,8 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# APIs (such as convert and the QuEST executor) out of a backend-neutral
 	# build rather than discovering them through a broad include-directory scan.
 	set(_quest_qsvt_doxygen_inputs
-		"${PROJECT_SOURCE_DIR}/README.md"
-		"${PROJECT_SOURCE_DIR}/docs"
+		"${_quest_qsvt_doxygen_source_root}/README.md"
+		"${_quest_qsvt_doxygen_source_root}/docs"
 	)
 	set(_quest_qsvt_documented_targets
 		qsvt_config
@@ -177,9 +207,13 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	# Source examples are opt-in and may contain C++ translation units. Their
 	# directory is the only source root included; implementation source trees
 	# remain absent from Doxygen's input list.
-	if(EXISTS "${PROJECT_SOURCE_DIR}/examples")
-		list(APPEND _quest_qsvt_doxygen_inputs "${PROJECT_SOURCE_DIR}/examples")
+	if(EXISTS "${_quest_qsvt_doxygen_source_root}/examples")
+		list(APPEND _quest_qsvt_doxygen_inputs "${_quest_qsvt_doxygen_source_root}/examples")
 	endif()
+	_quest_qsvt_canonicalize_existing_paths(
+		_quest_qsvt_doxygen_inputs
+		${_quest_qsvt_doxygen_inputs}
+	)
 
 	doxygen_add_docs(
 		quest-qsvt-docs ALL ${_quest_qsvt_doxygen_inputs}

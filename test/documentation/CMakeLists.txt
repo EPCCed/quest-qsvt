@@ -265,6 +265,20 @@ add_test(
 )
 set_tests_properties(documentation.contract PROPERTIES LABELS documentation)
 
+add_test(
+	NAME documentation.doxygen_canonical_paths
+	COMMAND ${CMAKE_COMMAND}
+		-D "PROJECT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+		-D "TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/doxygen-canonical-paths"
+		-P "${CMAKE_SOURCE_DIR}/cmake/TestDoxygenCanonicalPaths.cmake"
+)
+set_tests_properties(
+	documentation.doxygen_canonical_paths
+	PROPERTIES
+		LABELS documentation
+		SKIP_RETURN_CODE 77
+)
+
 add_custom_target(
 	documentation_checks
 	COMMAND ${Python3_EXECUTABLE}
