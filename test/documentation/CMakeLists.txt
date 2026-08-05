@@ -145,6 +145,35 @@ if(quest_qsvt_ENABLE_QUEST)
 	list(APPEND QUEST_QSVT_DOCUMENTED_EXECUTABLES qsvt_bin hadamard_test_bin)
 endif()
 
+add_executable(
+	documentation_example_circuit_core
+	"${CMAKE_SOURCE_DIR}/docs/examples/circuit_core.cpp"
+)
+target_link_libraries(
+	documentation_example_circuit_core
+	PRIVATE quest_qsvt::circuit_core
+)
+
+add_executable(
+	documentation_example_qsp_synthesis
+	"${CMAKE_SOURCE_DIR}/docs/examples/qsp_synthesis.cpp"
+)
+target_link_libraries(
+	documentation_example_qsp_synthesis
+	PRIVATE quest_qsvt::transforms
+)
+
+if(quest_qsvt_ENABLE_QUEST)
+	add_executable(
+		documentation_example_quest_executor
+		"${CMAKE_SOURCE_DIR}/docs/examples/quest_executor.cpp"
+	)
+	target_link_libraries(
+		documentation_example_quest_executor
+		PRIVATE quest_qsvt::quest_executor
+	)
+endif()
+
 function(_quest_qsvt_collect_documentation_example_sources DIRECTORY OUTPUT)
 	set(_quest_qsvt_examples)
 	get_property(_quest_qsvt_targets DIRECTORY "${DIRECTORY}" PROPERTY BUILDSYSTEM_TARGETS)

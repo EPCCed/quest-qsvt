@@ -23,3 +23,26 @@ target_link_libraries(core_consumer PRIVATE quest_qsvt::circuit_core)
 
 add_executable(core_aggregate_consumer main.cpp)
 target_link_libraries(core_aggregate_consumer PRIVATE quest_qsvt::qsvt_tools)
+
+set(
+	QUEST_QSVT_DOCUMENTATION_EXAMPLES_DIR
+	"${CMAKE_CURRENT_LIST_DIR}/../../../docs/examples"
+	CACHE PATH
+	"Path to the checked documentation examples"
+)
+add_executable(
+	documentation_example_circuit_core
+	"${QUEST_QSVT_DOCUMENTATION_EXAMPLES_DIR}/circuit_core.cpp"
+)
+target_link_libraries(
+	documentation_example_circuit_core
+	PRIVATE quest_qsvt::circuit_core
+)
+add_executable(
+	documentation_example_qsp_synthesis
+	"${QUEST_QSVT_DOCUMENTATION_EXAMPLES_DIR}/qsp_synthesis.cpp"
+)
+target_link_libraries(
+	documentation_example_qsp_synthesis
+	PRIVATE quest_qsvt::transforms
+)
