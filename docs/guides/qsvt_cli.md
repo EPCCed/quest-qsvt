@@ -58,9 +58,10 @@ error buckets are `0.001`, `0.01`, and `0.1`.
 
 If `--qsp` is present, that payload takes precedence. The effective reciprocal
 transform scale—an explicit `--transform-scale` value or the default of one—must
-be finite and nonzero, and physical solution reconstruction uses that value.
-The inverse error option is then ignored with a warning. An explicit solve
-polynomial must support the odd reciprocal route. JSON shapes are listed in
+be finite with magnitude greater than `1e-15`; the default passes, and physical
+solution reconstruction uses that value. The inverse error option is then
+ignored with a warning. An explicit solve polynomial must support the odd
+reciprocal route. JSON shapes are listed in
 [file formats](../reference/file_formats.md).
 
 ### Method and route
