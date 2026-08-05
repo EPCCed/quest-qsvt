@@ -49,18 +49,18 @@ inline std::array const PAULI_MATRICES = {
  *
  * The overall index encodes a tensor product as base‑4 digits across qubits.
  */
-inline uint8_t get_pauli_flag(uint64_t pauli_index, uint8_t position) {
+inline uint8_t pauli_flag(uint64_t pauli_index, uint8_t position) {
 	return static_cast<uint8_t>((pauli_index >> (2 * position)) & 3);
 }
 
 /**
  * @brief Bitmask with bit t set iff the t‑th Pauli is X or Y.
  */
-inline uint64_t get_mask_of_xy(uint64_t pauli_index, uint8_t num_qubits) {
+inline uint64_t xy_mask(uint64_t pauli_index, uint8_t num_qubits) {
 	uint64_t mask = 0;
 
 	for (uint8_t t = 0; t < num_qubits; ++t) {
-		uint8_t p = get_pauli_flag(pauli_index, t);
+		uint8_t p = pauli_flag(pauli_index, t);
 		// Check if Pauli is X or Y (values 1 or 2)
 		bool is_xy = (p > 0) && (p < 3);
 		mask |= (is_xy ? 1ULL : 0ULL) << t;
@@ -74,11 +74,11 @@ inline uint64_t get_mask_of_xy(uint64_t pauli_index, uint8_t num_qubits) {
  *
  * Here b = a xor mask_t flips for X/Y positions; for I/Z, b = a.
  */
-inline std::complex<double> get_pauli_elem(uint64_t pauli_index,
-                                           uint8_t position,
-                                           uint64_t state_index,
-                                           uint64_t mask) {
-	uint8_t const p = get_pauli_flag(pauli_index, position);
+inline std::complex<double> pauli_element(uint64_t pauli_index,
+                                          uint8_t position,
+                                          uint64_t state_index,
+                                          uint64_t mask) {
+	uint8_t const p = pauli_flag(pauli_index, position);
 	uint8_t const a = static_cast<uint8_t>((state_index >> position) & 1);
 	uint8_t const b = a ^ static_cast<uint8_t>((mask >> position) & 1);
 	return PAULI_MATRICES[p](a, b);
@@ -87,14 +87,14 @@ inline std::complex<double> get_pauli_elem(uint64_t pauli_index,
 /**
  * @brief Product Π_t σ_{p_t}[a_t, b_t] for a given basis index.
  */
-inline std::complex<double> get_factor(uint64_t pauli_index,
-                                       uint64_t state_index,
-                                       uint64_t mask,
-                                       uint8_t num_qubits) {
+inline std::complex<double> pauli_factor(uint64_t pauli_index,
+                                         uint64_t state_index,
+                                         uint64_t mask,
+                                         uint8_t num_qubits) {
 	std::complex<double> factor = 1.0;
 
 	for (uint8_t t = 0; t < num_qubits; ++t) {
-		factor *= get_pauli_elem(pauli_index, t, state_index, mask);
+		factor *= pauli_element(pauli_index, t, state_index, mask);
 	}
 
 	return factor;
@@ -103,7 +103,7 @@ inline std::complex<double> get_factor(uint64_t pauli_index,
 /**
  * @brief Binary‑to‑Gray code: g(n) = n xor (n >> 1).
  */
-inline uint64_t get_gray_code(uint64_t n) {
+inline uint64_t gray_code(uint64_t n) {
 	return n ^ (n >> 1);
 }
 
@@ -114,7 +114,7 @@ inline uint64_t get_gray_code(uint64_t n) {
  * @param j Second Gray code
  * @return uint8_t The position of the changed bit
  */
-inline uint8_t get_changed_bit(uint64_t i, uint64_t j) {
+inline uint8_t changed_bit(uint64_t i, uint64_t j) {
 	uint64_t diff = i ^ j;
 	// Use built-in functions with explicit casts to avoid warnings
 	if (diff == 0) {
@@ -139,21 +139,21 @@ std::complex<double> calc_pauli_coeff_fast(
 		Eigen::MatrixBase<Derived> const& matrix,
 		uint8_t num_qubits) {
 	std::complex<double> coeff = 0.0;
-	uint64_t mask = get_mask_of_xy(pauli_index, num_qubits);
+	uint64_t mask = xy_mask(pauli_index, num_qubits);
 	uint64_t dim = 1ULL << num_qubits;
 
 	// Evaluate factor_0 in full
-	std::complex<double> factor = get_factor(pauli_index, 0, mask, num_qubits);
+	std::complex<double> factor = pauli_factor(pauli_index, 0, mask, num_qubits);
 	coeff += factor * matrix(static_cast<Eigen::Index>(mask), 0);
 
 	// Recurrently evaluate factor_i
 	for (uint64_t k = 1; k < dim; ++k) {
-		uint64_t i = get_gray_code(k);
-		uint64_t j = get_gray_code(k - 1);
-		uint8_t t = get_changed_bit(i, j);
+		uint64_t i = gray_code(k);
+		uint64_t j = gray_code(k - 1);
+		uint8_t t = changed_bit(i, j);
 
-		std::complex<double> c = get_pauli_elem(pauli_index, t, i, mask);
-		std::complex<double> d = get_pauli_elem(pauli_index, t, j, mask);
+		std::complex<double> c = pauli_element(pauli_index, t, i, mask);
+		std::complex<double> d = pauli_element(pauli_index, t, j, mask);
 		uint64_t f = i ^ mask;
 
 		// By revising one term in factor's product
@@ -173,9 +173,8 @@ std::complex<double> calc_pauli_coeff_fast(
  * by qubit: qubit t in the 2t..2t+1 bits). Uses OpenMP for parallel chunks.
  */
 template <typename Derived>
-Eigen::VectorXcd get_all_pauli_coefficients(
-		Eigen::MatrixBase<Derived> const& matrix,
-		uint8_t num_qubits) {
+Eigen::VectorXcd pauli_coefficients(Eigen::MatrixBase<Derived> const& matrix,
+                                    uint8_t num_qubits) {
 	uint64_t const num_coeffs = 1ULL << (2 * num_qubits);
 	Eigen::VectorXcd coeffs(num_coeffs);
 
@@ -226,15 +225,14 @@ Eigen::VectorXcd decompose_matrix_to_pauli(
 				"Matrix dimensions must be square and a power of 2");
 	}
 
-	return get_all_pauli_coefficients(matrix, num_qubits);
+	return pauli_coefficients(matrix, num_qubits);
 }
 
 /**
  * @brief Zip coefficients with human‑readable Pauli string labels.
  */
 std::vector<std::pair<std::string, std::complex<double>>>
-get_named_pauli_decomposition(Eigen::VectorXcd const& coeffs,
-                              uint8_t num_qubits);
+named_pauli_decomposition(Eigen::VectorXcd const& coeffs, uint8_t num_qubits);
 
 /**
  * @brief Convert an index into a Pauli string like "XYZI" (qubit 0 is

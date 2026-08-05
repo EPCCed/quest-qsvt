@@ -1,0 +1,31 @@
+flowchart TD
+    L["Ordinary local expression root"]
+    Q["Nested sequence"]
+    A["Double adjoint"]
+    S["Nested or zero shifts"]
+    C["Nested or empty controls"]
+    R["Canonical local root"]
+    SH["share(local root)"]
+    CP["Copied SharedExpr"]
+    IN["Independent share(equal value)"]
+    FR["Frozen Circuit import"]
+    OUT["Outer sequence/control/shift"]
+
+    L --> Q -->|"flatten"| R
+    L --> A -->|"cancel"| R
+    L --> S -->|"combine or remove"| R
+    L --> C -->|"merge or remove"| R
+    R --> SH
+    SH -->|"same transient token"| CP
+    CP -->|"repeated edge to one root"| OUT
+    IN -->|"different token; distinct node"| OUT
+    FR -->|"opaque segment/root reference"| OUT
+    SH -. "rewrite barrier" .-> OUT
+    FR -. "rewrite barrier" .-> OUT
+
+    classDef local fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef barrier fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    classDef result fill:#eaf6ec,stroke:#377a42,color:#234a28
+    class L,Q,A,S,C,R local
+    class SH,IN,FR barrier
+    class CP,OUT result

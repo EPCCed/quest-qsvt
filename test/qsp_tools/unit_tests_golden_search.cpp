@@ -6,8 +6,6 @@
 #include <boost/math/special_functions/gamma.hpp>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <catch2/catch_all.hpp>
-#include <format>
-#include <print>
 
 #include <cmath>
 #include <numbers>
@@ -261,9 +259,9 @@ TEST_CASE("Compile‑time constants", "[unit][golden_search][constexpr]") {
 	constexpr double diff =
 			(std::numbers::phi * std::numbers::phi) - (std::numbers::phi + 1.0);
 	static_assert(diff > -1e-15 && diff < 1e-15, "phi² must equal phi + 1");
-	spdlog::debug(
-			"boost::multiprecision::cpp_bin_float_50 is arithemtic: {}",
-			boost::is_arithmetic<boost::multiprecision::cpp_bin_float_50>::value);
+	spdlog::debug("boost::multiprecision::cpp_bin_float_50 is arithemtic: {}",
+	              boost::math::is_arithmetic<
+										boost::multiprecision::cpp_bin_float_50>::value);
 	spdlog::debug("boost::multiprecision::cpp_bin_float_50 is number type: {}",
 	              boost::multiprecision::is_number<
 										boost::multiprecision::cpp_bin_float_50>::value);

@@ -9,8 +9,14 @@
 #include <complex>
 #include <concepts>
 #include <cstddef>
+#include <intervals/traits.hpp>
 #include <tuple>
 #include <type_traits>
+#include <utility>
+
+#if defined(DOXYGEN)
+QUEST_QSVT_DOXYGEN_AUTODIFF_TRAITS
+#endif
 
 template <typename T>
 /**
@@ -41,7 +47,7 @@ namespace qsp_tools {
  * @brief Primary function trait template (unspecialized).
  */
 template <typename T>
-struct Function_Traits;
+struct FunctionTraits;
 
 /**
  * @brief Traits for function pointer types R(*)(Args...).
@@ -50,7 +56,7 @@ struct Function_Traits;
  * @tparam Args Argument types.
  */
 template <typename R, typename... Args>
-struct Function_Traits<R (*)(Args...)> {
+struct FunctionTraits<R (*)(Args...)> {
 	using result_type = R;
 	static constexpr std::size_t arity = sizeof...(Args);
 
@@ -62,34 +68,37 @@ struct Function_Traits<R (*)(Args...)> {
  * @brief Treat plain function types as function pointers.
  */
 template <typename R, typename... Args>
-struct Function_Traits<R(Args...)> : Function_Traits<R (*)(Args...)> {};
+struct FunctionTraits<R(Args...)> : FunctionTraits<R (*)(Args...)> {};
 
 /**
  * @brief Traits for const member function call operator.
  */
 template <typename R, typename C, typename... Args>
-struct Function_Traits<R (C::*)(Args...) const> : Function_Traits<R(Args...)> {
-};
+struct FunctionTraits<R (C::*)(Args...) const> : FunctionTraits<R(Args...)> {};
 
 /**
  * @brief Traits for const noexcept member function call operator.
  */
 template <typename C, typename R, typename... Args>
-struct Function_Traits<R (C::*)(Args...) const noexcept>
-		: Function_Traits<R(Args...)> {};
+struct FunctionTraits<R (C::*)(Args...) const noexcept>
+		: FunctionTraits<R(Args...)> {};
 
 /**
  * @brief Traits for noexcept member function call operator.
  */
 template <typename C, typename R, typename... Args>
-struct Function_Traits<R (C::*)(Args...) noexcept>
-		: Function_Traits<R(Args...)> {};
+struct FunctionTraits<R (C::*)(Args...) noexcept> : FunctionTraits<R(Args...)> {
+};
 
 /**
  * @brief Fallback for functors/lambdas via `&F::operator()`.
  */
 template <typename F>
-struct Function_Traits : Function_Traits<decltype(&F::operator())> {};
+#if defined(DOXYGEN)
+struct FunctionTraits {};
+#else
+struct FunctionTraits : FunctionTraits<decltype(&F::operator())> {};
+#endif
 
 /**
  * @brief Shorthand wrapper exposing key function information for a callable.
@@ -97,11 +106,11 @@ struct Function_Traits : Function_Traits<decltype(&F::operator())> {};
  * @tparam Func A function, lambda, or functor type.
  */
 template <auto Func>
-struct Function_Info {
-	using traits = Function_Traits<decltype(Func)>;
+struct FunctionInfo {
+	using traits = FunctionTraits<decltype(Func)>;
 
 	using return_type = typename traits::result_type;
-	static constexpr std::size_t nargs = traits::arity;
+	static constexpr std::size_t arity = traits::arity;
 	template <std::size_t i>
 	using arg = typename traits::template argument<i>;
 };
@@ -112,6 +121,36 @@ struct Function_Info {
 template <typename T>
 concept autodiff_expr = autodiff::detail::isDual<std::decay_t<T>> ||
                         autodiff::detail::isExpr<std::decay_t<T>>;
+
+/**
+ * @brief Extract the project scalar carried by plain, interval, and autodiff
+ * types.
+ *
+ * This is intentionally project-owned rather than implemented by patching
+ * autodiff internals. Autodiff expressions are first reasoned about through
+ * their evaluated dual type and then unwrapped again, so interval-backed duals
+ * expose their endpoint scalar.
+ */
+template <typename T>
+struct scalar_value {
+	using type = quest_qsvt::intervals::base_scalar_t<T>;
+};
+
+template <typename T>
+	requires quest_qsvt::intervals::is_interval_v<T>
+struct scalar_value<T> {
+	using type = quest_qsvt::intervals::base_scalar_t<T>;
+};
+
+template <autodiff_expr T>
+struct scalar_value<T> {
+	using evaluated_type = decltype(autodiff::eval(std::declval<T>()));
+	using numeric_type = autodiff::detail::NumericType<evaluated_type>;
+	using type = typename scalar_value<numeric_type>::type;
+};
+
+template <typename T>
+using scalar_value_t = typename scalar_value<std::remove_cvref_t<T>>::type;
 
 /**
  * @brief Concept for floating-point types including Boost multiprecision

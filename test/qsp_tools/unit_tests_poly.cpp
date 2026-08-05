@@ -17,6 +17,7 @@
 #include <map>
 #include <numbers>
 #include <random>
+#include <ranges>
 #include <type_traits>
 
 #include "dct.hpp"
@@ -97,6 +98,22 @@ auto slow_eval_roots(Poly const& p, std::size_t n)
 				 }) |
 	       ranges::to_vector;
 }
+
+template <std::ranges::sized_range ActualRange,
+          std::ranges::sized_range ExpectedRange,
+          typename Tolerance>
+void require_range_close(ActualRange const& actual,
+                         ExpectedRange const& expected,
+                         Tolerance const& tolerance) {
+	using std::abs;
+
+	REQUIRE(std::ranges::size(actual) == std::ranges::size(expected));
+	REQUIRE_THAT(actual,
+	             Matchers::RangeEquals(
+									 expected, [&tolerance](auto const& lhs, auto const& rhs) {
+										 return abs(lhs - rhs) <= tolerance;
+									 }));
+}
 }  // namespace
 // ------------------------------------------------------------------------------------------
 // Tests
@@ -110,37 +127,44 @@ TEST_CASE("Monomial: addition, subtraction, scalar multiply",
 
 	auto s = (p + q);
 	REQUIRE(s.size() == 3);
-	REQUIRE_THAT(std::vector(s.coeffs_dense().begin(), s.coeffs_dense().end()),
-	             Matchers::Approx<double>({0.0, 3.0, 3.0}));
+	require_range_close(
+			std::vector(s.coeffs_dense().begin(), s.coeffs_dense().end()),
+			std::vector<double>{0.0, 3.0, 3.0}, 1e-12);
 
 	auto d = (p - q);
-	REQUIRE_THAT(std::vector(d.coeffs_dense().begin(), d.coeffs_dense().end()),
-	             Matchers::Approx<double>({2.0, 1.0, 3.0}));
+	require_range_close(
+			std::vector(d.coeffs_dense().begin(), d.coeffs_dense().end()),
+			std::vector<double>{2.0, 1.0, 3.0}, 1e-12);
 
 	auto t = 2.0 * p;
-	REQUIRE_THAT(std::vector(t.coeffs_dense().begin(), t.coeffs_dense().end()),
-	             Matchers::Approx<double>({2.0, 4.0, 6.0}));
+	require_range_close(
+			std::vector(t.coeffs_dense().begin(), t.coeffs_dense().end()),
+			std::vector<double>{2.0, 4.0, 6.0}, 1e-12);
 }
 
 TEST_CASE("Monomial: addition, subtraction, scalar multiply - Boost",
           "[unit][polynomial][boost]") {
 	namespace bn = boost::multiprecision;
 	using P = polynomial::Monomial<bn::cpp_bin_float_100>;
+	auto const tol = bn::cpp_bin_float_100("1e-30");
 	P p({1.0, 2.0, 3.0});  // 1 + 2x + 3x^2
 	P q({-1.0, 1.0});      // -1 + x
 
 	auto s = (p + q);
 	REQUIRE(s.size() == 3);
-	REQUIRE_THAT(std::vector(s.coeffs_dense().begin(), s.coeffs_dense().end()),
-	             Matchers::Approx<bn::cpp_bin_float_100>({0.0, 3.0, 3.0}));
+	require_range_close(
+			std::vector(s.coeffs_dense().begin(), s.coeffs_dense().end()),
+			std::vector<bn::cpp_bin_float_100>{0.0, 3.0, 3.0}, tol);
 
 	auto d = (p - q);
-	REQUIRE_THAT(std::vector(d.coeffs_dense().begin(), d.coeffs_dense().end()),
-	             Matchers::Approx<bn::cpp_bin_float_100>({2.0, 1.0, 3.0}));
+	require_range_close(
+			std::vector(d.coeffs_dense().begin(), d.coeffs_dense().end()),
+			std::vector<bn::cpp_bin_float_100>{2.0, 1.0, 3.0}, tol);
 
 	auto t = 2.0 * p;
-	REQUIRE_THAT(std::vector(t.coeffs_dense().begin(), t.coeffs_dense().end()),
-	             Matchers::Approx<bn::cpp_bin_float_100>({2.0, 4.0, 6.0}));
+	require_range_close(
+			std::vector(t.coeffs_dense().begin(), t.coeffs_dense().end()),
+			std::vector<bn::cpp_bin_float_100>{2.0, 4.0, 6.0}, tol);
 }
 
 TEST_CASE("Monomial: FFT product equals naive convolution",
@@ -158,10 +182,10 @@ TEST_CASE("Monomial: FFT product equals naive convolution",
 		P p(a), q(b);
 		auto pq_fft = (p * q).value();
 		auto pq_ref = naive_monomial_convolution<double>(p, q);
-		REQUIRE_THAT(
+		require_range_close(
 				std::vector(pq_fft.coeffs_dense().begin(), pq_fft.coeffs_dense().end()),
-				Matchers::Approx<double>(std::vector(pq_ref.coeffs_dense().begin(),
-		                                         pq_ref.coeffs_dense().end())));
+				std::vector(pq_ref.coeffs_dense().begin(), pq_ref.coeffs_dense().end()),
+				1e-10);
 	}
 }
 
@@ -191,11 +215,11 @@ TEST_CASE(
 	// integral should fail if a_{-1} != 0
 	polynomial::Laurent<double> Lbad({0.0, 3.0}, -2);  // 3 x^{-1}
 	auto i_bad = Lbad.integral();
-	REQUIRE_FALSE(i_bad.has_value());
+	REQUIRE_FALSE(i_bad);
 
 	// integral ok otherwise
 	auto i_ok = L.integral();
-	REQUIRE(i_ok.has_value());
+	REQUIRE(i_ok);
 	REQUIRE(i_ok->offset() == -1);
 }
 
@@ -227,8 +251,8 @@ TEST_CASE("Support, min/max order, symmetry (regular & Laurent)",
 	REQUIRE(S[0] == 0);
 	REQUIRE(S[1] == 1);
 	REQUIRE(S[2] == 3);
-	REQUIRE(p.min_order().value() == 0);
-	REQUIRE(p.max_order().value() == 3);
+	REQUIRE(p.min_order().value_or(-1) == 0);
+	REQUIRE(p.max_order().value_or(-1) == 3);
 	REQUIRE_FALSE(p.is_symmetric());
 
 	using PL = polynomial::Laurent<std::complex<double>>;
@@ -285,9 +309,9 @@ TEST_CASE("Chebyshev <-> Monomial roundtrip") {
 	auto t = m.convert_to<polynomial::Basis::Chebyshev>().value();
 	auto m2 = t.convert_to<polynomial::Basis::Monomial>().value();
 	// Roundtrip should recover coefficients (subject to numerical tolerance)
-	REQUIRE_THAT(std::vector(m.coeffs_dense().begin(), m.coeffs_dense().end()),
-	             Matchers::Approx<double>(std::vector(m2.coeffs_dense().begin(),
-	                                                  m2.coeffs_dense().end())));
+	require_range_close(
+			std::vector(m.coeffs_dense().begin(), m.coeffs_dense().end()),
+			std::vector(m2.coeffs_dense().begin(), m2.coeffs_dense().end()), 1e-10);
 }
 
 TEST_CASE("Hermite (probabilists) linearization: He1*He1 == He2 + He0",
@@ -297,9 +321,9 @@ TEST_CASE("Hermite (probabilists) linearization: He1*He1 == He2 + He0",
 	He q({0.0, 1.0}, 0, {.hermite_kind = 0});  // He_1
 	auto prod = (p * q).value();
 	REQUIRE(prod.size() >= 3);
-	REQUIRE_THAT(
+	require_range_close(
 			std::vector(prod.coeffs_dense().begin(), prod.coeffs_dense().end()),
-			Matchers::Approx<double>({1.0, 0.0, 1.0}));
+			std::vector<double>{1.0, 0.0, 1.0}, 1e-12);
 }
 
 TEST_CASE("Hermite (physicists) linearization: H1*H1 == H2 + 2*H0",
@@ -311,9 +335,9 @@ TEST_CASE("Hermite (physicists) linearization: H1*H1 == H2 + 2*H0",
 	He q(c, 0, {.hermite_kind = 1});
 	auto prod = (p * q).value();
 	REQUIRE(prod.size() >= 3);
-	REQUIRE_THAT(
+	require_range_close(
 			std::vector(prod.coeffs_dense().begin(), prod.coeffs_dense().end()),
-			Matchers::Approx<double>({2.0, 0.0, 1.0}));
+			std::vector<double>{2.0, 0.0, 1.0}, 1e-12);
 }
 
 TEST_CASE("Derivative & integral (Monomial)", "[unit][polynomial]") {
@@ -321,14 +345,15 @@ TEST_CASE("Derivative & integral (Monomial)", "[unit][polynomial]") {
 	P p({1.0, -2.0, 3.0});             // 1 - 2x + 3x^2
 	auto dp = p.derivative().value();  // -2 + 6x
 	REQUIRE(dp.size() == 2);
-	REQUIRE_THAT(std::vector(dp.coeffs_dense().begin(), dp.coeffs_dense().end()),
-	             Matchers::Approx<double>({-2.0, 6.0}));
+	require_range_close(
+			std::vector(dp.coeffs_dense().begin(), dp.coeffs_dense().end()),
+			std::vector<double>{-2.0, 6.0}, 1e-12);
 
 	auto ip = p.integral().value();  // C + 1x - x^2 + x^3
 	REQUIRE(ip.size() == 4);
 	auto test_coeff = ip.coeffs_dense().tail(3);
-	REQUIRE_THAT(std::vector(test_coeff.begin(), test_coeff.end()),
-	             Matchers::Approx<double>({1.0, -1.0, 1.0}));
+	require_range_close(std::vector(test_coeff.begin(), test_coeff.end()),
+	                    std::vector<double>{1.0, -1.0, 1.0}, 1e-12);
 }
 
 TEST_CASE("Compose p(q(x)) vs direct evaluation", "[unit][polynomial]") {

@@ -176,7 +176,7 @@ auto evaluate_chebyshev(Vector const& c, Expr const& t_expr) {
 		b_kplus2 = b_kplus1;
 		b_kplus1 = b_k;
 	}
-	return b_kplus1 - (t * b_kplus2);
+	return D{b_kplus1 - (t * b_kplus2)};
 }
 
 /**
@@ -455,8 +455,8 @@ template <floating_point Real>
 auto transform_chebyshev_basis(
 		Eigen::Matrix<std::complex<Real>, Eigen::Dynamic, 1> const&
 				cheb_coeffs_normalized,
-		Real /*unused*/,
-		Real /*unused*/) -> Eigen::Matrix<std::complex<Real>, Eigen::Dynamic, 1> {
+		Real a [[maybe_unused]],
+		Real b [[maybe_unused]]) -> Eigen::Matrix<std::complex<Real>, Eigen::Dynamic, 1> {
 	// For Chebyshev polynomials, the coefficients remain the same when we scale
 	// the interval! This is because T_k^[a,b](x) = T_k((2x-(a+b))/(b-a)) So if
 	// P(t) = Σ c_k T_k(t), then P((2x-(a+b))/(b-a)) = Σ c_k T_k^[a,b](x)

@@ -1,0 +1,26 @@
+flowchart LR
+    A["Logical right space<br/>C^n"]
+    B["Implementation space<br/>H"]
+    C["Implementation space<br/>H"]
+    D["Logical left space<br/>C^m"]
+    E["A / alpha"]
+
+    A -->|"R isometry"| B
+    B -->|"unitary U"| C
+    C -->|"L dagger"| D
+    A -. "projected block" .-> E
+    E -. "equals L dagger U R" .-> D
+
+    subgraph Right["Right projected subspace"]
+        B
+    end
+    subgraph Left["Left projected subspace"]
+        C
+    end
+
+    classDef logical fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef physical fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef result fill:#eaf6ec,stroke:#377a42,color:#234a28
+    class A,D logical
+    class B,C physical
+    class E result

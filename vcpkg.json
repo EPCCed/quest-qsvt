@@ -1,40 +1,68 @@
 {
-  "$schema" : "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
-  "name" : "quest-qsvt",
-  "version-string" : "1.0.0",
-  "builtin-baseline" : "faf665cf8aca288b636d9de887f5cdfa3cff1a9e",
-  "dependencies" : [ {
-    "name" : "boost-interval",
-    "version>=" : "1.88.0"
-  }, {
-    "name" : "boost-multiprecision",
-    "version>=" : "1.88.0"
-  }, {
-    "name" : "catch2",
-    "version>=" : "3.8.0"
-  }, {
-    "name" : "hdf5",
-    "version>=" : "1.14.6"
-  }, {
-    "name" : "boost-stl-interfaces",
-    "version>=" : "1.89.0"
-  }, {
-    "name" : "libzip",
-    "version>=" : "1.11.4"
-  }, {
-    "name" : "boost-filesystem",
-    "version>=" : "1.89.0"
-  }, {
-    "name" : "boost-iostreams",
-    "version>=" : "1.89.0"
-  }, {
-    "name" : "boost-endian",
-    "version>=" : "1.89.0"
-  }, {
-    "name" : "fmt",
-    "version>=" : "12.0.0"
-  }, {
-    "name" : "spdlog",
-    "version>=" : "1.16.0"
-  } ]
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "quest-qsvt",
+  "version-string": "1.0.0",
+  "builtin-baseline": "6d9d7df564a1ccdaa994e4ad39ccd4a32360867b",
+  "dependencies": [
+    {
+      "name": "boost-hana",
+      "version>=": "1.90.0"
+    },
+    {
+      "name": "boost-headers",
+      "version>=": "1.90.0"
+    },
+    {
+      "name": "boost-mp11",
+      "version>=": "1.90.0"
+    },
+    {
+      "name": "boost-multiprecision",
+      "version>=": "1.90.0"
+    },
+    {
+      "name": "boost-scope",
+      "version>=": "1.90.0"
+    },
+    {
+      "name": "boost-uuid",
+      "version>=": "1.90.0"
+    },
+    {
+      "name": "catch2",
+      "version>=": "3.8.0"
+    },
+    {
+      "name": "fmt",
+      "version>=": "12.0.0"
+    },
+    "hdf5",
+    {
+      "name": "pocketfft",
+      "version>=": "2023-09-25"
+    },
+    {
+      "name": "spdlog",
+      "version>=": "1.16.0"
+    },
+    {
+      "name": "eigen3",
+      "version>=": "5.0.1"
+    },
+    "glaze",
+    {
+      "name": "cli11",
+      "version>=": "2.6.2"
+    },
+    {
+      "name": "range-v3",
+      "version>=": "0.12.0#4"
+    }
+  ],
+  "overrides": [
+    {
+      "name": "hdf5",
+      "version": "1.14.6"
+    }
+  ]
 }

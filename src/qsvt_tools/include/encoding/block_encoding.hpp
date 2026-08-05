@@ -4,7 +4,6 @@
 #pragma once
 #include "config/eigen.hpp"
 
-#include <spdlog/spdlog.h>
 #include <bit>
 #include <cmath>
 #include <complex>
@@ -18,6 +17,12 @@
 
 namespace qsvt_tools::block_encoding {
 
+constexpr auto next_power_of_two_or_dynamic(auto dim) {
+	return (dim == Eigen::Dynamic || dim <= 0)
+	           ? Eigen::Dynamic
+	           : static_cast<int>(std::bit_ceil(static_cast<std::uint64_t>(dim)));
+}
+
 /**
  * @file encoding/block_encoding.hpp
  * @brief Utilities to construct block-encodings and related matrix ops.
@@ -26,18 +31,25 @@ namespace qsvt_tools::block_encoding {
  * - Power-of-two padding helpers for matrices and isometries.
  * - Numerically robust spectral norm estimation and PSD matrix square root.
  * - `BlockEncoding` result type and `create_block_encoding` to assemble the
- *   canonical block unitary from an input matrix A.
+ *   canonical block unitary from an input matrix A and lift it into a
+ *   power-of-two ambient space when needed.
  *
  * The block-encoding realised is
  * \f[
  *	U = \begin{bmatrix}
  *			\frac{A}{\alpha} & \sqrt{\text{I} - \frac{1}{\alpha^2}A A^{\dagger}} \\
- *			\sqrt{\text{I} - \frac{1}{\alpha^2}A^{\dagger} A} & -\frac{A}{\alpha}
+ *			\sqrt{\text{I} - \frac{1}{\alpha^2}A^{\dagger} A} &
+ * -\frac{A^{\dagger}}{\alpha}
  *		\end{bmatrix},
  * \f]
  *
- * where \f$\alpha\f$ is the spectral norm of A. Padding to nearest powers of
- * two is applied to dimensions when needed for quantum register compatibility.
+ * where \f$\alpha\f$ is the spectral norm of A, except zero/effectively-zero
+ * matrices are encoded with \f$\alpha=1\f$ to keep the block encoding
+ * well-defined.
+ * Padding to nearest powers of two is applied to dimensions when needed for
+ * quantum register compatibility, and the resulting canonical
+ * \f$(m+n)\times(m+n)\f$ unitary is identity-extended to the next
+ * power-of-two ambient size when \f$m+n\f$ is not itself a power of two.
  */
 
 /**
@@ -152,14 +164,15 @@ auto pad_isometry_to_power_of_2(Eigen::MatrixBase<Derived> const& isometry,
  * @brief Estimate spectral norm \f$\left\|A\right\|_{2}\f$ via largest singular
  * value.
  *
- * Uses BDCSVD to compute \f$\sigma_{\text{max}}\f$. Returns nullopt if
+ * Uses BDCSVD to compute \f$\sigma_{\text{max}}\f$. Returns nullopt for an
+ * empty or non-finite matrix, an invalid tolerance, decomposition failure, or
  * \f$\sigma_{\text{max}} < tol\f$.
  *
  * @tparam Derived Eigen matrix base type.
  * @param mat     Input matrix.
  * @param tol     Threshold under which the matrix is considered singular.
- * @return Optional real value of \f$\sigma_{\text{max}}\f$, or nullopt if below
- * tol.
+ * @return Optional real value of \f$\sigma_{\text{max}}\f$, or nullopt when
+ * validation or decomposition fails or the result is below `tol`.
  */
 template <typename Derived>
 auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
@@ -167,10 +180,17 @@ auto spectral_norm(Eigen::MatrixBase<Derived> const& mat, double tol = 1e-12)
 	using MatrixType = typename Derived::PlainObject;
 	using RealScalar = typename MatrixType::RealScalar;
 
+	if (mat.rows() <= 0 || mat.cols() <= 0 || !std::isfinite(tol) || tol < 0.0 ||
+	    !mat.array().isFinite().all()) {
+		return std::nullopt;
+	}
 	Eigen::BDCSVD<MatrixType> svd(mat.derived());
-	RealScalar const alpha = svd.singularValues()[0];
-	if (alpha < tol) {
-		return {};
+	if (svd.info() != Eigen::Success || svd.singularValues().size() == 0) {
+		return std::nullopt;
+	}
+	RealScalar const alpha = svd.singularValues().maxCoeff();
+	if (!std::isfinite(alpha) || alpha < tol) {
+		return std::nullopt;
 	}
 	return alpha;
 }
@@ -209,7 +229,6 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 	// 2) Inspect the eigenvalues
 	// If any eigenvalue is < -tol => definitely negative => not semidef
 	if (ranges::any_of(es.eigenvalues(), [tol](auto x) { return x < -tol; })) {
-		spdlog::error("Matrix is not PSD, square root is ill defined");
 		return std::nullopt;
 	}
 
@@ -229,10 +248,12 @@ auto matrix_sqrt(Eigen::EigenBase<Derived> const& mat, double tol = 1e-12)
 /**
  * @brief Result of the block-encoding construction.
  *
- * - U:   \f$(m+n)\times(m+n)\f$ block unitary assembled from
- * \f$\frac{A}{\alpha}\f$.
- * - PiL: \f$(m+n)\times m\f$ left isometry selecting the top m components.
- * - PiR: \f$(m+n)\times n\f$ right isometry selecting the top n components.
+ * - U:   ambient power-of-two unitary containing the canonical
+ *   \f$(m+n)\times(m+n)\f$ block encoding in its top-left corner.
+ * - PiL: ambient-dimension-by-\f$m\f$ left isometry selecting the top
+ *   \f$m\f$ components.
+ * - PiR: ambient-dimension-by-\f$n\f$ right isometry selecting the top
+ *   \f$n\f$ components.
  * - alpha: Normalisation factor \f$\alpha = \left\|A\right\|_{2}\f$.
  */
 template <stored_matrix Derived>
@@ -242,7 +263,8 @@ struct BlockEncoding {
 
 	static constexpr int M_ = Derived::RowsAtCompileTime;
 	static constexpr int N_ = Derived::ColsAtCompileTime;
-	static constexpr int MN_ = sum_or_dynamic(M_, N_);
+	static constexpr int MN_ =
+			next_power_of_two_or_dynamic(sum_or_dynamic(M_, N_));
 
 	static constexpr int Options = Derived::Options;
 
@@ -283,7 +305,7 @@ template <typename InputMatrix>
 // You could add a concept here to ensure InputMatrix is an Eigen type
 // requires std::derived_from<InputMatrix, Eigen::EigenBase<InputMatrix>> //
 // Requires C++20
-struct CreateBlockEncodingReturnType {
+struct BlockEncodingReturnTraits {
  private:
 	using Scalar_ = typename InputMatrix::Scalar;
 	static constexpr int M_in_ = InputMatrix::RowsAtCompileTime;
@@ -314,15 +336,15 @@ struct CreateBlockEncodingReturnType {
  * @brief Convenience alias for the create_block_encoding return type.
  */
 template <typename InputMatrix>
-using create_block_encoding_return_t =
-		typename CreateBlockEncodingReturnType<InputMatrix>::type;
+using block_encoding_return_t =
+		typename BlockEncodingReturnTraits<InputMatrix>::type;
 
 /**
  * @brief Build a canonical block-encoding U for a matrix A.
  *
  * Steps:
  * - Compute \f$\alpha = \left\|A\right\|_{2}\f$ via SVD and form \f$A' =
- * \frac{A}{\alpha}\f$.
+ * \frac{A}{\alpha}\f$; zero/effectively-zero matrices use \f$\alpha=1\f$.
  * - \f$B = \text{I}_m − A^{\prime} A^{\prime\dagger}, C = \text{I}_n −
  * A^{\prime\dagger} A^{\prime}\f$ (Hermitian, PSD) and take principal square
  * roots \f$\sqrt{B}\f$, \f$\sqrt{C}\f$.
@@ -333,6 +355,9 @@ using create_block_encoding_return_t =
  *			\sqrt{C} & -A^{\prime\dagger}
  *		\end{bmatrix}.
  *  \f]
+ * - If \f$m+n\f$ is not a power of two, place that canonical block unitary in
+ *   the top-left corner of a larger identity matrix of size
+ *   \f$2^{\lceil \log_2(m+n)\rceil}\f$.
  *
  * If m or n are not powers of two, A is zero‑padded in the top-left to the
  * next powers of two before the construction (return types reflect padded
@@ -341,20 +366,20 @@ using create_block_encoding_return_t =
  * @tparam Derived  Eigen matrix base type of A.
  * @param A_in      Input matrix A (real or complex).
  * @return Optional BlockEncoding with U, PiL, PiR and \f$\alpha\f$; nullopt on
- * failure (e.g., \f$\alpha\f$ below tolerance or non‑PSD B/C).
+ * failure (e.g., nonzero \f$\alpha\f$ below tolerance or non‑PSD B/C).
  */
 template <typename Derived>
 auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
-		-> create_block_encoding_return_t<Derived> {
+		-> block_encoding_return_t<Derived> {
 	using InputMatrix = Derived;
 	using Scalar = typename InputMatrix::Scalar;
 	using RealScalar = typename InputMatrix::RealScalar;
 	constexpr int Options = InputMatrix::Options;
 
 	using encoding_t =
-			typename CreateBlockEncodingReturnType<InputMatrix>::BlockEncodingType;
+			typename BlockEncodingReturnTraits<InputMatrix>::BlockEncodingType;
 	using Padded_Matrix =
-			typename CreateBlockEncodingReturnType<InputMatrix>::PaddedMatrixType;
+			typename BlockEncodingReturnTraits<InputMatrix>::PaddedMatrixType;
 	constexpr int M_padded = Padded_Matrix::RowsAtCompileTime;
 	constexpr int N_padded = Padded_Matrix::ColsAtCompileTime;
 	using WorkingMatrix = typename InputMatrix::PlainObject;
@@ -372,10 +397,6 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 
 	Padded_Matrix A;
 	if (requires_padding) {
-		spdlog::info(
-				"Matrix dimensions ({} x {}) are not powers of 2, applying padding",
-				original_m, original_n);
-
 		// Pad the matrix to power of 2 dimensions
 		A = pad_matrix_to_power_of_2(A_orig);
 	} else {
@@ -389,12 +410,13 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	auto const m = A.rows();
 	auto const n = A.cols();
 
-	spdlog::debug("Creating block encoding for {}x{} matrix", m, n);
-
-	auto alphaOpt = spectral_norm(A);
+	constexpr RealScalar norm_tolerance = RealScalar{1e-12};
+	auto alphaOpt = spectral_norm(A, norm_tolerance);
 	if (!alphaOpt) {
-		spdlog::error("Matrix is effectively singular. Largest SVD < tol");
-		return std::nullopt;
+		if (A.size() == 0 || A.cwiseAbs().maxCoeff() > norm_tolerance) {
+			return std::nullopt;
+		}
+		alphaOpt = RealScalar{1};
 	}
 	RealScalar alpha = *alphaOpt;
 
@@ -408,29 +430,29 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 
 	auto sqrtB_opt = matrix_sqrt(B);
 	if (!sqrtB_opt) {
-		spdlog::error("sqrt(B) failed (B is not PSD).");
 		return std::nullopt;
 	}
-	BMatrix const sqrtB = sqrtB_opt.value();
+	BMatrix const sqrtB = *sqrtB_opt;
 
 	auto sqrtC_opt = matrix_sqrt(C);
 	if (!sqrtC_opt) {
-		spdlog::error("sqrt(C) failed (C is not PSD).");
 		return std::nullopt;
 	}
-	CMatrix const sqrtC = sqrtC_opt.value();
+	CMatrix const sqrtC = *sqrtC_opt;
 
 	using u_matrix_t = typename encoding_t::UMatrix;
 	using pi_l_t = typename encoding_t::PiLMatrix;
 	using pi_r_t = typename encoding_t::PiRMatrix;
 
-	auto const mnRun = m + n;
+	auto const canonical_dim = m + n;
+	auto const ambient_dim = static_cast<Eigen::Index>(
+			std::bit_ceil(static_cast<std::uint64_t>(canonical_dim)));
 	encoding_t result;
 
-	result.U = u_matrix_t::Zero(mnRun, mnRun);
+	result.U = u_matrix_t::Identity(ambient_dim, ambient_dim);
 
-	result.PiL = pi_l_t::Zero(mnRun, m);
-	result.PiR = pi_r_t::Zero(mnRun, n);
+	result.PiL = pi_l_t::Zero(ambient_dim, m);
+	result.PiR = pi_r_t::Zero(ambient_dim, n);
 
 	// PiL = [ I_{m};  0_{n} ]
 	// PiR = [ I_{n};  0_{m} ]
@@ -449,12 +471,6 @@ auto create_block_encoding(Eigen::EigenBase<Derived> const& A_in)
 	result.U.block(m, n, n, m) = -Aprime.adjoint();
 
 	result.alpha = alpha;
-
-	if (requires_padding) {
-		spdlog::info(
-				"Created block encoding for padded {}x{} matrix (original: {}x{})", m,
-				n, original_m, original_n);
-	}
 
 	return result;
 }

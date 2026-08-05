@@ -4,11 +4,16 @@ out/
 out/coverage/*
 cmake-build-*/
 conan-cache/
+.worktrees/
 **/.DS_Store
 **/.venv
+**/__pycache__/
+docs/figures/node_modules/
 
 # User spesific settings
 CMakeUserPresets.json
+poetry.lock
+
 
 # IDE files
 .vs/

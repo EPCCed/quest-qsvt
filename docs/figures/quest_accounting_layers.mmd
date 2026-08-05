@@ -1,0 +1,33 @@
+flowchart TB
+    C["Frozen-circuit storage stats"]
+    CP["Logical categories<br/>reachable circuit semantics"]
+    CR["Physical retained model<br/>segments, capacities, payload content"]
+
+    P["Prepared-resource stats"]
+    PH["Modeled host capacities<br/>instructions, keys, covers, workspaces"]
+    PN["Native owners<br/>matrices, elements, scratch, cache activity"]
+
+    E["Per-execution stats"]
+    EI["Instructions and applications"]
+    EP["Runtime projector/probability work<br/>no preparation compilations"]
+
+    C --> CP
+    C --> CR
+    P --> PH
+    P --> PN
+    E --> EI
+    E --> EP
+
+    N["None is process RSS or<br/>allocator-exact accounting"]
+    CR -.-> N
+    PH -.-> N
+    PN -.-> N
+
+    classDef circuit fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef prepared fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef execution fill:#f8efe2,stroke:#99611f,color:#4d3217
+    classDef caveat fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
+    class C,CP,CR circuit
+    class P,PH,PN prepared
+    class E,EI,EP execution
+    class N caveat

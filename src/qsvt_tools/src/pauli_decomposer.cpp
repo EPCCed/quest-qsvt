@@ -33,7 +33,7 @@ std::string pauli_string_name(uint64_t pauli_index, uint8_t num_qubits) {
 
 	// Read the Pauli operators from right to left (little-endian)
 	for (int q = static_cast<int>(num_qubits) - 1; q >= 0; --q) {
-		uint8_t const flag = get_pauli_flag(pauli_index, static_cast<uint8_t>(q));
+		uint8_t const flag = pauli_flag(pauli_index, static_cast<uint8_t>(q));
 		result += pauli_name(flag);
 	}
 
@@ -50,8 +50,7 @@ std::string pauli_string_name(uint64_t pauli_index, uint8_t num_qubits) {
  * strings and coefficients
  */
 std::vector<std::pair<std::string, std::complex<double>>>
-get_named_pauli_decomposition(Eigen::VectorXcd const& coeffs,
-                              uint8_t num_qubits) {
+named_pauli_decomposition(Eigen::VectorXcd const& coeffs, uint8_t num_qubits) {
 	std::vector<std::pair<std::string, std::complex<double>>> result;
 	result.reserve(static_cast<size_t>(coeffs.size()));
 

@@ -1,0 +1,51 @@
+digraph CircuitSegmentedDag {
+    graph [
+        rankdir=LR,
+        bgcolor="transparent",
+        fontname="Helvetica",
+        fontsize=12,
+        label="Segmented frozen DAG and arena banks",
+        labelloc=t,
+        nodesep=0.42,
+        ranksep=0.72
+    ];
+    node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, color="#1f5f99", fillcolor="#e8f1fb"];
+    edge [fontname="Helvetica", fontsize=9, color="#40566b"];
+
+    graph_root [label="FrozenGraph\nshape=4, root=NodeId 3", fillcolor="#eaf6ec", color="#377a42"];
+
+    subgraph cluster_a {
+        label="ArenaSegment A (local)";
+        color="#99611f";
+        style="rounded";
+
+        a0 [label="node 0\ngate", fillcolor="#f8efe2", color="#99611f"];
+        a1 [label="node 1\ncontrol -> local 0", fillcolor="#f8efe2", color="#99611f"];
+        a2 [label="node 2\nshift -> local 1", fillcolor="#f8efe2", color="#99611f"];
+        a3 [label="node 3\nsequence root", fillcolor="#f8efe2", color="#99611f"];
+        banks_a [shape=record, label="{compact banks|nodes|edges|qubits|controls|scalars|payload_indices|payloads}", fillcolor="#fffaf2", color="#99611f"];
+        imports_a [shape=record, label="{imports|slot 1: SegmentHandle(B)}", fillcolor="#fbe8e8", color="#9a3434"];
+
+        a1 -> a0 [label="NodeRef(0,0)"];
+        a2 -> a1 [label="NodeRef(0,1)"];
+        a3 -> a2 [label="edge NodeRef(0,2)"];
+        a3 -> imports_a [label="edge NodeRef(1,1)", color="#9a3434"];
+        banks_a -> a0 [style=dotted, label="slices / payload index"];
+    }
+
+    subgraph cluster_b {
+        label="ArenaSegment B (imported)";
+        color="#1f5f99";
+        style="rounded";
+
+        b0 [label="node 0\ngate", fillcolor="#e8f1fb", color="#1f5f99"];
+        b1 [label="node 1\nsequence root", fillcolor="#e8f1fb", color="#1f5f99"];
+        banks_b [shape=record, label="{compact banks|nodes|edges|qubits|controls|scalars|payload_indices|payloads}", fillcolor="#f4f8fc", color="#1f5f99"];
+
+        b1 -> b0 [label="NodeRef(0,0)"];
+        banks_b -> b0 [style=dotted, label="slices / payload index"];
+    }
+
+    graph_root -> a3 [label="root"];
+    imports_a -> b1 [label="slot 1 resolves node 1", color="#9a3434", penwidth=1.5];
+}

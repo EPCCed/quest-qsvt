@@ -4,14 +4,13 @@
 //
 #include "config/eigen.hpp"
 #include "dct.hpp"  // Include your DCT implementation
+#include "test_helpers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 #include <Eigen/Dense>
-#include <format>
 #include <numbers>
-#include <print>
 #include <random>
 #include <range/v3/all.hpp>
 #include <vector>
@@ -52,11 +51,10 @@ TEST_CASE("DCT-II of simple inputs", "[dct][transform]") {
 
 		// Should have a single spike at position 1
 		REQUIRE_THAT(output(1), Catch::Matchers::WithinRel(2.0));
-		for (int i = 0; i < output.size(); ++i) {
-			if (i != 1) {
-				REQUIRE_THAT(std::abs(output(i)), WithinAbs(0.0, 1e-10));
-			}
-		}
+		Eigen::VectorXd non_peak(output.size() - 1);
+		non_peak << output.head(1), output.tail(output.size() - 2);
+		REQUIRE_THAT(test::support::dense_abs_values(non_peak),
+		             AllMatch(WithinAbs(0.0, 1e-10)));
 	}
 
 	SECTION("Known DCT values") {
@@ -158,7 +156,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 		Eigen::VectorXd reconstructed = utils::transform::dct3(output);
 		double error = (input - reconstructed).norm() / input.norm();
 
-		REQUIRE(error == Catch::Approx(0.0).margin(1e-6));
+		REQUIRE_THAT(error, WithinAbs(0.0, 1e-6));
 	}
 
 	SECTION("Known DCT values - Odd") {
@@ -170,19 +168,19 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 		Eigen::VectorXd reconstructed = utils::transform::dct3(output);
 		double error = (input - reconstructed).norm() / input.norm();
 
-		REQUIRE(error == Catch::Approx(0.0).margin(1e-6));
+		REQUIRE_THAT(error, WithinAbs(0.0, 1e-6));
 	}
 
 	SECTION("Random vector") {
-		std::random_device dev;
-		static std::mt19937 rng(dev());
-		std::uniform_real_distribution<double> dist(-10.0, 10.0);
+		static auto rng = test::support::make_rng(2025U);
 
 		std::array<size_t, 12> vec_sizes{2, 3, 4, 5, 8, 9, 16, 17, 32, 33, 64, 65};
 
-		ranges::for_each(vec_sizes, [&dist](size_t vec_size) {
+		ranges::for_each(vec_sizes, [&](size_t vec_size) {
 			std::vector<double> input(vec_size);
-			ranges::generate(input, [&dist]() { return dist(rng); });
+			ranges::generate(input, [&]() {
+				return test::support::uniform_real(rng, -10.0, 10.0);
+			});
 			auto input_vec = Eigen::Map<Eigen::VectorXd const>(
 					input.data(), static_cast<Eigen::Index>(input.size()));
 			Eigen::VectorXd const dct_result = utils::transform::dct2(input_vec);
@@ -191,21 +189,19 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 			auto const error = (reconstructed - input_vec).lpNorm<Eigen::Infinity>() /
 			                   input_vec.norm();
 
-			REQUIRE(error == Catch::Approx(0.0).margin(1e-6));
+			REQUIRE_THAT(error, WithinAbs(0.0, 1e-6));
 		});
 	}
 
 	SECTION("Random vector - Complex") {
-		std::random_device dev;
-		static std::mt19937 rng(dev());
-		std::uniform_real_distribution<double> dist(-10.0, 10.0);
+		static auto rng = test::support::make_rng(2026U);
 
 		std::array<size_t, 12> vec_sizes{2, 3, 4, 5, 8, 9, 16, 17, 32, 33, 64, 65};
 
-		ranges::for_each(vec_sizes, [&dist](size_t vec_size) {
+		ranges::for_each(vec_sizes, [&](size_t vec_size) {
 			std::vector<std::complex<double>> input(vec_size);
-			ranges::generate(input, [&dist]() -> std::complex<double> {
-				return {dist(rng), dist(rng)};
+			ranges::generate(input, [&]() -> std::complex<double> {
+				return test::support::random_complex(rng, -10.0, 10.0);
 			});
 			auto const input_vec = Eigen::Map<Eigen::VectorXcd const>(
 					input.data(), static_cast<Eigen::Index>(input.size()));
@@ -215,7 +211,7 @@ TEST_CASE("DCT-III/IDCT identity property", "[dct][transform]") {
 			auto const error = (reconstructed - input_vec).lpNorm<Eigen::Infinity>() /
 			                   input_vec.norm();
 
-			REQUIRE(error == Catch::Approx(0.0).margin(1e-6));
+			REQUIRE_THAT(error, WithinAbs(0.0, 1e-6));
 		});
 	}
 }
@@ -237,20 +233,9 @@ TEST_CASE("DCT basis orthogonality", "[dct][transform]") {
 
 	// Compute basis^T * basis, should be close to identity
 	Eigen::MatrixXd gramMatrix = basis.transpose() * basis;
-
-	// Check diagonal elements are close to 1
-	for (int i = 0; i < N; ++i) {
-		REQUIRE(gramMatrix(i, i) == Catch::Approx(1.0).margin(1e-12));
-	}
-
-	// Check off-diagonal elements are close to 0
-	for (int i = 0; i < N; ++i) {
-		for (int j = 0; j < N; ++j) {
-			if (i != j) {
-				REQUIRE(std::abs(gramMatrix(i, j)) < 1e-12);
-			}
-		}
-	}
+	Eigen::MatrixXd const error = gramMatrix - Eigen::MatrixXd::Identity(N, N);
+	REQUIRE_THAT(test::support::dense_abs_values(error),
+	             AllMatch(WithinAbs(0.0, 1e-12)));
 }
 
 TEST_CASE("Edge cases for DCT", "[dct][transform]") {
@@ -268,7 +253,7 @@ TEST_CASE("Edge cases for DCT", "[dct][transform]") {
 		Eigen::VectorXd output = utils::transform::dct2(input);
 
 		REQUIRE(output.size() == 1);
-		REQUIRE(output(0) == Catch::Approx(5.0).margin(1e-6));
+		REQUIRE_THAT(output(0), WithinAbs(5.0, 1e-6));
 	}
 }
 
@@ -280,7 +265,7 @@ TEST_CASE("Different scalar types for DCT", "[dct][transform]") {
 		Eigen::VectorXf output = utils::transform::dct2(input);
 
 		// Check first coefficient as a simple test
-		REQUIRE(output(0) == Catch::Approx(5.0f).epsilon(0.01));
+		REQUIRE_THAT(output(0), WithinRel(5.0f, 0.01f));
 	}
 }
 
@@ -297,7 +282,7 @@ TEST_CASE("Very large DCT", "[dct][transform][large]") {
 	// Check reconstruction error
 	double error =
 			(reconstructed - input).lpNorm<Eigen::Infinity>() / input.norm();
-	REQUIRE(error == Catch::Approx(0.0).margin(1e-6));
+	REQUIRE_THAT(error, WithinAbs(0.0, 1e-6));
 }
 
 // -----------------------------------------------------------------------------
@@ -337,15 +322,14 @@ TEST_CASE("DCT‑I of simple inputs", "[dct][dct1][transform]") {
 // DCT‑I — self‑inverse (orthonormal) property
 // -----------------------------------------------------------------------------
 TEST_CASE("DCT‑I self‑inverse property", "[dct][dct1][transform]") {
-	std::random_device dev;
-	std::mt19937 rng(dev());
-	std::uniform_real_distribution<double> dist(-10.0, 10.0);
+	auto rng = test::support::make_rng(3041U);
 
 	std::array<std::size_t, 10> sizes{2, 3, 4, 5, 8, 9, 16, 17, 32, 33};
 
 	ranges::for_each(sizes, [&](std::size_t N) {
 		std::vector<double> buff(N);
-		ranges::generate(buff, [&] { return dist(rng); });
+		ranges::generate(
+				buff, [&] { return test::support::uniform_real(rng, -10.0, 10.0); });
 		Eigen::Map<Eigen::VectorXd const> x(buff.data(),
 		                                    static_cast<Eigen::Index>(N));
 
@@ -394,15 +378,14 @@ TEST_CASE("DCT‑IV of simple inputs", "[dct][dct4][transform]") {
 // DCT‑IV — self‑inverse property
 // -----------------------------------------------------------------------------
 TEST_CASE("DCT‑IV self‑inverse property", "[dct][dct4][transform]") {
-	std::random_device dev;
-	std::mt19937 rng(dev());
-	std::uniform_real_distribution<double> dist(-10.0, 10.0);
+	auto rng = test::support::make_rng(4099U);
 
 	std::array<std::size_t, 8> sizes{4, 5, 8, 9, 16, 17, 32, 33};
 
 	ranges::for_each(sizes, [&](std::size_t N) {
 		std::vector<double> buff(N);
-		ranges::generate(buff, [&] { return dist(rng); });
+		ranges::generate(
+				buff, [&] { return test::support::uniform_real(rng, -10.0, 10.0); });
 		Eigen::Map<Eigen::VectorXd const> x(buff.data(),
 		                                    static_cast<Eigen::Index>(N));
 

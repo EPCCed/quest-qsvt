@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <numbers>
@@ -43,16 +44,22 @@ namespace qsp_tools::remez {
  * [a, b].
  */
 
+enum struct CriticalPointFailurePolicy : std::uint8_t {
+	UseEndpointCandidates,
+	Abort
+};
+
 /**
  * @brief Result of a Remez approximation run.
  */
-template <floating_point Real>
+template <critical_point::interval_real Real>
 struct RemezResult {
 	Eigen::Matrix<Real, Eigen::Dynamic, 1>
 			coefficients;  // Coefficients in Chebyshev basis for [a,b]
 	Real error{};
 	int iterations{};
 	critical_point::interval_t<Real> domain{-1, 1};
+	std::optional<critical_point::CriticalPointError> critical_point_error{};
 };
 
 /**
@@ -62,18 +69,22 @@ struct RemezResult {
  * - abs_tolerance: Absolute criterion to guard small-error regimes.
  * - max_iterations: Iteration cap for the exchange loop.
  * - finder_config: Options for the interval Newton critical point finder.
+ * - critical_point_failure_policy: Whether critical-search errors are fatal or
+ *   recorded while falling back to endpoint candidates.
  * - verbose: Enable logging of iteration details.
  */
-template <floating_point Real>
+template <critical_point::interval_real Real>
 struct RemezParams {
 	Real tolerance = Real(1e-12);
 	Real abs_tolerance = Real(1e-14);
 	int max_iterations = 100;
 	critical_point::NewtonConfig<Real> finder_config{};
+	CriticalPointFailurePolicy critical_point_failure_policy{
+			CriticalPointFailurePolicy::UseEndpointCandidates};
 	bool verbose = false;
 };
 
-template <floating_point Real>
+template <critical_point::interval_real Real>
 class RemezApproximation {
  public:
 	using Result = std::optional<RemezResult<Real>>;
@@ -112,15 +123,15 @@ class RemezApproximation {
 
 		// Mapping function domain onto [-1, 1] interval
 		auto trans_to_standard = [domain](auto x) {
-			auto const a = critical_point::bn::lower(domain);
-			auto const b = critical_point::bn::upper(domain);
+			auto const a = critical_point::qi::lower(domain);
+			auto const b = critical_point::qi::upper(domain);
 			return (a + b - Real(2.0) * x) / (a - b);
 		};
 
 		// Mapping [-1, 1] onto function domain
 		auto trans_from_standard = [domain](auto t) {
-			auto const a = critical_point::bn::lower(domain);
-			auto const b = critical_point::bn::upper(domain);
+			auto const a = critical_point::qi::lower(domain);
+			auto const b = critical_point::qi::upper(domain);
 			return (a + b + (t * (b - a))) / Real(2.0);
 		};
 
@@ -131,6 +142,8 @@ class RemezApproximation {
 		Eigen::VectorX<Real> vec_b = Eigen::VectorX<Real>::Zero(degree + 2);
 		Eigen::VectorX<Real> vec_sol = Eigen::VectorX<Real>::Zero(degree + 2);
 		Eigen::VectorX<Real> vec_coeffs = Eigen::VectorX<Real>::Zero(degree + 1);
+		std::optional<critical_point::CriticalPointError> critical_point_error{};
+		Real last_max_err = std::numeric_limits<Real>::infinity();
 
 		for (int iter = 1; iter < params_.max_iterations; ++iter) {
 			// Build linear system for approximation
@@ -156,6 +169,14 @@ class RemezApproximation {
 			vec_coeffs = vec_sol.head(degree + 1);
 			Real E = vec_sol(degree + 1);
 
+			if (std::abs(E) < params_.abs_tolerance) {
+				if (params_.verbose) {
+					spdlog::info("Remez: Converged with negligible alternation error");
+				}
+				return RemezResult{std::move(vec_coeffs), params_.abs_tolerance, iter,
+				                   domain, critical_point_error};
+			}
+
 			// Defining Error function
 			auto error_function =
 					[vec_coeffs, stored_func,
@@ -178,13 +199,19 @@ class RemezApproximation {
 				if (params_.verbose) {
 					spdlog::debug("Remez error: {}", cp_result.error());
 				}
-				// No Critical points found
+				critical_point_error = cp_result.error();
+				if (params_.critical_point_failure_policy ==
+				    CriticalPointFailurePolicy::Abort) {
+					return std::nullopt;
+				}
+				append_scan_candidates(candidate_points, domain, degree,
+				                       error_function);
 			} else {
 				candidate_points =
 						cp_result.value() |
 						ranges::views::transform(
 								[&error_function](critical_point::CriticalPoint<Real>& point) {
-									Real loc = critical_point::bn::median(point.location);
+									Real loc = critical_point::qi::midpoint(point.location);
 									Real err_val = error_function(loc);
 									return std::make_tuple(loc, err_val);
 								}) |
@@ -210,6 +237,7 @@ class RemezApproximation {
 			ranges::sort(candidate_points, set_cmp);
 
 			auto [x_new, max_err] = candidate_points.front();
+			last_max_err = max_err;
 			if (params_.verbose) {
 				spdlog::info("x_new, max_err: [{}, {}]", x_new, max_err);
 			}
@@ -221,7 +249,8 @@ class RemezApproximation {
 				if (params_.verbose) {
 					spdlog::info("Remez: Converged");
 				}
-				return RemezResult{std::move(vec_coeffs), max_err, iter, domain};
+				return RemezResult{std::move(vec_coeffs), max_err, iter, domain,
+				                   critical_point_error};
 			}
 
 			//  Replace weakest alternation point by the new critical point
@@ -253,6 +282,10 @@ class RemezApproximation {
 		if (params_.verbose) {
 			spdlog::error("Remez: Error unable to converge");
 		}
+		if (critical_point_error && std::isfinite(last_max_err)) {
+			return RemezResult{std::move(vec_coeffs), last_max_err,
+			                   params_.max_iterations, domain, critical_point_error};
+		}
 		return std::nullopt;
 	}
 
@@ -276,6 +309,24 @@ class RemezApproximation {
 				points.data(), static_cast<Eigen::Index>(points.size()));
 		return nodes;
 	};
+
+	template <typename ErrorFunction>
+	static auto append_scan_candidates(
+			std::vector<std::tuple<Real, Real>>& candidate_points,
+			critical_point::interval_t<Real> const& domain,
+			int degree,
+			ErrorFunction const& error_function) -> void {
+		auto const a = critical_point::qi::lower(domain);
+		auto const b = critical_point::qi::upper(domain);
+		auto const interior_points =
+				std::max<std::size_t>(64, static_cast<std::size_t>(degree + 2) * 16);
+		auto const spacing = (b - a) / static_cast<Real>(interior_points + 1);
+
+		for (std::size_t i = 1; i <= interior_points; ++i) {
+			auto const x = a + spacing * static_cast<Real>(i);
+			candidate_points.emplace_back(x, error_function(x));
+		}
+	}
 };
 
 /**
@@ -283,7 +334,7 @@ class RemezApproximation {
  *
  * Constructs an instance with `params` and calls `approximate` on [a, b].
  */
-template <typename F, floating_point Real>
+template <typename F, critical_point::interval_real Real>
 auto remez_approximation(F&& func,
                          int degree,
                          Real a = -1,
@@ -298,7 +349,7 @@ auto remez_approximation(F&& func,
  * Applies the affine map from [a, b] to [-1, 1] and evaluates the Chebyshev
  * series stored in `res.coefficients`.
  */
-template <floating_point Real>
+template <critical_point::interval_real Real>
 auto evaluate_remez_result(RemezResult<Real> const& res, Real x) -> Real {
 	// Transform x to [-1, 1] if needed
 	auto a = res.domain.lower();

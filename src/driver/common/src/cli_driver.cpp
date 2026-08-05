@@ -1,0 +1,376 @@
+#include "cli_driver.hpp"
+
+#include <cmath>
+#include <complex>
+#include <cstdlib>
+#include <numbers>
+#include <type_traits>
+
+#include <fmt/format.h>
+#include <quest.h>
+#include <spdlog/spdlog.h>
+#include <Eigen/Sparse>
+
+namespace qsvt::cli_driver {
+
+auto basis_name(utils::reader::json::Basis basis) -> std::string_view {
+	using enum utils::reader::json::Basis;
+	switch (basis) {
+		case Monomial:
+			return "Monomial";
+		case Chebyshev:
+			return "Chebyshev";
+		case Hermite:
+			return "Hermite";
+		case Laguerre:
+			return "Laguerre";
+		case Jacobi:
+			return "Jacobi";
+		case Laurent:
+			return "Laurent";
+	}
+	return "Unknown";
+}
+
+auto parse_postselection(std::string_view name)
+		-> std::optional<PostselectionMode> {
+	if (name == "auto") {
+		return PostselectionMode::Auto;
+	}
+	if (name == "none") {
+		return PostselectionMode::None;
+	}
+	if (name == "odd") {
+		return PostselectionMode::Odd;
+	}
+	if (name == "even") {
+		return PostselectionMode::Even;
+	}
+	return std::nullopt;
+}
+
+auto postselection_label(PostselectionMode mode) -> std::string_view {
+	switch (mode) {
+		case PostselectionMode::Auto:
+			return "auto";
+		case PostselectionMode::None:
+			return "none";
+		case PostselectionMode::Odd:
+			return "odd";
+		case PostselectionMode::Even:
+			return "even";
+	}
+	return "unknown";
+}
+
+auto make_basis_params(utils::reader::json::Basis basis,
+                       std::vector<double> const& parameters,
+                       bool warn_unused_parameters)
+		-> std::expected<qsp_poly::BasisParams<double>, std::string> {
+	qsp_poly::BasisParams<double> params{};
+	using enum utils::reader::json::Basis;
+	switch (basis) {
+		case Hermite:
+			if (!parameters.empty()) {
+				params.hermite_kind = static_cast<int>(std::lround(parameters[0]));
+			}
+			if (warn_unused_parameters && parameters.size() > 1) {
+				spdlog::warn("Ignoring {} extra parameter(s) for Hermite basis",
+				             parameters.size() - 1);
+			}
+			break;
+		case Laguerre:
+			if (!parameters.empty()) {
+				params.laguerre_alpha = parameters[0];
+			}
+			if (warn_unused_parameters && parameters.size() > 1) {
+				spdlog::warn("Ignoring {} extra parameter(s) for Laguerre basis",
+				             parameters.size() - 1);
+			}
+			break;
+		case Jacobi:
+			if (parameters.size() < 2) {
+				return std::unexpected(
+						"Jacobi basis requires two parameters (alpha, beta)");
+			}
+			params.jacobi_alpha = parameters[0];
+			params.jacobi_beta = parameters[1];
+			if (warn_unused_parameters && parameters.size() > 2) {
+				spdlog::warn("Ignoring {} extra parameter(s) for Jacobi basis",
+				             parameters.size() - 2);
+			}
+			break;
+		default:
+			if (warn_unused_parameters && !parameters.empty()) {
+				spdlog::warn("Ignoring {} unused parameter(s) for {} basis",
+				             parameters.size(), basis_name(basis));
+			}
+			break;
+	}
+	return params;
+}
+
+auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,
+                             bool warn_unused_parameters)
+		-> std::expected<PolyVariant, std::string> {
+	if (poly.coefficients.empty()) {
+		return std::unexpected("Polynomial coefficients must not be empty");
+	}
+
+	auto const coeff_size = static_cast<Eigen::Index>(poly.coefficients.size());
+	Eigen::Map<Eigen::VectorXd const> real_coeffs(poly.coefficients.data(),
+	                                              coeff_size);
+	Eigen::VectorXcd coeffs = real_coeffs.template cast<ComplexScalar>();
+
+	auto params_expected =
+			make_basis_params(poly.basis, poly.parameters, warn_unused_parameters);
+	if (!params_expected) {
+		return std::unexpected(params_expected.error());
+	}
+	auto const params = *params_expected;
+
+	using enum utils::reader::json::Basis;
+	switch (poly.basis) {
+		case Monomial:
+			return PolyVariant{PolyMonomial(coeffs, 0, params)};
+		case Chebyshev:
+			return PolyVariant{PolyChebyshev(coeffs, 0, params)};
+		case Hermite:
+			return PolyVariant{PolyHermite(coeffs, 0, params)};
+		case Laguerre:
+			return PolyVariant{PolyLaguerre(coeffs, 0, params)};
+		case Jacobi:
+			return PolyVariant{PolyJacobi(coeffs, 0, params)};
+		case Laurent:
+			return PolyVariant{PolyLaurent(coeffs, poly.minimum_order, params)};
+	}
+
+	return std::unexpected(
+			fmt::format("Unsupported polynomial basis {}", basis_name(poly.basis)));
+}
+
+auto make_chebyshev_polynomial(std::span<double const> coefficients)
+		-> PolyChebyshev {
+	Eigen::Map<Eigen::VectorXd const> real_coeffs(
+			coefficients.data(), static_cast<Eigen::Index>(coefficients.size()));
+	return PolyChebyshev{real_coeffs.cast<ComplexScalar>(), 0};
+}
+
+auto make_inverse_chebyshev_polynomial(
+		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
+		-> PolyChebyshev {
+	return make_chebyshev_polynomial(family.chebyshev_coefficients);
+}
+
+auto make_inverse_polynomial_payload(
+		utils::reader::inverse::PennylaneInverseCatalog::Family const& family)
+		-> utils::reader::json::Polynomial {
+	return utils::reader::json::Polynomial{
+			.coefficients = std::vector<double>(family.chebyshev_coefficients.begin(),
+	                                        family.chebyshev_coefficients.end()),
+			.basis = utils::reader::json::Basis::Chebyshev,
+			.parameters = {},
+			.minimum_order = 0,
+	};
+}
+
+auto select_inverse_catalog(double condition_number, double max_error)
+		-> std::expected<utils::reader::inverse::PennylaneInverseCatalog::Selection,
+                     std::string> {
+	auto selection = utils::reader::inverse::PennylaneInverseCatalog::
+			select_for_condition_number(condition_number, max_error);
+	if (!selection) {
+		return std::unexpected(selection.error());
+	}
+	return *selection;
+}
+
+auto format_epsilon_bucket(double epsilon) -> std::string {
+	return fmt::format("{:.3g}", epsilon);
+}
+
+auto format_inverse_relaxation_path(
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const& selection)
+		-> std::string {
+	std::string text;
+	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
+		if (idx != 0U) {
+			text += " -> ";
+		}
+		text += format_epsilon_bucket(selection.families[idx].get().epsilon);
+	}
+	return text;
+}
+
+void log_inverse_selection(
+		utils::reader::inverse::PennylaneInverseCatalog::Selection const&
+				selection) {
+	auto const& family = selection.families.front().get();
+	spdlog::info(
+			"Using Pennylane inverse family '{}' (kappa={}, epsilon={}, degree={}, "
+			"reciprocal_scale={:.12g})",
+			family.id, family.kappa, format_epsilon_bucket(family.epsilon),
+			family.degree, family.reciprocal_scale);
+	if (selection.families.size() > 1U) {
+		spdlog::info(
+				"If NLFT synthesis fails, relaxing within kappa={} through epsilon "
+				"buckets {}",
+				selection.kappa_bucket, format_inverse_relaxation_path(selection));
+	}
+}
+
+auto make_analytic_target_polynomial(PolyVariant const& poly)
+		-> std::expected<PolyMonomial, std::string> {
+	return std::visit(
+			[](auto const& variant_poly) -> std::expected<PolyMonomial, std::string> {
+				auto cheb_res =
+						variant_poly.template convert_to<qsp_poly::Basis::Chebyshev>();
+				if (!cheb_res) {
+					return std::unexpected(
+							"Failed to convert target polynomial to Chebyshev basis");
+				}
+				auto const cheb = cheb_res->trimmed();
+				return PolyMonomial{cheb.coeffs_dense(), 0};
+			},
+			poly);
+}
+
+auto make_gqsp_solver_polynomial(PolyVariant const& poly) -> PolyVariant {
+	return std::visit(
+			[](auto const& variant_poly) -> PolyVariant {
+				using PolyT = std::remove_cvref_t<decltype(variant_poly)>;
+				if constexpr (PolyT::basis_v == qsp_poly::Basis::Laurent) {
+					auto normalized = variant_poly.trimmed();
+					if (normalized.size() == 0) {
+						return PolyVariant{PolyLaurent{Eigen::VectorXcd::Zero(1), 0,
+				                                   variant_poly.params()}};
+					}
+					if (int const offset = normalized.offset(); offset < 0) {
+						normalized.shift(-offset);
+					}
+					return PolyVariant{std::move(normalized)};
+				} else {
+					return PolyVariant{variant_poly};
+				}
+			},
+			poly);
+}
+
+auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
+		-> std::optional<NonContractiveDiagnostic> {
+	return std::visit(
+			[](auto const& variant_poly) -> std::optional<NonContractiveDiagnostic> {
+				using PolyT = std::remove_cvref_t<decltype(variant_poly)>;
+				qsp_poly::Polynomial<std::complex<double>, qsp_poly::Basis::Laurent>
+						laurent_poly;
+				if constexpr (PolyT::basis_v == qsp_poly::Basis::Laurent) {
+					laurent_poly = variant_poly;
+				} else {
+					auto monomial_res =
+							variant_poly.template convert_to<qsp_poly::Basis::Monomial>();
+					if (!monomial_res) {
+						return std::nullopt;
+					}
+					auto laurent_res =
+							monomial_res->template convert_to<qsp_poly::Basis::Laurent>();
+					if (!laurent_res) {
+						return std::nullopt;
+					}
+					laurent_poly = std::move(*laurent_res);
+				}
+
+				if (int const offset = laurent_poly.offset(); offset != 0) {
+					laurent_poly.shift(-offset);
+				}
+
+				auto sup_res = qsp_poly::sup_norm_on_disc(
+						laurent_poly, std::complex<double>{0.0, 0.0}, 1.0);
+				if (!sup_res) {
+					return std::nullopt;
+				}
+
+				double const sup = static_cast<double>(sup_res->value);
+				return NonContractiveDiagnostic{
+						.sup_norm = sup,
+						.eta = 1.0 - sup,
+				};
+			},
+			poly);
+}
+
+auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
+	using enum qsp_solvers::QSPError;
+	switch (err) {
+		case ConvergenceFailure:
+			return "convergence failure";
+		case InvalidParameters:
+			return "invalid solver parameters";
+		case InvalidPolynomial:
+			return "invalid polynomial";
+		case InvalidPolynomialBasisConversion:
+			return "invalid polynomial: unsupported basis conversion to Laurent";
+		case InvalidPolynomialNonContractive:
+			return "invalid polynomial: unit-circle sup norm must satisfy ||B||_inf "
+						 "< 1";
+		case NumericalInstability:
+			return "numerical instability";
+		case UnknownError:
+			return "unknown error";
+	}
+	return "unknown error";
+}
+
+auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
+		-> Eigen::MatrixXcd {
+	return std::visit(
+			utils::reader::matrix_visitor{
+					[](Eigen::MatrixXf const& matrix) -> Eigen::MatrixXcd {
+						return matrix.cast<std::complex<double>>().eval();
+					},
+					[](Eigen::MatrixXd const& matrix) -> Eigen::MatrixXcd {
+						return matrix.cast<std::complex<double>>().eval();
+					},
+					[](Eigen::MatrixXcf const& matrix) -> Eigen::MatrixXcd {
+						return matrix.cast<std::complex<double>>().eval();
+					},
+					[](Eigen::MatrixXcd const& matrix) -> Eigen::MatrixXcd {
+						return matrix.eval();
+					},
+					[](Eigen::SparseMatrix<float> const& matrix) -> Eigen::MatrixXcd {
+						return Eigen::MatrixXf(matrix).cast<std::complex<double>>().eval();
+					},
+					[](Eigen::SparseMatrix<double> const& matrix) -> Eigen::MatrixXcd {
+						return Eigen::MatrixXd(matrix).cast<std::complex<double>>().eval();
+					},
+					[](Eigen::SparseMatrix<std::complex<float>> const& matrix)
+							-> Eigen::MatrixXcd {
+						return Eigen::MatrixXcf(matrix).cast<std::complex<double>>().eval();
+					},
+					[](Eigen::SparseMatrix<std::complex<double>> const& matrix)
+							-> Eigen::MatrixXcd { return Eigen::MatrixXcd(matrix).eval(); }},
+			variant);
+}
+
+QuestEnvGuard::QuestEnvGuard() {
+	if (isQuESTEnvInit() != 0) {
+		return;
+	}
+
+	initQuESTEnv();
+	static bool const finalize_registered = [] {
+		std::atexit(+[] {
+			if (isQuESTEnvInit() != 0) {
+				finalizeQuESTEnv();
+			}
+		});
+		return true;
+	}();
+	(void)finalize_registered;
+}
+
+static_assert(!std::is_copy_constructible_v<QuestEnvGuard>);
+static_assert(!std::is_copy_assignable_v<QuestEnvGuard>);
+static_assert(!std::is_move_constructible_v<QuestEnvGuard>);
+static_assert(!std::is_move_assignable_v<QuestEnvGuard>);
+
+}  // namespace qsvt::cli_driver

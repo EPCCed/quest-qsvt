@@ -1,0 +1,168 @@
+# CMake options, presets, and targets
+
+This page is the authoritative user-facing inventory of configured boundaries.
+The documentation test compares the installed target markers below with the
+actual package export list and verifies that build-tree markers are absent from
+that export.
+
+## Configure options
+
+All options use the `quest_qsvt_` prefix.
+
+| Option | Default | Contract |
+|---|---:|---|
+| `ENABLE_QUEST` | `ON` | Build QuEST execution, diagnostics, Hadamard workflows, and drivers. |
+| `ENABLE_INTERVALS` | `ON` | Required strict directed-rounding support; `OFF` is rejected. |
+| `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
+| `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
+| `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
+| `ENABLE_DOCS` | `OFF` | Add warning-fatal Doxygen generation; when the top-level test tree is enabled, also add rendered-output verification. |
+| `ENABLE_INSTALL` | top level `ON` | Add package/install rules; defaults to `OFF` as a subproject. |
+| `FETCH_DEPS` | `OFF` | Permit the limited CPM fallback paths implemented by the dependency setup. |
+| `ENABLE_IPO` | `OFF` | Enable interprocedural optimization. |
+| `WARNINGS_AS_ERRORS` | `OFF` | Promote project compiler warnings to errors. |
+| `ENABLE_USER_LINKER` | `OFF` | Select the configured user linker. |
+| `ENABLE_SANITIZER_ADDRESS` | `OFF` | Enable AddressSanitizer. |
+| `ENABLE_SANITIZER_LEAK` | `OFF` | Enable LeakSanitizer. |
+| `ENABLE_SANITIZER_UNDEFINED` | `OFF` | Enable UndefinedBehaviorSanitizer. |
+| `ENABLE_SANITIZER_THREAD` | `OFF` | Enable ThreadSanitizer. |
+| `ENABLE_SANITIZER_MEMORY` | `OFF` | Enable MemorySanitizer where supported. |
+| `ENABLE_UNITY_BUILD` | `OFF` | Enable CMake unity builds. |
+| `ENABLE_CLANG_TIDY` | `OFF` | Run clang-tidy through compilation. |
+| `ENABLE_CPPCHECK` | `OFF` | Run cppcheck through compilation. |
+| `ENABLE_COVERAGE` | `OFF` | Add coverage flags/targets. |
+| `ENABLE_PCH` | `OFF` | Add the shared precompiled-header interface. |
+| `ENABLE_CACHE` | `OFF` | Enable the configured compiler cache. |
+
+Sanitizers are not automatically composable; select a combination supported by
+the active compiler and platform. Developer-analysis options are marked
+advanced when the project is consumed as a subproject.
+
+## Presets
+
+Checked configure presets are:
+
+- `windows-debug` and `windows-release` for MSVC;
+- `windows-clang-debug` and `windows-clang-release`;
+- `unix-gcc-debug` and `unix-gcc-release`;
+- `unix-clang-debug` and `unix-clang-release`;
+- `unix-clang-docs`, which inherits Clang debug and enables documentation and
+  fixture-backed IO tests while leaving MPI tests and benchmarks off; and
+- `nix-release`, which uses the Nix-provided `cc`/`CC` toolchain.
+
+All except `nix-release` inherit the vcpkg toolchain and require `VCPKG_ROOT`.
+Build presets are supplied for Unix GCC debug/release and Unix Clang
+debug/docs/release. Test presets cover the Windows and Unix configure variants,
+including `test-unix-clang-docs`.
+
+Use a separate binary directory to modify a preset's architectural options:
+
+```bash
+cmake --preset=unix-clang-debug \
+  -B out/build/unix-clang-debug-core \
+  -Dquest_qsvt_ENABLE_QUEST=OFF
+```
+
+## Installed package targets
+
+These targets are always exported by `find_package(quest_qsvt CONFIG)`:
+
+<!-- documentation-target: quest_qsvt::quest_qsvt_options -->
+<!-- documentation-target: quest_qsvt::quest_qsvt_warnings -->
+<!-- documentation-target: quest_qsvt::qsvt_config -->
+<!-- documentation-target: quest_qsvt::utilities -->
+<!-- documentation-target: quest_qsvt::intervals -->
+<!-- documentation-target: quest_qsvt::qsp_phase_conventions -->
+<!-- documentation-target: quest_qsvt::qsp_utils -->
+<!-- documentation-target: quest_qsvt::qsp_solver -->
+<!-- documentation-target: quest_qsvt::circuit_core -->
+<!-- documentation-target: quest_qsvt::transforms -->
+<!-- documentation-target: quest_qsvt::analysis -->
+<!-- documentation-target: quest_qsvt::qsvt_tools -->
+
+The option/warning/configuration targets primarily carry transitive build
+requirements. Application-facing capability targets are described in the
+[C++ API guide](../guides/cpp_api.md).
+
+A QuEST-enabled package additionally exports:
+
+<!-- documentation-target: quest_qsvt::quest_executor -->
+<!-- documentation-target: quest_qsvt::quest_diagnostics -->
+<!-- documentation-target: quest_qsvt::hadamard -->
+
+It also installs the following programs:
+
+<!-- documentation-executable: qsvt_bin -->
+<!-- documentation-executable: hadamard_test_bin -->
+
+`quest_qsvt_WITH_QUEST` records which package form was installed. The package
+configuration finds QuEST only for the QuEST-enabled form. Both forms carry
+their other public dependencies through imported targets; consumers should not
+reconstruct link lines manually.
+
+## Build-tree integration targets
+
+The following aliases support drivers, repository tests, and in-tree tools but
+are not installed package targets:
+
+<!-- documentation-build-target: quest_qsvt::qsp_tools -->
+<!-- documentation-build-target: quest_qsvt::io_manager -->
+<!-- documentation-build-target: quest_qsvt::block_encoding_io -->
+<!-- documentation-build-target: quest_qsvt::json_reader -->
+<!-- documentation-build-target: quest_qsvt::matrix_reader -->
+<!-- documentation-build-target: quest_qsvt::state_vector_io -->
+
+QuEST-enabled builds also contain these driver seams:
+
+<!-- documentation-build-target: quest_qsvt::convert -->
+<!-- documentation-build-target: quest_qsvt::cli_driver -->
+<!-- documentation-build-target: quest_qsvt::qsvt_driver -->
+<!-- documentation-build-target: quest_qsvt::hadamard_driver -->
+
+Do not advertise or consume those targets from an installed application. Their
+headers, dependency closure, and source compatibility are repository-internal.
+
+## Useful build targets and availability
+
+The repository test subtree is added only for a top-level configure with
+`BUILD_TESTING=ON`. Consequently every test, test-side example, and oracle
+target below has that baseline unless the availability column says otherwise.
+
+| Target | Purpose | Additional availability |
+|---|---|---|
+| `unit_tests_qsvt` | Aggregate build target for QSVT transform tests; it is not a CTest test. | `ENABLE_QUEST=ON`. |
+| `unit_tests_compat` | Aggregate build target for transform and QSP solver tests. | `ENABLE_QUEST=ON`. |
+| `public_header_checks` | Compile configured public headers in isolation. | No additional option. |
+| IO test binaries and fixtures | Exercise HDF5 matrix, JSON, and state-vector readers. | `ENABLE_IO_TESTS=ON`. |
+| `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
+| `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
+| `documentation_example_quest_executor` | Compile the exact QuEST guide example. | `ENABLE_QUEST=ON`. |
+| `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | `uv` found at configure time. |
+| `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. |
+| `quest-qsvt-docs` | Generate warning-fatal Doxygen output. | `ENABLE_DOCS=ON`; unlike test-side targets, it does not require `BUILD_TESTING` or a top-level configure. |
+| `documentation_doxygen_output_checks` | Check rendered Doxygen contracts. | `ENABLE_DOCS=ON`. |
+| `documentation_checks` | Run active Markdown contracts and, with docs enabled, rendered-output checks. | Rendered-output dependency only with `ENABLE_DOCS=ON`. |
+| `quest_executor_mpi_test` and `unittests.quest_executor.mpi.two_rank` | Build and register the two-rank acceptance test. | `ENABLE_QUEST=ON`, `ENABLE_MPI_TESTS=ON`, MPI C++, a usable two-rank launcher, and MPI-enabled QuEST. |
+| `circuit_benchmarks` | Build the unregistered circuit benchmark executable. | `ENABLE_QUEST=ON` and `ENABLE_BENCHMARKS=ON`; never added to ordinary CTest. |
+
+The `test/install/circuit_core_consumer` and
+`test/install/quest_executor_consumer` directories are separate manual CMake
+projects for checking an already installed package. They are not added by the
+repository configure and call neither `enable_testing()` nor `add_test()`, so
+ordinary CTest does not run them. The distinct
+`install_tree.includes_pennylane_inverse_dataset` CTest case is registered by
+a top-level testing build with `ENABLE_QUEST=ON`; it checks installed package
+data rather than compiling those consumers.
+
+The benchmark executable is deliberately not part of ordinary CTest. Several
+developer utilities are likewise unregistered; see
+[testing, oracles, and benchmarks](testing_oracles_and_benchmarks.md).
+
+## Installed data
+
+Every installed package includes the canonical inverse dataset at
+`share/quest_qsvt/pennylane/inverse/inverse.h5`. A QuEST-enabled install test
+checks this location and rejects legacy data layouts. The compiled coefficient
+tables used by the drivers are built into the internal JSON-reader library;
+the dataset is provenance and regeneration authority, not a runtime file lookup
+performed for every selection.

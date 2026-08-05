@@ -1,0 +1,61 @@
+flowchart TB
+    subgraph Installed["Installed and exported CMake library targets"]
+        F["Foundation<br/>utilities, intervals,<br/>phase conventions, QSP"]
+        C["Backend-neutral QSVT<br/>circuit_core"]
+        T["transforms"]
+        A["analysis"]
+        G["qsvt_tools aggregate"]
+        Q["QuEST-conditional<br/>quest_executor, diagnostics,<br/>hadamard"]
+        F --> T
+        C --> T --> A
+        C --> G
+        T --> G
+        A --> G
+        Q --> G
+    end
+
+    subgraph Build["Build-tree integration only<br/>(selected dependencies)"]
+        QS["qsp_tools aggregate"]
+        IO["IO libraries<br/>matrix, JSON, state,<br/>block encoding"]
+        CL["cli_driver"]
+        QD["qsvt_driver"]
+        HD["hadamard_driver"]
+        QS --> CL
+        IO --> CL
+        CL --> QD
+        CL --> HD
+        IO --> QD
+        IO --> HD
+        T --> QD
+        T --> HD
+        Q -->|"quest_executor"| QD
+        Q -->|"hadamard"| HD
+    end
+
+    subgraph Programs["Installed programs when QuEST is enabled<br/>(not exported CMake library targets)"]
+        QB["qsvt_bin"]
+        HB["hadamard_test_bin"]
+    end
+    QD --> QB
+    HD --> HB
+
+    subgraph Dev["Developer-only seams"]
+        TA["Private test-access targets"]
+        UT["Unit and MPI tests"]
+        OR["QSP oracle validate/regen"]
+        BM["Opt-in benchmarks"]
+        TA --> UT
+    end
+
+    C -. "exact private access" .-> TA
+    T -. "exact private access" .-> TA
+    Q -. "exact private access" .-> TA
+
+    classDef installed fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef build fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef program fill:#efe8f8,stroke:#68469a,color:#35244d
+    classDef dev fill:#f8efe2,stroke:#99611f,color:#4d3217
+    class F,C,T,A,G,Q installed
+    class QS,IO,CL,QD,HD build
+    class QB,HB program
+    class TA,UT,OR,BM dev

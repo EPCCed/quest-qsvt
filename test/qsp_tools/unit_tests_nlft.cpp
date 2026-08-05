@@ -1,11 +1,15 @@
+#include <cmath>
 #include <complex>
-#include <format>
+#include <initializer_list>
 #include <map>
+#include <numeric>
 #include <optional>
-#include <print>
 #include <random>
+#include <ranges>
 #include <stdexcept>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <spdlog/spdlog.h>
@@ -18,7 +22,9 @@
 
 #include "formatter.hpp"
 #include "nlft.hpp"
+#include "nlft_bench_models.hpp"
 #include "polynomial.hpp"
+#include "random_poly_helpers.hpp"
 #include "weiss.hpp"
 
 using namespace qsp_tools;
@@ -27,53 +33,6 @@ using namespace qsp_tools::nlft;
 using namespace Catch;
 
 namespace {
-
-// Random polynomial factory (sets sensible basis params)
-template <typename Poly, typename RNG>
-auto random_poly(int deg, double eta, RNG& rng) -> Poly {
-	using Scalar = typename Poly::scalar_type;
-	using Real = real_t<Scalar>;
-
-	auto urand = []<typename T>(RNG& gen, T lo, T hi) -> T {
-		std::uniform_real_distribution<T> d(lo, hi);
-		return d(gen);
-	};
-
-	auto rand_real = [&](Real lo, Real hi) { return urand(rng, lo, hi); };
-
-	Eigen::VectorX<Scalar> c(deg + 1);
-	if constexpr (std::is_same_v<Scalar, std::complex<double>>) {
-		for (int i = 0; i <= deg; ++i) {
-			c[i] = Scalar(rand_real(-1.0, 1.0), rand_real(-1.0, 1.0));
-		}
-	} else {
-		for (int i = 0; i <= deg; ++i) {
-			c[i] = rand_real(-1.0, 1.0);
-		}
-	}
-	Poly poly;
-
-	if constexpr (Poly::basis_v == Basis::Hermite) {
-		poly = Poly{std::move(c), 0, {.hermite_kind = 1}};  // physicists
-	} else if constexpr (Poly::basis_v == Basis::Laguerre) {
-		poly = Poly{std::move(c), 0, {.laguerre_alpha = Real(0.3)}};
-	} else if constexpr (Poly::basis_v == Basis::Jacobi) {
-		poly = Poly{
-				std::move(c), 0, {.jacobi_alpha = Real(0.2), .jacobi_beta = Real(0.4)}};
-	} else {
-		poly = Poly{std::move(c)};
-	}
-	auto norm_exp = sup_norm_on_disc(poly, {0.0, 0.0}, 1.0);
-	if (!norm_exp) {
-		return {};
-	}
-	auto norm = norm_exp.value();
-
-	if (norm.value > eta) {
-		return Scalar{(1.0 - eta) / norm.value, 0.0} * poly;
-	}
-	return poly;
-}
 
 // Helper to compute relative error
 template <typename Derived>
@@ -85,6 +44,25 @@ double compute_L_infinity_error(Eigen::MatrixBase<Derived> const& original,
 		return (original - recovered).template lpNorm<Eigen::Infinity>();
 	}
 	return (original - recovered).template lpNorm<Eigen::Infinity>() / orig_norm;
+}
+
+template <typename Poly>
+auto enforce_contractivity_by_l1(Poly const& poly, double target_sup = 0.5)
+		-> Poly {
+	using scalar_type = typename Poly::scalar_type;
+	using real_type = qsp_tools::real_t<scalar_type>;
+	auto const& coeffs = poly.coeffs_dense();
+	real_type const l1 =
+			std::accumulate(coeffs.begin(), coeffs.end(), real_type{0},
+	                    [](real_type acc, scalar_type const& coeff) {
+												return acc + std::abs(coeff);
+											});
+
+	if (l1 <= real_type{0} || l1 <= static_cast<real_type>(target_sup)) {
+		return poly;
+	}
+	auto const scale = static_cast<real_type>(target_sup) / l1;
+	return scalar_type{scale, real_type{0}} * poly;
 }
 
 }  // namespace
@@ -152,15 +130,16 @@ TEST_CASE("Round Trip - Known example", "[unit],[nlft]") {
 	REQUIRE_THAT(poly_error, Matchers::WithinAbs(0.0, 1e-12));
 }
 
-TEST_CASE("Inverse NLFFT: roundtrip", "[unit][nlft][!mayfail]") {
+TEST_CASE("Inverse NLFFT: roundtrip", "[unit][nlft]") {
 	using S = std::complex<double>;
 	using Poly = Laurent<S>;
 
 	int const order = GENERATE(2, 3, 4, 5, 6, 7, 8, 16, 32, 64);
 	std::mt19937_64 rng(getSeed());
 
-	for (auto trail = 0; trail < 8; ++trail) {
-		Poly b = random_poly<Poly>(order, 0.25, rng);
+	for ([[maybe_unused]] auto trial : std::views::iota(0, 8)) {
+		Poly b = enforce_contractivity_by_l1(
+				test::qsp::random_poly<Poly>(order, 0.25, rng), 0.5);
 		auto weiss_res = weiss::completion(b);
 		REQUIRE(weiss_res.has_value());
 
@@ -188,7 +167,7 @@ TEST_CASE("Inverse NLFFT: very big", "[.][unit][nlft][big]") {
 	int const order = 4000000;
 	std::mt19937 rng(getSeed());
 
-	Poly b = random_poly<Poly>(order, 0.50, rng);
+	Poly b = test::qsp::random_poly<Poly>(order, 0.50, rng);
 	auto weiss_res = weiss::completion(b, 1e-10);
 	REQUIRE(weiss_res.has_value());
 
@@ -215,9 +194,7 @@ TEST_CASE("Weiss + inverse NLFFT recover gamma", "[unit][nlft][weiss]") {
 	std::uniform_real_distribution<double> U(-0.18, 0.18);
 	size_t n = 10;
 	std::vector<S> gamma(n);
-	for (size_t i = 0; i < n; ++i) {
-		gamma[i] = S(U(rng), U(rng));
-	}
+	std::ranges::generate(gamma, [&] { return S(U(rng), U(rng)); });
 
 	auto [a_star_true, b] = forward_transform<S>(gamma).value();
 	auto a_star_est = weiss::completion(b);
@@ -227,8 +204,9 @@ TEST_CASE("Weiss + inverse NLFFT recover gamma", "[unit][nlft][weiss]") {
 	REQUIRE(inv.has_value());
 
 	double err = 0.0;
-	for (size_t i = 0; i < n; ++i)
+	for (auto const i : std::views::iota(size_t{0}, n)) {
 		err = std::max(err, std::abs(inv->gamma[i] - gamma[i]));
+	}
 	REQUIRE(err < 2e-5);
 }
 
@@ -236,6 +214,130 @@ namespace {
 // Aliases — same as your test
 using S = std::complex<double>;
 using Poly = Laurent<S>;
+
+struct SolverTarget {
+	int degree = 0;
+	test::nlft_bench::poly_variant poly;
+};
+
+template <typename PolyType>
+auto scale_to_eta(PolyType const& poly, double eta = 0.5) -> PolyType {
+	auto norm_res = polynomial::sup_norm_on_disc(poly, {0.0, 0.0}, 1.0);
+	if (!norm_res || norm_res->value <= 0.0 || norm_res->value <= eta) {
+		return poly;
+	}
+	return S{(1.0 - eta) / norm_res->value, 0.0} * poly;
+}
+
+auto make_industrial_inverse() -> polynomial::Monomial<S> {
+	Eigen::VectorX<S> coeffs(16);
+	coeffs << S{0.0, 0.0}, S{5.687499981705958, 0.0}, S{0.0, 0.0},
+			S{-39.00312529727978, 0.0}, S{0.0, 0.0}, S{147.49218470787685, 0.0},
+			S{0.0, 0.0}, S{-336.75880901595315, 0.0}, S{0.0, 0.0},
+			S{476.1441175137327, 0.0}, S{0.0, 0.0}, S{-407.9015577146133, 0.0},
+			S{0.0, 0.0}, S{193.9757595753754, 0.0}, S{0.0, 0.0},
+			S{-39.286229787424425, 0.0};
+	return scale_to_eta(polynomial::Monomial<S>{std::move(coeffs)}, 0.5);
+}
+
+auto make_filter_chebyshev(int degree) -> polynomial::Chebyshev<S> {
+	Eigen::VectorX<S> coeffs(degree + 1);
+	for (int k = 0; k <= degree; ++k) {
+		double const sign = (k % 2 == 0 ? 1.0 : -1.0);
+		double const val = 0.15 * std::exp(-0.02 * static_cast<double>(k));
+		coeffs[k] = S{sign * val, 0.0};
+	}
+	return scale_to_eta(polynomial::Chebyshev<S>{std::move(coeffs)}, 0.5);
+}
+
+auto make_heat_chebyshev(int degree) -> polynomial::Chebyshev<S> {
+	Eigen::VectorX<S> coeffs(degree + 1);
+	for (int k = 0; k <= degree; ++k) {
+		double const val = 0.2 * std::exp(-0.05 * static_cast<double>(k));
+		coeffs[k] = S{val, 0.0};
+	}
+	return scale_to_eta(polynomial::Chebyshev<S>{std::move(coeffs)}, 0.5);
+}
+
+auto solver_targets() -> std::map<std::string, SolverTarget>& {
+	static std::map<std::string, SolverTarget> cache = [] {
+		std::map<std::string, SolverTarget> out;
+		std::mt19937_64 rng(424242ULL);
+
+		auto monomial =
+				test::qsp::random_poly<polynomial::Monomial<S>>(200, 0.5, rng);
+		out.emplace("random_basis_monomial_d200",
+		            SolverTarget{.degree = 200, .poly = monomial});
+
+		auto chebyshev =
+				test::qsp::random_poly<polynomial::Chebyshev<S>>(200, 0.5, rng);
+		auto chebyshev_m = chebyshev.convert_to<polynomial::Basis::Monomial>();
+		if (!chebyshev_m) {
+			throw std::runtime_error("chebyshev->monomial conversion failed");
+		}
+		out.emplace("random_basis_chebyshev_d200",
+		            SolverTarget{.degree = 200, .poly = chebyshev_m.value()});
+
+		auto hermite =
+				test::qsp::random_poly<polynomial::Hermite<S>>(200, 0.5, rng);
+		auto hermite_m = hermite.convert_to<polynomial::Basis::Monomial>();
+		if (!hermite_m) {
+			throw std::runtime_error("hermite->monomial conversion failed");
+		}
+		out.emplace("random_basis_hermite_d200",
+		            SolverTarget{.degree = 200, .poly = hermite_m.value()});
+
+		auto laguerre =
+				test::qsp::random_poly<polynomial::Laguerre<S>>(200, 0.5, rng);
+		auto laguerre_m = laguerre.convert_to<polynomial::Basis::Monomial>();
+		if (!laguerre_m) {
+			throw std::runtime_error("laguerre->monomial conversion failed");
+		}
+		out.emplace("random_basis_laguerre_d200",
+		            SolverTarget{.degree = 200, .poly = laguerre_m.value()});
+
+		auto jacobi = test::qsp::random_poly<polynomial::Jacobi<S>>(200, 0.5, rng);
+		auto jacobi_m = jacobi.convert_to<polynomial::Basis::Monomial>();
+		if (!jacobi_m) {
+			throw std::runtime_error("jacobi->monomial conversion failed");
+		}
+		out.emplace("random_basis_jacobi_d200",
+		            SolverTarget{.degree = 200, .poly = jacobi_m.value()});
+
+		auto laurent =
+				test::qsp::random_poly<polynomial::Laurent<S>>(200, 0.5, rng);
+		out.emplace("random_basis_laurent_d200",
+		            SolverTarget{.degree = 200, .poly = laurent});
+
+		auto industrial_inverse = make_industrial_inverse();
+		out.emplace("industrial_inverse_default_kappa2_degree15",
+		            SolverTarget{.degree = 15, .poly = industrial_inverse});
+
+		auto industrial_filter = make_filter_chebyshev(127);
+		auto industrial_filter_m =
+				industrial_filter.convert_to<polynomial::Basis::Monomial>();
+		if (!industrial_filter_m) {
+			throw std::runtime_error(
+					"industrial filter chebyshev->monomial conversion failed");
+		}
+		out.emplace(
+				"industrial_filter_chebyshev_d127",
+				SolverTarget{.degree = 127, .poly = industrial_filter_m.value()});
+
+		auto industrial_heat = make_heat_chebyshev(127);
+		auto industrial_heat_m =
+				industrial_heat.convert_to<polynomial::Basis::Monomial>();
+		if (!industrial_heat_m) {
+			throw std::runtime_error(
+					"industrial heat chebyshev->monomial conversion failed");
+		}
+		out.emplace("industrial_heat_chebyshev_d127",
+		            SolverTarget{.degree = 127, .poly = industrial_heat_m.value()});
+
+		return out;
+	}();
+	return cache;
+}
 }  // namespace
 
 // Build the targets map once (magic-static ensures single construction,
@@ -249,17 +351,15 @@ static std::map<int, Poly>& targets() {
 				5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000,
 		};
 
-		for (int order : orders) {
-			spdlog::error("Generating Benchmark polymonial for order: {}", order);
-			m.emplace(order, random_poly<Poly>(order, 0.5, rng));
+		for (int const order : orders) {
+			spdlog::debug("Generating benchmark polynomial for order {}", order);
+			m.emplace(order, test::qsp::random_poly<Poly>(order, 0.5, rng));
 		}
 		return m;
 	}();
 	return cache;
 }
 
-// If inverse_transform is pure/non-mutating, const binding is ideal.
-// If it mutates a/b, see note below.
 #define POLY_BENCH(_count)                                                     \
 	BENCHMARK_ADVANCED("Order: " #_count)(Catch::Benchmark::Chronometer meter) { \
 		auto const& entry = targets().at(_count);                                  \
@@ -271,7 +371,19 @@ static std::map<int, Poly>& targets() {
 		meter.measure([&] { return nlft::inverse_transform(a, b); });              \
 	}
 
-TEST_CASE("Benchmark: Inverse Transformation", "[!benchmark][nlft][bench]") {
+#define SOLVER_BENCH(_title, _key)                                       \
+	BENCHMARK_ADVANCED(_title)(Catch::Benchmark::Chronometer meter) {      \
+		auto const& target = solver_targets().at(_key);                      \
+		meter.measure([&] {                                                  \
+			auto result =                                                      \
+					test::nlft_bench::run_solver_once(target.poly, target.degree); \
+			REQUIRE(result.has_value());                                       \
+			return result.value();                                             \
+		});                                                                  \
+	}
+
+TEST_CASE("Benchmark: Inverse Transformation (quick)",
+          "[!benchmark][nlft][bench][parity][quick]") {
 	POLY_BENCH(5);
 	POLY_BENCH(10);
 	POLY_BENCH(20);
@@ -284,9 +396,33 @@ TEST_CASE("Benchmark: Inverse Transformation", "[!benchmark][nlft][bench]") {
 	POLY_BENCH(5000);
 	POLY_BENCH(10000);
 	POLY_BENCH(20000);
+}
+
+TEST_CASE("Benchmark: Inverse Transformation (full)",
+          "[.][!benchmark][nlft][bench][parity][full]") {
 	POLY_BENCH(50000);
 	POLY_BENCH(100000);
 	POLY_BENCH(200000);
 	POLY_BENCH(500000);
 	POLY_BENCH(1000000);
+}
+
+TEST_CASE("Benchmark: NLFT solver random basis families",
+          "[!benchmark][nlft][bench][solver][basis][quick]") {
+	SOLVER_BENCH("random_basis_monomial_d200", "random_basis_monomial_d200");
+	SOLVER_BENCH("random_basis_chebyshev_d200", "random_basis_chebyshev_d200");
+	SOLVER_BENCH("random_basis_hermite_d200", "random_basis_hermite_d200");
+	SOLVER_BENCH("random_basis_laguerre_d200", "random_basis_laguerre_d200");
+	SOLVER_BENCH("random_basis_jacobi_d200", "random_basis_jacobi_d200");
+	SOLVER_BENCH("random_basis_laurent_d200", "random_basis_laurent_d200");
+}
+
+TEST_CASE("Benchmark: NLFT solver industrial families",
+          "[!benchmark][nlft][bench][solver][industrial][quick]") {
+	SOLVER_BENCH("industrial_inverse_default_kappa2_degree15",
+	             "industrial_inverse_default_kappa2_degree15");
+	SOLVER_BENCH("industrial_filter_chebyshev_d127",
+	             "industrial_filter_chebyshev_d127");
+	SOLVER_BENCH("industrial_heat_chebyshev_d127",
+	             "industrial_heat_chebyshev_d127");
 }

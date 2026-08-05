@@ -8,7 +8,7 @@ additional_commands:
       HEADERS: '*'
       SOURCES: '*'
 bullet_char: '*'
-dangle_parens: false
+dangle_parens: true
 enum_char: .
 line_ending: unix
 line_width: 120
@@ -16,7 +16,7 @@ max_pargs_hwrap: 3
 separate_ctrl_name_with_space: false
 separate_fn_name_with_space: false
 tab_size: 2
-use-tabchars: true
+use_tabchars: true
 fractional_tab_policy: 'use-space'
 
 markup:

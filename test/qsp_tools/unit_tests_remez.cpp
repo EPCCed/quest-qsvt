@@ -30,8 +30,8 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 		// Approximate with degree 2 (should be exact)
 		auto res = remez_approximation(polynomial_func, 2, -1.0, 1.0);
 		if (verbose_testing) {
-			bool test = res.has_value();
-			spdlog::info("Approximation: {}", test);
+			bool const ok = static_cast<bool>(res);
+			spdlog::info("Approximation: {}", ok);
 		}
 
 		REQUIRE(res);
@@ -93,6 +93,28 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 				exact_vals);
 		REQUIRE_THAT(diffs, Catch::Matchers::AllMatch(
 														Catch::Matchers::WithinAbs(0.0, 1e-12)));
+	}
+
+	SECTION(
+			"Interval arithmetic failures abort instead of falling back to "
+			"endpoints") {
+		auto interval_failure_func =
+				[]<typename Scalar>(Scalar const& x) -> Scalar {
+			if constexpr (qsp_tools::autodiff_expr<Scalar>) {
+				using interval = qsp_tools::critical_point::interval_t<double>;
+				return Scalar{interval::empty()};
+			} else {
+				return x * x;
+			}
+		};
+
+		RemezParams<double> params;
+		params.max_iterations = 3;
+		params.critical_point_failure_policy = CriticalPointFailurePolicy::Abort;
+
+		auto res = remez_approximation(interval_failure_func, 1, -1.0, 1.0, params);
+
+		REQUIRE_FALSE(res);
 	}
 }
 
@@ -215,6 +237,31 @@ TEST_CASE("Remez Approximation - Arbitrary Interval [a,b]",
 		// Check at x = 2 (middle of interval)
 		auto approx_val = evaluate_remez_result(result, 2.0);
 		REQUIRE_THAT(approx_val, Catch::Matchers::WithinAbs(std::log(2.0), 1e-6));
+	}
+
+	SECTION(
+			"Logarithm fallback scan completes when critical search hits work "
+			"budget") {
+		auto log_func = []<typename Scalar>(Scalar x) -> Scalar { return log(x); };
+
+		RemezParams<double> params;
+		params.max_iterations = 20;
+		params.finder_config.max_work_items = 0;
+		params.finder_config.max_queue_size = 8;
+
+		auto res = remez_approximation(log_func, 8, 1.0, 3.0, params);
+		REQUIRE(res);
+		auto result = *res;
+
+		REQUIRE(result.critical_point_error);
+		REQUIRE(
+				*result.critical_point_error ==
+				qsp_tools::critical_point::CriticalPointError::MaxIterationsExceeded);
+
+		for (double const x : {1.25, 2.0, 2.75}) {
+			auto approx_val = evaluate_remez_result(result, x);
+			REQUIRE_THAT(approx_val, Catch::Matchers::WithinAbs(std::log(x), 1e-4));
+		}
 	}
 }
 
