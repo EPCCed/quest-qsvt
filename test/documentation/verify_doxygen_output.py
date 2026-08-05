@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+from html.parser import HTMLParser
 import pathlib
 import sys
+from urllib.parse import unquote, urlsplit
 
 
 SHIM_FILE_TOKEN = "external__template__stubs"
@@ -17,6 +19,41 @@ SHIM_SEARCH_TOKENS = (
     "glz::enumerate",
 )
 SHIM_NAMESPACE_PAGES = ("namespaceautodiff", "namespaceglz")
+CIRCUIT_DETAIL_TOKEN = "qsvt__tools_1_1circuit_1_1detail"
+PUBLIC_CIRCUIT_PAGES = (
+    "namespaceqsvt__tools_1_1circuit.html",
+    "classqsvt__tools_1_1circuit_1_1Circuit.html",
+)
+
+
+class ImageSourceParser(HTMLParser):
+    """Collect image sources from one generated HTML document."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.sources: list[str] = []
+
+    def handle_starttag(
+        self, tag: str, attributes: list[tuple[str, str | None]]
+    ) -> None:
+        if tag != "img":
+            return
+        for name, value in attributes:
+            if name == "src" and value:
+                self.sources.append(value)
+
+
+def local_image_target(
+    html_root: pathlib.Path, page: pathlib.Path, source: str
+) -> pathlib.Path | None:
+    """Resolve a local image URL as it will be served from the HTML tree."""
+    parsed = urlsplit(source)
+    if parsed.scheme or parsed.netloc or not parsed.path:
+        return None
+    path = unquote(parsed.path)
+    if path.startswith("/"):
+        return html_root / path.lstrip("/")
+    return page.parent / path
 
 
 def validate(html_root: pathlib.Path) -> list[str]:
@@ -25,9 +62,18 @@ def validate(html_root: pathlib.Path) -> list[str]:
     if not html_root.is_dir():
         return [f"Doxygen HTML directory is missing: {html_root}"]
 
+    for page in PUBLIC_CIRCUIT_PAGES:
+        if not (html_root / page).is_file():
+            errors.append(f"public circuit API page is missing: {page}")
+
     for artifact in html_root.rglob("*"):
         if SHIM_FILE_TOKEN in artifact.name:
             errors.append(f"parser shim artifact is generated: {artifact.relative_to(html_root)}")
+        if CIRCUIT_DETAIL_TOKEN in artifact.name:
+            errors.append(
+                "private circuit detail artifact is generated: "
+                f"{artifact.relative_to(html_root)}"
+            )
     for namespace in SHIM_NAMESPACE_PAGES:
         for artifact in html_root.glob(f"{namespace}*.html"):
             errors.append(f"parser shim namespace page is generated: {artifact.relative_to(html_root)}")
@@ -40,6 +86,11 @@ def validate(html_root: pathlib.Path) -> list[str]:
             contents = artifact.read_text(encoding="utf-8", errors="replace").lower()
             if any(token in contents for token in SHIM_SEARCH_TOKENS):
                 errors.append(f"parser shim is searchable: {artifact.relative_to(html_root)}")
+            if CIRCUIT_DETAIL_TOKEN in contents:
+                errors.append(
+                    "private circuit detail is searchable: "
+                    f"{artifact.relative_to(html_root)}"
+                )
 
     for navigation_file in (
         *html_root.glob("navtreeindex*.js"),
@@ -55,6 +106,22 @@ def validate(html_root: pathlib.Path) -> list[str]:
                 "parser shim navigation content is generated: "
                 f"{navigation_file.relative_to(html_root)}"
             )
+        if CIRCUIT_DETAIL_TOKEN in contents:
+            errors.append(
+                "private circuit detail navigation content is generated: "
+                f"{navigation_file.relative_to(html_root)}"
+            )
+
+    for page in html_root.rglob("*.html"):
+        parser = ImageSourceParser()
+        parser.feed(page.read_text(encoding="utf-8", errors="replace"))
+        for source in parser.sources:
+            target = local_image_target(html_root, page, source)
+            if target is not None and not target.is_file():
+                errors.append(
+                    "local image target is missing: "
+                    f"{page.relative_to(html_root)} -> {source}"
+                )
     return errors
 
 

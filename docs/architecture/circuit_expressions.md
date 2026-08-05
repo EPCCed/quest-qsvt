@@ -76,9 +76,19 @@ list to a `std::variant`, and the Hana iteration tuple is generated from it.
 `backend_covers_registry_v<Backend>` accepts a backend only when its normalized
 `supported_gates` list is exactly the registry and every `lower()` has the
 required `std::expected<void, error_type>` signature. The recording backend
-passes this check. QuEST lowering has its own registry-derived ordinal traits
-and an equivalent `lowering_covers_registry` static assertion. Adding a gate in
-only one of these places is consequently a compile-time integration failure.
+passes this check.
+
+QuEST has two distinct compile-time boundaries. Its generic
+`lowering_traits<Gate>` works for every `UnitaryGate`; the
+`lowering_covers_registry` assertion therefore checks registry-derived ordinals
+and the common instruction-append route, not gate-specific native behavior.
+The gate-specific completeness fence is the deliberately incomplete
+`application_traits<Gate>` in `application_traits.hpp`: every registry member
+must have an explicit specialization with valid shape, preparation, and
+application operations. `apply_instruction.hpp` then derives the preparation
+and application dispatch tables from `gate_registry`. Adding a gate without
+the corresponding QuEST application specialization consequently fails at
+compile time instead of silently selecting generic native semantics.
 
 ## Expression categories
 

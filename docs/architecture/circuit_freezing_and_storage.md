@@ -354,8 +354,16 @@ if (!rebased) {
     return;
 }
 
-qsvt_tools::backend::quest::QuESTExecutor executor;
-auto prepared = executor.prepare(*rebased);
+initQuESTEnv();
+auto const prepared_ok = [&] {
+    qsvt_tools::backend::quest::QuESTExecutor executor;
+    auto prepared = executor.prepare(*rebased);
+    return prepared.has_value();
+}(); // PreparedCircuit, if present, is destroyed before finalization.
+finalizeQuESTEnv();
+if (!prepared_ok) {
+    return;
+}
 ```
 
 The copied `round` handle is planned once and referenced twice. `base` owns the
@@ -364,7 +372,9 @@ segment holds one shift node and one import handle, and its summary validates
 the rebased target at qubit 1 against the three-qubit shape. Preparation then
 walks both logical occurrences, retains the admitted descriptor, and assigns
 the matrix content its preparation-local first-encounter `ContentId`. This
-example intentionally stops at the preparation boundary; environment,
+requires an already active QuEST environment. The inner scope guarantees that
+the resulting `PreparedCircuit` is destroyed before `finalizeQuESTEnv()`.
+Beyond that lifetime boundary, this example intentionally stops at preparation;
 transaction, native-cache, and execution details belong to the QuEST
 architecture.
 
