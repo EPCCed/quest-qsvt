@@ -59,12 +59,17 @@ route admission.
 
 ### Evidence and Hermiticity classification
 
-Admission measures the full-oracle relative Hermiticity defect
+Admission uses the coefficientwise maximum absolute entry
+\f$\lVert M\rVert_{\max}=\max_{i,j}|M_{ij}|\f$ and measures the full-oracle
+relative Hermiticity defect
 
 \f[
-\frac{\lVert U-U^\dagger\rVert_\infty}
-     {\max(1,\lVert U\rVert_\infty,\lVert U^\dagger\rVert_\infty)}.
+\frac{\lVert U-U^\dagger\rVert_{\max}}
+     {\max(1,\lVert U\rVert_{\max},\lVert U^\dagger\rVert_{\max})}.
 \f]
+
+This is Eigen's coefficientwise matrix `lpNorm<Infinity>()`, not the induced
+infinity norm formed from maximum absolute row sums.
 
 The encoding is classified as `projected_hermitian()` only when the logical
 dimensions agree, that defect is no larger than the caller's finite,
@@ -96,15 +101,21 @@ For a sequence with degree \f$d=\text{phase-count}-1\f$, construction:
   circuit;
 - alternates right-projector phase, `U`, left-projector phase, and `U^dagger`
   in the required reverse schedule; and
-- records exactly \f$d\f$ source calls with alternating orientation.
+- records \f$d\f$ alternating-orientation source calls in each of the two
+  response branches, for \f$2d\f$ physical source calls in the immutable
+  circuit.
 
 ![The standard route alternates source queries and projected phases around one response ancilla.](../figures/standard_qsvt_sequence.svg)
 
 The logical input is the right projected subspace. An even-degree sequence
 also exits through the right subspace; an odd-degree sequence exits through
 the left, unless exact shared admission already made those layouts identical.
-The transform retains degree, source-query, response, phase-link, parity,
-normalization, and guarantee evidence.
+The transform retains degree, layouts, normalization, and guarantee evidence,
+including the response, phase-link, parity, and standard-route premises. Its
+degree—and `estimate_standard()`'s `query_count`—is the semantic QSVT query
+count \f$d\f$, not the physical source-application count \f$2d\f$ created by
+the two coherent response branches. Physical execution cost is available from
+the circuit or prepared execution statistics.
 
 The canonical matrix source factory is invoked at most once on the unpadded
 original input. The implementation independently checks the residual of the

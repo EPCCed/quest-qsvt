@@ -3,7 +3,7 @@ sequenceDiagram
     participant U as Source oracle
     participant L as Left projected subspace
 
-    Note over R,L: Example degree d = 3, recorded high-to-low phase schedule
+    Note over R,L: One of two coherent response branches<br/>example degree d = 3, high-to-low phase schedule
     R->>R: apply E3
     R->>U: forward U
     U->>L: enter left signal space
@@ -14,4 +14,4 @@ sequenceDiagram
     R->>U: forward U
     U->>L: enter left output space
     L->>L: apply E0
-    Note over R,L: d source queries<br/>odd degree outputs left<br/>even degree outputs right
+    Note over R,L: d source calls in this branch, 2d in the full circuit<br/>odd degree outputs left, even degree outputs right

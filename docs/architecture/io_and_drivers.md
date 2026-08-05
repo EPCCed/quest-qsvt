@@ -70,11 +70,14 @@ multiplication compatibility, and classic-versus-generalized payload support.
 ### State vectors
 
 The state-vector library reads and writes complex Eigen vectors. A read
-requires the state dataset to be one-dimensional and checks its stored length
-against both dataset extent and host index limits. It accepts complex-128
-amplitudes or promotes real-64 amplitudes to complex values. The driver then
-adds workflow checks such as non-emptiness, finite norm, required
-normalization, full-register length, or logical-data dimension.
+requires the state dataset to be one-dimensional and checks its declared
+stored length against the dataset extent and the returned payload size. It
+accepts complex-128 amplitudes or promotes real-64 amplitudes to complex
+values. The current implementation casts the HDF5 extent and length attribute
+to `Eigen::Index` before comparing them; it does not separately check that the
+source values are representable in that host index type. The driver then adds
+workflow checks such as non-emptiness, finite norm, required normalization,
+full-register length, or logical-data dimension.
 
 Writes replace the destination with a complex-128 state dataset and matching
 metadata. `StateIoError` keeps file/open, dataset, missing metadata, length,
@@ -142,8 +145,8 @@ parse config
   -> construct projected encoding and classic or generalized transform
   -> prepare one resident circuit/transform
   -> normalize, pad, and embed b in the transform input layout
-  -> execute; generalized solve postselects and conditions
-  -> extract the output layout, undo normalization/reciprocal scaling, crop
+  -> execute; generalized solve records absolute postselection mass
+  -> extract the subnormalised output layout, reconstruct scale, crop
   -> optionally write normalized state and/or reconstructed solution
 ```
 
@@ -156,10 +159,13 @@ rank-deficient systems rather than presenting a least-squares interpretation.
 
 Classic construction prepares the immutable standard circuit with the generic
 executor. Generalized construction prepares the staged transform, and the
-solve path conditions its successful postselection before extracting the
-logical solution. Output reconstruction uses the retained right-hand-side norm,
-source singular-value scale, catalog/custom reciprocal scale, logical layout,
-and original column dimension.
+solve path deliberately leaves its successful postselected register
+subnormalised. It extracts that logical block and reconstructs the physical
+solution from the retained right-hand-side norm, source singular-value scale,
+catalog/custom reciprocal scale, logical layout, and original column
+dimension. The absolute success mass is therefore preserved through
+extraction instead of being erased by conditioning. Conditioning is an
+`embedded`-workflow option, not a solve step.
 
 ### `embedded`
 

@@ -1,35 +1,57 @@
 flowchart TB
-    E["Admitted projected-unitary encoding"]
-    C["Admitted controls<br/>direct or parity-reduced"]
-    S{"Requested strategy"}
-    V{"Strict direct contract?<br/>full oracle defect <= 1e-12,<br/>exact shared subspace"}
+    I["Admitted encoding, controls,<br/>strategy, and postselection"]
+    K{"Control kind and parity?"}
+    RS{"Strategy Auto or<br/>Multiplication?"}
+    RP{"Postselection exactly<br/>matches reduced parity?"}
+    RK{"Reduced parity?"}
+    DS{"Strategy for direct,<br/>parity-None controls?"}
+    DP{"Postselection None?"}
+    AP{"Auto postselection None?"}
+    VX{"Strict direct contract?<br/>defect <= 1e-12 and<br/>exact shared subspace"}
+    VA{"Strict direct contract?<br/>defect <= 1e-12 and<br/>exact shared subspace"}
 
-    D["Direct Hermitian<br/>one main stage<br/>no postselection"]
-    H["Hermitianized<br/>main stage<br/>optional bridge + continuation"]
-    M["Multiplication<br/>parity-reduced controls<br/>odd route has continuation"]
-
-    O["Immutable GQSVTTransform<br/>circuit stages, layouts,<br/>normalization, query metadata"]
+    D["Direct Hermitian<br/>main circuit only<br/>no postselection"]
+    H["Hermitianized<br/>main circuit only<br/>None, Odd, or Even postselection<br/>no continuation"]
+    ME["Multiplication, even<br/>main circuit only"]
+    MO["Multiplication, odd<br/>main circuit -> bridge projection<br/>-> shifted-U continuation"]
+    O["Immutable GQSVTTransform<br/>route, layouts, stages,<br/>normalization, query metadata"]
     X["Admission error"]
 
-    E --> S
-    C --> S
-    S -->|"DirectHermitian"| V
-    S -->|"Hermitianized"| H
-    S -->|"Multiplication"| M
-    S -->|"Auto + direct controls"| V
-    S -->|"Auto + reduced controls"| M
-    V -->|"yes"| D
-    V -->|"no, Auto"| H
-    V -->|"no, explicit Direct"| X
+    I --> K
+    K -->|"Reduced + parity Odd/Even"| RS
+    K -->|"Direct + parity None"| DS
+    K -->|"unsupported kind/parity"| X
+
+    RS -->|"yes"| RP
+    RS -->|"anything else"| X
+    RP -->|"yes"| RK
+    RP -->|"no"| X
+    RK -->|"Even"| ME
+    RK -->|"Odd"| MO
+
+    DS -->|"Multiplication or unknown"| X
+    DS -->|"Hermitianized"| H
+    DS -->|"DirectHermitian"| DP
+    DS -->|"Auto"| AP
+    DP -->|"None"| VX
+    DP -->|"Odd or Even"| X
+    VX -->|"pass"| D
+    VX -->|"fail"| X
+    AP -->|"Odd or Even"| H
+    AP -->|"None"| VA
+    VA -->|"pass"| D
+    VA -->|"fail"| H
+
     D --> O
     H --> O
-    M --> O
+    ME --> O
+    MO --> O
 
     classDef admitted fill:#e8f1fb,stroke:#1f5f99,color:#17324d
     classDef route fill:#eaf6ec,stroke:#377a42,color:#234a28
     classDef decision fill:#f8efe2,stroke:#99611f,color:#4d3217
     classDef failure fill:#fbe8e8,stroke:#9a3434,color:#4d1c1c
-    class E,C admitted
-    class D,H,M,O route
-    class S,V decision
+    class I admitted
+    class D,H,ME,MO,O route
+    class K,RS,RP,RK,DS,DP,AP,VX,VA decision
     class X failure

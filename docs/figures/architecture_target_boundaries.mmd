@@ -1,5 +1,5 @@
 flowchart TB
-    subgraph Installed["Installed and exported CMake targets"]
+    subgraph Installed["Installed and exported CMake library targets"]
         F["Foundation<br/>utilities, intervals,<br/>phase conventions, QSP"]
         C["Backend-neutral QSVT<br/>circuit_core"]
         T["transforms"]
@@ -16,12 +16,19 @@ flowchart TB
     end
 
     subgraph Build["Build-tree integration only"]
+        QS["qsp_tools aggregate"]
         IO["IO libraries<br/>matrix, JSON, state,<br/>block encoding"]
-        D["Driver object libraries<br/>common, QSVT, Hadamard"]
-        X["Installed executables<br/>qsvt_bin, hadamard_test_bin"]
-        IO --> D --> X
+        D["Driver object-library aliases<br/>cli_driver, qsvt_driver,<br/>hadamard_driver"]
+        QS --> D
+        IO --> D
         G --> D
+        Q --> D
     end
+
+    subgraph Programs["Installed programs when QuEST is enabled<br/>(not exported CMake library targets)"]
+        X["qsvt_bin<br/>hadamard_test_bin"]
+    end
+    D --> X
 
     subgraph Dev["Developer-only seams"]
         TA["Private test-access targets"]
@@ -37,7 +44,9 @@ flowchart TB
 
     classDef installed fill:#eaf6ec,stroke:#377a42,color:#234a28
     classDef build fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef program fill:#efe8f8,stroke:#68469a,color:#35244d
     classDef dev fill:#f8efe2,stroke:#99611f,color:#4d3217
     class F,C,T,A,G,Q installed
-    class IO,D,X build
+    class QS,IO,D build
+    class X program
     class TA,UT,OR,BM dev

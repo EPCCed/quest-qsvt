@@ -115,12 +115,17 @@ instruction identity, and exact `ApplicationKey`. Prepared native matrix
 references additionally bind matrix identity, QuEST's unitary-flag identity,
 content and ready-generation identities, and the current generation.
 
-Applying a certified matrix consumes a move-only capability. The backend
-checks all of those bindings, constructs a private non-copyable
-`UnitaryCertificate` only for the duration of the call, marks the exact QuEST
-matrix instance as unitary, and applies it. A moved-from capability is empty,
-so the same proof authority cannot be replayed. Refilling a scratch matrix
-advances its generation and invalidates capabilities for older contents.
+Applying a certified matrix consumes a freshly bound, move-only
+`CertifiedCompMatrRef`. The backend checks all of those bindings, constructs a
+private non-copyable `UnitaryCertificate` only for the duration of the call,
+marks the exact QuEST matrix instance as unitary, and applies it. A moved-from
+native-reference capability is empty and cannot be replayed.
+
+`UnitaryProof` itself is copyable and retained with the prepared instruction.
+Repeated warm executions reuse that proof value, but each application obtains
+a new native-reference capability and rechecks the proof against its current
+binding. Refilling a scratch matrix advances its generation, so a capability
+for older contents fails even when presented with the same reusable proof.
 
 These source-private proof/capability types do not claim that QuEST has proved
 the matrix independently. They ensure that the factory proof admitted for one

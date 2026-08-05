@@ -33,7 +33,12 @@ set(QUEST_QSVT_DOCUMENTED_BUILD_TARGETS
 	quest_qsvt::state_vector_io
 )
 if(quest_qsvt_ENABLE_QUEST)
-	list(APPEND QUEST_QSVT_DOCUMENTED_BUILD_TARGETS quest_qsvt::convert)
+	list(APPEND QUEST_QSVT_DOCUMENTED_BUILD_TARGETS
+		quest_qsvt::convert
+		quest_qsvt::cli_driver
+		quest_qsvt::qsvt_driver
+		quest_qsvt::hadamard_driver
+	)
 endif()
 
 # Keep the documentation inventory aligned with the explicit package export
