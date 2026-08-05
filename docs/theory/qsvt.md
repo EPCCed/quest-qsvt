@@ -21,8 +21,12 @@ first lowered as described in [QSP conventions](qsp_conventions.md), producing
 projector phases \f$E_0,\ldots,E_d\f$.
 
 The transform's `normalization()` is \f$\alpha\f$, and the scalar polynomial acts
-on \f$A/\alpha\f$. The number of source-oracle calls is exactly the degree
-\f$d\f$, including zero calls at degree zero.
+on \f$A/\alpha\f$. The standard analytical report's `query_count` is the semantic
+QSVT query degree \f$d\f$, including zero at degree zero. The immutable circuit
+coherently contains both the positive and conjugate response branches, each with
+\f$d\f$ source applications, so recording and execution see \f$2d\f$ physical
+source applications. The theorem terms below use the semantic count; circuit and
+prepared-execution statistics describe the physical work.
 
 ## Alternating route
 
@@ -135,8 +139,10 @@ in [Guarantees and numerics](guarantees_and_numerics.md).
 Suppose \f$A\f$ is \f$1\times2\f$, with distinct left and right isometries, and the
 phase sequence contains four phases. Then \f$d=3\f$:
 
-1. the circuit makes three source calls in the orientation pattern
-   \f$U,U^\dagger,U\f$;
+1. the semantic query count is three, with the orientation pattern
+   \f$U,U^\dagger,U\f$ in each response branch; the positive and conjugate
+   branches therefore record and execute six physical source applications in
+   total;
 2. the logical input is right;
 3. the logical output is left;
 4. the polynomial is evaluated on \f$\sigma/\alpha\f$;
