@@ -34,3 +34,12 @@ target_link_libraries(
 	documentation_example_quest_executor
 	PRIVATE quest_qsvt::quest_executor
 )
+
+add_executable(
+	documentation_example_bell_state_quest
+	"${QUEST_QSVT_DOCUMENTATION_EXAMPLES_DIR}/bell_state_quest.cpp"
+)
+target_link_libraries(
+	documentation_example_bell_state_quest
+	PRIVATE quest_qsvt::quest_executor
+)

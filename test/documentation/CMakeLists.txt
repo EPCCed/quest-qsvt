@@ -182,6 +182,14 @@ if(quest_qsvt_ENABLE_QUEST)
 		documentation_example_quest_executor
 		PRIVATE quest_qsvt::quest_executor
 	)
+	add_executable(
+		documentation_example_bell_state_quest
+		"${CMAKE_SOURCE_DIR}/docs/examples/bell_state_quest.cpp"
+	)
+	target_link_libraries(
+		documentation_example_bell_state_quest
+		PRIVATE quest_qsvt::quest_executor
+	)
 endif()
 
 function(_quest_qsvt_collect_documentation_example_sources DIRECTORY OUTPUT)
@@ -254,6 +262,7 @@ if(NOT quest_qsvt_ENABLE_QUEST)
 	endforeach()
 	list(APPEND _quest_qsvt_documentation_arguments
 		--optional-compiled-example docs/examples/quest_executor.cpp
+		--optional-compiled-example docs/examples/bell_state_quest.cpp
 	)
 endif()
 
