@@ -22,6 +22,8 @@ premises matter:
 
 ## Library and C++ user path
 
+- [Circuit-to-QuEST walkthrough](guides/circuit_to_quest.md) — build, freeze,
+  inspect, prepare, and execute a two-qubit Bell-state circuit.
 - [C++ API guide](guides/cpp_api.md) — installed targets, circuit construction,
   transforms, and prepared execution.
 - [QSP synthesis guide](guides/qsp_synthesis.md) — polynomial admission,

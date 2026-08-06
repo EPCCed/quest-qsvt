@@ -104,6 +104,8 @@ cmake --build out/build/unix-clang-debug \
 
 ## Choose the next workflow
 
+- To follow one circuit from typed construction through prepared execution,
+  work through [Circuit to QuEST](circuit_to_quest.md).
 - To synthesise phases or controls from a polynomial, continue with
   [QSP synthesis](qsp_synthesis.md).
 - To build transforms in C++, see the [C++ API guide](cpp_api.md) and the
