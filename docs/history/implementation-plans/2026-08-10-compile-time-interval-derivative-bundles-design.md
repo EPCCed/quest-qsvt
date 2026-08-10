@@ -1,6 +1,6 @@
 # Compile-time interval derivative bundles
 
-Status: approved design, pending implementation
+Status: implemented and verified
 
 ## Problem
 
