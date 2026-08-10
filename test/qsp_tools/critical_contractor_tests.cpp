@@ -57,10 +57,7 @@ TEST_CASE("Extended Newton retains the full point image and every split branch",
 	using qsp_tools::critical_point::make_extended_newton_contractor;
 
 	auto full_point_image = [](interval_type const& x) -> evaluation {
-		if (x.singleton()) {
-			return interval_type{-1.0, -0.5};
-		}
-		return interval_type{-1.0, 1.0};
+		return x + interval_type{-1.0, -0.5};
 	};
 	auto unit_derivative = [](interval_type const&) -> evaluation {
 		return interval_type::point(1.0);
@@ -218,6 +215,10 @@ TEST_CASE(
 		auto result = contractor(interval_type{-1.0, 1.0}, 0.0);
 		REQUIRE(result);
 		REQUIRE(result->outcome() == ContractorOutcome::CertifiedUnique);
+		REQUIRE(result->images().contains(-0.25));
+		REQUIRE(result->images().size() == 1);
+		REQUIRE(qi::same_interval(*result->images().begin(),
+		                          interval_type::point(-0.25)));
 		REQUIRE(result->evidence().existence() ==
 		        RootExistenceEvidence::StrictContractorInclusion);
 		REQUIRE(result->evidence().uniqueness() ==
