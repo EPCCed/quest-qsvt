@@ -237,11 +237,14 @@ class QSPSolverInterface {
 		                                  .abs_tolerance = params.tolerance,
 		                                  .max_iterations = params.max_iterations,
 		                                  .verbose = params.verbose};
-		return remez::remez_approximation(fun, a, b, degree, rem_config)
-		    .and_then([](auto&& res) {
-					auto& coeffs = res.coefficients;
-					return polynomial::Chebyshev<real_type>{coeffs};
-				});
+		return remez::remez_approximation(fun, degree, a, b, rem_config)
+		    .and_then(
+						[](auto&& res) -> std::optional<polynomial::Chebyshev<real_type>> {
+							if (!res.converged || !res.critical_point_search_complete) {
+								return std::nullopt;
+							}
+							return polynomial::Chebyshev<real_type>{res.coefficients};
+						});
 	}
 };
 

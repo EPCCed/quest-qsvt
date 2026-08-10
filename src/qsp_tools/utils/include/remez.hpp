@@ -37,7 +37,7 @@ namespace qsp_tools::remez {
  * finite interval [a, b]. The implementation uses:
  * - Chebyshev basis to form a well-conditioned linear system at alternation
  *   points (n+2 control points).
- * - Interval Newton-based critical point detection to locate error extrema.
+ * - Evidence-bearing interval root isolation to locate error extrema.
  * - Domain mappings to and from [-1, 1] for Chebyshev evaluation.
  *
  * Returned coefficients are in the Chebyshev basis for the target interval
@@ -60,6 +60,11 @@ struct RemezResult {
 	int iterations{};
 	critical_point::interval_t<Real> domain{-1, 1};
 	std::optional<critical_point::CriticalPointError> critical_point_error{};
+	/// True only when every stationary-root branch was resolved and no
+	/// stationary zero region remained.
+	bool critical_point_search_complete{false};
+	/// True only when an explicit Remez convergence criterion was met.
+	bool converged{false};
 };
 
 /**
@@ -68,9 +73,9 @@ struct RemezResult {
  * - tolerance: Relative criterion on alternation error change.
  * - abs_tolerance: Absolute criterion to guard small-error regimes.
  * - max_iterations: Iteration cap for the exchange loop.
- * - finder_config: Options for the interval Newton critical point finder.
- * - critical_point_failure_policy: Whether critical-search errors are fatal or
- *   recorded while falling back to endpoint candidates.
+ * - finder_config: Validated resource limits for stationary root isolation.
+ * - critical_point_failure_policy: Whether incomplete/failed critical search
+ *   is fatal or recorded while falling back to scan and endpoint candidates.
  * - verbose: Enable logging of iteration details.
  */
 template <critical_point::interval_real Real>
@@ -78,7 +83,7 @@ struct RemezParams {
 	Real tolerance = Real(1e-12);
 	Real abs_tolerance = Real(1e-14);
 	int max_iterations = 100;
-	critical_point::NewtonConfig<Real> finder_config{};
+	critical_point::RootIsolationConfig<Real> finder_config{};
 	CriticalPointFailurePolicy critical_point_failure_policy{
 			CriticalPointFailurePolicy::UseEndpointCandidates};
 	bool verbose = false;
@@ -143,6 +148,7 @@ class RemezApproximation {
 		Eigen::VectorX<Real> vec_sol = Eigen::VectorX<Real>::Zero(degree + 2);
 		Eigen::VectorX<Real> vec_coeffs = Eigen::VectorX<Real>::Zero(degree + 1);
 		std::optional<critical_point::CriticalPointError> critical_point_error{};
+		bool critical_point_search_complete = true;
 		Real last_max_err = std::numeric_limits<Real>::infinity();
 
 		for (int iter = 1; iter < params_.max_iterations; ++iter) {
@@ -169,14 +175,6 @@ class RemezApproximation {
 			vec_coeffs = vec_sol.head(degree + 1);
 			Real E = vec_sol(degree + 1);
 
-			if (std::abs(E) < params_.abs_tolerance) {
-				if (params_.verbose) {
-					spdlog::info("Remez: Converged with negligible alternation error");
-				}
-				return RemezResult{std::move(vec_coeffs), params_.abs_tolerance, iter,
-				                   domain, critical_point_error};
-			}
-
 			// Defining Error function
 			auto error_function =
 					[vec_coeffs, stored_func,
@@ -190,9 +188,9 @@ class RemezApproximation {
 			}
 
 			// Locate the maximum error
-			auto critical_finder = critical_point::make_critical_point_finder(
+			auto critical_finder = critical_point::make_critical_point_finder<Real>(
 					error_function, params_.finder_config);
-			auto cp_result = critical_finder.find_critical_points(domain);
+			auto cp_result = critical_finder(domain);
 
 			std::vector<std::tuple<Real, Real>> candidate_points{};
 			if (!cp_result.has_value()) {
@@ -200,6 +198,17 @@ class RemezApproximation {
 					spdlog::debug("Remez error: {}", cp_result.error());
 				}
 				critical_point_error = cp_result.error();
+				critical_point_search_complete = false;
+				if (params_.critical_point_failure_policy ==
+				    CriticalPointFailurePolicy::Abort) {
+					return std::nullopt;
+				}
+				append_scan_candidates(candidate_points, domain, degree,
+				                       error_function);
+			} else if (cp_result->termination() ==
+			               critical_point::IsolationTermination::Partial ||
+			           !cp_result->root_isolation().zero_regions().empty()) {
+				critical_point_search_complete = false;
 				if (params_.critical_point_failure_policy ==
 				    CriticalPointFailurePolicy::Abort) {
 					return std::nullopt;
@@ -208,14 +217,17 @@ class RemezApproximation {
 				                       error_function);
 			} else {
 				candidate_points =
-						cp_result.value() |
+						cp_result->critical_points() |
 						ranges::views::transform(
-								[&error_function](critical_point::CriticalPoint<Real>& point) {
-									Real loc = critical_point::qi::midpoint(point.location);
-									Real err_val = error_function(loc);
-									return std::make_tuple(loc, err_val);
+								[&error_function](
+										critical_point::CriticalPoint<Real> const& point) {
+									Real const location =
+											critical_point::qi::midpoint(point.location());
+									return std::make_tuple(location, error_function(location));
 								}) |
 						ranges::to_vector;
+				append_scan_candidates(candidate_points, domain, degree,
+				                       error_function);
 			}
 
 			/// Sorting candidates using priority queue or multiset
@@ -231,6 +243,21 @@ class RemezApproximation {
 			                              error_function(domain.upper()));
 			if (params_.verbose) {
 				spdlog::info("Candidate points: {}", candidate_points);
+			}
+
+			if (std::abs(E) < params_.abs_tolerance) {
+				if (params_.verbose) {
+					spdlog::info(
+							"Remez: negligible alternation error; evidence complete={}",
+							critical_point_search_complete);
+				}
+				return RemezResult{std::move(vec_coeffs),
+				                   params_.abs_tolerance,
+				                   iter,
+				                   domain,
+				                   critical_point_error,
+				                   critical_point_search_complete,
+				                   critical_point_search_complete};
 			}
 
 			// Sort to find maximum error
@@ -249,8 +276,13 @@ class RemezApproximation {
 				if (params_.verbose) {
 					spdlog::info("Remez: Converged");
 				}
-				return RemezResult{std::move(vec_coeffs), max_err, iter, domain,
-				                   critical_point_error};
+				return RemezResult{std::move(vec_coeffs),
+				                   max_err,
+				                   iter,
+				                   domain,
+				                   critical_point_error,
+				                   critical_point_search_complete,
+				                   critical_point_search_complete};
 			}
 
 			//  Replace weakest alternation point by the new critical point
@@ -282,9 +314,14 @@ class RemezApproximation {
 		if (params_.verbose) {
 			spdlog::error("Remez: Error unable to converge");
 		}
-		if (critical_point_error && std::isfinite(last_max_err)) {
-			return RemezResult{std::move(vec_coeffs), last_max_err,
-			                   params_.max_iterations, domain, critical_point_error};
+		if (std::isfinite(last_max_err)) {
+			return RemezResult{std::move(vec_coeffs),
+			                   last_max_err,
+			                   params_.max_iterations,
+			                   domain,
+			                   critical_point_error,
+			                   critical_point_search_complete,
+			                   false};
 		}
 		return std::nullopt;
 	}

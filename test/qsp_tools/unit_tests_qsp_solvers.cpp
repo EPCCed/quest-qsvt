@@ -162,6 +162,18 @@ auto check_classic_case(
 
 }  // namespace
 
+TEST_CASE("QSP approximation does not admit incomplete Remez evidence",
+          "[unit][qsp_solver][remez][evidence]") {
+	NLFTSolver<std::complex<double>> solver;
+	auto const exact_constant = []<typename Scalar>(Scalar) {
+		return Scalar{1.0};
+	};
+
+	auto approximation = solver.approximate(exact_constant, 0);
+
+	REQUIRE_FALSE(approximation.has_value());
+}
+
 TEST_CASE("QSP phase conventions validate and lower explicitly",
           "[unit][qsp_solver][convention]") {
 	using std::numbers::pi;

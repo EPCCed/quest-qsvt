@@ -37,6 +37,8 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 		REQUIRE(res);
 		auto result = *res;
 
+		REQUIRE_FALSE(result.critical_point_search_complete);
+		REQUIRE_FALSE(result.converged);
 		REQUIRE_THAT(result.error, Catch::Matchers::WithinAbs(0.0, 1e-12));
 		REQUIRE(result.iterations < 10);  // Should converge very quickly
 
@@ -56,6 +58,18 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 				exact_vals);
 		REQUIRE_THAT(diffs, Catch::Matchers::AllMatch(
 														Catch::Matchers::WithinAbs(0.0, 1e-12)));
+	}
+
+	SECTION("Stationary zero regions fail closed with an engaged diagnostic") {
+		auto const constant_func = []<typename Scalar>(Scalar) {
+			return Scalar{1.0};
+		};
+
+		auto res = remez_approximation(constant_func, 0, -1.0, 1.0);
+
+		REQUIRE(res);
+		REQUIRE_FALSE(res->critical_point_search_complete);
+		REQUIRE_FALSE(res->converged);
 	}
 
 	SECTION("Over-approximation of quadratic polynomial") {
@@ -95,6 +109,19 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 														Catch::Matchers::WithinAbs(0.0, 1e-12)));
 	}
 
+	SECTION("Iteration exhaustion returns an explicit non-converged result") {
+		auto exp_func = []<typename Scalar>(Scalar x) -> Scalar { return exp(x); };
+
+		RemezParams<double> params;
+		params.max_iterations = 2;
+
+		auto res = remez_approximation(exp_func, 5, -1.0, 1.0, params);
+
+		REQUIRE(res);
+		REQUIRE_FALSE(res->converged);
+		REQUIRE(res->iterations == params.max_iterations);
+	}
+
 	SECTION(
 			"Interval arithmetic failures abort instead of falling back to "
 			"endpoints") {
@@ -102,7 +129,7 @@ TEST_CASE("Remez Approximation - Simple Polynomial",
 				[]<typename Scalar>(Scalar const& x) -> Scalar {
 			if constexpr (qsp_tools::autodiff_expr<Scalar>) {
 				using interval = qsp_tools::critical_point::interval_t<double>;
-				return Scalar{interval::empty()};
+				return x * Scalar{interval::empty()};
 			} else {
 				return x * x;
 			}
@@ -228,7 +255,6 @@ TEST_CASE("Remez Approximation - Arbitrary Interval [a,b]",
 		auto log_func = []<typename Scalar>(Scalar x) -> Scalar { return log(x); };
 
 		RemezParams<double> params;
-		params.finder_config.verbose_output = true;
 
 		auto res = remez_approximation(log_func, 8, 1.0, 3.0, params);
 		REQUIRE(res);
@@ -246,22 +272,27 @@ TEST_CASE("Remez Approximation - Arbitrary Interval [a,b]",
 
 		RemezParams<double> params;
 		params.max_iterations = 20;
-		params.finder_config.max_work_items = 0;
-		params.finder_config.max_queue_size = 8;
+		auto config =
+				qsp_tools::critical_point::RootIsolationConfig<double>::create(
+						{.max_work_items = 0, .max_queue_size = 8});
+		REQUIRE(config);
+		params.finder_config = *config;
 
 		auto res = remez_approximation(log_func, 8, 1.0, 3.0, params);
 		REQUIRE(res);
 		auto result = *res;
 
-		REQUIRE(result.critical_point_error);
-		REQUIRE(
-				*result.critical_point_error ==
-				qsp_tools::critical_point::CriticalPointError::MaxIterationsExceeded);
+		REQUIRE_FALSE(result.critical_point_search_complete);
+		REQUIRE_FALSE(result.critical_point_error);
+		REQUIRE_FALSE(result.converged);
 
 		for (double const x : {1.25, 2.0, 2.75}) {
 			auto approx_val = evaluate_remez_result(result, x);
 			REQUIRE_THAT(approx_val, Catch::Matchers::WithinAbs(std::log(x), 1e-4));
 		}
+
+		params.critical_point_failure_policy = CriticalPointFailurePolicy::Abort;
+		REQUIRE_FALSE(remez_approximation(log_func, 8, 1.0, 3.0, params));
 	}
 }
 

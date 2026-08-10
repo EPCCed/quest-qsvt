@@ -29,7 +29,7 @@ target_sources(
 				 include/critical_points/contractors.hpp
 				 include/critical_points/finder.hpp
 				 include/critical_points/formatters.hpp
-				 include/critical_points/interval_newton.hpp
+				 include/critical_points/root_isolation.hpp
 				 include/critical_points/types.hpp
 				 include/function_info.hpp
 				 include/interval_derivative.hpp

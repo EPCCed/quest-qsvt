@@ -1,213 +1,290 @@
-#include "critical_test_helpers.hpp"
+#include <catch2/catch_test_macros.hpp>
 
-TEST_CASE("CriticalPointFinder - Simple Polynomial Functions",
-          "[unit][critical_point][polynomial]") {
-	using T = double;
+#include <expected>
+#include <type_traits>
 
-	SECTION("Quadratic function - single minimum") {
-		// f(x) = x² - 4x + 3 = (x-2)² - 1
-		// f'(x) = 2x - 4, critical point at x = 2
-		// f''(x) = 2 > 0, so minimum
-		auto f = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{x * x - 4.0 * x + 3.0};
-		};
+#include "critical_points/finder.hpp"
 
-		auto finder = make_critical_point_finder<T>(f);
-		interval_t<T> domain{T{0.0}, T{4.0}};
+namespace {
 
-		auto result = finder.find_critical_points(domain);
+namespace qi = quest_qsvt::intervals;
+using qsp_tools::critical_point::ContractorEvaluation;
+using qsp_tools::critical_point::CriticalPointError;
+using qsp_tools::critical_point::CriticalPointType;
+using qsp_tools::critical_point::IsolationTermination;
+using qsp_tools::critical_point::RootIsolationConfig;
+using qsp_tools::critical_point::RootIsolationOptions;
+using interval_type = qsp_tools::critical_point::interval_t<double>;
+using evaluation = ContractorEvaluation<double>;
 
-		REQUIRE(result.has_value());
-		auto critical_points = result.value();
-
-		REQUIRE(critical_points.size() == 1);
-		REQUIRE_THAT(critical_points[0],
-		             IsCriticalPoint(T{2.0}, CriticalPointType::LocalMinimum));
-	}
-
-	SECTION("Inverted quadratic - single maximum") {
-		// f(x) = -x² + 2x + 1
-		// f'(x) = -2x + 2, critical point at x = 1
-		// f''(x) = -2 < 0, so maximum
-		auto f = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{-x * x + 2.0 * x + 1.0};
-		};
-
-		auto finder = make_critical_point_finder<T>(f);
-		interval_t<T> domain{T{-1.0}, T{3.0}};
-
-		auto result = finder.find_critical_points(domain);
-
-		REQUIRE(result.has_value());
-		auto critical_points = result.value();
-
-		REQUIRE(critical_points.size() == 1);
-		REQUIRE_THAT(critical_points[0],
-		             IsCriticalPoint(T{1.0}, CriticalPointType::LocalMaximum));
-	}
+auto make_config(RootIsolationOptions<double> options)
+		-> RootIsolationConfig<double> {
+	auto config = RootIsolationConfig<double>::create(options);
+	REQUIRE(config);
+	return *config;
 }
 
-TEST_CASE("CriticalPointFinder - Multiple Critical Points",
-          "[unit][critical_point][multiple]") {
-	using T = double;
-
-	SECTION("Cubic with minimum and maximum") {
-		// f(x) = x³ - 3x² + 2 = x²(x-3) + 2
-		// f'(x) = 3x² - 6x = 3x(x-2)
-		// Critical points at x = 0 (max) and x = 2 (min)
-		auto f = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{x * x * x - 3.0 * x * x + 2.0};
-		};
-
-		auto finder = make_critical_point_finder<T>(f);
-		interval_t<T> domain{T{-1.0}, T{3.0}};
-
-		auto result = finder.find_critical_points(domain);
-
-		REQUIRE(result.has_value());
-		auto critical_points = sort_critical_points(result.value());
-
-		REQUIRE(critical_points.size() == 2);
-		REQUIRE_THAT(critical_points[0],
-		             IsCriticalPoint(T{0.0}, CriticalPointType::LocalMaximum));
-		REQUIRE_THAT(critical_points[1],
-		             IsCriticalPoint(T{2.0}, CriticalPointType::LocalMinimum));
-	}
-
-	SECTION("Quartic function with multiple extrema") {
-		// f(x) = x⁴ - 4x³ + 4x² + 1
-		// f'(x) = 4x³ - 12x² + 8x = 4x(x² - 3x + 2) = 4x(x-1)(x-2)
-		// Critical points at x = 0, x = 1, x = 2
-		auto f = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{x * x * x * x - 4.0 * x * x * x + 4.0 * x * x + 1.0};
-		};
-
-		auto finder = make_critical_point_finder<T>(f);
-		interval_t<T> domain{T{-0.5}, T{2.5}};
-
-		auto result = finder.find_critical_points(domain);
-
-		REQUIRE(result.has_value());
-		auto critical_points = sort_critical_points(result.value());
-
-		REQUIRE(critical_points.size() == 3);
-
-		REQUIRE(critical_points[0].type == CriticalPointType::LocalMinimum);
-		REQUIRE(critical_points[1].type == CriticalPointType::LocalMaximum);
-		REQUIRE(critical_points[2].type == CriticalPointType::LocalMinimum);
-	}
+template <typename FirstDerivative, typename SecondDerivative>
+auto classify(FirstDerivative first,
+              SecondDerivative second,
+              RootIsolationConfig<double> const& config = {}) {
+	auto finder = qsp_tools::critical_point::make_critical_point_finder<double>(
+			std::move(first), std::move(second), config);
+	return finder(interval_type{-1.0, 1.0});
 }
 
-TEST_CASE("CriticalPointFinder - Trigonometric Functions",
-          "[unit][critical_point][trigonometric]") {
-	using T = double;
-	using std::numbers::pi;
+}  // namespace
 
-	SECTION("Sine function on one period") {
-		// f(x) = sin(x)
-		// f'(x) = cos(x), zeros at π/2, 3π/2
-		// f''(x) = -sin(x)
-		auto f = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{sin(x)};
-		};
+TEST_CASE("one-sided first-derivative evidence certifies a quadratic minimum",
+          "[unit][critical_point][classification]") {
+	auto report =
+			classify([](interval_type const& x) { return 2.0 * x; },
+	             [](interval_type const&) { return interval_type::point(2.0); });
 
-		auto finder = make_critical_point_finder<T>(f);
-		interval_t<T> domain{T{0.0}, T{2.0 * pi}};
-
-		auto result = finder.find_critical_points(domain);
-
-		REQUIRE(result.has_value());
-		auto critical_points = sort_critical_points(result.value());
-
-		REQUIRE(critical_points.size() >= 1);
-		REQUIRE(critical_points.size() < 3);
-		REQUIRE_THAT(
-				critical_points[0],
-				IsCriticalPoint(T{pi / 2}, CriticalPointType::LocalMaximum, T{1e-6}));
-		REQUIRE_THAT(critical_points[1],
-		             IsCriticalPoint(T{3 * pi / 2}, CriticalPointType::LocalMinimum,
-		                             T{1e-6}));
-	}
-
-	SECTION("Cosine function") {
-		// f(x) = cos(x)
-		// f'(x) = -sin(x), zeros at 0, π, 2π
-		// f''(x) = -cos(x)
-		auto f = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{cos(x)};
-		};
-
-		auto finder = make_critical_point_finder<T>(f);
-		interval_t<T> domain{T{0.1}, T{2.0 * pi - 0.1}};  // Avoid boundary points
-
-		auto result = finder.find_critical_points(domain);
-
-		REQUIRE(result.has_value());
-		auto critical_points = sort_critical_points(result.value());
-
-		REQUIRE(critical_points.size() == 1);
-		REQUIRE_THAT(
-				critical_points[0],
-				IsCriticalPoint(T{pi}, CriticalPointType::LocalMinimum, T{1e-6}));
-	}
+	REQUIRE(report);
+	REQUIRE(report->termination() == IsolationTermination::Complete);
+	REQUIRE(report->critical_points().size() == 1);
+	auto const& point = report->critical_points().front();
+	REQUIRE(point.type() == CriticalPointType::LocalMinimum);
+	REQUIRE(point.location().contains(0.0));
+	REQUIRE(point.classification_evidence()
+	            .left_first_derivative()
+	            .upper_unchecked() <= 0.0);
+	REQUIRE(point.classification_evidence()
+	            .right_first_derivative()
+	            .lower_unchecked() >= 0.0);
+	REQUIRE(report->root_isolation().certified_roots().size() == 1);
 }
 
-TEST_CASE("CriticalPointFinder - Explicit vs Autodiff Derivatives",
-          "[unit][critical_point][autodiff]") {
-	using T = double;
+TEST_CASE("one-sided first-derivative evidence certifies a quadratic maximum",
+          "[unit][critical_point][classification]") {
+	auto report =
+			classify([](interval_type const& x) { return -2.0 * x; },
+	             [](interval_type const&) { return interval_type::point(-2.0); });
 
-	SECTION("Comparing explicit and autodiff results") {
-		// f(x) = x³ - 6x² + 9x + 1
-		auto f = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{x * x * x - 6.0 * x * x + 9.0 * x + 1.0};
-		};
-		auto f_prime = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{3.0 * x * x - 12.0 * x + 9.0};
-		};
-		auto f_double_prime = [](auto x) {
-			using scalar_t = decltype(x);
-			return scalar_t{6.0 * x - 12.0};
-		};
+	REQUIRE(report);
+	REQUIRE(report->critical_points().size() == 1);
+	REQUIRE(report->critical_points().front().type() ==
+	        CriticalPointType::LocalMaximum);
+}
 
-		// Create finders with explicit and autodiff derivatives
-		auto finder_explicit =
-				make_critical_point_finder<T>(f_prime, f_double_prime);
-		auto finder_autodiff = make_critical_point_finder<T>(f);
+TEST_CASE("a repeated stationary point can be a certified quartic minimum",
+          "[unit][critical_point][classification][repeated]") {
+	auto const config = make_config({.target_width = 1e-6,
+	                                 .max_work_items = 512,
+	                                 .max_depth = 64,
+	                                 .max_iterations = 64,
+	                                 .max_queue_size = 512});
+	auto report = classify(
+			[](interval_type const& x) { return 4.0 * qi::pow(x, 3); },
+			[](interval_type const& x) { return 12.0 * qi::square(x); }, config);
 
-		interval_t<T> domain{T{0.0}, T{4.0}};
+	REQUIRE(report);
+	REQUIRE(report->termination() == IsolationTermination::Partial);
+	REQUIRE(report->critical_points().size() == 1);
+	REQUIRE(report->critical_points().front().type() ==
+	        CriticalPointType::LocalMinimum);
+	REQUIRE(report->critical_points().front().location().singleton());
+	auto const& evidence =
+			report->critical_points().front().classification_evidence();
+	REQUIRE(evidence.classification_proof_complete());
+	REQUIRE(evidence.left_neighborhood().upper_unchecked() == 0.0);
+	REQUIRE(evidence.right_neighborhood().lower_unchecked() == 0.0);
+	REQUIRE(evidence.left_first_derivative().upper_unchecked() <= 0.0);
+	REQUIRE(evidence.right_first_derivative().lower_unchecked() >= 0.0);
+	REQUIRE_FALSE(report->root_isolation().unresolved_regions().empty());
+	REQUIRE_FALSE(report->root_isolation()
+	                  .unresolved_regions()
+	                  .front()
+	                  .evidence()
+	                  .uniqueness());
+}
 
-		auto result_explicit = finder_explicit.find_critical_points(domain);
-		auto result_autodiff = finder_autodiff.find_critical_points(domain);
+TEST_CASE(
+		"same-side derivative and opposite one-sided concavity certify a "
+		"stationary inflection",
+		"[unit][critical_point][classification][inflection]") {
+	auto const config = make_config({.target_width = 1e-6,
+	                                 .max_work_items = 512,
+	                                 .max_depth = 64,
+	                                 .max_iterations = 64,
+	                                 .max_queue_size = 512});
+	auto report =
+			classify([](interval_type const& x) { return 3.0 * qi::square(x); },
+	             [](interval_type const& x) { return 6.0 * x; }, config);
 
-		auto cp_explicit = sort_critical_points(result_explicit.value());
-		auto cp_autodiff = sort_critical_points(result_autodiff.value());
+	REQUIRE(report);
+	REQUIRE(report->critical_points().size() == 1);
+	auto const& point = report->critical_points().front();
+	REQUIRE(point.type() == CriticalPointType::StationaryInflection);
+	REQUIRE(point.classification_evidence().classification_proof_complete());
+	REQUIRE(point.classification_evidence().left_representative().singleton());
+	REQUIRE(point.classification_evidence().right_representative().singleton());
+	REQUIRE(point.classification_evidence()
+	            .left_first_derivative()
+	            .lower_unchecked() >= 0.0);
+	REQUIRE(point.classification_evidence()
+	            .right_first_derivative()
+	            .lower_unchecked() >= 0.0);
+	REQUIRE(point.classification_evidence()
+	            .left_representative_first_derivative()
+	            .lower_unchecked() > 0.0);
+	REQUIRE(point.classification_evidence()
+	            .right_representative_first_derivative()
+	            .lower_unchecked() > 0.0);
+	REQUIRE(point.classification_evidence()
+	            .left_second_derivative()
+	            .upper_unchecked() <= 0.0);
+	REQUIRE(point.classification_evidence()
+	            .right_second_derivative()
+	            .lower_unchecked() >= 0.0);
+	REQUIRE(point.classification_evidence()
+	            .left_representative_second_derivative()
+	            .upper_unchecked() < 0.0);
+	REQUIRE(point.classification_evidence()
+	            .right_representative_second_derivative()
+	            .lower_unchecked() > 0.0);
+}
 
-		REQUIRE(cp_explicit.size() == cp_autodiff.size());
+TEST_CASE("loose point enclosures do not manufacture strict inflection signs",
+          "[unit][critical_point][classification][inflection][loose]") {
+	auto first = [](interval_type const& x) {
+		if (x.singleton() && x.lower_unchecked() == 0.0) {
+			return interval_type::point(0.0);
+		}
+		return interval_type{0.0, 1.0};
+	};
+	auto second = [](interval_type const& x) {
+		if (x.upper_unchecked() <= 0.0) {
+			return interval_type{-1.0, 0.0};
+		}
+		if (x.lower_unchecked() >= 0.0) {
+			return interval_type{0.0, 1.0};
+		}
+		return interval_type{-1.0, 1.0};
+	};
+	auto const config = make_config({.target_width = 0.25,
+	                                 .max_work_items = 64,
+	                                 .max_depth = 8,
+	                                 .max_iterations = 8,
+	                                 .max_queue_size = 64});
+	auto report = classify(first, second, config);
 
-		// Compare each critical point
-		auto compare_critical_points = [](auto const& cp1, auto const& cp2) {
-			return std::abs(cp1.location.lower() - cp2.location.lower()) <
-			           tolerance<T> * 10 &&
-			       std::abs(cp1.location.upper() - cp2.location.upper()) <
-			           tolerance<T> * 10 &&
-			       cp1.type == cp2.type;
-		};
+	REQUIRE(report);
+	REQUIRE(report->critical_points().size() == 1);
+	REQUIRE(report->critical_points().front().type() ==
+	        CriticalPointType::Undetermined);
+	REQUIRE_FALSE(report->critical_points()
+	                  .front()
+	                  .classification_evidence()
+	                  .classification_proof_complete());
+}
 
-		auto comparison_results =
-				ranges::views::zip(cp_explicit, cp_autodiff) |
-				ranges::views::transform([=](auto const& pair) {
-					return compare_critical_points(pair.first, pair.second);
-				}) |
-				ranges::to<std::vector>();
+TEST_CASE("coarse partial stationary evidence remains undetermined",
+          "[unit][critical_point][classification][partial]") {
+	auto coarse_first = [](interval_type const& x) {
+		if (x.singleton() && x.lower_unchecked() == 0.0) {
+			return interval_type::point(0.0);
+		}
+		return interval_type{-1.0, 1.0};
+	};
+	auto coarse_second = [](interval_type const&) {
+		return interval_type{-2.0, 2.0};
+	};
+	auto const config = make_config({.target_width = 0.25,
+	                                 .max_work_items = 64,
+	                                 .max_depth = 8,
+	                                 .max_iterations = 8,
+	                                 .max_queue_size = 64});
+	auto report = classify(coarse_first, coarse_second, config);
 
-		REQUIRE(ranges::all_of(comparison_results, std::identity{}));
-	}
+	REQUIRE(report);
+	REQUIRE(report->termination() == IsolationTermination::Partial);
+	REQUIRE(report->critical_points().size() == 1);
+	REQUIRE(report->critical_points().front().type() ==
+	        CriticalPointType::Undetermined);
+}
+
+TEST_CASE(
+		"an exact-zero derivative interval is retained without fabricated points",
+		"[unit][critical_point][classification][zero_region]") {
+	auto zero = [](interval_type const&) { return interval_type::point(0.0); };
+	auto report = classify(zero, zero);
+
+	REQUIRE(report);
+	REQUIRE(report->termination() == IsolationTermination::Complete);
+	REQUIRE(report->critical_points().empty());
+	REQUIRE(report->root_isolation().zero_regions().size() == 1);
+	REQUIRE(qi::same_interval(
+			report->root_isolation().zero_regions().front().interval(),
+			interval_type{-1.0, 1.0}));
+}
+
+TEST_CASE("a stationary-root-free derivative is a normal complete report",
+          "[unit][critical_point][classification][no_roots]") {
+	auto positive = [](interval_type const&) {
+		return interval_type::point(1.0);
+	};
+	auto zero = [](interval_type const&) { return interval_type::point(0.0); };
+	auto report = classify(positive, zero);
+
+	REQUIRE(report);
+	REQUIRE(report->termination() == IsolationTermination::Complete);
+	REQUIRE(report->critical_points().empty());
+	REQUIRE(report->root_isolation().unresolved_regions().empty());
+	REQUIRE(report->root_isolation().zero_regions().empty());
+}
+
+TEST_CASE(
+		"explicit and autodiff factories adapt interval callbacks to fallible "
+		"evaluation",
+		"[unit][critical_point][classification][factory]") {
+	auto explicit_finder =
+			qsp_tools::critical_point::make_critical_point_finder<double>(
+					[](interval_type const& x) { return 2.0 * x; },
+					[](interval_type const&) { return interval_type::point(2.0); });
+	auto autodiff_finder =
+			qsp_tools::critical_point::make_critical_point_finder<double>(
+					[](auto const& x) {
+						using scalar_type = std::remove_cvref_t<decltype(x)>;
+						return scalar_type{x * x};
+					});
+
+	auto explicit_report = explicit_finder(interval_type{-1.0, 1.0});
+	auto autodiff_report = autodiff_finder(interval_type{-1.0, 1.0});
+	REQUIRE(explicit_report);
+	REQUIRE(autodiff_report);
+	REQUIRE(explicit_report->critical_points().front().type() ==
+	        CriticalPointType::LocalMinimum);
+	REQUIRE(autodiff_report->critical_points().front().type() ==
+	        CriticalPointType::LocalMinimum);
+}
+
+TEST_CASE("fallible factory callbacks preserve arithmetic failures",
+          "[unit][critical_point][classification][error]") {
+	auto broken = [](interval_type const&) -> evaluation {
+		return std::unexpected(CriticalPointError::DerivativeUndefined);
+	};
+	auto finder = qsp_tools::critical_point::make_critical_point_finder<double>(
+			broken, broken);
+	auto report = finder(interval_type{-1.0, 1.0});
+
+	REQUIRE_FALSE(report);
+	REQUIRE(report.error() == CriticalPointError::DerivativeUndefined);
+}
+
+TEST_CASE("autodiff factories preserve empty derivative arithmetic failures",
+          "[unit][critical_point][classification][factory][error]") {
+	auto broken = []<typename Scalar>(Scalar const& x) -> Scalar {
+		if constexpr (qsp_tools::autodiff_expr<Scalar>) {
+			return x * Scalar{interval_type::empty()};
+		}
+		return x * x;
+	};
+	auto finder =
+			qsp_tools::critical_point::make_critical_point_finder<double>(broken);
+	auto report = finder(interval_type{-1.0, 1.0});
+
+	REQUIRE_FALSE(report);
+	REQUIRE(report.error() == CriticalPointError::CallbackFailure);
 }

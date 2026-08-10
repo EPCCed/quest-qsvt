@@ -23,13 +23,3 @@ struct fmt::formatter<qsp_tools::critical_point::CriticalPointError>
 			qsp_tools::critical_point::CriticalPointError critical_point_error,
 			format_context& ctx) const -> format_context::iterator;
 };
-
-/**
- * @brief fmt formatter for NewtonResult.
- */
-template <>
-struct fmt::formatter<qsp_tools::critical_point::NewtonResult>
-		: formatter<string_view> {
-	auto format(qsp_tools::critical_point::NewtonResult newton_result,
-	            format_context& ctx) const -> format_context::iterator;
-};

@@ -153,9 +153,10 @@ template <interval_real T, typename Function>
                                     interval_t<T> const& value)
 		-> ContractorEvaluation<T> {
 	return std::invoke(function, value).and_then([](auto image) {
-		if (image.is_empty()) {
+		if (image.is_empty() || !std::isfinite(image.lower_unchecked()) ||
+		    !std::isfinite(image.upper_unchecked())) {
 			return ContractorEvaluation<T>{
-					std::unexpected(CriticalPointError::IntervalArithmeticFailure)};
+					std::unexpected(CriticalPointError::CallbackFailure)};
 		}
 		return ContractorEvaluation<T>{image};
 	});
@@ -312,7 +313,7 @@ template <interval_real T, typename Function, typename Derivative>
 
 	auto rounding = qi::scoped_rounding::create();
 	if (!rounding) {
-		return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+		return std::unexpected(CriticalPointError::DirectedRoundingFailure);
 	}
 
 	return checked_evaluate<T>(function, parent)
@@ -424,7 +425,7 @@ class KrawczykContractor {
 
 		auto rounding = qi::scoped_rounding::create();
 		if (!rounding) {
-			return std::unexpected(CriticalPointError::IntervalArithmeticFailure);
+			return std::unexpected(CriticalPointError::DirectedRoundingFailure);
 		}
 
 		return checked_evaluate<T>(function_, parent)

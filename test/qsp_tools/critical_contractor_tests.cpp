@@ -353,7 +353,7 @@ TEST_CASE("contractor callback and broken-arithmetic failures are unexpected",
 			make_scalar_hansen_sengupta_contractor<double>(failure, derivative),
 			CriticalPointError::NumericalInstability);
 	require_error(make_extended_newton_contractor<double>(empty, derivative),
-	              CriticalPointError::IntervalArithmeticFailure);
+	              CriticalPointError::CallbackFailure);
 
 	auto derivative_failure = [](interval_type const&) -> evaluation {
 		return std::unexpected(CriticalPointError::DerivativeUndefined);

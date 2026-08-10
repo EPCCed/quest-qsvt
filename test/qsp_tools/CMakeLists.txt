@@ -48,10 +48,7 @@ target_sources(
 	unit_tests_critical
 	PRIVATE critical_finder_tests.cpp
 		critical_contractor_tests.cpp
-		critical_interval_newton_tests.cpp
-)
-qsp_add_test_headers(
-	unit_tests_critical critical_test_headers critical_test_helpers.hpp
+		critical_root_isolation_tests.cpp
 )
 target_link_libraries(
 	unit_tests_critical
