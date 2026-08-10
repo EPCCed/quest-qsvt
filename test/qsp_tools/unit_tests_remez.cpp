@@ -181,6 +181,51 @@ TEST_CASE("Remez exposes fixed production endpoint overloads",
 	check_constant.template operator()<long double>();
 }
 
+TEST_CASE("Certified Remez targets preserve their capability across moves",
+          "[unit][remez][target-move]") {
+	auto quarter = make_certified_target<double>(
+			[]<typename Scalar>(Scalar const&) -> Scalar { return Scalar{0.25}; });
+	auto moved = std::move(quarter);
+	auto assigned = make_certified_target<double>(
+			[]<typename Scalar>(Scalar const&) -> Scalar { return Scalar{0.75}; });
+	assigned = std::move(moved);
+	auto move_assign = [](auto& destination, auto& source) {
+		destination = std::move(source);
+	};
+	move_assign(assigned, assigned);
+
+	auto require_certifying_capability = [](auto const& candidate) {
+		auto const point_image = candidate.evaluate_unchecked(0.5);
+		auto const interval_image =
+				candidate.evaluate_unchecked(interval_t<double>::point(0.5));
+		typename std::remove_cvref_t<decltype(candidate)>::maximum_dual_type dual{
+				interval_t<double>::point(0.5)};
+		auto const dual_image = candidate.evaluate_unchecked(dual);
+		auto const dual_value = autodiff::derivative<0>(dual_image);
+		auto const dual_first = autodiff::derivative<1>(dual_image);
+		auto const dual_second = autodiff::derivative<2>(dual_image);
+
+		REQUIRE(point_image == 0.25);
+		REQUIRE(interval_image.contains(point_image));
+		REQUIRE(dual_value.contains(point_image));
+		REQUIRE(dual_first.contains(0.0));
+		REQUIRE(dual_second.contains(0.0));
+
+		auto result = remez_approximation(candidate, 0,
+		                                  interval_t<double>{-1.0, 1.0}, config());
+		REQUIRE(result);
+		REQUIRE(result->termination() == RemezTermination::Certified);
+		REQUIRE(result->proof_kind() == RemezProofKind::ExactZeroGlobalBound);
+		REQUIRE_THAT(result->polynomial().evaluate(0.0),
+		             Catch::Matchers::WithinAbs(
+										 0.25, std::numeric_limits<double>::epsilon()));
+	};
+
+	require_certifying_capability(quarter);
+	require_certifying_capability(moved);
+	require_certifying_capability(assigned);
+}
+
 TEST_CASE("Remez uses one coherent overflow-safe domain map",
           "[unit][remez][domain-map]") {
 	auto linear_polynomial = [](interval_t<double> const& domain) {

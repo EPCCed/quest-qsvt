@@ -29,6 +29,7 @@
 #include "critical_points/root_isolation.hpp"
 #include "function_info.hpp"
 #include "interval_derivative.hpp"
+#include "qsp_utils_export.hpp"
 
 namespace qsp_tools::remez {
 
@@ -339,7 +340,11 @@ concept CertifyingRemezFunction =
 			} -> std::same_as<detail::maximum_interval_dual<Real>>;
 		};
 
-/** @brief Factory-owned proof that a callable has every certifying capability.
+/**
+ * @brief Factory-owned proof that a callable has every certifying capability.
+ *
+ * Copies and moves share the same immutable callable. A moved-from target
+ * remains fully usable and retains the same certifying capability.
  */
 template <critical_point::interval_real Real>
 class CertifiedRemezTarget {
@@ -347,6 +352,20 @@ class CertifiedRemezTarget {
 	using real_type = Real;
 	using interval_type = critical_point::interval_t<Real>;
 	using maximum_dual_type = detail::maximum_interval_dual<Real>;
+
+	CertifiedRemezTarget(CertifiedRemezTarget const&) noexcept = default;
+	CertifiedRemezTarget(CertifiedRemezTarget&& other) noexcept
+			: callable_{other.callable_} {}
+	auto operator=(CertifiedRemezTarget const&) noexcept
+			-> CertifiedRemezTarget& = default;
+	auto operator=(CertifiedRemezTarget&& other) noexcept
+			-> CertifiedRemezTarget& {
+		if (this != &other) {
+			callable_ = other.callable_;
+		}
+		return *this;
+	}
+	~CertifiedRemezTarget() = default;
 
 	[[nodiscard]] auto evaluate_unchecked(Real value) const -> Real {
 		return callable_->evaluate(value);
@@ -932,7 +951,7 @@ class LongDoubleRemezCore final {
 }  // namespace detail
 
 /** @brief Run certified Remez exchange for the float interval endpoint. */
-[[nodiscard]] auto remez_approximation(
+[[nodiscard]] QSP_UTILS_EXPORT auto remez_approximation(
 		CertifiedRemezTarget<float> const& target,
 		int degree,
 		critical_point::interval_t<float> const& domain = {-1.0F, 1.0F},
@@ -940,7 +959,7 @@ class LongDoubleRemezCore final {
 		-> std::expected<RemezReport<float>, RemezFailure>;
 
 /** @brief Run certified Remez exchange for the double interval endpoint. */
-[[nodiscard]] auto remez_approximation(
+[[nodiscard]] QSP_UTILS_EXPORT auto remez_approximation(
 		CertifiedRemezTarget<double> const& target,
 		int degree,
 		critical_point::interval_t<double> const& domain = {-1.0, 1.0},
@@ -949,7 +968,7 @@ class LongDoubleRemezCore final {
 
 /** @brief Run certified Remez exchange for the long-double interval endpoint.
  */
-[[nodiscard]] auto remez_approximation(
+[[nodiscard]] QSP_UTILS_EXPORT auto remez_approximation(
 		CertifiedRemezTarget<long double> const& target,
 		int degree,
 		critical_point::interval_t<long double> const& domain = {-1.0L, 1.0L},

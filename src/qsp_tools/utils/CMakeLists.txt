@@ -1,6 +1,20 @@
 add_library(qsp_utils)
 
-set_target_properties(qsp_utils PROPERTIES CXX_VISIBILITY_PRESET default)
+set_target_properties(
+	qsp_utils
+	PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES
+)
+
+include(GenerateExportHeader)
+set(qsp_utils_generated_include_dir "${CMAKE_CURRENT_BINARY_DIR}/include")
+set(qsp_utils_export_header
+	"${qsp_utils_generated_include_dir}/qsp_utils_export.hpp"
+)
+generate_export_header(
+	qsp_utils
+	BASE_NAME qsp_utils
+	EXPORT_FILE_NAME "${qsp_utils_export_header}"
+)
 
 target_link_libraries(qsp_utils PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(qsp_utils PUBLIC fmt::fmt-header-only)
@@ -21,8 +35,9 @@ target_sources(
 				 TYPE
 				 HEADERS
 				 BASE_DIRS
-				 include
+				 include "${qsp_utils_generated_include_dir}"
 				 FILES
+				 "${qsp_utils_export_header}"
 				 include/qsp_utils.hpp
 				 include/chebyshev.hpp
 				 include/golden_search.hpp
