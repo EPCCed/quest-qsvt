@@ -158,7 +158,14 @@ template <std::size_t... Orders, typename Function>
 	requires valid_interval_derivative_orders<Orders...>
 [[nodiscard]] auto make_interval_derivatives(Function&& function);
 
-/** @brief Build declared evaluators for shared derivative orders. */
+/**
+ * @brief Build declared evaluators for shared derivative orders.
+ *
+ * @pre The callbacks are a caller-declared, unverified assertion that they
+ * rigorously enclose the requested derivatives of one shared scalar source on
+ * every evaluated interval. The declared provenance tag records that
+ * assertion; it does not validate it.
+ */
 template <std::size_t... Orders, typename... Callbacks>
 	requires valid_interval_derivative_orders<Orders...> &&
            (sizeof...(Orders) == sizeof...(Callbacks))
