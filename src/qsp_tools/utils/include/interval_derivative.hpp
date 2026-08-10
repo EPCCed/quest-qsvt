@@ -28,10 +28,8 @@ namespace qi = quest_qsvt::intervals;
  * @brief Interval arithmetic types and autodiff-based interval derivatives.
  *
  * This header provides interval types backed by quest_qsvt::intervals, along
- * with convenience aliases for autodiff dual numbers whose base domain is an
- * interval. It also exposes `make_interval_derivatives`, a factory that
- * returns first- and second-derivative callables computing interval-valued
- * derivatives using automatic differentiation over interval dual numbers.
+ * with compile-time derivative bundles generated from one scalar callable or
+ * explicitly declared from callbacks sharing one mathematical source.
  *
  * Design notes:
  * - The autodiff integration relies on ArithmeticTraits specializations to
@@ -59,22 +57,6 @@ struct autodiff::detail::ArithmeticTraits<
 };
 
 namespace qsp_tools::critical_point {
-
-/**
- * @brief First-order autodiff dual with interval base and epsilon parts.
- */
-template <qi::production_interval_endpoint T>
-using interval_dual = autodiff::Dual<interval_t<T>, interval_t<T>>;
-
-/**
- * @brief Second-order autodiff dual with interval base (for f'').
- */
-template <qi::production_interval_endpoint T>
-using interval_dual_2nd = autodiff::HigherOrderDual<2, interval_t<T>>;
-
-/** @brief Third-order autodiff dual with interval base (for f'''). */
-template <qi::production_interval_endpoint T>
-using interval_dual_3rd = autodiff::HigherOrderDual<3, interval_t<T>>;
 
 /** @brief Typed failures from interval-derivative evaluation. */
 enum struct IntervalDerivativeError : std::uint8_t {
@@ -127,12 +109,6 @@ concept interval_derivative_argument =
 		qi::production_interval_endpoint<derivative_scalar_t<T>> &&
 		qi::scalar_traits<T>::is_production_endpoint &&
 		(qi::is_interval_v<T> || std::convertible_to<T, derivative_scalar_t<T>>);
-
-template <typename T>
-[[nodiscard]] auto make_rounding_failure()
-		-> interval_t<derivative_scalar_t<T>> {
-	return interval_t<derivative_scalar_t<T>>::empty();
-}
 
 template <typename T>
 [[nodiscard]] auto make_derivative_seed(T const& value)
@@ -387,90 +363,6 @@ template <std::size_t... Orders, typename... Callbacks>
 [[nodiscard]] auto make_shared_interval_derivatives(Callbacks&&... callbacks) {
 	return interval_derivative_detail::make_declared_shared_interval_derivatives<
 			Orders...>(std::forward<Callbacks>(callbacks)...);
-}
-
-/**
- * @brief Build interval-valued first and second derivative callables for a
- * function.
- *
- * Given a callable `fun` that can be evaluated on an interval domain, returns
- * two lambdas `(df, d2f)` such that:
- * - `df(x)` computes the first derivative as an interval using autodiff.
- * - `d2f(x)` computes the second derivative as an interval using autodiff.
- *
- * Overload behavior by input type T:
- * - If `T` is a builtin floating-point, an interval dual is created from the
- *   scalar x (implicitly promoting to an interval) and passed to autodiff.
- * - If `T` is already an interval, the same interval type is used as the base
- *   of the interval dual, preserving inclusion guarantees.
- *
- * @tparam Func Callable type; should be compatible with interval inputs.
- * @param fun   Function f(x) to differentiate.
- * @return std::tuple of (df, d2f) interval-derivative callables.
- */
-template <typename Func>
-auto make_interval_derivatives(Func&& fun) {
-	auto stored_fun = std::forward<Func>(fun);
-	// first derivative
-	auto df = [stored_fun]<typename T>(T x) {
-		static_assert(interval_derivative_detail::interval_derivative_argument<T>,
-		              "interval derivatives require a production interval endpoint "
-		              "or quest_qsvt::intervals::interval over one");
-		using scalar_t = interval_derivative_detail::derivative_scalar_t<T>;
-		auto rounding = qi::scoped_rounding::create();
-		if (!rounding) {
-			return interval_derivative_detail::make_rounding_failure<T>();
-		}
-		interval_dual<scalar_t> xd{
-				interval_derivative_detail::make_derivative_seed(x)};
-		return autodiff::derivative(stored_fun, autodiff::wrt(xd),
-		                            autodiff::at(xd));
-	};
-
-	// second derivative
-	auto d2f = [stored_fun]<typename T>(T x) {
-		static_assert(interval_derivative_detail::interval_derivative_argument<T>,
-		              "interval derivatives require a production interval endpoint "
-		              "or quest_qsvt::intervals::interval over one");
-		using scalar_t = interval_derivative_detail::derivative_scalar_t<T>;
-		auto rounding = qi::scoped_rounding::create();
-		if (!rounding) {
-			return interval_derivative_detail::make_rounding_failure<T>();
-		}
-		interval_dual_2nd<scalar_t> xd{
-				interval_derivative_detail::make_derivative_seed(x)};
-		return autodiff::derivative<2>(stored_fun, autodiff::wrt(xd),
-		                               autodiff::at(xd));
-	};
-
-	return std::make_tuple(df, d2f);
-}
-
-/**
- * @brief Build interval-valued first through third derivative callables.
- *
- * All three callables are generated from the same stored function, preserving
- * the shared-C3 provenance required by third-derivative classification proofs.
- */
-template <typename Func>
-auto make_interval_derivatives_through_third(Func&& fun) {
-	auto stored_fun = std::forward<Func>(fun);
-	auto [df, d2f] = make_interval_derivatives(stored_fun);
-	auto d3f = [stored_fun]<typename T>(T x) {
-		static_assert(interval_derivative_detail::interval_derivative_argument<T>,
-		              "interval derivatives require a production interval endpoint "
-		              "or quest_qsvt::intervals::interval over one");
-		using scalar_t = interval_derivative_detail::derivative_scalar_t<T>;
-		auto rounding = qi::scoped_rounding::create();
-		if (!rounding) {
-			return interval_derivative_detail::make_rounding_failure<T>();
-		}
-		interval_dual_3rd<scalar_t> xd{
-				interval_derivative_detail::make_derivative_seed(x)};
-		return autodiff::derivative<3>(stored_fun, autodiff::wrt(xd),
-		                               autodiff::at(xd));
-	};
-	return std::make_tuple(std::move(df), std::move(d2f), std::move(d3f));
 }
 
 }  // namespace qsp_tools::critical_point

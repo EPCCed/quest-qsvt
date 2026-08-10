@@ -5,10 +5,8 @@
 #include "interval_derivative.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <concepts>
 #include <expected>
-#include <functional>
 #include <ranges>
 #include <type_traits>
 #include <utility>
@@ -16,24 +14,37 @@
 
 namespace qsp_tools::critical_point {
 
+/** @brief Mathematical proof supporting a critical-point classification. */
+enum struct ClassificationProofKind : std::uint8_t {
+	CompleteStationaryNeighborhood,
+	ExactStationaryMonotonicity,
+	StrictThirdDerivativeMonotonicity
+};
+
 /** @brief Closed one-sided neighborhoods and interval images used to classify.
  */
 template <interval_real T>
 class OneSidedClassificationEvidence {
  public:
-	OneSidedClassificationEvidence(interval_t<T> left_neighborhood,
-	                               interval_t<T> right_neighborhood,
-	                               interval_t<T> left_first_derivative,
-	                               interval_t<T> right_first_derivative,
-	                               interval_t<T> left_second_derivative,
-	                               interval_t<T> right_second_derivative,
-	                               interval_t<T> left_representative,
-	                               interval_t<T> right_representative,
-	                               interval_t<T> left_representative_first,
-	                               interval_t<T> right_representative_first,
-	                               interval_t<T> left_representative_second,
-	                               interval_t<T> right_representative_second,
-	                               bool classification_proof_complete)
+	OneSidedClassificationEvidence(
+			interval_t<T> left_neighborhood,
+			interval_t<T> right_neighborhood,
+			interval_t<T> left_first_derivative,
+			interval_t<T> right_first_derivative,
+			interval_t<T> left_second_derivative,
+			interval_t<T> right_second_derivative,
+			interval_t<T> left_representative,
+			interval_t<T> right_representative,
+			interval_t<T> left_representative_first,
+			interval_t<T> right_representative_first,
+			interval_t<T> left_representative_second,
+			interval_t<T> right_representative_second,
+			interval_t<T> stationary_first_derivative,
+			interval_t<T> stationary_second_derivative,
+			std::optional<interval_t<T>> left_third_derivative,
+			std::optional<interval_t<T>> right_third_derivative,
+			std::optional<ClassificationProofKind> proof_kind,
+			std::optional<interval_t<T>> stationary_uniqueness_domain)
 			: left_neighborhood_{left_neighborhood},
 				right_neighborhood_{right_neighborhood},
 				left_first_derivative_{left_first_derivative},
@@ -46,7 +57,12 @@ class OneSidedClassificationEvidence {
 				right_representative_first_{right_representative_first},
 				left_representative_second_{left_representative_second},
 				right_representative_second_{right_representative_second},
-				classification_proof_complete_{classification_proof_complete} {}
+				stationary_first_derivative_{stationary_first_derivative},
+				stationary_second_derivative_{stationary_second_derivative},
+				left_third_derivative_{left_third_derivative},
+				right_third_derivative_{right_third_derivative},
+				proof_kind_{proof_kind},
+				stationary_uniqueness_domain_{stationary_uniqueness_domain} {}
 
 	[[nodiscard]] auto left_neighborhood() const noexcept
 			-> interval_t<T> const& {
@@ -108,8 +124,38 @@ class OneSidedClassificationEvidence {
 		return right_representative_second_;
 	}
 
+	[[nodiscard]] auto stationary_first_derivative() const noexcept
+			-> interval_t<T> const& {
+		return stationary_first_derivative_;
+	}
+
+	[[nodiscard]] auto stationary_second_derivative() const noexcept
+			-> interval_t<T> const& {
+		return stationary_second_derivative_;
+	}
+
+	[[nodiscard]] auto left_third_derivative() const noexcept
+			-> std::optional<interval_t<T>> const& {
+		return left_third_derivative_;
+	}
+
+	[[nodiscard]] auto right_third_derivative() const noexcept
+			-> std::optional<interval_t<T>> const& {
+		return right_third_derivative_;
+	}
+
+	[[nodiscard]] auto proof_kind() const noexcept
+			-> std::optional<ClassificationProofKind> const& {
+		return proof_kind_;
+	}
+
+	[[nodiscard]] auto stationary_uniqueness_domain() const noexcept
+			-> std::optional<interval_t<T>> const& {
+		return stationary_uniqueness_domain_;
+	}
+
 	[[nodiscard]] auto classification_proof_complete() const noexcept -> bool {
-		return classification_proof_complete_;
+		return proof_kind_.has_value();
 	}
 
  private:
@@ -125,7 +171,12 @@ class OneSidedClassificationEvidence {
 	interval_t<T> right_representative_first_;
 	interval_t<T> left_representative_second_;
 	interval_t<T> right_representative_second_;
-	bool classification_proof_complete_{};
+	interval_t<T> stationary_first_derivative_;
+	interval_t<T> stationary_second_derivative_;
+	std::optional<interval_t<T>> left_third_derivative_;
+	std::optional<interval_t<T>> right_third_derivative_;
+	std::optional<ClassificationProofKind> proof_kind_;
+	std::optional<interval_t<T>> stationary_uniqueness_domain_;
 };
 
 /** @brief Stationary enclosure with evidence-bearing one-sided classification.
@@ -214,42 +265,27 @@ class CriticalPointReport {
 
 namespace critical_finder_detail {
 
-template <typename Function, typename T>
-concept adaptable_interval_function =
-		requires(Function const& function, interval_t<T> const& value) {
-			std::invoke(function, value);
-		} &&
-		(std::same_as<std::invoke_result_t<Function const&, interval_t<T> const&>,
-                  ContractorEvaluation<T>> ||
-     std::convertible_to<
-				 std::invoke_result_t<Function const&, interval_t<T> const&>,
-				 interval_t<T>>);
+[[nodiscard]] constexpr auto map_interval_derivative_error(
+		IntervalDerivativeError error) -> CriticalPointError {
+	switch (error) {
+		case IntervalDerivativeError::DirectedRoundingFailure:
+			return CriticalPointError::DirectedRoundingFailure;
+		case IntervalDerivativeError::CallbackFailure:
+		case IntervalDerivativeError::InvalidEnclosure:
+		case IntervalDerivativeError::NonFiniteEnclosure:
+			return CriticalPointError::CallbackFailure;
+		case IntervalDerivativeError::ArithmeticInvariantFailure:
+			return CriticalPointError::ArithmeticInvariantFailure;
+	}
+	return CriticalPointError::ArithmeticInvariantFailure;
+}
 
-template <interval_real T, typename Function>
-	requires adaptable_interval_function<Function, T>
-[[nodiscard]] auto adapt_interval_function(Function function) {
-	return [function = std::move(function)](
-						 interval_t<T> const& value) -> ContractorEvaluation<T> {
-		using result_type =
-				std::invoke_result_t<Function const&, interval_t<T> const&>;
-		if constexpr (std::same_as<result_type, ContractorEvaluation<T>>) {
-			return std::invoke(function, value).and_then([](auto image) {
-				if (image.is_empty() || !std::isfinite(image.lower_unchecked()) ||
-				    !std::isfinite(image.upper_unchecked())) {
-					return ContractorEvaluation<T>{
-							std::unexpected(CriticalPointError::CallbackFailure)};
-				}
-				return ContractorEvaluation<T>{image};
-			});
-		} else {
-			auto image = interval_t<T>{std::invoke(function, value)};
-			if (image.is_empty() || !std::isfinite(image.lower_unchecked()) ||
-			    !std::isfinite(image.upper_unchecked())) {
-				return std::unexpected(CriticalPointError::CallbackFailure);
-			}
-			return image;
-		}
-	};
+template <std::size_t Order, interval_real T, typename Derivatives>
+[[nodiscard]] auto evaluate_derivative(Derivatives const& derivatives,
+                                       interval_t<T> const& domain)
+		-> ContractorEvaluation<T> {
+	return derivatives.template evaluate<Order>(domain).transform_error(
+			map_interval_derivative_error);
 }
 
 template <interval_real T>
@@ -270,6 +306,11 @@ template <interval_real T>
 template <interval_real T>
 [[nodiscard]] auto strict_positive(interval_t<T> const& image) -> bool {
 	return image.lower_unchecked() > T{};
+}
+
+template <interval_real T>
+[[nodiscard]] auto exact_zero(interval_t<T> const& image) -> bool {
+	return image.singleton() && image.lower_unchecked() == T{};
 }
 
 template <interval_real T>
@@ -352,18 +393,62 @@ template <interval_real T>
 	       strict_negative(evidence.right_representative_second_derivative());
 }
 
+enum struct ThirdDerivativeDirection : std::uint8_t {
+	None,
+	Positive,
+	Negative
+};
+
 template <interval_real T>
-[[nodiscard]] auto has_classification_proof(
+[[nodiscard]] auto third_derivative_direction(
+		OneSidedClassificationEvidence<T> const& evidence)
+		-> ThirdDerivativeDirection {
+	if (!exact_zero(evidence.stationary_first_derivative()) ||
+	    !exact_zero(evidence.stationary_second_derivative()) ||
+	    !evidence.left_third_derivative() || !evidence.right_third_derivative()) {
+		return ThirdDerivativeDirection::None;
+	}
+	if (strict_positive(*evidence.left_third_derivative()) &&
+	    strict_positive(*evidence.right_third_derivative())) {
+		return ThirdDerivativeDirection::Positive;
+	}
+	if (strict_negative(*evidence.left_third_derivative()) &&
+	    strict_negative(*evidence.right_third_derivative())) {
+		return ThirdDerivativeDirection::Negative;
+	}
+	return ThirdDerivativeDirection::None;
+}
+
+template <interval_real T>
+[[nodiscard]] auto select_classification_proof(
 		OneSidedClassificationEvidence<T> const& evidence,
-		bool stationary_supported,
-		bool zero_region_conflict) -> bool {
-	if (!stationary_supported || zero_region_conflict) {
-		return false;
+		bool exact_stationary_point,
+		bool stationary_neighborhood_complete,
+		bool strict_third_certificate,
+		bool zero_region_conflict,
+		interval_t<T> const& classification_domain)
+		-> std::pair<std::optional<ClassificationProofKind>,
+                 std::optional<interval_t<T>>> {
+	if (zero_region_conflict) {
+		return {};
+	}
+	if (strict_third_certificate) {
+		return {ClassificationProofKind::StrictThirdDerivativeMonotonicity,
+		        classification_domain};
 	}
 	auto const minimum = minimum_direction(evidence);
 	auto const maximum = maximum_direction(evidence);
-	return minimum != maximum || positive_inflection_proof(evidence) ||
-	       negative_inflection_proof(evidence);
+	if (exact_stationary_point && minimum != maximum) {
+		return {ClassificationProofKind::ExactStationaryMonotonicity, std::nullopt};
+	}
+	auto const complete_one_sided_proof = minimum != maximum ||
+	                                      positive_inflection_proof(evidence) ||
+	                                      negative_inflection_proof(evidence);
+	if (stationary_neighborhood_complete && complete_one_sided_proof) {
+		return {ClassificationProofKind::CompleteStationaryNeighborhood,
+		        classification_domain};
+	}
+	return {};
 }
 
 template <interval_real T>
@@ -380,6 +465,11 @@ template <interval_real T>
 	if (maximum && !minimum) {
 		return CriticalPointType::LocalMaximum;
 	}
+	if (evidence.proof_kind() ==
+	        ClassificationProofKind::StrictThirdDerivativeMonotonicity &&
+	    third_derivative_direction(evidence) != ThirdDerivativeDirection::None) {
+		return CriticalPointType::StationaryInflection;
+	}
 	if (positive_inflection_proof(evidence) ||
 	    negative_inflection_proof(evidence)) {
 		return CriticalPointType::StationaryInflection;
@@ -390,17 +480,13 @@ template <interval_real T>
 }  // namespace critical_finder_detail
 
 /** @brief Configured pure critical-point search callable. */
-template <interval_real T, typename FirstDerivative, typename SecondDerivative>
-	requires fallible_interval_function<FirstDerivative, T> &&
-           fallible_interval_function<SecondDerivative, T>
+template <interval_real T, typename Derivatives>
+	requires shared_interval_derivative_bundle_for<Derivatives, T, 1, 2>
 class CriticalPointFinder {
  public:
-	CriticalPointFinder(FirstDerivative first_derivative,
-	                    SecondDerivative second_derivative,
+	CriticalPointFinder(Derivatives derivatives,
 	                    RootIsolationConfig<T> config = {})
-			: first_derivative_{std::move(first_derivative)},
-				second_derivative_{std::move(second_derivative)},
-				config_{std::move(config)} {}
+			: derivatives_{std::move(derivatives)}, config_{std::move(config)} {}
 
 	[[nodiscard]] auto operator()(interval_t<T> const& domain) const
 			-> std::expected<CriticalPointReport<T>, CriticalPointError> {
@@ -408,8 +494,16 @@ class CriticalPointFinder {
 		if (!rounding) {
 			return std::unexpected(CriticalPointError::DirectedRoundingFailure);
 		}
-		auto isolation = isolate_roots<T>(domain, first_derivative_,
-		                                  second_derivative_, config_);
+		auto first_derivative = [this](interval_t<T> const& value) {
+			return critical_finder_detail::evaluate_derivative<1>(derivatives_,
+			                                                      value);
+		};
+		auto second_derivative = [this](interval_t<T> const& value) {
+			return critical_finder_detail::evaluate_derivative<2>(derivatives_,
+			                                                      value);
+		};
+		auto isolation =
+				isolate_roots<T>(domain, first_derivative, second_derivative, config_);
 		if (!isolation) {
 			return std::unexpected(isolation.error());
 		}
@@ -434,19 +528,23 @@ class CriticalPointFinder {
 					interval_t<T>{left_bound, candidate.location.lower_unchecked()};
 			auto const right =
 					interval_t<T>{candidate.location.upper_unchecked(), right_bound};
-			auto left_first = std::invoke(first_derivative_, left);
+			auto left_first =
+					critical_finder_detail::evaluate_derivative<1>(derivatives_, left);
 			if (!left_first) {
 				return std::unexpected(left_first.error());
 			}
-			auto right_first = std::invoke(first_derivative_, right);
+			auto right_first =
+					critical_finder_detail::evaluate_derivative<1>(derivatives_, right);
 			if (!right_first) {
 				return std::unexpected(right_first.error());
 			}
-			auto left_second = std::invoke(second_derivative_, left);
+			auto left_second =
+					critical_finder_detail::evaluate_derivative<2>(derivatives_, left);
 			if (!left_second) {
 				return std::unexpected(left_second.error());
 			}
-			auto right_second = std::invoke(second_derivative_, right);
+			auto right_second =
+					critical_finder_detail::evaluate_derivative<2>(derivatives_, right);
 			if (!right_second) {
 				return std::unexpected(right_second.error());
 			}
@@ -454,48 +552,111 @@ class CriticalPointFinder {
 			auto const right_representative =
 					interval_t<T>::point(qi::midpoint(right));
 			auto left_representative_first =
-					std::invoke(first_derivative_, left_representative);
+					critical_finder_detail::evaluate_derivative<1>(derivatives_,
+			                                                   left_representative);
 			if (!left_representative_first) {
 				return std::unexpected(left_representative_first.error());
 			}
 			auto right_representative_first =
-					std::invoke(first_derivative_, right_representative);
+					critical_finder_detail::evaluate_derivative<1>(derivatives_,
+			                                                   right_representative);
 			if (!right_representative_first) {
 				return std::unexpected(right_representative_first.error());
 			}
 			auto left_representative_second =
-					std::invoke(second_derivative_, left_representative);
+					critical_finder_detail::evaluate_derivative<2>(derivatives_,
+			                                                   left_representative);
 			if (!left_representative_second) {
 				return std::unexpected(left_representative_second.error());
 			}
 			auto right_representative_second =
-					std::invoke(second_derivative_, right_representative);
+					critical_finder_detail::evaluate_derivative<2>(derivatives_,
+			                                                   right_representative);
 			if (!right_representative_second) {
 				return std::unexpected(right_representative_second.error());
 			}
-			auto make_evidence = [&](bool complete) {
-				return OneSidedClassificationEvidence<T>{left,
-				                                         right,
-				                                         *left_first,
-				                                         *right_first,
-				                                         *left_second,
-				                                         *right_second,
-				                                         left_representative,
-				                                         right_representative,
-				                                         *left_representative_first,
-				                                         *right_representative_first,
-				                                         *left_representative_second,
-				                                         *right_representative_second,
-				                                         complete};
-			};
-			auto provisional = make_evidence(false);
-			auto const stationary_supported =
-					candidate.exact_point ||
+			auto stationary_first = critical_finder_detail::evaluate_derivative<1>(
+					derivatives_, candidate.location);
+			if (!stationary_first) {
+				return std::unexpected(stationary_first.error());
+			}
+			auto stationary_second = critical_finder_detail::evaluate_derivative<2>(
+					derivatives_, candidate.location);
+			if (!stationary_second) {
+				return std::unexpected(stationary_second.error());
+			}
+			auto const classification_domain =
+					interval_t<T>{left.lower_unchecked(), right.upper_unchecked()};
+			auto const candidate_is_strictly_interior =
+					!classification_domain.is_empty() &&
+					!classification_domain.singleton() &&
+					candidate.location.singleton() &&
+					classification_domain.lower_unchecked() <
+							candidate.location.lower_unchecked() &&
+					candidate.location.upper_unchecked() <
+							classification_domain.upper_unchecked();
+			auto left_third = std::optional<interval_t<T>>{};
+			auto right_third = std::optional<interval_t<T>>{};
+			if constexpr (std::remove_cvref_t<Derivatives>::template supports<3>) {
+				if (candidate.exact_point && candidate_is_strictly_interior) {
+					auto left_image = critical_finder_detail::evaluate_derivative<3>(
+							derivatives_, left);
+					if (!left_image) {
+						return std::unexpected(left_image.error());
+					}
+					auto right_image = critical_finder_detail::evaluate_derivative<3>(
+							derivatives_, right);
+					if (!right_image) {
+						return std::unexpected(right_image.error());
+					}
+					left_third = *left_image;
+					right_third = *right_image;
+				}
+			}
+			auto make_evidence =
+					[&](std::optional<ClassificationProofKind> proof_kind,
+			        std::optional<interval_t<T>> uniqueness_domain) {
+						return OneSidedClassificationEvidence<T>{
+								left,
+								right,
+								*left_first,
+								*right_first,
+								*left_second,
+								*right_second,
+								left_representative,
+								right_representative,
+								*left_representative_first,
+								*right_representative_first,
+								*left_representative_second,
+								*right_representative_second,
+								*stationary_first,
+								*stationary_second,
+								left_third,
+								right_third,
+								proof_kind,
+								uniqueness_domain};
+					};
+			auto provisional = make_evidence(std::nullopt, std::nullopt);
+			auto const stationary_neighborhood_complete =
 					isolation->termination() == IsolationTermination::Complete;
-			auto const complete = critical_finder_detail::has_classification_proof(
-					provisional, stationary_supported,
-					!isolation->zero_regions().empty());
-			auto evidence = make_evidence(complete);
+			using provenance_type =
+					typename std::remove_cvref_t<Derivatives>::provenance_type;
+			constexpr auto shared_provenance =
+					std::same_as<provenance_type,
+			                 generated_interval_derivative_provenance> ||
+					std::same_as<provenance_type,
+			                 declared_shared_interval_derivative_provenance>;
+			auto const strict_third_certificate =
+					shared_provenance && candidate.exact_point &&
+					candidate_is_strictly_interior &&
+					critical_finder_detail::third_derivative_direction(provisional) !=
+							critical_finder_detail::ThirdDerivativeDirection::None;
+			auto const [proof_kind, uniqueness_domain] =
+					critical_finder_detail::select_classification_proof(
+							provisional, candidate.exact_point,
+							stationary_neighborhood_complete, strict_third_certificate,
+							!isolation->zero_regions().empty(), classification_domain);
+			auto evidence = make_evidence(proof_kind, uniqueness_domain);
 			points.emplace_back(candidate.location,
 			                    critical_finder_detail::classify(evidence),
 			                    std::move(evidence));
@@ -504,40 +665,34 @@ class CriticalPointFinder {
 	}
 
  private:
-	FirstDerivative first_derivative_;
-	SecondDerivative second_derivative_;
+	Derivatives derivatives_;
 	RootIsolationConfig<T> config_;
 };
 
-/** @brief Adapt explicit interval derivatives into a configured finder. */
-template <interval_real T, typename FirstDerivative, typename SecondDerivative>
-	requires critical_finder_detail::adaptable_interval_function<FirstDerivative,
-                                                               T> &&
-           critical_finder_detail::adaptable_interval_function<SecondDerivative,
-                                                               T>
+/** @brief Build a configured finder from one shared derivative bundle. */
+template <interval_real T, typename Derivatives>
+	requires shared_interval_derivative_bundle_for<Derivatives, T, 1, 2>
 [[nodiscard]] auto make_critical_point_finder(
-		FirstDerivative first_derivative,
-		SecondDerivative second_derivative,
+		Derivatives derivatives,
 		RootIsolationConfig<T> config = {}) {
-	auto adapted_first = critical_finder_detail::adapt_interval_function<T>(
-			std::move(first_derivative));
-	auto adapted_second = critical_finder_detail::adapt_interval_function<T>(
-			std::move(second_derivative));
-	return CriticalPointFinder<T, decltype(adapted_first),
-	                           decltype(adapted_second)>{
-			std::move(adapted_first), std::move(adapted_second), std::move(config)};
+	return CriticalPointFinder<T, Derivatives>{std::move(derivatives),
+	                                           std::move(config)};
 }
 
-/** @brief Build fallible interval derivatives from a scalar autodiff function.
+/**
+ * @brief Generate a shared first-through-third bundle from a scalar function.
+ *
+ * Provenance-bearing bundles missing a mandatory order are rejected instead of
+ * being interpreted as scalar functions.
  */
 template <interval_real T, typename Function>
+	requires(!shared_interval_derivative_bundle_for<Function, T, 1, 2>) &&
+          (!shared_interval_derivative_bundle_for<Function, T>)
 [[nodiscard]] auto make_critical_point_finder(
 		Function function,
 		RootIsolationConfig<T> config = {}) {
-	auto [first_derivative, second_derivative] =
-			make_interval_derivatives(std::move(function));
-	return make_critical_point_finder<T>(std::move(first_derivative),
-	                                     std::move(second_derivative),
+	auto derivatives = make_interval_derivatives<1, 2, 3>(std::move(function));
+	return make_critical_point_finder<T>(std::move(derivatives),
 	                                     std::move(config));
 }
 

@@ -233,6 +233,7 @@ TEST_CASE("generated and shared bundles carry distinct accepted provenance",
 TEST_CASE(
 		"generated interval derivative order packs are compile-time contracts",
 		"[interval_derivative][generated]") {
+	STATIC_REQUIRE_FALSE(can_generate_derivatives<>);
 	STATIC_REQUIRE(can_generate_derivatives<1>);
 	STATIC_REQUIRE(can_generate_derivatives<1, 2, 3>);
 	STATIC_REQUIRE(can_generate_derivatives<1, 2, 3, 4, 5>);
