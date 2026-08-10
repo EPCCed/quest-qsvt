@@ -4,6 +4,15 @@
 
 namespace qsp_tools::polynomial {
 
+namespace detail {
+template <typename Scalar, Basis B>
+[[nodiscard]] constexpr auto compatible_basis_params(
+		Polynomial<Scalar, B> const& lhs,
+		Polynomial<Scalar, B> const& rhs) noexcept -> bool {
+	return lhs.params().template compatible_with<B>(rhs.params());
+}
+}  // namespace detail
+
 // =================================
 // Multiplication kernels
 // =================================
@@ -13,6 +22,9 @@ template <typename Scalar, Basis B>
 	requires(B == Basis::Monomial || B == Basis::Laurent)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	if (!detail::compatible_basis_params(a, b)) {
+		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
+	}
 	using real_type = real_t<Scalar>;
 	using complex_type = std::complex<real_type>;
 
@@ -99,6 +111,9 @@ template <typename Scalar, Basis B>
 	requires(B == Basis::Chebyshev && !complex_number<Scalar>)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	if (!detail::compatible_basis_params(a, b)) {
+		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
+	}
 	using real_type = real_t<Scalar>;
 	using real_vec = Eigen::VectorX<real_type>;
 	using scalar_vec = typename Polynomial<Scalar, B>::Vec;
@@ -164,6 +179,9 @@ template <typename Scalar, Basis B>
 	requires(B == Basis::Chebyshev && complex_number<Scalar>)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	if (!detail::compatible_basis_params(a, b)) {
+		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
+	}
 	using Vec = typename Polynomial<Scalar, B>::Vec;
 	int const na = a.size();
 	int const nb = b.size();
@@ -188,6 +206,9 @@ template <typename Scalar, Basis B>
 	requires(B == Basis::Hermite)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+	if (!detail::compatible_basis_params(a, b)) {
+		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
+	}
 	using Vec = typename Polynomial<Scalar, B>::Vec;
 	int const na = a.size();
 	int const nb = b.size();
@@ -195,7 +216,8 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		return Polynomial<Scalar, B>{};
 	}
 
-	bool const phys = (a.params().hermite_kind == 1);
+	bool const phys =
+			a.params().hermite_convention() == HermiteConvention::Physicists;
 	Vec out = Vec::Zero(na + nb - 1);
 
 	auto binom = [](int n, int k) -> long double {
@@ -245,18 +267,19 @@ template <typename Scalar, Basis B>
            B != Basis::Chebyshev && B != Basis::Hermite)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
-	auto am = a.template convert_to<Basis::Monomial>();
-	auto bm = b.template convert_to<Basis::Monomial>();
-	if (!am || !bm) {
-		return std::unexpected(PolynomialError::UnsupportedBasisConversion);
+	if (!detail::compatible_basis_params(a, b)) {
+		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 	}
-
-	auto cm = multiply(am.value(), bm.value());
-	if (!cm) {
-		return std::unexpected(cm.error());
-	}
-
-	return cm->template convert_to<B>();
+	return a.template convert_to<Basis::Monomial>().and_then(
+			[&b](auto const& lhs_monomial) {
+				return b.template convert_to<Basis::Monomial>()
+		        .and_then([&lhs_monomial](auto const& rhs_monomial) {
+							return multiply(lhs_monomial, rhs_monomial);
+						})
+		        .and_then([](auto const& product) {
+							return product.template convert_to<B>();
+						});
+			});
 }
 
 }  // namespace qsp_tools::polynomial

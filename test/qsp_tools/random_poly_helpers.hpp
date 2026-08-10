@@ -36,14 +36,19 @@ auto random_poly(int deg, double eta, RNG& rng) -> Poly {
 
 	Poly poly;
 	if constexpr (Poly::basis_v == qsp_tools::polynomial::Basis::Hermite) {
-		poly = Poly{std::move(coeffs), 0, {.hermite_kind = 1}};
+		poly = Poly{std::move(coeffs), 0,
+		            qsp_tools::polynomial::BasisParams<Real>::hermite(
+										qsp_tools::polynomial::HermiteConvention::Physicists)};
 	} else if constexpr (Poly::basis_v ==
 	                     qsp_tools::polynomial::Basis::Laguerre) {
-		poly = Poly{std::move(coeffs), 0, {.laguerre_alpha = Real(0.3)}};
+		poly = Poly{
+				std::move(coeffs), 0,
+				qsp_tools::polynomial::BasisParams<Real>::laguerre(Real(0.3)).value()};
 	} else if constexpr (Poly::basis_v == qsp_tools::polynomial::Basis::Jacobi) {
-		poly = Poly{std::move(coeffs),
-		            0,
-		            {.jacobi_alpha = Real(0.2), .jacobi_beta = Real(0.4)}};
+		poly = Poly{
+				std::move(coeffs), 0,
+				qsp_tools::polynomial::BasisParams<Real>::jacobi(Real(0.2), Real(0.4))
+						.value()};
 	} else {
 		poly = Poly{std::move(coeffs)};
 	}

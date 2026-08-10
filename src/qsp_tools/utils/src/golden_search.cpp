@@ -16,12 +16,16 @@ namespace qsp_tools::golden_search {
 [[nodiscard]] constexpr auto error_message(GoldenSearchError error) noexcept
 		-> std::string_view {
 	switch (error) {
+		case GoldenSearchError::InvalidConfiguration:
+			return "Invalid golden-search configuration";
 		case GoldenSearchError::InvalidInterval:
 			return "Invalid search interval: bounds too close or inverted";
 		case GoldenSearchError::MaxIterationsExceeded:
 			return "Maximum iterations exceeded without convergence";
 		case GoldenSearchError::FunctionEvaluationError:
 			return "Function evaluation failed";
+		case GoldenSearchError::NonFiniteObjective:
+			return "Objective evaluation returned a non-finite value";
 		case GoldenSearchError::NumericalInstability:
 			return "Numerical instability detected";
 		default:

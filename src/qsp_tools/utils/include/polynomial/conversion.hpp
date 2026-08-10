@@ -52,10 +52,11 @@ auto monomial_to_orthogonal(Polynomial<Scalar, Basis::Monomial> const& p)
 	};
 
 	if constexpr (To == Basis::Hermite) {
-		bool const phys = (p.params().hermite_kind == 1);
+		bool const phys =
+				p.params().hermite_convention() == HermiteConvention::Physicists;
 		P[0][0] = Scalar{1};
 		if (n > 1) {
-			P[1][1] = Scalar{1};
+			P[1][1] = phys ? Scalar{2} : Scalar{1};
 		}
 		for (std::uint32_t k = 1; k + 1 < static_cast<size_t>(n); ++k) {
 			if (phys) {
@@ -65,7 +66,7 @@ auto monomial_to_orthogonal(Polynomial<Scalar, Basis::Monomial> const& p)
 			}
 		}
 	} else if constexpr (To == Basis::Laguerre) {
-		real_type const a = p.params().laguerre_alpha;
+		real_type const a = p.params().laguerre_alpha();
 		P[0][0] = Scalar{1};
 		if (n > 1) {
 			P[1][0] = Scalar(1 + a);
@@ -78,20 +79,18 @@ auto monomial_to_orthogonal(Polynomial<Scalar, Basis::Monomial> const& p)
 		}
 	} else {
 		// Jacobi
-		real_type const a = p.params().jacobi_alpha;
-		real_type const b = p.params().jacobi_beta;
+		real_type const a = p.params().jacobi_alpha();
+		real_type const b = p.params().jacobi_beta();
 		P[0][0] = Scalar{1};
 		if (n > 1) {
 			P[1][0] = Scalar((a - b) / 2), P[1][1] = Scalar((a + b + 2) / 2);
 		}
-		for (std::uint32_t k = 1; k + 1 < static_cast<size_t>(n); ++k) {
-			real_type k2ab = (2 * k) + a + b;
-			real_type A_temp =
-					((k2ab + 1) * (k2ab + 2)) / (2.0 * (k + 1) * (k + a + b + 1));
-			real_type B_temp = (a * a - b * b) / (2.0 * (k + 1) * (k + a + b + 1));
-			real_type C_temp = ((k + a) * (k + b)) / ((k + 1) * (k + a + b + 1));
-			P[k + 1] = Scalar(A_temp) * shift_x(P[k]) + Scalar(B_temp) * P[k] -
-			           Scalar(C_temp) * P[k - 1];
+		for (int degree = 2; degree < n; ++degree) {
+			auto const recurrence = jacobi_recurrence_coefficients(degree, a, b);
+			P[static_cast<size_t>(degree)] =
+					Scalar(recurrence.x) * shift_x(P[static_cast<size_t>(degree - 1)]) +
+					Scalar(recurrence.constant) * P[static_cast<size_t>(degree - 1)] -
+					Scalar(recurrence.previous) * P[static_cast<size_t>(degree - 2)];
 		}
 	}
 	// Build M with columns = monomial coefficients of basis polynomials.
@@ -131,10 +130,11 @@ auto orthogonal_to_monomial(Polynomial<Scalar, From> const& p)
 	};
 
 	if constexpr (From == Basis::Hermite) {
-		bool const phys = (p.params().hermite_kind == 1);
+		bool const phys =
+				p.params().hermite_convention() == HermiteConvention::Physicists;
 		P[0][0] = Scalar{1};
 		if (n > 1) {
-			P[1][1] = Scalar{1};
+			P[1][1] = phys ? Scalar{2} : Scalar{1};
 		}
 		for (std::uint32_t k = 1; k + 1 < static_cast<std::uint32_t>(n); ++k) {
 			if (phys) {
@@ -144,7 +144,7 @@ auto orthogonal_to_monomial(Polynomial<Scalar, From> const& p)
 			}
 		}
 	} else if constexpr (From == Basis::Laguerre) {
-		real_type const a = p.params().laguerre_alpha;
+		real_type const a = p.params().laguerre_alpha();
 		P[0][0] = Scalar{1};
 		if (n > 1) {
 			P[1][0] = Scalar(1 + a);
@@ -157,20 +157,18 @@ auto orthogonal_to_monomial(Polynomial<Scalar, From> const& p)
 		}
 	} else {
 		// Jacobi
-		real_type const a = p.params().jacobi_alpha;
-		real_type const b = p.params().jacobi_beta;
+		real_type const a = p.params().jacobi_alpha();
+		real_type const b = p.params().jacobi_beta();
 		P[0][0] = Scalar{1};
 		if (n > 1) {
 			P[1][0] = Scalar((a - b) / 2), P[1][1] = Scalar((a + b + 2) / 2);
 		}
-		for (std::uint32_t k = 1; k + 1 < static_cast<std::uint32_t>(n); ++k) {
-			real_type k2ab = (2 * k) + a + b;
-			real_type A_temp =
-					((k2ab + 1) * (k2ab + 2)) / (2.0 * (k + 1) * (k + a + b + 1));
-			real_type B_temp = (a * a - b * b) / (2.0 * (k + 1) * (k + a + b + 1));
-			real_type C_temp = ((k + a) * (k + b)) / ((k + 1) * (k + a + b + 1));
-			P[(k + 1)] = Scalar(A_temp) * shift_x(P[k]) + Scalar(B_temp) * P[k] -
-			             Scalar(C_temp) * P[(k - 1)];
+		for (int degree = 2; degree < n; ++degree) {
+			auto const recurrence = jacobi_recurrence_coefficients(degree, a, b);
+			P[static_cast<size_t>(degree)] =
+					Scalar(recurrence.x) * shift_x(P[static_cast<size_t>(degree - 1)]) +
+					Scalar(recurrence.constant) * P[static_cast<size_t>(degree - 1)] -
+					Scalar(recurrence.previous) * P[static_cast<size_t>(degree - 2)];
 		}
 	}
 

@@ -250,6 +250,75 @@ TEST_CASE("Edge‑case behaviour", "[unit][golden_search][edge]") {
 	}
 }
 
+TEST_CASE("Golden search reports malformed and numerical failures",
+          "[unit][golden_search][failures]") {
+	auto const quadratic = [](double x) { return x * x; };
+
+	SECTION("Non-positive and non-finite tolerances") {
+		for (double const tolerance :
+		     {0.0, -1.0, std::numeric_limits<double>::infinity(),
+		      std::numeric_limits<double>::quiet_NaN()}) {
+			CAPTURE(tolerance);
+			auto const result = golden_section_minimise(quadratic, -1.0, 1.0,
+			                                            {.tolerance = tolerance});
+			REQUIRE_FALSE(result.has_value());
+			REQUIRE(result.error() == GoldenSearchError::InvalidConfiguration);
+		}
+	}
+
+	SECTION("Non-finite bounds") {
+		for (auto const [lower, upper] :
+		     {std::pair{-1.0, std::numeric_limits<double>::infinity()},
+		      std::pair{-std::numeric_limits<double>::infinity(), 1.0},
+		      std::pair{std::numeric_limits<double>::quiet_NaN(), 1.0},
+		      std::pair{-1.0, std::numeric_limits<double>::quiet_NaN()}}) {
+			CAPTURE(lower, upper);
+			auto const result = golden_section_minimise(quadratic, lower, upper);
+			REQUIRE_FALSE(result.has_value());
+			REQUIRE(result.error() == GoldenSearchError::InvalidInterval);
+		}
+	}
+
+	SECTION("Initial non-finite objective value") {
+		auto const non_finite = [](double) {
+			return std::numeric_limits<double>::infinity();
+		};
+		auto const result = golden_section_minimise(non_finite, -1.0, 1.0);
+		REQUIRE_FALSE(result.has_value());
+		REQUIRE(result.error() == GoldenSearchError::NonFiniteObjective);
+	}
+
+	SECTION("Later non-finite objective value") {
+		int evaluations = 0;
+		auto const becomes_non_finite = [&evaluations](double x) {
+			++evaluations;
+			return evaluations == 3 ? std::numeric_limits<double>::quiet_NaN()
+			                        : x * x;
+		};
+		auto const result = golden_section_minimise(becomes_non_finite, -1.0, 1.0);
+		REQUIRE_FALSE(result.has_value());
+		REQUIRE(result.error() == GoldenSearchError::NonFiniteObjective);
+	}
+
+	SECTION("Iteration exhaustion") {
+		auto const result = golden_section_minimise(
+				quadratic, -1.0, 1.0, {.tolerance = 1e-15, .max_iterations = 0});
+		REQUIRE_FALSE(result.has_value());
+		REQUIRE(result.error() == GoldenSearchError::MaxIterationsExceeded);
+	}
+
+	SECTION("Stalled representable points") {
+		double const lower = 1e308;
+		double const upper =
+				std::nextafter(lower, std::numeric_limits<double>::infinity());
+		auto const result = golden_section_minimise(
+				quadratic, lower, upper,
+				{.tolerance = std::numeric_limits<double>::denorm_min()});
+		REQUIRE_FALSE(result.has_value());
+		REQUIRE(result.error() == GoldenSearchError::NumericalInstability);
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Compile‑time sanity checks
 // ---------------------------------------------------

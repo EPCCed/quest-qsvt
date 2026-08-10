@@ -97,7 +97,7 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
  * @brief Evaluate Hermite expansion via three-term recurrence.
  *
  * Supports probabilists (He_n) and physicists (H_n) variants selected by
- * `BasisParams.hermite_kind`.
+ * `BasisParams::hermite_convention()`.
  */
 template <typename PolyScalar, Basis B, typename Scalar>
 	requires(B == Basis::Hermite)
@@ -115,7 +115,8 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 	if (size == 1) {
 		return result_type{coeffs[0]};
 	}
-	bool const phys = (p.params().hermite_kind == 1);
+	bool const phys =
+			p.params().hermite_convention() == HermiteConvention::Physicists;
 	result_type y0 = result_type{1};
 	result_type y1 = phys ? result_type(2) * result_type(x) : result_type(x);
 	result_type acc = (coeffs[0] * y0) + (coeffs[1] * y1);
@@ -147,7 +148,7 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 	auto size = p.size();
 	auto const& coeffs = p.coeffs_dense();
 
-	real_type const a = p.params().laguerre_alpha;
+	real_type const a = p.params().laguerre_alpha();
 	if (size == 0) {
 		return result_type{};
 	}
@@ -186,8 +187,8 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 	auto const& coeffs = p.coeffs_dense();
 	auto const params = p.params();
 
-	real_type const a = params.jacobi_alpha;
-	real_type const b = params.jacobi_beta;
+	real_type const a = params.jacobi_alpha();
+	real_type const b = params.jacobi_beta();
 	if (size == 0) {
 		return result_type{};
 	}
@@ -198,15 +199,14 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 	result_type P1 = (result_type(a - b) / result_type(2)) +
 	                 ((result_type(a + b + 2) / result_type(2)) * result_type(x));
 	result_type acc = (coeffs[0] * P0) + (coeffs[1] * P1);
-	for (int n = 1; n + 1 < size; ++n) {
-		real_type k2ab = (2 * n) + a + b;
-		real_type A_temp =
-				((k2ab + 1) * (k2ab + 2)) / (2.0 * (n + 1) * (n + a + b + 1));
-		real_type B_temp = ((a * a - b * b)) / (2.0 * (n + 1) * (n + a + b + 1));
-		real_type C_temp = ((n + a) * (n + b)) / ((n + 1) * (n + a + b + 1));
-		result_type P2 = (result_type(A_temp) * result_type(x) * P1) +
-		                 (result_type(B_temp) * P1) - (result_type(C_temp) * P0);
-		acc += coeffs[n + 1] * P2;
+	for (int degree = 2; degree < size; ++degree) {
+		auto const recurrence =
+				detail::jacobi_recurrence_coefficients(degree, a, b);
+		result_type P2 = ((result_type(recurrence.x) * result_type(x)) +
+		                  result_type(recurrence.constant)) *
+		                     P1 -
+		                 result_type(recurrence.previous) * P0;
+		acc += coeffs[degree] * P2;
 		P0 = P1;
 		P1 = P2;
 	}
@@ -271,8 +271,10 @@ auto schwarz_transform(Polynomial<Scalar, Basis::Laurent> const& poly)
 	};
 
 	auto h_poly = hilbert(poly);
-
-	return (poly + (im * h_poly)).trimmed();
+	Vec combined = poly.coeffs_dense() + (im * h_poly.coeffs_dense());
+	return Polynomial<Scalar, Basis::Laurent>{std::move(combined), poly.offset(),
+	                                          poly.params()}
+	    .trimmed();
 }
 
 template <typename Scalar>
@@ -364,27 +366,25 @@ auto make_colleague_matrix_three_term(
 
 // --------------------------- MONOMIAL (classic companion)
 template <typename Scalar>
-auto make_collegue_matrix(Polynomial<Scalar, Basis::Monomial> const& poly)
+auto make_colleague_matrix(Polynomial<Scalar, Basis::Monomial> const& poly)
 		-> Eigen::MatrixX<Scalar> {
 	using Mat = Eigen::MatrixX<Scalar>;
-	auto tol = machine_threshold<Scalar>();
-
-	auto poly_trimmed = poly.trimmed(tol);
-	auto const mat_size = poly_trimmed.size();
-	Mat mat_c = Mat::Zero(mat_size, mat_size);
-	if (mat_size < 2) {
-		return mat_c;
+	auto const tol = machine_threshold<Scalar>();
+	int const degree = poly.max_order(tol).value_or(0);
+	if (degree <= 0) {
+		return Mat(0, 0);
 	}
 
+	Mat mat_c = Mat::Zero(degree, degree);
 	mat_c.diagonal(-1).setOnes();
-	mat_c.col(mat_size - 1) = -poly_trimmed.coeffs_dense();
+	mat_c.col(degree - 1) = -poly.coeffs_dense().head(degree) / poly.at(degree);
 
 	return mat_c;
 }
 
 // --------------------------- CHEBYSHEV T_k ---------------------------
 template <typename Scalar>
-auto make_collegue_matrix(Polynomial<Scalar, Basis::Chebyshev> const& poly)
+auto make_colleague_matrix(Polynomial<Scalar, Basis::Chebyshev> const& poly)
 		-> Eigen::MatrixX<Scalar> {
 	// x T0 = T1
 	auto alpha = [](int k) -> Scalar {
@@ -400,9 +400,10 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Chebyshev> const& poly)
 
 // --------------------------- HERMITE (probabilists/physicists)
 template <typename Scalar>
-auto make_collegue_matrix(Polynomial<Scalar, Basis::Hermite> const& poly)
+auto make_colleague_matrix(Polynomial<Scalar, Basis::Hermite> const& poly)
 		-> Eigen::MatrixX<Scalar> {
-	bool const phys = (poly.params().hermite_kind == 1);
+	bool const phys =
+			poly.params().hermite_convention() == HermiteConvention::Physicists;
 	// x H_k = (1/2)H_{k+1} + 0*H_k + k H_{k-1}     (physicists)
 	// x He_k = (1)  He_{k+1} + 0*He_k + k He_{k-1} (probabilists)
 	auto alpha = [phys](int) -> Scalar { return phys ? Scalar(0.5) : Scalar(1); };
@@ -413,10 +414,10 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Hermite> const& poly)
 
 // --------------------------- LAGUERRE  L_k^{(a)} ---------------------------
 template <typename Scalar>
-auto make_collegue_matrix(Polynomial<Scalar, Basis::Laguerre> const& poly)
+auto make_colleague_matrix(Polynomial<Scalar, Basis::Laguerre> const& poly)
 		-> Eigen::MatrixX<Scalar> {
 	using Real = real_t<Scalar>;
-	Real const a = poly.params().laguerre_alpha;
+	Real const a = poly.params().laguerre_alpha();
 	// From your evaluate(): (k+1)L_{k+1} = (2k+1+a - x)L_k - (k+a)L_{k-1}
 	// ⇒ x L_k = (2k+1+a)L_k - (k+1)L_{k+1} - (k+a)L_{k-1}
 	auto alpha = [](int k) -> Scalar { return Scalar(-(k + 1)); };
@@ -427,7 +428,7 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Laguerre> const& poly)
 
 // --------------------------- JACOBI  P_k^{(a,b)} ---------------------------
 template <typename Scalar>
-auto make_collegue_matrix(Polynomial<Scalar, Basis::Jacobi> const& poly)
+auto make_colleague_matrix(Polynomial<Scalar, Basis::Jacobi> const& poly)
 		-> Eigen::MatrixX<Scalar> {
 	using Mat = Eigen::MatrixX<Scalar>;
 	using Real = real_t<Scalar>;
@@ -438,18 +439,27 @@ auto make_collegue_matrix(Polynomial<Scalar, Basis::Jacobi> const& poly)
 		return Mat(0, 0);
 	}
 
-	Real const a = poly.params().jacobi_alpha;
-	Real const b = poly.params().jacobi_beta;
+	Real const a = poly.params().jacobi_alpha();
+	Real const b = poly.params().jacobi_beta();
 
 	auto A = [a, b](int k) -> Real {
+		if (k == 0) {
+			return Real(2) / (a + b + Real(2));
+		}
 		return (Real(2) * (k + 1) * (k + a + b + 1)) /
 		       ((Real(2) * k + a + b + 1) * (Real(2) * k + a + b + 2));
 	};
 	auto B = [a, b](int k) -> Real {
+		if (k == 0) {
+			return (b - a) / (a + b + Real(2));
+		}
 		return (b * b - a * a) /
 		       ((Real(2) * k + a + b) * (Real(2) * k + a + b + 2));
 	};
 	auto C = [a, b](int k) -> Real {
+		if (k == 0) {
+			return Real(0);
+		}
 		return (Real(2) * (k + a) * (k + b)) /
 		       ((Real(2) * k + a + b) * (Real(2) * k + a + b + 1));
 	};

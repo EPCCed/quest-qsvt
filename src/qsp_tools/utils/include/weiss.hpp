@@ -234,10 +234,21 @@ auto weiss_internal(
 		poly_a = laurent_interpolation(g_vec);
 		poly_a = poly_a.truncate(-eff_deg, 0);
 
-		auto new_thres = std::abs(((poly_a * poly_a.conjugate()).value() +
-		                           (poly_b * poly_b.conjugate()).value() -
-		                           polynomial::Laurent<Scalar>({{1.0, 0.0}}, 0))
-		                              .l2_norm());
+		auto const one = polynomial::Laurent<Scalar>({{1.0, 0.0}}, 0);
+		auto new_threshold =
+				(poly_a * poly_a.conjugate())
+						.and_then([&poly_b](auto const& aa) {
+							return (poly_b * poly_b.conjugate())
+			            .and_then([&aa](auto const& bb) { return aa + bb; });
+						})
+						.and_then([&one](auto const& sum) { return sum - one; })
+						.transform([](auto const& residual) {
+							return std::abs(residual.l2_norm());
+						});
+		if (!new_threshold) {
+			return std::unexpected(WeissError::InvalidPolynomial);
+		}
+		auto const new_thres = *new_threshold;
 		if (config.verbose) {
 			spdlog::info("Weiss: N = {}, threshold = {}", N_poly_a, new_thres);
 		}

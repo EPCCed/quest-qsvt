@@ -65,7 +65,8 @@ class Polynomial : public PolyBase {
 	 *
 	 * @param coeffs  Dense coefficients in increasing exponent order.
 	 * @param offset  Exponent of coeffs[0]; may be negative for Laurent basis.
-	 * @param params  Basis parameters (Hermite kind, Laguerre/Jacobi
+	 * @param params  Validated basis parameters (Hermite convention,
+	 * Laguerre/Jacobi
 	 * \f$\alpha\f$,β).
 	 */
 	explicit Polynomial(Vec coeffs,
@@ -388,15 +389,23 @@ class Polynomial : public PolyBase {
 	 * @brief Extract sub-polynomial with exponents in [m, n] (inclusive).
 	 */
 	auto truncate(int m, int n) const -> Polynomial {
-		auto cs = ranges::views::iota(m, n + 1) |
-		          ranges::views::transform([this](int const e) -> Scalar {
-								return this->operator[](e);
+		if (m > n) {
+			return Polynomial{};
+		}
+
+		auto const first_index = B == Basis::Laurent ? m : 0;
+		if (n < first_index) {
+			return Polynomial{};
+		}
+		auto cs = ranges::views::iota(first_index, n + 1) |
+		          ranges::views::transform([this, m](int const e) -> Scalar {
+								return e < m ? Scalar{} : this->operator[](e);
 							}) |
 		          ranges::to_vector;
 		auto c_vec =
 				Eigen::Map<Vec>(cs.data(), static_cast<Eigen::Index>(cs.size()));
 
-		return Polynomial{std::move(c_vec), m, params_};
+		return Polynomial{std::move(c_vec), first_index, params_};
 	}
 
 	/**
@@ -408,7 +417,10 @@ class Polynomial : public PolyBase {
 	// Arithmetic (same basis only)
 	// ----------------------------------------------------------------------------------------
 	friend auto operator+(Polynomial const& a, Polynomial const& b)
-			-> Polynomial {
+			-> std::expected<Polynomial, PolynomialError> {
+		if (!a.params_.template compatible_with<B>(b.params_)) {
+			return std::unexpected(PolynomialError::IncompatibleBasisParameters);
+		}
 		if (a.size() == 0) {
 			return b;
 		}
@@ -431,7 +443,10 @@ class Polynomial : public PolyBase {
 	}
 
 	friend auto operator-(Polynomial const& a, Polynomial const& b)
-			-> Polynomial {
+			-> std::expected<Polynomial, PolynomialError> {
+		if (!a.params_.template compatible_with<B>(b.params_)) {
+			return std::unexpected(PolynomialError::IncompatibleBasisParameters);
+		}
 		if (a.size() == 0) {
 			return Polynomial{-b.coeffs_, b.offset_, b.params_};
 		}
@@ -496,15 +511,11 @@ class Polynomial : public PolyBase {
 			}
 			return Polynomial{std::move(c), offset_ - 1, params_};
 		} else {
-			auto m = this->template convert_to<Basis::Monomial>();
-			if (!m) {
-				return std::unexpected(m.error());
-			}
-			auto md = m->derivative();
-			if (!md) {
-				return std::unexpected(md.error());
-			}
-			return md->template convert_to<B>();
+			return this->template convert_to<Basis::Monomial>()
+			    .and_then([](auto const& monomial) { return monomial.derivative(); })
+			    .and_then([](auto const& derivative) {
+						return derivative.template convert_to<B>();
+					});
 		}
 	}
 
@@ -542,15 +553,11 @@ class Polynomial : public PolyBase {
 			}
 			return Polynomial{std::move(c), offset_ + 1, params_};
 		} else {
-			auto m = this->template convert_to<Basis::Monomial>();
-			if (!m) {
-				return std::unexpected(m.error());
-			}
-			auto mi = m->integral_impl();
-			if (!mi) {
-				return std::unexpected(mi.error());
-			}
-			return mi->template convert_to<B>();
+			return this->template convert_to<Basis::Monomial>()
+			    .and_then([](auto const& monomial) { return monomial.integral(); })
+			    .and_then([](auto const& integral) {
+						return integral.template convert_to<B>();
+					});
 		}
 	}
 
@@ -560,27 +567,28 @@ class Polynomial : public PolyBase {
 	auto compose_impl(Polynomial const& inner)
 			-> std::expected<Polynomial, PolynomialError> {
 		if constexpr (B == Basis::Monomial) {
-			Polynomial acc{Vec::Zero(1), 0, params_};  // 0
+			std::expected<Polynomial, PolynomialError> acc{
+					Polynomial{Vec::Zero(1), 0, params_}};
 			for (int i = size() - 1; i >= 0; --i) {
-				auto tmp = acc * inner;
-				if (!tmp) {
-					return std::unexpected(tmp.error());
-				}
-				acc = tmp.value();
-				acc = acc + Polynomial{Vec::Constant(1, coeffs_[i]), 0, params_};
+				acc = std::move(acc).and_then([this, &inner, i](Polynomial current) {
+					return (current * inner).and_then([this, i](Polynomial product) {
+						return product +
+						       Polynomial{Vec::Constant(1, coeffs_[i]), 0, params_};
+					});
+				});
 			}
 			return acc;
 		} else {
-			auto this_m = this->template convert_to<Basis::Monomial>();
-			auto inner_m = inner.template convert_to<Basis::Monomial>();
-			if (!this_m || !inner_m) {
-				return std::unexpected(PolynomialError::UnsupportedBasisConversion);
-			}
-			auto out_m = this_m->compose_impl(inner_m.value());
-			if (!out_m) {
-				return std::unexpected(out_m.error());
-			}
-			return out_m->template convert_to<B>();
+			return this->template convert_to<Basis::Monomial>().and_then(
+					[&inner](auto const& outer_monomial) {
+						return inner.template convert_to<Basis::Monomial>()
+				        .and_then([&outer_monomial](auto const& inner_monomial) {
+									return outer_monomial.compose(inner_monomial);
+								})
+				        .and_then([](auto const& composed) {
+									return composed.template convert_to<B>();
+								});
+					});
 		}
 	}
 
@@ -694,15 +702,16 @@ class Polynomial : public PolyBase {
 		                      B == Basis::Jacobi) &&
 		                     To == Basis::Monomial) {
 			return detail::orthogonal_to_monomial(*this);
+		} else if constexpr (To == Basis::Monomial) {
+			return this->template convert_to<Basis::Monomial>().transform(
+					[params = params_](auto const& monomial) {
+						return Polynomial<Scalar, To>{monomial.coeffs_dense(), 0, params};
+					});
 		} else {
-			auto to_m = this->template convert_to<Basis::Monomial>();
-			if (!to_m) {
-				return std::unexpected(PolynomialError::UnsupportedBasisConversion);
-			}
-			if constexpr (To == Basis::Monomial) {
-				return Polynomial<Scalar, To>{to_m->coeffs_dense(), 0, params_};
-			}
-			return to_m->template convert_to<To>();
+			return this->template convert_to<Basis::Monomial>().and_then(
+					[](auto const& monomial) {
+						return monomial.template convert_to<To>();
+					});
 		}
 	}
 

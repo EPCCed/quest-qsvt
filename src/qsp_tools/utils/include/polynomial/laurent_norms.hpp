@@ -439,7 +439,7 @@ auto sup_norm_on_interval(Polynomial<Scalar, Basis::Laurent> const& p,
 	// x^{-offset_d} * P'(x) → monomial
 	Eigen::VectorX<Scalar> rc = d.coeffs_dense();
 	Polynomial<Scalar, Basis::Monomial> Rmono{rc, 0, d.params()};
-	Eigen::MatrixX<Scalar> C = make_collegue_matrix(Rmono);
+	Eigen::MatrixX<Scalar> C = make_colleague_matrix(Rmono);
 	if (C.size() == 0) {
 		return SupNormResult<Scalar>{best_val, best_x};
 	}

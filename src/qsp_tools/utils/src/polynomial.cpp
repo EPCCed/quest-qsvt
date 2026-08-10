@@ -34,6 +34,12 @@ auto fmt::formatter<qsp_tools::polynomial::PolynomialError>::format(
 		case PolynomialError::InvalidArgument:
 			name = "polynomial error: invalid argument"sv;
 			break;
+		case PolynomialError::InvalidBasisParameters:
+			name = "polynomial error: invalid basis parameters"sv;
+			break;
+		case PolynomialError::IncompatibleBasisParameters:
+			name = "polynomial error: incompatible basis parameters"sv;
+			break;
 		default:
 			name = "polynomial error: unknown state"sv;
 			break;

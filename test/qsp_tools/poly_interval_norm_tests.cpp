@@ -63,7 +63,9 @@ TEST_CASE("sup_norm_on_interval: Chebyshev/Hermite/Laguerre/Jacobi vs brute",
 
 	SECTION("Hermite<double> (physicists) on [-2,2]") {
 		using He = Hermite<double>;
-		He p({0.3, -0.4, 0.2, 0.1}, 0, {.hermite_kind = 1});
+		auto const params =
+				BasisParams<double>::hermite(HermiteConvention::Physicists);
+		He p({0.3, -0.4, 0.2, 0.1}, 0, params);
 		auto got = sup_norm_on_interval(p, -2.0, 2.0);
 		REQUIRE(got.has_value());
 		auto ref = brute_sup_interval(p, -2.0, 2.0);
@@ -72,7 +74,8 @@ TEST_CASE("sup_norm_on_interval: Chebyshev/Hermite/Laguerre/Jacobi vs brute",
 
 	SECTION("Laguerre<double> on [0,4]") {
 		using La = Laguerre<double>;
-		La p({1.0, -0.75, 0.5, -0.25}, 0, {.laguerre_alpha = 0.25});
+		auto const params = BasisParams<double>::laguerre(0.25).value();
+		La p({1.0, -0.75, 0.5, -0.25}, 0, params);
 		auto got = sup_norm_on_interval(p, 0.0, 4.0);
 		REQUIRE(got.has_value());
 		auto ref = brute_sup_interval(p, 0.0, 4.0);
@@ -81,7 +84,8 @@ TEST_CASE("sup_norm_on_interval: Chebyshev/Hermite/Laguerre/Jacobi vs brute",
 
 	SECTION("Jacobi<double> on [0,4]") {
 		using Ja = Jacobi<double>;
-		Ja p({0.2, 0.1, -0.05, 0.02}, 0, {.jacobi_alpha = 0.1, .jacobi_beta = 0.3});
+		auto const params = BasisParams<double>::jacobi(0.1, 0.3).value();
+		Ja p({0.2, 0.1, -0.05, 0.02}, 0, params);
 		auto got = sup_norm_on_interval(p, 0.0, 4.0);
 		REQUIRE(got.has_value());
 		auto ref = brute_sup_interval(p, 0.0, 4.0);

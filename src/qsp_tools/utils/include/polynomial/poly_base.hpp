@@ -144,8 +144,9 @@ struct PolyBase {
 
 	template <typename Self>
 	/**
-	 * @brief Shift exponent offset by integer amount (Laurent aware).
+	 * @brief Shift every Laurent exponent by an integer amount.
 	 */
+		requires(Self::basis_v == Basis::Laurent)
 	auto shift(this Self& self, int offset) -> Self& {
 		self.shift_impl(offset);
 		return self;

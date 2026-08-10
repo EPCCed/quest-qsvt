@@ -3,6 +3,7 @@
 //
 #pragma once
 
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -33,9 +34,11 @@ namespace qsp_tools::golden_search {
  * @brief Error codes returned by golden-section routines.
  */
 enum class GoldenSearchError : std::uint8_t {
+	InvalidConfiguration,
 	InvalidInterval,
 	MaxIterationsExceeded,
 	FunctionEvaluationError,
+	NonFiniteObjective,
 	NumericalInstability
 };
 
@@ -73,17 +76,27 @@ inline T const inv_phi_v = [] {
 }();
 
 template <floating_point T>
-inline T const tau_v = T{1} - inv_phi_v<T>;
+[[nodiscard]] auto is_finite(T const& value) -> bool {
+	using std::isfinite;
+	return isfinite(value);
+}
 
 template <floating_point T>
 auto normalise_interval(T a, T b, T tolerance)
 		-> std::expected<std::pair<T, T>, GoldenSearchError> {
 	using std::abs;
-	if (a == b || abs(b - a) <= tolerance) {
+	if (!is_finite(a) || !is_finite(b)) {
 		return std::unexpected(GoldenSearchError::InvalidInterval);
 	}
 	if (a > b) {
 		std::swap(a, b);
+	}
+	T const width = b - a;
+	if (!is_finite(width)) {
+		return std::unexpected(GoldenSearchError::NumericalInstability);
+	}
+	if (a == b || abs(width) <= tolerance) {
+		return std::unexpected(GoldenSearchError::InvalidInterval);
 	}
 	return std::pair{a, b};
 }
@@ -114,8 +127,8 @@ template <floating_point T>
 struct GoldenState {
 	T lower{};
 	T upper{};
-	T c{};  // right interior (≈0.618)
-	T d{};  // left interior  (≈0.382)
+	T c{};  // left interior  (≈0.382)
+	T d{};  // right interior (≈0.618)
 	T fc{};
 	T fd{};
 	std::size_t iter{0};
@@ -124,7 +137,7 @@ struct GoldenState {
 		return upper - lower;
 	}
 	[[nodiscard]] constexpr auto midpoint() const noexcept -> T {
-		return (lower + upper) / T{2};
+		return lower + width() / T{2};
 	}
 	[[nodiscard]] constexpr auto converged(T tol) const noexcept -> bool {
 		return width() <= tol;
@@ -162,6 +175,10 @@ class GoldenSearchOptimizer {
 	 */
 	[[nodiscard]] auto optimise(T a, T b) const
 			-> std::expected<T, GoldenSearchError> {
+		if (!details::is_finite(cfg_.tolerance) || !(cfg_.tolerance > T{0})) {
+			return std::unexpected(GoldenSearchError::InvalidConfiguration);
+		}
+
 		// --- initial interval checks ----------------------------------------
 		auto interval = details::normalise_interval(a, b, cfg_.tolerance);
 		if (!interval) {
@@ -175,35 +192,36 @@ class GoldenSearchOptimizer {
 		                 .c = upper - ((upper - lower) * details::inv_phi_v<T>),
 		                 .d = lower + ((upper - lower) * details::inv_phi_v<T>)};
 
-		try {
-			s.fd = f_(s.d);
-			s.fc = f_(s.c);
-		} catch (...) {
-			return std::unexpected(GoldenSearchError::FunctionEvaluationError);
-		}
-
-		auto next_state = [this](GoldenState<T> cur) {
-			if (cur.fc < cur.fd) {
-				// [  x1  |  x2  |  x3  |  x4  ]
-				// minimum lies in [a, d]
-				cur.upper = cur.d;
-				cur.d = cur.c;  // reuse
-				cur.fd = cur.fc;
-				cur.c = cur.d * details::inv_phi_v<T> + cur.lower * details::tau_v<T>;
-				cur.fc = f_(cur.c);
-			} else {
-				// minimum lies in [c, b]
-				cur.lower = cur.c;
-				cur.c = cur.d;  // reuse
-				cur.fc = cur.fd;
-				cur.d = cur.c * details::inv_phi_v<T> + cur.upper * details::tau_v<T>;
-				cur.fd = f_(cur.d);
+		auto evaluate = [this](T const& x) -> std::expected<T, GoldenSearchError> {
+			try {
+				T const value = f_(x);
+				if (!details::is_finite(value)) {
+					return std::unexpected(GoldenSearchError::NonFiniteObjective);
+				}
+				return value;
+			} catch (...) {
+				return std::unexpected(GoldenSearchError::FunctionEvaluationError);
 			}
-			++cur.iter;
-			return cur;
 		};
 
-		while (!s.converged(cfg_.tolerance) && s.iter < cfg_.max_iterations) {
+		if (!(s.lower < s.c && s.c < s.d && s.d < s.upper)) {
+			return std::unexpected(GoldenSearchError::NumericalInstability);
+		}
+		auto fc = evaluate(s.c);
+		if (!fc) {
+			return std::unexpected(fc.error());
+		}
+		s.fc = *fc;
+		auto fd = evaluate(s.d);
+		if (!fd) {
+			return std::unexpected(fd.error());
+		}
+		s.fd = *fd;
+
+		while (!s.converged(cfg_.tolerance)) {
+			if (s.iter >= cfg_.max_iterations) {
+				return std::unexpected(GoldenSearchError::MaxIterationsExceeded);
+			}
 			if (cfg_.verbose_output) {
 				if constexpr (boost::multiprecision::is_number<T>::value) {
 					spdlog::debug("[iter {}] [{}, {}], w={:}", s.iter, s.lower.str(),
@@ -213,15 +231,49 @@ class GoldenSearchOptimizer {
 					              s.lower, s.upper, s.width());
 				}
 			}
-			try {
-				s = next_state(s);
-			} catch (...) {
-				return std::unexpected(GoldenSearchError::FunctionEvaluationError);
-			}
-		}
 
-		if (!s.converged(cfg_.tolerance)) {
-			return std::unexpected(GoldenSearchError::MaxIterationsExceeded);
+			T const old_width = s.width();
+			bool const contract_left = s.fc < s.fd;
+			if (contract_left) {
+				s.upper = s.d;
+				s.d = s.c;
+				s.fd = s.fc;
+			} else {
+				s.lower = s.c;
+				s.c = s.d;
+				s.fc = s.fd;
+			}
+			++s.iter;
+
+			T const new_width = s.width();
+			if (!details::is_finite(new_width) || !(new_width < old_width)) {
+				return std::unexpected(GoldenSearchError::NumericalInstability);
+			}
+			if (s.converged(cfg_.tolerance)) {
+				break;
+			}
+
+			if (contract_left) {
+				s.c = s.upper - new_width * details::inv_phi_v<T>;
+				if (!(s.lower < s.c && s.c < s.d && s.d < s.upper)) {
+					return std::unexpected(GoldenSearchError::NumericalInstability);
+				}
+				auto next_fc = evaluate(s.c);
+				if (!next_fc) {
+					return std::unexpected(next_fc.error());
+				}
+				s.fc = *next_fc;
+			} else {
+				s.d = s.lower + new_width * details::inv_phi_v<T>;
+				if (!(s.lower < s.c && s.c < s.d && s.d < s.upper)) {
+					return std::unexpected(GoldenSearchError::NumericalInstability);
+				}
+				auto next_fd = evaluate(s.d);
+				if (!next_fd) {
+					return std::unexpected(next_fd.error());
+				}
+				s.fd = *next_fd;
+			}
 		}
 
 		if (cfg_.verbose_output) {

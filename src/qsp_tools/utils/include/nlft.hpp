@@ -131,14 +131,13 @@ inline auto promote_error(polynomial::PolynomialError const& err) -> NLFTError {
 template <class T, class E, class F>
 auto lift2(std::expected<T, E> x, std::expected<T, E> y, F&& combine)
 		-> std::expected<T, E> {
-	if (!x) {
-		return std::unexpected(x.error());
-	}
-	if (!y) {
-		return std::unexpected(y.error());
-	}
-	return std::expected<T, E>(
-			std::invoke(std::forward<F>(combine), std::move(*x), std::move(*y)));
+	return std::move(x).and_then(
+			[rhs = std::move(y),
+	     operation = std::forward<F>(combine)](T lhs) mutable {
+				return std::move(rhs).and_then([&lhs, &operation](T rhs_value) mutable {
+					return std::invoke(operation, std::move(lhs), std::move(rhs_value));
+				});
+			});
 }
 
 // -----------------------------------------
@@ -198,7 +197,9 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 				auto am_star_res =
 						lift2((eta_m.conjugate() * a_star).transform_error(promote_error),
 		              (xi_m.conjugate() * b).transform_error(promote_error),
-		              [](auto&& t3, auto&& t4) { return t3 + t4; });
+		              [](auto&& t3, auto&& t4) {
+										return (t3 + t4).transform_error(promote_error);
+									});
 				if (!am_star_res) {
 					return std::unexpected(am_star_res.error());
 				}
@@ -206,7 +207,9 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 
 				auto bm_res = lift2((eta_m * b).transform_error(promote_error),
 		                        (xi_m * a_star).transform_error(promote_error),
-		                        [](auto&& t3, auto&& t4) { return t3 - t4; });
+		                        [](auto&& t3, auto&& t4) {
+															return (t3 - t4).transform_error(promote_error);
+														});
 				if (!bm_res) {
 					return std::unexpected(bm_res.error());
 				}
@@ -222,7 +225,9 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 							auto xi_n_res =
 									lift2((eta_m.sharp() * xi_mn).transform_error(promote_error),
 			                  (xi_m * eta_mn).transform_error(promote_error),
-			                  [](auto&& t3, auto&& t4) { return t3 + t4; });
+			                  [](auto&& t3, auto&& t4) {
+													return (t3 + t4).transform_error(promote_error);
+												});
 							if (!xi_n_res) {
 								return std::unexpected(xi_n_res.error());
 							}
@@ -231,7 +236,9 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 							auto eta_n_res =
 									lift2((eta_m * eta_mn).transform_error(promote_error),
 			                  (xi_m.sharp() * xi_mn).transform_error(promote_error),
-			                  [](auto&& t3, auto&& t4) { return t3 - t4; });
+			                  [](auto&& t3, auto&& t4) {
+													return (t3 - t4).transform_error(promote_error);
+												});
 							if (!eta_n_res) {
 								return std::unexpected(eta_n_res.error());
 							}
@@ -289,10 +296,14 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma,
 
 	auto a_poly_res = lift2((a1 * a2).transform_error(promote_error),
 	                        (b1 * b2.conjugate()).transform_error(promote_error),
-	                        [](auto&& t3, auto&& t4) { return t3 - t4; });
+	                        [](auto&& t3, auto&& t4) {
+														return (t3 - t4).transform_error(promote_error);
+													});
 	auto b_poly_res = lift2((a1 * b2).transform_error(promote_error),
 	                        (b1 * a2.conjugate()).transform_error(promote_error),
-	                        [](auto&& t3, auto&& t4) { return t3 + t4; });
+	                        [](auto&& t3, auto&& t4) {
+														return (t3 + t4).transform_error(promote_error);
+													});
 	if (!a_poly_res || !b_poly_res) {
 		return std::unexpected(NLFTError::MultiplyFailed);
 	}

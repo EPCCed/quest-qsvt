@@ -21,7 +21,7 @@ int main() {
 			0);
 	auto poly_1 = polynomial::Laurent<std::complex<double>>({{0.0, -1.0}}, -4);
 	auto poly_2 = polynomial::Laurent<std::complex<double>>({{1.0, 2.0}}, 6);
-	auto poly_3 = poly_1 + poly_2;
+	auto poly_3 = (poly_1 + poly_2).value();
 	auto poly_4 = poly_1 * poly_2;
 	auto poly_5 = poly_3 * poly_1;
 	auto poly_6 = poly_3 * poly_2;
@@ -60,7 +60,7 @@ int main() {
 	fmt::println("\nMatrix\n");
 	polynomial::Laguerre<std::complex<double>> poly_11(
 			{-1.0, 2.0, -3.0, 4.0, -5.0, 6.0, -7.0, 8.0});
-	auto mat_1 = polynomial::make_collegue_matrix(poly_11);
+	auto mat_1 = polynomial::make_colleague_matrix(poly_11);
 	fmt::println("p(x): {}", poly_11);
 	fmt::println("M:\n{}", mat_1);
 }

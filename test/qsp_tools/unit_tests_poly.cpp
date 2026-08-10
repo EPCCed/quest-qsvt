@@ -125,13 +125,13 @@ TEST_CASE("Monomial: addition, subtraction, scalar multiply",
 	P p({1.0, 2.0, 3.0});  // 1 + 2x + 3x^2
 	P q({-1.0, 1.0});      // -1 + x
 
-	auto s = (p + q);
+	auto s = (p + q).value();
 	REQUIRE(s.size() == 3);
 	require_range_close(
 			std::vector(s.coeffs_dense().begin(), s.coeffs_dense().end()),
 			std::vector<double>{0.0, 3.0, 3.0}, 1e-12);
 
-	auto d = (p - q);
+	auto d = (p - q).value();
 	require_range_close(
 			std::vector(d.coeffs_dense().begin(), d.coeffs_dense().end()),
 			std::vector<double>{2.0, 1.0, 3.0}, 1e-12);
@@ -150,13 +150,13 @@ TEST_CASE("Monomial: addition, subtraction, scalar multiply - Boost",
 	P p({1.0, 2.0, 3.0});  // 1 + 2x + 3x^2
 	P q({-1.0, 1.0});      // -1 + x
 
-	auto s = (p + q);
+	auto s = (p + q).value();
 	REQUIRE(s.size() == 3);
 	require_range_close(
 			std::vector(s.coeffs_dense().begin(), s.coeffs_dense().end()),
 			std::vector<bn::cpp_bin_float_100>{0.0, 3.0, 3.0}, tol);
 
-	auto d = (p - q);
+	auto d = (p - q).value();
 	require_range_close(
 			std::vector(d.coeffs_dense().begin(), d.coeffs_dense().end()),
 			std::vector<bn::cpp_bin_float_100>{2.0, 1.0, 3.0}, tol);
@@ -317,8 +317,10 @@ TEST_CASE("Chebyshev <-> Monomial roundtrip") {
 TEST_CASE("Hermite (probabilists) linearization: He1*He1 == He2 + He0",
           "[unit][polynomial]") {
 	using He = polynomial::Hermite<double>;
-	He p({0.0, 1.0}, 0, {.hermite_kind = 0});  // He_1
-	He q({0.0, 1.0}, 0, {.hermite_kind = 0});  // He_1
+	auto const params = polynomial::BasisParams<double>::hermite(
+			polynomial::HermiteConvention::Probabilists);
+	He p({0.0, 1.0}, 0, params);  // He_1
+	He q({0.0, 1.0}, 0, params);  // He_1
 	auto prod = (p * q).value();
 	REQUIRE(prod.size() >= 3);
 	require_range_close(
@@ -331,8 +333,10 @@ TEST_CASE("Hermite (physicists) linearization: H1*H1 == H2 + 2*H0",
 	using He = polynomial::Hermite<double>;
 	Eigen::VectorXd c(2);
 	c << 0.0, 1.0;  // basis coefficients
-	He p(c, 0, {.hermite_kind = 1});
-	He q(c, 0, {.hermite_kind = 1});
+	auto const params = polynomial::BasisParams<double>::hermite(
+			polynomial::HermiteConvention::Physicists);
+	He p(c, 0, params);
+	He q(c, 0, params);
 	auto prod = (p * q).value();
 	REQUIRE(prod.size() >= 3);
 	require_range_close(
@@ -656,7 +660,9 @@ TEST_CASE("Roots of unity - different polynomial bases",
 
 	SECTION("Hermite polynomial (physicists)") {
 		using H = polynomial::Hermite<double>;
-		H hermite({1.0, 0.0, 2.0}, 0, {.hermite_kind = 1});  // H₂(x) = 4x² - 2
+		auto const params = polynomial::BasisParams<double>::hermite(
+				polynomial::HermiteConvention::Physicists);
+		H hermite({1.0, 0.0, 2.0}, 0, params);  // H₂(x) = 4x² - 2
 
 		auto values = hermite.evaluate_at_roots_of_unity(4);
 		REQUIRE(values.size() == 4);

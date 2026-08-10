@@ -149,6 +149,7 @@ add_executable(unit_tests_poly)
 target_sources(
 	unit_tests_poly
 	PRIVATE unit_tests_poly.cpp
+		polynomial_foundation_tests.cpp
 		poly_disc_norm_tests.cpp
 		poly_interval_norm_tests.cpp
 		poly_laurent_norm_tests.cpp

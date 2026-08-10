@@ -67,47 +67,55 @@ auto make_basis_params(utils::reader::json::Basis basis,
                        std::vector<double> const& parameters,
                        bool warn_unused_parameters)
 		-> std::expected<qsp_poly::BasisParams<double>, std::string> {
-	qsp_poly::BasisParams<double> params{};
+	using Params = qsp_poly::BasisParams<double>;
 	using enum utils::reader::json::Basis;
 	switch (basis) {
-		case Hermite:
-			if (!parameters.empty()) {
-				params.hermite_kind = static_cast<int>(std::lround(parameters[0]));
+		case Hermite: {
+			auto convention = qsp_poly::HermiteConvention::Physicists;
+			if (!parameters.empty() && parameters[0] == 0.0) {
+				convention = qsp_poly::HermiteConvention::Probabilists;
+			} else if (!parameters.empty() && parameters[0] != 1.0) {
+				return std::unexpected(
+						"Hermite convention must be 0 (probabilists) or 1 (physicists)");
 			}
 			if (warn_unused_parameters && parameters.size() > 1) {
 				spdlog::warn("Ignoring {} extra parameter(s) for Hermite basis",
 				             parameters.size() - 1);
 			}
-			break;
-		case Laguerre:
-			if (!parameters.empty()) {
-				params.laguerre_alpha = parameters[0];
-			}
+			return Params::hermite(convention);
+		}
+		case Laguerre: {
+			auto const alpha = parameters.empty() ? 0.0 : parameters[0];
 			if (warn_unused_parameters && parameters.size() > 1) {
 				spdlog::warn("Ignoring {} extra parameter(s) for Laguerre basis",
 				             parameters.size() - 1);
 			}
-			break;
-		case Jacobi:
+			return Params::laguerre(alpha).transform_error([](auto) {
+				return std::string{"Laguerre alpha must be finite and greater than -1"};
+			});
+		}
+		case Jacobi: {
 			if (parameters.size() < 2) {
 				return std::unexpected(
 						"Jacobi basis requires two parameters (alpha, beta)");
 			}
-			params.jacobi_alpha = parameters[0];
-			params.jacobi_beta = parameters[1];
 			if (warn_unused_parameters && parameters.size() > 2) {
 				spdlog::warn("Ignoring {} extra parameter(s) for Jacobi basis",
 				             parameters.size() - 2);
 			}
-			break;
+			return Params::jacobi(parameters[0], parameters[1])
+			    .transform_error([](auto) {
+						return std::string{
+								"Jacobi alpha and beta must be finite and greater than -1"};
+					});
+		}
 		default:
 			if (warn_unused_parameters && !parameters.empty()) {
 				spdlog::warn("Ignoring {} unused parameter(s) for {} basis",
 				             parameters.size(), basis_name(basis));
 			}
-			break;
+			return Params{};
 	}
-	return params;
 }
 
 auto make_polynomial_variant(utils::reader::json::Polynomial const& poly,

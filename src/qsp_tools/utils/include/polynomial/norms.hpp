@@ -28,8 +28,8 @@ auto sup_norm_on_interval(Polynomial<Scalar, B> const& p,
 	using complex_type = std::complex<real_type>;
 	using RMat = Eigen::MatrixX<real_type>;
 
-	if (std::isnan(a) || std::isnan(b)) {
-		spdlog::error("sup_norm_on_interval: NaN interval endpoints");
+	if (!std::isfinite(a) || !std::isfinite(b)) {
+		spdlog::error("sup_norm_on_interval: non-finite interval endpoints");
 		return std::unexpected(PolynomialError::InvalidArgument);
 	}
 	if (b < a) {
@@ -61,8 +61,7 @@ auto sup_norm_on_interval(Polynomial<Scalar, B> const& p,
 
 	auto consider = [&](real_type x) {
 		real_type v = P_at(x);
-		if (!(v <= best_val)) {
-			// handles NaN safely: NaN won't replace
+		if (v > best_val) {
 			best_val = v;
 			best_x = x;
 		}
@@ -71,25 +70,45 @@ auto sup_norm_on_interval(Polynomial<Scalar, B> const& p,
 	consider(a);
 	consider(b);
 
-	// Derivative for interior critical points
-	auto d_exp = p.derivative();
-	if (!d_exp) {
-		spdlog::warn("sup_norm_on_interval: derivative failed");
-		// Fall back to endpoints only
-		return SupNormResult<Scalar>{best_val, best_x};
+	// Interior extrema of a complex polynomial are roots of
+	// d/dx |P(x)|^2, not roots of the generally complex P'(x).
+	auto const critical_matrix = [&]() -> std::expected<RMat, PolynomialError> {
+		if constexpr (complex_number<Scalar>) {
+			return p.template convert_to<Basis::Monomial>()
+			    .transform([](auto const& monomial) {
+						auto const& coeffs = monomial.coeffs_dense();
+						Eigen::VectorX<real_type> squared =
+								Eigen::VectorX<real_type>::Zero(2 * coeffs.size() - 1);
+						for (int i = 0; i < coeffs.size(); ++i) {
+							for (int j = 0; j < coeffs.size(); ++j) {
+								squared[i + j] += std::real(coeffs[i] * std::conj(coeffs[j]));
+							}
+						}
+						return Polynomial<real_type, Basis::Monomial>{std::move(squared)};
+					})
+			    .and_then([](auto const& squared_modulus) {
+						return squared_modulus.derivative();
+					})
+			    .transform([](auto const& derivative) {
+						return make_colleague_matrix(derivative);
+					});
+		} else {
+			return p.derivative().transform([](auto const& derivative) {
+				return make_colleague_matrix(derivative);
+			});
+		}
+	}();
+	if (!critical_matrix) {
+		return std::unexpected(critical_matrix.error());
 	}
-	auto const& pd = d_exp.value();
+	auto const& C = *critical_matrix;
 
-	// Colleague/companion of P'(x)
-	Eigen::MatrixX<Scalar> C = make_collegue_matrix(pd);
-	if (C.size() <= 1) {
+	if (C.rows() == 0) {
 		// No interior criticals; endpoints already considered
 		return SupNormResult<Scalar>{best_val, best_x};
 	}
 
-	// Work in real arithmetic for eigen solve (robust, even if Scalar is complex)
-	RMat Creal = C.real();
-	Eigen::EigenSolver<RMat> es(Creal, /* computeEigenvectors = */ false);
+	Eigen::EigenSolver<RMat> es(C, /* computeEigenvectors = */ false);
 	auto evals = es.eigenvalues();  // complex<R>
 
 	real_type const bd_pad =

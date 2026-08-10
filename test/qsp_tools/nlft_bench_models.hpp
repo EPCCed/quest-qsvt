@@ -107,6 +107,10 @@ inline auto polynomial_error_to_string(
 			return "NotLaurent";
 		case InvalidArgument:
 			return "InvalidArgument";
+		case InvalidBasisParameters:
+			return "InvalidBasisParameters";
+		case IncompatibleBasisParameters:
+			return "IncompatibleBasisParameters";
 	}
 	return "UnknownPolynomialError";
 }
@@ -126,23 +130,35 @@ inline auto weiss_error_to_string(qsp_tools::weiss::WeissError err)
 }
 
 inline auto parse_basis_params(CorpusCase const& item)
-		-> qsp_tools::polynomial::BasisParams<double> {
-	auto params = qsp_tools::polynomial::BasisParams<double>{};
+		-> std::expected<qsp_tools::polynomial::BasisParams<double>, std::string> {
+	using Params = qsp_tools::polynomial::BasisParams<double>;
 	if (item.source_basis == "Hermite" && !item.source_parameters.empty()) {
-		params.hermite_kind = static_cast<int>(item.source_parameters[0]);
+		if (item.source_parameters[0] == 0.0) {
+			return Params::hermite(
+					qsp_tools::polynomial::HermiteConvention::Probabilists);
+		}
+		if (item.source_parameters[0] != 1.0) {
+			return std::unexpected("invalid Hermite convention");
+		}
+		return Params::hermite(
+				qsp_tools::polynomial::HermiteConvention::Physicists);
 	}
-	if (item.source_basis == "Laguerre" && !item.source_parameters.empty()) {
-		params.laguerre_alpha = item.source_parameters[0];
+	if (item.source_basis == "Laguerre") {
+		return Params::laguerre(
+							 item.source_parameters.empty() ? 0.0 : item.source_parameters[0])
+		    .transform_error(
+						[](auto) { return std::string{"invalid Laguerre alpha"}; });
 	}
 	if (item.source_basis == "Jacobi") {
-		if (!item.source_parameters.empty()) {
-			params.jacobi_alpha = item.source_parameters[0];
-		}
-		if (item.source_parameters.size() > 1) {
-			params.jacobi_beta = item.source_parameters[1];
-		}
+		auto const alpha =
+				item.source_parameters.empty() ? 0.0 : item.source_parameters[0];
+		auto const beta =
+				item.source_parameters.size() > 1 ? item.source_parameters[1] : 0.0;
+		return Params::jacobi(alpha, beta).transform_error([](auto) {
+			return std::string{"invalid Jacobi alpha or beta"};
+		});
 	}
-	return params;
+	return Params{};
 }
 
 inline auto make_complex_coeffs(std::vector<double> const& real,
@@ -208,6 +224,9 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 		return std::unexpected(coeffs.error());
 	}
 	auto params = parse_basis_params(item);
+	if (!params) {
+		return std::unexpected(params.error());
+	}
 
 	if (item.source_basis == "Monomial") {
 		if (item.source_minimum_order < 0) {
@@ -215,14 +234,14 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 					"monomial source_minimum_order must be non-negative");
 		}
 		auto coeffs_adj = prepend_zeros(*coeffs, item.source_minimum_order);
-		return poly_variant{monomial_poly{std::move(coeffs_adj), 0, params}};
+		return poly_variant{monomial_poly{std::move(coeffs_adj), 0, *params}};
 	}
 	if (item.source_basis == "Chebyshev") {
 		if (item.source_minimum_order != 0) {
 			return std::unexpected("chebyshev source_minimum_order must be zero");
 		}
 		auto monomial_res = convert_basis_to_monomial(
-				chebyshev_poly{std::move(*coeffs), 0, params}, "chebyshev");
+				chebyshev_poly{std::move(*coeffs), 0, *params}, "chebyshev");
 		if (!monomial_res) {
 			return std::unexpected(monomial_res.error());
 		}
@@ -233,7 +252,7 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 			return std::unexpected("hermite source_minimum_order must be zero");
 		}
 		auto monomial_res = convert_basis_to_monomial(
-				hermite_poly{std::move(*coeffs), 0, params}, "hermite");
+				hermite_poly{std::move(*coeffs), 0, *params}, "hermite");
 		if (!monomial_res) {
 			return std::unexpected(monomial_res.error());
 		}
@@ -244,7 +263,7 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 			return std::unexpected("laguerre source_minimum_order must be zero");
 		}
 		auto monomial_res = convert_basis_to_monomial(
-				laguerre_poly{std::move(*coeffs), 0, params}, "laguerre");
+				laguerre_poly{std::move(*coeffs), 0, *params}, "laguerre");
 		if (!monomial_res) {
 			return std::unexpected(monomial_res.error());
 		}
@@ -255,7 +274,7 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 			return std::unexpected("jacobi source_minimum_order must be zero");
 		}
 		auto monomial_res = convert_basis_to_monomial(
-				jacobi_poly{std::move(*coeffs), 0, params}, "jacobi");
+				jacobi_poly{std::move(*coeffs), 0, *params}, "jacobi");
 		if (!monomial_res) {
 			return std::unexpected(monomial_res.error());
 		}
@@ -263,7 +282,7 @@ inline auto build_case_polynomial(CorpusCase const& item, std::string_view mode)
 	}
 	if (item.source_basis == "Laurent") {
 		return poly_variant{
-				laurent_poly{std::move(*coeffs), item.source_minimum_order, params}};
+				laurent_poly{std::move(*coeffs), item.source_minimum_order, *params}};
 	}
 
 	return std::unexpected("unsupported source_basis: " + item.source_basis);
@@ -341,8 +360,18 @@ inline auto compute_kernel_metrics(
 	}
 
 	laurent_poly const one{{scalar_type{1.0, 0.0}}, 0};
-	auto const completion = aa_res.value() + bb_res.value() - one;
-	double completion_error = std::abs(completion.l2_norm());
+	auto const completion =
+			std::move(aa_res)
+					.and_then([&bb_res](auto const& aa) {
+						return std::move(bb_res).and_then(
+								[&aa](auto const& bb) { return aa + bb; });
+					})
+					.and_then([&one](auto const& sum) { return sum - one; });
+	if (!completion) {
+		return std::unexpected("completion arithmetic failed: " +
+		                       polynomial_error_to_string(completion.error()));
+	}
+	double completion_error = std::abs(completion->l2_norm());
 
 	auto inv_res = qsp_tools::nlft::inverse_transform(poly_a, poly_b);
 	if (!inv_res) {
@@ -359,8 +388,13 @@ inline auto compute_kernel_metrics(
 
 	auto const& a2 = fwd_res->a_poly;
 	auto const& b2 = fwd_res->b_poly;
+	auto const a_difference = a2 - poly_a;
+	auto const b_difference = b2 - poly_b;
+	if (!a_difference || !b_difference) {
+		return std::unexpected("forward roundtrip arithmetic failed");
+	}
 	double const inlft_error_l2 =
-			std::abs((a2 - poly_a).l2_norm()) + std::abs((b2 - poly_b).l2_norm());
+			std::abs(a_difference->l2_norm()) + std::abs(b_difference->l2_norm());
 	double const inlft_error_linf =
 			std::max(max_abs_diff(poly_a, a2), max_abs_diff(poly_b, b2));
 

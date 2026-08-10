@@ -79,18 +79,135 @@ enum class Basis : uint8_t {
 };
 
 /**
+ * @brief Error codes for polynomial operations and conversions.
+ */
+enum class PolynomialError : uint8_t {
+	SizeMismatch,
+	UnsupportedBasisConversion,
+	NotLaurent,
+	InvalidArgument,
+	InvalidBasisParameters,
+	IncompatibleBasisParameters
+};
+
+/** @brief Hermite-family normalization convention. */
+enum class HermiteConvention : uint8_t { Probabilists, Physicists };
+
+/**
  * @brief Parameters for certain families of orthogonal polynomials.
  */
 template <floating_point Real>
-struct BasisParams {
-	// Hermite: 0=probabilists He_n, 1=physicists H_n
-	int hermite_kind = 1;
-	// Laguerre: alpha ≥ -1
-	Real laguerre_alpha = Real{0};
-	// Jacobi: alpha, beta > -1 (Legendre at 0,0)
-	Real jacobi_alpha = Real{0};
-	Real jacobi_beta = Real{0};
+class BasisParams {
+ public:
+	/** @brief Default to physicists' Hermite and zero family parameters. */
+	constexpr BasisParams() = default;
+
+	/** @brief Construct a valid Hermite convention. */
+	[[nodiscard]] static constexpr auto hermite(HermiteConvention convention)
+			-> BasisParams {
+		return BasisParams{HermiteTag{}, convention};
+	}
+
+	/** @brief Construct Laguerre parameters when alpha is finite and > -1. */
+	[[nodiscard]] static auto laguerre(Real alpha)
+			-> std::expected<BasisParams, PolynomialError> {
+		if (!finite(alpha) || alpha <= Real{-1}) {
+			return std::unexpected(PolynomialError::InvalidBasisParameters);
+		}
+		return BasisParams{LaguerreTag{}, alpha};
+	}
+
+	/** @brief Construct Jacobi parameters when alpha and beta are finite and >
+	 * -1. */
+	[[nodiscard]] static auto jacobi(Real alpha, Real beta)
+			-> std::expected<BasisParams, PolynomialError> {
+		if (!finite(alpha) || !finite(beta) || alpha <= Real{-1} ||
+		    beta <= Real{-1}) {
+			return std::unexpected(PolynomialError::InvalidBasisParameters);
+		}
+		return BasisParams{JacobiTag{}, alpha, beta};
+	}
+
+	[[nodiscard]] constexpr auto hermite_convention() const noexcept
+			-> HermiteConvention {
+		return hermite_convention_;
+	}
+	[[nodiscard]] constexpr auto laguerre_alpha() const noexcept -> Real {
+		return laguerre_alpha_;
+	}
+	[[nodiscard]] constexpr auto jacobi_alpha() const noexcept -> Real {
+		return jacobi_alpha_;
+	}
+	[[nodiscard]] constexpr auto jacobi_beta() const noexcept -> Real {
+		return jacobi_beta_;
+	}
+
+	/** @brief Compare only the parameters that participate in basis B. */
+	template <Basis B>
+	[[nodiscard]] constexpr auto compatible_with(
+			BasisParams const& other) const noexcept -> bool {
+		if constexpr (B == Basis::Hermite) {
+			return hermite_convention_ == other.hermite_convention_;
+		} else if constexpr (B == Basis::Laguerre) {
+			return laguerre_alpha_ == other.laguerre_alpha_;
+		} else if constexpr (B == Basis::Jacobi) {
+			return jacobi_alpha_ == other.jacobi_alpha_ &&
+			       jacobi_beta_ == other.jacobi_beta_;
+		} else {
+			return true;
+		}
+	}
+
+ private:
+	struct HermiteTag {};
+	struct LaguerreTag {};
+	struct JacobiTag {};
+
+	constexpr BasisParams(HermiteTag, HermiteConvention convention)
+			: hermite_convention_{convention} {}
+	constexpr BasisParams(LaguerreTag, Real alpha) : laguerre_alpha_{alpha} {}
+	constexpr BasisParams(JacobiTag, Real alpha, Real beta)
+			: jacobi_alpha_{alpha}, jacobi_beta_{beta} {}
+
+	[[nodiscard]] static auto finite(Real const& value) -> bool {
+		using std::isfinite;
+		return isfinite(value);
+	}
+
+	HermiteConvention hermite_convention_ = HermiteConvention::Physicists;
+	Real laguerre_alpha_ = Real{0};
+	Real jacobi_alpha_ = Real{0};
+	Real jacobi_beta_ = Real{0};
 };
+
+namespace detail {
+template <typename Real>
+struct JacobiRecurrenceCoefficients {
+	Real x;
+	Real constant;
+	Real previous;
+};
+
+/** Coefficients for P_degree from P_(degree-1) and P_(degree-2). */
+template <typename Real>
+[[nodiscard]] constexpr auto jacobi_recurrence_coefficients(int degree,
+                                                            Real alpha,
+                                                            Real beta)
+		-> JacobiRecurrenceCoefficients<Real> {
+	auto const n = Real(degree);
+	auto const two_n_ab = (Real{2} * n) + alpha + beta;
+	auto const denominator =
+			Real{2} * n * (n + alpha + beta) * (two_n_ab - Real{2});
+	return {
+			.x = ((two_n_ab - Real{1}) * two_n_ab * (two_n_ab - Real{2})) /
+	         denominator,
+			.constant = ((two_n_ab - Real{1}) * ((alpha * alpha) - (beta * beta))) /
+	                denominator,
+			.previous =
+					(Real{2} * (n + alpha - Real{1}) * (n + beta - Real{1}) * two_n_ab) /
+					denominator};
+}
+}  // namespace detail
 
 // ------------------------------------------------------------------------------------------
 // Traits & helpers
@@ -106,16 +223,6 @@ constexpr auto machine_threshold() -> real_t<Scalar> {
 
 template <typename T>
 constexpr char var_symbol_v = complex_number<T> ? 'z' : 'x';
-
-/**
- * @brief Error codes for polynomial operations and conversions.
- */
-enum class PolynomialError : uint8_t {
-	SizeMismatch,
-	UnsupportedBasisConversion,
-	NotLaurent,
-	InvalidArgument
-};
 
 // Forward declaration so operator* can call it (ADL-friendly)
 template <typename Scalar, Basis B>

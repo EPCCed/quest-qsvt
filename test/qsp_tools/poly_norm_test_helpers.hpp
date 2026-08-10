@@ -352,12 +352,14 @@ Poly random_poly(int deg, RNG& rng) {
 	}
 
 	if constexpr (Poly::basis_v == Basis::Hermite) {
-		return Poly{std::move(c), 0, {.hermite_kind = 1}};  // physicists
+		return Poly{std::move(c), 0,
+		            BasisParams<Real>::hermite(HermiteConvention::Physicists)};
 	} else if constexpr (Poly::basis_v == Basis::Laguerre) {
-		return Poly{std::move(c), 0, {.laguerre_alpha = Real(0.3)}};
+		return Poly{std::move(c), 0,
+		            BasisParams<Real>::laguerre(Real(0.3)).value()};
 	} else if constexpr (Poly::basis_v == Basis::Jacobi) {
-		return Poly{
-				std::move(c), 0, {.jacobi_alpha = Real(0.2), .jacobi_beta = Real(0.4)}};
+		return Poly{std::move(c), 0,
+		            BasisParams<Real>::jacobi(Real(0.2), Real(0.4)).value()};
 	} else {
 		return Poly{std::move(c)};
 	}
