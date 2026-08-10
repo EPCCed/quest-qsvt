@@ -76,17 +76,28 @@ using interval_dual_2nd = autodiff::HigherOrderDual<2, interval_t<T>>;
 template <qi::production_interval_endpoint T>
 using interval_dual_3rd = autodiff::HigherOrderDual<3, interval_t<T>>;
 
+/** @brief Typed failures from interval-derivative evaluation. */
 enum struct IntervalDerivativeError : std::uint8_t {
+	/** @brief Directed rounding could not be established. */
 	DirectedRoundingFailure,
+	/** @brief The differentiated callback threw an exception. */
 	CallbackFailure,
+	/** @brief The derivative image is the empty interval. */
 	InvalidEnclosure,
+	/** @brief The derivative image has a non-finite endpoint. */
 	NonFiniteEnclosure,
+	/** @brief The derivative image violates interval endpoint ordering. */
 	ArithmeticInvariantFailure
 };
 
+/** @brief Provenance tag for derivatives generated from one callable. */
 struct generated_interval_derivative_provenance {};
+
+/** @brief Provenance tag for explicitly declared shared interval derivatives.
+ */
 struct declared_shared_interval_derivative_provenance {};
 
+/** @brief Validated interval image or a typed derivative-evaluation failure. */
 template <interval_real T>
 using IntervalDerivativeEvaluation =
 		std::expected<interval_t<T>, IntervalDerivativeError>;
@@ -136,9 +147,18 @@ template <typename T>
 
 }  // namespace interval_derivative_detail
 
+/** @brief Require a non-empty, strictly increasing sequence of positive orders.
+ */
 template <std::size_t... Orders>
 concept valid_interval_derivative_orders =
 		interval_derivative_detail::valid_order_pack<Orders...>();
+
+/** @brief Build validated evaluators for the requested derivative orders. */
+template <std::size_t... Orders, typename Function>
+	requires valid_interval_derivative_orders<Orders...>
+[[nodiscard]] auto make_interval_derivatives(Function&& function);
+
+namespace interval_derivative_detail {
 
 template <interval_real T>
 [[nodiscard]] auto validate_derivative_image(interval_t<T> image)
@@ -161,7 +181,7 @@ class GeneratedIntervalDerivativeBundle;
 
 template <std::size_t... Orders, typename Function>
 	requires valid_interval_derivative_orders<Orders...>
-[[nodiscard]] auto make_interval_derivatives(Function&& function);
+[[nodiscard]] auto make_generated_interval_derivatives(Function&& function);
 
 template <typename Function, std::size_t... Orders>
 class GeneratedIntervalDerivativeBundle {
@@ -170,7 +190,7 @@ class GeneratedIntervalDerivativeBundle {
 
 	template <std::size_t... RequestedOrders, typename RequestedFunction>
 		requires valid_interval_derivative_orders<RequestedOrders...>
-	friend auto make_interval_derivatives(RequestedFunction&& function);
+	friend auto make_generated_interval_derivatives(RequestedFunction&& function);
 
  public:
 	using provenance_type = generated_interval_derivative_provenance;
@@ -207,6 +227,17 @@ class GeneratedIntervalDerivativeBundle {
 	Function function_;
 };
 
+template <std::size_t... Orders, typename Function>
+	requires valid_interval_derivative_orders<Orders...>
+[[nodiscard]] auto make_generated_interval_derivatives(Function&& function) {
+	using bundle_type =
+			GeneratedIntervalDerivativeBundle<std::decay_t<Function>, Orders...>;
+	return bundle_type{std::forward<Function>(function)};
+}
+
+}  // namespace interval_derivative_detail
+
+/** @brief Require a bundle to evaluate one requested derivative order. */
 template <typename Bundle, std::size_t Order, typename T>
 concept interval_derivative_evaluator_for =
 		interval_real<T> && std::remove_cvref_t<Bundle>::template supports<Order> &&
@@ -216,6 +247,7 @@ concept interval_derivative_evaluator_for =
 			} -> std::same_as<IntervalDerivativeEvaluation<T>>;
 		};
 
+/** @brief Require a bundle to evaluate every requested derivative order. */
 template <typename Bundle, typename T, std::size_t... Orders>
 concept interval_derivative_bundle_for =
 		interval_real<T> &&
@@ -224,9 +256,8 @@ concept interval_derivative_bundle_for =
 template <std::size_t... Orders, typename Function>
 	requires valid_interval_derivative_orders<Orders...>
 [[nodiscard]] auto make_interval_derivatives(Function&& function) {
-	using bundle_type =
-			GeneratedIntervalDerivativeBundle<std::decay_t<Function>, Orders...>;
-	return bundle_type{std::forward<Function>(function)};
+	return interval_derivative_detail::make_generated_interval_derivatives<
+			Orders...>(std::forward<Function>(function));
 }
 
 /**

@@ -94,8 +94,10 @@ TEST_CASE("generated interval derivatives evaluate orders one through five",
 	CHECK(derivatives.template evaluate<5>(x)->contains(120.0));
 
 	auto const scalar_image = derivatives.template evaluate<1>(2.0);
+	auto const interval_image = derivatives.template evaluate<1>(x);
 	REQUIRE(scalar_image);
-	CHECK(qi::same_interval(*scalar_image, *derivatives.template evaluate<1>(x)));
+	REQUIRE(interval_image);
+	CHECK(qi::same_interval(*scalar_image, *interval_image));
 }
 
 TEST_CASE("generated interval derivatives enclose a non-singleton cubic",
