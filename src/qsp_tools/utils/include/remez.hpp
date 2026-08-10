@@ -544,77 +544,126 @@ class RemezWork {
 	std::size_t interval_evaluations_{};
 };
 
+template <critical_point::interval_real Real>
+class RemezReport;
+
+template <critical_point::interval_real Real, typename Function>
+[[nodiscard]] auto remez_approximation(
+		CertifiedRemezTarget<Real, Function> const& target,
+		int degree,
+		critical_point::interval_t<Real> const& domain = {-1, 1},
+		RemezConfig<Real> const& config = {})
+		-> std::expected<RemezReport<Real>, RemezFailure>;
+
+namespace detail {
+template <critical_point::interval_real Real>
+[[nodiscard]] auto strict_proof_witnesses(
+		std::span<AlternationWitness<Real> const> points) -> bool {
+	return !points.empty() &&
+	       std::ranges::adjacent_find(
+						 points,
+						 [](auto const& lhs, auto const& rhs) {
+							 return !(lhs.point() < rhs.point()) ||
+		                  lhs.sign() == ErrorSign::Inconclusive ||
+		                  rhs.sign() == ErrorSign::Inconclusive ||
+		                  lhs.sign() == rhs.sign();
+						 }) == points.end() &&
+	       points.front().sign() != ErrorSign::Inconclusive;
+}
+
+/** @brief Validate report evidence without granting report construction. */
+template <critical_point::interval_real Real>
+[[nodiscard]] auto validate_report_evidence(
+		RemezPolynomial<Real> const& polynomial,
+		std::vector<AlternationWitness<Real>> const& alternation,
+		Real lower_bound,
+		Real upper_bound,
+		RemezTermination termination,
+		std::optional<RemezProofKind> proof_kind,
+		std::size_t iterations,
+		std::type_identity_t<critical_point::RootIsolationReport<Real> const*>
+				root_isolation,
+		RemezConfig<Real> const& config)
+		-> std::expected<RemezGapCertificate<Real>, RemezFailure> {
+	auto const invalid = [] {
+		return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
+	};
+
+	auto certified = false;
+	switch (termination) {
+		case RemezTermination::Certified:
+			certified = true;
+			break;
+		case RemezTermination::IterationLimit:
+		case RemezTermination::StationaryIsolationIncomplete:
+		case RemezTermination::InsufficientAlternation:
+			break;
+		default:
+			return invalid();
+	}
+	if (proof_kind) {
+		switch (*proof_kind) {
+			case RemezProofKind::StrictAlternation:
+			case RemezProofKind::ExactZeroGlobalBound:
+				break;
+			default:
+				return invalid();
+		}
+	}
+
+	auto gap_certificate =
+			RemezGapCertificate<Real>::create(lower_bound, upper_bound, config);
+	if (!gap_certificate || iterations == 0) {
+		return gap_certificate ? invalid()
+		                       : std::unexpected(gap_certificate.error());
+	}
+	if (certified != proof_kind.has_value() ||
+	    (certified && !gap_certificate->certified())) {
+		return invalid();
+	}
+	auto const partial_roots =
+			root_isolation && root_isolation->termination() ==
+														critical_point::IsolationTermination::Partial;
+	if (partial_roots !=
+	    (termination == RemezTermination::StationaryIsolationIncomplete)) {
+		return invalid();
+	}
+	if (proof_kind == RemezProofKind::StrictAlternation) {
+		auto const required =
+				static_cast<std::size_t>(polynomial.coefficients().size()) + 1;
+		if (alternation.size() != required || !root_isolation ||
+		    root_isolation->termination() !=
+		        critical_point::IsolationTermination::Complete ||
+		    !strict_proof_witnesses(std::span{alternation}) ||
+		    !std::ranges::all_of(alternation, [&](auto const& witness) {
+					return polynomial.domain().contains(witness.point()) &&
+			           witness.magnitude_lower_bound() <= upper_bound;
+				})) {
+			return invalid();
+		}
+		auto const proved_lower =
+				std::ranges::min(alternation, {},
+		                     &AlternationWitness<Real>::magnitude_lower_bound)
+						.magnitude_lower_bound();
+		if (lower_bound != proved_lower) {
+			return invalid();
+		}
+	}
+	if (proof_kind == RemezProofKind::ExactZeroGlobalBound &&
+	    (lower_bound != Real{} || !alternation.empty() ||
+	     (root_isolation &&
+	      root_isolation->termination() !=
+	          critical_point::IsolationTermination::Complete))) {
+		return invalid();
+	}
+	return *gap_certificate;
+}
+}  // namespace detail
+
 /** @brief Immutable evidence-bearing outcome of a valid Remez run. */
 template <critical_point::interval_real Real>
 class RemezReport {
  public:
-	[[nodiscard]] static auto create(
-			RemezPolynomial<Real> polynomial,
-			std::vector<AlternationWitness<Real>> alternation,
-			Real lower_bound,
-			Real upper_bound,
-			RemezTermination termination,
-			std::optional<RemezProofKind> proof_kind,
-			std::size_t iterations,
-			RemezWork work,
-			std::optional<critical_point::RootIsolationReport<Real>> root_isolation,
-			RemezConfig<Real> config) -> std::expected<RemezReport, RemezFailure> {
-		auto gap_certificate =
-				RemezGapCertificate<Real>::create(lower_bound, upper_bound, config);
-		if (!gap_certificate || iterations == 0) {
-			return std::unexpected(gap_certificate
-			                           ? RemezFailure::ArithmeticInvariantFailure
-			                           : gap_certificate.error());
-		}
-		auto const certified = termination == RemezTermination::Certified;
-		if (certified != proof_kind.has_value() ||
-		    (certified && !gap_certificate->certified())) {
-			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
-		}
-		auto const partial_roots =
-				root_isolation && root_isolation->termination() ==
-															critical_point::IsolationTermination::Partial;
-		if (partial_roots !=
-		    (termination == RemezTermination::StationaryIsolationIncomplete)) {
-			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
-		}
-		if (proof_kind == RemezProofKind::StrictAlternation) {
-			auto const required =
-					static_cast<std::size_t>(polynomial.coefficients().size()) + 1;
-			if (alternation.size() != required || !root_isolation ||
-			    root_isolation->termination() !=
-			        critical_point::IsolationTermination::Complete ||
-			    !strict_proof_witnesses(alternation)) {
-				return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
-			}
-			auto const proved_lower =
-					std::ranges::min(alternation, {},
-			                     &AlternationWitness<Real>::magnitude_lower_bound)
-							.magnitude_lower_bound();
-			if (lower_bound != proved_lower) {
-				return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
-			}
-		}
-		if (proof_kind == RemezProofKind::ExactZeroGlobalBound &&
-		    (lower_bound != Real{} || !alternation.empty() ||
-		     (root_isolation &&
-		      root_isolation->termination() !=
-		          critical_point::IsolationTermination::Complete))) {
-			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
-		}
-		return RemezReport{std::move(polynomial),
-		                   std::move(alternation),
-		                   lower_bound,
-		                   upper_bound,
-		                   *gap_certificate,
-		                   termination,
-		                   proof_kind,
-		                   iterations,
-		                   work,
-		                   std::move(root_isolation),
-		                   std::move(config)};
-	}
-
 	[[nodiscard]] auto polynomial() const noexcept
 			-> RemezPolynomial<Real> const& {
 		return polynomial_;
@@ -657,18 +706,44 @@ class RemezReport {
 	}
 
  private:
-	[[nodiscard]] static auto strict_proof_witnesses(
-			std::span<AlternationWitness<Real> const> points) -> bool {
-		return !points.empty() &&
-		       std::ranges::adjacent_find(
-							 points,
-							 [](auto const& lhs, auto const& rhs) {
-								 return !(lhs.point() < rhs.point()) ||
-			                  lhs.sign() == ErrorSign::Inconclusive ||
-			                  rhs.sign() == ErrorSign::Inconclusive ||
-			                  lhs.sign() == rhs.sign();
-							 }) == points.end() &&
-		       points.front().sign() != ErrorSign::Inconclusive;
+	template <critical_point::interval_real RequestedReal,
+	          typename RequestedFunction>
+	friend auto remez_approximation(
+			CertifiedRemezTarget<RequestedReal, RequestedFunction> const& target,
+			int degree,
+			critical_point::interval_t<RequestedReal> const& domain,
+			RemezConfig<RequestedReal> const& config)
+			-> std::expected<RemezReport<RequestedReal>, RemezFailure>;
+
+	[[nodiscard]] static auto create_checked(
+			RemezPolynomial<Real> polynomial,
+			std::vector<AlternationWitness<Real>> alternation,
+			Real lower_bound,
+			Real upper_bound,
+			RemezTermination termination,
+			std::optional<RemezProofKind> proof_kind,
+			std::size_t iterations,
+			RemezWork work,
+			std::optional<critical_point::RootIsolationReport<Real>> root_isolation,
+			RemezConfig<Real> config) -> std::expected<RemezReport, RemezFailure> {
+		auto gap_certificate = detail::validate_report_evidence(
+				polynomial, alternation, lower_bound, upper_bound, termination,
+				proof_kind, iterations, root_isolation ? &*root_isolation : nullptr,
+				config);
+		if (!gap_certificate) {
+			return std::unexpected(gap_certificate.error());
+		}
+		return RemezReport{std::move(polynomial),
+		                   std::move(alternation),
+		                   lower_bound,
+		                   upper_bound,
+		                   *gap_certificate,
+		                   termination,
+		                   proof_kind,
+		                   iterations,
+		                   work,
+		                   std::move(root_isolation),
+		                   std::move(config)};
 	}
 
 	RemezReport(
@@ -949,6 +1024,9 @@ template <critical_point::interval_real Real>
 		-> std::expected<std::vector<Real>, RemezFailure> {
 	if (required == 0 || references.size() != required ||
 	    !std::isfinite(exchange_sample) ||
+	    !std::ranges::all_of(
+					references,
+					[](Real reference) { return std::isfinite(reference); }) ||
 	    std::ranges::adjacent_find(references, std::greater_equal{}) !=
 	        references.end() ||
 	    std::ranges::find(references, exchange_sample) != references.end()) {
@@ -1283,8 +1361,8 @@ template <critical_point::interval_real Real, typename Function>
 [[nodiscard]] auto remez_approximation(
 		CertifiedRemezTarget<Real, Function> const& target,
 		int degree,
-		critical_point::interval_t<Real> const& domain = {-1, 1},
-		RemezConfig<Real> const& config = {})
+		critical_point::interval_t<Real> const& domain,
+		RemezConfig<Real> const& config)
 		-> std::expected<RemezReport<Real>, RemezFailure> {
 	if (degree < 0) {
 		return std::unexpected(RemezFailure::InvalidDegree);
@@ -1384,7 +1462,7 @@ template <critical_point::interval_real Real, typename Function>
 			return std::unexpected(taylor_gap.error());
 		}
 		if (taylor_gap->certified()) {
-			return RemezReport<Real>::create(
+			return RemezReport<Real>::create_checked(
 					polynomial, {}, Real{}, *taylor_upper, RemezTermination::Certified,
 					RemezProofKind::ExactZeroGlobalBound, iteration,
 					RemezWork{iteration, point_evaluations, interval_evaluations},
@@ -1444,7 +1522,7 @@ template <critical_point::interval_real Real, typename Function>
 			                               : std::move(*alternation);
 			auto proof_lower = exact_zero ? Real{} : lower;
 			auto proof_upper = exact_zero ? evidence->whole_domain_upper : upper;
-			return RemezReport<Real>::create(
+			return RemezReport<Real>::create_checked(
 					polynomial, std::move(proof_points), proof_lower, proof_upper,
 					RemezTermination::Certified, proof, iteration,
 					RemezWork{iteration, point_evaluations, interval_evaluations},
@@ -1454,7 +1532,7 @@ template <critical_point::interval_real Real, typename Function>
 			auto const termination =
 					root_complete ? RemezTermination::IterationLimit
 												: RemezTermination::StationaryIsolationIncomplete;
-			return RemezReport<Real>::create(
+			return RemezReport<Real>::create_checked(
 					polynomial,
 					has_alternation ? std::move(*alternation)
 													: std::vector<AlternationWitness<Real>>{},
@@ -1466,7 +1544,7 @@ template <critical_point::interval_real Real, typename Function>
 		auto exchange_sample =
 				detail::strongest_candidate<Real>(evidence->candidates);
 		if (!exchange_sample) {
-			return RemezReport<Real>::create(
+			return RemezReport<Real>::create_checked(
 					polynomial, {}, lower, upper,
 					root_complete ? RemezTermination::InsufficientAlternation
 												: RemezTermination::StationaryIsolationIncomplete,
@@ -1478,7 +1556,7 @@ template <critical_point::interval_real Real, typename Function>
 			auto exchanged = first_exchange<Real>(
 					references, exchange_sample->point(), references.size());
 			if (!exchanged) {
-				return RemezReport<Real>::create(
+				return RemezReport<Real>::create_checked(
 						polynomial, {}, lower, upper,
 						root_complete ? RemezTermination::InsufficientAlternation
 													: RemezTermination::StationaryIsolationIncomplete,
@@ -1495,7 +1573,7 @@ template <critical_point::interval_real Real, typename Function>
 		auto exchanged = exchange_alternation<Real>(candidates, *exchange_sample,
 		                                            references.size());
 		if (!exchanged) {
-			return RemezReport<Real>::create(
+			return RemezReport<Real>::create_checked(
 					polynomial, std::move(*alternation), lower, upper,
 					root_complete ? RemezTermination::InsufficientAlternation
 												: RemezTermination::StationaryIsolationIncomplete,

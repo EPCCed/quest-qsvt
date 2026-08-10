@@ -68,6 +68,28 @@ auto strictly_alternates(std::vector<AlternationWitness<double>> const& points)
 						 }) == points.end();
 }
 
+template <typename Report>
+concept PublicCreateAvailable =
+		requires(RemezPolynomial<double> polynomial,
+             std::vector<AlternationWitness<double>> alternation,
+             RemezConfig<double> configured) {
+			Report::create(std::move(polynomial), std::move(alternation), 0.0, 0.0,
+	                   RemezTermination::Certified,
+	                   RemezProofKind::ExactZeroGlobalBound, 1,
+	                   RemezWork{1, 1, 1}, std::nullopt, std::move(configured));
+		};
+
+template <typename Report>
+concept PublicCheckedBuilderAvailable =
+		requires(RemezPolynomial<double> polynomial,
+             std::vector<AlternationWitness<double>> alternation,
+             RemezConfig<double> configured) {
+			Report::create_checked(
+					std::move(polynomial), std::move(alternation), 0.0, 0.0,
+					RemezTermination::Certified, RemezProofKind::ExactZeroGlobalBound, 1,
+					RemezWork{1, 1, 1}, std::nullopt, std::move(configured));
+		};
+
 template <typename Scalar>
 auto dependency_aware_square(Scalar const& value) -> Scalar {
 	if constexpr (qsp_tools::critical_point::qi::is_interval_v<Scalar>) {
@@ -106,6 +128,8 @@ static_assert(
 				RemezWork,
 				std::optional<qsp_tools::critical_point::RootIsolationReport<double>>,
 				RemezConfig<double>>);
+static_assert(!PublicCreateAvailable<RemezReport<double>>);
+static_assert(!PublicCheckedBuilderAvailable<RemezReport<double>>);
 
 TEST_CASE("Remez uses one coherent overflow-safe domain map",
           "[unit][remez][domain-map]") {
@@ -218,32 +242,62 @@ TEST_CASE("Remez evidence is constructed only by checked factories",
 		REQUIRE(invalid_witness.error() == RemezFailure::InvalidIntervalEnclosure);
 	}
 
-	SECTION("inconsistent certified evidence is rejected") {
+	SECTION(
+			"inconsistent certified evidence is rejected without constructing a "
+			"report") {
 		auto coefficients = Eigen::VectorXd{1};
 		coefficients << 0.0;
 		auto polynomial = RemezPolynomial<double>::create(
 				std::move(coefficients), interval_t<double>{-1.0, 1.0});
 		REQUIRE(polynomial);
 		auto const configured = config();
+		auto const complete_roots =
+				qsp_tools::critical_point::RootIsolationReport<double>{
+						{}, {}, {}, qsp_tools::critical_point::IsolationStatistics{}};
 
-		auto fabricated_exact = RemezReport<double>::create(
-				*polynomial, {witness(0.0, 0.5, 0.5, 0.5)}, 0.0, 0.0,
+		auto fabricated_witnesses = std::vector{witness(0.0, 0.5, 0.5, 0.5)};
+		auto fabricated_exact = detail::validate_report_evidence(
+				*polynomial, fabricated_witnesses, 0.0, 0.0,
 				RemezTermination::Certified, RemezProofKind::ExactZeroGlobalBound, 1,
-				RemezWork{1, 1, 1}, std::nullopt, configured);
+				nullptr, configured);
 		REQUIRE_FALSE(fabricated_exact);
 
-		auto missing_roots = RemezReport<double>::create(
-				*polynomial,
-				{witness(-1.0, -1.0, -1.0, -1.0), witness(1.0, 1.0, 1.0, 1.0)}, 1.0,
-				1.0, RemezTermination::Certified, RemezProofKind::StrictAlternation, 1,
-				RemezWork{1, 2, 2}, std::nullopt, configured);
+		auto valid_witnesses = std::vector{witness(-1.0, -1.0, -1.0, -1.0),
+		                                   witness(1.0, 1.0, 1.0, 1.0)};
+		auto missing_roots = detail::validate_report_evidence(
+				*polynomial, valid_witnesses, 1.0, 1.0, RemezTermination::Certified,
+				RemezProofKind::StrictAlternation, 1, nullptr, configured);
 		REQUIRE_FALSE(missing_roots);
 
-		auto proof_without_certification = RemezReport<double>::create(
+		auto proof_without_certification = detail::validate_report_evidence(
 				*polynomial, {}, 0.0, 0.0, RemezTermination::IterationLimit,
-				RemezProofKind::ExactZeroGlobalBound, 1, RemezWork{1, 1, 1},
-				std::nullopt, configured);
+				RemezProofKind::ExactZeroGlobalBound, 1, nullptr, configured);
 		REQUIRE_FALSE(proof_without_certification);
+
+		auto unknown_proof = detail::validate_report_evidence(
+				*polynomial, {}, 0.0, 0.0, RemezTermination::Certified,
+				static_cast<RemezProofKind>(255), 1, nullptr, configured);
+		REQUIRE_FALSE(unknown_proof);
+
+		auto unknown_termination = detail::validate_report_evidence(
+				*polynomial, {}, 0.0, 0.0, static_cast<RemezTermination>(255),
+				std::nullopt, 1, nullptr, configured);
+		REQUIRE_FALSE(unknown_termination);
+
+		auto out_of_domain_witnesses = std::vector{witness(-2.0, -1.0, -1.0, -1.0),
+		                                           witness(1.0, 1.0, 1.0, 1.0)};
+		auto out_of_domain = detail::validate_report_evidence(
+				*polynomial, out_of_domain_witnesses, 1.0, 1.0,
+				RemezTermination::Certified, RemezProofKind::StrictAlternation, 1,
+				&complete_roots, configured);
+		REQUIRE_FALSE(out_of_domain);
+
+		auto excessive_witnesses = std::vector{witness(-1.0, -2.0, -2.0, -2.0),
+		                                       witness(1.0, 1.0, 1.0, 1.0)};
+		auto excessive_magnitude = detail::validate_report_evidence(
+				*polynomial, excessive_witnesses, 1.0, 1.0, RemezTermination::Certified,
+				RemezProofKind::StrictAlternation, 1, &complete_roots, configured);
+		REQUIRE_FALSE(excessive_magnitude);
 	}
 }
 
@@ -508,6 +562,16 @@ TEST_CASE("Remez exchange is ordered, alternating, and deterministic",
 
 		REQUIRE(exchanged);
 		REQUIRE(*exchanged == std::vector<double>{-1.0, 0.0});
+	}
+
+	SECTION("first exchange rejects non-finite references before sorting") {
+		auto exchanged = first_exchange(
+				std::vector<double>{-1.0, std::numeric_limits<double>::quiet_NaN(),
+		                        1.0},
+				0.0, 3);
+
+		REQUIRE_FALSE(exchanged);
+		REQUIRE(exchanged.error() == RemezFailure::ExchangeFailure);
 	}
 
 	SECTION("insertion, same-sign collapse, global inclusion, and endpoints") {
