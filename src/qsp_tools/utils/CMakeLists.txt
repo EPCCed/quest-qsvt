@@ -1,5 +1,7 @@
 add_library(qsp_utils)
 
+set_target_properties(qsp_utils PROPERTIES CXX_VISIBILITY_PRESET default)
+
 target_link_libraries(qsp_utils PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(qsp_utils PUBLIC fmt::fmt-header-only)
 target_link_libraries(qsp_utils PUBLIC spdlog::spdlog_header_only)
@@ -47,7 +49,11 @@ target_sources(
 				 include/weiss.hpp
 )
 
-target_sources(qsp_utils PRIVATE src/critical_points.cpp src/golden_search.cpp src/polynomial.cpp)
+target_sources(
+	qsp_utils
+	PRIVATE src/critical_points.cpp src/golden_search.cpp src/polynomial.cpp
+				src/remez.cpp src/remez_impl.hpp
+)
 
 if(OpenMP_FOUND)
 	target_link_libraries(qsp_utils PRIVATE OpenMP::OpenMP_CXX)

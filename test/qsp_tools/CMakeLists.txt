@@ -43,6 +43,37 @@ catch_discover_tests(
 	.xml
 )
 
+function(add_remez_compile_failure_test name source diagnostic)
+	set(target "remez_${name}_probe")
+	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
+	target_link_libraries(
+		${target}
+		PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+					qsp_utils
+	)
+	add_test(
+		NAME "cmake.compile_failure.remez.${name}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+			-D "CONFIG=$<CONFIG>"
+			-D "TARGET=${target}"
+			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
+			-P
+				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
+	)
+endfunction()
+
+add_remez_compile_failure_test(
+	unsupported_function_specialization
+	remez_unsupported_function_specialization_probe.cpp
+	"remez_approximation"
+)
+add_remez_compile_failure_test(
+	unsupported_report_specialization
+	remez_unsupported_report_specialization_probe.cpp
+	"RemezReport"
+)
+
 add_executable(unit_tests_critical)
 target_sources(
 	unit_tests_critical

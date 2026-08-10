@@ -111,6 +111,30 @@ static_assert(
                             double>);
 static_assert(
 		!CertifyingRemezFunction<decltype([](double x) { return x * x; }), double>);
+using CertifiedSquare =
+		decltype([]<typename Scalar>(Scalar x) -> Scalar { return Scalar{x * x}; });
+static_assert(std::same_as<decltype(make_certified_target<double>(
+															 std::declval<CertifiedSquare>())),
+                           CertifiedRemezTarget<double>>);
+template <typename Real>
+using RemezApproximationOverload =
+		std::expected<RemezReport<Real>, RemezFailure> (*)(
+				CertifiedRemezTarget<Real> const&,
+				int,
+				interval_t<Real> const&,
+				RemezConfig<Real> const&);
+static_assert(
+		std::same_as<decltype(static_cast<RemezApproximationOverload<float>>(
+										 &remez_approximation)),
+                 RemezApproximationOverload<float>>);
+static_assert(
+		std::same_as<decltype(static_cast<RemezApproximationOverload<double>>(
+										 &remez_approximation)),
+                 RemezApproximationOverload<double>>);
+static_assert(
+		std::same_as<decltype(static_cast<RemezApproximationOverload<long double>>(
+										 &remez_approximation)),
+                 RemezApproximationOverload<long double>>);
 static_assert(!std::constructible_from<RemezPolynomial<double>,
                                        Eigen::VectorXd,
                                        detail::RemezDomainMap<double>>);
@@ -130,6 +154,32 @@ static_assert(
 				RemezConfig<double>>);
 static_assert(!PublicCreateAvailable<RemezReport<double>>);
 static_assert(!PublicCheckedBuilderAvailable<RemezReport<double>>);
+
+TEST_CASE("Remez exposes fixed production endpoint overloads",
+          "[unit][remez][fixed-overloads]") {
+	auto check_constant = []<typename Real>() {
+		auto configured = RemezConfig<Real>::create({});
+		REQUIRE(configured);
+		auto constant = make_certified_target<Real>(
+				[]<typename Scalar>(Scalar const&) -> Scalar {
+					return Scalar{Real{}};
+				});
+
+		auto result = remez_approximation(
+				constant, 0, interval_t<Real>{Real{-1}, Real{1}}, *configured);
+
+		auto const failure = result ? -1 : static_cast<int>(result.error());
+		CAPTURE(sizeof(Real), failure);
+		REQUIRE(result);
+		REQUIRE(result->termination() == RemezTermination::Certified);
+		REQUIRE(result->proof_kind() == RemezProofKind::ExactZeroGlobalBound);
+		REQUIRE(result->polynomial().evaluate(Real{}) == Real{});
+	};
+
+	check_constant.template operator()<float>();
+	check_constant.template operator()<double>();
+	check_constant.template operator()<long double>();
+}
 
 TEST_CASE("Remez uses one coherent overflow-safe domain map",
           "[unit][remez][domain-map]") {
