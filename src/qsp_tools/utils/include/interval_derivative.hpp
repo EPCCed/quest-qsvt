@@ -158,6 +158,12 @@ template <std::size_t... Orders, typename Function>
 	requires valid_interval_derivative_orders<Orders...>
 [[nodiscard]] auto make_interval_derivatives(Function&& function);
 
+/** @brief Build declared evaluators for shared derivative orders. */
+template <std::size_t... Orders, typename... Callbacks>
+	requires valid_interval_derivative_orders<Orders...> &&
+           (sizeof...(Orders) == sizeof...(Callbacks))
+[[nodiscard]] auto make_shared_interval_derivatives(Callbacks&&... callbacks);
+
 namespace interval_derivative_detail {
 
 template <interval_real T>
@@ -235,6 +241,104 @@ template <std::size_t... Orders, typename Function>
 	return bundle_type{std::forward<Function>(function)};
 }
 
+template <std::size_t Order, std::size_t... Orders>
+[[nodiscard]] consteval auto order_index() -> std::size_t {
+	constexpr std::array values{Orders...};
+	return static_cast<std::size_t>(std::ranges::find(values, Order) -
+	                                values.begin());
+}
+
+template <typename Result, typename T>
+concept normalizable_interval_derivative_result =
+		interval_real<T> && (std::same_as<std::remove_cvref_t<Result>,
+                                      IntervalDerivativeEvaluation<T>> ||
+                         requires(Result&& result) {
+													 interval_t<T>{std::forward<Result>(result)};
+												 });
+
+template <std::size_t Order,
+          typename CallbackTuple,
+          typename Argument,
+          std::size_t... Orders>
+concept shared_interval_derivative_callback_for =
+		interval_derivative_argument<Argument> &&
+		requires(CallbackTuple const& callbacks, Argument const& value) {
+			requires normalizable_interval_derivative_result<
+					decltype(std::invoke(
+							std::get<order_index<Order, Orders...>()>(callbacks), value)),
+					derivative_scalar_t<Argument>>;
+		};
+
+template <typename CallbackTuple, std::size_t... Orders>
+class SharedIntervalDerivativeBundle;
+
+template <std::size_t... Orders, typename... Callbacks>
+	requires valid_interval_derivative_orders<Orders...> &&
+           (sizeof...(Orders) == sizeof...(Callbacks))
+[[nodiscard]] auto make_declared_shared_interval_derivatives(
+		Callbacks&&... callbacks);
+
+template <typename CallbackTuple, std::size_t... Orders>
+class SharedIntervalDerivativeBundle {
+	explicit SharedIntervalDerivativeBundle(CallbackTuple callbacks)
+			: callbacks_{std::move(callbacks)} {}
+
+	template <std::size_t... RequestedOrders, typename... RequestedCallbacks>
+		requires valid_interval_derivative_orders<RequestedOrders...> &&
+	           (sizeof...(RequestedOrders) == sizeof...(RequestedCallbacks))
+	friend auto make_declared_shared_interval_derivatives(
+			RequestedCallbacks&&... callbacks);
+
+ public:
+	using provenance_type = declared_shared_interval_derivative_provenance;
+
+	template <std::size_t Order>
+	static constexpr bool supports = contains_order_v<Order, Orders...>;
+
+	template <std::size_t Order, typename Argument>
+		requires supports<Order> &&
+	           shared_interval_derivative_callback_for<Order,
+	                                                   CallbackTuple,
+	                                                   Argument,
+	                                                   Orders...>
+	[[nodiscard]] auto evaluate(Argument const& value) const
+			-> IntervalDerivativeEvaluation<derivative_scalar_t<Argument>> {
+		using scalar_type = derivative_scalar_t<Argument>;
+		auto rounding = qi::scoped_rounding::create();
+		if (!rounding) {
+			return std::unexpected(IntervalDerivativeError::DirectedRoundingFailure);
+		}
+		try {
+			auto&& callback = std::get<order_index<Order, Orders...>()>(callbacks_);
+			auto result = std::invoke(callback, value);
+			using expected_type = IntervalDerivativeEvaluation<scalar_type>;
+			if constexpr (std::same_as<std::remove_cvref_t<decltype(result)>,
+			                           expected_type>) {
+				return std::move(result).and_then(
+						[](auto image) { return validate_derivative_image(image); });
+			} else {
+				return validate_derivative_image(
+						interval_t<scalar_type>{std::move(result)});
+			}
+		} catch (...) {
+			return std::unexpected(IntervalDerivativeError::CallbackFailure);
+		}
+	}
+
+ private:
+	CallbackTuple callbacks_;
+};
+
+template <std::size_t... Orders, typename... Callbacks>
+	requires valid_interval_derivative_orders<Orders...> &&
+           (sizeof...(Orders) == sizeof...(Callbacks))
+[[nodiscard]] auto make_declared_shared_interval_derivatives(
+		Callbacks&&... callbacks) {
+	using callback_tuple = std::tuple<std::decay_t<Callbacks>...>;
+	using bundle_type = SharedIntervalDerivativeBundle<callback_tuple, Orders...>;
+	return bundle_type{callback_tuple{std::forward<Callbacks>(callbacks)...}};
+}
+
 }  // namespace interval_derivative_detail
 
 /** @brief Require a bundle to evaluate one requested derivative order. */
@@ -253,11 +357,29 @@ concept interval_derivative_bundle_for =
 		interval_real<T> &&
 		(interval_derivative_evaluator_for<Bundle, Orders, T> && ...);
 
+/** @brief Require a generated or declared bundle with shared provenance. */
+template <typename Bundle, typename T, std::size_t... Orders>
+concept shared_interval_derivative_bundle_for =
+		interval_real<T> && interval_derivative_bundle_for<Bundle, T, Orders...> &&
+		requires { typename std::remove_cvref_t<Bundle>::provenance_type; } &&
+		(std::same_as<typename std::remove_cvref_t<Bundle>::provenance_type,
+                  generated_interval_derivative_provenance> ||
+     std::same_as<typename std::remove_cvref_t<Bundle>::provenance_type,
+                  declared_shared_interval_derivative_provenance>);
+
 template <std::size_t... Orders, typename Function>
 	requires valid_interval_derivative_orders<Orders...>
 [[nodiscard]] auto make_interval_derivatives(Function&& function) {
 	return interval_derivative_detail::make_generated_interval_derivatives<
 			Orders...>(std::forward<Function>(function));
+}
+
+template <std::size_t... Orders, typename... Callbacks>
+	requires valid_interval_derivative_orders<Orders...> &&
+           (sizeof...(Orders) == sizeof...(Callbacks))
+[[nodiscard]] auto make_shared_interval_derivatives(Callbacks&&... callbacks) {
+	return interval_derivative_detail::make_declared_shared_interval_derivatives<
+			Orders...>(std::forward<Callbacks>(callbacks)...);
 }
 
 /**
