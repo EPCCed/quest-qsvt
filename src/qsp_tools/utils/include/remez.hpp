@@ -43,6 +43,9 @@ enum struct RemezFailure : std::uint8_t {
 	DirectedRoundingFailure,
 	RoundingModeFailure,
 	RootIsolationFailure,
+	RootCallbackFailure,
+	RootInvalidConfiguration,
+	RootArithmeticFailure,
 	RankDeficientSystem,
 	SolveResidualTooLarge,
 	NonFiniteIterate,
@@ -139,10 +142,177 @@ class RemezConfig {
 	RemezOptions<Real> options_{};
 };
 
+/** @brief Outward-rounded evidence for the Remez certificate gap test. */
+template <critical_point::interval_real Real>
+class RemezGapCertificate {
+ public:
+	[[nodiscard]] static auto create(Real lower_bound,
+	                                 Real upper_bound,
+	                                 RemezConfig<Real> const& config)
+			-> std::expected<RemezGapCertificate, RemezFailure> {
+		if (!std::isfinite(lower_bound) || !std::isfinite(upper_bound) ||
+		    lower_bound < Real{} || lower_bound > upper_bound) {
+			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
+		}
+		auto rounding = critical_point::qi::scoped_rounding::create();
+		if (!rounding) {
+			return std::unexpected(RemezFailure::DirectedRoundingFailure);
+		}
+		auto const lower = critical_point::interval_t<Real>::point(lower_bound);
+		auto const upper = critical_point::interval_t<Real>::point(upper_bound);
+		auto const absolute =
+				critical_point::interval_t<Real>::point(config.absolute_tolerance());
+		auto const relative =
+				critical_point::interval_t<Real>::point(config.relative_tolerance());
+		auto const gap = upper - lower;
+		auto const tolerance = absolute + relative * upper;
+		if (gap.is_empty() || tolerance.is_empty() ||
+		    !std::isfinite(gap.upper_unchecked()) ||
+		    !std::isfinite(tolerance.lower_unchecked())) {
+			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
+		}
+		return RemezGapCertificate{gap.upper_unchecked(),
+		                           tolerance.lower_unchecked()};
+	}
+
+	[[nodiscard]] auto gap_upper_bound() const noexcept -> Real {
+		return gap_upper_bound_;
+	}
+	[[nodiscard]] auto tolerance_lower_bound() const noexcept -> Real {
+		return tolerance_lower_bound_;
+	}
+	[[nodiscard]] auto certified() const noexcept -> bool {
+		return gap_upper_bound_ <= tolerance_lower_bound_;
+	}
+
+ private:
+	RemezGapCertificate(Real gap_upper_bound, Real tolerance_lower_bound)
+			: gap_upper_bound_{gap_upper_bound},
+				tolerance_lower_bound_{tolerance_lower_bound} {}
+
+	Real gap_upper_bound_{};
+	Real tolerance_lower_bound_{};
+};
+
 namespace detail {
 template <typename Function, typename Real>
 using maximum_interval_dual =
 		autodiff::HigherOrderDual<2, critical_point::interval_t<Real>>;
+
+struct RoundingOperations {
+	int (*get_round)(){std::fegetround};
+	int (*set_round)(int){std::fesetround};
+};
+
+class NearestRoundingGuard {
+ public:
+	[[nodiscard]] static auto create(RoundingOperations operations = {})
+			-> std::expected<NearestRoundingGuard, RemezFailure> {
+		auto const previous_mode = operations.get_round();
+		if (previous_mode == -1 || operations.set_round(FE_TONEAREST) != 0) {
+			return std::unexpected(RemezFailure::RoundingModeFailure);
+		}
+		return NearestRoundingGuard{previous_mode, operations};
+	}
+
+	~NearestRoundingGuard() noexcept {
+		if (active_) {
+			static_cast<void>(operations_.set_round(previous_mode_));
+		}
+	}
+
+	[[nodiscard]] auto restore() -> std::expected<void, RemezFailure> {
+		if (active_ && operations_.set_round(previous_mode_) != 0) {
+			return std::unexpected(RemezFailure::RoundingModeFailure);
+		}
+		active_ = false;
+		return {};
+	}
+
+	NearestRoundingGuard(NearestRoundingGuard const&) = delete;
+	auto operator=(NearestRoundingGuard const&) -> NearestRoundingGuard& = delete;
+	NearestRoundingGuard(NearestRoundingGuard&& other) noexcept
+			: previous_mode_{other.previous_mode_},
+				operations_{other.operations_},
+				active_{other.active_} {
+		other.active_ = false;
+	}
+	auto operator=(NearestRoundingGuard&&) -> NearestRoundingGuard& = delete;
+
+ private:
+	NearestRoundingGuard(int previous_mode,
+	                     RoundingOperations operations) noexcept
+			: previous_mode_{previous_mode}, operations_{operations}, active_{true} {}
+
+	int previous_mode_{};
+	RoundingOperations operations_{};
+	bool active_{};
+};
+
+template <typename Function>
+[[nodiscard]] auto with_nearest_rounding(Function&& function,
+                                         RoundingOperations operations = {})
+		-> std::invoke_result_t<Function> {
+	using result_type = std::invoke_result_t<Function>;
+	auto rounding = NearestRoundingGuard::create(operations);
+	if (!rounding) {
+		return result_type{std::unexpected(rounding.error())};
+	}
+	auto result = std::invoke(std::forward<Function>(function));
+	if (auto restored = rounding->restore(); !restored) {
+		return result_type{std::unexpected(restored.error())};
+	}
+	return result;
+}
+
+template <critical_point::interval_real Real>
+class RemezDomainMap {
+ public:
+	[[nodiscard]] static auto create(critical_point::interval_t<Real> domain)
+			-> std::expected<RemezDomainMap, RemezFailure> {
+		if (domain.is_empty() || !std::isfinite(domain.lower_unchecked()) ||
+		    !std::isfinite(domain.upper_unchecked()) ||
+		    !(domain.lower_unchecked() < domain.upper_unchecked())) {
+			return std::unexpected(RemezFailure::InvalidDomain);
+		}
+		return with_nearest_rounding(
+				[&]() -> std::expected<RemezDomainMap, RemezFailure> {
+					auto const center =
+							std::midpoint(domain.lower_unchecked(), domain.upper_unchecked());
+					auto const scale = std::max(center - domain.lower_unchecked(),
+			                                domain.upper_unchecked() - center);
+					if (!std::isfinite(center) || !std::isfinite(scale) ||
+			        !(scale > Real{})) {
+						return std::unexpected(RemezFailure::InvalidDomain);
+					}
+					return RemezDomainMap{domain, center, scale};
+				});
+	}
+
+	[[nodiscard]] auto domain() const noexcept
+			-> critical_point::interval_t<Real> const& {
+		return domain_;
+	}
+	[[nodiscard]] auto center() const noexcept -> Real { return center_; }
+	[[nodiscard]] auto scale() const noexcept -> Real { return scale_; }
+
+	template <typename Scalar>
+	[[nodiscard]] auto standard_argument(Scalar const& value) const -> Scalar {
+		return Scalar{(value - Scalar{center_}) / Scalar{scale_}};
+	}
+
+ private:
+	RemezDomainMap(critical_point::interval_t<Real> domain,
+	               Real center,
+	               Real scale)
+			: domain_{domain}, center_{center}, scale_{scale} {}
+
+	critical_point::interval_t<Real> domain_;
+	Real center_{};
+	Real scale_{};
+};
+
+struct RemezPolynomialFactory;
 }  // namespace detail
 
 /**
@@ -208,31 +378,65 @@ class RemezPolynomial {
  public:
 	using vector_type = Eigen::Matrix<Real, Eigen::Dynamic, 1>;
 
-	RemezPolynomial(vector_type coefficients,
-	                critical_point::interval_t<Real> domain)
-			: coefficients_{std::move(coefficients)}, domain_{domain} {}
+	[[nodiscard]] static auto create(
+			vector_type coefficients,
+			critical_point::interval_t<Real> const& domain)
+			-> std::expected<RemezPolynomial, RemezFailure> {
+		auto domain_map = detail::RemezDomainMap<Real>::create(domain);
+		if (!domain_map) {
+			return std::unexpected(domain_map.error());
+		}
+		return create_mapped(std::move(coefficients), *domain_map);
+	}
 
 	[[nodiscard]] auto coefficients() const noexcept -> vector_type const& {
 		return coefficients_;
 	}
 	[[nodiscard]] auto domain() const noexcept
 			-> critical_point::interval_t<Real> const& {
-		return domain_;
+		return domain_map_.domain();
 	}
 
 	template <typename Scalar>
 	[[nodiscard]] auto evaluate(Scalar const& value) const {
-		auto const a = domain_.lower_unchecked();
-		auto const b = domain_.upper_unchecked();
-		Scalar const standard{(Scalar{Real{2}} * value - Scalar{a + b}) /
-		                      Scalar{b - a}};
+		Scalar const standard{domain_map_.standard_argument(value)};
 		return chebyshev::evaluate_chebyshev(coefficients_, standard);
 	}
 
  private:
+	friend struct detail::RemezPolynomialFactory;
+
+	[[nodiscard]] static auto create_mapped(
+			vector_type coefficients,
+			detail::RemezDomainMap<Real> const& domain_map)
+			-> std::expected<RemezPolynomial, RemezFailure> {
+		if (coefficients.size() == 0 || !coefficients.allFinite()) {
+			return std::unexpected(RemezFailure::NonFiniteIterate);
+		}
+		return RemezPolynomial{std::move(coefficients), domain_map};
+	}
+
+	RemezPolynomial(vector_type coefficients,
+	                detail::RemezDomainMap<Real> domain_map)
+			: coefficients_{std::move(coefficients)},
+				domain_map_{std::move(domain_map)} {}
+
 	vector_type coefficients_;
-	critical_point::interval_t<Real> domain_;
+	detail::RemezDomainMap<Real> domain_map_;
 };
+
+namespace detail {
+struct RemezPolynomialFactory {
+	template <critical_point::interval_real Real>
+	[[nodiscard]] static auto create(
+			typename RemezPolynomial<Real>::vector_type coefficients,
+			RemezDomainMap<Real> const& domain_map)
+			-> std::expected<RemezPolynomial<Real>, RemezFailure> {
+		return RemezPolynomial<Real>::create_mapped(std::move(coefficients),
+		                                            domain_map);
+	}
+};
+}  // namespace detail
 
 /** @brief One ordered error witness used in an alternation proof. */
 template <critical_point::interval_real Real>
@@ -245,7 +449,7 @@ class AlternationWitness {
 			-> std::expected<AlternationWitness, RemezFailure> {
 		if (!std::isfinite(point) || !std::isfinite(sample) || error.is_empty() ||
 		    !std::isfinite(error.lower_unchecked()) ||
-		    !std::isfinite(error.upper_unchecked())) {
+		    !std::isfinite(error.upper_unchecked()) || !error.contains(sample)) {
 			return std::unexpected(RemezFailure::InvalidIntervalEnclosure);
 		}
 		return AlternationWitness{point, error, sample, endpoint};
@@ -344,30 +548,72 @@ class RemezWork {
 template <critical_point::interval_real Real>
 class RemezReport {
  public:
-	RemezReport(
+	[[nodiscard]] static auto create(
 			RemezPolynomial<Real> polynomial,
 			std::vector<AlternationWitness<Real>> alternation,
 			Real lower_bound,
 			Real upper_bound,
-			RemezRigor rigor,
 			RemezTermination termination,
 			std::optional<RemezProofKind> proof_kind,
 			std::size_t iterations,
 			RemezWork work,
 			std::optional<critical_point::RootIsolationReport<Real>> root_isolation,
-			RemezConfig<Real> config)
-			: polynomial_{std::move(polynomial)},
-				alternation_{std::move(alternation)},
-				lower_bound_{lower_bound},
-				upper_bound_{upper_bound},
-				gap_{upper_bound - lower_bound},
-				rigor_{rigor},
-				termination_{termination},
-				proof_kind_{proof_kind},
-				iterations_{iterations},
-				work_{work},
-				root_isolation_{std::move(root_isolation)},
-				config_{std::move(config)} {}
+			RemezConfig<Real> config) -> std::expected<RemezReport, RemezFailure> {
+		auto gap_certificate =
+				RemezGapCertificate<Real>::create(lower_bound, upper_bound, config);
+		if (!gap_certificate || iterations == 0) {
+			return std::unexpected(gap_certificate
+			                           ? RemezFailure::ArithmeticInvariantFailure
+			                           : gap_certificate.error());
+		}
+		auto const certified = termination == RemezTermination::Certified;
+		if (certified != proof_kind.has_value() ||
+		    (certified && !gap_certificate->certified())) {
+			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
+		}
+		auto const partial_roots =
+				root_isolation && root_isolation->termination() ==
+															critical_point::IsolationTermination::Partial;
+		if (partial_roots !=
+		    (termination == RemezTermination::StationaryIsolationIncomplete)) {
+			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
+		}
+		if (proof_kind == RemezProofKind::StrictAlternation) {
+			auto const required =
+					static_cast<std::size_t>(polynomial.coefficients().size()) + 1;
+			if (alternation.size() != required || !root_isolation ||
+			    root_isolation->termination() !=
+			        critical_point::IsolationTermination::Complete ||
+			    !strict_proof_witnesses(alternation)) {
+				return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
+			}
+			auto const proved_lower =
+					std::ranges::min(alternation, {},
+			                     &AlternationWitness<Real>::magnitude_lower_bound)
+							.magnitude_lower_bound();
+			if (lower_bound != proved_lower) {
+				return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
+			}
+		}
+		if (proof_kind == RemezProofKind::ExactZeroGlobalBound &&
+		    (lower_bound != Real{} || !alternation.empty() ||
+		     (root_isolation &&
+		      root_isolation->termination() !=
+		          critical_point::IsolationTermination::Complete))) {
+			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
+		}
+		return RemezReport{std::move(polynomial),
+		                   std::move(alternation),
+		                   lower_bound,
+		                   upper_bound,
+		                   *gap_certificate,
+		                   termination,
+		                   proof_kind,
+		                   iterations,
+		                   work,
+		                   std::move(root_isolation),
+		                   std::move(config)};
+	}
 
 	[[nodiscard]] auto polynomial() const noexcept
 			-> RemezPolynomial<Real> const& {
@@ -383,7 +629,13 @@ class RemezReport {
 	[[nodiscard]] auto upper_bound() const noexcept -> Real {
 		return upper_bound_;
 	}
-	[[nodiscard]] auto gap() const noexcept -> Real { return gap_; }
+	[[nodiscard]] auto gap() const noexcept -> Real {
+		return gap_certificate_.gap_upper_bound();
+	}
+	[[nodiscard]] auto gap_certificate() const noexcept
+			-> RemezGapCertificate<Real> const& {
+		return gap_certificate_;
+	}
 	[[nodiscard]] auto rigor() const noexcept -> RemezRigor { return rigor_; }
 	[[nodiscard]] auto termination() const noexcept -> RemezTermination {
 		return termination_;
@@ -405,11 +657,50 @@ class RemezReport {
 	}
 
  private:
+	[[nodiscard]] static auto strict_proof_witnesses(
+			std::span<AlternationWitness<Real> const> points) -> bool {
+		return !points.empty() &&
+		       std::ranges::adjacent_find(
+							 points,
+							 [](auto const& lhs, auto const& rhs) {
+								 return !(lhs.point() < rhs.point()) ||
+			                  lhs.sign() == ErrorSign::Inconclusive ||
+			                  rhs.sign() == ErrorSign::Inconclusive ||
+			                  lhs.sign() == rhs.sign();
+							 }) == points.end() &&
+		       points.front().sign() != ErrorSign::Inconclusive;
+	}
+
+	RemezReport(
+			RemezPolynomial<Real> polynomial,
+			std::vector<AlternationWitness<Real>> alternation,
+			Real lower_bound,
+			Real upper_bound,
+			RemezGapCertificate<Real> gap_certificate,
+			RemezTermination termination,
+			std::optional<RemezProofKind> proof_kind,
+			std::size_t iterations,
+			RemezWork work,
+			std::optional<critical_point::RootIsolationReport<Real>> root_isolation,
+			RemezConfig<Real> config)
+			: polynomial_{std::move(polynomial)},
+				alternation_{std::move(alternation)},
+				lower_bound_{lower_bound},
+				upper_bound_{upper_bound},
+				gap_certificate_{gap_certificate},
+				rigor_{RemezRigor::Rigorous},
+				termination_{termination},
+				proof_kind_{proof_kind},
+				iterations_{iterations},
+				work_{work},
+				root_isolation_{std::move(root_isolation)},
+				config_{std::move(config)} {}
+
 	RemezPolynomial<Real> polynomial_;
 	std::vector<AlternationWitness<Real>> alternation_;
 	Real lower_bound_{};
 	Real upper_bound_{};
-	Real gap_{};
+	RemezGapCertificate<Real> gap_certificate_;
 	RemezRigor rigor_{};
 	RemezTermination termination_{};
 	std::optional<RemezProofKind> proof_kind_;
@@ -479,6 +770,26 @@ template <critical_point::interval_real Real, typename ErrorFunction>
 	return critical_point::CriticalPointError::CallbackFailure;
 }
 
+[[nodiscard]] inline auto root_failure(critical_point::CriticalPointError error)
+		-> RemezFailure {
+	switch (error) {
+		case critical_point::CriticalPointError::DirectedRoundingFailure:
+			return RemezFailure::DirectedRoundingFailure;
+		case critical_point::CriticalPointError::CallbackFailure:
+		case critical_point::CriticalPointError::DerivativeUndefined:
+			return RemezFailure::RootCallbackFailure;
+		case critical_point::CriticalPointError::InvalidConfiguration:
+		case critical_point::CriticalPointError::InvalidDomain:
+			return RemezFailure::RootInvalidConfiguration;
+		case critical_point::CriticalPointError::IntervalArithmeticFailure:
+		case critical_point::CriticalPointError::ArithmeticInvariantFailure:
+			return RemezFailure::RootArithmeticFailure;
+		case critical_point::CriticalPointError::NumericalInstability:
+			return RemezFailure::RootIsolationFailure;
+	}
+	return RemezFailure::RootIsolationFailure;
+}
+
 template <critical_point::interval_real Real>
 [[nodiscard]] auto strict_alternation(
 		std::span<AlternationWitness<Real> const> points) -> bool {
@@ -496,66 +807,124 @@ template <critical_point::interval_real Real>
 }
 
 template <critical_point::interval_real Real>
-[[nodiscard]] auto gap_limit(RemezConfig<Real> const& config, Real upper)
-		-> Real {
-	return config.absolute_tolerance() + config.relative_tolerance() * upper;
-}
-
-class NearestRoundingGuard {
- public:
-	[[nodiscard]] static auto create()
-			-> std::expected<NearestRoundingGuard, RemezFailure> {
-		auto const previous_mode = std::fegetround();
-		if (previous_mode == -1 || std::fesetround(FE_TONEAREST) != 0) {
-			return std::unexpected(RemezFailure::RoundingModeFailure);
-		}
-		return NearestRoundingGuard{previous_mode};
-	}
-
-	~NearestRoundingGuard() noexcept {
-		if (active_) {
-			static_cast<void>(std::fesetround(previous_mode_));
-		}
-	}
-
-	NearestRoundingGuard(NearestRoundingGuard const&) = delete;
-	auto operator=(NearestRoundingGuard const&) -> NearestRoundingGuard& = delete;
-	NearestRoundingGuard(NearestRoundingGuard&& other) noexcept
-			: previous_mode_{other.previous_mode_}, active_{other.active_} {
-		other.active_ = false;
-	}
-	auto operator=(NearestRoundingGuard&&) -> NearestRoundingGuard& = delete;
-
- private:
-	explicit NearestRoundingGuard(int previous_mode) noexcept
-			: previous_mode_{previous_mode}, active_{true} {}
-
-	int previous_mode_{};
-	bool active_{};
-};
-
-template <critical_point::interval_real Real>
-[[nodiscard]] auto initial_references(
-		int degree,
-		critical_point::interval_t<Real> const& domain) -> std::vector<Real> {
-	auto points = std::vector<Real>{};
-	auto const count = static_cast<std::size_t>(degree) + 2;
-	points.reserve(count);
-	for (std::size_t i = 0; i < count; ++i) {
-		auto const standard =
-				-std::cos(std::numbers::pi_v<Real> * static_cast<Real>(i) /
-		              static_cast<Real>(count - 1));
-		points.push_back(
-				(domain.lower_unchecked() + domain.upper_unchecked() +
-		     standard * (domain.upper_unchecked() - domain.lower_unchecked())) /
-				Real{2});
-	}
-	return points;
+[[nodiscard]] auto initial_references(int degree,
+                                      RemezDomainMap<Real> const& domain_map)
+		-> std::expected<std::vector<Real>, RemezFailure> {
+	return with_nearest_rounding(
+			[&]() -> std::expected<std::vector<Real>, RemezFailure> {
+				auto points = std::vector<Real>{};
+				auto const count = static_cast<std::size_t>(degree) + 2;
+				points.reserve(count);
+				for (std::size_t i = 0; i < count; ++i) {
+					if (i == 0) {
+						points.push_back(domain_map.domain().lower_unchecked());
+						continue;
+					}
+					if (i + 1 == count) {
+						points.push_back(domain_map.domain().upper_unchecked());
+						continue;
+					}
+					auto const standard =
+							-std::cos(std::numbers::pi_v<Real> * static_cast<Real>(i) /
+			                  static_cast<Real>(count - 1));
+					auto const fraction = (standard + Real{1}) / Real{2};
+					points.push_back(std::lerp(domain_map.domain().lower_unchecked(),
+			                               domain_map.domain().upper_unchecked(),
+			                               fraction));
+				}
+				if (!std::ranges::all_of(
+								points, [](Real point) { return std::isfinite(point); }) ||
+		        !std::ranges::all_of(points,
+		                             [&](Real point) {
+																	 return domain_map.domain().contains(point);
+																 }) ||
+		        std::ranges::adjacent_find(points, std::greater_equal{}) !=
+		            points.end()) {
+					return std::unexpected(RemezFailure::InvalidReferenceSet);
+				}
+				return points;
+			});
 }
 }  // namespace detail
 
+namespace detail {
 /** @brief Solve one validated Chebyshev alternation system under
  * round-to-nearest. */
+template <critical_point::interval_real Real, typename Function>
+[[nodiscard]] auto solve_alternation_system_mapped(
+		CertifiedRemezTarget<Real, Function> const& target,
+		int degree,
+		RemezDomainMap<Real> const& domain_map,
+		std::vector<Real> const& references,
+		RemezConfig<Real> const& config)
+		-> std::expected<RemezIterate<Real>, RemezFailure> {
+	if (degree < 0) {
+		return std::unexpected(RemezFailure::InvalidDegree);
+	}
+	if (references.size() != static_cast<std::size_t>(degree) + 2 ||
+	    !std::ranges::all_of(references,
+	                         [](Real point) { return std::isfinite(point); }) ||
+	    !std::ranges::all_of(
+					references,
+					[&](Real point) { return domain_map.domain().contains(point); }) ||
+	    std::ranges::adjacent_find(references, std::greater_equal{}) !=
+	        references.end()) {
+		return std::unexpected(RemezFailure::InvalidReferenceSet);
+	}
+	return detail::with_nearest_rounding(
+			[&]() -> std::expected<RemezIterate<Real>, RemezFailure> {
+				auto const size = static_cast<Eigen::Index>(references.size());
+				Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic> matrix =
+						Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic>::Zero(size,
+		                                                                  size);
+				Eigen::Matrix<Real, Eigen::Dynamic, 1> values =
+						Eigen::Matrix<Real, Eigen::Dynamic, 1>::Zero(size);
+				for (Eigen::Index row = 0; row < size; ++row) {
+					auto const point = references[static_cast<std::size_t>(row)];
+					auto const standard = domain_map.standard_argument(point);
+					for (Eigen::Index order = 0; order < size - 1; ++order) {
+						matrix(row, order) = chebyshev::chebyshev_t(
+								static_cast<std::size_t>(order), standard);
+					}
+					matrix(row, size - 1) = row % 2 == 0 ? Real{1} : Real{-1};
+					auto value = detail::point_value(target, point);
+					if (!value) {
+						return std::unexpected(value.error());
+					}
+					values(row) = *value;
+				}
+				if (!matrix.allFinite() || !values.allFinite()) {
+					return std::unexpected(RemezFailure::NonFiniteIterate);
+				}
+
+				Eigen::ColPivHouseholderQR<decltype(matrix)> solver(matrix);
+				solver.setThreshold(config.qr_rank_tolerance());
+				if (solver.rank() != size) {
+					return std::unexpected(RemezFailure::RankDeficientSystem);
+				}
+				auto solution = solver.solve(values);
+				if (!solution.allFinite()) {
+					return std::unexpected(RemezFailure::NonFiniteIterate);
+				}
+				auto const residual = (matrix * solution - values).norm();
+				auto const scale =
+						std::max(Real{1}, matrix.norm() * solution.norm() + values.norm());
+				if (!std::isfinite(residual) ||
+		        residual > config.solve_residual_tolerance() * scale) {
+					return std::unexpected(RemezFailure::SolveResidualTooLarge);
+				}
+				auto coefficients = solution.head(size - 1).eval();
+				auto polynomial = detail::RemezPolynomialFactory::create(
+						std::move(coefficients), domain_map);
+				if (!polynomial) {
+					return std::unexpected(polynomial.error());
+				}
+				return RemezIterate<Real>{std::move(*polynomial), solution(size - 1)};
+			});
+}
+}  // namespace detail
+
+/** @brief Solve one validated Chebyshev alternation system. */
 template <critical_point::interval_real Real, typename Function>
 [[nodiscard]] auto solve_alternation_system(
 		CertifiedRemezTarget<Real, Function> const& target,
@@ -564,141 +933,66 @@ template <critical_point::interval_real Real, typename Function>
 		std::vector<Real> const& references,
 		RemezConfig<Real> const& config)
 		-> std::expected<RemezIterate<Real>, RemezFailure> {
-	if (degree < 0) {
-		return std::unexpected(RemezFailure::InvalidDegree);
+	auto domain_map = detail::RemezDomainMap<Real>::create(domain);
+	if (!domain_map) {
+		return std::unexpected(domain_map.error());
 	}
-	if (!detail::valid_domain(domain)) {
-		return std::unexpected(RemezFailure::InvalidDomain);
-	}
-	if (references.size() != static_cast<std::size_t>(degree) + 2 ||
-	    !std::ranges::all_of(references,
-	                         [](Real point) { return std::isfinite(point); }) ||
-	    !std::ranges::all_of(references,
-	                         [&](Real point) {
-														 return point >= domain.lower_unchecked() &&
-		                                point <= domain.upper_unchecked();
-													 }) ||
-	    std::ranges::adjacent_find(references, std::greater_equal{}) !=
-	        references.end()) {
-		return std::unexpected(RemezFailure::InvalidReferenceSet);
-	}
-	auto rounding = detail::NearestRoundingGuard::create();
-	if (!rounding) {
-		return std::unexpected(rounding.error());
-	}
-
-	auto const size = static_cast<Eigen::Index>(references.size());
-	Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic> matrix =
-			Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic>::Zero(size, size);
-	Eigen::Matrix<Real, Eigen::Dynamic, 1> values =
-			Eigen::Matrix<Real, Eigen::Dynamic, 1>::Zero(size);
-	for (Eigen::Index row = 0; row < size; ++row) {
-		auto const point = references[static_cast<std::size_t>(row)];
-		auto const standard = (Real{2} * point - domain.lower_unchecked() -
-		                       domain.upper_unchecked()) /
-		                      (domain.upper_unchecked() - domain.lower_unchecked());
-		for (Eigen::Index order = 0; order < size - 1; ++order) {
-			matrix(row, order) =
-					chebyshev::chebyshev_t(static_cast<std::size_t>(order), standard);
-		}
-		matrix(row, size - 1) = row % 2 == 0 ? Real{1} : Real{-1};
-		auto value = detail::point_value(target, point);
-		if (!value) {
-			return std::unexpected(value.error());
-		}
-		values(row) = *value;
-	}
-	if (!matrix.allFinite() || !values.allFinite()) {
-		return std::unexpected(RemezFailure::NonFiniteIterate);
-	}
-
-	Eigen::ColPivHouseholderQR<decltype(matrix)> solver(matrix);
-	solver.setThreshold(config.qr_rank_tolerance());
-	if (solver.rank() != size) {
-		return std::unexpected(RemezFailure::RankDeficientSystem);
-	}
-	auto solution = solver.solve(values);
-	if (!solution.allFinite()) {
-		return std::unexpected(RemezFailure::NonFiniteIterate);
-	}
-	auto const residual = (matrix * solution - values).norm();
-	auto const scale =
-			std::max(Real{1}, matrix.norm() * solution.norm() + values.norm());
-	if (!std::isfinite(residual) ||
-	    residual > config.solve_residual_tolerance() * scale) {
-		return std::unexpected(RemezFailure::SolveResidualTooLarge);
-	}
-	auto coefficients = solution.head(size - 1).eval();
-	return RemezIterate<Real>{
-			RemezPolynomial<Real>{std::move(coefficients), domain},
-			solution(size - 1)};
+	return detail::solve_alternation_system_mapped(target, degree, *domain_map,
+	                                               references, config);
 }
 
-/** @brief Deterministic first exchange for a solved zero-amplitude seed. */
+/** @brief Deterministically insert one sample into a zero-amplitude seed. */
 template <critical_point::interval_real Real>
 [[nodiscard]] auto first_exchange(std::vector<Real> const& references,
-                                  Real global_extremum,
+                                  Real exchange_sample,
                                   std::size_t required)
 		-> std::expected<std::vector<Real>, RemezFailure> {
 	if (required == 0 || references.size() != required ||
-	    !std::isfinite(global_extremum) ||
+	    !std::isfinite(exchange_sample) ||
 	    std::ranges::adjacent_find(references, std::greater_equal{}) !=
 	        references.end() ||
-	    std::ranges::find(references, global_extremum) != references.end()) {
+	    std::ranges::find(references, exchange_sample) != references.end()) {
 		return std::unexpected(RemezFailure::ExchangeFailure);
 	}
 	auto candidates = std::vector<Real>{references.begin(), references.end()};
-	candidates.push_back(global_extremum);
+	candidates.push_back(exchange_sample);
 	std::ranges::sort(candidates);
-	auto const global = static_cast<std::size_t>(
-			std::ranges::find(candidates, global_extremum) - candidates.begin());
-	auto best_begin = std::optional<std::size_t>{};
-	auto best_span = Real{-1};
+	auto const inserted = static_cast<std::size_t>(
+			std::ranges::find(candidates, exchange_sample) - candidates.begin());
 	for (std::size_t begin = 0; begin + required <= candidates.size(); ++begin) {
 		auto const end = begin + required;
-		if (global < begin || global >= end) {
-			continue;
-		}
-		auto const span = candidates[end - 1] - candidates[begin];
-		if (!best_begin || span > best_span) {
-			best_begin = begin;
-			best_span = span;
+		if (inserted >= begin && inserted < end) {
+			return std::vector<Real>{
+					candidates.begin() + static_cast<std::ptrdiff_t>(begin),
+					candidates.begin() + static_cast<std::ptrdiff_t>(end)};
 		}
 	}
-	if (!best_begin) {
-		return std::unexpected(RemezFailure::ExchangeFailure);
-	}
-	return std::vector<Real>{
-			candidates.begin() + static_cast<std::ptrdiff_t>(*best_begin),
-			candidates.begin() + static_cast<std::ptrdiff_t>(*best_begin + required)};
+	return std::unexpected(RemezFailure::ExchangeFailure);
 }
 
 /**
- * @brief Pure full exchange: insert global, collapse sign runs, select a
- * window.
+ * @brief Pure full exchange: insert a point sample, collapse sign runs, select
+ * a window.
  */
 template <critical_point::interval_real Real>
 [[nodiscard]] auto exchange_alternation(
 		std::vector<AlternationWitness<Real>> const& extrema,
-		AlternationWitness<Real> const& global_extremum,
+		AlternationWitness<Real> const& exchange_sample,
 		std::size_t required)
 		-> std::expected<std::vector<AlternationWitness<Real>>, RemezFailure> {
-	if (required == 0 || global_extremum.sign() == ErrorSign::Inconclusive) {
+	if (required == 0 || exchange_sample.sign() == ErrorSign::Inconclusive) {
 		return std::unexpected(RemezFailure::ExchangeFailure);
 	}
 	auto candidates = std::vector<AlternationWitness<Real>>{};
 	candidates.reserve(extrema.size() + 1);
 	for (auto const& candidate : extrema) {
-		if (candidate.sign() != ErrorSign::Inconclusive &&
-		    candidate.point() != global_extremum.point()) {
+		if (candidate.sign() != ErrorSign::Inconclusive) {
 			candidates.push_back(candidate);
 		}
 	}
-	candidates.push_back(global_extremum);
+	candidates.push_back(exchange_sample);
 	std::ranges::sort(candidates, {}, &AlternationWitness<Real>::point);
 
-	auto collapsed = std::vector<AlternationWitness<Real>>{};
-	auto inserted_retained = false;
 	auto prefer = [&](auto const& incoming, auto const& retained) {
 		if (incoming.magnitude_lower_bound() != retained.magnitude_lower_bound()) {
 			return incoming.magnitude_lower_bound() >
@@ -709,10 +1003,12 @@ template <critical_point::interval_real Real>
 			return std::abs(incoming.sample_error()) >
 			       std::abs(retained.sample_error());
 		}
-		if (incoming.point() == global_extremum.point()) {
+		if (incoming.point() == exchange_sample.point() &&
+		    retained.point() != exchange_sample.point()) {
 			return true;
 		}
-		if (retained.point() == global_extremum.point()) {
+		if (retained.point() == exchange_sample.point() &&
+		    incoming.point() != exchange_sample.point()) {
 			return false;
 		}
 		if (incoming.endpoint() != retained.endpoint()) {
@@ -720,24 +1016,37 @@ template <critical_point::interval_real Real>
 		}
 		return incoming.point() < retained.point();
 	};
+	auto canonical = std::vector<AlternationWitness<Real>>{};
 	for (auto const& candidate : candidates) {
-		if (collapsed.empty() || collapsed.back().sign() != candidate.sign()) {
-			collapsed.push_back(candidate);
+		if (canonical.empty() || canonical.back().point() != candidate.point()) {
+			canonical.push_back(candidate);
 			continue;
 		}
-		if (prefer(candidate, collapsed.back())) {
+		if (canonical.back().sign() != candidate.sign()) {
+			return std::unexpected(RemezFailure::ExchangeFailure);
+		}
+		if (prefer(candidate, canonical.back())) {
+			canonical.back() = candidate;
+		}
+	}
+
+	auto collapsed = std::vector<AlternationWitness<Real>>{};
+	for (auto const& candidate : canonical) {
+		if (collapsed.empty() || collapsed.back().sign() != candidate.sign()) {
+			collapsed.push_back(candidate);
+		} else if (prefer(candidate, collapsed.back())) {
 			collapsed.back() = candidate;
 		}
 	}
-	inserted_retained =
-			std::ranges::find(collapsed, global_extremum.point(),
+	auto const inserted_retained =
+			std::ranges::find(collapsed, exchange_sample.point(),
 	                      &AlternationWitness<Real>::point) != collapsed.end();
 	if (!inserted_retained || collapsed.size() < required) {
 		return std::unexpected(RemezFailure::ExchangeFailure);
 	}
 
-	auto const global = static_cast<std::size_t>(
-			std::ranges::find(collapsed, global_extremum.point(),
+	auto const inserted = static_cast<std::size_t>(
+			std::ranges::find(collapsed, exchange_sample.point(),
 	                      &AlternationWitness<Real>::point) -
 			collapsed.begin());
 	auto best_begin = std::optional<std::size_t>{};
@@ -745,7 +1054,7 @@ template <critical_point::interval_real Real>
 	auto best_endpoints = std::size_t{};
 	for (std::size_t begin = 0; begin + required <= collapsed.size(); ++begin) {
 		auto const end = begin + required;
-		if (global < begin || global >= end) {
+		if (inserted < begin || inserted >= end) {
 			continue;
 		}
 		auto minimum = std::numeric_limits<Real>::infinity();
@@ -764,9 +1073,13 @@ template <critical_point::interval_real Real>
 	if (!best_begin) {
 		return std::unexpected(RemezFailure::ExchangeFailure);
 	}
-	return std::vector<AlternationWitness<Real>>{
+	auto result = std::vector<AlternationWitness<Real>>{
 			collapsed.begin() + static_cast<std::ptrdiff_t>(*best_begin),
 			collapsed.begin() + static_cast<std::ptrdiff_t>(*best_begin + required)};
+	if (!detail::strict_alternation<Real>(result)) {
+		return std::unexpected(RemezFailure::ExchangeFailure);
+	}
+	return result;
 }
 
 namespace detail {
@@ -826,8 +1139,15 @@ template <critical_point::interval_real Real, typename ErrorFunction>
 		result.upper_bound = std::max(result.upper_bound,
 		                              std::max(std::abs(image->lower_unchecked()),
 		                                       std::abs(image->upper_unchecked())));
-		auto candidate = make_witness(error, critical_point::qi::midpoint(box),
-		                              *image, false, result.point_evaluations);
+		auto const point = critical_point::qi::midpoint(box);
+		auto point_image = interval_value<Real>(
+				error, critical_point::interval_t<Real>::point(point));
+		++result.interval_evaluations;
+		if (!point_image) {
+			return std::unexpected(point_image.error());
+		}
+		auto candidate = make_witness(error, point, *point_image, false,
+		                              result.point_evaluations);
 		if (!candidate) {
 			return std::unexpected(candidate.error());
 		}
@@ -875,10 +1195,17 @@ template <critical_point::interval_real Real, typename ErrorFunction>
 	}
 
 	for (std::size_t i = 1; i < config.exchange_grid_size(); ++i) {
-		auto const point = domain.lower_unchecked() +
-		                   (domain.upper_unchecked() - domain.lower_unchecked()) *
-		                       static_cast<Real>(i) /
-		                       static_cast<Real>(config.exchange_grid_size());
+		auto point_result =
+				with_nearest_rounding([&]() -> std::expected<Real, RemezFailure> {
+					auto const fraction = static_cast<Real>(i) /
+			                          static_cast<Real>(config.exchange_grid_size());
+					return std::lerp(domain.lower_unchecked(), domain.upper_unchecked(),
+			                     fraction);
+				});
+		if (!point_result) {
+			return std::unexpected(point_result.error());
+		}
+		auto const point = *point_result;
 		auto image = interval_value<Real>(
 				error, critical_point::interval_t<Real>::point(point));
 		++result.interval_evaluations;
@@ -934,11 +1261,11 @@ template <critical_point::interval_real Real>
 			continue;
 		}
 		if (best == candidates.end() ||
-		    iterator->magnitude_upper_bound() > best->magnitude_upper_bound() ||
-		    (iterator->magnitude_upper_bound() == best->magnitude_upper_bound() &&
-		     std::abs(iterator->sample_error()) > std::abs(best->sample_error())) ||
-		    (iterator->magnitude_upper_bound() == best->magnitude_upper_bound() &&
-		     std::abs(iterator->sample_error()) == std::abs(best->sample_error()) &&
+		    std::abs(iterator->sample_error()) > std::abs(best->sample_error()) ||
+		    (std::abs(iterator->sample_error()) == std::abs(best->sample_error()) &&
+		     iterator->magnitude_lower_bound() > best->magnitude_lower_bound()) ||
+		    (std::abs(iterator->sample_error()) == std::abs(best->sample_error()) &&
+		     iterator->magnitude_lower_bound() == best->magnitude_lower_bound() &&
 		     iterator->point() < best->point())) {
 			best = iterator;
 		}
@@ -962,17 +1289,22 @@ template <critical_point::interval_real Real, typename Function>
 	if (degree < 0) {
 		return std::unexpected(RemezFailure::InvalidDegree);
 	}
-	if (!detail::valid_domain(domain)) {
-		return std::unexpected(RemezFailure::InvalidDomain);
+	auto domain_map = detail::RemezDomainMap<Real>::create(domain);
+	if (!domain_map) {
+		return std::unexpected(domain_map.error());
 	}
-	auto references = detail::initial_references(degree, domain);
+	auto initial_references = detail::initial_references(degree, *domain_map);
+	if (!initial_references) {
+		return std::unexpected(initial_references.error());
+	}
+	auto references = std::move(*initial_references);
 	auto point_evaluations = std::size_t{};
 	auto interval_evaluations = std::size_t{};
 
 	for (std::size_t iteration = 1; iteration <= config.max_iterations();
 	     ++iteration) {
-		auto iterate =
-				solve_alternation_system(target, degree, domain, references, config);
+		auto iterate = detail::solve_alternation_system_mapped(
+				target, degree, *domain_map, references, config);
 		if (!iterate) {
 			return std::unexpected(iterate.error());
 		}
@@ -1013,7 +1345,10 @@ template <critical_point::interval_real Real, typename Function>
 						midpoint_first ? -1 : static_cast<int>(midpoint_first.error()),
 						whole_second ? -1 : static_cast<int>(whole_second.error()));
 			}
-			return std::unexpected(RemezFailure::RootIsolationFailure);
+			auto const derivative_failure =
+					!midpoint_first ? midpoint_first.error() : whole_second.error();
+			return std::unexpected(
+					detail::root_failure(detail::derivative_error(derivative_failure)));
 		}
 		auto taylor_upper = [&]() -> std::expected<Real, RemezFailure> {
 			auto rounding = critical_point::qi::scoped_rounding::create();
@@ -1043,19 +1378,17 @@ template <critical_point::interval_real Real, typename Function>
 					whole_second->lower_unchecked(), whole_second->upper_unchecked(),
 					*taylor_upper);
 		}
-		if (*taylor_upper <= detail::gap_limit(config, *taylor_upper)) {
-			return RemezReport<Real>{
-					polynomial,
-					{},
-					Real{},
-					*taylor_upper,
-					RemezRigor::Rigorous,
-					RemezTermination::Certified,
-					RemezProofKind::ExactZeroGlobalBound,
-					iteration,
+		auto taylor_gap =
+				RemezGapCertificate<Real>::create(Real{}, *taylor_upper, config);
+		if (!taylor_gap) {
+			return std::unexpected(taylor_gap.error());
+		}
+		if (taylor_gap->certified()) {
+			return RemezReport<Real>::create(
+					polynomial, {}, Real{}, *taylor_upper, RemezTermination::Certified,
+					RemezProofKind::ExactZeroGlobalBound, iteration,
 					RemezWork{iteration, point_evaluations, interval_evaluations},
-					std::nullopt,
-					config};
+					std::nullopt, config);
 		}
 		auto roots = critical_point::isolate_roots<Real>(
 				domain, first_derivative, second_derivative, config.root_isolation());
@@ -1064,7 +1397,7 @@ template <critical_point::interval_real Real, typename Function>
 				spdlog::info("Remez stationary isolation failed: {}",
 				             static_cast<int>(roots.error()));
 			}
-			return std::unexpected(RemezFailure::RootIsolationFailure);
+			return std::unexpected(detail::root_failure(roots.error()));
 		}
 		auto evidence =
 				detail::collect_global_evidence(error, domain, *roots, config);
@@ -1089,16 +1422,21 @@ template <critical_point::interval_real Real, typename Function>
 		if (!std::isfinite(lower) || !std::isfinite(upper) || lower > upper) {
 			return std::unexpected(RemezFailure::ArithmeticInvariantFailure);
 		}
-		auto const gap = upper - lower;
-		auto const exact_zero =
-				evidence->whole_domain_upper <=
-				detail::gap_limit(config, evidence->whole_domain_upper);
+		auto gap_certificate =
+				RemezGapCertificate<Real>::create(lower, upper, config);
+		auto exact_zero_gap = RemezGapCertificate<Real>::create(
+				Real{}, evidence->whole_domain_upper, config);
+		if (!gap_certificate || !exact_zero_gap) {
+			return std::unexpected(!gap_certificate ? gap_certificate.error()
+			                                        : exact_zero_gap.error());
+		}
 		auto const root_complete =
 				roots->termination() == critical_point::IsolationTermination::Complete;
+		auto const exact_zero = root_complete && exact_zero_gap->certified();
 		auto const ordinary_certified =
 				root_complete && has_alternation &&
 				alternation->size() == static_cast<std::size_t>(degree) + 2 &&
-				gap <= detail::gap_limit(config, upper);
+				gap_certificate->certified();
 		if (exact_zero || ordinary_certified) {
 			auto proof = exact_zero ? RemezProofKind::ExactZeroGlobalBound
 			                        : RemezProofKind::StrictAlternation;
@@ -1106,70 +1444,47 @@ template <critical_point::interval_real Real, typename Function>
 			                               : std::move(*alternation);
 			auto proof_lower = exact_zero ? Real{} : lower;
 			auto proof_upper = exact_zero ? evidence->whole_domain_upper : upper;
-			return RemezReport<Real>{
-					polynomial,
-					std::move(proof_points),
-					proof_lower,
-					proof_upper,
-					RemezRigor::Rigorous,
-					RemezTermination::Certified,
-					proof,
-					iteration,
+			return RemezReport<Real>::create(
+					polynomial, std::move(proof_points), proof_lower, proof_upper,
+					RemezTermination::Certified, proof, iteration,
 					RemezWork{iteration, point_evaluations, interval_evaluations},
-					std::move(*roots),
-					config};
+					std::move(*roots), config);
 		}
 		if (iteration == config.max_iterations()) {
 			auto const termination =
 					root_complete ? RemezTermination::IterationLimit
 												: RemezTermination::StationaryIsolationIncomplete;
-			return RemezReport<Real>{
+			return RemezReport<Real>::create(
 					polynomial,
 					has_alternation ? std::move(*alternation)
 													: std::vector<AlternationWitness<Real>>{},
-					lower,
-					upper,
-					RemezRigor::Rigorous,
-					termination,
-					std::nullopt,
-					iteration,
+					lower, upper, termination, std::nullopt, iteration,
 					RemezWork{iteration, point_evaluations, interval_evaluations},
-					std::move(*roots),
-					config};
+					std::move(*roots), config);
 		}
 
-		auto global = detail::strongest_candidate<Real>(evidence->candidates);
-		if (!global) {
-			return RemezReport<Real>{
-					polynomial,
-					{},
-					lower,
-					upper,
-					RemezRigor::Rigorous,
+		auto exchange_sample =
+				detail::strongest_candidate<Real>(evidence->candidates);
+		if (!exchange_sample) {
+			return RemezReport<Real>::create(
+					polynomial, {}, lower, upper,
 					root_complete ? RemezTermination::InsufficientAlternation
 												: RemezTermination::StationaryIsolationIncomplete,
-					std::nullopt,
-					iteration,
+					std::nullopt, iteration,
 					RemezWork{iteration, point_evaluations, interval_evaluations},
-					std::move(*roots),
-					config};
+					std::move(*roots), config);
 		}
 		if (!has_alternation) {
-			auto exchanged =
-					first_exchange<Real>(references, global->point(), references.size());
+			auto exchanged = first_exchange<Real>(
+					references, exchange_sample->point(), references.size());
 			if (!exchanged) {
-				return RemezReport<Real>{
-						polynomial,
-						{},
-						lower,
-						upper,
-						RemezRigor::Rigorous,
-						RemezTermination::InsufficientAlternation,
-						std::nullopt,
-						iteration,
+				return RemezReport<Real>::create(
+						polynomial, {}, lower, upper,
+						root_complete ? RemezTermination::InsufficientAlternation
+													: RemezTermination::StationaryIsolationIncomplete,
+						std::nullopt, iteration,
 						RemezWork{iteration, point_evaluations, interval_evaluations},
-						std::move(*roots),
-						config};
+						std::move(*roots), config);
 			}
 			references = std::move(*exchanged);
 			continue;
@@ -1177,28 +1492,23 @@ template <critical_point::interval_real Real, typename Function>
 		auto candidates = std::move(evidence->candidates);
 		candidates.insert(candidates.end(), alternation->begin(),
 		                  alternation->end());
-		auto exchanged =
-				exchange_alternation<Real>(candidates, *global, references.size());
+		auto exchanged = exchange_alternation<Real>(candidates, *exchange_sample,
+		                                            references.size());
 		if (!exchanged) {
-			return RemezReport<Real>{
-					polynomial,
-					std::move(*alternation),
-					lower,
-					upper,
-					RemezRigor::Rigorous,
-					RemezTermination::InsufficientAlternation,
-					std::nullopt,
-					iteration,
+			return RemezReport<Real>::create(
+					polynomial, std::move(*alternation), lower, upper,
+					root_complete ? RemezTermination::InsufficientAlternation
+												: RemezTermination::StationaryIsolationIncomplete,
+					std::nullopt, iteration,
 					RemezWork{iteration, point_evaluations, interval_evaluations},
-					std::move(*roots),
-					config};
+					std::move(*roots), config);
 		}
 		references = *exchanged |
 		             std::views::transform(&AlternationWitness<Real>::point) |
 		             std::ranges::to<std::vector<Real>>();
 		if (config.verbose()) {
 			spdlog::info("Remez exchange {}: L={}, U={}, gap={}", iteration, lower,
-			             upper, gap);
+			             upper, gap_certificate->gap_upper_bound());
 		}
 	}
 	return std::unexpected(RemezFailure::ArithmeticInvariantFailure);

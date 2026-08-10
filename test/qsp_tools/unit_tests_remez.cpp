@@ -6,6 +6,7 @@
 #include <cfenv>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <ranges>
 #include <vector>
 
@@ -27,6 +28,13 @@ class rounding_restore {
  private:
 	int mode_{};
 };
+
+auto simulated_get_round() -> int {
+	return FE_UPWARD;
+}
+auto simulated_restore_failure(int mode) -> int {
+	return mode == FE_TONEAREST ? 0 : 1;
+}
 
 template <typename Function>
 auto target(Function function) {
@@ -81,6 +89,163 @@ static_assert(
                             double>);
 static_assert(
 		!CertifyingRemezFunction<decltype([](double x) { return x * x; }), double>);
+static_assert(!std::constructible_from<RemezPolynomial<double>,
+                                       Eigen::VectorXd,
+                                       detail::RemezDomainMap<double>>);
+static_assert(
+		!std::constructible_from<
+				RemezReport<double>,
+				RemezPolynomial<double>,
+				std::vector<AlternationWitness<double>>,
+				double,
+				double,
+				RemezGapCertificate<double>,
+				RemezTermination,
+				std::optional<RemezProofKind>,
+				std::size_t,
+				RemezWork,
+				std::optional<qsp_tools::critical_point::RootIsolationReport<double>>,
+				RemezConfig<double>>);
+
+TEST_CASE("Remez uses one coherent overflow-safe domain map",
+          "[unit][remez][domain-map]") {
+	auto linear_polynomial = [](interval_t<double> const& domain) {
+		auto coefficients = Eigen::VectorXd{2};
+		coefficients << 0.0, 1.0;
+		auto polynomial =
+				RemezPolynomial<double>::create(std::move(coefficients), domain);
+		REQUIRE(polynomial);
+		return *polynomial;
+	};
+
+	SECTION("singleton interval and scalar evaluation use identical constants") {
+		auto const domain = interval_t<double>{std::ldexp(1.0, -53), 1.0};
+		auto const polynomial = linear_polynomial(domain);
+		auto const scalar = polynomial.evaluate(0.5);
+		auto enclosure = interval_t<double>::empty();
+		{
+			auto rounding = qsp_tools::critical_point::qi::scoped_rounding::create();
+			REQUIRE(rounding);
+			enclosure = polynomial.evaluate(interval_t<double>::point(0.5));
+		}
+
+		REQUIRE(enclosure.contains(scalar));
+	}
+
+	SECTION("symmetric maximum domain retains both exact endpoint images") {
+		auto const maximum = std::numeric_limits<double>::max();
+		auto const polynomial =
+				linear_polynomial(interval_t<double>{-maximum, maximum});
+
+		REQUIRE(polynomial.evaluate(-maximum) == -1.0);
+		REQUIRE(polynomial.evaluate(maximum) == 1.0);
+	}
+
+	SECTION("near-one-sided maximum domain is finite and coherent through QR") {
+		auto const maximum = std::numeric_limits<double>::max();
+		auto const domain = interval_t<double>{maximum / 2.0, maximum};
+		auto const center =
+				std::midpoint(domain.lower_unchecked(), domain.upper_unchecked());
+		auto const scale = std::max(center - domain.lower_unchecked(),
+		                            domain.upper_unchecked() - center);
+		auto const mapped =
+				target([center, scale]<typename Scalar>(Scalar x) -> Scalar {
+					return Scalar{(x - Scalar{center}) / Scalar{scale}};
+				});
+
+		auto result = remez_approximation(mapped, 1, domain, config());
+
+		REQUIRE(result);
+		REQUIRE(result->termination() == RemezTermination::Certified);
+		REQUIRE_THAT(
+				result->polynomial().evaluate(domain.lower_unchecked()),
+				Catch::Matchers::WithinAbs(
+						mapped.evaluate_unchecked(domain.lower_unchecked()), 1e-14));
+		REQUIRE_THAT(
+				result->polynomial().evaluate(domain.upper_unchecked()),
+				Catch::Matchers::WithinAbs(
+						mapped.evaluate_unchecked(domain.upper_unchecked()), 1e-14));
+	}
+
+	SECTION("unresolvable reference geometry fails before QR") {
+		auto const lower = 1.0;
+		auto const upper = std::nextafter(lower, 2.0);
+		auto result = remez_approximation(
+				target([]<typename Scalar>(Scalar) -> Scalar { return Scalar{1.0}; }),
+				1, interval_t<double>{lower, upper}, config());
+
+		REQUIRE_FALSE(result);
+		REQUIRE(result.error() == RemezFailure::InvalidReferenceSet);
+	}
+}
+
+TEST_CASE("Remez gap certification uses outward interval evidence",
+          "[unit][remez][gap]") {
+	auto options = RemezOptions<double>{};
+	options.absolute_tolerance = std::nextafter(1.0, 0.0);
+	options.relative_tolerance = 0.0;
+	auto configured = RemezConfig<double>::create(options);
+	REQUIRE(configured);
+
+	auto const upper = 1.0;
+	auto const lower = std::ldexp(3.0, -55);
+	REQUIRE(upper - lower <= options.absolute_tolerance);
+
+	auto certificate =
+			RemezGapCertificate<double>::create(lower, upper, *configured);
+	REQUIRE(certificate);
+	REQUIRE(certificate->gap_upper_bound() == 1.0);
+	REQUIRE(certificate->tolerance_lower_bound() == options.absolute_tolerance);
+	REQUIRE_FALSE(certificate->certified());
+}
+
+TEST_CASE("Remez evidence is constructed only by checked factories",
+          "[unit][remez][report-invariants]") {
+	SECTION("polynomial and witness values are validated") {
+		auto empty = RemezPolynomial<double>::create(Eigen::VectorXd{},
+		                                             interval_t<double>{-1.0, 1.0});
+		REQUIRE_FALSE(empty);
+
+		auto coefficients = Eigen::VectorXd{1};
+		coefficients << std::numeric_limits<double>::infinity();
+		auto non_finite = RemezPolynomial<double>::create(
+				std::move(coefficients), interval_t<double>{-1.0, 1.0});
+		REQUIRE_FALSE(non_finite);
+
+		auto invalid_witness = AlternationWitness<double>::create(
+				0.0, interval_t<double>{1.0, 2.0}, 0.5);
+		REQUIRE_FALSE(invalid_witness);
+		REQUIRE(invalid_witness.error() == RemezFailure::InvalidIntervalEnclosure);
+	}
+
+	SECTION("inconsistent certified evidence is rejected") {
+		auto coefficients = Eigen::VectorXd{1};
+		coefficients << 0.0;
+		auto polynomial = RemezPolynomial<double>::create(
+				std::move(coefficients), interval_t<double>{-1.0, 1.0});
+		REQUIRE(polynomial);
+		auto const configured = config();
+
+		auto fabricated_exact = RemezReport<double>::create(
+				*polynomial, {witness(0.0, 0.5, 0.5, 0.5)}, 0.0, 0.0,
+				RemezTermination::Certified, RemezProofKind::ExactZeroGlobalBound, 1,
+				RemezWork{1, 1, 1}, std::nullopt, configured);
+		REQUIRE_FALSE(fabricated_exact);
+
+		auto missing_roots = RemezReport<double>::create(
+				*polynomial,
+				{witness(-1.0, -1.0, -1.0, -1.0), witness(1.0, 1.0, 1.0, 1.0)}, 1.0,
+				1.0, RemezTermination::Certified, RemezProofKind::StrictAlternation, 1,
+				RemezWork{1, 2, 2}, std::nullopt, configured);
+		REQUIRE_FALSE(missing_roots);
+
+		auto proof_without_certification = RemezReport<double>::create(
+				*polynomial, {}, 0.0, 0.0, RemezTermination::IterationLimit,
+				RemezProofKind::ExactZeroGlobalBound, 1, RemezWork{1, 1, 1},
+				std::nullopt, configured);
+		REQUIRE_FALSE(proof_without_certification);
+	}
+}
 
 TEST_CASE("Remez certifies the degree-zero minimax approximation of x squared",
           "[unit][remez][degree-zero][certification]") {
@@ -102,9 +267,7 @@ TEST_CASE("Remez certifies the degree-zero minimax approximation of x squared",
 	             Catch::Matchers::WithinAbs(0.5, 1e-10));
 	REQUIRE(report.lower_bound() <= 0.5);
 	REQUIRE(report.upper_bound() >= 0.5);
-	REQUIRE(report.gap() <=
-	        report.config().absolute_tolerance() +
-	            report.config().relative_tolerance() * report.upper_bound());
+	REQUIRE(report.gap_certificate().certified());
 	REQUIRE(report.alternation().size() == 2);
 	REQUIRE(strictly_alternates(report.alternation()));
 	REQUIRE(report.iterations() >= 2);
@@ -178,6 +341,41 @@ TEST_CASE("Remez retains rigorous bounds when stationary isolation is partial",
 	REQUIRE(result->upper_bound() >= 0.5);
 }
 
+TEST_CASE("Partial stationary isolation cannot certify a tight value image",
+          "[unit][remez][partial-exact-zero][certification]") {
+	auto root_config = RootIsolationConfig<double>::create({.target_width = 1e-8,
+	                                                        .max_work_items = 0,
+	                                                        .max_depth = 8,
+	                                                        .max_iterations = 8,
+	                                                        .max_queue_size = 8});
+	REQUIRE(root_config);
+	auto options = RemezOptions<double>{};
+	options.max_iterations = 1;
+	options.root_isolation = *root_config;
+	auto const tight_value_loose_derivative =
+			target([]<typename Scalar>(Scalar x) -> Scalar {
+				if constexpr (qsp_tools::autodiff_expr<Scalar>) {
+					auto image = Scalar{x * x};
+					image.val.val = interval_t<double>::point(0.0);
+					return image;
+				}
+				return Scalar{0.0};
+			});
+
+	auto result =
+			remez_approximation(tight_value_loose_derivative, 0,
+	                        interval_t<double>{-1.0, 1.0}, config(options));
+
+	REQUIRE(result);
+	REQUIRE(result->termination() ==
+	        RemezTermination::StationaryIsolationIncomplete);
+	REQUIRE_FALSE(result->proof_kind());
+	REQUIRE(result->root_isolation());
+	REQUIRE(result->root_isolation()->termination() ==
+	        IsolationTermination::Partial);
+	REQUIRE(result->upper_bound() <= 1e-12);
+}
+
 TEST_CASE("Remez iteration exhaustion returns evidence, never false success",
           "[unit][remez][runge][exhaustion]") {
 	auto options = RemezOptions<double>{};
@@ -213,7 +411,7 @@ TEST_CASE("Runge-family Remez performs multiple deterministic exchanges",
 
 	REQUIRE(first);
 	REQUIRE(second);
-	REQUIRE(first->iterations() > 1);
+	REQUIRE(first->iterations() >= 3);
 	REQUIRE(first->iterations() == second->iterations());
 	REQUIRE(first->termination() == second->termination());
 	REQUIRE(first->root_isolation());
@@ -282,6 +480,27 @@ TEST_CASE("Remez linear solves use round-to-nearest and restore the caller",
 	REQUIRE(std::fegetround() == FE_UPWARD);
 }
 
+TEST_CASE("Remez preserves root causes and detects failed rounding restoration",
+          "[unit][remez][cause-mapping][rounding]") {
+	using qsp_tools::critical_point::CriticalPointError;
+	REQUIRE(detail::root_failure(CriticalPointError::DirectedRoundingFailure) ==
+	        RemezFailure::DirectedRoundingFailure);
+	REQUIRE(detail::root_failure(CriticalPointError::CallbackFailure) ==
+	        RemezFailure::RootCallbackFailure);
+	REQUIRE(detail::root_failure(CriticalPointError::InvalidConfiguration) ==
+	        RemezFailure::RootInvalidConfiguration);
+	REQUIRE(
+			detail::root_failure(CriticalPointError::ArithmeticInvariantFailure) ==
+			RemezFailure::RootArithmeticFailure);
+
+	auto result = detail::with_nearest_rounding(
+			[]() -> std::expected<int, RemezFailure> { return 7; },
+			detail::RoundingOperations{.get_round = simulated_get_round,
+	                               .set_round = simulated_restore_failure});
+	REQUIRE_FALSE(result);
+	REQUIRE(result.error() == RemezFailure::RoundingModeFailure);
+}
+
 TEST_CASE("Remez exchange is ordered, alternating, and deterministic",
           "[unit][remez][exchange]") {
 	SECTION("first exchange replaces a zero-amplitude reference set") {
@@ -311,7 +530,7 @@ TEST_CASE("Remez exchange is ordered, alternating, and deterministic",
 		REQUIRE(exchanged->back().endpoint());
 	}
 
-	SECTION("ties retain the inserted global extremum deterministically") {
+	SECTION("ties retain the inserted exchange sample deterministically") {
 		auto extrema = std::vector<AlternationWitness<double>>{
 				witness(-1.0, 3.0, 3.0, 3.0, true), witness(0.0, -4.0, -4.0, -4.0),
 				witness(0.25, 5.0, 5.0, 5.0), witness(1.0, -6.0, -6.0, -6.0, true)};
@@ -331,6 +550,42 @@ TEST_CASE("Remez exchange is ordered, alternating, and deterministic",
 		REQUIRE(first->front().endpoint());
 		REQUIRE(first->back().endpoint());
 	}
+
+	SECTION("same-sign duplicate coordinates collapse deterministically") {
+		auto extrema = std::vector<AlternationWitness<double>>{
+				witness(-1.0, -3.0, -3.0, -3.0, true), witness(0.0, 2.0, 2.0, 2.0),
+				witness(0.0, 4.0, 4.0, 4.0), witness(1.0, -5.0, -5.0, -5.0, true)};
+		auto exchanged =
+				exchange_alternation(extrema, witness(0.5, -6.0, -6.0, -6.0), 3);
+
+		REQUIRE(exchanged);
+		REQUIRE(strictly_alternates(*exchanged));
+		auto duplicate =
+				std::ranges::find(*exchanged, 0.0, &AlternationWitness<double>::point);
+		REQUIRE(duplicate != exchanged->end());
+		REQUIRE(duplicate->sample_error() == 4.0);
+	}
+
+	SECTION("opposite-sign duplicate coordinates are rejected") {
+		auto extrema = std::vector<AlternationWitness<double>>{
+				witness(-1.0, -3.0, -3.0, -3.0, true), witness(0.0, 2.0, 2.0, 2.0),
+				witness(0.0, -4.0, -4.0, -4.0), witness(1.0, 5.0, 5.0, 5.0, true)};
+		auto exchanged =
+				exchange_alternation(extrema, witness(0.5, -6.0, -6.0, -6.0), 3);
+
+		REQUIRE_FALSE(exchanged);
+		REQUIRE(exchanged.error() == RemezFailure::ExchangeFailure);
+	}
+
+	SECTION(
+			"exchange guidance follows point samples rather than enclosure width") {
+		auto const candidates = std::vector<AlternationWitness<double>>{
+				witness(-0.5, 1.0, 100.0, 1.0), witness(0.5, 2.0, 2.0, 2.0)};
+		auto strongest = detail::strongest_candidate<double>(candidates);
+
+		REQUIRE(strongest);
+		REQUIRE(strongest->point() == 0.5);
+	}
 }
 
 TEST_CASE("Every certified Remez report proves its public invariant",
@@ -344,10 +599,10 @@ TEST_CASE("Every certified Remez report proves its public invariant",
 		}
 
 		REQUIRE(result->lower_bound() <= result->upper_bound());
-		REQUIRE(result->gap() == result->upper_bound() - result->lower_bound());
-		REQUIRE(result->gap() <=
-		        result->config().absolute_tolerance() +
-		            result->config().relative_tolerance() * result->upper_bound());
+		REQUIRE(result->gap() == result->gap_certificate().gap_upper_bound());
+		REQUIRE(result->gap_certificate().certified());
+		REQUIRE(result->gap_certificate().gap_upper_bound() <=
+		        result->gap_certificate().tolerance_lower_bound());
 		if (result->proof_kind() == RemezProofKind::StrictAlternation) {
 			REQUIRE(std::ranges::is_sorted(result->alternation(), {},
 			                               &AlternationWitness<double>::point));
