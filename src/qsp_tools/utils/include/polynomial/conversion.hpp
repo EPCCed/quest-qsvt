@@ -9,7 +9,8 @@ auto cheb_to_monomial(Polynomial<Scalar, Basis::Chebyshev> const& p)
 		-> std::expected<Polynomial<Scalar, Basis::Monomial>, PolynomialError> {
 	int const n = p.size();
 	if (n == 0) {
-		return Polynomial<Scalar, Basis::Monomial>{};
+		return Polynomial<Scalar, Basis::Monomial>{
+				typename Polynomial<Scalar, Basis::Monomial>::Vec{}, 0, p.params()};
 	}
 	auto vec_coeff = chebyshev::chebyshev_to_monomial(p.coeffs());
 	return Polynomial<Scalar, Basis::Monomial>{std::move(vec_coeff), 0,
@@ -21,7 +22,8 @@ auto monomial_to_cheb(Polynomial<Scalar, Basis::Monomial> const& p)
 		-> std::expected<Polynomial<Scalar, Basis::Chebyshev>, PolynomialError> {
 	int const n = p.size();
 	if (n == 0) {
-		return Polynomial<Scalar, Basis::Chebyshev>{};
+		return Polynomial<Scalar, Basis::Chebyshev>{
+				typename Polynomial<Scalar, Basis::Chebyshev>::Vec{}, 0, p.params()};
 	}
 	auto vec_coeff = chebyshev::monomial_to_chebyshev(p.coeffs());
 	return Polynomial<Scalar, Basis::Chebyshev>{std::move(vec_coeff), 0,
@@ -36,7 +38,8 @@ auto monomial_to_orthogonal(Polynomial<Scalar, Basis::Monomial> const& p)
 	using real_type = real_t<Scalar>;
 	int const n = p.size();
 	if (n == 0) {
-		return Polynomial<Scalar, To>{};
+		return Polynomial<Scalar, To>{typename Polynomial<Scalar, To>::Vec{}, 0,
+		                              p.params()};
 	}
 
 	// Build lower-triangular matrix L: mon = L * ortho
@@ -116,7 +119,8 @@ auto orthogonal_to_monomial(Polynomial<Scalar, From> const& p)
 	// Mirror of above: expand basis polynomials into monomials then combine.
 	int const n = p.size();
 	if (n == 0) {
-		return Polynomial<Scalar, Basis::Monomial>{};
+		return Polynomial<Scalar, Basis::Monomial>{
+				typename Polynomial<Scalar, Basis::Monomial>::Vec{}, 0, p.params()};
 	}
 
 	std::vector<Eigen::VectorX<Scalar>> P(static_cast<size_t>(n),

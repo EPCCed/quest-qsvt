@@ -248,6 +248,100 @@ TEST_CASE("Unparameterized bases ignore irrelevant parameter storage",
 	REQUIRE(*chained == 12.0);
 }
 
+TEST_CASE("Empty products preserve compatible orthogonal-family parameters",
+          "[unit][polynomial][parameters][empty-parameters]") {
+	using Params = polynomial::BasisParams<double>;
+
+	SECTION("Probabilists Hermite") {
+		auto const params =
+				Params::hermite(polynomial::HermiteConvention::Probabilists);
+		polynomial::Hermite<double> const empty{polynomial::Hermite<double>::Vec{},
+		                                        0, params};
+		polynomial::Hermite<double> const nonzero{{1.0, 2.0}, 0, params};
+		auto const product = empty * nonzero;
+
+		REQUIRE(product.has_value());
+		REQUIRE(product->size() == 0);
+		REQUIRE(product->params().hermite_convention() ==
+		        polynomial::HermiteConvention::Probabilists);
+		REQUIRE((*product + empty).has_value());
+	}
+
+	SECTION("Generalized Laguerre") {
+		auto const params = require_value(Params::laguerre(0.25));
+		polynomial::Laguerre<double> const empty{
+				polynomial::Laguerre<double>::Vec{}, 0, params};
+		polynomial::Laguerre<double> const nonzero{{1.0}, 0, params};
+		auto const product = empty * nonzero;
+
+		REQUIRE(product.has_value());
+		REQUIRE(product->size() == 0);
+		REQUIRE(product->params().laguerre_alpha() == 0.25);
+		REQUIRE((*product + empty).has_value());
+	}
+
+	SECTION("Jacobi") {
+		auto const params = require_value(Params::jacobi(2.0, 1.0));
+		polynomial::Jacobi<double> const empty{polynomial::Jacobi<double>::Vec{}, 0,
+		                                       params};
+		polynomial::Jacobi<double> const nonzero{{1.0}, 0, params};
+		auto const product = empty * nonzero;
+
+		REQUIRE(product.has_value());
+		REQUIRE(product->size() == 0);
+		REQUIRE(product->params().jacobi_alpha() == 2.0);
+		REQUIRE(product->params().jacobi_beta() == 1.0);
+		REQUIRE((*product + empty).has_value());
+	}
+}
+
+TEST_CASE("Empty orthogonal conversion round trips preserve parameters",
+          "[unit][polynomial][parameters][empty-parameters]") {
+	using Params = polynomial::BasisParams<double>;
+
+	SECTION("Probabilists Hermite") {
+		auto const params =
+				Params::hermite(polynomial::HermiteConvention::Probabilists);
+		polynomial::Hermite<double> const source{polynomial::Hermite<double>::Vec{},
+		                                         0, params};
+		auto const monomial =
+				require_value(source.convert_to<polynomial::Basis::Monomial>());
+		auto const restored =
+				require_value(monomial.convert_to<polynomial::Basis::Hermite>());
+
+		REQUIRE(restored.size() == 0);
+		REQUIRE(restored.params().hermite_convention() ==
+		        polynomial::HermiteConvention::Probabilists);
+	}
+
+	SECTION("Generalized Laguerre") {
+		auto const params = require_value(Params::laguerre(0.25));
+		polynomial::Laguerre<double> const source{
+				polynomial::Laguerre<double>::Vec{}, 0, params};
+		auto const monomial =
+				require_value(source.convert_to<polynomial::Basis::Monomial>());
+		auto const restored =
+				require_value(monomial.convert_to<polynomial::Basis::Laguerre>());
+
+		REQUIRE(restored.size() == 0);
+		REQUIRE(restored.params().laguerre_alpha() == 0.25);
+	}
+
+	SECTION("Jacobi") {
+		auto const params = require_value(Params::jacobi(2.0, 1.0));
+		polynomial::Jacobi<double> const source{polynomial::Jacobi<double>::Vec{},
+		                                        0, params};
+		auto const monomial =
+				require_value(source.convert_to<polynomial::Basis::Monomial>());
+		auto const restored =
+				require_value(monomial.convert_to<polynomial::Basis::Jacobi>());
+
+		REQUIRE(restored.size() == 0);
+		REQUIRE(restored.params().jacobi_alpha() == 2.0);
+		REQUIRE(restored.params().jacobi_beta() == 1.0);
+	}
+}
+
 TEST_CASE("Monomial companion matrices preserve polynomial roots",
           "[unit][polynomial][companion]") {
 	using Catch::Matchers::WithinAbs;

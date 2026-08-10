@@ -169,14 +169,18 @@ auto golden_maximize(F&& phi,
 		-> std::expected<std::pair<Real, Real>,
                      qsp_tools::golden_search::GoldenSearchError> {
 	auto neg_phi = [&](Real t) -> Real { return -phi(t); };
-	auto opt =
-			qsp_tools::golden_search::golden_section_minimise(neg_phi, L, U, cfg);
-	if (!opt) {
-		return std::unexpected(opt.error());
-	}
-	Real th = *opt;
-	Real val = phi(th);
-	return std::pair{th, val};
+	return qsp_tools::golden_search::golden_section_minimise(neg_phi, L, U, cfg)
+	    .and_then([&phi](Real theta)
+	                  -> std::expected<
+												std::pair<Real, Real>,
+												qsp_tools::golden_search::GoldenSearchError> {
+				Real const value = phi(theta);
+				if (!qsp_tools::golden_search::details::is_finite(value)) {
+					return std::unexpected(
+							qsp_tools::golden_search::GoldenSearchError::NonFiniteObjective);
+				}
+				return std::pair{theta, value};
+			});
 }
 }  // namespace details
 
@@ -261,50 +265,45 @@ auto sup_norm_on_disc(
 		peaks.resize(static_cast<size_t>(refine_peaks));
 	}
 
-	// 3) refine each peak using your golden_search
-	Real glob_best_val = best_val;
-	Real glob_best_th = best_th;
-
-	for (auto const& pk : peaks) {
-		Real center = Real(pk.idx) * dth;
-		Real L = details::wrap_0_2pi(center - dth);
-		Real U = details::wrap_0_2pi(center + dth);
-
-		auto refine_split =
-				[&](Real val_a, Real val_b) -> std::optional<std::pair<Real, Real>> {
-			auto got = details::golden_maximize(phi, val_a, val_b, cfg);
-			if (!got) {
-				spdlog::warn("golden refine failed ({}); skipping bracket",
-				             static_cast<int>(got.error()));
-				return std::nullopt;
-			}
-			return *got;
-		};
-		auto record_refined_peak =
-				[&](std::optional<std::pair<Real, Real>> const& refined) {
-					if (refined && refined->second > glob_best_val) {
-						glob_best_val = refined->second;
-						glob_best_th = refined->first;
-					}
-				};
-
-		// handle periodic wrap
-		if (U < L) {
-			auto left = refine_split(Real(0), U);
-			auto right = refine_split(L, twoPi);
-			if (left && (!right || left->second >= right->second)) {
-				record_refined_peak(left);
-			} else if (right) {
-				record_refined_peak(right);
-			}
-		} else {
-			record_refined_peak(refine_split(L, U));
+	// 3) refine each peak using golden search. Every bracket contributes to
+	// the result, so any optimizer failure makes the norm computation fail.
+	using Candidate = std::pair<Real, Real>;  // theta, value
+	auto refine_split =
+			[&](Real lower, Real upper) -> std::expected<Candidate, PolynomialError> {
+		return details::golden_maximize(phi, lower, upper, cfg)
+		    .transform_error([](auto error) {
+					spdlog::warn("golden refinement failed ({})",
+			                 static_cast<int>(error));
+					return PolynomialError::InvalidArgument;
+				});
+	};
+	auto refine_peak =
+			[&](Peak const& peak) -> std::expected<Candidate, PolynomialError> {
+		Real const center = Real(peak.idx) * dth;
+		Real const lower = details::wrap_0_2pi(center - dth);
+		Real const upper = details::wrap_0_2pi(center + dth);
+		if (upper < lower) {
+			return refine_split(Real(0), upper).and_then([&](Candidate left) {
+				return refine_split(lower, twoPi).transform([left](Candidate right) {
+					return left.second >= right.second ? left : right;
+				});
+			});
 		}
-	}
+		return refine_split(lower, upper);
+	};
 
-	C z_star = z_of(details::wrap_0_2pi(glob_best_th));
-	return DiscSupNormResultGS<Scalar>{glob_best_val, z_star,
-	                                   details::wrap_0_2pi(glob_best_th)};
+	std::expected<Candidate, PolynomialError> best{Candidate{best_th, best_val}};
+	for (auto const& peak : peaks) {
+		best = std::move(best).and_then([&](Candidate current) {
+			return refine_peak(peak).transform([current](Candidate refined) {
+				return refined.second > current.second ? refined : current;
+			});
+		});
+	}
+	return std::move(best).transform([&](Candidate candidate) {
+		Real const theta = details::wrap_0_2pi(candidate.first);
+		return DiscSupNormResultGS<Scalar>{candidate.second, z_of(theta), theta};
+	});
 }
 
 }  // namespace qsp_tools::polynomial

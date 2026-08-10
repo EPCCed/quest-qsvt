@@ -25,6 +25,10 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 	if (!detail::compatible_basis_params(a, b)) {
 		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 	}
+	if (a.size() == 0 || b.size() == 0) {
+		return Polynomial<Scalar, B>{typename Polynomial<Scalar, B>::Vec{}, 0,
+		                             a.params()};
+	}
 	using real_type = real_t<Scalar>;
 	using complex_type = std::complex<real_type>;
 
@@ -32,10 +36,6 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 	auto [emin_b, emax_b] = b.allocated_range();
 	int const emin = emin_a + emin_b;
 	int const n = a.size() + b.size() - 1;
-	if (n <= 0) {
-		return Polynomial<Scalar, B>{};
-	}
-
 	if (a.size() == 1) {
 		auto a_coeff = a.coeffs_dense()[0];
 		auto b_coeffs = b.coeffs_dense();
@@ -121,7 +121,8 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 	int const na = a.size();
 	int const nb = b.size();
 	if (na == 0 || nb == 0) {
-		return Polynomial<Scalar, B>{};
+		return Polynomial<Scalar, B>{typename Polynomial<Scalar, B>::Vec{}, 0,
+		                             a.params()};
 	}
 	int const N = na + nb - 1;
 
@@ -186,7 +187,8 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 	int const na = a.size();
 	int const nb = b.size();
 	if (na == 0 || nb == 0) {
-		return Polynomial<Scalar, B>{};
+		return Polynomial<Scalar, B>{typename Polynomial<Scalar, B>::Vec{}, 0,
+		                             a.params()};
 	}
 
 	Vec c = Vec::Zero(na + nb - 1);
@@ -213,7 +215,8 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 	int const na = a.size();
 	int const nb = b.size();
 	if (na == 0 || nb == 0) {
-		return Polynomial<Scalar, B>{};
+		return Polynomial<Scalar, B>{typename Polynomial<Scalar, B>::Vec{}, 0,
+		                             a.params()};
 	}
 
 	bool const phys =
@@ -269,6 +272,10 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
 	if (!detail::compatible_basis_params(a, b)) {
 		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
+	}
+	if (a.size() == 0 || b.size() == 0) {
+		return Polynomial<Scalar, B>{typename Polynomial<Scalar, B>::Vec{}, 0,
+		                             a.params()};
 	}
 	return a.template convert_to<Basis::Monomial>().and_then(
 			[&b](auto const& lhs_monomial) {

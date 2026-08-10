@@ -84,6 +84,32 @@ TEST_CASE("sup_norm_on_disc_golden: invalid inputs handled",
 	CHECK_FALSE(bad.has_value());
 }
 
+TEST_CASE("sup_norm_on_disc propagates golden refinement failures",
+          "[unit][supnorm][disc][golden][refinement-errors]") {
+	using Pc = Monomial<std::complex<double>>;
+	Pc const p{{{1.0, 0.0}, {0.3, 0.2}, {-0.1, 0.05}}};
+
+	SECTION("Malformed optimizer configuration") {
+		auto const result = sup_norm_on_disc<std::complex<double>, Basis::Monomial>(
+				p, {0.0, 0.0}, 1.0,
+				/*coarse_N=*/32,
+				/*refine_peaks=*/2, {.tolerance = 0.0, .max_iterations = 100});
+
+		REQUIRE_FALSE(result.has_value());
+		REQUIRE(result.error() == PolynomialError::InvalidArgument);
+	}
+
+	SECTION("Iteration exhaustion") {
+		auto const result = sup_norm_on_disc<std::complex<double>, Basis::Monomial>(
+				p, {0.0, 0.0}, 1.0,
+				/*coarse_N=*/32,
+				/*refine_peaks=*/2, {.tolerance = 1e-12, .max_iterations = 0});
+
+		REQUIRE_FALSE(result.has_value());
+		REQUIRE(result.error() == PolynomialError::InvalidArgument);
+	}
+}
+
 // ------------------------------------------------------------------------------------------
 // Cross-check: interval vs brute for random small polynomials (monomial)
 // ------------------------------------------------------------------------------------------
