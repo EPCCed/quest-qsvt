@@ -651,11 +651,15 @@ class CriticalPointFinder {
 					candidate_is_strictly_interior &&
 					critical_finder_detail::third_derivative_direction(provisional) !=
 							critical_finder_detail::ThirdDerivativeDirection::None;
+			auto const zero_region_conflict = std::ranges::any_of(
+					isolation->zero_regions(), [&](auto const& zero_region) {
+						return zero_region.interval().overlaps(classification_domain);
+					});
 			auto const [proof_kind, uniqueness_domain] =
 					critical_finder_detail::select_classification_proof(
 							provisional, candidate.exact_point,
 							stationary_neighborhood_complete, strict_third_certificate,
-							!isolation->zero_regions().empty(), classification_domain);
+							zero_region_conflict, classification_domain);
 			auto evidence = make_evidence(proof_kind, uniqueness_domain);
 			points.emplace_back(candidate.location,
 			                    critical_finder_detail::classify(evidence),

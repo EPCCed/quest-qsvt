@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <expected>
 #include <type_traits>
@@ -515,6 +516,63 @@ TEST_CASE(
 	REQUIRE(qi::same_interval(
 			report->root_isolation().zero_regions().front().interval(),
 			interval_type{-1.0, 1.0}));
+}
+
+TEST_CASE("a disjoint zero region does not veto an exact candidate certificate",
+          "[unit][critical_point][classification][zero_region]") {
+	auto first = [](interval_type const& x) {
+		auto evaluate_left = [](interval_type const& left) {
+			auto const polynomial = left * (left - 0.25);
+			auto const taper = interval_type::point(0.75) - left;
+			return polynomial * qi::square(taper);
+		};
+		if (x.lower_unchecked() >= 0.75) {
+			return interval_type::point(0.0);
+		}
+		if (x.upper_unchecked() <= 0.75) {
+			return evaluate_left(x);
+		}
+		return qi::hull(evaluate_left(interval_type{x.lower_unchecked(), 0.75}),
+		                interval_type::point(0.0));
+	};
+	auto second = [](interval_type const& x) {
+		auto evaluate_left = [](interval_type const& left) {
+			auto const polynomial = left * (left - 0.25);
+			auto const taper = interval_type::point(0.75) - left;
+			return (2.0 * left - 0.25) * qi::square(taper) - 2.0 * polynomial * taper;
+		};
+		if (x.lower_unchecked() >= 0.75) {
+			return interval_type::point(0.0);
+		}
+		if (x.upper_unchecked() <= 0.75) {
+			return evaluate_left(x);
+		}
+		return qi::hull(evaluate_left(interval_type{x.lower_unchecked(), 0.75}),
+		                interval_type::point(0.0));
+	};
+	auto const config = make_config({.target_width = 1e-6,
+	                                 .max_work_items = 512,
+	                                 .max_depth = 64,
+	                                 .max_iterations = 64,
+	                                 .max_queue_size = 512});
+	auto report = classify(first, second, config);
+
+	REQUIRE(report);
+	REQUIRE_FALSE(report->root_isolation().zero_regions().empty());
+	REQUIRE(report->critical_points().size() >= 2);
+	auto const& candidate = report->critical_points().front();
+	REQUIRE(qi::same_interval(candidate.location(), interval_type::point(0.0)));
+	auto const& evidence = candidate.classification_evidence();
+	auto const classification_domain =
+			interval_type{evidence.left_neighborhood().lower_unchecked(),
+	                  evidence.right_neighborhood().upper_unchecked()};
+	REQUIRE(std::ranges::none_of(
+			report->root_isolation().zero_regions(), [&](auto const& zero_region) {
+				return zero_region.interval().overlaps(classification_domain);
+			}));
+	REQUIRE(candidate.type() == CriticalPointType::LocalMaximum);
+	REQUIRE(evidence.proof_kind() ==
+	        ClassificationProofKind::ExactStationaryMonotonicity);
 }
 
 TEST_CASE("a stationary-root-free derivative is a normal complete report",
