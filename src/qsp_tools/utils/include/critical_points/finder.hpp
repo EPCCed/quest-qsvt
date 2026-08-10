@@ -329,13 +329,22 @@ template <interval_real T>
 [[nodiscard]] auto collect_candidates(RootIsolationReport<T> const& isolation)
 		-> std::vector<StationaryCandidate<T>> {
 	auto candidates = std::vector<StationaryCandidate<T>>{};
+	auto const overlaps_zero_region = [&](interval_t<T> const& location) {
+		return std::ranges::any_of(
+				isolation.zero_regions(), [&](auto const& zero_region) {
+					return zero_region.interval().overlaps(location);
+				});
+	};
 	for (auto const& root : isolation.certified_roots()) {
-		candidates.push_back({root.interval(), root.interval().singleton()});
+		if (!overlaps_zero_region(root.interval())) {
+			candidates.push_back({root.interval(), root.interval().singleton()});
+		}
 	}
 	for (auto const& region : isolation.unresolved_regions()) {
 		auto const& existence_domain = region.evidence_domains().existence();
 		if (!region.evidence().existence() || !existence_domain ||
-		    !existence_domain->singleton()) {
+		    !existence_domain->singleton() ||
+		    overlaps_zero_region(*existence_domain)) {
 			continue;
 		}
 		if (std::ranges::none_of(candidates, [&](auto const& candidate) {
@@ -429,24 +438,23 @@ template <interval_real T>
 		interval_t<T> const& classification_domain)
 		-> std::pair<std::optional<ClassificationProofKind>,
                  std::optional<interval_t<T>>> {
-	if (zero_region_conflict) {
-		return {};
-	}
-	if (strict_third_certificate) {
-		return {ClassificationProofKind::StrictThirdDerivativeMonotonicity,
-		        classification_domain};
-	}
 	auto const minimum = minimum_direction(evidence);
 	auto const maximum = maximum_direction(evidence);
-	if (exact_stationary_point && minimum != maximum) {
-		return {ClassificationProofKind::ExactStationaryMonotonicity, std::nullopt};
-	}
 	auto const complete_one_sided_proof = minimum != maximum ||
 	                                      positive_inflection_proof(evidence) ||
 	                                      negative_inflection_proof(evidence);
-	if (stationary_neighborhood_complete && complete_one_sided_proof) {
-		return {ClassificationProofKind::CompleteStationaryNeighborhood,
-		        classification_domain};
+	if (!zero_region_conflict) {
+		if (strict_third_certificate) {
+			return {ClassificationProofKind::StrictThirdDerivativeMonotonicity,
+			        classification_domain};
+		}
+		if (stationary_neighborhood_complete && complete_one_sided_proof) {
+			return {ClassificationProofKind::CompleteStationaryNeighborhood,
+			        classification_domain};
+		}
+	}
+	if (exact_stationary_point && minimum != maximum) {
+		return {ClassificationProofKind::ExactStationaryMonotonicity, std::nullopt};
 	}
 	return {};
 }
@@ -597,7 +605,8 @@ class CriticalPointFinder {
 							classification_domain.upper_unchecked();
 			auto left_third = std::optional<interval_t<T>>{};
 			auto right_third = std::optional<interval_t<T>>{};
-			if constexpr (std::remove_cvref_t<Derivatives>::template supports<3>) {
+			if constexpr (shared_interval_derivative_bundle_for<Derivatives, T, 1, 2,
+			                                                    3>) {
 				if (candidate.exact_point && candidate_is_strictly_interior) {
 					auto left_image = critical_finder_detail::evaluate_derivative<3>(
 							derivatives_, left);
@@ -637,17 +646,14 @@ class CriticalPointFinder {
 								uniqueness_domain};
 					};
 			auto provisional = make_evidence(std::nullopt, std::nullopt);
-			auto const stationary_neighborhood_complete =
-					isolation->termination() == IsolationTermination::Complete;
-			using provenance_type =
-					typename std::remove_cvref_t<Derivatives>::provenance_type;
-			constexpr auto shared_provenance =
-					std::same_as<provenance_type,
-			                 generated_interval_derivative_provenance> ||
-					std::same_as<provenance_type,
-			                 declared_shared_interval_derivative_provenance>;
+			auto const stationary_neighborhood_complete = std::ranges::none_of(
+					isolation->unresolved_regions(), [&](auto const& unresolved) {
+						return unresolved.interval().overlaps(classification_domain);
+					});
+			constexpr auto shared_third_derivative =
+					shared_interval_derivative_bundle_for<Derivatives, T, 1, 2, 3>;
 			auto const strict_third_certificate =
-					shared_provenance && candidate.exact_point &&
+					shared_third_derivative && candidate.exact_point &&
 					candidate_is_strictly_interior &&
 					critical_finder_detail::third_derivative_direction(provisional) !=
 							critical_finder_detail::ThirdDerivativeDirection::None;
@@ -686,11 +692,17 @@ template <interval_real T, typename Derivatives>
 /**
  * @brief Generate a shared first-through-third bundle from a scalar function.
  *
- * Provenance-bearing bundles missing a mandatory order are rejected instead of
- * being interpreted as scalar functions.
+ * Factory-owned bundles missing a mandatory order are rejected instead of being
+ * interpreted as scalar functions.
+ *
+ * @pre All scalar, interval, and order-3 autodiff invocations of `function`
+ * represent the same mathematical function.
+ * @pre That mathematical function is sufficiently smooth through order 3.
+ * Type-dependent semantic branching that changes the represented function
+ * violates this contract.
  */
 template <interval_real T, typename Function>
-	requires(!shared_interval_derivative_bundle_for<Function, T, 1, 2>) &&
+	requires(!interval_derivative_bundle_for<Function, T, 1, 2>) &&
           (!shared_interval_derivative_bundle_for<Function, T>)
 [[nodiscard]] auto make_critical_point_finder(
 		Function function,

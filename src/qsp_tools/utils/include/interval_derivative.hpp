@@ -129,7 +129,19 @@ template <std::size_t... Orders>
 concept valid_interval_derivative_orders =
 		interval_derivative_detail::valid_order_pack<Orders...>();
 
-/** @brief Build validated evaluators for the requested derivative orders. */
+/**
+ * @brief Build evaluators for the requested derivative orders from one
+ * callable.
+ *
+ * Every supported order is extracted from one invocation instantiated with the
+ * maximum-order autodiff argument type.
+ *
+ * @pre All scalar, interval, and maximum-order autodiff invocations of
+ * `function` represent the same mathematical function.
+ * @pre That mathematical function is sufficiently smooth for the maximum
+ * requested derivative order. Type-dependent semantic branching that changes
+ * the represented function violates this contract.
+ */
 template <std::size_t... Orders, typename Function>
 	requires valid_interval_derivative_orders<Orders...>
 [[nodiscard]] auto make_interval_derivatives(Function&& function);
@@ -148,6 +160,9 @@ template <std::size_t... Orders, typename... Callbacks>
 [[nodiscard]] auto make_shared_interval_derivatives(Callbacks&&... callbacks);
 
 namespace interval_derivative_detail {
+
+template <typename>
+struct is_factory_owned_interval_derivative_bundle : std::false_type {};
 
 template <interval_real T>
 [[nodiscard]] auto validate_derivative_image(interval_t<T> image)
@@ -183,6 +198,7 @@ class GeneratedIntervalDerivativeBundle {
 
  public:
 	using provenance_type = generated_interval_derivative_provenance;
+	static constexpr std::size_t maximum_order = std::array{Orders...}.back();
 
 	template <std::size_t Order>
 	static constexpr bool supports =
@@ -202,7 +218,7 @@ class GeneratedIntervalDerivativeBundle {
 		}
 		try {
 			using dual_type =
-					autodiff::HigherOrderDual<Order, interval_t<scalar_type>>;
+					autodiff::HigherOrderDual<maximum_order, interval_t<scalar_type>>;
 			dual_type x{interval_derivative_detail::make_derivative_seed(value)};
 			auto image = autodiff::derivative<Order>(function_, autodiff::wrt(x),
 			                                         autodiff::at(x));
@@ -223,6 +239,11 @@ template <std::size_t... Orders, typename Function>
 			GeneratedIntervalDerivativeBundle<std::decay_t<Function>, Orders...>;
 	return bundle_type{std::forward<Function>(function)};
 }
+
+template <typename Function, std::size_t... Orders>
+	requires valid_interval_derivative_orders<Orders...>
+struct is_factory_owned_interval_derivative_bundle<
+		GeneratedIntervalDerivativeBundle<Function, Orders...>> : std::true_type {};
 
 template <std::size_t Order, std::size_t... Orders>
 [[nodiscard]] consteval auto order_index() -> std::size_t {
@@ -322,6 +343,12 @@ template <std::size_t... Orders, typename... Callbacks>
 	return bundle_type{callback_tuple{std::forward<Callbacks>(callbacks)...}};
 }
 
+template <typename CallbackTuple, std::size_t... Orders>
+	requires valid_interval_derivative_orders<Orders...>
+struct is_factory_owned_interval_derivative_bundle<
+		SharedIntervalDerivativeBundle<CallbackTuple, Orders...>> : std::true_type {
+};
+
 }  // namespace interval_derivative_detail
 
 /** @brief Require a bundle to evaluate one requested derivative order. */
@@ -340,15 +367,13 @@ concept interval_derivative_bundle_for =
 		interval_real<T> &&
 		(interval_derivative_evaluator_for<Bundle, Orders, T> && ...);
 
-/** @brief Require a generated or declared bundle with shared provenance. */
+/** @brief Require an exact factory-owned generated or declared bundle. */
 template <typename Bundle, typename T, std::size_t... Orders>
 concept shared_interval_derivative_bundle_for =
-		interval_real<T> && interval_derivative_bundle_for<Bundle, T, Orders...> &&
-		requires { typename std::remove_cvref_t<Bundle>::provenance_type; } &&
-		(std::same_as<typename std::remove_cvref_t<Bundle>::provenance_type,
-                  generated_interval_derivative_provenance> ||
-     std::same_as<typename std::remove_cvref_t<Bundle>::provenance_type,
-                  declared_shared_interval_derivative_provenance>);
+		interval_real<T> &&
+		interval_derivative_detail::is_factory_owned_interval_derivative_bundle<
+				std::remove_cvref_t<Bundle>>::value &&
+		interval_derivative_bundle_for<Bundle, T, Orders...>;
 
 template <std::size_t... Orders, typename Function>
 	requires valid_interval_derivative_orders<Orders...>

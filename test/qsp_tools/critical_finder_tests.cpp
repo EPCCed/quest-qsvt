@@ -27,6 +27,20 @@ struct interval_callback {
 	}
 };
 
+struct forged_shared_derivatives {
+	using provenance_type =
+			qsp_tools::critical_point::declared_shared_interval_derivative_provenance;
+
+	template <std::size_t>
+	static constexpr bool supports = true;
+
+	template <std::size_t Order>
+	[[nodiscard]] auto evaluate(interval_type const&) const
+			-> IntervalDerivativeEvaluation<double> {
+		return interval_type::point(static_cast<double>(Order));
+	}
+};
+
 template <typename Derivatives>
 concept can_make_finder = requires(Derivatives derivatives) {
 	qsp_tools::critical_point::make_critical_point_finder<double>(
@@ -89,6 +103,12 @@ TEST_CASE("finder construction requires a shared first-and-second bundle",
 	STATIC_REQUIRE_FALSE(can_make_finder<second_third>);
 	STATIC_REQUIRE(can_make_finder<first_second>);
 	STATIC_REQUIRE_FALSE(first_second::template supports<3>);
+	STATIC_REQUIRE(qsp_tools::critical_point::interval_derivative_bundle_for<
+								 forged_shared_derivatives, double, 1, 2, 3>);
+	STATIC_REQUIRE_FALSE(
+			qsp_tools::critical_point::shared_interval_derivative_bundle_for<
+					forged_shared_derivatives, double, 1, 2, 3>);
+	STATIC_REQUIRE_FALSE(can_make_finder<forged_shared_derivatives>);
 }
 
 TEST_CASE("one-sided first-derivative evidence certifies a quadratic minimum",
@@ -245,7 +265,7 @@ TEST_CASE(
 
 TEST_CASE(
 		"negative strict third-derivative monotonicity certifies a repeated cubic "
-    "root",
+		"root",
 		"[unit][critical_point][classification][inflection][third_derivative]") {
 	auto const config = make_config({.target_width = 1e-6,
 	                                 .max_work_items = 512,
@@ -503,6 +523,67 @@ TEST_CASE("coarse partial stationary evidence remains undetermined",
 	        CriticalPointType::Undetermined);
 }
 
+TEST_CASE("classification completeness is local to each candidate domain",
+          "[unit][critical_point][classification][partial][local_complete]") {
+	auto const config = make_config({.target_width = 1e-6,
+	                                 .max_work_items = 512,
+	                                 .max_depth = 64,
+	                                 .max_iterations = 64,
+	                                 .max_queue_size = 512});
+	auto report = classify(
+			[](interval_type const& x) {
+				return x * (x - 0.5) * qi::square(x - 0.75);
+			},
+			[](interval_type const& x) {
+				return (2.0 * x - 0.5) * qi::square(x - 0.75) +
+		           2.0 * (x - 0.75) * x * (x - 0.5);
+			},
+			config);
+
+	REQUIRE(report);
+	REQUIRE(report->termination() == IsolationTermination::Partial);
+	REQUIRE_FALSE(report->root_isolation().unresolved_regions().empty());
+	auto const resolved_candidate =
+			std::ranges::find_if(report->critical_points(), [](auto const& point) {
+				return qi::same_interval(point.location(), interval_type::point(0.0));
+			});
+	REQUIRE(resolved_candidate != report->critical_points().end());
+	auto const& resolved_evidence = resolved_candidate->classification_evidence();
+	auto const resolved_domain =
+			interval_type{resolved_evidence.left_neighborhood().lower_unchecked(),
+	                  resolved_evidence.right_neighborhood().upper_unchecked()};
+	REQUIRE(std::ranges::none_of(report->root_isolation().unresolved_regions(),
+	                             [&](auto const& unresolved) {
+																 return unresolved.interval().overlaps(
+																		 resolved_domain);
+															 }));
+	REQUIRE(resolved_candidate->type() == CriticalPointType::LocalMaximum);
+	REQUIRE(resolved_evidence.proof_kind() ==
+	        ClassificationProofKind::CompleteStationaryNeighborhood);
+	REQUIRE(resolved_evidence.stationary_uniqueness_domain());
+	REQUIRE(qi::same_interval(*resolved_evidence.stationary_uniqueness_domain(),
+	                          resolved_domain));
+
+	auto const unresolved_candidate = std::ranges::find_if(
+			report->critical_points(),
+			[](auto const& point) { return point.location().contains(0.75); });
+	REQUIRE(unresolved_candidate != report->critical_points().end());
+	auto const& unresolved_evidence =
+			unresolved_candidate->classification_evidence();
+	auto const unresolved_domain =
+			interval_type{unresolved_evidence.left_neighborhood().lower_unchecked(),
+	                  unresolved_evidence.right_neighborhood().upper_unchecked()};
+	REQUIRE(std::ranges::any_of(report->root_isolation().unresolved_regions(),
+	                            [&](auto const& unresolved) {
+																return unresolved.interval().overlaps(
+																		unresolved_domain);
+															}));
+	REQUIRE(unresolved_candidate->type() == CriticalPointType::Undetermined);
+	REQUIRE(unresolved_evidence.proof_kind() !=
+	        ClassificationProofKind::CompleteStationaryNeighborhood);
+	REQUIRE_FALSE(unresolved_evidence.stationary_uniqueness_domain());
+}
+
 TEST_CASE(
 		"an exact-zero derivative interval is retained without fabricated points",
 		"[unit][critical_point][classification][zero_region]") {
@@ -521,34 +602,52 @@ TEST_CASE(
 TEST_CASE("a disjoint zero region does not veto an exact candidate certificate",
           "[unit][critical_point][classification][zero_region]") {
 	auto first = [](interval_type const& x) {
-		auto evaluate_left = [](interval_type const& left) {
-			auto const polynomial = left * (left - 0.25);
-			auto const taper = interval_type::point(0.75) - left;
-			return polynomial * qi::square(taper);
+		auto image = interval_type::empty();
+		auto append = [&](interval_type const& segment,
+		                  auto const& evaluate_segment) {
+			auto const part = qi::intersection(x, segment);
+			if (!part.is_empty()) {
+				image = qi::hull(image, evaluate_segment(part));
+			}
 		};
-		if (x.lower_unchecked() >= 0.75) {
-			return interval_type::point(0.0);
-		}
-		if (x.upper_unchecked() <= 0.75) {
-			return evaluate_left(x);
-		}
-		return qi::hull(evaluate_left(interval_type{x.lower_unchecked(), 0.75}),
-		                interval_type::point(0.0));
+		append(interval_type{-1.0, 0.05},
+		       [](interval_type const& part) { return -part; });
+		append(interval_type{0.05, 0.2}, [](interval_type const& part) {
+			return (20.0 / 3.0) * qi::square(part - 0.125) - 7.0 / 80.0;
+		});
+		append(interval_type{0.2, 0.5},
+		       [](interval_type const& part) { return part - 0.25; });
+		append(interval_type{0.5, 0.75}, [](interval_type const& part) {
+			auto const parameter = 4.0 * part - 2.0;
+			return 0.25 * qi::square(1.0 - parameter) * (3.0 * parameter + 1.0);
+		});
+		append(interval_type{0.75, 1.0},
+		       [](interval_type const&) { return interval_type::point(0.0); });
+		return image;
 	};
 	auto second = [](interval_type const& x) {
-		auto evaluate_left = [](interval_type const& left) {
-			auto const polynomial = left * (left - 0.25);
-			auto const taper = interval_type::point(0.75) - left;
-			return (2.0 * left - 0.25) * qi::square(taper) - 2.0 * polynomial * taper;
+		auto image = interval_type::empty();
+		auto append = [&](interval_type const& segment,
+		                  auto const& evaluate_segment) {
+			auto const part = qi::intersection(x, segment);
+			if (!part.is_empty()) {
+				image = qi::hull(image, evaluate_segment(part));
+			}
 		};
-		if (x.lower_unchecked() >= 0.75) {
-			return interval_type::point(0.0);
-		}
-		if (x.upper_unchecked() <= 0.75) {
-			return evaluate_left(x);
-		}
-		return qi::hull(evaluate_left(interval_type{x.lower_unchecked(), 0.75}),
-		                interval_type::point(0.0));
+		append(interval_type{-1.0, 0.05},
+		       [](interval_type const&) { return interval_type::point(-1.0); });
+		append(interval_type{0.05, 0.2}, [](interval_type const& part) {
+			return (40.0 / 3.0) * (part - 0.125);
+		});
+		append(interval_type{0.2, 0.5},
+		       [](interval_type const&) { return interval_type::point(1.0); });
+		append(interval_type{0.5, 0.75}, [](interval_type const& part) {
+			auto const parameter = 4.0 * part - 2.0;
+			return 9.0 * qi::square(parameter) - 10.0 * parameter + 1.0;
+		});
+		append(interval_type{0.75, 1.0},
+		       [](interval_type const&) { return interval_type::point(0.0); });
+		return image;
 	};
 	auto const config = make_config({.target_width = 1e-6,
 	                                 .max_work_items = 512,
@@ -559,6 +658,14 @@ TEST_CASE("a disjoint zero region does not veto an exact candidate certificate",
 
 	REQUIRE(report);
 	REQUIRE_FALSE(report->root_isolation().zero_regions().empty());
+	REQUIRE(
+			std::ranges::none_of(report->critical_points(), [&](auto const& point) {
+				return std::ranges::any_of(
+						report->root_isolation().zero_regions(),
+						[&](auto const& zero_region) {
+							return zero_region.interval().overlaps(point.location());
+						});
+			}));
 	REQUIRE(report->critical_points().size() >= 2);
 	auto const& candidate = report->critical_points().front();
 	REQUIRE(qi::same_interval(candidate.location(), interval_type::point(0.0)));
@@ -572,7 +679,28 @@ TEST_CASE("a disjoint zero region does not veto an exact candidate certificate",
 			}));
 	REQUIRE(candidate.type() == CriticalPointType::LocalMaximum);
 	REQUIRE(evidence.proof_kind() ==
+	        ClassificationProofKind::CompleteStationaryNeighborhood);
+	REQUIRE(evidence.stationary_uniqueness_domain());
+	REQUIRE(qi::same_interval(*evidence.stationary_uniqueness_domain(),
+	                          classification_domain));
+	auto const overlapping_candidate =
+			std::ranges::find_if(report->critical_points(), [](auto const& point) {
+				return qi::same_interval(point.location(), interval_type::point(0.25));
+			});
+	REQUIRE(overlapping_candidate != report->critical_points().end());
+	auto const& overlapping_evidence =
+			overlapping_candidate->classification_evidence();
+	auto const overlapping_domain = interval_type{
+			overlapping_evidence.left_neighborhood().lower_unchecked(),
+			overlapping_evidence.right_neighborhood().upper_unchecked()};
+	REQUIRE(std::ranges::any_of(
+			report->root_isolation().zero_regions(), [&](auto const& zero_region) {
+				return zero_region.interval().overlaps(overlapping_domain);
+			}));
+	REQUIRE(overlapping_candidate->type() == CriticalPointType::LocalMinimum);
+	REQUIRE(overlapping_evidence.proof_kind() ==
 	        ClassificationProofKind::ExactStationaryMonotonicity);
+	REQUIRE_FALSE(overlapping_evidence.stationary_uniqueness_domain());
 }
 
 TEST_CASE("a stationary-root-free derivative is a normal complete report",

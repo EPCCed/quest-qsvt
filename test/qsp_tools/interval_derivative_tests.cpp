@@ -4,6 +4,7 @@
 #include <expected>
 #include <limits>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -45,6 +46,25 @@ struct cubic {
 	template <typename Scalar>
 	[[nodiscard]] auto operator()(Scalar const& x) const -> Scalar {
 		return Scalar{x * x * x};
+	}
+};
+
+struct order_sensitive_cubic {
+	template <typename Scalar>
+	[[nodiscard]] auto operator()(Scalar const& x) const -> Scalar {
+		using value_type = std::remove_cvref_t<Scalar>;
+		if constexpr (std::same_as<value_type,
+		                           autodiff::HigherOrderDual<3, interval_type>>) {
+			return Scalar{x * x * x};
+		} else if constexpr (std::same_as<value_type, autodiff::HigherOrderDual<
+																											2, interval_type>>) {
+			return Scalar{x * x};
+		} else if constexpr (std::same_as<value_type, autodiff::HigherOrderDual<
+																											1, interval_type>>) {
+			return Scalar{x};
+		} else {
+			return Scalar{x * x * x * x};
+		}
 	}
 };
 
@@ -104,9 +124,15 @@ TEST_CASE("shared interval derivatives dispatch declared callback orders",
 					[](interval_type const&) { return interval_type::point(3.0); },
 					[](interval_type const&) { return interval_type::point(5.0); });
 
-	CHECK(shared.template evaluate<1>(interval_type::point(0.0))->contains(1.0));
-	CHECK(shared.template evaluate<3>(interval_type::point(0.0))->contains(3.0));
-	CHECK(shared.template evaluate<5>(interval_type::point(0.0))->contains(5.0));
+	auto const first = shared.template evaluate<1>(interval_type::point(0.0));
+	auto const third = shared.template evaluate<3>(interval_type::point(0.0));
+	auto const fifth = shared.template evaluate<5>(interval_type::point(0.0));
+	REQUIRE(first);
+	REQUIRE(third);
+	REQUIRE(fifth);
+	CHECK(first->contains(1.0));
+	CHECK(third->contains(3.0));
+	CHECK(fifth->contains(5.0));
 	STATIC_REQUIRE_FALSE(decltype(shared)::template supports<2>);
 	STATIC_REQUIRE_FALSE(std::is_default_constructible_v<decltype(shared)>);
 	STATIC_REQUIRE_FALSE(std::is_aggregate_v<decltype(shared)>);
@@ -124,7 +150,8 @@ TEST_CASE("shared interval derivative construction is factory-only",
 			decltype(qsp_tools::critical_point::make_shared_interval_derivatives<1>(
 					shared_constant_callback{}));
 	STATIC_REQUIRE_FALSE(
-			std::is_constructible_v<shared_type, shared_constant_callback>);
+			std::is_constructible_v<shared_type,
+	                            std::tuple<shared_constant_callback>>);
 }
 
 TEST_CASE("shared interval derivatives normalize fallible callback failures",
@@ -258,18 +285,45 @@ TEST_CASE("generated interval derivatives evaluate orders one through five",
 					fifth_power{});
 	auto const x = interval_type::point(2.0);
 
-	REQUIRE(derivatives.template evaluate<1>(x));
-	CHECK(derivatives.template evaluate<1>(x)->contains(80.0));
-	CHECK(derivatives.template evaluate<2>(x)->contains(160.0));
-	CHECK(derivatives.template evaluate<3>(x)->contains(240.0));
-	CHECK(derivatives.template evaluate<4>(x)->contains(240.0));
-	CHECK(derivatives.template evaluate<5>(x)->contains(120.0));
+	auto const first = derivatives.template evaluate<1>(x);
+	auto const second = derivatives.template evaluate<2>(x);
+	auto const third = derivatives.template evaluate<3>(x);
+	auto const fourth = derivatives.template evaluate<4>(x);
+	auto const fifth = derivatives.template evaluate<5>(x);
+	REQUIRE(first);
+	REQUIRE(second);
+	REQUIRE(third);
+	REQUIRE(fourth);
+	REQUIRE(fifth);
+	CHECK(first->contains(80.0));
+	CHECK(second->contains(160.0));
+	CHECK(third->contains(240.0));
+	CHECK(fourth->contains(240.0));
+	CHECK(fifth->contains(120.0));
 
 	auto const scalar_image = derivatives.template evaluate<1>(2.0);
 	auto const interval_image = derivatives.template evaluate<1>(x);
 	REQUIRE(scalar_image);
 	REQUIRE(interval_image);
 	CHECK(qi::same_interval(*scalar_image, *interval_image));
+}
+
+TEST_CASE("generated derivative orders share the maximum-order instantiation",
+          "[interval_derivative][generated][coherence]") {
+	auto derivatives =
+			qsp_tools::critical_point::make_interval_derivatives<1, 2, 3>(
+					order_sensitive_cubic{});
+	auto const x = interval_type::point(2.0);
+	auto const first = derivatives.template evaluate<1>(x);
+	auto const second = derivatives.template evaluate<2>(x);
+	auto const third = derivatives.template evaluate<3>(x);
+
+	REQUIRE(first);
+	REQUIRE(second);
+	REQUIRE(third);
+	CHECK(first->contains(12.0));
+	CHECK(second->contains(12.0));
+	CHECK(third->contains(6.0));
 }
 
 TEST_CASE("generated interval derivatives enclose a non-singleton cubic",
