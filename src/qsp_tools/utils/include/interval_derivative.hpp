@@ -3,8 +3,17 @@
 //
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <concepts>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <ranges>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 #include <autodiff/forward/dual.hpp>
 #include <intervals.hpp>
@@ -63,7 +72,41 @@ using interval_dual = autodiff::Dual<interval_t<T>, interval_t<T>>;
 template <qi::production_interval_endpoint T>
 using interval_dual_2nd = autodiff::HigherOrderDual<2, interval_t<T>>;
 
-namespace detail {
+/** @brief Third-order autodiff dual with interval base (for f'''). */
+template <qi::production_interval_endpoint T>
+using interval_dual_3rd = autodiff::HigherOrderDual<3, interval_t<T>>;
+
+enum struct IntervalDerivativeError : std::uint8_t {
+	DirectedRoundingFailure,
+	CallbackFailure,
+	InvalidEnclosure,
+	NonFiniteEnclosure,
+	ArithmeticInvariantFailure
+};
+
+struct generated_interval_derivative_provenance {};
+struct declared_shared_interval_derivative_provenance {};
+
+template <interval_real T>
+using IntervalDerivativeEvaluation =
+		std::expected<interval_t<T>, IntervalDerivativeError>;
+
+namespace interval_derivative_detail {
+
+template <std::size_t... Orders>
+[[nodiscard]] consteval auto valid_order_pack() -> bool {
+	if constexpr (sizeof...(Orders) == 0) {
+		return false;
+	} else {
+		constexpr std::array values{Orders...};
+		return values.front() > 0 &&
+		       std::ranges::adjacent_find(values, std::greater_equal{}) ==
+		           values.end();
+	}
+}
+
+template <std::size_t Order, std::size_t... Orders>
+inline constexpr bool contains_order_v = ((Order == Orders) || ...);
 
 template <typename T>
 using derivative_scalar_t = scalar_value_t<std::remove_cvref_t<T>>;
@@ -91,7 +134,100 @@ template <typename T>
 	}
 }
 
-}  // namespace detail
+}  // namespace interval_derivative_detail
+
+template <std::size_t... Orders>
+concept valid_interval_derivative_orders =
+		interval_derivative_detail::valid_order_pack<Orders...>();
+
+template <interval_real T>
+[[nodiscard]] auto validate_derivative_image(interval_t<T> image)
+		-> IntervalDerivativeEvaluation<T> {
+	if (image.is_empty()) {
+		return std::unexpected(IntervalDerivativeError::InvalidEnclosure);
+	}
+	if (!std::isfinite(image.lower_unchecked()) ||
+	    !std::isfinite(image.upper_unchecked())) {
+		return std::unexpected(IntervalDerivativeError::NonFiniteEnclosure);
+	}
+	if (image.lower_unchecked() > image.upper_unchecked()) {
+		return std::unexpected(IntervalDerivativeError::ArithmeticInvariantFailure);
+	}
+	return image;
+}
+
+template <typename Function, std::size_t... Orders>
+class GeneratedIntervalDerivativeBundle;
+
+template <std::size_t... Orders, typename Function>
+	requires valid_interval_derivative_orders<Orders...>
+[[nodiscard]] auto make_interval_derivatives(Function&& function);
+
+template <typename Function, std::size_t... Orders>
+class GeneratedIntervalDerivativeBundle {
+	GeneratedIntervalDerivativeBundle(Function function)
+			: function_{std::move(function)} {}
+
+	template <std::size_t... RequestedOrders, typename RequestedFunction>
+		requires valid_interval_derivative_orders<RequestedOrders...>
+	friend auto make_interval_derivatives(RequestedFunction&& function);
+
+ public:
+	using provenance_type = generated_interval_derivative_provenance;
+
+	template <std::size_t Order>
+	static constexpr bool supports =
+			interval_derivative_detail::contains_order_v<Order, Orders...>;
+
+	template <std::size_t Order, typename Argument>
+		requires supports<Order> &&
+	           interval_derivative_detail::interval_derivative_argument<Argument>
+	[[nodiscard]] auto evaluate(Argument const& value) const
+			-> IntervalDerivativeEvaluation<
+					interval_derivative_detail::derivative_scalar_t<Argument>> {
+		using scalar_type =
+				interval_derivative_detail::derivative_scalar_t<Argument>;
+		auto rounding = qi::scoped_rounding::create();
+		if (!rounding) {
+			return std::unexpected(IntervalDerivativeError::DirectedRoundingFailure);
+		}
+		try {
+			using dual_type =
+					autodiff::HigherOrderDual<Order, interval_t<scalar_type>>;
+			dual_type x{interval_derivative_detail::make_derivative_seed(value)};
+			auto image = autodiff::derivative<Order>(function_, autodiff::wrt(x),
+			                                         autodiff::at(x));
+			return validate_derivative_image(interval_t<scalar_type>{image});
+		} catch (...) {
+			return std::unexpected(IntervalDerivativeError::CallbackFailure);
+		}
+	}
+
+ private:
+	Function function_;
+};
+
+template <typename Bundle, std::size_t Order, typename T>
+concept interval_derivative_evaluator_for =
+		interval_real<T> && std::remove_cvref_t<Bundle>::template supports<Order> &&
+		requires(Bundle const& bundle, interval_t<T> const& value) {
+			{
+				bundle.template evaluate<Order>(value)
+			} -> std::same_as<IntervalDerivativeEvaluation<T>>;
+		};
+
+template <typename Bundle, typename T, std::size_t... Orders>
+concept interval_derivative_bundle_for =
+		interval_real<T> &&
+		(interval_derivative_evaluator_for<Bundle, Orders, T> && ...);
+
+template <std::size_t... Orders, typename Function>
+	requires valid_interval_derivative_orders<Orders...>
+[[nodiscard]] auto make_interval_derivatives(Function&& function) {
+	using bundle_type =
+			GeneratedIntervalDerivativeBundle<std::decay_t<Function>, Orders...>;
+	return bundle_type{std::forward<Function>(function)};
+}
 
 /**
  * @brief Build interval-valued first and second derivative callables for a
@@ -117,35 +253,64 @@ auto make_interval_derivatives(Func&& fun) {
 	auto stored_fun = std::forward<Func>(fun);
 	// first derivative
 	auto df = [stored_fun]<typename T>(T x) {
-		static_assert(detail::interval_derivative_argument<T>,
+		static_assert(interval_derivative_detail::interval_derivative_argument<T>,
 		              "interval derivatives require a production interval endpoint "
 		              "or quest_qsvt::intervals::interval over one");
-		using scalar_t = detail::derivative_scalar_t<T>;
+		using scalar_t = interval_derivative_detail::derivative_scalar_t<T>;
 		auto rounding = qi::scoped_rounding::create();
 		if (!rounding) {
-			return detail::make_rounding_failure<T>();
+			return interval_derivative_detail::make_rounding_failure<T>();
 		}
-		interval_dual<scalar_t> xd{detail::make_derivative_seed(x)};
+		interval_dual<scalar_t> xd{
+				interval_derivative_detail::make_derivative_seed(x)};
 		return autodiff::derivative(stored_fun, autodiff::wrt(xd),
 		                            autodiff::at(xd));
 	};
 
 	// second derivative
 	auto d2f = [stored_fun]<typename T>(T x) {
-		static_assert(detail::interval_derivative_argument<T>,
+		static_assert(interval_derivative_detail::interval_derivative_argument<T>,
 		              "interval derivatives require a production interval endpoint "
 		              "or quest_qsvt::intervals::interval over one");
-		using scalar_t = detail::derivative_scalar_t<T>;
+		using scalar_t = interval_derivative_detail::derivative_scalar_t<T>;
 		auto rounding = qi::scoped_rounding::create();
 		if (!rounding) {
-			return detail::make_rounding_failure<T>();
+			return interval_derivative_detail::make_rounding_failure<T>();
 		}
-		interval_dual_2nd<scalar_t> xd{detail::make_derivative_seed(x)};
+		interval_dual_2nd<scalar_t> xd{
+				interval_derivative_detail::make_derivative_seed(x)};
 		return autodiff::derivative<2>(stored_fun, autodiff::wrt(xd),
 		                               autodiff::at(xd));
 	};
 
 	return std::make_tuple(df, d2f);
+}
+
+/**
+ * @brief Build interval-valued first through third derivative callables.
+ *
+ * All three callables are generated from the same stored function, preserving
+ * the shared-C3 provenance required by third-derivative classification proofs.
+ */
+template <typename Func>
+auto make_interval_derivatives_through_third(Func&& fun) {
+	auto stored_fun = std::forward<Func>(fun);
+	auto [df, d2f] = make_interval_derivatives(stored_fun);
+	auto d3f = [stored_fun]<typename T>(T x) {
+		static_assert(interval_derivative_detail::interval_derivative_argument<T>,
+		              "interval derivatives require a production interval endpoint "
+		              "or quest_qsvt::intervals::interval over one");
+		using scalar_t = interval_derivative_detail::derivative_scalar_t<T>;
+		auto rounding = qi::scoped_rounding::create();
+		if (!rounding) {
+			return interval_derivative_detail::make_rounding_failure<T>();
+		}
+		interval_dual_3rd<scalar_t> xd{
+				interval_derivative_detail::make_derivative_seed(x)};
+		return autodiff::derivative<3>(stored_fun, autodiff::wrt(xd),
+		                               autodiff::at(xd));
+	};
+	return std::make_tuple(std::move(df), std::move(d2f), std::move(d3f));
 }
 
 }  // namespace qsp_tools::critical_point

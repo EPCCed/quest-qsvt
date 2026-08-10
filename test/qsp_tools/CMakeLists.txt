@@ -49,6 +49,7 @@ target_sources(
 	PRIVATE critical_finder_tests.cpp
 		critical_contractor_tests.cpp
 		critical_root_isolation_tests.cpp
+		interval_derivative_tests.cpp
 )
 target_link_libraries(
 	unit_tests_critical
