@@ -216,35 +216,34 @@ class QSPSolverInterface {
 	/**
 	 * @brief Chebyshev minimax approximation of a function on [a, b].
 	 *
-	 * Uses a Remez exchange to produce degree-`degree` Chebyshev coefficients,
-	 * returning a `polynomial::Chebyshev<Real>` on success. Requires `fun` to be
-	 * invocable with both Real and autodiff dual to enable derivative-based
-	 * critical point finding.
+	 * Uses a certified Remez exchange and returns its complete evidence-bearing
+	 * report. `fun` must provide coherent point, outward-interval, and
+	 * order-two interval-autodiff evaluation of one mathematical function.
 	 */
 	template <typename Func>
-		requires requires(Func fun, double x, autodiff::dual xi) {
-			fun(x);
-			fun(xi);
-		}
+		requires remez::CertifyingRemezFunction<Func, real_type>
 	auto approximate(Func fun,
 	                 int degree,
 	                 real_type a = -1,
 	                 real_type b = 1,
 	                 QSPParams<real_type> params = {})
-			-> std::optional<polynomial::Chebyshev<real_type>> {
-		auto rem_config =
-				remez::RemezParams<real_type>{.tolerance = params.tolerance,
-		                                  .abs_tolerance = params.tolerance,
-		                                  .max_iterations = params.max_iterations,
-		                                  .verbose = params.verbose};
-		return remez::remez_approximation(fun, degree, a, b, rem_config)
-		    .and_then(
-						[](auto&& res) -> std::optional<polynomial::Chebyshev<real_type>> {
-							if (!res.converged || !res.critical_point_search_complete) {
-								return std::nullopt;
-							}
-							return polynomial::Chebyshev<real_type>{res.coefficients};
-						});
+			-> std::expected<remez::RemezReport<real_type>, remez::RemezFailure> {
+		auto options = remez::RemezOptions<real_type>{};
+		options.absolute_tolerance = params.tolerance;
+		options.relative_tolerance = params.tolerance;
+		options.max_iterations =
+				params.max_iterations > 0
+						? static_cast<std::size_t>(params.max_iterations)
+						: 0;
+		options.verbose = params.verbose;
+		auto rem_config = remez::RemezConfig<real_type>::create(options);
+		if (!rem_config) {
+			return std::unexpected(rem_config.error());
+		}
+		auto target = remez::make_certified_target<real_type>(std::move(fun));
+		return remez::remez_approximation(
+				target, degree, critical_point::interval_t<real_type>{a, b},
+				*rem_config);
 	}
 };
 
