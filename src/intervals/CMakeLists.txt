@@ -37,7 +37,9 @@ target_sources(
 				 include/intervals/decorations.hpp
 				 include/intervals/detail/rounded_arithmetic.hpp
 				 include/intervals/detail/scalar.hpp
+				 include/intervals/extended_arithmetic.hpp
 				 include/intervals/format.hpp
+				 include/intervals/interval_union.hpp
 				 include/intervals/math.hpp
 				 include/intervals/parse.hpp
 				 include/intervals/parse/endpoints.hpp

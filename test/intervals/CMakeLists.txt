@@ -47,6 +47,8 @@ target_sources(
 			unit_tests_interval_traits.cpp
 			unit_tests_interval_rounding.cpp
 			unit_tests_interval_core.cpp
+			unit_tests_interval_union.cpp
+			unit_tests_interval_extended_arithmetic.cpp
 			unit_tests_interval_set_ops.cpp
 			unit_tests_interval_set.cpp
 			unit_tests_interval_logic.cpp

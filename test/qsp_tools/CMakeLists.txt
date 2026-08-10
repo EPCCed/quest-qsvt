@@ -47,6 +47,7 @@ add_executable(unit_tests_critical)
 target_sources(
 	unit_tests_critical
 	PRIVATE critical_finder_tests.cpp
+		critical_contractor_tests.cpp
 		critical_interval_newton_tests.cpp
 )
 qsp_add_test_headers(

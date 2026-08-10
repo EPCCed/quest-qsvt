@@ -7,7 +7,9 @@
 #include <intervals/decorated_arithmetic.hpp>
 #include <intervals/decorated_math.hpp>
 #include <intervals/decorations.hpp>
+#include <intervals/extended_arithmetic.hpp>
 #include <intervals/format.hpp>
+#include <intervals/interval_union.hpp>
 #include <intervals/logic.hpp>
 #include <intervals/math.hpp>
 #include <intervals/parse.hpp>

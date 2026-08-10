@@ -26,6 +26,7 @@ target_sources(
 				 include/golden_search.hpp
 				 include/remez.hpp
 				 include/critical_points.hpp
+				 include/critical_points/contractors.hpp
 				 include/critical_points/finder.hpp
 				 include/critical_points/formatters.hpp
 				 include/critical_points/interval_newton.hpp
