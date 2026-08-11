@@ -19,6 +19,7 @@ target_sources(
 		TYPE HEADERS
 		BASE_DIRS "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src"
 		FILES "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_impl.hpp"
+				"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_spectral.hpp"
 )
 
 add_executable(unit_tests_remez)
@@ -266,6 +267,35 @@ catch_discover_tests(
 	.
 	OUTPUT_PREFIX
 	"unittests.disc_norm_geometry."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_disc_norm_spectral)
+target_sources(
+	unit_tests_disc_norm_spectral
+	PRIVATE disc_norm_spectral_tests.cpp
+		disc_norm_spectral_high_degree_tests.cpp
+)
+target_link_libraries(
+	unit_tests_disc_norm_spectral
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Boost::boost
+					Catch2::Catch2WithMain
+					qsp_disc_norm_test_access
+					qsp_utils
+)
+catch_discover_tests(
+	unit_tests_disc_norm_spectral
+	TEST_PREFIX
+	"unittests.disc_norm_spectral."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.disc_norm_spectral."
 	OUTPUT_SUFFIX
 	.xml
 )
