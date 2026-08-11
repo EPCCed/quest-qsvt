@@ -1,22 +1,38 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <complex>
+#include <concepts>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <variant>
+#include <vector>
 
+#include "disc_norm_adaptive.hpp"
 #include "disc_norm_impl.hpp"
+#include "disc_norm_spectral.hpp"
 
 namespace polynomial = qsp_tools::polynomial;
+namespace adaptive = qsp_tools::polynomial::detail::adaptive;
+namespace adaptive_engine = qsp_tools::polynomial::detail::adaptive_engine;
+namespace spectral = qsp_tools::polynomial::detail::spectral;
 
 namespace {
 using Real = double;
 using Interval = quest_qsvt::intervals::interval<Real>;
 using Candidate = polynomial::detail::SupNormEnclosureCandidate<Real>;
 using ResourceSelector = polynomial::detail::DiscNormResourceSelector;
+
+template <typename Range>
+concept MaterializedResizableRange = requires(Range& range, std::size_t size) {
+	range.capacity();
+	range.reserve(size);
+};
 
 auto initial_requirements(
 		std::size_t workspace = 2 * sizeof(polynomial::ComplexRectangle<Real>))
@@ -81,6 +97,7 @@ auto valid_candidate() -> Candidate {
 							{.source_coefficient_payload_bytes = sizeof(std::complex<Real>)}},
 			.resource_evidence = std::nullopt,
 			.gap_certificate = *gap,
+			.adaptive_certificate = std::nullopt,
 			.config = config};
 }
 
@@ -98,8 +115,8 @@ auto nonanalytic_candidate() -> Candidate {
 	candidate.analytic_method.reset();
 	auto const support = polynomial::CoefficientSupport{0, 1, 2};
 	candidate.support =
-			polynomial::SupNormSupportEvidence<Real>{polynomial::Basis::Monomial,
-	                                             polynomial::Basis::Monomial,
+			polynomial::SupNormSupportEvidence<Real>{polynomial::Basis::Chebyshev,
+	                                             polynomial::Basis::Chebyshev,
 	                                             polynomial::BasisParams<Real>{},
 	                                             polynomial::ExponentRange{0, 1},
 	                                             support,
@@ -121,6 +138,80 @@ auto nonanalytic_candidate() -> Candidate {
 	candidate.gap_certificate = *polynomial::SupNormGapCertificate<Real>::create(
 			1.0, 2.0, candidate.config);
 	return candidate;
+}
+
+auto adaptive_candidate() -> Candidate {
+	auto candidate = valid_candidate();
+	auto const support = polynomial::CoefficientSupport{0, 1, 2};
+	candidate.lower_bound = 1.0;
+	candidate.upper_bound = 1.0;
+	candidate.center = {};
+	candidate.radius = 1.0;
+	candidate.rigor = polynomial::SupNormRigor::OutwardRounded;
+	candidate.termination = polynomial::SupNormTermination::CertifiedTolerance;
+	candidate.analytic_method.reset();
+	candidate.support =
+			polynomial::SupNormSupportEvidence<Real>{polynomial::Basis::Monomial,
+	                                             polynomial::Basis::Monomial,
+	                                             polynomial::BasisParams<Real>{},
+	                                             polynomial::ExponentRange{0, 1},
+	                                             support,
+	                                             std::nullopt,
+	                                             support};
+	candidate.tail = polynomial::SupNormTailEvidence<Real>{
+			polynomial::CoefficientTailPolicy::ExactZero, 0.0, true, 0, 0.0, 0.0};
+	auto root = spectral::dyadic_root_of_unity<Real>(-1, 4);
+	REQUIRE(root.has_value());
+	auto const display =
+			std::complex{std::midpoint(root->real().lower_unchecked(),
+	                               root->real().upper_unchecked()),
+	                 std::midpoint(root->imaginary().lower_unchecked(),
+	                               root->imaginary().upper_unchecked())};
+	candidate.witness = polynomial::SupNormWitness<Real>::dyadic_boundary(
+			polynomial::DyadicAngleProvenance{-1, 4, 7}, *root, display, 1.0);
+	auto evidence = adaptive::make_initial_evidence<Real>(
+			2, 16, 2 * sizeof(std::complex<Real>));
+	REQUIRE(evidence.has_value());
+	auto reported_snapshot = evidence->certificate().snapshot();
+	reported_snapshot.work.total_work_units += 3;
+	reported_snapshot.work.interval_operations += 3;
+	candidate.work = polynomial::SupNormWork{reported_snapshot.work};
+	candidate.memory = evidence->memory();
+	candidate.adaptive_certificate =
+			evidence->certificate().with_reported_snapshot(reported_snapshot);
+	candidate.resource_evidence.reset();
+	candidate.gap_certificate = *polynomial::SupNormGapCertificate<Real>::create(
+			candidate.lower_bound, candidate.upper_bound, candidate.config);
+	return candidate;
+}
+
+auto with_live_counts(polynomial::SupNormWork const& work,
+                      std::size_t current_live_arcs,
+                      std::size_t peak_live_arcs) -> polynomial::SupNormWork {
+	return polynomial::SupNormWork{
+			{.total_work_units = work.total_work_units(),
+	     .adaptive_work_units = work.adaptive_work_units(),
+	     .coefficient_scans = work.coefficient_scans(),
+	     .adaptive_coefficient_scans = work.adaptive_coefficient_scans(),
+	     .native_recurrence_steps = work.native_recurrence_steps(),
+	     .adaptive_native_recurrence_steps =
+	         work.adaptive_native_recurrence_steps(),
+	     .point_evaluations = work.point_evaluations(),
+	     .adaptive_point_evaluations = work.adaptive_point_evaluations(),
+	     .interval_operations = work.interval_operations(),
+	     .adaptive_interval_operations = work.adaptive_interval_operations(),
+	     .exact_geometry_proofs = work.exact_geometry_proofs(),
+	     .fft_twiddles = work.fft_twiddles(),
+	     .fft_butterflies = work.fft_butterflies(),
+	     .arcs_constructed = work.arcs_constructed(),
+	     .arcs_evaluated = work.arcs_evaluated(),
+	     .arc_refinements = work.arc_refinements(),
+	     .uniform_rebuilds = work.uniform_rebuilds(),
+	     .initial_grid_size = work.initial_grid_size(),
+	     .final_grid_size = work.final_grid_size(),
+	     .largest_grid_size = work.largest_grid_size(),
+	     .current_live_arcs = current_live_arcs,
+	     .peak_live_arcs = peak_live_arcs}};
 }
 
 auto validate(Candidate candidate) -> std::expected<
@@ -373,7 +464,29 @@ TEST_CASE("Disc-norm report state has one validated construction gate",
 	}
 
 	SECTION("resource terminations require a rejected next requirement") {
+		auto understated_adaptive_initial = nonanalytic_candidate();
+		auto const adaptive_support = polynomial::CoefficientSupport{0, 1, 2};
+		understated_adaptive_initial.support =
+				polynomial::SupNormSupportEvidence<Real>{
+						polynomial::Basis::Monomial,
+						polynomial::Basis::Monomial,
+						polynomial::BasisParams<Real>{},
+						polynomial::ExponentRange{0, 1},
+						adaptive_support,
+						std::nullopt,
+						adaptive_support};
+		require_invalid(std::move(understated_adaptive_initial));
+
 		auto grid = nonanalytic_candidate();
+		auto const ordinary_support = polynomial::CoefficientSupport{0, 1, 2};
+		grid.support = polynomial::SupNormSupportEvidence<Real>{
+				polynomial::Basis::Chebyshev,
+				polynomial::Basis::Chebyshev,
+				polynomial::BasisParams<Real>{},
+				polynomial::ExponentRange{0, 1},
+				ordinary_support,
+				std::nullopt,
+				ordinary_support};
 		CHECK(validate(grid).has_value());
 		REQUIRE(grid.resource_evidence);
 		REQUIRE(grid.resource_evidence->workspace_peak_bytes_requirement());
@@ -390,6 +503,27 @@ TEST_CASE("Disc-norm report state has one validated construction gate",
 		      16);
 		CHECK_FALSE(
 				grid.resource_evidence->adaptive_work_requirement()->upper_bound());
+
+		auto forged_exact_baseline_work = grid;
+		auto exact_baseline_requirements = initial_requirements();
+		exact_baseline_requirements.adaptive_work =
+				polynomial::SupNormResourceRequirement::exact(16);
+		forged_exact_baseline_work.resource_evidence = require_resource(
+				ResourceSelector::select(exact_baseline_requirements,
+		                             current_resources(forged_exact_baseline_work),
+		                             forged_exact_baseline_work.config));
+		require_invalid(std::move(forged_exact_baseline_work));
+
+		auto forged_stronger_baseline_work = grid;
+		auto stronger_baseline_requirements = initial_requirements();
+		stronger_baseline_requirements.adaptive_work =
+				polynomial::SupNormResourceRequirement::at_least(17);
+		forged_stronger_baseline_work.resource_evidence =
+				require_resource(ResourceSelector::select(
+						stronger_baseline_requirements,
+						current_resources(forged_stronger_baseline_work),
+						forged_stronger_baseline_work.config));
+		require_invalid(std::move(forged_stronger_baseline_work));
 
 		auto reversed_requirement =
 				polynomial::SupNormResourceRequirement::enclosed(2, 1);
@@ -530,7 +664,7 @@ TEST_CASE("Disc-norm report state has one validated construction gate",
 		refinement.gap_certificate =
 				*polynomial::SupNormGapCertificate<Real>::create(1.0, 2.0,
 		                                                     *refinement_config);
-		CHECK(validate(refinement).has_value());
+		require_invalid(refinement);
 		auto skipped_refinement = refinement;
 		refinement_requirements.refinement_count =
 				polynomial::SupNormResourceRequirement::exact(2);
@@ -602,7 +736,7 @@ TEST_CASE("Disc-norm report state has one validated construction gate",
 				initial_requirements(), current_resources(live), live.config));
 		live.gap_certificate =
 				*polynomial::SupNormGapCertificate<Real>::create(1.0, 2.0, live.config);
-		CHECK(validate(live).has_value());
+		require_invalid(live);
 		CHECK(live.resource_evidence->current() == 3);
 		auto wrong_current_live = live;
 		wrong_current_live.work = polynomial::SupNormWork{{.total_work_units = 2,
@@ -918,6 +1052,17 @@ TEST_CASE("Disc-norm report state has one validated construction gate",
 		                             .largest_grid_size = 16}};
 		require_invalid(std::move(partially_absent_grid));
 
+		auto hidden_grid_without_certificate = valid_candidate();
+		hidden_grid_without_certificate.work =
+				polynomial::SupNormWork{{.total_work_units = 1,
+		                             .coefficient_scans = 1,
+		                             .initial_grid_size = 16,
+		                             .final_grid_size = 16,
+		                             .largest_grid_size = 16,
+		                             .current_live_arcs = 16,
+		                             .peak_live_arcs = 16}};
+		require_invalid(std::move(hidden_grid_without_certificate));
+
 		auto excessive_refinement = valid_candidate();
 		auto refinement_options = polynomial::SupNormOptions<Real>{};
 		refinement_options.maximum_refinements = 0;
@@ -1023,6 +1168,679 @@ TEST_CASE("Disc-norm report state has one validated construction gate",
 				{.source_coefficient_payload_bytes = 4096,
 		     .logical_workspace_peak_bytes = 0}};
 		require_invalid(std::move(forged_snapshot_bytes));
+	}
+}
+
+TEST_CASE("Report gate reconstructs nonzero dyadic witness geometry",
+          "[unit][supnorm][disc][certified][adaptive][state][witness]") {
+	auto valid = adaptive_candidate();
+	REQUIRE(valid.witness);
+	REQUIRE(valid.witness->angle());
+	CHECK(valid.witness->angle()->numerator() == -1);
+	CHECK(validate(valid).has_value());
+
+	auto wrong_numerator = adaptive_candidate();
+	auto const witness = *wrong_numerator.witness;
+	wrong_numerator.witness = polynomial::SupNormWitness<Real>::dyadic_boundary(
+			polynomial::DyadicAngleProvenance{2, 4, 7}, witness.point(),
+			witness.display_point(), witness.magnitude_lower_bound());
+	require_invalid(std::move(wrong_numerator));
+
+	auto wrong_power = adaptive_candidate();
+	auto const powered_witness = *wrong_power.witness;
+	wrong_power.witness = polynomial::SupNormWitness<Real>::dyadic_boundary(
+			polynomial::DyadicAngleProvenance{-1, 5, 7}, powered_witness.point(),
+			powered_witness.display_point(), powered_witness.magnitude_lower_bound());
+	require_invalid(std::move(wrong_power));
+
+	auto narrow_point = adaptive_candidate();
+	auto const narrow_witness = *narrow_point.witness;
+	auto const display = narrow_witness.display_point();
+	narrow_point.witness = polynomial::SupNormWitness<Real>::dyadic_boundary(
+			polynomial::DyadicAngleProvenance{-1, 4, 7},
+			polynomial::ComplexRectangle<Real>{Interval::point(display.real()),
+	                                       Interval::point(display.imag())},
+			display, narrow_witness.magnitude_lower_bound());
+	require_invalid(std::move(narrow_point));
+
+	auto changed_lineage = adaptive_candidate();
+	auto const lineage_witness = *changed_lineage.witness;
+	changed_lineage.witness = polynomial::SupNormWitness<Real>::dyadic_boundary(
+			polynomial::DyadicAngleProvenance{-1, 4, 99}, lineage_witness.point(),
+			lineage_witness.display_point(), lineage_witness.magnitude_lower_bound());
+	require_invalid(std::move(changed_lineage));
+
+	auto changed_work = adaptive_candidate();
+	changed_work.work = polynomial::SupNormWork{
+			{.total_work_units = changed_work.work.total_work_units() + 1,
+	     .adaptive_work_units = changed_work.work.adaptive_work_units() + 1,
+	     .coefficient_scans = changed_work.work.coefficient_scans() + 1,
+	     .adaptive_coefficient_scans =
+	         changed_work.work.adaptive_coefficient_scans() + 1,
+	     .point_evaluations = changed_work.work.point_evaluations(),
+	     .adaptive_point_evaluations =
+	         changed_work.work.adaptive_point_evaluations(),
+	     .fft_twiddles = changed_work.work.fft_twiddles(),
+	     .fft_butterflies = changed_work.work.fft_butterflies(),
+	     .arcs_constructed = changed_work.work.arcs_constructed(),
+	     .arcs_evaluated = changed_work.work.arcs_evaluated(),
+	     .initial_grid_size = changed_work.work.initial_grid_size(),
+	     .final_grid_size = changed_work.work.final_grid_size(),
+	     .largest_grid_size = changed_work.work.largest_grid_size(),
+	     .current_live_arcs = changed_work.work.current_live_arcs(),
+	     .peak_live_arcs = changed_work.work.peak_live_arcs()}};
+	require_invalid(std::move(changed_work));
+
+	auto changed_current_live = adaptive_candidate();
+	REQUIRE(changed_current_live.work.current_live_arcs() > 0);
+	changed_current_live.work =
+			with_live_counts(changed_current_live.work,
+	                     changed_current_live.work.current_live_arcs() - 1,
+	                     changed_current_live.work.peak_live_arcs());
+	require_invalid(std::move(changed_current_live));
+
+	auto changed_peak_live = adaptive_candidate();
+	changed_peak_live.work = with_live_counts(
+			changed_peak_live.work, changed_peak_live.work.current_live_arcs(),
+			changed_peak_live.work.peak_live_arcs() + 1);
+	require_invalid(std::move(changed_peak_live));
+
+	auto changed_memory = adaptive_candidate();
+	changed_memory.memory = polynomial::SupNormMemoryEvidence{
+			{.source_coefficient_payload_bytes =
+	         changed_memory.memory.source_coefficient_payload_bytes(),
+	     .logical_workspace_peak_bytes =
+	         changed_memory.memory.logical_workspace_peak_bytes() + 1,
+	     .prepared_coefficient_bytes =
+	         changed_memory.memory.prepared_coefficient_bytes(),
+	     .fft_buffer_bytes = changed_memory.memory.fft_buffer_bytes(),
+	     .fft_scratch_bytes = changed_memory.memory.fft_scratch_bytes(),
+	     .twiddle_table_bytes = changed_memory.memory.twiddle_table_bytes(),
+	     .arc_pool_bytes = changed_memory.memory.arc_pool_bytes(),
+	     .heap_id_bytes = changed_memory.memory.heap_id_bytes(),
+	     .pending_child_bytes = changed_memory.memory.pending_child_bytes()}};
+	require_invalid(std::move(changed_memory));
+
+	auto forged_capacity = adaptive_candidate();
+	REQUIRE(forged_capacity.adaptive_certificate);
+	REQUIRE(forged_capacity.adaptive_certificate->committed_snapshot());
+	auto forged_action =
+			*forged_capacity.adaptive_certificate->committed_snapshot();
+	auto forged_report = forged_capacity.adaptive_certificate->snapshot();
+	++forged_action.arc_pool_capacity;
+	++forged_action.heap_capacity;
+	++forged_report.arc_pool_capacity;
+	++forged_report.heap_capacity;
+	forged_capacity.adaptive_certificate =
+			adaptive::AdaptiveEvidenceCertificate::initial(forged_action)
+					.with_reported_snapshot(forged_report);
+	require_invalid(std::move(forged_capacity));
+
+	auto forged_initial_topology = adaptive_candidate();
+	auto forged_topology_action =
+			*forged_initial_topology.adaptive_certificate->committed_snapshot();
+	auto forged_topology_report =
+			forged_initial_topology.adaptive_certificate->snapshot();
+	forged_topology_action.work.final_grid_size *= 2;
+	forged_topology_action.work.largest_grid_size *= 2;
+	forged_topology_report.work.final_grid_size *= 2;
+	forged_topology_report.work.largest_grid_size *= 2;
+	forged_initial_topology.work =
+			polynomial::SupNormWork{forged_topology_report.work};
+	forged_initial_topology.adaptive_certificate =
+			adaptive::AdaptiveEvidenceCertificate::initial(forged_topology_action)
+					.with_reported_snapshot(forged_topology_report);
+	require_invalid(std::move(forged_initial_topology));
+
+	auto forged_initial_memory = adaptive_candidate();
+	auto forged_memory_action =
+			*forged_initial_memory.adaptive_certificate->committed_snapshot();
+	auto forged_memory_report =
+			forged_initial_memory.adaptive_certificate->snapshot();
+	forged_memory_action.memory.prepared_coefficient_bytes = 0;
+	forged_memory_report.memory.prepared_coefficient_bytes = 0;
+	forged_initial_memory.memory =
+			polynomial::SupNormMemoryEvidence{forged_memory_report.memory};
+	forged_initial_memory.adaptive_certificate =
+			adaptive::AdaptiveEvidenceCertificate::initial(forged_memory_action)
+					.with_reported_snapshot(forged_memory_report);
+	require_invalid(std::move(forged_initial_memory));
+
+	auto missing_certificate = adaptive_candidate();
+	missing_certificate.adaptive_certificate.reset();
+	require_invalid(std::move(missing_certificate));
+
+	auto noncanonical_initial_grid = adaptive_candidate();
+	auto oversized_initial = adaptive::make_initial_evidence<Real>(
+			2, 32, 2 * sizeof(std::complex<Real>));
+	REQUIRE(oversized_initial.has_value());
+	auto oversized_snapshot = oversized_initial->certificate().snapshot();
+	oversized_snapshot.work.total_work_units += 3;
+	oversized_snapshot.work.interval_operations += 3;
+	noncanonical_initial_grid.work =
+			polynomial::SupNormWork{oversized_snapshot.work};
+	noncanonical_initial_grid.memory = oversized_initial->memory();
+	noncanonical_initial_grid.adaptive_certificate =
+			oversized_initial->certificate().with_reported_snapshot(
+					oversized_snapshot);
+	require_invalid(std::move(noncanonical_initial_grid));
+
+	auto rejected = adaptive_candidate();
+	auto rejected_options = polynomial::SupNormOptions<Real>{};
+	rejected_options.maximum_grid_size = 16;
+	rejected_options.maximum_arc_count = 16;
+	rejected_options.maximum_workspace_bytes =
+			std::numeric_limits<std::size_t>::max();
+	auto rejected_config =
+			polynomial::SupNormConfig<Real>::create(rejected_options);
+	REQUIRE(rejected_config.has_value());
+	auto initial = adaptive::make_initial_evidence<Real>(
+			2, 16, 2 * sizeof(std::complex<Real>));
+	REQUIRE(initial.has_value());
+	constexpr auto batch_size = std::size_t{3};
+	auto sealed_rejection = adaptive::seal_rejected_direct_transition(
+			*initial, batch_size, *rejected_config);
+	REQUIRE(sealed_rejection.has_value());
+	rejected.upper_bound = 2.0;
+	rejected.config = *rejected_config;
+	rejected.termination = polynomial::SupNormTermination::MemoryLimit;
+	rejected.work = sealed_rejection->retained_work();
+	rejected.memory = sealed_rejection->retained_memory();
+	rejected.resource_evidence = sealed_rejection->resource_evidence();
+	rejected.adaptive_certificate = sealed_rejection->certificate();
+	rejected.gap_certificate = *polynomial::SupNormGapCertificate<Real>::create(
+			rejected.lower_bound, rejected.upper_bound, rejected.config);
+	REQUIRE(rejected.resource_evidence);
+	CHECK(rejected.resource_evidence->kind() ==
+	      polynomial::SupNormResourceKind::LiveArcs);
+	CHECK(rejected.resource_evidence->required_next_lower_bound() == 22);
+	REQUIRE(rejected.resource_evidence->required_next_upper_bound());
+	CHECK(*rejected.resource_evidence->required_next_upper_bound() == 22);
+	CHECK(sealed_rejection->prospective_committed_work().arc_refinements() == 3);
+	CHECK(sealed_rejection->prospective_committed_work().current_live_arcs() ==
+	      19);
+	CHECK(sealed_rejection->prospective_committed_work().peak_live_arcs() == 22);
+	CHECK(sealed_rejection->prospective_committed_work()
+	          .native_recurrence_steps() == 12);
+	CHECK(sealed_rejection->prospective_committed_work().point_evaluations() ==
+	      22);
+	CHECK(sealed_rejection->prospective_committed_work().arcs_constructed() ==
+	      22);
+	CHECK(sealed_rejection->prospective_committed_work().arcs_evaluated() == 22);
+	CHECK(sealed_rejection->prospective_committed_work().adaptive_work_units() ==
+	      initial->work().adaptive_work_units() + (3 * ((4 * 2) + 3)));
+	CHECK(validate(rejected).has_value());
+
+	auto uncharged_rejection = rejected;
+	REQUIRE(sealed_rejection->certificate().prospective_snapshot());
+	uncharged_rejection.adaptive_certificate =
+			adaptive::AdaptiveEvidenceCertificate::rejected_transition(
+					adaptive::AdaptiveTransitionAction::DirectBatch,
+					initial->certificate().snapshot(), initial->certificate().snapshot(),
+					*sealed_rejection->certificate().prospective_snapshot());
+	require_invalid(std::move(uncharged_rejection));
+
+	auto mismatched_requirements = rejected;
+	auto const& valid_resource = *rejected.resource_evidence;
+	REQUIRE(valid_resource.workspace_peak_bytes_requirement());
+	REQUIRE(valid_resource.live_arcs_requirement());
+	REQUIRE(valid_resource.refinement_count_requirement());
+	REQUIRE(valid_resource.adaptive_work_requirement());
+	auto altered_requirements = ResourceSelector::Requirements{
+			.workspace_peak_bytes =
+					*valid_resource.workspace_peak_bytes_requirement(),
+			.live_arcs = *valid_resource.live_arcs_requirement(),
+			.grid_size = std::nullopt,
+			.refinement_count = *valid_resource.refinement_count_requirement(),
+			.adaptive_work = polynomial::SupNormResourceRequirement::exact(
+					valid_resource.adaptive_work_requirement()->lower_bound() + 1)};
+	mismatched_requirements.resource_evidence =
+			require_resource(ResourceSelector::select(
+					altered_requirements, current_resources(mismatched_requirements),
+					mismatched_requirements.config));
+	require_invalid(std::move(mismatched_requirements));
+
+	auto relabelled_committed = rejected;
+	relabelled_committed.work = sealed_rejection->prospective_committed_work();
+	relabelled_committed.memory =
+			sealed_rejection->prospective_committed_memory();
+	auto permissive_options = polynomial::SupNormOptions<Real>{};
+	permissive_options.absolute_tolerance = 2.0;
+	permissive_options.maximum_grid_size =
+			relabelled_committed.work.final_grid_size();
+	permissive_options.maximum_arc_count =
+			relabelled_committed.work.peak_live_arcs();
+	permissive_options.maximum_refinements =
+			relabelled_committed.work.arc_refinements();
+	permissive_options.maximum_adaptive_work =
+			relabelled_committed.work.adaptive_work_units();
+	permissive_options.maximum_workspace_bytes =
+			relabelled_committed.memory.logical_workspace_peak_bytes();
+	auto permissive_config =
+			polynomial::SupNormConfig<Real>::create(permissive_options);
+	REQUIRE(permissive_config.has_value());
+	relabelled_committed.config = *permissive_config;
+	relabelled_committed.termination =
+			polynomial::SupNormTermination::CertifiedTolerance;
+	relabelled_committed.resource_evidence.reset();
+	relabelled_committed.gap_certificate =
+			*polynomial::SupNormGapCertificate<Real>::create(
+					relabelled_committed.lower_bound, relabelled_committed.upper_bound,
+					relabelled_committed.config);
+	require_invalid(std::move(relabelled_committed));
+}
+
+TEST_CASE(
+		"Memory evidence rejects materialized coordinate tables and hidden "
+		"pool capacity",
+		"[unit][supnorm][disc][certified][adaptive][state][memory][red]") {
+	using InitialCells = typename decltype(adaptive::initial_dyadic_cells(
+			std::size_t{16}))::value_type;
+	static_assert(std::ranges::view<InitialCells>);
+	static_assert(std::ranges::random_access_range<InitialCells>);
+	static_assert(std::ranges::sized_range<InitialCells>);
+	CHECK_FALSE(MaterializedResizableRange<InitialCells>);
+
+	auto evidence = adaptive::make_initial_evidence<Real>(
+			2, 16, 2 * sizeof(std::complex<Real>));
+	REQUIRE(evidence.has_value());
+
+	auto cover_with_hidden_slots = std::vector<int>{};
+	cover_with_hidden_slots.reserve(32);
+	cover_with_hidden_slots.resize(16);
+	auto exact_heap = std::vector<std::size_t>(16);
+	std::iota(exact_heap.begin(), exact_heap.end(), std::size_t{});
+	auto hidden_pool = adaptive::CommittedCover<int>::create(
+			std::move(cover_with_hidden_slots), std::move(exact_heap), std::nullopt,
+			evidence->ledger_snapshot());
+	CHECK_FALSE(hidden_pool.has_value());
+	if (!hidden_pool) {
+		CHECK(hidden_pool.error() == adaptive::Failure::InvalidSupport);
+	}
+
+	auto exact_cover = std::vector<int>(16);
+	auto heap_with_hidden_slots = std::vector<std::size_t>{};
+	heap_with_hidden_slots.reserve(32);
+	heap_with_hidden_slots.resize(16);
+	std::iota(heap_with_hidden_slots.begin(), heap_with_hidden_slots.end(),
+	          std::size_t{});
+	auto hidden_heap = adaptive::CommittedCover<int>::create(
+			std::move(exact_cover), std::move(heap_with_hidden_slots), std::nullopt,
+			evidence->ledger_snapshot());
+	CHECK_FALSE(hidden_heap.has_value());
+	if (!hidden_heap) {
+		CHECK(hidden_heap.error() == adaptive::Failure::InvalidSupport);
+	}
+}
+
+template <typename Cover>
+concept ExposesMutableIndexedCoverStorage =
+		requires(Cover& cover, adaptive::Arc<Real> arc, std::size_t id) {
+			cover.arcs()[0] = std::move(arc);
+			cover.heap_order()[0] = id;
+		};
+
+TEST_CASE("Production adaptive commits require sealed indexed-cover provenance",
+          "[unit][supnorm][disc][certified][adaptive][state][heap-seal]") {
+	using IndexedCover = adaptive_engine::IndexedCover<Real>;
+	using ArcBuffer = typename IndexedCover::ArcBuffer;
+	using IdBuffer = typename IndexedCover::IdBuffer;
+	static_assert(!ExposesMutableIndexedCoverStorage<IndexedCover>);
+	static_assert(!std::constructible_from<IndexedCover, ArcBuffer, IdBuffer>);
+
+	auto make_buffers = [] {
+		auto cells = adaptive::initial_dyadic_cells(4);
+		REQUIRE(cells.has_value());
+		auto arcs = ArcBuffer::create(4);
+		auto heap = IdBuffer::create(4);
+		REQUIRE(arcs.has_value());
+		REQUIRE(heap.has_value());
+		for (auto index = std::size_t{}; index < 4; ++index) {
+			auto inserted = arcs->emplace_back(adaptive::Arc<Real>{
+					.cell = (*cells)[index],
+					.upper = Interval::point(static_cast<Real>(4 - index)),
+					.sample_lower = static_cast<Real>(index),
+					.sample_upper = static_cast<Real>(index)});
+			REQUIRE(inserted.has_value());
+			inserted = heap->emplace_back(index);
+			REQUIRE(inserted.has_value());
+		}
+		return std::pair{std::move(*arcs), std::move(*heap)};
+	};
+
+	SECTION("construction rejects a non-permutation before sealing") {
+		auto [arcs, heap] = make_buffers();
+		heap[2] = 1;
+		auto invalid = IndexedCover::create(std::move(arcs), std::move(heap));
+		REQUIRE_FALSE(invalid.has_value());
+		CHECK(invalid.error() == polynomial::SupNormFailure::InvalidEnclosure);
+	}
+	SECTION("construction range-checks every ID before dereferencing it") {
+		auto [arcs, heap] = make_buffers();
+		heap[2] = 4;
+		auto invalid = IndexedCover::create(std::move(arcs), std::move(heap));
+		REQUIRE_FALSE(invalid.has_value());
+		CHECK(invalid.error() == polynomial::SupNormFailure::InvalidEnclosure);
+	}
+
+	SECTION("direct-batch provenance binds parents and staged child ordinals") {
+		auto [arcs, heap] = make_buffers();
+		auto indexed = IndexedCover::create(std::move(arcs), std::move(heap));
+		REQUIRE(indexed.has_value());
+
+		auto retained = adaptive::AdaptiveLedgerSnapshot{};
+		retained.work.arcs_constructed = 4;
+		retained.work.current_live_arcs = 4;
+		retained.current_live_arcs = 4;
+		retained.arc_pool_capacity = 4;
+		retained.heap_capacity = 4;
+		auto committed = retained;
+		committed.work.current_live_arcs = 6;
+		committed.current_live_arcs = 6;
+		committed.arc_pool_capacity = 6;
+		committed.heap_capacity = 6;
+
+		auto parent_ids = std::array<std::size_t, 2>{0, 1};
+		auto staged = std::array<adaptive::PendingChild<Real>, 4>{};
+		for (auto ordinal = std::size_t{}; ordinal < parent_ids.size(); ++ordinal) {
+			auto const parent_id = parent_ids[ordinal];
+			auto children = adaptive::split_dyadic_cell(
+					indexed->arcs()[parent_id].cell,
+					std::array<std::uint64_t, 2>{4 + (2 * ordinal), 5 + (2 * ordinal)});
+			REQUIRE(children.has_value());
+			for (auto child = std::size_t{}; child < 2; ++child) {
+				staged[(2 * ordinal) + child] = adaptive::PendingChild<Real>{
+						.arc = adaptive::Arc<Real>{.cell = (*children)[child]},
+						.parent_id = parent_id,
+						.ordinal = child};
+			}
+		}
+		CHECK(indexed->valid_direct_batch(parent_ids, staged, retained, committed));
+		for (auto position = std::size_t{}; position < indexed->heap_order().size();
+		     ++position) {
+			auto const id = indexed->heap_order()[position];
+			CHECK(indexed->arcs()[id].heap_position == position);
+			if (position != 0) {
+				CHECK_FALSE(indexed->higher_priority_id(
+						id, indexed->heap_order()[(position - 1) / 2]));
+			}
+		}
+
+		auto duplicate = std::array<std::size_t, 2>{0, 0};
+		auto duplicate_staged = staged;
+		duplicate_staged[2].parent_id = 0;
+		duplicate_staged[3].parent_id = 0;
+		CHECK_FALSE(indexed->valid_direct_batch(duplicate, duplicate_staged,
+		                                        retained, committed));
+		auto out_of_range = std::array<std::size_t, 2>{0, 4};
+		auto out_of_range_staged = staged;
+		out_of_range_staged[2].parent_id = 4;
+		out_of_range_staged[3].parent_id = 4;
+		CHECK_FALSE(indexed->valid_direct_batch(out_of_range, out_of_range_staged,
+		                                        retained, committed));
+		auto out_of_order = std::array<std::size_t, 2>{1, 0};
+		auto out_of_order_staged =
+				std::array{staged[2], staged[3], staged[0], staged[1]};
+		CHECK_FALSE(indexed->valid_direct_batch(out_of_order, out_of_order_staged,
+		                                        retained, committed));
+
+		auto wrong_parent = staged;
+		wrong_parent[2].parent_id = 0;
+		CHECK_FALSE(indexed->valid_direct_batch(parent_ids, wrong_parent, retained,
+		                                        committed));
+		auto wrong_ordinal = staged;
+		wrong_ordinal[3].ordinal = 0;
+		CHECK_FALSE(indexed->valid_direct_batch(parent_ids, wrong_ordinal, retained,
+		                                        committed));
+	}
+}
+
+TEST_CASE("Sealed indexed-cover commits preserve heap provenance",
+          "[unit][supnorm][disc][certified][adaptive][state][heap-seal]") {
+	using Cover = adaptive_engine::Cover<Real>;
+	using PendingGrowth = adaptive_engine::PendingIndexedGrowth<Real>;
+	using Rectangle = polynomial::ComplexRectangle<Real>;
+	using CoefficientBuffer = typename Cover::CoefficientBuffer;
+	using ArcBuffer = typename Cover::ArcBuffer;
+	using IdBuffer = typename Cover::IdBuffer;
+	auto const zero = Rectangle{Interval::point(0.0), Interval::point(0.0)};
+
+	auto make_cover = [&](std::size_t size) -> Cover {
+		auto cells = adaptive::initial_dyadic_cells(size);
+		REQUIRE(cells.has_value());
+		auto coefficients = CoefficientBuffer::create(1);
+		auto arcs = ArcBuffer::create(size);
+		auto heap = IdBuffer::create(size);
+		REQUIRE(coefficients.has_value());
+		REQUIRE(arcs.has_value());
+		REQUIRE(heap.has_value());
+		REQUIRE(coefficients->emplace_back(zero).has_value());
+		for (auto index = std::size_t{}; index < size; ++index) {
+			auto const priority = static_cast<Real>(size - index);
+			REQUIRE(arcs->emplace_back(
+											adaptive::Arc<Real>{.cell = (*cells)[index],
+			                                    .value = zero,
+			                                    .derivative = zero,
+			                                    .upper = Interval::point(priority),
+			                                    .sample_lower = priority,
+			                                    .sample_upper = priority})
+			            .has_value());
+			REQUIRE(heap->emplace_back(index).has_value());
+		}
+		auto const historical = (*arcs)[0];
+		auto result = Cover::create(
+				std::move(*coefficients), std::move(*arcs), std::move(*heap),
+				historical, historical.sample_lower, historical.upper.upper_unchecked(),
+				std::nullopt, adaptive::UpperEvidenceSource::Taylor, 1);
+		REQUIRE(result.has_value());
+		return std::move(*result);
+	};
+
+	auto initial_snapshot = [](std::size_t size) {
+		auto result = adaptive::AdaptiveLedgerSnapshot{};
+		result.retained_coefficient_count = 1;
+		result.current_live_arcs = size;
+		result.arc_pool_capacity = size;
+		result.heap_capacity = size;
+		result.work.arcs_constructed = size;
+		result.work.current_live_arcs = size;
+		result.work.peak_live_arcs = size;
+		result.work.initial_grid_size = size;
+		result.work.final_grid_size = size;
+		result.work.largest_grid_size = size;
+		return result;
+	};
+
+	auto staged_children = [&](Cover const& cover,
+	                           std::span<std::size_t const> parent_ids,
+	                           adaptive::AdaptiveLedgerSnapshot const& retained) {
+		auto result = std::vector<adaptive::PendingChild<Real>>{};
+		result.reserve(2 * parent_ids.size());
+		for (auto ordinal = std::size_t{}; ordinal < parent_ids.size(); ++ordinal) {
+			auto const parent_id = parent_ids[ordinal];
+			auto children = adaptive::split_dyadic_cell(
+					cover.arcs()[parent_id].cell,
+					std::array<std::uint64_t, 2>{
+							static_cast<std::uint64_t>(retained.work.arcs_constructed +
+			                                   (2 * ordinal)),
+							static_cast<std::uint64_t>(retained.work.arcs_constructed +
+			                                   (2 * ordinal) + 1)});
+			REQUIRE(children.has_value());
+			for (auto child = std::size_t{}; child < 2; ++child) {
+				auto const priority = cover.arcs()[parent_id].upper.upper_unchecked() -
+				                      (static_cast<Real>(child + 1) / 8.0);
+				result.push_back(adaptive::PendingChild<Real>{
+						.arc = adaptive::Arc<Real>{.cell = (*children)[child],
+				                               .value = zero,
+				                               .derivative = zero,
+				                               .upper = Interval::point(priority),
+				                               .sample_lower = priority,
+				                               .sample_upper = priority},
+						.parent_id = parent_id,
+						.ordinal = child});
+			}
+		}
+		return result;
+	};
+
+	auto check_heap = [](Cover const& cover) {
+		REQUIRE(cover.arcs().size() == cover.heap_order().size());
+		auto ids = std::vector<std::size_t>{cover.heap_order().begin(),
+		                                    cover.heap_order().end()};
+		std::ranges::sort(ids);
+		for (auto index = std::size_t{}; index < ids.size(); ++index) {
+			CHECK(ids[index] == index);
+		}
+		for (auto position = std::size_t{}; position < cover.heap_order().size();
+		     ++position) {
+			auto const id = cover.heap_order()[position];
+			CHECK(cover.arcs()[id].heap_position == position);
+			if (position != 0) {
+				CHECK_FALSE(cover.higher_priority_id(
+						id, cover.heap_order()[(position - 1) / 2]));
+			}
+		}
+	};
+
+	SECTION("multi-parent growth and subsequent no-growth commits stay sealed") {
+		auto cover = make_cover(8);
+		auto retained = initial_snapshot(8);
+		auto const parent_ids = std::array<std::size_t, 2>{0, 1};
+		auto staged = staged_children(cover, parent_ids, retained);
+		auto timeline = adaptive::MemoryTimeline<Real>{1, 8, 0, 8, 8};
+		auto projection = adaptive::project_direct_memory(timeline, 2);
+		REQUIRE(projection.has_value());
+		REQUIRE(projection->grows_storage());
+		auto committed = adaptive_engine::direct_prospective(retained, *projection,
+		                                                     parent_ids.size(), 0);
+		REQUIRE(committed.has_value());
+		auto growth = cover.prepare_growth(projection->pool_capacity(),
+		                                   projection->heap_capacity());
+		auto stale_growth = cover.prepare_growth(projection->pool_capacity(),
+		                                         projection->heap_capacity());
+		REQUIRE(growth.has_value());
+		REQUIRE(stale_growth.has_value());
+		auto pending = std::optional<PendingGrowth>{std::move(*growth)};
+		auto stale_pending = std::optional<PendingGrowth>{std::move(*stale_growth)};
+		auto certificate = adaptive_engine::CoverCommitter::direct_batch(
+				cover, parent_ids, std::span{staged}, pending, retained, *committed);
+		REQUIRE(certificate.has_value());
+		CHECK(certificate->action() ==
+		      adaptive::AdaptiveTransitionAction::DirectBatch);
+		CHECK(certificate->snapshot() == *committed);
+		CHECK(cover.arcs().size() == 10);
+		CHECK(cover.arc_capacity() == 12);
+		CHECK(cover.heap_capacity() == 12);
+		check_heap(cover);
+
+		retained = *committed;
+		auto const next_parent_ids =
+				std::array<std::size_t, 1>{cover.heap_order().front()};
+		auto next_staged = staged_children(cover, next_parent_ids, retained);
+		timeline = adaptive::MemoryTimeline<Real>{
+				1, 10, retained.historical_peak_bytes, 12, 12};
+		projection = adaptive::project_direct_memory(timeline, 1);
+		REQUIRE(projection.has_value());
+		REQUIRE_FALSE(projection->grows_storage());
+		committed = adaptive_engine::direct_prospective(retained, *projection,
+		                                                next_parent_ids.size(), 0);
+		REQUIRE(committed.has_value());
+		auto stale_rejection = adaptive_engine::CoverCommitter::direct_batch(
+				cover, next_parent_ids, std::span{next_staged}, stale_pending, retained,
+				*committed);
+		REQUIRE_FALSE(stale_rejection.has_value());
+		CHECK(stale_rejection.error() ==
+		      polynomial::SupNormFailure::InvalidEnclosure);
+		CHECK(cover.arcs().size() == 10);
+		CHECK(cover.arc_capacity() == 12);
+		check_heap(cover);
+		auto no_growth = std::optional<PendingGrowth>{};
+		certificate = adaptive_engine::CoverCommitter::direct_batch(
+				cover, next_parent_ids, std::span{next_staged}, no_growth, retained,
+				*committed);
+		REQUIRE(certificate.has_value());
+		CHECK(cover.arcs().size() == 11);
+		CHECK(cover.arc_capacity() == 12);
+		CHECK(cover.heap_capacity() == 12);
+		check_heap(cover);
+	}
+
+	SECTION("foreign and stale growth transactions are rejected atomically") {
+		auto cover = make_cover(8);
+		auto foreign = make_cover(8);
+		auto retained = initial_snapshot(8);
+		auto const parent_ids = std::array<std::size_t, 2>{0, 1};
+		auto staged = staged_children(cover, parent_ids, retained);
+		auto timeline = adaptive::MemoryTimeline<Real>{1, 8, 0, 8, 8};
+		auto projection = adaptive::project_direct_memory(timeline, 2);
+		REQUIRE(projection.has_value());
+		auto committed = adaptive_engine::direct_prospective(retained, *projection,
+		                                                     parent_ids.size(), 0);
+		REQUIRE(committed.has_value());
+		auto foreign_growth = foreign.prepare_growth(projection->pool_capacity(),
+		                                             projection->heap_capacity());
+		REQUIRE(foreign_growth.has_value());
+		auto pending = std::optional<PendingGrowth>{std::move(*foreign_growth)};
+		auto const cells_before = [&] {
+			auto cells = std::vector<adaptive::DyadicCell>{};
+			for (auto const& arc : cover.arcs()) {
+				cells.push_back(arc.cell);
+			}
+			return cells;
+		}();
+		auto const heap_before = std::vector<std::size_t>{
+				cover.heap_order().begin(), cover.heap_order().end()};
+		auto rejected = adaptive_engine::CoverCommitter::direct_batch(
+				cover, parent_ids, std::span{staged}, pending, retained, *committed);
+		REQUIRE_FALSE(rejected.has_value());
+		CHECK(rejected.error() == polynomial::SupNormFailure::InvalidEnclosure);
+		CHECK(std::ranges::equal(
+				cover.arcs() | std::views::transform(&adaptive::Arc<Real>::cell),
+				cells_before));
+		CHECK(std::ranges::equal(cover.heap_order(), heap_before));
+
+		auto source = make_cover(8);
+		auto stale_growth = source.prepare_growth(projection->pool_capacity(),
+		                                          projection->heap_capacity());
+		REQUIRE(stale_growth.has_value());
+		auto relocated = std::move(source);
+		auto relocated_staged = staged_children(relocated, parent_ids, retained);
+		pending = std::optional<PendingGrowth>{std::move(*stale_growth)};
+		rejected = adaptive_engine::CoverCommitter::direct_batch(
+				relocated, parent_ids, std::span{relocated_staged}, pending, retained,
+				*committed);
+		REQUIRE_FALSE(rejected.has_value());
+		CHECK(rejected.error() == polynomial::SupNormFailure::InvalidEnclosure);
+		CHECK(relocated.arcs().size() == 8);
+		check_heap(relocated);
+	}
+
+	SECTION("uniform rebuild accepts only a separately sealed replacement") {
+		auto cover = make_cover(8);
+		auto replacement = make_cover(16);
+		auto retained = initial_snapshot(8);
+		auto timeline = adaptive::MemoryTimeline<Real>{1, 8, 0, 8, 8};
+		auto projection = adaptive::project_uniform_rebuild_memory(timeline, 16);
+		REQUIRE(projection.has_value());
+		auto committed =
+				adaptive_engine::rebuild_prospective(retained, 16, *projection);
+		REQUIRE(committed.has_value());
+		auto inconsistent_retained = retained;
+		inconsistent_retained.work.current_live_arcs = 7;
+		auto rejected = adaptive_engine::CoverCommitter::uniform_rebuild(
+				cover, std::move(replacement), inconsistent_retained, *committed);
+		REQUIRE_FALSE(rejected.has_value());
+		CHECK(rejected.error() == polynomial::SupNormFailure::InvalidEnclosure);
+		auto certificate = adaptive_engine::CoverCommitter::uniform_rebuild(
+				cover, std::move(replacement), retained, *committed);
+		REQUIRE(certificate.has_value());
+		CHECK(certificate->action() ==
+		      adaptive::AdaptiveTransitionAction::UniformRebuild);
+		CHECK(certificate->snapshot() == *committed);
+		CHECK(cover.arcs().size() == 16);
+		CHECK(cover.arc_capacity() == 16);
+		CHECK(cover.heap_capacity() == 16);
+		check_heap(cover);
 	}
 }
 

@@ -11,6 +11,7 @@
 #include <expected>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <new>
 #include <span>
 #include <stdexcept>
@@ -60,6 +61,187 @@ struct Accounting {
 };
 
 namespace implementation {
+
+/**
+ * Exact-capacity contiguous storage for resource-certified kernels.
+ *
+ * `std::vector::reserve(n)` may retain or choose a capacity larger than `n`.
+ * That is useful generally, but it cannot back a proof that a configured byte
+ * cap admits every live element slot. This owner allocates storage for exactly
+ * the requested number of `T` objects, constructs only its logical prefix, and
+ * excludes only allocator metadata from the public logical-byte evidence.
+ */
+template <typename T>
+class ExactBuffer final {
+ public:
+	ExactBuffer(ExactBuffer const&) = delete;
+	auto operator=(ExactBuffer const&) -> ExactBuffer& = delete;
+
+	ExactBuffer(ExactBuffer&& other) noexcept
+			: data_{std::exchange(other.data_, nullptr)},
+				size_{std::exchange(other.size_, 0)},
+				capacity_{std::exchange(other.capacity_, 0)} {}
+
+	auto operator=(ExactBuffer&& other) noexcept -> ExactBuffer& {
+		if (this != &other) {
+			reset();
+			data_ = std::exchange(other.data_, nullptr);
+			size_ = std::exchange(other.size_, 0);
+			capacity_ = std::exchange(other.capacity_, 0);
+		}
+		return *this;
+	}
+
+	~ExactBuffer() { reset(); }
+
+	[[nodiscard]] static auto create(std::size_t capacity)
+			-> std::expected<ExactBuffer, Failure> {
+		using Traits = std::allocator_traits<std::allocator<T>>;
+		auto allocator = std::allocator<T>{};
+		if (capacity > Traits::max_size(allocator)) {
+			return std::unexpected(Failure::ResourceOverflow);
+		}
+		try {
+			return ExactBuffer{
+					capacity == 0 ? nullptr : Traits::allocate(allocator, capacity),
+					capacity};
+		} catch (std::bad_array_new_length const&) {
+			return std::unexpected(Failure::ResourceOverflow);
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(Failure::AllocationFailure);
+		}
+	}
+
+	[[nodiscard]] static auto maximum_size() noexcept -> std::size_t {
+		auto allocator = std::allocator<T>{};
+		return std::allocator_traits<std::allocator<T>>::max_size(allocator);
+	}
+
+	[[nodiscard]] static auto filled(std::size_t count, T const& value)
+			-> std::expected<ExactBuffer, Failure> {
+		auto result = create(count);
+		if (!result) {
+			return std::unexpected(result.error());
+		}
+		for (auto index = std::size_t{}; index < count; ++index) {
+			auto inserted = result->emplace_back(value);
+			if (!inserted) {
+				return std::unexpected(inserted.error());
+			}
+		}
+		return result;
+	}
+
+	template <typename... Args>
+	// Used only after an exact-capacity transition has been admitted and all
+	// potentially failing child construction has completed.
+		requires std::is_nothrow_constructible_v<T, Args...>
+	auto emplace_back_unchecked(Args&&... args) noexcept -> T& {
+		std::construct_at(data_ + size_, std::forward<Args>(args)...);
+		return data_[size_++];
+	}
+
+	[[nodiscard]] static auto copy_with_capacity(std::span<T const> source,
+	                                             std::size_t capacity)
+			-> std::expected<ExactBuffer, Failure> {
+		if (source.size() > capacity) {
+			return std::unexpected(Failure::ResourceOverflow);
+		}
+		auto result = create(capacity);
+		if (!result) {
+			return std::unexpected(result.error());
+		}
+		for (auto const& value : source) {
+			auto inserted = result->emplace_back(value);
+			if (!inserted) {
+				return std::unexpected(inserted.error());
+			}
+		}
+		return result;
+	}
+
+	template <typename... Args>
+	[[nodiscard]] auto emplace_back(Args&&... args)
+			-> std::expected<void, Failure> {
+		if (size_ == capacity_) {
+			return std::unexpected(Failure::ResourceOverflow);
+		}
+		try {
+			std::construct_at(data_ + size_, std::forward<Args>(args)...);
+			++size_;
+			return {};
+		} catch (std::bad_array_new_length const&) {
+			return std::unexpected(Failure::ResourceOverflow);
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(Failure::AllocationFailure);
+		}
+	}
+
+	auto pop_back() noexcept -> void {
+		--size_;
+		std::destroy_at(data_ + size_);
+	}
+
+	[[nodiscard]] auto data() noexcept -> T* { return data_; }
+	[[nodiscard]] auto data() const noexcept -> T const* { return data_; }
+	[[nodiscard]] auto begin() noexcept -> T* { return data_; }
+	[[nodiscard]] auto begin() const noexcept -> T const* { return data_; }
+	[[nodiscard]] auto end() noexcept -> T* {
+		return data_ == nullptr ? nullptr : data_ + size_;
+	}
+	[[nodiscard]] auto end() const noexcept -> T const* {
+		return data_ == nullptr ? nullptr : data_ + size_;
+	}
+	[[nodiscard]] auto size() const noexcept -> std::size_t { return size_; }
+	[[nodiscard]] auto capacity() const noexcept -> std::size_t {
+		return capacity_;
+	}
+	[[nodiscard]] auto empty() const noexcept -> bool { return size_ == 0; }
+	[[nodiscard]] auto operator[](std::size_t index) noexcept -> T& {
+		return data_[index];
+	}
+	[[nodiscard]] auto operator[](std::size_t index) const noexcept -> T const& {
+		return data_[index];
+	}
+	[[nodiscard]] auto front() noexcept -> T& { return data_[0]; }
+	[[nodiscard]] auto front() const noexcept -> T const& { return data_[0]; }
+	[[nodiscard]] auto back() noexcept -> T& { return data_[size_ - 1]; }
+	[[nodiscard]] auto back() const noexcept -> T const& {
+		return data_[size_ - 1];
+	}
+	[[nodiscard]] auto span() noexcept -> std::span<T> { return {data_, size_}; }
+	[[nodiscard]] auto span() const noexcept -> std::span<T const> {
+		return {data_, size_};
+	}
+
+	auto swap(ExactBuffer& other) noexcept -> void {
+		std::swap(data_, other.data_);
+		std::swap(size_, other.size_);
+		std::swap(capacity_, other.capacity_);
+	}
+
+ private:
+	ExactBuffer(T* data, std::size_t capacity)
+			: data_{data}, capacity_{capacity} {}
+
+	auto reset() noexcept -> void {
+		for (auto index = size_; index != 0; --index) {
+			std::destroy_at(data_ + (index - 1));
+		}
+		if (data_ != nullptr) {
+			std::allocator_traits<std::allocator<T>>::deallocate(allocator_, data_,
+			                                                     capacity_);
+		}
+		data_ = nullptr;
+		size_ = 0;
+		capacity_ = 0;
+	}
+
+	[[no_unique_address]] std::allocator<T> allocator_{};
+	T* data_{};
+	std::size_t size_{};
+	std::size_t capacity_{};
+};
 
 template <typename T>
 [[nodiscard]] constexpr auto checked_add(T left, T right)
@@ -435,15 +617,28 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	return negative ? Interval<Real>{-high, -low} : Interval<Real>{low, high};
 }
 
-[[nodiscard]] inline auto signed_residue(std::int64_t exponent,
-                                         std::size_t size) -> std::size_t {
+[[nodiscard]] constexpr auto signed_residue_u64(std::int64_t exponent,
+                                                std::uint64_t modulus) noexcept
+		-> std::uint64_t {
+	if (modulus == 0) {
+		return 0;
+	}
 	if (exponent >= 0) {
-		return static_cast<std::uint64_t>(exponent) % size;
+		return static_cast<std::uint64_t>(exponent) % modulus;
 	}
 	auto const magnitude =
 			static_cast<std::uint64_t>(-(exponent + 1)) + std::uint64_t{1};
-	auto const remainder = magnitude % size;
-	return remainder == 0 ? 0 : size - remainder;
+	auto const remainder = magnitude % modulus;
+	return remainder == 0 ? 0 : modulus - remainder;
+}
+
+[[nodiscard]] inline auto signed_residue(std::int64_t exponent,
+                                         std::size_t size) -> std::size_t {
+	if (size == 0) {
+		return 0;
+	}
+	return static_cast<std::size_t>(
+			signed_residue_u64(exponent, static_cast<std::uint64_t>(size)));
 }
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
@@ -615,8 +810,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 class SpectralBundle<Real, 0, 1> {
  public:
 	using rectangle_type = ComplexRectangle<Real>;
+	using storage_type = implementation::ExactBuffer<rectangle_type>;
 
-	SpectralBundle(std::vector<rectangle_type> storage, std::size_t grid_size)
+	SpectralBundle(storage_type storage, std::size_t grid_size)
 			: storage_{std::move(storage)}, grid_size_{grid_size} {}
 
 	template <std::size_t Order>
@@ -626,11 +822,11 @@ class SpectralBundle<Real, 0, 1> {
 		// The two compile-time lanes share one flat allocation. This keeps the
 		// Phase 2 memory evidence literal and gives the later task scheduler two
 		// disjoint contiguous blocks without adding runtime order dispatch.
-		return std::span{storage_}.subspan(Order * grid_size_, grid_size_);
+		return storage_.span().subspan(Order * grid_size_, grid_size_);
 	}
 
  private:
-	std::vector<rectangle_type> storage_;
+	storage_type storage_;
 	std::size_t grid_size_{};
 };
 
@@ -638,8 +834,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 class PreparedSpectrum {
  public:
 	using rectangle_type = ComplexRectangle<Real>;
+	using storage_type = implementation::ExactBuffer<rectangle_type>;
 
-	PreparedSpectrum(std::vector<rectangle_type> coefficients,
+	PreparedSpectrum(storage_type coefficients,
 	                 SpectralBundle<Real, 0, 1> bundle,
 	                 Accounting accounting)
 			: coefficients_{std::move(coefficients)},
@@ -652,14 +849,17 @@ class PreparedSpectrum {
 	}
 	[[nodiscard]] auto coefficients() const noexcept
 			-> std::span<rectangle_type const> {
-		return coefficients_;
+		return coefficients_.span();
+	}
+	[[nodiscard]] auto release_coefficients() && noexcept -> storage_type {
+		return std::move(coefficients_);
 	}
 	[[nodiscard]] auto accounting() const noexcept -> Accounting const& {
 		return accounting_;
 	}
 
  private:
-	std::vector<rectangle_type> coefficients_;
+	storage_type coefficients_;
 	SpectralBundle<Real, 0, 1> bundle_;
 	Accounting accounting_;
 };
@@ -725,7 +925,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		return std::unexpected(peak.error());
 	}
 	auto const rectangle_capacity =
-			std::vector<ComplexRectangle<Real>>{}.max_size();
+			implementation::ExactBuffer<ComplexRectangle<Real>>::maximum_size();
 	if (coefficient_count > rectangle_capacity ||
 	    grid_size > rectangle_capacity / 2 || twiddles > rectangle_capacity) {
 		return std::unexpected(Failure::ResourceOverflow);
@@ -774,43 +974,51 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	}
 	using Rectangle = ComplexRectangle<Real>;
 	try {
-		if (coefficients.size() > std::vector<Rectangle>{}.max_size() ||
-		    grid_size > std::vector<Rectangle>{}.max_size() / 2 ||
-		    grid_size / 2 > std::vector<Rectangle>{}.max_size()) {
-			return std::unexpected(Failure::ResourceOverflow);
-		}
 		auto const zero = implementation::rectangle_point(std::complex<Real>{});
-		auto prepared = std::vector<Rectangle>{};
-		prepared.reserve(coefficients.size());
+		auto prepared =
+				implementation::ExactBuffer<Rectangle>::create(coefficients.size());
+		if (!prepared) {
+			return std::unexpected(prepared.error());
+		}
 		for (auto const coefficient : coefficients) {
 			if (!std::isfinite(coefficient.real()) ||
 			    !std::isfinite(coefficient.imag())) {
 				return std::unexpected(Failure::NonFiniteCoefficient);
 			}
-			prepared.emplace_back(implementation::rectangle_point(coefficient));
+			auto inserted =
+					prepared->emplace_back(implementation::rectangle_point(coefficient));
+			if (!inserted) {
+				return std::unexpected(inserted.error());
+			}
 		}
-		auto buffer = std::vector<Rectangle>(2 * grid_size, zero);
-		auto twiddles = std::vector<Rectangle>(grid_size / 2, zero);
+		auto buffer =
+				implementation::ExactBuffer<Rectangle>::filled(2 * grid_size, zero);
+		auto twiddles =
+				implementation::ExactBuffer<Rectangle>::filled(grid_size / 2, zero);
+		if (!buffer || !twiddles) {
+			return std::unexpected(!buffer ? buffer.error() : twiddles.error());
+		}
 		return with_upward_rounding(
 				implementation::standard_rounding_control{},
 				[&]() -> std::expected<PreparedSpectrum<Real>, Failure> {
-					auto built = implementation::build_twiddle_prefix<Real>(twiddles);
+					auto built =
+							implementation::build_twiddle_prefix<Real>(twiddles->span());
 					if (!built) {
 						return std::unexpected(built.error());
 					}
-					auto p = std::span{buffer}.first(grid_size);
-					auto d1 = std::span{buffer}.subspan(grid_size, grid_size);
-					for (auto index = std::size_t{}; index < prepared.size(); ++index) {
+					auto p = buffer->span().first(grid_size);
+					auto d1 = buffer->span().subspan(grid_size, grid_size);
+					for (auto index = std::size_t{}; index < prepared->size(); ++index) {
 						auto const exponent =
 								first_exponent + static_cast<std::int64_t>(index);
 						auto const residue =
 								implementation::signed_residue(exponent, grid_size);
-						p[residue] = implementation::add(p[residue], prepared[index]);
+						p[residue] = implementation::add(p[residue], (*prepared)[index]);
 						auto const exponent_interval =
 								implementation::integer_interval<Real>(exponent);
 						auto derivative =
-								Rectangle{-(exponent_interval * prepared[index].imaginary()),
-				                  exponent_interval * prepared[index].real()};
+								Rectangle{-(exponent_interval * (*prepared)[index].imaginary()),
+				                  exponent_interval * (*prepared)[index].real()};
 						if (!implementation::finite(p[residue]) ||
 				        !implementation::finite(derivative)) {
 							return std::unexpected(Failure::OutwardArithmeticFailure);
@@ -820,18 +1028,19 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							return std::unexpected(Failure::OutwardArithmeticFailure);
 						}
 					}
-					auto p_transformed = implementation::positive_fft<Real>(p, twiddles);
+					auto p_transformed =
+							implementation::positive_fft<Real>(p, twiddles->span());
 					if (!p_transformed) {
 						return std::unexpected(p_transformed.error());
 					}
 					auto d1_transformed =
-							implementation::positive_fft<Real>(d1, twiddles);
+							implementation::positive_fft<Real>(d1, twiddles->span());
 					if (!d1_transformed) {
 						return std::unexpected(d1_transformed.error());
 					}
 					return PreparedSpectrum<Real>{
-							std::move(prepared),
-							SpectralBundle<Real, 0, 1>{std::move(buffer), grid_size},
+							std::move(*prepared),
+							SpectralBundle<Real, 0, 1>{std::move(*buffer), grid_size},
 							*accounting};
 				});
 	} catch (std::bad_alloc const&) {

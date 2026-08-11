@@ -16,10 +16,11 @@ target_sources(
 	qsp_disc_norm_test_access
 	INTERFACE
 		FILE_SET qsp_disc_norm_private_headers
-		TYPE HEADERS
-		BASE_DIRS "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src"
-		FILES "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_impl.hpp"
-				"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_spectral.hpp"
+			TYPE HEADERS
+			BASE_DIRS "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src"
+			FILES "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_impl.hpp"
+					"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_adaptive.hpp"
+					"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_spectral.hpp"
 )
 
 add_executable(unit_tests_remez)
@@ -296,6 +297,40 @@ catch_discover_tests(
 	.
 	OUTPUT_PREFIX
 	"unittests.disc_norm_spectral."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_disc_norm_adaptive)
+target_sources(
+	unit_tests_disc_norm_adaptive
+	PRIVATE disc_norm_adaptive_tests.cpp
+		disc_norm_adaptive_high_degree_tests.cpp
+)
+qsp_add_test_headers(
+	unit_tests_disc_norm_adaptive
+	disc_norm_adaptive_test_headers
+	disc_norm_report_test_utils.hpp
+)
+target_link_libraries(
+	unit_tests_disc_norm_adaptive
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Boost::boost
+				Catch2::Catch2WithMain
+				qsp_disc_norm_test_access
+				qsp_utils
+)
+catch_discover_tests(
+	unit_tests_disc_norm_adaptive
+	TEST_PREFIX
+	"unittests.disc_norm_adaptive."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.disc_norm_adaptive."
 	OUTPUT_SUFFIX
 	.xml
 )

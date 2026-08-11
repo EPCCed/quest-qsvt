@@ -1063,7 +1063,7 @@ TEST_CASE("Disc-norm fallback reports deterministic resource precedence",
           "[unit][supnorm][disc][certified][foundation][resources]") {
 	using Complex = std::complex<double>;
 	auto const disabled_workspace = std::numeric_limits<std::size_t>::max();
-	polynomial::Monomial<Complex> const value{
+	polynomial::Chebyshev<Complex> const value{
 			{Complex{1.0, 0.0}, Complex{-1.0, 0.0}, Complex{1.0, 0.0}}};
 	auto run = [&](polynomial::SupNormOptions<double> options) {
 		auto config =
@@ -1161,7 +1161,7 @@ TEST_CASE(
 		edge_zero_coefficients[10] = Complex{1.0, 0.0};
 		edge_zero_coefficients[11] = Complex{-1.0, 0.0};
 		auto const edge_zero_value =
-				polynomial::Monomial<Complex>{std::move(edge_zero_coefficients)};
+				polynomial::Chebyshev<Complex>{std::move(edge_zero_coefficients)};
 		auto edge_workspace_config =
 				require_value(polynomial::SupNormConfig<double>::create(
 						{.maximum_workspace_bytes = (2 * rectangle_bytes) - 1}));
@@ -1184,7 +1184,7 @@ TEST_CASE(
 						{.maximum_grid_size = 0,
 		         .maximum_workspace_bytes = 2 * rectangle_bytes}));
 		auto exact_prefix = certify(
-				polynomial::Monomial<Complex>{{Complex{1.0, 0.0}, Complex{-1.0, 0.0}}},
+				polynomial::Chebyshev<Complex>{{Complex{1.0, 0.0}, Complex{-1.0, 0.0}}},
 				Complex{}, 1.0, exact_prefix_config);
 		REQUIRE_FALSE(exact_prefix.has_value());
 		CHECK(exact_prefix.error() ==
@@ -1198,7 +1198,7 @@ TEST_CASE(
 			high_span_coefficients[index] = Complex{index % 2 == 0 ? 1.0 : -1.0, 0.0};
 		}
 		auto const high_span =
-				polynomial::Monomial<Complex>{std::move(high_span_coefficients)};
+				polynomial::Chebyshev<Complex>{std::move(high_span_coefficients)};
 		auto run_high_span = [&](polynomial::SupNormOptions<double> options) {
 			options.maximum_workspace_bytes = disabled_workspace;
 			return require_value(certify(

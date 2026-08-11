@@ -668,21 +668,24 @@ class SupNormWitness {
  *
  * These counters describe reproducible algorithm structure, not scalar FLOPs,
  * elapsed time, or hardware instructions. A native recurrence step subsumes
- * the rectangular arithmetic of one Horner/basis advance. A point evaluation
- * is the dispatch and final-magnitude event for one certified witness; its
- * recurrence and exponentiation child events are charged separately, so these
- * structural categories are intentionally additive. Standalone interval
- * operations are kernels outside the recurrence category;
- * binary exponentiation charges exactly
- * `popcount(exponent) + bit_width(exponent) - 1` multiplications for a nonzero
- * exponent and zero for exponent zero. An exact-geometry proof is one
- * completed high-level pole, magnitude, or positive-distance proof performed
- * while constructing the numerical evidence; pure-axis magnitude shortcuts do
- * not charge one, and the immutable report gate's replay is not solver work.
- * `total_work_units` is the overflow-checked sum of the non-summary work
- * categories. Adaptive fields are checked subset summaries and therefore are
- * not added again. Grid sizes and peak-live-arc counts are topology metadata
- * and are not part of that sum.
+ * the rectangular arithmetic of one Horner/basis advance. An adaptive point
+ * evaluation subsumes construction of its certified dyadic root, application
+ * of the completed origin phase to the value and derivative, and the final
+ * magnitude event; its Horner advances and binary-power multiplications are
+ * charged separately, so these structural categories are intentionally
+ * additive. Arc construction subsumes deterministic admission to the indexed
+ * heap, arc evaluation subsumes its Taylor/Bernstein and magnitude kernels,
+ * and one refinement subsumes selecting and removing one parent. Standalone
+ * interval operations are kernels outside the recurrence category; binary
+ * exponentiation charges exactly `popcount(exponent) + bit_width(exponent) - 1`
+ * multiplications for a nonzero exponent and zero for exponent zero. An
+ * exact-geometry proof is one completed high-level pole, magnitude, or
+ * positive-distance proof performed while constructing the numerical evidence;
+ * pure-axis magnitude shortcuts do not charge one, and the immutable report
+ * gate's replay is not solver work. `total_work_units` is the overflow-checked
+ * sum of the non-summary work categories. Adaptive fields are checked subset
+ * summaries and therefore are not added again. Grid sizes and peak-live-arc
+ * counts are topology metadata and are not part of that sum.
  */
 struct SupNormWorkCounters {
 	std::size_t total_work_units{};
@@ -832,6 +835,8 @@ struct SupNormMemoryCounters {
 	std::size_t arc_pool_bytes{};
 	std::size_t heap_id_bytes{};
 	std::size_t pending_child_bytes{};
+	/** Exact parent/frontier-ID scratch retained during an atomic transition. */
+	std::size_t transition_index_bytes{};
 };
 
 class SupNormMemoryEvidence {
@@ -872,6 +877,10 @@ class SupNormMemoryEvidence {
 	[[nodiscard]] constexpr auto pending_child_bytes() const noexcept
 			-> std::size_t {
 		return counters_.pending_child_bytes;
+	}
+	[[nodiscard]] constexpr auto transition_index_bytes() const noexcept
+			-> std::size_t {
+		return counters_.transition_index_bytes;
 	}
 
  private:
