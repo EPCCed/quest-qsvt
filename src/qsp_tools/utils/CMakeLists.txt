@@ -54,6 +54,7 @@ target_sources(
 				 include/polynomial/basis.hpp
 				 include/polynomial/conversion.hpp
 				 include/polynomial/core.hpp
+				 include/polynomial/disc_norm.hpp
 				 include/polynomial/evaluation.hpp
 				 include/polynomial/formatting.hpp
 				 include/polynomial/laurent_norms.hpp
@@ -66,7 +67,7 @@ target_sources(
 
 target_sources(
 	qsp_utils
-	PRIVATE src/critical_points.cpp src/golden_search.cpp src/polynomial.cpp
+	PRIVATE src/critical_points.cpp src/disc_norm.cpp src/golden_search.cpp src/polynomial.cpp
 				src/remez.cpp src/remez_impl.hpp
 )
 

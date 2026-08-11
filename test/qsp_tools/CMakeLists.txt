@@ -11,6 +11,16 @@ function(qsp_add_test_headers target set_name)
 	)
 endfunction()
 
+add_library(qsp_disc_norm_test_access INTERFACE)
+target_sources(
+	qsp_disc_norm_test_access
+	INTERFACE
+		FILE_SET qsp_disc_norm_private_headers
+		TYPE HEADERS
+		BASE_DIRS "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src"
+		FILES "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_impl.hpp"
+)
+
 add_executable(unit_tests_remez)
 target_sources(unit_tests_remez PRIVATE unit_tests_remez.cpp)
 target_link_libraries(
@@ -63,6 +73,26 @@ function(add_remez_compile_failure_test name source diagnostic)
 	)
 endfunction()
 
+function(add_disc_norm_compile_failure_test name source diagnostic)
+	set(target "disc_norm_${name}_probe")
+	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
+	target_link_libraries(
+		${target}
+		PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+					qsp_utils
+	)
+	add_test(
+		NAME "cmake.compile_failure.disc_norm.${name}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+			-D "CONFIG=$<CONFIG>"
+			-D "TARGET=${target}"
+			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
+			-P
+				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
+	)
+endfunction()
+
 add_remez_compile_failure_test(
 	unsupported_function_specialization
 	remez_unsupported_function_specialization_probe.cpp
@@ -72,6 +102,16 @@ add_remez_compile_failure_test(
 	unsupported_report_specialization
 	remez_unsupported_report_specialization_probe.cpp
 	"RemezReport"
+)
+add_disc_norm_compile_failure_test(
+	unsupported_entrypoint_specialization
+	disc_norm_unsupported_entrypoint_specialization_probe.cpp
+	"certify_sup_norm_on_disc"
+)
+add_disc_norm_compile_failure_test(
+	unsupported_report_specialization
+	disc_norm_unsupported_report_specialization_probe.cpp
+	"SupNormEnclosure"
 )
 
 add_executable(unit_tests_critical)
@@ -180,6 +220,7 @@ target_sources(
 	unit_tests_poly
 	PRIVATE unit_tests_poly.cpp
 		polynomial_foundation_tests.cpp
+		disc_norm_foundation_tests.cpp
 		poly_disc_norm_tests.cpp
 		poly_interval_norm_tests.cpp
 		poly_laurent_norm_tests.cpp
@@ -200,6 +241,33 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+)
+
+add_executable(unit_tests_disc_norm_geometry)
+target_sources(
+	unit_tests_disc_norm_geometry
+	PRIVATE disc_norm_geometry_tests.cpp disc_norm_state_tests.cpp
+)
+target_link_libraries(
+	unit_tests_disc_norm_geometry
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					qsp_disc_norm_test_access
+					qsp_utils
+)
+catch_discover_tests(
+	unit_tests_disc_norm_geometry
+	TEST_PREFIX
+	"unittests.disc_norm_geometry."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.disc_norm_geometry."
+	OUTPUT_SUFFIX
+	.xml
 )
 
 catch_discover_tests(
