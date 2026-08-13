@@ -620,6 +620,8 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
     summary = {
         "schema_version": campaign.manifest["schema_version"],
         "campaign_id": campaign.manifest["campaign_id"],
+        "source_commits": campaign.manifest["source_commits"],
+        "openmp_runtime": campaign.manifest["openmp_runtime"],
         "complete": len(campaign.rows) == expected_rows,
         "rows": len(campaign.rows),
         "expected_rows": expected_rows,
@@ -640,8 +642,10 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
             "invariants": [
                 "host",
                 "compiler",
+                "source commits",
                 "Release flags",
                 "dependency set",
+                "OpenMP runtime",
                 "corpus",
                 "timing scopes",
                 "tolerances",

@@ -398,7 +398,7 @@ class CampaignAnalysisTests(unittest.TestCase):
             campaign = load_campaign(manifest_path, results_path, allow_partial=True)
             output = root / "analysis"
 
-            analyze_campaign(campaign, output)
+            summary = analyze_campaign(campaign, output)
 
             self.assertEqual(
                 {path.name for path in output.iterdir()},
@@ -408,6 +408,18 @@ class CampaignAnalysisTests(unittest.TestCase):
                     "route_changes.csv",
                     "summary.json",
                 },
+            )
+            self.assertEqual(
+                summary["source_commits"], manifest["source_commits"]
+            )
+            self.assertEqual(
+                summary["openmp_runtime"], manifest["openmp_runtime"]
+            )
+            self.assertIn(
+                "source commits", summary["comparability"]["invariants"]
+            )
+            self.assertIn(
+                "OpenMP runtime", summary["comparability"]["invariants"]
             )
 
     def test_nonempty_output_directory_is_never_reused(self) -> None:

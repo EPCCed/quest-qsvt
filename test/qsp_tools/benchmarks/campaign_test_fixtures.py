@@ -23,6 +23,10 @@ CONFIGURATIONS = [
     ("candidate_openmp_11", True, 11),
 ]
 
+BASELINE_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
+CANDIDATE_COMMIT = "2" * 40
+OPENMP_RUNTIME = {"name": "LLVM libomp", "version": "20.1.0"}
+
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -117,7 +121,7 @@ def make_fixture(
                 ),
             },
             "runtime": {
-                "openmp_runtime": "libomp-20.1.0" if enabled else "unavailable",
+                "openmp_runtime": OPENMP_RUNTIME.copy() if enabled else None,
                 "omp_dynamic": "FALSE",
                 "omp_num_threads": requested,
             },
@@ -135,7 +139,9 @@ def make_fixture(
                 "run_id": f"run-{config_id}",
                 "implementation": {
                     "label": config_id,
-                    "git_commit": "1" * 40 if index == 0 else "2" * 40,
+                    "git_commit": (
+                        BASELINE_COMMIT if index == 0 else CANDIDATE_COMMIT
+                    ),
                     "git_dirty": False,
                 },
                 "openmp_available": available,
@@ -149,6 +155,11 @@ def make_fixture(
         "schema_version": "0.2.0",
         "campaign_id": "unit-test-campaign",
         "corpus": corpus,
+        "source_commits": {
+            "baseline": BASELINE_COMMIT,
+            "candidate": CANDIDATE_COMMIT,
+        },
+        "openmp_runtime": OPENMP_RUNTIME.copy(),
         "scopes": SCOPES,
         "mode": "canonical",
         "warmup_count": 1,

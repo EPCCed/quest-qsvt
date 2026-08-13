@@ -7,6 +7,9 @@ import unittest
 from pathlib import Path
 
 from campaign_test_fixtures import (
+    BASELINE_COMMIT,
+    CANDIDATE_COMMIT,
+    OPENMP_RUNTIME,
     make_fixture,
     make_row,
     provenance_hash,
@@ -17,6 +20,136 @@ import campaign_validation as contract
 
 
 class CampaignValidationTests(unittest.TestCase):
+    def test_manifest_pins_clean_source_commits_and_openmp_runtime(self) -> None:
+        """Catches contracts that cannot reproduce the exact compared sources."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            self.assertEqual(
+                campaign.manifest["source_commits"]["baseline"], BASELINE_COMMIT
+            )
+            self.assertEqual(
+                campaign.manifest["source_commits"]["candidate"], CANDIDATE_COMMIT
+            )
+            self.assertEqual(
+                campaign.manifest["openmp_runtime"], OPENMP_RUNTIME
+            )
+
+    def test_dirty_source_is_rejected_for_every_configuration(self) -> None:
+        """Catches campaign rows collected from an uncommitted source tree."""
+        for config_index in range(7):
+            with self.subTest(
+                config_index=config_index
+            ), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, rows = make_fixture(root, case_count=1)
+                config = manifest["configurations"][config_index]
+                config["implementation"]["git_dirty"] = True
+                manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+                with self.assertRaisesRegex(ValidationError, "must be clean"):
+                    load_campaign(
+                        manifest_path, results_path, allow_partial=True
+                    )
+
+    def test_baseline_commit_is_fixed_by_the_campaign_protocol(self) -> None:
+        """Catches comparisons against a different historical implementation."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest["source_commits"]["baseline"] = "1" * 40
+            baseline = manifest["configurations"][0]
+            baseline["implementation"]["git_commit"] = "1" * 40
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, BASELINE_COMMIT):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_candidate_commit_is_pinned_and_shared_by_all_routes(self) -> None:
+        """Catches serial and threaded measurements from different candidates."""
+        for config_index in range(1, 7):
+            with self.subTest(
+                config_index=config_index
+            ), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, rows = make_fixture(root, case_count=1)
+                changed = manifest["configurations"][config_index]
+                changed["implementation"]["git_commit"] = "3" * 40
+                manifest_path, results_path = write_campaign(
+                    root, manifest, rows[:1]
+                )
+
+                with self.assertRaisesRegex(
+                    ValidationError, "declared candidate"
+                ):
+                    load_campaign(
+                        manifest_path, results_path, allow_partial=True
+                    )
+
+    def test_candidate_commit_must_differ_from_the_baseline(self) -> None:
+        """Catches a campaign that labels the historical source as candidate."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest["source_commits"]["candidate"] = BASELINE_COMMIT
+            for config in manifest["configurations"][1:]:
+                config["implementation"]["git_commit"] = BASELINE_COMMIT
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "must differ"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_enabled_routes_use_the_manifest_openmp_runtime(self) -> None:
+        """Catches scaling evidence gathered with a different runtime version."""
+        mutations = {"name": "GNU libgomp", "version": "20.2.0"}
+        for config_index in range(2, 7):
+            for field, replacement in mutations.items():
+                with self.subTest(
+                    config_index=config_index, field=field
+                ), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    manifest, rows = make_fixture(root, case_count=1)
+                    changed = manifest["configurations"][config_index]
+                    changed["provenance"]["runtime"]["openmp_runtime"][field] = (
+                        replacement
+                    )
+                    changed["provenance_sha256"] = provenance_hash(
+                        changed["provenance"]
+                    )
+                    manifest_path, results_path = write_campaign(
+                        root, manifest, rows[:1]
+                    )
+
+                    with self.assertRaisesRegex(
+                        ValidationError, "manifest OpenMP runtime"
+                    ):
+                        load_campaign(
+                            manifest_path, results_path, allow_partial=True
+                        )
+
+    def test_disabled_routes_record_no_openmp_runtime(self) -> None:
+        """Catches disabled builds that retain an active OpenMP runtime."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            candidate_off = manifest["configurations"][1]
+            candidate_off["provenance"]["runtime"]["openmp_runtime"] = (
+                OPENMP_RUNTIME.copy()
+            )
+            candidate_off["provenance_sha256"] = provenance_hash(
+                candidate_off["provenance"]
+            )
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "must be null"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
     def test_complete_62_case_campaign_has_expected_cardinality(self) -> None:
         """Catches validators that silently accept a truncated full campaign."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -174,19 +307,49 @@ class CampaignValidationTests(unittest.TestCase):
 
     def test_comparison_environment_must_match_across_configurations(self) -> None:
         """Catches same-host ratios computed across unlike build environments."""
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            manifest, rows = make_fixture(root, case_count=1)
-            candidate = manifest["configurations"][1]
-            candidate["provenance"]["compiler"]["version"] = "19.0.0"
-            candidate["provenance_sha256"] = provenance_hash(candidate["provenance"])
-            for row in rows:
-                if row["implementation"]["label"] == candidate["id"]:
-                    row["provenance_sha256"] = candidate["provenance_sha256"]
-            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+        mutations = (
+            (
+                "compiler",
+                lambda provenance: provenance["compiler"].__setitem__(
+                    "version", "19.0.0"
+                ),
+            ),
+            (
+                "release flags",
+                lambda provenance: provenance["build"].__setitem__(
+                    "release_flags", ["-O2", "-DNDEBUG"]
+                ),
+            ),
+            (
+                "dependencies",
+                lambda provenance: provenance["build"].__setitem__(
+                    "dependency_set_sha256", "b" * 64
+                ),
+            ),
+            (
+                "generator",
+                lambda provenance: provenance["build"].__setitem__(
+                    "cmake_generator", "Unix Makefiles"
+                ),
+            ),
+        )
+        for name, mutate in mutations:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, rows = make_fixture(root, case_count=1)
+                candidate_off = manifest["configurations"][1]
+                mutate(candidate_off["provenance"])
+                candidate_off["provenance_sha256"] = provenance_hash(
+                    candidate_off["provenance"]
+                )
+                manifest_path, results_path = write_campaign(
+                    root, manifest, rows[:1]
+                )
 
-            with self.assertRaisesRegex(ValidationError, "not comparable"):
-                load_campaign(manifest_path, results_path, allow_partial=True)
+                with self.assertRaisesRegex(ValidationError, "not comparable"):
+                    load_campaign(
+                        manifest_path, results_path, allow_partial=True
+                    )
 
     def test_method_hashes_cover_scope_definitions_and_tolerances(self) -> None:
         """Catches method hashes with no validated normalized preimage."""
@@ -325,6 +488,8 @@ class CampaignValidationTests(unittest.TestCase):
         pairs = (
             ("manifest", contract._MANIFEST_KEYS),
             ("corpus", contract._CORPUS_KEYS),
+            ("sourceCommits", contract._SOURCE_COMMIT_KEYS),
+            ("openmpRuntime", contract._OPENMP_RUNTIME_KEYS),
             ("implementation", contract._IMPLEMENTATION_KEYS),
             ("case", contract._CASE_KEYS),
             ("configuration", contract._CONFIGURATION_KEYS),
@@ -357,6 +522,13 @@ class CampaignValidationTests(unittest.TestCase):
         self.assertEqual(
             definitions["manifest"]["properties"]["scopes"]["const"],
             list(contract.SCOPES),
+        )
+        self.assertEqual(
+            definitions["sourceCommits"]["properties"]["baseline"]["const"],
+            contract.BASELINE_COMMIT,
+        )
+        self.assertFalse(
+            definitions["implementation"]["properties"]["git_dirty"]["const"]
         )
         self.assertEqual(
             set(definitions["resultRow"]["properties"]["status"]["enum"]),

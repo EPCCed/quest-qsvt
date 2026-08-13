@@ -15,6 +15,7 @@ from typing import Any, Iterable
 
 SCHEMA_VERSION = "0.2.0"
 FULL_CASE_COUNT = 62
+BASELINE_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
 SCOPES = (
     "inverse_only",
     "completion_inverse",
@@ -80,6 +81,8 @@ _BUILD_KEYS = {
     "openmp_cmake_flag",
 }
 _RUNTIME_KEYS = {"openmp_runtime", "omp_dynamic", "omp_num_threads"}
+_OPENMP_RUNTIME_KEYS = {"name", "version"}
+_SOURCE_COMMIT_KEYS = {"baseline", "candidate"}
 _METHOD_KEYS = {
     "corpus_sha256",
     "timing_scopes",
@@ -97,6 +100,8 @@ _MANIFEST_KEYS = {
     "schema_version",
     "campaign_id",
     "corpus",
+    "source_commits",
+    "openmp_runtime",
     "scopes",
     "mode",
     "warmup_count",
@@ -232,6 +237,12 @@ def _hash(value: Any, where: str) -> str:
     return value
 
 
+def _git_commit(value: Any, where: str) -> str:
+    if not isinstance(value, str) or _GIT_COMMIT_RE.fullmatch(value) is None:
+        raise ValidationError(f"{where} must be a lowercase Git hash")
+    return value
+
+
 def _nullable_thread_count(value: Any, where: str) -> int | None:
     if value is None:
         return None
@@ -254,12 +265,20 @@ def _canonical_sha256(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _validate_openmp_runtime(value: Any, where: str) -> dict[str, Any]:
+    runtime = _exact_keys(value, _OPENMP_RUNTIME_KEYS, where)
+    for key in _OPENMP_RUNTIME_KEYS:
+        _string(runtime[key], f"{where}.{key}")
+    return runtime
+
+
 def _validate_provenance(
     value: Any,
     config_id: str,
     expected_available: bool,
     expected_threads: int | None,
     corpus_sha256: str,
+    expected_openmp_runtime: dict[str, Any],
 ) -> dict[str, Any]:
     where = f"configuration {config_id}.provenance"
     provenance = _exact_keys(value, _PROVENANCE_KEYS, where)
@@ -303,9 +322,6 @@ def _validate_provenance(
     runtime = _exact_keys(
         provenance["runtime"], _RUNTIME_KEYS, f"{where}.runtime"
     )
-    runtime_name = _string(
-        runtime["openmp_runtime"], f"{where}.runtime.openmp_runtime"
-    )
     if runtime["omp_dynamic"] != "FALSE":
         raise ValidationError(f"{where}.runtime.omp_dynamic must be FALSE")
     runtime_threads = _nullable_thread_count(
@@ -315,10 +331,16 @@ def _validate_provenance(
         raise ValidationError(
             f"{where}.runtime.omp_num_threads disagrees with requested_threads"
         )
-    if expected_available and runtime_name == "unavailable":
-        raise ValidationError(f"{where}.runtime must name the OpenMP runtime")
-    if not expected_available and runtime_name != "unavailable":
-        raise ValidationError(f"{where}.runtime.openmp_runtime must be unavailable")
+    recorded_runtime = runtime["openmp_runtime"]
+    runtime_where = f"{where}.runtime.openmp_runtime"
+    if expected_available:
+        checked_runtime = _validate_openmp_runtime(recorded_runtime, runtime_where)
+        if checked_runtime != expected_openmp_runtime:
+            raise ValidationError(
+                f"{runtime_where} must match the manifest OpenMP runtime"
+            )
+    elif recorded_runtime is not None:
+        raise ValidationError(f"{runtime_where} must be null when OpenMP is disabled")
 
     method = _exact_keys(provenance["method"], _METHOD_KEYS, f"{where}.method")
     for key in ("corpus_sha256", "timing_scopes_sha256", "tolerances_sha256"):
@@ -377,10 +399,9 @@ def _validate_corpus(corpus: Any, where: str) -> dict[str, Any]:
 def _validate_implementation(value: Any, where: str) -> dict[str, Any]:
     result = _exact_keys(value, _IMPLEMENTATION_KEYS, where)
     _string(result["label"], f"{where}.label")
-    commit = result["git_commit"]
-    if not isinstance(commit, str) or _GIT_COMMIT_RE.fullmatch(commit) is None:
-        raise ValidationError(f"{where}.git_commit must be a lowercase Git hash")
-    _boolean(result["git_dirty"], f"{where}.git_dirty")
+    _git_commit(result["git_commit"], f"{where}.git_commit")
+    if _boolean(result["git_dirty"], f"{where}.git_dirty"):
+        raise ValidationError(f"{where}.git_dirty must be false; source must be clean")
     return result
 
 
@@ -410,6 +431,26 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
         raise ValidationError(f"manifest.schema_version must be {SCHEMA_VERSION}")
     _string(result["campaign_id"], "manifest.campaign_id")
     corpus = _validate_corpus(result["corpus"], "manifest.corpus")
+    source_commits = _exact_keys(
+        result["source_commits"], _SOURCE_COMMIT_KEYS, "manifest.source_commits"
+    )
+    baseline_commit = _git_commit(
+        source_commits["baseline"], "manifest.source_commits.baseline"
+    )
+    if baseline_commit != BASELINE_COMMIT:
+        raise ValidationError(
+            "manifest.source_commits.baseline must be " + BASELINE_COMMIT
+        )
+    candidate_commit = _git_commit(
+        source_commits["candidate"], "manifest.source_commits.candidate"
+    )
+    if candidate_commit == baseline_commit:
+        raise ValidationError(
+            "manifest.source_commits.candidate must differ from the baseline"
+        )
+    openmp_runtime = _validate_openmp_runtime(
+        result["openmp_runtime"], "manifest.openmp_runtime"
+    )
     if result["scopes"] != list(SCOPES):
         raise ValidationError(f"manifest.scopes must be {list(SCOPES)!r}")
     if result["mode"] != "canonical":
@@ -458,6 +499,12 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
             raise ValidationError(
                 f"configuration {expected_id} implementation.label must match its id"
             )
+        expected_commit = baseline_commit if index == 0 else candidate_commit
+        if implementation["git_commit"] != expected_commit:
+            source_name = "baseline" if index == 0 else "declared candidate"
+            raise ValidationError(
+                f"configuration {expected_id} must use the {source_name} commit"
+            )
         openmp_available = _boolean(
             checked["openmp_available"],
             f"configuration {expected_id}.openmp_available",
@@ -480,6 +527,7 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
             expected_available,
             expected_threads,
             corpus["sha256"],
+            openmp_runtime,
         )
         provenance_sha256 = _hash(
             checked["provenance_sha256"],
@@ -529,15 +577,6 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
             raise ValidationError(
                 f"configuration {config['id']} does not use the candidate source"
             )
-    enabled_runtime = checked_configs[2]["provenance"]["runtime"][
-        "openmp_runtime"
-    ]
-    for config in checked_configs[3:]:
-        if config["provenance"]["runtime"]["openmp_runtime"] != enabled_runtime:
-            raise ValidationError(
-                f"configuration {config['id']} uses a different OpenMP runtime"
-            )
-
     expected_invalid = result["expected_invalid"]
     if not isinstance(expected_invalid, dict):
         raise ValidationError("manifest.expected_invalid must be an object")

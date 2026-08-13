@@ -16,6 +16,26 @@
       "type": "string",
       "pattern": "^[0-9a-f]{40,64}$"
     },
+    "sourceCommits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseline", "candidate"],
+      "properties": {
+        "baseline": {
+          "const": "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
+        },
+        "candidate": {"$ref": "#/$defs/gitCommit"}
+      }
+    },
+    "openmpRuntime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1}
+      }
+    },
     "corpus": {
       "type": "object",
       "additionalProperties": false,
@@ -46,7 +66,7 @@
           ]
         },
         "git_commit": {"$ref": "#/$defs/gitCommit"},
-        "git_dirty": {"type": "boolean"}
+        "git_dirty": {"const": false}
       }
     },
     "host": {
@@ -113,7 +133,12 @@
       "additionalProperties": false,
       "required": ["openmp_runtime", "omp_dynamic", "omp_num_threads"],
       "properties": {
-        "openmp_runtime": {"type": "string", "minLength": 1},
+        "openmp_runtime": {
+          "oneOf": [
+            {"$ref": "#/$defs/openmpRuntime"},
+            {"type": "null"}
+          ]
+        },
         "omp_dynamic": {"const": "FALSE"},
         "omp_num_threads": {
           "type": ["integer", "null"],
@@ -275,6 +300,8 @@
         "schema_version",
         "campaign_id",
         "corpus",
+        "source_commits",
+        "openmp_runtime",
         "scopes",
         "mode",
         "warmup_count",
@@ -287,6 +314,8 @@
         "schema_version": {"const": "0.2.0"},
         "campaign_id": {"type": "string", "minLength": 1},
         "corpus": {"$ref": "#/$defs/corpus"},
+        "source_commits": {"$ref": "#/$defs/sourceCommits"},
+        "openmp_runtime": {"$ref": "#/$defs/openmpRuntime"},
         "scopes": {
           "const": [
             "inverse_only",
