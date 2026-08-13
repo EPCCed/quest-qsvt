@@ -171,45 +171,80 @@ guarantee outside the validated input and parameter regime of this code.
 
 ## Synthesis reports and evidence scope
 
-`NLFTSolver::solve_reflection()` returns an `NLFTReflectionSolution`. It owns
-the `WeissCompletionReport`, normalized Laurent target, recovered reflection
+`NLFTSolver::solve_reflection()` returns a `ReflectionReport`. It owns the
+`weiss::CompletionReport`, normalized Laurent target, recovered reflection
 coefficients, original support shift, and outward coefficient-\f$\ell_1\f$
-bounds for the forward-NLFT reconstruction. The reconstruction bound covers
-both Laurent responses; the response bound covers the target response alone.
-Both are uniform unit-circle bounds rather than sampled estimates.
+bounds for the forward-NLFT reconstruction. Read the two uniform unit-circle
+bounds through `evidence().reconstruction().upper_bound()` and
+`evidence().response().upper_bound()`. The first covers both reconstructed
+Laurent responses; the second covers the target response alone.
 
-Since version 0.3 this state is exposed through `a()`, `b()`, `gamma()`, and
-`completion_report()` rather than public data members. Polynomial mutable
-coefficient access likewise returns a non-resizable Eigen view; support growth
-uses `set_coefficient()` or a checked factory. These source-level changes keep
-the completion evidence and the polynomial's admitted exponent range attached
-to their owning objects. The low-level `completion()` and
-`laurent_interpolation()` functions also return `std::expected`: completion's
-value is the evidence-bearing report (with its factor at `a()`), while
-interpolation's value remains the Laurent polynomial. Callers must handle the
-typed `WeissError` before using either value.
+The retained completion groups its evidence by scope. `factor()` is the
+completed Laurent factor. `admission()` owns the certified norm enclosure and
+contractivity-gap lower bound, `residual()` owns the unit-circle residual upper
+bound, `resources()` owns the iteration, grid, workspace, and work evidence,
+and `termination()` records why a successful completion stopped. The
+low-level `complete()` and `interpolate_laurent()` functions return
+`std::expected`; callers must handle `weiss::Error` before using either value.
 
-`synthesize_qsp()` returns a `QSPAngleSynthesisReport`. Standard synthesis first
-converts the input to Chebyshev form, then projects it onto the dominant real
-parity class. The report's
-`converted_chebyshev_projection_residual_upper_bound()` encloses the discarded
-components. After the actual symmetric phases are exported, they are passed
-through forward NLFT; the resulting target-response bound is added to the
-projection bound and exposed as
-`converted_chebyshev_phase_response_residual_upper_bound()`. Both bounds start
-after ordinary basis conversion, so neither certifies the conversion from the
-caller's original basis.
+Mutable `Polynomial::coeffs_dense()` and non-Laurent `coeffs()` access remains
+a non-resizable Eigen view. Element updates are allowed, while support growth
+uses `set_coefficient()` or a checked factory. Those routes keep the admitted
+exponent range attached to the polynomial and report exponent or resource
+failure without invalidating it.
 
-`synthesize_gqsp()` returns a `GQSPControlSynthesisReport`. Its
-`nlft_reflection_response_residual_upper_bound()` is the retained target bound
-from the normalized Laurent reflection solve. It applies before the recovered
+`synthesize_phases()` returns a `PhaseSynthesisReport`. Standard synthesis
+first converts the input to Chebyshev form, then projects it onto the dominant
+real parity class. `evidence().projection().upper_bound()` encloses the
+discarded components. After the actual symmetric phases are exported, forward
+NLFT supplies `evidence().response().upper_bound()`. Both bounds start after
+ordinary basis conversion, so neither certifies conversion from the caller's
+original basis.
+
+`synthesize_controls()` returns a `ControlSynthesisReport`. It retains the
+complete reflection report instead of copying its response bound. The bound at
+`reflection().evidence().response().upper_bound()` applies before recovered
 coefficients are lowered through `atan`, `arg`, trigonometric evaluation, and
 matrix construction; it therefore does not certify the returned control
 matrices. Generalized control action remains numerical verification evidence.
 
-`find_qsp_angles()` and `find_gqsp_control_gates()` are compatibility adapters
-that perform the corresponding primary synthesis and return only its phases or
-controls.
+`find_phases()` and `find_controls()` perform the corresponding evidence-bearing
+synthesis and return only its phases or controls.
+
+## Deterministic task graph
+
+One public synthesis call creates or reuses one synchronous task session. The
+session spans target preprocessing, certified disc-norm admission, Weiss
+completion, inverse NLFT, and forward reconstruction. Disc-norm admission
+remains a nested adaptive subgraph: its interval taskgroups join before fixed
+result slots are scanned and before the next frontier is committed. No later
+stage observes a partially committed admission step.
+
+Forward NLFT can evaluate its left and right recursive branches concurrently.
+After they join, four independent polynomial products fill indexed slots; the
+additions and subtractions are then performed serially in their mathematical
+order. Inverse NLFT keeps the required dependency chain:
+
+\f[
+ \mathrm{up}\rightarrow\mathrm{transformed\ inputs}\rightarrow\mathrm{down}.
+\f]
+
+Only the four-product groups around the serial recursion and combine barriers
+are tasked.
+
+Weiss tasks independent validation, demodulation, logarithm, exponential, and
+residual-coefficient work. Each residual task owns one output coefficient and
+sums its terms in the same fixed order as serial execution. FFTs, iteration and
+refinement decisions, and the final outward-rounded reduction remain serial.
+The automatic task thresholds are 2,048 NLFT coefficients, 16,384 Weiss
+pointwise samples, and 65,536 Weiss residual pair operations.
+
+All taskgroups join before a typed error is chosen. Failures are selected by
+the lowest indexed slot, and logging happens after the join. Interval tasks
+install their own rounding guard and restore the worker environment; the
+caller's floating-point environment is restored when the synchronous operation
+returns. Task descriptors and OpenMP scheduler storage are backend-private and
+do not alter the logical workspace or work reports.
 
 ## Remez approximation
 
@@ -271,7 +306,7 @@ substitute.
 
 ## Solver controls and typed failures
 
-`QSPParams` defaults to tolerance \f$10^{-12}\f$, `max_iterations=1000`, and
+`SynthesisOptions` defaults to tolerance \f$10^{-12}\f$, `max_iterations=1000`, and
 non-verbose operation. It also defaults `max_grid_size` to \f$2^{20}\f$,
 `max_workspace_bytes` to \f$2^{30}\f$, and `max_work` to \f$2^{30}\f$. The
 tolerance must be finite and strictly between zero and one; the iteration,
@@ -290,12 +325,12 @@ deterministic explicit buffers, not allocator metadata, backend-private FFT
 scratch, or process RSS. A norm enclosure stopped by a resource cap may still
 prove contractivity through its conservative upper bound. Such a proven-safe
 target proceeds; an undecided enclosure maps its resource dimension to the
-corresponding Weiss limit and then to `QSPError::ResourceLimit`.
+corresponding Weiss limit and then to `SynthesisError::ResourceLimit`.
 
-`QSPError` distinguishes convergence, invalid parameters, invalid polynomial
-data, unsupported basis conversion, proven non-contractivity, numerical
-instability, and `ResourceLimit`. The solver maps exhausted Weiss grid,
-workspace, or logical-work budgets, arithmetic resource overflow, allocation
+`SynthesisError` distinguishes convergence, invalid parameters, invalid
+polynomial data, unsupported basis conversion, proven non-contractivity,
+numerical instability, and `ResourceLimit`. The solver maps exhausted Weiss
+grid, workspace, or logical-work budgets, arithmetic resource overflow, allocation
 failure, classic coefficient-preprocessing admission, and generalized
 gate-storage preflight failure to `ResourceLimit`. Generalized Laurent targets
 must have nonnegative support; a negative support offset is rejected rather

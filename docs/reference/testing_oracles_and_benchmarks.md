@@ -178,12 +178,118 @@ the measured total runtime. Ordinary root-isolation tests assert the counter
 invariants without comparing timings; only this opt-in executable measures
 wall-clock time.
 
+## NLFT/OpenMP performance campaign
+
+`nlft_bench_harness` is an unregistered, backend-neutral developer program. It
+supports four explicit timing definitions whose names are part of the
+campaign manifest:
+
+| Scope | Timed region |
+|---|---|
+| `inverse_only` | Inverse NLFT only; Weiss completion and all setup are outside the timer. |
+| `completion_inverse` | Weiss completion followed by inverse NLFT. |
+| `validated_roundtrip` | Completion, inverse NLFT, forward reconstruction, and validation metrics. |
+| `solver` | The public phase/control synthesis operation for that case. |
+
+The reproducible 0.4 campaign uses the complete 62-case qsvt-paper corpus in
+canonical mode. For each case and scope it compares baseline commit
+`37b5f974a77dceefb53f5c5f60cbc1fef13e21a3` built with OpenMP disabled, the
+candidate built with OpenMP disabled, and the candidate with OpenMP enabled at
+1, 2, 4, 8, and 11 requested threads. Enabled routes set `OMP_DYNAMIC=FALSE`;
+each measurement has one untimed warmup and five timed samples. Baseline and
+candidate comparisons must use the same host, compiler, Release flags,
+dependency set, CMake generator, corpus, scope definitions, and tolerances.
+The manifest pins those invariants, both source commits, clean-tree state, the
+OpenMP runtime, and SHA-256 hashes.
+
+Materialize the manifest from the complete corpus and a reviewed provenance
+context:
+
+```bash
+python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py materialize \
+  --corpus /Users/erich/Projects/qsvt-paper/data/benchmarks/nlft/20260302T151100Z/corpus_full.json \
+  --corpus-record-path /Users/erich/Projects/qsvt-paper/data/benchmarks/nlft/20260302T151100Z/corpus_full.json \
+  --context /path/to/provenance-context.json \
+  --method-source /clean/candidate/test/qsp_tools \
+  --output /path/to/evidence/manifest.json
+```
+
+The provenance context contains exactly `schema_version`, `campaign_id`,
+`candidate_commit`, `openmp_runtime`, `host`, `compiler` (including its
+absolute executable), `build_common`, `timing_scopes`, and `tolerances`. Run
+each manifest configuration into the same JSONL, omitting `--case-id` and
+`--scope` to select all 62 cases and all four scopes:
+
+```bash
+python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py run \
+  --manifest /path/to/evidence/manifest.json \
+  --configuration candidate_openmp_4 \
+  --implementation-source /clean/candidate \
+  --method-source /clean/candidate/test/qsp_tools \
+  --harness /path/to/candidate-openmp-build/test/qsp_tools/nlft_bench_harness \
+  --output /path/to/evidence/raw_samples.jsonl
+```
+
+Repeat that command for `baseline`, `candidate_openmp_off`, and
+`candidate_openmp_1`, `candidate_openmp_2`, `candidate_openmp_4`,
+`candidate_openmp_8`, and `candidate_openmp_11`, selecting each matching
+harness. For `baseline`, `--implementation-source` names the clean
+`37b5f974a77dceefb53f5c5f60cbc1fef13e21a3` checkout and `--harness` names its
+standalone adapter binary; `--method-source` remains the clean candidate so
+the hash-pinned shared harness method is identical. Optional `--case-id` and
+`--scope` narrow a focused run. `--dry-run` prints the plan and writes no
+schema rows.
+
+Raw rows use schema 0.2.0 and retain all five samples, their median and unscaled
+median absolute deviation (MAD), correctness metrics, route/status, and any
+error stage. Validate a complete campaign before analysis:
+
+```bash
+python3 test/qsp_tools/benchmarks/validate_nlft_openmp_campaign.py \
+  --manifest /path/to/manifest.json \
+  --input /path/to/results.jsonl
+
+python3 test/qsp_tools/benchmarks/analyze_nlft_openmp_campaign.py \
+  --manifest /path/to/manifest.json \
+  --input /path/to/results.jsonl \
+  --output-dir /path/to/empty-analysis-directory
+```
+
+The analysis emits `per_case.csv`, `aggregate.csv`, `route_changes.csv`, and
+`summary.json` atomically into an empty directory. It reports medians,
+normalized MAD, paired target/reference ratios, speedup, scaling efficiency,
+and deterministic 95% paired bootstrap intervals with 20,000 replicates.
+Aggregates use geometric means and retain corpus family/source-basis strata.
+The scaling crossover is reported only when every expected-valid case needed
+for the higher-degree suffix is present and successful. Same-host slowdowns
+above 10% are flagged only when the confidence interval excludes parity; no
+timing comparison is a CI gate. Expected non-contractive inputs are counted
+but excluded from timing aggregates, and route, status, error-stage, or exact
+correctness-metric changes are reported separately.
+
+The campaign's committed evidence directory contains `raw_samples.jsonl`,
+`manifest.json`, normalized historical input at
+`test/qsp_tools/benchmarks/references/nlft_historical_references.jsonl`, the
+four files under `analysis/`, and the dated report at
+`docs/development/performance/2026-08-13-qsp-0.4.md`. It must not contain the
+external 235 MB corpus. Until the campaign and report are complete, this page
+specifies methodology rather than claiming a result.
+
+Historical reference data have narrower uses.
+[`result.gcc.xml`](../../plan/result.gcc.xml) places Weiss setup outside its
+timer and lacks enough host, build, and input provenance for a same-host
+regression claim, so it is inverse-only degree-trend context. The read-only
+qsvt-paper repository supplies its recorded C++ and Python rows and the full
+corpus; neither its corpus nor repository is modified. Python rows are
+cross-implementation context, not evidence of OpenMP scaling in this C++
+library.
+
 ## Unregistered developer programs
 
 The tree also contains programs that may compile but are not ordinary CTest
 tests:
 
-- `nlft_bench_harness` for synthesis experiments;
+- `nlft_bench_harness` for the explicit QSP/NLFT performance scopes above;
 - `quest_test` for manual QuEST integration;
 - `poly_examples`, excluded from the default build; and
 - `json_tests`, excluded from the default build.

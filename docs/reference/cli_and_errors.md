@@ -92,7 +92,7 @@ The implementation keeps errors close to the component that has evidence:
 | State HDF5 | `StateIoError` | Dataset/metadata missing, length, dtype, read/write. |
 | Stored block encoding | `BlockEncodingIoError` | Group/dataset/metadata, shape, read/write. |
 | JSON | `std::string` diagnostic | Glaze structure, unsupported convention, phase admission, obsolete generalized keys. |
-| QSP solver | `QSPError` | Invalid parameters/polynomial, non-contractivity, conversion, convergence, numerical instability, resource limit. |
+| QSP solver | `SynthesisError` | Invalid parameters/polynomial, non-contractivity, conversion, convergence, numerical instability, resource limit. |
 | Circuit freeze | typed build result | Register, operand, payload, allocation, and expression admission. |
 | Transform factory | `TransformBuildErrorCode` plus detail | Encoding, phases/controls, parity, layout, route, normalization, guarantee. |
 | QuEST preparation | `PrepareErrorCode` plus detail | Environment, lowering, validation, capacity, proof, native resource publication. |
@@ -115,14 +115,14 @@ buffers plus modeled conversion work before conversion begins. Laurent offsets
 are preserved by the CLI; generalized synthesis rejects negative support
 instead of silently shifting the requested polynomial.
 
-Polynomial-driven workflows use the evidence-bearing `synthesize_qsp()` and
-`synthesize_gqsp()` entry points internally, then consume their phases or
+Polynomial-driven workflows use the evidence-bearing `synthesize_phases()` and
+`synthesize_controls()` entry points internally, then consume their phases or
 controls. The classic report bounds projection and phase response only against
-the converted Chebyshev target. The generalized report retains only the
-pre-control NLFT reflection-response bound; it does not certify the lowered
-control matrices. If the CLI prints an estimated sup norm after a
-non-contractivity error, that estimate is explanatory diagnostics rather than
-the directed enclosure used by solver admission.
+the converted Chebyshev target. The generalized report retains its
+`ReflectionReport`; that report's response bound ends before control lowering
+and does not certify the returned matrices. If the CLI prints an estimated sup
+norm after a non-contractivity error, that estimate is explanatory diagnostics
+rather than the directed enclosure used by solver admission.
 
 ## Debugging sequence
 

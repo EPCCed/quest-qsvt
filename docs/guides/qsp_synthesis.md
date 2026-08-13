@@ -40,6 +40,45 @@ contract and phase-lowering details are covered in
 [polynomial approximation and synthesis](../theory/polynomial_approximation_and_synthesis.md)
 and [QSP conventions](../theory/qsp_conventions.md).
 
+## Automatic task execution
+
+A synthesis call owns one synchronous task session from target admission to
+the final report. With the compiled OpenMP backend, a call made outside an
+OpenMP team creates one `parallel`/`single` region. A call made inside an
+existing team submits child tasks to that team instead. Direct Weiss and NLFT
+operations use the same rule, so they can be called independently without
+requiring a caller-managed region. When OpenMP is unavailable, the same
+operations use their deterministic serial fallback.
+
+![Certified admission, Weiss completion, inverse NLFT, and forward reconstruction share one solver task session.](../figures/qsp_solver_task_session.svg)
+
+Certified disc-norm admission is a nested subgraph of that session. Its
+adaptive interval frontier, internal taskgroups, fixed result slots, and
+deterministic commit points are retained; it is not flattened into the Weiss
+or NLFT stages. Once admission succeeds, Weiss can task pointwise kernels at
+16,384 samples or more and residual coefficients at 65,536 pair operations or
+more. Forward and inverse NLFT task independent polynomial work only when the
+active subproblem has more than 2,048 coefficients.
+
+These thresholds are internal and automatic. There is no QSP-specific thread
+or task option. A build with OpenMP uses the runtime's standard environment,
+including `OMP_NUM_THREADS` and `OMP_DYNAMIC`; for a reproducible fixed-size
+team, set `OMP_DYNAMIC=FALSE` together with an explicit `OMP_NUM_THREADS`.
+OpenMP remains a private implementation dependency of `qsp_utils`, so an
+installed consumer does not need `-fopenmp` to include or instantiate the NLFT
+and Weiss templates. An OpenMP-enabled static package can still require its
+compiled backend's OpenMP runtime at package discovery and final link. An
+OpenMP-off package neither discovers nor links OpenMP.
+
+Parallelism does not change the numerical commit order. Tasks write
+preallocated indexed slots, join before the lowest-index failure is selected,
+and never log or throw across the task boundary. Arithmetic combinations,
+Weiss FFTs, refinement decisions, report publication, and outward final
+reductions keep their specified serial order. Each interval task installs and
+restores its rounding environment. Consequently serial and tasked execution
+retain the same coefficients, typed error precedence, caller floating-point
+environment, and logical resource evidence.
+
 ## A checked synthesis-to-transform example
 
 The example synthesises the contractive odd target \f$P(x)=0.5x\f$, builds a
@@ -117,8 +156,7 @@ precondition, not a statement about whether either polynomial is a useful
 approximation for an application.
 
 `SynthesisOptions` exposes `max_grid_size`, `max_workspace_bytes`, and
-`max_work` in
-addition to its tolerance and iteration cap. For NLFT synthesis,
+`max_work` in addition to its tolerance and iteration cap. For NLFT synthesis,
 `max_iterations` caps Weiss spectral-factorization attempts only; it is not a
 certified-norm refinement cap. (`approximate()` uses the same field for its
 Remez exchange cap, validates every shared cap, and passes
@@ -130,8 +168,8 @@ not deduct from a shared or aggregate budget.
 
 If norm admission stops at a resource boundary before deciding the strict
 contractivity margin, its retained grid, workspace, or work evidence maps to
-the corresponding Weiss limit and then to `SynthesisError::ResourceLimit`. A stop at
-that boundary does not itself forbid synthesis: when the enclosure's
+the corresponding Weiss limit and then to `SynthesisError::ResourceLimit`. A
+stop at that boundary does not itself forbid synthesis: when the enclosure's
 conservative upper bound already proves the target below `1 - tolerance`,
 factorization may proceed with the retained evidence.
 
@@ -148,10 +186,11 @@ boundary.
 ## Reading retained evidence
 
 Both primary reports own a `ReflectionReport`. Its `completion()` report
-groups certified state under `admission()`, `residual()`, and `resources()`.
-For example, the disc-norm enclosure is available through
-`admission().norm_enclosure()`, the contractivity margin through
-`admission().gap_lower_bound()`, and the completion residual through
+exposes the completed Laurent `factor()`, groups certified state under
+`admission()`, `residual()`, and `resources()`, and records its successful stop
+reason through `termination()`. For example, the disc-norm enclosure is
+available through `admission().norm_enclosure()`, the contractivity margin
+through `admission().gap_lower_bound()`, and the completion residual through
 `residual().upper_bound()`. The reflection report groups outward
 coefficient-l1 reconstruction and target-response bounds under `evidence()`.
 
@@ -172,19 +211,59 @@ scope. There are no deprecated aliases: qualify the concise types through
 |---|---|
 | `weiss::WeissConfig` | `weiss::Options` |
 | `weiss::WeissError` | `weiss::Error` |
+| `weiss::WeissTermination` | `weiss::Termination` |
+| `weiss::WeissCompletionReport<T>` | `weiss::CompletionReport<T>` |
+| `weiss::WeissResult<T>` | `weiss::CompletionResult<T>` |
 | `weiss::completion()` | `weiss::complete()` |
 | `weiss::laurent_interpolation()` | `weiss::interpolate_laurent()` |
-| `solvers::QSPParams` | `solvers::SynthesisOptions` |
+| `nlft::NLFTError` | `nlft::Error` |
+| `nlft::ForwardState<T>` | `nlft::ScatteringPair<T>` |
+| `nlft::InverseState<T>` | `nlft::Factorization<T>` |
+| `solvers::QSPParams<T>` | `solvers::SynthesisOptions<T>` |
 | `solvers::QSPError` | `solvers::SynthesisError` |
+| `solvers::NLFTReflectionSolution<T>` | `solvers::ReflectionReport<T>` |
+| `solvers::QSPAngleSynthesisReport<T>` | `solvers::PhaseSynthesisReport<T>` |
+| `solvers::GQSPControlSynthesisReport<T>` | `solvers::ControlSynthesisReport<T>` |
+| `solvers::NLFTReflectionResult<T>` | `solvers::ReflectionResult<T>` |
+| `solvers::QSPAngleSynthesisResult<T>` | `solvers::PhaseResult<T>` |
+| `solvers::GQSPControlSynthesisResult<T>` | `solvers::ControlResult<T>` |
+| `solvers::QSPAngleResult<T>` | no alias; use the return type of `find_phases()` |
+| `solvers::GQSPControlResult<T>` | no alias; use the return type of `find_controls()` |
 | `synthesize_qsp()` / `synthesize_gqsp()` | `synthesize_phases()` / `synthesize_controls()` |
 | `find_qsp_angles()` / `find_gqsp_control_gates()` | `find_phases()` / `find_controls()` |
 
-Weiss factors are read through `CompletionReport::factor()`. NLFT forward
-results use `ScatteringPair::a` and `ScatteringPair::b`; inverse results use
-`Factorization::reflection_coefficients`, `xi`, and `eta`. Reflection,
-projection, and response bounds now live in their immutable typed evidence
-groups instead of long flat accessors. Mutation-sensitive compile probes keep
-representative 0.3 spellings unavailable.
+Report members migrate as follows:
+
+| 0.3 report member | 0.4 report member |
+|---|---|
+| `WeissCompletionReport::a()` | `CompletionReport::factor()` |
+| `sup_norm_enclosure()` | `admission().norm_enclosure()` |
+| `contractivity_gap_lower_bound()` | `admission().gap_lower_bound()` |
+| `unit_circle_residual_upper_bound()` | `residual().upper_bound()` |
+| `iterations()` | `resources().iterations()` |
+| `final_grid_size()` / `peak_grid_size()` | `resources().final_grid_size()` / `resources().peak_grid_size()` |
+| `final_workspace_bytes()` / `peak_workspace_bytes()` | `resources().final_workspace_bytes()` / `resources().peak_workspace_bytes()` |
+| `work()` | `resources().work()` |
+| `NLFTReflectionSolution::a()` | `ReflectionReport::completion().factor()` |
+| `NLFTReflectionSolution::b()` | `ReflectionReport::target()` |
+| `NLFTReflectionSolution::gamma()` | `ReflectionReport::reflection_coefficients()` |
+| `completion_report()` | `completion()` |
+| `reconstruction_residual_upper_bound()` | `evidence().reconstruction().upper_bound()` |
+| `response_residual_upper_bound()` | `evidence().response().upper_bound()` |
+| `source_support_shift()` | `support_shift()` |
+| `requested_tolerance()` | `tolerance()` |
+| `converted_chebyshev_projection_residual_upper_bound()` | `evidence().projection().upper_bound()` |
+| `converted_chebyshev_phase_response_residual_upper_bound()` | `evidence().response().upper_bound()` |
+| `nlft_reflection_response_residual_upper_bound()` | `reflection().evidence().response().upper_bound()` |
+
+NLFT forward results use `ScatteringPair::a` and `ScatteringPair::b`; inverse
+results use `Factorization::reflection_coefficients`, `xi`, and `eta`.
+`ForwardResult`, `InverseResult`, `forward_transform()`, `inverse_transform()`,
+and `NLFTSolver` retain their spellings. `PhaseResult` and `ControlResult` are
+the report-bearing primary results; the value-only `find_*` operations return
+their `std::expected` value types directly.
+Mutation-sensitive compile probes keep representative 0.3 spellings
+unavailable.
 
 For JSON polynomial payloads, the driver performs the same construction. The
 schema is:

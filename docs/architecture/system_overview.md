@@ -14,6 +14,15 @@ with `quest_qsvt_ENABLE_QUEST=OFF` must construct and test the deterministic
 core without discovering QuEST, while a QuEST-enabled build adds native
 execution without changing the circuit or transform model.
 
+QSP numerical tasking also stays behind its API boundary. `qsp_utils` can
+compile an OpenMP backend without exposing OpenMP directives through installed
+headers or requiring `-fopenmp` for template instantiation. An enabled static
+package may still carry the compiled backend's OpenMP runtime discovery and
+link requirement. A solver call opens one synchronous task session, or reuses
+the caller's active team, across certified disc-norm admission, Weiss
+completion, and NLFT. The same installed API falls back to serial execution
+when the backend is unavailable.
+
 ## Installed library surface
 
 The installed package exports CMake targets in the `quest_qsvt::` namespace.
@@ -99,8 +108,10 @@ consumer dependencies, and the QuEST dependency is conditional.
 
 This is an honest build-system limitation: target architecture is more finely
 factored than configure-time discovery. It must not be read as a claim that a
-core consumer uses HDF5, Glaze, or QuEST at runtime. In particular, the
-backend-neutral configuration is tested with
+core consumer uses HDF5, Glaze, or QuEST at runtime. OpenMP, when found, is a
+compiled dependency of `qsp_utils`, not a requirement imposed by its installed
+template definitions; an enabled static export may nevertheless retain the
+runtime link edge. The backend-neutral configuration is tested with
 `quest_qsvt_ENABLE_QUEST=OFF`; making every other discovery perfectly
 component-local is separate build-system work.
 

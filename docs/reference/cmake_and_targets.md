@@ -38,6 +38,22 @@ Sanitizers are not automatically composable; select a combination supported by
 the active compiler and platform. Developer-analysis options are marked
 advanced when the project is consumed as a subproject.
 
+OpenMP is detected automatically rather than enabled through a project option.
+When it is found, `qsp_utils` compiles the private QSP task backend and links
+`OpenMP::OpenMP_CXX` privately. Installed headers do not expose OpenMP
+directives, and consumers can include and instantiate the NLFT and Weiss
+templates without adding `-fopenmp`. The enabled static package configuration
+conditionally discovers OpenMP, however, and its exported link graph may carry
+the compiled backend's runtime link requirement. When OpenMP is not found, or
+when a maintainer configures with
+`CMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE`, the serial package neither discovers
+nor links OpenMP and the same API uses its serial backend.
+
+QSP task sizing is automatic. Users may control an enabled runtime through its
+standard environment, notably `OMP_NUM_THREADS` and `OMP_DYNAMIC`; there is no
+library-specific thread-count or cutoff option. Set `OMP_DYNAMIC=FALSE` when a
+fixed team size is part of a reproducible benchmark or test.
+
 ## Presets
 
 Checked configure presets are:
@@ -65,10 +81,12 @@ cmake --preset=unix-clang-debug \
 
 ## Installed package targets
 
-The 0.x package uses minor-version compatibility. In particular, a 0.3
-installation does not satisfy a consumer that explicitly requests 0.2 because
-the documented 0.3 QSP and polynomial safety migrations are source-level
-changes.
+The 0.x package uses `SameMinorVersion` compatibility. A 0.3 installation does
+not satisfy a consumer that requests 0.4, and a 0.4 installation does not
+satisfy 0.3: the deliberate QSP API migration is source-breaking and has no
+deprecated aliases. A 0.4.1 installation likewise does not satisfy an exact
+0.4.0 request. Within the 0.4 line, a non-`EXACT` request may accept a newer
+patch release; 0.5 begins another incompatible minor line.
 
 These targets are always exported by `find_package(quest_qsvt CONFIG)`:
 
@@ -150,6 +168,7 @@ target below has that baseline unless the availability column says otherwise.
 | `quest_executor_mpi_test` and `unittests.quest_executor.mpi.two_rank` | Build and register the two-rank acceptance test. | `ENABLE_QUEST=ON`, `ENABLE_MPI_TESTS=ON`, MPI C++, a usable two-rank launcher, and MPI-enabled QuEST. |
 | `circuit_benchmarks` | Build the unregistered circuit benchmark executable. | `ENABLE_QUEST=ON` and `ENABLE_BENCHMARKS=ON`; never added to ordinary CTest. |
 | `critical_point_benchmarks` | Build the standalone root-isolation counter/runtime benchmark. | Explicit target only (`EXCLUDE_FROM_ALL`); backend neutral and never added to ordinary CTest. |
+| `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |
 
 The `test/install/circuit_core_consumer` and
 `test/install/quest_executor_consumer` directories are separate manual CMake

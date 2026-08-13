@@ -1,0 +1,68 @@
+flowchart LR
+    P["Public phase or control synthesis"]
+
+    subgraph S["One synchronous solver task session"]
+        direction LR
+        E["Enter one parallel/single region<br/>or reuse the caller's active team"]
+        N["Normalize and validate target<br/>serial commit"]
+
+        subgraph A["Admission subgraph: certified disc norm"]
+            direction TB
+            AF["Adaptive interval frontier"]
+            AT["Independent interval work<br/>internal taskgroups"]
+            AC["Join, scan fixed slots,<br/>commit in index order"]
+            AF --> AT --> AC
+            AC -. "refine if undecided" .-> AF
+        end
+
+        subgraph W["Weiss completion"]
+            direction TB
+            WB["Sample target on grid<br/>serial"]
+            WL["Logarithm pointwise tasks"]
+            WI["Join; log interpolation subgraph<br/>validation tasks → join → FFT<br/>→ demodulation tasks → join"]
+            WS["Schwarz transform and<br/>analytic sampling<br/>serial"]
+            WE["Exponential pointwise tasks"]
+            WA["Join; factor interpolation subgraph<br/>validation tasks → join → FFT<br/>→ demodulation tasks → join"]
+            WR["Residual coefficients<br/>tasked by output index"]
+            WC["Join; outward reduction,<br/>refinement, and report commit<br/>remain serial"]
+            WB --> WL --> WI --> WS --> WE --> WA --> WR --> WC
+        end
+
+        subgraph I["Inverse NLFT dependency chain"]
+            direction TB
+            IU["Up recursion"]
+            II["Four transformed-input<br/>products"]
+            IB["Join and serial combine"]
+            ID["Down recursion"]
+            IO["Four output products"]
+            IC["Join and serial combine"]
+            IU --> II --> IB --> ID --> IO --> IC
+        end
+
+        subgraph F["Forward NLFT reconstruction"]
+            direction TB
+            FR["Left and right recursion"]
+            FB["Join and select the<br/>lowest-index error"]
+            FP["Four polynomial products"]
+            FC["Join and combine in<br/>lexical order"]
+            FR --> FB --> FP --> FC
+        end
+
+        R["Publish immutable evidence<br/>and phases or controls"]
+        E --> N --> AF
+        AC -->|"admitted"| WB
+        WC --> IU
+        IC --> FR
+        FC --> R
+    end
+
+    P --> E
+
+    classDef entry fill:#f2eafb,stroke:#7148a1,color:#3e2758
+    classDef task fill:#e8f1fb,stroke:#1f5f99,color:#17324d
+    classDef serial fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef boundary fill:#f8efe2,stroke:#99611f,color:#4d3217
+    class P entry
+    class AT,WL,WE,WR,II,IO,FR,FP task
+    class N,AF,AC,WB,WS,WC,IU,IB,ID,IC,FB,FC serial
+    class E,WI,WA,R boundary
