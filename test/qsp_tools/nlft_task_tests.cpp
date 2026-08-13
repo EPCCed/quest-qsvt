@@ -1,3 +1,6 @@
+#include <spdlog/logger.h>
+#include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -6,6 +9,9 @@
 #include <complex>
 #include <cstddef>
 #include <limits>
+#include <memory>
+#include <sstream>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -15,6 +21,12 @@
 
 #include "detail/task_runtime.hpp"
 #include "nlft.hpp"
+#include "qsp_solver.hpp"
+
+namespace qsp_tools::nlft::details {
+QSP_UTILS_EXPORT auto set_task_test_hook_for_testing(
+		task_test_hook hook) noexcept -> void;
+}  // namespace qsp_tools::nlft::details
 
 namespace nlft = qsp_tools::nlft;
 namespace task_runtime = qsp_tools::detail::task_runtime;
@@ -73,8 +85,25 @@ class ScopedRounding final {
 	int previous_;
 };
 
+class ScopedDefaultLogger final {
+ public:
+	explicit ScopedDefaultLogger(std::shared_ptr<spdlog::logger> replacement)
+			: previous_{spdlog::default_logger()} {
+		spdlog::set_default_logger(std::move(replacement));
+	}
+
+	ScopedDefaultLogger(ScopedDefaultLogger const&) = delete;
+	auto operator=(ScopedDefaultLogger const&) -> ScopedDefaultLogger& = delete;
+
+	~ScopedDefaultLogger() { spdlog::set_default_logger(std::move(previous_)); }
+
+ private:
+	std::shared_ptr<spdlog::logger> previous_;
+};
+
 struct TaskEvidence {
-	std::array<std::atomic_uint, 5> visits{};
+	std::array<std::atomic_uint, 8> visits{};
+	std::array<std::atomic_uint, 8> level_masks{};
 	std::atomic_int unexpected_rounding{};
 	std::atomic_int maximum_level{};
 	std::atomic<TaskEvent> injected_event{TaskEvent::Session};
@@ -95,6 +124,10 @@ auto record_task(TaskEvent event, std::size_t index) noexcept -> TaskFailure {
 	}
 #ifdef _OPENMP
 	auto observed = omp_get_level();
+	if (observed >= 0 && observed < std::numeric_limits<unsigned>::digits) {
+		evidence->level_masks[slot].fetch_or(1U << static_cast<unsigned>(observed),
+		                                     std::memory_order_relaxed);
+	}
 	auto maximum = evidence->maximum_level.load(std::memory_order_relaxed);
 	while (maximum < observed &&
 	       !evidence->maximum_level.compare_exchange_weak(
@@ -112,14 +145,14 @@ class ScopedTaskEvidence final {
  public:
 	explicit ScopedTaskEvidence(TaskEvidence& evidence) : evidence_{evidence} {
 		active_evidence.store(&evidence_, std::memory_order_release);
-		nlft::details::set_task_test_hook(record_task);
+		nlft::details::set_task_test_hook_for_testing(record_task);
 	}
 
 	ScopedTaskEvidence(ScopedTaskEvidence const&) = delete;
 	auto operator=(ScopedTaskEvidence const&) -> ScopedTaskEvidence& = delete;
 
 	~ScopedTaskEvidence() {
-		nlft::details::set_task_test_hook(nullptr);
+		nlft::details::set_task_test_hook_for_testing(nullptr);
 		active_evidence.store(nullptr, std::memory_order_release);
 	}
 
@@ -135,6 +168,32 @@ class ScopedTaskEvidence final {
 		gamma[index] = Scalar{real * 1e-4, imaginary * 1e-4};
 	}
 	return gamma;
+}
+
+[[nodiscard]] auto forward_transform_serial(std::vector<Scalar> const& gamma,
+                                            int offset = 0) -> ForwardResult {
+	auto const count = static_cast<int>(gamma.size());
+	auto result =
+			nlft::details::forward_transform_impl(gamma, 0, count, false, false);
+	if (!result) {
+		return std::unexpected(result.error());
+	}
+	auto const degree = count - 1;
+	auto a = result->a_poly.truncate(-degree, 0);
+	auto canonical_b = result->b_poly.truncate(0, degree);
+	auto b = qsp_tools::polynomial::Laurent<Scalar>{canonical_b.coeffs_dense(),
+	                                                offset, canonical_b.params()};
+	return nlft::ForwardState<Scalar>{.a_poly = std::move(a),
+	                                  .b_poly = std::move(b)};
+}
+
+[[nodiscard]] auto inverse_transform_serial(
+		qsp_tools::polynomial::Laurent<Scalar> const& a,
+		qsp_tools::polynomial::Laurent<Scalar> const& b) -> InverseResult {
+	auto canonical_b =
+			qsp_tools::polynomial::Laurent<Scalar>{b.coeffs_dense(), 0, b.params()};
+	return nlft::details::inverse_transform_impl(a.conjugate(), canonical_b,
+	                                             false);
 }
 
 auto check_polynomial_exact(auto const& actual, auto const& expected) -> void {
@@ -174,6 +233,17 @@ auto check_inverse_exact(InverseResult const& actual,
 			std::memory_order_relaxed);
 }
 
+[[nodiscard]] auto occurrence_count(std::string const& text,
+                                    std::string const& needle) -> std::size_t {
+	auto count = std::size_t{};
+	auto position = std::size_t{};
+	while ((position = text.find(needle, position)) != std::string::npos) {
+		++count;
+		position += needle.size();
+	}
+	return count;
+}
+
 }  // namespace
 
 TEST_CASE("NLFT tasking preserves exact state with one, two, and four threads",
@@ -183,6 +253,14 @@ TEST_CASE("NLFT tasking preserves exact state with one, two, and four threads",
 			ForwardResult{std::unexpected(nlft::NLFTError::ResourceLimit)};
 	auto reference_inverse =
 			InverseResult{std::unexpected(nlft::NLFTError::ResourceLimit)};
+	{
+		auto rounding = ScopedRounding{FE_DOWNWARD};
+		reference_forward = forward_transform_serial(gamma, -7);
+		REQUIRE(reference_forward.has_value());
+		reference_inverse = inverse_transform_serial(reference_forward->a_poly,
+		                                             reference_forward->b_poly);
+		REQUIRE(reference_inverse.has_value());
+	}
 
 	for (int const threads : {1, 2, 4}) {
 		INFO("threads=" << threads);
@@ -197,13 +275,8 @@ TEST_CASE("NLFT tasking preserves exact state with one, two, and four threads",
 				nlft::inverse_transform(forward->a_poly, forward->b_poly);
 		REQUIRE(inverse.has_value());
 
-		if (threads == 1) {
-			reference_forward = forward;
-			reference_inverse = inverse;
-		} else {
-			check_forward_exact(forward, reference_forward);
-			check_inverse_exact(inverse, reference_inverse);
-		}
+		check_forward_exact(forward, reference_forward);
+		check_inverse_exact(inverse, reference_inverse);
 
 		CHECK(visit_count(evidence, TaskEvent::Session) == 2U);
 		CHECK(visit_count(evidence, TaskEvent::ForwardRecursion) == 2U);
@@ -212,6 +285,17 @@ TEST_CASE("NLFT tasking preserves exact state with one, two, and four threads",
 		CHECK(visit_count(evidence, TaskEvent::InverseOutputProduct) == 4U);
 		CHECK(evidence.unexpected_rounding.load(std::memory_order_relaxed) == 0);
 		CHECK(std::fegetround() == FE_DOWNWARD);
+	}
+
+	auto invalid_gamma = gamma;
+	invalid_gamma[17] = Scalar{std::numeric_limits<double>::quiet_NaN(), 0.0};
+	auto serial_error =
+			ForwardResult{std::unexpected(nlft::NLFTError::ResourceLimit)};
+	serial_error = forward_transform_serial(invalid_gamma);
+	REQUIRE_FALSE(serial_error.has_value());
+	for (int const threads : {1, 2, 4}) {
+		auto settings = ScopedOpenmpSettings{threads};
+		check_forward_exact(nlft::forward_transform(invalid_gamma), serial_error);
 	}
 }
 
@@ -297,6 +381,66 @@ TEST_CASE("NLFT task failures preserve lexical errors and resource mapping",
 	}
 }
 
+TEST_CASE("NLFT logs only the selected subtree failure after its task join",
+          "[unit][nlft][tasks][error][logging]") {
+	auto settings = ScopedOpenmpSettings{4};
+	auto evidence = TaskEvidence{};
+	evidence.injected_event.store(TaskEvent::ForwardRecursion);
+	evidence.injected_failures[0].store(TaskFailure::InvalidInput);
+	evidence.injected_failures[1].store(TaskFailure::BadAlloc);
+	auto observed = ScopedTaskEvidence{evidence};
+	auto captured = std::ostringstream{};
+	auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(captured);
+	auto logger = std::make_shared<spdlog::logger>("nlft-task-capture", sink);
+	logger->set_level(spdlog::level::trace);
+	logger->flush_on(spdlog::level::trace);
+
+	{
+		auto scoped_logger = ScopedDefaultLogger{logger};
+		auto const result =
+				nlft::forward_transform(make_gamma(task_coefficient_count));
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error() == nlft::NLFTError::InvalidInput);
+	}
+
+	auto const output = captured.str();
+	CHECK(occurrence_count(output,
+	                       "Forward NLFT task subtree failed after join") == 1U);
+	CHECK(output.find("error 0") != std::string::npos);
+}
+
+TEST_CASE("NLFT solver opens one session reused by its nested transforms",
+          "[unit][nlft][tasks][solver][session][nested]") {
+	using qsp_tools::polynomial::Laurent;
+	using qsp_tools::solvers::NLFTSolver;
+	auto settings = ScopedOpenmpSettings{4};
+	auto evidence = TaskEvidence{};
+	auto observed = ScopedTaskEvidence{evidence};
+	auto solver = NLFTSolver<Scalar>{};
+	auto const target = Laurent<Scalar>{
+			{Scalar{0.1, 0.0}, Scalar{0.05, 0.0}, Scalar{0.025, 0.0}}, 0};
+	auto const result = solver.solve_reflection(target);
+
+	REQUIRE(result.has_value());
+	CHECK(visit_count(evidence, TaskEvent::SolverSession) == 1U);
+	CHECK(visit_count(evidence, TaskEvent::SolverWeissBegin) == 1U);
+	CHECK(visit_count(evidence, TaskEvent::SolverWeissEnd) == 1U);
+	CHECK(visit_count(evidence, TaskEvent::Session) == 2U);
+#ifdef _OPENMP
+	CHECK(evidence.maximum_level.load(std::memory_order_relaxed) == 1);
+	CHECK(evidence.level_masks[static_cast<std::size_t>(TaskEvent::SolverSession)]
+	          .load(std::memory_order_relaxed) == (1U << 1U));
+	CHECK(evidence
+	          .level_masks[static_cast<std::size_t>(TaskEvent::SolverWeissBegin)]
+	          .load(std::memory_order_relaxed) == (1U << 1U));
+	CHECK(
+			evidence.level_masks[static_cast<std::size_t>(TaskEvent::SolverWeissEnd)]
+					.load(std::memory_order_relaxed) == (1U << 1U));
+	CHECK(evidence.level_masks[static_cast<std::size_t>(TaskEvent::Session)].load(
+						std::memory_order_relaxed) == (1U << 1U));
+#endif
+}
+
 TEST_CASE("NLFT direct sessions compose when nested and called concurrently",
           "[unit][nlft][tasks][session][nested][concurrent]") {
 	auto const gamma = make_gamma(task_coefficient_count);
@@ -319,6 +463,7 @@ TEST_CASE("NLFT direct sessions compose when nested and called concurrently",
 	auto callers = std::array<std::jthread, 2>{};
 	for (auto index = std::size_t{}; index < callers.size(); ++index) {
 		callers[index] = std::jthread{[&, index] {
+			auto settings = ScopedOpenmpSettings{4};
 			static_cast<void>(std::fesetround(FE_DOWNWARD));
 			concurrent[index] = nlft::forward_transform(gamma);
 		}};

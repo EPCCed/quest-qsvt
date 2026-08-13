@@ -834,7 +834,7 @@ class SynthesisIssuer final {
 				return poly.coeffs_dense().allFinite();
 			};
 
-	inline static constexpr auto solve_reflection_from_laurent_impl =
+	inline static constexpr auto solve_reflection_from_laurent_body_impl =
 			[]<floating_point Real>(
 					polynomial::Laurent<std::complex<Real>> laurent_target,
 					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
@@ -877,8 +877,10 @@ class SynthesisIssuer final {
 				.max_grid_size = params.max_grid_size,
 				.max_workspace_bytes = params.max_workspace_bytes,
 				.max_work = params.max_work};
+		nlft::details::observe_solver_weiss_begin();
 		auto weiss_res =
 				weiss::completion(laurent_target, params.tolerance, w_conf);
+		nlft::details::observe_solver_weiss_end();
 		if (!weiss_res) {
 			switch (weiss_res.error()) {
 				case weiss::WeissError::InvalidConfiguration:
@@ -938,6 +940,26 @@ class SynthesisIssuer final {
 				std::move(completion), std::move(laurent_target),
 				std::move(reflection_data.gamma), *reconstruction_residual,
 				*response_residual, source_support_shift);
+	};
+
+	inline static constexpr auto solve_reflection_from_laurent_impl =
+			[]<floating_point Real>(
+					polynomial::Laurent<std::complex<Real>> laurent_target,
+					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
+		auto result = std::optional<NLFTReflectionResult<Real>>{};
+		auto session = [&]() noexcept {
+			nlft::details::observe_solver_session();
+			try {
+				result.emplace(solve_reflection_from_laurent_body_impl(
+						std::move(laurent_target), params));
+			} catch (std::bad_alloc const&) {
+				result.emplace(std::unexpected(QSPError::ResourceLimit));
+			} catch (std::length_error const&) {
+				result.emplace(std::unexpected(QSPError::ResourceLimit));
+			}
+		};
+		qsp_tools::detail::task_runtime::run_session(session);
+		return std::move(*result);
 	};
 
 	inline static constexpr auto solve_reflection_from_poly_impl =
