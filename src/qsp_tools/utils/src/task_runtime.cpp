@@ -147,7 +147,7 @@ auto run_session(void* context, session_callback callback) noexcept -> void {
 	auto environment = std::fenv_t{};
 	auto const has_environment = std::fegetenv(&environment) == 0;
 #ifdef _OPENMP
-	if (omp_in_parallel() != 0) {
+	if (omp_get_level() > 0) {
 		invoke_session(environment, has_environment, context, callback);
 		return;
 	}
@@ -171,7 +171,7 @@ auto run_pair(void* context, indexed_callback callback) noexcept -> void {
 	auto environment = std::fenv_t{};
 	auto const has_environment = std::fegetenv(&environment) == 0;
 #ifdef _OPENMP
-	if (omp_in_parallel() != 0) {
+	if (omp_get_level() > 0) {
 		submit_pair(environment, has_environment, context, callback);
 		return;
 	}
@@ -197,7 +197,7 @@ auto for_each_block(std::size_t count,
 	auto environment = std::fenv_t{};
 	auto const has_environment = std::fegetenv(&environment) == 0;
 #ifdef _OPENMP
-	if (omp_in_parallel() != 0) {
+	if (omp_get_level() > 0) {
 		submit_blocks(count, blocks, environment, has_environment, context,
 		              callback);
 		return;

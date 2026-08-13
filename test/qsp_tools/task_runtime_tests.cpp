@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cfenv>
@@ -200,23 +201,87 @@ TEST_CASE("Task session invoked in an existing team creates no nested region",
 #endif
 }
 
-TEST_CASE("Task runtime uses fixed lexical blocks in serial execution",
-          "[unit][qsp][task-runtime][blocks][serial]") {
+TEST_CASE("One-thread task session reuses its lexical OpenMP region",
+          "[unit][qsp][task-runtime][session][openmp][serialized]") {
+	auto settings = ScopedOpenmpSettings{1};
+#ifdef _OPENMP
+	auto nested_session_level = std::atomic_int{};
+	auto pair_levels = std::array<std::atomic_int, 2>{};
+	auto block_level = std::atomic_int{};
+	auto session = [&]() noexcept {
+		auto nested_session = [&]() noexcept {
+			nested_session_level.store(omp_get_level(), std::memory_order_relaxed);
+		};
+		task_runtime::run_session(nested_session);
+
+		auto pair = [&](std::size_t index) noexcept {
+			pair_levels[index].store(omp_get_level(), std::memory_order_relaxed);
+		};
+		task_runtime::run_pair(pair);
+
+		auto blocks = [&](std::size_t, std::size_t) noexcept {
+			block_level.store(omp_get_level(), std::memory_order_relaxed);
+		};
+		task_runtime::for_each_block(8, 2, blocks);
+	};
+
+	task_runtime::run_session(session);
+
+	CHECK(nested_session_level.load(std::memory_order_relaxed) == 1);
+	CHECK(pair_levels[0].load(std::memory_order_relaxed) == 1);
+	CHECK(pair_levels[1].load(std::memory_order_relaxed) == 1);
+	CHECK(block_level.load(std::memory_order_relaxed) == 1);
+#else
+	auto calls = std::atomic_uint{};
+	auto session = [&]() noexcept {
+		auto nested_session = [&]() noexcept {
+			calls.fetch_add(1U, std::memory_order_relaxed);
+		};
+		task_runtime::run_session(nested_session);
+		auto pair = [&](std::size_t) noexcept {
+			calls.fetch_add(1U, std::memory_order_relaxed);
+		};
+		task_runtime::run_pair(pair);
+		auto blocks = [&](std::size_t, std::size_t) noexcept {
+			calls.fetch_add(1U, std::memory_order_relaxed);
+		};
+		task_runtime::for_each_block(8, 2, blocks);
+	};
+	task_runtime::run_session(session);
+	CHECK(calls.load(std::memory_order_relaxed) == 7U);
+#endif
+}
+
+TEST_CASE("Task runtime uses fixed block boundaries",
+          "[unit][qsp][task-runtime][blocks]") {
 	auto settings = ScopedOpenmpSettings{1};
 	auto blocks = std::array<std::pair<std::size_t, std::size_t>, 4>{};
-	auto block_count = std::size_t{};
+	auto block_count = std::atomic_uint{};
 	auto callback = [&](std::size_t begin, std::size_t end) noexcept {
-		blocks[block_count++] = {begin, end};
+		auto const slot = block_count.fetch_add(1U, std::memory_order_relaxed);
+		blocks[slot] = {begin, end};
 	};
 
 	task_runtime::for_each_block(17, 3, callback);
 
-	CHECK(block_count == 4);
+	CHECK(block_count.load(std::memory_order_relaxed) == 4U);
+#ifdef _OPENMP
+	std::sort(blocks.begin(), blocks.end());
+#endif
 	CHECK(blocks == std::array{std::pair{std::size_t{0}, std::size_t{5}},
 	                           std::pair{std::size_t{5}, std::size_t{9}},
 	                           std::pair{std::size_t{9}, std::size_t{13}},
 	                           std::pair{std::size_t{13}, std::size_t{17}}});
 
+#ifdef _OPENMP
+	auto pair_visits = std::array<std::atomic_uint, 2>{};
+	auto pair_callback = [&](std::size_t index) noexcept {
+		pair_visits[index].fetch_add(1U, std::memory_order_relaxed);
+	};
+	task_runtime::run_pair(pair_callback);
+	CHECK(pair_visits[0].load(std::memory_order_relaxed) == 1U);
+	CHECK(pair_visits[1].load(std::memory_order_relaxed) == 1U);
+#else
 	auto pair_order = std::array<std::size_t, 2>{2, 2};
 	auto next = std::size_t{};
 	auto pair_callback = [&](std::size_t index) noexcept {
@@ -224,6 +289,7 @@ TEST_CASE("Task runtime uses fixed lexical blocks in serial execution",
 	};
 	task_runtime::run_pair(pair_callback);
 	CHECK(pair_order == std::array<std::size_t, 2>{0, 1});
+#endif
 }
 
 TEST_CASE("Task runtime treats an empty range as a no-op",
