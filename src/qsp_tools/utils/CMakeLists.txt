@@ -25,6 +25,10 @@ target_link_libraries(qsp_utils PUBLIC Boost::boost)
 target_link_libraries(qsp_utils PUBLIC autodiff::autodiff)
 target_link_libraries(qsp_utils PUBLIC quest_qsvt::intervals)
 
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(qsp_utils PRIVATE OpenMP::OpenMP_CXX)
+endif()
+
 target_link_libraries(qsp_utils PUBLIC utilities)
 target_link_libraries(qsp_utils PUBLIC qsvt_config)
 
@@ -71,9 +75,6 @@ target_sources(
 				src/remez.cpp src/remez_impl.hpp
 )
 
-if(OpenMP_FOUND)
-	target_link_libraries(qsp_utils PRIVATE OpenMP::OpenMP_CXX)
-endif()
 if(MPI_FOUND)
 	target_link_libraries(qsp_utils PRIVATE MPI::MPI_CXX)
 endif()

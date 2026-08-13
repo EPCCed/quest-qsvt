@@ -86,6 +86,62 @@ foreach(required_target IN ITEMS circuit_core transforms analysis qsvt_tools)
 		message(FATAL_ERROR "missing public target quest_qsvt::${required_target}")
 	endif()
 endforeach()
+
+if(OpenMP_C_FOUND OR TARGET OpenMP::OpenMP_C)
+	message(FATAL_ERROR
+		"quest-qsvt must discover only the OpenMP CXX component")
+endif()
+
+if(OpenMP_CXX_FOUND)
+	get_target_property(
+		qsvt_transform_public_links
+		qsvt_transforms
+		INTERFACE_LINK_LIBRARIES
+	)
+	if(NOT OpenMP::OpenMP_CXX IN_LIST qsvt_transform_public_links)
+		message(FATAL_ERROR
+			"qsvt_transforms must publicly propagate OpenMP for pauli_decomposer.hpp")
+	endif()
+
+	get_target_property(qsp_utils_direct_links qsp_utils LINK_LIBRARIES)
+	get_target_property(qsp_utils_public_links qsp_utils INTERFACE_LINK_LIBRARIES)
+	if(NOT OpenMP::OpenMP_CXX IN_LIST qsp_utils_direct_links)
+		message(FATAL_ERROR
+			"qsp_utils must privately enable OpenMP for indexed disc-norm tasks")
+	endif()
+	if(OpenMP::OpenMP_CXX IN_LIST qsp_utils_public_links)
+		message(FATAL_ERROR
+			"qsp_utils must not propagate OpenMP compile flags to public consumers")
+	endif()
+
+	foreach(non_openmp_target IN ITEMS
+			utilities
+			qsp_solver
+			qsp_tools
+			json_reader
+			matrix_reader
+			qsvt_bin
+			hadamard_test_bin)
+		if(TARGET ${non_openmp_target})
+			get_target_property(
+				non_openmp_public_links
+				${non_openmp_target}
+				INTERFACE_LINK_LIBRARIES
+			)
+			get_target_property(
+				non_openmp_direct_links
+				${non_openmp_target}
+				LINK_LIBRARIES
+			)
+			if(OpenMP::OpenMP_CXX IN_LIST non_openmp_public_links OR
+				OpenMP::OpenMP_CXX IN_LIST non_openmp_direct_links)
+				message(FATAL_ERROR
+					"${non_openmp_target} must not link OpenMP directly")
+			endif()
+		endif()
+	endforeach()
+endif()
+
 if(quest_qsvt_ENABLE_QUEST)
 	foreach(required_target IN ITEMS quest_executor quest_diagnostics hadamard)
 		if(NOT TARGET "quest_qsvt::${required_target}")

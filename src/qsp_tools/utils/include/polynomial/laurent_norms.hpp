@@ -18,6 +18,40 @@ struct SupNormConfig {
 };
 
 template <typename Scalar>
+[[nodiscard]] auto checked_cache_capacity(SupNormConfig<Scalar> const& config)
+		-> std::expected<std::size_t, PolynomialError> {
+	auto const initial = static_cast<std::size_t>(std::max(config.initial_M, 3));
+	auto const levels = static_cast<std::size_t>(std::max(config.levels, 0));
+	auto const top_k = static_cast<std::size_t>(std::max(config.topK, 1));
+	if (levels != 0 && top_k > std::numeric_limits<std::size_t>::max() / levels) {
+		return std::unexpected(PolynomialError::ResourceOverflow);
+	}
+	auto const level_peaks = levels * top_k;
+	if (level_peaks > std::numeric_limits<std::size_t>::max() / 4) {
+		return std::unexpected(PolynomialError::ResourceOverflow);
+	}
+	auto const refinement = level_peaks * 4;
+	if (initial > std::numeric_limits<std::size_t>::max() - refinement) {
+		return std::unexpected(PolynomialError::ResourceOverflow);
+	}
+	auto const capacity = initial + refinement;
+	using Real = real_t<Scalar>;
+	if (capacity > std::unordered_map<Real, Real>{}.max_size()) {
+		return std::unexpected(PolynomialError::ResourceOverflow);
+	}
+	return capacity;
+}
+
+[[nodiscard]] inline auto bounded_order_samples(std::size_t order,
+                                                std::size_t factor,
+                                                std::size_t minimum,
+                                                std::size_t maximum) -> int {
+	auto const scaled = order > maximum / factor ? maximum : order * factor;
+	auto const bounded = std::clamp(scaled, minimum, maximum);
+	return static_cast<int>(std::bit_ceil(bounded));
+}
+
+template <typename Scalar>
 auto has_negative_support(Polynomial<Scalar, Basis::Laurent> const& p,
                           real_t<Scalar> tol = machine_threshold<Scalar>())
 		-> bool {
@@ -35,20 +69,22 @@ static auto adaptive_sup_interval(P const& p,
                                   Real a,
                                   Real b,
                                   SupNormConfig<Real> config = {})
-		-> std::pair<Real, Real> {
+		-> std::expected<std::pair<Real, Real>, PolynomialError> try {
 	using std::abs;
+	auto const cache_capacity = checked_cache_capacity(config);
+	if (!cache_capacity) {
+		return std::unexpected(cache_capacity.error());
+	}
 	if (b < a) {
 		std::swap(a, b);
 	}
 	auto eval_f = [&](Real x) -> Real { return abs(p.evaluate(x)); };
 
-	auto const deg = std::max(1, p.effective_order());
+	auto const deg = std::max<std::size_t>(1, p.effective_order_wide());
 	auto const topK = std::max(1, config.topK);
 	auto const levels = std::max(0, config.levels);
-	auto const target_initial = static_cast<int>(
-			std::bit_ceil(static_cast<unsigned>(std::clamp(2 * deg, 128, 1024))));
-	auto const target_refine = static_cast<int>(
-			std::bit_ceil(static_cast<unsigned>(std::clamp(4 * deg, 256, 2048))));
+	auto const target_initial = bounded_order_samples(deg, 2, 128, 1024);
+	auto const target_refine = bounded_order_samples(deg, 4, 256, 2048);
 	auto const initial_M =
 			std::max(3, std::max(config.initial_M, target_initial));
 	auto const refine_M = std::max(3, std::max(config.refine_M, target_refine));
@@ -58,7 +94,7 @@ static auto adaptive_sup_interval(P const& p,
 
 	std::unordered_map<Real, Real> eval_cache;
 	if (use_cache) {
-		eval_cache.reserve(static_cast<size_t>(initial_M + levels * topK * 4));
+		eval_cache.reserve(*cache_capacity);
 	}
 	auto eval_cached = [&](Real x) -> Real {
 		if (!use_cache) {
@@ -178,7 +214,11 @@ static auto adaptive_sup_interval(P const& p,
 		}
 	}
 
-	return {best.best_val, best.best_x};
+	return std::pair{best.best_val, best.best_x};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 // ---------------------------------------------------------------------------
@@ -190,17 +230,19 @@ static auto adaptive_sup_disc(P const& p,
                               std::complex<Real> c,
                               Real R,
                               SupNormConfig<Real> config = {})
-		-> std::pair<Real, std::complex<Real>> {
+		-> std::expected<std::pair<Real, std::complex<Real>>, PolynomialError> try {
 	using complex_type = std::complex<Real>;
 	using std::abs;
+	auto const cache_capacity = checked_cache_capacity(config);
+	if (!cache_capacity) {
+		return std::unexpected(cache_capacity.error());
+	}
 	Real const twoPi = Real(2) * std::numbers::pi_v<Real>;
-	auto const deg = std::max(1, p.effective_order());
+	auto const deg = std::max<std::size_t>(1, p.effective_order_wide());
 	auto const topK = std::max(1, config.topK);
 	auto const levels = std::max(0, config.levels);
-	auto const target_initial = static_cast<int>(
-			std::bit_ceil(static_cast<unsigned>(std::clamp(2 * deg, 128, 1024))));
-	auto const target_refine = static_cast<int>(
-			std::bit_ceil(static_cast<unsigned>(std::clamp(4 * deg, 256, 2048))));
+	auto const target_initial = bounded_order_samples(deg, 2, 128, 1024);
+	auto const target_refine = bounded_order_samples(deg, 4, 256, 2048);
 	auto const initial_M =
 			std::max(4, std::max(config.initial_M, target_initial));
 	auto const refine_M = std::max(4, std::max(config.refine_M, target_refine));
@@ -216,7 +258,7 @@ static auto adaptive_sup_disc(P const& p,
 
 	std::unordered_map<Real, Real> phi_cache;
 	if (use_cache) {
-		phi_cache.reserve(static_cast<size_t>(initial_M + levels * topK * 4));
+		phi_cache.reserve(*cache_capacity);
 	}
 	auto phi = [&](Real th) -> Real {
 		Real const t = wrap(th);
@@ -379,7 +421,11 @@ static auto adaptive_sup_disc(P const& p,
 		polish_arc(best);
 	}
 
-	return {best.best_val, z_of(best.best_th)};
+	return std::pair{best.best_val, z_of(best.best_th)};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 }  // namespace details::laurent
 
@@ -396,7 +442,7 @@ auto sup_norm_on_interval(Polynomial<Scalar, Basis::Laurent> const& p,
                           real_t<Scalar> b,
                           real_t<Scalar> tol_im = real_t<Scalar>(1e-12),
                           real_t<Scalar> tol_bd = machine_threshold<Scalar>())
-		-> std::expected<SupNormResult<Scalar>, PolynomialError> {
+		-> std::expected<SupNormResult<Scalar>, PolynomialError> try {
 	using R = real_t<Scalar>;
 	using MatR = Eigen::MatrixX<R>;
 	using Cx = std::complex<R>;
@@ -429,7 +475,7 @@ auto sup_norm_on_interval(Polynomial<Scalar, Basis::Laurent> const& p,
 
 	auto d_exp = p.derivative();
 	if (!d_exp) {
-		return SupNormResult<Scalar>{best_val, best_x};
+		return std::unexpected(d_exp.error());
 	}
 	auto d = d_exp.value().trimmed();
 	if (d.size() <= 1) {
@@ -464,6 +510,10 @@ auto sup_norm_on_interval(Polynomial<Scalar, Basis::Laurent> const& p,
 		}
 	}
 	return SupNormResult<Scalar>{best_val, best_x};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 template <typename Scalar>
@@ -473,7 +523,7 @@ auto sup_norm_on_interval(
 		real_t<Scalar> a,
 		real_t<Scalar> b,
 		details::laurent::SupNormConfig<real_t<Scalar>> config = {})
-		-> std::expected<SupNormResult<Scalar>, PolynomialError> {
+		-> std::expected<SupNormResult<Scalar>, PolynomialError> try {
 	using real_type = real_t<Scalar>;
 	if (b < a) {
 		std::swap(a, b);
@@ -486,14 +536,22 @@ auto sup_norm_on_interval(
 		                             real_type(0)};
 	}
 
-	auto [val, xarg] = details::laurent::adaptive_sup_interval(p, a, b, config);
+	auto estimate = details::laurent::adaptive_sup_interval(p, a, b, config);
+	if (!estimate) {
+		return std::unexpected(estimate.error());
+	}
+	auto [val, xarg] = *estimate;
 
 	return SupNormResult<Scalar>{val, xarg};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 // ============================================================================
-// Laurent on a COMPLEX DISC D(c,R) — boundary search with adaptive refinement
-//   (and ∞ if disc touches/contains 0 with negative support).
+// Laurent on a COMPLEX DISC D(c,R) — legacy scalar boundary estimate with
+// adaptive refinement (and exact ∞ if the disc touches/contains a pole at 0).
 // ============================================================================
 
 template <typename Scalar>
@@ -503,7 +561,7 @@ auto sup_norm_on_disc(
 		std::complex<real_t<Scalar>> c,
 		real_t<Scalar> R,
 		details::laurent::SupNormConfig<real_t<Scalar>> config = {})
-		-> std::expected<DiscSupNormResultGS<Scalar>, PolynomialError> {
+		-> std::expected<DiscSupNormResultGS<Scalar>, PolynomialError> try {
 	using Real = real_t<Scalar>;
 	using C = std::complex<Real>;
 
@@ -517,34 +575,77 @@ auto sup_norm_on_disc(
 			spdlog::warn(
 					"sup_norm_on_disc_golden<Laurent>: pole at 0 in/at disc → ∞");
 			return DiscSupNormResultGS<Scalar>{std::numeric_limits<Real>::infinity(),
-			                                   C(Real(0), Real(0)), Real(0)};
+			                                   C(Real(0), Real(0)), Real(0),
+			                                   DiscSupNormStatus::Exact};
 		}
 	}
 
 	// trivial: point-disc or zero/effective-degree missing
 	if (R == Real(0)) {
 		Real v = std::abs(p.evaluate(c));
-		return DiscSupNormResultGS<Scalar>{v, c, Real(0)};
+		return DiscSupNormResultGS<Scalar>{v, c, Real(0), DiscSupNormStatus::Exact};
 	}
 
-	if (p.size() > 2000 && (std::abs(c - C{0}) < 1e-14) &&
-	    (std::abs(R - Real(1)) < 1e-14)) {
-		auto points = p.evaluate_at_roots_of_unity(static_cast<size_t>(
-				std::max((config.initial_M + config.levels * config.refine_M),
-		             4 * p.effective_order())));
-		auto val = ranges::fold_left(
-				(points | ranges::views::transform(
-											[](C point) -> Real { return std::abs(point); })),
-				Real{0}, [](Real acc, Real v) -> Real { return std::max(acc, v); });
-		return DiscSupNormResultGS<Scalar>{val, c, R};
+	if (p.size() > 2000 && c == C{0} && R == Real(1)) {
+		// Keep the winning FFT sample index so the estimate and its witness agree.
+		auto const configured_samples = [&]() -> std::size_t {
+			auto const initial =
+					static_cast<std::size_t>(std::max(config.initial_M, 0));
+			auto const levels = static_cast<std::size_t>(std::max(config.levels, 0));
+			auto const refine =
+					static_cast<std::size_t>(std::max(config.refine_M, 0));
+			if (levels != 0 &&
+			    refine > std::numeric_limits<std::size_t>::max() / levels) {
+				return std::numeric_limits<std::size_t>::max();
+			}
+			auto const refinement = levels * refine;
+			return initial > std::numeric_limits<std::size_t>::max() - refinement
+			           ? std::numeric_limits<std::size_t>::max()
+			           : initial + refinement;
+		}();
+		auto const order = p.effective_order_wide();
+		auto const frequency_samples =
+				order > std::numeric_limits<std::size_t>::max() / 4
+						? std::numeric_limits<std::size_t>::max()
+						: 4 * order;
+		auto const sample_count = std::max(configured_samples, frequency_samples);
+		auto values = p.try_evaluate_at_roots_of_unity(sample_count);
+		if (!values) {
+			return std::unexpected(values.error());
+		}
+
+		Real best_value{};
+		std::size_t best_index{};
+		for (std::size_t index = 0; index < values->size(); ++index) {
+			Real const value = std::abs((*values)[index]);
+			if (value > best_value) {
+				best_value = value;
+				best_index = index;
+			}
+		}
+
+		Real const theta = Real(2) * std::numbers::pi_v<Real> * Real(best_index) /
+		                   Real(sample_count);
+		C const sampled_root{std::cos(theta), std::sin(theta)};
+		return DiscSupNormResultGS<Scalar>{best_value, sampled_root, theta,
+		                                   DiscSupNormStatus::Estimated};
 	}
 
-	auto [val, z_star] = details::laurent::adaptive_sup_disc(p, c, R, config);
+	auto estimate = details::laurent::adaptive_sup_disc(p, c, R, config);
+	if (!estimate) {
+		return std::unexpected(estimate.error());
+	}
+	auto [val, z_star] = *estimate;
 
 	// recover theta for completeness
 	Real th = std::atan2((z_star - c).imag(), (z_star - c).real());
 	th = details::wrap_0_2pi(th);
-	return DiscSupNormResultGS<Scalar>{val, z_star, th};
+	return DiscSupNormResultGS<Scalar>{val, z_star, th,
+	                                   DiscSupNormStatus::Estimated};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 }  // namespace qsp_tools::polynomial

@@ -65,6 +65,11 @@ cmake --preset=unix-clang-debug \
 
 ## Installed package targets
 
+The 0.x package uses minor-version compatibility. In particular, a 0.3
+installation does not satisfy a consumer that explicitly requests 0.2 because
+the documented 0.3 QSP and polynomial safety migrations are source-level
+changes.
+
 These targets are always exported by `find_package(quest_qsvt CONFIG)`:
 
 <!-- documentation-target: quest_qsvt::quest_qsvt_options -->
@@ -144,6 +149,7 @@ target below has that baseline unless the availability column says otherwise.
 | `documentation_checks` | Run active Markdown contracts and, with docs enabled, rendered-output checks. | Rendered-output dependency only with `ENABLE_DOCS=ON`. |
 | `quest_executor_mpi_test` and `unittests.quest_executor.mpi.two_rank` | Build and register the two-rank acceptance test. | `ENABLE_QUEST=ON`, `ENABLE_MPI_TESTS=ON`, MPI C++, a usable two-rank launcher, and MPI-enabled QuEST. |
 | `circuit_benchmarks` | Build the unregistered circuit benchmark executable. | `ENABLE_QUEST=ON` and `ENABLE_BENCHMARKS=ON`; never added to ordinary CTest. |
+| `critical_point_benchmarks` | Build the standalone root-isolation counter/runtime benchmark. | Explicit target only (`EXCLUDE_FROM_ALL`); backend neutral and never added to ordinary CTest. |
 
 The `test/install/circuit_core_consumer` and
 `test/install/quest_executor_consumer` directories are separate manual CMake

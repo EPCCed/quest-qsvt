@@ -20,17 +20,27 @@ class DoxygenOutputTests(unittest.TestCase):
         root.mkdir()
         return root
 
-    def add_public_circuit_pages(self, root: pathlib.Path) -> None:
+    def add_public_circuit_pages(
+        self, root: pathlib.Path, *, lowercase_class_filename: bool = False
+    ) -> None:
         (root / "namespaceqsvt__tools_1_1circuit.html").write_text(
             "qsvt_tools::circuit", encoding="utf-8"
         )
-        (root / "classqsvt__tools_1_1circuit_1_1Circuit.html").write_text(
-            "Circuit", encoding="utf-8"
+        class_page = (
+            "classqsvt__tools_1_1circuit_1_1_circuit.html"
+            if lowercase_class_filename
+            else "classqsvt__tools_1_1circuit_1_1Circuit.html"
         )
+        (root / class_page).write_text("Circuit", encoding="utf-8")
 
     def test_accepts_public_output_without_parser_shims(self) -> None:
         root = self.html_root()
         self.add_public_circuit_pages(root)
+        self.assertEqual(validate(root), [])
+
+    def test_accepts_doxygen_1_17_public_class_filename(self) -> None:
+        root = self.html_root()
+        self.add_public_circuit_pages(root, lowercase_class_filename=True)
         self.assertEqual(validate(root), [])
 
     def test_rejects_missing_public_circuit_api_pages(self) -> None:
@@ -88,6 +98,32 @@ class DoxygenOutputTests(unittest.TestCase):
         (root / "guide.html").write_text("<h2>Guide</h2>", encoding="utf-8")
         (root / "manual.html").write_text(
             '<a href="guide.html#missing">Missing section</a>', encoding="utf-8"
+        )
+        errors = validate(root)
+        self.assertTrue(any("local link fragment is missing" in error for error in errors))
+
+    def test_ignores_generator_owned_member_index_fragments(self) -> None:
+        root = self.html_root()
+        self.add_public_circuit_pages(root)
+        (root / "functions.html").write_text(
+            '<a href="functions_~.html#index_~">~</a>', encoding="utf-8"
+        )
+        (root / "functions_~.html").write_text(
+            '<h3 id="index__7E">~</h3>', encoding="utf-8"
+        )
+        (root / "globals.html").write_text(
+            '<a href="#index_e">E</a><ul><li>ENTRY</li></ul>',
+            encoding="utf-8",
+        )
+        self.assertEqual(validate(root), [])
+
+    def test_rejects_missing_member_fragment_linked_from_generated_index(self) -> None:
+        root = self.html_root()
+        self.add_public_circuit_pages(root)
+        (root / "functions.html").write_text(
+            '<a href="classqsvt__tools_1_1circuit_1_1Circuit.html#missing">'
+            "member</a>",
+            encoding="utf-8",
         )
         errors = validate(root)
         self.assertTrue(any("local link fragment is missing" in error for error in errors))

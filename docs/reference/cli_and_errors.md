@@ -92,7 +92,7 @@ The implementation keeps errors close to the component that has evidence:
 | State HDF5 | `StateIoError` | Dataset/metadata missing, length, dtype, read/write. |
 | Stored block encoding | `BlockEncodingIoError` | Group/dataset/metadata, shape, read/write. |
 | JSON | `std::string` diagnostic | Glaze structure, unsupported convention, phase admission, obsolete generalized keys. |
-| QSP solver | `QSPError` | Invalid parameters/polynomial, non-contractivity, conversion, convergence, numerical instability. |
+| QSP solver | `QSPError` | Invalid parameters/polynomial, non-contractivity, conversion, convergence, numerical instability, resource limit. |
 | Circuit freeze | typed build result | Register, operand, payload, allocation, and expression admission. |
 | Transform factory | `TransformBuildErrorCode` plus detail | Encoding, phases/controls, parity, layout, route, normalization, guarantee. |
 | QuEST preparation | `PrepareErrorCode` plus detail | Environment, lowering, validation, capacity, proof, native resource publication. |
@@ -103,6 +103,26 @@ The matrix `NpzSparseError` alternative remains in the common taxonomy, but
 the current documented matrix entry point reads HDF5. Error-category enums are
 suitable for branching. Human detail strings provide context and may evolve;
 do not parse them as a durable wire format.
+
+At the QSP boundary, `ResourceLimit` combines exhausted Weiss grid, explicit
+workspace, or logical-work caps with arithmetic resource overflow, allocation
+failure, classic coefficient-preprocessing admission, and generalized
+gate-storage preflight failure. The corresponding CLI text is `solver resource
+limit`. The explicit workspace model is not a process RSS limit and excludes
+allocator metadata and Eigen/FFT-backend-private scratch. Classic preprocessing
+accounts for its explicit coefficient, recurrence-vector, and conversion-matrix
+buffers plus modeled conversion work before conversion begins. Laurent offsets
+are preserved by the CLI; generalized synthesis rejects negative support
+instead of silently shifting the requested polynomial.
+
+Polynomial-driven workflows use the evidence-bearing `synthesize_qsp()` and
+`synthesize_gqsp()` entry points internally, then consume their phases or
+controls. The classic report bounds projection and phase response only against
+the converted Chebyshev target. The generalized report retains only the
+pre-control NLFT reflection-response bound; it does not certify the lowered
+control matrices. If the CLI prints an estimated sup norm after a
+non-contractivity error, that estimate is explanatory diagnostics rather than
+the directed enclosure used by solver admission.
 
 ## Debugging sequence
 

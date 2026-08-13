@@ -4,10 +4,17 @@
 #pragma once
 #include "config/eigen.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
+#include <expected>
+#include <functional>
+#include <limits>
+#include <new>
 #include <numbers>
 #include <optional>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -62,6 +69,7 @@ enum class NLFTError : std::uint8_t {
 	MultiplyFailed,
 	SizeMismatch,
 	FftDomain,
+	ResourceLimit,
 };
 
 // ----------------------------
@@ -104,6 +112,52 @@ using InverseResult = std::expected<InverseState<Scalar>, NLFTError>;
 // ----------------------------
 
 namespace details {
+template <complex_number Scalar>
+auto finite_scalar(Scalar const& value) -> bool {
+	using std::isfinite;
+	return isfinite(std::real(value)) && isfinite(std::imag(value));
+}
+
+/** Return 1/sqrt(1+|value|^2) without overflowing |value|. */
+template <complex_number Scalar>
+auto inverse_scattering_norm(Scalar const& value)
+		-> std::optional<real_t<Scalar>> {
+	using real_type = real_t<Scalar>;
+	using std::abs;
+	using std::isfinite;
+
+	auto const real_magnitude = abs(std::real(value));
+	auto const imaginary_magnitude = abs(std::imag(value));
+	if (!isfinite(real_magnitude) || !isfinite(imaginary_magnitude)) {
+		return std::nullopt;
+	}
+	auto const scale =
+			std::max({real_type{1}, real_magnitude, imaginary_magnitude});
+	auto const inverse_scale = real_type{1} / scale;
+	auto const denominator = std::hypot(inverse_scale, real_magnitude / scale,
+	                                    imaginary_magnitude / scale);
+	auto const inverse_norm = inverse_scale / denominator;
+	if (!isfinite(inverse_norm) || !(inverse_norm > real_type{0})) {
+		return std::nullopt;
+	}
+	return inverse_norm;
+}
+
+template <complex_number Scalar>
+auto finite_polynomial(Laurent<Scalar> const& poly) -> bool {
+	return poly.coeffs_dense().allFinite();
+}
+
+template <complex_number Scalar>
+auto finite_inverse_state(InverseState<Scalar> const& state) -> bool {
+	return std::ranges::all_of(state.gamma, finite_scalar<Scalar>) &&
+	       finite_polynomial(state.xi) && finite_polynomial(state.eta);
+}
+
+inline auto support_end_fits(int offset, int degree) -> bool {
+	return degree >= 0 && offset <= std::numeric_limits<int>::max() - degree;
+}
+
 /**
  * @brief Map polynomial-layer errors to NLFT error codes (and log).
  */
@@ -111,17 +165,51 @@ inline auto promote_error(polynomial::PolynomialError const& err) -> NLFTError {
 	spdlog::error("Polynomial multiply() failed\n{}", err);
 	switch (err) {
 		case polynomial::PolynomialError::InvalidArgument:
+		case polynomial::PolynomialError::InvalidBasisParameters:
+		case polynomial::PolynomialError::IncompatibleBasisParameters:
+		case polynomial::PolynomialError::ExponentRangeOverflow:
 			return NLFTError::InvalidInput;
-			break;
 		case polynomial::PolynomialError::SizeMismatch:
 			return NLFTError::SizeMismatch;
-			break;
 		case polynomial::PolynomialError::UnsupportedBasisConversion:
+		case polynomial::PolynomialError::NotLaurent:
 			return NLFTError::FftDomain;
-			break;
-		default:
-			return NLFTError::MultiplyFailed;
-			break;
+		case polynomial::PolynomialError::ResourceOverflow:
+		case polynomial::PolynomialError::AllocationFailure:
+			return NLFTError::ResourceLimit;
+	}
+	return NLFTError::MultiplyFailed;
+}
+
+/** Return the first typed failure, preserving deterministic left-to-right
+ * order. */
+template <typename FirstResult, typename SecondResult>
+[[nodiscard]] auto first_failure(FirstResult const& first,
+                                 SecondResult const& second)
+		-> std::optional<NLFTError> {
+	static_assert(std::is_same_v<typename FirstResult::error_type, NLFTError> &&
+	              std::is_same_v<typename SecondResult::error_type, NLFTError>);
+	if (!first) {
+		return first.error();
+	}
+	if (!second) {
+		return second.error();
+	}
+	return std::nullopt;
+}
+
+/** Translate allocation exceptions at an expected-returning public boundary. */
+template <typename Operation>
+[[nodiscard]] auto translate_resource_exceptions(Operation&& operation)
+		-> decltype(std::forward<Operation>(operation)()) {
+	using result_type = decltype(std::forward<Operation>(operation)());
+	static_assert(std::is_same_v<typename result_type::error_type, NLFTError>);
+	try {
+		return std::forward<Operation>(operation)();
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(NLFTError::ResourceLimit);
+	} catch (std::length_error const&) {
+		return std::unexpected(NLFTError::ResourceLimit);
 	}
 }
 
@@ -177,17 +265,24 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 	if (n == 1) {
 		Scalar a00 = a_star.at(0);
 		Scalar b00 = b.at(0);
-		if (std::abs(a00) < polynomial::machine_threshold<Scalar>()) {
-			spdlog::error("NLIFFT: a*[0]: {} - Is too close to zero", a00);
+		if (a00 == Scalar{}) {
+			spdlog::error("NLIFFT: a*[0] is zero");
 			return std::unexpected(NLFTError::InvalidInput);
 		}
 
 		Scalar F0 = b00 / a00;
-		real_type r = std::sqrt(real_type(1) + std::norm(F0));
+		if (!finite_scalar(F0)) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
+		auto const inverse_norm = inverse_scattering_norm(F0);
+		if (!inverse_norm) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
 
-		return InverseState{.gamma = {{F0}},
-		                    .xi = Laurent<Scalar>({F0 / r}),
-		                    .eta = Laurent<Scalar>({1.0 / r})};
+		return InverseState{
+				.gamma = {{F0}},
+				.xi = Laurent<Scalar>({F0 * *inverse_norm}),
+				.eta = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}})};
 	}
 
 	int const m = (n % 2) ? n / 2 + 1 : n / 2;  // ceil(n/2)
@@ -215,7 +310,9 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 				}
 				auto& bm = bm_res.value();
 
-				bm.shift(-m);
+				if (!bm.try_shift(-m)) {
+					return std::unexpected(NLFTError::InvalidInput);
+				}
 
 				return inverse_transform_impl(am_star.truncate(0, n - m - 1),
 		                                  bm.truncate(0, n - m - 1))
@@ -264,14 +361,11 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
  * @param gamma  Full sequence of reflection coefficients.
  * @param inf    Start index (inclusive) into `gamma`.
  * @param sup    End index (exclusive) into `gamma`.
- * @param offset Logical offset applied to indices when slicing from `gamma`.
  * @return ForwardResult with `(a, b)` or an error code.
  */
 template <complex_number Scalar>
-auto forward_transform_impl(std::vector<Scalar> const& gamma,
-                            int inf,
-                            int sup,
-                            int offset = 0) -> ForwardResult<Scalar> {
+auto forward_transform_impl(std::vector<Scalar> const& gamma, int inf, int sup)
+		-> ForwardResult<Scalar> {
 	if (sup - inf <= 0) {
 		return ForwardState{
 				.a_poly = Laurent<Scalar>({{1.0, 0.0}}),
@@ -279,17 +373,22 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma,
 		};
 	}
 	if (sup - inf <= 1) {
-		auto F = gamma.at(static_cast<size_t>(inf + offset));
-		auto den = std::sqrt(Scalar(1.0, 0.0) + F * std::conj(F));
-		return ForwardState{.a_poly = Laurent<Scalar>({1.0 / den}),
-		                    .b_poly = Laurent<Scalar>({F / den}, inf)};
+		using real_type = real_t<Scalar>;
+		auto const F = gamma[static_cast<std::size_t>(inf)];
+		auto const inverse_norm = inverse_scattering_norm(F);
+		if (!inverse_norm) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
+		return ForwardState{
+				.a_poly = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}}),
+				.b_poly = Laurent<Scalar>({F * *inverse_norm}, inf)};
 	}
 
-	int const mid = (sup + inf) / 2;
-	auto up_res = forward_transform_impl(gamma, inf, mid, offset);
-	auto down_res = forward_transform_impl(gamma, mid, sup, offset);
-	if (!up_res || !down_res) {
-		return std::unexpected(NLFTError::MultiplyFailed);
+	int const mid = inf + (sup - inf) / 2;
+	auto up_res = forward_transform_impl(gamma, inf, mid);
+	auto down_res = forward_transform_impl(gamma, mid, sup);
+	if (auto const failure = first_failure(up_res, down_res); failure) {
+		return std::unexpected(*failure);
 	}
 	auto& [a1, b1] = up_res.value();
 	auto& [a2, b2] = down_res.value();
@@ -304,8 +403,8 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma,
 	                        [](auto&& t3, auto&& t4) {
 														return (t3 + t4).transform_error(promote_error);
 													});
-	if (!a_poly_res || !b_poly_res) {
-		return std::unexpected(NLFTError::MultiplyFailed);
+	if (auto const failure = first_failure(a_poly_res, b_poly_res); failure) {
+		return std::unexpected(*failure);
 	}
 
 	return ForwardState{.a_poly = a_poly_res.value(),
@@ -317,56 +416,94 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma,
 /**
  * @brief Inverse NLFT: recover reflection coefficients and auxiliaries.
  *
- * Validates input sizes and calls the internal recursion with `a.conjugate()`.
- * On success, returns the complete `gamma` sequence along with `(xi_n, eta_n)`.
+ * Validates the exact support shape emitted by `forward_transform`, removes
+ * the output-only delay from `b`, and calls the internal recursion with
+ * `a.conjugate()`. On success, returns the complete `gamma` sequence along with
+ * `(xi_n, eta_n)`.
  *
  * @tparam Scalar Complex scalar type.
- * @param a Laurent polynomial a(z) (offset arbitrary, must match b’s size).
- * @param b Laurent polynomial b(z) (same size as a).
+ * @param a Laurent polynomial a(z), with degree-n support `[-n, 0]`.
+ * @param b Laurent polynomial b(z), with equally sized delayed support
+ *          `[offset, offset + n]` representable by `int`.
  * @return InverseResult with `{gamma, xi_n, eta_n}` or an error.
  */
 template <typename Scalar>
 auto inverse_transform(Laurent<Scalar> const& a, Laurent<Scalar> const& b)
 		-> InverseResult<Scalar> {
-	// Preconditions
-	if (a.size() != b.size()) {
-		spdlog::error("Inverse NLTF: size mismatch a={} vs b={}.", a.size(),
-		              b.size());
-		return std::unexpected(NLFTError::SizeMismatch);
-	}
-	return details::inverse_transform_impl(a.conjugate(), b);
+	return details::translate_resource_exceptions([&]() -> InverseResult<Scalar> {
+		if (a.size() != b.size()) {
+			spdlog::error("Inverse NLTF: size mismatch a={} vs b={}.", a.size(),
+			              b.size());
+			return std::unexpected(NLFTError::SizeMismatch);
+		}
+		if (a.size() <= 0 || !details::finite_polynomial(a) ||
+		    !details::finite_polynomial(b)) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
+
+		int const degree = a.size() - 1;
+		if (a.offset() != -degree ||
+		    !details::support_end_fits(b.offset(), degree)) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
+
+		Laurent<Scalar> canonical_b{b.coeffs_dense(), 0, b.params()};
+		auto result = details::inverse_transform_impl(a.conjugate(), canonical_b);
+		if (result && !details::finite_inverse_state(*result)) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
+		return result;
+	});
 }
 
 /**
  * @brief Forward NLFT: construct (a, b) from reflection coefficients.
  *
- * Applies the recursive constructor to the full gamma vector (optionally
- * shifted by `offset`) and truncates the resulting Laurent polynomials to a
- * canonical degree range compatible with the input size.
+ * Applies the recursive constructor to `gamma[0:size)` and truncates the
+ * resulting Laurent polynomials to the canonical degree range. `offset` is an
+ * output-only support delay applied once to `b`; it never indexes `gamma`.
  *
  * @tparam Scalar Complex scalar type.
  * @param gamma  Reflection coefficients (length n+1 for degree n output).
- * @param offset Optional logical offset for the starting index.
+ * @param offset Optional output support delay for b(z).
  * @return ForwardResult with `{a(z), b(z)}` or an error.
  */
 template <typename Scalar>
 auto forward_transform(std::vector<Scalar> const& gamma, int offset = 0)
 		-> ForwardResult<Scalar> {
-	int const n = static_cast<int>(gamma.size()) - 1;
-	auto res =
-			details::forward_transform_impl(gamma, offset, offset + n + 1, offset);
-	if (!res) {
-		return std::unexpected(res.error());
-	}
-	auto& val = res.value();
+	return details::translate_resource_exceptions([&]() -> ForwardResult<Scalar> {
+		if (gamma.empty() ||
+		    gamma.size() >
+		        static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+		    !std::ranges::all_of(gamma, details::finite_scalar<Scalar>)) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
 
-	auto& [a, b] = val;
-	if (n < 0) {
-		return res.value();
-	}
+		int const count = static_cast<int>(gamma.size());
+		int const n = count - 1;
+		if (!details::support_end_fits(offset, n)) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
 
-	return ForwardState<Scalar>{.a_poly = a.truncate(-n, 0),
-	                            .b_poly = b.truncate(offset, offset + n)};
+		auto res = details::forward_transform_impl(gamma, 0, count);
+		if (!res) {
+			return std::unexpected(res.error());
+		}
+		auto& val = res.value();
+
+		auto& [a, b] = val;
+		auto a_out = a.truncate(-n, 0);
+		auto canonical_b = b.truncate(0, n);
+		auto b_out = Laurent<Scalar>{canonical_b.coeffs_dense(), offset,
+		                             canonical_b.params()};
+		if (!details::finite_polynomial(a_out) ||
+		    !details::finite_polynomial(b_out)) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
+
+		return ForwardState<Scalar>{.a_poly = std::move(a_out),
+		                            .b_poly = std::move(b_out)};
+	});
 }
 
 }  // namespace qsp_tools::nlft

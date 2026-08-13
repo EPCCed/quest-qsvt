@@ -251,8 +251,6 @@ auto compress_polynomial_by_parity(
 		qsvt_tools::GQSVTParity parity)
 		-> std::expected<driver_common::PolyMonomial, std::string>;
 
-auto constant_controls(driver_common::PolyVariant const& poly_variant)
-		-> std::expected<std::optional<GQSPControlSequence>, std::string>;
 auto solve_controls(driver_common::PolyVariant const& poly_variant)
 		-> std::expected<GQSPControlSequence, std::string>;
 auto solve_route_controls(PolynomialRouteInfo const& route)

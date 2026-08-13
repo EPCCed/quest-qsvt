@@ -1,10 +1,18 @@
 #include <critical_points/root_isolation.hpp>
 
+#include "critical_root_isolation_telemetry.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <expected>
+#include <functional>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -14,17 +22,15 @@ namespace qi = quest_qsvt::intervals;
 using qsp_tools::critical_point::ContractorOutcome;
 using qsp_tools::critical_point::ContractorProvenance;
 using qsp_tools::critical_point::CriticalPointError;
-using qsp_tools::critical_point::IsolationStatistics;
 using qsp_tools::critical_point::IsolationTermination;
-using qsp_tools::critical_point::RootEnclosure;
-using qsp_tools::critical_point::RootEvidence;
-using qsp_tools::critical_point::RootEvidenceDomains;
 using qsp_tools::critical_point::RootExistenceEvidence;
 using qsp_tools::critical_point::RootIsolationConfig;
 using qsp_tools::critical_point::RootIsolationOptions;
-using qsp_tools::critical_point::RootIsolationReport;
-using qsp_tools::critical_point::RootUniquenessEvidence;
 using qsp_tools::critical_point::UnresolvedReason;
+using qsp_tools::critical_point::test_support::contractor_outcomes;
+using qsp_tools::critical_point::test_support::format_root_isolation_telemetry;
+using qsp_tools::critical_point::test_support::RootIsolationTelemetry;
+using qsp_tools::critical_point::test_support::scalar_contractor_provenances;
 
 using interval_type = qi::interval<double>;
 using evaluation = std::expected<interval_type, CriticalPointError>;
@@ -81,7 +87,116 @@ auto ordered_signature(auto const& report) {
 	return signature;
 }
 
+struct RootIsolationWorkload final {
+	std::string_view name;
+	interval_type domain;
+	std::function<evaluation(interval_type const&)> function;
+	std::function<evaluation(interval_type const&)> derivative;
+	RootIsolationConfig<double> config;
+};
+
+auto root_isolation_workloads() -> std::vector<RootIsolationWorkload> {
+	auto const repeated_config = make_config({.target_width = 1e-6,
+	                                          .max_work_items = 128,
+	                                          .max_depth = 32,
+	                                          .max_iterations = 32,
+	                                          .max_queue_size = 128});
+	auto const close_config = make_config({.target_width = 1e-9,
+	                                       .max_work_items = 512,
+	                                       .max_depth = 64,
+	                                       .max_iterations = 64,
+	                                       .max_queue_size = 512});
+	auto flat = [](interval_type const& x) -> evaluation {
+		return qi::square(qi::square(x));
+	};
+	auto flat_derivative = [](interval_type const& x) -> evaluation {
+		return 4.0 * qi::cube(x);
+	};
+	constexpr auto close_left = 0.125;
+	constexpr auto close_right = 0.12500001;
+	auto close = [=](interval_type const& x) -> evaluation {
+		return (x - close_left) * (x - close_right);
+	};
+	auto close_derivative = [=](interval_type const& x) -> evaluation {
+		return 2.0 * x - (close_left + close_right);
+	};
+
+	return {
+			{"root_free", interval_type{-2.0, 2.0}, root_free, quadratic_derivative,
+	     RootIsolationConfig<double>{}},
+			{"split", interval_type{-2.0, 2.0}, quadratic_minus_one,
+	     quadratic_derivative, RootIsolationConfig<double>{}},
+			{"repeated", interval_type{-1.0, 1.0}, repeated_quadratic,
+	     repeated_quadratic_derivative, repeated_config},
+			{"flat", interval_type{-1.0, 1.0}, flat, flat_derivative,
+	     repeated_config},
+			{"close", interval_type{0.124, 0.126}, close, close_derivative,
+	     close_config},
+	};
+}
+
 }  // namespace
+
+TEST_CASE("root-isolation telemetry has a stable machine-readable schema",
+          "[unit][critical_point][root_isolation][telemetry]") {
+	auto const telemetry =
+			RootIsolationTelemetry{"split", 1, 2, 3, 4, 5, 6, 7, 8, 9};
+	CHECK(format_root_isolation_telemetry(telemetry) ==
+	      "QSP_ROOT_ISOLATION_V1 workload=split processed_work=1 "
+	      "value_evaluations=2 derivative_evaluations=3 "
+	      "contractor_invocations=4 contractions=5 splits=6 bisections=7 "
+	      "maximum_queue_size=8 total_runtime_ns=9");
+}
+
+TEST_CASE("root-isolation workload counters obey conservation invariants",
+          "[unit][critical_point][root_isolation][telemetry][invariant]") {
+	for (auto const& workload : root_isolation_workloads()) {
+		INFO("workload=" << workload.name);
+		auto report = qsp_tools::critical_point::isolate_roots<double>(
+				workload.domain, workload.function, workload.derivative,
+				workload.config);
+		auto repeated_report = qsp_tools::critical_point::isolate_roots<double>(
+				workload.domain, workload.function, workload.derivative,
+				workload.config);
+		REQUIRE(report);
+		REQUIRE(repeated_report);
+		auto const& statistics = report->statistics();
+		CHECK(
+				qsp_tools::critical_point::test_support::make_root_isolation_telemetry(
+						workload.name, *report, std::chrono::nanoseconds::zero()) ==
+				qsp_tools::critical_point::test_support::make_root_isolation_telemetry(
+						workload.name, *repeated_report, std::chrono::nanoseconds::zero()));
+
+		CHECK(statistics.processed_work() == statistics.work_order().size());
+		CHECK(statistics.value_evaluations() >= statistics.processed_work());
+		CHECK(statistics.maximum_queue_size() >= 1);
+		CHECK(statistics.maximum_queue_size() <= workload.config.max_queue_size());
+
+		auto recorded_splits = std::size_t{};
+		auto contracting_outcomes = std::size_t{};
+		for (auto const provenance : scalar_contractor_provenances) {
+			auto outcome_total = std::size_t{};
+			for (auto const outcome : contractor_outcomes) {
+				outcome_total += statistics.contractor_outcomes(provenance, outcome);
+			}
+			CHECK(outcome_total == statistics.contractor_invocations(provenance));
+			recorded_splits +=
+					statistics.contractor_outcomes(provenance, ContractorOutcome::Split);
+			contracting_outcomes += statistics.contractor_outcomes(
+					provenance, ContractorOutcome::Contracted);
+			contracting_outcomes += statistics.contractor_outcomes(
+					provenance, ContractorOutcome::CertifiedUnique);
+		}
+		CHECK(statistics.splits() == recorded_splits);
+		CHECK(statistics.contractions() <= contracting_outcomes);
+		CHECK(statistics.contractor_invocations(
+							ContractorProvenance::VectorHansenSengupta) == 0);
+		for (auto const outcome : contractor_outcomes) {
+			CHECK(statistics.contractor_outcomes(
+								ContractorProvenance::VectorHansenSengupta, outcome) == 0);
+		}
+	}
+}
 
 TEST_CASE(
 		"root-isolation configuration rejects malformed widths but accepts zero "
@@ -105,28 +220,24 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"exact duplicate normalization preserves the target-width evidence axis",
+		"exact duplicate normalization coalesces public closed-branch witnesses",
 		"[unit][critical_point][root_isolation][report][evidence]") {
 	auto const exact_root = interval_type::point(0.0);
-	auto roots = std::vector<RootEnclosure<double>>{};
-	for (auto const interval :
-	     {interval_type{-1.0, 1.0}, interval_type{-0.5, 1.5}}) {
-		roots.emplace_back(
-				interval,
-				RootEvidence{RootExistenceEvidence::ExactPointRoot,
-		                 RootUniquenessEvidence::DerivativeExcludesZero},
-				RootEvidenceDomains<double>{exact_root, interval},
-				std::vector<ContractorProvenance>{ContractorProvenance::Krawczyk},
-				false, 1);
-	}
+	auto const identity = [](interval_type const& value) -> evaluation {
+		return value;
+	};
+	auto const coarse_derivative = [](interval_type const& value) -> evaluation {
+		return qi::width(value) > 1.0 ? interval_type{-1.0, 1.0}
+		                              : interval_type::point(1.0);
+	};
+	auto report = qsp_tools::critical_point::isolate_roots<double>(
+			interval_type{-1.0, 1.0}, identity, coarse_derivative);
 
-	auto const report = RootIsolationReport<double>{
-			std::move(roots), {}, {}, IsolationStatistics{}};
-
-	REQUIRE(report.certified_roots().size() == 1);
-	REQUIRE(qi::same_interval(report.certified_roots().front().interval(),
-	                          interval_type{-0.5, 1.0}));
-	REQUIRE_FALSE(report.certified_roots().front().target_width_reached());
+	REQUIRE(report);
+	REQUIRE(report->certified_roots().size() == 1);
+	REQUIRE(qi::same_interval(report->certified_roots().front().interval(),
+	                          exact_root));
+	REQUIRE(report->certified_roots().front().target_width_reached());
 }
 
 TEST_CASE(
@@ -414,4 +525,57 @@ TEST_CASE("serial root-isolation work and output order is deterministic",
 	REQUIRE(ordered_signature(*first) == ordered_signature(*second));
 	REQUIRE(first->statistics().work_order() ==
 	        second->statistics().work_order());
+}
+
+TEST_CASE(
+		"depth budgets beyond thirty-one subdivisions remain ordinary partial "
+		"reports",
+		"[unit][critical_point][root_isolation][lineage][deep]") {
+	auto coarse_repeated_quadratic = [](interval_type const& x) -> evaluation {
+		if (x.singleton()) {
+			return interval_type{-1.0, 1.0};
+		}
+		if (x.lower_unchecked() > 0.0) {
+			return qi::square(x);
+		}
+		return interval_type{0.0, 1.0};
+	};
+	auto coarse_repeated_quadratic_derivative =
+			[](interval_type const&) -> evaluation {
+		return interval_type{0.0, 2.0};
+	};
+	auto const config = make_config({.target_width = 1e-30,
+	                                 .max_work_items = 64,
+	                                 .max_depth = 40,
+	                                 .max_iterations = 64,
+	                                 .max_queue_size = 64});
+	auto run = [&] {
+		return qsp_tools::critical_point::isolate_roots<double>(
+				interval_type{0.0, 1.0}, coarse_repeated_quadratic,
+				coarse_repeated_quadratic_derivative, config);
+	};
+
+	auto first = run();
+	auto second = run();
+
+	INFO("first_error=" << (first ? -1 : static_cast<int>(first.error())));
+	REQUIRE(first);
+	REQUIRE(second);
+	REQUIRE(first->termination() == IsolationTermination::Partial);
+	REQUIRE(first->statistics().work_order().size() > 31);
+	REQUIRE(first->statistics().work_order() ==
+	        second->statistics().work_order());
+	REQUIRE(ordered_signature(*first) == ordered_signature(*second));
+
+	auto work_order = first->statistics().work_order();
+	std::ranges::sort(work_order);
+	REQUIRE(std::ranges::adjacent_find(work_order) == work_order.end());
+
+	auto const deep_branch =
+			std::ranges::find_if(first->unresolved_regions(), [](auto const& region) {
+				return region.depth() == 40 && contains(region.interval(), 0.0);
+			});
+	REQUIRE(deep_branch != first->unresolved_regions().end());
+	REQUIRE(deep_branch->reason() == UnresolvedReason::DepthBudget);
+	REQUIRE_FALSE(deep_branch->provenance().empty());
 }

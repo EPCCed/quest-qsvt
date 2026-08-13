@@ -11,6 +11,18 @@ template <typename Scalar, Basis B>
 		Polynomial<Scalar, B> const& rhs) noexcept -> bool {
 	return lhs.params().template compatible_with<B>(rhs.params());
 }
+
+[[nodiscard]] constexpr auto product_size(int left, int right) noexcept
+		-> std::optional<int> {
+	if (left <= 0 || right <= 0) {
+		return 0;
+	}
+	auto const count = static_cast<std::int64_t>(left) + right - 1;
+	if (count > std::numeric_limits<int>::max()) {
+		return std::nullopt;
+	}
+	return static_cast<int>(count);
+}
 }  // namespace detail
 
 // =================================
@@ -21,7 +33,7 @@ template <typename Scalar, Basis B>
 template <typename Scalar, Basis B>
 	requires(B == Basis::Monomial || B == Basis::Laurent)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
-		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> try {
 	if (!detail::compatible_basis_params(a, b)) {
 		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 	}
@@ -34,8 +46,18 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 
 	auto [emin_a, emax_a] = a.allocated_range();
 	auto [emin_b, emax_b] = b.allocated_range();
-	int const emin = emin_a + emin_b;
-	int const n = a.size() + b.size() - 1;
+	(void)emax_a;
+	(void)emax_b;
+	auto const emin_wide = static_cast<std::int64_t>(emin_a) + emin_b;
+	auto const count_wide = static_cast<std::int64_t>(a.size()) + b.size() - 1;
+	if (emin_wide < std::numeric_limits<int>::min() ||
+	    emin_wide > std::numeric_limits<int>::max() ||
+	    count_wide > std::numeric_limits<int>::max() ||
+	    emin_wide + count_wide - 1 > std::numeric_limits<int>::max()) {
+		return std::unexpected(PolynomialError::ExponentRangeOverflow);
+	}
+	int const emin = static_cast<int>(emin_wide);
+	int const n = static_cast<int>(count_wide);
 	if (a.size() == 1) {
 		auto a_coeff = a.coeffs_dense()[0];
 		auto b_coeffs = b.coeffs_dense();
@@ -49,14 +71,18 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		return Polynomial<Scalar, B>(b_coeff * a_coeffs, emin, a.params());
 	}
 
-	auto const Nfft = std::bit_ceil<size_t>(static_cast<size_t>(n));
+	auto const Nfft = std::bit_ceil<std::size_t>(static_cast<std::size_t>(n));
+	if (Nfft >
+	    static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max())) {
+		return std::unexpected(PolynomialError::ResourceOverflow);
+	}
 
 	// FFT (unscaled both ways) + explicit 1/Nfft to be portable
 	Eigen::FFT<real_type> fft;
 	fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
 
-	Eigen::VectorX<complex_type> va(Nfft);
-	Eigen::VectorX<complex_type> vb(Nfft);
+	Eigen::VectorX<complex_type> va(static_cast<Eigen::Index>(Nfft));
+	Eigen::VectorX<complex_type> vb(static_cast<Eigen::Index>(Nfft));
 	va.setZero();
 	vb.setZero();
 
@@ -80,14 +106,14 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		}
 	}
 
-	Eigen::VectorX<complex_type> fa(Nfft);
-	Eigen::VectorX<complex_type> fb(Nfft);
+	Eigen::VectorX<complex_type> fa(static_cast<Eigen::Index>(Nfft));
+	Eigen::VectorX<complex_type> fb(static_cast<Eigen::Index>(Nfft));
 	fft.fwd(fa, va);
 	fft.fwd(fb, vb);
 
 	Eigen::VectorX<complex_type> fc = (fa.array() * fb.array()).matrix();
 
-	Eigen::VectorX<complex_type> vc(Nfft);
+	Eigen::VectorX<complex_type> vc(static_cast<Eigen::Index>(Nfft));
 	fft.inv(vc, fc);
 
 	real_type const invN = real_type(1) / real_type(Nfft);
@@ -103,6 +129,10 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 	}
 
 	return Polynomial<Scalar, B>{std::move(c), emin, a.params()};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 // --- Chebyshev (real): DCT-III to values, pointwise multiply, DCT-II back
@@ -110,7 +140,7 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 template <typename Scalar, Basis B>
 	requires(B == Basis::Chebyshev && !complex_number<Scalar>)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
-		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> try {
 	if (!detail::compatible_basis_params(a, b)) {
 		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 	}
@@ -124,7 +154,11 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		return Polynomial<Scalar, B>{typename Polynomial<Scalar, B>::Vec{}, 0,
 		                             a.params()};
 	}
-	int const N = na + nb - 1;
+	auto const product_count = detail::product_size(na, nb);
+	if (!product_count) {
+		return std::unexpected(PolynomialError::ExponentRangeOverflow);
+	}
+	int const N = *product_count;
 
 	scalar_vec ac = scalar_vec::Zero(N);
 	ac.head(na) = a.coeffs_dense();
@@ -171,15 +205,18 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 	};
 
 	scalar_vec c = scale_from_dct2(Xc);
-	return Polynomial<Scalar, B>{std::move(c), a.offset() + b.offset(),
-	                             a.params()};
+	return Polynomial<Scalar, B>{std::move(c), 0, a.params()};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 // --- Chebyshev (complex): identity T_m T_n = ½(T_{m+n}+T_|m-n|) ---
 template <typename Scalar, Basis B>
 	requires(B == Basis::Chebyshev && complex_number<Scalar>)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
-		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> try {
 	if (!detail::compatible_basis_params(a, b)) {
 		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 	}
@@ -191,7 +228,11 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		                             a.params()};
 	}
 
-	Vec c = Vec::Zero(na + nb - 1);
+	auto const product_count = detail::product_size(na, nb);
+	if (!product_count) {
+		return std::unexpected(PolynomialError::ExponentRangeOverflow);
+	}
+	Vec c = Vec::Zero(*product_count);
 	for (int i = 0; i < na; ++i) {
 		for (int j = 0; j < nb; ++j) {
 			auto prod = a.coeffs_dense()[i] * b.coeffs_dense()[j];
@@ -199,15 +240,18 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 			c[std::abs(i - j)] += Scalar(0.5) * prod;
 		}
 	}
-	return Polynomial<Scalar, B>{std::move(c), a.offset() + b.offset(),
-	                             a.params()};
+	return Polynomial<Scalar, B>{std::move(c), 0, a.params()};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 // --- Hermite: linearization (probabilists/physicists) ---
 template <typename Scalar, Basis B>
 	requires(B == Basis::Hermite)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
-		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> try {
 	if (!detail::compatible_basis_params(a, b)) {
 		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 	}
@@ -221,7 +265,11 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 
 	bool const phys =
 			a.params().hermite_convention() == HermiteConvention::Physicists;
-	Vec out = Vec::Zero(na + nb - 1);
+	auto const product_count = detail::product_size(na, nb);
+	if (!product_count) {
+		return std::unexpected(PolynomialError::ExponentRangeOverflow);
+	}
+	Vec out = Vec::Zero(*product_count);
 
 	auto binom = [](int n, int k) -> long double {
 		if (k < 0 || k > n) {
@@ -259,8 +307,11 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 			}
 		}
 	}
-	return Polynomial<Scalar, B>{std::move(out), a.offset() + b.offset(),
-	                             a.params()};
+	return Polynomial<Scalar, B>{std::move(out), 0, a.params()};
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 // --- Default fallback for other bases: convert -> Monomial -> multiply ->
@@ -269,7 +320,7 @@ template <typename Scalar, Basis B>
 	requires(B != Basis::Monomial && B != Basis::Laurent &&
            B != Basis::Chebyshev && B != Basis::Hermite)
 auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
-		-> std::expected<Polynomial<Scalar, B>, PolynomialError> {
+		-> std::expected<Polynomial<Scalar, B>, PolynomialError> try {
 	if (!detail::compatible_basis_params(a, b)) {
 		return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 	}
@@ -287,6 +338,10 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 							return product.template convert_to<B>();
 						});
 			});
+} catch (std::bad_alloc const&) {
+	return std::unexpected(PolynomialError::AllocationFailure);
+} catch (std::length_error const&) {
+	return std::unexpected(PolynomialError::ResourceOverflow);
 }
 
 }  // namespace qsp_tools::polynomial

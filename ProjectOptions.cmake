@@ -247,7 +247,7 @@ macro(quest_qsvt_find_dependencies)
 
     cmake_print_variables(CMAKE_PREFIX_PATH)
 
-    find_package(OpenMP)
+    find_package(OpenMP COMPONENTS CXX)
     find_package(MPI QUIET COMPONENTS CXX)
 
     # autodiff

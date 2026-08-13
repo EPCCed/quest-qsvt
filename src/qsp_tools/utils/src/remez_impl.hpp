@@ -44,14 +44,16 @@ template <critical_point::interval_real Real, typename ReportFactory>
 						upper_bound, termination, proof_kind, iterations, work,
 						std::move(root_isolation), std::move(report_config)});
 	};
-	if (degree < 0) {
-		return std::unexpected(RemezFailure::InvalidDegree);
+	auto resources = detail::admit_alternation_system<Real>(degree, config);
+	if (!resources) {
+		return std::unexpected(resources.error());
 	}
 	auto domain_map = detail::RemezDomainMap<Real>::create(domain);
 	if (!domain_map) {
 		return std::unexpected(domain_map.error());
 	}
-	auto initial_references = detail::initial_references(degree, *domain_map);
+	auto initial_references =
+			detail::initial_references(resources->reference_count, *domain_map);
 	if (!initial_references) {
 		return std::unexpected(initial_references.error());
 	}
@@ -193,7 +195,7 @@ template <critical_point::interval_real Real, typename ReportFactory>
 		auto const exact_zero = root_complete && exact_zero_gap->certified();
 		auto const ordinary_certified =
 				root_complete && has_alternation &&
-				alternation->size() == static_cast<std::size_t>(degree) + 2 &&
+				alternation->size() == resources->reference_count &&
 				gap_certificate->certified();
 		if (exact_zero || ordinary_certified) {
 			auto proof = exact_zero ? RemezProofKind::ExactZeroGlobalBound

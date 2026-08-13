@@ -13,10 +13,12 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <new>
 #include <numbers>
 #include <optional>
 #include <ranges>
 #include <span>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -52,7 +54,10 @@ enum struct RemezFailure : std::uint8_t {
 	SolveResidualTooLarge,
 	NonFiniteIterate,
 	ExchangeFailure,
-	ArithmeticInvariantFailure
+	ArithmeticInvariantFailure,
+	ResourceLimit,
+	ResourceOverflow,
+	AllocationFailure
 };
 
 /** @brief How a certified minimax result was proved. */
@@ -86,6 +91,12 @@ struct RemezOptions {
 	std::size_t exchange_grid_size{129};
 	critical_point::RootIsolationConfig<Real> root_isolation{};
 	bool verbose{false};
+	/**
+	 * Maximum deterministic explicit pre-solve storage for the reference
+	 * vector, dense alternation system, and right-hand side. Allocator metadata
+	 * and backend-private factorization scratch are excluded.
+	 */
+	std::size_t max_workspace_bytes{std::size_t{1} << 30U};
 };
 
 /** @brief Immutable validated Remez configuration. */
@@ -104,7 +115,7 @@ class RemezConfig {
 		    !(options.qr_rank_tolerance > Real{}) ||
 		    !std::isfinite(options.solve_residual_tolerance) ||
 		    !(options.solve_residual_tolerance > Real{}) ||
-		    options.exchange_grid_size < 2 ||
+		    options.exchange_grid_size < 2 || options.max_workspace_bytes == 0 ||
 		    (options.absolute_tolerance == Real{} &&
 		     options.relative_tolerance == Real{})) {
 			return std::unexpected(RemezFailure::InvalidConfiguration);
@@ -137,12 +148,84 @@ class RemezConfig {
 	[[nodiscard]] auto verbose() const noexcept -> bool {
 		return options_.verbose;
 	}
+	[[nodiscard]] auto max_workspace_bytes() const noexcept -> std::size_t {
+		return options_.max_workspace_bytes;
+	}
 
  private:
 	explicit RemezConfig(RemezOptions<Real> options)
 			: options_{std::move(options)} {}
 	RemezOptions<Real> options_{};
 };
+
+namespace detail {
+struct AlternationSystemResources {
+	std::size_t reference_count{};
+	Eigen::Index system_size{};
+	std::size_t workspace_bytes{};
+};
+
+[[nodiscard]] constexpr auto checked_size_product(std::size_t lhs,
+                                                  std::size_t rhs)
+		-> std::optional<std::size_t> {
+	if (lhs != 0 && rhs > std::numeric_limits<std::size_t>::max() / lhs) {
+		return std::nullopt;
+	}
+	return lhs * rhs;
+}
+
+[[nodiscard]] constexpr auto checked_size_sum(std::size_t lhs, std::size_t rhs)
+		-> std::optional<std::size_t> {
+	if (rhs > std::numeric_limits<std::size_t>::max() - lhs) {
+		return std::nullopt;
+	}
+	return lhs + rhs;
+}
+
+template <critical_point::interval_real Real>
+[[nodiscard]] auto admit_alternation_system(int degree,
+                                            RemezConfig<Real> const& config)
+		-> std::expected<AlternationSystemResources, RemezFailure> {
+	if (degree < 0) {
+		return std::unexpected(RemezFailure::InvalidDegree);
+	}
+	if (!std::in_range<std::size_t>(degree)) {
+		return std::unexpected(RemezFailure::ResourceOverflow);
+	}
+	auto const converted_degree = static_cast<std::size_t>(degree);
+	if (converted_degree > std::numeric_limits<std::size_t>::max() - 2) {
+		return std::unexpected(RemezFailure::ResourceOverflow);
+	}
+	auto const count = converted_degree + 2;
+	if (!std::in_range<Eigen::Index>(count) ||
+	    count > std::vector<Real>{}.max_size()) {
+		return std::unexpected(RemezFailure::ResourceOverflow);
+	}
+
+	auto const matrix_entries = checked_size_product(count, count);
+	if (!matrix_entries || !std::in_range<Eigen::Index>(*matrix_entries)) {
+		return std::unexpected(RemezFailure::ResourceOverflow);
+	}
+	auto const vector_entries = checked_size_product(count, std::size_t{2});
+	if (!vector_entries) {
+		return std::unexpected(RemezFailure::ResourceOverflow);
+	}
+	auto const total_entries = checked_size_sum(*matrix_entries, *vector_entries);
+	if (!total_entries) {
+		return std::unexpected(RemezFailure::ResourceOverflow);
+	}
+	auto const workspace_bytes =
+			checked_size_product(*total_entries, sizeof(Real));
+	if (!workspace_bytes) {
+		return std::unexpected(RemezFailure::ResourceOverflow);
+	}
+	if (*workspace_bytes > config.max_workspace_bytes()) {
+		return std::unexpected(RemezFailure::ResourceLimit);
+	}
+	return AlternationSystemResources{count, static_cast<Eigen::Index>(count),
+	                                  *workspace_bytes};
+}
+}  // namespace detail
 
 /** @brief Outward-rounded evidence for the Remez certificate gap test. */
 template <critical_point::interval_real Real>
@@ -994,6 +1077,10 @@ template <critical_point::interval_real Real>
 			return std::unexpected(RemezFailure::NonFiniteTargetValue);
 		}
 		return value;
+	} catch (std::bad_alloc const&) {
+		throw;
+	} catch (std::length_error const&) {
+		throw;
 	} catch (...) {
 		return std::unexpected(RemezFailure::TargetEvaluationFailure);
 	}
@@ -1014,6 +1101,10 @@ template <critical_point::interval_real Real, typename ErrorFunction>
 			return std::unexpected(RemezFailure::InvalidIntervalEnclosure);
 		}
 		return image;
+	} catch (std::bad_alloc const&) {
+		throw;
+	} catch (std::length_error const&) {
+		throw;
 	} catch (...) {
 		return std::unexpected(RemezFailure::TargetEvaluationFailure);
 	}
@@ -1072,13 +1163,12 @@ template <critical_point::interval_real Real>
 }
 
 template <critical_point::interval_real Real>
-[[nodiscard]] auto initial_references(int degree,
+[[nodiscard]] auto initial_references(std::size_t count,
                                       RemezDomainMap<Real> const& domain_map)
 		-> std::expected<std::vector<Real>, RemezFailure> {
 	return with_nearest_rounding(
 			[&]() -> std::expected<std::vector<Real>, RemezFailure> {
 				auto points = std::vector<Real>{};
-				auto const count = static_cast<std::size_t>(degree) + 2;
 				points.reserve(count);
 				for (std::size_t i = 0; i < count; ++i) {
 					if (i == 0) {
@@ -1123,10 +1213,11 @@ template <critical_point::interval_real Real>
 		std::vector<Real> const& references,
 		RemezConfig<Real> const& config)
 		-> std::expected<RemezIterate<Real>, RemezFailure> {
-	if (degree < 0) {
-		return std::unexpected(RemezFailure::InvalidDegree);
+	auto resources = detail::admit_alternation_system<Real>(degree, config);
+	if (!resources) {
+		return std::unexpected(resources.error());
 	}
-	if (references.size() != static_cast<std::size_t>(degree) + 2 ||
+	if (references.size() != resources->reference_count ||
 	    !std::ranges::all_of(references,
 	                         [](Real point) { return std::isfinite(point); }) ||
 	    !std::ranges::all_of(
@@ -1138,7 +1229,7 @@ template <critical_point::interval_real Real>
 	}
 	return detail::with_nearest_rounding(
 			[&]() -> std::expected<RemezIterate<Real>, RemezFailure> {
-				auto const size = static_cast<Eigen::Index>(references.size());
+				auto const size = resources->system_size;
 				Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic> matrix =
 						Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic>::Zero(size,
 		                                                                  size);
@@ -1198,12 +1289,22 @@ template <critical_point::interval_real Real>
 		std::vector<Real> const& references,
 		RemezConfig<Real> const& config)
 		-> std::expected<RemezIterate<Real>, RemezFailure> {
-	auto domain_map = detail::RemezDomainMap<Real>::create(domain);
-	if (!domain_map) {
-		return std::unexpected(domain_map.error());
+	try {
+		auto resources = detail::admit_alternation_system<Real>(degree, config);
+		if (!resources) {
+			return std::unexpected(resources.error());
+		}
+		auto domain_map = detail::RemezDomainMap<Real>::create(domain);
+		if (!domain_map) {
+			return std::unexpected(domain_map.error());
+		}
+		return detail::solve_alternation_system_mapped(target, degree, *domain_map,
+		                                               references, config);
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(RemezFailure::AllocationFailure);
+	} catch (std::length_error const&) {
+		return std::unexpected(RemezFailure::AllocationFailure);
 	}
-	return detail::solve_alternation_system_mapped(target, degree, *domain_map,
-	                                               references, config);
 }
 
 /** @brief Deterministically insert one sample into a zero-amplitude seed. */
@@ -1374,6 +1475,10 @@ template <critical_point::interval_real Real, typename ErrorFunction>
 			return std::unexpected(RemezFailure::NonFiniteTargetValue);
 		}
 		return AlternationWitness<Real>::create(point, enclosure, sample, endpoint);
+	} catch (std::bad_alloc const&) {
+		throw;
+	} catch (std::length_error const&) {
+		throw;
 	} catch (...) {
 		return std::unexpected(RemezFailure::TargetEvaluationFailure);
 	}

@@ -34,7 +34,7 @@ test does not prove that an installed package exports every intended target.
 | Payload values | Factories, exact canonical content, directed numeric checks | Factory, signed-zero, finite-value, and identity tests. |
 | Circuit expression | Typed gate and operand values | Compile-time concepts and expression unit tests. |
 | Frozen circuit | Two-pass freeze, register checks, immutable arena | Freeze, traversal, recording, sharing, and storage tests. |
-| QSP synthesis | Solver parameter/polynomial checks and NLFT result | Dense-grid action plus committed and live external oracles. |
+| QSP synthesis | Certified Weiss admission/completion and outward NLFT or standard phase-response report; generalized controls retain pre-control reflection evidence only | Directed-bound tests, dense-grid action, and committed or live external oracles. |
 | Projected encoding | Oracle/isometry/layout factories and source guarantee | Encoding tests and transform prevalidation tests. |
 | Standard/generalized transform | Phase/control, parity, route, projection, and normalization checks | Transform action, route, guarantee, and error-analysis tests. |
 | QuEST preparation | Transactional lowering, validation, capacity admission, proof-bound native publication | Fault injection, cache/accounting, and no-mutation preflight tests. |
@@ -61,6 +61,12 @@ do not promise identical phase values across compilers, external tools, or
 mathematically equivalent conventions. When a result is convention-dependent,
 compare the documented response at representative points and report the
 tolerance.
+
+QSP report scopes must not be silently widened. Standard projection and phase
+response bounds begin after conversion to Chebyshev form. The generalized
+reflection-response bound ends before `atan`/`arg` lowering and control-matrix
+construction, so generalized control action remains test evidence rather than
+a certified consequence of that bound.
 
 ## Transform-level reasoning
 
@@ -98,6 +104,11 @@ categories.
 Neither model includes process RSS, allocator metadata, control blocks,
 unmodeled container capacity, or opaque simulator allocations. A benchmark may
 report both models, but it must not label their sum as actual resident memory.
+The certified disc-norm ledger likewise counts its explicit coefficient,
+interval, arc, heap, and staging storage. When OpenMP is enabled, runtime task
+descriptors and scheduler-private storage remain backend-private overhead; the
+same indexed result slots and logical work are charged independently of whether
+the scheduler executes them concurrently or serially.
 
 QuEST owner order is part of correctness:
 

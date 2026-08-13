@@ -19,9 +19,23 @@ auto details::promote_error(nlft::NLFTError err) -> QSPError {
 		case nlft::NLFTError::SizeMismatch:
 			return QSPError::InvalidPolynomial;
 			break;
+		case nlft::NLFTError::ResourceLimit:
+			return QSPError::ResourceLimit;
+			break;
 		default:
 			return QSPError::UnknownError;
 			break;
+	}
+}
+
+auto details::promote_error(polynomial::PolynomialError err) -> QSPError {
+	switch (err) {
+		case polynomial::PolynomialError::ExponentRangeOverflow:
+		case polynomial::PolynomialError::ResourceOverflow:
+		case polynomial::PolynomialError::AllocationFailure:
+			return QSPError::ResourceLimit;
+		default:
+			return QSPError::InvalidPolynomialBasisConversion;
 	}
 }
 }  // namespace qsp_tools::solvers

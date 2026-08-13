@@ -136,6 +136,59 @@ TEST_CASE("qsp_error_to_string describes invalid polynomial reasons",
 			qsvt::cli_driver::qsp_solvers::QSPError::
 					InvalidPolynomialBasisConversion);
 	CHECK(basis.find("basis conversion") != std::string_view::npos);
+
+	auto const resource = qsvt::cli_driver::qsp_error_to_string(
+			qsvt::cli_driver::qsp_solvers::QSPError::ResourceLimit);
+	CHECK(resource.find("resource") != std::string_view::npos);
+}
+
+TEST_CASE("driver diagnostics reject the minimum Laurent offset without UB",
+          "[qsvt-driver][polynomial][support]") {
+	auto sandbox = TestSandbox{"driver-test"};
+	Eigen::VectorXcd coefficients(1);
+	coefficients << std::complex<double>{0.25, 0.0};
+	qsvt::cli_driver::PolyVariant const input{qsvt::cli_driver::PolyLaurent{
+			std::move(coefficients), std::numeric_limits<int>::min()}};
+
+	auto const normalized = qsvt::cli_driver::make_gqsp_solver_polynomial(input);
+	auto const& retained = std::get<qsvt::cli_driver::PolyLaurent>(normalized);
+	CHECK(retained.offset() == std::numeric_limits<int>::min());
+	CHECK_FALSE(qsvt::cli_driver::estimate_unit_circle_sup_norm(input));
+}
+
+TEST_CASE("driver preserves negative Laurent support for solver rejection",
+          "[qsvt-driver][polynomial][support]") {
+	auto sandbox = TestSandbox{"driver-test"};
+	Eigen::VectorXcd coefficients(1);
+	coefficients << std::complex<double>{0.25, 0.0};
+	qsvt::cli_driver::PolyVariant const input{
+			qsvt::cli_driver::PolyLaurent{std::move(coefficients), -1}};
+
+	auto const prepared = qsvt::cli_driver::make_gqsp_solver_polynomial(input);
+	auto const& retained = std::get<qsvt::cli_driver::PolyLaurent>(prepared);
+
+	CHECK(retained.offset() == -1);
+	CHECK(retained.size() == 1);
+	CHECK(retained.at(-1) == std::complex<double>{0.25, 0.0});
+}
+
+TEST_CASE("driver retains tiny nonzero negative Laurent coefficients",
+          "[qsvt-driver][polynomial][support]") {
+	auto sandbox = TestSandbox{"driver-test"};
+	auto const tiny = std::numeric_limits<double>::denorm_min();
+	Eigen::VectorXcd coefficients(2);
+	coefficients << std::complex<double>{tiny, 0.0},
+			std::complex<double>{0.25, 0.0};
+	qsvt::cli_driver::PolyVariant const input{
+			qsvt::cli_driver::PolyLaurent{std::move(coefficients), -1}};
+
+	auto const prepared = qsvt::cli_driver::make_gqsp_solver_polynomial(input);
+	auto const& retained = std::get<qsvt::cli_driver::PolyLaurent>(prepared);
+
+	CHECK(retained.offset() == -1);
+	CHECK(retained.size() == 2);
+	CHECK(retained.at(-1) == std::complex<double>{tiny, 0.0});
+	CHECK(retained.at(0) == std::complex<double>{0.25, 0.0});
 }
 
 TEST_CASE("driver error formatting preserves every structured executor family",

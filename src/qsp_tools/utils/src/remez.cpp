@@ -4,6 +4,22 @@
 
 namespace qsp_tools::remez {
 namespace detail {
+template <critical_point::interval_real Real, typename Core>
+[[nodiscard]] auto run_public_endpoint(
+		CertifiedRemezTarget<Real> const& target,
+		int degree,
+		critical_point::interval_t<Real> const& domain,
+		RemezConfig<Real> const& config)
+		-> std::expected<RemezReport<Real>, RemezFailure> {
+	try {
+		return Core::run(target, degree, domain, config);
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(RemezFailure::AllocationFailure);
+	} catch (std::length_error const&) {
+		return std::unexpected(RemezFailure::AllocationFailure);
+	}
+}
+
 template <critical_point::interval_real Real>
 [[nodiscard]] auto validated_gap(RemezReportInputs<Real> const& inputs)
 		-> std::expected<RemezGapCertificate<Real>, RemezFailure> {
@@ -100,7 +116,8 @@ auto remez_approximation(CertifiedRemezTarget<float> const& target,
                          critical_point::interval_t<float> const& domain,
                          RemezConfig<float> const& config)
 		-> std::expected<RemezReport<float>, RemezFailure> {
-	return detail::FloatRemezCore::run(target, degree, domain, config);
+	return detail::run_public_endpoint<float, detail::FloatRemezCore>(
+			target, degree, domain, config);
 }
 
 auto remez_approximation(CertifiedRemezTarget<double> const& target,
@@ -108,7 +125,8 @@ auto remez_approximation(CertifiedRemezTarget<double> const& target,
                          critical_point::interval_t<double> const& domain,
                          RemezConfig<double> const& config)
 		-> std::expected<RemezReport<double>, RemezFailure> {
-	return detail::DoubleRemezCore::run(target, degree, domain, config);
+	return detail::run_public_endpoint<double, detail::DoubleRemezCore>(
+			target, degree, domain, config);
 }
 
 auto remez_approximation(CertifiedRemezTarget<long double> const& target,
@@ -116,6 +134,7 @@ auto remez_approximation(CertifiedRemezTarget<long double> const& target,
                          critical_point::interval_t<long double> const& domain,
                          RemezConfig<long double> const& config)
 		-> std::expected<RemezReport<long double>, RemezFailure> {
-	return detail::LongDoubleRemezCore::run(target, degree, domain, config);
+	return detail::run_public_endpoint<long double, detail::LongDoubleRemezCore>(
+			target, degree, domain, config);
 }
 }  // namespace qsp_tools::remez

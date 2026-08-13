@@ -20,6 +20,8 @@ target_sources(
 			BASE_DIRS "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src"
 			FILES "${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_impl.hpp"
 					"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_adaptive.hpp"
+					"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_general.hpp"
+					"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_general_evidence.hpp"
 					"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_spectral.hpp"
 )
 
@@ -95,6 +97,66 @@ function(add_disc_norm_compile_failure_test name source diagnostic)
 	)
 endfunction()
 
+function(add_critical_authority_compile_failure_test name source)
+	set(target "critical_authority_${name}_probe")
+	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
+	target_link_libraries(
+		${target}
+		PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+					qsp_utils
+	)
+	add_test(
+		NAME "cmake.compile_failure.critical_authority.${name}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+			-D "CONFIG=$<CONFIG>"
+			-D "TARGET=${target}"
+			-D "EXPECTED_DIAGNOSTIC=private"
+			-P
+				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
+	)
+endfunction()
+
+function(add_qsp_0_3_migration_compile_failure_test name source diagnostic)
+	set(target "qsp_0_3_migration_${name}_probe")
+	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
+	target_link_libraries(
+		${target}
+		PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+					qsp_solver qsp_utils
+	)
+	add_test(
+		NAME "cmake.compile_failure.qsp_0_3_migration.${name}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+			-D "CONFIG=$<CONFIG>"
+			-D "TARGET=${target}"
+			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
+			-P
+				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
+	)
+endfunction()
+
+function(add_qsp_authority_compile_failure_test name source)
+	set(target "qsp_authority_${name}_probe")
+	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
+	target_link_libraries(
+		${target}
+		PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+					qsp_solver qsp_utils
+	)
+	add_test(
+		NAME "cmake.compile_failure.qsp_authority.${name}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+			-D "CONFIG=$<CONFIG>"
+			-D "TARGET=${target}"
+			-D "EXPECTED_DIAGNOSTIC=private"
+			-P
+				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
+	)
+endfunction()
+
 add_remez_compile_failure_test(
 	unsupported_function_specialization
 	remez_unsupported_function_specialization_probe.cpp
@@ -115,11 +177,68 @@ add_disc_norm_compile_failure_test(
 	disc_norm_unsupported_report_specialization_probe.cpp
 	"SupNormEnclosure"
 )
+add_critical_authority_compile_failure_test(
+	spoofed_test_access
+	critical_authority_spoofed_test_access_probe.cpp
+)
+add_critical_authority_compile_failure_test(
+	contractor_specialization
+	critical_authority_contractor_specialization_probe.cpp
+)
+add_critical_authority_compile_failure_test(
+	vector_contractor_specialization
+	critical_authority_vector_contractor_specialization_probe.cpp
+)
+add_critical_authority_compile_failure_test(
+	root_isolation_specialization
+	critical_authority_root_isolation_specialization_probe.cpp
+)
+add_critical_authority_compile_failure_test(
+	finder_specialization
+	critical_authority_finder_specialization_probe.cpp
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_reflection_a_field
+	qsp_legacy_reflection_a_field_probe.cpp
+	"legacy public reflection field a must remain unavailable"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_reflection_b_field
+	qsp_legacy_reflection_b_field_probe.cpp
+	"legacy public reflection field b must remain unavailable"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_reflection_gamma_field
+	qsp_legacy_reflection_gamma_field_probe.cpp
+	"legacy public reflection field gamma must remain unavailable"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_mutable_storage
+	polynomial_legacy_mutable_storage_probe.cpp
+	"non-const lvalue reference"
+)
+add_qsp_authority_compile_failure_test(
+	weiss_report
+	weiss_report_authority_probe.cpp
+)
+add_qsp_authority_compile_failure_test(
+	reflection_specialization
+	qsp_reflection_authority_specialization_probe.cpp
+)
+add_qsp_authority_compile_failure_test(
+	classic_report_specialization
+	qsp_classic_report_authority_specialization_probe.cpp
+)
+add_qsp_authority_compile_failure_test(
+	gqsp_report_specialization
+	qsp_gqsp_report_authority_specialization_probe.cpp
+)
 
 add_executable(unit_tests_critical)
 target_sources(
 	unit_tests_critical
-	PRIVATE critical_finder_tests.cpp
+	PRIVATE critical_certificate_authority_tests.cpp
+		critical_finder_tests.cpp
 		critical_contractor_tests.cpp
 		critical_root_isolation_tests.cpp
 		interval_derivative_tests.cpp
@@ -152,6 +271,22 @@ catch_discover_tests(
 	"unittests.critical."
 	OUTPUT_SUFFIX
 	.xml
+)
+
+# Timing is opt-in by target selection, not part of the default build or CTest.
+add_executable(critical_point_benchmarks EXCLUDE_FROM_ALL)
+target_sources(
+	critical_point_benchmarks
+	PRIVATE critical_root_isolation_benchmarks.cpp
+		critical_root_isolation_telemetry.hpp
+)
+target_link_libraries(
+	critical_point_benchmarks
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					fmt::fmt-header-only
+					quest_qsvt::qsp_tools
 )
 
 add_executable(unit_tests_golden_search)
@@ -249,6 +384,7 @@ add_executable(unit_tests_disc_norm_geometry)
 target_sources(
 	unit_tests_disc_norm_geometry
 	PRIVATE disc_norm_geometry_tests.cpp disc_norm_state_tests.cpp
+		disc_norm_general_openmp_tests.cpp
 )
 target_link_libraries(
 	unit_tests_disc_norm_geometry
@@ -258,6 +394,11 @@ target_link_libraries(
 					qsp_disc_norm_test_access
 					qsp_utils
 )
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(
+		unit_tests_disc_norm_geometry PRIVATE OpenMP::OpenMP_CXX
+	)
+endif()
 catch_discover_tests(
 	unit_tests_disc_norm_geometry
 	TEST_PREFIX
@@ -331,6 +472,36 @@ catch_discover_tests(
 	.
 	OUTPUT_PREFIX
 	"unittests.disc_norm_adaptive."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_disc_norm_general)
+target_sources(
+	unit_tests_disc_norm_general
+	PRIVATE disc_norm_general_tests.cpp
+			disc_norm_general_evidence_tests.cpp
+			disc_norm_general_public_tests.cpp
+)
+target_link_libraries(
+	unit_tests_disc_norm_general
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Boost::boost
+				Catch2::Catch2WithMain
+				qsp_disc_norm_test_access
+				qsp_utils
+)
+catch_discover_tests(
+	unit_tests_disc_norm_general
+	TEST_PREFIX
+	"unittests.disc_norm_general."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.disc_norm_general."
 	OUTPUT_SUFFIX
 	.xml
 )

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -70,11 +71,20 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--committed", type=Path, default=DEFAULT_COMMITTED)
+    parser.add_argument(
+        "--clang-format",
+        type=Path,
+        default=shutil.which("clang-format"),
+        help="clang-format executable used to canonicalize regenerated C++",
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
+    if args.clang_format is None:
+        print("clang-format is required to validate the generated C++ catalog")
+        return 2
     with tempfile.TemporaryDirectory(prefix="pennylane_inverse_catalog_") as tmp_name:
         tmp_path = Path(tmp_name) / "pennylane_inverse_catalog.cpp"
         subprocess.check_call(
@@ -85,6 +95,14 @@ def main() -> int:
                 str(args.dataset),
                 "--output",
                 str(tmp_path),
+            ]
+        )
+        subprocess.check_call(
+            [
+                str(args.clang_format),
+                f"--style=file:{REPO_ROOT / '.clang-format'}",
+                "-i",
+                *(str(path) for path in generated_files(tmp_path)),
             ]
         )
 

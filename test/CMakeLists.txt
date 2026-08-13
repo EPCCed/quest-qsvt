@@ -53,6 +53,15 @@ find_package(
 	COMPONENTS Interpreter
 	REQUIRED
 )
+
+if(quest_qsvt_ENABLE_INSTALL AND NOT CMAKE_SKIP_INSTALL_RULES)
+	add_test(
+		NAME package.version_0_3_respects_minor_source_compatibility
+		COMMAND "${CMAKE_COMMAND}"
+			-D "VERSION_FILE=${CMAKE_BINARY_DIR}/quest_qsvtConfigVersion.cmake"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/check_package_version_compatibility.cmake"
+	)
+endif()
 find_program(UV_EXECUTABLE NAMES uv)
 if(UV_EXECUTABLE)
 	set(UV_CACHE_DIR "${CMAKE_BINARY_DIR}/.cache/uv")

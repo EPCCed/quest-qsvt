@@ -28,9 +28,6 @@ target_sources(
 						include/dct.hpp
 )
 
-if(OpenMP_FOUND)
-	target_link_libraries(utilities INTERFACE OpenMP::OpenMP_CXX)
-endif()
 if(MPI_FOUND)
 	target_link_libraries(utilities INTERFACE MPI::MPI_CXX)
 endif()

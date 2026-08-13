@@ -49,18 +49,32 @@ struct PolyBase {
 	}
 
 	template <typename Self>
-	auto effective_order(this Self const& self) -> int {
+	auto effective_order_wide(this Self const& self) -> std::size_t {
 		auto support = self.support();
-		int max = support.back();
-		int min = support.front();
+		if (support.empty()) {
+			return 0;
+		}
+		auto const first = static_cast<std::int64_t>(support.front());
+		auto const last = static_cast<std::int64_t>(support.back());
+		auto const magnitude = [](std::int64_t exponent) -> std::uint64_t {
+			return exponent < 0 ? static_cast<std::uint64_t>(-(exponent + 1)) + 1U
+			                    : static_cast<std::uint64_t>(exponent);
+		};
+		auto const span = static_cast<std::uint64_t>(last - first);
+		return static_cast<std::size_t>(
+				std::max({magnitude(first), magnitude(last), span}));
+	}
 
-		if (max == min) {
-			return max;
+	/** Legacy integer order accessor. Prefer `effective_order_wide()` at typed
+	 * resource boundaries.
+	 */
+	template <typename Self>
+	auto effective_order(this Self const& self) -> int {
+		auto const order = self.effective_order_wide();
+		if (order > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+			throw std::length_error("polynomial effective order exceeds int");
 		}
-		if (max > min && min >= 0) {
-			return max;
-		}
-		return std::abs(max - min);
+		return static_cast<int>(order);
 	}
 
 	template <typename Self>
@@ -117,9 +131,23 @@ struct PolyBase {
 
 	template <typename Self>
 		requires(Self::basis_v == Basis::Laurent)
+	auto try_conjugate(this Self const& self) {
+		using polynomial::try_conjugate;
+		return try_conjugate(self);
+	}
+
+	template <typename Self>
+		requires(Self::basis_v == Basis::Laurent)
 	auto sharp(this Self const& self) {
 		using polynomial::sharp;
 		return sharp(self);
+	}
+
+	template <typename Self>
+		requires(Self::basis_v == Basis::Laurent)
+	auto try_sharp(this Self const& self) {
+		using polynomial::try_sharp;
+		return try_sharp(self);
 	}
 
 	template <typename Self>
@@ -147,123 +175,193 @@ struct PolyBase {
 	 * @brief Shift every Laurent exponent by an integer amount.
 	 */
 		requires(Self::basis_v == Basis::Laurent)
+	[[nodiscard]] auto try_shift(this Self& self, int offset)
+			-> std::expected<void, PolynomialError> {
+		return self.shift_impl(offset);
+	}
+
+	/** Compatibility wrapper preserving the legacy chainable shift API. */
+	template <typename Self>
+		requires(Self::basis_v == Basis::Laurent)
 	auto shift(this Self& self, int offset) -> Self& {
-		self.shift_impl(offset);
+		auto shifted = self.try_shift(offset);
+		if (!shifted) {
+			throw std::length_error("shifted polynomial exceeds exponent range");
+		}
 		return self;
 	}
 
 	template <typename Self>
 	/**
-	 * @brief Evaluate p on all n-th roots of unity in order k=0..n-1.
+	 * @brief Evaluate p on all n-th roots of unity through a typed resource
+	 * boundary.
 	 *
 	 * Uses an FFT-based method for Laurent/Monomial bases, and direct evaluation
-	 * otherwise. Returns a vector of complex values.
+	 * otherwise.
 	 */
-	auto evaluate_at_roots_of_unity(this Self const& self, std::size_t n)
-			-> std::vector<std::complex<real_t<typename Self::scalar_type>>> {
+	[[nodiscard]] auto try_evaluate_at_roots_of_unity(this Self const& self,
+	                                                  std::size_t n)
+			-> std::expected<
+					std::vector<std::complex<real_t<typename Self::scalar_type>>>,
+					PolynomialError> {
 		using Scalar = typename Self::scalar_type;
 		using real_type = real_t<Scalar>;
 		using complex_type = std::complex<real_type>;
 		using Vec = Eigen::VectorX<complex_type>;
 
 		if (n == 0) [[unlikely]] {
-			spdlog::error("roots of unity: n must be positive, n -> {}", n);
-			return {};
+			return std::unexpected(PolynomialError::InvalidArgument);
 		}
-
-		// Optimize for small cases
-		if (n == 1) [[unlikely]] {
-			return {complex_type{self.evaluate(real_type{1})}};
+		if (n > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+		    n > static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max()))
+				[[unlikely]] {
+			return std::unexpected(PolynomialError::ResourceOverflow);
 		}
-
-		if (n == 2) [[unlikely]] {
-			return {
-					complex_type{self.evaluate(real_type{1})},  // ω₀ = 1
-					complex_type{self.evaluate(real_type{-1})}  // ω₁ = -1
-			};
-		}
-
-		if constexpr (Self::basis_v == Basis::Laurent ||
-		              Self::basis_v == Basis::Monomial) {
-			spdlog::debug("evaluate_at_roots_of_unity: Using FFT route");
-			auto const [emin, emax] = self.allocated_range();
-			Eigen::Index const L = static_cast<Eigen::Index>(emax - emin + 1);
-
-			// 1) cast coefficients to complex once (contiguous vector)
-			Vec c(L);
-			if constexpr (qsp_tools::complex_number<Scalar>) {
-				c = self.coeffs_dense().template cast<complex_type>();
-			} else {
-				c = self.coeffs_dense().template cast<real_type>().unaryExpr(
-						[](real_type x) { return complex_type(x, real_type{0}); });
+		try {
+			// Optimize for small cases
+			if (n == 1) [[unlikely]] {
+				return std::vector<complex_type>{
+						complex_type{self.evaluate(real_type{1})}};
 			}
 
-			// 2) fold to length n via strided row-sums (layout-proof)
-			Vec folded = Vec::Zero(static_cast<Eigen::Index>(n));
-			Eigen::Index const rows = static_cast<Eigen::Index>(n);
-			Eigen::Index const upto = std::min<Eigen::Index>(rows, L);
-			for (Eigen::Index r = 0; r < upto; ++r) {
-				// elements: c[r], c[r+n], c[r+2n], ...
-				Eigen::Index const len = (L - r + rows - 1) / rows;  // ceil((L - r)/n)
-				Eigen::Map<Vec const, 0, Eigen::InnerStride<>> strided(
-						c.data() + r, len, Eigen::InnerStride<>(rows));
-				folded[r] = strided.sum();
+			if (n == 2) [[unlikely]] {
+				return std::vector<complex_type>{
+						complex_type{self.evaluate(real_type{1})},  // ω₀ = 1
+						complex_type{self.evaluate(real_type{-1})}  // ω₁ = -1
+				};
 			}
-			// (r >= L) remain zero by initialization
 
-			// 3) positive-exponent DFT: F[j] = Σ_r folded[r] e^{+i 2π j r / n}
-			Eigen::FFT<real_type> fft;
-			fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
-			Vec F(static_cast<Eigen::Index>(n));
-			fft.inv(F, folded);  // Eigen's inv is unscaled and uses +i phase
+			if constexpr (Self::basis_v == Basis::Laurent ||
+			              Self::basis_v == Basis::Monomial) {
+				spdlog::debug("evaluate_at_roots_of_unity: Using FFT route");
+				auto const [emin, emax] = self.allocated_range();
+				(void)emax;
+				Eigen::Index const L = self.coeffs_dense().size();
 
-			// 4) global shift by emin: multiply by ω^{j·emin} using a recurrence
-			std::vector<complex_type> out(n);
-			real_type const theta =
-					(real_type(2) * std::numbers::pi_v<real_type> / real_type(n)) *
-					real_type(emin);
-			complex_type const w(std::cos(theta), std::sin(theta));
-			complex_type phase(1, 0);
-			for (std::size_t j = 0; j < n; ++j) {
-				out[j] = phase * F(static_cast<Eigen::Index>(j));
-				phase *= w;
+				// 1) cast coefficients to complex once (contiguous vector)
+				Vec c(L);
+				if constexpr (qsp_tools::complex_number<Scalar>) {
+					c = self.coeffs_dense().template cast<complex_type>();
+				} else {
+					c = self.coeffs_dense().template cast<real_type>().unaryExpr(
+							[](real_type x) { return complex_type(x, real_type{0}); });
+				}
+
+				// 2) fold to length n via strided row-sums (layout-proof)
+				Vec folded = Vec::Zero(static_cast<Eigen::Index>(n));
+				Eigen::Index const rows = static_cast<Eigen::Index>(n);
+				Eigen::Index const upto = std::min<Eigen::Index>(rows, L);
+				for (Eigen::Index r = 0; r < upto; ++r) {
+					// elements: c[r], c[r+n], c[r+2n], ...
+					auto const remaining = L - r;
+					Eigen::Index const len =
+							(remaining / rows) + ((remaining % rows) != 0 ? 1 : 0);
+					Eigen::Map<Vec const, 0, Eigen::InnerStride<>> strided(
+							c.data() + r, len, Eigen::InnerStride<>(rows));
+					folded[r] = strided.sum();
+				}
+				// (r >= L) remain zero by initialization
+
+				// 3) positive-exponent DFT: F[j] = Σ_r folded[r] e^{+i 2π j r / n}
+				Eigen::FFT<real_type> fft;
+				fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
+				Vec F(static_cast<Eigen::Index>(n));
+				fft.inv(F, folded);  // Eigen's inv is unscaled and uses +i phase
+
+				// 4) global shift by emin: multiply by ω^{j·emin} using a recurrence
+				std::vector<complex_type> out(n);
+				real_type const theta =
+						(real_type(2) * std::numbers::pi_v<real_type> / real_type(n)) *
+						real_type(emin);
+				complex_type const w(std::cos(theta), std::sin(theta));
+				complex_type phase(1, 0);
+				for (std::size_t j = 0; j < n; ++j) {
+					out[j] = phase * F(static_cast<Eigen::Index>(j));
+					phase *= w;
+				}
+				return out;
 			}
-			return out;
-		}
-		// General case: generate all n-th roots of unity
-		else {
-			return generate_roots_of_unity<real_type>(n) |
-			       ranges::views::transform([&self](complex_type root) {
-							 return complex_type{self.evaluate(root)};
-						 }) |
-			       ranges::to_vector;
+			// General case: generate all n-th roots of unity
+			else {
+				return generate_roots_of_unity<real_type>(n) |
+				       ranges::views::transform([&self](complex_type root) {
+								 return complex_type{self.evaluate(root)};
+							 }) |
+				       ranges::to_vector;
+			}
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		} catch (std::length_error const&) {
+			return std::unexpected(PolynomialError::ResourceOverflow);
 		}
 	}
 
 	template <typename Self>
 	/**
-	 * @brief Return pairs (ω_k, p(ω_k)) for all n-th roots of unity.
+	 * @brief Compatibility wrapper returning an empty vector on invalid/resource
+	 * input.
+	 *
+	 * Prefer `try_evaluate_at_roots_of_unity()` when an empty result must be
+	 * distinguished from a typed failure.
 	 */
-	constexpr auto roots_of_unity_with_values(this Self const& self,
-	                                          std::size_t n)
-			-> std::pair<
-					std::vector<std::complex<real_t<typename Self::scalar_type>>>,
-					std::vector<std::complex<real_t<typename Self::scalar_type>>>> {
+	auto evaluate_at_roots_of_unity(this Self const& self, std::size_t n)
+			-> std::vector<std::complex<real_t<typename Self::scalar_type>>> {
+		auto result = self.try_evaluate_at_roots_of_unity(n);
+		if (!result) {
+			spdlog::error("roots of unity evaluation failed: {}",
+			              static_cast<int>(result.error()));
+			return {};
+		}
+		return std::move(*result);
+	}
+
+	template <typename Self>
+	[[nodiscard]] auto try_roots_of_unity_with_values(this Self const& self,
+	                                                  std::size_t n)
+			-> std::expected<
+					std::pair<
+							std::vector<std::complex<real_t<typename Self::scalar_type>>>,
+							std::vector<std::complex<real_t<typename Self::scalar_type>>>>,
+					PolynomialError> {
 		using real_type = real_t<typename Self::scalar_type>;
 		using complex_type = std::complex<real_type>;
 
 		if (n == 0) [[unlikely]] {
-			spdlog::error("roots of unity: n must be positive, n -> {}", n);
+			return std::unexpected(PolynomialError::InvalidArgument);
+		}
+		if (n > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+		    n > static_cast<std::size_t>(
+								std::numeric_limits<Eigen::Index>::max())) {
+			return std::unexpected(PolynomialError::ResourceOverflow);
+		}
+		try {
+			auto roots = generate_roots_of_unity<real_type>(n) | ranges::to_vector;
+			auto values = roots |
+			              ranges::views::transform([&self](complex_type root) {
+											return complex_type{self.evaluate(root)};
+										}) |
+			              ranges::to_vector;
+			return std::pair{std::move(roots), std::move(values)};
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		} catch (std::length_error const&) {
+			return std::unexpected(PolynomialError::ResourceOverflow);
+		}
+	}
+
+	template <typename Self>
+	/** Return pairs (ω_k, p(ω_k)); return empty vectors on typed failure. */
+	auto roots_of_unity_with_values(this Self const& self, std::size_t n)
+			-> std::pair<
+					std::vector<std::complex<real_t<typename Self::scalar_type>>>,
+					std::vector<std::complex<real_t<typename Self::scalar_type>>>> {
+		auto result = self.try_roots_of_unity_with_values(n);
+		if (!result) {
+			spdlog::error("roots of unity evaluation failed: {}",
+			              static_cast<int>(result.error()));
 			return {};
 		}
-
-		auto roots = generate_roots_of_unity<real_type>(n) | ranges::to_vector;
-		auto values = roots | ranges::views::transform([&self](complex_type root) {
-										return complex_type{self.evaluate(root)};
-									}) |
-		              ranges::to_vector;
-
-		return {std::move(roots), std::move(values)};
+		return std::move(*result);
 	}
 
  private:

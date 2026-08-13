@@ -16,12 +16,16 @@ TEST_CASE(
 		REQUIRE(res1.has_value());
 		auto eval_1 = p_const.evaluate(std::complex{0.0, 0.0});
 		CHECK_THAT(res1->value, Matchers::WithinAbs(std::abs(eval_1), 1e-8));
+		CHECK(res1->status == DiscSupNormStatus::Exact);
+
+		Pc p_point({{1.0, 0.0}, {0.5, -0.2}});
 		auto res2 = sup_norm_on_disc<std::complex<double>, Basis::Monomial>(
-				p_const, {0.3, -0.2}, 0.0);
+				p_point, {0.3, -0.2}, 0.0);
 		REQUIRE(res2.has_value());
 		std::complex<double> px = {0.3, -0.2};
-		auto eval_2 = p_const.evaluate(px);
+		auto eval_2 = p_point.evaluate(px);
 		CHECK_THAT(res2->value, Matchers::WithinAbs(std::abs(eval_2), 1e-8));
+		CHECK(res2->status == DiscSupNormStatus::Exact);
 	}
 
 	SECTION("Quadratic: compare against dense boundary sampling") {
@@ -45,10 +49,20 @@ TEST_CASE(
 
 		auto ref = brute_sup_disc(p, center, R);
 		CHECK_THAT(got->value, Matchers::WithinRel(ref.first, 1e-6));
+		CHECK(got->status == DiscSupNormStatus::Estimated);
 		// Check that the reported point is on the circle (within tolerance)
 		double dist = std::abs(got->z_argmax - center);
 		CHECK_THAT(dist, Matchers::WithinRel(R, 1e-6));
 	}
+}
+
+TEST_CASE("Legacy scalar disc-norm aggregates default to estimated status",
+          "[unit][supnorm][disc][status]") {
+	using Result = DiscSupNormResultGS<std::complex<double>>;
+	static_assert(std::is_aggregate_v<Result>);
+
+	Result const result{1.0, {1.0, 0.0}, 0.0};
+	CHECK(result.status == DiscSupNormStatus::Estimated);
 }
 
 TEST_CASE("sup_norm_on_disc_golden: other bases (Chebyshev complex)",

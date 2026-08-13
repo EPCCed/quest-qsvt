@@ -26,9 +26,6 @@ target_sources(
 )
 target_sources(qsp_solver PRIVATE src/qsp_solver.cpp)
 
-if(OpenMP_FOUND)
-	target_link_libraries(qsp_solver PRIVATE OpenMP::OpenMP_CXX)
-endif()
 if(MPI_FOUND)
 	target_link_libraries(qsp_solver PRIVATE MPI::MPI_CXX)
 endif()

@@ -138,15 +138,30 @@ auto sup_norm_on_interval(Polynomial<Scalar, B> const& p,
 }
 
 // ------------------------------------------------------------------------------------------
-// Supremum norm over a complex disc using your golden_search optimizer
+// Legacy scalar disc-norm search. Non-trivial searches are estimates; callers
+// that need a rigorous enclosure must use the certified disc-norm API.
 // ------------------------------------------------------------------------------------------
 
+/** @brief Whether a legacy scalar disc-norm result is exact or estimated. */
+enum struct DiscSupNormStatus { Exact, Estimated };
+
+/**
+ * @brief Scalar disc-norm value and its maximizing point or sampled witness.
+ *
+ * `Exact` is reserved for closed-form cases that require no maximization
+ * search. `Estimated` records a sampled/refined result and is not a certified
+ * upper bound. This status classifies the legacy scalar path; it is not a
+ * substitute for the evidence-bearing certified API. The trailing conservative
+ * default preserves three-member aggregate initialization used by existing
+ * callers.
+ */
 template <typename Scalar>
 struct DiscSupNormResultGS {
 	using Real = real_t<Scalar>;
-	Real value{};                 // max |P(z)|
-	std::complex<Real> z_argmax;  // argmax point on the circle
-	Real theta{};                 // angle ∈ [0, 2π)
+	Real value{};                 // exact value or sampled/refined estimate
+	std::complex<Real> z_argmax;  // exact maximizer or sampled/refined witness
+	Real theta{};                 // witness angle in [0, 2π), when applicable
+	DiscSupNormStatus status{DiscSupNormStatus::Estimated};
 };
 
 namespace details {
@@ -209,11 +224,12 @@ auto sup_norm_on_disc(
 	int const degree = p.max_order(machine_threshold<Scalar>()).value_or(-1);
 	if (degree < 0) {
 		// zero polynomial
-		return DiscSupNormResultGS<Scalar>{Real(0), c, Real(0)};
+		return DiscSupNormResultGS<Scalar>{Real(0), c, Real(0),
+		                                   DiscSupNormStatus::Exact};
 	}
 	if (degree == 0 || R == Real(0)) {
 		Real v = std::abs(p.evaluate(c));
-		return DiscSupNormResultGS<Scalar>{v, c, Real(0)};
+		return DiscSupNormResultGS<Scalar>{v, c, Real(0), DiscSupNormStatus::Exact};
 	}
 
 	auto z_of = [&](Real th) -> C {
@@ -302,7 +318,8 @@ auto sup_norm_on_disc(
 	}
 	return std::move(best).transform([&](Candidate candidate) {
 		Real const theta = details::wrap_0_2pi(candidate.first);
-		return DiscSupNormResultGS<Scalar>{candidate.second, z_of(theta), theta};
+		return DiscSupNormResultGS<Scalar>{candidate.second, z_of(theta), theta,
+		                                   DiscSupNormStatus::Estimated};
 	});
 }
 

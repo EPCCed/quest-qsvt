@@ -488,7 +488,7 @@ TEST_CASE("Checked memory timeline locks initial direct and rebuild lifetimes",
 	auto direct = adaptive::project_direct_memory(*initial, 1);
 	REQUIRE(direct.has_value());
 	auto const cover_entry_bytes = arc_bytes + id_bytes;
-	auto const pending_bytes = 2 * sizeof(adaptive::PendingChild<Real>);
+	auto const pending_bytes = 2 * sizeof(adaptive::DirectTaskResult<Real>);
 	auto const transition_index_bytes = sizeof(std::size_t);
 	auto const grown_capacity = std::size_t{768};
 	auto const expected_direct =
@@ -541,6 +541,126 @@ TEST_CASE("Checked memory timeline locks initial direct and rebuild lifetimes",
 	REQUIRE(rebuilt.has_value());
 	CHECK(rebuilt->current_live_arcs() == 1024);
 	CHECK(rebuilt->historical_peak_bytes() == expected_rebuild);
+}
+
+TEST_CASE("Centered Threshold seals retained slots before adaptive evaluation",
+          "[unit][supnorm][disc][adaptive][threshold][materialization]") {
+	constexpr auto threshold = Real{1} / Real{64};
+	Eigen::VectorX<Complex> coefficients = Eigen::VectorX<Complex>::Zero(17);
+	coefficients[0] = Complex{1.0, 0.0};
+	coefficients[1] = Complex{threshold, 0.0};      // equality is discarded
+	coefficients[8] = Complex{threshold / 2, 0.0};  // internal nonzero tail
+	coefficients[16] = Complex{1.0, 0.0};
+	auto const value = polynomial::Monomial<Complex>{std::move(coefficients)};
+	auto const config =
+			make_config({.absolute_tolerance = 1.0e-12,
+	                 .relative_tolerance = 0.0,
+	                 .tail_policy = polynomial::CoefficientTailPolicy::Threshold,
+	                 .coefficient_threshold = threshold,
+	                 .maximum_grid_size = 128,
+	                 .maximum_arc_count = 256,
+	                 .maximum_refinements = 0,
+	                 .maximum_adaptive_work = 20'000'000,
+	                 .maximum_workspace_bytes = 64U << 20U});
+	auto report = require_value(certify(value, config));
+
+	REQUIRE(report.support().retained_nonzero_support());
+	CHECK(report.support().retained_nonzero_support()->first_exponent() == 0);
+	CHECK(report.support().retained_nonzero_support()->last_exponent() == 16);
+	CHECK(report.support().retained_nonzero_support()->nonzero_count() == 2);
+	CHECK(report.tail().discarded_coefficient_count() == 15);
+	CHECK(report.tail().discarded_l1_upper_bound() >= (3 * threshold) / 2);
+	CHECK(report.tail().disc_weighted_upper_bound() ==
+	      report.tail().discarded_l1_upper_bound());
+	CHECK(report.work().initial_grid_size() == 128);
+	CHECK(report.memory().prepared_coefficient_bytes() ==
+	      17 * sizeof(polynomial::ComplexRectangle<Real>));
+	// The retained working polynomial contributes at most two, and the separate
+	// tail is added once. Raw internal coefficients must not enter the FFT too.
+	CHECK(report.upper_bound() <=
+	      Real{2} + report.tail().disc_weighted_upper_bound());
+	// The full-source theta-zero witness remains independent of trimming.
+	auto const full_source_at_one = Real{2} + ((3 * threshold) / 2);
+	CHECK(report.lower_bound() >= std::nextafter(full_source_at_one, Real{}));
+	CHECK(report.lower_bound() <= full_source_at_one);
+}
+
+TEST_CASE("Centered Threshold handles all-retained and all-discarded spans",
+          "[unit][supnorm][disc][adaptive][threshold][classification]") {
+	constexpr auto threshold = Real{1} / Real{64};
+	auto options = polynomial::SupNormOptions<Real>{
+			.absolute_tolerance = 1.0e-12,
+			.relative_tolerance = 0.0,
+			.tail_policy = polynomial::CoefficientTailPolicy::Threshold,
+			.coefficient_threshold = threshold,
+			.maximum_grid_size = 128,
+			.maximum_arc_count = 256,
+			.maximum_refinements = 0,
+			.maximum_adaptive_work = 20'000'000,
+			.maximum_workspace_bytes = 64U << 20U};
+	auto const config = make_config(options);
+
+	SECTION("all allocated coefficients retained") {
+		Eigen::VectorX<Complex> coefficients =
+				Eigen::VectorX<Complex>::Constant(17, Complex{threshold * 2, 0.0});
+		auto report = require_value(certify(
+				polynomial::Monomial<Complex>{std::move(coefficients)}, config));
+		REQUIRE(report.support().retained_nonzero_support());
+		CHECK(report.support().retained_nonzero_support()->nonzero_count() == 17);
+		CHECK(report.tail().discarded_coefficient_count() == 0);
+		CHECK(report.tail().disc_weighted_upper_bound() == 0.0);
+		CHECK(report.work().initial_grid_size() == 128);
+	}
+
+	SECTION("all allocated coefficients discarded") {
+		Eigen::VectorX<Complex> coefficients =
+				Eigen::VectorX<Complex>::Constant(17, Complex{threshold / 2, 0.0});
+		auto report = require_value(certify(
+				polynomial::Monomial<Complex>{std::move(coefficients)}, config));
+		CHECK_FALSE(report.support().retained_nonzero_support());
+		CHECK(report.tail().discarded_coefficient_count() == 17);
+		CHECK(report.upper_bound() <= report.tail().disc_weighted_upper_bound());
+		CHECK(report.lower_bound() <= report.upper_bound());
+	}
+}
+
+TEST_CASE("Centered direct result slots bind exact workspace admission",
+          "[unit][supnorm][disc][adaptive][memory][direct][boundary]") {
+	auto const value = gaussian_kernel();
+	constexpr auto parent_count = std::size_t{14};
+	auto timeline =
+			require_value(adaptive::initial_memory_timeline<Real>(81, 512));
+	auto projection =
+			require_value(adaptive::project_direct_memory(timeline, parent_count));
+	REQUIRE(projection.required_peak_bytes() > 0);
+
+	auto const below = make_config(
+			{.absolute_tolerance = 0.0,
+	     .relative_tolerance = 0.0,
+	     .maximum_grid_size = 512,
+	     .maximum_arc_count = 1024,
+	     .maximum_refinements = parent_count,
+	     .maximum_adaptive_work = 20'000'000,
+	     .maximum_workspace_bytes = projection.required_peak_bytes() - 1});
+	auto rejected = require_value(certify(value, below));
+	CHECK(rejected.termination() == polynomial::SupNormTermination::MemoryLimit);
+	REQUIRE(rejected.resource_evidence());
+	CHECK(rejected.resource_evidence()->kind() ==
+	      polynomial::SupNormResourceKind::WorkspacePeakBytes);
+	CHECK(rejected.work().arc_refinements() == 0);
+
+	auto const exact = make_config(
+			{.absolute_tolerance = 0.0,
+	     .relative_tolerance = 0.0,
+	     .maximum_grid_size = 512,
+	     .maximum_arc_count = 1024,
+	     .maximum_refinements = parent_count,
+	     .maximum_adaptive_work = 20'000'000,
+	     .maximum_workspace_bytes = projection.required_peak_bytes()});
+	auto admitted = require_value(certify(value, exact));
+	CHECK(admitted.work().arc_refinements() == parent_count);
+	CHECK(admitted.memory().logical_workspace_peak_bytes() ==
+	      projection.required_peak_bytes());
 }
 
 TEST_CASE("Exact initial action caps return sealed partial reports",

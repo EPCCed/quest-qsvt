@@ -27,3 +27,20 @@ catch_discover_tests(
 	OUTPUT_PREFIX "unittests."
 	OUTPUT_SUFFIX .xml
 )
+
+if(OpenMP_CXX_FOUND)
+	add_executable(pauli_openmp_allocation_probe)
+	target_sources(
+		pauli_openmp_allocation_probe
+		PRIVATE pauli_openmp_allocation_probe.cpp
+	)
+	target_link_libraries(
+		pauli_openmp_allocation_probe
+		PRIVATE quest_qsvt::transforms
+	)
+	qsvt_test_pin_runtime_output(pauli_openmp_allocation_probe)
+	add_test(
+		NAME unittests.pauli.openmp_region_performs_no_heap_allocation
+		COMMAND pauli_openmp_allocation_probe
+	)
+endif()

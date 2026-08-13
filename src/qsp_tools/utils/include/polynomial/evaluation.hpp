@@ -52,7 +52,8 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 		}
 	}
 
-	auto pow_nonnegative = [](result_type base, int exp) -> result_type {
+	auto pow_nonnegative = [](result_type base,
+	                          std::uint64_t exp) -> result_type {
 		result_type out = result_type{1};
 		while (exp > 0) {
 			if ((exp & 1) != 0) {
@@ -76,10 +77,13 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 		return q;
 	}
 	if (emin > 0) {
-		return q * pow_nonnegative(result_type{x}, emin);
+		return q *
+		       pow_nonnegative(result_type{x}, static_cast<std::uint64_t>(emin));
 	}
 
-	auto denom = pow_nonnegative(result_type{x}, -emin);
+	auto const magnitude =
+			static_cast<std::uint64_t>(-(static_cast<std::int64_t>(emin) + 1)) + 1U;
+	auto denom = pow_nonnegative(result_type{x}, magnitude);
 	return q / denom;
 }
 
@@ -122,7 +126,7 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 	result_type acc = (coeffs[0] * y0) + (coeffs[1] * y1);
 	for (int n = 1; n + 1 < size; ++n) {
 		result_type y2 = phys ? ((result_type(2) * result_type(x) * y1) -
-		                         (result_type(2 * n) * y0))
+		                         (result_type(2) * result_type(n) * y0))
 		                      : ((result_type(x) * y1) - (result_type(n) * y0));
 		acc += coeffs[n + 1] * y2;
 		y0 = y1;
@@ -159,7 +163,9 @@ auto evaluate(Polynomial<PolyScalar, B> const& p, Scalar const& x)
 	result_type L1 = result_type(1 + a) - result_type(x);
 	result_type acc = (coeffs[0] * L0) + (coeffs[1] * L1);
 	for (int k = 1; k + 1 < size; ++k) {
-		result_type L2 = ((result_type((2 * k) + 1 + a) - result_type(x)) * L1 -
+		result_type L2 = ((result_type(2) * result_type(k) + result_type(1 + a) -
+		                   result_type(x)) *
+		                      L1 -
 		                  result_type(k + a) * L0) /
 		                 result_type(k + 1);
 		acc += coeffs[k + 1] * L2;
@@ -278,22 +284,92 @@ auto schwarz_transform(Polynomial<Scalar, Basis::Laurent> const& poly)
 }
 
 template <typename Scalar>
+auto try_conjugate(Polynomial<Scalar, Basis::Laurent> const& poly)
+		-> std::expected<Polynomial<Scalar, Basis::Laurent>, PolynomialError> {
+	using Vec = typename Polynomial<Scalar, Basis::Laurent>::Vec;
+	if (poly.size() == 0) {
+		return Polynomial<Scalar, Basis::Laurent>{};
+	}
+	auto const [first, last] = poly.allocated_range();
+	auto const reflected_first = -static_cast<std::int64_t>(last);
+	auto const reflected_last = -static_cast<std::int64_t>(first);
+	if (reflected_first < std::numeric_limits<int>::min() ||
+	    reflected_first > std::numeric_limits<int>::max() ||
+	    reflected_last < std::numeric_limits<int>::min() ||
+	    reflected_last > std::numeric_limits<int>::max()) {
+		return std::unexpected(PolynomialError::ExponentRangeOverflow);
+	}
+	try {
+		Vec coeffs = poly.coeffs_dense().conjugate().reverse();
+		return Polynomial<Scalar, Basis::Laurent>::create(
+				std::move(coeffs), static_cast<int>(reflected_first), poly.params());
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(PolynomialError::AllocationFailure);
+	}
+}
+
+template <typename Scalar>
 auto conjugate(Polynomial<Scalar, Basis::Laurent> const& poly)
 		-> Polynomial<Scalar, Basis::Laurent> {
-	using Vec = typename Polynomial<Scalar, Basis::Laurent>::Vec;
-	Vec coeffs = poly.coeffs_dense().conjugate().reverse();
-	return Polynomial<Scalar, Basis::Laurent>(
-			std::move(coeffs), -(poly.offset() + poly.size() - 1), poly.params());
+	auto result = try_conjugate(poly);
+	if (!result) {
+		if (result.error() == PolynomialError::AllocationFailure) {
+			throw std::bad_alloc{};
+		}
+		throw std::length_error(
+				"reflected Laurent exponent range is not representable");
+	}
+	return std::move(*result);
+}
+
+template <typename Scalar>
+auto try_sharp(Polynomial<Scalar, Basis::Laurent> const& poly)
+		-> std::expected<Polynomial<Scalar, Basis::Laurent>, PolynomialError> {
+	using Poly = Polynomial<Scalar, Basis::Laurent>;
+	using Vec = typename Poly::Vec;
+	auto reflected = try_conjugate(poly);
+	if (!reflected || poly.size() == 0) {
+		return reflected;
+	}
+
+	auto const [first, last] = poly.allocated_range();
+	auto const first_wide = static_cast<std::int64_t>(first);
+	auto const last_wide = static_cast<std::int64_t>(last);
+	// Preserve the legacy allocated-support definition of p sharp. In
+	// particular, displaced ordinary supports and all singletons are shifted by
+	// effective_order(p) + 1, not merely by their stored coefficient count.
+	auto const shift =
+			first == last || first >= 0 ? last_wide + 1 : last_wide - first_wide + 1;
+	auto const result_first = -last_wide + shift;
+	auto const result_last = -first_wide + shift;
+	if (result_first < std::numeric_limits<int>::min() ||
+	    result_first > std::numeric_limits<int>::max() ||
+	    result_last < std::numeric_limits<int>::min() ||
+	    result_last > std::numeric_limits<int>::max()) {
+		return std::unexpected(PolynomialError::ExponentRangeOverflow);
+	}
+
+	try {
+		Vec coeffs = std::as_const(*reflected).coeffs_dense();
+		return Poly::create(std::move(coeffs), static_cast<int>(result_first),
+		                    poly.params());
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(PolynomialError::AllocationFailure);
+	}
 }
 
 template <typename Scalar>
 auto sharp(Polynomial<Scalar, Basis::Laurent> const& poly)
 		-> Polynomial<Scalar, Basis::Laurent> {
-	auto p_conj = poly.conjugate();
-	auto order = poly.effective_order();
-
-	return Polynomial<Scalar, Basis::Laurent>(
-			p_conj.coeffs_dense(), p_conj.offset() + order + 1, poly.params());
+	auto result = try_sharp(poly);
+	if (!result) {
+		if (result.error() == PolynomialError::AllocationFailure) {
+			throw std::bad_alloc{};
+		}
+		throw std::length_error(
+				"sharp Laurent exponent range is not representable");
+	}
+	return std::move(*result);
 }
 
 // ----------------------------------------------------------------------------------------
@@ -421,7 +497,9 @@ auto make_colleague_matrix(Polynomial<Scalar, Basis::Laguerre> const& poly)
 	// From your evaluate(): (k+1)L_{k+1} = (2k+1+a - x)L_k - (k+a)L_{k-1}
 	// ⇒ x L_k = (2k+1+a)L_k - (k+1)L_{k+1} - (k+a)L_{k-1}
 	auto alpha = [](int k) -> Scalar { return Scalar(-(k + 1)); };
-	auto beta = [a](int k) -> Scalar { return Scalar(Real(2 * k + 1) + a); };
+	auto beta = [a](int k) -> Scalar {
+		return Scalar((Real(2) * Real(k)) + Real(1) + a);
+	};
 	auto gamma = [a](int k) -> Scalar { return Scalar(-(k + a)); };
 	return make_colleague_matrix_three_term(poly, alpha, beta, gamma);
 }

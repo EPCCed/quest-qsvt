@@ -6,8 +6,10 @@
 #include <cfenv>
 #include <cmath>
 #include <limits>
+#include <new>
 #include <numeric>
 #include <ranges>
+#include <stdexcept>
 #include <vector>
 
 #include "remez.hpp"
@@ -346,9 +348,20 @@ TEST_CASE("Remez evidence is constructed only by checked factories",
 				std::move(coefficients), interval_t<double>{-1.0, 1.0});
 		REQUIRE(polynomial);
 		auto const configured = config();
-		auto const complete_roots =
-				qsp_tools::critical_point::RootIsolationReport<double>{
-						{}, {}, {}, qsp_tools::critical_point::IsolationStatistics{}};
+		auto const constant_one = [](interval_t<double> const&)
+				-> qsp_tools::critical_point::ContractorEvaluation<double> {
+			return interval_t<double>::point(1.0);
+		};
+		auto const zero_derivative = [](interval_t<double> const&)
+				-> qsp_tools::critical_point::ContractorEvaluation<double> {
+			return interval_t<double>::point(0.0);
+		};
+		auto complete_roots_result =
+				qsp_tools::critical_point::isolate_roots<double>(
+						interval_t<double>{-1.0, 1.0}, constant_one, zero_derivative);
+		REQUIRE(complete_roots_result);
+		auto const& complete_roots = *complete_roots_result;
+		REQUIRE(complete_roots.termination() == IsolationTermination::Complete);
 
 		auto fabricated_witnesses = std::vector{witness(0.0, 0.5, 0.5, 0.5)};
 		auto fabricated_exact = detail::validate_report_evidence(
@@ -602,6 +615,167 @@ TEST_CASE("Remez rejects malformed systems and target evaluations",
 		auto result = RemezConfig<double>::create(options);
 		REQUIRE_FALSE(result);
 		REQUIRE(result.error() == RemezFailure::InvalidConfiguration);
+	}
+}
+
+TEST_CASE("Remez appends and validates its workspace admission cap",
+          "[unit][remez][resource][config]") {
+	auto const legacy_options = RemezOptions<double>{
+			1e-9, 1e-8, 7, 1e-6, 1e-7, 33, RootIsolationConfig<double>{}, true,
+	};
+	CHECK(legacy_options.absolute_tolerance == 1e-9);
+	CHECK(legacy_options.relative_tolerance == 1e-8);
+	CHECK(legacy_options.max_iterations == 7);
+	CHECK(legacy_options.exchange_grid_size == 33);
+	CHECK(legacy_options.verbose);
+	CHECK(legacy_options.max_workspace_bytes == (std::size_t{1} << 30U));
+
+	auto legacy_config = RemezConfig<double>::create(legacy_options);
+	REQUIRE(legacy_config);
+	CHECK(legacy_config->max_workspace_bytes() == (std::size_t{1} << 30U));
+
+	auto invalid_options = RemezOptions<double>{};
+	invalid_options.max_workspace_bytes = 0;
+	auto invalid = RemezConfig<double>::create(invalid_options);
+	REQUIRE_FALSE(invalid);
+	CHECK(invalid.error() == RemezFailure::InvalidConfiguration);
+}
+
+TEST_CASE("Remez admits dense workspace before allocation or target evaluation",
+          "[unit][remez][resource][cap]") {
+	// degree 1 has n = 3 references and requires
+	// (n*n + 2*n) * sizeof(double) = 120 modeled bytes.
+	auto calls = std::size_t{};
+	auto const zero = target([&calls]<typename Scalar>(Scalar x) -> Scalar {
+		++calls;
+		return Scalar{x * Scalar{0.0}};
+	});
+
+	SECTION("one byte below the exact requirement") {
+		auto options = RemezOptions<double>{};
+		options.max_workspace_bytes = 119;
+		auto configured = RemezConfig<double>::create(options);
+		REQUIRE(configured);
+		auto const previous_mode = std::fegetround();
+		REQUIRE(previous_mode != -1);
+		auto restore = rounding_restore{previous_mode};
+		REQUIRE(std::fesetround(FE_UPWARD) == 0);
+
+		auto result = remez_approximation(zero, 1, interval_t<double>{-1.0, 1.0},
+		                                  *configured);
+
+		REQUIRE_FALSE(result);
+		CHECK(result.error() == RemezFailure::ResourceLimit);
+		CHECK(calls == 0);
+		CHECK(std::fegetround() == FE_UPWARD);
+	}
+
+	SECTION("the exact requirement is admitted") {
+		auto options = RemezOptions<double>{};
+		options.max_workspace_bytes = 120;
+		auto configured = RemezConfig<double>::create(options);
+		REQUIRE(configured);
+		auto const previous_mode = std::fegetround();
+		REQUIRE(previous_mode != -1);
+		auto restore = rounding_restore{previous_mode};
+		REQUIRE(std::fesetround(FE_UPWARD) == 0);
+
+		auto result = remez_approximation(zero, 1, interval_t<double>{-1.0, 1.0},
+		                                  *configured);
+
+		REQUIRE(result);
+		CHECK(calls > 0);
+		CHECK(std::fegetround() == FE_UPWARD);
+	}
+}
+
+TEST_CASE("Remez rejects unrepresentable dense systems before evaluation",
+          "[unit][remez][resource][overflow]") {
+	auto calls = std::size_t{};
+	auto const zero = target([&calls]<typename Scalar>(Scalar x) -> Scalar {
+		++calls;
+		return Scalar{x * Scalar{0.0}};
+	});
+	auto const previous_mode = std::fegetround();
+	REQUIRE(previous_mode != -1);
+	auto restore = rounding_restore{previous_mode};
+	REQUIRE(std::fesetround(FE_UPWARD) == 0);
+
+	auto result = remez_approximation(zero, std::numeric_limits<int>::max(),
+	                                  interval_t<double>{-1.0, 1.0}, config());
+
+	REQUIRE_FALSE(result);
+	CHECK(result.error() == RemezFailure::ResourceOverflow);
+	CHECK(calls == 0);
+	CHECK(std::fegetround() == FE_UPWARD);
+}
+
+TEST_CASE(
+		"Remez translates endpoint allocation exceptions and restores rounding",
+		"[unit][remez][resource][allocation]") {
+	auto check = []<typename Exception>() {
+		auto const throwing = target([]<typename Scalar>(Scalar x) -> Scalar {
+			if constexpr (std::same_as<std::remove_cvref_t<Scalar>, double>) {
+				if constexpr (std::same_as<Exception, std::length_error>) {
+					throw Exception{"injected length error"};
+				} else {
+					throw Exception{};
+				}
+			}
+			return Scalar{x};
+		});
+		auto const previous_mode = std::fegetround();
+		REQUIRE(previous_mode != -1);
+		auto restore = rounding_restore{previous_mode};
+		REQUIRE(std::fesetround(FE_UPWARD) == 0);
+
+		auto result = remez_approximation(throwing, 0,
+		                                  interval_t<double>{-1.0, 1.0}, config());
+
+		REQUIRE_FALSE(result);
+		CHECK(result.error() == RemezFailure::AllocationFailure);
+		CHECK(std::fegetround() == FE_UPWARD);
+	};
+
+	SECTION("bad_alloc") {
+		check.template operator()<std::bad_alloc>();
+	}
+	SECTION("length_error") {
+		check.template operator()<std::length_error>();
+	}
+}
+
+TEST_CASE("Remez public alternation solve maps allocation exceptions",
+          "[unit][remez][resource][allocation][alternation]") {
+	auto check = []<typename Exception>() {
+		auto const throwing = target([]<typename Scalar>(Scalar x) -> Scalar {
+			if constexpr (std::same_as<std::remove_cvref_t<Scalar>, double>) {
+				if constexpr (std::same_as<Exception, std::length_error>) {
+					throw Exception{"injected length error"};
+				} else {
+					throw Exception{};
+				}
+			}
+			return Scalar{x};
+		});
+		auto const previous_mode = std::fegetround();
+		REQUIRE(previous_mode != -1);
+		auto restore = rounding_restore{previous_mode};
+		REQUIRE(std::fesetround(FE_UPWARD) == 0);
+
+		auto result = solve_alternation_system(
+				throwing, 0, interval_t<double>{-1.0, 1.0}, {-1.0, 1.0}, config());
+
+		REQUIRE_FALSE(result);
+		CHECK(result.error() == RemezFailure::AllocationFailure);
+		CHECK(std::fegetround() == FE_UPWARD);
+	};
+
+	SECTION("bad_alloc") {
+		check.template operator()<std::bad_alloc>();
+	}
+	SECTION("length_error") {
+		check.template operator()<std::length_error>();
 	}
 }
 

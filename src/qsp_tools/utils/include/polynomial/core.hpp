@@ -45,6 +45,52 @@ template <typename Scalar, Basis B>
 class Polynomial : public PolyBase {
 	friend PolyBase;
 
+	struct UncheckedTag {};
+
+	[[nodiscard]] static constexpr auto valid_exponent_range(Eigen::Index count,
+	                                                         int offset) noexcept
+			-> bool {
+		if (count < 0 || count > std::numeric_limits<int>::max()) {
+			return false;
+		}
+		if (count == 0) {
+			return true;
+		}
+		auto const last = static_cast<std::int64_t>(offset) +
+		                  static_cast<std::int64_t>(count) - 1;
+		return last >= std::numeric_limits<int>::min() &&
+		       last <= std::numeric_limits<int>::max();
+	}
+
+	[[nodiscard]] static constexpr auto checked_int(std::int64_t value) noexcept
+			-> std::optional<int> {
+		if (value < std::numeric_limits<int>::min() ||
+		    value > std::numeric_limits<int>::max()) {
+			return std::nullopt;
+		}
+		return static_cast<int>(value);
+	}
+
+	[[nodiscard]] static constexpr auto checked_range_count(int first,
+	                                                        int last) noexcept
+			-> std::optional<int> {
+		if (first > last) {
+			return 0;
+		}
+		auto const count =
+				static_cast<std::int64_t>(last) - static_cast<std::int64_t>(first) + 1;
+		if (count > std::numeric_limits<int>::max()) {
+			return std::nullopt;
+		}
+		return static_cast<int>(count);
+	}
+
+	explicit Polynomial(UncheckedTag,
+	                    Eigen::VectorX<Scalar> coeffs,
+	                    int offset,
+	                    BasisParams<real_t<Scalar>> params) noexcept
+			: coeffs_(std::move(coeffs)), offset_(offset), params_(params) {}
+
  public:
 	using scalar_type = Scalar;
 	using real_type = real_t<Scalar>;
@@ -80,6 +126,10 @@ class Polynomial : public PolyBase {
 				offset_ = 0;
 			}
 		}
+		if (!valid_exponent_range(coeffs_.size(), offset_)) {
+			throw std::length_error(
+					"polynomial coefficient storage exceeds the integer exponent range");
+		}
 	}
 
 	/**
@@ -92,11 +142,47 @@ class Polynomial : public PolyBase {
 	                 offset,
 	                 params) {}
 
+	/** Construct a polynomial through the typed exponent/allocation boundary. */
+	[[nodiscard]] static auto create(Vec coeffs,
+	                                 int offset = 0,
+	                                 BasisParams<real_type> params = {})
+			-> std::expected<Polynomial, PolynomialError> {
+		if constexpr (B != Basis::Laurent) {
+			offset = 0;
+		}
+		if (!valid_exponent_range(coeffs.size(), offset)) {
+			return std::unexpected(PolynomialError::ExponentRangeOverflow);
+		}
+		return Polynomial{UncheckedTag{}, std::move(coeffs), offset, params};
+	}
+
+	/** Construct initializer-list storage through the typed boundary. */
+	[[nodiscard]] static auto create(std::initializer_list<Scalar> coefficients,
+	                                 int offset = 0,
+	                                 BasisParams<real_type> params = {})
+			-> std::expected<Polynomial, PolynomialError> {
+		if (coefficients.size() >
+		    static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+			return std::unexpected(PolynomialError::ExponentRangeOverflow);
+		}
+		try {
+			Vec values = Vec::Map(coefficients.begin(),
+			                      static_cast<Eigen::Index>(coefficients.size()));
+			return create(std::move(values), offset, params);
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		}
+	}
+
 	// Size and exponent range
 	/**
 	 * @brief Number of stored coefficients (allocated length).
 	 */
 	[[nodiscard]] auto size() const -> int {
+		if (!valid_exponent_range(coeffs_.size(), offset_)) {
+			throw std::length_error(
+					"polynomial coefficient storage exceeds the integer exponent range");
+		}
 		return static_cast<int>(coeffs_.size());
 	}
 
@@ -108,7 +194,9 @@ class Polynomial : public PolyBase {
 		if (size() == 0) {
 			return {0, -1};
 		}
-		return {offset_, offset_ + size() - 1};
+		auto const last = static_cast<std::int64_t>(offset_) +
+		                  static_cast<std::int64_t>(size()) - 1;
+		return {offset_, static_cast<int>(last)};
 	}
 
 	// Sparse support & min/max orders (by magnitude > tol)
@@ -132,9 +220,12 @@ class Polynomial : public PolyBase {
 	 * @brief Internal: full allocated support (without magnitude filtering).
 	 */
 	auto support_impl() const -> std::vector<int> {
-		std::vector<int> idx =
-				ranges::views::iota(offset_, offset_ + coeffs_.rows()) |
-				ranges::to_vector;
+		std::vector<int> idx;
+		idx.reserve(static_cast<std::size_t>(size()));
+		for (int index = 0; index < size(); ++index) {
+			idx.push_back(static_cast<int>(static_cast<std::int64_t>(offset_) +
+			                               static_cast<std::int64_t>(index)));
+		}
 		return idx;
 	}
 
@@ -180,9 +271,14 @@ class Polynomial : public PolyBase {
 		}
 		if constexpr (B == Basis::Laurent) {
 			auto [emin, emax] = allocated_range_impl();
-			for (int k = emin; k <= 0 && -k <= emax; ++k) {
-				auto const& ak = coeffs_[k - offset_];
-				auto const& a_mk = coeffs_[-k - offset_];
+			for (auto k = static_cast<std::int64_t>(emin);
+			     k <= 0 && -k <= static_cast<std::int64_t>(emax); ++k) {
+				auto const index =
+						static_cast<Eigen::Index>(k - static_cast<std::int64_t>(offset_));
+				auto const reflected_index =
+						static_cast<Eigen::Index>(-k - static_cast<std::int64_t>(offset_));
+				auto const& ak = coeffs_[index];
+				auto const& a_mk = coeffs_[reflected_index];
 				auto diff = ak - (complex_number<Scalar> ? std::conj(a_mk) : a_mk);
 				real_type const d = std::abs(diff);
 				if (d > tol) {
@@ -213,53 +309,80 @@ class Polynomial : public PolyBase {
 		return false;
 	}
 
-	void ensure_capacity_for_exponent(int e) {
+	[[nodiscard]] auto ensure_capacity_for_exponent(int e)
+			-> std::expected<void, PolynomialError> {
 		int const lo = offset_;
-		int const hi = offset_ + size() - 1;
+		auto const hi = size() == 0
+		                    ? static_cast<std::int64_t>(offset_) - 1
+		                    : static_cast<std::int64_t>(offset_) + size() - 1;
 
-		if (size() > 0 && e >= lo && e <= hi) {
-			return;
+		if (size() > 0 && e >= lo && static_cast<std::int64_t>(e) <= hi) {
+			return {};
 		}
 
-		if constexpr (B == Basis::Laurent) {
-			if (size() == 0) {
-				coeffs_.resize(1);
-				coeffs_.setZero();
-				offset_ = e;
-				return;
-			}
-			if (e < offset_) {
-				int const prepend = offset_ - e;
-				Vec newc(prepend + size());
-				newc.head(prepend).setZero();
-				newc.tail(size()) = coeffs_;
-				coeffs_.swap(newc);
-				offset_ = e;
+		try {
+			if constexpr (B == Basis::Laurent) {
+				if (size() == 0) {
+					coeffs_.resize(1);
+					coeffs_.setZero();
+					offset_ = e;
+					return {};
+				}
+				if (e < offset_) {
+					auto const prepend_wide = static_cast<std::int64_t>(offset_) - e;
+					auto const new_size = prepend_wide + size();
+					if (new_size > std::numeric_limits<int>::max()) {
+						return std::unexpected(PolynomialError::ExponentRangeOverflow);
+					}
+					auto const prepend = static_cast<int>(prepend_wide);
+					Vec newc(static_cast<int>(new_size));
+					newc.head(prepend).setZero();
+					newc.tail(size()) = coeffs_;
+					coeffs_.swap(newc);
+					offset_ = e;
+				} else {
+					auto const append_wide = static_cast<std::int64_t>(e) - hi;
+					auto const new_size = static_cast<std::int64_t>(size()) + append_wide;
+					if (new_size > std::numeric_limits<int>::max()) {
+						return std::unexpected(PolynomialError::ExponentRangeOverflow);
+					}
+					auto const append = static_cast<int>(append_wide);
+					auto const newN = static_cast<int>(new_size);
+					coeffs_.conservativeResize(newN);
+					coeffs_.tail(append).setZero();
+				}
 			} else {
-				int const append = e - hi;
-				int const newN = size() + append;
-				coeffs_.conservativeResize(newN);
-				coeffs_.tail(append).setZero();
+				// Non-Laurent: only allow nonnegative exponents; negative handled by
+				// caller as warn+no-op
+				if (e < 0)
+					return {};
+				if (size() == 0) {
+					auto const new_size = static_cast<std::int64_t>(e) + 1;
+					if (new_size > std::numeric_limits<int>::max()) {
+						return std::unexpected(PolynomialError::ExponentRangeOverflow);
+					}
+					coeffs_.resize(static_cast<int>(new_size));
+					coeffs_.setZero();
+					offset_ = 0;
+					return {};
+				}
+				auto const hi2 = static_cast<std::int64_t>(offset_) + size() - 1;
+				if (e > hi2) {
+					auto const append_wide = static_cast<std::int64_t>(e) - hi2;
+					auto const new_size = static_cast<std::int64_t>(size()) + append_wide;
+					if (new_size > std::numeric_limits<int>::max()) {
+						return std::unexpected(PolynomialError::ExponentRangeOverflow);
+					}
+					auto const append = static_cast<int>(append_wide);
+					auto const newN = static_cast<int>(new_size);
+					coeffs_.conservativeResize(newN);
+					coeffs_.tail(append).setZero();
+				}
 			}
-		} else {
-			// Non-Laurent: only allow nonnegative exponents; negative handled by
-			// caller as warn+no-op
-			if (e < 0)
-				return;
-			if (size() == 0) {
-				coeffs_.resize(e + 1);
-				coeffs_.setZero();
-				offset_ = 0;
-				return;
-			}
-			int const hi2 = offset_ + size() - 1;  // typically 0..N-1
-			if (e > hi2) {
-				int const append = e - hi2;
-				int const newN = size() + append;
-				coeffs_.conservativeResize(newN);
-				coeffs_.tail(append).setZero();
-			}
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
 		}
+		return {};
 	}
 
 	struct CoeffProxy {
@@ -271,10 +394,7 @@ class Polynomial : public PolyBase {
 
 		// Assign with auto-grow / warn+no-op for negative on non-Laurent
 		CoeffProxy& operator=(Scalar const& v) {
-			if constexpr (B == Basis::Laurent) {
-				p.ensure_capacity_for_exponent(e);
-				p.coeffs_[e - p.offset_] = v;
-			} else {
+			if constexpr (B != Basis::Laurent) {
 				if (e < 0) {
 					spdlog::warn(
 							"Attempt to set coefficient at negative exponent {} on "
@@ -282,8 +402,14 @@ class Polynomial : public PolyBase {
 							e, static_cast<int>(B));
 					return *this;  // no-op
 				}
-				p.ensure_capacity_for_exponent(e);
-				p.coeffs_[e - p.offset_] = v;
+			}
+			auto result = p.set_coefficient(e, v);
+			if (!result) {
+				if (result.error() == PolynomialError::AllocationFailure) {
+					throw std::bad_alloc{};
+				}
+				throw std::length_error(
+						"polynomial coefficient growth exceeds the exponent range");
 			}
 			return *this;
 		}
@@ -300,9 +426,47 @@ class Polynomial : public PolyBase {
 	};
 
  public:
-	// Dense coefficient accessor for *all* bases (exposes underlying storage)
-	auto coeffs_dense() -> Vec& { return coeffs_; }
+	// Dense coefficient accessor for *all* bases. The mutable view permits
+	// element updates but cannot resize the owning storage and invalidate the
+	// sealed exponent range.
+	auto coeffs_dense() -> Eigen::Ref<Vec> { return coeffs_; }
 	auto coeffs_dense() const -> Vec const& { return coeffs_; }
+
+	/** Set one coefficient, growing storage only when the full range is valid. */
+	[[nodiscard]] auto set_coefficient(int exponent, Scalar const& value)
+			-> std::expected<void, PolynomialError> {
+		if constexpr (B != Basis::Laurent) {
+			if (exponent < 0) {
+				return std::unexpected(PolynomialError::InvalidArgument);
+			}
+		}
+		auto const current_index = static_cast<std::int64_t>(exponent) - offset_;
+		if (current_index >= 0 && current_index < size()) {
+			coeffs_[static_cast<Eigen::Index>(current_index)] = value;
+			return {};
+		}
+		auto const old_offset = offset_;
+		Vec old_coefficients;
+		try {
+			old_coefficients = coeffs_;
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		}
+		auto capacity = ensure_capacity_for_exponent(exponent);
+		if (!capacity) {
+			offset_ = old_offset;
+			coeffs_.swap(old_coefficients);
+			return std::unexpected(capacity.error());
+		}
+		auto const index = static_cast<std::int64_t>(exponent) - offset_;
+		if (index < 0 || index >= coeffs_.size()) {
+			offset_ = old_offset;
+			coeffs_.swap(old_coefficients);
+			return std::unexpected(PolynomialError::ExponentRangeOverflow);
+		}
+		coeffs_[static_cast<Eigen::Index>(index)] = value;
+		return {};
+	}
 
 	// Basis-specific "coeffs()" API:
 	//  - Laurent: returns a sparse map<int, Scalar> snapshot (exponent -> coeff).
@@ -312,7 +476,7 @@ class Polynomial : public PolyBase {
 	auto coeffs() const -> std::map<int, Scalar> {
 		std::map<int, Scalar> out;
 		for (int i = 0; i < size(); ++i) {
-			int const e = offset_ + i;
+			int const e = static_cast<int>(static_cast<std::int64_t>(offset_) + i);
 			out.emplace(e, coeffs_[i]);
 		}
 		return out;
@@ -320,7 +484,7 @@ class Polynomial : public PolyBase {
 
 	template <Basis BB = B>
 		requires(BB != Basis::Laurent)
-	auto coeffs() -> Vec& {
+	auto coeffs() -> Eigen::Ref<Vec> {
 		return coeffs_;
 	}
 
@@ -342,11 +506,11 @@ class Polynomial : public PolyBase {
 	 * @throws std::out_of_range if exponent outside the allocated range.
 	 */
 	auto at(int exponent) const -> Scalar {
-		int const i = exponent - offset_;
+		auto const i = static_cast<std::int64_t>(exponent) - offset_;
 		if (i < 0 || i >= size()) {
 			return Scalar{};
 		}
-		return coeffs_[i];
+		return coeffs_[static_cast<Eigen::Index>(i)];
 	}
 
 	// WRITE: like std::vector::at — throws if not currently stored in the buffer,
@@ -356,12 +520,12 @@ class Polynomial : public PolyBase {
 		if (!basis_allows_negative_indices() && exponent < 0) {
 			throw std::out_of_range("negative exponent not supported by this basis");
 		}
-		int const i = exponent - offset_;
+		auto const i = static_cast<std::int64_t>(exponent) - offset_;
 		if (i < 0 || i >= size()) {
 			throw std::out_of_range(
 					"coefficient index is outside the allocated range");
 		}
-		return coeffs_[i];
+		return coeffs_[static_cast<Eigen::Index>(i)];
 	}
 
 	template <typename Self>
@@ -385,27 +549,52 @@ class Polynomial : public PolyBase {
 		}
 	}
 
-	/**
-	 * @brief Extract sub-polynomial with exponents in [m, n] (inclusive).
-	 */
-	auto truncate(int m, int n) const -> Polynomial {
+	/** Extract an exponent window, preserving the legacy zero-padded shape. */
+	[[nodiscard]] auto try_truncate(int m, int n) const
+			-> std::expected<Polynomial, PolynomialError> {
 		if (m > n) {
 			return Polynomial{};
 		}
-
-		auto const first_index = B == Basis::Laurent ? m : 0;
+		int const first_index = B == Basis::Laurent ? m : 0;
 		if (n < first_index) {
 			return Polynomial{};
 		}
-		auto cs = ranges::views::iota(first_index, n + 1) |
-		          ranges::views::transform([this, m](int const e) -> Scalar {
-								return e < m ? Scalar{} : this->operator[](e);
-							}) |
-		          ranges::to_vector;
-		auto c_vec =
-				Eigen::Map<Vec>(cs.data(), static_cast<Eigen::Index>(cs.size()));
+		auto const count = checked_range_count(first_index, n);
+		if (!count) {
+			return std::unexpected(PolynomialError::ExponentRangeOverflow);
+		}
+		try {
+			Vec values(*count);
+			for (int index = 0; index < *count; ++index) {
+				auto const exponent =
+						static_cast<int>(static_cast<std::int64_t>(first_index) + index);
+				values[index] =
+						exponent < m ? Scalar{} : std::as_const(*this).at(exponent);
+			}
+			return Polynomial{UncheckedTag{}, std::move(values), first_index,
+			                  params_};
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		} catch (std::length_error const&) {
+			return std::unexpected(PolynomialError::ResourceOverflow);
+		}
+	}
 
-		return Polynomial{std::move(c_vec), first_index, params_};
+	/**
+	 * @brief Extract sub-polynomial with exponents in [m, n] (inclusive).
+	 *
+	 * This compatibility wrapper throws only when the typed allocation boundary
+	 * cannot be represented. Prefer `try_truncate()` in failure-sensitive code.
+	 */
+	auto truncate(int m, int n) const -> Polynomial {
+		auto result = try_truncate(m, n);
+		if (result) {
+			return std::move(*result);
+		}
+		if (result.error() == PolynomialError::AllocationFailure) {
+			throw std::bad_alloc{};
+		}
+		throw std::length_error("truncated polynomial exceeds resource limits");
 	}
 
 	/**
@@ -417,7 +606,7 @@ class Polynomial : public PolyBase {
 	// Arithmetic (same basis only)
 	// ----------------------------------------------------------------------------------------
 	friend auto operator+(Polynomial const& a, Polynomial const& b)
-			-> std::expected<Polynomial, PolynomialError> {
+			-> std::expected<Polynomial, PolynomialError> try {
 		if (!a.params_.template compatible_with<B>(b.params_)) {
 			return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 		}
@@ -432,18 +621,32 @@ class Polynomial : public PolyBase {
 		auto [emin_b, emax_b] = b.allocated_range_impl();
 		int const emin = std::min(emin_a, emin_b);
 		int const emax = std::max(emax_a, emax_b);
-		int const n = emax - emin + 1;
-
-		Vec c = Vec::Zero(n);
-		for (int e = emin; e <= emax; ++e) {
-			c[e - emin] = a.at(e) + b.at(e);
+		auto const n = checked_range_count(emin, emax);
+		if (!n) {
+			return std::unexpected(PolynomialError::ExponentRangeOverflow);
 		}
 
-		return Polynomial{std::move(c), emin, a.params_};
+		Vec c;
+		try {
+			c = Vec::Zero(*n);
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		}
+		for (int index = 0; index < *n; ++index) {
+			auto const exponent =
+					static_cast<int>(static_cast<std::int64_t>(emin) + index);
+			c[index] = a.at(exponent) + b.at(exponent);
+		}
+
+		return Polynomial{UncheckedTag{}, std::move(c), emin, a.params_};
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(PolynomialError::AllocationFailure);
+	} catch (std::length_error const&) {
+		return std::unexpected(PolynomialError::ResourceOverflow);
 	}
 
 	friend auto operator-(Polynomial const& a, Polynomial const& b)
-			-> std::expected<Polynomial, PolynomialError> {
+			-> std::expected<Polynomial, PolynomialError> try {
 		if (!a.params_.template compatible_with<B>(b.params_)) {
 			return std::unexpected(PolynomialError::IncompatibleBasisParameters);
 		}
@@ -458,14 +661,28 @@ class Polynomial : public PolyBase {
 		auto [emin_b, emax_b] = b.allocated_range_impl();
 		int const emin = std::min(emin_a, emin_b);
 		int const emax = std::max(emax_a, emax_b);
-		int const n = emax - emin + 1;
-
-		Vec c = Vec::Zero(n);
-		for (int e = emin; e <= emax; ++e) {
-			c[e - emin] = a.at(e) - b.at(e);
+		auto const n = checked_range_count(emin, emax);
+		if (!n) {
+			return std::unexpected(PolynomialError::ExponentRangeOverflow);
 		}
 
-		return Polynomial{std::move(c), emin, a.params_};
+		Vec c;
+		try {
+			c = Vec::Zero(*n);
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		}
+		for (int index = 0; index < *n; ++index) {
+			auto const exponent =
+					static_cast<int>(static_cast<std::int64_t>(emin) + index);
+			c[index] = a.at(exponent) - b.at(exponent);
+		}
+
+		return Polynomial{UncheckedTag{}, std::move(c), emin, a.params_};
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(PolynomialError::AllocationFailure);
+	} catch (std::length_error const&) {
+		return std::unexpected(PolynomialError::ResourceOverflow);
 	}
 
 	friend auto operator*(Scalar s, Polynomial const& p) -> Polynomial {
@@ -487,77 +704,110 @@ class Polynomial : public PolyBase {
 	// Monomial)
 	// ----------------------------------------------------------------------------------------
 	auto derivative_impl() const -> std::expected<Polynomial, PolynomialError> {
-		if constexpr (B == Basis::Monomial) {
-			if (size() == 0) {
-				return Polynomial{};
+		try {
+			if constexpr (B == Basis::Monomial) {
+				if (size() == 0) {
+					return Polynomial{};
+				}
+				if (size() == 1) {
+					return Polynomial{Vec::Zero(0), 0, params_};
+				}
+				Vec c(size() - 1);
+				for (int i = 1; i < size(); ++i) {
+					c[i - 1] = Scalar(i) * coeffs_[i];
+				}
+				return Polynomial{std::move(c), 0, params_};
+			} else if constexpr (B == Basis::Laurent) {
+				int const n = size();
+				if (n == 0) {
+					return Polynomial{};
+				}
+				auto const shifted_offset =
+						checked_int(static_cast<std::int64_t>(offset_) - 1);
+				if (!shifted_offset) {
+					return std::unexpected(PolynomialError::ExponentRangeOverflow);
+				}
+				Vec c(n);  // same length; shift offset down
+				for (int i = 0; i < n; ++i) {
+					int const e =
+							static_cast<int>(static_cast<std::int64_t>(offset_) + i);
+					c[i] = Scalar(e) * coeffs_[i];  // d/dx x^e = e x^{e-1}
+				}
+				return Polynomial{UncheckedTag{}, std::move(c), *shifted_offset,
+				                  params_};
+			} else {
+				return this->template convert_to<Basis::Monomial>()
+				    .and_then(
+								[](auto const& monomial) { return monomial.derivative(); })
+				    .and_then([](auto const& derivative) {
+							return derivative.template convert_to<B>();
+						});
 			}
-			if (size() == 1) {
-				return Polynomial{Vec::Zero(0), 0, params_};
-			}
-			Vec c(size() - 1);
-			for (int i = 1; i < size(); ++i) {
-				c[i - 1] = Scalar(i) * coeffs_[i];
-			}
-			return Polynomial{std::move(c), 0, params_};
-		} else if constexpr (B == Basis::Laurent) {
-			int const n = size();
-			if (n == 0) {
-				return Polynomial{};
-			}
-			Vec c(n);  // same length; shift offset down
-			for (int i = 0; i < n; ++i) {
-				int const e = offset_ + i;
-				c[i] = Scalar(e) * coeffs_[i];  // d/dx x^e = e x^{e-1}
-			}
-			return Polynomial{std::move(c), offset_ - 1, params_};
-		} else {
-			return this->template convert_to<Basis::Monomial>()
-			    .and_then([](auto const& monomial) { return monomial.derivative(); })
-			    .and_then([](auto const& derivative) {
-						return derivative.template convert_to<B>();
-					});
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		} catch (std::length_error const&) {
+			return std::unexpected(PolynomialError::ResourceOverflow);
 		}
 	}
 
 	auto integral_impl() const -> std::expected<Polynomial, PolynomialError> {
-		if constexpr (B == Basis::Monomial) {
-			int const n = size();
-			Vec c(n + 1);
-			c.setZero();
-			for (int i = 0; i < n; ++i) {
-				c[i + 1] = coeffs_[i] / Scalar(i + 1);  // C=0
-			}
-			return Polynomial{std::move(c), 0, params_};
-		} else if constexpr (B == Basis::Laurent) {
-			auto [emin, emax] = allocated_range_impl();
-			if (emin <= -1 && -1 <= emax) {
-				auto const a_m1 = at(-1);
-				real_type const mag = std::abs(a_m1);
-				if (mag > machine_threshold<Scalar>()) {
-					return std::unexpected(PolynomialError::InvalidArgument);  // log term
+		try {
+			if constexpr (B == Basis::Monomial) {
+				int const n = size();
+				if (n == std::numeric_limits<int>::max()) {
+					return std::unexpected(PolynomialError::ResourceOverflow);
 				}
-			}
-			int const n = size();
-			Vec c(n);  // same length; shift offset up
-			c.setZero();
-			for (int i = 0; i < n; ++i) {
-				int const e = offset_ + i;
-				if (e == -1) {
-					continue;
+				Vec c(n + 1);
+				c.setZero();
+				for (int i = 0; i < n; ++i) {
+					c[i + 1] = coeffs_[i] / Scalar(i + 1);  // C=0
 				}
-				auto c_clamp = [](Scalar val) {
-					auto tol = machine_threshold<Scalar>();
-					return (std::abs(val) > tol) ? val : Scalar{0};
-				}(coeffs_[i]);
-				c[i] = c_clamp / Scalar(e + 1);  // ∫ x^e dx = x^{e+1}/(e+1)
+				return Polynomial{std::move(c), 0, params_};
+			} else if constexpr (B == Basis::Laurent) {
+				auto [emin, emax] = allocated_range_impl();
+				if (emin <= -1 && -1 <= emax) {
+					auto const a_m1 = at(-1);
+					real_type const mag = std::abs(a_m1);
+					if (mag > machine_threshold<Scalar>()) {
+						return std::unexpected(
+								PolynomialError::InvalidArgument);  // log term
+					}
+				}
+				int const n = size();
+				auto const shifted_offset =
+						checked_int(static_cast<std::int64_t>(offset_) + 1);
+				auto const shifted_last =
+						checked_int(static_cast<std::int64_t>(emax) + 1);
+				if (!shifted_offset || !shifted_last) {
+					return std::unexpected(PolynomialError::ExponentRangeOverflow);
+				}
+				Vec c(n);  // same length; shift offset up
+				c.setZero();
+				for (int i = 0; i < n; ++i) {
+					int const e =
+							static_cast<int>(static_cast<std::int64_t>(offset_) + i);
+					if (e == -1) {
+						continue;
+					}
+					auto c_clamp = [](Scalar val) {
+						auto tol = machine_threshold<Scalar>();
+						return (std::abs(val) > tol) ? val : Scalar{0};
+					}(coeffs_[i]);
+					c[i] = c_clamp / Scalar(e + 1);  // ∫ x^e dx = x^{e+1}/(e+1)
+				}
+				return Polynomial{UncheckedTag{}, std::move(c), *shifted_offset,
+				                  params_};
+			} else {
+				return this->template convert_to<Basis::Monomial>()
+				    .and_then([](auto const& monomial) { return monomial.integral(); })
+				    .and_then([](auto const& integral) {
+							return integral.template convert_to<B>();
+						});
 			}
-			return Polynomial{std::move(c), offset_ + 1, params_};
-		} else {
-			return this->template convert_to<Basis::Monomial>()
-			    .and_then([](auto const& monomial) { return monomial.integral(); })
-			    .and_then([](auto const& integral) {
-						return integral.template convert_to<B>();
-					});
+		} catch (std::bad_alloc const&) {
+			return std::unexpected(PolynomialError::AllocationFailure);
+		} catch (std::length_error const&) {
+			return std::unexpected(PolynomialError::ResourceOverflow);
 		}
 	}
 
@@ -645,7 +895,22 @@ class Polynomial : public PolyBase {
 		return out;
 	}
 
-	auto shift_impl(int offset) -> void { offset_ += offset; }
+	[[nodiscard]] auto shift_impl(int offset)
+			-> std::expected<void, PolynomialError> {
+		if (size() == 0) {
+			return {};
+		}
+		auto const [first, last] = allocated_range_impl();
+		auto const shifted_first = checked_int(static_cast<std::int64_t>(first) +
+		                                       static_cast<std::int64_t>(offset));
+		auto const shifted_last = checked_int(static_cast<std::int64_t>(last) +
+		                                      static_cast<std::int64_t>(offset));
+		if (!shifted_first || !shifted_last) {
+			return std::unexpected(PolynomialError::ExponentRangeOverflow);
+		}
+		offset_ = *shifted_first;
+		return {};
+	}
 
  public:
 	// ----------------------------------------------------------------------------------------
@@ -668,6 +933,12 @@ class Polynomial : public PolyBase {
 			}
 			return Polynomial<Scalar, Basis::Monomial>{coeffs_, 0, params_};
 		} else if constexpr (B == Basis::Chebyshev && To == Basis::Laurent) {
+			auto const converted_size =
+					static_cast<std::int64_t>(coeffs_.rows()) * 2 - 1;
+			if (coeffs_.rows() > 0 &&
+			    converted_size > std::numeric_limits<int>::max()) {
+				return std::unexpected(PolynomialError::ExponentRangeOverflow);
+			}
 			auto const new_coeffs =
 					views::concat(views::reverse(coeffs_), views::drop(coeffs_, 1)) |
 					ranges::to_vector;
@@ -679,15 +950,25 @@ class Polynomial : public PolyBase {
 			return (Scalar{1} / Scalar{2}) * out;
 		} else if constexpr (B == Basis::Laurent && To == Basis::Chebyshev) {
 			for (int k : this->support()) {
-				if (std::abs(this->at(k) - this->at(-k)) >
+				auto const reflected = -static_cast<std::int64_t>(k);
+				if (reflected < std::numeric_limits<int>::min() ||
+				    reflected > std::numeric_limits<int>::max()) {
+					return std::unexpected(PolynomialError::ExponentRangeOverflow);
+				}
+				if (std::abs(this->at(k) - this->at(static_cast<int>(reflected))) >
 				    machine_threshold<Scalar>()) {
 					return std::unexpected(PolynomialError::UnsupportedBasisConversion);
 					;
 				}
 			}
+			auto const zero_index = -static_cast<std::int64_t>(offset_);
+			if (zero_index < 0 || zero_index >= coeffs_.size()) {
+				return std::unexpected(PolynomialError::UnsupportedBasisConversion);
+			}
 
-			Vec n_coeffs =
-					coeffs_(Eigen::seq(-offset_, Eigen::indexing::last)) * Scalar{2};
+			Vec n_coeffs = coeffs_(Eigen::seq(static_cast<Eigen::Index>(zero_index),
+			                                  Eigen::indexing::last)) *
+			               Scalar{2};
 			n_coeffs(0) /= Scalar{2};
 			return Polynomial<Scalar, Basis::Chebyshev>{std::move(n_coeffs), 0,
 			                                            params_};

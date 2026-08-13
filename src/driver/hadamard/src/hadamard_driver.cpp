@@ -326,17 +326,13 @@ auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 	auto solver_variant =
 			driver_common::make_gqsp_solver_polynomial(poly_variant);
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
-	std::expected<driver_common::qsp_solvers::GQSPControlSequence<double>,
-	              driver_common::qsp_solvers::QSPError>
-			controls_expected =
-					std::unexpected(driver_common::qsp_solvers::QSPError::UnknownError);
-	controls_expected = std::visit(
+	auto report_expected = std::visit(
 			[&solver](auto const& poly_val) {
-				return solver.find_gqsp_control_gates(poly_val);
+				return solver.synthesize_gqsp(poly_val);
 			},
 			solver_variant);
-	if (!controls_expected) {
-		auto const err = controls_expected.error();
+	if (!report_expected) {
+		auto const err = report_expected.error();
 		if (err ==
 		    driver_common::qsp_solvers::QSPError::InvalidPolynomialNonContractive) {
 			if (auto diag =
@@ -355,11 +351,10 @@ auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 				fmt::format("QSP phase solver failed: {}",
 		                driver_common::qsp_error_to_string(err)));
 	}
-	auto const& controls = *controls_expected;
-	if (controls.gates.empty()) {
+	if (report_expected->controls().gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
-	return controls;
+	return std::move(report_expected).value().into_controls();
 }
 
 auto solve_polynomial_payload(json_poly const& poly)

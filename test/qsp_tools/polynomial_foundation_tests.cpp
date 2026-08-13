@@ -6,9 +6,11 @@
 #include <complex>
 #include <expected>
 #include <limits>
+#include <memory>
 #include <type_traits>
 #include <utility>
 
+#include "config/config.hpp"
 #include "polynomial.hpp"
 
 namespace polynomial = qsp_tools::polynomial;
@@ -17,6 +19,26 @@ namespace {
 
 template <typename Polynomial>
 concept ShiftablePolynomial = requires(Polynomial value) { value.shift(1); };
+
+template <typename Polynomial>
+concept LegacyShiftResult = requires(Polynomial value) {
+	{ value.shift(1) } -> std::same_as<Polynomial&>;
+};
+
+template <typename Polynomial>
+concept TypedShiftResult = requires(Polynomial value) {
+	{
+		value.try_shift(1)
+	} -> std::same_as<std::expected<void, polynomial::PolynomialError>>;
+};
+
+template <typename Polynomial>
+concept ResizableDenseCoefficientStorage =
+		requires(Polynomial value) { value.coeffs_dense().conservativeResize(2); };
+
+template <typename Polynomial>
+concept ResizableBasisCoefficientStorage =
+		requires(Polynomial value) { value.coeffs().conservativeResize(2); };
 
 template <typename Value, typename Error>
 auto require_value(std::expected<Value, Error> result) -> Value {
@@ -45,11 +67,164 @@ void require_incompatible_arithmetic(Polynomial const& lhs,
 
 }  // namespace
 
+TEST_CASE("The 0.3 polynomial mutation contract is versioned",
+          "[unit][polynomial][api][migration]") {
+	STATIC_REQUIRE(quest_qsvt::cmake::project_version_major == 0);
+	STATIC_REQUIRE(quest_qsvt::cmake::project_version_minor == 3);
+	STATIC_REQUIRE(quest_qsvt::cmake::project_version_patch == 0);
+	STATIC_REQUIRE_FALSE(
+			ResizableDenseCoefficientStorage<polynomial::Monomial<double>>);
+	STATIC_REQUIRE_FALSE(
+			ResizableBasisCoefficientStorage<polynomial::Monomial<double>>);
+}
+
 TEST_CASE("Only Laurent polynomials expose exponent shifts",
           "[unit][polynomial][shift]") {
 	STATIC_REQUIRE(ShiftablePolynomial<polynomial::Laurent<double>>);
+	STATIC_REQUIRE(LegacyShiftResult<polynomial::Laurent<double>>);
+	STATIC_REQUIRE(TypedShiftResult<polynomial::Laurent<double>>);
 	STATIC_REQUIRE_FALSE(ShiftablePolynomial<polynomial::Monomial<double>>);
 	STATIC_REQUIRE_FALSE(ShiftablePolynomial<polynomial::Chebyshev<double>>);
+}
+
+TEST_CASE("Polynomial exponent ranges fail closed at integer boundaries",
+          "[unit][polynomial][exponents][overflow]") {
+	using Error = polynomial::PolynomialError;
+	using Laurent = polynomial::Laurent<double>;
+	using Monomial = polynomial::Monomial<double>;
+	using Vec = Laurent::Vec;
+	auto const int_min = std::numeric_limits<int>::min();
+	auto const int_max = std::numeric_limits<int>::max();
+	STATIC_REQUIRE_FALSE(ResizableDenseCoefficientStorage<Laurent>);
+	STATIC_REQUIRE_FALSE(ResizableBasisCoefficientStorage<Monomial>);
+
+	auto invalid = Laurent::create(Vec::Ones(2), int_max);
+	REQUIRE_FALSE(invalid.has_value());
+	CHECK(invalid.error() == Error::ExponentRangeOverflow);
+	CHECK_THROWS_AS(Laurent(Vec::Ones(2), int_max), std::length_error);
+
+	auto low = require_value(Laurent::create(Vec::Ones(1), int_min));
+	auto high = require_value(Laurent::create(Vec::Ones(1), int_max));
+	CHECK(low.allocated_range() == std::pair{int_min, int_min});
+	CHECK(high.allocated_range() == std::pair{int_max, int_max});
+	CHECK(std::as_const(low).at(int_max) == 0.0);
+	CHECK(std::as_const(high).at(int_min) == 0.0);
+	CHECK(low.evaluate(1.0) == 1.0);
+	CHECK(high.evaluate(1.0) == 1.0);
+	CHECK(low.effective_order_wide() ==
+	      static_cast<std::size_t>(int_max) + std::size_t{1});
+	CHECK_THROWS_AS(low.effective_order(), std::length_error);
+	CHECK(high.effective_order_wide() == static_cast<std::size_t>(int_max));
+	CHECK(high.effective_order() == int_max);
+	CHECK(fmt::format("{}", low) == fmt::format("1·x^{}", int_min));
+	CHECK(fmt::format("{}", high) == fmt::format("1·x^{}", int_max));
+
+	auto shifted_high = high.try_shift(1);
+	REQUIRE_FALSE(shifted_high.has_value());
+	CHECK(shifted_high.error() == Error::ExponentRangeOverflow);
+	CHECK(high.offset() == int_max);
+	CHECK_THROWS_AS(high.shift(1), std::length_error);
+	CHECK(high.offset() == int_max);
+	auto shifted_low = low.try_shift(-1);
+	REQUIRE_FALSE(shifted_low.has_value());
+	CHECK(shifted_low.error() == Error::ExponentRangeOverflow);
+	CHECK(low.offset() == int_min);
+	auto chainable = require_value(Laurent::create({1.0}, 0));
+	CHECK(std::addressof(chainable.shift(1)) == std::addressof(chainable));
+	CHECK(chainable.offset() == 1);
+
+	auto const sum = low + high;
+	REQUIRE_FALSE(sum.has_value());
+	CHECK(sum.error() == Error::ExponentRangeOverflow);
+	auto const difference = low - high;
+	REQUIRE_FALSE(difference.has_value());
+	CHECK(difference.error() == Error::ExponentRangeOverflow);
+
+	auto one = require_value(Laurent::create(Vec::Ones(1), 1));
+	auto const product = high * one;
+	REQUIRE_FALSE(product.has_value());
+	CHECK(product.error() == Error::ExponentRangeOverflow);
+
+	auto const derivative = low.derivative();
+	REQUIRE_FALSE(derivative.has_value());
+	CHECK(derivative.error() == Error::ExponentRangeOverflow);
+	auto const integral = high.integral();
+	REQUIRE_FALSE(integral.has_value());
+	CHECK(integral.error() == Error::ExponentRangeOverflow);
+
+	auto const reflected = low.try_conjugate();
+	REQUIRE_FALSE(reflected.has_value());
+	CHECK(reflected.error() == Error::ExponentRangeOverflow);
+
+	auto singleton = require_value(Laurent::create({2.0}, 5));
+	auto singleton_sharp = singleton.try_sharp();
+	REQUIRE(singleton_sharp.has_value());
+	CHECK(singleton_sharp->allocated_range() == std::pair{1, 1});
+	CHECK(std::as_const(*singleton_sharp).at(1) == 2.0);
+
+	auto displaced = require_value(Laurent::create({2.0, 3.0}, 2));
+	auto displaced_sharp = displaced.try_sharp();
+	REQUIRE(displaced_sharp.has_value());
+	CHECK(displaced_sharp->allocated_range() == std::pair{1, 2});
+	CHECK(std::as_const(*displaced_sharp).at(1) == 3.0);
+	CHECK(std::as_const(*displaced_sharp).at(2) == 2.0);
+
+	auto const low_sharp = low.try_sharp();
+	REQUIRE_FALSE(low_sharp.has_value());
+	CHECK(low_sharp.error() == Error::ExponentRangeOverflow);
+
+	auto const before = low.allocated_range();
+	auto const growth = low.set_coefficient(int_max, 2.0);
+	REQUIRE_FALSE(growth.has_value());
+	CHECK(growth.error() == Error::ExponentRangeOverflow);
+	CHECK(low.allocated_range() == before);
+
+	auto endpoint_result = high.try_truncate(int_min, int_max);
+	REQUIRE_FALSE(endpoint_result.has_value());
+	CHECK(endpoint_result.error() == Error::ExponentRangeOverflow);
+	endpoint_result = high.try_truncate(int_max, int_max);
+	REQUIRE(endpoint_result.has_value());
+	auto const& endpoint = *endpoint_result;
+	CHECK(endpoint.size() == 1);
+	CHECK(endpoint.offset() == int_max);
+	CHECK(std::as_const(endpoint).at(int_max) == 1.0);
+
+	auto padded = require_value(Laurent::create({1.0}, 0));
+	auto padded_result = padded.try_truncate(-1, 1);
+	REQUIRE(padded_result.has_value());
+	CHECK(padded_result->allocated_range() == std::pair{-1, 1});
+	CHECK(padded_result->size() == 3);
+	CHECK(std::as_const(*padded_result).at(-1) == 0.0);
+	CHECK(std::as_const(*padded_result).at(0) == 1.0);
+	CHECK(std::as_const(*padded_result).at(1) == 0.0);
+
+	auto const zero_roots = high.try_evaluate_at_roots_of_unity(0);
+	REQUIRE_FALSE(zero_roots.has_value());
+	CHECK(zero_roots.error() == Error::InvalidArgument);
+	if constexpr (std::numeric_limits<std::size_t>::max() >
+	              static_cast<std::size_t>(
+										std::numeric_limits<Eigen::Index>::max())) {
+		auto const too_many_roots = high.try_evaluate_at_roots_of_unity(
+				static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max()) + 1);
+		REQUIRE_FALSE(too_many_roots.has_value());
+		CHECK(too_many_roots.error() == Error::ResourceOverflow);
+	}
+	if constexpr (std::numeric_limits<std::size_t>::max() >
+	              static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+		using Chebyshev = polynomial::Chebyshev<double>;
+		Chebyshev const chebyshev{Chebyshev::Vec::Ones(1)};
+		auto const too_many_general_roots =
+				chebyshev.try_evaluate_at_roots_of_unity(
+						static_cast<std::size_t>(std::numeric_limits<int>::max()) + 1);
+		REQUIRE_FALSE(too_many_general_roots.has_value());
+		CHECK(too_many_general_roots.error() == Error::ResourceOverflow);
+		auto const too_many_root_pairs = chebyshev.try_roots_of_unity_with_values(
+				static_cast<std::size_t>(std::numeric_limits<int>::max()) + 1);
+		REQUIRE_FALSE(too_many_root_pairs.has_value());
+		CHECK(too_many_root_pairs.error() == Error::ResourceOverflow);
+	}
+	CHECK(Laurent{}.effective_order() == 0);
+	CHECK(Laurent{}.effective_order_wide() == 0);
 }
 
 TEST_CASE("Hermite H1 and H2 follow the selected normalization",

@@ -68,9 +68,6 @@ target_sources(
 	PRIVATE src/matrix_reader.cpp
 )
 
-if(OpenMP_FOUND)
-	target_link_libraries(matrix_reader PUBLIC OpenMP::OpenMP_CXX)
-endif()
 if(MPI_FOUND)
 	target_link_libraries(matrix_reader PUBLIC MPI::MPI_CXX)
 endif()

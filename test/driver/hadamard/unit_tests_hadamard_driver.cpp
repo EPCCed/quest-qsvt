@@ -48,11 +48,12 @@ class TestSandbox final {
 	TempDirectory directory_;
 
  public:
-	explicit TestSandbox(std::string_view prefix) : directory_([&] {
-		auto created = TempDirectory::create(prefix);
-		REQUIRE(created);
-		return std::move(*created);
-	}()) {}
+	explicit TestSandbox(std::string_view prefix)
+			: directory_([&] {
+					auto created = TempDirectory::create(prefix);
+					REQUIRE(created);
+					return std::move(*created);
+				}()) {}
 
 	auto file(std::string_view stem, std::string_view extension)
 			-> std::filesystem::path {
@@ -180,8 +181,8 @@ TEST_CASE("hadamard driver standard mode emits json report",
 	REQUIRE(utils::io::state_vector::write_state_vector(psi_file, psi));
 	REQUIRE(utils::io::state_vector::write_state_vector(phi_file, phi));
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::Standard,
-	                           psi_file, phi_file);
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::Standard, psi_file,
+	                           phi_file);
 	cfg.output_json_path = out_json;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);
@@ -220,8 +221,8 @@ TEST_CASE("hadamard driver matvec mode runs end-to-end",
 	matrix(1, 1) = 3.0;
 	write_dense_matrix_h5(matrix_file, matrix);
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::MatVec, psi_file,
-	                           phi_file);
+	auto cfg =
+			make_cli_config(qsvt::hadamard_driver::Mode::MatVec, psi_file, phi_file);
 	cfg.matrix_path = matrix_file;
 	cfg.output_json_path = out_json;
 
@@ -393,8 +394,8 @@ TEST_CASE(
 	write_dense_matrix_h5(matrix_file, matrix);
 	write_default_inverse_poly_json(poly_file);
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file, phi_file);
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse, psi_file,
+	                           phi_file);
 	cfg.matrix_path = matrix_file;
 	cfg.qsp_input_path = poly_file;
 	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
@@ -432,8 +433,8 @@ TEST_CASE(
 	write_polynomial_json(poly_file, {0.0, 0.5},
 	                      utils::reader::json::Basis::Monomial);
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file, phi_file);
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse, psi_file,
+	                           phi_file);
 	cfg.matrix_path = matrix_file;
 	cfg.qsp_input_path = poly_file;
 	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
@@ -463,7 +464,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-		"hadamard driver qsvt-inverse accepts Laurent payload with negative "
+		"hadamard driver qsvt-inverse rejects Laurent payload with negative "
 		"minimum_order",
 		"[hadamard-driver][qsvt][poly][wlog-shift]") {
 	auto sandbox = TestSandbox{"hadamard-driver-test"};
@@ -482,8 +483,8 @@ TEST_CASE(
 	write_polynomial_json(poly_file, {0.3, 0.4},
 	                      utils::reader::json::Basis::Laurent, -1);
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file, phi_file);
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse, psi_file,
+	                           phi_file);
 	cfg.matrix_path = matrix_file;
 	cfg.qsp_input_path = poly_file;
 	cfg.postselection = qsvt::hadamard_driver::PostselectionMode::Auto;
@@ -493,13 +494,8 @@ TEST_CASE(
 	cfg.output_json_path = out_json;
 
 	int const rc = qsvt::hadamard_driver::run(cfg);
-	REQUIRE(rc == EXIT_SUCCESS);
-
-	auto const text = read_text(out_json);
-	REQUIRE_FALSE(text.empty());
-	auto report = glz::read_json<DriverReport>(text);
-	REQUIRE(report);
-	check_inverse_report(*report, text, cfg.scale_c);
+	REQUIRE(rc == EXIT_FAILURE);
+	REQUIRE_FALSE(std::filesystem::exists(out_json));
 }
 
 TEST_CASE(
@@ -517,8 +513,8 @@ TEST_CASE(
 			phi_file, test::support::basis_state(2, 0)));
 	write_dense_matrix_h5(matrix_file, Eigen::Matrix2d::Identity());
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file, phi_file);
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse, psi_file,
+	                           phi_file);
 	cfg.matrix_path = matrix_file;
 	cfg.scale_c = 2.0;
 	cfg.has_scale_c = true;
@@ -587,8 +583,8 @@ TEST_CASE("hadamard driver rejects qsvt-inverse run without explicit scale-c",
 			phi_file, test::support::basis_state(2, 0)));
 	write_dense_matrix_h5(matrix_file, Eigen::Matrix2d::Identity());
 
-	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse,
-	                           psi_file, phi_file);
+	auto cfg = make_cli_config(qsvt::hadamard_driver::Mode::QsvtInverse, psi_file,
+	                           phi_file);
 	cfg.matrix_path = matrix_file;
 	cfg.has_scale_c = false;
 

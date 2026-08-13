@@ -160,6 +160,24 @@ Benchmark times are empirical for the current host, build type, simulator, and
 backend. The storage telemetry follows documented bounded models; it is not
 allocator accounting or process RSS.
 
+## Opt-in root-isolation benchmarks
+
+The backend-neutral `critical_point_benchmarks` target is excluded from the
+default build and ordinary CTest. Build and run it explicitly:
+
+```bash
+cmake --build out/build/unix-clang-debug \
+  --target critical_point_benchmarks
+./out/build/unix-clang-debug/test/qsp_tools/critical_point_benchmarks
+```
+
+Its root-free, split, repeated, flat, and representably close-root workloads
+emit versioned `QSP_ROOT_ISOLATION_V1` lines with deterministic contractor,
+contraction, subdivision, evaluation, work, and maximum-queue counters plus
+the measured total runtime. Ordinary root-isolation tests assert the counter
+invariants without comparing timings; only this opt-in executable measures
+wall-clock time.
+
 ## Unregistered developer programs
 
 The tree also contains programs that may compile but are not ordinary CTest

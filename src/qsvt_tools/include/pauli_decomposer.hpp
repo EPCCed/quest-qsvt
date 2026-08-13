@@ -10,8 +10,8 @@
 #include <cmath>
 #include <complex>
 #include <Eigen/Dense>
-#include <new>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 /**
@@ -170,7 +170,8 @@ std::complex<double> calc_pauli_coeff_fast(
  * @brief Compute all 4^n Pauli coefficients of `matrix` for `num_qubits`.
  *
  * Returns a vector indexed by a base‑4 encoding of Pauli strings (little‑endian
- * by qubit: qubit t in the 2t..2t+1 bits). Uses OpenMP for parallel chunks.
+ * by qubit: qubit t in the 2t..2t+1 bits). Uses deterministic OpenMP chunks
+ * when OpenMP is enabled and the same indexed loop serially otherwise.
  */
 template <typename Derived>
 Eigen::VectorXcd pauli_coefficients(Eigen::MatrixBase<Derived> const& matrix,
@@ -183,24 +184,14 @@ Eigen::VectorXcd pauli_coefficients(Eigen::MatrixBase<Derived> const& matrix,
 			cache_line_size / sizeof(std::complex<double>);
 	constexpr int chunk_size = std::max(16, elems_per_cache_line);
 
-#pragma omp parallel default(none) \
-		shared(coeffs, matrix, num_coeffs, num_qubits)
-	{
-		std::vector<std::pair<Eigen::Index, std::complex<double>>> local_results;
-		local_results.reserve(chunk_size * 2);
-
-#pragma omp for schedule(dynamic, chunk_size) nowait
-		for (uint64_t n = 0; n < num_coeffs; ++n) {
-			local_results.emplace_back(n,
-			                           calc_pauli_coeff_fast(n, matrix, num_qubits));
-		}
-
-#pragma omp critical
-		{
-			for (auto const& [idx, val] : local_results) {
-				coeffs(idx) = val;
-			}
-		}
+#ifdef _OPENMP
+#pragma omp parallel for default(none)                                      \
+		shared(coeffs, matrix, num_coeffs, num_qubits) firstprivate(chunk_size) \
+		schedule(static, chunk_size)
+#endif
+	for (uint64_t n = 0; n < num_coeffs; ++n) {
+		coeffs(static_cast<Eigen::Index>(n)) =
+				calc_pauli_coeff_fast(n, matrix, num_qubits);
 	}
 
 	return coeffs;

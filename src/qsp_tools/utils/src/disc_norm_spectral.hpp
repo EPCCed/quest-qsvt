@@ -141,6 +141,27 @@ class ExactBuffer final {
 		return data_[size_++];
 	}
 
+	template <typename... Args>
+	// Used by deterministic indexed task batches. Every index is owned by one
+	// task, and the logical size remains zero until the serial join validates
+	// that every slot was constructed successfully.
+		requires std::is_nothrow_constructible_v<T, Args...>
+	auto construct_at_index_unchecked(std::size_t index, Args&&... args) noexcept
+			-> T& {
+		std::construct_at(data_ + index, std::forward<Args>(args)...);
+		return data_[index];
+	}
+
+	// Paired cleanup for a failed indexed task batch while logical size is zero.
+	auto destroy_at_index_unchecked(std::size_t index) noexcept -> void {
+		std::destroy_at(data_ + index);
+	}
+
+	// Called only after the serial join proves all exact-capacity slots live.
+	auto assume_fully_constructed_unchecked() noexcept -> void {
+		size_ = capacity_;
+	}
+
 	[[nodiscard]] static auto copy_with_capacity(std::span<T const> source,
 	                                             std::size_t capacity)
 			-> std::expected<ExactBuffer, Failure> {
@@ -1040,6 +1061,97 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					}
 					return PreparedSpectrum<Real>{
 							std::move(*prepared),
+							SpectralBundle<Real, 0, 1>{std::move(*buffer), grid_size},
+							*accounting};
+				});
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(Failure::AllocationFailure);
+	} catch (std::length_error const&) {
+		return std::unexpected(Failure::ResourceOverflow);
+	}
+}
+
+/**
+ * Prepare a spectrum while taking ownership of an already classified working
+ * polynomial. The exact rectangle buffer becomes the persistent coefficient
+ * owner returned in `PreparedSpectrum`; no duplicate preparation allocation is
+ * introduced.
+ */
+template <quest_qsvt::intervals::production_interval_endpoint Real>
+[[nodiscard]] auto prepare_signed_spectrum(
+		typename PreparedSpectrum<Real>::storage_type coefficients,
+		std::int64_t first_exponent,
+		std::size_t grid_size,
+		Limits limits) -> std::expected<PreparedSpectrum<Real>, Failure> {
+	auto accounting = preflight_signed_spectrum<Real>(
+			coefficients.size(), first_exponent, grid_size, limits);
+	if (!accounting) {
+		if (std::ranges::any_of(coefficients.span(), [](auto const& coefficient) {
+					return !implementation::finite(coefficient);
+				})) {
+			return std::unexpected(Failure::NonFiniteCoefficient);
+		}
+		return std::unexpected(accounting.error());
+	}
+	if (coefficients.size() != coefficients.capacity() ||
+	    !std::ranges::all_of(coefficients.span(), [](auto const& coefficient) {
+				return implementation::finite(coefficient);
+			})) {
+		return std::unexpected(Failure::NonFiniteCoefficient);
+	}
+	using Rectangle = ComplexRectangle<Real>;
+	try {
+		auto const zero = implementation::rectangle_point(std::complex<Real>{});
+		auto buffer =
+				implementation::ExactBuffer<Rectangle>::filled(2 * grid_size, zero);
+		auto twiddles =
+				implementation::ExactBuffer<Rectangle>::filled(grid_size / 2, zero);
+		if (!buffer || !twiddles) {
+			return std::unexpected(!buffer ? buffer.error() : twiddles.error());
+		}
+		return with_upward_rounding(
+				implementation::standard_rounding_control{},
+				[&]() -> std::expected<PreparedSpectrum<Real>, Failure> {
+					auto built =
+							implementation::build_twiddle_prefix<Real>(twiddles->span());
+					if (!built) {
+						return std::unexpected(built.error());
+					}
+					auto p = buffer->span().first(grid_size);
+					auto d1 = buffer->span().subspan(grid_size, grid_size);
+					for (auto index = std::size_t{}; index < coefficients.size();
+			         ++index) {
+						auto const exponent =
+								first_exponent + static_cast<std::int64_t>(index);
+						auto const residue =
+								implementation::signed_residue(exponent, grid_size);
+						p[residue] = implementation::add(p[residue], coefficients[index]);
+						auto const exponent_interval =
+								implementation::integer_interval<Real>(exponent);
+						auto derivative = Rectangle{
+								-(exponent_interval * coefficients[index].imaginary()),
+								exponent_interval * coefficients[index].real()};
+						if (!implementation::finite(p[residue]) ||
+				        !implementation::finite(derivative)) {
+							return std::unexpected(Failure::OutwardArithmeticFailure);
+						}
+						d1[residue] = implementation::add(d1[residue], derivative);
+						if (!implementation::finite(d1[residue])) {
+							return std::unexpected(Failure::OutwardArithmeticFailure);
+						}
+					}
+					auto p_transformed =
+							implementation::positive_fft<Real>(p, twiddles->span());
+					if (!p_transformed) {
+						return std::unexpected(p_transformed.error());
+					}
+					auto d1_transformed =
+							implementation::positive_fft<Real>(d1, twiddles->span());
+					if (!d1_transformed) {
+						return std::unexpected(d1_transformed.error());
+					}
+					return PreparedSpectrum<Real>{
+							std::move(coefficients),
 							SpectralBundle<Real, 0, 1>{std::move(*buffer), grid_size},
 							*accounting};
 				});

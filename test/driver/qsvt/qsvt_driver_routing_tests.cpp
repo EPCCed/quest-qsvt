@@ -234,23 +234,19 @@ TEST_CASE("Auto hermitianizes postselected Hermitian polynomials",
 			data_file, test::support::basis_state(2, 0)));
 
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							auto_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, auto_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Auto) == EXIT_SUCCESS);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							direct_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, direct_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::DirectHermitian) == EXIT_FAILURE);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							hermitianized_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, hermitianized_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Hermitianized) == EXIT_SUCCESS);
 
-	auto auto_state =
-			utils::io::state_vector::read_state_vector(auto_output);
+	auto auto_state = utils::io::state_vector::read_state_vector(auto_output);
 	auto hermitianized_state =
 			utils::io::state_vector::read_state_vector(hermitianized_output);
 	REQUIRE(auto_state.has_value());
@@ -283,23 +279,19 @@ TEST_CASE(
 			data_file, test::support::basis_state(2, 1)));
 
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							auto_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, auto_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Auto) == EXIT_SUCCESS);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							multiplication_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, multiplication_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Multiplication) == EXIT_SUCCESS);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							hermitianized_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, hermitianized_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Hermitianized) == EXIT_SUCCESS);
 
-	auto auto_state =
-			utils::io::state_vector::read_state_vector(auto_output);
+	auto auto_state = utils::io::state_vector::read_state_vector(auto_output);
 	auto multiplication_state =
 			utils::io::state_vector::read_state_vector(multiplication_output);
 	auto hermitianized_state =
@@ -331,32 +323,28 @@ TEST_CASE(
 	auto multiplication_output = sandbox.file("state-multiplication", ".h5");
 	auto monomial_output = sandbox.file("state-monomial", ".h5");
 	write_dense_matrix_h5(matrix_file, matrix);
-	write_polynomial_json(poly_file, {0.5},
-	                      utils::reader::json::Basis::Laurent, 1);
+	write_polynomial_json(poly_file, {0.5}, utils::reader::json::Basis::Laurent,
+	                      1);
 	REQUIRE(utils::io::state_vector::write_state_vector(
 			data_file, test::support::basis_state(2, 1)));
 
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							auto_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, auto_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Auto) == EXIT_SUCCESS);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							multiplication_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, multiplication_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Multiplication) == EXIT_SUCCESS);
 
 	write_polynomial_json(poly_file, {0.0, 0.5},
 	                      utils::reader::json::Basis::Monomial);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							monomial_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, monomial_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Multiplication) == EXIT_SUCCESS);
 
-	auto auto_state =
-			utils::io::state_vector::read_state_vector(auto_output);
+	auto auto_state = utils::io::state_vector::read_state_vector(auto_output);
 	auto multiplication_state =
 			utils::io::state_vector::read_state_vector(multiplication_output);
 	auto monomial_state =
@@ -392,18 +380,15 @@ TEST_CASE(
 			data_file, test::support::basis_state(2, 1)));
 
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							auto_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, auto_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Auto) == EXIT_SUCCESS);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, poly_file, data_file,
-							multiplication_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, poly_file, data_file, multiplication_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Multiplication) == EXIT_SUCCESS);
 
-	auto auto_state =
-			utils::io::state_vector::read_state_vector(auto_output);
+	auto auto_state = utils::io::state_vector::read_state_vector(auto_output);
 	auto multiplication_state =
 			utils::io::state_vector::read_state_vector(multiplication_output);
 	REQUIRE(auto_state.has_value());
@@ -613,7 +598,7 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE("driver constant shortcut rejects non-finite polynomial coefficients",
+TEST_CASE("driver routing rejects non-finite constant polynomial coefficients",
           "[qsvt-driver][poly][controls][invalid][finite]") {
 	auto sandbox = TestSandbox{"driver-test"};
 	using namespace qsvt::driver::impl;
@@ -653,18 +638,15 @@ TEST_CASE("Auto hermitianizes non-Hermitian GQSP inputs",
 			data_file, test::support::basis_state(2, 1)));
 
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, gqsp_file, data_file,
-							auto_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, gqsp_file, data_file, auto_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Auto) == EXIT_SUCCESS);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, gqsp_file, data_file,
-							hermitianized_output, PostselectionMode::Auto, false,
-							QSVTMethod::Generalized,
+							matrix_file, gqsp_file, data_file, hermitianized_output,
+							PostselectionMode::Auto, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::Hermitianized) == EXIT_SUCCESS);
 
-	auto auto_state =
-			utils::io::state_vector::read_state_vector(auto_output);
+	auto auto_state = utils::io::state_vector::read_state_vector(auto_output);
 	auto hermitianized_state =
 			utils::io::state_vector::read_state_vector(hermitianized_output);
 	REQUIRE(auto_state.has_value());
@@ -728,8 +710,8 @@ TEST_CASE("run_simulation rejects non-contractive polynomial payload",
 	auto output_state_file = sandbox.file("state-out", ".h5");
 
 	write_dense_matrix_h5(matrix_file, identity);
-	write_polynomial_json(poly_file, {1.1},
-	                      utils::reader::json::Basis::Monomial, 0);
+	write_polynomial_json(poly_file, {1.1}, utils::reader::json::Basis::Monomial,
+	                      0);
 
 	Eigen::Vector2cd input;
 	input << std::complex<double>{1.0, 0.0}, std::complex<double>{0.0, 0.0};
@@ -737,13 +719,13 @@ TEST_CASE("run_simulation rejects non-contractive polynomial payload",
 	REQUIRE(utils::io::state_vector::write_state_vector(input_state_file,
 	                                                    full_input));
 
-	int const rc = run_driver_with_state(
-			matrix_file, poly_file, input_state_file,
-			output_state_file, PostselectionMode::None);
+	int const rc =
+			run_driver_with_state(matrix_file, poly_file, input_state_file,
+	                          output_state_file, PostselectionMode::None);
 	REQUIRE(rc == EXIT_FAILURE);
 }
 
-TEST_CASE("run_simulation accepts Laurent payload with negative minimum order",
+TEST_CASE("run_simulation rejects Laurent payload with negative minimum order",
           "[qsvt-driver][integration][poly][laurent]") {
 	auto sandbox = TestSandbox{"driver-test"};
 	Eigen::Matrix2d const identity = Eigen::Matrix2d::Identity();
@@ -762,26 +744,14 @@ TEST_CASE("run_simulation accepts Laurent payload with negative minimum order",
 	input.normalize();
 	REQUIRE(utils::io::state_vector::write_state_vector(data_file, input));
 
-	int const rc_laurent_auto = run_driver_with_data_state(
-			matrix_file, laurent_poly_file, data_file,
-			laurent_auto_output, PostselectionMode::None);
-	REQUIRE(rc_laurent_auto == EXIT_SUCCESS);
+	int const rc_laurent_auto =
+			run_driver_with_data_state(matrix_file, laurent_poly_file, data_file,
+	                               laurent_auto_output, PostselectionMode::None);
+	REQUIRE(rc_laurent_auto == EXIT_FAILURE);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, laurent_poly_file, data_file,
-							laurent_direct_output, PostselectionMode::None, false,
-							QSVTMethod::Generalized,
-							qsvt_tools::GQSVTStrategy::DirectHermitian) == EXIT_SUCCESS);
-
-	auto laurent_auto_state =
-			utils::io::state_vector::read_state_vector(laurent_auto_output);
-	auto laurent_direct_state =
-			utils::io::state_vector::read_state_vector(laurent_direct_output);
-	REQUIRE(laurent_auto_state);
-	REQUIRE(laurent_direct_state);
-	REQUIRE(laurent_auto_state->size() == laurent_direct_state->size());
-	auto aligned_direct =
-			align_global_phase(*laurent_direct_state, *laurent_auto_state);
-	REQUIRE((aligned_direct - *laurent_auto_state).norm() < 1e-10);
+							matrix_file, laurent_poly_file, data_file, laurent_direct_output,
+							PostselectionMode::None, false, QSVTMethod::Generalized,
+							qsvt_tools::GQSVTStrategy::DirectHermitian) == EXIT_FAILURE);
 }
 
 TEST_CASE("run_simulation preserves positive-offset Laurent payloads",
@@ -807,14 +777,12 @@ TEST_CASE("run_simulation preserves positive-offset Laurent payloads",
 	REQUIRE(utils::io::state_vector::write_state_vector(data_file, input));
 
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, positive_laurent_file, data_file,
-							positive_output, PostselectionMode::None, false,
-							QSVTMethod::Generalized,
+							matrix_file, positive_laurent_file, data_file, positive_output,
+							PostselectionMode::None, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::DirectHermitian) == EXIT_SUCCESS);
 	REQUIRE(run_driver_with_data_state(
-							matrix_file, constant_laurent_file, data_file,
-							constant_output, PostselectionMode::None, false,
-							QSVTMethod::Generalized,
+							matrix_file, constant_laurent_file, data_file, constant_output,
+							PostselectionMode::None, false, QSVTMethod::Generalized,
 							qsvt_tools::GQSVTStrategy::DirectHermitian) == EXIT_SUCCESS);
 
 	auto positive_state =

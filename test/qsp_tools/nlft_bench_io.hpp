@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "config/config.hpp"
+
 #include <fmt/format.h>
 #include <glaze/glaze.hpp>
 
@@ -80,7 +82,7 @@ inline auto tool_versions() -> std::map<std::string, std::string> {
 	return {
 			{"compiler", compiler_string()},
 			{"cpp_standard", std::to_string(__cplusplus)},
-			{"quest_qsvt", "0.2.0"},
+			{"quest_qsvt", std::string{quest_qsvt::cmake::project_version}},
 			{"eigen", fmt::format("{}.{}.{}", EIGEN_WORLD_VERSION,
 	                          EIGEN_MAJOR_VERSION, EIGEN_MINOR_VERSION)},
 	};

@@ -2,52 +2,18 @@
 
 namespace qsvt::driver::impl {
 
-auto constant_controls(driver_common::PolyVariant const& poly_variant)
-		-> std::expected<std::optional<GQSPControlSequence>, std::string> {
-	auto constant_target = constant_target_from_variant(poly_variant);
-	if (!constant_target) {
-		return std::optional<GQSPControlSequence>{};
-	}
-
-	std::complex<double> const constant = *constant_target;
-	double const magnitude_sq = std::norm(constant);
-	if (!std::isfinite(magnitude_sq) || magnitude_sq > 1.0 + 1e-12) {
-		return std::unexpected(
-				fmt::format("Constant generalized polynomial must satisfy |c| <= 1, "
-		                "got |c| = {:.12g}",
-		                std::abs(constant)));
-	}
-
-	auto const psi = std::array{std::asin(std::min(1.0, std::abs(constant)))};
-	auto const phi = std::array{std::arg(constant)};
-	auto controls =
-			driver_common::qsp_solvers::make_gqsp_control_sequence<double>(psi, phi);
-	if (!controls) {
-		return std::unexpected("Failed to construct constant Ni controls");
-	}
-	return std::optional<GQSPControlSequence>{std::move(*controls)};
-}
-
 auto solve_controls(driver_common::PolyVariant const& poly_variant)
 		-> std::expected<GQSPControlSequence, std::string> {
-	auto constant = constant_controls(poly_variant);
-	if (!constant) {
-		return std::unexpected(constant.error());
-	}
-	if (constant->has_value()) {
-		return **constant;
-	}
-
 	auto solver_variant =
 			driver_common::make_gqsp_solver_polynomial(poly_variant);
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
-	auto controls_expected = std::visit(
+	auto report_expected = std::visit(
 			[&solver](auto const& poly_val) {
-				return solver.find_gqsp_control_gates(poly_val);
+				return solver.synthesize_gqsp(poly_val);
 			},
 			solver_variant);
-	if (!controls_expected) {
-		auto const err = controls_expected.error();
+	if (!report_expected) {
+		auto const err = report_expected.error();
 		spdlog::error("QSP phase solver failed: {}",
 		              driver_common::qsp_error_to_string(err));
 		if (err ==
@@ -80,11 +46,10 @@ auto solve_controls(driver_common::PolyVariant const& poly_variant)
 		return std::unexpected(std::string{"Generalized phase solving failed"});
 	}
 
-	auto const& controls = controls_expected.value();
-	if (controls.gates.empty()) {
+	if (report_expected->controls().gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
-	return controls;
+	return std::move(report_expected).value().into_controls();
 }
 
 auto solve_route_controls(PolynomialRouteInfo const& route)
@@ -111,13 +76,13 @@ auto solve_classic_payload_from_variant(
 		driver_common::PolyVariant const& poly_variant)
 		-> std::expected<ClassicPayload, std::string> {
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
-	auto phases_expected = std::visit(
+	auto report_expected = std::visit(
 			[&solver](auto const& poly_val) {
-				return solver.find_qsp_angles(poly_val);
+				return solver.synthesize_qsp(poly_val);
 			},
 			poly_variant);
-	if (!phases_expected) {
-		auto const err = phases_expected.error();
+	if (!report_expected) {
+		auto const err = report_expected.error();
 		spdlog::error("Classic QSP angle synthesis failed: {}",
 		              driver_common::qsp_error_to_string(err));
 		if (err ==
@@ -134,7 +99,7 @@ auto solve_classic_payload_from_variant(
 		return std::unexpected(std::string{"Classic angle synthesis failed"});
 	}
 	return ClassicPayload{
-			.phases = std::move(*phases_expected),
+			.phases = std::move(report_expected).value().into_phases(),
 	};
 }
 

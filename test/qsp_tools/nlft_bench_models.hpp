@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <limits>
 #include <map>
@@ -75,6 +76,8 @@ inline auto qsp_error_to_string(qsp_tools::solvers::QSPError err)
 			return "NumericalInstability";
 		case UnknownError:
 			return "UnknownError";
+		case ResourceLimit:
+			return "ResourceLimit";
 	}
 	return "UnknownError";
 }
@@ -91,6 +94,8 @@ inline auto nlft_error_to_string(qsp_tools::nlft::NLFTError err)
 			return "SizeMismatch";
 		case FftDomain:
 			return "FftDomain";
+		case ResourceLimit:
+			return "ResourceLimit";
 	}
 	return "UnknownNLFTError";
 }
@@ -111,6 +116,12 @@ inline auto polynomial_error_to_string(
 			return "InvalidBasisParameters";
 		case IncompatibleBasisParameters:
 			return "IncompatibleBasisParameters";
+		case ExponentRangeOverflow:
+			return "ExponentRangeOverflow";
+		case ResourceOverflow:
+			return "ResourceOverflow";
+		case AllocationFailure:
+			return "AllocationFailure";
 	}
 	return "UnknownPolynomialError";
 }
@@ -119,10 +130,36 @@ inline auto weiss_error_to_string(qsp_tools::weiss::WeissError err)
 		-> std::string {
 	using enum qsp_tools::weiss::WeissError;
 	switch (err) {
+		case InvalidConfiguration:
+			return "InvalidConfiguration";
+		case InvalidInterpolationInput:
+			return "InvalidInterpolationInput";
+		case NonFiniteInput:
+			return "NonFiniteInput";
+		case NonAnalyticPolynomial:
+			return "NonAnalyticPolynomial";
 		case InvalidPolynomial:
 			return "InvalidPolynomial";
 		case SupNormFailure:
 			return "SupNormFailure";
+		case InsufficientContractivityMargin:
+			return "InsufficientContractivityMargin";
+		case DirectedRoundingFailure:
+			return "DirectedRoundingFailure";
+		case OutwardArithmeticFailure:
+			return "OutwardArithmeticFailure";
+		case GridLimit:
+			return "GridLimit";
+		case WorkspaceLimit:
+			return "WorkspaceLimit";
+		case WorkLimit:
+			return "WorkLimit";
+		case ResourceOverflow:
+			return "ResourceOverflow";
+		case AllocationFailure:
+			return "AllocationFailure";
+		case NumericalInstability:
+			return "NumericalInstability";
 		case NotConverged:
 			return "NotConverged";
 	}
@@ -303,6 +340,46 @@ inline auto to_laurent(poly_variant const& poly)
 	return laurent_res.value();
 }
 
+inline auto canonicalize_scattering_target(laurent_poly target)
+		-> std::expected<laurent_poly, std::string> {
+	if (target.size() <= 0) {
+		return std::unexpected("scattering target must not be empty");
+	}
+	auto const allocated_end = static_cast<std::int64_t>(target.offset()) +
+	                           static_cast<std::int64_t>(target.size()) - 1;
+	if (allocated_end < std::numeric_limits<int>::min() ||
+	    allocated_end > std::numeric_limits<int>::max() ||
+	    !target.coeffs_dense().allFinite()) {
+		return std::unexpected("invalid scattering target support or coefficient");
+	}
+
+	auto const source_support_shift = target.offset();
+	if (source_support_shift == std::numeric_limits<int>::min()) {
+		return std::unexpected("scattering target support cannot be canonicalized");
+	}
+	if (source_support_shift != 0) {
+		if (!target.try_shift(-source_support_shift)) {
+			return std::unexpected(
+					"scattering target support cannot be canonicalized");
+		}
+	}
+
+	int active_size = target.size();
+	while (active_size > 0 &&
+	       target.coeffs_dense()[active_size - 1] == scalar_type{}) {
+		--active_size;
+	}
+	if (active_size == 0) {
+		return laurent_poly{Eigen::VectorX<scalar_type>::Zero(1), 0,
+		                    target.params()};
+	}
+	if (active_size != target.size()) {
+		return laurent_poly{target.coeffs_dense().head(active_size).eval(), 0,
+		                    target.params()};
+	}
+	return target;
+}
+
 inline auto recommended_tolerance(int degree) -> double {
 	return degree <= 10000 ? 1e-12 : 1e-10;
 }
@@ -338,7 +415,12 @@ inline auto compute_kernel_metrics(
 	if (!poly_laurent_res) {
 		return std::unexpected(poly_laurent_res.error());
 	}
-	auto const& poly_b = poly_laurent_res.value();
+	auto canonical_b_res =
+			canonicalize_scattering_target(std::move(*poly_laurent_res));
+	if (!canonical_b_res) {
+		return std::unexpected(canonical_b_res.error());
+	}
+	auto const& poly_b = *canonical_b_res;
 
 	double const tol = tol_override.value_or(recommended_tolerance(degree));
 	auto a_res = qsp_tools::weiss::completion(poly_b, tol);
@@ -346,7 +428,7 @@ inline auto compute_kernel_metrics(
 		return std::unexpected("weiss completion failed: " +
 		                       weiss_error_to_string(a_res.error()));
 	}
-	auto const& poly_a = a_res.value();
+	auto const& poly_a = a_res->a();
 
 	auto aa_res = poly_a * poly_a.conjugate();
 	if (!aa_res) {

@@ -16,7 +16,9 @@ struct fmt::formatter<qsp_tools::polynomial::Polynomial<Scalar, B>> {
 		auto [emin, emax] = p.allocated_range();
 		bool first = true;
 
-		for (int e = emin; e <= emax; ++e) {
+		for (auto exponent = static_cast<std::int64_t>(emin);
+		     exponent <= static_cast<std::int64_t>(emax); ++exponent) {
+			auto const e = static_cast<int>(exponent);
 			auto const a = p.at(e);
 			real_type const mag = std::abs(a);
 			if (mag <= qsp_tools::polynomial::machine_threshold<Scalar>()) {

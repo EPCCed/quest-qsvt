@@ -275,6 +275,16 @@ add_test(
 set_tests_properties(documentation.contract PROPERTIES LABELS documentation)
 
 add_test(
+	NAME documentation.doxygen_output_validator
+	COMMAND ${Python3_EXECUTABLE}
+		"${CMAKE_CURRENT_SOURCE_DIR}/doxygen_output_tests.py"
+)
+set_tests_properties(
+	documentation.doxygen_output_validator
+	PROPERTIES LABELS documentation
+)
+
+add_test(
 	NAME documentation.doxygen_canonical_paths
 	COMMAND ${CMAKE_COMMAND}
 		-D "PROJECT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"

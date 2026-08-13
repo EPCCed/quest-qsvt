@@ -40,6 +40,15 @@ auto fmt::formatter<qsp_tools::polynomial::PolynomialError>::format(
 		case PolynomialError::IncompatibleBasisParameters:
 			name = "polynomial error: incompatible basis parameters"sv;
 			break;
+		case PolynomialError::ExponentRangeOverflow:
+			name = "polynomial error: exponent range overflow"sv;
+			break;
+		case PolynomialError::ResourceOverflow:
+			name = "polynomial error: resource overflow"sv;
+			break;
+		case PolynomialError::AllocationFailure:
+			name = "polynomial error: allocation failure"sv;
+			break;
 		default:
 			name = "polynomial error: unknown state"sv;
 			break;

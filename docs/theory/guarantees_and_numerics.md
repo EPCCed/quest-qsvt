@@ -232,7 +232,9 @@ classification, route counts, and empirical diagnostics against
 `src/qsvt_tools/src/error_analysis.cpp`. Focused assertions were
 checked in `test/qsvt_tools/transforms/error_analysis_tests.cpp` and
 `test/qsvt_tools/transforms/transform_execution_tests.cpp`. Directed rounding was
-checked against `src/intervals/include/intervals/rounding.hpp`, interval Newton
-against `src/qsp_tools/utils/include/critical_points/interval_newton.hpp`, and
-the circuit proof fingerprint against
+checked against `src/intervals/include/intervals/rounding.hpp`; extended Newton,
+Krawczyk, Hansen--Sengupta, and branch-preserving isolation against
+`src/qsp_tools/utils/include/critical_points/contractors.hpp` and
+`src/qsp_tools/utils/include/critical_points/root_isolation.hpp`; and the
+circuit proof fingerprint against
 `src/qsvt_tools/src/circuit/numeric_environment.cpp` and its focused tests.

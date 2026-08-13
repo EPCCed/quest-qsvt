@@ -7,10 +7,7 @@ namespace qsp_tools::polynomial::detail {
 auto FloatDiscNormCore::run(CertifiedDiscNormInput<float> const& input,
                             SupNormConfig<float> const& config)
 		-> std::expected<SupNormEnclosure<float>, SupNormFailure> {
-	auto state = analytic_disc_norm_state(
-			input.polynomial(), input.center(), input.radius(),
-			input.source_allocated_range(), input.source_nonzero_support(),
-			input.source_coefficient_payload_bytes(), config);
+	auto state = analytic_disc_norm_state(input.state_, config);
 	if (!state) {
 		return std::unexpected(state.error());
 	}
@@ -20,10 +17,7 @@ auto FloatDiscNormCore::run(CertifiedDiscNormInput<float> const& input,
 auto DoubleDiscNormCore::run(CertifiedDiscNormInput<double> const& input,
                              SupNormConfig<double> const& config)
 		-> std::expected<SupNormEnclosure<double>, SupNormFailure> {
-	auto state = analytic_disc_norm_state(
-			input.polynomial(), input.center(), input.radius(),
-			input.source_allocated_range(), input.source_nonzero_support(),
-			input.source_coefficient_payload_bytes(), config);
+	auto state = analytic_disc_norm_state(input.state_, config);
 	if (!state) {
 		return std::unexpected(state.error());
 	}
@@ -34,10 +28,7 @@ auto LongDoubleDiscNormCore::run(
 		CertifiedDiscNormInput<long double> const& input,
 		SupNormConfig<long double> const& config)
 		-> std::expected<SupNormEnclosure<long double>, SupNormFailure> {
-	auto state = analytic_disc_norm_state(
-			input.polynomial(), input.center(), input.radius(),
-			input.source_allocated_range(), input.source_nonzero_support(),
-			input.source_coefficient_payload_bytes(), config);
+	auto state = analytic_disc_norm_state(input.state_, config);
 	if (!state) {
 		return std::unexpected(state.error());
 	}

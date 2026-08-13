@@ -52,9 +52,11 @@ construction as proof that every orthogonality condition holds.
 
 ## Symmetry, parity, and conversion
 
-Standard QSP synthesis first converts its target to Chebyshev form. Significant
-coefficients must be real and occupy a single parity class: only even indices
-or only odd indices. If the Chebyshev degree is \f$d\f$, set
+Standard QSP synthesis first converts its target to Chebyshev form. It selects
+the parity of the largest real coefficient, retains real coefficients in that
+class, and computes an outward bound for every discarded imaginary or
+opposite-parity component. The bound must not exceed the requested tolerance.
+If the retained Chebyshev degree is \f$d\f$, set
 \f$x=\cos\theta\f$ and \f$z=e^{2i\theta}\f$. The implementation includes the
 degree carrier \f$e^{id\theta}\f$, so the correspondence is
 
@@ -66,8 +68,8 @@ degree carrier \f$e^{id\theta}\f$, so the correspondence is
 
 This follows from \f$T_k(\cos\theta)=\cos(k\theta)\f$. The carrier shifts both
 Fourier exponents into the stored analytic range, and the common parity ensures
-both powers of \f$z\f$ are integers. Mixed significant parity is rejected as an
-invalid classic-QSP target.
+both powers of \f$z\f$ are integers. A mixed-parity or complex component beyond
+the projection-residual budget is rejected as an invalid classic-QSP target.
 
 The general polynomial conversion layer provides direct
 Chebyshev–monomial, monomial–orthogonal, and selected Laurent conversions.
@@ -91,10 +93,12 @@ requires strict contractivity,
  \lVert B\rVert_\infty<1.
 \f]
 
-The effective numerical admission has a tolerance margin. With computed disc
-supremum \f$s\f$ and \f$\eta=1-s\f$, the implementation rejects
-\f$\eta\leq\mathrm{tol}\f$; equivalently, it admits only computed
-\f$s<1-\mathrm{tol}\f$.
+The effective numerical admission has a certified tolerance margin. If
+\f$[l,u]\f$ encloses the disc supremum, the implementation retains the outward
+lower bound \f$1-u\f$ on the contractivity gap and requires
+\f$u<1-\mathrm{tol}\f$. A lower bound \f$l\geq1\f$ proves the target
+non-contractive; an enclosure that cannot establish the required open margin
+also does not proceed to completion.
 
 It samples the unit circle, forms
 
@@ -103,24 +107,28 @@ It samples the unit circle, forms
 \f]
 
 applies a discrete Schwarz transform, exponentiates, interpolates, and retains
-the completion support required for \f$A\f$. A successful pair should satisfy
+the completion support required for \f$A\f$. A successful pair satisfies, up to
+the reported bound,
 
 \f[
  |A(z)|^2+|B(z)|^2\approx1
  \qquad (|z|=1).
 \f]
 
-The implementation measures the residual in an \f$\ell_2\f$ coefficient norm,
-increases the sample count on successive attempts, and rejects non-finite,
-non-contractive, or non-convergent inputs. A value at the contractivity
-boundary is not silently clipped into the open unit ball.
+The completion report retains an outward coefficient-\f$\ell_1\f$ upper bound
+on this residual over the whole unit circle. The implementation increases the
+sample count on successive attempts and accepts only when that bound is no
+larger than the requested tolerance. It rejects non-finite, non-contractive,
+or non-convergent inputs; a value at the contractivity boundary is not silently
+clipped into the open unit ball.
 
 ## Inverse nonlinear Fourier synthesis
 
 After completion, the inverse nonlinear Fourier transform factors the paired
-Laurent data into reflection coefficients. The classic path requires those
-coefficients to be real within tolerance and returns scalar QSP angles. The
-generalized path maps a reflection coefficient \f$\gamma_j\f$ to
+Laurent data into reflection coefficients. The classic path uses their real
+parts, explicitly restores mirror symmetry, and accepts the scalar phases only
+after bounding the response of those actual exported values. The generalized
+path maps a reflection coefficient \f$\gamma_j\f$ to
 
 \f[
  \psi_j=\arctan|\gamma_j|,
@@ -161,43 +169,144 @@ The implementation follows the SU(2) inverse-NLFT approach analysed by Ni,
 Sarkar, Ying, and Lin [1]. Its use here does not imply a blanket stability
 guarantee outside the validated input and parameter regime of this code.
 
+## Synthesis reports and evidence scope
+
+`NLFTSolver::solve_reflection()` returns an `NLFTReflectionSolution`. It owns
+the `WeissCompletionReport`, normalized Laurent target, recovered reflection
+coefficients, original support shift, and outward coefficient-\f$\ell_1\f$
+bounds for the forward-NLFT reconstruction. The reconstruction bound covers
+both Laurent responses; the response bound covers the target response alone.
+Both are uniform unit-circle bounds rather than sampled estimates.
+
+Since version 0.3 this state is exposed through `a()`, `b()`, `gamma()`, and
+`completion_report()` rather than public data members. Polynomial mutable
+coefficient access likewise returns a non-resizable Eigen view; support growth
+uses `set_coefficient()` or a checked factory. These source-level changes keep
+the completion evidence and the polynomial's admitted exponent range attached
+to their owning objects. The low-level `completion()` and
+`laurent_interpolation()` functions also return `std::expected`: completion's
+value is the evidence-bearing report (with its factor at `a()`), while
+interpolation's value remains the Laurent polynomial. Callers must handle the
+typed `WeissError` before using either value.
+
+`synthesize_qsp()` returns a `QSPAngleSynthesisReport`. Standard synthesis first
+converts the input to Chebyshev form, then projects it onto the dominant real
+parity class. The report's
+`converted_chebyshev_projection_residual_upper_bound()` encloses the discarded
+components. After the actual symmetric phases are exported, they are passed
+through forward NLFT; the resulting target-response bound is added to the
+projection bound and exposed as
+`converted_chebyshev_phase_response_residual_upper_bound()`. Both bounds start
+after ordinary basis conversion, so neither certifies the conversion from the
+caller's original basis.
+
+`synthesize_gqsp()` returns a `GQSPControlSynthesisReport`. Its
+`nlft_reflection_response_residual_upper_bound()` is the retained target bound
+from the normalized Laurent reflection solve. It applies before the recovered
+coefficients are lowered through `atan`, `arg`, trigonometric evaluation, and
+matrix construction; it therefore does not certify the returned control
+matrices. Generalized control action remains numerical verification evidence.
+
+`find_qsp_angles()` and `find_gqsp_control_gates()` are compatibility adapters
+that perform the corresponding primary synthesis and return only its phases or
+controls.
+
 ## Remez approximation
 
-The Remez routine constructs a practical minimax Chebyshev approximation on a
-finite interval. For degree \f$d\f$, it starts from \f$d+2\f$ Chebyshev-distributed
-exchange points and solves the alternating linear system for the coefficients
-and error amplitude. It then searches for extrema of the error function,
-includes interval endpoints, and exchanges the weakest point. Convergence is
-based on relative and absolute equioscillation tolerances.
+The Remez entry point accepts one sealed target whose point, interval, first-
+derivative, and second-derivative callbacks represent the same function. For
+degree \f$d\f$, it starts from \f$d+2\f$ Chebyshev-distributed exchange points,
+solves the alternating system under round-to-nearest, and rejects rank-deficient,
+non-finite, or excessive-residual solves. Before references, target callbacks,
+or dense allocation, it checks the representability and configured workspace of
+the explicit reference vector, square system, and right-hand side. The model is
+\f$((d+2)^2+2(d+2))\operatorname{sizeof}(T)\f$ bytes; allocator metadata and
+backend-private factorization scratch are excluded.
 
-Critical-point discovery uses roots of the first derivative. Interval Newton
-steps contract an interval \f$X\f$ using
+Global certification is not inferred from sampled convergence. The error's
+first derivative is isolated over the complete domain using outward interval
+callbacks. Each live interval is processed by range rejection, extended Newton,
+Krawczyk, scalar Hansen--Sengupta, and finally deterministic subdivision. The
+extended Newton image retains every component of division by a derivative
+interval containing zero. Work, depth, iteration, queue, or precision exhaustion
+therefore returns a partial isolation report with every unresolved root-
+preserving region; it never silently drops a branch.
+
+The scalar extended interval-Newton construction follows Hansen's globally
+convergent real-root method [3]. The multivariate Hansen--Sengupta contractor
+uses the sequential, preconditioned Gauss--Seidel update described by Hansen
+and Sengupta [5]; that citation records the algorithm's provenance, not a claim
+that every extended-division variant inherits an existence theorem from that
+paper.
+
+Strict-inclusion evidence is attached only when one nonempty contractor image
+lies coordinatewise in the interior of its parent. Under the documented
+coherent continuously differentiable function and derivative/Jacobian contract,
+with a validated nonsingular preconditioner where one is used, this is the
+interval-Newton existence-and-uniqueness test treated by Krawczyk and Neumaier
+[6]. Split images and images touching a parent boundary receive no such
+strict-inclusion evidence.
+
+For an interval \f$X\f$ with midpoint \f$m\f$, the first contractor starts from
 
 \f[
  N(X)=m-\frac{f(m)}{f'(X)},\qquad m=\operatorname{mid}(X),
 \f]
 
-then intersect \f$N(X)\f$ with \f$X\f$. If \f$f'(X)\f$ contains zero or the step
-does not contract sufficiently, the solver bisects. The second derivative's
-interval sign classifies a local minimum or maximum. If its interval contains
-zero, the implementation's `InflectionPoint` label is conservative naming for
-an inconclusive sign test, not proof of a mathematical inflection point.
+intersects every extended image component with the parent, and normalizes the
+result without filling gaps. Independent evidence records root existence,
+uniqueness, achieved width, contractor provenance, and unresolved reason.
+Second-derivative classification is `LocalMinimum`, `LocalMaximum`,
+`StationaryInflection`, or `Undetermined`; `Undetermined` makes no inflection
+claim.
 
-The default Remez critical-point failure policy uses a dense scan plus interval
-endpoints and records the underlying critical-point error. The alternative
-`Abort` policy returns failure. The default name `UseEndpointCandidates`
-therefore understates the dense-scan part of current behavior.
+Remez evaluates the error enclosure on certified stationary boxes, unresolved
+boxes, and domain boundaries. A rigorous upper bound is paired with the weakest
+strict alternating lower witness. `Certified` requires complete stationary
+isolation and either a certified strict-alternation gap or a certified zero-error
+whole-domain bound. Otherwise the report terminates as `IterationLimit`,
+`StationaryIsolationIncomplete`, or `InsufficientAlternation`; the exchange grid
+only chooses the next deterministic candidate and is never a certification
+substitute.
 
 ## Solver controls and typed failures
 
 `QSPParams` defaults to tolerance \f$10^{-12}\f$, `max_iterations=1000`, and
-non-verbose operation. The tolerance must be finite and positive and the
-iteration limit must be nonzero. Failures distinguish convergence, invalid
-parameters, invalid polynomial data, unsupported basis conversion,
-non-contractivity, and numerical instability. The Weiss and critical-point
-layers have their own more specific enums, including sup-norm failure,
-non-convergence, invalid domain, derivative/interval failures, exhausted work,
-and absence of roots.
+non-verbose operation. It also defaults `max_grid_size` to \f$2^{20}\f$,
+`max_workspace_bytes` to \f$2^{30}\f$, and `max_work` to \f$2^{30}\f$. The
+tolerance must be finite and strictly between zero and one; the iteration,
+grid, workspace, and work limits must all be positive. In the NLFT pipeline,
+`max_iterations` is the number of Weiss spectral-factorization attempts, not a
+disc-norm refinement budget. The Remez-only `approximate()` route interprets it
+as its exchange-iteration cap instead, validates every shared resource cap, and
+passes `max_workspace_bytes` to the explicit alternation-system admission. The
+grid and logical-work caps have no Remez stage to govern.
+
+Certified norm admission retains an exact-zero coefficient tail and receives
+the configured grid, workspace, and logical-work limits. Spectral factorization
+then receives the same limits independently: usage is not summed and a first
+stage does not consume the second stage's allowance. The workspace model counts
+deterministic explicit buffers, not allocator metadata, backend-private FFT
+scratch, or process RSS. A norm enclosure stopped by a resource cap may still
+prove contractivity through its conservative upper bound. Such a proven-safe
+target proceeds; an undecided enclosure maps its resource dimension to the
+corresponding Weiss limit and then to `QSPError::ResourceLimit`.
+
+`QSPError` distinguishes convergence, invalid parameters, invalid polynomial
+data, unsupported basis conversion, proven non-contractivity, numerical
+instability, and `ResourceLimit`. The solver maps exhausted Weiss grid,
+workspace, or logical-work budgets, arithmetic resource overflow, allocation
+failure, classic coefficient-preprocessing admission, and generalized
+gate-storage preflight failure to `ResourceLimit`. Generalized Laurent targets
+must have nonnegative support; a negative support offset is rejected rather
+than removed by a phase shift. The classic preprocessing model counts explicit
+coefficient, recurrence-vector, and conversion-matrix buffers and modeled
+conversion work, while excluding allocator metadata and Eigen/FFT
+backend-private scratch.
+The Weiss and critical-point layers retain more specific enums, including
+sup-norm and directed-rounding failures, insufficient contractivity margin,
+invalid domain, derivative/interval failures, exhausted work, and absence of
+roots.
 
 These categories describe where the computation stopped; they are not
 interchangeable estimates of approximation error.
@@ -214,8 +323,8 @@ The significant Chebyshev indices are even and \f$d=2\f$, so classic conversion
 is admissible. It contributes Laurent terms at exponents \f$0,1,2\f$: the
 \f$T_0\f$ contribution duplicates at exponent one and the implementation's
 accumulation restores its full constant contribution. Adding a nonzero
-\f$T_1\f$ coefficient would mix parity and the classic path would reject the
-target before Weiss completion.
+\f$T_1\f$ coefficient whose projection residual exceeds the requested tolerance
+would make the classic path reject the target before Weiss completion.
 
 For generalized synthesis, the public polynomial payload route removes the
 classic real/single-parity requirement, but it still must pass its conversion,
@@ -235,6 +344,21 @@ Chebyshev series and relabelling its basis afterward.
    [*Inverse nonlinear fast Fourier transform on SU(2) with applications to quantum signal processing*](https://arxiv.org/abs/2505.12615).
 2. Danial Motlagh and Nathan Wiebe,
    [*Generalized Quantum Signal Processing*](https://arxiv.org/abs/2308.01501).
+3. Eldon Hansen,
+   [*A globally convergent interval method for computing and bounding real roots*](https://doi.org/10.1007/BF01932020),
+   *BIT* 18, 415--424 (1978).
+4. R. Krawczyk,
+   [*Newton-Algorithmen zur Bestimmung von Nullstellen mit Fehlerschranken*](https://doi.org/10/css7z9),
+   *Computing* 4, 187--201 (1969).
+5. Eldon Hansen and Saumyendra Sengupta,
+   [*Bounding solutions of systems of equations using interval analysis*](https://www.math.rug.nl/~gert/documents/2010/interval/hansen_sengupta.pdf),
+   *BIT* 21, 203--211 (1981).
+6. Rudolf Krawczyk and Arnold Neumaier,
+   [*An improved interval Newton operator*](https://doi.org/10.1016/0022-247X(86)90303-3),
+   *Journal of Mathematical Analysis and Applications* 118, 194--207 (1986).
+7. Hermann Schichl, Ferenc Domes, Tiago Montanher, and Kevin Kofler,
+   [*Interval unions*](https://doi.org/10.1007/s10543-016-0632-y),
+   *BIT Numerical Mathematics* 57, 531--556 (2017).
 
 ## Implementation evidence
 

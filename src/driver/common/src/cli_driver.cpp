@@ -248,14 +248,14 @@ auto make_gqsp_solver_polynomial(PolyVariant const& poly) -> PolyVariant {
 			[](auto const& variant_poly) -> PolyVariant {
 				using PolyT = std::remove_cvref_t<decltype(variant_poly)>;
 				if constexpr (PolyT::basis_v == qsp_poly::Basis::Laurent) {
-					auto normalized = variant_poly.trimmed();
+					auto normalized = variant_poly.trimmed(0.0);
 					if (normalized.size() == 0) {
 						return PolyVariant{PolyLaurent{Eigen::VectorXcd::Zero(1), 0,
 				                                   variant_poly.params()}};
 					}
-					if (int const offset = normalized.offset(); offset < 0) {
-						normalized.shift(-offset);
-					}
+					// Preserve Laurent support exactly. The GQSP solver admits only
+			    // analytic (nonnegative) support and must reject a negative delay;
+			    // shifting here would silently change the requested polynomial.
 					return PolyVariant{std::move(normalized)};
 				} else {
 					return PolyVariant{variant_poly};
@@ -287,8 +287,13 @@ auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 					laurent_poly = std::move(*laurent_res);
 				}
 
-				if (int const offset = laurent_poly.offset(); offset != 0) {
-					laurent_poly.shift(-offset);
+				if (int const offset = laurent_poly.offset();
+		        offset == std::numeric_limits<int>::min()) {
+					return std::nullopt;
+				} else if (offset != 0) {
+					if (!laurent_poly.try_shift(-offset)) {
+						return std::nullopt;
+					}
 				}
 
 				auto sup_res = qsp_poly::sup_norm_on_disc(
@@ -324,6 +329,8 @@ auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
 			return "numerical instability";
 		case UnknownError:
 			return "unknown error";
+		case ResourceLimit:
+			return "solver resource limit";
 	}
 	return "unknown error";
 }

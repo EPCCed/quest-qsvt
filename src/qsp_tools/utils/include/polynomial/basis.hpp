@@ -15,6 +15,7 @@
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <new>
 #include <numbers>
 #include <optional>
 #include <stdexcept>
@@ -87,7 +88,10 @@ enum class PolynomialError : uint8_t {
 	NotLaurent,
 	InvalidArgument,
 	InvalidBasisParameters,
-	IncompatibleBasisParameters
+	IncompatibleBasisParameters,
+	ExponentRangeOverflow,
+	ResourceOverflow,
+	AllocationFailure
 };
 
 /** @brief Hermite-family normalization convention. */
@@ -245,8 +249,16 @@ auto conjugate(Polynomial<Scalar, Basis::Laurent> const& poly)
 		-> Polynomial<Scalar, Basis::Laurent>;
 
 template <typename Scalar>
+auto try_conjugate(Polynomial<Scalar, Basis::Laurent> const& poly)
+		-> std::expected<Polynomial<Scalar, Basis::Laurent>, PolynomialError>;
+
+template <typename Scalar>
 auto sharp(Polynomial<Scalar, Basis::Laurent> const& poly)
 		-> Polynomial<Scalar, Basis::Laurent>;
+
+template <typename Scalar>
+auto try_sharp(Polynomial<Scalar, Basis::Laurent> const& poly)
+		-> std::expected<Polynomial<Scalar, Basis::Laurent>, PolynomialError>;
 
 /**
  * @brief Generate all n-th roots of unity on the unit circle.
@@ -262,8 +274,8 @@ auto generate_roots_of_unity(std::size_t n) {
 	constexpr auto two_pi = Real{2} * std::numbers::pi_v<Real>;
 	auto const angle_step = two_pi / static_cast<Real>(n);
 
-	auto roots = views::iota(0, static_cast<int>(n)) |
-	             views::transform([angle_step](int k) -> complex_type {
+	auto roots = views::iota(std::size_t{0}, n) |
+	             views::transform([angle_step](std::size_t k) -> complex_type {
 								 auto const angle = angle_step * static_cast<Real>(k);
 								 return {std::cos(angle), std::sin(angle)};
 							 });

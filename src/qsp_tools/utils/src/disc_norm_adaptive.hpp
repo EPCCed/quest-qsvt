@@ -280,6 +280,53 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 }
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
+[[nodiscard]] auto second_derivative_bound(
+		std::span<ComplexRectangle<Real> const> coefficients,
+		std::int64_t first_exponent)
+		-> std::expected<quest_qsvt::intervals::interval<Real>, Failure> {
+	using Interval = quest_qsvt::intervals::interval<Real>;
+	return implementation::with_upward_rounding<Real>(
+			[&]() -> std::expected<Interval, Failure> {
+				auto result = Interval::point(Real{});
+				for (auto index = std::size_t{}; index < coefficients.size(); ++index) {
+					if (index > static_cast<std::size_t>(
+													std::numeric_limits<std::int64_t>::max()) ||
+			        first_exponent > std::numeric_limits<std::int64_t>::max() -
+			                             static_cast<std::int64_t>(index)) {
+						return std::unexpected(Failure::InvalidSupport);
+					}
+					auto const exponent =
+							first_exponent + static_cast<std::int64_t>(index);
+					auto const& coefficient = coefficients[index];
+					auto const exact_zero =
+							coefficient.real().lower_unchecked() == Real{} &&
+							coefficient.real().upper_unchecked() == Real{} &&
+							coefficient.imaginary().lower_unchecked() == Real{} &&
+							coefficient.imaginary().upper_unchecked() == Real{};
+					if (exponent == 0 || exact_zero) {
+						continue;
+					}
+					auto magnitude = implementation::rectangle_magnitude(coefficient);
+					if (!magnitude) {
+						return std::unexpected(magnitude.error());
+					}
+					auto const exponent_interval =
+							spectral::implementation::integer_interval<Real>(exponent);
+					auto contribution =
+							quest_qsvt::intervals::square(exponent_interval) * *magnitude;
+					if (!implementation::finite(contribution)) {
+						return std::unexpected(Failure::OutwardArithmeticFailure);
+					}
+					result = result + contribution;
+					if (!implementation::finite(result)) {
+						return std::unexpected(Failure::OutwardArithmeticFailure);
+					}
+				}
+				return result;
+			});
+}
+
+template <quest_qsvt::intervals::production_interval_endpoint Real>
 [[nodiscard]] auto taylor_arc_upper(
 		ComplexRectangle<Real> const& value,
 		ComplexRectangle<Real> const& derivative,
@@ -631,6 +678,10 @@ struct PendingChild {
 	std::size_t parent_id{};
 	std::size_t ordinal{};
 };
+
+/** Exact caller-owned completion slot for one centered direct task. */
+template <quest_qsvt::intervals::production_interval_endpoint Real>
+using DirectTaskResult = std::expected<PendingChild<Real>, SupNormFailure>;
 
 struct AdaptiveLedgerSnapshot {
 	SupNormWorkCounters work{};
@@ -1041,7 +1092,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	auto heap = implementation::checked_multiply(*next_heap_capacity,
 	                                             sizeof(std::size_t));
 	auto pending =
-			implementation::checked_multiply(*twice, sizeof(PendingChild<Real>));
+			implementation::checked_multiply(*twice, sizeof(DirectTaskResult<Real>));
 	auto transition_indices =
 			implementation::checked_multiply(parent_count, sizeof(std::size_t));
 	auto prepared = implementation::checked_multiply(

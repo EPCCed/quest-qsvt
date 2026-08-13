@@ -314,8 +314,8 @@ set_target_properties(
 		EXPORT_NAME qsvt_tools
 )
 
-if(OpenMP_FOUND)
-	target_link_libraries(qsvt_transforms PRIVATE OpenMP::OpenMP_CXX)
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(qsvt_transforms PUBLIC OpenMP::OpenMP_CXX)
 endif()
 
 if(BLAS_FOUND)

@@ -20,9 +20,12 @@ SHIM_SEARCH_TOKENS = (
 )
 SHIM_NAMESPACE_PAGES = ("namespaceautodiff", "namespaceglz")
 CIRCUIT_DETAIL_TOKEN = "qsvt__tools_1_1circuit_1_1detail"
-PUBLIC_CIRCUIT_PAGES = (
-    "namespaceqsvt__tools_1_1circuit.html",
-    "classqsvt__tools_1_1circuit_1_1Circuit.html",
+PUBLIC_CIRCUIT_PAGE_ALTERNATIVES = (
+    ("namespaceqsvt__tools_1_1circuit.html",),
+    (
+        "classqsvt__tools_1_1circuit_1_1Circuit.html",
+        "classqsvt__tools_1_1circuit_1_1_circuit.html",
+    ),
 )
 
 
@@ -89,15 +92,39 @@ def local_link_target(
     return target, unquote(parsed.fragment)
 
 
+def generator_owned_index_page(page: pathlib.Path) -> bool:
+    """Identify member indexes whose alphabet fragments are owned by Doxygen."""
+    stem = page.stem
+    return (
+        stem == "functions"
+        or stem.startswith("functions_")
+        or stem == "globals"
+        or stem.startswith("globals_")
+    )
+
+
+def generator_owned_index_link(
+    page: pathlib.Path, target: pathlib.Path, fragment: str
+) -> bool:
+    """Identify Doxygen's cross-links between generated alphabet indexes."""
+    return (
+        fragment.startswith("index_")
+        and generator_owned_index_page(page)
+        and generator_owned_index_page(target)
+    )
+
+
 def validate(html_root: pathlib.Path) -> list[str]:
     """Return rendered-output contract violations below *html_root*."""
     errors: list[str] = []
     if not html_root.is_dir():
         return [f"Doxygen HTML directory is missing: {html_root}"]
 
-    for page in PUBLIC_CIRCUIT_PAGES:
-        if not (html_root / page).is_file():
-            errors.append(f"public circuit API page is missing: {page}")
+    for alternatives in PUBLIC_CIRCUIT_PAGE_ALTERNATIVES:
+        if not any((html_root / page).is_file() for page in alternatives):
+            errors.append(
+                "public circuit API page is missing: " + " or ".join(alternatives)
+            )
 
     for artifact in html_root.rglob("*"):
         if SHIM_FILE_TOKEN in artifact.name:
@@ -167,7 +194,11 @@ def validate(html_root: pathlib.Path) -> list[str]:
                     f"{page.relative_to(html_root)} -> {link}"
                 )
                 continue
-            if not fragment or target.suffix.lower() != ".html":
+            if (
+                not fragment
+                or target.suffix.lower() != ".html"
+                or generator_owned_index_link(page, target, fragment)
+            ):
                 continue
             if target not in anchor_cache:
                 anchors = AnchorParser()
