@@ -73,8 +73,7 @@ auto initialize_ompt(ompt_function_lookup_t lookup, int, ompt_data_t*) -> int {
 	auto const result =
 			set_callback(ompt_callback_parallel_begin,
 	                 reinterpret_cast<ompt_callback_t>(record_parallel_begin));
-	auto const available = result != ompt_set_error && result != ompt_set_never &&
-	                       result != ompt_set_impossible;
+	auto const available = result == ompt_set_always;
 	ompt_observation_available.store(available, std::memory_order_release);
 	return available ? 1 : 0;
 }
@@ -383,25 +382,43 @@ TEST_CASE("NLFT tasking preserves exact state with one, two, and four threads",
 		INFO("threads=" << threads);
 		auto settings = ScopedOpenmpSettings{threads};
 		auto rounding = ScopedRounding{FE_DOWNWARD};
-		auto evidence = TaskEvidence{};
-		auto observed = ScopedTaskEvidence{evidence};
 
-		auto const forward = task_fixture::forward<true>(gamma, -7);
+		auto const forward = nlft::forward_transform(gamma, -7);
 		REQUIRE(forward.has_value());
 		auto const inverse =
-				task_fixture::inverse<true>(forward->a_poly, forward->b_poly);
+				nlft::inverse_transform(forward->a_poly, forward->b_poly);
 		REQUIRE(inverse.has_value());
 
 		check_forward_exact(forward, reference_forward);
 		check_inverse_exact(inverse, reference_inverse);
-
-		CHECK(visit_count(evidence, TaskEvent::ForwardRecursion) == 2U);
-		CHECK(visit_count(evidence, TaskEvent::ForwardProduct) == 4U);
-		CHECK(visit_count(evidence, TaskEvent::InverseInputProduct) == 4U);
-		CHECK(visit_count(evidence, TaskEvent::InverseOutputProduct) == 4U);
-		CHECK(evidence.unexpected_rounding.load(std::memory_order_relaxed) == 0);
 		CHECK(std::fegetround() == FE_DOWNWARD);
 	}
+}
+
+TEST_CASE(
+		"NLFT private task policy routes each operation through production "
+		"capture",
+		"[unit][nlft][tasks][fixture][routing]") {
+	auto settings = ScopedOpenmpSettings{4};
+	auto rounding = ScopedRounding{FE_DOWNWARD};
+	auto evidence = TaskEvidence{};
+	auto observed = ScopedTaskEvidence{evidence};
+	task_fixture::reset_capture_delegations();
+
+	auto const forward =
+			task_fixture::forward<true>(make_gamma(task_coefficient_count));
+	REQUIRE(forward.has_value());
+	auto const inverse =
+			task_fixture::inverse<true>(forward->a_poly, forward->b_poly);
+	REQUIRE(inverse.has_value());
+
+	CHECK(task_fixture::capture_delegation_count() == 14U);
+	CHECK(visit_count(evidence, TaskEvent::ForwardRecursion) == 2U);
+	CHECK(visit_count(evidence, TaskEvent::ForwardProduct) == 4U);
+	CHECK(visit_count(evidence, TaskEvent::InverseInputProduct) == 4U);
+	CHECK(visit_count(evidence, TaskEvent::InverseOutputProduct) == 4U);
+	CHECK(evidence.unexpected_rounding.load(std::memory_order_relaxed) == 0);
+	CHECK(std::fegetround() == FE_DOWNWARD);
 }
 
 TEST_CASE("NLFT retains serial recursion below the task cutoff",

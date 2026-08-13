@@ -27,9 +27,18 @@ enum class Failure : std::uint8_t {
 
 using Hook = Failure (*)(Event, std::size_t) noexcept;
 inline auto active_hook = std::atomic<Hook>{nullptr};
+inline auto capture_delegations = std::atomic_uint{};
 
 inline auto set_hook(Hook hook) noexcept -> void {
 	active_hook.store(hook, std::memory_order_release);
+}
+
+inline auto reset_capture_delegations() noexcept -> void {
+	capture_delegations.store(0U, std::memory_order_release);
+}
+
+[[nodiscard]] inline auto capture_delegation_count() noexcept -> unsigned {
+	return capture_delegations.load(std::memory_order_acquire);
 }
 
 template <bool Tasking>
@@ -40,7 +49,7 @@ struct ExecutionPolicy {
 	static auto capture(Result& slot,
 	                    std::size_t index,
 	                    Operation&& operation) noexcept -> void {
-		try {
+		auto injected_operation = [&]() -> Result {
 			auto const hook = active_hook.load(std::memory_order_acquire);
 			auto const failure = hook == nullptr
 			                         ? Failure::None
@@ -53,15 +62,13 @@ struct ExecutionPolicy {
 				case Failure::LengthError:
 					throw std::length_error{"injected NLFT length error"};
 				case Failure::InvalidInput:
-					slot = std::unexpected(details::task_invalid_error<Result>());
-					return;
+					return std::unexpected(details::task_invalid_error<Result>());
 			}
-			slot = std::invoke(std::forward<Operation>(operation));
-		} catch (std::bad_alloc const&) {
-			slot = std::unexpected(details::task_resource_error<Result>());
-		} catch (std::length_error const&) {
-			slot = std::unexpected(details::task_resource_error<Result>());
-		}
+			return std::invoke(std::forward<Operation>(operation));
+		};
+		capture_delegations.fetch_add(1U, std::memory_order_relaxed);
+		details::task_execution_policy::template capture<Stage>(slot, index,
+		                                                        injected_operation);
 	}
 };
 
