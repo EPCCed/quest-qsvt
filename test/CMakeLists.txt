@@ -56,7 +56,7 @@ find_package(
 
 if(quest_qsvt_ENABLE_INSTALL AND NOT CMAKE_SKIP_INSTALL_RULES)
 	add_test(
-		NAME package.version_0_3_respects_minor_source_compatibility
+		NAME package.version_0_4_respects_minor_source_compatibility
 		COMMAND "${CMAKE_COMMAND}"
 			-D "VERSION_FILE=${CMAKE_BINARY_DIR}/quest_qsvtConfigVersion.cmake"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/check_package_version_compatibility.cmake"

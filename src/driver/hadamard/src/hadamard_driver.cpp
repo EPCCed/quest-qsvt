@@ -328,13 +328,13 @@ auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	auto report_expected = std::visit(
 			[&solver](auto const& poly_val) {
-				return solver.synthesize_gqsp(poly_val);
+				return solver.synthesize_controls(poly_val);
 			},
 			solver_variant);
 	if (!report_expected) {
 		auto const err = report_expected.error();
-		if (err ==
-		    driver_common::qsp_solvers::QSPError::InvalidPolynomialNonContractive) {
+		if (err == driver_common::qsp_solvers::SynthesisError::
+		               InvalidPolynomialNonContractive) {
 			if (auto diag =
 			        driver_common::estimate_unit_circle_sup_norm(solver_variant);
 			    diag) {

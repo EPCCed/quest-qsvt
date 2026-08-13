@@ -48,7 +48,6 @@ double compute_L_infinity_error(Original const& original,
 	}
 	return (original - recovered).template lpNorm<Eigen::Infinity>() / orig_norm;
 }
-
 }  // namespace
 
 TEST_CASE("Forward NLFT applies its support delay once and roundtrips",
@@ -57,21 +56,20 @@ TEST_CASE("Forward NLFT applies its support delay once and roundtrips",
 	std::vector<S> const gamma{S{0.15, -0.05}, S{-0.2, 0.1}, S{0.05, 0.25}};
 
 	for (int const delay : {3, -4, std::numeric_limits<int>::min()}) {
-		nlft::ForwardResult<S> forward =
-				std::unexpected(nlft::NLFTError::InvalidInput);
+		nlft::ForwardResult<S> forward = std::unexpected(nlft::Error::InvalidInput);
 		INFO("delay=" << delay);
 		REQUIRE_NOTHROW(forward = nlft::forward_transform(gamma, delay));
 		REQUIRE(forward.has_value());
-		CHECK(forward->a_poly.offset() == -2);
-		CHECK(forward->a_poly.size() == 3);
-		CHECK(forward->b_poly.offset() == delay);
-		CHECK(forward->b_poly.size() == 3);
+		CHECK(forward->a.offset() == -2);
+		CHECK(forward->a.size() == 3);
+		CHECK(forward->b.offset() == delay);
+		CHECK(forward->b.size() == 3);
 
-		auto inverse = nlft::inverse_transform(forward->a_poly, forward->b_poly);
+		auto inverse = nlft::inverse_transform(forward->a, forward->b);
 		REQUIRE(inverse.has_value());
-		REQUIRE(inverse->gamma.size() == gamma.size());
+		REQUIRE(inverse->reflection_coefficients.size() == gamma.size());
 		for (std::size_t idx = 0; idx < gamma.size(); ++idx) {
-			CHECK_THAT(std::abs(inverse->gamma[idx] - gamma[idx]),
+			CHECK_THAT(std::abs(inverse->reflection_coefficients[idx] - gamma[idx]),
 			           Matchers::WithinAbs(0.0, 1e-12));
 		}
 	}
@@ -91,18 +89,18 @@ TEMPLATE_TEST_CASE("NLFT roundtrips every supported scalar precision",
 
 	auto const forward = nlft::forward_transform(gamma, -3);
 	REQUIRE(forward.has_value());
-	CHECK(forward->a_poly.offset() == -2);
-	CHECK(forward->b_poly.offset() == -3);
-	CHECK(forward->a_poly.coeffs_dense().allFinite());
-	CHECK(forward->b_poly.coeffs_dense().allFinite());
+	CHECK(forward->a.offset() == -2);
+	CHECK(forward->b.offset() == -3);
+	CHECK(forward->a.coeffs_dense().allFinite());
+	CHECK(forward->b.coeffs_dense().allFinite());
 
-	auto const inverse =
-			nlft::inverse_transform(forward->a_poly, forward->b_poly);
+	auto const inverse = nlft::inverse_transform(forward->a, forward->b);
 	REQUIRE(inverse.has_value());
-	REQUIRE(inverse->gamma.size() == gamma.size());
+	REQUIRE(inverse->reflection_coefficients.size() == gamma.size());
 	for (std::size_t idx = 0; idx < gamma.size(); ++idx) {
 		INFO("index=" << idx);
-		CHECK(std::abs(inverse->gamma[idx] - gamma[idx]) <= tolerance);
+		CHECK(std::abs(inverse->reflection_coefficients[idx] - gamma[idx]) <=
+		      tolerance);
 	}
 }
 
@@ -112,54 +110,54 @@ TEST_CASE("Forward NLFT rejects empty input and overflowing support",
 
 	auto const empty = nlft::forward_transform(std::vector<S>{});
 	REQUIRE_FALSE(empty.has_value());
-	CHECK(empty.error() == nlft::NLFTError::InvalidInput);
+	CHECK(empty.error() == nlft::Error::InvalidInput);
 
 	std::vector<S> const gamma{S{0.1, 0.0}, S{0.2, 0.0}};
 	nlft::ForwardResult<S> overflow =
-			std::unexpected(nlft::NLFTError::MultiplyFailed);
+			std::unexpected(nlft::Error::MultiplyFailed);
 	auto const invoke_overflowing_support = [&] {
 		overflow = nlft::forward_transform(gamma, std::numeric_limits<int>::max());
 	};
 	REQUIRE_NOTHROW(invoke_overflowing_support());
 	REQUIRE_FALSE(overflow.has_value());
-	CHECK(overflow.error() == nlft::NLFTError::InvalidInput);
+	CHECK(overflow.error() == nlft::Error::InvalidInput);
 }
 
 TEST_CASE("NLFT preserves the first typed recursion failure",
           "[unit][nlft][resource][propagation]") {
-	using Result = std::expected<int, nlft::NLFTError>;
+	using Result = std::expected<int, nlft::Error>;
 
-	auto const resource = Result{std::unexpected(nlft::NLFTError::ResourceLimit)};
-	auto const invalid = Result{std::unexpected(nlft::NLFTError::InvalidInput)};
+	auto const resource = Result{std::unexpected(nlft::Error::ResourceLimit)};
+	auto const invalid = Result{std::unexpected(nlft::Error::InvalidInput)};
 	auto const success = Result{1};
 
 	auto const left_resource = nlft::details::first_failure(resource, invalid);
 	REQUIRE(left_resource);
-	CHECK(*left_resource == nlft::NLFTError::ResourceLimit);
+	CHECK(*left_resource == nlft::Error::ResourceLimit);
 
 	auto const right_resource = nlft::details::first_failure(success, resource);
 	REQUIRE(right_resource);
-	CHECK(*right_resource == nlft::NLFTError::ResourceLimit);
+	CHECK(*right_resource == nlft::Error::ResourceLimit);
 
 	auto const deterministic_left =
 			nlft::details::first_failure(invalid, resource);
 	REQUIRE(deterministic_left);
-	CHECK(*deterministic_left == nlft::NLFTError::InvalidInput);
+	CHECK(*deterministic_left == nlft::Error::InvalidInput);
 }
 
 TEST_CASE("NLFT public resource boundary maps allocation exceptions",
           "[unit][nlft][resource][allocation]") {
-	using Result = std::expected<int, nlft::NLFTError>;
+	using Result = std::expected<int, nlft::Error>;
 
 	auto const bad_alloc_result = nlft::details::translate_resource_exceptions(
 			[]() -> Result { throw std::bad_alloc{}; });
 	REQUIRE_FALSE(bad_alloc_result);
-	CHECK(bad_alloc_result.error() == nlft::NLFTError::ResourceLimit);
+	CHECK(bad_alloc_result.error() == nlft::Error::ResourceLimit);
 
 	auto const length_error_result = nlft::details::translate_resource_exceptions(
 			[]() -> Result { throw std::length_error{"injected length error"}; });
 	REQUIRE_FALSE(length_error_result);
-	CHECK(length_error_result.error() == nlft::NLFTError::ResourceLimit);
+	CHECK(length_error_result.error() == nlft::Error::ResourceLimit);
 }
 
 TEST_CASE("NLFT rejects non-finite public input",
@@ -177,17 +175,17 @@ TEST_CASE("NLFT rejects non-finite public input",
 		auto const forward =
 				nlft::forward_transform(std::vector<S>{S{0.1, 0.0}, invalid});
 		REQUIRE_FALSE(forward.has_value());
-		CHECK(forward.error() == nlft::NLFTError::InvalidInput);
+		CHECK(forward.error() == nlft::Error::InvalidInput);
 
 		Poly const valid{{S{0.9, 0.0}}, 0};
 		Poly const non_finite{{invalid}, 0};
 		auto const bad_a = nlft::inverse_transform(non_finite, valid);
 		REQUIRE_FALSE(bad_a.has_value());
-		CHECK(bad_a.error() == nlft::NLFTError::InvalidInput);
+		CHECK(bad_a.error() == nlft::Error::InvalidInput);
 
 		auto const bad_b = nlft::inverse_transform(valid, non_finite);
 		REQUIRE_FALSE(bad_b.has_value());
-		CHECK(bad_b.error() == nlft::NLFTError::InvalidInput);
+		CHECK(bad_b.error() == nlft::Error::InvalidInput);
 	}
 }
 
@@ -198,8 +196,8 @@ TEST_CASE("NLFT never returns non-finite public outputs",
 
 	auto const forward = nlft::forward_transform(std::vector<S>{S{largest, 0.0}});
 	REQUIRE(forward.has_value());
-	CHECK(forward->a_poly.coeffs_dense().allFinite());
-	CHECK(forward->b_poly.coeffs_dense().allFinite());
+	CHECK(forward->a.coeffs_dense().allFinite());
+	CHECK(forward->b.coeffs_dense().allFinite());
 
 	using Poly = Laurent<S>;
 	auto const above_zero_guard = 2.0 * polynomial::machine_threshold<S>();
@@ -207,7 +205,7 @@ TEST_CASE("NLFT never returns non-finite public outputs",
 	Poly const b{{S{largest, 0.0}}, 0};
 	auto const inverse = nlft::inverse_transform(a, b);
 	REQUIRE_FALSE(inverse.has_value());
-	CHECK(inverse.error() == nlft::NLFTError::InvalidInput);
+	CHECK(inverse.error() == nlft::Error::InvalidInput);
 }
 
 TEST_CASE("NLFT preserves a finite extreme complex base direction",
@@ -220,23 +218,22 @@ TEST_CASE("NLFT preserves a finite extreme complex base direction",
 			nlft::forward_transform(std::vector<S>{S{largest, largest}});
 
 	REQUIRE(forward);
-	REQUIRE(forward->a_poly.coeffs_dense().allFinite());
-	REQUIRE(forward->b_poly.coeffs_dense().allFinite());
-	auto const response = forward->b_poly.at(0);
+	REQUIRE(forward->a.coeffs_dense().allFinite());
+	REQUIRE(forward->b.coeffs_dense().allFinite());
+	auto const response = forward->b.at(0);
 	CHECK_THAT(response.real(), Catch::Matchers::WithinRel(expected_component));
 	CHECK_THAT(response.imag(), Catch::Matchers::WithinRel(expected_component));
-	CHECK_THAT(std::norm(forward->a_poly.at(0)) + std::norm(response),
+	CHECK_THAT(std::norm(forward->a.at(0)) + std::norm(response),
 	           Catch::Matchers::WithinRel(1.0));
 
-	auto const inverse =
-			nlft::inverse_transform(forward->a_poly, forward->b_poly);
+	auto const inverse = nlft::inverse_transform(forward->a, forward->b);
 	REQUIRE(inverse);
-	REQUIRE(inverse->gamma.size() == 1U);
-	CHECK(std::isfinite(inverse->gamma.front().real()));
-	CHECK(std::isfinite(inverse->gamma.front().imag()));
-	CHECK_THAT(inverse->gamma.front().real() / largest,
+	REQUIRE(inverse->reflection_coefficients.size() == 1U);
+	CHECK(std::isfinite(inverse->reflection_coefficients.front().real()));
+	CHECK(std::isfinite(inverse->reflection_coefficients.front().imag()));
+	CHECK_THAT(inverse->reflection_coefficients.front().real() / largest,
 	           Catch::Matchers::WithinRel(1.0));
-	CHECK_THAT(inverse->gamma.front().imag() / largest,
+	CHECK_THAT(inverse->reflection_coefficients.front().imag() / largest,
 	           Catch::Matchers::WithinRel(1.0));
 }
 
@@ -247,11 +244,11 @@ TEST_CASE("Inverse NLFT roundtrips a finite large base coefficient",
 
 	auto const forward = nlft::forward_transform(gamma);
 	REQUIRE(forward.has_value());
-	auto const inverse =
-			nlft::inverse_transform(forward->a_poly, forward->b_poly);
+	auto const inverse = nlft::inverse_transform(forward->a, forward->b);
 	REQUIRE(inverse.has_value());
-	REQUIRE(inverse->gamma.size() == 1);
-	CHECK(std::abs((inverse->gamma.front() - gamma.front()) / gamma.front()) <=
+	REQUIRE(inverse->reflection_coefficients.size() == 1);
+	CHECK(std::abs((inverse->reflection_coefficients.front() - gamma.front()) /
+	               gamma.front()) <=
 	      16.0 * std::numeric_limits<double>::epsilon());
 }
 
@@ -264,23 +261,22 @@ TEST_CASE("Inverse NLFT validates exact forward scattering support",
 			nlft::forward_transform(std::vector<S>{S{0.1, 0.2}, S{-0.2, 0.1}});
 	REQUIRE(forward.has_value());
 
-	Poly const malformed_a{forward->a_poly.coeffs_dense(), 0};
+	Poly const malformed_a{forward->a.coeffs_dense(), 0};
 	auto const malformed_a_result =
-			nlft::inverse_transform(malformed_a, forward->b_poly);
+			nlft::inverse_transform(malformed_a, forward->b);
 	REQUIRE_FALSE(malformed_a_result.has_value());
-	CHECK(malformed_a_result.error() == nlft::NLFTError::InvalidInput);
+	CHECK(malformed_a_result.error() == nlft::Error::InvalidInput);
 
-	auto const overflowing_b = Poly::create(forward->b_poly.coeffs_dense(),
-	                                        std::numeric_limits<int>::max());
+	auto const overflowing_b =
+			Poly::create(forward->b.coeffs_dense(), std::numeric_limits<int>::max());
 	REQUIRE_FALSE(overflowing_b.has_value());
 	CHECK(overflowing_b.error() ==
 	      polynomial::PolynomialError::ExponentRangeOverflow);
 
 	Poly const short_b(Eigen::VectorX<S>::Constant(1, S{0.1, 0.0}), 0);
-	auto const mismatched_size =
-			nlft::inverse_transform(forward->a_poly, short_b);
+	auto const mismatched_size = nlft::inverse_transform(forward->a, short_b);
 	REQUIRE_FALSE(mismatched_size.has_value());
-	CHECK(mismatched_size.error() == nlft::NLFTError::SizeMismatch);
+	CHECK(mismatched_size.error() == nlft::Error::SizeMismatch);
 }
 
 TEST_CASE("Benchmark target canonicalization removes delay and padding",
@@ -324,10 +320,10 @@ TEST_CASE("Inverse NLFFT: n=1 base case", "[unit][nlft]") {
 
 	auto res = nlft::details::inverse_transform_impl(a_star, b);
 	REQUIRE(res.has_value());
-	REQUIRE(res->gamma.size() == 1);
+	REQUIRE(res->reflection_coefficients.size() == 1);
 	// Expected gamma0 = b0/a0
 	S expected = b.coeffs_dense()[0] / a_star.coeffs_dense()[0];
-	REQUIRE_THAT(std::abs(res->gamma[0] - expected),
+	REQUIRE_THAT(std::abs(res->reflection_coefficients[0] - expected),
 	             Matchers::WithinAbs(0.0, 1e-12));
 	// Check normalization |xi|^2 + |eta|^2 = 1
 	auto xi0 = res->xi.coeffs_dense()[0];
@@ -342,15 +338,15 @@ TEST_CASE("Round Trip - Known example", "[unit],[nlft]") {
 	std::vector<S> const gamma{S{1.0, 0.0}, S{2.0, 0.0}, S{3.0, 0.0}};
 	auto forward = nlft::forward_transform(gamma);
 	REQUIRE(forward.has_value());
-	auto const& a = forward->a_poly;
-	auto const& b = forward->b_poly;
+	auto const& a = forward->a;
+	auto const& b = forward->b;
 	spdlog::info("a(z): {}", a);
 	spdlog::info("b(z): {}", b);
 
 	auto new_nlft_res = nlft::inverse_transform(a, b);
 	REQUIRE(new_nlft_res.has_value());
 
-	auto const& new_gamma = new_nlft_res->gamma;
+	auto const& new_gamma = new_nlft_res->reflection_coefficients;
 	REQUIRE(new_gamma.size() == gamma.size());
 	for (size_t i = 0; i < new_gamma.size(); ++i) {
 		REQUIRE_THAT(std::abs(new_gamma[i] - gamma[i]),
@@ -382,13 +378,13 @@ TEST_CASE("Inverse NLFFT: deterministic recursion matrix", "[unit][nlft]") {
 
 		auto const forward = nlft::forward_transform(gamma);
 		REQUIRE(forward.has_value());
-		auto const inverse =
-				nlft::inverse_transform(forward->a_poly, forward->b_poly);
+		auto const inverse = nlft::inverse_transform(forward->a, forward->b);
 		REQUIRE(inverse.has_value());
-		REQUIRE(inverse->gamma.size() == gamma.size());
+		REQUIRE(inverse->reflection_coefficients.size() == gamma.size());
 		for (std::size_t index = 0; index < gamma.size(); ++index) {
-			CHECK_THAT(std::abs(inverse->gamma[index] - gamma[index]),
-			           Matchers::WithinAbs(0.0, 1e-10));
+			CHECK_THAT(
+					std::abs(inverse->reflection_coefficients[index] - gamma[index]),
+					Matchers::WithinAbs(0.0, 1e-10));
 		}
 	}
 }
@@ -401,17 +397,17 @@ TEST_CASE("Inverse NLFFT: very big", "[.][unit][nlft][big]") {
 	std::mt19937 rng(getSeed());
 
 	Poly b = test::qsp::random_poly<Poly>(order, 0.50, rng);
-	auto weiss_res = weiss::completion(b, 1e-10);
+	auto weiss_res = weiss::complete(b, 1e-10);
 	REQUIRE(weiss_res.has_value());
 
-	Poly a = weiss_res->a();
+	Poly a = weiss_res->factor();
 	auto nlift_res = nlft::inverse_transform(a, b);
 	REQUIRE(nlift_res.has_value());
 
-	auto& gamma = nlift_res.value().gamma;
-	REQUIRE(gamma.size() == order + 1);
+	auto& reflection_coefficients = nlift_res.value().reflection_coefficients;
+	REQUIRE(reflection_coefficients.size() == order + 1);
 
-	auto nlfft_res = nlft::forward_transform(gamma);
+	auto nlfft_res = nlft::forward_transform(reflection_coefficients);
 	REQUIRE(nlfft_res.has_value());
 	auto [a_star, b_star] = nlfft_res.value();
 	auto error =
@@ -429,25 +425,27 @@ TEST_CASE("A capped Weiss report composes with inverse NLFT",
 	Eigen::VectorX<S> coefficients(4);
 	coefficients << S{0.12, 0.03}, S{-0.08, 0.02}, S{0.04, -0.01}, S{-0.02, 0.01};
 	Poly const b{std::move(coefficients), 0};
-	weiss::WeissConfig const config{.max_iterations = 8,
-	                                .max_grid_size = std::size_t{1} << 12U,
-	                                .max_workspace_bytes = std::size_t{4} << 20U,
-	                                .max_work = std::size_t{4} << 20U};
+	weiss::Options const config{.max_iterations = 8,
+	                            .max_grid_size = std::size_t{1} << 12U,
+	                            .max_workspace_bytes = std::size_t{4} << 20U,
+	                            .max_work = std::size_t{4} << 20U};
 
-	auto completion = weiss::completion(b, tolerance, config);
+	auto completion = weiss::complete(b, tolerance, config);
 	REQUIRE(completion.has_value());
-	CHECK(completion->unit_circle_residual_upper_bound() <= tolerance);
-	CHECK(completion->peak_grid_size() <= config.max_grid_size);
-	CHECK(completion->peak_workspace_bytes() <= config.max_workspace_bytes);
-	CHECK(completion->work() <= config.max_work);
+	CHECK(completion->residual().upper_bound() <= tolerance);
+	CHECK(completion->resources().peak_grid_size() <= config.max_grid_size);
+	CHECK(completion->resources().peak_workspace_bytes() <=
+	      config.max_workspace_bytes);
+	CHECK(completion->resources().work() <= config.max_work);
 
-	auto inverse = nlft::inverse_transform(completion->a(), b);
+	auto inverse = nlft::inverse_transform(completion->factor(), b);
 	REQUIRE(inverse.has_value());
-	REQUIRE(inverse->gamma.size() == 4);
-	auto reconstructed = nlft::forward_transform(inverse->gamma);
+	REQUIRE(inverse->reflection_coefficients.size() == 4);
+	auto reconstructed =
+			nlft::forward_transform(inverse->reflection_coefficients);
 	REQUIRE(reconstructed.has_value());
 	CHECK(compute_L_infinity_error(b.coeffs_dense(),
-	                               reconstructed->b_poly.coeffs_dense()) <= 1e-8);
+	                               reconstructed->b.coeffs_dense()) <= 1e-8);
 }
 
 namespace {
@@ -605,9 +603,9 @@ static std::map<int, Poly>& targets() {
 		auto const& entry = targets().at(_count);                                  \
 		double tol = (_count < 10000 ? 1e-12 : 1e-10);                             \
 		auto const& b = entry;                                                     \
-		auto weiss_res = weiss::completion(b, tol);                                \
+		auto weiss_res = weiss::complete(b, tol);                                  \
 		REQUIRE(weiss_res.has_value());                                            \
-		auto const& a = weiss_res->a();                                            \
+		auto const& a = weiss_res->factor();                                       \
 		meter.measure([&] { return nlft::inverse_transform(a, b); });              \
 	}
 

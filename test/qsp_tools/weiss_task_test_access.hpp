@@ -66,23 +66,23 @@ struct ExecutionPolicy {
 				case Failure::LengthError:
 					throw std::length_error{"injected Weiss length error"};
 				case Failure::NonFiniteInput:
-					slot = std::unexpected(WeissError::NonFiniteInput);
+					slot = std::unexpected(Error::NonFiniteInput);
 					return;
 				case Failure::NumericalInstability:
-					slot = std::unexpected(WeissError::NumericalInstability);
+					slot = std::unexpected(Error::NumericalInstability);
 					return;
 				case Failure::DirectedRoundingFailure:
-					slot = std::unexpected(WeissError::DirectedRoundingFailure);
+					slot = std::unexpected(Error::DirectedRoundingFailure);
 					return;
 				case Failure::OutwardArithmeticFailure:
-					slot = std::unexpected(WeissError::OutwardArithmeticFailure);
+					slot = std::unexpected(Error::OutwardArithmeticFailure);
 					return;
 			}
 			slot = std::invoke(std::forward<Operation>(operation));
 		} catch (std::bad_alloc const&) {
-			slot = std::unexpected(WeissError::AllocationFailure);
+			slot = std::unexpected(Error::AllocationFailure);
 		} catch (std::length_error const&) {
-			slot = std::unexpected(WeissError::ResourceOverflow);
+			slot = std::unexpected(Error::ResourceOverflow);
 		}
 	}
 
@@ -119,13 +119,13 @@ struct ProductionCaptureExecutionPolicy {
 				case Failure::LengthError:
 					throw std::length_error{"injected Weiss length error"};
 				case Failure::NonFiniteInput:
-					return std::unexpected(WeissError::NonFiniteInput);
+					return std::unexpected(Error::NonFiniteInput);
 				case Failure::NumericalInstability:
-					return std::unexpected(WeissError::NumericalInstability);
+					return std::unexpected(Error::NumericalInstability);
 				case Failure::DirectedRoundingFailure:
-					return std::unexpected(WeissError::DirectedRoundingFailure);
+					return std::unexpected(Error::DirectedRoundingFailure);
 				case Failure::OutwardArithmeticFailure:
-					return std::unexpected(WeissError::OutwardArithmeticFailure);
+					return std::unexpected(Error::OutwardArithmeticFailure);
 			}
 			return std::invoke(std::forward<Operation>(operation));
 		};
@@ -158,14 +158,14 @@ template <complex_number Scalar>
 [[nodiscard]] auto modeled_workspace_bytes(std::size_t grid,
                                            std::size_t degree,
                                            std::size_t b_size)
-		-> std::expected<std::size_t, WeissError> {
+		-> std::expected<std::size_t, Error> {
 	return details::modeled_workspace_bytes<Scalar>(grid, degree, b_size);
 }
 
 template <Event Stage, bool Tasking>
 	requires(Stage == Event::Logarithm || Stage == Event::Exponential)
 [[nodiscard]] auto pointwise_stage(std::size_t count)
-		-> std::expected<void, WeissError> {
+		-> std::expected<void, Error> {
 	auto slots = std::vector<status_slot>(count);
 	auto operation = [](std::size_t) -> status_slot { return {}; };
 	auto session = [&]() noexcept {
@@ -184,13 +184,13 @@ template <bool Tasking, complex_number Scalar>
 [[nodiscard]] auto interpolate(Eigen::VectorX<Scalar> const& points,
                                real_t<Scalar> rho = real_t<Scalar>{1},
                                real_t<Scalar> theta0 = real_t<Scalar>{})
-		-> std::expected<polynomial::Laurent<Scalar>, WeissError> {
-	using Result = std::expected<polynomial::Laurent<Scalar>, WeissError>;
+		-> std::expected<polynomial::Laurent<Scalar>, Error> {
+	using Result = std::expected<polynomial::Laurent<Scalar>, Error>;
 	auto result = std::optional<Result>{};
 	auto session = [&]() noexcept {
 		result.emplace(details::translate_resource_exceptions([&]() -> Result {
-			return details::laurent_interpolation_impl<Scalar,
-			                                           ExecutionPolicy<Tasking>>(
+			return details::interpolate_laurent_impl<Scalar,
+			                                         ExecutionPolicy<Tasking>>(
 					points, rho, theta0);
 		}));
 	};
@@ -201,8 +201,8 @@ template <bool Tasking, complex_number Scalar>
 template <bool Tasking, complex_number Scalar>
 [[nodiscard]] auto residual(polynomial::Laurent<Scalar> const& a,
                             polynomial::Laurent<Scalar> const& b)
-		-> std::expected<real_t<Scalar>, WeissError> {
-	using Result = std::expected<real_t<Scalar>, WeissError>;
+		-> std::expected<real_t<Scalar>, Error> {
+	using Result = std::expected<real_t<Scalar>, Error>;
 	auto result = std::optional<Result>{};
 	auto session = [&]() noexcept {
 		result.emplace(details::translate_resource_exceptions([&]() -> Result {

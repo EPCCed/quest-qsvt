@@ -12,12 +12,11 @@ int main() {
 	using qsp_tools::solvers::NLFTSolver;
 
 	Chebyshev<Scalar> target{{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0};
-	auto synthesis = NLFTSolver<Scalar>{}.synthesize_qsp(target);
+	auto synthesis = NLFTSolver<Scalar>{}.synthesize_phases(target);
 	if (!synthesis ||
-	    synthesis->converted_chebyshev_projection_residual_upper_bound() >
-	        synthesis->requested_tolerance() ||
-	    synthesis->converted_chebyshev_phase_response_residual_upper_bound() >
-	        synthesis->requested_tolerance()) {
+	    synthesis->evidence().projection().upper_bound() >
+	        synthesis->tolerance() ||
+	    synthesis->evidence().response().upper_bound() > synthesis->tolerance()) {
 		return 1;
 	}
 

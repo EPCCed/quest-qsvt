@@ -9,15 +9,15 @@ class NLFTSolver<double> final {
 	using polynomial_type = polynomial::Laurent<complex_type>;
 
 	[[nodiscard]] static auto forge(
-			weiss::WeissCompletionReport<complex_type> completion,
+			weiss::CompletionReport<complex_type> completion,
 			polynomial_type target,
-			std::vector<complex_type> gamma) -> NLFTReflectionSolution<double> {
-		return NLFTReflectionSolution<double>{std::move(completion),
-		                                      std::move(target),
-		                                      std::move(gamma),
-		                                      0.0,
-		                                      0.0,
-		                                      0};
+			std::vector<complex_type> gamma) -> ReflectionReport<double> {
+		return ReflectionReport<double>{std::move(completion),
+		                                std::move(target),
+		                                std::move(gamma),
+		                                0.0,
+		                                0.0,
+		                                0};
 	}
 };
 

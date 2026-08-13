@@ -83,11 +83,11 @@ template <bool Tasking, complex_number Scalar>
 		return std::unexpected(result.error());
 	}
 	auto const degree = count - 1;
-	auto a = result->a_poly.truncate(-degree, 0);
-	auto canonical_b = result->b_poly.truncate(0, degree);
+	auto a = result->a.truncate(-degree, 0);
+	auto canonical_b = result->b.truncate(0, degree);
 	auto b =
 			Laurent<Scalar>{canonical_b.coeffs_dense(), offset, canonical_b.params()};
-	return ForwardState<Scalar>{.a_poly = std::move(a), .b_poly = std::move(b)};
+	return ScatteringPair<Scalar>{.a = std::move(a), .b = std::move(b)};
 }
 
 template <bool Tasking, complex_number Scalar>

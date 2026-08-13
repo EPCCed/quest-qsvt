@@ -1,8 +1,9 @@
 #include <qsp_solver.hpp>
 
-#include <type_traits>
+using ReflectionSolution = qsp_tools::solvers::ReflectionReport<double>;
 
-using ReflectionSolution = qsp_tools::solvers::NLFTReflectionSolution<double>;
+template <typename Report>
+concept HasLegacyB = requires { &Report::b; };
 
-static_assert(std::is_member_object_pointer_v<decltype(&ReflectionSolution::b)>,
+static_assert(HasLegacyB<ReflectionSolution>,
               "legacy public reflection field b must remain unavailable");

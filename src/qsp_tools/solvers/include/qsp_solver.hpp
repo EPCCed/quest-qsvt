@@ -40,12 +40,12 @@ namespace qsp_tools::solvers {
  * Provides:
  * - Parameter structs and evidence-bearing synthesis reports.
  * - CRTP-style interface `QSPSolverInterface` with helpers for:
- *   - `synthesize_qsp(...)` for classic phases and the explicitly scoped
+ *   - `synthesize_phases(...)` for classic phases and the explicitly scoped
  *     converted-Chebyshev residual bounds
- *   - `synthesize_gqsp(...)` for generalized controls and the pre-lowering
+ *   - `synthesize_controls(...)` for generalized controls and the pre-lowering
  *     NLFT reflection-response residual bound
- *   - `find_qsp_angles(...)` in the classic `Wx` convention
- *   - `find_gqsp_control_gates(...)` for generalized control matrices
+ *   - `find_phases(...)` in the classic `Wx` convention
+ *   - `find_controls(...)` for generalized control matrices
  *   - `approximate(...)` for Chebyshev minimax approximation (Remez)
  * - NLFT-based solver `NLFTSolver` that constructs angles or controls
  *   via Weiss autocompletion and nonlinear Laurent Fourier Transform inversion.
@@ -56,7 +56,7 @@ namespace qsp_tools::solvers {
  * @brief Configuration parameters for QSP phase solvers.
  */
 template <floating_point Real>
-struct QSPParams {
+struct SynthesisOptions {
 	/** Finite solver tolerance strictly between zero and one. */
 	Real tolerance = Real(1e-12);
 	/** Remez exchange cap, or Weiss spectral-attempt cap for NLFT synthesis. */
@@ -64,11 +64,11 @@ struct QSPParams {
 	bool verbose = false;
 	/** Per-stage grid cap; Weiss norm admission and factorization do not share
 	 * it. */
-	std::size_t max_grid_size = weiss::WeissConfig{}.max_grid_size;
+	std::size_t max_grid_size = weiss::Options{}.max_grid_size;
 	/** Per-stage explicit-workspace cap, not an aggregate or RSS budget. */
-	std::size_t max_workspace_bytes = weiss::WeissConfig{}.max_workspace_bytes;
+	std::size_t max_workspace_bytes = weiss::Options{}.max_workspace_bytes;
 	/** Per-stage logical-work cap, not an aggregate pipeline budget. */
-	std::size_t max_work = weiss::WeissConfig{}.max_work;
+	std::size_t max_work = weiss::Options{}.max_work;
 };
 
 /**
@@ -103,72 +103,99 @@ class SynthesisIssuer;
  * monomial normalization applied before inverse NLFT.
  */
 template <floating_point Real>
-class NLFTReflectionSolution final {
+class ReflectionReport final {
 	/** @cond INTERNAL */
 	friend class details::SynthesisIssuer;
 	/** @endcond */
 
-	using completion_type = weiss::WeissCompletionReport<std::complex<Real>>;
+	using completion_type = weiss::CompletionReport<std::complex<Real>>;
 	using polynomial_type = polynomial::Laurent<std::complex<Real>>;
 
-	NLFTReflectionSolution(completion_type completion,
-	                       polynomial_type target,
-	                       std::vector<std::complex<Real>> gamma,
-	                       Real reconstruction_residual_upper_bound,
-	                       Real response_residual_upper_bound,
-	                       int source_support_shift)
+	class Bound final {
+		friend class ReflectionReport;
+		explicit Bound(Real upper_bound) : upper_bound_{upper_bound} {}
+
+	 public:
+		Bound(Bound const&) = default;
+		Bound(Bound&&) noexcept = default;
+		auto operator=(Bound const&) -> Bound& = delete;
+		auto operator=(Bound&&) noexcept -> Bound& = delete;
+		[[nodiscard]] auto upper_bound() const noexcept -> Real {
+			return upper_bound_;
+		}
+
+	 private:
+		Real upper_bound_{};
+	};
+
+	class Evidence final {
+		friend class ReflectionReport;
+		Evidence(Real reconstruction_upper_bound, Real response_upper_bound)
+				: reconstruction_{reconstruction_upper_bound},
+					response_{response_upper_bound} {}
+
+	 public:
+		Evidence(Evidence const&) = default;
+		Evidence(Evidence&&) noexcept = default;
+		auto operator=(Evidence const&) -> Evidence& = delete;
+		auto operator=(Evidence&&) noexcept -> Evidence& = delete;
+		[[nodiscard]] auto reconstruction() const noexcept -> Bound const& {
+			return reconstruction_;
+		}
+		[[nodiscard]] auto response() const noexcept -> Bound const& {
+			return response_;
+		}
+
+	 private:
+		Bound reconstruction_;
+		Bound response_;
+	};
+
+	ReflectionReport(completion_type completion,
+	                 polynomial_type target,
+	                 std::vector<std::complex<Real>> reflection_coefficients,
+	                 Real reconstruction_upper_bound,
+	                 Real response_upper_bound,
+	                 int support_shift)
 			: completion_{std::move(completion)},
 				target_{std::move(target)},
-				gamma_{std::move(gamma)},
-				reconstruction_residual_upper_bound_{
-						reconstruction_residual_upper_bound},
-				response_residual_upper_bound_{response_residual_upper_bound},
-				source_support_shift_{source_support_shift} {}
+				reflection_coefficients_{std::move(reflection_coefficients)},
+				evidence_{reconstruction_upper_bound, response_upper_bound},
+				support_shift_{support_shift} {}
 
  public:
 	using complex_type = std::complex<Real>;
 	using weiss_report_type = completion_type;
 
-	NLFTReflectionSolution(NLFTReflectionSolution const&) = default;
-	NLFTReflectionSolution(NLFTReflectionSolution&&) noexcept = default;
-	auto operator=(NLFTReflectionSolution const&)
-			-> NLFTReflectionSolution& = delete;
-	auto operator=(NLFTReflectionSolution&&) noexcept
-			-> NLFTReflectionSolution& = delete;
-	~NLFTReflectionSolution() = default;
+	ReflectionReport(ReflectionReport const&) = default;
+	ReflectionReport(ReflectionReport&&) noexcept = default;
+	auto operator=(ReflectionReport const&) -> ReflectionReport& = delete;
+	auto operator=(ReflectionReport&&) noexcept -> ReflectionReport& = delete;
+	~ReflectionReport() = default;
 
-	[[nodiscard]] auto a() const noexcept -> polynomial_type const& {
-		return completion_.a();
-	}
-	[[nodiscard]] auto b() const noexcept -> polynomial_type const& {
+	[[nodiscard]] auto target() const noexcept -> polynomial_type const& {
 		return target_;
 	}
-	[[nodiscard]] auto gamma() const noexcept
+	[[nodiscard]] auto reflection_coefficients() const noexcept
 			-> std::vector<complex_type> const& {
-		return gamma_;
+		return reflection_coefficients_;
 	}
-	[[nodiscard]] auto completion_report() const noexcept
-			-> completion_type const& {
+	[[nodiscard]] auto completion() const noexcept -> completion_type const& {
 		return completion_;
 	}
-	[[nodiscard]] auto reconstruction_residual_upper_bound() const noexcept
-			-> Real {
-		return reconstruction_residual_upper_bound_;
+	[[nodiscard]] auto evidence() const noexcept -> Evidence const& {
+		return evidence_;
 	}
-	[[nodiscard]] auto response_residual_upper_bound() const noexcept -> Real {
-		return response_residual_upper_bound_;
-	}
-	[[nodiscard]] auto source_support_shift() const noexcept -> int {
-		return source_support_shift_;
+	[[nodiscard]] auto support_shift() const noexcept -> int {
+		return support_shift_;
 	}
 
  private:
 	completion_type completion_;
 	polynomial_type target_;
-	std::vector<complex_type> gamma_;
-	Real reconstruction_residual_upper_bound_{};
-	Real response_residual_upper_bound_{};
-	int source_support_shift_{};
+	std::vector<complex_type> reflection_coefficients_;
+	Evidence evidence_;
+	int support_shift_{};
 };
 
 /**
@@ -181,60 +208,85 @@ class NLFTReflectionSolution final {
  * enclose error introduced by the basis conversion itself.
  */
 template <floating_point Real>
-class QSPAngleSynthesisReport final {
+class PhaseSynthesisReport final {
 	/** @cond INTERNAL */
 	friend class details::SynthesisIssuer;
 	/** @endcond */
 
 	using phases_type_impl = WxSymmetricPhases<Real>;
 
-	QSPAngleSynthesisReport(
+	class Bound final {
+		friend class PhaseSynthesisReport;
+		explicit Bound(Real upper_bound) : upper_bound_{upper_bound} {}
+
+	 public:
+		Bound(Bound const&) = default;
+		Bound(Bound&&) noexcept = default;
+		auto operator=(Bound const&) -> Bound& = delete;
+		auto operator=(Bound&&) noexcept -> Bound& = delete;
+		[[nodiscard]] auto upper_bound() const noexcept -> Real {
+			return upper_bound_;
+		}
+
+	 private:
+		Real upper_bound_{};
+	};
+
+	class Evidence final {
+		friend class PhaseSynthesisReport;
+		Evidence(Real projection_upper_bound, Real response_upper_bound)
+				: projection_{projection_upper_bound},
+					response_{response_upper_bound} {}
+
+	 public:
+		Evidence(Evidence const&) = default;
+		Evidence(Evidence&&) noexcept = default;
+		auto operator=(Evidence const&) -> Evidence& = delete;
+		auto operator=(Evidence&&) noexcept -> Evidence& = delete;
+		[[nodiscard]] auto projection() const noexcept -> Bound const& {
+			return projection_;
+		}
+		[[nodiscard]] auto response() const noexcept -> Bound const& {
+			return response_;
+		}
+
+	 private:
+		Bound projection_;
+		Bound response_;
+	};
+
+	PhaseSynthesisReport(
 			phases_type_impl phases,
-			NLFTReflectionSolution<Real> reflection,
-			Real requested_tolerance,
+			ReflectionReport<Real> reflection,
+			Real tolerance,
 			Real converted_chebyshev_projection_residual_upper_bound,
 			Real converted_chebyshev_phase_response_residual_upper_bound)
 			: phases_{std::move(phases)},
 				reflection_{std::move(reflection)},
-				requested_tolerance_{requested_tolerance},
-				converted_chebyshev_projection_residual_upper_bound_{
-						converted_chebyshev_projection_residual_upper_bound},
-				converted_chebyshev_phase_response_residual_upper_bound_{
-						converted_chebyshev_phase_response_residual_upper_bound} {}
+				tolerance_{tolerance},
+				evidence_{converted_chebyshev_projection_residual_upper_bound,
+	                converted_chebyshev_phase_response_residual_upper_bound} {}
 
  public:
 	using phases_type = phases_type_impl;
 
-	QSPAngleSynthesisReport(QSPAngleSynthesisReport const&) = default;
-	QSPAngleSynthesisReport(QSPAngleSynthesisReport&&) noexcept = default;
-	auto operator=(QSPAngleSynthesisReport const&)
-			-> QSPAngleSynthesisReport& = delete;
-	auto operator=(QSPAngleSynthesisReport&&) noexcept
-			-> QSPAngleSynthesisReport& = delete;
-	~QSPAngleSynthesisReport() = default;
+	PhaseSynthesisReport(PhaseSynthesisReport const&) = default;
+	PhaseSynthesisReport(PhaseSynthesisReport&&) noexcept = default;
+	auto operator=(PhaseSynthesisReport const&) -> PhaseSynthesisReport& = delete;
+	auto operator=(PhaseSynthesisReport&&) noexcept
+			-> PhaseSynthesisReport& = delete;
+	~PhaseSynthesisReport() = default;
 
 	[[nodiscard]] auto phases() const noexcept -> phases_type const& {
 		return phases_;
 	}
 	[[nodiscard]] auto reflection() const noexcept
-			-> NLFTReflectionSolution<Real> const& {
+			-> ReflectionReport<Real> const& {
 		return reflection_;
 	}
-	[[nodiscard]] auto requested_tolerance() const noexcept -> Real {
-		return requested_tolerance_;
-	}
-	/** Bound for real/parity projection of the converted Chebyshev target. */
-	[[nodiscard]] auto converted_chebyshev_projection_residual_upper_bound()
-			const noexcept -> Real {
-		return converted_chebyshev_projection_residual_upper_bound_;
-	}
-	/**
-	 * Bound for the ideal phase response against the converted Chebyshev
-	 * target. Ordinary floating-point gate evaluation is outside this bound.
-	 */
-	[[nodiscard]] auto converted_chebyshev_phase_response_residual_upper_bound()
-			const noexcept -> Real {
-		return converted_chebyshev_phase_response_residual_upper_bound_;
+	[[nodiscard]] auto tolerance() const noexcept -> Real { return tolerance_; }
+	[[nodiscard]] auto evidence() const noexcept -> Evidence const& {
+		return evidence_;
 	}
 	[[nodiscard]] auto into_phases() && -> phases_type {
 		return std::move(phases_);
@@ -242,10 +294,9 @@ class QSPAngleSynthesisReport final {
 
  private:
 	phases_type phases_;
-	NLFTReflectionSolution<Real> reflection_;
-	Real requested_tolerance_{};
-	Real converted_chebyshev_projection_residual_upper_bound_{};
-	Real converted_chebyshev_phase_response_residual_upper_bound_{};
+	ReflectionReport<Real> reflection_;
+	Real tolerance_{};
+	Evidence evidence_;
 };
 
 /**
@@ -257,64 +308,53 @@ class QSPAngleSynthesisReport final {
  * matrices are not themselves enclosed or certified by that bound.
  */
 template <floating_point Real>
-class GQSPControlSynthesisReport final {
+class ControlSynthesisReport final {
 	/** @cond INTERNAL */
 	friend class details::SynthesisIssuer;
 	/** @endcond */
 
 	using controls_type_impl = GQSPControlSequence<Real>;
 
-	GQSPControlSynthesisReport(controls_type_impl controls,
-	                           NLFTReflectionSolution<Real> reflection,
-	                           Real requested_tolerance,
-	                           Real nlft_reflection_response_residual_upper_bound)
+	ControlSynthesisReport(controls_type_impl controls,
+	                       ReflectionReport<Real> reflection,
+	                       Real tolerance)
 			: controls_{std::move(controls)},
 				reflection_{std::move(reflection)},
-				requested_tolerance_{requested_tolerance},
-				nlft_reflection_response_residual_upper_bound_{
-						nlft_reflection_response_residual_upper_bound} {}
+				tolerance_{tolerance} {}
 
  public:
 	using controls_type = controls_type_impl;
 
-	GQSPControlSynthesisReport(GQSPControlSynthesisReport const&) = default;
-	GQSPControlSynthesisReport(GQSPControlSynthesisReport&&) noexcept = default;
-	auto operator=(GQSPControlSynthesisReport const&)
-			-> GQSPControlSynthesisReport& = delete;
-	auto operator=(GQSPControlSynthesisReport&&) noexcept
-			-> GQSPControlSynthesisReport& = delete;
-	~GQSPControlSynthesisReport() = default;
+	ControlSynthesisReport(ControlSynthesisReport const&) = default;
+	ControlSynthesisReport(ControlSynthesisReport&&) noexcept = default;
+	auto operator=(ControlSynthesisReport const&)
+			-> ControlSynthesisReport& = delete;
+	auto operator=(ControlSynthesisReport&&) noexcept
+			-> ControlSynthesisReport& = delete;
+	~ControlSynthesisReport() = default;
 
 	[[nodiscard]] auto controls() const noexcept -> controls_type const& {
 		return controls_;
 	}
 	[[nodiscard]] auto reflection() const noexcept
-			-> NLFTReflectionSolution<Real> const& {
+			-> ReflectionReport<Real> const& {
 		return reflection_;
 	}
-	[[nodiscard]] auto requested_tolerance() const noexcept -> Real {
-		return requested_tolerance_;
-	}
-	/** Bound for the pre-control NLFT reflection reconstruction. */
-	[[nodiscard]] auto nlft_reflection_response_residual_upper_bound()
-			const noexcept -> Real {
-		return nlft_reflection_response_residual_upper_bound_;
-	}
+	[[nodiscard]] auto tolerance() const noexcept -> Real { return tolerance_; }
 	[[nodiscard]] auto into_controls() && -> controls_type {
 		return std::move(controls_);
 	}
 
  private:
 	controls_type controls_;
-	NLFTReflectionSolution<Real> reflection_;
-	Real requested_tolerance_{};
-	Real nlft_reflection_response_residual_upper_bound_{};
+	ReflectionReport<Real> reflection_;
+	Real tolerance_{};
 };
 
 /**
  * @brief Error categories for QSP phase solving and preprocessing.
  */
-enum class QSPError : uint8_t {
+enum class SynthesisError : uint8_t {
 	ConvergenceFailure,
 	InvalidParameters,
 	InvalidPolynomial,
@@ -326,22 +366,14 @@ enum class QSPError : uint8_t {
 };
 
 template <typename Real>
-using QSPAngleResult = std::expected<WxSymmetricPhases<Real>, QSPError>;
+using ReflectionResult = std::expected<ReflectionReport<Real>, SynthesisError>;
 
 template <typename Real>
-using GQSPControlResult = std::expected<GQSPControlSequence<Real>, QSPError>;
+using PhaseResult = std::expected<PhaseSynthesisReport<Real>, SynthesisError>;
 
 template <typename Real>
-using NLFTReflectionResult =
-		std::expected<NLFTReflectionSolution<Real>, QSPError>;
-
-template <typename Real>
-using QSPAngleSynthesisResult =
-		std::expected<QSPAngleSynthesisReport<Real>, QSPError>;
-
-template <typename Real>
-using GQSPControlSynthesisResult =
-		std::expected<GQSPControlSynthesisReport<Real>, QSPError>;
+using ControlResult =
+		std::expected<ControlSynthesisReport<Real>, SynthesisError>;
 
 namespace details {
 /**
@@ -360,12 +392,12 @@ auto target_upper_left_gate() -> typename GQSPControlSequence<Real>::gate_type {
 /**
  * @brief Map NLFT layer errors to QSP-level errors.
  */
-auto promote_error(nlft::NLFTError err) -> QSPError;
+auto promote_error(nlft::Error err) -> SynthesisError;
 
 /**
  * @brief Map polynomial-operation failures at a solver boundary.
  */
-auto promote_error(polynomial::PolynomialError err) -> QSPError;
+auto promote_error(polynomial::PolynomialError err) -> SynthesisError;
 
 template <floating_point Real>
 auto accumulate_coefficient_residual(
@@ -419,36 +451,36 @@ template <floating_point Real>
 auto coefficient_residual_upper_bound(
 		polynomial::Laurent<std::complex<Real>> const& expected,
 		polynomial::Laurent<std::complex<Real>> const& reconstructed)
-		-> std::expected<Real, QSPError> {
+		-> std::expected<Real, SynthesisError> {
 	using interval_type = quest_qsvt::intervals::interval<Real>;
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	if (!rounding) {
-		return std::unexpected(QSPError::NumericalInstability);
+		return std::unexpected(SynthesisError::NumericalInstability);
 	}
 	auto total = interval_type::point(Real{});
 	if (!accumulate_coefficient_residual(total, expected, reconstructed) ||
 	    total.is_empty() || !std::isfinite(total.upper_unchecked()) ||
 	    total.upper_unchecked() < Real{}) {
-		return std::unexpected(QSPError::NumericalInstability);
+		return std::unexpected(SynthesisError::NumericalInstability);
 	}
 	return total.upper_unchecked();
 }
 
 template <floating_point Real>
 auto add_residual_upper_bounds(Real lhs, Real rhs)
-		-> std::expected<Real, QSPError> {
+		-> std::expected<Real, SynthesisError> {
 	using interval_type = quest_qsvt::intervals::interval<Real>;
 	if (!std::isfinite(lhs) || !std::isfinite(rhs) || lhs < Real{} ||
 	    rhs < Real{}) {
-		return std::unexpected(QSPError::NumericalInstability);
+		return std::unexpected(SynthesisError::NumericalInstability);
 	}
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	if (!rounding) {
-		return std::unexpected(QSPError::NumericalInstability);
+		return std::unexpected(SynthesisError::NumericalInstability);
 	}
 	auto const total = interval_type::point(lhs) + interval_type::point(rhs);
 	if (total.is_empty() || !std::isfinite(total.upper_unchecked())) {
-		return std::unexpected(QSPError::NumericalInstability);
+		return std::unexpected(SynthesisError::NumericalInstability);
 	}
 	return total.upper_unchecked();
 }
@@ -466,11 +498,11 @@ auto reconstruction_residual_upper_bound(
 		polynomial::Laurent<std::complex<Real>> const& expected_b,
 		polynomial::Laurent<std::complex<Real>> const& reconstructed_a,
 		polynomial::Laurent<std::complex<Real>> const& reconstructed_b)
-		-> std::expected<Real, QSPError> {
+		-> std::expected<Real, SynthesisError> {
 	using interval_type = quest_qsvt::intervals::interval<Real>;
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	if (!rounding) {
-		return std::unexpected(QSPError::NumericalInstability);
+		return std::unexpected(SynthesisError::NumericalInstability);
 	}
 	auto total = interval_type::point(Real{});
 
@@ -478,7 +510,7 @@ auto reconstruction_residual_upper_bound(
 	    !accumulate_coefficient_residual(total, expected_b, reconstructed_b) ||
 	    total.is_empty() || !std::isfinite(total.upper_unchecked()) ||
 	    total.upper_unchecked() < Real{}) {
-		return std::unexpected(QSPError::NumericalInstability);
+		return std::unexpected(SynthesisError::NumericalInstability);
 	}
 	return total.upper_unchecked();
 }
@@ -561,11 +593,11 @@ class QSPSolverInterface {
 	 * is not included in them.
 	 */
 	template <typename Self, typename Poly>
-	auto synthesize_qsp(this Self const& self,
-	                    Poly const& poly,
-	                    QSPParams<real_type> params = {})
-			-> QSPAngleSynthesisResult<real_type> {
-		return self.synthesize_qsp_impl(poly, params);
+	auto synthesize_phases(this Self const& self,
+	                       Poly const& poly,
+	                       SynthesisOptions<real_type> params = {})
+			-> PhaseResult<real_type> {
+		return self.synthesize_phases_impl(poly, params);
 	}
 
 	/**
@@ -575,22 +607,22 @@ class QSPSolverInterface {
 	 * The returned report does not certify the lowered control matrices.
 	 */
 	template <typename Self, typename Poly>
-	auto synthesize_gqsp(this Self const& self,
-	                     Poly const& poly,
-	                     QSPParams<real_type> params = {})
-			-> GQSPControlSynthesisResult<real_type> {
-		return self.synthesize_gqsp_impl(poly, params);
+	auto synthesize_controls(this Self const& self,
+	                         Poly const& poly,
+	                         SynthesisOptions<real_type> params = {})
+			-> ControlResult<real_type> {
+		return self.synthesize_controls_impl(poly, params);
 	}
 
 	/**
 	 * @brief Compatibility adapter returning only the synthesized QSP phases.
 	 */
 	template <typename Self, typename Poly>
-	auto find_qsp_angles(this Self const& self,
-	                     Poly const& poly,
-	                     QSPParams<real_type> params = {})
-			-> QSPAngleResult<real_type> {
-		return self.find_qsp_angles_impl(poly, params);
+	auto find_phases(this Self const& self,
+	                 Poly const& poly,
+	                 SynthesisOptions<real_type> params = {})
+			-> std::expected<WxSymmetricPhases<real_type>, SynthesisError> {
+		return self.find_phases_impl(poly, params);
 	}
 
 	/**
@@ -603,11 +635,11 @@ class QSPSolverInterface {
 	 * than silently applying the inverse-NLFT monomial shift.
 	 */
 	template <typename Self, typename Poly>
-	auto find_gqsp_control_gates(this Self const& self,
-	                             Poly const& poly,
-	                             QSPParams<real_type> params = {})
-			-> GQSPControlResult<real_type> {
-		return self.find_gqsp_control_gates_impl(poly, params);
+	auto find_controls(this Self const& self,
+	                   Poly const& poly,
+	                   SynthesisOptions<real_type> params = {})
+			-> std::expected<GQSPControlSequence<real_type>, SynthesisError> {
+		return self.find_controls_impl(poly, params);
 	}
 
 	/**
@@ -625,7 +657,7 @@ class QSPSolverInterface {
 	                 int degree,
 	                 real_type a = -1,
 	                 real_type b = 1,
-	                 QSPParams<real_type> params = {})
+	                 SynthesisOptions<real_type> params = {})
 			-> std::expected<remez::RemezReport<real_type>, remez::RemezFailure> {
 		try {
 			if (!std::isfinite(params.tolerance) || params.tolerance <= real_type{} ||
@@ -661,7 +693,7 @@ class QSPSolverInterface {
  *
  * Pipeline:
  * 1. Convert target polynomial to Laurent basis. `solve_reflection` applies
- *    the inverse-NLFT WLOG support shift. `find_gqsp_control_gates` preserves
+ *    the inverse-NLFT WLOG support shift. `find_controls` preserves
  *    analytic Laurent targets by rejecting negative powers and padding
  *    positive offsets to offset zero.
  * 2. Weiss completion to solve for \f$A\f$ given \f$B\f$ with
@@ -680,44 +712,40 @@ namespace details {
 class SynthesisIssuer final {
 	inline static constexpr auto create_reflection =
 			[]<floating_point Real>(
-					weiss::WeissCompletionReport<std::complex<Real>> completion,
+					weiss::CompletionReport<std::complex<Real>> completion,
 					polynomial::Laurent<std::complex<Real>> target,
-					std::vector<std::complex<Real>> gamma,
-					Real reconstruction_residual_upper_bound,
-					Real response_residual_upper_bound,
-					int source_support_shift) -> NLFTReflectionSolution<Real> {
-		return NLFTReflectionSolution<Real>{std::move(completion),
-		                                    std::move(target),
-		                                    std::move(gamma),
-		                                    reconstruction_residual_upper_bound,
-		                                    response_residual_upper_bound,
-		                                    source_support_shift};
+					std::vector<std::complex<Real>> reflection_coefficients,
+					Real reconstruction_upper_bound,
+					Real response_upper_bound,
+					int support_shift) -> ReflectionReport<Real> {
+		return ReflectionReport<Real>{std::move(completion),
+		                              std::move(target),
+		                              std::move(reflection_coefficients),
+		                              reconstruction_upper_bound,
+		                              response_upper_bound,
+		                              support_shift};
 	};
 
 	inline static constexpr auto create_qsp_report =
 			[]<floating_point Real>(
 					WxSymmetricPhases<Real> phases,
-					NLFTReflectionSolution<Real> reflection,
-					Real requested_tolerance,
+					ReflectionReport<Real> reflection,
+					Real tolerance,
 					Real converted_chebyshev_projection_residual_upper_bound,
 					Real converted_chebyshev_phase_response_residual_upper_bound)
-			-> QSPAngleSynthesisReport<Real> {
-		return QSPAngleSynthesisReport<Real>{
-				std::move(phases), std::move(reflection), requested_tolerance,
+			-> PhaseSynthesisReport<Real> {
+		return PhaseSynthesisReport<Real>{
+				std::move(phases), std::move(reflection), tolerance,
 				converted_chebyshev_projection_residual_upper_bound,
 				converted_chebyshev_phase_response_residual_upper_bound};
 	};
 
 	inline static constexpr auto create_gqsp_report =
-			[]<floating_point Real>(
-					GQSPControlSequence<Real> controls,
-					NLFTReflectionSolution<Real> reflection,
-					Real requested_tolerance,
-					Real nlft_reflection_response_residual_upper_bound)
-			-> GQSPControlSynthesisReport<Real> {
-		return GQSPControlSynthesisReport<Real>{
-				std::move(controls), std::move(reflection), requested_tolerance,
-				nlft_reflection_response_residual_upper_bound};
+			[]<floating_point Real>(GQSPControlSequence<Real> controls,
+	                            ReflectionReport<Real> reflection,
+	                            Real tolerance) -> ControlSynthesisReport<Real> {
+		return ControlSynthesisReport<Real>{std::move(controls),
+		                                    std::move(reflection), tolerance};
 	};
 
 	inline static constexpr auto finite = []<floating_point Real>(Real value) {
@@ -741,13 +769,13 @@ class SynthesisIssuer final {
 	};
 
 	inline static constexpr auto validate_params =
-			[]<floating_point Real>(
-					QSPParams<Real> const& params) -> std::expected<void, QSPError> {
+			[]<floating_point Real>(SynthesisOptions<Real> const& params)
+			-> std::expected<void, SynthesisError> {
 		if (!finite(params.tolerance) || params.tolerance <= Real{0} ||
 		    params.tolerance >= Real{1} || params.max_iterations <= 0 ||
 		    params.max_grid_size == 0 || params.max_workspace_bytes == 0 ||
 		    params.max_work == 0) {
-			return std::unexpected(QSPError::InvalidParameters);
+			return std::unexpected(SynthesisError::InvalidParameters);
 		}
 		return {};
 	};
@@ -755,7 +783,8 @@ class SynthesisIssuer final {
 	inline static constexpr auto preflight_classic_preprocessing =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
-					QSPParams<Real> const& params) -> std::expected<void, QSPError> {
+					SynthesisOptions<Real> const& params)
+			-> std::expected<void, SynthesisError> {
 		using complex_type = std::complex<Real>;
 		auto const count = static_cast<std::size_t>(poly.size());
 		auto const checked_multiply =
@@ -775,13 +804,13 @@ class SynthesisIssuer final {
 
 		auto linear_entries = checked_multiply(count, std::size_t{7});
 		if (!linear_entries) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
 		auto workspace_bytes =
 				checked_multiply(*linear_entries, sizeof(complex_type));
 		auto work = checked_multiply(count, std::size_t{8});
 		if (!workspace_bytes || !work) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
 
 		if constexpr (Poly::basis_v != polynomial::Basis::Chebyshev &&
@@ -824,7 +853,7 @@ class SynthesisIssuer final {
 		if (!workspace_bytes || !work || count > params.max_grid_size ||
 		    *workspace_bytes > params.max_workspace_bytes ||
 		    *work > params.max_work) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
 		return {};
 	};
@@ -837,22 +866,22 @@ class SynthesisIssuer final {
 	inline static constexpr auto solve_reflection_from_laurent_body_impl =
 			[]<floating_point Real>(
 					polynomial::Laurent<std::complex<Real>> laurent_target,
-					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
+					SynthesisOptions<Real> params) -> ReflectionResult<Real> {
 		using complex_type = std::complex<Real>;
 		if (!has_representable_laurent_range(laurent_target) ||
 		    !has_only_finite_coefficients(laurent_target)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		// WLOG normalization from the paper: shift the allocated support so its
 		// minimum degree is zero. Leading stored zeros are retained because they
 		// encode a deliberate analytic delay on the GQSP route.
-		auto const source_support_shift = laurent_target.offset();
-		if (source_support_shift == std::numeric_limits<int>::min()) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+		auto const support_shift = laurent_target.offset();
+		if (support_shift == std::numeric_limits<int>::min()) {
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
-		if (source_support_shift != 0) {
-			if (!laurent_target.try_shift(-source_support_shift)) {
-				return std::unexpected(QSPError::InvalidPolynomial);
+		if (support_shift != 0) {
+			if (!laurent_target.try_shift(-support_shift)) {
+				return std::unexpected(SynthesisError::InvalidPolynomial);
 			}
 		}
 
@@ -871,58 +900,60 @@ class SynthesisIssuer final {
 					laurent_target.params()};
 		}
 
-		weiss::WeissConfig w_conf{
+		weiss::Options w_conf{
 				.max_iterations = static_cast<std::size_t>(params.max_iterations),
 				.verbose = params.verbose,
 				.max_grid_size = params.max_grid_size,
 				.max_workspace_bytes = params.max_workspace_bytes,
 				.max_work = params.max_work};
-		auto weiss_res =
-				weiss::completion(laurent_target, params.tolerance, w_conf);
+		auto weiss_res = weiss::complete(laurent_target, params.tolerance, w_conf);
 		if (!weiss_res) {
 			switch (weiss_res.error()) {
-				case weiss::WeissError::InvalidConfiguration:
-					return std::unexpected(QSPError::InvalidParameters);
-				case weiss::WeissError::InvalidInterpolationInput:
-				case weiss::WeissError::NonFiniteInput:
-				case weiss::WeissError::NonAnalyticPolynomial:
-					return std::unexpected(QSPError::InvalidPolynomial);
-				case weiss::WeissError::InvalidPolynomial:
-					return std::unexpected(QSPError::InvalidPolynomialNonContractive);
-				case weiss::WeissError::InsufficientContractivityMargin:
-				case weiss::WeissError::NotConverged:
-					return std::unexpected(QSPError::ConvergenceFailure);
-				case weiss::WeissError::GridLimit:
-				case weiss::WeissError::WorkspaceLimit:
-				case weiss::WeissError::WorkLimit:
-				case weiss::WeissError::ResourceOverflow:
-				case weiss::WeissError::AllocationFailure:
-					return std::unexpected(QSPError::ResourceLimit);
-				case weiss::WeissError::SupNormFailure:
-				case weiss::WeissError::DirectedRoundingFailure:
-				case weiss::WeissError::OutwardArithmeticFailure:
-				case weiss::WeissError::NumericalInstability:
-					return std::unexpected(QSPError::NumericalInstability);
+				case weiss::Error::InvalidConfiguration:
+					return std::unexpected(SynthesisError::InvalidParameters);
+				case weiss::Error::InvalidInterpolationInput:
+				case weiss::Error::NonFiniteInput:
+				case weiss::Error::NonAnalyticPolynomial:
+					return std::unexpected(SynthesisError::InvalidPolynomial);
+				case weiss::Error::InvalidPolynomial:
+					return std::unexpected(
+							SynthesisError::InvalidPolynomialNonContractive);
+				case weiss::Error::InsufficientContractivityMargin:
+				case weiss::Error::NotConverged:
+					return std::unexpected(SynthesisError::ConvergenceFailure);
+				case weiss::Error::GridLimit:
+				case weiss::Error::WorkspaceLimit:
+				case weiss::Error::WorkLimit:
+				case weiss::Error::ResourceOverflow:
+				case weiss::Error::AllocationFailure:
+					return std::unexpected(SynthesisError::ResourceLimit);
+				case weiss::Error::SupNormFailure:
+				case weiss::Error::DirectedRoundingFailure:
+				case weiss::Error::OutwardArithmeticFailure:
+				case weiss::Error::NumericalInstability:
+					return std::unexpected(SynthesisError::NumericalInstability);
 			}
-			return std::unexpected(QSPError::UnknownError);
+			return std::unexpected(SynthesisError::UnknownError);
 		}
 		auto completion = std::move(weiss_res).value();
 
-		auto nlifft_res = nlft::inverse_transform(completion.a(), laurent_target);
+		auto nlifft_res =
+				nlft::inverse_transform(completion.factor(), laurent_target);
 		if (!nlifft_res) {
 			return std::unexpected(details::promote_error(nlifft_res.error()));
 		}
 
 		auto reflection_data = std::move(nlifft_res).value();
-		auto reconstructed = nlft::forward_transform(reflection_data.gamma);
+		auto reconstructed =
+				nlft::forward_transform(reflection_data.reflection_coefficients);
 		if (!reconstructed) {
 			return std::unexpected(details::promote_error(reconstructed.error()));
 		}
 		auto reconstruction_residual = details::reconstruction_residual_upper_bound(
-				completion.a(), laurent_target, reconstructed->a_poly,
-				reconstructed->b_poly);
+				completion.factor(), laurent_target, reconstructed->a,
+				reconstructed->b);
 		auto response_residual = details::coefficient_residual_upper_bound(
-				laurent_target, reconstructed->b_poly);
+				laurent_target, reconstructed->b);
 		if (!reconstruction_residual) {
 			return std::unexpected(reconstruction_residual.error());
 		}
@@ -931,21 +962,21 @@ class SynthesisIssuer final {
 		}
 		if (*reconstruction_residual > params.tolerance ||
 		    *response_residual > params.tolerance) {
-			return std::unexpected(QSPError::ConvergenceFailure);
+			return std::unexpected(SynthesisError::ConvergenceFailure);
 		}
 
 		return SynthesisIssuer::create_reflection(
 				std::move(completion), std::move(laurent_target),
-				std::move(reflection_data.gamma), *reconstruction_residual,
-				*response_residual, source_support_shift);
+				std::move(reflection_data.reflection_coefficients),
+				*reconstruction_residual, *response_residual, support_shift);
 	};
 
 	inline static constexpr auto solve_reflection_from_poly_impl =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
-					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
+					SynthesisOptions<Real> params) -> ReflectionResult<Real> {
 		if (!has_stored_coefficients(poly) || !has_only_finite_coefficients(poly)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		auto laurent_poly_res =
 				poly.template convert_to<polynomial::Basis::Laurent>();
@@ -953,7 +984,7 @@ class SynthesisIssuer final {
 			return std::unexpected(details::promote_error(laurent_poly_res.error()));
 		}
 		if (!has_only_finite_coefficients(laurent_poly_res.value())) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		return solve_reflection_from_laurent_body_impl(laurent_poly_res.value(),
 		                                               params);
@@ -962,12 +993,13 @@ class SynthesisIssuer final {
 	inline static constexpr auto make_gqsp_laurent_target =
 			[]<floating_point Real, typename LaurentScalar>(
 					polynomial::Laurent<LaurentScalar> laurent_target,
-					QSPParams<Real> const& params)
-			-> std::expected<polynomial::Laurent<std::complex<Real>>, QSPError> {
+					SynthesisOptions<Real> const& params)
+			-> std::expected<polynomial::Laurent<std::complex<Real>>,
+	                     SynthesisError> {
 		using complex_type = std::complex<Real>;
 		if (!has_representable_laurent_range(laurent_target) ||
 		    !has_only_finite_coefficients(laurent_target)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		laurent_target = laurent_target.trimmed(real_t<LaurentScalar>{});
 		if (laurent_target.size() == 0) {
@@ -975,12 +1007,12 @@ class SynthesisIssuer final {
 					Eigen::VectorX<complex_type>::Zero(1), 0};
 		}
 		if (laurent_target.offset() < 0) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		auto const target_coeffs =
 				laurent_target.coeffs_dense().template cast<complex_type>().eval();
 		if (!target_coeffs.allFinite()) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		if (laurent_target.offset() == 0) {
 			return polynomial::Laurent<complex_type>{target_coeffs, 0};
@@ -989,7 +1021,7 @@ class SynthesisIssuer final {
 		auto const offset = laurent_target.offset();
 		auto const size = laurent_target.size();
 		if (offset > std::numeric_limits<int>::max() - size) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		auto const padded_size =
 				static_cast<std::size_t>(offset) + static_cast<std::size_t>(size);
@@ -1000,13 +1032,13 @@ class SynthesisIssuer final {
 						: std::numeric_limits<std::size_t>::max();
 		if (padded_size > params.max_grid_size ||
 		    padded_bytes > params.max_workspace_bytes) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
 		if (padded_size > static_cast<std::size_t>(
 													std::numeric_limits<Eigen::Index>::max()) ||
 		    padded_size >
 		        std::numeric_limits<std::size_t>::max() / sizeof(complex_type)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		Eigen::VectorX<complex_type> coeffs = Eigen::VectorX<complex_type>::Zero(
 				static_cast<Eigen::Index>(padded_size));
@@ -1031,13 +1063,13 @@ class SynthesisIssuer final {
 
 	inline static constexpr auto make_qsp_laurent_target =
 			[]<floating_point Real, typename Poly>(Poly const& poly,
-	                                           QSPParams<Real> params)
+	                                           SynthesisOptions<Real> params)
 			-> std::expected<std::pair<polynomial::Laurent<std::complex<Real>>, Real>,
-	                     QSPError> {
+	                     SynthesisError> {
 		using complex_type = std::complex<Real>;
 		using interval_type = quest_qsvt::intervals::interval<Real>;
 		if (!has_stored_coefficients(poly) || !has_only_finite_coefficients(poly)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		auto cheb_res = poly.template convert_to<polynomial::Basis::Chebyshev>();
 		if (!cheb_res) {
@@ -1046,7 +1078,7 @@ class SynthesisIssuer final {
 
 		auto cheb_poly = cheb_res.value().trimmed(Real{});
 		if (!has_only_finite_coefficients(cheb_poly)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		if (!has_stored_coefficients(cheb_poly)) {
 			return std::pair{polynomial::Laurent<complex_type>{
@@ -1083,7 +1115,7 @@ class SynthesisIssuer final {
 		{
 			auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 			if (!rounding) {
-				return std::unexpected(QSPError::NumericalInstability);
+				return std::unexpected(SynthesisError::NumericalInstability);
 			}
 			auto preprocessing_residual = interval_type::point(Real{});
 			for (int index = 0; index < cheb_poly.size(); ++index) {
@@ -1099,18 +1131,18 @@ class SynthesisIssuer final {
 								interval_type::point(discarded_imaginary)));
 				if (magnitude.is_empty() ||
 				    !std::isfinite(magnitude.upper_unchecked())) {
-					return std::unexpected(QSPError::NumericalInstability);
+					return std::unexpected(SynthesisError::NumericalInstability);
 				}
 				preprocessing_residual += magnitude;
 				if (preprocessing_residual.is_empty() ||
 				    !std::isfinite(preprocessing_residual.upper_unchecked())) {
-					return std::unexpected(QSPError::NumericalInstability);
+					return std::unexpected(SynthesisError::NumericalInstability);
 				}
 			}
 			preprocessing_residual_upper = preprocessing_residual.upper_unchecked();
 		}
 		if (preprocessing_residual_upper > params.tolerance) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		if (degree < 0) {
 			return std::pair{polynomial::Laurent<complex_type>{
@@ -1142,12 +1174,13 @@ class SynthesisIssuer final {
 
 	inline static constexpr auto make_gqsp_analytic_target =
 			[]<floating_point Real, typename Poly>(Poly const& poly,
-	                                           QSPParams<Real> params)
-			-> std::expected<polynomial::Monomial<std::complex<Real>>, QSPError> {
+	                                           SynthesisOptions<Real> params)
+			-> std::expected<polynomial::Monomial<std::complex<Real>>,
+	                     SynthesisError> {
 		using complex_type = std::complex<Real>;
 		(void)params;
 		if (!has_stored_coefficients(poly) || !has_only_finite_coefficients(poly)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		auto cheb_res = poly.template convert_to<polynomial::Basis::Chebyshev>();
 		if (!cheb_res) {
@@ -1156,7 +1189,7 @@ class SynthesisIssuer final {
 
 		auto cheb_poly = cheb_res.value().trimmed(Real{});
 		if (!has_only_finite_coefficients(cheb_poly)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		if (!has_stored_coefficients(cheb_poly)) {
 			return polynomial::Monomial<complex_type>{
@@ -1167,15 +1200,15 @@ class SynthesisIssuer final {
 
 	inline static constexpr auto export_qsp_angles_from_reflection =
 			[]<floating_point Real>(
-					NLFTReflectionSolution<Real> reflection,
+					ReflectionReport<Real> reflection,
 					Real converted_chebyshev_projection_residual_upper_bound,
-					QSPParams<Real> params) -> QSPAngleSynthesisResult<Real> {
+					SynthesisOptions<Real> params) -> PhaseResult<Real> {
 		using complex_type = std::complex<Real>;
 		std::vector<Real> angles;
-		angles.reserve(reflection.gamma().size());
-		for (auto const& gamma_k : reflection.gamma()) {
+		angles.reserve(reflection.reflection_coefficients().size());
+		for (auto const& gamma_k : reflection.reflection_coefficients()) {
 			if (!finite(std::real(gamma_k)) || !finite(std::imag(gamma_k))) {
-				return std::unexpected(QSPError::NumericalInstability);
+				return std::unexpected(SynthesisError::NumericalInstability);
 			}
 			angles.push_back(std::atan(std::real(gamma_k)));
 		}
@@ -1193,7 +1226,7 @@ class SynthesisIssuer final {
 						"reflection coefficients",
 						static_cast<int>(phases.error()), angles.size());
 			}
-			return std::unexpected(QSPError::NumericalInstability);
+			return std::unexpected(SynthesisError::NumericalInstability);
 		}
 
 		std::vector<complex_type> exported_gamma;
@@ -1201,7 +1234,7 @@ class SynthesisIssuer final {
 		for (auto const phase : phases->values()) {
 			auto const gamma = std::tan(phase);
 			if (!finite(gamma)) {
-				return std::unexpected(QSPError::NumericalInstability);
+				return std::unexpected(SynthesisError::NumericalInstability);
 			}
 			exported_gamma.emplace_back(gamma, Real{});
 		}
@@ -1214,7 +1247,7 @@ class SynthesisIssuer final {
 			return std::unexpected(details::promote_error(reconstructed.error()));
 		}
 		auto nlft_response_residual = details::coefficient_residual_upper_bound(
-				reflection.b(), reconstructed->b_poly);
+				reflection.target(), reconstructed->b);
 		if (!nlft_response_residual) {
 			return std::unexpected(nlft_response_residual.error());
 		}
@@ -1227,7 +1260,7 @@ class SynthesisIssuer final {
 					converted_chebyshev_phase_response_residual.error());
 		}
 		if (*converted_chebyshev_phase_response_residual > params.tolerance) {
-			return std::unexpected(QSPError::ConvergenceFailure);
+			return std::unexpected(SynthesisError::ConvergenceFailure);
 		}
 		return SynthesisIssuer::create_qsp_report(
 				std::move(*phases), std::move(reflection), params.tolerance,
@@ -1237,60 +1270,58 @@ class SynthesisIssuer final {
 
 	inline static constexpr auto controls_from_reflection =
 			[]<floating_point Real>(
-					NLFTReflectionSolution<Real> reflection,
-					QSPParams<Real> params) -> GQSPControlSynthesisResult<Real> {
-		auto [psi, phi] = make_gqsp_angles_from_gamma(reflection.gamma());
+					ReflectionReport<Real> reflection,
+					SynthesisOptions<Real> params) -> ControlResult<Real> {
+		auto [psi, phi] =
+				make_gqsp_angles_from_gamma(reflection.reflection_coefficients());
 		if (!std::ranges::all_of(
 						psi, [](auto const angle) { return std::isfinite(angle); }) ||
 		    !std::ranges::all_of(
 						phi, [](auto const angle) { return std::isfinite(angle); })) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		using gate_type = typename GQSPControlSequence<Real>::gate_type;
 		if (psi.size() > params.max_workspace_bytes / sizeof(gate_type)) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
 		auto controls = make_gqsp_control_sequence<Real>(psi, phi);
 		if (!controls) {
 			// The angles were validated above, so this optional failure can only
 			// represent the helper's caught control-storage allocation failure.
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
-		auto const nlft_reflection_response_residual_upper_bound =
-				reflection.response_residual_upper_bound();
 		return SynthesisIssuer::create_gqsp_report(
-				std::move(*controls), std::move(reflection), params.tolerance,
-				nlft_reflection_response_residual_upper_bound);
+				std::move(*controls), std::move(reflection), params.tolerance);
 	};
 
 	inline static constexpr auto solve_reflection_body =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
-					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
+					SynthesisOptions<Real> params) -> ReflectionResult<Real> {
 		if (auto valid = validate_params(params); !valid) {
 			return std::unexpected(valid.error());
 		}
 		if (!has_stored_coefficients(poly)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		try {
 			return solve_reflection_from_poly_impl(poly, params);
 		} catch (std::bad_alloc const&) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		} catch (std::length_error const&) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
 	};
 
-	inline static constexpr auto synthesize_qsp_body =
+	inline static constexpr auto synthesize_phases_body =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
-					QSPParams<Real> params) -> QSPAngleSynthesisResult<Real> {
+					SynthesisOptions<Real> params) -> PhaseResult<Real> {
 		if (auto valid = validate_params(params); !valid) {
 			return std::unexpected(valid.error());
 		}
 		if (!has_stored_coefficients(poly)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		if (auto admitted = preflight_classic_preprocessing(poly, params);
 		    !admitted) {
@@ -1320,21 +1351,21 @@ class SynthesisIssuer final {
 					std::move(reflection).value(),
 					converted_chebyshev_projection_residual_upper_bound, params);
 		} catch (std::bad_alloc const&) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		} catch (std::length_error const&) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
 	};
 
-	inline static constexpr auto synthesize_gqsp_body =
+	inline static constexpr auto synthesize_controls_body =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
-					QSPParams<Real> params) -> GQSPControlSynthesisResult<Real> {
+					SynthesisOptions<Real> params) -> ControlResult<Real> {
 		if (auto valid = validate_params(params); !valid) {
 			return std::unexpected(valid.error());
 		}
 		if (!has_stored_coefficients(poly)) {
-			return std::unexpected(QSPError::InvalidPolynomial);
+			return std::unexpected(SynthesisError::InvalidPolynomial);
 		}
 		try {
 			if constexpr (Poly::basis_v == polynomial::Basis::Laurent) {
@@ -1361,9 +1392,9 @@ class SynthesisIssuer final {
 				return controls_from_reflection(std::move(reflection).value(), params);
 			}
 		} catch (std::bad_alloc const&) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		} catch (std::length_error const&) {
-			return std::unexpected(QSPError::ResourceLimit);
+			return std::unexpected(SynthesisError::ResourceLimit);
 		}
 	};
 
@@ -1377,9 +1408,9 @@ class SynthesisIssuer final {
 			try {
 				result.emplace(std::forward<Operation>(operation)());
 			} catch (std::bad_alloc const&) {
-				result.emplace(std::unexpected(QSPError::ResourceLimit));
+				result.emplace(std::unexpected(SynthesisError::ResourceLimit));
 			} catch (std::length_error const&) {
-				result.emplace(std::unexpected(QSPError::ResourceLimit));
+				result.emplace(std::unexpected(SynthesisError::ResourceLimit));
 			}
 		};
 		qsp_tools::detail::task_runtime::run_session(session);
@@ -1391,25 +1422,25 @@ class SynthesisIssuer final {
 	inline static constexpr auto solve_reflection =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
-					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
+					SynthesisOptions<Real> params) -> ReflectionResult<Real> {
 		return run_solver_session(
 				[&] { return solve_reflection_body(poly, params); });
 	};
 
-	inline static constexpr auto synthesize_qsp =
+	inline static constexpr auto synthesize_phases =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
-					QSPParams<Real> params) -> QSPAngleSynthesisResult<Real> {
+					SynthesisOptions<Real> params) -> PhaseResult<Real> {
 		return run_solver_session(
-				[&] { return synthesize_qsp_body(poly, params); });
+				[&] { return synthesize_phases_body(poly, params); });
 	};
 
-	inline static constexpr auto synthesize_gqsp =
+	inline static constexpr auto synthesize_controls =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
-					QSPParams<Real> params) -> GQSPControlSynthesisResult<Real> {
+					SynthesisOptions<Real> params) -> ControlResult<Real> {
 		return run_solver_session(
-				[&] { return synthesize_gqsp_body(poly, params); });
+				[&] { return synthesize_controls_body(poly, params); });
 	};
 
  private:
@@ -1426,25 +1457,25 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
  public:
 	template <typename Poly>
 	auto solve_reflection(Poly const& poly,
-	                      QSPParams<real_type> params = {}) const
-			-> NLFTReflectionResult<real_type> {
+	                      SynthesisOptions<real_type> params = {}) const
+			-> ReflectionResult<real_type> {
 		return details::SynthesisIssuer::solve_reflection
 		    .template operator()<real_type>(poly, params);
 	}
 
 	template <typename Poly>
-	auto synthesize_qsp_impl(Poly const& poly,
-	                         QSPParams<real_type> params = {}) const
-			-> QSPAngleSynthesisResult<real_type> {
-		return details::SynthesisIssuer::synthesize_qsp
+	auto synthesize_phases_impl(Poly const& poly,
+	                            SynthesisOptions<real_type> params = {}) const
+			-> PhaseResult<real_type> {
+		return details::SynthesisIssuer::synthesize_phases
 		    .template operator()<real_type>(poly, params);
 	}
 
 	template <typename Poly>
-	auto find_qsp_angles_impl(Poly const& poly,
-	                          QSPParams<real_type> params = {}) const
-			-> QSPAngleResult<real_type> {
-		auto report = synthesize_qsp_impl(poly, params);
+	auto find_phases_impl(Poly const& poly,
+	                      SynthesisOptions<real_type> params = {}) const
+			-> std::expected<WxSymmetricPhases<real_type>, SynthesisError> {
+		auto report = synthesize_phases_impl(poly, params);
 		if (!report) {
 			return std::unexpected(report.error());
 		}
@@ -1452,18 +1483,18 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	}
 
 	template <typename Poly>
-	auto synthesize_gqsp_impl(Poly const& poly,
-	                          QSPParams<real_type> params = {}) const
-			-> GQSPControlSynthesisResult<real_type> {
-		return details::SynthesisIssuer::synthesize_gqsp
+	auto synthesize_controls_impl(Poly const& poly,
+	                              SynthesisOptions<real_type> params = {}) const
+			-> ControlResult<real_type> {
+		return details::SynthesisIssuer::synthesize_controls
 		    .template operator()<real_type>(poly, params);
 	}
 
 	template <typename Poly>
-	auto find_gqsp_control_gates_impl(Poly const& poly,
-	                                  QSPParams<real_type> params = {}) const
-			-> GQSPControlResult<real_type> {
-		auto report = synthesize_gqsp_impl(poly, params);
+	auto find_controls_impl(Poly const& poly,
+	                        SynthesisOptions<real_type> params = {}) const
+			-> std::expected<GQSPControlSequence<real_type>, SynthesisError> {
+		auto report = synthesize_controls_impl(poly, params);
 		if (!report) {
 			return std::unexpected(report.error());
 		}

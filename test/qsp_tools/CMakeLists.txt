@@ -161,6 +161,16 @@ function(add_qsp_authority_compile_failure_test name source)
 	)
 endfunction()
 
+# This positive compile target is the canonical 0.4 public interface contract.
+# It is intentionally built directly by the Task 5 RED/GREEN workflow.
+add_library(qsp_0_4_public_interface_probe OBJECT EXCLUDE_FROM_ALL
+	qsp_0_4_public_interface_probe.cpp)
+target_link_libraries(
+	qsp_0_4_public_interface_probe
+	PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
+			qsp_solver qsp_utils
+)
+
 add_remez_compile_failure_test(
 	unsupported_function_specialization
 	remez_unsupported_function_specialization_probe.cpp
@@ -215,6 +225,28 @@ add_qsp_0_3_migration_compile_failure_test(
 	legacy_reflection_gamma_field
 	qsp_legacy_reflection_gamma_field_probe.cpp
 	"legacy public reflection field gamma must remain unavailable"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_weiss_config qsp_legacy_weiss_config_probe.cpp "WeissConfig"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_nlft_state qsp_legacy_nlft_state_probe.cpp "ForwardState"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_solver_options qsp_legacy_solver_options_probe.cpp "QSPParams"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_synthesis_operation qsp_legacy_synthesis_operation_probe.cpp "synthesize_qsp"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_phase_report qsp_legacy_phase_report_probe.cpp "QSPAngleSynthesisReport"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_flat_evidence qsp_legacy_flat_evidence_probe.cpp "response_residual_upper_bound"
+)
+add_qsp_0_3_migration_compile_failure_test(
+	legacy_control_evidence qsp_legacy_control_evidence_probe.cpp
+	"nlft_reflection_response_residual_upper_bound"
 )
 add_qsp_0_3_migration_compile_failure_test(
 	legacy_mutable_storage

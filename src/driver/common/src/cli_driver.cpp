@@ -311,8 +311,8 @@ auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 			poly);
 }
 
-auto qsp_error_to_string(qsp_solvers::QSPError err) -> std::string_view {
-	using enum qsp_solvers::QSPError;
+auto qsp_error_to_string(qsp_solvers::SynthesisError err) -> std::string_view {
+	using enum qsp_solvers::SynthesisError;
 	switch (err) {
 		case ConvergenceFailure:
 			return "convergence failure";

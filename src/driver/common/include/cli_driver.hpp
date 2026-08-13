@@ -160,7 +160,7 @@ struct NonContractiveDiagnostic {
 [[nodiscard]] auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 		-> std::optional<NonContractiveDiagnostic>;
 
-[[nodiscard]] auto qsp_error_to_string(qsp_solvers::QSPError err)
+[[nodiscard]] auto qsp_error_to_string(qsp_solvers::SynthesisError err)
 		-> std::string_view;
 
 [[nodiscard]] auto matrix_to_dense(utils::reader::MatrixFormat const& variant)

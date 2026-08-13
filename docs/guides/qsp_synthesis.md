@@ -7,33 +7,33 @@ core-only build.
 
 ## Pick an output convention first
 
-`NLFTSolver::synthesize_qsp()` is the primary standard-QSP entry point. It
-returns a `QSPAngleSynthesisReport` containing tagged `WxSymmetricPhases`, the
+`NLFTSolver::synthesize_phases()` is the primary standard-QSP entry point. It
+returns a `PhaseSynthesisReport` containing tagged `WxSymmetricPhases`, the
 retained NLFT reflection solve, and two outward bounds:
 
-- `converted_chebyshev_projection_residual_upper_bound()` covers the real and
+- `evidence().projection().upper_bound()` covers the real and
   definite-parity projection after the input has been converted to Chebyshev
   form; and
-- `converted_chebyshev_phase_response_residual_upper_bound()` covers the
+- `evidence().response().upper_bound()` covers the
   exported phase response against that converted Chebyshev polynomial.
 
 Neither bound encloses error introduced by the ordinary basis conversion
 itself. The returned phase type carries the convention; a bare vector of
 angles is not accepted by transform construction.
 
-`NLFTSolver::synthesize_gqsp()` is the primary generalized entry point. It
-returns a `GQSPControlSynthesisReport` containing explicit unitary control
-matrices and retained reflection evidence. Its
-`nlft_reflection_response_residual_upper_bound()` applies only to the
+`NLFTSolver::synthesize_controls()` is the primary generalized entry point. It
+returns a `ControlSynthesisReport` containing explicit unitary control matrices
+and the retained `ReflectionReport`. The bound at
+`reflection().evidence().response().upper_bound()` applies only to the
 normalized Laurent target and recovered NLFT reflection coefficients before
 angle and matrix lowering. It does not certify the returned control matrices.
 The last control already contains the fixed right multiplication that places
 the target polynomial in the upper-left block used by the generalized
 transform implementation.
 
-`find_qsp_angles()` and `find_gqsp_control_gates()` remain compatibility
-adapters. They run the corresponding primary synthesis operation and return
-only the phases or controls, discarding the report.
+`find_phases()` and `find_controls()` are value-only adapters. They run the
+corresponding primary synthesis operation and return only the phases or
+controls, discarding the report.
 
 Both routes share Weiss completion and inverse NLFT. Their mathematical
 contract and phase-lowering details are covered in
@@ -63,12 +63,11 @@ int main() {
 	using qsp_tools::solvers::NLFTSolver;
 
 	Chebyshev<Scalar> target{{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0};
-	auto synthesis = NLFTSolver<Scalar>{}.synthesize_qsp(target);
+	auto synthesis = NLFTSolver<Scalar>{}.synthesize_phases(target);
 	if (!synthesis ||
-	    synthesis->converted_chebyshev_projection_residual_upper_bound() >
-	        synthesis->requested_tolerance() ||
-	    synthesis->converted_chebyshev_phase_response_residual_upper_bound() >
-	        synthesis->requested_tolerance()) {
+	    synthesis->evidence().projection().upper_bound() >
+	        synthesis->tolerance() ||
+	    synthesis->evidence().response().upper_bound() > synthesis->tolerance()) {
 		return 1;
 	}
 
@@ -104,7 +103,7 @@ Jacobi, and Laurent bases. Before synthesis:
    the declared Laurent offset, and the solver rejects negative support rather
    than shifting it to a different polynomial.
 
-The solver reports `QSPError` values rather than throwing for ordinary
+The solver reports `SynthesisError` values rather than throwing for ordinary
 admission or numerical failures. Important categories distinguish invalid
 parameters, an invalid polynomial, basis-conversion failure,
 non-contractivity, convergence failure, numerical instability, and exhausted
@@ -117,7 +116,8 @@ silently rescaling it. A target such as \f$0.6z^2-0.3\f$ has supremum at most
 precondition, not a statement about whether either polynomial is a useful
 approximation for an application.
 
-`QSPParams` exposes `max_grid_size`, `max_workspace_bytes`, and `max_work` in
+`SynthesisOptions` exposes `max_grid_size`, `max_workspace_bytes`, and
+`max_work` in
 addition to its tolerance and iteration cap. For NLFT synthesis,
 `max_iterations` caps Weiss spectral-factorization attempts only; it is not a
 certified-norm refinement cap. (`approximate()` uses the same field for its
@@ -130,7 +130,7 @@ not deduct from a shared or aggregate budget.
 
 If norm admission stops at a resource boundary before deciding the strict
 contractivity margin, its retained grid, workspace, or work evidence maps to
-the corresponding Weiss limit and then to `QSPError::ResourceLimit`. A stop at
+the corresponding Weiss limit and then to `SynthesisError::ResourceLimit`. A stop at
 that boundary does not itself forbid synthesis: when the enclosure's
 conservative upper bound already proves the target below `1 - tolerance`,
 factorization may proceed with the retained evidence.
@@ -142,19 +142,18 @@ Generalized synthesis also preflights the returned gate storage against
 recurrence-vector, and conversion-matrix buffers plus modeled conversion work
 before basis conversion. That model also excludes Eigen- and FFT-backend-private
 scratch. Grid, workspace, or work exhaustion, arithmetic size overflow, and
-allocation failure are reported as `QSPError::ResourceLimit` at the solver
+allocation failure are reported as `SynthesisError::ResourceLimit` at the solver
 boundary.
 
 ## Reading retained evidence
 
-Both primary reports own an `NLFTReflectionSolution`. Its
-`completion_report()` exposes `sup_norm_enclosure()`,
-`contractivity_gap_lower_bound()`, and
-`unit_circle_residual_upper_bound()`, together with the termination reason,
-iteration count, final and peak grid/workspace figures, and logical work. The
-reflection solution also provides outward coefficient-l1 bounds for
-reconstruction of the paired Laurent responses and for the target response
-alone.
+Both primary reports own a `ReflectionReport`. Its `completion()` report
+groups certified state under `admission()`, `residual()`, and `resources()`.
+For example, the disc-norm enclosure is available through
+`admission().norm_enclosure()`, the contractivity margin through
+`admission().gap_lower_bound()`, and the completion residual through
+`residual().upper_bound()`. The reflection report groups outward
+coefficient-l1 reconstruction and target-response bounds under `evidence()`.
 
 These bounds have deliberately different scopes. Standard synthesis verifies
 the actual exported phase response and combines it with the converted
@@ -163,36 +162,29 @@ evidence before reflection coefficients are lowered through `atan`, `arg`, and
 the control-matrix construction. Generalized control action is therefore
 tested numerically, not certified by the reflection bound.
 
-### Migrating to 0.3
+### Migrating to 0.4
 
-Version 0.3 makes four source-level changes so certified state and typed
-failures cannot be detached from the invariants that justify them:
+Version 0.4 deliberately shortens the QSP-pipeline API and groups evidence by
+scope. There are no deprecated aliases: qualify the concise types through
+`weiss`, `nlft`, or `solvers` and update call sites as one source migration.
 
-- `NLFTReflectionSolution` is now an immutable evidence owner. Replace the old
-  public fields `solution.a`, `solution.b`, and `solution.gamma` with
-  `solution.a()`, `solution.b()`, and `solution.gamma()`. Use
-  `completion_report()` for the retained norm, residual, resource, and
-  termination evidence.
-- Mutable `Polynomial::coeffs_dense()` and non-Laurent `coeffs()` return
-  non-resizable Eigen views rather than resize-capable `Vec&` references.
-  Existing element updates continue to work. Use `set_coefficient()` or the
-  typed polynomial factories when an exponent range must grow; those paths
-  reject exponent/resource overflow without invalidating the polynomial.
-- `weiss::completion()` now returns
-  `expected<WeissCompletionReport<Scalar>, WeissError>` rather than the factor
-  polynomial directly. Replace `auto a = *completion(...)` with a checked
-  result and read the factor through `result->a()`; the report also retains the
-  certified norm, gap, residual, termination, and resource evidence.
-- `weiss::laurent_interpolation()` now returns
-  `expected<Laurent<Scalar>, WeissError>`. Check the result before dereferencing
-  it so empty, non-finite, or unrepresentable sampling inputs remain typed
-  failures rather than escaping through exceptions or invalid values.
+| 0.3 spelling | 0.4 spelling |
+|---|---|
+| `weiss::WeissConfig` | `weiss::Options` |
+| `weiss::WeissError` | `weiss::Error` |
+| `weiss::completion()` | `weiss::complete()` |
+| `weiss::laurent_interpolation()` | `weiss::interpolate_laurent()` |
+| `solvers::QSPParams` | `solvers::SynthesisOptions` |
+| `solvers::QSPError` | `solvers::SynthesisError` |
+| `synthesize_qsp()` / `synthesize_gqsp()` | `synthesize_phases()` / `synthesize_controls()` |
+| `find_qsp_angles()` / `find_gqsp_control_gates()` | `find_phases()` / `find_controls()` |
 
-The old `solution.a`, `solution.b`, and `solution.gamma` field spellings are
-compile-failure checked independently, as is the resize-capable-reference
-spelling, so later releases cannot accidentally reintroduce those unsafe
-surfaces. The Weiss unit tests compile-check both new expected value types for
-all supported production endpoints.
+Weiss factors are read through `CompletionReport::factor()`. NLFT forward
+results use `ScatteringPair::a` and `ScatteringPair::b`; inverse results use
+`Factorization::reflection_coefficients`, `xi`, and `eta`. Reflection,
+projection, and response bounds now live in their immutable typed evidence
+groups instead of long flat accessors. Mutation-sensitive compile probes keep
+representative 0.3 spellings unavailable.
 
 For JSON polynomial payloads, the driver performs the same construction. The
 schema is:

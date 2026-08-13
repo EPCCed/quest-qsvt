@@ -58,9 +58,9 @@ struct BenchMetrics {
 	std::size_t gamma_count = 0;
 };
 
-inline auto qsp_error_to_string(qsp_tools::solvers::QSPError err)
+inline auto qsp_error_to_string(qsp_tools::solvers::SynthesisError err)
 		-> std::string {
-	using enum qsp_tools::solvers::QSPError;
+	using enum qsp_tools::solvers::SynthesisError;
 	switch (err) {
 		case ConvergenceFailure:
 			return "ConvergenceFailure";
@@ -82,9 +82,8 @@ inline auto qsp_error_to_string(qsp_tools::solvers::QSPError err)
 	return "UnknownError";
 }
 
-inline auto nlft_error_to_string(qsp_tools::nlft::NLFTError err)
-		-> std::string {
-	using enum qsp_tools::nlft::NLFTError;
+inline auto nlft_error_to_string(qsp_tools::nlft::Error err) -> std::string {
+	using enum qsp_tools::nlft::Error;
 	switch (err) {
 		case InvalidInput:
 			return "InvalidInput";
@@ -97,7 +96,7 @@ inline auto nlft_error_to_string(qsp_tools::nlft::NLFTError err)
 		case ResourceLimit:
 			return "ResourceLimit";
 	}
-	return "UnknownNLFTError";
+	return "UnknownError";
 }
 
 inline auto polynomial_error_to_string(
@@ -126,9 +125,8 @@ inline auto polynomial_error_to_string(
 	return "UnknownPolynomialError";
 }
 
-inline auto weiss_error_to_string(qsp_tools::weiss::WeissError err)
-		-> std::string {
-	using enum qsp_tools::weiss::WeissError;
+inline auto weiss_error_to_string(qsp_tools::weiss::Error err) -> std::string {
+	using enum qsp_tools::weiss::Error;
 	switch (err) {
 		case InvalidConfiguration:
 			return "InvalidConfiguration";
@@ -163,7 +161,7 @@ inline auto weiss_error_to_string(qsp_tools::weiss::WeissError err)
 		case NotConverged:
 			return "NotConverged";
 	}
-	return "UnknownWeissError";
+	return "UnknownError";
 }
 
 inline auto parse_basis_params(CorpusCase const& item)
@@ -223,11 +221,12 @@ inline auto prepend_zeros(Eigen::VectorX<scalar_type> const& coeffs, int n)
 }
 
 template <typename SourcePoly>
-inline auto convert_basis_to_monomial(SourcePoly&& source_poly,
+inline auto convert_basis_to_monomial(SourcePoly&& source_polynomial,
                                       std::string_view source_basis)
 		-> std::expected<monomial_poly, std::string> {
 	auto monomial_res =
-			source_poly.template convert_to<qsp_tools::polynomial::Basis::Monomial>();
+			source_polynomial
+					.template convert_to<qsp_tools::polynomial::Basis::Monomial>();
 	if (!monomial_res) {
 		return std::unexpected(
 				fmt::format("{}->monomial conversion failed: {}", source_basis,
@@ -353,12 +352,12 @@ inline auto canonicalize_scattering_target(laurent_poly target)
 		return std::unexpected("invalid scattering target support or coefficient");
 	}
 
-	auto const source_support_shift = target.offset();
-	if (source_support_shift == std::numeric_limits<int>::min()) {
+	auto const support_shift = target.offset();
+	if (support_shift == std::numeric_limits<int>::min()) {
 		return std::unexpected("scattering target support cannot be canonicalized");
 	}
-	if (source_support_shift != 0) {
-		if (!target.try_shift(-source_support_shift)) {
+	if (support_shift != 0) {
+		if (!target.try_shift(-support_shift)) {
 			return std::unexpected(
 					"scattering target support cannot be canonicalized");
 		}
@@ -423,12 +422,12 @@ inline auto compute_kernel_metrics(
 	auto const& poly_b = *canonical_b_res;
 
 	double const tol = tol_override.value_or(recommended_tolerance(degree));
-	auto a_res = qsp_tools::weiss::completion(poly_b, tol);
+	auto a_res = qsp_tools::weiss::complete(poly_b, tol);
 	if (!a_res) {
 		return std::unexpected("weiss completion failed: " +
 		                       weiss_error_to_string(a_res.error()));
 	}
-	auto const& poly_a = a_res->a();
+	auto const& poly_a = a_res->factor();
 
 	auto aa_res = poly_a * poly_a.conjugate();
 	if (!aa_res) {
@@ -460,16 +459,16 @@ inline auto compute_kernel_metrics(
 		return std::unexpected("inverse_transform failed: " +
 		                       nlft_error_to_string(inv_res.error()));
 	}
-	auto const& gamma = inv_res->gamma;
+	auto const& reflection_coefficients = inv_res->reflection_coefficients;
 
-	auto fwd_res = qsp_tools::nlft::forward_transform(gamma);
+	auto fwd_res = qsp_tools::nlft::forward_transform(reflection_coefficients);
 	if (!fwd_res) {
 		return std::unexpected("forward_transform failed: " +
 		                       nlft_error_to_string(fwd_res.error()));
 	}
 
-	auto const& a2 = fwd_res->a_poly;
-	auto const& b2 = fwd_res->b_poly;
+	auto const& a2 = fwd_res->a;
+	auto const& b2 = fwd_res->b;
 	auto const a_difference = a2 - poly_a;
 	auto const b_difference = b2 - poly_b;
 	if (!a_difference || !b_difference) {
@@ -484,29 +483,32 @@ inline auto compute_kernel_metrics(
 			.completion_error_l2 = completion_error,
 			.inlft_error_l2 = inlft_error_l2,
 			.inlft_error_linf = inlft_error_linf,
-			.gamma_count = gamma.size(),
+			.gamma_count = reflection_coefficients.size(),
 	};
 }
 
-inline auto run_solver_once(poly_variant const& poly,
-                            int degree,
-                            std::optional<qsp_tools::solvers::QSPParams<double>>
-                                params_override = std::nullopt)
+inline auto run_solver_once(
+		poly_variant const& poly,
+		int degree,
+		std::optional<qsp_tools::solvers::SynthesisOptions<double>>
+				params_override = std::nullopt)
 		-> std::expected<std::size_t, std::string> {
 	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
 	auto params =
-			params_override.value_or(qsp_tools::solvers::QSPParams<double>{});
+			params_override.value_or(qsp_tools::solvers::SynthesisOptions<double>{});
 	if (!params_override.has_value()) {
 		params.tolerance = recommended_tolerance(degree);
 	}
 
 	auto controls_res = std::visit(
-			[&](auto const& p) -> qsp_tools::solvers::GQSPControlResult<double> {
-				return solver.find_gqsp_control_gates(p, params);
+			[&](auto const& p)
+					-> std::expected<qsp_tools::solvers::GQSPControlSequence<double>,
+	                         qsp_tools::solvers::SynthesisError> {
+				return solver.find_controls(p, params);
 			},
 			poly);
 	if (!controls_res) {
-		return std::unexpected("find_gqsp_control_gates failed: " +
+		return std::unexpected("find_controls failed: " +
 		                       qsp_error_to_string(controls_res.error()));
 	}
 	return controls_res->gates.size();

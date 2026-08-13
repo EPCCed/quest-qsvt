@@ -25,7 +25,8 @@
 
 using namespace qsp_tools;
 using namespace Catch;
-TEST_CASE("Laurent Polynomial Computation Test", "[unit][weiss][laurent]") {
+TEST_CASE("Laurent interpolation reconstructs the sampled polynomial",
+          "[unit][weiss][laurent]") {
 	using La = polynomial::Laurent<std::complex<double>>;
 
 	Eigen::Index N = 8;
@@ -39,7 +40,7 @@ TEST_CASE("Laurent Polynomial Computation Test", "[unit][weiss][laurent]") {
 			points.data(), static_cast<Eigen::Index>(points.size()));
 
 	// Compute the Laurent polynomial using laurent_from_circle
-	auto interpolation = weiss::laurent_interpolation(point_vec);
+	auto interpolation = weiss::interpolate_laurent(point_vec);
 	REQUIRE(interpolation.has_value());
 	auto poly = std::move(interpolation).value();
 	poly.trim();
@@ -56,7 +57,6 @@ TEST_CASE("Laurent Polynomial Computation Test", "[unit][weiss][laurent]") {
 	REQUIRE_THAT(test::support::range_abs_diffs(orig_coeffs, poly_coeffs),
 	             Matchers::AllMatch(Matchers::WithinAbs(0.0, 1e-6)));
 }
-
 TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
                    "[unit][weiss][laurent][interpolation]",
                    float,
@@ -67,10 +67,10 @@ TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
 	using Poly = polynomial::Laurent<Scalar>;
 	using Vec = Eigen::VectorX<Scalar>;
 	using InterpolationResult =
-			decltype(weiss::laurent_interpolation(std::declval<Vec const&>()));
+			decltype(weiss::interpolate_laurent(std::declval<Vec const&>()));
 
-	STATIC_REQUIRE(std::same_as<InterpolationResult,
-	                            std::expected<Poly, weiss::WeissError>>);
+	STATIC_REQUIRE(
+			std::same_as<InterpolationResult, std::expected<Poly, weiss::Error>>);
 
 	auto const tolerance = Real{256} * std::numeric_limits<Real>::epsilon();
 
@@ -79,7 +79,7 @@ TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
 		Vec points(1);
 		points[0] = expected;
 
-		auto interpolation = weiss::laurent_interpolation(points);
+		auto interpolation = weiss::interpolate_laurent(points);
 
 		REQUIRE(interpolation.has_value());
 		CHECK(interpolation->offset() == 0);
@@ -103,7 +103,7 @@ TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
 					Scalar{rho * std::cos(theta), rho * std::sin(theta)});
 		}
 
-		auto interpolation = weiss::laurent_interpolation(points, rho, theta0);
+		auto interpolation = weiss::interpolate_laurent(points, rho, theta0);
 
 		REQUIRE(interpolation.has_value());
 		CHECK(interpolation->offset() == -1);
@@ -122,9 +122,9 @@ TEST_CASE("Laurent interpolation rejects invalid sampling data",
 	using Vec = Eigen::VectorX<Scalar>;
 
 	Vec const empty;
-	auto empty_result = weiss::laurent_interpolation(empty);
+	auto empty_result = weiss::interpolate_laurent(empty);
 	REQUIRE_FALSE(empty_result.has_value());
-	CHECK(empty_result.error() == weiss::WeissError::InvalidInterpolationInput);
+	CHECK(empty_result.error() == weiss::Error::InvalidInterpolationInput);
 
 	Vec finite(1);
 	finite[0] = Scalar{0.25, -0.125};
@@ -134,51 +134,51 @@ TEST_CASE("Laurent interpolation rejects invalid sampling data",
 					 std::numeric_limits<double>::infinity(),
 					 std::numeric_limits<double>::quiet_NaN(),
 			 }) {
-		auto result = weiss::laurent_interpolation(finite, radius);
+		auto result = weiss::interpolate_laurent(finite, radius);
 		INFO("radius=" << radius);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::WeissError::InvalidInterpolationInput);
+		CHECK(result.error() == weiss::Error::InvalidInterpolationInput);
 	}
 
-	auto bad_angle = weiss::laurent_interpolation(
+	auto bad_angle = weiss::interpolate_laurent(
 			finite, 1.0, std::numeric_limits<double>::quiet_NaN());
 	REQUIRE_FALSE(bad_angle.has_value());
-	CHECK(bad_angle.error() == weiss::WeissError::InvalidInterpolationInput);
+	CHECK(bad_angle.error() == weiss::Error::InvalidInterpolationInput);
 
 	Vec non_finite(1);
 	non_finite[0] = Scalar{std::numeric_limits<double>::infinity(), 0.0};
-	auto bad_point = weiss::laurent_interpolation(non_finite);
+	auto bad_point = weiss::interpolate_laurent(non_finite);
 	REQUIRE_FALSE(bad_point.has_value());
-	CHECK(bad_point.error() == weiss::WeissError::NonFiniteInput);
+	CHECK(bad_point.error() == weiss::Error::NonFiniteInput);
 }
 
 TEST_CASE("Weiss resource boundaries preserve allocation categories",
           "[unit][weiss][resource][allocation]") {
-	using Result = std::expected<int, weiss::WeissError>;
+	using Result = std::expected<int, weiss::Error>;
 
 	auto const bad_alloc_result = weiss::details::translate_resource_exceptions(
 			[]() -> Result { throw std::bad_alloc{}; });
 	REQUIRE_FALSE(bad_alloc_result);
-	CHECK(bad_alloc_result.error() == weiss::WeissError::AllocationFailure);
+	CHECK(bad_alloc_result.error() == weiss::Error::AllocationFailure);
 
 	auto const length_error_result =
 			weiss::details::translate_resource_exceptions(
 					[]() -> Result { throw std::length_error{"injected length error"}; });
 	REQUIRE_FALSE(length_error_result);
-	CHECK(length_error_result.error() == weiss::WeissError::ResourceOverflow);
+	CHECK(length_error_result.error() == weiss::Error::ResourceOverflow);
 }
 
 TEST_CASE("Weiss preserves polynomial evaluation resource categories",
           "[unit][weiss][resource][polynomial]") {
 	CHECK(weiss::details::map_polynomial_failure(
 						polynomial::PolynomialError::AllocationFailure) ==
-	      weiss::WeissError::AllocationFailure);
+	      weiss::Error::AllocationFailure);
 	CHECK(weiss::details::map_polynomial_failure(
 						polynomial::PolynomialError::ResourceOverflow) ==
-	      weiss::WeissError::ResourceOverflow);
+	      weiss::Error::ResourceOverflow);
 	CHECK(weiss::details::map_polynomial_failure(
 						polynomial::PolynomialError::ExponentRangeOverflow) ==
-	      weiss::WeissError::ResourceOverflow);
+	      weiss::Error::ResourceOverflow);
 }
 
 TEMPLATE_TEST_CASE("Weiss exact constant completion retains certified evidence",
@@ -189,12 +189,12 @@ TEMPLATE_TEST_CASE("Weiss exact constant completion retains certified evidence",
 	using Real = TestType;
 	using Scalar = std::complex<Real>;
 	using Poly = polynomial::Laurent<Scalar>;
-	using Report = weiss::WeissCompletionReport<Scalar>;
-	using Result = weiss::WeissResult<Scalar>;
+	using Report = weiss::CompletionReport<Scalar>;
+	using Result = weiss::CompletionResult<Scalar>;
 
 	STATIC_REQUIRE(std::same_as<typename Result::value_type, Report>);
-	STATIC_REQUIRE(
-			std::same_as<decltype(std::declval<Report const&>().a()), Poly const&>);
+	STATIC_REQUIRE(std::same_as<decltype(std::declval<Report const&>().factor()),
+	                            Poly const&>);
 	STATIC_REQUIRE_FALSE(std::is_default_constructible_v<Report>);
 	STATIC_REQUIRE_FALSE(std::is_copy_assignable_v<Report>);
 	STATIC_REQUIRE_FALSE(std::is_move_assignable_v<Report>);
@@ -203,40 +203,40 @@ TEMPLATE_TEST_CASE("Weiss exact constant completion retains certified evidence",
 
 	SECTION("zero") {
 		Poly const b({Scalar{}}, 0);
-		auto result = weiss::completion(b, tolerance);
+		auto result = weiss::complete(b, tolerance);
 
 		REQUIRE(result.has_value());
 		auto const& report = *result;
-		CHECK(report.termination() == weiss::WeissTermination::ExactConstant);
-		CHECK(report.a().offset() == 0);
-		REQUIRE(report.a().size() == 1);
-		CHECK(report.a().at(0) == Scalar{Real{1}, Real{}});
-		CHECK(report.sup_norm_enclosure().lower_bound() == Real{});
-		CHECK(report.sup_norm_enclosure().upper_bound() == Real{});
-		CHECK(report.contractivity_gap_lower_bound() > tolerance);
-		CHECK(report.unit_circle_residual_upper_bound() <= tolerance);
-		CHECK(report.iterations() == 0);
-		CHECK(report.final_grid_size() == 0);
-		CHECK(report.peak_grid_size() == 0);
-		CHECK(report.final_workspace_bytes() == 0);
-		CHECK(report.peak_workspace_bytes() == 0);
-		CHECK(report.work() > 0);
+		CHECK(report.termination() == weiss::Termination::ExactConstant);
+		CHECK(report.factor().offset() == 0);
+		REQUIRE(report.factor().size() == 1);
+		CHECK(report.factor().at(0) == Scalar{Real{1}, Real{}});
+		CHECK(report.admission().norm_enclosure().lower_bound() == Real{});
+		CHECK(report.admission().norm_enclosure().upper_bound() == Real{});
+		CHECK(report.admission().gap_lower_bound() > tolerance);
+		CHECK(report.residual().upper_bound() <= tolerance);
+		CHECK(report.resources().iterations() == 0);
+		CHECK(report.resources().final_grid_size() == 0);
+		CHECK(report.resources().peak_grid_size() == 0);
+		CHECK(report.resources().final_workspace_bytes() == 0);
+		CHECK(report.resources().peak_workspace_bytes() == 0);
+		CHECK(report.resources().work() > 0);
 	}
 
 	SECTION("nonzero complex constant") {
 		Poly const b({Scalar{Real{0.3}, Real{0.4}}}, 0);
-		auto result = weiss::completion(b, tolerance);
+		auto result = weiss::complete(b, tolerance);
 
 		REQUIRE(result.has_value());
 		auto const& report = *result;
-		CHECK(report.termination() == weiss::WeissTermination::ExactConstant);
-		CHECK(std::abs(report.a().at(0) - Scalar{std::sqrt(Real{0.75}), Real{}}) <=
-		      tolerance);
-		CHECK(report.sup_norm_enclosure().lower_bound() <= Real{0.5});
-		CHECK(report.sup_norm_enclosure().upper_bound() >= Real{0.5});
-		CHECK(report.contractivity_gap_lower_bound() > tolerance);
-		CHECK(report.unit_circle_residual_upper_bound() <= tolerance);
-		CHECK(report.iterations() == 0);
+		CHECK(report.termination() == weiss::Termination::ExactConstant);
+		CHECK(std::abs(report.factor().at(0) -
+		               Scalar{std::sqrt(Real{0.75}), Real{}}) <= tolerance);
+		CHECK(report.admission().norm_enclosure().lower_bound() <= Real{0.5});
+		CHECK(report.admission().norm_enclosure().upper_bound() >= Real{0.5});
+		CHECK(report.admission().gap_lower_bound() > tolerance);
+		CHECK(report.residual().upper_bound() <= tolerance);
+		CHECK(report.resources().iterations() == 0);
 	}
 }
 
@@ -245,13 +245,12 @@ TEST_CASE("Weiss completion validates its full public contract",
 	using Scalar = std::complex<double>;
 	using Poly = polynomial::Laurent<Scalar>;
 
-	auto const legacy_config = weiss::WeissConfig{7, true};
-	CHECK(legacy_config.max_iterations == 7);
-	CHECK(legacy_config.verbose);
-	CHECK(legacy_config.max_grid_size == weiss::WeissConfig{}.max_grid_size);
-	CHECK(legacy_config.max_workspace_bytes ==
-	      weiss::WeissConfig{}.max_workspace_bytes);
-	CHECK(legacy_config.max_work == weiss::WeissConfig{}.max_work);
+	auto const options = weiss::Options{7, true};
+	CHECK(options.max_iterations == 7);
+	CHECK(options.verbose);
+	CHECK(options.max_grid_size == weiss::Options{}.max_grid_size);
+	CHECK(options.max_workspace_bytes == weiss::Options{}.max_workspace_bytes);
+	CHECK(options.max_work == weiss::Options{}.max_work);
 
 	Poly const valid({Scalar{0.25, 0.0}}, 0);
 	for (double const tolerance : {
@@ -261,52 +260,52 @@ TEST_CASE("Weiss completion validates its full public contract",
 					 std::numeric_limits<double>::infinity(),
 					 std::numeric_limits<double>::quiet_NaN(),
 			 }) {
-		auto result = weiss::completion(valid, tolerance);
+		auto result = weiss::complete(valid, tolerance);
 		INFO("tolerance=" << tolerance);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::WeissError::InvalidConfiguration);
+		CHECK(result.error() == weiss::Error::InvalidConfiguration);
 	}
 
-	auto check_invalid_config = [&valid](weiss::WeissConfig config) {
-		auto result = weiss::completion(valid, 1e-8, config);
+	auto check_invalid_config = [&valid](weiss::Options config) {
+		auto result = weiss::complete(valid, 1e-8, config);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::WeissError::InvalidConfiguration);
+		CHECK(result.error() == weiss::Error::InvalidConfiguration);
 	};
 	{
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_iterations = 0;
 		check_invalid_config(config);
 	}
 	{
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_grid_size = 0;
 		check_invalid_config(config);
 	}
 	{
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_workspace_bytes = 0;
 		check_invalid_config(config);
 	}
 	{
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_work = 0;
 		check_invalid_config(config);
 	}
 
-	auto empty = weiss::completion(Poly{}, 1e-8);
+	auto empty = weiss::complete(Poly{}, 1e-8);
 	REQUIRE_FALSE(empty.has_value());
-	CHECK(empty.error() == weiss::WeissError::InvalidPolynomial);
+	CHECK(empty.error() == weiss::Error::InvalidPolynomial);
 
 	Poly const non_finite({Scalar{std::numeric_limits<double>::quiet_NaN(), 0.0}},
 	                      0);
-	auto bad_coefficient = weiss::completion(non_finite, 1e-8);
+	auto bad_coefficient = weiss::complete(non_finite, 1e-8);
 	REQUIRE_FALSE(bad_coefficient.has_value());
-	CHECK(bad_coefficient.error() == weiss::WeissError::NonFiniteInput);
+	CHECK(bad_coefficient.error() == weiss::Error::NonFiniteInput);
 
 	Poly const non_analytic{{Scalar{0.1, 0.0}, Scalar{0.2, 0.0}}, -1};
-	auto negative_support = weiss::completion(non_analytic, 1e-8);
+	auto negative_support = weiss::complete(non_analytic, 1e-8);
 	REQUIRE_FALSE(negative_support.has_value());
-	CHECK(negative_support.error() == weiss::WeissError::NonAnalyticPolynomial);
+	CHECK(negative_support.error() == weiss::Error::NonAnalyticPolynomial);
 
 	auto overflowing_support = Poly::create({Scalar{0.1, 0.0}, Scalar{0.2, 0.0}},
 	                                        std::numeric_limits<int>::max());
@@ -318,24 +317,22 @@ TEST_CASE("Weiss completion validates its full public contract",
 TEST_CASE("Weiss preserves certified norm resource failures",
           "[unit][weiss][completion][errors]") {
 	using polynomial::SupNormFailure;
-	using weiss::WeissError;
+	using weiss::Error;
 
 	CHECK(weiss::details::map_sup_norm_failure(
-						SupNormFailure::ResourceOverflow) == WeissError::ResourceOverflow);
+						SupNormFailure::ResourceOverflow) == Error::ResourceOverflow);
 	CHECK(weiss::details::map_sup_norm_failure(
-						SupNormFailure::AccountingOverflow) ==
-	      WeissError::ResourceOverflow);
-	CHECK(
-			weiss::details::map_sup_norm_failure(SupNormFailure::AllocationFailure) ==
-			WeissError::AllocationFailure);
+						SupNormFailure::AccountingOverflow) == Error::ResourceOverflow);
+	CHECK(weiss::details::map_sup_norm_failure(
+						SupNormFailure::AllocationFailure) == Error::AllocationFailure);
 	CHECK(weiss::details::map_sup_norm_failure(
 						SupNormFailure::DirectedRoundingFailure) ==
-	      WeissError::DirectedRoundingFailure);
+	      Error::DirectedRoundingFailure);
 	CHECK(weiss::details::map_sup_norm_failure(
 						SupNormFailure::OutwardArithmeticFailure) ==
-	      WeissError::OutwardArithmeticFailure);
+	      Error::OutwardArithmeticFailure);
 	CHECK(weiss::details::map_sup_norm_failure(SupNormFailure::InvalidInput) ==
-	      WeissError::SupNormFailure);
+	      Error::SupNormFailure);
 }
 
 TEST_CASE("Weiss completion separates noncontractive from unresolved margin",
@@ -343,14 +340,13 @@ TEST_CASE("Weiss completion separates noncontractive from unresolved margin",
 	using Scalar = std::complex<double>;
 	using Poly = polynomial::Laurent<Scalar>;
 
-	auto noncontractive = weiss::completion(Poly({Scalar{1.0, 0.0}}, 0), 1e-6);
+	auto noncontractive = weiss::complete(Poly({Scalar{1.0, 0.0}}, 0), 1e-6);
 	REQUIRE_FALSE(noncontractive.has_value());
-	CHECK(noncontractive.error() == weiss::WeissError::InvalidPolynomial);
+	CHECK(noncontractive.error() == weiss::Error::InvalidPolynomial);
 
-	auto insufficient = weiss::completion(Poly({Scalar{0.9995, 0.0}}, 0), 1e-3);
+	auto insufficient = weiss::complete(Poly({Scalar{0.9995, 0.0}}, 0), 1e-3);
 	REQUIRE_FALSE(insufficient.has_value());
-	CHECK(insufficient.error() ==
-	      weiss::WeissError::InsufficientContractivityMargin);
+	CHECK(insufficient.error() == weiss::Error::InsufficientContractivityMargin);
 }
 
 TEST_CASE("Weiss completion certifies residual and bounded work",
@@ -359,28 +355,30 @@ TEST_CASE("Weiss completion certifies residual and bounded work",
 	using Poly = polynomial::Laurent<Scalar>;
 
 	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
-	auto result = weiss::completion(b, 1e-10);
+	auto result = weiss::complete(b, 1e-10);
 
 	REQUIRE(result.has_value());
 	auto const& report = *result;
-	CHECK(report.termination() == weiss::WeissTermination::CertifiedResidual);
-	CHECK(report.sup_norm_enclosure().lower_bound() <= 0.25);
-	CHECK(report.sup_norm_enclosure().upper_bound() >= 0.25);
-	CHECK(report.contractivity_gap_lower_bound() > 1e-10);
-	CHECK(report.unit_circle_residual_upper_bound() <= 1e-10);
-	CHECK(report.iterations() >= 1);
-	CHECK(report.final_grid_size() >= 2);
-	CHECK(report.peak_grid_size() >= report.final_grid_size());
-	CHECK(report.final_workspace_bytes() > 0);
-	CHECK(report.peak_workspace_bytes() >= report.final_workspace_bytes());
-	CHECK(report.work() > 0);
+	CHECK(report.termination() == weiss::Termination::CertifiedResidual);
+	CHECK(report.admission().norm_enclosure().lower_bound() <= 0.25);
+	CHECK(report.admission().norm_enclosure().upper_bound() >= 0.25);
+	CHECK(report.admission().gap_lower_bound() > 1e-10);
+	CHECK(report.residual().upper_bound() <= 1e-10);
+	CHECK(report.resources().iterations() >= 1);
+	CHECK(report.resources().final_grid_size() >= 2);
+	CHECK(report.resources().peak_grid_size() >=
+	      report.resources().final_grid_size());
+	CHECK(report.resources().final_workspace_bytes() > 0);
+	CHECK(report.resources().peak_workspace_bytes() >=
+	      report.resources().final_workspace_bytes());
+	CHECK(report.resources().work() > 0);
 
 	for (int sample = 0; sample < 64; ++sample) {
 		auto const theta = 2.0 * std::numbers::pi * double(sample) / 64.0;
 		Scalar const z{std::cos(theta), std::sin(theta)};
-		auto const residual = std::abs(std::norm(report.a().evaluate(z)) +
+		auto const residual = std::abs(std::norm(report.factor().evaluate(z)) +
 		                               std::norm(b.evaluate(z)) - 1.0);
-		CHECK(residual <= report.unit_circle_residual_upper_bound() +
+		CHECK(residual <= report.residual().upper_bound() +
 		                      64.0 * std::numeric_limits<double>::epsilon());
 	}
 }
@@ -394,21 +392,21 @@ TEST_CASE(
 	auto constexpr tolerance = 1e-10;
 	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
 
-	auto baseline = weiss::completion(b, tolerance);
+	auto baseline = weiss::complete(b, tolerance);
 	REQUIRE(baseline.has_value());
-	REQUIRE(baseline->peak_grid_size() > 0);
-	REQUIRE(baseline->peak_workspace_bytes() > 0);
-	REQUIRE(baseline->work() > 0);
+	REQUIRE(baseline->resources().peak_grid_size() > 0);
+	REQUIRE(baseline->resources().peak_workspace_bytes() > 0);
+	REQUIRE(baseline->resources().work() > 0);
 
-	auto config = weiss::WeissConfig{};
-	config.max_iterations = baseline->iterations();
-	config.max_grid_size = baseline->peak_grid_size();
-	config.max_workspace_bytes = baseline->peak_workspace_bytes();
-	config.max_work = baseline->work();
-	auto limited = weiss::completion(b, tolerance, config);
+	auto config = weiss::Options{};
+	config.max_iterations = baseline->resources().iterations();
+	config.max_grid_size = baseline->resources().peak_grid_size();
+	config.max_workspace_bytes = baseline->resources().peak_workspace_bytes();
+	config.max_work = baseline->resources().work();
+	auto limited = weiss::complete(b, tolerance, config);
 
 	REQUIRE(limited.has_value());
-	auto const& enclosure = limited->sup_norm_enclosure();
+	auto const& enclosure = limited->admission().norm_enclosure();
 	auto const& norm_config = enclosure.config();
 	CHECK(norm_config.maximum_grid_size() == config.max_grid_size);
 	CHECK(norm_config.maximum_workspace_bytes() == config.max_workspace_bytes);
@@ -420,12 +418,13 @@ TEST_CASE(
 	      polynomial::SupNormConfig<double>{}.maximum_refinements());
 	CHECK_FALSE(enclosure.resource_evidence().has_value());
 	CHECK(enclosure.upper_bound() < 1.0 - tolerance);
-	CHECK(limited->iterations() <= config.max_iterations);
-	CHECK(limited->peak_grid_size() <= config.max_grid_size);
-	CHECK(limited->peak_workspace_bytes() <= config.max_workspace_bytes);
-	CHECK(limited->work() <= config.max_work);
+	CHECK(limited->resources().iterations() <= config.max_iterations);
+	CHECK(limited->resources().peak_grid_size() <= config.max_grid_size);
+	CHECK(limited->resources().peak_workspace_bytes() <=
+	      config.max_workspace_bytes);
+	CHECK(limited->resources().work() <= config.max_work);
 	REQUIRE(enclosure.work().total_work_units() > 0);
-	CHECK(enclosure.work().total_work_units() + limited->work() >
+	CHECK(enclosure.work().total_work_units() + limited->resources().work() >
 	      config.max_work);
 }
 
@@ -439,27 +438,26 @@ TEST_CASE("Weiss maps undecided certified norm resource evidence",
 	Poly const unresolved{{Scalar{0.4, 0.0}, Scalar{0.4, 0.0}, Scalar{-0.4, 0.0}},
 	                      0};
 
-	auto check = [&unresolved](weiss::WeissConfig config,
-	                           weiss::WeissError expected) {
-		auto result = weiss::completion(unresolved, 1e-10, config);
+	auto check = [&unresolved](weiss::Options config, weiss::Error expected) {
+		auto result = weiss::complete(unresolved, 1e-10, config);
 		REQUIRE_FALSE(result.has_value());
 		CHECK(result.error() == expected);
 	};
 
 	SECTION("grid") {
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_grid_size = 1;
-		check(config, weiss::WeissError::GridLimit);
+		check(config, weiss::Error::GridLimit);
 	}
 	SECTION("workspace") {
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_workspace_bytes = 1;
-		check(config, weiss::WeissError::WorkspaceLimit);
+		check(config, weiss::Error::WorkspaceLimit);
 	}
 	SECTION("work") {
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_work = 1;
-		check(config, weiss::WeissError::WorkLimit);
+		check(config, weiss::Error::WorkLimit);
 	}
 }
 
@@ -470,18 +468,18 @@ TEST_CASE("Weiss retains resource evidence when its conservative norm admits",
 	constexpr auto tolerance = 1e-6;
 	Poly const safe{{Scalar{1e-3, 0.0}, Scalar{1e-3, 0.0}, Scalar{-1e-3, 0.0}},
 	                0};
-	auto config = weiss::WeissConfig{};
+	auto config = weiss::Options{};
 	config.max_grid_size = 8;
 
-	auto result = weiss::completion(safe, tolerance, config);
+	auto result = weiss::complete(safe, tolerance, config);
 
 	REQUIRE(result.has_value());
-	auto const& enclosure = result->sup_norm_enclosure();
+	auto const& enclosure = result->admission().norm_enclosure();
 	REQUIRE(enclosure.resource_evidence());
 	CHECK(enclosure.resource_evidence()->kind() ==
 	      polynomial::SupNormResourceKind::GridSize);
 	CHECK(enclosure.upper_bound() < 1.0 - tolerance);
-	CHECK(result->peak_grid_size() <= config.max_grid_size);
+	CHECK(result->resources().peak_grid_size() <= config.max_grid_size);
 }
 
 TEST_CASE("Weiss completion reports the first exhausted resource",
@@ -491,58 +489,58 @@ TEST_CASE("Weiss completion reports the first exhausted resource",
 	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
 
 	SECTION("grid") {
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_grid_size = 1;
-		auto result = weiss::completion(b, 1e-10, config);
+		auto result = weiss::complete(b, 1e-10, config);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::WeissError::GridLimit);
+		CHECK(result.error() == weiss::Error::GridLimit);
 	}
 
 	SECTION("workspace") {
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_workspace_bytes = 1;
-		auto result = weiss::completion(b, 1e-10, config);
+		auto result = weiss::complete(b, 1e-10, config);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::WeissError::WorkspaceLimit);
+		CHECK(result.error() == weiss::Error::WorkspaceLimit);
 	}
 
 	SECTION("work") {
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_work = 1;
-		auto result = weiss::completion(b, 1e-10, config);
+		auto result = weiss::complete(b, 1e-10, config);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::WeissError::WorkLimit);
+		CHECK(result.error() == weiss::Error::WorkLimit);
 	}
 
 	SECTION("exact constant work") {
 		Poly const constant({Scalar{0.25, 0.0}}, 0);
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_work = 1;
-		auto result = weiss::completion(constant, 1e-10, config);
+		auto result = weiss::complete(constant, 1e-10, config);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::WeissError::WorkLimit);
+		CHECK(result.error() == weiss::Error::WorkLimit);
 	}
 
 	SECTION("exact constant needs no explicit-buffer workspace") {
 		Poly const constant({Scalar{0.25, 0.0}}, 0);
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_workspace_bytes = 1;
-		auto result = weiss::completion(constant, 1e-10, config);
+		auto result = weiss::complete(constant, 1e-10, config);
 		REQUIRE(result.has_value());
-		CHECK(result->final_workspace_bytes() == 0);
-		CHECK(result->peak_workspace_bytes() == 0);
-		CHECK(result->work() > 0);
+		CHECK(result->resources().final_workspace_bytes() == 0);
+		CHECK(result->resources().peak_workspace_bytes() == 0);
+		CHECK(result->resources().work() > 0);
 	}
 
 	SECTION("spectral factorization attempt cap") {
 		Poly const slower{{Scalar{0.2, 0.0}, Scalar{0.2, 0.0}, Scalar{0.2, 0.0},
 		                   Scalar{0.2, 0.0}},
 		                  0};
-		auto config = weiss::WeissConfig{};
+		auto config = weiss::Options{};
 		config.max_iterations = 1;
-		auto result = weiss::completion(
+		auto result = weiss::complete(
 				slower, std::numeric_limits<double>::denorm_min(), config);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::WeissError::NotConverged);
+		CHECK(result.error() == weiss::Error::NotConverged);
 	}
 }

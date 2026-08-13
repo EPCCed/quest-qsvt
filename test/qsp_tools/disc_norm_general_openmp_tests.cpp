@@ -222,8 +222,10 @@ TEST_CASE(
 			}
 			return TrackedResult{live, index};
 		};
-		auto batch = indexed_engine::IndexedTaskResultBatch<
-				TrackedResult, polynomial::SupNormFailure>::run(count, evaluate);
+		auto batch =
+				indexed_engine::ResultBatch<TrackedResult,
+		                                polynomial::SupNormFailure>::run(count,
+		                                                                 evaluate);
 		REQUIRE(batch.has_value());
 		REQUIRE(batch->first_failure().has_value());
 		CHECK(*batch->first_failure() ==

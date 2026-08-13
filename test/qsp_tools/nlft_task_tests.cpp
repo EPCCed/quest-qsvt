@@ -295,8 +295,8 @@ auto check_forward_exact(ForwardResult const& actual,
 		CHECK(actual.error() == expected.error());
 		return;
 	}
-	check_polynomial_exact(actual->a_poly, expected->a_poly);
-	check_polynomial_exact(actual->b_poly, expected->b_poly);
+	check_polynomial_exact(actual->a, expected->a);
+	check_polynomial_exact(actual->b, expected->b);
 }
 
 auto check_inverse_exact(InverseResult const& actual,
@@ -306,8 +306,9 @@ auto check_inverse_exact(InverseResult const& actual,
 		CHECK(actual.error() == expected.error());
 		return;
 	}
-	REQUIRE(actual->gamma.size() == expected->gamma.size());
-	CHECK(actual->gamma == expected->gamma);
+	REQUIRE(actual->reflection_coefficients.size() ==
+	        expected->reflection_coefficients.size());
+	CHECK(actual->reflection_coefficients == expected->reflection_coefficients);
 	check_polynomial_exact(actual->xi, expected->xi);
 	check_polynomial_exact(actual->eta, expected->eta);
 }
@@ -366,15 +367,15 @@ TEST_CASE("NLFT tasking preserves exact state with one, two, and four threads",
           "[unit][nlft][tasks][determinism]") {
 	auto const gamma = make_gamma(task_coefficient_count);
 	auto reference_forward =
-			ForwardResult{std::unexpected(nlft::NLFTError::ResourceLimit)};
+			ForwardResult{std::unexpected(nlft::Error::ResourceLimit)};
 	auto reference_inverse =
-			InverseResult{std::unexpected(nlft::NLFTError::ResourceLimit)};
+			InverseResult{std::unexpected(nlft::Error::ResourceLimit)};
 	{
 		auto rounding = ScopedRounding{FE_DOWNWARD};
 		reference_forward = forward_transform_serial(gamma, -7);
 		REQUIRE(reference_forward.has_value());
-		reference_inverse = inverse_transform_serial(reference_forward->a_poly,
-		                                             reference_forward->b_poly);
+		reference_inverse =
+				inverse_transform_serial(reference_forward->a, reference_forward->b);
 		REQUIRE(reference_inverse.has_value());
 	}
 
@@ -385,8 +386,7 @@ TEST_CASE("NLFT tasking preserves exact state with one, two, and four threads",
 
 		auto const forward = nlft::forward_transform(gamma, -7);
 		REQUIRE(forward.has_value());
-		auto const inverse =
-				nlft::inverse_transform(forward->a_poly, forward->b_poly);
+		auto const inverse = nlft::inverse_transform(forward->a, forward->b);
 		REQUIRE(inverse.has_value());
 
 		check_forward_exact(forward, reference_forward);
@@ -408,8 +408,7 @@ TEST_CASE(
 	auto const forward =
 			task_fixture::forward<true>(make_gamma(task_coefficient_count));
 	REQUIRE(forward.has_value());
-	auto const inverse =
-			task_fixture::inverse<true>(forward->a_poly, forward->b_poly);
+	auto const inverse = task_fixture::inverse<true>(forward->a, forward->b);
 	REQUIRE(inverse.has_value());
 
 	CHECK(task_fixture::capture_delegation_count() == 14U);
@@ -445,19 +444,19 @@ TEST_CASE("NLFT task failures preserve lexical errors and resource mapping",
 	struct FailureCase {
 		TaskEvent event;
 		Failures failures;
-		nlft::NLFTError expected;
+		nlft::Error expected;
 	};
 	auto const forward_cases = std::array{
 			FailureCase{
 					TaskEvent::ForwardRecursion,
 					{TaskFailure::InvalidInput, TaskFailure::BadAlloc, none, none},
-					nlft::NLFTError::InvalidInput},
+					nlft::Error::InvalidInput},
 			FailureCase{TaskEvent::ForwardProduct,
 	                {none, TaskFailure::BadAlloc, none, none},
-	                nlft::NLFTError::ResourceLimit},
+	                nlft::Error::ResourceLimit},
 			FailureCase{TaskEvent::ForwardProduct,
 	                {none, none, TaskFailure::LengthError, none},
-	                nlft::NLFTError::ResourceLimit}};
+	                nlft::Error::ResourceLimit}};
 	for (auto const& [event, failures, expected] : forward_cases) {
 		auto const serial = forward_with_failures<false>(gamma, event, failures);
 		REQUIRE_FALSE(serial.has_value());
@@ -474,24 +473,23 @@ TEST_CASE("NLFT task failures preserve lexical errors and resource mapping",
 			FailureCase{
 					TaskEvent::InverseInputProduct,
 					{TaskFailure::InvalidInput, TaskFailure::BadAlloc, none, none},
-					nlft::NLFTError::InvalidInput},
+					nlft::Error::InvalidInput},
 			FailureCase{TaskEvent::InverseInputProduct,
 	                {none, TaskFailure::BadAlloc, none, none},
-	                nlft::NLFTError::ResourceLimit},
+	                nlft::Error::ResourceLimit},
 			FailureCase{TaskEvent::InverseOutputProduct,
 	                {none, none, none, TaskFailure::LengthError},
-	                nlft::NLFTError::ResourceLimit}};
+	                nlft::Error::ResourceLimit}};
 	for (auto const& [event, failures, expected] : inverse_cases) {
-		auto const serial = inverse_with_failures<false>(
-				forward->a_poly, forward->b_poly, event, failures);
+		auto const serial =
+				inverse_with_failures<false>(forward->a, forward->b, event, failures);
 		REQUIRE_FALSE(serial.has_value());
 		CHECK(serial.error() == expected);
 		for (int const threads : {1, 2, 4}) {
 			INFO("inverse threads=" << threads);
 			auto settings = ScopedOpenmpSettings{threads};
 			check_inverse_exact(
-					inverse_with_failures<true>(forward->a_poly, forward->b_poly, event,
-			                                failures),
+					inverse_with_failures<true>(forward->a, forward->b, event, failures),
 					serial);
 		}
 	}
@@ -516,7 +514,7 @@ TEST_CASE("NLFT logs only the selected subtree failure after its task join",
 		auto const result =
 				task_fixture::forward<true>(make_gamma(task_coefficient_count));
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == nlft::NLFTError::InvalidInput);
+		CHECK(result.error() == nlft::Error::InvalidInput);
 	}
 
 	auto const output = captured.str();
@@ -550,10 +548,10 @@ TEST_CASE("NLFT complete public synthesis remains in one outer session",
 
 	auto evidence = SessionEvidence{};
 
-	auto result = std::optional<decltype(solver.synthesize_qsp(target))>{};
+	auto result = std::optional<decltype(solver.synthesize_phases(target))>{};
 	{
 		auto observed = ScopedSessionEvidence{evidence};
-		result.emplace(solver.synthesize_qsp(target));
+		result.emplace(solver.synthesize_phases(target));
 	}
 
 	REQUIRE(result.has_value());
@@ -573,10 +571,10 @@ TEST_CASE("NLFT concurrent public synthesis calls return exact results",
           "[unit][nlft][tasks][solver][session][concurrent]") {
 	using qsp_tools::polynomial::Monomial;
 	using qsp_tools::solvers::NLFTSolver;
-	using Result = qsp_tools::solvers::QSPAngleSynthesisResult<double>;
+	using Result = qsp_tools::solvers::PhaseResult<double>;
 	auto const target = Monomial<Scalar>{
 			{Scalar{0.1, 0.0}, Scalar{0.0, 0.0}, Scalar{0.025, 0.0}}};
-	auto const reference = NLFTSolver<Scalar>{}.synthesize_qsp(target);
+	auto const reference = NLFTSolver<Scalar>{}.synthesize_phases(target);
 	REQUIRE(reference.has_value());
 	auto concurrent = std::array<std::optional<Result>, 2>{};
 	auto evidence = std::array<SessionEvidence, 2>{};
@@ -585,7 +583,7 @@ TEST_CASE("NLFT concurrent public synthesis calls return exact results",
 		callers[index] = std::jthread{[&, index] {
 			auto settings = ScopedOpenmpSettings{4};
 			auto observed = ScopedSessionEvidence{evidence[index]};
-			concurrent[index].emplace(NLFTSolver<Scalar>{}.synthesize_qsp(target));
+			concurrent[index].emplace(NLFTSolver<Scalar>{}.synthesize_phases(target));
 		}};
 	}
 	for (auto& caller : callers) {

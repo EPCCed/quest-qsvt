@@ -35,7 +35,7 @@
 namespace qsp_tools::weiss {
 
 /** @brief Typed failures reported by Weiss interpolation and completion. */
-enum class WeissError : std::uint8_t {
+enum class Error : std::uint8_t {
 	InvalidConfiguration,
 	InvalidInterpolationInput,
 	NonFiniteInput,
@@ -57,17 +57,17 @@ enum class WeissError : std::uint8_t {
 namespace details {
 /** Preserve the resource and rounding category of certified norm failures. */
 [[nodiscard]] constexpr auto map_sup_norm_failure(
-		polynomial::SupNormFailure failure) noexcept -> WeissError {
+		polynomial::SupNormFailure failure) noexcept -> Error {
 	switch (failure) {
 		case polynomial::SupNormFailure::DirectedRoundingFailure:
-			return WeissError::DirectedRoundingFailure;
+			return Error::DirectedRoundingFailure;
 		case polynomial::SupNormFailure::OutwardArithmeticFailure:
-			return WeissError::OutwardArithmeticFailure;
+			return Error::OutwardArithmeticFailure;
 		case polynomial::SupNormFailure::ResourceOverflow:
 		case polynomial::SupNormFailure::AccountingOverflow:
-			return WeissError::ResourceOverflow;
+			return Error::ResourceOverflow;
 		case polynomial::SupNormFailure::AllocationFailure:
-			return WeissError::AllocationFailure;
+			return Error::AllocationFailure;
 		case polynomial::SupNormFailure::InvalidConfiguration:
 		case polynomial::SupNormFailure::InvalidInput:
 		case polynomial::SupNormFailure::NonFiniteCoefficient:
@@ -77,45 +77,45 @@ namespace details {
 		case polynomial::SupNormFailure::InvalidSupport:
 		case polynomial::SupNormFailure::InvalidEnclosure:
 		case polynomial::SupNormFailure::UnsupportedCertifiedBasis:
-			return WeissError::SupNormFailure;
+			return Error::SupNormFailure;
 	}
-	return WeissError::SupNormFailure;
+	return Error::SupNormFailure;
 }
 
 /** Map a resource-limited undecided norm enclosure to the Weiss budget. */
 [[nodiscard]] constexpr auto map_sup_norm_resource(
-		polynomial::SupNormResourceKind kind) noexcept -> WeissError {
+		polynomial::SupNormResourceKind kind) noexcept -> Error {
 	switch (kind) {
 		case polynomial::SupNormResourceKind::WorkspacePeakBytes:
 		case polynomial::SupNormResourceKind::LiveArcs:
-			return WeissError::WorkspaceLimit;
+			return Error::WorkspaceLimit;
 		case polynomial::SupNormResourceKind::GridSize:
-			return WeissError::GridLimit;
+			return Error::GridLimit;
 		case polynomial::SupNormResourceKind::RefinementCount:
 		case polynomial::SupNormResourceKind::AdaptiveWork:
-			return WeissError::WorkLimit;
+			return Error::WorkLimit;
 	}
-	return WeissError::SupNormFailure;
+	return Error::SupNormFailure;
 }
 
 /** Preserve allocation and representability categories from polynomial work. */
 [[nodiscard]] constexpr auto map_polynomial_failure(
-		polynomial::PolynomialError failure) noexcept -> WeissError {
+		polynomial::PolynomialError failure) noexcept -> Error {
 	switch (failure) {
 		case polynomial::PolynomialError::AllocationFailure:
-			return WeissError::AllocationFailure;
+			return Error::AllocationFailure;
 		case polynomial::PolynomialError::ExponentRangeOverflow:
 		case polynomial::PolynomialError::ResourceOverflow:
-			return WeissError::ResourceOverflow;
+			return Error::ResourceOverflow;
 		case polynomial::PolynomialError::SizeMismatch:
 		case polynomial::PolynomialError::UnsupportedBasisConversion:
 		case polynomial::PolynomialError::NotLaurent:
 		case polynomial::PolynomialError::InvalidArgument:
 		case polynomial::PolynomialError::InvalidBasisParameters:
 		case polynomial::PolynomialError::IncompatibleBasisParameters:
-			return WeissError::NumericalInstability;
+			return Error::NumericalInstability;
 	}
-	return WeissError::NumericalInstability;
+	return Error::NumericalInstability;
 }
 
 /** Translate allocation exceptions at an expected-returning public boundary. */
@@ -123,13 +123,13 @@ template <typename Operation>
 [[nodiscard]] auto translate_resource_exceptions(Operation&& operation)
 		-> decltype(std::forward<Operation>(operation)()) {
 	using result_type = decltype(std::forward<Operation>(operation)());
-	static_assert(std::is_same_v<typename result_type::error_type, WeissError>);
+	static_assert(std::is_same_v<typename result_type::error_type, Error>);
 	try {
 		return std::forward<Operation>(operation)();
 	} catch (std::bad_alloc const&) {
-		return std::unexpected(WeissError::AllocationFailure);
+		return std::unexpected(Error::AllocationFailure);
 	} catch (std::length_error const&) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 }
 }  // namespace details
@@ -143,7 +143,7 @@ template <typename Operation>
  * - Interpolate a
  * Laurent polynomial from values sampled on a circle via FFT
  *   demodulation
- * (`laurent_interpolation`).
+ * (`interpolate_laurent`).
  * - Compute the Weiss completion: given a Laurent
  * polynomial \f$B(z)\f$ with
  *   sufficiently small supremum norm on the unit disc,
@@ -170,7 +170,7 @@ inline constexpr auto logarithm_stage = std::size_t{3};
 inline constexpr auto exponential_stage = std::size_t{4};
 inline constexpr auto residual_coefficient_stage = std::size_t{5};
 
-using indexed_task_status = std::expected<void, WeissError>;
+using indexed_task_status = std::expected<void, Error>;
 
 struct task_execution_policy {
 	[[nodiscard]] static constexpr auto pointwise_route_is_tasked(
@@ -189,9 +189,9 @@ struct task_execution_policy {
 		try {
 			slot = std::invoke(std::forward<Operation>(operation));
 		} catch (std::bad_alloc const&) {
-			slot = std::unexpected(WeissError::AllocationFailure);
+			slot = std::unexpected(Error::AllocationFailure);
 		} catch (std::length_error const&) {
-			slot = std::unexpected(WeissError::ResourceOverflow);
+			slot = std::unexpected(Error::ResourceOverflow);
 		}
 	}
 
@@ -222,7 +222,7 @@ auto run_pointwise(std::size_t count,
 
 template <typename Slots>
 [[nodiscard]] auto first_indexed_failure(Slots const& slots)
-		-> std::optional<WeissError> {
+		-> std::optional<Error> {
 	for (auto const& slot : slots) {
 		if (!slot) {
 			return slot.error();
@@ -254,10 +254,10 @@ namespace details {
 
 template <complex_number Scalar,
           typename ExecutionPolicy = task_execution_policy>
-auto laurent_interpolation_impl(Eigen::VectorX<Scalar> const& points,
-                                real_t<Scalar> const& rho,
-                                real_t<Scalar> const& theta0)
-		-> std::expected<polynomial::Laurent<Scalar>, WeissError> {
+auto interpolate_laurent_impl(Eigen::VectorX<Scalar> const& points,
+                              real_t<Scalar> const& rho,
+                              real_t<Scalar> const& theta0)
+		-> std::expected<polynomial::Laurent<Scalar>, Error> {
 	using real_type = real_t<Scalar>;
 	using Vec = Eigen::VectorX<Scalar>;
 	using Status = indexed_task_status;
@@ -265,7 +265,7 @@ auto laurent_interpolation_impl(Eigen::VectorX<Scalar> const& points,
 	Eigen::Index const N = points.rows();
 	if (N <= 0 || N > std::numeric_limits<int>::max() || !std::isfinite(rho) ||
 	    rho <= real_type{} || !std::isfinite(theta0)) {
-		return std::unexpected(WeissError::InvalidInterpolationInput);
+		return std::unexpected(Error::InvalidInterpolationInput);
 	}
 	auto const count = static_cast<std::size_t>(N);
 	{
@@ -273,7 +273,7 @@ auto laurent_interpolation_impl(Eigen::VectorX<Scalar> const& points,
 		auto validate = [&](std::size_t index) -> Status {
 			auto const point = points[static_cast<Eigen::Index>(index)];
 			if (!std::isfinite(point.real()) || !std::isfinite(point.imag())) {
-				return std::unexpected(WeissError::NonFiniteInput);
+				return std::unexpected(Error::NonFiniteInput);
 			}
 			return {};
 		};
@@ -325,7 +325,7 @@ auto laurent_interpolation_impl(Eigen::VectorX<Scalar> const& points,
 			auto const coefficient = Y[fft_index] / (radial_factor * phase);
 			if (!std::isfinite(coefficient.real()) ||
 			    !std::isfinite(coefficient.imag())) {
-				return std::unexpected(WeissError::NonFiniteInput);
+				return std::unexpected(Error::NonFiniteInput);
 			}
 			demodulated_coeffs[eigen_index] = coefficient;
 			return {};
@@ -360,15 +360,15 @@ template <complex_number Scalar>
  * @return Laurent polynomial f with offset −⌊N/2⌋ and N coefficients,
  * or a typed failure for invalid or non-finite sampling data.
  */
-auto laurent_interpolation(Eigen::VectorX<Scalar> const& points,
-                           real_t<Scalar> const& rho = 1.0,
-                           real_t<Scalar> const& theta0 = 0.0)
-		-> std::expected<polynomial::Laurent<Scalar>, WeissError> {
-	using Result = std::expected<polynomial::Laurent<Scalar>, WeissError>;
+auto interpolate_laurent(Eigen::VectorX<Scalar> const& points,
+                         real_t<Scalar> const& rho = 1.0,
+                         real_t<Scalar> const& theta0 = 0.0)
+		-> std::expected<polynomial::Laurent<Scalar>, Error> {
+	using Result = std::expected<polynomial::Laurent<Scalar>, Error>;
 	auto result = std::optional<Result>{};
 	auto session = [&]() noexcept {
 		result.emplace(details::translate_resource_exceptions([&]() -> Result {
-			return details::laurent_interpolation_impl<Scalar>(points, rho, theta0);
+			return details::interpolate_laurent_impl<Scalar>(points, rho, theta0);
 		}));
 	};
 	qsp_tools::detail::task_runtime::run_session(session);
@@ -376,7 +376,7 @@ auto laurent_interpolation(Eigen::VectorX<Scalar> const& points,
 }
 
 /** @brief Why a successful Weiss completion stopped. */
-enum class WeissTermination : std::uint8_t {
+enum class Termination : std::uint8_t {
 	ExactConstant,
 	CertifiedResidual,
 };
@@ -388,7 +388,7 @@ enum class WeissTermination : std::uint8_t {
  * admission and Weiss spectral factorization each receive the full configured
  * limit. They are not aggregate budgets shared across the two stages.
  */
-struct WeissConfig {
+struct Options {
 	/** Maximum number of Weiss spectral-factorization attempts. */
 	std::size_t max_iterations = 10;
 	/** Emit progress logs through spdlog when true. */
@@ -405,105 +405,169 @@ struct WeissConfig {
 
 namespace details {
 /** @cond INTERNAL */
-class WeissCompletionReportFactory;
+class CompletionReportFactory;
 /** @endcond */
 }  // namespace details
 
 /** @brief Immutable completed factor together with its admission evidence. */
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-class WeissCompletionReport final {
+class CompletionReport final {
  public:
 	using scalar_type = Scalar;
 	using real_type = real_t<Scalar>;
 	using polynomial_type = polynomial::Laurent<Scalar>;
 
-	WeissCompletionReport(WeissCompletionReport const&) = default;
-	WeissCompletionReport(WeissCompletionReport&&) noexcept = default;
-	auto operator=(WeissCompletionReport const&)
-			-> WeissCompletionReport& = delete;
-	auto operator=(WeissCompletionReport&&) noexcept
-			-> WeissCompletionReport& = delete;
-	~WeissCompletionReport() = default;
+	class Admission final {
+		friend class CompletionReport;
 
-	[[nodiscard]] auto a() const noexcept -> polynomial_type const& { return a_; }
-	[[nodiscard]] auto sup_norm_enclosure() const noexcept
-			-> polynomial::SupNormEnclosure<real_type> const& {
-		return sup_norm_enclosure_;
+		Admission(polynomial::SupNormEnclosure<real_type> norm_enclosure,
+		          real_type gap_lower_bound)
+				: norm_enclosure_{std::move(norm_enclosure)},
+					gap_lower_bound_{gap_lower_bound} {}
+
+	 public:
+		Admission(Admission const&) = default;
+		Admission(Admission&&) noexcept = default;
+		auto operator=(Admission const&) -> Admission& = delete;
+		auto operator=(Admission&&) noexcept -> Admission& = delete;
+
+		[[nodiscard]] auto norm_enclosure() const noexcept
+				-> polynomial::SupNormEnclosure<real_type> const& {
+			return norm_enclosure_;
+		}
+		[[nodiscard]] auto gap_lower_bound() const noexcept -> real_type {
+			return gap_lower_bound_;
+		}
+
+	 private:
+		polynomial::SupNormEnclosure<real_type> norm_enclosure_;
+		real_type gap_lower_bound_{};
+	};
+
+	class Residual final {
+		friend class CompletionReport;
+
+		explicit Residual(real_type upper_bound) : upper_bound_{upper_bound} {}
+
+	 public:
+		Residual(Residual const&) = default;
+		Residual(Residual&&) noexcept = default;
+		auto operator=(Residual const&) -> Residual& = delete;
+		auto operator=(Residual&&) noexcept -> Residual& = delete;
+
+		[[nodiscard]] auto upper_bound() const noexcept -> real_type {
+			return upper_bound_;
+		}
+
+	 private:
+		real_type upper_bound_{};
+	};
+
+	class Resources final {
+		friend class CompletionReport;
+
+		Resources(std::size_t iterations,
+		          std::size_t final_grid_size,
+		          std::size_t peak_grid_size,
+		          std::size_t final_workspace_bytes,
+		          std::size_t peak_workspace_bytes,
+		          std::size_t work)
+				: iterations_{iterations},
+					final_grid_size_{final_grid_size},
+					peak_grid_size_{peak_grid_size},
+					final_workspace_bytes_{final_workspace_bytes},
+					peak_workspace_bytes_{peak_workspace_bytes},
+					work_{work} {}
+
+	 public:
+		Resources(Resources const&) = default;
+		Resources(Resources&&) noexcept = default;
+		auto operator=(Resources const&) -> Resources& = delete;
+		auto operator=(Resources&&) noexcept -> Resources& = delete;
+
+		[[nodiscard]] auto iterations() const noexcept -> std::size_t {
+			return iterations_;
+		}
+		[[nodiscard]] auto final_grid_size() const noexcept -> std::size_t {
+			return final_grid_size_;
+		}
+		[[nodiscard]] auto peak_grid_size() const noexcept -> std::size_t {
+			return peak_grid_size_;
+		}
+		[[nodiscard]] auto final_workspace_bytes() const noexcept -> std::size_t {
+			return final_workspace_bytes_;
+		}
+		[[nodiscard]] auto peak_workspace_bytes() const noexcept -> std::size_t {
+			return peak_workspace_bytes_;
+		}
+		[[nodiscard]] auto work() const noexcept -> std::size_t { return work_; }
+
+	 private:
+		std::size_t iterations_{};
+		std::size_t final_grid_size_{};
+		std::size_t peak_grid_size_{};
+		std::size_t final_workspace_bytes_{};
+		std::size_t peak_workspace_bytes_{};
+		std::size_t work_{};
+	};
+
+	CompletionReport(CompletionReport const&) = default;
+	CompletionReport(CompletionReport&&) noexcept = default;
+	auto operator=(CompletionReport const&) -> CompletionReport& = delete;
+	auto operator=(CompletionReport&&) noexcept -> CompletionReport& = delete;
+	~CompletionReport() = default;
+
+	[[nodiscard]] auto factor() const noexcept -> polynomial_type const& {
+		return factor_;
 	}
-	[[nodiscard]] auto contractivity_gap_lower_bound() const noexcept
-			-> real_type {
-		return contractivity_gap_lower_bound_;
+	[[nodiscard]] auto admission() const noexcept -> Admission const& {
+		return admission_;
 	}
-	[[nodiscard]] auto unit_circle_residual_upper_bound() const noexcept
-			-> real_type {
-		return unit_circle_residual_upper_bound_;
+	[[nodiscard]] auto residual() const noexcept -> Residual const& {
+		return residual_;
 	}
-	[[nodiscard]] auto termination() const noexcept -> WeissTermination {
+	[[nodiscard]] auto resources() const noexcept -> Resources const& {
+		return resources_;
+	}
+	[[nodiscard]] auto termination() const noexcept -> Termination {
 		return termination_;
 	}
-	[[nodiscard]] auto iterations() const noexcept -> std::size_t {
-		return iterations_;
-	}
-	[[nodiscard]] auto final_grid_size() const noexcept -> std::size_t {
-		return final_grid_size_;
-	}
-	[[nodiscard]] auto peak_grid_size() const noexcept -> std::size_t {
-		return peak_grid_size_;
-	}
-	[[nodiscard]] auto final_workspace_bytes() const noexcept -> std::size_t {
-		return final_workspace_bytes_;
-	}
-	[[nodiscard]] auto peak_workspace_bytes() const noexcept -> std::size_t {
-		return peak_workspace_bytes_;
-	}
-	[[nodiscard]] auto work() const noexcept -> std::size_t { return work_; }
 
  private:
 	/** @cond INTERNAL */
-	friend class details::WeissCompletionReportFactory;
+	friend class details::CompletionReportFactory;
 	/** @endcond */
 
-	WeissCompletionReport(
-			polynomial_type a,
-			polynomial::SupNormEnclosure<real_type> sup_norm_enclosure,
-			real_type contractivity_gap_lower_bound,
-			real_type unit_circle_residual_upper_bound,
-			WeissTermination termination,
-			std::size_t iterations,
-			std::size_t final_grid_size,
-			std::size_t peak_grid_size,
-			std::size_t final_workspace_bytes,
-			std::size_t peak_workspace_bytes,
-			std::size_t work)
-			: a_{std::move(a)},
-				sup_norm_enclosure_{std::move(sup_norm_enclosure)},
-				contractivity_gap_lower_bound_{contractivity_gap_lower_bound},
-				unit_circle_residual_upper_bound_{unit_circle_residual_upper_bound},
-				termination_{termination},
-				iterations_{iterations},
-				final_grid_size_{final_grid_size},
-				peak_grid_size_{peak_grid_size},
-				final_workspace_bytes_{final_workspace_bytes},
-				peak_workspace_bytes_{peak_workspace_bytes},
-				work_{work} {}
+	CompletionReport(polynomial_type factor,
+	                 polynomial::SupNormEnclosure<real_type> norm_enclosure,
+	                 real_type gap_lower_bound,
+	                 real_type residual_upper_bound,
+	                 Termination termination,
+	                 std::size_t iterations,
+	                 std::size_t final_grid_size,
+	                 std::size_t peak_grid_size,
+	                 std::size_t final_workspace_bytes,
+	                 std::size_t peak_workspace_bytes,
+	                 std::size_t work)
+			: factor_{std::move(factor)},
+				admission_{std::move(norm_enclosure), gap_lower_bound},
+				residual_{residual_upper_bound},
+				resources_{iterations,           final_grid_size,
+	                 peak_grid_size,       final_workspace_bytes,
+	                 peak_workspace_bytes, work},
+				termination_{termination} {}
 
-	polynomial_type a_;
-	polynomial::SupNormEnclosure<real_type> sup_norm_enclosure_;
-	real_type contractivity_gap_lower_bound_{};
-	real_type unit_circle_residual_upper_bound_{};
-	WeissTermination termination_{};
-	std::size_t iterations_{};
-	std::size_t final_grid_size_{};
-	std::size_t peak_grid_size_{};
-	std::size_t final_workspace_bytes_{};
-	std::size_t peak_workspace_bytes_{};
-	std::size_t work_{};
+	polynomial_type factor_;
+	Admission admission_;
+	Residual residual_;
+	Resources resources_;
+	Termination termination_{};
 };
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-using WeissResult = std::expected<WeissCompletionReport<Scalar>, WeissError>;
+using CompletionResult = std::expected<CompletionReport<Scalar>, Error>;
 
 namespace details {
 
@@ -532,8 +596,7 @@ struct ComplexInterval {
 };
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
-using residual_coefficient_result =
-		std::expected<ComplexInterval<Real>, WeissError>;
+using residual_coefficient_result = std::expected<ComplexInterval<Real>, Error>;
 
 /**
  * Deterministic work charged by the allocation-free exact-constant path:
@@ -546,13 +609,13 @@ inline constexpr auto exact_constant_work = std::size_t{16};
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
 [[nodiscard]] auto exact_constant_residual_upper_bound(Scalar a, Scalar b)
-		-> std::expected<real_t<Scalar>, WeissError> {
+		-> std::expected<real_t<Scalar>, Error> {
 	using real_type = real_t<Scalar>;
 	using interval_type = quest_qsvt::intervals::interval<real_type>;
 
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	if (!rounding) {
-		return std::unexpected(WeissError::DirectedRoundingFailure);
+		return std::unexpected(Error::DirectedRoundingFailure);
 	}
 	auto const squared_magnitude = [](Scalar value) {
 		auto const real = interval_type::point(value.real());
@@ -565,7 +628,7 @@ template <complex_number Scalar>
 	auto const magnitude = quest_qsvt::intervals::abs(residual);
 	if (magnitude.is_empty() || !std::isfinite(magnitude.upper_unchecked()) ||
 	    magnitude.upper_unchecked() < real_type{}) {
-		return std::unexpected(WeissError::OutwardArithmeticFailure);
+		return std::unexpected(Error::OutwardArithmeticFailure);
 	}
 	return magnitude.upper_unchecked();
 }
@@ -576,7 +639,7 @@ template <complex_number Scalar,
 [[nodiscard]] auto coefficient_l1_residual_upper_bound_impl(
 		polynomial::Laurent<Scalar> const& a,
 		polynomial::Laurent<Scalar> const& b)
-		-> std::expected<real_t<Scalar>, WeissError> {
+		-> std::expected<real_t<Scalar>, Error> {
 	using real_type = real_t<Scalar>;
 	using interval_type = quest_qsvt::intervals::interval<real_type>;
 	using complex_interval = ComplexInterval<real_type>;
@@ -589,29 +652,29 @@ template <complex_number Scalar,
 	auto const radius = std::max(a_span, b_span);
 	auto const doubled_radius = checked_multiply(radius, std::size_t{2});
 	if (!doubled_radius) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto const coefficient_count = checked_add(*doubled_radius, std::size_t{1});
 	if (!coefficient_count) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto const a_size = static_cast<std::size_t>(a.size());
 	auto const b_size = static_cast<std::size_t>(b.size());
 	auto const a_pairs = checked_multiply(a_size, a_size);
 	auto const b_pairs = checked_multiply(b_size, b_size);
 	if (!a_pairs || !b_pairs) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto const pair_operations = checked_add(*a_pairs, *b_pairs);
 	if (!pair_operations) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 
 	auto residual = std::vector<coefficient_result>(*coefficient_count);
 	auto coefficient_at = [&](std::size_t index) -> coefficient_result {
 		auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 		if (!rounding) {
-			return std::unexpected(WeissError::DirectedRoundingFailure);
+			return std::unexpected(Error::DirectedRoundingFailure);
 		}
 		ExecutionPolicy::template interval_guard_ready<residual_coefficient_stage>(
 				index);
@@ -619,14 +682,14 @@ template <complex_number Scalar,
 		auto coefficient = complex_interval{};
 		auto const lag =
 				static_cast<std::int64_t>(index) - static_cast<std::int64_t>(radius);
-		auto const accumulate = [&](polynomial::Laurent<Scalar> const& polynomial) {
-			auto const size = static_cast<std::int64_t>(polynomial.size());
+		auto const accumulate = [&](polynomial::Laurent<Scalar> const& series) {
+			auto const size = static_cast<std::int64_t>(series.size());
 			auto const first_left = std::max(std::int64_t{}, lag);
 			auto const last_left = std::min(size, size + lag);
 			for (auto left_index = first_left; left_index < last_left; ++left_index) {
 				auto const right_index = left_index - lag;
-				auto const left = polynomial.coeffs_dense()[left_index];
-				auto const right = polynomial.coeffs_dense()[right_index];
+				auto const left = series.coeffs_dense()[left_index];
+				auto const right = series.coeffs_dense()[right_index];
 				auto const left_real = interval_type::point(left.real());
 				auto const left_imaginary = interval_type::point(left.imag());
 				auto const right_real = interval_type::point(right.real());
@@ -662,7 +725,7 @@ template <complex_number Scalar,
 
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	if (!rounding) {
-		return std::unexpected(WeissError::DirectedRoundingFailure);
+		return std::unexpected(Error::DirectedRoundingFailure);
 	}
 	auto sum = interval_type::point(real_type{});
 	for (auto const& coefficient_result : residual) {
@@ -671,13 +734,13 @@ template <complex_number Scalar,
 				quest_qsvt::intervals::square(coefficient.real) +
 				quest_qsvt::intervals::square(coefficient.imaginary));
 		if (magnitude.is_empty() || !std::isfinite(magnitude.upper_unchecked())) {
-			return std::unexpected(WeissError::OutwardArithmeticFailure);
+			return std::unexpected(Error::OutwardArithmeticFailure);
 		}
 		sum += magnitude;
 	}
 	if (sum.is_empty() || !std::isfinite(sum.upper_unchecked()) ||
 	    sum.upper_unchecked() < real_type{}) {
-		return std::unexpected(WeissError::OutwardArithmeticFailure);
+		return std::unexpected(Error::OutwardArithmeticFailure);
 	}
 	return sum.upper_unchecked();
 }
@@ -687,23 +750,23 @@ template <complex_number Scalar>
 [[nodiscard]] auto coefficient_l1_residual_upper_bound(
 		polynomial::Laurent<Scalar> const& a,
 		polynomial::Laurent<Scalar> const& b)
-		-> std::expected<real_t<Scalar>, WeissError> {
+		-> std::expected<real_t<Scalar>, Error> {
 	return coefficient_l1_residual_upper_bound_impl<Scalar>(a, b);
 }
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 [[nodiscard]] auto contractivity_gap_lower_bound(
 		polynomial::SupNormEnclosure<Real> const& enclosure)
-		-> std::expected<Real, WeissError> {
+		-> std::expected<Real, Error> {
 	using interval_type = quest_qsvt::intervals::interval<Real>;
 	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
 	if (!rounding) {
-		return std::unexpected(WeissError::DirectedRoundingFailure);
+		return std::unexpected(Error::DirectedRoundingFailure);
 	}
 	auto const gap = interval_type::point(Real{1}) -
 	                 interval_type::point(enclosure.upper_bound());
 	if (gap.is_empty() || !std::isfinite(gap.lower_unchecked())) {
-		return std::unexpected(WeissError::OutwardArithmeticFailure);
+		return std::unexpected(Error::OutwardArithmeticFailure);
 	}
 	return gap.lower_unchecked();
 }
@@ -713,38 +776,38 @@ template <complex_number Scalar>
 [[nodiscard]] auto modeled_workspace_bytes(std::size_t grid,
                                            std::size_t degree,
                                            std::size_t b_size)
-		-> std::expected<std::size_t, WeissError> {
+		-> std::expected<std::size_t, Error> {
 	using real_type = real_t<Scalar>;
 	auto scalar_slots = checked_multiply(grid, std::size_t{16});
 	if (!scalar_slots) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto scalar_bytes = checked_multiply(*scalar_slots, sizeof(Scalar));
 	if (!scalar_bytes) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto const residual_radius = std::max(degree, b_size - 1);
 	auto residual_count = checked_multiply(residual_radius, std::size_t{2});
 	if (!residual_count) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	residual_count = checked_add(*residual_count, std::size_t{1});
 	if (!residual_count) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto residual_bytes = checked_multiply(
 			*residual_count, sizeof(residual_coefficient_result<real_type>));
 	if (!residual_bytes) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto status_bytes = checked_multiply(grid, sizeof(indexed_task_status));
 	if (!status_bytes) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto total =
 			checked_add(*scalar_bytes, std::max(*status_bytes, *residual_bytes));
 	if (!total) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	return *total;
 }
@@ -754,47 +817,47 @@ template <complex_number Scalar>
 [[nodiscard]] auto modeled_iteration_work(std::size_t grid,
                                           std::size_t degree,
                                           std::size_t b_size)
-		-> std::expected<std::size_t, WeissError> {
+		-> std::expected<std::size_t, Error> {
 	auto const log_grid = static_cast<std::size_t>(std::bit_width(grid) - 1);
 	// Four FFT-based grid passes, their coefficient/grid evaluation work, and
 	// pointwise logarithm/exponential/demodulation are covered conservatively.
 	auto fft_factor = checked_multiply(log_grid, std::size_t{8});
 	if (!fft_factor) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	fft_factor = checked_add(*fft_factor, std::size_t{32});
 	if (!fft_factor) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto grid_work = checked_multiply(grid, *fft_factor);
 	auto a_size = checked_add(degree, std::size_t{1});
 	if (!grid_work || !a_size) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto a_pairs = checked_multiply(*a_size, *a_size);
 	auto b_pairs = checked_multiply(b_size, b_size);
 	if (!a_pairs || !b_pairs) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	// Each complex interval autocorrelation pair requires multiple directed
 	// products and sums; charge sixteen logical operations per pair.
 	auto residual_pairs = checked_add(*a_pairs, *b_pairs);
 	if (!residual_pairs) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto residual_work = checked_multiply(*residual_pairs, std::size_t{16});
 	if (!residual_work) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	auto total = checked_add(*grid_work, *residual_work);
 	if (!total) {
-		return std::unexpected(WeissError::ResourceOverflow);
+		return std::unexpected(Error::ResourceOverflow);
 	}
 	return *total;
 }
 
 /** @cond INTERNAL */
-class WeissCompletionReportFactory final {
+class CompletionReportFactory final {
  private:
 	inline static constexpr auto create =
 			[]<complex_number Scalar>(
@@ -802,33 +865,33 @@ class WeissCompletionReportFactory final {
 					polynomial::SupNormEnclosure<real_t<Scalar>> sup_norm_enclosure,
 					real_t<Scalar> contractivity_gap_lower_bound,
 					real_t<Scalar> unit_circle_residual_upper_bound,
-					WeissTermination termination,
+					Termination termination,
 					std::size_t iterations,
 					std::size_t final_grid_size,
 					std::size_t peak_grid_size,
 					std::size_t final_workspace_bytes,
 					std::size_t peak_workspace_bytes,
-					std::size_t work) -> WeissCompletionReport<Scalar>
+					std::size_t work) -> CompletionReport<Scalar>
 		requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
 	{
-		return WeissCompletionReport<Scalar>{std::move(a),
-		                                     std::move(sup_norm_enclosure),
-		                                     contractivity_gap_lower_bound,
-		                                     unit_circle_residual_upper_bound,
-		                                     termination,
-		                                     iterations,
-		                                     final_grid_size,
-		                                     peak_grid_size,
-		                                     final_workspace_bytes,
-		                                     peak_workspace_bytes,
-		                                     work};
+		return CompletionReport<Scalar>{std::move(a),
+		                                std::move(sup_norm_enclosure),
+		                                contractivity_gap_lower_bound,
+		                                unit_circle_residual_upper_bound,
+		                                termination,
+		                                iterations,
+		                                final_grid_size,
+		                                peak_grid_size,
+		                                final_workspace_bytes,
+		                                peak_workspace_bytes,
+		                                work};
 	};
 
 	inline static constexpr auto complete_checked =
 			[]<complex_number Scalar>(
 					polynomial::Laurent<Scalar> const& poly_b,
 					real_t<Scalar> tol,
-					WeissConfig const& config) -> WeissResult<Scalar>
+					Options const& config) -> CompletionResult<Scalar>
 		requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
 	{
 		using real_type = real_t<Scalar>;
@@ -838,10 +901,10 @@ class WeissCompletionReportFactory final {
 		if (!std::isfinite(tol) || tol <= real_type{} || tol >= real_type{1} ||
 		    config.max_iterations == 0 || config.max_grid_size == 0 ||
 		    config.max_workspace_bytes == 0 || config.max_work == 0) {
-			return std::unexpected(WeissError::InvalidConfiguration);
+			return std::unexpected(Error::InvalidConfiguration);
 		}
 		if (poly_b.size() == 0) {
-			return std::unexpected(WeissError::InvalidPolynomial);
+			return std::unexpected(Error::InvalidPolynomial);
 		}
 
 		auto first_nonzero = std::optional<int>{};
@@ -851,12 +914,12 @@ class WeissCompletionReportFactory final {
 			                           static_cast<std::int64_t>(index);
 			if (exponent_wide < std::numeric_limits<int>::min() ||
 			    exponent_wide > std::numeric_limits<int>::max()) {
-				return std::unexpected(WeissError::ResourceOverflow);
+				return std::unexpected(Error::ResourceOverflow);
 			}
 			auto const coefficient = poly_b.coeffs_dense()[index];
 			if (!std::isfinite(coefficient.real()) ||
 			    !std::isfinite(coefficient.imag())) {
-				return std::unexpected(WeissError::NonFiniteInput);
+				return std::unexpected(Error::NonFiniteInput);
 			}
 			if (coefficient != Scalar{}) {
 				auto const exponent = static_cast<int>(exponent_wide);
@@ -867,7 +930,7 @@ class WeissCompletionReportFactory final {
 			}
 		}
 		if (first_nonzero && *first_nonzero < 0) {
-			return std::unexpected(WeissError::NonAnalyticPolynomial);
+			return std::unexpected(Error::NonAnalyticPolynomial);
 		}
 
 		auto certified_input = polynomial::make_certified_disc_norm_input(
@@ -895,10 +958,10 @@ class WeissCompletionReportFactory final {
 		}
 		if (!std::isfinite(enclosure->lower_bound()) ||
 		    !std::isfinite(enclosure->upper_bound())) {
-			return std::unexpected(WeissError::SupNormFailure);
+			return std::unexpected(Error::SupNormFailure);
 		}
 		if (enclosure->lower_bound() >= real_type{1}) {
-			return std::unexpected(WeissError::InvalidPolynomial);
+			return std::unexpected(Error::InvalidPolynomial);
 		}
 		auto gap = contractivity_gap_lower_bound(*enclosure);
 		if (!gap) {
@@ -909,7 +972,7 @@ class WeissCompletionReportFactory final {
 				return std::unexpected(details::map_sup_norm_resource(
 						enclosure->resource_evidence()->kind()));
 			}
-			return std::unexpected(WeissError::InsufficientContractivityMargin);
+			return std::unexpected(Error::InsufficientContractivityMargin);
 		}
 
 		auto working_b = poly_b.trimmed(real_type{});
@@ -920,12 +983,12 @@ class WeissCompletionReportFactory final {
 			auto coefficient = first_nonzero ? working_b.at(0) : Scalar{};
 			auto const radicand = real_type{1} - std::norm(coefficient);
 			if (!std::isfinite(radicand) || radicand < real_type{}) {
-				return std::unexpected(WeissError::NumericalInstability);
+				return std::unexpected(Error::NumericalInstability);
 			}
 			polynomial::Laurent<Scalar> a({Scalar{std::sqrt(radicand), real_type{}}},
 			                              0);
 			if (exact_constant_work > config.max_work) {
-				return std::unexpected(WeissError::WorkLimit);
+				return std::unexpected(Error::WorkLimit);
 			}
 			auto residual =
 					exact_constant_residual_upper_bound(a.at(0), working_b.at(0));
@@ -933,11 +996,11 @@ class WeissCompletionReportFactory final {
 				return std::unexpected(residual.error());
 			}
 			if (!std::isfinite(*residual) || *residual > tol) {
-				return std::unexpected(WeissError::NotConverged);
+				return std::unexpected(Error::NotConverged);
 			}
-			return WeissCompletionReportFactory::create(
+			return CompletionReportFactory::create(
 					std::move(a), std::move(*enclosure), *gap, *residual,
-					WeissTermination::ExactConstant, 0, 0, 0, 0, 0, exact_constant_work);
+					Termination::ExactConstant, 0, 0, 0, 0, 0, exact_constant_work);
 		}
 
 		auto const degree = static_cast<std::size_t>(*last_nonzero);
@@ -948,21 +1011,21 @@ class WeissCompletionReportFactory final {
 		if (!std::isfinite(requested_long_double) || requested_long_double < 0.0L ||
 		    requested_long_double > static_cast<long double>(std::bit_floor(
 																		std::numeric_limits<std::size_t>::max()))) {
-			return std::unexpected(WeissError::ResourceOverflow);
+			return std::unexpected(Error::ResourceOverflow);
 		}
 		auto const requested = std::max(
 				std::size_t{2}, static_cast<std::size_t>(requested_long_double));
 		if (requested > std::bit_floor(std::numeric_limits<std::size_t>::max())) {
-			return std::unexpected(WeissError::ResourceOverflow);
+			return std::unexpected(Error::ResourceOverflow);
 		}
 		auto grid = std::bit_ceil(requested);
 		if (grid > config.max_grid_size) {
-			return std::unexpected(WeissError::GridLimit);
+			return std::unexpected(Error::GridLimit);
 		}
 		if (grid > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
 		    grid > static_cast<std::size_t>(
 									 std::numeric_limits<Eigen::Index>::max())) {
-			return std::unexpected(WeissError::ResourceOverflow);
+			return std::unexpected(Error::ResourceOverflow);
 		}
 
 		auto total_work = std::size_t{};
@@ -976,7 +1039,7 @@ class WeissCompletionReportFactory final {
 				return std::unexpected(workspace.error());
 			}
 			if (*workspace > config.max_workspace_bytes) {
-				return std::unexpected(WeissError::WorkspaceLimit);
+				return std::unexpected(Error::WorkspaceLimit);
 			}
 			auto iteration_work = modeled_iteration_work<Scalar>(
 					grid, degree, static_cast<std::size_t>(working_b.size()));
@@ -985,10 +1048,10 @@ class WeissCompletionReportFactory final {
 			}
 			auto prospective_work = checked_add(total_work, *iteration_work);
 			if (!prospective_work) {
-				return std::unexpected(WeissError::ResourceOverflow);
+				return std::unexpected(Error::ResourceOverflow);
 			}
 			if (*prospective_work > config.max_work) {
-				return std::unexpected(WeissError::WorkLimit);
+				return std::unexpected(Error::WorkLimit);
 			}
 			total_work = *prospective_work;
 			peak_grid = std::max(peak_grid, grid);
@@ -999,7 +1062,7 @@ class WeissCompletionReportFactory final {
 				return std::unexpected(map_polynomial_failure(b_unity.error()));
 			}
 			if (b_unity->size() != grid) {
-				return std::unexpected(WeissError::NumericalInstability);
+				return std::unexpected(Error::NumericalInstability);
 			}
 			Vec logarithm(static_cast<Eigen::Index>(grid));
 			{
@@ -1008,11 +1071,11 @@ class WeissCompletionReportFactory final {
 					auto const point = (*b_unity)[index];
 					auto const remainder = real_type{1} - std::norm(point);
 					if (!std::isfinite(remainder) || remainder <= real_type{}) {
-						return std::unexpected(WeissError::NumericalInstability);
+						return std::unexpected(Error::NumericalInstability);
 					}
 					auto const value = real_type{0.5} * std::log(remainder);
 					if (!std::isfinite(value)) {
-						return std::unexpected(WeissError::NumericalInstability);
+						return std::unexpected(Error::NumericalInstability);
 					}
 					logarithm[static_cast<Eigen::Index>(index)] =
 							Scalar{value, real_type{}};
@@ -1026,7 +1089,7 @@ class WeissCompletionReportFactory final {
 			}
 
 			auto interpolated_log =
-					laurent_interpolation_impl<Scalar>(logarithm, 1.0, 0.0);
+					interpolate_laurent_impl<Scalar>(logarithm, 1.0, 0.0);
 			if (!interpolated_log) {
 				return std::unexpected(interpolated_log.error());
 			}
@@ -1037,7 +1100,7 @@ class WeissCompletionReportFactory final {
 				return std::unexpected(map_polynomial_failure(analytic_values.error()));
 			}
 			if (analytic_values->size() != grid) {
-				return std::unexpected(WeissError::NumericalInstability);
+				return std::unexpected(Error::NumericalInstability);
 			}
 			Vec factor_values(static_cast<Eigen::Index>(grid));
 			{
@@ -1045,7 +1108,7 @@ class WeissCompletionReportFactory final {
 				auto exponential_at = [&](std::size_t index) -> Status {
 					auto const value = std::exp((*analytic_values)[index]);
 					if (!std::isfinite(value.real()) || !std::isfinite(value.imag())) {
-						return std::unexpected(WeissError::NumericalInstability);
+						return std::unexpected(Error::NumericalInstability);
 					}
 					factor_values[static_cast<Eigen::Index>(index)] = value;
 					return {};
@@ -1057,7 +1120,7 @@ class WeissCompletionReportFactory final {
 				}
 			}
 			auto interpolated_a =
-					laurent_interpolation_impl<Scalar>(factor_values, 1.0, 0.0);
+					interpolate_laurent_impl<Scalar>(factor_values, 1.0, 0.0);
 			if (!interpolated_a) {
 				return std::unexpected(interpolated_a.error());
 			}
@@ -1066,7 +1129,7 @@ class WeissCompletionReportFactory final {
 				auto const coefficient = a.coeffs_dense()[index];
 				if (!std::isfinite(coefficient.real()) ||
 				    !std::isfinite(coefficient.imag())) {
-					return std::unexpected(WeissError::NumericalInstability);
+					return std::unexpected(Error::NumericalInstability);
 				}
 			}
 			auto residual =
@@ -1079,28 +1142,28 @@ class WeissCompletionReportFactory final {
 				             *residual);
 			}
 			if (std::isfinite(*residual) && *residual <= tol) {
-				return WeissCompletionReportFactory::create(
+				return CompletionReportFactory::create(
 						std::move(a), std::move(*enclosure), *gap, *residual,
-						WeissTermination::CertifiedResidual, iteration + 1, grid, peak_grid,
+						Termination::CertifiedResidual, iteration + 1, grid, peak_grid,
 						*workspace, peak_workspace, total_work);
 			}
 			if (iteration + 1 == config.max_iterations) {
-				return std::unexpected(WeissError::NotConverged);
+				return std::unexpected(Error::NotConverged);
 			}
 			if (grid > std::numeric_limits<std::size_t>::max() / 2) {
-				return std::unexpected(WeissError::ResourceOverflow);
+				return std::unexpected(Error::ResourceOverflow);
 			}
 			grid *= 2;
 			if (grid > config.max_grid_size) {
-				return std::unexpected(WeissError::GridLimit);
+				return std::unexpected(Error::GridLimit);
 			}
 			if (grid > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
 			    grid > static_cast<std::size_t>(
 										 std::numeric_limits<Eigen::Index>::max())) {
-				return std::unexpected(WeissError::ResourceOverflow);
+				return std::unexpected(Error::ResourceOverflow);
 			}
 		}
-		return std::unexpected(WeissError::NotConverged);
+		return std::unexpected(Error::NotConverged);
 	};
 
  public:
@@ -1109,10 +1172,10 @@ class WeissCompletionReportFactory final {
 			[]<complex_number Scalar>(
 					polynomial::Laurent<Scalar> const& poly_b,
 					real_t<Scalar> tol,
-					WeissConfig const& config) -> WeissResult<Scalar>
+					Options const& config) -> CompletionResult<Scalar>
 		requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
 	{
-		using Result = WeissResult<Scalar>;
+		using Result = CompletionResult<Scalar>;
 		auto result = std::optional<Result>{};
 		auto session = [&]() noexcept {
 			result.emplace(translate_resource_exceptions([&]() -> Result {
@@ -1125,7 +1188,7 @@ class WeissCompletionReportFactory final {
 	};
 
  private:
-	WeissCompletionReportFactory() = delete;
+	CompletionReportFactory() = delete;
 };
 /** @endcond */
 
@@ -1143,11 +1206,11 @@ class WeissCompletionReportFactory final {
  */
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto completion(
+[[nodiscard]] auto complete(
 		polynomial::Laurent<Scalar> const& poly_b,
 		real_t<Scalar> tol = polynomial::machine_threshold<Scalar>(),
-		WeissConfig const& config = {}) -> WeissResult<Scalar> {
-	return details::WeissCompletionReportFactory::complete(poly_b, tol, config);
+		Options const& config = {}) -> CompletionResult<Scalar> {
+	return details::CompletionReportFactory::complete(poly_b, tol, config);
 }
 
 }  // namespace qsp_tools::weiss

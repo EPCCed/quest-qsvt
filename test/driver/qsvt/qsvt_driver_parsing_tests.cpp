@@ -125,20 +125,21 @@ TEST_CASE("qsp_error_to_string describes invalid polynomial reasons",
           "[qsvt-driver][errors]") {
 	auto sandbox = TestSandbox{"driver-test"};
 	auto const parameters = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::QSPError::InvalidParameters);
+			qsvt::cli_driver::qsp_solvers::SynthesisError::InvalidParameters);
 	CHECK(parameters.find("parameters") != std::string_view::npos);
 
 	auto const non_contractive = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::QSPError::InvalidPolynomialNonContractive);
+			qsvt::cli_driver::qsp_solvers::SynthesisError::
+					InvalidPolynomialNonContractive);
 	CHECK(non_contractive.find("||B||_inf < 1") != std::string_view::npos);
 
 	auto const basis = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::QSPError::
+			qsvt::cli_driver::qsp_solvers::SynthesisError::
 					InvalidPolynomialBasisConversion);
 	CHECK(basis.find("basis conversion") != std::string_view::npos);
 
 	auto const resource = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::QSPError::ResourceLimit);
+			qsvt::cli_driver::qsp_solvers::SynthesisError::ResourceLimit);
 	CHECK(resource.find("resource") != std::string_view::npos);
 }
 

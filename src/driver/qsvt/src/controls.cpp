@@ -9,15 +9,15 @@ auto solve_controls(driver_common::PolyVariant const& poly_variant)
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	auto report_expected = std::visit(
 			[&solver](auto const& poly_val) {
-				return solver.synthesize_gqsp(poly_val);
+				return solver.synthesize_controls(poly_val);
 			},
 			solver_variant);
 	if (!report_expected) {
 		auto const err = report_expected.error();
 		spdlog::error("QSP phase solver failed: {}",
 		              driver_common::qsp_error_to_string(err));
-		if (err ==
-		    driver_common::qsp_solvers::QSPError::InvalidPolynomialNonContractive) {
+		if (err == driver_common::qsp_solvers::SynthesisError::
+		               InvalidPolynomialNonContractive) {
 			auto analytic_target =
 					driver_common::make_analytic_target_polynomial(solver_variant);
 			if (analytic_target) {
@@ -78,15 +78,15 @@ auto solve_classic_payload_from_variant(
 	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
 	auto report_expected = std::visit(
 			[&solver](auto const& poly_val) {
-				return solver.synthesize_qsp(poly_val);
+				return solver.synthesize_phases(poly_val);
 			},
 			poly_variant);
 	if (!report_expected) {
 		auto const err = report_expected.error();
 		spdlog::error("Classic QSP angle synthesis failed: {}",
 		              driver_common::qsp_error_to_string(err));
-		if (err ==
-		    driver_common::qsp_solvers::QSPError::InvalidPolynomialNonContractive) {
+		if (err == driver_common::qsp_solvers::SynthesisError::
+		               InvalidPolynomialNonContractive) {
 			if (auto diag =
 			        driver_common::estimate_unit_circle_sup_norm(poly_variant);
 			    diag) {

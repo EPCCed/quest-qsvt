@@ -5,37 +5,37 @@
 #include "qsp_solver.hpp"
 
 namespace qsp_tools::solvers {
-auto details::promote_error(nlft::NLFTError err) -> QSPError {
+auto details::promote_error(nlft::Error err) -> SynthesisError {
 	switch (err) {
-		case nlft::NLFTError::FftDomain:
-			return QSPError::NumericalInstability;
+		case nlft::Error::FftDomain:
+			return SynthesisError::NumericalInstability;
 			break;
-		case nlft::NLFTError::MultiplyFailed:
-			return QSPError::NumericalInstability;
+		case nlft::Error::MultiplyFailed:
+			return SynthesisError::NumericalInstability;
 			break;
-		case nlft::NLFTError::InvalidInput:
-			return QSPError::InvalidPolynomial;
+		case nlft::Error::InvalidInput:
+			return SynthesisError::InvalidPolynomial;
 			break;
-		case nlft::NLFTError::SizeMismatch:
-			return QSPError::InvalidPolynomial;
+		case nlft::Error::SizeMismatch:
+			return SynthesisError::InvalidPolynomial;
 			break;
-		case nlft::NLFTError::ResourceLimit:
-			return QSPError::ResourceLimit;
+		case nlft::Error::ResourceLimit:
+			return SynthesisError::ResourceLimit;
 			break;
 		default:
-			return QSPError::UnknownError;
+			return SynthesisError::UnknownError;
 			break;
 	}
 }
 
-auto details::promote_error(polynomial::PolynomialError err) -> QSPError {
+auto details::promote_error(polynomial::PolynomialError err) -> SynthesisError {
 	switch (err) {
 		case polynomial::PolynomialError::ExponentRangeOverflow:
 		case polynomial::PolynomialError::ResourceOverflow:
 		case polynomial::PolynomialError::AllocationFailure:
-			return QSPError::ResourceLimit;
+			return SynthesisError::ResourceLimit;
 		default:
-			return QSPError::InvalidPolynomialBasisConversion;
+			return SynthesisError::InvalidPolynomialBasisConversion;
 	}
 }
 }  // namespace qsp_tools::solvers

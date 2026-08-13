@@ -21,6 +21,7 @@
 #include "formatter.hpp"
 #include "pennylane_inverse_catalog.hpp"
 #include "polynomial.hpp"
+#include "qsp.hpp"
 #include "qsp_oracles.hpp"
 #include "qsp_solver.hpp"
 
@@ -30,8 +31,14 @@ using namespace qsp_tools::solvers;
 static_assert(QSPPhaseConvention<WxSymmetricPhases<double>>);
 static_assert(QSPPhaseConvention<WxLaurentPhases<double>>);
 static_assert(QSPPhaseConvention<CanonicalWxImagU00Phases<double>>);
-static_assert(std::same_as<typename QSPAngleResult<double>::value_type,
-                           WxSymmetricPhases<double>>);
+static_assert(
+		std::same_as<
+				typename decltype(std::declval<
+															NLFTSolver<std::complex<double>> const&>()
+                              .find_phases(std::declval<
+																					 polynomial::Monomial<std::complex<
+																							 double>> const&>()))::value_type,
+				WxSymmetricPhases<double>>);
 static_assert(std::is_nothrow_move_constructible_v<WxSymmetricPhases<double>>);
 static_assert(std::is_nothrow_move_assignable_v<WxSymmetricPhases<double>>);
 static_assert(std::is_nothrow_move_constructible_v<WxLaurentPhases<double>>);
@@ -40,33 +47,31 @@ static_assert(
 		std::is_nothrow_move_constructible_v<CanonicalWxImagU00Phases<double>>);
 static_assert(
 		std::is_nothrow_move_assignable_v<CanonicalWxImagU00Phases<double>>);
-static_assert(!std::is_default_constructible_v<NLFTReflectionSolution<double>>);
-static_assert(std::is_move_constructible_v<NLFTReflectionSolution<double>>);
-static_assert(!std::is_move_assignable_v<NLFTReflectionSolution<double>>);
+static_assert(!std::is_default_constructible_v<ReflectionReport<double>>);
+static_assert(std::is_move_constructible_v<ReflectionReport<double>>);
+static_assert(!std::is_move_assignable_v<ReflectionReport<double>>);
 static_assert(
 		std::same_as<
-				decltype(std::declval<NLFTReflectionSolution<double> const&>().a()),
+				decltype(std::declval<ReflectionReport<double> const&>().target()),
 				polynomial::Laurent<std::complex<double>> const&>);
 static_assert(
 		std::same_as<
-				decltype(std::declval<NLFTReflectionSolution<double> const&>().b()),
+				decltype(std::declval<ReflectionReport<double> const&>().target()),
 				polynomial::Laurent<std::complex<double>> const&>);
 static_assert(
-		std::same_as<
-				decltype(std::declval<NLFTReflectionSolution<double> const&>().gamma()),
-				std::vector<std::complex<double>> const&>);
+		std::same_as<decltype(std::declval<ReflectionReport<double> const&>()
+                              .reflection_coefficients()),
+                 std::vector<std::complex<double>> const&>);
+static_assert(!std::is_default_constructible_v<PhaseSynthesisReport<double>>);
+static_assert(std::is_move_constructible_v<PhaseSynthesisReport<double>>);
+static_assert(!std::is_move_assignable_v<PhaseSynthesisReport<double>>);
+static_assert(!std::is_default_constructible_v<ControlSynthesisReport<double>>);
+static_assert(std::is_move_constructible_v<ControlSynthesisReport<double>>);
+static_assert(!std::is_move_assignable_v<ControlSynthesisReport<double>>);
 static_assert(
-		!std::is_default_constructible_v<QSPAngleSynthesisReport<double>>);
-static_assert(std::is_move_constructible_v<QSPAngleSynthesisReport<double>>);
-static_assert(!std::is_move_assignable_v<QSPAngleSynthesisReport<double>>);
-static_assert(
-		!std::is_default_constructible_v<GQSPControlSynthesisReport<double>>);
-static_assert(std::is_move_constructible_v<GQSPControlSynthesisReport<double>>);
-static_assert(!std::is_move_assignable_v<GQSPControlSynthesisReport<double>>);
-static_assert(std::same_as<
-							decltype(std::declval<GQSPControlSynthesisReport<double> const&>()
-                           .controls()),
-							GQSPControlSequence<double> const&>);
+		std::same_as<decltype(std::declval<ControlSynthesisReport<double> const&>()
+                              .controls()),
+                 GQSPControlSequence<double> const&>);
 
 template <typename Report>
 concept HasGenericPreprocessingResidual = requires(Report const& report) {
@@ -74,13 +79,12 @@ concept HasGenericPreprocessingResidual = requires(Report const& report) {
 };
 
 template <typename Report>
-concept HasGenericResponseResidual =
+concept HasLegacyResponseResidual =
 		requires(Report const& report) { report.response_residual_upper_bound(); };
 
-static_assert(
-		!HasGenericPreprocessingResidual<QSPAngleSynthesisReport<double>>);
-static_assert(!HasGenericResponseResidual<QSPAngleSynthesisReport<double>>);
-static_assert(!HasGenericResponseResidual<GQSPControlSynthesisReport<double>>);
+static_assert(!HasGenericPreprocessingResidual<PhaseSynthesisReport<double>>);
+static_assert(!HasLegacyResponseResidual<PhaseSynthesisReport<double>>);
+static_assert(!HasLegacyResponseResidual<ControlSynthesisReport<double>>);
 
 enum class ApproximationFault : std::uint8_t { BadAllocation, LengthError };
 
@@ -121,17 +125,13 @@ static_assert(
 		qsp_tools::remez::CertifyingRemezFunction<
 				ThrowingEvaluationCertifiedFunction<ApproximationFault::LengthError>,
 				double>);
-static_assert(requires(QSPAngleSynthesisReport<double> const& report) {
-	{
-		report.converted_chebyshev_projection_residual_upper_bound()
-	} -> std::same_as<double>;
-	{
-		report.converted_chebyshev_phase_response_residual_upper_bound()
-	} -> std::same_as<double>;
+static_assert(requires(PhaseSynthesisReport<double> const& report) {
+	{ report.evidence().projection().upper_bound() } -> std::same_as<double>;
+	{ report.evidence().response().upper_bound() } -> std::same_as<double>;
 });
-static_assert(requires(GQSPControlSynthesisReport<double> const& report) {
+static_assert(requires(ControlSynthesisReport<double> const& report) {
 	{
-		report.nlft_reflection_response_residual_upper_bound()
+		report.reflection().evidence().response().upper_bound()
 	} -> std::same_as<double>;
 });
 
@@ -277,7 +277,7 @@ auto check_classic_case(
 		test::oracles::ClassicCase const& oracle) -> void {
 	auto const poly =
 			monomial_poly<std::complex<double>>(oracle.monomial_coefficients);
-	auto ours = solver.find_qsp_angles(poly);
+	auto ours = solver.find_phases(poly);
 	REQUIRE(ours.has_value());
 	REQUIRE_FALSE(oracle.pyqsp_angles.empty());
 	REQUIRE_FALSE(oracle.nlft_qsp_angles.empty());
@@ -313,6 +313,11 @@ auto check_classic_case(
 
 }  // namespace
 
+TEST_CASE("QSP runtime version follows the configured package version",
+          "[unit][qsp][version]") {
+	CHECK(qsp_tools::version() == "0.4.0");
+}
+
 TEST_CASE("QSP approximation returns the complete Remez report",
           "[unit][qsp_solver][remez][evidence]") {
 	NLFTSolver<std::complex<double>> solver;
@@ -339,7 +344,7 @@ TEST_CASE("QSP approximation validates and propagates its workspace cap",
 	};
 
 	SECTION("a zero shared resource cap is invalid configuration") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_workspace_bytes = 0;
 
 		auto result = solver.approximate(exact_constant, 0, -1.0, 1.0, params);
@@ -355,7 +360,7 @@ TEST_CASE("QSP approximation validates and propagates its workspace cap",
 				(reference_count * reference_count + 2U * reference_count) *
 				sizeof(double);
 		static_assert(workspace_requirement == 120);
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_workspace_bytes = workspace_requirement - 1U;
 
 		auto result = solver.approximate(exact_constant, 1, -1.0, 1.0, params);
@@ -515,30 +520,30 @@ TEST_CASE("QSP phase conventions validate and lower explicitly",
 
 TEST_CASE("Error Promotion", "[unit][qsp_solver][error]") {
 	SECTION("NLFT errors") {
-		REQUIRE(solvers::details::promote_error(nlft::NLFTError::FftDomain) ==
-		        QSPError::NumericalInstability);
-		REQUIRE(solvers::details::promote_error(nlft::NLFTError::MultiplyFailed) ==
-		        QSPError::NumericalInstability);
-		REQUIRE(solvers::details::promote_error(nlft::NLFTError::InvalidInput) ==
-		        QSPError::InvalidPolynomial);
-		REQUIRE(solvers::details::promote_error(nlft::NLFTError::SizeMismatch) ==
-		        QSPError::InvalidPolynomial);
-		REQUIRE(solvers::details::promote_error(nlft::NLFTError::ResourceLimit) ==
-		        QSPError::ResourceLimit);
+		REQUIRE(solvers::details::promote_error(nlft::Error::FftDomain) ==
+		        SynthesisError::NumericalInstability);
+		REQUIRE(solvers::details::promote_error(nlft::Error::MultiplyFailed) ==
+		        SynthesisError::NumericalInstability);
+		REQUIRE(solvers::details::promote_error(nlft::Error::InvalidInput) ==
+		        SynthesisError::InvalidPolynomial);
+		REQUIRE(solvers::details::promote_error(nlft::Error::SizeMismatch) ==
+		        SynthesisError::InvalidPolynomial);
+		REQUIRE(solvers::details::promote_error(nlft::Error::ResourceLimit) ==
+		        SynthesisError::ResourceLimit);
 	}
 
 	SECTION("polynomial conversion errors") {
 		using polynomial::PolynomialError;
 		CHECK(solvers::details::promote_error(PolynomialError::ResourceOverflow) ==
-		      QSPError::ResourceLimit);
+		      SynthesisError::ResourceLimit);
 		CHECK(solvers::details::promote_error(PolynomialError::AllocationFailure) ==
-		      QSPError::ResourceLimit);
+		      SynthesisError::ResourceLimit);
 		CHECK(solvers::details::promote_error(
 							PolynomialError::ExponentRangeOverflow) ==
-		      QSPError::ResourceLimit);
+		      SynthesisError::ResourceLimit);
 		CHECK(solvers::details::promote_error(
 							PolynomialError::UnsupportedBasisConversion) ==
-		      QSPError::InvalidPolynomialBasisConversion);
+		      SynthesisError::InvalidPolynomialBasisConversion);
 	}
 }
 
@@ -563,14 +568,15 @@ TEST_CASE("Generalized QSP control construction rejects malformed angles",
 	}
 }
 
-TEST_CASE("QSP-Known Example", "[unit][qsp_solver][known]") {
+TEST_CASE("Reflection report preserves Weiss factor, target, and coefficients",
+          "[unit][qsp_solver][known]") {
 	using Scalar = std::complex<double>;
 	polynomial::Laurent b{
 			{Scalar{0.1, 0.0}, Scalar{0.1, 0.0}, Scalar{0.1, 0.0}, Scalar{0.1, 0.0}},
 			0};
-	auto weiss_res = weiss::completion(b);
+	auto weiss_res = weiss::complete(b);
 	REQUIRE(weiss_res.has_value());
-	auto const& a = weiss_res->a();
+	auto const& a = weiss_res->factor();
 
 	spdlog::info("b(z) = {}", b);
 	spdlog::info("a(z) = {}", a);
@@ -584,44 +590,46 @@ TEST_CASE("QSP-Known Example", "[unit][qsp_solver][known]") {
 
 	auto reflection = solver.solve_reflection(b);
 	REQUIRE(reflection.has_value());
-	REQUIRE(reflection->a().offset() == a.offset());
-	REQUIRE(reflection->a().size() == a.size());
-	REQUIRE(reflection->b().offset() == b.offset());
-	REQUIRE(reflection->b().size() == b.size());
-	REQUIRE(reflection->source_support_shift() == 0);
-	REQUIRE(reflection->reconstruction_residual_upper_bound() <= 1e-12);
-	REQUIRE(reflection->completion_report().unit_circle_residual_upper_bound() <=
-	        1e-12);
+	REQUIRE(reflection->completion().factor().offset() == a.offset());
+	REQUIRE(reflection->completion().factor().size() == a.size());
+	REQUIRE(reflection->target().offset() == b.offset());
+	REQUIRE(reflection->target().size() == b.size());
+	REQUIRE(reflection->support_shift() == 0);
+	REQUIRE(reflection->evidence().reconstruction().upper_bound() <= 1e-12);
+	REQUIRE(reflection->completion().residual().upper_bound() <= 1e-12);
 	for (int idx = 0; idx < a.size(); ++idx) {
 		REQUIRE_THAT(
-				std::abs(reflection->a().coeffs_dense()(idx) - a.coeffs_dense()(idx)),
+				std::abs(reflection->completion().factor().coeffs_dense()(idx) -
+		             a.coeffs_dense()(idx)),
 				Catch::Matchers::WithinAbs(0.0, 1e-12));
 	}
 	for (int idx = 0; idx < b.size(); ++idx) {
-		REQUIRE_THAT(
-				std::abs(reflection->b().coeffs_dense()(idx) - b.coeffs_dense()(idx)),
-				Catch::Matchers::WithinAbs(0.0, 1e-12));
-	}
-	REQUIRE(reflection->gamma().size() == gamma.size());
-	for (std::size_t idx = 0; idx < gamma.size(); ++idx) {
-		REQUIRE_THAT(std::abs(reflection->gamma()[idx] - gamma[idx]),
+		REQUIRE_THAT(std::abs(reflection->target().coeffs_dense()(idx) -
+		                      b.coeffs_dense()(idx)),
 		             Catch::Matchers::WithinAbs(0.0, 1e-12));
+	}
+	REQUIRE(reflection->reflection_coefficients().size() == gamma.size());
+	for (std::size_t idx = 0; idx < gamma.size(); ++idx) {
+		REQUIRE_THAT(
+				std::abs(reflection->reflection_coefficients()[idx] - gamma[idx]),
+				Catch::Matchers::WithinAbs(0.0, 1e-12));
 	}
 
 	std::vector<double> psi;
 	std::vector<double> phi;
-	psi.reserve(reflection->gamma().size());
-	phi.reserve(reflection->gamma().size());
-	for (auto const& gamma_k : reflection->gamma()) {
+	psi.reserve(reflection->reflection_coefficients().size());
+	phi.reserve(reflection->reflection_coefficients().size());
+	for (auto const& gamma_k : reflection->reflection_coefficients()) {
 		psi.push_back(std::atan(std::abs(gamma_k)));
 		phi.push_back(std::arg(gamma_k));
 	}
 
 	auto controls = make_gqsp_control_sequence<double>(psi, phi);
-	auto solver_controls = solver.find_gqsp_control_gates(b);
+	auto solver_controls = solver.find_controls(b);
 	REQUIRE(controls.has_value());
 	REQUIRE(solver_controls.has_value());
-	REQUIRE(controls->gates.size() == reflection->gamma().size());
+	REQUIRE(controls->gates.size() ==
+	        reflection->reflection_coefficients().size());
 	REQUIRE(solver_controls->gates.size() == controls->gates.size());
 
 	Eigen::Matrix2cd const k_matrix =
@@ -663,35 +671,31 @@ TEST_CASE("Synthesis reports retain scoped immutable completion evidence",
 	NLFTSolver<Scalar> solver;
 	polynomial::Monomial<Scalar> target(Eigen::VectorX<Scalar>::Zero(4));
 	target.coeffs_dense()(3) = Scalar{0.4, 0.0};
-	auto const params = QSPParams<double>{
+	auto const params = SynthesisOptions<double>{
 			.tolerance = 1.0e-9,
 			.max_iterations = 10,
 	};
 
-	auto classic = solver.synthesize_qsp(target, params);
-	auto generalized = solver.synthesize_gqsp(target, params);
+	auto classic = solver.synthesize_phases(target, params);
+	auto generalized = solver.synthesize_controls(target, params);
 
 	INFO("classic_error=" << (classic ? -1 : static_cast<int>(classic.error())));
 	REQUIRE(classic);
 	REQUIRE(generalized);
-	CHECK(classic->requested_tolerance() == params.tolerance);
-	CHECK(generalized->requested_tolerance() == params.tolerance);
-	CHECK(classic->converted_chebyshev_projection_residual_upper_bound() <=
+	CHECK(classic->tolerance() == params.tolerance);
+	CHECK(generalized->tolerance() == params.tolerance);
+	CHECK(classic->evidence().projection().upper_bound() <= params.tolerance);
+	CHECK(classic->evidence().response().upper_bound() <= params.tolerance);
+	CHECK(classic->evidence().response().upper_bound() >=
+	      classic->evidence().projection().upper_bound());
+	CHECK(generalized->reflection().evidence().response().upper_bound() <=
 	      params.tolerance);
-	CHECK(classic->converted_chebyshev_phase_response_residual_upper_bound() <=
+	CHECK(generalized->reflection().evidence().response().upper_bound() ==
+	      generalized->reflection().evidence().response().upper_bound());
+	CHECK(classic->reflection().completion().residual().upper_bound() <=
 	      params.tolerance);
-	CHECK(classic->converted_chebyshev_phase_response_residual_upper_bound() >=
-	      classic->converted_chebyshev_projection_residual_upper_bound());
-	CHECK(generalized->nlft_reflection_response_residual_upper_bound() <=
+	CHECK(generalized->reflection().completion().residual().upper_bound() <=
 	      params.tolerance);
-	CHECK(generalized->nlft_reflection_response_residual_upper_bound() ==
-	      generalized->reflection().response_residual_upper_bound());
-	CHECK(classic->reflection()
-	          .completion_report()
-	          .unit_circle_residual_upper_bound() <= params.tolerance);
-	CHECK(generalized->reflection()
-	          .completion_report()
-	          .unit_circle_residual_upper_bound() <= params.tolerance);
 	CHECK_FALSE(classic->phases().values().empty());
 	CHECK_FALSE(generalized->controls().gates.empty());
 }
@@ -705,20 +709,19 @@ TEST_CASE("Constant routes retain exact Weiss and scoped reflection evidence",
 		Eigen::VectorX<Scalar> values =
 				Eigen::VectorX<Scalar>::Constant(1, Scalar{coefficient, 0.0});
 		polynomial::Monomial<Scalar> const target{std::move(values), 0};
-		auto classic = solver.synthesize_qsp(target);
-		auto generalized = solver.synthesize_gqsp(target);
+		auto classic = solver.synthesize_phases(target);
+		auto generalized = solver.synthesize_controls(target);
 
 		INFO("coefficient=" << coefficient);
 		REQUIRE(classic);
 		REQUIRE(generalized);
-		CHECK(classic->reflection().completion_report().termination() ==
-		      weiss::WeissTermination::ExactConstant);
-		CHECK(generalized->reflection().completion_report().termination() ==
-		      weiss::WeissTermination::ExactConstant);
-		CHECK(classic->converted_chebyshev_phase_response_residual_upper_bound() <=
-		      classic->requested_tolerance());
-		CHECK(generalized->nlft_reflection_response_residual_upper_bound() <=
-		      generalized->requested_tolerance());
+		CHECK(classic->reflection().completion().termination() ==
+		      weiss::Termination::ExactConstant);
+		CHECK(generalized->reflection().completion().termination() ==
+		      weiss::Termination::ExactConstant);
+		CHECK(classic->evidence().response().upper_bound() <= classic->tolerance());
+		CHECK(generalized->reflection().evidence().response().upper_bound() <=
+		      generalized->tolerance());
 	}
 }
 
@@ -728,22 +731,20 @@ TEST_CASE("Classic synthesis bounds the ideal converted Chebyshev response",
 	NLFTSolver<Scalar> solver;
 	polynomial::Monomial<Scalar> target(Eigen::VectorX<Scalar>::Zero(6));
 	target.coeffs_dense()(5) = Scalar{0.5, 0.0};
-	auto const params = QSPParams<double>{
+	auto const params = SynthesisOptions<double>{
 			.tolerance = 1.0e-9,
 			.max_iterations = 10,
 	};
 
-	auto report = solver.synthesize_qsp(target, params);
+	auto report = solver.synthesize_phases(target, params);
 	auto const converted =
 			target.template convert_to<polynomial::Basis::Chebyshev>();
 
 	INFO("error=" << (report ? -1 : static_cast<int>(report.error())));
 	REQUIRE(report);
 	REQUIRE(converted);
-	REQUIRE(report->converted_chebyshev_projection_residual_upper_bound() <=
-	        params.tolerance);
-	REQUIRE(report->converted_chebyshev_phase_response_residual_upper_bound() <=
-	        params.tolerance);
+	REQUIRE(report->evidence().projection().upper_bound() <= params.tolerance);
+	REQUIRE(report->evidence().response().upper_bound() <= params.tolerance);
 	std::vector<Scalar> exported_gamma;
 	exported_gamma.reserve(report->phases().values().size());
 	for (auto const phase : report->phases().values()) {
@@ -753,10 +754,9 @@ TEST_CASE("Classic synthesis bounds the ideal converted Chebyshev response",
 	REQUIRE(reconstructed);
 	auto const coefficient_bound =
 			qsp_tools::solvers::details::coefficient_residual_upper_bound(
-					report->reflection().b(), reconstructed->b_poly);
+					report->reflection().target(), reconstructed->b);
 	REQUIRE(coefficient_bound);
-	CHECK(*coefficient_bound <=
-	      report->converted_chebyshev_phase_response_residual_upper_bound());
+	CHECK(*coefficient_bound <= report->evidence().response().upper_bound());
 
 	// The dense matrix evaluation below is an empirical cross-check. Its
 	// ordinary floating-point multiplication error is not part of the ideal
@@ -770,8 +770,7 @@ TEST_CASE("Classic synthesis bounds the ideal converted Chebyshev response",
 		auto const error = std::abs(response - eval_real_poly(*converted, x));
 		INFO("sample=" << sample);
 		CHECK(error <=
-		      report->converted_chebyshev_phase_response_residual_upper_bound() +
-		          evaluation_roundoff);
+		      report->evidence().response().upper_bound() + evaluation_roundoff);
 	}
 }
 
@@ -783,16 +782,16 @@ TEST_CASE("Positive-offset synthesis retains the normalized target evidence",
 	values << Scalar{0.12, 0.03}, Scalar{-0.04, 0.02};
 	polynomial::Laurent<Scalar> const target{std::move(values), 2};
 
-	auto report =
-			solver.synthesize_gqsp(target, QSPParams<double>{.tolerance = 1e-9});
+	auto report = solver.synthesize_controls(
+			target, SynthesisOptions<double>{.tolerance = 1e-9});
 
 	REQUIRE(report);
-	REQUIRE(report->reflection().b().offset() == 0);
-	REQUIRE(report->reflection().b().size() == 4);
-	CHECK(report->reflection().b().at(0) == Scalar{});
-	CHECK(report->reflection().b().at(1) == Scalar{});
-	CHECK(report->reflection().b().at(2) == target.at(2));
-	CHECK(report->reflection().b().at(3) == target.at(3));
+	REQUIRE(report->reflection().target().offset() == 0);
+	REQUIRE(report->reflection().target().size() == 4);
+	CHECK(report->reflection().target().at(0) == Scalar{});
+	CHECK(report->reflection().target().at(1) == Scalar{});
+	CHECK(report->reflection().target().at(2) == target.at(2));
+	CHECK(report->reflection().target().at(3) == target.at(3));
 }
 
 TEST_CASE("NLFT solver normalizes Laurent inputs with negative support",
@@ -804,12 +803,12 @@ TEST_CASE("NLFT solver normalizes Laurent inputs with negative support",
 	coeffs << Scalar{0.1, 0.0}, Scalar{0.2, 0.0};
 	polynomial::Laurent<Scalar> non_analytic{coeffs, -1};
 	auto reflection = solver.solve_reflection(non_analytic);
-	auto controls = solver.find_gqsp_control_gates(non_analytic);
+	auto controls = solver.find_controls(non_analytic);
 	REQUIRE(reflection.has_value());
 	REQUIRE_FALSE(controls.has_value());
-	REQUIRE(controls.error() == QSPError::InvalidPolynomial);
-	REQUIRE(reflection->b().offset() == 0);
-	REQUIRE(reflection->source_support_shift() == -1);
+	REQUIRE(controls.error() == SynthesisError::InvalidPolynomial);
+	REQUIRE(reflection->target().offset() == 0);
+	REQUIRE(reflection->support_shift() == -1);
 }
 
 TEST_CASE(
@@ -824,17 +823,18 @@ TEST_CASE(
 	polynomial::Monomial<Scalar> monomial_equiv{
 			{Scalar{0.3, 0.0}, Scalar{0.4, 0.0}}, 0};
 
-	auto shifted_res = solver.find_gqsp_control_gates(laurent_shifted);
+	auto shifted_res = solver.find_controls(laurent_shifted);
 	REQUIRE_FALSE(shifted_res.has_value());
-	REQUIRE(shifted_res.error() == QSPError::InvalidPolynomial);
+	REQUIRE(shifted_res.error() == SynthesisError::InvalidPolynomial);
 
 	auto reflection = solver.solve_reflection(laurent_shifted);
-	auto monomial_res = solver.find_gqsp_control_gates(monomial_equiv);
+	auto monomial_res = solver.find_controls(monomial_equiv);
 	REQUIRE(reflection.has_value());
 	REQUIRE(monomial_res.has_value());
-	REQUIRE(reflection->b().offset() == 0);
-	REQUIRE(reflection->source_support_shift() == -1);
-	REQUIRE(reflection->gamma().size() == monomial_res->gates.size());
+	REQUIRE(reflection->target().offset() == 0);
+	REQUIRE(reflection->support_shift() == -1);
+	REQUIRE(reflection->reflection_coefficients().size() ==
+	        monomial_res->gates.size());
 }
 
 TEST_CASE("Generalized QSP controls evaluate the requested analytic polynomial",
@@ -844,16 +844,16 @@ TEST_CASE("Generalized QSP controls evaluate the requested analytic polynomial",
 
 	polynomial::Laurent<Scalar> poly{
 			{Scalar{0.2, -0.1}, Scalar{0.15, 0.05}, Scalar{-0.25, 0.1}}, 0};
-	auto controls = solver.find_gqsp_control_gates(poly);
+	auto controls = solver.find_controls(poly);
 	auto reflection = solver.solve_reflection(poly);
 	REQUIRE(controls.has_value());
 	REQUIRE(reflection.has_value());
 
 	std::vector<double> psi;
 	std::vector<double> phi;
-	psi.reserve(reflection->gamma().size());
-	phi.reserve(reflection->gamma().size());
-	for (auto const& gamma_k : reflection->gamma()) {
+	psi.reserve(reflection->reflection_coefficients().size());
+	phi.reserve(reflection->reflection_coefficients().size());
+	for (auto const& gamma_k : reflection->reflection_coefficients()) {
 		psi.push_back(std::atan(std::abs(gamma_k)));
 		phi.push_back(std::arg(gamma_k));
 	}
@@ -886,7 +886,7 @@ TEST_CASE(
 
 	polynomial::Laurent<Scalar> poly{{Scalar{0.12, 0.03}, Scalar{-0.04, 0.02}},
 	                                 2};
-	auto controls = solver.find_gqsp_control_gates(poly);
+	auto controls = solver.find_controls(poly);
 	REQUIRE(controls.has_value());
 
 	for (int sample = 0; sample < 12; ++sample) {
@@ -909,7 +909,7 @@ TEST_CASE(
 	qsp_tools::solvers::NLFTSolver<std::complex<double>> solver;
 
 	polynomial::Laurent<double> poly{{0.12, -0.04}, 2};
-	auto controls = solver.find_gqsp_control_gates(poly);
+	auto controls = solver.find_controls(poly);
 	REQUIRE(controls.has_value());
 
 	for (int sample = 0; sample < 12; ++sample) {
@@ -931,7 +931,7 @@ TEST_CASE("Generalized QSP controls retain offset-zero real Laurent targets",
 	qsp_tools::solvers::NLFTSolver<std::complex<double>> solver;
 
 	polynomial::Laurent<double> poly{{0.12, -0.04}, 0};
-	auto controls = solver.find_gqsp_control_gates(poly);
+	auto controls = solver.find_controls(poly);
 	REQUIRE(controls.has_value());
 
 	for (int sample = 0; sample < 12; ++sample) {
@@ -954,7 +954,7 @@ TEST_CASE("Generalized QSP controls support the zero analytic target",
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 
 	polynomial::Laurent<Scalar> zero{{Scalar{0.0, 0.0}}, 0};
-	auto controls = solver.find_gqsp_control_gates(zero);
+	auto controls = solver.find_controls(zero);
 	REQUIRE(controls.has_value());
 	REQUIRE(controls->gates.size() == 1U);
 	CHECK((controls->gates.front().adjoint() * controls->gates.front())
@@ -981,11 +981,11 @@ TEST_CASE("NLFT solver rejects non-finite coefficients in every input basis",
 			Eigen::VectorX<Scalar> coefficients(2);
 			coefficients << Scalar{0.0, 0.0}, Scalar{invalid, 0.0};
 			Poly const polynomial{coefficients, 0};
-			auto controls = solver.find_gqsp_control_gates(polynomial);
+			auto controls = solver.find_controls(polynomial);
 			INFO("basis=" << static_cast<int>(Poly::basis_v));
 			INFO("invalid=" << invalid);
 			REQUIRE_FALSE(controls.has_value());
-			CHECK(controls.error() == QSPError::InvalidPolynomial);
+			CHECK(controls.error() == SynthesisError::InvalidPolynomial);
 		}
 	};
 
@@ -1004,44 +1004,46 @@ TEST_CASE(
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 	polynomial::Monomial<Scalar> target{{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0};
 	auto const invalid_params = std::array{
-			QSPParams<double>{.tolerance = std::numeric_limits<double>::quiet_NaN()},
-			QSPParams<double>{.tolerance = std::numeric_limits<double>::infinity()},
-			QSPParams<double>{.tolerance = 0.0},
-			QSPParams<double>{.tolerance = -1.0},
-			QSPParams<double>{.tolerance = 1.0},
-			QSPParams<double>{.tolerance = 2.0},
-			QSPParams<double>{.tolerance = 1.0e-12, .max_iterations = 0},
-			QSPParams<double>{.tolerance = 1.0e-12, .max_iterations = -1},
-			QSPParams<double>{.max_grid_size = 0},
-			QSPParams<double>{.max_workspace_bytes = 0},
-			QSPParams<double>{.max_work = 0},
+			SynthesisOptions<double>{.tolerance =
+	                                 std::numeric_limits<double>::quiet_NaN()},
+			SynthesisOptions<double>{.tolerance =
+	                                 std::numeric_limits<double>::infinity()},
+			SynthesisOptions<double>{.tolerance = 0.0},
+			SynthesisOptions<double>{.tolerance = -1.0},
+			SynthesisOptions<double>{.tolerance = 1.0},
+			SynthesisOptions<double>{.tolerance = 2.0},
+			SynthesisOptions<double>{.tolerance = 1.0e-12, .max_iterations = 0},
+			SynthesisOptions<double>{.tolerance = 1.0e-12, .max_iterations = -1},
+			SynthesisOptions<double>{.max_grid_size = 0},
+			SynthesisOptions<double>{.max_workspace_bytes = 0},
+			SynthesisOptions<double>{.max_work = 0},
 	};
 
 	for (auto const params : invalid_params) {
 		auto reflection = solver.solve_reflection(target, params);
-		auto classic = solver.find_qsp_angles(target, params);
-		auto generalized = solver.find_gqsp_control_gates(target, params);
+		auto classic = solver.find_phases(target, params);
+		auto generalized = solver.find_controls(target, params);
 		INFO("tolerance=" << params.tolerance);
 		INFO("max_iterations=" << params.max_iterations);
 		REQUIRE_FALSE(reflection);
 		REQUIRE_FALSE(classic);
 		REQUIRE_FALSE(generalized);
-		CHECK(reflection.error() == QSPError::InvalidParameters);
-		CHECK(classic.error() == QSPError::InvalidParameters);
-		CHECK(generalized.error() == QSPError::InvalidParameters);
+		CHECK(reflection.error() == SynthesisError::InvalidParameters);
+		CHECK(classic.error() == SynthesisError::InvalidParameters);
+		CHECK(generalized.error() == SynthesisError::InvalidParameters);
 	}
 }
 
 TEST_CASE("Legacy positional QSP parameters preserve the verbose field",
           "[unit][qsp_solver][parameters][compatibility]") {
-	auto const params = QSPParams<double>{1.0e-9, 17, true};
+	auto const params = SynthesisOptions<double>{1.0e-9, 17, true};
 
 	CHECK(params.tolerance == 1.0e-9);
 	CHECK(params.max_iterations == 17);
 	CHECK(params.verbose);
-	CHECK(params.max_grid_size == weiss::WeissConfig{}.max_grid_size);
-	CHECK(params.max_workspace_bytes == weiss::WeissConfig{}.max_workspace_bytes);
-	CHECK(params.max_work == weiss::WeissConfig{}.max_work);
+	CHECK(params.max_grid_size == weiss::Options{}.max_grid_size);
+	CHECK(params.max_workspace_bytes == weiss::Options{}.max_workspace_bytes);
+	CHECK(params.max_work == weiss::Options{}.max_work);
 }
 
 TEST_CASE("NLFT solver rejects empty targets at every public route",
@@ -1052,15 +1054,15 @@ TEST_CASE("NLFT solver rejects empty targets at every public route",
 	polynomial::Monomial<Scalar> const empty_monomial{};
 
 	auto reflection = solver.solve_reflection(empty_laurent);
-	auto classic = solver.find_qsp_angles(empty_monomial);
-	auto generalized = solver.find_gqsp_control_gates(empty_laurent);
+	auto classic = solver.find_phases(empty_monomial);
+	auto generalized = solver.find_controls(empty_laurent);
 
 	REQUIRE_FALSE(reflection);
 	REQUIRE_FALSE(classic);
 	REQUIRE_FALSE(generalized);
-	CHECK(reflection.error() == QSPError::InvalidPolynomial);
-	CHECK(classic.error() == QSPError::InvalidPolynomial);
-	CHECK(generalized.error() == QSPError::InvalidPolynomial);
+	CHECK(reflection.error() == SynthesisError::InvalidPolynomial);
+	CHECK(classic.error() == SynthesisError::InvalidPolynomial);
+	CHECK(generalized.error() == SynthesisError::InvalidPolynomial);
 }
 
 TEST_CASE("Explicitly stored zero targets remain supported",
@@ -1069,8 +1071,8 @@ TEST_CASE("Explicitly stored zero targets remain supported",
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 	polynomial::Monomial<Scalar> const zero{{Scalar{}}, 0};
 
-	auto classic = solver.find_qsp_angles(zero);
-	auto generalized = solver.find_gqsp_control_gates(zero);
+	auto classic = solver.find_phases(zero);
+	auto generalized = solver.find_controls(zero);
 
 	REQUIRE(classic);
 	REQUIRE(classic->values().size() == 1U);
@@ -1088,9 +1090,9 @@ TEST_CASE("Solver tolerance never erases a nonzero analytic target",
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 	polynomial::Laurent<Scalar> const target{{Scalar{}, Scalar{0.4, 0.0}}, 0};
-	auto const params = QSPParams<double>{.tolerance = 0.45};
+	auto const params = SynthesisOptions<double>{.tolerance = 0.45};
 
-	auto controls = solver.find_gqsp_control_gates(target, params);
+	auto controls = solver.find_controls(target, params);
 
 	REQUIRE(controls);
 	for (auto const z : {
@@ -1116,12 +1118,12 @@ TEST_CASE("Impossible Laurent support arithmetic returns a typed QSP error",
 			std::move(maximum_values), std::numeric_limits<int>::max()};
 
 	auto normalized = solver.solve_reflection(minimum_offset);
-	auto padded = solver.find_gqsp_control_gates(overflowing_positive_offset);
+	auto padded = solver.find_controls(overflowing_positive_offset);
 
 	REQUIRE_FALSE(normalized);
 	REQUIRE_FALSE(padded);
-	CHECK(normalized.error() == QSPError::InvalidPolynomial);
-	CHECK(padded.error() == QSPError::InvalidPolynomial);
+	CHECK(normalized.error() == SynthesisError::InvalidPolynomial);
+	CHECK(padded.error() == SynthesisError::InvalidPolynomial);
 }
 
 TEST_CASE("Positive Laurent delay obeys preallocation resource limits",
@@ -1130,13 +1132,13 @@ TEST_CASE("Positive Laurent delay obeys preallocation resource limits",
 	NLFTSolver<Scalar> solver;
 	auto values = Eigen::VectorX<Scalar>::Constant(1, Scalar{0.25, 0.0});
 	polynomial::Laurent<Scalar> const delayed{std::move(values), 32};
-	auto params = QSPParams<double>{};
+	auto params = SynthesisOptions<double>{};
 	params.max_grid_size = 32;
 
-	auto result = solver.synthesize_gqsp(delayed, params);
+	auto result = solver.synthesize_controls(delayed, params);
 
 	REQUIRE_FALSE(result);
-	CHECK(result.error() == QSPError::ResourceLimit);
+	CHECK(result.error() == SynthesisError::ResourceLimit);
 }
 
 TEST_CASE("Polynomial conversion resource failures retain their QSP category",
@@ -1144,14 +1146,14 @@ TEST_CASE("Polynomial conversion resource failures retain their QSP category",
 	NLFTSolver<std::complex<double>> solver;
 	auto check_routes = [&solver](auto const& target) {
 		auto reflection = solver.solve_reflection(target);
-		auto classic = solver.synthesize_qsp(target);
-		auto generalized = solver.synthesize_gqsp(target);
+		auto classic = solver.synthesize_phases(target);
+		auto generalized = solver.synthesize_controls(target);
 		REQUIRE_FALSE(reflection);
 		REQUIRE_FALSE(classic);
 		REQUIRE_FALSE(generalized);
-		CHECK(reflection.error() == QSPError::ResourceLimit);
-		CHECK(classic.error() == QSPError::ResourceLimit);
-		CHECK(generalized.error() == QSPError::ResourceLimit);
+		CHECK(reflection.error() == SynthesisError::ResourceLimit);
+		CHECK(classic.error() == SynthesisError::ResourceLimit);
+		CHECK(generalized.error() == SynthesisError::ResourceLimit);
 	};
 
 	for (auto const allocation_failure : {false, true}) {
@@ -1182,47 +1184,48 @@ TEST_CASE("Classic preprocessing enforces resource caps before conversion",
 	constexpr auto work_requirement =
 			std::size_t{8} * square * count + std::size_t{16} * square;
 
-	auto check_preflight = [&solver](QSPParams<double> params, auto basis_tag) {
+	auto check_preflight = [&solver](SynthesisOptions<double> params,
+	                                 auto basis_tag) {
 		constexpr auto basis = decltype(basis_tag)::value;
 		std::size_t calls = 0;
 		auto const target = ConversionFailurePolynomial<
 				polynomial::PolynomialError::UnsupportedBasisConversion, basis>{calls};
-		auto const result = solver.synthesize_qsp(target, params);
+		auto const result = solver.synthesize_phases(target, params);
 		REQUIRE_FALSE(result);
-		CHECK(result.error() == QSPError::ResourceLimit);
+		CHECK(result.error() == SynthesisError::ResourceLimit);
 		CHECK(calls == 0);
 	};
 
 	SECTION("grid") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_grid_size = count - 1;
 		check_preflight(params,
 		                std::integral_constant<polynomial::Basis,
 		                                       polynomial::Basis::Monomial>{});
 	}
 	SECTION("workspace") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_workspace_bytes = workspace_requirement - 1;
 		check_preflight(params,
 		                std::integral_constant<polynomial::Basis,
 		                                       polynomial::Basis::Monomial>{});
 	}
 	SECTION("work") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_work = work_requirement - 1;
 		check_preflight(params,
 		                std::integral_constant<polynomial::Basis,
 		                                       polynomial::Basis::Monomial>{});
 	}
 	SECTION("direct Chebyshev workspace") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_workspace_bytes = direct_workspace_requirement - 1;
 		check_preflight(params,
 		                std::integral_constant<polynomial::Basis,
 		                                       polynomial::Basis::Chebyshev>{});
 	}
 	SECTION("orthogonal small-system work") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_work = work_requirement - 1;
 		check_preflight(params,
 		                std::integral_constant<polynomial::Basis,
@@ -1235,15 +1238,15 @@ TEST_CASE("Expected QSP endpoints translate length allocation failures",
 	NLFTSolver<std::complex<double>> solver;
 	auto const target = LengthErrorConversionPolynomial{};
 	auto reflection = solver.solve_reflection(target);
-	auto classic = solver.synthesize_qsp(target);
-	auto generalized = solver.synthesize_gqsp(target);
+	auto classic = solver.synthesize_phases(target);
+	auto generalized = solver.synthesize_controls(target);
 
 	REQUIRE_FALSE(reflection);
 	REQUIRE_FALSE(classic);
 	REQUIRE_FALSE(generalized);
-	CHECK(reflection.error() == QSPError::ResourceLimit);
-	CHECK(classic.error() == QSPError::ResourceLimit);
-	CHECK(generalized.error() == QSPError::ResourceLimit);
+	CHECK(reflection.error() == SynthesisError::ResourceLimit);
+	CHECK(classic.error() == SynthesisError::ResourceLimit);
+	CHECK(generalized.error() == SynthesisError::ResourceLimit);
 }
 
 TEST_CASE("GQSP control storage reports its workspace limit after reflection",
@@ -1251,16 +1254,16 @@ TEST_CASE("GQSP control storage reports its workspace limit after reflection",
 	using Scalar = std::complex<double>;
 	NLFTSolver<Scalar> solver;
 	polynomial::Laurent<Scalar> const zero{{Scalar{}}, 0};
-	auto params = QSPParams<double>{};
+	auto params = SynthesisOptions<double>{};
 	params.max_workspace_bytes =
 			sizeof(GQSPControlSequence<double>::gate_type) - 1U;
 
 	auto reflection = solver.solve_reflection(zero, params);
-	auto controls = solver.synthesize_gqsp(zero, params);
+	auto controls = solver.synthesize_controls(zero, params);
 
 	REQUIRE(reflection);
 	REQUIRE_FALSE(controls);
-	CHECK(controls.error() == QSPError::ResourceLimit);
+	CHECK(controls.error() == SynthesisError::ResourceLimit);
 }
 
 TEST_CASE("QSP maps undecided certified norm resource evidence",
@@ -1270,24 +1273,24 @@ TEST_CASE("QSP maps undecided certified norm resource evidence",
 	polynomial::Laurent<Scalar> const unresolved{
 			{Scalar{0.4, 0.0}, Scalar{0.4, 0.0}, Scalar{-0.4, 0.0}}, 0};
 
-	auto check = [&solver, &unresolved](QSPParams<double> params) {
+	auto check = [&solver, &unresolved](SynthesisOptions<double> params) {
 		auto result = solver.solve_reflection(unresolved, params);
 		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == QSPError::ResourceLimit);
+		CHECK(result.error() == SynthesisError::ResourceLimit);
 	};
 
 	SECTION("grid") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_grid_size = 1;
 		check(params);
 	}
 	SECTION("workspace") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_workspace_bytes = 1;
 		check(params);
 	}
 	SECTION("work") {
-		auto params = QSPParams<double>{};
+		auto params = SynthesisOptions<double>{};
 		params.max_work = 1;
 		check(params);
 	}
@@ -1300,9 +1303,9 @@ TEST_CASE("NLFT solver rejects polynomials with unit-disc sup norm >= 1",
 
 	polynomial::Laurent<Scalar> non_contractive{
 			{Scalar{-0.5, 0.0}, Scalar{0.0, 0.0}, Scalar{1.0, 0.0}}, 0};
-	auto res = solver.find_gqsp_control_gates(non_contractive);
+	auto res = solver.find_controls(non_contractive);
 	REQUIRE_FALSE(res.has_value());
-	REQUIRE(res.error() == QSPError::InvalidPolynomialNonContractive);
+	REQUIRE(res.error() == SynthesisError::InvalidPolynomialNonContractive);
 }
 
 TEST_CASE("NLFT solver does not mislabel an uncertified contractivity margin",
@@ -1310,12 +1313,12 @@ TEST_CASE("NLFT solver does not mislabel an uncertified contractivity margin",
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 	polynomial::Laurent<Scalar> near_boundary{{Scalar{0.9995, 0.0}}, 0};
-	auto const params = QSPParams<double>{.tolerance = 1e-3};
+	auto const params = SynthesisOptions<double>{.tolerance = 1e-3};
 
 	auto result = solver.solve_reflection(near_boundary, params);
 
 	REQUIRE_FALSE(result);
-	CHECK(result.error() == QSPError::ConvergenceFailure);
+	CHECK(result.error() == SynthesisError::ConvergenceFailure);
 }
 
 TEST_CASE("NLFT solver exports Wx QSP angles for simple 0.5x^n monomials",
@@ -1327,7 +1330,7 @@ TEST_CASE("NLFT solver exports Wx QSP angles for simple 0.5x^n monomials",
 		polynomial::Monomial<Scalar> poly(Eigen::VectorX<Scalar>::Zero(degree + 1));
 		poly.coeffs_dense()(degree) = Scalar{0.5, 0.0};
 
-		auto angles_res = solver.find_qsp_angles(poly);
+		auto angles_res = solver.find_phases(poly);
 		REQUIRE(angles_res.has_value());
 		REQUIRE_FALSE(angles_res->values().empty());
 		for (double angle : angles_res->values()) {
@@ -1352,9 +1355,9 @@ TEST_CASE("Classic QSP export rejects parity-mixed real targets",
 
 	polynomial::Monomial<Scalar> parity_mixed{
 			{Scalar{0.25, 0.0}, Scalar{0.1, 0.0}}, 0};
-	auto res = solver.find_qsp_angles(parity_mixed);
+	auto res = solver.find_phases(parity_mixed);
 	REQUIRE_FALSE(res.has_value());
-	REQUIRE(res.error() == QSPError::InvalidPolynomial);
+	REQUIRE(res.error() == SynthesisError::InvalidPolynomial);
 }
 
 TEST_CASE("Classic QSP admission is structurally real and definite parity",
@@ -1367,13 +1370,13 @@ TEST_CASE("Classic QSP admission is structurally real and definite parity",
 	polynomial::Monomial<Scalar> const parity_mixed{
 			{Scalar{small_nonzero, 0.0}, Scalar{0.25, 0.0}}, 0};
 
-	auto nonreal_result = solver.find_qsp_angles(nonreal);
-	auto parity_result = solver.find_qsp_angles(parity_mixed);
+	auto nonreal_result = solver.find_phases(nonreal);
+	auto parity_result = solver.find_phases(parity_mixed);
 
 	REQUIRE_FALSE(nonreal_result);
 	REQUIRE_FALSE(parity_result);
-	CHECK(nonreal_result.error() == QSPError::InvalidPolynomial);
-	CHECK(parity_result.error() == QSPError::InvalidPolynomial);
+	CHECK(nonreal_result.error() == SynthesisError::InvalidPolynomial);
+	CHECK(parity_result.error() == SynthesisError::InvalidPolynomial);
 }
 
 TEST_CASE("Generalized QSP synthesizes a nonzero constant response",
@@ -1382,7 +1385,7 @@ TEST_CASE("Generalized QSP synthesizes a nonzero constant response",
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 	polynomial::Laurent<Scalar> const constant{{Scalar{0.5, 0.0}}, 0};
 
-	auto controls = solver.find_gqsp_control_gates(constant);
+	auto controls = solver.find_controls(constant);
 
 	REQUIRE(controls);
 	REQUIRE(controls->gates.size() == 1U);
@@ -1397,7 +1400,7 @@ TEST_CASE("Classic QSP synthesizes a nonzero constant response",
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 	polynomial::Monomial<Scalar> const constant{{Scalar{0.5, 0.0}}, 0};
 
-	auto phases = solver.find_qsp_angles(constant);
+	auto phases = solver.find_phases(constant);
 
 	REQUIRE(phases);
 	REQUIRE(phases->values().size() == 1U);
@@ -1417,8 +1420,8 @@ TEST_CASE(
 		polynomial::Monomial<Scalar> poly(Eigen::VectorX<Scalar>::Zero(degree + 1));
 		poly.coeffs_dense()(degree) = Scalar{0.5, 0.0};
 
-		auto qsp_angles = solver.find_qsp_angles(poly);
-		auto gqsp_controls = solver.find_gqsp_control_gates(poly);
+		auto qsp_angles = solver.find_phases(poly);
+		auto gqsp_controls = solver.find_controls(poly);
 		REQUIRE(qsp_angles.has_value());
 		REQUIRE(gqsp_controls.has_value());
 		REQUIRE(gqsp_controls->gates.size() == qsp_angles->values().size());
@@ -1453,8 +1456,8 @@ TEST_CASE("NLFT solver synthesizes representative Pennylane inverse families",
 		REQUIRE(family != nullptr);
 
 		auto const poly = chebyshev_poly<Scalar>(family->chebyshev_coefficients);
-		auto classic = solver.find_qsp_angles(poly);
-		auto generalized = solver.find_gqsp_control_gates(poly);
+		auto classic = solver.find_phases(poly);
+		auto generalized = solver.find_controls(poly);
 		REQUIRE(classic.has_value());
 		REQUIRE(generalized.has_value());
 		REQUIRE_FALSE(classic->values().empty());

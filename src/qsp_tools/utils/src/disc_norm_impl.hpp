@@ -3724,17 +3724,15 @@ class IndexedTaskScheduler final {
 
 /** Exact flattened result owner for a deterministic indexed task batch. */
 template <typename Value, typename Error>
-class IndexedTaskResultBatch final {
+class ResultBatch final {
  public:
 	using result_type = std::expected<Value, Error>;
 	using storage_type = spectral::implementation::ExactBuffer<result_type>;
 
-	IndexedTaskResultBatch(IndexedTaskResultBatch const&) = delete;
-	auto operator=(IndexedTaskResultBatch const&)
-			-> IndexedTaskResultBatch& = delete;
-	IndexedTaskResultBatch(IndexedTaskResultBatch&&) noexcept = default;
-	auto operator=(IndexedTaskResultBatch&&) noexcept
-			-> IndexedTaskResultBatch& = default;
+	ResultBatch(ResultBatch const&) = delete;
+	auto operator=(ResultBatch const&) -> ResultBatch& = delete;
+	ResultBatch(ResultBatch&&) noexcept = default;
+	auto operator=(ResultBatch&&) noexcept -> ResultBatch& = default;
 
 	template <typename Function>
 		requires std::is_nothrow_invocable_r_v<result_type,
@@ -3742,7 +3740,7 @@ class IndexedTaskResultBatch final {
 	                                         std::size_t> &&
 	           std::is_nothrow_move_constructible_v<result_type>
 	[[nodiscard]] static auto run(std::size_t count, Function& function)
-			-> std::expected<IndexedTaskResultBatch, spectral::Failure> {
+			-> std::expected<ResultBatch, spectral::Failure> {
 		if (count == 0) {
 			return std::unexpected(spectral::Failure::InvalidSupport);
 		}
@@ -3756,7 +3754,7 @@ class IndexedTaskResultBatch final {
 		};
 		IndexedTaskScheduler::run(count, evaluate);
 		storage.assume_fully_constructed_unchecked();
-		return IndexedTaskResultBatch{std::move(storage)};
+		return ResultBatch{std::move(storage)};
 	}
 
 	[[nodiscard]] auto first_failure() const noexcept -> std::optional<Error> {
@@ -3775,8 +3773,7 @@ class IndexedTaskResultBatch final {
 	}
 
  private:
-	explicit IndexedTaskResultBatch(storage_type slots)
-			: slots_{std::move(slots)} {}
+	explicit ResultBatch(storage_type slots) : slots_{std::move(slots)} {}
 	storage_type slots_;
 };
 
@@ -5597,9 +5594,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 								}
 							};
 							auto staged =
-									IndexedTaskResultBatch<adaptive::PendingChild<Real>,
-					                               SupNormFailure>::run(*twice_parents,
-					                                                    evaluate);
+									ResultBatch<adaptive::PendingChild<Real>,
+					                    SupNormFailure>::run(*twice_parents, evaluate);
 							if (!staged) {
 								return std::unexpected(
 										adaptive_engine::map_failure(staged.error()));
