@@ -1,0 +1,281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:quest-qsvt:schema:nlft-openmp-campaign:0.2.0",
+  "title": "QuEST-QSVT NLFT OpenMP campaign 0.2.0",
+  "description": "Exact manifest or one JSONL result-row contract. The stdlib validator enforces cross-record cardinality, hashes, uniqueness, and derived statistics.",
+  "oneOf": [
+    {"$ref": "#/$defs/manifest"},
+    {"$ref": "#/$defs/resultRow"}
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "gitCommit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40,64}$"
+    },
+    "corpus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "bytes", "schema_version", "profile", "seed"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "bytes": {"type": "integer", "minimum": 1},
+        "schema_version": {"type": "string", "minLength": 1},
+        "profile": {"type": "string", "minLength": 1},
+        "seed": {"type": "integer", "minimum": 0}
+      }
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "git_commit", "git_dirty"],
+      "properties": {
+        "label": {
+          "enum": [
+            "baseline",
+            "candidate_openmp_off",
+            "candidate_openmp_1",
+            "candidate_openmp_2",
+            "candidate_openmp_4",
+            "candidate_openmp_8",
+            "candidate_openmp_11"
+          ]
+        },
+        "git_commit": {"$ref": "#/$defs/gitCommit"},
+        "git_dirty": {"type": "boolean"}
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "family", "source_basis", "degree"],
+      "properties": {
+        "case_id": {"type": "string", "minLength": 1},
+        "family": {"type": "string", "minLength": 1},
+        "source_basis": {"type": "string", "minLength": 1},
+        "degree": {"type": "integer", "minimum": 0}
+      }
+    },
+    "configuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "run_id",
+        "implementation",
+        "openmp_available",
+        "requested_threads",
+        "provenance_sha256"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "baseline",
+            "candidate_openmp_off",
+            "candidate_openmp_1",
+            "candidate_openmp_2",
+            "candidate_openmp_4",
+            "candidate_openmp_8",
+            "candidate_openmp_11"
+          ]
+        },
+        "run_id": {"type": "string", "minLength": 1},
+        "implementation": {"$ref": "#/$defs/implementation"},
+        "openmp_available": {"type": "boolean"},
+        "requested_threads": {
+          "type": ["integer", "null"],
+          "enum": [null, 1, 2, 4, 8, 11]
+        },
+        "provenance_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "openmp_available",
+        "requested_threads",
+        "effective_max_threads",
+        "task_cutoff_coefficients",
+        "phases"
+      ],
+      "properties": {
+        "openmp_available": {"type": "boolean"},
+        "requested_threads": {
+          "type": ["integer", "null"],
+          "enum": [null, 1, 2, 4, 8, 11]
+        },
+        "effective_max_threads": {"type": "integer", "minimum": 1},
+        "task_cutoff_coefficients": {"const": 2048},
+        "phases": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "completion_error_l2",
+        "inlft_error_l2",
+        "inlft_error_linf",
+        "gamma_count"
+      ],
+      "properties": {
+        "completion_error_l2": {"type": "number", "minimum": 0},
+        "inlft_error_l2": {"type": "number", "minimum": 0},
+        "inlft_error_linf": {"type": "number", "minimum": 0},
+        "gamma_count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "campaign_id",
+        "corpus",
+        "scopes",
+        "mode",
+        "warmup_count",
+        "sample_count",
+        "configurations",
+        "cases",
+        "expected_invalid"
+      ],
+      "properties": {
+        "schema_version": {"const": "0.2.0"},
+        "campaign_id": {"type": "string", "minLength": 1},
+        "corpus": {"$ref": "#/$defs/corpus"},
+        "scopes": {
+          "const": [
+            "inverse_only",
+            "completion_inverse",
+            "validated_roundtrip",
+            "solver"
+          ]
+        },
+        "mode": {"const": "canonical"},
+        "warmup_count": {"const": 1},
+        "sample_count": {"const": 5},
+        "configurations": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "items": {"$ref": "#/$defs/configuration"}
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/case"}
+        },
+        "expected_invalid": {
+          "type": "object",
+          "additionalProperties": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "resultRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "run_id",
+        "implementation",
+        "corpus",
+        "case_id",
+        "family",
+        "source_basis",
+        "degree",
+        "scope",
+        "mode",
+        "status",
+        "error_stage",
+        "duration_ns",
+        "median_ns",
+        "mad_ns",
+        "warmup_count",
+        "sample_count",
+        "duration_samples_ns",
+        "execution_route",
+        "metrics",
+        "provenance_sha256",
+        "timestamp_utc"
+      ],
+      "properties": {
+        "schema_version": {"const": "0.2.0"},
+        "run_id": {"type": "string", "minLength": 1},
+        "implementation": {"$ref": "#/$defs/implementation"},
+        "corpus": {"$ref": "#/$defs/corpus"},
+        "case_id": {"type": "string", "minLength": 1},
+        "family": {"type": "string", "minLength": 1},
+        "source_basis": {"type": "string", "minLength": 1},
+        "degree": {"type": "integer", "minimum": 0},
+        "scope": {
+          "enum": [
+            "inverse_only",
+            "completion_inverse",
+            "validated_roundtrip",
+            "solver"
+          ]
+        },
+        "mode": {"const": "canonical"},
+        "status": {"enum": ["ok", "error", "unsupported"]},
+        "error_stage": {"type": ["string", "null"]},
+        "duration_ns": {"type": ["integer", "null"], "minimum": 1},
+        "median_ns": {"type": ["integer", "null"], "minimum": 1},
+        "mad_ns": {"type": ["integer", "null"], "minimum": 0},
+        "warmup_count": {"const": 1},
+        "sample_count": {"const": 5},
+        "duration_samples_ns": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 1},
+          "maxItems": 5
+        },
+        "execution_route": {"$ref": "#/$defs/route"},
+        "metrics": {
+          "oneOf": [
+            {"$ref": "#/$defs/metrics"},
+            {"type": "null"}
+          ]
+        },
+        "provenance_sha256": {"$ref": "#/$defs/sha256"},
+        "timestamp_utc": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "ok"}}},
+          "then": {
+            "properties": {
+              "error_stage": {"type": "null"},
+              "duration_ns": {"type": "integer", "minimum": 1},
+              "median_ns": {"type": "integer", "minimum": 1},
+              "mad_ns": {"type": "integer", "minimum": 0},
+              "duration_samples_ns": {"minItems": 5, "maxItems": 5},
+              "metrics": {"$ref": "#/$defs/metrics"}
+            }
+          },
+          "else": {
+            "properties": {
+              "error_stage": {"type": "string", "minLength": 1},
+              "duration_ns": {"type": "null"},
+              "median_ns": {"type": "null"},
+              "mad_ns": {"type": "null"},
+              "duration_samples_ns": {"maxItems": 0},
+              "metrics": {"type": "null"}
+            }
+          }
+        }
+      ]
+    }
+  }
+}
