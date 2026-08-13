@@ -186,10 +186,18 @@ campaign manifest:
 
 | Scope | Timed region |
 |---|---|
-| `inverse_only` | Inverse NLFT only; Weiss completion and all setup are outside the timer. |
-| `completion_inverse` | Weiss completion followed by inverse NLFT. |
-| `validated_roundtrip` | Completion, inverse NLFT, forward reconstruction, and validation metrics. |
-| `solver` | The public phase/control synthesis operation for that case. |
+| `inverse_only` | Inverse NLFT only; canonical target preparation and Weiss completion are outside the timer. |
+| `completion_inverse` | Weiss completion followed by inverse NLFT; canonical target preparation is outside the timer. |
+| `validated_roundtrip` | Weiss completion, inverse NLFT, forward reconstruction, and validation metrics; canonical target preparation is outside the timer. |
+| `solver` | The complete public phase/control synthesis operation, including its internal target preprocessing. |
+
+For the first three scopes, the harness constructs the canonical target once,
+including conversion from the corpus source basis, before the untimed warmup and
+five measured samples. `inverse_only` also completes Weiss before either loop.
+For `completion_inverse` and `validated_roundtrip`, the timed call begins at
+Weiss completion. The `solver` scope instead passes the original corpus
+polynomial to the public operation, so that operation's preprocessing remains
+inside the timer.
 
 The reproducible 0.4 campaign uses the complete 62-case qsvt-paper corpus in
 canonical mode. For each case and scope it compares baseline commit
@@ -215,9 +223,47 @@ python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py materialize \
 ```
 
 The provenance context contains exactly `schema_version`, `campaign_id`,
-`candidate_commit`, `openmp_runtime`, `host`, `compiler` (including its
-absolute executable), `build_common`, `timing_scopes`, and `tolerances`. Run
-each manifest configuration into the same JSONL, omitting `--case-id` and
+`candidate_commit`, `openmp_runtime`, `host`, `compiler`, `build_common`,
+`timing_scopes`, and `tolerances`. `compiler` records the absolute C and C++
+executables. `build_common` records the CMake generator, Release flags, absolute
+vcpkg toolchain and installed-directory paths, target triplet, and absolute
+dependency-manifest directory.
+
+Configure and build each candidate harness with the helper, which reads the
+compiler executables, generator, and vcpkg fields from the validated manifest.
+Substitute `candidate_openmp_1`, `candidate_openmp_2`,
+`candidate_openmp_4`, `candidate_openmp_8`, or `candidate_openmp_11` and a
+distinct build directory for each enabled configuration:
+
+```bash
+python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py configure \
+  --manifest /evidence/manifest.json \
+  --configuration candidate_openmp_off \
+  --implementation-source /clean/candidate \
+  --method-source /clean/candidate/test/qsp_tools \
+  --build-dir /build/candidate-off
+```
+
+Build the baseline adapter against an exact installation of the detached
+baseline while continuing to use the hash-pinned candidate harness method:
+
+```bash
+python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py configure \
+  --manifest /evidence/manifest.json \
+  --configuration baseline \
+  --implementation-source /clean/detached-baseline \
+  --method-source /clean/candidate/test/qsp_tools \
+  --build-dir /build/baseline-adapter \
+  --adapter-source /tmp/baseline-adapter \
+  --baseline-install-prefix /exact/baseline-install
+```
+
+The `configure` operation materializes the standalone adapter when required,
+then runs the manifest-derived CMake configure and a serialized harness build.
+Its `--dry-run` mode prints those exact two commands without creating the
+adapter, configuring, or building.
+
+Run each manifest configuration into the same JSONL, omitting `--case-id` and
 `--scope` to select all 62 cases and all four scopes:
 
 ```bash
@@ -267,7 +313,7 @@ timing comparison is a CI gate. Expected non-contractive inputs are counted
 but excluded from timing aggregates, and route, status, error-stage, or exact
 correctness-metric changes are reported separately.
 
-The campaign's committed evidence directory contains `raw_samples.jsonl`,
+The committed campaign artifacts consist of `raw_samples.jsonl`,
 `manifest.json`, normalized historical input at
 `test/qsp_tools/benchmarks/references/nlft_historical_references.jsonl`, the
 four files under `analysis/`, and the dated report at
