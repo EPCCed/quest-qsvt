@@ -295,12 +295,6 @@ macro(quest_qsvt_find_dependencies)
     # glaze
     find_package(glaze REQUIRED)
 
-    # hdf5
-    find_package(HDF5 REQUIRED)
-
-    # h5pp
-    find_package(h5pp REQUIRED)
-
     # pocketfft
     find_path(POCKETFFT_INCLUDE_DIRS "pocketfft_hdronly.h")
 
@@ -309,4 +303,9 @@ macro(quest_qsvt_find_dependencies)
         find_package(BLAS)
         find_package(LAPACK)
     endif ()
+endmacro()
+
+macro(quest_qsvt_find_io_dependencies)
+    find_package(HDF5 REQUIRED)
+    find_package(h5pp REQUIRED)
 endmacro()

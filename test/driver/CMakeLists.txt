@@ -1,3 +1,5 @@
+quest_qsvt_find_io_dependencies()
+
 get_filename_component(DRIVER_TEST_DATA_DIR "${CMAKE_CURRENT_LIST_DIR}/../data" ABSOLUTE)
 set(QSVT_CLI_TEST_MATRIX "${DRIVER_TEST_DATA_DIR}/matrices/orig/cavity-pc-4x4-i10.h5")
 set(CLI_TEST_DATA_DIR "${QSVT_DRIVER_CLI_FIXTURE_DIR}")

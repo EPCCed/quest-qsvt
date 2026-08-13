@@ -718,23 +718,22 @@ class CampaignRunnerTests(unittest.TestCase):
 
         baseline_project_includes = [
             "-I/method",
+            "-isystem/install/include/quest_qsvt",
+            "-isystem/install/include/quest_qsvt/third_party",
+            "-isystem/install/include/quest_qsvt/utilities",
             "-isystem/install/include/quest_qsvt/qsp_tools",
             "-isystem/install/include",
             "-isystem/install/include/quest_qsvt/intervals",
-            "-isystem/install/include/quest_qsvt/third_party",
-            "-isystem/install/include/quest_qsvt/utilities",
-            "-isystem/install/include/quest_qsvt",
             "-isystem/install/include/quest_qsvt/qsvt_tools",
         ]
         candidate_project_includes = [
             "-I/candidate/test/qsp_tools",
             "-I/candidate/build/configured_files/include",
             "-I/candidate/src/utils/include",
-            "-I/candidate/src/qsp_tools",
+            "-I/candidate/src/qsp_tools/solvers/include",
             "-I/candidate/src/qsp_tools/utils/include",
             "-I/candidate/build/src/qsp_tools/utils/include",
             "-I/candidate/src/intervals/include",
-            "-I/candidate/src/qsp_tools/solvers/include",
             "-I/candidate/src/qsp_tools/conventions/include",
             "-I/candidate/src/qsvt_tools/include",
             "-isystem/candidate/extern/autodiff/include",
@@ -748,10 +747,9 @@ class CampaignRunnerTests(unittest.TestCase):
                 *baseline_project_includes[:1],
                 "-isystem",
                 "/deps/include",
-                *baseline_project_includes[1:2],
                 "-isystem",
                 "/deps/include/eigen3",
-                *baseline_project_includes[2:],
+                *baseline_project_includes[1:],
                 "-include",
                 "/method/forced.hpp",
                 "-O3",
@@ -770,12 +768,12 @@ class CampaignRunnerTests(unittest.TestCase):
                 "/exact/clang++",
                 "-DCOMMON=1",
                 f'-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={"b" * 64}',
-                *candidate_project_includes[:10],
+                *candidate_project_includes[:9],
                 "-isystem",
                 "/deps/include",
                 "-isystem",
                 "/deps/include/eigen3",
-                *candidate_project_includes[10:],
+                *candidate_project_includes[9:],
                 "-include",
                 "/candidate/test/qsp_tools/forced.hpp",
                 "-O3",
@@ -887,15 +885,16 @@ class CampaignRunnerTests(unittest.TestCase):
         for label, mutate in {
             "qsp moved across dependency": lambda values: [
                 values[0],
+                values[1],
+                values[6],
+                *values[2:6],
+                *values[7:],
+            ],
+            "eigen dependency moved": lambda values: [
+                values[0],
                 values[2],
                 values[1],
                 *values[3:],
-            ],
-            "eigen dependency moved": lambda values: [
-                *values[:3],
-                values[4],
-                values[3],
-                *values[5:],
             ],
             "dependency kind changed": lambda values: [
                 values[0],
@@ -913,6 +912,16 @@ class CampaignRunnerTests(unittest.TestCase):
                         expected_build_identity="a" * 64,
                         roots=baseline_roots,
                     )
+
+        hdf_polluted = json.loads(json.dumps(candidate))
+        hdf_polluted["definitions"].append("H5_BUILT_AS_STATIC_LIB")
+        with self.assertRaisesRegex(CampaignRunError, "HDF5"):
+            runner.normalize_compile_contract(
+                hdf_polluted,
+                configuration_id="candidate_openmp_4",
+                expected_build_identity="b" * 64,
+                roots=roots,
+            )
 
     def test_compile_database_expands_only_empty_in_tree_cmake_module_response(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1038,6 +1047,14 @@ class CampaignRunnerTests(unittest.TestCase):
                         expected_object=Path("/candidate/build/CMakeFiles/harness.o"),
                     )
 
+        with self.assertRaisesRegex(CampaignRunError, "aggregate qsp_tools"):
+            runner.normalize_link_contract(
+                [*argv[:-2], "/candidate/build/lib/libqsp_tools.a", *argv[-2:]],
+                expected_compiler=Path("/exact/clang++"),
+                roots=roots,
+                expected_object=Path("/candidate/build/CMakeFiles/harness.o"),
+            )
+
         with self.assertRaisesRegex(CampaignRunError, "unclassified link option"):
             runner.normalize_link_contract(
                 [*argv[:-2], "--mystery-link-mode", *argv[-2:]],
@@ -1133,7 +1150,11 @@ class CampaignRunnerTests(unittest.TestCase):
                 "driver": "c++",
                 "semantic_flags": ["-O3"],
                 "objects": ["<HARNESS_OBJECT>"],
-                "libraries": ["<QUEST_QSVT_LIBRARY>/libqsp_tools.a"],
+                "libraries": [
+                    "<QUEST_QSVT_LIBRARY>/libqsp_solver.a",
+                    "<QUEST_QSVT_LIBRARY>/libqsp_utils.a",
+                    "<QUEST_QSVT_LIBRARY>/libqsvt_transforms.a",
+                ],
                 "output": "<EXECUTABLE>",
             }
             manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
@@ -1291,7 +1312,9 @@ class CampaignRunnerTests(unittest.TestCase):
                             "normalized_contract": {
                                 **changed["link"]["normalized_contract"],
                                 "libraries": [
-                                    "<QUEST_QSVT_LIBRARY>/libqsp_tools.a"
+                                    "<QUEST_QSVT_LIBRARY>/libqsp_solver.a",
+                                    "<QUEST_QSVT_LIBRARY>/libqsp_utils.a",
+                                    "<QUEST_QSVT_LIBRARY>/libqsvt_transforms.a",
                                 ],
                             },
                         },
@@ -1446,11 +1469,10 @@ class CampaignRunnerTests(unittest.TestCase):
                 f"-I{harness_source}",
                 f"-I{build_root / 'configured_files/include'}",
                 f"-I{candidate_source / 'src/utils/include'}",
-                f"-I{candidate_source / 'src/qsp_tools'}",
+                f"-I{candidate_source / 'src/qsp_tools/solvers/include'}",
                 f"-I{candidate_source / 'src/qsp_tools/utils/include'}",
                 f"-I{build_root / 'src/qsp_tools/utils/include'}",
                 f"-I{candidate_source / 'src/intervals/include'}",
-                f"-I{candidate_source / 'src/qsp_tools/solvers/include'}",
                 f"-I{candidate_source / 'src/qsp_tools/conventions/include'}",
                 f"-I{candidate_source / 'src/qsvt_tools/include'}",
                 f"-isystem{dependency_prefix / 'include'}",
@@ -1513,7 +1535,9 @@ class CampaignRunnerTests(unittest.TestCase):
                     str(build / "nlft_bench_harness.o"),
                     "-o",
                     str(binary),
-                    str(build / "libqsp_tools.a"),
+                    str(build / "libqsp_solver.a"),
+                    str(build / "libqsp_utils.a"),
+                    str(build / "libqsvt_transforms.a"),
                 ],
             }
             record = runner.publish_build_stamp(

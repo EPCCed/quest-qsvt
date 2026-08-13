@@ -728,12 +728,11 @@ target_link_libraries(
 					CLI11::CLI11
 					Eigen3::Eigen
 					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					range-v3::range-v3
 					glaze::glaze
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
-					quest_qsvt::qsp_tools
+					qsp_solver
+					qsp_utils
 					quest_qsvt::transforms
 )
 if(OpenMP_CXX_FOUND)

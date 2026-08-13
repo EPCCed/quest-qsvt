@@ -1,4 +1,6 @@
 # --- Tests (HDF5)
+quest_qsvt_find_io_dependencies()
+
 add_executable(unit_tests_h5_loader unit_tests_h5_loader.cpp)
 target_link_libraries(
 	unit_tests_h5_loader

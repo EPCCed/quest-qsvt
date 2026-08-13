@@ -591,24 +591,23 @@ _NON_SEMANTIC_FLAG_PREFIXES = (
 _BASELINE_INCLUDE_LAYOUT = (
     ("-I", "harness", "."),
     ("-isystem", "dependencies", "include"),
-    ("-isystem", "install", "include/quest_qsvt/qsp_tools"),
     ("-isystem", "dependencies", "include/eigen3"),
-    ("-isystem", "install", "include"),
-    ("-isystem", "install", "include/quest_qsvt/intervals"),
+    ("-isystem", "install", "include/quest_qsvt"),
     ("-isystem", "install", "include/quest_qsvt/third_party"),
     ("-isystem", "install", "include/quest_qsvt/utilities"),
-    ("-isystem", "install", "include/quest_qsvt"),
+    ("-isystem", "install", "include/quest_qsvt/qsp_tools"),
+    ("-isystem", "install", "include"),
+    ("-isystem", "install", "include/quest_qsvt/intervals"),
     ("-isystem", "install", "include/quest_qsvt/qsvt_tools"),
 )
 _CANDIDATE_INCLUDE_LAYOUT = (
     ("-I", "harness", "."),
     ("-I", "build", "configured_files/include"),
     ("-I", "source", "src/utils/include"),
-    ("-I", "source", "src/qsp_tools"),
+    ("-I", "source", "src/qsp_tools/solvers/include"),
     ("-I", "source", "src/qsp_tools/utils/include"),
     ("-I", "build", "src/qsp_tools/utils/include"),
     ("-I", "source", "src/intervals/include"),
-    ("-I", "source", "src/qsp_tools/solvers/include"),
     ("-I", "source", "src/qsp_tools/conventions/include"),
     ("-I", "source", "src/qsvt_tools/include"),
     ("-isystem", "dependencies", "include"),
@@ -1113,6 +1112,10 @@ def normalize_compile_contract(
         for item in record["definitions"]
         if not item.startswith(identity_prefix) and item != api_definition
     ]
+    if "H5_BUILT_AS_STATIC_LIB" in definitions:
+        raise CampaignRunError(
+            "HDF5 compile definition polluted the benchmark harness contract"
+        )
     include_search: list[list[str]] = []
     include_layout: list[tuple[str, str, str]] = []
     project_placeholder_emitted = False
@@ -1248,6 +1251,10 @@ def normalize_link_contract(
                 else (roots["build"] / candidate).resolve()
             )
         elif suffix in {".a", ".dylib", ".so", ".tbd"}:
+            if Path(token).name == "libqsp_tools.a":
+                raise CampaignRunError(
+                    "aggregate qsp_tools archive polluted the benchmark link contract"
+                )
             if (
                 openmp_runtime is not None
                 and Path(token).resolve() == openmp_runtime.resolve()

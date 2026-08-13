@@ -26,9 +26,17 @@ target_include_directories(
 target_link_libraries(
 	nlft_bench_harness_0_3
 	PRIVATE quest_qsvt::quest_qsvt_warnings
-		quest_qsvt::quest_qsvt_options
-		CLI11::CLI11 glaze::glaze fmt::fmt-header-only
-		quest_qsvt::qsp_solver quest_qsvt::qsp_utils quest_qsvt::transforms)
+				quest_qsvt::quest_qsvt_options
+				CLI11::CLI11
+				Eigen3::Eigen
+				fmt::fmt-header-only
+				glaze::glaze
+				quest_qsvt::qsvt_config
+				quest_qsvt::utilities
+				quest_qsvt::qsp_solver
+				quest_qsvt::qsp_utils
+				quest_qsvt::transforms
+)
 
 set_target_properties(
 	nlft_bench_harness_0_3 PROPERTIES CXX_EXTENSIONS OFF

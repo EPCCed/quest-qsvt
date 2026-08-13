@@ -1,3 +1,5 @@
+quest_qsvt_find_io_dependencies()
+
 add_subdirectory(matrix_reader)
 add_subdirectory(json_reader)
 add_subdirectory(state_vector)
