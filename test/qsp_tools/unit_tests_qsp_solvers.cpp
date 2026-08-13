@@ -1034,8 +1034,8 @@ TEST_CASE(
 	}
 }
 
-TEST_CASE("Legacy positional QSP parameters preserve the verbose field",
-          "[unit][qsp_solver][parameters][compatibility]") {
+TEST_CASE("Positional synthesis options preserve the verbose setting",
+          "[unit][qsp_solver][parameters]") {
 	auto const params = SynthesisOptions<double>{1.0e-9, 17, true};
 
 	CHECK(params.tolerance == 1.0e-9);

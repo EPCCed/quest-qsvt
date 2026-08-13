@@ -310,7 +310,7 @@ TEST_CASE("Benchmark target canonicalization removes delay and padding",
 	CHECK_FALSE(unshiftable.has_value());
 }
 
-TEST_CASE("Inverse NLFFT: n=1 base case", "[unit][nlft]") {
+TEST_CASE("Inverse NLFT solves the one-coefficient base case", "[unit][nlft]") {
 	using S = std::complex<double>;
 	Laurent<S> a_star(Eigen::VectorX<S>::Constant(1, S(1.0, 0.0)), 0, {});
 	S g = S(0.3, -0.2);
@@ -364,7 +364,8 @@ TEST_CASE("Round Trip - Known example", "[unit],[nlft]") {
 	REQUIRE_THAT(poly_error, Matchers::WithinAbs(0.0, 1e-12));
 }
 
-TEST_CASE("Inverse NLFFT: deterministic recursion matrix", "[unit][nlft]") {
+TEST_CASE("Inverse NLFT roundtrips the deterministic recursion matrix",
+          "[unit][nlft]") {
 	using S = std::complex<double>;
 
 	for (int const size : {2, 3, 4, 5, 8, 9, 17, 33, 65}) {
@@ -389,7 +390,7 @@ TEST_CASE("Inverse NLFFT: deterministic recursion matrix", "[unit][nlft]") {
 	}
 }
 
-TEST_CASE("Inverse NLFFT: very big", "[.][unit][nlft][big]") {
+TEST_CASE("Inverse NLFT handles a large input", "[.][unit][nlft][big]") {
 	using S = std::complex<double>;
 	using Poly = Laurent<S>;
 

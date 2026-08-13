@@ -615,7 +615,7 @@ class QSPSolverInterface {
 	}
 
 	/**
-	 * @brief Compatibility adapter returning only the synthesized QSP phases.
+	 * @brief Return only the synthesized QSP phase value.
 	 */
 	template <typename Self, typename Poly>
 	auto find_phases(this Self const& self,
@@ -626,7 +626,7 @@ class QSPSolverInterface {
 	}
 
 	/**
-	 * @brief Compatibility adapter returning only synthesized control gates.
+	 * @brief Return only the synthesized control-gate value.
 	 *
 	 * This follows arXiv:2505.12615, Theorem 3.3, then absorbs the fixed
 	 * right-multiplication that places the target polynomial in the upper-left

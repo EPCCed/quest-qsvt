@@ -69,7 +69,11 @@ static_assert(requires(scattering_pair const& pair,
 using reflection_report = qsp_tools::solvers::ReflectionReport<double>;
 using phase_report = qsp_tools::solvers::PhaseSynthesisReport<double>;
 using control_report = qsp_tools::solvers::ControlSynthesisReport<double>;
+using synthesis_options = qsp_tools::solvers::SynthesisOptions<double>;
 using synthesis_error = qsp_tools::solvers::SynthesisError;
+using solver_type = qsp_tools::solvers::NLFTSolver<scalar_type>;
+using phase_value = qsp_tools::solvers::WxSymmetricPhases<double>;
+using control_value = qsp_tools::solvers::GQSPControlSequence<double>;
 static_assert(std::same_as<qsp_tools::solvers::ReflectionResult<double>,
                            std::expected<reflection_report, synthesis_error>>);
 static_assert(std::same_as<qsp_tools::solvers::PhaseResult<double>,
@@ -79,6 +83,31 @@ static_assert(std::same_as<qsp_tools::solvers::ControlResult<double>,
 static_assert(!std::is_default_constructible_v<reflection_report>);
 static_assert(!std::is_default_constructible_v<phase_report>);
 static_assert(!std::is_default_constructible_v<control_report>);
+static_assert(std::is_default_constructible_v<synthesis_options>);
+static_assert(requires(synthesis_options options) {
+	{ options.tolerance } -> std::same_as<double&>;
+	{ options.max_iterations } -> std::same_as<int&>;
+	{ options.verbose } -> std::same_as<bool&>;
+	{ options.max_grid_size } -> std::same_as<std::size_t&>;
+	{ options.max_workspace_bytes } -> std::same_as<std::size_t&>;
+	{ options.max_work } -> std::same_as<std::size_t&>;
+});
+static_assert(requires(solver_type const& solver,
+                       polynomial_type const& target,
+                       synthesis_options const& options) {
+	{
+		solver.synthesize_phases(target, options)
+	} -> std::same_as<qsp_tools::solvers::PhaseResult<double>>;
+	{
+		solver.find_phases(target, options)
+	} -> std::same_as<std::expected<phase_value, synthesis_error>>;
+	{
+		solver.synthesize_controls(target, options)
+	} -> std::same_as<qsp_tools::solvers::ControlResult<double>>;
+	{
+		solver.find_controls(target, options)
+	} -> std::same_as<std::expected<control_value, synthesis_error>>;
+});
 static_assert(requires(reflection_report const& reflection,
                        phase_report const& phases,
                        control_report const& controls) {
@@ -92,11 +121,18 @@ static_assert(requires(reflection_report const& reflection,
 		reflection.evidence().reconstruction().upper_bound()
 	} -> std::same_as<double>;
 	{ reflection.evidence().response().upper_bound() } -> std::same_as<double>;
+	{ phases.phases() } -> std::same_as<phase_value const&>;
+	{ phases.reflection() } -> std::same_as<reflection_report const&>;
 	{ phases.tolerance() } -> std::same_as<double>;
 	{ phases.evidence().projection().upper_bound() } -> std::same_as<double>;
 	{ phases.evidence().response().upper_bound() } -> std::same_as<double>;
+	{ controls.controls() } -> std::same_as<control_value const&>;
 	{ controls.tolerance() } -> std::same_as<double>;
 	{ controls.reflection() } -> std::same_as<reflection_report const&>;
+});
+static_assert(requires(phase_report phases, control_report controls) {
+	{ std::move(phases).into_phases() } -> std::same_as<phase_value>;
+	{ std::move(controls).into_controls() } -> std::same_as<control_value>;
 });
 
 }  // namespace
