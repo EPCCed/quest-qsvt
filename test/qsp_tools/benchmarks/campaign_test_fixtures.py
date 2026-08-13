@@ -37,6 +37,60 @@ def provenance_hash(provenance: dict[str, Any]) -> str:
     return _sha256(encoded)
 
 
+def fixture_corpus_contract(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Return the explicit non-production corpus contract for a test fixture."""
+
+    corpus = manifest["corpus"]
+    return {
+        key: corpus[key]
+        for key in (
+            "path",
+            "sha256",
+            "bytes",
+            "schema_version",
+            "profile",
+            "seed",
+            "ordered_case_ids_sha256",
+        )
+    } | {"case_count": len(manifest["cases"])}
+
+
+def validate_fixture_manifest(
+    manifest: dict[str, Any], manifest_path: Path
+) -> dict[str, Any]:
+    """Validate a synthetic manifest without weakening the production contract."""
+
+    import campaign_validation as contract
+
+    return contract._validate_manifest(
+        manifest,
+        manifest_path,
+        expected_corpus=fixture_corpus_contract(manifest),
+        expected_snapshot=manifest["corpus"]["snapshot"],
+    )
+
+
+def load_fixture_campaign(
+    manifest_path: str | Path,
+    results_path: str | Path,
+    *,
+    allow_partial: bool = False,
+):
+    """Load a synthetic campaign through the explicit fixture-only seam."""
+
+    import campaign_validation as contract
+
+    manifest_file = Path(manifest_path)
+    manifest = json.loads(manifest_file.read_text())
+    return contract.load_campaign(
+        manifest_file,
+        results_path,
+        allow_partial=allow_partial,
+        _expected_corpus=fixture_corpus_contract(manifest),
+        _expected_snapshot=manifest["corpus"]["snapshot"],
+    )
+
+
 def make_fixture(
     root: Path, case_count: int = 62
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -46,6 +100,7 @@ def make_fixture(
             "family": "random" if index % 2 == 0 else "filter",
             "source_basis": "Monomial" if index % 3 else "Chebyshev",
             "degree": 10 + index,
+            "solver_route": "phases" if index % 2 == 0 else "controls",
         }
         for index in range(case_count)
     ]
@@ -54,6 +109,17 @@ def make_fixture(
         {
             **case,
             "sup_norm_estimate": 2.0 if case["case_id"] == invalid_case_id else 0.5,
+            "canonical_minimum_order": 0,
+            "canonical_coefficients_real": (
+                [0.2, 0.0, 0.1]
+                if case["solver_route"] == "phases"
+                else [0.2, 0.1]
+            ),
+            "canonical_coefficients_imag": (
+                [0.0, 0.0, 0.0]
+                if case["solver_route"] == "phases"
+                else [0.0, 0.1]
+            ),
         }
         for case in cases
     ]
@@ -77,6 +143,42 @@ def make_fixture(
         "schema_version": "0.1.0",
         "profile": "full",
         "seed": 1337,
+        "ordered_case_ids_sha256": _sha256(
+            json.dumps(
+                [case["case_id"] for case in cases], separators=(",", ":")
+            ).encode()
+        ),
+        "snapshot": {
+            "repository_root": str(root.resolve()),
+            "git_commit": "9" * 40,
+            "repository_dirty": True,
+            "repository_status": [
+                {
+                    "status": "untracked",
+                    "path": "AGENTS.md",
+                    "sha256": "a" * 64,
+                    "bytes": 1,
+                },
+                {
+                    "status": "untracked",
+                    "path": corpus_path.name,
+                    "sha256": _sha256(corpus_bytes),
+                    "bytes": len(corpus_bytes),
+                },
+            ],
+            "input_files_dirty": False,
+            "access_mode": "read_only",
+            "tracked_reference_files": [
+                {"path": "cpp_results.jsonl", "sha256": "c" * 64, "bytes": 1},
+                {"path": "python_results.jsonl", "sha256": "d" * 64, "bytes": 1},
+            ],
+            "untracked_corpus": {
+                "path": corpus_path.name,
+                "sha256": _sha256(corpus_bytes),
+                "bytes": len(corpus_bytes),
+                "git_tracked": False,
+            },
+        },
     }
     configurations = []
     for index, (config_id, available, requested) in enumerate(CONFIGURATIONS):
@@ -121,6 +223,28 @@ def make_fixture(
                 "vcpkg_installed_dir": "/opt/campaign/vcpkg-installed",
                 "vcpkg_target_triplet": "arm64-osx",
                 "dependency_manifest_dir": "/opt/campaign/dependency-manifest",
+                "vcpkg_provenance": {
+                    "repository_root": "/opt/vcpkg",
+                    "git_commit": "1" * 40,
+                    "git_dirty": True,
+                    "git_diff_sha256": "2" * 64,
+                    "modified_paths": ["scripts/toolchains/osx.cmake"],
+                    "toolchain_sha256": "3" * 64,
+                    "osx_toolchain_sha256": "4" * 64,
+                    "triplet_files": [
+                        {
+                            "path": "triplets/arm64-osx.cmake",
+                            "sha256": "5" * 64,
+                        }
+                    ],
+                    "triplet_bundle_sha256": "6" * 64,
+                    "overlay_ports": [],
+                    "overlay_triplets": [],
+                    "dependency_manifest_files": [
+                        {"path": "vcpkg.json", "sha256": "7" * 64}
+                    ],
+                    "dependency_manifest_bundle_sha256": "8" * 64,
+                },
                 "openmp_enabled": enabled,
                 "openmp_cmake_flag": (
                     "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
@@ -227,11 +351,42 @@ def make_row(
     requested = config["requested_threads"]
     effective = requested if requested is not None else 1
     candidate_cutoffs = config["id"] != "baseline"
+    phases = {
+        "inverse_only": ["weiss_setup", "inverse_nlft"],
+        "completion_inverse": ["weiss_completion", "inverse_nlft"],
+        "validated_roundtrip": [
+            "weiss_completion",
+            "inverse_nlft",
+            "forward_nlft",
+            "validation",
+        ],
+        "solver": [
+            "disc_norm_admission",
+            "weiss_completion",
+            "inverse_nlft",
+            "forward_nlft",
+            (
+                "phase_synthesis"
+                if case["solver_route"] == "phases"
+                else "control_synthesis"
+            ),
+        ],
+    }[scope]
     return {
         "schema_version": "0.2.0",
         "run_id": config["run_id"],
         "implementation": config["implementation"],
-        "corpus": manifest["corpus"],
+        "corpus": {
+            key: manifest["corpus"][key]
+            for key in (
+                "path",
+                "sha256",
+                "bytes",
+                "schema_version",
+                "profile",
+                "seed",
+            )
+        },
         "case_id": case["case_id"],
         "family": case["family"],
         "source_basis": case["source_basis"],
@@ -253,7 +408,7 @@ def make_row(
             "task_cutoff_coefficients": 2048 if candidate_cutoffs else None,
             "weiss_pointwise_cutoff": 16384 if candidate_cutoffs else None,
             "weiss_residual_pair_cutoff": 65536 if candidate_cutoffs else None,
-            "phases": ["admission", "weiss", "nlft"],
+            "phases": phases,
         },
         "metrics": metrics,
         "provenance_sha256": config["provenance_sha256"],

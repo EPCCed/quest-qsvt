@@ -32,6 +32,53 @@ CONFIGURATIONS = (
     ("candidate_openmp_11", True, 11),
 )
 
+QSVT_PAPER_SNAPSHOT_DIRECTORY = "data/benchmarks/nlft/20260302T151100Z"
+QSVT_PAPER_COMMIT = "cd853f22dd815112402f2e53c0813d9b5ea94c45"
+CANONICAL_CORPUS = {
+    "path": f"{QSVT_PAPER_SNAPSHOT_DIRECTORY}/corpus_full.json",
+    "sha256": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d",
+    "bytes": 246_388_990,
+    "schema_version": "0.1.0",
+    "profile": "full",
+    "seed": 1337,
+    "case_count": FULL_CASE_COUNT,
+    "ordered_case_ids_sha256": (
+        "89aec80876085a3ac5d39be049142611b5e2ac018b9de44f003fc2bf857a5c4e"
+    ),
+}
+QSVT_PAPER_TRACKED_REFERENCES = (
+    {
+        "path": f"{QSVT_PAPER_SNAPSHOT_DIRECTORY}/cpp_results.jsonl",
+        "sha256": "7300b0da95d9a6b6e8a453658fca32ac585dfb74d083d16932b1067138225e7d",
+        "bytes": 61_823,
+    },
+    {
+        "path": f"{QSVT_PAPER_SNAPSHOT_DIRECTORY}/python_results.jsonl",
+        "sha256": "de046e1039cac92cd88f572f78cda41b3ec253f725cb180f1e6149f38abb8496",
+        "bytes": 77_327,
+    },
+)
+QSVT_PAPER_REPOSITORY_STATUS = (
+    {
+        "status": "untracked",
+        "path": "AGENTS.md",
+        "sha256": "7598afb892d9babf66ae705b428b60d558cd5ae260587b27b9c25ea45a43de9a",
+        "bytes": 2_927,
+    },
+    {
+        "status": "untracked",
+        "path": CANONICAL_CORPUS["path"],
+        "sha256": CANONICAL_CORPUS["sha256"],
+        "bytes": CANONICAL_CORPUS["bytes"],
+    },
+)
+QSVT_PAPER_UNTRACKED_CORPUS = {
+    "path": CANONICAL_CORPUS["path"],
+    "sha256": CANONICAL_CORPUS["sha256"],
+    "bytes": CANONICAL_CORPUS["bytes"],
+    "git_tracked": False,
+}
+
 _SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 _GIT_COMMIT_RE = re.compile(r"[0-9a-f]{40,64}\Z")
 _TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
@@ -43,7 +90,30 @@ _CORPUS_KEYS = {
     "schema_version",
     "profile",
     "seed",
+    "ordered_case_ids_sha256",
+    "snapshot",
 }
+_ROW_CORPUS_KEYS = {
+    "path",
+    "sha256",
+    "bytes",
+    "schema_version",
+    "profile",
+    "seed",
+}
+_SNAPSHOT_KEYS = {
+    "repository_root",
+    "git_commit",
+    "repository_dirty",
+    "repository_status",
+    "input_files_dirty",
+    "access_mode",
+    "tracked_reference_files",
+    "untracked_corpus",
+}
+_SNAPSHOT_FILE_KEYS = {"path", "sha256", "bytes"}
+_SNAPSHOT_STATUS_KEYS = {"status", "path", "sha256", "bytes"}
+_UNTRACKED_CORPUS_KEYS = {"path", "sha256", "bytes", "git_tracked"}
 _CORPUS_DOCUMENT_KEYS = {
     "schema_version",
     "campaign_profile",
@@ -52,7 +122,7 @@ _CORPUS_DOCUMENT_KEYS = {
     "cases",
 }
 _IMPLEMENTATION_KEYS = {"label", "git_commit", "git_dirty"}
-_CASE_KEYS = {"case_id", "family", "source_basis", "degree"}
+_CASE_KEYS = {"case_id", "family", "source_basis", "degree", "solver_route"}
 _CONFIGURATION_KEYS = {
     "id",
     "run_id",
@@ -88,9 +158,26 @@ _BUILD_KEYS = {
     "vcpkg_installed_dir",
     "vcpkg_target_triplet",
     "dependency_manifest_dir",
+    "vcpkg_provenance",
     "openmp_enabled",
     "openmp_cmake_flag",
 }
+_VCPKG_PROVENANCE_KEYS = {
+    "repository_root",
+    "git_commit",
+    "git_dirty",
+    "git_diff_sha256",
+    "modified_paths",
+    "toolchain_sha256",
+    "osx_toolchain_sha256",
+    "triplet_files",
+    "triplet_bundle_sha256",
+    "overlay_ports",
+    "overlay_triplets",
+    "dependency_manifest_files",
+    "dependency_manifest_bundle_sha256",
+}
+_FILE_IDENTITY_KEYS = {"path", "sha256"}
 _RUNTIME_KEYS = {"openmp_runtime", "omp_dynamic", "omp_num_threads"}
 _OPENMP_RUNTIME_KEYS = {"name", "version"}
 _SOURCE_COMMIT_KEYS = {"baseline", "candidate"}
@@ -336,6 +423,86 @@ def _validate_provenance(
         if not Path(path).is_absolute():
             raise ValidationError(f"{where}.build.{key} must be an absolute path")
     _string(build["vcpkg_target_triplet"], f"{where}.build.vcpkg_target_triplet")
+    vcpkg = _exact_keys(
+        build["vcpkg_provenance"],
+        _VCPKG_PROVENANCE_KEYS,
+        f"{where}.build.vcpkg_provenance",
+    )
+    repository_root = _string(
+        vcpkg["repository_root"],
+        f"{where}.build.vcpkg_provenance.repository_root",
+    )
+    if not Path(repository_root).is_absolute():
+        raise ValidationError(
+            f"{where}.build.vcpkg_provenance.repository_root must be absolute"
+        )
+    _git_commit(vcpkg["git_commit"], f"{where}.build.vcpkg_provenance.git_commit")
+    dirty = _boolean(
+        vcpkg["git_dirty"], f"{where}.build.vcpkg_provenance.git_dirty"
+    )
+    if dirty:
+        _hash(
+            vcpkg["git_diff_sha256"],
+            f"{where}.build.vcpkg_provenance.git_diff_sha256",
+        )
+        if not vcpkg["modified_paths"]:
+            raise ValidationError(
+                f"{where}.build.vcpkg_provenance.modified_paths must not be empty"
+            )
+    elif vcpkg["git_diff_sha256"] is not None or vcpkg["modified_paths"] != []:
+        raise ValidationError(
+            f"{where}.build.vcpkg_provenance clean repository has dirty evidence"
+        )
+    _string_array(
+        vcpkg["modified_paths"],
+        f"{where}.build.vcpkg_provenance.modified_paths",
+    )
+    for key in (
+        "toolchain_sha256",
+        "osx_toolchain_sha256",
+        "triplet_bundle_sha256",
+        "dependency_manifest_bundle_sha256",
+    ):
+        _hash(vcpkg[key], f"{where}.build.vcpkg_provenance.{key}")
+    for key in (
+        "triplet_files",
+        "overlay_ports",
+        "overlay_triplets",
+        "dependency_manifest_files",
+    ):
+        records = vcpkg[key]
+        if not isinstance(records, list):
+            raise ValidationError(
+                f"{where}.build.vcpkg_provenance.{key} must be an array"
+            )
+        seen: set[str] = set()
+        for index, record in enumerate(records):
+            checked_record = _exact_keys(
+                record,
+                _FILE_IDENTITY_KEYS,
+                f"{where}.build.vcpkg_provenance.{key}[{index}]",
+            )
+            path = _string(
+                checked_record["path"],
+                f"{where}.build.vcpkg_provenance.{key}[{index}].path",
+            )
+            if Path(path).is_absolute() or ".." in Path(path).parts or path in seen:
+                raise ValidationError(
+                    f"{where}.build.vcpkg_provenance.{key} has invalid path"
+                )
+            seen.add(path)
+            _hash(
+                checked_record["sha256"],
+                f"{where}.build.vcpkg_provenance.{key}[{index}].sha256",
+            )
+    if len(vcpkg["triplet_files"]) != 1:
+        raise ValidationError(
+            f"{where}.build.vcpkg_provenance.triplet_files must contain one triplet"
+        )
+    if not vcpkg["dependency_manifest_files"]:
+        raise ValidationError(
+            f"{where}.build.vcpkg_provenance.dependency_manifest_files is empty"
+        )
     openmp_enabled = _boolean(
         build["openmp_enabled"], f"{where}.build.openmp_enabled"
     )
@@ -429,8 +596,150 @@ def _finite_number(value: Any, where: str, minimum: float = 0.0) -> float:
     return number
 
 
-def _validate_corpus(corpus: Any, where: str) -> dict[str, Any]:
+def _validate_corpus(
+    corpus: Any,
+    where: str,
+    *,
+    expected_corpus: dict[str, Any] = CANONICAL_CORPUS,
+    expected_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     result = _exact_keys(corpus, _CORPUS_KEYS, where)
+    _string(result["path"], f"{where}.path")
+    _hash(result["sha256"], f"{where}.sha256")
+    _integer(result["bytes"], f"{where}.bytes", 1)
+    _string(result["schema_version"], f"{where}.schema_version")
+    _string(result["profile"], f"{where}.profile")
+    _integer(result["seed"], f"{where}.seed")
+    _hash(
+        result["ordered_case_ids_sha256"],
+        f"{where}.ordered_case_ids_sha256",
+    )
+    snapshot = _exact_keys(result["snapshot"], _SNAPSHOT_KEYS, f"{where}.snapshot")
+    repository_root = _string(
+        snapshot["repository_root"], f"{where}.snapshot.repository_root"
+    )
+    if not Path(repository_root).is_absolute():
+        raise ValidationError(f"{where}.snapshot.repository_root must be absolute")
+    _git_commit(snapshot["git_commit"], f"{where}.snapshot.git_commit")
+    _boolean(snapshot["repository_dirty"], f"{where}.snapshot.repository_dirty")
+    status_records = snapshot["repository_status"]
+    if not isinstance(status_records, list):
+        raise ValidationError(f"{where}.snapshot.repository_status must be an array")
+    status_paths: set[str] = set()
+    for index, record in enumerate(status_records):
+        checked_status = _exact_keys(
+            record,
+            _SNAPSHOT_STATUS_KEYS,
+            f"{where}.snapshot.repository_status[{index}]",
+        )
+        if checked_status["status"] != "untracked":
+            raise ValidationError(
+                f"{where}.snapshot.repository_status[{index}].status must be untracked"
+            )
+        path = _string(
+            checked_status["path"],
+            f"{where}.snapshot.repository_status[{index}].path",
+        )
+        if path in status_paths:
+            raise ValidationError(f"{where}.snapshot.repository_status has duplicates")
+        status_paths.add(path)
+        _hash(
+            checked_status["sha256"],
+            f"{where}.snapshot.repository_status[{index}].sha256",
+        )
+        _integer(
+            checked_status["bytes"],
+            f"{where}.snapshot.repository_status[{index}].bytes",
+            1,
+        )
+    repository_dirty = _boolean(
+        snapshot["repository_dirty"], f"{where}.snapshot.repository_dirty"
+    )
+    if repository_dirty != bool(status_records):
+        raise ValidationError(f"{where}.snapshot.repository_dirty disagrees with status")
+    if _boolean(snapshot["input_files_dirty"], f"{where}.snapshot.input_files_dirty"):
+        raise ValidationError(f"{where}.snapshot.input_files_dirty must be false")
+    if snapshot["access_mode"] != "read_only":
+        raise ValidationError(f"{where}.snapshot.access_mode must be read_only")
+    references = snapshot["tracked_reference_files"]
+    if not isinstance(references, list) or len(references) != 2:
+        raise ValidationError(f"{where}.snapshot.tracked_reference_files must have two files")
+    for index, record in enumerate(references):
+        reference_where = f"{where}.snapshot.tracked_reference_files[{index}]"
+        checked = _exact_keys(record, _SNAPSHOT_FILE_KEYS, reference_where)
+        _string(checked["path"], f"{reference_where}.path")
+        _hash(checked["sha256"], f"{reference_where}.sha256")
+        _integer(checked["bytes"], f"{reference_where}.bytes", 1)
+    untracked = _exact_keys(
+        snapshot["untracked_corpus"],
+        _UNTRACKED_CORPUS_KEYS,
+        f"{where}.snapshot.untracked_corpus",
+    )
+    _string(untracked["path"], f"{where}.snapshot.untracked_corpus.path")
+    _hash(untracked["sha256"], f"{where}.snapshot.untracked_corpus.sha256")
+    _integer(untracked["bytes"], f"{where}.snapshot.untracked_corpus.bytes", 1)
+    if _boolean(untracked["git_tracked"], f"{where}.snapshot.untracked_corpus.git_tracked"):
+        raise ValidationError(f"{where}.snapshot.untracked_corpus.git_tracked must be false")
+
+    corpus_identity = {
+        key: result[key]
+        for key in (
+            "path",
+            "sha256",
+            "bytes",
+            "schema_version",
+            "profile",
+            "seed",
+            "ordered_case_ids_sha256",
+        )
+    }
+    expected_identity = {key: expected_corpus[key] for key in corpus_identity}
+    if corpus_identity != expected_identity:
+        raise ValidationError(
+            f"{where} must identify the canonical corpus: "
+            f"expected={expected_identity} actual={corpus_identity}"
+        )
+    if expected_snapshot is None:
+        canonical_snapshot = {
+            "git_commit": QSVT_PAPER_COMMIT,
+            "repository_dirty": True,
+            "repository_status": list(QSVT_PAPER_REPOSITORY_STATUS),
+            "input_files_dirty": False,
+            "access_mode": "read_only",
+            "tracked_reference_files": list(QSVT_PAPER_TRACKED_REFERENCES),
+            "untracked_corpus": QSVT_PAPER_UNTRACKED_CORPUS,
+        }
+        observed_snapshot = {
+            key: snapshot[key] for key in canonical_snapshot
+        }
+        if observed_snapshot != canonical_snapshot:
+            raise ValidationError(
+                f"{where}.snapshot must identify the canonical qsvt-paper snapshot"
+            )
+    elif snapshot != expected_snapshot:
+        raise ValidationError(f"{where}.snapshot disagrees with the expected snapshot")
+
+    if untracked["sha256"] != result["sha256"] or untracked["bytes"] != result["bytes"]:
+        raise ValidationError(
+            f"{where} corpus sha256/bytes disagree with snapshot.untracked_corpus"
+        )
+    if status_paths != {"AGENTS.md", untracked["path"]}:
+        raise ValidationError(
+            f"{where}.snapshot.repository_status must record only AGENTS.md and corpus"
+        )
+    corpus_status = next(
+        item for item in status_records if item["path"] == untracked["path"]
+    )
+    if (
+        corpus_status["sha256"] != untracked["sha256"]
+        or corpus_status["bytes"] != untracked["bytes"]
+    ):
+        raise ValidationError(f"{where}.snapshot corpus status identity disagrees")
+    return result
+
+
+def _validate_row_corpus(corpus: Any, where: str) -> dict[str, Any]:
+    result = _exact_keys(corpus, _ROW_CORPUS_KEYS, where)
     _string(result["path"], f"{where}.path")
     _hash(result["sha256"], f"{where}.sha256")
     _integer(result["bytes"], f"{where}.bytes", 1)
@@ -455,6 +764,8 @@ def _validate_case(value: Any, where: str) -> dict[str, Any]:
     _string(result["family"], f"{where}.family")
     _string(result["source_basis"], f"{where}.source_basis")
     _integer(result["degree"], f"{where}.degree", 0)
+    if result["solver_route"] not in {"phases", "controls"}:
+        raise ValidationError(f"{where}.solver_route must be phases or controls")
     return result
 
 
@@ -469,12 +780,23 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
+def _validate_manifest(
+    manifest: Any,
+    manifest_path: Path,
+    *,
+    expected_corpus: dict[str, Any] = CANONICAL_CORPUS,
+    expected_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     result = _exact_keys(manifest, _MANIFEST_KEYS, "manifest")
     if result["schema_version"] != SCHEMA_VERSION:
         raise ValidationError(f"manifest.schema_version must be {SCHEMA_VERSION}")
     _string(result["campaign_id"], "manifest.campaign_id")
-    corpus = _validate_corpus(result["corpus"], "manifest.corpus")
+    corpus = _validate_corpus(
+        result["corpus"],
+        "manifest.corpus",
+        expected_corpus=expected_corpus,
+        expected_snapshot=expected_snapshot,
+    )
     source_commits = _exact_keys(
         result["source_commits"], _SOURCE_COMMIT_KEYS, "manifest.source_commits"
     )
@@ -513,6 +835,17 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
         if checked["case_id"] in case_ids:
             raise ValidationError(f"duplicate manifest case: {checked['case_id']}")
         case_ids.add(checked["case_id"])
+    ordered_case_ids = [case["case_id"] for case in cases]
+    ordered_case_ids_sha256 = hashlib.sha256(
+        json.dumps(ordered_case_ids, separators=(",", ":")).encode()
+    ).hexdigest()
+    if len(cases) != expected_corpus["case_count"]:
+        raise ValidationError(
+            "manifest.cases must contain the canonical case count "
+            f"{expected_corpus['case_count']}"
+        )
+    if ordered_case_ids_sha256 != expected_corpus["ordered_case_ids_sha256"]:
+        raise ValidationError("manifest.cases must use the canonical ordered case IDs")
 
     configs = result["configurations"]
     if not isinstance(configs, list):
@@ -635,7 +968,7 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
 
     corpus_path = Path(corpus["path"])
     if not corpus_path.is_absolute():
-        corpus_path = manifest_path.parent / corpus_path
+        corpus_path = Path(corpus["snapshot"]["repository_root"]) / corpus_path
     try:
         actual_bytes = corpus_path.stat().st_size
     except OSError as error:
@@ -713,7 +1046,12 @@ def median_and_mad(samples: Iterable[int]) -> tuple[int, int]:
 
 
 def _validate_route(
-    value: Any, config: dict[str, Any], status: str, where: str
+    value: Any,
+    config: dict[str, Any],
+    status: str,
+    scope: str,
+    solver_route: str,
+    where: str,
 ) -> dict[str, Any]:
     route = _exact_keys(value, _ROUTE_KEYS, where)
     route_available = _boolean(
@@ -763,6 +1101,28 @@ def _validate_route(
         raise ValidationError(f"{where}.phases entries must be non-empty strings")
     if len(phases) != len(set(phases)):
         raise ValidationError(f"{where}.phases must not contain duplicates")
+    expected_phases = {
+        "inverse_only": ["weiss_setup", "inverse_nlft"],
+        "completion_inverse": ["weiss_completion", "inverse_nlft"],
+        "validated_roundtrip": [
+            "weiss_completion",
+            "inverse_nlft",
+            "forward_nlft",
+            "validation",
+        ],
+        "solver": [
+            "disc_norm_admission",
+            "weiss_completion",
+            "inverse_nlft",
+            "forward_nlft",
+            "phase_synthesis" if solver_route == "phases" else "control_synthesis",
+        ],
+    }[scope]
+    if phases != expected_phases:
+        raise ValidationError(
+            f"{where}.phases disagree with {scope}/{solver_route}: "
+            f"expected={expected_phases} actual={phases}"
+        )
     return route
 
 
@@ -805,8 +1165,11 @@ def _validate_row(
         raise ValidationError(f"{where}.run_id disagrees with manifest")
     if implementation != config["implementation"]:
         raise ValidationError(f"{where}.implementation disagrees with manifest")
-    _validate_corpus(row["corpus"], f"{where}.corpus")
-    if row["corpus"] != manifest["corpus"]:
+    row_corpus = _validate_row_corpus(row["corpus"], f"{where}.corpus")
+    expected_corpus = {
+        key: manifest["corpus"][key] for key in _ROW_CORPUS_KEYS
+    }
+    if row_corpus != expected_corpus:
         raise ValidationError(f"{where}.corpus disagrees with manifest")
 
     case_id = _string(row["case_id"], f"{where}.case_id")
@@ -845,7 +1208,12 @@ def _validate_row(
                 f"{where} expected-invalid case must fail admission"
             )
     _validate_route(
-        row["execution_route"], config, status, f"{where}.execution_route"
+        row["execution_route"],
+        config,
+        status,
+        scope,
+        case["solver_route"],
+        f"{where}.execution_route",
     )
     if row["provenance_sha256"] != config["provenance_sha256"]:
         raise ValidationError(f"{where}.provenance_sha256 disagrees with manifest")
@@ -897,12 +1265,19 @@ def load_campaign(
     results_path: str | Path,
     *,
     allow_partial: bool = False,
+    _expected_corpus: dict[str, Any] = CANONICAL_CORPUS,
+    _expected_snapshot: dict[str, Any] | None = None,
 ) -> Campaign:
     """Load and validate a manifest plus raw JSONL measurements."""
 
     manifest_file = Path(manifest_path)
     results_file = Path(results_path)
-    manifest = _validate_manifest(_read_json(manifest_file), manifest_file)
+    manifest = _validate_manifest(
+        _read_json(manifest_file),
+        manifest_file,
+        expected_corpus=_expected_corpus,
+        expected_snapshot=_expected_snapshot,
+    )
     if not allow_partial and len(manifest["cases"]) != FULL_CASE_COUNT:
         raise ValidationError(
             f"complete campaigns must enumerate exactly {FULL_CASE_COUNT} cases"

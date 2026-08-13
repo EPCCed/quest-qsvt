@@ -36,17 +36,146 @@
         "version": {"type": "string", "minLength": 1}
       }
     },
+    "fileIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "vcpkgProvenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository_root", "git_commit", "git_dirty", "git_diff_sha256",
+        "modified_paths", "toolchain_sha256", "osx_toolchain_sha256",
+        "triplet_files", "triplet_bundle_sha256", "overlay_ports",
+        "overlay_triplets", "dependency_manifest_files",
+        "dependency_manifest_bundle_sha256"
+      ],
+      "properties": {
+        "repository_root": {"type": "string", "pattern": "^/"},
+        "git_commit": {"$ref": "#/$defs/gitCommit"},
+        "git_dirty": {"type": "boolean"},
+        "git_diff_sha256": {
+          "oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]
+        },
+        "modified_paths": {
+          "type": "array", "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "toolchain_sha256": {"$ref": "#/$defs/sha256"},
+        "osx_toolchain_sha256": {"$ref": "#/$defs/sha256"},
+        "triplet_files": {
+          "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/fileIdentity"}
+        },
+        "triplet_bundle_sha256": {"$ref": "#/$defs/sha256"},
+        "overlay_ports": {"type": "array", "items": {"$ref": "#/$defs/fileIdentity"}},
+        "overlay_triplets": {"type": "array", "items": {"$ref": "#/$defs/fileIdentity"}},
+        "dependency_manifest_files": {
+          "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/fileIdentity"}
+        },
+        "dependency_manifest_bundle_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "snapshotFile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "sha256", "bytes"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "bytes": {"type": "integer", "minimum": 1}
+      }
+    },
+    "corpusSnapshot": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "repository_root", "git_commit", "repository_dirty", "repository_status",
+        "input_files_dirty", "access_mode", "tracked_reference_files",
+        "untracked_corpus"
+      ],
+      "properties": {
+        "repository_root": {"type": "string", "pattern": "^/"},
+        "git_commit": {"const": "cd853f22dd815112402f2e53c0813d9b5ea94c45"},
+        "repository_dirty": {"const": true},
+        "repository_status": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "prefixItems": [
+            {"const": {
+              "status": "untracked", "path": "AGENTS.md",
+              "sha256": "7598afb892d9babf66ae705b428b60d558cd5ae260587b27b9c25ea45a43de9a",
+              "bytes": 2927
+            }},
+            {"const": {
+              "status": "untracked",
+              "path": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json",
+              "sha256": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d",
+              "bytes": 246388990
+            }}
+          ],
+          "items": false
+        },
+        "input_files_dirty": {"const": false},
+        "access_mode": {"const": "read_only"},
+        "tracked_reference_files": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "prefixItems": [
+            {"const": {
+              "path": "data/benchmarks/nlft/20260302T151100Z/cpp_results.jsonl",
+              "sha256": "7300b0da95d9a6b6e8a453658fca32ac585dfb74d083d16932b1067138225e7d",
+              "bytes": 61823
+            }},
+            {"const": {
+              "path": "data/benchmarks/nlft/20260302T151100Z/python_results.jsonl",
+              "sha256": "de046e1039cac92cd88f572f78cda41b3ec253f725cb180f1e6149f38abb8496",
+              "bytes": 77327
+            }}
+          ],
+          "items": false
+        },
+        "untracked_corpus": {
+          "type": "object", "additionalProperties": false,
+          "required": ["path", "sha256", "bytes", "git_tracked"],
+          "properties": {
+            "path": {"const": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json"},
+            "sha256": {"const": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d"},
+            "bytes": {"const": 246388990},
+            "git_tracked": {"const": false}
+          }
+        }
+      }
+    },
     "corpus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path", "sha256", "bytes", "schema_version", "profile", "seed",
+        "ordered_case_ids_sha256", "snapshot"
+      ],
+      "properties": {
+        "path": {"const": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json"},
+        "sha256": {"const": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d"},
+        "bytes": {"const": 246388990},
+        "schema_version": {"const": "0.1.0"},
+        "profile": {"const": "full"},
+        "seed": {"const": 1337},
+        "ordered_case_ids_sha256": {"const": "89aec80876085a3ac5d39be049142611b5e2ac018b9de44f003fc2bf857a5c4e"},
+        "snapshot": {"$ref": "#/$defs/corpusSnapshot"}
+      }
+    },
+    "rowCorpus": {
       "type": "object",
       "additionalProperties": false,
       "required": ["path", "sha256", "bytes", "schema_version", "profile", "seed"],
       "properties": {
-        "path": {"type": "string", "minLength": 1},
-        "sha256": {"$ref": "#/$defs/sha256"},
-        "bytes": {"type": "integer", "minimum": 1},
-        "schema_version": {"type": "string", "minLength": 1},
-        "profile": {"type": "string", "minLength": 1},
-        "seed": {"type": "integer", "minimum": 0}
+        "path": {"const": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json"},
+        "sha256": {"const": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d"},
+        "bytes": {"const": 246388990},
+        "schema_version": {"const": "0.1.0"},
+        "profile": {"const": "full"},
+        "seed": {"const": 1337}
       }
     },
     "implementation": {
@@ -114,6 +243,7 @@
         "vcpkg_installed_dir",
         "vcpkg_target_triplet",
         "dependency_manifest_dir",
+        "vcpkg_provenance",
         "openmp_enabled",
         "openmp_cmake_flag"
       ],
@@ -135,6 +265,7 @@
         "vcpkg_installed_dir": {"type": "string", "pattern": "^/"},
         "vcpkg_target_triplet": {"type": "string", "minLength": 1},
         "dependency_manifest_dir": {"type": "string", "pattern": "^/"},
+        "vcpkg_provenance": {"$ref": "#/$defs/vcpkgProvenance"},
         "openmp_enabled": {"type": "boolean"},
         "openmp_cmake_flag": {
           "enum": [
@@ -231,12 +362,13 @@
     "case": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["case_id", "family", "source_basis", "degree"],
+      "required": ["case_id", "family", "source_basis", "degree", "solver_route"],
       "properties": {
         "case_id": {"type": "string", "minLength": 1},
         "family": {"type": "string", "minLength": 1},
         "source_basis": {"type": "string", "minLength": 1},
-        "degree": {"type": "integer", "minimum": 0}
+        "degree": {"type": "integer", "minimum": 0},
+        "solver_route": {"enum": ["phases", "controls"]}
       }
     },
     "configuration": {
@@ -375,7 +507,8 @@
         },
         "cases": {
           "type": "array",
-          "minItems": 1,
+          "minItems": 62,
+          "maxItems": 62,
           "items": {"$ref": "#/$defs/case"}
         },
         "expected_invalid": {
@@ -416,7 +549,7 @@
         "schema_version": {"const": "0.2.0"},
         "run_id": {"type": "string", "minLength": 1},
         "implementation": {"$ref": "#/$defs/implementation"},
-        "corpus": {"$ref": "#/$defs/corpus"},
+        "corpus": {"$ref": "#/$defs/rowCorpus"},
         "case_id": {"type": "string", "minLength": 1},
         "family": {"type": "string", "minLength": 1},
         "source_basis": {"type": "string", "minLength": 1},

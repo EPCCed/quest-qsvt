@@ -11,13 +11,17 @@ from campaign_test_fixtures import (
     BASELINE_COMMIT,
     CANDIDATE_COMMIT,
     OPENMP_RUNTIME,
+    load_fixture_campaign,
     make_fixture,
     make_row,
     provenance_hash,
     write_campaign,
 )
-from campaign_validation import ValidationError, load_campaign
+from campaign_validation import ValidationError
 import campaign_validation as contract
+
+
+load_campaign = load_fixture_campaign
 
 
 class CampaignValidationTests(unittest.TestCase):
@@ -34,7 +38,7 @@ class CampaignValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 contract.ValidationError, "multiple build stamps"
             ):
-                contract.load_campaign(
+                load_campaign(
                     manifest_path, results_path, allow_partial=True
                 )
 
@@ -49,7 +53,7 @@ class CampaignValidationTests(unittest.TestCase):
                 root, manifest, [rows[0], candidate_row]
             )
 
-            campaign = contract.load_campaign(
+            campaign = load_campaign(
                 manifest_path, results_path, allow_partial=True
             )
 
@@ -66,7 +70,7 @@ class CampaignValidationTests(unittest.TestCase):
                 row["build_stamp_sha256"] = "b" * 64
             manifest_path, results_path = write_campaign(root, manifest, rows)
 
-            campaign = contract.load_campaign(
+            campaign = load_campaign(
                 manifest_path, results_path, allow_partial=True
             )
             self.assertEqual(campaign.rows[0]["build_stamp_sha256"], "b" * 64)
@@ -74,7 +78,7 @@ class CampaignValidationTests(unittest.TestCase):
             rows[0]["build_stamp_sha256"] = "not-a-hash"
             _, results_path = write_campaign(root, manifest, rows)
             with self.assertRaisesRegex(contract.ValidationError, "build_stamp"):
-                contract.load_campaign(
+                load_campaign(
                     manifest_path, results_path, allow_partial=True
                 )
 
@@ -313,7 +317,7 @@ class CampaignValidationTests(unittest.TestCase):
                 config["provenance"]["method"]["corpus_sha256"] = "0" * 64
                 config["provenance_sha256"] = provenance_hash(config["provenance"])
             for row in rows:
-                row["corpus"] = copy.deepcopy(manifest["corpus"])
+                row["corpus"]["sha256"] = "0" * 64
                 config = next(
                     item
                     for item in manifest["configurations"]
@@ -324,6 +328,122 @@ class CampaignValidationTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValidationError, "corpus sha256"):
                 load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_manifest_requires_the_canonical_corpus_and_qsvt_paper_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            schema = json.loads(
+                Path(__file__).with_name("nlft_openmp_campaign.schema.json").read_text()
+            )
+
+            def matches_schema_constants(value: object, rule: dict[str, object]) -> bool:
+                if "$ref" in rule:
+                    name = str(rule["$ref"]).rsplit("/", 1)[-1]
+                    return matches_schema_constants(value, schema["$defs"][name])
+                if "const" in rule and value != rule["const"]:
+                    return False
+                if isinstance(value, dict):
+                    properties = rule.get("properties", {})
+                    return all(
+                        key not in properties
+                        or matches_schema_constants(item, properties[key])
+                        for key, item in value.items()
+                    )
+                if isinstance(value, list) and "prefixItems" in rule:
+                    prefix = rule["prefixItems"]
+                    return len(value) == len(prefix) and all(
+                        matches_schema_constants(item, item_rule)
+                        for item, item_rule in zip(value, prefix)
+                    )
+                return True
+
+            corpus = {
+                key: value
+                for key, value in contract.CANONICAL_CORPUS.items()
+                if key != "case_count"
+            }
+            corpus["snapshot"] = {
+                "repository_root": str(root.resolve()),
+                "git_commit": contract.QSVT_PAPER_COMMIT,
+                "repository_dirty": True,
+                "repository_status": [
+                    copy.deepcopy(item)
+                    for item in contract.QSVT_PAPER_REPOSITORY_STATUS
+                ],
+                "input_files_dirty": False,
+                "access_mode": "read_only",
+                "tracked_reference_files": [
+                    copy.deepcopy(item)
+                    for item in contract.QSVT_PAPER_TRACKED_REFERENCES
+                ],
+                "untracked_corpus": copy.deepcopy(
+                    contract.QSVT_PAPER_UNTRACKED_CORPUS
+                ),
+            }
+            contract._validate_corpus(corpus, "manifest.corpus")
+            self.assertTrue(
+                matches_schema_constants(corpus, schema["$defs"]["corpus"])
+            )
+            mutations = {
+                "corpus path": ("corpus", "path", "substitute.json"),
+                "corpus sha": ("corpus", "sha256", "0" * 64),
+                "corpus bytes": ("corpus", "bytes", 1),
+                "corpus schema": ("corpus", "schema_version", "9.0.0"),
+                "corpus profile": ("corpus", "profile", "smoke"),
+                "corpus seed": ("corpus", "seed", 42),
+                "ordered cases": (
+                    "corpus",
+                    "ordered_case_ids_sha256",
+                    "1" * 64,
+                ),
+                "snapshot commit": (
+                    "snapshot",
+                    "git_commit",
+                    "2" * 40,
+                ),
+            }
+            for label, (section, key, value) in mutations.items():
+                with self.subTest(label=label):
+                    changed = copy.deepcopy(corpus)
+                    target = (
+                        changed
+                        if section == "corpus"
+                        else changed["snapshot"]
+                    )
+                    target[key] = value
+                    with self.assertRaisesRegex(ValidationError, "canonical"):
+                        contract._validate_corpus(changed, "manifest.corpus")
+                    self.assertFalse(
+                        matches_schema_constants(changed, schema["$defs"]["corpus"])
+                    )
+
+            for collection, index, field, value in (
+                ("tracked_reference_files", 0, "path", "substitute.jsonl"),
+                ("tracked_reference_files", 1, "sha256", "3" * 64),
+                ("untracked_corpus", None, "path", "substitute.json"),
+            ):
+                with self.subTest(collection=collection, field=field):
+                    changed = copy.deepcopy(corpus)
+                    target = changed["snapshot"][collection]
+                    if index is not None:
+                        target = target[index]
+                    target[field] = value
+                    with self.assertRaisesRegex(ValidationError, "canonical"):
+                        contract._validate_corpus(changed, "manifest.corpus")
+                    self.assertFalse(
+                        matches_schema_constants(changed, schema["$defs"]["corpus"])
+                    )
+
+    def test_result_rows_carry_only_compact_corpus_identity(self) -> None:
+        """Keeps repository snapshot evidence in the manifest, not every row."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+
+            self.assertEqual(set(rows[0]["corpus"]), contract._ROW_CORPUS_KEYS)
+            self.assertNotIn("snapshot", rows[0]["corpus"])
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+            load_campaign(manifest_path, results_path, allow_partial=True)
 
     def test_manifest_case_metadata_must_match_the_hashed_corpus(self) -> None:
         """Catches manifests that relabel a case without changing corpus bytes."""
@@ -550,6 +670,45 @@ class CampaignValidationTests(unittest.TestCase):
                 4.0e-12,
             )
 
+    def test_execution_phases_are_exact_for_scope_and_corpus_solver_route(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=2)
+            inverse = rows[0]
+            inverse["execution_route"]["phases"] = [
+                "weiss_setup",
+                "forward_nlft",
+            ]
+            manifest_path, results_path = write_campaign(root, manifest, [inverse])
+            with self.assertRaisesRegex(ValidationError, "phases.*inverse_only"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+            _, rows = make_fixture(root, case_count=2)
+            completion = rows[1]
+            completion["execution_route"]["phases"] = [
+                "weiss_setup",
+                "inverse_nlft",
+            ]
+            manifest_path, results_path = write_campaign(
+                root, manifest, [completion]
+            )
+            with self.assertRaisesRegex(
+                ValidationError, "phases.*completion_inverse"
+            ):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+            _, rows = make_fixture(root, case_count=2)
+            controls_solver = rows[7]
+            self.assertEqual(
+                manifest["cases"][1]["solver_route"], "controls"
+            )
+            controls_solver["execution_route"]["phases"][-1] = "phase_synthesis"
+            manifest_path, results_path = write_campaign(
+                root, manifest, [controls_solver]
+            )
+            with self.assertRaisesRegex(ValidationError, "phases.*solver"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
     def test_non_solver_scope_requires_a_null_solver_response_residual(self) -> None:
         """Catches response evidence copied into a scope that did not run it."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -678,6 +837,7 @@ class CampaignValidationTests(unittest.TestCase):
         pairs = (
             ("manifest", contract._MANIFEST_KEYS),
             ("corpus", contract._CORPUS_KEYS),
+            ("rowCorpus", contract._ROW_CORPUS_KEYS),
             ("sourceCommits", contract._SOURCE_COMMIT_KEYS),
             ("openmpRuntime", contract._OPENMP_RUNTIME_KEYS),
             ("implementation", contract._IMPLEMENTATION_KEYS),
@@ -712,6 +872,46 @@ class CampaignValidationTests(unittest.TestCase):
         self.assertEqual(
             definitions["manifest"]["properties"]["scopes"]["const"],
             list(contract.SCOPES),
+        )
+        self.assertEqual(
+            definitions["manifest"]["properties"]["corpus"]["$ref"],
+            "#/$defs/corpus",
+        )
+        self.assertEqual(
+            definitions["manifest"]["properties"]["cases"]["minItems"],
+            contract.CANONICAL_CORPUS["case_count"],
+        )
+        self.assertEqual(
+            definitions["manifest"]["properties"]["cases"]["maxItems"],
+            contract.CANONICAL_CORPUS["case_count"],
+        )
+        self.assertEqual(
+            definitions["resultRow"]["properties"]["corpus"]["$ref"],
+            "#/$defs/rowCorpus",
+        )
+        canonical = contract.CANONICAL_CORPUS
+        corpus_properties = definitions["corpus"]["properties"]
+        for field in (
+            "path",
+            "sha256",
+            "bytes",
+            "schema_version",
+            "profile",
+            "seed",
+            "ordered_case_ids_sha256",
+        ):
+            self.assertEqual(corpus_properties[field]["const"], canonical[field])
+        snapshot_properties = definitions["corpusSnapshot"]["properties"]
+        self.assertEqual(
+            snapshot_properties["git_commit"]["const"],
+            contract.QSVT_PAPER_COMMIT,
+        )
+        self.assertEqual(
+            snapshot_properties["tracked_reference_files"]["prefixItems"],
+            [
+                {"const": item}
+                for item in contract.QSVT_PAPER_TRACKED_REFERENCES
+            ],
         )
         self.assertEqual(
             definitions["sourceCommits"]["properties"]["baseline"]["const"],

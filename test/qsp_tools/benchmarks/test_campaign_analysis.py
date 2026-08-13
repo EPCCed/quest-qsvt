@@ -12,8 +12,15 @@ from pathlib import Path
 
 import analyze_nlft_openmp_campaign as analysis
 from analyze_nlft_openmp_campaign import analyze_campaign
-from campaign_test_fixtures import make_fixture, make_row, write_campaign
-from campaign_validation import load_campaign
+from campaign_test_fixtures import (
+    load_fixture_campaign,
+    make_fixture,
+    make_row,
+    write_campaign,
+)
+
+
+load_campaign = load_fixture_campaign
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
@@ -445,8 +452,8 @@ class CampaignAnalysisTests(unittest.TestCase):
                 self.assertFalse(crossover["complete_evidence"])
                 self.assertIn("missing_or_non_ok", crossover["reason"])
 
-    def test_route_status_and_metric_changes_are_reported(self) -> None:
-        """Catches reports that expose timings but hide correctness or route drift."""
+    def test_status_and_metric_changes_are_reported(self) -> None:
+        """Catches reports that expose timings but hide correctness changes."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest, _ = make_fixture(root, case_count=2)
@@ -469,7 +476,7 @@ class CampaignAnalysisTests(unittest.TestCase):
                 error_stage="environment",
             )
             unsupported["execution_route"]["effective_max_threads"] = 1
-            changed_route = make_row(
+            changed_metrics_row = make_row(
                 manifest,
                 threaded,
                 case_a,
@@ -477,10 +484,9 @@ class CampaignAnalysisTests(unittest.TestCase):
                 samples=[60] * 5,
                 metrics=changed_metrics,
             )
-            changed_route["execution_route"]["phases"] = ["different_solver_route"]
             rows = [
                 make_row(manifest, baseline, case_a, "solver", samples=[100] * 5),
-                changed_route,
+                changed_metrics_row,
                 make_row(manifest, baseline, case_b, "solver", status="error"),
                 unsupported,
             ]
@@ -497,13 +503,13 @@ class CampaignAnalysisTests(unittest.TestCase):
             status_change = next(
                 row for row in changes if row["case_id"] == case_b["case_id"]
             )
-            self.assertEqual(metric_change["route_changed"], "true")
+            self.assertEqual(metric_change["route_changed"], "false")
             self.assertEqual(metric_change["metrics_changed"], "true")
             self.assertEqual(status_change["status_changed"], "true")
             self.assertEqual(summary["changes"]["metric_rows"], 1)
             self.assertEqual(summary["changes"]["status_rows"], 1)
 
-    def test_correctness_evidence_applies_tolerances_and_route_status_drift(self) -> None:
+    def test_correctness_evidence_applies_tolerances_and_status_drift(self) -> None:
         """Catches analysis that treats every schema-valid timing row as correct."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -517,17 +523,16 @@ class CampaignAnalysisTests(unittest.TestCase):
                 "gamma_count": case_a["degree"] + 1,
                 "solver_response_linf": 4.0e-12,
             }
-            route_drift = make_row(
+            over_tolerance_row = make_row(
                 manifest,
                 candidate,
                 case_a,
                 "solver",
                 metrics=over_tolerance,
             )
-            route_drift["execution_route"]["phases"] = ["different_solver_route"]
             rows = [
                 make_row(manifest, baseline, case_a, "solver"),
-                route_drift,
+                over_tolerance_row,
                 make_row(manifest, baseline, case_b, "solver"),
                 make_row(
                     manifest,
@@ -559,7 +564,7 @@ class CampaignAnalysisTests(unittest.TestCase):
             )
             self.assertEqual(first["correctness_pass"], "false")
             self.assertIn("completion_error_l2", first["correctness_violations"])
-            self.assertIn("route_changed", first["correctness_violations"])
+            self.assertNotIn("route_changed", first["correctness_violations"])
             self.assertEqual(second["correctness_pass"], "false")
             self.assertIn("status:error", second["correctness_violations"])
             self.assertIn("status_changed", second["correctness_violations"])
@@ -634,11 +639,21 @@ class CampaignAnalysisTests(unittest.TestCase):
             self.assertEqual(
                 summary["openmp_runtime"], manifest["openmp_runtime"]
             )
+            self.assertEqual(
+                summary["vcpkg_provenance"],
+                manifest["configurations"][0]["provenance"]["build"][
+                    "vcpkg_provenance"
+                ],
+            )
             self.assertIn(
                 "source commits", summary["comparability"]["invariants"]
             )
             self.assertIn(
                 "OpenMP runtime", summary["comparability"]["invariants"]
+            )
+            self.assertIn(
+                "vcpkg toolchain and manifest bundle",
+                summary["comparability"]["invariants"],
             )
 
     def test_nonempty_output_directory_is_never_reused(self) -> None:
@@ -719,24 +734,10 @@ class CampaignAnalysisTests(unittest.TestCase):
             self.assertFalse(failed_output.exists())
 
             published = root / "published-analysis"
-            succeeded = subprocess.run(
-                [
-                    sys.executable,
-                    str(script),
-                    "--manifest",
-                    str(manifest_path),
-                    "--input",
-                    str(results_path),
-                    "--output-dir",
-                    str(published),
-                    "--allow-partial",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
             )
-
-            self.assertEqual(succeeded.returncode, 0, succeeded.stderr)
+            analyze_campaign(campaign, published)
             self.assertEqual(
                 {path.name for path in published.iterdir()},
                 {

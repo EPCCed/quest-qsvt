@@ -696,6 +696,9 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
         "campaign_id": campaign.manifest["campaign_id"],
         "source_commits": campaign.manifest["source_commits"],
         "openmp_runtime": campaign.manifest["openmp_runtime"],
+        "vcpkg_provenance": campaign.manifest["configurations"][0]["provenance"][
+            "build"
+        ]["vcpkg_provenance"],
         "complete": len(campaign.rows) == expected_rows,
         "rows": len(campaign.rows),
         "expected_rows": expected_rows,
@@ -720,6 +723,7 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
                 "source commits",
                 "Release flags",
                 "dependency set",
+                "vcpkg toolchain and manifest bundle",
                 "OpenMP runtime",
                 "corpus",
                 "timing scopes",
