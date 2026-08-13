@@ -95,6 +95,45 @@ struct ExecutionPolicy {
 	}
 };
 
+template <bool Tasking>
+struct ProductionCaptureExecutionPolicy {
+	[[nodiscard]] static constexpr auto pointwise_route_is_tasked(
+			std::size_t) noexcept -> bool {
+		return Tasking;
+	}
+
+	template <std::size_t Stage, typename Result, typename Operation>
+	static auto capture(Result& slot,
+	                    std::size_t index,
+	                    Operation&& operation) noexcept -> void {
+		auto injected_operation = [&]() -> Result {
+			auto const hook = active_hook.load(std::memory_order_acquire);
+			auto const failure = hook == nullptr
+			                         ? Failure::None
+			                         : hook(static_cast<Event>(Stage), index);
+			switch (failure) {
+				case Failure::None:
+					break;
+				case Failure::BadAlloc:
+					throw std::bad_alloc{};
+				case Failure::LengthError:
+					throw std::length_error{"injected Weiss length error"};
+				case Failure::NonFiniteInput:
+					return std::unexpected(WeissError::NonFiniteInput);
+				case Failure::NumericalInstability:
+					return std::unexpected(WeissError::NumericalInstability);
+				case Failure::DirectedRoundingFailure:
+					return std::unexpected(WeissError::DirectedRoundingFailure);
+				case Failure::OutwardArithmeticFailure:
+					return std::unexpected(WeissError::OutwardArithmeticFailure);
+			}
+			return std::invoke(std::forward<Operation>(operation));
+		};
+		details::task_execution_policy::template capture<Stage>(slot, index,
+		                                                        injected_operation);
+	}
+};
+
 inline constexpr auto pointwise_task_cutoff = details::pointwise_task_cutoff;
 inline constexpr auto residual_pair_task_cutoff =
 		details::residual_pair_task_cutoff;
@@ -120,6 +159,24 @@ template <complex_number Scalar>
                                            std::size_t b_size)
 		-> std::expected<std::size_t, WeissError> {
 	return details::modeled_workspace_bytes<Scalar>(grid, degree, b_size);
+}
+
+template <Event Stage, bool Tasking>
+	requires(Stage == Event::Logarithm || Stage == Event::Exponential)
+[[nodiscard]] auto pointwise_stage(std::size_t count)
+		-> std::expected<void, WeissError> {
+	auto slots = std::vector<status_slot>(count);
+	auto operation = [](std::size_t) -> status_slot { return {}; };
+	auto session = [&]() noexcept {
+		details::run_pointwise<ProductionCaptureExecutionPolicy<Tasking>,
+		                       static_cast<std::size_t>(Stage)>(count, slots,
+		                                                        operation);
+	};
+	qsp_tools::detail::task_runtime::run_session(session);
+	if (auto failure = details::first_indexed_failure(slots)) {
+		return std::unexpected(*failure);
+	}
+	return {};
 }
 
 template <bool Tasking, complex_number Scalar>

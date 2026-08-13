@@ -70,6 +70,26 @@ unit_tests_weiss: 319 assertions in 18 test cases passed
 unit_tests_qsp_task_runtime: 779 assertions in 11 test cases passed
 ```
 
+Fix-round 2 acceptance RED:
+
+```text
+Weiss public completion crosses both production task cutoffs
+CHECK(result->final_grid_size() == pointwise_task_cutoff)
+with expansion: 64 == 16384
+
+weiss_task_tests.cpp: error: no member named 'pointwise_stage'
+in namespace 'qsp_tools::weiss::task_fixture'
+```
+
+Fix-round 2 acceptance GREEN:
+
+```text
+unit_tests_weiss_tasks (OpenMP): 341 assertions in 11 test cases passed
+full focused runtime: 0.32 s
+unit_tests_weiss_tasks (OpenMP disabled): 341 assertions in 11 test cases passed
+unit_tests_weiss: 319 assertions in 18 test cases passed
+```
+
 ## Determinism, resources, and fenv
 
 Private forced-policy fixtures compare intermediate interpolation and residual
@@ -83,6 +103,22 @@ completion, safe resource-limited admission, dual typed/resource failures with
 ascending selection, cleanup, and caller `FE_DOWNWARD` restoration. Residual
 observations require `FE_UPWARD` inside every coefficient operation and exact
 equality of serial and tasked outward bounds.
+
+The public cutoff fixture is the degree-256 monomial
+`B(z) = (31/32) z^256`. Its certified gap forces one iteration on a 16,384
+grid, so validation, demodulation, logarithm, and exponential take the literal
+production pointwise route. After exact trimming, `B` has one stored
+coefficient; the actual production residual estimate is therefore
+`257^2 + 1^2 = 66,050` pair operations, above the 65,536 residual cutoff. The
+test compares the complete report, termination, norm evidence, and all resource
+fields exactly at 1/2/4 threads while retaining caller `FE_DOWNWARD`.
+
+The non-installed fixture also instantiates the production pointwise runner for
+the logarithm and exponential stage tags. Its injected operation is passed
+through production `task_execution_policy::capture`, proving full joins,
+ascending selection of an index-3 typed failure over an index-17 allocation
+failure, exact stage visits, cleanup, and fenv restoration without a completion
+policy seam or report-minting path.
 
 The existing solver-session filters confirm one outer solver session and exact
 concurrent public synthesis results while Weiss reuses the active session.

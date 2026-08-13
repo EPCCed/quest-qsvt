@@ -297,6 +297,81 @@ TEST_CASE("Weiss public completion is exact across configured thread counts",
 	}
 }
 
+TEST_CASE("Weiss public completion crosses both production task cutoffs",
+          "[unit][weiss][tasks][completion][cutoff][public]") {
+	using Poly = qsp_tools::polynomial::Laurent<Scalar>;
+	Eigen::VectorX<Scalar> coefficients = Eigen::VectorX<Scalar>::Zero(257);
+	coefficients[256] = Scalar{31.0 / 32.0, 0.0};
+	Poly const b{std::move(coefficients), 0};
+	auto config = qsp_tools::weiss::WeissConfig{};
+	config.max_iterations = 1;
+	config.max_grid_size = task_fixture::pointwise_task_cutoff;
+	constexpr auto residual_pairs = std::size_t{66'050};
+	STATIC_REQUIRE(residual_pairs >= task_fixture::residual_pair_task_cutoff);
+	CHECK(task_fixture::residual_route_is_tasked(residual_pairs));
+	auto rounding = ScopedRoundingMode{FE_DOWNWARD};
+	REQUIRE(rounding.active());
+	auto reference = std::optional<qsp_tools::weiss::WeissResult<Scalar>>{};
+	{
+		auto settings = ScopedOpenmpSettings{1};
+		reference.emplace(qsp_tools::weiss::completion(b, 1e-8, config));
+	}
+	REQUIRE(reference.has_value());
+	REQUIRE(reference->has_value());
+	CHECK((*reference)->final_grid_size() == task_fixture::pointwise_task_cutoff);
+	CHECK((*reference)->iterations() == 1U);
+	for (int threads : {1, 2, 4}) {
+		auto settings = ScopedOpenmpSettings{threads};
+		auto const result = qsp_tools::weiss::completion(b, 1e-8, config);
+		REQUIRE(result.has_value());
+		check_report_exact(*result, **reference);
+		CHECK(std::fegetround() == FE_DOWNWARD);
+	}
+}
+
+TEST_CASE("Weiss log and exponential task stages join lexical failures",
+          "[unit][weiss][tasks][completion][pointwise][error][cleanup][fenv]") {
+	auto rounding = ScopedRoundingMode{FE_DOWNWARD};
+	REQUIRE(rounding.active());
+	auto verify_stage = [&]<Event Stage>() {
+		auto serial_evidence = Evidence{};
+		serial_evidence.failure_event.store(Stage);
+		serial_evidence.failures[3].store(Failure::NumericalInstability);
+		serial_evidence.failures[17].store(Failure::BadAlloc);
+		auto serial_failure = std::optional<qsp_tools::weiss::WeissError>{};
+		{
+			auto observed = ScopedEvidence{serial_evidence};
+			auto const failed = task_fixture::pointwise_stage<Stage, false>(32);
+			REQUIRE_FALSE(failed.has_value());
+			serial_failure.emplace(failed.error());
+		}
+		CHECK(*serial_failure ==
+		      qsp_tools::weiss::WeissError::NumericalInstability);
+		for (int threads : {1, 2, 4}) {
+			auto settings = ScopedOpenmpSettings{threads};
+			auto evidence = Evidence{};
+			evidence.failure_event.store(Stage);
+			evidence.failures[3].store(Failure::NumericalInstability);
+			evidence.failures[17].store(Failure::BadAlloc);
+			{
+				auto observed = ScopedEvidence{evidence};
+				auto const failed = task_fixture::pointwise_stage<Stage, true>(32);
+				REQUIRE_FALSE(failed.has_value());
+				CHECK(failed.error() == *serial_failure);
+				CHECK(event_visits(evidence, Stage) == 32U);
+				CHECK(evidence.wrong_task_rounding.load(std::memory_order_relaxed) ==
+				      0);
+				CHECK(std::fegetround() == FE_DOWNWARD);
+			}
+			auto const cleaned = task_fixture::pointwise_stage<Stage, true>(32);
+			REQUIRE(cleaned.has_value());
+			CHECK(std::fegetround() == FE_DOWNWARD);
+		}
+	};
+	verify_stage.template operator()<Event::Logarithm>();
+	verify_stage.template operator()<Event::Exponential>();
+}
+
 TEST_CASE(
 		"Weiss residual tasks preserve coefficient order and per-task rounding",
 		"[unit][weiss][tasks][residual][determinism][error][fenv]") {
