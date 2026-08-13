@@ -877,10 +877,8 @@ class SynthesisIssuer final {
 				.max_grid_size = params.max_grid_size,
 				.max_workspace_bytes = params.max_workspace_bytes,
 				.max_work = params.max_work};
-		nlft::details::observe_solver_weiss_begin();
 		auto weiss_res =
 				weiss::completion(laurent_target, params.tolerance, w_conf);
-		nlft::details::observe_solver_weiss_end();
 		if (!weiss_res) {
 			switch (weiss_res.error()) {
 				case weiss::WeissError::InvalidConfiguration:
@@ -942,26 +940,6 @@ class SynthesisIssuer final {
 				*response_residual, source_support_shift);
 	};
 
-	inline static constexpr auto solve_reflection_from_laurent_impl =
-			[]<floating_point Real>(
-					polynomial::Laurent<std::complex<Real>> laurent_target,
-					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
-		auto result = std::optional<NLFTReflectionResult<Real>>{};
-		auto session = [&]() noexcept {
-			nlft::details::observe_solver_session();
-			try {
-				result.emplace(solve_reflection_from_laurent_body_impl(
-						std::move(laurent_target), params));
-			} catch (std::bad_alloc const&) {
-				result.emplace(std::unexpected(QSPError::ResourceLimit));
-			} catch (std::length_error const&) {
-				result.emplace(std::unexpected(QSPError::ResourceLimit));
-			}
-		};
-		qsp_tools::detail::task_runtime::run_session(session);
-		return std::move(*result);
-	};
-
 	inline static constexpr auto solve_reflection_from_poly_impl =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
@@ -977,7 +955,8 @@ class SynthesisIssuer final {
 		if (!has_only_finite_coefficients(laurent_poly_res.value())) {
 			return std::unexpected(QSPError::InvalidPolynomial);
 		}
-		return solve_reflection_from_laurent_impl(laurent_poly_res.value(), params);
+		return solve_reflection_from_laurent_body_impl(laurent_poly_res.value(),
+		                                               params);
 	};
 
 	inline static constexpr auto make_gqsp_laurent_target =
@@ -1284,7 +1263,7 @@ class SynthesisIssuer final {
 				nlft_reflection_response_residual_upper_bound);
 	};
 
-	inline static constexpr auto solve_reflection_checked =
+	inline static constexpr auto solve_reflection_body =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
 					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
@@ -1303,7 +1282,7 @@ class SynthesisIssuer final {
 		}
 	};
 
-	inline static constexpr auto synthesize_qsp_checked =
+	inline static constexpr auto synthesize_qsp_body =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
 					QSPParams<Real> params) -> QSPAngleSynthesisResult<Real> {
@@ -1329,7 +1308,7 @@ class SynthesisIssuer final {
 			auto [target, converted_chebyshev_projection_residual_upper_bound] =
 					std::move(laurent_target).value();
 			auto reflection =
-					solve_reflection_from_laurent_impl(std::move(target), params);
+					solve_reflection_from_laurent_body_impl(std::move(target), params);
 			if (!reflection) {
 				if (params.verbose) {
 					spdlog::info("QSP classic reflection solve failed with {}",
@@ -1347,7 +1326,7 @@ class SynthesisIssuer final {
 		}
 	};
 
-	inline static constexpr auto synthesize_gqsp_checked =
+	inline static constexpr auto synthesize_gqsp_body =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
 					QSPParams<Real> params) -> GQSPControlSynthesisResult<Real> {
@@ -1363,8 +1342,8 @@ class SynthesisIssuer final {
 				if (!analytic_target) {
 					return std::unexpected(analytic_target.error());
 				}
-				auto reflection =
-						solve_reflection_from_laurent_impl(analytic_target.value(), params);
+				auto reflection = solve_reflection_from_laurent_body_impl(
+						analytic_target.value(), params);
 				if (!reflection) {
 					return std::unexpected(reflection.error());
 				}
@@ -1388,27 +1367,49 @@ class SynthesisIssuer final {
 		}
 	};
 
+ private:
+	inline static constexpr auto run_solver_session =
+			[]<typename Operation>(Operation&& operation)
+			-> decltype(std::forward<Operation>(operation)()) {
+		using result_type = decltype(std::forward<Operation>(operation)());
+		auto result = std::optional<result_type>{};
+		auto session = [&]() noexcept {
+			try {
+				result.emplace(std::forward<Operation>(operation)());
+			} catch (std::bad_alloc const&) {
+				result.emplace(std::unexpected(QSPError::ResourceLimit));
+			} catch (std::length_error const&) {
+				result.emplace(std::unexpected(QSPError::ResourceLimit));
+			}
+		};
+		qsp_tools::detail::task_runtime::run_session(session);
+		return std::move(*result);
+	};
+
  public:
 	/** Checked non-specializable entrypoints that alone mint solver evidence. */
 	inline static constexpr auto solve_reflection =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
 					QSPParams<Real> params) -> NLFTReflectionResult<Real> {
-		return solve_reflection_checked(poly, params);
+		return run_solver_session(
+				[&] { return solve_reflection_body(poly, params); });
 	};
 
 	inline static constexpr auto synthesize_qsp =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
 					QSPParams<Real> params) -> QSPAngleSynthesisResult<Real> {
-		return synthesize_qsp_checked(poly, params);
+		return run_solver_session(
+				[&] { return synthesize_qsp_body(poly, params); });
 	};
 
 	inline static constexpr auto synthesize_gqsp =
 			[]<floating_point Real, typename Poly>(
 					Poly const& poly,
 					QSPParams<Real> params) -> GQSPControlSynthesisResult<Real> {
-		return synthesize_gqsp_checked(poly, params);
+		return run_solver_session(
+				[&] { return synthesize_gqsp_body(poly, params); });
 	};
 
  private:

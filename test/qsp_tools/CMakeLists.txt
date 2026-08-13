@@ -622,8 +622,18 @@ catch_discover_tests(
 	.xml
 )
 
+add_library(qsp_nlft_test_access INTERFACE)
+target_sources(
+	qsp_nlft_test_access
+	INTERFACE FILE_SET qsp_nlft_private_headers
+				TYPE HEADERS
+				BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
+				FILES "${CMAKE_CURRENT_SOURCE_DIR}/nlft_task_test_access.hpp"
+)
+
 add_executable(unit_tests_nlft_tasks)
 target_sources(unit_tests_nlft_tasks PRIVATE nlft_task_tests.cpp)
+target_link_libraries(unit_tests_nlft_tasks PRIVATE qsp_nlft_test_access)
 target_link_libraries(
 	unit_tests_nlft_tasks
 	PRIVATE quest_qsvt::quest_qsvt_warnings

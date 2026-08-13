@@ -30,7 +30,6 @@
 #include "detail/task_runtime.hpp"
 #include "function_info.hpp"
 #include "polynomial.hpp"
-#include "qsp_utils_export.hpp"
 #include "weiss.hpp"
 
 namespace qsp_tools::nlft {
@@ -116,39 +115,10 @@ using InverseResult = std::expected<InverseState<Scalar>, NLFTError>;
 
 namespace details {
 constexpr auto task_coefficient_cutoff = 2048;
-constexpr auto session_task_event = std::size_t{0};
-constexpr auto forward_recursion_task_event = std::size_t{1};
-constexpr auto forward_product_task_event = std::size_t{2};
-constexpr auto inverse_input_product_task_event = std::size_t{3};
-constexpr auto inverse_output_product_task_event = std::size_t{4};
-constexpr auto solver_session_task_event = std::size_t{5};
-constexpr auto solver_weiss_begin_task_event = std::size_t{6};
-constexpr auto solver_weiss_end_task_event = std::size_t{7};
-
-/** @cond INTERNAL */
-enum class TaskTestEvent : std::uint8_t {
-	Session = session_task_event,
-	ForwardRecursion = forward_recursion_task_event,
-	ForwardProduct = forward_product_task_event,
-	InverseInputProduct = inverse_input_product_task_event,
-	InverseOutputProduct = inverse_output_product_task_event,
-	SolverSession = solver_session_task_event,
-	SolverWeissBegin = solver_weiss_begin_task_event,
-	SolverWeissEnd = solver_weiss_end_task_event,
-};
-
-enum class TaskTestFailure : std::uint8_t {
-	None,
-	BadAlloc,
-	LengthError,
-	InvalidInput,
-};
-
-using task_test_hook = TaskTestFailure (*)(TaskTestEvent, std::size_t) noexcept;
-QSP_UTILS_EXPORT auto invoke_task_test_hook(TaskTestEvent event,
-                                            std::size_t index) noexcept
-		-> TaskTestFailure;
-/** @endcond */
+constexpr auto forward_recursion_stage = std::size_t{1};
+constexpr auto forward_product_stage = std::size_t{2};
+constexpr auto inverse_input_product_stage = std::size_t{3};
+constexpr auto inverse_output_product_stage = std::size_t{4};
 
 template <complex_number Scalar>
 auto finite_scalar(Scalar const& value) -> bool {
@@ -248,50 +218,21 @@ template <typename Result>
 	}
 }
 
-template <typename Result, typename Operation>
-auto capture_task_result(Result& slot,
-                         std::size_t event,
-                         std::size_t index,
-                         Operation&& operation) noexcept -> void {
-	try {
-		switch (invoke_task_test_hook(static_cast<TaskTestEvent>(event), index)) {
-			case TaskTestFailure::None:
-				break;
-			case TaskTestFailure::BadAlloc:
-				throw std::bad_alloc{};
-			case TaskTestFailure::LengthError:
-				throw std::length_error{"injected NLFT task length error"};
-			case TaskTestFailure::InvalidInput:
-				slot = std::unexpected(task_invalid_error<Result>());
-				return;
+struct task_execution_policy {
+	static constexpr bool tasking_enabled = true;
+
+	template <std::size_t, typename Result, typename Operation>
+	static auto capture(Result& slot, std::size_t, Operation&& operation) noexcept
+			-> void {
+		try {
+			slot = std::invoke(std::forward<Operation>(operation));
+		} catch (std::bad_alloc const&) {
+			slot = std::unexpected(task_resource_error<Result>());
+		} catch (std::length_error const&) {
+			slot = std::unexpected(task_resource_error<Result>());
 		}
-		slot = std::invoke(std::forward<Operation>(operation));
-	} catch (std::bad_alloc const&) {
-		slot = std::unexpected(task_resource_error<Result>());
-	} catch (std::length_error const&) {
-		slot = std::unexpected(task_resource_error<Result>());
 	}
-}
-
-inline auto observe_task_event(TaskTestEvent event) noexcept -> void {
-	static_cast<void>(invoke_task_test_hook(event, 0));
-}
-
-inline auto observe_session() noexcept -> void {
-	observe_task_event(static_cast<TaskTestEvent>(session_task_event));
-}
-
-inline auto observe_solver_session() noexcept -> void {
-	observe_task_event(static_cast<TaskTestEvent>(solver_session_task_event));
-}
-
-inline auto observe_solver_weiss_begin() noexcept -> void {
-	observe_task_event(static_cast<TaskTestEvent>(solver_weiss_begin_task_event));
-}
-
-inline auto observe_solver_weiss_end() noexcept -> void {
-	observe_task_event(static_cast<TaskTestEvent>(solver_weiss_end_task_event));
-}
+};
 
 inline auto log_forward_subtree_failure(NLFTError error) -> void {
 	spdlog::error("Forward NLFT task subtree failed after join with error {}",
@@ -365,11 +306,9 @@ auto lift2(std::expected<T, E> x, std::expected<T, E> y, F&& combine)
  * @param b      b(z) with offset 0, length n.
  * @return InverseResult containing {gamma, xi_n, eta_n} or an error code.
  */
-template <typename Scalar>
+template <typename Scalar, typename ExecutionPolicy = task_execution_policy>
 auto inverse_transform_impl(Laurent<Scalar> const& a_star,
-                            Laurent<Scalar> const& b,
-                            bool tasking_enabled = true)
-		-> InverseResult<Scalar> {
+                            Laurent<Scalar> const& b) -> InverseResult<Scalar> {
 	namespace views = ranges::views;
 	using real_type = real_t<Scalar>;
 	int const n = a_star.size();
@@ -405,9 +344,9 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 	}
 
 	int const m = (n % 2) ? n / 2 + 1 : n / 2;  // ceil(n/2)
-	if (tasking_enabled && n > task_coefficient_cutoff) {
-		auto up_result = inverse_transform_impl(
-				a_star.truncate(0, m - 1), b.truncate(0, m - 1), tasking_enabled);
+	if (n > task_coefficient_cutoff) {
+		auto up_result = inverse_transform_impl<Scalar, ExecutionPolicy>(
+				a_star.truncate(0, m - 1), b.truncate(0, m - 1));
 		if (!up_result) {
 			return std::unexpected(up_result.error());
 		}
@@ -420,23 +359,26 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
 		auto multiply_inputs = [&](std::size_t begin, std::size_t end) noexcept {
 			for (auto index = begin; index < end; ++index) {
-				capture_task_result(input_products[index],
-				                    inverse_input_product_task_event, index,
-				                    [&]() -> ProductResult {
-															switch (index) {
-																case 0:
-																	return eta_m.conjugate() * a_star;
-																case 1:
-																	return xi_m.conjugate() * b;
-																case 2:
-																	return eta_m * b;
-																default:
-																	return xi_m * a_star;
-															}
-														});
+				ExecutionPolicy::template capture<inverse_input_product_stage>(
+						input_products[index], index, [&]() -> ProductResult {
+							switch (index) {
+								case 0:
+									return eta_m.conjugate() * a_star;
+								case 1:
+									return xi_m.conjugate() * b;
+								case 2:
+									return eta_m * b;
+								default:
+									return xi_m * a_star;
+							}
+						});
 			}
 		};
-		qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply_inputs);
+		if constexpr (ExecutionPolicy::tasking_enabled) {
+			qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply_inputs);
+		} else {
+			multiply_inputs(0, 4);
+		}
 
 		for (auto const index : {std::size_t{0}, std::size_t{1}}) {
 			if (!input_products[index]) {
@@ -466,9 +408,8 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 			return std::unexpected(NLFTError::InvalidInput);
 		}
 
-		auto down_result =
-				inverse_transform_impl(am_star_result->truncate(0, n - m - 1),
-		                           bm.truncate(0, n - m - 1), tasking_enabled);
+		auto down_result = inverse_transform_impl<Scalar, ExecutionPolicy>(
+				am_star_result->truncate(0, n - m - 1), bm.truncate(0, n - m - 1));
 		if (!down_result) {
 			return std::unexpected(down_result.error());
 		}
@@ -480,23 +421,26 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
 		auto multiply_outputs = [&](std::size_t begin, std::size_t end) noexcept {
 			for (auto index = begin; index < end; ++index) {
-				capture_task_result(output_products[index],
-				                    inverse_output_product_task_event, index,
-				                    [&]() -> ProductResult {
-															switch (index) {
-																case 0:
-																	return eta_m.sharp() * xi_mn;
-																case 1:
-																	return xi_m * eta_mn;
-																case 2:
-																	return eta_m * eta_mn;
-																default:
-																	return xi_m.sharp() * xi_mn;
-															}
-														});
+				ExecutionPolicy::template capture<inverse_output_product_stage>(
+						output_products[index], index, [&]() -> ProductResult {
+							switch (index) {
+								case 0:
+									return eta_m.sharp() * xi_mn;
+								case 1:
+									return xi_m * eta_mn;
+								case 2:
+									return eta_m * eta_mn;
+								default:
+									return xi_m.sharp() * xi_mn;
+							}
+						});
 			}
 		};
-		qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply_outputs);
+		if constexpr (ExecutionPolicy::tasking_enabled) {
+			qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply_outputs);
+		} else {
+			multiply_outputs(0, 4);
+		}
 
 		for (auto const index : {std::size_t{0}, std::size_t{1}}) {
 			if (!output_products[index]) {
@@ -528,10 +472,9 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 				.eta = std::move(eta_result.value())};
 	}
 
-	return inverse_transform_impl(a_star.truncate(0, m - 1), b.truncate(0, m - 1),
-	                              tasking_enabled)
-	    .and_then([&a_star, &b, m, n,
-	               tasking_enabled](auto&& up_res) -> InverseResult<Scalar> {
+	return inverse_transform_impl<Scalar, ExecutionPolicy>(
+						 a_star.truncate(0, m - 1), b.truncate(0, m - 1))
+	    .and_then([&a_star, &b, m, n](auto&& up_res) -> InverseResult<Scalar> {
 				auto& [F_up, xi_m, eta_m] = up_res;
 				auto am_star_res =
 						lift2((eta_m.conjugate() * a_star).transform_error(promote_error),
@@ -558,9 +501,8 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 					return std::unexpected(NLFTError::InvalidInput);
 				}
 
-				return inverse_transform_impl(am_star.truncate(0, n - m - 1),
-		                                  bm.truncate(0, n - m - 1),
-		                                  tasking_enabled)
+				return inverse_transform_impl<Scalar, ExecutionPolicy>(
+									 am_star.truncate(0, n - m - 1), bm.truncate(0, n - m - 1))
 		        .and_then([&eta_m, &xi_m,
 		                   F_up](auto&& down_res) -> InverseResult<Scalar> {
 							auto& [F_down, xi_mn, eta_mn] = down_res;
@@ -608,13 +550,12 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
  * @param sup    End index (exclusive) into `gamma`.
  * @return ForwardResult with `(a, b)` or an error code.
  */
-template <complex_number Scalar>
+template <complex_number Scalar,
+          typename ExecutionPolicy = task_execution_policy>
 auto forward_transform_impl(std::vector<Scalar> const& gamma,
                             int inf,
                             int sup,
-                            bool inside_task = false,
-                            bool tasking_enabled = true)
-		-> ForwardResult<Scalar> {
+                            bool inside_task = false) -> ForwardResult<Scalar> {
 	if (sup - inf <= 0) {
 		return ForwardState{
 				.a_poly = Laurent<Scalar>({{1.0, 0.0}}),
@@ -634,20 +575,25 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma,
 	}
 
 	int const mid = inf + (sup - inf) / 2;
-	if (tasking_enabled && sup - inf > task_coefficient_cutoff) {
+	if (sup - inf > task_coefficient_cutoff) {
 		auto recursion_results = std::array<ForwardResult<Scalar>, 2>{
 				std::unexpected(NLFTError::ResourceLimit),
 				std::unexpected(NLFTError::ResourceLimit)};
 		auto recursion = [&](std::size_t index) noexcept {
-			capture_task_result(
-					recursion_results[index], forward_recursion_task_event, index, [&] {
-						return index == 0 ? forward_transform_impl(gamma, inf, mid, true,
-				                                               tasking_enabled)
-				                      : forward_transform_impl(gamma, mid, sup, true,
-				                                               tasking_enabled);
+			ExecutionPolicy::template capture<forward_recursion_stage>(
+					recursion_results[index], index, [&] {
+						return index == 0 ? forward_transform_impl<Scalar, ExecutionPolicy>(
+																		gamma, inf, mid, true)
+				                      : forward_transform_impl<Scalar, ExecutionPolicy>(
+																		gamma, mid, sup, true);
 					});
 		};
-		qsp_tools::detail::task_runtime::run_pair(recursion);
+		if constexpr (ExecutionPolicy::tasking_enabled) {
+			qsp_tools::detail::task_runtime::run_pair(recursion);
+		} else {
+			recursion(0);
+			recursion(1);
+		}
 		if (auto const failure =
 		        first_failure(recursion_results[0], recursion_results[1]);
 		    failure) {
@@ -667,22 +613,26 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma,
 				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
 		auto multiply = [&](std::size_t begin, std::size_t end) noexcept {
 			for (auto index = begin; index < end; ++index) {
-				capture_task_result(products[index], forward_product_task_event, index,
-				                    [&]() -> ProductResult {
-															switch (index) {
-																case 0:
-																	return a1 * a2;
-																case 1:
-																	return b1 * b2.conjugate();
-																case 2:
-																	return a1 * b2;
-																default:
-																	return b1 * a2.conjugate();
-															}
-														});
+				ExecutionPolicy::template capture<forward_product_stage>(
+						products[index], index, [&]() -> ProductResult {
+							switch (index) {
+								case 0:
+									return a1 * a2;
+								case 1:
+									return b1 * b2.conjugate();
+								case 2:
+									return a1 * b2;
+								default:
+									return b1 * a2.conjugate();
+							}
+						});
 			}
 		};
-		qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply);
+		if constexpr (ExecutionPolicy::tasking_enabled) {
+			qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply);
+		} else {
+			multiply(0, 4);
+		}
 		for (auto const& product : products) {
 			if (!product) {
 				return std::unexpected(inside_task ? map_error(product.error())
@@ -709,10 +659,10 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma,
 		                    .b_poly = std::move(b_poly_res.value())};
 	}
 
-	auto up_res =
-			forward_transform_impl(gamma, inf, mid, inside_task, tasking_enabled);
-	auto down_res =
-			forward_transform_impl(gamma, mid, sup, inside_task, tasking_enabled);
+	auto up_res = forward_transform_impl<Scalar, ExecutionPolicy>(gamma, inf, mid,
+	                                                              inside_task);
+	auto down_res = forward_transform_impl<Scalar, ExecutionPolicy>(
+			gamma, mid, sup, inside_task);
 	if (auto const failure = first_failure(up_res, down_res); failure) {
 		return std::unexpected(*failure);
 	}
@@ -764,7 +714,6 @@ auto inverse_transform(Laurent<Scalar> const& a, Laurent<Scalar> const& b)
 	auto result =
 			InverseResult<Scalar>{std::unexpected(NLFTError::ResourceLimit)};
 	auto session = [&]() noexcept {
-		details::observe_session();
 		result =
 				details::translate_resource_exceptions([&]() -> InverseResult<Scalar> {
 					if (a.size() != b.size()) {
@@ -814,7 +763,6 @@ auto forward_transform(std::vector<Scalar> const& gamma, int offset = 0)
 	auto result =
 			ForwardResult<Scalar>{std::unexpected(NLFTError::ResourceLimit)};
 	auto session = [&]() noexcept {
-		details::observe_session();
 		result =
 				details::translate_resource_exceptions([&]() -> ForwardResult<Scalar> {
 					if (gamma.empty() ||
