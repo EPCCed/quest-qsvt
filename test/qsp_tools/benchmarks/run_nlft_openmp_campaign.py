@@ -588,17 +588,19 @@ _NON_SEMANTIC_FLAG_PREFIXES = (
     "-fansi-escape-codes",
 )
 
-_BASELINE_PROJECT_HEADERS = (
+_BASELINE_INCLUDE_LAYOUT = (
     ("-I", "harness", "."),
+    ("-isystem", "dependencies", "include"),
     ("-isystem", "install", "include/quest_qsvt/qsp_tools"),
-    ("-isystem", "install", "include/quest_qsvt/qsvt_tools"),
+    ("-isystem", "dependencies", "include/eigen3"),
+    ("-isystem", "install", "include"),
+    ("-isystem", "install", "include/quest_qsvt/intervals"),
     ("-isystem", "install", "include/quest_qsvt/third_party"),
     ("-isystem", "install", "include/quest_qsvt/utilities"),
     ("-isystem", "install", "include/quest_qsvt"),
-    ("-isystem", "install", "include/quest_qsvt/intervals"),
-    ("-isystem", "install", "include"),
+    ("-isystem", "install", "include/quest_qsvt/qsvt_tools"),
 )
-_CANDIDATE_PROJECT_HEADERS = (
+_CANDIDATE_INCLUDE_LAYOUT = (
     ("-I", "harness", "."),
     ("-I", "build", "configured_files/include"),
     ("-I", "source", "src/utils/include"),
@@ -609,6 +611,8 @@ _CANDIDATE_PROJECT_HEADERS = (
     ("-I", "source", "src/qsp_tools/solvers/include"),
     ("-I", "source", "src/qsp_tools/conventions/include"),
     ("-I", "source", "src/qsvt_tools/include"),
+    ("-isystem", "dependencies", "include"),
+    ("-isystem", "dependencies", "include/eigen3"),
     ("-isystem", "source", "extern/autodiff/include"),
 )
 
@@ -1066,6 +1070,19 @@ def _render_role_path(value: str, roots: dict[str, Path]) -> str:
     return label if relative in ("", ".") else f"{label}/{relative}"
 
 
+def _dependency_root(vcpkg_build: dict[str, Any]) -> Path:
+    """Return the configured triplet prefix used by compile and link inputs."""
+
+    triplet = Path(vcpkg_build["vcpkg_target_triplet"])
+    if (
+        triplet.is_absolute()
+        or len(triplet.parts) != 1
+        or triplet.name in {"", ".", ".."}
+    ):
+        raise CampaignRunError("vcpkg target triplet is not a single path component")
+    return (Path(vcpkg_build["vcpkg_installed_dir"]) / triplet).resolve()
+
+
 def normalize_compile_contract(
     record: dict[str, Any],
     *,
@@ -1097,36 +1114,26 @@ def normalize_compile_contract(
         if not item.startswith(identity_prefix) and item != api_definition
     ]
     include_search: list[list[str]] = []
-    project_headers: list[tuple[str, str, str]] = []
-    project_positions: list[int] = []
+    include_layout: list[tuple[str, str, str]] = []
     project_placeholder_emitted = False
-    for position, (kind, value) in enumerate(record["include_search"]):
+    for kind, value in record["include_search"]:
         role, relative = _path_role(value, roots)
+        include_layout.append((kind, role, relative))
         if role in {"harness", "source", "build", "install"}:
-            project_headers.append((kind, role, relative))
-            project_positions.append(position)
             if not project_placeholder_emitted:
                 include_search.append(["-I", "<QUEST_QSVT_HEADERS>"])
                 project_placeholder_emitted = True
             continue
         include_search.append([kind, _render_role_path(value, roots)])
-    expected_project_headers = (
-        _BASELINE_PROJECT_HEADERS
+    expected_layout = (
+        _BASELINE_INCLUDE_LAYOUT
         if configuration_id == "baseline"
-        else _CANDIDATE_PROJECT_HEADERS
+        else _CANDIDATE_INCLUDE_LAYOUT
     )
-    project_block = (
-        list(range(project_positions[0], project_positions[-1] + 1))
-        if project_positions
-        else []
-    )
-    if (
-        tuple(project_headers) != expected_project_headers
-        or project_positions != project_block
-    ):
+    if tuple(include_layout) != expected_layout:
         raise CampaignRunError(
-            "project header include sequence disagrees with the API generation: "
-            f"expected={expected_project_headers} actual={tuple(project_headers)}"
+            "include layout disagrees with the API generation: "
+            f"expected={expected_layout} actual={tuple(include_layout)}"
         )
     forced_inputs = [
         [kind, _render_role_path(value, roots)]
@@ -1203,6 +1210,16 @@ def normalize_link_contract(
             if index + 1 >= len(argv):
                 raise CampaignRunError(f"link option {token} has no value")
             libraries.extend([token, argv[index + 1]])
+            index += 2
+            continue
+        if token in {"-DNDEBUG", "-UNDEBUG"}:
+            semantic_flags.append(token)
+            index += 1
+            continue
+        if token in {"-D", "-U"}:
+            if index + 1 >= len(argv) or argv[index + 1] != "NDEBUG":
+                raise CampaignRunError(f"unclassified link definition: {token}")
+            semantic_flags.extend([token, "NDEBUG"])
             index += 2
             continue
         if token.startswith(("-Wl,", "-O", "-g", "-f", "-m", "-stdlib=", "-pthread")):
@@ -1468,7 +1485,7 @@ def publish_build_stamp(
             "source": project_source,
             "build": build_root,
             "install": install_root,
-            "dependencies": dependency_path.parent.parent,
+            "dependencies": _dependency_root(vcpkg_build),
         },
     )
     actual_dependency = _sha256_file(dependency_path)
@@ -1513,7 +1530,7 @@ def publish_build_stamp(
             "source": project_source,
             "build": build_root,
             "install": install_root,
-            "dependencies": dependency_path.parent.parent,
+            "dependencies": _dependency_root(vcpkg_build),
         },
         expected_object=Path(compile_record["operation"]["output"]),
         openmp_runtime=linked,
@@ -1693,7 +1710,7 @@ def verify_build_stamp(
             "source": project_source,
             "build": build_root,
             "install": install_root,
-            "dependencies": dependency_path.parent.parent,
+            "dependencies": _dependency_root(vcpkg_build),
         },
     )
     for key in (
@@ -1737,7 +1754,7 @@ def verify_build_stamp(
                 "source": project_source,
                 "build": build_root,
                 "install": install_root,
-                "dependencies": dependency_path.parent.parent,
+                "dependencies": _dependency_root(vcpkg_build),
             },
             expected_object=Path(current_compile["operation"]["output"]),
             openmp_runtime=linked,

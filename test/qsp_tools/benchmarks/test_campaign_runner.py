@@ -719,12 +719,12 @@ class CampaignRunnerTests(unittest.TestCase):
         baseline_project_includes = [
             "-I/method",
             "-isystem/install/include/quest_qsvt/qsp_tools",
-            "-isystem/install/include/quest_qsvt/qsvt_tools",
+            "-isystem/install/include",
+            "-isystem/install/include/quest_qsvt/intervals",
             "-isystem/install/include/quest_qsvt/third_party",
             "-isystem/install/include/quest_qsvt/utilities",
             "-isystem/install/include/quest_qsvt",
-            "-isystem/install/include/quest_qsvt/intervals",
-            "-isystem/install/include",
+            "-isystem/install/include/quest_qsvt/qsvt_tools",
         ]
         candidate_project_includes = [
             "-I/candidate/test/qsp_tools",
@@ -745,9 +745,13 @@ class CampaignRunnerTests(unittest.TestCase):
                 "-DCOMMON=1",
                 "-DQUEST_QSVT_BENCH_API_0_3=1",
                 f'-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={"a" * 64}',
-                *baseline_project_includes,
+                *baseline_project_includes[:1],
                 "-isystem",
                 "/deps/include",
+                *baseline_project_includes[1:2],
+                "-isystem",
+                "/deps/include/eigen3",
+                *baseline_project_includes[2:],
                 "-include",
                 "/method/forced.hpp",
                 "-O3",
@@ -766,9 +770,12 @@ class CampaignRunnerTests(unittest.TestCase):
                 "/exact/clang++",
                 "-DCOMMON=1",
                 f'-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={"b" * 64}',
-                *candidate_project_includes,
+                *candidate_project_includes[:10],
                 "-isystem",
                 "/deps/include",
+                "-isystem",
+                "/deps/include/eigen3",
+                *candidate_project_includes[10:],
                 "-include",
                 "/candidate/test/qsp_tools/forced.hpp",
                 "-O3",
@@ -817,6 +824,7 @@ class CampaignRunnerTests(unittest.TestCase):
             [
                 ["-I", "<QUEST_QSVT_HEADERS>"],
                 ["-isystem", "<DEPENDENCIES>/include"],
+                ["-isystem", "<DEPENDENCIES>/include/eigen3"],
             ],
         )
 
@@ -860,13 +868,50 @@ class CampaignRunnerTests(unittest.TestCase):
                 changed = json.loads(json.dumps(candidate))
                 changed["include_search"] = mutate(changed["include_search"])
                 with self.assertRaisesRegex(
-                    CampaignRunError, "project header include sequence"
+                    CampaignRunError, "include layout"
                 ):
                     runner.normalize_compile_contract(
                         changed,
                         configuration_id="candidate_openmp_4",
                         expected_build_identity="b" * 64,
                         roots=roots,
+                    )
+
+        baseline_roots = {
+            "harness": Path("/method"),
+            "source": Path("/baseline/source"),
+            "build": Path("/baseline"),
+            "install": Path("/install"),
+            "dependencies": Path("/deps"),
+        }
+        for label, mutate in {
+            "qsp moved across dependency": lambda values: [
+                values[0],
+                values[2],
+                values[1],
+                *values[3:],
+            ],
+            "eigen dependency moved": lambda values: [
+                *values[:3],
+                values[4],
+                values[3],
+                *values[5:],
+            ],
+            "dependency kind changed": lambda values: [
+                values[0],
+                ["-I", values[1][1]],
+                *values[2:],
+            ],
+        }.items():
+            with self.subTest(baseline_layout_mutation=label):
+                changed = json.loads(json.dumps(baseline))
+                changed["include_search"] = mutate(changed["include_search"])
+                with self.assertRaisesRegex(CampaignRunError, "include layout"):
+                    runner.normalize_compile_contract(
+                        changed,
+                        configuration_id="baseline",
+                        expected_build_identity="a" * 64,
+                        roots=baseline_roots,
                     )
 
     def test_compile_database_expands_only_empty_in_tree_cmake_module_response(self) -> None:
@@ -930,6 +975,7 @@ class CampaignRunnerTests(unittest.TestCase):
         argv = [
             "/exact/clang++",
             "-O3",
+            "-DNDEBUG",
             "-arch",
             "arm64",
             "-Wl,-search_paths_first",
@@ -964,8 +1010,33 @@ class CampaignRunnerTests(unittest.TestCase):
         )
         self.assertEqual(
             observed["semantic_flags"],
-            ["-O3", "-arch", "arm64", "-Wl,-search_paths_first"],
+            ["-O3", "-DNDEBUG", "-arch", "arm64", "-Wl,-search_paths_first"],
         )
+
+        for definition in (["-UNDEBUG"], ["-D", "NDEBUG"], ["-U", "NDEBUG"]):
+            with self.subTest(link_definition=definition):
+                changed = [*argv[:2], *definition, *argv[3:]]
+                accepted = runner.normalize_link_contract(
+                    changed,
+                    expected_compiler=Path("/exact/clang++"),
+                    roots=roots,
+                    expected_object=Path("/candidate/build/CMakeFiles/harness.o"),
+                )
+                self.assertEqual(
+                    accepted["semantic_flags"][: 1 + len(definition)],
+                    ["-O3", *definition],
+                )
+
+        for definition in (["-DOTHER"], ["-UOTHER"], ["-D", "OTHER"]):
+            with self.subTest(rejected_link_definition=definition):
+                changed = [*argv[:2], *definition, *argv[3:]]
+                with self.assertRaisesRegex(CampaignRunError, "unclassified link"):
+                    runner.normalize_link_contract(
+                        changed,
+                        expected_compiler=Path("/exact/clang++"),
+                        roots=roots,
+                        expected_object=Path("/candidate/build/CMakeFiles/harness.o"),
+                    )
 
         with self.assertRaisesRegex(CampaignRunError, "unclassified link option"):
             runner.normalize_link_contract(
@@ -977,9 +1048,9 @@ class CampaignRunnerTests(unittest.TestCase):
 
         for label, changed in {
             "replacement": [
-                *argv[:5],
+                *argv[:6],
                 "/candidate/build/CMakeFiles/different.o",
-                *argv[6:],
+                *argv[7:],
             ],
             "additional": [
                 *argv[:6],
@@ -1367,6 +1438,8 @@ class CampaignRunnerTests(unittest.TestCase):
             compiler_config.write_text("-target arm64-apple-darwin\n")
             candidate_source = root / "candidate"
             harness_source = candidate_source / "test" / "qsp_tools"
+            vcpkg_installed = root / "vcpkg-installed"
+            dependency_prefix = vcpkg_installed / "arm64-osx"
             compile_argv = [
                 str(compiler),
                 f"-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={build_identity}",
@@ -1380,6 +1453,8 @@ class CampaignRunnerTests(unittest.TestCase):
                 f"-I{candidate_source / 'src/qsp_tools/solvers/include'}",
                 f"-I{candidate_source / 'src/qsp_tools/conventions/include'}",
                 f"-I{candidate_source / 'src/qsvt_tools/include'}",
+                f"-isystem{dependency_prefix / 'include'}",
+                f"-isystem{dependency_prefix / 'include/eigen3'}",
                 f"-isystem{candidate_source / 'extern/autodiff/include'}",
                 "-O3",
                 "-fopenmp=libomp",
@@ -1401,7 +1476,7 @@ class CampaignRunnerTests(unittest.TestCase):
             (build_root / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE=Release\n")
             (build_root / "quest_qsvtConfig.cmake").write_text("set(version 0.4.0)\n")
             (build_root / "quest_qsvtConfigVersion.cmake").write_text("0.4.0\n")
-            dependency_status = root / "vcpkg-installed" / "vcpkg" / "status"
+            dependency_status = vcpkg_installed / "vcpkg" / "status"
             dependency_status.parent.mkdir(parents=True)
             dependency_status.write_text("dependency graph\n")
             linked_openmp = root / "Cellar" / "libomp" / "22.1.0" / "lib" / "libomp.dylib"
@@ -1426,6 +1501,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 "expected_openmp_runtime": {"name": "libomp", "version": "22.1.0"},
                 "vcpkg_build": {
                     "vcpkg_toolchain_file": str(root / "vcpkg.cmake"),
+                    "vcpkg_installed_dir": str(vcpkg_installed),
                     "vcpkg_target_triplet": "arm64-osx",
                     "dependency_manifest_dir": str(root),
                 },
