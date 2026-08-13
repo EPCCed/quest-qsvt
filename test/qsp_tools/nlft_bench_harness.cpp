@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -26,12 +27,15 @@ namespace {
 
 using test::nlft_bench::BenchMetrics;
 using test::nlft_bench::CanonicalTarget;
+using test::nlft_bench::ControlReport;
 using test::nlft_bench::CorpusCase;
 using test::nlft_bench::InverseState;
+using test::nlft_bench::PhaseReport;
 using test::nlft_bench::poly_variant;
 using test::nlft_bench::RowContext;
 using test::nlft_bench::Scope;
 using test::nlft_bench::SolverRoute;
+using test::nlft_bench::StageError;
 
 constexpr auto warmup_count = 1;
 constexpr auto sample_count = 5;
@@ -46,6 +50,7 @@ struct CliArgs {
 	std::string implementation;
 	std::string git_commit;
 	std::string provenance_sha256;
+	std::string build_stamp_sha256;
 	std::string expected_corpus_sha256;
 	std::optional<std::uint32_t> requested_threads;
 	bool git_dirty = false;
@@ -81,6 +86,9 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	app.add_option("--provenance-sha256", args.provenance_sha256,
 	               "Canonical manifest provenance SHA-256")
 			->required();
+	app.add_option("--build-stamp-sha256", args.build_stamp_sha256,
+	               "Verified external build-stamp SHA-256")
+			->required();
 	app.add_option("--corpus-sha256", args.expected_corpus_sha256,
 	               "Expected corpus SHA-256")
 			->required();
@@ -89,6 +97,29 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 			->check(CLI::IsMember({1U, 2U, 4U, 8U, 11U}));
 	app.add_flag("--dry-run", args.dry_run,
 	             "Print selected work without writing campaign rows");
+}
+
+void print_build_description() {
+	auto const description = test::nlft_bench::current_build_description();
+	auto const cutoffs =
+			description.cutoffs.has_value()
+					? fmt::format(
+								"{{\"nlft_coefficients\":{},\"weiss_pointwise\":{},"
+								"\"weiss_residual_pairs\":{}}}",
+								description.cutoffs->nlft_coefficients,
+								description.cutoffs->weiss_pointwise,
+								description.cutoffs->weiss_residual_pairs)
+					: std::string{"null"};
+	fmt::print(
+			"{{\"api_generation\":\"{}\",\"build_identity_sha256\":\"{}\","
+			"\"cplusplus\":{},\"cutoffs\":{},"
+			"\"openmp_compiled\":{},\"project_version\":\"{}\","
+			"\"schema_version\":\"{}\",\"uses_openmp\":{}}}\n",
+			description.api_generation, description.build_identity_sha256,
+			description.cplusplus, cutoffs,
+			description.openmp_compiled ? "true" : "false",
+			description.project_version, description.schema_version,
+			description.uses_openmp ? "true" : "false");
 }
 
 [[nodiscard]] auto valid_hash(std::string_view value) noexcept -> bool {
@@ -133,27 +164,12 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 #endif
 }
 
-template <typename Operation>
-[[nodiscard]] auto elapsed_ns(Operation&& operation)
-		-> std::expected<std::uint64_t, std::string> {
-	using clock = std::chrono::steady_clock;
-	auto const start = clock::now();
-	auto result = std::forward<Operation>(operation)();
-	auto const stop = clock::now();
-	if (!result) {
-		return std::unexpected(result.error());
-	}
-	auto const elapsed =
-			std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start)
-					.count();
-	return static_cast<std::uint64_t>(std::max<std::int64_t>(elapsed, 1));
-}
-
 struct Measurement {
 	std::uint64_t duration_ns = 0;
 	std::optional<InverseState> inverse;
 	std::optional<BenchMetrics> metrics;
-	std::size_t synthesis_size = 0;
+	std::optional<double> solver_response_linf;
+	std::variant<std::monostate, PhaseReport, ControlReport> synthesis;
 };
 
 [[nodiscard]] auto execute_once(
@@ -163,12 +179,13 @@ struct Measurement {
 		CorpusCase const& item,
 		std::optional<CanonicalTarget> const& target,
 		std::optional<test::nlft_bench::CompletionState> const& inverse_setup)
-		-> std::expected<Measurement, std::string> {
+		-> std::expected<Measurement, StageError> {
 	auto measurement = Measurement{};
 	switch (scope) {
 		case Scope::InverseOnly: {
 			if (!inverse_setup.has_value()) {
-				return std::unexpected("inverse_only setup missing");
+				return std::unexpected(test::nlft_bench::stage_error(
+						"setup", "inverse_only_setup_missing"));
 			}
 			auto inverse = test::nlft_bench::inverse_from_completion(*inverse_setup);
 			if (!inverse) {
@@ -180,7 +197,8 @@ struct Measurement {
 		case Scope::CompletionInverse:
 		case Scope::ValidatedRoundtrip: {
 			if (!target.has_value()) {
-				return std::unexpected("canonical target missing");
+				return std::unexpected(
+						test::nlft_bench::stage_error("setup", "canonical_target_missing"));
 			}
 			auto inverse = test::nlft_bench::complete_and_inverse(*target);
 			if (!inverse) {
@@ -197,18 +215,25 @@ struct Measurement {
 			return measurement;
 		}
 		case Scope::Solver: {
-			auto synthesized =
-					route == SolverRoute::Phases
-							? test::nlft_bench::run_phase_solver_once(poly, item.degree)
-							: test::nlft_bench::run_solver_once(poly, item.degree);
-			if (!synthesized) {
-				return std::unexpected(synthesized.error());
+			if (route == SolverRoute::Phases) {
+				auto phases =
+						test::nlft_bench::run_phase_solver_once(poly, item.degree);
+				if (!phases) {
+					return std::unexpected(phases.error());
+				}
+				measurement.synthesis.emplace<PhaseReport>(std::move(*phases));
+			} else {
+				auto controls = test::nlft_bench::run_solver_once(poly, item.degree);
+				if (!controls) {
+					return std::unexpected(controls.error());
+				}
+				measurement.synthesis.emplace<ControlReport>(std::move(*controls));
 			}
-			measurement.synthesis_size = *synthesized;
 			return measurement;
 		}
 	}
-	return std::unexpected("unknown timing scope");
+	return std::unexpected(
+			test::nlft_bench::stage_error("setup", "unknown_timing_scope"));
 }
 
 [[nodiscard]] auto measure_once(
@@ -218,35 +243,72 @@ struct Measurement {
 		CorpusCase const& item,
 		std::optional<CanonicalTarget> const& target,
 		std::optional<test::nlft_bench::CompletionState> const& inverse_setup)
-		-> std::expected<Measurement, std::string> {
-	auto measurement = Measurement{};
-	auto duration = elapsed_ns([&]() -> std::expected<void, std::string> {
-		auto result = execute_once(scope, route, poly, item, target, inverse_setup);
-		if (!result) {
-			return std::unexpected(result.error());
-		}
-		measurement = std::move(*result);
-		return {};
-	});
-	if (!duration) {
-		return std::unexpected(duration.error());
+		-> std::expected<Measurement, StageError> {
+	using clock = std::chrono::steady_clock;
+	auto const start = clock::now();
+	auto measurement =
+			execute_once(scope, route, poly, item, target, inverse_setup);
+	auto const stop = clock::now();
+	if (!measurement) {
+		return std::unexpected(measurement.error());
 	}
-	measurement.duration_ns = *duration;
-	return measurement;
+	auto const elapsed =
+			std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start)
+					.count();
+	measurement->duration_ns =
+			static_cast<std::uint64_t>(std::max<std::int64_t>(elapsed, 1));
+	return std::move(*measurement);
+}
+
+[[nodiscard]] auto validate_solver_measurement(Measurement& measurement,
+                                               poly_variant const& poly)
+		-> std::expected<void, StageError> {
+	auto response = std::visit(
+			[&](auto const& report) -> std::expected<double, StageError> {
+				using Report = std::remove_cvref_t<decltype(report)>;
+				if constexpr (std::is_same_v<Report, std::monostate>) {
+					return std::unexpected(test::nlft_bench::stage_error(
+							"validation", "missing_solver_report"));
+				} else if constexpr (std::is_same_v<Report, PhaseReport>) {
+					return test::nlft_bench::validate_phase_report(report, poly);
+				} else {
+					return test::nlft_bench::validate_control_report(report, poly);
+				}
+			},
+			measurement.synthesis);
+	if (!response) {
+		return std::unexpected(response.error());
+	}
+	measurement.solver_response_linf = *response;
+	return {};
 }
 
 [[nodiscard]] auto metrics_after_measurement(Scope scope,
                                              Measurement const& measurement,
-                                             poly_variant const& poly,
-                                             CorpusCase const& item)
-		-> std::expected<BenchMetrics, std::string> {
+                                             poly_variant const&)
+		-> std::expected<BenchMetrics, StageError> {
 	if (scope == Scope::ValidatedRoundtrip && measurement.metrics.has_value()) {
 		return *measurement.metrics;
 	}
 	if (measurement.inverse.has_value()) {
 		return test::nlft_bench::validate_roundtrip(*measurement.inverse);
 	}
-	return test::nlft_bench::compute_kernel_metrics(poly, item.degree);
+	auto metrics = std::visit(
+			[&](auto const& report) -> std::expected<BenchMetrics, StageError> {
+				using Report = std::remove_cvref_t<decltype(report)>;
+				if constexpr (std::is_same_v<Report, std::monostate>) {
+					return std::unexpected(test::nlft_bench::stage_error(
+							"validation", "missing_solver_report"));
+				} else {
+					return test::nlft_bench::validate_roundtrip(
+							test::nlft_bench::reflection_state(report));
+				}
+			},
+			measurement.synthesis);
+	if (metrics && measurement.solver_response_linf.has_value()) {
+		metrics->solver_response_linf = measurement.solver_response_linf;
+	}
+	return metrics;
 }
 
 [[nodiscard]] auto run_measurements(Scope scope,
@@ -254,7 +316,7 @@ struct Measurement {
                                     poly_variant const& poly,
                                     CorpusCase const& item)
 		-> std::expected<std::pair<std::vector<std::uint64_t>, BenchMetrics>,
-                     std::string> {
+                     StageError> {
 	auto target = std::optional<CanonicalTarget>{};
 	auto setup = std::optional<test::nlft_bench::CompletionState>{};
 	if (scope != Scope::Solver) {
@@ -277,20 +339,32 @@ struct Measurement {
 		if (!warmup) {
 			return std::unexpected(warmup.error());
 		}
+		if (scope == Scope::Solver) {
+			auto checked = validate_solver_measurement(*warmup, poly);
+			if (!checked) {
+				return std::unexpected(checked.error());
+			}
+		}
 	}
 
 	auto samples = std::vector<std::uint64_t>{};
 	samples.reserve(sample_count);
-	auto last = Measurement{};
+	auto last = std::optional<Measurement>{};
 	for ([[maybe_unused]] auto index = 0; index < sample_count; ++index) {
 		auto measured = measure_once(scope, route, poly, item, target, setup);
 		if (!measured) {
 			return std::unexpected(measured.error());
 		}
+		if (scope == Scope::Solver) {
+			auto checked = validate_solver_measurement(*measured, poly);
+			if (!checked) {
+				return std::unexpected(checked.error());
+			}
+		}
 		samples.push_back(measured->duration_ns);
-		last = std::move(*measured);
+		last.emplace(std::move(*measured));
 	}
-	auto metrics = metrics_after_measurement(scope, last, poly, item);
+	auto metrics = metrics_after_measurement(scope, *last, poly);
 	if (!metrics) {
 		return std::unexpected(metrics.error());
 	}
@@ -301,28 +375,28 @@ struct Measurement {
                                           SolverRoute route,
                                           poly_variant const& poly,
                                           CorpusCase const& item)
-		-> std::optional<std::string> {
+		-> std::optional<StageError> {
 	if (scope == Scope::Solver) {
 		auto actual =
 				execute_once(scope, route, poly, item, std::nullopt, std::nullopt);
-		return actual ? std::nullopt : std::optional<std::string>{"admission"};
+		return actual ? std::nullopt : std::optional<StageError>{actual.error()};
 	}
 	auto target = test::nlft_bench::prepare_target(poly, item.degree);
 	if (!target) {
-		return "input";
+		return target.error();
 	}
 	auto completion = test::nlft_bench::complete_target(*target);
 	if (!completion) {
-		return "admission";
+		return completion.error();
 	}
 	auto inverse = test::nlft_bench::inverse_from_completion(*completion);
 	if (!inverse) {
-		return "inverse";
+		return inverse.error();
 	}
 	if (scope == Scope::ValidatedRoundtrip) {
 		auto metrics = test::nlft_bench::validate_roundtrip(*inverse);
 		if (!metrics) {
-			return "validation";
+			return metrics.error();
 		}
 	}
 	return std::nullopt;
@@ -332,6 +406,10 @@ struct Measurement {
 
 int main(int argc, char* argv[]) {
 	using namespace test::nlft_bench;
+	if (argc == 2 && std::string_view{argv[1]} == "--describe-build") {
+		print_build_description();
+		return 0;
+	}
 
 	auto cli = CliArgs{};
 	auto app = CLI::App{};
@@ -346,6 +424,7 @@ int main(int argc, char* argv[]) {
 		return 2;
 	}
 	if (!valid_commit(cli.git_commit) || !valid_hash(cli.provenance_sha256) ||
+	    !valid_hash(cli.build_stamp_sha256) ||
 	    !valid_hash(cli.expected_corpus_sha256)) {
 		fmt::print(stderr, "invalid commit or SHA-256 provenance input\n");
 		return 2;
@@ -406,6 +485,7 @@ int main(int argc, char* argv[]) {
 		fmt::print(stderr, "{}\n", *environment);
 		return 2;
 	}
+	auto const build_description = current_build_description();
 	auto const context = RowContext{
 			.run_id = cli.run_id,
 			.implementation = {.label = cli.implementation,
@@ -418,9 +498,11 @@ int main(int argc, char* argv[]) {
 	               .profile = corpus->campaign_profile,
 	               .seed = corpus->seed},
 			.provenance_sha256 = cli.provenance_sha256,
+			.build_stamp_sha256 = cli.build_stamp_sha256,
 			.openmp_available = has_openmp,
 			.requested_threads = cli.requested_threads,
 			.effective_max_threads = effective_threads,
+			.cutoffs = build_description.cutoffs,
 	};
 
 	auto has_error = false;
@@ -432,7 +514,9 @@ int main(int argc, char* argv[]) {
 		if (is_capacity_limit) {
 			finish_unsupported(row);
 		} else {
-			auto poly = build_case_polynomial(item, "canonical");
+			auto poly = selection.scope == Scope::Solver
+			                ? build_solver_polynomial(item, route)
+			                : build_case_polynomial(item, "canonical");
 			if (!poly) {
 				finish_error(row, "input");
 				has_error = true;
@@ -443,14 +527,20 @@ int main(int argc, char* argv[]) {
 					fmt::print(stderr,
 					           "{}: expected-invalid endpoint unexpectedly succeeded\n",
 					           item.case_id);
-					return 1;
+					finish_error(row, "validation");
+					has_error = true;
+				} else if (finish_expected_invalid(row, *stage)) {
+					fmt::print(stderr,
+					           "{}: expected-invalid endpoint failed at {} ({})\n",
+					           item.case_id, stage->stage, stage->code);
+					has_error = true;
 				}
-				finish_error(row, *stage);
-				has_error = has_error || *stage != "admission";
 			} else {
 				auto measured = run_measurements(selection.scope, route, *poly, item);
 				if (!measured) {
-					finish_error(row, "execution");
+					finish_error(row, measured.error().stage);
+					fmt::print(stderr, "{}: {} failed ({})\n", item.case_id,
+					           measured.error().stage, measured.error().code);
 					has_error = true;
 				} else {
 					finish_success(row, std::move(measured->first),

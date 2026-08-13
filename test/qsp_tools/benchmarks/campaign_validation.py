@@ -80,6 +80,7 @@ _COMPILER_KEYS = {
 }
 _BUILD_KEYS = {
     "build_type",
+    "configure_release_flags",
     "release_flags",
     "dependency_set_sha256",
     "cmake_generator",
@@ -107,6 +108,7 @@ _TOLERANCE_KEYS = {
     "completion_error_l2",
     "inlft_error_l2",
     "inlft_error_linf",
+    "solver_response_linf",
 }
 _MANIFEST_KEYS = {
     "schema_version",
@@ -136,6 +138,7 @@ _METRIC_KEYS = {
     "inlft_error_l2",
     "inlft_error_linf",
     "gamma_count",
+    "solver_response_linf",
 }
 _ROW_KEYS = {
     "schema_version",
@@ -159,6 +162,7 @@ _ROW_KEYS = {
     "execution_route",
     "metrics",
     "provenance_sha256",
+    "build_stamp_sha256",
     "timestamp_utc",
 }
 
@@ -313,6 +317,10 @@ def _validate_provenance(
     build = _exact_keys(provenance["build"], _BUILD_KEYS, f"{where}.build")
     if build["build_type"] != "Release":
         raise ValidationError(f"{where}.build.build_type must be Release")
+    _string_array(
+        build["configure_release_flags"],
+        f"{where}.build.configure_release_flags",
+    )
     _string_array(build["release_flags"], f"{where}.build.release_flags")
     _hash(
         build["dependency_set_sha256"],
@@ -401,6 +409,10 @@ def _validate_provenance(
             raise ValidationError(
                 f"{where}.method.tolerances.{name} must be positive"
             )
+    if tolerances["solver_response_linf"] != 5.0e-8:
+        raise ValidationError(
+            f"{where}.method.tolerances.solver_response_linf must equal 5e-8"
+        )
     if method["tolerances_sha256"] != _canonical_sha256(tolerances):
         raise ValidationError(
             f"{where}.method.tolerances_sha256 does not hash tolerances"
@@ -729,29 +741,21 @@ def _validate_route(
         raise ValidationError(
             f"{where}.effective_max_threads must be {expected_effective}"
         )
-    cutoff = _integer(
-        route["task_cutoff_coefficients"],
-        f"{where}.task_cutoff_coefficients",
-        1,
-    )
-    if cutoff != 2048:
-        raise ValidationError(f"{where}.task_cutoff_coefficients must be 2048")
-    pointwise_cutoff = _integer(
-        route["weiss_pointwise_cutoff"],
-        f"{where}.weiss_pointwise_cutoff",
-        1,
-    )
-    if pointwise_cutoff != 16384:
-        raise ValidationError(f"{where}.weiss_pointwise_cutoff must be 16384")
-    residual_pair_cutoff = _integer(
-        route["weiss_residual_pair_cutoff"],
-        f"{where}.weiss_residual_pair_cutoff",
-        1,
-    )
-    if residual_pair_cutoff != 65536:
-        raise ValidationError(
-            f"{where}.weiss_residual_pair_cutoff must be 65536"
-        )
+    cutoff_contract = {
+        "task_cutoff_coefficients": 2048,
+        "weiss_pointwise_cutoff": 16384,
+        "weiss_residual_pair_cutoff": 65536,
+    }
+    for field, candidate_value in cutoff_contract.items():
+        actual = route[field]
+        if config["id"] == "baseline":
+            if actual is not None:
+                raise ValidationError(f"{where}.{field} must be null for baseline")
+            continue
+        if _integer(actual, f"{where}.{field}", 1) != candidate_value:
+            raise ValidationError(
+                f"{where}.{field} must be {candidate_value} for candidate"
+            )
     phases = route["phases"]
     if not isinstance(phases, list):
         raise ValidationError(f"{where}.phases must be an array")
@@ -762,12 +766,20 @@ def _validate_route(
     return route
 
 
-def _validate_metrics(value: Any, where: str) -> dict[str, Any]:
+def _validate_metrics(value: Any, scope: str, where: str) -> dict[str, Any]:
     metrics = _exact_keys(value, _METRIC_KEYS, where)
     _finite_number(metrics["completion_error_l2"], f"{where}.completion_error_l2")
     _finite_number(metrics["inlft_error_l2"], f"{where}.inlft_error_l2")
     _finite_number(metrics["inlft_error_linf"], f"{where}.inlft_error_linf")
     _integer(metrics["gamma_count"], f"{where}.gamma_count")
+    if scope == "solver":
+        _finite_number(
+            metrics["solver_response_linf"], f"{where}.solver_response_linf"
+        )
+    elif metrics["solver_response_linf"] is not None:
+        raise ValidationError(
+            f"{where}.solver_response_linf must be null outside solver scope"
+        )
     return metrics
 
 
@@ -838,6 +850,7 @@ def _validate_row(
     if row["provenance_sha256"] != config["provenance_sha256"]:
         raise ValidationError(f"{where}.provenance_sha256 disagrees with manifest")
     _hash(row["provenance_sha256"], f"{where}.provenance_sha256")
+    _hash(row["build_stamp_sha256"], f"{where}.build_stamp_sha256")
     timestamp = row["timestamp_utc"]
     if not isinstance(timestamp, str) or _TIMESTAMP_RE.fullmatch(timestamp) is None:
         raise ValidationError(f"{where}.timestamp_utc must be UTC second precision")
@@ -866,7 +879,7 @@ def _validate_row(
             raise ValidationError(
                 f"{where}.mad_ns must equal unscaled raw-sample MAD {expected_mad}"
             )
-        _validate_metrics(row["metrics"], f"{where}.metrics")
+        _validate_metrics(row["metrics"], scope, f"{where}.metrics")
     else:
         _string(row["error_stage"], f"{where}.error_stage")
         for key in ("duration_ns", "median_ns", "mad_ns", "metrics"):
@@ -902,6 +915,7 @@ def load_campaign(
 
     rows: list[dict[str, Any]] = []
     observed: set[tuple[str, str, str]] = set()
+    build_stamps: dict[str, str] = {}
     for line_number, raw_row in enumerate(raw_rows, start=1):
         row, key = _validate_row(raw_row, line_number, manifest, configs, cases)
         if key in observed:
@@ -909,6 +923,12 @@ def load_campaign(
                 "duplicate row for "
                 f"configuration={key[0]} case_id={key[1]} scope={key[2]}"
             )
+        build_stamp = row["build_stamp_sha256"]
+        if key[0] in build_stamps and build_stamps[key[0]] != build_stamp:
+            raise ValidationError(
+                f"configuration {key[0]} has multiple build stamps"
+            )
+        build_stamps[key[0]] = build_stamp
         observed.add(key)
         rows.append(row)
 

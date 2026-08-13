@@ -22,6 +22,117 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 
 
 class CampaignAnalysisTests(unittest.TestCase):
+    def test_route_changes_retains_solver_response_endpoints_and_delta(self) -> None:
+        """Catches response drift hidden behind a metrics-changed boolean."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            baseline, candidate = manifest["configurations"][:2]
+            case = manifest["cases"][0]
+            baseline_row = make_row(manifest, baseline, case, "solver")
+            candidate_row = make_row(manifest, candidate, case, "solver")
+            baseline_row["metrics"]["solver_response_linf"] = 4.0e-12
+            candidate_row["metrics"]["solver_response_linf"] = 7.0e-12
+            manifest_path, results_path = write_campaign(
+                root, manifest, [baseline_row, candidate_row]
+            )
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            analyze_campaign(campaign, root / "analysis")
+
+            changes = _read_csv(root / "analysis" / "route_changes.csv")
+            self.assertEqual(len(changes), 1)
+            self.assertEqual(changes[0]["baseline_solver_response_linf"], "4e-12")
+            self.assertEqual(changes[0]["candidate_solver_response_linf"], "7e-12")
+            self.assertEqual(changes[0]["solver_response_linf_delta"], "3e-12")
+
+    def test_non_solver_null_response_is_not_checked_against_a_tolerance(self) -> None:
+        """Catches treating an inapplicable response metric as failed evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            baseline = manifest["configurations"][0]
+            case = manifest["cases"][0]
+            row = make_row(manifest, baseline, case, "inverse_only")
+            manifest_path, results_path = write_campaign(root, manifest, [row])
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            summary = analyze_campaign(campaign, root / "analysis")
+
+            per_case = _read_csv(root / "analysis" / "per_case.csv")
+            self.assertEqual(per_case[0]["solver_response_linf"], "")
+            self.assertEqual(per_case[0]["correctness_pass"], "true")
+            self.assertTrue(summary["correctness"]["pass"])
+
+    def test_solver_response_above_tolerance_fails_correctness(self) -> None:
+        """Catches retained solver outputs that are never validated numerically."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            baseline, candidate = manifest["configurations"][:2]
+            case = manifest["cases"][0]
+            baseline_row = make_row(manifest, baseline, case, "solver")
+            candidate_row = make_row(manifest, candidate, case, "solver")
+            candidate_row["metrics"]["solver_response_linf"] = 1.0e-7
+            manifest_path, results_path = write_campaign(
+                root, manifest, [baseline_row, candidate_row]
+            )
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            summary = analyze_campaign(campaign, root / "analysis")
+
+            candidate_evidence = next(
+                row
+                for row in _read_csv(root / "analysis" / "per_case.csv")
+                if row["configuration"] == "candidate_openmp_off"
+            )
+            self.assertEqual(candidate_evidence["solver_response_linf"], "1e-07")
+            self.assertEqual(candidate_evidence["correctness_pass"], "false")
+            self.assertIn(
+                "solver_response_linf",
+                candidate_evidence["correctness_violations"],
+            )
+            self.assertFalse(summary["correctness"]["pass"])
+            self.assertEqual(
+                summary["correctness"]["tolerances"]["solver_response_linf"],
+                5.0e-8,
+            )
+
+    def test_summary_maps_each_observed_configuration_to_its_build_stamp(self) -> None:
+        """Catches reports that cannot identify the executable behind each row."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            baseline_row = rows[0]
+            candidate_row = rows[len(manifest["scopes"])]
+            candidate_row["build_stamp_sha256"] = "c" * 64
+            manifest_path, results_path = write_campaign(
+                root, manifest, [candidate_row, baseline_row]
+            )
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            summary = analyze_campaign(campaign, root / "analysis")
+
+            self.assertEqual(
+                summary["build_stamps"],
+                {
+                    "baseline": "b" * 64,
+                    "candidate_openmp_off": "c" * 64,
+                },
+            )
+            persisted = json.loads(
+                (root / "analysis" / "summary.json").read_text()
+            )
+            self.assertEqual(persisted["build_stamps"], summary["build_stamps"])
+
     def test_per_case_statistics_and_geometric_baseline_ratio(self) -> None:
         """Catches arithmetic-mean aggregation or scaled-MAD reporting."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -347,6 +458,7 @@ class CampaignAnalysisTests(unittest.TestCase):
                 "inlft_error_l2": 2.0e-12,
                 "inlft_error_linf": 3.0e-12,
                 "gamma_count": case_a["degree"] + 1,
+                "solver_response_linf": 4.0e-12,
             }
             unsupported = make_row(
                 manifest,
@@ -403,6 +515,7 @@ class CampaignAnalysisTests(unittest.TestCase):
                 "inlft_error_l2": 2.0e-12,
                 "inlft_error_linf": 3.0e-12,
                 "gamma_count": case_a["degree"] + 1,
+                "solver_response_linf": 4.0e-12,
             }
             route_drift = make_row(
                 manifest,

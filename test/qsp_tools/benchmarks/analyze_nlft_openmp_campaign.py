@@ -48,6 +48,7 @@ _PER_CASE_FIELDS = [
     "completion_error_l2",
     "inlft_error_l2",
     "inlft_error_linf",
+    "solver_response_linf",
     "gamma_count",
 ]
 
@@ -97,6 +98,9 @@ _CHANGE_FIELDS = [
     "inlft_error_l2_delta",
     "inlft_error_linf_delta",
     "gamma_count_delta",
+    "baseline_solver_response_linf",
+    "candidate_solver_response_linf",
+    "solver_response_linf_delta",
 ]
 
 
@@ -415,7 +419,7 @@ def _per_case_rows(
                         correctness_violations.extend(
                             key
                             for key, limit in tolerances.items()
-                            if metrics[key] > limit
+                            if metrics[key] is not None and metrics[key] > limit
                         )
                     if config_id != "baseline" and baseline is not None:
                         if row["status"] != baseline["status"]:
@@ -460,6 +464,9 @@ def _per_case_rows(
                         "inlft_error_linf": _format_number(
                             metrics.get("inlft_error_linf")
                         ),
+                        "solver_response_linf": _format_number(
+                            metrics.get("solver_response_linf")
+                        ),
                         "gamma_count": _format_number(metrics.get("gamma_count")),
                     }
                 )
@@ -475,8 +482,11 @@ def _metric_deltas(
             "inlft_error_l2_delta": "",
             "inlft_error_linf_delta": "",
             "gamma_count_delta": "",
+            "baseline_solver_response_linf": "",
+            "candidate_solver_response_linf": "",
+            "solver_response_linf_delta": "",
         }
-    return {
+    result = {
         key + "_delta": _format_number(candidate["metrics"][key] - baseline["metrics"][key])
         for key in (
             "completion_error_l2",
@@ -485,6 +495,19 @@ def _metric_deltas(
             "gamma_count",
         )
     }
+    baseline_response = baseline["metrics"]["solver_response_linf"]
+    candidate_response = candidate["metrics"]["solver_response_linf"]
+    response_delta = None
+    if baseline_response is not None and candidate_response is not None:
+        response_delta = candidate_response - baseline_response
+    result.update(
+        {
+            "baseline_solver_response_linf": _format_number(baseline_response),
+            "candidate_solver_response_linf": _format_number(candidate_response),
+            "solver_response_linf_delta": _format_number(response_delta),
+        }
+    )
+    return result
 
 
 def _change_rows(
@@ -647,8 +670,11 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
     expected_invalid = set(campaign.manifest["expected_invalid"])
     invalid_rows = [row for row in campaign.rows if row["case_id"] in expected_invalid]
     status_counts: dict[str, Counter[str]] = defaultdict(Counter)
+    build_stamps: dict[str, str] = {}
     for row in campaign.rows:
-        status_counts[row["implementation"]["label"]][row["status"]] += 1
+        configuration = row["implementation"]["label"]
+        status_counts[configuration][row["status"]] += 1
+        build_stamps[configuration] = row["build_stamp_sha256"]
     expected_rows = (
         len(campaign.manifest["cases"])
         * len(campaign.manifest["scopes"])
@@ -678,6 +704,7 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
         "configurations": [
             config["id"] for config in campaign.manifest["configurations"]
         ],
+        "build_stamps": dict(sorted(build_stamps.items())),
         "bootstrap": {
             "iterations": BOOTSTRAP_ITERATIONS,
             "confidence": BOOTSTRAP_CONFIDENCE,

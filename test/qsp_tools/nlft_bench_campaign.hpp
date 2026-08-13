@@ -17,7 +17,9 @@
 
 #include <fmt/format.h>
 
+#include "nlft.hpp"
 #include "nlft_bench_io.hpp"
+#include "weiss.hpp"
 
 namespace test::nlft_bench {
 
@@ -40,15 +42,79 @@ struct WorkItem {
 	Scope scope = Scope::InverseOnly;
 };
 
+struct BuildCutoffs {
+	std::uint32_t nlft_coefficients = 0;
+	std::uint32_t weiss_pointwise = 0;
+	std::uint32_t weiss_residual_pairs = 0;
+};
+
 struct RowContext {
 	std::string run_id;
 	Implementation implementation;
 	CorpusEvidence corpus;
 	std::string provenance_sha256;
+	std::string build_stamp_sha256;
 	bool openmp_available = false;
 	std::optional<std::uint32_t> requested_threads;
 	std::uint32_t effective_max_threads = 1;
+	std::optional<BuildCutoffs> cutoffs;
 };
+
+#ifndef QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256
+#define QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256 \
+	"0000000000000000000000000000000000000000000000000000000000000000"
+#endif
+
+struct BuildDescription {
+	std::string schema_version;
+	std::string build_identity_sha256;
+	std::string api_generation;
+	std::string project_version;
+	bool openmp_compiled = false;
+	bool uses_openmp = false;
+	std::optional<BuildCutoffs> cutoffs;
+	std::uint64_t cplusplus = 0;
+};
+
+[[nodiscard]] inline auto current_build_description() -> BuildDescription {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	constexpr auto api_generation = "0.3";
+	constexpr auto openmp_compiled = false;
+#else
+	constexpr auto api_generation = "0.4";
+#if defined(_OPENMP)
+	constexpr auto openmp_compiled = true;
+#else
+	constexpr auto openmp_compiled = false;
+#endif
+#endif
+	return BuildDescription{
+			.schema_version = "0.1.0",
+			.build_identity_sha256 = QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256,
+			.api_generation = api_generation,
+			.project_version = std::string{quest_qsvt::cmake::project_version},
+			.openmp_compiled = openmp_compiled,
+			.uses_openmp =
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+					false,
+#else
+					qsp_tools::detail::task_runtime::uses_openmp(),
+#endif
+			.cutoffs =
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+					std::nullopt,
+#else
+					BuildCutoffs{
+							.nlft_coefficients = static_cast<std::uint32_t>(
+									qsp_tools::nlft::details::task_coefficient_cutoff),
+							.weiss_pointwise = static_cast<std::uint32_t>(
+									qsp_tools::weiss::details::pointwise_task_cutoff),
+							.weiss_residual_pairs = static_cast<std::uint32_t>(
+									qsp_tools::weiss::details::residual_pair_task_cutoff)},
+#endif
+			.cplusplus = __cplusplus,
+	};
+}
 
 [[nodiscard]] constexpr auto all_scopes() noexcept -> std::array<Scope, 4> {
 	return {Scope::InverseOnly, Scope::CompletionInverse,
@@ -126,6 +192,20 @@ template <typename Range>
 	return parity.has_value() ? SolverRoute::Phases : SolverRoute::Controls;
 }
 
+[[nodiscard]] inline auto build_solver_polynomial(CorpusCase const& item,
+                                                  SolverRoute route)
+		-> std::expected<poly_variant, std::string> {
+	auto canonical = build_case_polynomial(item, "canonical");
+	if (!canonical || route == SolverRoute::Phases) {
+		return canonical;
+	}
+	auto analytic = to_laurent(*canonical);
+	if (!analytic) {
+		return std::unexpected(analytic.error());
+	}
+	return poly_variant{std::move(*analytic)};
+}
+
 [[nodiscard]] inline auto execution_phases(Scope scope, SolverRoute route)
 		-> std::vector<std::string> {
 	switch (scope) {
@@ -168,16 +248,20 @@ template <typename Range>
 			.warmup_count = 1,
 			.sample_count = 5,
 			.duration_samples_ns = {},
-			.execution_route = {.openmp_available = context.openmp_available,
-	                        .requested_threads = context.requested_threads,
-	                        .effective_max_threads =
-	                            context.effective_max_threads,
-	                        .task_cutoff_coefficients = 2048,
-	                        .weiss_pointwise_cutoff = 16384,
-	                        .weiss_residual_pair_cutoff = 65536,
-	                        .phases = execution_phases(scope, route)},
+			.execution_route =
+					{.openmp_available = context.openmp_available,
+	         .requested_threads = context.requested_threads,
+	         .effective_max_threads = context.effective_max_threads,
+	         .task_cutoff_coefficients = context.cutoffs.transform(
+							 [](auto const& value) { return value.nlft_coefficients; }),
+	         .weiss_pointwise_cutoff = context.cutoffs.transform(
+							 [](auto const& value) { return value.weiss_pointwise; }),
+	         .weiss_residual_pair_cutoff = context.cutoffs.transform(
+							 [](auto const& value) { return value.weiss_residual_pairs; }),
+	         .phases = execution_phases(scope, route)},
 			.metrics = std::nullopt,
 			.provenance_sha256 = context.provenance_sha256,
+			.build_stamp_sha256 = context.build_stamp_sha256,
 			.timestamp_utc = std::move(timestamp),
 	};
 }
@@ -203,6 +287,13 @@ inline auto finish_error(ResultRow& row, std::string stage) -> void {
 	row.mad_ns = std::nullopt;
 	row.duration_samples_ns.clear();
 	row.metrics = std::nullopt;
+}
+
+[[nodiscard]] inline auto finish_expected_invalid(ResultRow& row,
+                                                  StageError const& error)
+		-> bool {
+	finish_error(row, error.stage);
+	return !error.is_admission;
 }
 
 inline auto finish_unsupported(ResultRow& row) -> void {

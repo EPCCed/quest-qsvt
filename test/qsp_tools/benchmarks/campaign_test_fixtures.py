@@ -93,6 +93,7 @@ def make_fixture(
             "completion_error_l2": 1.0e-8,
             "inlft_error_l2": 1.0e-8,
             "inlft_error_linf": 1.0e-8,
+            "solver_response_linf": 5.0e-8,
         }
         provenance = {
             "host": {
@@ -112,6 +113,7 @@ def make_fixture(
             },
             "build": {
                 "build_type": "Release",
+                "configure_release_flags": ["-O3", "-DNDEBUG"],
                 "release_flags": ["-O3", "-DNDEBUG"],
                 "dependency_set_sha256": "a" * 64,
                 "cmake_generator": "Ninja",
@@ -213,6 +215,7 @@ def make_row(
             "inlft_error_l2": 2.0e-12,
             "inlft_error_linf": 3.0e-12,
             "gamma_count": case["degree"] + 1,
+            "solver_response_linf": 4.0e-12 if scope == "solver" else None,
         }
     if status != "ok":
         samples = []
@@ -223,6 +226,7 @@ def make_row(
 
     requested = config["requested_threads"]
     effective = requested if requested is not None else 1
+    candidate_cutoffs = config["id"] != "baseline"
     return {
         "schema_version": "0.2.0",
         "run_id": config["run_id"],
@@ -246,13 +250,14 @@ def make_row(
             "openmp_available": config["openmp_available"],
             "requested_threads": requested,
             "effective_max_threads": effective,
-            "task_cutoff_coefficients": 2048,
-            "weiss_pointwise_cutoff": 16384,
-            "weiss_residual_pair_cutoff": 65536,
+            "task_cutoff_coefficients": 2048 if candidate_cutoffs else None,
+            "weiss_pointwise_cutoff": 16384 if candidate_cutoffs else None,
+            "weiss_residual_pair_cutoff": 65536 if candidate_cutoffs else None,
             "phases": ["admission", "weiss", "nlft"],
         },
         "metrics": metrics,
         "provenance_sha256": config["provenance_sha256"],
+        "build_stamp_sha256": "b" * 64,
         "timestamp_utc": "2026-08-13T12:00:00Z",
     }
 

@@ -1,14 +1,18 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -17,6 +21,7 @@
 #include <Eigen/Eigen>
 
 #include "formatter.hpp"
+#include "gqsvt_controls.hpp"
 #include "nlft.hpp"
 #include "polynomial.hpp"
 #include "qsp_solver.hpp"
@@ -56,6 +61,7 @@ struct BenchMetrics {
 	double inlft_error_l2 = 0.0;
 	double inlft_error_linf = 0.0;
 	std::size_t gamma_count = 0;
+	std::optional<double> solver_response_linf;
 };
 
 #if defined(QUEST_QSVT_BENCH_API_0_3)
@@ -67,6 +73,28 @@ using SynthesisError = qsp_tools::solvers::SynthesisError;
 template <typename Real>
 using SynthesisOptions = qsp_tools::solvers::SynthesisOptions<Real>;
 #endif
+
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+using PhaseReport = qsp_tools::solvers::QSPAngleSynthesisReport<double>;
+using ControlReport = qsp_tools::solvers::GQSPControlSynthesisReport<double>;
+#else
+using PhaseReport = qsp_tools::solvers::PhaseSynthesisReport<double>;
+using ControlReport = qsp_tools::solvers::ControlSynthesisReport<double>;
+#endif
+
+struct StageError {
+	std::string stage;
+	std::string code;
+	bool is_admission = false;
+};
+
+inline auto stage_error(std::string stage,
+                        std::string code,
+                        bool is_admission = false) -> StageError {
+	return StageError{.stage = std::move(stage),
+	                  .code = std::move(code),
+	                  .is_admission = is_admission};
+}
 
 inline auto qsp_error_to_string(SynthesisError err) -> std::string {
 	using enum SynthesisError;
@@ -491,6 +519,63 @@ inline auto synthesize_controls(Solver const& solver,
 #endif
 }
 
+template <typename Report>
+inline auto phase_response_bound(Report const& report) -> double {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return report.converted_chebyshev_phase_response_residual_upper_bound();
+#else
+	return report.evidence().response().upper_bound();
+#endif
+}
+
+template <typename Report>
+inline auto solver_tolerance(Report const& report) -> double {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return report.requested_tolerance();
+#else
+	return report.tolerance();
+#endif
+}
+
+template <typename Reflection>
+inline auto reflection_factor(Reflection const& reflection)
+		-> laurent_poly const& {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return reflection.a();
+#else
+	return reflection.completion().factor();
+#endif
+}
+
+template <typename Reflection>
+inline auto reflection_target(Reflection const& reflection)
+		-> laurent_poly const& {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return reflection.b();
+#else
+	return reflection.target();
+#endif
+}
+
+template <typename Reflection>
+inline auto reflection_report_coefficients(Reflection const& reflection)
+		-> std::vector<scalar_type> const& {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return reflection.gamma();
+#else
+	return reflection.reflection_coefficients();
+#endif
+}
+
+template <typename Reflection>
+inline auto reflection_support_shift(Reflection const& reflection) -> int {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return reflection.source_support_shift();
+#else
+	return reflection.support_shift();
+#endif
+}
+
 }  // namespace api
 
 struct CanonicalTarget {
@@ -510,39 +595,41 @@ struct InverseState {
 };
 
 inline auto prepare_target(poly_variant const& poly, int degree)
-		-> std::expected<CanonicalTarget, std::string> {
+		-> std::expected<CanonicalTarget, StageError> {
 	auto target = to_laurent(poly);
 	if (!target) {
-		return std::unexpected(target.error());
+		return std::unexpected(stage_error("input", target.error()));
 	}
 	auto canonical = canonicalize_scattering_target(std::move(*target));
 	if (!canonical) {
-		return std::unexpected(canonical.error());
+		return std::unexpected(stage_error("input", canonical.error()));
 	}
 	return CanonicalTarget{.target = std::move(*canonical), .degree = degree};
 }
 
 inline auto complete_target(CanonicalTarget const& prepared,
                             std::optional<double> tolerance = std::nullopt)
-		-> std::expected<CompletionState, std::string> {
+		-> std::expected<CompletionState, StageError> {
 	auto completion =
 			api::complete(prepared.target,
 	                  tolerance.value_or(recommended_tolerance(prepared.degree)));
 	if (!completion) {
-		return std::unexpected("weiss completion failed: " +
-		                       weiss_error_to_string(completion.error()));
+		auto const admission = completion.error() == WeissError::InvalidPolynomial;
+		return std::unexpected(
+				stage_error(admission ? "admission" : "completion",
+		                weiss_error_to_string(completion.error()), admission));
 	}
 	return CompletionState{.target = prepared.target,
 	                       .factor = api::factor(*completion)};
 }
 
 inline auto inverse_from_completion(CompletionState const& completion)
-		-> std::expected<InverseState, std::string> {
+		-> std::expected<InverseState, StageError> {
 	auto inverse =
 			qsp_tools::nlft::inverse_transform(completion.factor, completion.target);
 	if (!inverse) {
-		return std::unexpected("inverse_transform failed: " +
-		                       nlft_error_to_string(inverse.error()));
+		return std::unexpected(
+				stage_error("inverse", nlft_error_to_string(inverse.error())));
 	}
 	return InverseState{
 			.target = completion.target,
@@ -552,7 +639,7 @@ inline auto inverse_from_completion(CompletionState const& completion)
 }
 
 inline auto complete_and_inverse(CanonicalTarget const& target)
-		-> std::expected<InverseState, std::string> {
+		-> std::expected<InverseState, StageError> {
 	auto completion = complete_target(target);
 	if (!completion) {
 		return std::unexpected(completion.error());
@@ -561,16 +648,16 @@ inline auto complete_and_inverse(CanonicalTarget const& target)
 }
 
 inline auto validate_roundtrip(InverseState const& state)
-		-> std::expected<BenchMetrics, std::string> {
+		-> std::expected<BenchMetrics, StageError> {
 	auto aa = state.factor * state.factor.conjugate();
 	if (!aa) {
-		return std::unexpected("a*a* multiply failed: " +
-		                       polynomial_error_to_string(aa.error()));
+		return std::unexpected(stage_error(
+				"validation", "a*a*:" + polynomial_error_to_string(aa.error())));
 	}
 	auto bb = state.target * state.target.conjugate();
 	if (!bb) {
-		return std::unexpected("b*b* multiply failed: " +
-		                       polynomial_error_to_string(bb.error()));
+		return std::unexpected(stage_error(
+				"validation", "b*b*:" + polynomial_error_to_string(bb.error())));
 	}
 	auto const one = laurent_poly{{scalar_type{1.0, 0.0}}, 0};
 	auto completion_residual =
@@ -583,23 +670,26 @@ inline auto validate_roundtrip(InverseState const& state)
 					})
 					.and_then([&one](auto const& sum) { return sum - one; });
 	if (!completion_residual) {
-		return std::unexpected(
-				"completion arithmetic failed: " +
-				polynomial_error_to_string(completion_residual.error()));
+		return std::unexpected(stage_error(
+				"validation",
+				"completion_arithmetic:" +
+						polynomial_error_to_string(completion_residual.error())));
 	}
 
 	auto forward =
 			qsp_tools::nlft::forward_transform(state.reflection_coefficients);
 	if (!forward) {
-		return std::unexpected("forward_transform failed: " +
-		                       nlft_error_to_string(forward.error()));
+		return std::unexpected(stage_error(
+				"forward",
+				"forward_transform:" + nlft_error_to_string(forward.error())));
 	}
 	auto const& reconstructed_a = api::scattering_a(*forward);
 	auto const& reconstructed_b = api::scattering_b(*forward);
 	auto a_difference = reconstructed_a - state.factor;
 	auto b_difference = reconstructed_b - state.target;
 	if (!a_difference || !b_difference) {
-		return std::unexpected("forward roundtrip arithmetic failed");
+		return std::unexpected(
+				stage_error("validation", "forward_roundtrip_arithmetic"));
 	}
 	return BenchMetrics{
 			.completion_error_l2 = std::abs(completion_residual->l2_norm()),
@@ -608,6 +698,7 @@ inline auto validate_roundtrip(InverseState const& state)
 			.inlft_error_linf = std::max(max_abs_diff(state.factor, reconstructed_a),
 	                                 max_abs_diff(state.target, reconstructed_b)),
 			.gamma_count = state.reflection_coefficients.size(),
+			.solver_response_linf = std::nullopt,
 	};
 }
 
@@ -615,7 +706,7 @@ inline auto compute_kernel_metrics(
 		poly_variant const& poly,
 		int degree,
 		std::optional<double> tol_override = std::nullopt)
-		-> std::expected<BenchMetrics, std::string> {
+		-> std::expected<BenchMetrics, StageError> {
 	auto target = prepare_target(poly, degree);
 	if (!target) {
 		return std::unexpected(target.error());
@@ -631,11 +722,205 @@ inline auto compute_kernel_metrics(
 	return validate_roundtrip(*inverse);
 }
 
+inline auto wx_signal(double x) -> Eigen::Matrix2cd {
+	auto const sine = std::sqrt(std::max(0.0, 1.0 - x * x));
+	return (Eigen::Matrix2cd{} << x, scalar_type{0.0, sine},
+	        scalar_type{0.0, sine}, x)
+	    .finished();
+}
+
+inline auto z_phase(double phase) -> Eigen::Matrix2cd {
+	return (Eigen::Matrix2cd{} << std::exp(scalar_type{0.0, phase}), 0.0, 0.0,
+	        std::exp(scalar_type{0.0, -phase}))
+	    .finished();
+}
+
+inline auto evaluate_phase_sequence(std::span<double const> phases, double x)
+		-> std::optional<Eigen::Matrix2cd> {
+	if (phases.empty()) {
+		return std::nullopt;
+	}
+	auto sequence = z_phase(phases.front());
+	auto const signal = wx_signal(x);
+	for (std::size_t index = 1; index < phases.size(); ++index) {
+		sequence = (sequence * signal * z_phase(phases[index])).eval();
+	}
+	return sequence;
+}
+
+inline auto evaluate_control_sequence(
+		std::vector<Eigen::Matrix2cd> const& controls,
+		scalar_type z) -> std::optional<Eigen::Matrix2cd> {
+	if (controls.empty()) {
+		return std::nullopt;
+	}
+	auto sequence = controls.front();
+	auto const signal = (Eigen::Matrix2cd{} << z, 0.0, 0.0, 1.0).finished();
+	for (std::size_t index = 1; index < controls.size(); ++index) {
+		sequence = (sequence * signal * controls[index]).eval();
+	}
+	return sequence;
+}
+
+inline auto evaluate(poly_variant const& poly, scalar_type point)
+		-> scalar_type {
+	return std::visit([&](auto const& value) { return value.evaluate(point); },
+	                  poly);
+}
+
+inline auto evaluate(laurent_poly const& poly, scalar_type point)
+		-> scalar_type {
+	return poly.evaluate(point);
+}
+
+inline auto response_roundoff(std::size_t count) -> double {
+	return 256.0 * static_cast<double>(count + 1) *
+	       std::numeric_limits<double>::epsilon();
+}
+
+inline auto validate_phase_response(std::span<double const> phases,
+                                    poly_variant const& poly,
+                                    double tolerance)
+		-> std::expected<double, StageError> {
+	if (!std::isfinite(tolerance) || tolerance < 0.0 || phases.empty()) {
+		return std::unexpected(stage_error("validation", "invalid_phase_response"));
+	}
+	auto maximum = 0.0;
+	for (int sample = 0; sample <= 64; ++sample) {
+		auto const x = -1.0 + 2.0 * static_cast<double>(sample) / 64.0;
+		auto const sequence = evaluate_phase_sequence(phases, x);
+		if (!sequence) {
+			return std::unexpected(stage_error("validation", "empty_phase_sequence"));
+		}
+		auto const target = std::real(evaluate(poly, scalar_type{x, 0.0}));
+		maximum =
+				std::max(maximum, std::abs(std::imag((*sequence)(0, 0)) - target));
+	}
+	auto const allowed = tolerance + response_roundoff(phases.size());
+	if (!std::isfinite(maximum) || maximum > allowed) {
+		return std::unexpected(
+				stage_error("validation", "phase_response_mismatch"));
+	}
+	return maximum;
+}
+
+template <typename Target>
+inline auto validate_control_response(
+		std::vector<Eigen::Matrix2cd> const& controls,
+		Target const& target,
+		double tolerance) -> std::expected<double, StageError> {
+	if (!std::isfinite(tolerance) || tolerance < 0.0 || controls.empty()) {
+		return std::unexpected(
+				stage_error("validation", "invalid_control_response"));
+	}
+	auto maximum = 0.0;
+	for (int sample = 0; sample < 64; ++sample) {
+		auto const angle =
+				2.0 * std::numbers::pi * (static_cast<double>(sample) + 0.5) / 64.0;
+		auto const z = std::exp(scalar_type{0.0, angle});
+		auto const sequence = evaluate_control_sequence(controls, z);
+		if (!sequence) {
+			return std::unexpected(
+					stage_error("validation", "empty_control_sequence"));
+		}
+		maximum =
+				std::max(maximum, std::abs((*sequence)(0, 0) - evaluate(target, z)));
+	}
+	auto const allowed =
+			std::max(tolerance, 5.0e-8) + response_roundoff(controls.size());
+	if (!std::isfinite(maximum) || maximum > allowed) {
+		return std::unexpected(
+				stage_error("validation", "control_response_mismatch"));
+	}
+	return maximum;
+}
+
+template <typename Report>
+inline auto reflection_state(Report const& report) -> InverseState {
+	auto const& reflection = report.reflection();
+	return InverseState{
+			.target = api::reflection_target(reflection),
+			.factor = api::reflection_factor(reflection),
+			.reflection_coefficients =
+					api::reflection_report_coefficients(reflection),
+	};
+}
+
+inline auto validate_phase_report(PhaseReport const& report,
+                                  poly_variant const& poly)
+		-> std::expected<double, StageError> {
+	auto const& values = report.phases().values();
+	auto response = validate_phase_response(std::span<double const>{values}, poly,
+	                                        api::phase_response_bound(report));
+	if (!response) {
+		return std::unexpected(response.error());
+	}
+	auto gamma = std::vector<scalar_type>{};
+	gamma.reserve(values.size());
+	std::ranges::transform(values, std::back_inserter(gamma), [](double phase) {
+		return scalar_type{std::tan(phase), 0.0};
+	});
+	auto reconstructed = qsp_tools::nlft::forward_transform(gamma);
+	if (!reconstructed) {
+		return std::unexpected(stage_error(
+				"validation",
+				"phase_forward:" + nlft_error_to_string(reconstructed.error())));
+	}
+	auto const error = max_abs_diff(api::reflection_target(report.reflection()),
+	                                api::scattering_b(*reconstructed));
+	if (!std::isfinite(error) || error > api::phase_response_bound(report) +
+	                                         response_roundoff(values.size())) {
+		return std::unexpected(
+				stage_error("validation", "phase_coefficient_mismatch"));
+	}
+	return *response;
+}
+
+inline auto validate_control_sequence(
+		qsp_tools::solvers::GQSPControlSequence<double> sequence)
+		-> std::expected<void, StageError> {
+	auto admitted = qsvt_tools::GQSVTControls::direct(std::move(sequence));
+	if (!admitted) {
+		return std::unexpected(
+				stage_error("validation",
+		                fmt::format("control_admission:{}",
+		                            static_cast<unsigned>(admitted.error().code))));
+	}
+	return {};
+}
+
+inline auto validate_control_report(ControlReport const& report,
+                                    poly_variant const& poly)
+		-> std::expected<double, StageError> {
+	auto intended = to_laurent(poly);
+	if (!intended) {
+		return std::unexpected(stage_error("validation", intended.error()));
+	}
+	auto const& actual_target = api::reflection_target(report.reflection());
+	if (api::reflection_support_shift(report.reflection()) != 0 ||
+	    actual_target.offset() != intended->offset() ||
+	    actual_target.size() != intended->size() ||
+	    max_abs_diff(actual_target, *intended) != 0.0) {
+		return std::unexpected(
+				stage_error("validation", "control_target_mismatch"));
+	}
+	auto admitted = validate_control_sequence(report.controls());
+	if (!admitted) {
+		return std::unexpected(admitted.error());
+	}
+	auto response = validate_control_response(report.controls().gates, poly,
+	                                          api::solver_tolerance(report));
+	if (!response) {
+		return std::unexpected(response.error());
+	}
+	return *response;
+}
+
 inline auto run_solver_once(
 		poly_variant const& poly,
 		int degree,
 		std::optional<SynthesisOptions<double>> params_override = std::nullopt)
-		-> std::expected<std::size_t, std::string> {
+		-> std::expected<ControlReport, StageError> {
 	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
 	auto params = params_override.value_or(SynthesisOptions<double>{});
 	if (!params_override.has_value()) {
@@ -648,17 +933,20 @@ inline auto run_solver_once(
 			},
 			poly);
 	if (!controls_res) {
-		return std::unexpected("find_controls failed: " +
-		                       qsp_error_to_string(controls_res.error()));
+		auto const admission =
+				controls_res.error() == SynthesisError::InvalidPolynomialNonContractive;
+		return std::unexpected(
+				stage_error(admission ? "admission" : "synthesis",
+		                qsp_error_to_string(controls_res.error()), admission));
 	}
-	return controls_res->controls().gates.size();
+	return std::move(*controls_res);
 }
 
 inline auto run_phase_solver_once(
 		poly_variant const& poly,
 		int degree,
 		std::optional<SynthesisOptions<double>> params_override = std::nullopt)
-		-> std::expected<std::size_t, std::string> {
+		-> std::expected<PhaseReport, StageError> {
 	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
 	auto params = params_override.value_or(SynthesisOptions<double>{});
 	if (!params_override.has_value()) {
@@ -668,10 +956,13 @@ inline auto run_phase_solver_once(
 			[&](auto const& p) { return api::synthesize_phases(solver, p, params); },
 			poly);
 	if (!phases) {
-		return std::unexpected("synthesize_phases failed: " +
-		                       qsp_error_to_string(phases.error()));
+		auto const admission =
+				phases.error() == SynthesisError::InvalidPolynomialNonContractive;
+		return std::unexpected(stage_error(admission ? "admission" : "synthesis",
+		                                   qsp_error_to_string(phases.error()),
+		                                   admission));
 	}
-	return phases->phases().values().size();
+	return std::move(*phases);
 }
 
 }  // namespace test::nlft_bench

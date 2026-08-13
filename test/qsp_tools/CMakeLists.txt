@@ -701,9 +701,18 @@ catch_discover_tests(
 )
 
 add_executable(nlft_bench_harness)
+if(NOT DEFINED QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256)
+	set(QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256
+		"0000000000000000000000000000000000000000000000000000000000000000")
+endif()
 target_sources(
 	nlft_bench_harness
 	PRIVATE nlft_bench_harness.cpp
+)
+target_compile_definitions(
+	nlft_bench_harness
+	PRIVATE
+		"QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256}\""
 )
 qsp_add_test_headers(
 	nlft_bench_harness
@@ -725,10 +734,20 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					quest_qsvt::transforms
 )
 if(OpenMP_CXX_FOUND)
 	target_link_libraries(nlft_bench_harness PRIVATE OpenMP::OpenMP_CXX)
 endif()
+add_test(
+	NAME unittests.nlft_bench_campaign.describe_build
+	COMMAND nlft_bench_harness --describe-build
+)
+set_tests_properties(
+	unittests.nlft_bench_campaign.describe_build
+	PROPERTIES PASS_REGULAR_EXPRESSION
+		   "\"build_identity_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\""
+)
 
 add_executable(unit_tests_nlft_bench_campaign)
 target_sources(
@@ -756,7 +775,11 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					quest_qsvt::transforms
 )
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(unit_tests_nlft_bench_campaign PRIVATE OpenMP::OpenMP_CXX)
+endif()
 catch_discover_tests(
 	unit_tests_nlft_bench_campaign
 	TEST_PREFIX

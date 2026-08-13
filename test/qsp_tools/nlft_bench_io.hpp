@@ -52,9 +52,9 @@ struct ExecutionRoute {
 	bool openmp_available = false;
 	std::optional<std::uint32_t> requested_threads;
 	std::uint32_t effective_max_threads = 1;
-	std::uint32_t task_cutoff_coefficients = 2048;
-	std::uint32_t weiss_pointwise_cutoff = 16384;
-	std::uint32_t weiss_residual_pair_cutoff = 65536;
+	std::optional<std::uint32_t> task_cutoff_coefficients;
+	std::optional<std::uint32_t> weiss_pointwise_cutoff;
+	std::optional<std::uint32_t> weiss_residual_pair_cutoff;
 	std::vector<std::string> phases;
 };
 
@@ -80,6 +80,7 @@ struct ResultRow {
 	ExecutionRoute execution_route;
 	std::optional<BenchMetrics> metrics;
 	std::string provenance_sha256;
+	std::string build_stamp_sha256;
 	std::string timestamp_utc;
 };
 
@@ -286,7 +287,9 @@ struct meta<test::nlft_bench::BenchMetrics> {
 	                                     "inlft_error_linf",
 	                                     &T::inlft_error_linf,
 	                                     "gamma_count",
-	                                     &T::gamma_count);
+	                                     &T::gamma_count,
+	                                     "solver_response_linf",
+	                                     &T::solver_response_linf);
 };
 
 template <>
@@ -334,6 +337,8 @@ struct meta<test::nlft_bench::ResultRow> {
 	                                     &T::metrics,
 	                                     "provenance_sha256",
 	                                     &T::provenance_sha256,
+	                                     "build_stamp_sha256",
+	                                     &T::build_stamp_sha256,
 	                                     "timestamp_utc",
 	                                     &T::timestamp_utc);
 };

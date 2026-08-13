@@ -5,8 +5,11 @@ project(quest_qsvt_nlft_baseline_adapter LANGUAGES CXX)
 if(NOT DEFINED QUEST_QSVT_BENCH_SOURCE_DIR)
 	message(FATAL_ERROR "QUEST_QSVT_BENCH_SOURCE_DIR is required")
 endif()
+if(NOT DEFINED QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256)
+	message(FATAL_ERROR "QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256 is required")
+endif()
 
-find_package(quest_qsvt 0.3 EXACT CONFIG REQUIRED)
+find_package(quest_qsvt 0.3.0 EXACT CONFIG REQUIRED)
 find_package(CLI11 CONFIG REQUIRED)
 find_package(glaze CONFIG REQUIRED)
 find_package(fmt CONFIG REQUIRED)
@@ -15,14 +18,18 @@ add_executable(nlft_bench_harness_0_3
 	"${QUEST_QSVT_BENCH_SOURCE_DIR}/nlft_bench_harness.cpp")
 target_compile_features(nlft_bench_harness_0_3 PRIVATE cxx_std_23)
 target_compile_definitions(
-	nlft_bench_harness_0_3 PRIVATE QUEST_QSVT_BENCH_API_0_3=1)
+	nlft_bench_harness_0_3
+	PRIVATE QUEST_QSVT_BENCH_API_0_3=1
+		"QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256}\"")
 target_include_directories(
 	nlft_bench_harness_0_3 PRIVATE "${QUEST_QSVT_BENCH_SOURCE_DIR}")
 target_link_libraries(
 	nlft_bench_harness_0_3
 	PRIVATE quest_qsvt::quest_qsvt_warnings
+		quest_qsvt::quest_qsvt_options
 		CLI11::CLI11 glaze::glaze fmt::fmt-header-only
-		quest_qsvt::qsp_solver quest_qsvt::qsp_utils)
+		quest_qsvt::qsp_solver quest_qsvt::qsp_utils quest_qsvt::transforms)
 
 set_target_properties(
-	nlft_bench_harness_0_3 PROPERTIES CXX_EXTENSIONS OFF)
+	nlft_bench_harness_0_3 PROPERTIES CXX_EXTENSIONS OFF
+		CXX_VISIBILITY_PRESET hidden)

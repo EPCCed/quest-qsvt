@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,6 +21,63 @@ import campaign_validation as contract
 
 
 class CampaignValidationTests(unittest.TestCase):
+    def test_one_configuration_cannot_mix_build_stamps(self) -> None:
+        """Catches resumptions that append rows from a different executable."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            rows[1]["build_stamp_sha256"] = "c" * 64
+            manifest_path, results_path = write_campaign(
+                root, manifest, rows[:2]
+            )
+
+            with self.assertRaisesRegex(
+                contract.ValidationError, "multiple build stamps"
+            ):
+                contract.load_campaign(
+                    manifest_path, results_path, allow_partial=True
+                )
+
+    def test_different_configurations_may_use_different_build_stamps(self) -> None:
+        """Catches accidental campaign-wide stamp equality requirements."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            candidate_row = rows[len(manifest["scopes"])]
+            candidate_row["build_stamp_sha256"] = "c" * 64
+            manifest_path, results_path = write_campaign(
+                root, manifest, [rows[0], candidate_row]
+            )
+
+            campaign = contract.load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            self.assertEqual(
+                [row["build_stamp_sha256"] for row in campaign.rows],
+                ["b" * 64, "c" * 64],
+            )
+
+    def test_result_row_is_bound_to_one_verified_build_stamp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            for row in rows:
+                row["build_stamp_sha256"] = "b" * 64
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+
+            campaign = contract.load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+            self.assertEqual(campaign.rows[0]["build_stamp_sha256"], "b" * 64)
+
+            rows[0]["build_stamp_sha256"] = "not-a-hash"
+            _, results_path = write_campaign(root, manifest, rows)
+            with self.assertRaisesRegex(contract.ValidationError, "build_stamp"):
+                contract.load_campaign(
+                    manifest_path, results_path, allow_partial=True
+                )
+
     def test_method_pins_shared_harness_and_baseline_adapter_sources(self) -> None:
         """Catches baseline/candidate timings from unrecorded harness code."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -191,6 +249,7 @@ class CampaignValidationTests(unittest.TestCase):
             campaign = load_campaign(manifest_path, results_path)
 
             self.assertEqual(len(campaign.rows), 62 * 4 * 7)
+            self.assertEqual(len(campaign.rows), 1_736)
 
     def test_default_campaign_requires_the_full_62_case_corpus(self) -> None:
         """Catches complete-looking manifests that truncate the fixed corpus."""
@@ -472,6 +531,62 @@ class CampaignValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValidationError, "error_stage must be null"):
                 load_campaign(manifest_path, results_path, allow_partial=True)
 
+    def test_solver_scope_accepts_a_quantitative_response_residual(self) -> None:
+        """Catches contracts that discard the solver response validation."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            solver_row = rows[manifest["scopes"].index("solver")]
+            manifest_path, results_path = write_campaign(
+                root, manifest, [solver_row]
+            )
+
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            self.assertEqual(
+                campaign.rows[0]["metrics"]["solver_response_linf"],
+                4.0e-12,
+            )
+
+    def test_non_solver_scope_requires_a_null_solver_response_residual(self) -> None:
+        """Catches response evidence copied into a scope that did not run it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            rows[0]["metrics"]["solver_response_linf"] = 4.0e-12
+            manifest_path, results_path = write_campaign(
+                root, manifest, rows[:1]
+            )
+
+            with self.assertRaisesRegex(
+                ValidationError, "solver_response_linf must be null"
+            ):
+                load_campaign(
+                    manifest_path, results_path, allow_partial=True
+                )
+
+    def test_solver_response_residual_must_be_finite_and_nonnegative(self) -> None:
+        """Catches absent or non-quantitative solver validation evidence."""
+        invalid_values = (None, -1.0, math.inf, math.nan, True)
+        for value in invalid_values:
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, rows = make_fixture(root, case_count=1)
+                solver_row = rows[manifest["scopes"].index("solver")]
+                solver_row["metrics"]["solver_response_linf"] = value
+                manifest_path, results_path = write_campaign(
+                    root, manifest, [solver_row]
+                )
+
+                with self.assertRaisesRegex(
+                    ValidationError, "solver_response_linf"
+                ):
+                    load_campaign(
+                        manifest_path, results_path, allow_partial=True
+                    )
+
     def test_error_row_requires_null_timing_and_metrics(self) -> None:
         """Catches failed runs leaking partial timings into aggregates."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -641,11 +756,36 @@ class CampaignValidationTests(unittest.TestCase):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 manifest, rows = make_fixture(root, case_count=1)
-                rows[0]["execution_route"][field] = value
-                manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+                candidate = rows[4]
+                candidate["execution_route"][field] = value
+                manifest_path, results_path = write_campaign(
+                    root, manifest, [candidate]
+                )
 
                 with self.assertRaisesRegex(ValidationError, field):
                     load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_baseline_rows_have_no_candidate_task_cutoffs(self) -> None:
+        """Catches legacy serial rows that claim the 0.4 task runtime."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            baseline = rows[0]
+            self.assertIsNone(
+                baseline["execution_route"]["task_cutoff_coefficients"]
+            )
+            manifest_path, results_path = write_campaign(
+                root, manifest, [baseline]
+            )
+            load_campaign(manifest_path, results_path, allow_partial=True)
+
+            candidate = rows[4]
+            candidate["execution_route"]["task_cutoff_coefficients"] = None
+            manifest_path, results_path = write_campaign(
+                root, manifest, [candidate]
+            )
+            with self.assertRaisesRegex(ValidationError, "task_cutoff"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
 
     def test_unsupported_status_is_reserved_for_environment_limits(self) -> None:
         """Catches unsupported rows that conceal a numerical failure stage."""

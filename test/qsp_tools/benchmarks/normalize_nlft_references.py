@@ -9,6 +9,8 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
@@ -18,6 +20,7 @@ from typing import Any, Iterable
 SCHEMA_VERSION = "0.1.0"
 CASE_COUNT = 62
 PIPELINES = frozenset({"solver", "kernel"})
+SOURCE_COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 class NormalizationError(RuntimeError):
@@ -38,6 +41,93 @@ def _source(path: Path) -> dict[str, Any]:
 
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _validate_source_commit(source_commit: str | None) -> None:
+    if source_commit is None or not SOURCE_COMMIT_PATTERN.fullmatch(source_commit):
+        raise NormalizationError(
+            "qsvt_paper_commit must be a full lowercase Git object ID"
+        )
+
+
+def _git(repository: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(repository), *arguments],
+            check=True,
+            capture_output=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = ""
+        if isinstance(error, subprocess.CalledProcessError):
+            detail = error.stderr.decode(errors="replace").strip()
+        suffix = f": {detail}" if detail else ""
+        raise NormalizationError(
+            f"cannot inspect qsvt-paper repository with Git{suffix}"
+        ) from error
+
+
+def _repository_snapshot(
+    repository: str | Path,
+    supplied_commit: str,
+    input_files: tuple[Path, Path],
+) -> tuple[str, bool, bool]:
+    _validate_source_commit(supplied_commit)
+    try:
+        requested_root = Path(repository).resolve(strict=True)
+    except (OSError, TypeError) as error:
+        raise NormalizationError(
+            f"cannot resolve qsvt-paper repository {repository}"
+        ) from error
+    root_output = _git(requested_root, "rev-parse", "--show-toplevel").stdout
+    try:
+        root = Path(root_output.decode().strip()).resolve(strict=True)
+    except (OSError, UnicodeDecodeError) as error:
+        raise NormalizationError(
+            "qsvt-paper repository has an invalid canonical Git root"
+        ) from error
+    head = _git(root, "rev-parse", "HEAD").stdout.decode().strip()
+    if supplied_commit != head:
+        raise NormalizationError(
+            f"qsvt-paper commit {supplied_commit} does not match HEAD {head}"
+        )
+
+    relative_inputs: list[str] = []
+    content_dirty = False
+    for path in input_files:
+        try:
+            resolved = path.resolve(strict=True)
+            relative = resolved.relative_to(root)
+        except (OSError, ValueError) as error:
+            raise NormalizationError(
+                f"reference input {path} must be inside the qsvt-paper repository"
+            ) from error
+        relative_name = relative.as_posix()
+        _git(root, "ls-files", "--error-unmatch", "--", relative_name)
+        recorded = _git(root, "show", f"HEAD:{relative_name}").stdout
+        try:
+            content_dirty = content_dirty or resolved.read_bytes() != recorded
+        except OSError as error:
+            raise NormalizationError(f"cannot read reference input {path}") from error
+        relative_inputs.append(relative_name)
+
+    repository_dirty = bool(
+        _git(root, "status", "--porcelain=v1", "--untracked-files=all").stdout
+    )
+    input_status = _git(
+        root,
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+        "--",
+        *relative_inputs,
+    ).stdout
+    input_files_dirty = content_dirty or bool(input_status)
+    if input_files_dirty:
+        raise NormalizationError(
+            "qsvt-paper reference input files are dirty relative to HEAD"
+        )
+    return head, repository_dirty, input_files_dirty
 
 
 def _validate_historical_row(
@@ -64,7 +154,7 @@ def _validate_historical_row(
         raise NormalizationError(f"{where}: duration_ns must be a nonnegative integer")
     samples = row.get("duration_samples_ns")
     if not isinstance(samples, list) or any(
-        not isinstance(sample, int) or isinstance(sample, bool) or sample < 0
+        not isinstance(sample, int) or isinstance(sample, bool) or sample <= 0
         for sample in samples
     ):
         raise NormalizationError(f"{where}: duration_samples_ns is invalid")
@@ -172,6 +262,8 @@ def _trend_rows(path: Path) -> Iterable[dict[str, Any]]:
         root = ET.parse(path).getroot()
     except (OSError, ET.ParseError) as error:
         raise NormalizationError(f"cannot parse {path}: {error}") from error
+    seen_orders: set[int] = set()
+    trend_count = 0
     for benchmark in root.iter("BenchmarkResults"):
         name = benchmark.attrib.get("name", "")
         prefix = "Order: "
@@ -189,6 +281,21 @@ def _trend_rows(path: Path) -> Iterable[dict[str, Any]]:
             confidence = float(mean.attrib["ci"])
         except (KeyError, ValueError) as error:
             raise NormalizationError(f"{path}: malformed {name}") from error
+        if order <= 0:
+            raise NormalizationError(f"{path}: {name} order must be positive")
+        if order in seen_orders:
+            raise NormalizationError(f"{path}: duplicate trend order {order}")
+        if samples <= 0:
+            raise NormalizationError(f"{path}: {name} samples must be positive")
+        if not all(math.isfinite(statistic) and statistic > 0.0
+                   for statistic in (value, lower, upper)):
+            raise NormalizationError(f"{path}: {name} timing bounds must be positive finite")
+        if not lower <= value <= upper:
+            raise NormalizationError(f"{path}: {name} timing bounds are inconsistent")
+        if not math.isfinite(confidence) or not 0.0 < confidence < 1.0:
+            raise NormalizationError(f"{path}: {name} confidence must be in (0, 1)")
+        seen_orders.add(order)
+        trend_count += 1
         yield {
             "schema_version": SCHEMA_VERSION,
             "reference_kind": "inverse_only_degree_trend",
@@ -207,6 +314,8 @@ def _trend_rows(path: Path) -> Iterable[dict[str, Any]]:
                 "compiler_flags": None,
             },
         }
+    if trend_count == 0:
+        raise NormalizationError(f"{path}: no inverse-only degree trends found")
 
 
 def normalize_references(
@@ -215,23 +324,29 @@ def normalize_references(
     trend_xml: str | Path,
     output: str | Path,
     *,
-    qsvt_paper_commit: str | None = None,
-    qsvt_paper_repository_dirty: bool | None = None,
-    qsvt_paper_input_files_dirty: bool | None = None,
+    qsvt_paper_repository: str | Path,
+    qsvt_paper_commit: str,
 ) -> None:
+    cpp_path = Path(cpp_results)
+    python_path = Path(python_results)
+    source_commit, repository_dirty, input_files_dirty = _repository_snapshot(
+        qsvt_paper_repository,
+        qsvt_paper_commit,
+        (cpp_path, python_path),
+    )
     cpp_rows = _jsonl_rows(
-            Path(cpp_results),
+            cpp_path,
             "cpp",
-            qsvt_paper_commit,
-            qsvt_paper_repository_dirty,
-            qsvt_paper_input_files_dirty,
+            source_commit,
+            repository_dirty,
+            input_files_dirty,
         )
     python_rows = _jsonl_rows(
-            Path(python_results),
+            python_path,
             "python",
-            qsvt_paper_commit,
-            qsvt_paper_repository_dirty,
-            qsvt_paper_input_files_dirty,
+            source_commit,
+            repository_dirty,
+            input_files_dirty,
         )
     cpp_cases = {row["case_id"] for row in cpp_rows}
     python_cases = {row["case_id"] for row in python_rows}
@@ -259,10 +374,14 @@ def normalize_references(
             temporary.flush()
             os.fsync(temporary.fileno())
         os.replace(temporary_name, destination)
-    except OSError as error:
+    except BaseException as error:
         if temporary_name is not None:
             Path(temporary_name).unlink(missing_ok=True)
-        raise NormalizationError(f"cannot publish {destination}: {error}") from error
+        if isinstance(error, OSError):
+            raise NormalizationError(
+                f"cannot publish {destination}: {error}"
+            ) from error
+        raise
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -271,13 +390,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--python-results", type=Path, required=True)
     parser.add_argument("--trend-xml", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--qsvt-paper-commit")
-    parser.add_argument(
-        "--qsvt-paper-repository-dirty", choices=("true", "false")
-    )
-    parser.add_argument(
-        "--qsvt-paper-input-files-dirty", choices=("true", "false")
-    )
+    parser.add_argument("--qsvt-paper-repository", type=Path, required=True)
+    parser.add_argument("--qsvt-paper-commit", required=True)
     return parser
 
 
@@ -289,17 +403,8 @@ def main(argv: list[str] | None = None) -> int:
             arguments.python_results,
             arguments.trend_xml,
             arguments.output,
+            qsvt_paper_repository=arguments.qsvt_paper_repository,
             qsvt_paper_commit=arguments.qsvt_paper_commit,
-            qsvt_paper_repository_dirty=(
-                None
-                if arguments.qsvt_paper_repository_dirty is None
-                else arguments.qsvt_paper_repository_dirty == "true"
-            ),
-            qsvt_paper_input_files_dirty=(
-                None
-                if arguments.qsvt_paper_input_files_dirty is None
-                else arguments.qsvt_paper_input_files_dirty == "true"
-            ),
         )
     except NormalizationError as error:
         print(f"reference normalizer: {error}", file=sys.stderr)

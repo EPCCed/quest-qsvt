@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <fstream>
 #include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -146,9 +147,13 @@ TEST_CASE("Successful campaign rows retain raw samples and robust summaries",
 	               .profile = "full",
 	               .seed = 1337},
 			.provenance_sha256 = std::string(64, 'c'),
+			.build_stamp_sha256 = std::string(64, 'd'),
 			.openmp_available = true,
 			.requested_threads = 4,
 			.effective_max_threads = 4,
+			.cutoffs = test::nlft_bench::BuildCutoffs{.nlft_coefficients = 2048,
+	                                              .weiss_pointwise = 16384,
+	                                              .weiss_residual_pairs = 65536},
 	};
 	auto row = test::nlft_bench::make_result_row(
 			context, item, Scope::ValidatedRoundtrip, SolverRoute::Controls,
@@ -157,7 +162,8 @@ TEST_CASE("Successful campaign rows retain raw samples and robust summaries",
 	                                 {.completion_error_l2 = 1.0e-12,
 	                                  .inlft_error_l2 = 2.0e-12,
 	                                  .inlft_error_linf = 3.0e-12,
-	                                  .gamma_count = 3});
+	                                  .gamma_count = 3,
+	                                  .solver_response_linf = std::nullopt});
 
 	CHECK(row.schema_version == "0.2.0");
 	CHECK(row.scope == "validated_roundtrip");
@@ -174,6 +180,7 @@ TEST_CASE("Successful campaign rows retain raw samples and robust summaries",
 	CHECK(row.execution_route.phases ==
 	      std::vector<std::string>{"weiss_completion", "inverse_nlft",
 	                               "forward_nlft", "validation"});
+	CHECK(row.build_stamp_sha256 == std::string(64, 'd'));
 }
 
 TEST_CASE("Expected-invalid rows remain untimed admission evidence",
@@ -191,9 +198,11 @@ TEST_CASE("Expected-invalid rows remain untimed admission evidence",
 	               .profile = "full",
 	               .seed = 1337},
 			.provenance_sha256 = std::string(64, 'c'),
+			.build_stamp_sha256 = std::string(64, 'd'),
 			.openmp_available = false,
 			.requested_threads = std::nullopt,
 			.effective_max_threads = 1,
+			.cutoffs = std::nullopt,
 	};
 	auto row = test::nlft_bench::make_result_row(
 			context, item, Scope::InverseOnly, SolverRoute::Phases,
@@ -207,6 +216,24 @@ TEST_CASE("Expected-invalid rows remain untimed admission evidence",
 	CHECK_FALSE(row.mad_ns.has_value());
 	CHECK(row.duration_samples_ns.empty());
 	CHECK_FALSE(row.metrics.has_value());
+	CHECK_FALSE(row.execution_route.task_cutoff_coefficients.has_value());
+	CHECK_FALSE(row.execution_route.weiss_pointwise_cutoff.has_value());
+	CHECK_FALSE(row.execution_route.weiss_residual_pair_cutoff.has_value());
+}
+
+TEST_CASE("Campaign harness describes its compiled numerical backend",
+          "[unit][qsp][benchmark][campaign][build]") {
+	auto const description = test::nlft_bench::current_build_description();
+
+	CHECK(description.schema_version == "0.1.0");
+	CHECK(description.api_generation == "0.4");
+	CHECK(description.project_version == "0.4.0");
+	CHECK(description.build_identity_sha256.size() == 64);
+	REQUIRE(description.cutoffs.has_value());
+	CHECK(description.cutoffs->nlft_coefficients == 2048);
+	CHECK(description.cutoffs->weiss_pointwise == 16384);
+	CHECK(description.cutoffs->weiss_residual_pairs == 65536);
+	CHECK(description.openmp_compiled == description.uses_openmp);
 }
 
 TEST_CASE("Solver rows expose the selected public synthesis route",
@@ -264,14 +291,139 @@ TEST_CASE(
 	using test::nlft_bench::CanonicalTarget;
 	using test::nlft_bench::CompletionState;
 	using test::nlft_bench::poly_variant;
+	using test::nlft_bench::StageError;
 
 	static_assert(std::is_same_v<decltype(test::nlft_bench::prepare_target(
 																	 std::declval<poly_variant const&>(), 10)),
-	                             std::expected<CanonicalTarget, std::string>>);
+	                             std::expected<CanonicalTarget, StageError>>);
 	static_assert(std::is_same_v<decltype(test::nlft_bench::complete_target(
 																	 std::declval<CanonicalTarget const&>())),
-	                             std::expected<CompletionState, std::string>>);
+	                             std::expected<CompletionState, StageError>>);
 	static_assert(!CompletesTarget<poly_variant>);
 
 	SUCCEED();
+}
+
+TEST_CASE("Completion preserves typed noncontractive admission failures",
+          "[unit][qsp][benchmark][campaign][admission]") {
+	auto item = small_case("noncontractive");
+	item.canonical_coefficients_real = {2.0};
+	item.canonical_coefficients_imag = {0.0};
+	item.degree = 0;
+	auto poly = test::nlft_bench::build_case_polynomial(item, "canonical");
+	REQUIRE(poly);
+	auto target = test::nlft_bench::prepare_target(*poly, item.degree);
+	REQUIRE(target);
+	auto completion = test::nlft_bench::complete_target(*target);
+	REQUIRE_FALSE(completion);
+	CHECK(completion.error().stage == "admission");
+	CHECK(completion.error().code == "InvalidPolynomial");
+	CHECK(completion.error().is_admission);
+
+	item.canonical_coefficients_real = {0.9999};
+	poly = test::nlft_bench::build_case_polynomial(item, "canonical");
+	REQUIRE(poly);
+	target = test::nlft_bench::prepare_target(*poly, item.degree);
+	REQUIRE(target);
+	completion = test::nlft_bench::complete_target(*target, 1.0e-3);
+	REQUIRE_FALSE(completion);
+	CHECK(completion.error().stage == "completion");
+	CHECK(completion.error().code == "InsufficientContractivityMargin");
+	CHECK_FALSE(completion.error().is_admission);
+}
+
+TEST_CASE(
+		"Solver response checks reject same-size phase and control corruption",
+		"[unit][qsp][benchmark][campaign][solver-response]") {
+	auto phase_item = small_case("phase-response");
+	auto phase_poly = test::nlft_bench::build_solver_polynomial(
+			phase_item, SolverRoute::Phases);
+	REQUIRE(phase_poly);
+	CHECK(std::holds_alternative<test::nlft_bench::monomial_poly>(*phase_poly));
+
+	auto phases =
+			test::nlft_bench::run_phase_solver_once(*phase_poly, phase_item.degree);
+	REQUIRE(phases);
+	REQUIRE(test::nlft_bench::validate_phase_report(*phases, *phase_poly));
+	auto const phase_values = phases->phases().values();
+	auto changed_phases =
+			std::vector<double>{phase_values.begin(), phase_values.end()};
+	REQUIRE_FALSE(changed_phases.empty());
+	changed_phases.front() += 0.1;
+	auto changed_phase_result = test::nlft_bench::validate_phase_response(
+			std::span<double const>{changed_phases}, *phase_poly,
+			test::nlft_bench::api::phase_response_bound(*phases));
+	CHECK_FALSE(changed_phase_result);
+
+	auto control_item = small_case("control-response");
+	control_item.canonical_coefficients_real[1] = 0.05;
+	control_item.canonical_coefficients_imag[1] = 0.02;
+	auto control_poly = test::nlft_bench::build_solver_polynomial(
+			control_item, SolverRoute::Controls);
+	REQUIRE(control_poly);
+	CHECK(std::holds_alternative<test::nlft_bench::laurent_poly>(*control_poly));
+	auto controls =
+			test::nlft_bench::run_solver_once(*control_poly, control_item.degree);
+	REQUIRE(controls);
+	auto observed_control_response = test::nlft_bench::validate_control_response(
+			controls->controls().gates, *control_poly, 5.0e-8);
+	REQUIRE(observed_control_response);
+	CHECK(*observed_control_response <= 5.0e-8);
+	REQUIRE(test::nlft_bench::validate_control_report(*controls, *control_poly));
+	auto monomial_control_poly =
+			test::nlft_bench::build_case_polynomial(control_item, "canonical");
+	REQUIRE(monomial_control_poly);
+	auto preprocessed_controls = test::nlft_bench::run_solver_once(
+			*monomial_control_poly, control_item.degree);
+	REQUIRE(preprocessed_controls);
+	CHECK(test::nlft_bench::max_abs_diff(
+						test::nlft_bench::api::reflection_target(
+								preprocessed_controls->reflection()),
+						std::get<test::nlft_bench::laurent_poly>(*control_poly)) > 1.0e-3);
+	auto changed_controls = controls->controls().gates;
+	REQUIRE_FALSE(changed_controls.empty());
+	changed_controls.front().setZero();
+	auto changed_control_result = test::nlft_bench::validate_control_response(
+			changed_controls, *control_poly,
+			test::nlft_bench::api::solver_tolerance(*controls));
+	CHECK_FALSE(changed_control_result);
+
+	auto invalid_terminal = controls->controls();
+	invalid_terminal.gates.back() =
+			(Eigen::Matrix2cd{} << 1.0, 0.0, 0.0, std::complex<double>{0.0, 1.0})
+					.finished();
+	CHECK_FALSE(
+			test::nlft_bench::validate_control_sequence(std::move(invalid_terminal)));
+}
+
+TEST_CASE("Unexpected invalid-case stages retain an untimed diagnostic row",
+          "[unit][qsp][benchmark][campaign][admission]") {
+	auto item = small_case("unexpected-stage");
+	auto context = test::nlft_bench::RowContext{
+			.run_id = "run-baseline",
+			.implementation = {.label = "baseline",
+	                       .git_commit = std::string(40, 'a'),
+	                       .git_dirty = false},
+			.corpus = {.path = "corpus.json",
+	               .sha256 = std::string(64, 'b'),
+	               .bytes = 123,
+	               .schema_version = "0.1.0",
+	               .profile = "full",
+	               .seed = 1337},
+			.provenance_sha256 = std::string(64, 'c'),
+			.build_stamp_sha256 = std::string(64, 'd'),
+			.openmp_available = false,
+			.requested_threads = std::nullopt,
+			.effective_max_threads = 1,
+			.cutoffs = std::nullopt,
+	};
+	auto row = test::nlft_bench::make_result_row(
+			context, item, Scope::InverseOnly, SolverRoute::Phases,
+			"2026-08-13T12:00:00Z");
+
+	CHECK(test::nlft_bench::finish_expected_invalid(
+			row, {.stage = "completion", .code = "ConvergenceFailure"}));
+	CHECK(row.status == "error");
+	CHECK(row.error_stage == "completion");
+	CHECK_FALSE(row.duration_ns.has_value());
 }
