@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from campaign_test_fixtures import make_fixture, write_campaign
+from campaign_test_fixtures import (
+    make_fixture,
+    make_row,
+    provenance_hash,
+    write_campaign,
+)
 from campaign_validation import ValidationError, load_campaign
+import campaign_validation as contract
 
 
 class CampaignValidationTests(unittest.TestCase):
@@ -20,6 +27,16 @@ class CampaignValidationTests(unittest.TestCase):
             campaign = load_campaign(manifest_path, results_path)
 
             self.assertEqual(len(campaign.rows), 62 * 4 * 7)
+
+    def test_default_campaign_requires_the_full_62_case_corpus(self) -> None:
+        """Catches complete-looking manifests that truncate the fixed corpus."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+
+            with self.assertRaisesRegex(ValidationError, "exactly 62 cases"):
+                load_campaign(manifest_path, results_path)
 
     def test_unknown_row_key_is_rejected(self) -> None:
         """Catches schema drift that an open-ended object validator would miss."""
@@ -46,7 +63,7 @@ class CampaignValidationTests(unittest.TestCase):
         """Catches accidental analysis of an incomplete campaign."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            manifest, rows = make_fixture(root, case_count=1)
+            manifest, rows = make_fixture(root, case_count=62)
             manifest_path, results_path = write_campaign(root, manifest, rows[:-1])
 
             with self.assertRaisesRegex(ValidationError, "missing 1 expected rows"):
@@ -69,12 +86,67 @@ class CampaignValidationTests(unittest.TestCase):
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=1)
             manifest["corpus"]["sha256"] = "0" * 64
+            for config in manifest["configurations"]:
+                config["provenance"]["method"]["corpus_sha256"] = "0" * 64
+                config["provenance_sha256"] = provenance_hash(config["provenance"])
             for row in rows:
                 row["corpus"] = copy.deepcopy(manifest["corpus"])
+                config = next(
+                    item
+                    for item in manifest["configurations"]
+                    if item["id"] == row["implementation"]["label"]
+                )
+                row["provenance_sha256"] = config["provenance_sha256"]
             manifest_path, results_path = write_campaign(root, manifest, rows[:1])
 
             with self.assertRaisesRegex(ValidationError, "corpus sha256"):
                 load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_manifest_case_metadata_must_match_the_hashed_corpus(self) -> None:
+        """Catches manifests that relabel a case without changing corpus bytes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest["cases"][0]["degree"] += 1
+            rows[0]["degree"] = manifest["cases"][0]["degree"]
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "case metadata"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_expected_invalid_set_is_derived_from_the_corpus(self) -> None:
+        """Catches arbitrary exclusion of a contractive case from timings."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=3)
+            manifest["expected_invalid"] = {
+                manifest["cases"][0]["case_id"]: "noncontractive"
+            }
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "expected_invalid"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_expected_invalid_case_must_fail_admission_in_every_scope(self) -> None:
+        """Catches an invalid case that contributes successful timing evidence."""
+        for scope in (
+            "inverse_only",
+            "completion_inverse",
+            "validated_roundtrip",
+            "solver",
+        ):
+            with self.subTest(scope=scope), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, _ = make_fixture(root, case_count=3)
+                invalid = manifest["cases"][-1]
+                baseline = manifest["configurations"][0]
+                row = make_row(manifest, baseline, invalid, scope, status="ok")
+                manifest_path, results_path = write_campaign(root, manifest, [row])
+
+                with self.assertRaisesRegex(ValidationError, "must fail admission"):
+                    load_campaign(
+                        manifest_path, results_path, allow_partial=True
+                    )
 
     def test_provenance_hash_must_match_the_manifest_configuration(self) -> None:
         """Catches rows detached from the recorded build provenance."""
@@ -86,6 +158,94 @@ class CampaignValidationTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValidationError, "provenance_sha256"):
                 load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_provenance_hash_covers_the_normalized_record(self) -> None:
+        """Catches opaque provenance hashes with no verified preimage."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest["configurations"][0]["provenance"]["host"]["cpu_model"] = (
+                "Different CPU"
+            )
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "provenance_sha256"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_comparison_environment_must_match_across_configurations(self) -> None:
+        """Catches same-host ratios computed across unlike build environments."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            candidate = manifest["configurations"][1]
+            candidate["provenance"]["compiler"]["version"] = "19.0.0"
+            candidate["provenance_sha256"] = provenance_hash(candidate["provenance"])
+            for row in rows:
+                if row["implementation"]["label"] == candidate["id"]:
+                    row["provenance_sha256"] = candidate["provenance_sha256"]
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "not comparable"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_method_hashes_cover_scope_definitions_and_tolerances(self) -> None:
+        """Catches method hashes with no validated normalized preimage."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            config = manifest["configurations"][0]
+            config["provenance"]["method"]["timing_scopes"]["solver"] = (
+                "different timer boundary"
+            )
+            config["provenance_sha256"] = provenance_hash(config["provenance"])
+            rows[0]["provenance_sha256"] = config["provenance_sha256"]
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "timing_scopes_sha256"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_release_flags_must_be_recorded(self) -> None:
+        """Catches nominal Release provenance that omits the effective flags."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            config = manifest["configurations"][0]
+            config["provenance"]["build"]["release_flags"] = []
+            config["provenance_sha256"] = provenance_hash(config["provenance"])
+            rows[0]["provenance_sha256"] = config["provenance_sha256"]
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "release_flags"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_openmp_cmake_flag_must_match_the_build_route(self) -> None:
+        """Catches OpenMP-off evidence without the disabling CMake flag."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            config = manifest["configurations"][0]
+            config["provenance"]["build"]["openmp_cmake_flag"] = (
+                "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
+            )
+            config["provenance_sha256"] = provenance_hash(config["provenance"])
+            rows[0]["provenance_sha256"] = config["provenance_sha256"]
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "openmp_cmake_flag"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_openmp_cmake_flag_is_part_of_valid_provenance(self) -> None:
+        """Catches a contract that omits how OpenMP discovery was disabled."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            self.assertEqual(len(campaign.rows), 1)
 
     def test_success_row_requires_timing_metrics_and_null_error(self) -> None:
         """Catches success rows whose status disagrees with their payload."""
@@ -126,6 +286,83 @@ class CampaignValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValidationError, "mad_ns"):
                 load_campaign(manifest_path, results_path, allow_partial=True)
 
+    def test_json_booleans_are_rejected_for_integer_fields(self) -> None:
+        """Catches Python bool/int equality weakening the JSON contract."""
+        mutations = (
+            ("manifest warmup", lambda manifest, row: manifest.__setitem__("warmup_count", True)),
+            ("row warmup", lambda manifest, row: row.__setitem__("warmup_count", True)),
+            (
+                "route threads",
+                lambda manifest, row: row["execution_route"].__setitem__(
+                    "requested_threads", True
+                ),
+            ),
+            (
+                "timing summaries",
+                lambda manifest, row: (
+                    row.__setitem__("duration_samples_ns", [1] * 5),
+                    row.__setitem__("duration_ns", True),
+                    row.__setitem__("median_ns", True),
+                    row.__setitem__("mad_ns", False),
+                ),
+            ),
+        )
+        for name, mutate in mutations:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, rows = make_fixture(root, case_count=1)
+                mutate(manifest, rows[0])
+                manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+                with self.assertRaises(ValidationError):
+                    load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_json_schema_and_manual_validator_have_exact_key_parity(self) -> None:
+        """Catches additions accepted by one contract but rejected by the other."""
+        schema_path = Path(__file__).with_name("nlft_openmp_campaign.schema.json")
+        schema = json.loads(schema_path.read_text())
+        definitions = schema["$defs"]
+        pairs = (
+            ("manifest", contract._MANIFEST_KEYS),
+            ("corpus", contract._CORPUS_KEYS),
+            ("implementation", contract._IMPLEMENTATION_KEYS),
+            ("case", contract._CASE_KEYS),
+            ("configuration", contract._CONFIGURATION_KEYS),
+            ("provenance", contract._PROVENANCE_KEYS),
+            ("host", contract._HOST_KEYS),
+            ("compiler", contract._COMPILER_KEYS),
+            ("build", contract._BUILD_KEYS),
+            ("runtime", contract._RUNTIME_KEYS),
+            ("timingScopes", contract._TIMING_SCOPE_KEYS),
+            ("tolerances", contract._TOLERANCE_KEYS),
+            ("method", contract._METHOD_KEYS),
+            ("route", contract._ROUTE_KEYS),
+            ("metrics", contract._METRIC_KEYS),
+            ("resultRow", contract._ROW_KEYS),
+        )
+        for definition, expected in pairs:
+            with self.subTest(definition=definition):
+                actual = definitions[definition]
+                self.assertFalse(actual["additionalProperties"])
+                self.assertEqual(set(actual["properties"]), expected)
+                self.assertEqual(set(actual["required"]), expected)
+        labels = [item[0] for item in contract.CONFIGURATIONS]
+        self.assertEqual(
+            definitions["configuration"]["properties"]["id"]["enum"], labels
+        )
+        self.assertEqual(
+            definitions["implementation"]["properties"]["label"]["enum"],
+            labels,
+        )
+        self.assertEqual(
+            definitions["manifest"]["properties"]["scopes"]["const"],
+            list(contract.SCOPES),
+        )
+        self.assertEqual(
+            set(definitions["resultRow"]["properties"]["status"]["enum"]),
+            {"ok", "error", "unsupported"},
+        )
+
     def test_unavailable_thread_count_can_be_recorded_as_unsupported(self) -> None:
         """Catches validators that reinterpret a host cap as a successful run."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -145,6 +382,25 @@ class CampaignValidationTests(unittest.TestCase):
             campaign = load_campaign(manifest_path, results_path, allow_partial=True)
 
             self.assertEqual(campaign.rows[0]["status"], "unsupported")
+
+    def test_unsupported_status_is_reserved_for_environment_limits(self) -> None:
+        """Catches unsupported rows that conceal a numerical failure stage."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            row = rows[6 * 4]
+            row["status"] = "unsupported"
+            row["error_stage"] = "inverse"
+            row["duration_ns"] = None
+            row["median_ns"] = None
+            row["mad_ns"] = None
+            row["duration_samples_ns"] = []
+            row["metrics"] = None
+            row["execution_route"]["effective_max_threads"] = 8
+            manifest_path, results_path = write_campaign(root, manifest, [row])
+
+            with self.assertRaisesRegex(ValidationError, "must fail environment"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
 
 
 if __name__ == "__main__":

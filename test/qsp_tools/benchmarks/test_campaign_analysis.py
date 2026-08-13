@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import csv
+import json
+import math
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
+import analyze_nlft_openmp_campaign as analysis
 from analyze_nlft_openmp_campaign import analyze_campaign
 from campaign_test_fixtures import make_fixture, make_row, write_campaign
 from campaign_validation import load_campaign
@@ -103,6 +109,7 @@ class CampaignAnalysisTests(unittest.TestCase):
             self.assertEqual(rollup["expected_invalid_count"], "1")
             self.assertEqual(summary["expected_invalid"]["cases"], 1)
             self.assertEqual(summary["expected_invalid"]["rows"], 2)
+            self.assertTrue(summary["comparability"]["same_host_build_method"])
 
     def test_paired_bootstrap_outputs_are_deterministic(self) -> None:
         """Catches an unseeded bootstrap or order-dependent seed."""
@@ -144,6 +151,64 @@ class CampaignAnalysisTests(unittest.TestCase):
                 (root / "first" / "summary.json").read_bytes(),
                 (root / "second" / "summary.json").read_bytes(),
             )
+            summary = json.loads((root / "first" / "summary.json").read_text())
+            self.assertEqual(summary["bootstrap"]["iterations"], 20_000)
+            self.assertEqual(summary["bootstrap"]["confidence"], 0.95)
+
+    def test_bootstrap_interval_is_nondegenerate_and_stratified(self) -> None:
+        """Catches one-replicate bootstrap or pooling across declared strata."""
+        pooled_low, pooled_high = analysis._bootstrap_interval(
+            {("inverse_only", "random", "Monomial"): [math.log(0.5), math.log(0.8)]},
+            "unit-pooled",
+        )
+        self.assertAlmostEqual(pooled_low, 0.5)
+        self.assertAlmostEqual(pooled_high, 0.8)
+        self.assertLess(pooled_low, pooled_high)
+
+        stratified_low, stratified_high = analysis._bootstrap_interval(
+            {
+                ("inverse_only", "random", "Monomial"): [math.log(0.5)],
+                ("inverse_only", "filter", "Chebyshev"): [math.log(0.8)],
+            },
+            "unit-stratified",
+        )
+        expected = math.sqrt(0.4)
+        self.assertAlmostEqual(stratified_low, expected)
+        self.assertAlmostEqual(stratified_high, expected)
+
+    def test_campaign_case_count_is_unique_across_scopes(self) -> None:
+        """Catches campaign rollups labeling case-scope pairs as cases."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=3)
+            baseline, candidate = manifest["configurations"][:2]
+            rows = []
+            for case in manifest["cases"][:2]:
+                for scope in manifest["scopes"][:2]:
+                    rows.extend(
+                        (
+                            make_row(
+                                manifest, baseline, case, scope, samples=[100] * 5
+                            ),
+                            make_row(
+                                manifest, candidate, case, scope, samples=[80] * 5
+                            ),
+                        )
+                    )
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+            campaign = load_campaign(manifest_path, results_path, allow_partial=True)
+            output = root / "analysis"
+
+            analyze_campaign(campaign, output)
+
+            rollup = next(
+                row
+                for row in _read_csv(output / "aggregate.csv")
+                if row["comparison_kind"] == "baseline"
+                and row["configuration"] == "candidate_openmp_off"
+                and row["group_level"] == "campaign"
+            )
+            self.assertEqual(rollup["case_count"], "2")
 
     def test_scaling_efficiency_and_stable_crossover(self) -> None:
         """Catches thread-count scaling against baseline or a transient crossover."""
@@ -201,6 +266,73 @@ class CampaignAnalysisTests(unittest.TestCase):
                 crossover["rule"],
                 "first degree faster at every tested larger degree",
             )
+
+    def test_crossover_requires_every_higher_expected_valid_pair(self) -> None:
+        """Catches a crossover inferred after dropping missing or failed evidence."""
+        for missing in (False, True):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, _ = make_fixture(root, case_count=4)
+                one_thread = manifest["configurations"][2]
+                two_threads = manifest["configurations"][3]
+                rows = []
+                ratios = (1.25, 0.75)
+                for case, ratio in zip(manifest["cases"][:2], ratios):
+                    rows.extend(
+                        (
+                            make_row(
+                                manifest,
+                                one_thread,
+                                case,
+                                "inverse_only",
+                                samples=[100] * 5,
+                            ),
+                            make_row(
+                                manifest,
+                                two_threads,
+                                case,
+                                "inverse_only",
+                                samples=[round(100 * ratio)] * 5,
+                            ),
+                        )
+                    )
+                highest = manifest["cases"][2]
+                rows.append(
+                    make_row(
+                        manifest,
+                        one_thread,
+                        highest,
+                        "inverse_only",
+                        samples=[100] * 5,
+                    )
+                )
+                if not missing:
+                    rows.append(
+                        make_row(
+                            manifest,
+                            two_threads,
+                            highest,
+                            "inverse_only",
+                            status="error",
+                            error_stage="inverse",
+                        )
+                    )
+                manifest_path, results_path = write_campaign(root, manifest, rows)
+                campaign = load_campaign(
+                    manifest_path, results_path, allow_partial=True
+                )
+
+                summary = analyze_campaign(campaign, root / "analysis")
+
+                crossover = next(
+                    item
+                    for item in summary["crossovers"]
+                    if item["configuration"] == "candidate_openmp_2"
+                    and item["scope"] == "inverse_only"
+                )
+                self.assertIsNone(crossover["degree"])
+                self.assertFalse(crossover["complete_evidence"])
+                self.assertIn("missing_or_non_ok", crossover["reason"])
 
     def test_route_status_and_metric_changes_are_reported(self) -> None:
         """Catches reports that expose timings but hide correctness or route drift."""
@@ -263,7 +395,7 @@ class CampaignAnalysisTests(unittest.TestCase):
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=1)
             manifest_path, results_path = write_campaign(root, manifest, rows)
-            campaign = load_campaign(manifest_path, results_path)
+            campaign = load_campaign(manifest_path, results_path, allow_partial=True)
             output = root / "analysis"
 
             analyze_campaign(campaign, output)
@@ -277,6 +409,113 @@ class CampaignAnalysisTests(unittest.TestCase):
                     "summary.json",
                 },
             )
+
+    def test_nonempty_output_directory_is_never_reused(self) -> None:
+        """Catches reruns that mix new results with stale artifacts."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+            campaign = load_campaign(manifest_path, results_path, allow_partial=True)
+            output = root / "analysis"
+            output.mkdir()
+            sentinel = output / "sentinel.txt"
+            sentinel.write_text("preserve me\n")
+
+            with self.assertRaisesRegex(FileExistsError, "nonempty"):
+                analyze_campaign(campaign, output)
+
+            self.assertEqual(sentinel.read_text(), "preserve me\n")
+            self.assertEqual(list(output.iterdir()), [sentinel])
+
+    def test_failed_write_publishes_no_partial_directory(self) -> None:
+        """Catches sequential output writes leaking a partial artifact set."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+            campaign = load_campaign(manifest_path, results_path, allow_partial=True)
+            output = root / "analysis"
+            real_write_csv = analysis._write_csv
+            calls = 0
+
+            def fail_second_write(path, fields, records):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError("simulated full disk")
+                return real_write_csv(path, fields, records)
+
+            with mock.patch.object(analysis, "_write_csv", fail_second_write):
+                with self.assertRaisesRegex(OSError, "simulated full disk"):
+                    analyze_campaign(campaign, output)
+
+            self.assertFalse(output.exists())
+            self.assertEqual(list(root.glob(".analysis.stage-*")), [])
+
+    def test_cli_failure_leaves_no_output_and_success_is_atomic(self) -> None:
+        """Catches CLI errors that retain stale or partial analysis outputs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+            script = Path(__file__).with_name("analyze_nlft_openmp_campaign.py")
+            invalid_rows = [dict(rows[0], unknown_measurement=1)]
+            invalid_path = root / "invalid.jsonl"
+            invalid_path.write_text(
+                "".join(json.dumps(row) + "\n" for row in invalid_rows)
+            )
+            failed_output = root / "failed-analysis"
+
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(script),
+                    "--manifest",
+                    str(manifest_path),
+                    "--input",
+                    str(invalid_path),
+                    "--output-dir",
+                    str(failed_output),
+                    "--allow-partial",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(failed.returncode, 2)
+            self.assertFalse(failed_output.exists())
+
+            published = root / "published-analysis"
+            succeeded = subprocess.run(
+                [
+                    sys.executable,
+                    str(script),
+                    "--manifest",
+                    str(manifest_path),
+                    "--input",
+                    str(results_path),
+                    "--output-dir",
+                    str(published),
+                    "--allow-partial",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(succeeded.returncode, 0, succeeded.stderr)
+            self.assertEqual(
+                {path.name for path in published.iterdir()},
+                {
+                    "per_case.csv",
+                    "aggregate.csv",
+                    "route_changes.csv",
+                    "summary.json",
+                },
+            )
+            self.assertEqual(list(root.glob(".published-analysis.stage-*")), [])
 
 
 if __name__ == "__main__":

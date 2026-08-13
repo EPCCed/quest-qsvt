@@ -9,7 +9,9 @@ import hashlib
 import json
 import math
 import random
+import shutil
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
@@ -201,11 +203,11 @@ def _pair_data(
         for scope in campaign.manifest["scopes"]:
             reference = index.get((spec["reference"], case["case_id"], scope))
             target = index.get((spec["target"], case["case_id"], scope))
-            if reference is None or target is None:
-                continue
             expected_invalid = case["case_id"] in invalid
             is_valid = (
                 not expected_invalid
+                and reference is not None
+                and target is not None
                 and reference["status"] == "ok"
                 and target["status"] == "ok"
             )
@@ -220,8 +222,10 @@ def _pair_data(
                     "degree": case["degree"],
                     "scope": scope,
                     "expected_invalid": expected_invalid,
-                    "reference_status": reference["status"],
-                    "target_status": target["status"],
+                    "reference_status": (
+                        reference["status"] if reference is not None else "missing"
+                    ),
+                    "target_status": target["status"] if target is not None else "missing",
                     "ratio": ratio,
                 }
             )
@@ -238,7 +242,9 @@ def _aggregate_record(
     source_basis: str,
 ) -> dict[str, Any]:
     valid = [pair for pair in pairs if pair["ratio"] is not None]
-    invalid_count = sum(pair["expected_invalid"] for pair in pairs)
+    invalid_count = len(
+        {pair["case_id"] for pair in pairs if pair["expected_invalid"]}
+    )
     non_ok_count = sum(
         not pair["expected_invalid"]
         and (pair["reference_status"] != "ok" or pair["target_status"] != "ok")
@@ -292,7 +298,7 @@ def _aggregate_record(
         "family": family,
         "source_basis": source_basis,
         "total_pair_count": len(pairs),
-        "case_count": len(valid),
+        "case_count": len({pair["case_id"] for pair in valid}),
         "expected_invalid_count": invalid_count,
         "non_ok_pair_count": non_ok_count,
         "geometric_mean_ratio": _format_number(ratio),
@@ -513,11 +519,39 @@ def _crossovers(
         if kind != "scaling":
             continue
         for scope in sorted({pair["scope"] for pair in pairs}):
+            expected_valid = [
+                pair
+                for pair in pairs
+                if pair["scope"] == scope and not pair["expected_invalid"]
+            ]
+            incomplete = [pair for pair in expected_valid if pair["ratio"] is None]
+            degrees = sorted({pair["degree"] for pair in expected_valid})
+            if incomplete:
+                result.append(
+                    {
+                        "configuration": configuration,
+                        "scope": scope,
+                        "degree": None,
+                        "tested_degrees": degrees,
+                        "complete_evidence": False,
+                        "reason": "missing_or_non_ok_expected_valid_evidence",
+                        "incomplete_pairs": [
+                            {
+                                "case_id": pair["case_id"],
+                                "degree": pair["degree"],
+                                "reference_status": pair["reference_status"],
+                                "target_status": pair["target_status"],
+                            }
+                            for pair in incomplete
+                        ],
+                        "rule": _CROSSOVER_RULE,
+                    }
+                )
+                continue
             by_degree: dict[int, list[float]] = defaultdict(list)
-            for pair in pairs:
-                if pair["scope"] == scope and pair["ratio"] is not None:
+            for pair in expected_valid:
+                if pair["ratio"] is not None:
                     by_degree[pair["degree"]].append(pair["ratio"])
-            degrees = sorted(by_degree)
             degree_ratios = {
                 degree: _geometric_mean(by_degree[degree]) for degree in degrees
             }
@@ -532,6 +566,9 @@ def _crossovers(
                     "scope": scope,
                     "degree": crossover,
                     "tested_degrees": degrees,
+                    "complete_evidence": True,
+                    "reason": "observed" if crossover is not None else "no_stable_speedup",
+                    "incomplete_pairs": [],
                     "rule": _CROSSOVER_RULE,
                 }
             )
@@ -549,16 +586,15 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
     """Write the four deterministic campaign analysis artifacts."""
 
     output = Path(output_directory)
-    output.mkdir(parents=True, exist_ok=True)
+    if output.exists():
+        if not output.is_dir() or any(output.iterdir()):
+            raise FileExistsError(f"output directory is nonempty or not a directory: {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
     index = _index_rows(campaign)
     per_case = _per_case_rows(campaign, index)
     aggregates, pair_sets = _aggregate_rows(campaign, index)
     changes = _change_rows(campaign, index)
     crossovers = _crossovers(pair_sets)
-
-    _write_csv(output / "per_case.csv", _PER_CASE_FIELDS, per_case)
-    _write_csv(output / "aggregate.csv", _AGGREGATE_FIELDS, aggregates)
-    _write_csv(output / "route_changes.csv", _CHANGE_FIELDS, changes)
 
     expected_invalid = set(campaign.manifest["expected_invalid"])
     invalid_rows = [row for row in campaign.rows if row["case_id"] in expected_invalid]
@@ -598,6 +634,19 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
             "method": "deterministic paired percentile bootstrap of log-ratios",
             "strata": ["scope", "family", "source_basis"],
         },
+        "comparability": {
+            "same_host_build_method": True,
+            "validated_before_pairing": True,
+            "invariants": [
+                "host",
+                "compiler",
+                "Release flags",
+                "dependency set",
+                "corpus",
+                "timing scopes",
+                "tolerances",
+            ],
+        },
         "status_counts": {
             config: dict(sorted(counts.items()))
             for config, counts in sorted(status_counts.items())
@@ -605,7 +654,6 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
         "expected_invalid": {
             "cases": len(expected_invalid),
             "rows": len(invalid_rows),
-            "unexpected_ok_rows": sum(row["status"] == "ok" for row in invalid_rows),
             "excluded_from_timing_aggregates": True,
         },
         "changes": {
@@ -622,9 +670,22 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
         "crossovers": crossovers,
         "crossover_rule": _CROSSOVER_RULE,
     }
-    (output / "summary.json").write_text(
-        json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    stage = Path(
+        tempfile.mkdtemp(prefix=f".{output.name}.stage-", dir=output.parent)
     )
+    try:
+        _write_csv(stage / "per_case.csv", _PER_CASE_FIELDS, per_case)
+        _write_csv(stage / "aggregate.csv", _AGGREGATE_FIELDS, aggregates)
+        _write_csv(stage / "route_changes.csv", _CHANGE_FIELDS, changes)
+        (stage / "summary.json").write_text(
+            json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        if output.exists():
+            output.rmdir()
+        stage.rename(output)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
     return summary
 
 

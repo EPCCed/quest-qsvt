@@ -28,6 +28,11 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def provenance_hash(provenance: dict[str, Any]) -> str:
+    encoded = json.dumps(provenance, sort_keys=True, separators=(",", ":")).encode()
+    return _sha256(encoded)
+
+
 def make_fixture(
     root: Path, case_count: int = 62
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -40,11 +45,20 @@ def make_fixture(
         }
         for index in range(case_count)
     ]
+    invalid_case_id = cases[-1]["case_id"] if case_count >= 3 else None
+    corpus_cases = [
+        {
+            **case,
+            "sup_norm_estimate": 2.0 if case["case_id"] == invalid_case_id else 0.5,
+        }
+        for case in cases
+    ]
     corpus_document = {
-        "schema_version": "1.0.0",
-        "campaign_profile": "unit-test-full",
+        "schema_version": "0.1.0",
+        "campaign_profile": "full",
         "seed": 1337,
-        "cases": cases,
+        "generation_timestamp_utc": "2026-08-13T10:00:00Z",
+        "cases": corpus_cases,
     }
     corpus_bytes = (
         json.dumps(corpus_document, sort_keys=True, separators=(",", ":")) + "\n"
@@ -56,24 +70,78 @@ def make_fixture(
         "path": corpus_path.name,
         "sha256": _sha256(corpus_bytes),
         "bytes": len(corpus_bytes),
-        "schema_version": "1.0.0",
-        "profile": "unit-test-full",
+        "schema_version": "0.1.0",
+        "profile": "full",
         "seed": 1337,
     }
     configurations = []
     for index, (config_id, available, requested) in enumerate(CONFIGURATIONS):
+        enabled = config_id.startswith("candidate_openmp_") and requested is not None
+        timing_scopes = {
+            "inverse_only": "inverse NLFT only; Weiss setup is outside the timer",
+            "completion_inverse": "Weiss completion plus inverse NLFT",
+            "validated_roundtrip": (
+                "completion, inverse, forward reconstruction, and validation"
+            ),
+            "solver": "public phase/control synthesis",
+        }
+        tolerances = {
+            "completion_error_l2": 1.0e-8,
+            "inlft_error_l2": 1.0e-8,
+            "inlft_error_linf": 1.0e-8,
+        }
+        provenance = {
+            "host": {
+                "cpu_model": "Unit Test CPU",
+                "cpu_arch": "arm64",
+                "logical_cores": 11,
+                "os_name": "macOS",
+                "os_version": "26.0",
+                "kernel_version": "25.0.0",
+            },
+            "compiler": {
+                "id": "AppleClang",
+                "version": "18.0.0",
+                "target": "arm64-apple-darwin",
+            },
+            "build": {
+                "build_type": "Release",
+                "release_flags": ["-O3", "-DNDEBUG"],
+                "dependency_set_sha256": "a" * 64,
+                "cmake_generator": "Ninja",
+                "openmp_enabled": enabled,
+                "openmp_cmake_flag": (
+                    "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
+                    if enabled
+                    else "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON"
+                ),
+            },
+            "runtime": {
+                "openmp_runtime": "libomp-20.1.0" if enabled else "unavailable",
+                "omp_dynamic": "FALSE",
+                "omp_num_threads": requested,
+            },
+            "method": {
+                "corpus_sha256": corpus["sha256"],
+                "timing_scopes": timing_scopes,
+                "timing_scopes_sha256": provenance_hash(timing_scopes),
+                "tolerances": tolerances,
+                "tolerances_sha256": provenance_hash(tolerances),
+            },
+        }
         configurations.append(
             {
                 "id": config_id,
                 "run_id": f"run-{config_id}",
                 "implementation": {
                     "label": config_id,
-                    "git_commit": f"{index + 1:040x}",
+                    "git_commit": "1" * 40 if index == 0 else "2" * 40,
                     "git_dirty": False,
                 },
                 "openmp_available": available,
                 "requested_threads": requested,
-                "provenance_sha256": f"{index + 11:064x}",
+                "provenance": provenance,
+                "provenance_sha256": provenance_hash(provenance),
             }
         )
 
@@ -87,7 +155,9 @@ def make_fixture(
         "sample_count": 5,
         "configurations": configurations,
         "cases": cases,
-        "expected_invalid": {cases[-1]["case_id"]: "noncontractive"},
+        "expected_invalid": (
+            {invalid_case_id: "noncontractive"} if invalid_case_id else {}
+        ),
     }
     rows = [
         make_row(manifest, config, case, scope)
@@ -105,10 +175,14 @@ def make_row(
     scope: str,
     *,
     samples: list[int] | None = None,
-    status: str = "ok",
+    status: str | None = None,
     error_stage: str | None = None,
     metrics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    if status is None:
+        status = "error" if case["case_id"] in manifest["expected_invalid"] else "ok"
+        if status == "error":
+            error_stage = "admission"
     samples = samples or [80, 90, 100, 130, 140]
     sorted_samples = sorted(samples)
     median = sorted_samples[len(sorted_samples) // 2]

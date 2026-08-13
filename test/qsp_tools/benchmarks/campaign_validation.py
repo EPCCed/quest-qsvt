@@ -14,6 +14,7 @@ from typing import Any, Iterable
 
 
 SCHEMA_VERSION = "0.2.0"
+FULL_CASE_COUNT = 62
 SCOPES = (
     "inverse_only",
     "completion_inverse",
@@ -42,6 +43,13 @@ _CORPUS_KEYS = {
     "profile",
     "seed",
 }
+_CORPUS_DOCUMENT_KEYS = {
+    "schema_version",
+    "campaign_profile",
+    "seed",
+    "generation_timestamp_utc",
+    "cases",
+}
 _IMPLEMENTATION_KEYS = {"label", "git_commit", "git_dirty"}
 _CASE_KEYS = {"case_id", "family", "source_basis", "degree"}
 _CONFIGURATION_KEYS = {
@@ -50,7 +58,40 @@ _CONFIGURATION_KEYS = {
     "implementation",
     "openmp_available",
     "requested_threads",
+    "provenance",
     "provenance_sha256",
+}
+_PROVENANCE_KEYS = {"host", "compiler", "build", "runtime", "method"}
+_HOST_KEYS = {
+    "cpu_model",
+    "cpu_arch",
+    "logical_cores",
+    "os_name",
+    "os_version",
+    "kernel_version",
+}
+_COMPILER_KEYS = {"id", "version", "target"}
+_BUILD_KEYS = {
+    "build_type",
+    "release_flags",
+    "dependency_set_sha256",
+    "cmake_generator",
+    "openmp_enabled",
+    "openmp_cmake_flag",
+}
+_RUNTIME_KEYS = {"openmp_runtime", "omp_dynamic", "omp_num_threads"}
+_METHOD_KEYS = {
+    "corpus_sha256",
+    "timing_scopes",
+    "timing_scopes_sha256",
+    "tolerances",
+    "tolerances_sha256",
+}
+_TIMING_SCOPE_KEYS = set(SCOPES)
+_TOLERANCE_KEYS = {
+    "completion_error_l2",
+    "inlft_error_l2",
+    "inlft_error_linf",
 }
 _MANIFEST_KEYS = {
     "schema_version",
@@ -191,6 +232,128 @@ def _hash(value: Any, where: str) -> str:
     return value
 
 
+def _nullable_thread_count(value: Any, where: str) -> int | None:
+    if value is None:
+        return None
+    count = _integer(value, where, 1)
+    if count not in {1, 2, 4, 8, 11}:
+        raise ValidationError(f"{where} must be one of 1, 2, 4, 8, or 11")
+    return count
+
+
+def _string_array(value: Any, where: str) -> list[str]:
+    if not isinstance(value, list) or not value:
+        raise ValidationError(f"{where} must be a non-empty array")
+    for index, item in enumerate(value):
+        _string(item, f"{where}[{index}]")
+    return value
+
+
+def _canonical_sha256(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _validate_provenance(
+    value: Any,
+    config_id: str,
+    expected_available: bool,
+    expected_threads: int | None,
+    corpus_sha256: str,
+) -> dict[str, Any]:
+    where = f"configuration {config_id}.provenance"
+    provenance = _exact_keys(value, _PROVENANCE_KEYS, where)
+    host = _exact_keys(provenance["host"], _HOST_KEYS, f"{where}.host")
+    for key in _HOST_KEYS - {"logical_cores"}:
+        _string(host[key], f"{where}.host.{key}")
+    _integer(host["logical_cores"], f"{where}.host.logical_cores", 1)
+
+    compiler = _exact_keys(
+        provenance["compiler"], _COMPILER_KEYS, f"{where}.compiler"
+    )
+    for key in _COMPILER_KEYS:
+        _string(compiler[key], f"{where}.compiler.{key}")
+
+    build = _exact_keys(provenance["build"], _BUILD_KEYS, f"{where}.build")
+    if build["build_type"] != "Release":
+        raise ValidationError(f"{where}.build.build_type must be Release")
+    _string_array(build["release_flags"], f"{where}.build.release_flags")
+    _hash(
+        build["dependency_set_sha256"],
+        f"{where}.build.dependency_set_sha256",
+    )
+    _string(build["cmake_generator"], f"{where}.build.cmake_generator")
+    openmp_enabled = _boolean(
+        build["openmp_enabled"], f"{where}.build.openmp_enabled"
+    )
+    if openmp_enabled is not expected_available:
+        raise ValidationError(
+            f"{where}.build.openmp_enabled disagrees with configuration route"
+        )
+    expected_cmake_flag = (
+        "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
+        if expected_available
+        else "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON"
+    )
+    if build["openmp_cmake_flag"] != expected_cmake_flag:
+        raise ValidationError(
+            f"{where}.build.openmp_cmake_flag must be {expected_cmake_flag}"
+        )
+
+    runtime = _exact_keys(
+        provenance["runtime"], _RUNTIME_KEYS, f"{where}.runtime"
+    )
+    runtime_name = _string(
+        runtime["openmp_runtime"], f"{where}.runtime.openmp_runtime"
+    )
+    if runtime["omp_dynamic"] != "FALSE":
+        raise ValidationError(f"{where}.runtime.omp_dynamic must be FALSE")
+    runtime_threads = _nullable_thread_count(
+        runtime["omp_num_threads"], f"{where}.runtime.omp_num_threads"
+    )
+    if runtime_threads != expected_threads:
+        raise ValidationError(
+            f"{where}.runtime.omp_num_threads disagrees with requested_threads"
+        )
+    if expected_available and runtime_name == "unavailable":
+        raise ValidationError(f"{where}.runtime must name the OpenMP runtime")
+    if not expected_available and runtime_name != "unavailable":
+        raise ValidationError(f"{where}.runtime.openmp_runtime must be unavailable")
+
+    method = _exact_keys(provenance["method"], _METHOD_KEYS, f"{where}.method")
+    for key in ("corpus_sha256", "timing_scopes_sha256", "tolerances_sha256"):
+        _hash(method[key], f"{where}.method.{key}")
+    if method["corpus_sha256"] != corpus_sha256:
+        raise ValidationError(f"{where}.method.corpus_sha256 disagrees with corpus")
+    timing_scopes = _exact_keys(
+        method["timing_scopes"],
+        _TIMING_SCOPE_KEYS,
+        f"{where}.method.timing_scopes",
+    )
+    for scope in SCOPES:
+        _string(timing_scopes[scope], f"{where}.method.timing_scopes.{scope}")
+    if method["timing_scopes_sha256"] != _canonical_sha256(timing_scopes):
+        raise ValidationError(
+            f"{where}.method.timing_scopes_sha256 does not hash timing_scopes"
+        )
+    tolerances = _exact_keys(
+        method["tolerances"], _TOLERANCE_KEYS, f"{where}.method.tolerances"
+    )
+    for name in _TOLERANCE_KEYS:
+        tolerance = _finite_number(
+            tolerances[name], f"{where}.method.tolerances.{name}"
+        )
+        if tolerance == 0.0:
+            raise ValidationError(
+                f"{where}.method.tolerances.{name} must be positive"
+            )
+    if method["tolerances_sha256"] != _canonical_sha256(tolerances):
+        raise ValidationError(
+            f"{where}.method.tolerances_sha256 does not hash tolerances"
+        )
+    return provenance
+
+
 def _finite_number(value: Any, where: str, minimum: float = 0.0) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValidationError(f"{where} must be a finite number >= {minimum}")
@@ -251,9 +414,9 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
         raise ValidationError(f"manifest.scopes must be {list(SCOPES)!r}")
     if result["mode"] != "canonical":
         raise ValidationError("manifest.mode must be canonical")
-    if result["warmup_count"] != 1:
+    if _integer(result["warmup_count"], "manifest.warmup_count") != 1:
         raise ValidationError("manifest.warmup_count must be 1")
-    if result["sample_count"] != 5:
+    if _integer(result["sample_count"], "manifest.sample_count") != 5:
         raise ValidationError("manifest.sample_count must be 5")
 
     cases = result["cases"]
@@ -274,6 +437,7 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
             f"manifest.configurations must contain {len(CONFIGURATIONS)} entries"
         )
     run_ids: set[str] = set()
+    checked_configs: list[dict[str, Any]] = []
     for index, (config, expected) in enumerate(zip(configs, CONFIGURATIONS)):
         checked = _exact_keys(
             config, _CONFIGURATION_KEYS, f"manifest.configurations[{index}]"
@@ -294,18 +458,85 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
             raise ValidationError(
                 f"configuration {expected_id} implementation.label must match its id"
             )
-        if checked["openmp_available"] is not expected_available:
+        openmp_available = _boolean(
+            checked["openmp_available"],
+            f"configuration {expected_id}.openmp_available",
+        )
+        if openmp_available is not expected_available:
             raise ValidationError(
                 f"configuration {expected_id}.openmp_available has the wrong value"
             )
-        if checked["requested_threads"] != expected_threads:
+        requested_threads = _nullable_thread_count(
+            checked["requested_threads"],
+            f"configuration {expected_id}.requested_threads",
+        )
+        if requested_threads != expected_threads:
             raise ValidationError(
                 f"configuration {expected_id}.requested_threads must be {expected_threads}"
             )
-        _hash(
+        provenance = _validate_provenance(
+            checked["provenance"],
+            expected_id,
+            expected_available,
+            expected_threads,
+            corpus["sha256"],
+        )
+        provenance_sha256 = _hash(
             checked["provenance_sha256"],
             f"configuration {expected_id}.provenance_sha256",
         )
+        if provenance_sha256 != _canonical_sha256(provenance):
+            raise ValidationError(
+                f"configuration {expected_id}.provenance_sha256 does not hash provenance"
+            )
+        checked_configs.append(checked)
+
+    baseline_provenance = checked_configs[0]["provenance"]
+    comparison_environment = {
+        "host": baseline_provenance["host"],
+        "compiler": baseline_provenance["compiler"],
+        "build": {
+            key: baseline_provenance["build"][key]
+            for key in _BUILD_KEYS - {"openmp_enabled", "openmp_cmake_flag"}
+        },
+        "method": baseline_provenance["method"],
+    }
+    for config in checked_configs[1:]:
+        provenance = config["provenance"]
+        candidate_environment = {
+            "host": provenance["host"],
+            "compiler": provenance["compiler"],
+            "build": {
+                key: provenance["build"][key]
+                for key in _BUILD_KEYS - {"openmp_enabled", "openmp_cmake_flag"}
+            },
+            "method": provenance["method"],
+        }
+        if candidate_environment != comparison_environment:
+            raise ValidationError(
+                f"configuration {config['id']} is not comparable to baseline"
+            )
+    candidate_source = {
+        key: checked_configs[1]["implementation"][key]
+        for key in ("git_commit", "git_dirty")
+    }
+    for config in checked_configs[2:]:
+        source = {
+            key: config["implementation"][key]
+            for key in ("git_commit", "git_dirty")
+        }
+        if source != candidate_source:
+            raise ValidationError(
+                f"configuration {config['id']} does not use the candidate source"
+            )
+    enabled_runtime = checked_configs[2]["provenance"]["runtime"][
+        "openmp_runtime"
+    ]
+    for config in checked_configs[3:]:
+        if config["provenance"]["runtime"]["openmp_runtime"] != enabled_runtime:
+            raise ValidationError(
+                f"configuration {config['id']} uses a different OpenMP runtime"
+            )
 
     expected_invalid = result["expected_invalid"]
     if not isinstance(expected_invalid, dict):
@@ -335,6 +566,58 @@ def _validate_manifest(manifest: Any, manifest_path: Path) -> dict[str, Any]:
         raise ValidationError(
             f"corpus sha256 mismatch: manifest={corpus['sha256']} actual={actual_hash}"
         )
+    document = _exact_keys(
+        _read_json(corpus_path), _CORPUS_DOCUMENT_KEYS, "corpus document"
+    )
+    document_schema = _string(
+        document["schema_version"], "corpus document schema_version"
+    )
+    if document_schema != corpus["schema_version"]:
+        raise ValidationError("corpus document schema_version disagrees with manifest")
+    document_profile = _string(
+        document["campaign_profile"], "corpus document campaign_profile"
+    )
+    if document_profile != corpus["profile"]:
+        raise ValidationError("corpus document campaign_profile disagrees with manifest")
+    document_seed = _integer(document["seed"], "corpus document seed")
+    if document_seed != corpus["seed"]:
+        raise ValidationError("corpus document seed disagrees with manifest")
+    _string(document["generation_timestamp_utc"], "corpus generation_timestamp_utc")
+    document_cases = document["cases"]
+    if not isinstance(document_cases, list):
+        raise ValidationError("corpus document cases must be an array")
+    corpus_metadata = []
+    derived_expected_invalid: dict[str, str] = {}
+    for index, case in enumerate(document_cases):
+        if not isinstance(case, dict):
+            raise ValidationError(f"corpus case {index} must be an object")
+        metadata = {}
+        for key in _CASE_KEYS:
+            if key not in case:
+                raise ValidationError(f"corpus case {index} is missing {key}")
+            metadata[key] = case[key]
+        corpus_metadata.append(_validate_case(metadata, f"corpus case {index}"))
+        if "sup_norm_estimate" not in case:
+            raise ValidationError(
+                f"corpus case {index} is missing sup_norm_estimate"
+            )
+        sup_norm = _finite_number(
+            case["sup_norm_estimate"],
+            f"corpus case {index}.sup_norm_estimate",
+        )
+        if sup_norm > 1.0:
+            derived_expected_invalid[metadata["case_id"]] = "noncontractive"
+    if len(corpus_metadata) != len(result["cases"]):
+        raise ValidationError(
+            "corpus case count disagrees with manifest: "
+            f"corpus={len(corpus_metadata)} manifest={len(result['cases'])}"
+        )
+    if corpus_metadata != result["cases"]:
+        raise ValidationError("corpus case metadata disagrees with manifest")
+    if result["expected_invalid"] != derived_expected_invalid:
+        raise ValidationError(
+            "manifest.expected_invalid must exactly match noncontractive corpus cases"
+        )
     return result
 
 
@@ -350,9 +633,15 @@ def _validate_route(
     value: Any, config: dict[str, Any], status: str, where: str
 ) -> dict[str, Any]:
     route = _exact_keys(value, _ROUTE_KEYS, where)
-    if route["openmp_available"] is not config["openmp_available"]:
+    route_available = _boolean(
+        route["openmp_available"], f"{where}.openmp_available"
+    )
+    if route_available is not config["openmp_available"]:
         raise ValidationError(f"{where}.openmp_available disagrees with manifest")
-    if route["requested_threads"] != config["requested_threads"]:
+    route_threads = _nullable_thread_count(
+        route["requested_threads"], f"{where}.requested_threads"
+    )
+    if route_threads != config["requested_threads"]:
         raise ValidationError(f"{where}.requested_threads disagrees with manifest")
     expected_effective = config["requested_threads"] or 1
     effective = _integer(
@@ -369,7 +658,12 @@ def _validate_route(
         raise ValidationError(
             f"{where}.effective_max_threads must be {expected_effective}"
         )
-    if route["task_cutoff_coefficients"] != 2048:
+    cutoff = _integer(
+        route["task_cutoff_coefficients"],
+        f"{where}.task_cutoff_coefficients",
+        1,
+    )
+    if cutoff != 2048:
         raise ValidationError(f"{where}.task_cutoff_coefficients must be 2048")
     phases = route["phases"]
     if not isinstance(phases, list):
@@ -416,10 +710,13 @@ def _validate_row(
     if row["corpus"] != manifest["corpus"]:
         raise ValidationError(f"{where}.corpus disagrees with manifest")
 
-    case_id = row["case_id"]
+    case_id = _string(row["case_id"], f"{where}.case_id")
     if case_id not in cases:
         raise ValidationError(f"{where} has unknown case_id {case_id!r}")
     case = cases[case_id]
+    _string(row["family"], f"{where}.family")
+    _string(row["source_basis"], f"{where}.source_basis")
+    _integer(row["degree"], f"{where}.degree")
     for key in ("family", "source_basis", "degree"):
         if row[key] != case[key]:
             raise ValidationError(f"{where}.{key} disagrees with manifest")
@@ -428,13 +725,26 @@ def _validate_row(
         raise ValidationError(f"{where}.scope is not a supported timing scope")
     if row["mode"] != "canonical":
         raise ValidationError(f"{where}.mode must be canonical")
-    if row["warmup_count"] != 1:
+    if _integer(row["warmup_count"], f"{where}.warmup_count") != 1:
         raise ValidationError(f"{where}.warmup_count must be 1")
-    if row["sample_count"] != 5:
+    if _integer(row["sample_count"], f"{where}.sample_count") != 5:
         raise ValidationError(f"{where}.sample_count must be 5")
     status = row["status"]
     if status not in {"ok", "error", "unsupported"}:
         raise ValidationError(f"{where}.status is unsupported")
+    if status == "unsupported" and row["error_stage"] != "environment":
+        raise ValidationError(f"{where} unsupported row must fail environment")
+    is_expected_invalid = case_id in manifest["expected_invalid"]
+    if is_expected_invalid:
+        if status == "unsupported":
+            if row["error_stage"] != "environment":
+                raise ValidationError(
+                    f"{where} unsupported expected-invalid case must fail environment"
+                )
+        elif status != "error" or row["error_stage"] != "admission":
+            raise ValidationError(
+                f"{where} expected-invalid case must fail admission"
+            )
     _validate_route(
         row["execution_route"], config, status, f"{where}.execution_route"
     )
@@ -454,15 +764,18 @@ def _validate_row(
         for index, sample in enumerate(samples):
             _integer(sample, f"{where}.duration_samples_ns[{index}]", 1)
         expected_median, expected_mad = median_and_mad(samples)
-        if row["median_ns"] != expected_median:
+        median_ns = _integer(row["median_ns"], f"{where}.median_ns", 1)
+        duration_ns = _integer(row["duration_ns"], f"{where}.duration_ns", 1)
+        mad_ns = _integer(row["mad_ns"], f"{where}.mad_ns")
+        if median_ns != expected_median:
             raise ValidationError(
                 f"{where}.median_ns must equal raw-sample median {expected_median}"
             )
-        if row["duration_ns"] != expected_median:
+        if duration_ns != expected_median:
             raise ValidationError(
                 f"{where}.duration_ns must alias median_ns {expected_median}"
             )
-        if row["mad_ns"] != expected_mad:
+        if mad_ns != expected_mad:
             raise ValidationError(
                 f"{where}.mad_ns must equal unscaled raw-sample MAD {expected_mad}"
             )
@@ -490,6 +803,12 @@ def load_campaign(
     manifest_file = Path(manifest_path)
     results_file = Path(results_path)
     manifest = _validate_manifest(_read_json(manifest_file), manifest_file)
+    if not allow_partial and len(manifest["cases"]) != FULL_CASE_COUNT:
+        raise ValidationError(
+            f"complete campaigns must enumerate exactly {FULL_CASE_COUNT} cases"
+        )
+    if not allow_partial and manifest["corpus"]["profile"] != "full":
+        raise ValidationError("complete campaigns require the full corpus profile")
     raw_rows = _read_jsonl(results_file)
     configs = {config["id"]: config for config in manifest["configurations"]}
     cases = {case["case_id"]: case for case in manifest["cases"]}
