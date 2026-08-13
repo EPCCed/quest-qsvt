@@ -107,12 +107,18 @@ def make_fixture(
                 "id": "AppleClang",
                 "version": "18.0.0",
                 "target": "arm64-apple-darwin",
+                "c_executable": "/opt/homebrew/opt/llvm/bin/clang",
+                "cxx_executable": "/opt/homebrew/opt/llvm/bin/clang++",
             },
             "build": {
                 "build_type": "Release",
                 "release_flags": ["-O3", "-DNDEBUG"],
                 "dependency_set_sha256": "a" * 64,
                 "cmake_generator": "Ninja",
+                "vcpkg_toolchain_file": "/opt/vcpkg/scripts/buildsystems/vcpkg.cmake",
+                "vcpkg_installed_dir": "/opt/campaign/vcpkg-installed",
+                "vcpkg_target_triplet": "arm64-osx",
+                "dependency_manifest_dir": "/opt/campaign/dependency-manifest",
                 "openmp_enabled": enabled,
                 "openmp_cmake_flag": (
                     "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
@@ -127,6 +133,8 @@ def make_fixture(
             },
             "method": {
                 "corpus_sha256": corpus["sha256"],
+                "harness_source_sha256": "d" * 64,
+                "baseline_adapter_cmake_sha256": "e" * 64,
                 "timing_scopes": timing_scopes,
                 "timing_scopes_sha256": provenance_hash(timing_scopes),
                 "tolerances": tolerances,
@@ -239,6 +247,8 @@ def make_row(
             "requested_threads": requested,
             "effective_max_threads": effective,
             "task_cutoff_coefficients": 2048,
+            "weiss_pointwise_cutoff": 16384,
+            "weiss_residual_pair_cutoff": 65536,
             "phases": ["admission", "weiss", "nlft"],
         },
         "metrics": metrics,

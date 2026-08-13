@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,7 +23,7 @@
 
 namespace test::nlft_bench {
 
-inline constexpr std::string_view k_schema_version = "0.1.0";
+inline constexpr std::string_view k_schema_version = "0.2.0";
 
 struct Corpus {
 	std::string schema_version;
@@ -32,22 +33,54 @@ struct Corpus {
 	std::vector<CorpusCase> cases;
 };
 
+struct Implementation {
+	std::string label;
+	std::string git_commit;
+	bool git_dirty = false;
+};
+
+struct CorpusEvidence {
+	std::string path;
+	std::string sha256;
+	std::uint64_t bytes = 0;
+	std::string schema_version;
+	std::string profile;
+	std::uint64_t seed = 0;
+};
+
+struct ExecutionRoute {
+	bool openmp_available = false;
+	std::optional<std::uint32_t> requested_threads;
+	std::uint32_t effective_max_threads = 1;
+	std::uint32_t task_cutoff_coefficients = 2048;
+	std::uint32_t weiss_pointwise_cutoff = 16384;
+	std::uint32_t weiss_residual_pair_cutoff = 65536;
+	std::vector<std::string> phases;
+};
+
 struct ResultRow {
 	std::string schema_version = std::string{k_schema_version};
-	std::string language = "cpp";
-	std::string pipeline;
+	std::string run_id;
+	Implementation implementation;
+	CorpusEvidence corpus;
 	std::string case_id;
+	std::string family;
+	std::string source_basis;
+	int degree = 0;
+	std::string scope;
+	std::string mode = "canonical";
 	std::string status = "ok";
-	std::uint64_t duration_ns = 0;
-	double completion_error_l2 = 0.0;
-	double inlft_error_l2 = 0.0;
-	double inlft_error_linf = 0.0;
-	std::uint64_t gamma_count = 0;
-	std::string message;
-	std::map<std::string, std::string> tool_versions;
-	std::string timestamp_utc;
-	std::uint32_t repeat = 1;
+	std::optional<std::string> error_stage;
+	std::optional<std::uint64_t> duration_ns;
+	std::optional<std::uint64_t> median_ns;
+	std::optional<std::uint64_t> mad_ns;
+	std::uint32_t warmup_count = 1;
+	std::uint32_t sample_count = 5;
 	std::vector<std::uint64_t> duration_samples_ns;
+	ExecutionRoute execution_route;
+	std::optional<BenchMetrics> metrics;
+	std::string provenance_sha256;
+	std::string timestamp_utc;
 };
 
 inline auto now_utc() -> std::string {
@@ -197,38 +230,112 @@ struct meta<test::nlft_bench::Corpus> {
 };
 
 template <>
-struct meta<test::nlft_bench::ResultRow> {
-	using T = test::nlft_bench::ResultRow;
-	static constexpr auto value = object("schema_version",
+struct meta<test::nlft_bench::Implementation> {
+	using T = test::nlft_bench::Implementation;
+	static constexpr auto value = object("label",
+	                                     &T::label,
+	                                     "git_commit",
+	                                     &T::git_commit,
+	                                     "git_dirty",
+	                                     &T::git_dirty);
+};
+
+template <>
+struct meta<test::nlft_bench::CorpusEvidence> {
+	using T = test::nlft_bench::CorpusEvidence;
+	static constexpr auto value = object("path",
+	                                     &T::path,
+	                                     "sha256",
+	                                     &T::sha256,
+	                                     "bytes",
+	                                     &T::bytes,
+	                                     "schema_version",
 	                                     &T::schema_version,
-	                                     "language",
-	                                     &T::language,
-	                                     "pipeline",
-	                                     &T::pipeline,
-	                                     "case_id",
-	                                     &T::case_id,
-	                                     "status",
-	                                     &T::status,
-	                                     "duration_ns",
-	                                     &T::duration_ns,
-	                                     "completion_error_l2",
+	                                     "profile",
+	                                     &T::profile,
+	                                     "seed",
+	                                     &T::seed);
+};
+
+template <>
+struct meta<test::nlft_bench::ExecutionRoute> {
+	using T = test::nlft_bench::ExecutionRoute;
+	static constexpr auto value = object("openmp_available",
+	                                     &T::openmp_available,
+	                                     "requested_threads",
+	                                     &T::requested_threads,
+	                                     "effective_max_threads",
+	                                     &T::effective_max_threads,
+	                                     "task_cutoff_coefficients",
+	                                     &T::task_cutoff_coefficients,
+	                                     "weiss_pointwise_cutoff",
+	                                     &T::weiss_pointwise_cutoff,
+	                                     "weiss_residual_pair_cutoff",
+	                                     &T::weiss_residual_pair_cutoff,
+	                                     "phases",
+	                                     &T::phases);
+};
+
+template <>
+struct meta<test::nlft_bench::BenchMetrics> {
+	using T = test::nlft_bench::BenchMetrics;
+	static constexpr auto value = object("completion_error_l2",
 	                                     &T::completion_error_l2,
 	                                     "inlft_error_l2",
 	                                     &T::inlft_error_l2,
 	                                     "inlft_error_linf",
 	                                     &T::inlft_error_linf,
 	                                     "gamma_count",
-	                                     &T::gamma_count,
-	                                     "message",
-	                                     &T::message,
-	                                     "tool_versions",
-	                                     &T::tool_versions,
-	                                     "timestamp_utc",
-	                                     &T::timestamp_utc,
-	                                     "repeat",
-	                                     &T::repeat,
+	                                     &T::gamma_count);
+};
+
+template <>
+struct meta<test::nlft_bench::ResultRow> {
+	using T = test::nlft_bench::ResultRow;
+	static constexpr auto value = object("schema_version",
+	                                     &T::schema_version,
+	                                     "run_id",
+	                                     &T::run_id,
+	                                     "implementation",
+	                                     &T::implementation,
+	                                     "corpus",
+	                                     &T::corpus,
+	                                     "case_id",
+	                                     &T::case_id,
+	                                     "family",
+	                                     &T::family,
+	                                     "source_basis",
+	                                     &T::source_basis,
+	                                     "degree",
+	                                     &T::degree,
+	                                     "scope",
+	                                     &T::scope,
+	                                     "mode",
+	                                     &T::mode,
+	                                     "status",
+	                                     &T::status,
+	                                     "error_stage",
+	                                     &T::error_stage,
+	                                     "duration_ns",
+	                                     &T::duration_ns,
+	                                     "median_ns",
+	                                     &T::median_ns,
+	                                     "mad_ns",
+	                                     &T::mad_ns,
+	                                     "warmup_count",
+	                                     &T::warmup_count,
+	                                     "sample_count",
+	                                     &T::sample_count,
 	                                     "duration_samples_ns",
-	                                     &T::duration_samples_ns);
+	                                     &T::duration_samples_ns,
+	                                     "execution_route",
+	                                     &T::execution_route,
+	                                     "metrics",
+	                                     &T::metrics,
+	                                     "provenance_sha256",
+	                                     &T::provenance_sha256,
+	                                     "timestamp_utc",
+	                                     &T::timestamp_utc);
 };
 
 }  // namespace glz

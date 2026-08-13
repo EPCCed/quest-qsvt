@@ -708,6 +708,7 @@ target_sources(
 qsp_add_test_headers(
 	nlft_bench_harness
 	nlft_bench_headers
+	nlft_bench_campaign.hpp
 	nlft_bench_models.hpp
 	nlft_bench_io.hpp
 )
@@ -724,6 +725,50 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+)
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(nlft_bench_harness PRIVATE OpenMP::OpenMP_CXX)
+endif()
+
+add_executable(unit_tests_nlft_bench_campaign)
+target_sources(
+	unit_tests_nlft_bench_campaign
+	PRIVATE nlft_bench_campaign_tests.cpp
+)
+qsp_add_test_headers(
+	unit_tests_nlft_bench_campaign
+	nlft_bench_campaign_test_headers
+	nlft_bench_campaign.hpp
+	nlft_bench_models.hpp
+	nlft_bench_io.hpp
+)
+target_link_libraries(
+	unit_tests_nlft_bench_campaign
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					quest_qsvt::quest_test_support
+					Eigen3::Eigen
+					fmt::fmt-header-only
+					spdlog::spdlog_header_only
+					range-v3::range-v3
+					glaze::glaze
+					quest_qsvt::qsvt_config
+					quest_qsvt::utilities
+					quest_qsvt::qsp_tools
+)
+catch_discover_tests(
+	unit_tests_nlft_bench_campaign
+	TEST_PREFIX
+	"unittests.nlft_bench_campaign."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.nlft_bench_campaign."
+	OUTPUT_SUFFIX
+	.xml
 )
 
 add_executable(unit_tests_weiss)

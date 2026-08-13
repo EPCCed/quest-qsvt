@@ -33,6 +33,8 @@ _PER_CASE_FIELDS = [
     "status",
     "error_stage",
     "expected_invalid",
+    "correctness_pass",
+    "correctness_violations",
     "median_ns",
     "mad_ns",
     "normalized_mad",
@@ -110,6 +112,12 @@ def _format_bool(value: bool | None) -> str:
     if value is None:
         return ""
     return "true" if value else "false"
+
+
+def _algorithmic_route(row: dict[str, Any]) -> tuple[str, ...]:
+    """Return route semantics, excluding the intentionally varied runtime shape."""
+
+    return tuple(row["execution_route"]["phases"])
 
 
 def _geometric_mean(values: Iterable[float]) -> float:
@@ -367,6 +375,9 @@ def _per_case_rows(
     campaign: Campaign, index: dict[tuple[str, str, str], dict[str, Any]]
 ) -> list[dict[str, Any]]:
     invalid = set(campaign.manifest["expected_invalid"])
+    tolerances = campaign.manifest["configurations"][0]["provenance"]["method"][
+        "tolerances"
+    ]
     config_order = [config["id"] for config in campaign.manifest["configurations"]]
     result = []
     for scope in campaign.manifest["scopes"]:
@@ -396,6 +407,24 @@ def _per_case_rows(
                             threads = row["execution_route"]["requested_threads"]
                             efficiency = scaling_speedup / threads
                 metrics = row["metrics"] or {}
+                correctness_violations = []
+                if not expected_invalid:
+                    if row["status"] != "ok":
+                        correctness_violations.append(f"status:{row['status']}")
+                    else:
+                        correctness_violations.extend(
+                            key
+                            for key, limit in tolerances.items()
+                            if metrics[key] > limit
+                        )
+                    if config_id != "baseline" and baseline is not None:
+                        if row["status"] != baseline["status"]:
+                            correctness_violations.append("status_changed")
+                        if row["error_stage"] != baseline["error_stage"]:
+                            correctness_violations.append("error_stage_changed")
+                        if _algorithmic_route(row) != _algorithmic_route(baseline):
+                            correctness_violations.append("route_changed")
+                correctness_pass = expected_invalid or not correctness_violations
                 normalized_mad = None
                 if row["status"] == "ok":
                     normalized_mad = row["mad_ns"] / row["median_ns"]
@@ -410,6 +439,8 @@ def _per_case_rows(
                         "status": row["status"],
                         "error_stage": row["error_stage"] or "",
                         "expected_invalid": _format_bool(expected_invalid),
+                        "correctness_pass": _format_bool(correctness_pass),
+                        "correctness_violations": ";".join(correctness_violations),
                         "median_ns": _format_number(row["median_ns"]),
                         "mad_ns": _format_number(row["mad_ns"]),
                         "normalized_mad": _format_number(normalized_mad),
@@ -472,7 +503,8 @@ def _change_rows(
                 if candidate is None:
                     continue
                 changes = {
-                    "route": candidate["execution_route"] != baseline["execution_route"],
+                    "route": _algorithmic_route(candidate)
+                    != _algorithmic_route(baseline),
                     "status": candidate["status"] != baseline["status"],
                     "error_stage": candidate["error_stage"] != baseline["error_stage"],
                     "metrics": candidate["metrics"] != baseline["metrics"],
@@ -596,6 +628,22 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
     changes = _change_rows(campaign, index)
     crossovers = _crossovers(pair_sets)
 
+    correctness_rows = [
+        row for row in per_case if row["expected_invalid"] != "true"
+    ]
+    correctness_failures = [
+        row for row in correctness_rows if row["correctness_pass"] != "true"
+    ]
+    correctness_violations = [
+        {
+            "configuration": row["configuration"],
+            "case_id": row["case_id"],
+            "scope": row["scope"],
+            "violations": row["correctness_violations"].split(";"),
+        }
+        for row in correctness_failures
+    ]
+
     expected_invalid = set(campaign.manifest["expected_invalid"])
     invalid_rows = [row for row in campaign.rows if row["case_id"] in expected_invalid]
     status_counts: dict[str, Counter[str]] = defaultdict(Counter)
@@ -659,6 +707,16 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
             "cases": len(expected_invalid),
             "rows": len(invalid_rows),
             "excluded_from_timing_aggregates": True,
+        },
+        "correctness": {
+            "pass": not correctness_failures,
+            "evaluated_rows": len(correctness_rows),
+            "failed_rows": len(correctness_failures),
+            "tolerances": campaign.manifest["configurations"][0]["provenance"][
+                "method"
+            ]["tolerances"],
+            "violations": correctness_violations,
+            "performance_is_ci_gate": False,
         },
         "changes": {
             "rows": len(changes),

@@ -20,6 +20,37 @@ import campaign_validation as contract
 
 
 class CampaignValidationTests(unittest.TestCase):
+    def test_method_pins_shared_harness_and_baseline_adapter_sources(self) -> None:
+        """Catches baseline/candidate timings from unrecorded harness code."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            campaign = load_campaign(manifest_path, results_path, allow_partial=True)
+
+            method = campaign.manifest["configurations"][0]["provenance"]["method"]
+            self.assertEqual(method["harness_source_sha256"], "d" * 64)
+            self.assertEqual(method["baseline_adapter_cmake_sha256"], "e" * 64)
+
+    def test_changed_harness_hash_breaks_same_method_comparability(self) -> None:
+        """Catches a candidate measured with a different timing implementation."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            candidate = manifest["configurations"][1]
+            candidate["provenance"]["method"]["harness_source_sha256"] = "f" * 64
+            candidate["provenance_sha256"] = provenance_hash(
+                candidate["provenance"]
+            )
+            rows[0]["provenance_sha256"] = manifest["configurations"][0][
+                "provenance_sha256"
+            ]
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "not comparable"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
     def test_manifest_pins_clean_source_commits_and_openmp_runtime(self) -> None:
         """Catches contracts that cannot reproduce the exact compared sources."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -281,6 +312,26 @@ class CampaignValidationTests(unittest.TestCase):
                         manifest_path, results_path, allow_partial=True
                     )
 
+    def test_expected_invalid_row_rejects_a_non_admission_failure_stage(self) -> None:
+        """Catches hand-written rows that bypass the admission contract."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=3)
+            invalid = manifest["cases"][-1]
+            baseline = manifest["configurations"][0]
+            row = make_row(
+                manifest,
+                baseline,
+                invalid,
+                "inverse_only",
+                status="error",
+                error_stage="inverse",
+            )
+            manifest_path, results_path = write_campaign(root, manifest, [row])
+
+            with self.assertRaisesRegex(ValidationError, "must fail admission"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
     def test_provenance_hash_must_match_the_manifest_configuration(self) -> None:
         """Catches rows detached from the recorded build provenance."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -480,6 +531,30 @@ class CampaignValidationTests(unittest.TestCase):
                 with self.assertRaises(ValidationError):
                     load_campaign(manifest_path, results_path, allow_partial=True)
 
+    def test_dependency_paths_and_triplet_are_exact_comparison_invariants(self) -> None:
+        """Catches baseline/candidate builds using different vcpkg inputs."""
+        fields = {
+            "vcpkg_toolchain_file": "/different/vcpkg.cmake",
+            "vcpkg_installed_dir": "/different/vcpkg-installed",
+            "vcpkg_target_triplet": "x64-osx",
+            "dependency_manifest_dir": "/different/dependency-manifest",
+        }
+        for field, value in fields.items():
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, rows = make_fixture(root, case_count=1)
+                candidate = manifest["configurations"][1]
+                candidate["provenance"]["build"][field] = value
+                candidate["provenance_sha256"] = provenance_hash(
+                    candidate["provenance"]
+                )
+                manifest_path, results_path = write_campaign(
+                    root, manifest, rows[:1]
+                )
+
+                with self.assertRaisesRegex(ValidationError, "not comparable"):
+                    load_campaign(manifest_path, results_path, allow_partial=True)
+
     def test_json_schema_and_manual_validator_have_exact_key_parity(self) -> None:
         """Catches additions accepted by one contract but rejected by the other."""
         schema_path = Path(__file__).with_name("nlft_openmp_campaign.schema.json")
@@ -554,6 +629,23 @@ class CampaignValidationTests(unittest.TestCase):
             campaign = load_campaign(manifest_path, results_path, allow_partial=True)
 
             self.assertEqual(campaign.rows[0]["status"], "unsupported")
+
+    def test_all_automatic_task_cutoffs_are_fixed_by_the_protocol(self) -> None:
+        """Catches rows that conceal a different NLFT or Weiss task policy."""
+        mutations = (
+            ("task_cutoff_coefficients", 2049),
+            ("weiss_pointwise_cutoff", 16385),
+            ("weiss_residual_pair_cutoff", 65537),
+        )
+        for field, value in mutations:
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest, rows = make_fixture(root, case_count=1)
+                rows[0]["execution_route"][field] = value
+                manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+
+                with self.assertRaisesRegex(ValidationError, field):
+                    load_campaign(manifest_path, results_path, allow_partial=True)
 
     def test_unsupported_status_is_reserved_for_environment_limits(self) -> None:
         """Catches unsupported rows that conceal a numerical failure stage."""

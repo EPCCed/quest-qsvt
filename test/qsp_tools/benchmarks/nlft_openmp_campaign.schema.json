@@ -92,11 +92,13 @@
     "compiler": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "version", "target"],
+      "required": ["id", "version", "target", "c_executable", "cxx_executable"],
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "version": {"type": "string", "minLength": 1},
-        "target": {"type": "string", "minLength": 1}
+        "target": {"type": "string", "minLength": 1},
+        "c_executable": {"type": "string", "pattern": "^/"},
+        "cxx_executable": {"type": "string", "pattern": "^/"}
       }
     },
     "build": {
@@ -107,6 +109,10 @@
         "release_flags",
         "dependency_set_sha256",
         "cmake_generator",
+        "vcpkg_toolchain_file",
+        "vcpkg_installed_dir",
+        "vcpkg_target_triplet",
+        "dependency_manifest_dir",
         "openmp_enabled",
         "openmp_cmake_flag"
       ],
@@ -119,6 +125,10 @@
         },
         "dependency_set_sha256": {"$ref": "#/$defs/sha256"},
         "cmake_generator": {"type": "string", "minLength": 1},
+        "vcpkg_toolchain_file": {"type": "string", "pattern": "^/"},
+        "vcpkg_installed_dir": {"type": "string", "pattern": "^/"},
+        "vcpkg_target_triplet": {"type": "string", "minLength": 1},
+        "dependency_manifest_dir": {"type": "string", "pattern": "^/"},
         "openmp_enabled": {"type": "boolean"},
         "openmp_cmake_flag": {
           "enum": [
@@ -181,6 +191,8 @@
       "additionalProperties": false,
       "required": [
         "corpus_sha256",
+        "harness_source_sha256",
+        "baseline_adapter_cmake_sha256",
         "timing_scopes",
         "timing_scopes_sha256",
         "tolerances",
@@ -188,6 +200,8 @@
       ],
       "properties": {
         "corpus_sha256": {"$ref": "#/$defs/sha256"},
+        "harness_source_sha256": {"$ref": "#/$defs/sha256"},
+        "baseline_adapter_cmake_sha256": {"$ref": "#/$defs/sha256"},
         "timing_scopes": {"$ref": "#/$defs/timingScopes"},
         "timing_scopes_sha256": {"$ref": "#/$defs/sha256"},
         "tolerances": {"$ref": "#/$defs/tolerances"},
@@ -260,6 +274,8 @@
         "requested_threads",
         "effective_max_threads",
         "task_cutoff_coefficients",
+        "weiss_pointwise_cutoff",
+        "weiss_residual_pair_cutoff",
         "phases"
       ],
       "properties": {
@@ -270,6 +286,8 @@
         },
         "effective_max_threads": {"type": "integer", "minimum": 1},
         "task_cutoff_coefficients": {"const": 2048},
+        "weiss_pointwise_cutoff": {"const": 16384},
+        "weiss_residual_pair_cutoff": {"const": 65536},
         "phases": {
           "type": "array",
           "uniqueItems": true,

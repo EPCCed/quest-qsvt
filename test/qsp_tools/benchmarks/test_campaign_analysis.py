@@ -357,16 +357,18 @@ class CampaignAnalysisTests(unittest.TestCase):
                 error_stage="environment",
             )
             unsupported["execution_route"]["effective_max_threads"] = 1
+            changed_route = make_row(
+                manifest,
+                threaded,
+                case_a,
+                "solver",
+                samples=[60] * 5,
+                metrics=changed_metrics,
+            )
+            changed_route["execution_route"]["phases"] = ["different_solver_route"]
             rows = [
                 make_row(manifest, baseline, case_a, "solver", samples=[100] * 5),
-                make_row(
-                    manifest,
-                    threaded,
-                    case_a,
-                    "solver",
-                    samples=[60] * 5,
-                    metrics=changed_metrics,
-                ),
+                changed_route,
                 make_row(manifest, baseline, case_b, "solver", status="error"),
                 unsupported,
             ]
@@ -388,6 +390,110 @@ class CampaignAnalysisTests(unittest.TestCase):
             self.assertEqual(status_change["status_changed"], "true")
             self.assertEqual(summary["changes"]["metric_rows"], 1)
             self.assertEqual(summary["changes"]["status_rows"], 1)
+
+    def test_correctness_evidence_applies_tolerances_and_route_status_drift(self) -> None:
+        """Catches analysis that treats every schema-valid timing row as correct."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=2)
+            baseline, candidate = manifest["configurations"][:2]
+            case_a, case_b = manifest["cases"]
+            over_tolerance = {
+                "completion_error_l2": 2.0e-8,
+                "inlft_error_l2": 2.0e-12,
+                "inlft_error_linf": 3.0e-12,
+                "gamma_count": case_a["degree"] + 1,
+            }
+            route_drift = make_row(
+                manifest,
+                candidate,
+                case_a,
+                "solver",
+                metrics=over_tolerance,
+            )
+            route_drift["execution_route"]["phases"] = ["different_solver_route"]
+            rows = [
+                make_row(manifest, baseline, case_a, "solver"),
+                route_drift,
+                make_row(manifest, baseline, case_b, "solver"),
+                make_row(
+                    manifest,
+                    candidate,
+                    case_b,
+                    "solver",
+                    status="error",
+                    error_stage="inverse",
+                ),
+            ]
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+            campaign = load_campaign(manifest_path, results_path, allow_partial=True)
+            output = root / "analysis"
+
+            summary = analyze_campaign(campaign, output)
+
+            per_case = _read_csv(output / "per_case.csv")
+            first = next(
+                row
+                for row in per_case
+                if row["configuration"] == "candidate_openmp_off"
+                and row["case_id"] == case_a["case_id"]
+            )
+            second = next(
+                row
+                for row in per_case
+                if row["configuration"] == "candidate_openmp_off"
+                and row["case_id"] == case_b["case_id"]
+            )
+            self.assertEqual(first["correctness_pass"], "false")
+            self.assertIn("completion_error_l2", first["correctness_violations"])
+            self.assertIn("route_changed", first["correctness_violations"])
+            self.assertEqual(second["correctness_pass"], "false")
+            self.assertIn("status:error", second["correctness_violations"])
+            self.assertIn("status_changed", second["correctness_violations"])
+            self.assertFalse(summary["correctness"]["pass"])
+            self.assertEqual(summary["correctness"]["failed_rows"], 2)
+            self.assertEqual(
+                summary["correctness"]["tolerances"],
+                manifest["configurations"][0]["provenance"]["method"][
+                    "tolerances"
+                ],
+            )
+            self.assertTrue(summary["correctness"]["violations"])
+
+    def test_expected_openmp_runtime_fields_do_not_count_as_route_drift(self) -> None:
+        """Catches correctness comparisons that reject every threaded row."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            baseline = manifest["configurations"][0]
+            threaded = manifest["configurations"][3]
+            case = manifest["cases"][0]
+            baseline_row = make_row(manifest, baseline, case, "solver")
+            threaded_row = make_row(manifest, threaded, case, "solver")
+            self.assertNotEqual(
+                baseline_row["execution_route"]["openmp_available"],
+                threaded_row["execution_route"]["openmp_available"],
+            )
+            self.assertNotEqual(
+                baseline_row["execution_route"]["requested_threads"],
+                threaded_row["execution_route"]["requested_threads"],
+            )
+            manifest_path, results_path = write_campaign(
+                root, manifest, [baseline_row, threaded_row]
+            )
+            campaign = load_campaign(manifest_path, results_path, allow_partial=True)
+
+            summary = analyze_campaign(campaign, root / "analysis")
+
+            rows = _read_csv(root / "analysis" / "per_case.csv")
+            candidate = next(
+                row
+                for row in rows
+                if row["configuration"] == "candidate_openmp_2"
+            )
+            self.assertEqual(candidate["correctness_pass"], "true")
+            self.assertEqual(candidate["correctness_violations"], "")
+            self.assertTrue(summary["correctness"]["pass"])
 
     def test_analysis_writes_all_required_artifacts(self) -> None:
         """Catches a CLI refactor that silently drops a committed artifact."""

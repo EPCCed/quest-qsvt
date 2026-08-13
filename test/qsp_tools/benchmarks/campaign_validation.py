@@ -71,12 +71,22 @@ _HOST_KEYS = {
     "os_version",
     "kernel_version",
 }
-_COMPILER_KEYS = {"id", "version", "target"}
+_COMPILER_KEYS = {
+    "id",
+    "version",
+    "target",
+    "c_executable",
+    "cxx_executable",
+}
 _BUILD_KEYS = {
     "build_type",
     "release_flags",
     "dependency_set_sha256",
     "cmake_generator",
+    "vcpkg_toolchain_file",
+    "vcpkg_installed_dir",
+    "vcpkg_target_triplet",
+    "dependency_manifest_dir",
     "openmp_enabled",
     "openmp_cmake_flag",
 }
@@ -85,6 +95,8 @@ _OPENMP_RUNTIME_KEYS = {"name", "version"}
 _SOURCE_COMMIT_KEYS = {"baseline", "candidate"}
 _METHOD_KEYS = {
     "corpus_sha256",
+    "harness_source_sha256",
+    "baseline_adapter_cmake_sha256",
     "timing_scopes",
     "timing_scopes_sha256",
     "tolerances",
@@ -115,6 +127,8 @@ _ROUTE_KEYS = {
     "requested_threads",
     "effective_max_threads",
     "task_cutoff_coefficients",
+    "weiss_pointwise_cutoff",
+    "weiss_residual_pair_cutoff",
     "phases",
 }
 _METRIC_KEYS = {
@@ -292,6 +306,9 @@ def _validate_provenance(
     )
     for key in _COMPILER_KEYS:
         _string(compiler[key], f"{where}.compiler.{key}")
+    for key in ("c_executable", "cxx_executable"):
+        if not Path(compiler[key]).is_absolute():
+            raise ValidationError(f"{where}.compiler.{key} must be an absolute path")
 
     build = _exact_keys(provenance["build"], _BUILD_KEYS, f"{where}.build")
     if build["build_type"] != "Release":
@@ -302,6 +319,15 @@ def _validate_provenance(
         f"{where}.build.dependency_set_sha256",
     )
     _string(build["cmake_generator"], f"{where}.build.cmake_generator")
+    for key in (
+        "vcpkg_toolchain_file",
+        "vcpkg_installed_dir",
+        "dependency_manifest_dir",
+    ):
+        path = _string(build[key], f"{where}.build.{key}")
+        if not Path(path).is_absolute():
+            raise ValidationError(f"{where}.build.{key} must be an absolute path")
+    _string(build["vcpkg_target_triplet"], f"{where}.build.vcpkg_target_triplet")
     openmp_enabled = _boolean(
         build["openmp_enabled"], f"{where}.build.openmp_enabled"
     )
@@ -343,7 +369,13 @@ def _validate_provenance(
         raise ValidationError(f"{runtime_where} must be null when OpenMP is disabled")
 
     method = _exact_keys(provenance["method"], _METHOD_KEYS, f"{where}.method")
-    for key in ("corpus_sha256", "timing_scopes_sha256", "tolerances_sha256"):
+    for key in (
+        "corpus_sha256",
+        "harness_source_sha256",
+        "baseline_adapter_cmake_sha256",
+        "timing_scopes_sha256",
+        "tolerances_sha256",
+    ):
         _hash(method[key], f"{where}.method.{key}")
     if method["corpus_sha256"] != corpus_sha256:
         raise ValidationError(f"{where}.method.corpus_sha256 disagrees with corpus")
@@ -704,6 +736,22 @@ def _validate_route(
     )
     if cutoff != 2048:
         raise ValidationError(f"{where}.task_cutoff_coefficients must be 2048")
+    pointwise_cutoff = _integer(
+        route["weiss_pointwise_cutoff"],
+        f"{where}.weiss_pointwise_cutoff",
+        1,
+    )
+    if pointwise_cutoff != 16384:
+        raise ValidationError(f"{where}.weiss_pointwise_cutoff must be 16384")
+    residual_pair_cutoff = _integer(
+        route["weiss_residual_pair_cutoff"],
+        f"{where}.weiss_residual_pair_cutoff",
+        1,
+    )
+    if residual_pair_cutoff != 65536:
+        raise ValidationError(
+            f"{where}.weiss_residual_pair_cutoff must be 65536"
+        )
     phases = route["phases"]
     if not isinstance(phases, list):
         raise ValidationError(f"{where}.phases must be an array")

@@ -58,9 +58,18 @@ struct BenchMetrics {
 	std::size_t gamma_count = 0;
 };
 
-inline auto qsp_error_to_string(qsp_tools::solvers::SynthesisError err)
-		-> std::string {
-	using enum qsp_tools::solvers::SynthesisError;
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+using SynthesisError = qsp_tools::solvers::QSPError;
+template <typename Real>
+using SynthesisOptions = qsp_tools::solvers::QSPParams<Real>;
+#else
+using SynthesisError = qsp_tools::solvers::SynthesisError;
+template <typename Real>
+using SynthesisOptions = qsp_tools::solvers::SynthesisOptions<Real>;
+#endif
+
+inline auto qsp_error_to_string(SynthesisError err) -> std::string {
+	using enum SynthesisError;
 	switch (err) {
 		case ConvergenceFailure:
 			return "ConvergenceFailure";
@@ -82,8 +91,16 @@ inline auto qsp_error_to_string(qsp_tools::solvers::SynthesisError err)
 	return "UnknownError";
 }
 
-inline auto nlft_error_to_string(qsp_tools::nlft::Error err) -> std::string {
-	using enum qsp_tools::nlft::Error;
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+using NlftError = qsp_tools::nlft::NLFTError;
+using WeissError = qsp_tools::weiss::WeissError;
+#else
+using NlftError = qsp_tools::nlft::Error;
+using WeissError = qsp_tools::weiss::Error;
+#endif
+
+inline auto nlft_error_to_string(NlftError err) -> std::string {
+	using enum NlftError;
 	switch (err) {
 		case InvalidInput:
 			return "InvalidInput";
@@ -125,8 +142,8 @@ inline auto polynomial_error_to_string(
 	return "UnknownPolynomialError";
 }
 
-inline auto weiss_error_to_string(qsp_tools::weiss::Error err) -> std::string {
-	using enum qsp_tools::weiss::Error;
+inline auto weiss_error_to_string(WeissError err) -> std::string {
+	using enum WeissError;
 	switch (err) {
 		case InvalidConfiguration:
 			return "InvalidConfiguration";
@@ -405,113 +422,256 @@ inline auto max_abs_diff(laurent_poly const& lhs, laurent_poly const& rhs)
 	return max_val;
 }
 
+namespace api {
+
+inline auto complete(laurent_poly const& target, double tolerance) {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return qsp_tools::weiss::completion(target, tolerance);
+#else
+	return qsp_tools::weiss::complete(target, tolerance);
+#endif
+}
+
+template <typename Report>
+inline auto factor(Report const& report) -> laurent_poly const& {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return report.a();
+#else
+	return report.factor();
+#endif
+}
+
+template <typename Factorization>
+inline auto reflection_coefficients(Factorization const& result)
+		-> std::vector<scalar_type> const& {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return result.gamma;
+#else
+	return result.reflection_coefficients;
+#endif
+}
+
+template <typename Pair>
+inline auto scattering_a(Pair const& result) -> laurent_poly const& {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return result.a_poly;
+#else
+	return result.a;
+#endif
+}
+
+template <typename Pair>
+inline auto scattering_b(Pair const& result) -> laurent_poly const& {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return result.b_poly;
+#else
+	return result.b;
+#endif
+}
+
+template <typename Solver, typename Poly>
+inline auto synthesize_phases(Solver const& solver,
+                              Poly const& poly,
+                              SynthesisOptions<double> const& options) {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return solver.synthesize_qsp(poly, options);
+#else
+	return solver.synthesize_phases(poly, options);
+#endif
+}
+
+template <typename Solver, typename Poly>
+inline auto synthesize_controls(Solver const& solver,
+                                Poly const& poly,
+                                SynthesisOptions<double> const& options) {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return solver.synthesize_gqsp(poly, options);
+#else
+	return solver.synthesize_controls(poly, options);
+#endif
+}
+
+}  // namespace api
+
+struct CanonicalTarget {
+	laurent_poly target;
+	int degree = 0;
+};
+
+struct CompletionState {
+	laurent_poly target;
+	laurent_poly factor;
+};
+
+struct InverseState {
+	laurent_poly target;
+	laurent_poly factor;
+	std::vector<scalar_type> reflection_coefficients;
+};
+
+inline auto prepare_target(poly_variant const& poly, int degree)
+		-> std::expected<CanonicalTarget, std::string> {
+	auto target = to_laurent(poly);
+	if (!target) {
+		return std::unexpected(target.error());
+	}
+	auto canonical = canonicalize_scattering_target(std::move(*target));
+	if (!canonical) {
+		return std::unexpected(canonical.error());
+	}
+	return CanonicalTarget{.target = std::move(*canonical), .degree = degree};
+}
+
+inline auto complete_target(CanonicalTarget const& prepared,
+                            std::optional<double> tolerance = std::nullopt)
+		-> std::expected<CompletionState, std::string> {
+	auto completion =
+			api::complete(prepared.target,
+	                  tolerance.value_or(recommended_tolerance(prepared.degree)));
+	if (!completion) {
+		return std::unexpected("weiss completion failed: " +
+		                       weiss_error_to_string(completion.error()));
+	}
+	return CompletionState{.target = prepared.target,
+	                       .factor = api::factor(*completion)};
+}
+
+inline auto inverse_from_completion(CompletionState const& completion)
+		-> std::expected<InverseState, std::string> {
+	auto inverse =
+			qsp_tools::nlft::inverse_transform(completion.factor, completion.target);
+	if (!inverse) {
+		return std::unexpected("inverse_transform failed: " +
+		                       nlft_error_to_string(inverse.error()));
+	}
+	return InverseState{
+			.target = completion.target,
+			.factor = completion.factor,
+			.reflection_coefficients = api::reflection_coefficients(*inverse),
+	};
+}
+
+inline auto complete_and_inverse(CanonicalTarget const& target)
+		-> std::expected<InverseState, std::string> {
+	auto completion = complete_target(target);
+	if (!completion) {
+		return std::unexpected(completion.error());
+	}
+	return inverse_from_completion(*completion);
+}
+
+inline auto validate_roundtrip(InverseState const& state)
+		-> std::expected<BenchMetrics, std::string> {
+	auto aa = state.factor * state.factor.conjugate();
+	if (!aa) {
+		return std::unexpected("a*a* multiply failed: " +
+		                       polynomial_error_to_string(aa.error()));
+	}
+	auto bb = state.target * state.target.conjugate();
+	if (!bb) {
+		return std::unexpected("b*b* multiply failed: " +
+		                       polynomial_error_to_string(bb.error()));
+	}
+	auto const one = laurent_poly{{scalar_type{1.0, 0.0}}, 0};
+	auto completion_residual =
+			std::move(aa)
+					.and_then([&bb](auto const& factor_product) {
+						return std::move(bb).and_then(
+								[&factor_product](auto const& target_product) {
+									return factor_product + target_product;
+								});
+					})
+					.and_then([&one](auto const& sum) { return sum - one; });
+	if (!completion_residual) {
+		return std::unexpected(
+				"completion arithmetic failed: " +
+				polynomial_error_to_string(completion_residual.error()));
+	}
+
+	auto forward =
+			qsp_tools::nlft::forward_transform(state.reflection_coefficients);
+	if (!forward) {
+		return std::unexpected("forward_transform failed: " +
+		                       nlft_error_to_string(forward.error()));
+	}
+	auto const& reconstructed_a = api::scattering_a(*forward);
+	auto const& reconstructed_b = api::scattering_b(*forward);
+	auto a_difference = reconstructed_a - state.factor;
+	auto b_difference = reconstructed_b - state.target;
+	if (!a_difference || !b_difference) {
+		return std::unexpected("forward roundtrip arithmetic failed");
+	}
+	return BenchMetrics{
+			.completion_error_l2 = std::abs(completion_residual->l2_norm()),
+			.inlft_error_l2 =
+					std::abs(a_difference->l2_norm()) + std::abs(b_difference->l2_norm()),
+			.inlft_error_linf = std::max(max_abs_diff(state.factor, reconstructed_a),
+	                                 max_abs_diff(state.target, reconstructed_b)),
+			.gamma_count = state.reflection_coefficients.size(),
+	};
+}
+
 inline auto compute_kernel_metrics(
 		poly_variant const& poly,
 		int degree,
 		std::optional<double> tol_override = std::nullopt)
 		-> std::expected<BenchMetrics, std::string> {
-	auto poly_laurent_res = to_laurent(poly);
-	if (!poly_laurent_res) {
-		return std::unexpected(poly_laurent_res.error());
+	auto target = prepare_target(poly, degree);
+	if (!target) {
+		return std::unexpected(target.error());
 	}
-	auto canonical_b_res =
-			canonicalize_scattering_target(std::move(*poly_laurent_res));
-	if (!canonical_b_res) {
-		return std::unexpected(canonical_b_res.error());
-	}
-	auto const& poly_b = *canonical_b_res;
-
-	double const tol = tol_override.value_or(recommended_tolerance(degree));
-	auto a_res = qsp_tools::weiss::complete(poly_b, tol);
-	if (!a_res) {
-		return std::unexpected("weiss completion failed: " +
-		                       weiss_error_to_string(a_res.error()));
-	}
-	auto const& poly_a = a_res->factor();
-
-	auto aa_res = poly_a * poly_a.conjugate();
-	if (!aa_res) {
-		return std::unexpected("a*a* multiply failed: " +
-		                       polynomial_error_to_string(aa_res.error()));
-	}
-	auto bb_res = poly_b * poly_b.conjugate();
-	if (!bb_res) {
-		return std::unexpected("b*b* multiply failed: " +
-		                       polynomial_error_to_string(bb_res.error()));
-	}
-
-	laurent_poly const one{{scalar_type{1.0, 0.0}}, 0};
-	auto const completion =
-			std::move(aa_res)
-					.and_then([&bb_res](auto const& aa) {
-						return std::move(bb_res).and_then(
-								[&aa](auto const& bb) { return aa + bb; });
-					})
-					.and_then([&one](auto const& sum) { return sum - one; });
+	auto completion = complete_target(*target, tol_override);
 	if (!completion) {
-		return std::unexpected("completion arithmetic failed: " +
-		                       polynomial_error_to_string(completion.error()));
+		return std::unexpected(completion.error());
 	}
-	double completion_error = std::abs(completion->l2_norm());
-
-	auto inv_res = qsp_tools::nlft::inverse_transform(poly_a, poly_b);
-	if (!inv_res) {
-		return std::unexpected("inverse_transform failed: " +
-		                       nlft_error_to_string(inv_res.error()));
+	auto inverse = inverse_from_completion(*completion);
+	if (!inverse) {
+		return std::unexpected(inverse.error());
 	}
-	auto const& reflection_coefficients = inv_res->reflection_coefficients;
-
-	auto fwd_res = qsp_tools::nlft::forward_transform(reflection_coefficients);
-	if (!fwd_res) {
-		return std::unexpected("forward_transform failed: " +
-		                       nlft_error_to_string(fwd_res.error()));
-	}
-
-	auto const& a2 = fwd_res->a;
-	auto const& b2 = fwd_res->b;
-	auto const a_difference = a2 - poly_a;
-	auto const b_difference = b2 - poly_b;
-	if (!a_difference || !b_difference) {
-		return std::unexpected("forward roundtrip arithmetic failed");
-	}
-	double const inlft_error_l2 =
-			std::abs(a_difference->l2_norm()) + std::abs(b_difference->l2_norm());
-	double const inlft_error_linf =
-			std::max(max_abs_diff(poly_a, a2), max_abs_diff(poly_b, b2));
-
-	return BenchMetrics{
-			.completion_error_l2 = completion_error,
-			.inlft_error_l2 = inlft_error_l2,
-			.inlft_error_linf = inlft_error_linf,
-			.gamma_count = reflection_coefficients.size(),
-	};
+	return validate_roundtrip(*inverse);
 }
 
 inline auto run_solver_once(
 		poly_variant const& poly,
 		int degree,
-		std::optional<qsp_tools::solvers::SynthesisOptions<double>>
-				params_override = std::nullopt)
+		std::optional<SynthesisOptions<double>> params_override = std::nullopt)
 		-> std::expected<std::size_t, std::string> {
 	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
-	auto params =
-			params_override.value_or(qsp_tools::solvers::SynthesisOptions<double>{});
+	auto params = params_override.value_or(SynthesisOptions<double>{});
 	if (!params_override.has_value()) {
 		params.tolerance = recommended_tolerance(degree);
 	}
 
 	auto controls_res = std::visit(
-			[&](auto const& p)
-					-> std::expected<qsp_tools::solvers::GQSPControlSequence<double>,
-	                         qsp_tools::solvers::SynthesisError> {
-				return solver.find_controls(p, params);
+			[&](auto const& p) {
+				return api::synthesize_controls(solver, p, params);
 			},
 			poly);
 	if (!controls_res) {
 		return std::unexpected("find_controls failed: " +
 		                       qsp_error_to_string(controls_res.error()));
 	}
-	return controls_res->gates.size();
+	return controls_res->controls().gates.size();
+}
+
+inline auto run_phase_solver_once(
+		poly_variant const& poly,
+		int degree,
+		std::optional<SynthesisOptions<double>> params_override = std::nullopt)
+		-> std::expected<std::size_t, std::string> {
+	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
+	auto params = params_override.value_or(SynthesisOptions<double>{});
+	if (!params_override.has_value()) {
+		params.tolerance = recommended_tolerance(degree);
+	}
+	auto phases = std::visit(
+			[&](auto const& p) { return api::synthesize_phases(solver, p, params); },
+			poly);
+	if (!phases) {
+		return std::unexpected("synthesize_phases failed: " +
+		                       qsp_error_to_string(phases.error()));
+	}
+	return phases->phases().values().size();
 }
 
 }  // namespace test::nlft_bench

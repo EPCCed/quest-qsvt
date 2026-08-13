@@ -1,0 +1,277 @@
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "nlft_bench_campaign.hpp"
+#include "test_helpers.hpp"
+
+namespace {
+
+using test::nlft_bench::Corpus;
+using test::nlft_bench::CorpusCase;
+using test::nlft_bench::Scope;
+using test::nlft_bench::SolverRoute;
+
+auto small_case(std::string id) -> CorpusCase {
+	return CorpusCase{
+			.case_id = std::move(id),
+			.family = "fixture",
+			.source_basis = "Monomial",
+			.source_parameters = {},
+			.source_minimum_order = 0,
+			.source_coefficients_real = {0.1, 0.0, 0.2},
+			.source_coefficients_imag = {0.0, 0.0, 0.0},
+			.canonical_coefficients_real = {0.1, 0.0, 0.2},
+			.canonical_coefficients_imag = {0.0, 0.0, 0.0},
+			.canonical_minimum_order = 0,
+			.degree = 2,
+			.eta_target = 0.5,
+			.sup_norm_estimate = 0.3,
+			.tags = {},
+	};
+}
+
+template <typename Target>
+concept CompletesTarget = requires(Target const& target) {
+	test::nlft_bench::complete_target(target);
+};
+
+}  // namespace
+
+TEST_CASE("Campaign scopes retain the protocol order",
+          "[unit][qsp][benchmark][campaign]") {
+	auto const scopes = test::nlft_bench::all_scopes();
+	REQUIRE(scopes == std::array{Scope::InverseOnly, Scope::CompletionInverse,
+	                             Scope::ValidatedRoundtrip, Scope::Solver});
+	CHECK(test::nlft_bench::scope_name(scopes[0]) == "inverse_only");
+	CHECK(test::nlft_bench::scope_name(scopes[1]) == "completion_inverse");
+	CHECK(test::nlft_bench::scope_name(scopes[2]) == "validated_roundtrip");
+	CHECK(test::nlft_bench::scope_name(scopes[3]) == "solver");
+	CHECK(test::nlft_bench::parse_scope("validated_roundtrip") ==
+	      Scope::ValidatedRoundtrip);
+	CHECK_FALSE(test::nlft_bench::parse_scope("kernel").has_value());
+}
+
+TEST_CASE("Campaign rows use the sample median and unscaled MAD",
+          "[unit][qsp][benchmark][campaign]") {
+	auto const stats = test::nlft_bench::sample_statistics(
+			std::array<std::uint64_t, 5>{140, 80, 130, 100, 90});
+
+	CHECK(stats.median_ns == 100);
+	CHECK(stats.mad_ns == 20);
+}
+
+TEST_CASE("Solver scope selects phases only for real definite-parity targets",
+          "[unit][qsp][benchmark][campaign]") {
+	auto real_parity = small_case("real-parity");
+	CHECK(test::nlft_bench::solver_route(real_parity) == SolverRoute::Phases);
+
+	auto mixed_parity = real_parity;
+	mixed_parity.canonical_coefficients_real[1] = 0.05;
+	CHECK(test::nlft_bench::solver_route(mixed_parity) == SolverRoute::Controls);
+
+	auto complex_target = real_parity;
+	complex_target.canonical_coefficients_imag[2] = 0.01;
+	CHECK(test::nlft_bench::solver_route(complex_target) ==
+	      SolverRoute::Controls);
+}
+
+TEST_CASE("Bulk selection is corpus-major and supports focused dry runs",
+          "[unit][qsp][benchmark][campaign]") {
+	auto corpus = Corpus{.schema_version = "0.1.0",
+	                     .campaign_profile = "fixture",
+	                     .seed = 7,
+	                     .generation_timestamp_utc = "2026-08-13T12:00:00Z",
+	                     .cases = {small_case("alpha"), small_case("beta")}};
+
+	auto const all =
+			test::nlft_bench::select_work(corpus, std::nullopt, std::nullopt);
+	REQUIRE(all.has_value());
+	REQUIRE(all->size() == 8);
+	CHECK((*all)[0].case_index == 0);
+	CHECK((*all)[0].scope == Scope::InverseOnly);
+	CHECK((*all)[3].case_index == 0);
+	CHECK((*all)[3].scope == Scope::Solver);
+	CHECK((*all)[4].case_index == 1);
+	CHECK((*all)[4].scope == Scope::InverseOnly);
+
+	auto const focused = test::nlft_bench::select_work(
+			corpus, std::string_view{"beta"}, Scope::CompletionInverse);
+	REQUIRE(focused.has_value());
+	REQUIRE(focused->size() == 1);
+	CHECK(focused->front().case_index == 1);
+	CHECK(focused->front().scope == Scope::CompletionInverse);
+
+	auto const missing = test::nlft_bench::select_work(
+			corpus, std::string_view{"absent"}, std::nullopt);
+	CHECK_FALSE(missing.has_value());
+}
+
+TEST_CASE("Corpus hashing checks the bytes loaded by the campaign",
+          "[unit][qsp][benchmark][campaign]") {
+	auto temporary = test::support::TempDirectory::create("nlft-campaign-hash");
+	REQUIRE(temporary.has_value());
+	auto path = temporary->child("corpus.json");
+	REQUIRE(path.has_value());
+	{
+		std::ofstream output(*path, std::ios::binary);
+		REQUIRE(output.is_open());
+		output << "abc";
+	}
+
+	auto const digest = test::nlft_bench::sha256_file(*path);
+	REQUIRE(digest.has_value());
+	CHECK(*digest ==
+	      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+}
+
+TEST_CASE("Successful campaign rows retain raw samples and robust summaries",
+          "[unit][qsp][benchmark][campaign]") {
+	auto item = small_case("row-success");
+	auto context = test::nlft_bench::RowContext{
+			.run_id = "run-candidate-openmp-4",
+			.implementation = {.label = "candidate_openmp_4",
+	                       .git_commit = std::string(40, 'a'),
+	                       .git_dirty = false},
+			.corpus = {.path = "corpus.json",
+	               .sha256 = std::string(64, 'b'),
+	               .bytes = 123,
+	               .schema_version = "0.1.0",
+	               .profile = "full",
+	               .seed = 1337},
+			.provenance_sha256 = std::string(64, 'c'),
+			.openmp_available = true,
+			.requested_threads = 4,
+			.effective_max_threads = 4,
+	};
+	auto row = test::nlft_bench::make_result_row(
+			context, item, Scope::ValidatedRoundtrip, SolverRoute::Controls,
+			"2026-08-13T12:00:00Z");
+	test::nlft_bench::finish_success(row, {140, 80, 130, 100, 90},
+	                                 {.completion_error_l2 = 1.0e-12,
+	                                  .inlft_error_l2 = 2.0e-12,
+	                                  .inlft_error_linf = 3.0e-12,
+	                                  .gamma_count = 3});
+
+	CHECK(row.schema_version == "0.2.0");
+	CHECK(row.scope == "validated_roundtrip");
+	CHECK(row.duration_ns == 100);
+	CHECK(row.median_ns == 100);
+	CHECK(row.mad_ns == 20);
+	CHECK(row.duration_samples_ns ==
+	      std::vector<std::uint64_t>{140, 80, 130, 100, 90});
+	REQUIRE(row.metrics.has_value());
+	CHECK(row.metrics->gamma_count == 3);
+	CHECK(row.execution_route.task_cutoff_coefficients == 2048);
+	CHECK(row.execution_route.weiss_pointwise_cutoff == 16384);
+	CHECK(row.execution_route.weiss_residual_pair_cutoff == 65536);
+	CHECK(row.execution_route.phases ==
+	      std::vector<std::string>{"weiss_completion", "inverse_nlft",
+	                               "forward_nlft", "validation"});
+}
+
+TEST_CASE("Expected-invalid rows remain untimed admission evidence",
+          "[unit][qsp][benchmark][campaign]") {
+	auto item = small_case("row-invalid");
+	auto context = test::nlft_bench::RowContext{
+			.run_id = "run-baseline",
+			.implementation = {.label = "baseline",
+	                       .git_commit = std::string(40, 'a'),
+	                       .git_dirty = false},
+			.corpus = {.path = "corpus.json",
+	               .sha256 = std::string(64, 'b'),
+	               .bytes = 123,
+	               .schema_version = "0.1.0",
+	               .profile = "full",
+	               .seed = 1337},
+			.provenance_sha256 = std::string(64, 'c'),
+			.openmp_available = false,
+			.requested_threads = std::nullopt,
+			.effective_max_threads = 1,
+	};
+	auto row = test::nlft_bench::make_result_row(
+			context, item, Scope::InverseOnly, SolverRoute::Phases,
+			"2026-08-13T12:00:00Z");
+	test::nlft_bench::finish_error(row, "admission");
+
+	CHECK(row.status == "error");
+	CHECK(row.error_stage == "admission");
+	CHECK_FALSE(row.duration_ns.has_value());
+	CHECK_FALSE(row.median_ns.has_value());
+	CHECK_FALSE(row.mad_ns.has_value());
+	CHECK(row.duration_samples_ns.empty());
+	CHECK_FALSE(row.metrics.has_value());
+}
+
+TEST_CASE("Solver rows expose the selected public synthesis route",
+          "[unit][qsp][benchmark][campaign]") {
+	CHECK(
+			test::nlft_bench::execution_phases(Scope::Solver, SolverRoute::Phases) ==
+			std::vector<std::string>{"disc_norm_admission", "weiss_completion",
+	                             "inverse_nlft", "forward_nlft",
+	                             "phase_synthesis"});
+	CHECK(test::nlft_bench::execution_phases(Scope::Solver,
+	                                         SolverRoute::Controls) ==
+	      std::vector<std::string>{"disc_norm_admission", "weiss_completion",
+	                               "inverse_nlft", "forward_nlft",
+	                               "control_synthesis"});
+}
+
+TEST_CASE("Dry-run plans are deterministic and are not campaign rows",
+          "[unit][qsp][benchmark][campaign]") {
+	auto const line = test::nlft_bench::work_plan_line("dry-run", Scope::Solver,
+	                                                   SolverRoute::Phases);
+
+	CHECK(line == "dry-run\tsolver\tphases");
+	CHECK(line.find("schema_version") == std::string::npos);
+}
+
+TEST_CASE("Campaign execution rejects mismatched OpenMP environments",
+          "[unit][qsp][benchmark][campaign]") {
+	CHECK_FALSE(test::nlft_bench::environment_error(false, std::nullopt, 1, false)
+	                .has_value());
+	CHECK_FALSE(
+			test::nlft_bench::environment_error(true, 4, 4, false).has_value());
+	CHECK(test::nlft_bench::environment_error(true, std::nullopt, 4, false) ==
+	      "OpenMP configurations require --requested-threads");
+	CHECK(test::nlft_bench::environment_error(false, 4, 1, false) ==
+	      "serial configurations must not request OpenMP threads");
+	CHECK(test::nlft_bench::environment_error(true, 4, 2, false) ==
+	      "effective OpenMP thread capacity is below the request");
+	CHECK(test::nlft_bench::environment_error(true, 4, 4, true) ==
+	      "OMP_DYNAMIC must be FALSE");
+}
+
+TEST_CASE("Expected-invalid detection is fixed by corpus admission evidence",
+          "[unit][qsp][benchmark][campaign]") {
+	auto valid = small_case("valid");
+	valid.sup_norm_estimate = 1.0;
+	CHECK_FALSE(test::nlft_bench::is_expected_invalid(valid));
+	auto invalid = valid;
+	invalid.sup_norm_estimate = 1.0001;
+	CHECK(test::nlft_bench::is_expected_invalid(invalid));
+}
+
+TEST_CASE(
+		"Timed completion accepts only a canonical target prepared beforehand",
+		"[unit][qsp][benchmark][campaign]") {
+	using test::nlft_bench::CanonicalTarget;
+	using test::nlft_bench::CompletionState;
+	using test::nlft_bench::poly_variant;
+
+	static_assert(std::is_same_v<decltype(test::nlft_bench::prepare_target(
+																	 std::declval<poly_variant const&>(), 10)),
+	                             std::expected<CanonicalTarget, std::string>>);
+	static_assert(std::is_same_v<decltype(test::nlft_bench::complete_target(
+																	 std::declval<CanonicalTarget const&>())),
+	                             std::expected<CompletionState, std::string>>);
+	static_assert(!CompletesTarget<poly_variant>);
+
+	SUCCEED();
+}
