@@ -123,6 +123,7 @@ _CORPUS_DOCUMENT_KEYS = {
 }
 _IMPLEMENTATION_KEYS = {"label", "git_commit", "git_dirty"}
 _CASE_KEYS = {"case_id", "family", "source_basis", "degree", "solver_route"}
+_RAW_CORPUS_CASE_KEYS = _CASE_KEYS - {"solver_route"}
 _CONFIGURATION_KEYS = {
     "id",
     "run_id",
@@ -769,6 +770,44 @@ def _validate_case(value: Any, where: str) -> dict[str, Any]:
     return result
 
 
+def _corpus_solver_route(case: dict[str, Any], index: int) -> str:
+    """Derive the public solver route from immutable canonical coefficients."""
+
+    try:
+        real = case["canonical_coefficients_real"]
+        imag = case["canonical_coefficients_imag"]
+        minimum_order = case["canonical_minimum_order"]
+    except KeyError as error:
+        raise ValidationError(
+            f"corpus case {index} is missing {error.args[0]}"
+        ) from error
+    if (
+        not isinstance(real, list)
+        or not isinstance(imag, list)
+        or len(real) != len(imag)
+        or not isinstance(minimum_order, int)
+        or isinstance(minimum_order, bool)
+    ):
+        return "controls"
+    parity: int | None = None
+    for offset, (real_value, imag_value) in enumerate(zip(real, imag, strict=True)):
+        if (
+            not isinstance(real_value, (int, float))
+            or isinstance(real_value, bool)
+            or not isinstance(imag_value, (int, float))
+            or isinstance(imag_value, bool)
+            or imag_value != 0.0
+        ):
+            return "controls"
+        if real_value == 0.0:
+            continue
+        coefficient_parity = (minimum_order + offset) % 2
+        if parity is not None and parity != coefficient_parity:
+            return "controls"
+        parity = coefficient_parity
+    return "phases" if parity is not None else "controls"
+
+
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     try:
@@ -1008,10 +1047,11 @@ def _validate_manifest(
         if not isinstance(case, dict):
             raise ValidationError(f"corpus case {index} must be an object")
         metadata = {}
-        for key in _CASE_KEYS:
+        for key in _RAW_CORPUS_CASE_KEYS:
             if key not in case:
                 raise ValidationError(f"corpus case {index} is missing {key}")
             metadata[key] = case[key]
+        metadata["solver_route"] = _corpus_solver_route(case, index)
         corpus_metadata.append(_validate_case(metadata, f"corpus case {index}"))
         if "sup_norm_estimate" not in case:
             raise ValidationError(
@@ -1028,8 +1068,14 @@ def _validate_manifest(
             "corpus case count disagrees with manifest: "
             f"corpus={len(corpus_metadata)} manifest={len(result['cases'])}"
         )
-    if corpus_metadata != result["cases"]:
-        raise ValidationError("corpus case metadata disagrees with manifest")
+    for index, (raw_case, manifest_case) in enumerate(
+        zip(corpus_metadata, result["cases"], strict=True)
+    ):
+        for key in _CASE_KEYS:
+            if raw_case[key] != manifest_case[key]:
+                raise ValidationError(
+                    f"corpus case metadata {index} {key} disagrees with manifest"
+                )
     if result["expected_invalid"] != derived_expected_invalid:
         raise ValidationError(
             "manifest.expected_invalid must exactly match noncontractive corpus cases"

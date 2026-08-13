@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import tempfile
@@ -455,6 +456,62 @@ class CampaignValidationTests(unittest.TestCase):
             manifest_path, results_path = write_campaign(root, manifest, rows[:1])
 
             with self.assertRaisesRegex(ValidationError, "case metadata"):
+                load_campaign(manifest_path, results_path, allow_partial=True)
+
+    def test_raw_corpus_omits_the_derived_manifest_solver_route(self) -> None:
+        """Catches treating derived route evidence as immutable corpus input."""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            corpus_path = root / "corpus.json"
+            corpus = json.loads(corpus_path.read_text())
+            corpus["cases"][0].pop("solver_route")
+            encoded = (
+                json.dumps(corpus, sort_keys=True, separators=(",", ":")) + "\n"
+            ).encode()
+            corpus_path.write_bytes(encoded)
+            corpus_sha = hashlib.sha256(encoded).hexdigest()
+            manifest["corpus"]["sha256"] = corpus_sha
+            manifest["corpus"]["bytes"] = len(encoded)
+            snapshot = manifest["corpus"]["snapshot"]
+            snapshot["untracked_corpus"]["sha256"] = corpus_sha
+            snapshot["untracked_corpus"]["bytes"] = len(encoded)
+            corpus_status = next(
+                item
+                for item in snapshot["repository_status"]
+                if item["path"] == "corpus.json"
+            )
+            corpus_status["sha256"] = corpus_sha
+            corpus_status["bytes"] = len(encoded)
+            for configuration in manifest["configurations"]:
+                configuration["provenance"]["method"]["corpus_sha256"] = corpus_sha
+                configuration["provenance_sha256"] = provenance_hash(
+                    configuration["provenance"]
+                )
+            for row in rows:
+                row["corpus"]["sha256"] = corpus_sha
+                row["corpus"]["bytes"] = len(encoded)
+                configuration = next(
+                    item
+                    for item in manifest["configurations"]
+                    if item["id"] == row["implementation"]["label"]
+                )
+                row["provenance_sha256"] = configuration["provenance_sha256"]
+
+            manifest_path, results_path = write_campaign(
+                root, manifest, rows[:1]
+            )
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+            self.assertEqual(campaign.manifest["cases"][0]["solver_route"], "phases")
+
+            manifest["cases"][0]["solver_route"] = "controls"
+            manifest_path, results_path = write_campaign(
+                root, manifest, rows[:1]
+            )
+            with self.assertRaisesRegex(ValidationError, "solver_route"):
                 load_campaign(manifest_path, results_path, allow_partial=True)
 
     def test_expected_invalid_set_is_derived_from_the_corpus(self) -> None:
