@@ -90,6 +90,24 @@ unit_tests_weiss_tasks (OpenMP disabled): 341 assertions in 11 test cases passed
 unit_tests_weiss: 319 assertions in 18 test cases passed
 ```
 
+Fix-round 3 multi-block RED:
+
+```text
+Weiss log and exponential task stages join lexical failures
+CHECK(count >= 4 * block_grain)
+with expansion: 32 >= 16384
+CHECK(lower_failure_index / block_grain != upper_failure_index / block_grain)
+with expansion: 0 != 0
+```
+
+Fix-round 3 multi-block GREEN:
+
+```text
+unit_tests_weiss_tasks (OpenMP): 353 assertions in 11 test cases passed
+full focused runtime: 0.39 s
+unit_tests_weiss_tasks (OpenMP disabled): 353 assertions in 11 test cases passed
+```
+
 ## Determinism, resources, and fenv
 
 Private forced-policy fixtures compare intermediate interpolation and residual
@@ -116,9 +134,16 @@ fields exactly at 1/2/4 threads while retaining caller `FE_DOWNWARD`.
 The non-installed fixture also instantiates the production pointwise runner for
 the logarithm and exponential stage tags. Its injected operation is passed
 through production `task_execution_policy::capture`, proving full joins,
-ascending selection of an index-3 typed failure over an index-17 allocation
+ascending selection of an index-3 typed failure over an index-8,193 allocation
 failure, exact stage visits, cleanup, and fenv restoration without a completion
 policy seam or report-minting path.
+
+The final fault fixture runs 16,384 operations with the production 4,096-item
+grain, yielding four blocks. Failures at indices 3 and 8,193 occupy blocks 0
+and 2. For logarithm and exponential at 1/2/4 threads, aggregate completion is
+16,384 and every indexed visit is exactly one; the index-3 typed error wins only
+after all blocks join. OpenMP-off retains the same exact indexed completion,
+error, cleanup, and caller-fenv evidence through its deterministic fallback.
 
 The existing solver-session filters confirm one outer solver session and exact
 concurrent public synthesis results while Weiss reuses the active session.

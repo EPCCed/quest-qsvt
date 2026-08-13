@@ -135,6 +135,7 @@ struct ProductionCaptureExecutionPolicy {
 };
 
 inline constexpr auto pointwise_task_cutoff = details::pointwise_task_cutoff;
+inline constexpr auto pointwise_block_grain = details::pointwise_block_grain;
 inline constexpr auto residual_pair_task_cutoff =
 		details::residual_pair_task_cutoff;
 

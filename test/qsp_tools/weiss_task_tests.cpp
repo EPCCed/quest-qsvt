@@ -71,7 +71,10 @@ struct Evidence {
 	std::atomic_int wrong_task_rounding{};
 	std::atomic_int wrong_interval_rounding{};
 	std::atomic<Event> failure_event{Event::InterpolationValidation};
-	std::array<std::atomic<Failure>, 64> failures{};
+	std::array<std::atomic<Failure>, task_fixture::pointwise_task_cutoff>
+			failures{};
+	std::atomic_uint* indexed_visits{};
+	std::size_t indexed_visit_count{};
 };
 
 auto active_evidence = std::atomic<Evidence*>{nullptr};
@@ -83,6 +86,10 @@ auto observe(Event event, std::size_t index) noexcept -> Failure {
 	}
 	evidence->visits[static_cast<std::size_t>(event)].fetch_add(
 			1U, std::memory_order_relaxed);
+	if (evidence->indexed_visits != nullptr &&
+	    index < evidence->indexed_visit_count) {
+		evidence->indexed_visits[index].fetch_add(1U, std::memory_order_relaxed);
+	}
 	if (event == Event::ResidualRounding) {
 		if (std::fegetround() != FE_UPWARD) {
 			evidence->wrong_interval_rounding.fetch_add(1, std::memory_order_relaxed);
@@ -331,39 +338,61 @@ TEST_CASE("Weiss public completion crosses both production task cutoffs",
 
 TEST_CASE("Weiss log and exponential task stages join lexical failures",
           "[unit][weiss][tasks][completion][pointwise][error][cleanup][fenv]") {
+	constexpr auto count = task_fixture::pointwise_task_cutoff;
+	constexpr auto block_grain = task_fixture::pointwise_block_grain;
+	constexpr auto lower_failure_index = std::size_t{3};
+	constexpr auto upper_failure_index = std::size_t{8'193};
+	STATIC_REQUIRE(count / block_grain == std::size_t{4});
+	STATIC_REQUIRE(lower_failure_index / block_grain !=
+	               upper_failure_index / block_grain);
 	auto rounding = ScopedRoundingMode{FE_DOWNWARD};
 	REQUIRE(rounding.active());
 	auto verify_stage = [&]<Event Stage>() {
 		auto serial_evidence = Evidence{};
+		auto serial_indexed_visits = std::array<std::atomic_uint, count>{};
+		serial_evidence.indexed_visits = serial_indexed_visits.data();
+		serial_evidence.indexed_visit_count = count;
 		serial_evidence.failure_event.store(Stage);
-		serial_evidence.failures[3].store(Failure::NumericalInstability);
-		serial_evidence.failures[17].store(Failure::BadAlloc);
+		serial_evidence.failures[lower_failure_index].store(
+				Failure::NumericalInstability);
+		serial_evidence.failures[upper_failure_index].store(Failure::BadAlloc);
 		auto serial_failure = std::optional<qsp_tools::weiss::WeissError>{};
 		{
 			auto observed = ScopedEvidence{serial_evidence};
-			auto const failed = task_fixture::pointwise_stage<Stage, false>(32);
+			auto const failed = task_fixture::pointwise_stage<Stage, false>(count);
 			REQUIRE_FALSE(failed.has_value());
 			serial_failure.emplace(failed.error());
 		}
 		CHECK(*serial_failure ==
 		      qsp_tools::weiss::WeissError::NumericalInstability);
+		CHECK(event_visits(serial_evidence, Stage) == count);
+		CHECK(std::ranges::all_of(serial_indexed_visits, [](auto const& visits) {
+			return visits.load(std::memory_order_relaxed) == 1U;
+		}));
 		for (int threads : {1, 2, 4}) {
 			auto settings = ScopedOpenmpSettings{threads};
 			auto evidence = Evidence{};
+			auto indexed_visits = std::array<std::atomic_uint, count>{};
+			evidence.indexed_visits = indexed_visits.data();
+			evidence.indexed_visit_count = count;
 			evidence.failure_event.store(Stage);
-			evidence.failures[3].store(Failure::NumericalInstability);
-			evidence.failures[17].store(Failure::BadAlloc);
+			evidence.failures[lower_failure_index].store(
+					Failure::NumericalInstability);
+			evidence.failures[upper_failure_index].store(Failure::BadAlloc);
 			{
 				auto observed = ScopedEvidence{evidence};
-				auto const failed = task_fixture::pointwise_stage<Stage, true>(32);
+				auto const failed = task_fixture::pointwise_stage<Stage, true>(count);
 				REQUIRE_FALSE(failed.has_value());
 				CHECK(failed.error() == *serial_failure);
-				CHECK(event_visits(evidence, Stage) == 32U);
+				CHECK(event_visits(evidence, Stage) == count);
 				CHECK(evidence.wrong_task_rounding.load(std::memory_order_relaxed) ==
 				      0);
 				CHECK(std::fegetround() == FE_DOWNWARD);
 			}
-			auto const cleaned = task_fixture::pointwise_stage<Stage, true>(32);
+			CHECK(std::ranges::all_of(indexed_visits, [](auto const& visits) {
+				return visits.load(std::memory_order_relaxed) == 1U;
+			}));
+			auto const cleaned = task_fixture::pointwise_stage<Stage, true>(count);
 			REQUIRE(cleaned.has_value());
 			CHECK(std::fegetround() == FE_DOWNWARD);
 		}
