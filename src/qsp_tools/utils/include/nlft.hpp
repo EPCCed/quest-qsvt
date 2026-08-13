@@ -5,6 +5,8 @@
 #include "config/eigen.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <complex>
 #include <expected>
@@ -26,6 +28,7 @@
 #include <range/v3/view/concat.hpp>
 #include <unsupported/Eigen/FFT>
 
+#include "detail/task_runtime.hpp"
 #include "function_info.hpp"
 #include "polynomial.hpp"
 #include "weiss.hpp"
@@ -112,6 +115,37 @@ using InverseResult = std::expected<InverseState<Scalar>, NLFTError>;
 // ----------------------------
 
 namespace details {
+constexpr auto task_coefficient_cutoff = 2048;
+constexpr auto session_task_event = std::size_t{0};
+constexpr auto forward_recursion_task_event = std::size_t{1};
+constexpr auto forward_product_task_event = std::size_t{2};
+constexpr auto inverse_input_product_task_event = std::size_t{3};
+constexpr auto inverse_output_product_task_event = std::size_t{4};
+
+#ifdef QSP_TOOLS_NLFT_TASK_TEST_ACCESS
+enum class TaskTestEvent : std::uint8_t {
+	Session = session_task_event,
+	ForwardRecursion = forward_recursion_task_event,
+	ForwardProduct = forward_product_task_event,
+	InverseInputProduct = inverse_input_product_task_event,
+	InverseOutputProduct = inverse_output_product_task_event,
+};
+
+enum class TaskTestFailure : std::uint8_t {
+	None,
+	BadAlloc,
+	LengthError,
+	InvalidInput,
+};
+
+using task_test_hook = TaskTestFailure (*)(TaskTestEvent, std::size_t) noexcept;
+inline auto active_task_test_hook = std::atomic<task_test_hook>{nullptr};
+
+inline auto set_task_test_hook(task_test_hook hook) noexcept -> void {
+	active_task_test_hook.store(hook, std::memory_order_release);
+}
+#endif
+
 template <complex_number Scalar>
 auto finite_scalar(Scalar const& value) -> bool {
 	using std::isfinite;
@@ -161,8 +195,8 @@ inline auto support_end_fits(int offset, int degree) -> bool {
 /**
  * @brief Map polynomial-layer errors to NLFT error codes (and log).
  */
-inline auto promote_error(polynomial::PolynomialError const& err) -> NLFTError {
-	spdlog::error("Polynomial multiply() failed\n{}", err);
+inline auto map_error(polynomial::PolynomialError const& err) noexcept
+		-> NLFTError {
 	switch (err) {
 		case polynomial::PolynomialError::InvalidArgument:
 		case polynomial::PolynomialError::InvalidBasisParameters:
@@ -180,6 +214,79 @@ inline auto promote_error(polynomial::PolynomialError const& err) -> NLFTError {
 	}
 	return NLFTError::MultiplyFailed;
 }
+
+inline auto promote_error(polynomial::PolynomialError const& err) -> NLFTError {
+	spdlog::error("Polynomial multiply() failed\n{}", err);
+	return map_error(err);
+}
+
+template <typename Result>
+[[nodiscard]] auto task_resource_error() noexcept ->
+		typename Result::error_type {
+	using error_type = typename Result::error_type;
+	if constexpr (std::is_same_v<error_type, NLFTError>) {
+		return NLFTError::ResourceLimit;
+	} else {
+		static_assert(std::is_same_v<error_type, polynomial::PolynomialError>);
+		return polynomial::PolynomialError::AllocationFailure;
+	}
+}
+
+template <typename Result>
+[[nodiscard]] auto task_invalid_error() noexcept ->
+		typename Result::error_type {
+	using error_type = typename Result::error_type;
+	if constexpr (std::is_same_v<error_type, NLFTError>) {
+		return NLFTError::InvalidInput;
+	} else {
+		static_assert(std::is_same_v<error_type, polynomial::PolynomialError>);
+		return polynomial::PolynomialError::InvalidArgument;
+	}
+}
+
+template <typename Result, typename Operation>
+auto capture_task_result(Result& slot,
+                         std::size_t event,
+                         std::size_t index,
+                         Operation&& operation) noexcept -> void {
+	try {
+#ifdef QSP_TOOLS_NLFT_TASK_TEST_ACCESS
+		auto const hook = active_task_test_hook.load(std::memory_order_acquire);
+		if (hook != nullptr) {
+			switch (hook(static_cast<TaskTestEvent>(event), index)) {
+				case TaskTestFailure::None:
+					break;
+				case TaskTestFailure::BadAlloc:
+					throw std::bad_alloc{};
+				case TaskTestFailure::LengthError:
+					throw std::length_error{"injected NLFT task length error"};
+				case TaskTestFailure::InvalidInput:
+					slot = std::unexpected(task_invalid_error<Result>());
+					return;
+			}
+		}
+#else
+		static_cast<void>(event);
+		static_cast<void>(index);
+#endif
+		slot = std::invoke(std::forward<Operation>(operation));
+	} catch (std::bad_alloc const&) {
+		slot = std::unexpected(task_resource_error<Result>());
+	} catch (std::length_error const&) {
+		slot = std::unexpected(task_resource_error<Result>());
+	}
+}
+
+#ifdef QSP_TOOLS_NLFT_TASK_TEST_ACCESS
+inline auto observe_session() noexcept -> void {
+	auto const hook = active_task_test_hook.load(std::memory_order_acquire);
+	if (hook != nullptr) {
+		static_cast<void>(hook(static_cast<TaskTestEvent>(session_task_event), 0));
+	}
+}
+#else
+inline auto observe_session() noexcept -> void {}
+#endif
 
 /** Return the first typed failure, preserving deterministic left-to-right
  * order. */
@@ -286,6 +393,128 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
 	}
 
 	int const m = (n % 2) ? n / 2 + 1 : n / 2;  // ceil(n/2)
+	if (n > task_coefficient_cutoff) {
+		auto up_result =
+				inverse_transform_impl(a_star.truncate(0, m - 1), b.truncate(0, m - 1));
+		if (!up_result) {
+			return std::unexpected(up_result.error());
+		}
+		auto& [F_up, xi_m, eta_m] = up_result.value();
+		using ProductResult = decltype(eta_m * b);
+		auto input_products = std::array<ProductResult, 4>{
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
+		auto multiply_inputs = [&](std::size_t begin, std::size_t end) noexcept {
+			for (auto index = begin; index < end; ++index) {
+				capture_task_result(input_products[index],
+				                    inverse_input_product_task_event, index,
+				                    [&]() -> ProductResult {
+															switch (index) {
+																case 0:
+																	return eta_m.conjugate() * a_star;
+																case 1:
+																	return xi_m.conjugate() * b;
+																case 2:
+																	return eta_m * b;
+																default:
+																	return xi_m * a_star;
+															}
+														});
+			}
+		};
+		qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply_inputs);
+
+		for (auto const index : {std::size_t{0}, std::size_t{1}}) {
+			if (!input_products[index]) {
+				return std::unexpected(promote_error(input_products[index].error()));
+			}
+		}
+		auto am_star_result = (std::move(input_products[0].value()) +
+		                       std::move(input_products[1].value()))
+		                          .transform_error(promote_error);
+		if (!am_star_result) {
+			return std::unexpected(am_star_result.error());
+		}
+
+		for (auto const index : {std::size_t{2}, std::size_t{3}}) {
+			if (!input_products[index]) {
+				return std::unexpected(promote_error(input_products[index].error()));
+			}
+		}
+		auto bm_result = (std::move(input_products[2].value()) -
+		                  std::move(input_products[3].value()))
+		                     .transform_error(promote_error);
+		if (!bm_result) {
+			return std::unexpected(bm_result.error());
+		}
+		auto& bm = bm_result.value();
+		if (!bm.try_shift(-m)) {
+			return std::unexpected(NLFTError::InvalidInput);
+		}
+
+		auto down_result = inverse_transform_impl(
+				am_star_result->truncate(0, n - m - 1), bm.truncate(0, n - m - 1));
+		if (!down_result) {
+			return std::unexpected(down_result.error());
+		}
+		auto& [F_down, xi_mn, eta_mn] = down_result.value();
+		auto output_products = std::array<ProductResult, 4>{
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
+		auto multiply_outputs = [&](std::size_t begin, std::size_t end) noexcept {
+			for (auto index = begin; index < end; ++index) {
+				capture_task_result(output_products[index],
+				                    inverse_output_product_task_event, index,
+				                    [&]() -> ProductResult {
+															switch (index) {
+																case 0:
+																	return eta_m.sharp() * xi_mn;
+																case 1:
+																	return xi_m * eta_mn;
+																case 2:
+																	return eta_m * eta_mn;
+																default:
+																	return xi_m.sharp() * xi_mn;
+															}
+														});
+			}
+		};
+		qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply_outputs);
+
+		for (auto const index : {std::size_t{0}, std::size_t{1}}) {
+			if (!output_products[index]) {
+				return std::unexpected(promote_error(output_products[index].error()));
+			}
+		}
+		auto xi_result = (std::move(output_products[0].value()) +
+		                  std::move(output_products[1].value()))
+		                     .transform_error(promote_error);
+		if (!xi_result) {
+			return std::unexpected(xi_result.error());
+		}
+
+		for (auto const index : {std::size_t{2}, std::size_t{3}}) {
+			if (!output_products[index]) {
+				return std::unexpected(promote_error(output_products[index].error()));
+			}
+		}
+		auto eta_result = (std::move(output_products[2].value()) -
+		                   std::move(output_products[3].value()))
+		                      .transform_error(promote_error);
+		if (!eta_result) {
+			return std::unexpected(eta_result.error());
+		}
+
+		return InverseState{
+				.gamma = views::concat(F_up, F_down) | ranges::to_vector,
+				.xi = std::move(xi_result.value()),
+				.eta = std::move(eta_result.value())};
+	}
+
 	return inverse_transform_impl(a_star.truncate(0, m - 1), b.truncate(0, m - 1))
 	    .and_then([&a_star, &b, m, n](auto&& up_res) -> InverseResult<Scalar> {
 				auto& [F_up, xi_m, eta_m] = up_res;
@@ -364,8 +593,10 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
  * @return ForwardResult with `(a, b)` or an error code.
  */
 template <complex_number Scalar>
-auto forward_transform_impl(std::vector<Scalar> const& gamma, int inf, int sup)
-		-> ForwardResult<Scalar> {
+auto forward_transform_impl(std::vector<Scalar> const& gamma,
+                            int inf,
+                            int sup,
+                            bool inside_task = false) -> ForwardResult<Scalar> {
 	if (sup - inf <= 0) {
 		return ForwardState{
 				.a_poly = Laurent<Scalar>({{1.0, 0.0}}),
@@ -385,24 +616,99 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma, int inf, int sup)
 	}
 
 	int const mid = inf + (sup - inf) / 2;
-	auto up_res = forward_transform_impl(gamma, inf, mid);
-	auto down_res = forward_transform_impl(gamma, mid, sup);
+	if (sup - inf > task_coefficient_cutoff) {
+		auto recursion_results = std::array<ForwardResult<Scalar>, 2>{
+				std::unexpected(NLFTError::ResourceLimit),
+				std::unexpected(NLFTError::ResourceLimit)};
+		auto recursion = [&](std::size_t index) noexcept {
+			capture_task_result(
+					recursion_results[index], forward_recursion_task_event, index, [&] {
+						return index == 0 ? forward_transform_impl(gamma, inf, mid, true)
+				                      : forward_transform_impl(gamma, mid, sup, true);
+					});
+		};
+		qsp_tools::detail::task_runtime::run_pair(recursion);
+		if (auto const failure =
+		        first_failure(recursion_results[0], recursion_results[1]);
+		    failure) {
+			return std::unexpected(*failure);
+		}
+
+		auto& [a1, b1] = recursion_results[0].value();
+		auto& [a2, b2] = recursion_results[1].value();
+		using ProductResult = decltype(a1 * a2);
+		auto products = std::array<ProductResult, 4>{
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure),
+				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
+		auto multiply = [&](std::size_t begin, std::size_t end) noexcept {
+			for (auto index = begin; index < end; ++index) {
+				capture_task_result(products[index], forward_product_task_event, index,
+				                    [&]() -> ProductResult {
+															switch (index) {
+																case 0:
+																	return a1 * a2;
+																case 1:
+																	return b1 * b2.conjugate();
+																case 2:
+																	return a1 * b2;
+																default:
+																	return b1 * a2.conjugate();
+															}
+														});
+			}
+		};
+		qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply);
+		for (auto const& product : products) {
+			if (!product) {
+				return std::unexpected(inside_task ? map_error(product.error())
+				                                   : promote_error(product.error()));
+			}
+		}
+		auto map_product_error = [inside_task](auto const& error) {
+			return inside_task ? map_error(error) : promote_error(error);
+		};
+
+		auto a_poly_res =
+				(std::move(products[0].value()) - std::move(products[1].value()))
+						.transform_error(map_product_error);
+		if (!a_poly_res) {
+			return std::unexpected(a_poly_res.error());
+		}
+		auto b_poly_res =
+				(std::move(products[2].value()) + std::move(products[3].value()))
+						.transform_error(map_product_error);
+		if (!b_poly_res) {
+			return std::unexpected(b_poly_res.error());
+		}
+		return ForwardState{.a_poly = std::move(a_poly_res.value()),
+		                    .b_poly = std::move(b_poly_res.value())};
+	}
+
+	auto up_res = forward_transform_impl(gamma, inf, mid, inside_task);
+	auto down_res = forward_transform_impl(gamma, mid, sup, inside_task);
 	if (auto const failure = first_failure(up_res, down_res); failure) {
 		return std::unexpected(*failure);
 	}
 	auto& [a1, b1] = up_res.value();
 	auto& [a2, b2] = down_res.value();
+	auto map_product_error = [inside_task](auto const& error) {
+		return inside_task ? map_error(error) : promote_error(error);
+	};
 
-	auto a_poly_res = lift2((a1 * a2).transform_error(promote_error),
-	                        (b1 * b2.conjugate()).transform_error(promote_error),
-	                        [](auto&& t3, auto&& t4) {
-														return (t3 - t4).transform_error(promote_error);
-													});
-	auto b_poly_res = lift2((a1 * b2).transform_error(promote_error),
-	                        (b1 * a2.conjugate()).transform_error(promote_error),
-	                        [](auto&& t3, auto&& t4) {
-														return (t3 + t4).transform_error(promote_error);
-													});
+	auto a_poly_res =
+			lift2((a1 * a2).transform_error(map_product_error),
+	          (b1 * b2.conjugate()).transform_error(map_product_error),
+	          [&map_product_error](auto&& t3, auto&& t4) {
+							return (t3 - t4).transform_error(map_product_error);
+						});
+	auto b_poly_res =
+			lift2((a1 * b2).transform_error(map_product_error),
+	          (b1 * a2.conjugate()).transform_error(map_product_error),
+	          [&map_product_error](auto&& t3, auto&& t4) {
+							return (t3 + t4).transform_error(map_product_error);
+						});
 	if (auto const failure = first_failure(a_poly_res, b_poly_res); failure) {
 		return std::unexpected(*failure);
 	}
@@ -430,30 +736,39 @@ auto forward_transform_impl(std::vector<Scalar> const& gamma, int inf, int sup)
 template <typename Scalar>
 auto inverse_transform(Laurent<Scalar> const& a, Laurent<Scalar> const& b)
 		-> InverseResult<Scalar> {
-	return details::translate_resource_exceptions([&]() -> InverseResult<Scalar> {
-		if (a.size() != b.size()) {
-			spdlog::error("Inverse NLTF: size mismatch a={} vs b={}.", a.size(),
-			              b.size());
-			return std::unexpected(NLFTError::SizeMismatch);
-		}
-		if (a.size() <= 0 || !details::finite_polynomial(a) ||
-		    !details::finite_polynomial(b)) {
-			return std::unexpected(NLFTError::InvalidInput);
-		}
+	auto result =
+			InverseResult<Scalar>{std::unexpected(NLFTError::ResourceLimit)};
+	auto session = [&]() noexcept {
+		details::observe_session();
+		result =
+				details::translate_resource_exceptions([&]() -> InverseResult<Scalar> {
+					if (a.size() != b.size()) {
+						spdlog::error("Inverse NLTF: size mismatch a={} vs b={}.", a.size(),
+				                  b.size());
+						return std::unexpected(NLFTError::SizeMismatch);
+					}
+					if (a.size() <= 0 || !details::finite_polynomial(a) ||
+			        !details::finite_polynomial(b)) {
+						return std::unexpected(NLFTError::InvalidInput);
+					}
 
-		int const degree = a.size() - 1;
-		if (a.offset() != -degree ||
-		    !details::support_end_fits(b.offset(), degree)) {
-			return std::unexpected(NLFTError::InvalidInput);
-		}
+					int const degree = a.size() - 1;
+					if (a.offset() != -degree ||
+			        !details::support_end_fits(b.offset(), degree)) {
+						return std::unexpected(NLFTError::InvalidInput);
+					}
 
-		Laurent<Scalar> canonical_b{b.coeffs_dense(), 0, b.params()};
-		auto result = details::inverse_transform_impl(a.conjugate(), canonical_b);
-		if (result && !details::finite_inverse_state(*result)) {
-			return std::unexpected(NLFTError::InvalidInput);
-		}
-		return result;
-	});
+					Laurent<Scalar> canonical_b{b.coeffs_dense(), 0, b.params()};
+					auto result =
+							details::inverse_transform_impl(a.conjugate(), canonical_b);
+					if (result && !details::finite_inverse_state(*result)) {
+						return std::unexpected(NLFTError::InvalidInput);
+					}
+					return result;
+				});
+	};
+	qsp_tools::detail::task_runtime::run_session(session);
+	return result;
 }
 
 /**
@@ -471,39 +786,47 @@ auto inverse_transform(Laurent<Scalar> const& a, Laurent<Scalar> const& b)
 template <typename Scalar>
 auto forward_transform(std::vector<Scalar> const& gamma, int offset = 0)
 		-> ForwardResult<Scalar> {
-	return details::translate_resource_exceptions([&]() -> ForwardResult<Scalar> {
-		if (gamma.empty() ||
-		    gamma.size() >
-		        static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
-		    !std::ranges::all_of(gamma, details::finite_scalar<Scalar>)) {
-			return std::unexpected(NLFTError::InvalidInput);
-		}
+	auto result =
+			ForwardResult<Scalar>{std::unexpected(NLFTError::ResourceLimit)};
+	auto session = [&]() noexcept {
+		details::observe_session();
+		result =
+				details::translate_resource_exceptions([&]() -> ForwardResult<Scalar> {
+					if (gamma.empty() ||
+			        gamma.size() >
+			            static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+			        !std::ranges::all_of(gamma, details::finite_scalar<Scalar>)) {
+						return std::unexpected(NLFTError::InvalidInput);
+					}
 
-		int const count = static_cast<int>(gamma.size());
-		int const n = count - 1;
-		if (!details::support_end_fits(offset, n)) {
-			return std::unexpected(NLFTError::InvalidInput);
-		}
+					int const count = static_cast<int>(gamma.size());
+					int const n = count - 1;
+					if (!details::support_end_fits(offset, n)) {
+						return std::unexpected(NLFTError::InvalidInput);
+					}
 
-		auto res = details::forward_transform_impl(gamma, 0, count);
-		if (!res) {
-			return std::unexpected(res.error());
-		}
-		auto& val = res.value();
+					auto res = details::forward_transform_impl(gamma, 0, count);
+					if (!res) {
+						return std::unexpected(res.error());
+					}
+					auto& val = res.value();
 
-		auto& [a, b] = val;
-		auto a_out = a.truncate(-n, 0);
-		auto canonical_b = b.truncate(0, n);
-		auto b_out = Laurent<Scalar>{canonical_b.coeffs_dense(), offset,
-		                             canonical_b.params()};
-		if (!details::finite_polynomial(a_out) ||
-		    !details::finite_polynomial(b_out)) {
-			return std::unexpected(NLFTError::InvalidInput);
-		}
+					auto& [a, b] = val;
+					auto a_out = a.truncate(-n, 0);
+					auto canonical_b = b.truncate(0, n);
+					auto b_out = Laurent<Scalar>{canonical_b.coeffs_dense(), offset,
+			                                 canonical_b.params()};
+					if (!details::finite_polynomial(a_out) ||
+			        !details::finite_polynomial(b_out)) {
+						return std::unexpected(NLFTError::InvalidInput);
+					}
 
-		return ForwardState<Scalar>{.a_poly = std::move(a_out),
-		                            .b_poly = std::move(b_out)};
-	});
+					return ForwardState<Scalar>{.a_poly = std::move(a_out),
+			                                .b_poly = std::move(b_out)};
+				});
+	};
+	qsp_tools::detail::task_runtime::run_session(session);
+	return result;
 }
 
 }  // namespace qsp_tools::nlft

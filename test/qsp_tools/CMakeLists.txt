@@ -622,6 +622,36 @@ catch_discover_tests(
 	.xml
 )
 
+add_executable(unit_tests_nlft_tasks)
+target_sources(unit_tests_nlft_tasks PRIVATE nlft_task_tests.cpp)
+target_compile_definitions(
+	unit_tests_nlft_tasks PRIVATE QSP_TOOLS_NLFT_TASK_TEST_ACCESS=1
+)
+target_link_libraries(
+	unit_tests_nlft_tasks
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					Eigen3::Eigen
+					qsp_utils
+)
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(unit_tests_nlft_tasks PRIVATE OpenMP::OpenMP_CXX)
+endif()
+catch_discover_tests(
+	unit_tests_nlft_tasks
+	TEST_PREFIX
+	"unittests.nlft_tasks."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.nlft_tasks."
+	OUTPUT_SUFFIX
+	.xml
+)
+
 add_executable(nlft_bench_harness)
 target_sources(
 	nlft_bench_harness
