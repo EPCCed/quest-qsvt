@@ -448,6 +448,80 @@ def inspect_qsvt_paper_snapshot(
     }
 
 
+def _snapshot_corpus_path(corpus: dict[str, Any]) -> Path:
+    """Resolve the recorded corpus identity inside its pinned repository."""
+
+    recorded_path = corpus["path"]
+    record_path = Path(recorded_path)
+    if record_path.is_absolute():
+        raise CampaignRunError("corpus record path must be repository-relative")
+    if recorded_path != record_path.as_posix():
+        raise CampaignRunError("corpus record path is not canonical")
+    recorded_untracked_path = corpus["snapshot"]["untracked_corpus"]["path"]
+    if record_path.as_posix() != recorded_untracked_path:
+        raise CampaignRunError(
+            "corpus record path disagrees with the pinned snapshot input"
+        )
+    repository = Path(corpus["snapshot"]["repository_root"]).resolve()
+    resolved = (repository / record_path).resolve()
+    try:
+        relative = resolved.relative_to(repository)
+    except ValueError as error:
+        raise CampaignRunError("canonical corpus is outside qsvt-paper") from error
+    if relative.as_posix() != record_path.as_posix():
+        raise CampaignRunError("corpus record path is not canonical")
+    return resolved
+
+
+def _inspect_run_snapshot(
+    manifest_path: str | Path,
+    snapshot_inspector: Callable[..., dict[str, Any]],
+) -> tuple[Path, dict[str, Any], Path, dict[str, Any], str]:
+    """Verify the declared snapshot before full validation reads its corpus."""
+
+    manifest_file = Path(manifest_path).resolve()
+    try:
+        manifest_bytes = manifest_file.read_bytes()
+        document = json.loads(
+            manifest_bytes,
+            object_pairs_hook=contract._strict_object,
+        )
+    except (OSError, json.JSONDecodeError, contract.ValidationError) as error:
+        raise CampaignRunError(f"invalid campaign manifest: {error}") from error
+    if not isinstance(document, dict) or set(document) != contract._MANIFEST_KEYS:
+        raise CampaignRunError("campaign manifest has unexpected top-level keys")
+    corpus = document.get("corpus")
+    if not isinstance(corpus, dict) or set(corpus) != contract._CORPUS_KEYS:
+        raise CampaignRunError("campaign manifest has invalid corpus metadata")
+    snapshot_record = corpus.get("snapshot")
+    if (
+        not isinstance(snapshot_record, dict)
+        or set(snapshot_record) != contract._SNAPSHOT_KEYS
+    ):
+        raise CampaignRunError("campaign manifest has invalid snapshot metadata")
+    repository_root = snapshot_record.get("repository_root")
+    if not isinstance(repository_root, str):
+        raise CampaignRunError("snapshot repository root must be a string")
+    try:
+        corpus_path = _snapshot_corpus_path(corpus)
+    except (KeyError, TypeError) as error:
+        raise CampaignRunError("campaign manifest has invalid corpus path") from error
+    snapshot = snapshot_inspector(
+        repository_root,
+        corpus_path=corpus_path,
+        expected_commit=QSVT_PAPER_COMMIT,
+    )
+    if snapshot != snapshot_record:
+        raise CampaignRunError("qsvt-paper snapshot disagrees with manifest")
+    return (
+        manifest_file,
+        document,
+        corpus_path,
+        snapshot,
+        hashlib.sha256(manifest_bytes).hexdigest(),
+    )
+
+
 @dataclass(frozen=True)
 class BuildLocation:
     stamp_path: Path
@@ -2757,6 +2831,13 @@ def load_run_context(
     snapshot_inspector: Callable[..., dict[str, Any]] = inspect_qsvt_paper_snapshot,
     canonical_corpus_expected: dict[str, Any] = CANONICAL_CORPUS,
 ) -> RunContext:
+    (
+        inspected_manifest_file,
+        inspected_manifest,
+        corpus_path,
+        snapshot,
+        inspected_manifest_sha256,
+    ) = _inspect_run_snapshot(manifest_path, snapshot_inspector)
     build_context = load_build_context(
         manifest_path=manifest_path,
         configuration_id=configuration_id,
@@ -2766,6 +2847,12 @@ def load_run_context(
     manifest_file = build_context.manifest_path
     manifest = build_context.manifest
     configuration = build_context.configuration
+    if (
+        manifest_file != inspected_manifest_file
+        or manifest != inspected_manifest
+        or _sha256_file(manifest_file) != inspected_manifest_sha256
+    ):
+        raise CampaignRunError("campaign manifest changed during context validation")
     verify_live_host(configuration["provenance"]["host"], host_inspector)
     verify_vcpkg_provenance(
         configuration["provenance"]["build"],
@@ -2841,24 +2928,20 @@ def load_run_context(
         ),
     )
     _verify_dependency_status(configuration)
-    corpus_path = Path(manifest["corpus"]["path"])
-    if not corpus_path.is_absolute():
-        corpus_path = manifest_file.parent / corpus_path
-    corpus_document = _load_object(corpus_path.resolve(), "corpus")
+    corpus_document = _load_object(corpus_path, "corpus")
     validate_canonical_corpus_contract(
         corpus_document,
-        sha256=_sha256_file(corpus_path.resolve()),
-        byte_count=corpus_path.resolve().stat().st_size,
+        sha256=_sha256_file(corpus_path),
+        byte_count=corpus_path.stat().st_size,
         expected=canonical_corpus_expected,
     )
     snapshot = snapshot_inspector(
         manifest["corpus"]["snapshot"]["repository_root"],
-        corpus_path=corpus_path.resolve(),
+        corpus_path=corpus_path,
         expected_commit=QSVT_PAPER_COMMIT,
     )
     if snapshot != manifest["corpus"]["snapshot"]:
-        raise CampaignRunError("qsvt-paper snapshot disagrees with manifest")
-
+        raise CampaignRunError("qsvt-paper snapshot changed during context validation")
     requested = configuration["requested_threads"]
     environment = campaign_environment(
         dict(os.environ) if inherited_environment is None else inherited_environment,
@@ -2870,7 +2953,7 @@ def load_run_context(
         manifest_path=manifest_file,
         manifest=manifest,
         configuration=configuration,
-        corpus_path=corpus_path.resolve(),
+        corpus_path=corpus_path,
         harness=executable,
         build_directory=build_root,
         baseline_install_prefix=(install_root if configuration_id == "baseline" else None),
@@ -3115,6 +3198,9 @@ def _verify_context_build(context: RunContext) -> None:
 
 
 def _verify_campaign_inputs(context: RunContext) -> None:
+    resolved_corpus = _snapshot_corpus_path(context.manifest["corpus"])
+    if resolved_corpus != context.corpus_path:
+        raise CampaignRunError("campaign corpus path changed after context validation")
     corpus_document = _load_object(context.corpus_path, "corpus")
     validate_canonical_corpus_contract(
         corpus_document,
@@ -3160,8 +3246,13 @@ def run_configuration(
         _verify_campaign_inputs(context)
         return 0
 
+    def verify_before_publish() -> None:
+        _verify_context_build(context)
+        _verify_campaign_inputs(context)
+
     context.output.parent.mkdir(parents=True, exist_ok=True)
     for key in missing:
+        _verify_campaign_inputs(context)
         _verify_context_build(context)
         delta_name: str | None = None
         try:
@@ -3190,7 +3281,7 @@ def run_configuration(
                 delta=delta_path,
                 expected_key=key,
                 expected_build_stamp_sha256=context.build_stamp_sha256,
-                before_publish=lambda: _verify_context_build(context),
+                before_publish=verify_before_publish,
             )
         finally:
             if delta_name is not None:

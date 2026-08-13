@@ -1965,6 +1965,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 if row["implementation"]["label"] == "baseline"
             }
             calls = 0
+            checks: list[str] = []
 
             def fail_second(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
                 nonlocal calls
@@ -1976,16 +1977,37 @@ class CampaignRunnerTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 9 if calls == 2 else 0)
 
             with (
-                mock.patch.object(runner, "_verify_campaign_inputs"),
                 mock.patch.object(
-                    runner, "_verify_context_build"
+                    runner,
+                    "_verify_campaign_inputs",
+                    side_effect=lambda *_: checks.append("inputs"),
+                ) as inputs_verified,
+                mock.patch.object(
+                    runner,
+                    "_verify_context_build",
+                    side_effect=lambda *_: checks.append("build"),
                 ) as verified,
                 mock.patch.object(
                     runner.subprocess, "run", side_effect=fail_second
                 ),
             ):
                 self.assertEqual(runner.run_configuration(context), 9)
+            self.assertEqual(inputs_verified.call_count, 5)
             self.assertEqual(verified.call_count, 4)
+            self.assertEqual(
+                checks,
+                [
+                    "inputs",
+                    "build",
+                    "inputs",
+                    "build",
+                    "build",
+                    "inputs",
+                    "inputs",
+                    "build",
+                    "inputs",
+                ],
+            )
             published = [json.loads(line) for line in output.read_text().splitlines()]
             self.assertEqual(
                 [(row["case_id"], row["scope"]) for row in published],
@@ -2006,13 +2028,16 @@ class CampaignRunnerTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0)
 
             with (
-                mock.patch.object(runner, "_verify_campaign_inputs"),
+                mock.patch.object(
+                    runner, "_verify_campaign_inputs"
+                ) as inputs_verified,
                 mock.patch.object(
                     runner, "_verify_context_build"
                 ) as verified,
                 mock.patch.object(runner.subprocess, "run", side_effect=succeed),
             ):
                 self.assertEqual(runner.run_configuration(context), 0)
+            self.assertEqual(inputs_verified.call_count, 6)
             self.assertEqual(verified.call_count, 6)
             self.assertEqual(
                 completed_keys,
@@ -2158,6 +2183,84 @@ class CampaignRunnerTests(unittest.TestCase):
             ), mock.patch.object(runner.subprocess, "run", side_effect=execute):
                 with self.assertRaisesRegex(CampaignRunError, "before publication"):
                     runner.run_configuration(context)
+
+            self.assertEqual(output.read_bytes(), original)
+
+    def test_input_mutation_during_build_recheck_prevents_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest) + "\n")
+            corpus_path = root / "corpus.json"
+            corpus_bytes = corpus_path.read_bytes()
+            output = root / "results.jsonl"
+            harness = root / "fake-harness"
+            harness.write_text("#!/bin/sh\nexit 0\n")
+            harness.chmod(0o755)
+            stamp = root / "build-stamp.json"
+            stamp.write_text("{}\n")
+            stamp_sha = hashlib.sha256(stamp.read_bytes()).hexdigest()
+            selected = {
+                (row["case_id"], row["scope"]): {
+                    **row,
+                    "build_stamp_sha256": stamp_sha,
+                }
+                for row in rows
+                if row["implementation"]["label"] == "baseline"
+            }
+            existing = selected[("case_000", "inverse_only")]
+            output.write_text(json.dumps(existing, sort_keys=True) + "\n")
+            original = output.read_bytes()
+            context = runner.RunContext(
+                manifest_path=manifest_path,
+                manifest=manifest,
+                configuration=manifest["configurations"][0],
+                corpus_path=corpus_path,
+                harness=harness,
+                build_directory=root / "baseline-build",
+                baseline_install_prefix=root / "baseline-install",
+                build_stamp=stamp,
+                build_stamp_sha256=stamp_sha,
+                compile_contract_index=stamp,
+                compile_contract_index_sha256=stamp_sha,
+                output=output,
+                environment=os.environ.copy(),
+                qsvt_paper_snapshot=manifest["corpus"]["snapshot"],
+            )
+
+            def execute(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+                delta = Path(command[command.index("--output") + 1])
+                key = (
+                    command[command.index("--case-id") + 1],
+                    command[command.index("--scope") + 1],
+                )
+                delta.write_text(json.dumps(selected[key]) + "\n")
+                return subprocess.CompletedProcess(command, 0)
+
+            build_checks = 0
+
+            def verify_build(_: runner.RunContext) -> None:
+                nonlocal build_checks
+                build_checks += 1
+                if build_checks == 3:
+                    corpus_path.write_bytes(b"mutated corpus\n")
+
+            def verify_inputs(_: runner.RunContext) -> None:
+                if corpus_path.read_bytes() != corpus_bytes:
+                    raise CampaignRunError("corpus changed before publication")
+
+            with mock.patch.object(
+                runner, "_verify_campaign_inputs", side_effect=verify_inputs
+            ), mock.patch.object(
+                runner, "_verify_context_build", side_effect=verify_build
+            ), mock.patch.object(runner.subprocess, "run", side_effect=execute):
+                with self.assertRaisesRegex(CampaignRunError, "before publication"):
+                    runner.run_configuration(
+                        context,
+                        case_id="case_000",
+                        scope="completion_inverse",
+                    )
 
             self.assertEqual(output.read_bytes(), original)
 
@@ -2508,6 +2611,204 @@ class CampaignRunnerTests(unittest.TestCase):
             self.assertIn("--requested-threads", command)
             self.assertEqual(command[-4:], ["--case-id", "case_000", "--scope", "solver"])
 
+    def test_run_context_resolves_corpus_through_snapshot_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snapshot_root = root / "qsvt-paper"
+            snapshot_root.mkdir()
+            manifest, _ = make_fixture(snapshot_root, case_count=1)
+            corpus_record_path = Path(
+                "data/benchmarks/nlft/20260302T151100Z/corpus_full.json"
+            )
+            corpus_path = snapshot_root / corpus_record_path
+            corpus_path.parent.mkdir(parents=True)
+            (snapshot_root / "corpus.json").replace(corpus_path)
+            manifest["corpus"]["path"] = corpus_record_path.as_posix()
+            manifest["corpus"]["snapshot"]["untracked_corpus"]["path"] = (
+                corpus_record_path.as_posix()
+            )
+            for item in manifest["corpus"]["snapshot"]["repository_status"]:
+                if item["path"] == "corpus.json":
+                    item["path"] = corpus_record_path.as_posix()
+
+            method_root, commit = _make_method_repository(root)
+            _configure_manifest(manifest, method_root, commit)
+            evidence_root = root / "evidence"
+            evidence_root.mkdir()
+            manifest_path = evidence_root / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest) + "\n")
+            stamp = evidence_root / "build-stamp.json"
+            stamp.write_text("{}\n")
+            build_root = root / "candidate-build"
+            harness = build_root / "test" / "qsp_tools" / "nlft_bench_harness"
+            harness.parent.mkdir(parents=True)
+            harness.write_text("#!/bin/sh\nexit 0\n")
+            harness.chmod(0o755)
+            snapshot_checks = 0
+
+            def inspect_snapshot(*_: object, **__: object) -> dict[str, object]:
+                nonlocal snapshot_checks
+                snapshot_checks += 1
+                return manifest["corpus"]["snapshot"]
+
+            def load_after_snapshot(
+                path: str | Path,
+            ) -> tuple[Path, dict[str, object]]:
+                self.assertGreater(snapshot_checks, 0)
+                return self._load_fixture_manifest(path)
+
+            with mock.patch.object(
+                runner, "_load_validated_manifest", side_effect=load_after_snapshot
+            ), mock.patch.object(runner, "verify_build_stamp"), mock.patch.object(
+                runner, "verify_compile_contract_index"
+            ), mock.patch.object(runner, "_verify_dependency_status"):
+                context = load_run_context(
+                    manifest_path=manifest_path,
+                    configuration_id="candidate_openmp_4",
+                    implementation_source=method_root,
+                    method_source=method_root,
+                    harness=harness,
+                    build_directory=build_root,
+                    baseline_install_prefix=None,
+                    build_stamp=stamp,
+                    compile_contract_index=stamp,
+                    output=evidence_root / "raw.jsonl",
+                    host_inspector=lambda: manifest["configurations"][4][
+                        "provenance"
+                    ]["host"],
+                    vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                    inherited_environment={},
+                    canonical_corpus_expected={
+                        "sha256": manifest["corpus"]["sha256"],
+                        "bytes": manifest["corpus"]["bytes"],
+                        "schema_version": manifest["corpus"]["schema_version"],
+                        "profile": manifest["corpus"]["profile"],
+                        "seed": manifest["corpus"]["seed"],
+                        "case_count": 1,
+                        "ordered_case_ids_sha256": manifest["corpus"][
+                            "ordered_case_ids_sha256"
+                        ],
+                    },
+                    snapshot_inspector=inspect_snapshot,
+                )
+
+            self.assertEqual(snapshot_checks, 2)
+            self.assertEqual(context.corpus_path, corpus_path.resolve())
+            command = build_harness_command(context, dry_run=True)
+            corpus_path_index = command.index("--corpus") + 1
+            record_path_index = command.index("--corpus-record-path") + 1
+            self.assertEqual(command[corpus_path_index], str(corpus_path.resolve()))
+            self.assertEqual(command[record_path_index], corpus_record_path.as_posix())
+
+            original_manifest = manifest_path.read_bytes()
+            snapshot_checks = 0
+
+            def mutate_during_validation(
+                path: str | Path,
+            ) -> tuple[Path, dict[str, object]]:
+                validated = self._load_fixture_manifest(path)
+                Path(path).write_bytes(original_manifest + b"\n")
+                return validated
+
+            with mock.patch.object(
+                runner,
+                "_load_validated_manifest",
+                side_effect=mutate_during_validation,
+            ), mock.patch.object(runner, "verify_build_stamp"), mock.patch.object(
+                runner, "verify_compile_contract_index"
+            ), mock.patch.object(runner, "_verify_dependency_status"):
+                with self.assertRaisesRegex(CampaignRunError, "manifest changed"):
+                    load_run_context(
+                        manifest_path=manifest_path,
+                        configuration_id="candidate_openmp_4",
+                        implementation_source=method_root,
+                        method_source=method_root,
+                        harness=harness,
+                        build_directory=build_root,
+                        baseline_install_prefix=None,
+                        build_stamp=stamp,
+                        compile_contract_index=stamp,
+                        output=evidence_root / "raw.jsonl",
+                        host_inspector=lambda: manifest["configurations"][4][
+                            "provenance"
+                        ]["host"],
+                        vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                        inherited_environment={},
+                        canonical_corpus_expected={
+                            "sha256": manifest["corpus"]["sha256"],
+                            "bytes": manifest["corpus"]["bytes"],
+                            "schema_version": manifest["corpus"]["schema_version"],
+                            "profile": manifest["corpus"]["profile"],
+                            "seed": manifest["corpus"]["seed"],
+                            "case_count": 1,
+                            "ordered_case_ids_sha256": manifest["corpus"][
+                                "ordered_case_ids_sha256"
+                            ],
+                        },
+                        snapshot_inspector=inspect_snapshot,
+                    )
+
+    def test_run_snapshot_locator_rejects_duplicate_and_unknown_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest_path = Path(tmp) / "manifest.json"
+            inspector = mock.Mock()
+
+            manifest_path.write_text('{"corpus":{},"corpus":{}}\n')
+            with self.assertRaisesRegex(CampaignRunError, "duplicate JSON key"):
+                runner._inspect_run_snapshot(manifest_path, inspector)
+            inspector.assert_not_called()
+
+            manifest_path.write_text("{}\n")
+            with self.assertRaisesRegex(CampaignRunError, "top-level keys"):
+                runner._inspect_run_snapshot(manifest_path, inspector)
+            inspector.assert_not_called()
+
+    def test_snapshot_corpus_path_rejects_escape_and_noncanonical_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repository = root / "qsvt-paper"
+            repository.mkdir()
+            outside = root / "outside.json"
+            outside.write_text("{}\n")
+
+            def corpus(
+                record_path: str, untracked_path: str | None = None
+            ) -> dict[str, object]:
+                return {
+                    "path": record_path,
+                    "snapshot": {
+                        "repository_root": str(repository),
+                        "untracked_corpus": {
+                            "path": untracked_path or record_path
+                        },
+                    },
+                }
+
+            for record_path, untracked_path, message in (
+                (str(outside.resolve()), str(outside.resolve()), "repository-relative"),
+                ("../outside.json", "../outside.json", "outside qsvt-paper"),
+                ("data/../corpus.json", "data/../corpus.json", "not canonical"),
+                ("./corpus.json", "corpus.json", "not canonical"),
+                ("data//corpus.json", "data/corpus.json", "not canonical"),
+                ("data/./corpus.json", "data/corpus.json", "not canonical"),
+            ):
+                with self.subTest(record_path=record_path), self.assertRaisesRegex(
+                    CampaignRunError, message
+                ):
+                    runner._snapshot_corpus_path(corpus(record_path, untracked_path))
+
+            link = repository / "corpus.json"
+            link.symlink_to(outside)
+            with self.assertRaisesRegex(CampaignRunError, "outside qsvt-paper"):
+                runner._snapshot_corpus_path(corpus("corpus.json"))
+
+            link.unlink()
+            inside = repository / "other.json"
+            inside.write_text("{}\n")
+            link.symlink_to(inside)
+            with self.assertRaisesRegex(CampaignRunError, "not canonical"):
+                runner._snapshot_corpus_path(corpus("corpus.json"))
+
     def test_dirty_implementation_source_is_rejected_before_execution(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2535,6 +2836,9 @@ class CampaignRunnerTests(unittest.TestCase):
                     ]["host"],
                     vcpkg_inspector=lambda build: build["vcpkg_provenance"],
                     inherited_environment={},
+                    snapshot_inspector=lambda *args, **kwargs: manifest["corpus"][
+                        "snapshot"
+                    ],
                 )
 
 
