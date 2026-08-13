@@ -19,10 +19,10 @@ flowchart LR
             direction TB
             WB["Sample target on grid<br/>serial"]
             WL["Logarithm pointwise tasks"]
-            WI["Join; log interpolation subgraph<br/>validation tasks → join → FFT<br/>→ demodulation tasks → join"]
+            WI["Log interpolation: validate → FFT<br/>→ demodulate → join"]
             WS["Schwarz transform and<br/>analytic sampling<br/>serial"]
             WE["Exponential pointwise tasks"]
-            WA["Join; factor interpolation subgraph<br/>validation tasks → join → FFT<br/>→ demodulation tasks → join"]
+            WA["Factor interpolation: validate → FFT<br/>→ demodulate → join"]
             WR["Residual coefficients<br/>tasked by output index"]
             WC["Join; outward reduction,<br/>refinement, and report commit<br/>remain serial"]
             WB --> WL --> WI --> WS --> WE --> WA --> WR --> WC
@@ -44,7 +44,7 @@ flowchart LR
             FR["Left and right recursion"]
             FB["Join and select the<br/>lowest-index error"]
             FP["Four polynomial products"]
-            FC["Join and combine in<br/>lexical order"]
+            FC["Join and combine in<br/>fixed index order"]
             FR --> FB --> FP --> FC
         end
 

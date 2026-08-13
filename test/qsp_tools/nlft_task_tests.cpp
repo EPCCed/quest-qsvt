@@ -396,8 +396,7 @@ TEST_CASE("NLFT tasking preserves exact state with one, two, and four threads",
 }
 
 TEST_CASE(
-		"NLFT private task policy routes each operation through production "
-		"capture",
+		"NLFT task policy delegates every operation through production capture",
 		"[unit][nlft][tasks][fixture][routing]") {
 	auto settings = ScopedOpenmpSettings{4};
 	auto rounding = ScopedRounding{FE_DOWNWARD};
@@ -434,7 +433,7 @@ TEST_CASE("NLFT retains serial recursion below the task cutoff",
 	CHECK(visit_count(evidence, TaskEvent::ForwardProduct) == 0U);
 }
 
-TEST_CASE("NLFT task failures preserve lexical errors and resource mapping",
+TEST_CASE("NLFT task failures preserve lowest-index errors and resource mapping",
           "[unit][nlft][tasks][error][resource]") {
 	auto const gamma = make_gamma(task_coefficient_count);
 	auto const forward = forward_transform_serial(gamma);

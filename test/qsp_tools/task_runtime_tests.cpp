@@ -122,7 +122,7 @@ TEST_CASE("Task runtime invokes one synchronous session callback",
 	CHECK(completed.load(std::memory_order_acquire));
 }
 
-TEST_CASE("Task session taskgroups reuse its one active team",
+TEST_CASE("Task-session taskgroups reuse the active team",
           "[unit][qsp][task-runtime][session][openmp][nested]") {
 	auto settings = ScopedOpenmpSettings{4};
 	auto session_calls = std::atomic_uint{};

@@ -224,7 +224,7 @@ TEST_CASE("Weiss workspace admission is exact and precedes task submission",
 	CHECK(event_visits(evidence, Event::ResidualCoefficient) == 0U);
 }
 
-TEST_CASE("Weiss interpolation tasks preserve exact state and lexical errors",
+TEST_CASE("Weiss interpolation tasks preserve exact state and lowest-index errors",
           "[unit][weiss][tasks][interpolation][determinism][error][fenv]") {
 	auto const points = sample_points(32);
 	auto rounding = ScopedRoundingMode{FE_DOWNWARD};
@@ -344,7 +344,7 @@ TEST_CASE("Weiss public completion crosses both production task cutoffs",
 	}
 }
 
-TEST_CASE("Weiss log and exponential task stages join lexical failures",
+TEST_CASE("Weiss log and exponential task stages join lowest-index failures",
           "[unit][weiss][tasks][completion][pointwise][error][cleanup][fenv]") {
 	constexpr auto count = task_fixture::pointwise_task_cutoff;
 	constexpr auto block_grain = task_fixture::pointwise_block_grain;
