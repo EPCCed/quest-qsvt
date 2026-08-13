@@ -977,7 +977,7 @@ class SynthesisIssuer final {
 			return std::unexpected(QSPError::InvalidPolynomial);
 		}
 		auto const target_coeffs =
-				laurent_target.coeffs_dense().template cast<complex_type>();
+				laurent_target.coeffs_dense().template cast<complex_type>().eval();
 		if (!target_coeffs.allFinite()) {
 			return std::unexpected(QSPError::InvalidPolynomial);
 		}

@@ -877,8 +877,10 @@ TEST_CASE("Generalized QSP controls evaluate the requested analytic polynomial",
 	}
 }
 
-TEST_CASE("Generalized QSP controls preserve positive-offset Laurent targets",
-          "[unit][qsp_solver][gqsp][controls][support]") {
+TEST_CASE(
+		"Generalized QSP controls retain complex Laurent targets through "
+		"construction",
+		"[unit][qsp_solver][gqsp][controls][lifetime]") {
 	using Scalar = std::complex<double>;
 	qsp_tools::solvers::NLFTSolver<Scalar> solver;
 
@@ -901,11 +903,34 @@ TEST_CASE("Generalized QSP controls preserve positive-offset Laurent targets",
 	}
 }
 
-TEST_CASE("Generalized QSP controls accept real Laurent targets",
-          "[unit][qsp_solver][gqsp][controls][support]") {
+TEST_CASE(
+		"Generalized QSP controls preserve positive-offset real Laurent targets",
+		"[unit][qsp_solver][gqsp][controls][lifetime]") {
 	qsp_tools::solvers::NLFTSolver<std::complex<double>> solver;
 
 	polynomial::Laurent<double> poly{{0.12, -0.04}, 2};
+	auto controls = solver.find_gqsp_control_gates(poly);
+	REQUIRE(controls.has_value());
+
+	for (int sample = 0; sample < 12; ++sample) {
+		double const theta =
+				2.0 * std::numbers::pi * static_cast<double>(sample) / 12.0;
+		std::complex<double> const z = std::exp(std::complex<double>{0.0, theta});
+		std::complex<double> const target = poly.evaluate(z);
+
+		INFO("sample=" << sample);
+		INFO("z=" << z);
+		INFO("target=" << target);
+		CHECK_THAT(std::abs(eval_gqsp_sequence(controls->gates, z)(0, 0) - target),
+		           Catch::Matchers::WithinAbs(0.0, 5e-8));
+	}
+}
+
+TEST_CASE("Generalized QSP controls retain offset-zero real Laurent targets",
+          "[unit][qsp_solver][gqsp][controls][lifetime]") {
+	qsp_tools::solvers::NLFTSolver<std::complex<double>> solver;
+
+	polynomial::Laurent<double> poly{{0.12, -0.04}, 0};
 	auto controls = solver.find_gqsp_control_gates(poly);
 	REQUIRE(controls.has_value());
 
