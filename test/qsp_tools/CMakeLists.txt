@@ -138,6 +138,10 @@ function(add_qsp_0_3_migration_compile_failure_test name source diagnostic)
 endfunction()
 
 function(add_qsp_authority_compile_failure_test name source)
+	set(diagnostic "private")
+	if(ARGN)
+		list(GET ARGN 0 diagnostic)
+	endif()
 	set(target "qsp_authority_${name}_probe")
 	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
 	target_link_libraries(
@@ -151,7 +155,7 @@ function(add_qsp_authority_compile_failure_test name source)
 			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
 			-D "CONFIG=$<CONFIG>"
 			-D "TARGET=${target}"
-			-D "EXPECTED_DIAGNOSTIC=private"
+			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
 			-P
 				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
 	)
@@ -220,6 +224,11 @@ add_qsp_0_3_migration_compile_failure_test(
 add_qsp_authority_compile_failure_test(
 	weiss_report
 	weiss_report_authority_probe.cpp
+)
+add_qsp_authority_compile_failure_test(
+	weiss_policy_completion
+	weiss_policy_completion_authority_probe.cpp
+	"complete_with_policy"
 )
 add_qsp_authority_compile_failure_test(
 	reflection_specialization

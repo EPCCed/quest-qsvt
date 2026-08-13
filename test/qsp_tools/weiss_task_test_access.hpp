@@ -99,6 +99,10 @@ inline constexpr auto pointwise_task_cutoff = details::pointwise_task_cutoff;
 inline constexpr auto residual_pair_task_cutoff =
 		details::residual_pair_task_cutoff;
 
+using status_slot = details::indexed_task_status;
+template <complex_number Scalar>
+using residual_slot = details::residual_coefficient_result<real_t<Scalar>>;
+
 [[nodiscard]] constexpr auto pointwise_route_is_tasked(
 		std::size_t count) noexcept -> bool {
 	return details::task_execution_policy::pointwise_route_is_tasked(count);
@@ -108,6 +112,14 @@ inline constexpr auto residual_pair_task_cutoff =
 		std::size_t pair_operations) noexcept -> bool {
 	return details::task_execution_policy::residual_route_is_tasked(
 			pair_operations);
+}
+
+template <complex_number Scalar>
+[[nodiscard]] auto modeled_workspace_bytes(std::size_t grid,
+                                           std::size_t degree,
+                                           std::size_t b_size)
+		-> std::expected<std::size_t, WeissError> {
+	return details::modeled_workspace_bytes<Scalar>(grid, degree, b_size);
 }
 
 template <bool Tasking, complex_number Scalar>
@@ -126,15 +138,6 @@ template <bool Tasking, complex_number Scalar>
 	};
 	qsp_tools::detail::task_runtime::run_session(session);
 	return std::move(*result);
-}
-
-template <bool Tasking, complex_number Scalar>
-[[nodiscard]] auto complete(polynomial::Laurent<Scalar> const& b,
-                            real_t<Scalar> tolerance,
-                            WeissConfig const& config = {})
-		-> WeissResult<Scalar> {
-	return details::WeissCompletionReportFactory::template complete_with_policy<
-			ExecutionPolicy<Tasking>>(b, tolerance, config);
 }
 
 template <bool Tasking, complex_number Scalar>

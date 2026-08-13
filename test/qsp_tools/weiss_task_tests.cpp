@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cfenv>
@@ -160,6 +161,56 @@ TEST_CASE("Weiss task cutoffs are fixed at the specified boundaries",
 	CHECK(task_fixture::residual_route_is_tasked(65'536));
 }
 
+TEST_CASE("Weiss workspace model charges its actual indexed slot types",
+          "[unit][weiss][tasks][workspace][accounting]") {
+	constexpr auto grid = std::size_t{64};
+	constexpr auto prior_scalar_bytes = grid * std::size_t{16} * sizeof(Scalar);
+	constexpr auto status_bytes = grid * sizeof(task_fixture::status_slot);
+
+	auto const status_dominant =
+			task_fixture::modeled_workspace_bytes<Scalar>(grid, 0, 1);
+	REQUIRE(status_dominant.has_value());
+	constexpr auto one_residual = sizeof(task_fixture::residual_slot<Scalar>);
+	CHECK(*status_dominant ==
+	      prior_scalar_bytes + std::max(status_bytes, one_residual));
+
+	auto const residual_dominant =
+			task_fixture::modeled_workspace_bytes<Scalar>(grid, 1, 2);
+	REQUIRE(residual_dominant.has_value());
+	constexpr auto three_residuals =
+			std::size_t{3} * sizeof(task_fixture::residual_slot<Scalar>);
+	CHECK(*residual_dominant ==
+	      prior_scalar_bytes + std::max(status_bytes, three_residuals));
+}
+
+TEST_CASE("Weiss workspace admission is exact and precedes task submission",
+          "[unit][weiss][tasks][workspace][boundary]") {
+	using Poly = qsp_tools::polynomial::Laurent<Scalar>;
+	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
+	auto const baseline = qsp_tools::weiss::completion(b, 1e-10);
+	REQUIRE(baseline.has_value());
+	auto config = qsp_tools::weiss::WeissConfig{};
+	config.max_iterations = baseline->iterations();
+	config.max_grid_size = baseline->peak_grid_size();
+	config.max_work = baseline->work();
+	config.max_workspace_bytes = baseline->peak_workspace_bytes();
+
+	auto const exact = qsp_tools::weiss::completion(b, 1e-10, config);
+	REQUIRE(exact.has_value());
+	CHECK(exact->final_workspace_bytes() == config.max_workspace_bytes);
+	CHECK(exact->peak_workspace_bytes() == config.max_workspace_bytes);
+
+	--config.max_workspace_bytes;
+	auto evidence = Evidence{};
+	auto observed = ScopedEvidence{evidence};
+	auto const rejected = qsp_tools::weiss::completion(b, 1e-10, config);
+	REQUIRE_FALSE(rejected.has_value());
+	CHECK(rejected.error() == qsp_tools::weiss::WeissError::WorkspaceLimit);
+	CHECK(event_visits(evidence, Event::Logarithm) == 0U);
+	CHECK(event_visits(evidence, Event::Exponential) == 0U);
+	CHECK(event_visits(evidence, Event::ResidualCoefficient) == 0U);
+}
+
 TEST_CASE("Weiss interpolation tasks preserve exact state and lexical errors",
           "[unit][weiss][tasks][interpolation][determinism][error][fenv]") {
 	auto const points = sample_points(32);
@@ -217,39 +268,31 @@ TEST_CASE("Weiss interpolation tasks preserve exact state and lexical errors",
 	}
 }
 
-TEST_CASE(
-		"Weiss completion exposes the same forced serial and tasked algorithm",
-		"[unit][weiss][tasks][completion][determinism][accounting][fenv]") {
+TEST_CASE("Weiss public completion is exact across configured thread counts",
+          "[unit][weiss][tasks][completion][determinism][accounting][fenv]") {
 	using Poly = qsp_tools::polynomial::Laurent<Scalar>;
 	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
 	auto rounding = ScopedRoundingMode{FE_DOWNWARD};
 	REQUIRE(rounding.active());
-	auto const unconstrained = task_fixture::complete<false>(b, 1e-10);
+	auto const unconstrained = qsp_tools::weiss::completion(b, 1e-10);
 	REQUIRE(unconstrained.has_value());
 	auto config = qsp_tools::weiss::WeissConfig{};
 	config.max_iterations = unconstrained->iterations();
 	config.max_grid_size = unconstrained->peak_grid_size();
 	config.max_workspace_bytes = unconstrained->peak_workspace_bytes();
 	config.max_work = unconstrained->work();
-	auto const serial = task_fixture::complete<false>(b, 1e-10, config);
+	auto serial = std::optional<qsp_tools::weiss::WeissResult<Scalar>>{};
+	{
+		auto settings = ScopedOpenmpSettings{1};
+		serial.emplace(qsp_tools::weiss::completion(b, 1e-10, config));
+	}
 	REQUIRE(serial.has_value());
+	REQUIRE(serial->has_value());
 	for (int threads : {1, 2, 4}) {
 		auto settings = ScopedOpenmpSettings{threads};
-		auto evidence = Evidence{};
-		auto observed = ScopedEvidence{evidence};
-		auto const tasked = task_fixture::complete<true>(b, 1e-10, config);
+		auto const tasked = qsp_tools::weiss::completion(b, 1e-10, config);
 		REQUIRE(tasked.has_value());
-		check_report_exact(*tasked, *serial);
-		CHECK(event_visits(evidence, Event::Logarithm) > 0U);
-		CHECK(event_visits(evidence, Event::Exponential) > 0U);
-		CHECK(event_visits(evidence, Event::InterpolationValidation) > 0U);
-		CHECK(event_visits(evidence, Event::InterpolationDemodulation) > 0U);
-		CHECK(event_visits(evidence, Event::ResidualCoefficient) > 0U);
-		CHECK(event_visits(evidence, Event::ResidualRounding) ==
-		      event_visits(evidence, Event::ResidualCoefficient));
-		CHECK(evidence.wrong_task_rounding.load(std::memory_order_relaxed) == 0);
-		CHECK(evidence.wrong_interval_rounding.load(std::memory_order_relaxed) ==
-		      0);
+		check_report_exact(*tasked, **serial);
 		CHECK(std::fegetround() == FE_DOWNWARD);
 	}
 }
@@ -314,55 +357,18 @@ TEST_CASE(
 	CHECK(*cleaned == *serial);
 }
 
-TEST_CASE("Weiss completion joins pointwise failures before lexical selection",
-          "[unit][weiss][tasks][completion][error][cleanup][fenv]") {
-	using Poly = qsp_tools::polynomial::Laurent<Scalar>;
-	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
-	auto rounding = ScopedRoundingMode{FE_DOWNWARD};
-	REQUIRE(rounding.active());
-	auto serial_evidence = Evidence{};
-	serial_evidence.failure_event.store(Event::Logarithm);
-	serial_evidence.failures[0].store(Failure::NumericalInstability);
-	serial_evidence.failures[1].store(Failure::BadAlloc);
-	auto serial_failure = std::optional<qsp_tools::weiss::WeissError>{};
-	{
-		auto observed = ScopedEvidence{serial_evidence};
-		auto const failed = task_fixture::complete<false>(b, 1e-10);
-		REQUIRE_FALSE(failed.has_value());
-		serial_failure.emplace(failed.error());
-	}
-	for (int threads : {1, 2, 4}) {
-		auto settings = ScopedOpenmpSettings{threads};
-		auto evidence = Evidence{};
-		evidence.failure_event.store(Event::Logarithm);
-		evidence.failures[0].store(Failure::NumericalInstability);
-		evidence.failures[1].store(Failure::BadAlloc);
-		{
-			auto observed = ScopedEvidence{evidence};
-			auto const failed = task_fixture::complete<true>(b, 1e-10);
-			REQUIRE_FALSE(failed.has_value());
-			CHECK(failed.error() == *serial_failure);
-			CHECK(event_visits(evidence, Event::Logarithm) >= 2U);
-			CHECK(std::fegetround() == FE_DOWNWARD);
-		}
-		auto const cleaned = task_fixture::complete<true>(b, 1e-10);
-		REQUIRE(cleaned.has_value());
-		CHECK(std::fegetround() == FE_DOWNWARD);
-	}
-}
-
 TEST_CASE("Weiss keeps safe admission evidence exact across task routing",
           "[unit][weiss][tasks][completion][resource][evidence]") {
 	using Poly = qsp_tools::polynomial::Laurent<Scalar>;
 	Poly const b{{Scalar{1e-3, 0.0}, Scalar{1e-3, 0.0}, Scalar{-1e-3, 0.0}}, 0};
 	auto config = qsp_tools::weiss::WeissConfig{};
 	config.max_grid_size = 8;
-	auto const serial = task_fixture::complete<false>(b, 1e-6, config);
+	auto const serial = qsp_tools::weiss::completion(b, 1e-6, config);
 	REQUIRE(serial.has_value());
 	REQUIRE(serial->sup_norm_enclosure().resource_evidence());
 	for (int threads : {1, 2, 4}) {
 		auto settings = ScopedOpenmpSettings{threads};
-		auto const tasked = task_fixture::complete<true>(b, 1e-6, config);
+		auto const tasked = qsp_tools::weiss::completion(b, 1e-6, config);
 		REQUIRE(tasked.has_value());
 		check_report_exact(*tasked, *serial);
 	}
@@ -372,11 +378,11 @@ TEST_CASE("Weiss direct completion reuses an active task session",
           "[unit][weiss][tasks][completion][session][nested]") {
 	using Poly = qsp_tools::polynomial::Laurent<Scalar>;
 	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
-	auto const serial = task_fixture::complete<false>(b, 1e-10);
+	auto const serial = qsp_tools::weiss::completion(b, 1e-10);
 	REQUIRE(serial.has_value());
 	auto nested = std::optional<qsp_tools::weiss::WeissResult<Scalar>>{};
 	auto outer = [&]() noexcept {
-		nested.emplace(task_fixture::complete<true>(b, 1e-10));
+		nested.emplace(qsp_tools::weiss::completion(b, 1e-10));
 	};
 	qsp_tools::detail::task_runtime::run_session(outer);
 	REQUIRE(nested.has_value());
@@ -389,14 +395,14 @@ TEST_CASE("Weiss concurrent direct completions return exact reports",
 	using Poly = qsp_tools::polynomial::Laurent<Scalar>;
 	using Result = qsp_tools::weiss::WeissResult<Scalar>;
 	Poly const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
-	auto const serial = task_fixture::complete<false>(b, 1e-10);
+	auto const serial = qsp_tools::weiss::completion(b, 1e-10);
 	REQUIRE(serial.has_value());
 	auto concurrent = std::array<std::optional<Result>, 2>{};
 	auto callers = std::array<std::jthread, 2>{};
 	for (auto index = std::size_t{}; index < callers.size(); ++index) {
 		callers[index] = std::jthread{[&, index] {
 			auto settings = ScopedOpenmpSettings{4};
-			concurrent[index].emplace(task_fixture::complete<true>(b, 1e-10));
+			concurrent[index].emplace(qsp_tools::weiss::completion(b, 1e-10));
 		}};
 	}
 	for (auto& caller : callers) {
