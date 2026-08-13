@@ -54,6 +54,7 @@ target_sources(
 				 include/critical_points/types.hpp
 				 include/function_info.hpp
 				 include/interval_derivative.hpp
+				 include/detail/task_runtime.hpp
 				 include/polynomial.hpp
 				 include/polynomial/basis.hpp
 				 include/polynomial/conversion.hpp
@@ -72,7 +73,7 @@ target_sources(
 target_sources(
 	qsp_utils
 	PRIVATE src/critical_points.cpp src/disc_norm.cpp src/golden_search.cpp src/polynomial.cpp
-				src/remez.cpp src/remez_impl.hpp
+				src/remez.cpp src/remez_impl.hpp src/task_runtime.cpp
 )
 
 if(MPI_FOUND)

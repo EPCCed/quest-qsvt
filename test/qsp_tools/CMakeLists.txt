@@ -413,6 +413,34 @@ catch_discover_tests(
 	.xml
 )
 
+add_executable(unit_tests_qsp_task_runtime)
+target_sources(unit_tests_qsp_task_runtime PRIVATE task_runtime_tests.cpp)
+target_link_libraries(
+	unit_tests_qsp_task_runtime
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					qsp_utils
+)
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(
+		unit_tests_qsp_task_runtime PRIVATE OpenMP::OpenMP_CXX
+	)
+endif()
+catch_discover_tests(
+	unit_tests_qsp_task_runtime
+	TEST_PREFIX
+	"unittests.qsp_task_runtime."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.qsp_task_runtime."
+	OUTPUT_SUFFIX
+	.xml
+)
+
 add_executable(unit_tests_disc_norm_spectral)
 target_sources(
 	unit_tests_disc_norm_spectral

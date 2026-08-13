@@ -17,6 +17,7 @@
 #include <omp.h>
 #endif
 
+#include "detail/task_runtime.hpp"
 #include "disc_norm_impl.hpp"
 #include "disc_norm_report_test_utils.hpp"
 #include "polynomial.hpp"
@@ -25,6 +26,7 @@
 namespace polynomial = qsp_tools::polynomial;
 namespace indexed_engine = qsp_tools::polynomial::detail;
 namespace report_test = qsp_tools::test::disc_norm_report;
+namespace task_runtime = qsp_tools::detail::task_runtime;
 
 namespace {
 
@@ -160,14 +162,19 @@ TEST_CASE("Disc-norm indexed tasks write every fixed slot exactly once",
 		values[index] = (index * index) + 3U;
 	};
 
-	indexed_engine::IndexedTaskScheduler::run(count, body);
+	auto blocks = [&](std::size_t begin, std::size_t end) noexcept {
+		for (auto index = begin; index < end; ++index) {
+			body(index);
+		}
+	};
+	task_runtime::for_each_block(count, 1, blocks);
 
 	for (auto index = std::size_t{}; index < count; ++index) {
 		CHECK(visits[index].load(std::memory_order_relaxed) == 1U);
 		CHECK(values[index] == (index * index) + 3U);
 	}
 #ifdef _OPENMP
-	CHECK(indexed_engine::IndexedTaskScheduler::openmp_enabled());
+	CHECK(task_runtime::uses_openmp());
 
 	auto nested_visits = std::array<std::atomic_uint, count>{};
 	auto nested_values = std::array<std::size_t, count>{};
@@ -179,7 +186,12 @@ TEST_CASE("Disc-norm indexed tasks write every fixed slot exactly once",
 	{
 #pragma omp single
 		{
-			indexed_engine::IndexedTaskScheduler::run(count, nested_body);
+			auto nested_blocks = [&](std::size_t begin, std::size_t end) noexcept {
+				for (auto index = begin; index < end; ++index) {
+					nested_body(index);
+				}
+			};
+			task_runtime::for_each_block(count, 1, nested_blocks);
 		}
 	}
 	for (auto index = std::size_t{}; index < count; ++index) {
@@ -187,7 +199,7 @@ TEST_CASE("Disc-norm indexed tasks write every fixed slot exactly once",
 		CHECK(nested_values[index] == index + 11U);
 	}
 #else
-	CHECK_FALSE(indexed_engine::IndexedTaskScheduler::openmp_enabled());
+	CHECK_FALSE(task_runtime::uses_openmp());
 #endif
 }
 

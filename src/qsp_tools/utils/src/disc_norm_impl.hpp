@@ -17,12 +17,9 @@
 #include <utility>
 #include <vector>
 
-#ifdef _OPENMP
-#include <omp.h>
-#endif
-
 #include <boost/multiprecision/cpp_int.hpp>
 
+#include "detail/task_runtime.hpp"
 #include "polynomial/disc_norm.hpp"
 
 #include "disc_norm_adaptive.hpp"
@@ -3703,52 +3700,23 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 /** Deterministic source-private launcher for independent indexed work. */
 class IndexedTaskScheduler final {
  public:
-	[[nodiscard]] static constexpr auto openmp_enabled() noexcept -> bool {
-#ifdef _OPENMP
-		return true;
-#else
-		return false;
-#endif
+	[[nodiscard]] static auto openmp_enabled() noexcept -> bool {
+		return qsp_tools::detail::task_runtime::uses_openmp();
 	}
 
 	template <typename Function>
 		requires std::is_nothrow_invocable_v<Function&, std::size_t>
 	static auto run(std::size_t count, Function& function) noexcept -> void {
-#ifdef _OPENMP
-		if (count > 1) {
-			if (omp_in_parallel() != 0) {
-#pragma omp taskgroup
-				{
-					for (auto index = std::size_t{}; index < count; ++index) {
-#pragma omp task default(none) firstprivate(index) shared(function)
-						{
-							function(index);
-						}
-					}
-				}
-				return;
-			}
-#pragma omp parallel default(none) shared(count, function)
-			{
-#pragma omp single
-				{
-#pragma omp taskgroup
-					{
-						for (auto index = std::size_t{}; index < count; ++index) {
-#pragma omp task default(none) firstprivate(index) shared(function)
-							{
-								function(index);
-							}
-						}
-					}
-				}
-			}
+		if (count == 2) {
+			qsp_tools::detail::task_runtime::run_pair(function);
 			return;
 		}
-#endif
-		for (auto index = std::size_t{}; index < count; ++index) {
-			function(index);
-		}
+		auto blocks = [&](std::size_t begin, std::size_t end) noexcept {
+			for (auto index = begin; index < end; ++index) {
+				function(index);
+			}
+		};
+		qsp_tools::detail::task_runtime::for_each_block(count, 1, blocks);
 	}
 
 	IndexedTaskScheduler() = delete;
