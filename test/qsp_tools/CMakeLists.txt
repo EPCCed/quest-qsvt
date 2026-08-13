@@ -718,3 +718,46 @@ catch_discover_tests(
 	OUTPUT_SUFFIX
 	.xml
 )
+
+add_library(qsp_weiss_task_test_access INTERFACE)
+target_sources(
+	qsp_weiss_task_test_access
+	INTERFACE
+		FILE_SET weiss_task_private_headers
+			TYPE HEADERS
+			BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
+			FILES "${CMAKE_CURRENT_SOURCE_DIR}/weiss_task_test_access.hpp"
+)
+
+add_executable(unit_tests_weiss_tasks)
+target_sources(unit_tests_weiss_tasks PRIVATE weiss_task_tests.cpp)
+qsp_add_test_headers(
+	unit_tests_weiss_tasks
+	weiss_task_test_headers
+	disc_norm_report_test_utils.hpp
+)
+target_link_libraries(
+	unit_tests_weiss_tasks
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					Eigen3::Eigen
+					qsp_utils
+					qsp_weiss_task_test_access
+)
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(unit_tests_weiss_tasks PRIVATE OpenMP::OpenMP_CXX)
+endif()
+catch_discover_tests(
+	unit_tests_weiss_tasks
+	TEST_PREFIX
+	"unittests.weiss_tasks."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.weiss_tasks."
+	OUTPUT_SUFFIX
+	.xml
+)

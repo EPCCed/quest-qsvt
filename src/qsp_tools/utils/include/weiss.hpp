@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <new>
 #include <optional>
@@ -27,6 +28,7 @@
 #include <intervals.hpp>
 #include <unsupported/Eigen/FFT>
 
+#include "detail/task_runtime.hpp"
 #include "formatter.hpp"
 #include "polynomial.hpp"
 
@@ -156,6 +158,77 @@ template <typename Operation>
  */
 
 namespace details {
+inline constexpr auto pointwise_task_cutoff = std::size_t{16'384};
+inline constexpr auto residual_pair_task_cutoff = std::size_t{65'536};
+inline constexpr auto pointwise_block_grain = pointwise_task_cutoff / 4;
+static_assert(pointwise_task_cutoff == std::size_t{16'384});
+static_assert(residual_pair_task_cutoff == std::size_t{65'536});
+
+inline constexpr auto interpolation_validation_stage = std::size_t{1};
+inline constexpr auto interpolation_demodulation_stage = std::size_t{2};
+inline constexpr auto logarithm_stage = std::size_t{3};
+inline constexpr auto exponential_stage = std::size_t{4};
+inline constexpr auto residual_coefficient_stage = std::size_t{5};
+
+struct task_execution_policy {
+	[[nodiscard]] static constexpr auto pointwise_route_is_tasked(
+			std::size_t count) noexcept -> bool {
+		return count >= pointwise_task_cutoff;
+	}
+
+	[[nodiscard]] static constexpr auto residual_route_is_tasked(
+			std::size_t pair_operations) noexcept -> bool {
+		return pair_operations >= residual_pair_task_cutoff;
+	}
+
+	template <std::size_t, typename Result, typename Operation>
+	static auto capture(Result& slot, std::size_t, Operation&& operation) noexcept
+			-> void {
+		try {
+			slot = std::invoke(std::forward<Operation>(operation));
+		} catch (std::bad_alloc const&) {
+			slot = std::unexpected(WeissError::AllocationFailure);
+		} catch (std::length_error const&) {
+			slot = std::unexpected(WeissError::ResourceOverflow);
+		}
+	}
+
+	template <std::size_t>
+	static auto interval_guard_ready(std::size_t) noexcept -> void {}
+};
+
+template <typename ExecutionPolicy,
+          std::size_t Stage,
+          typename Slots,
+          typename Operation>
+auto run_pointwise(std::size_t count,
+                   Slots& slots,
+                   Operation& operation) noexcept -> void {
+	auto blocks = [&](std::size_t begin, std::size_t end) noexcept {
+		for (auto index = begin; index < end; ++index) {
+			ExecutionPolicy::template capture<Stage>(
+					slots[index], index, [&]() { return operation(index); });
+		}
+	};
+	if (ExecutionPolicy::pointwise_route_is_tasked(count)) {
+		qsp_tools::detail::task_runtime::for_each_block(
+				count, pointwise_block_grain, blocks);
+	} else {
+		blocks(0, count);
+	}
+}
+
+template <typename Slots>
+[[nodiscard]] auto first_indexed_failure(Slots const& slots)
+		-> std::optional<WeissError> {
+	for (auto const& slot : slots) {
+		if (!slot) {
+			return slot.error();
+		}
+	}
+	return std::nullopt;
+}
+
 /**
  * @brief Map a contiguous C++ range to an Eigen vector (internal helper).
 
@@ -171,6 +244,95 @@ auto convert_to_eigen(Rng const& rng)
 	Vec result = Eigen::Map<Vec>(std::to_address(std::ranges::begin(rng)),
 	                             std::ranges::size(rng));
 	return result;
+}
+
+}  // namespace details
+
+namespace details {
+
+template <complex_number Scalar,
+          typename ExecutionPolicy = task_execution_policy>
+auto laurent_interpolation_impl(Eigen::VectorX<Scalar> const& points,
+                                real_t<Scalar> const& rho,
+                                real_t<Scalar> const& theta0)
+		-> std::expected<polynomial::Laurent<Scalar>, WeissError> {
+	using real_type = real_t<Scalar>;
+	using Vec = Eigen::VectorX<Scalar>;
+	using Status = std::expected<void, WeissError>;
+
+	Eigen::Index const N = points.rows();
+	if (N <= 0 || N > std::numeric_limits<int>::max() || !std::isfinite(rho) ||
+	    rho <= real_type{} || !std::isfinite(theta0)) {
+		return std::unexpected(WeissError::InvalidInterpolationInput);
+	}
+	auto const count = static_cast<std::size_t>(N);
+	auto validation = std::vector<Status>(count);
+	auto validate = [&](std::size_t index) -> Status {
+		auto const point = points[static_cast<Eigen::Index>(index)];
+		if (!std::isfinite(point.real()) || !std::isfinite(point.imag())) {
+			return std::unexpected(WeissError::NonFiniteInput);
+		}
+		return {};
+	};
+	run_pointwise<ExecutionPolicy, interpolation_validation_stage>(
+			count, validation, validate);
+	if (auto failure = first_indexed_failure(validation)) {
+		return std::unexpected(*failure);
+	}
+
+	Vec Y(N);
+	Eigen::FFT<real_type> fft;
+	fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
+	fft.fwd(Y, points);
+	real_type const invN = real_type(1) / real_type(N);
+	Y *= invN;
+
+	auto const integer_power = [](real_type base, unsigned exponent) {
+		auto result = real_type{1};
+		while (exponent != 0U) {
+			if ((exponent & 1U) != 0U) {
+				result *= base;
+			}
+			exponent >>= 1U;
+			if (exponent != 0U) {
+				base *= base;
+			}
+		}
+		return result;
+	};
+
+	auto const half_N = static_cast<int>(N) / 2;
+	auto const first_exponent = -half_N;
+	Vec demodulated_coeffs(N);
+	auto demodulation = std::vector<Status>(count);
+	auto demodulate = [&](std::size_t index) -> Status {
+		auto const eigen_index = static_cast<Eigen::Index>(index);
+		auto const exponent = first_exponent + static_cast<int>(index);
+		auto const fft_index =
+				exponent < 0 ? exponent + static_cast<int>(N) : exponent;
+		auto radial_factor = integer_power(
+				rho, static_cast<unsigned>(exponent < 0 ? -exponent : exponent));
+		if (exponent < 0) {
+			radial_factor = real_type{1} / radial_factor;
+		}
+		auto const phase =
+				std::exp(Scalar{real_type{}, real_type(exponent) * theta0});
+		auto const coefficient = Y[fft_index] / (radial_factor * phase);
+		if (!std::isfinite(coefficient.real()) ||
+		    !std::isfinite(coefficient.imag())) {
+			return std::unexpected(WeissError::NonFiniteInput);
+		}
+		demodulated_coeffs[eigen_index] = coefficient;
+		return {};
+	};
+	run_pointwise<ExecutionPolicy, interpolation_demodulation_stage>(
+			count, demodulation, demodulate);
+	if (auto failure = first_indexed_failure(demodulation)) {
+		return std::unexpected(*failure);
+	}
+
+	return polynomial::Laurent<Scalar>{std::move(demodulated_coeffs),
+	                                   first_exponent};
 }
 
 }  // namespace details
@@ -196,75 +358,15 @@ auto laurent_interpolation(Eigen::VectorX<Scalar> const& points,
                            real_t<Scalar> const& rho = 1.0,
                            real_t<Scalar> const& theta0 = 0.0)
 		-> std::expected<polynomial::Laurent<Scalar>, WeissError> {
-	return details::translate_resource_exceptions(
-			[&]() -> std::expected<polynomial::Laurent<Scalar>, WeissError> {
-				using real_type = real_t<Scalar>;
-				using Vec = Eigen::VectorX<Scalar>;
-
-				Eigen::Index const N = points.rows();
-				if (N <= 0 || N > std::numeric_limits<int>::max() ||
-		        !std::isfinite(rho) || rho <= real_type{} ||
-		        !std::isfinite(theta0)) {
-					return std::unexpected(WeissError::InvalidInterpolationInput);
-				}
-				for (Eigen::Index index = 0; index < N; ++index) {
-					auto const point = points[index];
-					if (!std::isfinite(point.real()) || !std::isfinite(point.imag())) {
-						return std::unexpected(WeissError::NonFiniteInput);
-					}
-				}
-
-				// Compute FFT
-				Vec Y(N);
-				Eigen::FFT<real_type> fft;
-				fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
-
-				fft.fwd(Y, points);
-				real_type const invN = real_type(1) / real_type(N);
-				Y *= invN;
-
-				auto const integer_power = [](real_type base, unsigned exponent) {
-					auto result = real_type{1};
-					while (exponent != 0U) {
-						if ((exponent & 1U) != 0U) {
-							result *= base;
-						}
-						exponent >>= 1U;
-						if (exponent != 0U) {
-							base *= base;
-						}
-					}
-					return result;
-				};
-
-				// Map every FFT bin directly to k = -floor(N/2) + j. This also
-		    // handles the unmatched positive-frequency bin for odd sample counts.
-				auto const half_N = static_cast<int>(N) / 2;
-				auto const first_exponent = -half_N;
-				Vec demodulated_coeffs(N);
-				for (Eigen::Index index = 0; index < N; ++index) {
-					auto const exponent = first_exponent + static_cast<int>(index);
-					auto const fft_index =
-							exponent < 0 ? exponent + static_cast<int>(N) : exponent;
-					auto radial_factor = integer_power(
-							rho, static_cast<unsigned>(exponent < 0 ? -exponent : exponent));
-					if (exponent < 0) {
-						radial_factor = real_type{1} / radial_factor;
-					}
-					auto const phase =
-							std::exp(Scalar{real_type{}, real_type(exponent) * theta0});
-					auto const factor = radial_factor * phase;
-					auto const coefficient = Y[fft_index] / factor;
-					if (!std::isfinite(coefficient.real()) ||
-			        !std::isfinite(coefficient.imag())) {
-						return std::unexpected(WeissError::NonFiniteInput);
-					}
-					demodulated_coeffs[index] = coefficient;
-				}
-
-				return polynomial::Laurent<Scalar>{std::move(demodulated_coeffs),
-		                                       first_exponent};
-			});
+	using Result = std::expected<polynomial::Laurent<Scalar>, WeissError>;
+	auto result = std::optional<Result>{};
+	auto session = [&]() noexcept {
+		result.emplace(details::translate_resource_exceptions([&]() -> Result {
+			return details::laurent_interpolation_impl<Scalar>(points, rho, theta0);
+		}));
+	};
+	qsp_tools::detail::task_runtime::run_session(session);
+	return std::move(*result);
 }
 
 /** @brief Why a successful Weiss completion stopped. */
@@ -458,20 +560,17 @@ template <complex_number Scalar>
 	return magnitude.upper_unchecked();
 }
 
-template <complex_number Scalar>
+template <complex_number Scalar,
+          typename ExecutionPolicy = task_execution_policy>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-[[nodiscard]] auto coefficient_l1_residual_upper_bound(
+[[nodiscard]] auto coefficient_l1_residual_upper_bound_impl(
 		polynomial::Laurent<Scalar> const& a,
 		polynomial::Laurent<Scalar> const& b)
 		-> std::expected<real_t<Scalar>, WeissError> {
 	using real_type = real_t<Scalar>;
 	using interval_type = quest_qsvt::intervals::interval<real_type>;
 	using complex_interval = ComplexInterval<real_type>;
-
-	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
-	if (!rounding) {
-		return std::unexpected(WeissError::DirectedRoundingFailure);
-	}
+	using coefficient_result = std::expected<complex_interval, WeissError>;
 
 	auto const a_span =
 			a.size() == 0 ? std::size_t{} : static_cast<std::size_t>(a.size() - 1);
@@ -486,38 +585,78 @@ template <complex_number Scalar>
 	if (!coefficient_count) {
 		return std::unexpected(WeissError::ResourceOverflow);
 	}
-	std::vector<complex_interval> residual(*coefficient_count);
+	auto const a_size = static_cast<std::size_t>(a.size());
+	auto const b_size = static_cast<std::size_t>(b.size());
+	auto const a_pairs = checked_multiply(a_size, a_size);
+	auto const b_pairs = checked_multiply(b_size, b_size);
+	if (!a_pairs || !b_pairs) {
+		return std::unexpected(WeissError::ResourceOverflow);
+	}
+	auto const pair_operations = checked_add(*a_pairs, *b_pairs);
+	if (!pair_operations) {
+		return std::unexpected(WeissError::ResourceOverflow);
+	}
 
-	auto const accumulate_autocorrelation =
-			[&residual, radius](polynomial::Laurent<Scalar> const& polynomial) {
-				for (int left_index = 0; left_index < polynomial.size(); ++left_index) {
-					auto const left = polynomial.coeffs_dense()[left_index];
-					auto const left_real = interval_type::point(left.real());
-					auto const left_imaginary = interval_type::point(left.imag());
-					for (int right_index = 0; right_index < polynomial.size();
-			         ++right_index) {
-						auto const right = polynomial.coeffs_dense()[right_index];
-						auto const right_real = interval_type::point(right.real());
-						auto const right_imaginary = interval_type::point(right.imag());
-						auto const real =
-								(left_real * right_real) + (left_imaginary * right_imaginary);
-						auto const imaginary =
-								(left_imaginary * right_real) - (left_real * right_imaginary);
-						auto const signed_index =
-								static_cast<std::int64_t>(radius) + left_index - right_index;
-						auto& coefficient =
-								residual[static_cast<std::size_t>(signed_index)];
-						coefficient.real += real;
-						coefficient.imaginary += imaginary;
-					}
-				}
-			};
-	accumulate_autocorrelation(a);
-	accumulate_autocorrelation(b);
-	residual[radius].real -= interval_type::point(real_type{1});
+	auto residual = std::vector<coefficient_result>(*coefficient_count);
+	auto coefficient_at = [&](std::size_t index) -> coefficient_result {
+		auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+		if (!rounding) {
+			return std::unexpected(WeissError::DirectedRoundingFailure);
+		}
+		ExecutionPolicy::template interval_guard_ready<residual_coefficient_stage>(
+				index);
 
+		auto coefficient = complex_interval{};
+		auto const lag =
+				static_cast<std::int64_t>(index) - static_cast<std::int64_t>(radius);
+		auto const accumulate = [&](polynomial::Laurent<Scalar> const& polynomial) {
+			auto const size = static_cast<std::int64_t>(polynomial.size());
+			auto const first_left = std::max(std::int64_t{}, lag);
+			auto const last_left = std::min(size, size + lag);
+			for (auto left_index = first_left; left_index < last_left; ++left_index) {
+				auto const right_index = left_index - lag;
+				auto const left = polynomial.coeffs_dense()[left_index];
+				auto const right = polynomial.coeffs_dense()[right_index];
+				auto const left_real = interval_type::point(left.real());
+				auto const left_imaginary = interval_type::point(left.imag());
+				auto const right_real = interval_type::point(right.real());
+				auto const right_imaginary = interval_type::point(right.imag());
+				coefficient.real +=
+						(left_real * right_real) + (left_imaginary * right_imaginary);
+				coefficient.imaginary +=
+						(left_imaginary * right_real) - (left_real * right_imaginary);
+			}
+		};
+		accumulate(a);
+		accumulate(b);
+		if (index == radius) {
+			coefficient.real -= interval_type::point(real_type{1});
+		}
+		return coefficient;
+	};
+	auto blocks = [&](std::size_t begin, std::size_t end) noexcept {
+		for (auto index = begin; index < end; ++index) {
+			ExecutionPolicy::template capture<residual_coefficient_stage>(
+					residual[index], index, [&]() { return coefficient_at(index); });
+		}
+	};
+	if (ExecutionPolicy::residual_route_is_tasked(*pair_operations)) {
+		qsp_tools::detail::task_runtime::for_each_block(*coefficient_count,
+		                                                std::size_t{1}, blocks);
+	} else {
+		blocks(0, *coefficient_count);
+	}
+	if (auto failure = first_indexed_failure(residual)) {
+		return std::unexpected(*failure);
+	}
+
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	if (!rounding) {
+		return std::unexpected(WeissError::DirectedRoundingFailure);
+	}
 	auto sum = interval_type::point(real_type{});
-	for (auto const& coefficient : residual) {
+	for (auto const& coefficient_result : residual) {
+		auto const& coefficient = *coefficient_result;
 		auto const magnitude = quest_qsvt::intervals::sqrt(
 				quest_qsvt::intervals::square(coefficient.real) +
 				quest_qsvt::intervals::square(coefficient.imaginary));
@@ -531,6 +670,15 @@ template <complex_number Scalar>
 		return std::unexpected(WeissError::OutwardArithmeticFailure);
 	}
 	return sum.upper_unchecked();
+}
+
+template <complex_number Scalar>
+	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+[[nodiscard]] auto coefficient_l1_residual_upper_bound(
+		polynomial::Laurent<Scalar> const& a,
+		polynomial::Laurent<Scalar> const& b)
+		-> std::expected<real_t<Scalar>, WeissError> {
+	return coefficient_l1_residual_upper_bound_impl<Scalar>(a, b);
 }
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
@@ -662,7 +810,8 @@ class WeissCompletionReportFactory final {
 	};
 
 	inline static constexpr auto complete_checked =
-			[]<complex_number Scalar>(
+			[]<complex_number Scalar,
+	       typename ExecutionPolicy = task_execution_policy>(
 					polynomial::Laurent<Scalar> const& poly_b,
 					real_t<Scalar> tol,
 					WeissConfig const& config) -> WeissResult<Scalar>
@@ -670,6 +819,7 @@ class WeissCompletionReportFactory final {
 	{
 		using real_type = real_t<Scalar>;
 		using Vec = Eigen::VectorX<Scalar>;
+		using Status = std::expected<void, WeissError>;
 
 		if (!std::isfinite(tol) || tol <= real_type{} || tol >= real_type{1} ||
 		    config.max_iterations == 0 || config.max_grid_size == 0 ||
@@ -838,7 +988,8 @@ class WeissCompletionReportFactory final {
 				return std::unexpected(WeissError::NumericalInstability);
 			}
 			Vec logarithm(static_cast<Eigen::Index>(grid));
-			for (std::size_t index = 0; index < grid; ++index) {
+			auto logarithm_status = std::vector<Status>(grid);
+			auto logarithm_at = [&](std::size_t index) -> Status {
 				auto const point = (*b_unity)[index];
 				auto const remainder = real_type{1} - std::norm(point);
 				if (!std::isfinite(remainder) || remainder <= real_type{}) {
@@ -850,9 +1001,17 @@ class WeissCompletionReportFactory final {
 				}
 				logarithm[static_cast<Eigen::Index>(index)] =
 						Scalar{value, real_type{}};
+				return {};
+			};
+			run_pointwise<ExecutionPolicy, logarithm_stage>(grid, logarithm_status,
+			                                                logarithm_at);
+			if (auto failure = first_indexed_failure(logarithm_status)) {
+				return std::unexpected(*failure);
 			}
 
-			auto interpolated_log = laurent_interpolation(logarithm);
+			auto interpolated_log =
+					laurent_interpolation_impl<Scalar, ExecutionPolicy>(logarithm, 1.0,
+			                                                        0.0);
 			if (!interpolated_log) {
 				return std::unexpected(interpolated_log.error());
 			}
@@ -866,14 +1025,22 @@ class WeissCompletionReportFactory final {
 				return std::unexpected(WeissError::NumericalInstability);
 			}
 			Vec factor_values(static_cast<Eigen::Index>(grid));
-			for (std::size_t index = 0; index < grid; ++index) {
+			auto exponential_status = std::vector<Status>(grid);
+			auto exponential_at = [&](std::size_t index) -> Status {
 				auto const value = std::exp((*analytic_values)[index]);
 				if (!std::isfinite(value.real()) || !std::isfinite(value.imag())) {
 					return std::unexpected(WeissError::NumericalInstability);
 				}
 				factor_values[static_cast<Eigen::Index>(index)] = value;
+				return {};
+			};
+			run_pointwise<ExecutionPolicy, exponential_stage>(
+					grid, exponential_status, exponential_at);
+			if (auto failure = first_indexed_failure(exponential_status)) {
+				return std::unexpected(*failure);
 			}
-			auto interpolated_a = laurent_interpolation(factor_values);
+			auto interpolated_a = laurent_interpolation_impl<Scalar, ExecutionPolicy>(
+					factor_values, 1.0, 0.0);
 			if (!interpolated_a) {
 				return std::unexpected(interpolated_a.error());
 			}
@@ -885,7 +1052,9 @@ class WeissCompletionReportFactory final {
 					return std::unexpected(WeissError::NumericalInstability);
 				}
 			}
-			auto residual = coefficient_l1_residual_upper_bound(a, working_b);
+			auto residual =
+					coefficient_l1_residual_upper_bound_impl<Scalar, ExecutionPolicy>(
+							a, working_b);
 			if (!residual) {
 				return std::unexpected(residual.error());
 			}
@@ -919,6 +1088,24 @@ class WeissCompletionReportFactory final {
 	};
 
  public:
+	template <typename ExecutionPolicy, complex_number Scalar>
+		requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+	[[nodiscard]] static auto complete_with_policy(
+			polynomial::Laurent<Scalar> const& poly_b,
+			real_t<Scalar> tol,
+			WeissConfig const& config) -> WeissResult<Scalar> {
+		using Result = WeissResult<Scalar>;
+		auto result = std::optional<Result>{};
+		auto session = [&]() noexcept {
+			result.emplace(translate_resource_exceptions([&]() -> Result {
+				return complete_checked.template operator()<Scalar, ExecutionPolicy>(
+						poly_b, tol, config);
+			}));
+		};
+		qsp_tools::detail::task_runtime::run_session(session);
+		return std::move(*result);
+	}
+
 	/** Checked, non-specializable entrypoint that alone mints reports. */
 	inline static constexpr auto complete =
 			[]<complex_number Scalar>(
@@ -926,11 +1113,7 @@ class WeissCompletionReportFactory final {
 					real_t<Scalar> tol,
 					WeissConfig const& config) -> WeissResult<Scalar>
 		requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
-	{
-		return translate_resource_exceptions([&]() -> WeissResult<Scalar> {
-			return complete_checked(poly_b, tol, config);
-		});
-	};
+	{ return complete_with_policy<task_execution_policy>(poly_b, tol, config); };
 
  private:
 	WeissCompletionReportFactory() = delete;

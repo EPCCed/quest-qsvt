@@ -1,0 +1,156 @@
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <new>
+#include <stdexcept>
+#include <utility>
+
+#include "weiss.hpp"
+
+namespace qsp_tools::weiss::task_fixture {
+
+enum class Event : std::size_t {
+	InterpolationValidation = details::interpolation_validation_stage,
+	InterpolationDemodulation = details::interpolation_demodulation_stage,
+	Logarithm = details::logarithm_stage,
+	Exponential = details::exponential_stage,
+	ResidualCoefficient = details::residual_coefficient_stage,
+	ResidualRounding,
+};
+
+enum class Failure : std::uint8_t {
+	None,
+	BadAlloc,
+	LengthError,
+	NonFiniteInput,
+	NumericalInstability,
+	DirectedRoundingFailure,
+	OutwardArithmeticFailure,
+};
+
+using Hook = Failure (*)(Event, std::size_t) noexcept;
+inline auto active_hook = std::atomic<Hook>{nullptr};
+
+inline auto set_hook(Hook hook) noexcept -> void {
+	active_hook.store(hook, std::memory_order_release);
+}
+
+template <bool Tasking>
+struct ExecutionPolicy {
+	[[nodiscard]] static constexpr auto pointwise_route_is_tasked(
+			std::size_t) noexcept -> bool {
+		return Tasking;
+	}
+
+	[[nodiscard]] static constexpr auto residual_route_is_tasked(
+			std::size_t) noexcept -> bool {
+		return Tasking;
+	}
+
+	template <std::size_t Stage, typename Result, typename Operation>
+	static auto capture(Result& slot,
+	                    std::size_t index,
+	                    Operation&& operation) noexcept -> void {
+		try {
+			auto const hook = active_hook.load(std::memory_order_acquire);
+			auto const failure = hook == nullptr
+			                         ? Failure::None
+			                         : hook(static_cast<Event>(Stage), index);
+			switch (failure) {
+				case Failure::None:
+					break;
+				case Failure::BadAlloc:
+					throw std::bad_alloc{};
+				case Failure::LengthError:
+					throw std::length_error{"injected Weiss length error"};
+				case Failure::NonFiniteInput:
+					slot = std::unexpected(WeissError::NonFiniteInput);
+					return;
+				case Failure::NumericalInstability:
+					slot = std::unexpected(WeissError::NumericalInstability);
+					return;
+				case Failure::DirectedRoundingFailure:
+					slot = std::unexpected(WeissError::DirectedRoundingFailure);
+					return;
+				case Failure::OutwardArithmeticFailure:
+					slot = std::unexpected(WeissError::OutwardArithmeticFailure);
+					return;
+			}
+			slot = std::invoke(std::forward<Operation>(operation));
+		} catch (std::bad_alloc const&) {
+			slot = std::unexpected(WeissError::AllocationFailure);
+		} catch (std::length_error const&) {
+			slot = std::unexpected(WeissError::ResourceOverflow);
+		}
+	}
+
+	template <std::size_t>
+	static auto interval_guard_ready(std::size_t index) noexcept -> void {
+		auto const hook = active_hook.load(std::memory_order_acquire);
+		if (hook != nullptr) {
+			static_cast<void>(hook(Event::ResidualRounding, index));
+		}
+	}
+};
+
+inline constexpr auto pointwise_task_cutoff = details::pointwise_task_cutoff;
+inline constexpr auto residual_pair_task_cutoff =
+		details::residual_pair_task_cutoff;
+
+[[nodiscard]] constexpr auto pointwise_route_is_tasked(
+		std::size_t count) noexcept -> bool {
+	return details::task_execution_policy::pointwise_route_is_tasked(count);
+}
+
+[[nodiscard]] constexpr auto residual_route_is_tasked(
+		std::size_t pair_operations) noexcept -> bool {
+	return details::task_execution_policy::residual_route_is_tasked(
+			pair_operations);
+}
+
+template <bool Tasking, complex_number Scalar>
+[[nodiscard]] auto interpolate(Eigen::VectorX<Scalar> const& points,
+                               real_t<Scalar> rho = real_t<Scalar>{1},
+                               real_t<Scalar> theta0 = real_t<Scalar>{})
+		-> std::expected<polynomial::Laurent<Scalar>, WeissError> {
+	using Result = std::expected<polynomial::Laurent<Scalar>, WeissError>;
+	auto result = std::optional<Result>{};
+	auto session = [&]() noexcept {
+		result.emplace(details::translate_resource_exceptions([&]() -> Result {
+			return details::laurent_interpolation_impl<Scalar,
+			                                           ExecutionPolicy<Tasking>>(
+					points, rho, theta0);
+		}));
+	};
+	qsp_tools::detail::task_runtime::run_session(session);
+	return std::move(*result);
+}
+
+template <bool Tasking, complex_number Scalar>
+[[nodiscard]] auto complete(polynomial::Laurent<Scalar> const& b,
+                            real_t<Scalar> tolerance,
+                            WeissConfig const& config = {})
+		-> WeissResult<Scalar> {
+	return details::WeissCompletionReportFactory::template complete_with_policy<
+			ExecutionPolicy<Tasking>>(b, tolerance, config);
+}
+
+template <bool Tasking, complex_number Scalar>
+[[nodiscard]] auto residual(polynomial::Laurent<Scalar> const& a,
+                            polynomial::Laurent<Scalar> const& b)
+		-> std::expected<real_t<Scalar>, WeissError> {
+	using Result = std::expected<real_t<Scalar>, WeissError>;
+	auto result = std::optional<Result>{};
+	auto session = [&]() noexcept {
+		result.emplace(details::translate_resource_exceptions([&]() -> Result {
+			return details::coefficient_l1_residual_upper_bound_impl<
+					Scalar, ExecutionPolicy<Tasking>>(a, b);
+		}));
+	};
+	qsp_tools::detail::task_runtime::run_session(session);
+	return std::move(*result);
+}
+
+}  // namespace qsp_tools::weiss::task_fixture
