@@ -520,7 +520,7 @@ int main(int argc, char* argv[]) {
 			if (!poly) {
 				finish_error(row, "input");
 				has_error = true;
-			} else if (is_expected_invalid(item)) {
+			} else if (expects_admission_error(item, selection.scope, route)) {
 				auto const stage =
 						expected_invalid_stage(selection.scope, route, *poly, item);
 				if (!stage.has_value()) {

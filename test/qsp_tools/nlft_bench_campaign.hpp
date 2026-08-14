@@ -334,9 +334,17 @@ inline auto finish_unsupported(ResultRow& row) -> void {
 	return std::nullopt;
 }
 
-[[nodiscard]] inline auto is_expected_invalid(CorpusCase const& item) noexcept
-		-> bool {
+[[nodiscard]] inline auto has_analytic_noncontractivity_evidence(
+		CorpusCase const& item) noexcept -> bool {
 	return item.sup_norm_estimate > 1.0;
+}
+
+[[nodiscard]] inline auto expects_admission_error(CorpusCase const& item,
+                                                  Scope scope,
+                                                  SolverRoute route) noexcept
+		-> bool {
+	return has_analytic_noncontractivity_evidence(item) &&
+	       (scope != Scope::Solver || route == SolverRoute::Controls);
 }
 
 [[nodiscard]] inline auto select_work(Corpus const& corpus,

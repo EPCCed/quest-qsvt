@@ -301,7 +301,9 @@ def make_fixture(
         "configurations": configurations,
         "cases": cases,
         "expected_invalid": (
-            {invalid_case_id: "noncontractive"} if invalid_case_id else {}
+            {invalid_case_id: "analytic_noncontractive"}
+            if invalid_case_id
+            else {}
         ),
     }
     rows = [
@@ -324,8 +326,11 @@ def make_row(
     error_stage: str | None = None,
     metrics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    expects_admission_error = case["case_id"] in manifest["expected_invalid"] and (
+        scope != "solver" or case["solver_route"] == "controls"
+    )
     if status is None:
-        status = "error" if case["case_id"] in manifest["expected_invalid"] else "ok"
+        status = "error" if expects_admission_error else "ok"
         if status == "error":
             error_stage = "admission"
     samples = samples or [80, 90, 100, 130, 140]

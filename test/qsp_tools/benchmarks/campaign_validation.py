@@ -8,6 +8,7 @@ import json
 import math
 import re
 import statistics
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -770,6 +771,16 @@ def _validate_case(value: Any, where: str) -> dict[str, Any]:
     return result
 
 
+def expects_admission_error(
+    case: dict[str, Any], scope: str, expected_invalid: Collection[str]
+) -> bool:
+    """Return whether the selected endpoint must reject analytic norm evidence."""
+
+    return case["case_id"] in expected_invalid and (
+        scope != "solver" or case["solver_route"] == "controls"
+    )
+
+
 def _corpus_solver_route(case: dict[str, Any], index: int) -> str:
     """Derive the public solver route from immutable canonical coefficients."""
 
@@ -1062,7 +1073,9 @@ def _validate_manifest(
             f"corpus case {index}.sup_norm_estimate",
         )
         if sup_norm > 1.0:
-            derived_expected_invalid[metadata["case_id"]] = "noncontractive"
+            derived_expected_invalid[metadata["case_id"]] = (
+                "analytic_noncontractive"
+            )
     if len(corpus_metadata) != len(result["cases"]):
         raise ValidationError(
             "corpus case count disagrees with manifest: "
@@ -1078,7 +1091,7 @@ def _validate_manifest(
                 )
     if result["expected_invalid"] != derived_expected_invalid:
         raise ValidationError(
-            "manifest.expected_invalid must exactly match noncontractive corpus cases"
+            "manifest.expected_invalid must exactly match analytic-noncontractive corpus cases"
         )
     return result
 
@@ -1242,16 +1255,17 @@ def _validate_row(
         raise ValidationError(f"{where}.status is unsupported")
     if status == "unsupported" and row["error_stage"] != "environment":
         raise ValidationError(f"{where} unsupported row must fail environment")
-    is_expected_invalid = case_id in manifest["expected_invalid"]
-    if is_expected_invalid:
+    if expects_admission_error(
+        case, scope, manifest["expected_invalid"]
+    ):
         if status == "unsupported":
             if row["error_stage"] != "environment":
                 raise ValidationError(
-                    f"{where} unsupported expected-invalid case must fail environment"
+                    f"{where} unsupported analytic-invalid endpoint must fail environment"
                 )
         elif status != "error" or row["error_stage"] != "admission":
             raise ValidationError(
-                f"{where} expected-invalid case must fail admission"
+                f"{where} analytic-invalid endpoint must fail admission"
             )
     _validate_route(
         row["execution_route"],

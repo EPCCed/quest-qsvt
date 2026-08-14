@@ -111,6 +111,63 @@ class CampaignAnalysisTests(unittest.TestCase):
                 5.0e-8,
             )
 
+    def test_phase_solver_is_timed_when_only_analytic_target_is_invalid(self) -> None:
+        """Catches excluding a valid classic endpoint using unit-circle evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=3)
+            invalid = manifest["cases"][-1]
+            self.assertEqual(invalid["solver_route"], "phases")
+            rows = []
+            for configuration in manifest["configurations"]:
+                for scope in manifest["scopes"]:
+                    rows.append(
+                        make_row(
+                            manifest,
+                            configuration,
+                            invalid,
+                            scope,
+                            status=("ok" if scope == "solver" else "error"),
+                            error_stage=(
+                                None if scope == "solver" else "admission"
+                            ),
+                        )
+                    )
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+
+            summary = analyze_campaign(campaign, root / "analysis")
+
+            solver_rows = [
+                row
+                for row in _read_csv(root / "analysis" / "per_case.csv")
+                if row["case_id"] == invalid["case_id"]
+                and row["scope"] == "solver"
+            ]
+            self.assertEqual(len(solver_rows), 7)
+            self.assertTrue(
+                all(row["expected_invalid"] == "false" for row in solver_rows)
+            )
+            self.assertTrue(
+                all(row["correctness_pass"] == "true" for row in solver_rows)
+            )
+            solver_rollup = next(
+                row
+                for row in _read_csv(root / "analysis" / "aggregate.csv")
+                if row["comparison_kind"] == "baseline"
+                and row["configuration"] == "candidate_openmp_off"
+                and row["group_level"] == "scope"
+                and row["scope"] == "solver"
+            )
+            self.assertEqual(solver_rollup["case_count"], "1")
+            self.assertEqual(solver_rollup["expected_invalid_count"], "0")
+            self.assertEqual(summary["expected_invalid"]["analytic_cases"], 1)
+            self.assertEqual(
+                summary["expected_invalid"]["excluded_endpoint_rows"], 21
+            )
+
     def test_summary_maps_each_observed_configuration_to_its_build_stamp(self) -> None:
         """Catches reports that cannot identify the executable behind each row."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -225,8 +282,10 @@ class CampaignAnalysisTests(unittest.TestCase):
             )
             self.assertEqual(rollup["case_count"], "2")
             self.assertEqual(rollup["expected_invalid_count"], "1")
-            self.assertEqual(summary["expected_invalid"]["cases"], 1)
-            self.assertEqual(summary["expected_invalid"]["rows"], 2)
+            self.assertEqual(summary["expected_invalid"]["analytic_cases"], 1)
+            self.assertEqual(
+                summary["expected_invalid"]["excluded_endpoint_rows"], 2
+            )
             self.assertTrue(summary["comparability"]["same_host_build_method"])
 
     def test_paired_bootstrap_outputs_are_deterministic(self) -> None:

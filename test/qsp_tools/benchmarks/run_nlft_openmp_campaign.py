@@ -2140,7 +2140,7 @@ def materialize_manifest(
         if not isinstance(sup_norm, (int, float)) or isinstance(sup_norm, bool):
             raise CampaignRunError(f"corpus case {index} sup_norm_estimate is invalid")
         if sup_norm > 1.0:
-            expected_invalid[metadata["case_id"]] = "noncontractive"
+            expected_invalid[metadata["case_id"]] = "analytic_noncontractive"
 
     corpus = {
         "path": corpus_record_path,

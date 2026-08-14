@@ -2463,7 +2463,10 @@ class CampaignRunnerTests(unittest.TestCase):
                 [item["id"] for item in manifest["configurations"]],
                 [item[0] for item in contract.CONFIGURATIONS],
             )
-            self.assertEqual(manifest["expected_invalid"], {"case_061": "noncontractive"})
+            self.assertEqual(
+                manifest["expected_invalid"],
+                {"case_061": "analytic_noncontractive"},
+            )
             self.assertEqual(
                 manifest["configurations"][0]["implementation"]["git_commit"],
                 contract.BASELINE_COMMIT,

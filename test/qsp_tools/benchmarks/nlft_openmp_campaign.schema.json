@@ -513,7 +513,7 @@
         },
         "expected_invalid": {
           "type": "object",
-          "additionalProperties": {"type": "string", "minLength": 1}
+          "additionalProperties": {"const": "analytic_noncontractive"}
         }
       }
     },

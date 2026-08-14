@@ -16,7 +16,12 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
-from campaign_validation import Campaign, ValidationError, load_campaign
+from campaign_validation import (
+    Campaign,
+    ValidationError,
+    expects_admission_error,
+    load_campaign,
+)
 
 
 BOOTSTRAP_ITERATIONS = 20_000
@@ -215,7 +220,7 @@ def _pair_data(
         for scope in campaign.manifest["scopes"]:
             reference = index.get((spec["reference"], case["case_id"], scope))
             target = index.get((spec["target"], case["case_id"], scope))
-            expected_invalid = case["case_id"] in invalid
+            expected_invalid = expects_admission_error(case, scope, invalid)
             is_valid = (
                 not expected_invalid
                 and reference is not None
@@ -390,7 +395,7 @@ def _per_case_rows(
                 row = index.get((config_id, case["case_id"], scope))
                 if row is None:
                     continue
-                expected_invalid = case["case_id"] in invalid
+                expected_invalid = expects_admission_error(case, scope, invalid)
                 baseline = index.get(("baseline", case["case_id"], scope))
                 one_thread = index.get(
                     ("candidate_openmp_1", case["case_id"], scope)
@@ -542,7 +547,9 @@ def _change_rows(
                         "degree": case["degree"],
                         "scope": scope,
                         "configuration": target,
-                        "expected_invalid": _format_bool(case["case_id"] in invalid),
+                        "expected_invalid": _format_bool(
+                            expects_admission_error(case, scope, invalid)
+                        ),
                         "change_kinds": ";".join(
                             name for name, changed in changes.items() if changed
                         ),
@@ -668,7 +675,16 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
     ]
 
     expected_invalid = set(campaign.manifest["expected_invalid"])
-    invalid_rows = [row for row in campaign.rows if row["case_id"] in expected_invalid]
+    cases_by_id = {
+        case["case_id"]: case for case in campaign.manifest["cases"]
+    }
+    invalid_rows = [
+        row
+        for row in campaign.rows
+        if expects_admission_error(
+            cases_by_id[row["case_id"]], row["scope"], expected_invalid
+        )
+    ]
     status_counts: dict[str, Counter[str]] = defaultdict(Counter)
     build_stamps: dict[str, str] = {}
     for row in campaign.rows:
@@ -735,8 +751,8 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
             for config, counts in sorted(status_counts.items())
         },
         "expected_invalid": {
-            "cases": len(expected_invalid),
-            "rows": len(invalid_rows),
+            "analytic_cases": len(expected_invalid),
+            "excluded_endpoint_rows": len(invalid_rows),
             "excluded_from_timing_aggregates": True,
         },
         "correctness": {

@@ -39,6 +39,34 @@ auto small_case(std::string id) -> CorpusCase {
 	};
 }
 
+auto canonical_noncontractive_case() -> CorpusCase {
+	return CorpusCase{
+			.case_id = "industrial_inverse_default_kappa2_degree15",
+			.family = "industrial_inverse",
+			.source_basis = "Monomial",
+			.source_parameters = {},
+			.source_minimum_order = 0,
+			.source_coefficients_real = {0.0, 5.687499981705958, 0.0,
+	                                 -39.00312529727978, 0.0, 147.49218470787685,
+	                                 0.0, -336.75880901595315, 0.0,
+	                                 476.1441175137327, 0.0, -407.9015577146133,
+	                                 0.0, 193.9757595753754, 0.0,
+	                                 -39.286229787424425},
+			.source_coefficients_imag = std::vector<double>(16, 0.0),
+			.canonical_coefficients_real =
+					{0.0, 5.687499981705958, 0.0, -39.00312529727978, 0.0,
+	         147.49218470787685, 0.0, -336.75880901595315, 0.0, 476.1441175137327,
+	         0.0, -407.9015577146133, 0.0, 193.9757595753754, 0.0,
+	         -39.286229787424425},
+			.canonical_coefficients_imag = std::vector<double>(16, 0.0),
+			.canonical_minimum_order = 0,
+			.degree = 15,
+			.eta_target = 0.5,
+			.sup_norm_estimate = 1646.2492835939615,
+			.tags = {},
+	};
+}
+
 template <typename Target>
 concept CompletesTarget = requires(Target const& target) {
 	test::nlft_bench::complete_target(target);
@@ -91,6 +119,43 @@ TEST_CASE("Solver scope selects phases only for real definite-parity targets",
 	complex_target.canonical_coefficients_imag[2] = 0.01;
 	CHECK(test::nlft_bench::solver_route(complex_target) ==
 	      SolverRoute::Controls);
+}
+
+TEST_CASE("Analytic admission evidence follows the selected solver endpoint",
+          "[unit][qsp][benchmark][campaign][admission]") {
+	auto invalid = canonical_noncontractive_case();
+	REQUIRE(test::nlft_bench::has_analytic_noncontractivity_evidence(invalid));
+	REQUIRE(test::nlft_bench::solver_route(invalid) == SolverRoute::Phases);
+	CHECK_FALSE(test::nlft_bench::expects_admission_error(invalid, Scope::Solver,
+	                                                      SolverRoute::Phases));
+	CHECK(test::nlft_bench::expects_admission_error(invalid, Scope::Solver,
+	                                                SolverRoute::Controls));
+	CHECK(test::nlft_bench::expects_admission_error(invalid, Scope::InverseOnly,
+	                                                SolverRoute::Phases));
+	auto phase_poly =
+			test::nlft_bench::build_solver_polynomial(invalid, SolverRoute::Phases);
+	REQUIRE(phase_poly);
+	REQUIRE(std::holds_alternative<test::nlft_bench::monomial_poly>(*phase_poly));
+	auto phases =
+			test::nlft_bench::run_phase_solver_once(*phase_poly, invalid.degree);
+	REQUIRE(phases);
+	CHECK(test::nlft_bench::validate_phase_report(*phases, *phase_poly));
+
+	auto control_poly =
+			test::nlft_bench::build_solver_polynomial(invalid, SolverRoute::Controls);
+	REQUIRE(control_poly);
+	REQUIRE(
+			std::holds_alternative<test::nlft_bench::laurent_poly>(*control_poly));
+	auto controls =
+			test::nlft_bench::run_solver_once(*control_poly, invalid.degree);
+	REQUIRE_FALSE(controls);
+	CHECK(controls.error().stage == "admission");
+	CHECK(controls.error().is_admission);
+
+	auto contractive = invalid;
+	contractive.sup_norm_estimate = 0.5;
+	CHECK_FALSE(test::nlft_bench::expects_admission_error(
+			contractive, Scope::InverseOnly, SolverRoute::Phases));
 }
 
 TEST_CASE("Bulk selection is corpus-major and supports focused dry runs",
@@ -412,14 +477,14 @@ TEST_CASE("Campaign execution rejects mismatched OpenMP environments",
 	      "OMP_DYNAMIC must be FALSE");
 }
 
-TEST_CASE("Expected-invalid detection is fixed by corpus admission evidence",
+TEST_CASE("Analytic noncontractivity is fixed by corpus admission evidence",
           "[unit][qsp][benchmark][campaign]") {
 	auto valid = small_case("valid");
 	valid.sup_norm_estimate = 1.0;
-	CHECK_FALSE(test::nlft_bench::is_expected_invalid(valid));
+	CHECK_FALSE(test::nlft_bench::has_analytic_noncontractivity_evidence(valid));
 	auto invalid = valid;
 	invalid.sup_norm_estimate = 1.0001;
-	CHECK(test::nlft_bench::is_expected_invalid(invalid));
+	CHECK(test::nlft_bench::has_analytic_noncontractivity_evidence(invalid));
 }
 
 TEST_CASE(

@@ -520,20 +520,19 @@ class CampaignValidationTests(unittest.TestCase):
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=3)
             manifest["expected_invalid"] = {
-                manifest["cases"][0]["case_id"]: "noncontractive"
+                manifest["cases"][0]["case_id"]: "analytic_noncontractive"
             }
             manifest_path, results_path = write_campaign(root, manifest, rows[:1])
 
             with self.assertRaisesRegex(ValidationError, "expected_invalid"):
                 load_campaign(manifest_path, results_path, allow_partial=True)
 
-    def test_expected_invalid_case_must_fail_admission_in_every_scope(self) -> None:
-        """Catches an invalid case that contributes successful timing evidence."""
+    def test_analytic_invalid_case_must_fail_only_at_analytic_endpoints(self) -> None:
+        """Catches applying unit-circle evidence to the classic phase endpoint."""
         for scope in (
             "inverse_only",
             "completion_inverse",
             "validated_roundtrip",
-            "solver",
         ):
             with self.subTest(scope=scope), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -543,10 +542,46 @@ class CampaignValidationTests(unittest.TestCase):
                 row = make_row(manifest, baseline, invalid, scope, status="ok")
                 manifest_path, results_path = write_campaign(root, manifest, [row])
 
-                with self.assertRaisesRegex(ValidationError, "must fail admission"):
+                with self.assertRaisesRegex(
+                    ValidationError, "analytic-invalid endpoint must fail admission"
+                ):
                     load_campaign(
                         manifest_path, results_path, allow_partial=True
                     )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=3)
+            invalid_phase_case = manifest["cases"][-1]
+            self.assertEqual(invalid_phase_case["solver_route"], "phases")
+            baseline = manifest["configurations"][0]
+            row = make_row(
+                manifest, baseline, invalid_phase_case, "solver", status="ok"
+            )
+            manifest_path, results_path = write_campaign(root, manifest, [row])
+
+            campaign = load_campaign(
+                manifest_path, results_path, allow_partial=True
+            )
+            self.assertEqual(campaign.rows[0]["status"], "ok")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=4)
+            invalid_control_case = manifest["cases"][-1]
+            self.assertEqual(invalid_control_case["solver_route"], "controls")
+            baseline = manifest["configurations"][0]
+            row = make_row(
+                manifest, baseline, invalid_control_case, "solver", status="ok"
+            )
+            manifest_path, results_path = write_campaign(root, manifest, [row])
+
+            with self.assertRaisesRegex(
+                ValidationError, "analytic-invalid endpoint must fail admission"
+            ):
+                load_campaign(
+                    manifest_path, results_path, allow_partial=True
+                )
 
     def test_expected_invalid_row_rejects_a_non_admission_failure_stage(self) -> None:
         """Catches hand-written rows that bypass the admission contract."""
@@ -565,7 +600,9 @@ class CampaignValidationTests(unittest.TestCase):
             )
             manifest_path, results_path = write_campaign(root, manifest, [row])
 
-            with self.assertRaisesRegex(ValidationError, "must fail admission"):
+            with self.assertRaisesRegex(
+                ValidationError, "analytic-invalid endpoint must fail admission"
+            ):
                 load_campaign(manifest_path, results_path, allow_partial=True)
 
     def test_provenance_hash_must_match_the_manifest_configuration(self) -> None:
@@ -929,6 +966,12 @@ class CampaignValidationTests(unittest.TestCase):
         self.assertEqual(
             definitions["manifest"]["properties"]["scopes"]["const"],
             list(contract.SCOPES),
+        )
+        self.assertEqual(
+            definitions["manifest"]["properties"]["expected_invalid"][
+                "additionalProperties"
+            ],
+            {"const": "analytic_noncontractive"},
         )
         self.assertEqual(
             definitions["manifest"]["properties"]["corpus"]["$ref"],
