@@ -647,6 +647,7 @@ target_link_libraries(
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
+					quest_qsvt::transforms
 )
 
 catch_discover_tests(
