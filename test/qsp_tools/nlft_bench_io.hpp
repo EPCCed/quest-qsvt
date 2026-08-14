@@ -146,10 +146,19 @@ inline auto find_case(Corpus const& corpus, std::string_view case_id)
 	return std::unexpected(fmt::format("case_id not found: {}", case_id));
 }
 
+inline auto encode_result_row(ResultRow const& row)
+		-> std::expected<std::string, std::string> {
+	auto encoded = glz::write<glz::opts{.skip_null_members = false}>(row);
+	if (!encoded) {
+		return std::unexpected("failed to serialize result row");
+	}
+	return std::move(*encoded);
+}
+
 inline auto append_jsonl(std::filesystem::path const& path,
                          ResultRow const& row)
 		-> std::expected<void, std::string> {
-	auto encoded = glz::write_json(row);
+	auto encoded = encode_result_row(row);
 	if (!encoded) {
 		return std::unexpected("failed to serialize result row");
 	}

@@ -553,7 +553,7 @@ int main(int argc, char* argv[]) {
 			fmt::print(stderr, "{}\n", written.error());
 			return 2;
 		}
-		if (auto encoded = glz::write_json(row); encoded) {
+		if (auto encoded = encode_result_row(row); encoded) {
 			fmt::print("{}\n", *encoded);
 		}
 	}

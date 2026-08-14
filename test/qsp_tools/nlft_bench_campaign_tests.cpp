@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -42,6 +43,15 @@ template <typename Target>
 concept CompletesTarget = requires(Target const& target) {
 	test::nlft_bench::complete_target(target);
 };
+
+auto json_keys(glz::generic const& object) -> std::set<std::string> {
+	auto result = std::set<std::string>{};
+	for (auto const& [key, value] : object.get_object()) {
+		static_cast<void>(value);
+		result.insert(key);
+	}
+	return result;
+}
 
 }  // namespace
 
@@ -219,6 +229,133 @@ TEST_CASE("Expected-invalid rows remain untimed admission evidence",
 	CHECK_FALSE(row.execution_route.task_cutoff_coefficients.has_value());
 	CHECK_FALSE(row.execution_route.weiss_pointwise_cutoff.has_value());
 	CHECK_FALSE(row.execution_route.weiss_residual_pair_cutoff.has_value());
+}
+
+TEST_CASE("Serialized campaign rows retain every required nullable member",
+          "[unit][qsp][benchmark][campaign][serialization]") {
+	auto temporary =
+			test::support::TempDirectory::create("nlft-campaign-row-json");
+	REQUIRE(temporary.has_value());
+	auto output = temporary->child("rows.jsonl");
+	REQUIRE(output.has_value());
+
+	auto const item = small_case("serialized-row");
+	auto const context = test::nlft_bench::RowContext{
+			.run_id = "run-baseline",
+			.implementation = {.label = "baseline",
+	                       .git_commit = std::string(40, 'a'),
+	                       .git_dirty = false},
+			.corpus = {.path = "data/corpus.json",
+	               .sha256 = std::string(64, 'b'),
+	               .bytes = 123,
+	               .schema_version = "0.1.0",
+	               .profile = "full",
+	               .seed = 1337},
+			.provenance_sha256 = std::string(64, 'c'),
+			.build_stamp_sha256 = std::string(64, 'd'),
+			.openmp_available = false,
+			.requested_threads = std::nullopt,
+			.effective_max_threads = 1,
+			.cutoffs = std::nullopt,
+	};
+	auto success = test::nlft_bench::make_result_row(
+			context, item, Scope::InverseOnly, SolverRoute::Phases,
+			"2026-08-14T12:00:00Z");
+	test::nlft_bench::finish_success(success, {80, 90, 100, 130, 140},
+	                                 {.completion_error_l2 = 1.0e-12,
+	                                  .inlft_error_l2 = 2.0e-12,
+	                                  .inlft_error_linf = 3.0e-12,
+	                                  .gamma_count = 3,
+	                                  .solver_response_linf = std::nullopt});
+	REQUIRE(test::nlft_bench::append_jsonl(*output, success).has_value());
+
+	auto error = test::nlft_bench::make_result_row(
+			context, item, Scope::CompletionInverse, SolverRoute::Phases,
+			"2026-08-14T12:00:01Z");
+	test::nlft_bench::finish_error(error, "inverse");
+	REQUIRE(test::nlft_bench::append_jsonl(*output, error).has_value());
+
+	auto input = std::ifstream{*output};
+	REQUIRE(input.is_open());
+	auto success_line = std::string{};
+	auto error_line = std::string{};
+	auto trailing = std::string{};
+	REQUIRE(static_cast<bool>(std::getline(input, success_line)));
+	REQUIRE(static_cast<bool>(std::getline(input, error_line)));
+	CHECK_FALSE(static_cast<bool>(std::getline(input, trailing)));
+
+	auto const success_json = glz::read_json<glz::generic>(success_line);
+	auto const error_json = glz::read_json<glz::generic>(error_line);
+	REQUIRE(success_json.has_value());
+	REQUIRE(error_json.has_value());
+
+	auto const row_keys = std::set<std::string>{"schema_version",
+	                                            "run_id",
+	                                            "implementation",
+	                                            "corpus",
+	                                            "case_id",
+	                                            "family",
+	                                            "source_basis",
+	                                            "degree",
+	                                            "scope",
+	                                            "mode",
+	                                            "status",
+	                                            "error_stage",
+	                                            "duration_ns",
+	                                            "median_ns",
+	                                            "mad_ns",
+	                                            "warmup_count",
+	                                            "sample_count",
+	                                            "duration_samples_ns",
+	                                            "execution_route",
+	                                            "metrics",
+	                                            "provenance_sha256",
+	                                            "build_stamp_sha256",
+	                                            "timestamp_utc"};
+	auto const route_keys = std::set<std::string>{"openmp_available",
+	                                              "requested_threads",
+	                                              "effective_max_threads",
+	                                              "task_cutoff_coefficients",
+	                                              "weiss_pointwise_cutoff",
+	                                              "weiss_residual_pair_cutoff",
+	                                              "phases"};
+	auto const metric_keys = std::set<std::string>{
+			"completion_error_l2", "inlft_error_l2", "inlft_error_linf",
+			"gamma_count", "solver_response_linf"};
+	auto const implementation_keys =
+			std::set<std::string>{"label", "git_commit", "git_dirty"};
+	auto const corpus_keys = std::set<std::string>{
+			"path", "sha256", "bytes", "schema_version", "profile", "seed"};
+
+	for (auto const* document : {&*success_json, &*error_json}) {
+		REQUIRE(document->is_object());
+		CHECK(json_keys(*document) == row_keys);
+		REQUIRE((*document)["implementation"].is_object());
+		CHECK(json_keys((*document)["implementation"]) == implementation_keys);
+		REQUIRE((*document)["corpus"].is_object());
+		CHECK(json_keys((*document)["corpus"]) == corpus_keys);
+		REQUIRE((*document)["execution_route"].is_object());
+		CHECK(json_keys((*document)["execution_route"]) == route_keys);
+		CHECK((*document)["execution_route"]["requested_threads"].is_null());
+		CHECK((*document)["execution_route"]["task_cutoff_coefficients"].is_null());
+		CHECK((*document)["execution_route"]["weiss_pointwise_cutoff"].is_null());
+		CHECK(
+				(*document)["execution_route"]["weiss_residual_pair_cutoff"].is_null());
+	}
+
+	CHECK((*success_json)["error_stage"].is_null());
+	CHECK((*success_json)["duration_samples_ns"].is_array());
+	CHECK((*success_json)["duration_samples_ns"].get_array().size() == 5);
+	REQUIRE((*success_json)["metrics"].is_object());
+	CHECK(json_keys((*success_json)["metrics"]) == metric_keys);
+	CHECK((*success_json)["metrics"]["solver_response_linf"].is_null());
+
+	CHECK((*error_json)["duration_ns"].is_null());
+	CHECK((*error_json)["median_ns"].is_null());
+	CHECK((*error_json)["mad_ns"].is_null());
+	CHECK((*error_json)["duration_samples_ns"].is_array());
+	CHECK((*error_json)["duration_samples_ns"].get_array().empty());
+	CHECK((*error_json)["metrics"].is_null());
 }
 
 TEST_CASE("Campaign harness describes its compiled numerical backend",
