@@ -102,8 +102,12 @@ implementation verification device, not a supported API.
 The top-level configure currently discovers a wider set of packages than the
 installed backend-neutral runtime surface directly exposes. The project-wide
 dependency setup locates OpenMP, MPI, numerical and formatting libraries,
-Glaze, HDF5/h5pp, pocketfft, and conditionally QuEST before all leaf targets
-have been selected. The installed package configuration has a narrower set of
+Glaze, pocketfft, and conditionally QuEST before all leaf targets have been
+selected. The `find_package(HDF5)` and `find_package(h5pp)` calls are routed
+through `quest_qsvt_find_io_dependencies()`, which is called by `src/io`,
+`test/io`, and `test/driver`. Because `src/io` is added unconditionally, a
+top-level configure still requires HDF5 and h5pp even when IO tests and QuEST
+are disabled. The installed package configuration has a narrower set of
 consumer dependencies, and the QuEST dependency is conditional.
 
 This is an honest build-system limitation: target architecture is more finely
@@ -112,8 +116,8 @@ core consumer uses HDF5, Glaze, or QuEST at runtime. OpenMP, when found, is a
 compiled dependency of `qsp_utils`, not a requirement imposed by its installed
 template definitions; an enabled static export may nevertheless retain the
 runtime link edge. The backend-neutral configuration is tested with
-`quest_qsvt_ENABLE_QUEST=OFF`; making every other discovery perfectly
-component-local is separate build-system work.
+`quest_qsvt_ENABLE_QUEST=OFF`; making `src/io` optional is separate
+build-system work.
 
 ## End-to-end data flow
 

@@ -216,11 +216,16 @@ context:
 ```bash
 python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py materialize \
   --corpus /Users/erich/Projects/qsvt-paper/data/benchmarks/nlft/20260302T151100Z/corpus_full.json \
-  --corpus-record-path /Users/erich/Projects/qsvt-paper/data/benchmarks/nlft/20260302T151100Z/corpus_full.json \
+  --corpus-record-path data/benchmarks/nlft/20260302T151100Z/corpus_full.json \
   --context /path/to/provenance-context.json \
   --method-source /clean/candidate/test/qsp_tools \
+  --qsvt-paper-repository /Users/erich/Projects/qsvt-paper \
   --output /path/to/evidence/manifest.json
 ```
+
+`--corpus` names the absolute live input, `--corpus-record-path` records its
+canonical path relative to the read-only qsvt-paper repository, and
+`--qsvt-paper-repository` identifies that repository snapshot.
 
 The provenance context contains exactly `schema_version`, `campaign_id`,
 `candidate_commit`, `openmp_runtime`, `host`, `compiler`, `build_common`,
@@ -306,20 +311,22 @@ The analysis emits `per_case.csv`, `aggregate.csv`, `route_changes.csv`, and
 normalized MAD, paired target/reference ratios, speedup, scaling efficiency,
 and deterministic 95% paired bootstrap intervals with 20,000 replicates.
 Aggregates use geometric means and retain corpus family/source-basis strata.
-The scaling crossover is reported only when every expected-valid case needed
-for the higher-degree suffix is present and successful. Same-host slowdowns
-above 10% are flagged only when the confidence interval excludes parity; no
-timing comparison is a CI gate. Expected non-contractive inputs are counted
-but excluded from timing aggregates, and route, status, error-stage, or exact
+The scaling crossover is reported only when every timing-eligible endpoint
+pair needed for the higher-degree suffix is present and successful. Same-host
+slowdowns above 10% are flagged only when the confidence interval excludes
+parity; no timing comparison is a CI gate. Analytic endpoints expected to
+reject contractivity admission are counted but excluded from timing
+aggregates; classic phase endpoints are analyzed normally when their converted
+Chebyshev target succeeds. Route, status, error-stage, or exact
 correctness-metric changes are reported separately.
 
-The committed campaign artifacts consist of `raw_samples.jsonl`,
+When the campaign is complete, commit only `raw_samples.jsonl`,
 `manifest.json`, normalized historical input at
 `test/qsp_tools/benchmarks/references/nlft_historical_references.jsonl`, the
-four files under `analysis/`, and the dated report at
-`docs/development/performance/2026-08-13-qsp-0.4.md`. It must not contain the
-external 235 MB corpus. Until the campaign and report are complete, this page
-specifies methodology rather than claiming a result.
+four files under `analysis/`, and a dated Markdown report under
+`docs/development/performance/`. Do not commit the external 235 MB corpus.
+Until the campaign and report are complete, this page specifies methodology
+rather than claiming a result.
 
 Historical reference data have narrower uses.
 [`result.gcc.xml`](../../plan/result.gcc.xml) places Weiss setup outside its
