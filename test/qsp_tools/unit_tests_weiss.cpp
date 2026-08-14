@@ -224,16 +224,23 @@ TEMPLATE_TEST_CASE("Weiss exact constant completion retains certified evidence",
 	}
 
 	SECTION("nonzero complex constant") {
-		Poly const b({Scalar{Real{0.3}, Real{0.4}}}, 0);
+		// Exact dyadic inputs keep the exact-square oracle identical for every
+		// supported binary endpoint representation.
+		auto const real_component = Real{0x1.8p-2};
+		auto const imaginary_component = Real{0x1p-1};
+		auto const expected_norm = Real{0x1.4p-1};
+		auto const expected_factor =
+				std::sqrt(Real{1} - expected_norm * expected_norm);
+		Poly const b({Scalar{real_component, imaginary_component}}, 0);
 		auto result = weiss::complete(b, tolerance);
 
 		REQUIRE(result.has_value());
 		auto const& report = *result;
 		CHECK(report.termination() == weiss::Termination::ExactConstant);
-		CHECK(std::abs(report.factor().at(0) -
-		               Scalar{std::sqrt(Real{0.75}), Real{}}) <= tolerance);
-		CHECK(report.admission().norm_enclosure().lower_bound() <= Real{0.5});
-		CHECK(report.admission().norm_enclosure().upper_bound() >= Real{0.5});
+		CHECK(std::abs(report.factor().at(0) - Scalar{expected_factor, Real{}}) <=
+		      tolerance);
+		CHECK(report.admission().norm_enclosure().lower_bound() == expected_norm);
+		CHECK(report.admission().norm_enclosure().upper_bound() == expected_norm);
 		CHECK(report.admission().gap_lower_bound() > tolerance);
 		CHECK(report.residual().upper_bound() <= tolerance);
 		CHECK(report.resources().iterations() == 0);

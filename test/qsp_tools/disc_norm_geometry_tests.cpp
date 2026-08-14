@@ -1,3 +1,4 @@
+#include <boost/multiprecision/cpp_dec_float.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,6 +13,8 @@
 namespace polynomial = qsp_tools::polynomial;
 
 namespace {
+using High = boost::multiprecision::cpp_dec_float_100;
+
 class RoundingModeGuard {
  public:
 	explicit RoundingModeGuard(int mode) : previous_{std::fegetround()} {
@@ -141,8 +144,14 @@ TEMPLATE_TEST_CASE("Magnitude and radial enclosures are exact-square verified",
 			std::complex<Real>{Real{3}, Real{4}}, Real{1},
 			polynomial::detail::RadialDirection::Outward);
 	REQUIRE(radial.has_value());
-	CHECK(radial->real().contains(Real{3.6}));
-	CHECK(radial->imaginary().contains(Real{4.8}));
+	// Parse the mathematical decimals independently instead of first rounding
+	// them to binary64 and then promoting them to a wider endpoint type.
+	auto const expected_real = High{"3.6"};
+	auto const expected_imaginary = High{"4.8"};
+	CHECK(High{radial->real().lower_unchecked()} <= expected_real);
+	CHECK(expected_real <= High{radial->real().upper_unchecked()});
+	CHECK(High{radial->imaginary().lower_unchecked()} <= expected_imaginary);
+	CHECK(expected_imaginary <= High{radial->imaginary().upper_unchecked()});
 
 	auto axis = polynomial::detail::finite_complex_magnitude_enclosure(
 			std::complex<Real>{Real{-0.01}, Real{0}});

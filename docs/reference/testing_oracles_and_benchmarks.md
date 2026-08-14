@@ -121,6 +121,16 @@ available system HDF5 inspection tools or the configured Python tool runner.
 The QuEST-enabled install test also checks that the canonical dataset is
 installed at the package data path and that legacy catalog files are absent.
 
+An ordinary solver regression requires default classic synthesis to certify the
+degree-3,883 \f$\kappa=1000\f$, \f$\epsilon=0.01\f$ family after exceeding the
+former \f$2^{30}\f$ logical-work policy. The hidden `inverse-catalog` and
+`resources` maintainer case runs every committed family once through the
+classic route's shared reflection solve at a \f$2\times10^{-12}\f$ certification
+tolerance. That test-only tolerance admits the largest catalog family's
+conservative double-precision residual on GCC; the iteration, grid, workspace,
+and logical-work limits remain at their production defaults and all recorded
+resource evidence must remain within them.
+
 ## MPI acceptance
 
 `quest_qsvt_ENABLE_MPI_TESTS=ON` requires all of the following at configure

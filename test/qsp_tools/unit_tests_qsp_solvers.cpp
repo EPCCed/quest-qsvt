@@ -1471,6 +1471,72 @@ TEST_CASE("NLFT solver synthesizes representative Pennylane inverse families",
 	}
 }
 
+TEST_CASE("Default NLFT work budget admits the degree-3883 inverse family",
+          "[unit][qsp_solver][inverse-catalog][resource]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+	auto const* family =
+			utils::reader::inverse::PennylaneInverseCatalog::find(1000, 0.01);
+	REQUIRE(family != nullptr);
+	REQUIRE(family->degree == 3883);
+
+	auto const poly = chebyshev_poly<Scalar>(family->chebyshev_coefficients);
+	auto report = solver.synthesize_phases(poly);
+	INFO("family=" << family->id);
+	INFO("synthesis_error=" << (report ? -1 : static_cast<int>(report.error())));
+	REQUIRE(report.has_value());
+
+	auto const& completion = report->reflection().completion();
+	auto const& resources = completion.resources();
+	constexpr auto former_default_max_work = std::size_t{1} << 30U;
+	CHECK(completion.termination() == weiss::Termination::CertifiedResidual);
+	CHECK(completion.residual().upper_bound() <= report->tolerance());
+	CHECK(report->evidence().response().upper_bound() <= report->tolerance());
+	REQUIRE(report->phases().values().size() == 3884U);
+	CHECK(resources.work() > former_default_max_work);
+	CHECK(resources.work() <= SynthesisOptions<double>{}.max_work);
+}
+
+TEST_CASE(
+		"Shared reflection solver certifies every Pennylane inverse family "
+		"within default resources",
+		"[.][unit][qsp_solver][inverse-catalog][resources]") {
+	using Scalar = std::complex<double>;
+	qsp_tools::solvers::NLFTSolver<Scalar> solver;
+	auto const defaults = SynthesisOptions<double>{};
+	// The largest double-precision catalog target has a certified Weiss residual
+	// floor just above 1e-12 on GCC. Keep every resource default while using a
+	// still-rigorous maintainer tolerance that admits the complete catalog.
+	auto const validation_options =
+			SynthesisOptions<double>{.tolerance = 2.0e-12};
+
+	for (auto const& family :
+	     utils::reader::inverse::PennylaneInverseCatalog::families()) {
+		INFO("family=" << family.id);
+		INFO("degree=" << family.degree);
+		INFO("kappa=" << family.kappa);
+		INFO("epsilon=" << family.epsilon);
+		auto const poly = chebyshev_poly<Scalar>(family.chebyshev_coefficients);
+		auto report = solver.synthesize_phases(poly, validation_options);
+		INFO(
+				"synthesis_error=" << (report ? -1 : static_cast<int>(report.error())));
+		REQUIRE(report.has_value());
+
+		auto const& reflection = report->reflection();
+		auto const& completion = reflection.completion();
+		auto const& resources = completion.resources();
+		CHECK(completion.termination() == weiss::Termination::CertifiedResidual);
+		CHECK(completion.residual().upper_bound() <= validation_options.tolerance);
+		CHECK(reflection.evidence().response().upper_bound() <=
+		      validation_options.tolerance);
+		CHECK(resources.iterations() <=
+		      static_cast<std::size_t>(defaults.max_iterations));
+		CHECK(resources.peak_grid_size() <= defaults.max_grid_size);
+		CHECK(resources.peak_workspace_bytes() <= defaults.max_workspace_bytes);
+		CHECK(resources.work() <= defaults.max_work);
+	}
+}
+
 TEST_CASE("Classic oracle fixtures match dense-grid Wx action",
           "[unit][qsp_solver][classic][oracle]") {
 	using Scalar = std::complex<double>;

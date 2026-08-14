@@ -258,6 +258,15 @@ the explicit reference vector, square system, and right-hand side. The model is
 \f$((d+2)^2+2(d+2))\operatorname{sizeof}(T)\f$ bytes; allocator metadata and
 backend-private factorization scratch are excluded.
 
+`CertifiedRemezTarget<Real>` deliberately type-erases those coherent arbitrary
+callables at a sealed boundary. This lets them cross fixed exported,
+non-specializable `float`, `double`, and `long double` endpoints while retaining
+implementation authority over evidence-bearing report construction. It also
+keeps the heavy Eigen, interval, and automatic-differentiation implementation in
+compiled translation units instead of instantiating it in each consumer. The
+boundary is therefore retained independently of the templated callable syntax
+used to construct a target.
+
 Global certification is not inferred from sampled convergence. The error's
 first derivative is isolated over the complete domain using outward interval
 callbacks. Each live interval is processed by range rejection, extended Newton,
@@ -308,7 +317,7 @@ substitute.
 
 `SynthesisOptions` defaults to tolerance \f$10^{-12}\f$, `max_iterations=1000`, and
 non-verbose operation. It also defaults `max_grid_size` to \f$2^{20}\f$,
-`max_workspace_bytes` to \f$2^{30}\f$, and `max_work` to \f$2^{30}\f$. The
+`max_workspace_bytes` to \f$2^{30}\f$, and `max_work` to \f$2^{33}\f$. The
 tolerance must be finite and strictly between zero and one; the iteration,
 grid, workspace, and work limits must all be positive. In the NLFT pipeline,
 `max_iterations` is the number of Weiss spectral-factorization attempts, not a
@@ -322,10 +331,12 @@ the configured grid, workspace, and logical-work limits. Spectral factorization
 then receives the same limits independently: usage is not summed and a first
 stage does not consume the second stage's allowance. The workspace model counts
 deterministic explicit buffers, not allocator metadata, backend-private FFT
-scratch, or process RSS. A norm enclosure stopped by a resource cap may still
-prove contractivity through its conservative upper bound. Such a proven-safe
-target proceeds; an undecided enclosure maps its resource dimension to the
-corresponding Weiss limit and then to `SynthesisError::ResourceLimit`.
+scratch, or process RSS. Logical work is a deterministic arithmetic-operation
+model, not a byte allowance or a process-RSS limit. A norm enclosure stopped by
+a resource cap may still prove contractivity through its conservative upper
+bound. Such a proven-safe target proceeds; an undecided enclosure maps its
+resource dimension to the corresponding Weiss limit and then to
+`SynthesisError::ResourceLimit`.
 
 `SynthesisError` distinguishes convergence, invalid parameters, invalid
 polynomial data, unsupported basis conversion, proven non-contractivity,

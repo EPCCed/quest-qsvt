@@ -400,7 +400,7 @@ struct Options {
 	 */
 	std::size_t max_workspace_bytes = std::size_t{1} << 30U;
 	/** Maximum per-stage deterministic logical arithmetic work. */
-	std::size_t max_work = std::size_t{1} << 30U;
+	std::size_t max_work = std::size_t{1} << 33U;
 };
 
 namespace details {
