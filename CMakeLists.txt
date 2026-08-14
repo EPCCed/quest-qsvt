@@ -5,6 +5,9 @@ if(NOT DEFINED CMAKE_CXX_STANDARD)
 	set(CMAKE_CXX_STANDARD 23)
 endif()
 set(CMAKE_CXX_EXTENSIONS OFF)
+# This project has no C++ module sources. Avoid injecting compiler module flags
+# into ordinary translation units through CMake's automatic dependency scan.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 cmake_policy(SET CMP0167 NEW)
 set(CMAKE_C_STANDARD 23)
 
