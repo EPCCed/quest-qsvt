@@ -80,6 +80,7 @@ def load_fixture_campaign(
     results_path: str | Path,
     *,
     allow_partial: bool = False,
+    compile_contract_index_path: str | Path | None = None,
 ):
     """Load a synthetic campaign through the explicit fixture-only seam."""
 
@@ -87,13 +88,79 @@ def load_fixture_campaign(
 
     manifest_file = Path(manifest_path)
     manifest = json.loads(manifest_file.read_text())
+    expected_build_stamps: dict[str, str] | None = None
+    if compile_contract_index_path is None:
+        expected_build_stamps = {
+            configuration_id: "b" * 64
+            for configuration_id, _, _ in CONFIGURATIONS
+        }
+        seen: set[str] = set()
+        try:
+            for line in Path(results_path).read_text().splitlines():
+                row = json.loads(line)
+                configuration_id = row.get("implementation", {}).get("label")
+                build_stamp = row.get("build_stamp_sha256")
+                if (
+                    configuration_id in expected_build_stamps
+                    and configuration_id not in seen
+                    and isinstance(build_stamp, str)
+                ):
+                    expected_build_stamps[configuration_id] = build_stamp
+                    seen.add(configuration_id)
+        except (AttributeError, json.JSONDecodeError, OSError):
+            pass
     return contract.load_campaign(
         manifest_file,
         results_path,
         allow_partial=allow_partial,
+        compile_contract_index_path=compile_contract_index_path,
         _expected_corpus=fixture_corpus_contract(manifest),
         _expected_snapshot=manifest["corpus"]["snapshot"],
+        _expected_build_stamps=expected_build_stamps,
     )
+
+
+def write_compile_contract_index(
+    root: Path,
+    manifest_path: Path,
+    build_stamps: dict[str, str] | None = None,
+) -> Path:
+    """Write the strict preflight-index shape used by campaign fixtures."""
+
+    configured = {
+        configuration_id: "b" * 64
+        for configuration_id, _, _ in CONFIGURATIONS
+    }
+    if build_stamps is not None:
+        configured.update(build_stamps)
+    index = {
+        "schema_version": "0.1.0",
+        "manifest_sha256": _sha256(manifest_path.read_bytes()),
+        "normalized_contract_sha256": "a" * 64,
+        "build_stamps": {
+            configuration_id: {
+                "stamp": {
+                    "absolute_path": str((root / f"{configuration_id}.json").resolve()),
+                    "sha256": configured[configuration_id],
+                },
+                "build_directory": str(
+                    (root / "builds" / configuration_id).resolve()
+                ),
+                "executable": str(
+                    (root / "executables" / configuration_id).resolve()
+                ),
+                "baseline_install_prefix": (
+                    str((root / "baseline-install").resolve())
+                    if configuration_id == "baseline"
+                    else None
+                ),
+            }
+            for configuration_id, _, _ in CONFIGURATIONS
+        },
+    }
+    path = root / "compile-contract-index.json"
+    path.write_text(json.dumps(index, indent=2, sort_keys=True) + "\n")
+    return path
 
 
 def make_fixture(

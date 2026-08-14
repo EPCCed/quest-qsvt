@@ -7,6 +7,7 @@ import math
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from campaign_test_fixtures import (
     BASELINE_COMMIT,
@@ -18,15 +19,69 @@ from campaign_test_fixtures import (
     make_row,
     provenance_hash,
     write_campaign,
+    write_compile_contract_index,
 )
 from campaign_validation import ValidationError
 import campaign_validation as contract
+import validate_nlft_openmp_campaign as validator
 
 
 load_campaign = load_fixture_campaign
 
 
 class CampaignValidationTests(unittest.TestCase):
+    def test_validator_cli_requires_the_preflight_compile_contract_index(self) -> None:
+        arguments = [
+            "--manifest",
+            "/evidence/manifest.json",
+            "--input",
+            "/evidence/raw_samples.jsonl",
+        ]
+        with self.assertRaises(SystemExit):
+            validator._parser().parse_args(arguments)
+        parsed = validator._parser().parse_args(
+            [
+                *arguments,
+                "--compile-contract-index",
+                "/evidence/compile-contract-index.json",
+            ]
+        )
+        self.assertEqual(
+            parsed.compile_contract_index,
+            Path("/evidence/compile-contract-index.json"),
+        )
+        campaign = contract.Campaign(
+            manifest={
+                "schema_version": contract.SCHEMA_VERSION,
+                "campaign_id": "fixture",
+                "cases": [],
+                "scopes": [],
+                "configurations": [],
+            },
+            rows=(),
+        )
+        with mock.patch.object(
+            validator, "load_campaign", return_value=campaign
+        ) as loader, mock.patch("builtins.print"):
+            self.assertEqual(
+                validator.main(
+                    [
+                        *arguments,
+                        "--compile-contract-index",
+                        "/evidence/compile-contract-index.json",
+                    ]
+                ),
+                0,
+            )
+        loader.assert_called_once_with(
+            Path("/evidence/manifest.json"),
+            Path("/evidence/raw_samples.jsonl"),
+            allow_partial=False,
+            compile_contract_index_path=Path(
+                "/evidence/compile-contract-index.json"
+            ),
+        )
+
     def test_campaign_schema_version_is_0_3_0(self) -> None:
         """Catches silently changing provenance semantics under schema 0.2."""
         self.assertEqual(contract.SCHEMA_VERSION, "0.3.0")
@@ -154,15 +209,98 @@ class CampaignValidationTests(unittest.TestCase):
             manifest_path, results_path = write_campaign(
                 root, manifest, [rows[0], candidate_row]
             )
+            index_path = write_compile_contract_index(
+                root,
+                manifest_path,
+                {"candidate_openmp_off": "c" * 64},
+            )
 
             campaign = load_campaign(
-                manifest_path, results_path, allow_partial=True
+                manifest_path,
+                results_path,
+                allow_partial=True,
+                compile_contract_index_path=index_path,
             )
 
             self.assertEqual(
                 [row["build_stamp_sha256"] for row in campaign.rows],
                 ["b" * 64, "c" * 64],
             )
+
+    def test_rows_must_match_the_preflight_indexed_build_stamps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            candidate_row = rows[len(manifest["scopes"])]
+            candidate_row["build_stamp_sha256"] = "c" * 64
+            manifest_path, results_path = write_campaign(
+                root, manifest, [rows[0], candidate_row]
+            )
+            index_path = write_compile_contract_index(
+                root,
+                manifest_path,
+                {"candidate_openmp_off": "c" * 64},
+            )
+
+            campaign = load_fixture_campaign(
+                manifest_path,
+                results_path,
+                allow_partial=True,
+                compile_contract_index_path=index_path,
+            )
+            self.assertEqual(len(campaign.rows), 2)
+
+            candidate_row["build_stamp_sha256"] = "d" * 64
+            _, results_path = write_campaign(
+                root, manifest, [rows[0], candidate_row]
+            )
+            with self.assertRaisesRegex(ValidationError, "indexed build stamp"):
+                load_fixture_campaign(
+                    manifest_path,
+                    results_path,
+                    allow_partial=True,
+                    compile_contract_index_path=index_path,
+                )
+
+    def test_production_campaign_loading_requires_a_complete_matching_index(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path, results_path = write_campaign(root, manifest, rows[:1])
+            loader_arguments = {
+                "allow_partial": True,
+                "_expected_corpus": fixture_corpus_contract(manifest),
+                "_expected_snapshot": manifest["corpus"]["snapshot"],
+            }
+
+            with self.assertRaisesRegex(ValidationError, "index is required"):
+                contract.load_campaign(
+                    manifest_path,
+                    results_path,
+                    **loader_arguments,
+                )
+
+            index_path = write_compile_contract_index(root, manifest_path)
+            index = json.loads(index_path.read_text())
+            del index["build_stamps"]["candidate_openmp_11"]
+            index_path.write_text(json.dumps(index) + "\n")
+            with self.assertRaisesRegex(ValidationError, "missing keys"):
+                contract.load_campaign(
+                    manifest_path,
+                    results_path,
+                    compile_contract_index_path=index_path,
+                    **loader_arguments,
+                )
+
+            index_path = write_compile_contract_index(root, manifest_path)
+            manifest_path.write_text(json.dumps(manifest, sort_keys=True) + "\n")
+            with self.assertRaisesRegex(ValidationError, "disagrees with manifest"):
+                contract.load_campaign(
+                    manifest_path,
+                    results_path,
+                    compile_contract_index_path=index_path,
+                    **loader_arguments,
+                )
 
     def test_result_row_is_bound_to_one_verified_build_stamp(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

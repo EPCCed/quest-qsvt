@@ -33,6 +33,27 @@ EXAMPLE_PATTERN = re.compile(r"<!--\s*documentation-example:\s*([^\s]+)\s*-->")
 TARGET_PATTERN = re.compile(r"<!--\s*documentation-target:\s*([^\s]+)\s*-->")
 BUILD_TARGET_PATTERN = re.compile(r"<!--\s*documentation-build-target:\s*([^\s]+)\s*-->")
 EXECUTABLE_PATTERN = re.compile(r"<!--\s*documentation-executable:\s*([^\s]+)\s*-->")
+NLFT_PERFORMANCE_REPORT_CONTRACT = {
+    "environment and exact commands": (
+        "The dated report must record the execution environment and exact commands"
+    ),
+    "statistics and scaling": (
+        "medians and normalized MAD, paired target/reference ratios with 95% "
+        "bootstrap intervals, and OpenMP speedup, scaling efficiency, and crossover"
+    ),
+    "correctness comparisons": "all correctness comparisons",
+    "historical reference limitations": "the limitations of the historical reference",
+    "flagged-result disposition": (
+        "an evidence-backed explanation or an explicit unresolved disposition for "
+        "every `slowdown_flag`, every algorithmic-route "
+        "(`execution_route.phases`) change, and every status, error-stage, or exact "
+        "correctness-metric change"
+    ),
+    "unresolved-item follow-up": (
+        "An unresolved item must name the missing evidence or follow-up needed; "
+        "it must not be omitted or silently waived"
+    ),
+}
 
 
 def _is_archive(path: pathlib.PurePath) -> bool:
@@ -145,6 +166,15 @@ def validate(
     errors: list[str] = []
     active = _active_markdown(root)
     contents = {path: path.read_text(encoding="utf-8") for path in active}
+    benchmark_runbook = docs / "reference" / "testing_oracles_and_benchmarks.md"
+    if benchmark_runbook in contents:
+        normalized_runbook = " ".join(contents[benchmark_runbook].split())
+        for requirement, text in NLFT_PERFORMANCE_REPORT_CONTRACT.items():
+            if text not in normalized_runbook:
+                errors.append(
+                    "dated NLFT performance report contract omits: "
+                    f"{requirement}"
+                )
     accepted_compiled_examples = (
         None
         if compiled_examples is None

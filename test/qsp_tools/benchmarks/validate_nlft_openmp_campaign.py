@@ -17,6 +17,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--input", type=Path, required=True, dest="results")
+    parser.add_argument("--compile-contract-index", type=Path, required=True)
     parser.add_argument(
         "--allow-partial",
         action="store_true",
@@ -29,7 +30,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         campaign = load_campaign(
-            args.manifest, args.results, allow_partial=args.allow_partial
+            args.manifest,
+            args.results,
+            allow_partial=args.allow_partial,
+            compile_contract_index_path=args.compile_contract_index,
         )
     except ValidationError as error:
         print(f"validation failed: {error}", file=sys.stderr)

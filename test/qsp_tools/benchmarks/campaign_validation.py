@@ -262,6 +262,19 @@ _ROW_KEYS = {
     "build_stamp_sha256",
     "timestamp_utc",
 }
+_COMPILE_CONTRACT_INDEX_KEYS = {
+    "schema_version",
+    "manifest_sha256",
+    "normalized_contract_sha256",
+    "build_stamps",
+}
+_BUILD_LOCATION_KEYS = {
+    "stamp",
+    "build_directory",
+    "executable",
+    "baseline_install_prefix",
+}
+_STAMP_IDENTITY_KEYS = {"absolute_path", "sha256"}
 
 
 class ValidationError(ValueError):
@@ -350,6 +363,13 @@ def _hash(value: Any, where: str) -> str:
     if not isinstance(value, str) or _SHA256_RE.fullmatch(value) is None:
         raise ValidationError(f"{where} must be a lowercase SHA-256")
     return value
+
+
+def _absolute_path(value: Any, where: str) -> str:
+    path = _string(value, where)
+    if not Path(path).is_absolute():
+        raise ValidationError(f"{where} must be an absolute path")
+    return path
 
 
 def _git_commit(value: Any, where: str) -> str:
@@ -863,14 +883,14 @@ def _corpus_solver_route(case: dict[str, Any], index: int) -> str:
     return "phases" if parity is not None else "controls"
 
 
-def _sha256_file(path: Path) -> str:
+def _sha256_file(path: Path, label: str = "corpus") -> str:
     digest = hashlib.sha256()
     try:
         with path.open("rb") as source:
             for block in iter(lambda: source.read(1024 * 1024), b""):
                 digest.update(block)
     except OSError as error:
-        raise ValidationError(f"cannot read corpus {path}: {error}") from error
+        raise ValidationError(f"cannot read {label} {path}: {error}") from error
     return digest.hexdigest()
 
 
@@ -1364,13 +1384,81 @@ def _validate_row(
     return row, (config_id, case_id, scope)
 
 
+def _validate_expected_build_stamps(
+    value: Any,
+    configuration_ids: Collection[str],
+    where: str,
+) -> dict[str, str]:
+    expected = set(configuration_ids)
+    records = _exact_keys(value, expected, where)
+    for configuration_id in expected:
+        _hash(records[configuration_id], f"{where}.{configuration_id}")
+    return records
+
+
+def _load_compile_contract_build_stamps(
+    index_path: str | Path,
+    manifest_path: Path,
+    configuration_ids: Collection[str],
+) -> dict[str, str]:
+    """Validate the portable preflight index and return its stamp bindings."""
+
+    index_file = Path(index_path)
+    index = _exact_keys(
+        _read_json(index_file),
+        _COMPILE_CONTRACT_INDEX_KEYS,
+        "compile-contract index",
+    )
+    if index["schema_version"] != "0.1.0":
+        raise ValidationError("compile-contract index schema_version must be 0.1.0")
+    manifest_sha256 = _hash(
+        index["manifest_sha256"],
+        "compile-contract index.manifest_sha256",
+    )
+    if manifest_sha256 != _sha256_file(manifest_path, "campaign manifest"):
+        raise ValidationError("compile-contract index disagrees with manifest")
+    _hash(
+        index["normalized_contract_sha256"],
+        "compile-contract index.normalized_contract_sha256",
+    )
+    expected = set(configuration_ids)
+    records = _exact_keys(
+        index["build_stamps"],
+        expected,
+        "compile-contract index.build_stamps",
+    )
+    stamps: dict[str, str] = {}
+    for configuration_id in expected:
+        where = f"compile-contract index.build_stamps.{configuration_id}"
+        record = _exact_keys(records[configuration_id], _BUILD_LOCATION_KEYS, where)
+        stamp = _exact_keys(
+            record["stamp"], _STAMP_IDENTITY_KEYS, f"{where}.stamp"
+        )
+        _absolute_path(stamp["absolute_path"], f"{where}.stamp.absolute_path")
+        stamps[configuration_id] = _hash(
+            stamp["sha256"], f"{where}.stamp.sha256"
+        )
+        _absolute_path(record["build_directory"], f"{where}.build_directory")
+        _absolute_path(record["executable"], f"{where}.executable")
+        install_prefix = record["baseline_install_prefix"]
+        if configuration_id == "baseline":
+            _absolute_path(install_prefix, f"{where}.baseline_install_prefix")
+        elif install_prefix is not None:
+            raise ValidationError(
+                f"{where}.baseline_install_prefix must be null"
+            )
+    return stamps
+
+
 def load_campaign(
     manifest_path: str | Path,
     results_path: str | Path,
     *,
     allow_partial: bool = False,
+    compile_contract_index_path: str | Path | None = None,
     _expected_corpus: dict[str, Any] = CANONICAL_CORPUS,
     _expected_snapshot: dict[str, Any] | None = None,
+    _expected_build_stamps: dict[str, str] | None = None,
 ) -> Campaign:
     """Load and validate a manifest plus raw JSONL measurements."""
 
@@ -1388,9 +1476,23 @@ def load_campaign(
         )
     if not allow_partial and manifest["corpus"]["profile"] != "full":
         raise ValidationError("complete campaigns require the full corpus profile")
-    raw_rows = _read_jsonl(results_file)
     configs = {config["id"]: config for config in manifest["configurations"]}
     cases = {case["case_id"]: case for case in manifest["cases"]}
+    if compile_contract_index_path is not None and _expected_build_stamps is not None:
+        raise ValidationError(
+            "compile-contract index and fixture build stamps are mutually exclusive"
+        )
+    if compile_contract_index_path is not None:
+        indexed_build_stamps = _load_compile_contract_build_stamps(
+            compile_contract_index_path, manifest_file, configs
+        )
+    elif _expected_build_stamps is not None:
+        indexed_build_stamps = _validate_expected_build_stamps(
+            _expected_build_stamps, configs, "fixture build_stamp_sha256"
+        )
+    else:
+        raise ValidationError("compile-contract index is required")
+    raw_rows = _read_jsonl(results_file)
 
     rows: list[dict[str, Any]] = []
     observed: set[tuple[str, str, str]] = set()
@@ -1406,6 +1508,10 @@ def load_campaign(
         if key[0] in build_stamps and build_stamps[key[0]] != build_stamp:
             raise ValidationError(
                 f"configuration {key[0]} has multiple build stamps"
+            )
+        if build_stamp != indexed_build_stamps[key[0]]:
+            raise ValidationError(
+                f"configuration {key[0]} row disagrees with indexed build stamp"
             )
         build_stamps[key[0]] = build_stamp
         observed.add(key)

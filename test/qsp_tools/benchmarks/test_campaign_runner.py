@@ -9,7 +9,12 @@ import tempfile
 import unittest
 from unittest import mock
 
-from campaign_test_fixtures import fixture_corpus_contract, make_fixture, provenance_hash
+from campaign_test_fixtures import (
+    fixture_corpus_contract,
+    make_fixture,
+    provenance_hash,
+    write_compile_contract_index,
+)
 import campaign_validation as contract
 import run_nlft_openmp_campaign as runner
 from run_nlft_openmp_campaign import (
@@ -108,15 +113,40 @@ class CampaignRunnerTests(unittest.TestCase):
         results_path: str | Path,
         *,
         allow_partial: bool = False,
+        compile_contract_index_path: str | Path | None = None,
     ) -> contract.Campaign:
         manifest_file = Path(manifest_path)
         manifest = json.loads(manifest_file.read_text())
+        valid_index = compile_contract_index_path
+        expected_build_stamps: dict[str, str] | None = None
+        if valid_index is None:
+            expected_build_stamps = {
+                configuration_id: "b" * 64
+                for configuration_id, _, _ in contract.CONFIGURATIONS
+            }
+            seen: set[str] = set()
+            try:
+                for line in Path(results_path).read_text().splitlines():
+                    row = json.loads(line)
+                    configuration_id = row.get("implementation", {}).get("label")
+                    if (
+                        configuration_id in expected_build_stamps
+                        and configuration_id not in seen
+                    ):
+                        expected_build_stamps[configuration_id] = row.get(
+                            "build_stamp_sha256", "b" * 64
+                        )
+                        seen.add(configuration_id)
+            except (AttributeError, json.JSONDecodeError, OSError):
+                pass
         return self._real_campaign_loader(
             manifest_file,
             results_path,
             allow_partial=allow_partial,
+            compile_contract_index_path=valid_index,
             _expected_corpus=fixture_corpus_contract(manifest),
             _expected_snapshot=manifest["corpus"]["snapshot"],
+            _expected_build_stamps=expected_build_stamps,
         )
 
     @staticmethod
@@ -2335,12 +2365,53 @@ class CampaignRunnerTests(unittest.TestCase):
                 )
             self.assertEqual(clean.call_count, 2)
 
+    def test_candidate_configure_rejects_an_occupied_build_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            method_root, commit = _make_method_repository(root)
+            _configure_manifest(manifest, method_root, commit)
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest) + "\n")
+            configuration = next(
+                item
+                for item in manifest["configurations"]
+                if item["id"] == "candidate_openmp_off"
+            )
+            context = runner.BuildContext(
+                manifest_path=manifest_path,
+                manifest=manifest,
+                configuration=configuration,
+                implementation_source=method_root,
+                method_source=method_root,
+            )
+            build_directory = root / "candidate-build"
+            build_directory.mkdir()
+            (build_directory / "stale-cache").write_text("stale\n")
+
+            with mock.patch.object(
+                runner, "_verify_dependency_status"
+            ), mock.patch.object(runner.subprocess, "run") as run:
+                with self.assertRaisesRegex(
+                    CampaignRunError, "candidate build directory must be fresh"
+                ):
+                    runner.configure_build(
+                        context,
+                        build_directory=build_directory,
+                        build_stamp=root / "stamp.json",
+                        host_inspector=lambda: configuration["provenance"]["host"],
+                        vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                        inherited_environment={},
+                    )
+            run.assert_not_called()
+
     def test_atomic_delta_merge_resumes_missing_keys_and_preserves_prior_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=1)
             manifest_path = root / "manifest.json"
             manifest_path.write_text(json.dumps(manifest) + "\n")
+            index_path = write_compile_contract_index(root, manifest_path)
             output = root / "results.jsonl"
             first, second = rows[0], rows[1]
             output.write_text(json.dumps(first, sort_keys=True) + "\n")
@@ -2384,6 +2455,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 manifest_path=manifest_path,
                 output=output,
                 delta=delta,
+                compile_contract_index=index_path,
                 expected_key=(
                     second["implementation"]["label"],
                     second["case_id"],
@@ -2401,11 +2473,52 @@ class CampaignRunnerTests(unittest.TestCase):
                     manifest_path=manifest_path,
                     output=output,
                     delta=delta,
+                    compile_contract_index=index_path,
                     expected_key=("baseline", "case_000", "validated_roundtrip"),
                     expected_build_stamp_sha256="b" * 64,
                     before_publish=lambda: None,
                 )
             self.assertEqual(output.read_bytes(), merged)
+
+    def test_resume_binds_all_existing_configurations_to_the_preflight_index(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest) + "\n")
+            output = root / "results.jsonl"
+            baseline_row = rows[0]
+            baseline_row["build_stamp_sha256"] = "d" * 64
+            output.write_text(json.dumps(baseline_row) + "\n")
+            index_path = write_compile_contract_index(
+                root,
+                manifest_path,
+                {
+                    "baseline": "b" * 64,
+                    "candidate_openmp_off": "c" * 64,
+                },
+            )
+            context = runner.RunContext(
+                manifest_path=manifest_path,
+                manifest=manifest,
+                configuration=manifest["configurations"][1],
+                corpus_path=root / "corpus.json",
+                harness=root / "harness",
+                build_directory=root / "build",
+                baseline_install_prefix=None,
+                build_stamp=root / "candidate.stamp.json",
+                build_stamp_sha256="c" * 64,
+                compile_contract_index=index_path,
+                compile_contract_index_sha256=hashlib.sha256(
+                    index_path.read_bytes()
+                ).hexdigest(),
+                output=output,
+                environment={},
+                qsvt_paper_snapshot=manifest["corpus"]["snapshot"],
+            )
+
+            with self.assertRaisesRegex(CampaignRunError, "indexed build stamp"):
+                runner._existing_keys(context)
 
     def test_selected_run_publishes_each_completed_key_and_resumes_after_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2424,6 +2537,9 @@ class CampaignRunnerTests(unittest.TestCase):
                 '"package":{"root":"."}}\n'
             )
             build_stamp_sha = hashlib.sha256(build_stamp.read_bytes()).hexdigest()
+            index_path = write_compile_contract_index(
+                root, manifest_path, {"baseline": build_stamp_sha}
+            )
             for row in rows:
                 if row["implementation"]["label"] == "baseline":
                     row["build_stamp_sha256"] = build_stamp_sha
@@ -2440,8 +2556,10 @@ class CampaignRunnerTests(unittest.TestCase):
                 baseline_install_prefix=root / "baseline-install",
                 build_stamp=build_stamp,
                 build_stamp_sha256=build_stamp_sha,
-                compile_contract_index=build_stamp,
-                compile_contract_index_sha256=build_stamp_sha,
+                compile_contract_index=index_path,
+                compile_contract_index_sha256=hashlib.sha256(
+                    index_path.read_bytes()
+                ).hexdigest(),
                 output=output,
                 environment=os.environ.copy(),
                 qsvt_paper_snapshot=manifest["corpus"]["snapshot"],
@@ -2552,6 +2670,9 @@ class CampaignRunnerTests(unittest.TestCase):
                 '"package":{"root":"."}}\n'
             )
             build_stamp_sha = hashlib.sha256(build_stamp.read_bytes()).hexdigest()
+            index_path = write_compile_contract_index(
+                root, manifest_path, {"baseline": build_stamp_sha}
+            )
             for row in rows:
                 if row["implementation"]["label"] == "baseline":
                     row["build_stamp_sha256"] = build_stamp_sha
@@ -2566,8 +2687,10 @@ class CampaignRunnerTests(unittest.TestCase):
                 baseline_install_prefix=root / "baseline-install",
                 build_stamp=build_stamp,
                 build_stamp_sha256=build_stamp_sha,
-                compile_contract_index=build_stamp,
-                compile_contract_index_sha256=build_stamp_sha,
+                compile_contract_index=index_path,
+                compile_contract_index_sha256=hashlib.sha256(
+                    index_path.read_bytes()
+                ).hexdigest(),
                 output=output,
                 environment=os.environ.copy(),
                 qsvt_paper_snapshot=manifest["corpus"]["snapshot"],
@@ -2611,6 +2734,9 @@ class CampaignRunnerTests(unittest.TestCase):
             stamp = root / "build-stamp.json"
             stamp.write_text("{}\n")
             stamp_sha = hashlib.sha256(stamp.read_bytes()).hexdigest()
+            index_path = write_compile_contract_index(
+                root, manifest_path, {"baseline": stamp_sha}
+            )
             selected = {
                 (row["case_id"], row["scope"]): {
                     **row,
@@ -2632,8 +2758,10 @@ class CampaignRunnerTests(unittest.TestCase):
                 baseline_install_prefix=root / "baseline-install",
                 build_stamp=stamp,
                 build_stamp_sha256=stamp_sha,
-                compile_contract_index=stamp,
-                compile_contract_index_sha256=stamp_sha,
+                compile_contract_index=index_path,
+                compile_contract_index_sha256=hashlib.sha256(
+                    index_path.read_bytes()
+                ).hexdigest(),
                 output=output,
                 environment=os.environ.copy(),
                 qsvt_paper_snapshot=manifest["corpus"]["snapshot"],
@@ -2688,6 +2816,9 @@ class CampaignRunnerTests(unittest.TestCase):
             stamp = root / "build-stamp.json"
             stamp.write_text("{}\n")
             stamp_sha = hashlib.sha256(stamp.read_bytes()).hexdigest()
+            index_path = write_compile_contract_index(
+                root, manifest_path, {"baseline": stamp_sha}
+            )
             selected = {
                 (row["case_id"], row["scope"]): {
                     **row,
@@ -2709,8 +2840,10 @@ class CampaignRunnerTests(unittest.TestCase):
                 baseline_install_prefix=root / "baseline-install",
                 build_stamp=stamp,
                 build_stamp_sha256=stamp_sha,
-                compile_contract_index=stamp,
-                compile_contract_index_sha256=stamp_sha,
+                compile_contract_index=index_path,
+                compile_contract_index_sha256=hashlib.sha256(
+                    index_path.read_bytes()
+                ).hexdigest(),
                 output=output,
                 environment=os.environ.copy(),
                 qsvt_paper_snapshot=manifest["corpus"]["snapshot"],
@@ -3172,6 +3305,74 @@ class CampaignRunnerTests(unittest.TestCase):
             [*arguments, "--build-stamp", "/evidence/build-stamp.json"]
         )
         self.assertEqual(parsed.build_stamp, Path("/evidence/build-stamp.json"))
+
+    def test_materialize_preflight_and_run_cli_match_the_hpc_runbook(self) -> None:
+        materialize = runner._parser().parse_args(
+            [
+                "materialize",
+                "--corpus",
+                "/qsvt-paper/data/corpus.json",
+                "--corpus-record-path",
+                "data/corpus.json",
+                "--context",
+                "/evidence/provenance-context.json",
+                "--method-source",
+                "/candidate/test/qsp_tools/benchmarks",
+                "--qsvt-paper-repository",
+                "/qsvt-paper",
+                "--output",
+                "/evidence/manifest.json",
+            ]
+        )
+        self.assertEqual(materialize.operation, "materialize")
+
+        preflight_arguments = [
+            "preflight",
+            "--manifest",
+            "/evidence/manifest.json",
+            "--baseline-install-prefix",
+            "/installs/baseline",
+            "--output",
+            "/evidence/compile-contract-index.json",
+        ]
+        for configuration_id, _, _ in contract.CONFIGURATIONS:
+            preflight_arguments.extend(
+                [
+                    "--stamp",
+                    f"{configuration_id}=/evidence/{configuration_id}.json",
+                    "--build-dir",
+                    f"{configuration_id}=/builds/{configuration_id}",
+                ]
+            )
+        preflight = runner._parser().parse_args(preflight_arguments)
+        self.assertEqual(preflight.operation, "preflight")
+        self.assertEqual(len(preflight.stamp), len(contract.CONFIGURATIONS))
+
+        run = runner._parser().parse_args(
+            [
+                "run",
+                "--manifest",
+                "/evidence/manifest.json",
+                "--configuration",
+                "candidate_openmp_4",
+                "--implementation-source",
+                "/candidate",
+                "--method-source",
+                "/candidate/test/qsp_tools/benchmarks",
+                "--harness",
+                "/builds/candidate_openmp_4/test/qsp_tools/nlft_bench_harness",
+                "--build-dir",
+                "/builds/candidate_openmp_4",
+                "--build-stamp",
+                "/evidence/candidate_openmp_4.json",
+                "--compile-contract-index",
+                "/evidence/compile-contract-index.json",
+                "--output",
+                "/evidence/raw_samples.jsonl",
+            ]
+        )
+        self.assertEqual(run.operation, "run")
+        self.assertEqual(run.configuration, "candidate_openmp_4")
 
     def test_failed_manifest_materialization_preserves_existing_destination(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

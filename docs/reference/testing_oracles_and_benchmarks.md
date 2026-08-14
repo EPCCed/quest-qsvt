@@ -611,11 +611,13 @@ error stage. Validate a complete campaign before analysis:
 campaign_step python3 \
   test/qsp_tools/benchmarks/validate_nlft_openmp_campaign.py \
   --manifest /evidence/manifest.json \
+  --compile-contract-index /evidence/compile-contract-index.json \
   --input /evidence/raw_samples.jsonl
 
 campaign_step python3 \
   test/qsp_tools/benchmarks/analyze_nlft_openmp_campaign.py \
   --manifest /evidence/manifest.json \
+  --compile-contract-index /evidence/compile-contract-index.json \
   --input /evidence/raw_samples.jsonl \
   --output-dir /evidence/analysis
 ```
@@ -669,6 +671,16 @@ Write the corresponding dated report at
 `docs/development/performance/YYYY-MM-DD-qsp-0.4.md`, and keep the normalized
 historical rows at their repository path rather than duplicating them in the
 dated directory.
+
+The dated report must record the execution environment and exact commands;
+medians and normalized MAD, paired target/reference ratios with 95% bootstrap
+intervals, and OpenMP speedup, scaling efficiency, and crossover; all
+correctness comparisons; and the limitations of the historical reference.
+It must give an evidence-backed explanation or an explicit unresolved
+disposition for every `slowdown_flag`, every algorithmic-route
+(`execution_route.phases`) change, and every status, error-stage, or exact
+correctness-metric change. An unresolved item must name the missing evidence
+or follow-up needed; it must not be omitted or silently waived.
 
 ### External Linux smoke gate
 

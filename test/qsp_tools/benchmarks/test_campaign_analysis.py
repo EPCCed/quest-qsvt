@@ -17,6 +17,7 @@ from campaign_test_fixtures import (
     make_fixture,
     make_row,
     write_campaign,
+    write_compile_contract_index,
 )
 
 
@@ -29,6 +30,57 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 
 
 class CampaignAnalysisTests(unittest.TestCase):
+    def test_analyzer_cli_requires_the_preflight_compile_contract_index(self) -> None:
+        arguments = [
+            "--manifest",
+            "/evidence/manifest.json",
+            "--input",
+            "/evidence/raw_samples.jsonl",
+            "--output-dir",
+            "/evidence/analysis",
+        ]
+        with self.assertRaises(SystemExit):
+            analysis._parser().parse_args(arguments)
+        parsed = analysis._parser().parse_args(
+            [
+                *arguments,
+                "--compile-contract-index",
+                "/evidence/compile-contract-index.json",
+            ]
+        )
+        self.assertEqual(
+            parsed.compile_contract_index,
+            Path("/evidence/compile-contract-index.json"),
+        )
+        with mock.patch.object(
+            analysis, "load_campaign", return_value=mock.sentinel.campaign
+        ) as loader, mock.patch.object(
+            analysis,
+            "analyze_campaign",
+            return_value={"campaign_id": "fixture", "rows": 0, "complete": False},
+        ) as analyzer, mock.patch("builtins.print"):
+            self.assertEqual(
+                analysis.main(
+                    [
+                        *arguments,
+                        "--compile-contract-index",
+                        "/evidence/compile-contract-index.json",
+                    ]
+                ),
+                0,
+            )
+        loader.assert_called_once_with(
+            Path("/evidence/manifest.json"),
+            Path("/evidence/raw_samples.jsonl"),
+            allow_partial=False,
+            compile_contract_index_path=Path(
+                "/evidence/compile-contract-index.json"
+            ),
+        )
+        analyzer.assert_called_once_with(
+            mock.sentinel.campaign, Path("/evidence/analysis")
+        )
+
     def test_route_changes_retains_solver_response_endpoints_and_delta(self) -> None:
         """Catches response drift hidden behind a metrics-changed boolean."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -764,6 +816,7 @@ class CampaignAnalysisTests(unittest.TestCase):
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=1)
             manifest_path, results_path = write_campaign(root, manifest, rows)
+            index_path = write_compile_contract_index(root, manifest_path)
             script = Path(__file__).with_name("analyze_nlft_openmp_campaign.py")
             invalid_rows = [dict(rows[0], unknown_measurement=1)]
             invalid_path = root / "invalid.jsonl"
@@ -780,6 +833,8 @@ class CampaignAnalysisTests(unittest.TestCase):
                     str(manifest_path),
                     "--input",
                     str(invalid_path),
+                    "--compile-contract-index",
+                    str(index_path),
                     "--output-dir",
                     str(failed_output),
                     "--allow-partial",

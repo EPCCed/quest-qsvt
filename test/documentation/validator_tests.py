@@ -291,6 +291,66 @@ class DocumentationValidatorTests(unittest.TestCase):
         files["docs/guide.md"] += "\n[Missing]\n\n[Missing]: missing.md\n"
         self.assertTrue(any("missing local file" in error for error in self.errors_for(files)))
 
+    def test_rejects_an_incomplete_nlft_performance_report_contract(self) -> None:
+        required_clauses = {
+            "environment and exact commands": (
+                "The dated report must record the execution environment and exact commands"
+            ),
+            "statistics and scaling": (
+                "medians and normalized MAD, paired target/reference ratios with 95% "
+                "bootstrap intervals, and OpenMP speedup, scaling efficiency, and crossover"
+            ),
+            "correctness comparisons": "all correctness comparisons",
+            "historical reference limitations": (
+                "the limitations of the historical reference"
+            ),
+            "flagged-result disposition": (
+                "an evidence-backed explanation or an explicit unresolved disposition for "
+                "every `slowdown_flag`, every algorithmic-route "
+                "(`execution_route.phases`) change, and every status, error-stage, or "
+                "exact correctness-metric change"
+            ),
+            "unresolved-item follow-up": (
+                "An unresolved item must name the missing evidence or follow-up needed; "
+                "it must not be omitted or silently waived"
+            ),
+        }
+        complete_runbook = "# Benchmarks\n\n" + ".\n\n".join(
+            required_clauses.values()
+        ) + ".\n"
+
+        complete_files = self.valid_root()
+        complete_files["docs/guide.md"] += (
+            "\n[Benchmarks](reference/testing_oracles_and_benchmarks.md)\n"
+        )
+        complete_files["docs/reference/testing_oracles_and_benchmarks.md"] = (
+            complete_runbook
+        )
+        self.assertEqual(
+            validate(
+                self.make_root(complete_files),
+                required_targets={"quest_qsvt::qsvt_tools"},
+                build_targets={"quest_qsvt::qsvt_tools"},
+                required_executables={"qsvt_bin"},
+                compiled_examples={"docs/examples/hello.cpp"},
+            ),
+            0,
+        )
+
+        for requirement, clause in required_clauses.items():
+            with self.subTest(requirement=requirement):
+                files = self.valid_root()
+                files["docs/guide.md"] += (
+                    "\n[Benchmarks](reference/testing_oracles_and_benchmarks.md)\n"
+                )
+                files["docs/reference/testing_oracles_and_benchmarks.md"] = (
+                    complete_runbook.replace(clause, "")
+                )
+                self.assertIn(
+                    f"documentation.contract: dated NLFT performance report contract omits: {requirement}",
+                    self.errors_for(files),
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

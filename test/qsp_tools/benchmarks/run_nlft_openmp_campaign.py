@@ -2799,6 +2799,20 @@ def build_configuration_commands(
     return configure, build
 
 
+def _require_fresh_directories(
+    directories: tuple[tuple[str, str | Path], ...],
+) -> None:
+    for label, value in directories:
+        path = Path(value).resolve()
+        if path.exists():
+            try:
+                occupied = path.is_file() or next(path.iterdir(), None) is not None
+            except OSError as error:
+                raise CampaignRunError(f"cannot inspect {label} directory: {error}") from error
+            if occupied:
+                raise CampaignRunError(f"{label} directory must be fresh: {path}")
+
+
 def require_fresh_baseline_directories(
     *,
     build_directory: str | Path,
@@ -2808,20 +2822,24 @@ def require_fresh_baseline_directories(
 ) -> None:
     """Reject reuse of any baseline evidence directory."""
 
-    for label, value in (
-        ("baseline build", build_directory),
-        ("baseline adapter", adapter_source),
-        ("baseline install", install_prefix),
-        *((("baseline source build", source_build),) if source_build is not None else ()),
-    ):
-        path = Path(value).resolve()
-        if path.exists():
-            try:
-                occupied = path.is_file() or next(path.iterdir(), None) is not None
-            except OSError as error:
-                raise CampaignRunError(f"cannot inspect {label} directory: {error}") from error
-            if occupied:
-                raise CampaignRunError(f"{label} directory must be fresh: {path}")
+    _require_fresh_directories(
+        (
+            ("baseline build", build_directory),
+            ("baseline adapter", adapter_source),
+            ("baseline install", install_prefix),
+            *(
+                (("baseline source build", source_build),)
+                if source_build is not None
+                else ()
+            ),
+        )
+    )
+
+
+def require_fresh_candidate_directory(build_directory: str | Path) -> None:
+    """Reject reuse of a candidate evidence build directory."""
+
+    _require_fresh_directories((("candidate build", build_directory),))
 
 
 def _dependency_status(configuration: dict[str, Any]) -> Path:
@@ -3214,6 +3232,8 @@ def configure_build(
             source_build=source_build,
         )
         materialize_baseline_adapter(context.method_source, adapter_root)
+    else:
+        require_fresh_candidate_directory(build_root)
     for command in commands:
         _verify_host_toolchain_environment(
             host=provenance["host"],
@@ -3509,7 +3529,10 @@ def _existing_keys(context: RunContext) -> set[tuple[str, str, str]]:
         return set()
     try:
         campaign = contract.load_campaign(
-            context.manifest_path, context.output, allow_partial=True
+            context.manifest_path,
+            context.output,
+            allow_partial=True,
+            compile_contract_index_path=context.compile_contract_index,
         )
     except contract.ValidationError as error:
         raise CampaignRunError(f"existing output is invalid: {error}") from error
@@ -3560,6 +3583,7 @@ def merge_result_delta(
     manifest_path: str | Path,
     output: str | Path,
     delta: str | Path,
+    compile_contract_index: str | Path,
     expected_key: tuple[str, str, str],
     expected_build_stamp_sha256: str,
     before_publish: Callable[[], None],
@@ -3571,7 +3595,10 @@ def merge_result_delta(
     delta_path = Path(delta).resolve()
     try:
         delta_campaign = contract.load_campaign(
-            manifest_file, delta_path, allow_partial=True
+            manifest_file,
+            delta_path,
+            allow_partial=True,
+            compile_contract_index_path=compile_contract_index,
         )
     except contract.ValidationError as error:
         raise CampaignRunError(f"result delta is invalid: {error}") from error
@@ -3604,7 +3631,12 @@ def merge_result_delta(
             temporary.flush()
             os.fsync(temporary.fileno())
         try:
-            contract.load_campaign(manifest_file, temporary_name, allow_partial=True)
+            contract.load_campaign(
+                manifest_file,
+                temporary_name,
+                allow_partial=True,
+                compile_contract_index_path=compile_contract_index,
+            )
         except contract.ValidationError as error:
             raise CampaignRunError(f"merged output is invalid: {error}") from error
         before_publish()
@@ -3773,6 +3805,7 @@ def run_configuration(
                 manifest_path=context.manifest_path,
                 output=context.output,
                 delta=delta_path,
+                compile_contract_index=context.compile_contract_index,
                 expected_key=key,
                 expected_build_stamp_sha256=context.build_stamp_sha256,
                 before_publish=verify_before_publish,
