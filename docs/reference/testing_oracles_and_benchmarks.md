@@ -210,22 +210,223 @@ dependency set, CMake generator, corpus, scope definitions, and tolerances.
 The manifest pins those invariants, both source commits, clean-tree state, the
 OpenMP runtime, and SHA-256 hashes.
 
-Materialize the manifest from the complete corpus and a reviewed provenance
-context:
+### Execution host and scheduler boundary
+
+The campaign runner is scheduler-neutral. It derives live-host and linked
+OpenMP-runtime evidence through platform adapters for Darwin and Linux. Linux
+performance evidence must not be claimed until the external Linux gate below
+passes on the target system. One allocation owns context and manifest
+materialization, seven serialized builds, joint preflight, sequential
+measurement, validation, and analysis.
+
+Before materialization, stage these inputs at stable absolute paths visible to
+every process in the one active allocation:
+
+- a clean candidate checkout at the manifest candidate commit;
+- a clean detached baseline checkout at
+  `37b5f974a77dceefb53f5c5f60cbc1fef13e21a3`;
+- the read-only qsvt-paper snapshot and canonical untracked corpus;
+- one pinned compiler pair and OpenMP runtime;
+- the pinned vcpkg checkout, installed tree, target triplet, and dependency
+  manifest; and
+- one operator-controlled CMake and Ninja pair that remains stable on `PATH`
+  for the complete allocation.
+
+CMake and Ninja executable paths and versions are report metadata, not
+manifest or build-stamp attestations. Record them through the launcher below
+before the pilot and do not change `PATH` afterward.
+
+The runner rejects inherited `OMP_*`, `KMP_*`, `GOMP_*`, `LD_*`, and `DYLD_*`
+variables. It also rejects compiler, binutils, compiler/package search,
+include/library search, SDK, deployment-target, and vcpkg-root/overlay
+injection variables. Do not export thread or affinity variables in a scheduler
+script; the runner derives `OMP_NUM_THREADS` from each configuration and sets
+`OMP_DYNAMIC=FALSE`. Stage the toolchain and runtime so neither
+`LD_LIBRARY_PATH` nor `DYLD_LIBRARY_PATH` is needed; the exact linked OpenMP
+library path, version, and hash are attested instead.
+
+For Slurm, use one task with at least 11 allocated cores and scheduler-level
+binding. Account, partition, memory, walltime, module, reservation, and local
+scratch directives are site-specific and belong in the dated report:
 
 ```bash
-python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py materialize \
-  --corpus /Users/erich/Projects/qsvt-paper/data/benchmarks/nlft/20260302T151100Z/corpus_full.json \
+#!/usr/bin/env bash
+#SBATCH --job-name=qsp-0.4-nlft
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=11
+#SBATCH --exclusive
+#SBATCH --output=/path/to/logs/qsp-0.4-nlft-%j.log
+
+set -euo pipefail
+cd /clean/candidate
+
+while IFS= read -r campaign_variable; do
+  case "${campaign_variable}" in
+    OMP_*|KMP_*|GOMP_*|LD_*|DYLD_*) unset "${campaign_variable}" ;;
+  esac
+done < <(compgen -v)
+
+unset AR CC CXX LD NM RANLIB STRIP
+unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CPATH CPLUS_INCLUDE_PATH
+unset C_INCLUDE_PATH OBJC_INCLUDE_PATH LIBRARY_PATH
+unset CMAKE_PREFIX_PATH CMAKE_TOOLCHAIN_FILE COMPILER_PATH GCC_EXEC_PREFIX
+unset PKG_CONFIG_LIBDIR PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
+unset SDKROOT MACOSX_DEPLOYMENT_TARGET VCPKG_ROOT
+unset VCPKG_OVERLAY_PORTS VCPKG_OVERLAY_TRIPLETS
+
+campaign_step() {
+  srun --ntasks=1 --cpus-per-task=11 --cpu-bind=cores "$@"
+}
+
+# Run context/evidence derivation, builds, preflight, runs, validation, and
+# analysis through campaign_step, in order, within this one allocation.
+# Post-validation artifact mkdir/cp commands are exempt.
+```
+
+On another scheduler, replace only `campaign_step` with the site's equivalent
+single-task, 11-core bound launcher. On a workstation, define it as
+`campaign_step() { "$@"; }`. Keeping the same launcher for context, builds,
+preflight, and runs ensures Linux affinity inspection sees the same
+allocation-visible logical-core count, at least 11, at every reattestation.
+The manifest does not attest CPU IDs, and generic `--cpu-bind=cores` need not
+select identical IDs for separate steps; use and record a site-specific
+explicit mask if that stronger binding is required.
+
+Record the operator-controlled build tools now:
+
+```bash
+campaign_step sh -c 'command -v cmake'
+campaign_step cmake --version
+campaign_step sh -c 'command -v ninja'
+campaign_step ninja --version
+```
+
+Use a homogeneous node and a POSIX filesystem that supports same-directory
+atomic replacement and directory `fsync`. Keep every source, build, install,
+stamp, index, corpus, and result path available and unchanged until the final
+campaign validates. The runner does not estimate memory or walltime; use an
+external pilot to size those scheduler requests, keep it outside the canonical
+campaign JSONL, and record the resulting resource choice.
+
+Before deriving evidence, use a separate, untimed pilot directory to discover
+the compiler's complete effective semantic flag sequence. Configure it with
+the intended base Release flags and otherwise the same candidate-off settings
+as the campaign:
+
+```bash
+campaign_step cmake \
+  -S /clean/candidate \
+  -B /pilot/candidate-openmp-off \
+  -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_LIBDIR=lib \
+  -DCMAKE_C_COMPILER=/absolute/toolchain/bin/cc \
+  -DCMAKE_CXX_COMPILER=/absolute/toolchain/bin/c++ \
+  -DCMAKE_TOOLCHAIN_FILE=/absolute/vcpkg/scripts/buildsystems/vcpkg.cmake \
+  -DVCPKG_INSTALLED_DIR=/absolute/vcpkg-installed \
+  -DVCPKG_TARGET_TRIPLET=x64-linux \
+  -DVCPKG_MANIFEST_DIR=/clean/candidate \
+  -DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256=0000000000000000000000000000000000000000000000000000000000000000 \
+  -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE \
+  -DCMAKE_DISABLE_FIND_PACKAGE_MPI=TRUE \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DBUILD_TESTING=ON \
+  -Dquest_qsvt_ENABLE_QUEST=OFF \
+  -Dquest_qsvt_ENABLE_DOCS=OFF \
+  -Dquest_qsvt_ENABLE_IO_TESTS=OFF \
+  -Dquest_qsvt_ENABLE_BENCHMARKS=OFF \
+  -Dquest_qsvt_ENABLE_MPI_TESTS=OFF \
+  -Dquest_qsvt_ENABLE_IPO=OFF \
+  -Dquest_qsvt_ENABLE_CACHE=OFF \
+  '-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG' \
+  '-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG'
+
+campaign_step cmake \
+  --build /pilot/candidate-openmp-off \
+  --target nlft_bench_harness \
+  --parallel 1
+```
+
+Inspect the one harness compilation after repository code has expanded any
+admitted response file:
+
+```bash
+campaign_step python3 - /pilot/candidate-openmp-off <<'PY'
+from pathlib import Path
+import sys
+
+sys.path.insert(0, "/clean/candidate/test/qsp_tools/benchmarks")
+import run_nlft_openmp_campaign as campaign
+
+arguments, _ = campaign._harness_compile_argv(Path(sys.argv[1]))
+for argument in arguments:
+    print(repr(argument))
+PY
+```
+
+This is a maintainer audit of a repository-private helper, not installed API.
+From that output, record every non-OpenMP semantic argument in its observed
+order for repeated `--release-flag` options. The list includes the injected
+optimization and `NDEBUG` flags plus every observed standard, visibility,
+strict-rounding, architecture, target, sysroot, standard-library, and other
+`-f*` or `-m*` semantic option. Exclude include paths, warnings, dependency
+file options, source/output arguments, and the OpenMP flag group. Do not infer
+this list from the two injected flags, and never reuse the pilot build as an
+evidence build.
+
+Now derive the provenance context from the live allocation. Replace the two
+shown semantic placeholders with the complete pilot-derived list, repeating
+`--release-flag` once per argument. Every path is absolute, every repeated
+flag is one exact compiler argument, and the output is published atomically:
+
+```bash
+campaign_step python3 \
+  test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py context \
+  --campaign-id nlft-openmp-YYYY-MM-DD \
+  --candidate-source /clean/candidate \
+  --c-compiler /absolute/toolchain/bin/cc \
+  --cxx-compiler /absolute/toolchain/bin/c++ \
+  --vcpkg-toolchain /absolute/vcpkg/scripts/buildsystems/vcpkg.cmake \
+  --vcpkg-installed-dir /absolute/vcpkg-installed \
+  --vcpkg-triplet x64-linux \
+  --dependency-manifest-dir /clean/candidate \
+  --openmp-runtime /absolute/runtime/libgomp.so.1 \
+  --configure-release-flag=-O3 \
+  --configure-release-flag=-DNDEBUG \
+  --release-flag='<first pilot-derived semantic argument>' \
+  --release-flag='<second pilot-derived semantic argument; repeat as needed>' \
+  --output /evidence/provenance-context.json
+```
+
+The helper verifies the clean candidate commit and records live host,
+allocation-visible logical-core count, compiler identity, full OpenMP runtime
+identity (name, version, absolute path, and SHA-256), dependency status, and
+portable vcpkg provenance. It fixes the generator, build type, timing scopes,
+and correctness tolerances, validates the resulting schema-0.1.0 context, and
+publishes it atomically. Context schema 0.1.0 and campaign manifest/row schema
+0.3.0 are separate intentional contracts. Keep the reviewed configured and
+effective flag lists identical for all seven evidence builds.
+
+Materialize the schema-0.3.0 manifest from the complete corpus and that
+reviewed context:
+
+```bash
+campaign_step python3 \
+  test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py materialize \
+  --corpus /inputs/qsvt-paper/data/benchmarks/nlft/20260302T151100Z/corpus_full.json \
   --corpus-record-path data/benchmarks/nlft/20260302T151100Z/corpus_full.json \
-  --context /path/to/provenance-context.json \
+  --context /evidence/provenance-context.json \
   --method-source /clean/candidate/test/qsp_tools \
-  --qsvt-paper-repository /Users/erich/Projects/qsvt-paper \
-  --output /path/to/evidence/manifest.json
+  --qsvt-paper-repository /inputs/qsvt-paper \
+  --output /evidence/manifest.json
 ```
 
 `--corpus` names the absolute live input, `--corpus-record-path` records its
 canonical path relative to the read-only qsvt-paper repository, and
-`--qsvt-paper-repository` identifies that repository snapshot.
+`--qsvt-paper-repository` identifies that repository snapshot. The snapshot
+must be at the pinned HEAD with exactly the canonical corpus untracked; any
+modified tracked file or additional untracked file is rejected.
 
 The provenance context contains exactly `schema_version`, `campaign_id`,
 `candidate_commit`, `openmp_runtime`, `host`, `compiler`, `build_common`,
@@ -233,77 +434,185 @@ The provenance context contains exactly `schema_version`, `campaign_id`,
 executables. `build_common` records the CMake generator, Release flags, absolute
 vcpkg toolchain and installed-directory paths, target triplet, and absolute
 dependency-manifest directory.
+Its vcpkg record binds the absolute repository and top-level toolchain path,
+plus the active platform toolchain's repository-relative path and SHA-256,
+rather than assuming the Darwin toolchain.
+The shown `x64-linux` triplet is an example; select the one built-in or
+community triplet that exactly matches the allocated Linux architecture, such
+as a pinned `ppc64le-linux` triplet on a ppc64le system.
 
-Configure and build each candidate harness with the helper, which reads the
-compiler executables, generator, and vcpkg fields from the validated manifest.
-Substitute `candidate_openmp_1`, `candidate_openmp_2`,
-`candidate_openmp_4`, `candidate_openmp_8`, or `candidate_openmp_11` and a
-distinct build directory for each enabled configuration:
-
-```bash
-python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py configure \
-  --manifest /evidence/manifest.json \
-  --configuration candidate_openmp_off \
-  --implementation-source /clean/candidate \
-  --method-source /clean/candidate/test/qsp_tools \
-  --build-dir /build/candidate-off
-```
-
-Build the baseline adapter against an exact installation of the detached
-baseline while continuing to use the hash-pinned candidate harness method:
+Build the baseline adapter first, against an exact installation of the
+detached baseline while continuing to use the hash-pinned candidate harness
+method:
 
 ```bash
-python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py configure \
+campaign_step python3 \
+  test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py configure \
   --manifest /evidence/manifest.json \
   --configuration baseline \
   --implementation-source /clean/detached-baseline \
   --method-source /clean/candidate/test/qsp_tools \
   --build-dir /build/baseline-adapter \
-  --adapter-source /tmp/baseline-adapter \
-  --baseline-install-prefix /exact/baseline-install
+  --adapter-source /build/baseline-adapter-template \
+  --baseline-install-prefix /exact/baseline-install \
+  --build-stamp /evidence/build-stamps/baseline.json
+```
+
+Then build all six candidate configurations in manifest order. This shell
+function expands to the exact frozen `configure` arguments and each call
+returns before the next begins:
+
+```bash
+configure_candidate() {
+  local configuration="$1"
+  local build_name="$2"
+  campaign_step python3 \
+    test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py configure \
+    --manifest /evidence/manifest.json \
+    --configuration "${configuration}" \
+    --implementation-source /clean/candidate \
+    --method-source /clean/candidate/test/qsp_tools \
+    --build-dir "/build/${build_name}" \
+    --build-stamp "/evidence/build-stamps/${configuration}.json"
+}
+
+configure_candidate candidate_openmp_off candidate-openmp-off
+configure_candidate candidate_openmp_1 candidate-openmp-1
+configure_candidate candidate_openmp_2 candidate-openmp-2
+configure_candidate candidate_openmp_4 candidate-openmp-4
+configure_candidate candidate_openmp_8 candidate-openmp-8
+configure_candidate candidate_openmp_11 candidate-openmp-11
 ```
 
 The `configure` operation materializes the standalone adapter when required,
-then runs the manifest-derived CMake configure and a serialized harness build.
-Its `--dry-run` mode prints those exact two commands without creating the
-adapter, configuring, or building.
+then runs the manifest-derived CMake commands serially. Candidate dry-run
+prints its configure and harness-build commands; baseline dry-run prints the
+source configure/install and adapter configure/build commands. `--dry-run`
+does not create a tree or publish the required stamp.
 
-Run each manifest configuration into the same JSONL, omitting `--case-id` and
-`--scope` to select all 62 cases and all four scopes:
+Every real configuration publishes a distinct build stamp. Build all seven
+configurations serially in manifest order, using fresh build directories and,
+for the baseline, fresh source-build, install, and adapter directories. Do not
+reuse or repair a partial baseline tree as campaign evidence.
+
+After all seven stamps exist, run the joint preflight once. Preflight reattests
+every live compiler, dependency, package, executable, compile command, link
+command, runtime, and build description; it then publishes one immutable
+compile-contract index only if all seven normalized compile/link contracts
+match. All five OpenMP-enabled stamps must report the same full runtime
+identity recorded by the context and manifest. The seven build trees, stamps,
+baseline installation, and index must remain available and unchanged
+throughout measurement and resume.
 
 ```bash
-python3 test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py run \
-  --manifest /path/to/evidence/manifest.json \
-  --configuration candidate_openmp_4 \
-  --implementation-source /clean/candidate \
-  --method-source /clean/candidate/test/qsp_tools \
-  --harness /path/to/candidate-openmp-build/test/qsp_tools/nlft_bench_harness \
-  --output /path/to/evidence/raw_samples.jsonl
+campaign_step python3 \
+  test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py preflight \
+  --manifest /evidence/manifest.json \
+  --stamp baseline=/evidence/build-stamps/baseline.json \
+  --stamp candidate_openmp_off=/evidence/build-stamps/candidate_openmp_off.json \
+  --stamp candidate_openmp_1=/evidence/build-stamps/candidate_openmp_1.json \
+  --stamp candidate_openmp_2=/evidence/build-stamps/candidate_openmp_2.json \
+  --stamp candidate_openmp_4=/evidence/build-stamps/candidate_openmp_4.json \
+  --stamp candidate_openmp_8=/evidence/build-stamps/candidate_openmp_8.json \
+  --stamp candidate_openmp_11=/evidence/build-stamps/candidate_openmp_11.json \
+  --build-dir baseline=/build/baseline-adapter \
+  --build-dir candidate_openmp_off=/build/candidate-openmp-off \
+  --build-dir candidate_openmp_1=/build/candidate-openmp-1 \
+  --build-dir candidate_openmp_2=/build/candidate-openmp-2 \
+  --build-dir candidate_openmp_4=/build/candidate-openmp-4 \
+  --build-dir candidate_openmp_8=/build/candidate-openmp-8 \
+  --build-dir candidate_openmp_11=/build/candidate-openmp-11 \
+  --baseline-install-prefix /exact/baseline-install \
+  --output /evidence/compile-contract-index.json
 ```
 
-Repeat that command for `baseline`, `candidate_openmp_off`, and
-`candidate_openmp_1`, `candidate_openmp_2`, `candidate_openmp_4`,
-`candidate_openmp_8`, and `candidate_openmp_11`, selecting each matching
-harness. For `baseline`, `--implementation-source` names the clean
-`37b5f974a77dceefb53f5c5f60cbc1fef13e21a3` checkout and `--harness` names its
-standalone adapter binary; `--method-source` remains the clean candidate so
-the hash-pinned shared harness method is identical. Optional `--case-id` and
-`--scope` narrow a focused run. `--dry-run` prints the plan and writes no
-schema rows.
+Run all seven configurations sequentially into the same JSONL, omitting
+`--case-id` and `--scope` to select all 62 cases and all four scopes. Continue
+using the same `campaign_step` launcher so runner arguments and CPU binding do
+not change.
 
-Raw rows use schema 0.2.0 and retain all five samples, their median and unscaled
+The baseline form binds the installed 0.3 package and remains first in manifest
+order:
+
+```bash
+campaign_step python3 \
+  test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py run \
+  --manifest /evidence/manifest.json \
+  --configuration baseline \
+  --implementation-source /clean/detached-baseline \
+  --method-source /clean/candidate/test/qsp_tools \
+  --harness /build/baseline-adapter/nlft_bench_harness_0_3 \
+  --build-dir /build/baseline-adapter \
+  --baseline-install-prefix /exact/baseline-install \
+  --build-stamp /evidence/build-stamps/baseline.json \
+  --compile-contract-index /evidence/compile-contract-index.json \
+  --output /evidence/raw_samples.jsonl
+```
+
+Then invoke every candidate route, still one process at a time:
+
+```bash
+run_candidate() {
+  local configuration="$1"
+  local build_name="$2"
+  campaign_step python3 \
+    test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py run \
+    --manifest /evidence/manifest.json \
+    --configuration "${configuration}" \
+    --implementation-source /clean/candidate \
+    --method-source /clean/candidate/test/qsp_tools \
+    --harness "/build/${build_name}/test/qsp_tools/nlft_bench_harness" \
+    --build-dir "/build/${build_name}" \
+    --build-stamp "/evidence/build-stamps/${configuration}.json" \
+    --compile-contract-index /evidence/compile-contract-index.json \
+    --output /evidence/raw_samples.jsonl
+}
+
+run_candidate candidate_openmp_off candidate-openmp-off
+run_candidate candidate_openmp_1 candidate-openmp-1
+run_candidate candidate_openmp_2 candidate-openmp-2
+run_candidate candidate_openmp_4 candidate-openmp-4
+run_candidate candidate_openmp_8 candidate-openmp-8
+run_candidate candidate_openmp_11 candidate-openmp-11
+```
+
+For the external smoke gate, append `--dry-run` to the runner arguments in
+each of those seven invocations. It validates and launches the harness plan
+without writing a schema row. Optional `--case-id` and `--scope` narrow a
+focused diagnostic but are omitted from the canonical campaign.
+
+Run those configurations sequentially in manifest order. They may share one
+JSONL only because there is exactly one writer. The atomic per-row publication
+protects completed rows from interruption but is not a multi-writer lock;
+concurrent commands, scheduler job arrays, and overlapping case/scope shards
+can lose an update and are unsupported.
+
+To resume after a harness failure while the same allocation remains active,
+retain the manifest, all seven builds and stamps, the preflight index, and the
+partial JSONL, then reissue the identical `run` command. The runner validates
+existing rows and their build-stamp identity, skips completed keys, and
+continues in canonical case/scope order. It fails closed rather than repairing
+an invalid JSONL or accepting a changed build. Allocation identity is not
+attested, so timeout, preemption, requeue, or any other allocation loss
+invalidates the partial campaign as canonical evidence. Start again with a
+fresh context, manifest, seven builds and stamps, preflight index, and empty
+JSONL even if the scheduler returns the same physical node.
+
+Raw rows use schema 0.3.0 and retain all five samples, their median and unscaled
 median absolute deviation (MAD), correctness metrics, route/status, and any
 error stage. Validate a complete campaign before analysis:
 
 ```bash
-python3 test/qsp_tools/benchmarks/validate_nlft_openmp_campaign.py \
-  --manifest /path/to/manifest.json \
-  --input /path/to/results.jsonl
+campaign_step python3 \
+  test/qsp_tools/benchmarks/validate_nlft_openmp_campaign.py \
+  --manifest /evidence/manifest.json \
+  --input /evidence/raw_samples.jsonl
 
-python3 test/qsp_tools/benchmarks/analyze_nlft_openmp_campaign.py \
-  --manifest /path/to/manifest.json \
-  --input /path/to/results.jsonl \
-  --output-dir /path/to/empty-analysis-directory
+campaign_step python3 \
+  test/qsp_tools/benchmarks/analyze_nlft_openmp_campaign.py \
+  --manifest /evidence/manifest.json \
+  --input /evidence/raw_samples.jsonl \
+  --output-dir /evidence/analysis
 ```
 
 The analysis emits `per_case.csv`, `aggregate.csv`, `route_changes.csv`, and
@@ -321,12 +630,71 @@ Chebyshev target succeeds. Route, status, error-stage, or exact
 correctness-metric changes are reported separately.
 
 When the campaign is complete, commit only `raw_samples.jsonl`,
-`manifest.json`, normalized historical input at
+`manifest.json`, the seven build stamps, the compile-contract index,
+normalized historical input at
 `test/qsp_tools/benchmarks/references/nlft_historical_references.jsonl`, the
 four files under `analysis/`, and a dated Markdown report under
 `docs/development/performance/`. Do not commit the external 235 MB corpus.
 Until the campaign and report are complete, this page specifies methodology
 rather than claiming a result.
+
+Use one dated evidence directory containing `manifest.json`,
+`raw_samples.jsonl`, `compile-contract-index.json`,
+`build-stamps/<configuration>.json`, and
+`analysis/{per_case.csv,aggregate.csv,route_changes.csv,summary.json}`.
+Keep the dated report beside that directory. Exclude source and build trees,
+the baseline installation, qsvt-paper, and the external corpus.
+
+After validation and analysis, collect only those immutable outputs:
+
+```bash
+artifact_root=docs/development/performance/YYYY-MM-DD-qsp-0.4
+mkdir -p "${artifact_root}/build-stamps" "${artifact_root}/analysis"
+cp /evidence/manifest.json "${artifact_root}/manifest.json"
+cp /evidence/raw_samples.jsonl "${artifact_root}/raw_samples.jsonl"
+cp /evidence/compile-contract-index.json \
+  "${artifact_root}/compile-contract-index.json"
+cp /evidence/build-stamps/*.json "${artifact_root}/build-stamps/"
+cp /evidence/analysis/per_case.csv /evidence/analysis/aggregate.csv \
+  /evidence/analysis/route_changes.csv /evidence/analysis/summary.json \
+  "${artifact_root}/analysis/"
+```
+
+Write the corresponding dated report at
+`docs/development/performance/YYYY-MM-DD-qsp-0.4.md`, and keep the normalized
+historical rows at their repository path rather than duplicating them in the
+dated directory.
+
+### External Linux smoke gate
+
+Linux support requires evidence from an external homogeneous Linux
+allocation before any timed campaign begins:
+
+1. Run the campaign runner, validator, and analyzer Python unit suites on that
+   host.
+2. Derive and validate the context and complete manifest from clean, pinned
+   inputs on that allocation.
+3. Configure all seven routes serially in fresh directories and publish all
+   seven stamps.
+4. Publish the joint compile-contract index from those live builds.
+5. Execute `run --dry-run` sequentially for all seven configurations under the
+   documented CPU allocation and binding; no raw timing row may be written.
+6. Record the distribution and kernel, CPU/allocation, compiler and runtime,
+   vcpkg state and triplet, CMake/Ninja versions, scheduler directives, exact
+   commands, and exit codes.
+
+The first gate step is:
+
+```bash
+campaign_step python3 test/qsp_tools/benchmarks/test_campaign_runner.py
+campaign_step python3 test/qsp_tools/benchmarks/test_campaign_validation.py
+campaign_step python3 test/qsp_tools/benchmarks/test_campaign_analysis.py
+campaign_step python3 test/qsp_tools/benchmarks/test_reference_normalization.py
+```
+
+Mocked Linux probes, macOS results, or successful compilation alone do not
+satisfy this gate. The full 62-case timing campaign remains informational and
+starts only after the gate passes.
 
 Historical reference data have narrower uses.
 [`result.gcc.xml`](../../plan/result.gcc.xml) places Weiss setup outside its
