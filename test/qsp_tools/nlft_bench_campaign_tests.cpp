@@ -240,7 +240,7 @@ TEST_CASE("Successful campaign rows retain raw samples and robust summaries",
 	                                  .gamma_count = 3,
 	                                  .solver_response_linf = std::nullopt});
 
-	CHECK(row.schema_version == "0.2.0");
+	CHECK(row.schema_version == "0.3.0");
 	CHECK(row.scope == "validated_roundtrip");
 	CHECK(row.duration_ns == 100);
 	CHECK(row.median_ns == 100);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed validation for the NLFT OpenMP campaign schema 0.2.0."""
+"""Fail-closed validation for the NLFT OpenMP campaign schema 0.3.0."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-SCHEMA_VERSION = "0.2.0"
+SCHEMA_VERSION = "0.3.0"
 FULL_CASE_COUNT = 62
 BASELINE_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
 SCOPES = (
@@ -23,6 +23,20 @@ SCOPES = (
     "validated_roundtrip",
     "solver",
 )
+TIMING_SCOPE_DEFINITIONS = {
+    "inverse_only": "inverse NLFT only; Weiss setup is outside the timer",
+    "completion_inverse": "Weiss completion plus inverse NLFT",
+    "validated_roundtrip": (
+        "completion, inverse, forward reconstruction, and validation"
+    ),
+    "solver": "public phase/control synthesis",
+}
+CORRECTNESS_TOLERANCES = {
+    "completion_error_l2": 1.0e-8,
+    "inlft_error_l2": 1.0e-8,
+    "inlft_error_linf": 1.0e-8,
+    "solver_response_linf": 5.0e-8,
+}
 CONFIGURATIONS = (
     ("baseline", False, None),
     ("candidate_openmp_off", False, None),
@@ -60,12 +74,6 @@ QSVT_PAPER_TRACKED_REFERENCES = (
     },
 )
 QSVT_PAPER_REPOSITORY_STATUS = (
-    {
-        "status": "untracked",
-        "path": "AGENTS.md",
-        "sha256": "7598afb892d9babf66ae705b428b60d558cd5ae260587b27b9c25ea45a43de9a",
-        "bytes": 2_927,
-    },
     {
         "status": "untracked",
         "path": CANONICAL_CORPUS["path"],
@@ -171,7 +179,7 @@ _VCPKG_PROVENANCE_KEYS = {
     "git_diff_sha256",
     "modified_paths",
     "toolchain_sha256",
-    "osx_toolchain_sha256",
+    "platform_toolchain_files",
     "triplet_files",
     "triplet_bundle_sha256",
     "overlay_ports",
@@ -181,7 +189,7 @@ _VCPKG_PROVENANCE_KEYS = {
 }
 _FILE_IDENTITY_KEYS = {"path", "sha256"}
 _RUNTIME_KEYS = {"openmp_runtime", "omp_dynamic", "omp_num_threads"}
-_OPENMP_RUNTIME_KEYS = {"name", "version"}
+_OPENMP_RUNTIME_KEYS = {"name", "version", "absolute_path", "sha256"}
 _SOURCE_COMMIT_KEYS = {"baseline", "candidate"}
 _METHOD_KEYS = {
     "corpus_sha256",
@@ -257,7 +265,7 @@ _ROW_KEYS = {
 
 
 class ValidationError(ValueError):
-    """The campaign input does not satisfy the exact 0.2.0 contract."""
+    """The campaign input does not satisfy the exact 0.3.0 contract."""
 
 
 @dataclass(frozen=True)
@@ -374,8 +382,12 @@ def _canonical_sha256(value: Any) -> str:
 
 def _validate_openmp_runtime(value: Any, where: str) -> dict[str, Any]:
     runtime = _exact_keys(value, _OPENMP_RUNTIME_KEYS, where)
-    for key in _OPENMP_RUNTIME_KEYS:
+    for key in ("name", "version"):
         _string(runtime[key], f"{where}.{key}")
+    absolute_path = _string(runtime["absolute_path"], f"{where}.absolute_path")
+    if not Path(absolute_path).is_absolute():
+        raise ValidationError(f"{where}.absolute_path must be absolute")
+    _hash(runtime["sha256"], f"{where}.sha256")
     return runtime
 
 
@@ -415,7 +427,11 @@ def _validate_provenance(
         build["dependency_set_sha256"],
         f"{where}.build.dependency_set_sha256",
     )
-    _string(build["cmake_generator"], f"{where}.build.cmake_generator")
+    generator = _string(
+        build["cmake_generator"], f"{where}.build.cmake_generator"
+    )
+    if generator != "Ninja":
+        raise ValidationError(f"{where}.build.cmake_generator must be Ninja")
     for key in (
         "vcpkg_toolchain_file",
         "vcpkg_installed_dir",
@@ -461,12 +477,12 @@ def _validate_provenance(
     )
     for key in (
         "toolchain_sha256",
-        "osx_toolchain_sha256",
         "triplet_bundle_sha256",
         "dependency_manifest_bundle_sha256",
     ):
         _hash(vcpkg[key], f"{where}.build.vcpkg_provenance.{key}")
     for key in (
+        "platform_toolchain_files",
         "triplet_files",
         "overlay_ports",
         "overlay_triplets",
@@ -500,6 +516,10 @@ def _validate_provenance(
     if len(vcpkg["triplet_files"]) != 1:
         raise ValidationError(
             f"{where}.build.vcpkg_provenance.triplet_files must contain one triplet"
+        )
+    if not vcpkg["platform_toolchain_files"]:
+        raise ValidationError(
+            f"{where}.build.vcpkg_provenance.platform_toolchain_files is empty"
         )
     if not vcpkg["dependency_manifest_files"]:
         raise ValidationError(
@@ -725,9 +745,9 @@ def _validate_corpus(
         raise ValidationError(
             f"{where} corpus sha256/bytes disagree with snapshot.untracked_corpus"
         )
-    if status_paths != {"AGENTS.md", untracked["path"]}:
+    if status_paths != {untracked["path"]}:
         raise ValidationError(
-            f"{where}.snapshot.repository_status must record only AGENTS.md and corpus"
+            f"{where}.snapshot.repository_status must record only the corpus"
         )
     corpus_status = next(
         item for item in status_records if item["path"] == untracked["path"]

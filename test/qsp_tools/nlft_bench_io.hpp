@@ -23,7 +23,7 @@
 
 namespace test::nlft_bench {
 
-inline constexpr std::string_view k_schema_version = "0.2.0";
+inline constexpr std::string_view k_schema_version = "0.3.0";
 
 struct Corpus {
 	std::string schema_version;

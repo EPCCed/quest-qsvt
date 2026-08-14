@@ -163,6 +163,92 @@ class CampaignRunnerTests(unittest.TestCase):
                     },
                 )
 
+    def test_linux_host_identity_uses_allocation_affinity(self) -> None:
+        """Catches reporting node-wide CPUs instead of the allocated CPU set."""
+        files = {
+            Path("/proc/cpuinfo"): (
+                "processor : 0\nmodel name : AMD EPYC 9654\n"
+                "processor : 1\nmodel name : AMD EPYC 9654\n"
+            ),
+            Path("/etc/os-release"): (
+                'NAME="Rocky Linux"\nVERSION_ID="9.4"\n'
+            ),
+        }
+
+        observed = runner.inspect_live_host(
+            platform_name="linux",
+            text_reader=lambda path: files[path],
+            affinity_reader=lambda: {4, 6, 8, 10},
+            machine_reader=lambda: "x86_64",
+            kernel_release_reader=lambda: "5.14.0-427.el9.x86_64",
+        )
+
+        self.assertEqual(
+            observed,
+            {
+                "cpu_model": "AMD EPYC 9654",
+                "cpu_arch": "x86_64",
+                "logical_cores": 4,
+                "os_name": "Rocky Linux",
+                "os_version": "9.4",
+                "kernel_version": "5.14.0-427.el9.x86_64",
+            },
+        )
+        with self.assertRaisesRegex(CampaignRunError, "affinity"):
+            runner.inspect_live_host(
+                platform_name="linux",
+                text_reader=lambda path: files[path],
+                affinity_reader=set,
+                machine_reader=lambda: "x86_64",
+                kernel_release_reader=lambda: "5.14.0",
+            )
+
+    def test_darwin_host_identity_keeps_exact_kernel_interfaces(self) -> None:
+        """Catches a Linux portability branch weakening Darwin provenance."""
+        outputs = {
+            ("/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"): "Apple M4 Pro",
+            ("/usr/sbin/sysctl", "-n", "hw.machine"): "arm64",
+            ("/usr/bin/sw_vers", "-productVersion"): "26.6.1",
+        }
+
+        observed = runner.inspect_live_host(
+            platform_name="darwin",
+            command_output=lambda command, _label: outputs[tuple(command)],
+            cpu_count_reader=lambda: 11,
+            kernel_release_reader=lambda: "25.6.0",
+        )
+
+        self.assertEqual(
+            observed,
+            {
+                "cpu_model": "Apple M4 Pro",
+                "cpu_arch": "arm64",
+                "logical_cores": 11,
+                "os_name": "macOS",
+                "os_version": "26.6.1",
+                "kernel_version": "25.6.0",
+            },
+        )
+
+    def test_linux_host_identity_accepts_ppc64le_cpu_fields_not_ordinals(self) -> None:
+        """Catches treating the lowercase processor ordinal as a CPU model."""
+        files = {
+            Path("/proc/cpuinfo"): (
+                "processor : 0\ncpu : POWER9, altivec supported\nmodel : 2.3\n"
+            ),
+            Path("/etc/os-release"): 'NAME="Red Hat Enterprise Linux"\nVERSION_ID="9.4"\n',
+        }
+        observed = runner.inspect_live_host(
+            platform_name="linux",
+            text_reader=lambda path: files[path],
+            affinity_reader=lambda: {0, 2, 4, 6},
+            machine_reader=lambda: "ppc64le",
+            kernel_release_reader=lambda: "5.14.0-427.el9.ppc64le",
+        )
+        self.assertEqual(observed["cpu_model"], "POWER9, altivec supported")
+        self.assertEqual(observed["cpu_arch"], "ppc64le")
+        self.assertEqual(observed["logical_cores"], 4)
+
     def test_parallel_environment_is_sanitized_and_exact_per_route(self) -> None:
         base = {"PATH": "/usr/bin", "LANG": "C", "UNRELATED": "value"}
         disabled = runner.campaign_environment(base, requested_threads=None)
@@ -180,10 +266,23 @@ class CampaignRunnerTests(unittest.TestCase):
             "OMP_PROC_BIND",
             "KMP_AFFINITY",
             "KMP_SETTINGS",
+            "GOMP_CPU_AFFINITY",
+            "GOMP_SPINCOUNT",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "LD_PROFILE",
+            "DYLD_INSERT_LIBRARIES",
+            "DYLD_LIBRARY_PATH",
+            "DYLD_FRAMEWORK_PATH",
             "CFLAGS",
+            "C_INCLUDE_PATH",
+            "CMAKE_PREFIX_PATH",
+            "COMPILER_PATH",
             "CXXFLAGS",
             "CPPFLAGS",
             "LDFLAGS",
+            "LIBRARY_PATH",
+            "PKG_CONFIG_PATH",
             "CPATH",
             "CPLUS_INCLUDE_PATH",
             "SDKROOT",
@@ -223,6 +322,82 @@ class CampaignRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(CampaignRunError, "version"):
                 runner.inspect_openmp_runtime_identity(unknown)
 
+    def test_linux_openmp_runtime_identity_supports_libgomp_and_libomp(self) -> None:
+        """Catches retaining Homebrew path semantics for Linux runtimes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for filename, name, version in (
+                ("libgomp.so.1.0.0", "libgomp", "1.0.0"),
+                ("libomp.so.5", "libomp", "5"),
+            ):
+                with self.subTest(filename=filename):
+                    library = root / filename
+                    library.write_bytes(filename.encode())
+                    observed = runner.inspect_openmp_runtime_identity(
+                        library, platform_name="linux"
+                    )
+                    self.assertEqual(observed["name"], name)
+                    self.assertEqual(observed["version"], version)
+                    self.assertEqual(
+                        observed["absolute_path"], str(library.resolve())
+                    )
+                    self.assertEqual(
+                        observed["sha256"],
+                        hashlib.sha256(filename.encode()).hexdigest(),
+                    )
+
+            unknown = root / "libiomp5.so"
+            unknown.write_bytes(b"runtime")
+            with self.assertRaisesRegex(CampaignRunError, "runtime"):
+                runner.inspect_openmp_runtime_identity(
+                    unknown, platform_name="linux"
+                )
+
+    def test_linux_linkage_inspection_resolves_one_openmp_runtime(self) -> None:
+        """Catches accepting unresolved or ambiguous ELF OpenMP dependencies."""
+        runtime = Path("/usr/lib64/libgomp.so.1")
+        completed = subprocess.CompletedProcess(
+            ["ldd"],
+            0,
+            (
+                "linux-vdso.so.1 (0x00007fff)\n"
+                f"libgomp.so.1 => {runtime} (0x00007f00)\n"
+                "libm.so.6 => /usr/lib64/libm.so.6 (0x00007e00)\n"
+            ),
+            "",
+        )
+        with mock.patch.object(
+            runner.subprocess, "run", return_value=completed
+        ) as invoked:
+            observed = runner.inspect_openmp_linkage(
+                Path("/tmp/harness"), platform_name="linux"
+            )
+        self.assertEqual(observed, runtime)
+        invoked.assert_called_once_with(
+            ["ldd", "/tmp/harness"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+        for label, output in {
+            "unresolved": "libgomp.so.1 => not found\n",
+            "ambiguous": (
+                "libgomp.so.1 => /usr/lib64/libgomp.so.1 (0x1)\n"
+                "libomp.so.5 => /usr/lib64/libomp.so.5 (0x2)\n"
+            ),
+        }.items():
+            with self.subTest(label=label), mock.patch.object(
+                runner.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess(
+                    ["ldd"], 0, output, ""
+                ),
+            ), self.assertRaisesRegex(CampaignRunError, label):
+                runner.inspect_openmp_linkage(
+                    Path("/tmp/harness"), platform_name="linux"
+                )
+
     def test_vcpkg_provenance_binds_dirty_toolchain_triplet_and_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -259,7 +434,12 @@ class CampaignRunnerTests(unittest.TestCase):
                 "dependency_manifest_dir": str(manifest_root),
             }
 
-            observed = runner.inspect_vcpkg_provenance(build)
+            observed = runner.inspect_vcpkg_provenance(
+                build, platform_name="darwin"
+            )
+            darwin_inspector = lambda candidate: runner.inspect_vcpkg_provenance(
+                candidate, platform_name="darwin"
+            )
 
             self.assertEqual(observed["repository_root"], str(repository.resolve()))
             self.assertEqual(observed["git_commit"], _git(repository, "rev-parse", "HEAD"))
@@ -281,7 +461,20 @@ class CampaignRunnerTests(unittest.TestCase):
             self.assertEqual(
                 observed["dependency_manifest_files"][0]["path"], "vcpkg.json"
             )
-            runner.verify_vcpkg_provenance(build, observed)
+            self.assertEqual(
+                observed["platform_toolchain_files"],
+                [
+                    {
+                        "path": "scripts/toolchains/osx.cmake",
+                        "sha256": hashlib.sha256(
+                            b"set(OSX changed)\n"
+                        ).hexdigest(),
+                    }
+                ],
+            )
+            runner.verify_vcpkg_provenance(
+                build, observed, inspector=darwin_inspector
+            )
 
             for label, path, content in (
                 ("toolchain", toolchain, "mutated toolchain\n"),
@@ -293,13 +486,75 @@ class CampaignRunnerTests(unittest.TestCase):
                     original = path.read_bytes()
                     path.write_text(content)
                     with self.assertRaisesRegex(CampaignRunError, "vcpkg provenance"):
-                        runner.verify_vcpkg_provenance(build, observed)
+                        runner.verify_vcpkg_provenance(
+                            build, observed, inspector=darwin_inspector
+                        )
                     path.write_bytes(original)
 
             untracked = repository / "untracked.txt"
             untracked.write_text("not disclosed\n")
             with self.assertRaisesRegex(CampaignRunError, "untracked"):
-                runner.inspect_vcpkg_provenance(build)
+                runner.inspect_vcpkg_provenance(build, platform_name="darwin")
+
+    def test_linux_vcpkg_provenance_resolves_a_community_triplet(self) -> None:
+        """Catches hard-coding the macOS toolchain or top-level triplet path."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repository = root / "vcpkg"
+            files = {
+                "scripts/buildsystems/vcpkg.cmake": "toolchain\n",
+                "scripts/toolchains/linux.cmake": "linux toolchain\n",
+                "triplets/community/ppc64le-linux.cmake": "ppc64le triplet\n",
+            }
+            for relative, content in files.items():
+                path = repository / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            _git(repository, "init", "-q")
+            _git(repository, "config", "user.email", "campaign@example.invalid")
+            _git(repository, "config", "user.name", "Campaign Test")
+            _git(repository, "add", ".")
+            _git(
+                repository,
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "fixture",
+            )
+            manifest_root = root / "manifest"
+            manifest_root.mkdir()
+            (manifest_root / "vcpkg.json").write_text('{"dependencies":[]}\n')
+            build = {
+                "vcpkg_toolchain_file": str(
+                    repository / "scripts/buildsystems/vcpkg.cmake"
+                ),
+                "vcpkg_target_triplet": "ppc64le-linux",
+                "dependency_manifest_dir": str(manifest_root),
+            }
+
+            observed = runner.inspect_vcpkg_provenance(
+                build, platform_name="linux"
+            )
+
+            self.assertEqual(
+                observed["triplet_files"][0]["path"],
+                "triplets/community/ppc64le-linux.cmake",
+            )
+            self.assertEqual(
+                observed["platform_toolchain_files"][0]["path"],
+                "scripts/toolchains/linux.cmake",
+            )
+            linux_toolchain = repository / "scripts/toolchains/linux.cmake"
+            linux_toolchain.write_text("mutated\n")
+            with self.assertRaisesRegex(CampaignRunError, "vcpkg provenance"):
+                runner.verify_vcpkg_provenance(
+                    build,
+                    observed,
+                    lambda value: runner.inspect_vcpkg_provenance(
+                        value, platform_name="linux"
+                    ),
+                )
 
     def test_canonical_corpus_contract_pins_bytes_metadata_and_ordered_cases(self) -> None:
         document = {
@@ -374,8 +629,6 @@ class CampaignRunnerTests(unittest.TestCase):
             )
             commit = _git(repository, "rev-parse", "HEAD")
             corpus.write_text('{"corpus":true}\n')
-            (repository / "AGENTS.md").write_text("unrelated untracked file\n")
-
             snapshot = runner.inspect_qsvt_paper_snapshot(
                 repository,
                 corpus_path=corpus,
@@ -394,7 +647,7 @@ class CampaignRunnerTests(unittest.TestCase):
             self.assertEqual(snapshot["untracked_corpus"]["bytes"], corpus.stat().st_size)
             self.assertEqual(
                 [item["path"] for item in snapshot["repository_status"]],
-                ["AGENTS.md", str(corpus.relative_to(repository))],
+                [str(corpus.relative_to(repository))],
             )
 
             cpp.write_text("changed\n")
@@ -406,6 +659,16 @@ class CampaignRunnerTests(unittest.TestCase):
                     tracked_reference_paths=[cpp, python],
                 )
             cpp.write_text('{"cpp":1}\n')
+            agents = repository / "AGENTS.md"
+            agents.write_text("unrelated untracked file\n")
+            with self.assertRaisesRegex(CampaignRunError, "unexpected.*dirty"):
+                runner.inspect_qsvt_paper_snapshot(
+                    repository,
+                    corpus_path=corpus,
+                    expected_commit=commit,
+                    tracked_reference_paths=[cpp, python],
+                )
+            agents.unlink()
             unexpected = repository / "unexpected.txt"
             unexpected.write_text("unexpected\n")
             with self.assertRaisesRegex(CampaignRunError, "unexpected.*dirty"):
@@ -545,6 +808,23 @@ class CampaignRunnerTests(unittest.TestCase):
         )
         self.assertEqual(apple["openmp_flags"], ["-Xpreprocessor", "-fopenmp"])
 
+        libgomp = runner.validate_compile_argv(
+            [
+                "/exact/clang++",
+                "-O3",
+                "-fopenmp=libgomp",
+                "-DNDEBUG",
+                "-c",
+                "harness.cpp",
+                "-o",
+                "harness.o",
+            ],
+            expected_release_flags=["-O3", "-DNDEBUG"],
+            expected_compiler=Path("/exact/clang++"),
+            openmp_enabled=True,
+        )
+        self.assertEqual(libgomp["openmp_flags"], ["-fopenmp=libgomp"])
+
     def test_compile_contract_records_definitions_includes_and_forced_inputs(self) -> None:
         argv = [
             "/exact/clang++",
@@ -647,6 +927,16 @@ class CampaignRunnerTests(unittest.TestCase):
                 "configuration_id": config_id,
                 "compile": {"normalized_contract": json.loads(json.dumps(common))},
                 "link": {
+                    "openmp_runtime": (
+                        None
+                        if config_id in {"baseline", "candidate_openmp_off"}
+                        else {
+                            "name": "libomp",
+                            "version": "22.1.0",
+                            "absolute_path": "/opt/openmp/lib/libomp.so.5",
+                            "sha256": "a" * 64,
+                        }
+                    ),
                     "normalized_contract": {
                         "driver": "c++",
                         "semantic_flags": [],
@@ -696,6 +986,16 @@ class CampaignRunnerTests(unittest.TestCase):
             "-lunexpected",
         ]
         with self.assertRaisesRegex(CampaignRunError, "link contract"):
+            runner.compare_compile_contracts(
+                changed, expected_configuration_ids=configuration_ids
+            )
+
+        changed = json.loads(json.dumps(stamps))
+        changed["candidate_openmp_8"]["link"]["openmp_runtime"][
+            "absolute_path"
+        ] = "/different/lib/libomp.so.5"
+        changed["candidate_openmp_8"]["link"]["openmp_runtime"]["sha256"] = "b" * 64
+        with self.assertRaisesRegex(CampaignRunError, "OpenMP runtime"):
             runner.compare_compile_contracts(
                 changed, expected_configuration_ids=configuration_ids
             )
@@ -1123,6 +1423,182 @@ class CampaignRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(CampaignRunError, "exactly one"):
                 runner.inspect_harness_link_argv(build, executable)
 
+    def test_linux_openmp_link_contributions_normalize_without_hiding_drift(self) -> None:
+        """Catches treating libgomp/libomp route-only flags as algorithmic drift."""
+        roots = {
+            "harness": Path("/campaign/method"),
+            "source": Path("/campaign/source"),
+            "build": Path("/campaign/build"),
+            "install": Path("/campaign/install"),
+            "dependencies": Path("/campaign/dependencies"),
+        }
+        compiler = Path("/exact/clang++")
+        object_file = Path("/campaign/build/CMakeFiles/harness.o")
+        common = [
+            str(compiler),
+            "-O3",
+            str(object_file),
+            "/campaign/build/lib/libqsp_solver.a",
+            "-o",
+            "/campaign/build/nlft_bench_harness",
+        ]
+
+        baseline = runner.normalize_link_contract(
+            common,
+            expected_compiler=compiler,
+            roots=roots,
+            expected_object=object_file,
+        )
+        libomp = runner.normalize_link_contract(
+            [*common[:2], "-fopenmp=libomp", "-lomp", *common[2:]],
+            expected_compiler=compiler,
+            roots=roots,
+            expected_object=object_file,
+            openmp_runtime=Path("/campaign/dependencies/lib/libomp.so.5"),
+        )
+        libgomp = runner.normalize_link_contract(
+            [*common[:2], "-fopenmp", "-pthread", "-lgomp", *common[2:]],
+            expected_compiler=compiler,
+            roots=roots,
+            expected_object=object_file,
+            openmp_runtime=Path("/campaign/dependencies/lib/libgomp.so.1"),
+        )
+        explicit_libgomp = runner.normalize_link_contract(
+            [*common[:2], "-fopenmp=libgomp", "-lgomp", *common[2:]],
+            expected_compiler=compiler,
+            roots=roots,
+            expected_object=object_file,
+            openmp_runtime=Path("/campaign/dependencies/lib/libgomp.so.1"),
+        )
+        versioned_runtime = Path(
+            "/campaign/dependencies/lib/libgomp.so.1.0.0"
+        )
+        exact_versioned = runner.normalize_link_contract(
+            [*common[:2], str(versioned_runtime), *common[2:]],
+            expected_compiler=compiler,
+            roots=roots,
+            expected_object=object_file,
+            openmp_runtime=versioned_runtime,
+        )
+        runtime = Path("/campaign/dependencies/lib/libomp.so.5")
+        runtime_directory = runtime.parent
+        runtime_search_forms = (
+            [f"-L{runtime_directory}"],
+            ["-L", str(runtime_directory)],
+            [f"-Wl,-rpath,{runtime_directory}"],
+            ["-Xlinker", "-rpath", "-Xlinker", str(runtime_directory)],
+        )
+
+        self.assertEqual(libomp, baseline)
+        self.assertEqual(libgomp, baseline)
+        self.assertEqual(explicit_libgomp, baseline)
+        self.assertEqual(exact_versioned, baseline)
+        for search_form in runtime_search_forms:
+            with self.subTest(openmp_runtime_search=search_form):
+                observed = runner.normalize_link_contract(
+                    [
+                        *common[:2],
+                        "-fopenmp=libomp",
+                        "-lomp",
+                        *search_form,
+                        *common[2:],
+                    ],
+                    expected_compiler=compiler,
+                    roots=roots,
+                    expected_object=object_file,
+                    openmp_runtime=runtime,
+                )
+                self.assertEqual(observed, baseline)
+        wrong_directory = Path("/campaign/dependencies/unrelated")
+        for search_form in (
+            [f"-L{wrong_directory}"],
+            ["-L", str(wrong_directory)],
+            [f"-Wl,-rpath,{wrong_directory}"],
+            ["-Xlinker", "-rpath", "-Xlinker", str(wrong_directory)],
+            [f"-Wl,-rpath,{runtime_directory}:"],
+            ["-Xlinker", "-rpath", "-Xlinker", f"{runtime_directory}:"],
+        ):
+            with self.subTest(unrelated_runtime_search=search_form):
+                observed = runner.normalize_link_contract(
+                    [
+                        *common[:2],
+                        "-fopenmp=libomp",
+                        "-lomp",
+                        *search_form,
+                        *common[2:],
+                    ],
+                    expected_compiler=compiler,
+                    roots=roots,
+                    expected_object=object_file,
+                    openmp_runtime=runtime,
+                )
+                self.assertNotEqual(observed, baseline)
+        with self.assertRaisesRegex(CampaignRunError, "OpenMP link"):
+            runner.normalize_link_contract(
+                [*common[:2], "-pthread", *common[2:]],
+                expected_compiler=compiler,
+                roots=roots,
+                expected_object=object_file,
+                openmp_runtime=Path(
+                    "/campaign/dependencies/lib/libgomp.so.1"
+                ),
+            )
+        with self.assertRaisesRegex(CampaignRunError, "OpenMP link"):
+            runner.normalize_link_contract(
+                [*common[:2], "-lgomp", *common[2:]],
+                expected_compiler=compiler,
+                roots=roots,
+                expected_object=object_file,
+                openmp_runtime=Path(
+                    "/campaign/dependencies/lib/libomp.so.5"
+                ),
+            )
+        changed = runner.normalize_link_contract(
+            [*common[:2], "-lunrelated", *common[2:]],
+            expected_compiler=compiler,
+            roots=roots,
+            expected_object=object_file,
+        )
+        self.assertNotEqual(changed, baseline)
+
+        common_compile = {"contract_version": "test"}
+        stamps = {
+            configuration_id: {
+                "configuration_id": configuration_id,
+                "compile": {"normalized_contract": common_compile},
+                "link": {
+                    "openmp_runtime": (
+                        None
+                        if configuration_id in {"baseline", "candidate_openmp_off"}
+                        else {
+                            "name": "libgomp",
+                            "version": "1.0.0",
+                            "absolute_path": "/opt/openmp/lib/libgomp.so.1.0.0",
+                            "sha256": "a" * 64,
+                        }
+                    ),
+                    "normalized_contract": (
+                        baseline
+                        if configuration_id in {"baseline", "candidate_openmp_off"}
+                        else libgomp
+                    )
+                },
+            }
+            for configuration_id, _, _ in contract.CONFIGURATIONS
+        }
+        configuration_ids = [item[0] for item in contract.CONFIGURATIONS]
+        self.assertRegex(
+            runner.compare_compile_contracts(
+                stamps, expected_configuration_ids=configuration_ids
+            ),
+            r"[0-9a-f]{64}\Z",
+        )
+        stamps["candidate_openmp_11"]["link"]["normalized_contract"] = changed
+        with self.assertRaisesRegex(CampaignRunError, "link contract differs"):
+            runner.compare_compile_contracts(
+                stamps, expected_configuration_ids=configuration_ids
+            )
+
     def test_compile_contract_preflight_binds_all_seven_stamp_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1208,7 +1684,9 @@ class CampaignRunnerTests(unittest.TestCase):
                     ],
                     "package": {"root": str(build), "identity_files": []},
                     "link": {
-                        "openmp_runtime": None,
+                        "openmp_runtime": configuration["provenance"]["runtime"][
+                            "openmp_runtime"
+                        ],
                         "normalized_contract": json.loads(json.dumps(common_link))
                     },
                     "describe": {},
@@ -1520,7 +1998,14 @@ class CampaignRunnerTests(unittest.TestCase):
                     "target": "arm64-apple-darwin",
                 },
                 "compiler_configuration_discoverer": lambda _: [compiler_config],
-                "expected_openmp_runtime": {"name": "libomp", "version": "22.1.0"},
+                "expected_openmp_runtime": {
+                    "name": "libomp",
+                    "version": "22.1.0",
+                    "absolute_path": str(linked_openmp.resolve()),
+                    "sha256": hashlib.sha256(
+                        linked_openmp.read_bytes()
+                    ).hexdigest(),
+                },
                 "vcpkg_build": {
                     "vcpkg_toolchain_file": str(root / "vcpkg.cmake"),
                     "vcpkg_installed_dir": str(vcpkg_installed),
@@ -1532,12 +2017,14 @@ class CampaignRunnerTests(unittest.TestCase):
                 "link_command_inspector": lambda build, binary: [
                     str(compiler),
                     "-O3",
+                    "-fopenmp=libomp",
                     str(build / "nlft_bench_harness.o"),
                     "-o",
                     str(binary),
                     str(build / "libqsp_solver.a"),
                     str(build / "libqsp_utils.a"),
                     str(build / "libqsvt_transforms.a"),
+                    str(linked_openmp),
                 ],
             }
             record = runner.publish_build_stamp(
@@ -2336,6 +2823,7 @@ class CampaignRunnerTests(unittest.TestCase):
             "-Dquest_qsvt_DIR=/tmp/install/lib/cmake/quest_qsvt", command
         )
         self.assertIn("-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE", command)
+        self.assertIn("-DCMAKE_INSTALL_LIBDIR=lib", command)
         self.assertIn("-DCMAKE_BUILD_TYPE=Release", command)
         self.assertIn("-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG", command)
         self.assertIn("-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG", command)
@@ -2365,6 +2853,7 @@ class CampaignRunnerTests(unittest.TestCase):
         self.assertIn("-DVCPKG_INSTALLED_DIR=/exact/vcpkg-installed", candidate)
         self.assertIn("-DVCPKG_TARGET_TRIPLET=arm64-osx", candidate)
         self.assertIn("-DVCPKG_MANIFEST_DIR=/exact/dependency-manifest", candidate)
+        self.assertIn("-DCMAKE_INSTALL_LIBDIR=lib", candidate)
 
     def test_manifest_build_commands_cover_openmp_off_and_enabled_candidates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2492,6 +2981,184 @@ class CampaignRunnerTests(unittest.TestCase):
                     expected_corpus=expected_manifest_corpus,
                     expected_snapshot=snapshot,
                 )
+
+    def test_context_command_derives_and_validates_all_live_provenance(self) -> None:
+        """Catches requiring hand-authored host, compiler, dependency, or runtime hashes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate, commit = _make_method_repository(root)
+            c_compiler = root / "toolchain" / "clang"
+            cxx_compiler = root / "toolchain" / "clang++"
+            c_compiler.parent.mkdir()
+            c_compiler.write_bytes(b"c compiler\n")
+            cxx_compiler.write_bytes(b"cxx compiler\n")
+            runtime = root / "lib" / "libgomp.so.1"
+            runtime.parent.mkdir()
+            runtime.write_bytes(b"runtime\n")
+            toolchain = root / "vcpkg" / "scripts" / "buildsystems" / "vcpkg.cmake"
+            toolchain.parent.mkdir(parents=True)
+            toolchain.write_text("# toolchain\n")
+            installed = root / "installed"
+            status = installed / "vcpkg" / "status"
+            status.parent.mkdir(parents=True)
+            status.write_text("dependency graph\n")
+            manifest_root = root / "dependency-manifest"
+            manifest_root.mkdir()
+            (manifest_root / "vcpkg.json").write_text("{}\n")
+            fixture_root = root / "fixture"
+            fixture_root.mkdir()
+            fixture_manifest, _ = make_fixture(fixture_root, case_count=1)
+            baseline = fixture_manifest["configurations"][0]["provenance"]
+            vcpkg_provenance = json.loads(
+                json.dumps(baseline["build"]["vcpkg_provenance"])
+            )
+            vcpkg_provenance["repository_root"] = str(
+                (root / "vcpkg").resolve()
+            )
+            host = {
+                "cpu_model": "Linux Test CPU",
+                "cpu_arch": "x86_64",
+                "logical_cores": 8,
+                "os_name": "Rocky Linux",
+                "os_version": "9.5",
+                "kernel_version": "5.14.0",
+            }
+            identity = {
+                "id": "Clang",
+                "version": "20.1.0",
+                "target": "x86_64-unknown-linux-gnu",
+            }
+            runtime_identity = {
+                "name": "libgomp",
+                "version": "1",
+                "absolute_path": str(runtime.resolve()),
+                "sha256": hashlib.sha256(runtime.read_bytes()).hexdigest(),
+            }
+            destination = root / "context.json"
+
+            def write_context(
+                output: Path,
+                identity_inspector=lambda _: identity,
+            ) -> dict[str, object]:
+                return runner.materialize_provenance_context(
+                    campaign_id="nlft-linux-2026-08-14",
+                    candidate_source=candidate,
+                    c_executable=c_compiler,
+                    cxx_executable=cxx_compiler,
+                    vcpkg_toolchain_file=toolchain,
+                    vcpkg_installed_dir=installed,
+                    vcpkg_target_triplet="x64-linux",
+                    dependency_manifest_dir=manifest_root,
+                    openmp_runtime_library=runtime,
+                    configure_release_flags=["-O3", "-DNDEBUG"],
+                    release_flags=["-O3", "-DNDEBUG", "-std=c++23"],
+                    output=output,
+                    host_inspector=lambda: host,
+                    compiler_identity_inspector=identity_inspector,
+                    vcpkg_inspector=lambda _: vcpkg_provenance,
+                    runtime_inspector=lambda _: runtime_identity,
+                    inherited_environment={},
+                )
+
+            context = write_context(destination)
+
+            self.assertEqual(context["candidate_commit"], commit)
+            self.assertEqual(context["host"], host)
+            self.assertEqual(context["compiler"], {**identity,
+                "c_executable": str(c_compiler.resolve()),
+                "cxx_executable": str(cxx_compiler.resolve()),
+            })
+            self.assertEqual(context["openmp_runtime"], runtime_identity)
+            self.assertEqual(
+                context["build_common"]["dependency_set_sha256"],
+                hashlib.sha256(status.read_bytes()).hexdigest(),
+            )
+            self.assertEqual(
+                context["timing_scopes"], contract.TIMING_SCOPE_DEFINITIONS
+            )
+            self.assertEqual(context["tolerances"], contract.CORRECTNESS_TOLERANCES)
+            self.assertEqual(
+                json.loads(destination.read_text()), context
+            )
+
+            collision_paths = {
+                "candidate": candidate / "evidence" / "context.json",
+                "C compiler": c_compiler,
+                "C++ compiler": cxx_compiler,
+                "runtime": runtime,
+                "vcpkg repository": root / "vcpkg" / "context.json",
+                "vcpkg toolchain": toolchain,
+                "installed prefix": installed / "context.json",
+                "installed status": status,
+                "dependency manifest": manifest_root / "context.json",
+            }
+            input_bytes = {
+                path: path.read_bytes()
+                for path in collision_paths.values()
+                if path.is_file()
+            }
+            for label, collision in collision_paths.items():
+                with self.subTest(collision=label), mock.patch.object(
+                    runner, "_atomic_write_text"
+                ) as publisher, self.assertRaisesRegex(
+                    CampaignRunError, "output.*attested"
+                ):
+                    write_context(collision)
+                publisher.assert_not_called()
+                if collision in input_bytes:
+                    self.assertEqual(collision.read_bytes(), input_bytes[collision])
+                else:
+                    self.assertFalse(collision.exists())
+
+            original = destination.read_bytes()
+            with self.assertRaisesRegex(CampaignRunError, "compiler identities"):
+                write_context(
+                    destination,
+                    lambda path: (
+                        identity
+                        if path.name == "clang"
+                        else {**identity, "version": "21.0.0"}
+                    ),
+                )
+            self.assertEqual(destination.read_bytes(), original)
+
+    def test_context_cli_requires_only_derivable_input_paths_and_flags(self) -> None:
+        arguments = runner._parser().parse_args(
+            [
+                "context",
+                "--campaign-id", "campaign",
+                "--candidate-source", "/candidate",
+                "--c-compiler", "/toolchain/cc",
+                "--cxx-compiler", "/toolchain/c++",
+                "--vcpkg-toolchain", "/vcpkg/vcpkg.cmake",
+                "--vcpkg-installed-dir", "/dependencies",
+                "--vcpkg-triplet", "x64-linux",
+                "--dependency-manifest-dir", "/manifest",
+                "--openmp-runtime", "/runtime/libgomp.so.1",
+                "--configure-release-flag=-O3",
+                "--release-flag=-O3",
+                "--output", "/evidence/provenance-context.json",
+            ]
+        )
+        self.assertEqual(arguments.operation, "context")
+        self.assertEqual(arguments.configure_release_flag, ["-O3"])
+        self.assertEqual(arguments.release_flag, ["-O3"])
+
+    def test_configure_cli_requires_the_build_stamp_it_will_publish(self) -> None:
+        arguments = [
+            "configure",
+            "--manifest", "/evidence/manifest.json",
+            "--configuration", "candidate_openmp_off",
+            "--implementation-source", "/source",
+            "--method-source", "/method",
+            "--build-dir", "/build",
+        ]
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            runner._parser().parse_args(arguments)
+        parsed = runner._parser().parse_args(
+            [*arguments, "--build-stamp", "/evidence/build-stamp.json"]
+        )
+        self.assertEqual(parsed.build_stamp, Path("/evidence/build-stamp.json"))
 
     def test_failed_manifest_materialization_preserves_existing_destination(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

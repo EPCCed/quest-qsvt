@@ -801,7 +801,7 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Validate and analyze NLFT OpenMP campaign schema 0.2.0, writing "
+            "Validate and analyze NLFT OpenMP campaign schema 0.3.0, writing "
             "per_case.csv, aggregate.csv, route_changes.csv, and summary.json."
         )
     )

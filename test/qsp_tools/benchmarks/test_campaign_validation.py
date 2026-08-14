@@ -12,6 +12,7 @@ from campaign_test_fixtures import (
     BASELINE_COMMIT,
     CANDIDATE_COMMIT,
     OPENMP_RUNTIME,
+    fixture_corpus_contract,
     load_fixture_campaign,
     make_fixture,
     make_row,
@@ -26,6 +27,71 @@ load_campaign = load_fixture_campaign
 
 
 class CampaignValidationTests(unittest.TestCase):
+    def test_campaign_schema_version_is_0_3_0(self) -> None:
+        """Catches silently changing provenance semantics under schema 0.2."""
+        self.assertEqual(contract.SCHEMA_VERSION, "0.3.0")
+        schema = json.loads(
+            (Path(__file__).parent / "nlft_openmp_campaign.schema.json").read_text()
+        )
+        self.assertTrue(schema["$id"].endswith(":0.3.0"))
+        definitions = schema["$defs"]
+        self.assertEqual(
+            definitions["manifest"]["properties"]["schema_version"],
+            {"const": "0.3.0"},
+        )
+        self.assertEqual(
+            definitions["resultRow"]["properties"]["schema_version"],
+            {"const": "0.3.0"},
+        )
+        self.assertEqual(
+            definitions["build"]["properties"]["cmake_generator"],
+            {"const": "Ninja"},
+        )
+
+    def test_campaign_requires_ninja_for_attested_link_commands(self) -> None:
+        """Catches accepting a generator the runner cannot independently inspect."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            for configuration in manifest["configurations"]:
+                configuration["provenance"]["build"]["cmake_generator"] = (
+                    "Unix Makefiles"
+                )
+                configuration["provenance_sha256"] = provenance_hash(
+                    configuration["provenance"]
+                )
+            manifest_path, _ = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "Ninja"):
+                contract._validate_manifest(
+                    manifest,
+                    manifest_path,
+                    expected_corpus=fixture_corpus_contract(manifest),
+                    expected_snapshot=manifest["corpus"]["snapshot"],
+                )
+
+    def test_campaign_requires_a_platform_toolchain_identity(self) -> None:
+        """Catches schema/manual drift that permits no selected platform toolchain."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            for configuration in manifest["configurations"]:
+                configuration["provenance"]["build"]["vcpkg_provenance"][
+                    "platform_toolchain_files"
+                ] = []
+                configuration["provenance_sha256"] = provenance_hash(
+                    configuration["provenance"]
+                )
+            manifest_path, _ = write_campaign(root, manifest, rows[:1])
+
+            with self.assertRaisesRegex(ValidationError, "platform_toolchain_files"):
+                contract._validate_manifest(
+                    manifest,
+                    manifest_path,
+                    expected_corpus=fixture_corpus_contract(manifest),
+                    expected_snapshot=manifest["corpus"]["snapshot"],
+                )
+
     def test_one_configuration_cannot_mix_build_stamps(self) -> None:
         """Catches resumptions that append rows from a different executable."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -201,7 +267,12 @@ class CampaignValidationTests(unittest.TestCase):
 
     def test_enabled_routes_use_the_manifest_openmp_runtime(self) -> None:
         """Catches scaling evidence gathered with a different runtime version."""
-        mutations = {"name": "GNU libgomp", "version": "20.2.0"}
+        mutations = {
+            "name": "libgomp",
+            "version": "20.2.0",
+            "absolute_path": "/different/lib/libomp.so.5",
+            "sha256": "b" * 64,
+        }
         for config_index in range(2, 7):
             for field, replacement in mutations.items():
                 with self.subTest(
@@ -226,6 +297,25 @@ class CampaignValidationTests(unittest.TestCase):
                         load_campaign(
                             manifest_path, results_path, allow_partial=True
                         )
+
+    def test_openmp_runtime_identity_includes_the_exact_linked_file(self) -> None:
+        """Catches accepting a same-version runtime from different bytes or a path."""
+        runtime = {
+            "name": "libgomp",
+            "version": "1.0.0",
+            "absolute_path": "/opt/openmp/lib/libgomp.so.1.0.0",
+            "sha256": "a" * 64,
+        }
+        self.assertEqual(
+            contract._validate_openmp_runtime(runtime, "runtime"), runtime
+        )
+        for field, replacement in (
+            ("absolute_path", "relative/libgomp.so.1"),
+            ("sha256", "not-a-hash"),
+        ):
+            changed = {**runtime, field: replacement}
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                contract._validate_openmp_runtime(changed, "runtime")
 
     def test_disabled_routes_record_no_openmp_runtime(self) -> None:
         """Catches disabled builds that retain an active OpenMP runtime."""
@@ -670,7 +760,8 @@ class CampaignValidationTests(unittest.TestCase):
                     root, manifest, rows[:1]
                 )
 
-                with self.assertRaisesRegex(ValidationError, "not comparable"):
+                expected_error = "Ninja" if name == "generator" else "not comparable"
+                with self.assertRaisesRegex(ValidationError, expected_error):
                     load_campaign(
                         manifest_path, results_path, allow_partial=True
                     )
@@ -973,6 +1064,9 @@ class CampaignValidationTests(unittest.TestCase):
             ],
             {"const": "analytic_noncontractive"},
         )
+        vcpkg = definitions["vcpkgProvenance"]
+        self.assertIn("platform_toolchain_files", vcpkg["required"])
+        self.assertNotIn("osx_toolchain_sha256", vcpkg["required"])
         self.assertEqual(
             definitions["manifest"]["properties"]["corpus"]["$ref"],
             "#/$defs/corpus",

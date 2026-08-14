@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:quest-qsvt:schema:nlft-openmp-campaign:0.2.0",
-  "title": "QuEST-QSVT NLFT OpenMP campaign 0.2.0",
+  "$id": "urn:quest-qsvt:schema:nlft-openmp-campaign:0.3.0",
+  "title": "QuEST-QSVT NLFT OpenMP campaign 0.3.0",
   "description": "Exact manifest or one JSONL result-row contract. The stdlib validator enforces cross-record cardinality, hashes, uniqueness, and derived statistics.",
   "oneOf": [
     {"$ref": "#/$defs/manifest"},
@@ -30,10 +30,12 @@
     "openmpRuntime": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "version"],
+      "required": ["name", "version", "absolute_path", "sha256"],
       "properties": {
         "name": {"type": "string", "minLength": 1},
-        "version": {"type": "string", "minLength": 1}
+        "version": {"type": "string", "minLength": 1},
+        "absolute_path": {"type": "string", "pattern": "^/"},
+        "sha256": {"$ref": "#/$defs/sha256"}
       }
     },
     "fileIdentity": {
@@ -50,7 +52,7 @@
       "additionalProperties": false,
       "required": [
         "repository_root", "git_commit", "git_dirty", "git_diff_sha256",
-        "modified_paths", "toolchain_sha256", "osx_toolchain_sha256",
+          "modified_paths", "toolchain_sha256", "platform_toolchain_files",
         "triplet_files", "triplet_bundle_sha256", "overlay_ports",
         "overlay_triplets", "dependency_manifest_files",
         "dependency_manifest_bundle_sha256"
@@ -67,7 +69,10 @@
           "items": {"type": "string", "minLength": 1}
         },
         "toolchain_sha256": {"$ref": "#/$defs/sha256"},
-        "osx_toolchain_sha256": {"$ref": "#/$defs/sha256"},
+        "platform_toolchain_files": {
+          "type": "array", "minItems": 1,
+          "items": {"$ref": "#/$defs/fileIdentity"}
+        },
         "triplet_files": {
           "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/fileIdentity"}
         },
@@ -101,13 +106,8 @@
         "git_commit": {"const": "cd853f22dd815112402f2e53c0813d9b5ea94c45"},
         "repository_dirty": {"const": true},
         "repository_status": {
-          "type": "array", "minItems": 2, "maxItems": 2,
+          "type": "array", "minItems": 1, "maxItems": 1,
           "prefixItems": [
-            {"const": {
-              "status": "untracked", "path": "AGENTS.md",
-              "sha256": "7598afb892d9babf66ae705b428b60d558cd5ae260587b27b9c25ea45a43de9a",
-              "bytes": 2927
-            }},
             {"const": {
               "status": "untracked",
               "path": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json",
@@ -260,7 +260,7 @@
           "items": {"type": "string", "minLength": 1}
         },
         "dependency_set_sha256": {"$ref": "#/$defs/sha256"},
-        "cmake_generator": {"type": "string", "minLength": 1},
+        "cmake_generator": {"const": "Ninja"},
         "vcpkg_toolchain_file": {"type": "string", "pattern": "^/"},
         "vcpkg_installed_dir": {"type": "string", "pattern": "^/"},
         "vcpkg_target_triplet": {"type": "string", "minLength": 1},
@@ -483,7 +483,7 @@
         "expected_invalid"
       ],
       "properties": {
-        "schema_version": {"const": "0.2.0"},
+        "schema_version": {"const": "0.3.0"},
         "campaign_id": {"type": "string", "minLength": 1},
         "corpus": {"$ref": "#/$defs/corpus"},
         "source_commits": {"$ref": "#/$defs/sourceCommits"},
@@ -546,7 +546,7 @@
         "timestamp_utc"
       ],
       "properties": {
-        "schema_version": {"const": "0.2.0"},
+        "schema_version": {"const": "0.3.0"},
         "run_id": {"type": "string", "minLength": 1},
         "implementation": {"$ref": "#/$defs/implementation"},
         "corpus": {"$ref": "#/$defs/rowCorpus"},

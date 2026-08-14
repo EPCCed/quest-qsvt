@@ -25,7 +25,12 @@ CONFIGURATIONS = [
 
 BASELINE_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
 CANDIDATE_COMMIT = "2" * 40
-OPENMP_RUNTIME = {"name": "LLVM libomp", "version": "20.1.0"}
+OPENMP_RUNTIME = {
+    "name": "libomp",
+    "version": "20.1.0",
+    "absolute_path": "/opt/openmp/lib/libomp.so.5",
+    "sha256": "9" * 64,
+}
 
 
 def _sha256(data: bytes) -> str:
@@ -155,12 +160,6 @@ def make_fixture(
             "repository_status": [
                 {
                     "status": "untracked",
-                    "path": "AGENTS.md",
-                    "sha256": "a" * 64,
-                    "bytes": 1,
-                },
-                {
-                    "status": "untracked",
                     "path": corpus_path.name,
                     "sha256": _sha256(corpus_bytes),
                     "bytes": len(corpus_bytes),
@@ -230,7 +229,12 @@ def make_fixture(
                     "git_diff_sha256": "2" * 64,
                     "modified_paths": ["scripts/toolchains/osx.cmake"],
                     "toolchain_sha256": "3" * 64,
-                    "osx_toolchain_sha256": "4" * 64,
+                    "platform_toolchain_files": [
+                        {
+                            "path": "scripts/toolchains/osx.cmake",
+                            "sha256": "4" * 64,
+                        }
+                    ],
                     "triplet_files": [
                         {
                             "path": "triplets/arm64-osx.cmake",
@@ -286,7 +290,7 @@ def make_fixture(
         )
 
     manifest = {
-        "schema_version": "0.2.0",
+        "schema_version": "0.3.0",
         "campaign_id": "unit-test-campaign",
         "corpus": corpus,
         "source_commits": {
@@ -378,7 +382,7 @@ def make_row(
         ],
     }[scope]
     return {
-        "schema_version": "0.2.0",
+        "schema_version": "0.3.0",
         "run_id": config["run_id"],
         "implementation": config["implementation"],
         "corpus": {

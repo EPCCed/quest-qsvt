@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one validated NLFT campaign configuration from a schema-0.2 manifest."""
+"""Run one validated NLFT campaign configuration from a schema-0.3 manifest."""
 
 from __future__ import annotations
 
@@ -33,16 +33,40 @@ QSVT_PAPER_COMMIT = contract.QSVT_PAPER_COMMIT
 QSVT_PAPER_SNAPSHOT_DIRECTORY = Path(contract.QSVT_PAPER_SNAPSHOT_DIRECTORY)
 
 _AMBIENT_BUILD_VARIABLES = {
+    "AR",
+    "CC",
     "CFLAGS",
+    "CMAKE_PREFIX_PATH",
+    "CMAKE_TOOLCHAIN_FILE",
+    "COMPILER_PATH",
+    "CXX",
     "CXXFLAGS",
     "CPPFLAGS",
     "LDFLAGS",
+    "LIBRARY_PATH",
+    "LD",
+    "NM",
     "CPATH",
+    "C_INCLUDE_PATH",
     "CPLUS_INCLUDE_PATH",
+    "GCC_EXEC_PREFIX",
+    "OBJC_INCLUDE_PATH",
+    "PKG_CONFIG_LIBDIR",
+    "PKG_CONFIG_PATH",
+    "PKG_CONFIG_SYSROOT_DIR",
+    "RANLIB",
     "SDKROOT",
+    "STRIP",
     "MACOSX_DEPLOYMENT_TARGET",
+    "VCPKG_ROOT",
     "VCPKG_OVERLAY_PORTS",
     "VCPKG_OVERLAY_TRIPLETS",
+}
+_UNSAFE_LOADER_VARIABLES = {
+    "LD_AUDIT",
+    "LD_PRELOAD",
+    "DYLD_FORCE_FLAT_NAMESPACE",
+    "DYLD_INSERT_LIBRARIES",
 }
 
 
@@ -50,13 +74,26 @@ class CampaignRunError(RuntimeError):
     """The executable or source state disagrees with the campaign manifest."""
 
 
-def inspect_live_host() -> dict[str, Any]:
-    """Derive the comparison host directly from macOS kernel interfaces."""
+def inspect_live_host(
+    *,
+    platform_name: str | None = None,
+    command_output: Callable[[list[str], str], str] | None = None,
+    text_reader: Callable[[Path], str] | None = None,
+    affinity_reader: Callable[[], set[int]] | None = None,
+    cpu_count_reader: Callable[[], int | None] | None = None,
+    machine_reader: Callable[[], str] | None = None,
+    kernel_release_reader: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    """Derive the comparison host from platform-native, allocation-aware inputs."""
 
-    if sys.platform != "darwin":
-        raise CampaignRunError("campaign host inspection requires macOS")
+    selected_platform = sys.platform if platform_name is None else platform_name
 
     def output(command: list[str], label: str) -> str:
+        if command_output is not None:
+            value = command_output(command, label).strip()
+            if not value:
+                raise CampaignRunError(f"host {label} is empty")
+            return value
         try:
             value = subprocess.run(
                 command, check=True, capture_output=True, text=True
@@ -67,19 +104,95 @@ def inspect_live_host() -> dict[str, Any]:
             raise CampaignRunError(f"host {label} is empty")
         return value
 
-    logical_cores = os.cpu_count()
-    if logical_cores is None or logical_cores < 1:
-        raise CampaignRunError("host logical core count is unavailable")
-    return {
-        "cpu_model": output(
-            ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], "CPU model"
-        ),
-        "cpu_arch": output(["/usr/sbin/sysctl", "-n", "hw.machine"], "architecture"),
-        "logical_cores": logical_cores,
-        "os_name": "macOS",
-        "os_version": output(["/usr/bin/sw_vers", "-productVersion"], "OS version"),
-        "kernel_version": platform.uname().release,
-    }
+    kernel_release = (
+        platform.uname().release
+        if kernel_release_reader is None
+        else kernel_release_reader()
+    )
+    if selected_platform == "darwin":
+        logical_cores = (
+            os.cpu_count() if cpu_count_reader is None else cpu_count_reader()
+        )
+        if logical_cores is None or logical_cores < 1:
+            raise CampaignRunError("host logical core count is unavailable")
+        return {
+            "cpu_model": output(
+                ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"],
+                "CPU model",
+            ),
+            "cpu_arch": output(
+                ["/usr/sbin/sysctl", "-n", "hw.machine"], "architecture"
+            ),
+            "logical_cores": logical_cores,
+            "os_name": "macOS",
+            "os_version": output(
+                ["/usr/bin/sw_vers", "-productVersion"], "OS version"
+            ),
+            "kernel_version": kernel_release,
+        }
+    if selected_platform.startswith("linux"):
+        read_text = (
+            (lambda path: path.read_text(encoding="utf-8"))
+            if text_reader is None
+            else text_reader
+        )
+        try:
+            cpuinfo = read_text(Path("/proc/cpuinfo"))
+            os_release = read_text(Path("/etc/os-release"))
+        except OSError as error:
+            raise CampaignRunError(f"cannot inspect Linux host: {error}") from error
+        cpu_fields: dict[str, str] = {}
+        for line in cpuinfo.splitlines():
+            key, separator, value = line.partition(":")
+            if separator and value.strip() and key.strip() not in cpu_fields:
+                cpu_fields[key.strip()] = value.strip()
+        cpu_model = next(
+            (
+                cpu_fields[key]
+                for key in ("model name", "Hardware", "Processor", "cpu", "model")
+                if key in cpu_fields
+            ),
+            "",
+        )
+        release_fields: dict[str, str] = {}
+        try:
+            for line in os_release.splitlines():
+                if not line or line.lstrip().startswith("#"):
+                    continue
+                key, separator, value = line.partition("=")
+                if not separator:
+                    continue
+                parsed = shlex.split(value)
+                if len(parsed) != 1:
+                    raise ValueError(f"invalid os-release field {key}")
+                release_fields[key] = parsed[0]
+        except ValueError as error:
+            raise CampaignRunError(f"cannot parse Linux os-release: {error}") from error
+        affinity = (
+            set(os.sched_getaffinity(0))
+            if affinity_reader is None
+            else set(affinity_reader())
+        )
+        if not affinity:
+            raise CampaignRunError("Linux CPU affinity is empty")
+        architecture = (
+            platform.machine() if machine_reader is None else machine_reader()
+        )
+        os_name = release_fields.get("NAME", "")
+        os_version = release_fields.get("VERSION_ID", "")
+        if not all((cpu_model, architecture, os_name, os_version, kernel_release)):
+            raise CampaignRunError("Linux host identity is incomplete")
+        return {
+            "cpu_model": cpu_model,
+            "cpu_arch": architecture,
+            "logical_cores": len(affinity),
+            "os_name": os_name,
+            "os_version": os_version,
+            "kernel_version": kernel_release,
+        }
+    raise CampaignRunError(
+        f"campaign host inspection is unsupported on {selected_platform}"
+    )
 
 
 def verify_live_host(
@@ -98,7 +211,10 @@ def _parallel_environment_keys(environment: dict[str, str]) -> set[str]:
     return {
         key
         for key in environment
-        if key.startswith(("OMP_", "KMP_")) or key in _AMBIENT_BUILD_VARIABLES
+        if key.startswith(("OMP_", "KMP_", "GOMP_"))
+        or key in _AMBIENT_BUILD_VARIABLES
+        or key in _UNSAFE_LOADER_VARIABLES
+        or key.startswith(("LD_", "DYLD_"))
     }
 
 
@@ -128,7 +244,7 @@ def verify_campaign_environment(
     observed = {
         key: value
         for key, value in environment.items()
-        if key.startswith(("OMP_", "KMP_"))
+        if key.startswith(("OMP_", "KMP_", "GOMP_"))
     }
     if observed != expected:
         if observed.get("OMP_NUM_THREADS") != expected.get("OMP_NUM_THREADS"):
@@ -137,25 +253,45 @@ def verify_campaign_environment(
                 f"actual={observed.get('OMP_NUM_THREADS')}"
             )
         raise CampaignRunError(
-            f"unexpected OMP/KMP environment: expected={expected} actual={observed}"
+            "unexpected OMP/KMP/GOMP environment: "
+            f"expected={expected} actual={observed}"
         )
 
 
-def inspect_openmp_runtime_identity(library: Path) -> dict[str, str]:
+def inspect_openmp_runtime_identity(
+    library: Path, *, platform_name: str | None = None
+) -> dict[str, str]:
     resolved = library.resolve()
     if not resolved.is_file():
         raise CampaignRunError(f"OpenMP runtime is missing: {resolved}")
-    parts = resolved.parts
-    try:
-        cellar = parts.index("Cellar")
-        name = parts[cellar + 1]
-        version = parts[cellar + 2]
-    except (ValueError, IndexError) as error:
+    selected_platform = sys.platform if platform_name is None else platform_name
+    if selected_platform == "darwin":
+        parts = resolved.parts
+        try:
+            cellar = parts.index("Cellar")
+            name = parts[cellar + 1]
+            version = parts[cellar + 2]
+        except (ValueError, IndexError) as error:
+            raise CampaignRunError(
+                f"OpenMP runtime version cannot be derived from {resolved}"
+            ) from error
+        if name != "libomp" or not re.fullmatch(
+            r"[0-9]+(?:\.[0-9]+)+(?:_[0-9]+)?", version
+        ):
+            raise CampaignRunError(f"OpenMP runtime version is invalid: {resolved}")
+    elif selected_platform.startswith("linux"):
+        match = re.fullmatch(
+            r"(lib(?:gomp|omp))\.so\.(\d+(?:\.\d+)*)", resolved.name
+        )
+        if match is None:
+            raise CampaignRunError(
+                f"Linux OpenMP runtime identity is invalid: {resolved}"
+            )
+        name, version = match.groups()
+    else:
         raise CampaignRunError(
-            f"OpenMP runtime version cannot be derived from {resolved}"
-        ) from error
-    if name != "libomp" or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+(?:_[0-9]+)?", version):
-        raise CampaignRunError(f"OpenMP runtime version is invalid: {resolved}")
+            f"OpenMP runtime inspection is unsupported on {selected_platform}"
+        )
     return {
         "name": name,
         "version": version,
@@ -198,7 +334,9 @@ def _relative_bundle_sha256(root: Path, records: list[dict[str, str]]) -> str:
     return digest.hexdigest()
 
 
-def inspect_vcpkg_provenance(build: dict[str, Any]) -> dict[str, Any]:
+def inspect_vcpkg_provenance(
+    build: dict[str, Any], *, platform_name: str | None = None
+) -> dict[str, Any]:
     """Derive the complete vcpkg/toolchain identity from configured paths."""
 
     toolchain = Path(build["vcpkg_toolchain_file"]).resolve()
@@ -238,8 +376,36 @@ def inspect_vcpkg_provenance(build: dict[str, Any]) -> dict[str, Any]:
     git_dirty = bool(modified_paths)
     if git_dirty != bool(diff):
         raise CampaignRunError("vcpkg dirty status and diff disagree")
-    triplet_relative = f"triplets/{build['vcpkg_target_triplet']}.cmake"
+    triplet_name = f"{build['vcpkg_target_triplet']}.cmake"
+    triplet_candidates = [
+        f"triplets/{triplet_name}",
+        f"triplets/community/{triplet_name}",
+    ]
+    existing_triplets = [
+        relative for relative in triplet_candidates if (repository / relative).is_file()
+    ]
+    if len(existing_triplets) != 1:
+        raise CampaignRunError(
+            "vcpkg target triplet must resolve to exactly one built-in or "
+            "community file"
+        )
+    triplet_relative = existing_triplets[0]
     triplet_records = _relative_file_records(repository, [triplet_relative])
+    selected_platform = sys.platform if platform_name is None else platform_name
+    platform_toolchain = (
+        "scripts/toolchains/osx.cmake"
+        if selected_platform == "darwin"
+        else "scripts/toolchains/linux.cmake"
+        if selected_platform.startswith("linux")
+        else None
+    )
+    if platform_toolchain is None:
+        raise CampaignRunError(
+            f"vcpkg platform toolchain is unsupported on {selected_platform}"
+        )
+    platform_toolchain_records = _relative_file_records(
+        repository, [platform_toolchain]
+    )
     manifest_names = [
         name
         for name in ("vcpkg.json", "vcpkg-configuration.json")
@@ -255,9 +421,7 @@ def inspect_vcpkg_provenance(build: dict[str, Any]) -> dict[str, Any]:
         "git_diff_sha256": hashlib.sha256(diff).hexdigest() if git_dirty else None,
         "modified_paths": modified_paths,
         "toolchain_sha256": _sha256_file(toolchain),
-        "osx_toolchain_sha256": _sha256_file(
-            repository / "scripts" / "toolchains" / "osx.cmake"
-        ),
+        "platform_toolchain_files": platform_toolchain_records,
         "triplet_files": triplet_records,
         "triplet_bundle_sha256": _relative_bundle_sha256(
             repository, triplet_records
@@ -414,7 +578,7 @@ def inspect_qsvt_paper_snapshot(
         root, ["status", "--porcelain=v1", "--untracked-files=all"], binary=True
     ).decode()
     status_records: list[dict[str, Any]] = []
-    allowed_untracked = {"AGENTS.md", corpus_relative}
+    allowed_untracked = {corpus_relative}
     for line in status.splitlines():
         if not line.startswith("?? ") or line[3:] not in allowed_untracked:
             raise CampaignRunError(f"unexpected qsvt-paper dirty path: {line}")
@@ -851,7 +1015,12 @@ def validate_compile_argv(
             f"actual={release}"
         )
     if openmp_enabled:
-        if openmp_flags not in (["-fopenmp"], ["-fopenmp=libomp"], ["-Xpreprocessor", "-fopenmp"]):
+        if openmp_flags not in (
+            ["-fopenmp"],
+            ["-fopenmp=libomp"],
+            ["-fopenmp=libgomp"],
+            ["-Xpreprocessor", "-fopenmp"],
+        ):
             raise CampaignRunError("OpenMP build requires one supported compile-flag group")
     elif openmp_flags:
         raise CampaignRunError("OpenMP-off build contains an OpenMP compile flag")
@@ -888,6 +1057,11 @@ def compare_compile_contracts(
         link_contract = reference["link"]["normalized_contract"]
     except (KeyError, TypeError) as error:
         raise CampaignRunError("compile-contract stamp is incomplete") from error
+    expected_openmp = {
+        configuration_id: available
+        for configuration_id, available, _ in contract.CONFIGURATIONS
+    }
+    enabled_runtime: dict[str, Any] | None = None
     for configuration_id in expected_configuration_ids[1:]:
         stamp = stamps[configuration_id]
         if stamp.get("configuration_id") != configuration_id:
@@ -898,8 +1072,30 @@ def compare_compile_contracts(
             )
         if stamp.get("link", {}).get("normalized_contract") != link_contract:
             raise CampaignRunError(f"link contract differs for {configuration_id}")
+    for configuration_id in expected_configuration_ids:
+        runtime = stamps[configuration_id].get("link", {}).get("openmp_runtime")
+        if not expected_openmp[configuration_id]:
+            if runtime is not None:
+                raise CampaignRunError(
+                    f"OpenMP runtime is present for disabled {configuration_id}"
+                )
+            continue
+        if not isinstance(runtime, dict):
+            raise CampaignRunError(
+                f"OpenMP runtime is missing for enabled {configuration_id}"
+            )
+        if enabled_runtime is None:
+            enabled_runtime = runtime
+        elif runtime != enabled_runtime:
+            raise CampaignRunError(
+                f"OpenMP runtime differs for enabled {configuration_id}"
+            )
     return _canonical_sha256(
-        {"compile": compile_contract, "link": link_contract}
+        {
+            "compile": compile_contract,
+            "link": link_contract,
+            "openmp_runtime": enabled_runtime,
+        }
     )
 
 
@@ -1253,6 +1449,26 @@ def normalize_link_contract(
 
     if not argv or Path(argv[0]).resolve() != expected_compiler.resolve():
         raise CampaignRunError("link compiler disagrees with compile contract")
+    runtime_family: str | None = None
+    if openmp_runtime is not None:
+        match = re.fullmatch(
+            r"(libomp|libgomp)(?:\.so(?:\.\d+(?:\.\d+)*)?|(?:\.\d+)*\.dylib)",
+            openmp_runtime.name,
+        )
+        if match is None:
+            raise CampaignRunError("OpenMP link runtime has an unsupported name")
+        runtime_family = match.group(1)
+
+    def is_runtime_directory(value: str) -> bool:
+        if openmp_runtime is None:
+            return False
+        candidate = Path(value)
+        return (
+            candidate.is_absolute()
+            and candidate.resolve() == openmp_runtime.resolve().parent
+        )
+
+    saw_openmp_identity = False
     semantic_flags: list[str] = []
     object_inputs: list[Path] = []
     libraries: list[str] = []
@@ -1260,6 +1476,59 @@ def normalize_link_contract(
     index = 1
     while index < len(argv):
         token = argv[index]
+        if token in {"-fopenmp", "-fopenmp=libomp", "-fopenmp=libgomp"}:
+            if runtime_family is None:
+                raise CampaignRunError("OpenMP link flag is present without a runtime")
+            explicit_family = (
+                token.removeprefix("-fopenmp=") if "=" in token else None
+            )
+            if explicit_family is not None and explicit_family != runtime_family:
+                raise CampaignRunError("OpenMP link flag disagrees with the runtime")
+            saw_openmp_identity = True
+            index += 1
+            continue
+        if token == "-pthread" and runtime_family is not None:
+            index += 1
+            continue
+        if token == "-L":
+            if index + 1 >= len(argv):
+                raise CampaignRunError("link option -L has no value")
+            directory = argv[index + 1]
+            if is_runtime_directory(directory):
+                index += 2
+                continue
+            semantic_flags.extend(["-L", _render_role_path(directory, roots)])
+            index += 2
+            continue
+        if token.startswith("-L") and len(token) > 2:
+            directory = token[2:]
+            if is_runtime_directory(directory):
+                index += 1
+                continue
+            semantic_flags.append(f"-L{_render_role_path(directory, roots)}")
+            index += 1
+            continue
+        if token.startswith("-Wl,-rpath,"):
+            directory = token.removeprefix("-Wl,-rpath,")
+            if is_runtime_directory(directory):
+                index += 1
+                continue
+        if (
+            token == "-Xlinker"
+            and index + 3 < len(argv)
+            and argv[index + 1] == "-rpath"
+            and argv[index + 2] == "-Xlinker"
+            and is_runtime_directory(argv[index + 3])
+        ):
+            index += 4
+            continue
+        if token in {"-lomp", "-lgomp"}:
+            expected_library = f"-l{runtime_family.removeprefix('lib')}" if runtime_family else None
+            if token != expected_library:
+                raise CampaignRunError("OpenMP link library disagrees with the runtime")
+            saw_openmp_identity = True
+            index += 1
+            continue
         if token == "-o":
             if output is not None or index + 1 >= len(argv):
                 raise CampaignRunError("link command has invalid -o")
@@ -1303,7 +1572,7 @@ def normalize_link_contract(
             semantic_flags.append(token)
             index += 1
             continue
-        if token.startswith(("-L", "-F")) and len(token) > 2:
+        if token.startswith("-F") and len(token) > 2:
             semantic_flags.append(f"{token[:2]}{_render_role_path(token[2:], roots)}")
             index += 1
             continue
@@ -1314,6 +1583,13 @@ def normalize_link_contract(
         if token.startswith("-") or token.startswith("@"):
             raise CampaignRunError(f"unclassified link option: {token}")
         role, relative = _path_role(token, roots)
+        if (
+            openmp_runtime is not None
+            and Path(token).resolve() == openmp_runtime.resolve()
+        ):
+            saw_openmp_identity = True
+            index += 1
+            continue
         suffix = Path(token).suffix
         if suffix == ".o":
             if role != "build":
@@ -1329,12 +1605,6 @@ def normalize_link_contract(
                 raise CampaignRunError(
                     "aggregate qsp_tools archive polluted the benchmark link contract"
                 )
-            if (
-                openmp_runtime is not None
-                and Path(token).resolve() == openmp_runtime.resolve()
-            ):
-                index += 1
-                continue
             if role in {"source", "build", "install"}:
                 libraries.append(f"<QUEST_QSVT_LIBRARY>/{Path(relative).name}")
             elif role == "dependencies":
@@ -1353,6 +1623,8 @@ def normalize_link_contract(
         )
     if output is None:
         raise CampaignRunError("link command must contain an output")
+    if runtime_family is not None and not saw_openmp_identity:
+        raise CampaignRunError("OpenMP link command does not name its runtime")
     return {
         "contract_version": "0.1.0",
         "driver": "c++",
@@ -1430,25 +1702,62 @@ def _run_build_description(executable: Path) -> dict[str, Any]:
     return value
 
 
-def inspect_openmp_linkage(executable: Path) -> Path | None:
-    """Discover a linked OpenMP runtime on Darwin; fail closed elsewhere."""
+def inspect_openmp_linkage(
+    executable: Path, *, platform_name: str | None = None
+) -> Path | None:
+    """Discover exactly one resolved OpenMP runtime dependency."""
 
-    if sys.platform != "darwin":
-        raise CampaignRunError("OpenMP linkage inspection is unsupported on this host")
+    selected_platform = sys.platform if platform_name is None else platform_name
+    command = (
+        ["otool", "-L", str(executable)]
+        if selected_platform == "darwin"
+        else ["ldd", str(executable)]
+        if selected_platform.startswith("linux")
+        else None
+    )
+    if command is None:
+        raise CampaignRunError(
+            f"OpenMP linkage inspection is unsupported on {selected_platform}"
+        )
     try:
         completed = subprocess.run(
-            ["otool", "-L", str(executable)],
+            command,
             check=True,
             capture_output=True,
             text=True,
         )
     except (OSError, subprocess.CalledProcessError) as error:
         raise CampaignRunError(f"cannot inspect OpenMP linkage: {error}") from error
-    matches = []
-    for line in completed.stdout.splitlines()[1:]:
-        candidate = line.strip().split(" ", maxsplit=1)[0]
-        if "libomp" in candidate:
-            matches.append(candidate)
+    matches: list[str] = []
+    unresolved = False
+    lines = (
+        completed.stdout.splitlines()[1:]
+        if selected_platform == "darwin"
+        else completed.stdout.splitlines()
+    )
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if selected_platform == "darwin":
+            candidate = stripped.split(" ", maxsplit=1)[0]
+            if "libomp" in Path(candidate).name:
+                matches.append(candidate)
+            continue
+        soname, separator, resolution = stripped.partition("=>")
+        soname = soname.strip()
+        if not re.fullmatch(r"lib(?:gomp|omp)\.so(?:\.\d+)*", soname):
+            continue
+        if not separator or resolution.strip().startswith("not found"):
+            unresolved = True
+            continue
+        candidate = resolution.strip().split(maxsplit=1)[0]
+        if not Path(candidate).is_absolute():
+            unresolved = True
+            continue
+        matches.append(candidate)
+    if unresolved:
+        raise CampaignRunError("OpenMP linkage is unresolved")
     if not matches:
         return None
     if len(matches) != 1 or matches[0].startswith("@"):
@@ -1597,9 +1906,7 @@ def publish_build_stamp(
     runtime_identity = (
         None if linked is None else inspect_openmp_runtime_identity(linked)
     )
-    if runtime_identity is not None and {
-        key: runtime_identity[key] for key in ("name", "version")
-    } != expected_openmp_runtime:
+    if runtime_identity is not None and runtime_identity != expected_openmp_runtime:
         raise CampaignRunError("linked OpenMP runtime identity disagrees with manifest")
     if runtime_identity is None and expected_openmp_runtime is not None:
         raise CampaignRunError("manifest OpenMP runtime is not linked")
@@ -1819,9 +2126,7 @@ def verify_build_stamp(
     runtime_identity = (
         None if linked is None else inspect_openmp_runtime_identity(linked)
     )
-    if runtime_identity is not None and {
-        key: runtime_identity[key] for key in ("name", "version")
-    } != expected_openmp_runtime:
+    if runtime_identity is not None and runtime_identity != expected_openmp_runtime:
         raise CampaignRunError("linked OpenMP runtime identity disagrees with manifest")
     if runtime_identity is None and expected_openmp_runtime is not None:
         raise CampaignRunError("manifest OpenMP runtime is not linked")
@@ -1888,6 +2193,7 @@ def build_baseline_adapter_configure_command(
         "-G",
         build["cmake_generator"],
         "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
         f"-DCMAKE_C_COMPILER={compiler['c_executable']}",
         f"-DCMAKE_CXX_COMPILER={compiler['cxx_executable']}",
         f"-DCMAKE_TOOLCHAIN_FILE={build['vcpkg_toolchain_file']}",
@@ -1927,6 +2233,7 @@ def build_candidate_configure_command(
         "-G",
         build["cmake_generator"],
         "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
         f"-DCMAKE_C_COMPILER={compiler['c_executable']}",
         f"-DCMAKE_CXX_COMPILER={compiler['cxx_executable']}",
         f"-DCMAKE_TOOLCHAIN_FILE={build['vcpkg_toolchain_file']}",
@@ -1983,6 +2290,79 @@ def _exact_keys(value: dict[str, Any], expected: set[str], label: str) -> None:
         missing = sorted(expected - actual)
         extra = sorted(actual - expected)
         raise CampaignRunError(f"{label} keys differ: missing={missing} extra={extra}")
+
+
+def validate_provenance_context(context: dict[str, Any]) -> dict[str, Any]:
+    """Validate the shared, pre-manifest provenance input without trusting hashes."""
+
+    keys = {
+        "schema_version",
+        "campaign_id",
+        "candidate_commit",
+        "openmp_runtime",
+        "host",
+        "compiler",
+        "build_common",
+        "timing_scopes",
+        "tolerances",
+    }
+    _exact_keys(context, keys, "provenance context")
+    if context["schema_version"] != "0.1.0":
+        raise CampaignRunError("provenance context schema_version must be 0.1.0")
+    if not isinstance(context["campaign_id"], str) or not context["campaign_id"]:
+        raise CampaignRunError("provenance context campaign_id must not be empty")
+    candidate_commit = context["candidate_commit"]
+    if (
+        not isinstance(candidate_commit, str)
+        or re.fullmatch(r"[0-9a-f]{40,64}", candidate_commit) is None
+        or candidate_commit == contract.BASELINE_COMMIT
+    ):
+        raise CampaignRunError("provenance context candidate_commit is invalid")
+    if context["timing_scopes"] != contract.TIMING_SCOPE_DEFINITIONS:
+        raise CampaignRunError("provenance context timing scopes are not canonical")
+    if context["tolerances"] != contract.CORRECTNESS_TOLERANCES:
+        raise CampaignRunError("provenance context tolerances are not canonical")
+
+    zero_hash = "0" * 64
+    build = {
+        **context["build_common"],
+        "openmp_enabled": False,
+        "openmp_cmake_flag": "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON",
+    }
+    method = {
+        "corpus_sha256": zero_hash,
+        "harness_source_sha256": zero_hash,
+        "baseline_adapter_cmake_sha256": zero_hash,
+        "timing_scopes": context["timing_scopes"],
+        "timing_scopes_sha256": _canonical_sha256(context["timing_scopes"]),
+        "tolerances": context["tolerances"],
+        "tolerances_sha256": _canonical_sha256(context["tolerances"]),
+    }
+    try:
+        contract._validate_openmp_runtime(
+            context["openmp_runtime"], "provenance context.openmp_runtime"
+        )
+        contract._validate_provenance(
+            {
+                "host": context["host"],
+                "compiler": context["compiler"],
+                "build": build,
+                "runtime": {
+                    "openmp_runtime": None,
+                    "omp_dynamic": "FALSE",
+                    "omp_num_threads": None,
+                },
+                "method": method,
+            },
+            "provenance_context",
+            False,
+            None,
+            zero_hash,
+            context["openmp_runtime"],
+        )
+    except contract.ValidationError as error:
+        raise CampaignRunError(f"invalid provenance context: {error}") from error
+    return context
 
 
 def _corpus_solver_route(case: dict[str, Any], index: int) -> str:
@@ -2047,20 +2427,7 @@ def materialize_manifest(
     context_file = Path(context_path).resolve()
     method_root = Path(method_source).resolve()
     context = _load_object(context_file, "provenance context")
-    context_keys = {
-        "schema_version",
-        "campaign_id",
-        "candidate_commit",
-        "openmp_runtime",
-        "host",
-        "compiler",
-        "build_common",
-        "timing_scopes",
-        "tolerances",
-    }
-    _exact_keys(context, context_keys, "provenance context")
-    if context["schema_version"] != "0.1.0":
-        raise CampaignRunError("provenance context schema_version must be 0.1.0")
+    validate_provenance_context(context)
     _verify_host_toolchain_environment(
         host=context["host"],
         build=context["build_common"],
@@ -2525,6 +2892,133 @@ def _compiler_identity(compiler: Path) -> dict[str, str]:
     if not compiler_id or match is None or not target:
         raise CampaignRunError(f"unrecognized compiler identity: {version}")
     return {"id": compiler_id, "version": match.group(1), "target": target}
+
+
+def materialize_provenance_context(
+    *,
+    campaign_id: str,
+    candidate_source: str | Path,
+    c_executable: str | Path,
+    cxx_executable: str | Path,
+    vcpkg_toolchain_file: str | Path,
+    vcpkg_installed_dir: str | Path,
+    vcpkg_target_triplet: str,
+    dependency_manifest_dir: str | Path,
+    openmp_runtime_library: str | Path,
+    configure_release_flags: list[str],
+    release_flags: list[str],
+    output: str | Path,
+    host_inspector: Callable[[], dict[str, Any]] = inspect_live_host,
+    compiler_identity_inspector: Callable[[Path], dict[str, str]] = _compiler_identity,
+    vcpkg_inspector: Callable[[dict[str, Any]], dict[str, Any]] = (
+        inspect_vcpkg_provenance
+    ),
+    runtime_inspector: Callable[[Path], dict[str, str]] = (
+        inspect_openmp_runtime_identity
+    ),
+    inherited_environment: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Derive, validate, and atomically publish one provenance context."""
+
+    destination = Path(output).resolve()
+    source = Path(candidate_source).resolve()
+    candidate_repository = Path(
+        _git(source, "rev-parse", "--show-toplevel")
+    ).resolve()
+    candidate_commit = _git(source, "rev-parse", "HEAD")
+    _require_clean_commit(source, candidate_commit, "candidate")
+    c_compiler = Path(c_executable).resolve()
+    cxx_compiler = Path(cxx_executable).resolve()
+    for label, compiler in (("C", c_compiler), ("C++", cxx_compiler)):
+        if not compiler.is_file():
+            raise CampaignRunError(f"{label} compiler is missing: {compiler}")
+    c_identity = compiler_identity_inspector(c_compiler)
+    cxx_identity = compiler_identity_inspector(cxx_compiler)
+    if c_identity != cxx_identity:
+        raise CampaignRunError("C and C++ compiler identities differ")
+    runtime_path = Path(openmp_runtime_library).resolve()
+    runtime_record = runtime_inspector(runtime_path)
+    expected_runtime_record = {
+        "name": runtime_record.get("name"),
+        "version": runtime_record.get("version"),
+        "absolute_path": str(runtime_path),
+        "sha256": _sha256_file(runtime_path),
+    }
+    if runtime_record != expected_runtime_record:
+        raise CampaignRunError("OpenMP runtime inspector returned incomplete identity")
+
+    installed = Path(vcpkg_installed_dir).resolve()
+    status = installed / "vcpkg" / "status"
+    toolchain = Path(vcpkg_toolchain_file).resolve()
+    manifest_root = Path(dependency_manifest_dir).resolve()
+    build_common: dict[str, Any] = {
+        "build_type": "Release",
+        "configure_release_flags": list(configure_release_flags),
+        "release_flags": list(release_flags),
+        "dependency_set_sha256": _sha256_file(status),
+        "cmake_generator": "Ninja",
+        "vcpkg_toolchain_file": str(toolchain),
+        "vcpkg_installed_dir": str(installed),
+        "vcpkg_target_triplet": vcpkg_target_triplet,
+        "dependency_manifest_dir": str(manifest_root),
+    }
+    build_common["vcpkg_provenance"] = vcpkg_inspector(build_common)
+    vcpkg_repository = Path(
+        build_common["vcpkg_provenance"]["repository_root"]
+    ).resolve()
+    attested_roots = (
+        candidate_repository,
+        vcpkg_repository,
+        installed,
+        manifest_root,
+    )
+    attested_files = (c_compiler, cxx_compiler, runtime_path, toolchain, status)
+    if destination in attested_files or any(
+        destination == root or destination.is_relative_to(root)
+        for root in attested_roots
+    ):
+        raise CampaignRunError(
+            f"context output overlaps an attested input: {destination}"
+        )
+    context = {
+        "schema_version": "0.1.0",
+        "campaign_id": campaign_id,
+        "candidate_commit": candidate_commit,
+        "openmp_runtime": runtime_record,
+        "host": host_inspector(),
+        "compiler": {
+            **cxx_identity,
+            "c_executable": str(c_compiler),
+            "cxx_executable": str(cxx_compiler),
+        },
+        "build_common": build_common,
+        "timing_scopes": dict(contract.TIMING_SCOPE_DEFINITIONS),
+        "tolerances": dict(contract.CORRECTNESS_TOLERANCES),
+    }
+    validate_provenance_context(context)
+
+    environment = dict(os.environ) if inherited_environment is None else inherited_environment
+    _verify_host_toolchain_environment(
+        host=context["host"],
+        build=build_common,
+        host_inspector=host_inspector,
+        vcpkg_inspector=vcpkg_inspector,
+        inherited_environment=environment,
+    )
+    if compiler_identity_inspector(c_compiler) != c_identity or compiler_identity_inspector(
+        cxx_compiler
+    ) != cxx_identity:
+        raise CampaignRunError("compiler identity changed during context materialization")
+    if runtime_inspector(runtime_path) != runtime_record:
+        raise CampaignRunError("OpenMP runtime changed during context materialization")
+    if _sha256_file(status) != build_common["dependency_set_sha256"]:
+        raise CampaignRunError("dependency status changed during context materialization")
+    _require_clean_commit(source, candidate_commit, "candidate")
+    _atomic_write_text(
+        destination,
+        json.dumps(context, indent=2, sort_keys=True) + "\n",
+    )
+    return context
 
 
 def _compiler_record(
@@ -3294,6 +3788,26 @@ def run_configuration(
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="operation", required=True)
+    context_parser = subparsers.add_parser(
+        "context", help="derive and validate live campaign provenance"
+    )
+    context_parser.add_argument("--campaign-id", required=True)
+    context_parser.add_argument("--candidate-source", type=Path, required=True)
+    context_parser.add_argument("--c-compiler", type=Path, required=True)
+    context_parser.add_argument("--cxx-compiler", type=Path, required=True)
+    context_parser.add_argument("--vcpkg-toolchain", type=Path, required=True)
+    context_parser.add_argument("--vcpkg-installed-dir", type=Path, required=True)
+    context_parser.add_argument("--vcpkg-triplet", required=True)
+    context_parser.add_argument(
+        "--dependency-manifest-dir", type=Path, required=True
+    )
+    context_parser.add_argument("--openmp-runtime", type=Path, required=True)
+    context_parser.add_argument(
+        "--configure-release-flag", action="append", required=True
+    )
+    context_parser.add_argument("--release-flag", action="append", required=True)
+    context_parser.add_argument("--output", type=Path, required=True)
+
     materialize = subparsers.add_parser(
         "materialize", help="derive and validate a complete campaign manifest"
     )
@@ -3316,7 +3830,7 @@ def _parser() -> argparse.ArgumentParser:
     configure.add_argument("--build-dir", type=Path, required=True)
     configure.add_argument("--adapter-source", type=Path)
     configure.add_argument("--baseline-install-prefix", type=Path)
-    configure.add_argument("--build-stamp", type=Path)
+    configure.add_argument("--build-stamp", type=Path, required=True)
     configure.add_argument("--dry-run", action="store_true")
 
     preflight = subparsers.add_parser(
@@ -3362,6 +3876,22 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
     try:
+        if arguments.operation == "context":
+            materialize_provenance_context(
+                campaign_id=arguments.campaign_id,
+                candidate_source=arguments.candidate_source,
+                c_executable=arguments.c_compiler,
+                cxx_executable=arguments.cxx_compiler,
+                vcpkg_toolchain_file=arguments.vcpkg_toolchain,
+                vcpkg_installed_dir=arguments.vcpkg_installed_dir,
+                vcpkg_target_triplet=arguments.vcpkg_triplet,
+                dependency_manifest_dir=arguments.dependency_manifest_dir,
+                openmp_runtime_library=arguments.openmp_runtime,
+                configure_release_flags=arguments.configure_release_flag,
+                release_flags=arguments.release_flag,
+                output=arguments.output,
+            )
+            return 0
         if arguments.operation == "materialize":
             materialize_manifest(
                 corpus_path=arguments.corpus,
