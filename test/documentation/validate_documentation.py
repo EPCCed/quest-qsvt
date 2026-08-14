@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from urllib.parse import unquote
 
 
-ARCHIVE_DIRECTORIES = ("history", "plans", "superpowers")
+ARCHIVE_DIRECTORIES = ("history", "plan", "plans", "superpowers")
 IGNORED_TOOL_DIRECTORIES = ("node_modules", "__pycache__")
 FORBIDDEN_TERMS = ("TODO", "TBD", "FIXME")
 LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")

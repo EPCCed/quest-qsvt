@@ -228,13 +228,16 @@ every process in the one active allocation:
 - the read-only qsvt-paper snapshot and canonical untracked corpus;
 - one pinned compiler pair and OpenMP runtime;
 - the pinned vcpkg checkout, installed tree, target triplet, and dependency
-  manifest; and
+  manifest;
+- one Python 3.12 or newer interpreter exposed as `python3` at a stable
+  absolute path; and
 - one operator-controlled CMake and Ninja pair that remains stable on `PATH`
   for the complete allocation.
 
-CMake and Ninja executable paths and versions are report metadata, not
-manifest or build-stamp attestations. Record them through the launcher below
-before the pilot and do not change `PATH` afterward.
+CMake, Ninja, and Python executable paths and versions are report metadata,
+not manifest or build-stamp attestations. Record them through the launcher
+below before the pilot and do not change `PATH` afterward. Every `python3`
+command below must resolve to that same recorded interpreter.
 
 The runner rejects inherited `OMP_*`, `KMP_*`, `GOMP_*`, `LD_*`, and `DYLD_*`
 variables. It also rejects compiler, binutils, compiler/package search,
@@ -300,6 +303,8 @@ campaign_step sh -c 'command -v cmake'
 campaign_step cmake --version
 campaign_step sh -c 'command -v ninja'
 campaign_step ninja --version
+campaign_step sh -c 'command -v python3'
+campaign_step python3 --version
 ```
 
 Use a homogeneous node and a POSIX filesystem that supports same-directory
@@ -680,8 +685,8 @@ allocation before any timed campaign begins:
 5. Execute `run --dry-run` sequentially for all seven configurations under the
    documented CPU allocation and binding; no raw timing row may be written.
 6. Record the distribution and kernel, CPU/allocation, compiler and runtime,
-   vcpkg state and triplet, CMake/Ninja versions, scheduler directives, exact
-   commands, and exit codes.
+   vcpkg state and triplet, CMake/Ninja/Python paths and versions, scheduler
+   directives, exact commands, and exit codes.
 
 The first gate step is:
 
@@ -696,8 +701,8 @@ Mocked Linux probes, macOS results, or successful compilation alone do not
 satisfy this gate. The full 62-case timing campaign remains informational and
 starts only after the gate passes.
 
-Historical reference data have narrower uses.
-[`result.gcc.xml`](../../plan/result.gcc.xml) places Weiss setup outside its
+Historical reference data have narrower uses. The repository-private
+`result.gcc.xml` places Weiss setup outside its
 timer and lacks enough host, build, and input provenance for a same-host
 regression claim, so it is inverse-only degree-trend context. The read-only
 qsvt-paper repository supplies its recorded C++ and Python rows and the full

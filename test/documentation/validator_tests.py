@@ -220,6 +220,14 @@ class DocumentationValidatorTests(unittest.TestCase):
         files["docs/history/old.md"] = "# Old\n"
         self.assertTrue(any("archive" in error for error in self.errors_for(files)))
 
+    def test_rejects_repo_private_plan_artifacts_in_active_navigation(self) -> None:
+        files = self.valid_root()
+        files["docs/guide.md"] = (
+            "# Guide\n\n[Private evidence](../plan/result.gcc.xml)\n"
+        )
+        files["plan/result.gcc.xml"] = "<testsuite/>\n"
+        self.assertTrue(any("archive" in error for error in self.errors_for(files)))
+
     def test_rejects_forbidden_terms_in_active_docs(self) -> None:
         files = self.valid_root()
         files["docs/guide.md"] = "# Guide\n\nThis has TODO prose.\n"

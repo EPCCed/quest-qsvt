@@ -551,9 +551,13 @@ auto inverse_transform_impl(Laurent<Scalar> const& a_star,
  * conjugations.
  *
  * @tparam Scalar Complex scalar type.
+ * @tparam ExecutionPolicy Task-capture policy for delegated branches.
  * @param reflection_coefficients  Full sequence of reflection coefficients.
  * @param inf    Start index (inclusive) into `reflection_coefficients`.
  * @param sup    End index (exclusive) into `reflection_coefficients`.
+ * @param inside_task Whether this call is executing in a delegated branch;
+ *                    branch-local diagnostics are suppressed so the joined
+ *                    parent reports failures deterministically.
  * @return ForwardResult with `(a, b)` or an error code.
  */
 template <complex_number Scalar,
