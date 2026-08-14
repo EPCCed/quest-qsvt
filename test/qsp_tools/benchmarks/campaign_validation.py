@@ -375,6 +375,16 @@ def _string_array(value: Any, where: str) -> list[str]:
     return value
 
 
+def _possibly_empty_string_array(value: Any, where: str) -> list[str]:
+    if not isinstance(value, list):
+        raise ValidationError(f"{where} must be an array")
+    for index, item in enumerate(value):
+        _string(item, f"{where}[{index}]")
+    if len(set(value)) != len(value):
+        raise ValidationError(f"{where} must contain unique values")
+    return value
+
+
 def _canonical_sha256(value: Any) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
@@ -404,7 +414,7 @@ def _validate_provenance(
     host = _exact_keys(provenance["host"], _HOST_KEYS, f"{where}.host")
     for key in _HOST_KEYS - {"logical_cores"}:
         _string(host[key], f"{where}.host.{key}")
-    _integer(host["logical_cores"], f"{where}.host.logical_cores", 1)
+    _integer(host["logical_cores"], f"{where}.host.logical_cores", 11)
 
     compiler = _exact_keys(
         provenance["compiler"], _COMPILER_KEYS, f"{where}.compiler"
@@ -471,7 +481,7 @@ def _validate_provenance(
         raise ValidationError(
             f"{where}.build.vcpkg_provenance clean repository has dirty evidence"
         )
-    _string_array(
+    _possibly_empty_string_array(
         vcpkg["modified_paths"],
         f"{where}.build.vcpkg_provenance.modified_paths",
     )
@@ -517,9 +527,23 @@ def _validate_provenance(
         raise ValidationError(
             f"{where}.build.vcpkg_provenance.triplet_files must contain one triplet"
         )
-    if not vcpkg["platform_toolchain_files"]:
+    if len(vcpkg["platform_toolchain_files"]) != 1:
         raise ValidationError(
-            f"{where}.build.vcpkg_provenance.platform_toolchain_files is empty"
+            f"{where}.build.vcpkg_provenance.platform_toolchain_files must "
+            "contain one file"
+        )
+    expected_platform_toolchain = (
+        "scripts/toolchains/osx.cmake"
+        if host["os_name"] == "macOS"
+        else "scripts/toolchains/linux.cmake"
+    )
+    if (
+        vcpkg["platform_toolchain_files"][0]["path"]
+        != expected_platform_toolchain
+    ):
+        raise ValidationError(
+            f"{where}.build.vcpkg_provenance.platform_toolchain_files must "
+            f"identify {expected_platform_toolchain}"
         )
     if not vcpkg["dependency_manifest_files"]:
         raise ValidationError(

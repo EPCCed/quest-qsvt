@@ -70,21 +70,56 @@ class CampaignValidationTests(unittest.TestCase):
                     expected_snapshot=manifest["corpus"]["snapshot"],
                 )
 
-    def test_campaign_requires_a_platform_toolchain_identity(self) -> None:
-        """Catches schema/manual drift that permits no selected platform toolchain."""
+    def test_campaign_requires_one_host_matching_platform_toolchain(self) -> None:
+        """Catches accepting no, multiple, or wrong-host platform toolchains."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            valid = manifest["configurations"][0]["provenance"]["build"][
+                "vcpkg_provenance"
+            ]["platform_toolchain_files"][0]
+            linux = {
+                "path": "scripts/toolchains/linux.cmake",
+                "sha256": "b" * 64,
+            }
+            for label, records in {
+                "empty": [],
+                "multiple": [valid, linux],
+                "wrong host": [linux],
+            }.items():
+                changed = copy.deepcopy(manifest)
+                for configuration in changed["configurations"]:
+                    configuration["provenance"]["build"]["vcpkg_provenance"][
+                        "platform_toolchain_files"
+                    ] = records
+                    configuration["provenance_sha256"] = provenance_hash(
+                        configuration["provenance"]
+                    )
+                manifest_path, _ = write_campaign(root, changed, rows[:1])
+
+                with self.subTest(label=label), self.assertRaisesRegex(
+                    ValidationError, "platform_toolchain_files"
+                ):
+                    contract._validate_manifest(
+                        changed,
+                        manifest_path,
+                        expected_corpus=fixture_corpus_contract(changed),
+                        expected_snapshot=changed["corpus"]["snapshot"],
+                    )
+
+    def test_campaign_requires_eleven_allocation_visible_cores(self) -> None:
+        """Catches materializing the fixed 11-thread route on a smaller allocation."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=1)
             for configuration in manifest["configurations"]:
-                configuration["provenance"]["build"]["vcpkg_provenance"][
-                    "platform_toolchain_files"
-                ] = []
+                configuration["provenance"]["host"]["logical_cores"] = 10
                 configuration["provenance_sha256"] = provenance_hash(
                     configuration["provenance"]
                 )
             manifest_path, _ = write_campaign(root, manifest, rows[:1])
 
-            with self.assertRaisesRegex(ValidationError, "platform_toolchain_files"):
+            with self.assertRaisesRegex(ValidationError, "logical_cores"):
                 contract._validate_manifest(
                     manifest,
                     manifest_path,
@@ -1067,6 +1102,33 @@ class CampaignValidationTests(unittest.TestCase):
         vcpkg = definitions["vcpkgProvenance"]
         self.assertIn("platform_toolchain_files", vcpkg["required"])
         self.assertNotIn("osx_toolchain_sha256", vcpkg["required"])
+        self.assertEqual(
+            definitions["host"]["properties"]["logical_cores"]["minimum"], 11
+        )
+        self.assertEqual(
+            vcpkg["properties"]["platform_toolchain_files"]["minItems"], 1
+        )
+        self.assertEqual(
+            vcpkg["properties"]["platform_toolchain_files"]["maxItems"], 1
+        )
+        self.assertEqual(len(definitions["provenance"]["allOf"]), 1)
+        platform_condition = definitions["provenance"]["allOf"][0]
+        self.assertEqual(
+            platform_condition["if"]["properties"]["host"]["properties"][
+                "os_name"
+            ]["const"],
+            "macOS",
+        )
+        for branch, expected_path in {
+            "then": "scripts/toolchains/osx.cmake",
+            "else": "scripts/toolchains/linux.cmake",
+        }.items():
+            rule = platform_condition[branch]["properties"]["build"][
+                "properties"
+            ]["vcpkg_provenance"]["properties"]["platform_toolchain_files"]
+            self.assertEqual(
+                rule["contains"]["properties"]["path"]["const"], expected_path
+            )
         self.assertEqual(
             definitions["manifest"]["properties"]["corpus"]["$ref"],
             "#/$defs/corpus",

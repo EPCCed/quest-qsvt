@@ -70,7 +70,7 @@
         },
         "toolchain_sha256": {"$ref": "#/$defs/sha256"},
         "platform_toolchain_files": {
-          "type": "array", "minItems": 1,
+          "type": "array", "minItems": 1, "maxItems": 1,
           "items": {"$ref": "#/$defs/fileIdentity"}
         },
         "triplet_files": {
@@ -212,7 +212,7 @@
       "properties": {
         "cpu_model": {"type": "string", "minLength": 1},
         "cpu_arch": {"type": "string", "minLength": 1},
-        "logical_cores": {"type": "integer", "minimum": 1},
+        "logical_cores": {"type": "integer", "minimum": 11},
         "os_name": {"type": "string", "minLength": 1},
         "os_version": {"type": "string", "minLength": 1},
         "kernel_version": {"type": "string", "minLength": 1}
@@ -357,7 +357,60 @@
         "build": {"$ref": "#/$defs/build"},
         "runtime": {"$ref": "#/$defs/runtime"},
         "method": {"$ref": "#/$defs/method"}
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "host": {
+                "properties": {"os_name": {"const": "macOS"}},
+                "required": ["os_name"]
+              }
+            },
+            "required": ["host"]
+          },
+          "then": {
+            "properties": {
+              "build": {
+                "properties": {
+                  "vcpkg_provenance": {
+                    "properties": {
+                      "platform_toolchain_files": {
+                        "contains": {
+                          "properties": {
+                            "path": {"const": "scripts/toolchains/osx.cmake"}
+                          },
+                          "required": ["path"]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "build": {
+                "properties": {
+                  "vcpkg_provenance": {
+                    "properties": {
+                      "platform_toolchain_files": {
+                        "contains": {
+                          "properties": {
+                            "path": {"const": "scripts/toolchains/linux.cmake"}
+                          },
+                          "required": ["path"]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "case": {
       "type": "object",

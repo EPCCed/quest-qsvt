@@ -3015,10 +3015,16 @@ class CampaignRunnerTests(unittest.TestCase):
             vcpkg_provenance["repository_root"] = str(
                 (root / "vcpkg").resolve()
             )
+            vcpkg_provenance["git_dirty"] = False
+            vcpkg_provenance["git_diff_sha256"] = None
+            vcpkg_provenance["modified_paths"] = []
+            vcpkg_provenance["platform_toolchain_files"][0]["path"] = (
+                "scripts/toolchains/linux.cmake"
+            )
             host = {
                 "cpu_model": "Linux Test CPU",
                 "cpu_arch": "x86_64",
-                "logical_cores": 8,
+                "logical_cores": 11,
                 "os_name": "Rocky Linux",
                 "os_version": "9.5",
                 "kernel_version": "5.14.0",
@@ -3080,6 +3086,13 @@ class CampaignRunnerTests(unittest.TestCase):
             self.assertEqual(
                 json.loads(destination.read_text()), context
             )
+
+            host["logical_cores"] = 10
+            undersized = root / "undersized-context.json"
+            with self.assertRaisesRegex(CampaignRunError, "logical_cores"):
+                write_context(undersized)
+            self.assertFalse(undersized.exists())
+            host["logical_cores"] = 11
 
             collision_paths = {
                 "candidate": candidate / "evidence" / "context.json",
