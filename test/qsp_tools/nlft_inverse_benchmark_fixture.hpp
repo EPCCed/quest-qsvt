@@ -30,9 +30,10 @@ inline auto validate_weiss_completion(
 		double tolerance,
 		qsp_tools::weiss::Options const& options)
 		-> std::expected<void, StageError> {
-	if (completion.termination() != qsp_tools::weiss::Termination::ExactConstant &&
+	if (completion.termination() !=
+	        qsp_tools::weiss::Termination::ExactConstant &&
 	    completion.termination() !=
-				qsp_tools::weiss::Termination::CertifiedResidual) {
+	        qsp_tools::weiss::Termination::CertifiedResidual) {
 		return std::unexpected(stage_error("setup", "invalid_termination"));
 	}
 	if (!(completion.admission().gap_lower_bound() > tolerance)) {
@@ -54,6 +55,65 @@ inline auto validate_weiss_completion(
 	return {};
 }
 
+/**
+ * Run the inverse once outside timing and require a finite, size-preserving
+ * reflection sequence before a benchmark fixture is admitted.
+ */
+inline auto validate_inverse_preflight(laurent_poly const& factor,
+                                       laurent_poly const& target)
+		-> std::expected<void, StageError> {
+	auto inverse = qsp_tools::nlft::inverse_transform(factor, target);
+	if (!inverse) {
+		return std::unexpected(stage_error(
+				"setup", "inverse_transform:" + nlft_error_to_string(inverse.error())));
+	}
+	if (inverse->reflection_coefficients.size() !=
+	    static_cast<std::size_t>(target.size())) {
+		return std::unexpected(stage_error("setup", "inverse_size_mismatch"));
+	}
+	if (!std::ranges::all_of(
+					inverse->reflection_coefficients, [](scalar_type const& value) {
+						return std::isfinite(value.real()) && std::isfinite(value.imag());
+					})) {
+		return std::unexpected(
+				stage_error("setup", "non_finite_inverse_coefficients"));
+	}
+	return {};
+}
+
+/**
+ * Return the finite maximum componentwise recovery error, or reject malformed
+ * recovery data before an unordered floating-point comparison can admit it.
+ */
+inline auto componentwise_recovery_error(
+		std::vector<scalar_type> const& actual,
+		std::vector<scalar_type> const& expected)
+		-> std::expected<double, StageError> {
+	if (actual.size() != expected.size()) {
+		return std::unexpected(stage_error("setup", "inverse_size_mismatch"));
+	}
+	auto const finite = [](scalar_type const& value) {
+		return std::isfinite(value.real()) && std::isfinite(value.imag());
+	};
+	if (!std::ranges::all_of(actual, finite) ||
+	    !std::ranges::all_of(expected, finite)) {
+		return std::unexpected(
+				stage_error("setup", "non_finite_inverse_coefficients"));
+	}
+	auto const maximum_component_error = std::transform_reduce(
+			actual.begin(), actual.end(), expected.begin(), 0.0,
+			[](double current, double candidate) {
+				return std::max(current, candidate);
+			},
+			[](scalar_type const& recovered, scalar_type const& source) {
+				return std::abs(recovered - source);
+			});
+	if (!std::isfinite(maximum_component_error)) {
+		return std::unexpected(stage_error("setup", "non_finite_inverse_error"));
+	}
+	return maximum_component_error;
+}
+
 inline auto prepare_weiss_inverse_fixture(
 		laurent_poly target,
 		double tolerance,
@@ -64,12 +124,19 @@ inline auto prepare_weiss_inverse_fixture(
 		return std::unexpected(
 				stage_error("setup", weiss_error_to_string(completion.error())));
 	}
-	if (auto validation = validate_weiss_completion(*completion, tolerance, options);
+	if (auto validation =
+	        validate_weiss_completion(*completion, tolerance, options);
 	    !validation) {
 		return std::unexpected(validation.error());
 	}
-	return PreparedInverseFixture{.target = std::move(target),
-	                              .factor = completion->factor()};
+	auto fixture = PreparedInverseFixture{.target = std::move(target),
+	                                      .factor = completion->factor()};
+	if (auto preflight =
+	        validate_inverse_preflight(fixture.factor, fixture.target);
+	    !preflight) {
+		return std::unexpected(preflight.error());
+	}
+	return std::move(fixture);
 }
 
 /**
@@ -81,8 +148,8 @@ inline auto prepare_weiss_inverse_fixture(
 inline auto forward_fixture_component_tolerance(std::size_t coefficient_count)
 		-> double {
 	return 4096.0 * std::numeric_limits<double>::epsilon() *
-	       (1.0 + std::log2(static_cast<double>(std::max(
-									coefficient_count, std::size_t{1}))));
+	       (1.0 + std::log2(static_cast<double>(
+										std::max(coefficient_count, std::size_t{1}))));
 }
 
 inline auto make_forward_fixture_coefficients(int degree)
@@ -99,11 +166,11 @@ inline auto make_forward_fixture_coefficients(int degree)
 	std::ranges::transform(
 			std::views::iota(std::size_t{0}, count), coefficients.begin(),
 			[count, amplitude](std::size_t index) {
-				auto const position = static_cast<double>(index + 1U) /
-				                      static_cast<double>(count);
+				auto const position =
+						static_cast<double>(index + 1U) / static_cast<double>(count);
 				auto const phase = 2.0 * std::numbers::pi_v<double> * position;
 				return scalar_type{amplitude * std::sin(phase),
-				                   amplitude * std::cos(3.0 * phase)};
+		                       amplitude * std::cos(3.0 * phase)};
 			});
 	if (!std::ranges::all_of(coefficients, [](scalar_type const& value) {
 				return std::isfinite(value.real()) && std::isfinite(value.imag());
@@ -126,7 +193,8 @@ inline auto measure_forward_inverse_fixture(int degree)
 	}
 	auto const expected_size = static_cast<Eigen::Index>(coefficients->size());
 	if (forward->a.offset() != -degree || forward->b.offset() != 0 ||
-	    forward->a.size() != expected_size || forward->b.size() != expected_size ||
+	    forward->a.size() != expected_size ||
+	    forward->b.size() != expected_size ||
 	    !forward->a.coeffs_dense().allFinite() ||
 	    !forward->b.coeffs_dense().allFinite()) {
 		return std::unexpected(stage_error("setup", "invalid_forward_fixture"));
@@ -137,21 +205,15 @@ inline auto measure_forward_inverse_fixture(int degree)
 		return std::unexpected(stage_error(
 				"setup", "inverse_transform:" + nlft_error_to_string(inverse.error())));
 	}
-	if (inverse->reflection_coefficients.size() != coefficients->size()) {
-		return std::unexpected(stage_error("setup", "inverse_size_mismatch"));
+	auto maximum_component_error = componentwise_recovery_error(
+			inverse->reflection_coefficients, *coefficients);
+	if (!maximum_component_error) {
+		return std::unexpected(maximum_component_error.error());
 	}
-	auto const maximum_component_error = std::transform_reduce(
-			inverse->reflection_coefficients.begin(),
-			inverse->reflection_coefficients.end(), coefficients->begin(), 0.0,
-			[](double current, double candidate) {
-				return std::max(current, candidate);
-			},
-			[](scalar_type const& actual, scalar_type const& expected) {
-				return std::abs(actual - expected);
-			});
 	return MeasuredForwardInverseFixture{
-			.fixture = {.target = std::move(forward->b), .factor = std::move(forward->a)},
-			.maximum_component_error = maximum_component_error};
+			.fixture = {.target = std::move(forward->b),
+	                .factor = std::move(forward->a)},
+			.maximum_component_error = *maximum_component_error};
 }
 
 inline auto prepare_forward_inverse_fixture(int degree)
@@ -160,9 +222,9 @@ inline auto prepare_forward_inverse_fixture(int degree)
 	if (!measured) {
 		return std::unexpected(measured.error());
 	}
-	auto const tolerance = forward_fixture_component_tolerance(
-			measured->fixture.target.size());
-	if (measured->maximum_component_error > tolerance) {
+	auto const tolerance =
+			forward_fixture_component_tolerance(measured->fixture.target.size());
+	if (!(measured->maximum_component_error <= tolerance)) {
 		return std::unexpected(
 				stage_error("setup", "inverse_roundtrip_outside_tolerance"));
 	}

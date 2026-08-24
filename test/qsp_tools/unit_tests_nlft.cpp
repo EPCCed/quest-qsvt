@@ -464,21 +464,57 @@ TEST_CASE("Benchmark Weiss fixture retains certified setup evidence",
 	CHECK(fixture->factor.size() == 6);
 }
 
-TEST_CASE("Benchmark Weiss fixture surfaces resource failures as setup failures",
-          "[unit][nlft][benchmark][fixture][resource]") {
+TEST_CASE("Benchmark inverse preflight rejects an invalid scattering pair",
+          "[unit][nlft][benchmark][fixture]") {
+	using S = std::complex<double>;
+	using Poly = Laurent<S>;
+	Eigen::VectorX<S> factor_coefficients(2);
+	factor_coefficients << S{0.2, 0.0}, S{0.1, 0.0};
+	Eigen::VectorX<S> target_coefficients(1);
+	target_coefficients << S{0.1, 0.0};
+	Poly const factor{std::move(factor_coefficients), -1};
+	Poly const target{std::move(target_coefficients), 0};
+
+	auto const preflight =
+			test::nlft_bench::validate_inverse_preflight(factor, target);
+	REQUIRE_FALSE(preflight.has_value());
+	CHECK(preflight.error().stage == "setup");
+}
+
+TEST_CASE("Benchmark recovery error rejects non-finite components",
+          "[unit][nlft][benchmark][fixture]") {
+	using S = std::complex<double>;
+	auto const finite = std::vector<S>{S{0.1, -0.2}};
+	auto nan = finite;
+	nan.front() = S{std::numeric_limits<double>::quiet_NaN(), 0.0};
+	auto infinity = finite;
+	infinity.front() = S{std::numeric_limits<double>::infinity(), 0.0};
+
+	auto const nan_error =
+			test::nlft_bench::componentwise_recovery_error(nan, finite);
+	REQUIRE_FALSE(nan_error.has_value());
+	CHECK(nan_error.error().code == "non_finite_inverse_coefficients");
+	auto const infinity_error =
+			test::nlft_bench::componentwise_recovery_error(infinity, finite);
+	REQUIRE_FALSE(infinity_error.has_value());
+	CHECK(infinity_error.error().code == "non_finite_inverse_coefficients");
+}
+
+TEST_CASE(
+		"Benchmark Weiss fixture surfaces resource failures as setup failures",
+		"[unit][nlft][benchmark][fixture][resource]") {
 	using S = std::complex<double>;
 	using Poly = Laurent<S>;
 	Eigen::VectorX<S> coefficients(4);
-	coefficients << S{0.12, 0.03}, S{-0.08, 0.02}, S{0.04, -0.01},
-				S{-0.02, 0.01};
+	coefficients << S{0.12, 0.03}, S{-0.08, 0.02}, S{0.04, -0.01}, S{-0.02, 0.01};
 	Poly const target{std::move(coefficients), 0};
 	weiss::Options const options{.max_iterations = 8,
 	                             .max_grid_size = std::size_t{1} << 12U,
 	                             .max_workspace_bytes = 1,
 	                             .max_work = std::size_t{4} << 20U};
 
-	auto const fixture = test::nlft_bench::prepare_weiss_inverse_fixture(
-			target, 1e-10, options);
+	auto const fixture =
+			test::nlft_bench::prepare_weiss_inverse_fixture(target, 1e-10, options);
 	REQUIRE_FALSE(fixture.has_value());
 	CHECK(fixture.error().stage == "setup");
 	CHECK(fixture.error().code == "WorkspaceLimit");
@@ -626,32 +662,32 @@ auto solver_targets() -> std::map<std::string, SolverTarget>& {
 }
 }  // namespace
 
-#define LEGACY_POLY_BENCH(_count, _rng)                                        \
-	{                                                                              \
-		auto target = test::qsp::random_poly<Poly>(_count, 0.5, _rng);              \
-		auto fixture = test::nlft_bench::prepare_weiss_inverse_fixture(             \
-				std::move(target), 1e-12);                                                \
-		INFO("Order: " #_count);                                                    \
-		REQUIRE(fixture.has_value());                                                \
-		auto const& a = fixture->factor;                                            \
-		auto const& b = fixture->target;                                            \
-		BENCHMARK_ADVANCED("Order: " #_count)(                                     \
-				Catch::Benchmark::Chronometer meter) {                                    \
-			meter.measure([&] { return nlft::inverse_transform(a, b); });               \
-		};                                                                           \
+#define LEGACY_POLY_BENCH(_count, _rng)                             \
+	{                                                                 \
+		auto target = test::qsp::random_poly<Poly>(_count, 0.5, _rng);  \
+		auto fixture = test::nlft_bench::prepare_weiss_inverse_fixture( \
+				std::move(target), 1e-12);                                  \
+		INFO("Order: " #_count);                                        \
+		REQUIRE(fixture.has_value());                                   \
+		auto const& a = fixture->factor;                                \
+		auto const& b = fixture->target;                                \
+		BENCHMARK_ADVANCED("Order: " #_count)(                          \
+				Catch::Benchmark::Chronometer meter) {                      \
+			meter.measure([&] { return nlft::inverse_transform(a, b); }); \
+		};                                                              \
 	}
 
-#define FORWARD_PREPARED_POLY_BENCH(_count)                                    \
-	{                                                                              \
-		auto fixture = test::nlft_bench::prepare_forward_inverse_fixture(_count);   \
-		INFO("Forward-prepared order: " #_count);                                   \
-		REQUIRE(fixture.has_value());                                                \
-		auto const& a = fixture->factor;                                            \
-		auto const& b = fixture->target;                                            \
-		BENCHMARK_ADVANCED("Forward-prepared order: " #_count)(                    \
-				Catch::Benchmark::Chronometer meter) {                                    \
-			meter.measure([&] { return nlft::inverse_transform(a, b); });               \
-		};                                                                           \
+#define FORWARD_PREPARED_POLY_BENCH(_count)                                   \
+	{                                                                           \
+		auto fixture = test::nlft_bench::prepare_forward_inverse_fixture(_count); \
+		INFO("Forward-prepared order: " #_count);                                 \
+		REQUIRE(fixture.has_value());                                             \
+		auto const& a = fixture->factor;                                          \
+		auto const& b = fixture->target;                                          \
+		BENCHMARK_ADVANCED("Forward-prepared order: " #_count)(                   \
+				Catch::Benchmark::Chronometer meter) {                                \
+			meter.measure([&] { return nlft::inverse_transform(a, b); });           \
+		};                                                                        \
 	}
 
 #define SOLVER_BENCH(_title, _key)                                       \
