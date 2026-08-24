@@ -57,9 +57,10 @@ struct CorpusCase {
 };
 
 struct BenchMetrics {
-	double completion_error_l2 = 0.0;
-	double inlft_error_l2 = 0.0;
-	double inlft_error_linf = 0.0;
+	std::optional<double> completion_error_l2;
+	std::optional<double> inlft_error_l2;
+	std::optional<double> inlft_error_linf;
+	std::optional<double> forward_error_linf;
 	std::size_t gamma_count = 0;
 	std::optional<double> solver_response_linf;
 };
@@ -594,6 +595,11 @@ struct InverseState {
 	std::vector<scalar_type> reflection_coefficients;
 };
 
+struct ScatteringState {
+	laurent_poly factor;
+	laurent_poly target;
+};
+
 inline auto prepare_target(poly_variant const& poly, int degree)
 		-> std::expected<CanonicalTarget, StageError> {
 	auto target = to_laurent(poly);
@@ -647,7 +653,57 @@ inline auto complete_and_inverse(CanonicalTarget const& target)
 	return inverse_from_completion(*completion);
 }
 
-inline auto validate_roundtrip(InverseState const& state)
+inline auto exact_dyadic_gamma(int degree) -> std::vector<scalar_type> {
+	auto const count = static_cast<std::size_t>(std::max(degree + 1, 1));
+	auto gamma = std::vector<scalar_type>(count);
+	std::ranges::transform(
+			std::views::iota(std::size_t{0}, count), gamma.begin(), [](auto index) {
+				auto const real_numerator = static_cast<int>(index % 5) - 2;
+				auto const imag_numerator = static_cast<int>((index * 3) % 5) - 2;
+				return scalar_type{std::ldexp(static_cast<double>(real_numerator), -8),
+		                       std::ldexp(static_cast<double>(imag_numerator), -9)};
+			});
+	return gamma;
+}
+
+inline auto forward_from_gamma(std::span<scalar_type const> gamma)
+		-> std::expected<ScatteringState, StageError> {
+	auto values = std::vector<scalar_type>{gamma.begin(), gamma.end()};
+	auto forward = qsp_tools::nlft::forward_transform(values);
+	if (!forward) {
+		return std::unexpected(stage_error(
+				"forward",
+				"forward_transform:" + nlft_error_to_string(forward.error())));
+	}
+	return ScatteringState{.factor = api::scattering_a(*forward),
+	                       .target = api::scattering_b(*forward)};
+}
+
+inline auto forward_from_inverse(InverseState const& state)
+		-> std::expected<ScatteringState, StageError> {
+	return forward_from_gamma(state.reflection_coefficients);
+}
+
+inline auto validate_forward_fixture(ScatteringState const& reference,
+                                     ScatteringState const& actual,
+                                     std::size_t gamma_count)
+		-> std::expected<BenchMetrics, StageError> {
+	auto const error = std::max(max_abs_diff(reference.factor, actual.factor),
+	                            max_abs_diff(reference.target, actual.target));
+	if (!std::isfinite(error)) {
+		return std::unexpected(
+				stage_error("validation", "forward_fixture_nonfinite"));
+	}
+	return BenchMetrics{.completion_error_l2 = std::nullopt,
+	                    .inlft_error_l2 = std::nullopt,
+	                    .inlft_error_linf = std::nullopt,
+	                    .forward_error_linf = error,
+	                    .gamma_count = gamma_count,
+	                    .solver_response_linf = std::nullopt};
+}
+
+inline auto validate_roundtrip(InverseState const& state,
+                               ScatteringState const& forward)
 		-> std::expected<BenchMetrics, StageError> {
 	auto aa = state.factor * state.factor.conjugate();
 	if (!aa) {
@@ -675,18 +731,8 @@ inline auto validate_roundtrip(InverseState const& state)
 				"completion_arithmetic:" +
 						polynomial_error_to_string(completion_residual.error())));
 	}
-
-	auto forward =
-			qsp_tools::nlft::forward_transform(state.reflection_coefficients);
-	if (!forward) {
-		return std::unexpected(stage_error(
-				"forward",
-				"forward_transform:" + nlft_error_to_string(forward.error())));
-	}
-	auto const& reconstructed_a = api::scattering_a(*forward);
-	auto const& reconstructed_b = api::scattering_b(*forward);
-	auto a_difference = reconstructed_a - state.factor;
-	auto b_difference = reconstructed_b - state.target;
+	auto a_difference = forward.factor - state.factor;
+	auto b_difference = forward.target - state.target;
 	if (!a_difference || !b_difference) {
 		return std::unexpected(
 				stage_error("validation", "forward_roundtrip_arithmetic"));
@@ -695,11 +741,21 @@ inline auto validate_roundtrip(InverseState const& state)
 			.completion_error_l2 = std::abs(completion_residual->l2_norm()),
 			.inlft_error_l2 =
 					std::abs(a_difference->l2_norm()) + std::abs(b_difference->l2_norm()),
-			.inlft_error_linf = std::max(max_abs_diff(state.factor, reconstructed_a),
-	                                 max_abs_diff(state.target, reconstructed_b)),
+			.inlft_error_linf = std::max(max_abs_diff(state.factor, forward.factor),
+	                                 max_abs_diff(state.target, forward.target)),
+			.forward_error_linf = std::nullopt,
 			.gamma_count = state.reflection_coefficients.size(),
 			.solver_response_linf = std::nullopt,
 	};
+}
+
+inline auto validate_roundtrip(InverseState const& state)
+		-> std::expected<BenchMetrics, StageError> {
+	auto forward = forward_from_inverse(state);
+	if (!forward) {
+		return std::unexpected(forward.error());
+	}
+	return validate_roundtrip(state, *forward);
 }
 
 inline auto compute_kernel_metrics(

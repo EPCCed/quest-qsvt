@@ -5,32 +5,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+import campaign_validation as contract
 
-SCOPES = [
-    "inverse_only",
-    "completion_inverse",
-    "validated_roundtrip",
-    "solver",
-]
 
-CONFIGURATIONS = [
-    ("baseline", False, None),
-    ("candidate_openmp_off", False, None),
-    ("candidate_openmp_1", True, 1),
-    ("candidate_openmp_2", True, 2),
-    ("candidate_openmp_4", True, 4),
-    ("candidate_openmp_8", True, 8),
-    ("candidate_openmp_11", True, 11),
-]
-
-BASELINE_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
-CANDIDATE_COMMIT = "2" * 40
-OPENMP_RUNTIME = {
-    "name": "libomp",
-    "version": "20.1.0",
-    "absolute_path": "/opt/openmp/lib/libomp.so.5",
-    "sha256": "9" * 64,
-}
+SCOPES = list(contract.SCOPES)
+SERIAL_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
+CANDIDATE_COMMIT = "a073b3352f7d5f8ef4582f460485ca6e8cbf2f8e"
 
 
 def _sha256(data: bytes) -> str:
@@ -38,133 +18,254 @@ def _sha256(data: bytes) -> str:
 
 
 def provenance_hash(provenance: dict[str, Any]) -> str:
-    encoded = json.dumps(provenance, sort_keys=True, separators=(",", ":")).encode()
-    return _sha256(encoded)
+    return contract.canonical_sha256(provenance)
 
 
-def fixture_corpus_contract(manifest: dict[str, Any]) -> dict[str, Any]:
-    """Return the explicit non-production corpus contract for a test fixture."""
-
-    corpus = manifest["corpus"]
+def _vcpkg_provenance() -> dict[str, Any]:
     return {
-        key: corpus[key]
-        for key in (
-            "path",
-            "sha256",
-            "bytes",
-            "schema_version",
-            "profile",
-            "seed",
-            "ordered_case_ids_sha256",
-        )
-    } | {"case_count": len(manifest["cases"])}
+        "repository_root": "/opt/vcpkg",
+        "git_commit": "1" * 40,
+        "git_dirty": True,
+        "git_diff_sha256": "2" * 64,
+        "modified_paths": ["scripts/toolchains/osx.cmake"],
+        "toolchain_sha256": "3" * 64,
+        "platform_toolchain_files": [
+            {"path": "scripts/toolchains/osx.cmake", "sha256": "4" * 64}
+        ],
+        "triplet_files": [
+            {"path": "triplets/arm64-osx.cmake", "sha256": "5" * 64}
+        ],
+        "triplet_bundle_sha256": "6" * 64,
+        "overlay_ports": [],
+        "overlay_triplets": [],
+        "dependency_manifest_files": [
+            {"path": "vcpkg.json", "sha256": "7" * 64}
+        ],
+        "dependency_manifest_bundle_sha256": "8" * 64,
+    }
 
 
-def validate_fixture_manifest(
-    manifest: dict[str, Any], manifest_path: Path
-) -> dict[str, Any]:
-    """Validate a synthetic manifest without weakening the production contract."""
-
-    import campaign_validation as contract
-
-    return contract._validate_manifest(
-        manifest,
-        manifest_path,
-        expected_corpus=fixture_corpus_contract(manifest),
-        expected_snapshot=manifest["corpus"]["snapshot"],
-    )
-
-
-def load_fixture_campaign(
-    manifest_path: str | Path,
-    results_path: str | Path,
-    *,
-    allow_partial: bool = False,
-    compile_contract_index_path: str | Path | None = None,
-):
-    """Load a synthetic campaign through the explicit fixture-only seam."""
-
-    import campaign_validation as contract
-
-    manifest_file = Path(manifest_path)
-    manifest = json.loads(manifest_file.read_text())
-    expected_build_stamps: dict[str, str] | None = None
-    if compile_contract_index_path is None:
-        expected_build_stamps = {
-            configuration_id: "b" * 64
-            for configuration_id, _, _ in CONFIGURATIONS
+def _build_provenance(task_runtime: str, marker: str) -> dict[str, Any]:
+    openmp = task_runtime == "openmp"
+    runtime = None
+    if openmp:
+        runtime = {
+            "kind": "openmp",
+            "name": "libomp",
+            "version": "20.1.0",
+            "absolute_path": "/opt/openmp/lib/libomp.so.5",
+            "sha256": "9" * 64,
         }
-        seen: set[str] = set()
-        try:
-            for line in Path(results_path).read_text().splitlines():
-                row = json.loads(line)
-                configuration_id = row.get("implementation", {}).get("label")
-                build_stamp = row.get("build_stamp_sha256")
-                if (
-                    configuration_id in expected_build_stamps
-                    and configuration_id not in seen
-                    and isinstance(build_stamp, str)
-                ):
-                    expected_build_stamps[configuration_id] = build_stamp
-                    seen.add(configuration_id)
-        except (AttributeError, json.JSONDecodeError, OSError):
-            pass
-    return contract.load_campaign(
-        manifest_file,
-        results_path,
-        allow_partial=allow_partial,
-        compile_contract_index_path=compile_contract_index_path,
-        _expected_corpus=fixture_corpus_contract(manifest),
-        _expected_snapshot=manifest["corpus"]["snapshot"],
-        _expected_build_stamps=expected_build_stamps,
-    )
-
-
-def write_compile_contract_index(
-    root: Path,
-    manifest_path: Path,
-    build_stamps: dict[str, str] | None = None,
-) -> Path:
-    """Write the strict preflight-index shape used by campaign fixtures."""
-
-    configured = {
-        configuration_id: "b" * 64
-        for configuration_id, _, _ in CONFIGURATIONS
-    }
-    if build_stamps is not None:
-        configured.update(build_stamps)
-    index = {
-        "schema_version": "0.1.0",
-        "manifest_sha256": _sha256(manifest_path.read_bytes()),
-        "normalized_contract_sha256": "a" * 64,
-        "build_stamps": {
-            configuration_id: {
-                "stamp": {
-                    "absolute_path": str((root / f"{configuration_id}.json").resolve()),
-                    "sha256": configured[configuration_id],
-                },
-                "build_directory": str(
-                    (root / "builds" / configuration_id).resolve()
-                ),
-                "executable": str(
-                    (root / "executables" / configuration_id).resolve()
-                ),
-                "baseline_install_prefix": (
-                    str((root / "baseline-install").resolve())
-                    if configuration_id == "baseline"
-                    else None
-                ),
-            }
-            for configuration_id, _, _ in CONFIGURATIONS
+    return {
+        "host": {
+            "cpu_model": "Unit Test CPU",
+            "cpu_arch": "arm64",
+            "logical_cores": 11,
+            "os_name": "macOS",
+            "os_version": "26.0",
+            "kernel_version": "25.0.0",
         },
+        "compiler": {
+            "id": "AppleClang",
+            "version": "18.0.0",
+            "target": "arm64-apple-darwin",
+            "c_executable": "/opt/homebrew/opt/llvm/bin/clang",
+            "cxx_executable": "/opt/homebrew/opt/llvm/bin/clang++",
+        },
+        "build": {
+            "build_type": "Release",
+            "configure_release_flags": ["-O3", "-DNDEBUG"],
+            "release_flags": ["-O3", "-DNDEBUG"],
+            "dependency_set_sha256": marker * 64,
+            "cmake_generator": "Ninja",
+            "vcpkg_toolchain_file": "/opt/vcpkg/scripts/buildsystems/vcpkg.cmake",
+            "vcpkg_installed_dir": "/opt/campaign/vcpkg-installed",
+            "vcpkg_target_triplet": "arm64-osx",
+            "dependency_manifest_dir": "/opt/campaign/dependency-manifest",
+            "vcpkg_provenance": _vcpkg_provenance(),
+            "openmp_enabled": openmp,
+            "openmp_cmake_flag": (
+                "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
+                if openmp
+                else "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON"
+            ),
+        },
+        "runtime": runtime,
     }
-    path = root / "compile-contract-index.json"
-    path.write_text(json.dumps(index, indent=2, sort_keys=True) + "\n")
-    return path
+
+
+def _implementation_records() -> list[dict[str, Any]]:
+    serial_scopes = list(contract.SCOPES[:-1])
+    correctness = list(contract.CORRECTNESS_FIELDS)
+    resource = list(contract.RESOURCE_POLICY_FIELDS)
+    return [
+        {
+            "id": "serial-0.3",
+            "label": "certified serial",
+            "git_commit": SERIAL_COMMIT,
+            "git_dirty": False,
+            "project_generation": "0.3",
+            "api_generation": "0.3",
+            "capabilities": {
+                "scope_contract_ids": serial_scopes,
+                "executor_kinds": ["sequenced"],
+                "fft_backends": ["pocketfft"],
+                "evidence": {
+                    "correctness": correctness,
+                    "resource_policy": resource,
+                    "task_policy": [],
+                },
+            },
+        },
+        {
+            "id": "openmp-0.4",
+            "label": "OpenMP 0.4",
+            "git_commit": CANDIDATE_COMMIT,
+            "git_dirty": False,
+            "project_generation": "0.4",
+            "api_generation": "0.4",
+            "capabilities": {
+                "scope_contract_ids": list(contract.SCOPES),
+                "executor_kinds": ["openmp"],
+                "fft_backends": ["pocketfft"],
+                "evidence": {
+                    "correctness": correctness,
+                    "resource_policy": resource,
+                    "task_policy": [
+                        "coefficient_cutoff",
+                        "weiss_pointwise_cutoff",
+                        "weiss_residual_pair_cutoff",
+                    ],
+                },
+            },
+        },
+    ]
+
+
+def _build_records() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": "serial-pocketfft",
+            "implementation_id": "serial-0.3",
+            "fft_backend": "pocketfft",
+            "task_runtime": "none",
+            "binary_sha256": "a" * 64,
+            "build_stamp_sha256": "b" * 64,
+            "provenance": _build_provenance("none", "a"),
+        },
+        {
+            "id": "openmp-pocketfft",
+            "implementation_id": "openmp-0.4",
+            "fft_backend": "pocketfft",
+            "task_runtime": "openmp",
+            "binary_sha256": "c" * 64,
+            "build_stamp_sha256": "d" * 64,
+            "provenance": _build_provenance("openmp", "c"),
+        },
+    ]
+
+
+def _run_records() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": "serial",
+            "build_id": "serial-pocketfft",
+            "executor": {
+                "kind": "sequenced",
+                "requested_workers": None,
+                "effective_workers": 1,
+                "scheduler": None,
+                "pool": None,
+            },
+            "affinity": "cpu-set:0",
+        },
+        {
+            "id": "candidate-1",
+            "build_id": "openmp-pocketfft",
+            "executor": {
+                "kind": "openmp",
+                "requested_workers": 1,
+                "effective_workers": 1,
+                "scheduler": "libomp",
+                "pool": "default",
+            },
+            "affinity": "cpu-set:0",
+        },
+        {
+            "id": "candidate-4",
+            "build_id": "openmp-pocketfft",
+            "executor": {
+                "kind": "openmp",
+                "requested_workers": 4,
+                "effective_workers": 4,
+                "scheduler": "libomp",
+                "pool": "default",
+            },
+            "affinity": "cpu-set:0-3",
+        },
+    ]
+
+
+def _comparison_records() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": "raw-serial-candidate",
+            "reference_run_id": "serial",
+            "target_run_id": "candidate-1",
+            "scope_contract_ids": ["inverse_only", "forward_only"],
+            "comparison_class": "raw_exact_input",
+            "semantic_equivalence_class": "nlft-canonical-0.4",
+            "require_timed_input_identity": True,
+            "require_common_resource_admission": False,
+        },
+        {
+            "id": "certified-serial-candidate",
+            "reference_run_id": "serial",
+            "target_run_id": "candidate-1",
+            "scope_contract_ids": [
+                "completion_inverse",
+                "validated_roundtrip",
+            ],
+            "comparison_class": "certified_common_admission",
+            "semantic_equivalence_class": "weiss-certified-0.4",
+            "require_timed_input_identity": False,
+            "require_common_resource_admission": True,
+        },
+        {
+            "id": "raw-openmp-scaling",
+            "reference_run_id": "candidate-1",
+            "target_run_id": "candidate-4",
+            "scope_contract_ids": ["inverse_only", "forward_only"],
+            "comparison_class": "raw_exact_input",
+            "semantic_equivalence_class": "nlft-canonical-0.4",
+            "require_timed_input_identity": True,
+            "require_common_resource_admission": False,
+        },
+        {
+            "id": "full-pipeline-candidate",
+            "reference_run_id": None,
+            "target_run_id": "candidate-4",
+            "scope_contract_ids": ["full_pipeline"],
+            "comparison_class": "candidate_only",
+            "semantic_equivalence_class": "qsp-production-graph",
+            "require_timed_input_identity": False,
+            "require_common_resource_admission": False,
+        },
+        {
+            "id": "mathematical-only",
+            "reference_run_id": "serial",
+            "target_run_id": "candidate-4",
+            "scope_contract_ids": ["completion_inverse"],
+            "comparison_class": "mathematical_non_gating",
+            "semantic_equivalence_class": "mathematical-target-only",
+            "require_timed_input_identity": False,
+            "require_common_resource_admission": False,
+        },
+    ]
 
 
 def make_fixture(
-    root: Path, case_count: int = 62
+    root: Path, case_count: int = 3
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     cases = [
         {
@@ -179,7 +280,7 @@ def make_fixture(
     invalid_case_id = cases[-1]["case_id"] if case_count >= 3 else None
     corpus_cases = [
         {
-            **case,
+            **{key: case[key] for key in ("case_id", "family", "source_basis", "degree")},
             "sup_norm_estimate": 2.0 if case["case_id"] == invalid_case_id else 0.5,
             "canonical_minimum_order": 0,
             "canonical_coefficients_real": (
@@ -197,7 +298,7 @@ def make_fixture(
     ]
     corpus_document = {
         "schema_version": "0.1.0",
-        "campaign_profile": "full",
+        "campaign_profile": "fixture",
         "seed": 1337,
         "generation_timestamp_utc": "2026-08-13T10:00:00Z",
         "cases": corpus_cases,
@@ -207,290 +308,167 @@ def make_fixture(
     ).encode()
     corpus_path = root / "corpus.json"
     corpus_path.write_bytes(corpus_bytes)
-
-    corpus = {
-        "path": corpus_path.name,
-        "sha256": _sha256(corpus_bytes),
-        "bytes": len(corpus_bytes),
-        "schema_version": "0.1.0",
-        "profile": "full",
-        "seed": 1337,
-        "ordered_case_ids_sha256": _sha256(
-            json.dumps(
-                [case["case_id"] for case in cases], separators=(",", ":")
-            ).encode()
-        ),
-        "snapshot": {
-            "repository_root": str(root.resolve()),
-            "git_commit": "9" * 40,
-            "repository_dirty": True,
-            "repository_status": [
-                {
-                    "status": "untracked",
-                    "path": corpus_path.name,
-                    "sha256": _sha256(corpus_bytes),
-                    "bytes": len(corpus_bytes),
-                },
-            ],
-            "input_files_dirty": False,
-            "access_mode": "read_only",
-            "tracked_reference_files": [
-                {"path": "cpp_results.jsonl", "sha256": "c" * 64, "bytes": 1},
-                {"path": "python_results.jsonl", "sha256": "d" * 64, "bytes": 1},
-            ],
-            "untracked_corpus": {
-                "path": corpus_path.name,
-                "sha256": _sha256(corpus_bytes),
-                "bytes": len(corpus_bytes),
-                "git_tracked": False,
-            },
-        },
-    }
-    configurations = []
-    for index, (config_id, available, requested) in enumerate(CONFIGURATIONS):
-        enabled = config_id.startswith("candidate_openmp_") and requested is not None
-        timing_scopes = {
-            "inverse_only": "inverse NLFT only; Weiss setup is outside the timer",
-            "completion_inverse": "Weiss completion plus inverse NLFT",
-            "validated_roundtrip": (
-                "completion, inverse, forward reconstruction, and validation"
-            ),
-            "solver": "public phase/control synthesis",
-        }
-        tolerances = {
-            "completion_error_l2": 1.0e-8,
-            "inlft_error_l2": 1.0e-8,
-            "inlft_error_linf": 1.0e-8,
-            "solver_response_linf": 5.0e-8,
-        }
-        provenance = {
-            "host": {
-                "cpu_model": "Unit Test CPU",
-                "cpu_arch": "arm64",
-                "logical_cores": 11,
-                "os_name": "macOS",
-                "os_version": "26.0",
-                "kernel_version": "25.0.0",
-            },
-            "compiler": {
-                "id": "AppleClang",
-                "version": "18.0.0",
-                "target": "arm64-apple-darwin",
-                "c_executable": "/opt/homebrew/opt/llvm/bin/clang",
-                "cxx_executable": "/opt/homebrew/opt/llvm/bin/clang++",
-            },
-            "build": {
-                "build_type": "Release",
-                "configure_release_flags": ["-O3", "-DNDEBUG"],
-                "release_flags": ["-O3", "-DNDEBUG"],
-                "dependency_set_sha256": "a" * 64,
-                "cmake_generator": "Ninja",
-                "vcpkg_toolchain_file": "/opt/vcpkg/scripts/buildsystems/vcpkg.cmake",
-                "vcpkg_installed_dir": "/opt/campaign/vcpkg-installed",
-                "vcpkg_target_triplet": "arm64-osx",
-                "dependency_manifest_dir": "/opt/campaign/dependency-manifest",
-                "vcpkg_provenance": {
-                    "repository_root": "/opt/vcpkg",
-                    "git_commit": "1" * 40,
-                    "git_dirty": True,
-                    "git_diff_sha256": "2" * 64,
-                    "modified_paths": ["scripts/toolchains/osx.cmake"],
-                    "toolchain_sha256": "3" * 64,
-                    "platform_toolchain_files": [
-                        {
-                            "path": "scripts/toolchains/osx.cmake",
-                            "sha256": "4" * 64,
-                        }
-                    ],
-                    "triplet_files": [
-                        {
-                            "path": "triplets/arm64-osx.cmake",
-                            "sha256": "5" * 64,
-                        }
-                    ],
-                    "triplet_bundle_sha256": "6" * 64,
-                    "overlay_ports": [],
-                    "overlay_triplets": [],
-                    "dependency_manifest_files": [
-                        {"path": "vcpkg.json", "sha256": "7" * 64}
-                    ],
-                    "dependency_manifest_bundle_sha256": "8" * 64,
-                },
-                "openmp_enabled": enabled,
-                "openmp_cmake_flag": (
-                    "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
-                    if enabled
-                    else "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON"
-                ),
-            },
-            "runtime": {
-                "openmp_runtime": OPENMP_RUNTIME.copy() if enabled else None,
-                "omp_dynamic": "FALSE",
-                "omp_num_threads": requested,
-            },
-            "method": {
-                "corpus_sha256": corpus["sha256"],
-                "harness_source_sha256": "d" * 64,
-                "baseline_adapter_cmake_sha256": "e" * 64,
-                "timing_scopes": timing_scopes,
-                "timing_scopes_sha256": provenance_hash(timing_scopes),
-                "tolerances": tolerances,
-                "tolerances_sha256": provenance_hash(tolerances),
-            },
-        }
-        configurations.append(
-            {
-                "id": config_id,
-                "run_id": f"run-{config_id}",
-                "implementation": {
-                    "label": config_id,
-                    "git_commit": (
-                        BASELINE_COMMIT if index == 0 else CANDIDATE_COMMIT
-                    ),
-                    "git_dirty": False,
-                },
-                "openmp_available": available,
-                "requested_threads": requested,
-                "provenance": provenance,
-                "provenance_sha256": provenance_hash(provenance),
-            }
-        )
-
     manifest = {
-        "schema_version": "0.3.0",
+        "schema_version": contract.SCHEMA_VERSION,
         "campaign_id": "unit-test-campaign",
-        "corpus": corpus,
-        "source_commits": {
-            "baseline": BASELINE_COMMIT,
-            "candidate": CANDIDATE_COMMIT,
+        "corpus": {
+            "path": corpus_path.name,
+            "sha256": _sha256(corpus_bytes),
+            "bytes": len(corpus_bytes),
+            "schema_version": "0.1.0",
+            "profile": "fixture",
+            "seed": 1337,
+            "ordered_case_ids_sha256": contract.canonical_sha256(
+                [case["case_id"] for case in cases]
+            ),
         },
-        "openmp_runtime": OPENMP_RUNTIME.copy(),
-        "scopes": SCOPES,
         "mode": "canonical",
         "warmup_count": 1,
         "sample_count": 5,
-        "configurations": configurations,
+        "implementations": _implementation_records(),
+        "builds": _build_records(),
+        "runs": _run_records(),
+        "scope_contracts": [
+            {"id": scope, **contract.SCOPE_CONTRACTS[scope]}
+            for scope in contract.SCOPES
+        ],
+        "comparisons": _comparison_records(),
+        "artifacts": [],
         "cases": cases,
         "expected_invalid": (
-            {invalid_case_id: "analytic_noncontractive"}
-            if invalid_case_id
-            else {}
+            {invalid_case_id: "analytic_noncontractive"} if invalid_case_id else {}
         ),
     }
     rows = [
-        make_row(manifest, config, case, scope)
-        for config in configurations
+        make_row(manifest, run, case, scope)
+        for run in manifest["runs"]
         for case in cases
-        for scope in SCOPES
+        for scope in _implementation_for_run(manifest, run)["capabilities"][
+            "scope_contract_ids"
+        ]
     ]
     return manifest, rows
 
 
+def _implementation_for_run(
+    manifest: dict[str, Any], run: dict[str, Any]
+) -> dict[str, Any]:
+    build = next(build for build in manifest["builds"] if build["id"] == run["build_id"])
+    return next(
+        implementation
+        for implementation in manifest["implementations"]
+        if implementation["id"] == build["implementation_id"]
+    )
+
+
 def make_row(
     manifest: dict[str, Any],
-    config: dict[str, Any],
+    run: dict[str, Any],
     case: dict[str, Any],
     scope: str,
     *,
     samples: list[int] | None = None,
     status: str | None = None,
     error_stage: str | None = None,
-    metrics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    expects_admission_error = case["case_id"] in manifest["expected_invalid"] and (
-        scope != "solver" or case["solver_route"] == "controls"
+    build = next(build for build in manifest["builds"] if build["id"] == run["build_id"])
+    implementation = _implementation_for_run(manifest, run)
+    invalid = case["case_id"] in manifest["expected_invalid"] and (
+        scope in {"inverse_only", "completion_inverse", "validated_roundtrip"}
+        or (scope == "full_pipeline" and case["solver_route"] == "controls")
     )
     if status is None:
-        status = "error" if expects_admission_error else "ok"
-        if status == "error":
-            error_stage = "admission"
+        status = "error" if invalid else "ok"
+    if status != "ok":
+        error_stage = error_stage or ("admission" if invalid else "environment")
     samples = samples or [80, 90, 100, 130, 140]
-    sorted_samples = sorted(samples)
-    median = sorted_samples[len(sorted_samples) // 2]
-    deviations = sorted(abs(value - median) for value in samples)
-    mad = deviations[len(deviations) // 2]
-    if metrics is None:
-        metrics = {
-            "completion_error_l2": 1.0e-12,
-            "inlft_error_l2": 2.0e-12,
-            "inlft_error_linf": 3.0e-12,
-            "gamma_count": case["degree"] + 1,
-            "solver_response_linf": 4.0e-12 if scope == "solver" else None,
-        }
+    median, mad = contract.median_and_mad(samples)
+    correctness = {field: None for field in contract.CORRECTNESS_FIELDS}
+    if status == "ok":
+        if scope in {"inverse_only", "completion_inverse", "validated_roundtrip", "full_pipeline"}:
+            correctness.update(
+                {
+                    "completion_error_l2": 1.0e-12,
+                    "inlft_error_l2": 2.0e-12,
+                    "inlft_error_linf": 3.0e-12,
+                    "gamma_count": case["degree"] + 1,
+                }
+            )
+        if scope == "forward_only":
+            correctness.update(
+                {"forward_error_linf": 4.0e-12, "gamma_count": case["degree"] + 1}
+            )
+        if scope == "full_pipeline":
+            correctness["solver_response_linf"] = 5.0e-12
+    task_policy = {field: None for field in contract.TASK_POLICY_FIELDS}
+    if implementation["id"] == "openmp-0.4":
+        task_policy.update(
+            {
+                "coefficient_cutoff": 2048,
+                "weiss_pointwise_cutoff": 16384,
+                "weiss_residual_pair_cutoff": 65536,
+            }
+        )
+    resource_policy = {field: None for field in contract.RESOURCE_POLICY_FIELDS}
+    if status == "ok" and scope in {
+        "completion_inverse",
+        "validated_roundtrip",
+        "full_pipeline",
+    }:
+        resource_policy.update(
+            {
+                "policy_id": "weiss-default-2^33",
+                "admitted": True,
+                "logical_work": 1024,
+                "work_limit": 1 << 33,
+            }
+        )
+    timed_input_sha256 = contract.canonical_sha256(
+        {"case_id": case["case_id"], "scope_contract_id": scope}
+    )
     if status != "ok":
         samples = []
         median = None
         mad = None
-        metrics = None
-        error_stage = error_stage or "admission"
-
-    requested = config["requested_threads"]
-    effective = requested if requested is not None else 1
-    candidate_cutoffs = config["id"] != "baseline"
-    phases = {
-        "inverse_only": ["weiss_setup", "inverse_nlft"],
-        "completion_inverse": ["weiss_completion", "inverse_nlft"],
-        "validated_roundtrip": [
-            "weiss_completion",
-            "inverse_nlft",
-            "forward_nlft",
-            "validation",
-        ],
-        "solver": [
-            "disc_norm_admission",
-            "weiss_completion",
-            "inverse_nlft",
-            "forward_nlft",
-            (
-                "phase_synthesis"
-                if case["solver_route"] == "phases"
-                else "control_synthesis"
-            ),
-        ],
-    }[scope]
-    return {
-        "schema_version": "0.3.0",
-        "run_id": config["run_id"],
-        "implementation": config["implementation"],
+    row = {
+        "schema_version": contract.SCHEMA_VERSION,
+        "record_kind": "timing",
+        "implementation_id": implementation["id"],
+        "build_id": build["id"],
+        "run_id": run["id"],
         "corpus": {
             key: manifest["corpus"][key]
-            for key in (
-                "path",
-                "sha256",
-                "bytes",
-                "schema_version",
-                "profile",
-                "seed",
-            )
+            for key in contract._ROW_CORPUS_KEYS
         },
         "case_id": case["case_id"],
         "family": case["family"],
         "source_basis": case["source_basis"],
         "degree": case["degree"],
         "scope": scope,
+        "scope_contract_id": scope,
+        "timed_input_sha256": timed_input_sha256,
         "mode": "canonical",
         "status": status,
         "error_stage": error_stage,
         "duration_ns": median,
         "median_ns": median,
         "mad_ns": mad,
-        "warmup_count": 1,
-        "sample_count": 5,
+        "warmup_count": manifest["warmup_count"],
+        "sample_count": manifest["sample_count"],
         "duration_samples_ns": samples,
-        "execution_route": {
-            "openmp_available": config["openmp_available"],
-            "requested_threads": requested,
-            "effective_max_threads": effective,
-            "task_cutoff_coefficients": 2048 if candidate_cutoffs else None,
-            "weiss_pointwise_cutoff": 16384 if candidate_cutoffs else None,
-            "weiss_residual_pair_cutoff": 65536 if candidate_cutoffs else None,
-            "phases": phases,
-        },
-        "metrics": metrics,
-        "provenance_sha256": config["provenance_sha256"],
-        "build_stamp_sha256": "b" * 64,
+        "executor": run["executor"].copy(),
+        "task_policy": task_policy,
+        "resource_policy": resource_policy,
+        "correctness": correctness,
+        "unavailable_evidence": [],
+        "provenance_sha256": contract.canonical_sha256(
+            {"implementation": implementation, "build": build, "run": run}
+        ),
+        "build_stamp_sha256": build["build_stamp_sha256"],
         "timestamp_utc": "2026-08-13T12:00:00Z",
     }
+    row["unavailable_evidence"] = contract.missing_evidence_paths(row)
+    return row
 
 
 def write_campaign(
@@ -498,6 +476,17 @@ def write_campaign(
 ) -> tuple[Path, Path]:
     manifest_path = root / "manifest.json"
     results_path = root / "results.jsonl"
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-    results_path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    results_path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows))
     return manifest_path, results_path
+
+
+def load_fixture_campaign(
+    manifest_path: str | Path,
+    results_path: str | Path,
+    *,
+    allow_partial: bool = False,
+) -> contract.Campaign:
+    return contract.load_campaign(
+        manifest_path, results_path, allow_partial=allow_partial
+    )

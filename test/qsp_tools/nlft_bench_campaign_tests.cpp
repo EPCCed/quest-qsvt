@@ -81,17 +81,65 @@ auto json_keys(glz::generic const& object) -> std::set<std::string> {
 	return result;
 }
 
+auto row_context(bool parallel = false) -> test::nlft_bench::RowContext {
+	return {
+			.run_id = parallel ? "run-candidate-openmp-4" : "run-baseline",
+			.implementation_id = parallel ? "openmp-0.4" : "serial-0.4",
+			.build_id = parallel ? "build-openmp-0.4" : "build-serial-0.4",
+			.corpus = {.path = "data/corpus.json",
+	               .sha256 = std::string(64, 'b'),
+	               .bytes = 123,
+	               .schema_version = "0.1.0",
+	               .profile = "full",
+	               .seed = 1337},
+			.provenance_sha256 = std::string(64, 'c'),
+			.build_stamp_sha256 = std::string(64, 'd'),
+			.executor =
+					parallel
+							? test::nlft_bench::ExecutorEvidence{.kind = "openmp",
+	                                                 .requested_workers = 4,
+	                                                 .effective_workers = 4,
+	                                                 .scheduler = std::nullopt,
+	                                                 .pool = std::nullopt}
+							: test::nlft_bench::ExecutorEvidence{},
+			.cutoffs = parallel ? std::optional{test::nlft_bench::BuildCutoffs{
+																.nlft_coefficients = 2048,
+																.weiss_pointwise = 16384,
+																.weiss_residual_pairs = 65536}}
+	                        : std::nullopt,
+			.resource_policy = {},
+			.warmup_count = 1,
+			.sample_count = 5,
+	};
+}
+
 }  // namespace
+
+TEST_CASE("Campaign rows declare the schema-0.4 timing contract",
+          "[unit][qsp][benchmark][campaign][schema-0.4]") {
+	CHECK(test::nlft_bench::k_schema_version == "0.4.0");
+
+	auto const scopes = test::nlft_bench::all_scopes();
+	auto names = std::vector<std::string_view>{};
+	std::ranges::transform(scopes, std::back_inserter(names), [](auto scope) {
+		return test::nlft_bench::scope_name(scope);
+	});
+	CHECK(names == std::vector<std::string_view>{
+										 "inverse_only", "forward_only", "completion_inverse",
+										 "validated_roundtrip", "full_pipeline"});
+}
 
 TEST_CASE("Campaign scopes retain the protocol order",
           "[unit][qsp][benchmark][campaign]") {
 	auto const scopes = test::nlft_bench::all_scopes();
-	REQUIRE(scopes == std::array{Scope::InverseOnly, Scope::CompletionInverse,
-	                             Scope::ValidatedRoundtrip, Scope::Solver});
+	REQUIRE(scopes == std::array{Scope::InverseOnly, Scope::ForwardOnly,
+	                             Scope::CompletionInverse,
+	                             Scope::ValidatedRoundtrip, Scope::FullPipeline});
 	CHECK(test::nlft_bench::scope_name(scopes[0]) == "inverse_only");
-	CHECK(test::nlft_bench::scope_name(scopes[1]) == "completion_inverse");
-	CHECK(test::nlft_bench::scope_name(scopes[2]) == "validated_roundtrip");
-	CHECK(test::nlft_bench::scope_name(scopes[3]) == "solver");
+	CHECK(test::nlft_bench::scope_name(scopes[1]) == "forward_only");
+	CHECK(test::nlft_bench::scope_name(scopes[2]) == "completion_inverse");
+	CHECK(test::nlft_bench::scope_name(scopes[3]) == "validated_roundtrip");
+	CHECK(test::nlft_bench::scope_name(scopes[4]) == "full_pipeline");
 	CHECK(test::nlft_bench::parse_scope("validated_roundtrip") ==
 	      Scope::ValidatedRoundtrip);
 	CHECK_FALSE(test::nlft_bench::parse_scope("kernel").has_value());
@@ -126,12 +174,14 @@ TEST_CASE("Analytic admission evidence follows the selected solver endpoint",
 	auto invalid = canonical_noncontractive_case();
 	REQUIRE(test::nlft_bench::has_analytic_noncontractivity_evidence(invalid));
 	REQUIRE(test::nlft_bench::solver_route(invalid) == SolverRoute::Phases);
-	CHECK_FALSE(test::nlft_bench::expects_admission_error(invalid, Scope::Solver,
-	                                                      SolverRoute::Phases));
-	CHECK(test::nlft_bench::expects_admission_error(invalid, Scope::Solver,
+	CHECK_FALSE(test::nlft_bench::expects_admission_error(
+			invalid, Scope::FullPipeline, SolverRoute::Phases));
+	CHECK(test::nlft_bench::expects_admission_error(invalid, Scope::FullPipeline,
 	                                                SolverRoute::Controls));
 	CHECK(test::nlft_bench::expects_admission_error(invalid, Scope::InverseOnly,
 	                                                SolverRoute::Phases));
+	CHECK_FALSE(test::nlft_bench::expects_admission_error(
+			invalid, Scope::ForwardOnly, SolverRoute::Phases));
 	auto phase_poly =
 			test::nlft_bench::build_solver_polynomial(invalid, SolverRoute::Phases);
 	REQUIRE(phase_poly);
@@ -169,13 +219,13 @@ TEST_CASE("Bulk selection is corpus-major and supports focused dry runs",
 	auto const all =
 			test::nlft_bench::select_work(corpus, std::nullopt, std::nullopt);
 	REQUIRE(all.has_value());
-	REQUIRE(all->size() == 8);
+	REQUIRE(all->size() == 10);
 	CHECK((*all)[0].case_index == 0);
 	CHECK((*all)[0].scope == Scope::InverseOnly);
-	CHECK((*all)[3].case_index == 0);
-	CHECK((*all)[3].scope == Scope::Solver);
-	CHECK((*all)[4].case_index == 1);
-	CHECK((*all)[4].scope == Scope::InverseOnly);
+	CHECK((*all)[4].case_index == 0);
+	CHECK((*all)[4].scope == Scope::FullPipeline);
+	CHECK((*all)[5].case_index == 1);
+	CHECK((*all)[5].scope == Scope::InverseOnly);
 
 	auto const focused = test::nlft_bench::select_work(
 			corpus, std::string_view{"beta"}, Scope::CompletionInverse);
@@ -210,78 +260,50 @@ TEST_CASE("Corpus hashing checks the bytes loaded by the campaign",
 TEST_CASE("Successful campaign rows retain raw samples and robust summaries",
           "[unit][qsp][benchmark][campaign]") {
 	auto item = small_case("row-success");
-	auto context = test::nlft_bench::RowContext{
-			.run_id = "run-candidate-openmp-4",
-			.implementation = {.label = "candidate_openmp_4",
-	                       .git_commit = std::string(40, 'a'),
-	                       .git_dirty = false},
-			.corpus = {.path = "corpus.json",
-	               .sha256 = std::string(64, 'b'),
-	               .bytes = 123,
-	               .schema_version = "0.1.0",
-	               .profile = "full",
-	               .seed = 1337},
-			.provenance_sha256 = std::string(64, 'c'),
-			.build_stamp_sha256 = std::string(64, 'd'),
-			.openmp_available = true,
-			.requested_threads = 4,
-			.effective_max_threads = 4,
-			.cutoffs = test::nlft_bench::BuildCutoffs{.nlft_coefficients = 2048,
-	                                              .weiss_pointwise = 16384,
-	                                              .weiss_residual_pairs = 65536},
-	};
+	auto context = row_context(true);
 	auto row = test::nlft_bench::make_result_row(
-			context, item, Scope::ValidatedRoundtrip, SolverRoute::Controls,
+			context, item, Scope::ValidatedRoundtrip, std::string(64, 'e'),
 			"2026-08-13T12:00:00Z");
 	test::nlft_bench::finish_success(row, {140, 80, 130, 100, 90},
 	                                 {.completion_error_l2 = 1.0e-12,
 	                                  .inlft_error_l2 = 2.0e-12,
 	                                  .inlft_error_linf = 3.0e-12,
+	                                  .forward_error_linf = 4.0e-12,
 	                                  .gamma_count = 3,
 	                                  .solver_response_linf = std::nullopt});
 
-	CHECK(row.schema_version == "0.3.0");
+	CHECK(row.schema_version == "0.4.0");
+	CHECK(row.record_kind == "timing");
+	CHECK(row.implementation_id == "openmp-0.4");
+	CHECK(row.build_id == "build-openmp-0.4");
 	CHECK(row.scope == "validated_roundtrip");
+	CHECK(row.scope_contract_id == "validated_roundtrip");
+	CHECK(row.timed_input_sha256 == std::string(64, 'e'));
 	CHECK(row.duration_ns == 100);
 	CHECK(row.median_ns == 100);
 	CHECK(row.mad_ns == 20);
 	CHECK(row.duration_samples_ns ==
 	      std::vector<std::uint64_t>{140, 80, 130, 100, 90});
-	REQUIRE(row.metrics.has_value());
-	CHECK(row.metrics->gamma_count == 3);
-	CHECK(row.execution_route.task_cutoff_coefficients == 2048);
-	CHECK(row.execution_route.weiss_pointwise_cutoff == 16384);
-	CHECK(row.execution_route.weiss_residual_pair_cutoff == 65536);
-	CHECK(row.execution_route.phases ==
+	CHECK(row.correctness.gamma_count == 3);
+	CHECK(row.correctness.forward_error_linf == 4.0e-12);
+	CHECK(row.task_policy.coefficient_cutoff == 2048);
+	CHECK(row.task_policy.weiss_pointwise_cutoff == 16384);
+	CHECK(row.task_policy.weiss_residual_pair_cutoff == 65536);
+	CHECK(test::nlft_bench::timed_stages(Scope::ValidatedRoundtrip) ==
 	      std::vector<std::string>{"weiss_completion", "inverse_nlft",
-	                               "forward_nlft", "validation"});
+	                               "forward_nlft"});
+	CHECK(test::nlft_bench::post_validation_stages(Scope::ValidatedRoundtrip) ==
+	      std::vector<std::string>{"validate_completion_certificate",
+	                               "check_residual"});
 	CHECK(row.build_stamp_sha256 == std::string(64, 'd'));
 }
 
 TEST_CASE("Expected-invalid rows remain untimed admission evidence",
           "[unit][qsp][benchmark][campaign]") {
 	auto item = small_case("row-invalid");
-	auto context = test::nlft_bench::RowContext{
-			.run_id = "run-baseline",
-			.implementation = {.label = "baseline",
-	                       .git_commit = std::string(40, 'a'),
-	                       .git_dirty = false},
-			.corpus = {.path = "corpus.json",
-	               .sha256 = std::string(64, 'b'),
-	               .bytes = 123,
-	               .schema_version = "0.1.0",
-	               .profile = "full",
-	               .seed = 1337},
-			.provenance_sha256 = std::string(64, 'c'),
-			.build_stamp_sha256 = std::string(64, 'd'),
-			.openmp_available = false,
-			.requested_threads = std::nullopt,
-			.effective_max_threads = 1,
-			.cutoffs = std::nullopt,
-	};
+	auto context = row_context();
 	auto row = test::nlft_bench::make_result_row(
-			context, item, Scope::InverseOnly, SolverRoute::Phases,
-			"2026-08-13T12:00:00Z");
+			context, item, Scope::InverseOnly, std::nullopt, "2026-08-13T12:00:00Z");
 	test::nlft_bench::finish_error(row, "admission");
 
 	CHECK(row.status == "error");
@@ -290,10 +312,13 @@ TEST_CASE("Expected-invalid rows remain untimed admission evidence",
 	CHECK_FALSE(row.median_ns.has_value());
 	CHECK_FALSE(row.mad_ns.has_value());
 	CHECK(row.duration_samples_ns.empty());
-	CHECK_FALSE(row.metrics.has_value());
-	CHECK_FALSE(row.execution_route.task_cutoff_coefficients.has_value());
-	CHECK_FALSE(row.execution_route.weiss_pointwise_cutoff.has_value());
-	CHECK_FALSE(row.execution_route.weiss_residual_pair_cutoff.has_value());
+	CHECK_FALSE(row.correctness.gamma_count.has_value());
+	CHECK_FALSE(row.correctness.completion_error_l2.has_value());
+	CHECK_FALSE(row.task_policy.coefficient_cutoff.has_value());
+	CHECK_FALSE(row.task_policy.weiss_pointwise_cutoff.has_value());
+	CHECK_FALSE(row.task_policy.weiss_residual_pair_cutoff.has_value());
+	CHECK(std::ranges::find(row.unavailable_evidence, "timed_input_sha256") !=
+	      row.unavailable_evidence.end());
 }
 
 TEST_CASE("Serialized campaign rows retain every required nullable member",
@@ -305,38 +330,22 @@ TEST_CASE("Serialized campaign rows retain every required nullable member",
 	REQUIRE(output.has_value());
 
 	auto const item = small_case("serialized-row");
-	auto const context = test::nlft_bench::RowContext{
-			.run_id = "run-baseline",
-			.implementation = {.label = "baseline",
-	                       .git_commit = std::string(40, 'a'),
-	                       .git_dirty = false},
-			.corpus = {.path = "data/corpus.json",
-	               .sha256 = std::string(64, 'b'),
-	               .bytes = 123,
-	               .schema_version = "0.1.0",
-	               .profile = "full",
-	               .seed = 1337},
-			.provenance_sha256 = std::string(64, 'c'),
-			.build_stamp_sha256 = std::string(64, 'd'),
-			.openmp_available = false,
-			.requested_threads = std::nullopt,
-			.effective_max_threads = 1,
-			.cutoffs = std::nullopt,
-	};
+	auto const context = row_context();
 	auto success = test::nlft_bench::make_result_row(
-			context, item, Scope::InverseOnly, SolverRoute::Phases,
+			context, item, Scope::InverseOnly, std::string(64, 'e'),
 			"2026-08-14T12:00:00Z");
 	test::nlft_bench::finish_success(success, {80, 90, 100, 130, 140},
 	                                 {.completion_error_l2 = 1.0e-12,
 	                                  .inlft_error_l2 = 2.0e-12,
 	                                  .inlft_error_linf = 3.0e-12,
+	                                  .forward_error_linf = 4.0e-12,
 	                                  .gamma_count = 3,
 	                                  .solver_response_linf = std::nullopt});
 	REQUIRE(test::nlft_bench::append_jsonl(*output, success).has_value());
 
-	auto error = test::nlft_bench::make_result_row(
-			context, item, Scope::CompletionInverse, SolverRoute::Phases,
-			"2026-08-14T12:00:01Z");
+	auto error =
+			test::nlft_bench::make_result_row(context, item, Scope::CompletionInverse,
+	                                      std::nullopt, "2026-08-14T12:00:01Z");
 	test::nlft_bench::finish_error(error, "inverse");
 	REQUIRE(test::nlft_bench::append_jsonl(*output, error).has_value());
 
@@ -355,14 +364,18 @@ TEST_CASE("Serialized campaign rows retain every required nullable member",
 	REQUIRE(error_json.has_value());
 
 	auto const row_keys = std::set<std::string>{"schema_version",
+	                                            "record_kind",
+	                                            "implementation_id",
+	                                            "build_id",
 	                                            "run_id",
-	                                            "implementation",
 	                                            "corpus",
 	                                            "case_id",
 	                                            "family",
 	                                            "source_basis",
 	                                            "degree",
 	                                            "scope",
+	                                            "scope_contract_id",
+	                                            "timed_input_sha256",
 	                                            "mode",
 	                                            "status",
 	                                            "error_stage",
@@ -372,55 +385,66 @@ TEST_CASE("Serialized campaign rows retain every required nullable member",
 	                                            "warmup_count",
 	                                            "sample_count",
 	                                            "duration_samples_ns",
-	                                            "execution_route",
-	                                            "metrics",
+	                                            "executor",
+	                                            "task_policy",
+	                                            "resource_policy",
+	                                            "correctness",
+	                                            "unavailable_evidence",
 	                                            "provenance_sha256",
 	                                            "build_stamp_sha256",
 	                                            "timestamp_utc"};
-	auto const route_keys = std::set<std::string>{"openmp_available",
-	                                              "requested_threads",
-	                                              "effective_max_threads",
-	                                              "task_cutoff_coefficients",
-	                                              "weiss_pointwise_cutoff",
-	                                              "weiss_residual_pair_cutoff",
-	                                              "phases"};
-	auto const metric_keys = std::set<std::string>{
+	auto const executor_keys = std::set<std::string>{
+			"kind", "requested_workers", "effective_workers", "scheduler", "pool"};
+	auto const task_policy_keys = std::set<std::string>{
+			"coefficient_cutoff", "weiss_pointwise_cutoff",
+			"weiss_residual_pair_cutoff", "workspace_limit_bytes", "submitted_tasks"};
+	auto const resource_policy_keys =
+			std::set<std::string>{"policy_id", "admitted", "logical_work",
+	                          "work_limit", "workspace_limit_bytes"};
+	auto const correctness_keys = std::set<std::string>{
 			"completion_error_l2", "inlft_error_l2", "inlft_error_linf",
-			"gamma_count", "solver_response_linf"};
-	auto const implementation_keys =
-			std::set<std::string>{"label", "git_commit", "git_dirty"};
+			"forward_error_linf",  "gamma_count",    "solver_response_linf"};
 	auto const corpus_keys = std::set<std::string>{
 			"path", "sha256", "bytes", "schema_version", "profile", "seed"};
 
 	for (auto const* document : {&*success_json, &*error_json}) {
 		REQUIRE(document->is_object());
 		CHECK(json_keys(*document) == row_keys);
-		REQUIRE((*document)["implementation"].is_object());
-		CHECK(json_keys((*document)["implementation"]) == implementation_keys);
 		REQUIRE((*document)["corpus"].is_object());
 		CHECK(json_keys((*document)["corpus"]) == corpus_keys);
-		REQUIRE((*document)["execution_route"].is_object());
-		CHECK(json_keys((*document)["execution_route"]) == route_keys);
-		CHECK((*document)["execution_route"]["requested_threads"].is_null());
-		CHECK((*document)["execution_route"]["task_cutoff_coefficients"].is_null());
-		CHECK((*document)["execution_route"]["weiss_pointwise_cutoff"].is_null());
-		CHECK(
-				(*document)["execution_route"]["weiss_residual_pair_cutoff"].is_null());
+		REQUIRE((*document)["executor"].is_object());
+		CHECK(json_keys((*document)["executor"]) == executor_keys);
+		CHECK((*document)["executor"]["requested_workers"].is_null());
+		CHECK((*document)["executor"]["scheduler"].is_null());
+		CHECK((*document)["executor"]["pool"].is_null());
+		REQUIRE((*document)["task_policy"].is_object());
+		CHECK(json_keys((*document)["task_policy"]) == task_policy_keys);
+		CHECK((*document)["task_policy"]["coefficient_cutoff"].is_null());
+		CHECK((*document)["task_policy"]["workspace_limit_bytes"].is_null());
+		CHECK((*document)["task_policy"]["submitted_tasks"].is_null());
+		REQUIRE((*document)["resource_policy"].is_object());
+		CHECK(json_keys((*document)["resource_policy"]) == resource_policy_keys);
+		REQUIRE((*document)["correctness"].is_object());
+		CHECK(json_keys((*document)["correctness"]) == correctness_keys);
+		REQUIRE((*document)["unavailable_evidence"].is_array());
 	}
 
 	CHECK((*success_json)["error_stage"].is_null());
 	CHECK((*success_json)["duration_samples_ns"].is_array());
 	CHECK((*success_json)["duration_samples_ns"].get_array().size() == 5);
-	REQUIRE((*success_json)["metrics"].is_object());
-	CHECK(json_keys((*success_json)["metrics"]) == metric_keys);
-	CHECK((*success_json)["metrics"]["solver_response_linf"].is_null());
+	CHECK((*success_json)["timed_input_sha256"].is_string());
+	CHECK((*success_json)["correctness"]["solver_response_linf"].is_null());
 
 	CHECK((*error_json)["duration_ns"].is_null());
 	CHECK((*error_json)["median_ns"].is_null());
 	CHECK((*error_json)["mad_ns"].is_null());
 	CHECK((*error_json)["duration_samples_ns"].is_array());
 	CHECK((*error_json)["duration_samples_ns"].get_array().empty());
-	CHECK((*error_json)["metrics"].is_null());
+	CHECK((*error_json)["timed_input_sha256"].is_null());
+	for (auto const& [key, value] : (*error_json)["correctness"].get_object()) {
+		static_cast<void>(key);
+		CHECK(value.is_null());
+	}
 }
 
 TEST_CASE("Campaign harness describes its compiled numerical backend",
@@ -438,26 +462,28 @@ TEST_CASE("Campaign harness describes its compiled numerical backend",
 	CHECK(description.openmp_compiled == description.uses_openmp);
 }
 
-TEST_CASE("Solver rows expose the selected public synthesis route",
+TEST_CASE("Campaign scope stages keep setup and validation outside timing",
           "[unit][qsp][benchmark][campaign]") {
-	CHECK(
-			test::nlft_bench::execution_phases(Scope::Solver, SolverRoute::Phases) ==
-			std::vector<std::string>{"disc_norm_admission", "weiss_completion",
-	                             "inverse_nlft", "forward_nlft",
-	                             "phase_synthesis"});
-	CHECK(test::nlft_bench::execution_phases(Scope::Solver,
-	                                         SolverRoute::Controls) ==
-	      std::vector<std::string>{"disc_norm_admission", "weiss_completion",
-	                               "inverse_nlft", "forward_nlft",
-	                               "control_synthesis"});
+	CHECK(test::nlft_bench::setup_stages(Scope::InverseOnly) ==
+	      std::vector<std::string>{"parse_canonicalize",
+	                               "prepare_common_scattering_pair"});
+	CHECK(test::nlft_bench::timed_stages(Scope::CompletionInverse) ==
+	      std::vector<std::string>{"weiss_completion", "inverse_nlft"});
+	CHECK(test::nlft_bench::post_validation_stages(Scope::CompletionInverse) ==
+	      std::vector<std::string>{"validate_completion_certificate",
+	                               "forward_nlft", "check_residual"});
+	CHECK(test::nlft_bench::timed_stages(Scope::FullPipeline) ==
+	      std::vector<std::string>{"production_qsp_graph"});
+	CHECK(test::nlft_bench::post_validation_stages(Scope::FullPipeline) ==
+	      std::vector<std::string>{"independent_pipeline_validation"});
 }
 
 TEST_CASE("Dry-run plans are deterministic and are not campaign rows",
           "[unit][qsp][benchmark][campaign]") {
-	auto const line = test::nlft_bench::work_plan_line("dry-run", Scope::Solver,
-	                                                   SolverRoute::Phases);
+	auto const line = test::nlft_bench::work_plan_line(
+			"dry-run", Scope::FullPipeline, SolverRoute::Phases);
 
-	CHECK(line == "dry-run\tsolver\tphases");
+	CHECK(line == "dry-run\tfull_pipeline\tphases");
 	CHECK(line.find("schema_version") == std::string::npos);
 }
 
@@ -601,27 +627,9 @@ TEST_CASE(
 TEST_CASE("Unexpected invalid-case stages retain an untimed diagnostic row",
           "[unit][qsp][benchmark][campaign][admission]") {
 	auto item = small_case("unexpected-stage");
-	auto context = test::nlft_bench::RowContext{
-			.run_id = "run-baseline",
-			.implementation = {.label = "baseline",
-	                       .git_commit = std::string(40, 'a'),
-	                       .git_dirty = false},
-			.corpus = {.path = "corpus.json",
-	               .sha256 = std::string(64, 'b'),
-	               .bytes = 123,
-	               .schema_version = "0.1.0",
-	               .profile = "full",
-	               .seed = 1337},
-			.provenance_sha256 = std::string(64, 'c'),
-			.build_stamp_sha256 = std::string(64, 'd'),
-			.openmp_available = false,
-			.requested_threads = std::nullopt,
-			.effective_max_threads = 1,
-			.cutoffs = std::nullopt,
-	};
+	auto context = row_context();
 	auto row = test::nlft_bench::make_result_row(
-			context, item, Scope::InverseOnly, SolverRoute::Phases,
-			"2026-08-13T12:00:00Z");
+			context, item, Scope::InverseOnly, std::nullopt, "2026-08-13T12:00:00Z");
 
 	CHECK(test::nlft_bench::finish_expected_invalid(
 			row, {.stage = "completion", .code = "ConvergenceFailure"}));

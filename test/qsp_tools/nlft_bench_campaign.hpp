@@ -25,9 +25,10 @@ namespace test::nlft_bench {
 
 enum class Scope : std::uint8_t {
 	InverseOnly,
+	ForwardOnly,
 	CompletionInverse,
 	ValidatedRoundtrip,
-	Solver,
+	FullPipeline,
 };
 
 enum class SolverRoute : std::uint8_t { Phases, Controls };
@@ -50,14 +51,16 @@ struct BuildCutoffs {
 
 struct RowContext {
 	std::string run_id;
-	Implementation implementation;
+	std::string implementation_id;
+	std::string build_id;
 	CorpusEvidence corpus;
 	std::string provenance_sha256;
 	std::string build_stamp_sha256;
-	bool openmp_available = false;
-	std::optional<std::uint32_t> requested_threads;
-	std::uint32_t effective_max_threads = 1;
+	ExecutorEvidence executor;
 	std::optional<BuildCutoffs> cutoffs;
+	ResourcePolicyEvidence resource_policy;
+	std::uint32_t warmup_count = 1;
+	std::uint32_t sample_count = 5;
 };
 
 #ifndef QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256
@@ -116,9 +119,9 @@ struct BuildDescription {
 	};
 }
 
-[[nodiscard]] constexpr auto all_scopes() noexcept -> std::array<Scope, 4> {
-	return {Scope::InverseOnly, Scope::CompletionInverse,
-	        Scope::ValidatedRoundtrip, Scope::Solver};
+[[nodiscard]] constexpr auto all_scopes() noexcept -> std::array<Scope, 5> {
+	return {Scope::InverseOnly, Scope::ForwardOnly, Scope::CompletionInverse,
+	        Scope::ValidatedRoundtrip, Scope::FullPipeline};
 }
 
 [[nodiscard]] constexpr auto scope_name(Scope scope) noexcept
@@ -126,12 +129,14 @@ struct BuildDescription {
 	switch (scope) {
 		case Scope::InverseOnly:
 			return "inverse_only";
+		case Scope::ForwardOnly:
+			return "forward_only";
 		case Scope::CompletionInverse:
 			return "completion_inverse";
 		case Scope::ValidatedRoundtrip:
 			return "validated_roundtrip";
-		case Scope::Solver:
-			return "solver";
+		case Scope::FullPipeline:
+			return "full_pipeline";
 	}
 	return {};
 }
@@ -206,64 +211,165 @@ template <typename Range>
 	return poly_variant{std::move(*analytic)};
 }
 
-[[nodiscard]] inline auto execution_phases(Scope scope, SolverRoute route)
+[[nodiscard]] inline auto setup_stages(Scope scope)
 		-> std::vector<std::string> {
 	switch (scope) {
 		case Scope::InverseOnly:
-			return {"weiss_setup", "inverse_nlft"};
+			return {"parse_canonicalize", "prepare_common_scattering_pair"};
+		case Scope::ForwardOnly:
+			return {"prepare_common_dyadic_gamma"};
 		case Scope::CompletionInverse:
-			return {"weiss_completion", "inverse_nlft"};
 		case Scope::ValidatedRoundtrip:
-			return {"weiss_completion", "inverse_nlft", "forward_nlft", "validation"};
-		case Scope::Solver:
-			return {"disc_norm_admission", "weiss_completion", "inverse_nlft",
-			        "forward_nlft",
-			        route == SolverRoute::Phases ? "phase_synthesis"
-			                                     : "control_synthesis"};
+			return {"parse_canonicalize"};
+		case Scope::FullPipeline:
+			return {"parse_target"};
 	}
 	return {};
 }
 
-[[nodiscard]] inline auto make_result_row(RowContext const& context,
-                                          CorpusCase const& item,
-                                          Scope scope,
-                                          SolverRoute route,
-                                          std::string timestamp) -> ResultRow {
-	return ResultRow{
+[[nodiscard]] inline auto timed_stages(Scope scope)
+		-> std::vector<std::string> {
+	switch (scope) {
+		case Scope::InverseOnly:
+			return {"inverse_nlft"};
+		case Scope::ForwardOnly:
+			return {"forward_nlft"};
+		case Scope::CompletionInverse:
+			return {"weiss_completion", "inverse_nlft"};
+		case Scope::ValidatedRoundtrip:
+			return {"weiss_completion", "inverse_nlft", "forward_nlft"};
+		case Scope::FullPipeline:
+			return {"production_qsp_graph"};
+	}
+	return {};
+}
+
+[[nodiscard]] inline auto post_validation_stages(Scope scope)
+		-> std::vector<std::string> {
+	switch (scope) {
+		case Scope::InverseOnly:
+			return {"forward_nlft", "check_residual"};
+		case Scope::ForwardOnly:
+			return {"compare_scattering_data"};
+		case Scope::CompletionInverse:
+			return {"validate_completion_certificate", "forward_nlft",
+			        "check_residual"};
+		case Scope::ValidatedRoundtrip:
+			return {"validate_completion_certificate", "check_residual"};
+		case Scope::FullPipeline:
+			return {"independent_pipeline_validation"};
+	}
+	return {};
+}
+
+inline auto refresh_unavailable_evidence(ResultRow& row) -> void {
+	auto missing = std::vector<std::string>{};
+	if (!row.timed_input_sha256) {
+		missing.emplace_back("timed_input_sha256");
+	}
+	if (!row.executor.requested_workers) {
+		missing.emplace_back("executor.requested_workers");
+	}
+	if (!row.executor.scheduler) {
+		missing.emplace_back("executor.scheduler");
+	}
+	if (!row.executor.pool) {
+		missing.emplace_back("executor.pool");
+	}
+	auto add_missing = [&missing](std::string_view group, auto const& fields) {
+		for (auto const& [name, value] : fields) {
+			if (!value) {
+				missing.push_back(fmt::format("{}.{}", group, name));
+			}
+		}
+	};
+	add_missing(
+			"task_policy",
+			std::array{
+					std::pair{"coefficient_cutoff", row.task_policy.coefficient_cutoff},
+					std::pair{"weiss_pointwise_cutoff",
+	                  row.task_policy.weiss_pointwise_cutoff},
+					std::pair{"weiss_residual_pair_cutoff",
+	                  row.task_policy.weiss_residual_pair_cutoff},
+					std::pair{"workspace_limit_bytes",
+	                  row.task_policy.workspace_limit_bytes},
+					std::pair{"submitted_tasks", row.task_policy.submitted_tasks}});
+	if (!row.resource_policy.policy_id) {
+		missing.emplace_back("resource_policy.policy_id");
+	}
+	if (!row.resource_policy.admitted) {
+		missing.emplace_back("resource_policy.admitted");
+	}
+	add_missing(
+			"resource_policy",
+			std::array{std::pair{"logical_work", row.resource_policy.logical_work},
+	               std::pair{"work_limit", row.resource_policy.work_limit},
+	               std::pair{"workspace_limit_bytes",
+	                         row.resource_policy.workspace_limit_bytes}});
+	add_missing(
+			"correctness",
+			std::array{
+					std::pair{"completion_error_l2", row.correctness.completion_error_l2},
+					std::pair{"inlft_error_l2", row.correctness.inlft_error_l2},
+					std::pair{"inlft_error_linf", row.correctness.inlft_error_linf},
+					std::pair{"forward_error_linf", row.correctness.forward_error_linf},
+					std::pair{"solver_response_linf",
+	                  row.correctness.solver_response_linf}});
+	if (!row.correctness.gamma_count) {
+		missing.emplace_back("correctness.gamma_count");
+	}
+	std::ranges::sort(missing);
+	row.unavailable_evidence = std::move(missing);
+}
+
+[[nodiscard]] inline auto make_result_row(
+		RowContext const& context,
+		CorpusCase const& item,
+		Scope scope,
+		std::optional<std::string> timed_input_sha256,
+		std::string timestamp) -> ResultRow {
+	auto row = ResultRow{
 			.schema_version = std::string{k_schema_version},
+			.record_kind = "timing",
+			.implementation_id = context.implementation_id,
+			.build_id = context.build_id,
 			.run_id = context.run_id,
-			.implementation = context.implementation,
 			.corpus = context.corpus,
 			.case_id = item.case_id,
 			.family = item.family,
 			.source_basis = item.source_basis,
 			.degree = item.degree,
 			.scope = std::string{scope_name(scope)},
+			.scope_contract_id = std::string{scope_name(scope)},
+			.timed_input_sha256 = std::move(timed_input_sha256),
 			.mode = "canonical",
 			.status = "ok",
 			.error_stage = std::nullopt,
 			.duration_ns = std::nullopt,
 			.median_ns = std::nullopt,
 			.mad_ns = std::nullopt,
-			.warmup_count = 1,
-			.sample_count = 5,
+			.warmup_count = context.warmup_count,
+			.sample_count = context.sample_count,
 			.duration_samples_ns = {},
-			.execution_route =
-					{.openmp_available = context.openmp_available,
-	         .requested_threads = context.requested_threads,
-	         .effective_max_threads = context.effective_max_threads,
-	         .task_cutoff_coefficients = context.cutoffs.transform(
+			.executor = context.executor,
+			.task_policy =
+					{.coefficient_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.nlft_coefficients; }),
 	         .weiss_pointwise_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.weiss_pointwise; }),
 	         .weiss_residual_pair_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.weiss_residual_pairs; }),
-	         .phases = execution_phases(scope, route)},
-			.metrics = std::nullopt,
+	         .workspace_limit_bytes = std::nullopt,
+	         .submitted_tasks = std::nullopt},
+			.resource_policy = context.resource_policy,
+			.correctness = {},
+			.unavailable_evidence = {},
 			.provenance_sha256 = context.provenance_sha256,
 			.build_stamp_sha256 = context.build_stamp_sha256,
 			.timestamp_utc = std::move(timestamp),
 	};
+	refresh_unavailable_evidence(row);
+	return row;
 }
 
 inline auto finish_success(ResultRow& row,
@@ -276,7 +382,15 @@ inline auto finish_success(ResultRow& row,
 	row.median_ns = stats.median_ns;
 	row.mad_ns = stats.mad_ns;
 	row.duration_samples_ns = std::move(samples);
-	row.metrics = std::move(metrics);
+	row.correctness = {
+			.completion_error_l2 = metrics.completion_error_l2,
+			.inlft_error_l2 = metrics.inlft_error_l2,
+			.inlft_error_linf = metrics.inlft_error_linf,
+			.forward_error_linf = metrics.forward_error_linf,
+			.gamma_count = static_cast<std::uint64_t>(metrics.gamma_count),
+			.solver_response_linf = metrics.solver_response_linf,
+	};
+	refresh_unavailable_evidence(row);
 }
 
 inline auto finish_error(ResultRow& row, std::string stage) -> void {
@@ -286,7 +400,8 @@ inline auto finish_error(ResultRow& row, std::string stage) -> void {
 	row.median_ns = std::nullopt;
 	row.mad_ns = std::nullopt;
 	row.duration_samples_ns.clear();
-	row.metrics = std::nullopt;
+	row.correctness = {};
+	refresh_unavailable_evidence(row);
 }
 
 [[nodiscard]] inline auto finish_expected_invalid(ResultRow& row,
@@ -344,7 +459,9 @@ inline auto finish_unsupported(ResultRow& row) -> void {
                                                   SolverRoute route) noexcept
 		-> bool {
 	return has_analytic_noncontractivity_evidence(item) &&
-	       (scope != Scope::Solver || route == SolverRoute::Controls);
+	       (scope == Scope::InverseOnly || scope == Scope::CompletionInverse ||
+	        scope == Scope::ValidatedRoundtrip ||
+	        (scope == Scope::FullPipeline && route == SolverRoute::Controls));
 }
 
 [[nodiscard]] inline auto select_work(Corpus const& corpus,
@@ -544,6 +661,72 @@ class Sha256 final {
 		result += fmt::format("{:02x}", byte);
 	}
 	return result;
+}
+
+[[nodiscard]] inline auto sha256_text(std::string_view text) -> std::string {
+	auto hash = detail::Sha256{};
+	hash.update(std::span{reinterpret_cast<std::uint8_t const*>(text.data()),
+	                      text.size()});
+	auto const digest = hash.finish();
+	auto result = std::string{};
+	result.reserve(digest.size() * 2);
+	for (auto const byte : digest) {
+		result += fmt::format("{:02x}", byte);
+	}
+	return result;
+}
+
+inline auto append_scalar_identity(std::string& encoded, scalar_type value)
+		-> void {
+	encoded +=
+			fmt::format("{:016x}{:016x}", std::bit_cast<std::uint64_t>(value.real()),
+	                std::bit_cast<std::uint64_t>(value.imag()));
+}
+
+template <typename Polynomial>
+inline auto append_polynomial_identity(std::string& encoded,
+                                       std::string_view label,
+                                       Polynomial const& polynomial) -> void {
+	encoded +=
+			fmt::format("{}:{}:{}:", label, polynomial.offset(), polynomial.size());
+	for (auto const value : polynomial.coeffs_dense()) {
+		append_scalar_identity(encoded, value);
+	}
+}
+
+[[nodiscard]] inline auto timed_input_identity(CanonicalTarget const& target)
+		-> std::string {
+	auto encoded = std::string{"canonical-target:"};
+	append_polynomial_identity(encoded, "b", target.target);
+	return sha256_text(encoded);
+}
+
+[[nodiscard]] inline auto timed_input_identity(
+		CompletionState const& completion) -> std::string {
+	auto encoded = std::string{"scattering-pair:"};
+	append_polynomial_identity(encoded, "a", completion.factor);
+	append_polynomial_identity(encoded, "b", completion.target);
+	return sha256_text(encoded);
+}
+
+[[nodiscard]] inline auto timed_input_identity(
+		std::span<scalar_type const> gamma) -> std::string {
+	auto encoded = fmt::format("dyadic-gamma:{}:", gamma.size());
+	for (auto const value : gamma) {
+		append_scalar_identity(encoded, value);
+	}
+	return sha256_text(encoded);
+}
+
+[[nodiscard]] inline auto timed_input_identity(poly_variant const& poly)
+		-> std::string {
+	auto encoded = std::string{"production-target:"};
+	std::visit(
+			[&encoded](auto const& value) {
+				append_polynomial_identity(encoded, "target", value);
+			},
+			poly);
+	return sha256_text(encoded);
 }
 
 }  // namespace test::nlft_bench

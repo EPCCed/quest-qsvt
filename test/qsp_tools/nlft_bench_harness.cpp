@@ -1,16 +1,14 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <filesystem>
-#include <iostream>
-#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #if defined(_OPENMP)
@@ -19,7 +17,6 @@
 
 #include <fmt/format.h>
 #include <CLI/CLI.hpp>
-#include <glaze/glaze.hpp>
 
 #include "nlft_bench_campaign.hpp"
 
@@ -27,18 +24,18 @@ namespace {
 
 using test::nlft_bench::BenchMetrics;
 using test::nlft_bench::CanonicalTarget;
+using test::nlft_bench::CompletionState;
 using test::nlft_bench::ControlReport;
 using test::nlft_bench::CorpusCase;
 using test::nlft_bench::InverseState;
 using test::nlft_bench::PhaseReport;
 using test::nlft_bench::poly_variant;
 using test::nlft_bench::RowContext;
+using test::nlft_bench::scalar_type;
+using test::nlft_bench::ScatteringState;
 using test::nlft_bench::Scope;
 using test::nlft_bench::SolverRoute;
 using test::nlft_bench::StageError;
-
-constexpr auto warmup_count = 1;
-constexpr auto sample_count = 5;
 
 struct CliArgs {
 	std::filesystem::path corpus;
@@ -47,62 +44,83 @@ struct CliArgs {
 	std::optional<std::string> scope;
 	std::filesystem::path output{"results.jsonl"};
 	std::string run_id;
-	std::string implementation;
-	std::string git_commit;
+	std::string implementation_id;
+	std::string build_id;
+	std::string implementation_commit;
+	std::string binary_sha256;
 	std::string provenance_sha256;
 	std::string build_stamp_sha256;
 	std::string expected_corpus_sha256;
-	std::optional<std::uint32_t> requested_threads;
-	bool git_dirty = false;
+	std::string executor_kind;
+	std::optional<std::uint32_t> requested_workers;
+	std::uint32_t effective_workers = 1;
+	std::optional<std::string> scheduler;
+	std::optional<std::string> pool;
+	std::uint32_t warmup_count = 1;
+	std::uint32_t sample_count = 5;
+	std::string mode = "canonical";
 	bool dry_run = false;
 };
 
 void configure_cli(CLI::App& app, CliArgs& args) {
-	app.description("Reproducible NLFT OpenMP campaign harness.");
+	app.description("Reproducible schema-0.4 NLFT timing harness.");
 	app.add_option("--corpus", args.corpus, "Path to the canonical corpus JSON")
 			->required()
 			->check(CLI::ExistingFile);
 	app.add_option("--corpus-record-path", args.corpus_record_path,
 	               "Exact manifest corpus.path value")
 			->required();
-	app.add_option("--case-id", args.case_id,
-	               "Optional single case; otherwise run the complete corpus");
-	app.add_option("--scope", args.scope,
-	               "Optional scope; otherwise run all four scopes")
-			->check(CLI::IsMember({"inverse_only", "completion_inverse",
-	                           "validated_roundtrip", "solver"}));
-	app.add_option("--output", args.output, "Single result JSONL path")
+	app.add_option("--case-id", args.case_id, "Optional single corpus case");
+	app.add_option("--scope", args.scope, "Optional single scope contract")
+			->check(
+					CLI::IsMember({"inverse_only", "forward_only", "completion_inverse",
+	                       "validated_roundtrip", "full_pipeline"}));
+	app.add_option("--output", args.output, "Single timing-result JSONL path")
 			->capture_default_str();
-	app.add_option("--run-id", args.run_id, "Manifest configuration run id")
+	app.add_option("--run-id", args.run_id, "Manifest run ID")->required();
+	app.add_option("--implementation-id", args.implementation_id,
+	               "Manifest implementation ID")
 			->required();
-	app.add_option("--implementation", args.implementation,
-	               "Manifest implementation label")
-			->required();
-	app.add_option("--git-commit", args.git_commit,
+	app.add_option("--build-id", args.build_id, "Manifest build ID")->required();
+	app.add_option("--implementation-commit", args.implementation_commit,
 	               "Exact clean implementation commit")
 			->required();
-	app.add_flag("--git-dirty", args.git_dirty,
-	             "Refuse execution when the source tree is dirty");
+	app.add_option("--binary-sha256", args.binary_sha256,
+	               "Externally attested harness SHA-256")
+			->required();
 	app.add_option("--provenance-sha256", args.provenance_sha256,
-	               "Canonical manifest provenance SHA-256")
+	               "Canonical implementation/build/run SHA-256")
 			->required();
 	app.add_option("--build-stamp-sha256", args.build_stamp_sha256,
-	               "Verified external build-stamp SHA-256")
+	               "Externally attested build-stamp SHA-256")
 			->required();
 	app.add_option("--corpus-sha256", args.expected_corpus_sha256,
 	               "Expected corpus SHA-256")
 			->required();
-	app.add_option("--requested-threads", args.requested_threads,
-	               "Requested OpenMP threads for this configuration")
-			->check(CLI::IsMember({1U, 2U, 4U, 8U, 11U}));
+	app.add_option("--executor-kind", args.executor_kind,
+	               "sequenced, openmp, or hpx executor")
+			->required()
+			->check(CLI::IsMember({"sequenced", "openmp", "hpx"}));
+	app.add_option("--requested-workers", args.requested_workers,
+	               "Requested executor workers");
+	app.add_option("--effective-workers", args.effective_workers,
+	               "Observed effective executor workers")
+			->required();
+	app.add_option("--scheduler", args.scheduler, "Executor scheduler identity");
+	app.add_option("--pool", args.pool, "Executor pool identity");
+	app.add_option("--warmup-count", args.warmup_count)->required();
+	app.add_option("--sample-count", args.sample_count)->required();
+	app.add_option("--mode", args.mode)
+			->required()
+			->check(CLI::IsMember({"canonical"}));
 	app.add_flag("--dry-run", args.dry_run,
-	             "Print selected work without writing campaign rows");
+	             "Print selected work without producing timing rows");
 }
 
 void print_build_description() {
 	auto const description = test::nlft_bench::current_build_description();
 	auto const cutoffs =
-			description.cutoffs.has_value()
+			description.cutoffs
 					? fmt::format(
 								"{{\"nlft_coefficients\":{},\"weiss_pointwise\":{},"
 								"\"weiss_residual_pairs\":{}}}",
@@ -112,9 +130,9 @@ void print_build_description() {
 					: std::string{"null"};
 	fmt::print(
 			"{{\"api_generation\":\"{}\",\"build_identity_sha256\":\"{}\","
-			"\"cplusplus\":{},\"cutoffs\":{},"
-			"\"openmp_compiled\":{},\"project_version\":\"{}\","
-			"\"schema_version\":\"{}\",\"uses_openmp\":{}}}\n",
+			"\"cplusplus\":{},\"cutoffs\":{},\"openmp_compiled\":{},"
+			"\"project_version\":\"{}\",\"schema_version\":\"{}\","
+			"\"uses_openmp\":{}}}\n",
 			description.api_generation, description.build_identity_sha256,
 			description.cplusplus, cutoffs,
 			description.openmp_compiled ? "true" : "false",
@@ -135,17 +153,6 @@ void print_build_description() {
 				 });
 }
 
-[[nodiscard]] auto effective_max_threads() noexcept -> std::uint32_t {
-#if defined(QUEST_QSVT_BENCH_API_0_3)
-	return 1;
-#elif defined(_OPENMP)
-	auto const count = omp_get_max_threads();
-	return static_cast<std::uint32_t>(std::max(count, 1));
-#else
-	return 1;
-#endif
-}
-
 [[nodiscard]] auto openmp_available() noexcept -> bool {
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	return false;
@@ -154,67 +161,174 @@ void print_build_description() {
 #endif
 }
 
-[[nodiscard]] auto dynamic_threads_enabled() noexcept -> bool {
-#if defined(QUEST_QSVT_BENCH_API_0_3)
-	return false;
-#elif defined(_OPENMP)
+[[nodiscard]] auto effective_openmp_workers() noexcept -> std::uint32_t {
+#if defined(_OPENMP) && !defined(QUEST_QSVT_BENCH_API_0_3)
+	return static_cast<std::uint32_t>(std::max(omp_get_max_threads(), 1));
+#else
+	return 1;
+#endif
+}
+
+[[nodiscard]] auto dynamic_openmp_enabled() noexcept -> bool {
+#if defined(_OPENMP) && !defined(QUEST_QSVT_BENCH_API_0_3)
 	return omp_get_dynamic() != 0;
 #else
 	return false;
 #endif
 }
 
+[[nodiscard]] auto executor_error(CliArgs const& cli)
+		-> std::optional<std::string> {
+	if (cli.sample_count == 0 || cli.sample_count % 2 == 0) {
+		return "sample-count must be positive and odd";
+	}
+	if (cli.executor_kind == "sequenced") {
+		if (cli.requested_workers || cli.effective_workers != 1 || cli.scheduler ||
+		    cli.pool) {
+			return "sequenced executor evidence is inconsistent";
+		}
+		if (openmp_available()) {
+			return "sequenced run cannot use an OpenMP-routed build";
+		}
+		return std::nullopt;
+	}
+	if (!cli.requested_workers ||
+	    cli.effective_workers > *cli.requested_workers) {
+		return "parallel executor worker evidence is inconsistent";
+	}
+	if (cli.executor_kind == "openmp") {
+		if (!openmp_available()) {
+			return "OpenMP executor requires an OpenMP-routed build";
+		}
+		if (dynamic_openmp_enabled()) {
+			return "OMP_DYNAMIC must be FALSE";
+		}
+		if (effective_openmp_workers() < *cli.requested_workers) {
+			return "effective OpenMP worker capacity is below the request";
+		}
+		if (effective_openmp_workers() != cli.effective_workers) {
+			return "effective OpenMP workers disagree with run evidence";
+		}
+	}
+	return std::nullopt;
+}
+
+struct PreparedInputs {
+	std::optional<CanonicalTarget> target;
+	std::optional<CompletionState> completion;
+	std::vector<scalar_type> gamma;
+	std::string timed_input_sha256;
+};
+
 struct Measurement {
 	std::uint64_t duration_ns = 0;
 	std::optional<InverseState> inverse;
-	std::optional<BenchMetrics> metrics;
-	std::optional<double> solver_response_linf;
+	std::optional<ScatteringState> forward;
 	std::variant<std::monostate, PhaseReport, ControlReport> synthesis;
 };
 
-[[nodiscard]] auto execute_once(
-		Scope scope,
-		SolverRoute route,
-		poly_variant const& poly,
-		CorpusCase const& item,
-		std::optional<CanonicalTarget> const& target,
-		std::optional<test::nlft_bench::CompletionState> const& inverse_setup)
+struct MeasurementSeries {
+	std::vector<std::uint64_t> samples;
+	BenchMetrics metrics;
+	std::string timed_input_sha256;
+};
+
+[[nodiscard]] auto prepare_inputs(Scope scope,
+                                  poly_variant const& poly,
+                                  CorpusCase const& item)
+		-> std::expected<PreparedInputs, StageError> {
+	auto prepared = PreparedInputs{};
+	switch (scope) {
+		case Scope::InverseOnly: {
+			auto target = test::nlft_bench::prepare_target(poly, item.degree);
+			if (!target) {
+				return std::unexpected(target.error());
+			}
+			auto completion = test::nlft_bench::complete_target(*target);
+			if (!completion) {
+				return std::unexpected(completion.error());
+			}
+			prepared.timed_input_sha256 =
+					test::nlft_bench::timed_input_identity(*completion);
+			prepared.target = std::move(*target);
+			prepared.completion = std::move(*completion);
+			return prepared;
+		}
+		case Scope::ForwardOnly:
+			prepared.gamma = test::nlft_bench::exact_dyadic_gamma(item.degree);
+			prepared.timed_input_sha256 = test::nlft_bench::timed_input_identity(
+					std::span<scalar_type const>{prepared.gamma});
+			return prepared;
+		case Scope::CompletionInverse:
+		case Scope::ValidatedRoundtrip: {
+			auto target = test::nlft_bench::prepare_target(poly, item.degree);
+			if (!target) {
+				return std::unexpected(target.error());
+			}
+			prepared.timed_input_sha256 =
+					test::nlft_bench::timed_input_identity(*target);
+			prepared.target = std::move(*target);
+			return prepared;
+		}
+		case Scope::FullPipeline:
+			prepared.timed_input_sha256 =
+					test::nlft_bench::timed_input_identity(poly);
+			return prepared;
+	}
+	return std::unexpected(
+			test::nlft_bench::stage_error("setup", "unknown_scope"));
+}
+
+[[nodiscard]] auto execute_once(Scope scope,
+                                SolverRoute route,
+                                poly_variant const& poly,
+                                CorpusCase const& item,
+                                PreparedInputs const& prepared)
 		-> std::expected<Measurement, StageError> {
 	auto measurement = Measurement{};
 	switch (scope) {
 		case Scope::InverseOnly: {
-			if (!inverse_setup.has_value()) {
-				return std::unexpected(test::nlft_bench::stage_error(
-						"setup", "inverse_only_setup_missing"));
+			if (!prepared.completion) {
+				return std::unexpected(
+						test::nlft_bench::stage_error("setup", "inverse_pair_missing"));
 			}
-			auto inverse = test::nlft_bench::inverse_from_completion(*inverse_setup);
+			auto inverse =
+					test::nlft_bench::inverse_from_completion(*prepared.completion);
 			if (!inverse) {
 				return std::unexpected(inverse.error());
 			}
 			measurement.inverse = std::move(*inverse);
+			return measurement;
+		}
+		case Scope::ForwardOnly: {
+			auto forward = test::nlft_bench::forward_from_gamma(prepared.gamma);
+			if (!forward) {
+				return std::unexpected(forward.error());
+			}
+			measurement.forward = std::move(*forward);
 			return measurement;
 		}
 		case Scope::CompletionInverse:
 		case Scope::ValidatedRoundtrip: {
-			if (!target.has_value()) {
+			if (!prepared.target) {
 				return std::unexpected(
 						test::nlft_bench::stage_error("setup", "canonical_target_missing"));
 			}
-			auto inverse = test::nlft_bench::complete_and_inverse(*target);
+			auto inverse = test::nlft_bench::complete_and_inverse(*prepared.target);
 			if (!inverse) {
 				return std::unexpected(inverse.error());
 			}
 			if (scope == Scope::ValidatedRoundtrip) {
-				auto metrics = test::nlft_bench::validate_roundtrip(*inverse);
-				if (!metrics) {
-					return std::unexpected(metrics.error());
+				auto forward = test::nlft_bench::forward_from_inverse(*inverse);
+				if (!forward) {
+					return std::unexpected(forward.error());
 				}
-				measurement.metrics = std::move(*metrics);
+				measurement.forward = std::move(*forward);
 			}
 			measurement.inverse = std::move(*inverse);
 			return measurement;
 		}
-		case Scope::Solver: {
+		case Scope::FullPipeline:
 			if (route == SolverRoute::Phases) {
 				auto phases =
 						test::nlft_bench::run_phase_solver_once(poly, item.degree);
@@ -230,24 +344,20 @@ struct Measurement {
 				measurement.synthesis.emplace<ControlReport>(std::move(*controls));
 			}
 			return measurement;
-		}
 	}
 	return std::unexpected(
-			test::nlft_bench::stage_error("setup", "unknown_timing_scope"));
+			test::nlft_bench::stage_error("setup", "unknown_scope"));
 }
 
-[[nodiscard]] auto measure_once(
-		Scope scope,
-		SolverRoute route,
-		poly_variant const& poly,
-		CorpusCase const& item,
-		std::optional<CanonicalTarget> const& target,
-		std::optional<test::nlft_bench::CompletionState> const& inverse_setup)
+[[nodiscard]] auto measure_once(Scope scope,
+                                SolverRoute route,
+                                poly_variant const& poly,
+                                CorpusCase const& item,
+                                PreparedInputs const& prepared)
 		-> std::expected<Measurement, StageError> {
 	using clock = std::chrono::steady_clock;
 	auto const start = clock::now();
-	auto measurement =
-			execute_once(scope, route, poly, item, target, inverse_setup);
+	auto measurement = execute_once(scope, route, poly, item, prepared);
 	auto const stop = clock::now();
 	if (!measurement) {
 		return std::unexpected(measurement.error());
@@ -260,115 +370,117 @@ struct Measurement {
 	return std::move(*measurement);
 }
 
-[[nodiscard]] auto validate_solver_measurement(Measurement& measurement,
-                                               poly_variant const& poly)
-		-> std::expected<void, StageError> {
-	auto response = std::visit(
-			[&](auto const& report) -> std::expected<double, StageError> {
-				using Report = std::remove_cvref_t<decltype(report)>;
-				if constexpr (std::is_same_v<Report, std::monostate>) {
-					return std::unexpected(test::nlft_bench::stage_error(
-							"validation", "missing_solver_report"));
-				} else if constexpr (std::is_same_v<Report, PhaseReport>) {
-					return test::nlft_bench::validate_phase_report(report, poly);
-				} else {
-					return test::nlft_bench::validate_control_report(report, poly);
-				}
-			},
-			measurement.synthesis);
-	if (!response) {
-		return std::unexpected(response.error());
-	}
-	measurement.solver_response_linf = *response;
-	return {};
-}
-
-[[nodiscard]] auto metrics_after_measurement(Scope scope,
-                                             Measurement const& measurement,
-                                             poly_variant const&)
+[[nodiscard]] auto validate_full_pipeline(Measurement const& measurement,
+                                          poly_variant const& poly)
 		-> std::expected<BenchMetrics, StageError> {
-	if (scope == Scope::ValidatedRoundtrip && measurement.metrics.has_value()) {
-		return *measurement.metrics;
-	}
-	if (measurement.inverse.has_value()) {
-		return test::nlft_bench::validate_roundtrip(*measurement.inverse);
-	}
-	auto metrics = std::visit(
+	return std::visit(
 			[&](auto const& report) -> std::expected<BenchMetrics, StageError> {
 				using Report = std::remove_cvref_t<decltype(report)>;
 				if constexpr (std::is_same_v<Report, std::monostate>) {
 					return std::unexpected(test::nlft_bench::stage_error(
 							"validation", "missing_solver_report"));
 				} else {
-					return test::nlft_bench::validate_roundtrip(
+					auto response = [&]() -> std::expected<double, StageError> {
+						if constexpr (std::is_same_v<Report, PhaseReport>) {
+							return test::nlft_bench::validate_phase_report(report, poly);
+						} else {
+							return test::nlft_bench::validate_control_report(report, poly);
+						}
+					}();
+					if (!response) {
+						return std::unexpected(response.error());
+					}
+					auto metrics = test::nlft_bench::validate_roundtrip(
 							test::nlft_bench::reflection_state(report));
+					if (metrics) {
+						metrics->solver_response_linf = *response;
+					}
+					return metrics;
 				}
 			},
 			measurement.synthesis);
-	if (metrics && measurement.solver_response_linf.has_value()) {
-		metrics->solver_response_linf = measurement.solver_response_linf;
+}
+
+[[nodiscard]] auto validate_measurement(Scope scope,
+                                        Measurement const& measurement,
+                                        PreparedInputs const& prepared,
+                                        poly_variant const& poly)
+		-> std::expected<BenchMetrics, StageError> {
+	switch (scope) {
+		case Scope::InverseOnly:
+		case Scope::CompletionInverse:
+			if (!measurement.inverse) {
+				return std::unexpected(test::nlft_bench::stage_error(
+						"validation", "inverse_result_missing"));
+			}
+			return test::nlft_bench::validate_roundtrip(*measurement.inverse);
+		case Scope::ForwardOnly: {
+			if (!measurement.forward) {
+				return std::unexpected(test::nlft_bench::stage_error(
+						"validation", "forward_result_missing"));
+			}
+			auto reference = test::nlft_bench::forward_from_gamma(prepared.gamma);
+			if (!reference) {
+				return std::unexpected(reference.error());
+			}
+			return test::nlft_bench::validate_forward_fixture(
+					*reference, *measurement.forward, prepared.gamma.size());
+		}
+		case Scope::ValidatedRoundtrip:
+			if (!measurement.inverse || !measurement.forward) {
+				return std::unexpected(test::nlft_bench::stage_error(
+						"validation", "validated_roundtrip_result_missing"));
+			}
+			return test::nlft_bench::validate_roundtrip(*measurement.inverse,
+			                                            *measurement.forward);
+		case Scope::FullPipeline:
+			return validate_full_pipeline(measurement, poly);
 	}
-	return metrics;
+	return std::unexpected(
+			test::nlft_bench::stage_error("validation", "unknown_scope"));
 }
 
 [[nodiscard]] auto run_measurements(Scope scope,
                                     SolverRoute route,
                                     poly_variant const& poly,
-                                    CorpusCase const& item)
-		-> std::expected<std::pair<std::vector<std::uint64_t>, BenchMetrics>,
-                     StageError> {
-	auto target = std::optional<CanonicalTarget>{};
-	auto setup = std::optional<test::nlft_bench::CompletionState>{};
-	if (scope != Scope::Solver) {
-		auto prepared = test::nlft_bench::prepare_target(poly, item.degree);
-		if (!prepared) {
-			return std::unexpected(prepared.error());
-		}
-		target = std::move(*prepared);
+                                    CorpusCase const& item,
+                                    std::uint32_t warmups,
+                                    std::uint32_t sample_count)
+		-> std::expected<MeasurementSeries, StageError> {
+	auto prepared = prepare_inputs(scope, poly, item);
+	if (!prepared) {
+		return std::unexpected(prepared.error());
 	}
-	if (scope == Scope::InverseOnly) {
-		auto completed = test::nlft_bench::complete_target(*target);
-		if (!completed) {
-			return std::unexpected(completed.error());
-		}
-		setup = std::move(*completed);
-	}
-
-	for ([[maybe_unused]] auto index = 0; index < warmup_count; ++index) {
-		auto warmup = measure_once(scope, route, poly, item, target, setup);
+	for ([[maybe_unused]] auto index = std::uint32_t{0}; index < warmups;
+	     ++index) {
+		auto warmup = measure_once(scope, route, poly, item, *prepared);
 		if (!warmup) {
 			return std::unexpected(warmup.error());
 		}
-		if (scope == Scope::Solver) {
-			auto checked = validate_solver_measurement(*warmup, poly);
-			if (!checked) {
-				return std::unexpected(checked.error());
-			}
+		auto checked = validate_measurement(scope, *warmup, *prepared, poly);
+		if (!checked) {
+			return std::unexpected(checked.error());
 		}
 	}
-
 	auto samples = std::vector<std::uint64_t>{};
 	samples.reserve(sample_count);
-	auto last = std::optional<Measurement>{};
-	for ([[maybe_unused]] auto index = 0; index < sample_count; ++index) {
-		auto measured = measure_once(scope, route, poly, item, target, setup);
+	auto last_metrics = std::optional<BenchMetrics>{};
+	for (auto index = std::uint32_t{0}; index < sample_count; ++index) {
+		auto measured = measure_once(scope, route, poly, item, *prepared);
 		if (!measured) {
 			return std::unexpected(measured.error());
 		}
-		if (scope == Scope::Solver) {
-			auto checked = validate_solver_measurement(*measured, poly);
-			if (!checked) {
-				return std::unexpected(checked.error());
-			}
+		auto checked = validate_measurement(scope, *measured, *prepared, poly);
+		if (!checked) {
+			return std::unexpected(checked.error());
 		}
 		samples.push_back(measured->duration_ns);
-		last.emplace(std::move(*measured));
+		last_metrics = std::move(*checked);
 	}
-	auto metrics = metrics_after_measurement(scope, *last, poly);
-	if (!metrics) {
-		return std::unexpected(metrics.error());
-	}
-	return std::pair{std::move(samples), std::move(*metrics)};
+	return MeasurementSeries{
+			.samples = std::move(samples),
+			.metrics = std::move(*last_metrics),
+			.timed_input_sha256 = std::move(prepared->timed_input_sha256)};
 }
 
 [[nodiscard]] auto expected_invalid_stage(Scope scope,
@@ -376,30 +488,12 @@ struct Measurement {
                                           poly_variant const& poly,
                                           CorpusCase const& item)
 		-> std::optional<StageError> {
-	if (scope == Scope::Solver) {
-		auto actual =
-				execute_once(scope, route, poly, item, std::nullopt, std::nullopt);
-		return actual ? std::nullopt : std::optional<StageError>{actual.error()};
+	auto prepared = prepare_inputs(scope, poly, item);
+	if (!prepared) {
+		return prepared.error();
 	}
-	auto target = test::nlft_bench::prepare_target(poly, item.degree);
-	if (!target) {
-		return target.error();
-	}
-	auto completion = test::nlft_bench::complete_target(*target);
-	if (!completion) {
-		return completion.error();
-	}
-	auto inverse = test::nlft_bench::inverse_from_completion(*completion);
-	if (!inverse) {
-		return inverse.error();
-	}
-	if (scope == Scope::ValidatedRoundtrip) {
-		auto metrics = test::nlft_bench::validate_roundtrip(*inverse);
-		if (!metrics) {
-			return metrics.error();
-		}
-	}
-	return std::nullopt;
+	auto actual = execute_once(scope, route, poly, item, *prepared);
+	return actual ? std::nullopt : std::optional<StageError>{actual.error()};
 }
 
 }  // namespace
@@ -410,7 +504,6 @@ int main(int argc, char* argv[]) {
 		print_build_description();
 		return 0;
 	}
-
 	auto cli = CliArgs{};
 	auto app = CLI::App{};
 	configure_cli(app, cli);
@@ -419,23 +512,19 @@ int main(int argc, char* argv[]) {
 	} catch (CLI::ParseError const& error) {
 		return app.exit(error);
 	}
-	if (cli.git_dirty) {
-		fmt::print(stderr, "refusing dirty implementation source\n");
-		return 2;
-	}
-	if (!valid_commit(cli.git_commit) || !valid_hash(cli.provenance_sha256) ||
+	if (!valid_commit(cli.implementation_commit) ||
+	    !valid_hash(cli.binary_sha256) || !valid_hash(cli.provenance_sha256) ||
 	    !valid_hash(cli.build_stamp_sha256) ||
 	    !valid_hash(cli.expected_corpus_sha256)) {
-		fmt::print(stderr, "invalid commit or SHA-256 provenance input\n");
+		fmt::print(stderr, "invalid commit or SHA-256 identity input\n");
 		return 2;
 	}
-
+	if (auto environment = executor_error(cli)) {
+		fmt::print(stderr, "{}\n", *environment);
+		return 2;
+	}
 	auto corpus_hash = sha256_file(cli.corpus);
-	if (!corpus_hash) {
-		fmt::print(stderr, "{}\n", corpus_hash.error());
-		return 2;
-	}
-	if (*corpus_hash != cli.expected_corpus_sha256) {
+	if (!corpus_hash || *corpus_hash != cli.expected_corpus_sha256) {
 		fmt::print(stderr, "corpus SHA-256 mismatch\n");
 		return 2;
 	}
@@ -445,14 +534,14 @@ int main(int argc, char* argv[]) {
 		return 2;
 	}
 	auto selected_scope = std::optional<Scope>{};
-	if (cli.scope.has_value()) {
+	if (cli.scope) {
 		selected_scope = parse_scope(*cli.scope);
 	}
-	auto work = select_work(*corpus,
-	                        cli.case_id.has_value()
-	                            ? std::optional<std::string_view>{*cli.case_id}
+	auto work =
+			select_work(*corpus,
+	                cli.case_id ? std::optional<std::string_view>{*cli.case_id}
 	                            : std::nullopt,
-	                        selected_scope);
+	                selected_scope);
 	if (!work) {
 		fmt::print(stderr, "{}\n", work.error());
 		return 2;
@@ -466,86 +555,64 @@ int main(int argc, char* argv[]) {
 		}
 		return 0;
 	}
-
-	std::error_code file_size_error;
-	auto const bytes = std::filesystem::file_size(cli.corpus, file_size_error);
-	if (file_size_error) {
-		fmt::print(stderr, "failed to inspect corpus: {}\n",
-		           file_size_error.message());
+	std::error_code size_error;
+	auto const corpus_bytes = std::filesystem::file_size(cli.corpus, size_error);
+	if (size_error) {
+		fmt::print(stderr, "failed to inspect corpus: {}\n", size_error.message());
 		return 2;
 	}
-	auto const has_openmp = openmp_available();
-	auto const effective_threads = effective_max_threads();
-	auto const environment =
-			environment_error(has_openmp, cli.requested_threads, effective_threads,
-	                      dynamic_threads_enabled());
-	auto const is_capacity_limit =
-			environment == "effective OpenMP thread capacity is below the request";
-	if (environment.has_value() && !is_capacity_limit) {
-		fmt::print(stderr, "{}\n", *environment);
-		return 2;
-	}
-	auto const build_description = current_build_description();
+	auto const build = current_build_description();
 	auto const context = RowContext{
 			.run_id = cli.run_id,
-			.implementation = {.label = cli.implementation,
-	                       .git_commit = cli.git_commit,
-	                       .git_dirty = false},
+			.implementation_id = cli.implementation_id,
+			.build_id = cli.build_id,
 			.corpus = {.path = cli.corpus_record_path,
 	               .sha256 = *corpus_hash,
-	               .bytes = bytes,
+	               .bytes = corpus_bytes,
 	               .schema_version = corpus->schema_version,
 	               .profile = corpus->campaign_profile,
 	               .seed = corpus->seed},
 			.provenance_sha256 = cli.provenance_sha256,
 			.build_stamp_sha256 = cli.build_stamp_sha256,
-			.openmp_available = has_openmp,
-			.requested_threads = cli.requested_threads,
-			.effective_max_threads = effective_threads,
-			.cutoffs = build_description.cutoffs,
+			.executor = {.kind = cli.executor_kind,
+	                 .requested_workers = cli.requested_workers,
+	                 .effective_workers = cli.effective_workers,
+	                 .scheduler = cli.scheduler,
+	                 .pool = cli.pool},
+			.cutoffs = build.cutoffs,
+			.resource_policy = {},
+			.warmup_count = cli.warmup_count,
+			.sample_count = cli.sample_count,
 	};
-
 	auto has_error = false;
 	for (auto const& selection : *work) {
 		auto const& item = corpus->cases[selection.case_index];
 		auto const route = solver_route(item);
-		auto row =
-				make_result_row(context, item, selection.scope, route, now_utc());
-		if (is_capacity_limit) {
-			finish_unsupported(row);
-		} else {
-			auto poly = selection.scope == Scope::Solver
-			                ? build_solver_polynomial(item, route)
-			                : build_case_polynomial(item, "canonical");
-			if (!poly) {
-				finish_error(row, "input");
+		auto row = make_result_row(context, item, selection.scope, std::nullopt,
+		                           now_utc());
+		auto poly = selection.scope == Scope::FullPipeline
+		                ? build_solver_polynomial(item, route)
+		                : build_case_polynomial(item, "canonical");
+		if (!poly) {
+			finish_error(row, "input");
+			has_error = true;
+		} else if (expects_admission_error(item, selection.scope, route)) {
+			auto const stage =
+					expected_invalid_stage(selection.scope, route, *poly, item);
+			if (!stage || finish_expected_invalid(row, *stage)) {
+				finish_error(row, stage ? stage->stage : "validation");
 				has_error = true;
-			} else if (expects_admission_error(item, selection.scope, route)) {
-				auto const stage =
-						expected_invalid_stage(selection.scope, route, *poly, item);
-				if (!stage.has_value()) {
-					fmt::print(stderr,
-					           "{}: expected-invalid endpoint unexpectedly succeeded\n",
-					           item.case_id);
-					finish_error(row, "validation");
-					has_error = true;
-				} else if (finish_expected_invalid(row, *stage)) {
-					fmt::print(stderr,
-					           "{}: expected-invalid endpoint failed at {} ({})\n",
-					           item.case_id, stage->stage, stage->code);
-					has_error = true;
-				}
+			}
+		} else {
+			auto measured = run_measurements(selection.scope, route, *poly, item,
+			                                 cli.warmup_count, cli.sample_count);
+			if (!measured) {
+				finish_error(row, measured.error().stage);
+				has_error = true;
 			} else {
-				auto measured = run_measurements(selection.scope, route, *poly, item);
-				if (!measured) {
-					finish_error(row, measured.error().stage);
-					fmt::print(stderr, "{}: {} failed ({})\n", item.case_id,
-					           measured.error().stage, measured.error().code);
-					has_error = true;
-				} else {
-					finish_success(row, std::move(measured->first),
-					               std::move(measured->second));
-				}
+				row.timed_input_sha256 = std::move(measured->timed_input_sha256);
+				finish_success(row, std::move(measured->samples),
+				               std::move(measured->metrics));
 			}
 		}
 		auto written = append_jsonl(cli.output, row);
@@ -553,7 +620,7 @@ int main(int argc, char* argv[]) {
 			fmt::print(stderr, "{}\n", written.error());
 			return 2;
 		}
-		if (auto encoded = encode_result_row(row); encoded) {
+		if (auto encoded = encode_result_row(row)) {
 			fmt::print("{}\n", *encoded);
 		}
 	}
