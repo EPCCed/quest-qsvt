@@ -47,13 +47,26 @@ Focused fixture coverage:
 out/build/bazzite-gcc-release/test/qsp_tools/unit_tests_nlft '[benchmark][fixture]' --order decl
 ```
 
-passed `13 assertions in 3 test cases`.  The normal non-benchmark suite:
+passed `13 assertions in 3 test cases` at the original Task 2A checkpoint.
+The review follow-up added finite-recovery and inverse-preflight cases; its
+focused RED/GREEN command was:
+
+```sh
+out/build/bazzite-gcc-release/test/qsp_tools/unit_tests_nlft '[benchmark][fixture]' --order decl
+```
+
+The RED finding was direct: `std::max(0.0, NaN)` and `NaN > tolerance` can
+leave a malformed recovery admitted, while the legacy preparation returned a
+Weiss pair without calling inverse NLFT.  The repaired command passes `19
+assertions in 5 test cases`, including injected NaN and infinity recovered
+components and an invalid scattering pair whose inverse error is surfaced as a
+setup failure.  The normal non-benchmark suite:
 
 ```sh
 out/build/bazzite-gcc-release/test/qsp_tools/unit_tests_nlft --skip-benchmarks --order decl
 ```
 
-passed `352 assertions in 20 test cases`.  Its intentional invalid-size
+passed `358 assertions in 22 test cases` after the follow-up.  Its intentional invalid-size
 coverage logs an inverse-NLFT size mismatch but exits zero.  Explicitly selecting
 the hidden `[.]` four-million-order Weiss test instead fails at its pre-existing
 resource-incompatible setup; Task 2A does not alter it.
@@ -140,3 +153,16 @@ three-range `transform_reduce`, kept all required row names and orders, and
 confirmed the solver benchmark macros are unchanged.  The historical XML was
 not modified; the forward-prepared rows use a different valid input class and
 are not comparable to it.
+
+## Review follow-up commit
+
+Follow-up commit: `109f7f3d8c1a89e9a88cd72bc2c169c5d2cfcc00` (parent
+`b42d0fe`).  It adds an untimed legacy
+inverse preflight requiring success, exact coefficient count, and finite
+coefficients before a Weiss fixture is admitted.  It centralizes forward
+componentwise recovery validation: both vectors and the reduced maximum must
+be finite before the tolerance comparison.  The Catch callback remains only
+the timed inverse call.  The full smoke was re-run because the forward helper
+changed; it passed all rows, including 1000000 at 6.41027 s.  The API-0.3
+adapter remains isolated because the follow-up touches only the current-only
+fixture header and `unit_tests_nlft.cpp`.
