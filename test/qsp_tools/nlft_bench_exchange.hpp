@@ -195,6 +195,22 @@ template <std::unsigned_integral UInt>
 	return lhs * rhs;
 }
 
+[[nodiscard]] inline auto checked_record_size(std::size_t case_size,
+                                              std::size_t scope_size,
+                                              std::size_t first_count,
+                                              std::size_t second_count)
+		-> std::optional<std::size_t> {
+	return checked_add(first_count, second_count)
+	    .and_then([](auto count) { return checked_mul(count, std::size_t{16}); })
+	    .and_then([=](auto component_bytes) {
+				return checked_add(fixed_header_size, case_size)
+		        .and_then([=](auto size) { return checked_add(size, scope_size); })
+		        .and_then(
+								[=](auto size) { return checked_add(size, component_bytes); })
+		        .and_then([](auto size) { return checked_add(size, digest_size); });
+			});
+}
+
 [[nodiscard]] constexpr auto count_u64(std::size_t value) noexcept
 		-> std::uint64_t {
 	if constexpr (std::same_as<std::size_t, std::uint64_t>) {
@@ -329,23 +345,10 @@ inline auto append_component(std::vector<std::byte>& output,
 	       first_offset != 0)))) {
 		return std::unexpected(Error::InvalidShape);
 	}
-	auto size =
-			checked_add(fixed_header_size, static_cast<std::size_t>(case_size));
-	if (size) {
-		size = checked_add(*size, static_cast<std::size_t>(scope_size));
-	}
-	auto const component_count =
-			checked_add(static_cast<std::size_t>(first_count),
-	                static_cast<std::size_t>(second_count));
-	auto const component_bytes =
-			component_count ? checked_mul(*component_count, std::size_t{16})
-											: std::nullopt;
-	if (size && component_bytes) {
-		size = checked_add(*size, *component_bytes);
-	}
-	if (size) {
-		size = checked_add(*size, digest_size);
-	}
+	auto const size = checked_record_size(static_cast<std::size_t>(case_size),
+	                                      static_cast<std::size_t>(scope_size),
+	                                      static_cast<std::size_t>(first_count),
+	                                      static_cast<std::size_t>(second_count));
 	if (!size) {
 		return std::unexpected(Error::CountOverflow);
 	}
@@ -425,21 +428,9 @@ inline auto append_component(std::vector<std::byte>& output,
 		return std::unexpected(Error::NonFiniteComponent);
 	}
 
-	auto encoded_size =
-			detail::checked_add(detail::fixed_header_size, identity.case_id.size());
-	if (encoded_size) {
-		encoded_size = detail::checked_add(*encoded_size, identity.scope_id.size());
-	}
-	auto const value_count = detail::checked_add(first.size(), second.size());
-	auto const value_bytes =
-			value_count ? detail::checked_mul(*value_count, std::size_t{16})
-									: std::nullopt;
-	if (encoded_size && value_bytes) {
-		encoded_size = detail::checked_add(*encoded_size, *value_bytes);
-	}
-	if (encoded_size) {
-		encoded_size = detail::checked_add(*encoded_size, detail::digest_size);
-	}
+	auto const encoded_size = detail::checked_record_size(
+			identity.case_id.size(), identity.scope_id.size(), first.size(),
+			second.size());
 	if (!encoded_size) {
 		return std::unexpected(Error::CountOverflow);
 	}
@@ -534,23 +525,10 @@ inline auto append_component(std::vector<std::byte>& output,
 	                        static_cast<std::int64_t>(first_count - 1U))) {
 		return std::unexpected(Error::CountOverflow);
 	}
-	auto size = detail::checked_add(detail::fixed_header_size,
-	                                static_cast<std::size_t>(case_size));
-	if (size) {
-		size = detail::checked_add(*size, static_cast<std::size_t>(scope_size));
-	}
-	auto const component_count =
-			detail::checked_add(static_cast<std::size_t>(first_count),
-	                        static_cast<std::size_t>(second_count));
-	auto const component_bytes =
-			component_count ? detail::checked_mul(*component_count, std::size_t{16})
-											: std::nullopt;
-	if (size && component_bytes) {
-		size = detail::checked_add(*size, *component_bytes);
-	}
-	if (size) {
-		size = detail::checked_add(*size, detail::digest_size);
-	}
+	auto const size = detail::checked_record_size(
+			static_cast<std::size_t>(case_size), static_cast<std::size_t>(scope_size),
+			static_cast<std::size_t>(first_count),
+			static_cast<std::size_t>(second_count));
 	if (!size) {
 		return std::unexpected(Error::CountOverflow);
 	}

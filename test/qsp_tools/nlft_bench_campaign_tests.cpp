@@ -96,6 +96,16 @@ concept CompletesTarget = requires(Target const& target) {
 };
 
 template <typename State>
+concept OwnsTarget = requires(State const& state) { state.target; };
+
+template <typename State>
+concept OwnsFactor = requires(State const& state) { state.factor; };
+
+template <typename State>
+concept OwnsResourcePolicy =
+		requires(State const& state) { state.resource_policy; };
+
+template <typename State>
 void check_completion_resource_evidence(State const& state) {
 	if constexpr (requires { state.resource_policy.policy_id; }) {
 		CHECK(state.resource_policy.policy_id ==
@@ -532,6 +542,59 @@ TEST_CASE("Common-input exchange rejects corrupted and inadmissible bytes",
 	auto const rejected = encode(Input{nonfinite});
 	REQUIRE_FALSE(rejected.has_value());
 	CHECK(rejected.error() == Error::NonFiniteComponent);
+}
+
+TEST_CASE("Common-input exchange rejects aggregate component-byte overflow",
+          "[unit][qsp][benchmark][campaign][exchange]") {
+	using namespace test::nlft_bench::exchange;
+	auto const seed_identity = Identity{.corpus_sha256 = std::string(64, 'c'),
+	                                    .case_id = "aggregate-overflow",
+	                                    .scope_id = "inverse_only",
+	                                    .degree = 0};
+	auto encoded = encode(
+			Input{ScatteringPair{.identity = seed_identity,
+	                         .a = {.offset = 0, .coefficients = {{1.0, 0.0}}},
+	                         .b = {.offset = 0, .coefficients = {{0.0, 0.0}}}}});
+	REQUIRE(encoded.has_value());
+
+	auto const component_begin = detail::fixed_header_size +
+	                             seed_identity.case_id.size() +
+	                             seed_identity.scope_id.size();
+	encoded->erase(
+			encoded->begin() + static_cast<std::ptrdiff_t>(component_begin),
+			encoded->end() - static_cast<std::ptrdiff_t>(detail::digest_size));
+	auto const write_u64 = [&encoded](std::size_t offset, std::uint64_t value) {
+		for (auto index = std::size_t{0}; index < sizeof(value); ++index) {
+			auto const shift =
+					static_cast<unsigned>((sizeof(value) - 1U - index) * 8U);
+			(*encoded)[offset + index] =
+					std::byte{static_cast<std::uint8_t>(value >> shift)};
+		}
+	};
+	auto const maximum_count =
+			static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+	auto const hostile_identity =
+			Identity{.corpus_sha256 = seed_identity.corpus_sha256,
+	             .case_id = seed_identity.case_id,
+	             .scope_id = seed_identity.scope_id,
+	             .degree = std::numeric_limits<std::int64_t>::max() - 1};
+	write_u64(52, std::bit_cast<std::uint64_t>(hostile_identity.degree));
+	write_u64(60, std::bit_cast<std::uint64_t>(-hostile_identity.degree));
+	write_u64(68, maximum_count);
+	write_u64(76, 0);
+	write_u64(84, maximum_count);
+	auto const payload = std::span<std::byte const>{*encoded}.first(
+			encoded->size() - detail::digest_size);
+	auto const digest = test::nlft_bench::hash::sha256(payload);
+	std::ranges::copy(digest, encoded->end() - static_cast<std::ptrdiff_t>(
+																								 detail::digest_size));
+
+	auto const preflight = detail::preflight_header(*encoded, hostile_identity);
+	REQUIRE_FALSE(preflight.has_value());
+	CHECK(preflight.error() == Error::CountOverflow);
+	auto const decoded = decode(*encoded, hostile_identity);
+	REQUIRE_FALSE(decoded.has_value());
+	CHECK(decoded.error() == Error::CountOverflow);
 }
 
 TEST_CASE("Common-input paths and identities reject traversal and controls",
@@ -1255,6 +1318,32 @@ TEST_CASE(
 	                             std::expected<CompletionState, StageError>>);
 	static_assert(!CompletesTarget<poly_variant>);
 
+	SUCCEED();
+}
+
+TEST_CASE("Timed inverse results exclude completed polynomial copies",
+          "[unit][qsp][benchmark][campaign][measurement-boundary]") {
+	using test::nlft_bench::CompletionState;
+	using test::nlft_bench::InverseState;
+
+	CHECK(OwnsTarget<CompletionState>);
+	CHECK(OwnsFactor<CompletionState>);
+	CHECK(OwnsResourcePolicy<CompletionState>);
+	CHECK_FALSE(OwnsTarget<InverseState>);
+	CHECK_FALSE(OwnsFactor<InverseState>);
+	CHECK_FALSE(OwnsResourcePolicy<InverseState>);
+}
+
+TEST_CASE("Timed forward accepts the existing reflection vector by reference",
+          "[unit][qsp][benchmark][campaign][measurement-boundary]") {
+	using test::nlft_bench::scalar_type;
+	using test::nlft_bench::ScatteringState;
+	using test::nlft_bench::StageError;
+	using expected_signature = std::expected<ScatteringState, StageError> (*)(
+			std::vector<scalar_type> const&);
+
+	static_assert(std::same_as<decltype(&test::nlft_bench::forward_from_gamma),
+	                           expected_signature>);
 	SUCCEED();
 }
 

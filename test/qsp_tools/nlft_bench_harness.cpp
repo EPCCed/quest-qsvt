@@ -253,6 +253,7 @@ struct PreparedInputs {
 };
 
 struct Measurement {
+	std::optional<CompletionState> completion;
 	std::optional<InverseState> inverse;
 	std::optional<ScatteringState> forward;
 	std::variant<std::monostate, PhaseReport, ControlReport> synthesis;
@@ -271,6 +272,22 @@ struct ExpectedInvalidEvidence {
 	std::optional<StageError> stage;
 	std::optional<std::string> input_sha256;
 };
+
+[[nodiscard]] auto measurement_resource_policy(Measurement const& measurement)
+		-> CompletionResourceEvidence const* {
+	if (measurement.completion) {
+		return &measurement.completion->resource_policy;
+	}
+	return measurement.resource_policy ? &*measurement.resource_policy : nullptr;
+}
+
+[[nodiscard]] auto take_measurement_resource_policy(Measurement& measurement)
+		-> std::optional<CompletionResourceEvidence> {
+	if (measurement.completion) {
+		return std::move(measurement.completion->resource_policy);
+	}
+	return std::move(measurement.resource_policy);
+}
 
 auto apply_resource_policy(
 		ResultRow& row,
@@ -426,8 +443,8 @@ auto apply_resource_policy(
 				if (!inverse) {
 					return std::unexpected(inverse.error());
 				}
-				measurement.resource_policy = inverse->resource_policy;
 				measurement.inverse = std::move(*inverse);
+				measurement.completion = std::move(*completion);
 				return measurement;
 			}
 			if (!prepared.completion) {
@@ -457,7 +474,11 @@ auto apply_resource_policy(
 				return std::unexpected(
 						test::nlft_bench::stage_error("setup", "canonical_target_missing"));
 			}
-			auto inverse = test::nlft_bench::complete_and_inverse(*prepared.target);
+			auto completion = test::nlft_bench::complete_target(*prepared.target);
+			if (!completion) {
+				return std::unexpected(completion.error());
+			}
+			auto inverse = test::nlft_bench::inverse_from_completion(*completion);
 			if (!inverse) {
 				return std::unexpected(inverse.error());
 			}
@@ -465,13 +486,13 @@ auto apply_resource_policy(
 				auto forward = test::nlft_bench::forward_from_inverse(*inverse);
 				if (!forward) {
 					auto error = forward.error();
-					error.resource_policy = inverse->resource_policy;
+					error.resource_policy = completion->resource_policy;
 					return std::unexpected(std::move(error));
 				}
 				measurement.forward = std::move(*forward);
 			}
-			measurement.resource_policy = inverse->resource_policy;
 			measurement.inverse = std::move(*inverse);
+			measurement.completion = std::move(*completion);
 			return measurement;
 		}
 		case Scope::FullPipeline:
@@ -544,13 +565,28 @@ auto apply_resource_policy(
                                         PreparedInputs const& prepared)
 		-> std::expected<BenchMetrics, StageError> {
 	switch (scope) {
-		case Scope::InverseOnly:
-		case Scope::CompletionInverse:
+		case Scope::InverseOnly: {
 			if (!measurement.inverse) {
 				return std::unexpected(test::nlft_bench::stage_error(
 						"validation", "inverse_result_missing"));
 			}
-			return test::nlft_bench::validate_roundtrip(*measurement.inverse);
+			auto const* completion = measurement.completion ? &*measurement.completion
+			                         : prepared.completion  ? &*prepared.completion
+			                                                : nullptr;
+			if (completion == nullptr) {
+				return std::unexpected(test::nlft_bench::stage_error(
+						"validation", "inverse_operands_missing"));
+			}
+			return test::nlft_bench::validate_roundtrip(*completion,
+			                                            *measurement.inverse);
+		}
+		case Scope::CompletionInverse:
+			if (!measurement.completion || !measurement.inverse) {
+				return std::unexpected(test::nlft_bench::stage_error(
+						"validation", "completed_inverse_result_missing"));
+			}
+			return test::nlft_bench::validate_roundtrip(*measurement.completion,
+			                                            *measurement.inverse);
 		case Scope::ForwardOnly: {
 			if (!measurement.forward) {
 				return std::unexpected(test::nlft_bench::stage_error(
@@ -571,12 +607,13 @@ auto apply_resource_policy(
 			return metrics;
 		}
 		case Scope::ValidatedRoundtrip:
-			if (!measurement.inverse || !measurement.forward) {
+			if (!measurement.completion || !measurement.inverse ||
+			    !measurement.forward) {
 				return std::unexpected(test::nlft_bench::stage_error(
 						"validation", "validated_roundtrip_result_missing"));
 			}
-			return test::nlft_bench::validate_roundtrip(*measurement.inverse,
-			                                            *measurement.forward);
+			return test::nlft_bench::validate_roundtrip(
+					*measurement.completion, *measurement.inverse, *measurement.forward);
 		case Scope::FullPipeline:
 			if (!prepared.solver_target) {
 				return std::unexpected(test::nlft_bench::stage_error(
@@ -611,19 +648,22 @@ auto apply_resource_policy(
 	auto expected_resource =
 			std::optional<std::optional<CompletionResourceEvidence>>{};
 	auto validate = [&](Measurement const& measurement) {
+		auto const* evidence = measurement_resource_policy(measurement);
+		auto const resource =
+				evidence ? std::optional<CompletionResourceEvidence>{*evidence}
+								 : std::nullopt;
 		if (!expected_resource) {
-			expected_resource.emplace(measurement.resource_policy);
-		} else if (*expected_resource != measurement.resource_policy) {
-			return std::expected<BenchMetrics, StageError>{std::unexpected(
-					test::nlft_bench::stage_error("validation", "ResourceEvidenceDrift",
-			                                  false, measurement.resource_policy))};
+			expected_resource.emplace(resource);
+		} else if (*expected_resource != resource) {
+			return std::expected<BenchMetrics, StageError>{
+					std::unexpected(test::nlft_bench::stage_error(
+							"validation", "ResourceEvidenceDrift", false, resource))};
 		}
 		auto checked = validate_measurement(scope, measurement, *prepared);
 		if (!checked) {
 			auto error = checked.error();
-			error.resource_policy = error.resource_policy
-			                            ? error.resource_policy
-			                            : measurement.resource_policy;
+			error.resource_policy =
+					error.resource_policy ? error.resource_policy : resource;
 			return std::expected<BenchMetrics, StageError>{
 					std::unexpected(std::move(error))};
 		}
@@ -634,11 +674,13 @@ auto apply_resource_policy(
 	if (!measured) {
 		return std::unexpected(measured.error());
 	}
+	auto resource_policy =
+			take_measurement_resource_policy(measured->last_result);
 	return MeasurementSeries{
 			.samples = std::move(measured->duration_samples_ns),
 			.metrics = std::move(measured->metrics),
 			.timed_input_sha256 = std::move(prepared->timed_input_sha256),
-			.resource_policy = std::move(measured->last_result.resource_policy),
+			.resource_policy = std::move(resource_policy),
 			.forward_reference_independent = prepared->forward_reference_independent};
 }
 

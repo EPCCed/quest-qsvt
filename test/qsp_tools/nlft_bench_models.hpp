@@ -625,10 +625,15 @@ struct CompletionState {
 };
 
 struct InverseState {
-	laurent_poly target;
-	laurent_poly factor;
+	// Keep completion operands outside the timed inverse result.  The frozen
+	// adapters return only the inverse output, so retaining operand or evidence
+	// copies here would measure harness work that is not part of inverse NLFT.
 	std::vector<scalar_type> reflection_coefficients;
-	CompletionResourceEvidence resource_policy;
+};
+
+struct CompletedInverseState {
+	CompletionState completion;
+	InverseState inverse;
 };
 
 struct ScatteringState {
@@ -747,20 +752,22 @@ inline auto inverse_from_completion(CompletionState const& completion)
 		                                   false, completion.resource_policy));
 	}
 	return InverseState{
-			.target = completion.target,
-			.factor = completion.factor,
 			.reflection_coefficients = api::reflection_coefficients(*inverse),
-			.resource_policy = completion.resource_policy,
 	};
 }
 
 inline auto complete_and_inverse(CanonicalTarget const& target)
-		-> std::expected<InverseState, StageError> {
+		-> std::expected<CompletedInverseState, StageError> {
 	auto completion = complete_target(target);
 	if (!completion) {
 		return std::unexpected(completion.error());
 	}
-	return inverse_from_completion(*completion);
+	auto inverse = inverse_from_completion(*completion);
+	if (!inverse) {
+		return std::unexpected(inverse.error());
+	}
+	return CompletedInverseState{.completion = std::move(*completion),
+	                             .inverse = std::move(*inverse)};
 }
 
 inline auto exact_dyadic_gamma(int degree) -> std::vector<scalar_type> {
@@ -776,10 +783,12 @@ inline auto exact_dyadic_gamma(int degree) -> std::vector<scalar_type> {
 	return gamma;
 }
 
-inline auto forward_from_gamma(std::span<scalar_type const> gamma)
+inline auto forward_from_gamma(std::vector<scalar_type> const& gamma)
 		-> std::expected<ScatteringState, StageError> {
-	auto values = std::vector<scalar_type>{gamma.begin(), gamma.end()};
-	auto forward = qsp_tools::nlft::forward_transform(values);
+	// The frozen adapters forward their existing vector directly.  Keep this
+	// wrapper equally allocation-free so the timed forward scope contains only
+	// the production transform.
+	auto forward = qsp_tools::nlft::forward_transform(gamma);
 	if (!forward) {
 		return std::unexpected(stage_error(
 				"forward",
@@ -812,15 +821,16 @@ inline auto validate_forward_fixture(ScatteringState const& reference,
 	                    .solver_response_linf = std::nullopt};
 }
 
-inline auto validate_roundtrip(InverseState const& state,
+inline auto validate_roundtrip(CompletionState const& completion,
+                               InverseState const& state,
                                ScatteringState const& forward)
 		-> std::expected<BenchMetrics, StageError> {
-	auto aa = state.factor * state.factor.conjugate();
+	auto aa = completion.factor * completion.factor.conjugate();
 	if (!aa) {
 		return std::unexpected(stage_error(
 				"validation", "a*a*:" + polynomial_error_to_string(aa.error())));
 	}
-	auto bb = state.target * state.target.conjugate();
+	auto bb = completion.target * completion.target.conjugate();
 	if (!bb) {
 		return std::unexpected(stage_error(
 				"validation", "b*b*:" + polynomial_error_to_string(bb.error())));
@@ -841,8 +851,8 @@ inline auto validate_roundtrip(InverseState const& state,
 				"completion_arithmetic:" +
 						polynomial_error_to_string(completion_residual.error())));
 	}
-	auto a_difference = forward.factor - state.factor;
-	auto b_difference = forward.target - state.target;
+	auto a_difference = forward.factor - completion.factor;
+	auto b_difference = forward.target - completion.target;
 	if (!a_difference || !b_difference) {
 		return std::unexpected(
 				stage_error("validation", "forward_roundtrip_arithmetic"));
@@ -851,21 +861,34 @@ inline auto validate_roundtrip(InverseState const& state,
 			.completion_error_l2 = std::abs(completion_residual->l2_norm()),
 			.inlft_error_l2 =
 					std::abs(a_difference->l2_norm()) + std::abs(b_difference->l2_norm()),
-			.inlft_error_linf = std::max(max_abs_diff(state.factor, forward.factor),
-	                                 max_abs_diff(state.target, forward.target)),
+			.inlft_error_linf =
+					std::max(max_abs_diff(completion.factor, forward.factor),
+	                 max_abs_diff(completion.target, forward.target)),
 			.forward_error_linf = std::nullopt,
 			.gamma_count = state.reflection_coefficients.size(),
 			.solver_response_linf = std::nullopt,
 	};
 }
 
-inline auto validate_roundtrip(InverseState const& state)
+inline auto validate_roundtrip(CompletedInverseState const& state,
+                               ScatteringState const& forward)
+		-> std::expected<BenchMetrics, StageError> {
+	return validate_roundtrip(state.completion, state.inverse, forward);
+}
+
+inline auto validate_roundtrip(CompletionState const& completion,
+                               InverseState const& state)
 		-> std::expected<BenchMetrics, StageError> {
 	auto forward = forward_from_inverse(state);
 	if (!forward) {
 		return std::unexpected(forward.error());
 	}
-	return validate_roundtrip(state, *forward);
+	return validate_roundtrip(completion, state, *forward);
+}
+
+inline auto validate_roundtrip(CompletedInverseState const& state)
+		-> std::expected<BenchMetrics, StageError> {
+	return validate_roundtrip(state.completion, state.inverse);
 }
 
 inline auto compute_kernel_metrics(
@@ -885,7 +908,7 @@ inline auto compute_kernel_metrics(
 	if (!inverse) {
 		return std::unexpected(inverse.error());
 	}
-	return validate_roundtrip(*inverse);
+	return validate_roundtrip(*completion, *inverse);
 }
 
 inline auto wx_signal(double x) -> Eigen::Matrix2cd {
@@ -1002,16 +1025,16 @@ inline auto validate_control_response(
 }
 
 template <typename Report>
-inline auto reflection_state(Report const& report) -> InverseState {
+inline auto reflection_state(Report const& report) -> CompletedInverseState {
 	auto const& reflection = report.reflection();
-	return InverseState{
-			.target = api::reflection_target(reflection),
-			.factor = api::reflection_factor(reflection),
-			.reflection_coefficients =
-					api::reflection_report_coefficients(reflection),
-			.resource_policy = api::reflection_resource_evidence(
-					reflection, api::solver_tolerance(report)),
-	};
+	auto const resource = api::reflection_resource_evidence(
+			reflection, api::solver_tolerance(report));
+	return CompletedInverseState{
+			.completion = {.target = api::reflection_target(reflection),
+	                   .factor = api::reflection_factor(reflection),
+	                   .resource_policy = resource},
+			.inverse = {.reflection_coefficients =
+	                    api::reflection_report_coefficients(reflection)}};
 }
 
 inline auto validate_phase_report(PhaseReport const& report,
