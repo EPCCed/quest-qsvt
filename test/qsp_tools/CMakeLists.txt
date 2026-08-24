@@ -633,6 +633,7 @@ qsp_add_test_headers(
 	unit_tests_nlft
 	nlft_test_headers
 	nlft_bench_models.hpp
+	nlft_inverse_benchmark_fixture.hpp
 	random_poly_helpers.hpp
 )
 target_link_libraries(

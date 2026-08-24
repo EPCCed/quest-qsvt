@@ -26,6 +26,7 @@
 #include "formatter.hpp"
 #include "nlft.hpp"
 #include "nlft_bench_models.hpp"
+#include "nlft_inverse_benchmark_fixture.hpp"
 #include "polynomial.hpp"
 #include "random_poly_helpers.hpp"
 #include "weiss.hpp"
@@ -449,6 +450,52 @@ TEST_CASE("A capped Weiss report composes with inverse NLFT",
 	                               reconstructed->b.coeffs_dense()) <= 1e-8);
 }
 
+TEST_CASE("Benchmark Weiss fixture retains certified setup evidence",
+          "[unit][nlft][benchmark][fixture]") {
+	using S = std::complex<double>;
+	using Poly = Laurent<S>;
+	std::mt19937 rng(2723225244U);
+	auto const target = test::qsp::random_poly<Poly>(5, 0.5, rng);
+
+	auto const fixture =
+			test::nlft_bench::prepare_weiss_inverse_fixture(target, 1e-12);
+	REQUIRE(fixture.has_value());
+	CHECK(fixture->target.size() == 6);
+	CHECK(fixture->factor.size() == 6);
+}
+
+TEST_CASE("Benchmark Weiss fixture surfaces resource failures as setup failures",
+          "[unit][nlft][benchmark][fixture][resource]") {
+	using S = std::complex<double>;
+	using Poly = Laurent<S>;
+	Eigen::VectorX<S> coefficients(4);
+	coefficients << S{0.12, 0.03}, S{-0.08, 0.02}, S{0.04, -0.01},
+				S{-0.02, 0.01};
+	Poly const target{std::move(coefficients), 0};
+	weiss::Options const options{.max_iterations = 8,
+	                             .max_grid_size = std::size_t{1} << 12U,
+	                             .max_workspace_bytes = 1,
+	                             .max_work = std::size_t{4} << 20U};
+
+	auto const fixture = test::nlft_bench::prepare_weiss_inverse_fixture(
+			target, 1e-10, options);
+	REQUIRE_FALSE(fixture.has_value());
+	CHECK(fixture.error().stage == "setup");
+	CHECK(fixture.error().code == "WorkspaceLimit");
+}
+
+TEST_CASE("Benchmark forward fixture validates canonical scattering support",
+          "[unit][nlft][benchmark][fixture]") {
+	auto const fixture = test::nlft_bench::prepare_forward_inverse_fixture(8);
+	REQUIRE(fixture.has_value());
+	CHECK(fixture->factor.offset() == -8);
+	CHECK(fixture->target.offset() == 0);
+	CHECK(fixture->factor.size() == 9);
+	CHECK(fixture->target.size() == 9);
+	CHECK(fixture->factor.coeffs_dense().allFinite());
+	CHECK(fixture->target.coeffs_dense().allFinite());
+}
+
 namespace {
 // Aliases — same as your test
 using S = std::complex<double>;
@@ -579,35 +626,32 @@ auto solver_targets() -> std::map<std::string, SolverTarget>& {
 }
 }  // namespace
 
-// Build the targets map once (magic-static ensures single construction,
-// thread-safe since C++11)
-static std::map<int, Poly>& targets() {
-	static std::map<int, Poly> cache = [] {
-		std::map<int, Poly> m;
-		std::mt19937 rng(getSeed());  // your seeded RNG, so this is deterministic
-		std::vector<int> const orders = {
-				5,    10,    20,    50,    100,    200,    500,    1000,    2000,
-				5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000,
-		};
+#define LEGACY_POLY_BENCH(_count, _rng)                                        \
+	{                                                                              \
+		auto target = test::qsp::random_poly<Poly>(_count, 0.5, _rng);              \
+		auto fixture = test::nlft_bench::prepare_weiss_inverse_fixture(             \
+				std::move(target), 1e-12);                                                \
+		INFO("Order: " #_count);                                                    \
+		REQUIRE(fixture.has_value());                                                \
+		auto const& a = fixture->factor;                                            \
+		auto const& b = fixture->target;                                            \
+		BENCHMARK_ADVANCED("Order: " #_count)(                                     \
+				Catch::Benchmark::Chronometer meter) {                                    \
+			meter.measure([&] { return nlft::inverse_transform(a, b); });               \
+		};                                                                           \
+	}
 
-		for (int const order : orders) {
-			spdlog::debug("Generating benchmark polynomial for order {}", order);
-			m.emplace(order, test::qsp::random_poly<Poly>(order, 0.5, rng));
-		}
-		return m;
-	}();
-	return cache;
-}
-
-#define POLY_BENCH(_count)                                                     \
-	BENCHMARK_ADVANCED("Order: " #_count)(Catch::Benchmark::Chronometer meter) { \
-		auto const& entry = targets().at(_count);                                  \
-		double tol = (_count < 10000 ? 1e-12 : 1e-10);                             \
-		auto const& b = entry;                                                     \
-		auto weiss_res = weiss::complete(b, tol);                                  \
-		REQUIRE(weiss_res.has_value());                                            \
-		auto const& a = weiss_res->factor();                                       \
-		meter.measure([&] { return nlft::inverse_transform(a, b); });              \
+#define FORWARD_PREPARED_POLY_BENCH(_count)                                    \
+	{                                                                              \
+		auto fixture = test::nlft_bench::prepare_forward_inverse_fixture(_count);   \
+		INFO("Forward-prepared order: " #_count);                                   \
+		REQUIRE(fixture.has_value());                                                \
+		auto const& a = fixture->factor;                                            \
+		auto const& b = fixture->target;                                            \
+		BENCHMARK_ADVANCED("Forward-prepared order: " #_count)(                    \
+				Catch::Benchmark::Chronometer meter) {                                    \
+			meter.measure([&] { return nlft::inverse_transform(a, b); });               \
+		};                                                                           \
 	}
 
 #define SOLVER_BENCH(_title, _key)                                       \
@@ -623,27 +667,28 @@ static std::map<int, Poly>& targets() {
 
 TEST_CASE("Benchmark: Inverse Transformation (quick)",
           "[!benchmark][nlft][bench][parity][quick]") {
-	POLY_BENCH(5);
-	POLY_BENCH(10);
-	POLY_BENCH(20);
-	POLY_BENCH(50);
-	POLY_BENCH(100);
-	POLY_BENCH(200);
-	POLY_BENCH(500);
-	POLY_BENCH(1000);
-	POLY_BENCH(2000);
-	POLY_BENCH(5000);
-	POLY_BENCH(10000);
-	POLY_BENCH(20000);
+	std::mt19937 rng(getSeed());
+	LEGACY_POLY_BENCH(5, rng);
+	LEGACY_POLY_BENCH(10, rng);
+	LEGACY_POLY_BENCH(20, rng);
+	LEGACY_POLY_BENCH(50, rng);
+	LEGACY_POLY_BENCH(100, rng);
+	LEGACY_POLY_BENCH(200, rng);
+	LEGACY_POLY_BENCH(500, rng);
+	LEGACY_POLY_BENCH(1000, rng);
+	FORWARD_PREPARED_POLY_BENCH(2000);
+	FORWARD_PREPARED_POLY_BENCH(5000);
+	FORWARD_PREPARED_POLY_BENCH(10000);
+	FORWARD_PREPARED_POLY_BENCH(20000);
 }
 
 TEST_CASE("Benchmark: Inverse Transformation (full)",
           "[.][!benchmark][nlft][bench][parity][full]") {
-	POLY_BENCH(50000);
-	POLY_BENCH(100000);
-	POLY_BENCH(200000);
-	POLY_BENCH(500000);
-	POLY_BENCH(1000000);
+	FORWARD_PREPARED_POLY_BENCH(50000);
+	FORWARD_PREPARED_POLY_BENCH(100000);
+	FORWARD_PREPARED_POLY_BENCH(200000);
+	FORWARD_PREPARED_POLY_BENCH(500000);
+	FORWARD_PREPARED_POLY_BENCH(1000000);
 }
 
 TEST_CASE("Benchmark: NLFT solver random basis families",
