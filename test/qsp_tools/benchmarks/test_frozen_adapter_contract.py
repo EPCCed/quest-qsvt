@@ -2008,7 +2008,34 @@ class FrozenAdapterContractTests(unittest.TestCase):
         self.assertIn("-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON", command)
         self.assertIn("-DCMAKE_EXE_LINKER_FLAGS=", command)
         self.assertIn("-DCMAKE_EXE_LINKER_FLAGS_RELEASE=", command)
+        self.assertEqual(
+            [arg for arg in command if arg.startswith("-DVCPKG_MANIFEST_INSTALL=")],
+            ["-DVCPKG_MANIFEST_INSTALL=OFF"],
+        )
         self.assertNotIn("0.2", " ".join(command))
+
+        project_command = frozen.project_configure_command(
+            source=Path("/source/api_0_3"),
+            build=Path("/build/project_0_3"),
+            install=Path("/install/api_0_3"),
+            cmake=Path("/usr/bin/cmake"),
+            ninja=Path("/usr/bin/ninja"),
+            toolchain=Path("/vcpkg/scripts/buildsystems/vcpkg.cmake"),
+            installed=Path("/vcpkg-installed"),
+            cxx=Path("/usr/bin/g++"),
+            triplet="x64-linux",
+            openmp=False,
+            release_flags=_RELEASE_FLAGS,
+            interprocedural_optimization=True,
+        )
+        self.assertEqual(
+            [
+                arg
+                for arg in project_command
+                if arg.startswith("-DVCPKG_MANIFEST_INSTALL=")
+            ],
+            ["-DVCPKG_MANIFEST_INSTALL=OFF"],
+        )
 
         openmp = frozen.adapter_configure_command(
             generation="0.4",
