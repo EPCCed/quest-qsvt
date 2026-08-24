@@ -125,7 +125,8 @@ template <typename Api, typename Pair>
 	auto result = NeutralPolynomial{
 			.offset = left.offset + right.offset,
 			.coefficients = std::vector<scalar_type>(
-					left.coefficients.size() + right.coefficients.size() - 1, {})};
+					left.coefficients.size() + right.coefficients.size() - 1,
+					scalar_type{})};
 	for (auto left_index = std::size_t{0}; left_index < left.coefficients.size();
 	     ++left_index) {
 		for (auto right_index = std::size_t{0};

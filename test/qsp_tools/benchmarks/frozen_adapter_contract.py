@@ -171,6 +171,7 @@ class _NinjaEdge:
 
 _ADAPTER_SOURCE_NAMES = {
     "CMakeLists.txt",
+    "ValidateSha256.cmake",
     "api_0_2.cpp",
     "api_0_2.hpp",
     "api_0_3.cpp",
@@ -3041,6 +3042,7 @@ def adapter_configure_command(
         f"-DVCPKG_INSTALLED_DIR={installed.resolve()}",
         f"-DVCPKG_TARGET_TRIPLET={triplet}",
         "-DVCPKG_MANIFEST_INSTALL=OFF",
+        f"-DCMAKE_PREFIX_PATH={prefix.resolve()}",
         f"-Dquest_qsvt_DIR={prefix.resolve() / 'lib/cmake/quest_qsvt'}",
         f"-DQUEST_QSVT_ADAPTER_PACKAGE_PREFIX={prefix.resolve()}",
         f"-DQUEST_QSVT_ADAPTER_API={generation}",

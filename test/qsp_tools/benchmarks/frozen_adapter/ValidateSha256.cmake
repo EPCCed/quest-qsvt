@@ -1,0 +1,6 @@
+function(quest_qsvt_benchmark_require_sha256 value label)
+  string(LENGTH "${value}" value_length)
+  if(NOT value_length EQUAL 64 OR NOT "${value}" MATCHES "^[0-9a-f]+$")
+    message(FATAL_ERROR "invalid ${label} SHA-256")
+  endif()
+endfunction()

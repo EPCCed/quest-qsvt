@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.28..4.1)
 
 project(quest_qsvt_nlft_frozen_adapter LANGUAGES CXX)
 
+include(ValidateSha256.cmake)
+
 foreach(required
         QUEST_QSVT_ADAPTER_API
         QUEST_QSVT_ADAPTER_PACKAGE_PREFIX
@@ -23,9 +25,8 @@ endif()
 if(NOT QUEST_QSVT_ADAPTER_FFT_BACKEND STREQUAL "POCKETFFT")
   message(FATAL_ERROR "frozen adapters require the PocketFFT package")
 endif()
-if(NOT QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256 MATCHES "^[0-9a-f]{64}$")
-  message(FATAL_ERROR "invalid build identity SHA-256")
-endif()
+quest_qsvt_benchmark_require_sha256(
+  "${QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256}" "build identity")
 
 set(quest_qsvt_DIR
     "${QUEST_QSVT_ADAPTER_PACKAGE_PREFIX}/lib/cmake/quest_qsvt"

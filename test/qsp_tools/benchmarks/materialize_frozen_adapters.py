@@ -213,7 +213,7 @@ def _source_files() -> list[Path]:
     adapter = sorted(
         path
         for path in _ADAPTER_SOURCE.iterdir()
-        if path.is_file() and path.suffix in {".cpp", ".hpp", ".txt"}
+        if path.is_file() and path.suffix in {".cmake", ".cpp", ".hpp", ".txt"}
     )
     neutral = [_NEUTRAL_SOURCE / name for name in _NEUTRAL_FILES]
     result = adapter + neutral

@@ -39,6 +39,14 @@ def _commit(repository: Path, content: str, message: str) -> str:
 
 
 class FrozenMaterializerTests(unittest.TestCase):
+    def test_adapter_source_bundle_includes_cmake_validation_helpers(self) -> None:
+        self.assertEqual(
+            {str(path.resolve()) for path in materializer._source_files()},
+            materializer.contract._expected_adapter_sources(
+                materializer._ADAPTER_SOURCE
+            ),
+        )
+
     def test_materialize_one_returns_the_attested_dependency_identity(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             workspace = Path(temporary)

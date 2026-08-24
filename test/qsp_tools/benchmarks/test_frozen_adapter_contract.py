@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -350,6 +351,34 @@ def _description(generation: str, identity: str = "a" * 64) -> dict[str, object]
 
 
 class FrozenAdapterContractTests(unittest.TestCase):
+    def test_cmake_sha256_validator_is_exact(self) -> None:
+        validator = (
+            Path(__file__).resolve().parent
+            / "frozen_adapter/ValidateSha256.cmake"
+        )
+        cmake = shutil.which("cmake")
+        self.assertIsNotNone(cmake)
+        with tempfile.TemporaryDirectory() as temporary:
+            script = Path(temporary) / "validate.cmake"
+
+            def validate(value: str) -> subprocess.CompletedProcess[str]:
+                script.write_text(
+                    f'include("{validator.as_posix()}")\n'
+                    f'quest_qsvt_benchmark_require_sha256("{value}" "build identity")\n'
+                )
+                return subprocess.run(
+                    [str(cmake), "-P", str(script)],
+                    text=True,
+                    capture_output=True,
+                )
+
+            self.assertEqual(validate("a" * 64).returncode, 0)
+            for invalid in ("a" * 63, "a" * 65, "A" + "a" * 63, "g" + "a" * 63):
+                with self.subTest(invalid=invalid):
+                    result = validate(invalid)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("invalid build identity SHA-256", result.stderr)
+
     def test_definition_tokens_accept_only_quoted_header_literals(self) -> None:
         """Catches rejecting CMake's safe header-probe definition or shell injection."""
 
@@ -1997,6 +2026,7 @@ class FrozenAdapterContractTests(unittest.TestCase):
         )
         self.assertIn("-DQUEST_QSVT_ADAPTER_API=0.3", command)
         self.assertIn("-Dquest_qsvt_DIR=/install/api_0_3/lib/cmake/quest_qsvt", command)
+        self.assertIn("-DCMAKE_PREFIX_PATH=/install/api_0_3", command)
         self.assertIn("-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON", command)
         self.assertIn("-DCMAKE_DISABLE_FIND_PACKAGE_MPI=ON", command)
         self.assertIn("-DBUILD_SHARED_LIBS=OFF", command)
