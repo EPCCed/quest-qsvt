@@ -33,7 +33,13 @@ COMPARISON_CLASSES = (
 EXECUTOR_KINDS = ("sequenced", "openmp", "hpx")
 FFT_BACKENDS = ("pocketfft", "fftw")
 TASK_RUNTIMES = ("none", "openmp", "hpx")
+INSTRUMENTATION_KINDS = ("none", "profiling")
 RECORD_KINDS = ("timing", "rss", "profile")
+ENVIRONMENT_POLICY_ID = "nlft-sanitized-environment-v1"
+RSS_CONTROL_SCHEMA = "nlft-rss-control-1"
+RSS_LAUNCH_ORDER = "alternating-control-case-v1"
+PROFILE_SIDECAR_SCHEMA_VERSION = 1
+CPU_SET_SIZE = 1024
 
 SCOPE_CONTRACTS: dict[str, dict[str, Any]] = {
     "inverse_only": {
@@ -120,6 +126,9 @@ _MANIFEST_KEYS = {
     "scope_contracts",
     "comparisons",
     "artifacts",
+    "measurement_tools",
+    "rss_plans",
+    "profile_plans",
     "cases",
     "expected_invalid",
 }
@@ -180,6 +189,8 @@ _BUILD_KEYS = {
     "cplusplus",
     "binary_sha256",
     "build_stamp_sha256",
+    "instrumentation_kind",
+    "allocator_identity_sha256",
     "provenance",
 }
 _PROVENANCE_KEYS = {"host", "compiler", "build", "runtime"}
@@ -232,7 +243,58 @@ _VCPKG_PROVENANCE_KEYS = {
 }
 _FILE_IDENTITY_KEYS = {"path", "sha256"}
 _RUNTIME_IDENTITY_KEYS = {"kind", "name", "version", "absolute_path", "sha256"}
-_RUN_KEYS = {"id", "build_id", "executor", "affinity"}
+_RUN_KEYS = {
+    "id",
+    "build_id",
+    "executor",
+    "affinity",
+    "record_kinds",
+    "environment",
+}
+_ENVIRONMENT_KEYS = {"policy_id", "variables", "sha256"}
+_MEASUREMENT_TOOL_KEYS = {
+    "id",
+    "adapter_kind",
+    "invocation",
+    "absolute_path",
+    "resolved_path",
+    "version",
+    "version_output_sha256",
+    "binary_sha256",
+    "native_unit",
+}
+_RSS_PLAN_KEYS = {
+    "id",
+    "run_id",
+    "case_id",
+    "scope_contract_id",
+    "pair_count",
+    "measurement_tool_id",
+    "launch_order",
+    "control_contract",
+}
+_RSS_CONTROL_KEYS = {
+    "schema_version",
+    "input_admission",
+    "runtime_initialization",
+    "execution_count",
+    "validation_count",
+}
+_PROFILE_PLAN_KEYS = {
+    "id",
+    "run_id",
+    "case_id",
+    "scope_contract_id",
+    "profiler",
+    "process_shard",
+}
+_PROFILER_KEYS = {
+    "name",
+    "sidecar_schema_version",
+    "format",
+    "configuration_sha256",
+}
+_PROCESS_SHARD_KEYS = {"mpi_enabled", "rank", "size"}
 _EXECUTOR_KEYS = {
     "kind",
     "requested_workers",
@@ -423,8 +485,48 @@ def _unique_strings(
 
 
 def canonical_sha256(value: Any) -> str:
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    encoded = json.dumps(
+        value,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def parse_cpu_affinity_ranges(
+    value: Any, *, where: str = "affinity"
+) -> tuple[tuple[int, int], ...]:
+    """Return canonical CPU ranges after bounding them to ``CPU_SETSIZE``."""
+
+    affinity = _string(value, where)
+    if not affinity.startswith("cpu-set:"):
+        raise ValidationError(f"{where} must use canonical cpu-set syntax")
+    payload = affinity.removeprefix("cpu-set:")
+    if not payload:
+        raise ValidationError(f"{where} CPU set is empty")
+    ranges: list[tuple[int, int]] = []
+    previous_upper: int | None = None
+    for component in payload.split(","):
+        match = re.fullmatch(r"(0|[1-9][0-9]*)(?:-(0|[1-9][0-9]*))?", component)
+        if match is None:
+            raise ValidationError(f"{where} CPU set is malformed")
+        lower = int(match.group(1))
+        upper = lower if match.group(2) is None else int(match.group(2))
+        if upper < lower:
+            raise ValidationError(f"{where} CPU set descends")
+        if upper >= CPU_SET_SIZE:
+            raise ValidationError(
+                f"{where} CPU index is outside the supported range"
+            )
+        if match.group(2) is not None and lower == upper:
+            raise ValidationError(f"{where} CPU set is not canonical")
+        if previous_upper is not None and lower <= previous_upper + 1:
+            raise ValidationError(f"{where} CPU set overlaps or is not canonical")
+        ranges.append((lower, upper))
+        previous_upper = upper
+    return tuple(ranges)
 
 
 def _sha256_file(path: Path, label: str) -> str:
@@ -737,6 +839,12 @@ def _validate_build(
         raise ValidationError(f"{where}.fft_backend is not implemented")
     _hash(build["binary_sha256"], f"{where}.binary_sha256")
     _hash(build["build_stamp_sha256"], f"{where}.build_stamp_sha256")
+    if build["instrumentation_kind"] not in INSTRUMENTATION_KINDS:
+        raise ValidationError(f"{where}.instrumentation_kind is unsupported")
+    _hash(
+        build["allocator_identity_sha256"],
+        f"{where}.allocator_identity_sha256",
+    )
     _validate_provenance(build["provenance"], build["task_runtime"], f"{where}.provenance")
     return build
 
@@ -762,6 +870,51 @@ def _validate_executor(value: Any, where: str) -> dict[str, Any]:
     return executor
 
 
+def canonical_run_environment(executor: dict[str, Any]) -> dict[str, Any]:
+    """Return the closed child environment contract for one executor."""
+
+    variables = {"LC_ALL": "C"}
+    if executor["kind"] == "openmp":
+        requested = executor["requested_workers"]
+        if isinstance(requested, bool) or not isinstance(requested, int) or requested < 1:
+            raise ValidationError("OpenMP run environment needs a positive worker count")
+        variables.update(
+            {
+                "OMP_DYNAMIC": "FALSE",
+                "OMP_NUM_THREADS": str(requested),
+            }
+        )
+    identity = {
+        "policy_id": ENVIRONMENT_POLICY_ID,
+        "variables": variables,
+    }
+    return {**identity, "sha256": canonical_sha256(identity)}
+
+
+def _validate_environment(
+    value: Any, executor: dict[str, Any], where: str
+) -> dict[str, Any]:
+    environment = _exact_keys(value, _ENVIRONMENT_KEYS, where)
+    _string(environment["policy_id"], f"{where}.policy_id")
+    variables = environment["variables"]
+    if not isinstance(variables, dict):
+        raise ValidationError(f"{where}.variables must be an object")
+    for key, variable_value in variables.items():
+        _string(key, f"{where}.variables key")
+        _string(variable_value, f"{where}.variables.{key}")
+    _hash(environment["sha256"], f"{where}.sha256")
+    identity = {
+        "policy_id": environment["policy_id"],
+        "variables": variables,
+    }
+    if environment["sha256"] != canonical_sha256(identity):
+        raise ValidationError(f"{where} SHA-256 is not canonical")
+    expected = canonical_run_environment(executor)
+    if environment != expected:
+        raise ValidationError(f"{where} disagrees with the sanitized executor policy")
+    return environment
+
+
 def _validate_run(
     value: Any,
     index: int,
@@ -775,7 +928,14 @@ def _validate_run(
     if build_id not in builds:
         raise ValidationError(f"{where}.build_id is unknown")
     executor = _validate_executor(run["executor"], f"{where}.executor")
-    _string(run["affinity"], f"{where}.affinity")
+    parse_cpu_affinity_ranges(run["affinity"], where=f"{where}.affinity")
+    record_kinds = _unique_strings(
+        run["record_kinds"], f"{where}.record_kinds", allowed=RECORD_KINDS
+    )
+    expected_order = [kind for kind in RECORD_KINDS if kind in record_kinds]
+    if record_kinds != expected_order:
+        raise ValidationError(f"{where}.record_kinds must use canonical order")
+    _validate_environment(run["environment"], executor, f"{where}.environment")
     build = builds[build_id]
     implementation = implementations[build["implementation_id"]]
     if executor["kind"] not in implementation["capabilities"]["executor_kinds"]:
@@ -787,6 +947,15 @@ def _validate_run(
     }[build["task_runtime"]]
     if executor["kind"] not in allowed_executor_kinds:
         raise ValidationError(f"{where}.executor.kind disagrees with task_runtime")
+    instrumentation = build["instrumentation_kind"]
+    if instrumentation == "profiling" and record_kinds != ["profile"]:
+        raise ValidationError(
+            f"{where} profiling builds require exactly the profile record kind"
+        )
+    if instrumentation == "none" and "profile" in record_kinds:
+        raise ValidationError(
+            f"{where} uninstrumented builds cannot publish profile records"
+        )
     return run
 
 
@@ -822,6 +991,8 @@ def _validate_comparison(
     target_id = _string(comparison["target_run_id"], f"{where}.target_run_id")
     if target_id not in runs:
         raise ValidationError(f"{where}.target_run_id is unknown")
+    if "timing" not in runs[target_id]["record_kinds"]:
+        raise ValidationError(f"{where}.target_run_id must be timing-capable")
     reference_id = comparison["reference_run_id"]
     if comparison_class == "candidate_only":
         if reference_id is not None:
@@ -830,6 +1001,8 @@ def _validate_comparison(
         reference_id = _string(reference_id, f"{where}.reference_run_id")
         if reference_id not in runs or reference_id == target_id:
             raise ValidationError(f"{where}.reference_run_id is invalid")
+        if "timing" not in runs[reference_id]["record_kinds"]:
+            raise ValidationError(f"{where}.reference_run_id must be timing-capable")
     scopes = _unique_strings(
         comparison["scope_contract_ids"],
         f"{where}.scope_contract_ids",
@@ -864,6 +1037,169 @@ def _validate_comparison(
             if scope not in reference_impl["capabilities"]["scope_contract_ids"]:
                 raise ValidationError(f"{where} reference does not support scope {scope}")
     return comparison
+
+
+def _validate_measurement_tool(value: Any, index: int) -> dict[str, Any]:
+    where = f"manifest.measurement_tools[{index}]"
+    tool = _exact_keys(value, _MEASUREMENT_TOOL_KEYS, where)
+    _string(tool["id"], f"{where}.id")
+    if tool["adapter_kind"] != "gnu-time-v1":
+        raise ValidationError(f"{where}.adapter_kind is unsupported")
+    if tool["invocation"] != ["-v", "-o", "{report}", "--"]:
+        raise ValidationError(f"{where}.invocation must use the GNU Time v1 contract")
+    absolute = _absolute_path(tool["absolute_path"], f"{where}.absolute_path")
+    resolved = _absolute_path(tool["resolved_path"], f"{where}.resolved_path")
+    if Path(absolute) != Path(resolved):
+        raise ValidationError(f"{where} absolute and resolved paths must agree")
+    _string(tool["version"], f"{where}.version")
+    _hash(tool["version_output_sha256"], f"{where}.version_output_sha256")
+    _hash(tool["binary_sha256"], f"{where}.binary_sha256")
+    if tool["native_unit"] != "KiB":
+        raise ValidationError(f"{where}.native_unit must be KiB")
+    return tool
+
+
+def _validate_selected_leaf(
+    *,
+    run: dict[str, Any],
+    case_id: Any,
+    scope: Any,
+    record_kind: str,
+    cases: dict[str, dict[str, Any]],
+    builds: dict[str, dict[str, Any]],
+    implementations: dict[str, dict[str, Any]],
+    expected_invalid: Collection[str],
+    where: str,
+) -> tuple[str, str]:
+    selected_case = _string(case_id, f"{where}.case_id")
+    if selected_case not in cases:
+        raise ValidationError(f"{where}.case_id is unknown")
+    selected_scope = _string(scope, f"{where}.scope_contract_id")
+    if selected_scope not in SCOPES:
+        raise ValidationError(f"{where}.scope_contract_id is unsupported")
+    if record_kind not in run["record_kinds"]:
+        raise ValidationError(f"{where}.run_id does not declare {record_kind}")
+    build = builds[run["build_id"]]
+    implementation = implementations[build["implementation_id"]]
+    if selected_scope not in implementation["capabilities"]["scope_contract_ids"]:
+        raise ValidationError(f"{where} selects an unsupported scope")
+    if expects_admission_error(cases[selected_case], selected_scope, expected_invalid):
+        raise ValidationError(f"{where} selects an expected-invalid leaf")
+    return selected_case, selected_scope
+
+
+def _validate_rss_plan(
+    value: Any,
+    index: int,
+    *,
+    runs: dict[str, dict[str, Any]],
+    builds: dict[str, dict[str, Any]],
+    implementations: dict[str, dict[str, Any]],
+    cases: dict[str, dict[str, Any]],
+    expected_invalid: Collection[str],
+    tools: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    where = f"manifest.rss_plans[{index}]"
+    plan = _exact_keys(value, _RSS_PLAN_KEYS, where)
+    _string(plan["id"], f"{where}.id")
+    run_id = _string(plan["run_id"], f"{where}.run_id")
+    if run_id not in runs:
+        raise ValidationError(f"{where}.run_id is unknown")
+    _validate_selected_leaf(
+        run=runs[run_id],
+        case_id=plan["case_id"],
+        scope=plan["scope_contract_id"],
+        record_kind="rss",
+        cases=cases,
+        builds=builds,
+        implementations=implementations,
+        expected_invalid=expected_invalid,
+        where=where,
+    )
+    _integer(plan["pair_count"], f"{where}.pair_count", 1)
+    tool_id = _string(plan["measurement_tool_id"], f"{where}.measurement_tool_id")
+    if tool_id not in tools:
+        raise ValidationError(f"{where}.measurement_tool_id is unknown")
+    if plan["launch_order"] != RSS_LAUNCH_ORDER:
+        raise ValidationError(f"{where}.launch_order is unsupported")
+    control = _exact_keys(
+        plan["control_contract"], _RSS_CONTROL_KEYS, f"{where}.control_contract"
+    )
+    expected_control = {
+        "schema_version": RSS_CONTROL_SCHEMA,
+        "input_admission": True,
+        "runtime_initialization": True,
+        "execution_count": 0,
+        "validation_count": 0,
+    }
+    if control != expected_control:
+        raise ValidationError(f"{where}.control_contract is not the fixed no-work control")
+    return plan
+
+
+def _validate_profile_plan(
+    value: Any,
+    index: int,
+    *,
+    runs: dict[str, dict[str, Any]],
+    builds: dict[str, dict[str, Any]],
+    implementations: dict[str, dict[str, Any]],
+    cases: dict[str, dict[str, Any]],
+    expected_invalid: Collection[str],
+) -> dict[str, Any]:
+    where = f"manifest.profile_plans[{index}]"
+    plan = _exact_keys(value, _PROFILE_PLAN_KEYS, where)
+    _string(plan["id"], f"{where}.id")
+    run_id = _string(plan["run_id"], f"{where}.run_id")
+    if run_id not in runs:
+        raise ValidationError(f"{where}.run_id is unknown")
+    _validate_selected_leaf(
+        run=runs[run_id],
+        case_id=plan["case_id"],
+        scope=plan["scope_contract_id"],
+        record_kind="profile",
+        cases=cases,
+        builds=builds,
+        implementations=implementations,
+        expected_invalid=expected_invalid,
+        where=where,
+    )
+    profiler = _exact_keys(plan["profiler"], _PROFILER_KEYS, f"{where}.profiler")
+    if (
+        profiler["name"] != "caliper"
+        or profiler["sidecar_schema_version"] != PROFILE_SIDECAR_SCHEMA_VERSION
+        or profiler["format"] != "cali"
+    ):
+        raise ValidationError(f"{where}.profiler is unsupported")
+    _hash(profiler["configuration_sha256"], f"{where}.profiler.configuration_sha256")
+    shard = _exact_keys(
+        plan["process_shard"], _PROCESS_SHARD_KEYS, f"{where}.process_shard"
+    )
+    mpi_enabled = _boolean(shard["mpi_enabled"], f"{where}.process_shard.mpi_enabled")
+    rank = _integer(shard["rank"], f"{where}.process_shard.rank")
+    size = _integer(shard["size"], f"{where}.process_shard.size", 1)
+    if rank >= size or (not mpi_enabled and (rank != 0 or size != 1)):
+        raise ValidationError(f"{where}.process_shard is inconsistent")
+    return plan
+
+
+def _validate_optional_unique_records(
+    values: Any,
+    where: str,
+    validator: Callable[[Any, int], dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    if not isinstance(values, list):
+        raise ValidationError(f"{where} must be an array")
+    records: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for index, value in enumerate(values):
+        record = validator(value, index)
+        record_id = record["id"]
+        if record_id in by_id:
+            raise ValidationError(f"duplicate {where} id: {record_id}")
+        by_id[record_id] = record
+        records.append(record)
+    return records, by_id
 
 
 def _unique_records(
@@ -951,6 +1287,7 @@ def _validate_manifest(value: Any, manifest_path: Path) -> dict[str, Any]:
         or manifest["expected_invalid"] != derived_invalid
     ):
         raise ValidationError("manifest.expected_invalid disagrees with corpus evidence")
+    cases_by_id = {case["case_id"]: case for case in cases}
 
     implementation_records, implementations = _unique_records(
         manifest["implementations"], "manifest.implementations", _validate_implementation
@@ -975,6 +1312,78 @@ def _validate_manifest(value: Any, manifest_path: Path) -> dict[str, Any]:
         "manifest.comparisons",
         lambda item, index: _validate_comparison(item, index, runs, builds, implementations),
     )
+
+    measurement_tool_records, measurement_tools = _validate_optional_unique_records(
+        manifest["measurement_tools"],
+        "manifest.measurement_tools",
+        _validate_measurement_tool,
+    )
+    rss_records, rss_plans = _validate_optional_unique_records(
+        manifest["rss_plans"],
+        "manifest.rss_plans",
+        lambda item, index: _validate_rss_plan(
+            item,
+            index,
+            runs=runs,
+            builds=builds,
+            implementations=implementations,
+            cases=cases_by_id,
+            expected_invalid=manifest["expected_invalid"],
+            tools=measurement_tools,
+        ),
+    )
+    profile_records, profile_plans = _validate_optional_unique_records(
+        manifest["profile_plans"],
+        "manifest.profile_plans",
+        lambda item, index: _validate_profile_plan(
+            item,
+            index,
+            runs=runs,
+            builds=builds,
+            implementations=implementations,
+            cases=cases_by_id,
+            expected_invalid=manifest["expected_invalid"],
+        ),
+    )
+    duplicate_plan_ids = set(rss_plans) & set(profile_plans)
+    if duplicate_plan_ids:
+        raise ValidationError(
+            f"measurement plan IDs must be globally unique: {sorted(duplicate_plan_ids)}"
+        )
+    profile_groups: dict[str, tuple[int, list[int]]] = {}
+    for profile_plan in profile_records:
+        shard = profile_plan["process_shard"]
+        group_id = canonical_sha256(
+            {
+                "run_id": profile_plan["run_id"],
+                "case_id": profile_plan["case_id"],
+                "scope_contract_id": profile_plan["scope_contract_id"],
+                "profiler": profile_plan["profiler"],
+                "mpi_enabled": shard["mpi_enabled"],
+                "size": shard["size"],
+            }
+        )
+        size, ranks = profile_groups.setdefault(group_id, (shard["size"], []))
+        if size != shard["size"]:
+            raise ValidationError("profile process group size is inconsistent")
+        ranks.append(shard["rank"])
+    for size, ranks in profile_groups.values():
+        if sorted(ranks) != list(range(size)):
+            raise ValidationError("profile process group must declare complete ranks")
+    rss_run_ids = {plan["run_id"] for plan in rss_records}
+    profile_run_ids = {plan["run_id"] for plan in profile_records}
+    for run in run_records:
+        if ("rss" in run["record_kinds"]) != (run["id"] in rss_run_ids):
+            raise ValidationError(
+                f"run {run['id']} RSS capability requires at least one explicit plan"
+            )
+        if ("profile" in run["record_kinds"]) != (run["id"] in profile_run_ids):
+            raise ValidationError(
+                f"run {run['id']} profile capability requires at least one explicit plan"
+            )
+    referenced_tools = {plan["measurement_tool_id"] for plan in rss_records}
+    if referenced_tools != set(measurement_tools):
+        raise ValidationError("measurement tools must be referenced by RSS plans")
 
     for comparison in comparison_records:
         if comparison["comparison_class"] not in GATING_COMPARISON_CLASSES:
@@ -1013,6 +1422,9 @@ def _validate_manifest(value: Any, manifest_path: Path) -> dict[str, Any]:
     manifest["runs"] = run_records
     manifest["scope_contracts"] = scope_records
     manifest["comparisons"] = comparison_records
+    manifest["measurement_tools"] = measurement_tool_records
+    manifest["rss_plans"] = rss_records
+    manifest["profile_plans"] = profile_records
     if not comparisons or not scopes:
         raise ValidationError("manifest comparisons and scope contracts must not be empty")
     return manifest
@@ -1094,6 +1506,8 @@ def _validate_row(
     if run_id not in runs:
         raise ValidationError(f"{where}.run_id is unknown")
     run = runs[run_id]
+    if "timing" not in run["record_kinds"]:
+        raise ValidationError(f"{where}.run_id is not timing-capable")
     build = builds[run["build_id"]]
     implementation = implementations[build["implementation_id"]]
     if row["build_id"] != build["id"]:
@@ -1241,14 +1655,20 @@ def _validate_raw_comparison_inputs(
                     )
 
 
+def load_manifest(manifest_path: str | Path) -> dict[str, Any]:
+    """Load and authoritatively validate one schema-0.4 campaign manifest."""
+
+    manifest_file = Path(manifest_path)
+    return _validate_manifest(_read_json(manifest_file), manifest_file)
+
+
 def load_campaign(
     manifest_path: str | Path,
     results_path: str | Path,
     *,
     allow_partial: bool = False,
 ) -> Campaign:
-    manifest_file = Path(manifest_path)
-    manifest = _validate_manifest(_read_json(manifest_file), manifest_file)
+    manifest = load_manifest(manifest_path)
     implementations = {item["id"]: item for item in manifest["implementations"]}
     builds = {item["id"]: item for item in manifest["builds"]}
     runs = {item["id"]: item for item in manifest["runs"]}
@@ -1274,6 +1694,7 @@ def load_campaign(
     expected = {
         (run["id"], case["case_id"], scope)
         for run in manifest["runs"]
+        if "timing" in run["record_kinds"]
         for case in manifest["cases"]
         for scope in implementations[builds[run["build_id"]]["implementation_id"]][
             "capabilities"

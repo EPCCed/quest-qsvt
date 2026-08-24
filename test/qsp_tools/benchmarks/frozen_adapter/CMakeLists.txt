@@ -59,6 +59,7 @@ target_sources(
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_immutable_io.hpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_input_bundle.hpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_measurement.hpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_process.hpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_schema_io.hpp")
 target_compile_features(nlft_bench_frozen_adapter PRIVATE cxx_std_23)
 target_compile_definitions(

@@ -111,6 +111,14 @@ class CampaignContract04Tests(unittest.TestCase):
             tuple(getattr(contract, "EXECUTOR_KINDS", ())),
             ("sequenced", "openmp", "hpx"),
         )
+        self.assertEqual(
+            tuple(getattr(contract, "INSTRUMENTATION_KINDS", ())),
+            ("none", "profiling"),
+        )
+        self.assertEqual(
+            tuple(getattr(contract, "RECORD_KINDS", ())),
+            ("timing", "rss", "profile"),
+        )
 
     def test_fixture_separates_build_identity_from_worker_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,10 +140,34 @@ class CampaignContract04Tests(unittest.TestCase):
                 "scope_contracts",
                 "comparisons",
                 "artifacts",
+                "measurement_tools",
+                "rss_plans",
+                "profile_plans",
                 "cases",
                 "expected_invalid",
             },
         )
+        self.assertEqual(manifest["measurement_tools"], [])
+        self.assertEqual(manifest["rss_plans"], [])
+        self.assertEqual(manifest["profile_plans"], [])
+        self.assertTrue(
+            all(build["instrumentation_kind"] == "none" for build in manifest["builds"])
+        )
+        self.assertTrue(
+            all(len(build["allocator_identity_sha256"]) == 64 for build in manifest["builds"])
+        )
+        for run in manifest["runs"]:
+            self.assertEqual(run["record_kinds"], ["timing"])
+            self.assertEqual(run["environment"]["variables"]["LC_ALL"], "C")
+            self.assertEqual(
+                run["environment"]["sha256"],
+                contract.canonical_sha256(
+                    {
+                        "policy_id": run["environment"]["policy_id"],
+                        "variables": run["environment"]["variables"],
+                    }
+                ),
+            )
         run_one = next(run for run in manifest["runs"] if run["id"] == "candidate-1")
         run_four = next(run for run in manifest["runs"] if run["id"] == "candidate-4")
         self.assertEqual(run_one["build_id"], run_four["build_id"])

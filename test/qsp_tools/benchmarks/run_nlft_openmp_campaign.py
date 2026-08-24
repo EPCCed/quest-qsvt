@@ -10,15 +10,20 @@ import json
 import os
 import platform
 import re
+import selectors
 import shlex
+import stat
 import struct
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import campaign_sidecars as sidecars
 import campaign_validation as contract
 import frozen_adapter_contract as frozen_adapter
 import input_generator_contract as generator_contract
@@ -60,6 +65,26 @@ _UNSAFE_LOADER_VARIABLES = {
     "DYLD_FORCE_FLAT_NAMESPACE",
     "DYLD_INSERT_LIBRARIES",
 }
+_UNDECLARED_RUNTIME_PREFIXES = (
+    "OMP_",
+    "KMP_",
+    "GOMP_",
+    "HPX_",
+    "TBB_",
+    "MIMALLOC_",
+    "TCMALLOC_",
+    "JEMALLOC_",
+    "MALLOC_",
+    "OPENBLAS_",
+    "MKL_",
+    "BLIS_",
+    "VECLIB_",
+    "NUMEXPR_",
+)
+_UNDECLARED_RUNTIME_VARIABLES = {
+    "GLIBC_TUNABLES",
+    "MALLOC_CONF",
+}
 
 _BUILD_DESCRIPTION_KEYS = {
     "schema_version",
@@ -70,6 +95,8 @@ _BUILD_DESCRIPTION_KEYS = {
     "uses_openmp",
     "cutoffs",
     "fft_backend",
+    "instrumentation_kind",
+    "allocator_identity_sha256",
     "cplusplus",
 }
 _BUILD_CUTOFF_KEYS = {
@@ -85,8 +112,23 @@ _BUILD_STAMP_KEYS = {
     "build_identity_sha256",
     "executable",
     "describe",
+    "measurement_contract",
 }
 _EXECUTABLE_IDENTITY_KEYS = {"absolute_path", "sha256"}
+_MEASUREMENT_CONTRACT_KEYS = {
+    "instrumentation_kind",
+    "allocator",
+    "allocator_identity_sha256",
+}
+_ALLOCATOR_KEYS = {
+    "schema_version",
+    "kind",
+    "provider",
+    "version",
+    "library",
+    "configuration",
+}
+_ALLOCATOR_LIBRARY_KEYS = {"absolute_path", "sha256"}
 _BUNDLE_GENERATOR_KEYS = {
     "implementation_id",
     "commit",
@@ -130,10 +172,175 @@ _INPUT_EVIDENCE_SCHEMA = "nlft-input-1"
 _MAXIMUM_INVENTORY_BYTES = 16 << 20
 _COMMON_WORK_LIMIT = 1 << 33
 _COMMON_WORKSPACE_LIMIT = 1 << 30
+_RAW_CHANNEL_LIMIT = 1 << 20
 
 
 class CampaignRunError(RuntimeError):
     """The live environment or requested run disagrees with the manifest."""
+
+
+@dataclass(frozen=True)
+class BoundedCapture:
+    prefix: bytes
+    observed_bytes: int
+
+    @property
+    def truncated(self) -> bool:
+        return self.observed_bytes > len(self.prefix)
+
+
+@dataclass(frozen=True)
+class ChildCapture:
+    returncode: int
+    stdout: BoundedCapture
+    stderr: BoundedCapture
+
+
+def read_bounded_file(
+    path: Path, *, limit: int = _RAW_CHANNEL_LIMIT
+) -> BoundedCapture:
+    """Read one stable regular file while retaining only a bounded prefix."""
+
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= _RAW_CHANNEL_LIMIT
+    ):
+        raise CampaignRunError("captured file limit exceeds the fixed channel cap")
+
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        raise CampaignRunError(f"cannot open captured file {path}: {error}") from error
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode) or before.st_size < 0:
+            raise CampaignRunError(f"captured path is not a regular file: {path}")
+        prefix = bytearray()
+        remaining = min(before.st_size, limit)
+        while remaining:
+            block = os.read(descriptor, min(remaining, 64 * 1024))
+            if not block:
+                raise CampaignRunError(f"captured file changed while reading: {path}")
+            prefix.extend(block)
+            remaining -= len(block)
+        after = os.fstat(descriptor)
+    finally:
+        os.close(descriptor)
+    identity_fields = (
+        "st_dev",
+        "st_ino",
+        "st_mode",
+        "st_size",
+        "st_mtime_ns",
+        "st_ctime_ns",
+    )
+    if any(getattr(before, field) != getattr(after, field) for field in identity_fields):
+        raise CampaignRunError(f"captured file changed while reading: {path}")
+    return BoundedCapture(bytes(prefix), before.st_size)
+
+
+def read_child_evidence(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Read one bounded child document and classify structural failures."""
+
+    try:
+        capture = read_bounded_file(path)
+    except CampaignRunError as error:
+        if isinstance(error.__cause__, FileNotFoundError):
+            return None, "rss.child_evidence_missing"
+        return None, "rss.child_evidence_malformed"
+    if capture.truncated or b"\0" in capture.prefix or not capture.prefix.endswith(b"\n"):
+        return None, "rss.child_evidence_malformed"
+    try:
+        text = capture.prefix.decode("utf-8")
+        decoder = json.JSONDecoder(object_pairs_hook=contract._strict_object)
+        stripped = text.lstrip()
+        value, end = decoder.raw_decode(stripped)
+        remainder = stripped[end:].strip()
+        if remainder:
+            try:
+                decoder.raw_decode(remainder)
+            except (json.JSONDecodeError, contract.ValidationError):
+                return None, "rss.child_evidence_malformed"
+            return None, "rss.child_evidence_multiple"
+    except (UnicodeDecodeError, json.JSONDecodeError, contract.ValidationError):
+        return None, "rss.child_evidence_malformed"
+    if not isinstance(value, dict):
+        return None, "rss.child_evidence_malformed"
+    return value, None
+
+
+def execute_bounded_child(
+    command: list[str],
+    *,
+    environment: dict[str, str],
+    affinity: set[int],
+    limit: int = _RAW_CHANNEL_LIMIT,
+    popen_factory: Callable[..., Any] = subprocess.Popen,
+) -> ChildCapture:
+    """Run one child while draining both pipes and retaining bounded prefixes."""
+
+    if (
+        not command
+        or not affinity
+        or isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= _RAW_CHANNEL_LIMIT
+    ):
+        raise CampaignRunError("bounded child launch contract is invalid")
+
+    def apply_affinity() -> None:
+        os.sched_setaffinity(0, affinity)
+
+    try:
+        process = popen_factory(
+            command,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
+            preexec_fn=apply_affinity,
+        )
+    except OSError as error:
+        raise CampaignRunError(f"cannot launch RSS child: {error}") from error
+    if process.stdout is None or process.stderr is None:
+        process.kill()
+        process.wait()
+        raise CampaignRunError("RSS child pipes are unavailable")
+
+    streams = {process.stdout: [bytearray(), 0], process.stderr: [bytearray(), 0]}
+    selector = selectors.DefaultSelector()
+    try:
+        for stream in streams:
+            selector.register(stream, selectors.EVENT_READ)
+        while selector.get_map():
+            for key, _ in selector.select():
+                stream = key.fileobj
+                try:
+                    block = os.read(stream.fileno(), 64 * 1024)
+                except OSError as error:
+                    process.kill()
+                    process.wait()
+                    raise CampaignRunError(f"cannot drain RSS child output: {error}") from error
+                if not block:
+                    selector.unregister(stream)
+                    stream.close()
+                    continue
+                prefix, observed = streams[stream]
+                streams[stream][1] = observed + len(block)
+                if len(prefix) < limit:
+                    prefix.extend(block[: limit - len(prefix)])
+        returncode = process.wait()
+    finally:
+        selector.close()
+    stdout_prefix, stdout_observed = streams[process.stdout]
+    stderr_prefix, stderr_observed = streams[process.stderr]
+    return ChildCapture(
+        returncode=int(returncode),
+        stdout=BoundedCapture(bytes(stdout_prefix), int(stdout_observed)),
+        stderr=BoundedCapture(bytes(stderr_prefix), int(stderr_observed)),
+    )
 
 
 def inspect_live_host(
@@ -278,7 +485,8 @@ def _ambient_environment_keys(environment: dict[str, str]) -> set[str]:
     return {
         key
         for key in environment
-        if key.startswith(("OMP_", "KMP_", "GOMP_", "HPX_"))
+        if key.startswith(_UNDECLARED_RUNTIME_PREFIXES)
+        or key in _UNDECLARED_RUNTIME_VARIABLES
         or key in _AMBIENT_BUILD_VARIABLES
         or key in _UNSAFE_LOADER_VARIABLES
         or key.startswith(("LD_", "DYLD_"))
@@ -286,21 +494,129 @@ def _ambient_environment_keys(environment: dict[str, str]) -> set[str]:
 
 
 def campaign_environment(
-    inherited: dict[str, str], executor: dict[str, Any]
+    inherited: dict[str, str],
+    executor: dict[str, Any],
+    declared: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     unexpected = _ambient_environment_keys(inherited)
     if unexpected:
         raise CampaignRunError(
             f"inherited campaign environment is not clean: {sorted(unexpected)}"
         )
-    result = dict(inherited)
-    if executor["kind"] == "openmp":
-        requested = executor["requested_workers"]
-        if not isinstance(requested, int) or isinstance(requested, bool) or requested < 1:
-            raise CampaignRunError("OpenMP requested worker count must be positive")
-        result["OMP_DYNAMIC"] = "FALSE"
-        result["OMP_NUM_THREADS"] = str(requested)
-    return result
+    try:
+        expected = contract.canonical_run_environment(executor)
+    except contract.ValidationError as error:
+        raise CampaignRunError(str(error)) from error
+    if declared is not None and declared != expected:
+        raise CampaignRunError("declared campaign environment disagrees with executor")
+    # Executables and tools are passed by absolute path. Deliberately do not
+    # copy PATH, locale, loader, compiler, allocator, or ambient runtime state.
+    return dict(expected["variables"])
+
+
+def _measurement_tool_version(path: Path) -> bytes:
+    try:
+        completed = subprocess.run(
+            [str(path), "--version"],
+            check=False,
+            capture_output=True,
+            env={"LC_ALL": "C"},
+        )
+    except OSError as error:
+        raise CampaignRunError(f"cannot execute measurement tool: {error}") from error
+    if completed.returncode != 0 or completed.stderr:
+        raise CampaignRunError("measurement tool version probe failed")
+    return bytes(completed.stdout)
+
+
+def attest_measurement_tool(
+    tool: dict[str, Any],
+    *,
+    version_runner: Callable[[Path], bytes] = _measurement_tool_version,
+) -> dict[str, Any]:
+    """Re-attest one manifest-declared GNU Time executable and version bytes."""
+
+    path = Path(tool["absolute_path"])
+    resolved = Path(tool["resolved_path"])
+    if not path.is_absolute() or not resolved.is_absolute():
+        raise CampaignRunError("measurement tool paths must be absolute")
+    try:
+        metadata = path.stat(follow_symlinks=False)
+        live_resolved = path.resolve(strict=True)
+    except OSError as error:
+        raise CampaignRunError(f"cannot inspect measurement tool: {error}") from error
+    if (
+        not stat.S_ISREG(metadata.st_mode)
+        or not os.access(path, os.X_OK)
+        or path != resolved
+        or live_resolved != resolved
+    ):
+        raise CampaignRunError("measurement tool path is not one resolved executable")
+    if _sha256_file(path, "measurement tool binary") != tool["binary_sha256"]:
+        raise CampaignRunError("measurement tool binary SHA-256 mismatch")
+    version_output = version_runner(path)
+    if not isinstance(version_output, bytes) or not version_output.endswith(b"\n"):
+        raise CampaignRunError("measurement tool version output is malformed")
+    if hashlib.sha256(version_output).hexdigest() != tool["version_output_sha256"]:
+        raise CampaignRunError("measurement tool version output SHA-256 mismatch")
+    try:
+        first_line = version_output.decode("utf-8").splitlines()[0]
+    except (UnicodeDecodeError, IndexError) as error:
+        raise CampaignRunError("measurement tool version output is malformed") from error
+    if first_line != tool["version"]:
+        raise CampaignRunError("measurement tool version mismatch")
+    return tool
+
+
+def _canonical_cpu_affinity(cpus: set[int]) -> str:
+    ordered = sorted(cpus)
+    groups: list[str] = []
+    start = previous = ordered[0]
+    for cpu in ordered[1:]:
+        if cpu == previous + 1:
+            previous = cpu
+            continue
+        groups.append(str(start) if start == previous else f"{start}-{previous}")
+        start = previous = cpu
+    groups.append(str(start) if start == previous else f"{start}-{previous}")
+    return "cpu-set:" + ",".join(groups)
+
+
+def parse_cpu_affinity(value: str) -> set[int]:
+    """Parse and require the canonical Linux ``cpu-set:`` representation."""
+
+    try:
+        ranges = contract.parse_cpu_affinity_ranges(value)
+    except contract.ValidationError as error:
+        raise CampaignRunError(str(error)) from error
+    cpus = {
+        cpu
+        for first, last in ranges
+        for cpu in range(first, last + 1)
+    }
+    if value != _canonical_cpu_affinity(cpus):
+        raise CampaignRunError("affinity CPU set is not canonical")
+    return cpus
+
+
+def attest_cpu_affinity(
+    value: str,
+    *,
+    affinity_reader: Callable[[], set[int]] | None = None,
+) -> set[int]:
+    """Require the declared Linux CPU set to fit the live allocation."""
+
+    requested = parse_cpu_affinity(value)
+    if affinity_reader is None:
+        if not hasattr(os, "sched_getaffinity"):
+            raise CampaignRunError("CPU affinity attestation is unavailable")
+        affinity_reader = lambda: set(os.sched_getaffinity(0))
+    available = affinity_reader()
+    if not available or not requested <= available:
+        raise CampaignRunError(
+            "declared affinity is outside the live process CPU allocation"
+        )
+    return requested
 
 
 def _sha256_file(path: Path, label: str) -> str:
@@ -321,6 +637,58 @@ def verify_build_artifacts(
         raise CampaignRunError("binary SHA-256 disagrees with manifest build")
     if _sha256_file(build_stamp, "build stamp") != build["build_stamp_sha256"]:
         raise CampaignRunError("build-stamp SHA-256 disagrees with manifest build")
+
+
+def attest_measurement_contract(
+    value: Any, build: dict[str, Any]
+) -> dict[str, Any]:
+    """Validate allocator/instrumentation evidence and rehash named libraries."""
+
+    measurement = _exact_object(
+        value, _MEASUREMENT_CONTRACT_KEYS, "build stamp.measurement_contract"
+    )
+    if measurement["instrumentation_kind"] != build["instrumentation_kind"]:
+        raise CampaignRunError("build stamp instrumentation kind disagrees with manifest")
+    allocator = _exact_object(
+        measurement["allocator"], _ALLOCATOR_KEYS, "build stamp allocator"
+    )
+    if allocator["schema_version"] != "nlft-allocator-1":
+        raise CampaignRunError("build stamp allocator schema is unsupported")
+    if allocator["kind"] not in {"system", "jemalloc", "tcmalloc", "mimalloc"}:
+        raise CampaignRunError("build stamp allocator kind is unsupported")
+    for key in ("provider", "version"):
+        _nonempty_string(allocator[key], f"build stamp allocator.{key}")
+    configuration = allocator["configuration"]
+    if not isinstance(configuration, dict):
+        raise CampaignRunError("build stamp allocator.configuration must be an object")
+    for key, item in configuration.items():
+        _nonempty_string(key, "build stamp allocator.configuration key")
+        _nonempty_string(item, f"build stamp allocator.configuration.{key}")
+    library = allocator["library"]
+    if allocator["kind"] == "system":
+        if library is not None:
+            raise CampaignRunError("system allocator must not name a library")
+    else:
+        library = _exact_object(
+            library, _ALLOCATOR_LIBRARY_KEYS, "build stamp allocator.library"
+        )
+        library_path = Path(
+            _nonempty_string(
+                library["absolute_path"], "build stamp allocator.library.absolute_path"
+            )
+        )
+        if not library_path.is_absolute() or library_path.resolve() != library_path:
+            raise CampaignRunError("allocator library path must be resolved and absolute")
+        _sha256(library["sha256"], "build stamp allocator.library.sha256")
+        if _sha256_file(library_path, "allocator library") != library["sha256"]:
+            raise CampaignRunError("allocator library SHA-256 mismatch")
+    identity = contract.canonical_sha256(allocator)
+    if (
+        measurement["allocator_identity_sha256"] != identity
+        or build["allocator_identity_sha256"] != identity
+    ):
+        raise CampaignRunError("allocator identity SHA-256 disagrees with manifest")
+    return measurement
 
 
 def _exact_object(value: Any, keys: set[str], where: str) -> dict[str, Any]:
@@ -358,6 +726,12 @@ def _build_description_object(value: Any) -> dict[str, Any]:
         "described build.build_identity_sha256",
     )
     _integer(description["cplusplus"], "described build.cplusplus", 202302)
+    if description["instrumentation_kind"] not in contract.INSTRUMENTATION_KINDS:
+        raise CampaignRunError("described build.instrumentation_kind is unsupported")
+    _sha256(
+        description["allocator_identity_sha256"],
+        "described build.allocator_identity_sha256",
+    )
     for key in ("openmp_compiled", "uses_openmp"):
         if not isinstance(description[key], bool):
             raise CampaignRunError(f"described build.{key} must be a boolean")
@@ -789,6 +1163,8 @@ def expected_build_description(
             else None
         ),
         "fft_backend": build["fft_backend"],
+        "instrumentation_kind": build["instrumentation_kind"],
+        "allocator_identity_sha256": build["allocator_identity_sha256"],
         "openmp_compiled": build["provenance"]["build"]["openmp_enabled"],
         "project_version": f"{generation}.0",
         "schema_version": manifest["schema_version"],
@@ -919,6 +1295,7 @@ def attest_build_contract(
         except frozen_adapter.FrozenAdapterError as error:
             raise CampaignRunError(f"frozen build stamp is invalid: {error}") from error
         _attest_frozen_toolchain(stamp, build)
+        attest_measurement_contract(stamp["measurement_contract"], build)
         if stamp["describe"] != expected_description:
             raise CampaignRunError("build stamp disagrees with manifest or binary")
         actual_description = _build_description_object(
@@ -944,10 +1321,12 @@ def attest_build_contract(
             "sha256": build["binary_sha256"],
         },
         "describe": expected_description,
+        "measurement_contract": stamp["measurement_contract"],
     }
     _nonempty_string(executable["absolute_path"], "build stamp executable path")
     _sha256(executable["sha256"], "build stamp executable SHA-256")
     _build_description_object(stamp["describe"])
+    attest_measurement_contract(stamp["measurement_contract"], build)
     if stamp != expected_stamp:
         raise CampaignRunError("build stamp disagrees with manifest or binary")
     actual_description = _build_description_object(
@@ -1216,6 +1595,7 @@ def _harness_command(
         ),
         f"--executor-kind={executor['kind']}",
         f"--effective-workers={executor['effective_workers']}",
+        "--measurement-kind=timing",
         f"--warmup-count={manifest['warmup_count']}",
         f"--sample-count={manifest['sample_count']}",
         "--mode=canonical",
@@ -1230,6 +1610,135 @@ def _harness_command(
     return command
 
 
+def _rss_harness_command(
+    *,
+    harness: Path,
+    manifest_path: Path,
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+    run: dict[str, Any],
+    case: dict[str, Any],
+    scope: str,
+    role: str,
+    tool: dict[str, Any],
+    report: str = "{time-report}",
+    child_evidence: str = "{child-evidence}",
+    inventory_sha256: str = "{input-inventory-sha256}",
+) -> list[str]:
+    """Create one wrapper command for one fresh RSS child observation."""
+
+    if role not in {"control", "case"}:
+        raise CampaignRunError(f"unsupported RSS observation role: {role}")
+    corpus_path = Path(manifest["corpus"]["path"])
+    if not corpus_path.is_absolute():
+        corpus_path = (manifest_path.parent / corpus_path).resolve()
+    executor = run["executor"]
+    generator = manifest["input_generator"]
+    child = [
+        str(harness),
+        f"--corpus={corpus_path}",
+        f"--input-root={(manifest_path.parent / 'inputs').resolve()}",
+        f"--corpus-record-path={manifest['corpus']['path']}",
+        f"--corpus-sha256={manifest['corpus']['sha256']}",
+        f"--case-id={case['case_id']}",
+        f"--scope={scope}",
+        f"--run-id={run['id']}",
+        f"--implementation-id={implementation['id']}",
+        f"--build-id={build['id']}",
+        f"--implementation-commit={implementation['git_commit']}",
+        f"--binary-sha256={build['binary_sha256']}",
+        f"--build-stamp-sha256={build['build_stamp_sha256']}",
+        "--provenance-sha256="
+        + contract.canonical_sha256(
+            {"implementation": implementation, "build": build, "run": run}
+        ),
+        f"--executor-kind={executor['kind']}",
+        f"--effective-workers={executor['effective_workers']}",
+        "--measurement-kind=rss",
+        f"--observation-role={role}",
+        f"--child-evidence-output={child_evidence}",
+        f"--environment-sha256={run['environment']['sha256']}",
+        "--mode=canonical",
+        "--input-generator-implementation-id=" + generator["implementation_id"],
+        "--input-generator-commit=" + generator["commit"],
+        "--input-generator-tree=" + generator["tree"],
+        "--input-generator-source-inventory-sha256="
+        + generator["source_inventory_sha256"],
+        "--input-generator-build-identity-sha256="
+        + generator["build_identity_sha256"],
+        "--input-generator-dependency-identity-sha256="
+        + generator["dependency_identity_sha256"],
+        "--input-generator-binary-sha256=" + generator["binary_sha256"],
+        "--input-generator-build-stamp-sha256=" + generator["stamp_sha256"],
+        f"--input-inventory-sha256={inventory_sha256}",
+    ]
+    for name in ("requested_workers", "scheduler", "pool"):
+        value = executor[name]
+        if value is not None:
+            child.append(f"--{name.replace('_', '-')}={value}")
+    invocation = [report if item == "{report}" else item for item in tool["invocation"]]
+    return [tool["resolved_path"], *invocation, *child]
+
+
+def rss_dry_run_plan(
+    manifest_path: str | Path,
+    harnesses: dict[str, Path],
+    *,
+    plan_id: str | None = None,
+) -> list[list[str]]:
+    """Return explicit alternating fresh-process RSS leaves without executing."""
+
+    path = Path(manifest_path)
+    harnesses = {
+        build_id: Path(harness).absolute()
+        for build_id, harness in harnesses.items()
+    }
+    manifest = load_validated_manifest(path)
+    implementations, builds, runs = _indexed_manifest(manifest)
+    plans = {item["id"]: item for item in manifest["rss_plans"]}
+    if plan_id is not None and plan_id not in plans:
+        raise CampaignRunError(f"unknown RSS plan: {plan_id}")
+    selected = [
+        plan for plan in manifest["rss_plans"] if plan_id is None or plan["id"] == plan_id
+    ]
+    if not selected:
+        raise CampaignRunError("manifest has no selected RSS plan")
+    expected_builds = {runs[plan["run_id"]]["build_id"] for plan in selected}
+    supplied_builds = set(harnesses)
+    if missing := expected_builds - supplied_builds:
+        raise CampaignRunError(f"missing harness mapping for builds: {sorted(missing)}")
+    if unknown := supplied_builds - expected_builds:
+        raise CampaignRunError(f"harness mapping names unknown build IDs: {sorted(unknown)}")
+    tools = {item["id"]: item for item in manifest["measurement_tools"]}
+    cases = {item["case_id"]: item for item in manifest["cases"]}
+    commands: list[list[str]] = []
+    for plan in selected:
+        run = runs[plan["run_id"]]
+        build = builds[run["build_id"]]
+        implementation = implementations[build["implementation_id"]]
+        case = cases[plan["case_id"]]
+        tool = tools[plan["measurement_tool_id"]]
+        for pair_index in range(plan["pair_count"]):
+            roles = ("control", "case") if pair_index % 2 == 0 else ("case", "control")
+            commands.extend(
+                _rss_harness_command(
+                    harness=harnesses[build["id"]],
+                    manifest_path=path,
+                    manifest=manifest,
+                    implementation=implementation,
+                    build=build,
+                    run=run,
+                    case=case,
+                    scope=plan["scope_contract_id"],
+                    role=role,
+                    tool=tool,
+                )
+                for role in roles
+            )
+    return commands
+
+
 def dry_run_plan(
     manifest_path: str | Path,
     harnesses: dict[str, Path],
@@ -1241,7 +1750,9 @@ def dry_run_plan(
     path = Path(manifest_path)
     manifest = load_validated_manifest(path)
     implementations, builds, runs = _indexed_manifest(manifest)
-    expected_builds = set(builds)
+    expected_builds = {
+        run["build_id"] for run in manifest["runs"] if "timing" in run["record_kinds"]
+    }
     supplied_builds = set(harnesses)
     if missing := expected_builds - supplied_builds:
         raise CampaignRunError(f"missing harness mapping for builds: {sorted(missing)}")
@@ -1257,6 +1768,8 @@ def dry_run_plan(
 
     commands = []
     for run in manifest["runs"]:
+        if "timing" not in run["record_kinds"]:
+            continue
         if run_id is not None and run["id"] != run_id:
             continue
         build = builds[run["build_id"]]
@@ -1420,9 +1933,12 @@ def run_campaign(
     }
     builds = {item["id"]: item for item in manifest["builds"]}
     runs = {item["id"]: item for item in manifest["runs"]}
-    if set(build_stamps) != set(builds):
-        missing = sorted(set(builds) - set(build_stamps))
-        unknown = sorted(set(build_stamps) - set(builds))
+    timing_builds = {
+        run["build_id"] for run in manifest["runs"] if "timing" in run["record_kinds"]
+    }
+    if set(build_stamps) != timing_builds:
+        missing = sorted(timing_builds - set(build_stamps))
+        unknown = sorted(set(build_stamps) - timing_builds)
         raise CampaignRunError(
             f"build-stamp mapping differs from builds: missing={missing} unknown={unknown}"
         )
@@ -1441,17 +1957,15 @@ def run_campaign(
     generator_environment = campaign_environment(
         inherited,
         {
-            "kind": "sequenced",
-            "requested_workers": None,
+            "kind": "openmp",
+            "requested_workers": 1,
             "effective_workers": 1,
-            "scheduler": None,
-            "pool": None,
+            "scheduler": "fixed-setup",
+            "pool": "default",
         },
     )
     # Input construction is setup evidence. Pin it to one worker independently
     # of every measured executor and keep it outside all timed subprocesses.
-    generator_environment["OMP_DYNAMIC"] = "FALSE"
-    generator_environment["OMP_NUM_THREADS"] = "1"
     pending = [
         command
         for command in commands
@@ -1501,6 +2015,7 @@ def run_campaign(
         return campaign_environment(
             inherited,
             run["executor"],
+            run["environment"],
         )
 
     def reattest(build: dict[str, Any], run: dict[str, Any]) -> None:
@@ -1603,6 +2118,513 @@ def run_campaign(
     return 0
 
 
+def _input_leaf_sha256(
+    manifest: dict[str, Any], input_root: Path, case: dict[str, Any], scope: str
+) -> str:
+    evidence_path = _input_file(
+        input_root,
+        manifest["corpus"]["sha256"],
+        case["case_id"],
+        scope,
+    ).with_suffix(".evidence.json")
+    evidence = _exact_object(
+        _strict_json_file(evidence_path, 64 << 10, "input evidence"),
+        _INPUT_EVIDENCE_KEYS,
+        "input evidence",
+    )
+    return _sha256(evidence["input_sha256"], "timed input SHA-256")
+
+
+def _utc_timestamp() -> str:
+    return datetime.now(UTC).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _attest_sidecar_directory(path: Path, label: str) -> Path:
+    try:
+        metadata = path.lstat()
+    except OSError as error:
+        raise CampaignRunError(f"cannot inspect {label} directory {path}: {error}") from error
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+        raise CampaignRunError(f"{label} directory must be a non-symlink directory")
+    return path.absolute()
+
+
+def _optional_capture(path: Path) -> BoundedCapture:
+    try:
+        return read_bounded_file(path)
+    except CampaignRunError as error:
+        if isinstance(error.__cause__, FileNotFoundError):
+            return BoundedCapture(b"", 0)
+        raise
+
+
+def _channel_record(capture: BoundedCapture) -> dict[str, Any]:
+    return sidecars.capture_channel(capture.prefix, capture.observed_bytes)
+
+
+def _selected_rss_plans(
+    manifest: dict[str, Any], plan_id: str | None
+) -> list[dict[str, Any]]:
+    plans = {plan["id"]: plan for plan in manifest["rss_plans"]}
+    if plan_id is not None and plan_id not in plans:
+        raise CampaignRunError(f"unknown RSS plan: {plan_id}")
+    selected = [
+        plan
+        for plan in manifest["rss_plans"]
+        if plan_id is None or plan["id"] == plan_id
+    ]
+    if not selected:
+        raise CampaignRunError("manifest has no selected RSS plan")
+    return selected
+
+
+def run_rss_campaign(
+    manifest_path: str | Path,
+    harnesses: dict[str, Path],
+    build_stamps: dict[str, Path],
+    output_directory: str | Path,
+    *,
+    input_generator: Path | None = None,
+    input_generator_stamp: Path | None = None,
+    plan_id: str | None = None,
+    inherited_environment: dict[str, str] | None = None,
+    attestor: Callable[[dict[str, Any], Path, Path], None] = attest_live_build,
+    description_runner: Callable[[Path, dict[str, str]], dict[str, Any]] = (
+        run_build_description
+    ),
+    measurement_tool_attestor: Callable[[dict[str, Any]], dict[str, Any]] = (
+        attest_measurement_tool
+    ),
+    affinity_reader: Callable[[], set[int]] | None = None,
+    child_runner: Callable[..., ChildCapture] = execute_bounded_child,
+    input_preparer: Callable[
+        [Path, dict[str, Any], Path, Path, dict[str, str]],
+        tuple[Path, dict[str, str]],
+    ] = materialize_input_bundle,
+    input_generator_attestor: Callable[
+        [dict[str, Any], Path, Path, dict[str, str]], dict[str, str]
+    ] = attest_input_generator,
+    input_bundle_attestor: Callable[
+        [dict[str, Any], Path, dict[str, str]], None
+    ] = attest_input_bundle,
+    input_leaf_loader: Callable[
+        [dict[str, Any], Path, dict[str, Any], str], str
+    ] = _input_leaf_sha256,
+    timestamp: Callable[[], str] = _utc_timestamp,
+) -> int:
+    """Run and immutably resume explicit fresh-process RSS observations."""
+
+    path = Path(manifest_path)
+    harnesses = {
+        build_id: Path(harness).absolute()
+        for build_id, harness in harnesses.items()
+    }
+    build_stamps = {
+        build_id: Path(stamp).absolute()
+        for build_id, stamp in build_stamps.items()
+    }
+    manifest = load_validated_manifest(path)
+    destination = _attest_sidecar_directory(Path(output_directory), "RSS sidecar")
+    if input_generator is None or input_generator_stamp is None:
+        raise CampaignRunError(
+            "attested --input-generator and --input-generator-stamp are required"
+        )
+    selected = _selected_rss_plans(manifest, plan_id)
+    implementations, builds, runs = _indexed_manifest(manifest)
+    cases = {case["case_id"]: case for case in manifest["cases"]}
+    tools = {tool["id"]: tool for tool in manifest["measurement_tools"]}
+    selected_build_ids = {runs[plan["run_id"]]["build_id"] for plan in selected}
+    if set(harnesses) != selected_build_ids:
+        raise CampaignRunError("RSS harness mapping differs from selected builds")
+    if set(build_stamps) != selected_build_ids:
+        raise CampaignRunError("RSS build-stamp mapping differs from selected builds")
+
+    try:
+        existing = sidecars.load_rss_sidecars(
+            manifest, destination, allow_partial=True
+        )
+    except sidecars.SidecarValidationError as error:
+        raise CampaignRunError(f"existing RSS sidecars are invalid: {error}") from error
+    existing_by_plan: dict[str, list[dict[str, Any]]] = {
+        plan["id"]: [] for plan in selected
+    }
+    for record in existing:
+        if record["plan_id"] in existing_by_plan:
+            existing_by_plan[record["plan_id"]].append(record)
+
+    inherited = dict(os.environ) if inherited_environment is None else inherited_environment
+    environments: dict[str, dict[str, str]] = {}
+    affinities: dict[str, set[int]] = {}
+    for plan in selected:
+        run = runs[plan["run_id"]]
+        environment = campaign_environment(
+            inherited, run["executor"], run["environment"]
+        )
+        environments[run["id"]] = environment
+        affinities[run["id"]] = attest_cpu_affinity(
+            run["affinity"], affinity_reader=affinity_reader
+        )
+        build = builds[run["build_id"]]
+        binary = harnesses[build["id"]]
+        stamp = build_stamps[build["id"]]
+        attestor(build, binary, stamp)
+        attest_build_contract(
+            manifest,
+            implementations[build["implementation_id"]],
+            build,
+            binary,
+            stamp,
+            environment,
+            description_runner=description_runner,
+        )
+        tool = tools[plan["measurement_tool_id"]]
+        if measurement_tool_attestor(tool) != tool:
+            raise CampaignRunError("measurement tool attestor changed its identity")
+
+    generator_environment = campaign_environment(
+        inherited,
+        {
+            "kind": "openmp",
+            "requested_workers": 1,
+            "effective_workers": 1,
+            "scheduler": "fixed-setup",
+            "pool": "default",
+        },
+    )
+    pending = any(
+        len(existing_by_plan[plan["id"]]) < plan["pair_count"] * 2
+        for plan in selected
+    )
+    if pending:
+        input_root, input_generator_identity = input_preparer(
+            path,
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        )
+    else:
+        input_root = (path.parent / "inputs").resolve()
+        input_generator_identity = input_generator_attestor(
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        )
+        input_bundle_attestor(manifest, input_root, input_generator_identity)
+    inventory_path = input_root / manifest["corpus"]["sha256"] / "bundle.json"
+    inventory_sha256 = _sha256_file(inventory_path, "input inventory")
+
+    def reattest_inputs() -> None:
+        if input_generator_attestor(
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        ) != input_generator_identity:
+            raise CampaignRunError("input generator identity changed")
+        input_bundle_attestor(manifest, input_root, input_generator_identity)
+        if _sha256_file(inventory_path, "input inventory") != inventory_sha256:
+            raise CampaignRunError("input inventory changed after attestation")
+
+    def reattest_build(run: dict[str, Any], build: dict[str, Any]) -> None:
+        attestor(build, harnesses[build["id"]], build_stamps[build["id"]])
+        attest_build_contract(
+            manifest,
+            implementations[build["implementation_id"]],
+            build,
+            harnesses[build["id"]],
+            build_stamps[build["id"]],
+            environments[run["id"]],
+            description_runner=description_runner,
+        )
+
+    def reattest_tool(tool: dict[str, Any]) -> None:
+        if measurement_tool_attestor(tool) != tool:
+            raise CampaignRunError("measurement tool identity changed")
+
+    def reattest_leaf(
+        plan: dict[str, Any],
+        run: dict[str, Any],
+        build: dict[str, Any],
+        tool: dict[str, Any],
+    ) -> None:
+        del plan
+        reattest_build(run, build)
+        reattest_tool(tool)
+        reattest_inputs()
+
+    def classify_postflight_error(
+        run: dict[str, Any], build: dict[str, Any], tool: dict[str, Any]
+    ) -> str | None:
+        checks = (
+            (
+                "rss.identity.postflight_build_mismatch",
+                lambda: reattest_build(run, build),
+            ),
+            (
+                "rss.identity.postflight_measurement_tool_mismatch",
+                lambda: reattest_tool(tool),
+            ),
+            ("rss.identity.postflight_input_mismatch", reattest_inputs),
+        )
+        for error_code, check in checks:
+            try:
+                check()
+            except CampaignRunError:
+                return error_code
+        return None
+
+    for plan in selected:
+        prior = sorted(
+            existing_by_plan[plan["id"]],
+            key=lambda record: record["logical_launch_index"],
+        )
+        if any(record["status"] != "ok" for record in prior):
+            return 1
+        run = runs[plan["run_id"]]
+        build = builds[run["build_id"]]
+        implementation = implementations[build["implementation_id"]]
+        case = cases[plan["case_id"]]
+        tool = tools[plan["measurement_tool_id"]]
+        timed_input_sha256 = input_leaf_loader(
+            manifest, input_root, case, plan["scope_contract_id"]
+        )
+        _sha256(timed_input_sha256, "timed input SHA-256")
+        for logical_launch_index in range(len(prior), plan["pair_count"] * 2):
+            pair_index = logical_launch_index // 2
+            role = sidecars.rss_expected_role(pair_index, logical_launch_index)
+            reattest_leaf(plan, run, build, tool)
+            with tempfile.TemporaryDirectory(
+                dir=destination, prefix=".rss-observation."
+            ) as temporary_name:
+                temporary = Path(temporary_name)
+                report_path = temporary / "gnu-time.txt"
+                child_evidence_path = temporary / "child-evidence.json"
+                command = _rss_harness_command(
+                    harness=harnesses[build["id"]],
+                    manifest_path=path,
+                    manifest=manifest,
+                    implementation=implementation,
+                    build=build,
+                    run=run,
+                    case=case,
+                    scope=plan["scope_contract_id"],
+                    role=role,
+                    tool=tool,
+                    report=str(report_path),
+                    child_evidence=str(child_evidence_path),
+                    inventory_sha256=inventory_sha256,
+                )
+                command = [
+                    f"--input-root={input_root}"
+                    if argument.startswith("--input-root=")
+                    else argument
+                    for argument in command
+                ]
+                capture = child_runner(
+                    command,
+                    environment=environments[run["id"]],
+                    affinity=affinities[run["id"]],
+                )
+                if not isinstance(capture, ChildCapture):
+                    raise CampaignRunError("RSS child runner returned invalid capture")
+                capture_error: str | None = None
+                try:
+                    report_capture = _optional_capture(report_path)
+                except CampaignRunError:
+                    report_capture = BoundedCapture(b"", 0)
+                    capture_error = "rss.time_report_capture_failed"
+                raw_channels = {
+                    "time_report": _channel_record(report_capture),
+                    "stdout": _channel_record(capture.stdout),
+                    "stderr": _channel_record(capture.stderr),
+                }
+                report_markers = sidecars.gnu_time_process_markers(
+                    raw_channels["time_report"]
+                )
+                parsed_report: dict[str, Any] | None = None
+                report_error: str | None = None
+                try:
+                    parsed_report = sidecars.parse_gnu_time_report(
+                        raw_channels["time_report"]
+                    )
+                except sidecars.GnuTimeParseError as error:
+                    report_error = error.code
+                child_evidence, child_evidence_error = read_child_evidence(
+                    child_evidence_path
+                )
+
+                record: dict[str, Any] = {
+                    "schema_version": manifest["schema_version"],
+                    "record_kind": "rss",
+                    "campaign_id": manifest["campaign_id"],
+                    "manifest_sha256": sidecars.canonical_sha256(manifest),
+                    "plan_id": plan["id"],
+                    "plan_sha256": sidecars.canonical_sha256(plan),
+                    "implementation_id": implementation["id"],
+                    "build_id": build["id"],
+                    "run_id": run["id"],
+                    "binary_sha256": build["binary_sha256"],
+                    "build_stamp_sha256": build["build_stamp_sha256"],
+                    "provenance_sha256": sidecars.run_provenance_sha256(
+                        implementation, build, run
+                    ),
+                    "corpus": {
+                        key: manifest["corpus"][key]
+                        for key in sidecars.ROW_CORPUS_KEYS
+                    },
+                    "case_id": case["case_id"],
+                    "family": case["family"],
+                    "source_basis": case["source_basis"],
+                    "degree": case["degree"],
+                    "scope": plan["scope_contract_id"],
+                    "scope_contract_id": plan["scope_contract_id"],
+                    "timed_input_sha256": timed_input_sha256,
+                    "input_inventory_sha256": inventory_sha256,
+                    "mode": manifest["mode"],
+                    "pair_index": pair_index,
+                    "pair_id": "",
+                    "pair_contract_sha256": "",
+                    "observation_role": role,
+                    "logical_launch_index": logical_launch_index,
+                    "fft_backend": build["fft_backend"],
+                    "executor": run["executor"],
+                    "affinity": run["affinity"],
+                    "environment": run["environment"],
+                    "allocator_identity_sha256": build[
+                        "allocator_identity_sha256"
+                    ],
+                    "measurement_tool": tool,
+                    "argv": command,
+                    "command_sha256": sidecars.canonical_sha256(command),
+                    "process_status": {
+                        "wrapper_returncode": capture.returncode,
+                        "wrapper_exit_code": (
+                            capture.returncode if capture.returncode >= 0 else None
+                        ),
+                        "wrapper_signal": (
+                            -capture.returncode if capture.returncode < 0 else None
+                        ),
+                        "report_exit_status": (
+                            report_markers["exit_status"]
+                        ),
+                        "report_signal": (
+                            report_markers["command_signal"]
+                        ),
+                        "report_nonzero_status": (
+                            report_markers["command_nonzero_status"]
+                        ),
+                    },
+                    "raw_channels": raw_channels,
+                    "child_evidence": child_evidence,
+                    "child_evidence_error": child_evidence_error,
+                    "capture_error": capture_error,
+                    "postflight_error": None,
+                    "status": "ok",
+                    "error_stage": None,
+                    "error_code": None,
+                    "peak_rss_bytes": (
+                        parsed_report["peak_rss_bytes"] if parsed_report else None
+                    ),
+                    "correctness_passed": None,
+                    "allocation_telemetry": None,
+                    "unavailable_evidence": ["allocation_telemetry"],
+                    "timestamp_utc": timestamp(),
+                }
+                try:
+                    inspection = sidecars.inspect_child_evidence(
+                        child_evidence,
+                        record,
+                        failure_claim=child_evidence_error,
+                    )
+                except sidecars.SidecarValidationError:
+                    child_evidence = None
+                    child_evidence_error = "rss.child_evidence_malformed"
+                    record["child_evidence"] = None
+                    record["child_evidence_error"] = child_evidence_error
+                    inspection = sidecars.inspect_child_evidence(
+                        None, record, failure_claim=child_evidence_error
+                    )
+                record["correctness_passed"] = inspection.correctness_passed
+                postflight_error = classify_postflight_error(run, build, tool)
+                record["postflight_error"] = postflight_error
+                raw_error = capture_error or report_error
+                if raw_error is None and raw_channels["stdout"]["truncated"]:
+                    raw_error = "rss.stdout_truncated"
+                if raw_error is None and raw_channels["stderr"]["truncated"]:
+                    raw_error = "rss.stderr_truncated"
+                error_code = sidecars.select_rss_error(
+                    wrapper_signal=record["process_status"]["wrapper_signal"],
+                    report_signal=record["process_status"]["report_signal"],
+                    wrapper_exit_code=record["process_status"]["wrapper_exit_code"],
+                    report_exit_status=record["process_status"]["report_exit_status"],
+                    report_nonzero_status=record["process_status"][
+                        "report_nonzero_status"
+                    ],
+                    raw_channel_error=raw_error,
+                    unexpected_stdout=capture.stdout.observed_bytes > 0,
+                    unexpected_stderr=capture.stderr.observed_bytes > 0,
+                    child_evidence_error=inspection.child_evidence_error,
+                    identity_error=inspection.identity_error or postflight_error,
+                    correctness_passed=inspection.correctness_passed,
+                )
+                if error_code is not None:
+                    record["status"] = "error"
+                    record["error_code"] = error_code
+                    record["error_stage"] = sidecars.rss_error_stage(error_code)
+                record["pair_contract_sha256"] = sidecars.rss_pair_contract_sha256(
+                    record
+                )
+                record["pair_id"] = sidecars.rss_pair_id(
+                    record["pair_contract_sha256"], pair_index
+                )
+                try:
+                    sidecars.validate_rss_record(record, manifest=manifest)
+                except sidecars.SidecarValidationError as error:
+                    raise CampaignRunError(
+                        f"constructed RSS sidecar is invalid: {error}"
+                    ) from error
+                sidecar_path = destination / sidecars.rss_sidecar_filename(record)
+                try:
+                    sidecars.publish_immutable_json(sidecar_path, record)
+                except sidecars.SidecarValidationError as error:
+                    raise CampaignRunError(f"cannot publish RSS sidecar: {error}") from error
+                if record["status"] != "ok":
+                    return 1
+    return 0
+
+
+def publish_profile_sidecar(
+    manifest_path: str | Path,
+    submission_path: str | Path,
+    output_directory: str | Path,
+) -> int:
+    """Re-attest and immutably publish one already-produced profile artifact."""
+
+    manifest = load_validated_manifest(Path(manifest_path))
+    destination = _attest_sidecar_directory(
+        Path(output_directory), "profile sidecar"
+    )
+    try:
+        sidecars.load_profile_sidecars(manifest, destination, allow_partial=True)
+        submission = _strict_json_file(
+            Path(submission_path), sidecars.MAX_SIDECAR_BYTES, "profile submission"
+        )
+        record = sidecars.validate_profile_record(
+            submission,
+            manifest=manifest,
+            artifact_root=destination,
+        )
+        sidecars.publish_immutable_json(
+            destination / sidecars.profile_sidecar_filename(record), record
+        )
+        sidecars.load_profile_sidecars(manifest, destination, allow_partial=True)
+    except sidecars.SidecarValidationError as error:
+        raise CampaignRunError(f"profile submission is invalid: {error}") from error
+    return 0
+
+
 def _harness_mappings(values: list[str]) -> dict[str, Path]:
     result: dict[str, Path] = {}
     for value in values:
@@ -1611,7 +2633,7 @@ def _harness_mappings(values: list[str]) -> dict[str, Path]:
             raise CampaignRunError("--harness must use BUILD_ID=PATH")
         if build_id in result:
             raise CampaignRunError(f"duplicate --harness build ID: {build_id}")
-        result[build_id] = Path(raw_path)
+        result[build_id] = Path(raw_path).absolute()
     return result
 
 
@@ -1630,6 +2652,37 @@ def _parser() -> argparse.ArgumentParser:
     dry_run.add_argument("--run-id")
     dry_run.add_argument("--case-id")
     dry_run.add_argument("--scope", choices=contract.SCOPES)
+    rss_dry_run = subparsers.add_parser(
+        "rss-dry-run",
+        help="print explicit alternating fresh-process RSS leaves",
+    )
+    rss_dry_run.add_argument("--manifest", type=Path, required=True)
+    rss_dry_run.add_argument(
+        "--harness", action="append", required=True, metavar="BUILD_ID=PATH"
+    )
+    rss_dry_run.add_argument("--plan-id")
+    rss_run = subparsers.add_parser(
+        "rss-run",
+        help="execute and immutably resume attested fresh-process RSS observations",
+    )
+    rss_run.add_argument("--manifest", type=Path, required=True)
+    rss_run.add_argument(
+        "--harness", action="append", required=True, metavar="BUILD_ID=PATH"
+    )
+    rss_run.add_argument(
+        "--build-stamp", action="append", required=True, metavar="BUILD_ID=PATH"
+    )
+    rss_run.add_argument("--input-generator", type=Path, required=True)
+    rss_run.add_argument("--input-generator-stamp", type=Path, required=True)
+    rss_run.add_argument("--output", type=Path, required=True)
+    rss_run.add_argument("--plan-id")
+    profile_publish = subparsers.add_parser(
+        "profile-publish",
+        help="re-attest and immutably publish one existing profile artifact",
+    )
+    profile_publish.add_argument("--manifest", type=Path, required=True)
+    profile_publish.add_argument("--record", type=Path, required=True)
+    profile_publish.add_argument("--output", type=Path, required=True)
     run = subparsers.add_parser(
         "run", help="execute and atomically resume supplied attested harnesses"
     )
@@ -1659,7 +2712,33 @@ def main(argv: list[str] | None = None) -> int:
                 f"{manifest['campaign_id']}"
             )
             return 0
+        if arguments.operation == "profile-publish":
+            return publish_profile_sidecar(
+                arguments.manifest,
+                arguments.record,
+                arguments.output,
+            )
         harnesses = _harness_mappings(arguments.harness)
+        if arguments.operation == "rss-dry-run":
+            plan = rss_dry_run_plan(
+                arguments.manifest,
+                harnesses,
+                plan_id=arguments.plan_id,
+            )
+            for command in plan:
+                print(shlex.join(command))
+            return 0
+        if arguments.operation == "rss-run":
+            build_stamps = _harness_mappings(arguments.build_stamp)
+            return run_rss_campaign(
+                arguments.manifest,
+                harnesses,
+                build_stamps,
+                arguments.output,
+                input_generator=arguments.input_generator,
+                input_generator_stamp=arguments.input_generator_stamp,
+                plan_id=arguments.plan_id,
+            )
         if arguments.operation == "run":
             build_stamps = _harness_mappings(arguments.build_stamp)
             return run_campaign(

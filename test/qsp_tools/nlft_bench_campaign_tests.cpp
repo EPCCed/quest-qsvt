@@ -22,6 +22,7 @@
 #include "nlft_bench_input_bundle.hpp"
 #include "nlft_bench_measurement.hpp"
 #include "nlft_bench_oracle.hpp"
+#include "nlft_bench_process.hpp"
 #include "test_helpers.hpp"
 
 namespace {
@@ -1244,6 +1245,9 @@ TEST_CASE("Campaign harness describes its compiled numerical backend",
 	CHECK(description.api_generation == "0.4");
 	CHECK(description.project_version == "0.4.0");
 	CHECK(description.build_identity_sha256.size() == 64);
+	CHECK(description.instrumentation_kind == "none");
+	CHECK(description.allocator_identity_sha256 ==
+	      "86b451d5c2a3d791713792da3960e528a565007597d61e2fedc964bebcd7dd75");
 	REQUIRE(description.cutoffs.has_value());
 	CHECK(description.cutoffs->nlft_coefficients == 2048);
 	CHECK(description.cutoffs->weiss_pointwise == 16384);
@@ -1467,4 +1471,189 @@ TEST_CASE("Unexpected invalid-case stages retain an untimed diagnostic row",
 	CHECK(row.status == "error");
 	CHECK(row.error_stage == "completion");
 	CHECK_FALSE(row.duration_ns.has_value());
+}
+
+TEST_CASE("RSS child mode is one-shot and rejects timing controls",
+          "[unit][qsp][benchmark][campaign][process]") {
+	using test::nlft_bench::process::MeasurementKind;
+	using test::nlft_bench::process::ObservationRole;
+	using test::nlft_bench::process::RequestShape;
+
+	auto const valid = RequestShape{.kind = MeasurementKind::Rss,
+	                                .case_selected = true,
+	                                .scope_selected = true,
+	                                .observation_role = ObservationRole::Case,
+	                                .child_evidence_output = true,
+	                                .environment_sha256 = true,
+	                                .timing_output = false,
+	                                .warmup_count = false,
+	                                .sample_count = false,
+	                                .dry_run = false};
+	CHECK(test::nlft_bench::process::validate_request(valid).has_value());
+
+	auto changed = [valid](auto member, auto value) {
+		auto result = valid;
+		result.*member = value;
+		return result;
+	};
+	for (auto invalid : {
+					 changed(&RequestShape::timing_output, true),
+					 changed(&RequestShape::warmup_count, true),
+					 changed(&RequestShape::sample_count, true),
+					 changed(&RequestShape::dry_run, true),
+					 changed(&RequestShape::case_selected, false),
+					 changed(&RequestShape::scope_selected, false),
+					 changed(&RequestShape::observation_role,
+	                 std::optional<ObservationRole>{}),
+					 changed(&RequestShape::child_evidence_output, false),
+					 changed(&RequestShape::environment_sha256, false),
+			 }) {
+		CHECK_FALSE(test::nlft_bench::process::validate_request(invalid));
+	}
+}
+
+TEST_CASE("Timing mode preserves its sampling contract",
+          "[unit][qsp][benchmark][campaign][process]") {
+	using test::nlft_bench::process::MeasurementKind;
+	using test::nlft_bench::process::RequestShape;
+
+	auto const valid = RequestShape{.kind = MeasurementKind::Timing,
+	                                .case_selected = false,
+	                                .scope_selected = false,
+	                                .observation_role = std::nullopt,
+	                                .child_evidence_output = false,
+	                                .environment_sha256 = false,
+	                                .timing_output = true,
+	                                .warmup_count = true,
+	                                .sample_count = true,
+	                                .dry_run = false};
+	CHECK(test::nlft_bench::process::validate_request(valid).has_value());
+	auto with_role = valid;
+	with_role.observation_role =
+			test::nlft_bench::process::ObservationRole::Control;
+	CHECK_FALSE(test::nlft_bench::process::validate_request(with_role));
+	auto with_child_output = valid;
+	with_child_output.child_evidence_output = true;
+	CHECK_FALSE(test::nlft_bench::process::validate_request(with_child_output));
+	auto with_environment_identity = valid;
+	with_environment_identity.environment_sha256 = true;
+	CHECK_FALSE(
+			test::nlft_bench::process::validate_request(with_environment_identity));
+}
+
+TEST_CASE("RSS child evidence is canonical, exact, and contains no timing data",
+          "[unit][qsp][benchmark][campaign][process]") {
+	using namespace test::nlft_bench;
+	auto evidence = process::ChildEvidence{
+			.observation_role = "case",
+			.implementation_id = "candidate",
+			.build_id = "candidate-release",
+			.run_id = "rss-sequenced",
+			.case_id = "fixture",
+			.scope_id = "inverse_only",
+			.timed_input_sha256 = std::string(64, 'a'),
+			.input_inventory_sha256 = std::string(64, 'b'),
+			.environment_sha256 = std::string(64, 'c'),
+			.executor = {.kind = "sequenced",
+	                 .requested_workers = std::nullopt,
+	                 .observed_workers = 1},
+			.affinity = {.kind = "cpu-set", .cpus = {2, 4}},
+			.setup_status = "ok",
+			.execution_count = 1,
+			.validation_count = 1,
+			.correctness = {.passed = true,
+	                    .error_stage = std::nullopt,
+	                    .error_code = std::nullopt,
+	                    .evidence = {.completion_error_l2 = 1.0e-14,
+	                                 .inlft_error_l2 = std::nullopt,
+	                                 .inlft_error_linf = std::nullopt,
+	                                 .forward_error_linf = std::nullopt,
+	                                 .gamma_count = 8,
+	                                 .solver_response_linf = std::nullopt}},
+			.unavailable_evidence = {}};
+	process::refresh_unavailable_evidence(evidence);
+	auto encoded = process::encode_child_evidence(evidence);
+	REQUIRE(encoded);
+	CHECK(encoded->back() == '\n');
+	CHECK(encoded->find("steady_clock") == std::string::npos);
+	CHECK(encoded->find("duration") == std::string::npos);
+	CHECK(encoded->find("peak_rss") == std::string::npos);
+
+	auto decoded = process::decode_child_evidence(*encoded);
+	REQUIRE(decoded);
+	CHECK(*decoded == evidence);
+
+	auto control = evidence;
+	control.observation_role = "control";
+	control.execution_count = 0;
+	control.validation_count = 0;
+	control.correctness = {};
+	process::refresh_unavailable_evidence(control);
+	REQUIRE(process::validate_child_evidence(control));
+	auto controls_with_metrics =
+			std::array{control, control, control, control, control, control};
+	controls_with_metrics[0].correctness.evidence.completion_error_l2 = 0.0;
+	controls_with_metrics[1].correctness.evidence.inlft_error_l2 = 0.0;
+	controls_with_metrics[2].correctness.evidence.inlft_error_linf = 0.0;
+	controls_with_metrics[3].correctness.evidence.forward_error_linf = 0.0;
+	controls_with_metrics[4].correctness.evidence.gamma_count = 0;
+	controls_with_metrics[5].correctness.evidence.solver_response_linf = 0.0;
+	std::ranges::for_each(controls_with_metrics, [](auto& invalid) {
+		process::refresh_unavailable_evidence(invalid);
+		CHECK_FALSE(process::validate_child_evidence(invalid));
+	});
+
+	auto nonfinite = std::array{evidence, evidence, evidence, evidence, evidence};
+	for (auto* metric :
+	     {&nonfinite[0].correctness.evidence.completion_error_l2,
+	      &nonfinite[1].correctness.evidence.inlft_error_l2,
+	      &nonfinite[2].correctness.evidence.inlft_error_linf,
+	      &nonfinite[3].correctness.evidence.forward_error_linf,
+	      &nonfinite[4].correctness.evidence.solver_response_linf}) {
+		*metric = std::numeric_limits<double>::infinity();
+	}
+	std::ranges::for_each(nonfinite, [](auto& invalid) {
+		process::refresh_unavailable_evidence(invalid);
+		CHECK_FALSE(process::validate_child_evidence(invalid));
+	});
+	auto negative = evidence;
+	negative.correctness.evidence.inlft_error_linf = -1.0;
+	process::refresh_unavailable_evidence(negative);
+	CHECK_FALSE(process::validate_child_evidence(negative));
+	auto wrong_affinity = evidence;
+	wrong_affinity.affinity.kind = "sched_getaffinity";
+	process::refresh_unavailable_evidence(wrong_affinity);
+	CHECK_FALSE(process::validate_child_evidence(wrong_affinity));
+	auto unordered_affinity = evidence;
+	unordered_affinity.affinity.cpus = {4, 2};
+	process::refresh_unavailable_evidence(unordered_affinity);
+	CHECK_FALSE(process::validate_child_evidence(unordered_affinity));
+	auto duplicate_affinity = evidence;
+	duplicate_affinity.affinity.cpus = {2, 2};
+	process::refresh_unavailable_evidence(duplicate_affinity);
+	CHECK_FALSE(process::validate_child_evidence(duplicate_affinity));
+	auto missing_gamma = evidence;
+	missing_gamma.correctness.evidence.gamma_count = std::nullopt;
+	process::refresh_unavailable_evidence(missing_gamma);
+	CHECK_FALSE(process::validate_child_evidence(missing_gamma));
+	auto empty_failure = evidence;
+	empty_failure.correctness.passed = false;
+	empty_failure.correctness.error_stage = "";
+	empty_failure.correctness.error_code = "";
+	process::refresh_unavailable_evidence(empty_failure);
+	CHECK_FALSE(process::validate_child_evidence(empty_failure));
+}
+
+TEST_CASE("RSS executor setup reports the initialized team",
+          "[unit][qsp][benchmark][campaign][process]") {
+	auto const requested =
+			test::nlft_bench::ExecutorEvidence{.kind = "sequenced",
+	                                       .requested_workers = std::nullopt,
+	                                       .effective_workers = 1,
+	                                       .scheduler = std::nullopt,
+	                                       .pool = std::nullopt};
+	auto observed = test::nlft_bench::process::initialize_executor(requested);
+	REQUIRE(observed);
+	CHECK(observed->kind == "sequenced");
+	CHECK(observed->observed_workers == 1);
 }

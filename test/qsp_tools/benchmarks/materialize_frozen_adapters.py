@@ -31,6 +31,7 @@ _NEUTRAL_FILES = (
     "nlft_bench_immutable_io.hpp",
     "nlft_bench_input_bundle.hpp",
     "nlft_bench_measurement.hpp",
+    "nlft_bench_process.hpp",
     "nlft_bench_schema_io.hpp",
 )
 _TRUSTED_GIT = contract._TRUSTED_GIT
@@ -386,6 +387,7 @@ def _dry_run_smoke(
         "--warmup-count=0",
         "--sample-count=1",
         "--mode=canonical",
+        "--measurement-kind=timing",
         "--output=/dev/null",
         "--dry-run",
     ]

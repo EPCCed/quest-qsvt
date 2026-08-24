@@ -335,6 +335,10 @@ def _description(generation: str, identity: str = "a" * 64) -> dict[str, object]
         "api_generation": generation,
         "project_version": f"{generation}.0",
         "fft_backend": "pocketfft",
+        "instrumentation_kind": "none",
+        "allocator_identity_sha256": frozen._canonical_sha256(
+            frozen.system_allocator_descriptor()
+        ),
         "openmp_compiled": openmp,
         "uses_openmp": openmp,
         "cutoffs": (
@@ -1743,6 +1747,23 @@ class FrozenAdapterContractTests(unittest.TestCase):
             )
 
             frozen.validate_build_stamp(stamp)
+            self.assertEqual(
+                stamp["measurement_contract"],
+                {
+                    "instrumentation_kind": "none",
+                    "allocator": frozen.system_allocator_descriptor(),
+                    "allocator_identity_sha256": frozen._canonical_sha256(
+                        frozen.system_allocator_descriptor()
+                    ),
+                },
+            )
+            changed = json.loads(json.dumps(stamp))
+            changed["measurement_contract"]["allocator"]["provider"] = "other"
+            with self.assertRaisesRegex(
+                frozen.FrozenAdapterError, "measurement contract"
+            ):
+                frozen.validate_build_stamp(changed)
+
             changed = json.loads(json.dumps(stamp))
             changed["adapter"]["files"][0]["sha256"] = "0" * 64
             with self.assertRaisesRegex(frozen.FrozenAdapterError, "adapter source"):

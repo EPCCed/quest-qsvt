@@ -26,6 +26,7 @@
 #include "nlft_bench_hash.hpp"
 #include "nlft_bench_input_bundle.hpp"
 #include "nlft_bench_measurement.hpp"
+#include "nlft_bench_process.hpp"
 #include "nlft_bench_schema_io.hpp"
 
 #ifndef QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256
@@ -40,7 +41,7 @@ struct CliArgs {
 	std::string corpus_record_path;
 	std::string case_id;
 	std::string scope;
-	std::filesystem::path output{"results.jsonl"};
+	std::optional<std::filesystem::path> output;
 	std::string run_id;
 	std::string implementation_id;
 	std::string build_id;
@@ -63,9 +64,13 @@ struct CliArgs {
 	std::uint32_t effective_workers = 1;
 	std::optional<std::string> scheduler;
 	std::optional<std::string> pool;
-	std::uint32_t warmup_count = 1;
-	std::uint32_t sample_count = 5;
+	std::optional<std::uint32_t> warmup_count;
+	std::optional<std::uint32_t> sample_count;
 	std::string mode = "canonical";
+	std::string measurement_kind;
+	std::optional<std::string> observation_role;
+	std::optional<std::filesystem::path> child_evidence_output;
+	std::optional<std::string> environment_sha256;
 	bool dry_run = false;
 };
 
@@ -80,7 +85,7 @@ inline auto configure_cli(CLI::App& app, CliArgs& args) -> void {
 			->check(
 					CLI::IsMember({"inverse_only", "forward_only", "completion_inverse",
 	                       "validated_roundtrip", "full_pipeline"}));
-	app.add_option("--output", args.output)->capture_default_str();
+	app.add_option("--output", args.output);
 	app.add_option("--run-id", args.run_id)->required();
 	app.add_option("--implementation-id", args.implementation_id)->required();
 	app.add_option("--build-id", args.build_id)->required();
@@ -112,11 +117,18 @@ inline auto configure_cli(CLI::App& app, CliArgs& args) -> void {
 	app.add_option("--effective-workers", args.effective_workers)->required();
 	app.add_option("--scheduler", args.scheduler);
 	app.add_option("--pool", args.pool);
-	app.add_option("--warmup-count", args.warmup_count)->required();
-	app.add_option("--sample-count", args.sample_count)->required();
+	app.add_option("--warmup-count", args.warmup_count);
+	app.add_option("--sample-count", args.sample_count);
 	app.add_option("--mode", args.mode)
 			->required()
 			->check(CLI::IsMember({"canonical"}));
+	app.add_option("--measurement-kind", args.measurement_kind)
+			->required()
+			->check(CLI::IsMember({"timing", "rss"}));
+	app.add_option("--observation-role", args.observation_role)
+			->check(CLI::IsMember({"control", "case"}));
+	app.add_option("--child-evidence-output", args.child_evidence_output);
+	app.add_option("--environment-sha256", args.environment_sha256);
 	app.add_flag("--dry-run", args.dry_run);
 }
 
@@ -213,6 +225,9 @@ inline auto print_build_description() -> void {
 			"{{\"api_generation\":\"{}\","
 			"\"build_identity_sha256\":\"{}\",\"cplusplus\":{},"
 			"\"cutoffs\":{},\"fft_backend\":\"pocketfft\","
+			"\"instrumentation_kind\":\"none\","
+			"\"allocator_identity_sha256\":"
+			"\"86b451d5c2a3d791713792da3960e528a565007597d61e2fedc964bebcd7dd75\","
 			"\"openmp_compiled\":{},\"project_version\":\"{}\","
 			"\"schema_version\":\"0.4.0\",\"uses_openmp\":{}}}\n",
 			Api::api_generation, QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256, __cplusplus,
@@ -221,9 +236,11 @@ inline auto print_build_description() -> void {
 }
 
 template <typename Api>
-[[nodiscard]] auto executor_error(CliArgs const& cli)
+[[nodiscard]] auto executor_error(CliArgs const& cli,
+                                  process::MeasurementKind measurement_kind)
 		-> std::optional<std::string> {
-	if (cli.sample_count == 0 || cli.sample_count % 2 == 0) {
+	if (measurement_kind == process::MeasurementKind::Timing &&
+	    (*cli.sample_count == 0 || *cli.sample_count % 2 == 0)) {
 		return "sample-count must be positive and odd";
 	}
 	if constexpr (!Api::uses_openmp) {
@@ -687,6 +704,53 @@ template <typename Api>
 	                                 operation.resource_policy))};
 }
 
+[[nodiscard]] inline auto child_correctness(BenchMetrics const& metrics)
+		-> process::ChildCorrectness {
+	return {.passed = true,
+	        .error_stage = std::nullopt,
+	        .error_code = std::nullopt,
+	        .evidence = {
+							.completion_error_l2 = metrics.completion_error_l2,
+							.inlft_error_l2 = metrics.inlft_error_l2,
+							.inlft_error_linf = metrics.inlft_error_linf,
+							.forward_error_linf = metrics.forward_error_linf,
+							.gamma_count = static_cast<std::uint64_t>(metrics.gamma_count),
+							.solver_response_linf = metrics.solver_response_linf}};
+}
+
+template <typename Api>
+[[nodiscard]] auto publish_rss_observation(
+		CliArgs const& cli,
+		CorpusCase const& item,
+		Scope scope,
+		Prepared<Api> const& prepared,
+		process::ChildExecutorEvidence executor,
+		process::AffinityEvidence affinity,
+		std::uint32_t execution_count,
+		std::uint32_t validation_count,
+		process::ChildCorrectness correctness) -> std::expected<void, std::string> {
+	auto child = process::ChildEvidence{
+			.observation_role = *cli.observation_role,
+			.implementation_id = cli.implementation_id,
+			.build_id = cli.build_id,
+			.run_id = cli.run_id,
+			.case_id = item.case_id,
+			.scope_id = std::string{scope_name(scope)},
+			.timed_input_sha256 = prepared.input_sha256,
+			.input_inventory_sha256 = cli.expected_inventory_sha256,
+			.environment_sha256 = *cli.environment_sha256,
+			.executor = std::move(executor),
+			.affinity = std::move(affinity),
+			.setup_status = "ok",
+			.execution_count = execution_count,
+			.validation_count = validation_count,
+			.correctness = std::move(correctness),
+			.unavailable_evidence = {}};
+	process::refresh_unavailable_evidence(child);
+	return process::publish_child_evidence(*cli.child_evidence_output,
+	                                       std::move(child));
+}
+
 struct MeasurementSeries {
 	std::vector<std::uint64_t> samples;
 	BenchMetrics metrics;
@@ -784,6 +848,31 @@ auto run(int argc, char* argv[]) -> int {
 	} catch (CLI::ParseError const& error) {
 		return app.exit(error);
 	}
+	auto const measurement_kind =
+			process::parse_measurement_kind(cli.measurement_kind);
+	auto const observation_role =
+			cli.observation_role
+					? process::parse_observation_role(*cli.observation_role)
+					: std::optional<process::ObservationRole>{};
+	if (!measurement_kind || (cli.observation_role && !observation_role)) {
+		fmt::print(stderr, "invalid measurement kind or observation role\n");
+		return 2;
+	}
+	auto const request = process::RequestShape{
+			.kind = *measurement_kind,
+			.case_selected = !cli.case_id.empty(),
+			.scope_selected = !cli.scope.empty(),
+			.observation_role = observation_role,
+			.child_evidence_output = cli.child_evidence_output.has_value(),
+			.environment_sha256 = cli.environment_sha256.has_value(),
+			.timing_output = cli.output.has_value(),
+			.warmup_count = cli.warmup_count.has_value(),
+			.sample_count = cli.sample_count.has_value(),
+			.dry_run = cli.dry_run};
+	if (auto valid = process::validate_request(request); !valid) {
+		fmt::print(stderr, "{}\n", valid.error());
+		return 2;
+	}
 	if (cli.implementation_id != Api::implementation_id ||
 	    cli.implementation_commit != Api::implementation_commit ||
 	    !valid_hash(cli.binary_sha256) || !valid_hash(cli.provenance_sha256) ||
@@ -792,7 +881,7 @@ auto run(int argc, char* argv[]) -> int {
 		fmt::print(stderr, "frozen implementation or SHA-256 identity mismatch\n");
 		return 2;
 	}
-	if (auto error = executor_error<Api>(cli)) {
+	if (auto error = executor_error<Api>(cli, *measurement_kind)) {
 		fmt::print(stderr, "{}\n", *error);
 		return 2;
 	}
@@ -866,12 +955,16 @@ auto run(int argc, char* argv[]) -> int {
 	                            .effective_workers = cli.effective_workers,
 	                            .scheduler = cli.scheduler,
 	                            .pool = cli.pool},
-	               .warmup_count = cli.warmup_count,
-	               .sample_count = cli.sample_count};
-	auto row = make_row<Api>(context, **item, *scope);
+	               .warmup_count = cli.warmup_count.value_or(0),
+	               .sample_count = cli.sample_count.value_or(0)};
 	if (!supports<Api>(*scope)) {
+		if (*measurement_kind == process::MeasurementKind::Rss) {
+			fmt::print(stderr, "RSS child selected an unsupported frozen scope\n");
+			return 2;
+		}
+		auto row = make_row<Api>(context, **item, *scope);
 		finish_unsupported(row, "UnsupportedScope");
-		if (auto written = append_jsonl(cli.output, row); !written) {
+		if (auto written = append_jsonl(*cli.output, row); !written) {
 			fmt::print(stderr, "{}\n", written.error());
 			return 2;
 		}
@@ -879,6 +972,60 @@ auto run(int argc, char* argv[]) -> int {
 	}
 	auto prepared =
 			prepare<Api>(*scope, **item, cli.input_root, *corpus_hash, generator);
+	if (*measurement_kind == process::MeasurementKind::Rss) {
+		if (!prepared || prepared->expected_failure) {
+			fmt::print(stderr, "RSS child input setup failed\n");
+			return 2;
+		}
+		auto const requested_executor =
+				ExecutorEvidence{.kind = cli.executor_kind,
+		                     .requested_workers = cli.requested_workers,
+		                     .effective_workers = cli.effective_workers,
+		                     .scheduler = cli.scheduler,
+		                     .pool = cli.pool};
+		auto observed_executor = process::initialize_executor(requested_executor);
+		if (!observed_executor) {
+			fmt::print(stderr, "{}\n", observed_executor.error());
+			return 2;
+		}
+		auto affinity = process::observed_affinity();
+		if (!affinity) {
+			fmt::print(stderr, "{}\n", affinity.error());
+			return 2;
+		}
+		if (*observation_role == process::ObservationRole::Control) {
+			auto published = publish_rss_observation<Api>(
+					cli, **item, *scope, *prepared, std::move(*observed_executor),
+					std::move(*affinity), 0, 0, {});
+			if (!published) {
+				fmt::print(stderr, "{}\n", published.error());
+				return 2;
+			}
+			return 0;
+		}
+		auto operation = execute_once<Api>(*scope, (**item).degree, *prepared);
+		if (!operation) {
+			fmt::print(stderr, "RSS child execution failed: {}:{}\n",
+			           operation.error().stage, operation.error().code);
+			return 1;
+		}
+		auto metrics = validate<Api>(*scope, *prepared, *operation);
+		auto correctness = metrics ? child_correctness(*metrics)
+		                           : process::ChildCorrectness{
+																		 .passed = false,
+																		 .error_stage = metrics.error().stage,
+																		 .error_code = metrics.error().code,
+																		 .evidence = {}};
+		auto published = publish_rss_observation<Api>(
+				cli, **item, *scope, *prepared, std::move(*observed_executor),
+				std::move(*affinity), 1, 1, std::move(correctness));
+		if (!published) {
+			fmt::print(stderr, "{}\n", published.error());
+			return 2;
+		}
+		return metrics ? 0 : 1;
+	}
+	auto row = make_row<Api>(context, **item, *scope);
 	if (!prepared) {
 		finish_error(row, prepared.error());
 	} else {
@@ -900,7 +1047,7 @@ auto run(int argc, char* argv[]) -> int {
 			}
 		} else {
 			auto measured = measure<Api>(*scope, (**item).degree, *prepared,
-			                             cli.warmup_count, cli.sample_count);
+			                             *cli.warmup_count, *cli.sample_count);
 			if (!measured) {
 				finish_error(row, measured.error());
 			} else {
@@ -909,7 +1056,7 @@ auto run(int argc, char* argv[]) -> int {
 			}
 		}
 	}
-	auto written = append_jsonl(cli.output, row);
+	auto written = append_jsonl(*cli.output, row);
 	if (!written) {
 		fmt::print(stderr, "{}\n", written.error());
 		return 2;

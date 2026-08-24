@@ -15,11 +15,33 @@ from unittest import mock
 import run_nlft_openmp_campaign as runner
 import campaign_validation as contract
 import frozen_adapter_contract as frozen
-from campaign_test_fixtures import make_fixture, make_row, write_campaign
+from campaign_test_fixtures import (
+    SYSTEM_ALLOCATOR_IDENTITY,
+    make_fixture,
+    make_row,
+    write_campaign,
+)
 from campaign_validation import load_campaign
 
 
 _REPOSITORY = Path(__file__).resolve().parents[3]
+
+
+def _measurement_contract(build: dict[str, object]) -> dict[str, object]:
+    allocator = {
+        "schema_version": "nlft-allocator-1",
+        "kind": "system",
+        "provider": "libc",
+        "version": "system-default",
+        "library": None,
+        "configuration": {},
+    }
+    assert contract.canonical_sha256(allocator) == SYSTEM_ALLOCATOR_IDENTITY
+    return {
+        "instrumentation_kind": build["instrumentation_kind"],
+        "allocator": allocator,
+        "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
+    }
 
 
 def _frozen_source(root: Path, commit: str) -> Path:
@@ -106,6 +128,8 @@ def _expected_description(
             else None
         ),
         "fft_backend": build["fft_backend"],
+        "instrumentation_kind": build["instrumentation_kind"],
+        "allocator_identity_sha256": build["allocator_identity_sha256"],
         "openmp_compiled": build["provenance"]["build"]["openmp_enabled"],
         "project_version": f'{implementation["project_generation"]}.0',
         "schema_version": "0.4.0",
@@ -479,7 +503,9 @@ def _write_bound_stamp(
                 "sha256": build["binary_sha256"],
             },
             "describe": description,
+            "measurement_contract": _measurement_contract(build),
         }
+    record.setdefault("measurement_contract", _measurement_contract(build))
     encoded = json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n"
     stamp.write_text(encoded)
     build["build_stamp_sha256"] = hashlib.sha256(encoded.encode()).hexdigest()
@@ -577,7 +603,22 @@ class CampaignRunnerTests(unittest.TestCase):
             )
 
     def test_parallel_environment_rejects_ambient_runtime_and_build_variables(self) -> None:
-        for key in ("OMP_NUM_THREADS", "HPX_NUM_THREADS", "CC", "LD_PRELOAD"):
+        for key in (
+            "OMP_NUM_THREADS",
+            "HPX_NUM_THREADS",
+            "TBB_NUM_THREADS",
+            "MALLOC_CONF",
+            "MIMALLOC_VERBOSE",
+            "TCMALLOC_SAMPLE_PARAMETER",
+            "OPENBLAS_NUM_THREADS",
+            "MKL_NUM_THREADS",
+            "BLIS_NUM_THREADS",
+            "VECLIB_MAXIMUM_THREADS",
+            "NUMEXPR_NUM_THREADS",
+            "GLIBC_TUNABLES",
+            "CC",
+            "LD_PRELOAD",
+        ):
             with self.subTest(key=key), self.assertRaisesRegex(
                 runner.CampaignRunError, "not clean"
             ):
@@ -591,10 +632,15 @@ class CampaignRunnerTests(unittest.TestCase):
             "scheduler": "libomp",
             "pool": "default",
         }
-        environment = runner.campaign_environment({"PATH": "/bin"}, executor)
+        declared = contract.canonical_run_environment(executor)
+        environment = runner.campaign_environment(
+            {"PATH": "/bin", "UNRELATED": "not-propagated"}, executor, declared
+        )
         self.assertEqual(environment["OMP_DYNAMIC"], "FALSE")
         self.assertEqual(environment["OMP_NUM_THREADS"], "4")
-        self.assertEqual(environment["PATH"], "/bin")
+        self.assertEqual(environment["LC_ALL"], "C")
+        self.assertNotIn("PATH", environment)
+        self.assertNotIn("UNRELATED", environment)
 
     def test_hpx_and_sequenced_environment_do_not_fabricate_openmp_evidence(self) -> None:
         for kind, requested in (("hpx", 4), ("sequenced", None)):
@@ -605,8 +651,13 @@ class CampaignRunnerTests(unittest.TestCase):
                 "scheduler": "local-priority-fifo" if kind == "hpx" else None,
                 "pool": "default" if kind == "hpx" else None,
             }
-            environment = runner.campaign_environment({"PATH": "/bin"}, executor)
+            environment = runner.campaign_environment(
+                {"PATH": "/bin"},
+                executor,
+                contract.canonical_run_environment(executor),
+            )
             self.assertNotIn("OMP_NUM_THREADS", environment)
+            self.assertEqual(environment, {"LC_ALL": "C"})
 
     def test_manifest_loading_retains_corpus_and_provenance_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -655,6 +706,26 @@ class CampaignRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(runner.CampaignRunError, "binary"):
                 runner.verify_build_artifacts(build, binary=binary, build_stamp=stamp)
 
+    def test_allocator_descriptor_is_hashed_and_instrumentation_bound(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            build = manifest["builds"][0]
+            measurement = _measurement_contract(build)
+            self.assertEqual(
+                runner.attest_measurement_contract(measurement, build), measurement
+            )
+
+            changed = copy.deepcopy(measurement)
+            changed["allocator"]["provider"] = "other-libc"
+            with self.assertRaisesRegex(runner.CampaignRunError, "allocator identity"):
+                runner.attest_measurement_contract(changed, build)
+
+            changed = copy.deepcopy(measurement)
+            changed["instrumentation_kind"] = "profiling"
+            with self.assertRaisesRegex(runner.CampaignRunError, "instrumentation"):
+                runner.attest_measurement_contract(changed, build)
+
     def test_build_description_json_is_strict_and_type_safe(self) -> None:
         valid = {
             "api_generation": "0.4",
@@ -666,6 +737,8 @@ class CampaignRunnerTests(unittest.TestCase):
                 "weiss_residual_pairs": 65536,
             },
             "fft_backend": "pocketfft",
+            "instrumentation_kind": "none",
+            "allocator_identity_sha256": "b" * 64,
             "openmp_compiled": True,
             "project_version": "0.4.0",
             "schema_version": "0.4.0",
@@ -705,6 +778,8 @@ class CampaignRunnerTests(unittest.TestCase):
                     "weiss_residual_pairs": 65536,
                 },
                 "fft_backend": "pocketfft",
+                "instrumentation_kind": "none",
+                "allocator_identity_sha256": "b" * 64,
                 "openmp_compiled": True,
                 "project_version": "0.4.0",
                 "schema_version": "0.4.0",
@@ -1042,6 +1117,8 @@ class CampaignRunnerTests(unittest.TestCase):
             ("openmp-routing", "uses_openmp", False),
             ("cutoff", "cutoffs", None),
             ("cplusplus", "cplusplus", 202002),
+            ("instrumentation", "instrumentation_kind", "profiling"),
+            ("allocator", "allocator_identity_sha256", "6" * 64),
             ("build-identity", "build_identity_sha256", "f" * 64),
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -1191,6 +1268,47 @@ class CampaignRunnerTests(unittest.TestCase):
                         "unknown": Path("/unknown"),
                     },
                 )
+
+    def test_timing_plan_excludes_profile_only_builds_and_harness_mappings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest["builds"][0]["instrumentation_kind"] = "profiling"
+            manifest["runs"][0]["record_kinds"] = ["profile"]
+            manifest["profile_plans"] = [
+                {
+                    "id": "profile-only",
+                    "run_id": manifest["runs"][0]["id"],
+                    "case_id": manifest["cases"][0]["case_id"],
+                    "scope_contract_id": "inverse_only",
+                    "profiler": {
+                        "name": "caliper",
+                        "sidecar_schema_version": 1,
+                        "format": "cali",
+                        "configuration_sha256": "7" * 64,
+                    },
+                    "process_shard": {
+                        "mpi_enabled": False,
+                        "rank": 0,
+                        "size": 1,
+                    },
+                }
+            ]
+            manifest["comparisons"] = [
+                comparison
+                for comparison in manifest["comparisons"]
+                if comparison["id"] == "raw-openmp-scaling"
+            ]
+            manifest_path, _ = write_campaign(root, manifest, rows[:1])
+            plan = runner.dry_run_plan(
+                manifest_path,
+                {"openmp-pocketfft": Path("/candidate")},
+            )
+
+        self.assertEqual(len(plan), 8)
+        self.assertTrue(
+            all("--build-id=openmp-pocketfft" in command for command in plan)
+        )
 
     def test_cli_dry_run_prints_only_the_validated_plan(self) -> None:
         arguments = [

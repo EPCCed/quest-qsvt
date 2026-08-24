@@ -707,6 +707,13 @@ if(NOT DEFINED QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256)
 	set(QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256
 		"0000000000000000000000000000000000000000000000000000000000000000")
 endif()
+if(NOT DEFINED QUEST_QSVT_BENCH_INSTRUMENTATION_KIND)
+	set(QUEST_QSVT_BENCH_INSTRUMENTATION_KIND "none")
+endif()
+if(NOT DEFINED QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256)
+	set(QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256
+		"86b451d5c2a3d791713792da3960e528a565007597d61e2fedc964bebcd7dd75")
+endif()
 target_sources(
 	nlft_bench_harness
 	PRIVATE nlft_bench_harness.cpp
@@ -715,6 +722,8 @@ target_compile_definitions(
 	nlft_bench_harness
 	PRIVATE
 		"QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256}\""
+		"QUEST_QSVT_BENCH_INSTRUMENTATION_KIND=\"${QUEST_QSVT_BENCH_INSTRUMENTATION_KIND}\""
+		"QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256}\""
 )
 qsp_add_test_headers(
 	nlft_bench_harness
@@ -723,6 +732,7 @@ qsp_add_test_headers(
 	nlft_bench_models.hpp
 	nlft_bench_io.hpp
 	nlft_bench_schema_io.hpp
+	nlft_bench_process.hpp
 )
 target_link_libraries(
 	nlft_bench_harness
@@ -941,6 +951,7 @@ target_sources(
 		nlft_bench_input_bundle_header_check.cpp
 		nlft_bench_measurement_header_check.cpp
 		nlft_bench_oracle_header_check.cpp
+		nlft_bench_process_header_check.cpp
 		nlft_bench_schema_io_header_check.cpp
 )
 qsp_add_test_headers(
@@ -955,6 +966,7 @@ qsp_add_test_headers(
 	nlft_bench_input_bundle.hpp
 	nlft_bench_measurement.hpp
 	nlft_bench_oracle.hpp
+	nlft_bench_process.hpp
 	nlft_bench_models.hpp
 	nlft_bench_io.hpp
 )

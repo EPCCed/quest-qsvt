@@ -46,12 +46,23 @@ struct RowContext {
 	"0000000000000000000000000000000000000000000000000000000000000000"
 #endif
 
+#ifndef QUEST_QSVT_BENCH_INSTRUMENTATION_KIND
+#define QUEST_QSVT_BENCH_INSTRUMENTATION_KIND "none"
+#endif
+
+#ifndef QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256
+#define QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256 \
+	"86b451d5c2a3d791713792da3960e528a565007597d61e2fedc964bebcd7dd75"
+#endif
+
 struct BuildDescription {
 	std::string schema_version;
 	std::string build_identity_sha256;
 	std::string api_generation;
 	std::string project_version;
 	std::string fft_backend;
+	std::string instrumentation_kind;
+	std::string allocator_identity_sha256;
 	bool openmp_compiled = false;
 	bool uses_openmp = false;
 	std::optional<BuildCutoffs> cutoffs;
@@ -76,6 +87,8 @@ struct BuildDescription {
 			.api_generation = api_generation,
 			.project_version = std::string{quest_qsvt::cmake::project_version},
 			.fft_backend = "pocketfft",
+			.instrumentation_kind = QUEST_QSVT_BENCH_INSTRUMENTATION_KIND,
+			.allocator_identity_sha256 = QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256,
 			.openmp_compiled = openmp_compiled,
 			.uses_openmp =
 #if defined(QUEST_QSVT_BENCH_API_0_3)

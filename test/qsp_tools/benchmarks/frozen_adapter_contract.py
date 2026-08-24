@@ -189,8 +189,28 @@ _NEUTRAL_SOURCE_NAMES = {
     "nlft_bench_immutable_io.hpp",
     "nlft_bench_input_bundle.hpp",
     "nlft_bench_measurement.hpp",
+    "nlft_bench_process.hpp",
     "nlft_bench_schema_io.hpp",
 }
+
+_SYSTEM_ALLOCATOR_DESCRIPTOR = {
+    "schema_version": "nlft-allocator-1",
+    "kind": "system",
+    "provider": "libc",
+    "version": "system-default",
+    "library": None,
+    "configuration": {},
+}
+
+
+def system_allocator_descriptor() -> dict[str, Any]:
+    """Return the closed allocator descriptor used by frozen baselines."""
+
+    return {
+        **_SYSTEM_ALLOCATOR_DESCRIPTOR,
+        "configuration": dict(_SYSTEM_ALLOCATOR_DESCRIPTOR["configuration"]),
+    }
+
 
 _FROZEN_IDENTITY = {
     "main-0.2": {
@@ -2274,6 +2294,13 @@ def make_build_stamp(
             "absolute_path": str(executable_path),
             "sha256": _sha256_file(executable_path),
         },
+        "measurement_contract": {
+            "instrumentation_kind": "none",
+            "allocator": system_allocator_descriptor(),
+            "allocator_identity_sha256": _canonical_sha256(
+                system_allocator_descriptor()
+            ),
+        },
         "describe": description,
     }
 
@@ -2614,6 +2641,8 @@ def _validate_description(value: Any, identity: dict[str, Any]) -> dict[str, Any
             "api_generation",
             "project_version",
             "fft_backend",
+            "instrumentation_kind",
+            "allocator_identity_sha256",
             "openmp_compiled",
             "uses_openmp",
             "cutoffs",
@@ -2627,6 +2656,9 @@ def _validate_description(value: Any, identity: dict[str, Any]) -> dict[str, Any
         or description["api_generation"] != identity["api_generation"]
         or description["project_version"] != identity["project_version"]
         or description["fft_backend"] != identity["fft_backend"]
+        or description["instrumentation_kind"] != "none"
+        or description["allocator_identity_sha256"]
+        != _canonical_sha256(system_allocator_descriptor())
         or description["openmp_compiled"] is not expected_openmp
         or description["uses_openmp"] is not expected_openmp
         or not isinstance(description["cplusplus"], int)
@@ -2806,6 +2838,7 @@ def validate_build_stamp(
             "adapter",
             "toolchain",
             "executable",
+            "measurement_contract",
             "describe",
         },
         "build stamp",
@@ -2944,6 +2977,25 @@ def validate_build_stamp(
         adapter_executable=executable_path,
     )
     description = _validate_description(stamp["describe"], identity)
+    measurement = _require_exact_keys(
+        stamp["measurement_contract"],
+        {"instrumentation_kind", "allocator", "allocator_identity_sha256"},
+        "measurement contract",
+    )
+    allocator = _require_exact_keys(
+        measurement["allocator"],
+        {"schema_version", "kind", "provider", "version", "library", "configuration"},
+        "allocator descriptor",
+    )
+    if (
+        measurement["instrumentation_kind"] != "none"
+        or allocator != system_allocator_descriptor()
+        or measurement["allocator_identity_sha256"] != _canonical_sha256(allocator)
+        or description["instrumentation_kind"] != measurement["instrumentation_kind"]
+        or description["allocator_identity_sha256"]
+        != measurement["allocator_identity_sha256"]
+    ):
+        raise FrozenAdapterError("measurement contract is invalid")
     expected_command = adapter_configure_command(
         generation=identity["api_generation"],
         source=source_dir,

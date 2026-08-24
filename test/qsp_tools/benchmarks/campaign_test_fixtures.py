@@ -13,6 +13,16 @@ MAIN_COMMIT = "a932e7e081ac3766cad19ad6f8f4b920c8fa7fcf"
 SERIAL_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
 CANDIDATE_COMMIT = "a073b3352f7d5f8ef4582f460485ca6e8cbf2f8e"
 NATIVE_COMMIT = "e" * 40
+SYSTEM_ALLOCATOR_IDENTITY = contract.canonical_sha256(
+    {
+        "schema_version": "nlft-allocator-1",
+        "kind": "system",
+        "provider": "libc",
+        "version": "system-default",
+        "library": None,
+        "configuration": {},
+    }
+)
 
 
 def _sha256(data: bytes) -> str:
@@ -193,6 +203,8 @@ def _build_records() -> list[dict[str, Any]]:
             "cplusplus": 202302,
             "binary_sha256": "a" * 64,
             "build_stamp_sha256": "b" * 64,
+            "instrumentation_kind": "none",
+            "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
             "provenance": _build_provenance("none", "a"),
         },
         {
@@ -203,13 +215,15 @@ def _build_records() -> list[dict[str, Any]]:
             "cplusplus": 202302,
             "binary_sha256": "c" * 64,
             "build_stamp_sha256": "d" * 64,
+            "instrumentation_kind": "none",
+            "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
             "provenance": _build_provenance("openmp", "c"),
         },
     ]
 
 
 def _run_records() -> list[dict[str, Any]]:
-    return [
+    records = [
         {
             "id": "serial",
             "build_id": "serial-pocketfft",
@@ -247,6 +261,12 @@ def _run_records() -> list[dict[str, Any]]:
             "affinity": "cpu-set:0-3",
         },
     ]
+    for record in records:
+        record["record_kinds"] = ["timing"]
+        record["environment"] = contract.canonical_run_environment(
+            record["executor"]
+        )
+    return records
 
 
 def _comparison_records() -> list[dict[str, Any]]:
@@ -340,6 +360,8 @@ def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
                 "cplusplus": 202302,
                 "binary_sha256": "0" * 64,
                 "build_stamp_sha256": "1" * 64,
+                "instrumentation_kind": "none",
+                "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
                 "provenance": _build_provenance("none", "0"),
             },
             {
@@ -350,12 +372,13 @@ def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
                 "cplusplus": 202302,
                 "binary_sha256": "e" * 64,
                 "build_stamp_sha256": "f" * 64,
+                "instrumentation_kind": "none",
+                "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
                 "provenance": _build_provenance("openmp", "e"),
             },
         ]
     )
-    manifest["runs"].extend(
-        [
+    added_runs = [
             {
                 "id": "main-0.2",
                 "build_id": "main-0.2-pocketfft",
@@ -381,7 +404,10 @@ def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
                 "affinity": "cpu-set:0",
             },
         ]
-    )
+    for run in added_runs:
+        run["record_kinds"] = ["timing"]
+        run["environment"] = contract.canonical_run_environment(run["executor"])
+    manifest["runs"].extend(added_runs)
     manifest["comparisons"].insert(
         3,
         {
@@ -485,6 +511,9 @@ def make_fixture(
         ],
         "comparisons": _comparison_records(),
         "artifacts": [],
+        "measurement_tools": [],
+        "rss_plans": [],
+        "profile_plans": [],
         "cases": cases,
         "expected_invalid": (
             {invalid_case_id: "analytic_noncontractive"} if invalid_case_id else {}

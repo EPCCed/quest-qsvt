@@ -2,15 +2,32 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
 
 import campaign_validation as contract
+import campaign_sidecars as sidecars
 from campaign_test_fixtures import make_fixture, make_row, write_campaign
 
 
 class CampaignValidationTests(unittest.TestCase):
+    def test_affinity_is_bounded_in_schema_and_authoritative_validation(self) -> None:
+        schema = json.loads(
+            Path(__file__).with_name("nlft_openmp_campaign.schema.json").read_text()
+        )
+        pattern = schema["$defs"]["cpuAffinity"]["pattern"]
+        self.assertIsNotNone(re.fullmatch(pattern, "cpu-set:0-1023"))
+        self.assertIsNone(re.fullmatch(pattern, "cpu-set:1024"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            manifest["runs"][0]["affinity"] = "cpu-set:1024"
+            with self.assertRaisesRegex(contract.ValidationError, "affinity.*range"):
+                contract._validate_manifest(manifest, root / "manifest.json")
+
     def _load(
         self,
         root: Path,
@@ -199,6 +216,263 @@ class CampaignValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(contract.ValidationError, "duplicate"):
                 contract._validate_manifest(duplicate, manifest_path)
 
+    def test_measurement_discriminants_and_environment_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+
+            profiling_timing = copy.deepcopy(manifest)
+            profiling_timing["builds"][0]["instrumentation_kind"] = "profiling"
+            with self.assertRaisesRegex(contract.ValidationError, "profiling"):
+                manifest_path, _ = write_campaign(root, profiling_timing, rows[:1])
+                contract._validate_manifest(profiling_timing, manifest_path)
+
+            noncanonical_kinds = copy.deepcopy(manifest)
+            noncanonical_kinds["runs"][0]["record_kinds"] = ["rss", "timing"]
+            with self.assertRaisesRegex(contract.ValidationError, "record_kinds"):
+                manifest_path, _ = write_campaign(root, noncanonical_kinds, rows[:1])
+                contract._validate_manifest(noncanonical_kinds, manifest_path)
+
+            changed_environment = copy.deepcopy(manifest)
+            changed_environment["runs"][0]["environment"]["variables"][
+                "LD_PRELOAD"
+            ] = "/tmp/injected.so"
+            changed_environment["runs"][0]["environment"]["sha256"] = (
+                contract.canonical_sha256(
+                    {
+                        "policy_id": changed_environment["runs"][0]["environment"][
+                            "policy_id"
+                        ],
+                        "variables": changed_environment["runs"][0]["environment"][
+                            "variables"
+                        ],
+                    }
+                )
+            )
+            with self.assertRaisesRegex(contract.ValidationError, "environment"):
+                manifest_path, _ = write_campaign(root, changed_environment, rows[:1])
+                contract._validate_manifest(changed_environment, manifest_path)
+
+            stale_hash = copy.deepcopy(manifest)
+            stale_hash["runs"][0]["environment"]["variables"]["LC_ALL"] = "POSIX"
+            with self.assertRaisesRegex(contract.ValidationError, "environment.*SHA-256"):
+                manifest_path, _ = write_campaign(root, stale_hash, rows[:1])
+                contract._validate_manifest(stale_hash, manifest_path)
+
+    def test_rss_tools_plans_and_no_work_control_are_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=3)
+            run = manifest["runs"][1]
+            run["record_kinds"] = ["timing", "rss"]
+            manifest["measurement_tools"] = [
+                {
+                    "id": "gnu-time",
+                    "adapter_kind": "gnu-time-v1",
+                    "invocation": ["-v", "-o", "{report}", "--"],
+                    "absolute_path": "/usr/bin/time",
+                    "resolved_path": "/usr/bin/time",
+                    "version": "GNU Time 1.9",
+                    "version_output_sha256": "1" * 64,
+                    "binary_sha256": "2" * 64,
+                    "native_unit": "KiB",
+                }
+            ]
+            manifest["rss_plans"] = [
+                {
+                    "id": "rss-candidate",
+                    "run_id": run["id"],
+                    "case_id": manifest["cases"][0]["case_id"],
+                    "scope_contract_id": "inverse_only",
+                    "pair_count": 3,
+                    "measurement_tool_id": "gnu-time",
+                    "launch_order": "alternating-control-case-v1",
+                    "control_contract": {
+                        "schema_version": "nlft-rss-control-1",
+                        "input_admission": True,
+                        "runtime_initialization": True,
+                        "execution_count": 0,
+                        "validation_count": 0,
+                    },
+                }
+            ]
+            manifest_path, _ = write_campaign(root, manifest, rows[:1])
+            checked = contract._validate_manifest(manifest, manifest_path)
+            self.assertEqual(checked["rss_plans"][0]["pair_count"], 3)
+
+            mutations = {
+                "GNU Time": lambda changed: changed["measurement_tools"][0].__setitem__(
+                    "invocation", ["-v"]
+                ),
+                "pair_count": lambda changed: changed["rss_plans"][0].__setitem__(
+                    "pair_count", 0
+                ),
+                "no-work control": lambda changed: changed["rss_plans"][0][
+                    "control_contract"
+                ].__setitem__("execution_count", 1),
+                "expected-invalid": lambda changed: changed["rss_plans"][0].__setitem__(
+                    "case_id", changed["cases"][-1]["case_id"]
+                ),
+            }
+            for message, mutate in mutations.items():
+                changed = copy.deepcopy(manifest)
+                mutate(changed)
+                with self.subTest(message=message), self.assertRaisesRegex(
+                    contract.ValidationError, message
+                ):
+                    manifest_path, _ = write_campaign(root, changed, rows[:1])
+                    contract._validate_manifest(changed, manifest_path)
+
+            missing_plan = copy.deepcopy(manifest)
+            missing_plan["rss_plans"] = []
+            with self.assertRaisesRegex(contract.ValidationError, "RSS capability"):
+                manifest_path, _ = write_campaign(root, missing_plan, rows[:1])
+                contract._validate_manifest(missing_plan, manifest_path)
+
+    def test_profile_plan_requires_profile_build_and_exact_process_shard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            profile_run = manifest["runs"][0]
+            manifest["builds"][0]["instrumentation_kind"] = "profiling"
+            profile_run["record_kinds"] = ["profile"]
+            manifest["comparisons"] = [
+                comparison
+                for comparison in manifest["comparisons"]
+                if comparison["id"] == "raw-openmp-scaling"
+            ]
+            manifest["profile_plans"] = [
+                {
+                    "id": "profile-serial",
+                    "run_id": profile_run["id"],
+                    "case_id": manifest["cases"][0]["case_id"],
+                    "scope_contract_id": "inverse_only",
+                    "profiler": {
+                        "name": "caliper",
+                        "sidecar_schema_version": 1,
+                        "format": "cali",
+                        "configuration_sha256": "3" * 64,
+                    },
+                    "process_shard": {
+                        "mpi_enabled": False,
+                        "rank": 0,
+                        "size": 1,
+                    },
+                }
+            ]
+            manifest_path, _ = write_campaign(root, manifest, rows[:1])
+            contract._validate_manifest(manifest, manifest_path)
+
+            wrong_shard = copy.deepcopy(manifest)
+            wrong_shard["profile_plans"][0]["process_shard"].update(rank=1, size=2)
+            with self.assertRaisesRegex(contract.ValidationError, "process_shard"):
+                manifest_path, _ = write_campaign(root, wrong_shard, rows[:1])
+                contract._validate_manifest(wrong_shard, manifest_path)
+
+            uninstrumented = copy.deepcopy(manifest)
+            uninstrumented["builds"][0]["instrumentation_kind"] = "none"
+            with self.assertRaisesRegex(contract.ValidationError, "uninstrumented"):
+                manifest_path, _ = write_campaign(root, uninstrumented, rows[:1])
+                contract._validate_manifest(uninstrumented, manifest_path)
+
+            mpi = copy.deepcopy(manifest)
+            mpi["profile_plans"] = []
+            for rank in range(2):
+                shard = copy.deepcopy(manifest["profile_plans"][0])
+                shard["id"] = f"profile-serial-rank-{rank}"
+                shard["process_shard"] = {
+                    "mpi_enabled": True,
+                    "rank": rank,
+                    "size": 2,
+                }
+                mpi["profile_plans"].append(shard)
+            manifest_path, _ = write_campaign(root, mpi, rows[:1])
+            contract._validate_manifest(mpi, manifest_path)
+
+            missing_rank = copy.deepcopy(mpi)
+            missing_rank["profile_plans"].pop()
+            with self.assertRaisesRegex(contract.ValidationError, "complete ranks"):
+                manifest_path, _ = write_campaign(root, missing_rank, rows[:1])
+                contract._validate_manifest(missing_rank, manifest_path)
+
+            duplicate_rank = copy.deepcopy(mpi)
+            duplicate_rank["profile_plans"][1]["process_shard"]["rank"] = 0
+            with self.assertRaisesRegex(contract.ValidationError, "complete ranks"):
+                manifest_path, _ = write_campaign(root, duplicate_rank, rows[:1])
+                contract._validate_manifest(duplicate_rank, manifest_path)
+
+    def test_new_manifest_build_and_run_fields_are_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            removals = (
+                (manifest, "measurement_tools"),
+                (manifest["builds"][0], "allocator_identity_sha256"),
+                (manifest["runs"][0], "environment"),
+            )
+            for container, key in removals:
+                changed = copy.deepcopy(manifest)
+                if container is manifest:
+                    del changed[key]
+                elif container is manifest["builds"][0]:
+                    del changed["builds"][0][key]
+                else:
+                    del changed["runs"][0][key]
+                with self.subTest(key=key), self.assertRaisesRegex(
+                    contract.ValidationError, "missing keys"
+                ):
+                    manifest_path, _ = write_campaign(root, changed, rows[:1])
+                    contract._validate_manifest(changed, manifest_path)
+
+    def test_comparisons_and_timing_completeness_ignore_profile_only_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            profile_only = copy.deepcopy(manifest)
+            profile_only["builds"][0]["instrumentation_kind"] = "profiling"
+            profile_only["runs"][0]["record_kinds"] = ["profile"]
+            profile_only["profile_plans"] = [
+                {
+                    "id": "serial-profile",
+                    "run_id": profile_only["runs"][0]["id"],
+                    "case_id": profile_only["cases"][0]["case_id"],
+                    "scope_contract_id": "inverse_only",
+                    "profiler": {
+                        "name": "caliper",
+                        "sidecar_schema_version": 1,
+                        "format": "cali",
+                        "configuration_sha256": "7" * 64,
+                    },
+                    "process_shard": {
+                        "mpi_enabled": False,
+                        "rank": 0,
+                        "size": 1,
+                    },
+                }
+            ]
+            with self.assertRaisesRegex(contract.ValidationError, "timing-capable"):
+                manifest_path, _ = write_campaign(root, profile_only, rows)
+                contract._validate_manifest(profile_only, manifest_path)
+
+            profile_only["comparisons"] = [
+                comparison
+                for comparison in profile_only["comparisons"]
+                if comparison["reference_run_id"] != profile_only["runs"][0]["id"]
+                and comparison["target_run_id"] != profile_only["runs"][0]["id"]
+            ]
+            timing_rows = [
+                row for row in rows if row["run_id"] != profile_only["runs"][0]["id"]
+            ]
+            manifest_path, results_path = write_campaign(
+                root, profile_only, timing_rows
+            )
+            campaign = contract.load_campaign(
+                manifest_path, results_path, allow_partial=False
+            )
+            self.assertTrue(
+                all(row["run_id"] != profile_only["runs"][0]["id"] for row in campaign.rows)
+            )
+
     def test_duplicate_json_keys_and_duplicate_result_identities_fail_closed(self) -> None:
         with self.assertRaisesRegex(contract.ValidationError, "duplicate JSON key"):
             contract._strict_object([("id", 1), ("id", 2)])
@@ -373,6 +647,9 @@ class CampaignValidationTests(unittest.TestCase):
             changed["runs"][1]["executor"]["kind"] = "sequenced"
             changed["runs"][1]["executor"].update(
                 requested_workers=None, effective_workers=1, scheduler=None, pool=None
+            )
+            changed["runs"][1]["environment"] = contract.canonical_run_environment(
+                changed["runs"][1]["executor"]
             )
             manifest_path, _ = write_campaign(root, changed, rows[:1])
             with self.assertRaisesRegex(contract.ValidationError, "not implemented"):
@@ -577,11 +854,31 @@ class CampaignValidationTests(unittest.TestCase):
             "vcpkgProvenance": contract._VCPKG_PROVENANCE_KEYS,
             "runtimeIdentity": contract._RUNTIME_IDENTITY_KEYS,
             "run": contract._RUN_KEYS,
+            "environment": contract._ENVIRONMENT_KEYS,
+            "measurementTool": contract._MEASUREMENT_TOOL_KEYS,
+            "rssControl": contract._RSS_CONTROL_KEYS,
+            "rssPlan": contract._RSS_PLAN_KEYS,
+            "profiler": contract._PROFILER_KEYS,
+            "processShard": contract._PROCESS_SHARD_KEYS,
+            "profilePlan": contract._PROFILE_PLAN_KEYS,
             "executor": contract._EXECUTOR_KEYS,
             "scopeContract": contract._SCOPE_CONTRACT_KEYS,
             "comparison": contract._COMPARISON_KEYS,
             "artifact": contract._ARTIFACT_KEYS,
             "resultRow": contract._ROW_KEYS,
+            "rawChannel": sidecars.RAW_CHANNEL_KEYS,
+            "rawChannels": sidecars.CHANNEL_SET_KEYS,
+            "processStatus": sidecars.PROCESS_STATUS_KEYS,
+            "childExecutor": sidecars.CHILD_EXECUTOR_KEYS,
+            "affinityEvidence": sidecars.AFFINITY_EVIDENCE_KEYS,
+            "correctnessEvidence": sidecars.CORRECTNESS_EVIDENCE_KEY_SET,
+            "childCorrectness": sidecars.CORRECTNESS_KEYS,
+            "childEvidence": sidecars.CHILD_EVIDENCE_KEYS,
+            "allocationTelemetry": sidecars.ALLOCATION_TELEMETRY_KEYS,
+            "rssObservation": sidecars.RSS_RECORD_KEYS,
+            "profileArtifactMetadata": sidecars.PROFILE_ARTIFACT_KEYS,
+            "hpxCounterDeltas": sidecars.HPX_COUNTER_KEY_SET,
+            "profileArtifact": sidecars.PROFILE_RECORD_KEYS,
         }
         for definition, expected in parity.items():
             with self.subTest(definition=definition):
@@ -605,8 +902,35 @@ class CampaignValidationTests(unittest.TestCase):
             definitions["executorKind"]["enum"], list(contract.EXECUTOR_KINDS)
         )
         self.assertEqual(
+            definitions["build"]["properties"]["instrumentation_kind"]["enum"],
+            list(contract.INSTRUMENTATION_KINDS),
+        )
+        self.assertEqual(
             definitions["resultRow"]["properties"]["record_kind"],
             {"const": "timing"},
+        )
+        self.assertEqual(
+            schema["oneOf"],
+            [
+                {"$ref": "#/$defs/manifest"},
+                {"$ref": "#/$defs/resultRow"},
+                {"$ref": "#/$defs/rssObservation"},
+                {"$ref": "#/$defs/profileArtifact"},
+            ],
+        )
+        self.assertEqual(
+            definitions["rssObservation"]["properties"]["record_kind"],
+            {"const": "rss"},
+        )
+        self.assertEqual(
+            definitions["profileArtifact"]["properties"]["record_kind"],
+            {"const": "profile"},
+        )
+        self.assertEqual(
+            definitions["vcpkgProvenance"]["properties"]["git_diff_sha256"][
+                "oneOf"
+            ],
+            [{"$ref": "#/$defs/sha256"}, {"type": "null"}],
         )
 
 
