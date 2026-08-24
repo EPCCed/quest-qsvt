@@ -33,10 +33,22 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_COVERAGE` | `OFF` | Add coverage flags/targets. |
 | `ENABLE_PCH` | `OFF` | Add the shared precompiled-header interface. |
 | `ENABLE_CACHE` | `OFF` | Enable the configured compiler cache. |
+| `FFT_BACKEND` | `POCKETFFT` | Select the strict Eigen FFT backend contract: `POCKETFFT` or `FFTW`. |
 
 Sanitizers are not automatically composable; select a combination supported by
 the active compiler and platform. Developer-analysis options are marked
 advanced when the project is consumed as a subproject.
+
+`quest_qsvt_FFT_BACKEND=POCKETFFT` is the header-only default and links no FFT
+library. An FFTW build configured through vcpkg requires both
+`-DVCPKG_MANIFEST_FEATURES=fftw` and
+`-Dquest_qsvt_FFT_BACKEND=FFTW`; external package providers must likewise
+supply the double-, float-, and long-double FFTW CMake packages. The installed
+package exports its selected backend and corresponding public dependency, so
+consumers of inline QSP templates use the same Eigen backend as the library.
+Distributing a linked FFTW configuration requires compliance with FFTW's
+GPL-2.0-or-later terms or a commercial FFTW licence. Selecting the optional
+backend does not relicense QuEST-QSVT itself.
 
 OpenMP is detected automatically rather than enabled through a project option.
 When it is found, `qsp_utils` compiles the private QSP task backend and links
@@ -170,11 +182,14 @@ target below has that baseline unless the availability column says otherwise.
 | `critical_point_benchmarks` | Build the standalone root-isolation counter/runtime benchmark. | Explicit target only (`EXCLUDE_FROM_ALL`); backend neutral and never added to ordinary CTest. |
 | `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |
 
-The `test/install/circuit_core_consumer` and
-`test/install/quest_executor_consumer` directories are separate manual CMake
-projects for checking an already installed package. They are not added by the
-repository configure and call neither `enable_testing()` nor `add_test()`, so
-ordinary CTest does not run them. The distinct
+The `test/install/circuit_core_consumer`,
+`test/install/quest_executor_consumer`, and `test/install/qsp_fft_consumer`
+directories are separate manual CMake projects for checking an already
+installed package. The QSP FFT consumer also verifies that the exported Eigen
+backend, dependency targets, and executable behavior agree for `float`,
+`double`, and `long double`. These projects are not added by the repository
+configure and call neither `enable_testing()` nor `add_test()`, so ordinary
+CTest does not run them. The distinct
 `install_tree.includes_pennylane_inverse_dataset` CTest case is registered by
 a top-level testing build with `ENABLE_QUEST=ON`; it checks installed package
 data rather than compiling those consumers.

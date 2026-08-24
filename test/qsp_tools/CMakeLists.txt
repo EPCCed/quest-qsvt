@@ -11,6 +11,149 @@ function(qsp_add_test_headers target set_name)
 	)
 endfunction()
 
+set(qsp_fft_backend_route_sources
+	fft_backend_consumer_first.cpp
+	fft_backend_polynomial_basis.cpp
+	fft_backend_polynomial.cpp
+	fft_backend_dct.cpp
+	fft_backend_nlft.cpp
+	fft_backend_weiss.cpp
+	fft_backend_qsp_utils.cpp
+	fft_backend_qsp.cpp
+)
+
+add_executable(unit_tests_fft_backend)
+target_sources(
+	unit_tests_fft_backend
+	PRIVATE unit_tests_fft_backend.cpp ${qsp_fft_backend_route_sources}
+)
+qsp_add_test_headers(
+	unit_tests_fft_backend
+	fft_backend_test_headers
+	fft_backend_test_prelude.hpp
+	fft_backend_test_support.hpp
+)
+target_link_libraries(
+	unit_tests_fft_backend
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					quest_qsvt::qsp_tools
+)
+catch_discover_tests(
+	unit_tests_fft_backend
+	TEST_PREFIX
+	"unittests.fft_backend."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.fft_backend."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_library(fft_backend_header_order_probes OBJECT EXCLUDE_FROM_ALL
+	fft_backend_polynomial_basis.cpp
+	fft_backend_polynomial.cpp
+	fft_backend_dct.cpp
+	fft_backend_nlft.cpp
+	fft_backend_weiss.cpp
+	fft_backend_qsp_utils.cpp
+	fft_backend_qsp.cpp
+)
+target_compile_definitions(
+	fft_backend_header_order_probes
+	PRIVATE QUEST_QSVT_FFT_HEADER_ORDER_PROBE=1
+)
+target_link_libraries(
+	fft_backend_header_order_probes
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				quest_qsvt::qsp_tools
+)
+add_dependencies(unit_tests_fft_backend fft_backend_header_order_probes)
+
+function(add_fft_backend_compile_failure_test name definition diagnostic)
+	set(target "fft_backend_${name}_probe")
+	add_library(
+		${target} OBJECT EXCLUDE_FROM_ALL fft_backend_conflict_probe.cpp
+	)
+	target_compile_definitions(${target} PRIVATE "${definition}")
+	target_link_libraries(
+		${target}
+		PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					quest_qsvt::qsvt_config
+	)
+	add_test(
+		NAME "cmake.compile_failure.fft_backend.${name}"
+		COMMAND "${CMAKE_COMMAND}"
+			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+			-D "CONFIG=$<CONFIG>"
+			-D "TARGET=${target}"
+			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
+			-P
+				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
+	)
+endfunction()
+
+if(quest_qsvt_FFT_BACKEND STREQUAL "POCKETFFT")
+	set(qsp_fft_opposite_definition EIGEN_FFTW_DEFAULT)
+else()
+	set(qsp_fft_opposite_definition EIGEN_POCKETFFT_DEFAULT)
+endif()
+add_fft_backend_compile_failure_test(
+	opposite "${qsp_fft_opposite_definition}" "conflicting Eigen FFT backend"
+)
+add_fft_backend_compile_failure_test(
+	mkl EIGEN_MKL_DEFAULT "conflicting Eigen FFT backend"
+)
+add_fft_backend_compile_failure_test(
+	ducc EIGEN_DUCCFFT_DEFAULT "conflicting Eigen FFT backend"
+)
+
+add_library(qsp_fft_config_header_test_access INTERFACE)
+target_sources(
+	qsp_fft_config_header_test_access
+	INTERFACE
+		FILE_SET generated_fft_config_header
+		TYPE HEADERS
+		BASE_DIRS "${CMAKE_BINARY_DIR}/configured_files/include"
+		FILES "${CMAKE_BINARY_DIR}/configured_files/include/config/eigen.hpp"
+)
+add_library(fft_backend_selection_too_late_probe OBJECT EXCLUDE_FROM_ALL
+	fft_backend_selection_too_late_probe.cpp)
+target_link_libraries(
+	fft_backend_selection_too_late_probe
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				qsp_fft_config_header_test_access
+				Eigen3::Eigen
+)
+add_test(
+	NAME cmake.compile_failure.fft_backend.selection_too_late
+	COMMAND "${CMAKE_COMMAND}"
+		-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
+		-D "CONFIG=$<CONFIG>"
+		-D "TARGET=fft_backend_selection_too_late_probe"
+		-D "EXPECTED_DIAGNOSTIC=too late"
+		-P
+			"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
+)
+
+add_test(
+	NAME cmake.fft_backend.rejects_invalid_value
+	COMMAND "${CMAKE_COMMAND}"
+		-D
+			"SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/fft_backend_configure_fixture"
+		-D
+			"BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/fft_backend_configure_fixture-build"
+		-D "QUEST_QSVT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/fft_backend_configure_fixture/run.cmake"
+)
+
 add_library(qsp_disc_norm_test_access INTERFACE)
 target_sources(
 	qsp_disc_norm_test_access

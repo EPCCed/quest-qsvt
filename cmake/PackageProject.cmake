@@ -39,6 +39,16 @@ function(quest_qsvt_package_project)
 	else()
 		set(QUEST_QSVT_QUEST_DEPENDENCY_BLOCK "")
 	endif()
+	if(quest_qsvt_FFT_BACKEND STREQUAL "FFTW")
+		set(
+			QUEST_QSVT_FFT_DEPENDENCY_BLOCK
+			[=[find_dependency(FFTW3 CONFIG REQUIRED)
+find_dependency(FFTW3f CONFIG REQUIRED)
+find_dependency(FFTW3l CONFIG REQUIRED)]=]
+		)
+	else()
+		set(QUEST_QSVT_FFT_DEPENDENCY_BLOCK "")
+	endif()
 
 	configure_package_config_file(
 		"${CMAKE_SOURCE_DIR}/cmake/quest_qsvtConfig.cmake.in"
@@ -100,8 +110,10 @@ function(quest_qsvt_package_project)
 			"${CMAKE_SOURCE_DIR}/extern/autodiff/lib/cmake/autodiff/autodiffTargets.cmake"
 		DESTINATION "${autodiff_package_destination}"
 	)
-	install(
-		FILES "${POCKETFFT_INCLUDE_DIRS}/pocketfft_hdronly.h"
-		DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${PACKAGE_NAME}/third_party"
-	)
+	if(quest_qsvt_FFT_BACKEND STREQUAL "POCKETFFT")
+		install(
+			FILES "${POCKETFFT_INCLUDE_DIRS}/pocketfft_hdronly.h"
+			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${PACKAGE_NAME}/third_party"
+		)
+	endif()
 endfunction()

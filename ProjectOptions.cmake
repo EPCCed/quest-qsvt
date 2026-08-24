@@ -31,6 +31,25 @@ macro(quest_qsvt_supports_sanitizers)
 endmacro()
 
 macro(quest_qsvt_setup_options)
+    set(
+            quest_qsvt_FFT_BACKEND
+            "POCKETFFT"
+            CACHE STRING
+            "Eigen FFT backend used by QSP transforms (POCKETFFT or FFTW)"
+    )
+    set_property(
+            CACHE quest_qsvt_FFT_BACKEND
+            PROPERTY STRINGS POCKETFFT FFTW
+    )
+    set(quest_qsvt_supported_fft_backends POCKETFFT FFTW)
+    if (NOT quest_qsvt_FFT_BACKEND IN_LIST quest_qsvt_supported_fft_backends)
+        message(
+                FATAL_ERROR
+                "Invalid quest_qsvt_FFT_BACKEND='${quest_qsvt_FFT_BACKEND}'. "
+                "Supported values are POCKETFFT and FFTW."
+        )
+    endif ()
+
     option(quest_qsvt_ENABLE_COVERAGE "Enable coverage reporting" OFF)
     cmake_dependent_option(
             quest_qsvt_ENABLE_GLOBAL_HARDENING
@@ -294,8 +313,13 @@ macro(quest_qsvt_find_dependencies)
     # glaze
     find_package(glaze REQUIRED)
 
-    # pocketfft
-    find_path(POCKETFFT_INCLUDE_DIRS "pocketfft_hdronly.h")
+    if (quest_qsvt_FFT_BACKEND STREQUAL "POCKETFFT")
+        find_path(POCKETFFT_INCLUDE_DIRS "pocketfft_hdronly.h" REQUIRED)
+    elseif (quest_qsvt_FFT_BACKEND STREQUAL "FFTW")
+        find_package(FFTW3 CONFIG REQUIRED)
+        find_package(FFTW3f CONFIG REQUIRED)
+        find_package(FFTW3l CONFIG REQUIRED)
+    endif ()
 
     # BLAS/LAPACK
     if (OFF)

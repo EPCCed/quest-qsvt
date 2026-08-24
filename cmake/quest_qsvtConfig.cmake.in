@@ -9,6 +9,7 @@ find_dependency(range-v3 CONFIG)
 find_dependency(Boost CONFIG COMPONENTS headers mp11 hana multiprecision)
 find_dependency(HPX 1.11 CONFIG)
 find_dependency(autodiff CONFIG)
+@QUEST_QSVT_FFT_DEPENDENCY_BLOCK@
 
 if(@OpenMP_CXX_FOUND@)
 	find_dependency(OpenMP COMPONENTS CXX)
@@ -18,6 +19,7 @@ if(@MPI_CXX_FOUND@)
 endif()
 
 set(quest_qsvt_WITH_QUEST @quest_qsvt_ENABLE_QUEST@)
+set(quest_qsvt_FFT_BACKEND "@quest_qsvt_FFT_BACKEND@")
 @QUEST_QSVT_QUEST_DEPENDENCY_BLOCK@
 
 include("${CMAKE_CURRENT_LIST_DIR}/quest_qsvtTargets.cmake")

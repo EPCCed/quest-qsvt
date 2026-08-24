@@ -69,5 +69,16 @@
       "name": "hdf5",
       "version": "1.14.6"
     }
-  ]
+  ],
+  "features": {
+    "fftw": {
+      "description": "Provide FFTW dependencies for Eigen's optional QSP FFT backend",
+      "dependencies": [
+        {
+          "name": "fftw3",
+          "default-features": false
+        }
+      ]
+    }
+  }
 }
