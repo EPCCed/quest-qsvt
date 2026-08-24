@@ -280,11 +280,10 @@ macro(quest_qsvt_find_dependencies)
 
     # Numeric Dependencies
     find_package(Eigen3 CONFIG REQUIRED)
-    find_package(Boost CONFIG REQUIRED COMPONENTS headers)
-    find_package(boost_mp11 CONFIG REQUIRED)
-    find_package(boost_hana CONFIG REQUIRED)
-    find_package(boost_multiprecision CONFIG REQUIRED)
-    find_package(boost_uuid CONFIG REQUIRED)
+    find_package(Boost CONFIG REQUIRED COMPONENTS headers mp11 hana multiprecision uuid)
+
+    # HPX types are part of the installed executor-aware API contract.
+    find_package(HPX 1.11 CONFIG REQUIRED)
 
     if (quest_qsvt_ENABLE_QUEST)
         # The real executor and consumer targets are the compatibility authority;

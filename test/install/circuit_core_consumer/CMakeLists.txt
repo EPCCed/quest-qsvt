@@ -3,6 +3,11 @@ project(quest_qsvt_core_consumer LANGUAGES CXX)
 
 find_package(quest_qsvt CONFIG REQUIRED)
 
+if(NOT TARGET HPX::hpx)
+	message(FATAL_ERROR
+		"quest_qsvt must propagate its required HPX dependency to consumers")
+endif()
+
 foreach(required_target IN ITEMS circuit_core transforms analysis qsvt_tools)
 	if(NOT TARGET "quest_qsvt::${required_target}")
 		message(FATAL_ERROR "missing installed target quest_qsvt::${required_target}")

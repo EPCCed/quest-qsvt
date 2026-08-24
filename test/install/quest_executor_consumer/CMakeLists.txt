@@ -3,6 +3,11 @@ project(quest_qsvt_executor_consumer LANGUAGES C CXX)
 
 find_package(quest_qsvt CONFIG REQUIRED)
 
+if(NOT TARGET HPX::hpx)
+	message(FATAL_ERROR
+		"quest_qsvt must propagate its required HPX dependency to consumers")
+endif()
+
 foreach(required_target IN ITEMS
 		circuit_core transforms analysis qsvt_tools
 		quest_executor quest_diagnostics hadamard)

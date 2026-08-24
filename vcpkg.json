@@ -36,6 +36,11 @@
       "name": "fmt",
       "version>=": "12.0.0"
     },
+    {
+      "name": "hpx",
+      "default-features": false,
+      "version>=": "1.11.0"
+    },
     "hdf5",
     {
       "name": "pocketfft",
