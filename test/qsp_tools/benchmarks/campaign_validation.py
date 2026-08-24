@@ -27,9 +27,17 @@ COMPARISON_CLASSES = (
     "certified_common_admission",
     "candidate_only",
     "mathematical_non_gating",
+)
+HISTORICAL_COMPARISON_CLASSES = (
     "historical_non_comparable",
     "trend_only_non_comparable",
 )
+HISTORICAL_SOURCE_KINDS = (
+    "catch2_xml",
+    "historical_jsonl",
+    "normalized_jsonl",
+)
+HISTORICAL_PARSER_VERSION = "nlft-reference-normalizer-1"
 EXECUTOR_KINDS = ("sequenced", "openmp", "hpx")
 FFT_BACKENDS = ("pocketfft", "fftw")
 TASK_RUNTIMES = ("none", "openmp", "hpx")
@@ -319,7 +327,16 @@ _COMPARISON_KEYS = {
     "require_timed_input_identity",
     "require_common_resource_admission",
 }
-_ARTIFACT_KEYS = {"id", "record_kind", "path", "sha256", "comparison_class"}
+_ARTIFACT_KEYS = {
+    "id",
+    "record_kind",
+    "path",
+    "bytes",
+    "sha256",
+    "source_kind",
+    "parser_version",
+    "comparison_class",
+}
 _ROW_KEYS = {
     "schema_version",
     "record_kind",
@@ -986,6 +1003,10 @@ def _validate_comparison(
     comparison = _exact_keys(value, _COMPARISON_KEYS, where)
     _string(comparison["id"], f"{where}.id")
     comparison_class = comparison["comparison_class"]
+    if comparison_class in HISTORICAL_COMPARISON_CLASSES:
+        raise ValidationError(
+            f"{where}.comparison_class is historical and cannot be an ordinary run comparison"
+        )
     if comparison_class not in COMPARISON_CLASSES:
         raise ValidationError(f"{where}.comparison_class is unsupported")
     target_id = _string(comparison["target_run_id"], f"{where}.target_run_id")
@@ -1408,13 +1429,40 @@ def _validate_manifest(value: Any, manifest_path: Path) -> dict[str, Any]:
         artifact_ids.add(artifact_id)
         if artifact["record_kind"] != "historical_input":
             raise ValidationError(f"{where}.record_kind must be historical_input")
-        _string(artifact["path"], f"{where}.path")
-        _hash(artifact["sha256"], f"{where}.sha256")
-        if artifact["comparison_class"] not in {
-            "historical_non_comparable",
-            "trend_only_non_comparable",
-        }:
-            raise ValidationError(f"{where}.comparison_class must be historical")
+        artifact_path = Path(_string(artifact["path"], f"{where}.path"))
+        expected_bytes = _integer(artifact["bytes"], f"{where}.bytes", 1)
+        expected_hash = _hash(artifact["sha256"], f"{where}.sha256")
+        source_kind = artifact["source_kind"]
+        if source_kind not in HISTORICAL_SOURCE_KINDS:
+            raise ValidationError(f"{where}.source_kind is unsupported")
+        if artifact["parser_version"] != HISTORICAL_PARSER_VERSION:
+            raise ValidationError(f"{where}.parser_version is unsupported")
+        comparison_class = artifact["comparison_class"]
+        legal_classes = {
+            "catch2_xml": {"trend_only_non_comparable"},
+            "historical_jsonl": {"historical_non_comparable"},
+            "normalized_jsonl": set(HISTORICAL_COMPARISON_CLASSES),
+        }[source_kind]
+        if comparison_class not in legal_classes:
+            raise ValidationError(
+                f"{where}.classification disagrees with historical source_kind"
+            )
+        if not artifact_path.is_absolute():
+            artifact_path = manifest_path.parent / artifact_path
+        try:
+            actual_bytes = artifact_path.stat().st_size
+        except OSError as error:
+            raise ValidationError(
+                f"cannot stat historical artifact {artifact_path}: {error}"
+            ) from error
+        if actual_bytes != expected_bytes:
+            raise ValidationError(
+                f"{where}.bytes disagrees with the historical artifact"
+            )
+        if _sha256_file(artifact_path, "historical artifact") != expected_hash:
+            raise ValidationError(
+                f"{where}.hash disagrees with the historical artifact"
+            )
 
     manifest["corpus"] = corpus
     manifest["implementations"] = implementation_records

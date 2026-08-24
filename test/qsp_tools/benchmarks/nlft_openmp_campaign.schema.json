@@ -37,10 +37,17 @@
         "raw_exact_input",
         "certified_common_admission",
         "candidate_only",
-        "mathematical_non_gating",
+        "mathematical_non_gating"
+      ]
+    },
+    "historicalComparisonClass": {
+      "enum": [
         "historical_non_comparable",
         "trend_only_non_comparable"
       ]
+    },
+    "historicalSourceKind": {
+      "enum": ["catch2_xml", "historical_jsonl", "normalized_jsonl"]
     },
     "executorKind": {
       "enum": ["sequenced", "openmp", "hpx"]
@@ -657,16 +664,44 @@
     "artifact": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "record_kind", "path", "sha256", "comparison_class"],
+      "required": [
+        "id",
+        "record_kind",
+        "path",
+        "bytes",
+        "sha256",
+        "source_kind",
+        "parser_version",
+        "comparison_class"
+      ],
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "record_kind": {"const": "historical_input"},
         "path": {"type": "string", "minLength": 1},
+        "bytes": {"type": "integer", "minimum": 1},
         "sha256": {"$ref": "#/$defs/sha256"},
-        "comparison_class": {
-          "enum": ["historical_non_comparable", "trend_only_non_comparable"]
+        "source_kind": {"$ref": "#/$defs/historicalSourceKind"},
+        "parser_version": {"const": "nlft-reference-normalizer-1"},
+        "comparison_class": {"$ref": "#/$defs/historicalComparisonClass"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"source_kind": {"const": "catch2_xml"}}},
+          "then": {
+            "properties": {
+              "comparison_class": {"const": "trend_only_non_comparable"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"source_kind": {"const": "historical_jsonl"}}},
+          "then": {
+            "properties": {
+              "comparison_class": {"const": "historical_non_comparable"}
+            }
+          }
         }
-      }
+      ]
     },
     "case": {
       "type": "object",

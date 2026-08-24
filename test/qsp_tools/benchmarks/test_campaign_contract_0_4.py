@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 import campaign_validation as contract
+import normalize_nlft_references as normalizer
 from campaign_test_fixtures import generation_capability_fixtures, make_fixture, write_campaign
 
 
@@ -103,9 +104,22 @@ class CampaignContract04Tests(unittest.TestCase):
                 "certified_common_admission",
                 "candidate_only",
                 "mathematical_non_gating",
+            ),
+        )
+        self.assertEqual(
+            tuple(getattr(contract, "HISTORICAL_COMPARISON_CLASSES", ())),
+            (
                 "historical_non_comparable",
                 "trend_only_non_comparable",
             ),
+        )
+        self.assertEqual(
+            tuple(getattr(contract, "HISTORICAL_SOURCE_KINDS", ())),
+            ("catch2_xml", "historical_jsonl", "normalized_jsonl"),
+        )
+        self.assertEqual(
+            contract.HISTORICAL_PARSER_VERSION,
+            normalizer.PARSER_VERSION,
         )
         self.assertEqual(
             tuple(getattr(contract, "EXECUTOR_KINDS", ())),

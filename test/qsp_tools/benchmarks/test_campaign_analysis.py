@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import copy
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -321,6 +322,85 @@ class CampaignAnalysisTests(unittest.TestCase):
                 analysis.analyze_campaign(campaign, output)
 
             self.assertEqual(marker.read_text(), "evidence\n")
+
+    def test_historical_records_never_reach_pairing_bootstrap_or_ratios(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            case = manifest["cases"][0]
+            row = make_row(manifest, manifest["runs"][0], case, "inverse_only")
+            campaign = self._campaign(root, manifest, [row])
+            historical = {
+                "record_kind": "historical_reference",
+                "comparison_class": "trend_only_non_comparable",
+                "case_id": case["case_id"],
+                "order": case["degree"],
+            }
+            crossed = Campaign(campaign.manifest, (*campaign.rows, historical))
+
+            with self.assertRaisesRegex(ValidationError, "historical"):
+                analysis._comparison_rows(crossed)
+            public_output = root / "historical-analysis"
+            with self.assertRaisesRegex(ValidationError, "historical"):
+                analysis.analyze_campaign(crossed, public_output)
+            self.assertFalse(public_output.exists())
+
+            for comparison_class in (
+                "historical_non_comparable",
+                "trend_only_non_comparable",
+            ):
+                with self.subTest(
+                    comparison_class=comparison_class
+                ), self.assertRaisesRegex(ValidationError, "historical"):
+                    analysis._comparison_exclusion(
+                        {"comparison_class": comparison_class}, row, row
+                    )
+
+            with mock.patch.object(analysis, "_bootstrap_interval") as bootstrap:
+                with self.assertRaisesRegex(ValidationError, "historical"):
+                    analysis._aggregate_rows(
+                        [
+                            {
+                                "comparison_id": "forged-historical",
+                                "comparison_class": "trend_only_non_comparable",
+                                "scope_contract_id": "inverse_only",
+                                "eligible": True,
+                                "ratio": 1.0,
+                            }
+                        ]
+                    )
+                bootstrap.assert_not_called()
+
+    def test_aggregation_rejects_forged_eligibility_and_invalid_ratios(self) -> None:
+        forged = {
+            "comparison_id": "forged",
+            "semantic_equivalence_class": "none",
+            "reference_run_id": "reference",
+            "target_run_id": "target",
+            "case_id": "case",
+            "family": "random",
+            "source_basis": "chebyshev",
+            "scope_contract_id": "inverse_only",
+            "eligible": True,
+        }
+        invalid_rows = (
+            {**forged, "comparison_class": "candidate_only", "ratio": 1.0},
+            {
+                **forged,
+                "comparison_class": "raw_exact_input",
+                "ratio": 0.0,
+            },
+            {
+                **forged,
+                "comparison_class": "raw_exact_input",
+                "ratio": math.inf,
+            },
+        )
+        with mock.patch.object(analysis, "_bootstrap_interval") as bootstrap:
+            for row in invalid_rows:
+                with self.subTest(row=row), self.assertRaises(ValidationError):
+                    analysis._aggregate_rows([row])
+            bootstrap.assert_not_called()
 
 
 if __name__ == "__main__":

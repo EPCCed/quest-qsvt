@@ -19,7 +19,10 @@ from typing import Any
 
 from campaign_validation import (
     Campaign,
+    COMPARISON_CLASSES,
     GATING_COMPARISON_CLASSES,
+    HISTORICAL_COMPARISON_CLASSES,
+    SCHEMA_VERSION,
     ValidationError,
     load_campaign,
     missing_evidence_paths,
@@ -125,7 +128,9 @@ def _geometric_mean(values: Iterable[float]) -> float:
     materialized = list(values)
     if not materialized:
         raise ValueError("geometric mean requires at least one value")
-    return math.exp(math.fsum(math.log(value) for value in materialized) / len(materialized))
+    return math.exp(
+        math.fsum(math.log(value) for value in materialized) / len(materialized)
+    )
 
 
 def _percentile(sorted_values: list[float], probability: float) -> float:
@@ -251,6 +256,8 @@ def _comparison_exclusion(
     target: dict[str, Any] | None,
 ) -> str:
     comparison_class = comparison["comparison_class"]
+    if comparison_class in HISTORICAL_COMPARISON_CLASSES:
+        raise ValidationError("historical records cannot enter campaign comparisons")
     if comparison_class not in GATING_COMPARISON_CLASSES:
         return "non_gating_class"
     if reference is None or target is None:
@@ -281,6 +288,19 @@ def _comparison_exclusion(
 
 
 def _comparison_rows(campaign: Campaign) -> list[dict[str, Any]]:
+    for row in campaign.rows:
+        if (
+            row.get("record_kind") != "timing"
+            or row.get("schema_version") != SCHEMA_VERSION
+        ):
+            kind = row.get("record_kind")
+            if kind == "historical_reference" or row.get(
+                "comparison_class"
+            ) in HISTORICAL_COMPARISON_CLASSES:
+                raise ValidationError("historical records cannot enter Campaign.rows")
+            raise ValidationError(
+                "campaign comparison rows must be schema-0.4 timing records"
+            )
     index = {
         (row["run_id"], row["case_id"], row["scope_contract_id"]): row
         for row in campaign.rows
@@ -371,8 +391,26 @@ def _comparison_rows(campaign: Campaign) -> list[dict[str, Any]]:
 def _aggregate_rows(comparisons: list[dict[str, Any]]) -> list[dict[str, Any]]:
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for row in comparisons:
-        if row["eligible"]:
-            groups[(row["comparison_id"], row["scope_contract_id"])].append(row)
+        comparison_class = row.get("comparison_class")
+        if comparison_class in HISTORICAL_COMPARISON_CLASSES:
+            raise ValidationError("historical records cannot enter ratio aggregation")
+        if comparison_class not in COMPARISON_CLASSES:
+            raise ValidationError("unknown comparison class cannot enter aggregation")
+        if not row["eligible"]:
+            continue
+        if comparison_class not in GATING_COMPARISON_CLASSES:
+            raise ValidationError("non-gating comparison cannot be eligible")
+        ratio = row.get("ratio")
+        if (
+            not isinstance(ratio, (int, float))
+            or isinstance(ratio, bool)
+            or not math.isfinite(ratio)
+            or ratio <= 0.0
+        ):
+            raise ValidationError(
+                "eligible comparison ratio must be finite and positive"
+            )
+        groups[(row["comparison_id"], row["scope_contract_id"])].append(row)
     result = []
     for (comparison_id, scope), rows in sorted(groups.items()):
         ratios = [row["ratio"] for row in rows]
@@ -427,14 +465,16 @@ def _write_csv(path: Path, fields: list[str], rows: list[dict[str, Any]]) -> Non
             )
 
 
-def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[str, Any]:
+def analyze_campaign(
+    campaign: Campaign, output_directory: str | Path
+) -> dict[str, Any]:
     output = Path(output_directory)
     if output.exists():
         raise FileExistsError(f"analysis output already exists: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    per_case = _per_case_rows(campaign)
     comparisons = _comparison_rows(campaign)
+    per_case = _per_case_rows(campaign)
     aggregates = _aggregate_rows(comparisons)
     comparison_counts: dict[str, Counter[str]] = defaultdict(Counter)
     for row in comparisons:

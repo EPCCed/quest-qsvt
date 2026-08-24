@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from pathlib import Path
 import subprocess
 import tempfile
@@ -95,25 +96,67 @@ def _write_trend(
         )
         for order, samples, mean, lower, upper, confidence in rows
     )
-    path.write_text(f"<Catch2TestRun>{benchmarks}</Catch2TestRun>\n")
+    path.write_text(
+        '<Catch2TestRun><TestCase name="Benchmark: Inverse Transformation">'
+        f"{benchmarks}</TestCase></Catch2TestRun>\n"
+    )
 
 
 def _write_trend_xml(path: Path, benchmarks: list[tuple[str, int, str]]) -> None:
     path.write_text(
-        "<Catch2TestRun>"
+        '<Catch2TestRun><TestCase name="Benchmark: Inverse Transformation">'
         + "".join(
             f'<BenchmarkResults name="{name}" samples="{samples}">{mean}'
             "</BenchmarkResults>"
             for name, samples, mean in benchmarks
         )
-        + "</Catch2TestRun>\n"
+        + "</TestCase></Catch2TestRun>\n"
     )
 
 
 VALID_MEAN = '<mean value="10" lowerBound="9" upperBound="11" ci="0.95"/>'
 
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+_HISTORICAL_XML = _REPOSITORY_ROOT / "plan" / "result.gcc.xml"
+_NORMALIZED_REFERENCES = (
+    Path(__file__).with_name("references") / "nlft_historical_references.jsonl"
+)
+_HISTORICAL_XML_BYTES = 7_517
+_HISTORICAL_XML_SHA256 = (
+    "51714dfc947b1c15839a5e0ac2122c89a51f06b03935a48fb74726d3bbfc440c"
+)
+_NORMALIZED_BYTES = 234_145
+_NORMALIZED_SHA256 = (
+    "e020f203bd7417f5ea04a280a598bd53f52b768c0ae285f76767ecea945cd3f4"
+)
+
+
+def _identity(path: Path) -> tuple[int, str]:
+    content = path.read_bytes()
+    return len(content), hashlib.sha256(content).hexdigest()
+
 
 class ReferenceNormalizationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.assertEqual(
+            _identity(_HISTORICAL_XML),
+            (_HISTORICAL_XML_BYTES, _HISTORICAL_XML_SHA256),
+        )
+        self.assertEqual(
+            _identity(_NORMALIZED_REFERENCES),
+            (_NORMALIZED_BYTES, _NORMALIZED_SHA256),
+        )
+
+    def tearDown(self) -> None:
+        self.assertEqual(
+            _identity(_HISTORICAL_XML),
+            (_HISTORICAL_XML_BYTES, _HISTORICAL_XML_SHA256),
+        )
+        self.assertEqual(
+            _identity(_NORMALIZED_REFERENCES),
+            (_NORMALIZED_BYTES, _NORMALIZED_SHA256),
+        )
+
     def test_repository_snapshot_is_verified_and_dirty_state_is_derived(self) -> None:
         """Catches provenance copied from caller assertions instead of Git."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -317,9 +360,10 @@ class ReferenceNormalizationTests(unittest.TestCase):
             repository, cpp, python, commit = _make_qsvt_snapshot(root)
             xml = root / "result.xml"
             xml.write_text(
-                '<Catch2TestRun><BenchmarkResults name="Order: 10" samples="2">'
+                '<Catch2TestRun><TestCase name="Benchmark: Inverse Transformation">'
+                '<BenchmarkResults name="Order: 10" samples="2">'
                 '<mean value="10" lowerBound="9" upperBound="11" ci="0.95"/>'
-                "</BenchmarkResults></Catch2TestRun>\n"
+                "</BenchmarkResults></TestCase></Catch2TestRun>\n"
             )
             first = root / "first.jsonl"
             second = root / "second.jsonl"
@@ -350,9 +394,10 @@ class ReferenceNormalizationTests(unittest.TestCase):
             xml = root / "result.xml"
             output = root / "normalized.jsonl"
             xml.write_text(
-                '<Catch2TestRun><BenchmarkResults name="Order: 10" samples="2">'
+                '<Catch2TestRun><TestCase name="Benchmark: Inverse Transformation">'
+                '<BenchmarkResults name="Order: 10" samples="2">'
                 '<mean value="10" lowerBound="9" upperBound="11" ci="0.95"/>'
-                "</BenchmarkResults></Catch2TestRun>\n"
+                "</BenchmarkResults></TestCase></Catch2TestRun>\n"
             )
             original_cpp = cpp.read_text().splitlines()
             original_python = python.read_text().splitlines()
@@ -398,9 +443,10 @@ class ReferenceNormalizationTests(unittest.TestCase):
             cpp.write_text("".join(json.dumps(row) + "\n" for row in rows))
             commit = _commit_inputs(repository, "invalid duration")
             xml.write_text(
-                '<Catch2TestRun><BenchmarkResults name="Order: 10" samples="2">'
+                '<Catch2TestRun><TestCase name="Benchmark: Inverse Transformation">'
+                '<BenchmarkResults name="Order: 10" samples="2">'
                 '<mean value="10" lowerBound="9" upperBound="11" ci="0.95"/>'
-                "</BenchmarkResults></Catch2TestRun>\n"
+                "</BenchmarkResults></TestCase></Catch2TestRun>\n"
             )
             output.write_text("existing\n")
 
@@ -537,6 +583,433 @@ class ReferenceNormalizationTests(unittest.TestCase):
                             qsvt_paper_repository=repository,
                             qsvt_paper_commit=commit,
                         )
+
+    def test_committed_historical_view_is_closed_descriptive_and_non_comparable(
+        self,
+    ) -> None:
+        trends = normalizer.parse_historical_trends(
+            _HISTORICAL_XML,
+            expected_bytes=_HISTORICAL_XML_BYTES,
+            expected_sha256=_HISTORICAL_XML_SHA256,
+        )
+        self.assertEqual(len(trends), 14)
+        self.assertEqual(trends[0]["test_name"], "Benchmark: Inverse Transformation")
+        self.assertEqual(trends[0]["benchmark_name"], "Order: 5")
+        self.assertEqual(trends[0]["parser_version"], normalizer.PARSER_VERSION)
+        self.assertEqual(trends[0]["benchmark"]["resamples"], 100_000)
+        self.assertIn("standard_deviation", trends[0])
+        self.assertIn("outliers", trends[0])
+
+        references = normalizer.load_historical_references(
+            _NORMALIZED_REFERENCES,
+            expected_bytes=_NORMALIZED_BYTES,
+            expected_sha256=_NORMALIZED_SHA256,
+            trend_xml=_HISTORICAL_XML,
+            trend_expected_bytes=_HISTORICAL_XML_BYTES,
+            trend_expected_sha256=_HISTORICAL_XML_SHA256,
+        )
+        records = references["records"]
+        self.assertEqual(references["record_kind"], "historical_reference_set")
+        self.assertEqual(references["artifact"]["source_kind"], "normalized_jsonl")
+        self.assertEqual(len(records), 262)
+        self.assertEqual(
+            sum(row["reference_kind"] == "case_pipeline" for row in records), 248
+        )
+        self.assertEqual(
+            sum(
+                row["reference_kind"] == "inverse_only_degree_trend"
+                for row in records
+            ),
+            14,
+        )
+        self.assertEqual(
+            {row["comparison_class"] for row in records},
+            {"historical_non_comparable", "trend_only_non_comparable"},
+        )
+        expected_case_unavailable = [
+            "build_id",
+            "build_stamp_sha256",
+            "corpus",
+            "correctness.completion_error_l2",
+            "correctness.forward_error_linf",
+            "correctness.gamma_count",
+            "correctness.inlft_error_l2",
+            "correctness.inlft_error_linf",
+            "correctness.solver_response_linf",
+            "degree",
+            "error_code",
+            "error_stage",
+            "executor",
+            "family",
+            "implementation_id",
+            "mad_ns",
+            "median_ns",
+            "mode",
+            "provenance_sha256",
+            "resource_policy",
+            "run_id",
+            "sample_count",
+            "scope",
+            "scope_contract_id",
+            "source_basis",
+            "task_policy",
+            "timed_input_sha256",
+            "warmup_count",
+        ]
+        expected_trend_unavailable = [
+            "build_id",
+            "build_stamp_sha256",
+            "case_id",
+            "corpus",
+            "correctness.completion_error_l2",
+            "correctness.forward_error_linf",
+            "correctness.gamma_count",
+            "correctness.inlft_error_l2",
+            "correctness.inlft_error_linf",
+            "correctness.solver_response_linf",
+            "degree",
+            "duration_ns",
+            "duration_samples_ns",
+            "error_code",
+            "error_stage",
+            "executor",
+            "family",
+            "implementation_id",
+            "mad_ns",
+            "median_ns",
+            "mode",
+            "provenance_sha256",
+            "resource_policy",
+            "run_id",
+            "sample_count",
+            "scope",
+            "scope_contract_id",
+            "source_basis",
+            "status",
+            "task_policy",
+            "timed_input_sha256",
+            "timestamp_utc",
+            "warmup_count",
+        ]
+        case_records = [
+            row for row in records if row["reference_kind"] == "case_pipeline"
+        ]
+        trend_records = [
+            row
+            for row in records
+            if row["reference_kind"] == "inverse_only_degree_trend"
+        ]
+        self.assertTrue(
+            all(
+                row["unavailable_evidence"] == expected_case_unavailable
+                for row in case_records
+            )
+        )
+        self.assertTrue(
+            all(
+                row["unavailable_evidence"] == expected_trend_unavailable
+                for row in trend_records
+            )
+        )
+
+        report = normalizer.render_historical_trend_report(references)
+        self.assertEqual(
+            report["comparison_class"], "trend_only_non_comparable"
+        )
+        self.assertIn("not comparable", report["label"])
+        self.assertEqual(
+            json.dumps(report, sort_keys=True, separators=(",", ":")),
+            json.dumps(
+                normalizer.render_historical_trend_report(references),
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        )
+
+        def keys(value: object) -> set[str]:
+            if isinstance(value, dict):
+                nested = (keys(item) for item in value.values())
+                return set(value) | set().union(*nested)
+            if isinstance(value, list):
+                return set().union(*(keys(item) for item in value))
+            return set()
+
+        forbidden = {
+            "ratio",
+            "speedup",
+            "bootstrap",
+            "ci",
+            "gate",
+            "verdict",
+            "pass",
+            "fail",
+            "regression",
+        }
+        self.assertTrue(keys(report).isdisjoint(forbidden))
+
+    def test_xml_boundary_rejects_structure_names_and_source_drift(self) -> None:
+        valid = (
+            '<Catch2TestRun><TestCase name="Benchmark: Inverse Transformation">'
+            '<BenchmarkResults name="Order: 10" samples="2">'
+            f"{VALID_MEAN}</BenchmarkResults></TestCase></Catch2TestRun>\n"
+        )
+        invalid = {
+            "root": valid.replace("Catch2TestRun", "testsuite"),
+            "root sibling": valid.replace(
+                "</Catch2TestRun>", "<Unknown/></Catch2TestRun>"
+            ),
+            "test sibling": valid.replace(
+                "</TestCase>", "<Unknown/></TestCase>"
+            ),
+            "benchmark name": valid.replace("Order: 10", "Order: 7"),
+            "duplicate test": valid.replace(
+                "</Catch2TestRun>",
+                '<TestCase name="Benchmark: Inverse Transformation"/>'
+                "</Catch2TestRun>",
+            ),
+            "missing samples": valid.replace(' samples="2"', ""),
+            "duplicate mean": valid.replace(VALID_MEAN, VALID_MEAN + VALID_MEAN),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trend.xml"
+            for label, content in invalid.items():
+                with self.subTest(label=label):
+                    path.write_text(content)
+                    observed = _identity(path)
+                    with self.assertRaises(NormalizationError):
+                        normalizer.parse_historical_trends(
+                            path,
+                            expected_bytes=observed[0],
+                            expected_sha256=observed[1],
+                        )
+
+            path.write_text(valid)
+            observed = _identity(path)
+            with self.assertRaisesRegex(NormalizationError, "hash"):
+                normalizer.parse_historical_trends(
+                    path,
+                    expected_bytes=observed[0],
+                    expected_sha256="0" * 64,
+                )
+
+            with self.assertRaises(NormalizationError):
+                normalizer.parse_historical_trends(
+                    path,
+                    expected_bytes=observed[0],
+                    expected_sha256=observed[1],
+                )
+
+    def test_attested_xml_authority_has_exact_closed_topology(self) -> None:
+        original = _HISTORICAL_XML.read_text()
+        mean = (
+            '<mean value="35521.8" lowerBound="34968.7" '
+            'upperBound="36782.8" ci="0.95"/>'
+        )
+        root_summary = (
+            '<OverallResults successes="0" failures="0" '
+            'expectedFailures="0" skips="0"/>'
+        )
+        case_summary = '<OverallResult success="true" skips="0"/>'
+        final_benchmark_start = original.index(
+            '    <BenchmarkResults name="Order: 100000"'
+        )
+        final_benchmark_end = original.index(
+            "    </BenchmarkResults>", final_benchmark_start
+        ) + len("    </BenchmarkResults>\n")
+        test_case_start = original.index("  <TestCase ")
+        test_case_end = original.index("  </TestCase>", test_case_start) + len(
+            "  </TestCase>"
+        )
+        test_case = original[test_case_start:test_case_end]
+        mutations = {
+            "wrong root": original.replace("Catch2TestRun", "testsuite"),
+            "unknown root sibling": original.replace(
+                "</Catch2TestRun>", "  <Unknown/>\n</Catch2TestRun>", 1
+            ),
+            "unknown test sibling": original.replace(
+                "  </TestCase>", "    <Unknown/>\n  </TestCase>", 1
+            ),
+            "unknown benchmark name": original.replace(
+                "Order: 5", "Order: 7", 1
+            ),
+            "missing samples": original.replace(' samples="100"', "", 1),
+            "duplicate mean": original.replace(mean, mean + "\n      " + mean, 1),
+            "duplicate test case": original.replace(
+                test_case, test_case + "\n" + test_case, 1
+            ),
+            "nested mean": original.replace(
+                mean,
+                mean.removesuffix("/>") + "><Unknown/></mean>",
+                1,
+            ),
+            "nested root summary": original.replace(
+                root_summary,
+                root_summary.removesuffix("/>")
+                + "><Unknown/></OverallResults>",
+                1,
+            ),
+            "duplicate root summary": original.replace(
+                root_summary,
+                root_summary + "\n  " + root_summary,
+                1,
+            ),
+            "duplicate case summary": original.replace(
+                case_summary,
+                case_summary + "\n    " + case_summary,
+                1,
+            ),
+            "missing root summary": original.replace(
+                "  " + root_summary + "\n",
+                "",
+                1,
+            ),
+            "incomplete order set": (
+                original[:final_benchmark_start]
+                + original[final_benchmark_end:]
+            ),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "result.gcc.xml"
+            for label, content in mutations.items():
+                with self.subTest(label=label):
+                    path.write_text(content)
+                    observed = _identity(path)
+                    with self.assertRaises(NormalizationError):
+                        normalizer.parse_historical_trends(
+                            path,
+                            expected_bytes=observed[0],
+                            expected_sha256=observed[1],
+                        )
+
+    def test_attested_payload_is_parsed_without_reopening_its_path(self) -> None:
+        with mock.patch.object(
+            normalizer.ET,
+            "parse",
+            side_effect=AssertionError("unattested XML reopen"),
+        ):
+            trends = normalizer.parse_historical_trends(
+                _HISTORICAL_XML,
+                expected_bytes=_HISTORICAL_XML_BYTES,
+                expected_sha256=_HISTORICAL_XML_SHA256,
+            )
+        self.assertEqual(len(trends), 14)
+
+        with mock.patch.object(
+            Path,
+            "read_text",
+            side_effect=AssertionError("unattested JSONL reopen"),
+        ):
+            references = normalizer.load_historical_references(
+                _NORMALIZED_REFERENCES,
+                expected_bytes=_NORMALIZED_BYTES,
+                expected_sha256=_NORMALIZED_SHA256,
+                trend_xml=_HISTORICAL_XML,
+                trend_expected_bytes=_HISTORICAL_XML_BYTES,
+                trend_expected_sha256=_HISTORICAL_XML_SHA256,
+            )
+        self.assertEqual(len(references["records"]), 262)
+
+    def test_normalized_loader_rejects_unknown_duplicate_and_crossed_rows(self) -> None:
+        original_lines = _NORMALIZED_REFERENCES.read_text().splitlines()
+        mutations = {
+            "unknown keys": [
+                json.dumps({**json.loads(original_lines[0]), "unknown": True}),
+                *original_lines[1:],
+            ],
+            "duplicate keys": [
+                original_lines[0].replace(
+                    '"campaign_scope":',
+                    '"campaign_scope":"solver","campaign_scope":',
+                    1,
+                ),
+                *original_lines[1:],
+            ],
+            "classification": [
+                json.dumps(
+                    {
+                        **json.loads(original_lines[0]),
+                        "comparison_class": "trend_only_non_comparable",
+                    }
+                ),
+                *original_lines[1:],
+            ],
+            "matrix": [
+                json.dumps(
+                    {
+                        **json.loads(original_lines[0]),
+                        "case_id": "cpp-only-case",
+                    }
+                ),
+                *original_lines[1:],
+            ],
+            "non-JSON numeric": [
+                json.dumps(
+                    {
+                        **json.loads(original_lines[0]),
+                        "provenance": {
+                            **json.loads(original_lines[0])["provenance"],
+                            "tool_versions": {"poison": math.nan},
+                        },
+                    }
+                ),
+                *original_lines[1:],
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "historical.jsonl"
+            for label, lines in mutations.items():
+                with self.subTest(label=label):
+                    path.write_text("\n".join(lines) + "\n")
+                    observed = _identity(path)
+                    with self.assertRaisesRegex(NormalizationError, label):
+                        normalizer.load_historical_references(
+                            path,
+                            expected_bytes=observed[0],
+                            expected_sha256=observed[1],
+                            trend_xml=_HISTORICAL_XML,
+                            trend_expected_bytes=_HISTORICAL_XML_BYTES,
+                            trend_expected_sha256=_HISTORICAL_XML_SHA256,
+                        )
+
+    def test_source_jsonl_rejects_unknown_and_duplicate_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repository, cpp, python, _ = _make_qsvt_snapshot(root)
+            xml = root / "result.xml"
+            output = root / "normalized.jsonl"
+            _write_trend(xml, [(10, 2, "10", "9", "11", "0.95")])
+            original = cpp.read_text().splitlines()
+            mutations = {
+                "unknown keys": json.dumps(
+                    {**json.loads(original[0]), "unknown": True}
+                ),
+                "duplicate keys": original[0].replace(
+                    '"schema_version":',
+                    '"schema_version":"0.1.0","schema_version":',
+                    1,
+                ),
+                "non-JSON numeric": json.dumps(
+                    {
+                        **json.loads(original[0]),
+                        "tool_versions": {"poison": math.inf},
+                    }
+                ),
+            }
+            for label, first in mutations.items():
+                with self.subTest(label=label):
+                    cpp.write_text("\n".join([first, *original[1:]]) + "\n")
+                    commit = _commit_inputs(repository, label)
+                    with self.assertRaisesRegex(NormalizationError, label):
+                        normalize_references(
+                            cpp,
+                            python,
+                            xml,
+                            output,
+                            qsvt_paper_repository=repository,
+                            qsvt_paper_commit=commit,
+                        )
+                    cpp.write_text("\n".join(original) + "\n")
+                    _commit_inputs(repository, f"restore {label}")
 
 
 if __name__ == "__main__":

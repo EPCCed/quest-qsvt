@@ -835,6 +835,59 @@ class CampaignValidationTests(unittest.TestCase):
                 ):
                     contract._validate_manifest(changed, manifest_path)
 
+    def test_historical_classes_are_artifacts_not_run_comparisons(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            crossed = copy.deepcopy(manifest)
+            crossed["comparisons"][-1]["comparison_class"] = (
+                "historical_non_comparable"
+            )
+            manifest_path, _ = write_campaign(root, crossed, rows[:1])
+            with self.assertRaisesRegex(
+                contract.ValidationError, "ordinary run comparison"
+            ):
+                contract._validate_manifest(crossed, manifest_path)
+
+            artifact_path = root / "result.gcc.xml"
+            artifact_path.write_bytes(b"<Catch2TestRun/>\n")
+            artifact = {
+                "id": "historical-inverse-trend",
+                "record_kind": "historical_input",
+                "path": artifact_path.name,
+                "bytes": artifact_path.stat().st_size,
+                "sha256": contract._sha256_file(artifact_path, "fixture artifact"),
+                "source_kind": "catch2_xml",
+                "parser_version": "nlft-reference-normalizer-1",
+                "comparison_class": "trend_only_non_comparable",
+            }
+            manifest["artifacts"] = [artifact]
+            manifest_path, _ = write_campaign(root, manifest, rows[:1])
+            checked = contract._validate_manifest(manifest, manifest_path)
+            self.assertEqual(checked["artifacts"], [artifact])
+
+            mutations = {
+                "bytes": lambda value: value.__setitem__("bytes", 1),
+                "hash": lambda value: value.__setitem__("sha256", "0" * 64),
+                "source_kind": lambda value: value.__setitem__(
+                    "source_kind", "unknown"
+                ),
+                "parser_version": lambda value: value.__setitem__(
+                    "parser_version", "future-parser"
+                ),
+                "classification": lambda value: value.__setitem__(
+                    "comparison_class", "historical_non_comparable"
+                ),
+            }
+            for label, mutate in mutations.items():
+                changed = copy.deepcopy(manifest)
+                mutate(changed["artifacts"][0])
+                manifest_path, _ = write_campaign(root, changed, rows[:1])
+                with self.subTest(label=label), self.assertRaisesRegex(
+                    contract.ValidationError, label
+                ):
+                    contract._validate_manifest(changed, manifest_path)
+
     def test_schema_and_manual_validator_have_exact_key_parity(self) -> None:
         schema = json.loads(
             Path(__file__).with_name("nlft_openmp_campaign.schema.json").read_text()
@@ -896,6 +949,14 @@ class CampaignValidationTests(unittest.TestCase):
         self.assertEqual(
             definitions["comparisonClass"]["enum"],
             list(contract.COMPARISON_CLASSES),
+        )
+        self.assertEqual(
+            definitions["historicalComparisonClass"]["enum"],
+            list(contract.HISTORICAL_COMPARISON_CLASSES),
+        )
+        self.assertEqual(
+            definitions["historicalSourceKind"]["enum"],
+            list(contract.HISTORICAL_SOURCE_KINDS),
         )
         self.assertEqual(definitions["scopeId"]["enum"], list(contract.SCOPES))
         self.assertEqual(
