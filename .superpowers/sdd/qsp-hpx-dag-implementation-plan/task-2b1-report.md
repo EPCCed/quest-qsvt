@@ -2,11 +2,78 @@
 
 ## Status and implementation commit
 
-DONE at implementation commit
-`fb699edeece23c2544a42369cd9f7c653719f24c`. The change is confined to the
-NLFT campaign harness, schema, validators, analyzer, and focused tests. It does
-not change production QSP arithmetic or APIs, resource limits, FFT code,
-`plan/result.gcc.xml`, or normalized historical JSONL.
+DONE at initial implementation commit
+`fb699edeece23c2544a42369cd9f7c653719f24c`, with the independent-review
+contract repair at `b1000fe8bec30e21ea4f37bf99949093f3899687`. The change is
+confined to the NLFT campaign harness, schema, validators, analyzer, and
+focused tests. It does not change production QSP arithmetic or APIs,
+production resource defaults, FFT code, `plan/result.gcc.xml`, or normalized
+historical JSONL.
+
+## Independent-review repair
+
+The follow-up closes two authority gaps that the initial implementation left
+open.
+
+First, an artifact hash is no longer sufficient build attestation. Before a
+measurement, before publishing its atomic delta, and when accepting existing
+or resumed rows, the runner executes the supplied harness's
+`--describe-build` endpoint in the sanitized run environment. It strictly
+parses exactly these fields: schema version, build identity, API generation,
+project version, OpenMP compiled/routing state, the three 0.4 cutoffs, and
+`__cplusplus`. Missing, unknown, duplicate, type-invalid, or mismatching
+values fail closed.
+
+The build stamp is also strict rather than opaque. Its exact top-level shape
+is `schema_version`, `build_id`, `implementation_id`,
+`implementation_commit`, `build_identity_sha256`, `executable`, and
+`describe`. The executable object binds its absolute path and SHA-256; the
+embedded description must exactly equal both the live endpoint and the
+manifest-derived contract. The worker-independent build identity hashes the
+campaign schema/campaign identity, complete implementation record, and the
+semantic build record excluding the two artifact hashes. This avoids a stamp
+hash cycle while binding compiler/build/vcpkg/runtime provenance and the C++
+language level. Binary and stamp hashes are rechecked after executing the
+endpoint to close the mutation window.
+
+Second, certified result rows now retain evidence from the exact completion
+that produced the measured/validated values. The explicit common benchmark
+policy uses 10 iterations, grid size 2^20, workspace 2^30 bytes, and a
+logical-work cap of 2^33. Its versioned policy ID binds all four knobs, the
+actual tolerance as stable binary64 bits, and the `independent-stage-caps`
+rule: norm admission and Weiss factorization each receive the full independent
+work cap. A row's `logical_work` is only the work reported by Weiss
+factorization, never norm work or an aggregate. The 2^33 value is an explicit
+API-0.3 benchmark override; it is not described as that API's default.
+
+Successful `completion_inverse`, `validated_roundtrip`, and `full_pipeline`
+samples carry the exact final measured completion evidence. `inverse_only`
+truthfully carries its setup-completion evidence, while raw comparison gating
+continues to ignore resource policy. Typed completion/admission failures retain
+the evidence that is available without fabricating work. No completion was
+added inside validation, no sample recomputes certification merely for
+evidence, and all setup/timed/post-validation boundaries remain unchanged.
+
+`StageError.code` is now serialized as nullable `error_code`; success rows use
+null and failure/unsupported rows preserve the exact typed code. The manual
+validator, JSON Schema, fixtures, analyzer CSVs, and C++ Glaze mapping all
+carry the field, so status-code drift remains observable.
+
+### Review RED evidence
+
+The review tests were patched before the repair. The focused C++ build-contract
+case ran 9 assertions and failed only the new version assertion: the harness
+self-description reported `0.1.0` where the campaign protocol required
+`0.4.0`. The corpus itself remains separately and correctly versioned
+`0.1.0`.
+
+The initial focused Python review run covered 24 cases and produced two
+failures and 20 errors. The runner had no strict description/stamp parser, the
+manifest rejected the newly required `cplusplus` field, and the resulting
+fixture failures cascaded through resume/re-attestation tests. Those failures
+were retained until the runner rejected opaque/malformed/mismatched stamps and
+all schema/API/OpenMP/cutoff/C++/build-identity mismatches, including resumed
+outputs. Matching contracts then passed.
 
 ## RED evidence
 
@@ -133,6 +200,23 @@ covered.
 - `test/qsp_tools/benchmarks/test_campaign_runner.py`
 - `test/qsp_tools/benchmarks/test_campaign_analysis.py`
 
+The independent-review repair itself changed the following 13 files (the
+other files above belong to the initial schema-0.4 implementation):
+
+- `test/qsp_tools/nlft_bench_io.hpp`
+- `test/qsp_tools/nlft_bench_campaign.hpp`
+- `test/qsp_tools/nlft_bench_models.hpp`
+- `test/qsp_tools/nlft_bench_harness.cpp`
+- `test/qsp_tools/nlft_bench_campaign_tests.cpp`
+- `test/qsp_tools/benchmarks/nlft_openmp_campaign.schema.json`
+- `test/qsp_tools/benchmarks/campaign_validation.py`
+- `test/qsp_tools/benchmarks/campaign_test_fixtures.py`
+- `test/qsp_tools/benchmarks/run_nlft_openmp_campaign.py`
+- `test/qsp_tools/benchmarks/analyze_nlft_openmp_campaign.py`
+- `test/qsp_tools/benchmarks/test_campaign_validation.py`
+- `test/qsp_tools/benchmarks/test_campaign_runner.py`
+- `test/qsp_tools/benchmarks/test_campaign_analysis.py`
+
 ## GREEN verification
 
 ```sh
@@ -149,8 +233,8 @@ python3 -m unittest -q test_campaign_contract_0_4.py \
 python3 -m unittest -q test_reference_normalization.py
 ```
 
-- C++: 19 test cases and 204 assertions passed.
-- Schema/manual validator, runner, and analyzer: 56 tests passed.
+- C++: 20 test cases and 217 assertions passed.
+- Schema/manual validator, runner, and analyzer: 62 tests passed.
 - Historical reference normalization: 13 tests passed.
 - Python compilation and JSON syntax checks passed.
 - A complete three-case fixture validated as schema 0.4 with 42 timing rows.
@@ -158,6 +242,17 @@ python3 -m unittest -q test_reference_normalization.py
   printed exactly one declarative leaf, and the compiled harness independently
   loaded the same corpus and printed its one selected work item without writing
   a timing row.
+- The compiled harness self-description reported campaign schema `0.4.0`, API
+  `0.4`, C++ `202302`, the exact OpenMP compiled/routing state, and all three
+  cutoffs.
+- A live successful `completion_inverse` row passed the manual validator with
+  `error_code=null`, `admitted=true`, Weiss factorization work 2,528, the 2^33
+  work cap, the 2^30-byte workspace cap, and the final
+  `weiss-v1-independent-stage-caps-...` policy identity.
+- Two live compiled rows using one and four workers had the same exact policy
+  and work evidence. The analyzer admitted the pair, emitted no exclusion
+  reason, and produced one aggregate group. The focused negative test excludes
+  the former `weiss-default-2^30` policy as `resource_policy_drift`.
 - `git diff --check` passed.
 
 The build emitted pre-existing GCC warnings in polynomial, Weiss/NLFT, Remez,
@@ -174,3 +269,8 @@ Catch discovery required `XDG_RUNTIME_DIR=/tmp` in this sandbox.
 
 No later-task adapter, RSS/profile executor, Caliper, or historical regression
 logic is implemented here, and no unavailable evidence is fabricated.
+
+The ordinary developer-test harness intentionally embeds the all-zero build
+identity placeholder. It is suitable for unit/live-row probes but cannot pass
+campaign attestation; Task 2B2's materialized builds must compile in the
+manifest-derived nonzero identity and matching strict stamp.
