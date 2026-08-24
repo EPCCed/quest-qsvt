@@ -24,12 +24,14 @@ namespace {
 
 using test::nlft_bench::BenchMetrics;
 using test::nlft_bench::CanonicalTarget;
+using test::nlft_bench::CompletionResourceEvidence;
 using test::nlft_bench::CompletionState;
 using test::nlft_bench::ControlReport;
 using test::nlft_bench::CorpusCase;
 using test::nlft_bench::InverseState;
 using test::nlft_bench::PhaseReport;
 using test::nlft_bench::poly_variant;
+using test::nlft_bench::ResultRow;
 using test::nlft_bench::RowContext;
 using test::nlft_bench::scalar_type;
 using test::nlft_bench::ScatteringState;
@@ -225,13 +227,29 @@ struct Measurement {
 	std::optional<InverseState> inverse;
 	std::optional<ScatteringState> forward;
 	std::variant<std::monostate, PhaseReport, ControlReport> synthesis;
+	std::optional<CompletionResourceEvidence> resource_policy;
 };
 
 struct MeasurementSeries {
 	std::vector<std::uint64_t> samples;
 	BenchMetrics metrics;
 	std::string timed_input_sha256;
+	std::optional<CompletionResourceEvidence> resource_policy;
 };
+
+auto apply_resource_policy(
+		ResultRow& row,
+		std::optional<CompletionResourceEvidence> const& evidence) -> void {
+	if (!evidence) {
+		return;
+	}
+	row.resource_policy = {
+			.policy_id = evidence->policy_id,
+			.admitted = evidence->admitted,
+			.logical_work = evidence->logical_work,
+			.work_limit = evidence->work_limit,
+			.workspace_limit_bytes = evidence->workspace_limit_bytes};
+}
 
 [[nodiscard]] auto prepare_inputs(Scope scope,
                                   poly_variant const& poly,
@@ -298,6 +316,7 @@ struct MeasurementSeries {
 				return std::unexpected(inverse.error());
 			}
 			measurement.inverse = std::move(*inverse);
+			measurement.resource_policy = prepared.completion->resource_policy;
 			return measurement;
 		}
 		case Scope::ForwardOnly: {
@@ -321,10 +340,13 @@ struct MeasurementSeries {
 			if (scope == Scope::ValidatedRoundtrip) {
 				auto forward = test::nlft_bench::forward_from_inverse(*inverse);
 				if (!forward) {
-					return std::unexpected(forward.error());
+					auto error = forward.error();
+					error.resource_policy = inverse->resource_policy;
+					return std::unexpected(std::move(error));
 				}
 				measurement.forward = std::move(*forward);
 			}
+			measurement.resource_policy = inverse->resource_policy;
 			measurement.inverse = std::move(*inverse);
 			return measurement;
 		}
@@ -335,12 +357,20 @@ struct MeasurementSeries {
 				if (!phases) {
 					return std::unexpected(phases.error());
 				}
+				measurement.resource_policy =
+						test::nlft_bench::api::reflection_resource_evidence(
+								phases->reflection(),
+								test::nlft_bench::api::solver_tolerance(*phases));
 				measurement.synthesis.emplace<PhaseReport>(std::move(*phases));
 			} else {
 				auto controls = test::nlft_bench::run_solver_once(poly, item.degree);
 				if (!controls) {
 					return std::unexpected(controls.error());
 				}
+				measurement.resource_policy =
+						test::nlft_bench::api::reflection_resource_evidence(
+								controls->reflection(),
+								test::nlft_bench::api::solver_tolerance(*controls));
 				measurement.synthesis.emplace<ControlReport>(std::move(*controls));
 			}
 			return measurement;
@@ -459,12 +489,16 @@ struct MeasurementSeries {
 		}
 		auto checked = validate_measurement(scope, *warmup, *prepared, poly);
 		if (!checked) {
-			return std::unexpected(checked.error());
+			auto error = checked.error();
+			error.resource_policy = error.resource_policy ? error.resource_policy
+			                                              : warmup->resource_policy;
+			return std::unexpected(std::move(error));
 		}
 	}
 	auto samples = std::vector<std::uint64_t>{};
 	samples.reserve(sample_count);
 	auto last_metrics = std::optional<BenchMetrics>{};
+	auto last_resource_policy = std::optional<CompletionResourceEvidence>{};
 	for (auto index = std::uint32_t{0}; index < sample_count; ++index) {
 		auto measured = measure_once(scope, route, poly, item, *prepared);
 		if (!measured) {
@@ -472,15 +506,20 @@ struct MeasurementSeries {
 		}
 		auto checked = validate_measurement(scope, *measured, *prepared, poly);
 		if (!checked) {
-			return std::unexpected(checked.error());
+			auto error = checked.error();
+			error.resource_policy = error.resource_policy ? error.resource_policy
+			                                              : measured->resource_policy;
+			return std::unexpected(std::move(error));
 		}
 		samples.push_back(measured->duration_ns);
 		last_metrics = std::move(*checked);
+		last_resource_policy = measured->resource_policy;
 	}
 	return MeasurementSeries{
 			.samples = std::move(samples),
 			.metrics = std::move(*last_metrics),
-			.timed_input_sha256 = std::move(prepared->timed_input_sha256)};
+			.timed_input_sha256 = std::move(prepared->timed_input_sha256),
+			.resource_policy = std::move(last_resource_policy)};
 }
 
 [[nodiscard]] auto expected_invalid_stage(Scope scope,
@@ -594,23 +633,32 @@ int main(int argc, char* argv[]) {
 		                ? build_solver_polynomial(item, route)
 		                : build_case_polynomial(item, "canonical");
 		if (!poly) {
-			finish_error(row, "input");
+			finish_error(row, "input", poly.error());
 			has_error = true;
 		} else if (expects_admission_error(item, selection.scope, route)) {
 			auto const stage =
 					expected_invalid_stage(selection.scope, route, *poly, item);
+			if (stage) {
+				apply_resource_policy(row, stage->resource_policy);
+			}
 			if (!stage || finish_expected_invalid(row, *stage)) {
-				finish_error(row, stage ? stage->stage : "validation");
+				if (stage) {
+					finish_error(row, *stage);
+				} else {
+					finish_error(row, "validation", "ExpectedAdmissionErrorMissing");
+				}
 				has_error = true;
 			}
 		} else {
 			auto measured = run_measurements(selection.scope, route, *poly, item,
 			                                 cli.warmup_count, cli.sample_count);
 			if (!measured) {
-				finish_error(row, measured.error().stage);
+				apply_resource_policy(row, measured.error().resource_policy);
+				finish_error(row, measured.error());
 				has_error = true;
 			} else {
 				row.timed_input_sha256 = std::move(measured->timed_input_sha256);
+				apply_resource_policy(row, measured->resource_policy);
 				finish_success(row, std::move(measured->samples),
 				               std::move(measured->metrics));
 			}

@@ -57,6 +57,32 @@ _UNSAFE_LOADER_VARIABLES = {
     "DYLD_INSERT_LIBRARIES",
 }
 
+_BUILD_DESCRIPTION_KEYS = {
+    "schema_version",
+    "build_identity_sha256",
+    "api_generation",
+    "project_version",
+    "openmp_compiled",
+    "uses_openmp",
+    "cutoffs",
+    "cplusplus",
+}
+_BUILD_CUTOFF_KEYS = {
+    "nlft_coefficients",
+    "weiss_pointwise",
+    "weiss_residual_pairs",
+}
+_BUILD_STAMP_KEYS = {
+    "schema_version",
+    "build_id",
+    "implementation_id",
+    "implementation_commit",
+    "build_identity_sha256",
+    "executable",
+    "describe",
+}
+_EXECUTABLE_IDENTITY_KEYS = {"absolute_path", "sha256"}
+
 
 class CampaignRunError(RuntimeError):
     """The live environment or requested run disagrees with the manifest."""
@@ -247,6 +273,191 @@ def verify_build_artifacts(
         raise CampaignRunError("binary SHA-256 disagrees with manifest build")
     if _sha256_file(build_stamp, "build stamp") != build["build_stamp_sha256"]:
         raise CampaignRunError("build-stamp SHA-256 disagrees with manifest build")
+
+
+def _exact_object(value: Any, keys: set[str], where: str) -> dict[str, Any]:
+    try:
+        return contract._exact_keys(value, keys, where)
+    except contract.ValidationError as error:
+        raise CampaignRunError(str(error)) from error
+
+
+def _nonempty_string(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise CampaignRunError(f"{where} must be a non-empty string")
+    return value
+
+
+def _sha256(value: Any, where: str) -> str:
+    text = _nonempty_string(value, where)
+    if re.fullmatch(r"[0-9a-f]{64}", text) is None:
+        raise CampaignRunError(f"{where} must be a lowercase SHA-256")
+    return text
+
+
+def _integer(value: Any, where: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise CampaignRunError(f"{where} must be an integer >= {minimum}")
+    return value
+
+
+def _build_description_object(value: Any) -> dict[str, Any]:
+    description = _exact_object(value, _BUILD_DESCRIPTION_KEYS, "described build")
+    for key in ("schema_version", "api_generation", "project_version"):
+        _nonempty_string(description[key], f"described build.{key}")
+    _sha256(
+        description["build_identity_sha256"],
+        "described build.build_identity_sha256",
+    )
+    _integer(description["cplusplus"], "described build.cplusplus", 202302)
+    for key in ("openmp_compiled", "uses_openmp"):
+        if not isinstance(description[key], bool):
+            raise CampaignRunError(f"described build.{key} must be a boolean")
+    cutoffs = description["cutoffs"]
+    if cutoffs is not None:
+        cutoff_record = _exact_object(
+            cutoffs, _BUILD_CUTOFF_KEYS, "described build.cutoffs"
+        )
+        for key in _BUILD_CUTOFF_KEYS:
+            _integer(cutoff_record[key], f"described build.cutoffs.{key}", 1)
+    return description
+
+
+def parse_build_description(encoded: str) -> dict[str, Any]:
+    """Parse one exact schema-0.4 harness self-description."""
+
+    try:
+        value = json.loads(encoded, object_pairs_hook=contract._strict_object)
+    except (json.JSONDecodeError, contract.ValidationError) as error:
+        raise CampaignRunError(f"cannot parse described build: {error}") from error
+    return _build_description_object(value)
+
+
+def run_build_description(
+    executable: Path, environment: dict[str, str]
+) -> dict[str, Any]:
+    """Execute the supplied binary's fixed self-description endpoint."""
+
+    try:
+        completed = subprocess.run(
+            [str(executable), "--describe-build"],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as error:
+        raise CampaignRunError(f"cannot execute described build: {error}") from error
+    if completed.returncode != 0:
+        raise CampaignRunError(
+            f"described build exited with status {completed.returncode}"
+        )
+    return parse_build_description(completed.stdout)
+
+
+def build_identity_sha256(
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+) -> str:
+    """Bind one compiled harness to worker-independent build semantics."""
+
+    semantic_build = {
+        key: value
+        for key, value in build.items()
+        if key not in {"binary_sha256", "build_stamp_sha256"}
+    }
+    return contract.canonical_sha256(
+        {
+            "schema_version": manifest["schema_version"],
+            "campaign_id": manifest["campaign_id"],
+            "implementation": implementation,
+            "build": semantic_build,
+        }
+    )
+
+
+def expected_build_description(
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+) -> dict[str, Any]:
+    generation = implementation["project_generation"]
+    if re.fullmatch(r"\d+\.\d+", generation) is None:
+        raise CampaignRunError(
+            "implementation project_generation cannot identify project version"
+        )
+    api_generation = implementation["api_generation"]
+    return {
+        "api_generation": api_generation,
+        "build_identity_sha256": build_identity_sha256(
+            manifest, implementation, build
+        ),
+        "cplusplus": build["cplusplus"],
+        "cutoffs": (
+            {
+                "nlft_coefficients": 2048,
+                "weiss_pointwise": 16384,
+                "weiss_residual_pairs": 65536,
+            }
+            if api_generation == "0.4"
+            else None
+        ),
+        "openmp_compiled": build["provenance"]["build"]["openmp_enabled"],
+        "project_version": f"{generation}.0",
+        "schema_version": manifest["schema_version"],
+        "uses_openmp": build["task_runtime"] == "openmp",
+    }
+
+
+def attest_build_contract(
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+    binary: Path,
+    build_stamp: Path,
+    environment: dict[str, str],
+    *,
+    description_runner: Callable[[Path, dict[str, str]], dict[str, Any]] = (
+        run_build_description
+    ),
+) -> None:
+    """Bind a hash-attested stamp and live binary description to the manifest."""
+
+    verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
+    try:
+        stamp_value = contract._read_json(build_stamp)
+    except contract.ValidationError as error:
+        raise CampaignRunError(f"cannot parse build stamp: {error}") from error
+    stamp = _exact_object(stamp_value, _BUILD_STAMP_KEYS, "build stamp")
+    expected_description = expected_build_description(
+        manifest, implementation, build
+    )
+    executable = _exact_object(
+        stamp["executable"], _EXECUTABLE_IDENTITY_KEYS, "build stamp.executable"
+    )
+    expected_stamp = {
+        "schema_version": manifest["schema_version"],
+        "build_id": build["id"],
+        "implementation_id": implementation["id"],
+        "implementation_commit": implementation["git_commit"],
+        "build_identity_sha256": expected_description["build_identity_sha256"],
+        "executable": {
+            "absolute_path": str(binary.resolve()),
+            "sha256": build["binary_sha256"],
+        },
+        "describe": expected_description,
+    }
+    _nonempty_string(executable["absolute_path"], "build stamp executable path")
+    _sha256(executable["sha256"], "build stamp executable SHA-256")
+    _build_description_object(stamp["describe"])
+    if stamp != expected_stamp:
+        raise CampaignRunError("build stamp disagrees with manifest or binary")
+    actual_description = _build_description_object(
+        description_runner(binary, environment)
+    )
+    if actual_description != expected_description:
+        raise CampaignRunError("described build disagrees with manifest build")
+    verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
 
 
 def _git_output(repository: Path, arguments: list[str], *, binary: bool = False) -> Any:
@@ -668,6 +879,9 @@ def run_campaign(
     scope: str | None = None,
     inherited_environment: dict[str, str] | None = None,
     attestor: Callable[[dict[str, Any], Path, Path], None] = attest_live_build,
+    description_runner: Callable[[Path, dict[str, str]], dict[str, Any]] = (
+        run_build_description
+    ),
     subprocess_runner: Callable[..., Any] = subprocess.run,
 ) -> int:
     """Execute missing attested leaves and atomically resume one timing JSONL."""
@@ -675,7 +889,11 @@ def run_campaign(
     path = Path(manifest_path)
     destination = Path(output)
     manifest = load_validated_manifest(path)
+    implementations = {
+        item["id"]: item for item in manifest["implementations"]
+    }
     builds = {item["id"]: item for item in manifest["builds"]}
+    runs = {item["id"]: item for item in manifest["runs"]}
     if set(build_stamps) != set(builds):
         missing = sorted(set(builds) - set(build_stamps))
         unknown = sorted(set(build_stamps) - set(builds))
@@ -690,10 +908,33 @@ def run_campaign(
         scope=scope,
     )
     observed, existing_campaign = _existing_result_keys(path, destination)
+
+    def environment_for(run: dict[str, Any]) -> dict[str, str]:
+        return campaign_environment(
+            dict(os.environ) if inherited_environment is None else inherited_environment,
+            run["executor"],
+        )
+
+    def reattest(build: dict[str, Any], run: dict[str, Any]) -> None:
+        binary = harnesses[build["id"]]
+        stamp = build_stamps[build["id"]]
+        environment = environment_for(run)
+        attestor(build, binary, stamp)
+        attest_build_contract(
+            manifest,
+            implementations[build["implementation_id"]],
+            build,
+            binary,
+            stamp,
+            environment,
+            description_runner=description_runner,
+        )
+
     if existing_campaign is not None:
-        existing_builds = {row["build_id"] for row in existing_campaign.rows}
-        for build_id in sorted(existing_builds):
-            attestor(builds[build_id], harnesses[build_id], build_stamps[build_id])
+        existing_runs = {row["run_id"] for row in existing_campaign.rows}
+        for existing_run_id in sorted(existing_runs):
+            existing_run = runs[existing_run_id]
+            reattest(builds[existing_run["build_id"]], existing_run)
 
     for dry_command in commands:
         key = (
@@ -707,11 +948,9 @@ def run_campaign(
         build = builds[build_id]
         binary = harnesses[build_id]
         stamp = build_stamps[build_id]
-        attestor(build, binary, stamp)
-        environment = campaign_environment(
-            dict(os.environ) if inherited_environment is None else inherited_environment,
-            next(run for run in manifest["runs"] if run["id"] == key[0])["executor"],
-        )
+        run = runs[key[0]]
+        environment = environment_for(run)
+        reattest(build, run)
         destination.parent.mkdir(parents=True, exist_ok=True)
         delta_name: str | None = None
         try:
@@ -739,7 +978,7 @@ def run_campaign(
                 destination,
                 delta,
                 key,
-                before_publish=lambda: attestor(build, binary, stamp),
+                before_publish=lambda: reattest(build, run),
             )
             observed.add(key)
         finally:

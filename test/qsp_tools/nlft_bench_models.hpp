@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -83,18 +84,46 @@ using PhaseReport = qsp_tools::solvers::PhaseSynthesisReport<double>;
 using ControlReport = qsp_tools::solvers::ControlSynthesisReport<double>;
 #endif
 
+inline constexpr auto common_weiss_max_iterations = std::size_t{10};
+inline constexpr auto common_weiss_max_grid_size = std::size_t{1} << 20U;
+inline constexpr auto common_weiss_max_workspace_bytes = std::size_t{1} << 30U;
+inline constexpr auto common_weiss_max_work = std::size_t{1} << 33U;
+
+inline auto common_weiss_policy_id(double tolerance) -> std::string {
+	return fmt::format(
+			"weiss-v1-independent-stage-caps-tolerance-binary64-{:016x}-"
+			"max-iterations-10-grid-"
+			"1048576-workspace-1073741824-work-8589934592",
+			std::bit_cast<std::uint64_t>(tolerance));
+}
+
+struct CompletionResourceEvidence {
+	std::string policy_id;
+	std::optional<bool> admitted;
+	// Weiss factorization-report work; norm admission has the same independent
+	// cap.
+	std::optional<std::uint64_t> logical_work;
+	std::uint64_t work_limit = common_weiss_max_work;
+	std::uint64_t workspace_limit_bytes = common_weiss_max_workspace_bytes;
+};
+
 struct StageError {
 	std::string stage;
 	std::string code;
 	bool is_admission = false;
+	std::optional<CompletionResourceEvidence> resource_policy;
 };
 
-inline auto stage_error(std::string stage,
-                        std::string code,
-                        bool is_admission = false) -> StageError {
+inline auto stage_error(
+		std::string stage,
+		std::string code,
+		bool is_admission = false,
+		std::optional<CompletionResourceEvidence> resource_policy = std::nullopt)
+		-> StageError {
 	return StageError{.stage = std::move(stage),
 	                  .code = std::move(code),
-	                  .is_admission = is_admission};
+	                  .is_admission = is_admission,
+	                  .resource_policy = std::move(resource_policy)};
 }
 
 inline auto qsp_error_to_string(SynthesisError err) -> std::string {
@@ -208,6 +237,38 @@ inline auto weiss_error_to_string(WeissError err) -> std::string {
 			return "NotConverged";
 	}
 	return "UnknownError";
+}
+
+inline auto failed_completion_resource_evidence(WeissError error,
+                                                double tolerance)
+		-> CompletionResourceEvidence {
+	auto admitted = std::optional<bool>{};
+	switch (error) {
+		case WeissError::NonFiniteInput:
+		case WeissError::NonAnalyticPolynomial:
+		case WeissError::InvalidPolynomial:
+		case WeissError::InsufficientContractivityMargin:
+			admitted = false;
+			break;
+		default:
+			break;
+	}
+	return CompletionResourceEvidence{
+			.policy_id = common_weiss_policy_id(tolerance),
+			.admitted = admitted,
+			.logical_work = std::nullopt,
+			.work_limit = common_weiss_max_work,
+			.workspace_limit_bytes = common_weiss_max_workspace_bytes};
+}
+
+inline auto failed_synthesis_resource_evidence(bool admission, double tolerance)
+		-> CompletionResourceEvidence {
+	return CompletionResourceEvidence{
+			.policy_id = common_weiss_policy_id(tolerance),
+			.admitted = admission ? std::optional<bool>{false} : std::nullopt,
+			.logical_work = std::nullopt,
+			.work_limit = common_weiss_max_work,
+			.workspace_limit_bytes = common_weiss_max_workspace_bytes};
 }
 
 inline auto parse_basis_params(CorpusCase const& item)
@@ -453,11 +514,27 @@ inline auto max_abs_diff(laurent_poly const& lhs, laurent_poly const& rhs)
 
 namespace api {
 
-inline auto complete(laurent_poly const& target, double tolerance) {
+inline auto common_weiss_options() {
 #if defined(QUEST_QSVT_BENCH_API_0_3)
-	return qsp_tools::weiss::completion(target, tolerance);
+	auto options = qsp_tools::weiss::WeissConfig{};
 #else
-	return qsp_tools::weiss::complete(target, tolerance);
+	auto options = qsp_tools::weiss::Options{};
+#endif
+	options.max_iterations = common_weiss_max_iterations;
+	options.max_grid_size = common_weiss_max_grid_size;
+	options.max_workspace_bytes = common_weiss_max_workspace_bytes;
+	options.max_work = common_weiss_max_work;
+	// API 0.3 defaults to 2^30; the campaign deliberately overrides it to the
+	// common cross-version cap encoded by the policy ID.
+	return options;
+}
+
+inline auto complete(laurent_poly const& target, double tolerance) {
+	auto const options = common_weiss_options();
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return qsp_tools::weiss::completion(target, tolerance, options);
+#else
+	return qsp_tools::weiss::complete(target, tolerance, options);
 #endif
 }
 
@@ -467,6 +544,34 @@ inline auto factor(Report const& report) -> laurent_poly const& {
 	return report.a();
 #else
 	return report.factor();
+#endif
+}
+
+template <typename Report>
+inline auto completion_resource_evidence(Report const& report, double tolerance)
+		-> CompletionResourceEvidence {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	auto const work = report.work();
+#else
+	auto const work = report.resources().work();
+#endif
+	return CompletionResourceEvidence{
+			.policy_id = common_weiss_policy_id(tolerance),
+			.admitted = true,
+			.logical_work = static_cast<std::uint64_t>(work),
+			.work_limit = common_weiss_max_work,
+			.workspace_limit_bytes = common_weiss_max_workspace_bytes};
+}
+
+template <typename Reflection>
+inline auto reflection_resource_evidence(Reflection const& reflection,
+                                         double tolerance)
+		-> CompletionResourceEvidence {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	return completion_resource_evidence(reflection.completion_report(),
+	                                    tolerance);
+#else
+	return completion_resource_evidence(reflection.completion(), tolerance);
 #endif
 }
 
@@ -587,12 +692,14 @@ struct CanonicalTarget {
 struct CompletionState {
 	laurent_poly target;
 	laurent_poly factor;
+	CompletionResourceEvidence resource_policy;
 };
 
 struct InverseState {
 	laurent_poly target;
 	laurent_poly factor;
 	std::vector<scalar_type> reflection_coefficients;
+	CompletionResourceEvidence resource_policy;
 };
 
 struct ScatteringState {
@@ -616,17 +723,21 @@ inline auto prepare_target(poly_variant const& poly, int degree)
 inline auto complete_target(CanonicalTarget const& prepared,
                             std::optional<double> tolerance = std::nullopt)
 		-> std::expected<CompletionState, StageError> {
-	auto completion =
-			api::complete(prepared.target,
-	                  tolerance.value_or(recommended_tolerance(prepared.degree)));
+	auto const requested_tolerance =
+			tolerance.value_or(recommended_tolerance(prepared.degree));
+	auto completion = api::complete(prepared.target, requested_tolerance);
 	if (!completion) {
 		auto const admission = completion.error() == WeissError::InvalidPolynomial;
 		return std::unexpected(
 				stage_error(admission ? "admission" : "completion",
-		                weiss_error_to_string(completion.error()), admission));
+		                weiss_error_to_string(completion.error()), admission,
+		                failed_completion_resource_evidence(completion.error(),
+		                                                    requested_tolerance)));
 	}
 	return CompletionState{.target = prepared.target,
-	                       .factor = api::factor(*completion)};
+	                       .factor = api::factor(*completion),
+	                       .resource_policy = api::completion_resource_evidence(
+														 *completion, requested_tolerance)};
 }
 
 inline auto inverse_from_completion(CompletionState const& completion)
@@ -634,13 +745,15 @@ inline auto inverse_from_completion(CompletionState const& completion)
 	auto inverse =
 			qsp_tools::nlft::inverse_transform(completion.factor, completion.target);
 	if (!inverse) {
-		return std::unexpected(
-				stage_error("inverse", nlft_error_to_string(inverse.error())));
+		return std::unexpected(stage_error("inverse",
+		                                   nlft_error_to_string(inverse.error()),
+		                                   false, completion.resource_policy));
 	}
 	return InverseState{
 			.target = completion.target,
 			.factor = completion.factor,
 			.reflection_coefficients = api::reflection_coefficients(*inverse),
+			.resource_policy = completion.resource_policy,
 	};
 }
 
@@ -899,6 +1012,8 @@ inline auto reflection_state(Report const& report) -> InverseState {
 			.factor = api::reflection_factor(reflection),
 			.reflection_coefficients =
 					api::reflection_report_coefficients(reflection),
+			.resource_policy = api::reflection_resource_evidence(
+					reflection, api::solver_tolerance(report)),
 	};
 }
 
@@ -981,6 +1096,11 @@ inline auto run_solver_once(
 	auto params = params_override.value_or(SynthesisOptions<double>{});
 	if (!params_override.has_value()) {
 		params.tolerance = recommended_tolerance(degree);
+		params.max_iterations = static_cast<decltype(params.max_iterations)>(
+				common_weiss_max_iterations);
+		params.max_grid_size = common_weiss_max_grid_size;
+		params.max_workspace_bytes = common_weiss_max_workspace_bytes;
+		params.max_work = common_weiss_max_work;
 	}
 
 	auto controls_res = std::visit(
@@ -991,9 +1111,10 @@ inline auto run_solver_once(
 	if (!controls_res) {
 		auto const admission =
 				controls_res.error() == SynthesisError::InvalidPolynomialNonContractive;
-		return std::unexpected(
-				stage_error(admission ? "admission" : "synthesis",
-		                qsp_error_to_string(controls_res.error()), admission));
+		return std::unexpected(stage_error(
+				admission ? "admission" : "synthesis",
+				qsp_error_to_string(controls_res.error()), admission,
+				failed_synthesis_resource_evidence(admission, params.tolerance)));
 	}
 	return std::move(*controls_res);
 }
@@ -1007,6 +1128,11 @@ inline auto run_phase_solver_once(
 	auto params = params_override.value_or(SynthesisOptions<double>{});
 	if (!params_override.has_value()) {
 		params.tolerance = recommended_tolerance(degree);
+		params.max_iterations = static_cast<decltype(params.max_iterations)>(
+				common_weiss_max_iterations);
+		params.max_grid_size = common_weiss_max_grid_size;
+		params.max_workspace_bytes = common_weiss_max_workspace_bytes;
+		params.max_work = common_weiss_max_work;
 	}
 	auto phases = std::visit(
 			[&](auto const& p) { return api::synthesize_phases(solver, p, params); },
@@ -1014,9 +1140,10 @@ inline auto run_phase_solver_once(
 	if (!phases) {
 		auto const admission =
 				phases.error() == SynthesisError::InvalidPolynomialNonContractive;
-		return std::unexpected(stage_error(admission ? "admission" : "synthesis",
-		                                   qsp_error_to_string(phases.error()),
-		                                   admission));
+		return std::unexpected(stage_error(
+				admission ? "admission" : "synthesis",
+				qsp_error_to_string(phases.error()), admission,
+				failed_synthesis_resource_evidence(admission, params.tolerance)));
 	}
 	return std::move(*phases);
 }

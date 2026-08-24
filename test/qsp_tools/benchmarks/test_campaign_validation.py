@@ -444,9 +444,21 @@ class CampaignValidationTests(unittest.TestCase):
             case = manifest["cases"][0]
             run = manifest["runs"][0]
             error = make_row(
-                manifest, run, case, "inverse_only", status="error", error_stage="execution"
+                manifest,
+                run,
+                case,
+                "inverse_only",
+                status="error",
+                error_stage="execution",
+                error_code="ResourceLimit",
             )
             self._load(root, manifest, [error])
+            self.assertEqual(error["error_code"], "ResourceLimit")
+
+            changed = copy.deepcopy(error)
+            changed["error_code"] = None
+            with self.assertRaisesRegex(contract.ValidationError, "error_code"):
+                self._load(root, manifest, [changed])
 
             changed = copy.deepcopy(error)
             changed["duration_ns"] = 1

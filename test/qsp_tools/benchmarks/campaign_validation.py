@@ -166,6 +166,7 @@ _BUILD_KEYS = {
     "implementation_id",
     "fft_backend",
     "task_runtime",
+    "cplusplus",
     "binary_sha256",
     "build_stamp_sha256",
     "provenance",
@@ -260,6 +261,7 @@ _ROW_KEYS = {
     "mode",
     "status",
     "error_stage",
+    "error_code",
     "duration_ns",
     "median_ns",
     "mad_ns",
@@ -705,6 +707,7 @@ def _validate_build(
         raise ValidationError(f"{where}.fft_backend is unsupported")
     if build["task_runtime"] not in TASK_RUNTIMES:
         raise ValidationError(f"{where}.task_runtime is unsupported")
+    _integer(build["cplusplus"], f"{where}.cplusplus", 202302)
     if (
         build["fft_backend"]
         not in implementations[implementation_id]["capabilities"]["fft_backends"]
@@ -1127,6 +1130,8 @@ def _validate_row(
     if status == "ok":
         if row["error_stage"] is not None:
             raise ValidationError(f"{where}.error_stage must be null for status ok")
+        if row["error_code"] is not None:
+            raise ValidationError(f"{where}.error_code must be null for status ok")
         samples = row["duration_samples_ns"]
         if not isinstance(samples, list) or len(samples) != manifest["sample_count"]:
             raise ValidationError(f"{where}.duration_samples_ns has the wrong count")
@@ -1139,6 +1144,7 @@ def _validate_row(
             raise ValidationError(f"{where}.mad_ns must be the unscaled MAD")
     else:
         _string(row["error_stage"], f"{where}.error_stage")
+        _string(row["error_code"], f"{where}.error_code")
         if status == "unsupported" and row["error_stage"] != "environment":
             raise ValidationError(f"{where} unsupported rows must fail environment")
         for field in ("duration_ns", "median_ns", "mad_ns"):

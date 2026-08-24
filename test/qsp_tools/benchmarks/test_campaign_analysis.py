@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import copy
 import tempfile
 import unittest
 from pathlib import Path
@@ -192,6 +193,36 @@ class CampaignAnalysisTests(unittest.TestCase):
 
         self.assertEqual(summary["aggregate_groups"], 0)
         self.assertEqual(comparisons[0]["exclusion_reason"], "not_common_admission")
+
+    def test_certified_common_policy_is_eligible_but_old_default_is_not(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            manifest["comparisons"] = [manifest["comparisons"][1]]
+            case = manifest["cases"][0]
+            reference = make_row(
+                manifest, manifest["runs"][0], case, "completion_inverse"
+            )
+            target = make_row(
+                manifest, manifest["runs"][1], case, "completion_inverse"
+            )
+            eligible = Campaign(manifest=manifest, rows=(reference, target))
+            summary = analysis.analyze_campaign(eligible, root / "eligible")
+            comparisons = _read_csv(root / "eligible" / "comparisons.csv")
+
+            old_default = copy.deepcopy(reference)
+            old_default["resource_policy"]["policy_id"] = "weiss-default-2^30"
+            old_default["resource_policy"]["work_limit"] = 1 << 30
+            drift = Campaign(manifest=manifest, rows=(old_default, target))
+            drift_summary = analysis.analyze_campaign(drift, root / "drift")
+            drift_comparisons = _read_csv(root / "drift" / "comparisons.csv")
+
+        self.assertEqual(summary["aggregate_groups"], 1)
+        self.assertEqual(comparisons[0]["eligible"], "true")
+        self.assertEqual(drift_summary["aggregate_groups"], 0)
+        self.assertEqual(
+            drift_comparisons[0]["exclusion_reason"], "resource_policy_drift"
+        )
 
     def test_raw_samples_median_and_unscaled_mad_are_preserved_per_case(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

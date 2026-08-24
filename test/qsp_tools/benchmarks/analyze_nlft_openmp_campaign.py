@@ -40,6 +40,7 @@ _PER_CASE_FIELDS = [
     "scope_contract_id",
     "status",
     "error_stage",
+    "error_code",
     "duration_samples_ns",
     "median_ns",
     "mad_ns",
@@ -77,6 +78,8 @@ _COMPARISON_FIELDS = [
     "exclusion_reason",
     "reference_status",
     "target_status",
+    "reference_error_code",
+    "target_error_code",
     "reference_median_ns",
     "target_median_ns",
     "ratio",
@@ -202,6 +205,7 @@ def _per_case_rows(campaign: Campaign) -> list[dict[str, Any]]:
                 "scope_contract_id": row["scope_contract_id"],
                 "status": row["status"],
                 "error_stage": row["error_stage"] or "",
+                "error_code": row["error_code"] or "",
                 "duration_samples_ns": json.dumps(
                     row["duration_samples_ns"], separators=(",", ":")
                 ),
@@ -321,6 +325,16 @@ def _comparison_rows(campaign: Campaign) -> list[dict[str, Any]]:
                             reference["status"] if reference is not None else ""
                         ),
                         "target_status": target["status"] if target is not None else "",
+                        "reference_error_code": (
+                            reference["error_code"] or ""
+                            if reference is not None
+                            else ""
+                        ),
+                        "target_error_code": (
+                            target["error_code"] or ""
+                            if target is not None
+                            else ""
+                        ),
                         "reference_median_ns": (
                             reference["median_ns"] if reference is not None else None
                         ),

@@ -355,6 +355,7 @@
         "implementation_id",
         "fft_backend",
         "task_runtime",
+        "cplusplus",
         "binary_sha256",
         "build_stamp_sha256",
         "provenance"
@@ -364,6 +365,7 @@
         "implementation_id": {"type": "string", "minLength": 1},
         "fft_backend": {"enum": ["pocketfft", "fftw"]},
         "task_runtime": {"enum": ["none", "openmp", "hpx"]},
+        "cplusplus": {"type": "integer", "minimum": 202302},
         "binary_sha256": {"$ref": "#/$defs/sha256"},
         "build_stamp_sha256": {"$ref": "#/$defs/sha256"},
         "provenance": {"$ref": "#/$defs/provenance"}
@@ -529,8 +531,14 @@
       "properties": {
         "policy_id": {"type": ["string", "null"], "minLength": 1},
         "admitted": {"type": ["boolean", "null"]},
-        "logical_work": {"$ref": "#/$defs/nullableNonnegativeInteger"},
-        "work_limit": {"$ref": "#/$defs/nullableNonnegativeInteger"},
+        "logical_work": {
+          "$ref": "#/$defs/nullableNonnegativeInteger",
+          "description": "Logical arithmetic work retained by the Weiss factorization report; norm-admission work is not aggregated into this value."
+        },
+        "work_limit": {
+          "$ref": "#/$defs/nullableNonnegativeInteger",
+          "description": "Independent per-stage cap applied in full to both norm admission and Weiss factorization."
+        },
         "workspace_limit_bytes": {"$ref": "#/$defs/nullableNonnegativeInteger"}
       }
     },
@@ -641,6 +649,7 @@
         "mode",
         "status",
         "error_stage",
+        "error_code",
         "duration_ns",
         "median_ns",
         "mad_ns",
@@ -678,6 +687,7 @@
         "mode": {"const": "canonical"},
         "status": {"enum": ["ok", "error", "unsupported"]},
         "error_stage": {"type": ["string", "null"], "minLength": 1},
+        "error_code": {"type": ["string", "null"], "minLength": 1},
         "duration_ns": {"$ref": "#/$defs/nullableNonnegativeInteger"},
         "median_ns": {"$ref": "#/$defs/nullableNonnegativeInteger"},
         "mad_ns": {"$ref": "#/$defs/nullableNonnegativeInteger"},

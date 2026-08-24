@@ -93,6 +93,7 @@ struct ResultRow {
 	std::string mode = "canonical";
 	std::string status = "ok";
 	std::optional<std::string> error_stage;
+	std::optional<std::string> error_code;
 	std::optional<std::uint64_t> duration_ns;
 	std::optional<std::uint64_t> median_ns;
 	std::optional<std::uint64_t> mad_ns;
@@ -378,6 +379,8 @@ struct meta<test::nlft_bench::ResultRow> {
 	                                     &T::status,
 	                                     "error_stage",
 	                                     &T::error_stage,
+	                                     "error_code",
+	                                     &T::error_code,
 	                                     "duration_ns",
 	                                     &T::duration_ns,
 	                                     "median_ns",

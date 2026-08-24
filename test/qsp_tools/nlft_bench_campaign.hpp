@@ -92,7 +92,7 @@ struct BuildDescription {
 #endif
 #endif
 	return BuildDescription{
-			.schema_version = "0.1.0",
+			.schema_version = std::string{k_schema_version},
 			.build_identity_sha256 = QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256,
 			.api_generation = api_generation,
 			.project_version = std::string{quest_qsvt::cmake::project_version},
@@ -345,6 +345,7 @@ inline auto refresh_unavailable_evidence(ResultRow& row) -> void {
 			.mode = "canonical",
 			.status = "ok",
 			.error_stage = std::nullopt,
+			.error_code = std::nullopt,
 			.duration_ns = std::nullopt,
 			.median_ns = std::nullopt,
 			.mad_ns = std::nullopt,
@@ -378,6 +379,7 @@ inline auto finish_success(ResultRow& row,
 	auto const stats = sample_statistics(samples);
 	row.status = "ok";
 	row.error_stage = std::nullopt;
+	row.error_code = std::nullopt;
 	row.duration_ns = stats.median_ns;
 	row.median_ns = stats.median_ns;
 	row.mad_ns = stats.mad_ns;
@@ -393,9 +395,11 @@ inline auto finish_success(ResultRow& row,
 	refresh_unavailable_evidence(row);
 }
 
-inline auto finish_error(ResultRow& row, std::string stage) -> void {
+inline auto finish_error(ResultRow& row, std::string stage, std::string code)
+		-> void {
 	row.status = "error";
 	row.error_stage = std::move(stage);
+	row.error_code = std::move(code);
 	row.duration_ns = std::nullopt;
 	row.median_ns = std::nullopt;
 	row.mad_ns = std::nullopt;
@@ -404,15 +408,19 @@ inline auto finish_error(ResultRow& row, std::string stage) -> void {
 	refresh_unavailable_evidence(row);
 }
 
+inline auto finish_error(ResultRow& row, StageError const& error) -> void {
+	finish_error(row, error.stage, error.code);
+}
+
 [[nodiscard]] inline auto finish_expected_invalid(ResultRow& row,
                                                   StageError const& error)
 		-> bool {
-	finish_error(row, error.stage);
+	finish_error(row, error);
 	return !error.is_admission;
 }
 
 inline auto finish_unsupported(ResultRow& row) -> void {
-	finish_error(row, "environment");
+	finish_error(row, "environment", "UnsupportedEnvironment");
 	row.status = "unsupported";
 }
 

@@ -149,6 +149,7 @@ def _build_records() -> list[dict[str, Any]]:
             "implementation_id": "serial-0.3",
             "fft_backend": "pocketfft",
             "task_runtime": "none",
+            "cplusplus": 202302,
             "binary_sha256": "a" * 64,
             "build_stamp_sha256": "b" * 64,
             "provenance": _build_provenance("none", "a"),
@@ -158,6 +159,7 @@ def _build_records() -> list[dict[str, Any]]:
             "implementation_id": "openmp-0.4",
             "fft_backend": "pocketfft",
             "task_runtime": "openmp",
+            "cplusplus": 202302,
             "binary_sha256": "c" * 64,
             "build_stamp_sha256": "d" * 64,
             "provenance": _build_provenance("openmp", "c"),
@@ -370,6 +372,7 @@ def make_row(
     samples: list[int] | None = None,
     status: str | None = None,
     error_stage: str | None = None,
+    error_code: str | None = None,
 ) -> dict[str, Any]:
     build = next(build for build in manifest["builds"] if build["id"] == run["build_id"])
     implementation = _implementation_for_run(manifest, run)
@@ -381,6 +384,9 @@ def make_row(
         status = "error" if invalid else "ok"
     if status != "ok":
         error_stage = error_stage or ("admission" if invalid else "environment")
+        error_code = error_code or (
+            "InvalidPolynomial" if invalid else "EnvironmentFailure"
+        )
     samples = samples or [80, 90, 100, 130, 140]
     median, mad = contract.median_and_mad(samples)
     correctness = {field: None for field in contract.CORRECTNESS_FIELDS}
@@ -410,17 +416,39 @@ def make_row(
             }
         )
     resource_policy = {field: None for field in contract.RESOURCE_POLICY_FIELDS}
-    if status == "ok" and scope in {
+    completion_scope = scope in {
+        "inverse_only",
         "completion_inverse",
         "validated_roundtrip",
         "full_pipeline",
-    }:
+    }
+    if status == "ok" and completion_scope:
         resource_policy.update(
             {
-                "policy_id": "weiss-default-2^33",
+                "policy_id": (
+                    "weiss-v1-independent-stage-caps-tolerance-binary64-"
+                    "3d719799812dea11-"
+                    "max-iterations-10-grid-1048576-"
+                    "workspace-1073741824-work-8589934592"
+                ),
                 "admitted": True,
                 "logical_work": 1024,
                 "work_limit": 1 << 33,
+                "workspace_limit_bytes": 1 << 30,
+            }
+        )
+    elif invalid and completion_scope:
+        resource_policy.update(
+            {
+                "policy_id": (
+                    "weiss-v1-independent-stage-caps-tolerance-binary64-"
+                    "3d719799812dea11-"
+                    "max-iterations-10-grid-1048576-"
+                    "workspace-1073741824-work-8589934592"
+                ),
+                "admitted": False,
+                "work_limit": 1 << 33,
+                "workspace_limit_bytes": 1 << 30,
             }
         )
     timed_input_sha256 = contract.canonical_sha256(
@@ -450,6 +478,7 @@ def make_row(
         "mode": "canonical",
         "status": status,
         "error_stage": error_stage,
+        "error_code": error_code,
         "duration_ns": median,
         "median_ns": median,
         "mad_ns": mad,

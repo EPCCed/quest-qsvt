@@ -72,6 +72,24 @@ concept CompletesTarget = requires(Target const& target) {
 	test::nlft_bench::complete_target(target);
 };
 
+template <typename State>
+void check_completion_resource_evidence(State const& state) {
+	if constexpr (requires { state.resource_policy.policy_id; }) {
+		CHECK(state.resource_policy.policy_id ==
+		      "weiss-v1-independent-stage-caps-tolerance-binary64-"
+		      "3d719799812dea11-max-iterations-10-grid-1048576-workspace-"
+		      "1073741824-work-8589934592");
+		CHECK(state.resource_policy.admitted == true);
+		REQUIRE(state.resource_policy.logical_work.has_value());
+		CHECK(*state.resource_policy.logical_work > 0);
+		CHECK(state.resource_policy.work_limit == (std::uint64_t{1} << 33U));
+		CHECK(state.resource_policy.workspace_limit_bytes ==
+		      (std::uint64_t{1} << 30U));
+	} else {
+		FAIL("CompletionState discarded the exact Weiss resource evidence");
+	}
+}
+
 auto json_keys(glz::generic const& object) -> std::set<std::string> {
 	auto result = std::set<std::string>{};
 	for (auto const& [key, value] : object.get_object()) {
@@ -274,6 +292,7 @@ TEST_CASE("Successful campaign rows retain raw samples and robust summaries",
 
 	CHECK(row.schema_version == "0.4.0");
 	CHECK(row.record_kind == "timing");
+	CHECK_FALSE(row.error_code.has_value());
 	CHECK(row.implementation_id == "openmp-0.4");
 	CHECK(row.build_id == "build-openmp-0.4");
 	CHECK(row.scope == "validated_roundtrip");
@@ -304,10 +323,11 @@ TEST_CASE("Expected-invalid rows remain untimed admission evidence",
 	auto context = row_context();
 	auto row = test::nlft_bench::make_result_row(
 			context, item, Scope::InverseOnly, std::nullopt, "2026-08-13T12:00:00Z");
-	test::nlft_bench::finish_error(row, "admission");
+	test::nlft_bench::finish_error(row, "admission", "InvalidPolynomial");
 
 	CHECK(row.status == "error");
 	CHECK(row.error_stage == "admission");
+	CHECK(row.error_code == "InvalidPolynomial");
 	CHECK_FALSE(row.duration_ns.has_value());
 	CHECK_FALSE(row.median_ns.has_value());
 	CHECK_FALSE(row.mad_ns.has_value());
@@ -346,7 +366,7 @@ TEST_CASE("Serialized campaign rows retain every required nullable member",
 	auto error =
 			test::nlft_bench::make_result_row(context, item, Scope::CompletionInverse,
 	                                      std::nullopt, "2026-08-14T12:00:01Z");
-	test::nlft_bench::finish_error(error, "inverse");
+	test::nlft_bench::finish_error(error, "inverse", "ResourceLimit");
 	REQUIRE(test::nlft_bench::append_jsonl(*output, error).has_value());
 
 	auto input = std::ifstream{*output};
@@ -379,6 +399,7 @@ TEST_CASE("Serialized campaign rows retain every required nullable member",
 	                                            "mode",
 	                                            "status",
 	                                            "error_stage",
+	                                            "error_code",
 	                                            "duration_ns",
 	                                            "median_ns",
 	                                            "mad_ns",
@@ -430,12 +451,14 @@ TEST_CASE("Serialized campaign rows retain every required nullable member",
 	}
 
 	CHECK((*success_json)["error_stage"].is_null());
+	CHECK((*success_json)["error_code"].is_null());
 	CHECK((*success_json)["duration_samples_ns"].is_array());
 	CHECK((*success_json)["duration_samples_ns"].get_array().size() == 5);
 	CHECK((*success_json)["timed_input_sha256"].is_string());
 	CHECK((*success_json)["correctness"]["solver_response_linf"].is_null());
 
 	CHECK((*error_json)["duration_ns"].is_null());
+	CHECK((*error_json)["error_code"].get_string() == "ResourceLimit");
 	CHECK((*error_json)["median_ns"].is_null());
 	CHECK((*error_json)["mad_ns"].is_null());
 	CHECK((*error_json)["duration_samples_ns"].is_array());
@@ -451,7 +474,7 @@ TEST_CASE("Campaign harness describes its compiled numerical backend",
           "[unit][qsp][benchmark][campaign][build]") {
 	auto const description = test::nlft_bench::current_build_description();
 
-	CHECK(description.schema_version == "0.1.0");
+	CHECK(description.schema_version == "0.4.0");
 	CHECK(description.api_generation == "0.4");
 	CHECK(description.project_version == "0.4.0");
 	CHECK(description.build_identity_sha256.size() == 64);
@@ -560,6 +583,19 @@ TEST_CASE("Completion preserves typed noncontractive admission failures",
 	CHECK_FALSE(completion.error().is_admission);
 }
 
+TEST_CASE("Completion retains its exact common-policy resource evidence",
+          "[unit][qsp][benchmark][campaign][resource]") {
+	auto item = small_case("resource-evidence");
+	auto poly = test::nlft_bench::build_case_polynomial(item, "canonical");
+	REQUIRE(poly);
+	auto target = test::nlft_bench::prepare_target(*poly, item.degree);
+	REQUIRE(target);
+	auto completion = test::nlft_bench::complete_target(*target);
+	REQUIRE(completion);
+
+	check_completion_resource_evidence(*completion);
+}
+
 TEST_CASE(
 		"Solver response checks reject same-size phase and control corruption",
 		"[unit][qsp][benchmark][campaign][solver-response]") {
@@ -632,7 +668,10 @@ TEST_CASE("Unexpected invalid-case stages retain an untimed diagnostic row",
 			context, item, Scope::InverseOnly, std::nullopt, "2026-08-13T12:00:00Z");
 
 	CHECK(test::nlft_bench::finish_expected_invalid(
-			row, {.stage = "completion", .code = "ConvergenceFailure"}));
+			row, {.stage = "completion",
+	          .code = "ConvergenceFailure",
+	          .is_admission = false,
+	          .resource_policy = std::nullopt}));
 	CHECK(row.status == "error");
 	CHECK(row.error_stage == "completion");
 	CHECK_FALSE(row.duration_ns.has_value());
