@@ -243,10 +243,6 @@ def _write_actual_configure_outputs(
     object_path = build / object_file
     object_path.parent.mkdir(parents=True, exist_ok=True)
     object_path.write_bytes(b"fixture generator object\n")
-    auxiliary = (
-        "${cmake_ninja_workdir}test/qsp_tools/"
-        "nlft_bench_input_generator_tests.cmake"
-    )
     rpath_flags = (
         f"-Wl,-rpath -Wl,{Path(hpx['library_dir']).resolve()} "
         "-Wl,--enable-new-dtags"
@@ -258,12 +254,12 @@ def _write_actual_configure_outputs(
         f"  FLAGS = {flags}\n"
         f"  INCLUDES = -I{source.resolve()} -isystem {installed_include.resolve()} "
         f"-isystem {Path(hpx['include_dir']).resolve().parent}\n"
-        f"build {target} {auxiliary}: CXX_EXECUTABLE_LINKER {object_file}\n"
+        f"build {target}: CXX_EXECUTABLE_LINKER {object_file}\n"
         f"  FLAGS = {flags}\n"
         f"  LINK_FLAGS = {rpath_flags}\n"
         f"  LINK_LIBRARIES = {hpx_library.resolve()}\n"
         f"  TARGET_FILE = {target}\n"
-        f"  PRE_LINK = {guard}\n"
+        f"  PRE_LINK = {guard} && cd {shlex.quote(str(build.resolve()))}\n"
         f"  POST_BUILD = {guard}\n"
     )
     (build / "cmake_install.cmake").write_text("# generator fixture install graph\n")
@@ -444,13 +440,9 @@ class InputGeneratorContractTests(unittest.TestCase):
                 "nlft_bench_input_generator.cpp.o"
             )
             contents = graph.read_text().replace(
-                "build test/qsp_tools/nlft_bench_input_generator "
-                "${cmake_ninja_workdir}test/qsp_tools/"
-                "nlft_bench_input_generator_tests.cmake: "
+                "build test/qsp_tools/nlft_bench_input_generator: "
                 f"CXX_EXECUTABLE_LINKER {primary}",
-                "build test/qsp_tools/nlft_bench_input_generator "
-                "${cmake_ninja_workdir}test/qsp_tools/"
-                "nlft_bench_input_generator_tests.cmake: "
+                "build test/qsp_tools/nlft_bench_input_generator: "
                 f"CXX_EXECUTABLE_LINKER {primary} {extra}",
             )
             extra_path = build / extra
@@ -1254,8 +1246,10 @@ class InputGeneratorContractTests(unittest.TestCase):
         self.assertIn("-DCMAKE_DISABLE_FIND_PACKAGE_MPI=ON", command)
         self.assertIn("-DCMAKE_CXX_FLAGS=", command)
         self.assertIn("-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG", command)
+        self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=", command)
         self.assertIn("-DCMAKE_EXE_LINKER_FLAGS=", command)
         self.assertIn("-DCMAKE_EXE_LINKER_FLAGS_RELEASE=", command)
+        self.assertIn("-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF", command)
         self.assertIn("-Dquest_qsvt_ENABLE_IPO=OFF", command)
         self.assertIn("-Dquest_qsvt_ENABLE_CACHE=OFF", command)
         self.assertIn("-Dquest_qsvt_FETCH_DEPS=OFF", command)

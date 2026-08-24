@@ -350,6 +350,27 @@ def _description(generation: str, identity: str = "a" * 64) -> dict[str, object]
 
 
 class FrozenAdapterContractTests(unittest.TestCase):
+    def test_definition_tokens_accept_only_quoted_header_literals(self) -> None:
+        """Catches rejecting CMake's safe header-probe definition or shell injection."""
+
+        self.assertEqual(
+            frozen._definition_tokens(
+                '-DPRIVATE_HEADER="<semantic_view.hpp>"', "fixture DEFINES"
+            ),
+            ["-DPRIVATE_HEADER=<semantic_view.hpp>"],
+        )
+        for encoded in (
+            "-DPRIVATE_HEADER=<semantic_view.hpp>",
+            '-DPRIVATE_HEADER="<semantic_view.hpp>;touch"',
+            '-DPRIVATE_HEADER="<../semantic_view.hpp>"',
+            '"-DPRIVATE_HEADER="<semantic_view.hpp>""',
+            '" -DPRIVATE_HEADER=\\"<semantic_view.hpp>\\" "',
+        ):
+            with self.subTest(encoded=encoded), self.assertRaises(
+                frozen.FrozenAdapterError
+            ):
+                frozen._definition_tokens(encoded, "fixture DEFINES")
+
     def test_ninja_edges_accepts_cmake_workdir_custom_output_alias(self) -> None:
         """Catches rejecting CMake's canonical custom-target alias output."""
 
@@ -365,6 +386,112 @@ class FrozenAdapterContractTests(unittest.TestCase):
                 "${cmake_ninja_workdir}CMakeFiles/quest-qsvt-docs",
             ),
         )
+
+    def test_executable_target_file_disambiguates_catch_discovery_outputs(self) -> None:
+        """Catches treating Catch2's generated test list as another executable."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            toolchain = _fake_toolchain(root)
+            cxx = Path(toolchain["cxx_executable"])
+            build = _fake_build_tree(root, "catch-target", cxx=cxx)
+            graph = build / "build.ninja"
+            graph.write_text(
+                graph.read_text().replace(
+                    "build catch-target: CXX_EXECUTABLE_LINKER ",
+                    "build catch-target catch-target-tests.cmake | "
+                    "${cmake_ninja_workdir}catch-target-tests.cmake: "
+                    "CXX_EXECUTABLE_LINKER ",
+                )
+            )
+            evidence = frozen._build_tree_evidence(
+                build,
+                ["cmake", "-S", "/source"],
+                release_flags=_RELEASE_FLAGS,
+                interprocedural_optimization=False,
+                openmp=False,
+                expected_cxx=cxx,
+                expected_cmake=Path(toolchain["cmake_executable"]),
+                expected_ninja=Path(toolchain["ninja_executable"]),
+                attested_include_roots=(build,),
+                attested_library_roots=(build,),
+                expected_executable_output="catch-target",
+            )
+            selected = next(
+                item
+                for item in evidence["rules"]["artifact_edges"]
+                if item["variables"].get("TARGET_FILE") == "catch-target"
+            )
+            self.assertEqual(
+                selected["outputs"],
+                [
+                    "catch-target",
+                    "catch-target-tests.cmake",
+                    "${cmake_ninja_workdir}catch-target-tests.cmake",
+                ],
+            )
+            graph.write_text(
+                graph.read_text().replace(
+                    "catch-target-tests.cmake", "catch-target-helper.bin"
+                )
+            )
+            with self.assertRaisesRegex(
+                frozen.FrozenAdapterError, "byproduct outputs"
+            ):
+                frozen._build_tree_evidence(
+                    build,
+                    ["cmake", "-S", "/source"],
+                    release_flags=_RELEASE_FLAGS,
+                    interprocedural_optimization=False,
+                    openmp=False,
+                    expected_cxx=cxx,
+                    expected_cmake=Path(toolchain["cmake_executable"]),
+                    expected_ninja=Path(toolchain["ninja_executable"]),
+                    attested_include_roots=(build,),
+                    attested_library_roots=(build,),
+                )
+
+    def test_object_and_archive_edges_reject_all_extra_outputs(self) -> None:
+        """Catches smuggling unbound byproducts through fixed compile/archive rules."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            toolchain = _fake_toolchain(root)
+            cxx = Path(toolchain["cxx_executable"])
+            for role in ("object", "archive"):
+                for kind, extra in (
+                    ("concrete", "unexpected.bin"),
+                    ("auxiliary", "${cmake_ninja_workdir}unexpected.cmake"),
+                ):
+                    with self.subTest(role=role, kind=kind):
+                        name = f"extra-{role}-{kind}"
+                        build = _fake_build_tree(root, name, cxx=cxx)
+                        graph = build / "build.ninja"
+                        output = (
+                            f"CMakeFiles/{name}.dir/fixture.cpp.o"
+                            if role == "object"
+                            else f"lib{name}.a"
+                        )
+                        graph.write_text(
+                            graph.read_text().replace(
+                                f"build {output}:", f"build {output} {extra}:", 1
+                            )
+                        )
+                        with self.assertRaisesRegex(
+                            frozen.FrozenAdapterError, "outputs are not exact"
+                        ):
+                            frozen._build_tree_evidence(
+                                build,
+                                ["cmake", "-S", "/source"],
+                                release_flags=_RELEASE_FLAGS,
+                                interprocedural_optimization=False,
+                                openmp=False,
+                                expected_cxx=cxx,
+                                expected_cmake=Path(toolchain["cmake_executable"]),
+                                expected_ninja=Path(toolchain["ninja_executable"]),
+                                attested_include_roots=(build,),
+                                attested_library_roots=(build,),
+                            )
 
     def test_build_tree_accepts_only_exact_phony_archive_alias(self) -> None:
         """Catches confusing a CMake phony archive alias with a producer."""
@@ -402,6 +529,32 @@ class FrozenAdapterContractTests(unittest.TestCase):
                 [{"output": "alias/libalias.a", "producer": "libalias.a"}],
             )
 
+            valid_graph = graph.read_text()
+            (build / "other").mkdir()
+            with graph.open("a") as stream:
+                stream.write(
+                    "build other/libalias.a: CXX_STATIC_LIBRARY_LINKER "
+                    "CMakeFiles/archive-alias.dir/fixture.cpp.o\n"
+                    "  TARGET_FILE = other/libalias.a\n"
+                    "  PRE_LINK = :\n"
+                    "  POST_BUILD = :\n"
+                    "build libalias.a: phony other/libalias.a\n"
+                )
+            with self.assertRaisesRegex(frozen.FrozenAdapterError, "two producers"):
+                frozen._build_tree_evidence(
+                    build,
+                    ["cmake", "-S", "/source"],
+                    release_flags=_RELEASE_FLAGS,
+                    interprocedural_optimization=False,
+                    openmp=False,
+                    expected_cxx=cxx,
+                    expected_cmake=Path(toolchain["cmake_executable"]),
+                    expected_ninja=Path(toolchain["ninja_executable"]),
+                    attested_include_roots=(build,),
+                    attested_library_roots=(build,),
+                )
+            graph.write_text(valid_graph)
+
             graph.write_text(
                 graph.read_text().replace(
                     "build alias/libalias.a: phony libalias.a",
@@ -409,6 +562,156 @@ class FrozenAdapterContractTests(unittest.TestCase):
                 )
             )
             with self.assertRaisesRegex(frozen.FrozenAdapterError, "phony alias"):
+                frozen._build_tree_evidence(
+                    build,
+                    ["cmake", "-S", "/source"],
+                    release_flags=_RELEASE_FLAGS,
+                    interprocedural_optimization=False,
+                    openmp=False,
+                    expected_cxx=cxx,
+                    expected_cmake=Path(toolchain["cmake_executable"]),
+                    expected_ninja=Path(toolchain["ninja_executable"]),
+                    attested_include_roots=(build,),
+                    attested_library_roots=(build,),
+                )
+
+    def test_build_tree_records_declared_but_unbuilt_unrelated_archive(self) -> None:
+        """Catches requiring artifacts from targets outside the built target closure."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            toolchain = _fake_toolchain(root)
+            cxx = Path(toolchain["cxx_executable"])
+            build = _fake_build_tree(root, "selected-target", cxx=cxx)
+            unbuilt_object = "CMakeFiles/unbuilt.dir/unbuilt.cpp.o"
+            (build / "CMakeFiles/unbuilt.dir").mkdir()
+            (build / "unbuilt.cpp").write_text("int unbuilt() { return 0; }\n")
+            graph = build / "build.ninja"
+            with graph.open("a") as stream:
+                stream.write(
+                    f"build {unbuilt_object}: CXX_COMPILER unbuilt.cpp\n"
+                    "  DEFINES = -DFIXTURE=1\n"
+                    f"  FLAGS = {' '.join(_RELEASE_FLAGS)}\n"
+                    f"  INCLUDES = -I{build / 'source'} -isystem "
+                    f"{build / 'dependency'}\n"
+                    f"build libunbuilt.a: CXX_STATIC_LIBRARY_LINKER {unbuilt_object}\n"
+                    "  LINK_FLAGS = \n"
+                    "  TARGET_FILE = libunbuilt.a\n"
+                    "  PRE_LINK = :\n"
+                    "  POST_BUILD = :\n"
+                    f"build unbuilt-executable: CXX_EXECUTABLE_LINKER {unbuilt_object}\n"
+                    f"  FLAGS = {' '.join(_RELEASE_FLAGS)}\n"
+                    "  LINK_FLAGS = \n"
+                    "  LINK_LIBRARIES = libunbuilt.a\n"
+                    "  LINK_PATH = \n"
+                    "  TARGET_FILE = unbuilt-executable\n"
+                    "  PRE_LINK = :\n"
+                    "  POST_BUILD = :\n"
+                )
+
+            evidence = frozen._build_tree_evidence(
+                build,
+                ["cmake", "-S", "/source"],
+                release_flags=_RELEASE_FLAGS,
+                interprocedural_optimization=False,
+                openmp=False,
+                expected_cxx=cxx,
+                expected_cmake=Path(toolchain["cmake_executable"]),
+                expected_ninja=Path(toolchain["ninja_executable"]),
+                attested_include_roots=(build,),
+                attested_library_roots=(build,),
+            )
+            self.assertEqual(
+                evidence["rules"]["unmaterialized_link_artifacts"],
+                [
+                    {
+                        "path": "libunbuilt.a",
+                        "producer_rule": "CXX_STATIC_LIBRARY_LINKER",
+                    }
+                ],
+            )
+
+            original_graph = graph.read_text()
+            duplicate_object = "CMakeFiles/unbuilt-duplicate.dir/unbuilt-duplicate.cpp.o"
+            (build / "CMakeFiles/unbuilt-duplicate.dir").mkdir()
+            (build / "unbuilt-duplicate.cpp").write_text(
+                "int unbuilt_duplicate() { return 0; }\n"
+            )
+            with graph.open("a") as stream:
+                stream.write(
+                    f"build {duplicate_object}: CXX_COMPILER unbuilt-duplicate.cpp\n"
+                    "  DEFINES = -DFIXTURE=1\n"
+                    f"  FLAGS = {' '.join(_RELEASE_FLAGS)}\n"
+                    f"  INCLUDES = -I{build / 'source'} -isystem "
+                    f"{build / 'dependency'}\n"
+                    f"build libunbuilt.a: CXX_STATIC_LIBRARY_LINKER {duplicate_object}\n"
+                    "  LINK_FLAGS = \n"
+                    "  TARGET_FILE = libunbuilt.a\n"
+                    "  PRE_LINK = :\n"
+                    "  POST_BUILD = :\n"
+                )
+            with self.assertRaisesRegex(frozen.FrozenAdapterError, "two producers"):
+                frozen._build_tree_evidence(
+                    build,
+                    ["cmake", "-S", "/source"],
+                    release_flags=_RELEASE_FLAGS,
+                    interprocedural_optimization=False,
+                    openmp=False,
+                    expected_cxx=cxx,
+                    expected_cmake=Path(toolchain["cmake_executable"]),
+                    expected_ninja=Path(toolchain["ninja_executable"]),
+                    attested_include_roots=(build,),
+                    attested_library_roots=(build,),
+                )
+            graph.write_text(original_graph)
+
+            with self.assertRaisesRegex(frozen.FrozenAdapterError, "missing library"):
+                frozen._build_tree_evidence(
+                    build,
+                    ["cmake", "-S", "/source"],
+                    release_flags=_RELEASE_FLAGS,
+                    interprocedural_optimization=False,
+                    openmp=False,
+                    expected_cxx=cxx,
+                    expected_cmake=Path(toolchain["cmake_executable"]),
+                    expected_ninja=Path(toolchain["ninja_executable"]),
+                    attested_include_roots=(build,),
+                    attested_library_roots=(build,),
+                    expected_executable_output="unbuilt-executable",
+                )
+
+            (build / "alias").mkdir()
+            with graph.open("a") as stream:
+                stream.write("build alias/libunbuilt.a: phony libunbuilt.a\n")
+            concrete_graph = graph.read_text()
+            graph.write_text(
+                concrete_graph.replace(
+                    "LINK_LIBRARIES = libunbuilt.a",
+                    "LINK_LIBRARIES = alias/libunbuilt.a",
+                )
+            )
+            with self.assertRaisesRegex(frozen.FrozenAdapterError, "missing library"):
+                frozen._build_tree_evidence(
+                    build,
+                    ["cmake", "-S", "/source"],
+                    release_flags=_RELEASE_FLAGS,
+                    interprocedural_optimization=False,
+                    openmp=False,
+                    expected_cxx=cxx,
+                    expected_cmake=Path(toolchain["cmake_executable"]),
+                    expected_ninja=Path(toolchain["ninja_executable"]),
+                    attested_include_roots=(build,),
+                    attested_library_roots=(build,),
+                )
+            graph.write_text(concrete_graph)
+
+            graph.write_text(
+                graph.read_text().replace(
+                    "LINK_LIBRARIES = libunbuilt.a",
+                    "LINK_LIBRARIES = missing.a",
+                )
+            )
+            with self.assertRaisesRegex(frozen.FrozenAdapterError, "missing library"):
                 frozen._build_tree_evidence(
                     build,
                     ["cmake", "-S", "/source"],
@@ -659,7 +962,7 @@ class FrozenAdapterContractTests(unittest.TestCase):
                 f"  LINK_LIBRARIES = {build / 'dependency/libfixture.a'}\n"
                 "  LINK_PATH = \n"
                 "  TARGET_FILE = fixture\n"
-                f"  PRE_LINK = cd {build} && {' '.join(command)}\n"
+                f"  PRE_LINK = cd {build} && {' '.join(command)} && cd {build}\n"
                 f"  POST_BUILD = cd {build} && {' '.join(command)}\n"
                 "build catch-tests "
                 "${cmake_ninja_workdir}catch_fixture_tests.cmake: CUSTOM_COMMAND\n"

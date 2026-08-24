@@ -491,7 +491,48 @@ def _allowed_compile_extra(
 
 
 def _definition_tokens(value: str, where: str) -> list[str]:
-    tokens = _parse_flag_value(value, where)
+    try:
+        raw_tokens = shlex.split(value, posix=False)
+        tokens = shlex.split(value, posix=True)
+    except ValueError as error:
+        raise FrozenAdapterError(f"{where} is not shell-tokenizable") from error
+    if len(tokens) != len(raw_tokens):
+        raise FrozenAdapterError(f"{where} contains an invalid header literal")
+    protected_raw_tokens: list[str] = []
+    for raw_token, token in zip(raw_tokens, tokens, strict=True):
+        if any(character in raw_token or character in token for character in "<>"):
+            raw_header = re.fullmatch(
+                r'-D([A-Za-z_][A-Za-z0-9_]*)="(<[A-Za-z0-9_./+-]+>)"',
+                raw_token,
+            )
+            normalized_header = re.fullmatch(
+                r"-D([A-Za-z_][A-Za-z0-9_]*)=(<[A-Za-z0-9_./+-]+>)",
+                token,
+            )
+            if (
+                raw_header is None
+                or normalized_header is None
+                or raw_header.groups() != normalized_header.groups()
+            ):
+                raise FrozenAdapterError(
+                    f"{where} contains an invalid header literal"
+                )
+            header = raw_header.group(2)[1:-1]
+            path = Path(header)
+            if (
+                path.is_absolute()
+                or any(part in {"", ".", ".."} for part in path.parts)
+                or "/".join(path.parts) != header
+            ):
+                raise FrozenAdapterError(
+                    f"{where} contains an invalid header literal"
+                )
+            protected_raw_tokens.append(
+                f'-D{raw_header.group(1)}="__QSP_ATTESTED_HEADER_LITERAL__"'
+            )
+        else:
+            protected_raw_tokens.append(raw_token)
+    _parse_flag_value(" ".join(protected_raw_tokens), where)
     for token in tokens:
         match = re.fullmatch(r"-D([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?", token)
         if match is None or any(
@@ -1069,6 +1110,7 @@ def _valid_ninja_auxiliary_output(token: str) -> bool:
 
 def _ninja_edges(value: str) -> list[_NinjaEdge]:
     edges: list[_NinjaEdge] = []
+    seen_outputs: set[str] = set()
     current: _NinjaEdge | None = None
     for line in _ninja_logical_lines(value):
         if line.startswith("rule "):
@@ -1105,6 +1147,13 @@ def _ninja_edges(value: str) -> list[_NinjaEdge]:
                 )
             ):
                 raise FrozenAdapterError("build.ninja output path is unsupported")
+            if len(set(output_tokens)) != len(output_tokens) or any(
+                token in seen_outputs for token in output_tokens
+            ):
+                raise FrozenAdapterError(
+                    "build.ninja output has two producers"
+                )
+            seen_outputs.update(output_tokens)
             all_inputs = (match.group(3) or "").split()
             separator = next(
                 (
@@ -1174,6 +1223,25 @@ def _edge_artifact_evidence(
             for output in edge.outputs
             if "$" not in output and (suffixes is None or output.endswith(suffixes))
         ]
+        if suffixes is not None and (
+            len(candidates) != 1 or edge.outputs != (candidates[0],)
+        ):
+            raise FrozenAdapterError(
+                "build.ninja object/archive outputs are not exact"
+            )
+        if suffixes is None and edge.variables.get("TARGET_FILE") in candidates:
+            target = edge.variables["TARGET_FILE"]
+            byproducts = [output for output in candidates if output != target]
+            indirect = [output for output in edge.outputs if "$" in output]
+            if (byproducts or indirect) and (
+                len(byproducts) != 1
+                or not byproducts[0].endswith(".cmake")
+                or indirect != ["${cmake_ninja_workdir}" + byproducts[0]]
+            ):
+                raise FrozenAdapterError(
+                    "build.ninja executable byproduct outputs are not exact"
+                )
+            candidates = [target]
         if len(candidates) != 1:
             raise FrozenAdapterError("build.ninja artifact edge output is ambiguous")
         encoded = candidates[0]
@@ -1446,7 +1514,12 @@ def _edge_artifact_evidence(
                 raise FrozenAdapterError(
                     f"generator target {role} guard is not tokenizable"
                 ) from error
-            if tokens != expected:
+            role_expected = (
+                expected + ("&&", "cd", str(build_dir.resolve()))
+                if role == "PRE_LINK"
+                else expected
+            )
+            if tokens != role_expected:
                 raise FrozenAdapterError(
                     f"generator target {role} guard is not exact"
                 )
@@ -1495,8 +1568,39 @@ def _ninja_rule_evidence(
     link_library_sets: set[tuple[str, ...]] = set()
     link_path_sets: set[tuple[str, ...]] = set()
     linked_files: dict[str, dict[str, str]] = {}
+    unmaterialized_link_artifacts: dict[str, dict[str, str]] = {}
     rpath_directories: dict[str, str] = {}
     system_roots = _system_runtime_roots(expected_cxx)
+    edges = _ninja_edges(build_ninja)
+    declared_archive_producers: dict[str, str] = {}
+    for edge in edges:
+        if not edge.rule.startswith("CXX_STATIC_LIBRARY_LINKER"):
+            continue
+        for output in edge.outputs:
+            if "$" in output or not output.endswith((".a", ".lib")):
+                continue
+            if output in declared_archive_producers:
+                raise FrozenAdapterError(
+                    "build.ninja archive output has two producers"
+                )
+            declared_archive_producers[output] = edge.rule
+    selected_output = (
+        expected_executable_producer.target_output
+        if expected_executable_producer is not None
+        else expected_executable_output
+    )
+    selected_link_operands: set[str] = set()
+    if selected_output is not None:
+        for edge in edges:
+            if selected_output not in edge.outputs:
+                continue
+            selected_link_operands.update(
+                _link_value_tokens(
+                    edge.variables.get("LINK_LIBRARIES", ""),
+                    "build.ninja selected executable LINK_LIBRARIES",
+                    paths_only=False,
+                )
+            )
     for line_number, line in enumerate(build_ninja.splitlines(), start=1):
         match = re.fullmatch(r"[ \t]+([A-Z][A-Z0-9_]*) = ?(.*)", line)
         if match is None:
@@ -1638,9 +1742,34 @@ def _ninja_rule_evidence(
                     try:
                         resolved = candidate.resolve(strict=True)
                     except OSError as error:
-                        raise FrozenAdapterError(
-                            f"{where} references a missing library"
-                        ) from error
+                        producer = declared_archive_producers.get(token)
+                        if (
+                            producer is None
+                            or token in selected_link_operands
+                            or lexical.is_absolute()
+                            or "/".join(lexical.parts) != token
+                            or any(part in {"", ".", ".."} for part in lexical.parts)
+                            or re.fullmatch(r"[A-Za-z0-9_./+-]+", token) is None
+                            or os.path.lexists(candidate)
+                        ):
+                            raise FrozenAdapterError(
+                                f"{where} references a missing library"
+                            ) from error
+                        try:
+                            parent = candidate.parent.resolve(strict=True)
+                        except OSError as parent_error:
+                            raise FrozenAdapterError(
+                                f"{where} references a missing library"
+                            ) from parent_error
+                        if not _is_below(parent, (build_dir,)):
+                            raise FrozenAdapterError(
+                                f"{where} is outside the attested library policy"
+                            )
+                        unmaterialized_link_artifacts[token] = {
+                            "path": token,
+                            "producer_rule": producer,
+                        }
+                        continue
                     if not resolved.is_file() or not (
                         _is_below(resolved, attested_library_roots)
                         or _approved_system_library(resolved, system_roots)
@@ -1767,6 +1896,10 @@ def _ninja_rule_evidence(
         ],
         "system_runtime_roots": [str(path) for path in system_roots],
         "linked_files": [linked_files[path] for path in sorted(linked_files)],
+        "unmaterialized_link_artifacts": [
+            unmaterialized_link_artifacts[path]
+            for path in sorted(unmaterialized_link_artifacts)
+        ],
         "rpath_directories": [
             {"path": path, "identity_sha256": rpath_directories[path]}
             for path in sorted(rpath_directories)
