@@ -354,3 +354,42 @@
   seam. Raw channels are capped at 1 MiB each, immutable publication uses
   no-replace plus directory fsync, incomplete-pair resume is earliest-first,
   and analysis consumes RSS only when `status == "ok"`.
+
+### Task 2B3: fresh-process RSS and profile sidecars
+
+- Status: DONE at `1fe5f03`; evidence report:
+  `task-2b3-report.md`. Independent review approved with no remaining
+  actionable finding.
+- Timing rows remain unchanged. Schema 0.4 now discriminates manifest, timing,
+  RSS, and profile records; builds bind instrumentation/allocator identity,
+  runs bind record kinds and exact sanitized environments, and explicit plans
+  select RSS/profile leaves independently of timing completeness.
+- RSS uses one fresh process per role, alternating matching control/case pairs.
+  The same executable admits input and initializes executor/runtime state;
+  control executes/validates 0/0 and case 1/1. Exact argv, tool, build, input,
+  affinity, worker, environment, and pair identities are replay-validated.
+- GNU Time evidence has three independently bounded raw channels, checked KiB
+  conversion, deterministic signal/exit/structure/identity/correctness error
+  precedence, and immutable one-object sidecars. Byte-zero process markers are
+  retained from malformed reports, while exit trailers require a complete
+  untruncated channel. RSS analysis preserves signed deltas and consumes only
+  complete successful matching pairs.
+- Profile publication accepts only a pre-existing stable regular artifact below
+  its declared root, with exact hash/size/configuration/rank/path evidence and
+  atomic no-replace. Caliper and HPX counter collection remain Task 9 work.
+- GREEN: Python 213 tests; native C++ 437 assertions/43 cases; focused CTest
+  45/45 with the available system MPI runtime selected explicitly; Python
+  compile, standalone headers, clang-format dry run, strict independent
+  review, and diff checks passed. A direct GNU Time smoke proved
+  0/0 versus 1/1 and 13,692 versus 14,276 KiB without treating the observation
+  as a performance result.
+- All three exact frozen adapters were rebuilt from clean historical sources
+  after adding the no-work seam. Their common source-bundle SHA256 is
+  `c05ae8f4639adc64bdcfe7ba792c1574fdad0907e928db5746e8b09ba54033f4`;
+  fresh main/serial/OpenMP binary hashes begin `a6c2bd84`, `03b8fab8`, and
+  `a2c13abb`, with stamp hashes `874181d1`, `e409c5d2`, and `c12ca2d6`.
+  All stamps live-revalidated after six silent strict child smokes; every
+  control was 0/0 with null correctness and every case 1/1 with certified
+  correctness and 128 gamma values.
+- Task 10 still owns at-least-three-pair RSS campaigns, envelopes, and gates.
+  Task 2B4 may now address historical reference normalization only.
