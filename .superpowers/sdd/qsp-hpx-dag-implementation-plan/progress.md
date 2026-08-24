@@ -393,3 +393,30 @@
   correctness and 128 gamma values.
 - Task 10 still owns at-least-three-pair RSS campaigns, envelopes, and gates.
   Task 2B4 may now address historical reference normalization only.
+
+### Task 2B4: historical-reference non-comparability
+
+- Status: DONE at `5140f3b`; evidence report: `task-2b4-report.md`. Two
+  independent reviews approved the final boundary with no actionable finding.
+- Historical artifact classes are separate from ordinary timing/run comparison
+  classes. Live artifacts bind path, byte count, SHA-256, source kind, and the
+  fixed parser version; historical records remain physically outside
+  `Campaign.rows`.
+- The XML and JSONL loaders parse the exact payload bytes they attest and fail
+  closed on duplicate/unknown keys, non-JSON numbers, malformed or incomplete
+  Catch2 topology, crossed classification, source drift, and incomplete record
+  matrices. The public XML authority requires the complete ordered 14-degree
+  benchmark set.
+- Legacy values are retained only under a descriptive view with literal sorted
+  per-kind schema-0.4 unavailable-evidence paths. The trend renderer has an
+  explicit non-comparable label and no ratio, speedup, bootstrap, CI, gate,
+  verdict, pass, fail, or regression field.
+- Analyzer guards reject historical data before per-case projection,
+  comparison, aggregation, or bootstrap. Forged non-gating eligibility and
+  invalid ratios also fail before aggregation.
+- GREEN: all 222 benchmark Python tests, Python compilation, schema parity,
+  authority-backed 14-row dry-run rendering, two independent reviews, and diff
+  checks passed. The deterministic report SHA256 begins `c6690444`.
+- The frozen authorities remain exactly unchanged: XML 7,517 bytes /
+  `51714dfc...440c`; normalized JSONL 234,145 bytes / `e020f203...3f4`.
+  Task 2B is complete; Task 3 may begin.
