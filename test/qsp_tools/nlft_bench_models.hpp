@@ -24,13 +24,14 @@
 #include "formatter.hpp"
 #include "gqsvt_controls.hpp"
 #include "nlft.hpp"
+#include "nlft_bench_contract.hpp"
+#include "nlft_bench_exchange.hpp"
 #include "polynomial.hpp"
 #include "qsp_solver.hpp"
 #include "weiss.hpp"
 
 namespace test::nlft_bench {
 
-using scalar_type = std::complex<double>;
 using monomial_poly = qsp_tools::polynomial::Monomial<scalar_type>;
 using chebyshev_poly = qsp_tools::polynomial::Chebyshev<scalar_type>;
 using hermite_poly = qsp_tools::polynomial::Hermite<scalar_type>;
@@ -39,32 +40,6 @@ using jacobi_poly = qsp_tools::polynomial::Jacobi<scalar_type>;
 using laurent_poly = qsp_tools::polynomial::Laurent<scalar_type>;
 
 using poly_variant = std::variant<monomial_poly, laurent_poly>;
-
-struct CorpusCase {
-	std::string case_id;
-	std::string family;
-	std::string source_basis;
-	std::vector<double> source_parameters;
-	int source_minimum_order = 0;
-	std::vector<double> source_coefficients_real;
-	std::vector<double> source_coefficients_imag;
-	std::vector<double> canonical_coefficients_real;
-	std::vector<double> canonical_coefficients_imag;
-	int canonical_minimum_order = 0;
-	int degree = 0;
-	double eta_target = 0.5;
-	double sup_norm_estimate = 0.0;
-	std::vector<std::string> tags;
-};
-
-struct BenchMetrics {
-	std::optional<double> completion_error_l2;
-	std::optional<double> inlft_error_l2;
-	std::optional<double> inlft_error_linf;
-	std::optional<double> forward_error_linf;
-	std::size_t gamma_count = 0;
-	std::optional<double> solver_response_linf;
-};
 
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 using SynthesisError = qsp_tools::solvers::QSPError;
@@ -83,48 +58,6 @@ using ControlReport = qsp_tools::solvers::GQSPControlSynthesisReport<double>;
 using PhaseReport = qsp_tools::solvers::PhaseSynthesisReport<double>;
 using ControlReport = qsp_tools::solvers::ControlSynthesisReport<double>;
 #endif
-
-inline constexpr auto common_weiss_max_iterations = std::size_t{10};
-inline constexpr auto common_weiss_max_grid_size = std::size_t{1} << 20U;
-inline constexpr auto common_weiss_max_workspace_bytes = std::size_t{1} << 30U;
-inline constexpr auto common_weiss_max_work = std::size_t{1} << 33U;
-
-inline auto common_weiss_policy_id(double tolerance) -> std::string {
-	return fmt::format(
-			"weiss-v1-independent-stage-caps-tolerance-binary64-{:016x}-"
-			"max-iterations-10-grid-"
-			"1048576-workspace-1073741824-work-8589934592",
-			std::bit_cast<std::uint64_t>(tolerance));
-}
-
-struct CompletionResourceEvidence {
-	std::string policy_id;
-	std::optional<bool> admitted;
-	// Weiss factorization-report work; norm admission has the same independent
-	// cap.
-	std::optional<std::uint64_t> logical_work;
-	std::uint64_t work_limit = common_weiss_max_work;
-	std::uint64_t workspace_limit_bytes = common_weiss_max_workspace_bytes;
-};
-
-struct StageError {
-	std::string stage;
-	std::string code;
-	bool is_admission = false;
-	std::optional<CompletionResourceEvidence> resource_policy;
-};
-
-inline auto stage_error(
-		std::string stage,
-		std::string code,
-		bool is_admission = false,
-		std::optional<CompletionResourceEvidence> resource_policy = std::nullopt)
-		-> StageError {
-	return StageError{.stage = std::move(stage),
-	                  .code = std::move(code),
-	                  .is_admission = is_admission,
-	                  .resource_policy = std::move(resource_policy)};
-}
 
 inline auto qsp_error_to_string(SynthesisError err) -> std::string {
 	using enum SynthesisError;
@@ -486,10 +419,6 @@ inline auto canonicalize_scattering_target(laurent_poly target)
 	return target;
 }
 
-inline auto recommended_tolerance(int degree) -> double {
-	return degree <= 10000 ? 1e-12 : 1e-10;
-}
-
 inline auto max_abs_diff(laurent_poly const& lhs, laurent_poly const& rhs)
 		-> double {
 	if (lhs.size() == 0 && rhs.size() == 0) {
@@ -706,6 +635,74 @@ struct ScatteringState {
 	laurent_poly factor;
 	laurent_poly target;
 };
+
+template <typename Poly>
+inline auto polynomial_from_exchange(exchange::Polynomial const& encoded)
+		-> std::expected<Poly, StageError> {
+	if (encoded.offset < std::numeric_limits<int>::min() ||
+	    encoded.offset > std::numeric_limits<int>::max() ||
+	    encoded.coefficients.size() >
+	        static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max()) ||
+	    encoded.coefficients.size() >
+	        static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+		return std::unexpected(stage_error("input", "ExchangeShapeOverflow"));
+	}
+	auto coefficients = Eigen::VectorX<scalar_type>{
+			static_cast<Eigen::Index>(encoded.coefficients.size())};
+	std::ranges::copy(encoded.coefficients, coefficients.begin());
+	auto created =
+			Poly::create(std::move(coefficients), static_cast<int>(encoded.offset));
+	if (!created || created->offset() != encoded.offset ||
+	    created->size() != static_cast<int>(encoded.coefficients.size())) {
+		return std::unexpected(stage_error("input", "ExchangeConstructionFailed"));
+	}
+	for (auto index = std::size_t{0}; index < encoded.coefficients.size();
+	     ++index) {
+		auto const actual =
+				created->coeffs_dense()[static_cast<Eigen::Index>(index)];
+		auto const expected = encoded.coefficients[index];
+		if (std::bit_cast<std::uint64_t>(actual.real()) !=
+		        std::bit_cast<std::uint64_t>(expected.real()) ||
+		    std::bit_cast<std::uint64_t>(actual.imag()) !=
+		        std::bit_cast<std::uint64_t>(expected.imag())) {
+			return std::unexpected(stage_error("input", "ExchangeReadbackMismatch"));
+		}
+	}
+	return std::move(*created);
+}
+
+inline auto laurent_from_exchange(exchange::Polynomial const& encoded)
+		-> std::expected<laurent_poly, StageError> {
+	return polynomial_from_exchange<laurent_poly>(encoded);
+}
+
+inline auto solver_from_exchange(exchange::SolverTarget const& encoded)
+		-> std::expected<poly_variant, StageError> {
+	auto polynomial = exchange::Polynomial{.offset = encoded.offset,
+	                                       .coefficients = encoded.coefficients};
+	if (encoded.basis == exchange::SolverBasis::Monomial) {
+		return polynomial_from_exchange<monomial_poly>(polynomial)
+		    .transform([](auto value) { return poly_variant{std::move(value)}; });
+	}
+	if (encoded.basis == exchange::SolverBasis::Laurent) {
+		return polynomial_from_exchange<laurent_poly>(polynomial)
+		    .transform([](auto value) { return poly_variant{std::move(value)}; });
+	}
+	return std::unexpected(stage_error("input", "UnsupportedSolverBasis"));
+}
+
+inline auto scattering_from_exchange(exchange::ScatteringPair const& encoded)
+		-> std::expected<ScatteringState, StageError> {
+	auto a = laurent_from_exchange(encoded.a);
+	if (!a) {
+		return std::unexpected(a.error());
+	}
+	auto b = laurent_from_exchange(encoded.b);
+	if (!b) {
+		return std::unexpected(b.error());
+	}
+	return ScatteringState{.factor = std::move(*a), .target = std::move(*b)};
+}
 
 inline auto prepare_target(poly_variant const& poly, int degree)
 		-> std::expected<CanonicalTarget, StageError> {

@@ -9,8 +9,10 @@ import campaign_validation as contract
 
 
 SCOPES = list(contract.SCOPES)
+MAIN_COMMIT = "a932e7e081ac3766cad19ad6f8f4b920c8fa7fcf"
 SERIAL_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
 CANDIDATE_COMMIT = "a073b3352f7d5f8ef4582f460485ca6e8cbf2f8e"
+NATIVE_COMMIT = "e" * 40
 
 
 def _sha256(data: bytes) -> str:
@@ -96,7 +98,11 @@ def _build_provenance(task_runtime: str, marker: str) -> dict[str, Any]:
 
 def _implementation_records() -> list[dict[str, Any]]:
     serial_scopes = list(contract.SCOPES[:-1])
-    correctness = list(contract.CORRECTNESS_FIELDS)
+    correctness = [
+        field
+        for field in contract.CORRECTNESS_FIELDS
+        if field != "solver_response_linf"
+    ]
     resource = list(contract.RESOURCE_POLICY_FIELDS)
     return [
         {
@@ -125,7 +131,7 @@ def _implementation_records() -> list[dict[str, Any]]:
             "project_generation": "0.4",
             "api_generation": "0.4",
             "capabilities": {
-                "scope_contract_ids": list(contract.SCOPES),
+                "scope_contract_ids": serial_scopes,
                 "executor_kinds": ["openmp"],
                 "fft_backends": ["pocketfft"],
                 "evidence": {
@@ -140,6 +146,34 @@ def _implementation_records() -> list[dict[str, Any]]:
             },
         },
     ]
+
+
+def generation_capability_fixtures() -> dict[str, dict[str, Any]]:
+    """Return the honest frozen-main and native-candidate capability leaves."""
+
+    raw_correctness = [
+        field
+        for field in contract.CORRECTNESS_FIELDS
+        if field != "solver_response_linf"
+    ]
+    return {
+        "main-0.2": {
+            "git_commit": MAIN_COMMIT,
+            "scope_contract_ids": ["inverse_only", "forward_only"],
+            "executor_kinds": ["sequenced"],
+            "correctness": raw_correctness,
+            "resource_policy": [],
+            "task_policy": [],
+        },
+        "native-current": {
+            "git_commit": NATIVE_COMMIT,
+            "scope_contract_ids": list(contract.SCOPES),
+            "executor_kinds": ["openmp"],
+            "correctness": list(contract.CORRECTNESS_FIELDS),
+            "resource_policy": list(contract.RESOURCE_POLICY_FIELDS),
+            "task_policy": list(contract.TASK_POLICY_FIELDS),
+        },
+    }
 
 
 def _build_records() -> list[dict[str, Any]]:
@@ -244,16 +278,6 @@ def _comparison_records() -> list[dict[str, Any]]:
             "require_common_resource_admission": False,
         },
         {
-            "id": "full-pipeline-candidate",
-            "reference_run_id": None,
-            "target_run_id": "candidate-4",
-            "scope_contract_ids": ["full_pipeline"],
-            "comparison_class": "candidate_only",
-            "semantic_equivalence_class": "qsp-production-graph",
-            "require_timed_input_identity": False,
-            "require_common_resource_admission": False,
-        },
-        {
             "id": "mathematical-only",
             "reference_run_id": "serial",
             "target_run_id": "candidate-4",
@@ -266,8 +290,108 @@ def _comparison_records() -> list[dict[str, Any]]:
     ]
 
 
+def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
+    capabilities = generation_capability_fixtures()
+    manifest["implementations"].extend(
+        [
+            {
+                "id": implementation_id,
+                "label": (
+                    "raw serial 0.2"
+                    if implementation_id == "main-0.2"
+                    else "native current candidate"
+                ),
+                "git_commit": capability["git_commit"],
+                "git_dirty": False,
+                "project_generation": (
+                    "0.2" if implementation_id == "main-0.2" else "0.4"
+                ),
+                "api_generation": (
+                    "0.2" if implementation_id == "main-0.2" else "0.4"
+                ),
+                "capabilities": {
+                    "scope_contract_ids": capability["scope_contract_ids"],
+                    "executor_kinds": capability["executor_kinds"],
+                    "fft_backends": ["pocketfft"],
+                    "evidence": {
+                        "correctness": capability["correctness"],
+                        "resource_policy": capability["resource_policy"],
+                        "task_policy": capability["task_policy"],
+                    },
+                },
+            }
+            for implementation_id, capability in capabilities.items()
+        ]
+    )
+    manifest["builds"].extend(
+        [
+            {
+                "id": "main-0.2-pocketfft",
+                "implementation_id": "main-0.2",
+                "fft_backend": "pocketfft",
+                "task_runtime": "none",
+                "cplusplus": 202302,
+                "binary_sha256": "0" * 64,
+                "build_stamp_sha256": "1" * 64,
+                "provenance": _build_provenance("none", "0"),
+            },
+            {
+                "id": "native-current-pocketfft",
+                "implementation_id": "native-current",
+                "fft_backend": "pocketfft",
+                "task_runtime": "openmp",
+                "cplusplus": 202302,
+                "binary_sha256": "e" * 64,
+                "build_stamp_sha256": "f" * 64,
+                "provenance": _build_provenance("openmp", "e"),
+            },
+        ]
+    )
+    manifest["runs"].extend(
+        [
+            {
+                "id": "main-0.2",
+                "build_id": "main-0.2-pocketfft",
+                "executor": {
+                    "kind": "sequenced",
+                    "requested_workers": None,
+                    "effective_workers": 1,
+                    "scheduler": None,
+                    "pool": None,
+                },
+                "affinity": "cpu-set:0",
+            },
+            {
+                "id": "native-current-1",
+                "build_id": "native-current-pocketfft",
+                "executor": {
+                    "kind": "openmp",
+                    "requested_workers": 1,
+                    "effective_workers": 1,
+                    "scheduler": "libomp",
+                    "pool": "default",
+                },
+                "affinity": "cpu-set:0",
+            },
+        ]
+    )
+    manifest["comparisons"].insert(
+        3,
+        {
+            "id": "full-pipeline-candidate",
+            "reference_run_id": None,
+            "target_run_id": "native-current-1",
+            "scope_contract_ids": ["full_pipeline"],
+            "comparison_class": "candidate_only",
+            "semantic_equivalence_class": "qsp-production-graph",
+            "require_timed_input_identity": False,
+            "require_common_resource_admission": False,
+        },
+    )
+
+
 def make_fixture(
-    root: Path, case_count: int = 3
+    root: Path, case_count: int = 3, *, include_generation_matrix: bool = False
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     cases = [
         {
@@ -286,14 +410,22 @@ def make_fixture(
             "sup_norm_estimate": 2.0 if case["case_id"] == invalid_case_id else 0.5,
             "canonical_minimum_order": 0,
             "canonical_coefficients_real": (
-                [0.2, 0.0, 0.1]
-                if case["solver_route"] == "phases"
-                else [0.2, 0.1]
+                ([2.0] if case["solver_route"] == "phases" else [2.0, 0.0])
+                if case["case_id"] == invalid_case_id
+                else (
+                    [0.2, 0.0, 0.1]
+                    if case["solver_route"] == "phases"
+                    else [0.2, 0.1]
+                )
             ),
             "canonical_coefficients_imag": (
-                [0.0, 0.0, 0.0]
-                if case["solver_route"] == "phases"
-                else [0.0, 0.1]
+                ([0.0] if case["solver_route"] == "phases" else [0.0, 1.0])
+                if case["case_id"] == invalid_case_id
+                else (
+                    [0.0, 0.0, 0.0]
+                    if case["solver_route"] == "phases"
+                    else [0.0, 0.1]
+                )
             ),
         }
         for case in cases
@@ -341,6 +473,8 @@ def make_fixture(
             {invalid_case_id: "analytic_noncontractive"} if invalid_case_id else {}
         ),
     }
+    if include_generation_matrix:
+        _extend_generation_matrix(manifest)
     rows = [
         make_row(manifest, run, case, scope)
         for run in manifest["runs"]
@@ -380,12 +514,23 @@ def make_row(
         scope in {"inverse_only", "completion_inverse", "validated_roundtrip"}
         or (scope == "full_pipeline" and case["solver_route"] == "controls")
     )
+    raw_main_input_capability_failure = implementation["id"] == "main-0.2" and invalid
     if status is None:
-        status = "error" if invalid else "ok"
+        status = (
+            "unsupported"
+            if raw_main_input_capability_failure
+            else ("error" if invalid else "ok")
+        )
     if status != "ok":
-        error_stage = error_stage or ("admission" if invalid else "environment")
+        error_stage = error_stage or (
+            "environment"
+            if raw_main_input_capability_failure
+            else ("admission" if invalid else "environment")
+        )
         error_code = error_code or (
-            "InvalidPolynomial" if invalid else "EnvironmentFailure"
+            "InputCapabilityUnavailable"
+            if raw_main_input_capability_failure
+            else ("InvalidPolynomial" if invalid else "EnvironmentFailure")
         )
     samples = samples or [80, 90, 100, 130, 140]
     median, mad = contract.median_and_mad(samples)
@@ -407,7 +552,7 @@ def make_row(
         if scope == "full_pipeline":
             correctness["solver_response_linf"] = 5.0e-12
     task_policy = {field: None for field in contract.TASK_POLICY_FIELDS}
-    if implementation["id"] == "openmp-0.4":
+    if implementation["id"] in {"openmp-0.4", "native-current"}:
         task_policy.update(
             {
                 "coefficient_cutoff": 2048,
@@ -422,7 +567,10 @@ def make_row(
         "validated_roundtrip",
         "full_pipeline",
     }
-    if status == "ok" and completion_scope:
+    supports_resource_policy = bool(
+        implementation["capabilities"]["evidence"]["resource_policy"]
+    )
+    if status == "ok" and completion_scope and supports_resource_policy:
         resource_policy.update(
             {
                 "policy_id": (
@@ -437,7 +585,11 @@ def make_row(
                 "workspace_limit_bytes": 1 << 30,
             }
         )
-    elif invalid and completion_scope:
+    elif (
+        invalid
+        and completion_scope
+        and supports_resource_policy
+    ):
         resource_policy.update(
             {
                 "policy_id": (

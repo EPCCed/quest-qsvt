@@ -20,95 +20,9 @@
 #include <fmt/format.h>
 #include <glaze/glaze.hpp>
 
-#include "nlft_bench_models.hpp"
+#include "nlft_bench_contract.hpp"
 
 namespace test::nlft_bench {
-
-inline constexpr std::string_view k_schema_version = "0.4.0";
-
-struct Corpus {
-	std::string schema_version;
-	std::string campaign_profile;
-	std::uint64_t seed = 0;
-	std::string generation_timestamp_utc;
-	std::vector<CorpusCase> cases;
-};
-
-struct CorpusEvidence {
-	std::string path;
-	std::string sha256;
-	std::uint64_t bytes = 0;
-	std::string schema_version;
-	std::string profile;
-	std::uint64_t seed = 0;
-};
-
-struct ExecutorEvidence {
-	std::string kind = "sequenced";
-	std::optional<std::uint32_t> requested_workers;
-	std::uint32_t effective_workers = 1;
-	std::optional<std::string> scheduler;
-	std::optional<std::string> pool;
-};
-
-struct TaskPolicyEvidence {
-	std::optional<std::uint64_t> coefficient_cutoff;
-	std::optional<std::uint64_t> weiss_pointwise_cutoff;
-	std::optional<std::uint64_t> weiss_residual_pair_cutoff;
-	std::optional<std::uint64_t> workspace_limit_bytes;
-	std::optional<std::uint64_t> submitted_tasks;
-};
-
-struct ResourcePolicyEvidence {
-	std::optional<std::string> policy_id;
-	std::optional<bool> admitted;
-	std::optional<std::uint64_t> logical_work;
-	std::optional<std::uint64_t> work_limit;
-	std::optional<std::uint64_t> workspace_limit_bytes;
-};
-
-struct CorrectnessEvidence {
-	std::optional<double> completion_error_l2;
-	std::optional<double> inlft_error_l2;
-	std::optional<double> inlft_error_linf;
-	std::optional<double> forward_error_linf;
-	std::optional<std::uint64_t> gamma_count;
-	std::optional<double> solver_response_linf;
-};
-
-struct ResultRow {
-	std::string schema_version = std::string{k_schema_version};
-	std::string record_kind = "timing";
-	std::string implementation_id;
-	std::string build_id;
-	std::string run_id;
-	CorpusEvidence corpus;
-	std::string case_id;
-	std::string family;
-	std::string source_basis;
-	int degree = 0;
-	std::string scope;
-	std::string scope_contract_id;
-	std::optional<std::string> timed_input_sha256;
-	std::string mode = "canonical";
-	std::string status = "ok";
-	std::optional<std::string> error_stage;
-	std::optional<std::string> error_code;
-	std::optional<std::uint64_t> duration_ns;
-	std::optional<std::uint64_t> median_ns;
-	std::optional<std::uint64_t> mad_ns;
-	std::uint32_t warmup_count = 1;
-	std::uint32_t sample_count = 5;
-	std::vector<std::uint64_t> duration_samples_ns;
-	ExecutorEvidence executor;
-	TaskPolicyEvidence task_policy;
-	ResourcePolicyEvidence resource_policy;
-	CorrectnessEvidence correctness;
-	std::vector<std::string> unavailable_evidence;
-	std::string provenance_sha256;
-	std::string build_stamp_sha256;
-	std::string timestamp_utc;
-};
 
 inline auto now_utc() -> std::string {
 	auto const now = std::chrono::system_clock::now();

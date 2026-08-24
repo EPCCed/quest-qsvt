@@ -1,6 +1,12 @@
 #include <array>
+#include <bit>
+#include <chrono>
+#include <cmath>
+#include <complex>
 #include <cstdint>
+#include <expected>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <set>
 #include <span>
@@ -11,6 +17,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "nlft_bench_campaign.hpp"
+#include "nlft_bench_exchange.hpp"
+#include "nlft_bench_input_bundle.hpp"
+#include "nlft_bench_measurement.hpp"
+#include "nlft_bench_oracle.hpp"
 #include "test_helpers.hpp"
 
 namespace {
@@ -275,6 +285,624 @@ TEST_CASE("Corpus hashing checks the bytes loaded by the campaign",
 	      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 
+TEST_CASE("Neutral SHA-256 matches independent known answers",
+          "[unit][qsp][benchmark][campaign][hash]") {
+	auto const empty = std::string_view{};
+	auto const abc = std::string_view{"abc"};
+	CHECK(test::nlft_bench::hash::hex(test::nlft_bench::hash::sha256(
+						std::as_bytes(std::span{empty.data(), empty.size()}))) ==
+	      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+	CHECK(test::nlft_bench::hash::hex(test::nlft_bench::hash::sha256(
+						std::as_bytes(std::span{abc.data(), abc.size()}))) ==
+	      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+}
+
+TEST_CASE("Typed measurement validates once after all timed samples",
+          "[unit][qsp][benchmark][campaign][measurement]") {
+	auto executions = std::uint32_t{0};
+	auto validations = std::uint32_t{0};
+	auto ticks = std::int64_t{0};
+	auto execute = [&]() -> std::expected<std::uint32_t, std::string> {
+		return ++executions;
+	};
+	auto validate =
+			[&](std::uint32_t value) -> std::expected<std::uint32_t, std::string> {
+		++validations;
+		return value * 2;
+	};
+	auto now = [&] {
+		ticks += 7;
+		return std::chrono::steady_clock::time_point{
+				std::chrono::nanoseconds{ticks}};
+	};
+
+	auto const measured =
+			test::nlft_bench::measure_operation(2, 3, execute, validate, now);
+	REQUIRE(measured.has_value());
+	CHECK(executions == 5);
+	CHECK(validations == 1);
+	CHECK(measured->last_result == 5);
+	CHECK(measured->metrics == 10);
+	CHECK(measured->duration_samples_ns == std::vector<std::uint64_t>{7, 7, 7});
+}
+
+TEST_CASE("Bounded forward oracle evaluates the transfer recurrence directly",
+          "[unit][qsp][benchmark][campaign][oracle]") {
+	auto const gamma = std::array{std::complex<double>{0x1p-2, -0x1p-3}};
+	auto const oracle = test::nlft_bench::oracle::direct_forward(gamma);
+	REQUIRE(oracle.has_value());
+	auto const inverse_norm = 1.0 / std::sqrt(1.0 + std::norm(gamma[0]));
+	CHECK(oracle->first.offset == 0);
+	CHECK(oracle->second.offset == 0);
+	REQUIRE(oracle->first.coefficients.size() == 1);
+	REQUIRE(oracle->second.coefficients.size() == 1);
+	CHECK(oracle->first.coefficients[0] ==
+	      std::complex<double>{inverse_norm, 0.0});
+	CHECK(oracle->second.coefficients[0] == gamma[0] * inverse_norm);
+
+	auto const pair_gamma = std::array{std::complex<double>{0x1p-2, 0.0},
+	                                   std::complex<double>{0.0, 0x1p-1}};
+	auto const pair = test::nlft_bench::oracle::direct_forward(pair_gamma);
+	REQUIRE(pair.has_value());
+	auto const scale = 1.0 / (std::sqrt(1.0 + std::norm(pair_gamma[0])) *
+	                          std::sqrt(1.0 + std::norm(pair_gamma[1])));
+	CHECK(pair->first.offset == -1);
+	CHECK(pair->second.offset == 0);
+	CHECK(pair->first.coefficients ==
+	      std::vector<std::complex<double>>{
+						-pair_gamma[0] * std::conj(pair_gamma[1]) * scale,
+						std::complex<double>{scale, 0.0}});
+	CHECK(pair->second.coefficients ==
+	      std::vector<std::complex<double>>{pair_gamma[0] * scale,
+	                                        pair_gamma[1] * scale});
+
+	auto too_large = std::vector<std::complex<double>>(
+			test::nlft_bench::oracle::direct_fixture_limit + 1);
+	CHECK_FALSE(test::nlft_bench::oracle::direct_forward(too_large).has_value());
+	auto nonfinite = pair_gamma;
+	nonfinite[1] = {std::numeric_limits<double>::infinity(), 0.0};
+	CHECK_FALSE(test::nlft_bench::oracle::direct_forward(nonfinite).has_value());
+}
+
+TEST_CASE("Common-input exchange preserves binary64 components and signed zero",
+          "[unit][qsp][benchmark][campaign][exchange]") {
+	using namespace test::nlft_bench::exchange;
+	STATIC_REQUIRE(binary64_platform());
+	auto const identity = Identity{.corpus_sha256 = std::string(64, 'a'),
+	                               .case_id = "signed-zero",
+	                               .scope_id = "forward_only",
+	                               .degree = 2};
+	auto const input =
+			Gamma{.identity = identity,
+	          .logical_offset = 0,
+	          .coefficients = {std::complex<double>{-0.0, 0.0},
+	                           std::complex<double>{0x1.8p-2, -0x1p-3},
+	                           std::complex<double>{0x1p-1, 0x1p-4}}};
+
+	auto const encoded = encode(Input{input});
+	REQUIRE(encoded.has_value());
+	CHECK(sha256_hex(*encoded).size() == 64);
+	auto const decoded = decode(*encoded, identity);
+	REQUIRE(decoded.has_value());
+	auto const* gamma = std::get_if<Gamma>(&*decoded);
+	REQUIRE(gamma != nullptr);
+	REQUIRE(gamma->coefficients.size() == input.coefficients.size());
+	for (auto index = std::size_t{0}; index < input.coefficients.size();
+	     ++index) {
+		CHECK(std::bit_cast<std::uint64_t>(gamma->coefficients[index].real()) ==
+		      std::bit_cast<std::uint64_t>(input.coefficients[index].real()));
+		CHECK(std::bit_cast<std::uint64_t>(gamma->coefficients[index].imag()) ==
+		      std::bit_cast<std::uint64_t>(input.coefficients[index].imag()));
+	}
+}
+
+TEST_CASE("Common-input exchange rejects corrupted and inadmissible bytes",
+          "[unit][qsp][benchmark][campaign][exchange]") {
+	using namespace test::nlft_bench::exchange;
+	auto const identity = Identity{.corpus_sha256 = std::string(64, 'b'),
+	                               .case_id = "corruption",
+	                               .scope_id = "inverse_only",
+	                               .degree = 1};
+	auto const pair =
+			ScatteringPair{.identity = identity,
+	                   .a = {.offset = -1,
+	                         .coefficients = {std::complex<double>{0.5, 0.0},
+	                                          std::complex<double>{0.75, 0.0}}},
+	                   .b = {.offset = 0,
+	                         .coefficients = {std::complex<double>{0.125, 0.0},
+	                                          std::complex<double>{0.25, 0.0}}}};
+	auto const encoded = encode(Input{pair});
+	REQUIRE(encoded.has_value());
+
+	auto mutated = *encoded;
+	mutated[20] ^= std::byte{1};
+	auto result = decode(mutated, identity);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == Error::DigestMismatch);
+
+	auto trailing = *encoded;
+	trailing.push_back(std::byte{0});
+	result = decode(trailing, identity);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == Error::TrailingData);
+
+	auto reserved = *encoded;
+	reserved[14] = std::byte{1};
+	result = decode(reserved, identity);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == Error::ReservedBits);
+
+	auto overflow = *encoded;
+	std::ranges::fill(overflow.begin() + 68, overflow.begin() + 76,
+	                  std::byte{0xff});
+	result = decode(overflow, identity);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == Error::CountOverflow);
+
+	auto wrong_identity = identity;
+	wrong_identity.case_id = "different";
+	result = decode(*encoded, wrong_identity);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == Error::IdentityMismatch);
+
+	auto nonfinite = pair;
+	nonfinite.a.coefficients.front() =
+			std::complex<double>{std::numeric_limits<double>::infinity(), 0.0};
+	auto const rejected = encode(Input{nonfinite});
+	REQUIRE_FALSE(rejected.has_value());
+	CHECK(rejected.error() == Error::NonFiniteComponent);
+}
+
+TEST_CASE("Common-input paths and identities reject traversal and controls",
+          "[unit][qsp][benchmark][campaign][exchange]") {
+	using namespace test::nlft_bench::exchange;
+	auto identity = Identity{.corpus_sha256 = std::string(64, 'c'),
+	                         .case_id = "safe-case",
+	                         .scope_id = "forward_only",
+	                         .degree = 0};
+	auto input = Input{Gamma{
+			.identity = identity, .logical_offset = 0, .coefficients = {{0.0, 0.0}}}};
+
+	for (auto const& invalid_case :
+	     {std::string{"../escape"}, std::string{"line\nfeed"},
+	      std::string{"nul\0byte", 8}}) {
+		auto invalid = std::get<Gamma>(input);
+		invalid.identity.case_id = invalid_case;
+		auto const encoded = encode(Input{std::move(invalid)});
+		REQUIRE_FALSE(encoded.has_value());
+		CHECK(encoded.error() == Error::InvalidIdentity);
+	}
+	auto invalid_scope = std::get<Gamma>(input);
+	invalid_scope.identity.scope_id = "../forward_only";
+	auto const rejected_scope = encode(Input{std::move(invalid_scope)});
+	REQUIRE_FALSE(rejected_scope.has_value());
+	CHECK(rejected_scope.error() == Error::InvalidIdentity);
+
+	auto const path = input_path("inputs", identity, "../../reference");
+	CHECK(path.parent_path().parent_path().parent_path() ==
+	      std::filesystem::path{"inputs"});
+	CHECK(path.filename().string().find("..") == std::string::npos);
+}
+
+TEST_CASE("Common-input files are bounded and atomically no-clobber",
+          "[unit][qsp][benchmark][campaign][exchange]") {
+	using namespace test::nlft_bench::exchange;
+	auto temporary =
+			test::support::TempDirectory::create("nlft-exchange-publication");
+	REQUIRE(temporary.has_value());
+	auto const identity = Identity{.corpus_sha256 = std::string(64, 'd'),
+	                               .case_id = "atomic-file",
+	                               .scope_id = "forward_only",
+	                               .degree = 1};
+	auto const value =
+			Input{Gamma{.identity = identity,
+	                .logical_offset = 0,
+	                .coefficients = {{0x1p-3, 0.0}, {-0.0, 0x1p-4}}}};
+	auto const path = input_path(temporary->root(), identity);
+	auto const published = write_file(path, value);
+	REQUIRE(published.has_value());
+	auto const before = test::nlft_bench::immutable_io::read_bounded(path, 4096);
+	REQUIRE(before.has_value());
+
+	auto const duplicate = write_file(path, value);
+	REQUIRE_FALSE(duplicate.has_value());
+	CHECK(duplicate.error() == Error::ExistingOutput);
+	auto const unchanged =
+			test::nlft_bench::immutable_io::read_bounded(path, 4096);
+	REQUIRE(unchanged.has_value());
+	CHECK(*unchanged == *before);
+
+	{
+		auto append = std::ofstream{path, std::ios::binary | std::ios::app};
+		REQUIRE(append.is_open());
+		append.put('\0');
+	}
+	auto const trailing = read_file(path, identity);
+	REQUIRE_FALSE(trailing.has_value());
+	CHECK(trailing.error() == Error::TrailingData);
+
+	auto blocked = temporary->child("blocked");
+	REQUIRE(blocked.has_value());
+	{
+		auto file = std::ofstream{*blocked};
+		REQUIRE(file.is_open());
+		file << "not-a-directory";
+	}
+	auto const failed = write_file(*blocked / "child.qnlft", value);
+	REQUIRE_FALSE(failed.has_value());
+	CHECK(failed.error() == Error::IoFailure);
+}
+
+TEST_CASE("Immutable staged files publish idempotently but never replace bytes",
+          "[unit][qsp][benchmark][campaign][exchange]") {
+	using test::nlft_bench::immutable_io::Error;
+	using test::nlft_bench::immutable_io::publish_file_idempotent;
+	auto temporary =
+			test::support::TempDirectory::create("nlft-idempotent-publication");
+	REQUIRE(temporary.has_value());
+	auto source = temporary->child("source");
+	auto same = temporary->child("same");
+	auto different = temporary->child("different");
+	REQUIRE(source.has_value());
+	REQUIRE(same.has_value());
+	REQUIRE(different.has_value());
+	for (auto const& [path, bytes] :
+	     std::array{std::pair{*source, std::string{"canonical"}},
+	                std::pair{*same, std::string{"canonical"}},
+	                std::pair{*different, std::string{"changed"}}}) {
+		auto output = std::ofstream{path, std::ios::binary};
+		REQUIRE(output.is_open());
+		output << bytes;
+	}
+	REQUIRE(publish_file_idempotent(*source, *same).has_value());
+	auto const conflict = publish_file_idempotent(*source, *different);
+	REQUIRE_FALSE(conflict.has_value());
+	CHECK(conflict.error() == Error::ExistingOutput);
+}
+
+TEST_CASE("Exchange file preflight rejects hostile counts before allocation",
+          "[unit][qsp][benchmark][campaign][exchange]") {
+	using namespace test::nlft_bench::exchange;
+	auto temporary = test::support::TempDirectory::create("nlft-exchange-counts");
+	REQUIRE(temporary.has_value());
+	auto const identity = Identity{.corpus_sha256 = std::string(64, 'e'),
+	                               .case_id = "hostile-count",
+	                               .scope_id = "forward_only",
+	                               .degree = 0};
+	auto encoded = encode(Input{Gamma{.identity = identity,
+	                                  .logical_offset = 0,
+	                                  .coefficients = {{0.0, 0.0}}}});
+	REQUIRE(encoded.has_value());
+	std::ranges::fill(encoded->begin() + 68, encoded->begin() + 76,
+	                  std::byte{0xff});
+	auto path = temporary->child("hostile.qnlft");
+	REQUIRE(path.has_value());
+	{
+		auto output = std::ofstream{*path, std::ios::binary};
+		REQUIRE(output.is_open());
+		output.write(reinterpret_cast<char const*>(encoded->data()),
+		             static_cast<std::streamsize>(encoded->size()));
+	}
+	auto const loaded = read_file(*path, identity);
+	REQUIRE_FALSE(loaded.has_value());
+	CHECK((loaded.error() == Error::CountOverflow ||
+	       loaded.error() == Error::InvalidShape));
+}
+
+TEST_CASE("Input evidence is canonical, closed, and bound to live bytes",
+          "[unit][qsp][benchmark][campaign][input-bundle]") {
+	using namespace test::nlft_bench;
+	using namespace test::nlft_bench::input_bundle;
+	using namespace test::nlft_bench::exchange;
+	auto temporary = test::support::TempDirectory::create("nlft-input-evidence");
+	REQUIRE(temporary.has_value());
+	auto const identity = Identity{.corpus_sha256 = std::string(64, 'f'),
+	                               .case_id = "evidence-case",
+	                               .scope_id = "inverse_only",
+	                               .degree = 0};
+	auto const generator = GeneratorIdentity{
+			.commit = std::string(40, 'a'), .binary_sha256 = std::string(64, 'b')};
+	auto const input =
+			Input{ScatteringPair{.identity = identity,
+	                         .a = {.offset = 0, .coefficients = {{1.0, 0.0}}},
+	                         .b = {.offset = 0, .coefficients = {{0.0, 0.0}}}}};
+	auto const input_hash =
+			write_file(input_path(temporary->root(), identity), input);
+	REQUIRE(input_hash.has_value());
+	auto evidence = Evidence{
+			.identity = identity,
+			.input_sha256 = *input_hash,
+			.reference_sha256 = std::nullopt,
+			.reference_authority = std::nullopt,
+			.resource_policy =
+					CompletionResourceEvidence{
+							.policy_id = common_weiss_policy_id(recommended_tolerance(0)),
+							.admitted = true,
+							.logical_work = 1,
+							.work_limit = common_weiss_max_work,
+							.workspace_limit_bytes = common_weiss_max_workspace_bytes},
+			.expected_failure = std::nullopt,
+			.generator_commit = generator.commit,
+			.generator_binary_sha256 = generator.binary_sha256};
+	REQUIRE(write(temporary->root(), evidence, generator).has_value());
+	auto const loaded = load(temporary->root(), identity, generator);
+	REQUIRE(loaded.has_value());
+	CHECK(loaded->evidence == evidence);
+	CHECK(std::holds_alternative<ScatteringPair>(loaded->input));
+
+	auto const duplicate = write(temporary->root(), evidence, generator);
+	REQUIRE_FALSE(duplicate.has_value());
+	auto wrong_generator = generator;
+	wrong_generator.binary_sha256.front() = 'c';
+	CHECK_FALSE(read(temporary->root(), identity, wrong_generator).has_value());
+
+	auto invalid_policy = evidence;
+	invalid_policy.identity.case_id = "invalid-policy";
+	invalid_policy.resource_policy->logical_work = common_weiss_max_work + 1;
+	CHECK_FALSE(write(temporary->root(), invalid_policy, generator).has_value());
+	auto unpaired_reference = evidence;
+	unpaired_reference.identity.case_id = "unpaired-reference";
+	unpaired_reference.reference_sha256 = std::string(64, 'c');
+	CHECK_FALSE(
+			write(temporary->root(), unpaired_reference, generator).has_value());
+	auto uppercase = evidence;
+	uppercase.identity.case_id = "uppercase";
+	uppercase.generator_commit.front() = 'A';
+	CHECK_FALSE(write(temporary->root(), uppercase, generator).has_value());
+
+	auto canonical = input_bundle::detail::canonical_json(evidence);
+	REQUIRE(canonical.has_value());
+	auto const decode_text = [](std::string const& text) {
+		return input_bundle::detail::decode_canonical(
+				std::as_bytes(std::span{text.data(), text.size()}));
+	};
+	auto unknown = *canonical;
+	unknown.insert(unknown.find('{') + 1, "\"unknown\":0,");
+	CHECK_FALSE(decode_text(unknown).has_value());
+	auto duplicate_key = *canonical;
+	duplicate_key.insert(duplicate_key.find('{') + 1,
+	                     "\"schema_version\":\"nlft-input-1\",");
+	CHECK_FALSE(decode_text(duplicate_key).has_value());
+	auto trailing_json = *canonical + "{}";
+	CHECK_FALSE(decode_text(trailing_json).has_value());
+
+	auto null_admission = evidence;
+	null_admission.identity.case_id = "null-admission";
+	null_admission.resource_policy->admitted = std::nullopt;
+	null_admission.resource_policy->logical_work = std::nullopt;
+	CHECK_FALSE(write(temporary->root(), null_admission, generator).has_value());
+	auto unknown_authority = evidence;
+	unknown_authority.identity.case_id = "unknown-authority";
+	unknown_authority.reference_sha256 = std::string(64, 'd');
+	unknown_authority.reference_authority = "same-api-self-check";
+	CHECK_FALSE(
+			write(temporary->root(), unknown_authority, generator).has_value());
+
+	auto const published_path = input_path(temporary->root(), identity);
+	{
+		auto mutation = std::fstream{
+				published_path, std::ios::binary | std::ios::in | std::ios::out};
+		REQUIRE(mutation.is_open());
+		mutation.seekp(20);
+		mutation.put('\1');
+	}
+	CHECK_FALSE(load(temporary->root(), identity, generator).has_value());
+	auto replaced = published_path;
+	replaced += ".mutated";
+	auto filesystem_error = std::error_code{};
+	std::filesystem::rename(published_path, replaced, filesystem_error);
+	REQUIRE_FALSE(filesystem_error);
+	auto different = std::get<ScatteringPair>(input);
+	different.b.coefficients.front() = {0x1p-3, 0.0};
+	REQUIRE(write_file(published_path, Input{std::move(different)}).has_value());
+	CHECK_FALSE(load(temporary->root(), identity, generator).has_value());
+
+	auto wrong_identity = identity;
+	wrong_identity.case_id = "wrong-variant";
+	auto const wrong_input = Input{Target{
+			.identity = wrong_identity, .offset = 0, .coefficients = {{0.0, 0.0}}}};
+	auto const wrong_hash =
+			write_file(input_path(temporary->root(), wrong_identity), wrong_input);
+	REQUIRE(wrong_hash.has_value());
+	auto wrong_evidence = evidence;
+	wrong_evidence.identity = wrong_identity;
+	wrong_evidence.input_sha256 = *wrong_hash;
+	REQUIRE(write(temporary->root(), wrong_evidence, generator).has_value());
+	CHECK_FALSE(load(temporary->root(), wrong_identity, generator).has_value());
+}
+
+TEST_CASE("Input inventory binds the complete ordered case and entry sets",
+          "[unit][qsp][benchmark][campaign][input-bundle]") {
+	using namespace test::nlft_bench::input_bundle;
+	auto temporary = test::support::TempDirectory::create("nlft-input-inventory");
+	REQUIRE(temporary.has_value());
+	auto const generator = GeneratorIdentity{
+			.commit = std::string(40, '1'), .binary_sha256 = std::string(64, '2')};
+	auto const case_ids = std::vector<std::string>{"alpha", "beta"};
+	auto const entry_ids =
+			std::vector<std::string>{"alpha|2|inverse_only", "alpha|2|forward_only",
+	                             "beta|4|inverse_only", "beta|4|forward_only"};
+	auto inventory = Inventory{
+			.corpus_sha256 = std::string(64, '3'),
+			.ordered_case_ids_sha256 = ordered_identity_sha256(case_ids),
+			.ordered_entry_ids_sha256 = ordered_identity_sha256(entry_ids),
+			.entry_count = 4,
+			.files = {{.path = "case/input.qnlft", .sha256 = std::string(64, '4')}},
+			.generator_commit = generator.commit,
+			.generator_binary_sha256 = generator.binary_sha256};
+
+	REQUIRE(write_inventory(temporary->root(), inventory, generator, case_ids,
+	                        entry_ids)
+	            .has_value());
+	auto const loaded = read_inventory(temporary->root(), inventory.corpus_sha256,
+	                                   generator, case_ids, entry_ids);
+	REQUIRE(loaded.has_value());
+	CHECK(*loaded == inventory);
+
+	auto wrong_count = inventory;
+	++wrong_count.entry_count;
+	CHECK_FALSE(validate_inventory(wrong_count, inventory.corpus_sha256,
+	                               generator, case_ids, entry_ids)
+	                .has_value());
+	auto reordered = entry_ids;
+	std::ranges::reverse(reordered);
+	CHECK_FALSE(validate_inventory(inventory, inventory.corpus_sha256, generator,
+	                               case_ids, reordered)
+	                .has_value());
+	auto wrong_generator = generator;
+	wrong_generator.binary_sha256.front() = '4';
+	CHECK_FALSE(read_inventory(temporary->root(), inventory.corpus_sha256,
+	                           wrong_generator, case_ids, entry_ids)
+	                .has_value());
+
+	for (auto const& path :
+	     {std::string{"../escape.qnlft"}, std::string{"case\\escape.qnlft"},
+	      std::string{"case/control\n.qnlft"},
+	      std::string{"case/nul\0.qnlft", 15}}) {
+		auto unsafe = inventory;
+		unsafe.files.front().path = path;
+		CHECK_FALSE(validate_inventory(unsafe, inventory.corpus_sha256, generator,
+		                               case_ids, entry_ids)
+		                .has_value());
+	}
+	auto duplicate = inventory;
+	duplicate.files.push_back(duplicate.files.front());
+	CHECK_FALSE(validate_inventory(duplicate, inventory.corpus_sha256, generator,
+	                               case_ids, entry_ids)
+	                .has_value());
+}
+
+TEST_CASE(
+		"Expected-invalid bundles retain target and rejected resource evidence",
+		"[unit][qsp][benchmark][campaign][input-bundle]") {
+	using namespace test::nlft_bench;
+	using namespace test::nlft_bench::exchange;
+	using namespace test::nlft_bench::input_bundle;
+	auto temporary =
+			test::support::TempDirectory::create("nlft-expected-invalid-input");
+	REQUIRE(temporary.has_value());
+	auto const generator = GeneratorIdentity{
+			.commit = std::string(40, '5'), .binary_sha256 = std::string(64, '6')};
+	auto const identity = Identity{.corpus_sha256 = std::string(64, '7'),
+	                               .case_id = "noncontractive",
+	                               .scope_id = "inverse_only",
+	                               .degree = 1};
+	auto const input = Input{Target{.identity = identity,
+	                                .offset = 0,
+	                                .coefficients = {{2.0, 0.0}, {1.0, 0.0}}}};
+	auto const input_hash =
+			write_file(input_path(temporary->root(), identity), input);
+	REQUIRE(input_hash.has_value());
+	auto evidence = Evidence{
+			.identity = identity,
+			.input_sha256 = *input_hash,
+			.reference_sha256 = std::nullopt,
+			.reference_authority = std::nullopt,
+			.resource_policy =
+					CompletionResourceEvidence{
+							.policy_id = common_weiss_policy_id(recommended_tolerance(1)),
+							.admitted = false,
+							.logical_work = std::nullopt,
+							.work_limit = common_weiss_max_work,
+							.workspace_limit_bytes = common_weiss_max_workspace_bytes},
+			.expected_failure = ExpectedFailure{.stage = "admission",
+	                                        .code = "InvalidPolynomial",
+	                                        .admission = true},
+			.generator_commit = generator.commit,
+			.generator_binary_sha256 = generator.binary_sha256};
+	REQUIRE(write(temporary->root(), evidence, generator).has_value());
+	auto const loaded = load(temporary->root(), identity, generator);
+	REQUIRE(loaded.has_value());
+	CHECK(std::holds_alternative<Target>(loaded->input));
+	CHECK(loaded->evidence.resource_policy->admitted == false);
+	CHECK(loaded->evidence.expected_failure == evidence.expected_failure);
+	auto non_admission = evidence;
+	non_admission.identity.case_id = "non-admission";
+	non_admission.expected_failure->admission = false;
+	CHECK_FALSE(write(temporary->root(), non_admission, generator).has_value());
+
+	auto invalid = evidence;
+	invalid.resource_policy->admitted = true;
+	invalid.resource_policy->logical_work = 1;
+	CHECK_FALSE(input_bundle::detail::validate_shape(invalid, input, std::nullopt)
+	                .has_value());
+	auto const expected_error = stage_error("admission", "InvalidPolynomial",
+	                                        true, evidence.resource_policy);
+	auto drifted_error = expected_error;
+	--drifted_error.resource_policy->work_limit;
+	CHECK(drifted_error != expected_error);
+}
+
+TEST_CASE("Full-pipeline timed identity binds solver basis and exact operands",
+          "[unit][qsp][benchmark][campaign][input-bundle]") {
+	using namespace test::nlft_bench;
+	using namespace test::nlft_bench::exchange;
+	using namespace test::nlft_bench::input_bundle;
+	auto temporary =
+			test::support::TempDirectory::create("nlft-solver-input-identity");
+	REQUIRE(temporary.has_value());
+	auto const generator = GeneratorIdentity{
+			.commit = std::string(40, '8'), .binary_sha256 = std::string(64, '9')};
+	auto identity = Identity{.corpus_sha256 = std::string(64, 'a'),
+	                         .case_id = "solver-input",
+	                         .scope_id = "full_pipeline",
+	                         .degree = 1};
+	auto target =
+			SolverTarget{.identity = identity,
+	                 .basis = SolverBasis::Monomial,
+	                 .offset = 0,
+	                 .coefficients = {{0x1p-3, -0.0}, {0x1p-2, 0x1p-4}}};
+	auto const encoded = encode(Input{target});
+	REQUIRE(encoded.has_value());
+	auto const expected_hash = sha256_hex(*encoded);
+	REQUIRE(write_file(input_path(temporary->root(), identity), Input{target}) ==
+	        expected_hash);
+	auto evidence = Evidence{.identity = identity,
+	                         .input_sha256 = expected_hash,
+	                         .reference_sha256 = std::nullopt,
+	                         .reference_authority = std::nullopt,
+	                         .resource_policy = std::nullopt,
+	                         .expected_failure = std::nullopt,
+	                         .generator_commit = generator.commit,
+	                         .generator_binary_sha256 = generator.binary_sha256};
+	REQUIRE(write(temporary->root(), evidence, generator).has_value());
+	auto const loaded = load(temporary->root(), identity, generator);
+	REQUIRE(loaded.has_value());
+	auto const* loaded_target = std::get_if<SolverTarget>(&loaded->input);
+	REQUIRE(loaded_target != nullptr);
+	auto const solver = solver_from_exchange(*loaded_target);
+	REQUIRE(solver.has_value());
+	CHECK(std::holds_alternative<monomial_poly>(*solver));
+	CHECK(loaded->evidence.input_sha256 == expected_hash);
+
+	auto basis_mutation = target;
+	basis_mutation.basis = SolverBasis::Laurent;
+	basis_mutation.offset = -1;
+	auto const basis_bytes = encode(Input{basis_mutation});
+	REQUIRE(basis_bytes.has_value());
+	CHECK(sha256_hex(*basis_bytes) != expected_hash);
+	auto const basis_solver = solver_from_exchange(basis_mutation);
+	REQUIRE(basis_solver.has_value());
+	CHECK(std::holds_alternative<laurent_poly>(*basis_solver));
+
+	auto operand_mutation = target;
+	operand_mutation.coefficients.back() = {0x1.8p-2, 0x1p-4};
+	auto const operand_bytes = encode(Input{operand_mutation});
+	REQUIRE(operand_bytes.has_value());
+	CHECK(sha256_hex(*operand_bytes) != expected_hash);
+	auto const operand_solver = solver_from_exchange(operand_mutation);
+	REQUIRE(operand_solver.has_value());
+	auto const& original_poly = std::get<monomial_poly>(*solver);
+	auto const& mutated_poly = std::get<monomial_poly>(*operand_solver);
+	CHECK(std::bit_cast<std::uint64_t>(original_poly.coeffs()(1).real()) !=
+	      std::bit_cast<std::uint64_t>(mutated_poly.coeffs()(1).real()));
+	auto const original_report = run_solver_once(*solver, 1);
+	REQUIRE(original_report.has_value());
+	CHECK(validate_control_report(*original_report, *solver).has_value());
+	CHECK_FALSE(
+			validate_control_report(*original_report, *operand_solver).has_value());
+}
+
 TEST_CASE("Successful campaign rows retain raw samples and robust summaries",
           "[unit][qsp][benchmark][campaign]") {
 	auto item = small_case("row-success");
@@ -322,7 +950,8 @@ TEST_CASE("Expected-invalid rows remain untimed admission evidence",
 	auto item = small_case("row-invalid");
 	auto context = row_context();
 	auto row = test::nlft_bench::make_result_row(
-			context, item, Scope::InverseOnly, std::nullopt, "2026-08-13T12:00:00Z");
+			context, item, Scope::InverseOnly, std::string(64, 'f'),
+			"2026-08-13T12:00:00Z");
 	test::nlft_bench::finish_error(row, "admission", "InvalidPolynomial");
 
 	CHECK(row.status == "error");
@@ -337,7 +966,8 @@ TEST_CASE("Expected-invalid rows remain untimed admission evidence",
 	CHECK_FALSE(row.task_policy.coefficient_cutoff.has_value());
 	CHECK_FALSE(row.task_policy.weiss_pointwise_cutoff.has_value());
 	CHECK_FALSE(row.task_policy.weiss_residual_pair_cutoff.has_value());
-	CHECK(std::ranges::find(row.unavailable_evidence, "timed_input_sha256") !=
+	CHECK(row.timed_input_sha256 == std::string(64, 'f'));
+	CHECK(std::ranges::find(row.unavailable_evidence, "timed_input_sha256") ==
 	      row.unavailable_evidence.end());
 }
 

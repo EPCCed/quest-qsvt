@@ -486,7 +486,9 @@ class CampaignValidationTests(unittest.TestCase):
     def test_comparison_classes_enforce_reference_and_gating_semantics(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            manifest, rows = make_fixture(root, case_count=1)
+            manifest, rows = make_fixture(
+                root, case_count=1, include_generation_matrix=True
+            )
             mutations = {
                 "reference_run_id": lambda changed: changed["comparisons"][0].__setitem__(
                     "reference_run_id", None

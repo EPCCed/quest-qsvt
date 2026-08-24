@@ -740,6 +740,50 @@ target_link_libraries(
 if(OpenMP_CXX_FOUND)
 	target_link_libraries(nlft_bench_harness PRIVATE OpenMP::OpenMP_CXX)
 endif()
+
+add_executable(nlft_bench_input_generator)
+execute_process(
+	COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+	WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+	RESULT_VARIABLE nlft_bench_git_result
+	OUTPUT_VARIABLE nlft_bench_generator_commit
+	OUTPUT_STRIP_TRAILING_WHITESPACE
+	ERROR_QUIET
+)
+string(LENGTH "${nlft_bench_generator_commit}" nlft_bench_generator_commit_length)
+if(NOT nlft_bench_git_result EQUAL 0 OR
+	NOT nlft_bench_generator_commit MATCHES "^[0-9a-f]+$" OR
+	NOT nlft_bench_generator_commit_length EQUAL 40)
+	message(
+		FATAL_ERROR
+			"nlft_bench_input_generator requires an exact lowercase Git HEAD")
+endif()
+target_sources(
+	nlft_bench_input_generator
+	PRIVATE nlft_bench_input_generator.cpp
+)
+target_compile_definitions(
+	nlft_bench_input_generator
+	PRIVATE
+		"QUEST_QSVT_BENCH_GENERATOR_COMMIT=\"${nlft_bench_generator_commit}\""
+)
+target_link_libraries(
+	nlft_bench_input_generator
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					CLI11::CLI11
+					Eigen3::Eigen
+					fmt::fmt-header-only
+					glaze::glaze
+					quest_qsvt::qsvt_config
+					quest_qsvt::utilities
+					qsp_solver
+					qsp_utils
+					quest_qsvt::transforms
+)
+if(OpenMP_CXX_FOUND)
+	target_link_libraries(nlft_bench_input_generator PRIVATE OpenMP::OpenMP_CXX)
+endif()
 add_test(
 	NAME unittests.nlft_bench_campaign.describe_build
 	COMMAND nlft_bench_harness --describe-build
@@ -753,12 +797,27 @@ set_tests_properties(
 add_executable(unit_tests_nlft_bench_campaign)
 target_sources(
 	unit_tests_nlft_bench_campaign
-	PRIVATE nlft_bench_campaign_tests.cpp
+	PRIVATE
+		nlft_bench_campaign_tests.cpp
+		nlft_bench_contract_header_check.cpp
+		nlft_bench_exchange_header_check.cpp
+		nlft_bench_hash_header_check.cpp
+		nlft_bench_immutable_io_header_check.cpp
+		nlft_bench_input_bundle_header_check.cpp
+		nlft_bench_measurement_header_check.cpp
+		nlft_bench_oracle_header_check.cpp
 )
 qsp_add_test_headers(
 	unit_tests_nlft_bench_campaign
 	nlft_bench_campaign_test_headers
 	nlft_bench_campaign.hpp
+	nlft_bench_contract.hpp
+	nlft_bench_exchange.hpp
+	nlft_bench_hash.hpp
+	nlft_bench_immutable_io.hpp
+	nlft_bench_input_bundle.hpp
+	nlft_bench_measurement.hpp
+	nlft_bench_oracle.hpp
 	nlft_bench_models.hpp
 	nlft_bench_io.hpp
 )

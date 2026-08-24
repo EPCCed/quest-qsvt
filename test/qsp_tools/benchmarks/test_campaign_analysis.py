@@ -93,7 +93,9 @@ class CampaignAnalysisTests(unittest.TestCase):
     def test_candidate_only_and_mathematical_comparisons_never_aggregate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            manifest, _ = make_fixture(root, case_count=1)
+            manifest, _ = make_fixture(
+                root, case_count=1, include_generation_matrix=True
+            )
             manifest["comparisons"] = [
                 comparison
                 for comparison in manifest["comparisons"]
@@ -103,7 +105,7 @@ class CampaignAnalysisTests(unittest.TestCase):
             rows = [
                 make_row(manifest, manifest["runs"][0], case, "completion_inverse"),
                 make_row(manifest, manifest["runs"][2], case, "completion_inverse"),
-                make_row(manifest, manifest["runs"][2], case, "full_pipeline"),
+                make_row(manifest, manifest["runs"][4], case, "full_pipeline"),
             ]
             campaign = self._campaign(root, manifest, rows)
 

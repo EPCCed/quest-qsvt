@@ -19,6 +19,9 @@
 #include <CLI/CLI.hpp>
 
 #include "nlft_bench_campaign.hpp"
+#include "nlft_bench_exchange.hpp"
+#include "nlft_bench_input_bundle.hpp"
+#include "nlft_bench_measurement.hpp"
 
 namespace {
 
@@ -27,6 +30,7 @@ using test::nlft_bench::CanonicalTarget;
 using test::nlft_bench::CompletionResourceEvidence;
 using test::nlft_bench::CompletionState;
 using test::nlft_bench::ControlReport;
+using test::nlft_bench::Corpus;
 using test::nlft_bench::CorpusCase;
 using test::nlft_bench::InverseState;
 using test::nlft_bench::PhaseReport;
@@ -41,6 +45,7 @@ using test::nlft_bench::StageError;
 
 struct CliArgs {
 	std::filesystem::path corpus;
+	std::filesystem::path input_root;
 	std::string corpus_record_path;
 	std::optional<std::string> case_id;
 	std::optional<std::string> scope;
@@ -53,6 +58,9 @@ struct CliArgs {
 	std::string provenance_sha256;
 	std::string build_stamp_sha256;
 	std::string expected_corpus_sha256;
+	std::string expected_generator_commit;
+	std::string expected_generator_binary_sha256;
+	std::string expected_inventory_sha256;
 	std::string executor_kind;
 	std::optional<std::uint32_t> requested_workers;
 	std::uint32_t effective_workers = 1;
@@ -69,6 +77,9 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	app.add_option("--corpus", args.corpus, "Path to the canonical corpus JSON")
 			->required()
 			->check(CLI::ExistingFile);
+	app.add_option("--input-root", args.input_root,
+	               "Root of the immutable common-input bundle")
+			->required();
 	app.add_option("--corpus-record-path", args.corpus_record_path,
 	               "Exact manifest corpus.path value")
 			->required();
@@ -99,6 +110,13 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	app.add_option("--corpus-sha256", args.expected_corpus_sha256,
 	               "Expected corpus SHA-256")
 			->required();
+	app.add_option("--input-generator-commit", args.expected_generator_commit,
+	               "Attested common-input generator commit");
+	app.add_option("--input-generator-binary-sha256",
+	               args.expected_generator_binary_sha256,
+	               "Attested common-input generator binary SHA-256");
+	app.add_option("--input-inventory-sha256", args.expected_inventory_sha256,
+	               "Attested complete common-input inventory SHA-256");
 	app.add_option("--executor-kind", args.executor_kind,
 	               "sequenced, openmp, or hpx executor")
 			->required()
@@ -132,11 +150,12 @@ void print_build_description() {
 					: std::string{"null"};
 	fmt::print(
 			"{{\"api_generation\":\"{}\",\"build_identity_sha256\":\"{}\","
-			"\"cplusplus\":{},\"cutoffs\":{},\"openmp_compiled\":{},"
+			"\"cplusplus\":{},\"cutoffs\":{},\"fft_backend\":\"{}\","
+			"\"openmp_compiled\":{},"
 			"\"project_version\":\"{}\",\"schema_version\":\"{}\","
 			"\"uses_openmp\":{}}}\n",
 			description.api_generation, description.build_identity_sha256,
-			description.cplusplus, cutoffs,
+			description.cplusplus, cutoffs, description.fft_backend,
 			description.openmp_compiled ? "true" : "false",
 			description.project_version, description.schema_version,
 			description.uses_openmp ? "true" : "false");
@@ -218,12 +237,15 @@ void print_build_description() {
 struct PreparedInputs {
 	std::optional<CanonicalTarget> target;
 	std::optional<CompletionState> completion;
+	std::optional<poly_variant> solver_target;
 	std::vector<scalar_type> gamma;
+	std::optional<ScatteringState> forward_reference;
+	std::optional<StageError> expected_failure;
+	bool forward_reference_independent = false;
 	std::string timed_input_sha256;
 };
 
 struct Measurement {
-	std::uint64_t duration_ns = 0;
 	std::optional<InverseState> inverse;
 	std::optional<ScatteringState> forward;
 	std::variant<std::monostate, PhaseReport, ControlReport> synthesis;
@@ -235,6 +257,12 @@ struct MeasurementSeries {
 	BenchMetrics metrics;
 	std::string timed_input_sha256;
 	std::optional<CompletionResourceEvidence> resource_policy;
+	bool forward_reference_independent = false;
+};
+
+struct ExpectedInvalidEvidence {
+	std::optional<StageError> stage;
+	std::optional<std::string> input_sha256;
 };
 
 auto apply_resource_policy(
@@ -251,47 +279,124 @@ auto apply_resource_policy(
 			.workspace_limit_bytes = evidence->workspace_limit_bytes};
 }
 
-[[nodiscard]] auto prepare_inputs(Scope scope,
-                                  poly_variant const& poly,
-                                  CorpusCase const& item)
+[[nodiscard]] auto prepare_inputs(
+		Scope scope,
+		CorpusCase const& item,
+		std::filesystem::path const& input_root,
+		std::string const& corpus_sha256,
+		test::nlft_bench::input_bundle::GeneratorIdentity const& generator)
 		-> std::expected<PreparedInputs, StageError> {
 	auto prepared = PreparedInputs{};
+	auto const identity = test::nlft_bench::exchange::Identity{
+			.corpus_sha256 = corpus_sha256,
+			.case_id = item.case_id,
+			.scope_id = std::string{test::nlft_bench::scope_name(scope)},
+			.degree = item.degree};
+	auto entry =
+			test::nlft_bench::input_bundle::load(input_root, identity, generator);
+	if (!entry) {
+		return std::unexpected(
+				test::nlft_bench::stage_error("input", "InputBundle:" + entry.error()));
+	}
+	prepared.timed_input_sha256 = entry->evidence.input_sha256;
+	if (entry->evidence.expected_failure) {
+		prepared.expected_failure = test::nlft_bench::stage_error(
+				entry->evidence.expected_failure->stage,
+				entry->evidence.expected_failure->code,
+				entry->evidence.expected_failure->admission,
+				entry->evidence.resource_policy);
+	}
 	switch (scope) {
 		case Scope::InverseOnly: {
-			auto target = test::nlft_bench::prepare_target(poly, item.degree);
-			if (!target) {
-				return std::unexpected(target.error());
+			auto const* pair =
+					std::get_if<test::nlft_bench::exchange::ScatteringPair>(
+							&entry->input);
+			if (pair != nullptr) {
+				auto scattering = test::nlft_bench::scattering_from_exchange(*pair);
+				if (!scattering || !entry->evidence.resource_policy) {
+					return std::unexpected(scattering
+					                           ? test::nlft_bench::stage_error(
+																					 "input", "InverseResourceMissing")
+					                           : scattering.error());
+				}
+				prepared.completion = CompletionState{
+						.target = std::move(scattering->target),
+						.factor = std::move(scattering->factor),
+						.resource_policy = *entry->evidence.resource_policy};
+				return prepared;
 			}
-			auto completion = test::nlft_bench::complete_target(*target);
-			if (!completion) {
-				return std::unexpected(completion.error());
+			auto const* target =
+					std::get_if<test::nlft_bench::exchange::Target>(&entry->input);
+			if (target == nullptr || !prepared.expected_failure) {
+				return std::unexpected(
+						test::nlft_bench::stage_error("input", "InverseInputShape"));
 			}
-			prepared.timed_input_sha256 =
-					test::nlft_bench::timed_input_identity(*completion);
-			prepared.target = std::move(*target);
-			prepared.completion = std::move(*completion);
+			auto converted = test::nlft_bench::laurent_from_exchange(
+					{.offset = target->offset, .coefficients = target->coefficients});
+			if (!converted) {
+				return std::unexpected(converted.error());
+			}
+			prepared.target = CanonicalTarget{.target = std::move(*converted),
+			                                  .degree = item.degree};
 			return prepared;
 		}
-		case Scope::ForwardOnly:
-			prepared.gamma = test::nlft_bench::exact_dyadic_gamma(item.degree);
-			prepared.timed_input_sha256 = test::nlft_bench::timed_input_identity(
-					std::span<scalar_type const>{prepared.gamma});
+		case Scope::ForwardOnly: {
+			auto const* gamma =
+					std::get_if<test::nlft_bench::exchange::Gamma>(&entry->input);
+			if (gamma == nullptr || !entry->reference ||
+			    !entry->evidence.reference_authority) {
+				return std::unexpected(
+						test::nlft_bench::stage_error("input", "ForwardInputShape"));
+			}
+			prepared.gamma = gamma->coefficients;
+			auto const* pair =
+					std::get_if<test::nlft_bench::exchange::ScatteringPair>(
+							&*entry->reference);
+			if (pair == nullptr) {
+				return std::unexpected(
+						test::nlft_bench::stage_error("input", "ForwardReferenceShape"));
+			}
+			auto converted = test::nlft_bench::scattering_from_exchange(*pair);
+			if (!converted) {
+				return std::unexpected(converted.error());
+			}
+			prepared.forward_reference = std::move(*converted);
+			prepared.forward_reference_independent =
+					*entry->evidence.reference_authority ==
+					test::nlft_bench::input_bundle::independent_reference_authority;
 			return prepared;
+		}
 		case Scope::CompletionInverse:
 		case Scope::ValidatedRoundtrip: {
-			auto target = test::nlft_bench::prepare_target(poly, item.degree);
-			if (!target) {
-				return std::unexpected(target.error());
+			auto const* target =
+					std::get_if<test::nlft_bench::exchange::Target>(&entry->input);
+			if (target == nullptr) {
+				return std::unexpected(
+						test::nlft_bench::stage_error("input", "TargetInputShape"));
 			}
-			prepared.timed_input_sha256 =
-					test::nlft_bench::timed_input_identity(*target);
-			prepared.target = std::move(*target);
+			auto converted = test::nlft_bench::laurent_from_exchange(
+					{.offset = target->offset, .coefficients = target->coefficients});
+			if (!converted) {
+				return std::unexpected(converted.error());
+			}
+			prepared.target = CanonicalTarget{.target = std::move(*converted),
+			                                  .degree = item.degree};
 			return prepared;
 		}
-		case Scope::FullPipeline:
-			prepared.timed_input_sha256 =
-					test::nlft_bench::timed_input_identity(poly);
+		case Scope::FullPipeline: {
+			auto const* target =
+					std::get_if<test::nlft_bench::exchange::SolverTarget>(&entry->input);
+			if (target == nullptr) {
+				return std::unexpected(
+						test::nlft_bench::stage_error("input", "SolverInputShape"));
+			}
+			auto converted = test::nlft_bench::solver_from_exchange(*target);
+			if (!converted) {
+				return std::unexpected(converted.error());
+			}
+			prepared.solver_target = std::move(*converted);
 			return prepared;
+		}
 	}
 	return std::unexpected(
 			test::nlft_bench::stage_error("setup", "unknown_scope"));
@@ -299,13 +404,25 @@ auto apply_resource_policy(
 
 [[nodiscard]] auto execute_once(Scope scope,
                                 SolverRoute route,
-                                poly_variant const& poly,
                                 CorpusCase const& item,
                                 PreparedInputs const& prepared)
 		-> std::expected<Measurement, StageError> {
 	auto measurement = Measurement{};
 	switch (scope) {
 		case Scope::InverseOnly: {
+			if (prepared.target) {
+				auto completion = test::nlft_bench::complete_target(*prepared.target);
+				if (!completion) {
+					return std::unexpected(completion.error());
+				}
+				auto inverse = test::nlft_bench::inverse_from_completion(*completion);
+				if (!inverse) {
+					return std::unexpected(inverse.error());
+				}
+				measurement.resource_policy = inverse->resource_policy;
+				measurement.inverse = std::move(*inverse);
+				return measurement;
+			}
 			if (!prepared.completion) {
 				return std::unexpected(
 						test::nlft_bench::stage_error("setup", "inverse_pair_missing"));
@@ -351,9 +468,13 @@ auto apply_resource_policy(
 			return measurement;
 		}
 		case Scope::FullPipeline:
+			if (!prepared.solver_target) {
+				return std::unexpected(
+						test::nlft_bench::stage_error("setup", "solver_target_missing"));
+			}
 			if (route == SolverRoute::Phases) {
-				auto phases =
-						test::nlft_bench::run_phase_solver_once(poly, item.degree);
+				auto phases = test::nlft_bench::run_phase_solver_once(
+						*prepared.solver_target, item.degree);
 				if (!phases) {
 					return std::unexpected(phases.error());
 				}
@@ -363,7 +484,8 @@ auto apply_resource_policy(
 								test::nlft_bench::api::solver_tolerance(*phases));
 				measurement.synthesis.emplace<PhaseReport>(std::move(*phases));
 			} else {
-				auto controls = test::nlft_bench::run_solver_once(poly, item.degree);
+				auto controls = test::nlft_bench::run_solver_once(
+						*prepared.solver_target, item.degree);
 				if (!controls) {
 					return std::unexpected(controls.error());
 				}
@@ -377,27 +499,6 @@ auto apply_resource_policy(
 	}
 	return std::unexpected(
 			test::nlft_bench::stage_error("setup", "unknown_scope"));
-}
-
-[[nodiscard]] auto measure_once(Scope scope,
-                                SolverRoute route,
-                                poly_variant const& poly,
-                                CorpusCase const& item,
-                                PreparedInputs const& prepared)
-		-> std::expected<Measurement, StageError> {
-	using clock = std::chrono::steady_clock;
-	auto const start = clock::now();
-	auto measurement = execute_once(scope, route, poly, item, prepared);
-	auto const stop = clock::now();
-	if (!measurement) {
-		return std::unexpected(measurement.error());
-	}
-	auto const elapsed =
-			std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start)
-					.count();
-	measurement->duration_ns =
-			static_cast<std::uint64_t>(std::max<std::int64_t>(elapsed, 1));
-	return std::move(*measurement);
 }
 
 [[nodiscard]] auto validate_full_pipeline(Measurement const& measurement,
@@ -433,8 +534,7 @@ auto apply_resource_policy(
 
 [[nodiscard]] auto validate_measurement(Scope scope,
                                         Measurement const& measurement,
-                                        PreparedInputs const& prepared,
-                                        poly_variant const& poly)
+                                        PreparedInputs const& prepared)
 		-> std::expected<BenchMetrics, StageError> {
 	switch (scope) {
 		case Scope::InverseOnly:
@@ -449,12 +549,19 @@ auto apply_resource_policy(
 				return std::unexpected(test::nlft_bench::stage_error(
 						"validation", "forward_result_missing"));
 			}
-			auto reference = test::nlft_bench::forward_from_gamma(prepared.gamma);
-			if (!reference) {
-				return std::unexpected(reference.error());
+			if (!prepared.forward_reference) {
+				return std::unexpected(test::nlft_bench::stage_error(
+						"validation", "forward_reference_missing"));
 			}
-			return test::nlft_bench::validate_forward_fixture(
-					*reference, *measurement.forward, prepared.gamma.size());
+			auto metrics = test::nlft_bench::validate_forward_fixture(
+					*prepared.forward_reference, *measurement.forward,
+					prepared.gamma.size());
+			if (metrics && !prepared.forward_reference_independent) {
+				// An attested same-API large reference is a regression reference, not
+				// an independent correctness oracle.
+				metrics->forward_error_linf = std::nullopt;
+			}
+			return metrics;
 		}
 		case Scope::ValidatedRoundtrip:
 			if (!measurement.inverse || !measurement.forward) {
@@ -464,75 +571,114 @@ auto apply_resource_policy(
 			return test::nlft_bench::validate_roundtrip(*measurement.inverse,
 			                                            *measurement.forward);
 		case Scope::FullPipeline:
-			return validate_full_pipeline(measurement, poly);
+			if (!prepared.solver_target) {
+				return std::unexpected(test::nlft_bench::stage_error(
+						"validation", "solver_target_missing"));
+			}
+			return validate_full_pipeline(measurement, *prepared.solver_target);
 	}
 	return std::unexpected(
 			test::nlft_bench::stage_error("validation", "unknown_scope"));
 }
 
-[[nodiscard]] auto run_measurements(Scope scope,
-                                    SolverRoute route,
-                                    poly_variant const& poly,
-                                    CorpusCase const& item,
-                                    std::uint32_t warmups,
-                                    std::uint32_t sample_count)
+[[nodiscard]] auto run_measurements(
+		Scope scope,
+		SolverRoute route,
+		CorpusCase const& item,
+		std::filesystem::path const& input_root,
+		std::string const& corpus_sha256,
+		test::nlft_bench::input_bundle::GeneratorIdentity const& generator,
+		std::uint32_t warmups,
+		std::uint32_t sample_count)
 		-> std::expected<MeasurementSeries, StageError> {
-	auto prepared = prepare_inputs(scope, poly, item);
+	auto prepared =
+			prepare_inputs(scope, item, input_root, corpus_sha256, generator);
 	if (!prepared) {
 		return std::unexpected(prepared.error());
 	}
-	for ([[maybe_unused]] auto index = std::uint32_t{0}; index < warmups;
-	     ++index) {
-		auto warmup = measure_once(scope, route, poly, item, *prepared);
-		if (!warmup) {
-			return std::unexpected(warmup.error());
-		}
-		auto checked = validate_measurement(scope, *warmup, *prepared, poly);
-		if (!checked) {
-			auto error = checked.error();
-			error.resource_policy = error.resource_policy ? error.resource_policy
-			                                              : warmup->resource_policy;
-			return std::unexpected(std::move(error));
-		}
+	if (prepared->expected_failure) {
+		return std::unexpected(test::nlft_bench::stage_error(
+				"validation", "ExpectedFailureEnteredTiming"));
 	}
-	auto samples = std::vector<std::uint64_t>{};
-	samples.reserve(sample_count);
-	auto last_metrics = std::optional<BenchMetrics>{};
-	auto last_resource_policy = std::optional<CompletionResourceEvidence>{};
-	for (auto index = std::uint32_t{0}; index < sample_count; ++index) {
-		auto measured = measure_once(scope, route, poly, item, *prepared);
-		if (!measured) {
-			return std::unexpected(measured.error());
-		}
-		auto checked = validate_measurement(scope, *measured, *prepared, poly);
+	auto execute = [&]() { return execute_once(scope, route, item, *prepared); };
+	auto validate = [&](Measurement const& measurement) {
+		auto checked = validate_measurement(scope, measurement, *prepared);
 		if (!checked) {
 			auto error = checked.error();
-			error.resource_policy = error.resource_policy ? error.resource_policy
-			                                              : measured->resource_policy;
-			return std::unexpected(std::move(error));
+			error.resource_policy = error.resource_policy
+			                            ? error.resource_policy
+			                            : measurement.resource_policy;
+			return std::expected<BenchMetrics, StageError>{
+					std::unexpected(std::move(error))};
 		}
-		samples.push_back(measured->duration_ns);
-		last_metrics = std::move(*checked);
-		last_resource_policy = measured->resource_policy;
+		return std::expected<BenchMetrics, StageError>{std::move(*checked)};
+	};
+	auto measured = test::nlft_bench::measure_operation(warmups, sample_count,
+	                                                    execute, validate);
+	if (!measured) {
+		return std::unexpected(measured.error());
 	}
 	return MeasurementSeries{
-			.samples = std::move(samples),
-			.metrics = std::move(*last_metrics),
+			.samples = std::move(measured->duration_samples_ns),
+			.metrics = std::move(measured->metrics),
 			.timed_input_sha256 = std::move(prepared->timed_input_sha256),
-			.resource_policy = std::move(last_resource_policy)};
+			.resource_policy = std::move(measured->last_result.resource_policy),
+			.forward_reference_independent = prepared->forward_reference_independent};
 }
 
-[[nodiscard]] auto expected_invalid_stage(Scope scope,
-                                          SolverRoute route,
-                                          poly_variant const& poly,
-                                          CorpusCase const& item)
-		-> std::optional<StageError> {
-	auto prepared = prepare_inputs(scope, poly, item);
+[[nodiscard]] auto expected_invalid_stage(
+		Scope scope,
+		SolverRoute route,
+		CorpusCase const& item,
+		std::filesystem::path const& input_root,
+		std::string const& corpus_sha256,
+		test::nlft_bench::input_bundle::GeneratorIdentity const& generator)
+		-> ExpectedInvalidEvidence {
+	auto prepared =
+			prepare_inputs(scope, item, input_root, corpus_sha256, generator);
 	if (!prepared) {
-		return prepared.error();
+		return {.stage = prepared.error(), .input_sha256 = std::nullopt};
 	}
-	auto actual = execute_once(scope, route, poly, item, *prepared);
-	return actual ? std::nullopt : std::optional<StageError>{actual.error()};
+	if (!prepared->expected_failure) {
+		return {.stage = test::nlft_bench::stage_error(
+								"validation", "ExpectedFailureEvidenceMissing"),
+		        .input_sha256 = prepared->timed_input_sha256};
+	}
+	auto actual = execute_once(scope, route, item, *prepared);
+	if (actual) {
+		return {.stage = std::nullopt,
+		        .input_sha256 = prepared->timed_input_sha256};
+	}
+	if (actual.error() != *prepared->expected_failure) {
+		return {.stage = test::nlft_bench::stage_error(
+								"validation", "ExpectedFailureEvidenceDrift", false,
+								actual.error().resource_policy),
+		        .input_sha256 = prepared->timed_input_sha256};
+	}
+	return {.stage = actual.error(),
+	        .input_sha256 = prepared->timed_input_sha256};
+}
+
+[[nodiscard]] auto inventory_case_ids(Corpus const& corpus)
+		-> std::vector<std::string> {
+	auto result = std::vector<std::string>{};
+	result.reserve(corpus.cases.size());
+	std::ranges::transform(corpus.cases, std::back_inserter(result),
+	                       [](auto const& item) { return item.case_id; });
+	return result;
+}
+
+[[nodiscard]] auto inventory_entry_ids(Corpus const& corpus)
+		-> std::vector<std::string> {
+	auto result = std::vector<std::string>{};
+	result.reserve(corpus.cases.size() * test::nlft_bench::all_scopes().size());
+	for (auto const& item : corpus.cases) {
+		for (auto const scope : test::nlft_bench::all_scopes()) {
+			result.push_back(fmt::format("{}|{}|{}", item.case_id, item.degree,
+			                             test::nlft_bench::scope_name(scope)));
+		}
+	}
+	return result;
 }
 
 }  // namespace
@@ -594,6 +740,28 @@ int main(int argc, char* argv[]) {
 		}
 		return 0;
 	}
+	if (!std::filesystem::is_directory(cli.input_root) ||
+	    cli.expected_generator_commit.size() != 40 ||
+	    !valid_commit(cli.expected_generator_commit) ||
+	    !valid_hash(cli.expected_generator_binary_sha256) ||
+	    !valid_hash(cli.expected_inventory_sha256)) {
+		fmt::print(stderr, "common-input generator attestation is invalid\n");
+		return 2;
+	}
+	auto const generator = input_bundle::GeneratorIdentity{
+			.commit = cli.expected_generator_commit,
+			.binary_sha256 = cli.expected_generator_binary_sha256};
+	auto const inventory_path =
+			input_bundle::inventory_path(cli.input_root, *corpus_hash);
+	auto const inventory_hash = sha256_file(inventory_path);
+	auto const case_ids = inventory_case_ids(*corpus);
+	auto const entry_ids = inventory_entry_ids(*corpus);
+	if (!inventory_hash || *inventory_hash != cli.expected_inventory_sha256 ||
+	    !input_bundle::read_inventory(cli.input_root, *corpus_hash, generator,
+	                                  case_ids, entry_ids)) {
+		fmt::print(stderr, "common-input inventory attestation is invalid\n");
+		return 2;
+	}
 	std::error_code size_error;
 	auto const corpus_bytes = std::filesystem::file_size(cli.corpus, size_error);
 	if (size_error) {
@@ -629,28 +797,25 @@ int main(int argc, char* argv[]) {
 		auto const route = solver_route(item);
 		auto row = make_result_row(context, item, selection.scope, std::nullopt,
 		                           now_utc());
-		auto poly = selection.scope == Scope::FullPipeline
-		                ? build_solver_polynomial(item, route)
-		                : build_case_polynomial(item, "canonical");
-		if (!poly) {
-			finish_error(row, "input", poly.error());
-			has_error = true;
-		} else if (expects_admission_error(item, selection.scope, route)) {
-			auto const stage =
-					expected_invalid_stage(selection.scope, route, *poly, item);
-			if (stage) {
-				apply_resource_policy(row, stage->resource_policy);
+		if (expects_admission_error(item, selection.scope, route)) {
+			auto const evidence =
+					expected_invalid_stage(selection.scope, route, item, cli.input_root,
+			                           *corpus_hash, generator);
+			row.timed_input_sha256 = evidence.input_sha256;
+			if (evidence.stage) {
+				apply_resource_policy(row, evidence.stage->resource_policy);
 			}
-			if (!stage || finish_expected_invalid(row, *stage)) {
-				if (stage) {
-					finish_error(row, *stage);
+			if (!evidence.stage || finish_expected_invalid(row, *evidence.stage)) {
+				if (evidence.stage) {
+					finish_error(row, *evidence.stage);
 				} else {
 					finish_error(row, "validation", "ExpectedAdmissionErrorMissing");
 				}
 				has_error = true;
 			}
 		} else {
-			auto measured = run_measurements(selection.scope, route, *poly, item,
+			auto measured = run_measurements(selection.scope, route, item,
+			                                 cli.input_root, *corpus_hash, generator,
 			                                 cli.warmup_count, cli.sample_count);
 			if (!measured) {
 				apply_resource_policy(row, measured.error().resource_policy);

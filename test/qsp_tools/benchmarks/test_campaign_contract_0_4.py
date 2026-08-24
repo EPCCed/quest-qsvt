@@ -5,10 +5,71 @@ import unittest
 from pathlib import Path
 
 import campaign_validation as contract
-from campaign_test_fixtures import make_fixture
+from campaign_test_fixtures import generation_capability_fixtures, make_fixture, write_campaign
 
 
 class CampaignContract04Tests(unittest.TestCase):
+    def test_full_pipeline_is_native_only_and_main_0_2_is_raw_only(self) -> None:
+        capabilities = generation_capability_fixtures()
+
+        self.assertEqual(
+            capabilities["main-0.2"]["scope_contract_ids"],
+            ["inverse_only", "forward_only"],
+        )
+        self.assertEqual(capabilities["main-0.2"]["resource_policy"], [])
+        self.assertEqual(capabilities["main-0.2"]["task_policy"], [])
+        self.assertEqual(
+            capabilities["native-current"]["scope_contract_ids"],
+            list(contract.SCOPES),
+        )
+        self.assertNotIn(
+            "full_pipeline",
+            {
+                scope
+                for implementation in capabilities.values()
+                if implementation is not capabilities["native-current"]
+                for scope in implementation["scope_contract_ids"]
+            },
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(
+                root, case_count=3, include_generation_matrix=True
+            )
+            manifest_path, results_path = write_campaign(root, manifest, rows)
+            campaign = contract.load_campaign(
+                manifest_path, results_path, allow_partial=False
+            )
+
+        native = next(
+            item
+            for item in campaign.manifest["implementations"]
+            if item["id"] == "native-current"
+        )
+        main = next(
+            item
+            for item in campaign.manifest["implementations"]
+            if item["id"] == "main-0.2"
+        )
+        self.assertEqual(native["capabilities"]["scope_contract_ids"], list(contract.SCOPES))
+        self.assertEqual(
+            main["capabilities"]["scope_contract_ids"],
+            ["inverse_only", "forward_only"],
+        )
+        main_invalid = next(
+            row
+            for row in campaign.rows
+            if row["implementation_id"] == "main-0.2"
+            and row["case_id"] in campaign.manifest["expected_invalid"]
+            and row["scope"] == "inverse_only"
+        )
+        self.assertEqual(main_invalid["status"], "unsupported")
+        self.assertIsNotNone(main_invalid["timed_input_sha256"])
+        self.assertTrue(
+            all(value is None for value in main_invalid["resource_policy"].values())
+        )
+
     def test_schema_and_closed_protocol_enums_are_exact(self) -> None:
         self.assertEqual(contract.SCHEMA_VERSION, "0.4.0")
         self.assertEqual(
