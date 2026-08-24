@@ -3,7 +3,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import multiprocessing
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +17,51 @@ import campaign_validation as contract
 import frozen_adapter_contract as frozen
 from campaign_test_fixtures import make_fixture, make_row, write_campaign
 from campaign_validation import load_campaign
+
+
+_REPOSITORY = Path(__file__).resolve().parents[3]
+
+
+def _frozen_source(root: Path, commit: str) -> Path:
+    source = root / "frozen-source"
+    git = [
+        str(frozen._TRUSTED_GIT),
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.untrackedCache=false",
+        "-c",
+        f"core.hooksPath={os.devnull}",
+    ]
+    subprocess.run(
+        [*git, "clone", "-q", "--shared", "--no-checkout", str(_REPOSITORY), str(source)],
+        check=True,
+        env=frozen._git_environment(),
+    )
+    subprocess.run(
+        [*git, "-C", str(source), "checkout", "-q", "--detach", commit],
+        check=True,
+        env=frozen._git_environment(),
+    )
+    return source
+
+
+def _publish_worker(
+    manifest: str,
+    output: str,
+    delta: str,
+    key: tuple[str, str, str],
+    gate: object,
+    results: object,
+) -> None:
+    gate.wait()
+    try:
+        runner._publish_delta(
+            Path(manifest), Path(output), Path(delta), key, lambda: None
+        )
+        results.put("ok")
+    except Exception as error:  # pragma: no cover - reported to the parent process
+        results.put(f"error:{error}")
 
 
 def _expected_build_identity(
@@ -75,12 +122,23 @@ def _write_bound_stamp(
     description: dict[str, object],
 ) -> None:
     if implementation["id"] in frozen.implementation_capabilities():
-        evidence = stamp.parent / f'.{build["id"]}-stamp-evidence'
+        evidence = Path(
+            tempfile.mkdtemp(
+                prefix=f'.{build["id"]}-stamp-evidence.', dir=stamp.parent
+            )
+        )
         install = evidence / "install"
+        identity = frozen.frozen_identity(implementation["id"])
         package_contents = {
-            "lib/cmake/quest_qsvt/quest_qsvtConfig.cmake": "config",
-            "lib/cmake/quest_qsvt/quest_qsvtConfigVersion.cmake": "version",
-            "lib/cmake/quest_qsvt/quest_qsvtTargets.cmake": "targets",
+            "lib/cmake/quest_qsvt/quest_qsvtConfig.cmake": (
+                "include(quest_qsvtTargets.cmake)\n"
+            ),
+            "lib/cmake/quest_qsvt/quest_qsvtConfigVersion.cmake": (
+                f'set(PACKAGE_VERSION "{identity["package_version"]}")\n'
+            ),
+            "lib/cmake/quest_qsvt/quest_qsvtTargets.cmake": (
+                "add_library(quest_qsvt::qsp_utils STATIC IMPORTED)\n"
+            ),
             "include/nlft.hpp": "header",
             "include/config/eigen.hpp": "#define EIGEN_POCKETFFT_DEFAULT",
             "lib/libqsp_utils.a": "library",
@@ -91,15 +149,76 @@ def _write_bound_stamp(
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
             package_files.append(path)
-        adapter_source = evidence / "adapter.cpp"
-        adapter_source.write_text("// fixture adapter\n")
-        tool_files = {}
-        for name in ("cxx", "cmake", "ninja", "vcpkg.cmake"):
-            path = evidence / "tools" / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(name)
-            tool_files[name] = path
+        neutral_source_dir = evidence / "test/qsp_tools"
+        adapter_source_dir = neutral_source_dir / "benchmarks/frozen_adapter"
+        adapter_source_dir.mkdir(parents=True, exist_ok=True)
+        adapter_sources = []
+        for name in sorted(frozen._ADAPTER_SOURCE_NAMES):
+            path = adapter_source_dir / name
+            path.write_text(f"fixture {name}\n")
+            adapter_sources.append(path)
+        for name in sorted(frozen._NEUTRAL_SOURCE_NAMES):
+            path = neutral_source_dir / name
+            path.write_text(f"fixture {name}\n")
+            adapter_sources.append(path)
+        project_build_dir = evidence / "project-build"
+        adapter_build_dir = evidence / "adapter-build"
+        shared_toolchain = stamp.parent / ".shared-stamp-toolchain"
+        vcpkg_installed = shared_toolchain / "vcpkg-installed"
+        vcpkg_installed.mkdir(parents=True, exist_ok=True)
+        dependency_file = vcpkg_installed / "x64-linux/include/dependency.hpp"
+        dependency_file.parent.mkdir(parents=True, exist_ok=True)
+        dependency_file.write_text("fixture dependency\n")
+        tools = shared_toolchain / "tools"
+        tools.mkdir(parents=True, exist_ok=True)
+        tool_files = {
+            "cxx": tools / "cxx",
+            "cmake": tools / "cmake",
+            "ninja": tools / "ninja",
+        }
+        tool_files["cxx"].write_text(
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  -dumpfullversion) printf '16.1.1\\n' ;;\n"
+            "  -dumpmachine) printf 'x86_64-linux-gnu\\n' ;;\n"
+            "  --version) printf 'g++ (fixture) 16.1.1\\n' ;;\n"
+            "esac\n"
+        )
+        tool_files["cmake"].write_text(
+            "#!/bin/sh\nprintf 'cmake version 4.1.0\\n'\n"
+        )
+        tool_files["ninja"].write_text("#!/bin/sh\nprintf '1.13.1\\n'\n")
+        for path in tool_files.values():
+            path.chmod(0o755)
+        vcpkg = shared_toolchain / "vcpkg"
+        vcpkg_toolchain = vcpkg / "scripts/buildsystems/vcpkg.cmake"
+        vcpkg_toolchain.parent.mkdir(parents=True, exist_ok=True)
+        vcpkg_toolchain.write_text("fixture vcpkg toolchain\n")
+        if not (vcpkg / ".git").is_dir():
+            subprocess.run(["git", "init", "-q", str(vcpkg)], check=True)
+            subprocess.run(["git", "-C", str(vcpkg), "add", "."], check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(vcpkg),
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qm",
+                    "fixture",
+                ],
+                check=True,
+            )
+        dependency_manifest = shared_toolchain / "dependency" / "vcpkg.json"
+        dependency_manifest.parent.mkdir(exist_ok=True)
+        dependency_manifest.write_text("{}\n")
         digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        dependency_files = frozen.dependency_tree_records(vcpkg_installed)
         toolchain = {
             "compiler_id": "GNU",
             "compiler_version": "16.1.1",
@@ -107,34 +226,245 @@ def _write_bound_stamp(
             "cxx_executable": str(tool_files["cxx"].resolve()),
             "cxx_sha256": digest(tool_files["cxx"]),
             "cmake_executable": str(tool_files["cmake"].resolve()),
-            "cmake_version": "4.1.0",
+            "cmake_version": "cmake version 4.1.0",
             "cmake_sha256": digest(tool_files["cmake"]),
             "ninja_executable": str(tool_files["ninja"].resolve()),
             "ninja_version": "1.13.1",
             "ninja_sha256": digest(tool_files["ninja"]),
+            "git_executable": str(frozen._TRUSTED_GIT),
+            "git_version": subprocess.run(
+                [str(frozen._TRUSTED_GIT), "--version"],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=frozen._git_environment(),
+            ).stdout.strip(),
+            "git_sha256": digest(frozen._TRUSTED_GIT),
             "generator": "Ninja",
-            "vcpkg_commit": "1" * 40,
+            "vcpkg_commit": subprocess.run(
+                ["git", "-C", str(vcpkg), "rev-parse", "HEAD"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip(),
             "vcpkg_clean": True,
-            "vcpkg_toolchain_file": str(tool_files["vcpkg.cmake"].resolve()),
-            "vcpkg_toolchain_sha256": digest(tool_files["vcpkg.cmake"]),
+            "vcpkg_root": str(vcpkg.resolve()),
+            "vcpkg_toolchain_file": str(vcpkg_toolchain.resolve()),
+            "vcpkg_toolchain_sha256": digest(vcpkg_toolchain),
+            "vcpkg_installed_dir": str(vcpkg_installed.resolve()),
             "vcpkg_triplet": "x64-linux",
-            "dependency_manifest_sha256": "2" * 64,
+            "dependency_manifest_path": str(dependency_manifest.resolve()),
+            "dependency_manifest_sha256": digest(dependency_manifest),
+            "vcpkg_installed_files": dependency_files,
+            "dependency_set_sha256": frozen._canonical_sha256(dependency_files),
         }
-        identity = frozen.frozen_identity(implementation["id"])
+        build["provenance"]["compiler"].update(
+            {
+                "id": toolchain["compiler_id"],
+                "version": toolchain["compiler_version"],
+                "target": toolchain["compiler_target"],
+                "c_executable": toolchain["cxx_executable"],
+                "cxx_executable": toolchain["cxx_executable"],
+            }
+        )
+        dependency_records = [
+            {"path": "vcpkg.json", "sha256": toolchain["dependency_manifest_sha256"]}
+        ]
+        build_provenance = build["provenance"]["build"]
+        build_provenance.update(
+            {
+                "cmake_generator": toolchain["generator"],
+                "vcpkg_toolchain_file": toolchain["vcpkg_toolchain_file"],
+                "vcpkg_installed_dir": toolchain["vcpkg_installed_dir"],
+                "vcpkg_target_triplet": toolchain["vcpkg_triplet"],
+                "dependency_manifest_dir": str(dependency_manifest.parent.resolve()),
+                "dependency_set_sha256": toolchain["dependency_set_sha256"],
+            }
+        )
+        build_provenance["vcpkg_provenance"].update(
+            {
+                "repository_root": toolchain["vcpkg_root"],
+                "git_commit": toolchain["vcpkg_commit"],
+                "git_dirty": False,
+                "git_diff_sha256": None,
+                "modified_paths": [],
+                "toolchain_sha256": toolchain["vcpkg_toolchain_sha256"],
+                "dependency_manifest_files": dependency_records,
+                "dependency_manifest_bundle_sha256": contract.canonical_sha256(
+                    dependency_records
+                ),
+            }
+        )
+        description.clear()
+        description.update(_expected_description(manifest, implementation, build))
+        release_flags = build_provenance["configure_release_flags"]
+        ipo = build_provenance["interprocedural_optimization"]
+
+        def write_build_tree(
+            directory: Path,
+            install_files: list[Path] | None = None,
+            executable_output: str = "fixture-target",
+            translation_unit: Path | None = None,
+        ) -> None:
+            rules = directory / "CMakeFiles/rules.ninja"
+            rules.parent.mkdir(parents=True, exist_ok=True)
+            include = directory / "include"
+            library_dir = directory / "lib"
+            include.mkdir()
+            library_dir.mkdir()
+            library = library_dir / "libfixture.a"
+            library.write_bytes(b"fixture archive")
+            source = translation_unit or (directory / "fixture.cpp")
+            if translation_unit is None:
+                source.write_text("int fixture() { return 0; }\n")
+            source_operand = (
+                str(source.resolve()) if translation_unit is not None else "fixture.cpp"
+            )
+            object_file = directory / "CMakeFiles/fixture.dir/fixture.cpp.o"
+            object_file.parent.mkdir(parents=True)
+            object_file.write_bytes(b"fixture object\n")
+            (directory / "libfixture-target.a").write_bytes(b"fixture archive\n")
+            (directory / executable_output).write_bytes(b"fixture executable\n")
+            cache = {
+                "CMAKE_AR": "/usr/bin/ar",
+                "BUILD_SHARED_LIBS": "OFF",
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_CXX_COMPILER": tool_files["cxx"].resolve(),
+                "CMAKE_CXX_COMPILER_AR": "/usr/bin/gcc-ar",
+                "CMAKE_CXX_COMPILER_LAUNCHER": "",
+                "CMAKE_CXX_COMPILER_RANLIB": "/usr/bin/gcc-ranlib",
+                "CMAKE_CXX_FLAGS": "",
+                "CMAKE_CXX_FLAGS_RELEASE": " ".join(release_flags),
+                "CMAKE_DISABLE_FIND_PACKAGE_MPI": "ON",
+                "CMAKE_EXE_LINKER_FLAGS": "",
+                "CMAKE_EXE_LINKER_FLAGS_RELEASE": "",
+                "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON" if ipo else "OFF",
+                "CMAKE_MAKE_PROGRAM": tool_files["ninja"].resolve(),
+                "CMAKE_MODULE_LINKER_FLAGS": "",
+                "CMAKE_MODULE_LINKER_FLAGS_RELEASE": "",
+                "CMAKE_RANLIB": "/usr/bin/ranlib",
+                "CMAKE_SHARED_LINKER_FLAGS": "",
+                "CMAKE_SHARED_LINKER_FLAGS_RELEASE": "",
+            }
+            (directory / "CMakeCache.txt").write_text(
+                "".join(f"{key}:STRING={value}\n" for key, value in cache.items())
+            )
+            (directory / "build.ninja").write_text(
+                "include CMakeFiles/rules.ninja\n"
+                "build CMakeFiles/fixture.dir/fixture.cpp.o: CXX_COMPILER "
+                f"{source_operand}\n"
+                "  DEFINES = -DFIXTURE=1\n"
+                f"  FLAGS = {' '.join(release_flags)}\n"
+                f"  INCLUDES = -I{include}\n"
+                "build libfixture-target.a: CXX_STATIC_LIBRARY_LINKER "
+                "CMakeFiles/fixture.dir/fixture.cpp.o\n"
+                "  TARGET_FILE = libfixture-target.a\n"
+                "  PRE_LINK = :\n"
+                "  POST_BUILD = :\n"
+                f"build {executable_output}: CXX_EXECUTABLE_LINKER "
+                "CMakeFiles/fixture.dir/fixture.cpp.o\n"
+                f"  FLAGS = {' '.join(release_flags)}\n"
+                f"  LINK_LIBRARIES = {library}\n"
+                f"  TARGET_FILE = {executable_output}\n"
+                "  PRE_LINK = :\n"
+                "  POST_BUILD = :\n"
+            )
+            (directory / "cmake_install.cmake").write_text(
+                "# fixture install graph\n"
+            )
+            if install_files is not None:
+                (directory / "install_manifest.txt").write_text(
+                    "\n".join(str(path.resolve()) for path in install_files)
+                    + "\n"
+                )
+            archive = "/usr/bin/gcc-ar" if ipo else "/usr/bin/ar"
+            ranlib = "/usr/bin/gcc-ranlib" if ipo else "/usr/bin/ranlib"
+            rules.write_text(
+                "rule CXX_SCAN\n"
+                f"  command = {tool_files['cxx'].resolve()} $DEFINES $INCLUDES "
+                "$FLAGS -E -x c++ $in -MT $DYNDEP_INTERMEDIATE_FILE -MD "
+                "-MF $DEP_FILE -fmodules-ts -fdeps-file=$DYNDEP_INTERMEDIATE_FILE "
+                "-fdeps-target=$OBJ_FILE -fdeps-format=p1689r5 "
+                "-o $PREPROCESSED_OUTPUT_FILE\n"
+                "rule CXX_DYNDEP\n"
+                f"  command = {tool_files['cmake'].resolve()} -E cmake_ninja_dyndep "
+                "--tdi=CMakeFiles/fixture.dir/CXXDependInfo.json --lang=CXX "
+                "--modmapfmt=gcc --dd=$out @$out.rsp\n"
+                "rule CXX_COMPILER\n"
+                f"  command = {tool_files['cxx'].resolve()} $DEFINES $INCLUDES "
+                "$FLAGS -MD -MT $out -MF $DEP_FILE -o $out -c $in\n"
+                "rule CXX_EXECUTABLE_LINKER\n"
+                f"  command = $PRE_LINK && {tool_files['cxx'].resolve()} $FLAGS "
+                "$LINK_FLAGS $in -o $TARGET_FILE $LINK_PATH $LINK_LIBRARIES "
+                "&& $POST_BUILD\n"
+                "rule CXX_STATIC_LIBRARY_LINKER\n"
+                f"  command = $PRE_LINK && {tool_files['cmake'].resolve()} -E rm -f "
+                f"$TARGET_FILE && {archive} qc $TARGET_FILE $LINK_FLAGS $in && "
+                f"{ranlib} $TARGET_FILE && $POST_BUILD\n"
+            )
+
+        write_build_tree(project_build_dir, package_files)
+        write_build_tree(
+            adapter_build_dir,
+            executable_output=binary.name,
+            translation_unit=adapter_source_dir
+            / ("api_" + identity["api_generation"].replace(".", "_") + ".cpp"),
+        )
+        configure_command = frozen.adapter_configure_command(
+            generation=identity["api_generation"],
+            source=adapter_source_dir,
+            build=adapter_build_dir,
+            prefix=install,
+            cmake=tool_files["cmake"],
+            ninja=tool_files["ninja"],
+            toolchain=vcpkg_toolchain,
+            installed=vcpkg_installed,
+            cxx=tool_files["cxx"],
+            triplet="x64-linux",
+            identity_sha256=description["build_identity_sha256"],
+            release_flags=release_flags,
+            interprocedural_optimization=ipo,
+        )
+        frozen_source_dir = _frozen_source(evidence, identity["commit"])
+        project_configure_command = frozen.project_configure_command(
+            source=frozen_source_dir,
+            build=project_build_dir,
+            install=install,
+            cxx=tool_files["cxx"],
+            cmake=tool_files["cmake"],
+            ninja=tool_files["ninja"],
+            toolchain=vcpkg_toolchain,
+            installed=vcpkg_installed,
+            triplet="x64-linux",
+            openmp=identity["api_generation"] == "0.4",
+            release_flags=release_flags,
+            interprocedural_optimization=ipo,
+        )
+        executable = adapter_build_dir / binary.name
+        executable.write_bytes(binary.read_bytes())
+        binary.unlink()
+        binary.symlink_to(executable)
         record = frozen.make_build_stamp(
             build_id=build["id"],
             implementation_id=implementation["id"],
             implementation_commit=identity["commit"],
             implementation_tree=identity["tree"],
+            frozen_source_dir=frozen_source_dir,
             source_clean_before=True,
             source_clean_after=True,
             install_prefix=install,
             package_version=identity["package_version"],
             package_files=package_files,
-            adapter_sources=[adapter_source],
-            configure_command=["cmake", "-S", str(evidence)],
+            adapter_sources=adapter_sources,
+            adapter_source_dir=adapter_source_dir,
+            adapter_build_dir=adapter_build_dir,
+            configure_command=configure_command,
+            project_build_dir=project_build_dir,
+            project_configure_command=project_configure_command,
+            configure_release_flags=release_flags,
+            interprocedural_optimization=ipo,
             toolchain=toolchain,
-            executable=binary,
+            executable=executable,
             description=description,
         )
     else:
@@ -189,23 +519,26 @@ def _input_contract(
 ) -> dict[str, object]:
     executable = root / "input-generator"
     executable.write_bytes(b"fixture input generator")
-    identity = {
-        "commit": "e" * 40,
-        "binary_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
-    }
+    stamp = root / "input-generator-stamp"
+    stamp.write_bytes(b"fixture input generator stamp")
+    identity = runner._manifest_generator_identity(manifest)
     input_root = root / "inputs"
     inventory = input_root / manifest["corpus"]["sha256"] / "bundle.json"
+    inventory.parent.mkdir(parents=True, exist_ok=True)
+    if not inventory.exists():
+        inventory.write_bytes(b"fixture inventory\n")
 
     def prepare(*args: object) -> tuple[Path, dict[str, str]]:
         del args
-        inventory.parent.mkdir(parents=True, exist_ok=True)
-        inventory.write_bytes(b"fixture inventory\n")
         return input_root, dict(identity)
 
     return {
         "input_generator": executable,
+        "input_generator_stamp": stamp,
         "input_preparer": prepare,
-        "input_generator_attestor": lambda executable, environment: dict(identity),
+        "input_generator_attestor": lambda manifest, executable, stamp, environment: dict(
+            identity
+        ),
         "input_bundle_attestor": lambda manifest, root, generator: None,
     }
 
@@ -395,33 +728,118 @@ class CampaignRunnerTests(unittest.TestCase):
 
         self.assertEqual(actual, description)
 
-    def test_input_generator_description_is_strict_and_nonzero(self) -> None:
+    def test_bundle_generator_identity_is_strict_and_complete(self) -> None:
         valid = {
-            "generator_commit": "a" * 40,
-            "schema_version": "nlft-input-bundle-1",
+            "implementation_id": "native-input-generator",
+            "commit": "a" * 40,
+            "tree": "b" * 40,
+            "source_inventory_sha256": "c" * 64,
+            "build_identity_sha256": "d" * 64,
+            "dependency_identity_sha256": "e" * 64,
+            "binary_sha256": "f" * 64,
+            "stamp_sha256": "0" * 64,
         }
-        self.assertEqual(
-            runner.parse_input_generator_description(json.dumps(valid)), valid
-        )
-        for encoded in (
-            "{}",
-            '{"generator_commit":"' + "a" * 40 + '","generator_commit":"'
-            + "a" * 40
-            + '","schema_version":"nlft-input-bundle-1"}',
-            json.dumps({**valid, "unknown": 1}),
-            json.dumps({**valid, "generator_commit": "0" * 40}),
-            json.dumps({**valid, "schema_version": "other"}),
+        self.assertEqual(runner._bundle_generator(valid, "generator"), valid)
+        for mutation in (
+            {},
+            {**valid, "unknown": "x"},
+            {**valid, "implementation_id": "native-current"},
+            {**valid, "commit": "0" * 39},
+            {**valid, "build_identity_sha256": "A" * 64},
         ):
-            with self.subTest(encoded=encoded), self.assertRaises(
+            with self.subTest(mutation=mutation), self.assertRaises(
                 runner.CampaignRunError
             ):
-                runner.parse_input_generator_description(encoded)
+                runner._bundle_generator(mutation, "generator")
+
+    def test_input_generator_stamp_is_pinned_to_manifest_and_supplied_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            executable = root / "input-generator"
+            executable.write_bytes(b"generator")
+            stamp_path = root / "input-generator-stamp.json"
+            stamp_path.write_bytes(b"stamp")
+            identity = runner._manifest_generator_identity(manifest)
+            stamp = {
+                "executable": {
+                    "absolute_path": str(executable.resolve()),
+                    "sha256": identity["binary_sha256"],
+                }
+            }
+            with mock.patch.object(
+                runner.generator_contract,
+                "load_and_validate_build_stamp",
+                return_value=stamp,
+            ) as loader, mock.patch.object(
+                runner.generator_contract,
+                "generator_identity",
+                return_value=identity,
+            ):
+                self.assertEqual(
+                    runner.attest_input_generator(
+                        manifest,
+                        executable,
+                        stamp_path,
+                        {"PATH": "/sanitized"},
+                    ),
+                    identity,
+                )
+                call = loader.call_args
+                self.assertEqual(call.args, (stamp_path,))
+                self.assertEqual(
+                    {
+                        key: value
+                        for key, value in call.kwargs.items()
+                        if key != "description_runner"
+                    },
+                    {
+                        "expected_sha256": manifest["input_generator"][
+                            "stamp_sha256"
+                        ],
+                        "expected_commit": manifest["input_generator"]["commit"],
+                        "expected_tree": manifest["input_generator"]["tree"],
+                        "expected_build_identity_sha256": manifest[
+                            "input_generator"
+                        ]["build_identity_sha256"],
+                    },
+                )
+                with mock.patch.object(
+                    runner.generator_contract,
+                    "run_generator_description",
+                    return_value={"description": "ok"},
+                ) as describe:
+                    self.assertEqual(
+                        call.kwargs["description_runner"](executable),
+                        {"description": "ok"},
+                    )
+                    describe.assert_called_once_with(
+                        executable, environment={"PATH": "/sanitized"}
+                    )
+
+            crossed = copy.deepcopy(manifest)
+            crossed["input_generator"]["binary_sha256"] = "7" * 64
+            with mock.patch.object(
+                runner.generator_contract,
+                "load_and_validate_build_stamp",
+                return_value=stamp,
+            ), mock.patch.object(
+                runner.generator_contract,
+                "generator_identity",
+                return_value=identity,
+            ), self.assertRaisesRegex(runner.CampaignRunError, "disagrees"):
+                runner.attest_input_generator(
+                    crossed,
+                    executable,
+                    stamp_path,
+                    {"PATH": "/sanitized"},
+                )
 
     def test_input_inventory_binds_generator_complete_files_and_live_hashes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest, _ = make_fixture(root, case_count=1)
-            generator = {"commit": "a" * 40, "binary_sha256": "b" * 64}
+            generator = runner._manifest_generator_identity(manifest)
             corpus_sha = manifest["corpus"]["sha256"]
             bundle = root / "inputs" / corpus_sha
             case = manifest["cases"][0]
@@ -467,8 +885,7 @@ class CampaignRunnerTests(unittest.TestCase):
                         else None
                     ),
                     "expected_failure": None,
-                    "generator_commit": generator["commit"],
-                    "generator_binary_sha256": generator["binary_sha256"],
+                    "generator": generator,
                 }
                 input_path.with_suffix(".evidence.json").write_text(
                     json.dumps(evidence, separators=(",", ":")) + "\n"
@@ -494,8 +911,7 @@ class CampaignRunnerTests(unittest.TestCase):
                     }
                     for path in files
                 ],
-                "generator_commit": generator["commit"],
-                "generator_binary_sha256": generator["binary_sha256"],
+                "generator": generator,
             }
             (bundle / "bundle.json").write_text(
                 json.dumps(inventory, separators=(",", ":")) + "\n"
@@ -591,6 +1007,31 @@ class CampaignRunnerTests(unittest.TestCase):
                 {"PATH": "/bin", "OMP_DYNAMIC": "FALSE", "OMP_NUM_THREADS": "1"},
                 description_runner=lambda executable, environment: description,
             )
+
+            stamp_value = json.loads(stamp.read_text())
+            mutations = {
+                "configure flags": ("configure_release_flags", ["-O2"]),
+                "effective flags": ("release_flags", ["-O2"]),
+                "dependency set": ("dependency_set_sha256", "0" * 64),
+                "IPO": ("interprocedural_optimization", True),
+                "shared": ("shared_libraries", True),
+                "compiler cache": ("compiler_cache", "ccache"),
+            }
+            for label, (field, value) in mutations.items():
+                changed = copy.deepcopy(build)
+                changed["provenance"]["build"][field] = value
+                with self.subTest(field=label), self.assertRaisesRegex(
+                    runner.CampaignRunError, "toolchain disagrees"
+                ):
+                    runner._attest_frozen_toolchain(stamp_value, changed)
+
+    def test_known_frozen_commit_cannot_bypass_the_closed_matrix_by_alias(self) -> None:
+        implementation = {
+            "id": "renamed-frozen",
+            "git_commit": frozen.frozen_identity("main-0.2")["commit"],
+        }
+        with self.assertRaisesRegex(runner.CampaignRunError, "known frozen commit"):
+            runner._attest_frozen_implementation(implementation)
 
     def test_stamp_and_live_description_mismatches_fail_closed(self) -> None:
         mismatch_fields = (
@@ -871,6 +1312,10 @@ class CampaignRunnerTests(unittest.TestCase):
                 calls += 1
                 return SimpleNamespace(returncode=0)
 
+            inputs = _input_contract(root, manifest)
+            inputs["input_preparer"] = lambda *args: self.fail(
+                "no-op resume must not regenerate the common-input bundle"
+            )
             count = runner.run_campaign(
                 manifest_path,
                 harnesses,
@@ -883,7 +1328,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 attestor=lambda *_: None,
                 description_runner=description_runner,
                 subprocess_runner=execute,
-                **_input_contract(root, manifest),
+                **inputs,
             )
             unchanged = output.read_bytes()
 
@@ -895,7 +1340,7 @@ class CampaignRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest, _ = make_fixture(root, case_count=1)
-            manifest["comparisons"] = [manifest["comparisons"][0]]
+            manifest["comparisons"] = [manifest["comparisons"][2]]
             implementation = manifest["implementations"][1]
             build = manifest["builds"][1]
             binary = root / "openmp"
@@ -1004,6 +1449,65 @@ class CampaignRunnerTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(), original)
             self.assertEqual(list(root.glob(".*.delta.*")), [])
             self.assertEqual(list(root.glob(".*.stage.*")), [])
+
+    def test_multiprocess_publication_serializes_same_and_distinct_leaves(self) -> None:
+        context = multiprocessing.get_context("fork")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            manifest_path, output = write_campaign(root, manifest, [])
+            output.unlink()
+            rows = [
+                make_row(manifest, manifest["runs"][index], manifest["cases"][0], "inverse_only")
+                for index in (0, 1)
+            ]
+            deltas = []
+            for index, row in enumerate(rows):
+                path = root / f"delta-{index}.jsonl"
+                path.write_text(json.dumps(row, sort_keys=True) + "\n")
+                deltas.append(path)
+
+            def race(delta_paths: list[Path], keys: list[tuple[str, str, str]]) -> list[str]:
+                gate = context.Barrier(2)
+                results = context.Queue()
+                processes = [
+                    context.Process(
+                        target=_publish_worker,
+                        args=(
+                            str(manifest_path),
+                            str(output),
+                            str(delta),
+                            key,
+                            gate,
+                            results,
+                        ),
+                    )
+                    for delta, key in zip(delta_paths, keys, strict=True)
+                ]
+                for process in processes:
+                    process.start()
+                for process in processes:
+                    process.join(10)
+                    self.assertFalse(process.is_alive(), "publication process deadlocked")
+                    self.assertEqual(process.exitcode, 0)
+                return sorted(results.get(timeout=1) for _ in processes)
+
+            first_key = (rows[0]["run_id"], rows[0]["case_id"], rows[0]["scope"])
+            same_results = race([deltas[0], deltas[0]], [first_key, first_key])
+            self.assertEqual(same_results.count("ok"), 1)
+            self.assertEqual(
+                sum("refusing to overwrite" in result for result in same_results), 1
+            )
+
+            output.unlink()
+            second_key = (rows[1]["run_id"], rows[1]["case_id"], rows[1]["scope"])
+            self.assertEqual(
+                race(deltas, [first_key, second_key]), ["ok", "ok"]
+            )
+            published = contract.load_campaign(
+                manifest_path, output, allow_partial=True
+            )
+            self.assertEqual(len(published.rows), 2)
 
     def test_existing_invalid_output_fails_before_execution(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

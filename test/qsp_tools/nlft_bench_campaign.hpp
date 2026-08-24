@@ -17,6 +17,8 @@
 
 #include <fmt/format.h>
 
+#include "config/config.hpp"
+
 #include "nlft.hpp"
 #include "nlft_bench_hash.hpp"
 #include "nlft_bench_io.hpp"

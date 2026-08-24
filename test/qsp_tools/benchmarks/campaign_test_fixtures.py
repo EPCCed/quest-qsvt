@@ -78,6 +78,9 @@ def _build_provenance(task_runtime: str, marker: str) -> dict[str, Any]:
             "build_type": "Release",
             "configure_release_flags": ["-O3", "-DNDEBUG"],
             "release_flags": ["-O3", "-DNDEBUG"],
+            "interprocedural_optimization": False,
+            "shared_libraries": False,
+            "compiler_cache": "none",
             "dependency_set_sha256": marker * 64,
             "cmake_generator": "Ninja",
             "vcpkg_toolchain_file": "/opt/vcpkg/scripts/buildsystems/vcpkg.cmake",
@@ -171,7 +174,11 @@ def generation_capability_fixtures() -> dict[str, dict[str, Any]]:
             "executor_kinds": ["openmp"],
             "correctness": list(contract.CORRECTNESS_FIELDS),
             "resource_policy": list(contract.RESOURCE_POLICY_FIELDS),
-            "task_policy": list(contract.TASK_POLICY_FIELDS),
+            "task_policy": [
+                "coefficient_cutoff",
+                "weiss_pointwise_cutoff",
+                "weiss_residual_pair_cutoff",
+            ],
         },
     }
 
@@ -445,6 +452,16 @@ def make_fixture(
     manifest = {
         "schema_version": contract.SCHEMA_VERSION,
         "campaign_id": "unit-test-campaign",
+        "input_generator": {
+            "implementation_id": "native-input-generator",
+            "commit": "e" * 40,
+            "tree": "d" * 40,
+            "source_inventory_sha256": "c" * 64,
+            "build_identity_sha256": "b" * 64,
+            "dependency_identity_sha256": "a" * 64,
+            "binary_sha256": "9" * 64,
+            "stamp_sha256": "8" * 64,
+        },
         "corpus": {
             "path": corpus_path.name,
             "sha256": _sha256(corpus_bytes),

@@ -26,6 +26,21 @@
 #ifndef QUEST_QSVT_BENCH_GENERATOR_COMMIT
 #error "nlft_bench_input_generator requires its exact Git commit"
 #endif
+#ifndef QUEST_QSVT_BENCH_GENERATOR_TREE
+#error "nlft_bench_input_generator requires its exact Git tree"
+#endif
+#ifndef QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256
+#error "nlft_bench_input_generator requires its tracked source inventory"
+#endif
+#ifndef QUEST_QSVT_BENCH_GENERATOR_BUILD_IDENTITY_SHA256
+#error "nlft_bench_input_generator requires its build identity"
+#endif
+#ifndef QUEST_QSVT_BENCH_GENERATOR_DEPENDENCY_IDENTITY_SHA256
+#error "nlft_bench_input_generator requires its dependency identity"
+#endif
+#ifndef QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD
+#error "nlft_bench_input_generator requires its attestation mode"
+#endif
 
 namespace {
 
@@ -39,8 +54,14 @@ struct CliArgs {
 	std::filesystem::path corpus;
 	std::filesystem::path output_root;
 	std::string corpus_sha256;
+	std::string generator_implementation_id;
 	std::string generator_commit;
+	std::string generator_tree;
+	std::string generator_source_inventory_sha256;
+	std::string generator_build_identity_sha256;
+	std::string generator_dependency_identity_sha256;
 	std::string generator_binary_sha256;
+	std::string generator_build_stamp_sha256;
 };
 
 void configure_cli(CLI::App& app, CliArgs& args) {
@@ -48,9 +69,38 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	app.add_option("--corpus", args.corpus)->required()->check(CLI::ExistingFile);
 	app.add_option("--output-root", args.output_root)->required();
 	app.add_option("--corpus-sha256", args.corpus_sha256)->required();
+	app.add_option("--generator-implementation-id",
+	               args.generator_implementation_id)
+			->required();
 	app.add_option("--generator-commit", args.generator_commit)->required();
+	app.add_option("--generator-tree", args.generator_tree)->required();
+	app.add_option("--generator-source-inventory-sha256",
+	               args.generator_source_inventory_sha256)
+			->required();
+	app.add_option("--generator-build-identity-sha256",
+	               args.generator_build_identity_sha256)
+			->required();
+	app.add_option("--generator-dependency-identity-sha256",
+	               args.generator_dependency_identity_sha256)
+			->required();
 	app.add_option("--generator-binary-sha256", args.generator_binary_sha256)
 			->required();
+	app.add_option("--generator-build-stamp-sha256",
+	               args.generator_build_stamp_sha256)
+			->required();
+}
+
+[[nodiscard]] auto generator_identity(CliArgs const& cli)
+		-> test::nlft_bench::input_bundle::GeneratorIdentity {
+	return {
+			.implementation_id = cli.generator_implementation_id,
+			.commit = cli.generator_commit,
+			.tree = cli.generator_tree,
+			.source_inventory_sha256 = cli.generator_source_inventory_sha256,
+			.build_identity_sha256 = cli.generator_build_identity_sha256,
+			.dependency_identity_sha256 = cli.generator_dependency_identity_sha256,
+			.binary_sha256 = cli.generator_binary_sha256,
+			.stamp_sha256 = cli.generator_build_stamp_sha256};
 }
 
 template <typename Laurent>
@@ -155,9 +205,7 @@ template <typename Poly>
 		std::optional<test::nlft_bench::CompletionResourceEvidence> resource,
 		std::optional<test::nlft_bench::input_bundle::ExpectedFailure> failure,
 		CliArgs const& cli) -> std::expected<void, std::string> {
-	auto const generator = test::nlft_bench::input_bundle::GeneratorIdentity{
-			.commit = cli.generator_commit,
-			.binary_sha256 = cli.generator_binary_sha256};
+	auto const generator = generator_identity(cli);
 	return test::nlft_bench::input_bundle::write(
 			root,
 			{.identity = identity,
@@ -166,8 +214,7 @@ template <typename Poly>
 	     .reference_authority = std::move(reference_authority),
 	     .resource_policy = std::move(resource),
 	     .expected_failure = std::move(failure),
-	     .generator_commit = cli.generator_commit,
-	     .generator_binary_sha256 = cli.generator_binary_sha256},
+	     .generator = generator},
 			generator);
 }
 
@@ -470,9 +517,7 @@ struct StagingCleanup {
 		std::span<std::string const> case_ids,
 		std::span<std::string const> entry_ids)
 		-> std::expected<void, std::string> {
-	auto const generator = test::nlft_bench::input_bundle::GeneratorIdentity{
-			.commit = cli.generator_commit,
-			.binary_sha256 = cli.generator_binary_sha256};
+	auto const generator = generator_identity(cli);
 	auto inventory = test::nlft_bench::input_bundle::read_inventory(
 			root, cli.corpus_sha256, generator, case_ids, entry_ids);
 	if (!inventory) {
@@ -583,9 +628,20 @@ struct StagingCleanup {
 
 int main(int argc, char* argv[]) {
 	if (argc == 2 && std::string_view{argv[1]} == "--describe-generator") {
-		fmt::print("{{\"generator_commit\":\"{}\",\"schema_version\":\"{}\"}}\n",
-		           QUEST_QSVT_BENCH_GENERATOR_COMMIT,
-		           test::nlft_bench::input_bundle::inventory_schema_version);
+		fmt::print(
+				"{{\"attested_build\":{},\"build_identity_sha256\":\"{}\","
+				"\"cplusplus\":{},"
+				"\"dependency_identity_sha256\":\"{}\","
+				"\"generator_commit\":\"{}\",\"generator_tree\":\"{}\","
+				"\"input_schema_version\":\"{}\","
+				"\"schema_version\":\"nlft-input-generator-description-1\","
+				"\"source_inventory_sha256\":\"{}\"}}\n",
+				QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD != 0,
+				QUEST_QSVT_BENCH_GENERATOR_BUILD_IDENTITY_SHA256, __cplusplus,
+				QUEST_QSVT_BENCH_GENERATOR_DEPENDENCY_IDENTITY_SHA256,
+				QUEST_QSVT_BENCH_GENERATOR_COMMIT, QUEST_QSVT_BENCH_GENERATOR_TREE,
+				test::nlft_bench::input_bundle::inventory_schema_version,
+				QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256);
 		return 0;
 	}
 	auto cli = CliArgs{};
@@ -598,9 +654,19 @@ int main(int argc, char* argv[]) {
 	}
 	auto corpus_hash = test::nlft_bench::sha256_file(cli.corpus);
 	if (!corpus_hash || *corpus_hash != cli.corpus_sha256 ||
+	    cli.generator_implementation_id != "native-input-generator" ||
 	    cli.generator_commit != QUEST_QSVT_BENCH_GENERATOR_COMMIT ||
+	    cli.generator_tree != QUEST_QSVT_BENCH_GENERATOR_TREE ||
+	    cli.generator_source_inventory_sha256 !=
+	        QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256 ||
+	    cli.generator_build_identity_sha256 !=
+	        QUEST_QSVT_BENCH_GENERATOR_BUILD_IDENTITY_SHA256 ||
+	    cli.generator_dependency_identity_sha256 !=
+	        QUEST_QSVT_BENCH_GENERATOR_DEPENDENCY_IDENTITY_SHA256 ||
 	    !test::nlft_bench::input_bundle::detail::lowercase_hex(
 					cli.generator_commit, 40) ||
+	    !test::nlft_bench::input_bundle::detail::valid_generator(
+					generator_identity(cli)) ||
 	    !test::nlft_bench::input_bundle::detail::lowercase_hex(
 					cli.generator_binary_sha256, 64)) {
 		fmt::print(stderr, "generator identity mismatch\n");
@@ -639,9 +705,7 @@ int main(int argc, char* argv[]) {
 	std::ranges::transform(corpus->cases, std::back_inserter(case_ids),
 	                       [](auto const& item) { return item.case_id; });
 	auto const entries = inventory_tokens(corpus->cases);
-	auto const generator = test::nlft_bench::input_bundle::GeneratorIdentity{
-			.commit = cli.generator_commit,
-			.binary_sha256 = cli.generator_binary_sha256};
+	auto const generator = generator_identity(cli);
 	auto inventory = test::nlft_bench::input_bundle::Inventory{
 			.corpus_sha256 = cli.corpus_sha256,
 			.ordered_case_ids_sha256 =
@@ -651,8 +715,7 @@ int main(int argc, char* argv[]) {
 			.entry_count =
 					test::nlft_bench::input_bundle::detail::count_u64(entries.size()),
 			.files = {},
-			.generator_commit = cli.generator_commit,
-			.generator_binary_sha256 = cli.generator_binary_sha256};
+			.generator = generator};
 	auto files = inventory_files(*staging, cli.corpus_sha256);
 	if (!files) {
 		fmt::print(stderr, "{}\n", files.error());

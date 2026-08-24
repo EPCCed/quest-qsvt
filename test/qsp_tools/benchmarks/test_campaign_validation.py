@@ -35,6 +35,38 @@ class CampaignValidationTests(unittest.TestCase):
         self.assertEqual(campaign.rows[0]["median_ns"], 100)
         self.assertEqual(campaign.rows[0]["mad_ns"], 20)
 
+    def test_manifest_closes_the_independent_input_generator_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(root, case_count=1)
+            manifest["input_generator"] = {
+                "implementation_id": "native-input-generator",
+                "commit": "a" * 40,
+                "tree": "b" * 40,
+                "source_inventory_sha256": "c" * 64,
+                "build_identity_sha256": "d" * 64,
+                "dependency_identity_sha256": "e" * 64,
+                "binary_sha256": "f" * 64,
+                "stamp_sha256": "0" * 64,
+            }
+            campaign = self._load(root, manifest, rows, allow_partial=False)
+            self.assertEqual(
+                campaign.manifest["input_generator"]["implementation_id"],
+                "native-input-generator",
+            )
+
+            crossed = copy.deepcopy(manifest)
+            crossed["input_generator"]["implementation_id"] = "native-current"
+            with self.assertRaisesRegex(
+                contract.ValidationError, "input generator implementation"
+            ):
+                self._load(root, crossed, rows, allow_partial=False)
+
+            unknown = copy.deepcopy(manifest)
+            unknown["input_generator"]["unexpected"] = "x"
+            with self.assertRaisesRegex(contract.ValidationError, "unexpected"):
+                self._load(root, unknown, rows, allow_partial=False)
+
     def test_scope_contracts_have_fixed_setup_timed_and_post_stages(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -190,6 +222,12 @@ class CampaignValidationTests(unittest.TestCase):
                 "openmp_cmake_flag": (
                     "openmp_cmake_flag",
                     "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON",
+                ),
+                "shared_libraries": ("shared_libraries", True),
+                "compiler_cache": ("compiler_cache", "ccache"),
+                "interprocedural_optimization": (
+                    "interprocedural_optimization",
+                    "false",
                 ),
             }
             for message, (field, value) in mutations.items():

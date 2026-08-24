@@ -722,6 +722,7 @@ qsp_add_test_headers(
 	nlft_bench_campaign.hpp
 	nlft_bench_models.hpp
 	nlft_bench_io.hpp
+	nlft_bench_schema_io.hpp
 )
 target_link_libraries(
 	nlft_bench_harness
@@ -742,6 +743,13 @@ if(OpenMP_CXX_FOUND)
 endif()
 
 add_executable(nlft_bench_input_generator)
+set(nlft_bench_generator_source_guard
+	"${CMAKE_CURRENT_SOURCE_DIR}/VerifyNlftBenchGeneratorSource.cmake")
+option(
+	QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD
+	"Require an immutable, externally stamped NLFT input-generator build"
+	OFF
+)
 execute_process(
 	COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
 	WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
@@ -750,13 +758,107 @@ execute_process(
 	OUTPUT_STRIP_TRAILING_WHITESPACE
 	ERROR_QUIET
 )
+execute_process(
+	COMMAND "${GIT_EXECUTABLE}" rev-parse "HEAD^{tree}"
+	WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+	RESULT_VARIABLE nlft_bench_git_tree_result
+	OUTPUT_VARIABLE nlft_bench_generator_tree
+	OUTPUT_STRIP_TRAILING_WHITESPACE
+	ERROR_QUIET
+)
+execute_process(
+	COMMAND "${GIT_EXECUTABLE}" ls-tree -r --full-tree HEAD
+	WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+	RESULT_VARIABLE nlft_bench_git_inventory_result
+	OUTPUT_VARIABLE nlft_bench_generator_inventory
+	ERROR_QUIET
+)
+string(SHA256 nlft_bench_generator_inventory_sha256
+	"${nlft_bench_generator_inventory}")
 string(LENGTH "${nlft_bench_generator_commit}" nlft_bench_generator_commit_length)
+string(LENGTH "${nlft_bench_generator_tree}" nlft_bench_generator_tree_length)
 if(NOT nlft_bench_git_result EQUAL 0 OR
+	NOT nlft_bench_git_tree_result EQUAL 0 OR
+	NOT nlft_bench_git_inventory_result EQUAL 0 OR
 	NOT nlft_bench_generator_commit MATCHES "^[0-9a-f]+$" OR
-	NOT nlft_bench_generator_commit_length EQUAL 40)
+	NOT nlft_bench_generator_commit_length EQUAL 40 OR
+	NOT nlft_bench_generator_tree MATCHES "^[0-9a-f]+$" OR
+	NOT nlft_bench_generator_tree_length EQUAL 40)
 	message(
 		FATAL_ERROR
-			"nlft_bench_input_generator requires an exact lowercase Git HEAD")
+			"nlft_bench_input_generator requires an exact Git commit and tree")
+endif()
+if(QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD)
+	foreach(required_generator_identity IN ITEMS
+			QUEST_QSVT_BENCH_GENERATOR_EXPECTED_COMMIT
+			QUEST_QSVT_BENCH_GENERATOR_EXPECTED_TREE
+			QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256
+			QUEST_QSVT_BENCH_GENERATOR_BUILD_IDENTITY_SHA256
+			QUEST_QSVT_BENCH_GENERATOR_DEPENDENCY_IDENTITY_SHA256)
+		if(NOT DEFINED ${required_generator_identity} OR
+			"${${required_generator_identity}}" STREQUAL "")
+			message(FATAL_ERROR
+				"attested generator build lacks ${required_generator_identity}")
+		endif()
+	endforeach()
+	set(nlft_bench_generator_attested_build 1)
+	set(nlft_bench_generator_attested_json true)
+else()
+	set(QUEST_QSVT_BENCH_GENERATOR_EXPECTED_COMMIT
+		"${nlft_bench_generator_commit}")
+	set(QUEST_QSVT_BENCH_GENERATOR_EXPECTED_TREE
+		"${nlft_bench_generator_tree}")
+	set(QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256
+		"${nlft_bench_generator_inventory_sha256}")
+	set(QUEST_QSVT_BENCH_GENERATOR_BUILD_IDENTITY_SHA256
+		"0000000000000000000000000000000000000000000000000000000000000000")
+	set(QUEST_QSVT_BENCH_GENERATOR_DEPENDENCY_IDENTITY_SHA256
+		"0000000000000000000000000000000000000000000000000000000000000000")
+	set(nlft_bench_generator_attested_build 0)
+	set(nlft_bench_generator_attested_json false)
+endif()
+foreach(generator_identity IN ITEMS
+		QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256
+		QUEST_QSVT_BENCH_GENERATOR_BUILD_IDENTITY_SHA256
+		QUEST_QSVT_BENCH_GENERATOR_DEPENDENCY_IDENTITY_SHA256)
+	string(LENGTH "${${generator_identity}}" generator_identity_length)
+	if(NOT ${generator_identity} MATCHES "^[0-9a-f]+$" OR
+		NOT generator_identity_length EQUAL 64)
+		message(FATAL_ERROR "${generator_identity} must be a lowercase SHA-256")
+	endif()
+endforeach()
+if(QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD)
+	execute_process(
+		COMMAND
+			"${CMAKE_COMMAND}"
+			"-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+			"-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+			"-DEXPECTED_COMMIT=${QUEST_QSVT_BENCH_GENERATOR_EXPECTED_COMMIT}"
+			"-DEXPECTED_TREE=${QUEST_QSVT_BENCH_GENERATOR_EXPECTED_TREE}"
+			"-DEXPECTED_INVENTORY_SHA256=${QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256}"
+			-DATTESTED_BUILD=ON
+			-P "${nlft_bench_generator_source_guard}"
+		RESULT_VARIABLE nlft_bench_generator_source_result
+	)
+	if(NOT nlft_bench_generator_source_result EQUAL 0)
+		message(FATAL_ERROR
+			"nlft_bench_input_generator source attestation failed at configure time")
+	endif()
+	add_custom_target(
+		nlft_bench_input_generator_source_guard
+		COMMAND
+			"${CMAKE_COMMAND}"
+			"-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+			"-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+			"-DEXPECTED_COMMIT=${QUEST_QSVT_BENCH_GENERATOR_EXPECTED_COMMIT}"
+			"-DEXPECTED_TREE=${QUEST_QSVT_BENCH_GENERATOR_EXPECTED_TREE}"
+			"-DEXPECTED_INVENTORY_SHA256=${QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256}"
+			-DATTESTED_BUILD=ON
+			-P "${nlft_bench_generator_source_guard}"
+		VERBATIM
+	)
+	add_dependencies(nlft_bench_input_generator
+		nlft_bench_input_generator_source_guard)
 endif()
 target_sources(
 	nlft_bench_input_generator
@@ -766,6 +868,11 @@ target_compile_definitions(
 	nlft_bench_input_generator
 	PRIVATE
 		"QUEST_QSVT_BENCH_GENERATOR_COMMIT=\"${nlft_bench_generator_commit}\""
+		"QUEST_QSVT_BENCH_GENERATOR_TREE=\"${nlft_bench_generator_tree}\""
+		"QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256=\"${nlft_bench_generator_inventory_sha256}\""
+		"QUEST_QSVT_BENCH_GENERATOR_BUILD_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_GENERATOR_BUILD_IDENTITY_SHA256}\""
+		"QUEST_QSVT_BENCH_GENERATOR_DEPENDENCY_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_GENERATOR_DEPENDENCY_IDENTITY_SHA256}\""
+		"QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD=${nlft_bench_generator_attested_build}"
 )
 target_link_libraries(
 	nlft_bench_input_generator
@@ -784,6 +891,33 @@ target_link_libraries(
 if(OpenMP_CXX_FOUND)
 	target_link_libraries(nlft_bench_input_generator PRIVATE OpenMP::OpenMP_CXX)
 endif()
+if(QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD)
+	foreach(generator_guard_phase IN ITEMS PRE_LINK POST_BUILD)
+		add_custom_command(
+			TARGET nlft_bench_input_generator
+			${generator_guard_phase}
+			COMMAND
+				"${CMAKE_COMMAND}"
+				"-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+				"-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+				"-DEXPECTED_COMMIT=${QUEST_QSVT_BENCH_GENERATOR_EXPECTED_COMMIT}"
+				"-DEXPECTED_TREE=${QUEST_QSVT_BENCH_GENERATOR_EXPECTED_TREE}"
+				"-DEXPECTED_INVENTORY_SHA256=${QUEST_QSVT_BENCH_GENERATOR_SOURCE_INVENTORY_SHA256}"
+				-DATTESTED_BUILD=ON
+				-P "${nlft_bench_generator_source_guard}"
+			VERBATIM
+		)
+	endforeach()
+endif()
+add_test(
+	NAME unittests.nlft_bench_campaign.describe_generator
+	COMMAND nlft_bench_input_generator --describe-generator
+)
+set_tests_properties(
+	unittests.nlft_bench_campaign.describe_generator
+	PROPERTIES PASS_REGULAR_EXPRESSION
+		   "\"attested_build\":${nlft_bench_generator_attested_json}.*\"schema_version\":\"nlft-input-generator-description-1\""
+)
 add_test(
 	NAME unittests.nlft_bench_campaign.describe_build
 	COMMAND nlft_bench_harness --describe-build
@@ -801,11 +935,13 @@ target_sources(
 		nlft_bench_campaign_tests.cpp
 		nlft_bench_contract_header_check.cpp
 		nlft_bench_exchange_header_check.cpp
+		nlft_bench_executor_header_check.cpp
 		nlft_bench_hash_header_check.cpp
 		nlft_bench_immutable_io_header_check.cpp
 		nlft_bench_input_bundle_header_check.cpp
 		nlft_bench_measurement_header_check.cpp
 		nlft_bench_oracle_header_check.cpp
+		nlft_bench_schema_io_header_check.cpp
 )
 qsp_add_test_headers(
 	unit_tests_nlft_bench_campaign
@@ -813,6 +949,7 @@ qsp_add_test_headers(
 	nlft_bench_campaign.hpp
 	nlft_bench_contract.hpp
 	nlft_bench_exchange.hpp
+	nlft_bench_executor.hpp
 	nlft_bench_hash.hpp
 	nlft_bench_immutable_io.hpp
 	nlft_bench_input_bundle.hpp

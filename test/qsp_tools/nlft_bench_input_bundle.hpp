@@ -30,8 +30,14 @@ inline constexpr auto attested_reference_authority = "attested-current-api-v1";
 inline constexpr auto inventory_schema_version = "nlft-input-bundle-1";
 
 struct GeneratorIdentity {
+	std::string implementation_id;
 	std::string commit;
+	std::string tree;
+	std::string source_inventory_sha256;
+	std::string build_identity_sha256;
+	std::string dependency_identity_sha256;
 	std::string binary_sha256;
+	std::string stamp_sha256;
 	friend auto operator==(GeneratorIdentity const&, GeneratorIdentity const&)
 			-> bool = default;
 };
@@ -52,8 +58,7 @@ struct Evidence {
 	std::optional<std::string> reference_authority;
 	std::optional<CompletionResourceEvidence> resource_policy;
 	std::optional<ExpectedFailure> expected_failure;
-	std::string generator_commit;
-	std::string generator_binary_sha256;
+	GeneratorIdentity generator;
 	friend auto operator==(Evidence const&, Evidence const&) -> bool = default;
 };
 
@@ -77,8 +82,7 @@ struct Inventory {
 	std::string ordered_entry_ids_sha256;
 	std::uint64_t entry_count = 0;
 	std::vector<FileRecord> files;
-	std::string generator_commit;
-	std::string generator_binary_sha256;
+	GeneratorIdentity generator;
 	friend auto operator==(Inventory const&, Inventory const&) -> bool = default;
 };
 
@@ -115,6 +119,27 @@ struct meta<test::nlft_bench::CompletionResourceEvidence> {
 };
 
 template <>
+struct meta<test::nlft_bench::input_bundle::GeneratorIdentity> {
+	using T = test::nlft_bench::input_bundle::GeneratorIdentity;
+	static constexpr auto value = object("implementation_id",
+	                                     &T::implementation_id,
+	                                     "commit",
+	                                     &T::commit,
+	                                     "tree",
+	                                     &T::tree,
+	                                     "source_inventory_sha256",
+	                                     &T::source_inventory_sha256,
+	                                     "build_identity_sha256",
+	                                     &T::build_identity_sha256,
+	                                     "dependency_identity_sha256",
+	                                     &T::dependency_identity_sha256,
+	                                     "binary_sha256",
+	                                     &T::binary_sha256,
+	                                     "stamp_sha256",
+	                                     &T::stamp_sha256);
+};
+
+template <>
 struct meta<test::nlft_bench::input_bundle::ExpectedFailure> {
 	using T = test::nlft_bench::input_bundle::ExpectedFailure;
 	static constexpr auto value =
@@ -138,10 +163,8 @@ struct meta<test::nlft_bench::input_bundle::Evidence> {
 	                                     &T::resource_policy,
 	                                     "expected_failure",
 	                                     &T::expected_failure,
-	                                     "generator_commit",
-	                                     &T::generator_commit,
-	                                     "generator_binary_sha256",
-	                                     &T::generator_binary_sha256);
+	                                     "generator",
+	                                     &T::generator);
 };
 
 template <>
@@ -165,10 +188,8 @@ struct meta<test::nlft_bench::input_bundle::Inventory> {
 	                                     &T::entry_count,
 	                                     "files",
 	                                     &T::files,
-	                                     "generator_commit",
-	                                     &T::generator_commit,
-	                                     "generator_binary_sha256",
-	                                     &T::generator_binary_sha256);
+	                                     "generator",
+	                                     &T::generator);
 };
 
 }  // namespace glz
@@ -211,6 +232,17 @@ namespace detail {
 	return !value.empty() && std::ranges::all_of(value, [](unsigned char ch) {
 		return ch >= 0x21U && ch <= 0x7eU;
 	});
+}
+
+[[nodiscard]] inline auto valid_generator(
+		GeneratorIdentity const& value) noexcept -> bool {
+	return value.implementation_id == "native-input-generator" &&
+	       lowercase_hex(value.commit, 40) && lowercase_hex(value.tree, 40) &&
+	       lowercase_hex(value.source_inventory_sha256, 64) &&
+	       lowercase_hex(value.build_identity_sha256, 64) &&
+	       lowercase_hex(value.dependency_identity_sha256, 64) &&
+	       lowercase_hex(value.binary_sha256, 64) &&
+	       lowercase_hex(value.stamp_sha256, 64);
 }
 
 [[nodiscard]] inline auto portable_relative_path(std::string_view value)
@@ -266,11 +298,8 @@ namespace detail {
 	if (evidence.schema_version != schema_version ||
 	    evidence.identity != expected_identity ||
 	    !lowercase_hex(evidence.input_sha256, 64) ||
-	    !lowercase_hex(evidence.generator_commit, 40) ||
-	    !lowercase_hex(evidence.generator_binary_sha256, 64) ||
-	    evidence.generator_commit != expected_generator.commit ||
-	    evidence.generator_binary_sha256 != expected_generator.binary_sha256 ||
-	    !paired_reference ||
+	    !valid_generator(evidence.generator) ||
+	    evidence.generator != expected_generator || !paired_reference ||
 	    (evidence.reference_sha256 &&
 	     !lowercase_hex(*evidence.reference_sha256, 64)) ||
 	    (evidence.reference_authority &&
@@ -433,10 +462,7 @@ template <typename Value>
 	    inventory.ordered_entry_ids_sha256 !=
 	        ordered_identity_sha256(ordered_entry_ids) ||
 	    inventory.entry_count != expected_count ||
-	    inventory.generator_commit != generator.commit ||
-	    inventory.generator_binary_sha256 != generator.binary_sha256 ||
-	    !detail::lowercase_hex(inventory.generator_commit, 40) ||
-	    !detail::lowercase_hex(inventory.generator_binary_sha256, 64)) {
+	    inventory.generator != generator || !detail::valid_generator(generator)) {
 		return std::unexpected("input inventory identity is invalid");
 	}
 	return {};

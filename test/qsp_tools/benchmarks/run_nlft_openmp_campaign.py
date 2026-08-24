@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ from typing import Any
 
 import campaign_validation as contract
 import frozen_adapter_contract as frozen_adapter
+import input_generator_contract as generator_contract
 
 
 _AMBIENT_BUILD_VARIABLES = {
@@ -85,7 +87,16 @@ _BUILD_STAMP_KEYS = {
     "describe",
 }
 _EXECUTABLE_IDENTITY_KEYS = {"absolute_path", "sha256"}
-_INPUT_GENERATOR_DESCRIPTION_KEYS = {"generator_commit", "schema_version"}
+_BUNDLE_GENERATOR_KEYS = {
+    "implementation_id",
+    "commit",
+    "tree",
+    "source_inventory_sha256",
+    "build_identity_sha256",
+    "dependency_identity_sha256",
+    "binary_sha256",
+    "stamp_sha256",
+}
 _INPUT_INVENTORY_KEYS = {
     "schema_version",
     "corpus_sha256",
@@ -93,8 +104,7 @@ _INPUT_INVENTORY_KEYS = {
     "ordered_entry_ids_sha256",
     "entry_count",
     "files",
-    "generator_commit",
-    "generator_binary_sha256",
+    "generator",
 }
 _INPUT_EVIDENCE_KEYS = {
     "schema_version",
@@ -104,8 +114,7 @@ _INPUT_EVIDENCE_KEYS = {
     "reference_authority",
     "resource_policy",
     "expected_failure",
-    "generator_commit",
-    "generator_binary_sha256",
+    "generator",
 }
 _INPUT_IDENTITY_KEYS = {"corpus_sha256", "case_id", "scope_id", "degree"}
 _INPUT_RESOURCE_KEYS = {
@@ -393,55 +402,38 @@ def run_build_description(
     return parse_build_description(completed.stdout)
 
 
-def parse_input_generator_description(encoded: str) -> dict[str, str]:
-    """Parse the exact common-input generator identity endpoint."""
-
-    try:
-        value = json.loads(encoded, object_pairs_hook=contract._strict_object)
-    except (json.JSONDecodeError, contract.ValidationError) as error:
-        raise CampaignRunError(
-            f"cannot parse input-generator description: {error}"
-        ) from error
-    description = _exact_object(
-        value, _INPUT_GENERATOR_DESCRIPTION_KEYS, "input-generator description"
-    )
-    commit = _nonempty_string(
-        description["generator_commit"], "input-generator commit"
-    )
-    if re.fullmatch(r"[0-9a-f]{40}", commit) is None or commit == "0" * 40:
-        raise CampaignRunError("input-generator commit is not an attested Git commit")
-    if description["schema_version"] != _INPUT_INVENTORY_SCHEMA:
-        raise CampaignRunError("input-generator schema is unsupported")
-    return description
-
-
 def attest_input_generator(
-    executable: Path, environment: dict[str, str]
+    manifest: dict[str, Any],
+    executable: Path,
+    build_stamp: Path,
+    environment: dict[str, str],
 ) -> dict[str, str]:
-    """Hash and execute the generator, rejecting mutation across attestation."""
+    """Validate the externally pinned generator stamp and its live binary."""
 
-    executable = executable.resolve()
-    binary_sha256 = _sha256_file(executable, "input generator")
+    descriptor = manifest["input_generator"]
     try:
-        completed = subprocess.run(
-            [str(executable), "--describe-generator"],
-            env=environment,
-            capture_output=True,
-            text=True,
+        stamp = generator_contract.load_and_validate_build_stamp(
+            build_stamp,
+            expected_sha256=descriptor["stamp_sha256"],
+            expected_commit=descriptor["commit"],
+            expected_tree=descriptor["tree"],
+            expected_build_identity_sha256=descriptor["build_identity_sha256"],
+            description_runner=lambda path: generator_contract.run_generator_description(
+                path, environment=environment
+            ),
         )
-    except OSError as error:
-        raise CampaignRunError(f"cannot execute input generator: {error}") from error
-    if completed.returncode != 0:
+        identity = generator_contract.generator_identity(
+            stamp, stamp_sha256=descriptor["stamp_sha256"]
+        )
+    except (generator_contract.GeneratorStampError, OSError) as error:
+        raise CampaignRunError(f"input generator build stamp is invalid: {error}") from error
+    expected = _manifest_generator_identity(manifest)
+    stamped_executable = Path(stamp["executable"]["absolute_path"]).resolve()
+    if identity != expected or stamped_executable != executable.resolve():
         raise CampaignRunError(
-            f"input generator description exited with status {completed.returncode}"
+            "input generator stamp disagrees with the manifest or supplied executable"
         )
-    description = parse_input_generator_description(completed.stdout)
-    if _sha256_file(executable, "input generator") != binary_sha256:
-        raise CampaignRunError("input generator changed during attestation")
-    return {
-        "commit": description["generator_commit"],
-        "binary_sha256": binary_sha256,
-    }
+    return _bundle_generator(identity, "attested input generator")
 
 
 def _input_case_key(value: str) -> str:
@@ -566,6 +558,31 @@ def _validate_input_evidence_shape(
         raise CampaignRunError("non-forward evidence has a reference")
 
 
+def _bundle_generator(value: Any, where: str) -> dict[str, str]:
+    generator = _exact_object(value, _BUNDLE_GENERATOR_KEYS, where)
+    if generator["implementation_id"] != "native-input-generator":
+        raise CampaignRunError(f"{where} implementation is unsupported")
+    for key in ("commit", "tree"):
+        text = _nonempty_string(generator[key], f"{where}.{key}")
+        if re.fullmatch(r"[0-9a-f]{40}", text) is None:
+            raise CampaignRunError(f"{where}.{key} is not a lowercase Git identity")
+    for key in (
+        "source_inventory_sha256",
+        "build_identity_sha256",
+        "dependency_identity_sha256",
+        "binary_sha256",
+        "stamp_sha256",
+    ):
+        _sha256(generator[key], f"{where}.{key}")
+    return generator
+
+
+def _manifest_generator_identity(manifest: dict[str, Any]) -> dict[str, str]:
+    return _bundle_generator(
+        dict(manifest["input_generator"]), "manifest.input_generator"
+    )
+
+
 def attest_input_bundle(
     manifest: dict[str, Any],
     input_root: Path,
@@ -598,8 +615,8 @@ def attest_input_bundle(
     }
     if (
         {key: inventory[key] for key in expected_inventory} != expected_inventory
-        or inventory["generator_commit"] != generator["commit"]
-        or inventory["generator_binary_sha256"] != generator["binary_sha256"]
+        or _bundle_generator(inventory["generator"], "input inventory.generator")
+        != generator
     ):
         raise CampaignRunError("input inventory disagrees with corpus or generator")
 
@@ -628,9 +645,8 @@ def attest_input_bundle(
             if (
                 evidence["schema_version"] != _INPUT_EVIDENCE_SCHEMA
                 or identity != expected_identity
-                or evidence["generator_commit"] != generator["commit"]
-                or evidence["generator_binary_sha256"]
-                != generator["binary_sha256"]
+                or _bundle_generator(evidence["generator"], "input evidence.generator")
+                != generator
                 or _sha256_file(input_path, "common input")
                 != _sha256(evidence["input_sha256"], "common input SHA-256")
             ):
@@ -678,13 +694,16 @@ def materialize_input_bundle(
     manifest_path: Path,
     manifest: dict[str, Any],
     generator_executable: Path,
+    generator_build_stamp: Path,
     environment: dict[str, str],
     *,
     subprocess_runner: Callable[..., Any] = subprocess.run,
 ) -> tuple[Path, dict[str, str]]:
     """Attest, run, re-attest, and validate the complete input generator."""
 
-    generator = attest_input_generator(generator_executable, environment)
+    generator = attest_input_generator(
+        manifest, generator_executable, generator_build_stamp, environment
+    )
     corpus_path = Path(manifest["corpus"]["path"])
     if not corpus_path.is_absolute():
         corpus_path = (manifest_path.parent / corpus_path).resolve()
@@ -694,15 +713,28 @@ def materialize_input_bundle(
         f"--corpus={corpus_path}",
         f"--output-root={input_root}",
         f"--corpus-sha256={manifest['corpus']['sha256']}",
+        f"--generator-implementation-id={generator['implementation_id']}",
         f"--generator-commit={generator['commit']}",
+        f"--generator-tree={generator['tree']}",
+        "--generator-source-inventory-sha256="
+        + generator["source_inventory_sha256"],
+        f"--generator-build-identity-sha256={generator['build_identity_sha256']}",
+        "--generator-dependency-identity-sha256="
+        + generator["dependency_identity_sha256"],
         f"--generator-binary-sha256={generator['binary_sha256']}",
+        f"--generator-build-stamp-sha256={generator['stamp_sha256']}",
     ]
     completed = subprocess_runner(command, env=environment)
     if completed.returncode != 0:
         raise CampaignRunError(
             f"input generator exited with status {completed.returncode}"
         )
-    if attest_input_generator(generator_executable, environment) != generator:
+    if (
+        attest_input_generator(
+            manifest, generator_executable, generator_build_stamp, environment
+        )
+        != generator
+    ):
         raise CampaignRunError("input generator changed during materialization")
     attest_input_bundle(manifest, input_root, generator)
     return input_root, generator
@@ -766,7 +798,15 @@ def expected_build_description(
 
 def _attest_frozen_implementation(implementation: dict[str, Any]) -> None:
     capabilities = frozen_adapter.implementation_capabilities()
+    known_commits = {
+        frozen_adapter.frozen_identity(implementation_id)["commit"]: implementation_id
+        for implementation_id in capabilities
+    }
     if implementation["id"] not in capabilities:
+        if implementation["git_commit"] in known_commits:
+            raise CampaignRunError(
+                "known frozen commit is published under an unrecognized implementation ID"
+            )
         return
     closed = capabilities[implementation["id"]]
     identity = frozen_adapter.frozen_identity(implementation["id"])
@@ -789,6 +829,60 @@ def _attest_frozen_implementation(implementation: dict[str, Any]) -> None:
     ):
         raise CampaignRunError(
             "manifest frozen implementation disagrees with the closed adapter matrix"
+        )
+
+
+def _attest_frozen_toolchain(
+    stamp: dict[str, Any], build: dict[str, Any]
+) -> None:
+    toolchain = stamp["toolchain"]
+    provenance = build["provenance"]
+    compiler = provenance["compiler"]
+    build_provenance = provenance["build"]
+    effective_build = stamp["build_contract"]
+    vcpkg = build_provenance["vcpkg_provenance"]
+    dependency_manifest = Path(toolchain["dependency_manifest_path"])
+    dependency_records = vcpkg["dependency_manifest_files"]
+    expected_manifest_record = {
+        "path": dependency_manifest.name,
+        "sha256": toolchain["dependency_manifest_sha256"],
+    }
+    if (
+        toolchain["compiler_id"] != compiler["id"]
+        or toolchain["compiler_version"] != compiler["version"]
+        or toolchain["compiler_target"] != compiler["target"]
+        or toolchain["cxx_executable"] != compiler["cxx_executable"]
+        or toolchain["generator"] != build_provenance["cmake_generator"]
+        or toolchain["vcpkg_toolchain_file"]
+        != build_provenance["vcpkg_toolchain_file"]
+        or toolchain["vcpkg_installed_dir"]
+        != build_provenance["vcpkg_installed_dir"]
+        or toolchain["vcpkg_triplet"]
+        != build_provenance["vcpkg_target_triplet"]
+        or str(dependency_manifest.parent.resolve())
+        != str(Path(build_provenance["dependency_manifest_dir"]).resolve())
+        or toolchain["vcpkg_root"] != vcpkg["repository_root"]
+        or toolchain["vcpkg_commit"] != vcpkg["git_commit"]
+        or vcpkg["git_dirty"] is not False
+        or vcpkg["modified_paths"] != []
+        or toolchain["vcpkg_toolchain_sha256"] != vcpkg["toolchain_sha256"]
+        or dependency_records != [expected_manifest_record]
+        or vcpkg["dependency_manifest_bundle_sha256"]
+        != contract.canonical_sha256(dependency_records)
+        or effective_build["configure_release_flags"]
+        != build_provenance["configure_release_flags"]
+        or effective_build["release_flags"] != build_provenance["release_flags"]
+        or effective_build["interprocedural_optimization"]
+        != build_provenance["interprocedural_optimization"]
+        or effective_build["shared_libraries"]
+        != build_provenance["shared_libraries"]
+        or effective_build["compiler_cache"]
+        != build_provenance["compiler_cache"]
+        or effective_build["dependency_set_sha256"]
+        != build_provenance["dependency_set_sha256"]
+    ):
+        raise CampaignRunError(
+            "frozen build stamp toolchain disagrees with manifest provenance"
         )
 
 
@@ -824,6 +918,7 @@ def attest_build_contract(
             )
         except frozen_adapter.FrozenAdapterError as error:
             raise CampaignRunError(f"frozen build stamp is invalid: {error}") from error
+        _attest_frozen_toolchain(stamp, build)
         if stamp["describe"] != expected_description:
             raise CampaignRunError("build stamp disagrees with manifest or binary")
         actual_description = _build_description_object(
@@ -1240,36 +1335,47 @@ def _publish_delta(
     expected_key: tuple[str, str, str],
     before_publish: Callable[[], None],
 ) -> None:
-    observed, _ = _existing_result_keys(manifest_path, output)
-    if expected_key in observed:
-        raise CampaignRunError(f"refusing to overwrite existing measurement {expected_key}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    stage_name: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=output.parent,
-            prefix=f".{output.name}.stage.",
-            suffix=".jsonl",
-            delete=False,
-        ) as stage:
-            stage_name = stage.name
-            if output.exists():
-                existing = output.read_bytes()
+    lock_path = output.with_name(f".{output.name}.publish.lock")
+    with lock_path.open("a+b") as publication_lock:
+        fcntl.flock(publication_lock.fileno(), fcntl.LOCK_EX)
+        observed, _ = _existing_result_keys(manifest_path, output)
+        if expected_key in observed:
+            raise CampaignRunError(
+                f"refusing to overwrite existing measurement {expected_key}"
+            )
+        existing = output.read_bytes() if output.exists() else b""
+        if existing and not existing.endswith(b"\n"):
+            raise CampaignRunError("existing output lacks a final newline")
+        stage_name: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=output.parent,
+                prefix=f".{output.name}.stage.",
+                suffix=".jsonl",
+                delete=False,
+            ) as stage:
+                stage_name = stage.name
                 stage.write(existing)
-                if existing and not existing.endswith(b"\n"):
-                    raise CampaignRunError("existing output lacks a final newline")
-            stage.write(delta.read_bytes())
-        stage_path = Path(stage_name)
-        contract.load_campaign(manifest_path, stage_path, allow_partial=True)
-        before_publish()
-        os.replace(stage_path, output)
-        stage_name = None
-    except contract.ValidationError as error:
-        raise CampaignRunError(f"merged output is invalid: {error}") from error
-    finally:
-        if stage_name is not None:
-            Path(stage_name).unlink(missing_ok=True)
+                stage.write(delta.read_bytes())
+                stage.flush()
+                os.fsync(stage.fileno())
+            stage_path = Path(stage_name)
+            contract.load_campaign(manifest_path, stage_path, allow_partial=True)
+            before_publish()
+            live = output.read_bytes() if output.exists() else b""
+            if live != existing:
+                raise CampaignRunError(
+                    "campaign output changed outside the publication lock"
+                )
+            os.replace(stage_path, output)
+            stage_name = None
+        except contract.ValidationError as error:
+            raise CampaignRunError(f"merged output is invalid: {error}") from error
+        finally:
+            if stage_name is not None:
+                Path(stage_name).unlink(missing_ok=True)
 
 
 def run_campaign(
@@ -1279,6 +1385,7 @@ def run_campaign(
     output: str | Path,
     *,
     input_generator: Path | None = None,
+    input_generator_stamp: Path | None = None,
     run_id: str | None = None,
     case_id: str | None = None,
     scope: str | None = None,
@@ -1289,11 +1396,11 @@ def run_campaign(
     ),
     subprocess_runner: Callable[..., Any] = subprocess.run,
     input_preparer: Callable[
-        [Path, dict[str, Any], Path, dict[str, str]],
+        [Path, dict[str, Any], Path, Path, dict[str, str]],
         tuple[Path, dict[str, str]],
     ] = materialize_input_bundle,
     input_generator_attestor: Callable[
-        [Path, dict[str, str]], dict[str, str]
+        [dict[str, Any], Path, Path, dict[str, str]], dict[str, str]
     ] = attest_input_generator,
     input_bundle_attestor: Callable[
         [dict[str, Any], Path, dict[str, str]], None
@@ -1304,8 +1411,10 @@ def run_campaign(
     path = Path(manifest_path)
     destination = Path(output)
     manifest = load_validated_manifest(path)
-    if input_generator is None:
-        raise CampaignRunError("an attested --input-generator is required")
+    if input_generator is None or input_generator_stamp is None:
+        raise CampaignRunError(
+            "attested --input-generator and --input-generator-stamp are required"
+        )
     implementations = {
         item["id"]: item for item in manifest["implementations"]
     }
@@ -1343,15 +1452,44 @@ def run_campaign(
     # of every measured executor and keep it outside all timed subprocesses.
     generator_environment["OMP_DYNAMIC"] = "FALSE"
     generator_environment["OMP_NUM_THREADS"] = "1"
-    input_root, input_generator_identity = input_preparer(
-        path, manifest, input_generator, generator_environment
-    )
+    pending = [
+        command
+        for command in commands
+        if (
+            _command_option(command, "run-id"),
+            _command_option(command, "case-id"),
+            _command_option(command, "scope"),
+        )
+        not in observed
+    ]
+    if pending:
+        input_root, input_generator_identity = input_preparer(
+            path,
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        )
+    else:
+        input_root = (path.parent / "inputs").resolve()
+        input_generator_identity = input_generator_attestor(
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        )
+        input_bundle_attestor(manifest, input_root, input_generator_identity)
     inventory_path = input_root / manifest["corpus"]["sha256"] / "bundle.json"
     inventory_sha256 = _sha256_file(inventory_path, "input inventory")
 
     def reattest_inputs() -> None:
         if (
-            input_generator_attestor(input_generator, generator_environment)
+            input_generator_attestor(
+                manifest,
+                input_generator,
+                input_generator_stamp,
+                generator_environment,
+            )
             != input_generator_identity
         ):
             raise CampaignRunError("input generator identity changed")
@@ -1427,10 +1565,22 @@ def run_campaign(
             ]
             command.extend(
                 [
+                    "--input-generator-implementation-id="
+                    + input_generator_identity["implementation_id"],
                     "--input-generator-commit="
                     + input_generator_identity["commit"],
+                    "--input-generator-tree="
+                    + input_generator_identity["tree"],
+                    "--input-generator-source-inventory-sha256="
+                    + input_generator_identity["source_inventory_sha256"],
+                    "--input-generator-build-identity-sha256="
+                    + input_generator_identity["build_identity_sha256"],
+                    "--input-generator-dependency-identity-sha256="
+                    + input_generator_identity["dependency_identity_sha256"],
                     "--input-generator-binary-sha256="
                     + input_generator_identity["binary_sha256"],
+                    "--input-generator-build-stamp-sha256="
+                    + input_generator_identity["stamp_sha256"],
                     f"--input-inventory-sha256={inventory_sha256}",
                 ]
             )
@@ -1491,6 +1641,7 @@ def _parser() -> argparse.ArgumentParser:
         "--build-stamp", action="append", required=True, metavar="BUILD_ID=PATH"
     )
     run.add_argument("--input-generator", type=Path, required=True)
+    run.add_argument("--input-generator-stamp", type=Path, required=True)
     run.add_argument("--output", type=Path, required=True)
     run.add_argument("--run-id")
     run.add_argument("--case-id")
@@ -1517,6 +1668,7 @@ def main(argv: list[str] | None = None) -> int:
                 build_stamps,
                 arguments.output,
                 input_generator=arguments.input_generator,
+                input_generator_stamp=arguments.input_generator_stamp,
                 run_id=arguments.run_id,
                 case_id=arguments.case_id,
                 scope=arguments.scope,

@@ -70,6 +70,20 @@ class CampaignContract04Tests(unittest.TestCase):
             all(value is None for value in main_invalid["resource_policy"].values())
         )
 
+        for implementation in campaign.manifest["implementations"]:
+            eligible = [
+                row
+                for row in campaign.rows
+                if row["implementation_id"] == implementation["id"]
+                and row["status"] == "ok"
+            ]
+            for category in ("correctness", "resource_policy", "task_policy"):
+                for field in implementation["capabilities"]["evidence"][category]:
+                    self.assertTrue(
+                        any(row[category][field] is not None for row in eligible),
+                        f"{implementation['id']} declares unobservable {category}.{field}",
+                    )
+
     def test_schema_and_closed_protocol_enums_are_exact(self) -> None:
         self.assertEqual(contract.SCHEMA_VERSION, "0.4.0")
         self.assertEqual(
@@ -107,6 +121,7 @@ class CampaignContract04Tests(unittest.TestCase):
             {
                 "schema_version",
                 "campaign_id",
+                "input_generator",
                 "corpus",
                 "mode",
                 "warmup_count",

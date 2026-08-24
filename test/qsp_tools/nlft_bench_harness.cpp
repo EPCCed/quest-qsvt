@@ -20,6 +20,7 @@
 
 #include "nlft_bench_campaign.hpp"
 #include "nlft_bench_exchange.hpp"
+#include "nlft_bench_executor.hpp"
 #include "nlft_bench_input_bundle.hpp"
 #include "nlft_bench_measurement.hpp"
 
@@ -58,8 +59,14 @@ struct CliArgs {
 	std::string provenance_sha256;
 	std::string build_stamp_sha256;
 	std::string expected_corpus_sha256;
+	std::string expected_generator_implementation_id;
 	std::string expected_generator_commit;
+	std::string expected_generator_tree;
+	std::string expected_generator_source_inventory_sha256;
+	std::string expected_generator_build_identity_sha256;
+	std::string expected_generator_dependency_identity_sha256;
 	std::string expected_generator_binary_sha256;
+	std::string expected_generator_build_stamp_sha256;
 	std::string expected_inventory_sha256;
 	std::string executor_kind;
 	std::optional<std::uint32_t> requested_workers;
@@ -110,11 +117,28 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	app.add_option("--corpus-sha256", args.expected_corpus_sha256,
 	               "Expected corpus SHA-256")
 			->required();
+	app.add_option("--input-generator-implementation-id",
+	               args.expected_generator_implementation_id,
+	               "Closed common-input generator implementation ID");
 	app.add_option("--input-generator-commit", args.expected_generator_commit,
 	               "Attested common-input generator commit");
+	app.add_option("--input-generator-tree", args.expected_generator_tree,
+	               "Attested common-input generator tree");
+	app.add_option("--input-generator-source-inventory-sha256",
+	               args.expected_generator_source_inventory_sha256,
+	               "Attested common-input generator source inventory");
+	app.add_option("--input-generator-build-identity-sha256",
+	               args.expected_generator_build_identity_sha256,
+	               "Attested common-input generator build identity");
+	app.add_option("--input-generator-dependency-identity-sha256",
+	               args.expected_generator_dependency_identity_sha256,
+	               "Attested common-input generator dependency identity");
 	app.add_option("--input-generator-binary-sha256",
 	               args.expected_generator_binary_sha256,
 	               "Attested common-input generator binary SHA-256");
+	app.add_option("--input-generator-build-stamp-sha256",
+	               args.expected_generator_build_stamp_sha256,
+	               "Attested common-input generator build-stamp SHA-256");
 	app.add_option("--input-inventory-sha256", args.expected_inventory_sha256,
 	               "Attested complete common-input inventory SHA-256");
 	app.add_option("--executor-kind", args.executor_kind,
@@ -203,35 +227,18 @@ void print_build_description() {
 	if (cli.sample_count == 0 || cli.sample_count % 2 == 0) {
 		return "sample-count must be positive and odd";
 	}
-	if (cli.executor_kind == "sequenced") {
-		if (cli.requested_workers || cli.effective_workers != 1 || cli.scheduler ||
-		    cli.pool) {
-			return "sequenced executor evidence is inconsistent";
-		}
-		if (openmp_available()) {
-			return "sequenced run cannot use an OpenMP-routed build";
-		}
-		return std::nullopt;
-	}
-	if (!cli.requested_workers ||
-	    cli.effective_workers > *cli.requested_workers) {
-		return "parallel executor worker evidence is inconsistent";
-	}
-	if (cli.executor_kind == "openmp") {
-		if (!openmp_available()) {
-			return "OpenMP executor requires an OpenMP-routed build";
-		}
-		if (dynamic_openmp_enabled()) {
-			return "OMP_DYNAMIC must be FALSE";
-		}
-		if (effective_openmp_workers() < *cli.requested_workers) {
-			return "effective OpenMP worker capacity is below the request";
-		}
-		if (effective_openmp_workers() != cli.effective_workers) {
-			return "effective OpenMP workers disagree with run evidence";
-		}
-	}
-	return std::nullopt;
+	auto const evidence = test::nlft_bench::ExecutorEvidence{
+			.kind = cli.executor_kind,
+			.requested_workers = cli.requested_workers,
+			.effective_workers = cli.effective_workers,
+			.scheduler = cli.scheduler,
+			.pool = cli.pool};
+	auto const validated = test::nlft_bench::validate_executor(
+			evidence, {.openmp = openmp_available(),
+	               .hpx = false,
+	               .openmp_dynamic = dynamic_openmp_enabled(),
+	               .worker_capacity = effective_openmp_workers()});
+	return validated ? std::nullopt : std::optional{validated.error()};
 }
 
 struct PreparedInputs {
@@ -601,7 +608,16 @@ auto apply_resource_policy(
 				"validation", "ExpectedFailureEnteredTiming"));
 	}
 	auto execute = [&]() { return execute_once(scope, route, item, *prepared); };
+	auto expected_resource =
+			std::optional<std::optional<CompletionResourceEvidence>>{};
 	auto validate = [&](Measurement const& measurement) {
+		if (!expected_resource) {
+			expected_resource.emplace(measurement.resource_policy);
+		} else if (*expected_resource != measurement.resource_policy) {
+			return std::expected<BenchMetrics, StageError>{std::unexpected(
+					test::nlft_bench::stage_error("validation", "ResourceEvidenceDrift",
+			                                  false, measurement.resource_policy))};
+		}
 		auto checked = validate_measurement(scope, measurement, *prepared);
 		if (!checked) {
 			auto error = checked.error();
@@ -740,17 +756,22 @@ int main(int argc, char* argv[]) {
 		}
 		return 0;
 	}
+	auto const generator = input_bundle::GeneratorIdentity{
+			.implementation_id = cli.expected_generator_implementation_id,
+			.commit = cli.expected_generator_commit,
+			.tree = cli.expected_generator_tree,
+			.source_inventory_sha256 = cli.expected_generator_source_inventory_sha256,
+			.build_identity_sha256 = cli.expected_generator_build_identity_sha256,
+			.dependency_identity_sha256 =
+					cli.expected_generator_dependency_identity_sha256,
+			.binary_sha256 = cli.expected_generator_binary_sha256,
+			.stamp_sha256 = cli.expected_generator_build_stamp_sha256};
 	if (!std::filesystem::is_directory(cli.input_root) ||
-	    cli.expected_generator_commit.size() != 40 ||
-	    !valid_commit(cli.expected_generator_commit) ||
-	    !valid_hash(cli.expected_generator_binary_sha256) ||
+	    !input_bundle::detail::valid_generator(generator) ||
 	    !valid_hash(cli.expected_inventory_sha256)) {
 		fmt::print(stderr, "common-input generator attestation is invalid\n");
 		return 2;
 	}
-	auto const generator = input_bundle::GeneratorIdentity{
-			.commit = cli.expected_generator_commit,
-			.binary_sha256 = cli.expected_generator_binary_sha256};
 	auto const inventory_path =
 			input_bundle::inventory_path(cli.input_root, *corpus_hash);
 	auto const inventory_hash = sha256_file(inventory_path);

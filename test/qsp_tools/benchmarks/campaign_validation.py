@@ -109,6 +109,7 @@ _TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 _MANIFEST_KEYS = {
     "schema_version",
     "campaign_id",
+    "input_generator",
     "corpus",
     "mode",
     "warmup_count",
@@ -121,6 +122,16 @@ _MANIFEST_KEYS = {
     "artifacts",
     "cases",
     "expected_invalid",
+}
+_INPUT_GENERATOR_KEYS = {
+    "implementation_id",
+    "commit",
+    "tree",
+    "source_inventory_sha256",
+    "build_identity_sha256",
+    "dependency_identity_sha256",
+    "binary_sha256",
+    "stamp_sha256",
 }
 _CORPUS_KEYS = {
     "path",
@@ -191,6 +202,9 @@ _BUILD_PROVENANCE_KEYS = {
     "build_type",
     "configure_release_flags",
     "release_flags",
+    "interprocedural_optimization",
+    "shared_libraries",
+    "compiler_cache",
     "dependency_set_sha256",
     "cmake_generator",
     "vcpkg_toolchain_file",
@@ -458,6 +472,14 @@ def _validate_provenance(value: Any, task_runtime: str, where: str) -> dict[str,
         raise ValidationError(f"{where}.build.build_type must be Release")
     _unique_strings(build["configure_release_flags"], f"{where}.build.configure_release_flags")
     _unique_strings(build["release_flags"], f"{where}.build.release_flags")
+    _boolean(
+        build["interprocedural_optimization"],
+        f"{where}.build.interprocedural_optimization",
+    )
+    if build["shared_libraries"] is not False:
+        raise ValidationError(f"{where}.build.shared_libraries must be false")
+    if build["compiler_cache"] != "none":
+        raise ValidationError(f"{where}.build.compiler_cache must be none")
     _hash(build["dependency_set_sha256"], f"{where}.build.dependency_set_sha256")
     if build["cmake_generator"] != "Ninja":
         raise ValidationError(f"{where}.build.cmake_generator must be Ninja")
@@ -886,6 +908,25 @@ def _validate_manifest(value: Any, manifest_path: Path) -> dict[str, Any]:
     if manifest["schema_version"] != SCHEMA_VERSION:
         raise ValidationError(f"manifest.schema_version must be {SCHEMA_VERSION}")
     _string(manifest["campaign_id"], "manifest.campaign_id")
+    generator = _exact_keys(
+        manifest["input_generator"],
+        _INPUT_GENERATOR_KEYS,
+        "manifest.input_generator",
+    )
+    if generator["implementation_id"] != "native-input-generator":
+        raise ValidationError(
+            "manifest input generator implementation must be native-input-generator"
+        )
+    _git_commit(generator["commit"], "manifest.input_generator.commit")
+    _git_commit(generator["tree"], "manifest.input_generator.tree")
+    for key in (
+        "source_inventory_sha256",
+        "build_identity_sha256",
+        "dependency_identity_sha256",
+        "binary_sha256",
+        "stamp_sha256",
+    ):
+        _hash(generator[key], f"manifest.input_generator.{key}")
     if manifest["mode"] != "canonical":
         raise ValidationError("manifest.mode must be canonical")
     _integer(manifest["warmup_count"], "manifest.warmup_count")

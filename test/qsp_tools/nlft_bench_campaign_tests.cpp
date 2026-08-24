@@ -18,6 +18,7 @@
 
 #include "nlft_bench_campaign.hpp"
 #include "nlft_bench_exchange.hpp"
+#include "nlft_bench_executor.hpp"
 #include "nlft_bench_input_bundle.hpp"
 #include "nlft_bench_measurement.hpp"
 #include "nlft_bench_oracle.hpp"
@@ -29,6 +30,18 @@ using test::nlft_bench::Corpus;
 using test::nlft_bench::CorpusCase;
 using test::nlft_bench::Scope;
 using test::nlft_bench::SolverRoute;
+
+auto generator_identity(char marker)
+		-> test::nlft_bench::input_bundle::GeneratorIdentity {
+	return {.implementation_id = "native-input-generator",
+	        .commit = std::string(40, marker),
+	        .tree = std::string(40, marker),
+	        .source_inventory_sha256 = std::string(64, marker),
+	        .build_identity_sha256 = std::string(64, marker),
+	        .dependency_identity_sha256 = std::string(64, marker),
+	        .binary_sha256 = std::string(64, marker),
+	        .stamp_sha256 = std::string(64, marker)};
+}
 
 auto small_case(std::string id) -> CorpusCase {
 	return CorpusCase{
@@ -297,7 +310,7 @@ TEST_CASE("Neutral SHA-256 matches independent known answers",
 	      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 
-TEST_CASE("Typed measurement validates once after all timed samples",
+TEST_CASE("Typed measurement validates every result outside timing",
           "[unit][qsp][benchmark][campaign][measurement]") {
 	auto executions = std::uint32_t{0};
 	auto validations = std::uint32_t{0};
@@ -320,10 +333,78 @@ TEST_CASE("Typed measurement validates once after all timed samples",
 			test::nlft_bench::measure_operation(2, 3, execute, validate, now);
 	REQUIRE(measured.has_value());
 	CHECK(executions == 5);
-	CHECK(validations == 1);
+	CHECK(validations == 5);
 	CHECK(measured->last_result == 5);
 	CHECK(measured->metrics == 10);
 	CHECK(measured->duration_samples_ns == std::vector<std::uint64_t>{7, 7, 7});
+}
+
+TEST_CASE("Typed measurement rejects an invalid intermediate result",
+          "[unit][qsp][benchmark][campaign][measurement]") {
+	auto executions = std::uint32_t{0};
+	auto validations = std::uint32_t{0};
+	auto ticks = std::int64_t{0};
+	auto execute = [&]() -> std::expected<std::uint32_t, std::string> {
+		return ++executions;
+	};
+	auto validate =
+			[&](std::uint32_t value) -> std::expected<std::uint32_t, std::string> {
+		++validations;
+		return value == 2 ? std::unexpected("resource evidence drift")
+		                  : std::expected<std::uint32_t, std::string>{value};
+	};
+	auto now = [&] {
+		ticks += 7;
+		return std::chrono::steady_clock::time_point{
+				std::chrono::nanoseconds{ticks}};
+	};
+
+	auto const measured =
+			test::nlft_bench::measure_operation(0, 3, execute, validate, now);
+	REQUIRE_FALSE(measured.has_value());
+	CHECK(measured.error() == "resource evidence drift");
+	CHECK(executions == 2);
+	CHECK(validations == 2);
+}
+
+TEST_CASE("Executor evidence cannot claim an uncompiled HPX route",
+          "[unit][qsp][benchmark][campaign][executor]") {
+	auto const evidence =
+			test::nlft_bench::ExecutorEvidence{.kind = "hpx",
+	                                       .requested_workers = 4,
+	                                       .effective_workers = 4,
+	                                       .scheduler = "local-priority-fifo",
+	                                       .pool = "default"};
+	auto const rejected = test::nlft_bench::validate_executor(
+			evidence, test::nlft_bench::ExecutorCapabilities{});
+	REQUIRE_FALSE(rejected.has_value());
+	CHECK(rejected.error() == "HPX executor requires an HPX-routed build");
+}
+
+TEST_CASE("Executor evidence preserves attested OpenMP routing",
+          "[unit][qsp][benchmark][campaign][executor]") {
+	auto const evidence =
+			test::nlft_bench::ExecutorEvidence{.kind = "openmp",
+	                                       .requested_workers = 4,
+	                                       .effective_workers = 4,
+	                                       .scheduler = "libomp",
+	                                       .pool = "default"};
+	auto const accepted =
+			test::nlft_bench::validate_executor(evidence, {.openmp = true,
+	                                                   .hpx = false,
+	                                                   .openmp_dynamic = false,
+	                                                   .worker_capacity = 4});
+	CHECK(accepted.has_value());
+
+	auto incomplete = evidence;
+	incomplete.scheduler.reset();
+	auto const rejected =
+			test::nlft_bench::validate_executor(incomplete, {.openmp = true,
+	                                                     .hpx = false,
+	                                                     .openmp_dynamic = false,
+	                                                     .worker_capacity = 4});
+	REQUIRE_FALSE(rejected.has_value());
+	CHECK(rejected.error() == "OpenMP executor evidence is inconsistent");
 }
 
 TEST_CASE("Bounded forward oracle evaluates the transfer recurrence directly",
@@ -600,8 +681,7 @@ TEST_CASE("Input evidence is canonical, closed, and bound to live bytes",
 	                               .case_id = "evidence-case",
 	                               .scope_id = "inverse_only",
 	                               .degree = 0};
-	auto const generator = GeneratorIdentity{
-			.commit = std::string(40, 'a'), .binary_sha256 = std::string(64, 'b')};
+	auto const generator = generator_identity('a');
 	auto const input =
 			Input{ScatteringPair{.identity = identity,
 	                         .a = {.offset = 0, .coefficients = {{1.0, 0.0}}},
@@ -622,8 +702,7 @@ TEST_CASE("Input evidence is canonical, closed, and bound to live bytes",
 							.work_limit = common_weiss_max_work,
 							.workspace_limit_bytes = common_weiss_max_workspace_bytes},
 			.expected_failure = std::nullopt,
-			.generator_commit = generator.commit,
-			.generator_binary_sha256 = generator.binary_sha256};
+			.generator = generator};
 	REQUIRE(write(temporary->root(), evidence, generator).has_value());
 	auto const loaded = load(temporary->root(), identity, generator);
 	REQUIRE(loaded.has_value());
@@ -647,7 +726,7 @@ TEST_CASE("Input evidence is canonical, closed, and bound to live bytes",
 			write(temporary->root(), unpaired_reference, generator).has_value());
 	auto uppercase = evidence;
 	uppercase.identity.case_id = "uppercase";
-	uppercase.generator_commit.front() = 'A';
+	uppercase.generator.commit.front() = 'A';
 	CHECK_FALSE(write(temporary->root(), uppercase, generator).has_value());
 
 	auto canonical = input_bundle::detail::canonical_json(evidence);
@@ -716,8 +795,7 @@ TEST_CASE("Input inventory binds the complete ordered case and entry sets",
 	using namespace test::nlft_bench::input_bundle;
 	auto temporary = test::support::TempDirectory::create("nlft-input-inventory");
 	REQUIRE(temporary.has_value());
-	auto const generator = GeneratorIdentity{
-			.commit = std::string(40, '1'), .binary_sha256 = std::string(64, '2')};
+	auto const generator = generator_identity('1');
 	auto const case_ids = std::vector<std::string>{"alpha", "beta"};
 	auto const entry_ids =
 			std::vector<std::string>{"alpha|2|inverse_only", "alpha|2|forward_only",
@@ -728,8 +806,7 @@ TEST_CASE("Input inventory binds the complete ordered case and entry sets",
 			.ordered_entry_ids_sha256 = ordered_identity_sha256(entry_ids),
 			.entry_count = 4,
 			.files = {{.path = "case/input.qnlft", .sha256 = std::string(64, '4')}},
-			.generator_commit = generator.commit,
-			.generator_binary_sha256 = generator.binary_sha256};
+			.generator = generator};
 
 	REQUIRE(write_inventory(temporary->root(), inventory, generator, case_ids,
 	                        entry_ids)
@@ -781,8 +858,7 @@ TEST_CASE(
 	auto temporary =
 			test::support::TempDirectory::create("nlft-expected-invalid-input");
 	REQUIRE(temporary.has_value());
-	auto const generator = GeneratorIdentity{
-			.commit = std::string(40, '5'), .binary_sha256 = std::string(64, '6')};
+	auto const generator = generator_identity('5');
 	auto const identity = Identity{.corpus_sha256 = std::string(64, '7'),
 	                               .case_id = "noncontractive",
 	                               .scope_id = "inverse_only",
@@ -808,8 +884,7 @@ TEST_CASE(
 			.expected_failure = ExpectedFailure{.stage = "admission",
 	                                        .code = "InvalidPolynomial",
 	                                        .admission = true},
-			.generator_commit = generator.commit,
-			.generator_binary_sha256 = generator.binary_sha256};
+			.generator = generator};
 	REQUIRE(write(temporary->root(), evidence, generator).has_value());
 	auto const loaded = load(temporary->root(), identity, generator);
 	REQUIRE(loaded.has_value());
@@ -841,8 +916,7 @@ TEST_CASE("Full-pipeline timed identity binds solver basis and exact operands",
 	auto temporary =
 			test::support::TempDirectory::create("nlft-solver-input-identity");
 	REQUIRE(temporary.has_value());
-	auto const generator = GeneratorIdentity{
-			.commit = std::string(40, '8'), .binary_sha256 = std::string(64, '9')};
+	auto const generator = generator_identity('8');
 	auto identity = Identity{.corpus_sha256 = std::string(64, 'a'),
 	                         .case_id = "solver-input",
 	                         .scope_id = "full_pipeline",
@@ -863,8 +937,7 @@ TEST_CASE("Full-pipeline timed identity binds solver basis and exact operands",
 	                         .reference_authority = std::nullopt,
 	                         .resource_policy = std::nullopt,
 	                         .expected_failure = std::nullopt,
-	                         .generator_commit = generator.commit,
-	                         .generator_binary_sha256 = generator.binary_sha256};
+	                         .generator = generator};
 	REQUIRE(write(temporary->root(), evidence, generator).has_value());
 	auto const loaded = load(temporary->root(), identity, generator);
 	REQUIRE(loaded.has_value());

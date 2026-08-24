@@ -47,6 +47,30 @@
         "sha256": {"$ref": "#/$defs/sha256"}
       }
     },
+    "inputGenerator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation_id",
+        "commit",
+        "tree",
+        "source_inventory_sha256",
+        "build_identity_sha256",
+        "dependency_identity_sha256",
+        "binary_sha256",
+        "stamp_sha256"
+      ],
+      "properties": {
+        "implementation_id": {"const": "native-input-generator"},
+        "commit": {"$ref": "#/$defs/gitCommit"},
+        "tree": {"$ref": "#/$defs/gitCommit"},
+        "source_inventory_sha256": {"$ref": "#/$defs/sha256"},
+        "build_identity_sha256": {"$ref": "#/$defs/sha256"},
+        "dependency_identity_sha256": {"$ref": "#/$defs/sha256"},
+        "binary_sha256": {"$ref": "#/$defs/sha256"},
+        "stamp_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
     "corpus": {
       "type": "object",
       "additionalProperties": false,
@@ -279,6 +303,9 @@
         "build_type",
         "configure_release_flags",
         "release_flags",
+        "interprocedural_optimization",
+        "shared_libraries",
+        "compiler_cache",
         "dependency_set_sha256",
         "cmake_generator",
         "vcpkg_toolchain_file",
@@ -303,6 +330,9 @@
           "uniqueItems": true,
           "items": {"type": "string", "minLength": 1}
         },
+        "interprocedural_optimization": {"type": "boolean"},
+        "shared_libraries": {"const": false},
+        "compiler_cache": {"const": "none"},
         "dependency_set_sha256": {"$ref": "#/$defs/sha256"},
         "cmake_generator": {"const": "Ninja"},
         "vcpkg_toolchain_file": {"type": "string", "pattern": "^/"},
@@ -568,6 +598,7 @@
       "required": [
         "schema_version",
         "campaign_id",
+        "input_generator",
         "corpus",
         "mode",
         "warmup_count",
@@ -584,6 +615,7 @@
       "properties": {
         "schema_version": {"const": "0.4.0"},
         "campaign_id": {"type": "string", "minLength": 1},
+        "input_generator": {"$ref": "#/$defs/inputGenerator"},
         "corpus": {"$ref": "#/$defs/corpus"},
         "mode": {"const": "canonical"},
         "warmup_count": {"type": "integer", "minimum": 0},
