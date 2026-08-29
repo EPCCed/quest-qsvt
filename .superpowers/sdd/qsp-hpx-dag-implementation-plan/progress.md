@@ -469,3 +469,30 @@
 - The frozen authorities remain exactly unchanged: XML 7,517 bytes /
   `51714dfc...440c`; normalized JSONL 234,145 bytes / `e020f203...3f4`.
   Task 2B is complete; Task 3 may begin.
+
+### Task 3: deterministic Eigen FFT backends
+
+- Status: DONE at `eedc6d5`; evidence committed at `7ee1265` in
+  `task-3-report.md`.
+- PocketFFT remains the default and FFTW is opt-in. Both routes use stock
+  `Eigen::FFT`; selector/include order, package exports, direct DFT/DCT/
+  convolution oracles, installed consumers, solver parity, and documentation
+  checks passed.
+- The retained OpenMP/FFTW planner crash is a Task-6 RED for exclusive planned
+  FFT lanes, not permission to replace Eigen::FFT or patch FFTW.
+
+### Task 4: stock-HPX graph execution substrate
+
+- Status: DONE at `51b80d5`; evidence is in `task-4-report.md`.
+- Stock HPX 1.11 public executors/futures/dataflow only; sequenced graphs start
+  no runtime and scheduled graphs use the caller-owned pool/runtime.
+- Stable topology, complete joins/lowest indexed failure, owned asynchronous
+  inputs, immutable move-only fan-out, dependency skips, exact worker/caller
+  fenv restoration, weighted asynchronous FIFO admission, and a re-entrant
+  single-drainer trampoline are covered by focused tests.
+- `transient_workspace_capacity` covers leaf scratch only. Tasks 5 and 6 must
+  separately pre-size and budget persistent result/intermediate ownership.
+- Final GCC Debug, GCC Release, and Clang Debug graph/runtime/legacy-runtime
+  tests passed at 16,477/9, 21/1, and 779/11 assertions/cases respectively;
+  public header and installed-consumer checks passed. Independent review found
+  no remaining blocker.
