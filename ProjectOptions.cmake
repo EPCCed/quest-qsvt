@@ -2,6 +2,7 @@ include(cmake/SystemLink.cmake)
 include(CMakeDependentOption)
 include(CheckCXXCompilerFlag)
 include(cmake/CPM.cmake)
+include(cmake/CheckHpxGraphExecution.cmake)
 include(cmake/RequireIntervals.cmake)
 
 macro(quest_qsvt_supports_sanitizers)
@@ -303,6 +304,7 @@ macro(quest_qsvt_find_dependencies)
 
     # HPX types are part of the installed executor-aware API contract.
     find_package(HPX 1.11 CONFIG REQUIRED)
+    quest_qsvt_check_hpx_graph_execution()
 
     if (quest_qsvt_ENABLE_QUEST)
         # The real executor and consumer targets are the compatibility authority;

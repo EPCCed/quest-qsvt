@@ -625,6 +625,59 @@ catch_discover_tests(
 	.xml
 )
 
+add_executable(unit_tests_qsp_graph_execution)
+target_sources(
+	unit_tests_qsp_graph_execution PRIVATE graph_execution_tests.cpp
+)
+target_link_libraries(
+	unit_tests_qsp_graph_execution
+	PRIVATE HPX::hpx
+				quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Catch2::Catch2WithMain
+				qsp_utils
+)
+catch_discover_tests(
+	unit_tests_qsp_graph_execution
+	TEST_PREFIX
+	"unittests.qsp_graph_execution."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.qsp_graph_execution."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_qsp_graph_execution_runtime)
+target_sources(
+	unit_tests_qsp_graph_execution_runtime
+	PRIVATE graph_execution_runtime_tests.cpp
+)
+target_link_libraries(
+	unit_tests_qsp_graph_execution_runtime
+	PRIVATE HPX::hpx
+				quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Catch2::Catch2WithMain
+				qsp_utils
+)
+catch_discover_tests(
+	unit_tests_qsp_graph_execution_runtime
+	TEST_PREFIX
+	"unittests.qsp_graph_execution_runtime."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.qsp_graph_execution_runtime."
+	OUTPUT_SUFFIX
+	.xml
+)
+
 add_executable(unit_tests_disc_norm_spectral)
 target_sources(
 	unit_tests_disc_norm_spectral

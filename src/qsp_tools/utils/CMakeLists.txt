@@ -17,6 +17,7 @@ generate_export_header(
 )
 
 target_link_libraries(qsp_utils PRIVATE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(qsp_utils PUBLIC HPX::hpx)
 target_link_libraries(qsp_utils PUBLIC fmt::fmt-header-only)
 target_link_libraries(qsp_utils PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsp_utils PUBLIC Eigen3::Eigen)
@@ -54,6 +55,7 @@ target_sources(
 				 include/critical_points/types.hpp
 				 include/function_info.hpp
 				 include/interval_derivative.hpp
+				 include/detail/graph_execution.hpp
 				 include/detail/task_runtime.hpp
 				 include/polynomial.hpp
 				 include/polynomial/basis.hpp
