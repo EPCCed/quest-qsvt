@@ -33,6 +33,17 @@ quest_qsvt_global_options()
 quest_qsvt_local_options()
 quest_qsvt_find_dependencies()
 
+# Keep the headers supplied by the selected HPX package ahead of umbrella
+# dependency include roots.  A vcpkg manifest tree may itself contain another
+# stock HPX build with different feature macros; mixing that configuration
+# header with HPX_DIR's libraries is an ABI error.
+target_include_directories(
+	quest_qsvt_options
+	SYSTEM BEFORE
+	INTERFACE
+		"$<BUILD_INTERFACE:$<TARGET_PROPERTY:HPX::hpx,INTERFACE_INCLUDE_DIRECTORIES>>"
+)
+
 # don't know if this should be set globally from here or not...
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
