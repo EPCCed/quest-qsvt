@@ -21,89 +21,6 @@
 
 #include "nlft_bench_contract.hpp"
 
-namespace test::nlft_bench {
-
-inline auto now_utc() -> std::string {
-	auto const now = std::chrono::system_clock::now();
-	auto const t = std::chrono::system_clock::to_time_t(now);
-	std::tm tm{};
-#ifdef _WIN32
-	gmtime_s(&tm, &t);
-#else
-	gmtime_r(&t, &tm);
-#endif
-	char out[32]{};
-	std::strftime(out, sizeof(out), "%Y-%m-%dT%H:%M:%SZ", &tm);
-	return out;
-}
-
-inline auto load_corpus(std::filesystem::path const& path)
-		-> std::expected<Corpus, std::string> {
-	if (!std::filesystem::exists(path)) {
-		return std::unexpected(
-				fmt::format("corpus file not found: {}", path.string()));
-	}
-	Corpus corpus;
-	auto err = glz::read_file_json(corpus, path.string(), std::string{});
-	if (err) {
-		return std::unexpected(glz::format_error(err));
-	}
-	return corpus;
-}
-
-inline auto find_case(Corpus const& corpus, std::string_view case_id)
-		-> std::expected<CorpusCase const*, std::string> {
-	auto const found =
-			std::ranges::find(corpus.cases, case_id, &CorpusCase::case_id);
-	if (found == corpus.cases.end()) {
-		return std::unexpected(fmt::format("case_id not found: {}", case_id));
-	}
-	return &*found;
-}
-
-inline auto encode_result_row(ResultRow const& row)
-		-> std::expected<std::string, std::string> {
-	auto encoded = glz::write<glz::opts{.skip_null_members = false}>(row);
-	if (!encoded) {
-		return std::unexpected("failed to serialize result row");
-	}
-	return std::move(*encoded);
-}
-
-inline auto append_jsonl(std::filesystem::path const& path,
-                         ResultRow const& row)
-		-> std::expected<void, std::string> {
-	auto encoded = encode_result_row(row);
-	if (!encoded) {
-		return std::unexpected("failed to serialize result row");
-	}
-
-	std::error_code ec;
-	auto const parent = path.parent_path();
-	if (!parent.empty()) {
-		std::filesystem::create_directories(parent, ec);
-		if (ec) {
-			return std::unexpected(
-					fmt::format("failed to create output directories '{}': {}",
-			                parent.string(), ec.message()));
-		}
-	}
-
-	std::ofstream out(path, std::ios::out | std::ios::app);
-	if (!out.is_open()) {
-		return std::unexpected(fmt::format("failed to open output '{}': {}",
-		                                   path.string(), std::strerror(errno)));
-	}
-	out << *encoded << '\n';
-	if (!out.good()) {
-		return std::unexpected(
-				fmt::format("failed to write output '{}': write error", path.string()));
-	}
-	return {};
-}
-
-}  // namespace test::nlft_bench
-
 namespace glz {
 
 template <>
@@ -301,3 +218,86 @@ struct meta<test::nlft_bench::ResultRow> {
 };
 
 }  // namespace glz
+
+namespace test::nlft_bench {
+
+inline auto now_utc() -> std::string {
+	auto const now = std::chrono::system_clock::now();
+	auto const t = std::chrono::system_clock::to_time_t(now);
+	std::tm tm{};
+#ifdef _WIN32
+	gmtime_s(&tm, &t);
+#else
+	gmtime_r(&t, &tm);
+#endif
+	char out[32]{};
+	std::strftime(out, sizeof(out), "%Y-%m-%dT%H:%M:%SZ", &tm);
+	return out;
+}
+
+inline auto load_corpus(std::filesystem::path const& path)
+		-> std::expected<Corpus, std::string> {
+	if (!std::filesystem::exists(path)) {
+		return std::unexpected(
+				fmt::format("corpus file not found: {}", path.string()));
+	}
+	Corpus corpus;
+	auto err = glz::read_file_json(corpus, path.string(), std::string{});
+	if (err) {
+		return std::unexpected(glz::format_error(err));
+	}
+	return corpus;
+}
+
+inline auto find_case(Corpus const& corpus, std::string_view case_id)
+		-> std::expected<CorpusCase const*, std::string> {
+	auto const found =
+			std::ranges::find(corpus.cases, case_id, &CorpusCase::case_id);
+	if (found == corpus.cases.end()) {
+		return std::unexpected(fmt::format("case_id not found: {}", case_id));
+	}
+	return &*found;
+}
+
+inline auto encode_result_row(ResultRow const& row)
+		-> std::expected<std::string, std::string> {
+	auto encoded = glz::write<glz::opts{.skip_null_members = false}>(row);
+	if (!encoded) {
+		return std::unexpected("failed to serialize result row");
+	}
+	return std::move(*encoded);
+}
+
+inline auto append_jsonl(std::filesystem::path const& path,
+                         ResultRow const& row)
+		-> std::expected<void, std::string> {
+	auto encoded = encode_result_row(row);
+	if (!encoded) {
+		return std::unexpected("failed to serialize result row");
+	}
+
+	std::error_code ec;
+	auto const parent = path.parent_path();
+	if (!parent.empty()) {
+		std::filesystem::create_directories(parent, ec);
+		if (ec) {
+			return std::unexpected(
+					fmt::format("failed to create output directories '{}': {}",
+					            parent.string(), ec.message()));
+		}
+	}
+
+	std::ofstream out(path, std::ios::out | std::ios::app);
+	if (!out.is_open()) {
+		return std::unexpected(fmt::format("failed to open output '{}': {}",
+		                                   path.string(), std::strerror(errno)));
+	}
+	out << *encoded << '\n';
+	if (!out.good()) {
+		return std::unexpected(
+				fmt::format("failed to write output '{}': write error", path.string()));
+	}
+	return {};
+}
+
+}  // namespace test::nlft_bench
