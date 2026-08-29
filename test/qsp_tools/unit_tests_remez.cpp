@@ -38,10 +38,24 @@ auto simulated_restore_failure(int mode) -> int {
 	return mode == FE_TONEAREST ? 0 : 1;
 }
 
-template <typename Function>
-auto target(Function function) {
-	return make_certified_target<double>(std::move(function));
-}
+class MoveOnlyCertifiedFunction final {
+ public:
+	explicit MoveOnlyCertifiedFunction(double value) : value_{value} {}
+	MoveOnlyCertifiedFunction(MoveOnlyCertifiedFunction const&) = delete;
+	auto operator=(MoveOnlyCertifiedFunction const&)
+			-> MoveOnlyCertifiedFunction& = delete;
+	MoveOnlyCertifiedFunction(MoveOnlyCertifiedFunction&&) noexcept = default;
+	auto operator=(MoveOnlyCertifiedFunction&&) noexcept
+			-> MoveOnlyCertifiedFunction& = default;
+
+	template <typename Scalar>
+	[[nodiscard]] auto operator()(Scalar const&) const -> Scalar {
+		return Scalar{value_};
+	}
+
+ private:
+	double value_{};
+};
 
 auto config(RemezOptions<double> options = {}) -> RemezConfig<double> {
 	auto result = RemezConfig<double>::create(std::move(options));
@@ -65,32 +79,10 @@ auto strictly_alternates(std::vector<AlternationWitness<double>> const& points)
 	return std::ranges::adjacent_find(
 						 points, [](auto const& lhs, auto const& rhs) {
 							 return lhs.sign() == ErrorSign::Inconclusive ||
-		                  rhs.sign() == ErrorSign::Inconclusive ||
-		                  lhs.sign() == rhs.sign();
+							        rhs.sign() == ErrorSign::Inconclusive ||
+							        lhs.sign() == rhs.sign();
 						 }) == points.end();
 }
-
-template <typename Report>
-concept PublicCreateAvailable =
-		requires(RemezPolynomial<double> polynomial,
-             std::vector<AlternationWitness<double>> alternation,
-             RemezConfig<double> configured) {
-			Report::create(std::move(polynomial), std::move(alternation), 0.0, 0.0,
-	                   RemezTermination::Certified,
-	                   RemezProofKind::ExactZeroGlobalBound, 1,
-	                   RemezWork{1, 1, 1}, std::nullopt, std::move(configured));
-		};
-
-template <typename Report>
-concept PublicCheckedBuilderAvailable =
-		requires(RemezPolynomial<double> polynomial,
-             std::vector<AlternationWitness<double>> alternation,
-             RemezConfig<double> configured) {
-			Report::create_checked(
-					std::move(polynomial), std::move(alternation), 0.0, 0.0,
-					RemezTermination::Certified, RemezProofKind::ExactZeroGlobalBound, 1,
-					RemezWork{1, 1, 1}, std::nullopt, std::move(configured));
-		};
 
 template <typename Scalar>
 auto dependency_aware_square(Scalar const& value) -> Scalar {
@@ -110,33 +102,30 @@ static_assert(
 		CertifyingRemezFunction<decltype([]<typename Scalar>(Scalar x) -> Scalar {
 															return Scalar{x * x};
 														}),
-                            double>);
+		                        double>);
 static_assert(
 		!CertifyingRemezFunction<decltype([](double x) { return x * x; }), double>);
 using CertifiedSquare =
 		decltype([]<typename Scalar>(Scalar x) -> Scalar { return Scalar{x * x}; });
-static_assert(std::same_as<decltype(make_certified_target<double>(
-															 std::declval<CertifiedSquare>())),
-                           CertifiedRemezTarget<double>>);
-template <typename Real>
-using RemezApproximationOverload =
-		std::expected<RemezReport<Real>, RemezFailure> (*)(
-				CertifiedRemezTarget<Real> const&,
-				int,
-				interval_t<Real> const&,
-				RemezConfig<Real> const&);
-static_assert(
-		std::same_as<decltype(static_cast<RemezApproximationOverload<float>>(
-										 &remez_approximation)),
-                 RemezApproximationOverload<float>>);
-static_assert(
-		std::same_as<decltype(static_cast<RemezApproximationOverload<double>>(
-										 &remez_approximation)),
-                 RemezApproximationOverload<double>>);
-static_assert(
-		std::same_as<decltype(static_cast<RemezApproximationOverload<long double>>(
-										 &remez_approximation)),
-                 RemezApproximationOverload<long double>>);
+template <typename Function>
+concept DirectRemezCall =
+		requires(Function&& function, RemezConfig<double> const& configured) {
+			{
+				remez_approximation<double>(std::forward<Function>(function), 0,
+				                            interval_t<double>{-1.0, 1.0}, configured)
+			} -> std::same_as<std::expected<RemezReport<double>, RemezFailure>>;
+		};
+static_assert(DirectRemezCall<CertifiedSquare>);
+static_assert(DirectRemezCall<CertifiedSquare&>);
+static_assert(DirectRemezCall<MoveOnlyCertifiedFunction>);
+static_assert(!DirectRemezCall<MoveOnlyCertifiedFunction&>);
+static_assert(!DirectRemezCall<decltype([](double x) { return x * x; })>);
+static_assert(requires(RemezApproximation<double> const& approximation,
+                       CertifiedSquare function) {
+	{
+		approximation.approximate(std::move(function), 0)
+	} -> std::same_as<std::expected<RemezReport<double>, RemezFailure>>;
+});
 static_assert(!std::constructible_from<RemezPolynomial<double>,
                                        Eigen::VectorXd,
                                        detail::RemezDomainMap<double>>);
@@ -154,20 +143,17 @@ static_assert(
 				RemezWork,
 				std::optional<qsp_tools::critical_point::RootIsolationReport<double>>,
 				RemezConfig<double>>);
-static_assert(!PublicCreateAvailable<RemezReport<double>>);
-static_assert(!PublicCheckedBuilderAvailable<RemezReport<double>>);
 
-TEST_CASE("Remez exposes fixed production endpoint overloads",
-          "[unit][remez][fixed-overloads]") {
+TEST_CASE("Remez statically dispatches supported scalar types",
+          "[unit][remez][static-dispatch]") {
 	auto check_constant = []<typename Real>() {
 		auto configured = RemezConfig<Real>::create({});
 		REQUIRE(configured);
-		auto constant = make_certified_target<Real>(
-				[]<typename Scalar>(Scalar const&) -> Scalar {
-					return Scalar{Real{}};
-				});
+		auto constant = []<typename Scalar>(Scalar const&) -> Scalar {
+			return Scalar{Real{}};
+		};
 
-		auto result = remez_approximation(
+		auto result = remez_approximation<Real>(
 				constant, 0, interval_t<Real>{Real{-1}, Real{1}}, *configured);
 
 		auto const failure = result ? -1 : static_cast<int>(result.error());
@@ -183,49 +169,18 @@ TEST_CASE("Remez exposes fixed production endpoint overloads",
 	check_constant.template operator()<long double>();
 }
 
-TEST_CASE("Certified Remez targets preserve their capability across moves",
-          "[unit][remez][target-move]") {
-	auto quarter = make_certified_target<double>(
-			[]<typename Scalar>(Scalar const&) -> Scalar { return Scalar{0.25}; });
-	auto moved = std::move(quarter);
-	auto assigned = make_certified_target<double>(
-			[]<typename Scalar>(Scalar const&) -> Scalar { return Scalar{0.75}; });
-	assigned = std::move(moved);
-	auto move_assign = [](auto& destination, auto& source) {
-		destination = std::move(source);
-	};
-	move_assign(assigned, assigned);
+TEST_CASE("Remez owns a move-only certifying callable",
+          "[unit][remez][static-dispatch][move-only]") {
+	auto result =
+			remez_approximation<double>(MoveOnlyCertifiedFunction{0.25}, 0,
+			                            interval_t<double>{-1.0, 1.0}, config());
 
-	auto require_certifying_capability = [](auto const& candidate) {
-		auto const point_image = candidate.evaluate_unchecked(0.5);
-		auto const interval_image =
-				candidate.evaluate_unchecked(interval_t<double>::point(0.5));
-		typename std::remove_cvref_t<decltype(candidate)>::maximum_dual_type dual{
-				interval_t<double>::point(0.5)};
-		auto const dual_image = candidate.evaluate_unchecked(dual);
-		auto const dual_value = autodiff::derivative<0>(dual_image);
-		auto const dual_first = autodiff::derivative<1>(dual_image);
-		auto const dual_second = autodiff::derivative<2>(dual_image);
-
-		REQUIRE(point_image == 0.25);
-		REQUIRE(interval_image.contains(point_image));
-		REQUIRE(dual_value.contains(point_image));
-		REQUIRE(dual_first.contains(0.0));
-		REQUIRE(dual_second.contains(0.0));
-
-		auto result = remez_approximation(candidate, 0,
-		                                  interval_t<double>{-1.0, 1.0}, config());
-		REQUIRE(result);
-		REQUIRE(result->termination() == RemezTermination::Certified);
-		REQUIRE(result->proof_kind() == RemezProofKind::ExactZeroGlobalBound);
-		REQUIRE_THAT(result->polynomial().evaluate(0.0),
-		             Catch::Matchers::WithinAbs(
-										 0.25, std::numeric_limits<double>::epsilon()));
-	};
-
-	require_certifying_capability(quarter);
-	require_certifying_capability(moved);
-	require_certifying_capability(assigned);
+	REQUIRE(result);
+	REQUIRE(result->termination() == RemezTermination::Certified);
+	REQUIRE(result->proof_kind() == RemezProofKind::ExactZeroGlobalBound);
+	REQUIRE_THAT(
+			result->polynomial().evaluate(0.0),
+			Catch::Matchers::WithinAbs(0.25, std::numeric_limits<double>::epsilon()));
 }
 
 TEST_CASE("Remez uses one coherent overflow-safe domain map",
@@ -269,10 +224,9 @@ TEST_CASE("Remez uses one coherent overflow-safe domain map",
 				std::midpoint(domain.lower_unchecked(), domain.upper_unchecked());
 		auto const scale = std::max(center - domain.lower_unchecked(),
 		                            domain.upper_unchecked() - center);
-		auto const mapped =
-				target([center, scale]<typename Scalar>(Scalar x) -> Scalar {
-					return Scalar{(x - Scalar{center}) / Scalar{scale}};
-				});
+		auto const mapped = [center, scale]<typename Scalar>(Scalar x) -> Scalar {
+			return Scalar{(x - Scalar{center}) / Scalar{scale}};
+		};
 
 		auto result = remez_approximation(mapped, 1, domain, config());
 
@@ -280,20 +234,18 @@ TEST_CASE("Remez uses one coherent overflow-safe domain map",
 		REQUIRE(result->termination() == RemezTermination::Certified);
 		REQUIRE_THAT(
 				result->polynomial().evaluate(domain.lower_unchecked()),
-				Catch::Matchers::WithinAbs(
-						mapped.evaluate_unchecked(domain.lower_unchecked()), 1e-14));
+				Catch::Matchers::WithinAbs(mapped(domain.lower_unchecked()), 1e-14));
 		REQUIRE_THAT(
 				result->polynomial().evaluate(domain.upper_unchecked()),
-				Catch::Matchers::WithinAbs(
-						mapped.evaluate_unchecked(domain.upper_unchecked()), 1e-14));
+				Catch::Matchers::WithinAbs(mapped(domain.upper_unchecked()), 1e-14));
 	}
 
 	SECTION("unresolvable reference geometry fails before QR") {
 		auto const lower = 1.0;
 		auto const upper = std::nextafter(lower, 2.0);
 		auto result = remez_approximation(
-				target([]<typename Scalar>(Scalar) -> Scalar { return Scalar{1.0}; }),
-				1, interval_t<double>{lower, upper}, config());
+				[]<typename Scalar>(Scalar) -> Scalar { return Scalar{1.0}; }, 1,
+				interval_t<double>{lower, upper}, config());
 
 		REQUIRE_FALSE(result);
 		REQUIRE(result.error() == RemezFailure::InvalidReferenceSet);
@@ -320,7 +272,7 @@ TEST_CASE("Remez gap certification uses outward interval evidence",
 	REQUIRE_FALSE(certificate->certified());
 }
 
-TEST_CASE("Remez evidence is constructed only by checked factories",
+TEST_CASE("Remez validates polynomial, witness, and report invariants",
           "[unit][remez][report-invariants]") {
 	SECTION("polynomial and witness values are validated") {
 		auto empty = RemezPolynomial<double>::create(Eigen::VectorXd{},
@@ -363,12 +315,12 @@ TEST_CASE("Remez evidence is constructed only by checked factories",
 		auto const& complete_roots = *complete_roots_result;
 		REQUIRE(complete_roots.termination() == IsolationTermination::Complete);
 
-		auto fabricated_witnesses = std::vector{witness(0.0, 0.5, 0.5, 0.5)};
-		auto fabricated_exact = detail::validate_report_evidence(
-				*polynomial, fabricated_witnesses, 0.0, 0.0,
+		auto incompatible_witnesses = std::vector{witness(0.0, 0.5, 0.5, 0.5)};
+		auto invalid_exact_zero = detail::validate_report_evidence(
+				*polynomial, incompatible_witnesses, 0.0, 0.0,
 				RemezTermination::Certified, RemezProofKind::ExactZeroGlobalBound, 1,
 				nullptr, configured);
-		REQUIRE_FALSE(fabricated_exact);
+		REQUIRE_FALSE(invalid_exact_zero);
 
 		auto valid_witnesses = std::vector{witness(-1.0, -1.0, -1.0, -1.0),
 		                                   witness(1.0, 1.0, 1.0, 1.0)};
@@ -411,8 +363,9 @@ TEST_CASE("Remez evidence is constructed only by checked factories",
 
 TEST_CASE("Remez certifies the degree-zero minimax approximation of x squared",
           "[unit][remez][degree-zero][certification]") {
-	auto const square =
-			target([]<typename Scalar>(Scalar x) -> Scalar { return Scalar{x * x}; });
+	auto const square = []<typename Scalar>(Scalar x) -> Scalar {
+		return Scalar{x * x};
+	};
 	auto result =
 			remez_approximation(square, 0, interval_t<double>{-1.0, 1.0}, config());
 
@@ -441,8 +394,9 @@ TEST_CASE("Remez certifies the degree-zero minimax approximation of x squared",
 TEST_CASE("Remez uses a separate exact-zero global-bound proof",
           "[unit][remez][exact-zero][certification]") {
 	SECTION("constant target") {
-		auto const constant =
-				target([]<typename Scalar>(Scalar const&) { return Scalar{3.0}; });
+		auto const constant = []<typename Scalar>(Scalar const&) {
+			return Scalar{3.0};
+		};
 		auto result = remez_approximation(constant, 0,
 		                                  interval_t<double>{-2.0, 4.0}, config());
 
@@ -461,9 +415,9 @@ TEST_CASE("Remez uses a separate exact-zero global-bound proof",
 	}
 
 	SECTION("exactly representable quadratic target") {
-		auto const polynomial = target([]<typename Scalar>(Scalar x) -> Scalar {
+		auto const polynomial = []<typename Scalar>(Scalar x) -> Scalar {
 			return Scalar{x * x + Scalar{2.0} * x - Scalar{1.0}};
-		});
+		};
 		auto result = remez_approximation(polynomial, 2,
 		                                  interval_t<double>{-1.0, 1.0}, config());
 
@@ -490,8 +444,8 @@ TEST_CASE("Remez retains rigorous bounds when stationary isolation is partial",
 	options.root_isolation = *root_config;
 
 	auto result = remez_approximation(
-			target([]<typename Scalar>(Scalar x) -> Scalar { return Scalar{x * x}; }),
-			0, interval_t<double>{-1.0, 1.0}, config(options));
+			[]<typename Scalar>(Scalar x) -> Scalar { return Scalar{x * x}; }, 0,
+			interval_t<double>{-1.0, 1.0}, config(options));
 
 	REQUIRE(result);
 	REQUIRE(result->termination() != RemezTermination::Certified);
@@ -515,18 +469,18 @@ TEST_CASE("Partial stationary isolation cannot certify a tight value image",
 	options.max_iterations = 1;
 	options.root_isolation = *root_config;
 	auto const tight_value_loose_derivative =
-			target([]<typename Scalar>(Scalar x) -> Scalar {
-				if constexpr (qsp_tools::autodiff_expr<Scalar>) {
-					auto image = Scalar{x * x};
-					image.val.val = interval_t<double>::point(0.0);
-					return image;
-				}
-				return Scalar{0.0};
-			});
+			[]<typename Scalar>(Scalar x) -> Scalar {
+		if constexpr (qsp_tools::autodiff_expr<Scalar>) {
+			auto image = Scalar{x * x};
+			image.val.val = interval_t<double>::point(0.0);
+			return image;
+		}
+		return Scalar{0.0};
+	};
 
 	auto result =
 			remez_approximation(tight_value_loose_derivative, 0,
-	                        interval_t<double>{-1.0, 1.0}, config(options));
+			                    interval_t<double>{-1.0, 1.0}, config(options));
 
 	REQUIRE(result);
 	REQUIRE(result->termination() ==
@@ -542,10 +496,10 @@ TEST_CASE("Remez iteration exhaustion returns evidence, never false success",
           "[unit][remez][runge][exhaustion]") {
 	auto options = RemezOptions<double>{};
 	options.max_iterations = 1;
-	auto const runge = target([]<typename Scalar>(Scalar x) -> Scalar {
+	auto const runge = []<typename Scalar>(Scalar x) -> Scalar {
 		return Scalar{Scalar{1.0} /
 		              (Scalar{1.0} + Scalar{25.0} * dependency_aware_square(x))};
-	});
+	};
 
 	auto result = remez_approximation(runge, 4, interval_t<double>{-1.0, 1.0},
 	                                  config(options));
@@ -561,10 +515,10 @@ TEST_CASE("Runge-family Remez performs multiple deterministic exchanges",
           "[unit][remez][runge][exchange]") {
 	auto options = RemezOptions<double>{};
 	options.max_iterations = 4;
-	auto const runge = target([]<typename Scalar>(Scalar x) -> Scalar {
+	auto const runge = []<typename Scalar>(Scalar x) -> Scalar {
 		return Scalar{Scalar{1.0} /
 		              (Scalar{1.0} + Scalar{25.0} * dependency_aware_square(x))};
-	});
+	};
 
 	auto first = remez_approximation(runge, 4, interval_t<double>{-1.0, 1.0},
 	                                 config(options));
@@ -586,8 +540,9 @@ TEST_CASE("Runge-family Remez performs multiple deterministic exchanges",
 TEST_CASE("Remez rejects malformed systems and target evaluations",
           "[unit][remez][failure]") {
 	SECTION("duplicate references") {
-		auto const square = target(
-				[]<typename Scalar>(Scalar x) -> Scalar { return Scalar{x * x}; });
+		auto const square = []<typename Scalar>(Scalar x) -> Scalar {
+			return Scalar{x * x};
+		};
 		auto result = solve_alternation_system(
 				square, 1, interval_t<double>{-1.0, 1.0},
 				std::vector<double>{-1.0, -1.0, 1.0}, config());
@@ -596,13 +551,13 @@ TEST_CASE("Remez rejects malformed systems and target evaluations",
 	}
 
 	SECTION("non-finite point target") {
-		auto const non_finite = target([]<typename Scalar>(Scalar x) -> Scalar {
+		auto const non_finite = []<typename Scalar>(Scalar x) -> Scalar {
 			if constexpr (std::same_as<std::remove_cvref_t<Scalar>, double>) {
 				return std::numeric_limits<double>::quiet_NaN();
 			} else {
 				return Scalar{x * Scalar{0.0}};
 			}
-		});
+		};
 		auto result = remez_approximation(non_finite, 1,
 		                                  interval_t<double>{-1.0, 1.0}, config());
 		REQUIRE_FALSE(result);
@@ -646,10 +601,10 @@ TEST_CASE("Remez admits dense workspace before allocation or target evaluation",
 	// degree 1 has n = 3 references and requires
 	// (n*n + 2*n) * sizeof(double) = 120 modeled bytes.
 	auto calls = std::size_t{};
-	auto const zero = target([&calls]<typename Scalar>(Scalar x) -> Scalar {
+	auto const zero = [&calls]<typename Scalar>(Scalar x) -> Scalar {
 		++calls;
 		return Scalar{x * Scalar{0.0}};
-	});
+	};
 
 	SECTION("one byte below the exact requirement") {
 		auto options = RemezOptions<double>{};
@@ -692,10 +647,10 @@ TEST_CASE("Remez admits dense workspace before allocation or target evaluation",
 TEST_CASE("Remez rejects unrepresentable dense systems before evaluation",
           "[unit][remez][resource][overflow]") {
 	auto calls = std::size_t{};
-	auto const zero = target([&calls]<typename Scalar>(Scalar x) -> Scalar {
+	auto const zero = [&calls]<typename Scalar>(Scalar x) -> Scalar {
 		++calls;
 		return Scalar{x * Scalar{0.0}};
-	});
+	};
 	auto const previous_mode = std::fegetround();
 	REQUIRE(previous_mode != -1);
 	auto restore = rounding_restore{previous_mode};
@@ -714,7 +669,7 @@ TEST_CASE(
 		"Remez translates endpoint allocation exceptions and restores rounding",
 		"[unit][remez][resource][allocation]") {
 	auto check = []<typename Exception>() {
-		auto const throwing = target([]<typename Scalar>(Scalar x) -> Scalar {
+		auto const throwing = []<typename Scalar>(Scalar x) -> Scalar {
 			if constexpr (std::same_as<std::remove_cvref_t<Scalar>, double>) {
 				if constexpr (std::same_as<Exception, std::length_error>) {
 					throw Exception{"injected length error"};
@@ -723,7 +678,7 @@ TEST_CASE(
 				}
 			}
 			return Scalar{x};
-		});
+		};
 		auto const previous_mode = std::fegetround();
 		REQUIRE(previous_mode != -1);
 		auto restore = rounding_restore{previous_mode};
@@ -748,7 +703,7 @@ TEST_CASE(
 TEST_CASE("Remez public alternation solve maps allocation exceptions",
           "[unit][remez][resource][allocation][alternation]") {
 	auto check = []<typename Exception>() {
-		auto const throwing = target([]<typename Scalar>(Scalar x) -> Scalar {
+		auto const throwing = []<typename Scalar>(Scalar x) -> Scalar {
 			if constexpr (std::same_as<std::remove_cvref_t<Scalar>, double>) {
 				if constexpr (std::same_as<Exception, std::length_error>) {
 					throw Exception{"injected length error"};
@@ -757,7 +712,7 @@ TEST_CASE("Remez public alternation solve maps allocation exceptions",
 				}
 			}
 			return Scalar{x};
-		});
+		};
 		auto const previous_mode = std::fegetround();
 		REQUIRE(previous_mode != -1);
 		auto restore = rounding_restore{previous_mode};
@@ -782,13 +737,12 @@ TEST_CASE("Remez public alternation solve maps allocation exceptions",
 TEST_CASE("Remez linear solves use round-to-nearest and restore the caller",
           "[unit][remez][rounding]") {
 	auto observed_mode = -1;
-	auto const square =
-			target([&observed_mode]<typename Scalar>(Scalar x) -> Scalar {
-				if constexpr (std::same_as<Scalar, double>) {
-					observed_mode = std::fegetround();
-				}
-				return Scalar{x * x};
-			});
+	auto const square = [&observed_mode]<typename Scalar>(Scalar x) -> Scalar {
+		if constexpr (std::same_as<Scalar, double>) {
+			observed_mode = std::fegetround();
+		}
+		return Scalar{x * x};
+	};
 	auto const previous_mode = std::fegetround();
 	REQUIRE(previous_mode != -1);
 	auto restore = rounding_restore{previous_mode};
@@ -796,7 +750,7 @@ TEST_CASE("Remez linear solves use round-to-nearest and restore the caller",
 
 	auto result =
 			solve_alternation_system(square, 1, interval_t<double>{-1.0, 1.0},
-	                             std::vector<double>{-1.0, 0.0, 1.0}, config());
+			                         std::vector<double>{-1.0, 0.0, 1.0}, config());
 
 	REQUIRE(result);
 	REQUIRE(observed_mode == FE_TONEAREST);
@@ -819,7 +773,7 @@ TEST_CASE("Remez preserves root causes and detects failed rounding restoration",
 	auto result = detail::with_nearest_rounding(
 			[]() -> std::expected<int, RemezFailure> { return 7; },
 			detail::RoundingOperations{.get_round = simulated_get_round,
-	                               .set_round = simulated_restore_failure});
+			                           .set_round = simulated_restore_failure});
 	REQUIRE_FALSE(result);
 	REQUIRE(result.error() == RemezFailure::RoundingModeFailure);
 }
@@ -836,7 +790,7 @@ TEST_CASE("Remez exchange is ordered, alternating, and deterministic",
 	SECTION("first exchange rejects non-finite references before sorting") {
 		auto exchanged = first_exchange(
 				std::vector<double>{-1.0, std::numeric_limits<double>::quiet_NaN(),
-		                        1.0},
+				                    1.0},
 				0.0, 3);
 
 		REQUIRE_FALSE(exchanged);
@@ -947,10 +901,10 @@ TEST_CASE("Every certified Remez report proves its public invariant",
 		}
 	};
 
-	check_report(target(
-			[]<typename Scalar>(Scalar x) -> Scalar { return Scalar{x * x}; }));
-	check_report(target([]<typename Scalar>(Scalar x) -> Scalar {
+	check_report(
+			[]<typename Scalar>(Scalar x) -> Scalar { return Scalar{x * x}; });
+	check_report([]<typename Scalar>(Scalar x) -> Scalar {
 		return Scalar{Scalar{1.0} /
 		              (Scalar{1.0} + Scalar{4.0} * dependency_aware_square(x))};
-	}));
+	});
 }

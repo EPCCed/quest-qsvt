@@ -75,7 +75,7 @@ target_sources(
 target_sources(
 	qsp_utils
 	PRIVATE src/critical_points.cpp src/disc_norm.cpp src/golden_search.cpp src/polynomial.cpp
-				src/remez.cpp src/remez_impl.hpp src/task_runtime.cpp
+				src/task_runtime.cpp
 )
 
 if(MPI_FOUND)

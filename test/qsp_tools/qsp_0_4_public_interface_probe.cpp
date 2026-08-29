@@ -1,5 +1,6 @@
 #include <nlft.hpp>
 #include <qsp_solver.hpp>
+#include <remez.hpp>
 #include <weiss.hpp>
 
 #include <complex>
@@ -13,6 +14,55 @@ namespace {
 
 using scalar_type = std::complex<double>;
 using polynomial_type = qsp_tools::polynomial::Laurent<scalar_type>;
+
+struct StaticCertifiedConstant final {
+	template <typename Scalar>
+	[[nodiscard]] auto operator()(Scalar const&) const -> Scalar {
+		return Scalar{0.25};
+	}
+};
+
+class MoveOnlyCertifiedConstant final {
+ public:
+	MoveOnlyCertifiedConstant() = default;
+	MoveOnlyCertifiedConstant(MoveOnlyCertifiedConstant const&) = delete;
+	auto operator=(MoveOnlyCertifiedConstant const&)
+			-> MoveOnlyCertifiedConstant& = delete;
+	MoveOnlyCertifiedConstant(MoveOnlyCertifiedConstant&&) noexcept = default;
+	auto operator=(MoveOnlyCertifiedConstant&&) noexcept
+			-> MoveOnlyCertifiedConstant& = default;
+
+	template <typename Scalar>
+	[[nodiscard]] auto operator()(Scalar const&) const -> Scalar {
+		return Scalar{0.25};
+	}
+};
+
+template <typename Function>
+concept DirectRemezCall =
+		requires(Function&& function,
+		         qsp_tools::remez::RemezConfig<double> const& config) {
+			{
+				qsp_tools::remez::remez_approximation<double>(
+						std::forward<Function>(function), 0,
+						qsp_tools::critical_point::interval_t<double>{-1.0, 1.0}, config)
+			} -> std::same_as<std::expected<qsp_tools::remez::RemezReport<double>,
+			                                qsp_tools::remez::RemezFailure>>;
+		};
+
+static_assert(DirectRemezCall<StaticCertifiedConstant>);
+static_assert(DirectRemezCall<StaticCertifiedConstant&>);
+static_assert(DirectRemezCall<MoveOnlyCertifiedConstant>);
+static_assert(!DirectRemezCall<MoveOnlyCertifiedConstant&>);
+static_assert(!DirectRemezCall<decltype([](double value) { return value; })>);
+static_assert(
+		requires(qsp_tools::remez::RemezApproximation<double> const& remez,
+		         StaticCertifiedConstant function) {
+			{
+				remez.approximate(std::move(function), 0)
+			} -> std::same_as<std::expected<qsp_tools::remez::RemezReport<double>,
+			                                qsp_tools::remez::RemezFailure>>;
+		});
 
 using weiss_options = qsp_tools::weiss::Options;
 using weiss_error = qsp_tools::weiss::Error;
@@ -51,10 +101,10 @@ using scattering_pair = qsp_tools::nlft::ScatteringPair<scalar_type>;
 using factorization = qsp_tools::nlft::Factorization<scalar_type>;
 static_assert(
 		std::same_as<qsp_tools::nlft::ForwardResult<scalar_type>,
-                 std::expected<scattering_pair, qsp_tools::nlft::Error>>);
+	             std::expected<scattering_pair, qsp_tools::nlft::Error>>);
 static_assert(
 		std::same_as<qsp_tools::nlft::InverseResult<scalar_type>,
-                 std::expected<factorization, qsp_tools::nlft::Error>>);
+	             std::expected<factorization, qsp_tools::nlft::Error>>);
 static_assert(requires(scattering_pair const& pair,
                        factorization const& value) {
 	{ pair.a } -> std::same_as<polynomial_type const&>;

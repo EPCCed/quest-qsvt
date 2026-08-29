@@ -248,24 +248,26 @@ do not alter the logical workspace or work reports.
 
 ## Remez approximation
 
-The Remez entry point accepts one sealed target whose point, interval, first-
-derivative, and second-derivative callbacks represent the same function. For
-degree \f$d\f$, it starts from \f$d+2\f$ Chebyshev-distributed exchange points,
-solves the alternating system under round-to-nearest, and rejects rank-deficient,
-non-finite, or excessive-residual solves. Before references, target callbacks,
-or dense allocation, it checks the representability and configured workspace of
-the explicit reference vector, square system, and right-hand side. The model is
+The Remez entry point owns one concrete callable whose point, outward-interval,
+and order-two interval-autodiff evaluations represent the same function. These
+operations are constrained at the template boundary and statically dispatched;
+copyable lvalues are copied, while movable rvalues may carry move-only state.
+For degree \f$d\f$, the solver starts from \f$d+2\f$ Chebyshev-distributed
+exchange points, solves the alternating system under round-to-nearest, and
+rejects rank-deficient, non-finite, or excessive-residual solves. Before
+references, target evaluations, or dense allocation, it checks the
+representability and configured workspace of the explicit reference vector,
+square system, and right-hand side. The model is
 \f$((d+2)^2+2(d+2))\operatorname{sizeof}(T)\f$ bytes; allocator metadata and
 backend-private factorization scratch are excluded.
 
-`CertifiedRemezTarget<Real>` deliberately type-erases those coherent arbitrary
-callables at a sealed boundary. This lets them cross fixed exported,
-non-specializable `float`, `double`, and `long double` endpoints while retaining
-implementation authority over evidence-bearing report construction. It also
-keeps the heavy Eigen, interval, and automatic-differentiation implementation in
-compiled translation units instead of instantiating it in each consumer. The
-boundary is therefore retained independently of the templated callable syntax
-used to construct a target.
+`RemezReport<Real>` remains a checked invariant-bearing value: construction
+validates its bounds, alternation, termination, root-isolation evidence, and
+work record. This is an ordinary scientific consistency boundary, not a
+callable-erasure or report-authority mechanism. Callable-dependent exchange,
+critical-point, interval, and autodiff code is instantiated with the concrete
+function type, matching the static architecture on which the certified solver
+was built.
 
 Global certification is not inferred from sampled convergence. The error's
 first derivative is isolated over the complete domain using outward interval

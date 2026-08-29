@@ -652,7 +652,7 @@ class QSPSolverInterface {
 	 * the explicit Remez alternation-system storage.
 	 */
 	template <typename Func>
-		requires remez::CertifyingRemezFunction<Func, real_type>
+		requires remez::OwnableCertifyingRemezFunction<Func, real_type>
 	auto approximate(Func fun,
 	                 int degree,
 	                 real_type a = -1,
@@ -676,9 +676,8 @@ class QSPSolverInterface {
 			if (!rem_config) {
 				return std::unexpected(rem_config.error());
 			}
-			auto target = remez::make_certified_target<real_type>(std::move(fun));
-			return remez::remez_approximation(
-					target, degree, critical_point::interval_t<real_type>{a, b},
+			return remez::remez_approximation<real_type>(
+					std::move(fun), degree, critical_point::interval_t<real_type>{a, b},
 					*rem_config);
 		} catch (std::bad_alloc const&) {
 			return std::unexpected(remez::RemezFailure::AllocationFailure);
