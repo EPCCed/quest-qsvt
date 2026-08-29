@@ -231,8 +231,14 @@ class IndexedFailure final {
 	[[nodiscard]] auto body_error() const noexcept -> BodyError const* {
 		return std::get_if<0>(&cause_);
 	}
+	[[nodiscard]] auto body_error() noexcept -> BodyError* {
+		return std::get_if<0>(&cause_);
+	}
 	[[nodiscard]] auto infrastructure_error() const noexcept
 			-> InfrastructureFailure const* {
+		return std::get_if<1>(&cause_);
+	}
+	[[nodiscard]] auto infrastructure_error() noexcept -> InfrastructureFailure* {
 		return std::get_if<1>(&cause_);
 	}
 
@@ -251,6 +257,27 @@ using NodeResult = std::expected<Value, IndexedFailure<BodyError>>;
 
 template <typename Value, typename BodyError>
 using NodeTask = hpx::future<NodeResult<Value, BodyError>>;
+
+namespace implementation {
+
+template <typename Type>
+struct NodeTaskTraits;
+
+template <typename Value, typename BodyError>
+struct NodeTaskTraits<
+		hpx::future<std::expected<Value, IndexedFailure<BodyError>>>>
+		final {
+	using value_type = Value;
+	using error_type = BodyError;
+};
+
+template <typename Type>
+concept NodeTaskType = requires {
+	typename NodeTaskTraits<std::remove_cvref_t<Type>>::value_type;
+	typename NodeTaskTraits<std::remove_cvref_t<Type>>::error_type;
+};
+
+}  // namespace implementation
 
 template <typename Value, typename BodyError>
 struct IndexedNodeTask final {
@@ -458,6 +485,10 @@ class AsyncWeightedGate final {
 		auto lock = std::scoped_lock{state_->mutex};
 		return state_->available;
 	}
+	[[nodiscard]] auto high_water() const noexcept -> std::size_t {
+		auto lock = std::scoped_lock{state_->mutex};
+		return state_->high_water;
+	}
 
  private:
 	struct Request final {
@@ -469,6 +500,7 @@ class AsyncWeightedGate final {
 		explicit State(std::size_t limit) : capacity{limit}, available{limit} {}
 		std::size_t capacity{};
 		std::size_t available{};
+		std::size_t high_water{};
 		bool draining{};
 		std::mutex mutex;
 		std::deque<std::shared_ptr<Request>> pending;
@@ -532,6 +564,8 @@ inline auto AsyncWeightedGate::drain(
 			request = std::move(state->pending.front());
 			state->pending.pop_front();
 			state->available -= request->weight;
+			state->high_water =
+					std::max(state->high_water, state->capacity - state->available);
 		}
 		try {
 			request->promise.set_value(Admission{Lease{state, request->weight}});
@@ -870,6 +904,136 @@ template <GraphExecutor Executor,
 
 template <GraphExecutor Executor,
           GraphObserver Observer,
+          typename PredecessorValue,
+          typename Error,
+          typename Planner>
+	requires std::invocable<std::decay_t<Planner>&, PredecessorValue&&> &&
+	         implementation::NodeTaskType<
+							 std::invoke_result_t<std::decay_t<Planner>&,
+							                      PredecessorValue&&>> &&
+	         std::same_as<
+							 Error,
+							 typename implementation::NodeTaskTraits<std::remove_cvref_t<
+									 std::invoke_result_t<std::decay_t<Planner>&,
+									                      PredecessorValue&&>>>::error_type>
+[[nodiscard]] auto dataflow_subgraph(
+		GraphContext<Executor, Observer> const& context,
+		NodeId planner_node,
+		SemanticNode semantic,
+		IndexedNodeTask<PredecessorValue, Error> predecessor,
+		Planner&& planner) {
+	using Task = std::remove_cvref_t<
+			std::invoke_result_t<std::decay_t<Planner>&, PredecessorValue&&>>;
+	using Value = typename implementation::NodeTaskTraits<Task>::value_type;
+	using Result = NodeResult<Value, Error>;
+	auto const predecessor_node = predecessor.node;
+
+	// The planner may only validate integer resource state and submit descendants;
+	// it does not inherit a leaf fenv scope or transient-workspace lease.
+	context.observe(GraphEventKind::edge, planner_node, semantic,
+	                GraphEventOutcome::none, predecessor_node);
+	auto continuation =
+			[context, planner_node, predecessor_node, semantic,
+			 planner = std::decay_t<Planner>{std::forward<Planner>(planner)}](
+					NodeTask<PredecessorValue, Error> completed) mutable
+			-> NodeTask<Value, Error> {
+		auto ready = [&]() -> NodeResult<PredecessorValue, Error> {
+			try {
+				return completed.get();
+			} catch (...) {
+				return std::unexpected(IndexedFailure<Error>{
+						predecessor_node, implementation::classify_current_exception()});
+			}
+		}();
+		if (!ready) {
+			context.observe(GraphEventKind::task_skip, planner_node, semantic,
+			                GraphEventOutcome::dependency_failure, predecessor_node);
+			return hpx::make_ready_future(
+					Result{std::unexpected(std::move(ready.error()))});
+		}
+
+		context.observe(GraphEventKind::task_submit, planner_node, semantic);
+		context.observe(GraphEventKind::task_start, planner_node, semantic);
+		try {
+			auto child = std::invoke(planner, std::move(*ready));
+			if (!child.valid()) {
+				context.observe(GraphEventKind::task_finish, planner_node, semantic,
+				                GraphEventOutcome::infrastructure_failure);
+				return hpx::make_ready_future(
+						Result{std::unexpected(IndexedFailure<Error>{
+								planner_node,
+								InfrastructureFailure{
+										.kind =
+												InfrastructureFailureKind::unexpected_exception}})});
+			}
+			context.observe(GraphEventKind::task_finish, planner_node, semantic,
+			                GraphEventOutcome::success);
+			return child;
+		} catch (...) {
+			context.observe(GraphEventKind::task_finish, planner_node, semantic,
+			                GraphEventOutcome::infrastructure_failure);
+			return hpx::make_ready_future(
+					Result{std::unexpected(IndexedFailure<Error>{
+							planner_node, implementation::classify_current_exception()})});
+		}
+	};
+	auto nested = hpx::dataflow(context.executor(), std::move(continuation),
+	                            std::move(predecessor.task));
+	return NodeTask<Value, Error>{std::move(nested)};
+}
+
+template <GraphExecutor Executor,
+          GraphObserver Observer,
+          typename Value,
+          typename FromError,
+          typename Mapper>
+	requires std::invocable<std::decay_t<Mapper>&, FromError&&>
+[[nodiscard]] auto map_indexed_error(
+		GraphContext<Executor, Observer> const& context,
+		IndexedNodeTask<Value, FromError> source,
+		Mapper&& mapper) {
+	using ToError = std::remove_cvref_t<
+			std::invoke_result_t<std::decay_t<Mapper>&, FromError&&>>;
+	using Result = NodeResult<Value, ToError>;
+	auto const source_node = source.node;
+	auto mapped = hpx::dataflow(
+			context.executor(),
+			[source_node,
+			 mapper = std::decay_t<Mapper>{std::forward<Mapper>(mapper)}](
+					NodeTask<Value, FromError> completed) mutable -> Result {
+				try {
+					auto ready = completed.get();
+					if (ready) {
+						if constexpr (std::is_void_v<Value>) {
+							return {};
+						} else {
+							return std::move(*ready);
+						}
+					}
+
+					auto const failure_node = ready.error().node;
+					if (auto* body = ready.error().body_error(); body != nullptr) {
+						try {
+							return std::unexpected(IndexedFailure<ToError>{
+									failure_node, std::invoke(mapper, std::move(*body))});
+						} catch (...) {
+							return std::unexpected(IndexedFailure<ToError>{
+									failure_node, implementation::classify_current_exception()});
+						}
+					}
+					return std::unexpected(IndexedFailure<ToError>{
+							failure_node, std::move(*ready.error().infrastructure_error())});
+				} catch (...) {
+					return std::unexpected(IndexedFailure<ToError>{
+							source_node, implementation::classify_current_exception()});
+				}
+			},
+			std::move(source.task));
+	return IndexedNodeTask<Value, ToError>{source_node, std::move(mapped)};
+}
+
+template <GraphExecutor Executor,
+          GraphObserver Observer,
           typename Value,
           typename Error>
 [[nodiscard]] auto share_immutable(
@@ -1060,6 +1224,105 @@ struct BlockSpec final {
 	return blocks;
 }
 
+[[nodiscard]] inline auto valid_block_specs(
+		BlockSpec domain,
+		std::vector<BlockSpec> const& blocks) noexcept -> bool {
+	if (domain.begin > domain.end) {
+		return false;
+	}
+	if (blocks.empty()) {
+		return domain.begin == domain.end;
+	}
+	if (domain.begin == domain.end || blocks.front().begin != domain.begin ||
+	    blocks.back().end != domain.end) {
+		return false;
+	}
+	for (auto index = std::size_t{}; index < blocks.size(); ++index) {
+		if (blocks[index].begin >= blocks[index].end) {
+			return false;
+		}
+		if (index != 0 && blocks[index - 1].end != blocks[index].begin) {
+			return false;
+		}
+	}
+	return true;
+}
+
+template <GraphExecutor Executor,
+          GraphObserver Observer,
+          typename TransientBytesFunction,
+          typename Function>
+	requires std::invocable<std::decay_t<TransientBytesFunction> const&,
+	                        BlockSpec> &&
+	         std::same_as<
+							 std::invoke_result_t<std::decay_t<TransientBytesFunction> const&,
+							                      BlockSpec>,
+							 std::size_t> &&
+	         std::invocable<std::decay_t<Function> const&, BlockSpec> &&
+	         implementation::ExpectedResult<
+							 std::invoke_result_t<std::decay_t<Function> const&, BlockSpec>>
+[[nodiscard]] auto submit_block_specs(
+		GraphContext<Executor, Observer> const& context,
+		StageId stage,
+		std::size_t first_index,
+		SemanticNode leaf_semantic,
+		NodeId join_node,
+		SemanticNode join_semantic,
+		BlockSpec domain,
+		std::vector<BlockSpec> blocks,
+		TransientBytesFunction&& transient_bytes_function,
+		Function&& function) {
+	using Body = std::invoke_result_t<std::decay_t<Function> const&, BlockSpec>;
+	using Value = typename implementation::ExpectedTraits<Body>::value_type;
+	using Error = typename implementation::ExpectedTraits<Body>::error_type;
+	using Result = NodeResult<std::vector<Value>, Error>;
+
+	if (!valid_block_specs(domain, blocks)) {
+		return hpx::make_ready_future(Result{std::unexpected(IndexedFailure<Error>{
+				join_node,
+				InfrastructureFailure{
+						.kind = InfrastructureFailureKind::invalid_block_policy}})});
+	}
+	if (!blocks.empty() &&
+	    blocks.size() - 1 >
+	        std::numeric_limits<std::size_t>::max() - first_index) {
+		return hpx::make_ready_future(Result{std::unexpected(IndexedFailure<Error>{
+				join_node, InfrastructureFailure{
+											 .kind = InfrastructureFailureKind::index_overflow}})});
+	}
+
+	try {
+		// Compute scratch admission independently of the numerical work used to
+		// choose these already-frozen block boundaries.
+		auto const owned_transient_bytes = std::decay_t<TransientBytesFunction>{
+				std::forward<TransientBytesFunction>(transient_bytes_function)};
+		auto transient_bytes = std::vector<std::size_t>{};
+		transient_bytes.reserve(blocks.size());
+		std::ranges::transform(blocks, std::back_inserter(transient_bytes),
+		                       [&owned_transient_bytes](BlockSpec block) {
+														 return std::invoke(owned_transient_bytes, block);
+													 });
+
+		auto owned_function = std::make_shared<std::decay_t<Function> const>(
+				std::forward<Function>(function));
+		auto tasks = std::vector<IndexedNodeTask<Value, Error>>{};
+		tasks.reserve(blocks.size());
+		for (auto index = std::size_t{}; index < blocks.size(); ++index) {
+			auto const id = NodeId{.stage = stage, .index = first_index + index};
+			auto const block = blocks[index];
+			tasks.emplace_back(
+					id, submit_leaf(context, id, leaf_semantic, transient_bytes[index],
+					                [owned_function, block]() -> Body {
+														return std::invoke(*owned_function, block);
+													}));
+		}
+		return join_indexed(context, join_node, join_semantic, std::move(tasks));
+	} catch (...) {
+		return hpx::make_ready_future(Result{std::unexpected(IndexedFailure<Error>{
+				join_node, implementation::classify_current_exception()})});
+	}
+}
+
 template <GraphExecutor Executor,
           GraphObserver Observer,
           typename WeightFunction,
@@ -1100,23 +1363,11 @@ template <GraphExecutor Executor,
 				join_node, InfrastructureFailure{
 											 .kind = InfrastructureFailureKind::index_overflow}})});
 	}
-	auto owned_function = std::make_shared<std::decay_t<Function> const>(
+	return submit_block_specs(
+			context, stage, first_index, leaf_semantic, join_node, join_semantic,
+			BlockSpec{.begin = 0, .end = count}, std::move(*blocks),
+			std::forward<WeightFunction>(weight_function),
 			std::forward<Function>(function));
-	auto owned_weight = std::decay_t<WeightFunction>{
-			std::forward<WeightFunction>(weight_function)};
-	auto tasks = std::vector<IndexedNodeTask<Value, Error>>{};
-	tasks.reserve(blocks->size());
-	for (auto index = std::size_t{}; index < blocks->size(); ++index) {
-		auto const id = NodeId{.stage = stage, .index = first_index + index};
-		auto const block = (*blocks)[index];
-		tasks.emplace_back(id, submit_leaf(context, id, leaf_semantic,
-		                                   std::invoke(owned_weight, block),
-		                                   [owned_function, block]() -> Body {
-																				 return std::invoke(*owned_function,
-																				                    block);
-																			 }));
-	}
-	return join_indexed(context, join_node, join_semantic, std::move(tasks));
 }
 
 }  // namespace qsp_tools::detail::graph_execution

@@ -201,6 +201,28 @@ TEST_CASE("Scheduled graphs use the caller-owned HPX runtime and selected pool",
 	}
 
 	{
+		auto const source_id = node(graph::StageId::norm, 3);
+		auto const planner_id = node(graph::StageId::completion, 3);
+		auto source = hpx::promise<graph::NodeResult<int, TestFailure>>{};
+		auto child = hpx::promise<graph::NodeResult<int, TestFailure>>{};
+		auto expanded = graph::dataflow_subgraph(
+				*context, planner_id, graph::SemanticNode::weiss_certify,
+				graph::IndexedNodeTask<int, TestFailure>{source_id,
+				                                         source.get_future()},
+				[&child](int value) -> graph::NodeTask<int, TestFailure> {
+					CHECK(value == 6);
+					return child.get_future();
+				});
+		source.set_value(6);
+		auto independent = hpx::async(executor, [] { return 7; });
+		// A planner waiting on its child would consume the only HPX worker here.
+		CHECK(independent.get() == 7);
+		CHECK_FALSE(expanded.is_ready());
+		child.set_value(42);
+		REQUIRE(expanded.get() == 42);
+	}
+
+	{
 		auto environment_owner = FloatingEnvironmentOwner{};
 		REQUIRE(std::feclearexcept(FE_ALL_EXCEPT) == 0);
 		REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
