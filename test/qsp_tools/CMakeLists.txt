@@ -367,15 +367,6 @@ add_qsp_0_3_migration_compile_failure_test(
 	"non-const lvalue reference"
 )
 add_qsp_authority_compile_failure_test(
-	weiss_report
-	weiss_report_authority_probe.cpp
-)
-add_qsp_authority_compile_failure_test(
-	weiss_policy_completion
-	weiss_policy_completion_authority_probe.cpp
-	"complete_with_policy"
-)
-add_qsp_authority_compile_failure_test(
 	reflection_specialization
 	qsp_reflection_authority_specialization_probe.cpp
 )
@@ -548,11 +539,6 @@ target_link_libraries(
 					qsp_disc_norm_test_access
 					qsp_utils
 )
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(
-		unit_tests_disc_norm_geometry PRIVATE OpenMP::OpenMP_CXX
-	)
-endif()
 catch_discover_tests(
 	unit_tests_disc_norm_geometry
 	TEST_PREFIX
@@ -1229,9 +1215,6 @@ target_link_libraries(
 					qsp_utils
 					qsp_weiss_task_test_access
 )
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(unit_tests_weiss_tasks PRIVATE OpenMP::OpenMP_CXX)
-endif()
 catch_discover_tests(
 	unit_tests_weiss_tasks
 	TEST_PREFIX

@@ -9,8 +9,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 
+#include <hpx/modules/executors.hpp>
+#include <hpx/modules/futures.hpp>
+
 #include <cmath>
 #include <complex>
+#include <cstddef>
 #include <Eigen/Dense>
 #include <expected>
 #include <limits>
@@ -25,6 +29,29 @@
 
 using namespace qsp_tools;
 using namespace Catch;
+
+namespace {
+
+using SequencedExecutor = hpx::execution::sequenced_executor;
+using AsyncScalar = std::complex<double>;
+using AsyncPolynomial = polynomial::Laurent<AsyncScalar>;
+
+static_assert(std::same_as<
+							decltype(weiss::interpolate_laurent(SequencedExecutor{},
+							                                    Eigen::VectorX<AsyncScalar>{},
+							                                    1.0,
+							                                    0.0)),
+							hpx::future<std::expected<AsyncPolynomial, weiss::Error>>>);
+
+static_assert(
+		std::same_as<decltype(weiss::complete(SequencedExecutor{},
+		                                      AsyncPolynomial{{AsyncScalar{}}, 0},
+		                                      1e-10,
+		                                      weiss::Options{})),
+		             hpx::future<weiss::CompletionResult<AsyncScalar>>>);
+
+}  // namespace
+
 TEST_CASE("Laurent interpolation reconstructs the sampled polynomial",
           "[unit][weiss][laurent]") {
 	using La = polynomial::Laurent<std::complex<double>>;
@@ -91,7 +118,7 @@ TEMPLATE_TEST_CASE("Laurent interpolation maps every centered Fourier mode",
 			"three shifted-radius samples recover exponents minus one through one") {
 		Poly const expected{
 				{Scalar{Real{0.125}, Real{-0.05}}, Scalar{Real{-0.2}, Real{0.1}},
-		     Scalar{Real{0.3}, Real{0.04}}},
+				 Scalar{Real{0.3}, Real{0.04}}},
 				-1};
 		Real const rho{0.75};
 		Real const theta0 = Real{37} / Real{100};
@@ -220,7 +247,7 @@ TEMPLATE_TEST_CASE("Weiss exact constant completion retains certified evidence",
 		CHECK(report.resources().peak_grid_size() == 0);
 		CHECK(report.resources().final_workspace_bytes() == 0);
 		CHECK(report.resources().peak_workspace_bytes() == 0);
-		CHECK(report.resources().work() > 0);
+		CHECK(report.resources().work() == std::size_t{16});
 	}
 
 	SECTION("nonzero complex constant") {
@@ -244,6 +271,7 @@ TEMPLATE_TEST_CASE("Weiss exact constant completion retains certified evidence",
 		CHECK(report.admission().gap_lower_bound() > tolerance);
 		CHECK(report.residual().upper_bound() <= tolerance);
 		CHECK(report.resources().iterations() == 0);
+		CHECK(report.resources().work() == std::size_t{16});
 	}
 }
 
@@ -522,10 +550,14 @@ TEST_CASE("Weiss completion reports the first exhausted resource",
 	SECTION("exact constant work") {
 		Poly const constant({Scalar{0.25, 0.0}}, 0);
 		auto config = weiss::Options{};
-		config.max_work = 1;
-		auto result = weiss::complete(constant, 1e-10, config);
-		REQUIRE_FALSE(result.has_value());
-		CHECK(result.error() == weiss::Error::WorkLimit);
+		config.max_work = 16;
+		auto exact = weiss::complete(constant, 1e-10, config);
+		REQUIRE(exact.has_value());
+		CHECK(exact->resources().work() == config.max_work);
+		--config.max_work;
+		auto under = weiss::complete(constant, 1e-10, config);
+		REQUIRE_FALSE(under.has_value());
+		CHECK(under.error() == weiss::Error::WorkLimit);
 	}
 
 	SECTION("exact constant needs no explicit-buffer workspace") {
@@ -536,7 +568,7 @@ TEST_CASE("Weiss completion reports the first exhausted resource",
 		REQUIRE(result.has_value());
 		CHECK(result->resources().final_workspace_bytes() == 0);
 		CHECK(result->resources().peak_workspace_bytes() == 0);
-		CHECK(result->resources().work() > 0);
+		CHECK(result->resources().work() == std::size_t{16});
 	}
 
 	SECTION("spectral factorization attempt cap") {

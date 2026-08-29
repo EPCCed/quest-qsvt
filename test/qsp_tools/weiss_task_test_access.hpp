@@ -1,157 +1,49 @@
 #pragma once
 
-#include <atomic>
 #include <cstddef>
-#include <cstdint>
-#include <new>
-#include <stdexcept>
+#include <expected>
 #include <utility>
+#include <vector>
 
 #include "weiss.hpp"
 
 namespace qsp_tools::weiss::task_fixture {
 
-enum class Event : std::size_t {
-	InterpolationValidation = details::interpolation_validation_stage,
-	InterpolationDemodulation = details::interpolation_demodulation_stage,
-	Logarithm = details::logarithm_stage,
-	Exponential = details::exponential_stage,
-	ResidualCoefficient = details::residual_coefficient_stage,
-	ResidualRounding,
-};
-
-enum class Failure : std::uint8_t {
-	None,
-	BadAlloc,
-	LengthError,
-	NonFiniteInput,
-	NumericalInstability,
-	DirectedRoundingFailure,
-	OutwardArithmeticFailure,
-};
-
-using Hook = Failure (*)(Event, std::size_t) noexcept;
-inline auto active_hook = std::atomic<Hook>{nullptr};
-
-inline auto set_hook(Hook hook) noexcept -> void {
-	active_hook.store(hook, std::memory_order_release);
-}
-
-template <bool Tasking>
-struct ExecutionPolicy {
-	[[nodiscard]] static constexpr auto pointwise_route_is_tasked(
-			std::size_t) noexcept -> bool {
-		return Tasking;
-	}
-
-	[[nodiscard]] static constexpr auto residual_route_is_tasked(
-			std::size_t) noexcept -> bool {
-		return Tasking;
-	}
-
-	template <std::size_t Stage, typename Result, typename Operation>
-	static auto capture(Result& slot,
-	                    std::size_t index,
-	                    Operation&& operation) noexcept -> void {
-		try {
-			auto const hook = active_hook.load(std::memory_order_acquire);
-			auto const failure = hook == nullptr
-			                         ? Failure::None
-			                         : hook(static_cast<Event>(Stage), index);
-			switch (failure) {
-				case Failure::None:
-					break;
-				case Failure::BadAlloc:
-					throw std::bad_alloc{};
-				case Failure::LengthError:
-					throw std::length_error{"injected Weiss length error"};
-				case Failure::NonFiniteInput:
-					slot = std::unexpected(Error::NonFiniteInput);
-					return;
-				case Failure::NumericalInstability:
-					slot = std::unexpected(Error::NumericalInstability);
-					return;
-				case Failure::DirectedRoundingFailure:
-					slot = std::unexpected(Error::DirectedRoundingFailure);
-					return;
-				case Failure::OutwardArithmeticFailure:
-					slot = std::unexpected(Error::OutwardArithmeticFailure);
-					return;
-			}
-			slot = std::invoke(std::forward<Operation>(operation));
-		} catch (std::bad_alloc const&) {
-			slot = std::unexpected(Error::AllocationFailure);
-		} catch (std::length_error const&) {
-			slot = std::unexpected(Error::ResourceOverflow);
-		}
-	}
-
-	template <std::size_t>
-	static auto interval_guard_ready(std::size_t index) noexcept -> void {
-		auto const hook = active_hook.load(std::memory_order_acquire);
-		if (hook != nullptr) {
-			static_cast<void>(hook(Event::ResidualRounding, index));
-		}
-	}
-};
-
-template <bool Tasking>
-struct ProductionCaptureExecutionPolicy {
-	[[nodiscard]] static constexpr auto pointwise_route_is_tasked(
-			std::size_t) noexcept -> bool {
-		return Tasking;
-	}
-
-	template <std::size_t Stage, typename Result, typename Operation>
-	static auto capture(Result& slot,
-	                    std::size_t index,
-	                    Operation&& operation) noexcept -> void {
-		auto injected_operation = [&]() -> Result {
-			auto const hook = active_hook.load(std::memory_order_acquire);
-			auto const failure = hook == nullptr
-			                         ? Failure::None
-			                         : hook(static_cast<Event>(Stage), index);
-			switch (failure) {
-				case Failure::None:
-					break;
-				case Failure::BadAlloc:
-					throw std::bad_alloc{};
-				case Failure::LengthError:
-					throw std::length_error{"injected Weiss length error"};
-				case Failure::NonFiniteInput:
-					return std::unexpected(Error::NonFiniteInput);
-				case Failure::NumericalInstability:
-					return std::unexpected(Error::NumericalInstability);
-				case Failure::DirectedRoundingFailure:
-					return std::unexpected(Error::DirectedRoundingFailure);
-				case Failure::OutwardArithmeticFailure:
-					return std::unexpected(Error::OutwardArithmeticFailure);
-			}
-			return std::invoke(std::forward<Operation>(operation));
-		};
-		details::task_execution_policy::template capture<Stage>(slot, index,
-		                                                        injected_operation);
-	}
-};
+namespace graph = qsp_tools::detail::graph_execution;
 
 inline constexpr auto pointwise_task_cutoff = details::pointwise_task_cutoff;
 inline constexpr auto pointwise_block_grain = details::pointwise_block_grain;
 inline constexpr auto residual_pair_task_cutoff =
 		details::residual_pair_task_cutoff;
+inline constexpr auto maximum_coarse_blocks = details::maximum_coarse_blocks;
 
 using status_slot = details::indexed_task_status;
+using block_spec = graph::BlockSpec;
+
 template <complex_number Scalar>
 using residual_slot = details::residual_coefficient_result<real_t<Scalar>>;
 
-[[nodiscard]] constexpr auto pointwise_route_is_tasked(
-		std::size_t count) noexcept -> bool {
-	return details::task_execution_policy::pointwise_route_is_tasked(count);
+[[nodiscard]] inline auto pointwise_block_plan(std::size_t count)
+		-> std::vector<block_spec> {
+	return details::pointwise_blocks(count);
 }
 
-[[nodiscard]] constexpr auto residual_route_is_tasked(
-		std::size_t pair_operations) noexcept -> bool {
-	return details::task_execution_policy::residual_route_is_tasked(
-			pair_operations);
+[[nodiscard]] constexpr auto residual_pair_weight(std::size_t index,
+                                                  std::size_t radius,
+                                                  std::size_t a_size,
+                                                  std::size_t b_size) noexcept
+		-> std::size_t {
+	return details::residual_pair_weight(index, radius, a_size, b_size);
+}
+
+[[nodiscard]] inline auto residual_block_plan(std::size_t coefficient_count,
+                                              std::size_t radius,
+                                              std::size_t a_size,
+                                              std::size_t b_size,
+                                              std::size_t pair_operations)
+		-> std::vector<block_spec> {
+	return details::residual_blocks(coefficient_count, radius, a_size, b_size,
+	                                pair_operations);
 }
 
 template <complex_number Scalar>
@@ -162,56 +54,60 @@ template <complex_number Scalar>
 	return details::modeled_workspace_bytes<Scalar>(grid, degree, b_size);
 }
 
-template <Event Stage, bool Tasking>
-	requires(Stage == Event::Logarithm || Stage == Event::Exponential)
-[[nodiscard]] auto pointwise_stage(std::size_t count)
-		-> std::expected<void, Error> {
-	auto slots = std::vector<status_slot>(count);
-	auto operation = [](std::size_t) -> status_slot { return {}; };
-	auto session = [&]() noexcept {
-		details::run_pointwise<ProductionCaptureExecutionPolicy<Tasking>,
-		                       static_cast<std::size_t>(Stage)>(count, slots,
-		                                                        operation);
-	};
-	qsp_tools::detail::task_runtime::run_session(session);
-	if (auto failure = details::first_indexed_failure(slots)) {
-		return std::unexpected(*failure);
-	}
-	return {};
-}
-
-template <bool Tasking, complex_number Scalar>
-[[nodiscard]] auto interpolate(Eigen::VectorX<Scalar> const& points,
-                               real_t<Scalar> rho = real_t<Scalar>{1},
-                               real_t<Scalar> theta0 = real_t<Scalar>{})
-		-> std::expected<polynomial::Laurent<Scalar>, Error> {
-	using Result = std::expected<polynomial::Laurent<Scalar>, Error>;
-	auto result = std::optional<Result>{};
-	auto session = [&]() noexcept {
-		result.emplace(details::translate_resource_exceptions([&]() -> Result {
-			return details::interpolate_laurent_impl<Scalar,
-			                                         ExecutionPolicy<Tasking>>(
-					points, rho, theta0);
-		}));
-	};
-	qsp_tools::detail::task_runtime::run_session(session);
-	return std::move(*result);
-}
-
-template <bool Tasking, complex_number Scalar>
+template <complex_number Scalar>
+	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
 [[nodiscard]] auto residual(polynomial::Laurent<Scalar> const& a,
                             polynomial::Laurent<Scalar> const& b)
 		-> std::expected<real_t<Scalar>, Error> {
-	using Result = std::expected<real_t<Scalar>, Error>;
-	auto result = std::optional<Result>{};
-	auto session = [&]() noexcept {
-		result.emplace(details::translate_resource_exceptions([&]() -> Result {
-			return details::coefficient_l1_residual_upper_bound_impl<
-					Scalar, ExecutionPolicy<Tasking>>(a, b);
-		}));
-	};
-	qsp_tools::detail::task_runtime::run_session(session);
-	return std::move(*result);
+	return details::coefficient_l1_residual_upper_bound(a, b);
+}
+
+template <typename Expected, typename Operation, typename OnFailure>
+[[nodiscard]] auto protect_async_root(Operation&& operation,
+                                      OnFailure&& on_failure)
+		-> hpx::future<Expected> {
+	return details::protect_async_root<Expected>(
+			std::forward<Operation>(operation), std::forward<OnFailure>(on_failure));
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          complex_number Scalar>
+	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+[[nodiscard]] auto complete_with_observer(Executor executor,
+                                          Observer observer,
+                                          polynomial::Laurent<Scalar> poly_b,
+                                          real_t<Scalar> tolerance,
+                                          Options options = {})
+		-> hpx::future<CompletionResult<Scalar>> {
+	auto context = graph::make_graph_context(
+			std::move(executor),
+			graph::RootDescriptor{.domain = 0x5745495353544553ULL,
+			                      .instance = 0,
+			                      .attempt = 0,
+			                      .route = 0},
+			1, 1, graph::GraphOptions{}, std::move(observer));
+	if (!context) {
+		return hpx::make_ready_future(CompletionResult<Scalar>{std::unexpected(
+				details::map_infrastructure_failure(context.error().kind))});
+	}
+	auto submitted = details::submit_complete(
+			*context, graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+			std::move(poly_b), tolerance, options);
+	return details::project_graph_root(*context, std::move(submitted));
+}
+
+template <graph::GraphObserver Observer, complex_number Scalar>
+	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+[[nodiscard]] auto complete_with_observer(Observer observer,
+                                          polynomial::Laurent<Scalar> poly_b,
+                                          real_t<Scalar> tolerance,
+                                          Options options = {})
+		-> CompletionResult<Scalar> {
+	return complete_with_observer(hpx::execution::sequenced_executor{},
+	                              std::move(observer), std::move(poly_b),
+	                              tolerance, options)
+	    .get();
 }
 
 }  // namespace qsp_tools::weiss::task_fixture

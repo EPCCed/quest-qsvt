@@ -12,6 +12,7 @@
 #include <limits>
 #include <new>
 #include <numeric>
+#include <ranges>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -19,7 +20,6 @@
 
 #include <boost/multiprecision/cpp_int.hpp>
 
-#include "detail/task_runtime.hpp"
 #include "polynomial/disc_norm.hpp"
 
 #include "disc_norm_adaptive.hpp"
@@ -3697,30 +3697,15 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	                      rectangle.imaginary().upper_unchecked())};
 }
 
-/** Deterministic source-private launcher for independent indexed work. */
-class IndexedTaskScheduler final {
- public:
-	[[nodiscard]] static auto openmp_enabled() noexcept -> bool {
-		return qsp_tools::detail::task_runtime::uses_openmp();
-	}
-
-	template <typename Function>
-		requires std::is_nothrow_invocable_v<Function&, std::size_t>
-	static auto run(std::size_t count, Function& function) noexcept -> void {
-		if (count == 2) {
-			qsp_tools::detail::task_runtime::run_pair(function);
-			return;
-		}
-		auto blocks = [&](std::size_t begin, std::size_t end) noexcept {
-			for (auto index = begin; index < end; ++index) {
-				function(index);
-			}
-		};
-		qsp_tools::detail::task_runtime::for_each_block(count, 1, blocks);
-	}
-
-	IndexedTaskScheduler() = delete;
-};
+/** Evaluate an indexed batch serially in its canonical commit order. */
+template <typename Function>
+	requires std::is_nothrow_invocable_v<Function&, std::size_t>
+auto for_each_indexed_serial(std::size_t count, Function& function) noexcept
+		-> void {
+	std::ranges::for_each(
+			std::views::iota(std::size_t{}, count),
+			[&function](std::size_t index) noexcept { function(index); });
+}
 
 /** Exact flattened result owner for a deterministic indexed task batch. */
 template <typename Value, typename Error>
@@ -3752,7 +3737,7 @@ class ResultBatch final {
 		auto evaluate = [&](std::size_t index) noexcept {
 			storage.construct_at_index_unchecked(index, function(index));
 		};
-		IndexedTaskScheduler::run(count, evaluate);
+		for_each_indexed_serial(count, evaluate);
 		storage.assume_fully_constructed_unchecked();
 		return ResultBatch{std::move(storage)};
 	}
@@ -5742,13 +5727,6 @@ class GeneralArcEvaluator;
 [[nodiscard]] inline auto map_failure(general_disc::Failure failure)
 		-> SupNormFailure;
 
-/**
- * Source-private deterministic task launcher for independent indexed work.
- *
- * Each task owns one caller-provided index. The caller must preallocate every
- * destination and keep queue reduction/commit serial. Nested calls reuse the
- * current OpenMP team instead of creating another parallel region.
- */
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 [[nodiscard]] auto valid_taylor_context(
 		general_disc::TrimmedWorkingPolynomial<Real> const& working) noexcept
@@ -7218,7 +7196,7 @@ class GeneralInitialCoverBuilder final {
 				result_ids[id] = failure_marker(SupNormFailure::InvalidEnclosure);
 			}
 		};
-		IndexedTaskScheduler::run(grid_size, evaluate);
+		for_each_indexed_serial(grid_size, evaluate);
 
 		auto first_failure = std::optional<SupNormFailure>{};
 		for (auto id = std::size_t{}; id < grid_size; ++id) {
@@ -7847,7 +7825,7 @@ class GeneralDirectCoverBuilder final {
 				failures[ordinal] = SupNormFailure::InvalidEnclosure;
 			}
 		};
-		IndexedTaskScheduler::run(evaluated.size(), evaluate);
+		for_each_indexed_serial(evaluated.size(), evaluate);
 		for (auto ordinal = std::size_t{}; ordinal < evaluated.size(); ++ordinal) {
 			if (failures[ordinal]) {
 				return std::unexpected(*failures[ordinal]);
