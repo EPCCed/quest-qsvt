@@ -17,14 +17,14 @@
 |---|---|---|---|
 | Task 1 | Task 3 | dependency discovery, manifest, exported package | Consistent. HPX is required/exported; FFTW remains an opt-in feature. |
 | Task 1 | Task 4 | HPX package and public executor contract | Consistent. Ruling: follow the approved required-HPX API, not the earlier research suggestion of an HPX-OFF serial fallback. Cost if wrong: installed consumers gain an unnecessary dependency. |
-| Task 2 | Task 10 | campaign schema, baseline adapters, timing boundary | Consistent. Task 2 defines mechanics; Task 10 populates and applies gates. |
+| Task 2 | Task 10 | campaign schema, baseline adapters, timing boundary | Consistent after the 2026-08-29 scope correction. Task 10 preserves Task-2 scientific evidence/comparability and frozen adapters, simplifies active hostile-input-only publication/validation machinery, then populates and applies gates. |
 | Task 3 | Task 6 | Eigen backend macros, engines, FFT workspaces | Consistent. Task 3 fixes selection/link contract; Task 6 owns session concurrency and structured transforms. |
 | Task 3 | Task 10 | PocketFFT/FFTW benchmark configurations | Consistent. No FFTW performance claim is allowed before Task 6 correctness admission. |
 | Task 4 | Task 5 | graph context, fenv, error slots, tokens | Consistent. Task 5 consumes primitives without changing their semantics. |
 | Task 4 | Task 6 | graph context, dataflow, workspace tokens | Consistent. Task 6 must not introduce blocking child waits or unbounded task creation. |
 | Task 4 | Task 7 | graph context and top-level pipeline | Consistent. Task 7 composes nodes; it does not create another runtime/session. |
 | Task 4 | Task 9 | observer policy and graph IDs | Consistent. Task 4 supplies a no-op/fake seam; Task 9 adds Caliper only in build-tree instantiations. |
-| Task 5 | Task 7 | norm/Weiss executor roots and evidence | Consistent. Task 7 moves existing evidence into the sealed report without recomputation. |
+| Task 5 | Task 7 | norm/Weiss executor roots and evidence | Consistent. Task 7 moves existing evidence into the checked report without recomputation. |
 | Task 6 | Task 7 | inverse/forward roots, gamma and certification | Consistent. Root-product elision is permitted only inside synthesis; standalone inverse remains complete. |
 | Task 6 | Task 10 | task counts, memory envelope, comparable kernels | Consistent. Logical work and opaque FFT workspace telemetry remain distinct. |
 | Task 7 | Task 8 | new public pipeline replacing split solver calls | Consistent. Task 8 migrates drivers only after Task 7 removes old endpoints. |
@@ -53,6 +53,55 @@
 
 ## Rulings
 
+- Ruling (2026-08-29, superseding every security-flavoured requirement in the
+  remaining briefs): the trusted scientific-library model applies to the whole
+  of `qsp_tools`—Remez, norm, Weiss, NLFT, solver/pipeline, graph/runtime,
+  Caliper integration, and benchmark/artifact tooling—not only to stock HPX or
+  proof objects. Retain validation and checked construction when they prevent a
+  real numerical, lifetime, overflow, resource, backend, or ordinary file-I/O
+  failure. Remove capability/issuance schemes, anti-spoof compile matrices,
+  hostile-input/path/config defenses, and synthetic failure machinery whose
+  only justification is an attacker or forged certificate. Private constructors
+  may remain only as checked invariant construction and are not security
+  boundaries. Completed Task-2 reports remain historical provenance, but their
+  anti-tamper/no-clobber mechanisms are not continuing requirements. Tasks 9
+  and 10 simplify active artifact/campaign paths to ordinary checked scientific
+  I/O while preserving schema, semantic comparability, exact inputs, and raw
+  evidence; Task 12 verifies that the obsolete hostile-input-only code/tests are
+  gone. Task 12 performs a positive and negative whole-`qsp_tools` audit.
+- Ruling (2026-08-29): `origin/main` is the Remez architectural baseline. Its
+  approximation class and one-shot entrypoint own the concrete callable and
+  statically dispatch the callable-dependent algorithm. Restore that constrained
+  templated model and remove `CertifiedRemezTarget`/callable erasure. Compiled
+  helpers are permitted only for callable-independent kernels when compile-time,
+  binary-size, and runtime measurements justify them. Report/certificate
+  constructors may enforce valid state, but no fixed compiled endpoint is
+  justified by issuance authority.
+- Ruling (2026-08-29): all HPX work uses the unmodified stock 1.11 public API,
+  and all FFT work uses stock `Eigen::FFT` with PocketFFT or optional FFTW.
+  Ordinary FFTW planning/destruction serialization, stable buffer lifetimes,
+  and exclusive bounded lanes remain required. A patched HPX overlay and a
+  private checked Eigen/FFTW adapter are prohibited.
+
+- Ruling (2026-08-26): QuEST-QSVT has no hostile-input or proof-forgery
+  threat model. Use unmodified stock HPX 1.11; rebuilding HPX with ordinary
+  configuration options is allowed, but patching or vendoring HPX is not.
+  Robustness covers supported numerical inputs, deterministic task completion,
+  floating-environment restoration, resource admission, owned asynchronous
+  lifetimes, and ordinary backend/runtime failures. It does not require
+  synthetic allocation failure inside HPX, private-capability misuse, or
+  hostile file/config races. Evidence-bearing reports and independent
+  numerical certificates remain mandatory, but private issuance is not a
+  security boundary. Benchmark hashes and build attestations remain only for
+  scientific reproducibility.
+- Consequence: Task 4 is being restarted around stock `hpx::async`,
+  `hpx::dataflow`, and `hpx::when_all`; the uncommitted HPX overlay, strong-post
+  patch, branded graph capabilities, proof-spoofing checks, and exhaustive
+  allocation-failure machinery are discarded. Tasks 5--12 interpret their
+  security-flavoured clauses through the ruling above while retaining all
+  mathematical, fenv, resource, lifecycle, correctness-oracle, and performance
+  requirements.
+
 - Ruling: keep FFTW optional and PocketFFT shipped by default — this is the
   user's final licensing/distribution decision — cost if wrong: FFTW cannot be
   assumed in ordinary release performance.
@@ -66,7 +115,7 @@
   and catalog consumers to a sequenced use of the new pipeline so the old API
   can be removed atomically; Task 8 then adds worker selection, caller-owned HPX
   runtime management, and CLI scheduling behavior. Cost if wrong: either Task 7
-  leaves the tree uncompilable or Task 8 mixes API authority with runtime policy.
+  leaves the tree uncompilable or Task 8 mixes API design with runtime policy.
 - Ruling: retain project version `0.4.0` during the mandated no-wrapper API
   replacement because this repository has no release tags and the approved
   plan treats the branch as the pre-release 0.4 authority. Add migration and
@@ -84,11 +133,11 @@
   (Remez, completion, reconstruction/response as applicable) and may have an
   explicit outward total cap; it has no ambiguous tolerance silently reused at
   every stage. The report exposes atomic bounds and their outward total, and a
-  configured total cap is checked before sealing. Cost if wrong: callers must
-  spell out policy that the old split API hid.
+  configured total cap is checked before report construction. Cost if wrong:
+  callers must spell out policy that the old split API hid.
 - Ruling: all primary declarations spell the scalar type explicitly as
   `PipelineReport<Real>` and `PipelineFailure<Real>`; no erased/non-templated
-  result authority is implied by plan pseudocode.
+  result type is implied by plan pseudocode.
 - Ruling: public `PipelineFailure<Real>` exposes a documented
   `PipelineFailureLocation{PipelineStage stage, std::size_t index}` from
   `qsp_solver.hpp`, not Task 4's installed-internal `detail::NodeId`.
