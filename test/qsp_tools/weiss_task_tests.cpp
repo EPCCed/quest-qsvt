@@ -18,8 +18,10 @@
 #include <expected>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
@@ -63,6 +65,51 @@ struct ObservationState final {
 	std::array<std::atomic_size_t, 32> starts{};
 	std::array<std::atomic_size_t, 16> kinds{};
 };
+
+struct TopologyObservationState final {
+	std::mutex mutex;
+	std::vector<graph::GraphEvent> events;
+};
+
+class TopologyObserver final {
+ public:
+	explicit TopologyObserver(
+			std::shared_ptr<TopologyObservationState> state) noexcept
+			: state_{std::move(state)} {}
+
+	auto operator()(graph::GraphEvent event) noexcept -> void {
+		auto lock = std::scoped_lock{state_->mutex};
+		state_->events.push_back(event);
+	}
+
+ private:
+	std::shared_ptr<TopologyObservationState> state_;
+};
+
+[[nodiscard]] auto topology_snapshot(
+		std::shared_ptr<TopologyObservationState> const& state)
+		-> std::vector<graph::GraphEvent> {
+	auto lock = std::scoped_lock{state->mutex};
+	return state->events;
+}
+
+[[nodiscard]] auto submitted_nodes(std::vector<graph::GraphEvent> const& events)
+		-> std::vector<graph::NodeId> {
+	auto nodes = std::vector<graph::NodeId>{};
+	std::ranges::transform(
+			events | std::views::filter([](graph::GraphEvent const& event) {
+				return event.kind == graph::GraphEventKind::task_submit;
+			}),
+			std::back_inserter(nodes),
+			[](graph::GraphEvent const& event) { return event.subject; });
+	return nodes;
+}
+
+auto check_unique_submitted_nodes(std::vector<graph::NodeId> nodes) -> void {
+	REQUIRE_FALSE(nodes.empty());
+	std::ranges::sort(nodes);
+	CHECK(std::ranges::adjacent_find(nodes) == nodes.end());
+}
 
 class Observer final {
  public:
@@ -394,6 +441,118 @@ TEST_CASE("Weiss completion is one same-context graph with exact report parity",
 	CHECK(semantic_visits(*observations, graph::SemanticNode::weiss_residual) >
 	      0);
 	CHECK(semantic_visits(*observations, graph::SemanticNode::report_seal) > 0);
+}
+
+TEST_CASE("Exact Weiss completion gives its planner and leaf distinct node IDs",
+          "[unit][weiss][graph][completion][topology][constant]") {
+	Polynomial const b{{Scalar{0.25, 0.0}}, 0};
+	auto observations = std::make_shared<TopologyObservationState>();
+	auto result = task_fixture::complete_with_observer(
+			TopologyObserver{observations}, Polynomial{b}, 1e-10);
+	REQUIRE(result.has_value());
+	CHECK(result->termination() == qsp_tools::weiss::Termination::ExactConstant);
+
+	auto const events = topology_snapshot(observations);
+	auto const nodes = submitted_nodes(events);
+	auto const branch_planner =
+			graph::NodeId{.stage = graph::StageId::completion, .index = 4};
+	auto const exact_leaf =
+			graph::NodeId{.stage = graph::StageId::completion, .index = 5};
+	CHECK(std::ranges::count(nodes, branch_planner) == 1);
+	CHECK(std::ranges::count(nodes, exact_leaf) == 1);
+	check_unique_submitted_nodes(nodes);
+}
+
+TEST_CASE("Iterative Weiss completion gives continuation and seal distinct IDs",
+          "[unit][weiss][graph][completion][topology][iteration][seal]") {
+	Polynomial const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
+	auto observations = std::make_shared<TopologyObservationState>();
+	auto result = task_fixture::complete_with_observer(
+			TopologyObserver{observations}, Polynomial{b}, 1e-10);
+	REQUIRE(result.has_value());
+	REQUIRE(result->resources().iterations() > 0);
+
+	auto const events = topology_snapshot(observations);
+	auto const nodes = submitted_nodes(events);
+	auto report_nodes = std::vector<graph::NodeId>{};
+	std::ranges::transform(
+			events | std::views::filter([](graph::GraphEvent const& event) {
+				return event.kind == graph::GraphEventKind::task_submit &&
+				       event.semantic == graph::SemanticNode::report_seal;
+			}),
+			std::back_inserter(report_nodes),
+			[](graph::GraphEvent const& event) { return event.subject; });
+	REQUIRE(report_nodes.size() == 1);
+	auto const report = report_nodes.front();
+	constexpr auto first_report_index = std::size_t{1024 + 1886};
+	constexpr auto iteration_stride = std::size_t{4096};
+	CHECK(report.stage == graph::StageId::completion);
+	REQUIRE(report.index >= first_report_index);
+	CHECK((report.index - first_report_index) % iteration_stride == 0);
+	auto const continuation = graph::NodeId{.stage = graph::StageId::completion,
+	                                        .index = report.index - 1};
+	CHECK(std::ranges::count(nodes, continuation) == 1);
+	CHECK(std::ranges::count(nodes, report) == 1);
+	check_unique_submitted_nodes(nodes);
+}
+
+TEST_CASE(
+		"Same-context Weiss completion retains an independent certified norm "
+		"policy",
+		"[unit][weiss][graph][completion][norm][resources][policy]") {
+	Polynomial const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
+	auto const baseline = qsp_tools::weiss::complete(b, 1e-10);
+	REQUIRE(baseline.has_value());
+
+	auto completion_options = qsp_tools::weiss::Options{};
+	completion_options.max_iterations = baseline->resources().iterations();
+	completion_options.max_grid_size = baseline->resources().peak_grid_size();
+	completion_options.max_workspace_bytes =
+			baseline->resources().peak_workspace_bytes();
+	completion_options.max_work = baseline->resources().work();
+
+	auto const norm_policy =
+			task_fixture::norm_options{.max_grid_size = std::size_t{1} << 19U,
+			                           .max_workspace_bytes = std::size_t{1} << 29U,
+			                           .max_work = std::size_t{1} << 31U};
+	REQUIRE(norm_policy.max_grid_size != completion_options.max_grid_size);
+	REQUIRE(norm_policy.max_workspace_bytes !=
+	        completion_options.max_workspace_bytes);
+	REQUIRE(norm_policy.max_work != completion_options.max_work);
+
+	auto observations = std::make_shared<ObservationState>();
+	auto result = task_fixture::complete_with_independent_norm_policy(
+			Observer{observations}, Polynomial{b}, 1e-10, completion_options,
+			norm_policy);
+
+	REQUIRE(result.has_value());
+	auto const& retained = result->admission().norm_enclosure().config();
+	CHECK(retained.maximum_grid_size() == norm_policy.max_grid_size);
+	CHECK(retained.maximum_workspace_bytes() == norm_policy.max_workspace_bytes);
+	CHECK(retained.maximum_adaptive_work() == norm_policy.max_work);
+	CHECK(result->resources().peak_grid_size() <=
+	      completion_options.max_grid_size);
+	CHECK(result->resources().peak_workspace_bytes() <=
+	      completion_options.max_workspace_bytes);
+	CHECK(result->resources().work() <= completion_options.max_work);
+	CHECK(semantic_starts(*observations, graph::SemanticNode::norm_batch) > 0);
+	CHECK(semantic_starts(*observations, graph::SemanticNode::weiss_pointwise) >
+	      0);
+}
+
+TEST_CASE("Same-context Weiss completion rejects an empty norm policy",
+          "[unit][weiss][graph][completion][norm][resources][validation]") {
+	Polynomial const b{{Scalar{}, Scalar{0.25, 0.0}}, 0};
+	auto observations = std::make_shared<ObservationState>();
+	auto result = task_fixture::complete_with_independent_norm_policy(
+			Observer{observations}, Polynomial{b}, 1e-10, qsp_tools::weiss::Options{},
+			task_fixture::norm_options{});
+
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == qsp_tools::weiss::Error::InvalidConfiguration);
+	CHECK(semantic_starts(*observations, graph::SemanticNode::norm_batch) == 0);
+	CHECK(semantic_starts(*observations, graph::SemanticNode::weiss_pointwise) ==
+	      0);
 }
 
 TEST_CASE(

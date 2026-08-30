@@ -1,0 +1,1577 @@
+#pragma once
+
+#include <hpx/modules/async_combinators.hpp>
+#include <hpx/modules/executors.hpp>
+#include <hpx/modules/futures.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace qsp_tools::solvers::detail {
+
+namespace nlft_graph = nlft::details::nlft_graph_implementation;
+
+template <PipelineReal Real>
+using PipelineNodeTask =
+		graph::IndexedNodeTask<PipelineReport<Real>, PipelineStageFailure<Real>>;
+
+[[nodiscard]] constexpr auto pipeline_stage(graph::StageId stage) noexcept
+		-> PipelineStage {
+	switch (stage) {
+		case graph::StageId::validation:
+			return PipelineStage::validation;
+		case graph::StageId::approximation:
+			return PipelineStage::approximation;
+		case graph::StageId::materialization:
+			return PipelineStage::materialization;
+		case graph::StageId::preparation:
+			return PipelineStage::preparation;
+		case graph::StageId::normalization:
+			return PipelineStage::normalization;
+		case graph::StageId::norm:
+			return PipelineStage::norm;
+		case graph::StageId::completion:
+			return PipelineStage::completion;
+		case graph::StageId::inverse_nlft:
+			return PipelineStage::inverse_nlft;
+		case graph::StageId::reconstruction:
+			return PipelineStage::reconstruction;
+		case graph::StageId::lowering:
+			return PipelineStage::lowering;
+		case graph::StageId::report_seal:
+			return PipelineStage::report;
+	}
+	return PipelineStage::report;
+}
+
+[[nodiscard]] constexpr auto map_infrastructure_kind(
+		graph::InfrastructureFailureKind kind) noexcept
+		-> PipelineInfrastructureFailureKind {
+	switch (kind) {
+		case graph::InfrastructureFailureKind::workspace_limit:
+			return PipelineInfrastructureFailureKind::workspace_limit;
+		case graph::InfrastructureFailureKind::invalid_block_policy:
+			return PipelineInfrastructureFailureKind::invalid_block_policy;
+		case graph::InfrastructureFailureKind::index_overflow:
+			return PipelineInfrastructureFailureKind::index_overflow;
+		case graph::InfrastructureFailureKind::floating_environment_capture:
+			return PipelineInfrastructureFailureKind::floating_environment_capture;
+		case graph::InfrastructureFailureKind::floating_environment_install:
+			return PipelineInfrastructureFailureKind::floating_environment_install;
+		case graph::InfrastructureFailureKind::floating_environment_restore:
+			return PipelineInfrastructureFailureKind::floating_environment_restore;
+		case graph::InfrastructureFailureKind::allocation_failure:
+			return PipelineInfrastructureFailureKind::allocation_failure;
+		case graph::InfrastructureFailureKind::length_error:
+			return PipelineInfrastructureFailureKind::length_error;
+		case graph::InfrastructureFailureKind::unexpected_exception:
+			return PipelineInfrastructureFailureKind::unexpected_exception;
+	}
+	return PipelineInfrastructureFailureKind::unexpected_exception;
+}
+
+[[nodiscard]] constexpr auto infrastructure_code(
+		graph::InfrastructureFailureKind kind) noexcept -> PipelineFailureCode {
+	switch (kind) {
+		case graph::InfrastructureFailureKind::workspace_limit:
+		case graph::InfrastructureFailureKind::index_overflow:
+		case graph::InfrastructureFailureKind::allocation_failure:
+		case graph::InfrastructureFailureKind::length_error:
+			return PipelineFailureCode::resource_limit;
+		case graph::InfrastructureFailureKind::floating_environment_capture:
+		case graph::InfrastructureFailureKind::floating_environment_install:
+		case graph::InfrastructureFailureKind::floating_environment_restore:
+			return PipelineFailureCode::numerical_failure;
+		case graph::InfrastructureFailureKind::invalid_block_policy:
+		case graph::InfrastructureFailureKind::unexpected_exception:
+			return PipelineFailureCode::executor_failure;
+	}
+	return PipelineFailureCode::executor_failure;
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto public_failure(
+		graph::IndexedFailure<PipelineStageFailure<Real>> failure)
+		-> PipelineFailure<Real> {
+	auto const location = PipelineFailureLocation{
+			.stage = pipeline_stage(failure.node.stage), .index = failure.node.index};
+	if (auto* body = failure.body_error(); body != nullptr) {
+		return PipelineFailure<Real>{location, body->code, std::move(body->cause),
+		                             std::move(body->evidence)};
+	}
+	auto const& infrastructure = *failure.infrastructure_error();
+	return PipelineFailure<Real>{
+			location, infrastructure_code(infrastructure.kind),
+			PipelineInfrastructureFailure{
+					.kind = map_infrastructure_kind(infrastructure.kind),
+					.requested = infrastructure.requested,
+					.available = infrastructure.available}};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto make_pipeline_infrastructure_failure(
+		graph::NodeId node,
+		graph::InfrastructureFailure const& cause) -> PipelineFailure<Real> {
+	return PipelineFailure<Real>{
+			{.stage = pipeline_stage(node.stage), .index = node.index},
+			infrastructure_code(cause.kind),
+			PipelineInfrastructureFailure{.kind = map_infrastructure_kind(cause.kind),
+			                              .requested = cause.requested,
+			                              .available = cause.available}};
+}
+
+[[nodiscard]] inline auto classify_exception(
+		std::exception_ptr const& exception) noexcept
+		-> graph::InfrastructureFailure {
+	try {
+		if (exception) {
+			std::rethrow_exception(exception);
+		}
+	} catch (...) {
+		return graph::implementation::classify_current_exception();
+	}
+	return {.kind = graph::InfrastructureFailureKind::unexpected_exception};
+}
+
+template <PipelineReal Real>
+struct PipelineRootState final {
+	using Result = PipelineResult<Real>;
+
+	auto record(graph::NodeId root,
+	            graph::GraphEventOutcome outcome,
+	            Result result) -> void {
+		auto lock = std::scoped_lock{mutex};
+		if (!value) {
+			root_node = root;
+			root_outcome = outcome;
+			value.emplace(std::move(result));
+		}
+	}
+
+	std::mutex mutex;
+	graph::NodeId root_node{.stage = graph::StageId::validation, .index = 0};
+	graph::GraphEventOutcome root_outcome{
+			graph::GraphEventOutcome::infrastructure_failure};
+	std::optional<Result> value;
+	hpx::promise<Result> promise;
+};
+
+class PipelineConstructionGuard final {
+ public:
+	explicit PipelineConstructionGuard(
+			graph::implementation::GraphActivityCounter::Lease lease) noexcept
+			: lease_{std::move(lease)} {}
+	PipelineConstructionGuard(PipelineConstructionGuard const&) = delete;
+	auto operator=(PipelineConstructionGuard const&)
+			-> PipelineConstructionGuard& = delete;
+
+	auto complete() noexcept -> void {
+		if (!completed_.exchange(true, std::memory_order_acq_rel)) {
+			lease_.complete();
+		}
+	}
+
+ private:
+	graph::implementation::GraphActivityCounter::Lease lease_;
+	std::atomic_bool completed_{};
+};
+
+template <PipelineReal Real,
+          graph::GraphExecutor Executor,
+          graph::GraphObserver Observer>
+struct PendingPipelineRootSeal final {
+	using Result = PipelineResult<Real>;
+	hpx::future<Result> public_result;
+	std::shared_ptr<PipelineRootState<Real>> state;
+	std::shared_ptr<PipelineConstructionGuard> construction;
+
+	auto record_failure(graph::NodeId root,
+	                    graph::InfrastructureFailure cause,
+	                    graph::GraphEventOutcome outcome =
+	                        graph::GraphEventOutcome::infrastructure_failure)
+			-> void {
+		state->record(
+				root, outcome,
+				Result{std::unexpected(
+						make_pipeline_infrastructure_failure<Real>(root, cause))});
+		construction->complete();
+	}
+};
+
+template <PipelineReal Real,
+          graph::GraphExecutor Executor,
+          graph::GraphObserver Observer>
+[[nodiscard]] auto make_pipeline_root_seal(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::NodeId fallback)
+		-> PendingPipelineRootSeal<Real, Executor, Observer> {
+	using Result = PipelineResult<Real>;
+	auto state = std::make_shared<PipelineRootState<Real>>();
+	auto public_result = state->promise.get_future();
+	auto construction =
+			std::make_shared<PipelineConstructionGuard>(context.begin_activity());
+	auto idle = context.when_idle();
+
+	try {
+		auto sink = std::move(idle).then(
+				hpx::launch::sync,
+				[context, state,
+				 fallback](hpx::shared_future<void> quiescent) mutable noexcept {
+					auto root = fallback;
+					auto outcome = graph::GraphEventOutcome::infrastructure_failure;
+					auto publication = [&]() -> Result {
+						try {
+							if (quiescent.has_exception()) {
+								return std::unexpected(
+										make_pipeline_infrastructure_failure<Real>(
+												fallback,
+												classify_exception(quiescent.get_exception_ptr())));
+							}
+							auto lock = std::scoped_lock{state->mutex};
+							if (!state->value) {
+								return std::unexpected(
+										make_pipeline_infrastructure_failure<Real>(
+												fallback, graph::InfrastructureFailure{
+																			.kind = graph::InfrastructureFailureKind::
+																					unexpected_exception}));
+							}
+							root = state->root_node;
+							outcome = state->root_outcome;
+							return std::move(*state->value);
+						} catch (...) {
+							root = fallback;
+							outcome = graph::GraphEventOutcome::infrastructure_failure;
+							return std::unexpected(make_pipeline_infrastructure_failure<Real>(
+									fallback,
+									graph::implementation::classify_current_exception()));
+						}
+					}();
+					context.finish(root, outcome);
+					try {
+						state->promise.set_value(std::move(publication));
+					} catch (...) {
+						// The promise has one producer and one future. Failure here is an
+						// internal HPX contract violation and cannot be represented without
+						// making the public future exceptional.
+						std::terminate();
+					}
+				});
+		static_cast<void>(sink);
+	} catch (...) {
+		construction->complete();
+		context.finish(fallback, graph::GraphEventOutcome::infrastructure_failure);
+		throw;
+	}
+	return {.public_result = std::move(public_result),
+	        .state = std::move(state),
+	        .construction = std::move(construction)};
+}
+
+template <PipelineReal Real>
+auto bind_pipeline_root(
+		PipelineNodeTask<Real> root,
+		std::shared_ptr<PipelineRootState<Real>> const& state,
+		std::shared_ptr<PipelineConstructionGuard> const& construction) -> void {
+	using Result = PipelineResult<Real>;
+	auto const root_node = root.node;
+	auto weak = std::weak_ptr<PipelineRootState<Real>>{state};
+	try {
+		auto projection = std::move(root.task).then(
+				hpx::launch::sync,
+				hpx::unwrapping(
+						[weak, root_node](
+								graph::NodeResult<PipelineReport<Real>,
+								                  PipelineStageFailure<Real>> ready) mutable {
+							auto outcome = graph::GraphEventOutcome::success;
+							auto result = [&]() -> Result {
+								if (ready) {
+									return std::move(*ready);
+								}
+								outcome =
+										ready.error().body_error() != nullptr
+								        ? graph::GraphEventOutcome::body_failure
+								        : graph::GraphEventOutcome::infrastructure_failure;
+								return std::unexpected(
+										public_failure<Real>(std::move(ready.error())));
+							}();
+							if (auto shared = weak.lock()) {
+								shared->record(root_node, outcome, std::move(result));
+							}
+						}));
+		auto recovery =
+				std::move(projection)
+						.then(hpx::launch::sync,
+						      [weak, root_node,
+						       construction](hpx::future<void> completed) mutable noexcept {
+										if (completed.has_exception()) {
+											if (auto shared = weak.lock()) {
+												auto const failure =
+														classify_exception(completed.get_exception_ptr());
+												shared->record(
+														root_node,
+														graph::GraphEventOutcome::infrastructure_failure,
+														Result{std::unexpected(
+																make_pipeline_infrastructure_failure<Real>(
+																		root_node, failure))});
+											}
+										}
+										construction->complete();
+									});
+		static_cast<void>(recovery);
+	} catch (...) {
+		auto const failure = graph::implementation::classify_current_exception();
+		state->record(
+				root_node, graph::GraphEventOutcome::infrastructure_failure,
+				Result{std::unexpected(
+						make_pipeline_infrastructure_failure<Real>(root_node, failure))});
+		construction->complete();
+	}
+}
+
+template <PipelineReal Real,
+          graph::GraphExecutor Executor,
+          graph::GraphObserver Observer>
+[[nodiscard]] auto project_pipeline_root(
+		graph::GraphContext<Executor, Observer> const& context,
+		PipelineNodeTask<Real> root) -> hpx::future<PipelineResult<Real>> {
+	auto const root_node = root.node;
+	auto seal = make_pipeline_root_seal<Real>(context, root_node);
+	try {
+		bind_pipeline_root(std::move(root), seal.state, seal.construction);
+	} catch (...) {
+		seal.record_failure(root_node,
+		                    graph::implementation::classify_current_exception());
+	}
+	return std::move(seal.public_result);
+}
+
+template <typename Value, PipelineReal Real>
+[[nodiscard]] auto body_failure_task(graph::NodeId node,
+                                     PipelineStageFailure<Real> error)
+		-> graph::IndexedNodeTask<Value, PipelineStageFailure<Real>> {
+	using Result = graph::NodeResult<Value, PipelineStageFailure<Real>>;
+	return {node, hpx::make_ready_future(Result{std::unexpected(
+										graph::IndexedFailure<PipelineStageFailure<Real>>{
+												node, std::move(error)})})};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto map_weiss_failure(weiss::Error cause)
+		-> PipelineStageFailure<Real> {
+	switch (cause) {
+		case weiss::Error::InvalidConfiguration:
+			return stage_failure<Real>(PipelineFailureCode::invalid_configuration,
+			                           cause);
+		case weiss::Error::InvalidInterpolationInput:
+		case weiss::Error::NonFiniteInput:
+		case weiss::Error::NonAnalyticPolynomial:
+			return stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+			                           cause);
+		case weiss::Error::InvalidPolynomial:
+		case weiss::Error::InsufficientContractivityMargin:
+			return stage_failure<Real>(PipelineFailureCode::non_contractive_target,
+			                           cause);
+		case weiss::Error::NotConverged:
+			return stage_failure<Real>(PipelineFailureCode::convergence_failure,
+			                           cause);
+		case weiss::Error::GridLimit:
+		case weiss::Error::WorkspaceLimit:
+		case weiss::Error::WorkLimit:
+		case weiss::Error::ResourceOverflow:
+		case weiss::Error::AllocationFailure:
+			return stage_failure<Real>(PipelineFailureCode::resource_limit, cause);
+		case weiss::Error::SupNormFailure:
+		case weiss::Error::DirectedRoundingFailure:
+		case weiss::Error::OutwardArithmeticFailure:
+		case weiss::Error::NumericalInstability:
+			return stage_failure<Real>(PipelineFailureCode::numerical_failure, cause);
+	}
+	return stage_failure<Real>(PipelineFailureCode::unknown_failure, cause);
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto map_nlft_failure(nlft::Error cause)
+		-> PipelineStageFailure<Real> {
+	switch (cause) {
+		case nlft::Error::ResourceLimit:
+			return stage_failure<Real>(PipelineFailureCode::resource_limit, cause);
+		case nlft::Error::InvalidInput:
+		case nlft::Error::SizeMismatch:
+			return stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+			                           cause);
+		case nlft::Error::MultiplyFailed:
+		case nlft::Error::FftDomain:
+			return stage_failure<Real>(PipelineFailureCode::numerical_failure, cause);
+	}
+	return stage_failure<Real>(PipelineFailureCode::unknown_failure, cause);
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto map_direct_failure(direct_certificate::Failure cause)
+		-> PipelineStageFailure<Real> {
+	switch (cause) {
+		case direct_certificate::Failure::WorkLimit:
+		case direct_certificate::Failure::WorkspaceLimit:
+		case direct_certificate::Failure::ResourceOverflow:
+		case direct_certificate::Failure::AllocationFailure:
+			return stage_failure<Real>(PipelineFailureCode::resource_limit, cause);
+		case direct_certificate::Failure::InvalidInput:
+			return stage_failure<Real>(PipelineFailureCode::numerical_failure, cause);
+		case direct_certificate::Failure::SupportRange:
+			return stage_failure<Real>(PipelineFailureCode::executor_failure, cause);
+		case direct_certificate::Failure::FloatingEnvironment:
+		case direct_certificate::Failure::OutwardArithmetic:
+			return stage_failure<Real>(PipelineFailureCode::numerical_failure, cause);
+	}
+	return stage_failure<Real>(PipelineFailureCode::unknown_failure, cause);
+}
+
+template <PipelineReal Real>
+struct ReflectionInput final {
+	PreparedPipelineTarget<Real> prepared;
+	weiss::CompletionReport<std::complex<Real>> completion;
+};
+
+template <PipelineReal Real>
+struct ReflectionData final {
+	std::shared_ptr<ReflectionInput<Real>> input;
+	std::shared_ptr<std::vector<std::complex<Real>>> reflection_coefficients;
+	PipelineNlftEvidence nlft;
+};
+
+template <PipelineReal Real>
+struct ReflectionReady final {
+	std::shared_ptr<ReflectionData<Real>> data;
+};
+
+template <PipelineReal Real>
+struct ReflectionReleaseState final {
+	std::shared_ptr<ReflectionData<Real>> data;
+	std::shared_ptr<nlft::details::NlftWorkspace<std::complex<Real>>> workspace;
+};
+
+template <PipelineReal Real>
+struct ReconstructionBranch final {
+	std::shared_ptr<ReflectionData<Real>> data;
+	std::optional<direct_certificate::Report<Real>> direct;
+	FastReconstructionDiagnostic<Real> fast;
+};
+
+template <PipelineReal Real>
+struct CertifiedReflection final {
+	std::shared_ptr<ReflectionData<Real>> data;
+	direct_certificate::Report<Real> direct;
+	FastReconstructionDiagnostic<Real> fast;
+};
+
+template <PipelineReal Real>
+struct LoweredPhaseState final {
+	CertifiedReflection<Real> reflection;
+	WxSymmetricPhases<Real> phases;
+};
+
+template <PipelineReal Real>
+struct CertifiedPhaseState final {
+	LoweredPhaseState<Real> lowered;
+	direct_certificate::Report<Real> phase_certificate;
+};
+
+template <PipelineReal Real>
+struct LoweredControlState final {
+	CertifiedReflection<Real> reflection;
+	GQSPControlSequence<Real> controls;
+};
+
+template <PipelineReal Real>
+[[nodiscard]] auto prepared_partial(
+		PreparedPipelineTarget<Real> const& prepared)
+		-> std::shared_ptr<PipelinePartialEvidence<Real> const> {
+	auto evidence = PipelinePartialEvidence<Real>{};
+	evidence.source = prepared.source;
+	evidence.normalized_target = prepared.target;
+	evidence.original_support_shift = prepared.original_support_shift;
+	evidence.projection_upper_bound = prepared.projection_upper_bound;
+	return std::make_shared<PipelinePartialEvidence<Real> const>(
+			std::move(evidence));
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto reflection_partial(
+		ReflectionData<Real> const& data,
+		std::optional<direct_certificate::Report<Real>> direct = std::nullopt,
+		FastReconstructionDiagnostic<Real> fast = std::nullopt,
+		std::optional<WxSymmetricPhases<Real>> phases = std::nullopt)
+		-> std::shared_ptr<PipelinePartialEvidence<Real> const> {
+	auto const& input = *data.input;
+	return std::make_shared<PipelinePartialEvidence<Real> const>(
+			PipelinePartialEvidence<Real>{
+					.source = input.prepared.source,
+					.normalized_target = input.prepared.target,
+					.original_support_shift = input.prepared.original_support_shift,
+					.projection_upper_bound = input.prepared.projection_upper_bound,
+					.completion = input.completion,
+					.nlft = data.nlft,
+					.reflection_coefficients = data.reflection_coefficients,
+					.direct_certificate = std::move(direct),
+					.fast_diagnostic = std::move(fast),
+					.lowered_phases = std::move(phases)});
+}
+
+[[nodiscard]] inline auto nlft_evidence(nlft::details::NlftPlan const& plan)
+		-> PipelineNlftEvidence {
+	auto const transforms = plan.transforms();
+	auto const a_support = plan.a_support();
+	auto const b_support = plan.b_support();
+	return {.operation = PipelineNlftOperation::gamma,
+	        .coefficient_count = plan.coefficient_count(),
+	        .a_support = {a_support.first, a_support.last},
+	        .b_support = {b_support.first, b_support.last},
+	        .logical_work = plan.work(),
+	        .requested_workspace_bytes = plan.requested_workspace_bytes(),
+	        .admitted_workspace_bytes = plan.admitted_workspace_bytes(),
+	        .known_resident_bytes = plan.known_resident_bytes(),
+	        .node_count = plan.nodes().size(),
+	        .dependency_count = plan.dependencies().size(),
+	        .work_score_evaluations = plan.work_score_evaluations(),
+	        .forward_transforms = transforms.forward,
+	        .inverse_transforms = transforms.inverse,
+	        .final_resident_coefficients_bytes = 0,
+	        .final_leased_physical_bytes = 0,
+	        .final_active_coefficient_leases = 0,
+	        .final_active_leases = 0};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto completion_attachment_node(weiss::Options const& options)
+		-> std::expected<graph::NodeId, PipelineStageFailure<Real>> {
+	auto constexpr completion_root_index = std::size_t{1};
+	if (options.max_iterations == 0) {
+		return std::unexpected(
+				stage_failure<Real>(PipelineFailureCode::invalid_configuration,
+				                    PipelineRequestFailure::invalid_stage_policy));
+	}
+	auto const attempt = weiss::details::completion_attempt_base(
+			completion_root_index, options.max_iterations - 1U);
+	auto const last =
+			attempt ? checked_add(*attempt,
+			                      weiss::details::completion_iteration_last_offset)
+			        : std::nullopt;
+	auto const attachment =
+			last ? checked_add(*last, std::size_t{1}) : std::nullopt;
+	if (!attachment) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::index_overflow));
+	}
+	return graph::NodeId{.stage = graph::StageId::completion,
+	                     .index = *attachment};
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real>
+[[nodiscard]] auto submit_completion_graph(
+		graph::GraphContext<Executor, Observer> const& context,
+		PreparedPipelineTarget<Real> prepared,
+		graph::NodeId attachment)
+		-> graph::IndexedNodeTask<std::shared_ptr<ReflectionInput<Real>>,
+		                          PipelineStageFailure<Real>> {
+	using Complex = std::complex<Real>;
+	auto const completion_root =
+			graph::NodeId{.stage = graph::StageId::completion, .index = 1};
+	auto state =
+			std::make_shared<PreparedPipelineTarget<Real>>(std::move(prepared));
+	auto const norm_policy = weiss::details::NormOptions{
+			.max_grid_size = state->options.norm.max_grid_size,
+			.max_workspace_bytes = state->options.norm.max_workspace_bytes,
+			.max_work = state->options.norm.max_work};
+	auto submitted = weiss::details::submit_complete(
+			context, completion_root, polynomial::Laurent<Complex>{state->target},
+			state->options.completion_tolerance, state->options.completion,
+			norm_policy);
+	auto mapped = graph::map_indexed_error(
+			context, std::move(submitted), [state](weiss::Error cause) {
+				auto failure = map_weiss_failure<Real>(cause);
+				failure.evidence = prepared_partial(*state);
+				return failure;
+			});
+	auto attached = graph::dataflow_leaf(
+			context, attachment, graph::SemanticNode::nlft_inverse_upper, 0,
+			std::move(mapped),
+			[state](weiss::CompletionReport<Complex>&& completion)
+					-> std::expected<std::shared_ptr<ReflectionInput<Real>>,
+					                 PipelineStageFailure<Real>> {
+				return std::make_shared<ReflectionInput<Real>>(
+						ReflectionInput<Real>{.prepared = std::move(*state),
+						                      .completion = std::move(completion)});
+			});
+	return {attachment, std::move(attached)};
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real>
+[[nodiscard]] auto submit_gamma_graph(
+		graph::GraphContext<Executor, Observer> const& context,
+		std::shared_ptr<ReflectionInput<Real>> input)
+		-> graph::IndexedNodeTask<ReflectionReady<Real>,
+		                          PipelineStageFailure<Real>> {
+	using Complex = std::complex<Real>;
+	auto const planner =
+			graph::NodeId{.stage = graph::StageId::inverse_nlft, .index = 0};
+	auto const count = static_cast<std::size_t>(input->prepared.target.size());
+	auto plan = nlft::details::make_gamma_plan(
+			count, input->completion.factor().offset(),
+			input->prepared.target.offset(), sizeof(Complex),
+			{.max_work = input->prepared.options.nlft.max_work,
+			 .max_resident_bytes = input->prepared.options.nlft.max_resident_bytes});
+	if (!plan) {
+		return body_failure_task<ReflectionReady<Real>>(
+				planner,
+				map_nlft_failure<Real>(nlft_graph::map_plan_failure(plan.error())));
+	}
+	auto placement = nlft_graph::PlanNodePlacement::create(
+			*plan, graph::StageId::inverse_nlft, 1);
+	if (!placement) {
+		return body_failure_task<ReflectionReady<Real>>(
+				planner, map_nlft_failure<Real>(placement.error()));
+	}
+	auto evidence = nlft_evidence(*plan);
+	auto const attachment =
+			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 0};
+	auto submitted = nlft_graph::submit_inverse_graph(
+			context, std::move(*plan),
+			polynomial::Laurent<Complex>{input->completion.factor()},
+			polynomial::Laurent<Complex>{input->prepared.target}, true,
+			std::move(*placement));
+	if (!submitted) {
+		return body_failure_task<ReflectionReady<Real>>(
+				planner, map_nlft_failure<Real>(submitted.error()));
+	}
+	auto gamma = std::move(submitted->reflection_coefficients);
+	auto workspace = std::move(submitted->workspace);
+	auto mapped = graph::map_indexed_error(
+			context, std::move(submitted->root), [input](nlft::Error cause) {
+				auto failure = map_nlft_failure<Real>(cause);
+				failure.evidence = prepared_partial(input->prepared);
+				return failure;
+			});
+	auto attached = graph::dataflow_leaf(
+			context, attachment, graph::SemanticNode::reconstruction_certified, 0,
+			std::move(mapped),
+			[input = std::move(input), gamma = std::move(gamma),
+			 workspace = std::move(workspace), evidence](
+					nlft_graph::ResidentInverseAuxiliary<Complex>&& auxiliary) mutable
+					-> std::expected<ReflectionReleaseState<Real>,
+					                 PipelineStageFailure<Real>> {
+				// The inverse result owns an auxiliary coefficient-accounting lease.
+				// Release it explicitly: an HPX continuation may retain its callable
+				// after invocation, so relying on capture destruction would make the
+				// reconstruction boundary scheduler-dependent.
+				{
+					auto released_residence = std::move(auxiliary.residence);
+					static_cast<void>(released_residence);
+				}
+				auto detached =
+						std::make_shared<std::vector<Complex>>(std::move(*gamma));
+				gamma.reset();
+				auto data = std::make_shared<ReflectionData<Real>>(
+						ReflectionData<Real>{.input = std::move(input),
+						                     .reflection_coefficients = std::move(detached),
+						                     .nlft = evidence});
+				return ReflectionReleaseState<Real>{.data = std::move(data),
+				                                    .workspace = std::move(workspace)};
+			});
+	auto const release_node =
+			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 1};
+	auto released = graph::dataflow_leaf(
+			context, release_node, graph::SemanticNode::reconstruction_certified, 0,
+			graph::IndexedNodeTask<ReflectionReleaseState<Real>,
+			                       PipelineStageFailure<Real>>{attachment,
+			                                                   std::move(attached)},
+			[](ReflectionReleaseState<Real>&& state)
+					-> std::expected<ReflectionReady<Real>, PipelineStageFailure<Real>> {
+				auto const final_telemetry = state.workspace->telemetry();
+				state.data->nlft.final_resident_coefficients_bytes =
+						final_telemetry.resident_coefficients_bytes;
+				state.data->nlft.final_leased_physical_bytes =
+						final_telemetry.leased_physical_bytes;
+				state.data->nlft.final_active_coefficient_leases =
+						final_telemetry.active_coefficient_leases;
+				state.data->nlft.final_active_leases = final_telemetry.active_leases;
+				state.workspace.reset();
+				return ReflectionReady<Real>{.data = std::move(state.data)};
+			});
+	return {release_node, std::move(released)};
+}
+
+struct PipelineReportFactory final {
+	template <PipelineReal Real>
+	[[nodiscard]] static auto create(PipelineSourceEvidence<Real> source,
+	                                 PipelineReflectionEvidence<Real> reflection,
+	                                 PipelineOutcome<Real> outcome,
+	                                 PipelineOptions<Real> options)
+			-> PipelineReport<Real> {
+		return PipelineReport<Real>{std::move(source), std::move(reflection),
+		                            std::move(outcome), std::move(options)};
+	}
+};
+
+template <typename Request>
+struct FunctionApproximationState final {
+	Request request;
+	remez::RemezReport<typename Request::real_type> report;
+};
+
+template <typename Request>
+struct PolynomialMaterializationState final {
+	Request request;
+	PolynomialSourceSnapshot<typename Request::real_type> source;
+};
+
+template <PipelineReal Real>
+struct FunctionMaterializationState final {
+	polynomial::Chebyshev<Real> polynomial;
+	FunctionSourceEvidence<Real> source;
+	PipelineOptions<Real> options;
+};
+
+template <PipelineReal Real>
+[[nodiscard]] auto certify_reflection(ReflectionReady<Real> ready)
+		-> std::expected<CertifiedReflection<Real>, PipelineStageFailure<Real>> {
+	auto const& data = *ready.data;
+	auto const& input = *data.input;
+	auto certificate = direct_certificate::certify_gamma<Real>(
+			std::span<std::complex<Real> const>{*data.reflection_coefficients},
+			input.completion.factor(), input.prepared.target,
+			input.prepared.options.direct_certificate);
+	if (!certificate) {
+		auto failure = map_direct_failure<Real>(certificate.error());
+		failure.evidence = reflection_partial<Real>(data);
+		return std::unexpected(std::move(failure));
+	}
+	auto const reconstruction = certificate->reconstruction_upper_bound();
+	if (!reconstruction ||
+	    *reconstruction > input.prepared.options.gamma_reconstruction_tolerance) {
+		auto const upper =
+				reconstruction.value_or(std::numeric_limits<Real>::infinity());
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::convergence_failure,
+				PipelineToleranceFailure<Real>{
+						.kind = PipelineToleranceKind::gamma_reconstruction,
+						.upper_bound = upper,
+						.tolerance = input.prepared.options.gamma_reconstruction_tolerance,
+						.direct_report = *certificate},
+				reflection_partial<Real>(data, *certificate)));
+	}
+	if (certificate->response_upper_bound() >
+	    input.prepared.options.gamma_response_tolerance) {
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::convergence_failure,
+				PipelineToleranceFailure<Real>{
+						.kind = PipelineToleranceKind::gamma_response,
+						.upper_bound = certificate->response_upper_bound(),
+						.tolerance = input.prepared.options.gamma_response_tolerance,
+						.direct_report = *certificate},
+				reflection_partial<Real>(data, *certificate)));
+	}
+	return CertifiedReflection<Real>{.data = std::move(ready.data),
+	                                 .direct = std::move(*certificate),
+	                                 .fast = std::nullopt};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto make_reflection_evidence(
+		CertifiedReflection<Real> const& certified)
+		-> PipelineReflectionEvidence<Real> {
+	auto const& data = *certified.data;
+	auto const& input = *data.input;
+	return PipelineReflectionEvidence<Real>{
+			.completion = input.completion,
+			.normalized_target = input.prepared.target,
+			.reflection_coefficients = data.reflection_coefficients,
+			.direct_certificate = certified.direct,
+			.nlft = data.nlft,
+			.fast_diagnostic = certified.fast,
+			.original_support_shift = input.prepared.original_support_shift};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto source_upper_bound(
+		PipelineSourceEvidence<Real> const& source) -> Real {
+	if (auto const* function =
+	        std::get_if<FunctionSourceEvidence<Real>>(&source)) {
+		return function->approximation.upper_bound();
+	}
+	return Real{};
+}
+
+template <PipelineReal Real>
+using FastForwardAttempt = std::expected<
+		nlft_graph::ResidentValue<std::complex<Real>,
+		                          nlft::ScatteringPair<std::complex<Real>>>,
+		nlft::Error>;
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real>
+[[nodiscard]] auto recover_fast_forward(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::IndexedNodeTask<
+				nlft_graph::ResidentValue<std::complex<Real>,
+				                          nlft::ScatteringPair<std::complex<Real>>>,
+				nlft::Error> source)
+		-> graph::IndexedNodeTask<FastForwardAttempt<Real>,
+		                          PipelineStageFailure<Real>> {
+	using Resident =
+			nlft_graph::ResidentValue<std::complex<Real>,
+			                          nlft::ScatteringPair<std::complex<Real>>>;
+	using Result =
+			graph::NodeResult<FastForwardAttempt<Real>, PipelineStageFailure<Real>>;
+	auto const source_node = source.node;
+	auto activity = context.begin_activity();
+	auto recovered = hpx::dataflow(
+			context.executor(),
+			[source_node, activity = std::move(activity)](
+					graph::NodeTask<Resident, nlft::Error> completed) mutable -> Result {
+				[[maybe_unused]] auto activity_completion = std::move(activity);
+				try {
+					auto ready = completed.get();
+					if (ready) {
+						return FastForwardAttempt<Real>{std::move(*ready)};
+					}
+					if (auto* body = ready.error().body_error(); body != nullptr) {
+						return FastForwardAttempt<Real>{std::unexpected(*body)};
+					}
+					return std::unexpected(
+							graph::IndexedFailure<PipelineStageFailure<Real>>{
+									ready.error().node, *ready.error().infrastructure_error()});
+				} catch (...) {
+					return std::unexpected(
+							graph::IndexedFailure<PipelineStageFailure<Real>>{
+									source_node,
+									graph::implementation::classify_current_exception()});
+				}
+			},
+			std::move(source.task));
+	return {source_node, std::move(recovered)};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto combine_reconstruction_branches(
+		std::vector<ReconstructionBranch<Real>> branches)
+		-> std::expected<CertifiedReflection<Real>, PipelineStageFailure<Real>> {
+	auto data = std::shared_ptr<ReflectionData<Real>>{};
+	auto direct = std::optional<direct_certificate::Report<Real>>{};
+	auto fast = FastReconstructionDiagnostic<Real>{};
+	for (auto& branch : branches) {
+		if (!data) {
+			data = branch.data;
+		}
+		if (branch.direct) {
+			direct = std::move(branch.direct);
+		}
+		if (branch.fast) {
+			fast = std::move(branch.fast);
+		}
+	}
+	if (!data || !direct) {
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::executor_failure,
+				PipelineInfrastructureFailure{
+						.kind = PipelineInfrastructureFailureKind::unexpected_exception}));
+	}
+	return CertifiedReflection<Real>{.data = std::move(data),
+	                                 .direct = std::move(*direct),
+	                                 .fast = std::move(fast)};
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real>
+[[nodiscard]] auto submit_reconstruction_graph(
+		graph::GraphContext<Executor, Observer> const& context,
+		ReflectionReady<Real> ready)
+		-> graph::IndexedNodeTask<CertifiedReflection<Real>,
+		                          PipelineStageFailure<Real>> {
+	using Complex = std::complex<Real>;
+	auto data = std::move(ready.data);
+	auto const direct_node =
+			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 3};
+	auto direct = graph::submit_leaf(
+			context, direct_node, graph::SemanticNode::reconstruction_certified, 0,
+			[data]() -> std::expected<ReconstructionBranch<Real>,
+			                          PipelineStageFailure<Real>> {
+				auto certified =
+						certify_reflection(ReflectionReady<Real>{.data = data});
+				if (!certified) {
+					return std::unexpected(std::move(certified.error()));
+				}
+				return ReconstructionBranch<Real>{
+						.data = std::move(certified->data),
+						.direct = std::move(certified->direct),
+						.fast = std::nullopt};
+			});
+	if (!data->input->prepared.options.collect_fast_diagnostic) {
+		auto const root =
+				graph::NodeId{.stage = graph::StageId::reconstruction, .index = 4};
+		auto sealed = graph::dataflow_leaf(
+				context, root, graph::SemanticNode::reconstruction_join, 0,
+				graph::IndexedNodeTask<ReconstructionBranch<Real>,
+				                       PipelineStageFailure<Real>>{direct_node,
+				                                                   std::move(direct)},
+				[](ReconstructionBranch<Real>&& branch) {
+					auto branches = std::vector<ReconstructionBranch<Real>>{};
+					branches.push_back(std::move(branch));
+					return combine_reconstruction_branches(std::move(branches));
+				});
+		return {root, std::move(sealed)};
+	}
+
+	auto const count = data->reflection_coefficients->size();
+	auto const& options = data->input->prepared.options.nlft;
+	auto plan = nlft::details::make_forward_plan(
+			count, data->input->prepared.target.offset(), sizeof(Complex),
+			{.max_work = options.max_work,
+			 .max_resident_bytes = options.max_resident_bytes},
+			data->reflection_coefficients->capacity());
+	auto unavailable = [&](nlft::Error cause, graph::NodeId node) {
+		return graph::IndexedNodeTask<ReconstructionBranch<Real>,
+		                              PipelineStageFailure<Real>>{
+				node,
+				graph::submit_leaf(
+						context, node, graph::SemanticNode::reconstruction_fast, 0,
+						[data, cause]() -> std::expected<ReconstructionBranch<Real>,
+						                                 PipelineStageFailure<Real>> {
+							return ReconstructionBranch<Real>{
+									.data = data,
+									.direct = std::nullopt,
+									.fast = std::expected<FastReconstructionBounds<Real>,
+									                      FastDiagnosticFailureCause>{
+											std::unexpected(FastDiagnosticFailureCause{cause})}};
+						})};
+	};
+
+	using FastTask = graph::IndexedNodeTask<ReconstructionBranch<Real>,
+	                                        PipelineStageFailure<Real>>;
+	auto fast = std::optional<FastTask>{};
+	if (!plan) {
+		fast.emplace(unavailable(
+				nlft_graph::map_plan_failure(plan.error()),
+				graph::NodeId{.stage = graph::StageId::reconstruction, .index = 4}));
+	} else {
+		auto const maximum =
+				std::ranges::max(plan->nodes(), {}, &nlft::details::PlanNode::ordinal)
+						.ordinal;
+		auto diagnostic_index = checked_add(std::size_t{4}, maximum);
+		diagnostic_index = diagnostic_index
+		                       ? checked_add(*diagnostic_index, std::size_t{1})
+		                       : std::nullopt;
+		if (!diagnostic_index) {
+			fast.emplace(unavailable(
+					nlft::Error::ResourceLimit,
+					graph::NodeId{.stage = graph::StageId::reconstruction, .index = 4}));
+		} else {
+			auto placement = nlft_graph::PlanNodePlacement::create(
+					*plan, graph::StageId::reconstruction, 4);
+			if (!placement) {
+				fast.emplace(
+						unavailable(placement.error(),
+						            graph::NodeId{.stage = graph::StageId::reconstruction,
+						                          .index = *diagnostic_index}));
+			} else {
+				auto coefficients = std::shared_ptr<std::vector<Complex> const>{
+						data->reflection_coefficients};
+				auto submitted = nlft_graph::submit_forward_graph(
+						context, std::move(*plan), std::move(coefficients),
+						data->reflection_coefficients->capacity(),
+						data->input->prepared.target.offset(), std::move(*placement));
+				if (!submitted) {
+					fast.emplace(
+							unavailable(submitted.error(),
+							            graph::NodeId{.stage = graph::StageId::reconstruction,
+							                          .index = *diagnostic_index}));
+				} else {
+					auto recovered = recover_fast_forward<Executor, Observer, Real>(
+							context, std::move(submitted->root));
+					auto workspace = std::move(submitted->workspace);
+					auto diagnostic_node =
+							graph::NodeId{.stage = graph::StageId::reconstruction,
+							              .index = *diagnostic_index};
+					auto diagnosed = graph::dataflow_leaf(
+							context, diagnostic_node,
+							graph::SemanticNode::reconstruction_fast, 0, std::move(recovered),
+							[data, workspace = std::move(workspace)](
+									FastForwardAttempt<Real>&& attempt) mutable
+									-> std::expected<ReconstructionBranch<Real>,
+									                 PipelineStageFailure<Real>> {
+								if (!attempt) {
+									workspace.reset();
+									return ReconstructionBranch<Real>{
+											.data = data,
+											.direct = std::nullopt,
+											.fast = std::expected<FastReconstructionBounds<Real>,
+											                      FastDiagnosticFailureCause>{
+													std::unexpected(
+															FastDiagnosticFailureCause{attempt.error()})}};
+								}
+								auto resident = std::move(*attempt);
+								auto bounds = fast_reconstruction_bounds<Real>(
+										data->input->completion.factor(),
+										data->input->prepared.target, resident.value);
+								// HPX may retain an invoked continuation. Release
+								// graph-accounted storage explicitly before publishing the
+								// diagnostic.
+								{
+									auto released_residence = std::move(resident.residence);
+									static_cast<void>(released_residence);
+								}
+								workspace.reset();
+								auto diagnostic = std::expected<FastReconstructionBounds<Real>,
+								                                FastDiagnosticFailureCause>{};
+								if (bounds) {
+									diagnostic = *bounds;
+								} else {
+									diagnostic = std::unexpected(
+											FastDiagnosticFailureCause{bounds.error()});
+								}
+								return ReconstructionBranch<Real>{
+										.data = data,
+										.direct = std::nullopt,
+										.fast = std::move(diagnostic)};
+							});
+					fast.emplace(diagnostic_node, std::move(diagnosed));
+				}
+			}
+		}
+	}
+
+	auto join_index = checked_add(std::max(direct_node.index, fast->node.index),
+	                              std::size_t{1});
+	if (!join_index) {
+		return body_failure_task<CertifiedReflection<Real>>(
+				graph::NodeId{.stage = graph::StageId::reconstruction, .index = 2},
+				resource_failure<Real>(
+						PipelineInfrastructureFailureKind::index_overflow));
+	}
+	auto const join_node = graph::NodeId{.stage = graph::StageId::reconstruction,
+	                                     .index = *join_index};
+	auto branches =
+			std::vector<graph::IndexedNodeTask<ReconstructionBranch<Real>,
+			                                   PipelineStageFailure<Real>>>{};
+	branches.reserve(2);
+	branches.emplace_back(direct_node, std::move(direct));
+	branches.push_back(std::move(*fast));
+	auto joined = graph::join_indexed(context, join_node,
+	                                  graph::SemanticNode::reconstruction_join,
+	                                  std::move(branches));
+	auto root_index = checked_add(*join_index, std::size_t{1});
+	if (!root_index) {
+		return body_failure_task<CertifiedReflection<Real>>(
+				join_node, resource_failure<Real>(
+											 PipelineInfrastructureFailureKind::index_overflow));
+	}
+	auto const root = graph::NodeId{.stage = graph::StageId::reconstruction,
+	                                .index = *root_index};
+	auto combined = graph::dataflow_leaf(
+			context, root, graph::SemanticNode::reconstruction_join, 0,
+			graph::IndexedNodeTask<std::vector<ReconstructionBranch<Real>>,
+			                       PipelineStageFailure<Real>>{join_node,
+			                                                   std::move(joined)},
+			[](std::vector<ReconstructionBranch<Real>>&& values) {
+				return combine_reconstruction_branches(std::move(values));
+			});
+	return {root, std::move(combined)};
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          PipelineReal Real,
+          PipelineRoute Route>
+[[nodiscard]] auto submit_prepared_tail(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+		                       PipelineStageFailure<Real>> prepared,
+		graph::NodeId completion_attachment) -> PipelineNodeTask<Real> {
+	auto const normalization_node =
+			graph::NodeId{.stage = graph::StageId::normalization, .index = 0};
+	auto normalized = graph::dataflow_leaf(
+			context, normalization_node, graph::SemanticNode::support_normalize, 0,
+			std::move(prepared), [](PreparedPipelineTarget<Real>&& target) {
+				return normalize_target(std::move(target));
+			});
+	auto completion = graph::dataflow_subgraph(
+			context, graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+			graph::SemanticNode::weiss_certify,
+			graph::IndexedNodeTask<PreparedPipelineTarget<Real>,
+			                       PipelineStageFailure<Real>>{normalization_node,
+			                                                   std::move(normalized)},
+			[context, completion_attachment](PreparedPipelineTarget<Real>&& target) {
+				return submit_completion_graph(context, std::move(target),
+				                               completion_attachment)
+				    .task;
+			});
+	auto gamma = graph::dataflow_subgraph(
+			context, graph::NodeId{.stage = graph::StageId::inverse_nlft, .index = 0},
+			graph::SemanticNode::nlft_inverse_upper,
+			graph::IndexedNodeTask<std::shared_ptr<ReflectionInput<Real>>,
+			                       PipelineStageFailure<Real>>{completion_attachment,
+			                                                   std::move(completion)},
+			[context](std::shared_ptr<ReflectionInput<Real>>&& input) {
+				return submit_gamma_graph(context, std::move(input)).task;
+			});
+	auto const gamma_node =
+			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 1};
+	auto const reconstruction_node =
+			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 2};
+	auto reconstruction = graph::dataflow_subgraph(
+			context, reconstruction_node, graph::SemanticNode::reconstruction_join,
+			graph::IndexedNodeTask<ReflectionReady<Real>, PipelineStageFailure<Real>>{
+					gamma_node, std::move(gamma)},
+			[context](ReflectionReady<Real>&& ready) {
+				return submit_reconstruction_graph(context, std::move(ready)).task;
+			});
+
+	if constexpr (Route == PipelineRoute::phases) {
+		auto const lowering_node =
+				graph::NodeId{.stage = graph::StageId::lowering, .index = 0};
+		auto lowered = graph::dataflow_leaf(
+				context, lowering_node, graph::SemanticNode::phase_lowering, 0,
+				graph::IndexedNodeTask<CertifiedReflection<Real>,
+				                       PipelineStageFailure<Real>>{
+						reconstruction_node, std::move(reconstruction)},
+				[](CertifiedReflection<Real>&& reflection)
+						-> std::expected<LoweredPhaseState<Real>,
+						                 PipelineStageFailure<Real>> {
+					auto const& options =
+							reflection.data->input->prepared.options.lowering;
+					auto phases = lower_phases<Real>(
+							std::span<std::complex<Real> const>{
+									*reflection.data->reflection_coefficients},
+							options);
+					if (!phases) {
+						auto failure = std::move(phases.error());
+						failure.evidence = reflection_partial<Real>(
+								*reflection.data, reflection.direct, reflection.fast);
+						return std::unexpected(std::move(failure));
+					}
+					return LoweredPhaseState<Real>{.reflection = std::move(reflection),
+					                               .phases = std::move(phases->phases)};
+				});
+		auto const phase_certificate_node =
+				graph::NodeId{.stage = graph::StageId::lowering, .index = 1};
+		auto phase_certificate = graph::dataflow_leaf(
+				context, phase_certificate_node,
+				graph::SemanticNode::reconstruction_certified, 0,
+				graph::IndexedNodeTask<LoweredPhaseState<Real>,
+				                       PipelineStageFailure<Real>>{lowering_node,
+				                                                   std::move(lowered)},
+				[](LoweredPhaseState<Real>&& state)
+						-> std::expected<CertifiedPhaseState<Real>,
+						                 PipelineStageFailure<Real>> {
+					auto const& input = *state.reflection.data->input;
+					auto certificate = direct_certificate::certify_phases<Real>(
+							state.phases.values(), input.prepared.target,
+							input.prepared.options.direct_certificate);
+					if (!certificate) {
+						auto failure = map_direct_failure<Real>(certificate.error());
+						failure.evidence = reflection_partial<Real>(
+								*state.reflection.data, state.reflection.direct,
+								state.reflection.fast, state.phases);
+						return std::unexpected(std::move(failure));
+					}
+					if (certificate->response_upper_bound() >
+					    input.prepared.options.phase_response_tolerance) {
+						return std::unexpected(stage_failure<Real>(
+								PipelineFailureCode::convergence_failure,
+								PipelineToleranceFailure<Real>{
+										.kind = PipelineToleranceKind::phase_response,
+										.upper_bound = certificate->response_upper_bound(),
+										.tolerance =
+												input.prepared.options.phase_response_tolerance,
+										.direct_report = *certificate},
+								reflection_partial<Real>(*state.reflection.data,
+								                         state.reflection.direct,
+								                         state.reflection.fast, state.phases)));
+					}
+					return CertifiedPhaseState<Real>{
+							.lowered = std::move(state),
+							.phase_certificate = std::move(*certificate)};
+				});
+		auto const report_node =
+				graph::NodeId{.stage = graph::StageId::report_seal, .index = 0};
+		auto report = graph::dataflow_leaf(
+				context, report_node, graph::SemanticNode::report_seal, 0,
+				graph::IndexedNodeTask<CertifiedPhaseState<Real>,
+				                       PipelineStageFailure<Real>>{
+						phase_certificate_node, std::move(phase_certificate)},
+				[](CertifiedPhaseState<Real>&& state)
+						-> std::expected<PipelineReport<Real>, PipelineStageFailure<Real>> {
+					auto const& input = *state.lowered.reflection.data->input;
+					auto total = std::optional<Real>{};
+					if (input.prepared.outward_total_available) {
+						auto first =
+								add_outward<Real>(source_upper_bound(input.prepared.source),
+								                  input.prepared.projection_upper_bound);
+						if (!first) {
+							return std::unexpected(std::move(first.error()));
+						}
+						auto complete = add_outward<Real>(
+								*first, state.phase_certificate.response_upper_bound());
+						if (!complete) {
+							return std::unexpected(std::move(complete.error()));
+						}
+						total = *complete;
+						if (input.prepared.options.max_outward_response_error &&
+						    *total > *input.prepared.options.max_outward_response_error) {
+							return std::unexpected(stage_failure<Real>(
+									PipelineFailureCode::convergence_failure,
+									PipelineToleranceFailure<Real>{
+											.kind = PipelineToleranceKind::outward_total,
+											.upper_bound = *total,
+											.tolerance =
+													*input.prepared.options.max_outward_response_error,
+											.direct_report = state.phase_certificate},
+									reflection_partial<Real>(*state.lowered.reflection.data,
+									                         state.lowered.reflection.direct,
+									                         state.lowered.reflection.fast,
+									                         state.lowered.phases)));
+						}
+					}
+					auto reflection = make_reflection_evidence(state.lowered.reflection);
+					auto outcome = PhasePipelineOutcome<Real>{
+							.phases = std::move(state.lowered.phases),
+							.evidence = PhasePipelineEvidence<Real>{
+									.projection_upper_bound =
+											input.prepared.projection_upper_bound,
+									.exported_phase_certificate =
+											std::move(state.phase_certificate),
+									.outward_total_upper_bound = total}};
+					return PipelineReportFactory::create<Real>(
+							input.prepared.source, std::move(reflection),
+							PipelineOutcome<Real>{std::move(outcome)},
+							input.prepared.options);
+				});
+		return {report_node, std::move(report)};
+	} else {
+		auto const lowering_node =
+				graph::NodeId{.stage = graph::StageId::lowering, .index = 0};
+		auto lowered = graph::dataflow_leaf(
+				context, lowering_node, graph::SemanticNode::control_lowering, 0,
+				graph::IndexedNodeTask<CertifiedReflection<Real>,
+				                       PipelineStageFailure<Real>>{
+						reconstruction_node, std::move(reconstruction)},
+				[](CertifiedReflection<Real>&& reflection)
+						-> std::expected<LoweredControlState<Real>,
+						                 PipelineStageFailure<Real>> {
+					auto controls = lower_controls<Real>(
+							std::span<std::complex<Real> const>{
+									*reflection.data->reflection_coefficients},
+							reflection.data->input->prepared.options.lowering);
+					if (!controls) {
+						auto failure = std::move(controls.error());
+						failure.evidence = reflection_partial<Real>(
+								*reflection.data, reflection.direct, reflection.fast);
+						return std::unexpected(std::move(failure));
+					}
+					return LoweredControlState<Real>{.reflection = std::move(reflection),
+					                                 .controls = std::move(*controls)};
+				});
+		auto const report_node =
+				graph::NodeId{.stage = graph::StageId::report_seal, .index = 0};
+		auto report = graph::dataflow_leaf(
+				context, report_node, graph::SemanticNode::report_seal, 0,
+				graph::IndexedNodeTask<LoweredControlState<Real>,
+				                       PipelineStageFailure<Real>>{lowering_node,
+				                                                   std::move(lowered)},
+				[](LoweredControlState<Real>&& state)
+						-> std::expected<PipelineReport<Real>, PipelineStageFailure<Real>> {
+					auto const& input = *state.reflection.data->input;
+					auto reflection = make_reflection_evidence(state.reflection);
+					return PipelineReportFactory::create<Real>(
+							input.prepared.source, std::move(reflection),
+							PipelineOutcome<Real>{ControlPipelineOutcome<Real>{
+									.controls = std::move(state.controls)}},
+							input.prepared.options);
+				});
+		return {report_node, std::move(report)};
+	}
+}
+
+template <PipelineReal Real, typename Callable>
+struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
+	using Request = FunctionPhaseRequest<Real, Callable>;
+
+	[[nodiscard]] static auto instance(Request const& request) noexcept
+			-> std::size_t {
+		return static_cast<std::size_t>(request.degree()) + 1U;
+	}
+
+	template <graph::GraphExecutor Executor, graph::GraphObserver Observer>
+	[[nodiscard]] static auto submit(
+			graph::GraphContext<Executor, Observer> const& context,
+			Request request) -> PipelineNodeTask<Real> {
+		auto completion_attachment =
+				completion_attachment_node<Real>(request.options().completion);
+		if (!completion_attachment) {
+			return body_failure_task<PipelineReport<Real>>(
+					graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+					std::move(completion_attachment.error()));
+		}
+		auto const validation_node =
+				graph::NodeId{.stage = graph::StageId::validation, .index = 0};
+		auto validation = graph::submit_leaf(
+				context, validation_node, graph::SemanticNode::request_validation, 0,
+				[request = std::move(request)]() mutable
+						-> std::expected<Request, PipelineStageFailure<Real>> {
+					return std::move(request);
+				});
+		auto const approximation_node =
+				graph::NodeId{.stage = graph::StageId::approximation, .index = 0};
+		auto approximation = graph::dataflow_leaf(
+				context, approximation_node, graph::SemanticNode::remez_approximation,
+				0,
+				graph::IndexedNodeTask<Request, PipelineStageFailure<Real>>{
+						validation_node, std::move(validation)},
+				[](Request&& owned)
+						-> std::expected<FunctionApproximationState<Request>,
+						                 PipelineStageFailure<Real>> {
+					auto report = remez::detail::run_remez(
+							owned.function(), owned.degree(), owned.domain_map(),
+							owned.remez_config());
+					if (!report) {
+						return std::unexpected(stage_failure<Real>(
+								PipelineFailureCode::approximation_failure,
+								PipelineApproximationFailure<Real>{.cause = report.error(),
+								                                   .report = std::nullopt}));
+					}
+					if (report->termination() != remez::RemezTermination::Certified) {
+						return std::unexpected(stage_failure<Real>(
+								PipelineFailureCode::approximation_failure,
+								PipelineApproximationFailure<Real>{
+										.cause = std::nullopt, .report = std::move(*report)}));
+					}
+					return FunctionApproximationState<Request>{
+							.request = std::move(owned), .report = std::move(*report)};
+				});
+		auto const materialization_node =
+				graph::NodeId{.stage = graph::StageId::materialization, .index = 0};
+		auto materialization = graph::dataflow_leaf(
+				context, materialization_node, graph::SemanticNode::target_materialize,
+				0,
+				graph::IndexedNodeTask<FunctionApproximationState<Request>,
+				                       PipelineStageFailure<Real>>{
+						approximation_node, std::move(approximation)},
+				[](FunctionApproximationState<Request>&& state)
+						-> std::expected<FunctionMaterializationState<Real>,
+						                 PipelineStageFailure<Real>> {
+					auto const count = static_cast<std::size_t>(
+							state.report.polynomial().coefficients().size());
+					if (count > state.request.options().preparation.max_coefficients) {
+						return std::unexpected(resource_failure<Real>(
+								PipelineInfrastructureFailureKind::coefficient_limit, count,
+								state.request.options().preparation.max_coefficients));
+					}
+					auto coefficients = state.report.polynomial().coefficients().eval();
+					auto polynomial =
+							polynomial::Chebyshev<Real>{std::move(coefficients), 0};
+					return FunctionMaterializationState<Real>{
+							.polynomial = std::move(polynomial),
+							.source = FunctionSourceEvidence<Real>{.approximation = std::move(
+																												 state.report)},
+							.options = state.request.options()};
+				});
+		auto const preparation_node =
+				graph::NodeId{.stage = graph::StageId::preparation, .index = 0};
+		auto preparation = graph::dataflow_leaf(
+				context, preparation_node, graph::SemanticNode::target_prepare, 0,
+				graph::IndexedNodeTask<FunctionMaterializationState<Real>,
+				                       PipelineStageFailure<Real>>{
+						materialization_node, std::move(materialization)},
+				[](FunctionMaterializationState<Real>&& state) {
+					auto source = PipelineSourceEvidence<Real>{std::move(state.source)};
+					auto prepared = prepare_phase_target<Real>(
+							state.polynomial, source, std::move(state.options), true);
+					if (!prepared && !prepared.error().evidence) {
+						prepared.error().evidence = make_partial_source<Real>(source);
+					}
+					return prepared;
+				});
+		return submit_prepared_tail<Executor, Observer, Real,
+		                            PipelineRoute::phases>(
+				context, {preparation_node, std::move(preparation)},
+				*completion_attachment);
+	}
+};
+
+template <typename Request, PipelineRoute Route>
+struct PolynomialPipelineBuilder {
+	using Real = typename Request::real_type;
+
+	[[nodiscard]] static auto instance(Request const& request) noexcept
+			-> std::size_t {
+		return static_cast<std::size_t>(request.polynomial().size());
+	}
+
+	template <graph::GraphExecutor Executor, graph::GraphObserver Observer>
+	[[nodiscard]] static auto submit(
+			graph::GraphContext<Executor, Observer> const& context,
+			Request request) -> PipelineNodeTask<Real> {
+		auto completion_attachment =
+				completion_attachment_node<Real>(request.options().completion);
+		if (!completion_attachment) {
+			return body_failure_task<PipelineReport<Real>>(
+					graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+					std::move(completion_attachment.error()));
+		}
+		auto const validation_node =
+				graph::NodeId{.stage = graph::StageId::validation, .index = 0};
+		auto validation = graph::submit_leaf(
+				context, validation_node, graph::SemanticNode::request_validation, 0,
+				[request = std::move(request)]() mutable
+						-> std::expected<Request, PipelineStageFailure<Real>> {
+					return std::move(request);
+				});
+		auto const materialization_node =
+				graph::NodeId{.stage = graph::StageId::materialization, .index = 0};
+		auto materialization = graph::dataflow_leaf(
+				context, materialization_node, graph::SemanticNode::target_materialize,
+				0,
+				graph::IndexedNodeTask<Request, PipelineStageFailure<Real>>{
+						validation_node, std::move(validation)},
+				[](Request&& owned)
+						-> std::expected<PolynomialMaterializationState<Request>,
+						                 PipelineStageFailure<Real>> {
+					auto admitted = admit_preparation<Real>(owned.polynomial(),
+					                                        owned.options().preparation);
+					if (!admitted) {
+						return std::unexpected(std::move(admitted.error()));
+					}
+					auto source = snapshot_polynomial(owned.polynomial());
+					return PolynomialMaterializationState<Request>{
+							.request = std::move(owned), .source = std::move(source)};
+				});
+		auto const preparation_node =
+				graph::NodeId{.stage = graph::StageId::preparation, .index = 0};
+		auto preparation = graph::dataflow_leaf(
+				context, preparation_node, graph::SemanticNode::target_prepare, 0,
+				graph::IndexedNodeTask<PolynomialMaterializationState<Request>,
+				                       PipelineStageFailure<Real>>{
+						materialization_node, std::move(materialization)},
+				[](PolynomialMaterializationState<Request>&& state) {
+					auto source = PipelineSourceEvidence<Real>{std::move(state.source)};
+					auto const options = state.request.options();
+					auto prepared = [&]() {
+						if constexpr (Route == PipelineRoute::phases) {
+							constexpr auto exact_scope = Request::polynomial_type::basis_v ==
+							                             polynomial::Basis::Chebyshev;
+							return prepare_phase_target<Real>(state.request.polynomial(),
+							                                  source, options, exact_scope);
+						} else {
+							return prepare_control_target<Real>(state.request.polynomial(),
+							                                    source, options);
+						}
+					}();
+					if (!prepared && !prepared.error().evidence) {
+						prepared.error().evidence = make_partial_source<Real>(source);
+					}
+					return prepared;
+				});
+		return submit_prepared_tail<Executor, Observer, Real, Route>(
+				context, {preparation_node, std::move(preparation)},
+				*completion_attachment);
+	}
+};
+
+template <typename Polynomial>
+struct PipelineBuilder<PolynomialPhaseRequest<Polynomial>> final
+    : PolynomialPipelineBuilder<PolynomialPhaseRequest<Polynomial>,
+                                PipelineRoute::phases> {};
+
+template <typename Polynomial>
+struct PipelineBuilder<PolynomialControlRequest<Polynomial>> final
+    : PolynomialPipelineBuilder<PolynomialControlRequest<Polynomial>,
+                                PipelineRoute::controls> {};
+
+}  // namespace qsp_tools::solvers::detail
+
+namespace qsp_tools::solvers {
+
+template <detail::graph::GraphExecutor Executor, QSPPipelineRequest Request>
+[[nodiscard]] auto submit_qsp(Executor executor, Request request)
+		-> hpx::future<PipelineResult<typename Request::real_type>> {
+	using Real = typename Request::real_type;
+	using Result = PipelineResult<Real>;
+	try {
+		auto const instance = detail::PipelineBuilder<Request>::instance(request);
+		auto const options = request.options();
+		auto const workers = detail::nlft_graph::executor_worker_count(executor);
+		auto context = detail::graph::make_graph_context(
+				std::move(executor),
+				detail::graph::RootDescriptor{
+						.domain = std::uint64_t{0x51535050495045ULL},
+						.instance = instance,
+						.attempt = 0,
+						.route = static_cast<std::uint64_t>(Request::route)},
+				workers, workers,
+				detail::graph::GraphOptions{
+						.transient_workspace_capacity =
+								options.max_graph_transient_workspace_bytes});
+		if (!context) {
+			auto const& cause = context.error();
+			return hpx::make_ready_future(
+					Result{std::unexpected(PipelineFailure<Real>{
+							{.stage = PipelineStage::validation, .index = 0},
+							detail::infrastructure_code(cause.kind),
+							PipelineInfrastructureFailure{
+									.kind = detail::map_infrastructure_kind(cause.kind),
+									.requested = cause.requested,
+									.available = cause.available}})});
+		}
+		auto const validation = detail::graph::NodeId{
+				.stage = detail::graph::StageId::validation, .index = 0};
+		auto seal = detail::make_pipeline_root_seal<Real>(*context, validation);
+		auto failure_root = validation;
+		try {
+			auto root = detail::PipelineBuilder<Request>::submit(*context,
+			                                                     std::move(request));
+			failure_root = root.node;
+			detail::bind_pipeline_root(std::move(root), seal.state,
+			                           seal.construction);
+		} catch (...) {
+			seal.record_failure(
+					failure_root,
+					detail::graph::implementation::classify_current_exception());
+		}
+		return std::move(seal.public_result);
+	} catch (...) {
+		auto const cause =
+				detail::graph::implementation::classify_current_exception();
+		return hpx::make_ready_future(Result{std::unexpected(PipelineFailure<Real>{
+				{.stage = PipelineStage::validation, .index = 0},
+				detail::infrastructure_code(cause.kind),
+				PipelineInfrastructureFailure{
+						.kind = detail::map_infrastructure_kind(cause.kind),
+						.requested = cause.requested,
+						.available = cause.available}})});
+	}
+}
+
+template <detail::graph::GraphExecutor Executor, QSPPipelineRequest Request>
+[[nodiscard]] auto run_qsp(Executor executor, Request request)
+		-> PipelineResult<typename Request::real_type> {
+	return submit_qsp(std::move(executor), std::move(request)).get();
+}
+
+}  // namespace qsp_tools::solvers

@@ -22,7 +22,11 @@ target_sources(
 				 BASE_DIRS
 				 include
 				 FILES
+				 include/qsp_direct_certificate.hpp
 				 include/qsp_solver.hpp
+				 include/detail/qsp_pipeline.hpp
+				 include/detail/qsp_pipeline_graph.hpp
+				 include/detail/qsp_pipeline_nodes.hpp
 )
 target_sources(qsp_solver PRIVATE src/qsp_solver.cpp)
 

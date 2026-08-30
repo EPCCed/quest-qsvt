@@ -734,6 +734,25 @@ struct Options {
 
 namespace details {
 /** @cond INTERNAL */
+/** Independent certified disc-norm resource policy for a completion graph. */
+struct NormOptions final {
+	std::size_t max_grid_size{};
+	std::size_t max_workspace_bytes{};
+	std::size_t max_work{};
+};
+
+/** Preserve the standalone API's historical shared-cap behavior exactly. */
+[[nodiscard]] constexpr auto standalone_norm_options(
+		Options const& options) noexcept -> NormOptions {
+	return {.max_grid_size = options.max_grid_size,
+	        .max_workspace_bytes = options.max_workspace_bytes,
+	        .max_work = options.max_work};
+}
+/** @endcond */
+}  // namespace details
+
+namespace details {
+/** @cond INTERNAL */
 class CompletionReportFactory;
 /** @endcond */
 }  // namespace details
@@ -1204,7 +1223,21 @@ class CompletionReportFactory final {
 
 inline constexpr auto completion_iteration_node_stride = std::size_t{4096};
 inline constexpr auto completion_first_iteration_offset = std::size_t{1024};
-inline constexpr auto completion_iteration_last_offset = std::size_t{1885};
+inline constexpr auto completion_branch_planner_offset = std::size_t{4};
+inline constexpr auto completion_exact_constant_offset = std::size_t{5};
+inline constexpr auto completion_iteration_continuation_offset =
+		std::size_t{1885};
+inline constexpr auto completion_iteration_report_offset = std::size_t{1886};
+inline constexpr auto completion_iteration_last_offset =
+		completion_iteration_report_offset;
+static_assert(completion_branch_planner_offset <
+              completion_exact_constant_offset);
+static_assert(completion_exact_constant_offset <
+              completion_first_iteration_offset);
+static_assert(completion_iteration_continuation_offset <
+              completion_iteration_report_offset);
+static_assert(completion_iteration_report_offset <
+              completion_iteration_node_stride);
 
 template <complex_number Scalar>
 	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
@@ -1215,12 +1248,17 @@ struct CompletionGraphState final {
 
 	CompletionGraphState(polynomial_type input,
 	                     real_type tolerance,
-	                     Options options)
-			: poly_b{std::move(input)}, tol{tolerance}, config{options} {}
+	                     Options options,
+	                     NormOptions norm_options)
+			: poly_b{std::move(input)},
+				tol{tolerance},
+				config{options},
+				norm_policy{norm_options} {}
 
 	polynomial_type poly_b;
 	real_type tol{};
 	Options config{};
+	NormOptions norm_policy{};
 	std::optional<int> first_nonzero;
 	std::optional<int> last_nonzero;
 	std::optional<polynomial::CertifiedDiscNormInput<real_type>> norm_input;
@@ -1257,20 +1295,24 @@ template <complex_number Scalar>
 [[nodiscard]] auto validate_completion_request(
 		polynomial::Laurent<Scalar> poly_b,
 		real_t<Scalar> tol,
-		Options config) -> std::expected<completion_state_pointer<Scalar>, Error> {
+		Options config,
+		NormOptions norm_policy)
+		-> std::expected<completion_state_pointer<Scalar>, Error> {
 	using real_type = real_t<Scalar>;
 	using state_type = CompletionGraphState<Scalar>;
 	if (!std::isfinite(tol) || tol <= real_type{} || tol >= real_type{1} ||
 	    config.max_iterations == 0 || config.max_grid_size == 0 ||
-	    config.max_workspace_bytes == 0 || config.max_work == 0) {
+	    config.max_workspace_bytes == 0 || config.max_work == 0 ||
+	    norm_policy.max_grid_size == 0 || norm_policy.max_workspace_bytes == 0 ||
+	    norm_policy.max_work == 0) {
 		return std::unexpected(Error::InvalidConfiguration);
 	}
 	if (poly_b.size() == 0) {
 		return std::unexpected(Error::InvalidPolynomial);
 	}
 
-	auto state =
-			std::make_shared<state_type>(std::move(poly_b), tol, std::move(config));
+	auto state = std::make_shared<state_type>(
+			std::move(poly_b), tol, std::move(config), std::move(norm_policy));
 	for (auto index = 0; index < state->poly_b.size(); ++index) {
 		auto const exponent_wide =
 				static_cast<std::int64_t>(state->poly_b.offset()) +
@@ -1304,9 +1346,9 @@ template <complex_number Scalar>
 	auto norm_options = polynomial::SupNormOptions<real_type>{};
 	norm_options.tail_policy = polynomial::CoefficientTailPolicy::ExactZero;
 	norm_options.coefficient_threshold = real_type{};
-	norm_options.maximum_grid_size = state->config.max_grid_size;
-	norm_options.maximum_workspace_bytes = state->config.max_workspace_bytes;
-	norm_options.maximum_adaptive_work = state->config.max_work;
+	norm_options.maximum_grid_size = state->norm_policy.max_grid_size;
+	norm_options.maximum_workspace_bytes = state->norm_policy.max_workspace_bytes;
+	norm_options.maximum_adaptive_work = state->norm_policy.max_work;
 	auto norm_config =
 			polynomial::SupNormConfig<real_type>::create(std::move(norm_options));
 	if (!norm_config) {
@@ -2055,17 +2097,20 @@ template <graph::GraphExecutor Executor,
 			graph::IndexedNodeTask<completion_decision<Scalar>, Error>{
 					decision_node, std::move(decision)};
 	auto const continuation_node = graph::NodeId{
-			.stage = graph::StageId::completion, .index = attempt_base + 1885};
+			.stage = graph::StageId::completion,
+			.index = attempt_base + completion_iteration_continuation_offset};
+	auto const report_node =
+			graph::NodeId{.stage = graph::StageId::completion,
+			              .index = attempt_base + completion_iteration_report_offset};
 	auto continued = graph::dataflow_subgraph(
 			context, continuation_node, graph::SemanticNode::weiss_certify,
 			std::move(decision_task),
-			[context, root_node,
-	     continuation_node](completion_decision<Scalar>&& ready)
+			[context, root_node, report_node](completion_decision<Scalar>&& ready)
 					-> graph::NodeTask<CompletionReport<Scalar>, Error> {
 				if (ready.index() == 0) {
 					auto report = std::get<0>(std::move(ready));
 					return graph::submit_leaf(
-							context, continuation_node, graph::SemanticNode::report_seal, 0,
+							context, report_node, graph::SemanticNode::report_seal, 0,
 							[report = std::move(report)]() mutable
 									-> CompletionResult<Scalar> { return std::move(report); });
 				}
@@ -2085,16 +2130,18 @@ template <graph::GraphExecutor Executor,
 		graph::NodeId root_node,
 		polynomial::Laurent<Scalar> poly_b,
 		real_t<Scalar> tol,
-		Options config) -> graph::IndexedNodeTask<CompletionReport<Scalar>, Error> {
-	constexpr auto initial_node_count = std::size_t{4};
-	if (root_node.index >
-	    std::numeric_limits<std::size_t>::max() - initial_node_count) {
+		Options config,
+		NormOptions norm_policy)
+		-> graph::IndexedNodeTask<CompletionReport<Scalar>, Error> {
+	if (root_node.index > std::numeric_limits<std::size_t>::max() -
+	                          completion_exact_constant_offset) {
 		return make_index_overflow_task<CompletionReport<Scalar>, Error>(root_node);
 	}
 	auto validation = graph::submit_leaf(
 			context, root_node, graph::SemanticNode::request_validation, 0,
-			[poly_b = std::move(poly_b), tol, config]() mutable {
-				return validate_completion_request(std::move(poly_b), tol, config);
+			[poly_b = std::move(poly_b), tol, config, norm_policy]() mutable {
+				return validate_completion_request(std::move(poly_b), tol, config,
+				                                   norm_policy);
 			});
 	auto validation_task =
 			graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>{
@@ -2122,17 +2169,20 @@ template <graph::GraphExecutor Executor,
 	auto gap_task =
 			graph::IndexedNodeTask<completion_state_pointer<Scalar>, Error>{
 					gap_node, std::move(gap)};
-	auto const branch_node = graph::NodeId{.stage = graph::StageId::completion,
-	                                       .index = root_node.index + 4};
+	auto const branch_node = graph::NodeId{
+			.stage = graph::StageId::completion,
+			.index = root_node.index + completion_branch_planner_offset};
+	auto const exact_node = graph::NodeId{
+			.stage = graph::StageId::completion,
+			.index = root_node.index + completion_exact_constant_offset};
 	auto branched = graph::dataflow_subgraph(
 			context, branch_node, graph::SemanticNode::weiss_certify,
 			std::move(gap_task),
-			[context, root_node,
-	     branch_node](completion_state_pointer<Scalar>&& ready)
+			[context, root_node, exact_node](completion_state_pointer<Scalar>&& ready)
 					-> graph::NodeTask<CompletionReport<Scalar>, Error> {
 				if (ready->exact_constant) {
 					return graph::submit_leaf(
-							context, branch_node, graph::SemanticNode::weiss_certify, 0,
+							context, exact_node, graph::SemanticNode::weiss_certify, 0,
 							[ready = std::move(ready)]() mutable {
 								return complete_exact_constant(std::move(ready));
 							});
@@ -2182,8 +2232,9 @@ template <details::graph::GraphExecutor Executor, complex_number Scalar>
 				auto const root_node = details::graph::NodeId{
 						.stage = details::graph::StageId::completion, .index = 0};
 				try {
+					auto const norm_policy = details::standalone_norm_options(config);
 					auto submitted = details::submit_complete(
-							*context, root_node, std::move(poly_b), tol, config);
+							*context, root_node, std::move(poly_b), tol, config, norm_policy);
 					return details::project_graph_root(*context, std::move(submitted));
 				} catch (...) {
 					context->finish(

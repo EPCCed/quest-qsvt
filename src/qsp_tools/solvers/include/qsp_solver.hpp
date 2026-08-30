@@ -1502,3 +1502,5 @@ class NLFTSolver : public QSPSolverInterface<Scalar> {
 	}
 };
 }  // namespace qsp_tools::solvers
+
+#include "detail/qsp_pipeline.hpp"

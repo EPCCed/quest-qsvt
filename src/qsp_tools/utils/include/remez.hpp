@@ -348,8 +348,11 @@ template <typename Function>
 	return result;
 }
 
+}  // namespace detail
+
+/** @brief Checked immutable affine map from a Remez domain to [-1, 1]. */
 template <critical_point::interval_real Real>
-class RemezDomainMap {
+class RemezDomainMap final {
  public:
 	[[nodiscard]] static auto create(critical_point::interval_t<Real> domain)
 			-> std::expected<RemezDomainMap, RemezFailure> {
@@ -358,7 +361,7 @@ class RemezDomainMap {
 		    !(domain.lower_unchecked() < domain.upper_unchecked())) {
 			return std::unexpected(RemezFailure::InvalidDomain);
 		}
-		return with_nearest_rounding(
+		return detail::with_nearest_rounding(
 				[&]() -> std::expected<RemezDomainMap, RemezFailure> {
 					auto const center =
 							std::midpoint(domain.lower_unchecked(), domain.upper_unchecked());
@@ -395,6 +398,7 @@ class RemezDomainMap {
 	Real scale_{};
 };
 
+namespace detail {
 struct RemezPolynomialFactory;
 }  // namespace detail
 
@@ -438,7 +442,7 @@ class RemezPolynomial {
 			vector_type coefficients,
 			critical_point::interval_t<Real> const& domain)
 			-> std::expected<RemezPolynomial, RemezFailure> {
-		auto domain_map = detail::RemezDomainMap<Real>::create(domain);
+		auto domain_map = RemezDomainMap<Real>::create(domain);
 		if (!domain_map) {
 			return std::unexpected(domain_map.error());
 		}
@@ -452,6 +456,10 @@ class RemezPolynomial {
 			-> critical_point::interval_t<Real> const& {
 		return domain_map_.domain();
 	}
+	[[nodiscard]] auto domain_map() const noexcept
+			-> RemezDomainMap<Real> const& {
+		return domain_map_;
+	}
 
 	template <typename Scalar>
 	[[nodiscard]] auto evaluate(Scalar const& value) const {
@@ -464,7 +472,7 @@ class RemezPolynomial {
 
 	[[nodiscard]] static auto create_mapped(
 			vector_type coefficients,
-			detail::RemezDomainMap<Real> const& domain_map)
+			RemezDomainMap<Real> const& domain_map)
 			-> std::expected<RemezPolynomial, RemezFailure> {
 		if (coefficients.size() == 0 || !coefficients.allFinite()) {
 			return std::unexpected(RemezFailure::NonFiniteIterate);
@@ -472,13 +480,12 @@ class RemezPolynomial {
 		return RemezPolynomial{std::move(coefficients), domain_map};
 	}
 
-	RemezPolynomial(vector_type coefficients,
-	                detail::RemezDomainMap<Real> domain_map)
+	RemezPolynomial(vector_type coefficients, RemezDomainMap<Real> domain_map)
 			: coefficients_{std::move(coefficients)},
 				domain_map_{std::move(domain_map)} {}
 
 	vector_type coefficients_;
-	detail::RemezDomainMap<Real> domain_map_;
+	RemezDomainMap<Real> domain_map_;
 };
 
 namespace detail {
@@ -1080,7 +1087,7 @@ template <critical_point::interval_real Real, typename Function>
 		if (!resources) {
 			return std::unexpected(resources.error());
 		}
-		auto domain_map = detail::RemezDomainMap<Real>::create(domain);
+		auto domain_map = RemezDomainMap<Real>::create(domain);
 		if (!domain_map) {
 			return std::unexpected(domain_map.error());
 		}
@@ -1441,7 +1448,7 @@ template <critical_point::interval_real Real, typename Function>
 	requires CertifyingRemezFunction<Function, Real>
 [[nodiscard]] auto run_remez(Function const& function,
                              int degree,
-                             critical_point::interval_t<Real> const& domain,
+                             RemezDomainMap<Real> const& domain_map,
                              RemezConfig<Real> const& config)
 		-> std::expected<RemezReport<Real>, RemezFailure> {
 	auto make_report = [](RemezPolynomial<Real> polynomial,
@@ -1463,15 +1470,12 @@ template <critical_point::interval_real Real, typename Function>
 	if (!resources) {
 		return std::unexpected(resources.error());
 	}
-	auto domain_map = detail::RemezDomainMap<Real>::create(domain);
-	if (!domain_map) {
-		return std::unexpected(domain_map.error());
-	}
 	auto initial_references =
-			detail::initial_references(resources->reference_count, *domain_map);
+			detail::initial_references(resources->reference_count, domain_map);
 	if (!initial_references) {
 		return std::unexpected(initial_references.error());
 	}
+	auto const& domain = domain_map.domain();
 	auto references = std::move(*initial_references);
 	auto point_evaluations = std::size_t{};
 	auto interval_evaluations = std::size_t{};
@@ -1479,7 +1483,7 @@ template <critical_point::interval_real Real, typename Function>
 	for (std::size_t iteration = 1; iteration <= config.max_iterations();
 	     ++iteration) {
 		auto iterate = detail::solve_alternation_system_mapped<Real>(
-				function, degree, *domain_map, references, config);
+				function, degree, domain_map, references, config);
 		if (!iterate) {
 			return std::unexpected(iterate.error());
 		}
@@ -1690,6 +1694,25 @@ template <critical_point::interval_real Real, typename Function>
 }
 }  // namespace detail
 
+/** @brief Run certified Remez with an owned affine domain map. */
+template <critical_point::interval_real Real, typename Function>
+	requires OwnableCertifyingRemezFunction<Function, Real>
+[[nodiscard]] auto remez_approximation(Function&& function,
+                                       int degree,
+                                       RemezDomainMap<Real> domain_map,
+                                       RemezConfig<Real> const& config = {})
+		-> std::expected<RemezReport<Real>, RemezFailure> {
+	try {
+		using stored_type = std::remove_cvref_t<Function>;
+		auto stored = stored_type{std::forward<Function>(function)};
+		return detail::run_remez<Real>(stored, degree, domain_map, config);
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(RemezFailure::AllocationFailure);
+	} catch (std::length_error const&) {
+		return std::unexpected(RemezFailure::AllocationFailure);
+	}
+}
+
 /** @brief Compute one certified Remez approximation with an owned callable. */
 template <critical_point::interval_real Real, typename Function>
 	requires OwnableCertifyingRemezFunction<Function, Real>
@@ -1700,15 +1723,12 @@ template <critical_point::interval_real Real, typename Function>
 				critical_point::interval_t<Real>{Real{-1}, Real{1}},
 		RemezConfig<Real> const& config = {})
 		-> std::expected<RemezReport<Real>, RemezFailure> {
-	try {
-		using stored_type = std::remove_cvref_t<Function>;
-		auto stored = stored_type{std::forward<Function>(function)};
-		return detail::run_remez<Real>(stored, degree, domain, config);
-	} catch (std::bad_alloc const&) {
-		return std::unexpected(RemezFailure::AllocationFailure);
-	} catch (std::length_error const&) {
-		return std::unexpected(RemezFailure::AllocationFailure);
+	auto domain_map = RemezDomainMap<Real>::create(domain);
+	if (!domain_map) {
+		return std::unexpected(domain_map.error());
 	}
+	return remez_approximation<Real>(std::forward<Function>(function), degree,
+	                                 std::move(*domain_map), config);
 }
 
 /** @brief Configured functional facade for certified Remez approximation. */
@@ -1717,6 +1737,16 @@ class RemezApproximation final {
  public:
 	explicit RemezApproximation(RemezConfig<Real> config = {})
 			: config_{std::move(config)} {}
+
+	template <typename Function>
+		requires OwnableCertifyingRemezFunction<Function, Real>
+	[[nodiscard]] auto approximate(Function&& function,
+	                               int degree,
+	                               RemezDomainMap<Real> domain_map) const
+			-> std::expected<RemezReport<Real>, RemezFailure> {
+		return remez_approximation<Real>(std::forward<Function>(function), degree,
+		                                 std::move(domain_map), config_);
+	}
 
 	template <typename Function>
 		requires OwnableCertifyingRemezFunction<Function, Real>

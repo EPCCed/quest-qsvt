@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cfenv>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <new>
 #include <numeric>
@@ -96,6 +98,12 @@ auto dependency_aware_square(Scalar const& value) -> Scalar {
 		return Scalar{value * value};
 	}
 }
+
+template <typename Value>
+[[nodiscard]] auto object_representation(Value value)
+		-> std::array<std::byte, sizeof(Value)> {
+	return std::bit_cast<std::array<std::byte, sizeof(Value)>>(value);
+}
 }  // namespace
 
 static_assert(
@@ -115,20 +123,36 @@ concept DirectRemezCall =
 				                            interval_t<double>{-1.0, 1.0}, configured)
 			} -> std::same_as<std::expected<RemezReport<double>, RemezFailure>>;
 		};
+template <typename Function>
+concept MappedRemezCall = requires(Function&& function,
+                                   RemezDomainMap<double> domain_map,
+                                   RemezConfig<double> const& configured) {
+	{
+		remez_approximation<double>(std::forward<Function>(function), 0,
+		                            std::move(domain_map), configured)
+	} -> std::same_as<std::expected<RemezReport<double>, RemezFailure>>;
+};
 static_assert(DirectRemezCall<CertifiedSquare>);
 static_assert(DirectRemezCall<CertifiedSquare&>);
 static_assert(DirectRemezCall<MoveOnlyCertifiedFunction>);
 static_assert(!DirectRemezCall<MoveOnlyCertifiedFunction&>);
 static_assert(!DirectRemezCall<decltype([](double x) { return x * x; })>);
+static_assert(MappedRemezCall<CertifiedSquare>);
+static_assert(MappedRemezCall<MoveOnlyCertifiedFunction>);
+static_assert(!MappedRemezCall<MoveOnlyCertifiedFunction&>);
 static_assert(requires(RemezApproximation<double> const& approximation,
-                       CertifiedSquare function) {
+                       CertifiedSquare function,
+                       RemezDomainMap<double> domain_map) {
 	{
 		approximation.approximate(std::move(function), 0)
+	} -> std::same_as<std::expected<RemezReport<double>, RemezFailure>>;
+	{
+		approximation.approximate(std::move(function), 0, std::move(domain_map))
 	} -> std::same_as<std::expected<RemezReport<double>, RemezFailure>>;
 });
 static_assert(!std::constructible_from<RemezPolynomial<double>,
                                        Eigen::VectorXd,
-                                       detail::RemezDomainMap<double>>);
+                                       RemezDomainMap<double>>);
 static_assert(
 		!std::constructible_from<
 				RemezReport<double>,
@@ -181,6 +205,37 @@ TEST_CASE("Remez owns a move-only certifying callable",
 	REQUIRE_THAT(
 			result->polynomial().evaluate(0.0),
 			Catch::Matchers::WithinAbs(0.25, std::numeric_limits<double>::epsilon()));
+}
+
+TEST_CASE("Remez retains one validated affine map without rederivation",
+          "[unit][remez][domain-map][move-only]") {
+	// Decimal endpoints exercise the non-dyadic mathematical-domain seam.
+	auto domain_map =
+			RemezDomainMap<double>::create(interval_t<double>{-0.3, 0.7});
+	REQUIRE(domain_map);
+
+	auto const lower_bits =
+			object_representation(domain_map->domain().lower_unchecked());
+	auto const upper_bits =
+			object_representation(domain_map->domain().upper_unchecked());
+	auto const center_bits = object_representation(domain_map->center());
+	auto const scale_bits = object_representation(domain_map->scale());
+
+	auto report = remez_approximation<double>(MoveOnlyCertifiedFunction{0.25}, 0,
+	                                          std::move(*domain_map), config());
+
+	REQUIRE(report);
+	auto const& retained = report->polynomial().domain_map();
+	REQUIRE(object_representation(retained.domain().lower_unchecked()) ==
+	        lower_bits);
+	REQUIRE(object_representation(retained.domain().upper_unchecked()) ==
+	        upper_bits);
+	REQUIRE(object_representation(retained.center()) == center_bits);
+	REQUIRE(object_representation(retained.scale()) == scale_bits);
+	REQUIRE(report->polynomial().domain().lower_unchecked() ==
+	        retained.domain().lower_unchecked());
+	REQUIRE(report->polynomial().domain().upper_unchecked() ==
+	        retained.domain().upper_unchecked());
 }
 
 TEST_CASE("Remez uses one coherent overflow-safe domain map",

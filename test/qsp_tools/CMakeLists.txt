@@ -498,6 +498,68 @@ catch_discover_tests(
 	.xml
 )
 
+add_executable(unit_tests_qsp_pipeline)
+target_sources(unit_tests_qsp_pipeline PRIVATE qsp_pipeline_api_tests.cpp)
+target_link_libraries(
+	unit_tests_qsp_pipeline
+	PRIVATE HPX::hpx
+				quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Catch2::Catch2WithMain
+				Eigen3::Eigen
+				fmt::fmt-header-only
+				spdlog::spdlog_header_only
+				range-v3::range-v3
+				quest_qsvt::qsvt_config
+				quest_qsvt::utilities
+				quest_qsvt::qsp_tools
+)
+catch_discover_tests(
+	unit_tests_qsp_pipeline
+	TEST_PREFIX
+	"unittests.qsp_pipeline."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.qsp_pipeline."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_qsp_direct_certificate)
+target_sources(
+	unit_tests_qsp_direct_certificate
+	PRIVATE qsp_direct_certificate_tests.cpp
+)
+qsp_add_test_headers(
+	unit_tests_qsp_direct_certificate
+	qsp_direct_certificate_test_headers
+	qsp_direct_certificate_test_access.hpp
+)
+target_link_libraries(
+	unit_tests_qsp_direct_certificate
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Boost::boost
+			Catch2::Catch2WithMain
+			qsp_solver
+)
+catch_discover_tests(
+	unit_tests_qsp_direct_certificate
+	TEST_PREFIX
+	"unittests.qsp_direct_certificate."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.qsp_direct_certificate."
+	OUTPUT_SUFFIX
+	.xml
+)
+
 add_executable(unit_tests_poly)
 target_sources(
 	unit_tests_poly

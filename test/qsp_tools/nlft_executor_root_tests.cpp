@@ -830,8 +830,16 @@ TEST_CASE("Root sealing joins tracked work before publishing typed failure",
 TEST_CASE("Forward NLFT wires fork join merge and releases bounded workspace",
           "[unit][nlft][graph][topology][workspace][forward]") {
 	constexpr auto count = std::size_t{2049};
+	constexpr auto node_base = std::size_t{4096};
 	auto plan = nlft_detail::make_forward_plan(count, 0, sizeof(Scalar));
 	REQUIRE(plan.has_value());
+	auto placement = nlft_graph::PlanNodePlacement::create(
+			*plan, graph::StageId::reconstruction, node_base);
+	REQUIRE(placement.has_value());
+	auto const placed_node = [](std::size_t ordinal) {
+		return graph::NodeId{.stage = graph::StageId::reconstruction,
+		                     .index = node_base + ordinal};
+	};
 	auto state = std::make_shared<ObserverState>();
 	auto context = graph::make_graph_context(
 			hpx::execution::sequenced_executor{},
@@ -840,8 +848,8 @@ TEST_CASE("Forward NLFT wires fork join merge and releases bounded workspace",
 			RecordingObserver{state});
 	REQUIRE(context.has_value());
 
-	auto submitted = nlft_graph::submit_forward_graph(*context, std::move(*plan),
-	                                                  input(count), 0);
+	auto submitted = nlft_graph::submit_forward_graph(
+			*context, std::move(*plan), input(count), 0, *placement);
 	REQUIRE(submitted.has_value());
 	auto completed =
 			nlft_graph::project_graph_root(*context, std::move(submitted->root));
@@ -849,20 +857,20 @@ TEST_CASE("Forward NLFT wires fork join merge and releases bounded workspace",
 
 	auto const events = snapshot(state);
 	auto const left_finish =
-			event_position(events, graph::GraphEventKind::task_finish, nlft_node(0),
-	                   graph::SemanticNode::nlft_forward);
+			event_position(events, graph::GraphEventKind::task_finish, placed_node(0),
+			               graph::SemanticNode::nlft_forward);
 	auto const right_finish =
-			event_position(events, graph::GraphEventKind::task_finish, nlft_node(1),
-	                   graph::SemanticNode::nlft_forward);
+			event_position(events, graph::GraphEventKind::task_finish, placed_node(1),
+			               graph::SemanticNode::nlft_forward);
 	auto const join_start =
-			event_position(events, graph::GraphEventKind::task_start, nlft_node(2),
-	                   graph::SemanticNode::nlft_forward_join);
+			event_position(events, graph::GraphEventKind::task_start, placed_node(2),
+			               graph::SemanticNode::nlft_forward_join);
 	auto const join_finish =
-			event_position(events, graph::GraphEventKind::task_finish, nlft_node(2),
-	                   graph::SemanticNode::nlft_forward_join);
+			event_position(events, graph::GraphEventKind::task_finish, placed_node(2),
+			               graph::SemanticNode::nlft_forward_join);
 	auto const merge_start =
-			event_position(events, graph::GraphEventKind::task_start, nlft_node(3),
-	                   graph::SemanticNode::nlft_forward);
+			event_position(events, graph::GraphEventKind::task_start, placed_node(3),
+			               graph::SemanticNode::nlft_forward);
 	REQUIRE(left_finish.has_value());
 	REQUIRE(right_finish.has_value());
 	REQUIRE(join_start.has_value());
@@ -878,9 +886,9 @@ TEST_CASE("Forward NLFT wires fork join merge and releases bounded workspace",
 			       event.subject == subject && event.peer == peer;
 		});
 	};
-	CHECK(edge_count(nlft_node(2), nlft_node(0)) == 1);
-	CHECK(edge_count(nlft_node(2), nlft_node(1)) == 1);
-	CHECK(edge_count(nlft_node(3), nlft_node(2)) == 1);
+	CHECK(edge_count(placed_node(2), placed_node(0)) == 1);
+	CHECK(edge_count(placed_node(2), placed_node(1)) == 1);
+	CHECK(edge_count(placed_node(3), placed_node(2)) == 1);
 
 	auto const telemetry = submitted->workspace->telemetry();
 	CHECK(telemetry.resident_coefficients_bytes == 0);
@@ -896,6 +904,29 @@ TEST_CASE("Forward NLFT wires fork join merge and releases bounded workspace",
 	      submitted->plan.admitted_workspace_bytes());
 	CHECK(submitted->plan.requested_workspace_bytes() <=
 	      24U * count * sizeof(Scalar));
+}
+
+TEST_CASE("NLFT plan node placement is checked and separates graph stages",
+          "[unit][nlft][graph][topology][placement]") {
+	constexpr auto count = std::size_t{2049};
+	auto const plan = nlft_detail::make_forward_plan(count, 0, sizeof(Scalar));
+	REQUIRE(plan.has_value());
+	REQUIRE_FALSE(plan->nodes().empty());
+
+	auto const inverse = nlft_graph::PlanNodePlacement::create(
+			*plan, graph::StageId::inverse_nlft, 0);
+	auto const reconstruction = nlft_graph::PlanNodePlacement::create(
+			*plan, graph::StageId::reconstruction, 0);
+	REQUIRE(inverse.has_value());
+	REQUIRE(reconstruction.has_value());
+	CHECK(nlft_graph::node_id(plan->nodes().front(), *inverse) !=
+	      nlft_graph::node_id(plan->nodes().front(), *reconstruction));
+
+	auto const overflow = nlft_graph::PlanNodePlacement::create(
+			*plan, graph::StageId::reconstruction,
+			std::numeric_limits<std::size_t>::max());
+	REQUIRE_FALSE(overflow.has_value());
+	CHECK(overflow.error() == nlft::Error::ResourceLimit);
 }
 
 TEST_CASE("Singleton forward root records live input and output coefficients",
@@ -990,11 +1021,19 @@ TEST_CASE("Singleton inverse root records inputs gamma and auxiliary output",
 TEST_CASE("Inverse NLFT executes Algorithm 1 edges in strict order",
           "[unit][nlft][graph][topology][workspace][inverse]") {
 	constexpr auto count = std::size_t{2049};
+	constexpr auto node_base = std::size_t{8192};
 	auto const forward = nlft::forward_transform(input(count));
 	REQUIRE(forward.has_value());
 	auto plan = nlft_detail::make_inverse_plan(
 			count, forward->a.offset(), forward->b.offset(), sizeof(Scalar));
 	REQUIRE(plan.has_value());
+	auto placement = nlft_graph::PlanNodePlacement::create(
+			*plan, graph::StageId::inverse_nlft, node_base);
+	REQUIRE(placement.has_value());
+	auto const placed_node = [](std::size_t ordinal) {
+		return graph::NodeId{.stage = graph::StageId::inverse_nlft,
+		                     .index = node_base + ordinal};
+	};
 	auto state = std::make_shared<ObserverState>();
 	auto context = graph::make_graph_context(
 			hpx::execution::sequenced_executor{},
@@ -1006,10 +1045,10 @@ TEST_CASE("Inverse NLFT executes Algorithm 1 edges in strict order",
 	auto submitted = nlft_graph::submit_inverse_graph(
 			*context, std::move(*plan),
 			qsp_tools::polynomial::Laurent<Scalar>{forward->a},
-			qsp_tools::polynomial::Laurent<Scalar>{forward->b});
+			qsp_tools::polynomial::Laurent<Scalar>{forward->b}, false, *placement);
 	REQUIRE(submitted.has_value());
 	REQUIRE(submitted->plan.nodes().size() == 5);
-	auto const terminal = nlft_node(submitted->plan.nodes().back().ordinal);
+	auto const terminal = placed_node(submitted->plan.nodes().back().ordinal);
 	CHECK(submitted->root.node == terminal);
 	auto completed = nlft_graph::project_inverse_root(
 			*context, std::move(submitted->root),
@@ -1027,10 +1066,10 @@ TEST_CASE("Inverse NLFT executes Algorithm 1 edges in strict order",
 		CAPTURE(dependency.predecessor, dependency.successor);
 		auto const predecessor_finish = event_position(
 				events, graph::GraphEventKind::task_finish,
-				nlft_node(dependency.predecessor), semantics[dependency.predecessor]);
+				placed_node(dependency.predecessor), semantics[dependency.predecessor]);
 		auto const successor_start = event_position(
 				events, graph::GraphEventKind::task_start,
-				nlft_node(dependency.successor), semantics[dependency.successor]);
+				placed_node(dependency.successor), semantics[dependency.successor]);
 		REQUIRE(predecessor_finish.has_value());
 		REQUIRE(successor_start.has_value());
 		CHECK(*predecessor_finish < *successor_start);
@@ -1042,12 +1081,13 @@ TEST_CASE("Inverse NLFT executes Algorithm 1 edges in strict order",
 		           event.subject.stage == graph::StageId::inverse_nlft;
 			});
 	auto observed_dependencies = std::vector<nlft_detail::Dependency>{};
-	std::ranges::transform(
-			inverse_edges, std::back_inserter(observed_dependencies),
-			[](auto const& event) {
-				return nlft_detail::Dependency{.predecessor = event.peer.index,
-		                                   .successor = event.subject.index};
-			});
+	std::ranges::transform(inverse_edges,
+	                       std::back_inserter(observed_dependencies),
+	                       [](auto const& event) {
+													 return nlft_detail::Dependency{
+															 .predecessor = event.peer.index - node_base,
+															 .successor = event.subject.index - node_base};
+												 });
 	CHECK(canonical_dependencies(std::move(observed_dependencies)) ==
 	      canonical_dependencies(std::vector<nlft_detail::Dependency>{
 						submitted->plan.dependencies().begin(),

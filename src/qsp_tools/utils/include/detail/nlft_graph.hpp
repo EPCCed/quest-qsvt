@@ -557,6 +557,58 @@ class PlanNodeIndex final {
 	Entries entries_;
 };
 
+/** Checked placement of one immutable NLFT plan in a containing graph. */
+class PlanNodePlacement final {
+ public:
+	PlanNodePlacement(PlanNodePlacement const&) noexcept = default;
+	auto operator=(PlanNodePlacement const&) noexcept
+			-> PlanNodePlacement& = default;
+	PlanNodePlacement(PlanNodePlacement&&) noexcept = default;
+	auto operator=(PlanNodePlacement&&) noexcept -> PlanNodePlacement& = default;
+
+	[[nodiscard]] static auto create(
+			NlftPlan const& plan,
+			graph::StageId stage = graph::StageId::inverse_nlft,
+			std::size_t base = 0) -> std::expected<PlanNodePlacement, Error> {
+		if (plan.nodes().empty()) {
+			return std::unexpected(Error::InvalidInput);
+		}
+		auto const maximum = std::ranges::max(plan.nodes(), {}, &PlanNode::ordinal);
+		if (maximum.ordinal > std::numeric_limits<std::size_t>::max() - base) {
+			return std::unexpected(Error::ResourceLimit);
+		}
+		return PlanNodePlacement{stage, base, maximum.ordinal};
+	}
+
+	[[nodiscard]] constexpr auto admits(NlftPlan const& plan) const noexcept
+			-> bool {
+		return !plan.nodes().empty() &&
+		       std::ranges::all_of(plan.nodes(), [this](PlanNode const& node) {
+						 return node.ordinal <= maximum_ordinal_;
+					 });
+	}
+
+ private:
+	friend constexpr auto node_id(PlanNode const&,
+	                              PlanNodePlacement const&) noexcept
+			-> graph::NodeId;
+
+	constexpr PlanNodePlacement(graph::StageId stage,
+	                            std::size_t base,
+	                            std::size_t maximum_ordinal) noexcept
+			: stage_{stage}, base_{base}, maximum_ordinal_{maximum_ordinal} {}
+
+	graph::StageId stage_{graph::StageId::inverse_nlft};
+	std::size_t base_{};
+	std::size_t maximum_ordinal_{};
+};
+
+[[nodiscard]] constexpr auto node_id(
+		PlanNode const& node,
+		PlanNodePlacement const& placement) noexcept -> graph::NodeId {
+	return {.stage = placement.stage_, .index = placement.base_ + node.ordinal};
+}
+
 [[nodiscard]] constexpr auto node_id(PlanNode const& node) noexcept
 		-> graph::NodeId {
 	return {.stage = graph::StageId::inverse_nlft, .index = node.ordinal};
@@ -1492,12 +1544,13 @@ template <graph::GraphExecutor Executor,
 		std::shared_ptr<ForwardCoefficientSource<Scalar> const> const& source,
 		std::size_t begin,
 		std::size_t count,
+		PlanNodePlacement const& placement,
 		std::optional<int> root_delay = std::nullopt)
 		-> graph::IndexedNodeTask<ResidentValue<Scalar, ScatteringPair<Scalar>>,
-                              Error> {
+		                          Error> {
 	if (auto const* serial = index.find(NodeKind::ForwardSerial, begin, count);
 	    serial != nullptr) {
-		auto const id = node_id(*serial);
+		auto const id = node_id(*serial, placement);
 		auto const budget_slots = forward_serial_coefficient_slots(count);
 		auto const retained_slots = checked_slot_product(count, 2U);
 		if (!budget_slots || !retained_slots) {
@@ -1582,18 +1635,19 @@ template <graph::GraphExecutor Executor,
 	siblings.reserve(2U);
 	auto merge_request = lane_request(*merge_node);
 	auto left = submit_forward_subtree(context, workspace, index, source, begin,
-	                                   left_count);
+	                                   left_count, placement);
 	siblings.push_back(std::move(left));
-	auto right = submit_forward_subtree(context, workspace, index, source,
-	                                    begin + left_count, right_count);
+	auto right =
+			submit_forward_subtree(context, workspace, index, source,
+			                       begin + left_count, right_count, placement);
 	siblings.push_back(std::move(right));
-	auto joined = graph::join_indexed(context, node_id(*join_node),
+	auto joined = graph::join_indexed(context, node_id(*join_node, placement),
 	                                  graph::SemanticNode::nlft_forward_join,
 	                                  std::move(siblings));
 	auto predecessor = graph::IndexedNodeTask<
 			std::vector<ResidentValue<Scalar, ScatteringPair<Scalar>>>, Error>{
-			node_id(*join_node), std::move(joined)};
-	auto const merge_id = node_id(*merge_node);
+			node_id(*join_node, placement), std::move(joined)};
+	auto const merge_id = node_id(*merge_node, placement);
 	auto const merge_slots = checked_slot_product(count, 2U);
 	if (!merge_slots) {
 		return body_failure_task<ResidentValue<Scalar, ScatteringPair<Scalar>>>(
@@ -1649,14 +1703,15 @@ template <graph::GraphExecutor Executor,
 		InverseProblem<Scalar> problem,
 		std::size_t begin,
 		bool omit_output,
-		graph::SemanticNode serial_semantic)
+		graph::SemanticNode serial_semantic,
+		PlanNodePlacement const& placement)
 		-> graph::IndexedNodeTask<ResidentInverseAuxiliary<Scalar>, Error> {
 	auto const count = problem.a_star.size();
 	auto const serial_kind =
 			omit_output ? NodeKind::GammaSerial : NodeKind::InverseSerial;
 	if (auto const* serial = index->find(serial_kind, begin, count);
 	    serial != nullptr) {
-		auto const id = node_id(*serial);
+		auto const id = node_id(*serial, placement);
 		auto const budget_slots = omit_output
 		                              ? gamma_serial_coefficient_slots(count)
 		                              : inverse_serial_coefficient_slots(count);
@@ -1756,14 +1811,15 @@ template <graph::GraphExecutor Executor,
 	auto output_request =
 			omit_output ? std::optional<NlftLaneRequest>{}
 									: std::optional<NlftLaneRequest>{lane_request(*output_node)};
-	auto upper = submit_inverse_subtree(context, workspace, index, gamma,
-	                                    std::move(*upper_problem), begin, false,
-	                                    graph::SemanticNode::nlft_inverse_upper);
-	auto const midpoint_id = node_id(*midpoint_node);
-	auto const dispatch_id = node_id(*dispatch_node);
-	auto const lower_entry_id = node_id(*lower_endpoints->entry);
-	auto const terminal_id =
-			omit_output ? node_id(*lower_endpoints->terminal) : node_id(*output_node);
+	auto upper = submit_inverse_subtree(
+			context, workspace, index, gamma, std::move(*upper_problem), begin, false,
+			graph::SemanticNode::nlft_inverse_upper, placement);
+	auto const midpoint_id = node_id(*midpoint_node, placement);
+	auto const dispatch_id = node_id(*dispatch_node, placement);
+	auto const lower_entry_id = node_id(*lower_endpoints->entry, placement);
+	auto const terminal_id = omit_output
+	                             ? node_id(*lower_endpoints->terminal, placement)
+	                             : node_id(*output_node, placement);
 	auto const midpoint_slots = checked_slot_product(lower_count, 2U);
 	if (!midpoint_slots) {
 		return body_failure_task<ResidentInverseAuxiliary<Scalar>>(
@@ -1827,8 +1883,8 @@ template <graph::GraphExecutor Executor,
 			context, dispatch_id, graph::SemanticNode::nlft_inverse_lower,
 			std::move(midpoint_task),
 			[context, workspace, index, gamma, count, lower_begin, lower_entry_id,
-	     midpoint_id, output_node, output_request = std::move(output_request),
-	     omit_output](MidpointState<Scalar>&& state) mutable
+			 midpoint_id, output_node, output_request = std::move(output_request),
+			 omit_output, placement](MidpointState<Scalar>&& state) mutable
 					-> graph::NodeTask<ResidentInverseAuxiliary<Scalar>, Error> {
 				if (omit_output) {
 					context.observe(graph::GraphEventKind::edge, lower_entry_id,
@@ -1836,8 +1892,9 @@ template <graph::GraphExecutor Executor,
 			                    graph::GraphEventOutcome::none, midpoint_id);
 					return std::move(
 							submit_inverse_subtree(context, workspace, index, gamma,
-			                               std::move(state.lower), lower_begin, false,
-			                               graph::SemanticNode::nlft_inverse_lower)
+							                       std::move(state.lower), lower_begin, false,
+							                       graph::SemanticNode::nlft_inverse_lower,
+							                       placement)
 									.task);
 				}
 				auto upper_for_output =
@@ -1848,27 +1905,30 @@ template <graph::GraphExecutor Executor,
 		                    graph::GraphEventOutcome::none, midpoint_id);
 				auto lower = submit_inverse_subtree(
 						context, workspace, index, gamma, std::move(state.lower),
-						lower_begin, false, graph::SemanticNode::nlft_inverse_lower);
+						lower_begin, false, graph::SemanticNode::nlft_inverse_lower,
+						placement);
 				auto const output_slots = checked_slot_product(count, 2U);
 				if (!output_slots) {
 					upper_for_output->reset();
-					return std::move(body_failure_task<ResidentInverseAuxiliary<Scalar>>(
-															 node_id(*output_node), output_slots.error())
-			                         .task);
+					return std::move(
+							body_failure_task<ResidentInverseAuxiliary<Scalar>>(
+									node_id(*output_node, placement), output_slots.error())
+									.task);
 				}
 				auto const output_bytes = coefficient_bytes<Scalar>(*output_slots);
 				if (!output_bytes) {
 					upper_for_output->reset();
-					return std::move(body_failure_task<ResidentInverseAuxiliary<Scalar>>(
-															 node_id(*output_node), output_bytes.error())
-			                         .task);
+					return std::move(
+							body_failure_task<ResidentInverseAuxiliary<Scalar>>(
+									node_id(*output_node, placement), output_bytes.error())
+									.task);
 				}
 				auto release_upper = [upper_for_output]() noexcept {
 					upper_for_output->reset();
 				};
 				auto output =
 						dataflow_budgeted_workspace_leaf<Executor, Observer, Scalar>(
-								context, workspace, node_id(*output_node),
+								context, workspace, node_id(*output_node, placement),
 								graph::SemanticNode::nlft_inverse_output,
 								std::move(*output_request), *output_slots, std::move(lower),
 								[upper_for_output, count](
@@ -2237,12 +2297,14 @@ template <graph::GraphExecutor Executor,
 		NlftPlan plan,
 		std::shared_ptr<std::vector<Scalar> const> reflection_coefficients,
 		std::size_t source_slots,
-		int offset) -> std::expected<ForwardGraphSubmission<Scalar>, Error> {
+		int offset,
+		PlanNodePlacement placement)
+		-> std::expected<ForwardGraphSubmission<Scalar>, Error> {
 	if (plan.operation() != PlanOperation::Forward ||
 	    reflection_coefficients == nullptr ||
 	    plan.coefficient_count() != reflection_coefficients->size() ||
 	    source_slots < reflection_coefficients->size() ||
-	    plan.b_support().first != offset) {
+	    plan.b_support().first != offset || !placement.admits(plan)) {
 		return std::unexpected(Error::InvalidInput);
 	}
 	auto workspace = make_workspace<Scalar>(plan, context.environment());
@@ -2258,8 +2320,9 @@ template <graph::GraphExecutor Executor,
 					.residence = std::move(*source_residence),
 					.coefficients = std::move(reflection_coefficients)});
 	auto const index = PlanNodeIndex::create(plan.nodes());
-	auto root = submit_forward_subtree(context, *workspace, index, source, 0,
-	                                   source->coefficients->size(), offset);
+	auto root =
+			submit_forward_subtree(context, *workspace, index, source, 0,
+			                       source->coefficients->size(), placement, offset);
 	return ForwardGraphSubmission<Scalar>{.root = std::move(root),
 	                                      .plan = std::move(plan),
 	                                      .workspace = std::move(*workspace)};
@@ -2271,13 +2334,50 @@ template <graph::GraphExecutor Executor,
 [[nodiscard]] auto submit_forward_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
-		std::vector<Scalar> reflection_coefficients,
+		std::shared_ptr<std::vector<Scalar> const> reflection_coefficients,
+		std::size_t source_slots,
 		int offset) -> std::expected<ForwardGraphSubmission<Scalar>, Error> {
+	auto placement = PlanNodePlacement::create(plan);
+	if (!placement) {
+		return std::unexpected(placement.error());
+	}
+	return submit_forward_graph(context, std::move(plan),
+	                            std::move(reflection_coefficients), source_slots,
+	                            offset, std::move(*placement));
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          NlftFftScalar Scalar>
+[[nodiscard]] auto submit_forward_graph(
+		graph::GraphContext<Executor, Observer> const& context,
+		NlftPlan plan,
+		std::vector<Scalar> reflection_coefficients,
+		int offset,
+		PlanNodePlacement placement)
+		-> std::expected<ForwardGraphSubmission<Scalar>, Error> {
 	auto coefficients = std::make_shared<std::vector<Scalar> const>(
 			std::move(reflection_coefficients));
 	auto const source_slots = coefficients->capacity();
 	return submit_forward_graph(context, std::move(plan), std::move(coefficients),
-	                            source_slots, offset);
+	                            source_slots, offset, std::move(placement));
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          NlftFftScalar Scalar>
+[[nodiscard]] auto submit_forward_graph(
+		graph::GraphContext<Executor, Observer> const& context,
+		NlftPlan plan,
+		std::vector<Scalar> reflection_coefficients,
+		int offset) -> std::expected<ForwardGraphSubmission<Scalar>, Error> {
+	auto placement = PlanNodePlacement::create(plan);
+	if (!placement) {
+		return std::unexpected(placement.error());
+	}
+	return submit_forward_graph(context, std::move(plan),
+	                            std::move(reflection_coefficients), offset,
+	                            std::move(*placement));
 }
 
 template <graph::GraphExecutor Executor,
@@ -2287,7 +2387,8 @@ template <graph::GraphExecutor Executor,
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
 		InverseProblem<Scalar> problem,
-		bool omit_output = false)
+		bool omit_output,
+		PlanNodePlacement placement)
 		-> std::expected<InverseGraphSubmission<Scalar>, Error> {
 	auto const expected_operation =
 			omit_output ? PlanOperation::Gamma : PlanOperation::Inverse;
@@ -2296,7 +2397,8 @@ template <graph::GraphExecutor Executor,
 	    plan.coefficient_count() != problem.a_star.size() ||
 	    problem.a_star.allocated_range() !=
 	        std::pair{0, static_cast<int>(problem.a_star.size() - 1U)} ||
-	    problem.b.allocated_range() != problem.a_star.allocated_range()) {
+	    problem.b.allocated_range() != problem.a_star.allocated_range() ||
+	    !placement.admits(plan)) {
 		return std::unexpected(Error::InvalidInput);
 	}
 	auto workspace = make_workspace<Scalar>(plan, context.environment());
@@ -2325,7 +2427,7 @@ template <graph::GraphExecutor Executor,
 			gamma_owner, std::addressof(gamma_owner->coefficients)};
 	auto root = submit_inverse_subtree(
 			context, *workspace, index, reflection_coefficients, std::move(problem),
-			0, omit_output, graph::SemanticNode::nlft_inverse_upper);
+			0, omit_output, graph::SemanticNode::nlft_inverse_upper, placement);
 	return InverseGraphSubmission<Scalar>{
 			.root = std::move(root),
 			.plan = std::move(plan),
@@ -2339,9 +2441,27 @@ template <graph::GraphExecutor Executor,
 [[nodiscard]] auto submit_inverse_graph(
 		graph::GraphContext<Executor, Observer> const& context,
 		NlftPlan plan,
+		InverseProblem<Scalar> problem,
+		bool omit_output = false)
+		-> std::expected<InverseGraphSubmission<Scalar>, Error> {
+	auto placement = PlanNodePlacement::create(plan);
+	if (!placement) {
+		return std::unexpected(placement.error());
+	}
+	return submit_inverse_graph(context, std::move(plan), std::move(problem),
+	                            omit_output, std::move(*placement));
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          NlftFftScalar Scalar>
+[[nodiscard]] auto submit_inverse_graph(
+		graph::GraphContext<Executor, Observer> const& context,
+		NlftPlan plan,
 		Laurent<Scalar> a,
 		Laurent<Scalar> b,
-		bool omit_output = false)
+		bool omit_output,
+		PlanNodePlacement placement)
 		-> std::expected<InverseGraphSubmission<Scalar>, Error> {
 	if (a.size() != b.size() || a.size() <= 0 ||
 	    plan.coefficient_count() != static_cast<std::size_t>(a.size()) ||
@@ -2360,7 +2480,25 @@ template <graph::GraphExecutor Executor,
 		return std::unexpected(problem.error());
 	}
 	return submit_inverse_graph(context, std::move(plan), std::move(*problem),
-	                            omit_output);
+	                            omit_output, std::move(placement));
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          NlftFftScalar Scalar>
+[[nodiscard]] auto submit_inverse_graph(
+		graph::GraphContext<Executor, Observer> const& context,
+		NlftPlan plan,
+		Laurent<Scalar> a,
+		Laurent<Scalar> b,
+		bool omit_output = false)
+		-> std::expected<InverseGraphSubmission<Scalar>, Error> {
+	auto placement = PlanNodePlacement::create(plan);
+	if (!placement) {
+		return std::unexpected(placement.error());
+	}
+	return submit_inverse_graph(context, std::move(plan), std::move(a),
+	                            std::move(b), omit_output, std::move(*placement));
 }
 
 template <graph::GraphExecutor Executor>

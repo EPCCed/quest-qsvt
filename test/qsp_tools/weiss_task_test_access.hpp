@@ -19,6 +19,7 @@ inline constexpr auto maximum_coarse_blocks = details::maximum_coarse_blocks;
 
 using status_slot = details::indexed_task_status;
 using block_spec = graph::BlockSpec;
+using norm_options = details::NormOptions;
 
 template <complex_number Scalar>
 using residual_slot = details::residual_coefficient_result<real_t<Scalar>>;
@@ -93,7 +94,8 @@ template <graph::GraphExecutor Executor,
 	}
 	auto submitted = details::submit_complete(
 			*context, graph::NodeId{.stage = graph::StageId::completion, .index = 0},
-			std::move(poly_b), tolerance, options);
+			std::move(poly_b), tolerance, options,
+			details::standalone_norm_options(options));
 	return details::project_graph_root(*context, std::move(submitted));
 }
 
@@ -108,6 +110,31 @@ template <graph::GraphObserver Observer, complex_number Scalar>
 	                              std::move(observer), std::move(poly_b),
 	                              tolerance, options)
 	    .get();
+}
+
+template <graph::GraphObserver Observer, complex_number Scalar>
+	requires quest_qsvt::intervals::production_interval_endpoint<real_t<Scalar>>
+[[nodiscard]] auto complete_with_independent_norm_policy(
+		Observer observer,
+		polynomial::Laurent<Scalar> poly_b,
+		real_t<Scalar> tolerance,
+		Options completion_options,
+		norm_options norm_policy) -> CompletionResult<Scalar> {
+	auto context = graph::make_graph_context(
+			hpx::execution::sequenced_executor{},
+			graph::RootDescriptor{.domain = 0x57454953534e4f52ULL,
+			                      .instance = 0,
+			                      .attempt = 0,
+			                      .route = 0},
+			1, 1, graph::GraphOptions{}, std::move(observer));
+	if (!context) {
+		return std::unexpected(
+				details::map_infrastructure_failure(context.error().kind));
+	}
+	auto submitted = details::submit_complete(
+			*context, graph::NodeId{.stage = graph::StageId::completion, .index = 0},
+			std::move(poly_b), tolerance, completion_options, norm_policy);
+	return details::project_graph_root(*context, std::move(submitted)).get();
 }
 
 }  // namespace qsp_tools::weiss::task_fixture
