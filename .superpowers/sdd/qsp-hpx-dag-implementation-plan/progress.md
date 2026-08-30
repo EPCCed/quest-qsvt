@@ -496,3 +496,52 @@
   tests passed at 16,477/9, 21/1, and 779/11 assertions/cases respectively;
   public header and installed-consumer checks passed. Independent review found
   no remaining blocker.
+
+### Task 5: certified norm and Weiss graph roots
+
+- Status: DONE. Implementation `8b9727b`; evidence checkpoint `8e6f7f6` in
+  `task-5-report.md`.
+- Certified disc norm and Weiss now expose owning executor-first roots and
+  same-context submissions on the Task-4 graph. Sequenced defaults start no
+  runtime; scheduled work uses the caller-owned stock-HPX executor. Exact
+  interval arithmetic, full O(n^2) Weiss residual certification, deterministic
+  failure order, fenv restoration, `2^33` logical-work default, and exact-cap/
+  one-under resource semantics are unchanged.
+- The compiled disc-norm implementation is deliberately one serial graph leaf;
+  its independent `SupNormMemoryEvidence` remains separate from graph transient
+  telemetry, so no inner norm speedup or aggregate pipeline-RSS claim is made.
+- GCC Debug PocketFFT/FFTW focused suites, QSP solver, complete public headers,
+  and independent review passed. Final highlighted counts are disc-norm
+  geometry 6,668/38, adaptive 661/27, general-disc 3,168/52, Weiss graph
+  PocketFFT 167/11, Weiss graph FFTW 228/12, and ordinary Weiss 324/18.
+
+### Task 6: bounded HPX NLFT DAG
+
+- Status: DONE at `8769aac5d90c2cc8c3a9cbe4506d563462cda8dc`;
+  evidence is in `task-6-report.md`. All builds used at most four jobs.
+- NLFT production no longer uses `detail/task_runtime`. Immutable checked plans,
+  caller-owned executor roots, strict upper -> Eq. 39 -> lower -> Eq. 40 inverse
+  continuations, one disjoint-span gamma allocation, bounded coefficient/lane
+  residence, and the stock-Eigen 4-forward/2-inverse structured kernel are in
+  place. Remez remains fully templated/static, and no HPX or FFT backend was
+  patched or replaced.
+- GCC 16.2 Debug/Release and Clang 23 Debug PocketFFT matrices passed; GCC and
+  Clang Debug FFTW matrices passed. Principal counts are plan 249/11, workspace
+  293/13 PocketFFT and 304/14 FFTW, graph 16,569/16, FFT lifecycle 162/9 and
+  220/10, structured oracles 48,858/14, roots 347/17, ordinary NLFT 358/22,
+  hidden large roundtrips 84/1, and scheduled 1/2/4 parity 93/99/111.
+- Independent installed PocketFFT and FFTW consumers configured, linked, ran
+  all three precisions, and returned zero. A stock unmodified HPX Clang
+  ASan/UBSan build passed all 107 focused registered tests; LeakSanitizer was
+  disabled because ptrace is unavailable in the managed environment, so no
+  leak-sanitizer claim is made.
+- GCC Release solver and runtime catalog evidence passed at 3,256/43, 18/1,
+  and all 21 families at 168/1. The optional generated-source catalog target
+  still observes unrelated clang-format generator drift in an untouched file;
+  it is not a solver/catalog-certification failure.
+- Quick and full Catch2 one-sample benchmark smokes passed, including degree
+  1,000,000. Their raw times are encouraging versus the historical XML and
+  Task-2A smoke, but are not a statistical comparison. The candidate campaign
+  harness still reports the legacy OpenMP/task-runtime route; Task 7 owns that
+  caller migration and Task 10 owns controlled sequenced/parallel timing and
+  fresh-process RSS admission.
