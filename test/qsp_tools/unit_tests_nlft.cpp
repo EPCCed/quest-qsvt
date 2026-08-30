@@ -319,7 +319,8 @@ TEST_CASE("Inverse NLFT solves the one-coefficient base case", "[unit][nlft]") {
 	Laurent<S> b(Eigen::VectorX<S>::Constant(1, g / S(s)), 0, {});
 	a_star = Laurent<S>(Eigen::VectorX<S>::Constant(1, S(1.0 / s, 0.0)), 0, {});
 
-	auto res = nlft::details::inverse_transform_impl(a_star, b);
+	// Exercise the supported root; the public API accepts a rather than a*.
+	auto res = nlft::inverse_transform(a_star.conjugate(), b);
 	REQUIRE(res.has_value());
 	REQUIRE(res->reflection_coefficients.size() == 1);
 	// Expected gamma0 = b0/a0

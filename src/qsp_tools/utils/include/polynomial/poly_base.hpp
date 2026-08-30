@@ -1,6 +1,7 @@
 #pragma once
 
 #include "basis.hpp"
+#include "fft_lifecycle.hpp"
 
 namespace qsp_tools::polynomial {
 
@@ -263,10 +264,16 @@ struct PolyBase {
 				// (r >= L) remain zero by initialization
 
 				// 3) positive-exponent DFT: F[j] = Σ_r folded[r] e^{+i 2π j r / n}
-				Eigen::FFT<real_type> fft;
-				fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
 				Vec F(static_cast<Eigen::Index>(n));
-				fft.inv(F, folded);  // Eigen's inv is unscaled and uses +i phase
+				{
+#if defined(EIGEN_FFTW_DEFAULT)
+					auto fft_lifecycle_lock = std::scoped_lock{
+							utils::transform::fft_lifecycle::process_mutex()};
+#endif
+					Eigen::FFT<real_type> fft;
+					fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
+					fft.inv(F, folded);  // Eigen's inv is unscaled and uses +i phase
+				}
 
 				// 4) global shift by emin: multiply by ω^{j·emin} using a recurrence
 				std::vector<complex_type> out(n);
@@ -390,9 +397,15 @@ struct PolyBase {
 		}
 
 		// Perform DFT using Eigen's FFT
-		Eigen::FFT<real_type> fft_engine;
 		std::vector<complex_type> result(n);
-		fft_engine.fwd(result, fft_input);
+		{
+#if defined(EIGEN_FFTW_DEFAULT)
+			auto fft_lifecycle_lock =
+					std::scoped_lock{utils::transform::fft_lifecycle::process_mutex()};
+#endif
+			Eigen::FFT<real_type> fft_engine;
+			fft_engine.fwd(result, fft_input);
+		}
 
 		return result;
 	}

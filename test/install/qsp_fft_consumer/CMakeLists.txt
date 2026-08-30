@@ -3,7 +3,11 @@ project(quest_qsvt_qsp_fft_consumer LANGUAGES CXX)
 
 find_package(quest_qsvt CONFIG REQUIRED)
 
-foreach(required_target IN ITEMS quest_qsvt::qsp_utils quest_qsvt::qsvt_config)
+foreach(required_target IN ITEMS
+	quest_qsvt::qsp_utils
+	quest_qsvt::qsvt_config
+	quest_qsvt::utilities
+)
 	if(NOT TARGET "${required_target}")
 		message(FATAL_ERROR "missing installed target ${required_target}")
 	endif()
@@ -99,4 +103,13 @@ target_compile_definitions(
 	qsp_fft_consumer
 	PRIVATE "${quest_qsvt_expected_fft_definition}=1"
 )
-target_link_libraries(qsp_fft_consumer PRIVATE quest_qsvt::qsp_utils)
+target_link_libraries(
+	qsp_fft_consumer
+	PRIVATE quest_qsvt::qsp_utils quest_qsvt::utilities
+)
+
+get_target_property(qsp_fft_consumer_links qsp_fft_consumer LINK_LIBRARIES)
+if(NOT quest_qsvt::utilities IN_LIST qsp_fft_consumer_links)
+	message(FATAL_ERROR
+		"qsp_fft_consumer must link quest_qsvt::utilities directly")
+endif()

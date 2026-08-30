@@ -4,6 +4,7 @@
 #pragma once
 
 #include "config/eigen.hpp"
+#include "fft_lifecycle.hpp"
 
 #include <complex>
 #include <Eigen/Eigen>
@@ -148,8 +149,14 @@ auto dct2(Eigen::MatrixBase<Derived> const& input) ->
 				input(Eigen::seq(Eigen::indexing::last, 1, Eigen::fix<-2>));
 	}
 
-	Eigen::FFT<RealScalar> fft;
-	padded_complex_vector_t fft_out = fft.fwd(padded_input);
+	padded_complex_vector_t fft_out;
+	{
+#if defined(EIGEN_FFTW_DEFAULT)
+		auto fft_lifecycle_lock = std::scoped_lock{fft_lifecycle::process_mutex()};
+#endif
+		Eigen::FFT<RealScalar> fft;
+		fft_out = fft.fwd(padded_input);
+	}
 
 	if constexpr (details::complex_value<Scalar>) {
 		result = (ww.array() * fft_out(Eigen::seq(0, N - 1)).array()).matrix();
@@ -251,8 +258,15 @@ auto dct3(Eigen::MatrixBase<Derived> const& input) ->
 				-im * ww(Eigen::seq(1, Eigen::indexing::last)).array() *
 				input(Eigen::seq(1, Eigen::indexing::last)).reverse().array();
 
-		Eigen::FFT<RealScalar> fft;
-		padded_complex_vector_t ifft_out = fft.inv(ifft_in);
+		padded_complex_vector_t ifft_out;
+		{
+#if defined(EIGEN_FFTW_DEFAULT)
+			auto fft_lifecycle_lock =
+					std::scoped_lock{fft_lifecycle::process_mutex()};
+#endif
+			Eigen::FFT<RealScalar> fft;
+			ifft_out = fft.inv(ifft_in);
+		}
 
 		if constexpr (details::complex_value<Scalar>) {
 			return ifft_out(Eigen::seq(0, N - 1));
@@ -263,8 +277,15 @@ auto dct3(Eigen::MatrixBase<Derived> const& input) ->
 	} else {
 		ifft_in = (ww.array() * input.array()).matrix();
 
-		Eigen::FFT<RealScalar> fft;
-		padded_complex_vector_t ifft_out = fft.inv(ifft_in);
+		padded_complex_vector_t ifft_out;
+		{
+#if defined(EIGEN_FFTW_DEFAULT)
+			auto fft_lifecycle_lock =
+					std::scoped_lock{fft_lifecycle::process_mutex()};
+#endif
+			Eigen::FFT<RealScalar> fft;
+			ifft_out = fft.inv(ifft_in);
+		}
 
 		complex_vector_t out_vect = complex_vector_t::Zero(N);
 		out_vect(Eigen::seq(0, Eigen::indexing::last - 1, Eigen::fix<2>)) =

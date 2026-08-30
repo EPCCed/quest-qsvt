@@ -1,29 +1,50 @@
-add_library(utilities INTERFACE)
+add_library(utilities)
 
 add_library(quest_qsvt::utilities ALIAS utilities)
-target_link_libraries(utilities INTERFACE quest_qsvt_options quest_qsvt_warnings)
-target_link_libraries(utilities INTERFACE Eigen3::Eigen)
-target_link_libraries(utilities INTERFACE range-v3::range-v3)
-target_link_libraries(utilities INTERFACE qsvt_config)
-target_link_libraries(utilities INTERFACE fmt::fmt-header-only)
+set_target_properties(
+	utilities
+	PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES
+)
+
+include(GenerateExportHeader)
+set(utilities_generated_include_dir "${CMAKE_CURRENT_BINARY_DIR}/include")
+set(utilities_export_header
+	"${utilities_generated_include_dir}/utilities_export.hpp"
+)
+generate_export_header(
+	utilities
+	BASE_NAME utilities
+	EXPORT_FILE_NAME "${utilities_export_header}"
+)
+
+target_link_libraries(utilities PUBLIC quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(utilities PUBLIC Eigen3::Eigen)
+target_link_libraries(utilities PUBLIC range-v3::range-v3)
+target_link_libraries(utilities PUBLIC qsvt_config)
+target_link_libraries(utilities PUBLIC fmt::fmt-header-only)
 
 target_sources(
 	utilities
-	INTERFACE FILE_SET
+	PUBLIC FILE_SET
 						utils_headers
 						TYPE
 						HEADERS
 						BASE_DIRS
-						include
+						include "${utilities_generated_include_dir}"
 						FILES
+						"${utilities_export_header}"
 						include/formatter.hpp
 						include/matrices.hpp
 						include/utilities.hpp
 						include/dct.hpp
+						include/fft_lifecycle.hpp
+						include/native_floating_environment.hpp
 )
 
+target_sources(utilities PRIVATE src/fft_lifecycle.cpp)
+
 if(MPI_FOUND)
-	target_link_libraries(utilities INTERFACE MPI::MPI_CXX)
+	target_link_libraries(utilities PUBLIC MPI::MPI_CXX)
 endif()
 
 if(quest_qsvt_ENABLE_QUEST)

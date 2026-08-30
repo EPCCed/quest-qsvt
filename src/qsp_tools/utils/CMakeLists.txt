@@ -56,6 +56,10 @@ target_sources(
 				 include/function_info.hpp
 				 include/interval_derivative.hpp
 				 include/detail/graph_execution.hpp
+				 include/detail/nlft_graph.hpp
+				 include/detail/nlft_plan.hpp
+				 include/detail/nlft_structured_convolution.hpp
+				 include/detail/nlft_workspace.hpp
 				 include/detail/task_runtime.hpp
 				 include/polynomial.hpp
 				 include/polynomial/basis.hpp
@@ -74,8 +78,8 @@ target_sources(
 
 target_sources(
 	qsp_utils
-	PRIVATE src/critical_points.cpp src/disc_norm.cpp src/golden_search.cpp src/polynomial.cpp
-				src/task_runtime.cpp
+	PRIVATE src/critical_points.cpp src/disc_norm.cpp src/golden_search.cpp
+				src/polynomial.cpp src/task_runtime.cpp
 )
 
 if(MPI_FOUND)

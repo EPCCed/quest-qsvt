@@ -2,35 +2,26 @@
 // Nonlinear Laurent Fourier Transform (NLFT) utilities for QSP/QSVT.
 //
 #pragma once
+
 #include "config/eigen.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <limits>
 #include <new>
-#include <numbers>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
-#include <fmt/format.h>
-#include <spdlog/spdlog.h>
-#include <Eigen/Eigen>
-#include <range/v3/to_container.hpp>
-#include <range/v3/view/concat.hpp>
-#include <unsupported/Eigen/FFT>
-
-#include "detail/task_runtime.hpp"
 #include "function_info.hpp"
 #include "polynomial.hpp"
-#include "weiss.hpp"
 
 namespace qsp_tools::nlft {
 
@@ -41,32 +32,19 @@ using polynomial::schwarz_transform;
 
 /**
  * @file nlft.hpp
- * @brief Forward and inverse nonlinear Fourier transform between reflection
+ * @brief Forward and inverse nonlinear Fourier transforms between reflection
  *        coefficients and paired Laurent polynomials.
  *
- * This module provides a divide-and-conquer implementation of the forward and
- * inverse NLFT used to shuttle between a sequence of reflection coefficients
- * `reflection_coefficients` and a pair of Laurent polynomials `(a, b)`
- * satisfying the Weiss/ scattering relations used elsewhere in qsp_tools. The
- * routines are templated over complex scalar types and rely on polynomial
- * operations (addition, multiplication, conjugation, shifting, truncation)
- * defined in the polynomial utilities.
- *
- * High-level API:
- * - `forward_transform(reflection_coefficients) -> (a(z), b(z))`
- * - `inverse_transform(a(z), b(z)) -> (reflection_coefficients, xi_n(z),
- * eta_n(z))`
- *
- * Numerics and domains:
- * - All polynomials here are Laurent series represented with explicit offsets.
- * - The inverse routine is written in terms of `a_star` (conjugate of `a`),
- *   while the public wrapper accepts `a` and performs conjugation internally.
- * - Errors from polynomial operations are translated to `Error`.
+ * The implementation follows the divide-and-conquer scattering recurrence
+ * used by the QSP solver. Synchronous entry points use a sequenced executor;
+ * executor-first entry points submit the same immutable, resource-admitted
+ * graph to caller-owned HPX execution resources. Operational transform roots
+ * accept `std::complex<float>`, `std::complex<double>`, and
+ * `std::complex<long double>`, the scalar set implemented by both supported
+ * Eigen FFT backends.
  */
 
-/**
- * @brief Error codes for NLFT operations.
- */
+/** @brief Error codes for NLFT operations. */
 enum class Error : std::uint8_t {
 	InvalidInput,
 	MultiplyFailed,
@@ -75,14 +53,7 @@ enum class Error : std::uint8_t {
 	ResourceLimit,
 };
 
-// ----------------------------
-// Types
-// ----------------------------
-
-/**
- * @brief Forward transform output state holding Laurent polynomials a and b.
- *
- * @tparam Scalar Complex scalar type satisfying `complex_number`.
+/** @brief Forward transform output state holding Laurent polynomials a and b.
  */
 template <complex_number Scalar>
 struct ScatteringPair {
@@ -96,40 +67,31 @@ using ForwardResult = std::expected<ScatteringPair<Scalar>, Error>;
 /**
  * @brief Inverse transform output with reflection coefficients and auxiliaries.
  *
- * Produces the sequence `reflection_coefficients` and the degree-n auxiliary
- * polynomials `xi_n(z)` and `eta_n(z)` required by the recursion.
+ * `xi` and `eta` are the complete degree-n factors produced by the standalone
+ * inverse transform.
  */
 template <complex_number Scalar>
 struct Factorization {
-	// Combined output for one recursion
-	std::vector<Scalar> reflection_coefficients;  // length n
-	Laurent<Scalar> xi;                           // ξ_n(z), offset 0
-	Laurent<Scalar> eta;                          // η_n(z), offset 0
+	std::vector<Scalar> reflection_coefficients;
+	Laurent<Scalar> xi;
+	Laurent<Scalar> eta;
 };
 
 template <complex_number Scalar>
 using InverseResult = std::expected<Factorization<Scalar>, Error>;
 
-// ----------------------------
-// Helpers
-// ----------------------------
-
+/** @cond INTERNAL */
 namespace details {
-constexpr auto task_coefficient_cutoff = 2048;
-constexpr auto forward_recursion_stage = std::size_t{1};
-constexpr auto forward_product_stage = std::size_t{2};
-constexpr auto inverse_input_product_stage = std::size_t{3};
-constexpr auto inverse_output_product_stage = std::size_t{4};
 
 template <complex_number Scalar>
-auto finite_scalar(Scalar const& value) -> bool {
+[[nodiscard]] auto finite_scalar(Scalar const& value) -> bool {
 	using std::isfinite;
 	return isfinite(std::real(value)) && isfinite(std::imag(value));
 }
 
 /** Return 1/sqrt(1+|value|^2) without overflowing |value|. */
 template <complex_number Scalar>
-auto inverse_scattering_norm(Scalar const& value)
+[[nodiscard]] auto inverse_scattering_norm(Scalar const& value)
 		-> std::optional<real_t<Scalar>> {
 	using real_type = real_t<Scalar>;
 	using std::abs;
@@ -153,27 +115,23 @@ auto inverse_scattering_norm(Scalar const& value)
 }
 
 template <complex_number Scalar>
-auto finite_polynomial(Laurent<Scalar> const& poly) -> bool {
-	return poly.coeffs_dense().allFinite();
+[[nodiscard]] auto finite_polynomial(Laurent<Scalar> const& polynomial)
+		-> bool {
+	return polynomial.coeffs_dense().allFinite();
 }
 
 template <complex_number Scalar>
-auto finite_inverse_state(Factorization<Scalar> const& state) -> bool {
+[[nodiscard]] auto finite_inverse_state(Factorization<Scalar> const& state)
+		-> bool {
 	return std::ranges::all_of(state.reflection_coefficients,
 	                           finite_scalar<Scalar>) &&
 	       finite_polynomial(state.xi) && finite_polynomial(state.eta);
 }
 
-inline auto support_end_fits(int offset, int degree) -> bool {
-	return degree >= 0 && offset <= std::numeric_limits<int>::max() - degree;
-}
-
-/**
- * @brief Map polynomial-layer errors to NLFT error codes (and log).
- */
-inline auto map_error(polynomial::PolynomialError const& err) noexcept
-		-> Error {
-	switch (err) {
+/** Map polynomial-layer failures to the stable NLFT error vocabulary. */
+[[nodiscard]] constexpr auto map_error(
+		polynomial::PolynomialError const error) noexcept -> Error {
+	switch (error) {
 		case polynomial::PolynomialError::InvalidArgument:
 		case polynomial::PolynomialError::InvalidBasisParameters:
 		case polynomial::PolynomialError::IncompatibleBasisParameters:
@@ -191,58 +149,7 @@ inline auto map_error(polynomial::PolynomialError const& err) noexcept
 	return Error::MultiplyFailed;
 }
 
-inline auto promote_error(polynomial::PolynomialError const& err) -> Error {
-	spdlog::error("Polynomial multiply() failed\n{}", err);
-	return map_error(err);
-}
-
-template <typename Result>
-[[nodiscard]] auto task_resource_error() noexcept ->
-		typename Result::error_type {
-	using error_type = typename Result::error_type;
-	if constexpr (std::is_same_v<error_type, Error>) {
-		return Error::ResourceLimit;
-	} else {
-		static_assert(std::is_same_v<error_type, polynomial::PolynomialError>);
-		return polynomial::PolynomialError::AllocationFailure;
-	}
-}
-
-template <typename Result>
-[[nodiscard]] auto task_invalid_error() noexcept ->
-		typename Result::error_type {
-	using error_type = typename Result::error_type;
-	if constexpr (std::is_same_v<error_type, Error>) {
-		return Error::InvalidInput;
-	} else {
-		static_assert(std::is_same_v<error_type, polynomial::PolynomialError>);
-		return polynomial::PolynomialError::InvalidArgument;
-	}
-}
-
-struct task_execution_policy {
-	static constexpr bool tasking_enabled = true;
-
-	template <std::size_t, typename Result, typename Operation>
-	static auto capture(Result& slot, std::size_t, Operation&& operation) noexcept
-			-> void {
-		try {
-			slot = std::invoke(std::forward<Operation>(operation));
-		} catch (std::bad_alloc const&) {
-			slot = std::unexpected(task_resource_error<Result>());
-		} catch (std::length_error const&) {
-			slot = std::unexpected(task_resource_error<Result>());
-		}
-	}
-};
-
-inline auto log_forward_subtree_failure(Error error) -> void {
-	spdlog::error("Forward NLFT task subtree failed after join with error {}",
-	              static_cast<int>(error));
-}
-
-/** Return the first typed failure, preserving deterministic left-to-right
- * order. */
+/** Select the first typed failure in stable left-to-right dependency order. */
 template <typename FirstResult, typename SecondResult>
 [[nodiscard]] auto first_failure(FirstResult const& first,
                                  SecondResult const& second)
@@ -261,11 +168,11 @@ template <typename FirstResult, typename SecondResult>
 /** Translate allocation exceptions at an expected-returning public boundary. */
 template <typename Operation>
 [[nodiscard]] auto translate_resource_exceptions(Operation&& operation)
-		-> decltype(std::forward<Operation>(operation)()) {
-	using result_type = decltype(std::forward<Operation>(operation)());
+		-> decltype(std::invoke(std::forward<Operation>(operation))) {
+	using result_type = decltype(std::invoke(std::forward<Operation>(operation)));
 	static_assert(std::is_same_v<typename result_type::error_type, Error>);
 	try {
-		return std::forward<Operation>(operation)();
+		return std::invoke(std::forward<Operation>(operation));
 	} catch (std::bad_alloc const&) {
 		return std::unexpected(Error::ResourceLimit);
 	} catch (std::length_error const&) {
@@ -273,546 +180,9 @@ template <typename Operation>
 	}
 }
 
-/**
- * @brief Combine two `expected` values with a binary operation if both are ok.
- */
-template <class T, class E, class F>
-auto lift2(std::expected<T, E> x, std::expected<T, E> y, F&& combine)
-		-> std::expected<T, E> {
-	return std::move(x).and_then(
-			[rhs = std::move(y),
-	     operation = std::forward<F>(combine)](T lhs) mutable {
-				return std::move(rhs).and_then([&lhs, &operation](T rhs_value) mutable {
-					return std::invoke(operation, std::move(lhs), std::move(rhs_value));
-				});
-			});
-}
-
-// -----------------------------------------
-// Core recursion: Algorithm 1 (inverse NLFT)
-// Input: a_star, b  (both Laurent, offset=0), length n = size()
-// Output: reflection_coefficients (length n), and ξ_n, η_n polynomials
-// (offset=0).
-// -----------------------------------------
-/**
- * @brief Inverse NLFT divide-and-conquer recursion (internal).
- *
- * Implements the inverse transform from the paired Laurent polynomials
- * `(a_star, b)` to reflection coefficients `reflection_coefficients`, returning
- * also the auxiliary polynomials `(xi_n, eta_n)` used by the recurrence. The
- * base case `n=1` extracts a single reflection coefficient; larger n are split
- * at `m=ceil(n/2)` and solved recursively (up then down), combining via
- * polynomial products and `sharp()/conjugate()` operations.
- *
- * @tparam Scalar Complex scalar type.
- * @param a_star Conjugate of a(z) with offset 0, length n.
- * @param b      b(z) with offset 0, length n.
- * @return InverseResult containing {reflection_coefficients, xi_n, eta_n} or an
- * error code.
- */
-template <typename Scalar, typename ExecutionPolicy = task_execution_policy>
-auto inverse_transform_impl(Laurent<Scalar> const& a_star,
-                            Laurent<Scalar> const& b) -> InverseResult<Scalar> {
-	namespace views = ranges::views;
-	using real_type = real_t<Scalar>;
-	int const n = a_star.size();
-
-	if (n == 0) {
-		return Factorization{.reflection_coefficients = {},
-		                     .xi = Laurent<Scalar>({}),
-		                     .eta = Laurent<Scalar>({Scalar{1}})};
-	}
-
-	// Base case: n=1 (Algorithm 1, Step 1)
-	if (n == 1) {
-		Scalar a00 = a_star.at(0);
-		Scalar b00 = b.at(0);
-		if (a00 == Scalar{}) {
-			spdlog::error("Inverse NLFT: a*[0] is zero");
-			return std::unexpected(Error::InvalidInput);
-		}
-
-		Scalar F0 = b00 / a00;
-		if (!finite_scalar(F0)) {
-			return std::unexpected(Error::InvalidInput);
-		}
-		auto const inverse_norm = inverse_scattering_norm(F0);
-		if (!inverse_norm) {
-			return std::unexpected(Error::InvalidInput);
-		}
-
-		return Factorization{
-				.reflection_coefficients = {{F0}},
-				.xi = Laurent<Scalar>({F0 * *inverse_norm}),
-				.eta = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}})};
-	}
-
-	int const m = (n % 2) ? n / 2 + 1 : n / 2;  // ceil(n/2)
-	if (n > task_coefficient_cutoff) {
-		auto up_result = inverse_transform_impl<Scalar, ExecutionPolicy>(
-				a_star.truncate(0, m - 1), b.truncate(0, m - 1));
-		if (!up_result) {
-			return std::unexpected(up_result.error());
-		}
-		auto& [F_up, xi_m, eta_m] = up_result.value();
-		using ProductResult = decltype(eta_m * b);
-		auto input_products = std::array<ProductResult, 4>{
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
-		auto multiply_inputs = [&](std::size_t begin, std::size_t end) noexcept {
-			for (auto index = begin; index < end; ++index) {
-				ExecutionPolicy::template capture<inverse_input_product_stage>(
-						input_products[index], index, [&]() -> ProductResult {
-							switch (index) {
-								case 0:
-									return eta_m.conjugate() * a_star;
-								case 1:
-									return xi_m.conjugate() * b;
-								case 2:
-									return eta_m * b;
-								default:
-									return xi_m * a_star;
-							}
-						});
-			}
-		};
-		if constexpr (ExecutionPolicy::tasking_enabled) {
-			qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply_inputs);
-		} else {
-			multiply_inputs(0, 4);
-		}
-
-		for (auto const index : {std::size_t{0}, std::size_t{1}}) {
-			if (!input_products[index]) {
-				return std::unexpected(promote_error(input_products[index].error()));
-			}
-		}
-		auto am_star_result = (std::move(input_products[0].value()) +
-		                       std::move(input_products[1].value()))
-		                          .transform_error(promote_error);
-		if (!am_star_result) {
-			return std::unexpected(am_star_result.error());
-		}
-
-		for (auto const index : {std::size_t{2}, std::size_t{3}}) {
-			if (!input_products[index]) {
-				return std::unexpected(promote_error(input_products[index].error()));
-			}
-		}
-		auto bm_result = (std::move(input_products[2].value()) -
-		                  std::move(input_products[3].value()))
-		                     .transform_error(promote_error);
-		if (!bm_result) {
-			return std::unexpected(bm_result.error());
-		}
-		auto& bm = bm_result.value();
-		if (!bm.try_shift(-m)) {
-			return std::unexpected(Error::InvalidInput);
-		}
-
-		auto down_result = inverse_transform_impl<Scalar, ExecutionPolicy>(
-				am_star_result->truncate(0, n - m - 1), bm.truncate(0, n - m - 1));
-		if (!down_result) {
-			return std::unexpected(down_result.error());
-		}
-		auto& [F_down, xi_mn, eta_mn] = down_result.value();
-		auto output_products = std::array<ProductResult, 4>{
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
-		auto multiply_outputs = [&](std::size_t begin, std::size_t end) noexcept {
-			for (auto index = begin; index < end; ++index) {
-				ExecutionPolicy::template capture<inverse_output_product_stage>(
-						output_products[index], index, [&]() -> ProductResult {
-							switch (index) {
-								case 0:
-									return eta_m.sharp() * xi_mn;
-								case 1:
-									return xi_m * eta_mn;
-								case 2:
-									return eta_m * eta_mn;
-								default:
-									return xi_m.sharp() * xi_mn;
-							}
-						});
-			}
-		};
-		if constexpr (ExecutionPolicy::tasking_enabled) {
-			qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply_outputs);
-		} else {
-			multiply_outputs(0, 4);
-		}
-
-		for (auto const index : {std::size_t{0}, std::size_t{1}}) {
-			if (!output_products[index]) {
-				return std::unexpected(promote_error(output_products[index].error()));
-			}
-		}
-		auto xi_result = (std::move(output_products[0].value()) +
-		                  std::move(output_products[1].value()))
-		                     .transform_error(promote_error);
-		if (!xi_result) {
-			return std::unexpected(xi_result.error());
-		}
-
-		for (auto const index : {std::size_t{2}, std::size_t{3}}) {
-			if (!output_products[index]) {
-				return std::unexpected(promote_error(output_products[index].error()));
-			}
-		}
-		auto eta_result = (std::move(output_products[2].value()) -
-		                   std::move(output_products[3].value()))
-		                      .transform_error(promote_error);
-		if (!eta_result) {
-			return std::unexpected(eta_result.error());
-		}
-
-		return Factorization{.reflection_coefficients =
-		                         views::concat(F_up, F_down) | ranges::to_vector,
-		                     .xi = std::move(xi_result.value()),
-		                     .eta = std::move(eta_result.value())};
-	}
-
-	return inverse_transform_impl<Scalar, ExecutionPolicy>(
-						 a_star.truncate(0, m - 1), b.truncate(0, m - 1))
-	    .and_then([&a_star, &b, m, n](auto&& up_res) -> InverseResult<Scalar> {
-				auto& [F_up, xi_m, eta_m] = up_res;
-				auto am_star_res =
-						lift2((eta_m.conjugate() * a_star).transform_error(promote_error),
-		              (xi_m.conjugate() * b).transform_error(promote_error),
-		              [](auto&& t3, auto&& t4) {
-										return (t3 + t4).transform_error(promote_error);
-									});
-				if (!am_star_res) {
-					return std::unexpected(am_star_res.error());
-				}
-				auto& am_star = am_star_res.value();
-
-				auto bm_res = lift2((eta_m * b).transform_error(promote_error),
-		                        (xi_m * a_star).transform_error(promote_error),
-		                        [](auto&& t3, auto&& t4) {
-															return (t3 - t4).transform_error(promote_error);
-														});
-				if (!bm_res) {
-					return std::unexpected(bm_res.error());
-				}
-				auto& bm = bm_res.value();
-
-				if (!bm.try_shift(-m)) {
-					return std::unexpected(Error::InvalidInput);
-				}
-
-				return inverse_transform_impl<Scalar, ExecutionPolicy>(
-									 am_star.truncate(0, n - m - 1), bm.truncate(0, n - m - 1))
-		        .and_then([&eta_m, &xi_m,
-		                   F_up](auto&& down_res) -> InverseResult<Scalar> {
-							auto& [F_down, xi_mn, eta_mn] = down_res;
-							auto xi_n_res =
-									lift2((eta_m.sharp() * xi_mn).transform_error(promote_error),
-			                  (xi_m * eta_mn).transform_error(promote_error),
-			                  [](auto&& t3, auto&& t4) {
-													return (t3 + t4).transform_error(promote_error);
-												});
-							if (!xi_n_res) {
-								return std::unexpected(xi_n_res.error());
-							}
-							auto& xi_n = xi_n_res.value();
-
-							auto eta_n_res =
-									lift2((eta_m * eta_mn).transform_error(promote_error),
-			                  (xi_m.sharp() * xi_mn).transform_error(promote_error),
-			                  [](auto&& t3, auto&& t4) {
-													return (t3 - t4).transform_error(promote_error);
-												});
-							if (!eta_n_res) {
-								return std::unexpected(eta_n_res.error());
-							}
-							auto& eta_n = eta_n_res.value();
-
-							return Factorization{
-									.reflection_coefficients =
-											views::concat(F_up, F_down) | ranges::to_vector,
-									.xi = std::move(xi_n),
-									.eta = std::move(eta_n)};
-						});
-			});
-}
-
-// -----------------------------------------
-/**
- * @brief Forward NLFT recursion producing paired Laurent polynomials.
- *
- * Given a contiguous slice of reflection coefficients
- * `reflection_coefficients[inf:sup)`, returns the pair `(a, b)` corresponding
- * to that segment using a balanced recursion with polynomial products and
- * conjugations.
- *
- * @tparam Scalar Complex scalar type.
- * @tparam ExecutionPolicy Task-capture policy for delegated branches.
- * @param reflection_coefficients  Full sequence of reflection coefficients.
- * @param inf    Start index (inclusive) into `reflection_coefficients`.
- * @param sup    End index (exclusive) into `reflection_coefficients`.
- * @param inside_task Whether this call is executing in a delegated branch;
- *                    branch-local diagnostics are suppressed so the joined
- *                    parent reports failures deterministically.
- * @return ForwardResult with `(a, b)` or an error code.
- */
-template <complex_number Scalar,
-          typename ExecutionPolicy = task_execution_policy>
-auto forward_transform_impl(std::vector<Scalar> const& reflection_coefficients,
-                            int inf,
-                            int sup,
-                            bool inside_task = false) -> ForwardResult<Scalar> {
-	if (sup - inf <= 0) {
-		return ScatteringPair{
-				.a = Laurent<Scalar>({{1.0, 0.0}}),
-				.b = Laurent<Scalar>({{0.0, 0.0}}),
-		};
-	}
-	if (sup - inf <= 1) {
-		using real_type = real_t<Scalar>;
-		auto const F = reflection_coefficients[static_cast<std::size_t>(inf)];
-		auto const inverse_norm = inverse_scattering_norm(F);
-		if (!inverse_norm) {
-			return std::unexpected(Error::InvalidInput);
-		}
-		return ScatteringPair{
-				.a = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}}),
-				.b = Laurent<Scalar>({F * *inverse_norm}, inf)};
-	}
-
-	int const mid = inf + (sup - inf) / 2;
-	if (sup - inf > task_coefficient_cutoff) {
-		auto recursion_results = std::array<ForwardResult<Scalar>, 2>{
-				std::unexpected(Error::ResourceLimit),
-				std::unexpected(Error::ResourceLimit)};
-		auto recursion = [&](std::size_t index) noexcept {
-			ExecutionPolicy::template capture<forward_recursion_stage>(
-					recursion_results[index], index, [&] {
-						return index == 0 ? forward_transform_impl<Scalar, ExecutionPolicy>(
-																		reflection_coefficients, inf, mid, true)
-				                      : forward_transform_impl<Scalar, ExecutionPolicy>(
-																		reflection_coefficients, mid, sup, true);
-					});
-		};
-		if constexpr (ExecutionPolicy::tasking_enabled) {
-			qsp_tools::detail::task_runtime::run_pair(recursion);
-		} else {
-			recursion(0);
-			recursion(1);
-		}
-		if (auto const failure =
-		        first_failure(recursion_results[0], recursion_results[1]);
-		    failure) {
-			if (!inside_task) {
-				log_forward_subtree_failure(*failure);
-			}
-			return std::unexpected(*failure);
-		}
-
-		auto& [a1, b1] = recursion_results[0].value();
-		auto& [a2, b2] = recursion_results[1].value();
-		using ProductResult = decltype(a1 * a2);
-		auto products = std::array<ProductResult, 4>{
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure),
-				std::unexpected(polynomial::PolynomialError::AllocationFailure)};
-		auto multiply = [&](std::size_t begin, std::size_t end) noexcept {
-			for (auto index = begin; index < end; ++index) {
-				ExecutionPolicy::template capture<forward_product_stage>(
-						products[index], index, [&]() -> ProductResult {
-							switch (index) {
-								case 0:
-									return a1 * a2;
-								case 1:
-									return b1 * b2.conjugate();
-								case 2:
-									return a1 * b2;
-								default:
-									return b1 * a2.conjugate();
-							}
-						});
-			}
-		};
-		if constexpr (ExecutionPolicy::tasking_enabled) {
-			qsp_tools::detail::task_runtime::for_each_block(4, 1, multiply);
-		} else {
-			multiply(0, 4);
-		}
-		for (auto const& product : products) {
-			if (!product) {
-				return std::unexpected(inside_task ? map_error(product.error())
-				                                   : promote_error(product.error()));
-			}
-		}
-		auto map_product_error = [inside_task](auto const& error) {
-			return inside_task ? map_error(error) : promote_error(error);
-		};
-
-		auto a_result =
-				(std::move(products[0].value()) - std::move(products[1].value()))
-						.transform_error(map_product_error);
-		if (!a_result) {
-			return std::unexpected(a_result.error());
-		}
-		auto b_result =
-				(std::move(products[2].value()) + std::move(products[3].value()))
-						.transform_error(map_product_error);
-		if (!b_result) {
-			return std::unexpected(b_result.error());
-		}
-		return ScatteringPair{.a = std::move(a_result.value()),
-		                      .b = std::move(b_result.value())};
-	}
-
-	auto up_res = forward_transform_impl<Scalar, ExecutionPolicy>(
-			reflection_coefficients, inf, mid, inside_task);
-	auto down_res = forward_transform_impl<Scalar, ExecutionPolicy>(
-			reflection_coefficients, mid, sup, inside_task);
-	if (auto const failure = first_failure(up_res, down_res); failure) {
-		return std::unexpected(*failure);
-	}
-	auto& [a1, b1] = up_res.value();
-	auto& [a2, b2] = down_res.value();
-	auto map_product_error = [inside_task](auto const& error) {
-		return inside_task ? map_error(error) : promote_error(error);
-	};
-
-	auto a_result =
-			lift2((a1 * a2).transform_error(map_product_error),
-	          (b1 * b2.conjugate()).transform_error(map_product_error),
-	          [&map_product_error](auto&& t3, auto&& t4) {
-							return (t3 - t4).transform_error(map_product_error);
-						});
-	auto b_result =
-			lift2((a1 * b2).transform_error(map_product_error),
-	          (b1 * a2.conjugate()).transform_error(map_product_error),
-	          [&map_product_error](auto&& t3, auto&& t4) {
-							return (t3 + t4).transform_error(map_product_error);
-						});
-	if (auto const failure = first_failure(a_result, b_result); failure) {
-		return std::unexpected(*failure);
-	}
-
-	return ScatteringPair{.a = a_result.value(), .b = b_result.value()};
-}
-
 }  // namespace details
-
-/**
- * @brief Inverse NLFT: recover reflection coefficients and auxiliaries.
- *
- * Validates the exact support shape emitted by `forward_transform`, removes
- * the output-only delay from `b`, and calls the internal recursion with
- * `a.conjugate()`. On success, returns the complete `reflection_coefficients`
- * sequence along with
- * `(xi_n, eta_n)`.
- *
- * @tparam Scalar Complex scalar type.
- * @param a Laurent polynomial a(z), with degree-n support `[-n, 0]`.
- * @param b Laurent polynomial b(z), with equally sized delayed support
- *          `[offset, offset + n]` representable by `int`.
- * @return InverseResult with `{reflection_coefficients, xi_n, eta_n}` or an
- * error.
- */
-template <typename Scalar>
-auto inverse_transform(Laurent<Scalar> const& a, Laurent<Scalar> const& b)
-		-> InverseResult<Scalar> {
-	auto result = InverseResult<Scalar>{std::unexpected(Error::ResourceLimit)};
-	auto session = [&]() noexcept {
-		result =
-				details::translate_resource_exceptions([&]() -> InverseResult<Scalar> {
-					if (a.size() != b.size()) {
-						spdlog::error("Inverse NLFT: size mismatch a={} vs b={}.", a.size(),
-				                  b.size());
-						return std::unexpected(Error::SizeMismatch);
-					}
-					if (a.size() <= 0 || !details::finite_polynomial(a) ||
-			        !details::finite_polynomial(b)) {
-						return std::unexpected(Error::InvalidInput);
-					}
-
-					int const degree = a.size() - 1;
-					if (a.offset() != -degree ||
-			        !details::support_end_fits(b.offset(), degree)) {
-						return std::unexpected(Error::InvalidInput);
-					}
-
-					Laurent<Scalar> canonical_b{b.coeffs_dense(), 0, b.params()};
-					auto result =
-							details::inverse_transform_impl(a.conjugate(), canonical_b);
-					if (result && !details::finite_inverse_state(*result)) {
-						return std::unexpected(Error::InvalidInput);
-					}
-					return result;
-				});
-	};
-	qsp_tools::detail::task_runtime::run_session(session);
-	return result;
-}
-
-/**
- * @brief Forward NLFT: construct (a, b) from reflection coefficients.
- *
- * Applies the recursive constructor to `reflection_coefficients[0:size)` and
- * truncates the resulting Laurent polynomials to the canonical degree range.
- * `offset` is an output-only support delay applied once to `b`; it never
- * indexes `reflection_coefficients`.
- *
- * @tparam Scalar Complex scalar type.
- * @param reflection_coefficients  Reflection coefficients (length n+1 for
- * degree n output).
- * @param offset Optional output support delay for b(z).
- * @return ForwardResult with `{a(z), b(z)}` or an error.
- */
-template <typename Scalar>
-auto forward_transform(std::vector<Scalar> const& reflection_coefficients,
-                       int offset = 0) -> ForwardResult<Scalar> {
-	auto result = ForwardResult<Scalar>{std::unexpected(Error::ResourceLimit)};
-	auto session = [&]() noexcept {
-		result =
-				details::translate_resource_exceptions([&]() -> ForwardResult<Scalar> {
-					if (reflection_coefficients.empty() ||
-			        reflection_coefficients.size() >
-			            static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
-			        !std::ranges::all_of(reflection_coefficients,
-			                             details::finite_scalar<Scalar>)) {
-						return std::unexpected(Error::InvalidInput);
-					}
-
-					int const count = static_cast<int>(reflection_coefficients.size());
-					int const n = count - 1;
-					if (!details::support_end_fits(offset, n)) {
-						return std::unexpected(Error::InvalidInput);
-					}
-
-					auto res = details::forward_transform_impl(reflection_coefficients, 0,
-			                                               count);
-					if (!res) {
-						return std::unexpected(res.error());
-					}
-					auto& val = res.value();
-
-					auto& [a, b] = val;
-					auto a_out = a.truncate(-n, 0);
-					auto canonical_b = b.truncate(0, n);
-					auto b_out = Laurent<Scalar>{canonical_b.coeffs_dense(), offset,
-			                                 canonical_b.params()};
-					if (!details::finite_polynomial(a_out) ||
-			        !details::finite_polynomial(b_out)) {
-						return std::unexpected(Error::InvalidInput);
-					}
-
-					return ScatteringPair<Scalar>{.a = std::move(a_out),
-			                                  .b = std::move(b_out)};
-				});
-	};
-	qsp_tools::detail::task_runtime::run_session(session);
-	return result;
-}
+/** @endcond */
 
 }  // namespace qsp_tools::nlft
+
+#include "detail/nlft_graph.hpp"

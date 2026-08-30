@@ -25,7 +25,8 @@ set(qsp_fft_backend_route_sources
 add_executable(unit_tests_fft_backend)
 target_sources(
 	unit_tests_fft_backend
-	PRIVATE unit_tests_fft_backend.cpp ${qsp_fft_backend_route_sources}
+	PRIVATE fft_lifecycle_concurrency_tests.cpp unit_tests_fft_backend.cpp
+			${qsp_fft_backend_route_sources}
 )
 qsp_add_test_headers(
 	unit_tests_fft_backend
@@ -779,6 +780,139 @@ catch_discover_tests(
 	.xml
 )
 
+add_executable(unit_tests_nlft_plan)
+target_sources(unit_tests_nlft_plan PRIVATE nlft_plan_tests.cpp)
+target_link_libraries(
+	unit_tests_nlft_plan
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Catch2::Catch2WithMain
+			qsp_utils
+)
+catch_discover_tests(
+	unit_tests_nlft_plan
+	TEST_PREFIX
+	"unittests.nlft_plan."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.nlft_plan."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_nlft_workspace)
+target_sources(unit_tests_nlft_workspace PRIVATE nlft_workspace_tests.cpp)
+target_link_libraries(
+	unit_tests_nlft_workspace
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Catch2::Catch2WithMain
+			qsp_utils
+)
+catch_discover_tests(
+	unit_tests_nlft_workspace
+	TEST_PREFIX
+	"unittests.nlft_workspace."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.nlft_workspace."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_nlft_structured_convolution)
+target_sources(
+	unit_tests_nlft_structured_convolution
+	PRIVATE nlft_structured_convolution_tests.cpp
+)
+target_link_libraries(
+	unit_tests_nlft_structured_convolution
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Catch2::Catch2WithMain
+			qsp_utils
+)
+catch_discover_tests(
+	unit_tests_nlft_structured_convolution
+	TEST_PREFIX
+	"unittests.nlft_structured_convolution."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.nlft_structured_convolution."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+add_executable(unit_tests_nlft_executor_roots)
+target_sources(unit_tests_nlft_executor_roots PRIVATE nlft_executor_root_tests.cpp)
+target_link_libraries(
+	unit_tests_nlft_executor_roots
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Catch2::Catch2WithMain
+			qsp_utils
+)
+catch_discover_tests(
+	unit_tests_nlft_executor_roots
+	TEST_PREFIX
+	"unittests.nlft_executor_roots."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	.
+	OUTPUT_PREFIX
+	"unittests.nlft_executor_roots."
+	OUTPUT_SUFFIX
+	.xml
+)
+
+foreach(nlft_worker_count IN ITEMS 2 4)
+	add_test(
+		NAME
+			"unittests.nlft_executor_roots.scheduled_${nlft_worker_count}_workers"
+		COMMAND
+			$<TARGET_FILE:unit_tests_nlft_executor_roots> "[scheduled-parity]"
+	)
+	set_tests_properties(
+		"unittests.nlft_executor_roots.scheduled_${nlft_worker_count}_workers"
+		PROPERTIES
+			ENVIRONMENT "QUEST_QSVT_NLFT_TEST_WORKERS=${nlft_worker_count}"
+			PROCESSORS ${nlft_worker_count}
+			TIMEOUT 120
+	)
+endforeach()
+
+add_executable(unit_tests_nlft_large_roundtrip)
+target_sources(
+	unit_tests_nlft_large_roundtrip
+	PRIVATE nlft_large_roundtrip_maintainer_tests.cpp
+)
+target_link_libraries(
+	unit_tests_nlft_large_roundtrip
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Catch2::Catch2WithMain
+			qsp_utils
+)
+add_custom_target(
+	nlft_large_roundtrip_validate
+	COMMAND
+		$<TARGET_FILE:unit_tests_nlft_large_roundtrip>
+		"[.nlft-large-roundtrip]" --reporter console
+	DEPENDS unit_tests_nlft_large_roundtrip
+	COMMENT "Validating large-N NLFT roundtrip and resource evidence"
+	VERBATIM
+)
+
 add_executable(unit_tests_nlft)
 target_sources(unit_tests_nlft PRIVATE unit_tests_nlft.cpp)
 qsp_add_test_headers(
@@ -813,43 +947,6 @@ catch_discover_tests(
 	.
 	OUTPUT_PREFIX
 	"unittests.nlft."
-	OUTPUT_SUFFIX
-	.xml
-)
-
-add_library(qsp_nlft_test_access INTERFACE)
-target_sources(
-	qsp_nlft_test_access
-	INTERFACE FILE_SET qsp_nlft_private_headers
-				TYPE HEADERS
-				BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
-				FILES "${CMAKE_CURRENT_SOURCE_DIR}/nlft_task_test_access.hpp"
-)
-
-add_executable(unit_tests_nlft_tasks)
-target_sources(unit_tests_nlft_tasks PRIVATE nlft_task_tests.cpp)
-target_link_libraries(unit_tests_nlft_tasks PRIVATE qsp_nlft_test_access)
-target_link_libraries(
-	unit_tests_nlft_tasks
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					Eigen3::Eigen
-					qsp_solver
-)
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(unit_tests_nlft_tasks PRIVATE OpenMP::OpenMP_CXX)
-endif()
-catch_discover_tests(
-	unit_tests_nlft_tasks
-	TEST_PREFIX
-	"unittests.nlft_tasks."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.nlft_tasks."
 	OUTPUT_SUFFIX
 	.xml
 )

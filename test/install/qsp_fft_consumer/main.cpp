@@ -1,5 +1,6 @@
 #include <unsupported/Eigen/FFT>
 
+#include <dct.hpp>
 #include <qsp_utils.hpp>
 
 #include <algorithm>
@@ -105,11 +106,27 @@ template <std::floating_point Real>
 	return true;
 }
 
+template <std::floating_point Real>
+[[nodiscard]] auto verify_project_dct_roundtrip() -> bool {
+	auto input = Eigen::VectorX<Real>(4);
+	input << Real{0x1p-1}, Real{-0x1.8p-1}, Real{0x1p+0}, Real{-0x1p-3};
+	auto const transformed = utils::transform::dct2(input);
+	auto const recovered = utils::transform::dct3(transformed);
+	if (recovered.size() != input.size() || !recovered.allFinite()) {
+		return false;
+	}
+	auto const tolerance = Real{4096} * std::numeric_limits<Real>::epsilon();
+	return (recovered - input).cwiseAbs().maxCoeff() <= tolerance;
+}
+
 }  // namespace
 
 auto main() -> int {
 	return verify_fft<float>() && verify_fft<double>() &&
-	               verify_fft<long double>()
+	               verify_fft<long double>() &&
+	               verify_project_dct_roundtrip<float>() &&
+	               verify_project_dct_roundtrip<double>() &&
+	               verify_project_dct_roundtrip<long double>()
 	           ? 0
 	           : 1;
 }

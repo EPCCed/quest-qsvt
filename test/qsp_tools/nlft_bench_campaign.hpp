@@ -19,6 +19,7 @@
 
 #include "config/config.hpp"
 
+#include "detail/task_runtime.hpp"
 #include "nlft.hpp"
 #include "nlft_bench_hash.hpp"
 #include "nlft_bench_io.hpp"
@@ -101,8 +102,9 @@ struct BuildDescription {
 					std::nullopt,
 #else
 					BuildCutoffs{
-							.nlft_coefficients = static_cast<std::uint32_t>(
-									qsp_tools::nlft::details::task_coefficient_cutoff),
+							// nlft-work-v1 binds its logical-work thresholds to the
+							// 2,048-coefficient reference problem.
+							.nlft_coefficients = std::uint32_t{2'048},
 							.weiss_pointwise = static_cast<std::uint32_t>(
 									qsp_tools::weiss::details::pointwise_task_cutoff),
 							.weiss_residual_pairs = static_cast<std::uint32_t>(

@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <utility>
@@ -35,6 +36,8 @@ struct ObserverState final {
 	std::mutex mutex;
 	std::vector<graph::GraphEvent> events;
 };
+
+auto perturb_fenv() noexcept -> void;
 
 class MoveOnlyFailure final {
  public:
@@ -62,6 +65,21 @@ class RecordingObserver final {
 
  private:
 	std::shared_ptr<ObserverState> state_;
+};
+
+class PerturbingObserver final {
+ public:
+	explicit PerturbingObserver(
+			std::shared_ptr<std::atomic_size_t> calls) noexcept
+			: calls_{std::move(calls)} {}
+
+	auto operator()(graph::GraphEvent) noexcept -> void {
+		calls_->fetch_add(1, std::memory_order_relaxed);
+		perturb_fenv();
+	}
+
+ private:
+	std::shared_ptr<std::atomic_size_t> calls_;
 };
 
 [[nodiscard]] auto snapshot(std::shared_ptr<ObserverState> const& state)
@@ -102,12 +120,29 @@ class FloatingEnvironmentOwner final {
 #endif
 };
 
+class RestoreFailureScope final {
+ public:
+	explicit RestoreFailureScope(
+			graph::implementation::NativeFloatingEnvironment const&) noexcept {}
+
+	[[nodiscard]] constexpr auto ready() const noexcept -> bool { return true; }
+	[[nodiscard]] auto failure() const noexcept
+			-> std::optional<graph::InfrastructureFailure> const& {
+		return failure_;
+	}
+	[[nodiscard]] constexpr auto restore() noexcept -> bool { return false; }
+
+ private:
+	std::optional<graph::InfrastructureFailure> failure_;
+};
+
 struct FenvObservation final {
 	int rounding{};
 	int flags{};
 #if defined(__SSE__)
 	unsigned int mxcsr{};
 #endif
+	auto operator==(FenvObservation const&) const -> bool = default;
 };
 
 [[nodiscard]] auto observe_fenv() noexcept -> FenvObservation {
@@ -132,6 +167,7 @@ auto perturb_fenv() noexcept -> void {
 static_assert(graph::GraphExecutor<hpx::execution::sequenced_executor>);
 static_assert(graph::GraphObserver<graph::NoopObserver>);
 static_assert(graph::GraphObserver<RecordingObserver>);
+static_assert(graph::GraphObserver<PerturbingObserver>);
 static_assert(graph::derive_graph_id({1, 2, 3, 4}) ==
               graph::derive_graph_id({1, 2, 3, 4}));
 static_assert(graph::derive_graph_id({1, 2, 3, 4}) !=
@@ -174,7 +210,7 @@ TEST_CASE("Sequenced graphs execute without an HPX runtime",
 	                                node(graph::StageId::validation, 2)}) {
 		auto lifecycle = events | std::views::filter([id](auto const& event) {
 											 return event.subject == id &&
-											        event.kind != graph::GraphEventKind::edge;
+			                        event.kind != graph::GraphEventKind::edge;
 										 });
 		auto correlations = std::vector<std::uint64_t>{};
 		std::ranges::transform(lifecycle, std::back_inserter(correlations),
@@ -216,11 +252,7 @@ TEST_CASE("Leaves install the root floating environment and restore the caller",
 #if defined(__SSE__)
 	CHECK(observed_value.mxcsr == root_environment.mxcsr);
 #endif
-	CHECK(observe_fenv().rounding == caller_environment.rounding);
-	CHECK(observe_fenv().flags == caller_environment.flags);
-#if defined(__SSE__)
-	CHECK(observe_fenv().mxcsr == caller_environment.mxcsr);
-#endif
+	CHECK(observe_fenv() == caller_environment);
 
 	auto typed_error = graph::submit_leaf(
 			*context, node(graph::StageId::norm, 1), graph::SemanticNode::norm_batch,
@@ -232,7 +264,7 @@ TEST_CASE("Leaves install the root floating environment and restore the caller",
 	REQUIRE_FALSE(typed_result.has_value());
 	REQUIRE(typed_result.error().body_error() != nullptr);
 	CHECK(*typed_result.error().body_error() == TestFailure::low);
-	CHECK(observe_fenv().rounding == caller_environment.rounding);
+	CHECK(observe_fenv() == caller_environment);
 
 	auto exception = graph::submit_leaf(
 			*context, node(graph::StageId::norm, 2), graph::SemanticNode::norm_batch,
@@ -245,7 +277,91 @@ TEST_CASE("Leaves install the root floating environment and restore the caller",
 	REQUIRE(exception_result.error().infrastructure_error() != nullptr);
 	CHECK(exception_result.error().infrastructure_error()->kind ==
 	      graph::InfrastructureFailureKind::unexpected_exception);
-	CHECK(observe_fenv().rounding == caller_environment.rounding);
+	CHECK(observe_fenv() == caller_environment);
+}
+
+TEST_CASE("Graph observation preserves the complete floating environment",
+          "[unit][qsp][graph][observer][fenv]") {
+	auto owner = FloatingEnvironmentOwner{};
+	REQUIRE(std::feclearexcept(FE_ALL_EXCEPT) == 0);
+	REQUIRE(std::fesetround(FE_UPWARD) == 0);
+	REQUIRE(std::feraiseexcept(FE_INEXACT) == 0);
+	auto const before = observe_fenv();
+	auto calls = std::make_shared<std::atomic_size_t>();
+	auto context = graph::make_graph_context(
+			hpx::execution::sequenced_executor{},
+			graph::GraphDescriptor{.graph_id = graph::GraphId{0xF30BU}}, {},
+			PerturbingObserver{calls});
+	REQUIRE(context.has_value());
+	auto const before_calls = calls->load(std::memory_order_relaxed);
+
+	context->observe(graph::GraphEventKind::task_submit,
+	                 node(graph::StageId::norm, 3),
+	                 graph::SemanticNode::norm_batch);
+	CHECK(calls->load(std::memory_order_relaxed) == before_calls + 1U);
+	CHECK(observe_fenv() == before);
+}
+
+TEST_CASE("Floating environment restoration preserves typed failure precedence",
+          "[unit][qsp][graph][fenv][failure]") {
+	auto observer_state = std::make_shared<ObserverState>();
+	auto context = graph::make_graph_context(
+			hpx::execution::sequenced_executor{},
+			graph::GraphDescriptor{.graph_id = graph::GraphId{0xF311U}}, {},
+			RecordingObserver{observer_state});
+	REQUIRE(context.has_value());
+
+	auto const success_id = node(graph::StageId::norm, 10);
+	auto success = graph::implementation::submit_leaf_impl<RestoreFailureScope>(
+			*context, success_id, graph::SemanticNode::norm_batch, 0,
+			[]() noexcept -> std::expected<int, TestFailure> { return 7; });
+	auto success_result = success.get();
+	REQUIRE_FALSE(success_result.has_value());
+	CHECK(success_result.error().node == success_id);
+	REQUIRE(success_result.error().infrastructure_error() != nullptr);
+	CHECK(success_result.error().infrastructure_error()->kind ==
+	      graph::InfrastructureFailureKind::floating_environment_restore);
+
+	auto const body_error_id = node(graph::StageId::norm, 11);
+	auto body_error =
+			graph::implementation::submit_leaf_impl<RestoreFailureScope>(
+					*context, body_error_id, graph::SemanticNode::norm_batch, 0,
+					[]() noexcept -> std::expected<int, TestFailure> {
+						return std::unexpected(TestFailure::low);
+					});
+	auto body_error_result = body_error.get();
+	REQUIRE_FALSE(body_error_result.has_value());
+	CHECK(body_error_result.error().node == body_error_id);
+	REQUIRE(body_error_result.error().body_error() != nullptr);
+	CHECK(*body_error_result.error().body_error() == TestFailure::low);
+
+	auto const exception_id = node(graph::StageId::norm, 12);
+	auto exception = graph::implementation::submit_leaf_impl<RestoreFailureScope>(
+			*context, exception_id, graph::SemanticNode::norm_batch, 0,
+			[]() -> std::expected<int, TestFailure> {
+				throw std::runtime_error{"body failure before restore"};
+			});
+	auto exception_result = exception.get();
+	REQUIRE_FALSE(exception_result.has_value());
+	CHECK(exception_result.error().node == exception_id);
+	REQUIRE(exception_result.error().infrastructure_error() != nullptr);
+	CHECK(exception_result.error().infrastructure_error()->kind ==
+	      graph::InfrastructureFailureKind::floating_environment_restore);
+
+	auto const events = snapshot(observer_state);
+	for (auto const id : std::array{success_id, exception_id}) {
+		CHECK(std::ranges::count_if(events, [&](auto const& event) {
+						return event.kind == graph::GraphEventKind::task_finish &&
+			             event.subject == id &&
+			             event.outcome ==
+			                 graph::GraphEventOutcome::infrastructure_failure;
+					}) == 1);
+	}
+	CHECK(std::ranges::count_if(events, [&](auto const& event) {
+					return event.kind == graph::GraphEventKind::task_finish &&
+		             event.subject == body_error_id &&
+		             event.outcome == graph::GraphEventOutcome::body_failure;
+				}) == 1);
 }
 
 TEST_CASE("Weighted admission is FIFO and enforces exact capacity",
@@ -281,6 +397,87 @@ TEST_CASE("Weighted admission is FIFO and enforces exact capacity",
 	      graph::InfrastructureFailureKind::workspace_limit);
 	CHECK(overweight.error().requested == 4);
 	CHECK(overweight.error().available == 3);
+}
+
+TEST_CASE("Graph activity epochs remain live across parent child handoff",
+          "[unit][qsp][graph][activity][lifetime]") {
+	auto context = graph::make_graph_context(
+			hpx::execution::sequenced_executor{},
+			graph::GraphDescriptor{.graph_id = graph::GraphId{0xA471U}});
+	REQUIRE(context.has_value());
+
+	auto idle = hpx::shared_future<void>{};
+	{
+		auto parent = context->begin_activity();
+		idle = context->when_idle();
+		CHECK_FALSE(idle.is_ready());
+		{
+			auto child = context->begin_activity();
+			parent = std::move(child);
+			CHECK_FALSE(idle.is_ready());
+		}
+		CHECK_FALSE(idle.is_ready());
+	}
+	REQUIRE(idle.is_ready());
+	CHECK_NOTHROW(idle.get());
+}
+
+TEST_CASE("Graph activity joins a child discarded by planner failure",
+          "[unit][qsp][graph][activity][lifetime][failure]") {
+	auto observations = std::make_shared<ObserverState>();
+	auto context = graph::make_graph_context(
+			hpx::execution::sequenced_executor{},
+			graph::GraphDescriptor{.graph_id = graph::GraphId{0xA472U}},
+			graph::GraphOptions{.transient_workspace_capacity = 1},
+			RecordingObserver{observations});
+	REQUIRE(context.has_value());
+	auto held = context->gate().acquire(1).get();
+	REQUIRE(held.has_value());
+
+	auto predecessor_id = node(graph::StageId::preparation, 20);
+	auto planner_id = node(graph::StageId::preparation, 21);
+	auto child_id = node(graph::StageId::preparation, 22);
+	auto child_ran = false;
+	auto predecessor = graph::IndexedNodeTask<int, TestFailure>{
+			predecessor_id,
+			graph::submit_leaf(
+					*context, predecessor_id, graph::SemanticNode::target_prepare, 0,
+					[]() noexcept -> std::expected<int, TestFailure> { return 1; })};
+	auto planned = graph::dataflow_subgraph(
+			*context, planner_id, graph::SemanticNode::target_prepare,
+			std::move(predecessor),
+			[context = *context, child_id,
+	     &child_ran](int&&) -> graph::NodeTask<int, TestFailure> {
+				auto child = graph::submit_leaf(
+						context, child_id, graph::SemanticNode::target_prepare, 1,
+						[&child_ran]() noexcept -> std::expected<int, TestFailure> {
+							child_ran = true;
+							return 2;
+						});
+				if (child.valid()) {
+					throw std::runtime_error{"planner failed after child submission"};
+				}
+				return child;
+			});
+	auto result = planned.get();
+	REQUIRE_FALSE(result.has_value());
+	REQUIRE(result.error().infrastructure_error() != nullptr);
+	CHECK(result.error().node == planner_id);
+	auto idle = context->when_idle();
+	CHECK_FALSE(idle.is_ready());
+	CHECK_FALSE(child_ran);
+
+	held->release();
+	REQUIRE(idle.is_ready());
+	CHECK_NOTHROW(idle.get());
+	CHECK(child_ran);
+	auto const events = snapshot(observations);
+	CHECK(std::ranges::count_if(events, [&](auto const& event) {
+					return event.kind == graph::GraphEventKind::task_finish &&
+		             event.subject == child_id &&
+		             event.outcome == graph::GraphEventOutcome::success;
+				}) == 1);
+	CHECK(context->gate().available() == context->gate().capacity());
 }
 
 TEST_CASE("Sequenced gate wakeups use a bounded drain stack",
@@ -336,12 +533,12 @@ TEST_CASE("A leaf finishes before its lease admits the next leaf",
 	auto const first_finish =
 			std::ranges::find_if(events, [&](auto const& event) {
 				return event.kind == graph::GraphEventKind::task_finish &&
-				       event.subject == first_id;
+		           event.subject == first_id;
 			});
 	auto const second_start =
 			std::ranges::find_if(events, [&](auto const& event) {
 				return event.kind == graph::GraphEventKind::task_start &&
-				       event.subject == second_id;
+		           event.subject == second_id;
 			});
 	REQUIRE(first_finish != events.end());
 	REQUIRE(second_start != events.end());
@@ -417,7 +614,7 @@ TEST_CASE("Dataflow propagates dependencies without submitting failed leaves",
 	auto skipped = graph::dataflow_leaf(
 			*context, skipped_id, graph::SemanticNode::support_normalize, 0,
 			graph::IndexedNodeTask<int, TestFailure>{failed_source_id,
-			                                         std::move(failed_source)},
+	                                             std::move(failed_source)},
 			[&](int) noexcept -> std::expected<int, TestFailure> {
 				called = true;
 				return 0;
@@ -430,18 +627,18 @@ TEST_CASE("Dataflow propagates dependencies without submitting failed leaves",
 	auto const events = snapshot(observer_state);
 	CHECK(std::ranges::count_if(events, [&](auto const& event) {
 					return event.kind == graph::GraphEventKind::edge &&
-					       event.subject == target_id && event.has_peer &&
-					       event.peer == source_id;
+		             event.subject == target_id && event.has_peer &&
+		             event.peer == source_id;
 				}) == 1);
 	CHECK(std::ranges::count_if(events, [&](auto const& event) {
 					return event.kind == graph::GraphEventKind::task_submit &&
-					       event.subject == skipped_id;
+		             event.subject == skipped_id;
 				}) == 0);
 	CHECK(std::ranges::count_if(events, [&](auto const& event) {
 					return event.kind == graph::GraphEventKind::task_skip &&
-					       event.subject == skipped_id && event.has_peer &&
-					       event.peer == failed_source_id &&
-					       event.outcome == graph::GraphEventOutcome::dependency_failure;
+		             event.subject == skipped_id && event.has_peer &&
+		             event.peer == failed_source_id &&
+		             event.outcome == graph::GraphEventOutcome::dependency_failure;
 				}) == 1);
 }
 
@@ -619,7 +816,7 @@ TEST_CASE("Explicit block plans separate scheduling weight from partition work",
 	auto const events = snapshot(observer_state);
 	CHECK(std::ranges::count_if(events, [](auto const& event) {
 					return event.kind == graph::GraphEventKind::task_submit &&
-					       event.subject.index >= 60;
+		             event.subject.index >= 60;
 				}) == 0);
 }
 
@@ -656,7 +853,7 @@ TEST_CASE("Dynamic subgraphs flatten child futures without a worker wait",
 			*context, node(graph::StageId::completion, 1),
 			graph::SemanticNode::weiss_certify,
 			graph::IndexedNodeTask<int, TestFailure>{source_id,
-			                                         failed_source.get_future()},
+	                                             failed_source.get_future()},
 			[&](int) -> graph::NodeTask<int, TestFailure> {
 				called = true;
 				return hpx::make_ready_future(graph::NodeResult<int, TestFailure>{0});
@@ -671,13 +868,13 @@ TEST_CASE("Dynamic subgraphs flatten child futures without a worker wait",
 	auto const events = snapshot(observer_state);
 	CHECK(std::ranges::count_if(events, [&](auto const& event) {
 					return event.kind == graph::GraphEventKind::edge &&
-					       event.subject == root_id && event.has_peer &&
-					       event.peer == source_id;
+		             event.subject == root_id && event.has_peer &&
+		             event.peer == source_id;
 				}) == 1);
 	CHECK(std::ranges::count_if(events, [&](auto const& event) {
 					return event.kind == graph::GraphEventKind::task_skip &&
-					       event.subject == node(graph::StageId::completion, 1) &&
-					       event.outcome == graph::GraphEventOutcome::dependency_failure;
+		             event.subject == node(graph::StageId::completion, 1) &&
+		             event.outcome == graph::GraphEventOutcome::dependency_failure;
 				}) == 1);
 
 	auto const throwing_planner_id = node(graph::StageId::completion, 2);
@@ -686,7 +883,7 @@ TEST_CASE("Dynamic subgraphs flatten child futures without a worker wait",
 	auto throwing = graph::dataflow_subgraph(
 			*context, throwing_planner_id, graph::SemanticNode::weiss_certify,
 			graph::IndexedNodeTask<int, TestFailure>{source_id,
-			                                         std::move(throwing_source)},
+	                                             std::move(throwing_source)},
 			[](int) -> graph::NodeTask<int, TestFailure> {
 				throw std::runtime_error{"planner failure"};
 			});
@@ -704,7 +901,7 @@ TEST_CASE("Dynamic subgraphs flatten child futures without a worker wait",
 			*context, node(graph::StageId::completion, 4),
 			graph::SemanticNode::weiss_certify,
 			graph::IndexedNodeTask<int, TestFailure>{source_id,
-			                                         std::move(failing_child_source)},
+	                                             std::move(failing_child_source)},
 			[child_id](int) -> graph::NodeTask<int, TestFailure> {
 				return hpx::make_ready_future(graph::NodeResult<int, TestFailure>{
 						std::unexpected(graph::IndexedFailure<TestFailure>{
@@ -756,9 +953,9 @@ TEST_CASE(
 	auto infrastructure = hpx::promise<graph::NodeResult<int, TestFailure>>{};
 	auto mapped_infrastructure =
 			graph::map_indexed_error(*context,
-			                         graph::IndexedNodeTask<int, TestFailure>{
+	                             graph::IndexedNodeTask<int, TestFailure>{
 																	 source_id, infrastructure.get_future()},
-			                         mapper);
+	                             mapper);
 	infrastructure.set_value(std::unexpected(graph::IndexedFailure<TestFailure>{
 			source_id,
 			graph::InfrastructureFailure{
@@ -774,10 +971,10 @@ TEST_CASE(
 	auto mapped_move_only = graph::map_indexed_error(
 			*context,
 			graph::IndexedNodeTask<int, MoveOnlyFailure>{source_id,
-			                                             move_only.get_future()},
+	                                                 move_only.get_future()},
 			[](MoveOnlyFailure&& error) noexcept {
 				return error.value() == 7 ? AdaptedFailure::mapped_low
-				                          : AdaptedFailure::mapped_high;
+		                              : AdaptedFailure::mapped_high;
 			});
 	move_only.set_value(std::unexpected(
 			graph::IndexedFailure<MoveOnlyFailure>{source_id, MoveOnlyFailure{7}}));
@@ -789,9 +986,9 @@ TEST_CASE(
 	auto exceptional = hpx::promise<graph::NodeResult<int, TestFailure>>{};
 	auto mapped_exceptional =
 			graph::map_indexed_error(*context,
-			                         graph::IndexedNodeTask<int, TestFailure>{
+	                             graph::IndexedNodeTask<int, TestFailure>{
 																	 source_id, exceptional.get_future()},
-			                         mapper);
+	                             mapper);
 	exceptional.set_exception(
 			std::make_exception_ptr(std::runtime_error{"source failure"}));
 	auto exceptional_result = mapped_exceptional.task.get();
@@ -806,9 +1003,9 @@ TEST_CASE(
 					graph::IndexedFailure<TestFailure>{source_id, TestFailure::low})});
 	auto mapped_mapper_failure =
 			graph::map_indexed_error(*context,
-			                         graph::IndexedNodeTask<int, TestFailure>{
+	                             graph::IndexedNodeTask<int, TestFailure>{
 																	 source_id, std::move(mapper_failure)},
-			                         [](TestFailure) -> AdaptedFailure {
+	                             [](TestFailure) -> AdaptedFailure {
 																 throw std::runtime_error{"mapper failure"};
 															 });
 	auto mapper_failure_result = mapped_mapper_failure.task.get();

@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cfenv>
 #include <compare>
 #include <concepts>
 #include <cstddef>
@@ -30,9 +29,7 @@
 #include <variant>
 #include <vector>
 
-#if defined(__SSE__)
-#include <xmmintrin.h>
-#endif
+#include "native_floating_environment.hpp"
 
 /** @cond INTERNAL */
 namespace qsp_tools::detail::graph_execution {
@@ -44,8 +41,8 @@ using ScheduledExecutor =
 template <typename Executor>
 concept GraphExecutor =
 		(std::same_as<std::remove_cvref_t<Executor>,
-		              hpx::execution::sequenced_executor> ||
-		 std::same_as<std::remove_cvref_t<Executor>, ScheduledExecutor>) &&
+                  hpx::execution::sequenced_executor> ||
+     std::same_as<std::remove_cvref_t<Executor>, ScheduledExecutor>) &&
 		std::copy_constructible<std::remove_cvref_t<Executor>> &&
 		hpx::traits::is_two_way_executor_v<std::remove_cvref_t<Executor>>;
 
@@ -304,50 +301,8 @@ struct SharedIndexedNodeTask final {
 
 namespace implementation {
 
-class NativeFloatingEnvironment final {
- public:
-	[[nodiscard]] static auto capture()
-			-> std::expected<NativeFloatingEnvironment, InfrastructureFailure> {
-		auto result = NativeFloatingEnvironment{};
-		if (std::fegetenv(&result.standard_) != 0) {
-			return std::unexpected(InfrastructureFailure{
-					.kind = InfrastructureFailureKind::floating_environment_capture});
-		}
-#if defined(__SSE__)
-		result.mxcsr_ = _mm_getcsr();
-#endif
-#if defined(__aarch64__)
-		asm volatile("mrs %0, fpcr" : "=r"(result.fpcr_));
-		asm volatile("mrs %0, fpsr" : "=r"(result.fpsr_));
-#endif
-		return result;
-	}
-
-	[[nodiscard]] auto install() const noexcept -> bool {
-		if (std::fesetenv(&standard_) != 0) {
-			return false;
-		}
-#if defined(__SSE__)
-		_mm_setcsr(mxcsr_);
-#endif
-#if defined(__aarch64__)
-		asm volatile("msr fpcr, %0" : : "r"(fpcr_));
-		asm volatile("msr fpsr, %0" : : "r"(fpsr_));
-		asm volatile("isb");
-#endif
-		return true;
-	}
-
- private:
-	std::fenv_t standard_{};
-#if defined(__SSE__)
-	unsigned int mxcsr_{};
-#endif
-#if defined(__aarch64__)
-	std::uint64_t fpcr_{};
-	std::uint64_t fpsr_{};
-#endif
-};
+using NativeFloatingEnvironment =
+		utils::floating_point::NativeFloatingEnvironment;
 
 class FloatingEnvironmentScope final {
  public:
@@ -355,7 +310,8 @@ class FloatingEnvironmentScope final {
 			NativeFloatingEnvironment const& requested) noexcept {
 		auto captured = NativeFloatingEnvironment::capture();
 		if (!captured) {
-			failure_ = captured.error();
+			failure_ = InfrastructureFailure{
+					.kind = InfrastructureFailureKind::floating_environment_capture};
 			return;
 		}
 		worker_ = std::move(*captured);
@@ -398,6 +354,24 @@ class FloatingEnvironmentScope final {
 	std::optional<InfrastructureFailure> failure_;
 	bool active_{};
 };
+
+template <typename Scope>
+concept FloatingEnvironmentScopePolicy =
+		std::constructible_from<Scope, NativeFloatingEnvironment const&> &&
+		requires(Scope& scope, Scope const& const_scope) {
+			{ const_scope.ready() } noexcept -> std::same_as<bool>;
+			{
+				const_scope.failure()
+			} noexcept -> std::same_as<std::optional<InfrastructureFailure> const&>;
+			{ scope.restore() } noexcept -> std::same_as<bool>;
+		};
+
+template <FloatingEnvironmentScopePolicy Scope>
+[[nodiscard]] auto restore_failure(Scope const& scope) noexcept
+		-> InfrastructureFailure {
+	return scope.failure().value_or(InfrastructureFailure{
+			.kind = InfrastructureFailureKind::floating_environment_restore});
+}
 
 template <typename Type>
 struct ExpectedTraits;
@@ -594,6 +568,98 @@ inline auto AsyncWeightedGate::release(std::shared_ptr<State> state,
 	}
 }
 
+namespace implementation {
+
+/**
+ * Keeps one graph activity epoch alive across dynamically submitted
+ * continuations.
+ *
+ * Every continuation acquires its lease before it is submitted and submits any
+ * descendants before releasing that lease.  Consequently the epoch cannot
+ * become idle between a predecessor and a dynamically created child.
+ */
+class GraphActivityCounter final {
+	struct Epoch final {
+		Epoch() : idle{promise.get_future().share()} {}
+		hpx::promise<void> promise;
+		hpx::shared_future<void> idle;
+	};
+	struct State final {
+		State() : epoch{std::make_shared<Epoch>()} { epoch->promise.set_value(); }
+		std::mutex mutex;
+		std::size_t active{};
+		std::shared_ptr<Epoch> epoch;
+	};
+
+ public:
+	class Lease final {
+	 public:
+		Lease(Lease const&) = delete;
+		auto operator=(Lease const&) -> Lease& = delete;
+		Lease(Lease&&) noexcept = default;
+		auto operator=(Lease&& other) noexcept -> Lease& {
+			if (this != &other) {
+				release();
+				state_ = std::move(other.state_);
+			}
+			return *this;
+		}
+		~Lease() { release(); }
+		auto complete() noexcept -> void { release(); }
+
+	 private:
+		friend class GraphActivityCounter;
+		explicit Lease(std::shared_ptr<State> state) noexcept
+				: state_{std::move(state)} {}
+		auto release() noexcept -> void {
+			if (state_ == nullptr) {
+				return;
+			}
+			auto state = std::exchange(state_, {});
+			auto completed = std::shared_ptr<Epoch>{};
+			{
+				auto lock = std::scoped_lock{state->mutex};
+				if (--state->active == 0) {
+					completed = state->epoch;
+				}
+			}
+			if (completed != nullptr) {
+				try {
+					completed->promise.set_value();
+				} catch (...) {
+					try {
+						completed->promise.set_exception(std::current_exception());
+					} catch (...) {
+					}
+				}
+			}
+		}
+
+		std::shared_ptr<State> state_;
+	};
+
+	GraphActivityCounter() : state_{std::make_shared<State>()} {}
+
+	[[nodiscard]] auto acquire() const -> Lease {
+		auto lock = std::scoped_lock{state_->mutex};
+		if (state_->active == 0) {
+			state_->epoch = std::make_shared<Epoch>();
+		}
+		++state_->active;
+		return Lease{state_};
+	}
+
+	[[nodiscard]] auto idle() const -> hpx::shared_future<void> {
+		auto lock = std::scoped_lock{state_->mutex};
+		return state_->epoch->idle;
+	}
+
+ private:
+	std::shared_ptr<State> state_;
+};
+
+}  // namespace implementation
+
 template <GraphExecutor Executor, GraphObserver Observer = NoopObserver>
 class GraphContext final {
  private:
@@ -613,6 +679,7 @@ class GraphContext final {
 		Observer observer;
 		implementation::NativeFloatingEnvironment environment;
 		AsyncWeightedGate gate;
+		implementation::GraphActivityCounter activities;
 		std::atomic_bool finished{};
 	};
 
@@ -631,6 +698,13 @@ class GraphContext final {
 	[[nodiscard]] auto gate() const noexcept -> AsyncWeightedGate const& {
 		return state_->gate;
 	}
+	[[nodiscard]] auto begin_activity() const
+			-> implementation::GraphActivityCounter::Lease {
+		return state_->activities.acquire();
+	}
+	[[nodiscard]] auto when_idle() const -> hpx::shared_future<void> {
+		return state_->activities.idle();
+	}
 	[[nodiscard]] auto environment() const noexcept
 			-> implementation::NativeFloatingEnvironment const& {
 		return state_->environment;
@@ -642,16 +716,32 @@ class GraphContext final {
 	             GraphEventOutcome outcome = GraphEventOutcome::none,
 	             std::optional<NodeId> peer = std::nullopt) const noexcept
 			-> void {
-		state_->observer(
+		auto const event =
 				GraphEvent{.kind = kind,
-				           .graph_id = state_->descriptor.graph_id,
-				           .subject = subject,
-				           .peer = peer.value_or(NodeId{}),
-				           .has_peer = peer.has_value(),
-				           .semantic = semantic,
-				           .outcome = outcome,
-				           .correlation_id = implementation::correlation_id(
-											 state_->descriptor.graph_id, subject)});
+		               .graph_id = state_->descriptor.graph_id,
+		               .subject = subject,
+		               .peer = peer.value_or(NodeId{}),
+		               .has_peer = peer.has_value(),
+		               .semantic = semantic,
+		               .outcome = outcome,
+		               .correlation_id = implementation::correlation_id(
+											 state_->descriptor.graph_id, subject)};
+		if constexpr (std::same_as<Observer, NoopObserver>) {
+			state_->observer(event);
+		} else {
+			// Instrumentation is outside numerical authority. Preserve the complete
+			// native environment so an observer cannot change a later task or a lane
+			// awakened synchronously by resource release. The Noop production path
+			// remains branch- and syscall-free.
+			auto environment = implementation::NativeFloatingEnvironment::capture();
+			if (!environment) {
+				std::terminate();
+			}
+			state_->observer(event);
+			if (!environment->install()) {
+				std::terminate();
+			}
+		}
 	}
 
 	auto finish(NodeId root,
@@ -682,7 +772,8 @@ template <GraphExecutor Executor, GraphObserver Observer = NoopObserver>
 		-> std::expected<GraphContext<Executor, Observer>, InfrastructureFailure> {
 	auto environment = implementation::NativeFloatingEnvironment::capture();
 	if (!environment) {
-		return std::unexpected(environment.error());
+		return std::unexpected(InfrastructureFailure{
+				.kind = InfrastructureFailureKind::floating_environment_capture});
 	}
 	if constexpr (std::same_as<Executor, ScheduledExecutor>) {
 		descriptor.executor_kind = ExecutorKind::scheduled;
@@ -718,8 +809,8 @@ template <GraphExecutor Executor, GraphObserver Observer = NoopObserver>
 	return make_graph_context(
 			std::move(executor),
 			GraphDescriptor{.graph_id = derive_graph_id(root),
-			                .requested_workers = requested_workers,
-			                .effective_workers = effective_workers},
+	                    .requested_workers = requested_workers,
+	                    .effective_workers = effective_workers},
 			options, std::move(observer));
 }
 
@@ -737,8 +828,12 @@ template <typename Body>
 using LeafError =
 		typename ExpectedTraits<std::remove_cvref_t<Body>>::error_type;
 
-template <typename Context, typename Function, typename... Arguments>
-	requires ExpectedResult<LeafBody<Function, Arguments...>>
+template <typename EnvironmentScope = FloatingEnvironmentScope,
+          typename Context,
+          typename Function,
+          typename... Arguments>
+	requires FloatingEnvironmentScopePolicy<EnvironmentScope> &&
+           ExpectedResult<LeafBody<Function, Arguments...>>
 [[nodiscard]] auto submit_leaf_impl(Context const& context,
                                     NodeId node,
                                     SemanticNode semantic,
@@ -746,21 +841,23 @@ template <typename Context, typename Function, typename... Arguments>
                                     Function&& function,
                                     Arguments&&... arguments)
 		-> NodeTask<LeafValue<LeafBody<Function, Arguments...>>,
-		            LeafError<LeafBody<Function, Arguments...>>> {
+                LeafError<LeafBody<Function, Arguments...>>> {
 	using Body = LeafBody<Function, Arguments...>;
 	using Value = LeafValue<Body>;
 	using Error = LeafError<Body>;
 	using Result = NodeResult<Value, Error>;
 
+	auto activity = context.begin_activity();
 	context.observe(GraphEventKind::task_submit, node, semantic);
 	auto admission = context.gate().acquire(weight);
 	auto operation =
-			[context, node, semantic,
-			 function = std::decay_t<Function>{std::forward<Function>(function)},
-			 arguments =
-			     std::tuple<std::decay_t<Arguments>...>{
+			[context, node, semantic, activity = std::move(activity),
+	     function = std::decay_t<Function>{std::forward<Function>(function)},
+	     arguments =
+	         std::tuple<std::decay_t<Arguments>...>{
 							 std::forward<Arguments>(arguments)...}](
 					AsyncWeightedGate::Admission admitted) mutable -> Result {
+		[[maybe_unused]] auto activity_completion = std::move(activity);
 		if (!admitted) {
 			context.observe(GraphEventKind::task_finish, node, semantic,
 			                GraphEventOutcome::infrastructure_failure);
@@ -770,7 +867,7 @@ template <typename Context, typename Function, typename... Arguments>
 
 		auto lease = std::move(*admitted);
 		context.observe(GraphEventKind::task_start, node, semantic);
-		auto environment = FloatingEnvironmentScope{context.environment()};
+		auto environment = EnvironmentScope{context.environment()};
 		if (!environment.ready()) {
 			context.observe(GraphEventKind::task_finish, node, semantic,
 			                GraphEventOutcome::infrastructure_failure);
@@ -802,7 +899,7 @@ template <typename Context, typename Function, typename... Arguments>
 				                GraphEventOutcome::infrastructure_failure);
 				lease.release();
 				return std::unexpected(
-						IndexedFailure<Error>{node, *environment.failure()});
+						IndexedFailure<Error>{node, restore_failure(environment)});
 			}
 			context.observe(GraphEventKind::task_finish, node, semantic,
 			                result ? GraphEventOutcome::success
@@ -810,8 +907,10 @@ template <typename Context, typename Function, typename... Arguments>
 			lease.release();
 			return result;
 		} catch (...) {
-			auto const failure = classify_current_exception();
-			static_cast<void>(environment.restore());
+			auto failure = classify_current_exception();
+			if (!environment.restore()) {
+				failure = restore_failure(environment);
+			}
 			context.observe(GraphEventKind::task_finish, node, semantic,
 			                GraphEventOutcome::infrastructure_failure);
 			lease.release();
@@ -849,14 +948,14 @@ template <GraphExecutor Executor,
           typename Error,
           typename Function>
 	requires std::invocable<std::decay_t<Function>&, PredecessorValue&&> &&
-	         implementation::ExpectedResult<
+           implementation::ExpectedResult<
 							 std::invoke_result_t<std::decay_t<Function>&,
-							                      PredecessorValue&&>> &&
-	         std::same_as<
+                                    PredecessorValue&&>> &&
+           std::same_as<
 							 Error,
 							 typename implementation::ExpectedTraits<std::remove_cvref_t<
 									 std::invoke_result_t<std::decay_t<Function>&,
-									                      PredecessorValue&&>>>::error_type>
+                                        PredecessorValue&&>>>::error_type>
 [[nodiscard]] auto dataflow_leaf(
 		GraphContext<Executor, Observer> const& context,
 		NodeId node,
@@ -870,13 +969,16 @@ template <GraphExecutor Executor,
 	using Result = NodeResult<Value, Error>;
 	auto const predecessor_node = predecessor.node;
 
+	auto activity = context.begin_activity();
 	context.observe(GraphEventKind::edge, node, semantic, GraphEventOutcome::none,
 	                predecessor_node);
 	auto continuation =
 			[context, node, predecessor_node, semantic, weight,
-			 function = std::decay_t<Function>{std::forward<Function>(function)}](
+	     activity = std::move(activity),
+	     function = std::decay_t<Function>{std::forward<Function>(function)}](
 					NodeTask<PredecessorValue, Error> completed) mutable
 			-> NodeTask<Value, Error> {
+		[[maybe_unused]] auto activity_completion = std::move(activity);
 		auto ready = [&]() -> NodeResult<PredecessorValue, Error> {
 			try {
 				return completed.get();
@@ -908,14 +1010,14 @@ template <GraphExecutor Executor,
           typename Error,
           typename Planner>
 	requires std::invocable<std::decay_t<Planner>&, PredecessorValue&&> &&
-	         implementation::NodeTaskType<
+           implementation::NodeTaskType<
 							 std::invoke_result_t<std::decay_t<Planner>&,
-							                      PredecessorValue&&>> &&
-	         std::same_as<
+                                    PredecessorValue&&>> &&
+           std::same_as<
 							 Error,
 							 typename implementation::NodeTaskTraits<std::remove_cvref_t<
 									 std::invoke_result_t<std::decay_t<Planner>&,
-									                      PredecessorValue&&>>>::error_type>
+                                        PredecessorValue&&>>>::error_type>
 [[nodiscard]] auto dataflow_subgraph(
 		GraphContext<Executor, Observer> const& context,
 		NodeId planner_node,
@@ -928,15 +1030,19 @@ template <GraphExecutor Executor,
 	using Result = NodeResult<Value, Error>;
 	auto const predecessor_node = predecessor.node;
 
-	// The planner may only validate integer resource state and submit descendants;
-	// it does not inherit a leaf fenv scope or transient-workspace lease.
+	auto activity = context.begin_activity();
+	// The planner may only validate integer resource state and submit
+	// descendants; it does not inherit a leaf fenv scope or transient-workspace
+	// lease.
 	context.observe(GraphEventKind::edge, planner_node, semantic,
 	                GraphEventOutcome::none, predecessor_node);
 	auto continuation =
 			[context, planner_node, predecessor_node, semantic,
-			 planner = std::decay_t<Planner>{std::forward<Planner>(planner)}](
+	     activity = std::move(activity),
+	     planner = std::decay_t<Planner>{std::forward<Planner>(planner)}](
 					NodeTask<PredecessorValue, Error> completed) mutable
 			-> NodeTask<Value, Error> {
+		[[maybe_unused]] auto activity_completion = std::move(activity);
 		auto ready = [&]() -> NodeResult<PredecessorValue, Error> {
 			try {
 				return completed.get();
@@ -996,11 +1102,13 @@ template <GraphExecutor Executor,
 			std::invoke_result_t<std::decay_t<Mapper>&, FromError&&>>;
 	using Result = NodeResult<Value, ToError>;
 	auto const source_node = source.node;
+	auto activity = context.begin_activity();
 	auto mapped = hpx::dataflow(
 			context.executor(),
-			[source_node,
-			 mapper = std::decay_t<Mapper>{std::forward<Mapper>(mapper)}](
+			[source_node, activity = std::move(activity),
+	     mapper = std::decay_t<Mapper>{std::forward<Mapper>(mapper)}](
 					NodeTask<Value, FromError> completed) mutable -> Result {
+				[[maybe_unused]] auto activity_completion = std::move(activity);
 				try {
 					auto ready = completed.get();
 					if (ready) {
@@ -1041,10 +1149,13 @@ template <GraphExecutor Executor,
 		IndexedNodeTask<Value, Error> source)
 		-> SharedIndexedNodeTask<Value, Error> {
 	auto const source_node = source.node;
+	auto activity = context.begin_activity();
 	auto shared = hpx::dataflow(
 			context.executor(),
-			[source_node](
-					NodeTask<Value, Error> completed) -> SharedNodeResult<Value, Error> {
+			[source_node,
+	     activity = std::move(activity)](NodeTask<Value, Error> completed) mutable
+					-> SharedNodeResult<Value, Error> {
+				[[maybe_unused]] auto activity_completion = std::move(activity);
 				try {
 					auto ready = completed.get();
 					if (!ready) {
@@ -1066,15 +1177,15 @@ template <GraphExecutor Executor,
           typename Error,
           typename Function>
 	requires std::copy_constructible<Error> &&
-	         std::invocable<std::decay_t<Function>&, PredecessorValue const&> &&
-	         implementation::ExpectedResult<
+           std::invocable<std::decay_t<Function>&, PredecessorValue const&> &&
+           implementation::ExpectedResult<
 							 std::invoke_result_t<std::decay_t<Function>&,
-							                      PredecessorValue const&>> &&
-	         std::same_as<
+                                    PredecessorValue const&>> &&
+           std::same_as<
 							 Error,
 							 typename implementation::ExpectedTraits<std::remove_cvref_t<
 									 std::invoke_result_t<std::decay_t<Function>&,
-									                      PredecessorValue const&>>>::error_type>
+                                        PredecessorValue const&>>>::error_type>
 [[nodiscard]] auto dataflow_shared_leaf(
 		GraphContext<Executor, Observer> const& context,
 		NodeId node,
@@ -1088,13 +1199,16 @@ template <GraphExecutor Executor,
 	using Result = NodeResult<Value, Error>;
 	auto const predecessor_node = predecessor.node;
 
+	auto activity = context.begin_activity();
 	context.observe(GraphEventKind::edge, node, semantic, GraphEventOutcome::none,
 	                predecessor_node);
 	auto continuation =
 			[context, node, predecessor_node, semantic, weight,
-			 function = std::decay_t<Function>{std::forward<Function>(function)}](
+	     activity = std::move(activity),
+	     function = std::decay_t<Function>{std::forward<Function>(function)}](
 					hpx::shared_future<SharedNodeResult<PredecessorValue, Error>>
 							completed) mutable -> NodeTask<Value, Error> {
+		[[maybe_unused]] auto activity_completion = std::move(activity);
 		auto exceptional_failure = InfrastructureFailure{
 				.kind = InfrastructureFailureKind::unexpected_exception};
 		auto ready = [&]() -> SharedNodeResult<PredecessorValue, Error> const* {
@@ -1120,7 +1234,7 @@ template <GraphExecutor Executor,
 		return submit_leaf(
 				context, node, semantic, weight,
 				[function = std::move(function),
-				 immutable_value = std::move(immutable_value)]() mutable -> Body {
+		     immutable_value = std::move(immutable_value)]() mutable -> Body {
 					return std::invoke(function, *immutable_value);
 				});
 	};
@@ -1139,6 +1253,7 @@ template <GraphExecutor Executor,
 		SemanticNode semantic,
 		std::vector<IndexedNodeTask<Value, Error>> tasks)
 		-> NodeTask<std::vector<Value>, Error> {
+	auto activity = context.begin_activity();
 	std::ranges::sort(tasks, {}, &IndexedNodeTask<Value, Error>::node);
 	auto futures = std::vector<NodeTask<Value, Error>>{};
 	auto nodes = std::vector<NodeId>{};
@@ -1155,8 +1270,10 @@ template <GraphExecutor Executor,
 	return hpx::dataflow(
 			context.executor(),
 			hpx::unwrapping([context, join_node, semantic,
-			                 nodes = std::move(nodes)](auto completed) mutable
-			                    -> NodeResult<std::vector<Value>, Error> {
+	                     activity = std::move(activity),
+	                     nodes = std::move(nodes)](auto completed) mutable
+	                        -> NodeResult<std::vector<Value>, Error> {
+				[[maybe_unused]] auto activity_completion = std::move(activity);
 				context.observe(GraphEventKind::task_start, join_node, semantic);
 				try {
 					auto results = std::vector<NodeResult<Value, Error>>{};
@@ -1173,14 +1290,14 @@ template <GraphExecutor Executor,
 					auto selected = std::optional<std::size_t>{};
 					for (auto index = std::size_t{}; index < results.size(); ++index) {
 						if (!results[index] &&
-						    (!selected || results[index].error().node <
-						                      results[*selected].error().node)) {
+				        (!selected || results[index].error().node <
+				                          results[*selected].error().node)) {
 							selected = index;
 						}
 					}
 					if (selected) {
 						context.observe(GraphEventKind::task_finish, join_node, semantic,
-						                GraphEventOutcome::dependency_failure);
+				                    GraphEventOutcome::dependency_failure);
 						return std::unexpected(std::move(results[*selected].error()));
 					}
 
@@ -1190,11 +1307,11 @@ template <GraphExecutor Executor,
 							results, std::back_inserter(values),
 							[](auto& result) { return std::move(*result); });
 					context.observe(GraphEventKind::task_finish, join_node, semantic,
-					                GraphEventOutcome::success);
+			                    GraphEventOutcome::success);
 					return values;
 				} catch (...) {
 					context.observe(GraphEventKind::task_finish, join_node, semantic,
-					                GraphEventOutcome::infrastructure_failure);
+			                    GraphEventOutcome::infrastructure_failure);
 					return std::unexpected(IndexedFailure<Error>{
 							join_node, implementation::classify_current_exception()});
 				}
@@ -1253,13 +1370,13 @@ template <GraphExecutor Executor,
           typename TransientBytesFunction,
           typename Function>
 	requires std::invocable<std::decay_t<TransientBytesFunction> const&,
-	                        BlockSpec> &&
-	         std::same_as<
+                          BlockSpec> &&
+           std::same_as<
 							 std::invoke_result_t<std::decay_t<TransientBytesFunction> const&,
-							                      BlockSpec>,
+                                    BlockSpec>,
 							 std::size_t> &&
-	         std::invocable<std::decay_t<Function> const&, BlockSpec> &&
-	         implementation::ExpectedResult<
+           std::invocable<std::decay_t<Function> const&, BlockSpec> &&
+           implementation::ExpectedResult<
 							 std::invoke_result_t<std::decay_t<Function> const&, BlockSpec>>
 [[nodiscard]] auto submit_block_specs(
 		GraphContext<Executor, Observer> const& context,
@@ -1312,7 +1429,7 @@ template <GraphExecutor Executor,
 			auto const block = blocks[index];
 			tasks.emplace_back(
 					id, submit_leaf(context, id, leaf_semantic, transient_bytes[index],
-					                [owned_function, block]() -> Body {
+			                    [owned_function, block]() -> Body {
 														return std::invoke(*owned_function, block);
 													}));
 		}
@@ -1328,12 +1445,12 @@ template <GraphExecutor Executor,
           typename WeightFunction,
           typename Function>
 	requires std::invocable<std::decay_t<WeightFunction> const&, BlockSpec> &&
-	         std::same_as<
+           std::same_as<
 							 std::invoke_result_t<std::decay_t<WeightFunction> const&,
-							                      BlockSpec>,
+                                    BlockSpec>,
 							 std::size_t> &&
-	         std::invocable<std::decay_t<Function> const&, BlockSpec> &&
-	         implementation::ExpectedResult<
+           std::invocable<std::decay_t<Function> const&, BlockSpec> &&
+           implementation::ExpectedResult<
 							 std::invoke_result_t<std::decay_t<Function> const&, BlockSpec>>
 [[nodiscard]] auto submit_blocks(
 		GraphContext<Executor, Observer> const& context,

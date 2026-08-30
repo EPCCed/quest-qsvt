@@ -28,6 +28,7 @@
 #include <autodiff/forward/dual.hpp>
 #include <intervals.hpp>
 
+#include "detail/task_runtime.hpp"
 #include "qsp_utils.hpp"
 
 namespace qsp_tools::solvers {

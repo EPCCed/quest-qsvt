@@ -1,6 +1,7 @@
 #pragma once
 
 #include "conversion.hpp"
+#include "fft_lifecycle.hpp"
 
 namespace qsp_tools::polynomial {
 
@@ -77,10 +78,6 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 		return std::unexpected(PolynomialError::ResourceOverflow);
 	}
 
-	// FFT (unscaled both ways) + explicit 1/Nfft to be portable
-	Eigen::FFT<real_type> fft;
-	fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
-
 	Eigen::VectorX<complex_type> va(static_cast<Eigen::Index>(Nfft));
 	Eigen::VectorX<complex_type> vb(static_cast<Eigen::Index>(Nfft));
 	va.setZero();
@@ -108,13 +105,22 @@ auto multiply(Polynomial<Scalar, B> const& a, Polynomial<Scalar, B> const& b)
 
 	Eigen::VectorX<complex_type> fa(static_cast<Eigen::Index>(Nfft));
 	Eigen::VectorX<complex_type> fb(static_cast<Eigen::Index>(Nfft));
-	fft.fwd(fa, va);
-	fft.fwd(fb, vb);
-
-	Eigen::VectorX<complex_type> fc = (fa.array() * fb.array()).matrix();
-
+	Eigen::VectorX<complex_type> fc(static_cast<Eigen::Index>(Nfft));
 	Eigen::VectorX<complex_type> vc(static_cast<Eigen::Index>(Nfft));
-	fft.inv(vc, fc);
+	{
+		// Keep the complete local Eigen/FFTW engine lifetime under the shared
+		// lifecycle lock. Buffer packing and output conversion remain concurrent.
+#if defined(EIGEN_FFTW_DEFAULT)
+		auto fft_lifecycle_lock =
+				std::scoped_lock{utils::transform::fft_lifecycle::process_mutex()};
+#endif
+		Eigen::FFT<real_type> fft;
+		fft.SetFlag(Eigen::FFT<real_type>::Unscaled);
+		fft.fwd(fa, va);
+		fft.fwd(fb, vb);
+		fc = (fa.array() * fb.array()).matrix();
+		fft.inv(vc, fc);
+	}
 
 	real_type const invN = real_type(1) / real_type(Nfft);
 	vc *= invN;
