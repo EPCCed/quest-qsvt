@@ -94,8 +94,12 @@ CORRECTNESS_FIELDS = (
     "inlft_error_l2",
     "inlft_error_linf",
     "forward_error_linf",
+    "forward_reference_role",
     "gamma_count",
     "solver_response_linf",
+)
+FORWARD_REFERENCE_ROLES = frozenset(
+    {"mathematical_oracle", "regression_reference"}
 )
 TASK_POLICY_FIELDS = (
     "coefficient_cutoff",
@@ -198,6 +202,7 @@ _BUILD_KEYS = {
     "binary_sha256",
     "build_stamp_sha256",
     "instrumentation_kind",
+    "instrumentation_identity_sha256",
     "allocator_identity_sha256",
     "provenance",
 }
@@ -231,8 +236,6 @@ _BUILD_PROVENANCE_KEYS = {
     "vcpkg_target_triplet",
     "dependency_manifest_dir",
     "vcpkg_provenance",
-    "openmp_enabled",
-    "openmp_cmake_flag",
 }
 _VCPKG_PROVENANCE_KEYS = {
     "repository_root",
@@ -305,6 +308,7 @@ _PROFILER_KEYS = {
 _PROCESS_SHARD_KEYS = {"mpi_enabled", "rank", "size"}
 _EXECUTOR_KEYS = {
     "kind",
+    "hpx_version",
     "requested_workers",
     "effective_workers",
     "scheduler",
@@ -605,17 +609,6 @@ def _validate_provenance(value: Any, task_runtime: str, where: str) -> dict[str,
     for key in ("vcpkg_toolchain_file", "vcpkg_installed_dir", "dependency_manifest_dir"):
         _absolute_path(build[key], f"{where}.build.{key}")
     _string(build["vcpkg_target_triplet"], f"{where}.build.vcpkg_target_triplet")
-    expected_openmp = task_runtime == "openmp"
-    if _boolean(build["openmp_enabled"], f"{where}.build.openmp_enabled") != expected_openmp:
-        raise ValidationError(f"{where}.build.openmp_enabled disagrees with task_runtime")
-    expected_flag = (
-        "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
-        if expected_openmp
-        else "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON"
-    )
-    if build["openmp_cmake_flag"] != expected_flag:
-        raise ValidationError(f"{where}.build.openmp_cmake_flag must be {expected_flag}")
-
     vcpkg = _exact_keys(
         build["vcpkg_provenance"],
         _VCPKG_PROVENANCE_KEYS,
@@ -859,6 +852,10 @@ def _validate_build(
     if build["instrumentation_kind"] not in INSTRUMENTATION_KINDS:
         raise ValidationError(f"{where}.instrumentation_kind is unsupported")
     _hash(
+        build["instrumentation_identity_sha256"],
+        f"{where}.instrumentation_identity_sha256",
+    )
+    _hash(
         build["allocator_identity_sha256"],
         f"{where}.allocator_identity_sha256",
     )
@@ -871,6 +868,9 @@ def _validate_executor(value: Any, where: str) -> dict[str, Any]:
     if executor["kind"] not in EXECUTOR_KINDS:
         raise ValidationError(f"{where}.kind is unsupported")
     requested = executor["requested_workers"]
+    hpx_version = executor["hpx_version"]
+    if hpx_version is not None:
+        _string(hpx_version, f"{where}.hpx_version")
     if requested is not None:
         requested = _integer(requested, f"{where}.requested_workers", 1)
     effective = _integer(executor["effective_workers"], f"{where}.effective_workers", 1)
@@ -878,11 +878,19 @@ def _validate_executor(value: Any, where: str) -> dict[str, Any]:
         if executor[key] is not None:
             _string(executor[key], f"{where}.{key}")
     if executor["kind"] == "sequenced":
-        if requested is not None or effective != 1:
+        if hpx_version is not None or requested is not None or effective != 1:
             raise ValidationError(f"{where} sequenced execution must use one implicit worker")
         if executor["scheduler"] is not None or executor["pool"] is not None:
             raise ValidationError(f"{where} sequenced execution has no scheduler or pool")
-    elif requested is None or effective > requested:
+    elif executor["kind"] == "hpx":
+        if hpx_version is None or requested is None or requested != effective or effective < 2:
+            raise ValidationError(f"{where} HPX worker evidence is inconsistent")
+        if (
+            executor["scheduler"] != "local-priority-fifo"
+            or executor["pool"] != "default"
+        ):
+            raise ValidationError(f"{where} HPX scheduler policy is unsupported")
+    elif hpx_version is not None or requested is None or effective > requested:
         raise ValidationError(f"{where} parallel worker evidence is inconsistent")
     return executor
 
@@ -964,6 +972,12 @@ def _validate_run(
     }[build["task_runtime"]]
     if executor["kind"] not in allowed_executor_kinds:
         raise ValidationError(f"{where}.executor.kind disagrees with task_runtime")
+    runtime = build["provenance"]["runtime"]
+    if executor["kind"] == "hpx":
+        if runtime is None or executor["hpx_version"] != runtime["version"]:
+            raise ValidationError(
+                f"{where}.executor.hpx_version disagrees with the HPX build runtime"
+            )
     instrumentation = build["instrumentation_kind"]
     if instrumentation == "profiling" and record_kinds != ["profile"]:
         raise ValidationError(
@@ -1496,6 +1510,11 @@ def _validate_nullable_fields(
             _string(item, f"{where}.{field}")
         elif field == "admitted":
             _boolean(item, f"{where}.{field}")
+        elif field == "forward_reference_role":
+            if item not in FORWARD_REFERENCE_ROLES:
+                raise ValidationError(
+                    f"{where}.{field} must name a supported reference role"
+                )
         elif field in integer_fields:
             _integer(item, f"{where}.{field}")
         else:
@@ -1645,6 +1664,19 @@ def _validate_row(
             raise ValidationError(f"{where} median fields disagree with raw samples")
         if row["mad_ns"] != mad:
             raise ValidationError(f"{where}.mad_ns must be the unscaled MAD")
+        if scope == "forward_only":
+            if correctness["forward_error_linf"] is None:
+                raise ValidationError(
+                    f"{where}.correctness.forward_error_linf is required for forward_only"
+                )
+            if correctness["forward_reference_role"] is None:
+                raise ValidationError(
+                    f"{where}.correctness.forward_reference_role is required for forward_only"
+                )
+        elif correctness["forward_reference_role"] is not None:
+            raise ValidationError(
+                f"{where}.correctness.forward_reference_role must be null outside forward_only"
+            )
     else:
         _string(row["error_stage"], f"{where}.error_stage")
         _string(row["error_code"], f"{where}.error_code")

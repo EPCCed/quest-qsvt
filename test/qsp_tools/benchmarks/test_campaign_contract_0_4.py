@@ -23,6 +23,10 @@ class CampaignContract04Tests(unittest.TestCase):
             capabilities["native-current"]["scope_contract_ids"],
             list(contract.SCOPES),
         )
+        self.assertEqual(
+            capabilities["native-current"]["executor_kinds"],
+            ["sequenced", "hpx"],
+        )
         self.assertNotIn(
             "full_pipeline",
             {
@@ -54,6 +58,9 @@ class CampaignContract04Tests(unittest.TestCase):
             if item["id"] == "main-0.2"
         )
         self.assertEqual(native["capabilities"]["scope_contract_ids"], list(contract.SCOPES))
+        self.assertEqual(
+            native["capabilities"]["executor_kinds"], ["sequenced", "hpx"]
+        )
         self.assertEqual(
             main["capabilities"]["scope_contract_ids"],
             ["inverse_only", "forward_only"],

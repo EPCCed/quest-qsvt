@@ -1,10 +1,14 @@
 #pragma once
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <complex>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -52,11 +56,44 @@ struct Corpus {
 	std::vector<CorpusCase> cases;
 };
 
+// Authority changes how a finite comparison may be interpreted, not whether
+// the measured comparison is retained.
+enum class ForwardReferenceRole : std::uint8_t {
+	MathematicalOracle,
+	RegressionReference,
+};
+
+[[nodiscard]] inline constexpr auto forward_reference_role_name(
+		ForwardReferenceRole role) noexcept -> std::string_view {
+	switch (role) {
+		case ForwardReferenceRole::MathematicalOracle:
+			return "mathematical_oracle";
+		case ForwardReferenceRole::RegressionReference:
+			return "regression_reference";
+	}
+	return {};
+}
+
+template <std::ranges::input_range Range>
+	requires requires(std::ranges::range_reference_t<Range> coefficient) {
+		{ coefficient.real() } -> std::convertible_to<double>;
+		{ coefficient.imag() } -> std::convertible_to<double>;
+	}
+[[nodiscard]] inline auto finite_complex_coefficients(
+		Range&& coefficients) noexcept -> bool {
+	return std::ranges::all_of(
+			std::forward<Range>(coefficients), [](auto const& coefficient) {
+				return std::isfinite(static_cast<double>(coefficient.real())) &&
+				       std::isfinite(static_cast<double>(coefficient.imag()));
+			});
+}
+
 struct BenchMetrics {
 	std::optional<double> completion_error_l2;
 	std::optional<double> inlft_error_l2;
 	std::optional<double> inlft_error_linf;
 	std::optional<double> forward_error_linf;
+	std::optional<ForwardReferenceRole> forward_reference_role;
 	std::size_t gamma_count = 0;
 	std::optional<double> solver_response_linf;
 };
@@ -139,6 +176,7 @@ struct CorpusEvidence {
 
 struct ExecutorEvidence {
 	std::string kind = "sequenced";
+	std::optional<std::string> hpx_version;
 	std::optional<std::uint32_t> requested_workers;
 	std::uint32_t effective_workers = 1;
 	std::optional<std::string> scheduler;
@@ -166,6 +204,7 @@ struct CorrectnessEvidence {
 	std::optional<double> inlft_error_l2;
 	std::optional<double> inlft_error_linf;
 	std::optional<double> forward_error_linf;
+	std::optional<ForwardReferenceRole> forward_reference_role;
 	std::optional<std::uint64_t> gamma_count;
 	std::optional<double> solver_response_linf;
 };

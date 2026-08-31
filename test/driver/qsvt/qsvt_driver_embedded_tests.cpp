@@ -48,6 +48,7 @@ TEST_CASE("embedded workflow rejects every untyped classic JSON spelling",
 					.state_output = output_file,
 					.solution_output = std::nullopt,
 					.postselection = PostselectionMode::None,
+					.qsp_profile = std::nullopt,
 			};
 			CHECK(qsvt::driver::run_simulation(config) == EXIT_FAILURE);
 			CHECK_FALSE(std::filesystem::exists(output_file));
@@ -88,6 +89,7 @@ TEST_CASE("generalized workflow rejects both tagged classic phase types",
 					.state_output = output_file,
 					.solution_output = std::nullopt,
 					.postselection = PostselectionMode::None,
+					.qsp_profile = std::nullopt,
 			};
 			CHECK(qsvt::driver::run_simulation(config) == EXIT_FAILURE);
 			CHECK_FALSE(std::filesystem::exists(output_file));

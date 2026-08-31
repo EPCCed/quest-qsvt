@@ -1,14 +1,19 @@
 #pragma once
 
+#include "qsp_pipeline_nodes.hpp"
+
 #include <hpx/modules/async_combinators.hpp>
 #include <hpx/modules/executors.hpp>
 #include <hpx/modules/futures.hpp>
 
 #include <algorithm>
 #include <atomic>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -19,6 +24,7 @@
 #include <variant>
 #include <vector>
 
+/** @cond INTERNAL */
 namespace qsp_tools::solvers::detail {
 
 namespace nlft_graph = nlft::details::nlft_graph_implementation;
@@ -380,9 +386,9 @@ template <PipelineReal Real>
 			return stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
 			                           cause);
 		case weiss::Error::InvalidPolynomial:
-		case weiss::Error::InsufficientContractivityMargin:
 			return stage_failure<Real>(PipelineFailureCode::non_contractive_target,
 			                           cause);
+		case weiss::Error::InsufficientContractivityMargin:
 		case weiss::Error::NotConverged:
 			return stage_failure<Real>(PipelineFailureCode::convergence_failure,
 			                           cause);
@@ -909,8 +915,16 @@ template <graph::GraphExecutor Executor,
 	auto data = std::move(ready.data);
 	auto const direct_node =
 			graph::NodeId{.stage = graph::StageId::reconstruction, .index = 3};
-	auto direct = graph::submit_leaf(
-			context, direct_node, graph::SemanticNode::reconstruction_certified, 0,
+	auto direct = graph::submit_leaf_with_completion_metrics(
+			context, direct_node, graph::SemanticNode::reconstruction_certified,
+			graph::transient_resource_metrics(0),
+			[](auto const& result) noexcept -> graph::GraphEventMetrics {
+				if (!result || !result->direct) {
+					return {};
+				}
+				return {.logical_work = result->direct->plan().work(),
+				        .has_logical_work = true};
+			},
 			[data]() -> std::expected<ReconstructionBranch<Real>,
 			                          PipelineStageFailure<Real>> {
 				auto certified =
@@ -1146,11 +1160,22 @@ template <graph::GraphExecutor Executor,
 	if constexpr (Route == PipelineRoute::phases) {
 		auto const lowering_node =
 				graph::NodeId{.stage = graph::StageId::lowering, .index = 0};
-		auto lowered = graph::dataflow_leaf(
-				context, lowering_node, graph::SemanticNode::phase_lowering, 0,
+		auto lowered = graph::dataflow_leaf_with_completion_metrics(
+				context, lowering_node, graph::SemanticNode::phase_lowering,
+				graph::transient_resource_metrics(0),
 				graph::IndexedNodeTask<CertifiedReflection<Real>,
 				                       PipelineStageFailure<Real>>{
 						reconstruction_node, std::move(reconstruction)},
+				[](auto const& result) noexcept -> graph::GraphEventMetrics {
+					if (!result) {
+						return {};
+					}
+					auto const work =
+							checked_multiply(result->phases.values().size(), std::size_t{3});
+					return work ? graph::GraphEventMetrics{.logical_work = *work,
+					                                       .has_logical_work = true}
+					            : graph::GraphEventMetrics{};
+				},
 				[](CertifiedReflection<Real>&& reflection)
 						-> std::expected<LoweredPhaseState<Real>,
 						                 PipelineStageFailure<Real>> {
@@ -1171,12 +1196,20 @@ template <graph::GraphExecutor Executor,
 				});
 		auto const phase_certificate_node =
 				graph::NodeId{.stage = graph::StageId::lowering, .index = 1};
-		auto phase_certificate = graph::dataflow_leaf(
+		auto phase_certificate = graph::dataflow_leaf_with_completion_metrics(
 				context, phase_certificate_node,
-				graph::SemanticNode::reconstruction_certified, 0,
+				graph::SemanticNode::reconstruction_certified,
+				graph::transient_resource_metrics(0),
 				graph::IndexedNodeTask<LoweredPhaseState<Real>,
 				                       PipelineStageFailure<Real>>{lowering_node,
 				                                                   std::move(lowered)},
+				[](auto const& result) noexcept -> graph::GraphEventMetrics {
+					if (!result) {
+						return {};
+					}
+					return {.logical_work = result->phase_certificate.plan().work(),
+					        .has_logical_work = true};
+				},
 				[](LoweredPhaseState<Real>&& state)
 						-> std::expected<CertifiedPhaseState<Real>,
 						                 PipelineStageFailure<Real>> {
@@ -1267,11 +1300,22 @@ template <graph::GraphExecutor Executor,
 	} else {
 		auto const lowering_node =
 				graph::NodeId{.stage = graph::StageId::lowering, .index = 0};
-		auto lowered = graph::dataflow_leaf(
-				context, lowering_node, graph::SemanticNode::control_lowering, 0,
+		auto lowered = graph::dataflow_leaf_with_completion_metrics(
+				context, lowering_node, graph::SemanticNode::control_lowering,
+				graph::transient_resource_metrics(0),
 				graph::IndexedNodeTask<CertifiedReflection<Real>,
 				                       PipelineStageFailure<Real>>{
 						reconstruction_node, std::move(reconstruction)},
+				[](auto const& result) noexcept -> graph::GraphEventMetrics {
+					if (!result) {
+						return {};
+					}
+					auto const work =
+							checked_multiply(result->controls.gates.size(), std::size_t{5});
+					return work ? graph::GraphEventMetrics{.logical_work = *work,
+					                                       .has_logical_work = true}
+					            : graph::GraphEventMetrics{};
+				},
 				[](CertifiedReflection<Real>&& reflection)
 						-> std::expected<LoweredControlState<Real>,
 						                 PipelineStageFailure<Real>> {
@@ -1339,11 +1383,24 @@ struct PipelineBuilder<FunctionPhaseRequest<Real, Callable>> final {
 				});
 		auto const approximation_node =
 				graph::NodeId{.stage = graph::StageId::approximation, .index = 0};
-		auto approximation = graph::dataflow_leaf(
+		auto approximation = graph::dataflow_leaf_with_completion_metrics(
 				context, approximation_node, graph::SemanticNode::remez_approximation,
-				0,
+				graph::transient_resource_metrics(0),
 				graph::IndexedNodeTask<Request, PipelineStageFailure<Real>>{
 						validation_node, std::move(validation)},
+				[](auto const& result) noexcept -> graph::GraphEventMetrics {
+					if (!result) {
+						return {};
+					}
+					auto const& work = result->report.work();
+					auto total =
+							checked_add(work.linear_solves(), work.point_evaluations());
+					total = total ? checked_add(*total, work.interval_evaluations())
+					              : std::nullopt;
+					return total ? graph::GraphEventMetrics{.logical_work = *total,
+					                                        .has_logical_work = true}
+					             : graph::GraphEventMetrics{};
+				},
 				[](Request&& owned)
 						-> std::expected<FunctionApproximationState<Request>,
 						                 PipelineStageFailure<Real>> {
@@ -1504,71 +1561,115 @@ struct PipelineBuilder<PolynomialControlRequest<Polynomial>> final
     : PolynomialPipelineBuilder<PolynomialControlRequest<Polynomial>,
                                 PipelineRoute::controls> {};
 
-}  // namespace qsp_tools::solvers::detail
-
-namespace qsp_tools::solvers {
-
-template <detail::graph::GraphExecutor Executor, QSPPipelineRequest Request>
-[[nodiscard]] auto submit_qsp(Executor executor, Request request)
+/**
+ * Submit an ordinary QSP pipeline into an existing graph context.
+ *
+ * Build-tree drivers use this installed-internal seam to select a compile-time
+ * observer without adding profiler types or overloads to the public API. The
+ * context remains the sole owner of the executor, observer, fenv, admission
+ * state, and graph identity.
+ */
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          QSPPipelineRequest Request>
+[[nodiscard]] auto submit_qsp_on_context(
+		graph::GraphContext<Executor, Observer> const& context,
+		Request request)
 		-> hpx::future<PipelineResult<typename Request::real_type>> {
 	using Real = typename Request::real_type;
 	using Result = PipelineResult<Real>;
 	try {
-		auto const instance = detail::PipelineBuilder<Request>::instance(request);
+		auto const validation =
+				graph::NodeId{.stage = graph::StageId::validation, .index = 0};
+		auto seal = make_pipeline_root_seal<Real>(context, validation);
+		auto failure_root = validation;
+		try {
+			auto root = PipelineBuilder<Request>::submit(context, std::move(request));
+			failure_root = root.node;
+			bind_pipeline_root(std::move(root), seal.state, seal.construction);
+		} catch (...) {
+			seal.record_failure(failure_root,
+			                    graph::implementation::classify_current_exception());
+		}
+		return std::move(seal.public_result);
+	} catch (...) {
+		auto const cause = graph::implementation::classify_current_exception();
+		return hpx::make_ready_future(Result{std::unexpected(
+				PipelineFailure<Real>{{.stage = PipelineStage::validation, .index = 0},
+				                      infrastructure_code(cause.kind),
+				                      PipelineInfrastructureFailure{
+																	.kind = map_infrastructure_kind(cause.kind),
+																	.requested = cause.requested,
+																	.available = cause.available}})});
+	}
+}
+
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          QSPPipelineRequest Request>
+[[nodiscard]] auto submit_qsp_observed(Executor executor,
+                                       Request request,
+                                       graph::RootDescriptor root,
+                                       std::size_t requested_workers,
+                                       std::size_t effective_workers,
+                                       Observer observer)
+		-> hpx::future<PipelineResult<typename Request::real_type>> {
+	using Real = typename Request::real_type;
+	using Result = PipelineResult<Real>;
+	try {
+		root.instance = PipelineBuilder<Request>::instance(request);
+		root.route = static_cast<std::uint64_t>(Request::route);
 		auto const options = request.options();
-		auto const workers = detail::nlft_graph::executor_worker_count(executor);
-		auto context = detail::graph::make_graph_context(
-				std::move(executor),
-				detail::graph::RootDescriptor{
-						.domain = std::uint64_t{0x51535050495045ULL},
-						.instance = instance,
-						.attempt = 0,
-						.route = static_cast<std::uint64_t>(Request::route)},
-				workers, workers,
-				detail::graph::GraphOptions{
-						.transient_workspace_capacity =
-								options.max_graph_transient_workspace_bytes});
+		auto context = graph::make_graph_context(
+				std::move(executor), root, requested_workers, effective_workers,
+				graph::GraphOptions{.transient_workspace_capacity =
+				                        options.max_graph_transient_workspace_bytes},
+				std::move(observer));
 		if (!context) {
 			auto const& cause = context.error();
 			return hpx::make_ready_future(
 					Result{std::unexpected(PipelineFailure<Real>{
 							{.stage = PipelineStage::validation, .index = 0},
-							detail::infrastructure_code(cause.kind),
+							infrastructure_code(cause.kind),
 							PipelineInfrastructureFailure{
-									.kind = detail::map_infrastructure_kind(cause.kind),
+									.kind = map_infrastructure_kind(cause.kind),
 									.requested = cause.requested,
 									.available = cause.available}})});
 		}
-		auto const validation = detail::graph::NodeId{
-				.stage = detail::graph::StageId::validation, .index = 0};
-		auto seal = detail::make_pipeline_root_seal<Real>(*context, validation);
-		auto failure_root = validation;
-		try {
-			auto root = detail::PipelineBuilder<Request>::submit(*context,
-			                                                     std::move(request));
-			failure_root = root.node;
-			detail::bind_pipeline_root(std::move(root), seal.state,
-			                           seal.construction);
-		} catch (...) {
-			seal.record_failure(
-					failure_root,
-					detail::graph::implementation::classify_current_exception());
-		}
-		return std::move(seal.public_result);
+		return submit_qsp_on_context(*context, std::move(request));
 	} catch (...) {
-		auto const cause =
-				detail::graph::implementation::classify_current_exception();
-		return hpx::make_ready_future(Result{std::unexpected(PipelineFailure<Real>{
-				{.stage = PipelineStage::validation, .index = 0},
-				detail::infrastructure_code(cause.kind),
-				PipelineInfrastructureFailure{
-						.kind = detail::map_infrastructure_kind(cause.kind),
-						.requested = cause.requested,
-						.available = cause.available}})});
+		auto const cause = graph::implementation::classify_current_exception();
+		return hpx::make_ready_future(Result{std::unexpected(
+				PipelineFailure<Real>{{.stage = PipelineStage::validation, .index = 0},
+				                      infrastructure_code(cause.kind),
+				                      PipelineInfrastructureFailure{
+																	.kind = map_infrastructure_kind(cause.kind),
+																	.requested = cause.requested,
+																	.available = cause.available}})});
 	}
 }
 
-template <detail::graph::GraphExecutor Executor, QSPPipelineRequest Request>
+}  // namespace qsp_tools::solvers::detail
+/** @endcond */
+
+namespace qsp_tools::solvers {
+
+template <qsp_tools::execution::QSPExecutor Executor,
+          QSPPipelineRequest Request>
+[[nodiscard]] auto submit_qsp(Executor executor, Request request)
+		-> hpx::future<PipelineResult<typename Request::real_type>> {
+	auto const workers = detail::nlft_graph::executor_worker_count(executor);
+	return detail::submit_qsp_observed(
+			std::move(executor), std::move(request),
+			detail::graph::RootDescriptor{
+					.domain = std::uint64_t{0x51535050495045ULL},
+					.attempt = 0,
+					.route = static_cast<std::uint64_t>(Request::route)},
+			workers, workers, detail::graph::NoopObserver{});
+}
+
+template <qsp_tools::execution::QSPExecutor Executor,
+          QSPPipelineRequest Request>
 [[nodiscard]] auto run_qsp(Executor executor, Request request)
 		-> PipelineResult<typename Request::real_type> {
 	return submit_qsp(std::move(executor), std::move(request)).get();

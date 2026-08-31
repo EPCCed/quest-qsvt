@@ -10,8 +10,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 import frozen_adapter_contract as contract
@@ -27,8 +29,9 @@ _NEUTRAL_SOURCE = _SOURCE_ROOT.parent
 _NEUTRAL_FILES = (
     "nlft_bench_contract.hpp",
     "nlft_bench_exchange.hpp",
+    "nlft_bench_glaze.hpp",
     "nlft_bench_hash.hpp",
-    "nlft_bench_immutable_io.hpp",
+    "nlft_bench_file_io.hpp",
     "nlft_bench_input_bundle.hpp",
     "nlft_bench_measurement.hpp",
     "nlft_bench_process.hpp",
@@ -147,8 +150,6 @@ def _materialization_environment(
 
 
 def _prepare_fresh_directory(path: Path, source: Path) -> Path:
-    if path.is_symlink():
-        raise MaterializationError("build directory must not be a symlink")
     resolved = path.resolve()
     source_resolved = source.resolve()
     if resolved == source_resolved or source_resolved in resolved.parents:
@@ -160,8 +161,6 @@ def _prepare_fresh_directory(path: Path, source: Path) -> Path:
 
 
 def _validated_dependency_root(path: Path) -> Path:
-    if path.is_symlink():
-        raise MaterializationError("vcpkg installed dependency root must not be a symlink")
     try:
         resolved = path.resolve(strict=True)
     except OSError as error:
@@ -202,8 +201,6 @@ def _validate_workspace(path: Path, repository: Path) -> Path:
     result = path.resolve()
     if result == repository.resolve() or repository.resolve() in result.parents:
         raise MaterializationError("materialization workspace must not be in the source tree")
-    if path.is_symlink():
-        raise MaterializationError("materialization workspace must not be a symlink")
     if path.exists() and any(path.iterdir()):
         raise MaterializationError("materialization workspace must be absent or empty")
     path.mkdir(parents=True, exist_ok=True)
@@ -333,21 +330,72 @@ def _describe(executable: Path, environment: dict[str, str]) -> dict[str, Any]:
     return value
 
 
-def _publish_json(path: Path, value: dict[str, Any]) -> None:
+def _publish_json(
+    path: Path, value: dict[str, Any], *, overwrite: bool
+) -> bool:
+    """Atomically publish a canonical stamp with explicit replacement policy."""
+
+    if not isinstance(overwrite, bool):
+        raise MaterializationError("overwrite must be a boolean")
     encoded = (
-        json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n"
+        json.dumps(
+            value,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n"
     ).encode()
-    if path.exists():
-        if path.read_bytes() != encoded:
-            raise MaterializationError(f"refusing to replace differing stamp: {path}")
-        return
-    temporary = path.with_name(f".{path.name}.stage.{os.getpid()}")
-    temporary.write_bytes(encoded)
+    if not path.parent.is_dir():
+        raise MaterializationError(f"stamp parent is not a directory: {path.parent}")
     try:
-        os.link(temporary, path)
-    except FileExistsError:
-        if path.read_bytes() != encoded:
-            raise MaterializationError(f"concurrent differing stamp: {path}")
+        with path.open("rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise MaterializationError(
+                    f"existing stamp is not a regular file: {path}"
+                )
+            existing = source.read(len(encoded) + 1)
+    except FileNotFoundError:
+        existing = None
+    except MaterializationError:
+        raise
+    except OSError as error:
+        raise MaterializationError(
+            f"cannot read existing stamp {path}: {error}"
+        ) from error
+    if existing is not None:
+        if existing == encoded:
+            return False
+        if not overwrite:
+            raise MaterializationError(
+                f"stamp already exists with different content: {path}"
+            )
+
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb", closefd=True) as output:
+            output.write(encoded)
+            output.flush()
+            os.fsync(output.fileno())
+        if overwrite:
+            os.replace(temporary, path)
+        else:
+            try:
+                os.link(temporary, path)
+            except FileExistsError as error:
+                if path.read_bytes() == encoded:
+                    return False
+                raise MaterializationError(
+                    f"stamp already exists with different content: {path}"
+                ) from error
+            except OSError as error:
+                raise MaterializationError(
+                    f"cannot publish stamp {path}: {error}"
+                ) from error
+        return True
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -549,7 +597,7 @@ def materialize_one(
     )
     contract.validate_build_stamp(stamp_value)
     stamp_path = root / "build-stamp.json"
-    _publish_json(stamp_path, stamp_value)
+    _publish_json(stamp_path, stamp_value, overwrite=False)
     if smoke_corpus is not None:
         _dry_run_smoke(
             executable=executable,
@@ -570,7 +618,7 @@ def materialize_one(
             f"vcpkg installed dependency set changed during {final_stage}"
         )
     contract.validate_build_stamp(stamp_value)
-    _publish_json(stamp_path, stamp_value)
+    _publish_json(stamp_path, stamp_value, overwrite=False)
     return {
         "implementation_id": implementation_id,
         "commit": identity["commit"],

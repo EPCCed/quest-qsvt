@@ -24,8 +24,8 @@
 
 #include <glaze/glaze.hpp>
 
-#include "nlft_bench_contract.hpp"
-#include "nlft_bench_immutable_io.hpp"
+#include "nlft_bench_file_io.hpp"
+#include "nlft_bench_glaze.hpp"
 
 namespace test::nlft_bench::process {
 
@@ -111,8 +111,11 @@ struct RequestShape {
 
 struct ChildExecutorEvidence {
 	std::string kind;
+	std::optional<std::string> hpx_version;
 	std::optional<std::uint32_t> requested_workers;
 	std::uint32_t observed_workers = 0;
+	std::optional<std::string> scheduler;
+	std::optional<std::string> pool;
 	constexpr auto operator==(ChildExecutorEvidence const&) const
 			-> bool = default;
 };
@@ -128,6 +131,7 @@ struct ChildCorrectnessEvidence {
 	std::optional<double> inlft_error_l2;
 	std::optional<double> inlft_error_linf;
 	std::optional<double> forward_error_linf;
+	std::optional<ForwardReferenceRole> forward_reference_role;
 	std::optional<std::uint64_t> gamma_count;
 	std::optional<double> solver_response_linf;
 	constexpr auto operator==(ChildCorrectnessEvidence const&) const
@@ -168,7 +172,7 @@ struct ChildEvidence {
 		-> bool {
 	return value.size() == 64 && std::ranges::all_of(value, [](char character) {
 					 return (character >= '0' && character <= '9') ||
-		              (character >= 'a' && character <= 'f');
+					        (character >= 'a' && character <= 'f');
 				 });
 }
 
@@ -204,8 +208,11 @@ struct ChildEvidence {
 			return std::unexpected("sequenced executor evidence is inconsistent");
 		}
 		return ChildExecutorEvidence{.kind = "sequenced",
+		                             .hpx_version = std::nullopt,
 		                             .requested_workers = std::nullopt,
-		                             .observed_workers = 1};
+		                             .observed_workers = 1,
+		                             .scheduler = std::nullopt,
+		                             .pool = std::nullopt};
 	}
 	if (requested.kind != "openmp") {
 		return std::unexpected("RSS observation executor is unsupported");
@@ -226,8 +233,11 @@ struct ChildEvidence {
 				"initialized OpenMP team disagrees with run evidence");
 	}
 	return ChildExecutorEvidence{.kind = "openmp",
+	                             .hpx_version = std::nullopt,
 	                             .requested_workers = requested.requested_workers,
-	                             .observed_workers = observed};
+	                             .observed_workers = observed,
+	                             .scheduler = requested.scheduler,
+	                             .pool = requested.pool};
 #else
 	return std::unexpected("OpenMP RSS observation is not compiled");
 #endif
@@ -241,6 +251,9 @@ inline auto refresh_unavailable_evidence(ChildEvidence& child) -> void {
 		}
 	};
 	add("executor.requested_workers", child.executor.requested_workers);
+	add("executor.hpx_version", child.executor.hpx_version);
+	add("executor.scheduler", child.executor.scheduler);
+	add("executor.pool", child.executor.pool);
 	if (child.affinity.cpus.empty()) {
 		missing.emplace_back("affinity.cpus");
 	}
@@ -255,6 +268,8 @@ inline auto refresh_unavailable_evidence(ChildEvidence& child) -> void {
 	    child.correctness.evidence.inlft_error_linf);
 	add("correctness.evidence.forward_error_linf",
 	    child.correctness.evidence.forward_error_linf);
+	add("correctness.evidence.forward_reference_role",
+	    child.correctness.evidence.forward_reference_role);
 	add("correctness.evidence.gamma_count",
 	    child.correctness.evidence.gamma_count);
 	add("correctness.evidence.solver_response_linf",
@@ -274,7 +289,8 @@ inline auto refresh_unavailable_evidence(ChildEvidence& child) -> void {
 	    !valid_sha256(child.timed_input_sha256) ||
 	    !valid_sha256(child.input_inventory_sha256) ||
 	    !valid_sha256(child.environment_sha256) || child.setup_status != "ok" ||
-	    (child.executor.kind != "sequenced" && child.executor.kind != "openmp") ||
+	    (child.executor.kind != "sequenced" && child.executor.kind != "openmp" &&
+	     child.executor.kind != "hpx") ||
 	    child.executor.observed_workers == 0 ||
 	    child.affinity.kind != "cpu-set" || child.affinity.cpus.empty()) {
 		return std::unexpected("RSS child evidence identity is invalid");
@@ -285,10 +301,17 @@ inline auto refresh_unavailable_evidence(ChildEvidence& child) -> void {
 		return std::unexpected("RSS child affinity CPUs must be sorted and unique");
 	}
 	if ((child.executor.kind == "sequenced" &&
-	     (child.executor.requested_workers ||
+	     (child.executor.requested_workers || child.executor.hpx_version ||
+	      child.executor.scheduler || child.executor.pool ||
 	      child.executor.observed_workers != 1)) ||
 	    (child.executor.kind == "openmp" &&
-	     (!child.executor.requested_workers ||
+	     (child.executor.hpx_version || !child.executor.requested_workers ||
+	      !child.executor.scheduler || !child.executor.pool ||
+	      *child.executor.requested_workers !=
+	          child.executor.observed_workers)) ||
+	    (child.executor.kind == "hpx" &&
+	     (!child.executor.hpx_version || !child.executor.requested_workers ||
+	      !child.executor.scheduler || !child.executor.pool ||
 	      *child.executor.requested_workers !=
 	          child.executor.observed_workers))) {
 		return std::unexpected("RSS child executor evidence is inconsistent");
@@ -296,14 +319,20 @@ inline auto refresh_unavailable_evidence(ChildEvidence& child) -> void {
 	auto const control = child.observation_role == "control";
 	auto const metric_values =
 			std::array{child.correctness.evidence.completion_error_l2,
-	               child.correctness.evidence.inlft_error_l2,
-	               child.correctness.evidence.inlft_error_linf,
-	               child.correctness.evidence.forward_error_linf,
-	               child.correctness.evidence.solver_response_linf};
+			           child.correctness.evidence.inlft_error_l2,
+			           child.correctness.evidence.inlft_error_linf,
+			           child.correctness.evidence.forward_error_linf,
+			           child.correctness.evidence.solver_response_linf};
 	if (std::ranges::any_of(metric_values, [](auto const& value) {
 				return value && (!std::isfinite(*value) || *value < 0.0);
 			})) {
 		return std::unexpected("RSS child correctness metric is invalid");
+	}
+	if (child.correctness.evidence.forward_reference_role &&
+	    forward_reference_role_name(
+					*child.correctness.evidence.forward_reference_role)
+	        .empty()) {
+		return std::unexpected("RSS child forward reference role is invalid");
 	}
 	if (control && (child.execution_count != 0 || child.validation_count != 0 ||
 	                child.correctness.passed || child.correctness.error_stage ||
@@ -311,7 +340,8 @@ inline auto refresh_unavailable_evidence(ChildEvidence& child) -> void {
 	                std::ranges::any_of(
 											metric_values,
 											[](auto const& value) { return value.has_value(); }) ||
-	                child.correctness.evidence.gamma_count)) {
+	                child.correctness.evidence.gamma_count ||
+	                child.correctness.evidence.forward_reference_role)) {
 		return std::unexpected("RSS control evidence executed numerical work");
 	}
 	if (!control && (child.execution_count != 1 || child.validation_count != 1 ||
@@ -325,6 +355,12 @@ inline auto refresh_unavailable_evidence(ChildEvidence& child) -> void {
 	if (!control && *child.correctness.passed &&
 	    !child.correctness.evidence.gamma_count) {
 		return std::unexpected("successful RSS correctness lacks gamma_count");
+	}
+	if (!control && *child.correctness.passed &&
+	    ((child.scope_id == "forward_only") !=
+	     child.correctness.evidence.forward_reference_role.has_value())) {
+		return std::unexpected(
+				"successful RSS forward reference role disagrees with scope");
 	}
 	if (!control && !*child.correctness.passed &&
 	    (!child.correctness.error_stage ||
@@ -354,7 +390,8 @@ inline auto refresh_unavailable_evidence(ChildEvidence& child) -> void {
 	if (!encoded) {
 		return std::unexpected(encoded.error());
 	}
-	auto published = immutable_io::publish_no_clobber(path, *encoded);
+	auto published =
+			file_io::write_atomic(path, *encoded, file_io::Overwrite::Yes);
 	return published ? std::expected<void, std::string>{}
 	                 : std::expected<void, std::string>{std::unexpected(
 												 "failed to publish RSS child evidence")};
@@ -369,10 +406,16 @@ struct meta<test::nlft_bench::process::ChildExecutorEvidence> {
 	using T = test::nlft_bench::process::ChildExecutorEvidence;
 	static constexpr auto value = object("kind",
 	                                     &T::kind,
+	                                     "hpx_version",
+	                                     &T::hpx_version,
 	                                     "requested_workers",
 	                                     &T::requested_workers,
 	                                     "observed_workers",
-	                                     &T::observed_workers);
+	                                     &T::observed_workers,
+	                                     "scheduler",
+	                                     &T::scheduler,
+	                                     "pool",
+	                                     &T::pool);
 };
 
 template <>
@@ -392,6 +435,8 @@ struct meta<test::nlft_bench::process::ChildCorrectnessEvidence> {
 	                                     &T::inlft_error_linf,
 	                                     "forward_error_linf",
 	                                     &T::forward_error_linf,
+	                                     "forward_reference_role",
+	                                     &T::forward_reference_role,
 	                                     "gamma_count",
 	                                     &T::gamma_count,
 	                                     "solver_response_linf",
@@ -475,7 +520,7 @@ namespace test::nlft_bench::process {
 	auto child = ChildEvidence{};
 	auto error =
 			glz::read<glz::opts{.error_on_unknown_keys = true,
-	                        .error_on_missing_keys = true}>(child, encoded);
+			                    .error_on_missing_keys = true}>(child, encoded);
 	if (error) {
 		return std::unexpected(glz::format_error(error, encoded));
 	}

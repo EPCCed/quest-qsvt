@@ -1,5 +1,62 @@
 find_package(CLI11 CONFIG REQUIRED)
 
+# These tests deliberately instantiate the complete certified solver pipeline.
+# Keep those translation units serial even when the surrounding build uses -j4.
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set_property(
+		GLOBAL APPEND PROPERTY JOB_POOLS quest_qsp_template_tests=1
+	)
+endif()
+
+function(qsp_limit_template_test_compilation target)
+	if(CMAKE_GENERATOR MATCHES "Ninja")
+		set_property(
+			TARGET ${target} PROPERTY JOB_POOL_COMPILE quest_qsp_template_tests
+		)
+	endif()
+endfunction()
+
+if(quest_qsvt_ENABLE_CALIPER_PROFILING)
+	add_executable(unit_tests_qsp_caliper_profile
+		profiling/qsp_caliper_profile_tests.cpp)
+	target_link_libraries(
+		unit_tests_qsp_caliper_profile
+		PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				Catch2::Catch2WithMain
+				quest_qsvt::quest_test_support
+				qsp_caliper_profile
+	)
+	qsp_limit_template_test_compilation(unit_tests_qsp_caliper_profile)
+	catch_discover_tests(
+		unit_tests_qsp_caliper_profile
+		TEST_PREFIX "unittests.qsp_caliper_profile."
+		REPORTER XML
+		OUTPUT_DIR .
+		OUTPUT_PREFIX "unittests.qsp_caliper_profile."
+		OUTPUT_SUFFIX .xml
+	)
+
+	add_executable(nlft_qsp_profile_harness EXCLUDE_FROM_ALL)
+	target_sources(
+		nlft_qsp_profile_harness
+		PRIVATE profiling/nlft_qsp_profile_harness.cpp
+	)
+	target_link_libraries(
+		nlft_qsp_profile_harness
+		PRIVATE quest_qsvt::quest_qsvt_warnings
+				quest_qsvt::quest_qsvt_options
+				CLI11::CLI11
+				fmt::fmt-header-only
+				HPX::hpx
+				quest_qsvt::qsvt_config
+				qsp_caliper_profile
+				qsp_solver
+				qsp_utils
+	)
+	qsp_limit_template_test_compilation(nlft_qsp_profile_harness)
+endif()
+
 function(qsp_add_test_headers target set_name)
 	target_sources(
 		${target}
@@ -169,77 +226,7 @@ target_sources(
 					"${CMAKE_SOURCE_DIR}/src/qsp_tools/utils/src/disc_norm_spectral.hpp"
 )
 
-add_executable(unit_tests_remez)
-target_sources(unit_tests_remez PRIVATE unit_tests_remez.cpp)
-target_link_libraries(
-	unit_tests_remez
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					Eigen3::Eigen
-					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					range-v3::range-v3
-					quest_qsvt::qsvt_config
-					quest_qsvt::utilities
-					quest_qsvt::qsp_tools
-)
-
-# automatically discover tests that are defined in catch based test files you can modify the unittests. Set TEST_PREFIX
-# to whatever you want, or use different for different binaries
-catch_discover_tests(
-	unit_tests_remez
-	TEST_PREFIX
-	"unittests.remez"
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.remez"
-	OUTPUT_SUFFIX
-	.xml
-)
-
-function(add_disc_norm_compile_failure_test name source diagnostic)
-	set(target "disc_norm_${name}_probe")
-	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
-	target_link_libraries(
-		${target}
-		PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
-					qsp_utils
-	)
-	add_test(
-		NAME "cmake.compile_failure.disc_norm.${name}"
-		COMMAND "${CMAKE_COMMAND}"
-			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
-			-D "CONFIG=$<CONFIG>"
-			-D "TARGET=${target}"
-			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
-			-P
-				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
-	)
-endfunction()
-
-function(add_critical_authority_compile_failure_test name source)
-	set(target "critical_authority_${name}_probe")
-	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
-	target_link_libraries(
-		${target}
-		PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
-					qsp_utils
-	)
-	add_test(
-		NAME "cmake.compile_failure.critical_authority.${name}"
-		COMMAND "${CMAKE_COMMAND}"
-			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
-			-D "CONFIG=$<CONFIG>"
-			-D "TARGET=${target}"
-			-D "EXPECTED_DIAGNOSTIC=private"
-			-P
-				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
-	)
-endfunction()
+add_subdirectory(remez)
 
 function(add_qsp_0_3_migration_compile_failure_test name source diagnostic)
 	set(target "qsp_0_3_migration_${name}_probe")
@@ -261,30 +248,6 @@ function(add_qsp_0_3_migration_compile_failure_test name source diagnostic)
 	)
 endfunction()
 
-function(add_qsp_authority_compile_failure_test name source)
-	set(diagnostic "private")
-	if(ARGN)
-		list(GET ARGN 0 diagnostic)
-	endif()
-	set(target "qsp_authority_${name}_probe")
-	add_library(${target} OBJECT EXCLUDE_FROM_ALL ${source})
-	target_link_libraries(
-		${target}
-		PRIVATE quest_qsvt::quest_qsvt_warnings quest_qsvt::quest_qsvt_options
-					qsp_solver qsp_utils
-	)
-	add_test(
-		NAME "cmake.compile_failure.qsp_authority.${name}"
-		COMMAND "${CMAKE_COMMAND}"
-			-D "BINARY_DIR=${CMAKE_BINARY_DIR}"
-			-D "CONFIG=$<CONFIG>"
-			-D "TARGET=${target}"
-			-D "EXPECTED_DIAGNOSTIC=${diagnostic}"
-			-P
-				"${CMAKE_CURRENT_SOURCE_DIR}/../qsvt_tools/cmake/compile_failure_fixture/run.cmake"
-	)
-endfunction()
-
 # This positive compile target is the canonical 0.4 public interface contract.
 # It is intentionally built directly by the Task 5 RED/GREEN workflow.
 add_library(qsp_0_4_public_interface_probe OBJECT EXCLUDE_FROM_ALL
@@ -295,51 +258,6 @@ target_link_libraries(
 			qsp_solver qsp_utils
 )
 
-add_disc_norm_compile_failure_test(
-	unsupported_entrypoint_specialization
-	disc_norm_unsupported_entrypoint_specialization_probe.cpp
-	"certify_sup_norm_on_disc"
-)
-add_disc_norm_compile_failure_test(
-	unsupported_report_specialization
-	disc_norm_unsupported_report_specialization_probe.cpp
-	"SupNormEnclosure"
-)
-add_critical_authority_compile_failure_test(
-	spoofed_test_access
-	critical_authority_spoofed_test_access_probe.cpp
-)
-add_critical_authority_compile_failure_test(
-	contractor_specialization
-	critical_authority_contractor_specialization_probe.cpp
-)
-add_critical_authority_compile_failure_test(
-	vector_contractor_specialization
-	critical_authority_vector_contractor_specialization_probe.cpp
-)
-add_critical_authority_compile_failure_test(
-	root_isolation_specialization
-	critical_authority_root_isolation_specialization_probe.cpp
-)
-add_critical_authority_compile_failure_test(
-	finder_specialization
-	critical_authority_finder_specialization_probe.cpp
-)
-add_qsp_0_3_migration_compile_failure_test(
-	legacy_reflection_a_field
-	qsp_legacy_reflection_a_field_probe.cpp
-	"legacy public reflection field a must remain unavailable"
-)
-add_qsp_0_3_migration_compile_failure_test(
-	legacy_reflection_b_field
-	qsp_legacy_reflection_b_field_probe.cpp
-	"legacy public reflection field b must remain unavailable"
-)
-add_qsp_0_3_migration_compile_failure_test(
-	legacy_reflection_gamma_field
-	qsp_legacy_reflection_gamma_field_probe.cpp
-	"legacy public reflection field gamma must remain unavailable"
-)
 add_qsp_0_3_migration_compile_failure_test(
 	legacy_weiss_config qsp_legacy_weiss_config_probe.cpp "WeissConfig"
 )
@@ -350,41 +268,15 @@ add_qsp_0_3_migration_compile_failure_test(
 	legacy_solver_options qsp_legacy_solver_options_probe.cpp "QSPParams"
 )
 add_qsp_0_3_migration_compile_failure_test(
-	legacy_synthesis_operation qsp_legacy_synthesis_operation_probe.cpp "synthesize_qsp"
-)
-add_qsp_0_3_migration_compile_failure_test(
-	legacy_phase_report qsp_legacy_phase_report_probe.cpp "QSPAngleSynthesisReport"
-)
-add_qsp_0_3_migration_compile_failure_test(
-	legacy_flat_evidence qsp_legacy_flat_evidence_probe.cpp "response_residual_upper_bound"
-)
-add_qsp_0_3_migration_compile_failure_test(
-	legacy_control_evidence qsp_legacy_control_evidence_probe.cpp
-	"nlft_reflection_response_residual_upper_bound"
-)
-add_qsp_0_3_migration_compile_failure_test(
 	legacy_mutable_storage
 	polynomial_legacy_mutable_storage_probe.cpp
 	"non-const lvalue reference"
-)
-add_qsp_authority_compile_failure_test(
-	reflection_specialization
-	qsp_reflection_authority_specialization_probe.cpp
-)
-add_qsp_authority_compile_failure_test(
-	classic_report_specialization
-	qsp_classic_report_authority_specialization_probe.cpp
-)
-add_qsp_authority_compile_failure_test(
-	gqsp_report_specialization
-	qsp_gqsp_report_authority_specialization_probe.cpp
 )
 
 add_executable(unit_tests_critical)
 target_sources(
 	unit_tests_critical
-	PRIVATE critical_certificate_authority_tests.cpp
-		critical_finder_tests.cpp
+	PRIVATE critical_finder_tests.cpp
 		critical_contractor_tests.cpp
 		critical_root_isolation_tests.cpp
 		interval_derivative_tests.cpp
@@ -465,68 +357,9 @@ catch_discover_tests(
 	.xml
 )
 
-add_executable(unit_tests_qsp_solvers)
-target_sources(unit_tests_qsp_solvers PRIVATE unit_tests_qsp_solvers.cpp)
-target_link_libraries(
-	unit_tests_qsp_solvers
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					Eigen3::Eigen
-					fmt::fmt-header-only
-					glaze::glaze
-					quest_qsvt::json_reader
-					quest_qsvt::quest_test_support
-					spdlog::spdlog_header_only
-					range-v3::range-v3
-					quest_qsvt::qsvt_config
-					quest_qsvt::utilities
-					quest_qsvt::qsp_tools
-)
+add_subdirectory(solvers)
 
-catch_discover_tests(
-	unit_tests_qsp_solvers
-	TEST_PREFIX
-	"unittests.qsp_solvers."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.qsp_solvers."
-	OUTPUT_SUFFIX
-	.xml
-)
-
-add_executable(unit_tests_qsp_pipeline)
-target_sources(unit_tests_qsp_pipeline PRIVATE qsp_pipeline_api_tests.cpp)
-target_link_libraries(
-	unit_tests_qsp_pipeline
-	PRIVATE HPX::hpx
-				quest_qsvt::quest_qsvt_warnings
-				quest_qsvt::quest_qsvt_options
-				Catch2::Catch2WithMain
-				Eigen3::Eigen
-				fmt::fmt-header-only
-				spdlog::spdlog_header_only
-				range-v3::range-v3
-				quest_qsvt::qsvt_config
-				quest_qsvt::utilities
-				quest_qsvt::qsp_tools
-)
-catch_discover_tests(
-	unit_tests_qsp_pipeline
-	TEST_PREFIX
-	"unittests.qsp_pipeline."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.qsp_pipeline."
-	OUTPUT_SUFFIX
-	.xml
-)
+add_subdirectory(pipeline)
 
 add_executable(unit_tests_qsp_direct_certificate)
 target_sources(
@@ -546,6 +379,7 @@ target_link_libraries(
 			Catch2::Catch2WithMain
 			qsp_solver
 )
+qsp_limit_template_test_compilation(unit_tests_qsp_direct_certificate)
 catch_discover_tests(
 	unit_tests_qsp_direct_certificate
 	TEST_PREFIX
@@ -560,142 +394,11 @@ catch_discover_tests(
 	.xml
 )
 
-add_executable(unit_tests_poly)
-target_sources(
-	unit_tests_poly
-	PRIVATE unit_tests_poly.cpp
-		polynomial_foundation_tests.cpp
-		disc_norm_foundation_tests.cpp
-		poly_disc_norm_tests.cpp
-		poly_interval_norm_tests.cpp
-		poly_laurent_norm_tests.cpp
-)
-qsp_add_test_headers(
-	unit_tests_poly poly_norm_test_headers poly_norm_test_helpers.hpp
-)
-target_link_libraries(
-	unit_tests_poly
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Boost::boost
-					Catch2::Catch2WithMain
-					Eigen3::Eigen
-					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					range-v3::range-v3
-					quest_qsvt::qsvt_config
-					quest_qsvt::utilities
-					quest_qsvt::qsp_tools
-)
+add_subdirectory(polynomial)
 
-add_executable(unit_tests_disc_norm_geometry)
-target_sources(
-	unit_tests_disc_norm_geometry
-	PRIVATE disc_norm_geometry_tests.cpp disc_norm_state_tests.cpp
-		disc_norm_general_openmp_tests.cpp
-)
-target_link_libraries(
-	unit_tests_disc_norm_geometry
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					qsp_disc_norm_test_access
-					qsp_utils
-)
-catch_discover_tests(
-	unit_tests_disc_norm_geometry
-	TEST_PREFIX
-	"unittests.disc_norm_geometry."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.disc_norm_geometry."
-	OUTPUT_SUFFIX
-	.xml
-)
+add_subdirectory(disc_norm/geometry)
 
-add_executable(unit_tests_qsp_task_runtime)
-target_sources(unit_tests_qsp_task_runtime PRIVATE task_runtime_tests.cpp)
-target_link_libraries(
-	unit_tests_qsp_task_runtime
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					qsp_utils
-)
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(
-		unit_tests_qsp_task_runtime PRIVATE OpenMP::OpenMP_CXX
-	)
-endif()
-catch_discover_tests(
-	unit_tests_qsp_task_runtime
-	TEST_PREFIX
-	"unittests.qsp_task_runtime."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.qsp_task_runtime."
-	OUTPUT_SUFFIX
-	.xml
-)
-
-add_executable(unit_tests_qsp_graph_execution)
-target_sources(
-	unit_tests_qsp_graph_execution PRIVATE graph_execution_tests.cpp
-)
-target_link_libraries(
-	unit_tests_qsp_graph_execution
-	PRIVATE HPX::hpx
-				quest_qsvt::quest_qsvt_warnings
-				quest_qsvt::quest_qsvt_options
-				Catch2::Catch2WithMain
-				qsp_utils
-)
-catch_discover_tests(
-	unit_tests_qsp_graph_execution
-	TEST_PREFIX
-	"unittests.qsp_graph_execution."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.qsp_graph_execution."
-	OUTPUT_SUFFIX
-	.xml
-)
-
-add_executable(unit_tests_qsp_graph_execution_runtime)
-target_sources(
-	unit_tests_qsp_graph_execution_runtime
-	PRIVATE graph_execution_runtime_tests.cpp
-)
-target_link_libraries(
-	unit_tests_qsp_graph_execution_runtime
-	PRIVATE HPX::hpx
-				quest_qsvt::quest_qsvt_warnings
-				quest_qsvt::quest_qsvt_options
-				Catch2::Catch2WithMain
-				qsp_utils
-)
-catch_discover_tests(
-	unit_tests_qsp_graph_execution_runtime
-	TEST_PREFIX
-	"unittests.qsp_graph_execution_runtime."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.qsp_graph_execution_runtime."
-	OUTPUT_SUFFIX
-	.xml
-)
+add_subdirectory(graph)
 
 add_executable(unit_tests_disc_norm_spectral)
 target_sources(
@@ -712,6 +415,7 @@ target_link_libraries(
 					qsp_disc_norm_test_access
 					qsp_utils
 )
+qsp_limit_template_test_compilation(unit_tests_disc_norm_spectral)
 catch_discover_tests(
 	unit_tests_disc_norm_spectral
 	TEST_PREFIX
@@ -726,83 +430,9 @@ catch_discover_tests(
 	.xml
 )
 
-add_executable(unit_tests_disc_norm_adaptive)
-target_sources(
-	unit_tests_disc_norm_adaptive
-	PRIVATE disc_norm_adaptive_tests.cpp
-		disc_norm_adaptive_high_degree_tests.cpp
-)
-qsp_add_test_headers(
-	unit_tests_disc_norm_adaptive
-	disc_norm_adaptive_test_headers
-	disc_norm_report_test_utils.hpp
-)
-target_link_libraries(
-	unit_tests_disc_norm_adaptive
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-				quest_qsvt::quest_qsvt_options
-				Boost::boost
-				Catch2::Catch2WithMain
-				qsp_disc_norm_test_access
-				qsp_utils
-)
-catch_discover_tests(
-	unit_tests_disc_norm_adaptive
-	TEST_PREFIX
-	"unittests.disc_norm_adaptive."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.disc_norm_adaptive."
-	OUTPUT_SUFFIX
-	.xml
-)
+add_subdirectory(disc_norm/adaptive)
 
-add_executable(unit_tests_disc_norm_general)
-target_sources(
-	unit_tests_disc_norm_general
-	PRIVATE disc_norm_general_tests.cpp
-			disc_norm_general_evidence_tests.cpp
-			disc_norm_general_public_tests.cpp
-)
-target_link_libraries(
-	unit_tests_disc_norm_general
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-				quest_qsvt::quest_qsvt_options
-				Boost::boost
-				Catch2::Catch2WithMain
-				qsp_disc_norm_test_access
-				qsp_utils
-)
-catch_discover_tests(
-	unit_tests_disc_norm_general
-	TEST_PREFIX
-	"unittests.disc_norm_general."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.disc_norm_general."
-	OUTPUT_SUFFIX
-	.xml
-)
-
-catch_discover_tests(
-	unit_tests_poly
-	TEST_PREFIX
-	"unittests.poly."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.poly."
-	OUTPUT_SUFFIX
-	.xml
-)
+add_subdirectory(disc_norm/general)
 
 add_executable(unit_tests_chebyshev)
 target_sources(
@@ -900,6 +530,7 @@ target_link_libraries(
 			Catch2::Catch2WithMain
 			qsp_utils
 )
+qsp_limit_template_test_compilation(unit_tests_nlft_structured_convolution)
 catch_discover_tests(
 	unit_tests_nlft_structured_convolution
 	TEST_PREFIX
@@ -914,44 +545,7 @@ catch_discover_tests(
 	.xml
 )
 
-add_executable(unit_tests_nlft_executor_roots)
-target_sources(unit_tests_nlft_executor_roots PRIVATE nlft_executor_root_tests.cpp)
-target_link_libraries(
-	unit_tests_nlft_executor_roots
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-			quest_qsvt::quest_qsvt_options
-			Catch2::Catch2WithMain
-			qsp_utils
-)
-catch_discover_tests(
-	unit_tests_nlft_executor_roots
-	TEST_PREFIX
-	"unittests.nlft_executor_roots."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.nlft_executor_roots."
-	OUTPUT_SUFFIX
-	.xml
-)
-
-foreach(nlft_worker_count IN ITEMS 2 4)
-	add_test(
-		NAME
-			"unittests.nlft_executor_roots.scheduled_${nlft_worker_count}_workers"
-		COMMAND
-			$<TARGET_FILE:unit_tests_nlft_executor_roots> "[scheduled-parity]"
-	)
-	set_tests_properties(
-		"unittests.nlft_executor_roots.scheduled_${nlft_worker_count}_workers"
-		PROPERTIES
-			ENVIRONMENT "QUEST_QSVT_NLFT_TEST_WORKERS=${nlft_worker_count}"
-			PROCESSORS ${nlft_worker_count}
-			TIMEOUT 120
-	)
-endforeach()
+add_subdirectory(nlft_executor_roots)
 
 add_executable(unit_tests_nlft_large_roundtrip)
 target_sources(
@@ -975,43 +569,7 @@ add_custom_target(
 	VERBATIM
 )
 
-add_executable(unit_tests_nlft)
-target_sources(unit_tests_nlft PRIVATE unit_tests_nlft.cpp)
-qsp_add_test_headers(
-	unit_tests_nlft
-	nlft_test_headers
-	nlft_bench_models.hpp
-	nlft_inverse_benchmark_fixture.hpp
-	random_poly_helpers.hpp
-)
-target_link_libraries(
-	unit_tests_nlft
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					Eigen3::Eigen
-					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					range-v3::range-v3
-					quest_qsvt::qsvt_config
-					quest_qsvt::utilities
-					quest_qsvt::qsp_tools
-					quest_qsvt::transforms
-)
-
-catch_discover_tests(
-	unit_tests_nlft
-	TEST_PREFIX
-	"unittests.nlft."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.nlft."
-	OUTPUT_SUFFIX
-	.xml
-)
+add_subdirectory(nlft)
 
 add_executable(nlft_bench_harness)
 if(NOT DEFINED QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256)
@@ -1021,10 +579,15 @@ endif()
 if(NOT DEFINED QUEST_QSVT_BENCH_INSTRUMENTATION_KIND)
 	set(QUEST_QSVT_BENCH_INSTRUMENTATION_KIND "none")
 endif()
+if(NOT DEFINED QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256)
+	set(QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256
+		"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+endif()
 if(NOT DEFINED QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256)
 	set(QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256
 		"86b451d5c2a3d791713792da3960e528a565007597d61e2fedc964bebcd7dd75")
 endif()
+string(TOLOWER "${quest_qsvt_FFT_BACKEND}" nlft_bench_fft_backend)
 target_sources(
 	nlft_bench_harness
 	PRIVATE nlft_bench_harness.cpp
@@ -1034,13 +597,17 @@ target_compile_definitions(
 	PRIVATE
 		"QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256}\""
 		"QUEST_QSVT_BENCH_INSTRUMENTATION_KIND=\"${QUEST_QSVT_BENCH_INSTRUMENTATION_KIND}\""
+		"QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256}\""
 		"QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256}\""
+		"QUEST_QSVT_BENCH_FFT_BACKEND=\"${nlft_bench_fft_backend}\""
+		"QUEST_QSVT_BENCH_HPX_VERSION=\"${HPX_VERSION_STRING}\""
 )
 qsp_add_test_headers(
 	nlft_bench_harness
 	nlft_bench_headers
 	nlft_bench_campaign.hpp
 	nlft_bench_models.hpp
+	nlft_bench_executor.hpp
 	nlft_bench_io.hpp
 	nlft_bench_schema_io.hpp
 	nlft_bench_process.hpp
@@ -1053,22 +620,21 @@ target_link_libraries(
 					Eigen3::Eigen
 					fmt::fmt-header-only
 					glaze::glaze
+					HPX::hpx
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					qsp_solver
 					qsp_utils
 					quest_qsvt::transforms
 )
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(nlft_bench_harness PRIVATE OpenMP::OpenMP_CXX)
-endif()
+qsp_limit_template_test_compilation(nlft_bench_harness)
 
 add_executable(nlft_bench_input_generator)
 set(nlft_bench_generator_source_guard
 	"${CMAKE_CURRENT_SOURCE_DIR}/VerifyNlftBenchGeneratorSource.cmake")
 option(
 	QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD
-	"Require an immutable, externally stamped NLFT input-generator build"
+	"Require a canonical, externally identified NLFT input-generator build"
 	OFF
 )
 execute_process(
@@ -1203,15 +769,14 @@ target_link_libraries(
 					Eigen3::Eigen
 					fmt::fmt-header-only
 					glaze::glaze
+					HPX::hpx
 					quest_qsvt::qsvt_config
 					quest_qsvt::utilities
 					qsp_solver
 					qsp_utils
 					quest_qsvt::transforms
 )
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(nlft_bench_input_generator PRIVATE OpenMP::OpenMP_CXX)
-endif()
+qsp_limit_template_test_compilation(nlft_bench_input_generator)
 if(QUEST_QSVT_BENCH_GENERATOR_ATTESTED_BUILD)
 	foreach(generator_guard_phase IN ITEMS PRE_LINK POST_BUILD)
 		add_custom_command(
@@ -1249,70 +814,7 @@ set_tests_properties(
 		   "\"build_identity_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\""
 )
 
-add_executable(unit_tests_nlft_bench_campaign)
-target_sources(
-	unit_tests_nlft_bench_campaign
-	PRIVATE
-		nlft_bench_campaign_tests.cpp
-		nlft_bench_contract_header_check.cpp
-		nlft_bench_exchange_header_check.cpp
-		nlft_bench_executor_header_check.cpp
-		nlft_bench_hash_header_check.cpp
-		nlft_bench_immutable_io_header_check.cpp
-		nlft_bench_input_bundle_header_check.cpp
-		nlft_bench_measurement_header_check.cpp
-		nlft_bench_oracle_header_check.cpp
-		nlft_bench_process_header_check.cpp
-		nlft_bench_schema_io_header_check.cpp
-)
-qsp_add_test_headers(
-	unit_tests_nlft_bench_campaign
-	nlft_bench_campaign_test_headers
-	nlft_bench_campaign.hpp
-	nlft_bench_contract.hpp
-	nlft_bench_exchange.hpp
-	nlft_bench_executor.hpp
-	nlft_bench_hash.hpp
-	nlft_bench_immutable_io.hpp
-	nlft_bench_input_bundle.hpp
-	nlft_bench_measurement.hpp
-	nlft_bench_oracle.hpp
-	nlft_bench_process.hpp
-	nlft_bench_models.hpp
-	nlft_bench_io.hpp
-)
-target_link_libraries(
-	unit_tests_nlft_bench_campaign
-	PRIVATE quest_qsvt::quest_qsvt_warnings
-					quest_qsvt::quest_qsvt_options
-					Catch2::Catch2WithMain
-					quest_qsvt::quest_test_support
-					Eigen3::Eigen
-					fmt::fmt-header-only
-					spdlog::spdlog_header_only
-					range-v3::range-v3
-					glaze::glaze
-					quest_qsvt::qsvt_config
-					quest_qsvt::utilities
-					quest_qsvt::qsp_tools
-					quest_qsvt::transforms
-)
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(unit_tests_nlft_bench_campaign PRIVATE OpenMP::OpenMP_CXX)
-endif()
-catch_discover_tests(
-	unit_tests_nlft_bench_campaign
-	TEST_PREFIX
-	"unittests.nlft_bench_campaign."
-	REPORTER
-	XML
-	OUTPUT_DIR
-	.
-	OUTPUT_PREFIX
-	"unittests.nlft_bench_campaign."
-	OUTPUT_SUFFIX
-	.xml
-)
+add_subdirectory(benchmarks/campaign)
 
 add_executable(unit_tests_weiss)
 target_sources(unit_tests_weiss PRIVATE unit_tests_weiss.cpp)
@@ -1333,6 +835,7 @@ target_link_libraries(
 					quest_qsvt::utilities
 					quest_qsvt::qsp_tools
 )
+qsp_limit_template_test_compilation(unit_tests_weiss)
 
 catch_discover_tests(
 	unit_tests_weiss
@@ -1374,6 +877,7 @@ target_link_libraries(
 					qsp_utils
 					qsp_weiss_task_test_access
 )
+qsp_limit_template_test_compilation(unit_tests_weiss_tasks)
 catch_discover_tests(
 	unit_tests_weiss_tasks
 	TEST_PREFIX

@@ -298,7 +298,7 @@ class DocumentationValidatorTests(unittest.TestCase):
             ),
             "statistics and scaling": (
                 "medians and normalized MAD, paired target/reference ratios with 95% "
-                "bootstrap intervals, and OpenMP speedup, scaling efficiency, and crossover"
+                "bootstrap intervals, and HPX speedup, scaling efficiency, and crossover"
             ),
             "correctness comparisons": "all correctness comparisons",
             "historical reference limitations": (

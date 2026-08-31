@@ -339,7 +339,7 @@ class CampaignValidationTests(unittest.TestCase):
             manifest["comparisons"] = [
                 comparison
                 for comparison in manifest["comparisons"]
-                if comparison["id"] == "raw-openmp-scaling"
+                if comparison["id"] == "raw-hpx-scaling"
             ]
             manifest["profile_plans"] = [
                 {
@@ -493,10 +493,6 @@ class CampaignValidationTests(unittest.TestCase):
             mutations = {
                 "Ninja": ("cmake_generator", "Unix Makefiles"),
                 "Release": ("build_type", "Debug"),
-                "openmp_cmake_flag": (
-                    "openmp_cmake_flag",
-                    "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON",
-                ),
                 "shared_libraries": ("shared_libraries", True),
                 "compiler_cache": ("compiler_cache", "ccache"),
                 "interprocedural_optimization": (
@@ -507,6 +503,24 @@ class CampaignValidationTests(unittest.TestCase):
             for message, (field, value) in mutations.items():
                 changed = copy.deepcopy(manifest)
                 changed["builds"][1]["provenance"]["build"][field] = value
+                manifest_path, _ = write_campaign(root, changed, rows[:1])
+                with self.subTest(field=field), self.assertRaisesRegex(
+                    contract.ValidationError, message
+                ):
+                    contract._validate_manifest(changed, manifest_path)
+
+            for message, field, value in (
+                ("fft_backend", "fft_backend", "invalid"),
+                ("instrumentation_kind", "instrumentation_kind", "invalid"),
+                (
+                    "instrumentation_identity_sha256",
+                    "instrumentation_identity_sha256",
+                    "bad",
+                ),
+                ("allocator_identity_sha256", "allocator_identity_sha256", "bad"),
+            ):
+                changed = copy.deepcopy(manifest)
+                changed["builds"][1][field] = value
                 manifest_path, _ = write_campaign(root, changed, rows[:1])
                 with self.subTest(field=field), self.assertRaisesRegex(
                     contract.ValidationError, message
@@ -638,18 +652,22 @@ class CampaignValidationTests(unittest.TestCase):
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=1)
             changed = copy.deepcopy(manifest)
-            changed["builds"][1]["provenance"]["runtime"]["kind"] = "hpx"
+            changed["builds"][1]["provenance"]["runtime"]["kind"] = "openmp"
             manifest_path, _ = write_campaign(root, changed, rows[:1])
             with self.assertRaisesRegex(contract.ValidationError, "task_runtime"):
                 contract._validate_manifest(changed, manifest_path)
 
             changed = copy.deepcopy(manifest)
-            changed["runs"][1]["executor"]["kind"] = "sequenced"
-            changed["runs"][1]["executor"].update(
-                requested_workers=None, effective_workers=1, scheduler=None, pool=None
+            changed["runs"][0]["executor"]["kind"] = "hpx"
+            changed["runs"][0]["executor"].update(
+                hpx_version="1.11.0",
+                requested_workers=2,
+                effective_workers=2,
+                scheduler="local-priority-fifo",
+                pool="default",
             )
-            changed["runs"][1]["environment"] = contract.canonical_run_environment(
-                changed["runs"][1]["executor"]
+            changed["runs"][0]["environment"] = contract.canonical_run_environment(
+                changed["runs"][0]["executor"]
             )
             manifest_path, _ = write_campaign(root, changed, rows[:1])
             with self.assertRaisesRegex(contract.ValidationError, "not implemented"):
@@ -660,16 +678,59 @@ class CampaignValidationTests(unittest.TestCase):
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=1)
             changed = copy.deepcopy(manifest)
-            changed["runs"][1]["executor"]["requested_workers"] = None
+            changed["runs"][2]["executor"]["requested_workers"] = None
             manifest_path, _ = write_campaign(root, changed, rows[:1])
             with self.assertRaisesRegex(contract.ValidationError, "inconsistent"):
                 contract._validate_manifest(changed, manifest_path)
 
             changed = copy.deepcopy(manifest)
-            changed["runs"][1]["executor"]["effective_workers"] = 2
+            changed["runs"][2]["executor"]["effective_workers"] = 2
             manifest_path, _ = write_campaign(root, changed, rows[:1])
             with self.assertRaisesRegex(contract.ValidationError, "inconsistent"):
                 contract._validate_manifest(changed, manifest_path)
+
+    def test_native_hpx_executor_uses_exact_workers_and_closed_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, rows = make_fixture(
+                root, case_count=1, include_generation_matrix=True
+            )
+            native = next(
+                run for run in manifest["runs"] if run["id"] == "native-current-1"
+            )
+            native["executor"] = {
+                "kind": "hpx",
+                "hpx_version": "1.11.0",
+                "requested_workers": 2,
+                "effective_workers": 2,
+                "scheduler": "local-priority-fifo",
+                "pool": "default",
+            }
+            native["environment"] = contract.canonical_run_environment(
+                native["executor"]
+            )
+            manifest_path, _ = write_campaign(root, manifest, rows[:1])
+            contract._validate_manifest(manifest, manifest_path)
+
+            for field, value in (
+                ("effective_workers", 1),
+                ("scheduler", "local"),
+                ("pool", "other"),
+            ):
+                changed = copy.deepcopy(manifest)
+                changed_native = next(
+                    run
+                    for run in changed["runs"]
+                    if run["id"] == "native-current-1"
+                )
+                changed_native["executor"][field] = value
+                changed_native["environment"] = contract.canonical_run_environment(
+                    changed_native["executor"]
+                )
+                with self.subTest(field=field), self.assertRaisesRegex(
+                    contract.ValidationError, "HPX"
+                ):
+                    contract._validate_manifest(changed, manifest_path)
 
     def test_dirty_implementation_and_unknown_cross_references_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

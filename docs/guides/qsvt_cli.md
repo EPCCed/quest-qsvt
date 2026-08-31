@@ -17,6 +17,40 @@ Use the program's own help text as the final parser authority:
 ./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin embedded --help
 ```
 
+## QSP execution and profiling
+
+`--qsp-workers auto|N` controls the caller-owned QSP executor used by either
+workflow. `auto` resolves to the local processing units available to the
+process. One effective worker uses the sequenced executor without starting
+HPX; a larger local count starts one stock local HPX runtime and uses its
+`default` pool with the `local-priority-fifo` scheduler. Distributed QuEST
+execution is restricted to one QSP worker.
+
+A build configured with `quest_qsvt_ENABLE_CALIPER_PROFILING=ON` also accepts
+the paired root options `--caliper-config` and `--profile-output`. For example:
+
+```bash
+qsvt_bin \
+  --qsp-workers 4 \
+  --caliper-config event-trace \
+  --profile-output qsp-synthesis.cali \
+  solve \
+  --matrix matrix.h5 \
+  --init-state plus \
+  --method classic
+```
+
+The artifact covers the complete ordered QSP synthesis graph, including any
+inverse-catalog retries, and stops before QuEST preparation. Its metadata
+identifies the run/case, worker policy, MPI rank, executor, scheduler/pool, HPX
+and Caliper versions, and available HPX cumulative-counter deltas. Successful
+flush logs the artifact size and SHA-256. The driver selects either the
+concrete no-op or concrete Caliper graph specialization once at this CLI edge;
+profiling does not introduce dynamic dispatch into Remez, norm, Weiss, NLFT, or
+certificate nodes. The developer-facing build, schema, lifecycle, and artifact
+contract is documented in
+[Profiling QSP and QSVT](../development/profiling.md).
+
 ## Solve a square system
 
 A minimal catalog-driven run has this shape:

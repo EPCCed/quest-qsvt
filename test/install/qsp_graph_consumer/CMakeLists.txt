@@ -4,7 +4,20 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(quest_qsvt CONFIG REQUIRED)
 
-foreach(required_target IN ITEMS quest_qsvt::qsp_utils HPX::hpx)
+# Caliper is a build-tree driver implementation detail. A package produced by
+# a profiling-enabled build must not export its observer target or rediscover
+# Caliper for numerical-library consumers.
+foreach(private_target IN ITEMS caliper quest_qsvt::qsp_caliper_profile)
+	if(TARGET "${private_target}")
+		message(FATAL_ERROR
+			"installed QSP graph consumer unexpectedly sees ${private_target}")
+	endif()
+endforeach()
+
+foreach(
+	required_target
+	IN ITEMS quest_qsvt::qsp_solver quest_qsvt::qsp_utils HPX::hpx
+)
 	if(NOT TARGET "${required_target}")
 		message(FATAL_ERROR "missing installed target ${required_target}")
 	endif()
@@ -22,4 +35,4 @@ endif()
 
 add_executable(qsp_graph_consumer main.cpp)
 target_compile_features(qsp_graph_consumer PRIVATE cxx_std_23)
-target_link_libraries(qsp_graph_consumer PRIVATE quest_qsvt::qsp_utils)
+target_link_libraries(qsp_graph_consumer PRIVATE quest_qsvt::qsp_solver)

@@ -11,10 +11,6 @@
 #include <variant>
 #include <vector>
 
-#if defined(_OPENMP)
-#include <omp.h>
-#endif
-
 #include <fmt/format.h>
 #include <CLI/CLI.hpp>
 
@@ -90,7 +86,7 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 			->required()
 			->check(CLI::ExistingFile);
 	app.add_option("--input-root", args.input_root,
-	               "Root of the immutable common-input bundle")
+	               "Root of the canonical common-input bundle")
 			->required();
 	app.add_option("--corpus-record-path", args.corpus_record_path,
 	               "Exact manifest corpus.path value")
@@ -99,7 +95,7 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	app.add_option("--scope", args.scope, "Optional single scope contract")
 			->check(
 					CLI::IsMember({"inverse_only", "forward_only", "completion_inverse",
-	                       "validated_roundtrip", "full_pipeline"}));
+					               "validated_roundtrip", "full_pipeline"}));
 	app.add_option("--output", args.output, "Single timing-result JSONL path");
 	app.add_option("--run-id", args.run_id, "Manifest run ID")->required();
 	app.add_option("--implementation-id", args.implementation_id,
@@ -146,9 +142,15 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	app.add_option("--input-inventory-sha256", args.expected_inventory_sha256,
 	               "Attested complete common-input inventory SHA-256");
 	app.add_option("--executor-kind", args.executor_kind,
-	               "sequenced, openmp, or hpx executor")
+	               "Caller-owned executor policy")
 			->required()
-			->check(CLI::IsMember({"sequenced", "openmp", "hpx"}));
+			->check(CLI::IsMember({
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+					"sequenced"
+#else
+					"sequenced", "hpx"
+#endif
+			}));
 	app.add_option("--requested-workers", args.requested_workers,
 	               "Requested executor workers");
 	app.add_option("--effective-workers", args.effective_workers,
@@ -169,7 +171,7 @@ void configure_cli(CLI::App& app, CliArgs& args) {
 	               "RSS observation role")
 			->check(CLI::IsMember({"control", "case"}));
 	app.add_option("--child-evidence-output", args.child_evidence_output,
-	               "Immutable RSS child-evidence output path");
+	               "RSS child-evidence output path");
 	app.add_option("--environment-sha256", args.environment_sha256,
 	               "Attested sanitized child-environment identity");
 	app.add_flag("--dry-run", args.dry_run,
@@ -180,27 +182,31 @@ void print_build_description() {
 	auto const description = test::nlft_bench::current_build_description();
 	auto const cutoffs =
 			description.cutoffs
-					? fmt::format(
+	        ? fmt::format(
 								"{{\"nlft_coefficients\":{},\"weiss_pointwise\":{},"
 								"\"weiss_residual_pairs\":{}}}",
 								description.cutoffs->nlft_coefficients,
 								description.cutoffs->weiss_pointwise,
 								description.cutoffs->weiss_residual_pairs)
-					: std::string{"null"};
+	        : std::string{"null"};
 	fmt::print(
 			"{{\"api_generation\":\"{}\",\"build_identity_sha256\":\"{}\","
 			"\"cplusplus\":{},\"cutoffs\":{},\"fft_backend\":\"{}\","
 			"\"instrumentation_kind\":\"{}\","
+			"\"instrumentation_identity_sha256\":\"{}\","
 			"\"allocator_identity_sha256\":\"{}\","
-			"\"openmp_compiled\":{},"
+			"\"hpx_version\":{},"
 			"\"project_version\":\"{}\",\"schema_version\":\"{}\","
-			"\"uses_openmp\":{}}}\n",
+			"\"executor_runtime\":\"{}\"}}\n",
 			description.api_generation, description.build_identity_sha256,
 			description.cplusplus, cutoffs, description.fft_backend,
-			description.instrumentation_kind, description.allocator_identity_sha256,
-			description.openmp_compiled ? "true" : "false",
+			description.instrumentation_kind,
+			description.instrumentation_identity_sha256,
+			description.allocator_identity_sha256,
+			description.hpx_version ? fmt::format("\"{}\"", *description.hpx_version)
+			                        : std::string{"null"},
 			description.project_version, description.schema_version,
-			description.uses_openmp ? "true" : "false");
+			description.hpx_version ? "hpx" : "sequenced");
 }
 
 [[nodiscard]] auto valid_hash(std::string_view value) noexcept -> bool {
@@ -216,30 +222,6 @@ void print_build_description() {
 				 });
 }
 
-[[nodiscard]] auto openmp_available() noexcept -> bool {
-#if defined(QUEST_QSVT_BENCH_API_0_3)
-	return false;
-#else
-	return qsp_tools::detail::task_runtime::uses_openmp();
-#endif
-}
-
-[[nodiscard]] auto effective_openmp_workers() noexcept -> std::uint32_t {
-#if defined(_OPENMP) && !defined(QUEST_QSVT_BENCH_API_0_3)
-	return static_cast<std::uint32_t>(std::max(omp_get_max_threads(), 1));
-#else
-	return 1;
-#endif
-}
-
-[[nodiscard]] auto dynamic_openmp_enabled() noexcept -> bool {
-#if defined(_OPENMP) && !defined(QUEST_QSVT_BENCH_API_0_3)
-	return omp_get_dynamic() != 0;
-#else
-	return false;
-#endif
-}
-
 [[nodiscard]] auto executor_error(
 		CliArgs const& cli,
 		test::nlft_bench::process::MeasurementKind measurement_kind)
@@ -250,15 +232,22 @@ void print_build_description() {
 	}
 	auto const evidence = test::nlft_bench::ExecutorEvidence{
 			.kind = cli.executor_kind,
+			.hpx_version =
+					cli.executor_kind == "hpx"
+			        ? std::optional<std::string>{QUEST_QSVT_BENCH_HPX_VERSION}
+			        : std::nullopt,
 			.requested_workers = cli.requested_workers,
 			.effective_workers = cli.effective_workers,
 			.scheduler = cli.scheduler,
 			.pool = cli.pool};
 	auto const validated = test::nlft_bench::validate_executor(
-			evidence, {.openmp = openmp_available(),
-	               .hpx = false,
-	               .openmp_dynamic = dynamic_openmp_enabled(),
-	               .worker_capacity = effective_openmp_workers()});
+			evidence, {.hpx =
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+			               false,
+#else
+			               true,
+#endif
+			           .worker_capacity = cli.effective_workers});
 	return validated ? std::nullopt : std::optional{validated.error()};
 }
 
@@ -272,6 +261,7 @@ void print_build_description() {
 							.inlft_error_l2 = metrics.inlft_error_l2,
 							.inlft_error_linf = metrics.inlft_error_linf,
 							.forward_error_linf = metrics.forward_error_linf,
+							.forward_reference_role = metrics.forward_reference_role,
 							.gamma_count = static_cast<std::uint64_t>(metrics.gamma_count),
 							.solver_response_linf = metrics.solver_response_linf}};
 }
@@ -283,7 +273,7 @@ struct PreparedInputs {
 	std::vector<scalar_type> gamma;
 	std::optional<ScatteringState> forward_reference;
 	std::optional<StageError> expected_failure;
-	bool forward_reference_independent = false;
+	std::optional<test::nlft_bench::ForwardReferenceRole> forward_reference_role;
 	std::string timed_input_sha256;
 };
 
@@ -333,7 +323,6 @@ struct MeasurementSeries {
 	BenchMetrics metrics;
 	std::string timed_input_sha256;
 	std::optional<CompletionResourceEvidence> resource_policy;
-	bool forward_reference_independent = false;
 };
 
 struct ExpectedInvalidEvidence {
@@ -407,9 +396,9 @@ auto apply_resource_policy(
 				auto scattering = test::nlft_bench::scattering_from_exchange(*pair);
 				if (!scattering || !entry->evidence.resource_policy) {
 					return std::unexpected(scattering
-					                           ? test::nlft_bench::stage_error(
+																		 ? test::nlft_bench::stage_error(
 																					 "input", "InverseResourceMissing")
-					                           : scattering.error());
+																		 : scattering.error());
 				}
 				prepared.completion = CompletionState{
 						.target = std::move(scattering->target),
@@ -453,9 +442,12 @@ auto apply_resource_policy(
 				return std::unexpected(converted.error());
 			}
 			prepared.forward_reference = std::move(*converted);
-			prepared.forward_reference_independent =
+			prepared.forward_reference_role =
 					*entry->evidence.reference_authority ==
-					test::nlft_bench::input_bundle::independent_reference_authority;
+									test::nlft_bench::input_bundle::
+											independent_reference_authority
+			        ? test::nlft_bench::ForwardReferenceRole::MathematicalOracle
+			        : test::nlft_bench::ForwardReferenceRole::RegressionReference;
 			return prepared;
 		}
 		case Scope::CompletionInverse:
@@ -494,7 +486,44 @@ auto apply_resource_policy(
 			test::nlft_bench::stage_error("setup", "unknown_scope"));
 }
 
-[[nodiscard]] auto execute_once(Scope scope,
+template <typename Executor>
+[[nodiscard]] auto complete_with_executor(Executor executor,
+                                          CanonicalTarget const& target) {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	static_cast<void>(executor);
+	return test::nlft_bench::complete_target(target);
+#else
+	return test::nlft_bench::complete_target(std::move(executor), target);
+#endif
+}
+
+template <typename Executor>
+[[nodiscard]] auto inverse_with_executor(Executor executor,
+                                         CompletionState const& completion) {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	static_cast<void>(executor);
+	return test::nlft_bench::inverse_from_completion(completion);
+#else
+	return test::nlft_bench::inverse_from_completion(std::move(executor),
+	                                                 completion);
+#endif
+}
+
+template <typename Executor>
+[[nodiscard]] auto forward_with_executor(
+		Executor executor,
+		std::vector<scalar_type> const& gamma) {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	static_cast<void>(executor);
+	return test::nlft_bench::forward_from_gamma(gamma);
+#else
+	return test::nlft_bench::forward_from_gamma(std::move(executor), gamma);
+#endif
+}
+
+template <typename Executor>
+[[nodiscard]] auto execute_once(Executor executor,
+                                Scope scope,
                                 SolverRoute route,
                                 CorpusCase const& item,
                                 PreparedInputs const& prepared)
@@ -503,11 +532,11 @@ auto apply_resource_policy(
 	switch (scope) {
 		case Scope::InverseOnly: {
 			if (prepared.target) {
-				auto completion = test::nlft_bench::complete_target(*prepared.target);
+				auto completion = complete_with_executor(executor, *prepared.target);
 				if (!completion) {
 					return std::unexpected(completion.error());
 				}
-				auto inverse = test::nlft_bench::inverse_from_completion(*completion);
+				auto inverse = inverse_with_executor(executor, *completion);
 				if (!inverse) {
 					return std::unexpected(inverse.error());
 				}
@@ -519,8 +548,7 @@ auto apply_resource_policy(
 				return std::unexpected(
 						test::nlft_bench::stage_error("setup", "inverse_pair_missing"));
 			}
-			auto inverse =
-					test::nlft_bench::inverse_from_completion(*prepared.completion);
+			auto inverse = inverse_with_executor(executor, *prepared.completion);
 			if (!inverse) {
 				return std::unexpected(inverse.error());
 			}
@@ -529,7 +557,7 @@ auto apply_resource_policy(
 			return measurement;
 		}
 		case Scope::ForwardOnly: {
-			auto forward = test::nlft_bench::forward_from_gamma(prepared.gamma);
+			auto forward = forward_with_executor(executor, prepared.gamma);
 			if (!forward) {
 				return std::unexpected(forward.error());
 			}
@@ -542,16 +570,17 @@ auto apply_resource_policy(
 				return std::unexpected(
 						test::nlft_bench::stage_error("setup", "canonical_target_missing"));
 			}
-			auto completion = test::nlft_bench::complete_target(*prepared.target);
+			auto completion = complete_with_executor(executor, *prepared.target);
 			if (!completion) {
 				return std::unexpected(completion.error());
 			}
-			auto inverse = test::nlft_bench::inverse_from_completion(*completion);
+			auto inverse = inverse_with_executor(executor, *completion);
 			if (!inverse) {
 				return std::unexpected(inverse.error());
 			}
 			if (scope == Scope::ValidatedRoundtrip) {
-				auto forward = test::nlft_bench::forward_from_inverse(*inverse);
+				auto forward =
+						forward_with_executor(executor, inverse->reflection_coefficients);
 				if (!forward) {
 					auto error = forward.error();
 					error.resource_policy = completion->resource_policy;
@@ -569,8 +598,13 @@ auto apply_resource_policy(
 						test::nlft_bench::stage_error("setup", "solver_target_missing"));
 			}
 			if (route == SolverRoute::Phases) {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
 				auto phases = test::nlft_bench::run_phase_solver_once(
 						*prepared.solver_target, item.degree);
+#else
+				auto phases = test::nlft_bench::run_phase_solver_once(
+						executor, *prepared.solver_target, item.degree);
+#endif
 				if (!phases) {
 					return std::unexpected(phases.error());
 				}
@@ -580,8 +614,13 @@ auto apply_resource_policy(
 								test::nlft_bench::api::solver_tolerance(*phases));
 				measurement.synthesis.emplace<PhaseReport>(std::move(*phases));
 			} else {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
 				auto controls = test::nlft_bench::run_solver_once(
 						*prepared.solver_target, item.degree);
+#else
+				auto controls = test::nlft_bench::run_solver_once(
+						executor, *prepared.solver_target, item.degree);
+#endif
 				if (!controls) {
 					return std::unexpected(controls.error());
 				}
@@ -660,19 +699,13 @@ auto apply_resource_policy(
 				return std::unexpected(test::nlft_bench::stage_error(
 						"validation", "forward_result_missing"));
 			}
-			if (!prepared.forward_reference) {
+			if (!prepared.forward_reference || !prepared.forward_reference_role) {
 				return std::unexpected(test::nlft_bench::stage_error(
 						"validation", "forward_reference_missing"));
 			}
-			auto metrics = test::nlft_bench::validate_forward_fixture(
+			return test::nlft_bench::validate_forward_fixture(
 					*prepared.forward_reference, *measurement.forward,
-					prepared.gamma.size());
-			if (metrics && !prepared.forward_reference_independent) {
-				// An attested same-API large reference is a regression reference, not
-				// an independent correctness oracle.
-				metrics->forward_error_linf = std::nullopt;
-			}
-			return metrics;
+					prepared.gamma.size(), *prepared.forward_reference_role);
 		}
 		case Scope::ValidatedRoundtrip:
 			if (!measurement.completion || !measurement.inverse ||
@@ -693,7 +726,9 @@ auto apply_resource_policy(
 			test::nlft_bench::stage_error("validation", "unknown_scope"));
 }
 
+template <typename Executor>
 [[nodiscard]] auto run_measurements(
+		Executor executor,
 		Scope scope,
 		SolverRoute route,
 		CorpusCase const& item,
@@ -712,14 +747,16 @@ auto apply_resource_policy(
 		return std::unexpected(test::nlft_bench::stage_error(
 				"validation", "ExpectedFailureEnteredTiming"));
 	}
-	auto execute = [&]() { return execute_once(scope, route, item, *prepared); };
+	auto execute = [&]() {
+		return execute_once(executor, scope, route, item, *prepared);
+	};
 	auto expected_resource =
 			std::optional<std::optional<CompletionResourceEvidence>>{};
 	auto validate = [&](Measurement const& measurement) {
 		auto const* evidence = measurement_resource_policy(measurement);
 		auto const resource =
 				evidence ? std::optional<CompletionResourceEvidence>{*evidence}
-								 : std::nullopt;
+				         : std::nullopt;
 		if (!expected_resource) {
 			expected_resource.emplace(resource);
 		} else if (*expected_resource != resource) {
@@ -748,11 +785,12 @@ auto apply_resource_policy(
 			.samples = std::move(measured->duration_samples_ns),
 			.metrics = std::move(measured->metrics),
 			.timed_input_sha256 = std::move(prepared->timed_input_sha256),
-			.resource_policy = std::move(resource_policy),
-			.forward_reference_independent = prepared->forward_reference_independent};
+			.resource_policy = std::move(resource_policy)};
 }
 
+template <typename Executor>
 [[nodiscard]] auto expected_invalid_stage(
+		Executor executor,
 		Scope scope,
 		SolverRoute route,
 		CorpusCase const& item,
@@ -770,7 +808,7 @@ auto apply_resource_policy(
 								"validation", "ExpectedFailureEvidenceMissing"),
 		        .input_sha256 = prepared->timed_input_sha256};
 	}
-	auto actual = execute_once(scope, route, item, *prepared);
+	auto actual = execute_once(executor, scope, route, item, *prepared);
 	if (actual) {
 		return {.stage = std::nullopt,
 		        .input_sha256 = prepared->timed_input_sha256};
@@ -827,8 +865,8 @@ int main(int argc, char* argv[]) {
 			process::parse_measurement_kind(cli.measurement_kind);
 	auto const observation_role =
 			cli.observation_role
-					? process::parse_observation_role(*cli.observation_role)
-					: std::optional<process::ObservationRole>{};
+	        ? process::parse_observation_role(*cli.observation_role)
+	        : std::optional<process::ObservationRole>{};
 	if (!measurement_kind || (cli.observation_role && !observation_role)) {
 		fmt::print(stderr, "invalid measurement kind or observation role\n");
 		return 2;
@@ -875,9 +913,9 @@ int main(int argc, char* argv[]) {
 	}
 	auto work =
 			select_work(*corpus,
-	                cli.case_id ? std::optional<std::string_view>{*cli.case_id}
-	                            : std::nullopt,
-	                selected_scope);
+			            cli.case_id ? std::optional<std::string_view>{*cli.case_id}
+			                        : std::nullopt,
+			            selected_scope);
 	if (!work) {
 		fmt::print(stderr, "{}\n", work.error());
 		return 2;
@@ -925,6 +963,19 @@ int main(int argc, char* argv[]) {
 		return 2;
 	}
 	auto const build = current_build_description();
+	auto const requested_executor = ExecutorEvidence{
+			.kind = cli.executor_kind,
+			.hpx_version =
+					cli.executor_kind == "hpx" ? build.hpx_version : std::nullopt,
+			.requested_workers = cli.requested_workers,
+			.effective_workers = cli.effective_workers,
+			.scheduler = cli.scheduler,
+			.pool = cli.pool};
+	auto executor_owner = ExecutorOwner::create(requested_executor);
+	if (!executor_owner) {
+		fmt::print(stderr, "{}\n", executor_owner.error());
+		return 2;
+	}
 	if (*measurement_kind == process::MeasurementKind::Rss) {
 		if (work->size() != 1) {
 			fmt::print(stderr, "RSS child selected more than one case or scope\n");
@@ -937,17 +988,13 @@ int main(int argc, char* argv[]) {
 			fmt::print(stderr, "RSS child cannot measure expected-invalid work\n");
 			return 2;
 		}
-		auto const requested_executor =
-				ExecutorEvidence{.kind = cli.executor_kind,
-		                     .requested_workers = cli.requested_workers,
-		                     .effective_workers = cli.effective_workers,
-		                     .scheduler = cli.scheduler,
-		                     .pool = cli.pool};
-		auto observed_executor = process::initialize_executor(requested_executor);
-		if (!observed_executor) {
-			fmt::print(stderr, "{}\n", observed_executor.error());
-			return 2;
-		}
+		auto observed_executor = process::ChildExecutorEvidence{
+				.kind = requested_executor.kind,
+				.hpx_version = requested_executor.hpx_version,
+				.requested_workers = requested_executor.requested_workers,
+				.observed_workers = (*executor_owner)->observed_workers(),
+				.scheduler = requested_executor.scheduler,
+				.pool = requested_executor.pool};
 		auto affinity = process::observed_affinity();
 		if (!affinity) {
 			fmt::print(stderr, "{}\n", affinity.error());
@@ -960,8 +1007,12 @@ int main(int argc, char* argv[]) {
 			return 2;
 		}
 		if (*observation_role == process::ObservationRole::Control) {
+			if (auto finished = (*executor_owner)->finish(); !finished) {
+				fmt::print(stderr, "{}\n", finished.error());
+				return 2;
+			}
 			auto published = publish_rss_observation(
-					cli, item, selection.scope, *prepared, std::move(*observed_executor),
+					cli, item, selection.scope, *prepared, std::move(observed_executor),
 					std::move(*affinity), 0, 0, {});
 			if (!published) {
 				fmt::print(stderr, "{}\n", published.error());
@@ -969,7 +1020,9 @@ int main(int argc, char* argv[]) {
 			}
 			return 0;
 		}
-		auto operation = execute_once(selection.scope, route, item, *prepared);
+		auto operation = (*executor_owner)->visit([&](auto executor) {
+			return execute_once(executor, selection.scope, route, item, *prepared);
+		});
 		if (!operation) {
 			fmt::print(stderr, "RSS child execution failed: {}:{}\n",
 			           operation.error().stage, operation.error().code);
@@ -982,8 +1035,12 @@ int main(int argc, char* argv[]) {
 																		 .error_stage = metrics.error().stage,
 																		 .error_code = metrics.error().code,
 																		 .evidence = {}};
+		if (auto finished = (*executor_owner)->finish(); !finished) {
+			fmt::print(stderr, "{}\n", finished.error());
+			return 2;
+		}
 		auto published = publish_rss_observation(
-				cli, item, selection.scope, *prepared, std::move(*observed_executor),
+				cli, item, selection.scope, *prepared, std::move(observed_executor),
 				std::move(*affinity), 1, 1, std::move(correctness));
 		if (!published) {
 			fmt::print(stderr, "{}\n", published.error());
@@ -996,33 +1053,36 @@ int main(int argc, char* argv[]) {
 			.implementation_id = cli.implementation_id,
 			.build_id = cli.build_id,
 			.corpus = {.path = cli.corpus_record_path,
-	               .sha256 = *corpus_hash,
-	               .bytes = corpus_bytes,
-	               .schema_version = corpus->schema_version,
-	               .profile = corpus->campaign_profile,
-	               .seed = corpus->seed},
+			           .sha256 = *corpus_hash,
+			           .bytes = corpus_bytes,
+			           .schema_version = corpus->schema_version,
+			           .profile = corpus->campaign_profile,
+			           .seed = corpus->seed},
 			.provenance_sha256 = cli.provenance_sha256,
 			.build_stamp_sha256 = cli.build_stamp_sha256,
 			.executor = {.kind = cli.executor_kind,
-	                 .requested_workers = cli.requested_workers,
-	                 .effective_workers = cli.effective_workers,
-	                 .scheduler = cli.scheduler,
-	                 .pool = cli.pool},
+			             .hpx_version = requested_executor.hpx_version,
+			             .requested_workers = cli.requested_workers,
+			             .effective_workers = cli.effective_workers,
+			             .scheduler = cli.scheduler,
+			             .pool = cli.pool},
 			.cutoffs = build.cutoffs,
 			.resource_policy = {},
 			.warmup_count = *cli.warmup_count,
 			.sample_count = *cli.sample_count,
 	};
 	auto has_error = false;
+	auto publication_error = std::optional<std::string>{};
 	for (auto const& selection : *work) {
 		auto const& item = corpus->cases[selection.case_index];
 		auto const route = solver_route(item);
 		auto row = make_result_row(context, item, selection.scope, std::nullopt,
 		                           now_utc());
 		if (expects_admission_error(item, selection.scope, route)) {
-			auto const evidence =
-					expected_invalid_stage(selection.scope, route, item, cli.input_root,
-			                           *corpus_hash, generator);
+			auto const evidence = (*executor_owner)->visit([&](auto executor) {
+				return expected_invalid_stage(executor, selection.scope, route, item,
+				                              cli.input_root, *corpus_hash, generator);
+			});
 			row.timed_input_sha256 = evidence.input_sha256;
 			if (evidence.stage) {
 				apply_resource_policy(row, evidence.stage->resource_policy);
@@ -1036,9 +1096,11 @@ int main(int argc, char* argv[]) {
 				has_error = true;
 			}
 		} else {
-			auto measured = run_measurements(selection.scope, route, item,
-			                                 cli.input_root, *corpus_hash, generator,
-			                                 *cli.warmup_count, *cli.sample_count);
+			auto measured = (*executor_owner)->visit([&](auto executor) {
+				return run_measurements(executor, selection.scope, route, item,
+				                        cli.input_root, *corpus_hash, generator,
+				                        *cli.warmup_count, *cli.sample_count);
+			});
 			if (!measured) {
 				apply_resource_policy(row, measured.error().resource_policy);
 				finish_error(row, measured.error());
@@ -1052,12 +1114,20 @@ int main(int argc, char* argv[]) {
 		}
 		auto written = append_jsonl(*cli.output, row);
 		if (!written) {
-			fmt::print(stderr, "{}\n", written.error());
-			return 2;
+			publication_error = written.error();
+			break;
 		}
 		if (auto encoded = encode_result_row(row)) {
 			fmt::print("{}\n", *encoded);
 		}
+	}
+	if (auto finished = (*executor_owner)->finish(); !finished) {
+		fmt::print(stderr, "{}\n", finished.error());
+		return 2;
+	}
+	if (publication_error) {
+		fmt::print(stderr, "{}\n", *publication_error);
+		return 2;
 	}
 	return has_error ? 1 : 0;
 }

@@ -217,7 +217,7 @@ template <NlftFftScalar Scalar>
 	try {
 		auto owner = std::make_shared<InverseProblemStorage<Scalar> const>(
 				InverseProblemStorage<Scalar>{.a_star = std::move(a_star),
-		                                  .b = std::move(b)});
+				                              .b = std::move(b)});
 		auto first = LaurentCoefficientView<Scalar>::owning_rebased(
 				owner, InverseProblemComponent::AStar, 0);
 		auto second = LaurentCoefficientView<Scalar>::owning_rebased(
@@ -609,6 +609,11 @@ class PlanNodePlacement final {
 	return {.stage = placement.stage_, .index = placement.base_ + node.ordinal};
 }
 
+[[nodiscard]] constexpr auto node_metrics(PlanNode const& node) noexcept
+		-> graph::GraphEventMetrics {
+	return {.logical_work = node.modeled_work, .has_logical_work = true};
+}
+
 [[nodiscard]] constexpr auto node_id(PlanNode const& node) noexcept
 		-> graph::NodeId {
 	return {.stage = graph::StageId::inverse_nlft, .index = node.ordinal};
@@ -703,7 +708,7 @@ template <graph::GraphExecutor Executor,
 	requires ExpectedResult<std::invoke_result_t<
 							 std::decay_t<Function>&,
 							 typename NlftWorkspace<Scalar>::LaneLease&>> &&
-           std::same_as<
+	         std::same_as<
 							 Error,
 							 typename ExpectedTraits<std::remove_cvref_t<std::invoke_result_t<
 									 std::decay_t<Function>&,
@@ -713,6 +718,7 @@ template <graph::GraphExecutor Executor,
 		std::shared_ptr<NlftWorkspace<Scalar>> const& workspace,
 		graph::NodeId node,
 		graph::SemanticNode semantic,
+		graph::GraphEventMetrics metrics,
 		NlftLaneRequest request,
 		Function&& function) {
 	using Body = std::invoke_result_t<std::decay_t<Function>&,
@@ -723,25 +729,28 @@ template <graph::GraphExecutor Executor,
 	auto preparation_failure =
 			std::make_shared<std::optional<graph::InfrastructureFailure>>();
 	auto activity = context.begin_activity();
-	context.observe(graph::GraphEventKind::task_submit, node, semantic);
+	context.observe(graph::GraphEventKind::task_submit, node, semantic,
+	                graph::GraphEventOutcome::none, std::nullopt, metrics);
 	auto continuation =
-			[context, workspace, node, semantic, preparation_failure,
-	     activity = std::move(activity),
-	     function = std::decay_t<Function>{std::forward<Function>(function)}](
+			[context, workspace, node, semantic, metrics, preparation_failure,
+			 activity = std::move(activity),
+			 function = std::decay_t<Function>{std::forward<Function>(function)}](
 					typename NlftWorkspace<Scalar>::Admission admitted) mutable
 			-> Result {
 		static_cast<void>(workspace);
 		[[maybe_unused]] auto activity_completion = std::move(activity);
 		if (*preparation_failure) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			return std::unexpected(
 					graph::IndexedFailure<Error>{node, std::move(**preparation_failure)});
 		}
 		if (!admitted) {
 			if (admitted.error().kind == NlftWorkspaceFailureKind::BackendFailure) {
 				context.observe(graph::GraphEventKind::task_finish, node, semantic,
-				                graph::GraphEventOutcome::infrastructure_failure);
+				                graph::GraphEventOutcome::infrastructure_failure,
+				                std::nullopt, metrics);
 				return std::unexpected(graph::IndexedFailure<Error>{
 						node,
 						graph::InfrastructureFailure{
@@ -749,18 +758,21 @@ template <graph::GraphExecutor Executor,
 										graph::InfrastructureFailureKind::unexpected_exception}});
 			}
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::body_failure);
+			                graph::GraphEventOutcome::body_failure, std::nullopt,
+			                metrics);
 			return std::unexpected(graph::IndexedFailure<Error>{
 					node, map_workspace_failure(admitted.error().kind)});
 		}
 
 		auto lease = std::move(*admitted);
-		context.observe(graph::GraphEventKind::task_start, node, semantic);
+		context.observe(graph::GraphEventKind::task_start, node, semantic,
+		                graph::GraphEventOutcome::none, std::nullopt, metrics);
 		auto environment =
 				graph::implementation::FloatingEnvironmentScope{context.environment()};
 		if (!environment.ready()) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			return std::unexpected(
 					graph::IndexedFailure<Error>{node, *environment.failure()});
 		}
@@ -781,13 +793,15 @@ template <graph::GraphExecutor Executor,
 			auto const restored = environment.restore();
 			if (!restored && result) {
 				context.observe(graph::GraphEventKind::task_finish, node, semantic,
-				                graph::GraphEventOutcome::infrastructure_failure);
+				                graph::GraphEventOutcome::infrastructure_failure,
+				                std::nullopt, metrics);
 				return std::unexpected(graph::IndexedFailure<Error>{
 						node, graph::implementation::restore_failure(environment)});
 			}
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
 			                result ? graph::GraphEventOutcome::success
-			                       : graph::GraphEventOutcome::body_failure);
+			                       : graph::GraphEventOutcome::body_failure,
+			                std::nullopt, metrics);
 			return result;
 		} catch (...) {
 			auto failure = graph::implementation::classify_current_exception();
@@ -795,7 +809,8 @@ template <graph::GraphExecutor Executor,
 				failure = graph::implementation::restore_failure(environment);
 			}
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			return std::unexpected(
 					graph::IndexedFailure<Error>{node, std::move(failure)});
 		}
@@ -826,7 +841,7 @@ template <graph::GraphExecutor Executor,
 							 std::decay_t<Function>&,
 							 Predecessor&&,
 							 typename NlftWorkspace<Scalar>::LaneLease&>> &&
-           std::same_as<
+	         std::same_as<
 							 Error,
 							 typename ExpectedTraits<std::remove_cvref_t<std::invoke_result_t<
 									 std::decay_t<Function>&,
@@ -837,6 +852,7 @@ template <graph::GraphExecutor Executor,
 		std::shared_ptr<NlftWorkspace<Scalar>> const& workspace,
 		graph::NodeId node,
 		graph::SemanticNode semantic,
+		graph::GraphEventMetrics metrics,
 		NlftLaneRequest request,
 		graph::IndexedNodeTask<Predecessor, Error> predecessor,
 		Function&& function) {
@@ -849,9 +865,9 @@ template <graph::GraphExecutor Executor,
 	context.observe(graph::GraphEventKind::edge, node, semantic,
 	                graph::GraphEventOutcome::none, predecessor_node);
 	auto continuation =
-			[context, workspace, node, predecessor_node, semantic,
-	     activity = std::move(activity), request = std::move(request),
-	     function = std::decay_t<Function>{std::forward<Function>(function)}](
+			[context, workspace, node, predecessor_node, semantic, metrics,
+			 activity = std::move(activity), request = std::move(request),
+			 function = std::decay_t<Function>{std::forward<Function>(function)}](
 					graph::NodeTask<Predecessor, Error> completed) mutable
 			-> graph::NodeTask<Value, Error> {
 		[[maybe_unused]] auto activity_completion = std::move(activity);
@@ -872,7 +888,7 @@ template <graph::GraphExecutor Executor,
 					Result{std::unexpected(std::move(ready.error()))});
 		}
 		return submit_workspace_leaf<Executor, Observer, Scalar>(
-				context, workspace, node, semantic, std::move(request),
+				context, workspace, node, semantic, metrics, std::move(request),
 				[function = std::move(function), value = std::move(*ready)](
 						typename NlftWorkspace<Scalar>::LaneLease& lease) mutable -> Body {
 					return std::invoke(function, std::move(value), lease);
@@ -911,20 +927,21 @@ template <graph::GraphExecutor Executor,
 							 std::decay_t<Function>&,
 							 typename NlftWorkspace<Scalar>::LaneLease&,
 							 std::shared_ptr<CoefficientLease<Scalar>> const&>> &&
-           std::same_as<
+	         std::same_as<
 							 Error,
 							 typename ExpectedTraits<std::remove_cvref_t<std::invoke_result_t<
 									 std::decay_t<Function>&,
 									 typename NlftWorkspace<Scalar>::LaneLease&,
 									 std::shared_ptr<CoefficientLease<Scalar>> const&>>>::
 									 error_type> &&
-           std::invocable<std::decay_t<Cleanup>&> &&
-           std::is_nothrow_invocable_v<std::decay_t<Cleanup>&>
+	         std::invocable<std::decay_t<Cleanup>&> &&
+	         std::is_nothrow_invocable_v<std::decay_t<Cleanup>&>
 [[nodiscard]] auto submit_budgeted_workspace_leaf(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::shared_ptr<NlftWorkspace<Scalar>> const& workspace,
 		graph::NodeId node,
 		graph::SemanticNode semantic,
+		graph::GraphEventMetrics metrics,
 		NlftLaneRequest request,
 		std::size_t budget_slots,
 		Function&& function,
@@ -932,8 +949,8 @@ template <graph::GraphExecutor Executor,
 		Cleanup&& cleanup = {}) {
 	using Body =
 			std::invoke_result_t<std::decay_t<Function>&,
-	                         typename NlftWorkspace<Scalar>::LaneLease&,
-	                         std::shared_ptr<CoefficientLease<Scalar>> const&>;
+			                     typename NlftWorkspace<Scalar>::LaneLease&,
+			                     std::shared_ptr<CoefficientLease<Scalar>> const&>;
 	using BodyValue =
 			typename ExpectedTraits<std::remove_cvref_t<Body>>::value_type;
 	using Value = std::invoke_result_t<std::decay_t<Finalizer>&,
@@ -942,19 +959,20 @@ template <graph::GraphExecutor Executor,
 	using Result = graph::NodeResult<Value, Error>;
 	static_assert(
 			std::is_nothrow_invocable_r_v<Value, std::decay_t<Finalizer>&,
-	                                  std::shared_ptr<CoefficientLease<Scalar>>,
-	                                  BodyValue&&>);
+			                              std::shared_ptr<CoefficientLease<Scalar>>,
+			                              BodyValue&&>);
 
 	auto preparation_failure =
 			std::make_shared<std::optional<graph::InfrastructureFailure>>();
 	auto activity = context.begin_activity();
-	context.observe(graph::GraphEventKind::task_submit, node, semantic);
+	context.observe(graph::GraphEventKind::task_submit, node, semantic,
+	                graph::GraphEventOutcome::none, std::nullopt, metrics);
 	auto continuation =
-			[context, workspace, node, semantic, budget_slots, preparation_failure,
-	     activity = std::move(activity),
-	     function = std::decay_t<Function>{std::forward<Function>(function)},
-	     finalizer = std::decay_t<Finalizer>{std::forward<Finalizer>(finalizer)},
-	     cleanup = std::decay_t<Cleanup>{std::forward<Cleanup>(cleanup)}](
+			[context, workspace, node, semantic, metrics, budget_slots,
+			 preparation_failure, activity = std::move(activity),
+			 function = std::decay_t<Function>{std::forward<Function>(function)},
+			 finalizer = std::decay_t<Finalizer>{std::forward<Finalizer>(finalizer)},
+			 cleanup = std::decay_t<Cleanup>{std::forward<Cleanup>(cleanup)}](
 					typename NlftWorkspace<Scalar>::Admission admitted) mutable
 			-> Result {
 		[[maybe_unused]] auto activity_completion = std::move(activity);
@@ -966,7 +984,8 @@ template <graph::GraphExecutor Executor,
 		};
 		if (*preparation_failure) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			finish_cleanup();
 			return std::unexpected(
 					graph::IndexedFailure<Error>{node, std::move(**preparation_failure)});
@@ -974,7 +993,8 @@ template <graph::GraphExecutor Executor,
 		if (!admitted) {
 			if (admitted.error().kind == NlftWorkspaceFailureKind::BackendFailure) {
 				context.observe(graph::GraphEventKind::task_finish, node, semantic,
-				                graph::GraphEventOutcome::infrastructure_failure);
+				                graph::GraphEventOutcome::infrastructure_failure,
+				                std::nullopt, metrics);
 				finish_cleanup();
 				return std::unexpected(graph::IndexedFailure<Error>{
 						node,
@@ -983,7 +1003,8 @@ template <graph::GraphExecutor Executor,
 										graph::InfrastructureFailureKind::unexpected_exception}});
 			}
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::body_failure);
+			                graph::GraphEventOutcome::body_failure, std::nullopt,
+			                metrics);
 			finish_cleanup();
 			return std::unexpected(graph::IndexedFailure<Error>{
 					node, map_workspace_failure(admitted.error().kind)});
@@ -993,7 +1014,8 @@ template <graph::GraphExecutor Executor,
 		auto admitted_budget = reserve_coefficient_slots(workspace, budget_slots);
 		if (!admitted_budget) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::body_failure);
+			                graph::GraphEventOutcome::body_failure, std::nullopt,
+			                metrics);
 			finish_cleanup();
 			return std::unexpected(
 					graph::IndexedFailure<Error>{node, admitted_budget.error()});
@@ -1004,24 +1026,28 @@ template <graph::GraphExecutor Executor,
 					std::move(*admitted_budget));
 		} catch (std::bad_alloc const&) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::body_failure);
+			                graph::GraphEventOutcome::body_failure, std::nullopt,
+			                metrics);
 			finish_cleanup();
 			return std::unexpected(
 					graph::IndexedFailure<Error>{node, Error::ResourceLimit});
 		} catch (...) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			finish_cleanup();
 			return std::unexpected(graph::IndexedFailure<Error>{
 					node, graph::implementation::classify_current_exception()});
 		}
 
-		context.observe(graph::GraphEventKind::task_start, node, semantic);
+		context.observe(graph::GraphEventKind::task_start, node, semantic,
+		                graph::GraphEventOutcome::none, std::nullopt, metrics);
 		auto environment =
 				graph::implementation::FloatingEnvironmentScope{context.environment()};
 		if (!environment.ready()) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			finish_cleanup();
 			budget.reset();
 			return std::unexpected(
@@ -1034,7 +1060,8 @@ template <graph::GraphExecutor Executor,
 			if (!body) {
 				auto error = std::move(body.error());
 				context.observe(graph::GraphEventKind::task_finish, node, semantic,
-				                graph::GraphEventOutcome::body_failure);
+				                graph::GraphEventOutcome::body_failure, std::nullopt,
+				                metrics);
 				finish_cleanup();
 				budget.reset();
 				return std::unexpected(
@@ -1042,14 +1069,15 @@ template <graph::GraphExecutor Executor,
 			}
 			if (!restored) {
 				context.observe(graph::GraphEventKind::task_finish, node, semantic,
-				                graph::GraphEventOutcome::infrastructure_failure);
+				                graph::GraphEventOutcome::infrastructure_failure,
+				                std::nullopt, metrics);
 				finish_cleanup();
 				budget.reset();
 				return std::unexpected(graph::IndexedFailure<Error>{
 						node, graph::implementation::restore_failure(environment)});
 			}
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::success);
+			                graph::GraphEventOutcome::success, std::nullopt, metrics);
 			finish_cleanup();
 			return Result{
 					std::invoke(finalizer, std::move(budget), std::move(*body))};
@@ -1059,7 +1087,8 @@ template <graph::GraphExecutor Executor,
 				failure = graph::implementation::restore_failure(environment);
 			}
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			finish_cleanup();
 			budget.reset();
 			return std::unexpected(
@@ -1092,26 +1121,27 @@ template <graph::GraphExecutor Executor,
 	requires ExpectedResult<std::invoke_result_t<
 							 std::decay_t<Function>&,
 							 std::shared_ptr<CoefficientLease<Scalar>> const&>> &&
-           std::same_as<
+	         std::same_as<
 							 Error,
 							 typename ExpectedTraits<std::remove_cvref_t<std::invoke_result_t<
 									 std::decay_t<Function>&,
 									 std::shared_ptr<CoefficientLease<Scalar>> const&>>>::
 									 error_type> &&
-           std::invocable<std::decay_t<Cleanup>&> &&
-           std::is_nothrow_invocable_v<std::decay_t<Cleanup>&>
+	         std::invocable<std::decay_t<Cleanup>&> &&
+	         std::is_nothrow_invocable_v<std::decay_t<Cleanup>&>
 [[nodiscard]] auto submit_budgeted_leaf(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::shared_ptr<NlftWorkspace<Scalar>> const& workspace,
 		graph::NodeId node,
 		graph::SemanticNode semantic,
+		graph::GraphEventMetrics metrics,
 		std::size_t budget_slots,
 		Function&& function,
 		Finalizer&& finalizer,
 		Cleanup&& cleanup = {}) {
 	using Body =
 			std::invoke_result_t<std::decay_t<Function>&,
-	                         std::shared_ptr<CoefficientLease<Scalar>> const&>;
+			                     std::shared_ptr<CoefficientLease<Scalar>> const&>;
 	using BodyValue =
 			typename ExpectedTraits<std::remove_cvref_t<Body>>::value_type;
 	using Value = std::invoke_result_t<std::decay_t<Finalizer>&,
@@ -1120,18 +1150,19 @@ template <graph::GraphExecutor Executor,
 	using Result = graph::NodeResult<Value, Error>;
 	static_assert(
 			std::is_nothrow_invocable_r_v<Value, std::decay_t<Finalizer>&,
-	                                  std::shared_ptr<CoefficientLease<Scalar>>,
-	                                  BodyValue&&>);
+			                              std::shared_ptr<CoefficientLease<Scalar>>,
+			                              BodyValue&&>);
 
 	auto activity = context.begin_activity();
-	context.observe(graph::GraphEventKind::task_submit, node, semantic);
+	context.observe(graph::GraphEventKind::task_submit, node, semantic,
+	                graph::GraphEventOutcome::none, std::nullopt, metrics);
 	auto admission = context.gate().acquire(0);
 	auto operation =
-			[context, workspace, node, semantic, budget_slots,
-	     activity = std::move(activity),
-	     function = std::decay_t<Function>{std::forward<Function>(function)},
-	     finalizer = std::decay_t<Finalizer>{std::forward<Finalizer>(finalizer)},
-	     cleanup = std::decay_t<Cleanup>{std::forward<Cleanup>(cleanup)}](
+			[context, workspace, node, semantic, metrics, budget_slots,
+			 activity = std::move(activity),
+			 function = std::decay_t<Function>{std::forward<Function>(function)},
+			 finalizer = std::decay_t<Finalizer>{std::forward<Finalizer>(finalizer)},
+			 cleanup = std::decay_t<Cleanup>{std::forward<Cleanup>(cleanup)}](
 					graph::AsyncWeightedGate::Admission admitted) mutable -> Result {
 		[[maybe_unused]] auto activity_completion = std::move(activity);
 		auto cleaned = false;
@@ -1142,7 +1173,8 @@ template <graph::GraphExecutor Executor,
 		};
 		if (!admitted) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			finish_cleanup();
 			return std::unexpected(
 					graph::IndexedFailure<Error>{node, std::move(admitted.error())});
@@ -1152,7 +1184,8 @@ template <graph::GraphExecutor Executor,
 		auto admitted_budget = reserve_coefficient_slots(workspace, budget_slots);
 		if (!admitted_budget) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::body_failure);
+			                graph::GraphEventOutcome::body_failure, std::nullopt,
+			                metrics);
 			finish_cleanup();
 			transient.release();
 			return std::unexpected(
@@ -1164,26 +1197,30 @@ template <graph::GraphExecutor Executor,
 					std::move(*admitted_budget));
 		} catch (std::bad_alloc const&) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::body_failure);
+			                graph::GraphEventOutcome::body_failure, std::nullopt,
+			                metrics);
 			finish_cleanup();
 			transient.release();
 			return std::unexpected(
 					graph::IndexedFailure<Error>{node, Error::ResourceLimit});
 		} catch (...) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			finish_cleanup();
 			transient.release();
 			return std::unexpected(graph::IndexedFailure<Error>{
 					node, graph::implementation::classify_current_exception()});
 		}
 
-		context.observe(graph::GraphEventKind::task_start, node, semantic);
+		context.observe(graph::GraphEventKind::task_start, node, semantic,
+		                graph::GraphEventOutcome::none, std::nullopt, metrics);
 		auto environment =
 				graph::implementation::FloatingEnvironmentScope{context.environment()};
 		if (!environment.ready()) {
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			finish_cleanup();
 			budget.reset();
 			transient.release();
@@ -1197,7 +1234,8 @@ template <graph::GraphExecutor Executor,
 			if (!body) {
 				auto error = std::move(body.error());
 				context.observe(graph::GraphEventKind::task_finish, node, semantic,
-				                graph::GraphEventOutcome::body_failure);
+				                graph::GraphEventOutcome::body_failure, std::nullopt,
+				                metrics);
 				finish_cleanup();
 				budget.reset();
 				transient.release();
@@ -1206,7 +1244,8 @@ template <graph::GraphExecutor Executor,
 			}
 			if (!restored) {
 				context.observe(graph::GraphEventKind::task_finish, node, semantic,
-				                graph::GraphEventOutcome::infrastructure_failure);
+				                graph::GraphEventOutcome::infrastructure_failure,
+				                std::nullopt, metrics);
 				finish_cleanup();
 				budget.reset();
 				transient.release();
@@ -1214,7 +1253,7 @@ template <graph::GraphExecutor Executor,
 						node, graph::implementation::restore_failure(environment)});
 			}
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::success);
+			                graph::GraphEventOutcome::success, std::nullopt, metrics);
 			finish_cleanup();
 			auto result =
 					Result{std::invoke(finalizer, std::move(budget), std::move(*body))};
@@ -1226,7 +1265,8 @@ template <graph::GraphExecutor Executor,
 				failure = graph::implementation::restore_failure(environment);
 			}
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			finish_cleanup();
 			budget.reset();
 			transient.release();
@@ -1252,7 +1292,7 @@ template <graph::GraphExecutor Executor,
 							 Predecessor&&,
 							 typename NlftWorkspace<Scalar>::LaneLease&,
 							 std::shared_ptr<CoefficientLease<Scalar>> const&>> &&
-           std::same_as<
+	         std::same_as<
 							 Error,
 							 typename ExpectedTraits<std::remove_cvref_t<std::invoke_result_t<
 									 std::decay_t<Function>&,
@@ -1260,13 +1300,14 @@ template <graph::GraphExecutor Executor,
 									 typename NlftWorkspace<Scalar>::LaneLease&,
 									 std::shared_ptr<CoefficientLease<Scalar>> const&>>>::
 									 error_type> &&
-           std::invocable<std::decay_t<Cleanup>&> &&
-           std::is_nothrow_invocable_v<std::decay_t<Cleanup>&>
+	         std::invocable<std::decay_t<Cleanup>&> &&
+	         std::is_nothrow_invocable_v<std::decay_t<Cleanup>&>
 [[nodiscard]] auto dataflow_budgeted_workspace_leaf(
 		graph::GraphContext<Executor, Observer> const& context,
 		std::shared_ptr<NlftWorkspace<Scalar>> const& workspace,
 		graph::NodeId node,
 		graph::SemanticNode semantic,
+		graph::GraphEventMetrics metrics,
 		NlftLaneRequest request,
 		std::size_t budget_slots,
 		graph::IndexedNodeTask<Predecessor, Error> predecessor,
@@ -1275,8 +1316,8 @@ template <graph::GraphExecutor Executor,
 		Cleanup&& cleanup = {}) {
 	using Body =
 			std::invoke_result_t<std::decay_t<Function>&, Predecessor&&,
-	                         typename NlftWorkspace<Scalar>::LaneLease&,
-	                         std::shared_ptr<CoefficientLease<Scalar>> const&>;
+			                     typename NlftWorkspace<Scalar>::LaneLease&,
+			                     std::shared_ptr<CoefficientLease<Scalar>> const&>;
 	using BodyValue =
 			typename ExpectedTraits<std::remove_cvref_t<Body>>::value_type;
 	using Value = std::invoke_result_t<std::decay_t<Finalizer>&,
@@ -1288,11 +1329,12 @@ template <graph::GraphExecutor Executor,
 	context.observe(graph::GraphEventKind::edge, node, semantic,
 	                graph::GraphEventOutcome::none, predecessor_node);
 	auto continuation =
-			[context, workspace, node, predecessor_node, semantic, budget_slots,
-	     activity = std::move(activity), request = std::move(request),
-	     function = std::decay_t<Function>{std::forward<Function>(function)},
-	     finalizer = std::decay_t<Finalizer>{std::forward<Finalizer>(finalizer)},
-	     cleanup = std::decay_t<Cleanup>{std::forward<Cleanup>(cleanup)}](
+			[context, workspace, node, predecessor_node, semantic, metrics,
+			 budget_slots, activity = std::move(activity),
+			 request = std::move(request),
+			 function = std::decay_t<Function>{std::forward<Function>(function)},
+			 finalizer = std::decay_t<Finalizer>{std::forward<Finalizer>(finalizer)},
+			 cleanup = std::decay_t<Cleanup>{std::forward<Cleanup>(cleanup)}](
 					graph::NodeTask<Predecessor, Error> completed) mutable
 			-> graph::NodeTask<Value, Error> {
 		[[maybe_unused]] auto activity_completion = std::move(activity);
@@ -1319,9 +1361,11 @@ template <graph::GraphExecutor Executor,
 			state = std::make_shared<std::optional<Predecessor>>(std::in_place,
 			                                                     std::move(*ready));
 		} catch (...) {
-			context.observe(graph::GraphEventKind::task_submit, node, semantic);
+			context.observe(graph::GraphEventKind::task_submit, node, semantic,
+			                graph::GraphEventOutcome::none, std::nullopt, metrics);
 			context.observe(graph::GraphEventKind::task_finish, node, semantic,
-			                graph::GraphEventOutcome::infrastructure_failure);
+			                graph::GraphEventOutcome::infrastructure_failure,
+			                std::nullopt, metrics);
 			std::invoke(cleanup);
 			return hpx::make_ready_future(
 					Result{std::unexpected(graph::IndexedFailure<Error>{
@@ -1333,7 +1377,8 @@ template <graph::GraphExecutor Executor,
 			std::invoke(cleanup);
 		};
 		return submit_budgeted_workspace_leaf<Executor, Observer, Scalar>(
-				context, workspace, node, semantic, std::move(request), budget_slots,
+				context, workspace, node, semantic, metrics, std::move(request),
+				budget_slots,
 				[state, function = std::move(function)](
 						typename NlftWorkspace<Scalar>::LaneLease& lane,
 						std::shared_ptr<CoefficientLease<Scalar>> const& budget) mutable
@@ -1392,7 +1437,7 @@ template <NlftFftScalar Scalar, typename Lane>
 		return ScatteringPair<Scalar>{
 				.a = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}}),
 				.b = Laurent<Scalar>({coefficient * *inverse_norm},
-		                         static_cast<int>(begin))};
+				                     static_cast<int>(begin))};
 	}
 
 	auto const left_count = count / 2U;
@@ -1408,7 +1453,7 @@ template <NlftFftScalar Scalar, typename Lane>
 	}
 	auto inputs =
 			std::array<Laurent<Scalar>, 4>{std::move(left->a), std::move(left->b),
-	                                   std::move(right->a), std::move(right->b)};
+			                               std::move(right->a), std::move(right->b)};
 	auto const first = -static_cast<int>(count - 1U);
 	auto const last = static_cast<int>(begin + count - 1U);
 	auto composed = structured_convolution<ForwardCompose>(
@@ -1416,7 +1461,7 @@ template <NlftFftScalar Scalar, typename Lane>
 			CroppedOutputSupport{
 					.outputs =
 							std::array{OutputWindow{first, 0, 0},
-	                       OutputWindow{static_cast<int>(begin), last, 0}}});
+							           OutputWindow{static_cast<int>(begin), last, 0}}});
 	if (!composed) {
 		return std::unexpected(map_error(composed.error()));
 	}
@@ -1496,7 +1541,7 @@ template <NlftFftScalar Scalar, typename Lane>
 						.outputs = std::array{
 								OutputWindow{0, static_cast<int>(lower_count - 1U), 0},
 								OutputWindow{0, static_cast<int>(lower_count - 1U),
-		                         -static_cast<int>(upper_count)}}});
+								             -static_cast<int>(upper_count)}}});
 		if (!midpoint) {
 			return std::unexpected(map_error(midpoint.error()));
 		}
@@ -1526,7 +1571,7 @@ template <NlftFftScalar Scalar, typename Lane>
 			CroppedOutputSupport{
 					.outputs =
 							std::array{OutputWindow{0, static_cast<int>(count - 1U), 0},
-	                       OutputWindow{0, static_cast<int>(count - 1U), 0}}});
+							           OutputWindow{0, static_cast<int>(count - 1U), 0}}});
 	if (!output) {
 		return std::unexpected(map_error(output.error()));
 	}
@@ -1580,9 +1625,9 @@ template <graph::GraphExecutor Executor,
 		if (serial->fft_length == 0) {
 			auto task = submit_budgeted_leaf(
 					context, workspace, id, graph::SemanticNode::nlft_forward,
-					*budget_slots,
+					node_metrics(*serial), *budget_slots,
 					[source_holder, begin,
-			     root_delay](std::shared_ptr<CoefficientLease<Scalar>> const&)
+					 root_delay](std::shared_ptr<CoefficientLease<Scalar>> const&)
 							-> std::expected<ScatteringPair<Scalar>, Error> {
 						using real_type = real_t<Scalar>;
 						auto const& source_view = source_holder->value();
@@ -1595,7 +1640,7 @@ template <graph::GraphExecutor Executor,
 								ScatteringPair<Scalar>{
 										.a = Laurent<Scalar>({Scalar{*inverse_norm, real_type{0}}}),
 										.b = Laurent<Scalar>({coefficient * *inverse_norm},
-				                                 static_cast<int>(begin))},
+										                     static_cast<int>(begin))},
 								root_delay);
 					},
 					finalizer, release_source);
@@ -1603,7 +1648,7 @@ template <graph::GraphExecutor Executor,
 		}
 		auto task = submit_budgeted_workspace_leaf<Executor, Observer, Scalar>(
 				context, workspace, id, graph::SemanticNode::nlft_forward,
-				lane_request(*serial), *budget_slots,
+				node_metrics(*serial), lane_request(*serial), *budget_slots,
 				[source_holder, begin, count, root_delay](
 						typename NlftWorkspace<Scalar>::LaneLease& lane,
 						std::shared_ptr<CoefficientLease<Scalar>> const&)
@@ -1660,7 +1705,8 @@ template <graph::GraphExecutor Executor,
 	}
 	auto merged = dataflow_budgeted_workspace_leaf<Executor, Observer, Scalar>(
 			context, workspace, merge_id, graph::SemanticNode::nlft_forward,
-			std::move(merge_request), *merge_slots, std::move(predecessor),
+			node_metrics(*merge_node), std::move(merge_request), *merge_slots,
+			std::move(predecessor),
 			[begin, count, root_delay](
 					std::vector<ResidentValue<Scalar, ScatteringPair<Scalar>>>&& children,
 					typename NlftWorkspace<Scalar>::LaneLease& lane,
@@ -1678,17 +1724,17 @@ template <graph::GraphExecutor Executor,
 								.outputs = std::array{
 										OutputWindow{-static_cast<int>(count - 1U), 0, 0},
 										OutputWindow{static_cast<int>(begin),
-		                             static_cast<int>(begin + count - 1U), 0}}});
+										             static_cast<int>(begin + count - 1U), 0}}});
 				if (!composed) {
 					return std::unexpected(map_error(composed.error()));
 				}
 				return finalize_forward(
 						ScatteringPair<Scalar>{.a = std::move(composed->outputs[0]),
-		                               .b = std::move(composed->outputs[1])},
+						                       .b = std::move(composed->outputs[1])},
 						root_delay);
 			},
 			ResidentFinalizer<Scalar, ScatteringPair<Scalar>>{.retained_bytes =
-	                                                          *retained_bytes});
+			                                                      *retained_bytes});
 	return {merge_id, std::move(merged)};
 }
 
@@ -1735,9 +1781,10 @@ template <graph::GraphExecutor Executor,
 				.retained_bytes = *retained_bytes};
 		if (serial->fft_length == 0) {
 			auto task = submit_budgeted_leaf(
-					context, workspace, id, serial_semantic, *budget_slots,
+					context, workspace, id, serial_semantic, node_metrics(*serial),
+					*budget_slots,
 					[problem = std::move(problem), gamma,
-			     begin](std::shared_ptr<CoefficientLease<Scalar>> const&) mutable
+					 begin](std::shared_ptr<CoefficientLease<Scalar>> const&) mutable
 							-> std::expected<InverseAuxiliary<Scalar>, Error> {
 						using real_type = real_t<Scalar>;
 						auto source =
@@ -1766,14 +1813,14 @@ template <graph::GraphExecutor Executor,
 			return {id, std::move(task)};
 		}
 		auto task = submit_budgeted_workspace_leaf<Executor, Observer, Scalar>(
-				context, workspace, id, serial_semantic, lane_request(*serial),
-				*budget_slots,
+				context, workspace, id, serial_semantic, node_metrics(*serial),
+				lane_request(*serial), *budget_slots,
 				[problem = std::move(problem), gamma, begin, omit_output](
 						typename NlftWorkspace<Scalar>::LaneLease& lane,
 						std::shared_ptr<CoefficientLease<Scalar>> const&) mutable
 						-> std::expected<InverseAuxiliary<Scalar>, Error> {
 					return serial_inverse(std::move(problem), *gamma, begin, omit_output,
-			                          lane);
+					                      lane);
 				},
 				finalizer, std::move(release_source));
 		return {id, std::move(task)};
@@ -1790,7 +1837,7 @@ template <graph::GraphExecutor Executor,
 			index->full_inverse_endpoints(lower_begin, lower_count);
 	auto const* output_node =
 			omit_output ? nullptr
-									: index->find(NodeKind::InverseOutput, begin, count);
+			            : index->find(NodeKind::InverseOutput, begin, count);
 	if (midpoint_node == nullptr || dispatch_node == nullptr ||
 	    !lower_endpoints || (!omit_output && output_node == nullptr)) {
 		return body_failure_task<ResidentInverseAuxiliary<Scalar>>(
@@ -1810,7 +1857,7 @@ template <graph::GraphExecutor Executor,
 	auto midpoint_request = lane_request(*midpoint_node);
 	auto output_request =
 			omit_output ? std::optional<NlftLaneRequest>{}
-									: std::optional<NlftLaneRequest>{lane_request(*output_node)};
+			            : std::optional<NlftLaneRequest>{lane_request(*output_node)};
 	auto upper = submit_inverse_subtree(
 			context, workspace, index, gamma, std::move(*upper_problem), begin, false,
 			graph::SemanticNode::nlft_inverse_upper, placement);
@@ -1831,8 +1878,8 @@ template <graph::GraphExecutor Executor,
 	};
 	auto midpoint = dataflow_budgeted_workspace_leaf<Executor, Observer, Scalar>(
 			context, workspace, midpoint_id,
-			graph::SemanticNode::nlft_inverse_midpoint, std::move(midpoint_request),
-			*midpoint_slots, std::move(upper),
+			graph::SemanticNode::nlft_inverse_midpoint, node_metrics(*midpoint_node),
+			std::move(midpoint_request), *midpoint_slots, std::move(upper),
 			[problem = std::move(problem), lower_count, upper_count](
 					ResidentInverseAuxiliary<Scalar>&& upper_result,
 					typename NlftWorkspace<Scalar>::LaneLease& lane,
@@ -1855,24 +1902,24 @@ template <graph::GraphExecutor Executor,
 								.outputs = std::array{
 										OutputWindow{0, static_cast<int>(lower_count - 1U), 0},
 										OutputWindow{0, static_cast<int>(lower_count - 1U),
-		                             -static_cast<int>(upper_count)}}});
+										             -static_cast<int>(upper_count)}}});
 				if (!composed) {
 					return std::unexpected(map_error(composed.error()));
 				}
 				auto lower = make_inverse_problem(std::move(composed->outputs[0]),
-		                                      std::move(composed->outputs[1]));
+				                                  std::move(composed->outputs[1]));
 				if (!lower) {
 					return std::unexpected(lower.error());
 				}
 				lower->residence = residence;
 				// The moved lower problem now owns Eq. 39's outputs, so retire the
-		    // original a-star/b storage before lower submission.
+				// original a-star/b storage before lower submission.
 				source.reset();
 				return MidpointState<Scalar>{.upper = std::move(upper_result),
-		                                 .lower = std::move(*lower)};
+				                             .lower = std::move(*lower)};
 			},
 			[](std::shared_ptr<CoefficientLease<Scalar>> residence,
-	       MidpointState<Scalar>&& state) noexcept -> MidpointState<Scalar> {
+			   MidpointState<Scalar>&& state) noexcept -> MidpointState<Scalar> {
 				residence.reset();
 				return std::move(state);
 			},
@@ -1888,8 +1935,8 @@ template <graph::GraphExecutor Executor,
 					-> graph::NodeTask<ResidentInverseAuxiliary<Scalar>, Error> {
 				if (omit_output) {
 					context.observe(graph::GraphEventKind::edge, lower_entry_id,
-			                    graph::SemanticNode::nlft_inverse_lower,
-			                    graph::GraphEventOutcome::none, midpoint_id);
+					                graph::SemanticNode::nlft_inverse_lower,
+					                graph::GraphEventOutcome::none, midpoint_id);
 					return std::move(
 							submit_inverse_subtree(context, workspace, index, gamma,
 							                       std::move(state.lower), lower_begin, false,
@@ -1901,8 +1948,8 @@ template <graph::GraphExecutor Executor,
 						std::make_shared<std::optional<ResidentInverseAuxiliary<Scalar>>>(
 								std::in_place, std::move(state.upper));
 				context.observe(graph::GraphEventKind::edge, lower_entry_id,
-		                    graph::SemanticNode::nlft_inverse_lower,
-		                    graph::GraphEventOutcome::none, midpoint_id);
+				                graph::SemanticNode::nlft_inverse_lower,
+				                graph::GraphEventOutcome::none, midpoint_id);
 				auto lower = submit_inverse_subtree(
 						context, workspace, index, gamma, std::move(state.lower),
 						lower_begin, false, graph::SemanticNode::nlft_inverse_lower,
@@ -1930,7 +1977,8 @@ template <graph::GraphExecutor Executor,
 						dataflow_budgeted_workspace_leaf<Executor, Observer, Scalar>(
 								context, workspace, node_id(*output_node, placement),
 								graph::SemanticNode::nlft_inverse_output,
-								std::move(*output_request), *output_slots, std::move(lower),
+								node_metrics(*output_node), std::move(*output_request),
+								*output_slots, std::move(lower),
 								[upper_for_output, count](
 										ResidentInverseAuxiliary<Scalar>&& lower_result,
 										typename NlftWorkspace<Scalar>::LaneLease& lane,
@@ -1947,7 +1995,7 @@ template <graph::GraphExecutor Executor,
 													.outputs = std::array{
 															OutputWindow{0, static_cast<int>(count - 1U), 0},
 															OutputWindow{0, static_cast<int>(count - 1U),
-			                                     0}}});
+															             0}}});
 									if (!composed) {
 										return std::unexpected(map_error(composed.error()));
 									}
@@ -2014,7 +2062,7 @@ template <typename Result,
 		auto public_result = hpx::dataflow(
 				context.executor(),
 				[context, state,
-		     fallback_root](hpx::shared_future<void> quiescent) mutable -> Result {
+				 fallback_root](hpx::shared_future<void> quiescent) mutable -> Result {
 					auto quiescence_failure = std::optional<Error>{};
 					try {
 						quiescent.get();
@@ -2080,8 +2128,8 @@ auto bind_graph_root(
 						}
 						auto const body = ready.error().body_error();
 						outcome = body != nullptr
-				                  ? graph::GraphEventOutcome::body_failure
-				                  : graph::GraphEventOutcome::infrastructure_failure;
+						              ? graph::GraphEventOutcome::body_failure
+						              : graph::GraphEventOutcome::infrastructure_failure;
 						return std::unexpected(
 								body != nullptr
 										? std::move(*ready.error().body_error())
@@ -2127,8 +2175,8 @@ auto bind_graph_root(
 						}
 						auto const body = ready.error().body_error();
 						outcome = body != nullptr
-				                  ? graph::GraphEventOutcome::body_failure
-				                  : graph::GraphEventOutcome::infrastructure_failure;
+						              ? graph::GraphEventOutcome::body_failure
+						              : graph::GraphEventOutcome::infrastructure_failure;
 						return std::unexpected(
 								body != nullptr
 										? std::move(*ready.error().body_error())
@@ -2162,7 +2210,7 @@ auto bind_inverse_root(
 	auto sink = hpx::dataflow(
 			context.executor(),
 			[weak_state, root_node, gamma = std::move(gamma),
-	     construction = std::move(construction)](
+			 construction = std::move(construction)](
 					graph::NodeTask<ResidentInverseAuxiliary<Scalar>, Error>
 							completed) mutable {
 				[[maybe_unused]] auto construction_completion = std::move(construction);
@@ -2173,8 +2221,8 @@ auto bind_inverse_root(
 						if (!ready) {
 							auto const body = ready.error().body_error();
 							outcome = body != nullptr
-					                  ? graph::GraphEventOutcome::body_failure
-					                  : graph::GraphEventOutcome::infrastructure_failure;
+							              ? graph::GraphEventOutcome::body_failure
+							              : graph::GraphEventOutcome::infrastructure_failure;
 							return std::unexpected(
 									body != nullptr
 											? std::move(*ready.error().body_error())
@@ -2196,7 +2244,7 @@ auto bind_inverse_root(
 					}
 				}();
 				// Moving the vector does not destroy its aliasing owner. Release the
-		    // gamma accounting lease before publishing the sealed result.
+				// gamma accounting lease before publishing the sealed result.
 				gamma.reset();
 				if (auto shared = weak_state.lock(); shared != nullptr) {
 					shared->record(root_node, outcome, std::move(result));
@@ -2422,7 +2470,7 @@ template <graph::GraphExecutor Executor,
 	auto gamma = std::vector<Scalar>(plan.coefficient_count());
 	auto gamma_owner = std::make_shared<GammaStorage<Scalar>>(
 			GammaStorage<Scalar>{.residence = std::move(*gamma_residence),
-	                         .coefficients = std::move(gamma)});
+			                     .coefficients = std::move(gamma)});
 	auto reflection_coefficients = std::shared_ptr<std::vector<Scalar>>{
 			gamma_owner, std::addressof(gamma_owner->coefficients)};
 	auto root = submit_inverse_subtree(
@@ -2632,13 +2680,13 @@ template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
 	using Result = ForwardResult<Scalar>;
 	return protect_async_root<Result>(
 			[executor = std::move(executor),
-	     reflection_coefficients = std::move(reflection_coefficients), offset,
-	     options]() mutable -> hpx::future<Result> {
+			 reflection_coefficients = std::move(reflection_coefficients), offset,
+			 options]() mutable -> hpx::future<Result> {
 				if (reflection_coefficients.empty() ||
-		        reflection_coefficients.size() >
-		            static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
-		        !std::ranges::all_of(reflection_coefficients,
-		                             details::finite_scalar<Scalar>)) {
+				    reflection_coefficients.size() >
+				        static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+				    !std::ranges::all_of(reflection_coefficients,
+				                         details::finite_scalar<Scalar>)) {
 					return hpx::make_ready_future(
 							Result{std::unexpected(Error::InvalidInput)});
 				}
@@ -2647,7 +2695,7 @@ template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
 				auto plan = details::make_forward_plan(
 						coefficients->size(), offset, sizeof(Scalar),
 						{.max_work = options.max_work,
-		         .max_resident_bytes = options.max_resident_bytes},
+						 .max_resident_bytes = options.max_resident_bytes},
 						coefficients->capacity());
 				if (!plan) {
 					return hpx::make_ready_future(
@@ -2689,7 +2737,7 @@ template <details::graph::GraphExecutor Executor, details::NlftFftScalar Scalar>
 		auto plan = details::make_inverse_plan(
 				count, a.offset(), b.offset(), sizeof(Scalar),
 				{.max_work = options.max_work,
-		     .max_resident_bytes = options.max_resident_bytes});
+				 .max_resident_bytes = options.max_resident_bytes});
 		if (!plan) {
 			return hpx::make_ready_future(
 					Result{std::unexpected(map_plan_failure(plan.error()))});
@@ -2774,7 +2822,7 @@ template <details::NlftFftScalar Scalar>
 		}
 		auto plan =
 				details::make_inverse_plan(static_cast<std::size_t>(a.size()),
-		                               a.offset(), b.offset(), sizeof(Scalar));
+				                           a.offset(), b.offset(), sizeof(Scalar));
 		if (!plan) {
 			return std::unexpected(map_plan_failure(plan.error()));
 		}

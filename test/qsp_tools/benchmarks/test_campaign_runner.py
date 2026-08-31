@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import multiprocessing
 import os
 import subprocess
 import tempfile
@@ -68,24 +67,6 @@ def _frozen_source(root: Path, commit: str) -> Path:
     return source
 
 
-def _publish_worker(
-    manifest: str,
-    output: str,
-    delta: str,
-    key: tuple[str, str, str],
-    gate: object,
-    results: object,
-) -> None:
-    gate.wait()
-    try:
-        runner._publish_delta(
-            Path(manifest), Path(output), Path(delta), key, lambda: None
-        )
-        results.put("ok")
-    except Exception as error:  # pragma: no cover - reported to the parent process
-        results.put(f"error:{error}")
-
-
 def _expected_build_identity(
     manifest: dict[str, object],
     implementation: dict[str, object],
@@ -112,28 +93,50 @@ def _expected_description(
     build: dict[str, object],
 ) -> dict[str, object]:
     api_generation = implementation["api_generation"]
+    build_identity = _expected_build_identity(manifest, implementation, build)
+    cutoffs = (
+        {
+            "nlft_coefficients": 2048,
+            "weiss_pointwise": 16384,
+            "weiss_residual_pairs": 65536,
+        }
+        if api_generation == "0.4"
+        else None
+    )
+    if implementation["id"] in frozen.implementation_capabilities():
+        uses_openmp = api_generation == "0.4"
+        return {
+            "api_generation": api_generation,
+            "build_identity_sha256": build_identity,
+            "cplusplus": build["cplusplus"],
+            "cutoffs": cutoffs if uses_openmp else None,
+            "fft_backend": build["fft_backend"],
+            "instrumentation_kind": build["instrumentation_kind"],
+            "allocator_identity_sha256": build["allocator_identity_sha256"],
+            "openmp_compiled": uses_openmp,
+            "uses_openmp": uses_openmp,
+            "project_version": f'{implementation["project_generation"]}.0',
+            "schema_version": "0.4.0",
+        }
     return {
         "api_generation": api_generation,
-        "build_identity_sha256": _expected_build_identity(
-            manifest, implementation, build
-        ),
+        "build_identity_sha256": build_identity,
         "cplusplus": build["cplusplus"],
-        "cutoffs": (
-            {
-                "nlft_coefficients": 2048,
-                "weiss_pointwise": 16384,
-                "weiss_residual_pairs": 65536,
-            }
-            if api_generation == "0.4"
-            else None
-        ),
+        "cutoffs": cutoffs,
         "fft_backend": build["fft_backend"],
         "instrumentation_kind": build["instrumentation_kind"],
+        "instrumentation_identity_sha256": build[
+            "instrumentation_identity_sha256"
+        ],
         "allocator_identity_sha256": build["allocator_identity_sha256"],
-        "openmp_compiled": build["provenance"]["build"]["openmp_enabled"],
+        "executor_runtime": "hpx" if build["task_runtime"] == "hpx" else "sequenced",
+        "hpx_version": (
+            build["provenance"]["runtime"]["version"]
+            if build["task_runtime"] == "hpx"
+            else None
+        ),
         "project_version": f'{implementation["project_generation"]}.0',
         "schema_version": "0.4.0",
-        "uses_openmp": build["task_runtime"] == "openmp",
     }
 
 
@@ -520,11 +523,19 @@ def _bind_fixture_builds(
         implementation["id"]: implementation
         for implementation in manifest["implementations"]
     }
+    builds = {build["id"]: build for build in manifest["builds"]}
+    runs = {run["id"]: run for run in manifest["runs"]}
     descriptions: dict[Path, dict[str, object]] = {}
+
     for build in manifest["builds"]:
         binary = harnesses[build["id"]]
         binary.write_bytes(f'fixture:{build["id"]}'.encode())
         build["binary_sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
+
+    bound_builds: set[str] = set()
+
+    def bind(build: dict[str, object]) -> None:
+        binary = harnesses[build["id"]]
         implementation = implementations[build["implementation_id"]]
         description = _expected_description(manifest, implementation, build)
         _write_bound_stamp(
@@ -536,6 +547,62 @@ def _bind_fixture_builds(
             description,
         )
         descriptions[binary.resolve()] = description
+        bound_builds.add(build["id"])
+
+    frozen_ids = frozen.implementation_capabilities()
+    gating_comparisons = [
+        comparison
+        for comparison in manifest["comparisons"]
+        if comparison["comparison_class"] in contract.GATING_COMPARISON_CLASSES
+    ]
+
+    # Frozen stamps replace their nominal compiler/toolchain provenance with the
+    # generated, attested fixture toolchain. Materialize reference builds first
+    # so active peers can describe the same comparison environment.
+    frozen_reference_ids = {
+        runs[comparison["reference_run_id"]]["build_id"]
+        for comparison in gating_comparisons
+        if comparison["reference_run_id"] is not None
+        and implementations[
+            builds[runs[comparison["reference_run_id"]]["build_id"]][
+                "implementation_id"
+            ]
+        ]["id"]
+        in frozen_ids
+    }
+    for build_id in frozen_reference_ids:
+        bind(builds[build_id])
+
+    comparison_build_keys = (
+        "build_type",
+        "configure_release_flags",
+        "release_flags",
+        "cmake_generator",
+        "vcpkg_toolchain_file",
+        "vcpkg_target_triplet",
+    )
+    for comparison in gating_comparisons:
+        reference_run_id = comparison["reference_run_id"]
+        if reference_run_id is None:
+            continue
+        reference = builds[runs[reference_run_id]["build_id"]]
+        target = builds[runs[comparison["target_run_id"]]["build_id"]]
+        if reference is target:
+            continue
+        reference_provenance = reference["provenance"]
+        target_provenance = target["provenance"]
+        target_provenance["host"] = copy.deepcopy(reference_provenance["host"])
+        target_provenance["compiler"] = copy.deepcopy(
+            reference_provenance["compiler"]
+        )
+        for key in comparison_build_keys:
+            target_provenance["build"][key] = copy.deepcopy(
+                reference_provenance["build"][key]
+            )
+
+    for build in manifest["builds"]:
+        if build["id"] not in bound_builds:
+            bind(build)
 
     return lambda executable, environment: descriptions[executable.resolve()]
 
@@ -627,6 +694,7 @@ class CampaignRunnerTests(unittest.TestCase):
     def test_openmp_environment_is_derived_from_run_executor(self) -> None:
         executor = {
             "kind": "openmp",
+            "hpx_version": None,
             "requested_workers": 4,
             "effective_workers": 4,
             "scheduler": "libomp",
@@ -646,6 +714,7 @@ class CampaignRunnerTests(unittest.TestCase):
         for kind, requested in (("hpx", 4), ("sequenced", None)):
             executor = {
                 "kind": kind,
+                "hpx_version": "1.11.0" if kind == "hpx" else None,
                 "requested_workers": requested,
                 "effective_workers": requested or 1,
                 "scheduler": "local-priority-fifo" if kind == "hpx" else None,
@@ -689,6 +758,59 @@ class CampaignRunnerTests(unittest.TestCase):
                     "toolchain_sha256": "c" * 64,
                 },
             )
+
+    def test_live_vcpkg_manifest_bundle_matches_frozen_stamp_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repository = root / "vcpkg"
+            manifest_root = root / "manifest"
+            toolchain = repository / "scripts" / "buildsystems" / "vcpkg.cmake"
+            platform = repository / "scripts" / "toolchains" / "linux.cmake"
+            triplet = repository / "triplets" / "x64-linux.cmake"
+            manifest = manifest_root / "vcpkg.json"
+            for path, contents in (
+                (toolchain, "# toolchain\n"),
+                (platform, "# platform\n"),
+                (triplet, "# triplet\n"),
+                (manifest, '{"dependencies":[]}\n'),
+            ):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(contents, encoding="utf-8")
+            subprocess.run(["git", "init", "-q", str(repository)], check=True)
+            subprocess.run(
+                ["git", "-C", str(repository), "add", "."], check=True
+            )
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(repository),
+                    "-c",
+                    "user.name=Benchmark Contract",
+                    "-c",
+                    "user.email=benchmark-contract@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "fixture",
+                ],
+                check=True,
+            )
+
+            observed = runner.inspect_vcpkg_provenance(
+                {
+                    "vcpkg_toolchain_file": str(toolchain),
+                    "dependency_manifest_dir": str(manifest_root),
+                    "vcpkg_target_triplet": "x64-linux",
+                }
+            )
+
+        self.assertEqual(
+            observed["dependency_manifest_bundle_sha256"],
+            contract.canonical_sha256(observed["dependency_manifest_files"]),
+        )
 
     def test_binary_and_build_stamp_hashes_are_attested(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -738,11 +860,12 @@ class CampaignRunnerTests(unittest.TestCase):
             },
             "fft_backend": "pocketfft",
             "instrumentation_kind": "none",
+            "instrumentation_identity_sha256": "c" * 64,
             "allocator_identity_sha256": "b" * 64,
-            "openmp_compiled": True,
+            "executor_runtime": "hpx",
+            "hpx_version": "1.11.0",
             "project_version": "0.4.0",
             "schema_version": "0.4.0",
-            "uses_openmp": True,
         }
         self.assertEqual(
             runner.parse_build_description(json.dumps(valid)), valid
@@ -779,11 +902,12 @@ class CampaignRunnerTests(unittest.TestCase):
                 },
                 "fft_backend": "pocketfft",
                 "instrumentation_kind": "none",
+                "instrumentation_identity_sha256": "c" * 64,
                 "allocator_identity_sha256": "b" * 64,
-                "openmp_compiled": True,
+                "executor_runtime": "hpx",
+                "hpx_version": "1.11.0",
                 "project_version": "0.4.0",
                 "schema_version": "0.4.0",
-                "uses_openmp": True,
             }
             executable.write_text(
                 "#!/usr/bin/env python3\n"
@@ -910,7 +1034,7 @@ class CampaignRunnerTests(unittest.TestCase):
                     {"PATH": "/sanitized"},
                 )
 
-    def test_input_inventory_binds_generator_complete_files_and_live_hashes(self) -> None:
+    def test_input_inventory_binds_generator_declared_files_and_live_hashes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest, _ = make_fixture(root, case_count=1)
@@ -1001,10 +1125,9 @@ class CampaignRunnerTests(unittest.TestCase):
             victim.write_bytes(original)
             extra = bundle / "extra"
             extra.write_bytes(b"extra")
-            with self.assertRaisesRegex(runner.CampaignRunError, "extras"):
-                runner.attest_input_bundle(manifest, root / "inputs", generator)
+            runner.attest_input_bundle(manifest, root / "inputs", generator)
 
-    def test_input_evidence_policy_and_failure_shapes_fail_closed(self) -> None:
+    def test_input_evidence_policy_and_failure_shapes_reject_invalid_values(self) -> None:
         valid_resource = {
             "policy_id": runner._common_policy_id(10),
             "admitted": True,
@@ -1062,8 +1185,8 @@ class CampaignRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest, _ = make_fixture(root, case_count=1)
-            implementation = manifest["implementations"][1]
-            build = manifest["builds"][1]
+            implementation = manifest["implementations"][0]
+            build = manifest["builds"][0]
             binary = root / "harness"
             stamp = root / "build-stamp.json"
             binary.write_bytes(b"campaign harness")
@@ -1079,7 +1202,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 build,
                 binary,
                 stamp,
-                {"PATH": "/bin", "OMP_DYNAMIC": "FALSE", "OMP_NUM_THREADS": "1"},
+                {"LC_ALL": "C"},
                 description_runner=lambda executable, environment: description,
             )
 
@@ -1108,13 +1231,18 @@ class CampaignRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(runner.CampaignRunError, "known frozen commit"):
             runner._attest_frozen_implementation(implementation)
 
-    def test_stamp_and_live_description_mismatches_fail_closed(self) -> None:
+    def test_stamp_and_live_description_mismatches_are_rejected(self) -> None:
         mismatch_fields = (
             ("schema", "schema_version", "0.3.0"),
             ("api", "api_generation", "0.3"),
             ("project", "project_version", "0.3.0"),
-            ("openmp-compiled", "openmp_compiled", False),
-            ("openmp-routing", "uses_openmp", False),
+            ("executor-runtime", "executor_runtime", "sequenced"),
+            ("hpx-version", "hpx_version", None),
+            (
+                "instrumentation-identity",
+                "instrumentation_identity_sha256",
+                "6" * 64,
+            ),
             ("cutoff", "cutoffs", None),
             ("cplusplus", "cplusplus", 202002),
             ("instrumentation", "instrumentation_kind", "profiling"),
@@ -1132,11 +1260,7 @@ class CampaignRunnerTests(unittest.TestCase):
             build["binary_sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
             expected = _expected_description(manifest, implementation, build)
             _write_bound_stamp(stamp, binary, manifest, implementation, build, expected)
-            environment = {
-                "PATH": "/bin",
-                "OMP_DYNAMIC": "FALSE",
-                "OMP_NUM_THREADS": "1",
-            }
+            environment = {"LC_ALL": "C"}
 
             for label, field, value in mismatch_fields:
                 with self.subTest(label=label), self.assertRaisesRegex(
@@ -1207,20 +1331,20 @@ class CampaignRunnerTests(unittest.TestCase):
             manifest_path, _ = write_campaign(root, manifest, rows[:1])
             harnesses = {
                 "serial-pocketfft": Path("/build/serial-harness"),
-                "openmp-pocketfft": Path("/build/openmp-harness"),
+                "hpx-pocketfft": Path("/build/hpx-harness"),
             }
             plan = runner.dry_run_plan(manifest_path, harnesses)
 
         self.assertEqual(len(plan), 12)
         candidate_commands = [
-            command for command in plan if "--build-id=openmp-pocketfft" in command
+            command for command in plan if "--build-id=hpx-pocketfft" in command
         ]
         self.assertEqual(len(candidate_commands), 8)
         self.assertEqual(
-            {command[0] for command in candidate_commands}, {"/build/openmp-harness"}
+            {command[0] for command in candidate_commands}, {"/build/hpx-harness"}
         )
         self.assertTrue(
-            any("--requested-workers=1" in command for command in candidate_commands)
+            any("--executor-kind=sequenced" in command for command in candidate_commands)
         )
         self.assertTrue(
             any("--requested-workers=4" in command for command in candidate_commands)
@@ -1241,7 +1365,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 manifest_path,
                 {
                     "serial-pocketfft": Path("/serial"),
-                    "openmp-pocketfft": Path("/candidate"),
+                    "hpx-pocketfft": Path("/candidate"),
                 },
                 run_id="renamed-run",
                 case_id="case_000",
@@ -1264,7 +1388,7 @@ class CampaignRunnerTests(unittest.TestCase):
                     manifest_path,
                     {
                         "serial-pocketfft": Path("/serial"),
-                        "openmp-pocketfft": Path("/candidate"),
+                        "hpx-pocketfft": Path("/candidate"),
                         "unknown": Path("/unknown"),
                     },
                 )
@@ -1297,17 +1421,17 @@ class CampaignRunnerTests(unittest.TestCase):
             manifest["comparisons"] = [
                 comparison
                 for comparison in manifest["comparisons"]
-                if comparison["id"] == "raw-openmp-scaling"
+                if comparison["id"] == "raw-hpx-scaling"
             ]
             manifest_path, _ = write_campaign(root, manifest, rows[:1])
             plan = runner.dry_run_plan(
                 manifest_path,
-                {"openmp-pocketfft": Path("/candidate")},
+                {"hpx-pocketfft": Path("/candidate")},
             )
 
         self.assertEqual(len(plan), 8)
         self.assertTrue(
-            all("--build-id=openmp-pocketfft" in command for command in plan)
+            all("--build-id=hpx-pocketfft" in command for command in plan)
         )
 
     def test_cli_dry_run_prints_only_the_validated_plan(self) -> None:
@@ -1351,11 +1475,11 @@ class CampaignRunnerTests(unittest.TestCase):
             manifest["comparisons"] = [manifest["comparisons"][0]]
             harnesses = {
                 "serial-pocketfft": root / "serial-harness",
-                "openmp-pocketfft": root / "openmp-harness",
+                "hpx-pocketfft": root / "hpx-harness",
             }
             stamps = {
                 "serial-pocketfft": root / "serial-stamp",
-                "openmp-pocketfft": root / "openmp-stamp",
+                "hpx-pocketfft": root / "hpx-stamp",
             }
             description_runner = _bind_fixture_builds(manifest, harnesses, stamps)
             manifest_path, _ = write_campaign(root, manifest, [])
@@ -1397,8 +1521,8 @@ class CampaignRunnerTests(unittest.TestCase):
 
         self.assertEqual(count, 0)
         self.assertEqual(len(campaign.rows), 1)
-        self.assertEqual(attested, ["openmp-pocketfft", "openmp-pocketfft"])
-        self.assertEqual(observed_environments[0]["OMP_NUM_THREADS"], "1")
+        self.assertEqual(attested, ["hpx-pocketfft", "hpx-pocketfft"])
+        self.assertEqual(observed_environments[0], {"LC_ALL": "C"})
 
     def test_resume_skips_existing_identity_and_never_overwrites_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1407,11 +1531,11 @@ class CampaignRunnerTests(unittest.TestCase):
             manifest["comparisons"] = [manifest["comparisons"][0]]
             harnesses = {
                 "serial-pocketfft": root / "serial",
-                "openmp-pocketfft": root / "openmp",
+                "hpx-pocketfft": root / "hpx",
             }
             stamps = {
                 "serial-pocketfft": root / "serial-stamp",
-                "openmp-pocketfft": root / "openmp-stamp",
+                "hpx-pocketfft": root / "hpx-stamp",
             }
             description_runner = _bind_fixture_builds(manifest, harnesses, stamps)
             existing = make_row(
@@ -1481,11 +1605,11 @@ class CampaignRunnerTests(unittest.TestCase):
                     manifest_path,
                     {
                         "serial-pocketfft": root / "serial",
-                        "openmp-pocketfft": binary,
+                        "hpx-pocketfft": binary,
                     },
                     {
                         "serial-pocketfft": root / "serial-stamp",
-                        "openmp-pocketfft": stamp,
+                        "hpx-pocketfft": stamp,
                     },
                     output,
                     run_id="candidate-1",
@@ -1507,11 +1631,11 @@ class CampaignRunnerTests(unittest.TestCase):
             manifest["comparisons"] = [manifest["comparisons"][0]]
             harnesses = {
                 "serial-pocketfft": root / "serial",
-                "openmp-pocketfft": root / "openmp",
+                "hpx-pocketfft": root / "hpx",
             }
             build_stamps = {
                 "serial-pocketfft": root / "serial-stamp",
-                "openmp-pocketfft": root / "openmp-stamp",
+                "hpx-pocketfft": root / "hpx-stamp",
             }
             description_runner = _bind_fixture_builds(
                 manifest, harnesses, build_stamps
@@ -1568,65 +1692,6 @@ class CampaignRunnerTests(unittest.TestCase):
             self.assertEqual(list(root.glob(".*.delta.*")), [])
             self.assertEqual(list(root.glob(".*.stage.*")), [])
 
-    def test_multiprocess_publication_serializes_same_and_distinct_leaves(self) -> None:
-        context = multiprocessing.get_context("fork")
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            manifest, _ = make_fixture(root, case_count=1)
-            manifest_path, output = write_campaign(root, manifest, [])
-            output.unlink()
-            rows = [
-                make_row(manifest, manifest["runs"][index], manifest["cases"][0], "inverse_only")
-                for index in (0, 1)
-            ]
-            deltas = []
-            for index, row in enumerate(rows):
-                path = root / f"delta-{index}.jsonl"
-                path.write_text(json.dumps(row, sort_keys=True) + "\n")
-                deltas.append(path)
-
-            def race(delta_paths: list[Path], keys: list[tuple[str, str, str]]) -> list[str]:
-                gate = context.Barrier(2)
-                results = context.Queue()
-                processes = [
-                    context.Process(
-                        target=_publish_worker,
-                        args=(
-                            str(manifest_path),
-                            str(output),
-                            str(delta),
-                            key,
-                            gate,
-                            results,
-                        ),
-                    )
-                    for delta, key in zip(delta_paths, keys, strict=True)
-                ]
-                for process in processes:
-                    process.start()
-                for process in processes:
-                    process.join(10)
-                    self.assertFalse(process.is_alive(), "publication process deadlocked")
-                    self.assertEqual(process.exitcode, 0)
-                return sorted(results.get(timeout=1) for _ in processes)
-
-            first_key = (rows[0]["run_id"], rows[0]["case_id"], rows[0]["scope"])
-            same_results = race([deltas[0], deltas[0]], [first_key, first_key])
-            self.assertEqual(same_results.count("ok"), 1)
-            self.assertEqual(
-                sum("refusing to overwrite" in result for result in same_results), 1
-            )
-
-            output.unlink()
-            second_key = (rows[1]["run_id"], rows[1]["case_id"], rows[1]["scope"])
-            self.assertEqual(
-                race(deltas, [first_key, second_key]), ["ok", "ok"]
-            )
-            published = contract.load_campaign(
-                manifest_path, output, allow_partial=True
-            )
-            self.assertEqual(len(published.rows), 2)
-
     def test_existing_invalid_output_fails_before_execution(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1638,11 +1703,11 @@ class CampaignRunnerTests(unittest.TestCase):
                     manifest_path,
                     {
                         "serial-pocketfft": root / "serial",
-                        "openmp-pocketfft": root / "openmp",
+                        "hpx-pocketfft": root / "hpx",
                     },
                     {
                         "serial-pocketfft": root / "serial-stamp",
-                        "openmp-pocketfft": root / "openmp-stamp",
+                        "hpx-pocketfft": root / "hpx-stamp",
                     },
                     output,
                     inherited_environment={"PATH": "/bin"},

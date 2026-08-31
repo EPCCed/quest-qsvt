@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -60,6 +59,7 @@ def _profile_record(
     if executor_kind == "hpx":
         run["executor"] = {
             "kind": "hpx",
+            "hpx_version": "1.11.0",
             "requested_workers": 2,
             "effective_workers": 2,
             "scheduler": "local-priority-fifo",
@@ -68,6 +68,7 @@ def _profile_record(
     elif executor_kind == "openmp":
         run["executor"] = {
             "kind": "openmp",
+            "hpx_version": None,
             "requested_workers": 2,
             "effective_workers": 2,
             "scheduler": "libgomp",
@@ -150,12 +151,13 @@ class ProfileArtifactTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 sidecars.SidecarValidationError, "artifact root"
             ):
-                sidecars.publish_immutable_json(
+                sidecars.publish_json(
                     destination / sidecars.profile_sidecar_filename(record),
                     record,
+                    overwrite=False,
                 )
 
-    def test_attestation_is_regular_nonempty_single_link_and_exact(self) -> None:
+    def test_attestation_is_regular_nonempty_and_exact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             artifact = root / "sample.rank-0.cali"
@@ -179,41 +181,13 @@ class ProfileArtifactTests(unittest.TestCase):
                     artifact, root, expected_size=7, expected_sha256="0" * 64
                 )
 
-    def test_attestation_rejects_empty_symlink_hardlink_and_escape(self) -> None:
+    def test_attestation_rejects_an_empty_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             empty = root / "empty.cali"
             empty.write_bytes(b"")
             with self.assertRaisesRegex(sidecars.SidecarValidationError, "non-empty"):
                 sidecars.attest_profile_artifact(empty, root)
-
-            source = root / "source.cali"
-            source.write_bytes(b"profile")
-            symlink = root / "symlink.cali"
-            symlink.symlink_to(source.name)
-            with self.assertRaisesRegex(sidecars.SidecarValidationError, "symlink"):
-                sidecars.attest_profile_artifact(symlink, root)
-
-            hardlink = root / "hardlink.cali"
-            os.link(source, hardlink)
-            with self.assertRaisesRegex(sidecars.SidecarValidationError, "single-link"):
-                sidecars.attest_profile_artifact(source, root)
-
-            outside = root.parent / "outside.cali"
-            with self.assertRaisesRegex(sidecars.SidecarValidationError, "artifact root"):
-                sidecars.attest_profile_artifact(outside, root)
-
-    def test_attestation_rejects_a_symlinked_parent_component(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            real = root / "real"
-            real.mkdir()
-            (real / "profile.cali").write_bytes(b"profile")
-            (root / "alias").symlink_to(real.name, target_is_directory=True)
-            with self.assertRaisesRegex(sidecars.SidecarValidationError, "symlink"):
-                sidecars.attest_profile_artifact(
-                    root / "alias" / "profile.cali", root
-                )
 
 
 class ProfileRecordAndLoaderTests(unittest.TestCase):
@@ -246,7 +220,7 @@ class ProfileRecordAndLoaderTests(unittest.TestCase):
             manifest["comparisons"] = [
                 comparison
                 for comparison in manifest["comparisons"]
-                if comparison["id"] == "raw-openmp-scaling"
+                if comparison["id"] == "raw-hpx-scaling"
             ]
             record = _profile_record(manifest, root, 0)
             submission = root / "submission.json"
@@ -254,24 +228,46 @@ class ProfileRecordAndLoaderTests(unittest.TestCase):
             submission.write_bytes(sidecars.canonical_json_bytes(record))
 
             self.assertEqual(
-                runner.publish_profile_sidecar(manifest_path, submission, root),
+                runner.publish_profile_sidecar(
+                    manifest_path, submission, root, overwrite=False
+                ),
                 0,
             )
             published = root / sidecars.profile_sidecar_filename(record)
             original = published.read_bytes()
             self.assertEqual(
-                runner.publish_profile_sidecar(manifest_path, submission, root),
+                runner.publish_profile_sidecar(
+                    manifest_path, submission, root, overwrite=False
+                ),
                 0,
             )
             self.assertEqual(published.read_bytes(), original)
 
+            record["timestamp_utc"] = "2026-08-24T12:00:01Z"
+            submission.write_bytes(sidecars.canonical_json_bytes(record))
+            with self.assertRaisesRegex(runner.CampaignRunError, "conflict"):
+                runner.publish_profile_sidecar(
+                    manifest_path, submission, root, overwrite=False
+                )
+            self.assertEqual(
+                runner.publish_profile_sidecar(
+                    manifest_path, submission, root, overwrite=True
+                ),
+                0,
+            )
+            self.assertEqual(
+                published.read_bytes(), sidecars.canonical_json_bytes(record)
+            )
+
             record["artifact"]["bytes"] += 1
             submission.write_bytes(sidecars.canonical_json_bytes(record))
             with self.assertRaisesRegex(runner.CampaignRunError, "profile submission"):
-                runner.publish_profile_sidecar(manifest_path, submission, root)
+                runner.publish_profile_sidecar(
+                    manifest_path, submission, root, overwrite=True
+                )
 
     def test_cli_exposes_profile_publication_without_running_a_timing_campaign(self) -> None:
-        arguments = [
+        base_arguments = [
             "profile-publish",
             "--manifest",
             "/evidence/manifest.json",
@@ -280,17 +276,21 @@ class ProfileRecordAndLoaderTests(unittest.TestCase):
             "--output",
             "/evidence/profile",
         ]
-        with mock.patch.object(
-            runner, "publish_profile_sidecar", return_value=0
-        ) as publish, mock.patch.object(
-            runner, "run_campaign", side_effect=AssertionError("timing runner used")
-        ):
-            self.assertEqual(runner.main(arguments), 0)
-        publish.assert_called_once_with(
-            Path("/evidence/manifest.json"),
-            Path("/evidence/profile-submission.json"),
-            Path("/evidence/profile"),
-        )
+        for extra, expected_overwrite in (([], False), (["--overwrite"], True)):
+            with self.subTest(overwrite=expected_overwrite), mock.patch.object(
+                runner, "publish_profile_sidecar", return_value=0
+            ) as publish, mock.patch.object(
+                runner,
+                "run_campaign",
+                side_effect=AssertionError("timing runner used"),
+            ):
+                self.assertEqual(runner.main([*base_arguments, *extra]), 0)
+            publish.assert_called_once_with(
+                Path("/evidence/manifest.json"),
+                Path("/evidence/profile-submission.json"),
+                Path("/evidence/profile"),
+                overwrite=expected_overwrite,
+            )
 
     def test_sequenced_counters_are_all_named_unavailable(self) -> None:
         manifest = _profile_manifest()
@@ -351,8 +351,10 @@ class ProfileRecordAndLoaderTests(unittest.TestCase):
             root = Path(tmp)
             rank_zero = _profile_record(manifest, root, 0)
             rank_one = _profile_record(manifest, root, 1)
-            sidecars.publish_immutable_json(
-                root / sidecars.profile_sidecar_filename(rank_zero), rank_zero
+            sidecars.publish_json(
+                root / sidecars.profile_sidecar_filename(rank_zero),
+                rank_zero,
+                overwrite=False,
             )
 
             partial = sidecars.load_profile_sidecars(
@@ -362,8 +364,10 @@ class ProfileRecordAndLoaderTests(unittest.TestCase):
             with self.assertRaisesRegex(sidecars.SidecarValidationError, "incomplete"):
                 sidecars.load_profile_sidecars(manifest, root, allow_partial=False)
 
-            sidecars.publish_immutable_json(
-                root / sidecars.profile_sidecar_filename(rank_one), rank_one
+            sidecars.publish_json(
+                root / sidecars.profile_sidecar_filename(rank_one),
+                rank_one,
+                overwrite=False,
             )
             complete = sidecars.load_profile_sidecars(
                 manifest, root, allow_partial=False

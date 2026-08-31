@@ -1494,9 +1494,16 @@ template <graph::GraphExecutor Executor,
 		CertifiedDiscNormInput<Real> input,
 		SupNormConfig<Real> config)
 		-> graph::IndexedNodeTask<SupNormEnclosure<Real>, SupNormFailure> {
-	auto task = graph::submit_leaf(
+	auto task = graph::submit_leaf_with_completion_metrics(
 			context, root_node, graph::SemanticNode::norm_batch,
-			disc_norm_graph_transient_weight(),
+			graph::transient_resource_metrics(disc_norm_graph_transient_weight()),
+			[](auto const& result) noexcept -> graph::GraphEventMetrics {
+				if (!result) {
+					return {};
+				}
+				return {.logical_work = result->work().total_work_units(),
+				        .has_logical_work = true};
+			},
 			[](CertifiedDiscNormInput<Real> owned_input,
 			   SupNormConfig<Real> owned_config)
 					-> std::expected<SupNormEnclosure<Real>, SupNormFailure> {

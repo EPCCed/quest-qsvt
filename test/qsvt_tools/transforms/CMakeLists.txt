@@ -67,6 +67,7 @@ target_link_libraries(
 		qsvt_quest_diagnostics
 		qsvt_transform_test_access
 		qsvt_tools_test_support
+		qsp_solver
 		glaze::glaze
 		spdlog::spdlog_header_only
 )

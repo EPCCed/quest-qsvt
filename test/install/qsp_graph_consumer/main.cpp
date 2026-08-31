@@ -1,54 +1,53 @@
-#include <quest_qsvt/qsp_tools/detail/graph_execution.hpp>
+#include <quest_qsvt/qsp_tools/polynomial.hpp>
+#include <quest_qsvt/qsp_tools/qsp_executor.hpp>
+#include <quest_qsvt/qsp_tools/qsp_solver.hpp>
 
 #include <hpx/manage_runtime.hpp>
-#include <hpx/modules/executors.hpp>
 #include <hpx/modules/resource_partitioner.hpp>
 #include <hpx/runtime_local/run_as_hpx_thread.hpp>
 #include <hpx/runtime_local/runtime_local_fwd.hpp>
 
+#include <complex>
 #include <concepts>
-#include <cstdint>
-#include <expected>
+#include <type_traits>
+#include <utility>
+#include <variant>
 
-namespace graph = qsp_tools::detail::graph_execution;
+namespace qsp_execution = qsp_tools::execution;
+namespace qsp_solvers = qsp_tools::solvers;
 
 namespace {
 
-enum class ConsumerFailure : std::uint8_t { unexpected };
+static_assert(qsp_execution::QSPExecutor<qsp_execution::SequencedExecutor>);
+static_assert(qsp_execution::QSPExecutor<qsp_execution::ScheduledExecutor>);
+static_assert(std::copy_constructible<qsp_execution::ScheduledExecutor>);
+static_assert(!std::is_polymorphic_v<qsp_execution::ScheduledExecutor>);
 
-static_assert(graph::GraphExecutor<hpx::execution::sequenced_executor>);
-static_assert(graph::GraphExecutor<graph::ScheduledExecutor>);
-static_assert(graph::GraphObserver<graph::NoopObserver>);
-static_assert(std::copy_constructible<graph::ScheduledExecutor>);
-
-auto submit_value(auto const& context, int value) {
-	return graph::submit_leaf(
-			context, graph::NodeId{.stage = graph::StageId::validation, .index = 0},
-			graph::SemanticNode::request_validation, 1,
-			[value]() noexcept -> std::expected<int, ConsumerFailure> {
-				return value;
-			});
+[[nodiscard]] auto run_small_pipeline(qsp_execution::QSPExecutor auto executor)
+		-> bool {
+	using Scalar = std::complex<double>;
+	auto request = qsp_solvers::make_polynomial_phase_request(
+			qsp_tools::polynomial::Chebyshev<Scalar>{
+					{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0});
+	if (!request) {
+		return false;
+	}
+	auto result = qsp_solvers::run_qsp(std::move(executor), std::move(*request));
+	if (!result) {
+		return false;
+	}
+	auto const* outcome = std::get_if<qsp_solvers::PhasePipelineOutcome<double>>(
+			&result->outcome());
+	return outcome != nullptr && !outcome->phases.values().empty();
 }
 
 }  // namespace
 
 int main() {
-	if (hpx::get_runtime_ptr() != nullptr) {
+	if (hpx::get_runtime_ptr() != nullptr ||
+	    !run_small_pipeline(qsp_execution::SequencedExecutor{}) ||
+	    hpx::get_runtime_ptr() != nullptr) {
 		return 1;
-	}
-
-	auto context = graph::make_graph_context(
-			hpx::execution::sequenced_executor{},
-			graph::GraphDescriptor{.graph_id = graph::GraphId{0xC011U},
-			                       .requested_workers = 1,
-			                       .effective_workers = 1},
-			graph::GraphOptions{.transient_workspace_capacity = 1});
-	if (!context) {
-		return 2;
-	}
-	auto result = submit_value(*context, 42).get();
-	if (!result || *result != 42 || hpx::get_runtime_ptr() != nullptr) {
-		return 3;
 	}
 
 	hpx::manage_runtime runtime;
@@ -59,30 +58,20 @@ int main() {
 	parameters.cfg.emplace_back("hpx.use_process_mask!=1");
 #endif
 	if (!runtime.start(0, nullptr, parameters)) {
-		return 4;
+		return 2;
 	}
 
 	auto const status = [&]() -> int {
 		auto executor = hpx::run_as_hpx_thread([] {
 			auto& pool = hpx::resource::get_thread_pool("default");
-			return graph::make_scheduled_executor(pool);
+			return qsp_execution::make_scheduled_executor(pool);
 		});
-		auto scheduled_context = graph::make_graph_context(
-				executor,
-				graph::GraphDescriptor{.graph_id = graph::GraphId{0xC012U},
-				                       .requested_workers = 2,
-				                       .effective_workers = 2},
-				graph::GraphOptions{.transient_workspace_capacity = 1});
-		if (!scheduled_context) {
-			return 5;
-		}
-		auto scheduled_result = submit_value(*scheduled_context, 43).get();
-		return scheduled_result && *scheduled_result == 43 ? 0 : 6;
+		return run_small_pipeline(std::move(executor)) ? 0 : 3;
 	}();
 
 	auto const stopped = runtime.stop();
 	if (status != 0) {
 		return status;
 	}
-	return stopped == 0 && hpx::get_runtime_ptr() == nullptr ? 0 : 7;
+	return stopped == 0 && hpx::get_runtime_ptr() == nullptr ? 0 : 4;
 }

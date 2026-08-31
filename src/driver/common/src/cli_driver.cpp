@@ -311,26 +311,31 @@ auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 			poly);
 }
 
-auto qsp_error_to_string(qsp_solvers::SynthesisError err) -> std::string_view {
-	using enum qsp_solvers::SynthesisError;
-	switch (err) {
-		case ConvergenceFailure:
-			return "convergence failure";
-		case InvalidParameters:
+auto qsp_failure_to_string(qsp_solvers::PipelineFailureCode code) noexcept
+		-> std::string_view {
+	using enum qsp_solvers::PipelineFailureCode;
+	switch (code) {
+		case invalid_request:
+		case invalid_configuration:
 			return "invalid solver parameters";
-		case InvalidPolynomial:
+		case approximation_failure:
+		case convergence_failure:
+			return "convergence failure";
+		case invalid_polynomial:
 			return "invalid polynomial";
-		case InvalidPolynomialBasisConversion:
+		case basis_conversion_failure:
 			return "invalid polynomial: unsupported basis conversion to Laurent";
-		case InvalidPolynomialNonContractive:
+		case non_contractive_target:
 			return "invalid polynomial: unit-circle sup norm must satisfy ||B||_inf "
 						 "< 1";
-		case NumericalInstability:
+		case numerical_failure:
 			return "numerical instability";
-		case UnknownError:
-			return "unknown error";
-		case ResourceLimit:
+		case resource_limit:
 			return "solver resource limit";
+		case executor_failure:
+			return "solver executor failure";
+		case unknown_failure:
+			return "unknown error";
 	}
 	return "unknown error";
 }

@@ -177,5 +177,6 @@ conversion, conjugate-response conversion, and constructor visibility were
 checked against `src/qsp_tools/conventions/include/qsp_phase_convention.hpp`.
 The installed standard-QSVT overload boundary was checked against
 `src/qsvt_tools/include/standard_qsvt.hpp`. Phase order and response behavior
-were checked against `test/qsp_tools/unit_tests_qsp_solvers.cpp` and the fixture
-contract in `test/data/qsp_oracles/README.md`.
+were checked against the classic and convention oracle tests under
+`test/qsp_tools/solvers/` and the fixture contract in
+`test/data/qsp_oracles/README.md`.

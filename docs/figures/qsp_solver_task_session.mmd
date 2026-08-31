@@ -1,68 +1,67 @@
 flowchart LR
-    P["Public phase or control synthesis"]
+    P["Owned function, phase,<br/>or control request"]
 
-    subgraph S["One synchronous solver task session"]
+    subgraph G["One caller-executor HPX future/dataflow graph"]
         direction LR
-        E["Enter one parallel/single region<br/>or reuse the caller's active team"]
-        N["Normalize and validate target<br/>serial commit"]
+        E["Concrete sequenced or<br/>scheduled executor"]
+        V["Validate request and<br/>stage policies"]
+        A["Remez approximation<br/>concrete callable type"]
+        M["Materialize, prepare,<br/>and normalize target"]
 
-        subgraph A["Admission subgraph: certified disc norm"]
+        subgraph N["Certified disc-norm admission"]
             direction TB
-            AF["Adaptive interval frontier"]
-            AT["Independent interval work<br/>internal taskgroups"]
-            AC["Join, scan fixed slots,<br/>commit in index order"]
-            AF --> AT --> AC
-            AC -. "refine if undecided" .-> AF
+            NF["Adaptive interval frontier"]
+            NB["Independent interval blocks"]
+            NJ["Join fixed slots and<br/>commit in index order"]
+            NF --> NB --> NJ
+            NJ -. "refine if undecided" .-> NF
         end
 
         subgraph W["Weiss completion"]
             direction TB
-            WB["Sample target on grid<br/>serial"]
-            WL["Logarithm pointwise tasks"]
-            WI["Log interpolation: validate → FFT<br/>→ demodulate → join"]
-            WS["Schwarz transform and<br/>analytic sampling<br/>serial"]
-            WE["Exponential pointwise tasks"]
-            WA["Factor interpolation: validate → FFT<br/>→ demodulate → join"]
-            WR["Residual coefficients<br/>tasked by output index"]
-            WC["Join; outward reduction,<br/>refinement, and report commit<br/>remain serial"]
-            WB --> WL --> WI --> WS --> WE --> WA --> WR --> WC
+            WP["Pointwise blocks"]
+            WF["Ordered Eigen FFT nodes"]
+            WR["Residual-coefficient blocks"]
+            WC["Join, outward reduction,<br/>and attempt decision"]
+            WP --> WF --> WR --> WC
         end
 
-        subgraph I["Inverse NLFT dependency chain"]
+        subgraph I["Inverse NLFT"]
             direction TB
-            IU["Up recursion"]
-            II["Four transformed-input<br/>products"]
-            IB["Join and serial combine"]
-            ID["Down recursion"]
-            IO["Four output products"]
-            IC["Join and serial combine"]
-            IU --> II --> IB --> ID --> IO --> IC
+            IU["Upper recursive subgraph"]
+            IM["Midpoint products<br/>and fixed-order combine"]
+            IL["Dependent lower subgraph"]
+            IO["Output products<br/>and fixed-order combine"]
+            IU --> IM --> IL --> IO
         end
 
-        subgraph F["Forward NLFT reconstruction"]
-            direction TB
-            FR["Left and right recursion"]
-            FB["Join and select the<br/>lowest-index error"]
-            FP["Four polynomial products"]
-            FC["Join and combine in<br/>fixed index order"]
-            FR --> FB --> FP --> FC
-        end
+        D["Direct interval<br/>certificate authority"]
+        F["Optional fast forward-NLFT<br/>diagnostic subgraph"]
+        J["Join reconstruction evidence"]
+        L["Phase or control lowering"]
+        R["Seal immutable report"]
 
-        R["Publish immutable evidence<br/>and phases or controls"]
-        E --> N --> AF
-        AC -->|"admitted"| WB
+        E --> V
+        V -. "function request" .-> A
+        V -. "polynomial request" .-> M
+        A --> M
+        M --> NF
+        NJ --> WP
         WC --> IU
-        IC --> FR
-        FC --> R
+        IO --> D
+        IO -. "diagnostic requested" .-> F
+        D --> J
+        F --> J
+        J --> L --> R
     end
 
     P --> E
 
     classDef entry fill:#f2eafb,stroke:#7148a1,color:#3e2758
     classDef task fill:#e8f1fb,stroke:#1f5f99,color:#17324d
-    classDef serial fill:#eaf6ec,stroke:#377a42,color:#234a28
+    classDef ordered fill:#eaf6ec,stroke:#377a42,color:#234a28
     classDef boundary fill:#f8efe2,stroke:#99611f,color:#4d3217
     class P entry
-    class AT,WL,WE,WR,II,IO,FR,FP task
-    class N,AF,AC,WB,WS,WC,IU,IB,ID,IC,FB,FC serial
-    class E,WI,WA,R boundary
+    class A,NB,WP,WR,IU,IL,F task
+    class V,M,NF,NJ,WF,WC,IM,IO,D,J,L ordered
+    class E,R boundary

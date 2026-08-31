@@ -1,4 +1,5 @@
 #include "hadamard_driver.hpp"
+#include "qsp_execution.hpp"
 
 #include <CLI/CLI.hpp>
 #include <CLI/ExtraValidators.hpp>
@@ -21,6 +22,7 @@ struct RootArgs {
 	std::filesystem::path output_json_path;
 	bool verbose = false;
 	bool quiet = false;
+	std::string qsp_workers_name = "auto";
 };
 
 struct RootFlagOptions {
@@ -48,6 +50,8 @@ using ConfigResult =
 using PostselectionResult =
 		std::expected<qsvt::hadamard_driver::PostselectionMode, std::string>;
 using InverseErrorResult = std::expected<double, std::string>;
+using QspWorkerResult =
+		std::expected<qsvt::cli_driver::QspWorkerRequest, std::string>;
 
 [[nodiscard]] auto maybe_path(std::filesystem::path const& path)
 		-> std::optional<std::filesystem::path> {
@@ -80,6 +84,10 @@ using InverseErrorResult = std::expected<double, std::string>;
 	}
 	return std::unexpected("unsupported inverse max error '" + std::string{name} +
 	                       "'");
+}
+
+[[nodiscard]] auto parse_qsp_workers(RootArgs const& root) -> QspWorkerResult {
+	return qsvt::cli_driver::parse_qsp_worker_request(root.qsp_workers_name);
 }
 
 void set_log_level(RootArgs const& root) {
@@ -120,6 +128,11 @@ auto configure_root(CLI::App& app, RootArgs& root) -> RootFlagOptions {
 	               "Optional output path for a JSON report")
 			->type_name("FILE")
 			->group("Outputs");
+	app.add_option("--qsp-workers", root.qsp_workers_name,
+	               "QSP synthesis workers (auto or a positive integer)")
+			->type_name("auto|N")
+			->capture_default_str()
+			->group("Runtime");
 	auto* verbose_flag = app.add_flag("-v,--verbose", "Enable verbose logging");
 	auto* quiet_flag =
 			app.add_flag("-q,--quiet", "Suppress informational logging");
@@ -201,6 +214,10 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 }
 
 [[nodiscard]] auto build_standard_config(RootArgs const& root) -> ConfigResult {
+	auto const qsp_workers = parse_qsp_workers(root);
+	if (!qsp_workers) {
+		return std::unexpected(qsp_workers.error());
+	}
 	return qsvt::hadamard_driver::CliConfig{
 			.mode = qsvt::hadamard_driver::Mode::Standard,
 			.psi_state_path = root.psi_state_path,
@@ -217,11 +234,16 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			.output_json_path = maybe_path(root.output_json_path),
 			.verbose = root.verbose,
 			.quiet = root.quiet,
+			.qsp_workers = *qsp_workers,
 	};
 }
 
 [[nodiscard]] auto build_matvec_config(RootArgs const& root,
                                        MatVecArgs const& raw) -> ConfigResult {
+	auto const qsp_workers = parse_qsp_workers(root);
+	if (!qsp_workers) {
+		return std::unexpected(qsp_workers.error());
+	}
 	return qsvt::hadamard_driver::CliConfig{
 			.mode = qsvt::hadamard_driver::Mode::MatVec,
 			.psi_state_path = root.psi_state_path,
@@ -238,6 +260,7 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			.output_json_path = maybe_path(root.output_json_path),
 			.verbose = root.verbose,
 			.quiet = root.quiet,
+			.qsp_workers = *qsp_workers,
 	};
 }
 
@@ -252,6 +275,10 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			parse_inverse_max_error_name(raw.inverse_max_error_name);
 	if (!inverse_max_error) {
 		return std::unexpected(inverse_max_error.error());
+	}
+	auto const qsp_workers = parse_qsp_workers(root);
+	if (!qsp_workers) {
+		return std::unexpected(qsp_workers.error());
 	}
 
 	return qsvt::hadamard_driver::CliConfig{
@@ -270,6 +297,7 @@ void configure_inverse(CLI::App& cmd, InverseArgs& raw) {
 			.output_json_path = maybe_path(root.output_json_path),
 			.verbose = root.verbose,
 			.quiet = root.quiet,
+			.qsp_workers = *qsp_workers,
 	};
 }
 

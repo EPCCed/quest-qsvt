@@ -55,8 +55,9 @@ target_sources(
     FILES
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_contract.hpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_exchange.hpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_glaze.hpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_hash.hpp"
-      "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_immutable_io.hpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_file_io.hpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_input_bundle.hpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_measurement.hpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../nlft_bench_process.hpp"

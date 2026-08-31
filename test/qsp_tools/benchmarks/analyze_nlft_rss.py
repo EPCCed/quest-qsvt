@@ -114,7 +114,7 @@ def analyze_rss_pairs(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Analyze immutable NLFT fresh-process RSS sidecars"
+        description="Analyze validated NLFT fresh-process RSS sidecars"
     )
     parser.add_argument("manifest", type=Path)
     parser.add_argument("sidecar_directory", type=Path)

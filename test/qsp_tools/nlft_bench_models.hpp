@@ -16,10 +16,13 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include <Eigen/Eigen>
+#include <hpx/modules/executors.hpp>
 
 #include "formatter.hpp"
 #include "gqsvt_controls.hpp"
@@ -46,22 +49,88 @@ using SynthesisError = qsp_tools::solvers::QSPError;
 template <typename Real>
 using SynthesisOptions = qsp_tools::solvers::QSPParams<Real>;
 #else
-using SynthesisError = qsp_tools::solvers::SynthesisError;
+using SynthesisError = qsp_tools::solvers::PipelineFailureCode;
 template <typename Real>
-using SynthesisOptions = qsp_tools::solvers::SynthesisOptions<Real>;
+using SynthesisOptions = qsp_tools::solvers::PipelineOptions<Real>;
 #endif
 
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 using PhaseReport = qsp_tools::solvers::QSPAngleSynthesisReport<double>;
 using ControlReport = qsp_tools::solvers::GQSPControlSynthesisReport<double>;
 #else
-using PhaseReport = qsp_tools::solvers::PhaseSynthesisReport<double>;
-using ControlReport = qsp_tools::solvers::ControlSynthesisReport<double>;
+// Keep route-distinct harness storage while retaining the candidate pipeline's
+// complete source, reflection, certificate, and resource evidence.
+template <qsp_tools::solvers::PipelineRoute Route>
+class CandidateSynthesisReport final {
+	using pipeline_report_type = qsp_tools::solvers::PipelineReport<double>;
+
+ public:
+	explicit CandidateSynthesisReport(pipeline_report_type report)
+			: report_{std::move(report)} {}
+
+	CandidateSynthesisReport(CandidateSynthesisReport const&) = default;
+	CandidateSynthesisReport(CandidateSynthesisReport&&) noexcept = default;
+	auto operator=(CandidateSynthesisReport const&)
+			-> CandidateSynthesisReport& = delete;
+	auto operator=(CandidateSynthesisReport&&) noexcept
+			-> CandidateSynthesisReport& = delete;
+
+	[[nodiscard]] auto reflection() const noexcept
+			-> qsp_tools::solvers::PipelineReflectionEvidence<double> const& {
+		return report_.reflection();
+	}
+
+	[[nodiscard]] auto source() const noexcept
+			-> qsp_tools::solvers::PipelineSourceEvidence<double> const& {
+		return report_.source();
+	}
+
+	[[nodiscard]] auto tolerance() const noexcept -> double {
+		return report_.options().completion_tolerance;
+	}
+
+	[[nodiscard]] auto phases() const noexcept
+			-> qsp_tools::solvers::WxSymmetricPhases<double> const&
+		requires(Route == qsp_tools::solvers::PipelineRoute::phases)
+	{
+		return std::get<qsp_tools::solvers::PhasePipelineOutcome<double>>(
+							 report_.outcome())
+		    .phases;
+	}
+
+	[[nodiscard]] auto phase_evidence() const noexcept
+			-> qsp_tools::solvers::PhasePipelineEvidence<double> const&
+		requires(Route == qsp_tools::solvers::PipelineRoute::phases)
+	{
+		return std::get<qsp_tools::solvers::PhasePipelineOutcome<double>>(
+							 report_.outcome())
+		    .evidence;
+	}
+
+	[[nodiscard]] auto controls() const noexcept
+			-> qsp_tools::solvers::GQSPControlSequence<double> const&
+		requires(Route == qsp_tools::solvers::PipelineRoute::controls)
+	{
+		return std::get<qsp_tools::solvers::ControlPipelineOutcome<double>>(
+							 report_.outcome())
+		    .controls;
+	}
+
+ private:
+	pipeline_report_type report_;
+};
+
+using PhaseReport =
+		CandidateSynthesisReport<qsp_tools::solvers::PipelineRoute::phases>;
+using ControlReport =
+		CandidateSynthesisReport<qsp_tools::solvers::PipelineRoute::controls>;
+static_assert(!std::is_same_v<PhaseReport, ControlReport>);
 #endif
 
 inline auto qsp_error_to_string(SynthesisError err) -> std::string {
 	using enum SynthesisError;
 	switch (err) {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
 		case ConvergenceFailure:
 			return "ConvergenceFailure";
 		case InvalidParameters:
@@ -78,6 +147,27 @@ inline auto qsp_error_to_string(SynthesisError err) -> std::string {
 			return "UnknownError";
 		case ResourceLimit:
 			return "ResourceLimit";
+#else
+		case invalid_request:
+		case invalid_configuration:
+			return "InvalidParameters";
+		case approximation_failure:
+		case convergence_failure:
+			return "ConvergenceFailure";
+		case invalid_polynomial:
+			return "InvalidPolynomial";
+		case basis_conversion_failure:
+			return "InvalidPolynomialBasisConversion";
+		case non_contractive_target:
+			return "InvalidPolynomialNonContractive";
+		case numerical_failure:
+			return "NumericalInstability";
+		case resource_limit:
+			return "ResourceLimit";
+		case executor_failure:
+		case unknown_failure:
+			return "UnknownError";
+#endif
 	}
 	return "UnknownError";
 }
@@ -270,7 +360,7 @@ inline auto convert_basis_to_monomial(SourcePoly&& source_polynomial,
 	if (!monomial_res) {
 		return std::unexpected(
 				fmt::format("{}->monomial conversion failed: {}", source_basis,
-		                polynomial_error_to_string(monomial_res.error())));
+				            polynomial_error_to_string(monomial_res.error())));
 	}
 	return monomial_res.value();
 }
@@ -467,6 +557,17 @@ inline auto complete(laurent_poly const& target, double tolerance) {
 #endif
 }
 
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+template <typename Executor>
+inline auto complete(Executor executor,
+                     laurent_poly const& target,
+                     double tolerance) {
+	return qsp_tools::weiss::complete(std::move(executor), laurent_poly{target},
+	                                  tolerance, common_weiss_options())
+	    .get();
+}
+#endif
+
 template <typename Report>
 inline auto factor(Report const& report) -> laurent_poly const& {
 #if defined(QUEST_QSVT_BENCH_API_0_3)
@@ -500,7 +601,7 @@ inline auto reflection_resource_evidence(Reflection const& reflection,
 	return completion_resource_evidence(reflection.completion_report(),
 	                                    tolerance);
 #else
-	return completion_resource_evidence(reflection.completion(), tolerance);
+	return completion_resource_evidence(reflection.completion, tolerance);
 #endif
 }
 
@@ -532,34 +633,39 @@ inline auto scattering_b(Pair const& result) -> laurent_poly const& {
 #endif
 }
 
+#if defined(QUEST_QSVT_BENCH_API_0_3)
 template <typename Solver, typename Poly>
 inline auto synthesize_phases(Solver const& solver,
                               Poly const& poly,
                               SynthesisOptions<double> const& options) {
-#if defined(QUEST_QSVT_BENCH_API_0_3)
 	return solver.synthesize_qsp(poly, options);
-#else
-	return solver.synthesize_phases(poly, options);
-#endif
 }
 
 template <typename Solver, typename Poly>
 inline auto synthesize_controls(Solver const& solver,
                                 Poly const& poly,
                                 SynthesisOptions<double> const& options) {
-#if defined(QUEST_QSVT_BENCH_API_0_3)
 	return solver.synthesize_gqsp(poly, options);
-#else
-	return solver.synthesize_controls(poly, options);
-#endif
 }
+#endif
 
 template <typename Report>
 inline auto phase_response_bound(Report const& report) -> double {
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	return report.converted_chebyshev_phase_response_residual_upper_bound();
 #else
-	return report.evidence().response().upper_bound();
+	using interval_type = quest_qsvt::intervals::interval<double>;
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	if (!rounding) {
+		return std::numeric_limits<double>::infinity();
+	}
+	auto const& evidence = report.phase_evidence();
+	auto const total =
+			interval_type::point(evidence.projection_upper_bound) +
+			interval_type::point(
+					evidence.exported_phase_certificate.response_upper_bound());
+	return total.is_empty() ? std::numeric_limits<double>::infinity()
+	                        : total.upper_unchecked();
 #endif
 }
 
@@ -578,7 +684,7 @@ inline auto reflection_factor(Reflection const& reflection)
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	return reflection.a();
 #else
-	return reflection.completion().factor();
+	return reflection.completion.factor();
 #endif
 }
 
@@ -588,7 +694,7 @@ inline auto reflection_target(Reflection const& reflection)
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	return reflection.b();
 #else
-	return reflection.target();
+	return reflection.normalized_target;
 #endif
 }
 
@@ -598,7 +704,7 @@ inline auto reflection_report_coefficients(Reflection const& reflection)
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	return reflection.gamma();
 #else
-	return reflection.reflection_coefficients();
+	return *reflection.reflection_coefficients;
 #endif
 }
 
@@ -607,7 +713,7 @@ inline auto reflection_support_shift(Reflection const& reflection) -> int {
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	return reflection.source_support_shift();
 #else
-	return reflection.support_shift();
+	return reflection.original_support_shift;
 #endif
 }
 
@@ -732,15 +838,40 @@ inline auto complete_target(CanonicalTarget const& prepared,
 		auto const admission = completion.error() == WeissError::InvalidPolynomial;
 		return std::unexpected(
 				stage_error(admission ? "admission" : "completion",
-		                weiss_error_to_string(completion.error()), admission,
-		                failed_completion_resource_evidence(completion.error(),
-		                                                    requested_tolerance)));
+				            weiss_error_to_string(completion.error()), admission,
+				            failed_completion_resource_evidence(completion.error(),
+				                                                requested_tolerance)));
 	}
 	return CompletionState{.target = prepared.target,
 	                       .factor = api::factor(*completion),
 	                       .resource_policy = api::completion_resource_evidence(
 														 *completion, requested_tolerance)};
 }
+
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+template <typename Executor>
+inline auto complete_target(Executor executor,
+                            CanonicalTarget const& prepared,
+                            std::optional<double> tolerance = std::nullopt)
+		-> std::expected<CompletionState, StageError> {
+	auto const requested_tolerance =
+			tolerance.value_or(recommended_tolerance(prepared.degree));
+	auto completion =
+			api::complete(std::move(executor), prepared.target, requested_tolerance);
+	if (!completion) {
+		auto const admission = completion.error() == WeissError::InvalidPolynomial;
+		return std::unexpected(
+				stage_error(admission ? "admission" : "completion",
+				            weiss_error_to_string(completion.error()), admission,
+				            failed_completion_resource_evidence(completion.error(),
+				                                                requested_tolerance)));
+	}
+	return CompletionState{.target = prepared.target,
+	                       .factor = api::factor(*completion),
+	                       .resource_policy = api::completion_resource_evidence(
+														 *completion, requested_tolerance)};
+}
+#endif
 
 inline auto inverse_from_completion(CompletionState const& completion)
 		-> std::expected<InverseState, StageError> {
@@ -755,6 +886,26 @@ inline auto inverse_from_completion(CompletionState const& completion)
 			.reflection_coefficients = api::reflection_coefficients(*inverse),
 	};
 }
+
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+template <typename Executor>
+inline auto inverse_from_completion(Executor executor,
+                                    CompletionState const& completion)
+		-> std::expected<InverseState, StageError> {
+	auto inverse = qsp_tools::nlft::inverse_transform(
+										 std::move(executor), laurent_poly{completion.factor},
+										 laurent_poly{completion.target})
+	                   .get();
+	if (!inverse) {
+		return std::unexpected(stage_error("inverse",
+		                                   nlft_error_to_string(inverse.error()),
+		                                   false, completion.resource_policy));
+	}
+	return InverseState{
+			.reflection_coefficients = api::reflection_coefficients(*inverse),
+	};
+}
+#endif
 
 inline auto complete_and_inverse(CanonicalTarget const& target)
 		-> std::expected<CompletedInverseState, StageError> {
@@ -778,7 +929,7 @@ inline auto exact_dyadic_gamma(int degree) -> std::vector<scalar_type> {
 				auto const real_numerator = static_cast<int>(index % 5) - 2;
 				auto const imag_numerator = static_cast<int>((index * 3) % 5) - 2;
 				return scalar_type{std::ldexp(static_cast<double>(real_numerator), -8),
-		                       std::ldexp(static_cast<double>(imag_numerator), -9)};
+				                   std::ldexp(static_cast<double>(imag_numerator), -9)};
 			});
 	return gamma;
 }
@@ -798,6 +949,24 @@ inline auto forward_from_gamma(std::vector<scalar_type> const& gamma)
 	                       .target = api::scattering_b(*forward)};
 }
 
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+template <typename Executor>
+inline auto forward_from_gamma(Executor executor,
+                               std::vector<scalar_type> const& gamma)
+		-> std::expected<ScatteringState, StageError> {
+	auto forward = qsp_tools::nlft::forward_transform(
+										 std::move(executor), std::vector<scalar_type>{gamma})
+	                   .get();
+	if (!forward) {
+		return std::unexpected(stage_error(
+				"forward",
+				"forward_transform:" + nlft_error_to_string(forward.error())));
+	}
+	return ScatteringState{.factor = api::scattering_a(*forward),
+	                       .target = api::scattering_b(*forward)};
+}
+#endif
+
 inline auto forward_from_inverse(InverseState const& state)
 		-> std::expected<ScatteringState, StageError> {
 	return forward_from_gamma(state.reflection_coefficients);
@@ -805,8 +974,21 @@ inline auto forward_from_inverse(InverseState const& state)
 
 inline auto validate_forward_fixture(ScatteringState const& reference,
                                      ScatteringState const& actual,
-                                     std::size_t gamma_count)
+                                     std::size_t gamma_count,
+                                     ForwardReferenceRole reference_role)
 		-> std::expected<BenchMetrics, StageError> {
+	if (reference_role != ForwardReferenceRole::MathematicalOracle &&
+	    reference_role != ForwardReferenceRole::RegressionReference) {
+		return std::unexpected(
+				stage_error("validation", "forward_reference_role_invalid"));
+	}
+	if (!finite_complex_coefficients(reference.factor.coeffs_dense()) ||
+	    !finite_complex_coefficients(reference.target.coeffs_dense()) ||
+	    !finite_complex_coefficients(actual.factor.coeffs_dense()) ||
+	    !finite_complex_coefficients(actual.target.coeffs_dense())) {
+		return std::unexpected(
+				stage_error("validation", "forward_fixture_nonfinite"));
+	}
 	auto const error = std::max(max_abs_diff(reference.factor, actual.factor),
 	                            max_abs_diff(reference.target, actual.target));
 	if (!std::isfinite(error)) {
@@ -817,6 +999,7 @@ inline auto validate_forward_fixture(ScatteringState const& reference,
 	                    .inlft_error_l2 = std::nullopt,
 	                    .inlft_error_linf = std::nullopt,
 	                    .forward_error_linf = error,
+	                    .forward_reference_role = reference_role,
 	                    .gamma_count = gamma_count,
 	                    .solver_response_linf = std::nullopt};
 }
@@ -863,8 +1046,9 @@ inline auto validate_roundtrip(CompletionState const& completion,
 					std::abs(a_difference->l2_norm()) + std::abs(b_difference->l2_norm()),
 			.inlft_error_linf =
 					std::max(max_abs_diff(completion.factor, forward.factor),
-	                 max_abs_diff(completion.target, forward.target)),
+					         max_abs_diff(completion.target, forward.target)),
 			.forward_error_linf = std::nullopt,
+			.forward_reference_role = std::nullopt,
 			.gamma_count = state.reflection_coefficients.size(),
 			.solver_response_linf = std::nullopt,
 	};
@@ -1031,10 +1215,10 @@ inline auto reflection_state(Report const& report) -> CompletedInverseState {
 			reflection, api::solver_tolerance(report));
 	return CompletedInverseState{
 			.completion = {.target = api::reflection_target(reflection),
-	                   .factor = api::reflection_factor(reflection),
-	                   .resource_policy = resource},
+			               .factor = api::reflection_factor(reflection),
+			               .resource_policy = resource},
 			.inverse = {.reflection_coefficients =
-	                    api::reflection_report_coefficients(reflection)}};
+			                api::reflection_report_coefficients(reflection)}};
 }
 
 inline auto validate_phase_report(PhaseReport const& report,
@@ -1074,15 +1258,50 @@ inline auto validate_control_sequence(
 	if (!admitted) {
 		return std::unexpected(
 				stage_error("validation",
-		                fmt::format("control_admission:{}",
-		                            static_cast<unsigned>(admitted.error().code))));
+				            fmt::format("control_admission:{}",
+				                        static_cast<unsigned>(admitted.error().code))));
 	}
 	return {};
 }
 
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+inline auto matches_polynomial_source(ControlReport const& report,
+                                      poly_variant const& poly) -> bool {
+	auto const* source =
+			std::get_if<qsp_tools::solvers::PolynomialSourceSnapshot<double>>(
+					&report.source());
+	if (source == nullptr) {
+		return false;
+	}
+
+	return std::visit(
+			[&](auto const& intended) {
+				using Polynomial = std::remove_cvref_t<decltype(intended)>;
+				auto const& coefficients = intended.coeffs_dense();
+				auto const& parameters = intended.params();
+				auto const same_parameters =
+						source->parameters.hermite_convention() ==
+								parameters.hermite_convention() &&
+						source->parameters.laguerre_alpha() ==
+								parameters.laguerre_alpha() &&
+						source->parameters.jacobi_alpha() == parameters.jacobi_alpha() &&
+						source->parameters.jacobi_beta() == parameters.jacobi_beta();
+				return source->basis == Polynomial::basis_v &&
+				       source->offset == intended.offset() && same_parameters &&
+				       source->coefficients.size() == coefficients.size() &&
+				       std::equal(
+									 source->coefficients.data(),
+									 source->coefficients.data() + source->coefficients.size(),
+									 coefficients.data());
+			},
+			poly);
+}
+#endif
+
 inline auto validate_control_report(ControlReport const& report,
                                     poly_variant const& poly)
 		-> std::expected<double, StageError> {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
 	auto intended = to_laurent(poly);
 	if (!intended) {
 		return std::unexpected(stage_error("validation", intended.error()));
@@ -1095,11 +1314,30 @@ inline auto validate_control_report(ControlReport const& report,
 		return std::unexpected(
 				stage_error("validation", "control_target_mismatch"));
 	}
+#else
+	if (!matches_polynomial_source(report, poly)) {
+		return std::unexpected(
+				stage_error("validation", "control_source_mismatch"));
+	}
+	auto const& normalized_target = api::reflection_target(report.reflection());
+	if (api::reflection_support_shift(report.reflection()) != 0 ||
+	    normalized_target.offset() != 0 || normalized_target.size() <= 0 ||
+	    !normalized_target.coeffs_dense().allFinite()) {
+		return std::unexpected(
+				stage_error("validation", "invalid_normalized_control_target"));
+	}
+#endif
 	auto admitted = validate_control_sequence(report.controls());
 	if (!admitted) {
 		return std::unexpected(admitted.error());
 	}
-	auto response = validate_control_response(report.controls().gates, poly,
+	auto response = validate_control_response(report.controls().gates,
+#if defined(QUEST_QSVT_BENCH_API_0_3)
+	                                          poly,
+#else
+	                                          api::reflection_target(
+																								report.reflection()),
+#endif
 	                                          api::solver_tolerance(report));
 	if (!response) {
 		return std::unexpected(response.error());
@@ -1107,11 +1345,128 @@ inline auto validate_control_report(ControlReport const& report,
 	return *response;
 }
 
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+inline auto candidate_synthesis_options(
+		int degree,
+		std::optional<SynthesisOptions<double>> override = std::nullopt)
+		-> SynthesisOptions<double> {
+	if (override) {
+		return std::move(*override);
+	}
+
+	auto const tolerance = recommended_tolerance(degree);
+	return SynthesisOptions<double>{
+			.projection_tolerance = tolerance,
+			.completion_tolerance = tolerance,
+			.gamma_reconstruction_tolerance = tolerance,
+			.gamma_response_tolerance = tolerance,
+			.phase_response_tolerance = tolerance,
+			.preparation = {.max_coefficients = common_weiss_max_grid_size,
+			                .max_workspace_bytes = common_weiss_max_workspace_bytes,
+			                .max_work = common_weiss_max_work},
+			.norm = {.max_grid_size = common_weiss_max_grid_size,
+			         .max_workspace_bytes = common_weiss_max_workspace_bytes,
+			         .max_work = common_weiss_max_work},
+			.completion = {.max_iterations = common_weiss_max_iterations,
+			               .max_grid_size = common_weiss_max_grid_size,
+			               .max_workspace_bytes = common_weiss_max_workspace_bytes,
+			               .max_work = common_weiss_max_work},
+			.lowering = {.max_workspace_bytes = common_weiss_max_workspace_bytes,
+			             .max_work = common_weiss_max_work},
+			.max_outward_response_error = std::nullopt};
+}
+
+template <qsp_tools::solvers::PipelineRoute Route>
+using CandidateReport =
+		std::conditional_t<Route == qsp_tools::solvers::PipelineRoute::phases,
+		                   PhaseReport,
+		                   ControlReport>;
+
+template <qsp_tools::solvers::PipelineRoute Route, typename Executor>
+inline auto run_candidate_solver_once(Executor executor,
+                                      poly_variant const& poly,
+                                      SynthesisOptions<double> const& options)
+		-> std::expected<CandidateReport<Route>, StageError> {
+	// Request construction and the caller-owned graph root form the candidate's
+	// full-pipeline timing boundary; validation remains a separate harness step.
+	return std::visit(
+			[executor = std::move(executor), &options](auto const& polynomial)
+					-> std::expected<CandidateReport<Route>, StageError> {
+				auto request = [&]() {
+					if constexpr (Route == qsp_tools::solvers::PipelineRoute::phases) {
+						return qsp_tools::solvers::make_polynomial_phase_request(polynomial,
+						                                                         options);
+					} else {
+						return qsp_tools::solvers::make_polynomial_control_request(
+								polynomial, options);
+					}
+				}();
+				if (!request) {
+					return std::unexpected(stage_error(
+							"synthesis", qsp_error_to_string(request.error().code()), false,
+							failed_synthesis_resource_evidence(
+									false, options.completion_tolerance)));
+				}
+
+				auto result =
+						qsp_tools::solvers::run_qsp(executor, std::move(*request));
+				if (!result) {
+					auto const admission =
+							result.error().code() ==
+							qsp_tools::solvers::PipelineFailureCode::non_contractive_target;
+					return std::unexpected(
+							stage_error(admission ? "admission" : "synthesis",
+							            qsp_error_to_string(result.error().code()), admission,
+							            failed_synthesis_resource_evidence(
+															admission, options.completion_tolerance)));
+				}
+
+				using RouteOutcome = std::conditional_t<
+						Route == qsp_tools::solvers::PipelineRoute::phases,
+						qsp_tools::solvers::PhasePipelineOutcome<double>,
+						qsp_tools::solvers::ControlPipelineOutcome<double>>;
+				if (!std::holds_alternative<RouteOutcome>(result->outcome())) {
+					return std::unexpected(
+							stage_error("synthesis", "PipelineRouteMismatch"));
+				}
+				return CandidateReport<Route>{std::move(*result)};
+			},
+			poly);
+}
+#endif
+
+#if !defined(QUEST_QSVT_BENCH_API_0_3)
+template <typename Executor>
+inline auto run_solver_once(
+		Executor executor,
+		poly_variant const& poly,
+		int degree,
+		std::optional<SynthesisOptions<double>> params_override = std::nullopt)
+		-> std::expected<ControlReport, StageError> {
+	return run_candidate_solver_once<qsp_tools::solvers::PipelineRoute::controls>(
+			std::move(executor), poly,
+			candidate_synthesis_options(degree, std::move(params_override)));
+}
+
+template <typename Executor>
+inline auto run_phase_solver_once(
+		Executor executor,
+		poly_variant const& poly,
+		int degree,
+		std::optional<SynthesisOptions<double>> params_override = std::nullopt)
+		-> std::expected<PhaseReport, StageError> {
+	return run_candidate_solver_once<qsp_tools::solvers::PipelineRoute::phases>(
+			std::move(executor), poly,
+			candidate_synthesis_options(degree, std::move(params_override)));
+}
+#endif
+
 inline auto run_solver_once(
 		poly_variant const& poly,
 		int degree,
 		std::optional<SynthesisOptions<double>> params_override = std::nullopt)
 		-> std::expected<ControlReport, StageError> {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
 	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
 	auto params = params_override.value_or(SynthesisOptions<double>{});
 	if (!params_override.has_value()) {
@@ -1137,6 +1492,10 @@ inline auto run_solver_once(
 				failed_synthesis_resource_evidence(admission, params.tolerance)));
 	}
 	return std::move(*controls_res);
+#else
+	return run_solver_once(hpx::execution::sequenced_executor{}, poly, degree,
+	                       std::move(params_override));
+#endif
 }
 
 inline auto run_phase_solver_once(
@@ -1144,6 +1503,7 @@ inline auto run_phase_solver_once(
 		int degree,
 		std::optional<SynthesisOptions<double>> params_override = std::nullopt)
 		-> std::expected<PhaseReport, StageError> {
+#if defined(QUEST_QSVT_BENCH_API_0_3)
 	auto solver = qsp_tools::solvers::NLFTSolver<scalar_type>{};
 	auto params = params_override.value_or(SynthesisOptions<double>{});
 	if (!params_override.has_value()) {
@@ -1166,6 +1526,10 @@ inline auto run_phase_solver_once(
 				failed_synthesis_resource_evidence(admission, params.tolerance)));
 	}
 	return std::move(*phases);
+#else
+	return run_phase_solver_once(hpx::execution::sequenced_executor{}, poly,
+	                             degree, std::move(params_override));
+#endif
 }
 
 }  // namespace test::nlft_bench

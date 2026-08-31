@@ -65,7 +65,7 @@ struct CliArgs {
 };
 
 void configure_cli(CLI::App& app, CliArgs& args) {
-	app.description("Materialize immutable schema-0.4 NLFT timed inputs.");
+	app.description("Materialize canonical schema-0.4 NLFT timed inputs.");
 	app.add_option("--corpus", args.corpus)->required()->check(CLI::ExistingFile);
 	app.add_option("--output-root", args.output_root)->required();
 	app.add_option("--corpus-sha256", args.corpus_sha256)->required();
@@ -141,7 +141,7 @@ template <typename Poly>
 	std::ranges::copy(value.coeffs_dense(), coefficients.begin());
 	if (!std::ranges::all_of(coefficients, [](auto coefficient) {
 				return std::isfinite(coefficient.real()) &&
-		           std::isfinite(coefficient.imag());
+				       std::isfinite(coefficient.imag());
 			})) {
 		return std::unexpected("non-finite solver polynomial");
 	}
@@ -209,12 +209,12 @@ template <typename Poly>
 	return test::nlft_bench::input_bundle::write(
 			root,
 			{.identity = identity,
-	     .input_sha256 = std::move(input_sha256),
-	     .reference_sha256 = std::move(reference_sha256),
-	     .reference_authority = std::move(reference_authority),
-	     .resource_policy = std::move(resource),
-	     .expected_failure = std::move(failure),
-	     .generator = generator},
+			 .input_sha256 = std::move(input_sha256),
+			 .reference_sha256 = std::move(reference_sha256),
+			 .reference_authority = std::move(reference_authority),
+			 .resource_policy = std::move(resource),
+			 .expected_failure = std::move(failure),
+			 .generator = generator},
 			generator);
 }
 
@@ -285,9 +285,9 @@ template <typename Poly>
 	auto inverse_evidence = write_evidence(
 			root, inverse_identity, *inverse_hash, std::nullopt, std::nullopt,
 			completion ? std::optional{completion->resource_policy}
-								 : completion.error().resource_policy,
+			           : completion.error().resource_policy,
 			completion ? std::nullopt
-								 : std::optional{expected_failure(completion.error())},
+			           : std::optional{expected_failure(completion.error())},
 			cli);
 	if (!inverse_evidence) {
 		return inverse_evidence;
@@ -299,8 +299,8 @@ template <typename Poly>
 			root, forward_identity,
 			test::nlft_bench::exchange::Input{
 					test::nlft_bench::exchange::Gamma{.identity = forward_identity,
-	                                          .logical_offset = 0,
-	                                          .coefficients = gamma}});
+					                                  .logical_offset = 0,
+					                                  .coefficients = gamma}});
 	if (!gamma_hash) {
 		return std::unexpected(gamma_hash.error());
 	}
@@ -333,7 +333,7 @@ template <typename Poly>
 	}
 	auto reference_hash = test::nlft_bench::exchange::write_file(
 			test::nlft_bench::exchange::input_path(root, forward_identity,
-	                                           "reference"),
+			                                       "reference"),
 			test::nlft_bench::exchange::Input{*reference});
 	if (!reference_hash) {
 		return std::unexpected("failed to publish forward reference");
@@ -360,7 +360,7 @@ template <typename Poly>
 				root, identity, *input_hash, std::nullopt, std::nullopt,
 				completion ? std::nullopt : completion.error().resource_policy,
 				completion ? std::nullopt
-									 : std::optional{expected_failure(completion.error())},
+				           : std::optional{expected_failure(completion.error())},
 				cli);
 		if (!evidence) {
 			return evidence;
@@ -382,8 +382,8 @@ template <typename Poly>
 				using Poly = std::remove_cvref_t<decltype(value)>;
 				auto constexpr basis =
 						std::same_as<Poly, test::nlft_bench::monomial_poly>
-								? test::nlft_bench::exchange::SolverBasis::Monomial
-								: test::nlft_bench::exchange::SolverBasis::Laurent;
+				        ? test::nlft_bench::exchange::SolverBasis::Monomial
+				        : test::nlft_bench::exchange::SolverBasis::Laurent;
 				return test::nlft_bench::exchange::Input{
 						test::nlft_bench::exchange::SolverTarget{
 								.identity = full_identity,
@@ -431,7 +431,7 @@ template <typename Poly>
 			root, full_identity, *full_hash, std::nullopt, std::nullopt,
 			full_failure ? full_failure->resource_policy : std::nullopt,
 			full_failure ? std::optional{expected_failure(*full_failure)}
-									 : std::nullopt,
+			             : std::nullopt,
 			cli);
 	if (!full_evidence) {
 		return full_evidence;
@@ -463,7 +463,7 @@ struct StagingCleanup {
 [[nodiscard]] auto inventory_files(std::filesystem::path const& root,
                                    std::string_view corpus_sha256)
 		-> std::expected<std::vector<test::nlft_bench::input_bundle::FileRecord>,
-                     std::string> {
+		                 std::string> {
 	auto const bundle_root = root / std::string{corpus_sha256};
 	auto paths = std::vector<std::filesystem::path>{};
 	auto filesystem_error = std::error_code{};
@@ -496,14 +496,14 @@ struct StagingCleanup {
 				return std::unexpected("input bundle file exceeds size_t");
 			}
 		}
-		auto bytes = test::nlft_bench::immutable_io::read_bounded(
+		auto bytes = test::nlft_bench::file_io::read_bounded(
 				path, static_cast<std::size_t>(size));
 		if (!bytes) {
 			return std::unexpected("failed to hash input bundle file");
 		}
 		records.push_back(
 				{.path = relative.generic_string(),
-		     .sha256 = test::nlft_bench::exchange::sha256_hex(*bytes)});
+				 .sha256 = test::nlft_bench::exchange::sha256_hex(*bytes)});
 	}
 	std::ranges::sort(records, {},
 	                  &test::nlft_bench::input_bundle::FileRecord::path);
@@ -535,9 +535,9 @@ struct StagingCleanup {
 		for (auto const scope : test::nlft_bench::all_scopes()) {
 			auto const identity =
 					Identity{.corpus_sha256 = cli.corpus_sha256,
-			             .case_id = item.case_id,
-			             .scope_id = std::string{test::nlft_bench::scope_name(scope)},
-			             .degree = item.degree};
+					         .case_id = item.case_id,
+					         .scope_id = std::string{test::nlft_bench::scope_name(scope)},
+					         .degree = item.degree};
 			if (auto entry =
 			        test::nlft_bench::input_bundle::load(root, identity, generator);
 			    !entry) {
@@ -558,7 +558,7 @@ struct StagingCleanup {
 				expected_paths.push_back(
 						std::filesystem::relative(test::nlft_bench::exchange::input_path(
 																					root, identity, "reference"),
-				                              root / cli.corpus_sha256)
+						                          root / cli.corpus_sha256)
 								.generic_string());
 			}
 		}
@@ -610,15 +610,11 @@ struct StagingCleanup {
 		    std::ranges::find(relative, "..") != relative.end()) {
 			return std::unexpected("staged input path escapes the bundle root");
 		}
-		auto const published =
-				test::nlft_bench::immutable_io::publish_file_idempotent(
-						source, output_root / relative);
+		auto const published = test::nlft_bench::file_io::copy_atomic(
+				source, output_root / relative,
+				test::nlft_bench::file_io::Overwrite::Yes);
 		if (!published) {
-			return std::unexpected(
-					published.error() ==
-									test::nlft_bench::immutable_io::Error::ExistingOutput
-							? "published input bundle contains differing immutable bytes"
-							: "failed to publish staged input bundle");
+			return std::unexpected("failed to publish staged input bundle");
 		}
 	}
 	return {};
@@ -685,7 +681,7 @@ int main(int argc, char* argv[]) {
 		fmt::print(stderr, "failed to create input bundle root\n");
 		return 2;
 	}
-	auto staging = test::nlft_bench::immutable_io::detail::staging_directory(
+	auto staging = test::nlft_bench::file_io::detail::staging_directory(
 			cli.output_root / cli.corpus_sha256);
 	if (!staging) {
 		fmt::print(stderr, "failed to claim an input bundle staging directory\n");

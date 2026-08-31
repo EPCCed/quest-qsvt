@@ -5,52 +5,60 @@ phase sequence or explicit generalized two-by-two control gates. It is
 backend-neutral: synthesis does not initialize QuEST and can be used in a
 core-only build.
 
-## Pick an output convention first
+## Choose and own a request
 
-`NLFTSolver::synthesize_phases()` is the primary standard-QSP entry point. It
-returns a `PhaseSynthesisReport` containing tagged `WxSymmetricPhases`, the
-retained NLFT reflection solve, and two outward bounds:
+The 0.4 API makes the requested endpoint part of an owned request value.
+`make_polynomial_phase_request()` selects classic tagged
+`WxSymmetricPhases`, `make_polynomial_control_request()` selects explicit
+generalized controls, and `make_function_phase_request()` adds a statically
+typed Remez approximation stage before classic synthesis. The factories reject
+invalid policy, domain, degree, empty data, and non-finite data before a graph
+is submitted.
 
-- `evidence().projection().upper_bound()` covers the real and
-  definite-parity projection after the input has been converted to Chebyshev
-  form; and
-- `evidence().response().upper_bound()` covers the
-  exported phase response against that converted Chebyshev polynomial.
+Pass a successful request and a concrete supported HPX executor to `run_qsp()`
+for a joined result, or to `submit_qsp()` for an `hpx::future`. Both return one
+`PipelineReport<Real>` on success. Its `outcome()` is a
+`PhasePipelineOutcome<Real>` or `ControlPipelineOutcome<Real>` selected by the
+request type; there is no run-time route switch inside the numerical graph.
 
-Neither bound encloses error introduced by the ordinary basis conversion
-itself. The returned phase type carries the convention; a bare vector of
-angles is not accepted by transform construction.
+The phase outcome owns tagged `WxSymmetricPhases`. Its
+`evidence.projection_upper_bound` begins after ordinary conversion to
+Chebyshev form, while
+`evidence.exported_phase_certificate.response_upper_bound()` covers the actual
+exported phase response against that converted target. Neither value certifies
+error introduced by the basis conversion itself. The returned phase type
+carries the convention; transform construction does not accept a bare vector
+of angles. Function requests and Chebyshev polynomial requests therefore have
+certified outward-total scope. Other polynomial bases remain valid without a
+total-error cap, but a capped request is rejected because its basis-conversion
+error is not certified.
 
-`NLFTSolver::synthesize_controls()` is the primary generalized entry point. It
-returns a `ControlSynthesisReport` containing explicit unitary control matrices
-and the retained `ReflectionReport`. The bound at
-`reflection().evidence().response().upper_bound()` applies only to the
-normalized Laurent target and recovered NLFT reflection coefficients before
-angle and matrix lowering. It does not certify the returned control matrices.
-The last control already contains the fixed right multiplication that places
-the target polynomial in the upper-left block used by the generalized
-transform implementation.
+The control outcome owns explicit unitary matrices. The shared
+`reflection()` evidence certifies the normalized Laurent target and recovered
+reflection coefficients before `atan`, `arg`, trigonometric evaluation, and
+matrix lowering. It therefore does not certify the returned matrices. The
+last control already contains the fixed right multiplication that places the
+target polynomial in the upper-left block used by the generalized transform.
 
-`find_phases()` and `find_controls()` are value-only adapters. They run the
-corresponding primary synthesis operation and return only the phases or
-controls, discarding the report.
-
-Both routes share Weiss completion and inverse NLFT. Their mathematical
-contract and phase-lowering details are covered in
+Both routes share norm admission, Weiss completion, inverse NLFT, and direct
+reconstruction certification. Their mathematical contract and phase-lowering
+details are covered in
 [polynomial approximation and synthesis](../theory/polynomial_approximation_and_synthesis.md)
 and [QSP conventions](../theory/qsp_conventions.md).
 
-## Automatic task execution
+## Caller-owned HPX execution
 
-A synthesis call owns one synchronous task session from target admission to
-the final report. With the compiled OpenMP backend, a call made outside an
-OpenMP team creates one `parallel`/`single` region. A call made inside an
-existing team submits child tasks to that team instead. Direct Weiss and NLFT
-operations use the same rule, so they can be called independently without
-requiring a caller-managed region. When OpenMP is unavailable, the same
-operations use their deterministic serial fallback.
+One request is assembled as one future/dataflow DAG on the executor supplied by
+the caller. The graph context owns that concrete executor together with its
+floating-point environment, transient-workspace admission, stable graph
+identity, and observer. A function request adds Remez as the approximation
+node; the same context then carries materialization and preparation, certified
+disc-norm admission, Weiss completion, inverse NLFT, direct reconstruction
+certification, optional fast reconstruction diagnostics, route-specific
+lowering, and immutable report sealing. A polynomial request enters at
+materialization and follows the same tail.
 
-![Certified admission, Weiss completion, inverse NLFT, and forward reconstruction share one solver task session.](../figures/qsp_solver_task_session.svg)
+![Remez when requested, certified admission, Weiss completion, inverse NLFT, reconstruction, and lowering share one HPX dependency graph.](../figures/qsp_solver_task_session.svg)
 
 Certified disc-norm admission is a nested subgraph of that session. Its
 adaptive interval frontier, internal taskgroups, fixed result slots, and
@@ -60,15 +68,18 @@ or NLFT stages. Once admission succeeds, Weiss can task pointwise kernels at
 more. Forward and inverse NLFT task independent polynomial work only when the
 active subproblem has more than 2,048 coefficients.
 
-These thresholds are internal and automatic. There is no QSP-specific thread
-or task option. A build with OpenMP uses the runtime's standard environment,
-including `OMP_NUM_THREADS` and `OMP_DYNAMIC`; for a reproducible fixed-size
-team, set `OMP_DYNAMIC=FALSE` together with an explicit `OMP_NUM_THREADS`.
-OpenMP remains a private implementation dependency of `qsp_utils`, so an
-installed consumer does not need `-fopenmp` to include or instantiate the NLFT
-and Weiss templates. An OpenMP-enabled static package can still require its
-compiled backend's OpenMP runtime at package discovery and final link. An
-OpenMP-off package neither discovers nor links OpenMP.
+These thresholds are internal and automatic. The installed API does not start
+or resize a run-time: callers choose
+`qsp_tools::execution::SequencedExecutor` or construct the supported
+`qsp_tools::execution::ScheduledExecutor` with
+`qsp_tools::execution::make_scheduled_executor()` and an already-owned HPX
+thread pool. The pool and its run-time must outlive every submitted future. The
+build-tree drivers provide the convenience policy `--qsp-workers auto|N`.
+Effective one-worker execution uses `hpx::execution::sequenced_executor` and
+does not start HPX; a larger local request starts one stock local HPX runtime,
+uses its `default` pool with the `local-priority-fifo` scheduler, and stops it
+after all QSP submissions have joined. Distributed QuEST execution currently
+admits one QSP worker only.
 
 Parallelism does not change the numerical commit order. Tasks write
 preallocated indexed slots, join before the lowest-index failure is selected,
@@ -78,6 +89,45 @@ reductions keep their specified serial order. Each interval task installs and
 restores its rounding environment. Consequently serial and tasked execution
 retain the same coefficients, typed error precedence, caller floating-point
 environment, and logical resource evidence.
+
+### Static observation and optional Caliper output
+
+Observation is also a concrete template parameter of the graph context.
+Ordinary execution instantiates `NoopObserver`; a profiling-enabled QSVT driver
+instantiates `CaliperObserver`. The driver makes one run-time choice between
+those already compiled session types at the CLI edge. The request type,
+Remez callable, executor specialization, and every numerical node remain
+statically dispatched: profiling introduces no virtual call, erased callable,
+or dynamic numerical policy.
+
+Caliper observes graph/task/edge events and the stage, semantic node, outcome,
+stable root coordinates, worker policy, logical-work, and transient-workspace
+admission-weight fields attached to them. Observer calls preserve the native
+floating-point environment. The profile window closes only after the complete graph and any
+ordered catalog retry have joined; QuEST preparation and execution are outside
+that QSP profile scope.
+
+### Eigen FFT backend and nested parallelism
+
+All QSP FFT paths continue to use `Eigen::FFT`; configuration selects exactly
+one backend for the whole build and its consumers. `POCKETFFT` is the
+header-only default. `FFTW` selects Eigen's FFTW backend and requires the
+double-, float-, and long-double FFTW packages. The selected
+`EIGEN_POCKETFFT_DEFAULT` or `EIGEN_FFTW_DEFAULT` definition is exported by
+`qsvt_config`, so an installed inline template cannot silently use a different
+backend from the library. This is a deterministic configuration contract, not
+a claim that PocketFFT and FFTW produce bit-identical floating-point values;
+each configured backend must satisfy the same numerical certificates and
+focused tests.
+
+HPX owns the recursive and pointwise task parallelism. The project does not
+create a nested FFT worker team inside each HPX task. NLFT uses a byte-bounded
+pool of exclusive Eigen FFT lanes, and a serial subtree holds at most one lane.
+With FFTW, one process-local authority serializes planning, warm-up, and
+destruction while preserving the submitter's floating-point environment;
+prepared lane execution does not retain that global lock. This separates
+scheduler parallelism from FFT plan lifecycle and avoids task-team/FFT-team
+oversubscription.
 
 ## A checked synthesis-to-transform example
 
@@ -92,27 +142,43 @@ project build and against the installed core package.
 #include <qsp_solver.hpp>
 #include <qsvt.hpp>
 
+#include <hpx/modules/executors.hpp>
+
 #include <complex>
+#include <utility>
+#include <variant>
 
 #include <Eigen/Core>
 
 int main() {
 	using Scalar = std::complex<double>;
 	using qsp_tools::polynomial::Chebyshev;
-	using qsp_tools::solvers::NLFTSolver;
+	using qsp_tools::solvers::PhasePipelineOutcome;
 
-	Chebyshev<Scalar> target{{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0};
-	auto synthesis = NLFTSolver<Scalar>{}.synthesize_phases(target);
-	if (!synthesis ||
-	    synthesis->evidence().projection().upper_bound() >
-	        synthesis->tolerance() ||
-	    synthesis->evidence().response().upper_bound() > synthesis->tolerance()) {
+	auto request = qsp_tools::solvers::make_polynomial_phase_request(
+			Chebyshev<Scalar>{{Scalar{0.0, 0.0}, Scalar{0.5, 0.0}}, 0});
+	if (!request) {
+		return 1;
+	}
+	auto synthesis = qsp_tools::solvers::run_qsp(
+			hpx::execution::sequenced_executor{}, std::move(*request));
+	if (!synthesis) {
+		return 1;
+	}
+	auto const* phase_outcome =
+			std::get_if<PhasePipelineOutcome<double>>(&synthesis->outcome());
+	if (phase_outcome == nullptr ||
+	    phase_outcome->evidence.projection_upper_bound >
+	        synthesis->options().projection_tolerance ||
+	    phase_outcome->evidence.exported_phase_certificate
+	            .response_upper_bound() >
+	        synthesis->options().phase_response_tolerance) {
 		return 1;
 	}
 
 	Eigen::MatrixXcd matrix = Eigen::MatrixXcd::Identity(2, 2);
 	auto transform =
-			qsvt_tools::create_qsvt_transform(matrix, synthesis->phases());
+			qsvt_tools::create_qsvt_transform(matrix, phase_outcome->phases);
 	if (!transform || transform->degree() == 0U ||
 	    qsvt_tools::circuit::required_qubits(transform->circuit()) == 0U) {
 		return 2;
@@ -142,11 +208,11 @@ Jacobi, and Laurent bases. Before synthesis:
    the declared Laurent offset, and the solver rejects negative support rather
    than shifting it to a different polynomial.
 
-The solver reports `SynthesisError` values rather than throwing for ordinary
-admission or numerical failures. Important categories distinguish invalid
-parameters, an invalid polynomial, basis-conversion failure,
-non-contractivity, convergence failure, numerical instability, and exhausted
-resources.
+The request factories and graph return `PipelineFailure<Real>` rather than
+throwing for ordinary admission or numerical failures. The broad code and
+typed cause distinguish invalid requests, approximation, polynomial and norm
+failures, non-contractivity, NLFT and direct-certificate failures, tolerance
+violations, and exhausted resources.
 
 For example, the analytic target \f$B(z)=z^2-0.5\f$ is not admissible: on the
 unit circle its modulus reaches \f$1.5\f$. The solver rejects it instead of
@@ -155,115 +221,80 @@ silently rescaling it. A target such as \f$0.6z^2-0.3\f$ has supremum at most
 precondition, not a statement about whether either polynomial is a useful
 approximation for an application.
 
-`SynthesisOptions` exposes `max_grid_size`, `max_workspace_bytes`, and
-`max_work` in addition to its tolerance and iteration cap. For NLFT synthesis,
-`max_iterations` caps Weiss spectral-factorization attempts only; it is not a
-certified-norm refinement cap. (`approximate()` uses the same field for its
-Remez exchange cap, validates every shared cap, and passes
-`max_workspace_bytes` to Remez's explicit alternation-system admission; the grid
-and logical-work caps have no Remez stage to govern.) Certified norm admission
-uses exact-zero tail semantics and receives the full grid, workspace, and work
-caps. Weiss factorization then receives those limits afresh: the two stages do
+`PipelineOptions<Real>` keeps policies and tolerances scoped by stage. It owns
+the Remez policy, independent preparation, norm, Weiss completion, NLFT,
+direct-certificate, lowering, and graph-transient-workspace limits. In
+particular, `weiss::Options::max_work` defaults to \f$2^{33}\f$ logical
+arithmetic operations. The norm, preparation, lowering, and direct-certificate
+policies also default their own logical-work caps to \f$2^{33}\f$; NLFT has a
+separate plan policy.
+
+`weiss::Options::max_iterations` caps spectral-factorization attempts only; it
+is not a certified-norm refinement cap. Certified norm admission uses
+exact-zero tail semantics and receives its complete grid, workspace, and work
+policy. Weiss factorization receives its own complete policy afresh: stages do
 not deduct from a shared or aggregate budget.
 
 If norm admission stops at a resource boundary before deciding the strict
-contractivity margin, its retained grid, workspace, or work evidence maps to
-the corresponding Weiss limit and then to `SynthesisError::ResourceLimit`. A
-stop at that boundary does not itself forbid synthesis: when the enclosure's
-conservative upper bound already proves the target below `1 - tolerance`,
-factorization may proceed with the retained evidence.
+contractivity margin, its retained grid, workspace, or work evidence appears
+in the typed norm or Weiss failure. A stop at that boundary does not itself
+forbid synthesis: when the enclosure's conservative upper bound already proves
+the target below `1 - tolerance`, factorization may proceed with the retained
+evidence.
 
-The Weiss workspace figure models explicit buffers; it excludes allocator
-metadata and FFT-backend-private scratch, so it is not a process-RSS limit.
-Generalized synthesis also preflights the returned gate storage against
-`max_workspace_bytes`. Classic synthesis admits its explicit coefficient,
-recurrence-vector, and conversion-matrix buffers plus modeled conversion work
-before basis conversion. That model also excludes Eigen- and FFT-backend-private
-scratch. Grid, workspace, or work exhaustion, arithmetic size overflow, and
-allocation failure are reported as `SynthesisError::ResourceLimit` at the solver
-boundary.
+The Weiss `max_work` figure is logical arithmetic work, not bytes, resident
+memory, elapsed time, or an HPX task count. Workspace evidence models explicit
+buffers and excludes allocator metadata and FFT-backend-private scratch, so it
+is not a process-RSS limit. The control route also preflights returned gate
+storage. The phase route admits its explicit coefficient, recurrence-vector,
+and conversion-matrix buffers plus modeled conversion work before basis
+conversion. Grid, workspace, or work exhaustion, arithmetic size overflow,
+and allocation failure are retained as a stage-specific `PipelineFailure`.
 
 ## Reading retained evidence
 
-Both primary reports own a `ReflectionReport`. Its `completion()` report
-exposes the completed Laurent `factor()`, groups certified state under
-`admission()`, `residual()`, and `resources()`, and records its successful stop
-reason through `termination()`. For example, the disc-norm enclosure is
-available through `admission().norm_enclosure()`, the contractivity margin
-through `admission().gap_lower_bound()`, and the completion residual through
-`residual().upper_bound()`. The reflection report groups outward
-coefficient-l1 reconstruction and target-response bounds under `evidence()`.
+`PipelineReport::source()` retains either the concrete function's certified
+Remez report or the admitted polynomial snapshot. `reflection()` retains the
+Weiss completion report, normalized target, shared reflection coefficients,
+authoritative direct certificate, NLFT plan/resource evidence, optional fast
+diagnostic, and original support shift. The completion report exposes its
+factor and its admission, residual, resource, and termination evidence.
 
-These bounds have deliberately different scopes. Standard synthesis verifies
-the actual exported phase response and combines it with the converted
-Chebyshev projection bound. Generalized synthesis currently stops its retained
-evidence before reflection coefficients are lowered through `atan`, `arg`, and
-the control-matrix construction. Generalized control action is therefore
-tested numerically, not certified by the reflection bound.
+The direct interval certificate is the success authority. The FFT-based fast
+reconstruction is an optional diagnostic and can be unavailable without
+invalidating an otherwise certified result. A phase outcome additionally owns
+its projection bound and exported-phase direct certificate; an optional
+`outward_total_upper_bound` combines admitted bounds when source and conversion
+scope are certified.
+Control requests reject an outward-total cap because that evidence is defined
+only for a phase result. Control action remains numerical test evidence because
+the retained reflection certificate ends before control lowering.
+
+A failed graph returns `PipelineFailure<Real>` with a stable stage/index
+location, a broad code, a typed cause, and any upstream evidence that had been
+sealed before the failure. Infrastructure acquisition remains a distinct outer
+driver error, so an HPX life-cycle failure is not converted into a numerical
+failure or an inverse-catalog retry.
 
 ### Migrating to 0.4
 
-Version 0.4 deliberately shortens the QSP-pipeline API and groups evidence by
-scope. There are no deprecated aliases: qualify the concise types through
-`weiss`, `nlft`, or `solvers` and update call sites as one source migration.
+Version 0.4 replaces the stateful solver facade with owned requests and one
+executor-aware graph result. There are no deprecated aliases.
 
-| 0.3 spelling | 0.4 spelling |
+| Earlier boundary | 0.4 boundary |
 |---|---|
-| `weiss::WeissConfig` | `weiss::Options` |
-| `weiss::WeissError` | `weiss::Error` |
-| `weiss::WeissTermination` | `weiss::Termination` |
-| `weiss::WeissCompletionReport<T>` | `weiss::CompletionReport<T>` |
-| `weiss::WeissResult<T>` | `weiss::CompletionResult<T>` |
-| `weiss::completion()` | `weiss::complete()` |
-| `weiss::laurent_interpolation()` | `weiss::interpolate_laurent()` |
-| `nlft::NLFTError` | `nlft::Error` |
-| `nlft::ForwardState<T>` | `nlft::ScatteringPair<T>` |
-| `nlft::InverseState<T>` | `nlft::Factorization<T>` |
-| `solvers::QSPParams<T>` | `solvers::SynthesisOptions<T>` |
-| `solvers::QSPError` | `solvers::SynthesisError` |
-| `solvers::NLFTReflectionSolution<T>` | `solvers::ReflectionReport<T>` |
-| `solvers::QSPAngleSynthesisReport<T>` | `solvers::PhaseSynthesisReport<T>` |
-| `solvers::GQSPControlSynthesisReport<T>` | `solvers::ControlSynthesisReport<T>` |
-| `solvers::NLFTReflectionResult<T>` | `solvers::ReflectionResult<T>` |
-| `solvers::QSPAngleSynthesisResult<T>` | `solvers::PhaseResult<T>` |
-| `solvers::GQSPControlSynthesisResult<T>` | `solvers::ControlResult<T>` |
-| `solvers::QSPAngleResult<T>` | no alias; use the return type of `find_phases()` |
-| `solvers::GQSPControlResult<T>` | no alias; use the return type of `find_controls()` |
-| `synthesize_qsp()` / `synthesize_gqsp()` | `synthesize_phases()` / `synthesize_controls()` |
-| `find_qsp_angles()` / `find_gqsp_control_gates()` | `find_phases()` / `find_controls()` |
+| solver object plus `synthesize_*()`/`find_*()` | `make_*_request()` plus `submit_qsp()` or `run_qsp()` |
+| one broad synthesis-options object | stage-scoped `PipelineOptions<Real>` |
+| separate phase/control report types | `PipelineReport<Real>` with a typed outcome variant |
+| flattened reflection fields | `PipelineReflectionEvidence<Real>` plus retained completion and direct-certificate reports |
+| broad synthesis enum | located `PipelineFailure<Real>` with a typed cause and partial evidence |
 
-Report members migrate as follows:
-
-| 0.3 report member | 0.4 report member |
-|---|---|
-| `WeissCompletionReport::a()` | `CompletionReport::factor()` |
-| `sup_norm_enclosure()` | `admission().norm_enclosure()` |
-| `contractivity_gap_lower_bound()` | `admission().gap_lower_bound()` |
-| `unit_circle_residual_upper_bound()` | `residual().upper_bound()` |
-| `iterations()` | `resources().iterations()` |
-| `final_grid_size()` / `peak_grid_size()` | `resources().final_grid_size()` / `resources().peak_grid_size()` |
-| `final_workspace_bytes()` / `peak_workspace_bytes()` | `resources().final_workspace_bytes()` / `resources().peak_workspace_bytes()` |
-| `work()` | `resources().work()` |
-| `NLFTReflectionSolution::a()` | `ReflectionReport::completion().factor()` |
-| `NLFTReflectionSolution::b()` | `ReflectionReport::target()` |
-| `NLFTReflectionSolution::gamma()` | `ReflectionReport::reflection_coefficients()` |
-| `completion_report()` | `completion()` |
-| `reconstruction_residual_upper_bound()` | `evidence().reconstruction().upper_bound()` |
-| `response_residual_upper_bound()` | `evidence().response().upper_bound()` |
-| `source_support_shift()` | `support_shift()` |
-| `requested_tolerance()` | `tolerance()` |
-| `converted_chebyshev_projection_residual_upper_bound()` | `evidence().projection().upper_bound()` |
-| `converted_chebyshev_phase_response_residual_upper_bound()` | `evidence().response().upper_bound()` |
-| `nlft_reflection_response_residual_upper_bound()` | `reflection().evidence().response().upper_bound()` |
-
-NLFT forward results use `ScatteringPair::a` and `ScatteringPair::b`; inverse
-results use `Factorization::reflection_coefficients`, `xi`, and `eta`.
-`ForwardResult`, `InverseResult`, `forward_transform()`, `inverse_transform()`,
-and `NLFTSolver` retain their spellings. `PhaseResult` and `ControlResult` are
-the report-bearing primary results; the value-only `find_*` operations return
-their `std::expected` value types directly.
-Mutation-sensitive compile probes keep representative 0.3 spellings
-unavailable.
+Low-level `weiss::complete()`, `weiss::interpolate_laurent()`, and NLFT
+forward/inverse operations remain available for component work. Application
+synthesis should prefer the unified request graph so Remez, norm, completion,
+NLFT, certificates, lowering, and report publication share one executor and
+one evidence boundary. Mutation-sensitive compile probes keep representative
+pre-0.4 spellings unavailable.
 
 For JSON polynomial payloads, the driver performs the same construction. The
 schema is:

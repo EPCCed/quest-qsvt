@@ -387,10 +387,20 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 
 	// The input is the exact stored phase bit pattern. On the principal range,
 	// both alternating recurrences have decreasing tails after their first
-	// non-constant term. Twenty-four terms place the explicit next-term
-	// remainder far below every supported endpoint precision; interval
-	// arithmetic still accounts for every rounded recurrence operation.
-	constexpr auto terms = std::size_t{24};
+	// non-constant term. Use the shortest precision-specific depth whose next
+	// term is already far below the endpoint epsilon. Continuing after that
+	// point only adds directed-rounding width to every subsequent QSP layer;
+	// the explicit next-term remainder below still proves the truncated tail.
+	constexpr auto terms = [] {
+		if constexpr (std::numeric_limits<Real>::digits <= 24) {
+			return std::size_t{8};
+		} else if constexpr (std::numeric_limits<Real>::digits <= 53) {
+			return std::size_t{12};
+		} else {
+			static_assert(std::numeric_limits<Real>::digits <= 64);
+			return std::size_t{13};
+		}
+	}();
 	auto const magnitude = std::abs(phase);
 	auto const x = Interval::point(magnitude);
 	auto const x_squared = quest_qsvt::intervals::square(x);

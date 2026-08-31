@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 import analyze_nlft_rss as rss_analysis
 import campaign_sidecars as sidecars
@@ -26,6 +27,7 @@ _SHA_D = "d" * 64
 def _manifest() -> dict[str, object]:
     executor = {
         "kind": "sequenced",
+        "hpx_version": None,
         "requested_workers": None,
         "effective_workers": 1,
         "scheduler": None,
@@ -262,8 +264,11 @@ def _rss_record(
             "environment_sha256": run["environment"]["sha256"],
             "executor": {
                 "kind": run["executor"]["kind"],
+                "hpx_version": run["executor"]["hpx_version"],
                 "requested_workers": run["executor"]["requested_workers"],
                 "observed_workers": run["executor"]["effective_workers"],
+                "scheduler": run["executor"]["scheduler"],
+                "pool": run["executor"]["pool"],
             },
             "affinity": {"kind": "cpu-set", "cpus": [0]},
             "setup_status": "ok",
@@ -285,7 +290,10 @@ def _rss_record(
                 + [
                     "correctness.error_stage",
                     "correctness.error_code",
+                    "executor.hpx_version",
+                    "executor.pool",
                     "executor.requested_workers",
+                    "executor.scheduler",
                 ]
             ),
         },
@@ -617,28 +625,33 @@ class RssRecordAndPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(sidecars.SidecarValidationError, "nonzero_exit"):
             sidecars.validate_rss_record(hidden, manifest=manifest)
 
-    def test_immutable_publication_reuses_identical_bytes_and_rejects_conflicts(self) -> None:
+    def test_atomic_publication_requires_explicit_overwrite_for_conflicts(self) -> None:
         manifest = _manifest()
         record = _rss_record(manifest, "control")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / sidecars.rss_sidecar_filename(record)
-            self.assertTrue(sidecars.publish_immutable_json(path, record))
-            before = path.stat()
+            self.assertTrue(sidecars.publish_json(path, record, overwrite=False))
             expected = sidecars.canonical_json_bytes(record)
             self.assertEqual(path.read_bytes(), expected)
 
-            self.assertFalse(sidecars.publish_immutable_json(path, record))
-            after = path.stat()
-            self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
+            self.assertFalse(sidecars.publish_json(path, record, overwrite=False))
 
             conflicting = copy.deepcopy(record)
             conflicting["timestamp_utc"] = "2026-08-24T12:00:01Z"
             with self.assertRaisesRegex(sidecars.PublicationConflict, "conflict"):
-                sidecars.publish_immutable_json(path, conflicting)
+                sidecars.publish_json(path, conflicting, overwrite=False)
             self.assertEqual(path.read_bytes(), expected)
+            self.assertTrue(
+                sidecars.publish_json(path, conflicting, overwrite=True)
+            )
+            self.assertEqual(
+                path.read_bytes(), sidecars.canonical_json_bytes(conflicting)
+            )
 
             with self.assertRaisesRegex(sidecars.SidecarValidationError, "filename"):
-                sidecars.publish_immutable_json(Path(tmp) / "alias.rss.json", record)
+                sidecars.publish_json(
+                    Path(tmp) / "alias.rss.json", record, overwrite=False
+                )
 
             oversized = copy.deepcopy(record)
             oversized["family"] = "x" * sidecars.MAX_SIDECAR_BYTES
@@ -650,8 +663,26 @@ class RssRecordAndPublicationTests(unittest.TestCase):
             )
             oversized_path = Path(tmp) / sidecars.rss_sidecar_filename(oversized)
             with self.assertRaisesRegex(sidecars.SidecarValidationError, "byte limit"):
-                sidecars.publish_immutable_json(oversized_path, oversized)
+                sidecars.publish_json(oversized_path, oversized, overwrite=False)
             self.assertFalse(oversized_path.exists())
+
+    def test_no_overwrite_never_replaces_a_concurrently_published_file(self) -> None:
+        manifest = _manifest()
+        record = _rss_record(manifest, "control")
+        competing_payload = b"competing scientific record\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / sidecars.rss_sidecar_filename(record)
+
+            def publish_competing_file(_source: object, destination: object) -> None:
+                Path(destination).write_bytes(competing_payload)
+                raise FileExistsError
+
+            with mock.patch.object(
+                sidecars.os, "link", side_effect=publish_competing_file
+            ), self.assertRaisesRegex(sidecars.PublicationConflict, "conflict"):
+                sidecars.publish_json(path, record, overwrite=False)
+
+            self.assertEqual(path.read_bytes(), competing_payload)
 
     def test_rss_loader_enforces_explicit_pair_plan_and_logical_prefix(self) -> None:
         manifest = _manifest()
@@ -659,16 +690,20 @@ class RssRecordAndPublicationTests(unittest.TestCase):
         case = _rss_record(manifest, "case", peak_kib=12)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            sidecars.publish_immutable_json(
-                root / sidecars.rss_sidecar_filename(control), control
+            sidecars.publish_json(
+                root / sidecars.rss_sidecar_filename(control),
+                control,
+                overwrite=False,
             )
             partial = sidecars.load_rss_sidecars(manifest, root, allow_partial=True)
             self.assertEqual([record["observation_role"] for record in partial], ["control"])
             with self.assertRaisesRegex(sidecars.SidecarValidationError, "incomplete"):
                 sidecars.load_rss_sidecars(manifest, root, allow_partial=False)
 
-            sidecars.publish_immutable_json(
-                root / sidecars.rss_sidecar_filename(case), case
+            sidecars.publish_json(
+                root / sidecars.rss_sidecar_filename(case),
+                case,
+                overwrite=False,
             )
             complete = sidecars.load_rss_sidecars(manifest, root, allow_partial=False)
             self.assertEqual(len(complete), 2)
@@ -682,8 +717,10 @@ class RssRecordAndPublicationTests(unittest.TestCase):
         case = _rss_record(manifest, "case")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            sidecars.publish_immutable_json(
-                root / sidecars.rss_sidecar_filename(case), case
+            sidecars.publish_json(
+                root / sidecars.rss_sidecar_filename(case),
+                case,
+                overwrite=False,
             )
             with self.assertRaisesRegex(sidecars.SidecarValidationError, "logical prefix"):
                 sidecars.load_rss_sidecars(manifest, root, allow_partial=True)
@@ -740,8 +777,10 @@ class RssRecordAndPublicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for record in reversed(records):
-                sidecars.publish_immutable_json(
-                    root / sidecars.rss_sidecar_filename(record), record
+                sidecars.publish_json(
+                    root / sidecars.rss_sidecar_filename(record),
+                    record,
+                    overwrite=False,
                 )
             loaded = sidecars.load_rss_sidecars(manifest, root)
 

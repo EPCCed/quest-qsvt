@@ -250,6 +250,36 @@ class CampaignAnalysisTests(unittest.TestCase):
         self.assertEqual(per_case[0]["mad_ns"], "20")
         self.assertEqual(per_case[0]["normalized_mad"], "0.2")
 
+    def test_forward_reference_roles_are_preserved_per_case(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            case = manifest["cases"][0]
+            rows = [
+                make_row(
+                    manifest,
+                    manifest["runs"][0],
+                    case,
+                    "forward_only",
+                    forward_reference_role="mathematical_oracle",
+                ),
+                make_row(
+                    manifest,
+                    manifest["runs"][1],
+                    case,
+                    "forward_only",
+                    forward_reference_role="regression_reference",
+                ),
+            ]
+            campaign = self._campaign(root, manifest, rows)
+
+            analysis.analyze_campaign(campaign, root / "analysis")
+            per_case = _read_csv(root / "analysis" / "per_case.csv")
+
+        roles = {row["run_id"]: row["forward_reference_role"] for row in per_case}
+        self.assertEqual(roles[manifest["runs"][0]["id"]], "mathematical_oracle")
+        self.assertEqual(roles[manifest["runs"][1]["id"]], "regression_reference")
+
     def test_geometric_ratio_and_bootstrap_are_deterministic(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -3,11 +3,18 @@
 #include <remez.hpp>
 #include <weiss.hpp>
 
+#include <hpx/modules/executors.hpp>
+#include <hpx/modules/futures.hpp>
+
 #include <complex>
 #include <concepts>
+#include <cstddef>
 #include <expected>
+#include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -101,10 +108,10 @@ using scattering_pair = qsp_tools::nlft::ScatteringPair<scalar_type>;
 using factorization = qsp_tools::nlft::Factorization<scalar_type>;
 static_assert(
 		std::same_as<qsp_tools::nlft::ForwardResult<scalar_type>,
-	             std::expected<scattering_pair, qsp_tools::nlft::Error>>);
+		             std::expected<scattering_pair, qsp_tools::nlft::Error>>);
 static_assert(
 		std::same_as<qsp_tools::nlft::InverseResult<scalar_type>,
-	             std::expected<factorization, qsp_tools::nlft::Error>>);
+		             std::expected<factorization, qsp_tools::nlft::Error>>);
 static_assert(requires(scattering_pair const& pair,
                        factorization const& value) {
 	{ pair.a } -> std::same_as<polynomial_type const&>;
@@ -116,73 +123,167 @@ static_assert(requires(scattering_pair const& pair,
 	{ value.eta } -> std::same_as<polynomial_type const&>;
 });
 
-using reflection_report = qsp_tools::solvers::ReflectionReport<double>;
-using phase_report = qsp_tools::solvers::PhaseSynthesisReport<double>;
-using control_report = qsp_tools::solvers::ControlSynthesisReport<double>;
-using synthesis_options = qsp_tools::solvers::SynthesisOptions<double>;
-using synthesis_error = qsp_tools::solvers::SynthesisError;
-using solver_type = qsp_tools::solvers::NLFTSolver<scalar_type>;
+using pipeline_options = qsp_tools::solvers::PipelineOptions<double>;
+using pipeline_failure = qsp_tools::solvers::PipelineFailure<double>;
+using pipeline_report = qsp_tools::solvers::PipelineReport<double>;
+using pipeline_result = qsp_tools::solvers::PipelineResult<double>;
+using function_phase_request =
+		qsp_tools::solvers::FunctionPhaseRequest<double, StaticCertifiedConstant>;
+using move_only_function_phase_request =
+		qsp_tools::solvers::FunctionPhaseRequest<double, MoveOnlyCertifiedConstant>;
+using polynomial_phase_request =
+		qsp_tools::solvers::PolynomialPhaseRequest<polynomial_type>;
+using polynomial_control_request =
+		qsp_tools::solvers::PolynomialControlRequest<polynomial_type>;
 using phase_value = qsp_tools::solvers::WxSymmetricPhases<double>;
 using control_value = qsp_tools::solvers::GQSPControlSequence<double>;
-static_assert(std::same_as<qsp_tools::solvers::ReflectionResult<double>,
-                           std::expected<reflection_report, synthesis_error>>);
-static_assert(std::same_as<qsp_tools::solvers::PhaseResult<double>,
-                           std::expected<phase_report, synthesis_error>>);
-static_assert(std::same_as<qsp_tools::solvers::ControlResult<double>,
-                           std::expected<control_report, synthesis_error>>);
-static_assert(!std::is_default_constructible_v<reflection_report>);
-static_assert(!std::is_default_constructible_v<phase_report>);
-static_assert(!std::is_default_constructible_v<control_report>);
-static_assert(std::is_default_constructible_v<synthesis_options>);
-static_assert(requires(synthesis_options options) {
-	{ options.tolerance } -> std::same_as<double&>;
-	{ options.max_iterations } -> std::same_as<int&>;
+using phase_outcome = qsp_tools::solvers::PhasePipelineOutcome<double>;
+using control_outcome = qsp_tools::solvers::ControlPipelineOutcome<double>;
+using pipeline_outcome = qsp_tools::solvers::PipelineOutcome<double>;
+
+template <typename Function>
+concept PipelineFunctionRequest = requires(Function&& function) {
+	qsp_tools::solvers::make_function_phase_request<double>(
+			std::forward<Function>(function), 0,
+			qsp_tools::critical_point::interval_t<double>{-1.0, 1.0},
+			pipeline_options{});
+};
+
+static_assert(qsp_tools::solvers::PipelineReal<float>);
+static_assert(qsp_tools::solvers::PipelineReal<double>);
+static_assert(qsp_tools::solvers::PipelineReal<long double>);
+static_assert(!qsp_tools::solvers::PipelineReal<int>);
+static_assert(PipelineFunctionRequest<StaticCertifiedConstant>);
+static_assert(PipelineFunctionRequest<StaticCertifiedConstant&>);
+static_assert(PipelineFunctionRequest<MoveOnlyCertifiedConstant>);
+static_assert(!PipelineFunctionRequest<MoveOnlyCertifiedConstant&>);
+static_assert(std::same_as<typename function_phase_request::callable_type,
+                           StaticCertifiedConstant>);
+static_assert(
+		!std::same_as<function_phase_request, move_only_function_phase_request>);
+static_assert(std::same_as<
+							decltype(qsp_tools::solvers::make_function_phase_request<double>(
+									StaticCertifiedConstant{},
+									0,
+									qsp_tools::critical_point::interval_t<double>{-1.0, 1.0},
+									pipeline_options{})),
+							std::expected<function_phase_request, pipeline_failure>>);
+static_assert(
+		std::same_as<decltype(qsp_tools::solvers::make_polynomial_phase_request(
+										 std::declval<polynomial_type>(),
+										 pipeline_options{})),
+		             std::expected<polynomial_phase_request, pipeline_failure>>);
+static_assert(
+		std::same_as<decltype(qsp_tools::solvers::make_polynomial_control_request(
+										 std::declval<polynomial_type>(),
+										 pipeline_options{})),
+		             std::expected<polynomial_control_request, pipeline_failure>>);
+static_assert(qsp_tools::solvers::QSPPipelineRequest<function_phase_request>);
+static_assert(qsp_tools::solvers::QSPPipelineRequest<polynomial_phase_request>);
+static_assert(
+		qsp_tools::solvers::QSPPipelineRequest<polynomial_control_request>);
+static_assert(function_phase_request::route ==
+              qsp_tools::solvers::PipelineRoute::phases);
+static_assert(polynomial_phase_request::route ==
+              qsp_tools::solvers::PipelineRoute::phases);
+static_assert(polynomial_control_request::route ==
+              qsp_tools::solvers::PipelineRoute::controls);
+static_assert(requires(function_phase_request const& function_request,
+                       polynomial_phase_request const& phase_request,
+                       polynomial_control_request const& control_request) {
+	{
+		function_request.function()
+	} -> std::same_as<StaticCertifiedConstant const&>;
+	{ function_request.degree() } -> std::same_as<int>;
+	{
+		function_request.domain_map()
+	} -> std::same_as<qsp_tools::remez::RemezDomainMap<double> const&>;
+	{ function_request.options() } -> std::same_as<pipeline_options const&>;
+	{ phase_request.polynomial() } -> std::same_as<polynomial_type const&>;
+	{ phase_request.options() } -> std::same_as<pipeline_options const&>;
+	{ control_request.polynomial() } -> std::same_as<polynomial_type const&>;
+	{ control_request.options() } -> std::same_as<pipeline_options const&>;
+});
+static_assert(!std::is_default_constructible_v<function_phase_request>);
+static_assert(!std::is_default_constructible_v<polynomial_phase_request>);
+static_assert(!std::is_default_constructible_v<polynomial_control_request>);
+static_assert(std::is_default_constructible_v<pipeline_options>);
+static_assert(requires(pipeline_options options) {
+	{ options.projection_tolerance } -> std::same_as<double&>;
+	{ options.completion_tolerance } -> std::same_as<double&>;
+	{ options.gamma_reconstruction_tolerance } -> std::same_as<double&>;
+	{ options.gamma_response_tolerance } -> std::same_as<double&>;
+	{ options.phase_response_tolerance } -> std::same_as<double&>;
+	{
+		options.preparation
+	} -> std::same_as<qsp_tools::solvers::PipelinePreparationOptions&>;
+	{ options.norm } -> std::same_as<qsp_tools::solvers::PipelineNormOptions&>;
+	{ options.completion } -> std::same_as<qsp_tools::weiss::Options&>;
+	{ options.nlft } -> std::same_as<qsp_tools::nlft::Options&>;
+	{
+		options.direct_certificate
+	} -> std::same_as<qsp_tools::solvers::direct_certificate::Options&>;
+	{
+		options.lowering
+	} -> std::same_as<qsp_tools::solvers::PipelineLoweringOptions&>;
+	{ options.max_graph_transient_workspace_bytes } -> std::same_as<std::size_t&>;
+	{
+		options.max_outward_response_error
+	} -> std::same_as<std::optional<double>&>;
 	{ options.verbose } -> std::same_as<bool&>;
-	{ options.max_grid_size } -> std::same_as<std::size_t&>;
-	{ options.max_workspace_bytes } -> std::same_as<std::size_t&>;
-	{ options.max_work } -> std::same_as<std::size_t&>;
 });
-static_assert(requires(solver_type const& solver,
-                       polynomial_type const& target,
-                       synthesis_options const& options) {
+static_assert(requires(hpx::execution::sequenced_executor executor,
+                       function_phase_request function_request,
+                       polynomial_phase_request phase_request,
+                       polynomial_control_request control_request) {
 	{
-		solver.synthesize_phases(target, options)
-	} -> std::same_as<qsp_tools::solvers::PhaseResult<double>>;
+		qsp_tools::solvers::submit_qsp(executor, std::move(function_request))
+	} -> std::same_as<hpx::future<pipeline_result>>;
 	{
-		solver.find_phases(target, options)
-	} -> std::same_as<std::expected<phase_value, synthesis_error>>;
+		qsp_tools::solvers::submit_qsp(executor, std::move(phase_request))
+	} -> std::same_as<hpx::future<pipeline_result>>;
 	{
-		solver.synthesize_controls(target, options)
-	} -> std::same_as<qsp_tools::solvers::ControlResult<double>>;
-	{
-		solver.find_controls(target, options)
-	} -> std::same_as<std::expected<control_value, synthesis_error>>;
+		qsp_tools::solvers::run_qsp(executor, std::move(control_request))
+	} -> std::same_as<pipeline_result>;
 });
-static_assert(requires(reflection_report const& reflection,
-                       phase_report const& phases,
-                       control_report const& controls) {
-	{ reflection.completion() };
-	{ reflection.target() } -> std::same_as<polynomial_type const&>;
+static_assert(std::same_as<pipeline_result,
+                           std::expected<pipeline_report, pipeline_failure>>);
+static_assert(!std::is_default_constructible_v<pipeline_report>);
+static_assert(std::is_move_constructible_v<pipeline_report>);
+static_assert(!std::is_move_assignable_v<pipeline_report>);
+static_assert(requires(pipeline_report const& report, pipeline_report owned) {
 	{
-		reflection.reflection_coefficients()
-	} -> std::same_as<std::vector<scalar_type> const&>;
-	{ reflection.support_shift() } -> std::same_as<int>;
+		report.source()
+	} -> std::same_as<qsp_tools::solvers::PipelineSourceEvidence<double> const&>;
 	{
-		reflection.evidence().reconstruction().upper_bound()
+		report.reflection()
+	} -> std::same_as<
+			qsp_tools::solvers::PipelineReflectionEvidence<double> const&>;
+	{ report.outcome() } -> std::same_as<pipeline_outcome const&>;
+	{ report.options() } -> std::same_as<pipeline_options const&>;
+	{ report.outward_total_upper_bound() } -> std::same_as<std::optional<double>>;
+	{ std::move(owned).into_outcome() } -> std::same_as<pipeline_outcome>;
+});
+static_assert(requires(pipeline_failure const& failure) {
+	{
+		failure.location()
+	} -> std::same_as<qsp_tools::solvers::PipelineFailureLocation>;
+	{ failure.code() } -> std::same_as<qsp_tools::solvers::PipelineFailureCode>;
+	{
+		failure.cause()
+	} -> std::same_as<qsp_tools::solvers::PipelineFailureCause<double> const&>;
+	{
+		failure.available_evidence()
+	} -> std::same_as<std::shared_ptr<
+			qsp_tools::solvers::PipelinePartialEvidence<double> const> const&>;
+});
+static_assert(requires(phase_outcome const& phases,
+                       control_outcome const& controls) {
+	{ phases.phases } -> std::same_as<phase_value const&>;
+	{
+		phases.evidence.exported_phase_certificate.response_upper_bound()
 	} -> std::same_as<double>;
-	{ reflection.evidence().response().upper_bound() } -> std::same_as<double>;
-	{ phases.phases() } -> std::same_as<phase_value const&>;
-	{ phases.reflection() } -> std::same_as<reflection_report const&>;
-	{ phases.tolerance() } -> std::same_as<double>;
-	{ phases.evidence().projection().upper_bound() } -> std::same_as<double>;
-	{ phases.evidence().response().upper_bound() } -> std::same_as<double>;
-	{ controls.controls() } -> std::same_as<control_value const&>;
-	{ controls.tolerance() } -> std::same_as<double>;
-	{ controls.reflection() } -> std::same_as<reflection_report const&>;
-});
-static_assert(requires(phase_report phases, control_report controls) {
-	{ std::move(phases).into_phases() } -> std::same_as<phase_value>;
-	{ std::move(controls).into_controls() } -> std::same_as<control_value>;
+	{ controls.controls } -> std::same_as<control_value const&>;
 });
 
 }  // namespace

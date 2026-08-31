@@ -87,8 +87,8 @@ template <typename Api, typename Pair>
 	}
 	auto const index = static_cast<std::uint64_t>(exponent - polynomial.offset);
 	return index < polynomial.coefficients.size()
-	           ? polynomial.coefficients[static_cast<std::size_t>(index)]
-	           : scalar_type{};
+						 ? polynomial.coefficients[static_cast<std::size_t>(index)]
+						 : scalar_type{};
 }
 
 [[nodiscard]] inline auto conjugate(NeutralPolynomial const& polynomial)
@@ -234,6 +234,7 @@ template <typename Api, typename Pair>
 	                    .inlft_error_l2 = *a_l2 + *b_l2,
 	                    .inlft_error_linf = std::max(*a_linf, *b_linf),
 	                    .forward_error_linf = std::nullopt,
+	                    .forward_reference_role = std::nullopt,
 	                    .gamma_count = gamma_count,
 	                    .solver_response_linf = std::nullopt};
 }
@@ -241,21 +242,30 @@ template <typename Api, typename Pair>
 [[nodiscard]] inline auto forward_metrics(NeutralPair const& reference,
                                           NeutralPair const& actual,
                                           std::size_t gamma_count,
-                                          bool independent)
+                                          ForwardReferenceRole reference_role)
 		-> std::expected<BenchMetrics, std::string> {
+	if (reference_role != ForwardReferenceRole::MathematicalOracle &&
+	    reference_role != ForwardReferenceRole::RegressionReference) {
+		return std::unexpected("neutral forward reference role is invalid");
+	}
+	if (!finite_complex_coefficients(reference.a.coefficients) ||
+	    !finite_complex_coefficients(reference.b.coefficients) ||
+	    !finite_complex_coefficients(actual.a.coefficients) ||
+	    !finite_complex_coefficients(actual.b.coefficients)) {
+		return std::unexpected("neutral forward validation failed");
+	}
 	auto a = difference_linf(reference.a, actual.a);
 	auto b = difference_linf(reference.b, actual.b);
 	if (!a || !b || !std::isfinite(*a) || !std::isfinite(*b)) {
 		return std::unexpected("neutral forward validation failed");
 	}
-	return BenchMetrics{
-			.completion_error_l2 = std::nullopt,
-			.inlft_error_l2 = std::nullopt,
-			.inlft_error_linf = std::nullopt,
-			.forward_error_linf =
-					independent ? std::optional{std::max(*a, *b)} : std::nullopt,
-			.gamma_count = gamma_count,
-			.solver_response_linf = std::nullopt};
+	return BenchMetrics{.completion_error_l2 = std::nullopt,
+	                    .inlft_error_l2 = std::nullopt,
+	                    .inlft_error_linf = std::nullopt,
+	                    .forward_error_linf = std::max(*a, *b),
+	                    .forward_reference_role = reference_role,
+	                    .gamma_count = gamma_count,
+	                    .solver_response_linf = std::nullopt};
 }
 
 }  // namespace test::nlft_bench::frozen_adapter

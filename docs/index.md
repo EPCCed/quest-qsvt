@@ -54,6 +54,7 @@ premises matter:
 
 - [CMake options, presets, and targets](reference/cmake_and_targets.md)
 - [Testing, oracles, and benchmarks](reference/testing_oracles_and_benchmarks.md)
+- [Profiling QSP and QSVT](development/profiling.md)
 - [Correctness and evidence](development/correctness_and_evidence.md)
 - [Documentation maintenance](development/documentation.md)
 

@@ -3,10 +3,12 @@
 #include "gqsvt_controls.hpp"
 #include "io_manager.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include <Eigen/Dense>
@@ -17,6 +19,13 @@ enum class InitialStatePreset : std::uint8_t { Zero, Plus, Random };
 enum class PostselectionMode : std::uint8_t { Auto, None, Odd, Even };
 enum class WorkflowMode : std::uint8_t { Solve, Embedded };
 enum class QSVTMethod : std::uint8_t { Generalized, Classic };
+
+/** Plain build/run configuration for one optional QSP Caliper session. */
+struct QspProfileConfig final {
+	std::string configuration;
+	std::filesystem::path output;
+	auto operator==(QspProfileConfig const&) const -> bool = default;
+};
 
 struct CliConfig {
 	std::optional<std::filesystem::path> matrix_path;
@@ -39,6 +48,10 @@ struct CliConfig {
 	bool has_transform_scale = false;
 	double inverse_max_error = 0.01;
 	bool has_inverse_max_error = false;
+	// Programmatic callers remain sequenced unless they explicitly request auto.
+	// The qsvt_bin command-line default supplies std::nullopt for auto selection.
+	std::optional<std::size_t> qsp_workers{std::size_t{1}};
+	std::optional<QspProfileConfig> qsp_profile;
 };
 
 [[nodiscard]] auto parse_init_state(std::string_view name)

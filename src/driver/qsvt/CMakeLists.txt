@@ -15,6 +15,7 @@ target_sources(
 				BASE_DIRS
 				src
 				FILES
+				src/controls_impl.hpp
 				src/detail.hpp
 	PUBLIC FILE_SET
 				 headers
@@ -49,6 +50,13 @@ target_link_libraries(
 				 Boost::boost
 				 QuEST::QuEST
 )
+
+if(quest_qsvt_ENABLE_CALIPER_PROFILING)
+	target_sources(qsvt_driver PRIVATE src/controls_profiled.cpp)
+	target_compile_definitions(
+		qsvt_driver PRIVATE QUEST_QSVT_ENABLE_CALIPER_PROFILING=1)
+	target_link_libraries(qsvt_driver PRIVATE qsp_caliper_profile)
+endif()
 
 add_executable(qsvt_bin)
 target_sources(qsvt_bin PRIVATE bin/qsvt_bin.cpp)

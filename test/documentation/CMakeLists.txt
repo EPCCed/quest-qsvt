@@ -170,7 +170,7 @@ add_executable(
 )
 target_link_libraries(
 	documentation_example_qsp_synthesis
-	PRIVATE quest_qsvt::transforms
+	PRIVATE quest_qsvt::transforms qsp_solver
 )
 
 if(quest_qsvt_ENABLE_QUEST)

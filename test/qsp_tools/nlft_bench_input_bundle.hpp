@@ -17,7 +17,7 @@
 
 #include "nlft_bench_contract.hpp"
 #include "nlft_bench_exchange.hpp"
-#include "nlft_bench_immutable_io.hpp"
+#include "nlft_bench_file_io.hpp"
 
 namespace test::nlft_bench::input_bundle {
 
@@ -253,8 +253,8 @@ namespace detail {
 	}
 	if (!std::ranges::all_of(value, [](unsigned char ch) {
 				return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') ||
-		           (ch >= 'a' && ch <= 'z') || ch == '_' || ch == '-' ||
-		           ch == '.' || ch == '/';
+				       (ch >= 'a' && ch <= 'z') || ch == '_' || ch == '-' ||
+				       ch == '.' || ch == '/';
 			})) {
 		return false;
 	}
@@ -325,9 +325,9 @@ namespace detail {
 	if (evidence.expected_failure) {
 		auto const expected_input =
 				(scope == "full_pipeline" &&
-		     std::holds_alternative<exchange::SolverTarget>(input)) ||
+				 std::holds_alternative<exchange::SolverTarget>(input)) ||
 				(scope != "forward_only" && scope != "full_pipeline" &&
-		     std::holds_alternative<exchange::Target>(input));
+				 std::holds_alternative<exchange::Target>(input));
 		if (!expected_input || reference || evidence.reference_sha256 ||
 		    !evidence.resource_policy ||
 		    evidence.resource_policy->admitted != false) {
@@ -397,8 +397,8 @@ template <typename Value>
 	auto evidence = Evidence{};
 	auto const error =
 			glz::read<glz::opts{.error_on_unknown_keys = true,
-	                        .skip_null_members = false,
-	                        .error_on_missing_keys = true}>(evidence, encoded);
+			                    .skip_null_members = false,
+			                    .error_on_missing_keys = true}>(evidence, encoded);
 	if (error) {
 		return std::unexpected(glz::format_error(error, encoded));
 	}
@@ -449,10 +449,10 @@ template <typename Value>
 			std::ranges::all_of(inventory.files, [](auto const& file) {
 				auto const path = std::filesystem::path{file.path};
 				return detail::portable_relative_path(file.path) &&
-		           !path.is_absolute() &&
-		           std::ranges::find(path, std::filesystem::path{".."}) ==
-		               path.end() &&
-		           detail::lowercase_hex(file.sha256, 64);
+				       !path.is_absolute() &&
+				       std::ranges::find(path, std::filesystem::path{".."}) ==
+				           path.end() &&
+				       detail::lowercase_hex(file.sha256, 64);
 			});
 	if (inventory.schema_version != inventory_schema_version || !files_valid ||
 	    inventory.corpus_sha256 != corpus_sha256 ||
@@ -484,8 +484,9 @@ template <typename Value>
 	if (!encoded) {
 		return std::unexpected(encoded.error());
 	}
-	auto const published = immutable_io::publish_no_clobber(
-			inventory_path(root, inventory.corpus_sha256), *encoded);
+	auto const published =
+			file_io::write_atomic(inventory_path(root, inventory.corpus_sha256),
+			                      *encoded, file_io::Overwrite::No);
 	if (!published) {
 		return std::unexpected("failed to publish input inventory");
 	}
@@ -498,8 +499,8 @@ template <typename Value>
                                          std::span<std::string const> case_ids,
                                          std::span<std::string const> entry_ids)
 		-> std::expected<Inventory, std::string> {
-	auto bytes = immutable_io::read_bounded(inventory_path(root, corpus_sha256),
-	                                        maximum_inventory_bytes);
+	auto bytes = file_io::read_bounded(inventory_path(root, corpus_sha256),
+	                                   maximum_inventory_bytes);
 	if (!bytes) {
 		return std::unexpected("failed to read bounded input inventory");
 	}
@@ -508,8 +509,8 @@ template <typename Value>
 	auto inventory = Inventory{};
 	auto const error =
 			glz::read<glz::opts{.error_on_unknown_keys = true,
-	                        .skip_null_members = false,
-	                        .error_on_missing_keys = true}>(inventory, encoded);
+			                    .skip_null_members = false,
+			                    .error_on_missing_keys = true}>(inventory, encoded);
 	if (error) {
 		return std::unexpected(glz::format_error(error, encoded));
 	}
@@ -537,13 +538,12 @@ template <typename Value>
 	if (!encoded) {
 		return std::unexpected(encoded.error());
 	}
-	auto const published = immutable_io::publish_no_clobber(
-			evidence_path(root, evidence.identity), *encoded);
+	auto const published = file_io::write_atomic(
+			evidence_path(root, evidence.identity), *encoded, file_io::Overwrite::No);
 	if (!published) {
-		return std::unexpected(published.error() ==
-		                               immutable_io::Error::ExistingOutput
-		                           ? "input evidence already exists"
-		                           : "failed to publish input evidence");
+		return std::unexpected(published.error() == file_io::Error::ExistingOutput
+															 ? "input evidence already exists"
+															 : "failed to publish input evidence");
 	}
 	return {};
 }
@@ -552,8 +552,8 @@ template <typename Value>
                                exchange::Identity const& expected_identity,
                                GeneratorIdentity const& expected_generator)
 		-> std::expected<Evidence, std::string> {
-	auto bytes = immutable_io::read_bounded(
-			evidence_path(root, expected_identity), maximum_evidence_bytes);
+	auto bytes = file_io::read_bounded(evidence_path(root, expected_identity),
+	                                   maximum_evidence_bytes);
 	if (!bytes) {
 		return std::unexpected("failed to read bounded input evidence");
 	}

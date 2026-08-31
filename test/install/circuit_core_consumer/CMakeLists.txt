@@ -8,7 +8,10 @@ if(NOT TARGET HPX::hpx)
 		"quest_qsvt must propagate its required HPX dependency to consumers")
 endif()
 
-foreach(required_target IN ITEMS circuit_core transforms analysis qsvt_tools)
+foreach(
+	required_target
+	IN ITEMS circuit_core transforms analysis qsp_solver qsvt_tools
+)
 	if(NOT TARGET "quest_qsvt::${required_target}")
 		message(FATAL_ERROR "missing installed target quest_qsvt::${required_target}")
 	endif()
@@ -49,5 +52,5 @@ add_executable(
 )
 target_link_libraries(
 	documentation_example_qsp_synthesis
-	PRIVATE quest_qsvt::transforms
+	PRIVATE quest_qsvt::transforms quest_qsvt::qsp_solver
 )

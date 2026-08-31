@@ -84,7 +84,7 @@ inline auto configure_cli(CLI::App& app, CliArgs& args) -> void {
 			->required()
 			->check(
 					CLI::IsMember({"inverse_only", "forward_only", "completion_inverse",
-	                       "validated_roundtrip", "full_pipeline"}));
+					               "validated_roundtrip", "full_pipeline"}));
 	app.add_option("--output", args.output);
 	app.add_option("--run-id", args.run_id)->required();
 	app.add_option("--implementation-id", args.implementation_id)->required();
@@ -135,7 +135,7 @@ inline auto configure_cli(CLI::App& app, CliArgs& args) -> void {
 [[nodiscard]] inline auto valid_hash(std::string_view value) noexcept -> bool {
 	return value.size() == 64 && std::ranges::all_of(value, [](char character) {
 					 return (character >= '0' && character <= '9') ||
-		              (character >= 'a' && character <= 'f');
+					        (character >= 'a' && character <= 'f');
 				 });
 }
 
@@ -171,7 +171,7 @@ enum class Scope : std::uint8_t {
 
 inline constexpr auto all_scopes =
 		std::array{Scope::InverseOnly, Scope::ForwardOnly, Scope::CompletionInverse,
-               Scope::ValidatedRoundtrip, Scope::FullPipeline};
+		           Scope::ValidatedRoundtrip, Scope::FullPipeline};
 
 [[nodiscard]] inline constexpr auto scope_name(Scope scope) noexcept
 		-> std::string_view {
@@ -328,6 +328,8 @@ inline auto refresh_unavailable(ResultRow& row) -> void {
 	add("correctness.inlft_error_l2", row.correctness.inlft_error_l2);
 	add("correctness.inlft_error_linf", row.correctness.inlft_error_linf);
 	add("correctness.forward_error_linf", row.correctness.forward_error_linf);
+	add("correctness.forward_reference_role",
+	    row.correctness.forward_reference_role);
 	add("correctness.gamma_count", row.correctness.gamma_count);
 	add("correctness.solver_response_linf", row.correctness.solver_response_linf);
 	std::ranges::sort(missing);
@@ -340,10 +342,10 @@ template <typename Api>
                             Scope scope) -> ResultRow {
 	auto const cutoffs =
 			Api::uses_openmp
-					? std::optional{BuildCutoffs{.nlft_coefficients = 2048,
+	        ? std::optional{BuildCutoffs{.nlft_coefficients = 2048,
 	                                     .weiss_pointwise = 16384,
 	                                     .weiss_residual_pairs = 65536}}
-					: std::nullopt;
+	        : std::nullopt;
 	auto row = ResultRow{
 			.implementation_id = context.implementation_id,
 			.build_id = context.build_id,
@@ -360,10 +362,10 @@ template <typename Api>
 			.executor = context.executor,
 			.task_policy = {.coefficient_cutoff = cutoffs.transform(
 													[](auto value) { return value.nlft_coefficients; }),
-	                    .weiss_pointwise_cutoff = cutoffs.transform(
+			                .weiss_pointwise_cutoff = cutoffs.transform(
 													[](auto value) { return value.weiss_pointwise; }),
-	                    .weiss_residual_pair_cutoff =
-	                        cutoffs.transform([](auto value) {
+			                .weiss_residual_pair_cutoff =
+			                    cutoffs.transform([](auto value) {
 														return value.weiss_residual_pairs;
 													})},
 			.provenance_sha256 = context.provenance_sha256,
@@ -400,6 +402,7 @@ inline auto finish_success(ResultRow& row,
 			.inlft_error_l2 = metrics.inlft_error_l2,
 			.inlft_error_linf = metrics.inlft_error_linf,
 			.forward_error_linf = metrics.forward_error_linf,
+			.forward_reference_role = metrics.forward_reference_role,
 			.gamma_count = static_cast<std::uint64_t>(metrics.gamma_count),
 			.solver_response_linf = std::nullopt};
 	refresh_unavailable(row);
@@ -432,7 +435,7 @@ struct Prepared {
 	std::optional<typename Api::Laurent> target;
 	std::vector<scalar_type> gamma;
 	std::optional<NeutralPair> forward_reference;
-	bool forward_reference_independent = false;
+	std::optional<ForwardReferenceRole> forward_reference_role;
 	std::optional<StageError> expected_failure;
 	std::optional<CompletionResourceEvidence> resource_policy;
 	std::string input_sha256;
@@ -477,9 +480,9 @@ template <typename Api>
 		-> std::expected<Prepared<Api>, StageError> {
 	auto const identity =
 			exchange::Identity{.corpus_sha256 = corpus_sha256,
-	                       .case_id = item.case_id,
-	                       .scope_id = std::string{scope_name(scope)},
-	                       .degree = item.degree};
+			                   .case_id = item.case_id,
+			                   .scope_id = std::string{scope_name(scope)},
+			                   .degree = item.degree};
 	auto loaded = input_bundle::load(root, identity, generator);
 	if (!loaded) {
 		return std::unexpected(
@@ -489,9 +492,9 @@ template <typename Api>
 	if (loaded->evidence.expected_failure) {
 		result.expected_failure =
 				stage_error(loaded->evidence.expected_failure->stage,
-		                loaded->evidence.expected_failure->code,
-		                loaded->evidence.expected_failure->admission,
-		                loaded->evidence.resource_policy);
+				            loaded->evidence.expected_failure->code,
+				            loaded->evidence.expected_failure->admission,
+				            loaded->evidence.resource_policy);
 	}
 	if constexpr (Api::has_completion) {
 		result.resource_policy = loaded->evidence.resource_policy;
@@ -530,9 +533,11 @@ template <typename Api>
 			}
 			result.gamma = gamma->coefficients;
 			result.forward_reference = encoded_pair(*reference);
-			result.forward_reference_independent =
+			result.forward_reference_role =
 					*loaded->evidence.reference_authority ==
-					input_bundle::independent_reference_authority;
+									input_bundle::independent_reference_authority
+			        ? ForwardReferenceRole::MathematicalOracle
+			        : ForwardReferenceRole::RegressionReference;
 			return result;
 		}
 		case Scope::CompletionInverse:
@@ -634,7 +639,8 @@ template <typename Api>
                             Operation<Api> const& operation)
 		-> std::expected<BenchMetrics, StageError> {
 	if (scope == Scope::ForwardOnly) {
-		if (!prepared.forward_reference || !operation.forward_pair) {
+		if (!prepared.forward_reference || !prepared.forward_reference_role ||
+		    !operation.forward_pair) {
 			return std::unexpected(stage_error("validation", "ForwardResultMissing"));
 		}
 		auto actual = NeutralPair{};
@@ -647,7 +653,7 @@ template <typename Api>
 		actual = {.a = std::move(*a), .b = std::move(*b)};
 		auto metrics = forward_metrics(*prepared.forward_reference, actual,
 		                               prepared.gamma.size(),
-		                               prepared.forward_reference_independent);
+		                               *prepared.forward_reference_role);
 		return metrics ? std::expected<BenchMetrics, StageError>{*metrics}
 		               : std::expected<BenchMetrics, StageError>{std::unexpected(
 												 stage_error("validation", metrics.error()))};
@@ -697,11 +703,11 @@ template <typename Api>
 	}
 	auto metrics =
 			roundtrip_metrics(input, {.a = std::move(*a), .b = std::move(*b)},
-	                      operation.reflection_coefficients.size());
+			                  operation.reflection_coefficients.size());
 	return metrics ? std::expected<BenchMetrics, StageError>{*metrics}
 	               : std::expected<BenchMetrics, StageError>{std::unexpected(
 											 stage_error("validation", metrics.error(), false,
-	                                 operation.resource_policy))};
+											             operation.resource_policy))};
 }
 
 [[nodiscard]] inline auto child_correctness(BenchMetrics const& metrics)
@@ -714,6 +720,7 @@ template <typename Api>
 							.inlft_error_l2 = metrics.inlft_error_l2,
 							.inlft_error_linf = metrics.inlft_error_linf,
 							.forward_error_linf = metrics.forward_error_linf,
+							.forward_reference_role = metrics.forward_reference_role,
 							.gamma_count = static_cast<std::uint64_t>(metrics.gamma_count),
 							.solver_response_linf = metrics.solver_response_linf}};
 }
@@ -773,7 +780,7 @@ template <typename Api>
 		} else if (*expected_resource != value.resource_policy) {
 			return std::expected<BenchMetrics, StageError>{
 					std::unexpected(stage_error("validation", "ResourceEvidenceDrift",
-			                                false, value.resource_policy))};
+					                            false, value.resource_policy))};
 		}
 		return validate(scope, prepared, value);
 	};
@@ -809,7 +816,7 @@ template <typename Api>
 				admission ? "admission" : "completion",
 				Api::weiss_error_name(completion.error()), admission,
 				admission ? std::optional{failed_admission_resource_evidence(tolerance)}
-									: std::nullopt);
+				          : std::nullopt);
 	}
 }
 
@@ -852,8 +859,8 @@ auto run(int argc, char* argv[]) -> int {
 			process::parse_measurement_kind(cli.measurement_kind);
 	auto const observation_role =
 			cli.observation_role
-					? process::parse_observation_role(*cli.observation_role)
-					: std::optional<process::ObservationRole>{};
+	        ? process::parse_observation_role(*cli.observation_role)
+	        : std::optional<process::ObservationRole>{};
 	if (!measurement_kind || (cli.observation_role && !observation_role)) {
 		fmt::print(stderr, "invalid measurement kind or observation role\n");
 		return 2;
@@ -940,23 +947,23 @@ auto run(int argc, char* argv[]) -> int {
 	}
 	auto const context =
 			RowContext{.run_id = cli.run_id,
-	               .implementation_id = cli.implementation_id,
-	               .build_id = cli.build_id,
-	               .corpus = {.path = cli.corpus_record_path,
-	                          .sha256 = *corpus_hash,
-	                          .bytes = corpus_bytes,
-	                          .schema_version = corpus->schema_version,
-	                          .profile = corpus->campaign_profile,
-	                          .seed = corpus->seed},
-	               .provenance_sha256 = cli.provenance_sha256,
-	               .build_stamp_sha256 = cli.build_stamp_sha256,
-	               .executor = {.kind = cli.executor_kind,
-	                            .requested_workers = cli.requested_workers,
-	                            .effective_workers = cli.effective_workers,
-	                            .scheduler = cli.scheduler,
-	                            .pool = cli.pool},
-	               .warmup_count = cli.warmup_count.value_or(0),
-	               .sample_count = cli.sample_count.value_or(0)};
+			           .implementation_id = cli.implementation_id,
+			           .build_id = cli.build_id,
+			           .corpus = {.path = cli.corpus_record_path,
+			                      .sha256 = *corpus_hash,
+			                      .bytes = corpus_bytes,
+			                      .schema_version = corpus->schema_version,
+			                      .profile = corpus->campaign_profile,
+			                      .seed = corpus->seed},
+			           .provenance_sha256 = cli.provenance_sha256,
+			           .build_stamp_sha256 = cli.build_stamp_sha256,
+			           .executor = {.kind = cli.executor_kind,
+			                        .requested_workers = cli.requested_workers,
+			                        .effective_workers = cli.effective_workers,
+			                        .scheduler = cli.scheduler,
+			                        .pool = cli.pool},
+			           .warmup_count = cli.warmup_count.value_or(0),
+			           .sample_count = cli.sample_count.value_or(0)};
 	if (!supports<Api>(*scope)) {
 		if (*measurement_kind == process::MeasurementKind::Rss) {
 			fmt::print(stderr, "RSS child selected an unsupported frozen scope\n");
@@ -979,10 +986,10 @@ auto run(int argc, char* argv[]) -> int {
 		}
 		auto const requested_executor =
 				ExecutorEvidence{.kind = cli.executor_kind,
-		                     .requested_workers = cli.requested_workers,
-		                     .effective_workers = cli.effective_workers,
-		                     .scheduler = cli.scheduler,
-		                     .pool = cli.pool};
+				                 .requested_workers = cli.requested_workers,
+				                 .effective_workers = cli.effective_workers,
+				                 .scheduler = cli.scheduler,
+				                 .pool = cli.pool};
 		auto observed_executor = process::initialize_executor(requested_executor);
 		if (!observed_executor) {
 			fmt::print(stderr, "{}\n", observed_executor.error());
@@ -1040,7 +1047,7 @@ auto run(int argc, char* argv[]) -> int {
 					finish_error(
 							row,
 							stage_error("validation", "ExpectedFailureEvidenceDrift", false,
-					                actual ? actual->resource_policy : std::nullopt));
+							            actual ? actual->resource_policy : std::nullopt));
 				} else {
 					finish_error(row, *actual);
 				}

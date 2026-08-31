@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:quest-qsvt:schema:nlft-openmp-campaign:0.4.0",
+  "$id": "urn:quest-qsvt:schema:nlft-executor-campaign:0.4.0",
   "title": "QuEST-QSVT NLFT campaign 0.4.0",
   "description": "Exact manifest, timing row, RSS observation, or profile-artifact contract. Cross-record identities, hashes, cardinality, comparison admission, and derived statistics are enforced by the standard-library validator.",
   "oneOf": [
@@ -51,6 +51,9 @@
     },
     "executorKind": {
       "enum": ["sequenced", "openmp", "hpx"]
+    },
+    "nullableForwardReferenceRole": {
+      "enum": ["mathematical_oracle", "regression_reference", null]
     },
     "fileIdentity": {
       "type": "object",
@@ -134,6 +137,7 @@
               "inlft_error_l2",
               "inlft_error_linf",
               "forward_error_linf",
+              "forward_reference_role",
               "gamma_count",
               "solver_response_linf"
             ]
@@ -326,9 +330,7 @@
         "vcpkg_installed_dir",
         "vcpkg_target_triplet",
         "dependency_manifest_dir",
-        "vcpkg_provenance",
-        "openmp_enabled",
-        "openmp_cmake_flag"
+        "vcpkg_provenance"
       ],
       "properties": {
         "build_type": {"const": "Release"},
@@ -353,14 +355,7 @@
         "vcpkg_installed_dir": {"type": "string", "pattern": "^/"},
         "vcpkg_target_triplet": {"type": "string", "minLength": 1},
         "dependency_manifest_dir": {"type": "string", "pattern": "^/"},
-        "vcpkg_provenance": {"$ref": "#/$defs/vcpkgProvenance"},
-        "openmp_enabled": {"type": "boolean"},
-        "openmp_cmake_flag": {
-          "enum": [
-            "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON",
-            "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
-          ]
-        }
+        "vcpkg_provenance": {"$ref": "#/$defs/vcpkgProvenance"}
       }
     },
     "runtimeIdentity": {
@@ -403,6 +398,7 @@
         "binary_sha256",
         "build_stamp_sha256",
         "instrumentation_kind",
+        "instrumentation_identity_sha256",
         "allocator_identity_sha256",
         "provenance"
       ],
@@ -415,6 +411,7 @@
         "binary_sha256": {"$ref": "#/$defs/sha256"},
         "build_stamp_sha256": {"$ref": "#/$defs/sha256"},
         "instrumentation_kind": {"enum": ["none", "profiling"]},
+        "instrumentation_identity_sha256": {"$ref": "#/$defs/sha256"},
         "allocator_identity_sha256": {"$ref": "#/$defs/sha256"},
         "provenance": {"$ref": "#/$defs/provenance"}
       }
@@ -424,6 +421,7 @@
       "additionalProperties": false,
       "required": [
         "kind",
+        "hpx_version",
         "requested_workers",
         "effective_workers",
         "scheduler",
@@ -431,6 +429,7 @@
       ],
       "properties": {
         "kind": {"$ref": "#/$defs/executorKind"},
+        "hpx_version": {"type": ["string", "null"], "minLength": 1},
         "requested_workers": {"type": ["integer", "null"], "minimum": 1},
         "effective_workers": {"type": "integer", "minimum": 1},
         "scheduler": {"type": ["string", "null"], "minLength": 1},
@@ -777,6 +776,7 @@
         "inlft_error_l2",
         "inlft_error_linf",
         "forward_error_linf",
+        "forward_reference_role",
         "gamma_count",
         "solver_response_linf"
       ],
@@ -784,7 +784,14 @@
         "completion_error_l2": {"$ref": "#/$defs/nullableNonnegativeNumber"},
         "inlft_error_l2": {"$ref": "#/$defs/nullableNonnegativeNumber"},
         "inlft_error_linf": {"$ref": "#/$defs/nullableNonnegativeNumber"},
-        "forward_error_linf": {"$ref": "#/$defs/nullableNonnegativeNumber"},
+        "forward_error_linf": {
+          "$ref": "#/$defs/nullableNonnegativeNumber",
+          "description": "Finite L-infinity difference from the immutable forward reference. Input authority independent-direct-recurrence-v1 makes this a mathematical-oracle comparison; attested-current-api-v1 makes it a regression-reference comparison and not an independent correctness proof."
+        },
+        "forward_reference_role": {
+          "$ref": "#/$defs/nullableForwardReferenceRole",
+          "description": "Authority of the immutable forward reference: mathematical_oracle is independent; regression_reference is useful regression evidence but not an independent correctness proof. Null for every non-forward-only scope."
+        },
         "gamma_count": {"$ref": "#/$defs/nullableNonnegativeInteger"},
         "solver_response_linf": {"$ref": "#/$defs/nullableNonnegativeNumber"}
       }
@@ -924,11 +931,21 @@
     "childExecutor": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "requested_workers", "observed_workers"],
+      "required": [
+        "kind",
+        "hpx_version",
+        "requested_workers",
+        "observed_workers",
+        "scheduler",
+        "pool"
+      ],
       "properties": {
         "kind": {"$ref": "#/$defs/executorKind"},
+        "hpx_version": {"type": ["string", "null"], "minLength": 1},
         "requested_workers": {"type": ["integer", "null"], "minimum": 1},
-        "observed_workers": {"type": "integer", "minimum": 1}
+        "observed_workers": {"type": "integer", "minimum": 1},
+        "scheduler": {"type": ["string", "null"], "minLength": 1},
+        "pool": {"type": ["string", "null"], "minLength": 1}
       }
     },
     "affinityEvidence": {
@@ -953,6 +970,7 @@
         "inlft_error_l2",
         "inlft_error_linf",
         "forward_error_linf",
+        "forward_reference_role",
         "gamma_count",
         "solver_response_linf"
       ],
@@ -960,7 +978,14 @@
         "completion_error_l2": {"$ref": "#/$defs/nullableNonnegativeNumber"},
         "inlft_error_l2": {"$ref": "#/$defs/nullableNonnegativeNumber"},
         "inlft_error_linf": {"$ref": "#/$defs/nullableNonnegativeNumber"},
-        "forward_error_linf": {"$ref": "#/$defs/nullableNonnegativeNumber"},
+        "forward_error_linf": {
+          "$ref": "#/$defs/nullableNonnegativeNumber",
+          "description": "Finite L-infinity difference from the immutable forward reference. Input authority independent-direct-recurrence-v1 makes this a mathematical-oracle comparison; attested-current-api-v1 makes it a regression-reference comparison and not an independent correctness proof."
+        },
+        "forward_reference_role": {
+          "$ref": "#/$defs/nullableForwardReferenceRole",
+          "description": "Authority of the immutable forward reference: mathematical_oracle is independent; regression_reference is useful regression evidence but not an independent correctness proof. Null for every non-forward-only scope."
+        },
         "gamma_count": {"$ref": "#/$defs/nullableNonnegativeInteger"},
         "solver_response_linf": {"$ref": "#/$defs/nullableNonnegativeNumber"}
       }

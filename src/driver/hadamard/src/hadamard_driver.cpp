@@ -9,6 +9,7 @@
 #include "json_reader.hpp"
 #include "matrix_reader.hpp"
 #include "pennylane_inverse_catalog.hpp"
+#include "qsp_execution.hpp"
 #include "standard_qsvt.hpp"
 #include "state_vector_io.hpp"
 
@@ -17,10 +18,12 @@
 #include <bit>
 #include <cmath>
 #include <complex>
+#include <concepts>
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <ranges>
@@ -321,22 +324,74 @@ auto analyze_inverse_condition_number(Eigen::MatrixXcd const& matrix)
 	return sigma_max / sigma_min;
 }
 
-auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
+using PipelineResult = driver_common::qsp_solvers::PipelineResult<double>;
+using ControlResult = std::expected<ControlSequence, std::string>;
+
+template <typename Solve>
+	requires std::same_as<
+			std::invoke_result_t<Solve&, driver_common::QspExecutionOwner&>,
+			ControlResult>
+[[nodiscard]] auto with_qsp_execution(driver_common::QspWorkerEvidence evidence,
+                                      Solve&& solve) -> ControlResult {
+	auto execution_expected =
+			driver_common::QspExecutionOwner::create(std::move(evidence));
+	if (!execution_expected) {
+		return std::unexpected(fmt::format(
+				"QSP execution infrastructure failed: {}", execution_expected.error()));
+	}
+	auto execution = std::move(*execution_expected);
+	if (auto ready = execution.ensure_started(); !ready) {
+		return std::unexpected(
+				fmt::format("QSP execution infrastructure failed: {}", ready.error()));
+	}
+
+	auto result = std::invoke(solve, execution);
+	if (auto finished = execution.finish(); !finished) {
+		return std::unexpected(fmt::format(
+				"QSP execution infrastructure failed: {}", finished.error()));
+	}
+	return result;
+}
+
+[[nodiscard]] auto run_control_pipeline(
+		driver_common::QspExecutionOwner& execution,
+		driver_common::PolyVariant polynomial)
+		-> std::expected<PipelineResult, std::string> {
+	return execution.visit([&](auto const& executor) {
+		return std::visit(
+				[&]<typename Polynomial>(Polynomial&& value) -> PipelineResult {
+					auto request =
+							driver_common::qsp_solvers::make_polynomial_control_request(
+									std::forward<Polynomial>(value));
+					if (!request) {
+						return std::unexpected(std::move(request.error()));
+					}
+					return driver_common::qsp_solvers::run_qsp(executor,
+			                                               std::move(*request));
+				},
+				std::move(polynomial));
+	});
+}
+
+auto solve_polynomial_controls(driver_common::QspExecutionOwner& execution,
+                               driver_common::PolyVariant const& poly_variant)
 		-> std::expected<ControlSequence, std::string> {
 	auto solver_variant =
 			driver_common::make_gqsp_solver_polynomial(poly_variant);
-	driver_common::qsp_solvers::NLFTSolver<driver_common::ComplexScalar> solver{};
-	auto report_expected = std::visit(
-			[&solver](auto const& poly_val) {
-				return solver.synthesize_controls(poly_val);
-			},
-			solver_variant);
+	auto invoked = run_control_pipeline(execution, std::move(solver_variant));
+	if (!invoked) {
+		return std::unexpected(fmt::format(
+				"QSP execution infrastructure failed: {}", invoked.error()));
+	}
+	auto report_expected = std::move(*invoked);
 	if (!report_expected) {
-		auto const err = report_expected.error();
-		if (err == driver_common::qsp_solvers::SynthesisError::
-		               InvalidPolynomialNonContractive) {
+		auto const code = report_expected.error().code();
+		if (code == driver_common::qsp_solvers::PipelineFailureCode::
+		                non_contractive_target) {
+			auto diagnostic_variant =
+					driver_common::make_gqsp_solver_polynomial(poly_variant);
 			if (auto diag =
-			        driver_common::estimate_unit_circle_sup_norm(solver_variant);
+			        driver_common::estimate_unit_circle_sup_norm(diagnostic_variant);
 			    diag) {
 				spdlog::error(
 						"Estimated unit-circle sup norm ||B||_inf = {:.12g} "
@@ -349,39 +404,61 @@ auto solve_polynomial_controls(driver_common::PolyVariant const& poly_variant)
 		}
 		return std::unexpected(
 				fmt::format("QSP phase solver failed: {}",
-		                driver_common::qsp_error_to_string(err)));
+		                driver_common::qsp_failure_to_string(code)));
 	}
-	if (report_expected->controls().gates.empty()) {
+	auto outcome = std::move(*report_expected).into_outcome();
+	auto* control_outcome =
+			std::get_if<driver_common::qsp_solvers::ControlPipelineOutcome<double>>(
+					&outcome);
+	if (control_outcome == nullptr) {
+		return std::unexpected("QSP pipeline returned the wrong route outcome");
+	}
+	if (control_outcome->controls.gates.empty()) {
 		return std::unexpected("Computed generalized control sequence is empty");
 	}
-	return std::move(report_expected).value().into_controls();
+	return std::move(control_outcome->controls);
 }
 
-auto solve_polynomial_payload(json_poly const& poly)
+auto solve_polynomial_payload(
+		json_poly const& poly,
+		driver_common::QspWorkerEvidence const& worker_evidence)
 		-> std::expected<ControlSequence, std::string> {
 	auto poly_variant = driver_common::make_polynomial_variant(poly, true);
 	if (!poly_variant) {
 		return std::unexpected(poly_variant.error());
 	}
-	return solve_polynomial_controls(*poly_variant);
-}
-
-auto solve_catalog_inverse_selection(inverse_selection const& selection)
-		-> std::expected<ControlSequence, std::string> {
-	return driver_common::detail::with_inverse_catalog_retry<ControlSequence>(
-			selection,
-			{
-					.relaxed_after = "NLFT synthesis failure",
-					.retry_prefix = "NLFT synthesis failed",
-					.exhausted_prefix = "Generalized phase solving failed",
-			},
-			[](inverse_catalog::Family const& family) {
-				return solve_polynomial_controls(driver_common::PolyVariant{
-						driver_common::make_inverse_chebyshev_polynomial(family)});
+	return with_qsp_execution(
+			worker_evidence, [&](driver_common::QspExecutionOwner& execution) {
+				return solve_polynomial_controls(execution, *poly_variant);
 			});
 }
 
-auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)
+auto solve_catalog_inverse_selection(
+		inverse_selection const& selection,
+		driver_common::QspWorkerEvidence const& worker_evidence)
+		-> std::expected<ControlSequence, std::string> {
+	return with_qsp_execution(
+			worker_evidence, [&](driver_common::QspExecutionOwner& execution) {
+				return driver_common::detail::with_inverse_catalog_retry<
+						ControlSequence>(
+						selection,
+						{
+								.relaxed_after = "NLFT synthesis failure",
+								.retry_prefix = "NLFT synthesis failed",
+								.exhausted_prefix = "Generalized phase solving failed",
+						},
+						[&](inverse_catalog::Family const& family) {
+							return solve_polynomial_controls(
+									execution,
+									driver_common::PolyVariant{
+											driver_common::make_inverse_chebyshev_polynomial(
+													family)});
+						});
+			});
+}
+
+auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload,
+                       driver_common::QspWorkerEvidence const& worker_evidence)
 		-> std::expected<ControlSequence, std::string> {
 	using qsp_symmetric = qsp_tools::solvers::WxSymmetricPhases<double>;
 	using qsp_laurent = qsp_tools::solvers::WxLaurentPhases<double>;
@@ -389,7 +466,7 @@ auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)
 	using poly = utils::reader::json::Polynomial;
 
 	return std::visit(
-			[](auto const& input) -> std::expected<ControlSequence, std::string> {
+			[&](auto const& input) -> std::expected<ControlSequence, std::string> {
 				using T = std::decay_t<decltype(input)>;
 				if constexpr (std::is_same_v<T, qsp_symmetric> ||
 		                  std::is_same_v<T, qsp_laurent>) {
@@ -406,18 +483,20 @@ auto parse_qsp_payload(utils::reader::json::QSPToolsInput const& payload)
 					return gqsp_payload_to_controls(input);
 				}
 				if constexpr (std::is_same_v<T, poly>) {
-					return solve_polynomial_payload(input);
+					return solve_polynomial_payload(input, worker_evidence);
 				}
 				return std::unexpected("unsupported qsp payload type");
 			},
 			payload);
 }
 
-auto parse_qsp_payload(std::filesystem::path const& path)
+auto parse_qsp_payload(std::filesystem::path const& path,
+                       driver_common::QspWorkerEvidence const& worker_evidence)
 		-> std::expected<ControlSequence, std::string> {
 	return utils::reader::json::read_json_input(path)
-	    .transform(
-					[&](auto const& payload) { return parse_qsp_payload(payload); })
+	    .transform([&](auto const& payload) {
+				return parse_qsp_payload(payload, worker_evidence);
+			})
 	    .transform_error([&](auto const& error) {
 				return fmt::format("failed to parse '{}': {}", path.string(), error);
 			})
@@ -614,6 +693,21 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 	if (is_distributed && !is_root) {
 		spdlog::set_level(spdlog::level::off);
 	}
+	auto const qsp_worker_evidence = driver_common::resolve_qsp_worker_request(
+			config.qsp_workers, driver_common::qsp_available_worker_count(),
+			is_distributed);
+	if (!qsp_worker_evidence) {
+		spdlog::error("{}", qsp_worker_evidence.error());
+		return EXIT_FAILURE;
+	}
+	spdlog::debug(
+			"QSP worker policy: requested={}, available={}, effective={}, "
+			"distributed={}",
+			qsp_worker_evidence->requested
+					? std::to_string(*qsp_worker_evidence->requested)
+					: std::string{"auto"},
+			qsp_worker_evidence->available, qsp_worker_evidence->effective,
+			qsp_worker_evidence->distributed);
 
 	auto psi_result =
 			utils::io::state_vector::read_state_vector(config.psi_state_path);
@@ -691,9 +785,10 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 			spdlog::error("--scale-c is required for mode 'qsvt-inverse'");
 			return EXIT_FAILURE;
 		}
-		auto parsed = config.qsp_input_path
-		                  ? parse_qsp_payload(*config.qsp_input_path)
-		                  : [&]() -> std::expected<ControlSequence, std::string> {
+		auto parsed =
+				config.qsp_input_path
+						? parse_qsp_payload(*config.qsp_input_path, *qsp_worker_evidence)
+						: [&]() -> std::expected<ControlSequence, std::string> {
 			auto condition_number = analyze_inverse_condition_number(*matrix);
 			if (!condition_number) {
 				return std::unexpected(condition_number.error());
@@ -704,7 +799,7 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 				return std::unexpected(selection.error());
 			}
 			driver_common::log_inverse_selection(*selection);
-			return solve_catalog_inverse_selection(*selection);
+			return solve_catalog_inverse_selection(*selection, *qsp_worker_evidence);
 		}();
 		if (!parsed) {
 			spdlog::error("{}", parsed.error());

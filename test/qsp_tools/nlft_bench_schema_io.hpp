@@ -19,7 +19,7 @@
 #include <fmt/format.h>
 #include <glaze/glaze.hpp>
 
-#include "nlft_bench_contract.hpp"
+#include "nlft_bench_glaze.hpp"
 
 namespace glz {
 
@@ -93,6 +93,8 @@ struct meta<test::nlft_bench::ExecutorEvidence> {
 	using T = test::nlft_bench::ExecutorEvidence;
 	static constexpr auto value = object("kind",
 	                                     &T::kind,
+	                                     "hpx_version",
+	                                     &T::hpx_version,
 	                                     "requested_workers",
 	                                     &T::requested_workers,
 	                                     "effective_workers",
@@ -144,6 +146,8 @@ struct meta<test::nlft_bench::CorrectnessEvidence> {
 	                                     &T::inlft_error_linf,
 	                                     "forward_error_linf",
 	                                     &T::forward_error_linf,
+	                                     "forward_reference_role",
+	                                     &T::forward_reference_role,
 	                                     "gamma_count",
 	                                     &T::gamma_count,
 	                                     "solver_response_linf",

@@ -141,7 +141,7 @@ class DiscNormResourceSelector final {
 		};
 		auto select_stage =
 				[&](SupNormResourceKind kind, auto const& requirement,
-		        std::size_t cap) -> std::expected<StageResult, SupNormFailure> {
+				    std::size_t cap) -> std::expected<StageResult, SupNormFailure> {
 			if (!requirement) {
 				return StageResult{};
 			}
@@ -191,7 +191,7 @@ class DiscNormResourceSelector final {
 		if (requirements.grid_size) {
 			selected =
 					select_stage(SupNormResourceKind::GridSize, requirements.grid_size,
-			                 config.maximum_grid_size());
+					             config.maximum_grid_size());
 		} else {
 			selected = select_stage(SupNormResourceKind::RefinementCount,
 			                        requirements.refinement_count,
@@ -282,7 +282,7 @@ class DiscNormResourceSelector final {
 		}
 		auto requirement = [](auto const& sealed)
 				-> std::expected<std::optional<SupNormResourceRequirement>,
-		                     SupNormFailure> {
+				                 SupNormFailure> {
 			if (!sealed) {
 				return std::nullopt;
 			}
@@ -306,15 +306,15 @@ class DiscNormResourceSelector final {
 		}
 		auto selected = select(
 				Requirements{.workspace_peak_bytes = std::move(*workspace),
-		                 .live_arcs = std::move(*live_arcs),
-		                 .grid_size = std::move(*grid_size),
-		                 .refinement_count = std::move(*refinements),
-		                 .adaptive_work = std::move(*adaptive_work)},
+				             .live_arcs = std::move(*live_arcs),
+				             .grid_size = std::move(*grid_size),
+				             .refinement_count = std::move(*refinements),
+				             .adaptive_work = std::move(*adaptive_work)},
 				Current{.workspace_peak_bytes = retained.historical_peak_bytes,
-		            .live_arcs = retained.current_live_arcs,
-		            .grid_size = retained.work.final_grid_size,
-		            .refinement_count = retained.work.arc_refinements,
-		            .adaptive_work_units = retained.work.adaptive_work_units},
+				        .live_arcs = retained.current_live_arcs,
+				        .grid_size = retained.work.final_grid_size,
+				        .refinement_count = retained.work.arc_refinements,
+				        .adaptive_work_units = retained.work.adaptive_work_units},
 				config);
 		if (!selected) {
 			return std::unexpected(selected.error());
@@ -430,12 +430,12 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			retained.retained_coefficient_count, std::size_t{4});
 	auto split_work =
 			four_coefficients
-					? implementation::checked_add(*four_coefficients, std::size_t{3})
-					: std::expected<std::size_t, Failure>{
+	        ? implementation::checked_add(*four_coefficients, std::size_t{3})
+	        : std::expected<std::size_t, Failure>{
 								std::unexpected(Failure::ResourceOverflow)};
 	auto action_work =
 			split_work ? implementation::checked_multiply(parent_count, *split_work)
-								 : std::expected<std::size_t, Failure>{
+			           : std::expected<std::size_t, Failure>{
 											 std::unexpected(Failure::ResourceOverflow)};
 	auto twice_parents =
 			implementation::checked_multiply(parent_count, std::size_t{2});
@@ -462,15 +462,15 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	for (auto [field, increment] :
 	     std::array<std::pair<std::size_t*, std::size_t>, 9>{
 					 {{&prospective.work.total_work_units, *action_work},
-	          {&prospective.work.adaptive_work_units, *action_work},
-	          {&prospective.work.native_recurrence_steps, *four_recurrences},
-	          {&prospective.work.adaptive_native_recurrence_steps,
-	           *four_recurrences},
-	          {&prospective.work.point_evaluations, *twice_parents},
-	          {&prospective.work.adaptive_point_evaluations, *twice_parents},
-	          {&prospective.work.arcs_constructed, *twice_parents},
-	          {&prospective.work.arcs_evaluated, *twice_parents},
-	          {&prospective.work.arc_refinements, parent_count}}}) {
+					  {&prospective.work.adaptive_work_units, *action_work},
+					  {&prospective.work.native_recurrence_steps, *four_recurrences},
+					  {&prospective.work.adaptive_native_recurrence_steps,
+					   *four_recurrences},
+					  {&prospective.work.point_evaluations, *twice_parents},
+					  {&prospective.work.adaptive_point_evaluations, *twice_parents},
+					  {&prospective.work.arcs_constructed, *twice_parents},
+					  {&prospective.work.arcs_evaluated, *twice_parents},
+					  {&prospective.work.arc_refinements, parent_count}}}) {
 		auto charged = add(*field, increment);
 		if (!charged) {
 			return std::unexpected(charged.error());
@@ -491,10 +491,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			std::max(prospective.memory.heap_id_bytes, projection->heap_bytes());
 	prospective.memory.pending_child_bytes =
 			std::max(prospective.memory.pending_child_bytes,
-	             projection->pending_child_bytes());
+			         projection->pending_child_bytes());
 	prospective.memory.transition_index_bytes =
 			std::max(prospective.memory.transition_index_bytes,
-	             projection->transition_index_bytes());
+			         projection->transition_index_bytes());
 
 	auto const requirements = DiscNormResourceSelector::Requirements{
 			.workspace_peak_bytes =
@@ -845,9 +845,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	    !valid_parameters(evidence.source_basis(),
 	                      evidence.source_parameters()) ||
 	    (evidence.source_basis() == Basis::Laurent
-	         ? evidence.working_basis() != Basis::Laurent
-	         : evidence.working_basis() != evidence.source_basis() &&
-	               evidence.working_basis() != Basis::Monomial) ||
+					 ? evidence.working_basis() != Basis::Laurent
+					 : evidence.working_basis() != evidence.source_basis() &&
+					       evidence.working_basis() != Basis::Monomial) ||
 	    !valid_range(evidence.source_allocated_range())) {
 		return false;
 	}
@@ -930,8 +930,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					working_support ? working_support->nonzero_count() : std::size_t{};
 			auto const retained_count =
 					support.retained_nonzero_support()
-							? support.retained_nonzero_support()->nonzero_count()
-							: std::size_t{};
+			        ? support.retained_nonzero_support()->nonzero_count()
+			        : std::size_t{};
 			if (retained_count > allocated_size ||
 			    tail.discarded_coefficient_count() !=
 			        allocated_size - retained_count) {
@@ -1140,8 +1140,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					.prepared_coefficient_peak_bytes =
 							replay.prepared_coefficient_peak_bytes,
 					.resource_evidence = candidate.resource_evidence
-	                                 ? &*candidate.resource_evidence
-	                                 : nullptr});
+					                         ? &*candidate.resource_evidence
+					                         : nullptr});
 }
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
@@ -1198,11 +1198,11 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	auto valid_snapshot_shape =
 			[retained](adaptive::AdaptiveLedgerSnapshot const& snapshot) {
 				if (snapshot.retained_coefficient_count != retained ||
-		        snapshot.current_live_arcs != snapshot.work.current_live_arcs ||
-		        snapshot.historical_peak_bytes !=
-		            snapshot.memory.logical_workspace_peak_bytes ||
-		        snapshot.arc_pool_capacity != snapshot.heap_capacity ||
-		        snapshot.arc_pool_capacity < snapshot.current_live_arcs) {
+				    snapshot.current_live_arcs != snapshot.work.current_live_arcs ||
+				    snapshot.historical_peak_bytes !=
+				        snapshot.memory.logical_workspace_peak_bytes ||
+				    snapshot.arc_pool_capacity != snapshot.heap_capacity ||
+				    snapshot.arc_pool_capacity < snapshot.current_live_arcs) {
 					return false;
 				}
 				auto prepared = adaptive::implementation::checked_multiply(
@@ -1212,9 +1212,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 				auto heap = adaptive::implementation::checked_multiply(
 						snapshot.heap_capacity, sizeof(std::size_t));
 				return prepared && pool && heap &&
-		           snapshot.memory.prepared_coefficient_bytes == *prepared &&
-		           snapshot.memory.arc_pool_bytes >= *pool &&
-		           snapshot.memory.heap_id_bytes >= *heap;
+				       snapshot.memory.prepared_coefficient_bytes == *prepared &&
+				       snapshot.memory.arc_pool_bytes >= *pool &&
+				       snapshot.memory.heap_id_bytes >= *heap;
 			};
 	if (!valid_snapshot_shape(current_snapshot) ||
 	    !valid_snapshot_shape(
@@ -1232,7 +1232,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	}
 	auto required_initial_grid =
 			initial_grid_requirement(candidate.support.retained_nonzero_support(),
-	                             candidate.config.minimum_grid_size());
+			                         candidate.config.minimum_grid_size());
 	if (!required_initial_grid ||
 	    current_snapshot.work.initial_grid_size != *required_initial_grid) {
 		return false;
@@ -1305,7 +1305,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 				*candidate.adaptive_certificate->retained_snapshot();
 		auto const& prospective =
 				rejected ? *candidate.adaptive_certificate->prospective_snapshot()
-								 : *candidate.adaptive_certificate->committed_snapshot();
+				         : *candidate.adaptive_certificate->committed_snapshot();
 		if (prospective.retained_coefficient_count != retained ||
 		    prospective.current_live_arcs != prospective.work.current_live_arcs ||
 		    prospective.historical_peak_bytes !=
@@ -1317,10 +1317,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 
 		auto exact_requirement =
 				[](std::optional<SupNormResourceRequirement> const& requirement,
-		       std::size_t expected) {
+				   std::size_t expected) {
 					return requirement && requirement->upper_bound() &&
-			           requirement->lower_bound() == expected &&
-			           *requirement->upper_bound() == expected;
+					       requirement->lower_bound() == expected &&
+					       *requirement->upper_bound() == expected;
 				};
 		auto const* resource = rejected ? &*candidate.resource_evidence : nullptr;
 		if (rejected &&
@@ -1373,9 +1373,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					retained - 1, std::size_t{4});
 			auto recurrence =
 					recurrence_per_parent
-							? adaptive::implementation::checked_multiply(
+			        ? adaptive::implementation::checked_multiply(
 										parent_count, *recurrence_per_parent)
-							: std::expected<std::size_t, adaptive::Failure>{
+			        : std::expected<std::size_t, adaptive::Failure>{
 										std::unexpected(adaptive::Failure::ResourceOverflow)};
 			auto action_per_parent =
 					adaptive::implementation::checked_multiply(retained, std::size_t{4});
@@ -1385,24 +1385,24 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			}
 			auto action =
 					action_per_parent
-							? adaptive::implementation::checked_multiply(parent_count,
+			        ? adaptive::implementation::checked_multiply(parent_count,
 			                                                     *action_per_parent)
-							: std::expected<std::size_t, adaptive::Failure>{
+			        : std::expected<std::size_t, adaptive::Failure>{
 										std::unexpected(adaptive::Failure::ResourceOverflow)};
 			auto const first_exponent =
 					static_cast<std::int64_t>(retained_support->first_exponent());
 			auto const exponent_magnitude =
 					first_exponent >= 0
-							? static_cast<std::uint64_t>(first_exponent)
-							: static_cast<std::uint64_t>(-(first_exponent + 1)) +
-										std::uint64_t{1};
+			        ? static_cast<std::uint64_t>(first_exponent)
+			        : static_cast<std::uint64_t>(-(first_exponent + 1)) +
+			              std::uint64_t{1};
 			auto origin_work =
 					twice
-							? adaptive::implementation::checked_multiply(
+			        ? adaptive::implementation::checked_multiply(
 										adaptive::implementation::binary_power_multiplication_work(
 												exponent_magnitude),
 										*twice)
-							: std::expected<std::size_t, adaptive::Failure>{
+			        : std::expected<std::size_t, adaptive::Failure>{
 										std::unexpected(adaptive::Failure::ResourceOverflow)};
 			if (action && origin_work) {
 				action = adaptive::implementation::checked_add(*action, *origin_work);
@@ -1419,16 +1419,16 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			for (auto [field, increment] :
 			     std::array<std::pair<std::size_t*, std::size_t>, 11>{
 							 {{&expected.work.total_work_units, *action},
-			          {&expected.work.adaptive_work_units, *action},
-			          {&expected.work.native_recurrence_steps, *recurrence},
-			          {&expected.work.adaptive_native_recurrence_steps, *recurrence},
-			          {&expected.work.point_evaluations, *twice},
-			          {&expected.work.adaptive_point_evaluations, *twice},
-			          {&expected.work.interval_operations, *origin_work},
-			          {&expected.work.adaptive_interval_operations, *origin_work},
-			          {&expected.work.arcs_constructed, *twice},
-			          {&expected.work.arcs_evaluated, *twice},
-			          {&expected.work.arc_refinements, parent_count}}}) {
+							  {&expected.work.adaptive_work_units, *action},
+							  {&expected.work.native_recurrence_steps, *recurrence},
+							  {&expected.work.adaptive_native_recurrence_steps, *recurrence},
+							  {&expected.work.point_evaluations, *twice},
+							  {&expected.work.adaptive_point_evaluations, *twice},
+							  {&expected.work.interval_operations, *origin_work},
+							  {&expected.work.adaptive_interval_operations, *origin_work},
+							  {&expected.work.arcs_constructed, *twice},
+							  {&expected.work.arcs_evaluated, *twice},
+							  {&expected.work.arc_refinements, parent_count}}}) {
 				if (!add(*field, increment)) {
 					return false;
 				}
@@ -1448,10 +1448,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					std::max(expected.memory.heap_id_bytes, projection->heap_bytes());
 			expected.memory.pending_child_bytes =
 					std::max(expected.memory.pending_child_bytes,
-			             projection->pending_child_bytes());
+					         projection->pending_child_bytes());
 			expected.memory.transition_index_bytes =
 					std::max(expected.memory.transition_index_bytes,
-			             projection->transition_index_bytes());
+					         projection->transition_index_bytes());
 		} else {
 			if (retained_snapshot.work.final_grid_size == 0 ||
 			    retained_snapshot.work.final_grid_size >
@@ -1472,8 +1472,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					adaptive::implementation::checked_multiply(next_grid, std::size_t{3});
 			auto action =
 					butterflies
-							? adaptive::implementation::checked_add(retained, *butterflies)
-							: std::expected<std::size_t, adaptive::Failure>{
+			        ? adaptive::implementation::checked_add(retained, *butterflies)
+			        : std::expected<std::size_t, adaptive::Failure>{
 										std::unexpected(adaptive::Failure::ResourceOverflow)};
 			if (action) {
 				action = adaptive::implementation::checked_add(*action, next_grid / 2);
@@ -1495,16 +1495,16 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			for (auto [field, increment] :
 			     std::array<std::pair<std::size_t*, std::size_t>, 11>{
 							 {{&expected.work.total_work_units, *action},
-			          {&expected.work.adaptive_work_units, *action},
-			          {&expected.work.coefficient_scans, retained},
-			          {&expected.work.adaptive_coefficient_scans, retained},
-			          {&expected.work.point_evaluations, next_grid},
-			          {&expected.work.adaptive_point_evaluations, next_grid},
-			          {&expected.work.fft_twiddles, next_grid / 2},
-			          {&expected.work.fft_butterflies, *butterflies},
-			          {&expected.work.arcs_constructed, next_grid},
-			          {&expected.work.arcs_evaluated, next_grid},
-			          {&expected.work.uniform_rebuilds, 1}}}) {
+							  {&expected.work.adaptive_work_units, *action},
+							  {&expected.work.coefficient_scans, retained},
+							  {&expected.work.adaptive_coefficient_scans, retained},
+							  {&expected.work.point_evaluations, next_grid},
+							  {&expected.work.adaptive_point_evaluations, next_grid},
+							  {&expected.work.fft_twiddles, next_grid / 2},
+							  {&expected.work.fft_butterflies, *butterflies},
+							  {&expected.work.arcs_constructed, next_grid},
+							  {&expected.work.arcs_evaluated, next_grid},
+							  {&expected.work.uniform_rebuilds, 1}}}) {
 				if (!add(*field, increment)) {
 					return false;
 				}
@@ -1620,26 +1620,26 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		-> std::expected<bool, SupNormFailure> {
 	auto const categories =
 			std::array{work.coefficient_scans(),     work.native_recurrence_steps(),
-	               work.point_evaluations(),     work.interval_operations(),
-	               work.exact_geometry_proofs(), work.fft_twiddles(),
-	               work.fft_butterflies(),       work.arcs_constructed(),
-	               work.arcs_evaluated(),        work.arc_refinements(),
-	               work.uniform_rebuilds()};
+			           work.point_evaluations(),     work.interval_operations(),
+			           work.exact_geometry_proofs(), work.fft_twiddles(),
+			           work.fft_butterflies(),       work.arcs_constructed(),
+			           work.arcs_evaluated(),        work.arc_refinements(),
+			           work.uniform_rebuilds()};
 	auto total = checked_sum(categories);
 	if (!total) {
 		return std::unexpected(total.error());
 	}
 	auto const adaptive_categories =
 			std::array{work.adaptive_coefficient_scans(),
-	               work.adaptive_native_recurrence_steps(),
-	               work.adaptive_point_evaluations(),
-	               work.adaptive_interval_operations(),
-	               work.fft_twiddles(),
-	               work.fft_butterflies(),
-	               work.arcs_constructed(),
-	               work.arcs_evaluated(),
-	               work.arc_refinements(),
-	               work.uniform_rebuilds()};
+			           work.adaptive_native_recurrence_steps(),
+			           work.adaptive_point_evaluations(),
+			           work.adaptive_interval_operations(),
+			           work.fft_twiddles(),
+			           work.fft_butterflies(),
+			           work.arcs_constructed(),
+			           work.arcs_evaluated(),
+			           work.arc_refinements(),
+			           work.uniform_rebuilds()};
 	auto adaptive = checked_sum(adaptive_categories);
 	if (!adaptive) {
 		return std::unexpected(adaptive.error());
@@ -1780,7 +1780,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		if (current.grid_size == 0) {
 			auto initial_grid =
 					initial_grid_requirement(candidate.support.retained_nonzero_support(),
-			                             candidate.config.minimum_grid_size());
+					                         candidate.config.minimum_grid_size());
 			auto retained_count = retained_coefficient_count(
 					candidate.support.retained_nonzero_support());
 			auto const exact_adaptive_required =
@@ -1789,7 +1789,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					candidate.support.source_basis() ==
 							candidate.support.working_basis() &&
 					(candidate.support.source_basis() == Basis::Monomial ||
-			     candidate.support.source_basis() == Basis::Laurent) &&
+					 candidate.support.source_basis() == Basis::Laurent) &&
 					candidate.support.retained_nonzero_support() &&
 					candidate.support.retained_nonzero_support()->first_exponent() >= 0;
 			if (!initial_grid || !retained_count ||
@@ -1821,9 +1821,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 				exact_adaptive_plan =
 						common_initial &&
 						exact(*requirements.workspace_peak_bytes,
-				          planned->memory().logical_workspace_peak_bytes()) &&
+						      planned->memory().logical_workspace_peak_bytes()) &&
 						exact(*requirements.adaptive_work,
-				          planned->work().adaptive_work_units());
+						      planned->work().adaptive_work_units());
 			}
 			auto const baseline_lower_plan =
 					common_initial &&
@@ -1847,10 +1847,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 				requirements.refinement_count->lower_bound();
 		auto const valid_step =
 				candidate.adaptive_certificate
-						? required_refinement > current.refinement_count
-						: current.refinement_count !=
-											std::numeric_limits<std::size_t>::max() &&
-									required_refinement == current.refinement_count + 1;
+		        ? required_refinement > current.refinement_count
+		        : current.refinement_count !=
+		                  std::numeric_limits<std::size_t>::max() &&
+		              required_refinement == current.refinement_count + 1;
 		if (current.grid_size == 0 || !valid_step ||
 		    !requirements.refinement_count->upper_bound() ||
 		    *requirements.refinement_count->upper_bound() != required_refinement) {
@@ -1953,8 +1953,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			auto const exponent = source->first_exponent();
 			if (exponent > 0) {
 				return candidate.center == std::complex<Real>{}
-				           ? witness_kind == SupNormWitnessKind::DyadicBoundaryPoint
-				           : witness_kind == SupNormWitnessKind::AnalyticRadialOutward;
+									 ? witness_kind == SupNormWitnessKind::DyadicBoundaryPoint
+									 : witness_kind == SupNormWitnessKind::AnalyticRadialOutward;
 			}
 			return exponent < 0 &&
 			       witness_kind == SupNormWitnessKind::AnalyticRadialInward;
@@ -1968,7 +1968,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 [[nodiscard]] auto make_validated_enclosure_state(
 		SupNormEnclosureCandidate<Real> candidate)
 		-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-                     SupNormFailure> {
+		                 SupNormFailure> {
 	auto const pole = candidate.termination == SupNormTermination::LaurentPole;
 	auto const positive_infinity = [](Real value) {
 		return std::isinf(value) && value > Real{};
@@ -1999,21 +1999,21 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	    !report_validation::valid_adaptive_evidence(candidate) ||
 	    !report_validation::valid_analytic_evidence(candidate) ||
 	    (pole
-	         ? (!positive_infinity(candidate.lower_bound) ||
-	            !positive_infinity(candidate.upper_bound) ||
-	            candidate.rigor != SupNormRigor::Exact || candidate.witness ||
-	            candidate.gap_certificate ||
-	            candidate.support.source_basis() != Basis::Laurent ||
-	            !candidate.support.source_nonzero_support() ||
-	            candidate.support.source_nonzero_support()->first_exponent() >= 0)
-	         : (!std::isfinite(candidate.lower_bound) ||
-	            !std::isfinite(candidate.upper_bound) ||
-	            candidate.lower_bound < Real{} ||
-	            candidate.lower_bound > candidate.upper_bound ||
-	            (candidate.rigor == SupNormRigor::Exact &&
-	             candidate.lower_bound != candidate.upper_bound) ||
-	            !candidate.witness || !candidate.gap_certificate ||
-	            !report_validation::valid_witness(
+					 ? (!positive_infinity(candidate.lower_bound) ||
+					    !positive_infinity(candidate.upper_bound) ||
+					    candidate.rigor != SupNormRigor::Exact || candidate.witness ||
+					    candidate.gap_certificate ||
+					    candidate.support.source_basis() != Basis::Laurent ||
+					    !candidate.support.source_nonzero_support() ||
+					    candidate.support.source_nonzero_support()->first_exponent() >= 0)
+					 : (!std::isfinite(candidate.lower_bound) ||
+					    !std::isfinite(candidate.upper_bound) ||
+					    candidate.lower_bound < Real{} ||
+					    candidate.lower_bound > candidate.upper_bound ||
+					    (candidate.rigor == SupNormRigor::Exact &&
+					     candidate.lower_bound != candidate.upper_bound) ||
+					    !candidate.witness || !candidate.gap_certificate ||
+					    !report_validation::valid_witness(
 									*candidate.witness, candidate.lower_bound, candidate.center,
 									candidate.radius)))) {
 		return std::unexpected(SupNormFailure::InvalidEnclosure);
@@ -2314,7 +2314,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	}
 	auto finish =
 			[&](Interval result,
-	        bool exact_dyadic_proof) -> std::expected<Interval, SupNormFailure> {
+			    bool exact_dyadic_proof) -> std::expected<Interval, SupNormFailure> {
 		auto interval_charged = charge_interval_operations(ledger);
 		if (!interval_charged) {
 			return std::unexpected(interval_charged.error());
@@ -2653,7 +2653,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	auto const imaginary_magnitude = component_magnitude(value.imaginary());
 	auto result =
 			quest_qsvt::intervals::sqrt((real_magnitude * real_magnitude) +
-	                                (imaginary_magnitude * imaginary_magnitude));
+			                            (imaginary_magnitude * imaginary_magnitude));
 	if (result.is_empty() || !std::isfinite(result.lower_unchecked()) ||
 	    !std::isfinite(result.upper_unchecked())) {
 		return std::unexpected(SupNormFailure::OutwardArithmeticFailure);
@@ -2737,7 +2737,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real, Basis B>
 		if (first_exponent != 0) {
 			auto factor = rectangular::power_nonnegative(
 					z, static_cast<std::uint64_t>(first_exponent > 0 ? first_exponent
-			                                                     : -first_exponent));
+					                                                 : -first_exponent));
 			if (!factor) {
 				return std::unexpected(factor.error());
 			}
@@ -2806,7 +2806,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real, Basis B>
 						if constexpr (B == Basis::Chebyshev) {
 							return rectangular::subtract(
 									rectangular::scale(rectangular::multiply(z, previous),
-							                       Interval::point(Real{2})),
+									                   Interval::point(Real{2})),
 									previous_previous);
 						} else if constexpr (B == Basis::Hermite) {
 							auto const physicists =
@@ -2817,7 +2817,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real, Basis B>
 											rectangular::multiply(z, previous),
 											Interval::point(physicists ? Real{2} : Real{1})),
 									rectangular::scale(previous_previous,
-							                       physicists ? two_interval * k : k));
+									                   physicists ? two_interval * k : k));
 						} else if constexpr (B == Basis::Laguerre) {
 							auto const alpha =
 									Interval::point(polynomial.params().laguerre_alpha());
@@ -2844,16 +2844,16 @@ template <quest_qsvt::intervals::production_interval_endpoint Real, Basis B>
 									denominator;
 							auto const constant_coefficient =
 									((two_n_ab - one_interval) *
-							     ((alpha * alpha) - (beta * beta))) /
+									 ((alpha * alpha) - (beta * beta))) /
 									denominator;
 							auto const previous_coefficient =
 									(two * (n + alpha - one_interval) *
-							     (n + beta - one_interval) * two_n_ab) /
+									 (n + beta - one_interval) * two_n_ab) /
 									denominator;
 							return rectangular::subtract(
 									rectangular::multiply(
 											rectangular::add(rectangular::scale(z, x_coefficient),
-							                         rectangular::real(constant_coefficient)),
+											                 rectangular::real(constant_coefficient)),
 											previous),
 									rectangular::scale(previous_previous, previous_coefficient));
 						}
@@ -2942,25 +2942,25 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					auto const alpha = value.params().jacobi_alpha();
 					auto const beta = value.params().jacobi_beta();
 					if (!std::isfinite(alpha) || !std::isfinite(beta) ||
-			        alpha <= Real{-1} || beta <= Real{-1}) {
+					    alpha <= Real{-1} || beta <= Real{-1}) {
 						return std::unexpected(SupNormFailure::InvalidBasisParameters);
 					}
 				}
 				auto const dense_size = value.coeffs_dense().size();
 				if (dense_size < 0 ||
-		        dense_size > static_cast<decltype(dense_size)>(
+				    dense_size > static_cast<decltype(dense_size)>(
 														 std::numeric_limits<int>::max())) {
 					return std::unexpected(SupNormFailure::InvalidSupport);
 				}
 				auto const count = static_cast<std::size_t>(dense_size);
 				if (count > std::numeric_limits<std::size_t>::max() /
-		                    sizeof(std::complex<Real>)) {
+				                sizeof(std::complex<Real>)) {
 					return std::unexpected(SupNormFailure::ResourceOverflow);
 				}
 				auto const first = static_cast<std::int64_t>(value.offset());
 				auto const size = static_cast<std::int64_t>(dense_size);
 				if (size > 0 && (first + size - 1 < std::numeric_limits<int>::min() ||
-		                     first + size - 1 > std::numeric_limits<int>::max())) {
+				                 first + size - 1 > std::numeric_limits<int>::max())) {
 					return std::unexpected(SupNormFailure::InvalidSupport);
 				}
 				auto nonzero_count = std::size_t{};
@@ -2971,7 +2971,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					auto const coefficient =
 							value.coeffs_dense()[static_cast<Eigen::Index>(index)];
 					if (!std::isfinite(coefficient.real()) ||
-			        !std::isfinite(coefficient.imag())) {
+					    !std::isfinite(coefficient.imag())) {
 						return std::unexpected(SupNormFailure::NonFiniteCoefficient);
 					}
 					if (coefficient != std::complex<Real>{}) {
@@ -2988,22 +2988,22 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					}
 				}
 				auto const allocated = count == 0
-		                               ? std::optional<ExponentRange>{}
-		                               : std::optional<ExponentRange>{ExponentRange{
+				                           ? std::optional<ExponentRange>{}
+				                           : std::optional<ExponentRange>{ExponentRange{
 																				 static_cast<int>(first),
 																				 static_cast<int>(first + size - 1)}};
 				auto const support =
 						nonzero_count == 0
-								? std::optional<CoefficientSupport>{}
-								: std::optional<CoefficientSupport>{CoefficientSupport{
+				        ? std::optional<CoefficientSupport>{}
+				        : std::optional<CoefficientSupport>{CoefficientSupport{
 											first_nonzero, last_nonzero, nonzero_count}};
 				return DiscNormSourceMetadata<Real>{PolynomialType::basis_v,
-		                                        value.params(),
-		                                        allocated,
-		                                        support,
-		                                        sole_coefficient,
-		                                        count * sizeof(std::complex<Real>),
-		                                        count};
+				                                    value.params(),
+				                                    allocated,
+				                                    support,
+				                                    sole_coefficient,
+				                                    count * sizeof(std::complex<Real>),
+				                                    count};
 			},
 			polynomial);
 }
@@ -3036,8 +3036,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		CoefficientTailPolicy policy,
 		Real threshold) noexcept -> bool {
 	return policy == CoefficientTailPolicy::ExactZero
-	           ? magnitude_upper == Real{}
-	           : magnitude_upper <= threshold;
+						 ? magnitude_upper == Real{}
+						 : magnitude_upper <= threshold;
 }
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
@@ -3110,13 +3110,13 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		-> std::expected<PreparedTail<Real>, SupNormFailure> {
 	auto const allocated_count =
 			source.allocated_range
-					? static_cast<std::size_t>(
+	        ? static_cast<std::size_t>(
 								static_cast<std::int64_t>(
 										source.allocated_range->last_exponent()) -
 								static_cast<std::int64_t>(
 										source.allocated_range->first_exponent()) +
 								1)
-					: std::size_t{};
+	        : std::size_t{};
 	if (config.tail_policy() == CoefficientTailPolicy::ExactZero) {
 		auto const retained_count = source.nonzero_support
 		                                ? source.nonzero_support->nonzero_count()
@@ -3152,15 +3152,15 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 				for (auto index = std::size_t{}; index < count; ++index) {
 					auto const exponent =
 							static_cast<int>(static_cast<std::int64_t>(value.offset()) +
-			                         static_cast<std::int64_t>(index));
+							                 static_cast<std::int64_t>(index));
 					auto magnitude = finite_complex_magnitude_enclosure(
 							value.coeffs_dense()[static_cast<Eigen::Index>(index)], ledger);
 					if (!magnitude) {
 						return std::unexpected(magnitude.error());
 					}
 					if (discard_centered_coefficient(magnitude->upper_unchecked(),
-			                                     config.tail_policy(),
-			                                     config.coefficient_threshold())) {
+					                                 config.tail_policy(),
+					                                 config.coefficient_threshold())) {
 						++discarded_count;
 						discarded_l1 = discarded_l1 + *magnitude;
 						auto l1_charged = charge_interval_operations(ledger);
@@ -3183,7 +3183,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									}
 									rho = *center_magnitude + Interval::point(radius);
 									if (rho->is_empty() ||
-							        !std::isfinite(rho->upper_unchecked())) {
+									    !std::isfinite(rho->upper_unchecked())) {
 										return std::unexpected(
 												SupNormFailure::OutwardArithmeticFailure);
 									}
@@ -3315,7 +3315,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 
 	auto accumulate =
 			[&](std::complex<Real> coefficient,
-	        Interval const& basis_bound) -> std::expected<void, SupNormFailure> {
+			    Interval const& basis_bound) -> std::expected<void, SupNormFailure> {
 		if (coefficient_scans == std::numeric_limits<std::size_t>::max()) {
 			return std::unexpected(SupNormFailure::AccountingOverflow);
 		}
@@ -3327,8 +3327,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		auto const retained =
 				coefficient_selection ==
 								NativeDiscCoefficientSelection::retain_full_source
-						? true
-						: !discard_centered_coefficient(magnitude->upper_unchecked(),
+		        ? true
+		        : !discard_centered_coefficient(magnitude->upper_unchecked(),
 		                                        config.tail_policy(),
 		                                        config.coefficient_threshold());
 		if (!retained) {
@@ -3360,8 +3360,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					auto const last = tail.retained_support->last_exponent();
 					auto const offset = value.offset();
 					if (first < offset || last < first ||
-			        static_cast<std::int64_t>(last) - offset >=
-			            static_cast<std::int64_t>(count)) {
+					    static_cast<std::int64_t>(last) - offset >=
+					        static_cast<std::int64_t>(count)) {
 						return std::unexpected(SupNormFailure::InvalidSupport);
 					}
 					auto rho = std::optional<Interval>{};
@@ -3405,7 +3405,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							return std::unexpected(charged.error());
 						}
 						if (reciprocal.is_empty() ||
-				        !std::isfinite(reciprocal.upper_unchecked())) {
+						    !std::isfinite(reciprocal.upper_unchecked())) {
 							return std::unexpected(SupNormFailure::OutwardArithmeticFailure);
 						}
 						return reciprocal;
@@ -3452,7 +3452,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							weight = *weight * *delta;
 						}
 						if (!weight || weight->is_empty() ||
-				        !std::isfinite(weight->upper_unchecked())) {
+						    !std::isfinite(weight->upper_unchecked())) {
 							return std::unexpected(SupNormFailure::OutwardArithmeticFailure);
 						}
 						if (recurrence_steps == std::numeric_limits<std::size_t>::max()) {
@@ -3468,7 +3468,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					auto const first = tail.retained_support->first_exponent();
 					auto const last = tail.retained_support->last_exponent();
 					if (first < 0 || last < first ||
-			        static_cast<std::uint64_t>(last) >= count) {
+					    static_cast<std::uint64_t>(last) >= count) {
 						return std::unexpected(SupNormFailure::InvalidSupport);
 					}
 					auto const active_count = static_cast<std::size_t>(last) + 1;
@@ -3491,10 +3491,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							return *rho;
 						} else if constexpr (basis == Basis::Hermite) {
 							return (value.params().hermite_convention() ==
-					                    HermiteConvention::Physicists
-					                ? two
-					                : one) *
-					           *rho;
+							                HermiteConvention::Physicists
+													? two
+													: one) *
+							       *rho;
 						} else if constexpr (basis == Basis::Laguerre) {
 							auto absolute = nonnegative_absolute_enclosure(
 									one + Interval::point(value.params().laguerre_alpha()));
@@ -3511,16 +3511,16 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									nonnegative_absolute_enclosure((alpha + beta + two) / two);
 							if (!constant || !slope) {
 								return std::unexpected(!constant ? constant.error()
-						                                     : slope.error());
+								                                 : slope.error());
 							}
 							return *constant + (*slope * *rho);
 						}
 					}();
 					if (!previous || previous->is_empty() ||
-			        !std::isfinite(previous->upper_unchecked())) {
+					    !std::isfinite(previous->upper_unchecked())) {
 						return std::unexpected(
 								previous ? SupNormFailure::OutwardArithmeticFailure
-												 : previous.error());
+								         : previous.error());
 					}
 					++recurrence_steps;
 					accumulated = accumulate(value.coeffs_dense()[1], *previous);
@@ -3538,9 +3538,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 								return (two * *rho * *previous) + previous_previous;
 							} else if constexpr (basis == Basis::Hermite) {
 								auto const physicists = value.params().hermite_convention() ==
-						                            HermiteConvention::Physicists;
+								                        HermiteConvention::Physicists;
 								return ((physicists ? two : one) * *rho * *previous) +
-						           ((physicists ? two : one) * k * previous_previous);
+								       ((physicists ? two : one) * k * previous_previous);
 							} else if constexpr (basis == Basis::Laguerre) {
 								auto const alpha =
 										Interval::point(value.params().laguerre_alpha());
@@ -3551,11 +3551,11 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									return std::unexpected(
 											!leading    ? leading.error()
 											: !trailing ? trailing.error()
-																	: SupNormFailure::OutwardArithmeticFailure);
+											            : SupNormFailure::OutwardArithmeticFailure);
 								}
 								return (((*leading + *rho) * *previous) +
-						            (*trailing * previous_previous)) /
-						           *n;
+								        (*trailing * previous_previous)) /
+								       *n;
 							} else {
 								auto const alpha =
 										Interval::point(value.params().jacobi_alpha());
@@ -3564,7 +3564,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 								auto const denominator =
 										two * *n * (*n + alpha + beta) * (two_n_ab - two);
 								if (denominator.is_empty() ||
-						        denominator.lower_unchecked() <= Real{}) {
+								    denominator.lower_unchecked() <= Real{}) {
 									return std::unexpected(
 											SupNormFailure::OutwardArithmeticFailure);
 								}
@@ -3579,18 +3579,18 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 										denominator);
 								if (!a || !c || !d) {
 									return std::unexpected(!a   ? a.error()
-							                           : !c ? c.error()
-							                                : d.error());
+									                       : !c ? c.error()
+									                            : d.error());
 								}
 								return (((*a * *rho) + *c) * *previous) +
-						           (*d * previous_previous);
+								       (*d * previous_previous);
 							}
 						}();
 						if (!current || current->is_empty() ||
-				        !std::isfinite(current->upper_unchecked())) {
+						    !std::isfinite(current->upper_unchecked())) {
 							return std::unexpected(
 									current ? SupNormFailure::OutwardArithmeticFailure
-													: current.error());
+									        : current.error());
 						}
 						if (recurrence_steps == std::numeric_limits<std::size_t>::max()) {
 							return std::unexpected(SupNormFailure::AccountingOverflow);
@@ -3721,9 +3721,9 @@ class ResultBatch final {
 
 	template <typename Function>
 		requires std::is_nothrow_invocable_r_v<result_type,
-	                                         Function&,
-	                                         std::size_t> &&
-	           std::is_nothrow_move_constructible_v<result_type>
+		                                       Function&,
+		                                       std::size_t> &&
+		         std::is_nothrow_move_constructible_v<result_type>
 	[[nodiscard]] static auto run(std::size_t count, Function& function)
 			-> std::expected<ResultBatch, spectral::Failure> {
 		if (count == 0) {
@@ -4259,12 +4259,10 @@ class Cover final {
 };
 
 /**
- * Source-private authority issued only after a complete cover mutation.
+ * Atomically commit a fully validated cover transition.
  *
- * The installed report builder remains sealed.  This additional boundary keeps
- * committed adaptive certificates from being fabricated from ledger snapshots
- * alone inside the numerical implementation: the live cover, indexed heap, and
- * committed storage topology must already agree with the prospective ledger.
+ * The live cover, indexed heap, committed storage topology, and prospective
+ * ledger must agree before any staged mutation becomes observable.
  */
 class CoverCommitter final {
  public:
@@ -4545,7 +4543,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		std::int64_t first_exponent,
 		adaptive::DyadicCell const& cell)
 		-> std::expected<std::pair<ComplexRectangle<Real>, ComplexRectangle<Real>>,
-                     adaptive::Failure> {
+		                 adaptive::Failure> {
 	using Rectangle = ComplexRectangle<Real>;
 	if (coefficients.empty() || first_exponent < 0) {
 		return std::unexpected(adaptive::Failure::InvalidSupport);
@@ -4566,7 +4564,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 						spectral::implementation::integer_interval<Real>(exponent);
 				auto derivative =
 						Rectangle{-(exponent_interval * coefficient.imaginary()),
-		                  exponent_interval * coefficient.real()};
+						          exponent_interval * coefficient.real()};
 				while (reverse != 0) {
 					--reverse;
 					value = spectral::implementation::multiply(value, *root);
@@ -4578,11 +4576,11 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							spectral::implementation::integer_interval<Real>(exponent);
 					auto const derivative_coefficient =
 							Rectangle{-(exponent_interval * coefficient.imaginary()),
-			                  exponent_interval * coefficient.real()};
+							          exponent_interval * coefficient.real()};
 					derivative =
 							spectral::implementation::add(derivative, derivative_coefficient);
 					if (!spectral::implementation::finite(value) ||
-			        !spectral::implementation::finite(derivative)) {
+					    !spectral::implementation::finite(derivative)) {
 						return std::unexpected(adaptive::Failure::OutwardArithmeticFailure);
 					}
 				}
@@ -4600,7 +4598,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							base = spectral::implementation::multiply(base, base);
 						}
 						if (!spectral::implementation::finite(power) ||
-				        !spectral::implementation::finite(base)) {
+						    !spectral::implementation::finite(base)) {
 							return std::unexpected(
 									adaptive::Failure::OutwardArithmeticFailure);
 						}
@@ -4648,12 +4646,12 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					return std::unexpected(adaptive::Failure::OutwardArithmeticFailure);
 				}
 				return adaptive::Arc<Real>{cell,
-		                               std::move(value),
-		                               std::move(derivative),
-		                               *upper,
-		                               *lower,
-		                               magnitude->upper_unchecked(),
-		                               adaptive::UpperEvidenceSource::Taylor};
+				                           std::move(value),
+				                           std::move(derivative),
+				                           *upper,
+				                           *lower,
+				                           magnitude->upper_unchecked(),
+				                           adaptive::UpperEvidenceSource::Taylor};
 			});
 }
 
@@ -4730,7 +4728,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		if (*bernstein) {
 			auto expanded = adaptive::implementation::with_upward_rounding<Real>(
 					[&]() -> std::expected<quest_qsvt::intervals::interval<Real>,
-			                           adaptive::Failure> {
+					                       adaptive::Failure> {
 						auto result =
 								**bernstein + quest_qsvt::intervals::interval<Real>::point(
 																	discarded_tail_upper);
@@ -4885,9 +4883,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			current.retained_coefficient_count - 1, std::size_t{4});
 	auto recurrence =
 			recurrence_per_parent
-					? adaptive::implementation::checked_multiply(parent_count,
+	        ? adaptive::implementation::checked_multiply(parent_count,
 	                                                     *recurrence_per_parent)
-					: std::expected<std::size_t, adaptive::Failure>{
+	        : std::expected<std::size_t, adaptive::Failure>{
 								std::unexpected(adaptive::Failure::ResourceOverflow)};
 	auto action_per_parent = adaptive::implementation::checked_multiply(
 			current.retained_coefficient_count, std::size_t{4});
@@ -4902,8 +4900,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 													std::unexpected(adaptive::Failure::ResourceOverflow)};
 	auto const exponent_magnitude =
 			first_exponent >= 0 ? static_cast<std::uint64_t>(first_exponent)
-													: static_cast<std::uint64_t>(-(first_exponent + 1)) +
-																std::uint64_t{1};
+			                    : static_cast<std::uint64_t>(-(first_exponent + 1)) +
+			                          std::uint64_t{1};
 	auto const power_per_child =
 			adaptive::implementation::binary_power_multiplication_work(
 					exponent_magnitude);
@@ -4924,16 +4922,16 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	for (auto [field, increment] :
 	     std::array<std::pair<std::size_t*, std::size_t>, 11>{
 					 {{&current.work.total_work_units, *action},
-	          {&current.work.adaptive_work_units, *action},
-	          {&current.work.native_recurrence_steps, *recurrence},
-	          {&current.work.adaptive_native_recurrence_steps, *recurrence},
-	          {&current.work.point_evaluations, *twice_parents},
-	          {&current.work.adaptive_point_evaluations, *twice_parents},
-	          {&current.work.interval_operations, *origin_work},
-	          {&current.work.adaptive_interval_operations, *origin_work},
-	          {&current.work.arcs_constructed, *twice_parents},
-	          {&current.work.arcs_evaluated, *twice_parents},
-	          {&current.work.arc_refinements, parent_count}}}) {
+					  {&current.work.adaptive_work_units, *action},
+					  {&current.work.native_recurrence_steps, *recurrence},
+					  {&current.work.adaptive_native_recurrence_steps, *recurrence},
+					  {&current.work.point_evaluations, *twice_parents},
+					  {&current.work.adaptive_point_evaluations, *twice_parents},
+					  {&current.work.interval_operations, *origin_work},
+					  {&current.work.adaptive_interval_operations, *origin_work},
+					  {&current.work.arcs_constructed, *twice_parents},
+					  {&current.work.arcs_evaluated, *twice_parents},
+					  {&current.work.arc_refinements, parent_count}}}) {
 		auto added = add_counter(*field, increment);
 		if (!added) {
 			return std::unexpected(added.error());
@@ -4956,7 +4954,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			current.memory.pending_child_bytes, projection.pending_child_bytes());
 	current.memory.transition_index_bytes =
 			std::max(current.memory.transition_index_bytes,
-	             projection.transition_index_bytes());
+			         projection.transition_index_bytes());
 	return current;
 }
 
@@ -4995,18 +4993,18 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	for (auto [field, increment] :
 	     std::array<std::pair<std::size_t*, std::size_t>, 11>{
 					 {{&current.work.total_work_units, *action},
-	          {&current.work.adaptive_work_units, *action},
-	          {&current.work.coefficient_scans,
-	           current.retained_coefficient_count},
-	          {&current.work.adaptive_coefficient_scans,
-	           current.retained_coefficient_count},
-	          {&current.work.point_evaluations, next_grid},
-	          {&current.work.adaptive_point_evaluations, next_grid},
-	          {&current.work.fft_twiddles, next_grid / 2},
-	          {&current.work.fft_butterflies, *butterflies},
-	          {&current.work.arcs_constructed, next_grid},
-	          {&current.work.arcs_evaluated, next_grid},
-	          {&current.work.uniform_rebuilds, 1}}}) {
+					  {&current.work.adaptive_work_units, *action},
+					  {&current.work.coefficient_scans,
+					   current.retained_coefficient_count},
+					  {&current.work.adaptive_coefficient_scans,
+					   current.retained_coefficient_count},
+					  {&current.work.point_evaluations, next_grid},
+					  {&current.work.adaptive_point_evaluations, next_grid},
+					  {&current.work.fft_twiddles, next_grid / 2},
+					  {&current.work.fft_butterflies, *butterflies},
+					  {&current.work.arcs_constructed, next_grid},
+					  {&current.work.arcs_evaluated, next_grid},
+					  {&current.work.uniform_rebuilds, 1}}}) {
 		auto added = add_counter(*field, increment);
 		if (!added) {
 			return std::unexpected(added.error());
@@ -5120,7 +5118,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		SupNormConfig<Real> const& config,
 		DiscNormWorkLedger* baseline_ledger)
 		-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-                     SupNormFailure> {
+		                 SupNormFailure> {
 	if ((source.basis != Basis::Monomial && source.basis != Basis::Laurent) ||
 	    !tail.retained_support || tail.retained_support->first_exponent() < 0) {
 		return std::unexpected(SupNormFailure::UnsupportedCertifiedBasis);
@@ -5128,10 +5126,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	return std::visit(
 			[&](auto const& value)
 					-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-	                         SupNormFailure> {
+					                 SupNormFailure> {
 				using PolynomialType = std::remove_cvref_t<decltype(value)>;
 				if constexpr (PolynomialType::basis_v != Basis::Monomial &&
-		                  PolynomialType::basis_v != Basis::Laurent) {
+				              PolynomialType::basis_v != Basis::Laurent) {
 					return std::unexpected(SupNormFailure::UnsupportedCertifiedBasis);
 				} else {
 					auto const retained_first = tail.retained_support->first_exponent();
@@ -5140,9 +5138,9 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							static_cast<std::int64_t>(retained_first) -
 							static_cast<std::int64_t>(value.offset());
 					auto const end_difference = static_cast<std::int64_t>(retained_last) -
-			                                static_cast<std::int64_t>(value.offset());
+					                            static_cast<std::int64_t>(value.offset());
 					if (begin_difference < 0 || end_difference < begin_difference ||
-			        end_difference >= value.coeffs_dense().size()) {
+					    end_difference >= value.coeffs_dense().size()) {
 						return std::unexpected(SupNormFailure::InvalidSupport);
 					}
 					auto const begin = static_cast<std::size_t>(begin_difference);
@@ -5162,15 +5160,15 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 								adaptive_engine::map_failure(initial.error()));
 					}
 					if (*initial_grid > config.maximum_grid_size() ||
-			        *initial_grid > config.maximum_arc_count() ||
-			        initial->work().adaptive_work_units() >
-			            config.maximum_adaptive_work() ||
-			        initial->memory().logical_workspace_peak_bytes() >
-			            config.maximum_workspace_bytes()) {
+					    *initial_grid > config.maximum_arc_count() ||
+					    initial->work().adaptive_work_units() >
+					        config.maximum_adaptive_work() ||
+					    initial->memory().logical_workspace_peak_bytes() >
+					        config.maximum_workspace_bytes()) {
 						// The native fallback retains this exact rejected initial plan and
-				    // turns it into a rigorous resource-limited report.  Stop before
-				    // B2, FFT, or cover construction so rejected adaptive work is not
-				    // run.
+						// turns it into a rigorous resource-limited report.  Stop before
+						// B2, FFT, or cover construction so rejected adaptive work is not
+						// run.
 						return std::unexpected(SupNormFailure::UnsupportedCertifiedBasis);
 					}
 					auto working = materialize_centered_working_polynomial(
@@ -5179,7 +5177,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 						return std::unexpected(working.error());
 					}
 					auto b2 = adaptive::second_derivative_bound<Real>(working->span(),
-			                                                      retained_first);
+					                                                  retained_first);
 					if (!b2) {
 						return std::unexpected(adaptive_engine::map_failure(b2.error()));
 					}
@@ -5212,14 +5210,14 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 						return std::unexpected(native_charged.error());
 					}
 					if (source.nonzero_support &&
-			        source.nonzero_support->first_exponent() != 0) {
+					    source.nonzero_support->first_exponent() != 0) {
 						auto const first_source_exponent =
 								source.nonzero_support->first_exponent();
 						auto power_work =
 								power_multiplication_work(static_cast<std::uint64_t>(
 										first_source_exponent > 0
-												? static_cast<std::int64_t>(first_source_exponent)
-												: -static_cast<std::int64_t>(first_source_exponent)));
+						            ? static_cast<std::int64_t>(first_source_exponent)
+						            : -static_cast<std::int64_t>(first_source_exponent)));
 						if (!power_work) {
 							return std::unexpected(power_work.error());
 						}
@@ -5241,7 +5239,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					}
 					auto const native_lower = native_magnitude->lower_unchecked();
 					if (!std::isfinite(native_lower) || native_lower < Real{} ||
-			        native_lower > *upper) {
+					    native_lower > *upper) {
 						return std::unexpected(SupNormFailure::InvalidEnclosure);
 					}
 					auto snapshot = initial->ledger_snapshot();
@@ -5253,22 +5251,22 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					}
 					auto baseline_work = report_validation::checked_sum(
 							std::array{*baseline_scans, *native_recurrence, std::size_t{1},
-			                   baseline_ledger->interval_operations,
-			                   baseline_ledger->exact_geometry_proofs});
+							           baseline_ledger->interval_operations,
+							           baseline_ledger->exact_geometry_proofs});
 					if (!baseline_work) {
 						return std::unexpected(baseline_work.error());
 					}
 					for (auto [field, increment] :
-			         std::array<std::pair<std::size_t*, std::size_t>, 6>{
+					     std::array<std::pair<std::size_t*, std::size_t>, 6>{
 									 {{&snapshot.work.total_work_units, *baseline_work},
-			              {&snapshot.work.coefficient_scans, *baseline_scans},
-			              {&snapshot.work.native_recurrence_steps,
-			               *native_recurrence},
-			              {&snapshot.work.point_evaluations, std::size_t{1}},
-			              {&snapshot.work.interval_operations,
-			               baseline_ledger->interval_operations},
-			              {&snapshot.work.exact_geometry_proofs,
-			               baseline_ledger->exact_geometry_proofs}}}) {
+									  {&snapshot.work.coefficient_scans, *baseline_scans},
+									  {&snapshot.work.native_recurrence_steps,
+									   *native_recurrence},
+									  {&snapshot.work.point_evaluations, std::size_t{1}},
+									  {&snapshot.work.interval_operations,
+									   baseline_ledger->interval_operations},
+									  {&snapshot.work.exact_geometry_proofs,
+									   baseline_ledger->exact_geometry_proofs}}}) {
 						auto added = adaptive_engine::add_counter(*field, increment);
 						if (!added) {
 							return std::unexpected(added.error());
@@ -5293,10 +5291,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					auto const initial_tolerance =
 							config.absolute_tolerance() +
 							(config.relative_tolerance() *
-			         std::min(*upper, cover->local_upper_bound));
+							 std::min(*upper, cover->local_upper_bound));
 					cover->competitive_parent_count =
 							std::max(std::size_t{1},
-			                 adaptive_engine::count_competitive_heap_ids(
+							         adaptive_engine::count_competitive_heap_ids(
 													 *cover, merged_lower() + initial_tolerance, 0));
 
 					auto add_gap_work = [&](adaptive::AdaptiveLedgerSnapshot& state)
@@ -5306,17 +5304,17 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 						auto intervals =
 								adaptive_engine::add_counter(state.work.interval_operations, 3);
 						return !total       ? std::unexpected(total.error())
-				           : !intervals ? std::unexpected(intervals.error())
-				                        : std::expected<void, SupNormFailure>{};
+						       : !intervals ? std::unexpected(intervals.error())
+						                    : std::expected<void, SupNormFailure>{};
 					};
 
 					auto make_report =
 							[&](adaptive::AdaptiveLedgerSnapshot state,
-			            adaptive_engine::Cover<Real> const& current_cover,
-			            SupNormGapCertificate<Real> gap,
-			            SupNormTermination termination,
-			            std::optional<SupNormResourceEvidence> resource,
-			            adaptive::AdaptiveEvidenceCertificate report_certificate)
+							    adaptive_engine::Cover<Real> const& current_cover,
+							    SupNormGapCertificate<Real> gap,
+							    SupNormTermination termination,
+							    std::optional<SupNormResourceEvidence> resource,
+							    adaptive::AdaptiveEvidenceCertificate report_certificate)
 							-> std::expected<
 									std::shared_ptr<SupNormEnclosureState<Real> const>,
 									SupNormFailure> {
@@ -5340,8 +5338,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							}
 							return SupNormWitness<Real>::dyadic_boundary(
 									DyadicAngleProvenance{best.cell.center_numerator(),
-					                              best.cell.denominator_power(),
-					                              best.cell.lineage()},
+									                      best.cell.denominator_power(),
+									                      best.cell.lineage()},
 									*point, rectangle_display_point(*point),
 									current_cover.lower_bound);
 						}();
@@ -5396,8 +5394,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 						}
 						if (gap->certified()) {
 							return make_report(snapshot, *cover, *gap,
-					                       SupNormTermination::CertifiedTolerance,
-					                       std::nullopt, certificate);
+							                   SupNormTermination::CertifiedTolerance,
+							                   std::nullopt, certificate);
 						}
 						auto decision = adaptive::select_transition(
 								count, current_grid, cover->competitive_parent_count,
@@ -5418,16 +5416,16 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									parent_count, std::size_t{2});
 							auto lineage_end =
 									twice_parents
-											? adaptive::implementation::checked_add(
+							        ? adaptive::implementation::checked_add(
 														snapshot.work.arcs_constructed, *twice_parents)
-											: std::expected<std::size_t, adaptive::Failure>{
+							        : std::expected<std::size_t, adaptive::Failure>{
 														std::unexpected(
 																adaptive::Failure::ResourceOverflow)};
 							if (!twice_parents || !lineage_end ||
-					        !std::in_range<std::uint64_t>(*lineage_end)) {
+							    !std::in_range<std::uint64_t>(*lineage_end)) {
 								return make_report(snapshot, *cover, *gap,
-						                       SupNormTermination::PrecisionStall,
-						                       std::nullopt, certificate);
+								                   SupNormTermination::PrecisionStall,
+								                   std::nullopt, certificate);
 							}
 							auto preflight_count = std::size_t{};
 							auto representable =
@@ -5435,8 +5433,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 											*cover, merged_lower() + tolerance, 0, preflight_count);
 							if (!representable) {
 								return make_report(snapshot, *cover, *gap,
-						                       SupNormTermination::PrecisionStall,
-						                       std::nullopt, certificate);
+								                   SupNormTermination::PrecisionStall,
+								                   std::nullopt, certificate);
 							}
 							if (preflight_count != parent_count) {
 								return std::unexpected(SupNormFailure::InvalidEnclosure);
@@ -5446,7 +5444,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									snapshot.historical_peak_bytes, snapshot.arc_pool_capacity,
 									snapshot.heap_capacity};
 							if (cover->arc_capacity() != snapshot.arc_pool_capacity ||
-					        cover->heap_capacity() != snapshot.heap_capacity) {
+							    cover->heap_capacity() != snapshot.heap_capacity) {
 								return std::unexpected(SupNormFailure::InvalidEnclosure);
 							}
 							auto projection =
@@ -5489,10 +5487,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 										resource.kind() == SupNormResourceKind::LiveArcs ||
 														resource.kind() ==
 																SupNormResourceKind::WorkspacePeakBytes
-												? SupNormTermination::MemoryLimit
-										: resource.kind() == SupNormResourceKind::RefinementCount
-												? SupNormTermination::RefinementLimit
-												: SupNormTermination::WorkLimit;
+								        ? SupNormTermination::MemoryLimit
+								    : resource.kind() == SupNormResourceKind::RefinementCount
+								        ? SupNormTermination::RefinementLimit
+								        : SupNormTermination::WorkLimit;
 								return make_report(
 										snapshot, *cover, *gap, termination, std::move(resource),
 										adaptive::AdaptiveEvidenceCertificate::rejected_transition(
@@ -5515,11 +5513,11 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									*cover, merged_lower() + tolerance, 0, *parent_ids);
 							if (!collected || parent_ids->size() != parent_count) {
 								return std::unexpected(!collected
-						                               ? collected.error()
-						                               : SupNormFailure::InvalidEnclosure);
+																					 ? collected.error()
+																					 : SupNormFailure::InvalidEnclosure);
 							}
 							std::ranges::sort(parent_ids->span(),
-					                      [&](std::size_t left, std::size_t right) {
+							                  [&](std::size_t left, std::size_t right) {
 																	return cover->higher_priority_id(left, right);
 																});
 
@@ -5569,7 +5567,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									adaptive_engine::cap_arc_with_bernstein(
 											*arc, cover->bernstein_upper);
 									return adaptive::PendingChild<Real>{std::move(*arc),
-							                                        parent_id, child_ordinal};
+									                                    parent_id, child_ordinal};
 								} catch (std::bad_array_new_length const&) {
 									return std::unexpected(SupNormFailure::ResourceOverflow);
 								} catch (std::bad_alloc const&) {
@@ -5580,7 +5578,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							};
 							auto staged =
 									ResultBatch<adaptive::PendingChild<Real>,
-					                    SupNormFailure>::run(*twice_parents, evaluate);
+									            SupNormFailure>::run(*twice_parents, evaluate);
 							if (!staged) {
 								return std::unexpected(
 										adaptive_engine::map_failure(staged.error()));
@@ -5600,8 +5598,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 						} else {
 							if (current_grid > std::numeric_limits<std::size_t>::max() / 2) {
 								return make_report(snapshot, *cover, *gap,
-						                       SupNormTermination::PrecisionStall,
-						                       std::nullopt, certificate);
+								                   SupNormTermination::PrecisionStall,
+								                   std::nullopt, certificate);
 							}
 							auto const next_grid = current_grid * 2;
 							auto timeline = adaptive::MemoryTimeline<Real>{
@@ -5609,7 +5607,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									snapshot.historical_peak_bytes, snapshot.arc_pool_capacity,
 									snapshot.heap_capacity};
 							if (cover->arc_capacity() != snapshot.arc_pool_capacity ||
-					        cover->heap_capacity() != snapshot.heap_capacity) {
+							    cover->heap_capacity() != snapshot.heap_capacity) {
 								return std::unexpected(SupNormFailure::InvalidEnclosure);
 							}
 							auto projection =
@@ -5649,10 +5647,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 										std::get<SupNormResourceEvidence>(std::move(*selected));
 								auto const termination =
 										resource.kind() == SupNormResourceKind::GridSize
-												? SupNormTermination::GridLimit
-										: resource.kind() == SupNormResourceKind::AdaptiveWork
-												? SupNormTermination::WorkLimit
-												: SupNormTermination::MemoryLimit;
+								        ? SupNormTermination::GridLimit
+								    : resource.kind() == SupNormResourceKind::AdaptiveWork
+								        ? SupNormTermination::WorkLimit
+								        : SupNormTermination::MemoryLimit;
 								return make_report(
 										snapshot, *cover, *gap, termination, std::move(resource),
 										adaptive::AdaptiveEvidenceCertificate::rejected_transition(
@@ -5699,8 +5697,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 						adaptive_engine::fold_tied_upper_sources(
 								*cover, cover->local_upper_bound, 0, cover->max_upper_source);
 						auto const tolerance = config.absolute_tolerance() +
-				                           (config.relative_tolerance() *
-				                            std::min(*upper, cover->local_upper_bound));
+						                       (config.relative_tolerance() *
+						                        std::min(*upper, cover->local_upper_bound));
 						cover->competitive_parent_count = std::max(
 								std::size_t{1}, adaptive_engine::count_competitive_heap_ids(
 																		*cover, merged_lower() + tolerance, 0));
@@ -5863,8 +5861,8 @@ class GeneralArcEvaluator final {
 		auto point_value = std::visit(
 				[&](auto const& polynomial) {
 					return evaluate_native_at_rectangle(polynomial,
-			                                        boundary->boundary_point(),
-			                                        source.source_nonzero_support);
+					                                    boundary->boundary_point(),
+					                                    source.source_nonzero_support);
 				},
 				source.polynomial);
 		if (!point_value) {
@@ -6295,17 +6293,15 @@ auto IndexedCover<Real>::valid_growth(
 }
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
-class NativeBaselineGapAuthority final {
+class PendingNativeGap final {
  public:
-	NativeBaselineGapAuthority(NativeBaselineGapAuthority const&) = delete;
-	auto operator=(NativeBaselineGapAuthority const&)
-			-> NativeBaselineGapAuthority& = delete;
-	NativeBaselineGapAuthority(NativeBaselineGapAuthority&& other) noexcept
+	PendingNativeGap(PendingNativeGap const&) = delete;
+	auto operator=(PendingNativeGap const&) -> PendingNativeGap& = delete;
+	PendingNativeGap(PendingNativeGap&& other) noexcept
 			: binding_{std::move(other.binding_)} {
 		other.binding_.reset();
 	}
-	auto operator=(NativeBaselineGapAuthority&& other) noexcept
-			-> NativeBaselineGapAuthority& {
+	auto operator=(PendingNativeGap&& other) noexcept -> PendingNativeGap& {
 		if (this != &other) {
 			binding_ = std::move(other.binding_);
 			other.binding_.reset();
@@ -6316,13 +6312,13 @@ class NativeBaselineGapAuthority final {
 	[[nodiscard]] static auto create(Real lower_bound,
 	                                 Real upper_bound,
 	                                 SupNormConfig<Real> const& config)
-			-> std::expected<NativeBaselineGapAuthority, SupNormFailure> {
+			-> std::expected<PendingNativeGap, SupNormFailure> {
 		auto gap =
 				SupNormGapCertificate<Real>::create(lower_bound, upper_bound, config);
 		if (!gap) {
 			return std::unexpected(gap.error());
 		}
-		return NativeBaselineGapAuthority{
+		return PendingNativeGap{
 				Binding{lower_bound, upper_bound, config, std::move(*gap)}};
 	}
 
@@ -6360,8 +6356,7 @@ class NativeBaselineGapAuthority final {
 		SupNormGapCertificate<Real> gap;
 	};
 
-	explicit NativeBaselineGapAuthority(Binding binding)
-			: binding_{std::move(binding)} {}
+	explicit PendingNativeGap(Binding binding) : binding_{std::move(binding)} {}
 
 	std::optional<Binding> binding_;
 };
@@ -6371,12 +6366,12 @@ struct NativeBaseline final {
 	NativeBaseline(Real lower,
 	               Real upper,
 	               SupNormWitness<Real> sealed_witness,
-	               NativeBaselineGapAuthority<Real> authority,
+	               PendingNativeGap<Real> pending,
 	               general_disc::GeneralLedgerSnapshot sealed_snapshot)
 			: lower_bound{lower},
 				upper_bound{upper},
 				witness{std::move(sealed_witness)},
-				pending_gap{std::move(authority)},
+				pending_gap{std::move(pending)},
 				snapshot{sealed_snapshot} {}
 	NativeBaseline(NativeBaseline const&) = delete;
 	auto operator=(NativeBaseline const&) -> NativeBaseline& = delete;
@@ -6386,7 +6381,7 @@ struct NativeBaseline final {
 	Real lower_bound{};
 	Real upper_bound{};
 	SupNormWitness<Real> witness;
-	NativeBaselineGapAuthority<Real> pending_gap;
+	PendingNativeGap<Real> pending_gap;
 	general_disc::GeneralLedgerSnapshot snapshot;
 };
 
@@ -6452,14 +6447,14 @@ class PreparedGeneralProblem final {
 			SupNormConfig<R> const&)
 			-> std::expected<
 					std::variant<PreparedGeneralProblem<R>,
-	                     std::shared_ptr<SupNormEnclosureState<R> const>>,
+					             std::shared_ptr<SupNormEnclosureState<R> const>>,
 					SupNormFailure>;
 };
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 using GeneralPreparationOutcome =
 		std::variant<PreparedGeneralProblem<Real>,
-                 std::shared_ptr<SupNormEnclosureState<Real> const>>;
+		             std::shared_ptr<SupNormEnclosureState<Real> const>>;
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 [[nodiscard]] auto make_native_baseline(
@@ -6481,7 +6476,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	auto point_value = std::visit(
 			[&](auto const& source_polynomial) {
 				return evaluate_native_at_point(source_polynomial, center,
-		                                    source.nonzero_support);
+				                                source.nonzero_support);
 			},
 			polynomial);
 	if (!point_value) {
@@ -6501,7 +6496,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		if (first != 0) {
 			auto const magnitude = static_cast<std::uint64_t>(
 					first > 0 ? static_cast<std::int64_t>(first)
-										: -static_cast<std::int64_t>(first));
+					          : -static_cast<std::int64_t>(first));
 			auto power_work = power_multiplication_work(magnitude);
 			if (!power_work) {
 				return std::unexpected(power_work.error());
@@ -6531,7 +6526,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	}
 	auto total = report_validation::checked_sum(
 			std::array{*scans, *recurrence, std::size_t{1},
-	               ledger->interval_operations, ledger->exact_geometry_proofs});
+			           ledger->interval_operations, ledger->exact_geometry_proofs});
 	if (!total) {
 		return std::unexpected(total.error());
 	}
@@ -6540,25 +6535,25 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	    lower < Real{} || lower > upper->upper_bound) {
 		return std::unexpected(SupNormFailure::InvalidEnclosure);
 	}
-	auto pending_gap = NativeBaselineGapAuthority<Real>::create(
-			lower, upper->upper_bound, config);
+	auto pending_gap =
+			PendingNativeGap<Real>::create(lower, upper->upper_bound, config);
 	if (!pending_gap) {
 		return std::unexpected(pending_gap.error());
 	}
 	return NativeBaseline<Real>{
 			lower, upper->upper_bound,
 			SupNormWitness<Real>::center_point(rectangular::point(center), center,
-	                                       lower),
+			                                   lower),
 			std::move(*pending_gap),
 			general_disc::GeneralLedgerSnapshot{
 					.work = {.total_work_units = *total,
-	                 .coefficient_scans = *scans,
-	                 .native_recurrence_steps = *recurrence,
-	                 .point_evaluations = 1,
-	                 .interval_operations = ledger->interval_operations,
-	                 .exact_geometry_proofs = ledger->exact_geometry_proofs},
+					         .coefficient_scans = *scans,
+					         .native_recurrence_steps = *recurrence,
+					         .point_evaluations = 1,
+					         .interval_operations = ledger->interval_operations,
+					         .exact_geometry_proofs = ledger->exact_geometry_proofs},
 					.memory = {.source_coefficient_payload_bytes =
-	                       source.coefficient_payload_bytes},
+					               source.coefficient_payload_bytes},
 					.stage = general_disc::GeneralStage::NativeBaseline}};
 }
 
@@ -6615,7 +6610,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	}
 	auto const prepared =
 			general_disc::implementation::conversion_peak_bytes<Real>(source.basis,
-	                                                              count);
+			                                                          count);
 	if (!prepared) {
 		return std::unexpected(SupNormFailure::AccountingOverflow);
 	}
@@ -6684,7 +6679,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		NativeBaseline<Real> baseline,
 		general_disc::GeneralFingerprint<Real> fingerprint)
 		-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-                     SupNormFailure> {
+		                 SupNormFailure> {
 	auto const replay = GeneralCandidateReplayMetadata<Real>{
 			.source_coefficient_capacity = fingerprint.source_coefficient_capacity(),
 			.working_coefficient_capacity =
@@ -6767,7 +6762,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		general_disc::GeneralLedgerSnapshot prospective,
 		SupNormResourceEvidence resource)
 		-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-                     SupNormFailure> {
+		                 SupNormFailure> {
 	auto const replay = GeneralCandidateReplayMetadata<Real>{
 			.source_coefficient_capacity = fingerprint.source_coefficient_capacity(),
 			.working_coefficient_capacity =
@@ -6851,7 +6846,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			left.sole_nonzero_coefficient.has_value() ==
 					right.sole_nonzero_coefficient.has_value() &&
 			(!left.sole_nonzero_coefficient ||
-	     *left.sole_nonzero_coefficient == *right.sole_nonzero_coefficient);
+			 *left.sole_nonzero_coefficient == *right.sole_nonzero_coefficient);
 	return left.basis == right.basis &&
 	       general_disc::same_general_parameters(left.parameters,
 	                                             right.parameters) &&
@@ -6910,7 +6905,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		SupNormConfig<Real> const& config)
 		-> std::expected<
 				std::variant<PreparedGeneralProblem<Real>,
-                     std::shared_ptr<SupNormEnclosureState<Real> const>>,
+				             std::shared_ptr<SupNormEnclosureState<Real> const>>,
 				SupNormFailure> {
 	if (!source_owner || !ledger) {
 		return std::unexpected(SupNormFailure::InvalidEnclosure);
@@ -6989,7 +6984,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	auto converted = std::visit(
 			[](auto const& source_polynomial)
 					-> std::expected<general_disc::ConvertedWorkingPolynomial<Real>,
-	                         general_disc::Failure> {
+					                 general_disc::Failure> {
 				return general_disc::outward_convert_to_working(source_polynomial);
 			},
 			source_owner->polynomial);
@@ -7058,15 +7053,15 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			trimmed->converted_support(), trimmed->retained_support(),
 			trimmed->coefficients().size(),
 			SupNormTailEvidence<Real>{config.tail_policy(),
-	                              config.coefficient_threshold(), true,
-	                              trimmed->discarded_coefficient_count(),
-	                              trimmed->discarded_l1_upper_bound(),
-	                              trimmed->disc_weighted_upper_bound()});
+			                          config.coefficient_threshold(), true,
+			                          trimmed->discarded_coefficient_count(),
+			                          trimmed->discarded_l1_upper_bound(),
+			                          trimmed->disc_weighted_upper_bound()});
 	if (!committed_fingerprint ||
 	    !general_disc::valid_general_fingerprint(*committed_fingerprint)) {
 		return std::unexpected(committed_fingerprint
-		                           ? SupNormFailure::InvalidEnclosure
-		                           : committed_fingerprint.error());
+															 ? SupNormFailure::InvalidEnclosure
+															 : committed_fingerprint.error());
 	}
 	auto certificate =
 			general_disc::GeneralWorkingFactory<Real>::prepared_working(
@@ -7097,7 +7092,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		DiscNormWorkLedger* ledger,
 		SupNormConfig<Real> const& config)
 		-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-                     SupNormFailure>;
+		                 SupNormFailure>;
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 class InitialCoverAssembly final {
@@ -7290,10 +7285,10 @@ class GeneralInitialCoverBuilder final {
 		auto const& tail = fingerprint.tail();
 		auto const source_basis =
 				std::visit([](auto const& polynomial) { return polynomial.basis_v; },
-		               problem.source_->polynomial);
+				           problem.source_->polynomial);
 		auto const source_parameters =
 				std::visit([](auto const& polynomial) { return polynomial.params(); },
-		               problem.source_->polynomial);
+				           problem.source_->polynomial);
 		auto const source_count = std::visit(
 				[](auto const& polynomial) {
 					return static_cast<std::size_t>(polynomial.coeffs_dense().size());
@@ -7519,13 +7514,12 @@ class Cover final {
 };
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
-class DirectSplitToken final {
+class DirectSplitPreflight final {
  public:
-	DirectSplitToken(DirectSplitToken const&) = delete;
-	auto operator=(DirectSplitToken const&) -> DirectSplitToken& = delete;
-	DirectSplitToken(DirectSplitToken&& other) noexcept
-			: source_{std::exchange(other.source_, nullptr)},
-				source_arcs_{std::exchange(other.source_arcs_, nullptr)},
+	DirectSplitPreflight(DirectSplitPreflight const&) = delete;
+	auto operator=(DirectSplitPreflight const&) -> DirectSplitPreflight& = delete;
+	DirectSplitPreflight(DirectSplitPreflight&& other) noexcept
+			: source_arcs_{std::exchange(other.source_arcs_, nullptr)},
 				source_heap_{std::exchange(other.source_heap_, nullptr)},
 				source_size_{std::exchange(other.source_size_, 0)},
 				retained_{other.retained_},
@@ -7533,9 +7527,9 @@ class DirectSplitToken final {
 				parent_{other.parent_},
 				children_{other.children_},
 				lineage_end_{other.lineage_end_} {}
-	auto operator=(DirectSplitToken&& other) noexcept -> DirectSplitToken& {
+	auto operator=(DirectSplitPreflight&& other) noexcept
+			-> DirectSplitPreflight& {
 		if (this != &other) {
-			source_ = std::exchange(other.source_, nullptr);
 			source_arcs_ = std::exchange(other.source_arcs_, nullptr);
 			source_heap_ = std::exchange(other.source_heap_, nullptr);
 			source_size_ = std::exchange(other.source_size_, 0);
@@ -7549,17 +7543,15 @@ class DirectSplitToken final {
 	}
 
  private:
-	DirectSplitToken(Cover<Real> const* source,
-	                 Arc<Real> const* source_arcs,
-	                 std::size_t const* source_heap,
-	                 std::size_t source_size,
-	                 general_disc::GeneralLedgerSnapshot retained,
-	                 std::size_t parent_id,
-	                 adaptive::DyadicCell parent,
-	                 std::array<adaptive::DyadicCell, 2> children,
-	                 std::size_t lineage_end)
-			: source_{source},
-				source_arcs_{source_arcs},
+	DirectSplitPreflight(Arc<Real> const* source_arcs,
+	                     std::size_t const* source_heap,
+	                     std::size_t source_size,
+	                     general_disc::GeneralLedgerSnapshot retained,
+	                     std::size_t parent_id,
+	                     adaptive::DyadicCell parent,
+	                     std::array<adaptive::DyadicCell, 2> children,
+	                     std::size_t lineage_end)
+			: source_arcs_{source_arcs},
 				source_heap_{source_heap},
 				source_size_{source_size},
 				retained_{retained},
@@ -7568,7 +7560,6 @@ class DirectSplitToken final {
 				children_{std::move(children)},
 				lineage_end_{lineage_end} {}
 
-	Cover<Real> const* source_{};
 	Arc<Real> const* source_arcs_{};
 	std::size_t const* source_heap_{};
 	std::size_t source_size_{};
@@ -7589,13 +7580,13 @@ enum class GeneralLoopHeadDisposition : std::uint8_t {
 };
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
-class GeneralLoopHeadToken final {
+class GeneralLoopHeadPreflight final {
  public:
-	GeneralLoopHeadToken(GeneralLoopHeadToken const&) = delete;
-	auto operator=(GeneralLoopHeadToken const&) -> GeneralLoopHeadToken& = delete;
-	GeneralLoopHeadToken(GeneralLoopHeadToken&& other) noexcept
-			: source_{std::exchange(other.source_, nullptr)},
-				source_arcs_{std::exchange(other.source_arcs_, nullptr)},
+	GeneralLoopHeadPreflight(GeneralLoopHeadPreflight const&) = delete;
+	auto operator=(GeneralLoopHeadPreflight const&)
+			-> GeneralLoopHeadPreflight& = delete;
+	GeneralLoopHeadPreflight(GeneralLoopHeadPreflight&& other) noexcept
+			: source_arcs_{std::exchange(other.source_arcs_, nullptr)},
 				source_heap_{std::exchange(other.source_heap_, nullptr)},
 				source_size_{std::exchange(other.source_size_, 0)},
 				retained_{other.retained_},
@@ -7608,10 +7599,9 @@ class GeneralLoopHeadToken final {
 				split_{std::move(other.split_)} {
 		other.split_.reset();
 	}
-	auto operator=(GeneralLoopHeadToken&& other) noexcept
-			-> GeneralLoopHeadToken& {
+	auto operator=(GeneralLoopHeadPreflight&& other) noexcept
+			-> GeneralLoopHeadPreflight& {
 		if (this != &other) {
-			source_ = std::exchange(other.source_, nullptr);
 			source_arcs_ = std::exchange(other.source_arcs_, nullptr);
 			source_heap_ = std::exchange(other.source_heap_, nullptr);
 			source_size_ = std::exchange(other.source_size_, 0);
@@ -7634,20 +7624,18 @@ class GeneralLoopHeadToken final {
 	}
 
  private:
-	GeneralLoopHeadToken(Cover<Real> const* source,
-	                     Arc<Real> const* source_arcs,
-	                     std::size_t const* source_heap,
-	                     std::size_t source_size,
-	                     general_disc::GeneralLedgerSnapshot retained,
-	                     Real lower_bound,
-	                     Real upper_bound,
-	                     SupNormGapCertificate<Real> gap,
-	                     GeneralLoopHeadDisposition disposition,
-	                     std::size_t top_id,
-	                     adaptive::DyadicCell top_cell,
-	                     std::optional<DirectSplitToken<Real>> split)
-			: source_{source},
-				source_arcs_{source_arcs},
+	GeneralLoopHeadPreflight(Arc<Real> const* source_arcs,
+	                         std::size_t const* source_heap,
+	                         std::size_t source_size,
+	                         general_disc::GeneralLedgerSnapshot retained,
+	                         Real lower_bound,
+	                         Real upper_bound,
+	                         SupNormGapCertificate<Real> gap,
+	                         GeneralLoopHeadDisposition disposition,
+	                         std::size_t top_id,
+	                         adaptive::DyadicCell top_cell,
+	                         std::optional<DirectSplitPreflight<Real>> split)
+			: source_arcs_{source_arcs},
 				source_heap_{source_heap},
 				source_size_{source_size},
 				retained_{retained},
@@ -7659,7 +7647,6 @@ class GeneralLoopHeadToken final {
 				top_cell_{std::move(top_cell)},
 				split_{std::move(split)} {}
 
-	Cover<Real> const* source_{};
 	Arc<Real> const* source_arcs_{};
 	std::size_t const* source_heap_{};
 	std::size_t source_size_{};
@@ -7670,7 +7657,7 @@ class GeneralLoopHeadToken final {
 	GeneralLoopHeadDisposition disposition_{};
 	std::size_t top_id_{};
 	adaptive::DyadicCell top_cell_;
-	std::optional<DirectSplitToken<Real>> split_;
+	std::optional<DirectSplitPreflight<Real>> split_;
 
 	friend class GeneralDirectCoverBuilder<Real>;
 	friend class general_disc::GeneralCoverCommitter<Real>;
@@ -7686,18 +7673,18 @@ class DirectCoverAssembly final {
 			-> DirectCoverAssembly& = default;
 
  private:
-	DirectCoverAssembly(GeneralLoopHeadToken<Real> token,
+	DirectCoverAssembly(GeneralLoopHeadPreflight<Real> preflight,
 	                    std::array<PendingChild<Real>, 2> children,
 	                    std::optional<PendingIndexedGrowth<Real>> growth,
 	                    general_disc::GeneralActionPlan plan,
 	                    general_disc::GeneralLedgerSnapshot expected)
-			: token_{std::move(token)},
+			: preflight_{std::move(preflight)},
 				children_{std::move(children)},
 				growth_{std::move(growth)},
 				plan_{std::move(plan)},
 				expected_{expected} {}
 
-	GeneralLoopHeadToken<Real> token_;
+	GeneralLoopHeadPreflight<Real> preflight_;
 	std::array<PendingChild<Real>, 2> children_;
 	std::optional<PendingIndexedGrowth<Real>> growth_;
 	general_disc::GeneralActionPlan plan_;
@@ -7711,7 +7698,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 class GeneralDirectCoverBuilder final {
  public:
 	[[nodiscard]] static auto preflight(Cover<Real> const& cover)
-			-> std::expected<GeneralLoopHeadToken<Real>, SupNormFailure> {
+			-> std::expected<GeneralLoopHeadPreflight<Real>, SupNormFailure> {
 		if (!valid_cover(cover)) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
 		}
@@ -7726,8 +7713,7 @@ class GeneralDirectCoverBuilder final {
 			return std::unexpected(gap.error());
 		}
 		if (gap->certified()) {
-			return GeneralLoopHeadToken<Real>{
-					&cover,
+			return GeneralLoopHeadPreflight<Real>{
 					cover.arcs().data(),
 					cover.heap_order().data(),
 					cover.indexed_.size(),
@@ -7748,11 +7734,10 @@ class GeneralDirectCoverBuilder final {
 		}
 		auto children = adaptive::split_dyadic_cell(
 				parent, {static_cast<std::uint64_t>(cover.next_lineage_),
-		             static_cast<std::uint64_t>(cover.next_lineage_ + 1)});
+				         static_cast<std::uint64_t>(cover.next_lineage_ + 1)});
 		if (!children) {
 			if (children.error() == adaptive::Failure::PrecisionStall) {
-				return GeneralLoopHeadToken<Real>{
-						&cover,
+				return GeneralLoopHeadPreflight<Real>{
 						cover.arcs().data(),
 						cover.heap_order().data(),
 						cover.indexed_.size(),
@@ -7768,17 +7753,15 @@ class GeneralDirectCoverBuilder final {
 			return std::unexpected(adaptive_engine::map_failure(children.error()));
 		}
 		auto split =
-				DirectSplitToken<Real>{&cover,
-		                           cover.arcs().data(),
-		                           cover.heap_order().data(),
-		                           cover.indexed_.size(),
-		                           *cover.certificate_.committed_snapshot(),
-		                           parent_id,
-		                           parent,
-		                           std::move(*children),
-		                           cover.next_lineage_ + 2};
-		return GeneralLoopHeadToken<Real>{
-				&cover,
+				DirectSplitPreflight<Real>{cover.arcs().data(),
+				                           cover.heap_order().data(),
+				                           cover.indexed_.size(),
+				                           *cover.certificate_.committed_snapshot(),
+				                           parent_id,
+				                           parent,
+				                           std::move(*children),
+				                           cover.next_lineage_ + 2};
+		return GeneralLoopHeadPreflight<Real>{
 				cover.arcs().data(),
 				cover.heap_order().data(),
 				cover.indexed_.size(),
@@ -7789,21 +7772,21 @@ class GeneralDirectCoverBuilder final {
 				GeneralLoopHeadDisposition::Refinable,
 				parent_id,
 				parent,
-				std::optional<DirectSplitToken<Real>>{std::move(split)}};
+				std::optional<DirectSplitPreflight<Real>>{std::move(split)}};
 	}
 
 	[[nodiscard]] static auto build(Cover<Real> const& cover,
-	                                GeneralLoopHeadToken<Real> token,
+	                                GeneralLoopHeadPreflight<Real> preflight,
 	                                general_disc::GeneralActionPlan plan,
 	                                general_disc::GeneralLedgerSnapshot expected)
 			-> std::expected<DirectCoverAssembly<Real>, SupNormFailure> {
-		if (!valid_cover(cover) || !valid_head_token(cover, token) ||
-		    token.disposition_ != GeneralLoopHeadDisposition::Refinable ||
-		    !token.split_ || !valid_split_token(cover, *token.split_) ||
+		if (!valid_cover(cover) || !valid_head_preflight(cover, preflight) ||
+		    preflight.disposition_ != GeneralLoopHeadDisposition::Refinable ||
+		    !preflight.split_ || !valid_split_preflight(cover, *preflight.split_) ||
 		    !valid_direct_plan(cover, plan, expected)) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
 		}
-		auto const& split = *token.split_;
+		auto const& split = *preflight.split_;
 
 		static_assert(std::is_nothrow_move_constructible_v<PendingChild<Real>>);
 		auto evaluated = std::array<std::optional<PendingChild<Real>>, 2>{};
@@ -7848,7 +7831,7 @@ class GeneralDirectCoverBuilder final {
 			}
 			growth.emplace(std::move(*prepared));
 		}
-		return DirectCoverAssembly<Real>{std::move(token), std::move(children),
+		return DirectCoverAssembly<Real>{std::move(preflight), std::move(children),
 		                                 std::move(growth), std::move(plan),
 		                                 expected};
 	}
@@ -7947,64 +7930,69 @@ class GeneralDirectCoverBuilder final {
 		return cover.indexed_.arcs_[top_id].cell_.lineage() < cover.next_lineage_;
 	}
 
-	[[nodiscard]] static auto valid_head_token(
+	[[nodiscard]] static auto valid_head_preflight(
 			Cover<Real> const& cover,
-			GeneralLoopHeadToken<Real> const& token) noexcept -> bool {
-		if (token.source_ != &cover || token.source_arcs_ != cover.arcs().data() ||
-		    token.source_heap_ != cover.heap_order().data() ||
-		    token.source_size_ != cover.indexed_.size() ||
-		    token.top_id_ != cover.indexed_.top_id() ||
-		    token.top_cell_ != cover.indexed_.arcs_[token.top_id_].cell_ ||
+			GeneralLoopHeadPreflight<Real> const& preflight) noexcept -> bool {
+		if (preflight.source_arcs_ != cover.arcs().data() ||
+		    preflight.source_heap_ != cover.heap_order().data() ||
+		    preflight.source_size_ != cover.indexed_.size() ||
+		    preflight.top_id_ != cover.indexed_.top_id() ||
+		    preflight.top_cell_ != cover.indexed_.arcs_[preflight.top_id_].cell_ ||
 		    !cover.certificate_.committed_snapshot() ||
 		    !general_disc::same_general_ledger(
-						token.retained_, *cover.certificate_.committed_snapshot())) {
+						preflight.retained_, *cover.certificate_.committed_snapshot())) {
 			return false;
 		}
 		auto const lower = cover.historical_witness_.magnitude_lower_bound();
-		auto const upper = std::min(
-				cover.global_upper_, cover.indexed_.arcs_[token.top_id_].range_upper_);
-		if (token.lower_bound_ != lower || token.upper_bound_ != upper) {
+		auto const upper =
+				std::min(cover.global_upper_,
+				         cover.indexed_.arcs_[preflight.top_id_].range_upper_);
+		if (preflight.lower_bound_ != lower || preflight.upper_bound_ != upper) {
 			return false;
 		}
-		if (token.disposition_ == GeneralLoopHeadDisposition::Certified) {
-			return token.gap_.certified() && !token.split_;
+		if (preflight.disposition_ == GeneralLoopHeadDisposition::Certified) {
+			return preflight.gap_.certified() && !preflight.split_;
 		}
-		if (token.gap_.certified() ||
+		if (preflight.gap_.certified() ||
 		    cover.next_lineage_ >
 		        static_cast<std::size_t>(std::numeric_limits<std::uint64_t>::max() -
 		                                 1) ||
 		    cover.next_lineage_ > std::numeric_limits<std::size_t>::max() - 2) {
 			return false;
 		}
-		if (token.disposition_ == GeneralLoopHeadDisposition::Refinable) {
-			return token.split_ && valid_split_token(cover, *token.split_);
+		if (preflight.disposition_ == GeneralLoopHeadDisposition::Refinable) {
+			return preflight.split_ &&
+			       valid_split_preflight(cover, *preflight.split_);
 		}
 		auto children = adaptive::split_dyadic_cell(
-				token.top_cell_, {static_cast<std::uint64_t>(cover.next_lineage_),
-		                      static_cast<std::uint64_t>(cover.next_lineage_ + 1)});
-		return token.disposition_ == GeneralLoopHeadDisposition::PrecisionStall &&
-		       !token.split_ && !children &&
+				preflight.top_cell_,
+				{static_cast<std::uint64_t>(cover.next_lineage_),
+				 static_cast<std::uint64_t>(cover.next_lineage_ + 1)});
+		return preflight.disposition_ ==
+		           GeneralLoopHeadDisposition::PrecisionStall &&
+		       !preflight.split_ && !children &&
 		       children.error() == adaptive::Failure::PrecisionStall;
 	}
 
-	[[nodiscard]] static auto valid_split_token(
+	[[nodiscard]] static auto valid_split_preflight(
 			Cover<Real> const& cover,
-			DirectSplitToken<Real> const& token) noexcept -> bool {
-		if (token.source_ != &cover || token.source_arcs_ != cover.arcs().data() ||
-		    token.source_heap_ != cover.heap_order().data() ||
-		    token.source_size_ != cover.indexed_.size() ||
-		    token.parent_id_ != cover.indexed_.top_id() ||
-		    token.parent_ != cover.indexed_.arcs_[token.parent_id_].cell_ ||
-		    token.lineage_end_ != cover.next_lineage_ + 2 ||
+			DirectSplitPreflight<Real> const& preflight) noexcept -> bool {
+		if (preflight.source_arcs_ != cover.arcs().data() ||
+		    preflight.source_heap_ != cover.heap_order().data() ||
+		    preflight.source_size_ != cover.indexed_.size() ||
+		    preflight.parent_id_ != cover.indexed_.top_id() ||
+		    preflight.parent_ != cover.indexed_.arcs_[preflight.parent_id_].cell_ ||
+		    preflight.lineage_end_ != cover.next_lineage_ + 2 ||
 		    !cover.certificate_.committed_snapshot() ||
 		    !general_disc::same_general_ledger(
-						token.retained_, *cover.certificate_.committed_snapshot())) {
+						preflight.retained_, *cover.certificate_.committed_snapshot())) {
 			return false;
 		}
 		auto children = adaptive::split_dyadic_cell(
-				token.parent_, {static_cast<std::uint64_t>(cover.next_lineage_),
-		                    static_cast<std::uint64_t>(cover.next_lineage_ + 1)});
-		return children && *children == token.children_;
+				preflight.parent_,
+				{static_cast<std::uint64_t>(cover.next_lineage_),
+				 static_cast<std::uint64_t>(cover.next_lineage_ + 1)});
+		return children && *children == preflight.children_;
 	}
 
 	[[nodiscard]] static auto valid_direct_plan(
@@ -8022,11 +8010,11 @@ class GeneralDirectCoverBuilder final {
 				retained.current_live_arcs, std::size_t{2});
 		auto const arc_capacity =
 				committed ? grown_capacity(retained.arc_pool_capacity, *committed)
-									: std::expected<std::size_t, SupNormFailure>{
+				          : std::expected<std::size_t, SupNormFailure>{
 												std::unexpected(SupNormFailure::AccountingOverflow)};
 		auto const heap_capacity =
 				committed ? grown_capacity(retained.heap_capacity, *committed)
-									: std::expected<std::size_t, SupNormFailure>{
+				          : std::expected<std::size_t, SupNormFailure>{
 												std::unexpected(SupNormFailure::AccountingOverflow)};
 		if (!committed || !staged || !arc_capacity || !heap_capacity) {
 			return false;
@@ -8048,7 +8036,7 @@ class GeneralDirectCoverBuilder final {
 		}
 		auto phase = general_disc::implementation::checked_sum(
 				std::array{retained.working_storage_bytes, *arc_bytes, *heap_bytes,
-		               *pending_bytes, sizeof(std::size_t)});
+				           *pending_bytes, sizeof(std::size_t)});
 		if (!phase) {
 			return false;
 		}
@@ -8217,7 +8205,7 @@ class GeneralCoverCommitter final {
 				std::max(retained.memory.transition_index_bytes, sizeof(std::size_t));
 		auto phase = implementation::checked_sum(
 				std::array{retained.working_storage_bytes, *arc_bytes, *heap_bytes,
-		               *pending_bytes, sizeof(std::size_t)});
+				           *pending_bytes, sizeof(std::size_t)});
 		if (!phase) {
 			return std::unexpected(SupNormFailure::AccountingOverflow);
 		}
@@ -8261,16 +8249,17 @@ class GeneralCoverCommitter final {
 
 	[[nodiscard]] static auto plan_direct_batch(
 			general_disc_engine::Cover<Real> const& cover,
-			general_disc_engine::GeneralLoopHeadToken<Real> const& token)
+			general_disc_engine::GeneralLoopHeadPreflight<Real> const& preflight)
 			-> std::expected<GeneralActionPlan, SupNormFailure> {
 		using Builder = general_disc_engine::GeneralDirectCoverBuilder<Real>;
 		if (!Builder::valid_cover(cover) ||
-		    !Builder::valid_head_token(cover, token) ||
-		    token.disposition_ !=
+		    !Builder::valid_head_preflight(cover, preflight) ||
+		    preflight.disposition_ !=
 		        general_disc_engine::GeneralLoopHeadDisposition::Refinable) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
 		}
-		return plan_direct_batch(cover.certificate_.fingerprint(), token.retained_);
+		return plan_direct_batch(cover.certificate_.fingerprint(),
+		                         preflight.retained_);
 	}
 
 	[[nodiscard]] static auto initial_build(
@@ -8311,8 +8300,8 @@ class GeneralCoverCommitter final {
 		if (best.sample_lower_ > problem.baseline_.lower_bound) {
 			historical = SupNormWitness<Real>::dyadic_boundary(
 					DyadicAngleProvenance{best.cell_.center_numerator(),
-			                          best.cell_.denominator_power(),
-			                          best.cell_.lineage()},
+					                      best.cell_.denominator_power(),
+					                      best.cell_.lineage()},
 					best.physical_point_, rectangle_display_point(best.physical_point_),
 					best.sample_lower_);
 		}
@@ -8326,8 +8315,8 @@ class GeneralCoverCommitter final {
 		auto consumed_gap =
 				std::move(problem.baseline_.pending_gap)
 						.consume(problem.baseline_.lower_bound,
-		                 problem.baseline_.upper_bound,
-		                 problem.certificate_.fingerprint().config());
+						         problem.baseline_.upper_bound,
+						         problem.certificate_.fingerprint().config());
 		if (!consumed_gap) {
 			return std::unexpected(consumed_gap.error());
 		}
@@ -8350,7 +8339,7 @@ class GeneralCoverCommitter final {
 	[[nodiscard]] static auto empty_retained_completion(
 			general_disc_engine::PreparedGeneralProblem<Real> problem)
 			-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-	                     SupNormFailure> {
+			                 SupNormFailure> {
 		using Builder = general_disc_engine::GeneralInitialCoverBuilder<Real>;
 		if (!Builder::valid_empty_retained_problem(problem)) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
@@ -8374,7 +8363,7 @@ class GeneralCoverCommitter final {
 		auto const tail = fingerprint.tail();
 		auto const config = fingerprint.config();
 		// Stage B proved that no working coefficient remains. Preserve the sealed
-		// native enclosure so its one-shot gap authority is the only gap work
+		// native enclosure so its retained gap certificate is the only gap work
 		// reported; the applied tail remains provenance, not a second upper bound.
 		auto gap = std::move(problem.baseline_.pending_gap)
 		               .consume(problem.baseline_.lower_bound,
@@ -8437,12 +8426,12 @@ class GeneralCoverCommitter final {
 		static_assert(
 				std::is_nothrow_move_assignable_v<GeneralEvidenceCertificate<Real>>);
 
-		auto const& head = assembly.token_;
+		auto const& head = assembly.preflight_;
 		if (!Builder::valid_cover(cover) ||
-		    !Builder::valid_head_token(cover, head) ||
+		    !Builder::valid_head_preflight(cover, head) ||
 		    head.disposition_ !=
 		        general_disc_engine::GeneralLoopHeadDisposition::Refinable ||
-		    !head.split_ || !Builder::valid_split_token(cover, *head.split_) ||
+		    !head.split_ || !Builder::valid_split_preflight(cover, *head.split_) ||
 		    !Builder::valid_direct_plan(cover, assembly.plan_,
 		                                assembly.expected_)) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
@@ -8484,8 +8473,8 @@ class GeneralCoverCommitter final {
 			if (arc.sample_lower_ > historical.magnitude_lower_bound()) {
 				historical = SupNormWitness<Real>::dyadic_boundary(
 						DyadicAngleProvenance{arc.cell_.center_numerator(),
-				                          arc.cell_.denominator_power(),
-				                          arc.cell_.lineage()},
+						                      arc.cell_.denominator_power(),
+						                      arc.cell_.lineage()},
 						arc.physical_point_, rectangle_display_point(arc.physical_point_),
 						arc.sample_lower_);
 			}
@@ -8505,51 +8494,53 @@ class GeneralCoverCommitter final {
 
 	[[nodiscard]] static auto finalize_cover(
 			general_disc_engine::Cover<Real>&& cover,
-			general_disc_engine::GeneralLoopHeadToken<Real> token)
+			general_disc_engine::GeneralLoopHeadPreflight<Real> preflight)
 			-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-	                     SupNormFailure> {
+			                 SupNormFailure> {
 		using Builder = general_disc_engine::GeneralDirectCoverBuilder<Real>;
 		if (!Builder::valid_cover(cover) ||
-		    !Builder::valid_head_token(cover, token) ||
-		    token.disposition_ ==
+		    !Builder::valid_head_preflight(cover, preflight) ||
+		    preflight.disposition_ ==
 		        general_disc_engine::GeneralLoopHeadDisposition::Refinable) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
 		}
 		auto const termination =
-				token.disposition_ ==
+				preflight.disposition_ ==
 								general_disc_engine::GeneralLoopHeadDisposition::Certified
-						? SupNormTermination::CertifiedTolerance
-						: SupNormTermination::PrecisionStall;
+		        ? SupNormTermination::CertifiedTolerance
+		        : SupNormTermination::PrecisionStall;
 		auto certificate = std::move(cover.certificate_);
 		return finalize_cover_report(std::move(cover), std::move(certificate),
-		                             std::nullopt, std::move(token), termination);
+		                             std::nullopt, std::move(preflight),
+		                             termination);
 	}
 
 	[[nodiscard]] static auto rejected_direct_batch(
 			general_disc_engine::Cover<Real>&& cover,
-			general_disc_engine::GeneralLoopHeadToken<Real> token,
+			general_disc_engine::GeneralLoopHeadPreflight<Real> preflight,
 			GeneralActionPlan plan,
 			GeneralLedgerSnapshot prospective,
 			SupNormResourceEvidence resource)
 			-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-	                     SupNormFailure> {
+			                 SupNormFailure> {
 		using Builder = general_disc_engine::GeneralDirectCoverBuilder<Real>;
 		if (!Builder::valid_cover(cover) ||
-		    !Builder::valid_head_token(cover, token) ||
-		    token.disposition_ !=
+		    !Builder::valid_head_preflight(cover, preflight) ||
+		    preflight.disposition_ !=
 		        general_disc_engine::GeneralLoopHeadDisposition::Refinable ||
-		    !token.split_ || !Builder::valid_split_token(cover, *token.split_)) {
+		    !preflight.split_ ||
+		    !Builder::valid_split_preflight(cover, *preflight.split_)) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
 		}
 		auto const expected = implementation::expected_general_transition(
 				GeneralAction::DirectBatch, cover.certificate_.fingerprint(), plan,
-				token.retained_);
+				preflight.retained_);
 		if (!expected || !same_general_ledger(*expected, prospective)) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
 		}
 
 		auto certificate = GeneralEvidenceCertificate<Real>::rejected_direct_batch(
-				cover.certificate_.fingerprint(), std::move(plan), token.retained_,
+				cover.certificate_.fingerprint(), std::move(plan), preflight.retained_,
 				prospective, snapshot_general_resource(resource));
 		if (!certificate) {
 			return std::unexpected(certificate.error());
@@ -8558,7 +8549,7 @@ class GeneralCoverCommitter final {
 		return finalize_cover_report(
 				std::move(cover), std::move(*certificate),
 				std::optional<SupNormResourceEvidence>{std::move(resource)},
-				std::move(token), termination);
+				std::move(preflight), termination);
 	}
 
 	[[nodiscard]] static auto rejected_initial_build(
@@ -8567,7 +8558,7 @@ class GeneralCoverCommitter final {
 			GeneralLedgerSnapshot prospective,
 			SupNormResourceEvidence resource)
 			-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-	                     SupNormFailure> {
+			                 SupNormFailure> {
 		using Builder = general_disc_engine::GeneralInitialCoverBuilder<Real>;
 		if (!Builder::valid_problem(problem) ||
 		    !problem.certificate_.committed_snapshot()) {
@@ -8622,11 +8613,11 @@ class GeneralCoverCommitter final {
 		auto const termination = general_resource_termination(resource.kind());
 		auto const report_view =
 				GeneralReportView<Real>{.lower_bound = problem.baseline_.lower_bound,
-		                            .upper_bound = problem.baseline_.upper_bound,
-		                            .rigor = SupNormRigor::OutwardRounded,
-		                            .termination = termination,
-		                            .witness = &problem.baseline_.witness,
-		                            .gap_certificate = &*gap};
+				                        .upper_bound = problem.baseline_.upper_bound,
+				                        .rigor = SupNormRigor::OutwardRounded,
+				                        .termination = termination,
+				                        .witness = &problem.baseline_.witness,
+				                        .gap_certificate = &*gap};
 		auto finalized = GeneralReportFinalizer<Real>::finalize(
 				*certificate, reported, report_view);
 		if (!finalized) {
@@ -8658,12 +8649,12 @@ class GeneralCoverCommitter final {
 			general_disc_engine::Cover<Real>&& cover,
 			GeneralEvidenceCertificate<Real> certificate,
 			std::optional<SupNormResourceEvidence> resource,
-			general_disc_engine::GeneralLoopHeadToken<Real> token,
+			general_disc_engine::GeneralLoopHeadPreflight<Real> preflight,
 			SupNormTermination termination)
 			-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-	                     SupNormFailure> {
-		auto const lower = token.lower_bound_;
-		auto const upper = token.upper_bound_;
+			                 SupNormFailure> {
+		auto const lower = preflight.lower_bound_;
+		auto const upper = preflight.upper_bound_;
 		if (!std::isfinite(lower) || !std::isfinite(upper) || lower < Real{} ||
 		    lower > upper) {
 			return std::unexpected(SupNormFailure::InvalidEnclosure);
@@ -8694,11 +8685,11 @@ class GeneralCoverCommitter final {
 		reported.work.interval_operations += 3;
 		auto const report_view =
 				GeneralReportView<Real>{.lower_bound = lower,
-		                            .upper_bound = upper,
-		                            .rigor = SupNormRigor::OutwardRounded,
-		                            .termination = termination,
-		                            .witness = &cover.historical_witness_,
-		                            .gap_certificate = &token.gap_};
+				                        .upper_bound = upper,
+				                        .rigor = SupNormRigor::OutwardRounded,
+				                        .termination = termination,
+				                        .witness = &cover.historical_witness_,
+				                        .gap_certificate = &preflight.gap_};
 		auto finalized = GeneralReportFinalizer<Real>::finalize(
 				certificate, reported, report_view);
 		if (!finalized) {
@@ -8718,7 +8709,7 @@ class GeneralCoverCommitter final {
 				.work = SupNormWork{reported.work},
 				.memory = SupNormMemoryEvidence{reported.memory},
 				.resource_evidence = std::move(resource),
-				.gap_certificate = std::move(token.gap_),
+				.gap_certificate = std::move(preflight.gap_),
 				.adaptive_certificate = std::nullopt,
 				.general_certificate = std::move(*finalized),
 				.general_replay = replay,
@@ -8736,7 +8727,7 @@ namespace general_disc_engine {
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 [[nodiscard]] auto run_general_cover(Cover<Real>&& source)
 		-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-                     SupNormFailure> {
+		                 SupNormFailure> {
 	auto cover = std::move(source);
 	for (;;) {
 		auto head = GeneralDirectCoverBuilder<Real>::preflight(cover);
@@ -8799,7 +8790,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		DiscNormWorkLedger* ledger,
 		SupNormConfig<Real> const& config)
 		-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-                     SupNormFailure> {
+		                 SupNormFailure> {
 	auto outcome = stage_general_preparation(std::move(source_owner), source,
 	                                         ledger, config);
 	if (!outcome) {
@@ -8873,7 +8864,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		std::shared_ptr<CertifiedDiscNormInputState<Real> const> source_owner,
 		SupNormConfig<Real> const& config)
 		-> std::expected<std::shared_ptr<SupNormEnclosureState<Real> const>,
-                     SupNormFailure> {
+		                 SupNormFailure> {
 	if (!source_owner) {
 		return std::unexpected(SupNormFailure::InvalidEnclosure);
 	}
@@ -8935,18 +8926,18 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 									source->allocated_range, source->nonzero_support,
 									std::nullopt, source->nonzero_support},
 					.tail = SupNormTailEvidence<Real>{config.tail_policy(),
-			                                      config.coefficient_threshold(),
-			                                      false, 0, Real{}, Real{}},
+					                                  config.coefficient_threshold(),
+					                                  false, 0, Real{}, Real{}},
 					.witness = std::nullopt,
 					.work =
 							SupNormWork{
 									{.total_work_units = *total,
-			             .coefficient_scans = scans,
-			             .interval_operations = ledger.interval_operations,
-			             .exact_geometry_proofs = ledger.exact_geometry_proofs}},
+									 .coefficient_scans = scans,
+									 .interval_operations = ledger.interval_operations,
+									 .exact_geometry_proofs = ledger.exact_geometry_proofs}},
 					.memory =
 							SupNormMemoryEvidence{{.source_coefficient_payload_bytes =
-			                                   source->coefficient_payload_bytes}},
+							                           source->coefficient_payload_bytes}},
 					.resource_evidence = std::nullopt,
 					.gap_certificate = std::nullopt,
 					.adaptive_certificate = std::nullopt,
@@ -9010,7 +9001,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		auto point_value = std::visit(
 				[&](auto const& source_polynomial) {
 					return evaluate_native_at_rectangle(source_polynomial, *theta_zero,
-			                                        source->nonzero_support);
+					                                    source->nonzero_support);
 				},
 				polynomial);
 		if (!point_value) {
@@ -9037,7 +9028,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			if (first != 0) {
 				auto const magnitude = static_cast<std::uint64_t>(
 						first > 0 ? static_cast<std::int64_t>(first)
-											: -static_cast<std::int64_t>(first));
+						          : -static_cast<std::int64_t>(first));
 				auto power_work = power_multiplication_work(magnitude);
 				if (!power_work) {
 					return std::unexpected(power_work.error());
@@ -9070,10 +9061,10 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 
 		auto coefficient_scans = report_validation::checked_sum(
 				std::array{source->coefficient_count,
-		               config.tail_policy() == CoefficientTailPolicy::Threshold
+				           config.tail_policy() == CoefficientTailPolicy::Threshold
 		                   ? source->coefficient_count
 		                   : std::size_t{},
-		               upper->coefficient_scans});
+				           upper->coefficient_scans});
 		if (!coefficient_scans) {
 			return std::unexpected(coefficient_scans.error());
 		}
@@ -9088,7 +9079,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		}
 		auto total_work = report_validation::checked_sum(
 				std::array{*coefficient_scans, *recurrence_steps, std::size_t{1},
-		               ledger.interval_operations, ledger.exact_geometry_proofs});
+				           ledger.interval_operations, ledger.exact_geometry_proofs});
 		if (!total_work) {
 			return std::unexpected(total_work.error());
 		}
@@ -9117,7 +9108,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			auto const exact_adaptive_initial =
 					center == std::complex<Real>{} && radius == Real{1} &&
 					(source->basis == Basis::Monomial ||
-			     source->basis == Basis::Laurent) &&
+					 source->basis == Basis::Laurent) &&
 					tail->retained_support &&
 					tail->retained_support->first_exponent() >= 0;
 			auto initial = std::optional<adaptive::InitialEvidence<Real>>{};
@@ -9132,11 +9123,11 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			auto const workspace_requirement =
 					initial ? SupNormResourceRequirement::exact(
 												initial->memory().logical_workspace_peak_bytes())
-									: SupNormResourceRequirement::at_least(required_workspace);
+					        : SupNormResourceRequirement::at_least(required_workspace);
 			auto const work_requirement =
 					initial ? SupNormResourceRequirement::exact(
 												initial->work().adaptive_work_units())
-									: SupNormResourceRequirement::at_least(*initial_grid);
+					        : SupNormResourceRequirement::at_least(*initial_grid);
 			auto selected = DiscNormResourceSelector::select(
 					DiscNormResourceSelector::Requirements{
 							.workspace_peak_bytes = workspace_requirement,
@@ -9183,21 +9174,21 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 								source->allocated_range, source->nonzero_support, std::nullopt,
 								tail->retained_support},
 				.tail = SupNormTailEvidence<Real>{config.tail_policy(),
-		                                      config.coefficient_threshold(), true,
-		                                      tail->discarded_count,
-		                                      tail->discarded_l1_upper,
-		                                      tail->weighted_upper},
+				                                  config.coefficient_threshold(), true,
+				                                  tail->discarded_count,
+				                                  tail->discarded_l1_upper,
+				                                  tail->weighted_upper},
 				.witness = std::move(witness),
 				.work = SupNormWork{{.total_work_units = *total_work,
-		                         .coefficient_scans = *coefficient_scans,
-		                         .native_recurrence_steps = *recurrence_steps,
-		                         .point_evaluations = 1,
-		                         .interval_operations = ledger.interval_operations,
-		                         .exact_geometry_proofs =
-		                             ledger.exact_geometry_proofs}},
+				                     .coefficient_scans = *coefficient_scans,
+				                     .native_recurrence_steps = *recurrence_steps,
+				                     .point_evaluations = 1,
+				                     .interval_operations = ledger.interval_operations,
+				                     .exact_geometry_proofs =
+				                         ledger.exact_geometry_proofs}},
 				.memory =
 						SupNormMemoryEvidence{{.source_coefficient_payload_bytes =
-		                                   source->coefficient_payload_bytes}},
+						                           source->coefficient_payload_bytes}},
 				.resource_evidence = std::move(resource),
 				.gap_certificate = *gap,
 				.adaptive_certificate = std::nullopt,
@@ -9221,7 +9212,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 				auto value = std::visit(
 						[&](auto const& source_polynomial) {
 							return evaluate_native_at_point(source_polynomial, center,
-					                                    source->nonzero_support);
+							                                source->nonzero_support);
 						},
 						polynomial);
 				if (!value) {
@@ -9254,7 +9245,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 		if (first != 0) {
 			auto const magnitude = static_cast<std::uint64_t>(
 					first > 0 ? static_cast<std::int64_t>(first)
-										: -static_cast<std::int64_t>(first));
+					          : -static_cast<std::int64_t>(first));
 			auto offset_work = power_multiplication_work(magnitude);
 			if (!offset_work) {
 				return std::unexpected(offset_work.error());
@@ -9334,7 +9325,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	                                   : std::size_t{};
 	auto const categories =
 			std::array{coefficient_scans, recurrence_steps, point_evaluations,
-	               ledger.interval_operations, ledger.exact_geometry_proofs};
+			           ledger.interval_operations, ledger.exact_geometry_proofs};
 	auto total_work = report_validation::checked_sum(categories);
 	if (!total_work) {
 		return std::unexpected(total_work.error());
@@ -9345,8 +9336,8 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 			.center = center,
 			.radius = radius,
 			.rigor = bounds->lower_unchecked() == bounds->upper_unchecked()
-	                 ? SupNormRigor::Exact
-	                 : SupNormRigor::OutwardRounded,
+			             ? SupNormRigor::Exact
+			             : SupNormRigor::OutwardRounded,
 			.termination = SupNormTermination::AnalyticCompletion,
 			.analytic_method = method,
 			.support =
@@ -9355,20 +9346,20 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							source->allocated_range, source->nonzero_support, std::nullopt,
 							tail->retained_support},
 			.tail = SupNormTailEvidence<Real>{config.tail_policy(),
-	                                      config.coefficient_threshold(), true,
-	                                      tail->discarded_count,
-	                                      tail->discarded_l1_upper,
-	                                      tail->weighted_upper},
+			                                  config.coefficient_threshold(), true,
+			                                  tail->discarded_count,
+			                                  tail->discarded_l1_upper,
+			                                  tail->weighted_upper},
 			.witness = *witness,
 			.work =
 					SupNormWork{{.total_work_units = *total_work,
-	                     .coefficient_scans = coefficient_scans,
-	                     .native_recurrence_steps = recurrence_steps,
-	                     .point_evaluations = point_evaluations,
-	                     .interval_operations = ledger.interval_operations,
-	                     .exact_geometry_proofs = ledger.exact_geometry_proofs}},
+					             .coefficient_scans = coefficient_scans,
+					             .native_recurrence_steps = recurrence_steps,
+					             .point_evaluations = point_evaluations,
+					             .interval_operations = ledger.interval_operations,
+					             .exact_geometry_proofs = ledger.exact_geometry_proofs}},
 			.memory = SupNormMemoryEvidence{{.source_coefficient_payload_bytes =
-	                                         source->coefficient_payload_bytes}},
+			                                     source->coefficient_payload_bytes}},
 			.resource_evidence = std::nullopt,
 			.gap_certificate = *gap,
 			.adaptive_certificate = std::nullopt,

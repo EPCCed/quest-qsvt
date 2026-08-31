@@ -61,6 +61,7 @@ _PER_CASE_FIELDS = [
     "inlft_error_l2",
     "inlft_error_linf",
     "forward_error_linf",
+    "forward_reference_role",
     "gamma_count",
     "solver_response_linf",
     "unavailable_evidence",

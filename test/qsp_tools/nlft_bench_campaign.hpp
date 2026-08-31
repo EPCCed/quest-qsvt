@@ -19,7 +19,6 @@
 
 #include "config/config.hpp"
 
-#include "detail/task_runtime.hpp"
 #include "nlft.hpp"
 #include "nlft_bench_hash.hpp"
 #include "nlft_bench_io.hpp"
@@ -51,6 +50,19 @@ struct RowContext {
 #define QUEST_QSVT_BENCH_INSTRUMENTATION_KIND "none"
 #endif
 
+#ifndef QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256
+#define QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256 \
+	"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+#endif
+
+#ifndef QUEST_QSVT_BENCH_FFT_BACKEND
+#define QUEST_QSVT_BENCH_FFT_BACKEND "unknown"
+#endif
+
+#ifndef QUEST_QSVT_BENCH_HPX_VERSION
+#define QUEST_QSVT_BENCH_HPX_VERSION ""
+#endif
+
 #ifndef QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256
 #define QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256 \
 	"86b451d5c2a3d791713792da3960e528a565007597d61e2fedc964bebcd7dd75"
@@ -63,9 +75,9 @@ struct BuildDescription {
 	std::string project_version;
 	std::string fft_backend;
 	std::string instrumentation_kind;
+	std::string instrumentation_identity_sha256;
 	std::string allocator_identity_sha256;
-	bool openmp_compiled = false;
-	bool uses_openmp = false;
+	std::optional<std::string> hpx_version;
 	std::optional<BuildCutoffs> cutoffs;
 	std::uint64_t cplusplus = 0;
 };
@@ -73,29 +85,24 @@ struct BuildDescription {
 [[nodiscard]] inline auto current_build_description() -> BuildDescription {
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	constexpr auto api_generation = "0.3";
-	constexpr auto openmp_compiled = false;
 #else
 	constexpr auto api_generation = "0.4";
-#if defined(_OPENMP)
-	constexpr auto openmp_compiled = true;
-#else
-	constexpr auto openmp_compiled = false;
-#endif
 #endif
 	return BuildDescription{
 			.schema_version = std::string{k_schema_version},
 			.build_identity_sha256 = QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256,
 			.api_generation = api_generation,
 			.project_version = std::string{quest_qsvt::cmake::project_version},
-			.fft_backend = "pocketfft",
+			.fft_backend = QUEST_QSVT_BENCH_FFT_BACKEND,
 			.instrumentation_kind = QUEST_QSVT_BENCH_INSTRUMENTATION_KIND,
+			.instrumentation_identity_sha256 =
+					QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256,
 			.allocator_identity_sha256 = QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256,
-			.openmp_compiled = openmp_compiled,
-			.uses_openmp =
+			.hpx_version =
 #if defined(QUEST_QSVT_BENCH_API_0_3)
-					false,
+					std::nullopt,
 #else
-					qsp_tools::detail::task_runtime::uses_openmp(),
+					std::string{QUEST_QSVT_BENCH_HPX_VERSION},
 #endif
 			.cutoffs =
 #if defined(QUEST_QSVT_BENCH_API_0_3)
@@ -265,6 +272,9 @@ inline auto refresh_unavailable_evidence(ResultRow& row) -> void {
 	if (!row.executor.requested_workers) {
 		missing.emplace_back("executor.requested_workers");
 	}
+	if (!row.executor.hpx_version) {
+		missing.emplace_back("executor.hpx_version");
+	}
 	if (!row.executor.scheduler) {
 		missing.emplace_back("executor.scheduler");
 	}
@@ -283,11 +293,11 @@ inline auto refresh_unavailable_evidence(ResultRow& row) -> void {
 			std::array{
 					std::pair{"coefficient_cutoff", row.task_policy.coefficient_cutoff},
 					std::pair{"weiss_pointwise_cutoff",
-	                  row.task_policy.weiss_pointwise_cutoff},
+					          row.task_policy.weiss_pointwise_cutoff},
 					std::pair{"weiss_residual_pair_cutoff",
-	                  row.task_policy.weiss_residual_pair_cutoff},
+					          row.task_policy.weiss_residual_pair_cutoff},
 					std::pair{"workspace_limit_bytes",
-	                  row.task_policy.workspace_limit_bytes},
+					          row.task_policy.workspace_limit_bytes},
 					std::pair{"submitted_tasks", row.task_policy.submitted_tasks}});
 	if (!row.resource_policy.policy_id) {
 		missing.emplace_back("resource_policy.policy_id");
@@ -298,9 +308,9 @@ inline auto refresh_unavailable_evidence(ResultRow& row) -> void {
 	add_missing(
 			"resource_policy",
 			std::array{std::pair{"logical_work", row.resource_policy.logical_work},
-	               std::pair{"work_limit", row.resource_policy.work_limit},
-	               std::pair{"workspace_limit_bytes",
-	                         row.resource_policy.workspace_limit_bytes}});
+			           std::pair{"work_limit", row.resource_policy.work_limit},
+			           std::pair{"workspace_limit_bytes",
+			                     row.resource_policy.workspace_limit_bytes}});
 	add_missing(
 			"correctness",
 			std::array{
@@ -309,7 +319,10 @@ inline auto refresh_unavailable_evidence(ResultRow& row) -> void {
 					std::pair{"inlft_error_linf", row.correctness.inlft_error_linf},
 					std::pair{"forward_error_linf", row.correctness.forward_error_linf},
 					std::pair{"solver_response_linf",
-	                  row.correctness.solver_response_linf}});
+					          row.correctness.solver_response_linf}});
+	if (!row.correctness.forward_reference_role) {
+		missing.emplace_back("correctness.forward_reference_role");
+	}
 	if (!row.correctness.gamma_count) {
 		missing.emplace_back("correctness.gamma_count");
 	}
@@ -351,12 +364,12 @@ inline auto refresh_unavailable_evidence(ResultRow& row) -> void {
 			.task_policy =
 					{.coefficient_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.nlft_coefficients; }),
-	         .weiss_pointwise_cutoff = context.cutoffs.transform(
+					 .weiss_pointwise_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.weiss_pointwise; }),
-	         .weiss_residual_pair_cutoff = context.cutoffs.transform(
+					 .weiss_residual_pair_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.weiss_residual_pairs; }),
-	         .workspace_limit_bytes = std::nullopt,
-	         .submitted_tasks = std::nullopt},
+					 .workspace_limit_bytes = std::nullopt,
+					 .submitted_tasks = std::nullopt},
 			.resource_policy = context.resource_policy,
 			.correctness = {},
 			.unavailable_evidence = {},
@@ -384,6 +397,7 @@ inline auto finish_success(ResultRow& row,
 			.inlft_error_l2 = metrics.inlft_error_l2,
 			.inlft_error_linf = metrics.inlft_error_linf,
 			.forward_error_linf = metrics.forward_error_linf,
+			.forward_reference_role = metrics.forward_reference_role,
 			.gamma_count = static_cast<std::uint64_t>(metrics.gamma_count),
 			.solver_response_linf = metrics.solver_response_linf,
 	};
@@ -530,7 +544,7 @@ inline auto append_scalar_identity(std::string& encoded, scalar_type value)
 		-> void {
 	encoded +=
 			fmt::format("{:016x}{:016x}", std::bit_cast<std::uint64_t>(value.real()),
-	                std::bit_cast<std::uint64_t>(value.imag()));
+			            std::bit_cast<std::uint64_t>(value.imag()));
 }
 
 template <typename Polynomial>

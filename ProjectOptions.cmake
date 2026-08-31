@@ -52,6 +52,11 @@ macro(quest_qsvt_setup_options)
     endif ()
 
     option(quest_qsvt_ENABLE_COVERAGE "Enable coverage reporting" OFF)
+    option(
+            quest_qsvt_ENABLE_CALIPER_PROFILING
+            "Build Caliper-instrumented QSP graph profiling tools"
+            OFF
+    )
     cmake_dependent_option(
             quest_qsvt_ENABLE_GLOBAL_HARDENING
             "Attempt to push hardening options to built dependencies"
@@ -92,7 +97,6 @@ macro(quest_qsvt_setup_options)
     else ()
         option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" OFF)
     endif ()
-
     if (NOT PROJECT_IS_TOP_LEVEL OR quest_qsvt_PACKAGING_MAINTAINER_MODE)
         option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
         option(quest_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
@@ -305,6 +309,19 @@ macro(quest_qsvt_find_dependencies)
     # HPX types are part of the installed executor-aware API contract.
     find_package(HPX 1.11 CONFIG REQUIRED)
     quest_qsvt_check_hpx_graph_execution()
+
+    # Profiling is optional and remains a concrete observer at the driver edge;
+    # it does not change the statically dispatched numerical API.
+    if (quest_qsvt_ENABLE_CALIPER_PROFILING)
+        find_package(caliper CONFIG QUIET)
+        if (NOT TARGET caliper)
+            message(
+                    FATAL_ERROR
+                    "quest_qsvt_ENABLE_CALIPER_PROFILING=ON requires a usable "
+                    "Caliper package providing the 'caliper' CMake target"
+            )
+        endif ()
+    endif ()
 
     if (quest_qsvt_ENABLE_QUEST)
         # The real executor and consumer targets are the compatibility authority;

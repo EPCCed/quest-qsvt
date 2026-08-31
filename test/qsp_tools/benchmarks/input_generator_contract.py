@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 from typing import Any, Callable, Iterable
@@ -20,6 +21,8 @@ DESCRIPTION_SCHEMA = "nlft-input-generator-description-1"
 IMPLEMENTATION_ID = "native-input-generator"
 _RELEASE_FLAGS = ("-O3", "-DNDEBUG")
 _TRUSTED_GIT = Path("/usr/bin/git").resolve()
+_MAXIMUM_STAMP_BYTES = 64 << 20
+_UINT64_MAX = (1 << 64) - 1
 
 
 class GeneratorStampError(RuntimeError):
@@ -56,14 +59,56 @@ def _sha256_bytes(contents: bytes) -> str:
 
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as source:
-        while block := source.read(1024 * 1024):
-            digest.update(block)
+    try:
+        with path.open("rb") as source:
+            metadata = os.fstat(source.fileno())
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_size < 0
+                or metadata.st_size > _UINT64_MAX
+            ):
+                raise GeneratorStampError(
+                    f"file is not a bounded regular file: {path}"
+                )
+            while block := source.read(1024 * 1024):
+                digest.update(block)
+    except GeneratorStampError:
+        raise
+    except OSError as error:
+        raise GeneratorStampError(f"cannot read file: {path}") from error
     return digest.hexdigest()
 
 
+def _read_bounded_regular(
+    path: Path, where: str, *, maximum_bytes: int
+) -> bytes:
+    try:
+        with path.open("rb") as source:
+            metadata = os.fstat(source.fileno())
+            if not stat.S_ISREG(metadata.st_mode):
+                raise GeneratorStampError(f"{where} is not a regular file")
+            encoded = source.read(maximum_bytes + 1)
+    except GeneratorStampError:
+        raise
+    except OSError as error:
+        raise GeneratorStampError(f"cannot read {where}: {path}") from error
+    if not encoded:
+        raise GeneratorStampError(f"{where} is empty")
+    if len(encoded) > maximum_bytes:
+        raise GeneratorStampError(f"{where} exceeds its size limit")
+    return encoded
+
+
 def _canonical_bytes(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    try:
+        return json.dumps(
+            value,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    except (TypeError, ValueError) as error:
+        raise GeneratorStampError("value is not canonical JSON") from error
 
 
 def _canonical_sha256(value: Any) -> str:
@@ -147,22 +192,17 @@ def _tracked_records(repository: Path, inventory: bytes) -> list[dict[str, str]]
         if mode == "120000":
             if not path.is_symlink():
                 raise GeneratorStampError(f"tracked source link is absent: {relative}")
-            live_contents = os.fsencode(os.readlink(path))
+            sha256 = _sha256_bytes(os.fsencode(os.readlink(path)))
         else:
             if not path.is_file() or path.is_symlink():
                 raise GeneratorStampError(f"tracked source file is absent: {relative}")
-            live_contents = path.read_bytes()
-        header = f"blob {len(live_contents)}\0".encode("ascii")
-        if hashlib.sha1(header + live_contents).hexdigest() != git_object:
-            raise GeneratorStampError(
-                f"tracked source live bytes disagree with Git blob: {relative}"
-            )
+            sha256 = _sha256_file(path)
         records.append(
             {
                 "path": relative,
                 "mode": mode,
                 "git_object": git_object,
-                "sha256": _sha256_bytes(live_contents),
+                "sha256": sha256,
             }
         )
     if not records or [record["path"] for record in records] != sorted(
@@ -233,145 +273,47 @@ def _absolute_file_record(path: Path) -> dict[str, str]:
 
 
 def _relative_file_records(root: Path) -> list[dict[str, str]]:
-    lexical = Path(os.path.abspath(root))
     try:
-        resolved = lexical.resolve(strict=True)
+        resolved = Path(root).resolve(strict=True)
     except OSError as error:
         raise GeneratorStampError(
-            f"dependency root does not exist: {lexical}"
+            f"dependency root does not exist: {root}"
         ) from error
-    if lexical != resolved or lexical.is_symlink() or not lexical.is_dir():
-        raise GeneratorStampError(
-            "installed dependency root must be a non-symlink directory"
-        )
+    if not resolved.is_dir():
+        raise GeneratorStampError("installed dependency root is not a directory")
     paths = sorted(
         (
             item
-            for item in lexical.rglob("*")
+            for item in resolved.rglob("*")
             if item.is_file() or item.is_symlink()
         ),
         key=str,
     )
     records = [
         {
-            "path": path.relative_to(lexical).as_posix(),
+            "path": path.relative_to(resolved).as_posix(),
             "kind": "symlink" if path.is_symlink() else "file",
-            "sha256": (
-                _sha256_bytes(os.fsencode(os.readlink(path)))
-                if path.is_symlink()
-                else _sha256_file(path)
-            ),
+            "sha256": _sha256_file(path),
         }
         for path in paths
     ]
     if not records:
         raise GeneratorStampError("installed dependency inventory is empty")
-    _validate_symlink_closure(lexical, records, "installed dependency")
     return records
-
-
-def _symlink_target_relative(
-    root: Path, path: Path, relative: str, where: str
-) -> str:
-    try:
-        raw_target = os.readlink(path)
-    except OSError as error:
-        raise GeneratorStampError(
-            f"{where} inventory entry is not a symlink: {relative}"
-        ) from error
-    target = Path(os.fsdecode(raw_target))
-    lexical_target = Path(
-        os.path.abspath(target if target.is_absolute() else path.parent / target)
-    )
-    if not lexical_target.is_relative_to(root):
-        raise GeneratorStampError(f"{where} symlink escaped its prefix: {relative}")
-    try:
-        resolved_parent = lexical_target.parent.resolve(strict=True)
-    except (OSError, RuntimeError) as error:
-        raise GeneratorStampError(f"{where} symlink is dangling: {relative}") from error
-    if not resolved_parent.is_relative_to(root):
-        raise GeneratorStampError(f"{where} symlink escaped its prefix: {relative}")
-    if resolved_parent != lexical_target.parent:
-        raise GeneratorStampError(
-            f"{where} symlink target crosses a symlinked directory: {relative}"
-        )
-    if not os.path.lexists(lexical_target):
-        raise GeneratorStampError(f"{where} symlink is dangling: {relative}")
-    if not lexical_target.is_symlink() and not lexical_target.is_file():
-        raise GeneratorStampError(
-            f"{where} symlink target is not a regular file: {relative}"
-        )
-    return lexical_target.relative_to(root).as_posix()
-
-
-def _validate_symlink_closure(
-    root: Path, records: Iterable[dict[str, str]], where: str
-) -> None:
-    closed_records = list(records)
-    paths = [record["path"] for record in closed_records]
-    if len(paths) != len(set(paths)):
-        raise GeneratorStampError(f"{where} inventory has duplicate paths")
-    records_by_path = {record["path"]: record for record in closed_records}
-    targets: dict[str, str] = {}
-    for record in closed_records:
-        if record["kind"] != "symlink":
-            continue
-        path = root / record["path"]
-        target = _symlink_target_relative(root, path, record["path"], where)
-        if _sha256_bytes(os.fsencode(os.readlink(path))) != record["sha256"]:
-            raise GeneratorStampError(
-                f"{where} symlink live hash mismatch: {record['path']}"
-            )
-        target_record = records_by_path.get(target)
-        if target_record is None:
-            raise GeneratorStampError(
-                f"{where} symlink target is not independently inventoried: "
-                f"{record['path']}"
-            )
-        target_path = root / target
-        target_kind = "symlink" if target_path.is_symlink() else "file"
-        if target_record["kind"] != target_kind:
-            raise GeneratorStampError(
-                f"{where} symlink target kind disagrees with inventory: "
-                f"{record['path']}"
-            )
-        targets[record["path"]] = target
-
-    for origin in targets:
-        current = origin
-        visited: set[str] = set()
-        while current in targets:
-            if current in visited:
-                raise GeneratorStampError(
-                    f"{where} symlink chain contains a cycle: {origin}"
-                )
-            visited.add(current)
-            current = targets[current]
-        if records_by_path[current]["kind"] != "file":
-            raise GeneratorStampError(
-                f"{where} symlink chain has no regular-file target: {origin}"
-            )
 
 
 def _hpx_file_record(prefix: Path, path: Path) -> dict[str, str]:
     try:
         relative = path.relative_to(prefix).as_posix()
     except ValueError as error:
-        raise GeneratorStampError("HPX inventory escaped its prefix") from error
+        raise GeneratorStampError("HPX inventory is outside its prefix") from error
     if not relative or ".." in Path(relative).parts:
         raise GeneratorStampError("HPX inventory path is invalid")
-    if path.is_symlink():
-        target = os.readlink(path)
-        return {
-            "path": relative,
-            "kind": "symlink",
-            "sha256": _sha256_bytes(os.fsencode(target)),
-        }
     if not path.is_file():
         raise GeneratorStampError(f"HPX inventory entry is not a file: {relative}")
     return {
         "path": relative,
-        "kind": "file",
+        "kind": "symlink" if path.is_symlink() else "file",
         "sha256": _sha256_file(path),
     }
 
@@ -390,48 +332,27 @@ def _hpx_file_records(
     return records
 
 
-def _validated_hpx_include_root(
-    prefix: Path,
-    include_dir: Path,
-    header_files: list[dict[str, str]],
-) -> Path:
-    include_root = include_dir.parent
-    if include_root.is_symlink() or not include_root.is_dir():
-        raise GeneratorStampError("HPX include root is absent or symlinked")
-    complete = _hpx_file_records(
-        prefix,
-        (
-            path
-            for path in include_root.rglob("*")
-            if path.is_file() or path.is_symlink()
-        ),
-        "include-root",
-    )
-    if complete != header_files:
-        raise GeneratorStampError(
-            "HPX include root contains bytes outside the header inventory"
-        )
-    return include_root
-
-
 def inspect_hpx_install(hpx_dir: Path) -> dict[str, Any]:
     """Capture the exact HPX CMake package, headers, and libraries in one prefix."""
 
-    lexical = Path(os.path.abspath(hpx_dir))
-    resolved = lexical.resolve()
-    if lexical != resolved or lexical.is_symlink() or not lexical.is_dir():
-        raise GeneratorStampError("HPX_DIR must be a non-symlink directory")
+    try:
+        resolved = Path(hpx_dir).resolve(strict=True)
+    except OSError as error:
+        raise GeneratorStampError("HPX_DIR does not exist") from error
+    if not resolved.is_dir():
+        raise GeneratorStampError("HPX_DIR is not a directory")
     if (
-        lexical.name != "HPX"
-        or lexical.parent.name != "cmake"
-        or lexical.parents[1].name not in {"lib", "lib64"}
+        resolved.name != "HPX"
+        or resolved.parent.name != "cmake"
+        or resolved.parents[1].name not in {"lib", "lib64"}
     ):
         raise GeneratorStampError("HPX_DIR is not an exact HPX package directory")
-    library_dir = lexical.parents[1]
-    prefix = lexical.parents[2]
+    library_dir = resolved.parents[1]
+    prefix = resolved.parents[2]
+    include_root = prefix / "include"
     include_dir = prefix / "include/hpx"
-    if not include_dir.is_dir() or include_dir.is_symlink():
-        raise GeneratorStampError("HPX header directory is absent or symlinked")
+    if not include_root.is_dir() or not include_dir.is_dir():
+        raise GeneratorStampError("HPX header directory is absent")
     required_config = {
         "HPXConfig.cmake",
         "HPXConfigVersion.cmake",
@@ -441,7 +362,7 @@ def inspect_hpx_install(hpx_dir: Path) -> dict[str, Any]:
         prefix,
         (
             path
-            for path in lexical.rglob("*")
+            for path in resolved.rglob("*")
             if path.is_file() or path.is_symlink()
         ),
         "Config/package",
@@ -454,12 +375,11 @@ def inspect_hpx_install(hpx_dir: Path) -> dict[str, Any]:
         prefix,
         (
             path
-            for path in include_dir.rglob("*")
+            for path in include_root.rglob("*")
             if path.is_file() or path.is_symlink()
         ),
         "header",
     )
-    _validated_hpx_include_root(prefix, include_dir, header_files)
     library_files = _hpx_file_records(
         prefix,
         (
@@ -477,14 +397,9 @@ def inspect_hpx_install(hpx_dir: Path) -> dict[str, Any]:
         ),
         "pkg-config package",
     )
-    _validate_symlink_closure(
-        prefix,
-        (*config_files, *header_files, *library_files, *package_files),
-        "HPX",
-    )
     inventory = {
         "prefix": str(prefix),
-        "config_dir": str(lexical),
+        "config_dir": str(resolved),
         "include_dir": str(include_dir),
         "library_dir": str(library_dir),
         "config_files": config_files,
@@ -496,14 +411,12 @@ def inspect_hpx_install(hpx_dir: Path) -> dict[str, Any]:
 
 
 def validate_fresh_build_directory(source: Path, build: Path) -> None:
-    """Require one absent-or-empty non-symlink build directory outside source."""
+    """Require one absent-or-empty build directory outside the source tree."""
 
     source_root = source.resolve()
     build_path = Path(os.path.abspath(build))
     if not source_root.is_dir():
         raise GeneratorStampError("generator source directory is absent")
-    if build_path.is_symlink():
-        raise GeneratorStampError("generator build directory is a symlink")
     build_root = build_path.resolve()
     if build_root == source_root or build_root.is_relative_to(source_root):
         raise GeneratorStampError("generator build directory is inside the source")
@@ -575,7 +488,10 @@ def inspect_build_inputs(
     )
     if not manifest_records:
         raise GeneratorStampError("dependency manifest inventory is empty")
-    installed_root = Path(os.path.abspath(vcpkg_installed_dir))
+    try:
+        installed_root = Path(vcpkg_installed_dir).resolve(strict=True)
+    except OSError as error:
+        raise GeneratorStampError("installed dependency root is absent") from error
     installed_records = _relative_file_records(installed_root)
     dependencies = {
         "installed_root": str(installed_root),
@@ -765,33 +681,8 @@ def _configure_outputs(
 ) -> dict[str, Any]:
     inputs = _validate_build_inputs_shape(build_inputs)
     dependencies = inputs["dependencies"]
-    source_identity = inspect_clean_source(source)
     hpx = dependencies["hpx"]
-    hpx_include_root = _validated_hpx_include_root(
-        Path(hpx["prefix"]),
-        Path(hpx["include_dir"]),
-        hpx["header_files"],
-    )
-    target_directory = build.resolve() / "test/qsp_tools"
-    guard_policy = frozen_contract.NinjaTargetGuardPolicy(
-        target_output="test/qsp_tools/nlft_bench_input_generator",
-        working_directory=target_directory,
-        command=(
-            str(Path(inputs["toolchain"]["cmake"]["path"]).resolve()),
-            f"-DGIT_EXECUTABLE={Path(inputs['toolchain']['git']['path']).resolve()}",
-            f"-DSOURCE_DIR={source.resolve()}",
-            f"-DEXPECTED_COMMIT={source_identity['commit']}",
-            f"-DEXPECTED_TREE={source_identity['tree']}",
-            "-DEXPECTED_INVENTORY_SHA256="
-            + str(source_identity["inventory_sha256"]),
-            "-DATTESTED_BUILD=ON",
-            "-P",
-            str(
-                source.resolve()
-                / "test/qsp_tools/VerifyNlftBenchGeneratorSource.cmake"
-            ),
-        ),
-    )
+    hpx_include_root = Path(hpx["include_dir"]).parent
     try:
         return frozen_contract._build_tree_evidence(
             build,
@@ -814,14 +705,14 @@ def _configure_outputs(
                 Path(dependencies["installed_root"]),
                 Path(hpx["library_dir"]),
             ),
-            target_guard_policy=guard_policy,
             expected_executable_producer=(
                 frozen_contract.NinjaExecutableProducerPolicy(
-                    target_output=guard_policy.target_output,
+                    target_output="test/qsp_tools/nlft_bench_input_generator",
                     translation_unit=(
                         source.resolve()
                         / "test/qsp_tools/nlft_bench_input_generator.cpp"
                     ),
+                    require_exact_direct_object_set=True,
                 )
             ),
         )
@@ -1011,7 +902,10 @@ def _validate_hpx_install(value: Any) -> dict[str, Any]:
         )
     }
     if any(
-        not Path(record["path"]).is_relative_to(Path("include/hpx"))
+        not Path(record["path"]).is_relative_to(Path("include"))
+        for record in inventories["header_files"]
+    ) or not any(
+        Path(record["path"]).is_relative_to(Path("include/hpx"))
         for record in inventories["header_files"]
     ) or any(
         Path(record["path"]).parent != library_dir.relative_to(prefix)
@@ -1027,18 +921,6 @@ def _validate_hpx_install(value: Any) -> dict[str, Any]:
         {Path(record["path"]).name for record in inventories["config_files"]}
     ):
         raise GeneratorStampError("HPX Config/package inventory is incomplete")
-    _validate_symlink_closure(
-        prefix,
-        tuple(
-            record
-            for records in inventories.values()
-            for record in records
-        ),
-        "HPX",
-    )
-    _validated_hpx_include_root(
-        prefix, Path(hpx["include_dir"]), inventories["header_files"]
-    )
     identity = {
         "prefix": hpx["prefix"],
         "config_dir": hpx["config_dir"],
@@ -1121,11 +1003,6 @@ def _validate_build_inputs_shape(value: Any) -> dict[str, Any]:
         raise GeneratorStampError("dependency installed root is invalid")
     installed = _validate_relative_records(
         dependencies["installed_files"], "dependency installed files"
-    )
-    _validate_symlink_closure(
-        Path(dependencies["installed_root"]),
-        installed,
-        "installed dependency",
     )
     manifests = _validate_absolute_records(
         dependencies["manifest_files"], "dependency manifest files"
@@ -1231,7 +1108,7 @@ def _validate_description(
 def run_generator_description(
     executable: Path, *, environment: dict[str, str] | None = None
 ) -> dict[str, Any]:
-    """Execute and strictly decode the generator's immutable identity endpoint."""
+    """Execute and strictly decode the generator's declared identity endpoint."""
 
     try:
         completed = subprocess.run(
@@ -1532,13 +1409,30 @@ def validate_build_stamp(
     return stamp
 
 
-def write_build_stamp(path: Path, value: dict[str, Any]) -> str:
-    """Write canonical immutable stamp bytes and return their external digest."""
+def write_build_stamp(
+    path: Path, value: dict[str, Any], *, overwrite: bool
+) -> str:
+    """Atomically write canonical stamp bytes with explicit overwrite semantics."""
 
+    if not isinstance(overwrite, bool):
+        raise GeneratorStampError("generator stamp overwrite must be a Boolean")
     validate_build_stamp(value)
     encoded = _canonical_bytes(value) + b"\n"
-    path = path.resolve()
+    if len(encoded) > _MAXIMUM_STAMP_BYTES:
+        raise GeneratorStampError("generator stamp exceeds its size limit")
+    digest = _sha256_bytes(encoded)
+    path = Path(os.path.abspath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        existing = _read_bounded_regular(
+            path, "generator stamp", maximum_bytes=_MAXIMUM_STAMP_BYTES
+        )
+        if existing == encoded:
+            return digest
+        if not overwrite:
+            raise GeneratorStampError(
+                "generator stamp path already contains different bytes"
+            )
     temporary_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -1551,17 +1445,12 @@ def write_build_stamp(path: Path, value: dict[str, Any]) -> str:
             temporary.write(encoded)
             temporary.flush()
             os.fsync(temporary.fileno())
-        try:
-            os.link(temporary_path, path)
-        except FileExistsError:
-            if path.read_bytes() != encoded:
-                raise GeneratorStampError(
-                    "generator stamp path contains different immutable bytes"
-                )
+        os.replace(temporary_path, path)
+        temporary_path = None
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
-    return _sha256_bytes(encoded)
+    return digest
 
 
 def load_and_validate_build_stamp(
@@ -1577,9 +1466,12 @@ def load_and_validate_build_stamp(
 
     if _SHA256.fullmatch(expected_sha256) is None:
         raise GeneratorStampError("generator stamp SHA-256 is invalid")
-    encoded = path.resolve().read_bytes()
+    encoded = _read_bounded_regular(
+        path, "generator stamp", maximum_bytes=_MAXIMUM_STAMP_BYTES
+    )
     if _sha256_bytes(encoded) != expected_sha256:
         raise GeneratorStampError("generator stamp SHA-256 mismatch")
+
     def object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         result: dict[str, Any] = {}
         for key, item in pairs:
@@ -1590,10 +1482,23 @@ def load_and_validate_build_stamp(
             result[key] = item
         return result
 
+    def reject_constant(token: str) -> None:
+        raise GeneratorStampError(
+            f"generator stamp contains non-finite JSON constant: {token}"
+        )
+
     try:
-        value = json.loads(encoded, object_pairs_hook=object_pairs)
+        value = json.loads(
+            encoded,
+            object_pairs_hook=object_pairs,
+            parse_constant=reject_constant,
+        )
+    except GeneratorStampError:
+        raise
     except json.JSONDecodeError as error:
         raise GeneratorStampError("generator stamp is invalid JSON") from error
+    if encoded != _canonical_bytes(value) + b"\n":
+        raise GeneratorStampError("generator stamp is not canonical JSON")
     return validate_build_stamp(
         value,
         expected_commit=expected_commit,

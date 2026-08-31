@@ -80,6 +80,7 @@ def materialize(
     vcpkg_triplet: str,
     hpx_dir: Path,
     dependency_manifests: Iterable[Path],
+    overwrite: bool,
     jobs: int = 2,
     command_runner: Callable[[list[str], dict[str, str]], None] = _run,
 ) -> tuple[dict[str, Any], str]:
@@ -162,7 +163,9 @@ def materialize(
         build_environment=environment,
         build_jobs=jobs,
     )
-    digest = contract.write_build_stamp(stamp_path, stamp)
+    digest = contract.write_build_stamp(
+        stamp_path, stamp, overwrite=overwrite
+    )
     contract.load_and_validate_build_stamp(
         stamp_path,
         expected_sha256=digest,
@@ -193,6 +196,7 @@ def main() -> int:
     parser.add_argument("--vcpkg-triplet", required=True)
     parser.add_argument("--hpx-dir", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--overwrite", action="store_true")
     parser.add_argument(
         "--dependency-manifest", type=Path, action="append", required=True
     )
@@ -211,6 +215,7 @@ def main() -> int:
         vcpkg_installed_dir=arguments.vcpkg_installed_dir,
         vcpkg_triplet=arguments.vcpkg_triplet,
         hpx_dir=arguments.hpx_dir,
+        overwrite=arguments.overwrite,
         jobs=arguments.jobs,
         dependency_manifests=arguments.dependency_manifest,
     )

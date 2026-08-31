@@ -14,14 +14,20 @@ with `quest_qsvt_ENABLE_QUEST=OFF` must construct and test the deterministic
 core without discovering QuEST, while a QuEST-enabled build adds native
 execution without changing the circuit or transform model.
 
-QSP numerical tasking also stays behind its API boundary. `qsp_utils` can
-compile an OpenMP backend without exposing OpenMP directives through installed
-headers or requiring `-fopenmp` for template instantiation. An enabled static
-package may still carry the compiled backend's OpenMP runtime discovery and
-link requirement. A solver call opens one synchronous task session, or reuses
-the caller's active team, across certified disc-norm admission, Weiss
-completion, and NLFT. The same installed API falls back to serial execution
-when the backend is unavailable.
+QSP numerical tasking is an installed, executor-aware boundary. The caller
+supplies a concrete supported HPX executor, and one statically assembled
+future/dataflow graph spans optional Remez approximation, target preparation,
+certified disc-norm admission, Weiss completion, inverse NLFT,
+reconstruction, lowering, and report sealing. A sequenced executor preserves
+the same graph and evidence contract without starting a worker runtime; the
+build-tree drivers own a stock local HPX runtime when more than one QSP worker
+is requested.
+
+Graph observation is separately statically selected. Ordinary calls instantiate
+`NoopObserver`; a Caliper-enabled QSVT driver instantiates the same numerical
+graph with `CaliperObserver`. The run-time choice occurs once at the CLI edge,
+not inside Remez, norm, Weiss, or NLFT. Profiler support therefore does not
+replace template dispatch with virtual calls or callable erasure.
 
 ## Installed library surface
 
@@ -101,9 +107,10 @@ implementation verification device, not a supported API.
 
 The top-level configure currently discovers a wider set of packages than the
 installed backend-neutral runtime surface directly exposes. The project-wide
-dependency setup locates OpenMP, MPI, numerical and formatting libraries,
-Glaze, pocketfft, and conditionally QuEST before all leaf targets have been
-selected. The `find_package(HDF5)` and `find_package(h5pp)` calls are routed
+dependency setup locates HPX, OpenMP, MPI, numerical and formatting libraries,
+Glaze, the selected Eigen FFT backend, optional Caliper, and conditionally
+QuEST before all leaf targets have been selected. The `find_package(HDF5)` and
+`find_package(h5pp)` calls are routed
 through `quest_qsvt_find_io_dependencies()`, which is called by `src/io`,
 `test/io`, and `test/driver`. Because `src/io` is added unconditionally, a
 top-level configure still requires HDF5 and h5pp even when IO tests and QuEST
@@ -112,10 +119,11 @@ consumer dependencies, and the QuEST dependency is conditional.
 
 This is an honest build-system limitation: target architecture is more finely
 factored than configure-time discovery. It must not be read as a claim that a
-core consumer uses HDF5, Glaze, or QuEST at runtime. OpenMP, when found, is a
-compiled dependency of `qsp_utils`, not a requirement imposed by its installed
-template definitions; an enabled static export may nevertheless retain the
-runtime link edge. The backend-neutral configuration is tested with
+core consumer uses HDF5, Glaze, Caliper, or QuEST at runtime. HPX is different:
+its executor and future types are part of the installed QSP API and are a
+required package dependency. OpenMP, when found, remains the optional public
+parallel path for Pauli decomposition in `qsvt_transforms`; it is no longer the
+QSP scheduler. The backend-neutral configuration is tested with
 `quest_qsvt_ENABLE_QUEST=OFF`; making `src/io` optional is separate
 build-system work.
 

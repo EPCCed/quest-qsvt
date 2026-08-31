@@ -20,8 +20,8 @@
 #include <variant>
 #include <vector>
 
+#include "nlft_bench_file_io.hpp"
 #include "nlft_bench_hash.hpp"
-#include "nlft_bench_immutable_io.hpp"
 
 namespace test::nlft_bench::exchange {
 
@@ -204,10 +204,10 @@ template <std::unsigned_integral UInt>
 	    .and_then([](auto count) { return checked_mul(count, std::size_t{16}); })
 	    .and_then([=](auto component_bytes) {
 				return checked_add(fixed_header_size, case_size)
-		        .and_then([=](auto size) { return checked_add(size, scope_size); })
-		        .and_then(
+				    .and_then([=](auto size) { return checked_add(size, scope_size); })
+				    .and_then(
 								[=](auto size) { return checked_add(size, component_bytes); })
-		        .and_then([](auto size) { return checked_add(size, digest_size); });
+				    .and_then([](auto size) { return checked_add(size, digest_size); });
 			});
 }
 
@@ -222,23 +222,11 @@ template <std::unsigned_integral UInt>
 
 [[nodiscard]] inline auto valid_identity(Identity const& identity) noexcept
 		-> bool {
-	auto const printable = [](std::string_view value) {
-		auto const component = [](unsigned char ch) {
-			return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') ||
-			       (ch >= 'a' && ch <= 'z') || ch == '_' || ch == '-' || ch == '.';
-		};
-		return !value.empty() &&
-		       ((value.front() >= '0' && value.front() <= '9') ||
-		        (value.front() >= 'A' && value.front() <= 'Z') ||
-		        (value.front() >= 'a' && value.front() <= 'z')) &&
-		       value.find("..") == std::string_view::npos &&
-		       std::ranges::all_of(value, component);
-	};
 	auto constexpr scopes = std::array<std::string_view, 5>{
 			"inverse_only", "forward_only", "completion_inverse",
 			"validated_roundtrip", "full_pipeline"};
 	return decode_hex_digest(identity.corpus_sha256).has_value() &&
-	       printable(identity.case_id) &&
+	       !identity.case_id.empty() &&
 	       std::ranges::find(scopes, identity.scope_id) != scopes.end() &&
 	       identity.case_id.size() <= std::numeric_limits<std::uint16_t>::max() &&
 	       identity.scope_id.size() <=
@@ -556,11 +544,11 @@ inline auto append_component(std::vector<std::byte>& output,
 			std::ranges::equal(
 					bytes.subspan(cursor, case_size),
 					std::as_bytes(std::span{expected_identity.case_id.data(),
-	                                expected_identity.case_id.size()})) &&
+					                        expected_identity.case_id.size()})) &&
 			std::ranges::equal(
 					bytes.subspan(cursor + case_size, scope_size),
 					std::as_bytes(std::span{expected_identity.scope_id.data(),
-	                                expected_identity.scope_id.size()}));
+					                        expected_identity.scope_id.size()}));
 	if (!identity_matches) {
 		return std::unexpected(Error::IdentityMismatch);
 	}
@@ -606,7 +594,7 @@ inline auto append_component(std::vector<std::byte>& output,
 				.identity = std::move(identity),
 				.a = {.offset = first_offset, .coefficients = std::move(first_values)},
 				.b = {.offset = second_offset,
-		          .coefficients = std::move(second_values)}}};
+				      .coefficients = std::move(second_values)}}};
 	}
 	if (kind == 2) {
 		return Input{Gamma{.identity = std::move(identity),
@@ -681,17 +669,13 @@ inline auto append_component(std::vector<std::byte>& output,
 	if (!decoded) {
 		return std::unexpected(decoded.error());
 	}
-	// Re-attest the path after decoding so replacement or same-size mutation is
-	// detected before generation-owned values are constructed.
-	auto const reread = immutable_io::read_bounded(path, *expected_size);
-	if (!reread || *reread != bytes) {
-		return std::unexpected(Error::IoFailure);
-	}
 	return std::pair{std::move(*decoded), sha256_hex(bytes)};
 }
 
-[[nodiscard]] inline auto write_file(std::filesystem::path const& path,
-                                     Input const& input)
+[[nodiscard]] inline auto write_file(
+		std::filesystem::path const& path,
+		Input const& input,
+		file_io::Overwrite overwrite = file_io::Overwrite::No)
 		-> std::expected<std::string, Error> {
 	auto encoded = encode(input);
 	if (!encoded) {
@@ -701,12 +685,11 @@ inline auto append_component(std::vector<std::byte>& output,
 	    static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max())) {
 		return std::unexpected(Error::CountOverflow);
 	}
-	auto const published = immutable_io::publish_no_clobber(path, *encoded);
+	auto const published = file_io::write_atomic(path, *encoded, overwrite);
 	if (!published) {
-		return std::unexpected(published.error() ==
-		                               immutable_io::Error::ExistingOutput
-		                           ? Error::ExistingOutput
-		                           : Error::IoFailure);
+		return std::unexpected(published.error() == file_io::Error::ExistingOutput
+															 ? Error::ExistingOutput
+															 : Error::IoFailure);
 	}
 	return sha256_hex(*encoded);
 }

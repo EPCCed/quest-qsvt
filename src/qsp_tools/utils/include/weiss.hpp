@@ -322,8 +322,8 @@ template <typename Value,
 					}
 					auto const outcome =
 							ready.error().body_error() != nullptr
-									? graph::GraphEventOutcome::body_failure
-									: graph::GraphEventOutcome::infrastructure_failure;
+					        ? graph::GraphEventOutcome::body_failure
+					        : graph::GraphEventOutcome::infrastructure_failure;
 					context.finish(root_node, outcome);
 					if (auto* body = ready.error().body_error(); body != nullptr) {
 						return std::unexpected(std::move(*body));
@@ -332,7 +332,7 @@ template <typename Value,
 							ready.error().infrastructure_error()->kind));
 				} catch (...) {
 					context.finish(root_node,
-			                   graph::GraphEventOutcome::infrastructure_failure);
+					               graph::GraphEventOutcome::infrastructure_failure);
 					return std::unexpected(map_infrastructure_failure(
 							graph::implementation::classify_current_exception().kind));
 				}
@@ -379,8 +379,8 @@ template <typename Slots>
  */
 template <typename Rng>
 	requires(std::ranges::contiguous_range<Rng> &&
-           (complex_number<std::ranges::range_value_t<Rng>> ||
-            floating_point<std::ranges::range_value_t<Rng>>))
+	         (complex_number<std::ranges::range_value_t<Rng>> ||
+	          floating_point<std::ranges::range_value_t<Rng>>))
 auto convert_to_eigen(Rng const& rng)
 		-> Eigen::VectorX<std::ranges::range_value_t<Rng>> {
 	using value_type = std::ranges::range_value_t<Rng>;
@@ -425,7 +425,7 @@ template <graph::GraphExecutor Executor,
 		graph::NodeId root_node,
 		std::shared_ptr<InterpolationState<Scalar>> state)
 		-> graph::IndexedNodeTask<std::shared_ptr<InterpolationState<Scalar>>,
-                              Error> {
+		                          Error> {
 	using state_pointer = std::shared_ptr<InterpolationState<Scalar>>;
 	auto const blocks = pointwise_blocks(state->statuses.size());
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
@@ -441,8 +441,8 @@ template <graph::GraphExecutor Executor,
 					auto const point = state->points[static_cast<Eigen::Index>(index)];
 					state->statuses[index] =
 							std::isfinite(point.real()) && std::isfinite(point.imag())
-									? indexed_task_status{}
-									: indexed_task_status{std::unexpected(Error::NonFiniteInput)};
+					        ? indexed_task_status{}
+					        : indexed_task_status{std::unexpected(Error::NonFiniteInput)};
 				}
 				return std::monostate{};
 			});
@@ -471,7 +471,7 @@ template <graph::GraphExecutor Executor,
 		graph::NodeId root_node,
 		std::shared_ptr<InterpolationState<Scalar>> state)
 		-> graph::IndexedNodeTask<std::shared_ptr<InterpolationState<Scalar>>,
-                              Error> {
+		                          Error> {
 	using real_type = real_t<Scalar>;
 	using state_pointer = std::shared_ptr<InterpolationState<Scalar>>;
 	auto const integer_power = [](real_type base, unsigned exponent) {
@@ -515,7 +515,7 @@ template <graph::GraphExecutor Executor,
 					auto const coefficient =
 							state->fourier[fft_index] / (radial_factor * phase);
 					if (!std::isfinite(coefficient.real()) ||
-			        !std::isfinite(coefficient.imag())) {
+					    !std::isfinite(coefficient.imag())) {
 						state->statuses[index] = std::unexpected(Error::NonFiniteInput);
 					} else {
 						state->coefficients[static_cast<Eigen::Index>(index)] = coefficient;
@@ -565,11 +565,11 @@ template <graph::GraphExecutor Executor,
 	auto prepared = graph::submit_leaf(
 			context, prepare_node, graph::SemanticNode::weiss_interpolate, 0,
 			[points = std::move(points), rho,
-	     theta0]() mutable -> std::expected<state_pointer, Error> {
+			 theta0]() mutable -> std::expected<state_pointer, Error> {
 				auto const count = points.rows();
 				if (count <= 0 || count > std::numeric_limits<int>::max() ||
-		        !std::isfinite(rho) || rho <= real_t<Scalar>{} ||
-		        !std::isfinite(theta0)) {
+				    !std::isfinite(rho) || rho <= real_t<Scalar>{} ||
+				    !std::isfinite(theta0)) {
 					return std::unexpected(Error::InvalidInterpolationInput);
 				}
 				return std::make_shared<state_type>(std::move(points), rho, theta0);
@@ -582,7 +582,7 @@ template <graph::GraphExecutor Executor,
 			context, validation_planner, graph::SemanticNode::weiss_pointwise,
 			std::move(prepared_task), [context, root_node](state_pointer&& state) {
 				auto submitted = submit_interpolation_validation(context, root_node,
-		                                                     std::move(state));
+				                                                 std::move(state));
 				return std::move(submitted.task);
 			});
 	auto validated_task = graph::IndexedNodeTask<state_pointer, Error>{
@@ -615,7 +615,7 @@ template <graph::GraphExecutor Executor,
 			context, demodulation_planner, graph::SemanticNode::weiss_pointwise,
 			std::move(transformed_task), [context, root_node](state_pointer&& state) {
 				auto submitted = submit_interpolation_demodulation(context, root_node,
-		                                                       std::move(state));
+				                                                   std::move(state));
 				return std::move(submitted.task);
 			});
 	auto demodulated_task = graph::IndexedNodeTask<state_pointer, Error>{
@@ -630,7 +630,7 @@ template <graph::GraphExecutor Executor,
 				auto const first_exponent =
 						-(static_cast<int>(state->coefficients.rows()) / 2);
 				return polynomial::Laurent<Scalar>{std::move(state->coefficients),
-		                                       first_exponent};
+				                                   first_exponent};
 			});
 	return {final_node, std::move(finalized)};
 }
@@ -646,7 +646,7 @@ template <details::graph::GraphExecutor Executor, complex_number Scalar>
 	using Result = std::expected<polynomial::Laurent<Scalar>, Error>;
 	return details::protect_async_root<Result>(
 			[executor = std::move(executor), points = std::move(points), rho,
-	     theta0]() mutable -> hpx::future<Result> {
+			 theta0]() mutable -> hpx::future<Result> {
 				auto const root = details::graph::RootDescriptor{
 						.domain = std::uint64_t{0x5745495353494e54ULL},
 						.instance = static_cast<std::uint64_t>(
@@ -902,8 +902,8 @@ class CompletionReport final {
 				admission_{std::move(norm_enclosure), gap_lower_bound},
 				residual_{residual_upper_bound},
 				resources_{iterations,           final_grid_size,
-	                 peak_grid_size,       final_workspace_bytes,
-	                 peak_workspace_bytes, work},
+				           peak_grid_size,       final_workspace_bytes,
+				           peak_workspace_bytes, work},
 				termination_{termination} {}
 
 	polynomial_type factor_;
@@ -1431,7 +1431,7 @@ template <complex_number Scalar>
 	state->degree = static_cast<std::size_t>(*state->last_nonzero);
 	auto const requested_long_double =
 			std::ceil(static_cast<long double>(state->degree) /
-	              static_cast<long double>(state->gap)) +
+			          static_cast<long double>(state->gap)) +
 			1.0L;
 	if (!std::isfinite(requested_long_double) || requested_long_double < 0.0L ||
 	    requested_long_double > static_cast<long double>(std::bit_floor(
@@ -1628,7 +1628,7 @@ template <graph::GraphExecutor Executor,
 	auto interpolated = submit_interpolate_laurent(
 			context,
 			graph::NodeId{.stage = graph::StageId::completion,
-	                  .index = attempt_base + 300},
+			              .index = attempt_base + 300},
 			std::move(points), real_t<Scalar>{1}, real_t<Scalar>{});
 	auto const attach_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                       .index = attempt_base + 823};
@@ -1728,7 +1728,7 @@ template <graph::GraphExecutor Executor,
 	auto interpolated = submit_interpolate_laurent(
 			context,
 			graph::NodeId{.stage = graph::StageId::completion,
-	                  .index = attempt_base + 1100},
+			              .index = attempt_base + 1100},
 			std::move(points), real_t<Scalar>{1}, real_t<Scalar>{});
 	auto const attach_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                       .index = attempt_base + 1623};
@@ -1767,8 +1767,8 @@ template <complex_number Scalar>
 	                        : static_cast<std::size_t>(state->a->size() - 1);
 	auto const b_span =
 			state->working_b->size() == 0
-					? std::size_t{}
-					: static_cast<std::size_t>(state->working_b->size() - 1);
+	        ? std::size_t{}
+	        : static_cast<std::size_t>(state->working_b->size() - 1);
 	state->residual_radius = std::max(a_span, b_span);
 	auto const doubled_radius =
 			checked_multiply(state->residual_radius, std::size_t{2});
@@ -1852,15 +1852,32 @@ template <graph::GraphExecutor Executor,
 	auto const b_size = static_cast<std::size_t>(state->working_b->size());
 	auto const blocks =
 			residual_blocks(coefficient_count, state->residual_radius, a_size, b_size,
-	                    state->residual_pair_operations);
+			                state->residual_pair_operations);
 	auto const join_node = graph::NodeId{.stage = graph::StageId::completion,
 	                                     .index = attempt_base + 1881};
-	auto joined = graph::submit_block_specs(
+	auto joined = graph::submit_block_specs_with_metrics(
 			context, graph::StageId::completion, attempt_base + 1625,
 			graph::SemanticNode::weiss_residual, join_node,
 			graph::SemanticNode::weiss_pointwise_join,
 			graph::BlockSpec{.begin = 0, .end = coefficient_count}, blocks,
-			[](graph::BlockSpec) { return std::size_t{}; },
+			[radius = state->residual_radius, a_size,
+			 b_size](graph::BlockSpec block) noexcept -> graph::GraphEventMetrics {
+				auto pairs = std::size_t{};
+				for (auto index = block.begin; index < block.end; ++index) {
+					auto const next = checked_add(
+							pairs, residual_pair_weight(index, radius, a_size, b_size));
+					if (!next) {
+						return graph::transient_resource_metrics(0);
+					}
+					pairs = *next;
+				}
+				auto const work = checked_multiply(pairs, std::size_t{16});
+				return work ? graph::GraphEventMetrics{.logical_work = *work,
+				                                       .resource_bytes = 0,
+				                                       .has_logical_work = true,
+				                                       .has_resource_bytes = true}
+				            : graph::transient_resource_metrics(0);
+			},
 			[state](graph::BlockSpec block) -> std::expected<std::monostate, Error> {
 				for (auto index = block.begin; index < block.end; ++index) {
 					state->residual_coefficients[index] =
@@ -1880,7 +1897,7 @@ template <graph::GraphExecutor Executor,
 				using real_type = real_t<Scalar>;
 				using interval_type = quest_qsvt::intervals::interval<real_type>;
 				if (auto failure =
-		            first_indexed_failure(state->residual_coefficients)) {
+				        first_indexed_failure(state->residual_coefficients)) {
 					return std::unexpected(*failure);
 				}
 				auto rounding = quest_qsvt::intervals::scoped_rounding::create();
@@ -1894,13 +1911,13 @@ template <graph::GraphExecutor Executor,
 							quest_qsvt::intervals::square(coefficient.real) +
 							quest_qsvt::intervals::square(coefficient.imaginary));
 					if (magnitude.is_empty() ||
-			        !std::isfinite(magnitude.upper_unchecked())) {
+					    !std::isfinite(magnitude.upper_unchecked())) {
 						return std::unexpected(Error::OutwardArithmeticFailure);
 					}
 					sum += magnitude;
 				}
 				if (sum.is_empty() || !std::isfinite(sum.upper_unchecked()) ||
-		        sum.upper_unchecked() < real_type{}) {
+				    sum.upper_unchecked() < real_type{}) {
 					return std::unexpected(Error::OutwardArithmeticFailure);
 				}
 				state->residual = sum.upper_unchecked();
@@ -2006,7 +2023,7 @@ template <graph::GraphExecutor Executor,
 			std::move(evaluated_task),
 			[context, attempt_base](completion_state_pointer<Scalar>&& ready) {
 				auto submitted = submit_completion_logarithms(context, attempt_base,
-		                                                  std::move(ready));
+				                                              std::move(ready));
 				return std::move(submitted.task);
 			});
 	auto logarithms_task =
@@ -2043,7 +2060,7 @@ template <graph::GraphExecutor Executor,
 			std::move(analytic_task),
 			[context, attempt_base](completion_state_pointer<Scalar>&& ready) {
 				auto submitted = submit_completion_exponentials(context, attempt_base,
-		                                                    std::move(ready));
+				                                                std::move(ready));
 				return std::move(submitted.task);
 			});
 	auto exponentials_task =
@@ -2182,7 +2199,9 @@ template <graph::GraphExecutor Executor,
 					-> graph::NodeTask<CompletionReport<Scalar>, Error> {
 				if (ready->exact_constant) {
 					return graph::submit_leaf(
-							context, exact_node, graph::SemanticNode::weiss_certify, 0,
+							context, exact_node, graph::SemanticNode::weiss_certify,
+							graph::GraphEventMetrics{.logical_work = exact_constant_work,
+							                         .has_logical_work = true},
 							[ready = std::move(ready)]() mutable {
 								return complete_exact_constant(std::move(ready));
 							});
@@ -2217,7 +2236,7 @@ template <details::graph::GraphExecutor Executor, complex_number Scalar>
 	using Result = CompletionResult<Scalar>;
 	return details::protect_async_root<Result>(
 			[executor = std::move(executor), poly_b = std::move(poly_b), tol,
-	     config]() mutable -> hpx::future<Result> {
+			 config]() mutable -> hpx::future<Result> {
 				auto const root = details::graph::RootDescriptor{
 						.domain = std::uint64_t{0x5745495353434f4dULL},
 						.instance = static_cast<std::uint64_t>(std::max(poly_b.size(), 0)),
@@ -2255,9 +2274,9 @@ template <complex_number Scalar>
 	return details::translate_resource_exceptions(
 			[&]() -> CompletionResult<Scalar> {
 				return complete(hpx::execution::sequenced_executor{},
-		                    polynomial::Laurent<Scalar>{poly_b}, tol,
-		                    Options{config})
-		        .get();
+				                polynomial::Laurent<Scalar>{poly_b}, tol,
+				                Options{config})
+				    .get();
 			});
 }
 

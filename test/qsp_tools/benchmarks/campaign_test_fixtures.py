@@ -11,7 +11,8 @@ import campaign_validation as contract
 SCOPES = list(contract.SCOPES)
 MAIN_COMMIT = "a932e7e081ac3766cad19ad6f8f4b920c8fa7fcf"
 SERIAL_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
-CANDIDATE_COMMIT = "a073b3352f7d5f8ef4582f460485ca6e8cbf2f8e"
+# Synthetic native-HPX fixture identity; the frozen a073... commit is OpenMP 0.4.
+CANDIDATE_COMMIT = "c" * 40
 NATIVE_COMMIT = "e" * 40
 SYSTEM_ALLOCATOR_IDENTITY = contract.canonical_sha256(
     {
@@ -58,14 +59,13 @@ def _vcpkg_provenance() -> dict[str, Any]:
 
 
 def _build_provenance(task_runtime: str, marker: str) -> dict[str, Any]:
-    openmp = task_runtime == "openmp"
     runtime = None
-    if openmp:
+    if task_runtime == "hpx":
         runtime = {
-            "kind": "openmp",
-            "name": "libomp",
-            "version": "20.1.0",
-            "absolute_path": "/opt/openmp/lib/libomp.so.5",
+            "kind": "hpx",
+            "name": "HPX",
+            "version": "1.11.0",
+            "absolute_path": "/opt/hpx/lib/libhpx.so.1.11.0",
             "sha256": "9" * 64,
         }
     return {
@@ -98,12 +98,6 @@ def _build_provenance(task_runtime: str, marker: str) -> dict[str, Any]:
             "vcpkg_target_triplet": "arm64-osx",
             "dependency_manifest_dir": "/opt/campaign/dependency-manifest",
             "vcpkg_provenance": _vcpkg_provenance(),
-            "openmp_enabled": openmp,
-            "openmp_cmake_flag": (
-                "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
-                if openmp
-                else "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON"
-            ),
         },
         "runtime": runtime,
     }
@@ -120,7 +114,7 @@ def _implementation_records() -> list[dict[str, Any]]:
     return [
         {
             "id": "serial-0.3",
-            "label": "certified serial",
+            "label": "pre-HPX baseline sequenced",
             "git_commit": SERIAL_COMMIT,
             "git_dirty": False,
             "project_generation": "0.3",
@@ -137,15 +131,15 @@ def _implementation_records() -> list[dict[str, Any]]:
             },
         },
         {
-            "id": "openmp-0.4",
-            "label": "OpenMP 0.4",
+            "id": "hpx-0.4",
+            "label": "HPX 0.4 candidate",
             "git_commit": CANDIDATE_COMMIT,
             "git_dirty": False,
             "project_generation": "0.4",
             "api_generation": "0.4",
             "capabilities": {
                 "scope_contract_ids": serial_scopes,
-                "executor_kinds": ["openmp"],
+                "executor_kinds": ["sequenced", "hpx"],
                 "fft_backends": ["pocketfft"],
                 "evidence": {
                     "correctness": correctness,
@@ -181,7 +175,7 @@ def generation_capability_fixtures() -> dict[str, dict[str, Any]]:
         "native-current": {
             "git_commit": NATIVE_COMMIT,
             "scope_contract_ids": list(contract.SCOPES),
-            "executor_kinds": ["openmp"],
+            "executor_kinds": ["sequenced", "hpx"],
             "correctness": list(contract.CORRECTNESS_FIELDS),
             "resource_policy": list(contract.RESOURCE_POLICY_FIELDS),
             "task_policy": [
@@ -204,20 +198,22 @@ def _build_records() -> list[dict[str, Any]]:
             "binary_sha256": "a" * 64,
             "build_stamp_sha256": "b" * 64,
             "instrumentation_kind": "none",
+            "instrumentation_identity_sha256": "0" * 64,
             "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
             "provenance": _build_provenance("none", "a"),
         },
         {
-            "id": "openmp-pocketfft",
-            "implementation_id": "openmp-0.4",
+            "id": "hpx-pocketfft",
+            "implementation_id": "hpx-0.4",
             "fft_backend": "pocketfft",
-            "task_runtime": "openmp",
+            "task_runtime": "hpx",
             "cplusplus": 202302,
             "binary_sha256": "c" * 64,
             "build_stamp_sha256": "d" * 64,
             "instrumentation_kind": "none",
+            "instrumentation_identity_sha256": "0" * 64,
             "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
-            "provenance": _build_provenance("openmp", "c"),
+            "provenance": _build_provenance("hpx", "c"),
         },
     ]
 
@@ -229,6 +225,7 @@ def _run_records() -> list[dict[str, Any]]:
             "build_id": "serial-pocketfft",
             "executor": {
                 "kind": "sequenced",
+                "hpx_version": None,
                 "requested_workers": None,
                 "effective_workers": 1,
                 "scheduler": None,
@@ -238,24 +235,26 @@ def _run_records() -> list[dict[str, Any]]:
         },
         {
             "id": "candidate-1",
-            "build_id": "openmp-pocketfft",
+            "build_id": "hpx-pocketfft",
             "executor": {
-                "kind": "openmp",
-                "requested_workers": 1,
+                "kind": "sequenced",
+                "hpx_version": None,
+                "requested_workers": None,
                 "effective_workers": 1,
-                "scheduler": "libomp",
-                "pool": "default",
+                "scheduler": None,
+                "pool": None,
             },
             "affinity": "cpu-set:0",
         },
         {
             "id": "candidate-4",
-            "build_id": "openmp-pocketfft",
+            "build_id": "hpx-pocketfft",
             "executor": {
-                "kind": "openmp",
+                "kind": "hpx",
+                "hpx_version": "1.11.0",
                 "requested_workers": 4,
                 "effective_workers": 4,
-                "scheduler": "libomp",
+                "scheduler": "local-priority-fifo",
                 "pool": "default",
             },
             "affinity": "cpu-set:0-3",
@@ -295,7 +294,7 @@ def _comparison_records() -> list[dict[str, Any]]:
             "require_common_resource_admission": True,
         },
         {
-            "id": "raw-openmp-scaling",
+            "id": "raw-hpx-scaling",
             "reference_run_id": "candidate-1",
             "target_run_id": "candidate-4",
             "scope_contract_ids": ["inverse_only", "forward_only"],
@@ -361,6 +360,7 @@ def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
                 "binary_sha256": "0" * 64,
                 "build_stamp_sha256": "1" * 64,
                 "instrumentation_kind": "none",
+                "instrumentation_identity_sha256": "0" * 64,
                 "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
                 "provenance": _build_provenance("none", "0"),
             },
@@ -368,13 +368,14 @@ def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
                 "id": "native-current-pocketfft",
                 "implementation_id": "native-current",
                 "fft_backend": "pocketfft",
-                "task_runtime": "openmp",
+                "task_runtime": "hpx",
                 "cplusplus": 202302,
                 "binary_sha256": "e" * 64,
                 "build_stamp_sha256": "f" * 64,
                 "instrumentation_kind": "none",
+                "instrumentation_identity_sha256": "0" * 64,
                 "allocator_identity_sha256": SYSTEM_ALLOCATOR_IDENTITY,
-                "provenance": _build_provenance("openmp", "e"),
+                "provenance": _build_provenance("hpx", "e"),
             },
         ]
     )
@@ -384,6 +385,7 @@ def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
                 "build_id": "main-0.2-pocketfft",
                 "executor": {
                     "kind": "sequenced",
+                    "hpx_version": None,
                     "requested_workers": None,
                     "effective_workers": 1,
                     "scheduler": None,
@@ -395,11 +397,12 @@ def _extend_generation_matrix(manifest: dict[str, Any]) -> None:
                 "id": "native-current-1",
                 "build_id": "native-current-pocketfft",
                 "executor": {
-                    "kind": "openmp",
-                    "requested_workers": 1,
+                    "kind": "sequenced",
+                    "hpx_version": None,
+                    "requested_workers": None,
                     "effective_workers": 1,
-                    "scheduler": "libomp",
-                    "pool": "default",
+                    "scheduler": None,
+                    "pool": None,
                 },
                 "affinity": "cpu-set:0",
             },
@@ -553,6 +556,7 @@ def make_row(
     status: str | None = None,
     error_stage: str | None = None,
     error_code: str | None = None,
+    forward_reference_role: str = "mathematical_oracle",
 ) -> dict[str, Any]:
     build = next(build for build in manifest["builds"] if build["id"] == run["build_id"])
     implementation = _implementation_for_run(manifest, run)
@@ -593,12 +597,16 @@ def make_row(
             )
         if scope == "forward_only":
             correctness.update(
-                {"forward_error_linf": 4.0e-12, "gamma_count": case["degree"] + 1}
+                {
+                    "forward_error_linf": 4.0e-12,
+                    "forward_reference_role": forward_reference_role,
+                    "gamma_count": case["degree"] + 1,
+                }
             )
         if scope == "full_pipeline":
             correctness["solver_response_linf"] = 5.0e-12
     task_policy = {field: None for field in contract.TASK_POLICY_FIELDS}
-    if implementation["id"] in {"openmp-0.4", "native-current"}:
+    if implementation["id"] in {"hpx-0.4", "native-current"}:
         task_policy.update(
             {
                 "coefficient_cutoff": 2048,

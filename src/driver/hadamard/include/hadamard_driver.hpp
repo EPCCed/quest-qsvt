@@ -2,6 +2,7 @@
 
 #include "cli_driver_types.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -36,6 +37,9 @@ struct CliConfig {
 	std::optional<std::filesystem::path> output_json_path;
 	bool verbose = false;
 	bool quiet = false;
+	// Programmatic callers remain sequenced unless they explicitly request auto.
+	// The hadamard_bin command-line default supplies std::nullopt for auto.
+	std::optional<std::size_t> qsp_workers{std::size_t{1}};
 };
 
 [[nodiscard]] auto mode_label(Mode mode) -> std::string_view;

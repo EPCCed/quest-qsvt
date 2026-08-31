@@ -19,7 +19,7 @@ namespace qsp_tools::critical_point {
 
 namespace root_isolation_detail {
 /** @cond INTERNAL */
-class RootIsolationIssuer;
+class RootIsolationFactory;
 /** @endcond */
 }  // namespace root_isolation_detail
 
@@ -110,7 +110,7 @@ class RootEvidenceDomains {
 
  private:
 	/** @cond INTERNAL */
-	friend class root_isolation_detail::RootIsolationIssuer;
+	friend class root_isolation_detail::RootIsolationFactory;
 	/** @endcond */
 
 	RootEvidenceDomains(std::optional<interval_t<T>> existence,
@@ -209,7 +209,7 @@ class RootEnclosure {
 
  private:
 	/** @cond INTERNAL */
-	friend class root_isolation_detail::RootIsolationIssuer;
+	friend class root_isolation_detail::RootIsolationFactory;
 	/** @endcond */
 
 	RootEnclosure(interval_t<T> interval,
@@ -253,7 +253,7 @@ class NonIsolatedZeroRegion {
 
  private:
 	/** @cond INTERNAL */
-	friend class root_isolation_detail::RootIsolationIssuer;
+	friend class root_isolation_detail::RootIsolationFactory;
 	/** @endcond */
 
 	NonIsolatedZeroRegion(interval_t<T> interval, std::uint64_t lineage)
@@ -305,7 +305,7 @@ class UnresolvedRegion {
 
  private:
 	/** @cond INTERNAL */
-	friend class root_isolation_detail::RootIsolationIssuer;
+	friend class root_isolation_detail::RootIsolationFactory;
 	/** @endcond */
 
 	UnresolvedRegion(interval_t<T> interval,
@@ -433,7 +433,7 @@ class IsolationStatistics {
 
  private:
 	/** @cond INTERNAL */
-	friend class root_isolation_detail::RootIsolationIssuer;
+	friend class root_isolation_detail::RootIsolationFactory;
 	/** @endcond */
 
 	IsolationStatistics(
@@ -513,7 +513,7 @@ class RootIsolationReport {
 
  private:
 	/** @cond INTERNAL */
-	friend class root_isolation_detail::RootIsolationIssuer;
+	friend class root_isolation_detail::RootIsolationFactory;
 	/** @endcond */
 
 	RootIsolationReport(std::vector<RootEnclosure<T>> certified_roots,
@@ -525,8 +525,8 @@ class RootIsolationReport {
 				unresolved_regions_{std::move(unresolved_regions)},
 				statistics_{std::move(statistics)},
 				termination_{unresolved_regions_.empty()
-	                       ? IsolationTermination::Complete
-	                       : IsolationTermination::Partial} {}
+												 ? IsolationTermination::Complete
+												 : IsolationTermination::Partial} {}
 
 	std::vector<RootEnclosure<T>> certified_roots_;
 	std::vector<NonIsolatedZeroRegion<T>> zero_regions_;
@@ -537,7 +537,7 @@ class RootIsolationReport {
 
 template <interval_real T, typename Function, typename Derivative>
 	requires fallible_interval_function<Function, T> &&
-           fallible_interval_function<Derivative, T>
+	         fallible_interval_function<Derivative, T>
 [[nodiscard]] auto isolate_roots(interval_t<T> const& domain,
                                  Function function,
                                  Derivative derivative,
@@ -636,8 +636,8 @@ template <interval_real T>
 namespace root_isolation_detail {
 
 /** @cond INTERNAL */
-/** Checked non-specializable root-isolation entrypoint. */
-class RootIsolationIssuer final {
+/** Checked invariant-preserving root-isolation entrypoint. */
+class RootIsolationFactory final {
  public:
 	inline static constexpr auto run =
 			[]<interval_real T, typename Function, typename Derivative>(
@@ -647,7 +647,7 @@ class RootIsolationIssuer final {
 					RootIsolationConfig<T> const& config)
 			-> std::expected<RootIsolationReport<T>, CriticalPointError>
 		requires fallible_interval_function<Function, T> &&
-	           fallible_interval_function<Derivative, T>
+		         fallible_interval_function<Derivative, T>
 	{
 		using namespace root_isolation_detail;
 		using result_type =
@@ -660,12 +660,12 @@ class RootIsolationIssuer final {
 
 		auto const make_evidence =
 				[](std::optional<RootExistenceEvidence> existence,
-		       std::optional<RootUniquenessEvidence> uniqueness) -> RootEvidence {
+				   std::optional<RootUniquenessEvidence> uniqueness) -> RootEvidence {
 			return RootEvidence{existence, uniqueness};
 		};
 		auto const make_evidence_domains =
 				[](std::optional<interval_t<T>> existence,
-		       std::optional<interval_t<T>> uniqueness) -> RootEvidenceDomains<T> {
+				   std::optional<interval_t<T>> uniqueness) -> RootEvidenceDomains<T> {
 			return RootEvidenceDomains<T>{existence, uniqueness};
 		};
 		auto const make_root = [](interval_t<T> interval, RootEvidence evidence,
@@ -682,14 +682,14 @@ class RootIsolationIssuer final {
 		};
 		auto const make_zero_region =
 				[](interval_t<T> interval,
-		       std::uint64_t lineage) -> NonIsolatedZeroRegion<T> {
+				   std::uint64_t lineage) -> NonIsolatedZeroRegion<T> {
 			return NonIsolatedZeroRegion<T>{interval, lineage};
 		};
 		auto const make_unresolved =
 				[](interval_t<T> interval, UnresolvedReason reason,
-		       RootEvidence evidence, RootEvidenceDomains<T> evidence_domains,
-		       std::vector<ContractorProvenance> provenance, std::uint64_t lineage,
-		       std::size_t depth, std::size_t iterations) -> UnresolvedRegion<T> {
+				   RootEvidence evidence, RootEvidenceDomains<T> evidence_domains,
+				   std::vector<ContractorProvenance> provenance, std::uint64_t lineage,
+				   std::size_t depth, std::size_t iterations) -> UnresolvedRegion<T> {
 			return UnresolvedRegion<T>{interval,
 			                           reason,
 			                           std::move(evidence),
@@ -716,9 +716,9 @@ class RootIsolationIssuer final {
 		};
 		auto const merge_evidence =
 				[&](RootEvidence const& retained,
-		        RootEvidenceDomains<T> const& retained_domains,
-		        RootEvidence const& incoming,
-		        RootEvidenceDomains<T> const& incoming_domains)
+				    RootEvidenceDomains<T> const& retained_domains,
+				    RootEvidence const& incoming,
+				    RootEvidenceDomains<T> const& incoming_domains)
 				-> std::pair<RootEvidence, RootEvidenceDomains<T>> {
 			auto existence = retained.existence();
 			auto existence_domain = retained_domains.existence();
@@ -742,9 +742,9 @@ class RootIsolationIssuer final {
 		};
 		auto const make_report =
 				[&](std::vector<RootEnclosure<T>> certified_roots,
-		        std::vector<NonIsolatedZeroRegion<T>> zero_regions,
-		        std::vector<UnresolvedRegion<T>> unresolved_regions,
-		        IsolationStatistics statistics) -> RootIsolationReport<T> {
+				    std::vector<NonIsolatedZeroRegion<T>> zero_regions,
+				    std::vector<UnresolvedRegion<T>> unresolved_regions,
+				    IsolationStatistics statistics) -> RootIsolationReport<T> {
 			auto const less = [](auto const& lhs, auto const& rhs) {
 				if (lhs.interval().lower_unchecked() !=
 				    rhs.interval().lower_unchecked()) {
@@ -773,9 +773,9 @@ class RootIsolationIssuer final {
 								auto const& other_witness =
 										other.evidence_domains().existence();
 								return other_witness && other_witness->singleton() &&
-						           qi::same_interval(*witness, *other_witness) &&
-						           root.interval().contains(*witness) &&
-						           other.interval().contains(*witness);
+								       qi::same_interval(*witness, *other_witness) &&
+								       root.interval().contains(*witness) &&
+								       other.interval().contains(*witness);
 							});
 				}
 				if (duplicate == canonical_roots.end()) {
@@ -795,11 +795,11 @@ class RootIsolationIssuer final {
 						duplicate->target_width_reached() || root.target_width_reached();
 				auto const [combined_evidence, combined_domains] =
 						merge_evidence(duplicate->evidence(), duplicate->evidence_domains(),
-				                   root.evidence(), root.evidence_domains());
+						               root.evidence(), root.evidence_domains());
 				*duplicate =
 						make_root(exact_intersection, combined_evidence, combined_domains,
-				              std::move(provenance), target_width_reached,
-				              std::min(duplicate->lineage(), root.lineage()));
+						          std::move(provenance), target_width_reached,
+						          std::min(duplicate->lineage(), root.lineage()));
 			}
 			return RootIsolationReport<T>{
 					std::move(canonical_roots), std::move(zero_regions),
@@ -811,7 +811,7 @@ class RootIsolationIssuer final {
 		};
 		auto const validate_child_batch =
 				[](WorkItem<T> const& parent,
-		       std::size_t child_count) -> std::expected<void, CriticalPointError> {
+				   std::size_t child_count) -> std::expected<void, CriticalPointError> {
 			if (parent.depth == std::numeric_limits<std::size_t>::max() ||
 			    parent.iterations == std::numeric_limits<std::size_t>::max() ||
 			    child_count == 0) {
@@ -842,7 +842,7 @@ class RootIsolationIssuer final {
 					image,
 					make_evidence(localized_existence, evidence.uniqueness()),
 					make_evidence_domains(localized_existence_domain,
-			                          evidence_domains.uniqueness()),
+					                      evidence_domains.uniqueness()),
 					std::move(history),
 					lineage,
 					parent.depth + 1,
@@ -860,10 +860,10 @@ class RootIsolationIssuer final {
 		};
 		auto const append_children =
 				[&](std::vector<WorkItem<T>>& destination, WorkItem<T> const& parent,
-		        auto const& images, RootEvidence const& evidence,
-		        RootEvidenceDomains<T> const& evidence_domains,
-		        std::optional<ContractorProvenance> provenance,
-		        LineageAllocator& lineages)
+				    auto const& images, RootEvidence const& evidence,
+				    RootEvidenceDomains<T> const& evidence_domains,
+				    std::optional<ContractorProvenance> provenance,
+				    LineageAllocator& lineages)
 				-> std::expected<bool, CriticalPointError> {
 			if (auto valid = validate_child_batch(parent, images.size()); !valid) {
 				return std::unexpected(valid.error());
@@ -876,7 +876,7 @@ class RootIsolationIssuer final {
 			for (auto const& image : images) {
 				auto child =
 						make_child(parent, image, *first_lineage + index, images.size(),
-				               evidence, evidence_domains, provenance);
+						           evidence, evidence_domains, provenance);
 				if (!child) {
 					return std::unexpected(child.error());
 				}
@@ -887,11 +887,11 @@ class RootIsolationIssuer final {
 		};
 		auto const append_unresolved_children =
 				[&](std::vector<UnresolvedRegion<T>>& destination,
-		        WorkItem<T> const& parent, auto const& images,
-		        RootEvidence const& evidence,
-		        RootEvidenceDomains<T> const& evidence_domains,
-		        std::optional<ContractorProvenance> provenance,
-		        UnresolvedReason reason, LineageAllocator& lineages)
+				    WorkItem<T> const& parent, auto const& images,
+				    RootEvidence const& evidence,
+				    RootEvidenceDomains<T> const& evidence_domains,
+				    std::optional<ContractorProvenance> provenance,
+				    UnresolvedReason reason, LineageAllocator& lineages)
 				-> std::expected<bool, CriticalPointError> {
 			if (auto valid = validate_child_batch(parent, images.size()); !valid) {
 				return std::unexpected(valid.error());
@@ -904,7 +904,7 @@ class RootIsolationIssuer final {
 			for (auto const& image : images) {
 				auto child =
 						make_child(parent, image, *first_lineage + index, images.size(),
-				               evidence, evidence_domains, provenance);
+						           evidence, evidence_domains, provenance);
 				if (!child) {
 					return std::unexpected(child.error());
 				}
@@ -1058,8 +1058,8 @@ class RootIsolationIssuer final {
 
 			auto process_result =
 					[&](ContractorResult<T> result,
-			        interval_t<T> const& contractor_parent,
-			        T contractor_center) -> std::expected<bool, CriticalPointError> {
+					    interval_t<T> const& contractor_parent,
+					    T contractor_center) -> std::expected<bool, CriticalPointError> {
 				auto const provenance = result.contractor();
 				auto existence_domain = std::optional<interval_t<T>>{};
 				if (result.evidence().existence()) {
@@ -1102,7 +1102,7 @@ class RootIsolationIssuer final {
 						make_evidence_domains(existence_domain, uniqueness_domain);
 				auto const [combined_evidence, combined_domains] =
 						merge_evidence(current.evidence, current.evidence_domains,
-				                   result.evidence(), incoming_domains);
+						               result.evidence(), incoming_domains);
 				if (result.outcome() == ContractorOutcome::Rejected) {
 					return false;
 				}
@@ -1190,11 +1190,10 @@ class RootIsolationIssuer final {
 
 			auto const extended_parent = current.interval;
 			auto const extended_center = qi::midpoint(current.interval);
-			auto extended_result =
-					apply(contractor_detail::ContractorIssuer::extended_newton(
-										current.interval, extended_center, counted_function,
-										counted_derivative),
-			          ContractorProvenance::ExtendedNewton);
+			auto extended_result = apply(contractor_detail::extended_newton(
+																			 current.interval, extended_center,
+																			 counted_function, counted_derivative),
+			                             ContractorProvenance::ExtendedNewton);
 			if (!extended_result) {
 				return std::unexpected(extended_result.error());
 			}
@@ -1219,15 +1218,15 @@ class RootIsolationIssuer final {
 			auto const derivative_midpoint = qi::midpoint(*center_derivative);
 			auto const preconditioner =
 					std::isfinite(derivative_midpoint) && derivative_midpoint != T{}
-							? T{1} / derivative_midpoint
-							: T{};
+			        ? T{1} / derivative_midpoint
+			        : T{};
 			auto const krawczyk_parent = current.interval;
 			auto const krawczyk_center = qi::midpoint(current.interval);
 			auto krawczyk_result =
-					apply(contractor_detail::ContractorIssuer::krawczyk(
-										current.interval, krawczyk_center, counted_function,
-										counted_derivative, preconditioner),
-			          ContractorProvenance::Krawczyk);
+					apply(contractor_detail::krawczyk(current.interval, krawczyk_center,
+					                                  counted_function,
+					                                  counted_derivative, preconditioner),
+					      ContractorProvenance::Krawczyk);
 			if (!krawczyk_result) {
 				return std::unexpected(krawczyk_result.error());
 			}
@@ -1246,11 +1245,10 @@ class RootIsolationIssuer final {
 
 			auto const hansen_parent = current.interval;
 			auto const hansen_center = qi::midpoint(current.interval);
-			auto hansen_result =
-					apply(contractor_detail::ContractorIssuer::scalar_hansen_sengupta(
-										current.interval, hansen_center, counted_function,
-										counted_derivative),
-			          ContractorProvenance::ScalarHansenSengupta);
+			auto hansen_result = apply(contractor_detail::scalar_hansen_sengupta(
+																		 current.interval, hansen_center,
+																		 counted_function, counted_derivative),
+			                           ContractorProvenance::ScalarHansenSengupta);
 			if (!hansen_result) {
 				return std::unexpected(hansen_result.error());
 			}
@@ -1341,7 +1339,7 @@ class RootIsolationIssuer final {
 			children.reserve(images.size());
 			auto appended =
 					append_children(children, current, images, current.evidence,
-			                    current.evidence_domains, std::nullopt, lineages);
+					                current.evidence_domains, std::nullopt, lineages);
 			if (!appended) {
 				return std::unexpected(appended.error());
 			}
@@ -1358,7 +1356,7 @@ class RootIsolationIssuer final {
 	};
 
  private:
-	RootIsolationIssuer() = delete;
+	RootIsolationFactory() = delete;
 };
 /** @endcond */
 
@@ -1366,13 +1364,13 @@ class RootIsolationIssuer final {
 
 template <interval_real T, typename Function, typename Derivative>
 	requires fallible_interval_function<Function, T> &&
-           fallible_interval_function<Derivative, T>
+	         fallible_interval_function<Derivative, T>
 [[nodiscard]] auto isolate_roots(interval_t<T> const& domain,
                                  Function function,
                                  Derivative derivative,
                                  RootIsolationConfig<T> const& config)
 		-> std::expected<RootIsolationReport<T>, CriticalPointError> {
-	return root_isolation_detail::RootIsolationIssuer::run(
+	return root_isolation_detail::RootIsolationFactory::run(
 			domain, std::move(function), std::move(derivative), config);
 }
 

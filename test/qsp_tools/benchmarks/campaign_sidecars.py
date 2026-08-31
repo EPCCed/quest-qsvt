@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Pure, fail-closed mechanics for NLFT RSS and profile sidecars.
+"""Validated mechanics for reproducible NLFT RSS and profile sidecars.
 
 This module deliberately owns no subprocess policy.  The campaign runner supplies
 already captured bytes and child evidence; these functions bound, parse, validate,
-publish, re-attest, and load the resulting immutable records.
+publish, re-check, and load the resulting scientific records.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
-import errno
 import hashlib
 import json
 import math
@@ -147,7 +146,14 @@ RSS_POSTFLIGHT_ERROR_CODES: Final = frozenset(
     }
 )
 CHILD_EXECUTOR_KEYS: Final = frozenset(
-    {"kind", "requested_workers", "observed_workers"}
+    {
+        "kind",
+        "hpx_version",
+        "requested_workers",
+        "observed_workers",
+        "scheduler",
+        "pool",
+    }
 )
 AFFINITY_EVIDENCE_KEYS: Final = frozenset({"kind", "cpus"})
 CORRECTNESS_KEYS: Final = frozenset(
@@ -158,6 +164,7 @@ CORRECTNESS_EVIDENCE_KEYS: Final = (
     "inlft_error_l2",
     "inlft_error_linf",
     "forward_error_linf",
+    "forward_reference_role",
     "gamma_count",
     "solver_response_linf",
 )
@@ -169,6 +176,7 @@ ALLOCATION_TELEMETRY_KEYS: Final = frozenset(
 EXECUTOR_KEYS: Final = frozenset(
     {
         "kind",
+        "hpx_version",
         "requested_workers",
         "effective_workers",
         "scheduler",
@@ -342,7 +350,7 @@ class GnuTimeParseError(SidecarValidationError):
 
 
 class PublicationConflict(SidecarValidationError):
-    """An immutable output path already contains different bytes."""
+    """An output path already contains different canonical bytes."""
 
 
 @dataclass(frozen=True)
@@ -734,65 +742,23 @@ def select_rss_error(
     return None
 
 
-def _open_regular_nofollow(path: Path, where: str, *, max_bytes: int) -> tuple[int, os.stat_result]:
-    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+def _read_regular_file(path: Path, where: str, *, max_bytes: int) -> bytes:
+    """Read one ordinary regular file without exceeding its scientific limit."""
+
     try:
-        descriptor = os.open(path, flags)
-    except OSError as error:
-        if error.errno == errno.ELOOP:
-            raise SidecarValidationError(f"{where} must not be a symlink") from error
-        raise SidecarValidationError(f"cannot open {where} {path}: {error}") from error
-    try:
-        metadata = os.fstat(descriptor)
-        if not stat.S_ISREG(metadata.st_mode):
-            raise SidecarValidationError(f"{where} must be a regular file")
-        if metadata.st_size <= 0:
-            raise SidecarValidationError(f"{where} must be non-empty")
-        if metadata.st_size > max_bytes:
-            raise SidecarValidationError(f"{where} exceeds the byte limit")
-        return descriptor, metadata
-    except BaseException:
-        os.close(descriptor)
+        with path.open("rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise SidecarValidationError(f"{where} must be a regular file")
+            data = source.read(max_bytes + 1)
+    except SidecarValidationError:
         raise
-
-
-def _read_attested_regular(path: Path, where: str, *, max_bytes: int) -> bytes:
-    descriptor, before = _open_regular_nofollow(path, where, max_bytes=max_bytes)
-    try:
-        chunks: list[bytes] = []
-        remaining = before.st_size
-        while remaining:
-            block = os.read(descriptor, min(remaining, 1024 * 1024))
-            if not block:
-                raise SidecarValidationError(f"{where} changed while being read")
-            chunks.append(block)
-            remaining -= len(block)
-        if os.read(descriptor, 1):
-            raise SidecarValidationError(f"{where} grew while being read")
-        after = os.fstat(descriptor)
-        try:
-            path_after = os.stat(path, follow_symlinks=False)
-        except OSError as error:
-            raise SidecarValidationError(f"{where} path changed while being read") from error
-    finally:
-        os.close(descriptor)
-    identity_fields = (
-        "st_dev",
-        "st_ino",
-        "st_mode",
-        "st_nlink",
-        "st_size",
-        "st_mtime_ns",
-        "st_ctime_ns",
-    )
-    if any(getattr(before, field) != getattr(after, field) for field in identity_fields):
-        raise SidecarValidationError(f"{where} changed while being read")
-    if any(
-        getattr(before, field) != getattr(path_after, field)
-        for field in identity_fields
-    ):
-        raise SidecarValidationError(f"{where} path changed while being read")
-    return b"".join(chunks)
+    except OSError as error:
+        raise SidecarValidationError(f"cannot open {where} {path}: {error}") from error
+    if not data:
+        raise SidecarValidationError(f"{where} must be non-empty")
+    if len(data) > max_bytes:
+        raise SidecarValidationError(f"{where} exceeds the byte limit")
+    return data
 
 
 def _validate_for_publication(
@@ -803,19 +769,28 @@ def _validate_for_publication(
         validate_rss_record(record)
     elif kind == "profile":
         if artifact_root is None:
-            raise SidecarValidationError("profile publication requires an artifact root")
+            raise SidecarValidationError(
+                "profile publication requires an artifact root"
+            )
         validate_profile_record(record, artifact_root=artifact_root)
     else:
         raise SidecarValidationError("record_kind must be rss or profile")
 
 
-def publish_immutable_json(path: str | os.PathLike[str], record: Mapping[str, Any]) -> bool:
-    """Atomically publish canonical JSON without replacement.
+def publish_json(
+    path: str | os.PathLike[str],
+    record: Mapping[str, Any],
+    *,
+    overwrite: bool,
+) -> bool:
+    """Atomically publish canonical JSON with an explicit overwrite policy.
 
     ``True`` means this call published the file.  ``False`` means an identical
     canonical file already existed and was left byte-for-byte untouched.
     """
 
+    if not isinstance(overwrite, bool):
+        raise SidecarValidationError("overwrite must be a boolean")
     destination = Path(path)
     if not destination.name:
         raise SidecarValidationError("sidecar path must name a file")
@@ -836,25 +811,22 @@ def publish_immutable_json(path: str | os.PathLike[str], record: Mapping[str, An
     if len(payload) > MAX_SIDECAR_BYTES:
         raise SidecarValidationError("sidecar exceeds the byte limit")
 
-    def attest_existing() -> bool:
+    def existing_payload() -> bytes | None:
         try:
-            existing = _read_attested_regular(
-                destination, "existing immutable sidecar", max_bytes=MAX_SIDECAR_BYTES
+            return _read_regular_file(
+                destination, "existing sidecar", max_bytes=MAX_SIDECAR_BYTES
             )
         except SidecarValidationError as error:
             if isinstance(error.__cause__, FileNotFoundError):
-                return False
+                return None
             raise
-        if existing != payload:
-            raise PublicationConflict(f"immutable publication conflict at {destination}")
-        return True
 
-    try:
-        if attest_existing():
+    existing = existing_payload()
+    if existing is not None:
+        if existing == payload:
             return False
-    except SidecarValidationError as error:
-        if not isinstance(error.__cause__, FileNotFoundError):
-            raise
+        if not overwrite:
+            raise PublicationConflict(f"publication conflict at {destination}")
 
     descriptor, temporary_name = tempfile.mkstemp(
         dir=parent, prefix=f".{destination.name}.", suffix=".tmp"
@@ -865,19 +837,22 @@ def publish_immutable_json(path: str | os.PathLike[str], record: Mapping[str, An
             output.write(payload)
             output.flush()
             os.fsync(output.fileno())
-        try:
-            os.link(temporary, destination, follow_symlinks=False)
-        except FileExistsError:
-            if attest_existing():
-                return False
-            raise AssertionError("unreachable immutable publication state")
-        finally:
-            temporary.unlink(missing_ok=True)
-        directory_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        if overwrite:
+            os.replace(temporary, destination)
+        else:
+            try:
+                os.link(temporary, destination)
+            except FileExistsError as error:
+                existing = existing_payload()
+                if existing == payload:
+                    return False
+                raise PublicationConflict(
+                    f"publication conflict at {destination}"
+                ) from error
+            except OSError as error:
+                raise SidecarValidationError(
+                    f"cannot publish sidecar {destination}: {error}"
+                ) from error
         return True
     finally:
         temporary.unlink(missing_ok=True)
@@ -888,7 +863,9 @@ def _relative_artifact_path(path: Path, root: Path) -> PurePosixPath:
         try:
             relative = path.relative_to(root)
         except ValueError as error:
-            raise SidecarValidationError("profile artifact escapes artifact root") from error
+            raise SidecarValidationError(
+                "profile artifact is not within the artifact root"
+            ) from error
     else:
         relative = path
     pure = PurePosixPath(relative.as_posix())
@@ -903,104 +880,37 @@ def attest_profile_artifact(
     expected_size: int | None = None,
     expected_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Securely attest one non-empty, regular, single-link profile artifact."""
+    """Hash and size-check one non-empty regular profile artifact."""
 
     root = Path(artifact_root).absolute()
-    try:
-        root_metadata = root.lstat()
-    except OSError as error:
-        raise SidecarValidationError(f"cannot stat artifact root {root}: {error}") from error
-    if stat.S_ISLNK(root_metadata.st_mode) or not stat.S_ISDIR(root_metadata.st_mode):
-        raise SidecarValidationError("artifact root must be a non-symlink directory")
+    if not root.is_dir():
+        raise SidecarValidationError("artifact root must be a directory")
     supplied = Path(path)
     relative = _relative_artifact_path(supplied, root)
     absolute = root.joinpath(*relative.parts)
-
-    directory_flags = (
-        os.O_RDONLY
-        | getattr(os, "O_DIRECTORY", 0)
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-    )
-    file_flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
-    descriptors: list[int] = []
+    digest = hashlib.sha256()
+    observed = 0
     try:
-        try:
-            descriptors.append(os.open(root, directory_flags))
-        except OSError as error:
-            raise SidecarValidationError(
-                f"cannot securely open artifact root {root}: {error}"
-            ) from error
-        for component in relative.parts[:-1]:
-            try:
-                descriptors.append(
-                    os.open(component, directory_flags, dir_fd=descriptors[-1])
+        with absolute.open("rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise SidecarValidationError(
+                    "profile artifact must be a regular file"
                 )
-            except OSError as error:
-                if error.errno in {errno.ELOOP, errno.ENOTDIR}:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                observed += len(block)
+                if observed > UINT64_MAX:
                     raise SidecarValidationError(
-                        "profile artifact parent must not be a symlink"
-                    ) from error
-                raise SidecarValidationError(
-                    f"cannot securely open profile artifact parent {component}: {error}"
-                ) from error
-        try:
-            artifact_fd = os.open(relative.parts[-1], file_flags, dir_fd=descriptors[-1])
-        except OSError as error:
-            if error.errno == errno.ELOOP:
-                raise SidecarValidationError(
-                    "profile artifact must not be a symlink"
-                ) from error
-            raise SidecarValidationError(
-                f"cannot open profile artifact {absolute}: {error}"
-            ) from error
-        descriptors.append(artifact_fd)
-        before = os.fstat(artifact_fd)
-        if not stat.S_ISREG(before.st_mode):
-            raise SidecarValidationError("profile artifact must be a regular file")
-        if before.st_size <= 0:
-            raise SidecarValidationError("profile artifact must be non-empty")
-        if before.st_nlink != 1:
-            raise SidecarValidationError("profile artifact must be single-link")
-        digest = hashlib.sha256()
-        observed = 0
-        for block in iter(lambda: os.read(artifact_fd, 1024 * 1024), b""):
-            observed += len(block)
-            digest.update(block)
-        after = os.fstat(artifact_fd)
-        try:
-            path_after = os.stat(
-                relative.parts[-1],
-                dir_fd=descriptors[-2],
-                follow_symlinks=False,
-            )
-        except OSError as error:
-            raise SidecarValidationError(
-                "profile artifact path changed during attestation"
-            ) from error
-        identity_fields = (
-            "st_dev",
-            "st_ino",
-            "st_mode",
-            "st_nlink",
-            "st_size",
-            "st_mtime_ns",
-            "st_ctime_ns",
-        )
-        if any(getattr(before, field) != getattr(after, field) for field in identity_fields):
-            raise SidecarValidationError("profile artifact changed during attestation")
-        if any(
-            getattr(before, field) != getattr(path_after, field)
-            for field in identity_fields
-        ):
-            raise SidecarValidationError(
-                "profile artifact path changed during attestation"
-            )
-        if observed != before.st_size:
-            raise SidecarValidationError("profile artifact size changed during attestation")
-    finally:
-        for descriptor in reversed(descriptors):
-            os.close(descriptor)
+                        "profile artifact exceeds the byte limit"
+                    )
+                digest.update(block)
+    except SidecarValidationError:
+        raise
+    except OSError as error:
+        raise SidecarValidationError(
+            f"cannot open profile artifact {absolute}: {error}"
+        ) from error
+    if observed == 0:
+        raise SidecarValidationError("profile artifact must be non-empty")
 
     actual_hash = digest.hexdigest()
     if (
@@ -1011,7 +921,9 @@ def attest_profile_artifact(
     if expected_sha256 is not None:
         expected_hash = _sha256(expected_sha256, "expected profile SHA-256")
         if actual_hash != expected_hash:
-            raise SidecarValidationError("profile artifact SHA-256 disagrees with metadata")
+            raise SidecarValidationError(
+                "profile artifact SHA-256 disagrees with metadata"
+            )
     return {
         "relative_path": relative.as_posix(),
         "absolute_path": str(absolute),
@@ -1031,12 +943,29 @@ def _validate_executor(value: Any, where: str) -> dict[str, Any]:
     requested = _nullable_integer(
         executor["requested_workers"], f"{where}.requested_workers", 1
     )
+    hpx_version = executor["hpx_version"]
+    if hpx_version is not None:
+        _string(hpx_version, f"{where}.hpx_version")
     if kind == "sequenced":
         if requested is not None or effective != 1:
             raise SidecarValidationError(f"{where} sequenced workers are inconsistent")
         if executor["scheduler"] is not None or executor["pool"] is not None:
             raise SidecarValidationError(f"{where} sequenced scheduler must be null")
+        if hpx_version is not None:
+            raise SidecarValidationError(f"{where} sequenced HPX version must be null")
+    elif kind == "hpx":
+        if hpx_version is None:
+            raise SidecarValidationError(f"{where}.hpx_version must be present")
+        if requested != effective or effective < 2:
+            raise SidecarValidationError(f"{where} HPX workers are inconsistent")
+        if (
+            executor["scheduler"] != "local-priority-fifo"
+            or executor["pool"] != "default"
+        ):
+            raise SidecarValidationError(f"{where} HPX scheduler policy is unsupported")
     else:
+        if hpx_version is not None:
+            raise SidecarValidationError(f"{where} non-HPX version must be null")
         if requested is None:
             raise SidecarValidationError(f"{where}.requested_workers must be present")
         _string(executor["scheduler"], f"{where}.scheduler")
@@ -1050,8 +979,11 @@ def expected_child_executor(value: Mapping[str, Any]) -> dict[str, Any]:
     executor = _validate_executor(value, "declared executor")
     return {
         "kind": executor["kind"],
+        "hpx_version": executor["hpx_version"],
         "requested_workers": executor["requested_workers"],
         "observed_workers": executor["effective_workers"],
+        "scheduler": executor["scheduler"],
+        "pool": executor["pool"],
     }
 
 
@@ -1474,6 +1406,9 @@ def _validate_child_evidence(
         evidence["executor"], CHILD_EXECUTOR_KEYS, "RSS child_evidence.executor"
     )
     _string(child_executor["kind"], "RSS child_evidence.executor.kind")
+    child_hpx_version = child_executor["hpx_version"]
+    if child_hpx_version is not None:
+        _string(child_hpx_version, "RSS child_evidence.executor.hpx_version")
     _nullable_integer(
         child_executor["requested_workers"],
         "RSS child_evidence.executor.requested_workers",
@@ -1530,6 +1465,12 @@ def _validate_child_evidence(
             continue
         if key == "gamma_count":
             _integer(item, f"RSS child_evidence.correctness.evidence.{key}")
+        elif key == "forward_reference_role":
+            if item not in contract.FORWARD_REFERENCE_ROLES:
+                raise SidecarValidationError(
+                    "RSS child_evidence.correctness.evidence."
+                    "forward_reference_role is unsupported"
+                )
         elif (
             isinstance(item, bool)
             or not isinstance(item, (int, float))
@@ -1557,6 +1498,11 @@ def _validate_child_evidence(
                 "RSS successful case lacks required correctness evidence: "
                 + ", ".join(missing)
             )
+        forward_role = correctness_evidence["forward_reference_role"]
+        if (evidence["scope_id"] == "forward_only") != (forward_role is not None):
+            raise SidecarValidationError(
+                "RSS successful forward reference role disagrees with scope"
+            )
     unavailable = _sorted_unique_strings(
         evidence["unavailable_evidence"], "RSS child_evidence.unavailable_evidence"
     )
@@ -1574,6 +1520,9 @@ def _validate_child_evidence(
             if child_executor["requested_workers"] is None
             else []
         )
+        + (["executor.hpx_version"] if child_hpx_version is None else [])
+        + (["executor.scheduler"] if child_executor["scheduler"] is None else [])
+        + (["executor.pool"] if child_executor["pool"] is None else [])
     )
     if unavailable != expected_unavailable:
         raise SidecarValidationError(
@@ -1676,7 +1625,7 @@ def _coerce_manifest(value: Mapping[str, Any] | str | os.PathLike[str]) -> dict[
     if isinstance(value, Mapping):
         return dict(value)
     path = Path(value)
-    data = _read_attested_regular(path, "campaign manifest", max_bytes=MAX_SIDECAR_BYTES)
+    data = _read_regular_file(path, "campaign manifest", max_bytes=MAX_SIDECAR_BYTES)
     return _decode_json(data, str(path))
 
 
@@ -2229,7 +2178,9 @@ def validate_profile_record(
 
 
 def _read_sidecar(path: Path, expected_kind: str) -> dict[str, Any]:
-    data = _read_attested_regular(path, f"{expected_kind} sidecar", max_bytes=MAX_SIDECAR_BYTES)
+    data = _read_regular_file(
+        path, f"{expected_kind} sidecar", max_bytes=MAX_SIDECAR_BYTES
+    )
     record = _decode_json(data, str(path))
     if canonical_json_bytes(record) != data:
         raise SidecarValidationError(f"{path} is not canonical JSON plus newline")

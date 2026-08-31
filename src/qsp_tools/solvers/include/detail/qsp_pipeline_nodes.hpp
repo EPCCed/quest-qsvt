@@ -1,5 +1,7 @@
 #pragma once
 
+#include "qsp_pipeline.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -13,12 +15,14 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
 
+/** @cond INTERNAL */
 namespace qsp_tools::solvers::detail {
 
 template <PipelineReal Real>
@@ -671,3 +675,4 @@ template <PipelineReal Real>
 }
 
 }  // namespace qsp_tools::solvers::detail
+/** @endcond */

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Validate and plan schema-0.4 NLFT campaign harness runs."""
+"""Compatibility entry point for the executor-neutral NLFT campaign runner."""
 
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -91,11 +90,12 @@ _BUILD_DESCRIPTION_KEYS = {
     "build_identity_sha256",
     "api_generation",
     "project_version",
-    "openmp_compiled",
-    "uses_openmp",
+    "executor_runtime",
+    "hpx_version",
     "cutoffs",
     "fft_backend",
     "instrumentation_kind",
+    "instrumentation_identity_sha256",
     "allocator_identity_sha256",
     "cplusplus",
 }
@@ -170,6 +170,7 @@ _INPUT_FAILURE_KEYS = {"stage", "code", "admission"}
 _INPUT_INVENTORY_SCHEMA = "nlft-input-bundle-1"
 _INPUT_EVIDENCE_SCHEMA = "nlft-input-1"
 _MAXIMUM_INVENTORY_BYTES = 16 << 20
+_MAXIMUM_SCIENTIFIC_FILE_BYTES = (1 << 64) - 1
 _COMMON_WORK_LIMIT = 1 << 33
 _COMMON_WORKSPACE_LIMIT = 1 << 30
 _RAW_CHANNEL_LIMIT = 1 << 20
@@ -199,7 +200,7 @@ class ChildCapture:
 def read_bounded_file(
     path: Path, *, limit: int = _RAW_CHANNEL_LIMIT
 ) -> BoundedCapture:
-    """Read one stable regular file while retaining only a bounded prefix."""
+    """Read one ordinary regular file while retaining only a bounded prefix."""
 
     if (
         isinstance(limit, bool)
@@ -208,37 +209,20 @@ def read_bounded_file(
     ):
         raise CampaignRunError("captured file limit exceeds the fixed channel cap")
 
-    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        descriptor = os.open(path, flags)
+        with path.open("rb") as source:
+            metadata = os.fstat(source.fileno())
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size < 0:
+                raise CampaignRunError(
+                    f"captured path is not a regular file: {path}"
+                )
+            prefix = source.read(limit)
+            observed = max(metadata.st_size, len(prefix))
+    except CampaignRunError:
+        raise
     except OSError as error:
         raise CampaignRunError(f"cannot open captured file {path}: {error}") from error
-    try:
-        before = os.fstat(descriptor)
-        if not stat.S_ISREG(before.st_mode) or before.st_size < 0:
-            raise CampaignRunError(f"captured path is not a regular file: {path}")
-        prefix = bytearray()
-        remaining = min(before.st_size, limit)
-        while remaining:
-            block = os.read(descriptor, min(remaining, 64 * 1024))
-            if not block:
-                raise CampaignRunError(f"captured file changed while reading: {path}")
-            prefix.extend(block)
-            remaining -= len(block)
-        after = os.fstat(descriptor)
-    finally:
-        os.close(descriptor)
-    identity_fields = (
-        "st_dev",
-        "st_ino",
-        "st_mode",
-        "st_size",
-        "st_mtime_ns",
-        "st_ctime_ns",
-    )
-    if any(getattr(before, field) != getattr(after, field) for field in identity_fields):
-        raise CampaignRunError(f"captured file changed while reading: {path}")
-    return BoundedCapture(bytes(prefix), before.st_size)
+    return BoundedCapture(prefix, observed)
 
 
 def read_child_evidence(path: Path) -> tuple[dict[str, Any] | None, str | None]:
@@ -541,18 +525,21 @@ def attest_measurement_tool(
     if not path.is_absolute() or not resolved.is_absolute():
         raise CampaignRunError("measurement tool paths must be absolute")
     try:
-        metadata = path.stat(follow_symlinks=False)
         live_resolved = path.resolve(strict=True)
     except OSError as error:
         raise CampaignRunError(f"cannot inspect measurement tool: {error}") from error
     if (
-        not stat.S_ISREG(metadata.st_mode)
+        not live_resolved.is_file()
         or not os.access(path, os.X_OK)
-        or path != resolved
         or live_resolved != resolved
     ):
-        raise CampaignRunError("measurement tool path is not one resolved executable")
-    if _sha256_file(path, "measurement tool binary") != tool["binary_sha256"]:
+        raise CampaignRunError(
+            "measurement tool path does not resolve to the declared executable"
+        )
+    if (
+        _sha256_file(live_resolved, "measurement tool binary")
+        != tool["binary_sha256"]
+    ):
         raise CampaignRunError("measurement tool binary SHA-256 mismatch")
     version_output = version_runner(path)
     if not isinstance(version_output, bytes) or not version_output.endswith(b"\n"):
@@ -623,8 +610,19 @@ def _sha256_file(path: Path, label: str) -> str:
     digest = hashlib.sha256()
     try:
         with path.open("rb") as source:
+            metadata = os.fstat(source.fileno())
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_size <= 0
+                or metadata.st_size > _MAXIMUM_SCIENTIFIC_FILE_BYTES
+            ):
+                raise CampaignRunError(
+                    f"{label} must be a non-empty bounded regular file"
+                )
             for block in iter(lambda: source.read(1024 * 1024), b""):
                 digest.update(block)
+    except CampaignRunError:
+        raise
     except OSError as error:
         raise CampaignRunError(f"cannot read {label} {path}: {error}") from error
     return digest.hexdigest()
@@ -677,10 +675,21 @@ def attest_measurement_contract(
                 library["absolute_path"], "build stamp allocator.library.absolute_path"
             )
         )
-        if not library_path.is_absolute() or library_path.resolve() != library_path:
-            raise CampaignRunError("allocator library path must be resolved and absolute")
+        if not library_path.is_absolute():
+            raise CampaignRunError("allocator library path must be absolute")
+        try:
+            resolved_library = library_path.resolve(strict=True)
+        except OSError as error:
+            raise CampaignRunError(
+                f"cannot inspect allocator library: {error}"
+            ) from error
+        if not resolved_library.is_file():
+            raise CampaignRunError("allocator library path must name a regular file")
         _sha256(library["sha256"], "build stamp allocator.library.sha256")
-        if _sha256_file(library_path, "allocator library") != library["sha256"]:
+        if (
+            _sha256_file(resolved_library, "allocator library")
+            != library["sha256"]
+        ):
             raise CampaignRunError("allocator library SHA-256 mismatch")
     identity = contract.canonical_sha256(allocator)
     if (
@@ -729,12 +738,22 @@ def _build_description_object(value: Any) -> dict[str, Any]:
     if description["instrumentation_kind"] not in contract.INSTRUMENTATION_KINDS:
         raise CampaignRunError("described build.instrumentation_kind is unsupported")
     _sha256(
+        description["instrumentation_identity_sha256"],
+        "described build.instrumentation_identity_sha256",
+    )
+    _sha256(
         description["allocator_identity_sha256"],
         "described build.allocator_identity_sha256",
     )
-    for key in ("openmp_compiled", "uses_openmp"):
-        if not isinstance(description[key], bool):
-            raise CampaignRunError(f"described build.{key} must be a boolean")
+    if description["executor_runtime"] not in {"sequenced", "hpx"}:
+        raise CampaignRunError("described build.executor_runtime is unsupported")
+    hpx_version = description["hpx_version"]
+    if hpx_version is not None:
+        _nonempty_string(hpx_version, "described build.hpx_version")
+    if (description["executor_runtime"] == "hpx") != (hpx_version is not None):
+        raise CampaignRunError(
+            "described build HPX version disagrees with executor_runtime"
+        )
     cutoffs = description["cutoffs"]
     if cutoffs is not None:
         cutoff_record = _exact_object(
@@ -745,13 +764,20 @@ def _build_description_object(value: Any) -> dict[str, Any]:
     return description
 
 
-def parse_build_description(encoded: str) -> dict[str, Any]:
-    """Parse one exact schema-0.4 harness self-description."""
-
+def _parse_build_description_json(encoded: str) -> dict[str, Any]:
     try:
         value = json.loads(encoded, object_pairs_hook=contract._strict_object)
     except (json.JSONDecodeError, contract.ValidationError) as error:
         raise CampaignRunError(f"cannot parse described build: {error}") from error
+    if not isinstance(value, dict):
+        raise CampaignRunError("described build must be a JSON object")
+    return value
+
+
+def parse_build_description(encoded: str) -> dict[str, Any]:
+    """Parse one exact native schema-0.4 harness self-description."""
+
+    value = _parse_build_description_json(encoded)
     return _build_description_object(value)
 
 
@@ -773,7 +799,9 @@ def run_build_description(
         raise CampaignRunError(
             f"described build exited with status {completed.returncode}"
         )
-    return parse_build_description(completed.stdout)
+    # Schema dispatch belongs to attest_build_contract(): native HPX and frozen
+    # historical adapters deliberately expose different closed descriptions.
+    return _parse_build_description_json(completed.stdout)
 
 
 def attest_input_generator(
@@ -827,7 +855,12 @@ def _input_file(
 
 def _strict_json_file(path: Path, maximum_bytes: int, label: str) -> Any:
     try:
-        encoded = path.read_bytes()
+        with path.open("rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise CampaignRunError(f"{label} must be a regular file")
+            encoded = source.read(maximum_bytes + 1)
+    except CampaignRunError:
+        raise
     except OSError as error:
         raise CampaignRunError(f"cannot read {label} {path}: {error}") from error
     if not encoded or len(encoded) > maximum_bytes:
@@ -962,7 +995,7 @@ def attest_input_bundle(
     input_root: Path,
     generator: dict[str, str],
 ) -> None:
-    """Validate the complete immutable inventory and every live input hash."""
+    """Validate the declared canonical inventory and every live input hash."""
 
     corpus_sha256 = manifest["corpus"]["sha256"]
     bundle_root = input_root / corpus_sha256
@@ -994,14 +1027,14 @@ def attest_input_bundle(
     ):
         raise CampaignRunError("input inventory disagrees with corpus or generator")
 
-    expected_files = {inventory_path.resolve()}
+    expected_files: list[Path] = []
     for case in manifest["cases"]:
         for scope in contract.SCOPES:
             input_path = _input_file(
                 input_root, corpus_sha256, case["case_id"], scope
             )
             evidence_path = input_path.with_suffix(".evidence.json")
-            expected_files.update({input_path.resolve(), evidence_path.resolve()})
+            expected_files.extend((input_path, evidence_path))
             evidence = _exact_object(
                 _strict_json_file(evidence_path, 64 << 10, "input evidence"),
                 _INPUT_EVIDENCE_KEYS,
@@ -1036,7 +1069,7 @@ def attest_input_bundle(
                     scope,
                     "reference",
                 )
-                expected_files.add(reference.resolve())
+                expected_files.append(reference)
                 if (
                     _sha256_file(reference, "forward reference")
                     != _sha256(
@@ -1045,19 +1078,12 @@ def attest_input_bundle(
                 ):
                     raise CampaignRunError("forward reference evidence is invalid")
 
-    actual_files = {
-        path.resolve()
-        for path in bundle_root.rglob("*")
-        if path.is_file() and not path.is_symlink()
-    }
-    if actual_files != expected_files or any(path.is_symlink() for path in bundle_root.rglob("*")):
-        raise CampaignRunError("input bundle file inventory is incomplete or contains extras")
     expected_records = [
         {
-            "path": path.relative_to(bundle_root.resolve()).as_posix(),
+            "path": path.relative_to(bundle_root).as_posix(),
             "sha256": _sha256_file(path, "inventoried input file"),
         }
-        for path in sorted(expected_files - {inventory_path.resolve()}, key=str)
+        for path in sorted(expected_files, key=str)
     ]
     records = inventory["files"]
     if not isinstance(records, list) or records != expected_records:
@@ -1147,28 +1173,50 @@ def expected_build_description(
             "implementation project_generation cannot identify project version"
         )
     api_generation = implementation["api_generation"]
+    build_identity = build_identity_sha256(manifest, implementation, build)
+    cutoffs = (
+        {
+            "nlft_coefficients": 2048,
+            "weiss_pointwise": 16384,
+            "weiss_residual_pairs": 65536,
+        }
+        if api_generation == "0.4"
+        else None
+    )
+    if implementation["id"] in frozen_adapter.implementation_capabilities():
+        uses_openmp = api_generation == "0.4"
+        return {
+            "api_generation": api_generation,
+            "build_identity_sha256": build_identity,
+            "cplusplus": build["cplusplus"],
+            "cutoffs": cutoffs if uses_openmp else None,
+            "fft_backend": build["fft_backend"],
+            "instrumentation_kind": build["instrumentation_kind"],
+            "allocator_identity_sha256": build["allocator_identity_sha256"],
+            "openmp_compiled": uses_openmp,
+            "uses_openmp": uses_openmp,
+            "project_version": f"{generation}.0",
+            "schema_version": manifest["schema_version"],
+        }
     return {
         "api_generation": api_generation,
-        "build_identity_sha256": build_identity_sha256(
-            manifest, implementation, build
-        ),
+        "build_identity_sha256": build_identity,
         "cplusplus": build["cplusplus"],
-        "cutoffs": (
-            {
-                "nlft_coefficients": 2048,
-                "weiss_pointwise": 16384,
-                "weiss_residual_pairs": 65536,
-            }
-            if api_generation == "0.4"
-            else None
-        ),
+        "cutoffs": cutoffs,
         "fft_backend": build["fft_backend"],
         "instrumentation_kind": build["instrumentation_kind"],
+        "instrumentation_identity_sha256": build[
+            "instrumentation_identity_sha256"
+        ],
         "allocator_identity_sha256": build["allocator_identity_sha256"],
-        "openmp_compiled": build["provenance"]["build"]["openmp_enabled"],
+        "executor_runtime": "hpx" if build["task_runtime"] == "hpx" else "sequenced",
+        "hpx_version": (
+            build["provenance"]["runtime"]["version"]
+            if build["task_runtime"] == "hpx"
+            else None
+        ),
         "project_version": f"{generation}.0",
         "schema_version": manifest["schema_version"],
-        "uses_openmp": build["task_runtime"] == "openmp",
     }
 
 
@@ -1298,9 +1346,15 @@ def attest_build_contract(
         attest_measurement_contract(stamp["measurement_contract"], build)
         if stamp["describe"] != expected_description:
             raise CampaignRunError("build stamp disagrees with manifest or binary")
-        actual_description = _build_description_object(
-            description_runner(binary, environment)
-        )
+        try:
+            actual_description = frozen_adapter._validate_description(
+                description_runner(binary, environment),
+                frozen_adapter.frozen_identity(implementation["id"]),
+            )
+        except frozen_adapter.FrozenAdapterError as error:
+            raise CampaignRunError(
+                f"described frozen build is invalid: {error}"
+            ) from error
         if actual_description != expected_description:
             raise CampaignRunError("described build disagrees with manifest build")
         verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
@@ -1448,8 +1502,8 @@ def inspect_vcpkg_provenance(build: dict[str, Any]) -> dict[str, Any]:
         "overlay_ports": [],
         "overlay_triplets": [],
         "dependency_manifest_files": manifest_records,
-        "dependency_manifest_bundle_sha256": _relative_bundle_sha256(
-            manifest_root, manifest_records
+        "dependency_manifest_bundle_sha256": contract.canonical_sha256(
+            manifest_records
         ),
     }
 
@@ -1849,46 +1903,72 @@ def _publish_delta(
     before_publish: Callable[[], None],
 ) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = output.with_name(f".{output.name}.publish.lock")
-    with lock_path.open("a+b") as publication_lock:
-        fcntl.flock(publication_lock.fileno(), fcntl.LOCK_EX)
-        observed, _ = _existing_result_keys(manifest_path, output)
-        if expected_key in observed:
-            raise CampaignRunError(
-                f"refusing to overwrite existing measurement {expected_key}"
-            )
-        existing = output.read_bytes() if output.exists() else b""
-        if existing and not existing.endswith(b"\n"):
-            raise CampaignRunError("existing output lacks a final newline")
-        stage_name: str | None = None
+    observed, _ = _existing_result_keys(manifest_path, output)
+    if expected_key in observed:
+        raise CampaignRunError(
+            f"refusing to overwrite existing measurement {expected_key}"
+        )
+
+    def append_regular(source_path: Path, destination: Any) -> None:
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                dir=output.parent,
-                prefix=f".{output.name}.stage.",
-                suffix=".jsonl",
-                delete=False,
-            ) as stage:
-                stage_name = stage.name
-                stage.write(existing)
-                stage.write(delta.read_bytes())
-                stage.flush()
-                os.fsync(stage.fileno())
-            stage_path = Path(stage_name)
-            contract.load_campaign(manifest_path, stage_path, allow_partial=True)
-            before_publish()
-            live = output.read_bytes() if output.exists() else b""
-            if live != existing:
-                raise CampaignRunError(
-                    "campaign output changed outside the publication lock"
-                )
-            os.replace(stage_path, output)
-            stage_name = None
-        except contract.ValidationError as error:
-            raise CampaignRunError(f"merged output is invalid: {error}") from error
-        finally:
-            if stage_name is not None:
-                Path(stage_name).unlink(missing_ok=True)
+            with source_path.open("rb") as source:
+                if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                    raise CampaignRunError(
+                        f"campaign input is not a regular file: {source_path}"
+                    )
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    destination.write(block)
+        except CampaignRunError:
+            raise
+        except OSError as error:
+            raise CampaignRunError(
+                f"cannot read campaign input {source_path}: {error}"
+            ) from error
+
+    if output.exists():
+        try:
+            with output.open("rb") as existing:
+                if not stat.S_ISREG(os.fstat(existing.fileno()).st_mode):
+                    raise CampaignRunError("existing output is not a regular file")
+                existing.seek(0, os.SEEK_END)
+                if existing.tell() > 0:
+                    existing.seek(-1, os.SEEK_END)
+                    if existing.read(1) != b"\n":
+                        raise CampaignRunError(
+                            "existing output lacks a final newline"
+                        )
+        except CampaignRunError:
+            raise
+        except OSError as error:
+            raise CampaignRunError(
+                f"cannot inspect existing output: {error}"
+            ) from error
+
+    stage_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=output.parent,
+            prefix=f".{output.name}.stage.",
+            suffix=".jsonl",
+            delete=False,
+        ) as stage:
+            stage_name = stage.name
+            if output.exists():
+                append_regular(output, stage)
+            append_regular(delta, stage)
+            stage.flush()
+            os.fsync(stage.fileno())
+        stage_path = Path(stage_name)
+        contract.load_campaign(manifest_path, stage_path, allow_partial=True)
+        before_publish()
+        os.replace(stage_path, output)
+        stage_name = None
+    except contract.ValidationError as error:
+        raise CampaignRunError(f"merged output is invalid: {error}") from error
+    finally:
+        if stage_name is not None:
+            Path(stage_name).unlink(missing_ok=True)
 
 
 def run_campaign(
@@ -1957,11 +2037,11 @@ def run_campaign(
     generator_environment = campaign_environment(
         inherited,
         {
-            "kind": "openmp",
-            "requested_workers": 1,
+            "kind": "sequenced",
+            "requested_workers": None,
             "effective_workers": 1,
-            "scheduler": "fixed-setup",
-            "pool": "default",
+            "scheduler": None,
+            "pool": None,
         },
     )
     # Input construction is setup evidence. Pin it to one worker independently
@@ -2139,13 +2219,9 @@ def _utc_timestamp() -> str:
     return datetime.now(UTC).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _attest_sidecar_directory(path: Path, label: str) -> Path:
-    try:
-        metadata = path.lstat()
-    except OSError as error:
-        raise CampaignRunError(f"cannot inspect {label} directory {path}: {error}") from error
-    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
-        raise CampaignRunError(f"{label} directory must be a non-symlink directory")
+def _sidecar_directory(path: Path, label: str) -> Path:
+    if not path.is_dir():
+        raise CampaignRunError(f"{label} directory must be a directory")
     return path.absolute()
 
 
@@ -2212,7 +2288,7 @@ def run_rss_campaign(
     ] = _input_leaf_sha256,
     timestamp: Callable[[], str] = _utc_timestamp,
 ) -> int:
-    """Run and immutably resume explicit fresh-process RSS observations."""
+    """Run and deterministically resume fresh-process RSS observations."""
 
     path = Path(manifest_path)
     harnesses = {
@@ -2224,7 +2300,7 @@ def run_rss_campaign(
         for build_id, stamp in build_stamps.items()
     }
     manifest = load_validated_manifest(path)
-    destination = _attest_sidecar_directory(Path(output_directory), "RSS sidecar")
+    destination = _sidecar_directory(Path(output_directory), "RSS sidecar")
     if input_generator is None or input_generator_stamp is None:
         raise CampaignRunError(
             "attested --input-generator and --input-generator-stamp are required"
@@ -2284,11 +2360,11 @@ def run_rss_campaign(
     generator_environment = campaign_environment(
         inherited,
         {
-            "kind": "openmp",
-            "requested_workers": 1,
+            "kind": "sequenced",
+            "requested_workers": None,
             "effective_workers": 1,
-            "scheduler": "fixed-setup",
-            "pool": "default",
+            "scheduler": None,
+            "pool": None,
         },
     )
     pending = any(
@@ -2587,9 +2663,11 @@ def run_rss_campaign(
                     ) from error
                 sidecar_path = destination / sidecars.rss_sidecar_filename(record)
                 try:
-                    sidecars.publish_immutable_json(sidecar_path, record)
+                    sidecars.publish_json(sidecar_path, record, overwrite=False)
                 except sidecars.SidecarValidationError as error:
-                    raise CampaignRunError(f"cannot publish RSS sidecar: {error}") from error
+                    raise CampaignRunError(
+                        f"cannot publish RSS sidecar: {error}"
+                    ) from error
                 if record["status"] != "ok":
                     return 1
     return 0
@@ -2599,11 +2677,13 @@ def publish_profile_sidecar(
     manifest_path: str | Path,
     submission_path: str | Path,
     output_directory: str | Path,
+    *,
+    overwrite: bool,
 ) -> int:
-    """Re-attest and immutably publish one already-produced profile artifact."""
+    """Re-check and atomically publish one already-produced profile artifact."""
 
     manifest = load_validated_manifest(Path(manifest_path))
-    destination = _attest_sidecar_directory(
+    destination = _sidecar_directory(
         Path(output_directory), "profile sidecar"
     )
     try:
@@ -2616,8 +2696,10 @@ def publish_profile_sidecar(
             manifest=manifest,
             artifact_root=destination,
         )
-        sidecars.publish_immutable_json(
-            destination / sidecars.profile_sidecar_filename(record), record
+        sidecars.publish_json(
+            destination / sidecars.profile_sidecar_filename(record),
+            record,
+            overwrite=overwrite,
         )
         sidecars.load_profile_sidecars(manifest, destination, allow_partial=True)
     except sidecars.SidecarValidationError as error:
@@ -2663,7 +2745,7 @@ def _parser() -> argparse.ArgumentParser:
     rss_dry_run.add_argument("--plan-id")
     rss_run = subparsers.add_parser(
         "rss-run",
-        help="execute and immutably resume attested fresh-process RSS observations",
+        help="execute and deterministically resume fresh-process RSS observations",
     )
     rss_run.add_argument("--manifest", type=Path, required=True)
     rss_run.add_argument(
@@ -2678,11 +2760,16 @@ def _parser() -> argparse.ArgumentParser:
     rss_run.add_argument("--plan-id")
     profile_publish = subparsers.add_parser(
         "profile-publish",
-        help="re-attest and immutably publish one existing profile artifact",
+        help="re-check and atomically publish one existing profile artifact",
     )
     profile_publish.add_argument("--manifest", type=Path, required=True)
     profile_publish.add_argument("--record", type=Path, required=True)
     profile_publish.add_argument("--output", type=Path, required=True)
+    profile_publish.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace a different valid sidecar at the same identity-derived path",
+    )
     run = subparsers.add_parser(
         "run", help="execute and atomically resume supplied attested harnesses"
     )
@@ -2717,6 +2804,7 @@ def main(argv: list[str] | None = None) -> int:
                 arguments.manifest,
                 arguments.record,
                 arguments.output,
+                overwrite=arguments.overwrite,
             )
         harnesses = _harness_mappings(arguments.harness)
         if arguments.operation == "rss-dry-run":

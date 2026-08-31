@@ -60,6 +60,7 @@ add_test(
 	NAME hadamard_cli.matvec_subcommand_parses_options
 	COMMAND
 		$<TARGET_FILE:hadamard_test_bin>
+		--qsp-workers 1
 		matvec
 		--psi-state "${CLI_TEST_STATE}"
 		--phi-state "${CLI_TEST_STATE}"
@@ -76,6 +77,7 @@ add_test(
 		--phi-state "${CLI_TEST_STATE}"
 		--matrix "${CLI_TEST_IDENTITY}"
 		--scale-c 2.0
+		--qsp-workers 1
 		--quiet
 )
 
@@ -89,8 +91,20 @@ add_test(
 		--matrix "${CLI_TEST_IDENTITY}"
 		--scale-c 2.0
 		--inverse-max-error 0.001
+		--qsp-workers 1
 		--quiet
 )
+
+add_test(
+	NAME hadamard_cli.rejects_zero_qsp_workers
+	COMMAND
+		$<TARGET_FILE:hadamard_test_bin>
+		standard
+		--psi-state "${CLI_TEST_STATE}"
+		--phi-state "${CLI_TEST_STATE}"
+		--qsp-workers 0
+)
+set_tests_properties(hadamard_cli.rejects_zero_qsp_workers PROPERTIES WILL_FAIL TRUE)
 
 add_test(
 	NAME hadamard_cli.rejects_mode_flag

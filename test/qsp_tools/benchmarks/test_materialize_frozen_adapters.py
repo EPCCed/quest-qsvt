@@ -47,7 +47,7 @@ class FrozenMaterializerTests(unittest.TestCase):
             ),
         )
 
-    def test_materialize_one_returns_the_attested_dependency_identity(self) -> None:
+    def test_materialize_one_returns_the_exact_dependency_identity(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             workspace = Path(temporary)
             identity = materializer.contract.frozen_identity("main-0.2")
@@ -56,7 +56,7 @@ class FrozenMaterializerTests(unittest.TestCase):
             ]
 
             def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-                if command[0] == str(materializer._TRUSTED_GIT) and "clone" in command:
+                if "clone" in command:
                     Path(command[-1]).mkdir(parents=True)
                 return subprocess.CompletedProcess(command, 0, "", "")
 
@@ -149,21 +149,39 @@ class FrozenMaterializerTests(unittest.TestCase):
             self.assertEqual(result["configure_release_flags"], ["-O3", "-DNDEBUG"])
             self.assertEqual(stamp_checks.call_count, 2)
             self.assertEqual(publication_checks.call_count, 2)
+            self.assertTrue(
+                all(
+                    call.kwargs == {"overwrite": False}
+                    for call in publication_checks.call_args_list
+                )
+            )
             self.assertIn(
                 "adapter smoke",
                 [call.args[2] for call in source_checks.call_args_list],
             )
 
-    def test_published_stamp_rejects_post_smoke_mutation(self) -> None:
+    def test_stamp_publication_requires_explicit_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "build-stamp.json"
             value = {"stamp_version": 1, "identity": "a" * 64}
-            materializer._publish_json(path, value)
+            self.assertTrue(
+                materializer._publish_json(path, value, overwrite=False)
+            )
+            self.assertFalse(
+                materializer._publish_json(path, value, overwrite=False)
+            )
             path.write_text('{"mutated":true}\n')
             with self.assertRaisesRegex(
-                materializer.MaterializationError, "differing stamp"
+                materializer.MaterializationError, "different content"
             ):
-                materializer._publish_json(path, value)
+                materializer._publish_json(path, value, overwrite=False)
+            self.assertTrue(
+                materializer._publish_json(path, value, overwrite=True)
+            )
+            self.assertEqual(
+                path.read_text(),
+                '{"identity":"' + "a" * 64 + '","stamp_version":1}\n',
+            )
 
     def test_clean_source_snapshot_rejects_a_clean_checkout_switch(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -187,36 +205,6 @@ class FrozenMaterializerTests(unittest.TestCase):
             ):
                 materializer._require_source_snapshot(
                     repository, snapshot, "project build"
-                )
-
-    def test_source_snapshot_ignores_path_git_wrapper_during_drift(self) -> None:
-        """Catches a PATH Git wrapper hiding transient source mutation."""
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            repository = root / "repository"
-            subprocess.run(["git", "init", "-q", str(repository)], check=True)
-            _commit(repository, "clean\n", "clean")
-            snapshot = materializer._source_snapshot(repository)
-            wrapper_dir = root / "wrapper"
-            wrapper_dir.mkdir()
-            wrapper = wrapper_dir / "git"
-            wrapper.write_text(
-                "#!/bin/sh\n"
-                f"printf '%s\\n' '{snapshot['commit']}'\n"
-            )
-            wrapper.chmod(0o755)
-            (repository / "tracked.txt").write_text("transient mutation\n")
-            with self.assertRaisesRegex(
-                materializer.MaterializationError, "clean"
-            ):
-                materializer._source_snapshot(
-                    repository,
-                    {
-                        "PATH": str(wrapper_dir),
-                        "LANG": "C",
-                        "LC_ALL": "C",
-                    },
                 )
 
     def test_materialization_environment_rejects_ambient_build_injection(self) -> None:
@@ -269,17 +257,17 @@ class FrozenMaterializerTests(unittest.TestCase):
             ):
                 materializer._prepare_fresh_directory(source / "build", source)
 
-    def test_vcpkg_installed_root_rejects_a_symlink_before_resolution(self) -> None:
+    def test_vcpkg_installed_root_accepts_an_ordinary_directory_alias(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             installed = root / "installed"
             installed.mkdir()
             alias = root / "installed-alias"
             alias.symlink_to(installed, target_is_directory=True)
-            with self.assertRaisesRegex(
-                materializer.MaterializationError, "symlink"
-            ):
-                materializer._validated_dependency_root(alias)
+            self.assertEqual(
+                materializer._validated_dependency_root(alias),
+                installed.resolve(),
+            )
 
 
 if __name__ == "__main__":

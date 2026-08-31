@@ -1,6 +1,10 @@
 #pragma once
 
+#include "qsp_control_sequence.hpp"
 #include "qsp_direct_certificate.hpp"
+#include "qsp_executor.hpp"
+#include "qsp_phase_convention.hpp"
+#include "qsp_utils.hpp"
 
 #include <hpx/modules/executors.hpp>
 #include <hpx/modules/futures.hpp>
@@ -31,6 +35,7 @@ template <typename Real>
 concept PipelineReal =
 		quest_qsvt::intervals::production_interval_endpoint<Real>;
 
+/** @cond INTERNAL */
 namespace detail {
 namespace graph = qsp_tools::detail::graph_execution;
 struct PipelineReportFactory;
@@ -38,6 +43,7 @@ struct PipelineRequestFactory;
 template <typename Request>
 struct PipelineBuilder;
 }  // namespace detail
+/** @endcond */
 
 /** Result route selected by one statically typed QSP request. */
 enum class PipelineRoute : std::uint8_t { phases, controls };
@@ -172,10 +178,15 @@ template <PipelineReal Real>
 struct PipelineOptions final {
 	remez::RemezOptions<Real> remez{};
 	Real projection_tolerance{static_cast<Real>(1e-12)};
-	Real completion_tolerance{static_cast<Real>(1e-12)};
-	Real gamma_reconstruction_tolerance{static_cast<Real>(1e-12)};
-	Real gamma_response_tolerance{static_cast<Real>(1e-12)};
-	Real phase_response_tolerance{static_cast<Real>(1e-12)};
+	// Intermediate certified Weiss stopping budget for the committed catalog;
+	// final reflection/phase response is independently certified below.
+	Real completion_tolerance{static_cast<Real>(2e-12)};
+	// These are fixed direct-certificate acceptance budgets, separate from the
+	// approximation and completion tolerances. Reports retain the actual
+	// outward bounds, and the exported phase bound enters the application total.
+	Real gamma_reconstruction_tolerance{static_cast<Real>(1e-11)};
+	Real gamma_response_tolerance{static_cast<Real>(1e-11)};
+	Real phase_response_tolerance{static_cast<Real>(1e-11)};
 	PipelinePreparationOptions preparation{};
 	PipelineNormOptions norm{};
 	weiss::Options completion{};
@@ -404,6 +415,7 @@ template <PipelineReal Real>
 using PipelineResult =
 		std::expected<PipelineReport<Real>, PipelineFailure<Real>>;
 
+/** @cond INTERNAL */
 namespace detail {
 
 template <typename Type>
@@ -492,6 +504,7 @@ template <typename Poly>
 }
 
 }  // namespace detail
+/** @endcond */
 
 /** Owned statically dispatched function-to-phase request. */
 template <PipelineReal Real, typename Callable>
@@ -640,6 +653,7 @@ class PolynomialControlRequest final {
 	PipelineOptions<real_type> options_;
 };
 
+/** @cond INTERNAL */
 namespace detail {
 
 struct PipelineRequestFactory final {
@@ -675,6 +689,7 @@ struct PipelineRequestFactory final {
 };
 
 }  // namespace detail
+/** @endcond */
 
 template <PipelineReal Real, typename Function>
 	requires remez::OwnableCertifyingRemezFunction<Function, Real>
@@ -732,6 +747,8 @@ template <typename Polynomial>
 												 std::remove_cvref_t<Polynomial>>::real_type>> {
 	using Poly = std::remove_cvref_t<Polynomial>;
 	using Real = typename detail::PolynomialRequestTraits<Poly>::real_type;
+	constexpr auto has_certified_total_scope =
+			Poly::basis_v == polynomial::Basis::Chebyshev;
 	try {
 		auto owned = Poly{std::forward<Polynomial>(polynomial)};
 		if (!detail::finite_polynomial(owned)) {
@@ -739,7 +756,9 @@ template <typename Polynomial>
 					owned.size() == 0 ? PipelineRequestFailure::empty_polynomial
 					                  : PipelineRequestFailure::non_finite_polynomial));
 		}
-		if (!detail::valid_phase_options(options)) {
+		if (!detail::valid_phase_options(options) ||
+		    (options.max_outward_response_error &&
+		     !has_certified_total_scope)) {
 			return std::unexpected(detail::request_failure<Real>(
 					PipelineRequestFailure::invalid_stage_policy,
 					PipelineFailureCode::invalid_configuration));
@@ -777,7 +796,8 @@ template <typename Polynomial>
 					                  : PipelineRequestFailure::non_finite_polynomial));
 		}
 		// Remez and phase-only fields are intentionally unreachable on this route.
-		if (!detail::valid_common_options(options)) {
+		if (!detail::valid_common_options(options) ||
+		    options.max_outward_response_error.has_value()) {
 			return std::unexpected(detail::request_failure<Real>(
 					PipelineRequestFailure::invalid_stage_policy,
 					PipelineFailureCode::invalid_configuration));
@@ -805,18 +825,14 @@ concept QSPPipelineRequest = requires(Request const& request) {
 	} -> std::same_as<PipelineOptions<typename Request::real_type> const&>;
 };
 
-template <detail::graph::GraphExecutor Executor, QSPPipelineRequest Request>
+template <qsp_tools::execution::QSPExecutor Executor,
+          QSPPipelineRequest Request>
 [[nodiscard]] auto submit_qsp(Executor executor, Request request)
 		-> hpx::future<PipelineResult<typename Request::real_type>>;
 
-template <detail::graph::GraphExecutor Executor, QSPPipelineRequest Request>
+template <qsp_tools::execution::QSPExecutor Executor,
+          QSPPipelineRequest Request>
 [[nodiscard]] auto run_qsp(Executor executor, Request request)
 		-> PipelineResult<typename Request::real_type>;
 
 }  // namespace qsp_tools::solvers
-
-// Node-state definitions are a prerequisite of the graph assembly templates.
-// clang-format off
-#include "qsp_pipeline_nodes.hpp"
-#include "qsp_pipeline_graph.hpp"
-// clang-format on

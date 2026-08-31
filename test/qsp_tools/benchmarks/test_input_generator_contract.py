@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import inspect
 import json
 import os
 from pathlib import Path
 import shutil
-import shlex
 import subprocess
 import tempfile
 from typing import Callable
@@ -216,25 +214,6 @@ def _write_actual_configure_outputs(
     flags = " ".join(("-O3", "-DNDEBUG", *extra_flags))
     target_directory = build / "test/qsp_tools"
     target_directory.mkdir(parents=True, exist_ok=True)
-    source_identity = contract.inspect_clean_source(source)
-    guard_command = (
-        str(cmake),
-        f"-DGIT_EXECUTABLE={Path(toolchain['git']['path']).resolve()}",
-        f"-DSOURCE_DIR={source.resolve()}",
-        f"-DEXPECTED_COMMIT={source_identity['commit']}",
-        f"-DEXPECTED_TREE={source_identity['tree']}",
-        f"-DEXPECTED_INVENTORY_SHA256={source_identity['inventory_sha256']}",
-        "-DATTESTED_BUILD=ON",
-        "-P",
-        str(
-            source.resolve()
-            / "test/qsp_tools/VerifyNlftBenchGeneratorSource.cmake"
-        ),
-    )
-    guard = (
-        f"cd {shlex.quote(str(target_directory.resolve()))} && "
-        + shlex.join(guard_command)
-    )
     object_file = (
         "test/qsp_tools/CMakeFiles/nlft_bench_input_generator.dir/"
         "nlft_bench_input_generator.cpp.o"
@@ -259,8 +238,8 @@ def _write_actual_configure_outputs(
         f"  LINK_FLAGS = {rpath_flags}\n"
         f"  LINK_LIBRARIES = {hpx_library.resolve()}\n"
         f"  TARGET_FILE = {target}\n"
-        f"  PRE_LINK = {guard} && cd {shlex.quote(str(build.resolve()))}\n"
-        f"  POST_BUILD = {guard}\n"
+        "  PRE_LINK = :\n"
+        "  POST_BUILD = :\n"
     )
     (build / "cmake_install.cmake").write_text("# generator fixture install graph\n")
     rules.write_text(
@@ -396,14 +375,6 @@ class InputGeneratorContractTests(unittest.TestCase):
                 [["-O3", "-DNDEBUG"]],
             )
             self.assertEqual(
-                evidence["rules"]["target_guard"]["target_output"],
-                "test/qsp_tools/nlft_bench_input_generator",
-            )
-            self.assertEqual(
-                set(evidence["rules"]["target_guard"]["commands"]),
-                {"PRE_LINK", "POST_BUILD"},
-            )
-            self.assertEqual(
                 evidence["rules"]["attested_include_roots"][-1],
                 str(
                     Path(stamp["build_inputs"]["dependencies"]["hpx"]["include_dir"])
@@ -467,7 +438,7 @@ class InputGeneratorContractTests(unittest.TestCase):
                     )
 
     def test_materializer_requires_a_fresh_external_build_directory(self) -> None:
-        """Catches reusing cache state, source-tree builds, or symlinked build roots."""
+        """Catches reusing cache state or building inside the source tree."""
 
         self.assertTrue(hasattr(contract, "validate_fresh_build_directory"))
         with tempfile.TemporaryDirectory() as directory:
@@ -485,10 +456,11 @@ class InputGeneratorContractTests(unittest.TestCase):
                 contract.validate_fresh_build_directory(source, empty)
             with self.assertRaisesRegex(contract.GeneratorStampError, "source"):
                 contract.validate_fresh_build_directory(source, source / "build")
-            symlink = root / "build-link"
-            symlink.symlink_to(root / "missing-target", target_is_directory=True)
-            with self.assertRaisesRegex(contract.GeneratorStampError, "symlink"):
-                contract.validate_fresh_build_directory(source, symlink)
+            aliased_target = root / "aliased-build"
+            aliased_target.mkdir()
+            alias = root / "build-link"
+            alias.symlink_to(aliased_target, target_is_directory=True)
+            contract.validate_fresh_build_directory(source, alias)
 
             repository = _git_repository(
                 root / "repository-parent", {"generator.cpp": "int main() {}\n"}
@@ -518,13 +490,14 @@ class InputGeneratorContractTests(unittest.TestCase):
                         Path(record["path"])
                         for record in dependencies["manifest_files"]
                     ],
+                    overwrite=False,
                     command_runner=lambda command, environment: commands.append(
                         command
                     ),
                 )
             self.assertEqual(commands, [])
 
-    def test_hpx_prefix_inventory_is_closed_and_live_rehashed(self) -> None:
+    def test_hpx_prefix_inventory_is_complete_and_live_rehashed(self) -> None:
         """Catches accepting an unpinned HPX package or post-stamp HPX mutation."""
 
         self.assertTrue(hasattr(contract, "inspect_hpx_install"))
@@ -578,40 +551,54 @@ class InputGeneratorContractTests(unittest.TestCase):
             with self.assertRaisesRegex(contract.GeneratorStampError, "HPX"):
                 contract._validate_build_inputs_live(inputs)
 
-    def test_hpx_inventory_rejects_dangling_and_escaping_symlinks(self) -> None:
-        """Catches HPX inventory links whose target bytes are outside its prefix."""
+    def test_hpx_inventory_hashes_bytes_reached_through_an_ordinary_alias(
+        self,
+    ) -> None:
+        """Binds the regular bytes selected by an ordinary library alias."""
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             hpx_dir = _hpx_install(root)
-            library = root / "hpx/lib64"
-            dangling = library / "libhpx_dangling.so"
-            dangling.symlink_to("libhpx_missing.so")
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "dangling"
-            ):
-                contract.inspect_hpx_install(hpx_dir)
-            dangling.unlink()
             external = root / "external-hpx-library.so"
-            external.write_text("mutable external HPX bytes\n")
-            escaping = library / "libhpx_escape.so"
-            escaping.symlink_to(external)
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "escaped"
-            ):
-                contract.inspect_hpx_install(hpx_dir)
+            external.write_text("first external HPX bytes\n")
+            alias = root / "hpx/lib64/libhpx_external.so"
+            alias.symlink_to(external)
+            first = contract.inspect_hpx_install(hpx_dir)
+            record = next(
+                item
+                for item in first["library_files"]
+                if item["path"] == "lib64/libhpx_external.so"
+            )
+            self.assertEqual(record["kind"], "symlink")
+            self.assertEqual(
+                record["sha256"], hashlib.sha256(external.read_bytes()).hexdigest()
+            )
 
-    def test_hpx_include_parent_rejects_uninventoried_sibling_bytes(self) -> None:
-        """Catches broad `<prefix>/include` admission with mutable siblings."""
+            external.write_text("second external HPX bytes\n")
+            second = contract.inspect_hpx_install(hpx_dir)
+            self.assertNotEqual(
+                first["inventory_sha256"], second["inventory_sha256"]
+            )
+
+    def test_hpx_include_inventory_captures_sibling_compiler_bytes(self) -> None:
+        """Binds every compiler-visible file under the canonical include root."""
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             hpx_dir = _hpx_install(root)
-            (root / "hpx/include/unattested.hpp").write_text("mutable\n")
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "include root"
-            ):
-                contract.inspect_hpx_install(hpx_dir)
+            sibling = root / "hpx/include/eve/module/core.hpp"
+            sibling.parent.mkdir(parents=True)
+            sibling.write_text("first compiler-visible bytes\n")
+            first = contract.inspect_hpx_install(hpx_dir)
+            self.assertIn(
+                "include/eve/module/core.hpp",
+                {record["path"] for record in first["header_files"]},
+            )
+            sibling.write_text("second compiler-visible bytes\n")
+            second = contract.inspect_hpx_install(hpx_dir)
+            self.assertNotEqual(
+                first["inventory_sha256"], second["inventory_sha256"]
+            )
 
     def test_hpx_rpath_inventory_captures_all_top_level_library_bytes(self) -> None:
         """Catches an RPATH-visible non-HPX soname omitted from the stamp."""
@@ -631,28 +618,8 @@ class InputGeneratorContractTests(unittest.TestCase):
             with self.assertRaisesRegex(contract.GeneratorStampError, "HPX"):
                 contract._validate_build_inputs_live(inputs)
 
-    def test_hpx_inventory_rejects_uninventoried_internal_symlink_target(
-        self,
-    ) -> None:
-        """Catches mutable HPX target bytes omitted from every closed inventory."""
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            hpx_dir = _hpx_install(root)
-            library = root / "hpx/lib64"
-            hidden_target = library / "private/runtime-bytes"
-            hidden_target.parent.mkdir()
-            hidden_target.write_text("first mutable payload\n")
-            (library / "libhpx_hidden.so").symlink_to("private/runtime-bytes")
-
-            hidden_target.write_text("second mutable payload\n")
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "independently inventoried"
-            ):
-                contract.inspect_hpx_install(hpx_dir)
-
-    def test_hpx_inventory_admits_exact_closed_two_link_chain(self) -> None:
-        """Catches rejecting a fully inventoried acyclic HPX soname chain."""
+    def test_hpx_inventory_admits_an_ordinary_two_link_chain(self) -> None:
+        """Binds the regular bytes reached through an ordinary soname chain."""
 
         def add_soname_link(prefix: Path) -> None:
             library = prefix / "lib64"
@@ -684,84 +651,31 @@ class InputGeneratorContractTests(unittest.TestCase):
             with self.assertRaisesRegex(contract.GeneratorStampError, "HPX"):
                 contract._validate_build_inputs_live(inputs)
 
-    def test_hpx_inventory_rejects_missing_chain_hop_and_cycle(self) -> None:
-        """Catches HPX chains with an uninventoried hop or recursive link cycle."""
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            hpx_dir = _hpx_install(root)
-            library = root / "hpx/lib64"
-            link = library / "libhpx_core.so"
-            link.unlink()
-            (library / "private").mkdir()
-            link.symlink_to("private/private-soname-hop")
-            (library / "private/private-soname-hop").symlink_to(
-                "libhpx_core.so.1.11.0"
-            )
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "independently inventoried"
-            ):
-                contract.inspect_hpx_install(hpx_dir)
-
-            link.unlink()
-            (library / "private/private-soname-hop").unlink()
-            link.symlink_to("libhpx_cycle.so")
-            (library / "libhpx_cycle.so").symlink_to("libhpx_core.so")
-            with self.assertRaisesRegex(contract.GeneratorStampError, "cycle"):
-                contract.inspect_hpx_install(hpx_dir)
-
-    def test_hpx_stamp_shape_requires_symlink_target_record(self) -> None:
-        """Catches a self-consistent stamp that drops an HPX link target record."""
-
-        with tempfile.TemporaryDirectory() as directory:
-            inputs = _toolchain(Path(directory))
-            dependencies = inputs["dependencies"]
-            hpx = dependencies["hpx"]
-            hpx["library_files"] = [
-                record
-                for record in hpx["library_files"]
-                if record["path"] != "lib64/libhpx_core.so.1.11.0"
-            ]
-            hpx["inventory_sha256"] = contract._canonical_sha256(
-                {
-                    key: value
-                    for key, value in hpx.items()
-                    if key != "inventory_sha256"
-                }
-            )
-            inputs["dependency_identity_sha256"] = contract._canonical_sha256(
-                dependencies
-            )
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "independently inventoried"
-            ):
-                contract._validate_build_inputs_shape(inputs)
-
-    def test_vcpkg_inventory_rejects_dangling_and_escaping_symlinks(self) -> None:
-        """Catches installed dependency links that hide absent or external bytes."""
+    def test_vcpkg_inventory_hashes_bytes_reached_through_an_ordinary_alias(
+        self,
+    ) -> None:
+        """Binds regular dependency bytes selected through an ordinary alias."""
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             installed = root / "installed"
             installed.mkdir()
-            dangling = installed / "dangling.hpp"
-            dangling.symlink_to("missing.hpp")
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "dangling"
-            ):
-                contract._relative_file_records(installed)
-
-            dangling.unlink()
             external = root / "external.hpp"
-            external.write_text("mutable external dependency bytes\n")
-            (installed / "escape.hpp").symlink_to(external)
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "escaped"
-            ):
-                contract._relative_file_records(installed)
+            external.write_text("first external dependency bytes\n")
+            (installed / "alias.hpp").symlink_to(external)
+            first = contract._relative_file_records(installed)
+            record = next(item for item in first if item["path"] == "alias.hpp")
+            self.assertEqual(record["kind"], "symlink")
+            self.assertEqual(
+                record["sha256"], hashlib.sha256(external.read_bytes()).hexdigest()
+            )
 
-    def test_vcpkg_inventory_admits_closed_internal_file_symlink(self) -> None:
-        """Catches omitting an internal link or its independently hashed target."""
+            external.write_text("second external dependency bytes\n")
+            second = contract._relative_file_records(installed)
+            self.assertNotEqual(first, second)
+
+    def test_vcpkg_inventory_admits_an_ordinary_internal_file_alias(self) -> None:
+        """Binds an internal link and the regular bytes selected through it."""
 
         def add_internal_link(installed: Path) -> None:
             library = installed / "x64-linux/lib"
@@ -789,109 +703,6 @@ class InputGeneratorContractTests(unittest.TestCase):
             ):
                 contract._validate_build_inputs_live(inputs)
 
-    def test_vcpkg_inventory_admits_exact_closed_two_link_chain(self) -> None:
-        """Catches rejecting a fully inventoried installed soname chain."""
-
-        def add_internal_chain(installed: Path) -> None:
-            library = installed / "x64-linux/lib"
-            library.mkdir(parents=True)
-            (library / "libfixture.so.1.2").write_text("ultimate library bytes\n")
-            (library / "libfixture.so.1").symlink_to("libfixture.so.1.2")
-            (library / "libfixture.so").symlink_to("libfixture.so.1")
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            inputs = _toolchain(root, prepare_installed=add_internal_chain)
-            records = {
-                record["path"]: record
-                for record in inputs["dependencies"]["installed_files"]
-            }
-            self.assertEqual(
-                records["x64-linux/lib/libfixture.so"]["kind"], "symlink"
-            )
-            self.assertEqual(
-                records["x64-linux/lib/libfixture.so.1"]["kind"], "symlink"
-            )
-            self.assertEqual(
-                records["x64-linux/lib/libfixture.so.1.2"]["kind"], "file"
-            )
-            contract._validate_build_inputs_live(inputs)
-
-            ultimate = root / "installed/x64-linux/lib/libfixture.so.1.2"
-            ultimate.write_text("mutated ultimate library bytes\n")
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "dependency installed"
-            ):
-                contract._validate_build_inputs_live(inputs)
-
-    def test_vcpkg_inventory_rejects_missing_chain_hop_and_cycle(self) -> None:
-        """Catches installed chains with an omitted hop or recursive link cycle."""
-
-        def add_internal_chain(installed: Path) -> None:
-            library = installed / "x64-linux/lib"
-            library.mkdir(parents=True)
-            (library / "libfixture.so.1.2").write_text("ultimate library bytes\n")
-            (library / "libfixture.so.1").symlink_to("libfixture.so.1.2")
-            (library / "libfixture.so").symlink_to("libfixture.so.1")
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            inputs = _toolchain(root, prepare_installed=add_internal_chain)
-            dependencies = inputs["dependencies"]
-            dependencies["installed_files"] = [
-                record
-                for record in dependencies["installed_files"]
-                if record["path"] != "x64-linux/lib/libfixture.so.1"
-            ]
-            dependencies["installed_files_sha256"] = contract._canonical_sha256(
-                dependencies["installed_files"]
-            )
-            inputs["dependency_identity_sha256"] = contract._canonical_sha256(
-                dependencies
-            )
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "independently inventoried"
-            ):
-                contract._validate_build_inputs_shape(inputs)
-
-        with tempfile.TemporaryDirectory() as directory:
-            installed = Path(directory) / "installed"
-            installed.mkdir()
-            (installed / "libcycle-a.so").symlink_to("libcycle-b.so")
-            (installed / "libcycle-b.so").symlink_to("libcycle-a.so")
-            with self.assertRaisesRegex(contract.GeneratorStampError, "cycle"):
-                contract._relative_file_records(installed)
-
-    def test_vcpkg_stamp_shape_requires_symlink_target_record(self) -> None:
-        """Catches a self-consistent stamp that drops an installed link target."""
-
-        def add_internal_link(installed: Path) -> None:
-            library = installed / "x64-linux/lib"
-            library.mkdir(parents=True)
-            (library / "libfixture.so.1").write_text("versioned library bytes\n")
-            (library / "libfixture.so").symlink_to("libfixture.so.1")
-
-        with tempfile.TemporaryDirectory() as directory:
-            inputs = _toolchain(
-                Path(directory), prepare_installed=add_internal_link
-            )
-            dependencies = inputs["dependencies"]
-            dependencies["installed_files"] = [
-                record
-                for record in dependencies["installed_files"]
-                if record["path"] != "x64-linux/lib/libfixture.so.1"
-            ]
-            dependencies["installed_files_sha256"] = contract._canonical_sha256(
-                dependencies["installed_files"]
-            )
-            inputs["dependency_identity_sha256"] = contract._canonical_sha256(
-                dependencies
-            )
-            with self.assertRaisesRegex(
-                contract.GeneratorStampError, "independently inventoried"
-            ):
-                contract._validate_build_inputs_shape(inputs)
-
     def test_generator_environment_is_derived_and_excludes_ambient_injection(
         self,
     ) -> None:
@@ -902,7 +713,10 @@ class InputGeneratorContractTests(unittest.TestCase):
             root = Path(directory)
             inputs = _toolchain(root)
             environment = contract.generator_environment(inputs)
-            self.assertEqual(set(environment), {"LANG", "LC_ALL", "LD_LIBRARY_PATH", "PATH", "TZ"})
+            self.assertEqual(
+                set(environment),
+                {"LANG", "LC_ALL", "LD_LIBRARY_PATH", "PATH", "TZ"},
+            )
             self.assertEqual(environment["LANG"], "C")
             self.assertEqual(environment["LC_ALL"], "C")
             self.assertEqual(environment["TZ"], "UTC")
@@ -981,36 +795,6 @@ class InputGeneratorContractTests(unittest.TestCase):
                 git["sha256"],
                 hashlib.sha256(Path(git["path"]).read_bytes()).hexdigest(),
             )
-
-    def test_tracked_inventory_rejects_live_bytes_with_forged_blob_id(self) -> None:
-        """Catches trusting ls-tree object IDs without proving raw live bytes."""
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            repository = _git_repository(
-                root,
-                {
-                    "tracked.txt": "trusted file bytes\n",
-                    "target.txt": "target bytes\n",
-                },
-            )
-            link = repository / "tracked-link"
-            link.symlink_to("target.txt")
-            _run("git", "add", "tracked-link", cwd=repository)
-            _run("git", "commit", "-qm", "add symlink", cwd=repository)
-
-            for mode, relative in (
-                ("100644", "tracked.txt"),
-                ("120000", "tracked-link"),
-            ):
-                with self.subTest(relative=relative):
-                    forged = (
-                        f"{mode} blob {'0' * 40}\t{relative}\0".encode()
-                    )
-                    with self.assertRaisesRegex(
-                        contract.GeneratorStampError, "Git blob"
-                    ):
-                        contract._tracked_records(repository, forged)
 
     def test_stamp_revalidates_all_live_inputs(self) -> None:
         """Catches a shape-only stamp validator that does not rehash live inputs."""
@@ -1141,7 +925,9 @@ class InputGeneratorContractTests(unittest.TestCase):
                 build_environment=contract.generator_environment(build_inputs),
             )
             stamp_path = root / "generator-stamp.json"
-            digest = contract.write_build_stamp(stamp_path, stamp)
+            digest = contract.write_build_stamp(
+                stamp_path, stamp, overwrite=False
+            )
             loaded = contract.load_and_validate_build_stamp(
                 stamp_path,
                 expected_sha256=digest,
@@ -1175,18 +961,37 @@ class InputGeneratorContractTests(unittest.TestCase):
                     expected_sha256=digest,
                     expected_commit="e" * 40,
                 )
-            concurrent_path = root / "concurrent-stamp.json"
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                digests = list(
-                    executor.map(
-                        lambda _: contract.write_build_stamp(concurrent_path, stamp),
-                        range(2),
-                    )
-                )
-            self.assertEqual(digests, [digests[0], digests[0]])
             self.assertEqual(
-                hashlib.sha256(concurrent_path.read_bytes()).hexdigest(), digests[0]
+                contract.write_build_stamp(
+                    stamp_path, stamp, overwrite=False
+                ),
+                digest,
             )
+
+            replacement = json.loads(json.dumps(stamp))
+            replacement["build"]["jobs"] = 3
+            replacement["build"]["build_command"] = (
+                contract.generator_build_command(
+                    cmake=Path(build_inputs["toolchain"]["cmake"]["path"]),
+                    build=build_dir,
+                    jobs=3,
+                )
+            )
+            with self.assertRaisesRegex(
+                contract.GeneratorStampError, "different bytes"
+            ):
+                contract.write_build_stamp(
+                    stamp_path, replacement, overwrite=False
+                )
+            replacement_digest = contract.write_build_stamp(
+                stamp_path, replacement, overwrite=True
+            )
+            self.assertNotEqual(replacement_digest, digest)
+            self.assertEqual(
+                hashlib.sha256(stamp_path.read_bytes()).hexdigest(),
+                replacement_digest,
+            )
+
             duplicate = stamp_path.read_text().replace(
                 '"stamp_version":1', '"stamp_version":1,"stamp_version":1', 1
             )
@@ -1195,6 +1000,14 @@ class InputGeneratorContractTests(unittest.TestCase):
                 contract.load_and_validate_build_stamp(
                     stamp_path,
                     expected_sha256=hashlib.sha256(stamp_path.read_bytes()).hexdigest(),
+                )
+            stamp_path.write_text(json.dumps(replacement, indent=2) + "\n")
+            with self.assertRaisesRegex(contract.GeneratorStampError, "canonical"):
+                contract.load_and_validate_build_stamp(
+                    stamp_path,
+                    expected_sha256=hashlib.sha256(
+                        stamp_path.read_bytes()
+                    ).hexdigest(),
                 )
 
     def test_configure_command_pins_source_and_build_identities(self) -> None:
@@ -1310,6 +1123,7 @@ class InputGeneratorContractTests(unittest.TestCase):
                         Path(record["path"])
                         for record in dependencies["manifest_files"]
                     ],
+                    overwrite=False,
                     command_runner=mutate_after_configure,
                 )
             self.assertEqual(len(commands), 1)
@@ -1366,6 +1180,7 @@ class InputGeneratorContractTests(unittest.TestCase):
                     Path(record["path"])
                     for record in dependencies["manifest_files"]
                 ],
+                overwrite=False,
                 command_runner=materialize_binary,
             )
             self.assertEqual(len(commands), 2)

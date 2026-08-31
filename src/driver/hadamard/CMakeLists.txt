@@ -21,6 +21,7 @@ target_link_libraries(
 					fmt::fmt-header-only
 					spdlog::spdlog
 					glaze::glaze
+					HPX::hpx
 )
 target_link_libraries(
 	hadamard_driver

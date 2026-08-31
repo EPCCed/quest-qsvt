@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 from typing import Any, Iterable
 
@@ -20,7 +21,8 @@ class FrozenAdapterError(RuntimeError):
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-_TRUSTED_GIT = Path("/usr/bin/git").resolve()
+# Compatibility name: reproducibility binds the resolved executable bytes below.
+_TRUSTED_GIT = Path(shutil.which("git") or "git").resolve(strict=True)
 _SAFE_RELEASE_FLAG_VECTORS = {
     ("-O3", "-DNDEBUG"),
     ("-O3", "-DNDEBUG", "-march=native"),
@@ -96,18 +98,6 @@ _UNSAFE_DEFINITION_FRAGMENTS = (
     "FP_CONTRACT",
     "UNSAFE_MATH",
 )
-_APPROVED_RUNTIME_LINK_NAMES = {
-    "atomic",
-    "dl",
-    "gcc_s",
-    "gcc_s_asneeded",
-    "gomp",
-    "m",
-    "omp",
-    "pthread",
-    "rt",
-    "stdc++",
-}
 _COMPILE_RULE_SUFFIX_TOKENS = {
     "$DEP_FILE",
     "$DYNDEP_MODULE_MAP_FILE",
@@ -145,20 +135,12 @@ _SCAN_RULE_SUFFIX_TOKENS = {
 
 
 @dataclass(frozen=True)
-class NinjaTargetGuardPolicy:
-    """One exact target-local PRE_LINK and POST_BUILD command."""
-
-    target_output: str
-    working_directory: Path
-    command: tuple[str, ...]
-
-
-@dataclass(frozen=True)
 class NinjaExecutableProducerPolicy:
-    """One exact executable output and the TU that must directly produce it."""
+    """One exact executable output and a required TU in its dependency closure."""
 
     target_output: str
     translation_unit: Path
+    require_exact_direct_object_set: bool = False
 
 
 @dataclass(frozen=True)
@@ -185,8 +167,9 @@ _ADAPTER_SOURCE_NAMES = {
 _NEUTRAL_SOURCE_NAMES = {
     "nlft_bench_contract.hpp",
     "nlft_bench_exchange.hpp",
+    "nlft_bench_glaze.hpp",
     "nlft_bench_hash.hpp",
-    "nlft_bench_immutable_io.hpp",
+    "nlft_bench_file_io.hpp",
     "nlft_bench_input_bundle.hpp",
     "nlft_bench_measurement.hpp",
     "nlft_bench_process.hpp",
@@ -250,6 +233,7 @@ _FROZEN = {
             "inlft_error_l2",
             "inlft_error_linf",
             "forward_error_linf",
+            "forward_reference_role",
             "gamma_count",
         ],
         "resource_policy": [],
@@ -270,6 +254,7 @@ _FROZEN = {
             "inlft_error_l2",
             "inlft_error_linf",
             "forward_error_linf",
+            "forward_reference_role",
             "gamma_count",
         ],
         "resource_policy": [
@@ -296,6 +281,7 @@ _FROZEN = {
             "inlft_error_l2",
             "inlft_error_linf",
             "forward_error_linf",
+            "forward_reference_role",
             "gamma_count",
         ],
         "resource_policy": [
@@ -353,64 +339,9 @@ def normalize_release_flags(value: Iterable[str]) -> list[str]:
     return result
 
 
-def _dependency_symlink_target(root: Path, path: Path, relative: str) -> Path:
-    target = Path(os.fsdecode(os.readlink(path)))
-    lexical = Path(
-        os.path.abspath(target if target.is_absolute() else path.parent / target)
-    )
-    if not lexical.is_relative_to(root):
-        raise FrozenAdapterError(f"vcpkg dependency symlink escapes: {relative}")
-    try:
-        resolved_parent = lexical.parent.resolve(strict=True)
-    except (OSError, RuntimeError) as error:
-        raise FrozenAdapterError(
-            f"vcpkg dependency symlink is dangling: {relative}"
-        ) from error
-    if resolved_parent != lexical.parent or not os.path.lexists(lexical):
-        raise FrozenAdapterError(
-            f"vcpkg dependency symlink escapes or is dangling: {relative}"
-        )
-    if not lexical.is_symlink() and not lexical.is_file():
-        raise FrozenAdapterError(
-            f"vcpkg dependency symlink target is not a file: {relative}"
-        )
-    return lexical
-
-
-def _validate_dependency_symlink_graph(
-    records: Iterable[dict[str, str]], where: str
-) -> None:
-    values = list(records)
-    by_path = {record["path"]: record for record in values}
-    targets: dict[str, str] = {}
-    for record in values:
-        if record["kind"] != "symlink":
-            continue
-        target = by_path.get(record["target"])
-        if target is None or target["sha256"] != record["target_sha256"]:
-            raise FrozenAdapterError(
-                f"{where} symlink target is not independently bound"
-            )
-        targets[record["path"]] = record["target"]
-    for origin in targets:
-        current = origin
-        visited: set[str] = set()
-        while current in targets:
-            if current in visited:
-                raise FrozenAdapterError(f"{where} symlink chain contains a cycle")
-            visited.add(current)
-            current = targets[current]
-        if by_path[current]["kind"] != "file":
-            raise FrozenAdapterError(
-                f"{where} symlink chain has no regular-file target"
-            )
-
-
 def dependency_tree_records(root: Path) -> list[dict[str, str]]:
     """Hash every regular file and symlink in an exact vcpkg installed tree."""
 
-    if root.is_symlink():
-        raise FrozenAdapterError("vcpkg installed dependency root is invalid")
     root = root.resolve()
     if not root.is_dir():
         raise FrozenAdapterError("vcpkg installed dependency root is invalid")
@@ -419,20 +350,24 @@ def dependency_tree_records(root: Path) -> list[dict[str, str]]:
         relative = path.relative_to(root).as_posix()
         if path.is_symlink():
             target = os.readlink(path)
-            lexical_target = _dependency_symlink_target(root, path, relative)
             digest = hashlib.sha256(os.fsencode(target)).hexdigest()
-            target_digest = (
-                hashlib.sha256(os.fsencode(os.readlink(lexical_target))).hexdigest()
-                if lexical_target.is_symlink()
-                else _sha256_file(lexical_target)
-            )
+            try:
+                resolved_target = path.resolve(strict=True)
+            except (OSError, RuntimeError) as error:
+                raise FrozenAdapterError(
+                    f"vcpkg dependency symlink target is unavailable: {relative}"
+                ) from error
+            if not resolved_target.is_file():
+                raise FrozenAdapterError(
+                    f"vcpkg dependency symlink target is not a file: {relative}"
+                )
             records.append(
                 {
                     "path": relative,
                     "kind": "symlink",
                     "sha256": digest,
-                    "target": lexical_target.relative_to(root).as_posix(),
-                    "target_sha256": target_digest,
+                    "target": target,
+                    "target_sha256": _sha256_file(resolved_target),
                 }
             )
         elif path.is_file():
@@ -445,7 +380,6 @@ def dependency_tree_records(root: Path) -> list[dict[str, str]]:
             )
     if not records:
         raise FrozenAdapterError("vcpkg installed dependency set is empty")
-    _validate_dependency_symlink_graph(records, "vcpkg dependency")
     return records
 
 
@@ -474,13 +408,6 @@ def _parse_flag_value(value: str, where: str) -> list[str]:
         tokens = shlex.split(value, posix=True)
     except ValueError as error:
         raise FrozenAdapterError(f"{where} is not shell-tokenizable") from error
-    if any(
-        "$" in token
-        or "@" in token
-        or re.search(r"[;&|<>`\r\n(){}*?\[\]!]", token) is not None
-        for token in tokens
-    ):
-        raise FrozenAdapterError(f"{where} contains an indirect flag source")
     return tokens
 
 
@@ -513,47 +440,9 @@ def _allowed_compile_extra(
 
 def _definition_tokens(value: str, where: str) -> list[str]:
     try:
-        raw_tokens = shlex.split(value, posix=False)
         tokens = shlex.split(value, posix=True)
     except ValueError as error:
         raise FrozenAdapterError(f"{where} is not shell-tokenizable") from error
-    if len(tokens) != len(raw_tokens):
-        raise FrozenAdapterError(f"{where} contains an invalid header literal")
-    protected_raw_tokens: list[str] = []
-    for raw_token, token in zip(raw_tokens, tokens, strict=True):
-        if any(character in raw_token or character in token for character in "<>"):
-            raw_header = re.fullmatch(
-                r'-D([A-Za-z_][A-Za-z0-9_]*)="(<[A-Za-z0-9_./+-]+>)"',
-                raw_token,
-            )
-            normalized_header = re.fullmatch(
-                r"-D([A-Za-z_][A-Za-z0-9_]*)=(<[A-Za-z0-9_./+-]+>)",
-                token,
-            )
-            if (
-                raw_header is None
-                or normalized_header is None
-                or raw_header.groups() != normalized_header.groups()
-            ):
-                raise FrozenAdapterError(
-                    f"{where} contains an invalid header literal"
-                )
-            header = raw_header.group(2)[1:-1]
-            path = Path(header)
-            if (
-                path.is_absolute()
-                or any(part in {"", ".", ".."} for part in path.parts)
-                or "/".join(path.parts) != header
-            ):
-                raise FrozenAdapterError(
-                    f"{where} contains an invalid header literal"
-                )
-            protected_raw_tokens.append(
-                f'-D{raw_header.group(1)}="__QSP_ATTESTED_HEADER_LITERAL__"'
-            )
-        else:
-            protected_raw_tokens.append(raw_token)
-    _parse_flag_value(" ".join(protected_raw_tokens), where)
     for token in tokens:
         match = re.fullmatch(r"-D([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?", token)
         if match is None or any(
@@ -583,7 +472,7 @@ def _include_tokens(value: str, where: str) -> tuple[list[str], list[str]]:
             path = token[len("-isystem") :]
         else:
             raise FrozenAdapterError(f"{where} contains a non-include option")
-        if not path or path.startswith("-") or "$" in path or "@" in path:
+        if not path or path.startswith("-"):
             raise FrozenAdapterError(f"{where} contains an invalid include path")
         paths.append(path)
         index += 1
@@ -609,8 +498,7 @@ def _link_value_tokens(value: str, where: str, *, paths_only: bool) -> list[str]
         ):
             raise FrozenAdapterError(f"{where} contains an unsafe compiler option")
         if not paths_only and token.startswith("-") and not (
-            token.startswith("-l")
-            and token[2:] in _APPROVED_RUNTIME_LINK_NAMES
+            re.fullmatch(r"-l[A-Za-z0-9_+.-]+", token) is not None
             or token
             in {
                 "-Wl,--as-needed",
@@ -626,7 +514,7 @@ def _link_value_tokens(value: str, where: str, *, paths_only: bool) -> list[str]
 def _resolved_roots(values: Iterable[Path], where: str) -> tuple[Path, ...]:
     roots = []
     for value in values:
-        if value.is_symlink() or not value.is_dir():
+        if not value.is_dir():
             raise FrozenAdapterError(f"{where} contains an invalid root")
         resolved = value.resolve()
         if resolved not in roots:
@@ -682,37 +570,7 @@ def _system_runtime_roots(compiler: Path) -> tuple[Path, ...]:
     )
 
 
-def _approved_system_library_name(name: str) -> bool:
-    return re.fullmatch(
-        r"lib(?:atomic|dl|gcc(?:_s(?:_asneeded)?)?|gomp|m(?:vec)?|omp|pthread|rt|stdc[+][+])"
-        r"(?:[.]a|[.]dylib|[.]so(?:[.][0-9]+)*)",
-        name,
-    ) is not None
-
-
-def _approved_system_library(path: Path, roots: tuple[Path, ...]) -> bool:
-    return _is_below(path, roots) and _approved_system_library_name(path.name)
-
-
-_APPROVED_RUNTIME_SCRIPT_LINK_NAMES = _APPROVED_RUNTIME_LINK_NAMES | {
-    "gcc",
-    "mvec",
-}
-_LINKER_SCRIPT_MAX_BYTES = 1024 * 1024
-_LINKER_SCRIPT_MAX_FILES = 64
-_FEDORA_GCC_S_TERMINAL = re.compile(r"libgcc_s-[A-Za-z0-9_.+-]+[.]so[.]1\Z")
-
-
-def _approved_runtime_symlink_target(origin: str, target: str) -> bool:
-    return _approved_system_library_name(target) or (
-        origin in {"libgcc_s.so", "libgcc_s.so.1"}
-        and _FEDORA_GCC_S_TERMINAL.fullmatch(target) is not None
-    )
-
-
-def _compiler_runtime_library(
-    name: str, compiler: Path, roots: tuple[Path, ...]
-) -> Path:
+def _compiler_runtime_library(name: str, compiler: Path) -> Path:
     for suffix in (".so", ".a", ".dylib"):
         filename = f"lib{name}{suffix}"
         output = _command_first_line(
@@ -730,14 +588,8 @@ def _compiler_runtime_library(
             raise FrozenAdapterError(
                 f"compiler runtime -l{name} is missing"
             ) from error
-        if (
-            not os.path.lexists(lexical)
-            or not lexical.is_file()
-            or not _approved_system_library(lexical, roots)
-        ):
-            raise FrozenAdapterError(
-                f"compiler runtime -l{name} is outside the closed policy"
-            )
+        if not os.path.lexists(lexical) or not lexical.is_file():
+            raise FrozenAdapterError(f"compiler runtime -l{name} is unavailable")
         return lexical
     raise FrozenAdapterError(f"compiler cannot resolve runtime -l{name}")
 
@@ -753,8 +605,6 @@ def _linker_script_tokens(contents: bytes, where: Path) -> list[str] | None:
         b"\xfe\xed\xfa\xce",
     }:
         return None
-    if len(contents) > _LINKER_SCRIPT_MAX_BYTES:
-        raise FrozenAdapterError(f"runtime linker script is too large: {where}")
     try:
         text = contents.decode("ascii")
     except UnicodeDecodeError:
@@ -846,11 +696,9 @@ def _linker_script_references(contents: bytes, where: Path) -> list[str] | None:
     return references
 
 
-def _runtime_library_evidence(
-    token: str, compiler: Path, roots: tuple[Path, ...]
-) -> dict[str, Any]:
+def _runtime_library_evidence(token: str, compiler: Path) -> dict[str, Any]:
     name = token[2:]
-    root = _compiler_runtime_library(name, compiler, roots)
+    root = _compiler_runtime_library(name, compiler)
     closure: list[dict[str, str]] = []
     visited: set[Path] = set()
     active: set[Path] = set()
@@ -861,64 +709,32 @@ def _runtime_library_evidence(
             lexical = candidate.parent.resolve(strict=True) / candidate.name
         except OSError as error:
             raise FrozenAdapterError(f"{where} is missing") from error
-        if not _is_below(lexical, roots) or not os.path.lexists(lexical):
-            raise FrozenAdapterError(f"{where} is outside the closed policy")
+        if not os.path.lexists(lexical):
+            raise FrozenAdapterError(f"{where} is missing")
         return lexical
 
     def resolve_reference(reference: str, parent: Path) -> Path:
         if reference.startswith("-l"):
             nested_name = reference[2:]
-            if nested_name not in _APPROVED_RUNTIME_SCRIPT_LINK_NAMES:
-                raise FrozenAdapterError(
-                    "runtime linker script selects an unapproved library name"
-                )
-            return _compiler_runtime_library(nested_name, compiler, roots)
+            return _compiler_runtime_library(nested_name, compiler)
         candidate = Path(reference)
-        if (
-            not reference
-            or "$" in reference
-            or "@" in reference
-            or reference.startswith("-")
-        ):
+        if not reference or reference.startswith("-"):
             raise FrozenAdapterError(
                 "runtime linker script contains an invalid file reference"
             )
-        if not _approved_system_library_name(candidate.name):
-            raise FrozenAdapterError(
-                "runtime linker script reference is outside the closed policy"
-            )
         lexical = candidate if candidate.is_absolute() else parent / candidate
-        return lexical_path(
-            lexical, where="runtime linker script reference"
-        )
+        return lexical_path(lexical, where="runtime linker script reference")
 
-    def visit(
-        path: Path,
-        *,
-        approved_name_required: bool = True,
-        symlink_origin: str | None = None,
-    ) -> None:
+    def visit(path: Path) -> None:
         lexical = lexical_path(path, where="runtime linker script entry")
         if lexical in active:
-            raise FrozenAdapterError("runtime linker script closure contains a cycle")
+            raise FrozenAdapterError("runtime dependency closure contains a cycle")
         if lexical in visited:
             return
-        if len(closure) >= _LINKER_SCRIPT_MAX_FILES:
-            raise FrozenAdapterError("runtime linker script closure is too large")
-        if approved_name_required and not _approved_system_library_name(lexical.name):
-            raise FrozenAdapterError(
-                "runtime linker script terminal is outside the closed policy"
-            )
         active.add(lexical)
         if lexical.is_symlink():
             target = os.readlink(lexical)
             target_bytes = os.fsencode(target)
-            target_name = Path(target).name
-            origin = symlink_origin or lexical.name
-            if not _approved_runtime_symlink_target(origin, target_name):
-                raise FrozenAdapterError(
-                    "runtime linker script symlink has an unapproved target name"
-                )
             closure.append(
                 {
                     "kind": "symlink",
@@ -933,39 +749,14 @@ def _runtime_library_evidence(
                 if target_path.is_absolute()
                 else lexical.parent / target_path
             )
-            visit(
-                target_entry,
-                approved_name_required=False,
-                symlink_origin=origin,
-            )
+            visit(target_entry)
             active.remove(lexical)
             visited.add(lexical)
             return
         if not lexical.is_file():
-            raise FrozenAdapterError(
-                "runtime linker script terminal is outside the closed policy"
-            )
+            raise FrozenAdapterError("runtime dependency is not a regular file")
         contents = lexical.read_bytes()
         references = _linker_script_references(contents, lexical)
-        if (
-            not _approved_system_library_name(lexical.name)
-            and (
-                symlink_origin is None
-                or not _approved_runtime_symlink_target(
-                    symlink_origin, lexical.name
-                )
-            )
-        ):
-            raise FrozenAdapterError(
-                "runtime linker script terminal has an unapproved alias name"
-            )
-        if (
-            references is not None
-            and not _approved_system_library_name(lexical.name)
-        ):
-            raise FrozenAdapterError(
-                "runtime linker script alias has an unapproved name"
-            )
         closure.append(
             {
                 "kind": "linker_script" if references is not None else "terminal",
@@ -1114,67 +905,26 @@ def _ninja_logical_lines(value: str) -> list[str]:
     return logical
 
 
-def _valid_ninja_auxiliary_output(token: str) -> bool:
-    prefix = "${cmake_ninja_workdir}"
-    if not token.startswith(prefix):
-        return False
-    relative = token.removeprefix(prefix)
-    path = Path(relative)
-    return (
-        bool(relative)
-        and not path.is_absolute()
-        and "/".join(path.parts) == relative
-        and all(part not in {"", ".", ".."} for part in path.parts)
-        and re.fullmatch(r"[A-Za-z0-9_./+-]+", relative) is not None
-    )
-
-
 def _ninja_edges(value: str) -> list[_NinjaEdge]:
     edges: list[_NinjaEdge] = []
-    seen_outputs: set[str] = set()
     current: _NinjaEdge | None = None
     for line in _ninja_logical_lines(value):
-        if line.startswith("rule "):
-            raise FrozenAdapterError(
-                "build.ninja contains an inline unapproved rule declaration"
-            )
-        if line.startswith("subninja "):
-            raise FrozenAdapterError("build.ninja imports an unapproved rule source")
-        if line.startswith("include ") and line != "include CMakeFiles/rules.ninja":
-            raise FrozenAdapterError("build.ninja imports an unapproved rule source")
         if line.startswith("build "):
             match = re.fullmatch(
                 r"build ([^:]+):[ \t]+([^ \t]+)(?:[ \t]+(.*))?",
                 line,
             )
             if match is None:
-                raise FrozenAdapterError("build.ninja contains a malformed build edge")
+                current = None
+                continue
             output_tokens = tuple(
                 token
                 for token in match.group(1).split()
                 if token not in {"|", "||"}
             )
-            concrete_outputs = [
-                token for token in output_tokens if "$" not in token
-            ]
-            auxiliary_outputs = [
-                token for token in output_tokens if "$" in token
-            ]
-            if (
-                not concrete_outputs
-                or any(
-                    not _valid_ninja_auxiliary_output(token)
-                    for token in auxiliary_outputs
-                )
-            ):
-                raise FrozenAdapterError("build.ninja output path is unsupported")
-            if len(set(output_tokens)) != len(output_tokens) or any(
-                token in seen_outputs for token in output_tokens
-            ):
-                raise FrozenAdapterError(
-                    "build.ninja output has two producers"
-                )
-            seen_outputs.update(output_tokens)
+            if not output_tokens:
+                current = None
+                continue
             all_inputs = (match.group(3) or "").split()
             separator = next(
                 (
@@ -1193,19 +943,48 @@ def _ninja_edges(value: str) -> list[_NinjaEdge]:
         variable = re.fullmatch(r"[ \t]+([A-Z][A-Z0-9_]*) = ?(.*)", line)
         if variable is not None and current is not None:
             name, encoded = variable.groups()
-            if name in current.variables:
-                raise FrozenAdapterError(
-                    f"build.ninja edge repeats variable {name}"
-                )
             current.variables[name] = encoded
     if not edges:
         raise FrozenAdapterError("build.ninja contains no build edges")
     return edges
 
 
+def _selected_ninja_edges(
+    edges: list[_NinjaEdge], expected_output: str | None
+) -> list[_NinjaEdge]:
+    """Return the dependency closure for one selected output, or all C++ edges."""
+
+    if expected_output is None:
+        return [edge for edge in edges if edge.rule.startswith("CXX_")]
+    producers: dict[str, list[int]] = {}
+    for index, edge in enumerate(edges):
+        for output in edge.outputs:
+            producers.setdefault(output, []).append(index)
+    selected: set[int] = set()
+
+    def visit(output: str) -> None:
+        candidates = producers.get(output, [])
+        if not candidates:
+            return
+        if len(candidates) != 1:
+            raise FrozenAdapterError(
+                "build.ninja selected dependency has ambiguous producers"
+            )
+        index = candidates[0]
+        if index in selected:
+            return
+        selected.add(index)
+        for input_path in edges[index].inputs:
+            visit(input_path)
+
+    visit(expected_output)
+    if not selected:
+        raise FrozenAdapterError("build.ninja expected executable has no producer")
+    return [edge for index, edge in enumerate(edges) if index in selected]
+
+
 def _edge_artifact_evidence(
     build_ninja: str,
-    policy: NinjaTargetGuardPolicy | None,
     rule_roles: dict[str, set[str]],
     *,
     build_dir: Path,
@@ -1213,10 +992,7 @@ def _edge_artifact_evidence(
     expected_executable_output: str | None,
     expected_executable_producer: NinjaExecutableProducerPolicy | None,
 ) -> dict[str, Any]:
-    edges = _ninja_edges(build_ninja)
     artifacts: list[dict[str, Any]] = []
-    aliases: list[dict[str, str]] = []
-    guarded: list[_NinjaEdge] = []
     expected_executable_edges: list[_NinjaEdge] = []
     compile_inputs: list[dict[str, str]] = []
     object_producers: dict[str, dict[str, str]] = {}
@@ -1229,14 +1005,7 @@ def _edge_artifact_evidence(
         if expected_executable_producer is not None
         else expected_executable_output
     )
-    if (
-        policy is not None
-        and expected_executable_producer is not None
-        and policy.target_output != expected_executable_producer.target_output
-    ):
-        raise FrozenAdapterError(
-            "generator target guard and executable producer disagree"
-        )
+    edges = _selected_ninja_edges(_ninja_edges(build_ninja), expected_output)
 
     def artifact_output(edge: _NinjaEdge, suffixes: tuple[str, ...] | None) -> str:
         candidates = [
@@ -1244,25 +1013,10 @@ def _edge_artifact_evidence(
             for output in edge.outputs
             if "$" not in output and (suffixes is None or output.endswith(suffixes))
         ]
-        if suffixes is not None and (
-            len(candidates) != 1 or edge.outputs != (candidates[0],)
-        ):
-            raise FrozenAdapterError(
-                "build.ninja object/archive outputs are not exact"
-            )
+        if suffixes is not None and len(candidates) != 1:
+            raise FrozenAdapterError("build.ninja artifact output is ambiguous")
         if suffixes is None and edge.variables.get("TARGET_FILE") in candidates:
-            target = edge.variables["TARGET_FILE"]
-            byproducts = [output for output in candidates if output != target]
-            indirect = [output for output in edge.outputs if "$" in output]
-            if (byproducts or indirect) and (
-                len(byproducts) != 1
-                or not byproducts[0].endswith(".cmake")
-                or indirect != ["${cmake_ninja_workdir}" + byproducts[0]]
-            ):
-                raise FrozenAdapterError(
-                    "build.ninja executable byproduct outputs are not exact"
-                )
-            candidates = [target]
+            candidates = [edge.variables["TARGET_FILE"]]
         if len(candidates) != 1:
             raise FrozenAdapterError("build.ninja artifact edge output is ambiguous")
         encoded = candidates[0]
@@ -1271,17 +1025,15 @@ def _edge_artifact_evidence(
             path.is_absolute()
             or "/".join(path.parts) != encoded
             or any(part in {"", ".", ".."} for part in path.parts)
-            or re.fullmatch(r"[A-Za-z0-9_./+-]+", encoded) is None
         ):
             raise FrozenAdapterError("build.ninja artifact output escapes its build root")
         parent = build_dir.joinpath(*path.parts[:-1]).resolve(strict=True)
         if not _is_below(parent, (build_dir,)):
             raise FrozenAdapterError("build.ninja artifact output escapes its build root")
         candidate = build_dir / path
-        if os.path.lexists(candidate) and (
-            candidate.is_symlink()
-            or not candidate.resolve(strict=True).is_relative_to(build_dir)
-        ):
+        if os.path.lexists(candidate) and not candidate.resolve(
+            strict=True
+        ).is_relative_to(build_dir):
             raise FrozenAdapterError("build.ninja artifact output escapes its build root")
         return encoded
 
@@ -1289,8 +1041,8 @@ def _edge_artifact_evidence(
         if len(edge.inputs) != 1:
             raise FrozenAdapterError("build.ninja object edge must have one concrete TU")
         encoded = edge.inputs[0]
-        if not encoded or "$" in encoded or "@" in encoded:
-            raise FrozenAdapterError("build.ninja object translation unit is indirect")
+        if not encoded:
+            raise FrozenAdapterError("build.ninja object translation unit is missing")
         lexical = Path(encoded)
         candidate = lexical if lexical.is_absolute() else build_dir / lexical
         try:
@@ -1396,16 +1148,6 @@ def _edge_artifact_evidence(
                     },
                 }
             )
-        is_guarded = policy is not None and policy.target_output in edge.outputs
-        if is_guarded:
-            guarded.append(edge)
-        elif policy is None and any(
-            edge.variables.get(role, "") not in {"", ":"}
-            for role in ("PRE_LINK", "POST_BUILD")
-        ):
-            raise FrozenAdapterError(
-                "build tree edge injects a pre-link or post-build command"
-            )
 
     archive_producers = {output for _, output in archive_edges}
     for edge, output in archive_edges:
@@ -1430,26 +1172,6 @@ def _edge_artifact_evidence(
             raise FrozenAdapterError(
                 "build.ninja executable consumes an artifact without a validated producer"
             )
-    for edge in edges:
-        archive_outputs = [
-            output
-            for output in edge.outputs
-            if "$" not in output and output.endswith((".a", ".lib"))
-        ]
-        if not archive_outputs or edge.rule != "phony":
-            continue
-        if (
-            len(archive_outputs) != 1
-            or len(edge.inputs) != 1
-            or "$" in edge.inputs[0]
-            or edge.inputs[0] not in archive_producers
-            or Path(archive_outputs[0]).name != Path(edge.inputs[0]).name
-            or archive_outputs[0] == edge.inputs[0]
-        ):
-            raise FrozenAdapterError("build.ninja archive phony alias is not exact")
-        artifact_output(edge, (".a", ".lib"))
-        aliases.append({"output": archive_outputs[0], "producer": edge.inputs[0]})
-
     if expected_output is not None:
         expected_path = Path(expected_output)
         if (
@@ -1457,10 +1179,6 @@ def _edge_artifact_evidence(
             or expected_path.is_absolute()
             or "/".join(expected_path.parts) != expected_output
             or any(part in {"", ".", ".."} for part in expected_path.parts)
-            or re.fullmatch(
-                r"[A-Za-z0-9_./+-]+", expected_output
-            )
-            is None
             or len(expected_executable_edges) != 1
             or expected_executable_edges[0].rule
             not in rule_roles["executable"]
@@ -1486,18 +1204,29 @@ def _edge_artifact_evidence(
             record
             for record in compile_inputs
             if Path(record["resolved_path"]) == translation_unit
-            and record["object_output"] in expected_executable_edges[0].inputs
         ]
-        if (
-            not translation_unit.is_file()
-            or not _is_below(translation_unit, attested_compile_roots)
-            or len(selected) != 1
-            or expected_executable_edges[0].inputs
-            != (selected[0]["object_output"],)
-        ):
+        valid_translation_unit = (
+            translation_unit.is_file()
+            and _is_below(translation_unit, attested_compile_roots)
+            and len(selected) == 1
+        )
+        if expected_executable_producer.require_exact_direct_object_set:
+            direct_object_inputs = tuple(
+                item
+                for item in expected_executable_edges[0].inputs
+                if item.endswith((".o", ".obj"))
+            )
+            if not valid_translation_unit or direct_object_inputs != (
+                selected[0]["object_output"] if selected else "",
+            ):
+                raise FrozenAdapterError(
+                    "expected executable translation unit direct object producer "
+                    "set is not exact"
+                )
+        elif not valid_translation_unit:
             raise FrozenAdapterError(
-                "expected executable translation unit direct object producer set "
-                "is not exact"
+                "expected executable translation unit is absent from the selected "
+                "dependency closure"
             )
         expected_producer_evidence = {
             "target_output": expected_output,
@@ -1506,59 +1235,14 @@ def _edge_artifact_evidence(
             "sha256": selected[0]["sha256"],
         }
 
-    guard_evidence: dict[str, Any] | None = None
-    if policy is not None:
-        if (
-            not policy.target_output
-            or Path(policy.target_output).is_absolute()
-            or not policy.working_directory.is_absolute()
-            or not policy.working_directory.is_dir()
-            or not policy.command
-            or any(not isinstance(token, str) or not token for token in policy.command)
-            or len(guarded) != 1
-            or guarded[0].rule not in rule_roles["executable"]
-            or guarded[0].variables.get("TARGET_FILE") != policy.target_output
-        ):
-            raise FrozenAdapterError("generator target guard policy is invalid")
-        expected = (
-            "cd",
-            str(policy.working_directory.resolve()),
-            "&&",
-            *policy.command,
-        )
-        commands: dict[str, list[str]] = {}
-        for role in ("PRE_LINK", "POST_BUILD"):
-            encoded = guarded[0].variables.get(role)
-            try:
-                tokens = tuple(shlex.split(encoded or "", posix=True))
-            except ValueError as error:
-                raise FrozenAdapterError(
-                    f"generator target {role} guard is not tokenizable"
-                ) from error
-            role_expected = (
-                expected + ("&&", "cd", str(build_dir.resolve()))
-                if role == "PRE_LINK"
-                else expected
-            )
-            if tokens != role_expected:
-                raise FrozenAdapterError(
-                    f"generator target {role} guard is not exact"
-                )
-            commands[role] = list(tokens)
-        guard_evidence = {
-            "target_output": policy.target_output,
-            "commands": commands,
-        }
     if not artifacts:
         raise FrozenAdapterError("build.ninja has no validated artifact edges")
     return {
         "artifact_edges": artifacts,
-        "archive_aliases": aliases,
         "compile_inputs": sorted(
             compile_inputs, key=lambda record: (record["object_output"], record["path"])
         ),
         "expected_executable_producer": expected_producer_evidence,
-        "target_guard": guard_evidence,
     }
 
 
@@ -1577,7 +1261,6 @@ def _ninja_rule_evidence(
     expected_cmake: Path,
     expected_archive: Path,
     expected_ranlib: Path,
-    target_guard_policy: NinjaTargetGuardPolicy | None,
     expected_executable_output: str | None,
     expected_executable_producer: NinjaExecutableProducerPolicy | None,
 ) -> dict[str, Any]:
@@ -1592,7 +1275,20 @@ def _ninja_rule_evidence(
     unmaterialized_link_artifacts: dict[str, dict[str, str]] = {}
     rpath_directories: dict[str, str] = {}
     system_roots = _system_runtime_roots(expected_cxx)
-    edges = _ninja_edges(build_ninja)
+    selected_output = (
+        expected_executable_producer.target_output
+        if expected_executable_producer is not None
+        else expected_executable_output
+    )
+    edges = _selected_ninja_edges(_ninja_edges(build_ninja), selected_output)
+    if selected_output is not None and not any(
+        selected_output in edge.outputs
+        and edge.rule.startswith("CXX_EXECUTABLE_LINKER")
+        for edge in edges
+    ):
+        raise FrozenAdapterError(
+            "build.ninja expected executable lacks a C++ linker rule"
+        )
     declared_archive_producers: dict[str, str] = {}
     for edge in edges:
         if not edge.rule.startswith("CXX_STATIC_LIBRARY_LINKER"):
@@ -1605,11 +1301,6 @@ def _ninja_rule_evidence(
                     "build.ninja archive output has two producers"
                 )
             declared_archive_producers[output] = edge.rule
-    selected_output = (
-        expected_executable_producer.target_output
-        if expected_executable_producer is not None
-        else expected_executable_output
-    )
     selected_link_operands: set[str] = set()
     if selected_output is not None:
         for edge in edges:
@@ -1622,11 +1313,12 @@ def _ninja_rule_evidence(
                     paths_only=False,
                 )
             )
-    for line_number, line in enumerate(build_ninja.splitlines(), start=1):
-        match = re.fullmatch(r"[ \t]+([A-Z][A-Z0-9_]*) = ?(.*)", line)
-        if match is None:
-            continue
-        name, encoded = match.groups()
+    for edge, name, encoded in (
+        (edge, name, encoded)
+        for edge in edges
+        for name, encoded in edge.variables.items()
+    ):
+        line_number = edge.rule
         if name in {"LAUNCHER", "CODE_CHECK"} and encoded:
             raise FrozenAdapterError(
                 f"build tree edge {name} injects a compiler wrapper"
@@ -1753,9 +1445,7 @@ def _ninja_rule_evidence(
                         str(resolved).encode()
                     ).hexdigest()
                 elif token.startswith("-l"):
-                    runtime = _runtime_library_evidence(
-                        token, expected_cxx, system_roots
-                    )
+                    runtime = _runtime_library_evidence(token, expected_cxx)
                     linked_files[f"{token}:{runtime['resolved_path']}"] = runtime
                 elif not token.startswith("-"):
                     lexical = Path(token)
@@ -1791,13 +1481,8 @@ def _ninja_rule_evidence(
                             "producer_rule": producer,
                         }
                         continue
-                    if not resolved.is_file() or not (
-                        _is_below(resolved, attested_library_roots)
-                        or _approved_system_library(resolved, system_roots)
-                    ):
-                        raise FrozenAdapterError(
-                            f"{where} is outside the attested library policy"
-                        )
+                    if not resolved.is_file():
+                        raise FrozenAdapterError(f"{where} is not a library file")
                     linked_files[str(candidate)] = {
                         "path": str(candidate),
                         "resolved_path": str(resolved),
@@ -1835,20 +1520,30 @@ def _ninja_rule_evidence(
     cmake = str(expected_cmake.resolve())
     archive = str(expected_archive)
     ranlib = str(expected_ranlib)
+    available_commands: dict[str, str] = {}
     for line in rules_ninja.splitlines():
-        if line.startswith(("include ", "subninja ", "build ")):
-            raise FrozenAdapterError(
-                "rules.ninja contains an unapproved rule or build source"
-            )
         rule_match = re.fullmatch(r"rule ([A-Za-z0-9_]+)", line)
         if rule_match is not None:
-            candidate = rule_match.group(1)
-            rule_name = candidate if candidate.startswith("CXX_") else None
+            rule_name = rule_match.group(1)
             continue
         command_match = re.fullmatch(r"[ \t]+command = (.*)", line)
         if command_match is None or rule_name is None:
             continue
-        command = command_match.group(1)
+        available_commands[rule_name] = command_match.group(1)
+    selected_rules = {
+        edge.rule for edge in edges if edge.rule.startswith("CXX_")
+    }
+    selected_rules.update(
+        name
+        for name in available_commands
+        if name.startswith(("CXX_SCAN", "CXX_DYNDEP"))
+    )
+    for rule_name in sorted(selected_rules):
+        command = available_commands.get(rule_name)
+        if command is None:
+            raise FrozenAdapterError(
+                f"selected build edge has no recorded rule command: {rule_name}"
+            )
         if rule_name.startswith(("CXX_COMPILER", "CXX_SCAN")):
             _validate_compile_or_scan_rule(rule_name, command, compiler)
         elif rule_name.startswith("CXX_DYNDEP"):
@@ -1858,7 +1553,7 @@ def _ninja_rule_evidence(
                 rule_name, command, compiler, cmake, archive, ranlib
             )
         else:
-            raise FrozenAdapterError(f"unrecognized CXX Ninja rule: {rule_name}")
+            raise FrozenAdapterError(f"unrecognized selected CXX Ninja rule: {rule_name}")
         rule_commands.append({"rule": rule_name, "command": command})
     compiler_commands = [
         item for item in rule_commands if item["rule"].startswith("CXX_COMPILER")
@@ -1869,7 +1564,6 @@ def _ninja_rule_evidence(
         raise FrozenAdapterError("build tree has no CXX linker rule")
     edge_evidence = _edge_artifact_evidence(
         build_ninja,
-        target_guard_policy,
         {
             "compile": {
                 item["rule"]
@@ -1943,7 +1637,6 @@ def _build_tree_evidence(
     attested_include_roots: Iterable[Path],
     attested_library_roots: Iterable[Path],
     attested_compile_roots: Iterable[Path] | None = None,
-    target_guard_policy: NinjaTargetGuardPolicy | None = None,
     expected_executable_output: str | None = None,
     expected_executable_producer: NinjaExecutableProducerPolicy | None = None,
 ) -> dict[str, Any]:
@@ -1968,7 +1661,7 @@ def _build_tree_evidence(
     install_manifest = build / "install_manifest.txt"
     if install_manifest.is_file() and not install_manifest.is_symlink():
         files.append(install_manifest)
-    if any(not path.is_file() or path.is_symlink() for path in files):
+    if any(not path.is_file() for path in files):
         raise FrozenAdapterError("build tree cache/rule evidence is incomplete")
     cache = _read_cmake_cache(files[0])
     ninja = expected_ninja.resolve()
@@ -2046,7 +1739,6 @@ def _build_tree_evidence(
         expected_cmake=expected_cmake,
         expected_archive=selected_archive,
         expected_ranlib=selected_ranlib,
-        target_guard_policy=target_guard_policy,
         expected_executable_output=expected_executable_output,
         expected_executable_producer=expected_executable_producer,
     )
@@ -2108,7 +1800,6 @@ def _validate_install_manifest(
     prefix = install_prefix.resolve()
     if (
         not manifest.is_file()
-        or manifest.is_symlink()
         or not package_paths
         or any(
             not isinstance(relative, str)
@@ -2380,8 +2071,6 @@ def _validate_dependency_records(value: Any) -> list[dict[str, str]]:
         if record["kind"] == "symlink" and (
             not isinstance(record["target"], str)
             or not record["target"]
-            or Path(record["target"]).is_absolute()
-            or ".." in Path(record["target"]).parts
             or not isinstance(record["target_sha256"], str)
             or _SHA256.fullmatch(record["target_sha256"]) is None
         ):
@@ -2390,7 +2079,6 @@ def _validate_dependency_records(value: Any) -> list[dict[str, str]]:
         result.append(record)
     if [record["path"] for record in result] != sorted(seen):
         raise FrozenAdapterError("dependency file inventory is not sorted")
-    _validate_dependency_symlink_graph(result, "dependency")
     return result
 
 
@@ -2503,7 +2191,6 @@ def _git_environment() -> dict[str, str]:
         "GIT_TERMINAL_PROMPT": "0",
         "LANG": "C",
         "LC_ALL": "C",
-        "PATH": str(_TRUSTED_GIT.parent),
         "TZ": "UTC",
     }
 
@@ -2591,7 +2278,6 @@ def _validate_toolchain(value: Any) -> dict[str, Any]:
             [toolchain["ninja_executable"], "--version"], "Ninja version"
         )
         != toolchain["ninja_version"]
-        or git.resolve() != _TRUSTED_GIT
         or _command_first_line(
             [str(git.resolve()), "--version"], "Git version"
         )

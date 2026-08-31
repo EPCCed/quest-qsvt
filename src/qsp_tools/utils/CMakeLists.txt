@@ -26,10 +26,6 @@ target_link_libraries(qsp_utils PUBLIC Boost::boost)
 target_link_libraries(qsp_utils PUBLIC autodiff::autodiff)
 target_link_libraries(qsp_utils PUBLIC quest_qsvt::intervals)
 
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(qsp_utils PRIVATE OpenMP::OpenMP_CXX)
-endif()
-
 target_link_libraries(qsp_utils PUBLIC utilities)
 target_link_libraries(qsp_utils PUBLIC qsvt_config)
 
@@ -60,7 +56,6 @@ target_sources(
 				 include/detail/nlft_plan.hpp
 				 include/detail/nlft_structured_convolution.hpp
 				 include/detail/nlft_workspace.hpp
-				 include/detail/task_runtime.hpp
 				 include/polynomial.hpp
 				 include/polynomial/basis.hpp
 				 include/polynomial/conversion.hpp
@@ -79,7 +74,7 @@ target_sources(
 target_sources(
 	qsp_utils
 	PRIVATE src/critical_points.cpp src/disc_norm.cpp src/golden_search.cpp
-				src/polynomial.cpp src/task_runtime.cpp
+				src/polynomial.cpp
 )
 
 if(MPI_FOUND)

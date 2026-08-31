@@ -3,6 +3,9 @@
   "name": "quest-qsvt",
   "version-string": "1.0.0",
   "builtin-baseline": "6d9d7df564a1ccdaa994e4ad39ccd4a32360867b",
+  "default-features": [
+    "hpx"
+  ],
   "dependencies": [
     {
       "name": "boost-hana",
@@ -36,11 +39,6 @@
       "name": "fmt",
       "version>=": "12.0.0"
     },
-    {
-      "name": "hpx",
-      "default-features": false,
-      "version>=": "1.11.0"
-    },
     "hdf5",
     {
       "name": "pocketfft",
@@ -71,6 +69,16 @@
     }
   ],
   "features": {
+    "hpx": {
+      "description": "Provide the stock HPX task runtime when no external package is selected",
+      "dependencies": [
+        {
+          "name": "hpx",
+          "default-features": false,
+          "version>=": "1.11.0"
+        }
+      ]
+    },
     "fftw": {
       "description": "Provide FFTW dependencies for Eigen's optional QSP FFT backend",
       "dependencies": [

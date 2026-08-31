@@ -11,6 +11,7 @@ from unittest import mock
 
 import run_nlft_openmp_campaign as runner
 import campaign_sidecars as sidecars
+import frozen_adapter_contract as frozen
 from campaign_test_fixtures import make_fixture, write_campaign
 from test_campaign_runner import _bind_fixture_builds, _input_contract
 
@@ -123,6 +124,9 @@ def _successful_child(
             unavailable.append("correctness.passed")
         if run["executor"]["requested_workers"] is None:
             unavailable.append("executor.requested_workers")
+        for field in ("hpx_version", "scheduler", "pool"):
+            if run["executor"][field] is None:
+                unavailable.append(f"executor.{field}")
         child = {
             "schema_version": "nlft-child-evidence-1",
             "measurement_kind": "rss",
@@ -137,8 +141,11 @@ def _successful_child(
             "environment_sha256": run["environment"]["sha256"],
             "executor": {
                 "kind": run["executor"]["kind"],
+                "hpx_version": run["executor"]["hpx_version"],
                 "requested_workers": run["executor"]["requested_workers"],
                 "observed_workers": run["executor"]["effective_workers"],
+                "scheduler": run["executor"]["scheduler"],
+                "pool": run["executor"]["pool"],
             },
             "affinity": {"kind": "cpu-set", "cpus": sorted(affinity)},
             "setup_status": "ok",
@@ -155,6 +162,20 @@ def _successful_child(
 
 
 class RssRunnerTests(unittest.TestCase):
+    def test_active_hpx_fixture_does_not_reuse_a_frozen_openmp_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, _ = make_fixture(Path(tmp), case_count=1)
+        candidate = next(
+            implementation
+            for implementation in manifest["implementations"]
+            if implementation["id"] == "hpx-0.4"
+        )
+        frozen_commits = {
+            capability["commit"]
+            for capability in frozen.implementation_capabilities().values()
+        }
+        self.assertNotIn(candidate["git_commit"], frozen_commits)
+
     def test_child_evidence_parser_distinguishes_missing_malformed_and_multiple(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -294,7 +315,7 @@ class RssRunnerTests(unittest.TestCase):
             _, manifest_path = _rss_manifest(root)
             plan = runner.rss_dry_run_plan(
                 manifest_path,
-                {"openmp-pocketfft": Path("/build/openmp-harness")},
+                {"hpx-pocketfft": Path("/build/hpx-harness")},
             )
 
         self.assertEqual(len(plan), 4)
@@ -322,21 +343,21 @@ class RssRunnerTests(unittest.TestCase):
             _, manifest_path = _rss_manifest(root, pair_count=1)
             plan = runner.rss_dry_run_plan(
                 manifest_path,
-                {"openmp-pocketfft": Path("/candidate")},
+                {"hpx-pocketfft": Path("/candidate")},
                 plan_id="candidate-rss",
             )
             self.assertEqual(len(plan), 2)
             with self.assertRaisesRegex(runner.CampaignRunError, "unknown RSS plan"):
                 runner.rss_dry_run_plan(
                     manifest_path,
-                    {"openmp-pocketfft": Path("/candidate")},
+                    {"hpx-pocketfft": Path("/candidate")},
                     plan_id="missing",
                 )
             with self.assertRaisesRegex(runner.CampaignRunError, "unknown build"):
                 runner.rss_dry_run_plan(
                     manifest_path,
                     {
-                        "openmp-pocketfft": Path("/candidate"),
+                        "hpx-pocketfft": Path("/candidate"),
                         "serial-pocketfft": Path("/unused"),
                     },
                 )
@@ -396,7 +417,7 @@ class RssRunnerTests(unittest.TestCase):
             plan_id="rss-a",
         )
 
-    def test_rss_run_publishes_one_immutable_sidecar_per_fresh_child(self) -> None:
+    def test_rss_run_publishes_one_canonical_sidecar_per_fresh_child(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (
