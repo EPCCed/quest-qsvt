@@ -13,7 +13,7 @@ from campaign_validation import ValidationError, load_campaign
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Fail-closed validation for NLFT campaign schema 0.3.0."
+        description="Fail-closed validation for NLFT campaign schema 0.4.0."
     )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--input", type=Path, required=True, dest="results")

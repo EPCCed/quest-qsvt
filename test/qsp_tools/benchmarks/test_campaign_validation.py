@@ -82,26 +82,71 @@ class CampaignValidationTests(unittest.TestCase):
             ),
         )
 
-    def test_campaign_schema_version_is_0_3_0(self) -> None:
-        """Catches silently changing provenance semantics under schema 0.2."""
-        self.assertEqual(contract.SCHEMA_VERSION, "0.3.0")
+    def test_campaign_schema_version_is_0_4_0(self) -> None:
+        """Pins the generic dependency and compiler-input provenance contract."""
+        self.assertEqual(contract.SCHEMA_VERSION, "0.4.0")
         schema = json.loads(
             (Path(__file__).parent / "nlft_openmp_campaign.schema.json").read_text()
         )
-        self.assertTrue(schema["$id"].endswith(":0.3.0"))
+        self.assertTrue(schema["$id"].endswith(":0.4.0"))
         definitions = schema["$defs"]
         self.assertEqual(
             definitions["manifest"]["properties"]["schema_version"],
-            {"const": "0.3.0"},
+            {"const": "0.4.0"},
         )
         self.assertEqual(
             definitions["resultRow"]["properties"]["schema_version"],
-            {"const": "0.3.0"},
+            {"const": "0.4.0"},
         )
         self.assertEqual(
             definitions["build"]["properties"]["cmake_generator"],
             {"const": "Ninja"},
         )
+
+    def test_campaign_uses_generic_dependency_and_toolchain_provenance(self) -> None:
+        schema = json.loads(
+            (Path(__file__).parent / "nlft_openmp_campaign.schema.json").read_text()
+        )
+        build = schema["$defs"]["build"]
+        self.assertIn("dependency_prefixes", build["required"])
+        self.assertIn("dependency_provenance", build["required"])
+        self.assertIn("toolchain_provenance", build["required"])
+        self.assertEqual(
+            set(build["properties"]), contract._BUILD_KEYS
+        )
+        self.assertEqual(
+            schema["$defs"]["toolchainProvenance"]["properties"][
+                "environment"
+            ]["propertyNames"],
+            {"pattern": "^NIX_"},
+        )
+
+    def test_campaign_rejects_non_nix_toolchain_environment_variables(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, _ = make_fixture(root, case_count=1)
+            for configuration in manifest["configurations"]:
+                provenance = configuration["provenance"]
+                toolchain = provenance["build"]["toolchain_provenance"]
+                toolchain["environment"] = {"CFLAGS": "-ffast-math"}
+                toolchain["environment_sha256"] = provenance_hash(
+                    toolchain["environment"]
+                )
+                toolchain["canonical_sha256"] = provenance_hash(
+                    {
+                        "environment": toolchain["environment"],
+                        "compilers": toolchain["compilers"],
+                    }
+                )
+                configuration["provenance_sha256"] = provenance_hash(provenance)
+
+            with self.assertRaisesRegex(ValidationError, "environment is invalid"):
+                contract._validate_manifest(
+                    manifest,
+                    root / "manifest.json",
+                    expected_corpus=fixture_corpus_contract(manifest),
+                    expected_snapshot=manifest["corpus"]["snapshot"],
+                )
 
     def test_campaign_requires_ninja_for_attested_link_commands(self) -> None:
         """Catches accepting a generator the runner cannot independently inspect."""
@@ -125,35 +170,31 @@ class CampaignValidationTests(unittest.TestCase):
                     expected_snapshot=manifest["corpus"]["snapshot"],
                 )
 
-    def test_campaign_requires_one_host_matching_platform_toolchain(self) -> None:
-        """Catches accepting no, multiple, or wrong-host platform toolchains."""
+    def test_campaign_requires_nonempty_exact_dependency_identities(self) -> None:
+        """Catches accepting missing, duplicate, or unbound dependency inputs."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest, rows = make_fixture(root, case_count=1)
-            valid = manifest["configurations"][0]["provenance"]["build"][
-                "vcpkg_provenance"
-            ]["platform_toolchain_files"][0]
-            linux = {
-                "path": "scripts/toolchains/linux.cmake",
-                "sha256": "b" * 64,
-            }
-            for label, records in {
-                "empty": [],
-                "multiple": [valid, linux],
-                "wrong host": [linux],
+            for label, mutate in {
+                "empty": lambda dependency: dependency.__setitem__("identity_files", []),
+                "unknown root": lambda dependency: dependency["identity_files"][0].__setitem__("root_id", "missing"),
+                "escaping path": lambda dependency: dependency["identity_files"][0].__setitem__("path", "../outside"),
             }.items():
                 changed = copy.deepcopy(manifest)
                 for configuration in changed["configurations"]:
-                    configuration["provenance"]["build"]["vcpkg_provenance"][
-                        "platform_toolchain_files"
-                    ] = records
+                    dependency = configuration["provenance"]["build"]["dependency_provenance"]
+                    mutate(dependency)
+                    dependency["canonical_sha256"] = provenance_hash(
+                        {"roots": dependency["roots"], "identity_files": dependency["identity_files"]}
+                    )
+                    configuration["provenance"]["build"]["dependency_set_sha256"] = dependency["canonical_sha256"]
                     configuration["provenance_sha256"] = provenance_hash(
                         configuration["provenance"]
                     )
                 manifest_path, _ = write_campaign(root, changed, rows[:1])
 
                 with self.subTest(label=label), self.assertRaisesRegex(
-                    ValidationError, "platform_toolchain_files"
+                    ValidationError, "identity_files"
                 ):
                     contract._validate_manifest(
                         changed,
@@ -909,8 +950,19 @@ class CampaignValidationTests(unittest.TestCase):
             ),
             (
                 "dependencies",
-                lambda provenance: provenance["build"].__setitem__(
-                    "dependency_set_sha256", "b" * 64
+                lambda provenance: (
+                    provenance["build"]["dependency_provenance"]["identity_files"][0].__setitem__("sha256", "b" * 64),
+                    provenance["build"]["dependency_provenance"].__setitem__(
+                        "canonical_sha256",
+                        provenance_hash({
+                            "roots": provenance["build"]["dependency_provenance"]["roots"],
+                            "identity_files": provenance["build"]["dependency_provenance"]["identity_files"],
+                        }),
+                    ),
+                    provenance["build"].__setitem__(
+                        "dependency_set_sha256",
+                        provenance["build"]["dependency_provenance"]["canonical_sha256"],
+                    ),
                 ),
             ),
             (
@@ -1163,20 +1215,29 @@ class CampaignValidationTests(unittest.TestCase):
                 with self.assertRaises(ValidationError):
                     load_campaign(manifest_path, results_path, allow_partial=True)
 
-    def test_dependency_paths_and_triplet_are_exact_comparison_invariants(self) -> None:
-        """Catches baseline/candidate builds using different vcpkg inputs."""
-        fields = {
-            "vcpkg_toolchain_file": "/different/vcpkg.cmake",
-            "vcpkg_installed_dir": "/different/vcpkg-installed",
-            "vcpkg_target_triplet": "x64-osx",
-            "dependency_manifest_dir": "/different/dependency-manifest",
-        }
-        for field, value in fields.items():
+    def test_dependency_prefixes_are_exact_comparison_invariants(self) -> None:
+        """Catches baseline/candidate builds using different dependency roots."""
+        for field, value in {
+            "prefix": "/different/eigen",
+            "root_id": "different_root",
+        }.items():
             with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 manifest, rows = make_fixture(root, case_count=1)
                 candidate = manifest["configurations"][1]
-                candidate["provenance"]["build"][field] = value
+                build = candidate["provenance"]["build"]
+                if field == "prefix":
+                    build["dependency_prefixes"][0] = value
+                    build["dependency_provenance"]["roots"][0]["absolute_path"] = value
+                else:
+                    build["dependency_provenance"]["roots"][0]["id"] = value
+                    build["dependency_provenance"]["identity_files"][0]["root_id"] = value
+                payload = {
+                    "roots": build["dependency_provenance"]["roots"],
+                    "identity_files": build["dependency_provenance"]["identity_files"],
+                }
+                build["dependency_provenance"]["canonical_sha256"] = provenance_hash(payload)
+                build["dependency_set_sha256"] = provenance_hash(payload)
                 candidate["provenance_sha256"] = provenance_hash(
                     candidate["provenance"]
                 )
@@ -1237,36 +1298,22 @@ class CampaignValidationTests(unittest.TestCase):
             ],
             {"const": "analytic_noncontractive"},
         )
-        vcpkg = definitions["vcpkgProvenance"]
-        self.assertIn("platform_toolchain_files", vcpkg["required"])
-        self.assertNotIn("osx_toolchain_sha256", vcpkg["required"])
+        dependency = definitions["dependencyProvenance"]
+        self.assertEqual(
+            set(dependency["required"]),
+            contract._DEPENDENCY_PROVENANCE_KEYS,
+        )
+        toolchain = definitions["toolchainProvenance"]
+        self.assertEqual(
+            set(toolchain["required"]),
+            contract._TOOLCHAIN_PROVENANCE_KEYS,
+        )
         self.assertEqual(
             definitions["host"]["properties"]["logical_cores"]["minimum"], 11
         )
         self.assertEqual(
-            vcpkg["properties"]["platform_toolchain_files"]["minItems"], 1
+            dependency["properties"]["identity_files"]["minItems"], 1
         )
-        self.assertEqual(
-            vcpkg["properties"]["platform_toolchain_files"]["maxItems"], 1
-        )
-        self.assertEqual(len(definitions["provenance"]["allOf"]), 1)
-        platform_condition = definitions["provenance"]["allOf"][0]
-        self.assertEqual(
-            platform_condition["if"]["properties"]["host"]["properties"][
-                "os_name"
-            ]["const"],
-            "macOS",
-        )
-        for branch, expected_path in {
-            "then": "scripts/toolchains/osx.cmake",
-            "else": "scripts/toolchains/linux.cmake",
-        }.items():
-            rule = platform_condition[branch]["properties"]["build"][
-                "properties"
-            ]["vcpkg_provenance"]["properties"]["platform_toolchain_files"]
-            self.assertEqual(
-                rule["contains"]["properties"]["path"]["const"], expected_path
-            )
         self.assertEqual(
             definitions["manifest"]["properties"]["corpus"]["$ref"],
             "#/$defs/corpus",

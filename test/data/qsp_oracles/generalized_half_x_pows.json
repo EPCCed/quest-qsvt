@@ -1,5 +1,5 @@
 {
-  "generator": "env UV_CACHE_DIR=\"$PWD/.cache/uv\" uv run --extra qsp-oracles python test/data/gen_qsp_oracles.py",
+  "generator": "devenv shell -- python test/data/gen_qsp_oracles.py",
   "cases": [
     {
       "name": "half_x_pow_1",

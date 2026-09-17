@@ -18,7 +18,6 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
 | `ENABLE_DOCS` | `OFF` | Add warning-fatal Doxygen generation; when the top-level test tree is enabled, also add rendered-output verification. |
 | `ENABLE_INSTALL` | top level `ON` | Add package/install rules; defaults to `OFF` as a subproject. |
-| `FETCH_DEPS` | `OFF` | Permit the limited CPM fallback paths implemented by the dependency setup. |
 | `ENABLE_IPO` | `OFF` | Enable interprocedural optimization. |
 | `WARNINGS_AS_ERRORS` | `OFF` | Promote project compiler warnings to errors. |
 | `ENABLE_USER_LINKER` | `OFF` | Select the configured user linker. |
@@ -37,6 +36,11 @@ All options use the `quest_qsvt_` prefix.
 Sanitizers are not automatically composable; select a combination supported by
 the active compiler and platform. Developer-analysis options are marked
 advanced when the project is consumed as a subproject.
+
+Dependencies must already be installed and discoverable. Configuration never
+downloads packages. An enabled legacy `quest_qsvt_FETCH_DEPS` setting is
+rejected with migration guidance. Use `CMAKE_PREFIX_PATH`, package-specific
+roots, or the Nix development shell to provide dependencies.
 
 OpenMP is detected automatically rather than enabled through a project option.
 When it is found, `qsp_utils` compiles the private QSP task backend and links
@@ -63,13 +67,17 @@ Checked configure presets are:
 - `unix-gcc-debug` and `unix-gcc-release`;
 - `unix-clang-debug` and `unix-clang-release`;
 - `unix-clang-docs`, which inherits Clang debug and enables documentation and
-  fixture-backed IO tests while leaving MPI tests and benchmarks off; and
-- `nix-release`, which uses the Nix-provided `cc`/`CC` toolchain.
+  fixture-backed IO tests while leaving MPI tests and benchmarks off;
+- `system-debug`, `system-release`, and `system-docs`, which honor the compiler
+  environment without selecting a compiler executable; and
+- `nix-release`, which retains its Release configuration and honors the
+  environment's compiler.
 
-All except `nix-release` inherit the vcpkg toolchain and require `VCPKG_ROOT`.
-Build presets are supplied for Unix GCC debug/release and Unix Clang
-debug/docs/release. Test presets cover the Windows and Unix configure variants,
-including `test-unix-clang-docs`.
+All presets use ordinary CMake package discovery without a dependency-manager
+toolchain. The compiler-neutral system presets work in either Nix shell or an
+operator-prepared HPC environment. Build and test presets are supplied for
+the system configurations and existing Unix variants; Windows retains its
+existing test presets.
 
 Use a separate binary directory to modify a preset's architectural options:
 
@@ -160,7 +168,7 @@ target below has that baseline unless the availability column says otherwise.
 | `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
 | `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
 | `documentation_example_quest_executor` | Compile the exact QuEST guide example. | `ENABLE_QUEST=ON`. |
-| `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | `uv` found at configure time. |
+| `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | Configured Python interpreter with the pinned oracle packages. |
 | `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. |
 | `quest-qsvt-docs` | Generate warning-fatal Doxygen output. | `ENABLE_DOCS=ON`; unlike test-side targets, it does not require `BUILD_TESTING` or a top-level configure. |
 | `documentation_doxygen_output_checks` | Check rendered Doxygen contracts. | `ENABLE_DOCS=ON`. |
@@ -171,13 +179,13 @@ target below has that baseline unless the availability column says otherwise.
 | `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |
 
 The `test/install/circuit_core_consumer` and
-`test/install/quest_executor_consumer` directories are separate manual CMake
-projects for checking an already installed package. They are not added by the
-repository configure and call neither `enable_testing()` nor `add_test()`, so
-ordinary CTest does not run them. The distinct
-`install_tree.includes_pennylane_inverse_dataset` CTest case is registered by
-a top-level testing build with `ENABLE_QUEST=ON`; it checks installed package
-data rather than compiling those consumers.
+`test/install/quest_executor_consumer` directories are standalone CMake
+projects for checking an installed package. The registered
+`install_tree.consumer_and_data_contract` CTest case installs the configured
+package into a temporary prefix, checks its dataset layout, and builds and
+runs the consumer matching the configured QuEST boundary. Public dependencies
+come from the external environment; the consumer discovers QuEST-QSVT only
+through its installation prefix. These projects can also be configured manually.
 
 The benchmark executable is deliberately not part of ordinary CTest. Several
 developer utilities are likewise unregistered; see
@@ -186,7 +194,7 @@ developer utilities are likewise unregistered; see
 ## Installed data
 
 Every installed package includes the canonical inverse dataset at
-`share/quest_qsvt/pennylane/inverse/inverse.h5`. A QuEST-enabled install test
+`share/quest_qsvt/pennylane/inverse/inverse.h5`. The install contract
 checks this location and rejects legacy data layouts. The compiled coefficient
 tables used by the drivers are built into the internal JSON-reader library;
 the dataset is provenance and regeneration authority, not a runtime file lookup

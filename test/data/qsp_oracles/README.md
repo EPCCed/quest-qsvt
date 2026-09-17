@@ -15,30 +15,33 @@ Expected files:
 Regeneration command:
 
 ```bash
-env UV_CACHE_DIR="$PWD/.cache/uv" \
-uv run \
-  --with pyqsp \
-  --with git+https://github.com/LorenzoLaneve/nlft-qsp \
-  python test/data/gen_qsp_oracles.py
+devenv shell -- python test/data/gen_qsp_oracles.py
 ```
 
 The convention-only fixture is pinned to py-qsp 0.2.0 and can be regenerated
 without the generalized NLFT dependency:
 
 ```bash
-uv run --no-project --with pyqsp==0.2.0 \
-  python test/data/gen_pyqsp_convention_oracles.py
+devenv shell -- python test/data/gen_pyqsp_convention_oracles.py
 ```
 
 Live validation command:
 
 ```bash
-env UV_CACHE_DIR="$PWD/.cache/uv" \
-uv run \
-  --with pyqsp \
-  --with git+https://github.com/LorenzoLaneve/nlft-qsp \
-  python test/data/check_qsp_oracles.py
+devenv shell -- python test/data/check_qsp_oracles.py
 ```
+
+The Nix environment supplies the pinned numerical packages, py-qsp 0.2.0,
+and the pinned NLFT oracle revision. After the environment has been realized,
+these commands do not install or download dependencies. Inside `nix develop`,
+run the same Python scripts directly.
+
+Validation compares fixture structure, metadata, input coefficients, and sample
+locations exactly. Computed angles, sampled values, and maximum errors allow
+64 binary64 machine epsilons of absolute or relative roundoff (approximately
+`1.4e-14` at unit scale), since native math libraries and compiler builds can
+change the last few bits even with pinned package versions. Validation never
+rewrites the committed numerical fixtures.
 
 Fixture scope:
 

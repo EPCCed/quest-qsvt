@@ -40,17 +40,21 @@ Figure sources live in `docs/figures`. Every `.mmd` or `.dot` file has a
 committed SVG with the same basename. Normal CMake documentation builds use the
 committed SVG files and do not require Node.
 
-To update or verify Mermaid figures, install the pinned local tool once:
+The Nix development environment supplies the pinned renderers and browser.
+After entering `devenv shell` or `nix develop`, update or verify figures with:
 
 ```bash
-cd docs/figures
-npm ci
-python render.py --write
-python render.py --check
+python docs/figures/render.py --write
+python docs/figures/render.py --check
 ```
 
-`@mermaid-js/mermaid-cli` is pinned in `package-lock.json`. Graphviz `dot`
-renders `.dot` files only when it reports the exact supported version 14.1.4;
+Mermaid CLI `mmdc` is discovered on `PATH` and must report version 11.16.0.
+Its Nix wrapper supplies a pinned browser without using a host installation.
+Graphviz `dot` renders `.dot` files only when it reports version 14.1.4;
 SVG output varies between Graphviz releases, so this pin makes byte comparison
-defensible. `--check` renders only to a temporary directory and leaves the
-worktree unchanged.
+defensible. The locked browser also affects text metrics; after an explicit
+browser update, inspect and regenerate paired SVGs before accepting the new
+lock. `--check` renders only to a temporary directory and leaves the
+worktree unchanged. Doxygen discovers its separately installed Awesome CSS
+assets during configuration. Missing tools or assets fail with a diagnostic;
+configuration and rendering never download replacements.

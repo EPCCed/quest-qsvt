@@ -14,8 +14,7 @@ target_link_libraries(
 	PUBLIC Eigen3::Eigen
 					fmt::fmt-header-only
 					range-v3::range-v3
-					Boost::mp11
-					Boost::hana
+					Boost::headers
 )
 set_target_properties(qsvt_circuit_core PROPERTIES EXPORT_NAME circuit_core)
 target_sources(

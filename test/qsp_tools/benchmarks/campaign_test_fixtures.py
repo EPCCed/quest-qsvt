@@ -283,39 +283,13 @@ def make_fixture(
                 "build_type": "Release",
                 "configure_release_flags": ["-O3", "-DNDEBUG"],
                 "release_flags": ["-O3", "-DNDEBUG"],
-                "dependency_set_sha256": "a" * 64,
                 "cmake_generator": "Ninja",
-                "vcpkg_toolchain_file": "/opt/vcpkg/scripts/buildsystems/vcpkg.cmake",
-                "vcpkg_installed_dir": "/opt/campaign/vcpkg-installed",
-                "vcpkg_target_triplet": "arm64-osx",
-                "dependency_manifest_dir": "/opt/campaign/dependency-manifest",
-                "vcpkg_provenance": {
-                    "repository_root": "/opt/vcpkg",
-                    "git_commit": "1" * 40,
-                    "git_dirty": True,
-                    "git_diff_sha256": "2" * 64,
-                    "modified_paths": ["scripts/toolchains/osx.cmake"],
-                    "toolchain_sha256": "3" * 64,
-                    "platform_toolchain_files": [
-                        {
-                            "path": "scripts/toolchains/osx.cmake",
-                            "sha256": "4" * 64,
-                        }
-                    ],
-                    "triplet_files": [
-                        {
-                            "path": "triplets/arm64-osx.cmake",
-                            "sha256": "5" * 64,
-                        }
-                    ],
-                    "triplet_bundle_sha256": "6" * 64,
-                    "overlay_ports": [],
-                    "overlay_triplets": [],
-                    "dependency_manifest_files": [
-                        {"path": "vcpkg.json", "sha256": "7" * 64}
-                    ],
-                    "dependency_manifest_bundle_sha256": "8" * 64,
-                },
+                "dependency_prefixes": [
+                    "/nix/store/111-eigen",
+                    "/nix/store/222-boost",
+                ],
+                "dependency_provenance": {},
+                "toolchain_provenance": {},
                 "openmp_enabled": enabled,
                 "openmp_cmake_flag": (
                     "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
@@ -332,11 +306,79 @@ def make_fixture(
                 "corpus_sha256": corpus["sha256"],
                 "harness_source_sha256": "d" * 64,
                 "baseline_adapter_cmake_sha256": "e" * 64,
+                "baseline_build_overlay": {
+                    "base_commit": BASELINE_COMMIT,
+                    "patch_path": "benchmarks/baseline_overlay/CPM.cmake",
+                    "patch_sha256": "f" * 64,
+                    "allowed_modified_paths": ["cmake/CPM.cmake"],
+                },
                 "timing_scopes": timing_scopes,
                 "timing_scopes_sha256": provenance_hash(timing_scopes),
                 "tolerances": tolerances,
                 "tolerances_sha256": provenance_hash(tolerances),
             },
+        }
+        dependency_payload = {
+            "roots": [
+                {"id": "dependency_0", "absolute_path": "/nix/store/111-eigen"},
+                {"id": "dependency_1", "absolute_path": "/nix/store/222-boost"},
+            ],
+            "identity_files": [
+                {
+                    "root_id": "dependency_0",
+                    "path": "include/Eigen/Core",
+                    "kind": "header",
+                    "sha256": "1" * 64,
+                },
+                {
+                    "root_id": "dependency_1",
+                    "path": "include/boost/math/constants/constants.hpp",
+                    "kind": "header",
+                    "sha256": "2" * 64,
+                },
+            ],
+        }
+        provenance["build"]["dependency_provenance"] = {
+            **dependency_payload,
+            "canonical_sha256": provenance_hash(dependency_payload),
+        }
+        provenance["build"]["dependency_set_sha256"] = provenance_hash(
+            dependency_payload
+        )
+        compiler_inputs = {
+            "c": {
+                "invoked_path": "/nix/store/333-clang-wrapper/bin/clang",
+                "invoked_sha256": "3" * 64,
+                "resolved_path": "/nix/store/444-clang/bin/clang",
+                "resolved_sha256": "4" * 64,
+                "configuration_files": [],
+                "support_files": [
+                    {"absolute_path": "/nix/store/333-clang-wrapper/nix-support/cc-cflags", "sha256": "5" * 64}
+                ],
+            },
+            "cxx": {
+                "invoked_path": "/nix/store/333-clang-wrapper/bin/clang++",
+                "invoked_sha256": "6" * 64,
+                "resolved_path": "/nix/store/444-clang/bin/clang++",
+                "resolved_sha256": "7" * 64,
+                "configuration_files": [],
+                "support_files": [
+                    {"absolute_path": "/nix/store/333-clang-wrapper/nix-support/cc-cflags", "sha256": "5" * 64}
+                ],
+            },
+        }
+        toolchain_environment = {
+            "NIX_CFLAGS_COMPILE": "-isystem /nix/store/555-libcxx/include/c++/v1",
+            "NIX_LDFLAGS": "-L/nix/store/555-libcxx/lib",
+        }
+        toolchain_payload = {
+            "environment": toolchain_environment,
+            "compilers": compiler_inputs,
+        }
+        provenance["build"]["toolchain_provenance"] = {
+            **toolchain_payload,
+            "environment_sha256": provenance_hash(toolchain_environment),
+            "canonical_sha256": provenance_hash(toolchain_payload),
         }
         configurations.append(
             {
@@ -357,7 +399,7 @@ def make_fixture(
         )
 
     manifest = {
-        "schema_version": "0.3.0",
+        "schema_version": "0.4.0",
         "campaign_id": "unit-test-campaign",
         "corpus": corpus,
         "source_commits": {
@@ -449,7 +491,7 @@ def make_row(
         ],
     }[scope]
     return {
-        "schema_version": "0.3.0",
+        "schema_version": "0.4.0",
         "run_id": config["run_id"],
         "implementation": config["implementation"],
         "corpus": {

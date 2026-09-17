@@ -285,6 +285,16 @@ set_tests_properties(
 )
 
 add_test(
+	NAME documentation.figure_renderer_validator
+	COMMAND ${Python3_EXECUTABLE}
+		"${CMAKE_CURRENT_SOURCE_DIR}/figure_renderer_tests.py"
+)
+set_tests_properties(
+	documentation.figure_renderer_validator
+	PROPERTIES LABELS documentation
+)
+
+add_test(
 	NAME documentation.doxygen_canonical_paths
 	COMMAND ${CMAKE_COMMAND}
 		-D "PROJECT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"

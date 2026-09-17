@@ -15,10 +15,7 @@ from nlft_qsp.poly import Polynomial
 from pyqsp.angle_sequence import QuantumSignalProcessingPhases
 from pyqsp.response import ComputeQSPResponse
 
-REGEN_CMD = (
-    'env UV_CACHE_DIR="$PWD/.cache/uv" uv run --extra qsp-oracles '
-    'python test/data/gen_qsp_oracles.py'
-)
+REGEN_CMD = "devenv shell -- python test/data/gen_qsp_oracles.py"
 CLASSIC_GRID = np.linspace(-1.0, 1.0, 81)
 INVERSE_GRID = np.concatenate(
     (np.linspace(-1.0, -0.5, 21), np.linspace(0.5, 1.0, 21))

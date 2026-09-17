@@ -1,0 +1,77 @@
+{
+  "contourpy": {
+    "version": "1.3.3",
+    "url": "https://files.pythonhosted.org/packages/58/01/1253e6698a07380cd31a736d248a3f2a50a7c88779a1813da27503cadc2a/contourpy-1.3.3.tar.gz",
+    "hash": "sha256-CD4SFVshBQLQvKSRQyuwTVbcNDL5WpebQp8oSMPb6IA="
+  },
+  "cycler": {
+    "version": "0.12.1",
+    "url": "https://files.pythonhosted.org/packages/a9/95/a3dbbb5028f35eafb79008e7522a75244477d2838f38cbb722248dabc2a8/cycler-0.12.1.tar.gz",
+    "hash": "sha256-iLsSjwK6NB2o70RyRanhOPrnd/aiOUPaRUAHfTYB6xw="
+  },
+  "fonttools": {
+    "version": "4.62.1",
+    "url": "https://files.pythonhosted.org/packages/9a/08/7012b00a9a5874311b639c3920270c36ee0c445b69d9989a85e5c92ebcb0/fonttools-4.62.1.tar.gz",
+    "hash": "sha256-5Ux1/WBB8RIkdndogPfDwylf+jGWLcbr4lQ8ANyli10="
+  },
+  "h5py": {
+    "version": "3.16.0",
+    "url": "https://files.pythonhosted.org/packages/db/33/acd0ce6863b6c0d7735007df01815403f5589a21ff8c2e1ee2587a38f548/h5py-3.16.0.tar.gz",
+    "hash": "sha256-oNuq15aEDMqmekwUSg0MgIAHPDTHbVppQdaBhnjvJzg="
+  },
+  "kiwisolver": {
+    "version": "1.5.0",
+    "url": "https://files.pythonhosted.org/packages/d0/67/9c61eccb13f0bdca9307614e782fec49ffdde0f7a2314935d489fa93cd9c/kiwisolver-1.5.0.tar.gz",
+    "hash": "sha256-1Bk/PZ3D9veartDlY39F2YhQ6/AffKIOaUV/PolGtmo="
+  },
+  "matplotlib": {
+    "version": "3.10.9",
+    "url": "https://files.pythonhosted.org/packages/63/1b/4be5be87d43d327a0cf4de1a56e86f7f84c89312452406cf122efe2839e6/matplotlib-3.10.9.tar.gz",
+    "hash": "sha256-/WZQjoxod9mOWGZUtgigRW241+ilRuseJgDv2VcwI1g="
+  },
+  "mpmath": {
+    "version": "1.4.1",
+    "url": "https://files.pythonhosted.org/packages/c5/b0/6de8e78014ff1842a90cc9a56da6ccfb598a5390ed0257fcdb7d9680c18b/mpmath-1.4.1.tar.gz",
+    "hash": "sha256-79bRt18J1pUkpnYJlJgSZoso6B7L/gq0Sc7YwT6SZC4="
+  },
+  "numpy": {
+    "version": "2.4.4",
+    "url": "https://files.pythonhosted.org/packages/d7/9f/b8cef5bffa569759033adda9481211426f12f53299629b410340795c2514/numpy-2.4.4.tar.gz",
+    "hash": "sha256-LTkGNMUYIXVTNYXMifNgikaCzLFzzJu5QLKIHI1vj6A="
+  },
+  "packaging": {
+    "version": "26.2",
+    "url": "https://files.pythonhosted.org/packages/d7/f1/e7a6dd94a8d4a5626c03e4e99c87f241ba9e350cd9e6d75123f992427270/packaging-26.2.tar.gz",
+    "hash": "sha256-/0Uv9aPoKM4RAZD+/xF4ux8uoigfogdarbmHwvsiFmE="
+  },
+  "pillow": {
+    "version": "12.2.0",
+    "url": "https://files.pythonhosted.org/packages/8c/21/c2bcdd5906101a30244eaffc1b6e6ce71a31bd0742a01eb89e660ebfac2d/pillow-12.2.0.tar.gz",
+    "hash": "sha256-qDCxpAkZU50HgGqljhsRTfU93UMhPZyLdYR+7mwBgrU="
+  },
+  "pyparsing": {
+    "version": "3.3.2",
+    "url": "https://files.pythonhosted.org/packages/f3/91/9c6ee907786a473bf81c5f53cf703ba0957b23ab84c264080fb5a450416f/pyparsing-3.3.2.tar.gz",
+    "hash": "sha256-x3f012PxQGM9y22KPtqVO/eiFNxO/1mEE8BwvNwRfLw="
+  },
+  "pyqsp": {
+    "version": "0.2.0",
+    "url": "https://files.pythonhosted.org/packages/58/16/1ec68abe5447711b79324be38f2c71a519fa863a52a0f081f16cbe72b345/pyqsp-0.2.0.tar.gz",
+    "hash": "sha256-W0kBqI+YRnqEg4RwqXzLqYU2SaIietW8ss3vxmLsbV4="
+  },
+  "python-dateutil": {
+    "version": "2.9.0.post0",
+    "url": "https://files.pythonhosted.org/packages/66/c0/0c8b6ad9f17a802ee498c46e004a0eb49bc148f2fd230864601a86dcf6db/python-dateutil-2.9.0.post0.tar.gz",
+    "hash": "sha256-N91UII2n4c2HU4ghfV4A69QXkkn5D7ckN+kaNUWaCtM="
+  },
+  "scipy": {
+    "version": "1.17.1",
+    "url": "https://files.pythonhosted.org/packages/7a/97/5a3609c4f8d58b039179648e62dd220f89864f56f7357f5d4f45c29eb2cc/scipy-1.17.1.tar.gz",
+    "hash": "sha256-ldjgEtjLiBbCJq74MiALHUUQntRGQwPpl8WxMSKyl8A="
+  },
+  "six": {
+    "version": "1.17.0",
+    "url": "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz",
+    "hash": "sha256-/3AzXUaOfrbsZblbmdOig2VGBj9jrMUXHeNn6DSTKoE="
+  }
+}

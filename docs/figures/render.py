@@ -18,6 +18,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
 GRAPHVIZ_VERSION = "14.1.4"
+MERMAID_VERSION = "11.16.0"
 
 
 def graphviz_version_is_pinned(executable: str) -> bool:
@@ -33,10 +34,15 @@ def graphviz_version_is_pinned(executable: str) -> bool:
 
 def render(source: pathlib.Path, destination: pathlib.Path) -> None:
     if source.suffix == ".mmd":
-        executable = ROOT / "node_modules" / ".bin" / "mmdc"
-        if not executable.is_file():
-            raise RuntimeError("Mermaid CLI is not installed; run npm ci in docs/figures")
-        command = [str(executable), "--input", str(source), "--output", str(destination)]
+        executable = shutil.which("mmdc")
+        if executable is None:
+            raise RuntimeError("Mermaid CLI 'mmdc' is required on PATH; enter the Nix development shell")
+        version = subprocess.run(
+            [executable, "--version"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        if version != MERMAID_VERSION:
+            raise RuntimeError(f"Mermaid CLI {MERMAID_VERSION} is required for reproducible .mmd SVGs")
+        command = [executable, "--input", str(source), "--output", str(destination)]
     elif source.suffix == ".dot":
         executable = shutil.which("dot")
         if executable is None:

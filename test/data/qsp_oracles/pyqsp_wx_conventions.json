@@ -1,5 +1,5 @@
 {
-  "generator": "uv run --no-project --with pyqsp==0.2.0 python test/data/gen_pyqsp_convention_oracles.py",
+  "generator": "devenv shell -- python test/data/gen_pyqsp_convention_oracles.py",
   "pyqsp_version": "0.2.0",
   "grid_size": 9,
   "cases": [

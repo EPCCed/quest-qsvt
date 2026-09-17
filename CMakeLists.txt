@@ -8,7 +8,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # This project has no C++ module sources. Avoid injecting compiler module flags
 # into ordinary translation units through CMake's automatic dependency scan.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-cmake_policy(SET CMP0167 NEW)
+if(POLICY CMP0167)
+	cmake_policy(SET CMP0167 NEW)
+endif()
 set(CMAKE_C_STANDARD 23)
 
 # Set the project name and language
@@ -25,7 +27,6 @@ include(GNUInstallDirs)
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
 include(cmake/AddPublicHeaderChecks.cmake)
 include(cmake/PreventInSourceBuilds.cmake)
-include(cmake/CPM.cmake)
 include(ProjectOptions.cmake)
 
 quest_qsvt_setup_options()
@@ -65,8 +66,6 @@ add_library(quest_qsvt::quest_qsvt_warnings ALIAS quest_qsvt_warnings)
 
 # configure files based on CMake configuration options
 add_subdirectory(configured_files)
-
-add_subdirectory(extern)
 
 # Adding the src:
 add_subdirectory(src)

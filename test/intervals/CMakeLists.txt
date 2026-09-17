@@ -71,7 +71,7 @@ target_link_libraries(
 	unit_tests_intervals
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
-					Boost::boost
+					Boost::headers
 					Catch2::Catch2WithMain
 					quest_qsvt::intervals
 )

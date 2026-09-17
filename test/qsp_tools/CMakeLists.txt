@@ -1,4 +1,4 @@
-find_package(CLI11 CONFIG REQUIRED)
+find_package(CLI11 2.6.2 CONFIG REQUIRED)
 
 function(qsp_add_test_headers target set_name)
 	target_sources(
@@ -410,7 +410,7 @@ target_link_libraries(
 	unit_tests_poly
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
-					Boost::boost
+					Boost::headers
 					Catch2::Catch2WithMain
 					Eigen3::Eigen
 					fmt::fmt-header-only
@@ -492,7 +492,7 @@ target_link_libraries(
 	unit_tests_disc_norm_spectral
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 					quest_qsvt::quest_qsvt_options
-					Boost::boost
+					Boost::headers
 					Catch2::Catch2WithMain
 					qsp_disc_norm_test_access
 					qsp_utils
@@ -526,7 +526,7 @@ target_link_libraries(
 	unit_tests_disc_norm_adaptive
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 				quest_qsvt::quest_qsvt_options
-				Boost::boost
+				Boost::headers
 				Catch2::Catch2WithMain
 				qsp_disc_norm_test_access
 				qsp_utils
@@ -556,7 +556,7 @@ target_link_libraries(
 	unit_tests_disc_norm_general
 	PRIVATE quest_qsvt::quest_qsvt_warnings
 				quest_qsvt::quest_qsvt_options
-				Boost::boost
+				Boost::headers
 				Catch2::Catch2WithMain
 				qsp_disc_norm_test_access
 				qsp_utils
@@ -710,9 +710,47 @@ target_sources(
 	nlft_bench_harness
 	PRIVATE nlft_bench_harness.cpp
 )
+get_target_property(
+	_quest_qsvt_bench_external_autodiff_includes
+	autodiff::autodiff INTERFACE_INCLUDE_DIRECTORIES
+)
+list(LENGTH
+	_quest_qsvt_bench_external_autodiff_includes
+	_quest_qsvt_bench_external_autodiff_include_count
+)
+if(NOT _quest_qsvt_bench_external_autodiff_include_count EQUAL 1 OR
+		NOT IS_ABSOLUTE "${_quest_qsvt_bench_external_autodiff_includes}")
+	message(FATAL_ERROR "operator-provided autodiff include directory is missing")
+endif()
+set(_quest_qsvt_bench_external_autodiff_proxy_root
+	"${CMAKE_CURRENT_BINARY_DIR}/nlft_bench_external_autodiff_include")
+set(_quest_qsvt_bench_external_autodiff_headers
+	"${_quest_qsvt_bench_external_autodiff_includes}/autodiff")
+if(NOT IS_DIRECTORY "${_quest_qsvt_bench_external_autodiff_headers}")
+	message(FATAL_ERROR "operator-provided autodiff headers are missing")
+endif()
+file(REMOVE_RECURSE "${_quest_qsvt_bench_external_autodiff_proxy_root}")
+file(MAKE_DIRECTORY "${_quest_qsvt_bench_external_autodiff_proxy_root}")
+file(CREATE_LINK
+	"${_quest_qsvt_bench_external_autodiff_headers}"
+	"${_quest_qsvt_bench_external_autodiff_proxy_root}/autodiff"
+	SYMBOLIC
+	RESULT _quest_qsvt_bench_external_autodiff_link_result
+)
+if(NOT _quest_qsvt_bench_external_autodiff_link_result STREQUAL "0")
+	message(FATAL_ERROR
+		"failed to create the external autodiff proxy: "
+		"${_quest_qsvt_bench_external_autodiff_link_result}")
+endif()
+target_compile_options(
+	nlft_bench_harness
+	BEFORE PRIVATE
+		"-I${_quest_qsvt_bench_external_autodiff_proxy_root}"
+)
 target_compile_definitions(
 	nlft_bench_harness
 	PRIVATE
+		QUEST_QSVT_BENCH_EXTERNAL_AUTODIFF_OVERRIDE=1
 		"QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256=\"${QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256}\""
 )
 qsp_add_test_headers(

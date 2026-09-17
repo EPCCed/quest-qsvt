@@ -8,6 +8,14 @@ add_test(
 )
 
 add_test(
+	NAME cmake.dependencies.system_packages_only
+	COMMAND "${CMAKE_COMMAND}"
+		-D "QUEST_QSVT_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+		-D "BINARY_DIR=${QSVT_TOOLS_TEST_BINARY_DIR}/legacy-fetch-option"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/DependencyProviderContract.cmake"
+)
+
+add_test(
 	NAME cmake.compile_failure.diagnostic_matcher
 	COMMAND "${CMAKE_COMMAND}"
 		-D "MATCHER=${CMAKE_CURRENT_SOURCE_DIR}/compile_failure_fixture/CompilerDiagnostic.cmake"

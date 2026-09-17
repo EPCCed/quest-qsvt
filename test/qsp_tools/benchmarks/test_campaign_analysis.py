@@ -751,9 +751,9 @@ class CampaignAnalysisTests(unittest.TestCase):
                 summary["openmp_runtime"], manifest["openmp_runtime"]
             )
             self.assertEqual(
-                summary["vcpkg_provenance"],
+                summary["dependency_provenance"],
                 manifest["configurations"][0]["provenance"]["build"][
-                    "vcpkg_provenance"
+                    "dependency_provenance"
                 ],
             )
             self.assertIn(
@@ -763,7 +763,7 @@ class CampaignAnalysisTests(unittest.TestCase):
                 "OpenMP runtime", summary["comparability"]["invariants"]
             )
             self.assertIn(
-                "vcpkg toolchain and manifest bundle",
+                "dependency roots/files and compiler wrapper inputs",
                 summary["comparability"]["invariants"],
             )
 

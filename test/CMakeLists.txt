@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.30)
+cmake_minimum_required(VERSION 3.28)
 
 project(CmakeConfigPackageTests LANGUAGES CXX)
 
@@ -18,38 +18,15 @@ endif()
 # ---- Dependencies ----
 find_package(
 	Catch2
-	3
+	3.8
 	CONFIG
 	REQUIRED
 )
 
 include(Catch)
 
-set(QUEST_QSVT_VENV_DIR "${CMAKE_SOURCE_DIR}/.venv")
-set(Python3_FIND_VIRTUALENV FIRST)
-
-if(WIN32)
-	set(_quest_qsvt_venv_python_candidates
-		"${QUEST_QSVT_VENV_DIR}/Scripts/python.exe"
-		"${QUEST_QSVT_VENV_DIR}/python.exe"
-	)
-else()
-	set(_quest_qsvt_venv_python_candidates
-		"${QUEST_QSVT_VENV_DIR}/bin/python"
-	)
-endif()
-
-foreach(_quest_qsvt_venv_python IN LISTS _quest_qsvt_venv_python_candidates)
-	if(EXISTS "${_quest_qsvt_venv_python}")
-		set(ENV{VIRTUAL_ENV} "${QUEST_QSVT_VENV_DIR}")
-		set(Python3_EXECUTABLE "${_quest_qsvt_venv_python}" CACHE FILEPATH
-			"Preferred Python interpreter for quest_qsvt" FORCE)
-		break()
-	endif()
-endforeach()
-
 find_package(
-	Python3
+	Python3 3.12
 	COMPONENTS Interpreter
 	REQUIRED
 )
@@ -62,25 +39,19 @@ if(quest_qsvt_ENABLE_INSTALL AND NOT CMAKE_SKIP_INSTALL_RULES)
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/check_package_version_compatibility.cmake"
 	)
 endif()
-find_program(UV_EXECUTABLE NAMES uv)
-if(UV_EXECUTABLE)
-	set(UV_CACHE_DIR "${CMAKE_BINARY_DIR}/.cache/uv")
-	set(UV_PROJECT_RUN_COMMAND
-		${CMAKE_COMMAND} -E env UV_CACHE_DIR=${UV_CACHE_DIR}
-		${UV_EXECUTABLE} run --project "${CMAKE_SOURCE_DIR}" --locked
-	)
-	set(PYTHON_TOOL_RUN_COMMAND ${UV_PROJECT_RUN_COMMAND} python)
-	add_test(
-		NAME tooling.uv_project_dependencies.available_from_build_directory
-		COMMAND ${UV_PROJECT_RUN_COMMAND} python -c "import h5py, numpy, scipy"
-	)
-	set_tests_properties(
-		tooling.uv_project_dependencies.available_from_build_directory
-		PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-	)
-else()
-	set(PYTHON_TOOL_RUN_COMMAND ${Python3_EXECUTABLE})
-endif()
+add_test(
+	NAME tooling.python_dependencies.available_from_build_directory
+	COMMAND "${Python3_EXECUTABLE}" -c "import h5py, numpy, scipy"
+)
+set_tests_properties(
+	tooling.python_dependencies.available_from_build_directory
+	PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+add_test(
+	NAME tooling.oracle_comparison
+	COMMAND "${Python3_EXECUTABLE}"
+		"${CMAKE_CURRENT_SOURCE_DIR}/data/test_oracle_comparison.py"
+)
 
 # Provide a simple smoke test to make sure that the CLI works and can display a --help message add_test(NAME
 # cli.has_help COMMAND intro --help)
@@ -97,7 +68,7 @@ endif()
 
 add_library(quest_test_support INTERFACE)
 add_library(quest_qsvt::quest_test_support ALIAS quest_test_support)
-target_link_libraries(quest_test_support INTERFACE Boost::uuid)
+target_link_libraries(quest_test_support INTERFACE Boost::headers)
 target_sources(
 	quest_test_support
 	INTERFACE
@@ -159,7 +130,7 @@ else()
 	add_custom_command(
 		OUTPUT ${CLI_FIXTURE_OUTPUTS}
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${CLI_FIXTURE_DIR}"
-		COMMAND ${PYTHON_TOOL_RUN_COMMAND}
+		COMMAND "${Python3_EXECUTABLE}"
 			"${CMAKE_CURRENT_SOURCE_DIR}/data/gen_cli_fixtures.py" "${CLI_FIXTURE_DIR}"
 		DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_cli_fixtures.py"
 		COMMENT "Generating CLI test fixtures"
@@ -173,18 +144,32 @@ set(QSVT_DRIVER_CLI_FIXTURE_DIR "${QSVT_DRIVER_CLI_FIXTURE_DIR}" CACHE INTERNAL
 
 add_dependencies(test_fixtures cli_fixtures)
 add_subdirectory(driver)
+endif()
 
-add_test(
-	NAME install_tree.includes_pennylane_inverse_dataset
-	COMMAND
-		${PYTHON_TOOL_RUN_COMMAND}
-		${CMAKE_CURRENT_SOURCE_DIR}/data/check_installed_data.py
-		--build-dir ${CMAKE_BINARY_DIR}
-		--prefix ${CMAKE_CURRENT_BINARY_DIR}/install-check
-		--libdir ${CMAKE_INSTALL_LIBDIR}
-		--autodiff-consumer-source
-			${CMAKE_CURRENT_SOURCE_DIR}/install/autodiff_consumer
-)
+if(quest_qsvt_ENABLE_INSTALL AND NOT CMAKE_SKIP_INSTALL_RULES)
+	if(quest_qsvt_ENABLE_QUEST)
+		set(_quest_qsvt_installed_consumer
+			"${CMAKE_CURRENT_SOURCE_DIR}/install/quest_executor_consumer")
+	else()
+		set(_quest_qsvt_installed_consumer
+			"${CMAKE_CURRENT_SOURCE_DIR}/install/circuit_core_consumer")
+	endif()
+	add_test(
+		NAME install_tree.consumer_and_data_contract
+		COMMAND
+			"${Python3_EXECUTABLE}"
+			${CMAKE_CURRENT_SOURCE_DIR}/data/check_installed_data.py
+			--build-dir ${CMAKE_BINARY_DIR}
+			--prefix ${CMAKE_CURRENT_BINARY_DIR}/install-check
+			--cmake-command "${CMAKE_COMMAND}"
+			--generator "${CMAKE_GENERATOR}"
+			--make-program "${CMAKE_MAKE_PROGRAM}"
+			--config "$<CONFIG>"
+			--c-compiler "${CMAKE_C_COMPILER}"
+			--cxx-compiler "${CMAKE_CXX_COMPILER}"
+			--dependency-prefix-path "${CMAKE_PREFIX_PATH}"
+			--consumer-source "${_quest_qsvt_installed_consumer}"
+	)
 endif()
 
 if(quest_qsvt_ENABLE_IO_TESTS)
@@ -195,7 +180,7 @@ if(quest_qsvt_ENABLE_IO_TESTS)
 	add_custom_command(
 		OUTPUT "${H5_STAMP}"
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${TEST_FIXTURE_DIR}"
-		COMMAND ${PYTHON_TOOL_RUN_COMMAND}
+		COMMAND "${Python3_EXECUTABLE}"
 			"${CMAKE_CURRENT_SOURCE_DIR}/data/gen_h5_fixtures.py" "${TEST_FIXTURE_DIR}"
 		COMMAND ${CMAKE_COMMAND} -E touch "${H5_STAMP}"
 		DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/gen_h5_fixtures.py"
@@ -254,42 +239,28 @@ target_link_libraries(
 					json_reader
 )
 
-if(UV_EXECUTABLE)
-	add_custom_target(
-		qsp_oracle_validate
-		COMMAND
-			${UV_PROJECT_RUN_COMMAND}
-			--extra qsp-oracles python
-			${CMAKE_CURRENT_SOURCE_DIR}/data/check_qsp_oracles.py
-		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-		COMMENT "Validating committed QSP oracle fixtures with project-managed uv dependencies"
-		VERBATIM
-	)
+add_custom_target(
+	qsp_oracle_validate
+	COMMAND "${Python3_EXECUTABLE}"
+		${CMAKE_CURRENT_SOURCE_DIR}/data/check_qsp_oracles.py
+	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	COMMENT "Validating committed QSP oracle fixtures"
+	VERBATIM
+)
 
-	add_custom_target(
-		qsp_oracle_regen
-		COMMAND
-			${UV_PROJECT_RUN_COMMAND}
-			--extra qsp-oracles python
-			${CMAKE_CURRENT_SOURCE_DIR}/data/gen_qsp_oracles.py
-		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-		COMMENT "Regenerating committed QSP oracle fixtures with project-managed uv dependencies"
-		VERBATIM
-	)
-endif()
-
-find_program(H5LS_EXECUTABLE NAMES h5ls)
-find_program(H5DUMP_EXECUTABLE NAMES h5dump)
-if(H5LS_EXECUTABLE AND H5DUMP_EXECUTABLE)
-	set(PENNYLANE_CATALOG_PYTHON_COMMAND ${Python3_EXECUTABLE})
-else()
-	set(PENNYLANE_CATALOG_PYTHON_COMMAND ${PYTHON_TOOL_RUN_COMMAND})
-endif()
+add_custom_target(
+	qsp_oracle_regen
+	COMMAND "${Python3_EXECUTABLE}"
+		${CMAKE_CURRENT_SOURCE_DIR}/data/gen_qsp_oracles.py
+	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	COMMENT "Regenerating committed QSP oracle fixtures"
+	VERBATIM
+)
 
 add_custom_target(
 	pennylane_inverse_catalog_validate
 	COMMAND
-		${PENNYLANE_CATALOG_PYTHON_COMMAND}
+		"${Python3_EXECUTABLE}"
 		${CMAKE_CURRENT_SOURCE_DIR}/data/check_pennylane_inverse_catalog.py
 	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 	COMMENT "Validating committed Pennylane inverse catalog against inverse.h5"
@@ -299,7 +270,7 @@ add_custom_target(
 add_custom_target(
 	pennylane_inverse_catalog_regen
 	COMMAND
-		${PENNYLANE_CATALOG_PYTHON_COMMAND}
+		"${Python3_EXECUTABLE}"
 		${CMAKE_CURRENT_SOURCE_DIR}/data/gen_pennylane_inverse_catalog.py
 	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 	COMMENT "Regenerating committed Pennylane inverse catalog from inverse.h5"

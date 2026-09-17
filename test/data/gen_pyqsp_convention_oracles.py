@@ -14,10 +14,7 @@ import numpy as np
 from pyqsp.angle_sequence import QuantumSignalProcessingPhases
 from pyqsp.response import ComputeQSPResponse
 
-REGEN_CMD = (
-    "uv run --no-project --with pyqsp==0.2.0 "
-    "python test/data/gen_pyqsp_convention_oracles.py"
-)
+REGEN_CMD = "devenv shell -- python test/data/gen_pyqsp_convention_oracles.py"
 SAMPLE_GRID = np.linspace(-1.0, 1.0, 9)
 
 CASES = (

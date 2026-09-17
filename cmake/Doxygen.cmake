@@ -82,13 +82,10 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 		"qsvt_tools::circuit::detail*"
 	)
 
-	# If not specified, exclude the vcpkg files and the files CMake downloads under _deps (like project_options)
+	# If not specified, exclude generated output, tests, and inactive history.
 	if(NOT DOXYGEN_EXCLUDE_PATTERNS)
 		set(DOXYGEN_EXCLUDE_PATTERNS
-				"${_quest_qsvt_doxygen_binary_root}/vcpkg_installed/*"
-				"${_quest_qsvt_doxygen_binary_root}/_deps/*"
 				"${_quest_qsvt_doxygen_source_root}/out/*"
-				"${_quest_qsvt_doxygen_source_root}/extern/*"
 				"${_quest_qsvt_doxygen_source_root}/test/*"
 				"${_quest_qsvt_doxygen_source_root}/docs/history/*"
 				"${_quest_qsvt_doxygen_source_root}/docs/plans/*"
@@ -111,23 +108,24 @@ function(quest_qsvt_enable_doxygen DOXYGEN_THEME)
 	endif()
 
 	if("${DOXYGEN_THEME}" STREQUAL "awesome" OR "${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
-		# Keep the CSS release reproducible; the commit is Doxygen Awesome v2.4.2.
-		include(FetchContent)
-		FetchContent_Declare(
-			doxygen-awesome-css
-			URL https://github.com/jothepro/doxygen-awesome-css/archive/d52eafe3e9303399fda15661f3d7bb8fe3d7eabc.zip
+		find_path(
+			DOXYGEN_AWESOME_CSS_DIR
+			NAMES doxygen-awesome.css
+			HINTS "$ENV{DOXYGEN_AWESOME_CSS_DIR}"
+			PATH_SUFFIXES share/doxygen-awesome-css
+			REQUIRED
 		)
-		FetchContent_MakeAvailable(doxygen-awesome-css)
-
-		# Save the location the files were cloned into This allows us to get the path to doxygen-awesome.css
-		FetchContent_GetProperties(doxygen-awesome-css SOURCE_DIR AWESOME_CSS_DIR)
 
 		if("${DOXYGEN_THEME}" STREQUAL "awesome" OR "${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
-			set(DOXYGEN_HTML_EXTRA_STYLESHEET "${AWESOME_CSS_DIR}/doxygen-awesome.css")
+			set(DOXYGEN_HTML_EXTRA_STYLESHEET "${DOXYGEN_AWESOME_CSS_DIR}/doxygen-awesome.css")
 		endif()
 		if("${DOXYGEN_THEME}" STREQUAL "awesome-sidebar")
+			if(NOT EXISTS "${DOXYGEN_AWESOME_CSS_DIR}/doxygen-awesome-sidebar-only.css")
+				message(FATAL_ERROR
+					"Doxygen Awesome sidebar CSS is missing from ${DOXYGEN_AWESOME_CSS_DIR}")
+			endif()
 			set(DOXYGEN_HTML_EXTRA_STYLESHEET ${DOXYGEN_HTML_EXTRA_STYLESHEET}
-																				"${AWESOME_CSS_DIR}/doxygen-awesome-sidebar-only.css"
+																"${DOXYGEN_AWESOME_CSS_DIR}/doxygen-awesome-sidebar-only.css"
 			)
 		endif()
 	else()

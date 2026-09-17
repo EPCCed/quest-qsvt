@@ -20,7 +20,7 @@ target_sources(
 add_library(h5_reader EXCLUDE_FROM_ALL )
 target_link_libraries(h5_reader PRIVATE quest_qsvt_options quest_qsvt_warnings)
 target_link_libraries(h5_reader PRIVATE qsvt_config)
-target_link_libraries(h5_reader PRIVATE HDF5::HDF5)
+target_link_libraries(h5_reader PRIVATE hdf5::hdf5 hdf5::hdf5_hl)
 target_link_libraries(h5_reader PRIVATE h5pp::h5pp)
 target_link_libraries(h5_reader PRIVATE fmt::fmt-header-only)
 target_link_libraries(h5_reader PRIVATE spdlog::spdlog_header_only)

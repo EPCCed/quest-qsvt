@@ -712,9 +712,12 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
         "campaign_id": campaign.manifest["campaign_id"],
         "source_commits": campaign.manifest["source_commits"],
         "openmp_runtime": campaign.manifest["openmp_runtime"],
-        "vcpkg_provenance": campaign.manifest["configurations"][0]["provenance"][
+        "dependency_provenance": campaign.manifest["configurations"][0]["provenance"][
             "build"
-        ]["vcpkg_provenance"],
+        ]["dependency_provenance"],
+        "toolchain_provenance": campaign.manifest["configurations"][0]["provenance"][
+            "build"
+        ]["toolchain_provenance"],
         "complete": len(campaign.rows) == expected_rows,
         "rows": len(campaign.rows),
         "expected_rows": expected_rows,
@@ -739,7 +742,7 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
                 "source commits",
                 "Release flags",
                 "dependency set",
-                "vcpkg toolchain and manifest bundle",
+                "dependency roots/files and compiler wrapper inputs",
                 "OpenMP runtime",
                 "corpus",
                 "timing scopes",
@@ -801,7 +804,7 @@ def analyze_campaign(campaign: Campaign, output_directory: str | Path) -> dict[s
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Validate and analyze NLFT OpenMP campaign schema 0.3.0, writing "
+            "Validate and analyze NLFT OpenMP campaign schema 0.4.0, writing "
             "per_case.csv, aggregate.csv, route_changes.csv, and summary.json."
         )
     )

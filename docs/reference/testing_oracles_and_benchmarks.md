@@ -91,18 +91,22 @@ convention lowering can change phase values while preserving action.
 
 ## Locked live QSP validation
 
-When `uv` is available at configure time, CMake adds:
+The configured Python interpreter from the Nix development environment provides
+the locked oracle packages used by these targets:
 
 ```bash
 cmake --build out/build/unix-clang-debug --target qsp_oracle_validate
 cmake --build out/build/unix-clang-debug --target qsp_oracle_regen
 ```
 
-Both use `uv run --locked --extra qsp-oracles`. Validation regenerates in a
-temporary location and compares committed fixtures; regeneration updates the
-fixtures and should be reviewed as numerical source data. Resolving a fresh
-environment may require network access because the locked oracle extra includes
-external QSP tools. Record this separately from the offline C++ result.
+Validation regenerates in a temporary location. It compares structure, JSON
+types, inputs, and metadata exactly, while computed angles, sample values, and
+maximum-error values use absolute and relative tolerances of 64 binary64
+epsilons. Regeneration updates the fixtures and should be reviewed as numerical
+source data. Realize the locked Nix environment before running these targets.
+The validation and regeneration commands themselves do not resolve or download
+Python packages. Record live oracle validation separately from the offline C++
+result. The inverse catalog check below remains exact.
 
 ## Pennylane inverse catalog
 
@@ -227,8 +231,8 @@ every process in the one active allocation:
   `37b5f974a77dceefb53f5c5f60cbc1fef13e21a3`;
 - the read-only qsvt-paper snapshot and canonical untracked corpus;
 - one pinned compiler pair and OpenMP runtime;
-- the pinned vcpkg checkout, installed tree, target triplet, and dependency
-  manifest;
+- ordered operator-provided or Nix dependency prefixes and a complete list of
+  transitive headers, libraries, and metadata consumed by the harness;
 - one Python 3.12 or newer interpreter exposed as `python3` at a stable
   absolute path; and
 - one operator-controlled CMake and Ninja pair that remains stable on `PATH`
@@ -239,9 +243,11 @@ not manifest or build-stamp attestations. Record them through the launcher
 below before the pilot and do not change `PATH` afterward. Every `python3`
 command below must resolve to that same recorded interpreter.
 
-The runner rejects inherited `OMP_*`, `KMP_*`, `GOMP_*`, `LD_*`, and `DYLD_*`
-variables. It also rejects compiler, binutils, compiler/package search,
-include/library search, SDK, deployment-target, and vcpkg-root/overlay
+The runner rejects inherited `OMP_*`, `KMP_*`, `GOMP_*`, `LD_*`, `DYLD_*`, and
+all `CMAKE_*` variables, including compiler and linker launchers. It also
+rejects `CCC_*`, `CLANG_*`, and `GCC_*` compiler-driver controls, plus compiler,
+binutils, compiler/package search,
+include/library search, SDK, and deployment-target
 injection variables. Do not export thread or affinity variables in a scheduler
 script; the runner derives `OMP_NUM_THREADS` from each configuration and sets
 `OMP_DYNAMIC=FALSE`. Stage the toolchain and runtime so neither
@@ -275,8 +281,7 @@ unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CPATH CPLUS_INCLUDE_PATH
 unset C_INCLUDE_PATH OBJC_INCLUDE_PATH LIBRARY_PATH
 unset CMAKE_PREFIX_PATH CMAKE_TOOLCHAIN_FILE COMPILER_PATH GCC_EXEC_PREFIX
 unset PKG_CONFIG_LIBDIR PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
-unset SDKROOT MACOSX_DEPLOYMENT_TARGET VCPKG_ROOT
-unset VCPKG_OVERLAY_PORTS VCPKG_OVERLAY_TRIPLETS
+unset SDKROOT MACOSX_DEPLOYMENT_TARGET
 
 campaign_step() {
   srun --ntasks=1 --cpus-per-task=11 --cpu-bind=cores "$@"
@@ -328,13 +333,13 @@ campaign_step cmake \
   -DCMAKE_INSTALL_LIBDIR=lib \
   -DCMAKE_C_COMPILER=/absolute/toolchain/bin/cc \
   -DCMAKE_CXX_COMPILER=/absolute/toolchain/bin/c++ \
-  -DCMAKE_TOOLCHAIN_FILE=/absolute/vcpkg/scripts/buildsystems/vcpkg.cmake \
-  -DVCPKG_INSTALLED_DIR=/absolute/vcpkg-installed \
-  -DVCPKG_TARGET_TRIPLET=x64-linux \
-  -DVCPKG_MANIFEST_DIR=/clean/candidate \
+  '-DCMAKE_PREFIX_PATH=/absolute/eigen;/absolute/boost;/absolute/fmt;/absolute/other-prefixes' \
+  -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON \
+  -Dquest_qsvt_FETCH_DEPS=OFF \
   -DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256=0000000000000000000000000000000000000000000000000000000000000000 \
   -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE \
   -DCMAKE_DISABLE_FIND_PACKAGE_MPI=TRUE \
+  -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DBUILD_TESTING=ON \
   -Dquest_qsvt_ENABLE_QUEST=OFF \
@@ -392,10 +397,13 @@ campaign_step python3 \
   --candidate-source /clean/candidate \
   --c-compiler /absolute/toolchain/bin/cc \
   --cxx-compiler /absolute/toolchain/bin/c++ \
-  --vcpkg-toolchain /absolute/vcpkg/scripts/buildsystems/vcpkg.cmake \
-  --vcpkg-installed-dir /absolute/vcpkg-installed \
-  --vcpkg-triplet x64-linux \
-  --dependency-manifest-dir /clean/candidate \
+  --dependency-prefix dependency_0=/absolute/eigen \
+  --dependency-prefix dependency_1=/absolute/boost \
+  --dependency-identity dependency_0=header:include/Eigen/Core \
+  --dependency-identity dependency_1=header:include/boost/hana.hpp \
+  --dependency-identity dependency_1=header:include/boost/mp11.hpp \
+  --toolchain-env 'NIX_CFLAGS_COMPILE=<exact captured value, when required>' \
+  --toolchain-env 'NIX_LDFLAGS=<exact captured value, when required>' \
   --openmp-runtime /absolute/runtime/libgomp.so.1 \
   --configure-release-flag=-O3 \
   --configure-release-flag=-DNDEBUG \
@@ -404,16 +412,28 @@ campaign_step python3 \
   --output /evidence/provenance-context.json
 ```
 
+Repeat `--dependency-prefix` for every distinct prefix and
+`--dependency-identity` for every transitive header, static or dynamic linked
+library, and dependency metadata file. Include compiler and system headers as
+dependency identities or explicit compiler-support files unless they are
+project files inside the recorded source/build/install roots. The two Boost
+header entries above are abbreviated examples, not a complete campaign
+identity.
+
 The helper verifies the clean candidate commit and records live host,
 allocation-visible logical-core count, compiler identity, full OpenMP runtime
-identity (name, version, absolute path, and SHA-256), dependency status, and
-portable vcpkg provenance. It fixes the generator, build type, timing scopes,
-and correctness tolerances, validates the resulting schema-0.1.0 context, and
-publishes it atomically. Context schema 0.1.0 and campaign manifest/row schema
-0.3.0 are separate intentional contracts. Keep the reviewed configured and
-effective flag lists identical for all seven evidence builds.
+identity (name, version, absolute path, and SHA-256), every declared
+dependency file, and compiler wrapper provenance. Nix wrapper support files,
+the underlying compiler, and required `NIX_*` compiler variables are captured
+explicitly and rehashed. The helper validates context schema 0.2.0 and
+publishes it atomically. Context schema 0.2.0 and campaign manifest/row schema
+0.4.0 are separate intentional contracts. Keep the reviewed configured and
+effective flag lists identical for all seven evidence builds. Capture every
+active Nix wrapper control by its exact name, including target-suffixed forms
+such as `NIX_CFLAGS_COMPILE_arm64_apple_darwin`; any inherited undeclared
+`NIX_*` variable is rejected.
 
-Materialize the schema-0.3.0 manifest from the complete corpus and that
+Materialize the schema-0.4.0 manifest from the complete corpus and that
 reviewed context:
 
 ```bash
@@ -436,15 +456,13 @@ modified tracked file or additional untracked file is rejected.
 The provenance context contains exactly `schema_version`, `campaign_id`,
 `candidate_commit`, `openmp_runtime`, `host`, `compiler`, `build_common`,
 `timing_scopes`, and `tolerances`. `compiler` records the absolute C and C++
-executables. `build_common` records the CMake generator, Release flags, absolute
-vcpkg toolchain and installed-directory paths, target triplet, and absolute
-dependency-manifest directory.
-Its vcpkg record binds the absolute repository and top-level toolchain path,
-plus the active platform toolchain's repository-relative path and SHA-256,
-rather than assuming the Darwin toolchain.
-The shown `x64-linux` triplet is an example; select the one built-in or
-community triplet that exactly matches the allocated Linux architecture, such
-as a pinned `ppc64le-linux` triplet on a ppc64le system.
+executables. `build_common` records the generator, Release flags, ordered
+dependency prefixes, canonical dependency-file identity, compiler wrappers,
+underlying compilers, wrapper configuration/support files, and captured
+compiler environment. Build-stamp creation and every resume rehash these
+records and rejects any non-project header reported by Ninja, library named by
+the link command, or non-system dynamic library reported by the platform loader
+that is absent from the dependency/toolchain identity lists.
 
 Build the baseline adapter first, against an exact installation of the
 detached baseline while continuing to use the hash-pinned candidate harness
@@ -462,6 +480,21 @@ campaign_step python3 \
   --baseline-install-prefix /exact/baseline-install \
   --build-stamp /evidence/build-stamps/baseline.json
 ```
+
+The baseline checkout remains pristine. The runner copies only Git-tracked
+files to a fresh materialized tree, verifies the complete inventory, and
+replaces only `cmake/CPM.cmake` with the candidate-owned, hash-recorded offline
+stub. That stub forbids downloads and supplies package redirects for the four
+historical header-only Boost component configs through `Boost::headers`.
+The adapter resolves operator-provided autodiff before the historical package
+and uses a real build-tree proxy directory containing only an `autodiff`
+symlink to force that external header root ahead of the bundled historical
+install. The same explicit include contract applies to the candidate harness;
+normalization verifies the proxy inventory and symlink target, retains its
+dependency-root identity, and Ninja dependency evidence proves the consumed
+headers match the attested external package.
+Preflight and resume recheck the patch hash and prove that no production file
+besides `cmake/CPM.cmake` changed.
 
 Then build all six candidate configurations in manifest order. This shell
 function expands to the exact frozen `configure` arguments and each call
@@ -603,7 +636,7 @@ invalidates the partial campaign as canonical evidence. Start again with a
 fresh context, manifest, seven builds and stamps, preflight index, and empty
 JSONL even if the scheduler returns the same physical node.
 
-Raw rows use schema 0.3.0 and retain all five samples, their median and unscaled
+Raw rows use schema 0.4.0 and retain all five samples, their median and unscaled
 median absolute deviation (MAD), correctness metrics, route/status, and any
 error stage. Validate a complete campaign before analysis:
 
@@ -697,7 +730,8 @@ allocation before any timed campaign begins:
 5. Execute `run --dry-run` sequentially for all seven configurations under the
    documented CPU allocation and binding; no raw timing row may be written.
 6. Record the distribution and kernel, CPU/allocation, compiler and runtime,
-   vcpkg state and triplet, CMake/Ninja/Python paths and versions, scheduler
+   dependency prefixes and identity hashes, compiler-wrapper inputs,
+   CMake/Ninja/Python paths and versions, scheduler
    directives, exact commands, and exit codes.
 
 The first gate step is:

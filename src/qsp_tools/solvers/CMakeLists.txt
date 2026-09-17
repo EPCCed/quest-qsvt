@@ -6,7 +6,7 @@ target_link_libraries(qsp_solver PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsp_solver PUBLIC Eigen3::Eigen)
 target_link_libraries(qsp_solver PUBLIC range-v3::range-v3)
 target_link_libraries(qsp_solver PUBLIC autodiff::autodiff)
-target_link_libraries(qsp_solver PUBLIC Boost::boost)
+target_link_libraries(qsp_solver PUBLIC Boost::headers)
 target_link_libraries(qsp_solver PUBLIC qsp_utils)
 target_link_libraries(qsp_solver PUBLIC qsp_phase_conventions)
 

@@ -1,7 +1,6 @@
 include(cmake/SystemLink.cmake)
 include(CMakeDependentOption)
 include(CheckCXXCompilerFlag)
-include(cmake/CPM.cmake)
 include(cmake/RequireIntervals.cmake)
 
 macro(quest_qsvt_supports_sanitizers)
@@ -41,7 +40,11 @@ macro(quest_qsvt_setup_options)
     )
 
     quest_qsvt_supports_sanitizers()
-    option(quest_qsvt_FETCH_DEPS "Enable cmake to fetch dependencies" OFF)
+    if (quest_qsvt_FETCH_DEPS)
+        message(FATAL_ERROR
+                "quest_qsvt_FETCH_DEPS has been removed; install the required system packages and configure again"
+        )
+    endif ()
     option(
             quest_qsvt_ENABLE_QUEST
             "Build QuEST execution, diagnostics, Hadamard workflows, and drivers"
@@ -236,55 +239,16 @@ macro(quest_qsvt_local_options)
 endmacro()
 
 macro(quest_qsvt_find_dependencies)
-    include(CMakePrintHelpers)
-    set(external_libraries
-            extern/autodiff/lib/cmake/autodiff
-            extern/h5pp/lib/cmake/h5pp
-    )
-    foreach (lib_path ${external_libraries})
-        set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH};${CMAKE_SOURCE_DIR}/${lib_path})
-    endforeach ()
-
-    cmake_print_variables(CMAKE_PREFIX_PATH)
-
     find_package(OpenMP COMPONENTS CXX)
     find_package(MPI QUIET COMPONENTS CXX)
 
-    # autodiff
-    find_package(autodiff CONFIG REQUIRED)
+    find_package(autodiff 1.1.2 EXACT CONFIG REQUIRED)
+    find_package(fmt 12 CONFIG REQUIRED)
+    find_package(spdlog 1.16 CONFIG REQUIRED)
+    find_package(range-v3 0.12.0 CONFIG REQUIRED)
+    find_package(Eigen3 5.0.1 CONFIG REQUIRED)
 
-    # {fmt}
-    find_package(fmt CONFIG QUIET)
-    if ((NOT fmt_FOUND) AND quest_qsvt_FETCH_DEPS)
-        CPMAddPackage(
-                URI "gh:fmtlib/fmt#12.0.0"
-        )
-    else ()
-        find_package(fmt CONFIG REQUIRED)
-    endif ()
-
-    # spdlog
-    find_package(spdlog CONFIG QUIET)
-    if ((NOT spdlog_FOUND) AND quest_qsvt_FETCH_DEPS)
-        CPMAddPackage(
-                URI "gh:gabime/spdlog@1.16.0"
-                OPTIONS "SPDLOG_FMT_EXTERNAL_HO ON"
-        )
-    else ()
-        find_package(spdlog CONFIG REQUIRED)
-    endif ()
-
-
-    # range-v3
-    find_package(range-v3 CONFIG REQUIRED)
-
-    # Numeric Dependencies
-    find_package(Eigen3 CONFIG REQUIRED)
-    find_package(Boost CONFIG REQUIRED COMPONENTS headers)
-    find_package(boost_mp11 CONFIG REQUIRED)
-    find_package(boost_hana CONFIG REQUIRED)
-    find_package(boost_multiprecision CONFIG REQUIRED)
-    find_package(boost_uuid CONFIG REQUIRED)
+    find_package(Boost 1.90 CONFIG REQUIRED COMPONENTS headers)
 
     if (quest_qsvt_ENABLE_QUEST)
         # The real executor and consumer targets are the compatibility authority;
@@ -293,10 +257,14 @@ macro(quest_qsvt_find_dependencies)
     endif ()
 
     # glaze
-    find_package(glaze REQUIRED)
+    find_package(glaze CONFIG REQUIRED)
 
     # pocketfft
-    find_path(POCKETFFT_INCLUDE_DIRS "pocketfft_hdronly.h")
+    find_path(
+            POCKETFFT_INCLUDE_DIRS
+            NAMES pocketfft_hdronly.h
+            REQUIRED
+    )
 
     # BLAS/LAPACK
     if (OFF)
@@ -306,6 +274,12 @@ macro(quest_qsvt_find_dependencies)
 endmacro()
 
 macro(quest_qsvt_find_io_dependencies)
-    find_package(HDF5 REQUIRED)
-    find_package(h5pp REQUIRED)
+    find_package(HDF5 REQUIRED COMPONENTS C HL)
+    # h5pp ships fallback Find modules for Eigen, fmt, and spdlog. Prefer the
+    # standard package configs for its transitive dependency lookups as well as
+    # for this project's direct dependencies.
+    block(SCOPE_FOR VARIABLES)
+        set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
+        find_package(h5pp 1.11.3 EXACT CONFIG REQUIRED)
+    endblock()
 endmacro()

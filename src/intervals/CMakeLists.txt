@@ -3,7 +3,7 @@ add_library(intervals)
 add_library(quest_qsvt::intervals ALIAS intervals)
 target_link_libraries(
 	intervals
-	PUBLIC fmt::fmt-header-only Boost::mp11 Boost::hana Boost::multiprecision
+	PUBLIC fmt::fmt-header-only Boost::headers
 	PRIVATE quest_qsvt_options quest_qsvt_warnings
 )
 target_compile_features(intervals PUBLIC cxx_std_23)

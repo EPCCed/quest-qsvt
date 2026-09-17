@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:quest-qsvt:schema:nlft-openmp-campaign:0.3.0",
-  "title": "QuEST-QSVT NLFT OpenMP campaign 0.3.0",
+  "$id": "urn:quest-qsvt:schema:nlft-openmp-campaign:0.4.0",
+  "title": "QuEST-QSVT NLFT OpenMP campaign 0.4.0",
   "description": "Exact manifest or one JSONL result-row contract. The stdlib validator enforces cross-record cardinality, hashes, uniqueness, and derived statistics.",
   "oneOf": [
     {"$ref": "#/$defs/manifest"},
@@ -38,51 +38,71 @@
         "sha256": {"$ref": "#/$defs/sha256"}
       }
     },
-    "fileIdentity": {
+    "absoluteFileIdentity": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "sha256"],
+      "required": ["absolute_path", "sha256"],
       "properties": {
-        "path": {"type": "string", "minLength": 1},
+        "absolute_path": {"type": "string", "pattern": "^/"},
         "sha256": {"$ref": "#/$defs/sha256"}
       }
     },
-    "vcpkgProvenance": {
+    "dependencyRoot": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "repository_root", "git_commit", "git_dirty", "git_diff_sha256",
-          "modified_paths", "toolchain_sha256", "platform_toolchain_files",
-        "triplet_files", "triplet_bundle_sha256", "overlay_ports",
-        "overlay_triplets", "dependency_manifest_files",
-        "dependency_manifest_bundle_sha256"
-      ],
+      "required": ["id", "absolute_path"],
       "properties": {
-        "repository_root": {"type": "string", "pattern": "^/"},
-        "git_commit": {"$ref": "#/$defs/gitCommit"},
-        "git_dirty": {"type": "boolean"},
-        "git_diff_sha256": {
-          "oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "absolute_path": {"type": "string", "pattern": "^/"}
+      }
+    },
+    "dependencyIdentityFile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["root_id", "path", "kind", "sha256"],
+      "properties": {
+        "root_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "path": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["header", "library", "metadata"]},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "dependencyProvenance": {
+      "type": "object", "additionalProperties": false,
+      "required": ["roots", "identity_files", "canonical_sha256"],
+      "properties": {
+        "roots": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/dependencyRoot"}},
+        "identity_files": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/dependencyIdentityFile"}},
+        "canonical_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "compilerInput": {
+      "type": "object", "additionalProperties": false,
+      "required": ["invoked_path", "invoked_sha256", "resolved_path", "resolved_sha256", "configuration_files", "support_files"],
+      "properties": {
+        "invoked_path": {"type": "string", "pattern": "^/"},
+        "invoked_sha256": {"$ref": "#/$defs/sha256"},
+        "resolved_path": {"type": "string", "pattern": "^/"},
+        "resolved_sha256": {"$ref": "#/$defs/sha256"},
+        "configuration_files": {"type": "array", "items": {"$ref": "#/$defs/absoluteFileIdentity"}},
+        "support_files": {"type": "array", "items": {"$ref": "#/$defs/absoluteFileIdentity"}}
+      }
+    },
+    "toolchainProvenance": {
+      "type": "object", "additionalProperties": false,
+      "required": ["environment", "environment_sha256", "compilers", "canonical_sha256"],
+      "properties": {
+        "environment": {
+          "type": "object",
+          "propertyNames": {"pattern": "^NIX_"},
+          "additionalProperties": {"type": "string"}
         },
-        "modified_paths": {
-          "type": "array", "uniqueItems": true,
-          "items": {"type": "string", "minLength": 1}
+        "environment_sha256": {"$ref": "#/$defs/sha256"},
+        "compilers": {
+          "type": "object", "additionalProperties": false,
+          "required": ["c", "cxx"],
+          "properties": {"c": {"$ref": "#/$defs/compilerInput"}, "cxx": {"$ref": "#/$defs/compilerInput"}}
         },
-        "toolchain_sha256": {"$ref": "#/$defs/sha256"},
-        "platform_toolchain_files": {
-          "type": "array", "minItems": 1, "maxItems": 1,
-          "items": {"$ref": "#/$defs/fileIdentity"}
-        },
-        "triplet_files": {
-          "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/fileIdentity"}
-        },
-        "triplet_bundle_sha256": {"$ref": "#/$defs/sha256"},
-        "overlay_ports": {"type": "array", "items": {"$ref": "#/$defs/fileIdentity"}},
-        "overlay_triplets": {"type": "array", "items": {"$ref": "#/$defs/fileIdentity"}},
-        "dependency_manifest_files": {
-          "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/fileIdentity"}
-        },
-        "dependency_manifest_bundle_sha256": {"$ref": "#/$defs/sha256"}
+        "canonical_sha256": {"$ref": "#/$defs/sha256"}
       }
     },
     "snapshotFile": {
@@ -239,11 +259,9 @@
         "release_flags",
         "dependency_set_sha256",
         "cmake_generator",
-        "vcpkg_toolchain_file",
-        "vcpkg_installed_dir",
-        "vcpkg_target_triplet",
-        "dependency_manifest_dir",
-        "vcpkg_provenance",
+        "dependency_prefixes",
+        "dependency_provenance",
+        "toolchain_provenance",
         "openmp_enabled",
         "openmp_cmake_flag"
       ],
@@ -261,11 +279,9 @@
         },
         "dependency_set_sha256": {"$ref": "#/$defs/sha256"},
         "cmake_generator": {"const": "Ninja"},
-        "vcpkg_toolchain_file": {"type": "string", "pattern": "^/"},
-        "vcpkg_installed_dir": {"type": "string", "pattern": "^/"},
-        "vcpkg_target_triplet": {"type": "string", "minLength": 1},
-        "dependency_manifest_dir": {"type": "string", "pattern": "^/"},
-        "vcpkg_provenance": {"$ref": "#/$defs/vcpkgProvenance"},
+        "dependency_prefixes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^/"}},
+        "dependency_provenance": {"$ref": "#/$defs/dependencyProvenance"},
+        "toolchain_provenance": {"$ref": "#/$defs/toolchainProvenance"},
         "openmp_enabled": {"type": "boolean"},
         "openmp_cmake_flag": {
           "enum": [
@@ -332,6 +348,7 @@
         "corpus_sha256",
         "harness_source_sha256",
         "baseline_adapter_cmake_sha256",
+        "baseline_build_overlay",
         "timing_scopes",
         "timing_scopes_sha256",
         "tolerances",
@@ -341,6 +358,16 @@
         "corpus_sha256": {"$ref": "#/$defs/sha256"},
         "harness_source_sha256": {"$ref": "#/$defs/sha256"},
         "baseline_adapter_cmake_sha256": {"$ref": "#/$defs/sha256"},
+        "baseline_build_overlay": {
+          "type": "object", "additionalProperties": false,
+          "required": ["base_commit", "patch_path", "patch_sha256", "allowed_modified_paths"],
+          "properties": {
+            "base_commit": {"$ref": "#/$defs/gitCommit"},
+            "patch_path": {"type": "string", "minLength": 1},
+            "patch_sha256": {"$ref": "#/$defs/sha256"},
+            "allowed_modified_paths": {"const": ["cmake/CPM.cmake"]}
+          }
+        },
         "timing_scopes": {"$ref": "#/$defs/timingScopes"},
         "timing_scopes_sha256": {"$ref": "#/$defs/sha256"},
         "tolerances": {"$ref": "#/$defs/tolerances"},
@@ -357,60 +384,7 @@
         "build": {"$ref": "#/$defs/build"},
         "runtime": {"$ref": "#/$defs/runtime"},
         "method": {"$ref": "#/$defs/method"}
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "host": {
-                "properties": {"os_name": {"const": "macOS"}},
-                "required": ["os_name"]
-              }
-            },
-            "required": ["host"]
-          },
-          "then": {
-            "properties": {
-              "build": {
-                "properties": {
-                  "vcpkg_provenance": {
-                    "properties": {
-                      "platform_toolchain_files": {
-                        "contains": {
-                          "properties": {
-                            "path": {"const": "scripts/toolchains/osx.cmake"}
-                          },
-                          "required": ["path"]
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "build": {
-                "properties": {
-                  "vcpkg_provenance": {
-                    "properties": {
-                      "platform_toolchain_files": {
-                        "contains": {
-                          "properties": {
-                            "path": {"const": "scripts/toolchains/linux.cmake"}
-                          },
-                          "required": ["path"]
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      ]
+      }
     },
     "case": {
       "type": "object",
@@ -536,7 +510,7 @@
         "expected_invalid"
       ],
       "properties": {
-        "schema_version": {"const": "0.3.0"},
+        "schema_version": {"const": "0.4.0"},
         "campaign_id": {"type": "string", "minLength": 1},
         "corpus": {"$ref": "#/$defs/corpus"},
         "source_commits": {"$ref": "#/$defs/sourceCommits"},
@@ -599,7 +573,7 @@
         "timestamp_utc"
       ],
       "properties": {
-        "schema_version": {"const": "0.3.0"},
+        "schema_version": {"const": "0.4.0"},
         "run_id": {"type": "string", "minLength": 1},
         "implementation": {"$ref": "#/$defs/implementation"},
         "corpus": {"$ref": "#/$defs/rowCorpus"},

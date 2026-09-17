@@ -48,11 +48,22 @@ cmake --build out/build/unix-clang-debug-core \
            documentation_example_qsp_synthesis
 ```
 
-Most presets use the vcpkg toolchain and require `VCPKG_ROOT`; `nix-release`
-does not. Debug and release presets exist for Unix GCC/Clang and Windows
-MSVC/Clang, plus `nix-release`. The current interval target requires strict
+Use `devenv shell` or `nix develop` for the pinned development environment.
+macOS uses Clang 22 with libc++ and LLVM OpenMP; Linux uses the default
+GCC/libstdc++ environment. CMake only discovers installed packages and never
+downloads dependencies. HPC operators may supply packages and compiler
+wrappers through `CC`, `CXX`, `CMAKE_PREFIX_PATH`, and package-specific roots.
+The `system-debug`, `system-release`, and `system-docs` presets honor that
+environment. Existing Unix GCC/Clang, Windows MSVC/Clang, and `nix-release`
+presets remain available. The current interval target requires strict
 directed rounding: GNU, Clang, and AppleClang are supported, while the retained
 MSVC presets are not supported by that target.
+
+Use fresh build directories when changing compiler, C++ standard library, or
+QuEST variant. Keep both Nix lockfiles consistent; do not update dependencies
+as a side effect of entering a shell. autodiff 1.1.2 and h5pp 1.11.3 are
+external packages. Installed QuEST-QSVT consumers must discover autodiff
+separately; the installation does not provide a standalone autodiff package.
 
 `quest_qsvt::intervals` is a required public dependency.
 `quest_qsvt_ENABLE_INTERVALS=OFF` is intentionally rejected. QuEST, IO tests,
@@ -145,8 +156,8 @@ identity, accounting, traversal, or prepared-resource code.
   `quest_qsvt_ENABLE_IO_TESTS=ON`. MPI and circuit benchmarks remain opt-in;
   benchmarks are not registered with ordinary CTest.
 - `unit_tests_qsvt` and `unit_tests_compat` are aggregate build targets, not
-  CTest tests. Installed-consumer directories are separate manual CMake
-  projects unless a specific registered install test says otherwise.
+  CTest tests. Installed-consumer directories are standalone CMake
+  projects exercised by `install_tree.consumer_and_data_contract`.
 
 ## Documentation rules
 

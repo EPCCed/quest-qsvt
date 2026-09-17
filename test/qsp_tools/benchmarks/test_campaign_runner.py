@@ -60,6 +60,9 @@ def _make_method_repository(root: Path) -> tuple[Path, str]:
         "cmake_minimum_required(VERSION 3.28)\n"
         "# quest_qsvt::quest_qsvt_warnings\n"
     )
+    overlay = source / "benchmarks" / "baseline_overlay" / "CPM.cmake"
+    overlay.parent.mkdir(parents=True)
+    overlay.write_text("function(CPMAddPackage)\n  message(FATAL_ERROR offline)\nendfunction()\n")
     harness = source / "nlft_bench_harness"
     harness.write_text("#!/bin/sh\nexit 0\n")
     harness.chmod(0o755)
@@ -78,12 +81,20 @@ def _configure_manifest(
     harness_hash = source_bundle_sha256(method_root)
     adapter = method_root / "benchmarks" / "baseline_adapter" / "CMakeLists.txt.in"
     adapter_hash = hashlib.sha256(adapter.read_bytes()).hexdigest()
+    overlay = method_root / "benchmarks" / "baseline_overlay" / "CPM.cmake"
+    overlay_hash = hashlib.sha256(overlay.read_bytes()).hexdigest()
     for config in manifest["configurations"]:
         if config["id"] != "baseline":
             config["implementation"]["git_commit"] = commit
         method = config["provenance"]["method"]
         method["harness_source_sha256"] = harness_hash
         method["baseline_adapter_cmake_sha256"] = adapter_hash
+        method["baseline_build_overlay"] = {
+            "base_commit": runner.contract.BASELINE_COMMIT,
+            "patch_path": "benchmarks/baseline_overlay/CPM.cmake",
+            "patch_sha256": overlay_hash,
+            "allowed_modified_paths": ["cmake/CPM.cmake"],
+        }
         config["provenance_sha256"] = provenance_hash(config["provenance"])
 
 
@@ -307,6 +318,14 @@ class CampaignRunnerTests(unittest.TestCase):
             "CFLAGS",
             "C_INCLUDE_PATH",
             "CMAKE_PREFIX_PATH",
+            "CMAKE_C_COMPILER_LAUNCHER",
+            "CMAKE_CXX_COMPILER_LAUNCHER",
+            "CMAKE_C_LINKER_LAUNCHER",
+            "CMAKE_CXX_LINKER_LAUNCHER",
+            "CMAKE_PROJECT_INCLUDE_BEFORE",
+            "CCC_OVERRIDE_OPTIONS",
+            "CLANG_CONFIG_FILE",
+            "GCC_COMPARE_DEBUG",
             "COMPILER_PATH",
             "CXXFLAGS",
             "CPPFLAGS",
@@ -322,6 +341,18 @@ class CampaignRunnerTests(unittest.TestCase):
                 CampaignRunError, "environment"
             ):
                 runner.campaign_environment({**base, key: "injected"}, 4)
+
+        suffixed_nix = "NIX_CFLAGS_COMPILE_arm64_apple_darwin"
+        with self.assertRaisesRegex(CampaignRunError, "environment"):
+            runner.campaign_environment({**base, suffixed_nix: "-ffast-math"}, 4)
+        captured = runner.campaign_environment(
+            {**base, suffixed_nix: "-fno-fast-math"},
+            4,
+            {suffixed_nix: "-fno-fast-math"},
+        )
+        self.assertEqual(captured[suffixed_nix], "-fno-fast-math")
+        with self.assertRaisesRegex(CampaignRunError, "unsupported variable"):
+            runner.campaign_environment(base, 4, {"CFLAGS": "-O3"})
 
         with self.assertRaisesRegex(CampaignRunError, "OMP_NUM_THREADS"):
             runner.verify_campaign_environment(
@@ -428,163 +459,152 @@ class CampaignRunnerTests(unittest.TestCase):
                     Path("/tmp/harness"), platform_name="linux"
                 )
 
-    def test_vcpkg_provenance_binds_dirty_toolchain_triplet_and_manifest(self) -> None:
+    def test_dependency_provenance_rehashes_every_declared_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            repository = root / "vcpkg"
-            toolchain = repository / "scripts" / "buildsystems" / "vcpkg.cmake"
-            osx = repository / "scripts" / "toolchains" / "osx.cmake"
-            triplet = repository / "triplets" / "arm64-osx.cmake"
-            for path, content in (
-                (toolchain, "toolchain\n"),
-                (osx, "set(OSX original)\n"),
-                (triplet, "set(VCPKG_TARGET_ARCHITECTURE arm64)\n"),
-            ):
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content)
-            _git(repository, "init", "-q")
-            _git(repository, "config", "user.email", "campaign@example.invalid")
-            _git(repository, "config", "user.name", "Campaign Test")
-            _git(repository, "add", ".")
-            _git(
-                repository,
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-qm",
-                "fixture",
-            )
-            osx.write_text("set(OSX changed)\n")
-            manifest_root = root / "manifest"
-            manifest_root.mkdir()
-            (manifest_root / "vcpkg.json").write_text('{"dependencies":[]}\n')
+            first = root / "eigen" / "include" / "Eigen" / "Core"
+            second = root / "fmt" / "lib" / "libfmt.a"
+            first.parent.mkdir(parents=True)
+            second.parent.mkdir(parents=True)
+            first.write_text("header\n")
+            second.write_text("library\n")
+            roots = [
+                {"id": "dependency_0", "absolute_path": str((root / "eigen").resolve())},
+                {"id": "dependency_1", "absolute_path": str((root / "fmt").resolve())},
+            ]
+            files = [
+                {"root_id": "dependency_0", "path": "include/Eigen/Core", "kind": "header", "sha256": hashlib.sha256(first.read_bytes()).hexdigest()},
+                {"root_id": "dependency_1", "path": "lib/libfmt.a", "kind": "library", "sha256": hashlib.sha256(second.read_bytes()).hexdigest()},
+            ]
+            payload = {"roots": roots, "identity_files": files}
             build = {
-                "vcpkg_toolchain_file": str(toolchain),
-                "vcpkg_target_triplet": "arm64-osx",
-                "dependency_manifest_dir": str(manifest_root),
+                "dependency_provenance": {**payload, "canonical_sha256": runner._canonical_sha256(payload)},
+                "dependency_set_sha256": runner._canonical_sha256(payload),
             }
+            self.assertEqual(runner.verify_dependency_provenance(build), build["dependency_provenance"])
+            second.write_text("mutated\n")
+            with self.assertRaisesRegex(CampaignRunError, "dependency provenance"):
+                runner.verify_dependency_provenance(build)
 
-            observed = runner.inspect_vcpkg_provenance(
-                build, platform_name="darwin"
-            )
-            darwin_inspector = lambda candidate: runner.inspect_vcpkg_provenance(
-                candidate, platform_name="darwin"
-            )
-
-            self.assertEqual(observed["repository_root"], str(repository.resolve()))
-            self.assertEqual(observed["git_commit"], _git(repository, "rev-parse", "HEAD"))
-            self.assertTrue(observed["git_dirty"])
-            self.assertEqual(observed["modified_paths"], ["scripts/toolchains/osx.cmake"])
-            expected_diff = subprocess.run(
-                ["git", "diff", "--binary", "HEAD"],
-                cwd=repository,
-                check=True,
-                capture_output=True,
-            ).stdout
-            self.assertEqual(
-                observed["git_diff_sha256"], hashlib.sha256(expected_diff).hexdigest()
-            )
-            self.assertEqual(
-                observed["triplet_files"][0]["path"],
-                "triplets/arm64-osx.cmake",
-            )
-            self.assertEqual(
-                observed["dependency_manifest_files"][0]["path"], "vcpkg.json"
-            )
-            self.assertEqual(
-                observed["platform_toolchain_files"],
-                [
-                    {
-                        "path": "scripts/toolchains/osx.cmake",
-                        "sha256": hashlib.sha256(
-                            b"set(OSX changed)\n"
-                        ).hexdigest(),
-                    }
-                ],
-            )
-            runner.verify_vcpkg_provenance(
-                build, observed, inspector=darwin_inspector
-            )
-
-            for label, path, content in (
-                ("toolchain", toolchain, "mutated toolchain\n"),
-                ("osx", osx, "mutated osx\n"),
-                ("triplet", triplet, "mutated triplet\n"),
-                ("manifest", manifest_root / "vcpkg.json", "{}\n"),
-            ):
-                with self.subTest(label=label):
-                    original = path.read_bytes()
-                    path.write_text(content)
-                    with self.assertRaisesRegex(CampaignRunError, "vcpkg provenance"):
-                        runner.verify_vcpkg_provenance(
-                            build, observed, inspector=darwin_inspector
-                        )
-                    path.write_bytes(original)
-
-            untracked = repository / "untracked.txt"
-            untracked.write_text("not disclosed\n")
-            with self.assertRaisesRegex(CampaignRunError, "untracked"):
-                runner.inspect_vcpkg_provenance(build, platform_name="darwin")
-
-    def test_linux_vcpkg_provenance_resolves_a_community_triplet(self) -> None:
-        """Catches hard-coding the macOS toolchain or top-level triplet path."""
+    def test_nix_wrapper_records_underlying_compiler_and_support_tree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            repository = root / "vcpkg"
-            files = {
-                "scripts/buildsystems/vcpkg.cmake": "toolchain\n",
-                "scripts/toolchains/linux.cmake": "linux toolchain\n",
-                "triplets/community/ppc64le-linux.cmake": "ppc64le triplet\n",
+            wrapper = root / "wrapper" / "bin" / "clang++"
+            support = root / "wrapper" / "nix-support"
+            underlying = root / "clang" / "bin" / "clang++"
+            wrapper.parent.mkdir(parents=True)
+            support.mkdir(parents=True)
+            underlying.parent.mkdir(parents=True)
+            wrapper.write_text("wrapper\n")
+            alias = root / "profile" / "bin" / "c++"
+            alias.parent.mkdir(parents=True)
+            alias.symlink_to(wrapper)
+            underlying.write_text("compiler\n")
+            (support / "orig-cc").write_text(str(root / "clang") + "\n")
+            (support / "cc-cflags").write_text("-isystem /nix/store/libcxx/include\n")
+            resolved, files = runner._compiler_wrapper_inputs(alias)
+            self.assertEqual(resolved, underlying.resolve())
+            self.assertEqual({path.name for path in files}, {"orig-cc", "cc-cflags"})
+
+    def test_consumed_dependency_inputs_must_all_be_attested(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            header = root / "include" / "known.hpp"
+            hidden = root / "include" / "hidden.hpp"
+            header.parent.mkdir(parents=True)
+            header.write_text("known\n")
+            hidden.write_text("hidden\n")
+            payload = {
+                "roots": [{"id": "dependency_0", "absolute_path": str(root)}],
+                "identity_files": [{"root_id": "dependency_0", "path": "include/known.hpp", "kind": "header", "sha256": hashlib.sha256(header.read_bytes()).hexdigest()}],
             }
-            for relative, content in files.items():
-                path = repository / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content)
-            _git(repository, "init", "-q")
-            _git(repository, "config", "user.email", "campaign@example.invalid")
-            _git(repository, "config", "user.name", "Campaign Test")
-            _git(repository, "add", ".")
-            _git(
-                repository,
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-qm",
-                "fixture",
-            )
-            manifest_root = root / "manifest"
-            manifest_root.mkdir()
-            (manifest_root / "vcpkg.json").write_text('{"dependencies":[]}\n')
             build = {
-                "vcpkg_toolchain_file": str(
-                    repository / "scripts/buildsystems/vcpkg.cmake"
-                ),
-                "vcpkg_target_triplet": "ppc64le-linux",
-                "dependency_manifest_dir": str(manifest_root),
+                "dependency_provenance": {**payload, "canonical_sha256": runner._canonical_sha256(payload)},
+                "toolchain_provenance": {"environment": {}, "compilers": {}},
             }
-
-            observed = runner.inspect_vcpkg_provenance(
-                build, platform_name="linux"
-            )
-
-            self.assertEqual(
-                observed["triplet_files"][0]["path"],
-                "triplets/community/ppc64le-linux.cmake",
-            )
-            self.assertEqual(
-                observed["platform_toolchain_files"][0]["path"],
-                "scripts/toolchains/linux.cmake",
-            )
-            linux_toolchain = repository / "scripts/toolchains/linux.cmake"
-            linux_toolchain.write_text("mutated\n")
-            with self.assertRaisesRegex(CampaignRunError, "vcpkg provenance"):
-                runner.verify_vcpkg_provenance(
-                    build,
-                    observed,
-                    lambda value: runner.inspect_vcpkg_provenance(
-                        value, platform_name="linux"
-                    ),
+            with self.assertRaisesRegex(CampaignRunError, "unattested"):
+                runner.verify_dependency_usage_attested(
+                    build=build, compilation_inputs=[header, hidden], link_argv=[]
                 )
+
+            outside = root.parent / f"{root.name}-outside.hpp"
+            outside.write_text("outside\n")
+            try:
+                with self.assertRaisesRegex(CampaignRunError, "unattested"):
+                    runner.verify_dependency_usage_attested(
+                        build=build, compilation_inputs=[outside], link_argv=[]
+                    )
+            finally:
+                outside.unlink(missing_ok=True)
+
+    def test_consumed_symlinked_header_matches_its_attested_resolved_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "out"
+            development = root / "dev"
+            header = output / "include" / "known.hpp"
+            header.parent.mkdir(parents=True)
+            header.write_text("known\n")
+            development.mkdir()
+            (development / "include").symlink_to(header.parent)
+            payload = {
+                "roots": [{"id": "dependency_0", "absolute_path": str(development)}],
+                "identity_files": [{
+                    "root_id": "dependency_0", "path": "include/known.hpp", "kind": "header",
+                    "sha256": hashlib.sha256(header.read_bytes()).hexdigest(),
+                }],
+            }
+            build = {
+                "dependency_provenance": {**payload, "canonical_sha256": runner._canonical_sha256(payload)},
+                "toolchain_provenance": {"environment": {}, "compilers": {}},
+            }
+            self.assertEqual(
+                runner.verify_dependency_usage_attested(
+                    build=build,
+                    compilation_inputs=[development / "include" / "known.hpp"],
+                    link_argv=[],
+                ),
+                [str(header.resolve())],
+            )
+
+    def test_linked_library_must_resolve_to_an_attested_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            library = root / "lib" / "libexample.so"
+            library.parent.mkdir()
+            library.write_text("library\n")
+            payload = {
+                "roots": [{"id": "dependency_0", "absolute_path": str(root)}],
+                "identity_files": [{
+                    "root_id": "dependency_0", "path": "lib/libexample.so", "kind": "library",
+                    "sha256": hashlib.sha256(library.read_bytes()).hexdigest(),
+                }],
+            }
+            build = {
+                "dependency_provenance": {**payload, "canonical_sha256": runner._canonical_sha256(payload)},
+                "toolchain_provenance": {"environment": {}, "compilers": {}},
+            }
+            self.assertEqual(
+                runner.verify_dependency_usage_attested(
+                    build=build,
+                    compilation_inputs=[],
+                    link_argv=["c++", f"-L{library.parent}", "-lexample"],
+                    linked_libraries=[library],
+                ),
+                [str(library.resolve())],
+            )
+            hidden = root.parent / f"{root.name}-hidden.so"
+            hidden.write_text("hidden\n")
+            try:
+                with self.assertRaisesRegex(CampaignRunError, "unattested"):
+                    runner.verify_dependency_usage_attested(
+                        build=build,
+                        compilation_inputs=[],
+                        link_argv=["c++"],
+                        linked_libraries=[hidden],
+                    )
+            finally:
+                hidden.unlink(missing_ok=True)
 
     def test_canonical_corpus_contract_pins_bytes_metadata_and_ordered_cases(self) -> None:
         document = {
@@ -1038,6 +1058,25 @@ class CampaignRunnerTests(unittest.TestCase):
             )
 
     def test_compile_contract_normalization_allows_only_declared_build_differences(self) -> None:
+        dependency_temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(dependency_temporary.cleanup)
+        dependencies = Path(dependency_temporary.name) / "dependencies"
+        autodiff_header = (
+            dependencies
+            / "autodiff/include/autodiff/forward/dual.hpp"
+        )
+        autodiff_header.parent.mkdir(parents=True)
+        autodiff_header.write_text("external autodiff\n")
+        baseline_build = Path(dependency_temporary.name) / "baseline-build"
+        candidate_build = Path(dependency_temporary.name) / "candidate-build"
+        for build in (baseline_build, candidate_build):
+            proxy = build / "nlft_bench_external_autodiff_include"
+            proxy.mkdir(parents=True)
+            (proxy / "autodiff").symlink_to(
+                dependencies / "autodiff/include/autodiff",
+                target_is_directory=True,
+            )
+
         def record(argv: list[str], *, openmp: bool) -> dict[str, object]:
             return runner.validate_compile_argv(
                 argv,
@@ -1052,34 +1091,35 @@ class CampaignRunnerTests(unittest.TestCase):
             "-isystem/install/include/quest_qsvt/third_party",
             "-isystem/install/include/quest_qsvt/utilities",
             "-isystem/install/include/quest_qsvt/qsp_tools",
-            "-isystem/install/include",
             "-isystem/install/include/quest_qsvt/intervals",
             "-isystem/install/include/quest_qsvt/qsvt_tools",
+            "-isystem/install/include",
         ]
         candidate_project_includes = [
             "-I/candidate/test/qsp_tools",
-            "-I/candidate/build/configured_files/include",
+            f"-I{candidate_build / 'configured_files/include'}",
             "-I/candidate/src/utils/include",
             "-I/candidate/src/qsp_tools/solvers/include",
             "-I/candidate/src/qsp_tools/utils/include",
-            "-I/candidate/build/src/qsp_tools/utils/include",
+            f"-I{candidate_build / 'src/qsp_tools/utils/include'}",
             "-I/candidate/src/intervals/include",
             "-I/candidate/src/qsp_tools/conventions/include",
             "-I/candidate/src/qsvt_tools/include",
-            "-isystem/candidate/extern/autodiff/include",
         ]
         baseline = record(
             [
                 "/exact/clang++",
                 "-DCOMMON=1",
                 "-DQUEST_QSVT_BENCH_API_0_3=1",
+                "-DQUEST_QSVT_BENCH_EXTERNAL_AUTODIFF_OVERRIDE=1",
                 f'-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={"a" * 64}',
                 *baseline_project_includes[:1],
                 "-isystem",
-                "/deps/include",
+                str(dependencies / "include"),
                 "-isystem",
-                "/deps/include/eigen3",
+                str(dependencies / "include/eigen3"),
                 *baseline_project_includes[1:],
+                f"-I{baseline_build / 'nlft_bench_external_autodiff_include'}",
                 "-include",
                 "/method/forced.hpp",
                 "-O3",
@@ -1089,7 +1129,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 "-c",
                 "/method/nlft_bench_harness.cpp",
                 "-o",
-                "/baseline/harness.o",
+                str(baseline_build / "harness.o"),
             ],
             openmp=False,
         )
@@ -1097,13 +1137,14 @@ class CampaignRunnerTests(unittest.TestCase):
             [
                 "/exact/clang++",
                 "-DCOMMON=1",
+                "-DQUEST_QSVT_BENCH_EXTERNAL_AUTODIFF_OVERRIDE=1",
                 f'-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={"b" * 64}',
-                *candidate_project_includes[:9],
+                *candidate_project_includes,
                 "-isystem",
-                "/deps/include",
+                str(dependencies / "include"),
                 "-isystem",
-                "/deps/include/eigen3",
-                *candidate_project_includes[9:],
+                str(dependencies / "include/eigen3"),
+                f"-I{candidate_build / 'nlft_bench_external_autodiff_include'}",
                 "-include",
                 "/candidate/test/qsp_tools/forced.hpp",
                 "-O3",
@@ -1114,7 +1155,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 "-c",
                 "/candidate/test/qsp_tools/nlft_bench_harness.cpp",
                 "-o",
-                "/candidate/build/harness.o",
+                str(candidate_build / "harness.o"),
             ],
             openmp=True,
         )
@@ -1126,9 +1167,9 @@ class CampaignRunnerTests(unittest.TestCase):
             roots={
                 "harness": Path("/method"),
                 "source": Path("/baseline/source"),
-                "build": Path("/baseline"),
+                "build": baseline_build,
                 "install": Path("/install"),
-                "dependencies": Path("/deps"),
+                "dependencies": dependencies,
             },
         )
         candidate_normalized = runner.normalize_compile_contract(
@@ -1138,9 +1179,9 @@ class CampaignRunnerTests(unittest.TestCase):
             roots={
                 "harness": Path("/candidate/test/qsp_tools"),
                 "source": Path("/candidate"),
-                "build": Path("/candidate/build"),
+                "build": candidate_build,
                 "install": Path("/candidate/install"),
-                "dependencies": Path("/deps"),
+                "dependencies": dependencies,
             },
         )
 
@@ -1153,8 +1194,52 @@ class CampaignRunnerTests(unittest.TestCase):
                 ["-I", "<QUEST_QSVT_HEADERS>"],
                 ["-isystem", "<DEPENDENCIES>/include"],
                 ["-isystem", "<DEPENDENCIES>/include/eigen3"],
+                [
+                    "-I_AUTODIFF_PROXY",
+                    "<DEPENDENCIES>/autodiff/include/autodiff",
+                ],
             ],
         )
+
+        unrelated_first = json.loads(json.dumps(candidate))
+        unrelated_first["include_search"].insert(
+            0, ["-I", str(dependencies / "unrelated/include")]
+        )
+        unrelated_normalized = runner.normalize_compile_contract(
+            unrelated_first,
+            configuration_id="candidate_openmp_4",
+            expected_build_identity="b" * 64,
+            roots={
+                "harness": Path("/candidate/test/qsp_tools"),
+                "source": Path("/candidate"),
+                "build": candidate_build,
+                "install": Path("/candidate/install"),
+                "dependencies": dependencies,
+            },
+        )
+        self.assertIn(
+            ["-I", "<DEPENDENCIES>/unrelated/include"],
+            unrelated_normalized["include_search"],
+        )
+        self.assertNotEqual(baseline_normalized, unrelated_normalized)
+
+        missing_autodiff = json.loads(json.dumps(candidate))
+        missing_autodiff["include_search"][-1] = [
+            "-I", str(dependencies / "unrelated/include")
+        ]
+        with self.assertRaisesRegex(CampaignRunError, "autodiff"):
+            runner.normalize_compile_contract(
+                missing_autodiff,
+                configuration_id="candidate_openmp_4",
+                expected_build_identity="b" * 64,
+                roots={
+                    "harness": Path("/candidate/test/qsp_tools"),
+                    "source": Path("/candidate"),
+                    "build": candidate_build,
+                    "install": Path("/candidate/install"),
+                    "dependencies": dependencies,
+                },
+            )
 
         changed = json.loads(json.dumps(candidate))
         changed["definitions"].append("QUEST_QSVT_UNDECLARED_DIFFERENCE=1")
@@ -1167,9 +1252,9 @@ class CampaignRunnerTests(unittest.TestCase):
                 roots={
                     "harness": Path("/candidate/test/qsp_tools"),
                     "source": Path("/candidate"),
-                    "build": Path("/candidate/build"),
+                    "build": candidate_build,
                     "install": Path("/candidate/install"),
-                    "dependencies": Path("/deps"),
+                    "dependencies": dependencies,
                 },
             ),
         )
@@ -1177,27 +1262,22 @@ class CampaignRunnerTests(unittest.TestCase):
         roots = {
             "harness": Path("/candidate/test/qsp_tools"),
             "source": Path("/candidate"),
-            "build": Path("/candidate/build"),
+            "build": candidate_build,
             "install": Path("/candidate/install"),
-            "dependencies": Path("/deps"),
+            "dependencies": dependencies,
         }
         for label, mutate in {
             "extra": lambda values: [*values, ["-I", "/candidate/private"]],
             "missing": lambda values: values[1:],
             "reordered": lambda values: [values[1], values[0], *values[2:]],
-            "changed kind": lambda values: [["-isystem", values[0][1]], *values[1:]],
-            "dependency interleaved": lambda values: [
-                values[0],
-                ["-isystem", "/deps/include"],
-                *values[1:-1],
+            "changed kind": lambda values: [
+                ["-isystem", values[0][1]], *values[1:]
             ],
         }.items():
             with self.subTest(project_include_mutation=label):
                 changed = json.loads(json.dumps(candidate))
                 changed["include_search"] = mutate(changed["include_search"])
-                with self.assertRaisesRegex(
-                    CampaignRunError, "include layout"
-                ):
+                with self.assertRaisesRegex(CampaignRunError, "include layout"):
                     runner.normalize_compile_contract(
                         changed,
                         configuration_id="candidate_openmp_4",
@@ -1208,9 +1288,9 @@ class CampaignRunnerTests(unittest.TestCase):
         baseline_roots = {
             "harness": Path("/method"),
             "source": Path("/baseline/source"),
-            "build": Path("/baseline"),
+            "build": baseline_build,
             "install": Path("/install"),
-            "dependencies": Path("/deps"),
+            "dependencies": dependencies,
         }
         for label, mutate in {
             "qsp moved across dependency": lambda values: [
@@ -1219,17 +1299,6 @@ class CampaignRunnerTests(unittest.TestCase):
                 values[6],
                 *values[2:6],
                 *values[7:],
-            ],
-            "eigen dependency moved": lambda values: [
-                values[0],
-                values[2],
-                values[1],
-                *values[3:],
-            ],
-            "dependency kind changed": lambda values: [
-                values[0],
-                ["-I", values[1][1]],
-                *values[2:],
             ],
         }.items():
             with self.subTest(baseline_layout_mutation=label):
@@ -1251,6 +1320,55 @@ class CampaignRunnerTests(unittest.TestCase):
                 configuration_id="candidate_openmp_4",
                 expected_build_identity="b" * 64,
                 roots=roots,
+            )
+
+    def test_autodiff_proxy_must_be_real_build_owned_and_exact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dependency = root / "dependency"
+            autodiff = dependency / "include/autodiff"
+            header = autodiff / "forward/dual.hpp"
+            header.parent.mkdir(parents=True)
+            header.write_text("external autodiff\n")
+            build = root / "build"
+            build.mkdir()
+            outside = root / "outside" / "nlft_bench_external_autodiff_include"
+            outside.mkdir(parents=True)
+            (outside / "autodiff").symlink_to(
+                autodiff, target_is_directory=True
+            )
+            roots = {
+                "harness": root / "harness",
+                "source": root / "source",
+                "build": build,
+                "install": root / "install",
+                "dependency_0": dependency,
+            }
+
+            with self.assertRaisesRegex(CampaignRunError, "outside the build"):
+                runner._external_autodiff_proxy_identity(outside, roots)
+
+            proxy = build / "nlft_bench_external_autodiff_include"
+            proxy.symlink_to(outside, target_is_directory=True)
+            with self.assertRaisesRegex(CampaignRunError, "proxy is missing"):
+                runner._external_autodiff_proxy_identity(proxy, roots)
+            proxy.unlink()
+            proxy.mkdir()
+            (proxy / "autodiff").symlink_to(autodiff, target_is_directory=True)
+            (proxy / "extra").write_text("forbidden\n")
+            with self.assertRaisesRegex(CampaignRunError, "inventory"):
+                runner._external_autodiff_proxy_identity(proxy, roots)
+            (proxy / "extra").unlink()
+
+            different = dependency / "include/different_autodiff"
+            different_header = different / "forward/dual.hpp"
+            different_header.parent.mkdir(parents=True)
+            different_header.write_text("different implementation\n")
+            (proxy / "autodiff").unlink()
+            (proxy / "autodiff").symlink_to(different, target_is_directory=True)
+            self.assertEqual(
+                runner._external_autodiff_proxy_identity(proxy, roots),
+                "<DEPENDENCY_0>/include/different_autodiff",
             )
 
     def test_compile_database_expands_only_empty_in_tree_cmake_module_response(self) -> None:
@@ -1452,6 +1570,38 @@ class CampaignRunnerTests(unittest.TestCase):
         with mock.patch.object(runner.subprocess, "run", return_value=ambiguous):
             with self.assertRaisesRegex(CampaignRunError, "exactly one"):
                 runner.inspect_harness_link_argv(build, executable)
+
+    def test_ninja_dependency_lookup_uses_build_relative_object_and_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp).resolve()
+            object_path = build / "test/qsp_tools/CMakeFiles/harness.dir/harness.cpp.o"
+            output = (
+                "test/qsp_tools/CMakeFiles/harness.dir/harness.cpp.o: #deps 2, deps mtime 1\n"
+                "    /dependencies/include/external.hpp\n"
+                "    generated/header.hpp\n"
+            )
+            with mock.patch.object(
+                runner.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 0, output, ""),
+            ) as invoked:
+                paths = runner.inspect_compilation_dependency_inputs(build, object_path)
+            invoked.assert_called_once_with(
+                [
+                    "ninja", "-C", str(build), "-t", "deps",
+                    "test/qsp_tools/CMakeFiles/harness.dir/harness.cpp.o",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                paths,
+                [
+                    Path("/dependencies/include/external.hpp"),
+                    (build / "generated/header.hpp").resolve(),
+                ],
+            )
 
     def test_linux_openmp_link_contributions_normalize_without_hiding_drift(self) -> None:
         """Catches treating libgomp/libomp route-only flags as algorithmic drift."""
@@ -1709,9 +1859,6 @@ class CampaignRunnerTests(unittest.TestCase):
                     },
                     "toolchain": {},
                     "dependency": {},
-                    "vcpkg": configuration["provenance"]["build"][
-                        "vcpkg_provenance"
-                    ],
                     "package": {"root": str(build), "identity_files": []},
                     "link": {
                         "openmp_runtime": configuration["provenance"]["runtime"][
@@ -1736,11 +1883,19 @@ class CampaignRunnerTests(unittest.TestCase):
             index = root / "compile-contract.json"
 
             attested: list[str] = []
+            attested_overlays: list[tuple[str, object]] = []
 
             def attest(
-                stamp_path: Path, *, configuration_id: str, **_: object
+                stamp_path: Path,
+                *,
+                configuration_id: str,
+                expected_baseline_overlay: object,
+                **_: object,
             ) -> dict[str, object]:
                 attested.append(configuration_id)
+                attested_overlays.append(
+                    (configuration_id, expected_baseline_overlay)
+                )
                 for label, path in live_files[configuration_id].items():
                     if path.read_bytes() != original_bytes[(configuration_id, label)]:
                         raise CampaignRunError(f"{label} attestation mismatch")
@@ -1754,7 +1909,8 @@ class CampaignRunnerTests(unittest.TestCase):
                 host_inspector=lambda: manifest["configurations"][0][
                     "provenance"
                 ]["host"],
-                vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                dependency_inspector=lambda build: build["dependency_provenance"],
+                toolchain_inspector=lambda build: build["toolchain_provenance"],
                 inherited_environment={},
             )
 
@@ -1773,6 +1929,23 @@ class CampaignRunnerTests(unittest.TestCase):
                 build_stamp_verifier=attest,
             )
             self.assertGreaterEqual(len(attested), 21)
+            self.assertTrue(
+                all(
+                    overlay
+                    == manifest["configurations"][0]["provenance"]["method"][
+                        "baseline_build_overlay"
+                    ]
+                    for configuration_id, overlay in attested_overlays
+                    if configuration_id == "baseline"
+                )
+            )
+            self.assertTrue(
+                all(
+                    overlay is None
+                    for configuration_id, overlay in attested_overlays
+                    if configuration_id != "baseline"
+                )
+            )
 
             original = locations["candidate_openmp_8"].stamp_path.read_bytes()
             changed = json.loads(original)
@@ -1808,7 +1981,8 @@ class CampaignRunnerTests(unittest.TestCase):
                     host_inspector=lambda: manifest["configurations"][0][
                         "provenance"
                     ]["host"],
-                    vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                    dependency_inspector=lambda build: build["dependency_provenance"],
+                    toolchain_inspector=lambda build: build["toolchain_provenance"],
                     inherited_environment={},
                 )
             locations["candidate_openmp_11"].stamp_path.write_text(
@@ -1841,7 +2015,8 @@ class CampaignRunnerTests(unittest.TestCase):
                     host_inspector=lambda: manifest["configurations"][0][
                         "provenance"
                     ]["host"],
-                    vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                    dependency_inspector=lambda build: build["dependency_provenance"],
+                    toolchain_inspector=lambda build: build["toolchain_provenance"],
                     inherited_environment={"OMP_NUM_THREADS": "4"},
                 )
 
@@ -1969,11 +2144,25 @@ class CampaignRunnerTests(unittest.TestCase):
             compiler_config.write_text("-target arm64-apple-darwin\n")
             candidate_source = root / "candidate"
             harness_source = candidate_source / "test" / "qsp_tools"
-            vcpkg_installed = root / "vcpkg-installed"
-            dependency_prefix = vcpkg_installed / "arm64-osx"
+            dependency_prefix = root / "dependencies"
+            dependency_identity = dependency_prefix / "include" / "Eigen" / "Core"
+            dependency_identity.parent.mkdir(parents=True)
+            dependency_identity.write_text("dependency graph\n")
+            autodiff_identity = (
+                dependency_prefix / "include/autodiff/forward/dual.hpp"
+            )
+            autodiff_identity.parent.mkdir(parents=True)
+            autodiff_identity.write_text("external autodiff\n")
+            autodiff_proxy = build_root / "nlft_bench_external_autodiff_include"
+            autodiff_proxy.mkdir()
+            (autodiff_proxy / "autodiff").symlink_to(
+                dependency_prefix / "include/autodiff", target_is_directory=True
+            )
             compile_argv = [
                 str(compiler),
+                "-DQUEST_QSVT_BENCH_EXTERNAL_AUTODIFF_OVERRIDE=1",
                 f"-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={build_identity}",
+                f"-I{autodiff_proxy}",
                 f"-I{harness_source}",
                 f"-I{build_root / 'configured_files/include'}",
                 f"-I{candidate_source / 'src/utils/include'}",
@@ -1985,7 +2174,6 @@ class CampaignRunnerTests(unittest.TestCase):
                 f"-I{candidate_source / 'src/qsvt_tools/include'}",
                 f"-isystem{dependency_prefix / 'include'}",
                 f"-isystem{dependency_prefix / 'include/eigen3'}",
-                f"-isystem{candidate_source / 'extern/autodiff/include'}",
                 "-O3",
                 "-fopenmp=libomp",
                 "-c",
@@ -2006,9 +2194,6 @@ class CampaignRunnerTests(unittest.TestCase):
             (build_root / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE=Release\n")
             (build_root / "quest_qsvtConfig.cmake").write_text("set(version 0.4.0)\n")
             (build_root / "quest_qsvtConfigVersion.cmake").write_text("0.4.0\n")
-            dependency_status = vcpkg_installed / "vcpkg" / "status"
-            dependency_status.parent.mkdir(parents=True)
-            dependency_status.write_text("dependency graph\n")
             linked_openmp = root / "Cellar" / "libomp" / "22.1.0" / "lib" / "libomp.dylib"
             linked_openmp.parent.mkdir(parents=True)
             linked_openmp.write_bytes(b"fixture openmp runtime\n")
@@ -2036,14 +2221,6 @@ class CampaignRunnerTests(unittest.TestCase):
                         linked_openmp.read_bytes()
                     ).hexdigest(),
                 },
-                "vcpkg_build": {
-                    "vcpkg_toolchain_file": str(root / "vcpkg.cmake"),
-                    "vcpkg_installed_dir": str(vcpkg_installed),
-                    "vcpkg_target_triplet": "arm64-osx",
-                    "dependency_manifest_dir": str(root),
-                },
-                "expected_vcpkg_provenance": {"fixture": "vcpkg"},
-                "vcpkg_inspector": lambda _: {"fixture": "vcpkg"},
                 "link_command_inspector": lambda build, binary: [
                     str(compiler),
                     "-O3",
@@ -2057,6 +2234,40 @@ class CampaignRunnerTests(unittest.TestCase):
                     str(linked_openmp),
                 ],
             }
+            dependency_payload = {
+                "roots": [
+                    {"id": "dependency_0", "absolute_path": str(dependency_prefix.resolve())},
+                    {"id": "dependency_1", "absolute_path": str((root / "Cellar").resolve())},
+                ],
+                "identity_files": [
+                    {
+                        "root_id": "dependency_0", "path": "include/Eigen/Core", "kind": "header",
+                        "sha256": hashlib.sha256(dependency_identity.read_bytes()).hexdigest(),
+                    },
+                    {
+                        "root_id": "dependency_0", "path": "include/autodiff/forward/dual.hpp", "kind": "header",
+                        "sha256": hashlib.sha256(autodiff_identity.read_bytes()).hexdigest(),
+                    },
+                    {
+                        "root_id": "dependency_1", "path": "libomp/22.1.0/lib/libomp.dylib", "kind": "library",
+                        "sha256": hashlib.sha256(linked_openmp.read_bytes()).hexdigest(),
+                    },
+                ],
+            }
+            toolchain_payload = {"environment": {}, "compilers": {}}
+            build_provenance = {
+                "dependency_provenance": {**dependency_payload, "canonical_sha256": runner._canonical_sha256(dependency_payload)},
+                "dependency_set_sha256": runner._canonical_sha256(dependency_payload),
+                "toolchain_provenance": {
+                    **toolchain_payload,
+                    "environment_sha256": runner._canonical_sha256({}),
+                    "canonical_sha256": runner._canonical_sha256(toolchain_payload),
+                },
+            }
+            compiler_contract["build_provenance"] = build_provenance
+            compiler_contract["toolchain_inspector"] = lambda _: build_provenance["toolchain_provenance"]
+            compiler_contract["dependency_input_inspector"] = lambda *_: [dependency_identity]
+            compiler_contract["linked_library_inspector"] = lambda _: [linked_openmp]
             record = runner.publish_build_stamp(
                 destination=stamp_path,
                 configuration_id="candidate_openmp_4",
@@ -2071,32 +2282,8 @@ class CampaignRunnerTests(unittest.TestCase):
                 expected_release_flags=["-O3"],
                 openmp_enabled=True,
                 **compiler_contract,
-                dependency_status=dependency_status,
-                expected_dependency_sha256=hashlib.sha256(
-                    dependency_status.read_bytes()
-                ).hexdigest(),
                 linkage_inspector=lambda _: linked_openmp,
             )
-
-            with self.assertRaisesRegex(CampaignRunError, "dependency.*manifest"):
-                runner.publish_build_stamp(
-                    destination=root / "bad-stamp.json",
-                    configuration_id="candidate_openmp_4",
-                    manifest_sha256=manifest_sha,
-                    build_identity_sha256=build_identity,
-                    implementation_commit="3" * 40,
-                    method_commit="4" * 40,
-                    harness_source_sha256="5" * 64,
-                    executable=executable,
-                    build_directory=build_root,
-                    baseline_install_prefix=None,
-                    expected_release_flags=["-O3"],
-                    openmp_enabled=True,
-                    **compiler_contract,
-                    dependency_status=dependency_status,
-                    expected_dependency_sha256="8" * 64,
-                    linkage_inspector=lambda _: linked_openmp,
-                )
 
             runner.verify_build_stamp(
                 stamp_path,
@@ -2105,7 +2292,6 @@ class CampaignRunnerTests(unittest.TestCase):
                 **compiler_contract,
                 build_directory=build_root,
                 baseline_install_prefix=None,
-                dependency_status=dependency_status,
                 manifest_sha256=manifest_sha,
                 build_identity_sha256=build_identity,
                 expected_release_flags=["-O3"],
@@ -2133,7 +2319,6 @@ class CampaignRunnerTests(unittest.TestCase):
                     **changed_identity,
                     build_directory=build_root,
                     baseline_install_prefix=None,
-                    dependency_status=dependency_status,
                     manifest_sha256=manifest_sha,
                     build_identity_sha256=build_identity,
                     expected_release_flags=["-O3"],
@@ -2152,7 +2337,6 @@ class CampaignRunnerTests(unittest.TestCase):
                     **compiler_contract,
                     build_directory=build_root,
                     baseline_install_prefix=None,
-                    dependency_status=dependency_status,
                     manifest_sha256=manifest_sha,
                     build_identity_sha256=build_identity,
                     expected_release_flags=["-O3"],
@@ -2173,7 +2357,6 @@ class CampaignRunnerTests(unittest.TestCase):
                     **compiler_contract,
                     build_directory=build_root,
                     baseline_install_prefix=None,
-                    dependency_status=dependency_status,
                     manifest_sha256=manifest_sha,
                     build_identity_sha256=build_identity,
                     expected_release_flags=["-O3"],
@@ -2190,7 +2373,6 @@ class CampaignRunnerTests(unittest.TestCase):
                     **compiler_contract,
                     build_directory=build_root,
                     baseline_install_prefix=None,
-                    dependency_status=dependency_status,
                     manifest_sha256=manifest_sha,
                     build_identity_sha256=build_identity,
                     expected_release_flags=["-O3"],
@@ -2201,11 +2383,11 @@ class CampaignRunnerTests(unittest.TestCase):
             original_executable = executable.read_bytes()
             mutations = [
                 ("executable", executable, b"#!/bin/sh\nexit 0\n"),
-                ("dependency", dependency_status, b"changed dependency graph\n"),
+                ("dependency", dependency_identity, b"changed dependency graph\n"),
                 ("compiler", compiler, b"changed compiler\n"),
                 ("configuration", compiler_config, b"-target x86_64\n"),
                 ("package", build_root / "quest_qsvtConfig.cmake", b"set(version 9)\n"),
-                ("OpenMP", linked_openmp, b"changed runtime\n"),
+                ("dependency", linked_openmp, b"changed runtime\n"),
             ]
             for label, path, changed_bytes in mutations:
                 with self.subTest(label=label):
@@ -2242,7 +2424,6 @@ class CampaignRunnerTests(unittest.TestCase):
                     **compiler_contract,
                     build_directory=build_root,
                     baseline_install_prefix=None,
-                    dependency_status=dependency_status,
                     manifest_sha256=manifest_sha,
                     build_identity_sha256=build_identity,
                     expected_release_flags=["-O3"],
@@ -2262,7 +2443,6 @@ class CampaignRunnerTests(unittest.TestCase):
                         **compiler_contract,
                         build_directory=build_root,
                         baseline_install_prefix=None,
-                        dependency_status=dependency_status,
                         manifest_sha256=manifest_sha,
                         build_identity_sha256=build_identity,
                         expected_release_flags=["-O3"],
@@ -2278,7 +2458,6 @@ class CampaignRunnerTests(unittest.TestCase):
                     **compiler_contract,
                     build_directory=build_root,
                     baseline_install_prefix=None,
-                    dependency_status=dependency_status,
                     manifest_sha256=manifest_sha,
                     build_identity_sha256=build_identity,
                     expected_release_flags=["-O3"],
@@ -2338,9 +2517,13 @@ class CampaignRunnerTests(unittest.TestCase):
                 child.unlink()
             owned_install.rmdir()
             with mock.patch.object(
-                runner, "_verify_dependency_status"
+                runner, "verify_dependency_provenance"
             ), mock.patch.object(
                 runner, "materialize_baseline_adapter"
+            ), mock.patch.object(
+                runner, "materialize_baseline_source_overlay"
+            ), mock.patch.object(
+                runner, "verify_baseline_source_overlay"
             ), mock.patch.object(
                 runner, "_require_clean_commit"
             ) as clean, mock.patch.object(
@@ -2358,7 +2541,8 @@ class CampaignRunnerTests(unittest.TestCase):
                         host_inspector=lambda: context.configuration["provenance"][
                             "host"
                         ],
-                        vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                        dependency_inspector=lambda build: build["dependency_provenance"],
+                        toolchain_inspector=lambda build: build["toolchain_provenance"],
                         inherited_environment={},
                     ),
                     0,
@@ -2390,7 +2574,7 @@ class CampaignRunnerTests(unittest.TestCase):
             (build_directory / "stale-cache").write_text("stale\n")
 
             with mock.patch.object(
-                runner, "_verify_dependency_status"
+                runner, "verify_dependency_provenance"
             ), mock.patch.object(runner.subprocess, "run") as run:
                 with self.assertRaisesRegex(
                     CampaignRunError, "candidate build directory must be fresh"
@@ -2400,7 +2584,8 @@ class CampaignRunnerTests(unittest.TestCase):
                         build_directory=build_directory,
                         build_stamp=root / "stamp.json",
                         host_inspector=lambda: configuration["provenance"]["host"],
-                        vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                        dependency_inspector=lambda build: build["dependency_provenance"],
+                        toolchain_inspector=lambda build: build["toolchain_provenance"],
                         inherited_environment={},
                     )
             run.assert_not_called()
@@ -2914,6 +3099,48 @@ class CampaignRunnerTests(unittest.TestCase):
                 "quest_qsvt::quest_qsvt_warnings", materialized.read_text()
             )
 
+    def test_stamped_baseline_overlay_is_rechecked_and_rejects_tampering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            baseline = root / "baseline"
+            (baseline / "cmake").mkdir(parents=True)
+            (baseline / "cmake" / "CPM.cmake").write_text("download\n")
+            (baseline / "source.cpp").write_text("production\n")
+            _git(baseline, "init", "-q")
+            _git(baseline, "config", "user.email", "campaign@example.invalid")
+            _git(baseline, "config", "user.name", "Campaign Test")
+            _git(baseline, "add", ".")
+            _git(baseline, "-c", "commit.gpgsign=false", "commit", "-qm", "baseline")
+            method = root / "method"
+            patch = method / "benchmarks" / "baseline_overlay" / "CPM.cmake"
+            patch.parent.mkdir(parents=True)
+            patch.write_text("function(CPMAddPackage)\nendfunction()\n")
+            overlay = {
+                "base_commit": _git(baseline, "rev-parse", "HEAD"),
+                "patch_path": "benchmarks/baseline_overlay/CPM.cmake",
+                "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest(),
+                "allowed_modified_paths": ["cmake/CPM.cmake"],
+            }
+            build_root = root / "baseline-build"
+            materialized = root / "baseline-build-materialized-source"
+            runner.materialize_baseline_source_overlay(
+                pristine_source=baseline, method_source=method,
+                destination=materialized, overlay=overlay,
+            )
+            stamped = {
+                "pristine_source": str(baseline.resolve()),
+                "materialized_source": str(materialized.resolve()),
+                "overlay": overlay,
+            }
+            runner._verify_stamped_baseline_overlay(
+                stamped, build_root=build_root, expected_overlay=overlay
+            )
+            (materialized / "untracked-cache").write_text("forbidden\n")
+            with self.assertRaisesRegex(CampaignRunError, "inventory"):
+                runner._verify_stamped_baseline_overlay(
+                    stamped, build_root=build_root, expected_overlay=overlay
+                )
+
     def test_baseline_adapter_configure_command_uses_exact_recorded_compiler(self) -> None:
         provenance = {
             "compiler": {
@@ -2931,10 +3158,7 @@ class CampaignRunnerTests(unittest.TestCase):
                     "arm64",
                     "-frounding-math",
                 ],
-                "vcpkg_toolchain_file": "/exact/vcpkg.cmake",
-                "vcpkg_installed_dir": "/exact/vcpkg-installed",
-                "vcpkg_target_triplet": "arm64-osx",
-                "dependency_manifest_dir": "/exact/dependency-manifest",
+                "dependency_prefixes": ["/exact/eigen", "/exact/boost"],
             },
         }
 
@@ -2949,15 +3173,14 @@ class CampaignRunnerTests(unittest.TestCase):
 
         self.assertIn("-DCMAKE_C_COMPILER=/exact/toolchain/clang", command)
         self.assertIn("-DCMAKE_CXX_COMPILER=/exact/toolchain/clang++", command)
-        self.assertIn("-DVCPKG_INSTALLED_DIR=/exact/vcpkg-installed", command)
-        self.assertIn("-DVCPKG_TARGET_TRIPLET=arm64-osx", command)
-        self.assertIn("-DVCPKG_MANIFEST_DIR=/exact/dependency-manifest", command)
+        self.assertIn("-DCMAKE_PREFIX_PATH=/exact/eigen;/exact/boost;/tmp/install", command)
         self.assertIn(
             "-Dquest_qsvt_DIR=/tmp/install/lib/cmake/quest_qsvt", command
         )
         self.assertIn("-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE", command)
         self.assertIn("-DCMAKE_INSTALL_LIBDIR=lib", command)
         self.assertIn("-DCMAKE_BUILD_TYPE=Release", command)
+        self.assertIn("-DCMAKE_CXX_SCAN_FOR_MODULES=OFF", command)
         self.assertIn("-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG", command)
         self.assertIn("-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG", command)
         self.assertFalse(
@@ -2970,6 +3193,13 @@ class CampaignRunnerTests(unittest.TestCase):
         template = (
             Path(__file__).parent / "baseline_adapter" / "CMakeLists.txt.in"
         ).read_text()
+        self.assertLess(
+            template.index("find_package(autodiff 1.1.2 EXACT CONFIG REQUIRED)"),
+            template.index("find_package(quest_qsvt 0.3.0 EXACT CONFIG REQUIRED)"),
+        )
+        self.assertIn('BEFORE PRIVATE "-I${_external_autodiff_override}"', template)
+        self.assertIn("CREATE_LINK", template)
+        self.assertIn("QUEST_QSVT_BENCH_EXTERNAL_AUTODIFF_OVERRIDE=1", template)
         self.assertIn("quest_qsvt::quest_qsvt_options", template)
         self.assertIn("CXX_VISIBILITY_PRESET hidden", template)
 
@@ -2983,10 +3213,10 @@ class CampaignRunnerTests(unittest.TestCase):
             build_identity="a" * 64,
         )
         self.assertIn("-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=FALSE", candidate)
-        self.assertIn("-DVCPKG_INSTALLED_DIR=/exact/vcpkg-installed", candidate)
-        self.assertIn("-DVCPKG_TARGET_TRIPLET=arm64-osx", candidate)
-        self.assertIn("-DVCPKG_MANIFEST_DIR=/exact/dependency-manifest", candidate)
+        self.assertIn("-DCMAKE_PREFIX_PATH=/exact/eigen;/exact/boost", candidate)
+        self.assertIn("-Dquest_qsvt_FETCH_DEPS=OFF", candidate)
         self.assertIn("-DCMAKE_INSTALL_LIBDIR=lib", candidate)
+        self.assertIn("-DCMAKE_CXX_SCAN_FOR_MODULES=OFF", candidate)
 
     def test_manifest_build_commands_cover_openmp_off_and_enabled_candidates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -3017,7 +3247,7 @@ class CampaignRunnerTests(unittest.TestCase):
                         configure,
                     )
                     self.assertIn(
-                        "-DVCPKG_INSTALLED_DIR=/opt/campaign/vcpkg-installed",
+                        "-DCMAKE_PREFIX_PATH=/nix/store/111-eigen;/nix/store/222-boost",
                         configure,
                     )
                     self.assertEqual(
@@ -3033,7 +3263,7 @@ class CampaignRunnerTests(unittest.TestCase):
             context_path = root / "provenance.json"
             baseline = source_manifest["configurations"][0]
             context = {
-                "schema_version": "0.1.0",
+                "schema_version": "0.2.0",
                 "campaign_id": "campaign-2026-08-13",
                 "candidate_commit": commit,
                 "openmp_runtime": source_manifest["openmp_runtime"],
@@ -3070,7 +3300,8 @@ class CampaignRunnerTests(unittest.TestCase):
                 output=destination,
                 qsvt_paper_repository=root,
                 host_inspector=lambda: context["host"],
-                vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                dependency_inspector=lambda build: build["dependency_provenance"],
+                toolchain_inspector=lambda build: build["toolchain_provenance"],
                 inherited_environment={},
                 canonical_corpus_expected=corpus_expected,
                 snapshot_inspector=lambda *args, **kwargs: snapshot,
@@ -3128,32 +3359,14 @@ class CampaignRunnerTests(unittest.TestCase):
             runtime = root / "lib" / "libgomp.so.1"
             runtime.parent.mkdir()
             runtime.write_bytes(b"runtime\n")
-            toolchain = root / "vcpkg" / "scripts" / "buildsystems" / "vcpkg.cmake"
-            toolchain.parent.mkdir(parents=True)
-            toolchain.write_text("# toolchain\n")
             installed = root / "installed"
-            status = installed / "vcpkg" / "status"
+            status = installed / "share" / "dependencies.lock"
             status.parent.mkdir(parents=True)
             status.write_text("dependency graph\n")
-            manifest_root = root / "dependency-manifest"
-            manifest_root.mkdir()
-            (manifest_root / "vcpkg.json").write_text("{}\n")
             fixture_root = root / "fixture"
             fixture_root.mkdir()
             fixture_manifest, _ = make_fixture(fixture_root, case_count=1)
             baseline = fixture_manifest["configurations"][0]["provenance"]
-            vcpkg_provenance = json.loads(
-                json.dumps(baseline["build"]["vcpkg_provenance"])
-            )
-            vcpkg_provenance["repository_root"] = str(
-                (root / "vcpkg").resolve()
-            )
-            vcpkg_provenance["git_dirty"] = False
-            vcpkg_provenance["git_diff_sha256"] = None
-            vcpkg_provenance["modified_paths"] = []
-            vcpkg_provenance["platform_toolchain_files"][0]["path"] = (
-                "scripts/toolchains/linux.cmake"
-            )
             host = {
                 "cpu_model": "Linux Test CPU",
                 "cpu_arch": "x86_64",
@@ -3184,17 +3397,17 @@ class CampaignRunnerTests(unittest.TestCase):
                     candidate_source=candidate,
                     c_executable=c_compiler,
                     cxx_executable=cxx_compiler,
-                    vcpkg_toolchain_file=toolchain,
-                    vcpkg_installed_dir=installed,
-                    vcpkg_target_triplet="x64-linux",
-                    dependency_manifest_dir=manifest_root,
+                    dependency_roots=[("dependency_0", installed)],
+                    dependency_identity_files=[("dependency_0", "metadata", "share/dependencies.lock")],
+                    toolchain_environment={},
+                    compiler_support_files={"c": [], "cxx": []},
                     openmp_runtime_library=runtime,
                     configure_release_flags=["-O3", "-DNDEBUG"],
                     release_flags=["-O3", "-DNDEBUG", "-std=c++23"],
                     output=output,
                     host_inspector=lambda: host,
                     compiler_identity_inspector=identity_inspector,
-                    vcpkg_inspector=lambda _: vcpkg_provenance,
+                    compiler_configuration_discoverer=lambda _: [],
                     runtime_inspector=lambda _: runtime_identity,
                     inherited_environment={},
                 )
@@ -3204,13 +3417,13 @@ class CampaignRunnerTests(unittest.TestCase):
             self.assertEqual(context["candidate_commit"], commit)
             self.assertEqual(context["host"], host)
             self.assertEqual(context["compiler"], {**identity,
-                "c_executable": str(c_compiler.resolve()),
-                "cxx_executable": str(cxx_compiler.resolve()),
+                "c_executable": str(c_compiler.absolute()),
+                "cxx_executable": str(cxx_compiler.absolute()),
             })
             self.assertEqual(context["openmp_runtime"], runtime_identity)
             self.assertEqual(
                 context["build_common"]["dependency_set_sha256"],
-                hashlib.sha256(status.read_bytes()).hexdigest(),
+                context["build_common"]["dependency_provenance"]["canonical_sha256"],
             )
             self.assertEqual(
                 context["timing_scopes"], contract.TIMING_SCOPE_DEFINITIONS
@@ -3232,11 +3445,8 @@ class CampaignRunnerTests(unittest.TestCase):
                 "C compiler": c_compiler,
                 "C++ compiler": cxx_compiler,
                 "runtime": runtime,
-                "vcpkg repository": root / "vcpkg" / "context.json",
-                "vcpkg toolchain": toolchain,
                 "installed prefix": installed / "context.json",
                 "installed status": status,
-                "dependency manifest": manifest_root / "context.json",
             }
             input_bytes = {
                 path: path.read_bytes()
@@ -3269,26 +3479,38 @@ class CampaignRunnerTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), original)
 
     def test_context_cli_requires_only_derivable_input_paths_and_flags(self) -> None:
-        arguments = runner._parser().parse_args(
-            [
+        command = [
                 "context",
                 "--campaign-id", "campaign",
                 "--candidate-source", "/candidate",
                 "--c-compiler", "/toolchain/cc",
                 "--cxx-compiler", "/toolchain/c++",
-                "--vcpkg-toolchain", "/vcpkg/vcpkg.cmake",
-                "--vcpkg-installed-dir", "/dependencies",
-                "--vcpkg-triplet", "x64-linux",
-                "--dependency-manifest-dir", "/manifest",
+                "--dependency-prefix", "dependency_0=/dependencies/eigen",
+                "--dependency-prefix", "dependency_1=/dependencies/boost",
+                "--dependency-identity", "dependency_0=header:include/Eigen/Core",
+                "--dependency-identity", "dependency_1=header:include/boost/hana.hpp",
+                "--toolchain-env", "NIX_CFLAGS_COMPILE=-isystem /nix/store/libcxx/include",
                 "--openmp-runtime", "/runtime/libgomp.so.1",
                 "--configure-release-flag=-O3",
                 "--release-flag=-O3",
                 "--output", "/evidence/provenance-context.json",
-            ]
-        )
+        ]
+        arguments = runner._parser().parse_args(command)
         self.assertEqual(arguments.operation, "context")
         self.assertEqual(arguments.configure_release_flag, ["-O3"])
         self.assertEqual(arguments.release_flag, ["-O3"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "context.json"
+            rejected_command = [*command[:-1], str(destination)]
+            for obsolete in (
+                ["--vcpkg-toolchain", "/vcpkg/scripts/buildsystems/vcpkg.cmake"],
+                ["--vcpkg-installed-dir", "/vcpkg_installed"],
+                ["--vcpkg-triplet", "arm64-osx"],
+            ):
+                with self.subTest(obsolete=obsolete[0]), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                    runner._parser().parse_args([*rejected_command, *obsolete])
+                self.assertFalse(destination.exists())
 
     def test_configure_cli_requires_the_build_stamp_it_will_publish(self) -> None:
         arguments = [
@@ -3409,7 +3631,8 @@ class CampaignRunnerTests(unittest.TestCase):
                     output=destination,
                     qsvt_paper_repository=root,
                     host_inspector=lambda: context["host"],
-                    vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                    dependency_inspector=lambda build: build["dependency_provenance"],
+                    toolchain_inspector=lambda build: build["toolchain_provenance"],
                     inherited_environment={},
                     canonical_corpus_expected={
                         "sha256": source_manifest["corpus"]["sha256"],
@@ -3436,6 +3659,23 @@ class CampaignRunnerTests(unittest.TestCase):
             manifest, _ = make_fixture(root, case_count=1)
             method_root, commit = _make_method_repository(root)
             _configure_manifest(manifest, method_root, commit)
+            captured_toolchain = {
+                "NIX_CFLAGS_COMPILE_arm64_apple_darwin": "-fno-fast-math"
+            }
+            for configuration in manifest["configurations"]:
+                provenance = configuration["provenance"]
+                toolchain = provenance["build"]["toolchain_provenance"]
+                toolchain["environment"] = captured_toolchain
+                toolchain["environment_sha256"] = runner._canonical_sha256(
+                    captured_toolchain
+                )
+                toolchain["canonical_sha256"] = runner._canonical_sha256(
+                    {
+                        "environment": captured_toolchain,
+                        "compilers": toolchain["compilers"],
+                    }
+                )
+                configuration["provenance_sha256"] = provenance_hash(provenance)
             manifest_path = root / "manifest.json"
             manifest_path.write_text(json.dumps(manifest) + "\n")
             output = root / "raw.jsonl"
@@ -3452,7 +3692,7 @@ class CampaignRunnerTests(unittest.TestCase):
 
             with mock.patch.object(runner, "verify_build_stamp"), mock.patch.object(
                 runner, "verify_compile_contract_index"
-            ), mock.patch.object(runner, "_verify_dependency_status"):
+            ), mock.patch.object(runner, "verify_dependency_provenance"):
                 context = load_run_context(
                     manifest_path=manifest_path,
                     configuration_id="candidate_openmp_4",
@@ -3467,8 +3707,9 @@ class CampaignRunnerTests(unittest.TestCase):
                     host_inspector=lambda: manifest["configurations"][4][
                         "provenance"
                     ]["host"],
-                    vcpkg_inspector=lambda build: build["vcpkg_provenance"],
-                    inherited_environment={},
+                    dependency_inspector=lambda build: build["dependency_provenance"],
+                    toolchain_inspector=lambda build: build["toolchain_provenance"],
+                    inherited_environment=captured_toolchain,
                     canonical_corpus_expected={
                         "sha256": manifest["corpus"]["sha256"],
                         "bytes": manifest["corpus"]["bytes"],
@@ -3490,6 +3731,12 @@ class CampaignRunnerTests(unittest.TestCase):
 
             self.assertEqual(context.environment["OMP_DYNAMIC"], "FALSE")
             self.assertEqual(context.environment["OMP_NUM_THREADS"], "4")
+            self.assertEqual(
+                context.environment[
+                    "NIX_CFLAGS_COMPILE_arm64_apple_darwin"
+                ],
+                "-fno-fast-math",
+            )
             self.assertIn("--corpus-record-path", command)
             self.assertIn(manifest["corpus"]["path"], command)
             self.assertIn("--requested-threads", command)
@@ -3545,7 +3792,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 runner, "_load_validated_manifest", side_effect=load_after_snapshot
             ), mock.patch.object(runner, "verify_build_stamp"), mock.patch.object(
                 runner, "verify_compile_contract_index"
-            ), mock.patch.object(runner, "_verify_dependency_status"):
+            ), mock.patch.object(runner, "verify_dependency_provenance"):
                 context = load_run_context(
                     manifest_path=manifest_path,
                     configuration_id="candidate_openmp_4",
@@ -3560,7 +3807,8 @@ class CampaignRunnerTests(unittest.TestCase):
                     host_inspector=lambda: manifest["configurations"][4][
                         "provenance"
                     ]["host"],
-                    vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                    dependency_inspector=lambda build: build["dependency_provenance"],
+                    toolchain_inspector=lambda build: build["toolchain_provenance"],
                     inherited_environment={},
                     canonical_corpus_expected={
                         "sha256": manifest["corpus"]["sha256"],
@@ -3600,7 +3848,7 @@ class CampaignRunnerTests(unittest.TestCase):
                 side_effect=mutate_during_validation,
             ), mock.patch.object(runner, "verify_build_stamp"), mock.patch.object(
                 runner, "verify_compile_contract_index"
-            ), mock.patch.object(runner, "_verify_dependency_status"):
+            ), mock.patch.object(runner, "verify_dependency_provenance"):
                 with self.assertRaisesRegex(CampaignRunError, "manifest changed"):
                     load_run_context(
                         manifest_path=manifest_path,
@@ -3616,7 +3864,8 @@ class CampaignRunnerTests(unittest.TestCase):
                         host_inspector=lambda: manifest["configurations"][4][
                             "provenance"
                         ]["host"],
-                        vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                        dependency_inspector=lambda build: build["dependency_provenance"],
+                        toolchain_inspector=lambda build: build["toolchain_provenance"],
                         inherited_environment={},
                         canonical_corpus_expected={
                             "sha256": manifest["corpus"]["sha256"],
@@ -3718,7 +3967,8 @@ class CampaignRunnerTests(unittest.TestCase):
                     host_inspector=lambda: manifest["configurations"][4][
                         "provenance"
                     ]["host"],
-                    vcpkg_inspector=lambda build: build["vcpkg_provenance"],
+                    dependency_inspector=lambda build: build["dependency_provenance"],
+                    toolchain_inspector=lambda build: build["toolchain_provenance"],
                     inherited_environment={},
                     snapshot_inspector=lambda *args, **kwargs: manifest["corpus"][
                         "snapshot"

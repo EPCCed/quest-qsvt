@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.28)
 project(quest_qsvt_core_consumer LANGUAGES CXX)
 
+# These fixtures contain ordinary translation units only. Disable CMake's
+# automatic C++ module scan so wrapped compilers do not invoke an unwrapped
+# clang-scan-deps helper with a different system include search path.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 find_package(quest_qsvt CONFIG REQUIRED)
 
 foreach(required_target IN ITEMS circuit_core transforms analysis qsvt_tools)

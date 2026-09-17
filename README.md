@@ -19,27 +19,33 @@ than the unitary circuit registry.
 
 The interval target is a required public dependency. Configuring
 `quest_qsvt_ENABLE_INTERVALS=OFF` is rejected. The MSVC presets remain visible
-but are not supported by the current strict directed-rounding target. Most
-presets use vcpkg and require `VCPKG_ROOT`; `nix-release` uses its supplied
-toolchain instead.
+but are not supported by the current strict directed-rounding target.
+Development dependencies are pinned by Nix and shared between `devenv shell`
+and `nix develop`. macOS uses Clang 22 with libc++ and LLVM OpenMP; Linux uses
+the normal GCC/libstdc++ environment. All CMake presets discover already
+installed packages, so HPC builds can use operator-provided dependencies.
 
 ## Quick start: backend-neutral core
 
-With CMake 3.30 or newer, Ninja, Clang, and `VCPKG_ROOT` configured:
+Enter the development environment, then configure the backend-neutral core:
 
 ```bash
-cmake --preset=unix-clang-docs \
-  -B out/build/unix-clang-docs-core \
+devenv shell
+# Alternatively: nix develop
+cmake --preset=system-docs \
+  -B out/build/system-docs-core \
   -Dquest_qsvt_ENABLE_QUEST=OFF
-cmake --build out/build/unix-clang-docs-core \
+cmake --build out/build/system-docs-core \
   --target documentation_example_circuit_core \
            documentation_example_qsp_synthesis \
            public_header_checks
-./out/build/unix-clang-docs-core/test/documentation/documentation_example_circuit_core
+./out/build/system-docs-core/test/documentation/documentation_example_circuit_core
 ```
 
-For a QuEST-enabled build, provide a discoverable QuEST package and use the
-preset's default `quest_qsvt_ENABLE_QUEST=ON` configuration. The complete
+The development shell includes a pinned CPU/OpenMP QuEST build from the
+`v4.3-release` branch. For a QuEST-enabled build, use the preset's default
+`quest_qsvt_ENABLE_QUEST=ON` configuration. On HPC systems, supply the site's
+QuEST package through normal CMake discovery. The complete
 setup, install, and first-program paths are in
 [Getting started](docs/guides/getting_started.md).
 
@@ -66,10 +72,10 @@ QuEST-enabled builds provide:
   subcommands.
 
 ```bash
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin --help
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin solve --help
-./out/build/unix-clang-debug/src/driver/qsvt/qsvt_bin embedded --help
-./out/build/unix-clang-debug/src/driver/hadamard/hadamard_test_bin --help
+./out/build/system-debug/src/driver/qsvt/qsvt_bin --help
+./out/build/system-debug/src/driver/qsvt/qsvt_bin solve --help
+./out/build/system-debug/src/driver/qsvt/qsvt_bin embedded --help
+./out/build/system-debug/src/driver/hadamard/hadamard_test_bin --help
 ```
 
 ## Documentation
@@ -77,11 +83,11 @@ QuEST-enabled builds provide:
 - [Active theory, architecture, guides, and references](docs/index.md)
 - [Documentation build and validation](docs/development/documentation.md)
 - Generated Doxygen API after a docs build:
-  `out/build/unix-clang-docs/docs/html/index.html`
+  `out/build/system-docs/docs/html/index.html`
 
 ```bash
-cmake --preset=unix-clang-docs
-cmake --build --preset=build-unix-clang-docs \
+cmake --preset=system-docs
+cmake --build --preset=build-system-docs \
   --target documentation_checks quest-qsvt-docs public_header_checks
 ```
 

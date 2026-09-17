@@ -28,9 +28,6 @@ function(quest_qsvt_package_project)
 	set(package_destination "${CMAKE_INSTALL_LIBDIR}/cmake/${PACKAGE_NAME}")
 	set(package_config "${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_NAME}Config.cmake")
 	set(package_version "${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_NAME}ConfigVersion.cmake")
-	set(autodiff_package_destination "${CMAKE_INSTALL_LIBDIR}/cmake/autodiff")
-	set(autodiff_package_config
-		"${CMAKE_CURRENT_BINARY_DIR}/autodiffConfig.cmake")
 	if(quest_qsvt_ENABLE_QUEST)
 		set(
 			QUEST_QSVT_QUEST_DEPENDENCY_BLOCK
@@ -44,11 +41,6 @@ function(quest_qsvt_package_project)
 		"${CMAKE_SOURCE_DIR}/cmake/quest_qsvtConfig.cmake.in"
 		"${package_config}"
 		INSTALL_DESTINATION "${package_destination}"
-	)
-	configure_package_config_file(
-		"${CMAKE_SOURCE_DIR}/cmake/autodiffConfig.cmake.in"
-		"${autodiff_package_config}"
-		INSTALL_DESTINATION "${autodiff_package_destination}"
 	)
 	write_basic_package_version_file(
 		"${package_version}"
@@ -86,19 +78,6 @@ function(quest_qsvt_package_project)
 			"${package_config}"
 			"${package_version}"
 		DESTINATION "${package_destination}"
-	)
-	# qsp_utils exposes autodiff types. The dependency is vendored by this
-	# project, so install its relocatable header-only package beside ours.
-	install(
-		DIRECTORY "${CMAKE_SOURCE_DIR}/extern/autodiff/include/autodiff"
-		DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-	)
-	install(
-		FILES
-			"${autodiff_package_config}"
-			"${CMAKE_SOURCE_DIR}/extern/autodiff/lib/cmake/autodiff/autodiffConfigVersion.cmake"
-			"${CMAKE_SOURCE_DIR}/extern/autodiff/lib/cmake/autodiff/autodiffTargets.cmake"
-		DESTINATION "${autodiff_package_destination}"
 	)
 	install(
 		FILES "${POCKETFFT_INCLUDE_DIRS}/pocketfft_hdronly.h"

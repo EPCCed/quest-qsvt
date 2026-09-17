@@ -334,9 +334,13 @@ Regeneration is an explicit maintainer operation:
 cmake --build out/build/unix-clang-debug --target qsp_oracle_regen
 ```
 
-The live workflow may need external packages or repository data not already in
-the local `uv` cache. A successful ordinary C++ test is evidence that committed
-fixtures are consumed correctly; it is not evidence that a fresh live oracle
-environment can be resolved. See
+The Nix development environment provides the pinned external oracle packages.
+Realize that environment before validation; the validation commands themselves
+do not download dependencies. Live validation checks inputs and metadata exactly
+and permits only computed results to differ by 64 binary64 machine epsilons of
+absolute or relative roundoff across native math-library builds. It does not
+rewrite fixtures. A successful ordinary C++ test is evidence that
+committed fixtures are consumed correctly; it does not replace a live oracle
+validation run. See
 [testing, oracles, and benchmarks](../reference/testing_oracles_and_benchmarks.md)
 for the evidence split.

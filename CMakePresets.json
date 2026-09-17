@@ -1,8 +1,8 @@
 {
-  "version": 9,
+  "version": 8,
   "cmakeMinimumRequired": {
     "major": 3,
-    "minor": 30,
+    "minor": 28,
     "patch": 0
   },
   "configurePresets": [
@@ -17,18 +17,11 @@
       }
     },
     {
-      "name": "vcpkg-common",
-      "description": "General settings for using vcpkg",
-      "hidden": true,
-      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
-    },
-    {
       "name": "conf-windows-common",
       "description": "Windows settings for MSBuild toolchain that apply to msvc and clang",
       "hidden": true,
       "inherits": [
-        "conf-common",
-        "vcpkg-common"
+        "conf-common"
       ],
       "condition": {
         "type": "equals",
@@ -50,8 +43,7 @@
       "hidden": true,
       "generator": "Ninja",
       "inherits": [
-        "conf-common",
-        "vcpkg-common"
+        "conf-common"
       ],
       "condition": {
         "type": "inList",
@@ -121,7 +113,7 @@
       "name": "gcc-common",
       "description": "General settings that apply to all gcc configurations",
       "hidden": true,
-      "inherits": ["conf-unixlike-common", "vcpkg-common"],
+      "inherits": ["conf-unixlike-common"],
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++"
@@ -131,7 +123,7 @@
       "name": "clang-common",
       "description": "General settings that apply to all clang configurations",
       "hidden": true,
-      "inherits": ["conf-unixlike-common", "vcpkg-common"],
+      "inherits": ["conf-unixlike-common"],
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
@@ -186,14 +178,41 @@
       }
     },
     {
-      "name": "nix-release",
-      "displayName": "nix Release",
-      "description": "Target Unix-like OS with the clang compiler, release build type",
-      "inherits": "conf-common",
-      "generator": "Ninja",
+      "name": "system-debug",
+      "displayName": "system compiler Debug",
+      "description": "Use packages and CC/CXX supplied by the active environment",
+      "inherits": "conf-unixlike-common",
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "cc",
-        "CMAKE_CXX_COMPILER": "CC",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "system-release",
+      "displayName": "system compiler Release",
+      "description": "Use packages and CC/CXX supplied by the active environment",
+      "inherits": "conf-unixlike-common",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "system-docs",
+      "displayName": "system compiler documentation checks",
+      "description": "Use the active environment with documentation and fixture-backed IO checks enabled",
+      "inherits": "system-debug",
+      "cacheVariables": {
+        "quest_qsvt_ENABLE_DOCS": "ON",
+        "quest_qsvt_ENABLE_IO_TESTS": "ON",
+        "quest_qsvt_ENABLE_MPI_TESTS": "OFF",
+        "quest_qsvt_ENABLE_BENCHMARKS": "OFF"
+      }
+    },
+    {
+      "name": "nix-release",
+      "displayName": "Nix Release",
+      "description": "Use the compiler and packages supplied by the Nix environment",
+      "inherits": "conf-unixlike-common",
+      "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
     }
@@ -231,6 +250,26 @@
       "name": "build-unix-clang-release",
       "description": "Build clang release",
       "configurePreset": "unix-clang-release"
+    },
+    {
+      "name": "build-system-debug",
+      "description": "Build with the active system environment in debug mode",
+      "configurePreset": "system-debug"
+    },
+    {
+      "name": "build-system-release",
+      "description": "Build with the active system environment in release mode",
+      "configurePreset": "system-release"
+    },
+    {
+      "name": "build-system-docs",
+      "description": "Build documentation checks with the active system environment",
+      "configurePreset": "system-docs"
+    },
+    {
+      "name": "build-nix-release",
+      "description": "Build the Nix release configuration",
+      "configurePreset": "nix-release"
     }
   ],
   "testPresets": [
@@ -308,6 +347,34 @@
       "description": "Enable output and stop on failure",
       "inherits": "test-common",
       "configurePreset": "unix-clang-release"
+    },
+    {
+      "name": "test-system-debug",
+      "displayName": "Strict system debug",
+      "description": "Enable output and stop on failure",
+      "inherits": "test-common",
+      "configurePreset": "system-debug"
+    },
+    {
+      "name": "test-system-release",
+      "displayName": "Strict system release",
+      "description": "Enable output and stop on failure",
+      "inherits": "test-common",
+      "configurePreset": "system-release"
+    },
+    {
+      "name": "test-system-docs",
+      "displayName": "Strict system documentation checks",
+      "description": "Enable output and stop on failure",
+      "inherits": "test-common",
+      "configurePreset": "system-docs"
+    },
+    {
+      "name": "test-nix-release",
+      "displayName": "Strict Nix release",
+      "description": "Enable output and stop on failure",
+      "inherits": "test-common",
+      "configurePreset": "nix-release"
     }
   ]
 }

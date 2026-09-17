@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed validation for the NLFT OpenMP campaign schema 0.3.0."""
+"""Fail-closed validation for the NLFT OpenMP campaign schema 0.4.0."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-SCHEMA_VERSION = "0.3.0"
+SCHEMA_VERSION = "0.4.0"
 FULL_CASE_COUNT = 62
 BASELINE_COMMIT = "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
 SCOPES = (
@@ -164,30 +164,30 @@ _BUILD_KEYS = {
     "release_flags",
     "dependency_set_sha256",
     "cmake_generator",
-    "vcpkg_toolchain_file",
-    "vcpkg_installed_dir",
-    "vcpkg_target_triplet",
-    "dependency_manifest_dir",
-    "vcpkg_provenance",
+    "dependency_prefixes",
+    "dependency_provenance",
+    "toolchain_provenance",
     "openmp_enabled",
     "openmp_cmake_flag",
 }
-_VCPKG_PROVENANCE_KEYS = {
-    "repository_root",
-    "git_commit",
-    "git_dirty",
-    "git_diff_sha256",
-    "modified_paths",
-    "toolchain_sha256",
-    "platform_toolchain_files",
-    "triplet_files",
-    "triplet_bundle_sha256",
-    "overlay_ports",
-    "overlay_triplets",
-    "dependency_manifest_files",
-    "dependency_manifest_bundle_sha256",
+_DEPENDENCY_PROVENANCE_KEYS = {"roots", "identity_files", "canonical_sha256"}
+_DEPENDENCY_ROOT_KEYS = {"id", "absolute_path"}
+_DEPENDENCY_FILE_KEYS = {"root_id", "path", "kind", "sha256"}
+_TOOLCHAIN_PROVENANCE_KEYS = {
+    "environment",
+    "environment_sha256",
+    "compilers",
+    "canonical_sha256",
 }
-_FILE_IDENTITY_KEYS = {"path", "sha256"}
+_COMPILER_INPUT_KEYS = {
+    "invoked_path",
+    "invoked_sha256",
+    "resolved_path",
+    "resolved_sha256",
+    "configuration_files",
+    "support_files",
+}
+_FILE_IDENTITY_KEYS = {"absolute_path", "sha256"}
 _RUNTIME_KEYS = {"openmp_runtime", "omp_dynamic", "omp_num_threads"}
 _OPENMP_RUNTIME_KEYS = {"name", "version", "absolute_path", "sha256"}
 _SOURCE_COMMIT_KEYS = {"baseline", "candidate"}
@@ -195,10 +195,17 @@ _METHOD_KEYS = {
     "corpus_sha256",
     "harness_source_sha256",
     "baseline_adapter_cmake_sha256",
+    "baseline_build_overlay",
     "timing_scopes",
     "timing_scopes_sha256",
     "tolerances",
     "tolerances_sha256",
+}
+_BASELINE_OVERLAY_KEYS = {
+    "base_commit",
+    "patch_path",
+    "patch_sha256",
+    "allowed_modified_paths",
 }
 _TIMING_SCOPE_KEYS = set(SCOPES)
 _TOLERANCE_KEYS = {
@@ -278,7 +285,7 @@ _STAMP_IDENTITY_KEYS = {"absolute_path", "sha256"}
 
 
 class ValidationError(ValueError):
-    """The campaign input does not satisfy the exact 0.3.0 contract."""
+    """The campaign input does not satisfy the exact 0.4.0 contract."""
 
 
 @dataclass(frozen=True)
@@ -462,113 +469,104 @@ def _validate_provenance(
     )
     if generator != "Ninja":
         raise ValidationError(f"{where}.build.cmake_generator must be Ninja")
-    for key in (
-        "vcpkg_toolchain_file",
-        "vcpkg_installed_dir",
-        "dependency_manifest_dir",
-    ):
-        path = _string(build[key], f"{where}.build.{key}")
+    prefixes = build["dependency_prefixes"]
+    if not isinstance(prefixes, list) or not prefixes:
+        raise ValidationError(f"{where}.build.dependency_prefixes must be non-empty")
+    if len(prefixes) != len(set(prefixes)):
+        raise ValidationError(f"{where}.build.dependency_prefixes contains duplicates")
+    for index, prefix in enumerate(prefixes):
+        path = _string(prefix, f"{where}.build.dependency_prefixes[{index}]")
         if not Path(path).is_absolute():
-            raise ValidationError(f"{where}.build.{key} must be an absolute path")
-    _string(build["vcpkg_target_triplet"], f"{where}.build.vcpkg_target_triplet")
-    vcpkg = _exact_keys(
-        build["vcpkg_provenance"],
-        _VCPKG_PROVENANCE_KEYS,
-        f"{where}.build.vcpkg_provenance",
-    )
-    repository_root = _string(
-        vcpkg["repository_root"],
-        f"{where}.build.vcpkg_provenance.repository_root",
-    )
-    if not Path(repository_root).is_absolute():
-        raise ValidationError(
-            f"{where}.build.vcpkg_provenance.repository_root must be absolute"
-        )
-    _git_commit(vcpkg["git_commit"], f"{where}.build.vcpkg_provenance.git_commit")
-    dirty = _boolean(
-        vcpkg["git_dirty"], f"{where}.build.vcpkg_provenance.git_dirty"
-    )
-    if dirty:
-        _hash(
-            vcpkg["git_diff_sha256"],
-            f"{where}.build.vcpkg_provenance.git_diff_sha256",
-        )
-        if not vcpkg["modified_paths"]:
             raise ValidationError(
-                f"{where}.build.vcpkg_provenance.modified_paths must not be empty"
+                f"{where}.build.dependency_prefixes[{index}] must be absolute"
             )
-    elif vcpkg["git_diff_sha256"] is not None or vcpkg["modified_paths"] != []:
-        raise ValidationError(
-            f"{where}.build.vcpkg_provenance clean repository has dirty evidence"
-        )
-    _possibly_empty_string_array(
-        vcpkg["modified_paths"],
-        f"{where}.build.vcpkg_provenance.modified_paths",
+
+    dependency = _exact_keys(
+        build["dependency_provenance"],
+        _DEPENDENCY_PROVENANCE_KEYS,
+        f"{where}.build.dependency_provenance",
     )
-    for key in (
-        "toolchain_sha256",
-        "triplet_bundle_sha256",
-        "dependency_manifest_bundle_sha256",
-    ):
-        _hash(vcpkg[key], f"{where}.build.vcpkg_provenance.{key}")
-    for key in (
-        "platform_toolchain_files",
-        "triplet_files",
-        "overlay_ports",
-        "overlay_triplets",
-        "dependency_manifest_files",
-    ):
-        records = vcpkg[key]
-        if not isinstance(records, list):
-            raise ValidationError(
-                f"{where}.build.vcpkg_provenance.{key} must be an array"
-            )
-        seen: set[str] = set()
-        for index, record in enumerate(records):
-            checked_record = _exact_keys(
-                record,
-                _FILE_IDENTITY_KEYS,
-                f"{where}.build.vcpkg_provenance.{key}[{index}]",
-            )
-            path = _string(
-                checked_record["path"],
-                f"{where}.build.vcpkg_provenance.{key}[{index}].path",
-            )
-            if Path(path).is_absolute() or ".." in Path(path).parts or path in seen:
-                raise ValidationError(
-                    f"{where}.build.vcpkg_provenance.{key} has invalid path"
-                )
-            seen.add(path)
-            _hash(
-                checked_record["sha256"],
-                f"{where}.build.vcpkg_provenance.{key}[{index}].sha256",
-            )
-    if len(vcpkg["triplet_files"]) != 1:
-        raise ValidationError(
-            f"{where}.build.vcpkg_provenance.triplet_files must contain one triplet"
+    roots = dependency["roots"]
+    files = dependency["identity_files"]
+    if not isinstance(roots, list) or not roots:
+        raise ValidationError(f"{where}.build.dependency_provenance.roots is empty")
+    root_ids: set[str] = set()
+    root_paths: list[str] = []
+    for index, record in enumerate(roots):
+        item = _exact_keys(
+            record, _DEPENDENCY_ROOT_KEYS,
+            f"{where}.build.dependency_provenance.roots[{index}]",
         )
-    if len(vcpkg["platform_toolchain_files"]) != 1:
-        raise ValidationError(
-            f"{where}.build.vcpkg_provenance.platform_toolchain_files must "
-            "contain one file"
+        root_id = _string(item["id"], f"{where}.build.dependency_provenance.roots[{index}].id")
+        root_path = _string(item["absolute_path"], f"{where}.build.dependency_provenance.roots[{index}].absolute_path")
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", root_id) or root_id in root_ids:
+            raise ValidationError(f"{where}.build.dependency_provenance.roots has invalid id")
+        if not Path(root_path).is_absolute() or root_path in root_paths:
+            raise ValidationError(f"{where}.build.dependency_provenance.roots has invalid path")
+        root_ids.add(root_id)
+        root_paths.append(root_path)
+    if root_paths != prefixes:
+        raise ValidationError(f"{where}.build dependency roots disagree with prefixes")
+    if not isinstance(files, list) or not files:
+        raise ValidationError(f"{where}.build.dependency_provenance.identity_files is empty")
+    identities: set[tuple[str, str]] = set()
+    for index, record in enumerate(files):
+        item = _exact_keys(
+            record, _DEPENDENCY_FILE_KEYS,
+            f"{where}.build.dependency_provenance.identity_files[{index}]",
         )
-    expected_platform_toolchain = (
-        "scripts/toolchains/osx.cmake"
-        if host["os_name"] == "macOS"
-        else "scripts/toolchains/linux.cmake"
+        root_id = _string(item["root_id"], f"{where}.build.dependency_provenance.identity_files[{index}].root_id")
+        path = _string(item["path"], f"{where}.build.dependency_provenance.identity_files[{index}].path")
+        kind = _string(item["kind"], f"{where}.build.dependency_provenance.identity_files[{index}].kind")
+        if root_id not in root_ids or Path(path).is_absolute() or ".." in Path(path).parts:
+            raise ValidationError(f"{where}.build.dependency_provenance.identity_files has invalid path")
+        if kind not in {"header", "library", "metadata"} or (root_id, path) in identities:
+            raise ValidationError(f"{where}.build.dependency_provenance.identity_files has invalid identity")
+        identities.add((root_id, path))
+        _hash(item["sha256"], f"{where}.build.dependency_provenance.identity_files[{index}].sha256")
+    dependency_payload = {"roots": roots, "identity_files": files}
+    if dependency["canonical_sha256"] != _canonical_sha256(dependency_payload):
+        raise ValidationError(f"{where}.build.dependency_provenance canonical hash mismatch")
+    if build["dependency_set_sha256"] != dependency["canonical_sha256"]:
+        raise ValidationError(f"{where}.build.dependency_set_sha256 disagrees with dependency provenance")
+
+    toolchain = _exact_keys(
+        build["toolchain_provenance"], _TOOLCHAIN_PROVENANCE_KEYS,
+        f"{where}.build.toolchain_provenance",
     )
-    if (
-        vcpkg["platform_toolchain_files"][0]["path"]
-        != expected_platform_toolchain
+    environment = toolchain["environment"]
+    if not isinstance(environment, dict) or any(
+        not isinstance(key, str)
+        or not key.startswith("NIX_")
+        or not isinstance(value, str)
+        for key, value in environment.items()
     ):
-        raise ValidationError(
-            f"{where}.build.vcpkg_provenance.platform_toolchain_files must "
-            f"identify {expected_platform_toolchain}"
-        )
-    if not vcpkg["dependency_manifest_files"]:
-        raise ValidationError(
-            f"{where}.build.vcpkg_provenance.dependency_manifest_files is empty"
-        )
+        raise ValidationError(f"{where}.build.toolchain_provenance.environment is invalid")
+    if toolchain["environment_sha256"] != _canonical_sha256(environment):
+        raise ValidationError(f"{where}.build.toolchain_provenance environment hash mismatch")
+    compilers = toolchain["compilers"]
+    if not isinstance(compilers, dict) or set(compilers) != {"c", "cxx"}:
+        raise ValidationError(f"{where}.build.toolchain_provenance.compilers must contain c and cxx")
+    for language, record in compilers.items():
+        item = _exact_keys(record, _COMPILER_INPUT_KEYS, f"{where}.build.toolchain_provenance.compilers.{language}")
+        for key in ("invoked_path", "resolved_path"):
+            path = _string(item[key], f"{where}.build.toolchain_provenance.compilers.{language}.{key}")
+            if not Path(path).is_absolute():
+                raise ValidationError(f"{where}.build.toolchain_provenance compiler path must be absolute")
+        for key in ("invoked_sha256", "resolved_sha256"):
+            _hash(item[key], f"{where}.build.toolchain_provenance.compilers.{language}.{key}")
+        for key in ("configuration_files", "support_files"):
+            records = item[key]
+            if not isinstance(records, list):
+                raise ValidationError(f"{where}.build.toolchain_provenance.{key} must be an array")
+            for file_index, file_record in enumerate(records):
+                checked = _exact_keys(file_record, _FILE_IDENTITY_KEYS, f"{where}.build.toolchain_provenance.compilers.{language}.{key}[{file_index}]")
+                if not Path(_string(checked["absolute_path"], f"{where}.toolchain file")).is_absolute():
+                    raise ValidationError(f"{where}.build.toolchain_provenance file path must be absolute")
+                _hash(checked["sha256"], f"{where}.build.toolchain_provenance file hash")
+    toolchain_payload = {"environment": environment, "compilers": compilers}
+    if toolchain["canonical_sha256"] != _canonical_sha256(toolchain_payload):
+        raise ValidationError(f"{where}.build.toolchain_provenance canonical hash mismatch")
     openmp_enabled = _boolean(
         build["openmp_enabled"], f"{where}.build.openmp_enabled"
     )
@@ -618,6 +616,24 @@ def _validate_provenance(
         "tolerances_sha256",
     ):
         _hash(method[key], f"{where}.method.{key}")
+    overlay = _exact_keys(
+        method["baseline_build_overlay"],
+        _BASELINE_OVERLAY_KEYS,
+        f"{where}.method.baseline_build_overlay",
+    )
+    _git_commit(overlay["base_commit"], f"{where}.method.baseline_build_overlay.base_commit")
+    patch_path = _string(overlay["patch_path"], f"{where}.method.baseline_build_overlay.patch_path")
+    if Path(patch_path).is_absolute() or ".." in Path(patch_path).parts:
+        raise ValidationError(f"{where}.method.baseline_build_overlay.patch_path is invalid")
+    _hash(overlay["patch_sha256"], f"{where}.method.baseline_build_overlay.patch_sha256")
+    allowed = _string_array(
+        overlay["allowed_modified_paths"],
+        f"{where}.method.baseline_build_overlay.allowed_modified_paths",
+    )
+    if allowed != ["cmake/CPM.cmake"]:
+        raise ValidationError(
+            f"{where}.method.baseline_build_overlay may modify only cmake/CPM.cmake"
+        )
     if method["corpus_sha256"] != corpus_sha256:
         raise ValidationError(f"{where}.method.corpus_sha256 disagrees with corpus")
     timing_scopes = _exact_keys(
@@ -865,7 +881,7 @@ def _corpus_solver_route(case: dict[str, Any], index: int) -> str:
     ):
         return "controls"
     parity: int | None = None
-    for offset, (real_value, imag_value) in enumerate(zip(real, imag, strict=True)):
+    for offset, (real_value, imag_value) in enumerate(zip(real, imag)):
         if (
             not isinstance(real_value, (int, float))
             or isinstance(real_value, bool)
@@ -1146,7 +1162,7 @@ def _validate_manifest(
             f"corpus={len(corpus_metadata)} manifest={len(result['cases'])}"
         )
     for index, (raw_case, manifest_case) in enumerate(
-        zip(corpus_metadata, result["cases"], strict=True)
+        zip(corpus_metadata, result["cases"])
     ):
         for key in _CASE_KEYS:
             if raw_case[key] != manifest_case[key]:
