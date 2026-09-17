@@ -36,9 +36,23 @@ function(quest_qsvt_package_project)
 	else()
 		set(QUEST_QSVT_QUEST_DEPENDENCY_BLOCK "")
 	endif()
+	if(quest_qsvt_FFT_BACKEND STREQUAL "FFTW")
+		set(
+			QUEST_QSVT_FFT_DEPENDENCY_BLOCK
+			[=[find_dependency(FFTW3 CONFIG REQUIRED)
+find_dependency(FFTW3f CONFIG REQUIRED HINTS "${FFTW3_DIR}" PATH_SUFFIXES lib/cmake/fftw3 lib64/cmake/fftw3)
+find_dependency(FFTW3l CONFIG REQUIRED HINTS "${FFTW3_DIR}" PATH_SUFFIXES lib/cmake/fftw3 lib64/cmake/fftw3)
+include("${CMAKE_CURRENT_LIST_DIR}/QuESTQsvtFFTWTargets.cmake")
+quest_qsvt_import_fftw_targets()]=]
+		)
+		install(FILES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/QuESTQsvtFFTWTargets.cmake"
+			DESTINATION "${package_destination}")
+	else()
+		set(QUEST_QSVT_FFT_DEPENDENCY_BLOCK "")
+	endif()
 
 	configure_package_config_file(
-		"${CMAKE_SOURCE_DIR}/cmake/quest_qsvtConfig.cmake.in"
+		"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/quest_qsvtConfig.cmake.in"
 		"${package_config}"
 		INSTALL_DESTINATION "${package_destination}"
 	)
@@ -79,8 +93,10 @@ function(quest_qsvt_package_project)
 			"${package_version}"
 		DESTINATION "${package_destination}"
 	)
-	install(
-		FILES "${POCKETFFT_INCLUDE_DIRS}/pocketfft_hdronly.h"
-		DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${PACKAGE_NAME}/third_party"
-	)
+	if(quest_qsvt_FFT_BACKEND STREQUAL "POCKETFFT")
+		install(
+			FILES "${POCKETFFT_INCLUDE_DIRS}/pocketfft_hdronly.h"
+			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${PACKAGE_NAME}/third_party"
+		)
+	endif()
 endfunction()

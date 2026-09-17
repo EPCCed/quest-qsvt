@@ -1,6 +1,7 @@
 include(cmake/SystemLink.cmake)
 include(CMakeDependentOption)
 include(CheckCXXCompilerFlag)
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/CheckHpxGraphExecution.cmake")
 include(cmake/RequireIntervals.cmake)
 
 macro(quest_qsvt_supports_sanitizers)
@@ -30,7 +31,31 @@ macro(quest_qsvt_supports_sanitizers)
 endmacro()
 
 macro(quest_qsvt_setup_options)
+    set(
+            quest_qsvt_FFT_BACKEND
+            "POCKETFFT"
+            CACHE STRING
+            "Eigen FFT backend used by QSP transforms (POCKETFFT or FFTW)"
+    )
+    set_property(
+            CACHE quest_qsvt_FFT_BACKEND
+            PROPERTY STRINGS POCKETFFT FFTW
+    )
+    set(quest_qsvt_supported_fft_backends POCKETFFT FFTW)
+    if (NOT quest_qsvt_FFT_BACKEND IN_LIST quest_qsvt_supported_fft_backends)
+        message(
+                FATAL_ERROR
+                "Invalid quest_qsvt_FFT_BACKEND='${quest_qsvt_FFT_BACKEND}'. "
+                "Supported values are POCKETFFT and FFTW."
+        )
+    endif ()
+
     option(quest_qsvt_ENABLE_COVERAGE "Enable coverage reporting" OFF)
+    option(
+            quest_qsvt_ENABLE_CALIPER_PROFILING
+            "Build Caliper-instrumented QSP graph profiling tools"
+            OFF
+    )
     cmake_dependent_option(
             quest_qsvt_ENABLE_GLOBAL_HARDENING
             "Attempt to push hardening options to built dependencies"
@@ -75,7 +100,6 @@ macro(quest_qsvt_setup_options)
     else ()
         option(quest_qsvt_ENABLE_INSTALL "Enable cmake to generated install targets" OFF)
     endif ()
-
     if (NOT PROJECT_IS_TOP_LEVEL OR quest_qsvt_PACKAGING_MAINTAINER_MODE)
         option(quest_qsvt_ENABLE_IPO "Enable IPO/LTO" OFF)
         option(quest_qsvt_WARNINGS_AS_ERRORS "Treat Warnings As Errors" OFF)
@@ -250,6 +274,23 @@ macro(quest_qsvt_find_dependencies)
 
     find_package(Boost 1.90 CONFIG REQUIRED COMPONENTS headers)
 
+    # HPX types are part of the installed executor-aware API contract.
+    find_package(HPX 1.11 CONFIG REQUIRED)
+    quest_qsvt_check_hpx_graph_execution()
+
+    # Profiling is optional and remains a concrete observer at the driver edge;
+    # it does not change the statically dispatched numerical API.
+    if (quest_qsvt_ENABLE_CALIPER_PROFILING)
+        find_package(caliper CONFIG QUIET)
+        if (NOT TARGET caliper)
+            message(
+                    FATAL_ERROR
+                    "quest_qsvt_ENABLE_CALIPER_PROFILING=ON requires a usable "
+                    "Caliper package providing the 'caliper' CMake target"
+            )
+        endif ()
+    endif ()
+
     if (quest_qsvt_ENABLE_QUEST)
         # The real executor and consumer targets are the compatibility authority;
         # QuEST's development 4.3 API still reports 4.2.0 package metadata.
@@ -259,12 +300,15 @@ macro(quest_qsvt_find_dependencies)
     # glaze
     find_package(glaze CONFIG REQUIRED)
 
-    # pocketfft
-    find_path(
-            POCKETFFT_INCLUDE_DIRS
-            NAMES pocketfft_hdronly.h
-            REQUIRED
-    )
+    if (quest_qsvt_FFT_BACKEND STREQUAL "POCKETFFT")
+        find_path(POCKETFFT_INCLUDE_DIRS "pocketfft_hdronly.h" REQUIRED)
+    elseif (quest_qsvt_FFT_BACKEND STREQUAL "FFTW")
+        find_package(FFTW3 CONFIG REQUIRED)
+        find_package(FFTW3f CONFIG REQUIRED HINTS "${FFTW3_DIR}" PATH_SUFFIXES lib/cmake/fftw3 lib64/cmake/fftw3)
+        find_package(FFTW3l CONFIG REQUIRED HINTS "${FFTW3_DIR}" PATH_SUFFIXES lib/cmake/fftw3 lib64/cmake/fftw3)
+        include("${PROJECT_SOURCE_DIR}/cmake/QuESTQsvtFFTWTargets.cmake")
+        quest_qsvt_import_fftw_targets()
+    endif ()
 
     # BLAS/LAPACK
     if (OFF)

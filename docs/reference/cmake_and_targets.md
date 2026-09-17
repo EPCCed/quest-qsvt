@@ -13,6 +13,7 @@ All options use the `quest_qsvt_` prefix.
 |---|---:|---|
 | `ENABLE_QUEST` | `ON` | Build QuEST execution, diagnostics, Hadamard workflows, and drivers. |
 | `ENABLE_INTERVALS` | `ON` | Required strict directed-rounding support; `OFF` is rejected. |
+| `ENABLE_CALIPER_PROFILING` | `OFF` | Build the concrete Caliper observer and profile-enabled QSVT driver path. |
 | `ENABLE_BENCHMARKS` | `OFF` | Build opt-in circuit benchmarks; available only with QuEST. |
 | `ENABLE_MPI_TESTS` | `OFF` | Register the two-rank QuEST acceptance test; available only with QuEST. |
 | `ENABLE_IO_TESTS` | `OFF` | Build fixture-backed HDF5, JSON, and state-vector tests; defined only when the top-level test tree is enabled. |
@@ -32,31 +33,51 @@ All options use the `quest_qsvt_` prefix.
 | `ENABLE_COVERAGE` | `OFF` | Add coverage flags/targets. |
 | `ENABLE_PCH` | `OFF` | Add the shared precompiled-header interface. |
 | `ENABLE_CACHE` | `OFF` | Enable the configured compiler cache. |
+| `FFT_BACKEND` | `POCKETFFT` | Select the strict Eigen FFT backend contract: `POCKETFFT` or `FFTW`. |
 
 Sanitizers are not automatically composable; select a combination supported by
 the active compiler and platform. Developer-analysis options are marked
 advanced when the project is consumed as a subproject.
 
 Dependencies must already be installed and discoverable. Configuration never
-downloads packages. An enabled legacy `quest_qsvt_FETCH_DEPS` setting is
-rejected with migration guidance. Use `CMAKE_PREFIX_PATH`, package-specific
-roots, or the Nix development shell to provide dependencies.
+downloads missing packages. A stale enabled `quest_qsvt_FETCH_DEPS` is rejected
+with migration guidance; use `CMAKE_PREFIX_PATH`, package-specific roots, or
+the pinned Nix development environment.
 
-OpenMP is detected automatically rather than enabled through a project option.
-When it is found, `qsp_utils` compiles the private QSP task backend and links
-`OpenMP::OpenMP_CXX` privately. Installed headers do not expose OpenMP
-directives, and consumers can include and instantiate the NLFT and Weiss
-templates without adding `-fopenmp`. The enabled static package configuration
-conditionally discovers OpenMP, however, and its exported link graph may carry
-the compiled backend's runtime link requirement. When OpenMP is not found, or
-when a maintainer configures with
-`CMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE`, the serial package neither discovers
-nor links OpenMP and the same API uses its serial backend.
+`quest_qsvt_FFT_BACKEND=POCKETFFT` is the header-only default and links no FFT
+library. Select `-Dquest_qsvt_FFT_BACKEND=FFTW` to use the double-, float-,
+and long-double FFTW CMake packages supplied by Nix or the system operators.
+The installed package exports its selected backend and corresponding public dependency, so
+consumers of inline QSP templates use the same Eigen backend as the library.
+Distributing a linked FFTW configuration requires compliance with FFTW's
+GPL-2.0-or-later terms or a commercial FFTW licence. Selecting the optional
+backend does not relicense QuEST-QSVT itself.
 
-QSP task sizing is automatic. Users may control an enabled runtime through its
-standard environment, notably `OMP_NUM_THREADS` and `OMP_DYNAMIC`; there is no
-library-specific thread-count or cutoff option. Set `OMP_DYNAMIC=FALSE` when a
-fixed team size is part of a reproducible benchmark or test.
+The backend selector controls every project `Eigen::FFT` instantiation.
+PocketFFT and FFTW are not mixed within one package, and the exported
+`qsvt_config` target propagates the selected Eigen definition to installed
+consumers. The QSP graph supplies task parallelism; the project does not start
+a nested FFT thread team. With FFTW, process-global plan lifecycle operations
+are serialized and restore the submitter floating-point environment, while
+prepared exclusive NLFT lanes execute without holding that lifecycle lock.
+
+HPX 1.11 or newer is required for every configuration because its executor,
+future, and dataflow types are part of the installed QSP contract. The package
+configuration calls `find_dependency(HPX 1.11 CONFIG)`. QSP APIs accept the
+supported concrete sequenced or scheduled executor; they do not probe OpenMP
+or choose a hidden task runtime.
+
+`quest_qsvt_ENABLE_CALIPER_PROFILING=ON` requires a Caliper package providing
+the `caliper` target. It builds a private concrete observer and, when the QSVT
+driver is present, the `--caliper-config`/`--profile-output` CLI path. Profiling
+and `quest_qsvt_ENABLE_INSTALL=ON` are compatible: exported numerical library
+targets remain the same and expose neither Caliper types nor a dynamic
+instrumentation policy, while an installed `qsvt_bin` built with profiling
+retains that optional executable capability.
+
+OpenMP is still detected for the independent Pauli-decomposition path in
+`qsvt_transforms`. When it is found, that exported target may carry
+`OpenMP::OpenMP_CXX`; OpenMP is not the QSP scheduler.
 
 ## Presets
 
@@ -68,16 +89,15 @@ Checked configure presets are:
 - `unix-clang-debug` and `unix-clang-release`;
 - `unix-clang-docs`, which inherits Clang debug and enables documentation and
   fixture-backed IO tests while leaving MPI tests and benchmarks off;
-- `system-debug`, `system-release`, and `system-docs`, which honor the compiler
-  environment without selecting a compiler executable; and
-- `nix-release`, which retains its Release configuration and honors the
-  environment's compiler.
+- `system-debug`, `system-release`, and `system-docs`, which honor `CC`, `CXX`,
+  and normal CMake discovery; and
+- `nix-release`, which also honors the development shell environment.
 
-All presets use ordinary CMake package discovery without a dependency-manager
-toolchain. The compiler-neutral system presets work in either Nix shell or an
-operator-prepared HPC environment. Build and test presets are supplied for
-the system configurations and existing Unix variants; Windows retains its
-existing test presets.
+All presets use ordinary CMake package discovery. Use a fresh build directory
+when changing compiler, C++ standard library, or QuEST variant.
+Build presets are supplied for Unix GCC debug/release and Unix Clang
+debug/docs/release. Test presets cover the Windows and Unix configure variants,
+including `test-unix-clang-docs`.
 
 Use a separate binary directory to modify a preset's architectural options:
 
@@ -168,24 +188,30 @@ target below has that baseline unless the availability column says otherwise.
 | `documentation_example_circuit_core` | Compile the exact circuit guide example. | No additional option. |
 | `documentation_example_qsp_synthesis` | Compile the exact synthesis guide example. | No additional option. |
 | `documentation_example_quest_executor` | Compile the exact QuEST guide example. | `ENABLE_QUEST=ON`. |
-| `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | Configured Python interpreter with the pinned oracle packages. |
-| `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. |
+| `qsp_oracle_validate` / `qsp_oracle_regen` | Validate or regenerate external QSP fixtures. | The configured `Python3_EXECUTABLE` and installed oracle dependencies. |
+| `pennylane_inverse_catalog_validate` / `pennylane_inverse_catalog_regen` | Check or regenerate the compiled inverse catalog. | No additional option; execution uses HDF5 command-line tools when both are found, otherwise the configured Python runner. Validation prefers canonical `clang-format-22` and falls back to a plain `clang-format` executable for platforms that install version 22 without a major suffix. |
 | `quest-qsvt-docs` | Generate warning-fatal Doxygen output. | `ENABLE_DOCS=ON`; unlike test-side targets, it does not require `BUILD_TESTING` or a top-level configure. |
 | `documentation_doxygen_output_checks` | Check rendered Doxygen contracts. | `ENABLE_DOCS=ON`. |
 | `documentation_checks` | Run active Markdown contracts and, with docs enabled, rendered-output checks. | Rendered-output dependency only with `ENABLE_DOCS=ON`. |
 | `quest_executor_mpi_test` and `unittests.quest_executor.mpi.two_rank` | Build and register the two-rank acceptance test. | `ENABLE_QUEST=ON`, `ENABLE_MPI_TESTS=ON`, MPI C++, a usable two-rank launcher, and MPI-enabled QuEST. |
 | `circuit_benchmarks` | Build the unregistered circuit benchmark executable. | `ENABLE_QUEST=ON` and `ENABLE_BENCHMARKS=ON`; never added to ordinary CTest. |
 | `critical_point_benchmarks` | Build the standalone root-isolation counter/runtime benchmark. | Explicit target only (`EXCLUDE_FROM_ALL`); backend neutral and never added to ordinary CTest. |
+| `unit_tests_qsp_caliper_profile` | Exercise the concrete observer, artifact, scheduler-counter, and floating-environment contracts. | `ENABLE_CALIPER_PROFILING=ON`. |
+| `nlft_qsp_profile_harness` | Record one complete certified function-to-phase graph with the concrete Caliper observer. | `ENABLE_CALIPER_PROFILING=ON`; explicit target only (`EXCLUDE_FROM_ALL`) and never added to ordinary CTest. |
 | `nlft_bench_harness` | Run the unregistered QSP/NLFT performance scopes and emit raw campaign rows. | Explicit developer target; backend neutral and never added to ordinary CTest. |
 
-The `test/install/circuit_core_consumer` and
-`test/install/quest_executor_consumer` directories are standalone CMake
-projects for checking an installed package. The registered
-`install_tree.consumer_and_data_contract` CTest case installs the configured
-package into a temporary prefix, checks its dataset layout, and builds and
-runs the consumer matching the configured QuEST boundary. Public dependencies
-come from the external environment; the consumer discovers QuEST-QSVT only
-through its installation prefix. These projects can also be configured manually.
+The `test/install/circuit_core_consumer`,
+`test/install/quest_executor_consumer`, `test/install/qsp_graph_consumer`, and
+`test/install/qsp_fft_consumer` directories are standalone CMake projects for
+checking an installed package. The registered
+`install_tree.consumer_and_data_contract` test installs the package and
+builds and runs these consumers; the QuEST consumer and installed dataset
+check apply only to QuEST-enabled builds. The QSP graph consumer checks the
+installed executor/HPX dependency boundary and confirms that the private
+Caliper observer target is not exported. The QSP FFT consumer verifies that
+the exported Eigen backend, dependency targets, and executable behavior agree
+for `float`, `double`, and `long double`. Consumers supply external autodiff
+separately; QuEST-QSVT does not install a standalone autodiff package.
 
 The benchmark executable is deliberately not part of ordinary CTest. Several
 developer utilities are likewise unregistered; see
@@ -194,8 +220,8 @@ developer utilities are likewise unregistered; see
 ## Installed data
 
 Every installed package includes the canonical inverse dataset at
-`share/quest_qsvt/pennylane/inverse/inverse.h5`. The install contract
+`share/quest_qsvt/pennylane/inverse/inverse.h5`. A QuEST-enabled install test
 checks this location and rejects legacy data layouts. The compiled coefficient
 tables used by the drivers are built into the internal JSON-reader library;
-the dataset is provenance and regeneration authority, not a runtime file lookup
+the dataset is the canonical regeneration source, not a runtime file lookup
 performed for every selection.

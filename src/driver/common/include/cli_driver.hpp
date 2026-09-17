@@ -110,7 +110,13 @@ template <typename Result, typename TryFamily>
 	std::string last_error{messages.initial_error};
 	for (std::size_t idx = 0; idx < selection.families.size(); ++idx) {
 		auto const& family = selection.families[idx].get();
-		auto result = std::invoke(try_family, family);
+		auto result = [&]() {
+			if constexpr (std::invocable<TryFamily&, decltype(family), std::size_t>) {
+				return std::invoke(try_family, family, idx);
+			} else {
+				return std::invoke(try_family, family);
+			}
+		}();
 		if (result) {
 			if (idx != 0U) {
 				spdlog::warn(
@@ -160,8 +166,8 @@ struct NonContractiveDiagnostic {
 [[nodiscard]] auto estimate_unit_circle_sup_norm(PolyVariant const& poly)
 		-> std::optional<NonContractiveDiagnostic>;
 
-[[nodiscard]] auto qsp_error_to_string(qsp_solvers::SynthesisError err)
-		-> std::string_view;
+[[nodiscard]] auto qsp_failure_to_string(
+		qsp_solvers::PipelineFailureCode code) noexcept -> std::string_view;
 
 [[nodiscard]] auto matrix_to_dense(utils::reader::MatrixFormat const& variant)
 		-> Eigen::MatrixXcd;

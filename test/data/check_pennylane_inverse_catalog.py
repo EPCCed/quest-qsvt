@@ -18,6 +18,11 @@ DEFAULT_COMMITTED = Path("src/io/json_reader/src/pennylane_inverse_catalog.cpp")
 GENERATOR = Path(__file__).with_name("gen_pennylane_inverse_catalog.py")
 
 
+def canonical_clang_format() -> str | None:
+    """Prefer the formatter major used for the committed generated source."""
+    return shutil.which("clang-format-22") or shutil.which("clang-format")
+
+
 def shard_dir(path: Path) -> Path:
     return path.parent / path.stem
 
@@ -74,8 +79,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--clang-format",
         type=Path,
-        default=shutil.which("clang-format"),
-        help="clang-format executable used to canonicalize regenerated C++",
+        default=canonical_clang_format(),
+        help=(
+            "clang-format executable used to canonicalize regenerated C++ "
+            "(version 22 preferred)"
+        ),
     )
     return parser.parse_args()
 

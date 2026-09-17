@@ -62,26 +62,34 @@ mathematically equivalent conventions. When a result is convention-dependent,
 compare the documented response at representative points and report the
 tolerance.
 
-The QSP task backend preserves a narrower, exact within-build contract. A
-public synthesis operation uses one synchronous task session for certified
-disc-norm admission, Weiss completion, inverse NLFT, and forward
-reconstruction. Direct Weiss and NLFT calls create a session or reuse an
-existing OpenMP team. Every parallel stage writes fixed indexed slots, joins,
-then selects the lowest-index error and commits in the documented serial order.
-Task callbacks do not log or throw across the runtime boundary.
+The QSP task graph preserves a narrower, exact within-build contract. A public
+request carries its concrete target type into one caller-executor HPX graph for
+optional Remez approximation, certified disc-norm admission, Weiss completion,
+inverse NLFT, reconstruction, lowering, and report sealing. Every parallel
+stage writes fixed indexed slots, joins, then selects the lowest-index failure
+and commits in the documented sequenced order. Numerical callbacks return
+typed errors rather than logging or throwing across the executor boundary.
 
 Each interval task installs and restores the required rounding mode, and the
 caller floating-point environment is restored when the operation returns.
-Tests compare serial and 1/2/4-thread coefficients, full reports, errors, and
-resource evidence exactly. Nested-team reuse, concurrent solves, dual-failure
-precedence, cleanup, and the OpenMP-unavailable fallback are separate
-regressions rather than assumptions inferred from one successful solve.
+Focused driver tests compare one-worker sequenced and two-worker scheduled
+coefficients and certified evidence bitwise where the contract requires it.
+Graph tests separately cover future flattening, stable node order, concurrent
+roots, dual-failure precedence, weighted admission, cleanup, and sequenced
+floating-environment restoration. Runtime start/stop failures remain an outer
+infrastructure channel rather than being relabelled as numerical failures.
 
-QSP report scopes must not be silently widened. Standard projection and phase
-response bounds begin after conversion to Chebyshev form. The generalized
-reflection-response bound ends before `atan`/`arg` lowering and control-matrix
-construction, so generalized control action remains test evidence rather than
-a certified consequence of that bound.
+Observer neutrality is also part of this contract. `NoopObserver` and
+`CaliperObserver` are different compile-time graph specializations selected at
+the build-tree CLI edge. Caliper callbacks bracket their own native
+floating-point environment and cannot become an erased numerical callback or
+change Remez callable dispatch.
+
+QSP report scopes must not be silently widened. The phase projection and
+exported-phase direct certificates begin after conversion to Chebyshev form.
+The control route's shared direct reflection certificate ends before
+`atan`/`arg` lowering and matrix construction, so generalized control action
+remains test evidence rather than a certified consequence of that bound.
 
 ## Transform-level reasoning
 
@@ -120,15 +128,16 @@ Neither model includes process RSS, allocator metadata, control blocks,
 unmodeled container capacity, or opaque simulator allocations. A benchmark may
 report both models, but it must not label their sum as actual resident memory.
 The certified disc-norm ledger likewise counts its explicit coefficient,
-interval, arc, heap, and staging storage. Disc norm is the admission subgraph
-of the larger QSP task session, but it keeps its internal adaptive taskgroups
-and deterministic commit points. Certified norm admission and Weiss
-factorization each receive the full configured grid, workspace, and work caps;
-these are per-stage limits, not a summed pipeline budget. When OpenMP is
-enabled, runtime task descriptors and scheduler-private storage remain
-backend-private overhead. Preallocated indexed result/error slots are charged
-where the stage model retains them, while scheduling the same logical work
-concurrently does not add it to the report a second time.
+interval, arc, heap, and staging storage. Disc norm is an adaptive subgraph of
+the larger QSP DAG and keeps deterministic frontier commit points. Certified
+norm admission and Weiss factorization each receive their full configured
+grid, workspace, and work caps; these are per-stage limits, not a summed
+pipeline budget. `weiss::Options::max_work` defaults to \f$2^{33}\f$ logical
+arithmetic work. It is not bytes, RSS, elapsed time, or an HPX task allowance.
+HPX futures, task descriptors, executor queues, and scheduler-private storage
+remain backend-private overhead. Preallocated indexed result/error slots are
+charged where the stage model retains them, while scheduling the same logical
+work concurrently does not add it to the report a second time.
 
 QuEST owner order is part of correctness:
 

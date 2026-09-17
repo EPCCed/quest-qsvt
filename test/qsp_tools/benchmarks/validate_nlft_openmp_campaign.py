@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate NLFT OpenMP benchmark JSONL before analysis."""
+"""Validate schema-0.4 NLFT timing JSONL before analysis."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--input", type=Path, required=True, dest="results")
-    parser.add_argument("--compile-contract-index", type=Path, required=True)
     parser.add_argument(
         "--allow-partial",
         action="store_true",
@@ -33,11 +32,14 @@ def main(argv: list[str] | None = None) -> int:
             args.manifest,
             args.results,
             allow_partial=args.allow_partial,
-            compile_contract_index_path=args.compile_contract_index,
         )
     except ValidationError as error:
         print(f"validation failed: {error}", file=sys.stderr)
         return 2
+    implementations = {
+        item["id"]: item for item in campaign.manifest["implementations"]
+    }
+    builds = {item["id"]: item for item in campaign.manifest["builds"]}
     print(
         json.dumps(
             {
@@ -46,9 +48,15 @@ def main(argv: list[str] | None = None) -> int:
                 "cases": len(campaign.manifest["cases"]),
                 "rows": len(campaign.rows),
                 "complete": len(campaign.rows)
-                == len(campaign.manifest["cases"])
-                * len(campaign.manifest["scopes"])
-                * len(campaign.manifest["configurations"]),
+                == sum(
+                    len(campaign.manifest["cases"])
+                    * len(
+                        implementations[
+                            builds[run["build_id"]]["implementation_id"]
+                        ]["capabilities"]["scope_contract_ids"]
+                    )
+                    for run in campaign.manifest["runs"]
+                ),
             },
             sort_keys=True,
         )

@@ -22,7 +22,7 @@ let
         inherit pkgs;
         questOptions.extraCmakeOptions.QUEST_FLOAT_PRECISION = 1;
       }).dependencies.quest.drvPath);
-      floors = { eigen = "5.0.1"; boost = "1.90.0"; catch2 = "3.8.0"; fmt = "12.0.0"; spdlog = "1.16.0"; cli11 = "2.6.2"; range-v3 = "0.12.0"; pocketfft = "2023-09-25"; autodiff = "1.1.2"; h5pp = "1.11.3"; };
+      floors = { hpx = "1.11.0"; fftw = "3.3.11"; fftwFloat = "3.3.11"; fftwLongDouble = "3.3.11"; caliper = "2.15.0"; eigen = "5.0.1"; boost = "1.90.0"; catch2 = "3.8.0"; fmt = "12.0.0"; spdlog = "1.16.0"; cli11 = "2.6.2"; range-v3 = "0.12.0"; pocketfft = "2023-09-25"; autodiff = "1.1.2"; h5pp = "1.11.3"; };
     in
     assert builtins.all (name: lib.versionAtLeast deps.${name}.version floors.${name}) (builtins.attrNames floors);
     assert deps.hdf5.version == "1.14.6";

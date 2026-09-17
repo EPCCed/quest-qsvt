@@ -13,6 +13,7 @@ docs/figures/node_modules/
 # User spesific settings
 CMakeUserPresets.json
 poetry.lock
+tmp
 
 
 # IDE files

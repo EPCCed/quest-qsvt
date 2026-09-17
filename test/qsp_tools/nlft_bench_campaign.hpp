@@ -17,47 +17,28 @@
 
 #include <fmt/format.h>
 
+#include "config/config.hpp"
+
 #include "nlft.hpp"
+#include "nlft_bench_hash.hpp"
 #include "nlft_bench_io.hpp"
+#include "nlft_bench_models.hpp"
 #include "weiss.hpp"
 
 namespace test::nlft_bench {
 
-enum class Scope : std::uint8_t {
-	InverseOnly,
-	CompletionInverse,
-	ValidatedRoundtrip,
-	Solver,
-};
-
-enum class SolverRoute : std::uint8_t { Phases, Controls };
-
-struct SampleStatistics {
-	std::uint64_t median_ns = 0;
-	std::uint64_t mad_ns = 0;
-};
-
-struct WorkItem {
-	std::size_t case_index = 0;
-	Scope scope = Scope::InverseOnly;
-};
-
-struct BuildCutoffs {
-	std::uint32_t nlft_coefficients = 0;
-	std::uint32_t weiss_pointwise = 0;
-	std::uint32_t weiss_residual_pairs = 0;
-};
-
 struct RowContext {
 	std::string run_id;
-	Implementation implementation;
+	std::string implementation_id;
+	std::string build_id;
 	CorpusEvidence corpus;
 	std::string provenance_sha256;
 	std::string build_stamp_sha256;
-	bool openmp_available = false;
-	std::optional<std::uint32_t> requested_threads;
-	std::uint32_t effective_max_threads = 1;
+	ExecutorEvidence executor;
 	std::optional<BuildCutoffs> cutoffs;
+	ResourcePolicyEvidence resource_policy;
+	std::uint32_t warmup_count = 1;
+	std::uint32_t sample_count = 5;
 };
 
 #ifndef QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256
@@ -65,13 +46,38 @@ struct RowContext {
 	"0000000000000000000000000000000000000000000000000000000000000000"
 #endif
 
+#ifndef QUEST_QSVT_BENCH_INSTRUMENTATION_KIND
+#define QUEST_QSVT_BENCH_INSTRUMENTATION_KIND "none"
+#endif
+
+#ifndef QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256
+#define QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256 \
+	"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+#endif
+
+#ifndef QUEST_QSVT_BENCH_FFT_BACKEND
+#define QUEST_QSVT_BENCH_FFT_BACKEND "unknown"
+#endif
+
+#ifndef QUEST_QSVT_BENCH_HPX_VERSION
+#define QUEST_QSVT_BENCH_HPX_VERSION ""
+#endif
+
+#ifndef QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256
+#define QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256 \
+	"86b451d5c2a3d791713792da3960e528a565007597d61e2fedc964bebcd7dd75"
+#endif
+
 struct BuildDescription {
 	std::string schema_version;
 	std::string build_identity_sha256;
 	std::string api_generation;
 	std::string project_version;
-	bool openmp_compiled = false;
-	bool uses_openmp = false;
+	std::string fft_backend;
+	std::string instrumentation_kind;
+	std::string instrumentation_identity_sha256;
+	std::string allocator_identity_sha256;
+	std::optional<std::string> hpx_version;
 	std::optional<BuildCutoffs> cutoffs;
 	std::uint64_t cplusplus = 0;
 };
@@ -79,34 +85,33 @@ struct BuildDescription {
 [[nodiscard]] inline auto current_build_description() -> BuildDescription {
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 	constexpr auto api_generation = "0.3";
-	constexpr auto openmp_compiled = false;
 #else
 	constexpr auto api_generation = "0.4";
-#if defined(_OPENMP)
-	constexpr auto openmp_compiled = true;
-#else
-	constexpr auto openmp_compiled = false;
-#endif
 #endif
 	return BuildDescription{
-			.schema_version = "0.1.0",
+			.schema_version = std::string{k_schema_version},
 			.build_identity_sha256 = QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256,
 			.api_generation = api_generation,
 			.project_version = std::string{quest_qsvt::cmake::project_version},
-			.openmp_compiled = openmp_compiled,
-			.uses_openmp =
+			.fft_backend = QUEST_QSVT_BENCH_FFT_BACKEND,
+			.instrumentation_kind = QUEST_QSVT_BENCH_INSTRUMENTATION_KIND,
+			.instrumentation_identity_sha256 =
+					QUEST_QSVT_BENCH_INSTRUMENTATION_IDENTITY_SHA256,
+			.allocator_identity_sha256 = QUEST_QSVT_BENCH_ALLOCATOR_IDENTITY_SHA256,
+			.hpx_version =
 #if defined(QUEST_QSVT_BENCH_API_0_3)
-					false,
+					std::nullopt,
 #else
-					qsp_tools::detail::task_runtime::uses_openmp(),
+					std::string{QUEST_QSVT_BENCH_HPX_VERSION},
 #endif
 			.cutoffs =
 #if defined(QUEST_QSVT_BENCH_API_0_3)
 					std::nullopt,
 #else
 					BuildCutoffs{
-							.nlft_coefficients = static_cast<std::uint32_t>(
-									qsp_tools::nlft::details::task_coefficient_cutoff),
+							// nlft-work-v1 binds its logical-work thresholds to the
+							// 2,048-coefficient reference problem.
+							.nlft_coefficients = std::uint32_t{2'048},
 							.weiss_pointwise = static_cast<std::uint32_t>(
 									qsp_tools::weiss::details::pointwise_task_cutoff),
 							.weiss_residual_pairs = static_cast<std::uint32_t>(
@@ -116,9 +121,9 @@ struct BuildDescription {
 	};
 }
 
-[[nodiscard]] constexpr auto all_scopes() noexcept -> std::array<Scope, 4> {
-	return {Scope::InverseOnly, Scope::CompletionInverse,
-	        Scope::ValidatedRoundtrip, Scope::Solver};
+[[nodiscard]] constexpr auto all_scopes() noexcept -> std::array<Scope, 5> {
+	return {Scope::InverseOnly, Scope::ForwardOnly, Scope::CompletionInverse,
+	        Scope::ValidatedRoundtrip, Scope::FullPipeline};
 }
 
 [[nodiscard]] constexpr auto scope_name(Scope scope) noexcept
@@ -126,12 +131,14 @@ struct BuildDescription {
 	switch (scope) {
 		case Scope::InverseOnly:
 			return "inverse_only";
+		case Scope::ForwardOnly:
+			return "forward_only";
 		case Scope::CompletionInverse:
 			return "completion_inverse";
 		case Scope::ValidatedRoundtrip:
 			return "validated_roundtrip";
-		case Scope::Solver:
-			return "solver";
+		case Scope::FullPipeline:
+			return "full_pipeline";
 	}
 	return {};
 }
@@ -206,64 +213,172 @@ template <typename Range>
 	return poly_variant{std::move(*analytic)};
 }
 
-[[nodiscard]] inline auto execution_phases(Scope scope, SolverRoute route)
+[[nodiscard]] inline auto setup_stages(Scope scope)
 		-> std::vector<std::string> {
 	switch (scope) {
 		case Scope::InverseOnly:
-			return {"weiss_setup", "inverse_nlft"};
+			return {"parse_canonicalize", "prepare_common_scattering_pair"};
+		case Scope::ForwardOnly:
+			return {"prepare_common_dyadic_gamma"};
 		case Scope::CompletionInverse:
-			return {"weiss_completion", "inverse_nlft"};
 		case Scope::ValidatedRoundtrip:
-			return {"weiss_completion", "inverse_nlft", "forward_nlft", "validation"};
-		case Scope::Solver:
-			return {"disc_norm_admission", "weiss_completion", "inverse_nlft",
-			        "forward_nlft",
-			        route == SolverRoute::Phases ? "phase_synthesis"
-			                                     : "control_synthesis"};
+			return {"parse_canonicalize"};
+		case Scope::FullPipeline:
+			return {"parse_target"};
 	}
 	return {};
 }
 
-[[nodiscard]] inline auto make_result_row(RowContext const& context,
-                                          CorpusCase const& item,
-                                          Scope scope,
-                                          SolverRoute route,
-                                          std::string timestamp) -> ResultRow {
-	return ResultRow{
+[[nodiscard]] inline auto timed_stages(Scope scope)
+		-> std::vector<std::string> {
+	switch (scope) {
+		case Scope::InverseOnly:
+			return {"inverse_nlft"};
+		case Scope::ForwardOnly:
+			return {"forward_nlft"};
+		case Scope::CompletionInverse:
+			return {"weiss_completion", "inverse_nlft"};
+		case Scope::ValidatedRoundtrip:
+			return {"weiss_completion", "inverse_nlft", "forward_nlft"};
+		case Scope::FullPipeline:
+			return {"production_qsp_graph"};
+	}
+	return {};
+}
+
+[[nodiscard]] inline auto post_validation_stages(Scope scope)
+		-> std::vector<std::string> {
+	switch (scope) {
+		case Scope::InverseOnly:
+			return {"forward_nlft", "check_residual"};
+		case Scope::ForwardOnly:
+			return {"compare_scattering_data"};
+		case Scope::CompletionInverse:
+			return {"validate_completion_certificate", "forward_nlft",
+			        "check_residual"};
+		case Scope::ValidatedRoundtrip:
+			return {"validate_completion_certificate", "check_residual"};
+		case Scope::FullPipeline:
+			return {"independent_pipeline_validation"};
+	}
+	return {};
+}
+
+inline auto refresh_unavailable_evidence(ResultRow& row) -> void {
+	auto missing = std::vector<std::string>{};
+	if (!row.timed_input_sha256) {
+		missing.emplace_back("timed_input_sha256");
+	}
+	if (!row.executor.requested_workers) {
+		missing.emplace_back("executor.requested_workers");
+	}
+	if (!row.executor.hpx_version) {
+		missing.emplace_back("executor.hpx_version");
+	}
+	if (!row.executor.scheduler) {
+		missing.emplace_back("executor.scheduler");
+	}
+	if (!row.executor.pool) {
+		missing.emplace_back("executor.pool");
+	}
+	auto add_missing = [&missing](std::string_view group, auto const& fields) {
+		for (auto const& [name, value] : fields) {
+			if (!value) {
+				missing.push_back(fmt::format("{}.{}", group, name));
+			}
+		}
+	};
+	add_missing(
+			"task_policy",
+			std::array{
+					std::pair{"coefficient_cutoff", row.task_policy.coefficient_cutoff},
+					std::pair{"weiss_pointwise_cutoff",
+					          row.task_policy.weiss_pointwise_cutoff},
+					std::pair{"weiss_residual_pair_cutoff",
+					          row.task_policy.weiss_residual_pair_cutoff},
+					std::pair{"workspace_limit_bytes",
+					          row.task_policy.workspace_limit_bytes},
+					std::pair{"submitted_tasks", row.task_policy.submitted_tasks}});
+	if (!row.resource_policy.policy_id) {
+		missing.emplace_back("resource_policy.policy_id");
+	}
+	if (!row.resource_policy.admitted) {
+		missing.emplace_back("resource_policy.admitted");
+	}
+	add_missing(
+			"resource_policy",
+			std::array{std::pair{"logical_work", row.resource_policy.logical_work},
+			           std::pair{"work_limit", row.resource_policy.work_limit},
+			           std::pair{"workspace_limit_bytes",
+			                     row.resource_policy.workspace_limit_bytes}});
+	add_missing(
+			"correctness",
+			std::array{
+					std::pair{"completion_error_l2", row.correctness.completion_error_l2},
+					std::pair{"inlft_error_l2", row.correctness.inlft_error_l2},
+					std::pair{"inlft_error_linf", row.correctness.inlft_error_linf},
+					std::pair{"forward_error_linf", row.correctness.forward_error_linf},
+					std::pair{"solver_response_linf",
+					          row.correctness.solver_response_linf}});
+	if (!row.correctness.forward_reference_role) {
+		missing.emplace_back("correctness.forward_reference_role");
+	}
+	if (!row.correctness.gamma_count) {
+		missing.emplace_back("correctness.gamma_count");
+	}
+	std::ranges::sort(missing);
+	row.unavailable_evidence = std::move(missing);
+}
+
+[[nodiscard]] inline auto make_result_row(
+		RowContext const& context,
+		CorpusCase const& item,
+		Scope scope,
+		std::optional<std::string> timed_input_sha256,
+		std::string timestamp) -> ResultRow {
+	auto row = ResultRow{
 			.schema_version = std::string{k_schema_version},
+			.record_kind = "timing",
+			.implementation_id = context.implementation_id,
+			.build_id = context.build_id,
 			.run_id = context.run_id,
-			.implementation = context.implementation,
 			.corpus = context.corpus,
 			.case_id = item.case_id,
 			.family = item.family,
 			.source_basis = item.source_basis,
 			.degree = item.degree,
 			.scope = std::string{scope_name(scope)},
+			.scope_contract_id = std::string{scope_name(scope)},
+			.timed_input_sha256 = std::move(timed_input_sha256),
 			.mode = "canonical",
 			.status = "ok",
 			.error_stage = std::nullopt,
+			.error_code = std::nullopt,
 			.duration_ns = std::nullopt,
 			.median_ns = std::nullopt,
 			.mad_ns = std::nullopt,
-			.warmup_count = 1,
-			.sample_count = 5,
+			.warmup_count = context.warmup_count,
+			.sample_count = context.sample_count,
 			.duration_samples_ns = {},
-			.execution_route =
-					{.openmp_available = context.openmp_available,
-	         .requested_threads = context.requested_threads,
-	         .effective_max_threads = context.effective_max_threads,
-	         .task_cutoff_coefficients = context.cutoffs.transform(
+			.executor = context.executor,
+			.task_policy =
+					{.coefficient_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.nlft_coefficients; }),
-	         .weiss_pointwise_cutoff = context.cutoffs.transform(
+					 .weiss_pointwise_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.weiss_pointwise; }),
-	         .weiss_residual_pair_cutoff = context.cutoffs.transform(
+					 .weiss_residual_pair_cutoff = context.cutoffs.transform(
 							 [](auto const& value) { return value.weiss_residual_pairs; }),
-	         .phases = execution_phases(scope, route)},
-			.metrics = std::nullopt,
+					 .workspace_limit_bytes = std::nullopt,
+					 .submitted_tasks = std::nullopt},
+			.resource_policy = context.resource_policy,
+			.correctness = {},
+			.unavailable_evidence = {},
 			.provenance_sha256 = context.provenance_sha256,
 			.build_stamp_sha256 = context.build_stamp_sha256,
 			.timestamp_utc = std::move(timestamp),
 	};
+	refresh_unavailable_evidence(row);
+	return row;
 }
 
 inline auto finish_success(ResultRow& row,
@@ -272,32 +387,49 @@ inline auto finish_success(ResultRow& row,
 	auto const stats = sample_statistics(samples);
 	row.status = "ok";
 	row.error_stage = std::nullopt;
+	row.error_code = std::nullopt;
 	row.duration_ns = stats.median_ns;
 	row.median_ns = stats.median_ns;
 	row.mad_ns = stats.mad_ns;
 	row.duration_samples_ns = std::move(samples);
-	row.metrics = std::move(metrics);
+	row.correctness = {
+			.completion_error_l2 = metrics.completion_error_l2,
+			.inlft_error_l2 = metrics.inlft_error_l2,
+			.inlft_error_linf = metrics.inlft_error_linf,
+			.forward_error_linf = metrics.forward_error_linf,
+			.forward_reference_role = metrics.forward_reference_role,
+			.gamma_count = static_cast<std::uint64_t>(metrics.gamma_count),
+			.solver_response_linf = metrics.solver_response_linf,
+	};
+	refresh_unavailable_evidence(row);
 }
 
-inline auto finish_error(ResultRow& row, std::string stage) -> void {
+inline auto finish_error(ResultRow& row, std::string stage, std::string code)
+		-> void {
 	row.status = "error";
 	row.error_stage = std::move(stage);
+	row.error_code = std::move(code);
 	row.duration_ns = std::nullopt;
 	row.median_ns = std::nullopt;
 	row.mad_ns = std::nullopt;
 	row.duration_samples_ns.clear();
-	row.metrics = std::nullopt;
+	row.correctness = {};
+	refresh_unavailable_evidence(row);
+}
+
+inline auto finish_error(ResultRow& row, StageError const& error) -> void {
+	finish_error(row, error.stage, error.code);
 }
 
 [[nodiscard]] inline auto finish_expected_invalid(ResultRow& row,
                                                   StageError const& error)
 		-> bool {
-	finish_error(row, error.stage);
+	finish_error(row, error);
 	return !error.is_admission;
 }
 
 inline auto finish_unsupported(ResultRow& row) -> void {
-	finish_error(row, "environment");
+	finish_error(row, "environment", "UnsupportedEnvironment");
 	row.status = "unsupported";
 }
 
@@ -344,7 +476,9 @@ inline auto finish_unsupported(ResultRow& row) -> void {
                                                   SolverRoute route) noexcept
 		-> bool {
 	return has_analytic_noncontractivity_evidence(item) &&
-	       (scope != Scope::Solver || route == SolverRoute::Controls);
+	       (scope == Scope::InverseOnly || scope == Scope::CompletionInverse ||
+	        scope == Scope::ValidatedRoundtrip ||
+	        (scope == Scope::FullPipeline && route == SolverRoute::Controls));
 }
 
 [[nodiscard]] inline auto select_work(Corpus const& corpus,
@@ -379,171 +513,84 @@ inline auto finish_unsupported(ResultRow& row) -> void {
 	return work;
 }
 
-namespace detail {
-
-class Sha256 final {
- public:
-	auto update(std::span<std::uint8_t const> bytes) noexcept -> void {
-		for (auto const byte : bytes) {
-			buffer_[buffer_size_++] = byte;
-			if (buffer_size_ == buffer_.size()) {
-				transform();
-				bit_count_ += 512;
-				buffer_size_ = 0;
-			}
-		}
-	}
-
-	[[nodiscard]] auto finish() noexcept -> std::array<std::uint8_t, 32> {
-		bit_count_ += static_cast<std::uint64_t>(buffer_size_) * 8;
-		buffer_[buffer_size_++] = 0x80;
-		if (buffer_size_ > 56) {
-			while (buffer_size_ < buffer_.size()) {
-				buffer_[buffer_size_++] = 0;
-			}
-			transform();
-			buffer_size_ = 0;
-		}
-		while (buffer_size_ < 56) {
-			buffer_[buffer_size_++] = 0;
-		}
-		for (auto shift = 56; shift >= 0; shift -= 8) {
-			buffer_[buffer_size_++] =
-					static_cast<std::uint8_t>(bit_count_ >> static_cast<unsigned>(shift));
-		}
-		transform();
-
-		auto digest = std::array<std::uint8_t, 32>{};
-		for (auto index = std::size_t{0}; index < state_.size(); ++index) {
-			for (auto byte_index = std::size_t{0}; byte_index < 4; ++byte_index) {
-				digest[index * 4 + byte_index] = static_cast<std::uint8_t>(
-						state_[index] >> static_cast<unsigned>(24 - byte_index * 8));
-			}
-		}
-		return digest;
-	}
-
- private:
-	static constexpr auto constants_ = std::array<std::uint32_t, 64>{
-			0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU,
-			0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U, 0xd807aa98U, 0x12835b01U,
-			0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U,
-			0xc19bf174U, 0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU,
-			0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU, 0x983e5152U,
-			0xa831c66dU, 0xb00327c8U, 0xbf597fc7U, 0xc6e00bf3U, 0xd5a79147U,
-			0x06ca6351U, 0x14292967U, 0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU,
-			0x53380d13U, 0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U,
-			0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U, 0xd192e819U,
-			0xd6990624U, 0xf40e3585U, 0x106aa070U, 0x19a4c116U, 0x1e376c08U,
-			0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU,
-			0x682e6ff3U, 0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U,
-			0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U};
-
-	static constexpr auto choose(std::uint32_t x,
-	                             std::uint32_t y,
-	                             std::uint32_t z) noexcept -> std::uint32_t {
-		return (x & y) ^ (~x & z);
-	}
-	static constexpr auto majority(std::uint32_t x,
-	                               std::uint32_t y,
-	                               std::uint32_t z) noexcept -> std::uint32_t {
-		return (x & y) ^ (x & z) ^ (y & z);
-	}
-	static constexpr auto sigma0(std::uint32_t x) noexcept -> std::uint32_t {
-		return std::rotr(x, 2) ^ std::rotr(x, 13) ^ std::rotr(x, 22);
-	}
-	static constexpr auto sigma1(std::uint32_t x) noexcept -> std::uint32_t {
-		return std::rotr(x, 6) ^ std::rotr(x, 11) ^ std::rotr(x, 25);
-	}
-	static constexpr auto gamma0(std::uint32_t x) noexcept -> std::uint32_t {
-		return std::rotr(x, 7) ^ std::rotr(x, 18) ^ (x >> 3);
-	}
-	static constexpr auto gamma1(std::uint32_t x) noexcept -> std::uint32_t {
-		return std::rotr(x, 17) ^ std::rotr(x, 19) ^ (x >> 10);
-	}
-
-	auto transform() noexcept -> void {
-		auto words = std::array<std::uint32_t, 64>{};
-		for (auto index = std::size_t{0}; index < 16; ++index) {
-			auto const offset = index * 4;
-			words[index] = (static_cast<std::uint32_t>(buffer_[offset]) << 24) |
-			               (static_cast<std::uint32_t>(buffer_[offset + 1]) << 16) |
-			               (static_cast<std::uint32_t>(buffer_[offset + 2]) << 8) |
-			               static_cast<std::uint32_t>(buffer_[offset + 3]);
-		}
-		for (auto index = std::size_t{16}; index < words.size(); ++index) {
-			words[index] = gamma1(words[index - 2]) + words[index - 7] +
-			               gamma0(words[index - 15]) + words[index - 16];
-		}
-
-		auto a = state_[0];
-		auto b = state_[1];
-		auto c = state_[2];
-		auto d = state_[3];
-		auto e = state_[4];
-		auto f = state_[5];
-		auto g = state_[6];
-		auto h = state_[7];
-		for (auto index = std::size_t{0}; index < words.size(); ++index) {
-			auto const first =
-					h + sigma1(e) + choose(e, f, g) + constants_[index] + words[index];
-			auto const second = sigma0(a) + majority(a, b, c);
-			h = g;
-			g = f;
-			f = e;
-			e = d + first;
-			d = c;
-			c = b;
-			b = a;
-			a = first + second;
-		}
-		state_[0] += a;
-		state_[1] += b;
-		state_[2] += c;
-		state_[3] += d;
-		state_[4] += e;
-		state_[5] += f;
-		state_[6] += g;
-		state_[7] += h;
-	}
-
-	std::array<std::uint32_t, 8> state_{0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U,
-	                                    0xa54ff53aU, 0x510e527fU, 0x9b05688cU,
-	                                    0x1f83d9abU, 0x5be0cd19U};
-	std::array<std::uint8_t, 64> buffer_{};
-	std::size_t buffer_size_ = 0;
-	std::uint64_t bit_count_ = 0;
-};
-
-}  // namespace detail
-
 [[nodiscard]] inline auto sha256_file(std::filesystem::path const& path)
 		-> std::expected<std::string, std::string> {
 	auto input = std::ifstream{path, std::ios::binary};
 	if (!input.is_open()) {
 		return std::unexpected(fmt::format("failed to open '{}'", path.string()));
 	}
-	auto hash = detail::Sha256{};
+	auto state = hash::Sha256{};
 	auto buffer = std::array<char, 64 * 1024>{};
 	while (input) {
 		input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
 		auto const count = input.gcount();
 		if (count > 0) {
-			hash.update(
-					std::span{reinterpret_cast<std::uint8_t const*>(buffer.data()),
-			              static_cast<std::size_t>(count)});
+			state.update(std::as_bytes(
+					std::span{buffer.data(), static_cast<std::size_t>(count)}));
 		}
 	}
 	if (!input.eof()) {
 		return std::unexpected(fmt::format("failed to read '{}'", path.string()));
 	}
-	auto const digest = hash.finish();
-	auto result = std::string{};
-	result.reserve(digest.size() * 2);
-	for (auto const byte : digest) {
-		result += fmt::format("{:02x}", byte);
+	return hash::hex(state.finish());
+}
+
+[[nodiscard]] inline auto sha256_text(std::string_view text) -> std::string {
+	return hash::hex(
+			hash::sha256(std::as_bytes(std::span{text.data(), text.size()})));
+}
+
+inline auto append_scalar_identity(std::string& encoded, scalar_type value)
+		-> void {
+	encoded +=
+			fmt::format("{:016x}{:016x}", std::bit_cast<std::uint64_t>(value.real()),
+			            std::bit_cast<std::uint64_t>(value.imag()));
+}
+
+template <typename Polynomial>
+inline auto append_polynomial_identity(std::string& encoded,
+                                       std::string_view label,
+                                       Polynomial const& polynomial) -> void {
+	encoded +=
+			fmt::format("{}:{}:{}:", label, polynomial.offset(), polynomial.size());
+	for (auto const value : polynomial.coeffs_dense()) {
+		append_scalar_identity(encoded, value);
 	}
-	return result;
+}
+
+[[nodiscard]] inline auto timed_input_identity(CanonicalTarget const& target)
+		-> std::string {
+	auto encoded = std::string{"canonical-target:"};
+	append_polynomial_identity(encoded, "b", target.target);
+	return sha256_text(encoded);
+}
+
+[[nodiscard]] inline auto timed_input_identity(
+		CompletionState const& completion) -> std::string {
+	auto encoded = std::string{"scattering-pair:"};
+	append_polynomial_identity(encoded, "a", completion.factor);
+	append_polynomial_identity(encoded, "b", completion.target);
+	return sha256_text(encoded);
+}
+
+[[nodiscard]] inline auto timed_input_identity(
+		std::span<scalar_type const> gamma) -> std::string {
+	auto encoded = fmt::format("dyadic-gamma:{}:", gamma.size());
+	for (auto const value : gamma) {
+		append_scalar_identity(encoded, value);
+	}
+	return sha256_text(encoded);
+}
+
+[[nodiscard]] inline auto timed_input_identity(poly_variant const& poly)
+		-> std::string {
+	auto encoded = std::string{"production-target:"};
+	std::visit(
+			[&encoded](auto const& value) {
+				append_polynomial_identity(encoded, "target", value);
+			},
+			poly);
+	return sha256_text(encoded);
 }
 
 }  // namespace test::nlft_bench

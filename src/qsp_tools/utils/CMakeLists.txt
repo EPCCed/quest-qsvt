@@ -17,6 +17,7 @@ generate_export_header(
 )
 
 target_link_libraries(qsp_utils PRIVATE quest_qsvt_options quest_qsvt_warnings)
+target_link_libraries(qsp_utils PUBLIC HPX::hpx)
 target_link_libraries(qsp_utils PUBLIC fmt::fmt-header-only)
 target_link_libraries(qsp_utils PUBLIC spdlog::spdlog_header_only)
 target_link_libraries(qsp_utils PUBLIC Eigen3::Eigen)
@@ -24,10 +25,6 @@ target_link_libraries(qsp_utils PUBLIC range-v3::range-v3)
 target_link_libraries(qsp_utils PUBLIC Boost::headers)
 target_link_libraries(qsp_utils PUBLIC autodiff::autodiff)
 target_link_libraries(qsp_utils PUBLIC quest_qsvt::intervals)
-
-if(OpenMP_CXX_FOUND)
-	target_link_libraries(qsp_utils PRIVATE OpenMP::OpenMP_CXX)
-endif()
 
 target_link_libraries(qsp_utils PUBLIC utilities)
 target_link_libraries(qsp_utils PUBLIC qsvt_config)
@@ -54,7 +51,11 @@ target_sources(
 				 include/critical_points/types.hpp
 				 include/function_info.hpp
 				 include/interval_derivative.hpp
-				 include/detail/task_runtime.hpp
+				 include/detail/graph_execution.hpp
+				 include/detail/nlft_graph.hpp
+				 include/detail/nlft_plan.hpp
+				 include/detail/nlft_structured_convolution.hpp
+				 include/detail/nlft_workspace.hpp
 				 include/polynomial.hpp
 				 include/polynomial/basis.hpp
 				 include/polynomial/conversion.hpp
@@ -72,8 +73,8 @@ target_sources(
 
 target_sources(
 	qsp_utils
-	PRIVATE src/critical_points.cpp src/disc_norm.cpp src/golden_search.cpp src/polynomial.cpp
-				src/remez.cpp src/remez_impl.hpp src/task_runtime.cpp
+	PRIVATE src/critical_points.cpp src/disc_norm.cpp src/golden_search.cpp
+				src/polynomial.cpp
 )
 
 if(MPI_FOUND)

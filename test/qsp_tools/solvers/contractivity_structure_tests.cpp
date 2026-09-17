@@ -1,0 +1,64 @@
+#include "solver_test_support.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <complex>
+#include <variant>
+
+using namespace qsp_tools;
+using namespace qsp_tools::solvers;
+using namespace test::qsp_solvers;
+
+TEST_CASE("NLFT solver rejects polynomials with unit-disc sup norm >= 1",
+          "[unit][qsp_solver][invalid]") {
+	auto const non_contractive = Laurent{
+			{Scalar{-0.5, 0.0}, Scalar{0.0, 0.0}, Scalar{1.0, 0.0}}, 0};
+	auto result = run_control(non_contractive);
+
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error().code() ==
+	      PipelineFailureCode::non_contractive_target);
+	auto const* cause = std::get_if<weiss::Error>(&result.error().cause());
+	REQUIRE(cause != nullptr);
+	CHECK((*cause == weiss::Error::InvalidPolynomial ||
+	       *cause == weiss::Error::InsufficientContractivityMargin));
+}
+
+TEST_CASE("NLFT solver does not mislabel an uncertified contractivity margin",
+          "[unit][qsp_solver][invalid][contractivity]") {
+	auto const near_boundary = Laurent{{Scalar{0.9995, 0.0}}, 0};
+	auto options = Options{};
+	options.completion_tolerance = 1e-3;
+
+	auto result = run_control(near_boundary, options);
+
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error().code() == PipelineFailureCode::convergence_failure);
+	auto const* cause = std::get_if<weiss::Error>(&result.error().cause());
+	REQUIRE(cause != nullptr);
+	CHECK(*cause == weiss::Error::InsufficientContractivityMargin);
+}
+
+TEST_CASE("Classic QSP admission is structurally real and definite parity",
+          "[unit][qsp_solver][classic][invalid][structure]") {
+	constexpr auto small_nonzero = 5.0e-10;
+	auto const nonreal =
+			Monomial{{Scalar{}, Scalar{0.25, small_nonzero}}, 0};
+	auto const parity_mixed =
+			Monomial{{Scalar{small_nonzero, 0.0}, Scalar{0.25, 0.0}}, 0};
+
+	auto nonreal_result = run_phase(nonreal);
+	auto parity_result = run_phase(parity_mixed);
+
+	for (auto const* result :
+	     std::array{&nonreal_result, &parity_result}) {
+		REQUIRE_FALSE(result->has_value());
+		CHECK(result->error().code() == PipelineFailureCode::invalid_polynomial);
+		auto const* cause =
+				std::get_if<PipelineToleranceFailure<Real>>(&result->error().cause());
+		REQUIRE(cause != nullptr);
+		CHECK(cause->kind == PipelineToleranceKind::projection);
+		CHECK(cause->upper_bound > cause->tolerance);
+	}
+}

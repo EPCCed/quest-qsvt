@@ -1,0 +1,678 @@
+#pragma once
+
+#include "qsp_pipeline.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <iterator>
+#include <limits>
+#include <memory>
+#include <new>
+#include <numeric>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+/** @cond INTERNAL */
+namespace qsp_tools::solvers::detail {
+
+template <PipelineReal Real>
+struct PipelineStageFailure final {
+	PipelineFailureCode code{PipelineFailureCode::unknown_failure};
+	PipelineFailureCause<Real> cause{
+			PipelineRequestFailure::invalid_stage_policy};
+	std::shared_ptr<PipelinePartialEvidence<Real> const> evidence;
+};
+
+[[nodiscard]] constexpr auto checked_add(std::size_t left,
+                                         std::size_t right) noexcept
+		-> std::optional<std::size_t> {
+	if (right > std::numeric_limits<std::size_t>::max() - left) {
+		return std::nullopt;
+	}
+	return left + right;
+}
+
+[[nodiscard]] constexpr auto checked_multiply(std::size_t left,
+                                              std::size_t right) noexcept
+		-> std::optional<std::size_t> {
+	if (left != 0U && right > std::numeric_limits<std::size_t>::max() / left) {
+		return std::nullopt;
+	}
+	return left * right;
+}
+
+[[nodiscard]] constexpr auto chebyshev_to_laurent_indices(int degree,
+                                                          int index) noexcept
+		-> std::optional<std::pair<int, int>> {
+	if (degree < 0 || index < 0 || index > degree) {
+		return std::nullopt;
+	}
+	auto const degree_wide = static_cast<std::int64_t>(degree);
+	auto const index_wide = static_cast<std::int64_t>(index);
+	auto const upper_wide = (degree_wide + index_wide) / 2;
+	auto const lower_wide = (degree_wide - index_wide) / 2;
+	if (!std::in_range<int>(upper_wide) || !std::in_range<int>(lower_wide)) {
+		return std::nullopt;
+	}
+	return std::pair{static_cast<int>(upper_wide), static_cast<int>(lower_wide)};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto stage_failure(
+		PipelineFailureCode code,
+		PipelineFailureCause<Real> cause,
+		std::shared_ptr<PipelinePartialEvidence<Real> const> evidence = {})
+		-> PipelineStageFailure<Real> {
+	return {
+			.code = code, .cause = std::move(cause), .evidence = std::move(evidence)};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto resource_failure(
+		PipelineInfrastructureFailureKind cause,
+		std::size_t requested = 0,
+		std::size_t available = 0,
+		std::shared_ptr<PipelinePartialEvidence<Real> const> evidence = {})
+		-> PipelineStageFailure<Real> {
+	return stage_failure<Real>(
+			PipelineFailureCode::resource_limit,
+			PipelineInfrastructureFailure{
+					.kind = cause, .requested = requested, .available = available},
+			std::move(evidence));
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto map_polynomial_failure(polynomial::PolynomialError cause)
+		-> PipelineStageFailure<Real> {
+	switch (cause) {
+		case polynomial::PolynomialError::ExponentRangeOverflow:
+		case polynomial::PolynomialError::ResourceOverflow:
+		case polynomial::PolynomialError::AllocationFailure:
+			return stage_failure<Real>(PipelineFailureCode::resource_limit, cause);
+		case polynomial::PolynomialError::UnsupportedBasisConversion:
+		case polynomial::PolynomialError::NotLaurent:
+		case polynomial::PolynomialError::IncompatibleBasisParameters:
+			return stage_failure<Real>(PipelineFailureCode::basis_conversion_failure,
+			                           cause);
+		default:
+			return stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+			                           cause);
+	}
+}
+
+template <PipelineReal Real>
+struct PreparedPipelineTarget final {
+	PipelineSourceEvidence<Real> source;
+	polynomial::Laurent<std::complex<Real>> target;
+	Real projection_upper_bound{};
+	bool outward_total_available{};
+	int original_support_shift{};
+	PipelineOptions<Real> options;
+};
+
+template <PipelineReal Real>
+[[nodiscard]] auto make_partial_source(PipelineSourceEvidence<Real> source)
+		-> std::shared_ptr<PipelinePartialEvidence<Real> const> {
+	auto evidence = PipelinePartialEvidence<Real>{};
+	evidence.source = std::move(source);
+	return std::make_shared<PipelinePartialEvidence<Real> const>(
+			std::move(evidence));
+}
+
+template <PipelineReal Real, typename Polynomial>
+[[nodiscard]] auto admit_preparation(Polynomial const& input,
+                                     PipelinePreparationOptions const& options)
+		-> std::expected<void, PipelineStageFailure<Real>> {
+	using Complex = std::complex<Real>;
+	if (input.size() <= 0 || !input.coeffs_dense().allFinite()) {
+		return std::unexpected(
+				stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+				                    polynomial::PolynomialError::InvalidArgument));
+	}
+	auto const count = static_cast<std::size_t>(input.size());
+	if (count > options.max_coefficients) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::coefficient_limit, count,
+				options.max_coefficients));
+	}
+
+	auto const linear_entries = checked_multiply(count, std::size_t{7});
+	auto workspace = linear_entries
+	                     ? checked_multiply(*linear_entries, sizeof(Complex))
+	                     : std::nullopt;
+	auto work = checked_multiply(count, std::size_t{8});
+	if constexpr (Polynomial::basis_v != polynomial::Basis::Chebyshev &&
+	              Polynomial::basis_v != polynomial::Basis::Laurent) {
+		auto const square = checked_multiply(count, count);
+		auto const entries = square && linear_entries
+		                         ? checked_add(*square, *linear_entries)
+		                         : std::nullopt;
+		auto const coefficients =
+				entries ? checked_multiply(*entries, sizeof(Complex)) : std::nullopt;
+		auto const descriptors =
+				checked_multiply(count, sizeof(Eigen::VectorX<Complex>));
+		workspace = coefficients && descriptors
+		                ? checked_add(*coefficients, *descriptors)
+		                : std::nullopt;
+
+		if (count <= 20U) {
+			auto const cube =
+					square ? checked_multiply(*square, count) : std::nullopt;
+			auto const cubic =
+					cube ? checked_multiply(*cube, std::size_t{8}) : std::nullopt;
+			auto const quadratic =
+					square ? checked_multiply(*square, std::size_t{16}) : std::nullopt;
+			work =
+					cubic && quadratic ? checked_add(*cubic, *quadratic) : std::nullopt;
+		} else if constexpr (Polynomial::basis_v == polynomial::Basis::Monomial) {
+			work = square ? checked_multiply(*square, std::size_t{8}) : std::nullopt;
+		} else {
+			work = square ? checked_multiply(*square, std::size_t{32}) : std::nullopt;
+		}
+	}
+	if (!workspace || !work) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::index_overflow));
+	}
+	if (*workspace > options.max_workspace_bytes) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::workspace_limit, *workspace,
+				options.max_workspace_bytes));
+	}
+	if (*work > options.max_work) {
+		return std::unexpected(
+				resource_failure<Real>(PipelineInfrastructureFailureKind::work_limit,
+				                       *work, options.max_work));
+	}
+	return {};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto projection_bound(
+		Eigen::VectorX<std::complex<Real>> const& original,
+		int parity) -> std::expected<Real, PipelineStageFailure<Real>> {
+	using Interval = quest_qsvt::intervals::interval<Real>;
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	if (!rounding) {
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::numerical_failure,
+				PipelineInfrastructureFailure{.kind =
+				                                  PipelineInfrastructureFailureKind::
+				                                      floating_environment_install}));
+	}
+	auto total = Interval::point(Real{});
+	for (auto index = Eigen::Index{}; index < original.size(); ++index) {
+		auto const coefficient = original(index);
+		auto const retained = (static_cast<int>(index) & 1) == parity;
+		auto const discarded_real = retained ? Real{} : coefficient.real();
+		auto const magnitude = quest_qsvt::intervals::sqrt(
+				quest_qsvt::intervals::square(Interval::point(discarded_real)) +
+				quest_qsvt::intervals::square(Interval::point(coefficient.imag())));
+		if (magnitude.is_empty() || !std::isfinite(magnitude.upper_unchecked())) {
+			return std::unexpected(stage_failure<Real>(
+					PipelineFailureCode::numerical_failure,
+					PipelineInfrastructureFailure{
+							.kind =
+									PipelineInfrastructureFailureKind::unexpected_exception}));
+		}
+		total += magnitude;
+	}
+	if (total.is_empty() || !std::isfinite(total.upper_unchecked())) {
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::numerical_failure,
+				PipelineInfrastructureFailure{
+						.kind = PipelineInfrastructureFailureKind::unexpected_exception}));
+	}
+	return total.upper_unchecked();
+}
+
+template <PipelineReal Real, typename Polynomial>
+[[nodiscard]] auto prepare_phase_target(Polynomial const& input,
+                                        PipelineSourceEvidence<Real> source,
+                                        PipelineOptions<Real> options,
+                                        bool outward_total_available)
+		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
+	using Complex = std::complex<Real>;
+	if (auto admitted = admit_preparation<Real>(input, options.preparation);
+	    !admitted) {
+		return std::unexpected(std::move(admitted.error()));
+	}
+	auto converted = input.template convert_to<polynomial::Basis::Chebyshev>();
+	if (!converted) {
+		return std::unexpected(map_polynomial_failure<Real>(converted.error()));
+	}
+	auto chebyshev = std::move(*converted).trimmed(Real{});
+	if (!chebyshev.coeffs_dense().allFinite()) {
+		return std::unexpected(
+				stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+				                    polynomial::PolynomialError::InvalidArgument));
+	}
+	auto chebyshev_coefficients = Eigen::VectorX<Complex>{};
+	if (chebyshev.size() == 0) {
+		chebyshev_coefficients = Eigen::VectorX<Complex>::Zero(1);
+	} else {
+		chebyshev_coefficients =
+				chebyshev.coeffs_dense().template cast<Complex>().eval();
+	}
+
+	int parity = 0;
+	auto dominant = Real{};
+	for (auto index = Eigen::Index{}; index < chebyshev_coefficients.size();
+	     ++index) {
+		auto const magnitude = std::abs(chebyshev_coefficients(index).real());
+		if (magnitude > dominant) {
+			dominant = magnitude;
+			parity = static_cast<int>(index) & 1;
+		}
+	}
+	auto projection = projection_bound<Real>(chebyshev_coefficients, parity);
+	if (!projection) {
+		return std::unexpected(std::move(projection.error()));
+	}
+	if (*projection > options.projection_tolerance) {
+		return std::unexpected(
+				stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+				                    PipelineToleranceFailure<Real>{
+																.kind = PipelineToleranceKind::projection,
+																.upper_bound = *projection,
+																.tolerance = options.projection_tolerance,
+																.direct_report = std::nullopt},
+				                    make_partial_source<Real>(source)));
+	}
+
+	Eigen::VectorX<Complex> projected =
+			Eigen::VectorX<Complex>::Zero(chebyshev_coefficients.size());
+	auto degree = -1;
+	auto const coefficient_count =
+			static_cast<int>(chebyshev_coefficients.size());
+	for (auto index = 0; index < coefficient_count; ++index) {
+		if ((index & 1) == parity) {
+			projected(index) = Complex{chebyshev_coefficients(index).real(), Real{}};
+			if (projected(index) != Complex{}) {
+				degree = index;
+			}
+		}
+	}
+	if (degree < 0) {
+		return PreparedPipelineTarget<Real>{
+				.source = std::move(source),
+				.target =
+						polynomial::Laurent<Complex>{Eigen::VectorX<Complex>::Zero(1), 0},
+				.projection_upper_bound = *projection,
+				.outward_total_available = outward_total_available,
+				.options = std::move(options)};
+	}
+
+	Eigen::VectorX<Complex> coefficients =
+			Eigen::VectorX<Complex>::Zero(degree + 1);
+	for (auto index = 0; index <= degree; ++index) {
+		auto const half = projected(index) / Complex{2};
+		auto const indices = chebyshev_to_laurent_indices(degree, index);
+		if (!indices) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::index_overflow));
+		}
+		auto const [upper, lower] = *indices;
+		coefficients(upper) += half;
+		coefficients(lower) += half;
+	}
+	auto target = polynomial::Laurent<Complex>{std::move(coefficients), 0};
+	target = target.trimmed(Real{});
+	return PreparedPipelineTarget<Real>{
+			.source = std::move(source),
+			.target = std::move(target),
+			.projection_upper_bound = *projection,
+			.outward_total_available = outward_total_available,
+			.options = std::move(options)};
+}
+
+template <PipelineReal Real, typename Polynomial>
+[[nodiscard]] auto prepare_control_target(Polynomial const& input,
+                                          PipelineSourceEvidence<Real> source,
+                                          PipelineOptions<Real> options)
+		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
+	using Complex = std::complex<Real>;
+	if (auto admitted = admit_preparation<Real>(input, options.preparation);
+	    !admitted) {
+		return std::unexpected(std::move(admitted.error()));
+	}
+
+	auto target = std::optional<polynomial::Laurent<Complex>>{};
+	if constexpr (Polynomial::basis_v == polynomial::Basis::Laurent) {
+		auto trimmed = input.trimmed(real_t<typename Polynomial::scalar_type>{});
+		if (trimmed.size() == 0) {
+			target.emplace(Eigen::VectorX<Complex>::Zero(1), 0);
+		} else {
+			if (trimmed.offset() < 0) {
+				return std::unexpected(
+						stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+						                    polynomial::PolynomialError::InvalidArgument));
+			}
+			auto const padded_count =
+					checked_add(static_cast<std::size_t>(trimmed.offset()),
+					            static_cast<std::size_t>(trimmed.size()));
+			auto const padded_bytes =
+					padded_count ? checked_multiply(*padded_count, sizeof(Complex))
+					             : std::nullopt;
+			if (!padded_count || !padded_bytes ||
+			    *padded_count > options.preparation.max_coefficients ||
+			    *padded_bytes > options.preparation.max_workspace_bytes ||
+			    *padded_count > static_cast<std::size_t>(
+															std::numeric_limits<Eigen::Index>::max())) {
+				return std::unexpected(resource_failure<Real>(
+						PipelineInfrastructureFailureKind::workspace_limit,
+						padded_bytes.value_or(std::numeric_limits<std::size_t>::max()),
+						options.preparation.max_workspace_bytes));
+			}
+			Eigen::VectorX<Complex> coefficients = Eigen::VectorX<Complex>::Zero(
+					static_cast<Eigen::Index>(*padded_count));
+			coefficients.segment(trimmed.offset(), trimmed.size()) =
+					trimmed.coeffs_dense().template cast<Complex>();
+			target.emplace(std::move(coefficients), 0);
+		}
+	} else {
+		auto converted = input.template convert_to<polynomial::Basis::Chebyshev>();
+		if (!converted) {
+			return std::unexpected(map_polynomial_failure<Real>(converted.error()));
+		}
+		auto chebyshev = std::move(*converted).trimmed(Real{});
+		if (chebyshev.size() == 0) {
+			target.emplace(Eigen::VectorX<Complex>::Zero(1), 0);
+		} else {
+			auto analytic = polynomial::Monomial<Complex>{
+					chebyshev.coeffs_dense().template cast<Complex>().eval(), 0};
+			auto laurent = analytic.template convert_to<polynomial::Basis::Laurent>();
+			if (!laurent) {
+				return std::unexpected(map_polynomial_failure<Real>(laurent.error()));
+			}
+			target.emplace(std::move(*laurent));
+		}
+	}
+	if (!target || target->size() <= 0 || !target->coeffs_dense().allFinite()) {
+		return std::unexpected(
+				stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+				                    polynomial::PolynomialError::InvalidArgument));
+	}
+	return PreparedPipelineTarget<Real>{.source = std::move(source),
+	                                    .target = std::move(*target),
+	                                    .projection_upper_bound = Real{},
+	                                    .outward_total_available = false,
+	                                    .options = std::move(options)};
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto normalize_target(PreparedPipelineTarget<Real> prepared)
+		-> std::expected<PreparedPipelineTarget<Real>, PipelineStageFailure<Real>> {
+	using Complex = std::complex<Real>;
+	if (prepared.target.size() <= 0 ||
+	    !prepared.target.coeffs_dense().allFinite()) {
+		return std::unexpected(
+				stage_failure<Real>(PipelineFailureCode::invalid_polynomial,
+				                    polynomial::PolynomialError::InvalidArgument));
+	}
+	auto const shift = prepared.target.offset();
+	prepared.original_support_shift = shift;
+	if (shift == std::numeric_limits<int>::min() ||
+	    (shift != 0 && !prepared.target.try_shift(-shift))) {
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::invalid_polynomial,
+				polynomial::PolynomialError::ExponentRangeOverflow));
+	}
+	auto active = prepared.target.size();
+	while (active > 0 &&
+	       prepared.target.coeffs_dense()(active - 1) == Complex{}) {
+		--active;
+	}
+	if (active == 0) {
+		prepared.target =
+				polynomial::Laurent<Complex>{Eigen::VectorX<Complex>::Zero(1), 0};
+	} else if (active != prepared.target.size()) {
+		prepared.target = polynomial::Laurent<Complex>{
+				prepared.target.coeffs_dense().head(active).eval(), 0,
+				prepared.target.params()};
+	}
+	// The original shift is attached later, after the graph state becomes
+	// immutable; it is not folded into any coefficient or error evidence.
+	return prepared;
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto add_outward(Real left, Real right)
+		-> std::expected<Real, PipelineStageFailure<Real>> {
+	using Interval = quest_qsvt::intervals::interval<Real>;
+	if (!std::isfinite(left) || !std::isfinite(right) || left < Real{} ||
+	    right < Real{}) {
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::numerical_failure,
+				PipelineInfrastructureFailure{
+						.kind = PipelineInfrastructureFailureKind::unexpected_exception}));
+	}
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	if (!rounding) {
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::numerical_failure,
+				PipelineInfrastructureFailure{.kind =
+				                                  PipelineInfrastructureFailureKind::
+				                                      floating_environment_install}));
+	}
+	auto const sum = Interval::point(left) + Interval::point(right);
+	if (sum.is_empty() || !std::isfinite(sum.upper_unchecked())) {
+		return std::unexpected(stage_failure<Real>(
+				PipelineFailureCode::numerical_failure,
+				PipelineInfrastructureFailure{
+						.kind = PipelineInfrastructureFailureKind::unexpected_exception}));
+	}
+	return sum.upper_unchecked();
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto accumulate_fast_residual(
+		quest_qsvt::intervals::interval<Real>& total,
+		polynomial::Laurent<std::complex<Real>> const& expected,
+		polynomial::Laurent<std::complex<Real>> const& reconstructed) -> bool {
+	using Interval = quest_qsvt::intervals::interval<Real>;
+	if (expected.size() <= 0 || reconstructed.size() <= 0) {
+		return false;
+	}
+	auto const expected_last = static_cast<std::int64_t>(expected.offset()) +
+	                           static_cast<std::int64_t>(expected.size()) - 1;
+	auto const reconstructed_last =
+			static_cast<std::int64_t>(reconstructed.offset()) +
+			static_cast<std::int64_t>(reconstructed.size()) - 1;
+	auto const first =
+			std::min<std::int64_t>(expected.offset(), reconstructed.offset());
+	auto const last = std::max(expected_last, reconstructed_last);
+	if (first < std::numeric_limits<int>::min() ||
+	    last > std::numeric_limits<int>::max()) {
+		return false;
+	}
+	for (auto exponent = first; exponent <= last; ++exponent) {
+		auto const left = expected.at(static_cast<int>(exponent));
+		auto const right = reconstructed.at(static_cast<int>(exponent));
+		if (!std::isfinite(left.real()) || !std::isfinite(left.imag()) ||
+		    !std::isfinite(right.real()) || !std::isfinite(right.imag())) {
+			return false;
+		}
+		auto const real =
+				Interval::point(left.real()) - Interval::point(right.real());
+		auto const imaginary =
+				Interval::point(left.imag()) - Interval::point(right.imag());
+		auto const magnitude =
+				quest_qsvt::intervals::sqrt(quest_qsvt::intervals::square(real) +
+				                            quest_qsvt::intervals::square(imaginary));
+		if (magnitude.is_empty() || !std::isfinite(magnitude.upper_unchecked())) {
+			return false;
+		}
+		total += magnitude;
+		if (total.is_empty() || !std::isfinite(total.upper_unchecked())) {
+			return false;
+		}
+	}
+	return true;
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto fast_reconstruction_bounds(
+		polynomial::Laurent<std::complex<Real>> const& expected_a,
+		polynomial::Laurent<std::complex<Real>> const& expected_b,
+		nlft::ScatteringPair<std::complex<Real>> const& reconstructed)
+		-> std::expected<FastReconstructionBounds<Real>, FastDiagnosticFailure> {
+	using Interval = quest_qsvt::intervals::interval<Real>;
+	auto rounding = quest_qsvt::intervals::scoped_rounding::create();
+	if (!rounding) {
+		return std::unexpected(FastDiagnosticFailure::outward_residual_arithmetic);
+	}
+	auto a = Interval::point(Real{});
+	auto b = Interval::point(Real{});
+	if (!accumulate_fast_residual(a, expected_a, reconstructed.a) ||
+	    !accumulate_fast_residual(b, expected_b, reconstructed.b)) {
+		return std::unexpected(FastDiagnosticFailure::outward_residual_arithmetic);
+	}
+	auto const pair = a + b;
+	if (pair.is_empty() || b.is_empty() ||
+	    !std::isfinite(pair.upper_unchecked()) ||
+	    !std::isfinite(b.upper_unchecked())) {
+		return std::unexpected(FastDiagnosticFailure::outward_residual_arithmetic);
+	}
+	return FastReconstructionBounds<Real>{
+			.pair_l1_upper_bound = pair.upper_unchecked(),
+			.response_l1_upper_bound = b.upper_unchecked()};
+}
+
+template <PipelineReal Real>
+struct LoweredPhases final {
+	WxSymmetricPhases<Real> phases;
+};
+
+template <PipelineReal Real>
+[[nodiscard]] auto lower_phases(
+		std::span<std::complex<Real> const> reflection_coefficients,
+		PipelineLoweringOptions const& options)
+		-> std::expected<LoweredPhases<Real>, PipelineStageFailure<Real>> {
+	auto const count = reflection_coefficients.size();
+	auto const work = checked_multiply(count, std::size_t{3});
+	auto const slots = checked_multiply(count, std::size_t{2});
+	auto const workspace =
+			slots ? checked_multiply(*slots, sizeof(Real)) : std::nullopt;
+	if (!work || !workspace) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::index_overflow));
+	}
+	if (*work > options.max_work) {
+		return std::unexpected(
+				resource_failure<Real>(PipelineInfrastructureFailureKind::work_limit,
+				                       *work, options.max_work));
+	}
+	if (*workspace > options.max_workspace_bytes) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::workspace_limit, *workspace,
+				options.max_workspace_bytes));
+	}
+	try {
+		auto angles = std::vector<Real>{};
+		angles.reserve(count);
+		std::ranges::transform(
+				reflection_coefficients, std::back_inserter(angles),
+				[](auto const gamma) { return std::atan(gamma.real()); });
+		if (!std::ranges::all_of(angles,
+		                         [](Real value) { return std::isfinite(value); })) {
+			return std::unexpected(stage_failure<Real>(
+					PipelineFailureCode::numerical_failure, QSPPhaseError::NonFinite));
+		}
+		for (auto index = std::size_t{}; index < angles.size() / 2U; ++index) {
+			auto const mirror = angles.size() - index - 1U;
+			auto const symmetric = std::midpoint(angles[index], angles[mirror]);
+			angles[index] = symmetric;
+			angles[mirror] = symmetric;
+		}
+		auto phases = make_pyqsp_wx_symmetric_phases<Real>(angles);
+		if (!phases) {
+			return std::unexpected(stage_failure<Real>(
+					PipelineFailureCode::numerical_failure, phases.error()));
+		}
+		return LoweredPhases<Real>{std::move(*phases)};
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::allocation_failure));
+	} catch (std::length_error const&) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::length_error));
+	}
+}
+
+template <PipelineReal Real>
+[[nodiscard]] auto lower_controls(
+		std::span<std::complex<Real> const> reflection_coefficients,
+		PipelineLoweringOptions const& options)
+		-> std::expected<GQSPControlSequence<Real>, PipelineStageFailure<Real>> {
+	using Gate = typename GQSPControlSequence<Real>::gate_type;
+	auto const count = reflection_coefficients.size();
+	auto const work = checked_multiply(count, std::size_t{5});
+	auto const angle_slots = checked_multiply(count, std::size_t{2});
+	auto const angle_bytes =
+			angle_slots ? checked_multiply(*angle_slots, sizeof(Real)) : std::nullopt;
+	auto const gate_bytes = checked_multiply(count, sizeof(Gate));
+	auto const workspace = angle_bytes && gate_bytes
+	                           ? checked_add(*angle_bytes, *gate_bytes)
+	                           : std::nullopt;
+	if (!work || !workspace) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::index_overflow));
+	}
+	if (*work > options.max_work) {
+		return std::unexpected(
+				resource_failure<Real>(PipelineInfrastructureFailureKind::work_limit,
+				                       *work, options.max_work));
+	}
+	if (*workspace > options.max_workspace_bytes) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::workspace_limit, *workspace,
+				options.max_workspace_bytes));
+	}
+	try {
+		auto psi = std::vector<Real>{};
+		auto phi = std::vector<Real>{};
+		psi.reserve(count);
+		phi.reserve(count);
+		std::ranges::transform(
+				reflection_coefficients, std::back_inserter(psi),
+				[](auto const gamma) { return std::atan(std::abs(gamma)); });
+		std::ranges::transform(reflection_coefficients, std::back_inserter(phi),
+		                       [](auto const gamma) { return std::arg(gamma); });
+		if (!std::ranges::all_of(psi,
+		                         [](Real value) { return std::isfinite(value); }) ||
+		    !std::ranges::all_of(phi,
+		                         [](Real value) { return std::isfinite(value); })) {
+			return std::unexpected(stage_failure<Real>(
+					PipelineFailureCode::numerical_failure,
+					PipelineInfrastructureFailure{
+							.kind =
+									PipelineInfrastructureFailureKind::unexpected_exception}));
+		}
+		auto controls = make_gqsp_control_sequence<Real>(psi, phi);
+		if (!controls) {
+			return std::unexpected(resource_failure<Real>(
+					PipelineInfrastructureFailureKind::allocation_failure));
+		}
+		return std::move(*controls);
+	} catch (std::bad_alloc const&) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::allocation_failure));
+	} catch (std::length_error const&) {
+		return std::unexpected(resource_failure<Real>(
+				PipelineInfrastructureFailureKind::length_error));
+	}
+}
+
+}  // namespace qsp_tools::solvers::detail
+/** @endcond */

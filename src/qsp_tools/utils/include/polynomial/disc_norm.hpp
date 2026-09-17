@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <new>
@@ -24,6 +25,7 @@
 
 #include <intervals.hpp>
 
+#include "detail/graph_execution.hpp"
 #include "polynomial/core.hpp"
 #include "qsp_utils_export.hpp"
 
@@ -262,8 +264,8 @@ class SupNormConfig {
 		    options.minimum_grid_size == 0 ||
 		    options.minimum_grid_size > largest_power_of_two) {
 			return std::unexpected(options.minimum_grid_size > largest_power_of_two
-			                           ? SupNormFailure::ResourceOverflow
-			                           : SupNormFailure::InvalidConfiguration);
+																 ? SupNormFailure::ResourceOverflow
+																 : SupNormFailure::InvalidConfiguration);
 		}
 		return SupNormConfig{std::move(options)};
 	}
@@ -924,11 +926,11 @@ namespace detail {
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 using DiscNormPolynomialVariant =
 		std::variant<Polynomial<std::complex<Real>, Basis::Monomial>,
-                 Polynomial<std::complex<Real>, Basis::Chebyshev>,
-                 Polynomial<std::complex<Real>, Basis::Hermite>,
-                 Polynomial<std::complex<Real>, Basis::Laguerre>,
-                 Polynomial<std::complex<Real>, Basis::Jacobi>,
-                 Polynomial<std::complex<Real>, Basis::Laurent>>;
+		             Polynomial<std::complex<Real>, Basis::Chebyshev>,
+		             Polynomial<std::complex<Real>, Basis::Hermite>,
+		             Polynomial<std::complex<Real>, Basis::Laguerre>,
+		             Polynomial<std::complex<Real>, Basis::Jacobi>,
+		             Polynomial<std::complex<Real>, Basis::Laurent>>;
 
 template <quest_qsvt::intervals::production_interval_endpoint Real>
 struct CertifiedDiscNormInputState {
@@ -984,7 +986,7 @@ class CertifiedDiscNormInput {
 		return std::visit(
 				[](auto const& value) -> std::span<complex_type const> {
 					return {value.coeffs_dense().data(),
-			            static_cast<std::size_t>(value.coeffs_dense().size())};
+					        static_cast<std::size_t>(value.coeffs_dense().size())};
 				},
 				state_->polynomial);
 	}
@@ -1027,7 +1029,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
                                     std::complex<Real> center,
                                     Real radius)
 		-> std::expected<std::shared_ptr<CertifiedDiscNormInputState<Real> const>,
-                     SupNormFailure> {
+		                 SupNormFailure> {
 	if (!std::isfinite(center.real()) || !std::isfinite(center.imag())) {
 		return std::unexpected(SupNormFailure::NonFiniteCenter);
 	}
@@ -1042,7 +1044,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 	auto metadata = std::visit(
 			[](auto const& value) -> std::expected<Metadata, SupNormFailure> {
 				if constexpr (std::remove_cvref_t<decltype(value)>::basis_v ==
-		                  Basis::Hermite) {
+				              Basis::Hermite) {
 					switch (value.params().hermite_convention()) {
 						case HermiteConvention::Probabilists:
 						case HermiteConvention::Physicists:
@@ -1051,38 +1053,38 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 							return std::unexpected(SupNormFailure::InvalidBasisParameters);
 					}
 				} else if constexpr (std::remove_cvref_t<decltype(value)>::basis_v ==
-		                         Basis::Laguerre) {
+				                     Basis::Laguerre) {
 					auto const alpha = value.params().laguerre_alpha();
 					if (!std::isfinite(alpha) || !(alpha > Real{-1})) {
 						return std::unexpected(SupNormFailure::InvalidBasisParameters);
 					}
 				} else if constexpr (std::remove_cvref_t<decltype(value)>::basis_v ==
-		                         Basis::Jacobi) {
+				                     Basis::Jacobi) {
 					auto const alpha = value.params().jacobi_alpha();
 					auto const beta = value.params().jacobi_beta();
 					if (!std::isfinite(alpha) || !std::isfinite(beta) ||
-			        !(alpha > Real{-1}) || !(beta > Real{-1})) {
+					    !(alpha > Real{-1}) || !(beta > Real{-1})) {
 						return std::unexpected(SupNormFailure::InvalidBasisParameters);
 					}
 				}
 				auto const dense_size = value.coeffs_dense().size();
 				using dense_size_type = decltype(dense_size);
 				if (dense_size < dense_size_type{} ||
-		        dense_size >
-		            static_cast<dense_size_type>(std::numeric_limits<int>::max())) {
+				    dense_size >
+				        static_cast<dense_size_type>(std::numeric_limits<int>::max())) {
 					return std::unexpected(SupNormFailure::InvalidSupport);
 				}
 				auto const size = static_cast<std::int64_t>(dense_size);
 				auto const first = static_cast<std::int64_t>(value.offset());
 				if (size < 0 ||
-		        (size > 0 &&
-		         (first + size - 1 < std::numeric_limits<int>::min() ||
-		          first + size - 1 > std::numeric_limits<int>::max()))) {
+				    (size > 0 &&
+				     (first + size - 1 < std::numeric_limits<int>::min() ||
+				      first + size - 1 > std::numeric_limits<int>::max()))) {
 					return std::unexpected(SupNormFailure::InvalidSupport);
 				}
 				auto const coefficient_count = static_cast<std::size_t>(size);
 				if (coefficient_count > std::numeric_limits<std::size_t>::max() /
-		                                sizeof(std::complex<Real>)) {
+				                            sizeof(std::complex<Real>)) {
 					return std::unexpected(SupNormFailure::ResourceOverflow);
 				}
 				auto nonzero_count = std::size_t{};
@@ -1092,7 +1094,7 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					auto const coefficient =
 							value.coeffs_dense()[static_cast<Eigen::Index>(index)];
 					if (!std::isfinite(coefficient.real()) ||
-			        !std::isfinite(coefficient.imag())) {
+					    !std::isfinite(coefficient.imag())) {
 						return std::unexpected(SupNormFailure::NonFiniteCoefficient);
 					}
 					if (coefficient != std::complex<Real>{}) {
@@ -1106,17 +1108,17 @@ template <quest_qsvt::intervals::production_interval_endpoint Real>
 					}
 				}
 				auto const allocated = coefficient_count == 0
-		                               ? std::optional<ExponentRange>{}
-		                               : std::optional<ExponentRange>{ExponentRange{
+				                           ? std::optional<ExponentRange>{}
+				                           : std::optional<ExponentRange>{ExponentRange{
 																				 static_cast<int>(first),
 																				 static_cast<int>(first + size - 1)}};
 				auto const support =
 						nonzero_count == 0
-								? std::optional<CoefficientSupport>{}
-								: std::optional<CoefficientSupport>{CoefficientSupport{
+				        ? std::optional<CoefficientSupport>{}
+				        : std::optional<CoefficientSupport>{CoefficientSupport{
 											first_nonzero, last_nonzero, nonzero_count}};
 				return Metadata{allocated, support,
-		                    coefficient_count * sizeof(std::complex<Real>)};
+				                coefficient_count * sizeof(std::complex<Real>)};
 			},
 			polynomial);
 	if (!metadata) {
@@ -1325,7 +1327,7 @@ class SupNormEnclosureStorage {
 /** @brief Immutable evidence-bearing enclosure for the float endpoint. */
 template <>
 class SupNormEnclosure<float> final
-		: private detail::SupNormEnclosureStorage<float> {
+    : private detail::SupNormEnclosureStorage<float> {
  public:
 	using real_type = float;
 	using detail::SupNormEnclosureStorage<float>::analytic_method;
@@ -1361,7 +1363,7 @@ class SupNormEnclosure<float> final
 /** @brief Immutable evidence-bearing enclosure for the double endpoint. */
 template <>
 class SupNormEnclosure<double> final
-		: private detail::SupNormEnclosureStorage<double> {
+    : private detail::SupNormEnclosureStorage<double> {
  public:
 	using real_type = double;
 	using detail::SupNormEnclosureStorage<double>::analytic_method;
@@ -1397,7 +1399,7 @@ class SupNormEnclosure<double> final
 /** @brief Immutable evidence-bearing enclosure for the long-double endpoint. */
 template <>
 class SupNormEnclosure<long double> final
-		: private detail::SupNormEnclosureStorage<long double> {
+    : private detail::SupNormEnclosureStorage<long double> {
  public:
 	using real_type = long double;
 	using detail::SupNormEnclosureStorage<long double>::analytic_method;
@@ -1452,7 +1454,182 @@ class LongDoubleDiscNormCore final {
 			SupNormConfig<long double> const& config)
 			-> std::expected<SupNormEnclosure<long double>, SupNormFailure>;
 };
+
+namespace graph = qsp_tools::detail::graph_execution;
+
+[[nodiscard]] QSP_UTILS_EXPORT auto run_disc_norm_core(
+		CertifiedDiscNormInput<float> const& input,
+		SupNormConfig<float> const& config)
+		-> std::expected<SupNormEnclosure<float>, SupNormFailure>;
+
+[[nodiscard]] QSP_UTILS_EXPORT auto run_disc_norm_core(
+		CertifiedDiscNormInput<double> const& input,
+		SupNormConfig<double> const& config)
+		-> std::expected<SupNormEnclosure<double>, SupNormFailure>;
+
+[[nodiscard]] QSP_UTILS_EXPORT auto run_disc_norm_core(
+		CertifiedDiscNormInput<long double> const& input,
+		SupNormConfig<long double> const& config)
+		-> std::expected<SupNormEnclosure<long double>, SupNormFailure>;
+
+/**
+ * The compiled norm core owns and certifies all of its temporary storage via
+ * `SupNormConfig` and `SupNormMemoryEvidence`.  It is one serial,
+ * non-overlapping leaf, so that storage is deliberately excluded from the
+ * graph's transient gate and high-water telemetry.  A graph high-water value
+ * therefore is not an aggregate norm-memory measurement.
+ */
+[[nodiscard]] constexpr auto disc_norm_graph_transient_weight() noexcept
+		-> std::size_t {
+	return 0;
+}
+
+/** Submit one owning norm operation into an existing solver graph. */
+template <graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          quest_qsvt::intervals::production_interval_endpoint Real>
+[[nodiscard]] auto submit_certify_sup_norm(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::NodeId root_node,
+		CertifiedDiscNormInput<Real> input,
+		SupNormConfig<Real> config)
+		-> graph::IndexedNodeTask<SupNormEnclosure<Real>, SupNormFailure> {
+	auto task = graph::submit_leaf_with_completion_metrics(
+			context, root_node, graph::SemanticNode::norm_batch,
+			graph::transient_resource_metrics(disc_norm_graph_transient_weight()),
+			[](auto const& result) noexcept -> graph::GraphEventMetrics {
+				if (!result) {
+					return {};
+				}
+				return {.logical_work = result->work().total_work_units(),
+				        .has_logical_work = true};
+			},
+			[](CertifiedDiscNormInput<Real> owned_input,
+			   SupNormConfig<Real> owned_config)
+					-> std::expected<SupNormEnclosure<Real>, SupNormFailure> {
+				return run_disc_norm_core(owned_input, owned_config);
+			},
+			std::move(input), std::move(config));
+	return {root_node, std::move(task)};
+}
+
+[[nodiscard]] inline auto map_norm_graph_failure(
+		graph::InfrastructureFailure const& failure) noexcept -> SupNormFailure {
+	switch (failure.kind) {
+		case graph::InfrastructureFailureKind::floating_environment_capture:
+		case graph::InfrastructureFailureKind::floating_environment_install:
+		case graph::InfrastructureFailureKind::floating_environment_restore:
+			return SupNormFailure::DirectedRoundingFailure;
+		case graph::InfrastructureFailureKind::allocation_failure:
+			return SupNormFailure::AllocationFailure;
+		case graph::InfrastructureFailureKind::index_overflow:
+			return SupNormFailure::AccountingOverflow;
+		case graph::InfrastructureFailureKind::workspace_limit:
+		case graph::InfrastructureFailureKind::invalid_block_policy:
+		case graph::InfrastructureFailureKind::length_error:
+			return SupNormFailure::ResourceOverflow;
+		case graph::InfrastructureFailureKind::unexpected_exception:
+			return SupNormFailure::InvalidEnclosure;
+	}
+	return SupNormFailure::InvalidEnclosure;
+}
+template <quest_qsvt::intervals::production_interval_endpoint Real,
+          graph::GraphExecutor Executor,
+          graph::GraphObserver Observer,
+          typename Submitter>
+[[nodiscard]] auto finish_disc_norm_root_submission(
+		graph::GraphContext<Executor, Observer> const& context,
+		graph::NodeId root,
+		Submitter&& submitter)
+		-> hpx::future<std::expected<SupNormEnclosure<Real>, SupNormFailure>> {
+	using Result = std::expected<SupNormEnclosure<Real>, SupNormFailure>;
+	using NodeResult = graph::NodeResult<SupNormEnclosure<Real>, SupNormFailure>;
+	auto infrastructure_failure = [&](graph::InfrastructureFailure failure) {
+		context.finish(root, graph::GraphEventOutcome::infrastructure_failure);
+		return hpx::make_ready_future(
+				Result{std::unexpected(map_norm_graph_failure(failure))});
+	};
+
+	try {
+		auto submitted =
+				std::invoke(std::forward<Submitter>(submitter), context, root);
+		auto shared = std::move(submitted.task).share();
+		auto owned_context = context;
+		try {
+			return hpx::dataflow(
+					owned_context.executor(),
+					[owned_context,
+					 root](hpx::shared_future<NodeResult> completed) mutable -> Result {
+						try {
+							auto const& ready = completed.get();
+							if (ready) {
+								owned_context.finish(root);
+								return *ready;
+							}
+							if (auto const* body = ready.error().body_error();
+							    body != nullptr) {
+								owned_context.finish(root,
+								                     graph::GraphEventOutcome::body_failure);
+								return std::unexpected(*body);
+							}
+							owned_context.finish(
+									root, graph::GraphEventOutcome::infrastructure_failure);
+							return std::unexpected(map_norm_graph_failure(
+									*ready.error().infrastructure_error()));
+						} catch (...) {
+							owned_context.finish(
+									root, graph::GraphEventOutcome::infrastructure_failure);
+							return std::unexpected(map_norm_graph_failure(
+									graph::implementation::classify_current_exception()));
+						}
+					},
+					shared);
+		} catch (...) {
+			auto const failure = graph::implementation::classify_current_exception();
+			// Finalization allocation failed after submission.  Join the already
+			// owned leaf before exposing failure so its input and caller-owned
+			// runtime cannot be released while numerical work is still live.  No
+			// rounding scope or workspace lease is held by this orchestration path.
+			shared.wait();
+			return infrastructure_failure(failure);
+		}
+	} catch (...) {
+		return infrastructure_failure(
+				graph::implementation::classify_current_exception());
+	}
+}
 }  // namespace detail
+
+/** @brief Submit an owning certified disc-norm operation on an HPX executor. */
+template <qsp_tools::detail::graph_execution::GraphExecutor Executor,
+          quest_qsvt::intervals::production_interval_endpoint Real>
+[[nodiscard]] auto certify_sup_norm_on_disc(Executor executor,
+                                            CertifiedDiscNormInput<Real> input,
+                                            SupNormConfig<Real> config = {})
+		-> hpx::future<std::expected<SupNormEnclosure<Real>, SupNormFailure>> {
+	namespace graph = qsp_tools::detail::graph_execution;
+	auto context = graph::make_graph_context(
+			std::move(executor),
+			graph::RootDescriptor{
+					.domain = std::uint64_t{0x444953434E4F524DULL},
+					.instance = static_cast<std::uint64_t>(input.coefficients().size()),
+					.attempt = 0,
+					.route = static_cast<std::uint64_t>(input.basis())},
+			1, 1);
+	using Result = std::expected<SupNormEnclosure<Real>, SupNormFailure>;
+	if (!context) {
+		return hpx::make_ready_future(Result{
+				std::unexpected(detail::map_norm_graph_failure(context.error()))});
+	}
+	auto const root = graph::NodeId{.stage = graph::StageId::norm, .index = 0};
+	return detail::finish_disc_norm_root_submission<Real>(
+			*context, root,
+			[input = std::move(input), config = std::move(config)](
+					auto const& owned_context, graph::NodeId owned_root) mutable {
+				return detail::submit_certify_sup_norm(
+						owned_context, owned_root, std::move(input), std::move(config));
+			});
+}
 
 /** @brief Certify a rigorous disc norm for the float endpoint. */
 [[nodiscard]] QSP_UTILS_EXPORT auto certify_sup_norm_on_disc(

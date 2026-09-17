@@ -53,6 +53,24 @@ add_test(
 		"${CMAKE_CURRENT_SOURCE_DIR}/data/test_oracle_comparison.py"
 )
 
+add_test(
+	NAME tooling.nlft_dependency_provenance
+	COMMAND "${Python3_EXECUTABLE}" -m unittest test_dependency_provenance.py
+)
+set_tests_properties(
+	tooling.nlft_dependency_provenance
+	PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/qsp_tools/benchmarks"
+)
+add_test(
+	NAME tooling.nlft_native_build_contract
+	COMMAND "${Python3_EXECUTABLE}" -m unittest
+		test_native_build_contract.py test_materialize_native_build_stamp.py
+)
+set_tests_properties(
+	tooling.nlft_native_build_contract
+	PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/qsp_tools/benchmarks"
+)
+
 # Provide a simple smoke test to make sure that the CLI works and can display a --help message add_test(NAME
 # cli.has_help COMMAND intro --help)
 
@@ -169,6 +187,8 @@ if(quest_qsvt_ENABLE_INSTALL AND NOT CMAKE_SKIP_INSTALL_RULES)
 			--cxx-compiler "${CMAKE_CXX_COMPILER}"
 			--dependency-prefix-path "${CMAKE_PREFIX_PATH}"
 			--consumer-source "${_quest_qsvt_installed_consumer}"
+			--consumer-source "${CMAKE_CURRENT_SOURCE_DIR}/install/qsp_graph_consumer"
+			--consumer-source "${CMAKE_CURRENT_SOURCE_DIR}/install/qsp_fft_consumer"
 	)
 endif()
 

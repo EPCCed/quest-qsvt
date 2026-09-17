@@ -3,6 +3,8 @@
 //
 #pragma once
 
+#include "config/eigen.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>

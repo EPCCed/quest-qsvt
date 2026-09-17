@@ -4,6 +4,7 @@ add_library(quest_qsvt::cli_driver ALIAS cli_driver)
 target_sources(
 	cli_driver
 	PRIVATE src/cli_driver.cpp
+				src/qsp_execution.cpp
 	PUBLIC FILE_SET
 				 headers
 				 TYPE
@@ -13,6 +14,8 @@ target_sources(
 				 FILES
 				 include/cli_driver.hpp
 				 include/cli_driver_types.hpp
+				 include/qsp_observed_execution.hpp
+				 include/qsp_execution.hpp
 )
 
 target_link_libraries(
@@ -26,6 +29,7 @@ target_link_libraries(
 target_link_libraries(
 	cli_driver
 	PUBLIC Eigen3::Eigen
+				 HPX::hpx
 				 qsp_tools
 				 json_reader
 				 matrix_reader

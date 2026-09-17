@@ -167,6 +167,13 @@ void check_inverse_report(DriverReport const& report,
 
 }  // namespace
 
+TEST_CASE("hadamard programmatic configuration defaults to one QSP worker",
+          "[hadamard-driver][qsp-workers]") {
+	auto const config = qsvt::hadamard_driver::CliConfig{};
+	REQUIRE(config.qsp_workers);
+	CHECK(*config.qsp_workers == std::size_t{1});
+}
+
 TEST_CASE("hadamard driver standard mode emits json report",
           "[hadamard-driver][standard]") {
 	auto sandbox = TestSandbox{"hadamard-driver-test"};

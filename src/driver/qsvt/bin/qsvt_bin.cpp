@@ -1,3 +1,4 @@
+#include "qsp_execution.hpp"
 #include "qsvt_driver.hpp"
 
 #include <CLI/CLI.hpp>
@@ -23,6 +24,9 @@ namespace {
 struct RootArgs {
 	bool verbose = false;
 	bool quiet = false;
+	std::string qsp_workers_name = "auto";
+	std::string caliper_configuration;
+	std::filesystem::path profile_output;
 };
 
 struct RootFlagOptions {
@@ -65,6 +69,8 @@ using MethodResult = std::expected<QSVTMethod, std::string>;
 using PostselectionResult = std::expected<PostselectionMode, std::string>;
 using StrategyResult = std::expected<qsvt_tools::GQSVTStrategy, std::string>;
 using InverseErrorResult = std::expected<double, std::string>;
+using ProfileResult =
+		std::expected<std::optional<qsvt::driver::QspProfileConfig>, std::string>;
 
 [[nodiscard]] auto maybe_path(std::filesystem::path const& path)
 		-> std::optional<std::filesystem::path> {
@@ -72,6 +78,24 @@ using InverseErrorResult = std::expected<double, std::string>;
 		return std::nullopt;
 	}
 	return path;
+}
+
+[[nodiscard]] auto parse_profile_request(RootArgs const& root)
+		-> ProfileResult {
+	auto const has_configuration = !root.caliper_configuration.empty();
+	auto const has_output = !root.profile_output.empty();
+	if (has_configuration != has_output) {
+		return std::unexpected(
+				"--caliper-config and --profile-output must be provided together");
+	}
+	if (!has_configuration) {
+		return std::optional<qsvt::driver::QspProfileConfig>{std::nullopt};
+	}
+	return std::optional<qsvt::driver::QspProfileConfig>{
+			qsvt::driver::QspProfileConfig{
+					.configuration = root.caliper_configuration,
+					.output = root.profile_output,
+			}};
 }
 
 [[nodiscard]] auto parse_preset(std::string_view name) -> PresetResult {
@@ -170,6 +194,15 @@ void set_log_level(RootArgs const& root) {
 	if (!inverse_max_error) {
 		return std::unexpected(inverse_max_error.error());
 	}
+	auto const qsp_workers =
+			qsvt::cli_driver::parse_qsp_worker_request(root.qsp_workers_name);
+	if (!qsp_workers) {
+		return std::unexpected(qsp_workers.error());
+	}
+	auto const profile = parse_profile_request(root);
+	if (!profile) {
+		return std::unexpected(profile.error());
+	}
 
 	return qsvt::driver::CliConfig{
 			.matrix_path = raw.matrix_path,
@@ -191,6 +224,8 @@ void set_log_level(RootArgs const& root) {
 			.has_transform_scale = raw.has_transform_scale,
 			.inverse_max_error = *inverse_max_error,
 			.has_inverse_max_error = raw.has_inverse_max_error,
+			.qsp_workers = *qsp_workers,
+			.qsp_profile = *profile,
 	};
 }
 
@@ -237,6 +272,15 @@ void set_log_level(RootArgs const& root) {
 	if (!generalized_strategy) {
 		return std::unexpected(generalized_strategy.error());
 	}
+	auto const qsp_workers =
+			qsvt::cli_driver::parse_qsp_worker_request(root.qsp_workers_name);
+	if (!qsp_workers) {
+		return std::unexpected(qsp_workers.error());
+	}
+	auto const profile = parse_profile_request(root);
+	if (!profile) {
+		return std::unexpected(profile.error());
+	}
 
 	return qsvt::driver::CliConfig{
 			.matrix_path = maybe_path(raw.matrix_path),
@@ -258,10 +302,12 @@ void set_log_level(RootArgs const& root) {
 			.has_transform_scale = false,
 			.inverse_max_error = 0.01,
 			.has_inverse_max_error = false,
+			.qsp_workers = *qsp_workers,
+			.qsp_profile = *profile,
 	};
 }
 
-auto configure_root(CLI::App& app) -> RootFlagOptions {
+auto configure_root(CLI::App& app, RootArgs& root) -> RootFlagOptions {
 	app.set_version_flag("--version", quest_qsvt::cmake::project_version.data());
 	app.failure_message(CLI::FailureMessage::help);
 	app.require_subcommand(1);
@@ -271,6 +317,19 @@ auto configure_root(CLI::App& app) -> RootFlagOptions {
 	auto* verbose_flag = app.add_flag("-v,--verbose", "Enable verbose logging");
 	auto* quiet_flag =
 			app.add_flag("-q,--quiet", "Suppress informational logging");
+	app.add_option("--qsp-workers", root.qsp_workers_name,
+	               "QSP synthesis workers (auto or a positive integer)")
+			->type_name("auto|N")
+			->capture_default_str()
+			->group("Runtime");
+	app.add_option("--caliper-config", root.caliper_configuration,
+	               "Caliper configuration for QSP graph profiling")
+			->type_name("CONFIGURATION")
+			->group("Profiling");
+	app.add_option("--profile-output", root.profile_output,
+	               "Replace this local Caliper profile artifact")
+			->type_name("FILE")
+			->group("Profiling");
 	verbose_flag->excludes(quiet_flag);
 	quiet_flag->excludes(verbose_flag);
 	return {.verbose = verbose_flag, .quiet = quiet_flag};
@@ -286,7 +345,7 @@ void add_qsp_option(CLI::App& cmd,
                     bool required) {
 	auto* option =
 			cmd.add_option("--qsp", path,
-	                   "JSON input describing QSP, GQSP, or polynomial payloads")
+			               "JSON input describing QSP, GQSP, or polynomial payloads")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group(std::string{group});
@@ -303,10 +362,10 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 			CLI::ignore_case);
 	auto generalized_strategy_choices =
 			CLI::CheckedTransformer({{"auto", "auto"},
-	                             {"direct-hermitian", "direct-hermitian"},
-	                             {"hermitianized", "hermitianized"},
-	                             {"multiplication", "multiplication"}},
-	                            CLI::ignore_case);
+			                         {"direct-hermitian", "direct-hermitian"},
+			                         {"hermitianized", "hermitianized"},
+			                         {"multiplication", "multiplication"}},
+			                        CLI::ignore_case);
 	auto inverse_error_choices = CLI::CheckedTransformer(
 			{{"0.1", "0.1"}, {"0.01", "0.01"}, {"0.001", "0.001"}}, CLI::ignore_case);
 	auto init_choices = CLI::CheckedTransformer(
@@ -369,8 +428,8 @@ void configure_solve(CLI::App& cmd, SolveArgs& raw) {
 					->group("Algorithm");
 	auto* inverse_error_option =
 			cmd.add_option("--inverse-max-error", raw.inverse_max_error_name,
-	                   "Requested maximum approximation bucket for the selected "
-	                   "Pennylane inverse family (0.1|0.01|0.001)")
+			               "Requested maximum approximation bucket for the selected "
+			               "Pennylane inverse family (0.1|0.01|0.001)")
 					->transform(inverse_error_choices)
 					->type_name("EPS")
 					->capture_default_str()
@@ -390,10 +449,10 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 			CLI::ignore_case);
 	auto generalized_strategy_choices =
 			CLI::CheckedTransformer({{"auto", "auto"},
-	                             {"direct-hermitian", "direct-hermitian"},
-	                             {"hermitianized", "hermitianized"},
-	                             {"multiplication", "multiplication"}},
-	                            CLI::ignore_case);
+			                         {"direct-hermitian", "direct-hermitian"},
+			                         {"hermitianized", "hermitianized"},
+			                         {"multiplication", "multiplication"}},
+			                        CLI::ignore_case);
 	auto init_choices = CLI::CheckedTransformer(
 			{{"zero", "zero"}, {"plus", "plus"}, {"random", "random"}},
 			CLI::ignore_case);
@@ -403,14 +462,14 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 
 	auto* matrix_option =
 			cmd.add_option("-m,--matrix", raw.matrix_path,
-	                   "Input original matrix file (.h5 supported by the loader)")
+			               "Input original matrix file (.h5 supported by the loader)")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("Inputs");
 	auto* embedded_option =
 			cmd.add_option("--embedded-operator-file", raw.embedded_operator_file,
-	                   "Load a serialized canonical block encoding instead of "
-	                   "constructing one from --matrix")
+			               "Load a serialized canonical block encoding instead of "
+			               "constructing one from --matrix")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("Inputs");
@@ -419,20 +478,20 @@ void configure_embedded(CLI::App& cmd, EmbeddedArgs& raw) {
 
 	auto* state_file_option =
 			cmd.add_option("--state-file", raw.state_file,
-	                   "Load a full-register embedded state from an HDF5 file")
+			               "Load a full-register embedded state from an HDF5 file")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("State source");
 	auto* data_state_option =
 			cmd.add_option("--data-state-file", raw.data_state_file,
-	                   "Load a data-register state from an HDF5 file and embed "
-	                   "it automatically")
+			               "Load a data-register state from an HDF5 file and embed "
+			               "it automatically")
 					->check(CLI::ExistingFile)
 					->type_name("FILE")
 					->group("State source");
 	auto* init_option =
 			cmd.add_option("--init-state", raw.init_state_name,
-	                   "Initialise the raw register to a preset state")
+			               "Initialise the raw register to a preset state")
 					->transform(init_choices)
 					->type_name("PRESET")
 					->group("State source");
@@ -484,7 +543,7 @@ auto main(int argc, char* argv[]) -> int {
 	EmbeddedArgs embedded{};
 
 	CLI::App app{"Quantum Singular Value Transformation (QSVT) Application"};
-	auto const root_flags = configure_root(app);
+	auto const root_flags = configure_root(app, root);
 
 	auto* solve_cmd = app.add_subcommand(
 			"solve",

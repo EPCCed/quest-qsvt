@@ -3,6 +3,8 @@
 //
 #pragma once
 
+#include "config/eigen.hpp"
+
 #include "chebyshev.hpp"
 #include "critical_points.hpp"
 #include "function_info.hpp"

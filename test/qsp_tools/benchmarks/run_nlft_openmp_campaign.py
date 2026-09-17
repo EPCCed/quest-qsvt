@@ -1,39 +1,34 @@
 #!/usr/bin/env python3
-"""Run one validated NLFT campaign configuration from a schema-0.4 manifest."""
+"""Compatibility entry point for the executor-neutral NLFT campaign runner."""
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import hashlib
 import json
 import os
 import platform
-from pathlib import Path
 import re
-import shutil
+import selectors
+import shlex
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
-import shlex
-from typing import Any, Callable, Sequence
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
+import campaign_sidecars as sidecars
 import campaign_validation as contract
+import dependency_provenance as dependencies
+import native_build_contract as native
+import frozen_adapter_contract as frozen_adapter
+import input_generator_contract as generator_contract
 
-
-HARNESS_SOURCES = (
-    "nlft_bench_harness.cpp",
-    "nlft_bench_campaign.hpp",
-    "nlft_bench_io.hpp",
-    "nlft_bench_models.hpp",
-)
-ADAPTER_CMAKE = Path("benchmarks/baseline_adapter/CMakeLists.txt.in")
-BASELINE_OVERLAY = Path("benchmarks/baseline_overlay/CPM.cmake")
-
-CANONICAL_CORPUS = contract.CANONICAL_CORPUS
-QSVT_PAPER_COMMIT = contract.QSVT_PAPER_COMMIT
-QSVT_PAPER_SNAPSHOT_DIRECTORY = Path(contract.QSVT_PAPER_SNAPSHOT_DIRECTORY)
 
 _AMBIENT_BUILD_VARIABLES = {
     "AR",
@@ -61,6 +56,9 @@ _AMBIENT_BUILD_VARIABLES = {
     "SDKROOT",
     "STRIP",
     "MACOSX_DEPLOYMENT_TARGET",
+    "VCPKG_ROOT",
+    "VCPKG_OVERLAY_PORTS",
+    "VCPKG_OVERLAY_TRIPLETS",
 }
 _UNSAFE_LOADER_VARIABLES = {
     "LD_AUDIT",
@@ -68,14 +66,268 @@ _UNSAFE_LOADER_VARIABLES = {
     "DYLD_FORCE_FLAT_NAMESPACE",
     "DYLD_INSERT_LIBRARIES",
 }
-def _is_captured_toolchain_variable(name: str) -> bool:
-    """Treat every Nix wrapper control as explicit provenance or contamination."""
+_UNDECLARED_RUNTIME_PREFIXES = (
+    "OMP_",
+    "KMP_",
+    "GOMP_",
+    "HPX_",
+    "TBB_",
+    "MIMALLOC_",
+    "TCMALLOC_",
+    "JEMALLOC_",
+    "MALLOC_",
+    "OPENBLAS_",
+    "MKL_",
+    "BLIS_",
+    "VECLIB_",
+    "NUMEXPR_",
+)
+_UNDECLARED_RUNTIME_VARIABLES = {
+    "GLIBC_TUNABLES",
+    "MALLOC_CONF",
+}
 
-    return name.startswith("NIX_")
+_BUILD_DESCRIPTION_KEYS = {
+    "schema_version",
+    "build_identity_sha256",
+    "api_generation",
+    "project_version",
+    "executor_runtime",
+    "hpx_version",
+    "cutoffs",
+    "fft_backend",
+    "instrumentation_kind",
+    "instrumentation_identity_sha256",
+    "allocator_identity_sha256",
+    "cplusplus",
+}
+_BUILD_CUTOFF_KEYS = {
+    "nlft_coefficients",
+    "weiss_pointwise",
+    "weiss_residual_pairs",
+}
+_BUILD_STAMP_KEYS = {
+    "schema_version",
+    "build_id",
+    "implementation_id",
+    "implementation_commit",
+    "build_identity_sha256",
+    "executable",
+    "describe",
+    "measurement_contract",
+    "build_contract",
+}
+_EXECUTABLE_IDENTITY_KEYS = {"absolute_path", "sha256"}
+_MEASUREMENT_CONTRACT_KEYS = {
+    "instrumentation_kind",
+    "allocator",
+    "allocator_identity_sha256",
+}
+_ALLOCATOR_KEYS = {
+    "schema_version",
+    "kind",
+    "provider",
+    "version",
+    "library",
+    "configuration",
+}
+_ALLOCATOR_LIBRARY_KEYS = {"absolute_path", "sha256"}
+_BUNDLE_GENERATOR_KEYS = {
+    "implementation_id",
+    "commit",
+    "tree",
+    "source_inventory_sha256",
+    "build_identity_sha256",
+    "dependency_identity_sha256",
+    "binary_sha256",
+    "stamp_sha256",
+}
+_INPUT_INVENTORY_KEYS = {
+    "schema_version",
+    "corpus_sha256",
+    "ordered_case_ids_sha256",
+    "ordered_entry_ids_sha256",
+    "entry_count",
+    "files",
+    "generator",
+}
+_INPUT_EVIDENCE_KEYS = {
+    "schema_version",
+    "identity",
+    "input_sha256",
+    "reference_sha256",
+    "reference_authority",
+    "resource_policy",
+    "expected_failure",
+    "generator",
+}
+_INPUT_IDENTITY_KEYS = {"corpus_sha256", "case_id", "scope_id", "degree"}
+_INPUT_RESOURCE_KEYS = {
+    "policy_id",
+    "admitted",
+    "logical_work",
+    "work_limit",
+    "workspace_limit_bytes",
+}
+_INPUT_FAILURE_KEYS = {"stage", "code", "admission"}
+_INPUT_INVENTORY_SCHEMA = "nlft-input-bundle-1"
+_INPUT_EVIDENCE_SCHEMA = "nlft-input-1"
+_MAXIMUM_INVENTORY_BYTES = 16 << 20
+_MAXIMUM_SCIENTIFIC_FILE_BYTES = (1 << 64) - 1
+_COMMON_WORK_LIMIT = 1 << 33
+_COMMON_WORKSPACE_LIMIT = 1 << 30
+_RAW_CHANNEL_LIMIT = 1 << 20
 
 
 class CampaignRunError(RuntimeError):
-    """The executable or source state disagrees with the campaign manifest."""
+    """The live environment or requested run disagrees with the manifest."""
+
+
+@dataclass(frozen=True)
+class BoundedCapture:
+    prefix: bytes
+    observed_bytes: int
+
+    @property
+    def truncated(self) -> bool:
+        return self.observed_bytes > len(self.prefix)
+
+
+@dataclass(frozen=True)
+class ChildCapture:
+    returncode: int
+    stdout: BoundedCapture
+    stderr: BoundedCapture
+
+
+def read_bounded_file(
+    path: Path, *, limit: int = _RAW_CHANNEL_LIMIT
+) -> BoundedCapture:
+    """Read one ordinary regular file while retaining only a bounded prefix."""
+
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= _RAW_CHANNEL_LIMIT
+    ):
+        raise CampaignRunError("captured file limit exceeds the fixed channel cap")
+
+    try:
+        with path.open("rb") as source:
+            metadata = os.fstat(source.fileno())
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size < 0:
+                raise CampaignRunError(
+                    f"captured path is not a regular file: {path}"
+                )
+            prefix = source.read(limit)
+            observed = max(metadata.st_size, len(prefix))
+    except CampaignRunError:
+        raise
+    except OSError as error:
+        raise CampaignRunError(f"cannot open captured file {path}: {error}") from error
+    return BoundedCapture(prefix, observed)
+
+
+def read_child_evidence(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Read one bounded child document and classify structural failures."""
+
+    try:
+        capture = read_bounded_file(path)
+    except CampaignRunError as error:
+        if isinstance(error.__cause__, FileNotFoundError):
+            return None, "rss.child_evidence_missing"
+        return None, "rss.child_evidence_malformed"
+    if capture.truncated or b"\0" in capture.prefix or not capture.prefix.endswith(b"\n"):
+        return None, "rss.child_evidence_malformed"
+    try:
+        text = capture.prefix.decode("utf-8")
+        decoder = json.JSONDecoder(object_pairs_hook=contract._strict_object)
+        stripped = text.lstrip()
+        value, end = decoder.raw_decode(stripped)
+        remainder = stripped[end:].strip()
+        if remainder:
+            try:
+                decoder.raw_decode(remainder)
+            except (json.JSONDecodeError, contract.ValidationError):
+                return None, "rss.child_evidence_malformed"
+            return None, "rss.child_evidence_multiple"
+    except (UnicodeDecodeError, json.JSONDecodeError, contract.ValidationError):
+        return None, "rss.child_evidence_malformed"
+    if not isinstance(value, dict):
+        return None, "rss.child_evidence_malformed"
+    return value, None
+
+
+def execute_bounded_child(
+    command: list[str],
+    *,
+    environment: dict[str, str],
+    affinity: set[int],
+    limit: int = _RAW_CHANNEL_LIMIT,
+    popen_factory: Callable[..., Any] = subprocess.Popen,
+) -> ChildCapture:
+    """Run one child while draining both pipes and retaining bounded prefixes."""
+
+    if (
+        not command
+        or not affinity
+        or isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= _RAW_CHANNEL_LIMIT
+    ):
+        raise CampaignRunError("bounded child launch contract is invalid")
+
+    def apply_affinity() -> None:
+        os.sched_setaffinity(0, affinity)
+
+    try:
+        process = popen_factory(
+            command,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
+            preexec_fn=apply_affinity,
+        )
+    except OSError as error:
+        raise CampaignRunError(f"cannot launch RSS child: {error}") from error
+    if process.stdout is None or process.stderr is None:
+        process.kill()
+        process.wait()
+        raise CampaignRunError("RSS child pipes are unavailable")
+
+    streams = {process.stdout: [bytearray(), 0], process.stderr: [bytearray(), 0]}
+    selector = selectors.DefaultSelector()
+    try:
+        for stream in streams:
+            selector.register(stream, selectors.EVENT_READ)
+        while selector.get_map():
+            for key, _ in selector.select():
+                stream = key.fileobj
+                try:
+                    block = os.read(stream.fileno(), 64 * 1024)
+                except OSError as error:
+                    process.kill()
+                    process.wait()
+                    raise CampaignRunError(f"cannot drain RSS child output: {error}") from error
+                if not block:
+                    selector.unregister(stream)
+                    stream.close()
+                    continue
+                prefix, observed = streams[stream]
+                streams[stream][1] = observed + len(block)
+                if len(prefix) < limit:
+                    prefix.extend(block[: limit - len(prefix)])
+        returncode = process.wait()
+    finally:
+        selector.close()
+    stdout_prefix, stdout_observed = streams[process.stdout]
+    stderr_prefix, stderr_observed = streams[process.stderr]
+    return ChildCapture(
+        returncode=int(returncode),
+        stdout=BoundedCapture(bytes(stdout_prefix), int(stdout_observed)),
+        stderr=BoundedCapture(bytes(stderr_prefix), int(stderr_observed)),
+    )
 
 
 def inspect_live_host(
@@ -88,22 +340,20 @@ def inspect_live_host(
     machine_reader: Callable[[], str] | None = None,
     kernel_release_reader: Callable[[], str] | None = None,
 ) -> dict[str, Any]:
-    """Derive the comparison host from platform-native, allocation-aware inputs."""
+    """Derive a platform-native, allocation-aware host identity."""
 
     selected_platform = sys.platform if platform_name is None else platform_name
 
     def output(command: list[str], label: str) -> str:
         if command_output is not None:
             value = command_output(command, label).strip()
-            if not value:
-                raise CampaignRunError(f"host {label} is empty")
-            return value
-        try:
-            value = subprocess.run(
-                command, check=True, capture_output=True, text=True
-            ).stdout.strip()
-        except (OSError, subprocess.CalledProcessError) as error:
-            raise CampaignRunError(f"cannot inspect host {label}: {error}") from error
+        else:
+            try:
+                value = subprocess.run(
+                    command, check=True, capture_output=True, text=True
+                ).stdout.strip()
+            except (OSError, subprocess.CalledProcessError) as error:
+                raise CampaignRunError(f"cannot inspect host {label}: {error}") from error
         if not value:
             raise CampaignRunError(f"host {label} is empty")
         return value
@@ -121,8 +371,7 @@ def inspect_live_host(
             raise CampaignRunError("host logical core count is unavailable")
         return {
             "cpu_model": output(
-                ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"],
-                "CPU model",
+                ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], "CPU model"
             ),
             "cpu_arch": output(
                 ["/usr/sbin/sysctl", "-n", "hw.machine"], "architecture"
@@ -145,11 +394,12 @@ def inspect_live_host(
             os_release = read_text(Path("/etc/os-release"))
         except OSError as error:
             raise CampaignRunError(f"cannot inspect Linux host: {error}") from error
-        cpu_fields: dict[str, str] = {}
-        for line in cpuinfo.splitlines():
-            key, separator, value = line.partition(":")
-            if separator and value.strip() and key.strip() not in cpu_fields:
-                cpu_fields[key.strip()] = value.strip()
+        cpu_fields = {
+            key.strip(): value.strip()
+            for line in cpuinfo.splitlines()
+            for key, separator, value in [line.partition(":")]
+            if separator and value.strip()
+        }
         cpu_model = next(
             (
                 cpu_fields[key]
@@ -179,9 +429,7 @@ def inspect_live_host(
         )
         if not affinity:
             raise CampaignRunError("Linux CPU affinity is empty")
-        architecture = (
-            platform.machine() if machine_reader is None else machine_reader()
-        )
+        architecture = platform.machine() if machine_reader is None else machine_reader()
         os_name = release_fields.get("NAME", "")
         os_version = release_fields.get("VERSION_ID", "")
         if not all((cpu_model, architecture, os_name, os_version, kernel_release)):
@@ -199,4397 +447,2340 @@ def inspect_live_host(
     )
 
 
-def verify_live_host(
-    expected: dict[str, Any],
-    inspector: Callable[[], dict[str, Any]] = inspect_live_host,
+def verify_live_identity(
+    expected: dict[str, Any], *, inspector: Callable[[], dict[str, Any]]
 ) -> dict[str, Any]:
     actual = inspector()
     if actual != expected:
         raise CampaignRunError(
-            f"host identity mismatch: expected={expected} actual={actual}"
+            f"live identity mismatch: expected={expected} actual={actual}"
         )
     return actual
 
 
-def _parallel_environment_keys(environment: dict[str, str]) -> set[str]:
+def verify_live_host(
+    expected: dict[str, Any],
+    inspector: Callable[[], dict[str, Any]] = inspect_live_host,
+) -> dict[str, Any]:
+    try:
+        return verify_live_identity(expected, inspector=inspector)
+    except CampaignRunError as error:
+        raise CampaignRunError(str(error).replace("live identity", "host identity")) from error
+
+
+def _ambient_environment_keys(environment: dict[str, str]) -> set[str]:
     return {
         key
         for key in environment
-        if key.startswith(("OMP_", "KMP_", "GOMP_"))
+        if key.startswith(_UNDECLARED_RUNTIME_PREFIXES)
+        or key in _UNDECLARED_RUNTIME_VARIABLES
         or key in _AMBIENT_BUILD_VARIABLES
         or key in _UNSAFE_LOADER_VARIABLES
-        or key.startswith(("LD_", "DYLD_"))
-        or key.startswith("CMAKE_")
-        or key.startswith(("CCC_", "CLANG_", "GCC_"))
-        or _is_captured_toolchain_variable(key)
+        or key.startswith(("LD_", "DYLD_", "NIX_", "CMAKE_", "CCC_", "CLANG_", "GCC_"))
     }
 
 
 def campaign_environment(
     inherited: dict[str, str],
-    requested_threads: int | None,
+    executor: dict[str, Any],
+    declared: dict[str, Any] | None = None,
     toolchain_environment: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    declared = {} if toolchain_environment is None else dict(toolchain_environment)
-    if any(not _is_captured_toolchain_variable(key) for key in declared):
-        raise CampaignRunError("toolchain environment contains an unsupported variable")
-    mismatched = {
-        key for key in declared if inherited.get(key) not in (None, declared[key])
-    }
-    unexpected = _parallel_environment_keys(inherited) - set(declared)
-    if unexpected or mismatched:
+    recorded = toolchain_environment or {}
+    if any(not key.startswith("NIX_") for key in recorded):
+        raise CampaignRunError("recorded toolchain environment has unsupported variables")
+    mismatched = {key for key, value in recorded.items() if inherited.get(key) not in (None, value)}
+    unexpected = (_ambient_environment_keys(inherited) - set(recorded)) | mismatched
+    if unexpected:
         raise CampaignRunError(
-            "inherited campaign environment is not clean: "
-            f"{sorted(unexpected | mismatched)}"
+            f"inherited campaign environment is not clean: {sorted(unexpected)}"
         )
-    result = {key: value for key, value in inherited.items() if key not in declared}
-    result.update(declared)
-    result["OMP_DYNAMIC"] = "FALSE"
-    if requested_threads is not None:
-        if requested_threads < 1:
-            raise CampaignRunError("requested thread count must be positive")
-        result["OMP_NUM_THREADS"] = str(requested_threads)
+    try:
+        expected = contract.canonical_run_environment(executor)
+    except contract.ValidationError as error:
+        raise CampaignRunError(str(error)) from error
+    if declared is not None and declared != expected:
+        raise CampaignRunError("declared campaign environment disagrees with executor")
+    # Executables and tools are passed by absolute path. Deliberately do not
+    # copy PATH, locale, loader, compiler, allocator, or ambient runtime state.
+    return dict(expected["variables"])
+
+
+def _recorded_toolchain_environment(manifest: dict[str, Any]) -> dict[str, str]:
+    """Authorize ambient wrapper controls while retaining closed child environments."""
+    result: dict[str, str] = {}
+    for build in manifest["builds"]:
+        for key, value in build["provenance"]["build"]["toolchain_provenance"]["environment"].items():
+            if key in result and result[key] != value:
+                raise CampaignRunError("campaign toolchain environments disagree")
+            result[key] = value
     return result
 
 
-def verify_campaign_environment(
-    environment: dict[str, str], requested_threads: int | None
-) -> None:
-    expected = {"OMP_DYNAMIC": "FALSE"}
-    if requested_threads is not None:
-        expected["OMP_NUM_THREADS"] = str(requested_threads)
-    observed = {
-        key: value
-        for key, value in environment.items()
-        if key.startswith(("OMP_", "KMP_", "GOMP_"))
-    }
-    if observed != expected:
-        if observed.get("OMP_NUM_THREADS") != expected.get("OMP_NUM_THREADS"):
-            raise CampaignRunError(
-                f"OMP_NUM_THREADS mismatch: expected={expected.get('OMP_NUM_THREADS')} "
-                f"actual={observed.get('OMP_NUM_THREADS')}"
-            )
-        raise CampaignRunError(
-            "unexpected OMP/KMP/GOMP environment: "
-            f"expected={expected} actual={observed}"
-        )
-
-
-def inspect_openmp_runtime_identity(
-    library: Path, *, platform_name: str | None = None
-) -> dict[str, str]:
-    resolved = library.resolve()
-    if not resolved.is_file():
-        raise CampaignRunError(f"OpenMP runtime is missing: {resolved}")
-    selected_platform = sys.platform if platform_name is None else platform_name
-    if selected_platform == "darwin":
-        if resolved.name != "libomp.dylib":
-            raise CampaignRunError(f"OpenMP runtime version is invalid: {resolved}")
-        name = "libomp"
-        version_match = next(
-            (
-                re.search(r"(?:^|[-_])(?:openmp|libomp)-?([0-9]+(?:\.[0-9]+)+)", part)
-                for part in reversed(resolved.parts[:-1])
-                if re.search(r"(?:^|[-_])(?:openmp|libomp)-?([0-9]+(?:\.[0-9]+)+)", part)
-            ),
-            None,
-        )
-        if version_match is None:
-            # Homebrew keeps the bare version as the directory after Cellar/libomp.
-            version_match = next(
-                (re.fullmatch(r"([0-9]+(?:\.[0-9]+)+(?:_[0-9]+)?)", part) for part in reversed(resolved.parts[:-1]) if re.fullmatch(r"[0-9]+(?:\.[0-9]+)+(?:_[0-9]+)?", part)),
-                None,
-            )
-        if version_match is None:
-            raise CampaignRunError(f"OpenMP runtime version cannot be derived from {resolved}")
-        version = version_match.group(1).replace("_", ".")
-    elif selected_platform.startswith("linux"):
-        match = re.fullmatch(
-            r"(lib(?:gomp|omp))\.so(?:\.(\d+(?:\.\d+)*))?", resolved.name
-        )
-        if match is None:
-            raise CampaignRunError(
-                f"Linux OpenMP runtime identity is invalid: {resolved}"
-            )
-        name, version = match.groups()
-        if version is None:
-            version_match = next(
-                (re.search(r"(?:^|[-_])(?:openmp|libomp|gcc)-?([0-9]+(?:\.[0-9]+)+)", part) for part in reversed(resolved.parts[:-1]) if re.search(r"(?:^|[-_])(?:openmp|libomp|gcc)-?([0-9]+(?:\.[0-9]+)+)", part)),
-                None,
-            )
-            if version_match is None:
-                raise CampaignRunError(f"OpenMP runtime version cannot be derived from {resolved}")
-            version = version_match.group(1)
-    else:
-        raise CampaignRunError(
-            f"OpenMP runtime inspection is unsupported on {selected_platform}"
-        )
-    return {
-        "name": name,
-        "version": version,
-        "absolute_path": str(resolved),
-        "sha256": _sha256_file(resolved),
-    }
-
-
-def inspect_dependency_provenance(build: dict[str, Any]) -> dict[str, Any]:
-    """Rehash every declared dependency input under its ordered prefix root."""
-
-    expected = build["dependency_provenance"]
-    roots = expected["roots"]
-    root_map = {record["id"]: Path(record["absolute_path"]) for record in roots}
-    if list(root_map) != [record["id"] for record in roots]:
-        raise CampaignRunError("dependency root identifiers are not unique")
-    files: list[dict[str, str]] = []
-    for record in expected["identity_files"]:
-        relative = Path(record["path"])
-        if relative.is_absolute() or ".." in relative.parts:
-            raise CampaignRunError("dependency identity path escapes its root")
-        try:
-            path = root_map[record["root_id"]] / relative
-        except KeyError as error:
-            raise CampaignRunError("dependency identity uses an unknown root") from error
-        if not path.is_file():
-            raise CampaignRunError(f"dependency identity file is missing: {path}")
-        files.append({**record, "sha256": _sha256_file(path)})
-    payload = {"roots": roots, "identity_files": files}
-    return {**payload, "canonical_sha256": _canonical_sha256(payload)}
-
-
-def verify_dependency_provenance(
-    build: dict[str, Any],
-    inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_dependency_provenance,
-) -> dict[str, Any]:
-    actual = inspector(build)
-    expected = build["dependency_provenance"]
-    if actual != expected or actual["canonical_sha256"] != build["dependency_set_sha256"]:
-        raise CampaignRunError(
-            f"dependency provenance mismatch: expected={expected} actual={actual}"
-        )
-    return actual
-
-
-def inspect_toolchain_provenance(build: dict[str, Any]) -> dict[str, Any]:
-    """Rehash invoked wrappers, resolved compilers, and wrapper support inputs."""
-
-    expected = build["toolchain_provenance"]
-    compilers: dict[str, Any] = {}
-    for language, record in expected["compilers"].items():
-        checked = dict(record)
-        for path_key, hash_key in (
-            ("invoked_path", "invoked_sha256"),
-            ("resolved_path", "resolved_sha256"),
-        ):
-            path = Path(record[path_key])
-            if not path.is_file():
-                raise CampaignRunError(f"{language} compiler input is missing: {path}")
-            checked[hash_key] = _sha256_file(path)
-        for group in ("configuration_files", "support_files"):
-            checked[group] = [
-                {"absolute_path": item["absolute_path"], "sha256": _sha256_file(Path(item["absolute_path"]))}
-                for item in record[group]
-            ]
-        compilers[language] = checked
-    environment = dict(expected["environment"])
-    payload = {"environment": environment, "compilers": compilers}
-    return {
-        **payload,
-        "environment_sha256": _canonical_sha256(environment),
-        "canonical_sha256": _canonical_sha256(payload),
-    }
-
-
-def verify_toolchain_provenance(
-    build: dict[str, Any],
-    inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_toolchain_provenance,
-) -> dict[str, Any]:
-    actual = inspector(build)
-    if actual != build["toolchain_provenance"]:
-        raise CampaignRunError("toolchain provenance mismatch")
-    return actual
-
-
-def _git_output(repository: Path, arguments: list[str], *, binary: bool = False) -> Any:
+def _measurement_tool_version(path: Path) -> bytes:
     try:
         completed = subprocess.run(
-            ["git", *arguments], cwd=repository, check=True,
-            capture_output=True, text=not binary,
-        )
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise CampaignRunError(f"cannot inspect git repository: {error}") from error
-    return completed.stdout if binary else completed.stdout.strip()
-
-
-def _verify_host_toolchain_environment(
-    *,
-    host: dict[str, Any],
-    build: dict[str, Any],
-    host_inspector: Callable[[], dict[str, Any]],
-    dependency_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_dependency_provenance,
-    toolchain_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_toolchain_provenance,
-    inherited_environment: dict[str, str] | None,
-) -> None:
-    """Recheck the live host, sanitized environment, and pinned toolchain."""
-
-    verify_live_host(host, host_inspector)
-    campaign_environment(
-        dict(os.environ) if inherited_environment is None else inherited_environment,
-        None,
-        build["toolchain_provenance"]["environment"],
-    )
-    verify_dependency_provenance(build, dependency_inspector)
-    verify_toolchain_provenance(build, toolchain_inspector)
-
-
-def validate_canonical_corpus_contract(
-    document: dict[str, Any],
-    *,
-    sha256: str,
-    byte_count: int,
-    expected: dict[str, Any] = CANONICAL_CORPUS,
-) -> dict[str, Any]:
-    try:
-        case_ids = [item["case_id"] for item in document["cases"]]
-        observed = {
-            "sha256": sha256,
-            "bytes": byte_count,
-            "schema_version": document["schema_version"],
-            "profile": document["campaign_profile"],
-            "seed": document["seed"],
-            "case_count": len(case_ids),
-            "ordered_case_ids_sha256": hashlib.sha256(
-                json.dumps(case_ids, separators=(",", ":")).encode()
-            ).hexdigest(),
-        }
-    except (KeyError, TypeError) as error:
-        raise CampaignRunError(f"canonical corpus is malformed: {error}") from error
-    if observed["ordered_case_ids_sha256"] != expected[
-        "ordered_case_ids_sha256"
-    ]:
-        raise CampaignRunError(
-            "canonical corpus ordered case IDs disagree with the pinned method"
-        )
-    expected_observed = {key: expected[key] for key in observed}
-    if observed != expected_observed:
-        raise CampaignRunError(
-            "canonical corpus mismatch: "
-            f"expected={expected_observed} actual={observed}"
-        )
-    return observed
-
-
-def _tracked_file_matches_head(repository: Path, relative: str, path: Path) -> bool:
-    try:
-        head = subprocess.run(
-            ["git", "show", f"HEAD:{relative}"],
-            cwd=repository,
-            check=True,
+            [str(path), "--version"],
+            check=False,
             capture_output=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise CampaignRunError(
-            f"tracked reference is absent from qsvt-paper HEAD: {relative}"
-        ) from error
-    return head == path.read_bytes()
+            env={"LC_ALL": "C"},
+        )
+    except OSError as error:
+        raise CampaignRunError(f"cannot execute measurement tool: {error}") from error
+    if completed.returncode != 0 or completed.stderr:
+        raise CampaignRunError("measurement tool version probe failed")
+    return bytes(completed.stdout)
 
 
-def inspect_qsvt_paper_snapshot(
-    repository: str | Path,
+def attest_measurement_tool(
+    tool: dict[str, Any],
     *,
-    corpus_path: str | Path,
-    expected_commit: str = QSVT_PAPER_COMMIT,
-    tracked_reference_paths: list[Path] | None = None,
+    version_runner: Callable[[Path], bytes] = _measurement_tool_version,
 ) -> dict[str, Any]:
-    root = Path(repository).resolve()
-    actual_root = Path(_git_output(root, ["rev-parse", "--show-toplevel"])).resolve()
-    if root != actual_root:
-        raise CampaignRunError("qsvt-paper path is not the canonical repository root")
-    commit = _git_output(root, ["rev-parse", "HEAD"])
-    if commit != expected_commit:
-        raise CampaignRunError(
-            f"qsvt-paper commit mismatch: expected={expected_commit} actual={commit}"
-        )
-    corpus = Path(corpus_path).resolve()
+    """Re-attest one manifest-declared GNU Time executable and version bytes."""
+
+    path = Path(tool["absolute_path"])
+    resolved = Path(tool["resolved_path"])
+    if not path.is_absolute() or not resolved.is_absolute():
+        raise CampaignRunError("measurement tool paths must be absolute")
     try:
-        corpus_relative = corpus.relative_to(root).as_posix()
-    except ValueError as error:
-        raise CampaignRunError("canonical corpus is outside qsvt-paper") from error
-    if not corpus.is_file():
-        raise CampaignRunError("canonical corpus is missing")
-    tracked_check = subprocess.run(
-        ["git", "ls-files", "--error-unmatch", corpus_relative],
-        cwd=root,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if tracked_check.returncode == 0:
-        raise CampaignRunError("canonical corpus must be the pinned untracked input")
-    tracked = tracked_reference_paths or [
-        root / QSVT_PAPER_SNAPSHOT_DIRECTORY / "cpp_results.jsonl",
-        root / QSVT_PAPER_SNAPSHOT_DIRECTORY / "python_results.jsonl",
-    ]
-    records = []
-    for path in tracked:
-        resolved = Path(path).resolve()
-        try:
-            relative = resolved.relative_to(root).as_posix()
-        except ValueError as error:
-            raise CampaignRunError("tracked reference is outside qsvt-paper") from error
-        if not resolved.is_file() or not _tracked_file_matches_head(root, relative, resolved):
-            raise CampaignRunError(f"tracked reference is dirty: {relative}")
-        records.append(
-            {
-                "path": relative,
-                "sha256": _sha256_file(resolved),
-                "bytes": resolved.stat().st_size,
-            }
-        )
-    status = _git_output(
-        root, ["status", "--porcelain=v1", "--untracked-files=all"], binary=True
-    ).decode()
-    status_records: list[dict[str, Any]] = []
-    allowed_untracked = {corpus_relative}
-    for line in status.splitlines():
-        if not line.startswith("?? ") or line[3:] not in allowed_untracked:
-            raise CampaignRunError(f"unexpected qsvt-paper dirty path: {line}")
-        relative = line[3:]
-        path = root / relative
-        if not path.is_file():
-            raise CampaignRunError(f"qsvt-paper dirty path is not a file: {relative}")
-        status_records.append(
-            {
-                "status": "untracked",
-                "path": relative,
-                "sha256": _sha256_file(path),
-                "bytes": path.stat().st_size,
-            }
-        )
-    status_records.sort(key=lambda item: item["path"])
-    return {
-        "repository_root": str(root),
-        "git_commit": commit,
-        "repository_dirty": bool(status.splitlines()),
-        "repository_status": status_records,
-        "input_files_dirty": False,
-        "access_mode": "read_only",
-        "tracked_reference_files": records,
-        "untracked_corpus": {
-            "path": corpus_relative,
-            "sha256": _sha256_file(corpus),
-            "bytes": corpus.stat().st_size,
-            "git_tracked": False,
-        },
-    }
-
-
-def _snapshot_corpus_path(corpus: dict[str, Any]) -> Path:
-    """Resolve the recorded corpus identity inside its pinned repository."""
-
-    recorded_path = corpus["path"]
-    record_path = Path(recorded_path)
-    if record_path.is_absolute():
-        raise CampaignRunError("corpus record path must be repository-relative")
-    if recorded_path != record_path.as_posix():
-        raise CampaignRunError("corpus record path is not canonical")
-    recorded_untracked_path = corpus["snapshot"]["untracked_corpus"]["path"]
-    if record_path.as_posix() != recorded_untracked_path:
-        raise CampaignRunError(
-            "corpus record path disagrees with the pinned snapshot input"
-        )
-    repository = Path(corpus["snapshot"]["repository_root"]).resolve()
-    resolved = (repository / record_path).resolve()
-    try:
-        relative = resolved.relative_to(repository)
-    except ValueError as error:
-        raise CampaignRunError("canonical corpus is outside qsvt-paper") from error
-    if relative.as_posix() != record_path.as_posix():
-        raise CampaignRunError("corpus record path is not canonical")
-    return resolved
-
-
-def _inspect_run_snapshot(
-    manifest_path: str | Path,
-    snapshot_inspector: Callable[..., dict[str, Any]],
-) -> tuple[Path, dict[str, Any], Path, dict[str, Any], str]:
-    """Verify the declared snapshot before full validation reads its corpus."""
-
-    manifest_file = Path(manifest_path).resolve()
-    try:
-        manifest_bytes = manifest_file.read_bytes()
-        document = json.loads(
-            manifest_bytes,
-            object_pairs_hook=contract._strict_object,
-        )
-    except (OSError, json.JSONDecodeError, contract.ValidationError) as error:
-        raise CampaignRunError(f"invalid campaign manifest: {error}") from error
-    if not isinstance(document, dict) or set(document) != contract._MANIFEST_KEYS:
-        raise CampaignRunError("campaign manifest has unexpected top-level keys")
-    corpus = document.get("corpus")
-    if not isinstance(corpus, dict) or set(corpus) != contract._CORPUS_KEYS:
-        raise CampaignRunError("campaign manifest has invalid corpus metadata")
-    snapshot_record = corpus.get("snapshot")
+        live_resolved = path.resolve(strict=True)
+    except OSError as error:
+        raise CampaignRunError(f"cannot inspect measurement tool: {error}") from error
     if (
-        not isinstance(snapshot_record, dict)
-        or set(snapshot_record) != contract._SNAPSHOT_KEYS
+        not live_resolved.is_file()
+        or not os.access(path, os.X_OK)
+        or live_resolved != resolved
     ):
-        raise CampaignRunError("campaign manifest has invalid snapshot metadata")
-    repository_root = snapshot_record.get("repository_root")
-    if not isinstance(repository_root, str):
-        raise CampaignRunError("snapshot repository root must be a string")
+        raise CampaignRunError(
+            "measurement tool path does not resolve to the declared executable"
+        )
+    if (
+        _sha256_file(live_resolved, "measurement tool binary")
+        != tool["binary_sha256"]
+    ):
+        raise CampaignRunError("measurement tool binary SHA-256 mismatch")
+    version_output = version_runner(path)
+    if not isinstance(version_output, bytes) or not version_output.endswith(b"\n"):
+        raise CampaignRunError("measurement tool version output is malformed")
+    if hashlib.sha256(version_output).hexdigest() != tool["version_output_sha256"]:
+        raise CampaignRunError("measurement tool version output SHA-256 mismatch")
     try:
-        corpus_path = _snapshot_corpus_path(corpus)
-    except (KeyError, TypeError) as error:
-        raise CampaignRunError("campaign manifest has invalid corpus path") from error
-    snapshot = snapshot_inspector(
-        repository_root,
-        corpus_path=corpus_path,
-        expected_commit=QSVT_PAPER_COMMIT,
-    )
-    if snapshot != snapshot_record:
-        raise CampaignRunError("qsvt-paper snapshot disagrees with manifest")
-    return (
-        manifest_file,
-        document,
-        corpus_path,
-        snapshot,
-        hashlib.sha256(manifest_bytes).hexdigest(),
-    )
+        first_line = version_output.decode("utf-8").splitlines()[0]
+    except (UnicodeDecodeError, IndexError) as error:
+        raise CampaignRunError("measurement tool version output is malformed") from error
+    if first_line != tool["version"]:
+        raise CampaignRunError("measurement tool version mismatch")
+    return tool
 
 
-@dataclass(frozen=True)
-class BuildLocation:
-    stamp_path: Path
-    build_directory: Path
-    executable: Path
-    baseline_install_prefix: Path | None
+def _canonical_cpu_affinity(cpus: set[int]) -> str:
+    ordered = sorted(cpus)
+    groups: list[str] = []
+    start = previous = ordered[0]
+    for cpu in ordered[1:]:
+        if cpu == previous + 1:
+            previous = cpu
+            continue
+        groups.append(str(start) if start == previous else f"{start}-{previous}")
+        start = previous = cpu
+    groups.append(str(start) if start == previous else f"{start}-{previous}")
+    return "cpu-set:" + ",".join(groups)
 
 
-@dataclass(frozen=True)
-class RunContext:
-    manifest_path: Path
-    manifest: dict[str, Any]
-    configuration: dict[str, Any]
-    corpus_path: Path
-    harness: Path
-    build_directory: Path
-    baseline_install_prefix: Path | None
-    build_stamp: Path
-    build_stamp_sha256: str
-    compile_contract_index: Path
-    compile_contract_index_sha256: str
-    output: Path
-    environment: dict[str, str]
-    qsvt_paper_snapshot: dict[str, Any]
+def parse_cpu_affinity(value: str) -> set[int]:
+    """Parse and require the canonical Linux ``cpu-set:`` representation."""
 
-
-@dataclass(frozen=True)
-class BuildContext:
-    manifest_path: Path
-    manifest: dict[str, Any]
-    configuration: dict[str, Any]
-    implementation_source: Path
-    method_source: Path
-
-
-def _canonical_sha256(value: Any) -> str:
-    encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def build_identity_sha256(
-    manifest: dict[str, Any], configuration: dict[str, Any]
-) -> str:
-    """Bind a compiled harness to one complete manifest configuration."""
-
-    identity = {
-        "schema_version": manifest["schema_version"],
-        "campaign_id": manifest["campaign_id"],
-        "configuration": configuration,
-        "source_commits": manifest["source_commits"],
-        "method": configuration["provenance"]["method"],
+    try:
+        ranges = contract.parse_cpu_affinity_ranges(value)
+    except contract.ValidationError as error:
+        raise CampaignRunError(str(error)) from error
+    cpus = {
+        cpu
+        for first, last in ranges
+        for cpu in range(first, last + 1)
     }
-    return _canonical_sha256(identity)
+    if value != _canonical_cpu_affinity(cpus):
+        raise CampaignRunError("affinity CPU set is not canonical")
+    return cpus
 
 
-def _sha256_file(path: Path) -> str:
+def attest_cpu_affinity(
+    value: str,
+    *,
+    affinity_reader: Callable[[], set[int]] | None = None,
+) -> set[int]:
+    """Require the declared Linux CPU set to fit the live allocation."""
+
+    requested = parse_cpu_affinity(value)
+    if affinity_reader is None:
+        if not hasattr(os, "sched_getaffinity"):
+            raise CampaignRunError("CPU affinity attestation is unavailable")
+        affinity_reader = lambda: set(os.sched_getaffinity(0))
+    available = affinity_reader()
+    if not available or not requested <= available:
+        raise CampaignRunError(
+            "declared affinity is outside the live process CPU allocation"
+        )
+    return requested
+
+
+def _sha256_file(path: Path, label: str) -> str:
     digest = hashlib.sha256()
     try:
         with path.open("rb") as source:
+            metadata = os.fstat(source.fileno())
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_size <= 0
+                or metadata.st_size > _MAXIMUM_SCIENTIFIC_FILE_BYTES
+            ):
+                raise CampaignRunError(
+                    f"{label} must be a non-empty bounded regular file"
+                )
             for block in iter(lambda: source.read(1024 * 1024), b""):
                 digest.update(block)
+    except CampaignRunError:
+        raise
     except OSError as error:
-        raise CampaignRunError(f"cannot hash {path}: {error}") from error
+        raise CampaignRunError(f"cannot read {label} {path}: {error}") from error
     return digest.hexdigest()
 
 
-def _sha256_tree(path: Path) -> str:
-    digest = hashlib.sha256()
-    try:
-        files = sorted(item for item in path.rglob("*") if item.is_file())
-        if not files:
-            raise CampaignRunError(f"package directory is empty: {path}")
-        for item in files:
-            relative = item.relative_to(path).as_posix()
-            digest.update(relative.encode())
-            digest.update(b"\0")
-            digest.update(item.read_bytes())
-    except OSError as error:
-        raise CampaignRunError(f"cannot hash package directory {path}: {error}") from error
-    return digest.hexdigest()
+def verify_build_artifacts(
+    build: dict[str, Any], *, binary: Path, build_stamp: Path
+) -> None:
+    if _sha256_file(binary, "binary") != build["binary_sha256"]:
+        raise CampaignRunError("binary SHA-256 disagrees with manifest build")
+    if _sha256_file(build_stamp, "build stamp") != build["build_stamp_sha256"]:
+        raise CampaignRunError("build-stamp SHA-256 disagrees with manifest build")
 
 
-def _sha256_paths(paths: list[Path]) -> str:
-    digest = hashlib.sha256()
-    for path in sorted(item.resolve() for item in paths):
-        if not path.is_file():
-            raise CampaignRunError(f"package identity file is missing: {path}")
-        digest.update(str(path).encode())
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-    return digest.hexdigest()
+def attest_measurement_contract(
+    value: Any, build: dict[str, Any]
+) -> dict[str, Any]:
+    """Validate allocator/instrumentation evidence and rehash named libraries."""
 
-
-def _atomic_write_text(destination: Path, content: str) -> None:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary_name: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=destination.parent,
-            prefix=f".{destination.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary:
-            temporary_name = temporary.name
-            temporary.write(content)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        os.replace(temporary_name, destination)
-        directory = os.open(destination.parent, os.O_RDONLY)
+    measurement = _exact_object(
+        value, _MEASUREMENT_CONTRACT_KEYS, "build stamp.measurement_contract"
+    )
+    if measurement["instrumentation_kind"] != build["instrumentation_kind"]:
+        raise CampaignRunError("build stamp instrumentation kind disagrees with manifest")
+    allocator = _exact_object(
+        measurement["allocator"], _ALLOCATOR_KEYS, "build stamp allocator"
+    )
+    if allocator["schema_version"] != "nlft-allocator-1":
+        raise CampaignRunError("build stamp allocator schema is unsupported")
+    if allocator["kind"] not in {"system", "jemalloc", "tcmalloc", "mimalloc"}:
+        raise CampaignRunError("build stamp allocator kind is unsupported")
+    for key in ("provider", "version"):
+        _nonempty_string(allocator[key], f"build stamp allocator.{key}")
+    configuration = allocator["configuration"]
+    if not isinstance(configuration, dict):
+        raise CampaignRunError("build stamp allocator.configuration must be an object")
+    for key, item in configuration.items():
+        _nonempty_string(key, "build stamp allocator.configuration key")
+        _nonempty_string(item, f"build stamp allocator.configuration.{key}")
+    library = allocator["library"]
+    if allocator["kind"] == "system":
+        if library is not None:
+            raise CampaignRunError("system allocator must not name a library")
+    else:
+        library = _exact_object(
+            library, _ALLOCATOR_LIBRARY_KEYS, "build stamp allocator.library"
+        )
+        library_path = Path(
+            _nonempty_string(
+                library["absolute_path"], "build stamp allocator.library.absolute_path"
+            )
+        )
+        if not library_path.is_absolute():
+            raise CampaignRunError("allocator library path must be absolute")
         try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    except OSError as error:
-        if temporary_name is not None:
-            Path(temporary_name).unlink(missing_ok=True)
-        raise CampaignRunError(f"cannot publish {destination}: {error}") from error
-
-
-_SEMANTIC_FLAG_PREFIXES = (
-    "-O",
-    "-std=",
-    "-mmacosx-version-min=",
-    "-g",
-    "-f",
-    "-m",
-    "-stdlib=",
-    "-nostdinc",
-    "-pthread",
-    "-pipe",
-)
-_NON_SEMANTIC_FLAG_PREFIXES = (
-    "-fcolor-diagnostics",
-    "-fno-color-diagnostics",
-    "-fdiagnostics-",
-    "-fansi-escape-codes",
-)
-
-_BASELINE_PROJECT_INCLUDE_LAYOUT = (
-    ("-I", "harness", "."),
-    ("-isystem", "install", "include/quest_qsvt"),
-    ("-isystem", "install", "include/quest_qsvt/third_party"),
-    ("-isystem", "install", "include/quest_qsvt/utilities"),
-    ("-isystem", "install", "include/quest_qsvt/qsp_tools"),
-    ("-isystem", "install", "include/quest_qsvt/intervals"),
-    ("-isystem", "install", "include/quest_qsvt/qsvt_tools"),
-    ("-isystem", "install", "include"),
-)
-_CANDIDATE_PROJECT_INCLUDE_LAYOUT = (
-    ("-I", "harness", "."),
-    ("-I", "build", "configured_files/include"),
-    ("-I", "source", "src/utils/include"),
-    ("-I", "source", "src/qsp_tools/solvers/include"),
-    ("-I", "source", "src/qsp_tools/utils/include"),
-    ("-I", "build", "src/qsp_tools/utils/include"),
-    ("-I", "source", "src/intervals/include"),
-    ("-I", "source", "src/qsp_tools/conventions/include"),
-    ("-I", "source", "src/qsvt_tools/include"),
-)
-
-
-def validate_compile_argv(
-    argv: list[str],
-    *,
-    expected_release_flags: list[str],
-    expected_compiler: Path,
-    openmp_enabled: bool,
-) -> dict[str, Any]:
-    """Reject any compile command whose effective semantics drift."""
-
-    if not argv:
-        raise CampaignRunError("compile command is empty")
-    observed_compiler = Path(argv[0]).resolve()
-    expected_compiler = expected_compiler.resolve()
-    if observed_compiler != expected_compiler:
-        raise CampaignRunError(
-            f"compiler mismatch: expected={expected_compiler} actual={observed_compiler}"
-        )
-    semantic: list[str] = []
-    definitions: list[str] = []
-    include_search: list[list[str]] = []
-    forced_inputs: list[list[str]] = []
-    diagnostics: list[str] = []
-    dependency_options: list[list[str]] = []
-    source: str | None = None
-    output: str | None = None
-    compile_only = False
-    index = 1
-    while index < len(argv):
-        token = argv[index]
-        if token.startswith("@"):
+            resolved_library = library_path.resolve(strict=True)
+        except OSError as error:
             raise CampaignRunError(
-                "compile response files must be expanded and verified before validation"
-            )
-        if token.startswith(_NON_SEMANTIC_FLAG_PREFIXES):
-            index += 1
-            continue
-        if token in {"-D", "-U"}:
-            if index + 1 >= len(argv):
-                raise CampaignRunError(f"compile flag {token} has no value")
-            value = argv[index + 1]
-            definitions.append(value if token == "-D" else f"U:{value}")
-            if value == "NDEBUG":
-                semantic.extend([token, value])
-            index += 2
-            continue
-        if token.startswith("-D") and len(token) > 2:
-            value = token[2:]
-            definitions.append(value)
-            if value == "NDEBUG":
-                semantic.append(token)
-            index += 1
-            continue
-        if token.startswith("-U") and len(token) > 2:
-            value = token[2:]
-            definitions.append(f"U:{value}")
-            if value == "NDEBUG":
-                semantic.append(token)
-            index += 1
-            continue
-        include_kind: str | None = None
-        include_value: str | None = None
-        for prefix in ("-isystem", "-iquote", "-idirafter", "-iframework", "-I", "-F"):
-            if token == prefix:
-                if index + 1 >= len(argv):
-                    raise CampaignRunError(f"compile flag {token} has no value")
-                include_kind = prefix
-                include_value = argv[index + 1]
-                index += 2
-                break
-            if token.startswith(prefix) and len(token) > len(prefix):
-                include_kind = prefix
-                include_value = token[len(prefix) :]
-                index += 1
-                break
-        if include_kind is not None:
-            include_search.append([include_kind, include_value or ""])
-            continue
-        if token in {"-include", "-include-pch", "-imacros"}:
-            if index + 1 >= len(argv):
-                raise CampaignRunError(f"compile flag {token} has no value")
-            forced_inputs.append([token, argv[index + 1]])
-            index += 2
-            continue
-        if token in {
-            "-arch",
-            "-target",
-            "--target",
-            "-isysroot",
-            "--sysroot",
-            "-resource-dir",
-            "-B",
-            "-mllvm",
-            "-Xclang",
-            "-Xpreprocessor",
-            "-x",
-        }:
-            if index + 1 >= len(argv):
-                raise CampaignRunError(f"compile flag {token} has no value")
-            semantic.extend([token, argv[index + 1]])
-            index += 2
-            continue
-        if token in {"-MD", "-MMD", "-MP"}:
-            dependency_options.append([token])
-            index += 1
-            continue
-        if token in {"-MF", "-MT", "-MQ"}:
-            if index + 1 >= len(argv):
-                raise CampaignRunError(f"compile flag {token} has no value")
-            dependency_options.append([token, argv[index + 1]])
-            index += 2
-            continue
-        if token == "-c":
-            if compile_only:
-                raise CampaignRunError("compile command contains duplicate -c")
-            compile_only = True
-            index += 1
-            continue
-        if token == "-o":
-            if output is not None or index + 1 >= len(argv):
-                raise CampaignRunError("compile command has invalid -o")
-            output = argv[index + 1]
-            index += 2
-            continue
-        if token.startswith("-W"):
-            diagnostics.append(token)
-            index += 1
-            continue
-        if token == "-DNDEBUG" or token == "-UNDEBUG" or token.startswith(
-            _SEMANTIC_FLAG_PREFIXES
-        ):
-            semantic.append(token)
-            index += 1
-            continue
-        if token.startswith("-"):
-            raise CampaignRunError(f"unclassified compile option: {token}")
-        if source is not None:
-            raise CampaignRunError(f"unexpected positional compile argument: {token}")
-        source = token
-        index += 1
-    if not compile_only or source is None or output is None:
-        raise CampaignRunError("compile command must contain one input, -c, and -o")
-    openmp_indexes = {
-        index
-        for index, item in enumerate(semantic)
-        if item.startswith("-fopenmp")
-    }
-    openmp_indexes.update(
-        index - 1
-        for index in tuple(openmp_indexes)
-        if index > 0 and semantic[index - 1] == "-Xpreprocessor"
-    )
-    openmp_flags = [
-        item for index, item in enumerate(semantic) if index in openmp_indexes
-    ]
-    release = [item for index, item in enumerate(semantic) if index not in openmp_indexes]
-    if release != expected_release_flags:
-        raise CampaignRunError(
-            f"effective Release flags disagree: expected={expected_release_flags} "
-            f"actual={release}"
-        )
-    if openmp_enabled:
-        if openmp_flags not in (
-            ["-fopenmp"],
-            ["-fopenmp=libomp"],
-            ["-fopenmp=libgomp"],
-            ["-Xpreprocessor", "-fopenmp"],
-        ):
-            raise CampaignRunError("OpenMP build requires one supported compile-flag group")
-    elif openmp_flags:
-        raise CampaignRunError("OpenMP-off build contains an OpenMP compile flag")
-    return {
-        "argv_sha256": _canonical_sha256(argv),
-        "contract_version": "0.2.0",
-        "semantic_flags": semantic,
-        "effective_release_flags": release,
-        "openmp_flags": openmp_flags,
-        "definitions": definitions,
-        "include_search": include_search,
-        "forced_inputs": forced_inputs,
-        "diagnostics": diagnostics,
-        "dependency_options": dependency_options,
-        "operation": {"input": source, "output": output},
-    }
-
-
-def compare_compile_contracts(
-    stamps: dict[str, dict[str, Any]], *, expected_configuration_ids: list[str]
-) -> str:
-    """Require one identical normalized compile and link contract for every route."""
-
-    if set(stamps) != set(expected_configuration_ids) or len(stamps) != len(
-        expected_configuration_ids
-    ):
-        raise CampaignRunError("compile-contract configuration set is incomplete")
-    reference_id = expected_configuration_ids[0]
-    reference = stamps[reference_id]
-    if reference.get("configuration_id") != reference_id:
-        raise CampaignRunError("compile-contract stamp configuration mismatch")
-    try:
-        compile_contract = reference["compile"]["normalized_contract"]
-        link_contract = reference["link"]["normalized_contract"]
-    except (KeyError, TypeError) as error:
-        raise CampaignRunError("compile-contract stamp is incomplete") from error
-    expected_openmp = {
-        configuration_id: available
-        for configuration_id, available, _ in contract.CONFIGURATIONS
-    }
-    enabled_runtime: dict[str, Any] | None = None
-    for configuration_id in expected_configuration_ids[1:]:
-        stamp = stamps[configuration_id]
-        if stamp.get("configuration_id") != configuration_id:
-            raise CampaignRunError("compile-contract stamp configuration mismatch")
-        if stamp.get("compile", {}).get("normalized_contract") != compile_contract:
-            raise CampaignRunError(
-                f"compile contract differs for {configuration_id}"
-            )
-        if stamp.get("link", {}).get("normalized_contract") != link_contract:
-            raise CampaignRunError(f"link contract differs for {configuration_id}")
-    for configuration_id in expected_configuration_ids:
-        runtime = stamps[configuration_id].get("link", {}).get("openmp_runtime")
-        if not expected_openmp[configuration_id]:
-            if runtime is not None:
-                raise CampaignRunError(
-                    f"OpenMP runtime is present for disabled {configuration_id}"
-                )
-            continue
-        if not isinstance(runtime, dict):
-            raise CampaignRunError(
-                f"OpenMP runtime is missing for enabled {configuration_id}"
-            )
-        if enabled_runtime is None:
-            enabled_runtime = runtime
-        elif runtime != enabled_runtime:
-            raise CampaignRunError(
-                f"OpenMP runtime differs for enabled {configuration_id}"
-            )
-    return _canonical_sha256(
-        {
-            "compile": compile_contract,
-            "link": link_contract,
-            "openmp_runtime": enabled_runtime,
-        }
-    )
-
-
-def _attest_indexed_builds(
-    manifest_path: Path,
-    manifest: dict[str, Any],
-    build_locations: dict[str, BuildLocation],
-    build_stamp_verifier: Callable[..., dict[str, Any]] | None,
-) -> dict[str, dict[str, Any]]:
-    """Recompute every live input bound by each indexed build stamp."""
-
-    verifier = build_stamp_verifier or verify_build_stamp
-    configurations = {item["id"]: item for item in manifest["configurations"]}
-    expected_ids = [item[0] for item in contract.CONFIGURATIONS]
-    if set(build_locations) != set(expected_ids):
-        raise CampaignRunError("compile-contract configuration set is incomplete")
-    manifest_sha = _sha256_file(manifest_path)
-    stamps: dict[str, dict[str, Any]] = {}
-    for configuration_id in expected_ids:
-        configuration = configurations[configuration_id]
-        location = build_locations[configuration_id]
-        provenance = configuration["provenance"]
-        stamp = verifier(
-            location.stamp_path,
-            configuration_id=configuration_id,
-            executable=location.executable,
-            compiler=Path(provenance["compiler"]["cxx_executable"]),
-            c_compiler=Path(provenance["compiler"]["c_executable"]),
-            expected_compiler_identity={
-                key: provenance["compiler"][key]
-                for key in ("id", "version", "target")
-            },
-            compiler_identity_inspector=_compiler_identity,
-            compiler_configuration_discoverer=_compiler_configuration_files,
-            build_directory=location.build_directory,
-            baseline_install_prefix=location.baseline_install_prefix,
-            build_provenance=provenance["build"],
-            manifest_sha256=manifest_sha,
-            build_identity_sha256=build_identity_sha256(manifest, configuration),
-            expected_release_flags=provenance["build"]["release_flags"],
-            openmp_enabled=provenance["build"]["openmp_enabled"],
-            expected_openmp_runtime=provenance["runtime"]["openmp_runtime"],
-            expected_baseline_overlay=(
-                provenance["method"]["baseline_build_overlay"]
-                if configuration_id == "baseline"
-                else None
-            ),
-        )
-        if stamp.get("configuration_id") != configuration_id:
-            raise CampaignRunError("build stamp configuration mismatch")
-        if stamp.get("manifest_sha256") != manifest_sha:
-            raise CampaignRunError("build stamp manifest mismatch")
-        if stamp.get("build_identity_sha256") != build_identity_sha256(
-            manifest, configuration
-        ):
-            raise CampaignRunError("build stamp identity mismatch")
-        stamps[configuration_id] = stamp
-    return stamps
-
-
-def _build_location_record(location: BuildLocation) -> dict[str, Any]:
-    return {
-        "stamp": {
-            "absolute_path": str(location.stamp_path.resolve()),
-            "sha256": _sha256_file(location.stamp_path.resolve()),
-        },
-        "build_directory": str(location.build_directory.resolve()),
-        "executable": str(location.executable.resolve()),
-        "baseline_install_prefix": (
-            None
-            if location.baseline_install_prefix is None
-            else str(location.baseline_install_prefix.resolve())
-        ),
-    }
-
-
-def _build_location_from_record(record: dict[str, Any]) -> BuildLocation:
-    if set(record) != {
-        "stamp",
-        "build_directory",
-        "executable",
-        "baseline_install_prefix",
-    }:
-        raise CampaignRunError("compile-contract build location is malformed")
-    stamp = record["stamp"]
-    if not isinstance(stamp, dict) or set(stamp) != {"absolute_path", "sha256"}:
-        raise CampaignRunError("compile-contract stamp record is malformed")
-    stamp_path = Path(stamp["absolute_path"]).resolve()
-    if stamp != {
-        "absolute_path": str(stamp_path),
-        "sha256": _sha256_file(stamp_path),
-    }:
-        raise CampaignRunError("indexed build stamp changed")
-    install = record["baseline_install_prefix"]
-    return BuildLocation(
-        stamp_path=stamp_path,
-        build_directory=Path(record["build_directory"]).resolve(),
-        executable=Path(record["executable"]).resolve(),
-        baseline_install_prefix=(None if install is None else Path(install).resolve()),
-    )
-
-
-def publish_compile_contract_index(
-    *,
-    manifest_path: str | Path,
-    build_locations: dict[str, BuildLocation],
-    destination: str | Path,
-    build_stamp_verifier: Callable[..., dict[str, Any]] | None = None,
-    host_inspector: Callable[[], dict[str, Any]] = inspect_live_host,
-    dependency_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_dependency_provenance,
-    toolchain_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_toolchain_provenance,
-    inherited_environment: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    """Publish the all-route compile/link parity preflight as one immutable index."""
-
-    manifest_file, manifest = _load_validated_manifest(manifest_path)
-    baseline_provenance = manifest["configurations"][0]["provenance"]
-    _verify_host_toolchain_environment(
-        host=baseline_provenance["host"],
-        build=baseline_provenance["build"],
-        host_inspector=host_inspector,
-        dependency_inspector=dependency_inspector,
-        toolchain_inspector=toolchain_inspector,
-        inherited_environment=inherited_environment,
-    )
-    configuration_ids = [item[0] for item in contract.CONFIGURATIONS]
-    manifest_sha = _sha256_file(manifest_file)
-    stamps = _attest_indexed_builds(
-        manifest_file, manifest, build_locations, build_stamp_verifier
-    )
-    common_sha = compare_compile_contracts(
-        stamps, expected_configuration_ids=configuration_ids
-    )
-    _verify_host_toolchain_environment(
-        host=baseline_provenance["host"],
-        build=baseline_provenance["build"],
-        host_inspector=host_inspector,
-        dependency_inspector=dependency_inspector,
-        toolchain_inspector=toolchain_inspector,
-        inherited_environment=inherited_environment,
-    )
-    final_stamps = _attest_indexed_builds(
-        manifest_file, manifest, build_locations, build_stamp_verifier
-    )
-    if compare_compile_contracts(
-        final_stamps, expected_configuration_ids=configuration_ids
-    ) != common_sha:
-        raise CampaignRunError("normalized compile contract changed during preflight")
-    result = {
-        "schema_version": "0.1.0",
-        "manifest_sha256": manifest_sha,
-        "normalized_contract_sha256": common_sha,
-        "build_stamps": {
-            configuration_id: _build_location_record(
-                build_locations[configuration_id]
-            )
-            for configuration_id in configuration_ids
-        },
-    }
-    _atomic_write_text(
-        Path(destination).resolve(),
-        json.dumps(result, indent=2, sort_keys=True) + "\n",
-    )
-    return result
-
-
-def verify_compile_contract_index(
-    *,
-    index_path: str | Path,
-    manifest_path: str | Path,
-    configuration_id: str,
-    build_location: BuildLocation,
-    build_stamp_verifier: Callable[..., dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Recheck every indexed stamp and the current configuration binding."""
-
-    index = _load_object(Path(index_path).resolve(), "compile-contract index")
-    if set(index) != {
-        "schema_version",
-        "manifest_sha256",
-        "normalized_contract_sha256",
-        "build_stamps",
-    } or index.get("schema_version") != "0.1.0":
-        raise CampaignRunError("compile-contract index shape is invalid")
-    manifest_file = Path(manifest_path).resolve()
-    if index["manifest_sha256"] != _sha256_file(manifest_file):
-        raise CampaignRunError("compile-contract manifest changed")
-    records = index["build_stamps"]
-    expected_ids = [item[0] for item in contract.CONFIGURATIONS]
-    if set(records) != set(expected_ids):
-        raise CampaignRunError("compile-contract configuration set is incomplete")
-    build_locations = {
-        config_id: _build_location_from_record(records[config_id])
-        for config_id in expected_ids
-    }
-    if configuration_id not in records or build_locations[configuration_id] != BuildLocation(
-        stamp_path=build_location.stamp_path.resolve(),
-        build_directory=build_location.build_directory.resolve(),
-        executable=build_location.executable.resolve(),
-        baseline_install_prefix=(
-            None
-            if build_location.baseline_install_prefix is None
-            else build_location.baseline_install_prefix.resolve()
-        ),
-    ):
-        raise CampaignRunError("current build stamp is absent from compile-contract index")
-    manifest = _load_object(manifest_file, "campaign manifest")
-    stamps = _attest_indexed_builds(
-        manifest_file, manifest, build_locations, build_stamp_verifier
-    )
-    observed = compare_compile_contracts(
-        stamps, expected_configuration_ids=expected_ids
-    )
-    if observed != index["normalized_contract_sha256"]:
-        raise CampaignRunError("normalized compile contract changed")
-    return index
-
-
-def _path_role(value: str, roots: dict[str, Path]) -> tuple[str, str]:
-    candidate = Path(value)
-    if not candidate.is_absolute():
-        candidate = roots["build"] / candidate
-    candidate = candidate.resolve()
-    ordered_roles = ["harness", "build", "install", "source"] + (
-        ["dependencies"] if "dependencies" in roots else []
-    ) + sorted(
-        role for role in roots if role.startswith("dependency_")
-    )
-    for role in ordered_roles:
-        root = roots[role].resolve()
-        try:
-            relative = candidate.relative_to(root)
-        except ValueError:
-            continue
-        return role, relative.as_posix()
-    return "external", str(candidate)
-
-
-def _render_role_path(value: str, roots: dict[str, Path]) -> str:
-    role, relative = _path_role(value, roots)
-    label = {
-        "harness": "<HARNESS>",
-        "dependencies": "<DEPENDENCIES>",
-        "build": "<BUILD>",
-        "install": "<INSTALL>",
-        "source": "<SOURCE>",
-    }.get(role)
-    if role.startswith("dependency_"):
-        label = f"<{role.upper()}>"
-    if label is None:
-        return relative
-    return label if relative in ("", ".") else f"{label}/{relative}"
-
-
-def _dependency_roots(build: dict[str, Any]) -> dict[str, Path]:
-    """Return every ordered dependency prefix under its stable placeholder id."""
-
-    records = build["dependency_provenance"]["roots"]
-    roots = {record["id"]: Path(record["absolute_path"]) for record in records}
-    if list(roots) != [record["id"] for record in records]:
-        raise CampaignRunError("dependency root identifiers are not unique")
-    return roots
-
-
-_AUTODIFF_PROXY_DIRECTORY = "nlft_bench_external_autodiff_include"
-
-
-def _external_autodiff_proxy_identity(
-    path: str | Path, roots: dict[str, Path]
-) -> str | None:
-    """Validate the one-entry proxy and return its external dependency role."""
-
-    proxy = Path(path)
-    if not proxy.is_absolute():
-        proxy = roots["build"] / proxy
-    proxy = proxy.parent.resolve() / proxy.name
-    if proxy.name != _AUTODIFF_PROXY_DIRECTORY:
-        return None
-    if proxy.is_symlink() or not proxy.is_dir():
-        raise CampaignRunError("compile autodiff compatibility proxy is missing")
-    try:
-        proxy.relative_to(roots["build"].resolve())
-    except ValueError as error:
-        raise CampaignRunError(
-            "compile autodiff compatibility proxy is outside the build tree"
-        ) from error
-    entries = list(proxy.iterdir())
-    if len(entries) != 1 or entries[0].name != "autodiff" or not entries[0].is_symlink():
-        raise CampaignRunError("compile autodiff compatibility proxy inventory is invalid")
-    external_autodiff = entries[0].resolve()
-    if not (external_autodiff / "forward/dual.hpp").is_file():
-        raise CampaignRunError("compile autodiff compatibility target is invalid")
-    role, _ = _path_role(str(external_autodiff), roots)
-    if role != "dependencies" and not role.startswith("dependency_"):
-        raise CampaignRunError("compile autodiff compatibility target is unattested")
-    return _render_role_path(str(external_autodiff), roots)
-
-
-def normalize_compile_contract(
-    record: dict[str, Any],
-    *,
-    configuration_id: str,
-    expected_build_identity: str,
-    roots: dict[str, Path],
-) -> dict[str, Any]:
-    """Normalize only the declared API/build/path/OpenMP command differences."""
-
-    required_roots = {"harness", "source", "build", "install"}
-    dependency_roles = {
-        key for key in roots if key.startswith("dependency_") or key == "dependencies"
-    }
-    if not dependency_roles or set(roots) != required_roots | dependency_roles:
-        raise CampaignRunError("compile normalization roots are incomplete")
-    identity_prefix = "QUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256="
-    identity_values = [
-        item[len(identity_prefix) :]
-        for item in record["definitions"]
-        if item.startswith(identity_prefix)
-    ]
-    normalized_identity = [item.strip('\\""') for item in identity_values]
-    if normalized_identity != [expected_build_identity]:
-        raise CampaignRunError("compile build-identity definition mismatch")
-    api_definition = "QUEST_QSVT_BENCH_API_0_3=1"
-    has_api_definition = api_definition in record["definitions"]
-    if has_api_definition != (configuration_id == "baseline"):
-        raise CampaignRunError("compile API-generation definition mismatch")
-    autodiff_override_definition = (
-        "QUEST_QSVT_BENCH_EXTERNAL_AUTODIFF_OVERRIDE=1"
-    )
-    has_autodiff_override = autodiff_override_definition in record["definitions"]
-    if not has_autodiff_override:
-        raise CampaignRunError("compile autodiff compatibility override mismatch")
-    definitions = [
-        item
-        for item in record["definitions"]
-        if not item.startswith(identity_prefix)
-        and item not in {api_definition, autodiff_override_definition}
-    ]
-    if "H5_BUILT_AS_STATIC_LIB" in definitions:
-        raise CampaignRunError(
-            "HDF5 compile definition polluted the benchmark harness contract"
-        )
-    include_search: list[list[str]] = []
-    project_include_layout: list[tuple[str, str, str]] = []
-    project_placeholder_emitted = False
-    autodiff_override_paths: list[str] = []
-    for kind, value in record["include_search"]:
-        override_identity = (
-            _external_autodiff_proxy_identity(value, roots)
-            if kind == "-I"
-            else None
-        )
-        if override_identity is not None:
-            autodiff_override_paths.append(override_identity)
-            include_search.append(["-I_AUTODIFF_PROXY", override_identity])
-            continue
-        role, relative = _path_role(value, roots)
-        if role in {"harness", "source", "build", "install"}:
-            project_include_layout.append((kind, role, relative))
-            if not project_placeholder_emitted:
-                include_search.append(["-I", "<QUEST_QSVT_HEADERS>"])
-                project_placeholder_emitted = True
-            continue
-        if role not in dependency_roles:
-            raise CampaignRunError(
-                f"compile include is outside declared project/dependency roots: {value}"
-            )
-        include_search.append([kind, _render_role_path(value, roots)])
-    if len(autodiff_override_paths) != 1:
-        raise CampaignRunError("compile autodiff compatibility include mismatch")
-    expected_layout = (
-        _BASELINE_PROJECT_INCLUDE_LAYOUT
-        if configuration_id == "baseline"
-        else _CANDIDATE_PROJECT_INCLUDE_LAYOUT
-    )
-    if tuple(project_include_layout) != expected_layout:
-        raise CampaignRunError(
-            "project include layout disagrees with the API generation: "
-            f"expected={expected_layout} actual={tuple(project_include_layout)}"
-        )
-    forced_inputs = [
-        [kind, _render_role_path(value, roots)]
-        for kind, value in record["forced_inputs"]
-    ]
-    input_role = _render_role_path(record["operation"]["input"], roots)
-    output_role, _ = _path_role(record["operation"]["output"], roots)
-    if not input_role.startswith("<HARNESS>/") or output_role != "build":
-        raise CampaignRunError("compile input/output escapes declared roots")
-    dependency_options = []
-    for option in record["dependency_options"]:
-        normalized = list(option)
-        if len(normalized) == 2 and normalized[0] == "-MF":
-            role, _ = _path_role(normalized[1], roots)
-            if role != "build":
-                raise CampaignRunError("compile dependency output escapes build root")
-            normalized[1] = "<DEPENDENCY_FILE>"
-        dependency_options.append(normalized)
-    return {
-        "contract_version": record["contract_version"],
-        "semantic_flags": record["effective_release_flags"],
-        "definitions": definitions,
-        "include_search": include_search,
-        "forced_inputs": forced_inputs,
-        "diagnostics": record["diagnostics"],
-        "dependency_options": dependency_options,
-        "operation": {"input": input_role, "output": "<OBJECT>"},
-    }
-
-
-def normalize_link_contract(
-    argv: list[str],
-    *,
-    expected_compiler: Path,
-    roots: dict[str, Path],
-    expected_object: Path,
-    openmp_runtime: Path | None = None,
-) -> dict[str, Any]:
-    """Classify every harness link-driver argument and normalize declared roots."""
-
-    if not argv or Path(argv[0]).resolve() != expected_compiler.resolve():
-        raise CampaignRunError("link compiler disagrees with compile contract")
-    runtime_family: str | None = None
-    if openmp_runtime is not None:
-        match = re.fullmatch(
-            r"(libomp|libgomp)(?:\.so(?:\.\d+(?:\.\d+)*)?|(?:\.\d+)*\.dylib)",
-            openmp_runtime.name,
-        )
-        if match is None:
-            raise CampaignRunError("OpenMP link runtime has an unsupported name")
-        runtime_family = match.group(1)
-
-    def is_runtime_directory(value: str) -> bool:
-        if openmp_runtime is None:
-            return False
-        candidate = Path(value)
-        return (
-            candidate.is_absolute()
-            and candidate.resolve() == openmp_runtime.resolve().parent
-        )
-
-    saw_openmp_identity = False
-    semantic_flags: list[str] = []
-    object_inputs: list[Path] = []
-    libraries: list[str] = []
-    output: str | None = None
-    index = 1
-    while index < len(argv):
-        token = argv[index]
-        if token in {"-fopenmp", "-fopenmp=libomp", "-fopenmp=libgomp"}:
-            if runtime_family is None:
-                raise CampaignRunError("OpenMP link flag is present without a runtime")
-            explicit_family = (
-                token.removeprefix("-fopenmp=") if "=" in token else None
-            )
-            if explicit_family is not None and explicit_family != runtime_family:
-                raise CampaignRunError("OpenMP link flag disagrees with the runtime")
-            saw_openmp_identity = True
-            index += 1
-            continue
-        if token == "-pthread" and runtime_family is not None:
-            index += 1
-            continue
-        if token == "-L":
-            if index + 1 >= len(argv):
-                raise CampaignRunError("link option -L has no value")
-            directory = argv[index + 1]
-            if is_runtime_directory(directory):
-                index += 2
-                continue
-            semantic_flags.extend(["-L", _render_role_path(directory, roots)])
-            index += 2
-            continue
-        if token.startswith("-L") and len(token) > 2:
-            directory = token[2:]
-            if is_runtime_directory(directory):
-                index += 1
-                continue
-            semantic_flags.append(f"-L{_render_role_path(directory, roots)}")
-            index += 1
-            continue
-        if token.startswith("-Wl,-rpath,"):
-            directory = token.removeprefix("-Wl,-rpath,")
-            if is_runtime_directory(directory):
-                index += 1
-                continue
+                f"cannot inspect allocator library: {error}"
+            ) from error
+        if not resolved_library.is_file():
+            raise CampaignRunError("allocator library path must name a regular file")
+        _sha256(library["sha256"], "build stamp allocator.library.sha256")
         if (
-            token == "-Xlinker"
-            and index + 3 < len(argv)
-            and argv[index + 1] == "-rpath"
-            and argv[index + 2] == "-Xlinker"
-            and is_runtime_directory(argv[index + 3])
+            _sha256_file(resolved_library, "allocator library")
+            != library["sha256"]
         ):
-            index += 4
-            continue
-        if token in {"-lomp", "-lgomp"}:
-            expected_library = f"-l{runtime_family.removeprefix('lib')}" if runtime_family else None
-            if token != expected_library:
-                raise CampaignRunError("OpenMP link library disagrees with the runtime")
-            saw_openmp_identity = True
-            index += 1
-            continue
-        if token == "-o":
-            if output is not None or index + 1 >= len(argv):
-                raise CampaignRunError("link command has invalid -o")
-            role, _ = _path_role(argv[index + 1], roots)
-            if role != "build":
-                raise CampaignRunError("link output escapes build root")
-            output = "<EXECUTABLE>"
-            index += 2
-            continue
-        if token in {
-            "-arch",
-            "-target",
-            "--target",
-            "-isysroot",
-            "--sysroot",
-            "-syslibroot",
-            "-Xlinker",
-        }:
-            if index + 1 >= len(argv):
-                raise CampaignRunError(f"link option {token} has no value")
-            semantic_flags.extend([token, argv[index + 1]])
-            index += 2
-            continue
-        if token in {"-framework", "-weak_framework"}:
-            if index + 1 >= len(argv):
-                raise CampaignRunError(f"link option {token} has no value")
-            libraries.extend([token, argv[index + 1]])
-            index += 2
-            continue
-        if token in {"-DNDEBUG", "-UNDEBUG"}:
-            semantic_flags.append(token)
-            index += 1
-            continue
-        if token in {"-D", "-U"}:
-            if index + 1 >= len(argv) or argv[index + 1] != "NDEBUG":
-                raise CampaignRunError(f"unclassified link definition: {token}")
-            semantic_flags.extend([token, "NDEBUG"])
-            index += 2
-            continue
-        if token.startswith(("-Wl,", "-O", "-g", "-f", "-m", "-stdlib=", "-pthread")):
-            semantic_flags.append(token)
-            index += 1
-            continue
-        if token.startswith("-F") and len(token) > 2:
-            semantic_flags.append(f"{token[:2]}{_render_role_path(token[2:], roots)}")
-            index += 1
-            continue
-        if token.startswith("-l") and len(token) > 2:
-            libraries.append(token)
-            index += 1
-            continue
-        if token.startswith("-") or token.startswith("@"):
-            raise CampaignRunError(f"unclassified link option: {token}")
-        role, relative = _path_role(token, roots)
-        if (
-            openmp_runtime is not None
-            and Path(token).resolve() == openmp_runtime.resolve()
-        ):
-            saw_openmp_identity = True
-            index += 1
-            continue
-        suffix = Path(token).suffix
-        if suffix == ".o":
-            if role != "build":
-                raise CampaignRunError("link object escapes build root")
-            candidate = Path(token)
-            object_inputs.append(
-                candidate.resolve()
-                if candidate.is_absolute()
-                else (roots["build"] / candidate).resolve()
-            )
-        elif suffix in {".a", ".dylib", ".so", ".tbd"}:
-            if Path(token).name == "libqsp_tools.a":
-                raise CampaignRunError(
-                    "aggregate qsp_tools archive polluted the benchmark link contract"
-                )
-            if role in {"source", "build", "install"}:
-                libraries.append(f"<QUEST_QSVT_LIBRARY>/{Path(relative).name}")
-            elif role == "dependencies":
-                libraries.append(f"<DEPENDENCY_LIBRARY>/{relative}")
-            elif role.startswith("dependency_"):
-                libraries.append(f"<{role.upper()}_LIBRARY>/{relative}")
-            else:
-                libraries.append(relative)
-        else:
-            raise CampaignRunError(f"unclassified link input: {token}")
-        index += 1
-    harness_object = expected_object
-    if not harness_object.is_absolute():
-        harness_object = roots["build"] / harness_object
-    if object_inputs != [harness_object.resolve()]:
-        raise CampaignRunError(
-            "link command must contain exactly the validated harness object"
-        )
-    if output is None:
-        raise CampaignRunError("link command must contain an output")
-    if runtime_family is not None and not saw_openmp_identity:
-        raise CampaignRunError("OpenMP link command does not name its runtime")
-    return {
-        "contract_version": "0.1.0",
-        "driver": "c++",
-        "semantic_flags": semantic_flags,
-        "objects": ["<HARNESS_OBJECT>"],
-        "libraries": libraries,
-        "output": output,
-    }
+            raise CampaignRunError("allocator library SHA-256 mismatch")
+    identity = contract.canonical_sha256(allocator)
+    if (
+        measurement["allocator_identity_sha256"] != identity
+        or build["allocator_identity_sha256"] != identity
+    ):
+        raise CampaignRunError("allocator identity SHA-256 disagrees with manifest")
+    return measurement
 
 
-def inspect_harness_link_argv(
-    build_directory: Path, executable: Path
-) -> list[str]:
-    """Read the one final harness link command from Ninja's target graph."""
-
-    build_root = build_directory.resolve()
-    binary = executable.resolve()
+def _exact_object(value: Any, keys: set[str], where: str) -> dict[str, Any]:
     try:
-        completed = subprocess.run(
-            [
-                "ninja",
-                "-C",
-                str(build_root),
-                "-t",
-                "commands",
-                executable.name,
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise CampaignRunError(f"cannot inspect harness link command: {error}") from error
-    matches: list[list[str]] = []
-    for line in completed.stdout.splitlines():
-        for segment in line.split(" && "):
-            stripped = segment.strip()
-            if not stripped or stripped == ":":
-                continue
-            try:
-                argv = shlex.split(stripped)
-            except ValueError as error:
-                raise CampaignRunError(f"invalid harness link command: {error}") from error
-            for index, token in enumerate(argv[:-1]):
-                if token != "-o":
-                    continue
-                output = Path(argv[index + 1])
-                resolved = (
-                    output.resolve()
-                    if output.is_absolute()
-                    else (build_root / output).resolve()
-                )
-                if resolved == binary:
-                    matches.append(argv)
-    if len(matches) != 1:
+        return contract._exact_keys(value, keys, where)
+    except contract.ValidationError as error:
+        raise CampaignRunError(str(error)) from error
+
+
+def _nonempty_string(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise CampaignRunError(f"{where} must be a non-empty string")
+    return value
+
+
+def _sha256(value: Any, where: str) -> str:
+    text = _nonempty_string(value, where)
+    if re.fullmatch(r"[0-9a-f]{64}", text) is None:
+        raise CampaignRunError(f"{where} must be a lowercase SHA-256")
+    return text
+
+
+def _integer(value: Any, where: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise CampaignRunError(f"{where} must be an integer >= {minimum}")
+    return value
+
+
+def _build_description_object(value: Any) -> dict[str, Any]:
+    description = _exact_object(value, _BUILD_DESCRIPTION_KEYS, "described build")
+    for key in ("schema_version", "api_generation", "project_version", "fft_backend"):
+        _nonempty_string(description[key], f"described build.{key}")
+    _sha256(
+        description["build_identity_sha256"],
+        "described build.build_identity_sha256",
+    )
+    _integer(description["cplusplus"], "described build.cplusplus", 202302)
+    if description["instrumentation_kind"] not in contract.INSTRUMENTATION_KINDS:
+        raise CampaignRunError("described build.instrumentation_kind is unsupported")
+    _sha256(
+        description["instrumentation_identity_sha256"],
+        "described build.instrumentation_identity_sha256",
+    )
+    _sha256(
+        description["allocator_identity_sha256"],
+        "described build.allocator_identity_sha256",
+    )
+    if description["executor_runtime"] not in {"sequenced", "hpx"}:
+        raise CampaignRunError("described build.executor_runtime is unsupported")
+    hpx_version = description["hpx_version"]
+    if hpx_version is not None:
+        _nonempty_string(hpx_version, "described build.hpx_version")
+    if (description["executor_runtime"] == "hpx") != (hpx_version is not None):
         raise CampaignRunError(
-            f"expected exactly one harness link command, found {len(matches)}"
+            "described build HPX version disagrees with executor_runtime"
         )
-    return matches[0]
+    cutoffs = description["cutoffs"]
+    if cutoffs is not None:
+        cutoff_record = _exact_object(
+            cutoffs, _BUILD_CUTOFF_KEYS, "described build.cutoffs"
+        )
+        for key in _BUILD_CUTOFF_KEYS:
+            _integer(cutoff_record[key], f"described build.cutoffs.{key}", 1)
+    return description
 
 
-def _run_build_description(executable: Path) -> dict[str, Any]:
+def _parse_build_description_json(encoded: str) -> dict[str, Any]:
     try:
-        completed = subprocess.run(
-            [str(executable), "--describe-build"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        value = json.loads(completed.stdout)
-    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
-        raise CampaignRunError(f"cannot describe build {executable}: {error}") from error
+        value = json.loads(encoded, object_pairs_hook=contract._strict_object)
+    except (json.JSONDecodeError, contract.ValidationError) as error:
+        raise CampaignRunError(f"cannot parse described build: {error}") from error
     if not isinstance(value, dict):
         raise CampaignRunError("described build must be a JSON object")
     return value
 
 
-def inspect_openmp_linkage(
-    executable: Path, *, platform_name: str | None = None
-) -> Path | None:
-    """Discover exactly one resolved OpenMP runtime dependency."""
+def parse_build_description(encoded: str) -> dict[str, Any]:
+    """Parse one exact native schema-0.4 harness self-description."""
 
-    selected_platform = sys.platform if platform_name is None else platform_name
-    command = (
-        ["otool", "-L", str(executable)]
-        if selected_platform == "darwin"
-        else ["ldd", str(executable)]
-        if selected_platform.startswith("linux")
-        else None
-    )
-    if command is None:
-        raise CampaignRunError(
-            f"OpenMP linkage inspection is unsupported on {selected_platform}"
-        )
+    value = _parse_build_description_json(encoded)
+    return _build_description_object(value)
+
+
+def run_build_description(
+    executable: Path, environment: dict[str, str]
+) -> dict[str, Any]:
+    """Execute the supplied binary's fixed self-description endpoint."""
+
     try:
         completed = subprocess.run(
-            command,
-            check=True,
+            [str(executable), "--describe-build"],
+            env=environment,
             capture_output=True,
             text=True,
         )
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise CampaignRunError(f"cannot inspect OpenMP linkage: {error}") from error
-    matches: list[str] = []
-    unresolved = False
-    lines = (
-        completed.stdout.splitlines()[1:]
-        if selected_platform == "darwin"
-        else completed.stdout.splitlines()
-    )
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if selected_platform == "darwin":
-            candidate = stripped.split(" ", maxsplit=1)[0]
-            if "libomp" in Path(candidate).name:
-                matches.append(candidate)
-            continue
-        soname, separator, resolution = stripped.partition("=>")
-        soname = soname.strip()
-        if not re.fullmatch(r"lib(?:gomp|omp)\.so(?:\.\d+)*", soname):
-            continue
-        if not separator or resolution.strip().startswith("not found"):
-            unresolved = True
-            continue
-        candidate = resolution.strip().split(maxsplit=1)[0]
-        if not Path(candidate).is_absolute():
-            unresolved = True
-            continue
-        matches.append(candidate)
-    if unresolved:
-        raise CampaignRunError("OpenMP linkage is unresolved")
-    if not matches:
-        return None
-    if len(matches) != 1 or matches[0].startswith("@"):
-        raise CampaignRunError("OpenMP linkage is ambiguous or unresolved")
-    return Path(matches[0]).resolve()
-
-
-def inspect_linked_library_inputs(
-    executable: Path, *, platform_name: str | None = None
-) -> list[Path]:
-    """Return every existing non-virtual dynamic library loaded by the harness."""
-
-    selected_platform = sys.platform if platform_name is None else platform_name
-    command = (
-        ["otool", "-L", str(executable)]
-        if selected_platform == "darwin"
-        else ["ldd", str(executable)]
-        if selected_platform.startswith("linux")
-        else None
-    )
-    if command is None:
-        raise CampaignRunError(
-            f"dynamic linkage inspection is unsupported on {selected_platform}"
-        )
-    try:
-        output = subprocess.run(
-            command, check=True, capture_output=True, text=True
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise CampaignRunError(f"cannot inspect dynamic linkage: {error}") from error
-    libraries: set[Path] = set()
-    lines = output.splitlines()[1:] if selected_platform == "darwin" else output.splitlines()
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if selected_platform == "darwin":
-            value = stripped.split(" ", maxsplit=1)[0]
-            if value.startswith("@"):
-                raise CampaignRunError(f"dynamic linkage is unresolved: {value}")
-        else:
-            soname, separator, resolution = stripped.partition("=>")
-            if separator:
-                value = resolution.strip().split(maxsplit=1)[0]
-                if value == "not":
-                    raise CampaignRunError(f"dynamic linkage is unresolved: {soname.strip()}")
-            else:
-                value = stripped.split(maxsplit=1)[0]
-        path = Path(value)
-        if path.is_absolute() and path.is_file():
-            libraries.add(path.resolve())
-    return sorted(libraries)
-
-
-def _file_records(paths: list[Path], label: str) -> list[dict[str, str]]:
-    records = []
-    for path in paths:
-        resolved = path.resolve()
-        if not resolved.is_file():
-            raise CampaignRunError(f"{label} file is missing: {resolved}")
-        records.append({"absolute_path": str(resolved), "sha256": _sha256_file(resolved)})
-    return records
-
-
-def expected_build_description(
-    *, configuration_id: str, build_identity: str, openmp_enabled: bool
-) -> dict[str, Any]:
-    return {
-        "schema_version": "0.1.0",
-        "build_identity_sha256": build_identity,
-        "api_generation": "0.3" if configuration_id == "baseline" else "0.4",
-        "project_version": "0.3.0" if configuration_id == "baseline" else "0.4.0",
-        "openmp_compiled": openmp_enabled,
-        "uses_openmp": openmp_enabled,
-        "cutoffs": (
-            None
-            if configuration_id == "baseline"
-            else {
-                "nlft_coefficients": 2048,
-                "weiss_pointwise": 16384,
-                "weiss_residual_pairs": 65536,
-            }
-        ),
-    }
-
-
-def publish_build_stamp(
-    *,
-    destination: str | Path,
-    configuration_id: str,
-    manifest_sha256: str,
-    build_identity_sha256: str,
-    implementation_commit: str,
-    method_commit: str,
-    harness_source_sha256: str,
-    executable: str | Path,
-    build_directory: str | Path,
-    baseline_install_prefix: str | Path | None,
-    expected_release_flags: list[str],
-    openmp_enabled: bool,
-    compiler: str | Path,
-    c_compiler: str | Path,
-    expected_compiler_identity: dict[str, str],
-    compiler_identity_inspector: Callable[[Path], dict[str, str]] = (
-        lambda compiler: _compiler_identity(compiler)
-    ),
-    compiler_configuration_discoverer: Callable[[Path], list[Path]] = (
-        lambda compiler: _compiler_configuration_files(compiler)
-    ),
-    build_provenance: dict[str, Any],
-    expected_openmp_runtime: dict[str, str] | None,
-    dependency_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_dependency_provenance,
-    toolchain_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_toolchain_provenance,
-    linkage_inspector: Callable[[Path], Path | None] = inspect_openmp_linkage,
-    linked_library_inspector: Callable[[Path], list[Path]] = inspect_linked_library_inputs,
-    link_command_inspector: Callable[[Path, Path], list[str]] = (
-        lambda build, executable: inspect_harness_link_argv(build, executable)
-    ),
-    dependency_input_inspector: Callable[[Path, Path], list[Path]] | None = None,
-    description_runner: Callable[[Path], dict[str, Any]] = _run_build_description,
-    baseline_pristine_source: str | Path | None = None,
-    baseline_materialized_source: str | Path | None = None,
-    baseline_overlay: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Publish an external, non-self-referential identity stamp."""
-
-    binary = Path(executable).resolve()
-    compiler_path = Path(compiler).resolve()
-    c_compiler_path = Path(c_compiler).resolve()
-    build_root = Path(build_directory).resolve()
-    install_root = (
-        Path(baseline_install_prefix).resolve()
-        if baseline_install_prefix is not None
-        else build_root.parent / f"{build_root.name}-install"
-    )
-    source_build = build_root.parent / f"{build_root.name}-source"
-    package_path = install_root if configuration_id == "baseline" else build_root
-    if not binary.is_file():
-        raise CampaignRunError(f"executable is missing: {binary}")
-    if build_identity_sha256 == "0" * 64:
-        raise CampaignRunError("zero build identity is forbidden for campaign evidence")
-    compile_argv, response_files = _harness_compile_argv(build_root)
-    compile_record = validate_compile_argv(
-        compile_argv,
-        expected_release_flags=expected_release_flags,
-        expected_compiler=compiler_path,
-        openmp_enabled=openmp_enabled,
-    )
-    compile_record["response_files"] = response_files
-    harness_root = Path(compile_record["operation"]["input"]).resolve().parent
-    project_source = (
-        source_build
-        if configuration_id == "baseline"
-        else harness_root.parent.parent
-    )
-    compile_record["normalized_contract"] = normalize_compile_contract(
-        compile_record,
-        configuration_id=configuration_id,
-        expected_build_identity=build_identity_sha256,
-        roots={
-            "harness": harness_root,
-            "source": project_source,
-            "build": build_root,
-            "install": install_root,
-            **_dependency_roots(build_provenance),
-        },
-    )
-    dependency_identity = verify_dependency_provenance(
-        build_provenance, dependency_inspector
-    )
-    toolchain_identity = verify_toolchain_provenance(
-        build_provenance, toolchain_inspector
-    )
-    description = description_runner(binary)
-    linked = linkage_inspector(binary)
-    expected_openmp = openmp_enabled
-    expected_description = expected_build_description(
-        configuration_id=configuration_id,
-        build_identity=build_identity_sha256,
-        openmp_enabled=expected_openmp,
-    )
-    for key, expected in expected_description.items():
-        if description.get(key) != expected:
-            raise CampaignRunError(
-                f"described build {key} mismatch: expected={expected!r} "
-                f"actual={description.get(key)!r}"
-            )
-    if expected_openmp != (linked is not None):
-        raise CampaignRunError("OpenMP linkage disagrees with compiled route")
-    runtime_identity = (
-        None if linked is None else inspect_openmp_runtime_identity(linked)
-    )
-    if runtime_identity is not None and runtime_identity != expected_openmp_runtime:
-        raise CampaignRunError("linked OpenMP runtime identity disagrees with manifest")
-    if runtime_identity is None and expected_openmp_runtime is not None:
-        raise CampaignRunError("manifest OpenMP runtime is not linked")
-    link_argv = link_command_inspector(build_root, binary)
-    normalized_link = normalize_link_contract(
-        link_argv,
-        expected_compiler=compiler_path,
-        roots={
-            "harness": harness_root,
-            "source": project_source,
-            "build": build_root,
-            "install": install_root,
-            **_dependency_roots(build_provenance),
-        },
-        expected_object=Path(compile_record["operation"]["output"]),
-        openmp_runtime=linked,
-    )
-    input_inspector = dependency_input_inspector or inspect_compilation_dependency_inputs
-    consumed_dependency_inputs = verify_dependency_usage_attested(
-        build=build_provenance,
-        compilation_inputs=input_inspector(
-            build_root, Path(compile_record["operation"]["output"])
-        ),
-        link_argv=link_argv,
-        linked_libraries=linked_library_inspector(binary),
-        project_roots=[harness_root, project_source, build_root, install_root],
-        link_working_directory=build_root,
-    )
-    compiler_files = _file_records(
-        compiler_configuration_discoverer(compiler_path),
-        "compiler configuration",
-    )
-    toolchain = {
-        "c": _compiler_record(
-            c_compiler_path,
-            expected_compiler_identity,
-            compiler_identity_inspector,
-        ),
-        "cxx": _compiler_record(
-            compiler_path,
-            expected_compiler_identity,
-            compiler_identity_inspector,
-        ),
-    }
-    package_identity = _package_identity(
-        configuration_id, build_root, source_build, install_root
-    )
-    source_overlay = None
-    if configuration_id == "baseline":
-        if (
-            baseline_pristine_source is None
-            or baseline_materialized_source is None
-            or baseline_overlay is None
-        ):
-            raise CampaignRunError("baseline build stamp requires source overlay inputs")
-        source_overlay = {
-            "pristine_source": str(Path(baseline_pristine_source).resolve()),
-            "materialized_source": str(Path(baseline_materialized_source).resolve()),
-            "overlay": baseline_overlay,
-        }
-        _verify_stamped_baseline_overlay(
-            source_overlay,
-            build_root=build_root,
-            expected_overlay=baseline_overlay,
-        )
-    elif any(
-        item is not None
-        for item in (
-            baseline_pristine_source,
-            baseline_materialized_source,
-            baseline_overlay,
-        )
-    ):
-        raise CampaignRunError("candidate build stamp cannot contain a baseline overlay")
-    record = {
-        "schema_version": "0.1.0",
-        "configuration_id": configuration_id,
-        "manifest_sha256": manifest_sha256,
-        "build_identity_sha256": build_identity_sha256,
-        "implementation_commit": implementation_commit,
-        "method_commit": method_commit,
-        "harness_source_sha256": harness_source_sha256,
-        "executable": {
-            "absolute_path": str(binary),
-            "sha256": _sha256_file(binary),
-        },
-        "toolchain": {"compiler_identity": toolchain, "provenance": toolchain_identity},
-        "compile": {
-            "compiler_realpath": str(compiler_path),
-            "compiler_sha256": _sha256_file(compiler_path),
-            "compiler_configuration_files": compiler_files,
-            **compile_record,
-        },
-        "dependency": {
-            "provenance": dependency_identity,
-            "consumed_inputs": consumed_dependency_inputs,
-        },
-        "package": {
-            "root": str(package_path),
-            "identity_files": [label for label, _ in package_identity],
-            "sha256": _identity_sha256(package_identity),
-        },
-        "source_overlay": source_overlay,
-        "link": {
-            "openmp_runtime": runtime_identity,
-            "normalized_contract": normalized_link,
-        },
-        "describe": description,
-    }
-    _atomic_write_text(
-        Path(destination).resolve(),
-        json.dumps(record, indent=2, sort_keys=True) + "\n",
-    )
-    return record
-
-
-def verify_build_stamp(
-    stamp_path: str | Path,
-    *,
-    configuration_id: str,
-    executable: str | Path,
-    compiler: str | Path,
-    c_compiler: str | Path,
-    expected_compiler_identity: dict[str, str],
-    compiler_identity_inspector: Callable[[Path], dict[str, str]],
-    compiler_configuration_discoverer: Callable[[Path], list[Path]],
-    build_directory: str | Path,
-    baseline_install_prefix: str | Path | None,
-    build_provenance: dict[str, Any],
-    manifest_sha256: str,
-    build_identity_sha256: str,
-    expected_release_flags: list[str],
-    openmp_enabled: bool,
-    expected_openmp_runtime: dict[str, str] | None,
-    dependency_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_dependency_provenance,
-    toolchain_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_toolchain_provenance,
-    linkage_inspector: Callable[[Path], Path | None] = inspect_openmp_linkage,
-    linked_library_inspector: Callable[[Path], list[Path]] = inspect_linked_library_inputs,
-    link_command_inspector: Callable[[Path, Path], list[str]] = (
-        lambda build, executable: inspect_harness_link_argv(build, executable)
-    ),
-    dependency_input_inspector: Callable[[Path, Path], list[Path]] | None = None,
-    description_runner: Callable[[Path], dict[str, Any]] = _run_build_description,
-    expected_baseline_overlay: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Recompute every mutable stamp input before campaign execution."""
-
-    stamp = _load_object(Path(stamp_path).resolve(), "build stamp")
-    if stamp.get("configuration_id") != configuration_id:
-        raise CampaignRunError("configuration disagrees with build stamp")
-    if stamp.get("manifest_sha256") != manifest_sha256:
-        raise CampaignRunError("manifest disagrees with build stamp")
-    if stamp.get("build_identity_sha256") != build_identity_sha256:
-        raise CampaignRunError("build identity disagrees with build stamp")
-    binary = Path(executable).resolve()
-    if stamp.get("executable") != {
-        "absolute_path": str(binary),
-        "sha256": _sha256_file(binary),
-    }:
-        raise CampaignRunError("executable disagrees with build stamp")
-    compiler_path = Path(compiler).resolve()
-    c_compiler_path = Path(c_compiler).resolve()
-    expected_toolchain = {
-        "c": _compiler_record(
-            c_compiler_path,
-            expected_compiler_identity,
-            compiler_identity_inspector,
-        ),
-        "cxx": _compiler_record(
-            compiler_path,
-            expected_compiler_identity,
-            compiler_identity_inspector,
-        ),
-    }
-    current_toolchain_provenance = verify_toolchain_provenance(
-        build_provenance, toolchain_inspector
-    )
-    if stamp.get("toolchain") != {
-        "compiler_identity": expected_toolchain,
-        "provenance": current_toolchain_provenance,
-    }:
-        raise CampaignRunError("compiler toolchain disagrees with build stamp")
-    compile_record = stamp.get("compile", {})
-    if compile_record.get("compiler_realpath") != str(compiler_path) or compile_record.get(
-        "compiler_sha256"
-    ) != _sha256_file(compiler_path):
-        raise CampaignRunError("compiler disagrees with build stamp")
-    current_configs = _file_records(
-        compiler_configuration_discoverer(compiler_path),
-        "compiler configuration",
-    )
-    if compile_record.get("compiler_configuration_files") != current_configs:
-        raise CampaignRunError("compiler configuration disagrees with build stamp")
-    current_dependency = verify_dependency_provenance(
-        build_provenance, dependency_inspector
-    )
-    if stamp.get("dependency", {}).get("provenance") != current_dependency:
-        raise CampaignRunError("dependency disagrees with build stamp")
-    build_root = Path(build_directory).resolve()
-    if configuration_id == "baseline":
-        if expected_baseline_overlay is None:
-            raise CampaignRunError("baseline overlay expectation is missing")
-        _verify_stamped_baseline_overlay(
-            stamp.get("source_overlay"),
-            build_root=build_root,
-            expected_overlay=expected_baseline_overlay,
-        )
-    elif stamp.get("source_overlay") is not None:
-        raise CampaignRunError("candidate build stamp contains a baseline overlay")
-    install_root = (
-        Path(baseline_install_prefix).resolve()
-        if baseline_install_prefix is not None
-        else build_root.parent / f"{build_root.name}-install"
-    )
-    source_build = build_root.parent / f"{build_root.name}-source"
-    current_argv, current_responses = _harness_compile_argv(
-        build_root
-    )
-    current_compile = validate_compile_argv(
-        current_argv,
-        expected_release_flags=expected_release_flags,
-        expected_compiler=compiler_path,
-        openmp_enabled=openmp_enabled,
-    )
-    current_compile["response_files"] = current_responses
-    harness_root = Path(current_compile["operation"]["input"]).resolve().parent
-    project_source = (
-        source_build
-        if configuration_id == "baseline"
-        else harness_root.parent.parent
-    )
-    current_compile["normalized_contract"] = normalize_compile_contract(
-        current_compile,
-        configuration_id=configuration_id,
-        expected_build_identity=build_identity_sha256,
-        roots={
-            "harness": harness_root,
-            "source": project_source,
-            "build": build_root,
-            "install": install_root,
-            **_dependency_roots(build_provenance),
-        },
-    )
-    for key in (
-        "argv_sha256",
-        "semantic_flags",
-        "effective_release_flags",
-        "openmp_flags",
-        "response_files",
-        "normalized_contract",
-    ):
-        if compile_record.get(key) != current_compile[key]:
-            raise CampaignRunError("compile command disagrees with build stamp")
-    package_identity = _package_identity(
-        configuration_id, build_root, source_build, install_root
-    )
-    package_path = install_root if configuration_id == "baseline" else build_root
-    expected_package = {
-        "root": str(package_path),
-        "identity_files": [label for label, _ in package_identity],
-        "sha256": _identity_sha256(package_identity),
-    }
-    if stamp.get("package") != expected_package:
-        raise CampaignRunError("package disagrees with build stamp")
-    linked = linkage_inspector(binary)
-    runtime_identity = (
-        None if linked is None else inspect_openmp_runtime_identity(linked)
-    )
-    if runtime_identity is not None and runtime_identity != expected_openmp_runtime:
-        raise CampaignRunError("linked OpenMP runtime identity disagrees with manifest")
-    if runtime_identity is None and expected_openmp_runtime is not None:
-        raise CampaignRunError("manifest OpenMP runtime is not linked")
-    current_link_argv = link_command_inspector(build_root, binary)
-    input_inspector = dependency_input_inspector or inspect_compilation_dependency_inputs
-    consumed_dependency_inputs = verify_dependency_usage_attested(
-        build=build_provenance,
-        compilation_inputs=input_inspector(
-            build_root, Path(current_compile["operation"]["output"])
-        ),
-        link_argv=current_link_argv,
-        linked_libraries=linked_library_inspector(binary),
-        project_roots=[harness_root, project_source, build_root, install_root],
-        link_working_directory=build_root,
-    )
-    if stamp.get("dependency", {}).get("consumed_inputs") != consumed_dependency_inputs:
-        raise CampaignRunError("dependency usage disagrees with build stamp")
-    current_link = {
-        "openmp_runtime": runtime_identity,
-        "normalized_contract": normalize_link_contract(
-            current_link_argv,
-            expected_compiler=compiler_path,
-            roots={
-                "harness": harness_root,
-                "source": project_source,
-                "build": build_root,
-                "install": install_root,
-                **_dependency_roots(build_provenance),
-            },
-            expected_object=Path(current_compile["operation"]["output"]),
-            openmp_runtime=linked,
-        ),
-    }
-    if stamp.get("link") != current_link:
-        raise CampaignRunError("OpenMP linkage disagrees with build stamp")
-    if stamp.get("describe") != description_runner(binary):
-        raise CampaignRunError("described build disagrees with build stamp")
-    return stamp
-
-
-def materialize_baseline_adapter(
-    method_source: str | Path, destination: str | Path
-) -> Path:
-    """Copy the hash-pinned standalone CMake template into a temporary project."""
-
-    method_root = Path(method_source).resolve()
-    output_directory = Path(destination).resolve()
-    template = method_root / ADAPTER_CMAKE
-    try:
-        content = template.read_bytes()
-        output_directory.mkdir(parents=True, exist_ok=False)
-        cmake_file = output_directory / "CMakeLists.txt"
-        cmake_file.write_bytes(content)
     except OSError as error:
-        raise CampaignRunError(f"cannot materialize baseline adapter: {error}") from error
-    return cmake_file
-
-
-def _tracked_source_paths(root: Path) -> list[str]:
-    try:
-        raw = subprocess.run(
-            ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise CampaignRunError(f"cannot enumerate baseline tracked files: {error}") from error
-    paths = [item.decode() for item in raw.split(b"\0") if item]
-    if not paths or len(paths) != len(set(paths)):
-        raise CampaignRunError("baseline tracked file inventory is invalid")
-    return paths
-
-
-def _source_file_map(root: Path, paths: list[str] | None = None) -> dict[str, str]:
-    records: dict[str, str] = {}
-    selected = _tracked_source_paths(root) if paths is None else paths
-    for relative in selected:
-        path = root / relative
-        if not path.is_file() and not path.is_symlink():
-            raise CampaignRunError(f"baseline tracked file is missing: {relative}")
-        mode = stat.S_IMODE(path.lstat().st_mode)
-        content_identity = (
-            f"symlink:{os.readlink(path)}"
-            if path.is_symlink()
-            else f"file:{_sha256_file(path)}"
-        )
-        records[relative] = f"{mode:o}:{content_identity}"
-    return records
-
-
-def verify_baseline_source_overlay(
-    *, pristine_source: Path, materialized_source: Path, overlay: dict[str, Any]
-) -> None:
-    """Prove that the materialized baseline differs only by the hashed overlay."""
-
-    _require_clean_commit(pristine_source, overlay["base_commit"], "baseline")
-    patch = materialized_source / "cmake" / "CPM.cmake"
-    expected_patch = overlay["patch_sha256"]
-    if _sha256_file(patch) != expected_patch:
-        raise CampaignRunError("baseline overlay patch hash mismatch")
-    tracked = _tracked_source_paths(pristine_source)
-    pristine = _source_file_map(pristine_source, tracked)
-    actual_paths = sorted(
-        path.relative_to(materialized_source).as_posix()
-        for path in materialized_source.rglob("*") if path.is_file() or path.is_symlink()
-    )
-    if actual_paths != sorted(tracked):
-        raise CampaignRunError("baseline overlay changed the source file inventory")
-    materialized = _source_file_map(materialized_source, tracked)
-    if set(pristine) != set(materialized):
-        raise CampaignRunError("baseline overlay changed the source file inventory")
-    changed = sorted(
-        path for path in pristine if pristine[path] != materialized[path]
-    )
-    if changed != overlay["allowed_modified_paths"]:
+        raise CampaignRunError(f"cannot execute described build: {error}") from error
+    if completed.returncode != 0:
         raise CampaignRunError(
-            f"baseline overlay changed forbidden paths: {changed}"
+            f"described build exited with status {completed.returncode}"
         )
+    # Schema dispatch belongs to attest_build_contract(): native HPX and frozen
+    # historical adapters deliberately expose different closed descriptions.
+    return _parse_build_description_json(completed.stdout)
 
 
-def _verify_stamped_baseline_overlay(
-    source_overlay: Any,
-    *,
-    build_root: Path,
-    expected_overlay: dict[str, Any],
-) -> dict[str, Any]:
-    """Recheck the exact historical source overlay recorded by a build stamp."""
+def attest_input_generator(
+    manifest: dict[str, Any],
+    executable: Path,
+    build_stamp: Path,
+    environment: dict[str, str],
+) -> dict[str, str]:
+    """Validate the externally pinned generator stamp and its live binary."""
 
-    if not isinstance(source_overlay, dict) or set(source_overlay) != {
-        "pristine_source",
-        "materialized_source",
-        "overlay",
-    }:
-        raise CampaignRunError("baseline source overlay stamp is invalid")
-    if source_overlay["overlay"] != expected_overlay:
-        raise CampaignRunError("baseline source overlay disagrees with manifest")
-    pristine = Path(source_overlay["pristine_source"])
-    materialized = Path(source_overlay["materialized_source"])
-    expected_materialized = (
-        build_root.resolve().parent
-        / f"{build_root.resolve().name}-materialized-source"
-    )
-    if (
-        not pristine.is_absolute()
-        or pristine.resolve() != pristine
-        or not materialized.is_absolute()
-        or materialized.resolve() != expected_materialized
-    ):
-        raise CampaignRunError("baseline source overlay paths are invalid")
-    verify_baseline_source_overlay(
-        pristine_source=pristine,
-        materialized_source=materialized,
-        overlay=expected_overlay,
-    )
-    return source_overlay
+    descriptor = manifest["input_generator"]
+    try:
+        stamp = generator_contract.load_and_validate_build_stamp(
+            build_stamp,
+            expected_sha256=descriptor["stamp_sha256"],
+            expected_commit=descriptor["commit"],
+            expected_tree=descriptor["tree"],
+            expected_build_identity_sha256=descriptor["build_identity_sha256"],
+            description_runner=lambda path: generator_contract.run_generator_description(
+                path, environment=environment
+            ),
+        )
+        identity = generator_contract.generator_identity(
+            stamp, stamp_sha256=descriptor["stamp_sha256"]
+        )
+    except (generator_contract.GeneratorStampError, OSError) as error:
+        raise CampaignRunError(f"input generator build stamp is invalid: {error}") from error
+    expected = _manifest_generator_identity(manifest)
+    stamped_executable = Path(stamp["executable"]["absolute_path"]).resolve()
+    if identity != expected or stamped_executable != executable.resolve():
+        raise CampaignRunError(
+            "input generator stamp disagrees with the manifest or supplied executable"
+        )
+    return _bundle_generator(identity, "attested input generator")
 
 
-def materialize_baseline_source_overlay(
-    *, pristine_source: Path, method_source: Path, destination: Path,
-    overlay: dict[str, Any]
+def _input_case_key(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _input_file(
+    root: Path,
+    corpus_sha256: str,
+    case_id: str,
+    scope: str,
+    role: str = "input",
 ) -> Path:
-    """Copy a clean historical checkout and apply the one attested CMake stub."""
+    role_key = hashlib.sha256(scope.encode() + b"\0" + role.encode()).hexdigest()
+    return root / corpus_sha256 / _input_case_key(case_id) / f"{role_key}.qnlft"
 
-    pristine = pristine_source.resolve()
-    output = destination.resolve()
-    _require_clean_commit(pristine, overlay["base_commit"], "baseline")
-    patch_source = (method_source.resolve() / overlay["patch_path"]).resolve()
-    if patch_source != (method_source.resolve() / BASELINE_OVERLAY).resolve():
-        raise CampaignRunError("baseline overlay path is not the campaign-owned stub")
-    if _sha256_file(patch_source) != overlay["patch_sha256"]:
-        raise CampaignRunError("baseline overlay source hash mismatch")
+
+def _strict_json_file(path: Path, maximum_bytes: int, label: str) -> Any:
     try:
-        output.mkdir(parents=True, exist_ok=False)
-        for relative in _tracked_source_paths(pristine):
-            source_path = pristine / relative
-            destination_path = output / relative
-            destination_path.parent.mkdir(parents=True, exist_ok=True)
-            if source_path.is_symlink():
-                destination_path.symlink_to(os.readlink(source_path))
-            else:
-                shutil.copy2(source_path, destination_path)
-        (output / "cmake" / "CPM.cmake").write_bytes(patch_source.read_bytes())
+        with path.open("rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise CampaignRunError(f"{label} must be a regular file")
+            encoded = source.read(maximum_bytes + 1)
+    except CampaignRunError:
+        raise
     except OSError as error:
-        raise CampaignRunError(f"cannot materialize baseline overlay: {error}") from error
-    verify_baseline_source_overlay(
-        pristine_source=pristine,
-        materialized_source=output,
-        overlay=overlay,
-    )
-    return output
-
-
-def build_baseline_adapter_configure_command(
-    *,
-    adapter_source: Path,
-    build_directory: Path,
-    install_prefix: Path,
-    method_source: Path,
-    provenance: dict[str, Any],
-    build_identity: str,
-) -> list[str]:
-    """Return the pinned configure command for the standalone 0.3 adapter."""
-
-    compiler = provenance["compiler"]
-    build = provenance["build"]
-    return [
-        "cmake",
-        "-S",
-        str(adapter_source),
-        "-B",
-        str(build_directory),
-        "-G",
-        build["cmake_generator"],
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_INSTALL_LIBDIR=lib",
-        f"-DCMAKE_C_COMPILER={compiler['c_executable']}",
-        f"-DCMAKE_CXX_COMPILER={compiler['cxx_executable']}",
-        f"-DCMAKE_PREFIX_PATH={';'.join([*build['dependency_prefixes'], str(install_prefix)])}",
-        "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON",
-        f"-Dquest_qsvt_DIR={install_prefix / 'lib/cmake/quest_qsvt'}",
-        "-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=TRUE",
-        f"-DQUEST_QSVT_BENCH_SOURCE_DIR={method_source}",
-        f"-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={build_identity}",
-        "-DCMAKE_DISABLE_FIND_PACKAGE_MPI=TRUE",
-        "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF",
-        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-        f"-DCMAKE_C_FLAGS_RELEASE={' '.join(build['configure_release_flags'])}",
-        f"-DCMAKE_CXX_FLAGS_RELEASE={' '.join(build['configure_release_flags'])}",
-    ]
-
-
-def build_candidate_configure_command(
-    *,
-    implementation_source: Path,
-    build_directory: Path,
-    provenance: dict[str, Any],
-    build_identity: str,
-) -> list[str]:
-    """Return the pinned configure command for one candidate build route."""
-
-    compiler = provenance["compiler"]
-    build = provenance["build"]
-    disable_openmp = "TRUE" if not build["openmp_enabled"] else "FALSE"
-    return [
-        "cmake",
-        "-S",
-        str(implementation_source),
-        "-B",
-        str(build_directory),
-        "-G",
-        build["cmake_generator"],
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_INSTALL_LIBDIR=lib",
-        f"-DCMAKE_C_COMPILER={compiler['c_executable']}",
-        f"-DCMAKE_CXX_COMPILER={compiler['cxx_executable']}",
-        f"-DCMAKE_PREFIX_PATH={';'.join(build['dependency_prefixes'])}",
-        "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON",
-        "-Dquest_qsvt_FETCH_DEPS=OFF",
-        f"-DQUEST_QSVT_BENCH_BUILD_IDENTITY_SHA256={build_identity}",
-        f"-DCMAKE_DISABLE_FIND_PACKAGE_OpenMP={disable_openmp}",
-        "-DCMAKE_DISABLE_FIND_PACKAGE_MPI=TRUE",
-        "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF",
-        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-        "-DBUILD_TESTING=ON",
-        "-Dquest_qsvt_ENABLE_QUEST=OFF",
-        "-Dquest_qsvt_ENABLE_DOCS=OFF",
-        "-Dquest_qsvt_ENABLE_IO_TESTS=OFF",
-        "-Dquest_qsvt_ENABLE_BENCHMARKS=OFF",
-        "-Dquest_qsvt_ENABLE_MPI_TESTS=OFF",
-        "-Dquest_qsvt_ENABLE_IPO=OFF",
-        "-Dquest_qsvt_ENABLE_CACHE=OFF",
-        f"-DCMAKE_C_FLAGS_RELEASE={' '.join(build['configure_release_flags'])}",
-        f"-DCMAKE_CXX_FLAGS_RELEASE={' '.join(build['configure_release_flags'])}",
-    ]
-
-
-def source_bundle_sha256(source_directory: str | Path) -> str:
-    """Hash the ordered relative names and bytes of the shared harness sources."""
-
-    root = Path(source_directory)
-    digest = hashlib.sha256()
-    for relative_name in HARNESS_SOURCES:
-        path = root / relative_name
-        try:
-            content = path.read_bytes()
-        except OSError as error:
-            raise CampaignRunError(f"cannot read harness source {path}: {error}") from error
-        digest.update(relative_name.encode())
-        digest.update(b"\0")
-        digest.update(content)
-    return digest.hexdigest()
-
-
-def _load_object(path: Path, label: str) -> dict[str, Any]:
-    try:
-        value = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as error:
         raise CampaignRunError(f"cannot read {label} {path}: {error}") from error
-    if not isinstance(value, dict):
-        raise CampaignRunError(f"{label} must be a JSON object")
+    if not encoded or len(encoded) > maximum_bytes:
+        raise CampaignRunError(f"{label} has an invalid bounded size")
+    try:
+        value = json.loads(
+            encoded.decode("utf-8"), object_pairs_hook=contract._strict_object
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, contract.ValidationError) as error:
+        raise CampaignRunError(f"cannot parse {label}: {error}") from error
+    try:
+        canonical = (
+            json.dumps(
+                value,
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode()
+    except (TypeError, ValueError) as error:
+        raise CampaignRunError(f"cannot canonicalize {label}: {error}") from error
+    if encoded != canonical:
+        raise CampaignRunError(f"{label} is not exact canonical JSON")
     return value
 
 
-def _exact_keys(value: dict[str, Any], expected: set[str], label: str) -> None:
-    actual = set(value)
-    if actual != expected:
-        missing = sorted(expected - actual)
-        extra = sorted(actual - expected)
-        raise CampaignRunError(f"{label} keys differ: missing={missing} extra={extra}")
+def _common_policy_id(degree: int) -> str:
+    tolerance = 1.0e-12 if degree <= 10_000 else 1.0e-10
+    tolerance_bits = struct.unpack(">Q", struct.pack(">d", tolerance))[0]
+    return (
+        "weiss-v1-independent-stage-caps-tolerance-binary64-"
+        f"{tolerance_bits:016x}-max-iterations-10-grid-1048576-"
+        "workspace-1073741824-work-8589934592"
+    )
 
 
-def validate_provenance_context(context: dict[str, Any]) -> dict[str, Any]:
-    """Validate the shared, pre-manifest provenance input without trusting hashes."""
-
-    keys = {
-        "schema_version",
-        "campaign_id",
-        "candidate_commit",
-        "openmp_runtime",
-        "host",
-        "compiler",
-        "build_common",
-        "timing_scopes",
-        "tolerances",
-    }
-    _exact_keys(context, keys, "provenance context")
-    if context["schema_version"] != "0.2.0":
-        raise CampaignRunError("provenance context schema_version must be 0.2.0")
-    if not isinstance(context["campaign_id"], str) or not context["campaign_id"]:
-        raise CampaignRunError("provenance context campaign_id must not be empty")
-    candidate_commit = context["candidate_commit"]
-    if (
-        not isinstance(candidate_commit, str)
-        or re.fullmatch(r"[0-9a-f]{40,64}", candidate_commit) is None
-        or candidate_commit == contract.BASELINE_COMMIT
-    ):
-        raise CampaignRunError("provenance context candidate_commit is invalid")
-    if context["timing_scopes"] != contract.TIMING_SCOPE_DEFINITIONS:
-        raise CampaignRunError("provenance context timing scopes are not canonical")
-    if context["tolerances"] != contract.CORRECTNESS_TOLERANCES:
-        raise CampaignRunError("provenance context tolerances are not canonical")
-
-    zero_hash = "0" * 64
-    build = {
-        **context["build_common"],
-        "openmp_enabled": False,
-        "openmp_cmake_flag": "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON",
-    }
-    method = {
-        "corpus_sha256": zero_hash,
-        "harness_source_sha256": zero_hash,
-        "baseline_adapter_cmake_sha256": zero_hash,
-        "baseline_build_overlay": {
-            "base_commit": contract.BASELINE_COMMIT,
-            "patch_path": BASELINE_OVERLAY.as_posix(),
-            "patch_sha256": zero_hash,
-            "allowed_modified_paths": ["cmake/CPM.cmake"],
-        },
-        "timing_scopes": context["timing_scopes"],
-        "timing_scopes_sha256": _canonical_sha256(context["timing_scopes"]),
-        "tolerances": context["tolerances"],
-        "tolerances_sha256": _canonical_sha256(context["tolerances"]),
-    }
-    try:
-        contract._validate_openmp_runtime(
-            context["openmp_runtime"], "provenance context.openmp_runtime"
-        )
-        contract._validate_provenance(
-            {
-                "host": context["host"],
-                "compiler": context["compiler"],
-                "build": build,
-                "runtime": {
-                    "openmp_runtime": None,
-                    "omp_dynamic": "FALSE",
-                    "omp_num_threads": None,
-                },
-                "method": method,
-            },
-            "provenance_context",
-            False,
-            None,
-            zero_hash,
-            context["openmp_runtime"],
-        )
-    except contract.ValidationError as error:
-        raise CampaignRunError(f"invalid provenance context: {error}") from error
-    return context
-
-
-def _corpus_solver_route(case: dict[str, Any], index: int) -> str:
-    """Mirror the C++ real definite-parity route selection exactly."""
-
-    try:
-        real = case["canonical_coefficients_real"]
-        imag = case["canonical_coefficients_imag"]
-        minimum_order = case["canonical_minimum_order"]
-    except KeyError as error:
-        raise CampaignRunError(
-            f"corpus case {index} misses {error.args[0]}"
-        ) from error
-    if (
-        not isinstance(real, list)
-        or not isinstance(imag, list)
-        or len(real) != len(imag)
-        or not isinstance(minimum_order, int)
-        or isinstance(minimum_order, bool)
-    ):
-        return "controls"
-    parity: int | None = None
-    for offset, (real_value, imag_value) in enumerate(zip(real, imag)):
+def _validate_input_evidence_shape(
+    evidence: dict[str, Any], scope: str, degree: int
+) -> None:
+    resource = evidence["resource_policy"]
+    if resource is not None:
+        resource = _exact_object(resource, _INPUT_RESOURCE_KEYS, "input resource policy")
+        admitted = resource["admitted"]
+        work = resource["logical_work"]
         if (
-            not isinstance(real_value, (int, float))
-            or isinstance(real_value, bool)
-            or not isinstance(imag_value, (int, float))
-            or isinstance(imag_value, bool)
-        ):
-            return "controls"
-        if imag_value != 0.0:
-            return "controls"
-        if real_value == 0.0:
-            continue
-        coefficient_parity = (minimum_order + offset) % 2
-        if parity is not None and parity != coefficient_parity:
-            return "controls"
-        parity = coefficient_parity
-    return "phases" if parity is not None else "controls"
-
-
-def materialize_manifest(
-    *,
-    corpus_path: str | Path,
-    corpus_record_path: str,
-    context_path: str | Path,
-    method_source: str | Path,
-    output: str | Path,
-    qsvt_paper_repository: str | Path,
-    host_inspector: Callable[[], dict[str, Any]] = inspect_live_host,
-    dependency_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_dependency_provenance,
-    toolchain_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_toolchain_provenance,
-    inherited_environment: dict[str, str] | None = None,
-    canonical_corpus_expected: dict[str, Any] = CANONICAL_CORPUS,
-    snapshot_inspector: Callable[..., dict[str, Any]] = inspect_qsvt_paper_snapshot,
-    enforce_canonical_snapshot_paths: bool = True,
-) -> dict[str, Any]:
-    """Create the exact seven-configuration manifest from corpus and provenance."""
-
-    corpus_file = Path(corpus_path).resolve()
-    context_file = Path(context_path).resolve()
-    method_root = Path(method_source).resolve()
-    context = _load_object(context_file, "provenance context")
-    validate_provenance_context(context)
-    _verify_host_toolchain_environment(
-        host=context["host"],
-        build=context["build_common"],
-        host_inspector=host_inspector,
-        dependency_inspector=dependency_inspector,
-        toolchain_inspector=toolchain_inspector,
-        inherited_environment=inherited_environment,
-    )
-
-    candidate_commit = context["candidate_commit"]
-    _require_clean_commit(method_root, candidate_commit, "method harness")
-    corpus_document = _load_object(corpus_file, "corpus")
-    corpus_bytes = corpus_file.stat().st_size
-    corpus_hash = _sha256_file(corpus_file)
-    corpus_contract = validate_canonical_corpus_contract(
-        corpus_document,
-        sha256=corpus_hash,
-        byte_count=corpus_bytes,
-        expected=canonical_corpus_expected,
-    )
-    canonical_record_path = canonical_corpus_expected.get("path")
-    if canonical_record_path is not None and corpus_record_path != canonical_record_path:
-        raise CampaignRunError(
-            "corpus record path must be the canonical qsvt-paper relative path"
-        )
-    snapshot = snapshot_inspector(
-        qsvt_paper_repository,
-        corpus_path=corpus_file,
-        expected_commit=QSVT_PAPER_COMMIT,
-    )
-    if snapshot["untracked_corpus"]["sha256"] != corpus_hash or snapshot[
-        "untracked_corpus"
-    ]["bytes"] != corpus_bytes:
-        raise CampaignRunError("qsvt-paper snapshot disagrees with canonical corpus")
-    if enforce_canonical_snapshot_paths:
-        expected_directory = QSVT_PAPER_SNAPSHOT_DIRECTORY.as_posix()
-        expected_references = [
-            f"{expected_directory}/cpp_results.jsonl",
-            f"{expected_directory}/python_results.jsonl",
-        ]
-        if [item["path"] for item in snapshot["tracked_reference_files"]] != expected_references:
-            raise CampaignRunError("qsvt-paper tracked reference paths are not canonical")
-        if snapshot["untracked_corpus"]["path"] != f"{expected_directory}/corpus_full.json":
-            raise CampaignRunError("qsvt-paper corpus path is not canonical")
-    required_corpus_keys = {
-        "schema_version",
-        "campaign_profile",
-        "seed",
-        "generation_timestamp_utc",
-        "cases",
-    }
-    _exact_keys(corpus_document, required_corpus_keys, "corpus")
-    cases = corpus_document["cases"]
-    if not isinstance(cases, list) or len(cases) != contract.FULL_CASE_COUNT:
-        raise CampaignRunError(
-            f"campaign corpus must contain exactly {contract.FULL_CASE_COUNT} cases"
-        )
-    case_metadata: list[dict[str, Any]] = []
-    expected_invalid: dict[str, str] = {}
-    for index, case in enumerate(cases):
-        if not isinstance(case, dict):
-            raise CampaignRunError(f"corpus case {index} must be an object")
-        try:
-            metadata = {
-                key: case[key]
-                for key in contract._CASE_KEYS
-                if key != "solver_route"
-            }
-            sup_norm = case["sup_norm_estimate"]
-        except KeyError as error:
-            raise CampaignRunError(f"corpus case {index} misses {error.args[0]}") from error
-        metadata["solver_route"] = _corpus_solver_route(case, index)
-        if "solver_route" in case and case["solver_route"] != metadata["solver_route"]:
-            raise CampaignRunError(
-                f"corpus case {index} solver_route disagrees with coefficients"
-            )
-        case_metadata.append(metadata)
-        if not isinstance(sup_norm, (int, float)) or isinstance(sup_norm, bool):
-            raise CampaignRunError(f"corpus case {index} sup_norm_estimate is invalid")
-        if sup_norm > 1.0:
-            expected_invalid[metadata["case_id"]] = "analytic_noncontractive"
-
-    corpus = {
-        "path": corpus_record_path,
-        "sha256": corpus_hash,
-        "bytes": corpus_bytes,
-        "schema_version": corpus_document["schema_version"],
-        "profile": corpus_document["campaign_profile"],
-        "seed": corpus_document["seed"],
-        "ordered_case_ids_sha256": corpus_contract["ordered_case_ids_sha256"],
-        "snapshot": snapshot,
-    }
-    harness_hash = source_bundle_sha256(method_root)
-    adapter_hash = _sha256_file(method_root / ADAPTER_CMAKE)
-    overlay_hash = _sha256_file(method_root / BASELINE_OVERLAY)
-    timing_scopes = context["timing_scopes"]
-    tolerances = context["tolerances"]
-    if tolerances.get("solver_response_linf") != 5.0e-8:
-        raise CampaignRunError(
-            "solver_response_linf tolerance must equal the empirical 5e-8 control bound"
-        )
-    method = {
-        "corpus_sha256": corpus_hash,
-        "harness_source_sha256": harness_hash,
-        "baseline_adapter_cmake_sha256": adapter_hash,
-        "baseline_build_overlay": {
-            "base_commit": contract.BASELINE_COMMIT,
-            "patch_path": BASELINE_OVERLAY.as_posix(),
-            "patch_sha256": overlay_hash,
-            "allowed_modified_paths": ["cmake/CPM.cmake"],
-        },
-        "timing_scopes": timing_scopes,
-        "timing_scopes_sha256": _canonical_sha256(timing_scopes),
-        "tolerances": tolerances,
-        "tolerances_sha256": _canonical_sha256(tolerances),
-    }
-
-    configurations = []
-    for config_id, available, requested in contract.CONFIGURATIONS:
-        enabled = available and requested is not None
-        build = {
-            **context["build_common"],
-            "openmp_enabled": enabled,
-            "openmp_cmake_flag": (
-                "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
-                if enabled
-                else "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON"
-            ),
-        }
-        provenance = {
-            "host": context["host"],
-            "compiler": context["compiler"],
-            "build": build,
-            "runtime": {
-                "openmp_runtime": context["openmp_runtime"] if enabled else None,
-                "omp_dynamic": "FALSE",
-                "omp_num_threads": requested,
-            },
-            "method": method,
-        }
-        commit = contract.BASELINE_COMMIT if config_id == "baseline" else candidate_commit
-        configurations.append(
-            {
-                "id": config_id,
-                "run_id": f"{context['campaign_id']}-{config_id}",
-                "implementation": {
-                    "label": config_id,
-                    "git_commit": commit,
-                    "git_dirty": False,
-                },
-                "openmp_available": available,
-                "requested_threads": requested,
-                "provenance": provenance,
-                "provenance_sha256": _canonical_sha256(provenance),
-            }
-        )
-
-    manifest = {
-        "schema_version": contract.SCHEMA_VERSION,
-        "campaign_id": context["campaign_id"],
-        "corpus": corpus,
-        "source_commits": {
-            "baseline": contract.BASELINE_COMMIT,
-            "candidate": candidate_commit,
-        },
-        "openmp_runtime": context["openmp_runtime"],
-        "scopes": list(contract.SCOPES),
-        "mode": "canonical",
-        "warmup_count": 1,
-        "sample_count": 5,
-        "configurations": configurations,
-        "cases": case_metadata,
-        "expected_invalid": expected_invalid,
-    }
-    destination = Path(output).resolve()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        expected_manifest_corpus = {
-            **canonical_corpus_expected,
-            "path": corpus_record_path,
-        }
-        if canonical_corpus_expected == CANONICAL_CORPUS:
-            validated = contract._validate_manifest(manifest, destination)
-        else:
-            # Synthetic unit fixtures use an explicit test-only seam. The
-            # production path above always applies the pinned canonical contract.
-            validated = contract._validate_manifest(
-                manifest,
-                destination,
-                expected_corpus=expected_manifest_corpus,
-                expected_snapshot=snapshot,
-            )
-    except contract.ValidationError as error:
-        raise CampaignRunError(f"materialized manifest is invalid: {error}") from error
-    final_document = _load_object(corpus_file, "corpus")
-    validate_canonical_corpus_contract(
-        final_document,
-        sha256=_sha256_file(corpus_file),
-        byte_count=corpus_file.stat().st_size,
-        expected=canonical_corpus_expected,
-    )
-    if snapshot_inspector(
-        qsvt_paper_repository,
-        corpus_path=corpus_file,
-        expected_commit=QSVT_PAPER_COMMIT,
-    ) != snapshot:
-        raise CampaignRunError("qsvt-paper snapshot changed during materialization")
-    _verify_host_toolchain_environment(
-        host=context["host"],
-        build=context["build_common"],
-        host_inspector=host_inspector,
-        dependency_inspector=dependency_inspector,
-        toolchain_inspector=toolchain_inspector,
-        inherited_environment=inherited_environment,
-    )
-    encoded = json.dumps(validated, indent=2, sort_keys=True) + "\n"
-    _atomic_write_text(destination, encoded)
-    return validated
-
-
-def _git(source: Path, *arguments: str) -> str:
-    try:
-        completed = subprocess.run(
-            ["git", "-C", str(source), *arguments],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except (OSError, subprocess.CalledProcessError) as error:
-        detail = getattr(error, "stderr", "") or str(error)
-        raise CampaignRunError(f"cannot inspect Git source {source}: {detail.strip()}") from error
-    return completed.stdout.strip()
-
-
-def _require_clean_commit(source: Path, expected_commit: str, label: str) -> None:
-    actual = _git(source, "rev-parse", "HEAD")
-    if actual != expected_commit:
-        raise CampaignRunError(
-            f"{label} commit mismatch: manifest={expected_commit} actual={actual}"
-        )
-    if _git(source, "status", "--porcelain", "--untracked-files=all"):
-        raise CampaignRunError(f"{label} source is dirty: {source}")
-
-
-def _load_validated_manifest(path: str | Path) -> tuple[Path, dict[str, Any]]:
-    manifest_file = Path(path).resolve()
-    try:
-        document = json.loads(manifest_file.read_text())
-        return manifest_file, contract._validate_manifest(document, manifest_file)
-    except (OSError, json.JSONDecodeError, contract.ValidationError) as error:
-        raise CampaignRunError(f"invalid campaign manifest: {error}") from error
-
-
-def load_build_context(
-    *,
-    manifest_path: str | Path,
-    configuration_id: str,
-    implementation_source: str | Path,
-    method_source: str | Path,
-) -> BuildContext:
-    """Validate source and method state before creating a build directory."""
-
-    manifest_file, manifest = _load_validated_manifest(manifest_path)
-    configurations = {item["id"]: item for item in manifest["configurations"]}
-    if configuration_id not in configurations:
-        raise CampaignRunError(f"unknown campaign configuration: {configuration_id}")
-    configuration = configurations[configuration_id]
-    implementation_root = Path(implementation_source).resolve()
-    method_root = Path(method_source).resolve()
-    _require_clean_commit(
-        implementation_root,
-        configuration["implementation"]["git_commit"],
-        "implementation",
-    )
-    _require_clean_commit(
-        method_root, manifest["source_commits"]["candidate"], "method harness"
-    )
-    method = configuration["provenance"]["method"]
-    if source_bundle_sha256(method_root) != method["harness_source_sha256"]:
-        raise CampaignRunError("shared harness source hash disagrees with manifest")
-    if _sha256_file(method_root / ADAPTER_CMAKE) != method[
-        "baseline_adapter_cmake_sha256"
-    ]:
-        raise CampaignRunError("baseline adapter CMake hash disagrees with manifest")
-    overlay = method["baseline_build_overlay"]
-    if overlay["patch_path"] != BASELINE_OVERLAY.as_posix() or _sha256_file(
-        method_root / BASELINE_OVERLAY
-    ) != overlay["patch_sha256"]:
-        raise CampaignRunError("baseline build overlay disagrees with manifest")
-    return BuildContext(
-        manifest_path=manifest_file,
-        manifest=manifest,
-        configuration=configuration,
-        implementation_source=implementation_root,
-        method_source=method_root,
-    )
-
-
-def build_configuration_commands(
-    context: BuildContext,
-    *,
-    build_directory: str | Path,
-    adapter_source: str | Path | None = None,
-    baseline_install_prefix: str | Path | None = None,
-) -> tuple[list[str], ...]:
-    """Build configure and serialized compile commands from manifest provenance."""
-
-    build_root = Path(build_directory).resolve()
-    configuration_id = context.configuration["id"]
-    provenance = context.configuration["provenance"]
-    identity = build_identity_sha256(context.manifest, context.configuration)
-    if configuration_id == "baseline":
-        adapter_root = (
-            Path(adapter_source).resolve()
-            if adapter_source is not None
-            else build_root.parent / f"{build_root.name}-adapter-source"
-        )
-        install_root = (
-            Path(baseline_install_prefix).resolve()
-            if baseline_install_prefix is not None
-            else build_root.parent / f"{build_root.name}-install"
-        )
-        source_build = build_root.parent / f"{build_root.name}-source"
-        materialized_source = build_root.parent / f"{build_root.name}-materialized-source"
-        source_configure = build_candidate_configure_command(
-            implementation_source=materialized_source,
-            build_directory=source_build,
-            provenance=provenance,
-            build_identity=identity,
-        )
-        source_configure = [
-            item
-            for item in source_configure
-            if item
-            not in {
-                "-DBUILD_TESTING=ON",
-                "-Dquest_qsvt_ENABLE_INSTALL=OFF",
-            }
-        ]
-        source_configure.extend(
-            [
-                "-DBUILD_TESTING=OFF",
-                "-Dquest_qsvt_ENABLE_INSTALL=ON",
-                f"-DCMAKE_INSTALL_PREFIX={install_root}",
-            ]
-        )
-        source_install = [
-            "cmake",
-            "--build",
-            str(source_build),
-            "--target",
-            "install",
-            "--parallel",
-            "1",
-        ]
-        configure = build_baseline_adapter_configure_command(
-            adapter_source=adapter_root,
-            build_directory=build_root,
-            install_prefix=install_root,
-            method_source=context.method_source,
-            provenance=provenance,
-            build_identity=identity,
-        )
-        target = "nlft_bench_harness_0_3"
-    else:
-        configure = build_candidate_configure_command(
-            implementation_source=context.implementation_source,
-            build_directory=build_root,
-            provenance=provenance,
-            build_identity=identity,
-        )
-        target = "nlft_bench_harness"
-    build = [
-        "cmake",
-        "--build",
-        str(build_root),
-        "--target",
-        target,
-        "--parallel",
-        "1",
-    ]
-    if configuration_id == "baseline":
-        return source_configure, source_install, configure, build
-    return configure, build
-
-
-def _require_fresh_directories(
-    directories: tuple[tuple[str, str | Path], ...],
-) -> None:
-    for label, value in directories:
-        path = Path(value).resolve()
-        if path.exists():
-            try:
-                occupied = path.is_file() or next(path.iterdir(), None) is not None
-            except OSError as error:
-                raise CampaignRunError(f"cannot inspect {label} directory: {error}") from error
-            if occupied:
-                raise CampaignRunError(f"{label} directory must be fresh: {path}")
-
-
-def require_fresh_baseline_directories(
-    *,
-    build_directory: str | Path,
-    adapter_source: str | Path,
-    install_prefix: str | Path,
-    source_build: str | Path | None = None,
-    materialized_source: str | Path | None = None,
-) -> None:
-    """Reject reuse of any baseline evidence directory."""
-
-    _require_fresh_directories(
-        (
-            ("baseline build", build_directory),
-            ("baseline adapter", adapter_source),
-            ("baseline install", install_prefix),
-            *(
-                (("baseline source build", source_build),)
-                if source_build is not None
-                else ()
-            ),
-            *(
-                (("baseline materialized source", materialized_source),)
-                if materialized_source is not None
-                else ()
-            ),
-        )
-    )
-
-
-def require_fresh_candidate_directory(build_directory: str | Path) -> None:
-    """Reject reuse of a candidate evidence build directory."""
-
-    _require_fresh_directories((("candidate build", build_directory),))
-
-
-def _compiler_configuration_files(compiler: Path) -> list[Path]:
-    try:
-        completed = subprocess.run(
-            [str(compiler), "-###", "-x", "c++", "-c", "/dev/null"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise CampaignRunError(f"cannot inspect compiler configuration: {error}") from error
-    prefix = "Configuration file: "
-    files = [
-        Path(line[len(prefix) :]).resolve()
-        for line in completed.stderr.splitlines()
-        if line.startswith(prefix)
-    ]
-    return [Path(item["absolute_path"]) for item in _file_records(files, "compiler configuration")]
-
-
-def _compiler_identity(compiler: Path) -> dict[str, str]:
-    try:
-        version = subprocess.run(
-            [str(compiler), "--version"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.splitlines()[0]
-        target = subprocess.run(
-            [str(compiler), "-dumpmachine"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError, IndexError) as error:
-        raise CampaignRunError(f"cannot inspect compiler identity: {error}") from error
-    lowered = version.lower()
-    compiler_id = (
-        "AppleClang"
-        if "apple clang" in lowered
-        else "Clang"
-        if "clang" in lowered
-        else "GNU"
-        if "gcc" in lowered or "g++" in lowered
-        else ""
-    )
-    match = re.search(r"(?:version\s+|\)\s+)(\d+\.\d+(?:\.\d+)?)", version)
-    if not compiler_id or match is None or not target:
-        raise CampaignRunError(f"unrecognized compiler identity: {version}")
-    return {"id": compiler_id, "version": match.group(1), "target": target}
-
-
-def _compiler_wrapper_inputs(invoked: Path) -> tuple[Path, list[Path]]:
-    """Resolve a Nix cc-wrapper to its real compiler and complete support tree."""
-
-    resolved_invoked = invoked.resolve()
-    wrapper_root = resolved_invoked.parent.parent
-    support_root = wrapper_root / "nix-support"
-    original_record = support_root / "orig-cc"
-    if not original_record.is_file():
-        return invoked.resolve(), []
-    try:
-        original = Path(original_record.read_text().strip())
-    except OSError as error:
-        raise CampaignRunError(f"cannot read Nix compiler wrapper metadata: {error}") from error
-    if original.is_dir():
-        underlying = original / "bin" / resolved_invoked.name
-    else:
-        underlying = original
-    if not underlying.is_file():
-        raise CampaignRunError("Nix compiler wrapper underlying compiler is missing")
-    support = sorted(path for path in support_root.rglob("*") if path.is_file())
-    if original_record not in support:
-        raise CampaignRunError("Nix compiler wrapper support inventory is incomplete")
-    return underlying.resolve(), support
-
-
-def materialize_provenance_context(
-    *,
-    campaign_id: str,
-    candidate_source: str | Path,
-    c_executable: str | Path,
-    cxx_executable: str | Path,
-    dependency_roots: list[tuple[str, str | Path]],
-    dependency_identity_files: list[tuple[str, str, str]],
-    toolchain_environment: dict[str, str],
-    compiler_support_files: dict[str, list[str | Path]],
-    openmp_runtime_library: str | Path,
-    configure_release_flags: list[str],
-    release_flags: list[str],
-    output: str | Path,
-    host_inspector: Callable[[], dict[str, Any]] = inspect_live_host,
-    compiler_identity_inspector: Callable[[Path], dict[str, str]] = _compiler_identity,
-    compiler_configuration_discoverer: Callable[[Path], list[Path]] = _compiler_configuration_files,
-    runtime_inspector: Callable[[Path], dict[str, str]] = (
-        inspect_openmp_runtime_identity
-    ),
-    inherited_environment: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    """Derive, validate, and atomically publish one provenance context."""
-
-    destination = Path(output).resolve()
-    source = Path(candidate_source).resolve()
-    candidate_repository = Path(
-        _git(source, "rev-parse", "--show-toplevel")
-    ).resolve()
-    candidate_commit = _git(source, "rev-parse", "HEAD")
-    _require_clean_commit(source, candidate_commit, "candidate")
-    c_compiler = Path(c_executable).absolute()
-    cxx_compiler = Path(cxx_executable).absolute()
-    for label, compiler in (("C", c_compiler), ("C++", cxx_compiler)):
-        if not compiler.is_file():
-            raise CampaignRunError(f"{label} compiler is missing: {compiler}")
-    c_identity = compiler_identity_inspector(c_compiler)
-    cxx_identity = compiler_identity_inspector(cxx_compiler)
-    if c_identity != cxx_identity:
-        raise CampaignRunError("C and C++ compiler identities differ")
-    runtime_path = Path(openmp_runtime_library).resolve()
-    runtime_record = runtime_inspector(runtime_path)
-    expected_runtime_record = {
-        "name": runtime_record.get("name"),
-        "version": runtime_record.get("version"),
-        "absolute_path": str(runtime_path),
-        "sha256": _sha256_file(runtime_path),
-    }
-    if runtime_record != expected_runtime_record:
-        raise CampaignRunError("OpenMP runtime inspector returned incomplete identity")
-
-    root_records = [
-        {"id": root_id, "absolute_path": str(Path(path).resolve())}
-        for root_id, path in dependency_roots
-    ]
-    root_map = {record["id"]: Path(record["absolute_path"]) for record in root_records}
-    if len(root_map) != len(root_records) or not root_records:
-        raise CampaignRunError("dependency roots must have unique identifiers")
-    identity_records: list[dict[str, str]] = []
-    for root_id, kind, relative_path in dependency_identity_files:
-        relative = Path(relative_path)
-        if root_id not in root_map or relative.is_absolute() or ".." in relative.parts:
-            raise CampaignRunError("dependency identity path is invalid")
-        file_path = root_map[root_id] / relative
-        if not file_path.is_file():
-            raise CampaignRunError(f"dependency identity file is missing: {file_path}")
-        identity_records.append(
-            {
-                "root_id": root_id,
-                "path": relative.as_posix(),
-                "kind": kind,
-                "sha256": _sha256_file(file_path),
-            }
-        )
-    dependency_payload = {
-        "roots": root_records,
-        "identity_files": identity_records,
-    }
-    dependency_provenance = {
-        **dependency_payload,
-        "canonical_sha256": _canonical_sha256(dependency_payload),
-    }
-
-    def compiler_input(path: Path, language: str) -> dict[str, Any]:
-        resolved, discovered_support = _compiler_wrapper_inputs(path)
-        support = sorted({
-            *discovered_support,
-            *(Path(item).resolve() for item in compiler_support_files.get(language, [])),
-        })
-        return {
-            "invoked_path": str(path),
-            "invoked_sha256": _sha256_file(path),
-            "resolved_path": str(resolved),
-            "resolved_sha256": _sha256_file(resolved),
-            "configuration_files": _file_records(
-                compiler_configuration_discoverer(path), "compiler configuration"
-            ),
-            "support_files": _file_records(support, "compiler support"),
-        }
-
-    compiler_inputs = {
-        "c": compiler_input(c_compiler, "c"),
-        "cxx": compiler_input(cxx_compiler, "cxx"),
-    }
-    toolchain_payload = {
-        "environment": dict(toolchain_environment),
-        "compilers": compiler_inputs,
-    }
-    toolchain_provenance = {
-        **toolchain_payload,
-        "environment_sha256": _canonical_sha256(toolchain_environment),
-        "canonical_sha256": _canonical_sha256(toolchain_payload),
-    }
-    build_common: dict[str, Any] = {
-        "build_type": "Release",
-        "configure_release_flags": list(configure_release_flags),
-        "release_flags": list(release_flags),
-        "dependency_set_sha256": dependency_provenance["canonical_sha256"],
-        "cmake_generator": "Ninja",
-        "dependency_prefixes": [record["absolute_path"] for record in root_records],
-        "dependency_provenance": dependency_provenance,
-        "toolchain_provenance": toolchain_provenance,
-    }
-    attested_roots = (
-        candidate_repository,
-        *(Path(record["absolute_path"]) for record in root_records),
-    )
-    attested_files = tuple(path.resolve() for path in (c_compiler, cxx_compiler, runtime_path))
-    if destination in attested_files or any(
-        destination == root or destination.is_relative_to(root)
-        for root in attested_roots
-    ):
-        raise CampaignRunError(
-            f"context output overlaps an attested input: {destination}"
-        )
-    context = {
-        "schema_version": "0.2.0",
-        "campaign_id": campaign_id,
-        "candidate_commit": candidate_commit,
-        "openmp_runtime": runtime_record,
-        "host": host_inspector(),
-        "compiler": {
-            **cxx_identity,
-            "c_executable": str(c_compiler),
-            "cxx_executable": str(cxx_compiler),
-        },
-        "build_common": build_common,
-        "timing_scopes": dict(contract.TIMING_SCOPE_DEFINITIONS),
-        "tolerances": dict(contract.CORRECTNESS_TOLERANCES),
-    }
-    validate_provenance_context(context)
-
-    environment = dict(os.environ) if inherited_environment is None else inherited_environment
-    _verify_host_toolchain_environment(
-        host=context["host"],
-        build=build_common,
-        host_inspector=host_inspector,
-        dependency_inspector=inspect_dependency_provenance,
-        toolchain_inspector=inspect_toolchain_provenance,
-        inherited_environment=environment,
-    )
-    if compiler_identity_inspector(c_compiler) != c_identity or compiler_identity_inspector(
-        cxx_compiler
-    ) != cxx_identity:
-        raise CampaignRunError("compiler identity changed during context materialization")
-    if runtime_inspector(runtime_path) != runtime_record:
-        raise CampaignRunError("OpenMP runtime changed during context materialization")
-    verify_dependency_provenance(build_common)
-    verify_toolchain_provenance(build_common)
-    _require_clean_commit(source, candidate_commit, "candidate")
-    _atomic_write_text(
-        destination,
-        json.dumps(context, indent=2, sort_keys=True) + "\n",
-    )
-    return context
-
-
-def _compiler_record(
-    compiler: Path,
-    expected: dict[str, str],
-    inspector: Callable[[Path], dict[str, str]],
-) -> dict[str, Any]:
-    resolved = compiler.resolve()
-    if not resolved.is_file():
-        raise CampaignRunError(f"compiler is missing: {resolved}")
-    actual = inspector(resolved)
-    if actual != expected:
-        raise CampaignRunError(
-            f"compiler identity mismatch: expected={expected} actual={actual}"
-        )
-    return {
-        "absolute_path": str(resolved),
-        "sha256": _sha256_file(resolved),
-        "identity": actual,
-    }
-
-
-def _harness_compile_argv(
-    build_directory: Path,
-) -> tuple[list[str], list[dict[str, Any]]]:
-    commands_path = build_directory / "compile_commands.json"
-    try:
-        entries = json.loads(commands_path.read_text())
-    except (OSError, json.JSONDecodeError) as error:
-        raise CampaignRunError(f"cannot read compile commands: {error}") from error
-    matches = [
-        entry
-        for entry in entries
-        if Path(entry.get("file", "")).name == "nlft_bench_harness.cpp"
-    ]
-    if len(matches) != 1:
-        raise CampaignRunError(
-            f"expected exactly one harness compile command, found {len(matches)}"
-        )
-    entry = matches[0]
-    if "arguments" in entry:
-        argv = list(entry["arguments"])
-    else:
-        try:
-            argv = shlex.split(entry["command"])
-        except (KeyError, ValueError) as error:
-            raise CampaignRunError(f"invalid harness compile command: {error}") from error
-    working_directory = Path(entry.get("directory", build_directory)).resolve()
-    build_root = build_directory.resolve()
-    expanded: list[str] = []
-    responses: list[dict[str, Any]] = []
-    for token in argv:
-        if not token.startswith("@"):
-            expanded.append(token)
-            continue
-        raw_path = Path(token[1:])
-        response_path = (
-            raw_path if raw_path.is_absolute() else working_directory / raw_path
-        )
-        if response_path.is_symlink():
-            raise CampaignRunError("compile response file must not be a symlink")
-        resolved = response_path.resolve()
-        try:
-            relative = resolved.relative_to(build_root)
-        except ValueError as error:
-            raise CampaignRunError("compile response file is outside build root") from error
-        if resolved.suffix != ".modmap" or not resolved.is_file():
-            raise CampaignRunError("compile response file is not a CMake module map")
-        content = resolved.read_bytes()
-        if content:
-            raise CampaignRunError("non-empty compile response file is forbidden")
-        responses.append(
-            {
-                "path": relative.as_posix(),
-                "sha256": hashlib.sha256(content).hexdigest(),
-                "bytes": len(content),
-            }
-        )
-    return expanded, responses
-
-
-def inspect_compilation_dependency_inputs(
-    build_directory: Path, object_path: Path
-) -> list[Path]:
-    """Read Ninja's retained dependency database for the harness object."""
-    build_root = build_directory.resolve()
-    resolved_object = (
-        object_path.resolve()
-        if object_path.is_absolute()
-        else (build_root / object_path).resolve()
-    )
-    try:
-        ninja_object = resolved_object.relative_to(build_root).as_posix()
-    except ValueError as error:
-        raise CampaignRunError("compilation object is outside the Ninja build root") from error
-    try:
-        output = subprocess.run(
-            ["ninja", "-C", str(build_root), "-t", "deps", ninja_object],
-            check=True, capture_output=True, text=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise CampaignRunError(f"cannot inspect compilation dependency inputs: {error}") from error
-    paths = []
-    for line in output.splitlines()[1:]:
-        if not line.startswith("    "):
-            continue
-        path = Path(line.strip())
-        paths.append(path.resolve() if path.is_absolute() else (build_root / path).resolve())
-    if not paths:
-        raise CampaignRunError("compilation dependency input set is empty")
-    return paths
-
-
-def verify_dependency_usage_attested(
-    *,
-    build: dict[str, Any],
-    compilation_inputs: list[Path],
-    link_argv: list[str],
-    linked_libraries: Sequence[Path] = (),
-    project_roots: Sequence[Path] = (),
-    link_working_directory: Path | None = None,
-) -> list[str]:
-    """Reject every consumed non-project input absent from exact provenance."""
-    roots = _dependency_roots(build)
-    dependency_inputs = {
-        (roots[item["root_id"]] / item["path"]).resolve()
-        for item in build["dependency_provenance"]["identity_files"]
-        if item["kind"] in {"header", "library"}
-    }
-    toolchain_inputs: set[Path] = set()
-    for compiler in build["toolchain_provenance"]["compilers"].values():
-        toolchain_inputs.update(
-            Path(compiler[key]).resolve()
-            for key in ("invoked_path", "resolved_path")
-        )
-        for group in ("configuration_files", "support_files"):
-            toolchain_inputs.update(
-                Path(item["absolute_path"]).resolve() for item in compiler[group]
-            )
-    attested = dependency_inputs | toolchain_inputs
-    project = [path.resolve() for path in project_roots]
-    consumed: set[Path] = set()
-
-    def record(path: Path) -> None:
-        resolved = path.resolve()
-        if any(resolved.is_relative_to(root) for root in project):
-            return
-        if resolved not in attested:
-            raise CampaignRunError(
-                f"unattested dependency/toolchain input was consumed: {resolved}"
-            )
-        consumed.add(resolved)
-
-    for path in compilation_inputs:
-        record(path)
-
-    working_directory = (
-        Path.cwd().resolve()
-        if link_working_directory is None
-        else link_working_directory.resolve()
-    )
-
-    def link_directory(value: str) -> Path:
-        path = Path(value)
-        return path.resolve() if path.is_absolute() else (working_directory / path).resolve()
-
-    search_directories: list[Path] = []
-    link_tokens = list(link_argv[1:])
-    toolchain_environment = build["toolchain_provenance"]["environment"]
-    for name, value in toolchain_environment.items():
-        if name.startswith("NIX_LDFLAGS"):
-            link_tokens.extend(shlex.split(value))
-    index = 0
-    while index < len(link_tokens):
-        token = link_tokens[index]
-        if token == "-L" and index + 1 < len(link_tokens):
-            search_directories.append(link_directory(link_tokens[index + 1]))
-            index += 2
-            continue
-        if token.startswith("-L") and len(token) > 2:
-            search_directories.append(link_directory(token[2:]))
-        index += 1
-
-    for token in link_argv:
-        if token.startswith("-"):
-            continue
-        path = Path(token)
-        candidate = path if path.is_absolute() else working_directory / path
-        if candidate.is_file() and (
-            candidate.suffix in {".a", ".so", ".dylib", ".tbd"}
-            or ".so." in candidate.name
-        ):
-            record(candidate)
-
-    system_libraries = {"c", "c++", "dl", "gcc_s", "m", "pthread", "rt", "stdc++", "System"}
-    for token in link_tokens:
-        if not token.startswith("-l") or len(token) <= 2:
-            continue
-        name = token[2:]
-        if name in {"omp", "gomp"}:
-            continue
-        resolved_library = next(
-            (
-                candidate
-                for directory in search_directories
-                for candidate in (
-                    directory / f"lib{name}.dylib",
-                    directory / f"lib{name}.so",
-                    directory / f"lib{name}.a",
+            resource["policy_id"] != _common_policy_id(degree)
+            or admitted not in {True, False}
+            or not isinstance(admitted, bool)
+            or not isinstance(resource["work_limit"], int)
+            or resource["work_limit"] != _COMMON_WORK_LIMIT
+            or isinstance(resource["work_limit"], bool)
+            or not isinstance(resource["workspace_limit_bytes"], int)
+            or resource["workspace_limit_bytes"] != _COMMON_WORKSPACE_LIMIT
+            or isinstance(resource["workspace_limit_bytes"], bool)
+            or (
+                admitted
+                and (
+                    not isinstance(work, int)
+                    or isinstance(work, bool)
+                    or work <= 0
+                    or work > _COMMON_WORK_LIMIT
                 )
-                if candidate.is_file()
-            ),
-            None,
-        )
-        if resolved_library is None:
-            if name in system_libraries:
-                continue
-            raise CampaignRunError(f"cannot resolve linked library input: {token}")
-        record(resolved_library)
-    for library in linked_libraries:
-        resolved = library.resolve()
-        if resolved.is_relative_to(Path("/usr/lib")) or resolved.is_relative_to(
-            Path("/System/Library")
-        ) or resolved.is_relative_to(Path("/lib")):
-            continue
-        record(resolved)
-    return sorted(str(path) for path in consumed)
-
-
-def _package_identity(
-    configuration_id: str,
-    build_root: Path,
-    source_build: Path,
-    install_root: Path,
-) -> list[tuple[str, Path]]:
-    if configuration_id == "baseline":
-        installed = sorted(item for item in install_root.rglob("*") if item.is_file())
-        return [
-            *[
-                (f"install/{item.relative_to(install_root).as_posix()}", item)
-                for item in installed
-            ],
-            ("source-build/CMakeCache.txt", source_build / "CMakeCache.txt"),
-            (
-                "source-build/compile_commands.json",
-                source_build / "compile_commands.json",
-            ),
-            ("adapter-build/CMakeCache.txt", build_root / "CMakeCache.txt"),
-            (
-                "adapter-build/compile_commands.json",
-                build_root / "compile_commands.json",
-            ),
-        ]
-    return [
-        ("build/CMakeCache.txt", build_root / "CMakeCache.txt"),
-        ("build/compile_commands.json", build_root / "compile_commands.json"),
-        ("build/quest_qsvtConfig.cmake", build_root / "quest_qsvtConfig.cmake"),
-        (
-            "build/quest_qsvtConfigVersion.cmake",
-            build_root / "quest_qsvtConfigVersion.cmake",
-        ),
-    ]
-
-
-def _identity_sha256(identity: list[tuple[str, Path]]) -> str:
-    digest = hashlib.sha256()
-    labels: set[str] = set()
-    for label, path in sorted(identity, key=lambda item: item[0]):
-        pure = Path(label)
-        if pure.is_absolute() or ".." in pure.parts or label in labels:
-            raise CampaignRunError(f"invalid package identity label: {label}")
-        labels.add(label)
-        if not path.is_file():
-            raise CampaignRunError(f"package identity file is missing: {path}")
-        digest.update(label.encode())
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-    if not labels:
-        raise CampaignRunError("package identity is empty")
-    return digest.hexdigest()
-
-
-def configure_build(
-    context: BuildContext,
-    *,
-    build_directory: str | Path,
-    adapter_source: str | Path | None = None,
-    baseline_install_prefix: str | Path | None = None,
-    build_stamp: str | Path | None = None,
-    dry_run: bool = False,
-    host_inspector: Callable[[], dict[str, Any]] = inspect_live_host,
-    dependency_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_dependency_provenance,
-    toolchain_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_toolchain_provenance,
-    inherited_environment: dict[str, str] | None = None,
-) -> int:
-    """Configure and compile exactly one manifest configuration."""
-
-    build_root = Path(build_directory).resolve()
-    configuration_id = context.configuration["id"]
-    adapter_root = (
-        Path(adapter_source).resolve()
-        if adapter_source is not None
-        else build_root.parent / f"{build_root.name}-adapter-source"
-    )
-    install_root = (
-        Path(baseline_install_prefix).resolve()
-        if baseline_install_prefix is not None
-        else build_root.parent / f"{build_root.name}-install"
-    )
-    source_build = build_root.parent / f"{build_root.name}-source"
-    materialized_source = build_root.parent / f"{build_root.name}-materialized-source"
-    commands = build_configuration_commands(
-        context,
-        build_directory=build_root,
-        adapter_source=adapter_root,
-        baseline_install_prefix=install_root,
-    )
-    if dry_run:
-        for command in commands:
-            print(" ".join(command))
-        return 0
-    if build_stamp is None:
-        raise CampaignRunError("configure requires --build-stamp")
-    live_environment = (
-        dict(os.environ) if inherited_environment is None else inherited_environment
-    )
-    provenance = context.configuration["provenance"]
-    _verify_host_toolchain_environment(
-        host=provenance["host"],
-        build=provenance["build"],
-        host_inspector=host_inspector,
-        dependency_inspector=dependency_inspector,
-        toolchain_inspector=toolchain_inspector,
-        inherited_environment=live_environment,
-    )
-    if configuration_id == "baseline":
-        require_fresh_baseline_directories(
-            build_directory=build_root,
-            adapter_source=adapter_root,
-            install_prefix=install_root,
-            source_build=source_build,
-            materialized_source=materialized_source,
-        )
-        materialize_baseline_adapter(context.method_source, adapter_root)
-        materialize_baseline_source_overlay(
-            pristine_source=context.implementation_source,
-            method_source=context.method_source,
-            destination=materialized_source,
-            overlay=provenance["method"]["baseline_build_overlay"],
-        )
-    else:
-        require_fresh_candidate_directory(build_root)
-    for command in commands:
-        _verify_host_toolchain_environment(
-            host=provenance["host"],
-            build=provenance["build"],
-            host_inspector=host_inspector,
-            dependency_inspector=dependency_inspector,
-            toolchain_inspector=toolchain_inspector,
-            inherited_environment=live_environment,
-        )
-        completed = subprocess.run(
-            command,
-            check=False,
-            env=campaign_environment(
-                live_environment,
-                None,
-                provenance["build"]["toolchain_provenance"]["environment"],
-            ),
-        )
-        if completed.returncode != 0:
-            return completed.returncode
-        if configuration_id == "baseline":
-            verify_baseline_source_overlay(
-                pristine_source=context.implementation_source,
-                materialized_source=materialized_source,
-                overlay=provenance["method"]["baseline_build_overlay"],
             )
-        _verify_host_toolchain_environment(
-            host=provenance["host"],
-            build=provenance["build"],
-            host_inspector=host_inspector,
-            dependency_inspector=dependency_inspector,
-            toolchain_inspector=toolchain_inspector,
-            inherited_environment=live_environment,
+            or (not admitted and work is not None)
+        ):
+            raise CampaignRunError("input resource policy is invalid")
+
+    failure = evidence["expected_failure"]
+    if failure is not None:
+        failure = _exact_object(failure, _INPUT_FAILURE_KEYS, "expected input failure")
+        printable = lambda value: isinstance(value, str) and value and all(
+            0x21 <= ord(character) <= 0x7E for character in value
         )
-    _require_clean_commit(
-        context.implementation_source,
-        context.configuration["implementation"]["git_commit"],
-        "implementation",
+        if (
+            failure["admission"] is not True
+            or not printable(failure["stage"])
+            or not printable(failure["code"])
+            or scope == "forward_only"
+            or resource is None
+            or resource["admitted"] is not False
+        ):
+            raise CampaignRunError("expected input failure evidence is invalid")
+    elif scope == "inverse_only":
+        if resource is None or resource["admitted"] is not True:
+            raise CampaignRunError("successful inverse resource evidence is invalid")
+    elif resource is not None:
+        raise CampaignRunError("untimed completion resource evidence is invalid")
+
+    paired_reference = (evidence["reference_sha256"] is None) == (
+        evidence["reference_authority"] is None
     )
-    _require_clean_commit(
-        context.method_source,
-        context.manifest["source_commits"]["candidate"],
-        "method harness",
-    )
-    executable = (
-        build_root / "nlft_bench_harness_0_3"
-        if configuration_id == "baseline"
-        else build_root / "test" / "qsp_tools" / "nlft_bench_harness"
-    )
-    compiler = Path(
-        context.configuration["provenance"]["compiler"]["cxx_executable"]
-    ).resolve()
-    c_compiler = Path(
-        context.configuration["provenance"]["compiler"]["c_executable"]
-    ).resolve()
-    compiler_identity = {
-        key: context.configuration["provenance"]["compiler"][key]
-        for key in ("id", "version", "target")
-    }
-    release_flags = context.configuration["provenance"]["build"]["release_flags"]
-    openmp_enabled = context.configuration["provenance"]["build"]["openmp_enabled"]
-    publish_build_stamp(
-        destination=build_stamp,
-        configuration_id=configuration_id,
-        manifest_sha256=_sha256_file(context.manifest_path),
-        build_identity_sha256=build_identity_sha256(
-            context.manifest, context.configuration
-        ),
-        implementation_commit=context.configuration["implementation"]["git_commit"],
-        method_commit=context.manifest["source_commits"]["candidate"],
-        harness_source_sha256=context.configuration["provenance"]["method"][
-            "harness_source_sha256"
-        ],
-        executable=executable,
-        build_directory=build_root,
-        baseline_install_prefix=(
-            install_root if configuration_id == "baseline" else None
-        ),
-        expected_release_flags=release_flags,
-        openmp_enabled=openmp_enabled,
-        compiler=compiler,
-        c_compiler=c_compiler,
-        expected_compiler_identity=compiler_identity,
-        build_provenance=context.configuration["provenance"]["build"],
-        expected_openmp_runtime=context.configuration["provenance"]["runtime"][
-            "openmp_runtime"
-        ],
-        dependency_inspector=dependency_inspector,
-        toolchain_inspector=toolchain_inspector,
-        baseline_pristine_source=(
-            context.implementation_source if configuration_id == "baseline" else None
-        ),
-        baseline_materialized_source=(
-            materialized_source if configuration_id == "baseline" else None
-        ),
-        baseline_overlay=(
-            provenance["method"]["baseline_build_overlay"]
-            if configuration_id == "baseline"
-            else None
-        ),
-    )
-    _verify_host_toolchain_environment(
-        host=provenance["host"],
-        build=provenance["build"],
-        host_inspector=host_inspector,
-        dependency_inspector=dependency_inspector,
-        toolchain_inspector=toolchain_inspector,
-        inherited_environment=live_environment,
-    )
-    return 0
+    if not paired_reference:
+        raise CampaignRunError("input reference identity is incomplete")
+    if scope == "forward_only":
+        if evidence["reference_authority"] not in {
+            "independent-direct-recurrence-v1",
+            "attested-current-api-v1",
+        }:
+            raise CampaignRunError("forward reference authority is invalid")
+    elif evidence["reference_sha256"] is not None:
+        raise CampaignRunError("non-forward evidence has a reference")
 
 
-def load_run_context(
-    *,
-    manifest_path: str | Path,
-    configuration_id: str,
-    implementation_source: str | Path,
-    method_source: str | Path,
-    harness: str | Path,
-    build_directory: str | Path,
-    baseline_install_prefix: str | Path | None,
-    build_stamp: str | Path,
-    compile_contract_index: str | Path,
-    output: str | Path,
-    host_inspector: Callable[[], dict[str, Any]] = inspect_live_host,
-    dependency_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_dependency_provenance,
-    toolchain_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_toolchain_provenance,
-    inherited_environment: dict[str, str] | None = None,
-    snapshot_inspector: Callable[..., dict[str, Any]] = inspect_qsvt_paper_snapshot,
-    canonical_corpus_expected: dict[str, Any] = CANONICAL_CORPUS,
-) -> RunContext:
-    (
-        inspected_manifest_file,
-        inspected_manifest,
-        corpus_path,
-        snapshot,
-        inspected_manifest_sha256,
-    ) = _inspect_run_snapshot(manifest_path, snapshot_inspector)
-    build_context = load_build_context(
-        manifest_path=manifest_path,
-        configuration_id=configuration_id,
-        implementation_source=implementation_source,
-        method_source=method_source,
-    )
-    manifest_file = build_context.manifest_path
-    manifest = build_context.manifest
-    configuration = build_context.configuration
-    if (
-        manifest_file != inspected_manifest_file
-        or manifest != inspected_manifest
-        or _sha256_file(manifest_file) != inspected_manifest_sha256
+def _bundle_generator(value: Any, where: str) -> dict[str, str]:
+    generator = _exact_object(value, _BUNDLE_GENERATOR_KEYS, where)
+    if generator["implementation_id"] != "native-input-generator":
+        raise CampaignRunError(f"{where} implementation is unsupported")
+    for key in ("commit", "tree"):
+        text = _nonempty_string(generator[key], f"{where}.{key}")
+        if re.fullmatch(r"[0-9a-f]{40}", text) is None:
+            raise CampaignRunError(f"{where}.{key} is not a lowercase Git identity")
+    for key in (
+        "source_inventory_sha256",
+        "build_identity_sha256",
+        "dependency_identity_sha256",
+        "binary_sha256",
+        "stamp_sha256",
     ):
-        raise CampaignRunError("campaign manifest changed during context validation")
-    verify_live_host(configuration["provenance"]["host"], host_inspector)
-    verify_dependency_provenance(
-        configuration["provenance"]["build"], dependency_inspector
-    )
-    verify_toolchain_provenance(
-        configuration["provenance"]["build"], toolchain_inspector
+        _sha256(generator[key], f"{where}.{key}")
+    return generator
+
+
+def _manifest_generator_identity(manifest: dict[str, Any]) -> dict[str, str]:
+    return _bundle_generator(
+        dict(manifest["input_generator"]), "manifest.input_generator"
     )
 
-    build_root = Path(build_directory).resolve()
-    install_root = (
-        Path(baseline_install_prefix).resolve()
-        if baseline_install_prefix is not None
-        else build_root.parent / f"{build_root.name}-install"
+
+def attest_input_bundle(
+    manifest: dict[str, Any],
+    input_root: Path,
+    generator: dict[str, str],
+) -> None:
+    """Validate the declared canonical inventory and every live input hash."""
+
+    corpus_sha256 = manifest["corpus"]["sha256"]
+    bundle_root = input_root / corpus_sha256
+    inventory_path = bundle_root / "bundle.json"
+    inventory = _exact_object(
+        _strict_json_file(
+            inventory_path, _MAXIMUM_INVENTORY_BYTES, "input inventory"
+        ),
+        _INPUT_INVENTORY_KEYS,
+        "input inventory",
     )
-    executable = Path(harness).resolve()
-    expected_executable = (
-        build_root / "nlft_bench_harness_0_3"
-        if configuration_id == "baseline"
-        else build_root / "test" / "qsp_tools" / "nlft_bench_harness"
-    ).resolve()
-    if executable != expected_executable:
-        raise CampaignRunError(
-            f"harness path disagrees with build directory: {executable}"
-        )
-    if not executable.is_file() or not os.access(executable, os.X_OK):
-        raise CampaignRunError(f"harness is not executable: {executable}")
-    stamp_path = Path(build_stamp).resolve()
-    contract_index_path = Path(compile_contract_index).resolve()
-    compiler = Path(configuration["provenance"]["compiler"]["cxx_executable"])
-    c_compiler = Path(configuration["provenance"]["compiler"]["c_executable"])
-    compiler_identity = {
-        key: configuration["provenance"]["compiler"][key]
-        for key in ("id", "version", "target")
+    case_ids = [case["case_id"] for case in manifest["cases"]]
+    entry_ids = [
+        f"{case['case_id']}|{case['degree']}|{scope}"
+        for case in manifest["cases"]
+        for scope in contract.SCOPES
+    ]
+    expected_inventory = {
+        "schema_version": _INPUT_INVENTORY_SCHEMA,
+        "corpus_sha256": corpus_sha256,
+        "ordered_case_ids_sha256": contract.canonical_sha256(case_ids),
+        "ordered_entry_ids_sha256": contract.canonical_sha256(entry_ids),
+        "entry_count": len(entry_ids),
     }
-    manifest_sha = _sha256_file(manifest_file)
-    identity = build_identity_sha256(manifest, configuration)
-    verify_build_stamp(
-        stamp_path,
-        configuration_id=configuration_id,
-        executable=executable,
-        compiler=compiler,
-        c_compiler=c_compiler,
-        expected_compiler_identity=compiler_identity,
-        compiler_identity_inspector=_compiler_identity,
-        compiler_configuration_discoverer=_compiler_configuration_files,
-        build_directory=build_root,
-        baseline_install_prefix=(install_root if configuration_id == "baseline" else None),
-        build_provenance=configuration["provenance"]["build"],
-        manifest_sha256=manifest_sha,
-        build_identity_sha256=identity,
-        expected_release_flags=configuration["provenance"]["build"]["release_flags"],
-        openmp_enabled=configuration["provenance"]["build"]["openmp_enabled"],
-        expected_openmp_runtime=configuration["provenance"]["runtime"][
-            "openmp_runtime"
+    if (
+        {key: inventory[key] for key in expected_inventory} != expected_inventory
+        or _bundle_generator(inventory["generator"], "input inventory.generator")
+        != generator
+    ):
+        raise CampaignRunError("input inventory disagrees with corpus or generator")
+
+    expected_files: list[Path] = []
+    for case in manifest["cases"]:
+        for scope in contract.SCOPES:
+            input_path = _input_file(
+                input_root, corpus_sha256, case["case_id"], scope
+            )
+            evidence_path = input_path.with_suffix(".evidence.json")
+            expected_files.extend((input_path, evidence_path))
+            evidence = _exact_object(
+                _strict_json_file(evidence_path, 64 << 10, "input evidence"),
+                _INPUT_EVIDENCE_KEYS,
+                "input evidence",
+            )
+            expected_identity = {
+                "corpus_sha256": corpus_sha256,
+                "case_id": case["case_id"],
+                "scope_id": scope,
+                "degree": case["degree"],
+            }
+            identity = _exact_object(
+                evidence["identity"], _INPUT_IDENTITY_KEYS, "input identity"
+            )
+            if (
+                evidence["schema_version"] != _INPUT_EVIDENCE_SCHEMA
+                or identity != expected_identity
+                or _bundle_generator(evidence["generator"], "input evidence.generator")
+                != generator
+                or _sha256_file(input_path, "common input")
+                != _sha256(evidence["input_sha256"], "common input SHA-256")
+            ):
+                raise CampaignRunError(
+                    f"input evidence disagrees with live bytes for {case['case_id']}:{scope}"
+                )
+            _validate_input_evidence_shape(evidence, scope, case["degree"])
+            if scope == "forward_only":
+                reference = _input_file(
+                    input_root,
+                    corpus_sha256,
+                    case["case_id"],
+                    scope,
+                    "reference",
+                )
+                expected_files.append(reference)
+                if (
+                    _sha256_file(reference, "forward reference")
+                    != _sha256(
+                        evidence["reference_sha256"], "forward reference SHA-256"
+                    )
+                ):
+                    raise CampaignRunError("forward reference evidence is invalid")
+
+    expected_records = [
+        {
+            "path": path.relative_to(bundle_root).as_posix(),
+            "sha256": _sha256_file(path, "inventoried input file"),
+        }
+        for path in sorted(expected_files, key=str)
+    ]
+    records = inventory["files"]
+    if not isinstance(records, list) or records != expected_records:
+        raise CampaignRunError("input inventory file records disagree with live bytes")
+
+
+def materialize_input_bundle(
+    manifest_path: Path,
+    manifest: dict[str, Any],
+    generator_executable: Path,
+    generator_build_stamp: Path,
+    environment: dict[str, str],
+    *,
+    subprocess_runner: Callable[..., Any] = subprocess.run,
+) -> tuple[Path, dict[str, str]]:
+    """Attest, run, re-attest, and validate the complete input generator."""
+
+    generator = attest_input_generator(
+        manifest, generator_executable, generator_build_stamp, environment
+    )
+    corpus_path = Path(manifest["corpus"]["path"])
+    if not corpus_path.is_absolute():
+        corpus_path = (manifest_path.parent / corpus_path).resolve()
+    input_root = (manifest_path.parent / "inputs").resolve()
+    command = [
+        str(generator_executable.resolve()),
+        f"--corpus={corpus_path}",
+        f"--output-root={input_root}",
+        f"--corpus-sha256={manifest['corpus']['sha256']}",
+        f"--generator-implementation-id={generator['implementation_id']}",
+        f"--generator-commit={generator['commit']}",
+        f"--generator-tree={generator['tree']}",
+        "--generator-source-inventory-sha256="
+        + generator["source_inventory_sha256"],
+        f"--generator-build-identity-sha256={generator['build_identity_sha256']}",
+        "--generator-dependency-identity-sha256="
+        + generator["dependency_identity_sha256"],
+        f"--generator-binary-sha256={generator['binary_sha256']}",
+        f"--generator-build-stamp-sha256={generator['stamp_sha256']}",
+    ]
+    completed = subprocess_runner(command, env=environment)
+    if completed.returncode != 0:
+        raise CampaignRunError(
+            f"input generator exited with status {completed.returncode}"
+        )
+    if (
+        attest_input_generator(
+            manifest, generator_executable, generator_build_stamp, environment
+        )
+        != generator
+    ):
+        raise CampaignRunError("input generator changed during materialization")
+    attest_input_bundle(manifest, input_root, generator)
+    return input_root, generator
+
+
+def build_identity_sha256(
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+) -> str:
+    """Bind one compiled harness to worker-independent build semantics."""
+
+    semantic_build = {
+        key: value
+        for key, value in build.items()
+        if key not in {"binary_sha256", "build_stamp_sha256"}
+    }
+    return contract.canonical_sha256(
+        {
+            "schema_version": manifest["schema_version"],
+            "campaign_id": manifest["campaign_id"],
+            "implementation": implementation,
+            "build": semantic_build,
+        }
+    )
+
+
+def expected_build_description(
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+) -> dict[str, Any]:
+    generation = implementation["project_generation"]
+    if re.fullmatch(r"\d+\.\d+", generation) is None:
+        raise CampaignRunError(
+            "implementation project_generation cannot identify project version"
+        )
+    api_generation = implementation["api_generation"]
+    build_identity = build_identity_sha256(manifest, implementation, build)
+    cutoffs = (
+        {
+            "nlft_coefficients": 2048,
+            "weiss_pointwise": 16384,
+            "weiss_residual_pairs": 65536,
+        }
+        if api_generation == "0.4"
+        else None
+    )
+    if implementation["id"] in frozen_adapter.implementation_capabilities():
+        uses_openmp = api_generation == "0.4"
+        return {
+            "api_generation": api_generation,
+            "build_identity_sha256": build_identity,
+            "cplusplus": build["cplusplus"],
+            "cutoffs": cutoffs if uses_openmp else None,
+            "fft_backend": build["fft_backend"],
+            "instrumentation_kind": build["instrumentation_kind"],
+            "allocator_identity_sha256": build["allocator_identity_sha256"],
+            "openmp_compiled": uses_openmp,
+            "uses_openmp": uses_openmp,
+            "project_version": f"{generation}.0",
+            "schema_version": manifest["schema_version"],
+        }
+    return {
+        "api_generation": api_generation,
+        "build_identity_sha256": build_identity,
+        "cplusplus": build["cplusplus"],
+        "cutoffs": cutoffs,
+        "fft_backend": build["fft_backend"],
+        "instrumentation_kind": build["instrumentation_kind"],
+        "instrumentation_identity_sha256": build[
+            "instrumentation_identity_sha256"
         ],
-        dependency_inspector=dependency_inspector,
-        toolchain_inspector=toolchain_inspector,
-        expected_baseline_overlay=(
-            configuration["provenance"]["method"]["baseline_build_overlay"]
-            if configuration_id == "baseline"
+        "allocator_identity_sha256": build["allocator_identity_sha256"],
+        "executor_runtime": "hpx" if build["task_runtime"] == "hpx" else "sequenced",
+        "hpx_version": (
+            build["provenance"]["runtime"]["version"]
+            if build["task_runtime"] == "hpx"
             else None
         ),
-    )
-    verify_compile_contract_index(
-        index_path=contract_index_path,
-        manifest_path=manifest_file,
-        configuration_id=configuration_id,
-        build_location=BuildLocation(
-            stamp_path=stamp_path,
-            build_directory=build_root,
-            executable=executable,
-            baseline_install_prefix=(
-                install_root if configuration_id == "baseline" else None
-            ),
-        ),
-    )
-    corpus_document = _load_object(corpus_path, "corpus")
-    validate_canonical_corpus_contract(
-        corpus_document,
-        sha256=_sha256_file(corpus_path),
-        byte_count=corpus_path.stat().st_size,
-        expected=canonical_corpus_expected,
-    )
-    snapshot = snapshot_inspector(
-        manifest["corpus"]["snapshot"]["repository_root"],
-        corpus_path=corpus_path,
-        expected_commit=QSVT_PAPER_COMMIT,
-    )
-    if snapshot != manifest["corpus"]["snapshot"]:
-        raise CampaignRunError("qsvt-paper snapshot changed during context validation")
-    requested = configuration["requested_threads"]
-    environment = campaign_environment(
-        dict(os.environ) if inherited_environment is None else inherited_environment,
-        requested,
-        configuration["provenance"]["build"]["toolchain_provenance"]["environment"],
-    )
-    verify_campaign_environment(environment, requested)
-
-    return RunContext(
-        manifest_path=manifest_file,
-        manifest=manifest,
-        configuration=configuration,
-        corpus_path=corpus_path,
-        harness=executable,
-        build_directory=build_root,
-        baseline_install_prefix=(install_root if configuration_id == "baseline" else None),
-        build_stamp=stamp_path,
-        build_stamp_sha256=_sha256_file(stamp_path),
-        compile_contract_index=contract_index_path,
-        compile_contract_index_sha256=_sha256_file(contract_index_path),
-        output=Path(output).resolve(),
-        environment=environment,
-        qsvt_paper_snapshot=snapshot,
-    )
+        "project_version": f"{generation}.0",
+        "schema_version": manifest["schema_version"],
+    }
 
 
-def build_harness_command(
-    context: RunContext,
+def _attest_frozen_implementation(implementation: dict[str, Any]) -> None:
+    capabilities = frozen_adapter.implementation_capabilities()
+    known_commits = {
+        frozen_adapter.frozen_identity(implementation_id)["commit"]: implementation_id
+        for implementation_id in capabilities
+    }
+    if implementation["id"] not in capabilities:
+        if implementation["git_commit"] in known_commits:
+            raise CampaignRunError(
+                "known frozen commit is published under an unrecognized implementation ID"
+            )
+        return
+    closed = capabilities[implementation["id"]]
+    identity = frozen_adapter.frozen_identity(implementation["id"])
+    expected = {
+        "scope_contract_ids": closed["scopes"],
+        "executor_kinds": closed["executors"],
+        "fft_backends": [identity["fft_backend"]],
+        "evidence": {
+            "correctness": closed["correctness"],
+            "resource_policy": closed["resource_policy"],
+            "task_policy": closed["task_policy"],
+        },
+    }
+    if (
+        implementation["git_commit"] != identity["commit"]
+        or implementation["git_dirty"] is not False
+        or implementation["api_generation"] != identity["api_generation"]
+        or implementation["project_generation"] != identity["api_generation"]
+        or implementation["capabilities"] != expected
+    ):
+        raise CampaignRunError(
+            "manifest frozen implementation disagrees with the closed adapter matrix"
+        )
+
+
+def _attest_frozen_toolchain(stamp: dict[str, Any], build: dict[str, Any]) -> None:
+    toolchain = stamp["toolchain"]
+    provenance = build["provenance"]
+    compiler = provenance["compiler"]
+    build_provenance = provenance["build"]
+    effective_build = stamp["build_contract"]
+    if (
+        toolchain["compiler_id"] != compiler["id"]
+        or toolchain["compiler_version"] != compiler["version"]
+        or toolchain["compiler_target"] != compiler["target"]
+        or toolchain["cxx_executable"] != compiler["cxx_executable"]
+        or toolchain["generator"] != build_provenance["cmake_generator"]
+        or any(toolchain[key] != build_provenance[key] for key in (
+            "dependency_prefixes", "dependency_provenance", "toolchain_provenance"
+        ))
+        or any(effective_build[key] != build_provenance[key] for key in (
+            "configure_release_flags", "release_flags", "interprocedural_optimization",
+            "shared_libraries", "compiler_cache", "dependency_set_sha256"
+        ))
+    ):
+        raise CampaignRunError("frozen build stamp toolchain disagrees with manifest provenance")
+
+
+
+def attest_build_contract(
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+    binary: Path,
+    build_stamp: Path,
+    environment: dict[str, str],
     *,
-    case_id: str | None = None,
-    scope: str | None = None,
-    output: str | Path | None = None,
-    dry_run: bool = False,
+    description_runner: Callable[[Path, dict[str, str]], dict[str, Any]] = (
+        run_build_description
+    ),
+) -> dict[str, Any]:
+    """Bind a hash-attested stamp and live binary description to the manifest."""
+
+    _attest_frozen_implementation(implementation)
+    verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
+    try:
+        stamp_value = contract._read_json(build_stamp)
+    except contract.ValidationError as error:
+        raise CampaignRunError(f"cannot parse build stamp: {error}") from error
+    expected_description = expected_build_description(
+        manifest, implementation, build
+    )
+    if implementation["id"] in frozen_adapter.implementation_capabilities():
+        try:
+            stamp = frozen_adapter.validate_build_stamp(
+                stamp_value,
+                expected_build_id=build["id"],
+                expected_implementation_id=implementation["id"],
+            )
+        except frozen_adapter.FrozenAdapterError as error:
+            raise CampaignRunError(f"frozen build stamp is invalid: {error}") from error
+        _attest_frozen_toolchain(stamp, build)
+        attest_measurement_contract(stamp["measurement_contract"], build)
+        if stamp["describe"] != expected_description:
+            raise CampaignRunError("build stamp disagrees with manifest or binary")
+        try:
+            actual_description = frozen_adapter._validate_description(
+                description_runner(binary, environment),
+                frozen_adapter.frozen_identity(implementation["id"]),
+            )
+        except frozen_adapter.FrozenAdapterError as error:
+            raise CampaignRunError(
+                f"described frozen build is invalid: {error}"
+            ) from error
+        if actual_description != expected_description:
+            raise CampaignRunError("described build disagrees with manifest build")
+        verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
+        try:
+            adapter_source = Path(stamp["adapter"]["source_dir"])
+            return native.ordered_harness_contract(
+                stamp["build_contract"]["adapter"],
+                translation_unit=adapter_source / ("api_" + implementation["api_generation"].replace(".", "_") + ".cpp"),
+                project_roots=(adapter_source.parent.parent, Path(stamp["adapter"]["build_dir"]), Path(stamp["install"]["prefix"])),
+                build=build, expected_build_identity=expected_description["build_identity_sha256"],
+            )
+        except (dependencies.CampaignRunError, KeyError, TypeError, ValueError, OSError) as error:
+            raise CampaignRunError(f"effective frozen contract is invalid: {error}") from error
+
+    stamp = _exact_object(stamp_value, _BUILD_STAMP_KEYS, "build stamp")
+    executable = _exact_object(
+        stamp["executable"], _EXECUTABLE_IDENTITY_KEYS, "build stamp.executable"
+    )
+    expected_stamp = {
+        "schema_version": manifest["schema_version"],
+        "build_id": build["id"],
+        "implementation_id": implementation["id"],
+        "implementation_commit": implementation["git_commit"],
+        "build_identity_sha256": expected_description["build_identity_sha256"],
+        "executable": {
+            "absolute_path": str(binary.resolve()),
+            "sha256": build["binary_sha256"],
+        },
+        "describe": expected_description,
+        "measurement_contract": stamp["measurement_contract"],
+        "build_contract": stamp["build_contract"],
+    }
+    _nonempty_string(executable["absolute_path"], "build stamp executable path")
+    _sha256(executable["sha256"], "build stamp executable SHA-256")
+    _build_description_object(stamp["describe"])
+    attest_measurement_contract(stamp["measurement_contract"], build)
+    if stamp != expected_stamp:
+        raise CampaignRunError("build stamp disagrees with manifest or binary")
+    actual_description = _build_description_object(
+        description_runner(binary, environment)
+    )
+    if actual_description != expected_description:
+        raise CampaignRunError("described build disagrees with manifest build")
+    verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
+    try:
+        native_contract = native.validate_native_contract(stamp["build_contract"], build=build, binary=binary, expected_implementation_commit=implementation["git_commit"])
+        source = Path(native_contract["source_dir"])
+        return native.ordered_harness_contract(
+            native_contract["build"], translation_unit=source / "test/qsp_tools/nlft_bench_harness.cpp",
+            project_roots=(source, Path(native_contract["build"]["build_dir"])), build=build,
+            expected_build_identity=expected_description["build_identity_sha256"],
+        )
+    except (dependencies.CampaignRunError, frozen_adapter.FrozenAdapterError, KeyError, TypeError, ValueError, OSError) as error:
+        raise CampaignRunError(f"native build contract is invalid: {error}") from error
+
+
+def attest_comparison_contracts(manifest: dict[str, Any], contracts: dict[str, dict[str, Any]]) -> None:
+    runs = {run["id"]: run for run in manifest["runs"]}
+    builds = {build["id"]: build for build in manifest["builds"]}
+    implementations = {item["id"]: item for item in manifest["implementations"]}
+    for comparison in manifest["comparisons"]:
+        if comparison["comparison_class"] not in contract.GATING_COMPARISON_CLASSES:
+            continue
+        reference_id = comparison["reference_run_id"]
+        if reference_id is None:
+            continue
+        reference = runs[reference_id]["build_id"]
+        target = runs[comparison["target_run_id"]]["build_id"]
+        if reference not in contracts or target not in contracts:
+            continue
+        reference_contract = dict(contracts[reference])
+        target_contract = dict(contracts[target])
+        if implementations[builds[reference]["implementation_id"]]["git_commit"] != implementations[builds[target]["implementation_id"]]["git_commit"]:
+            # Source/header layout and internal library composition are owned by
+            # the separately attested implementation, and may change by release.
+            for field in ("project_include_order", "project_library_order", "project_input_identities"):
+                reference_contract.pop(field, None)
+                target_contract.pop(field, None)
+        if reference_contract != target_contract:
+            raise CampaignRunError(f"effective compile/link contracts differ for comparison {comparison['id']}")
+
+
+
+
+
+
+
+
+
+
+
+def inspect_compiler_provenance(expected: dict[str, Any]) -> dict[str, Any]:
+    identities = []
+    for key in ("c_executable", "cxx_executable"):
+        executable = Path(expected[key])
+        try:
+            version_line = subprocess.run(
+                [str(executable), "--version"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.splitlines()[0]
+            target = subprocess.run(
+                [str(executable), "-dumpmachine"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError, IndexError) as error:
+            raise CampaignRunError(f"cannot inspect compiler identity: {error}") from error
+        lowered = version_line.lower()
+        compiler_id = (
+            "AppleClang"
+            if "apple clang" in lowered
+            else "Clang"
+            if "clang" in lowered
+            else "GNU"
+            if "gcc" in lowered or "g++" in lowered
+            else ""
+        )
+        match = re.search(r"(?:version\s+|\)\s+)(\d+\.\d+(?:\.\d+)?)", version_line)
+        if not compiler_id or match is None or not target:
+            raise CampaignRunError(f"unrecognized compiler identity: {version_line}")
+        identities.append((compiler_id, match.group(1), target))
+    expected_identity = (expected["id"], expected["version"], expected["target"])
+    if any(identity != expected_identity for identity in identities):
+        raise CampaignRunError("compiler identity mismatch")
+    return expected.copy()
+
+
+def inspect_runtime_provenance(expected: dict[str, Any]) -> dict[str, Any]:
+    runtime = Path(expected["absolute_path"])
+    if not runtime.is_absolute() or not runtime.is_file():
+        raise CampaignRunError(f"task runtime is missing: {runtime}")
+    actual = expected.copy()
+    actual["absolute_path"] = str(runtime.resolve())
+    actual["sha256"] = _sha256_file(runtime.resolve(), "task runtime")
+    return actual
+
+
+def attest_live_build(
+    build: dict[str, Any], binary: Path, build_stamp: Path, *,
+    host_inspector: Callable[[], dict[str, Any]] = inspect_live_host,
+    compiler_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_compiler_provenance,
+    dependency_inspector: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    toolchain_inspector: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    runtime_inspector: Callable[[dict[str, Any]], dict[str, Any]] = inspect_runtime_provenance,
+) -> None:
+    """Re-attest mutable host/dependency/compiler/runtime inputs and artifacts."""
+    verify_build_artifacts(build, binary=binary, build_stamp=build_stamp)
+    provenance = build["provenance"]
+    verify_live_host(provenance["host"], host_inspector)
+    verify_live_identity(provenance["compiler"], inspector=lambda: compiler_inspector(provenance["compiler"]))
+    build_provenance = provenance["build"]
+    try:
+        dependencies.verify_dependency_provenance(build_provenance, dependencies.inspect_dependency_provenance if dependency_inspector is None else dependency_inspector)
+        dependencies.verify_toolchain_provenance(build_provenance, dependencies.inspect_toolchain_provenance if toolchain_inspector is None else toolchain_inspector)
+    except dependencies.CampaignRunError as error:
+        raise CampaignRunError(str(error)) from error
+    runtime = provenance["runtime"]
+    if runtime is not None:
+        verify_live_identity(runtime, inspector=lambda: runtime_inspector(runtime))
+
+
+
+def load_validated_manifest(path: str | Path) -> dict[str, Any]:
+    manifest_path = Path(path)
+    try:
+        return contract._validate_manifest(contract._read_json(manifest_path), manifest_path)
+    except contract.ValidationError as error:
+        raise CampaignRunError(str(error)) from error
+
+
+def _indexed_manifest(
+    manifest: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    implementations = {item["id"]: item for item in manifest["implementations"]}
+    builds = {item["id"]: item for item in manifest["builds"]}
+    runs = {item["id"]: item for item in manifest["runs"]}
+    return implementations, builds, runs
+
+
+def _harness_command(
+    *,
+    harness: Path,
+    manifest_path: Path,
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+    run: dict[str, Any],
+    case: dict[str, Any],
+    scope: str,
+    output: Path = Path("/dev/null"),
+    dry_run: bool = True,
 ) -> list[str]:
-    configuration = context.configuration
-    manifest = context.manifest
+    corpus_path = Path(manifest["corpus"]["path"])
+    if not corpus_path.is_absolute():
+        corpus_path = (manifest_path.parent / corpus_path).resolve()
+    executor = run["executor"]
     command = [
-        str(context.harness),
-        "--corpus",
-        str(context.corpus_path),
-        "--corpus-record-path",
-        manifest["corpus"]["path"],
-        "--output",
-        str(Path(output).resolve() if output is not None else context.output),
-        "--run-id",
-        configuration["run_id"],
-        "--implementation",
-        configuration["id"],
-        "--git-commit",
-        configuration["implementation"]["git_commit"],
-        "--provenance-sha256",
-        configuration["provenance_sha256"],
-        "--build-stamp-sha256",
-        context.build_stamp_sha256,
-        "--corpus-sha256",
-        manifest["corpus"]["sha256"],
+        str(harness),
+        f"--corpus={corpus_path}",
+        f"--input-root={(manifest_path.parent / 'inputs').resolve()}",
+        f"--corpus-record-path={manifest['corpus']['path']}",
+        f"--corpus-sha256={manifest['corpus']['sha256']}",
+        f"--case-id={case['case_id']}",
+        f"--scope={scope}",
+        f"--run-id={run['id']}",
+        f"--implementation-id={implementation['id']}",
+        f"--build-id={build['id']}",
+        f"--implementation-commit={implementation['git_commit']}",
+        f"--binary-sha256={build['binary_sha256']}",
+        f"--build-stamp-sha256={build['build_stamp_sha256']}",
+        "--provenance-sha256="
+        + contract.canonical_sha256(
+            {"implementation": implementation, "build": build, "run": run}
+        ),
+        f"--executor-kind={executor['kind']}",
+        f"--effective-workers={executor['effective_workers']}",
+        "--measurement-kind=timing",
+        f"--warmup-count={manifest['warmup_count']}",
+        f"--sample-count={manifest['sample_count']}",
+        "--mode=canonical",
+        f"--output={output}",
     ]
-    requested = configuration["requested_threads"]
-    if requested is not None:
-        command.extend(["--requested-threads", str(requested)])
-    if case_id is not None:
-        command.extend(["--case-id", case_id])
-    if scope is not None:
-        command.extend(["--scope", scope])
+    for name in ("requested_workers", "scheduler", "pool"):
+        value = executor[name]
+        if value is not None:
+            command.append(f"--{name.replace('_', '-')}={value}")
     if dry_run:
         command.append("--dry-run")
     return command
 
 
-def _existing_keys(context: RunContext) -> set[tuple[str, str, str]]:
-    if not context.output.exists():
-        return set()
+def _rss_harness_command(
+    *,
+    harness: Path,
+    manifest_path: Path,
+    manifest: dict[str, Any],
+    implementation: dict[str, Any],
+    build: dict[str, Any],
+    run: dict[str, Any],
+    case: dict[str, Any],
+    scope: str,
+    role: str,
+    tool: dict[str, Any],
+    report: str = "{time-report}",
+    child_evidence: str = "{child-evidence}",
+    inventory_sha256: str = "{input-inventory-sha256}",
+) -> list[str]:
+    """Create one wrapper command for one fresh RSS child observation."""
+
+    if role not in {"control", "case"}:
+        raise CampaignRunError(f"unsupported RSS observation role: {role}")
+    corpus_path = Path(manifest["corpus"]["path"])
+    if not corpus_path.is_absolute():
+        corpus_path = (manifest_path.parent / corpus_path).resolve()
+    executor = run["executor"]
+    generator = manifest["input_generator"]
+    child = [
+        str(harness),
+        f"--corpus={corpus_path}",
+        f"--input-root={(manifest_path.parent / 'inputs').resolve()}",
+        f"--corpus-record-path={manifest['corpus']['path']}",
+        f"--corpus-sha256={manifest['corpus']['sha256']}",
+        f"--case-id={case['case_id']}",
+        f"--scope={scope}",
+        f"--run-id={run['id']}",
+        f"--implementation-id={implementation['id']}",
+        f"--build-id={build['id']}",
+        f"--implementation-commit={implementation['git_commit']}",
+        f"--binary-sha256={build['binary_sha256']}",
+        f"--build-stamp-sha256={build['build_stamp_sha256']}",
+        "--provenance-sha256="
+        + contract.canonical_sha256(
+            {"implementation": implementation, "build": build, "run": run}
+        ),
+        f"--executor-kind={executor['kind']}",
+        f"--effective-workers={executor['effective_workers']}",
+        "--measurement-kind=rss",
+        f"--observation-role={role}",
+        f"--child-evidence-output={child_evidence}",
+        f"--environment-sha256={run['environment']['sha256']}",
+        "--mode=canonical",
+        "--input-generator-implementation-id=" + generator["implementation_id"],
+        "--input-generator-commit=" + generator["commit"],
+        "--input-generator-tree=" + generator["tree"],
+        "--input-generator-source-inventory-sha256="
+        + generator["source_inventory_sha256"],
+        "--input-generator-build-identity-sha256="
+        + generator["build_identity_sha256"],
+        "--input-generator-dependency-identity-sha256="
+        + generator["dependency_identity_sha256"],
+        "--input-generator-binary-sha256=" + generator["binary_sha256"],
+        "--input-generator-build-stamp-sha256=" + generator["stamp_sha256"],
+        f"--input-inventory-sha256={inventory_sha256}",
+    ]
+    for name in ("requested_workers", "scheduler", "pool"):
+        value = executor[name]
+        if value is not None:
+            child.append(f"--{name.replace('_', '-')}={value}")
+    invocation = [report if item == "{report}" else item for item in tool["invocation"]]
+    return [tool["resolved_path"], *invocation, *child]
+
+
+def rss_dry_run_plan(
+    manifest_path: str | Path,
+    harnesses: dict[str, Path],
+    *,
+    plan_id: str | None = None,
+) -> list[list[str]]:
+    """Return explicit alternating fresh-process RSS leaves without executing."""
+
+    path = Path(manifest_path)
+    harnesses = {
+        build_id: Path(harness).absolute()
+        for build_id, harness in harnesses.items()
+    }
+    manifest = load_validated_manifest(path)
+    implementations, builds, runs = _indexed_manifest(manifest)
+    plans = {item["id"]: item for item in manifest["rss_plans"]}
+    if plan_id is not None and plan_id not in plans:
+        raise CampaignRunError(f"unknown RSS plan: {plan_id}")
+    selected = [
+        plan for plan in manifest["rss_plans"] if plan_id is None or plan["id"] == plan_id
+    ]
+    if not selected:
+        raise CampaignRunError("manifest has no selected RSS plan")
+    expected_builds = {runs[plan["run_id"]]["build_id"] for plan in selected}
+    supplied_builds = set(harnesses)
+    if missing := expected_builds - supplied_builds:
+        raise CampaignRunError(f"missing harness mapping for builds: {sorted(missing)}")
+    if unknown := supplied_builds - expected_builds:
+        raise CampaignRunError(f"harness mapping names unknown build IDs: {sorted(unknown)}")
+    tools = {item["id"]: item for item in manifest["measurement_tools"]}
+    cases = {item["case_id"]: item for item in manifest["cases"]}
+    commands: list[list[str]] = []
+    for plan in selected:
+        run = runs[plan["run_id"]]
+        build = builds[run["build_id"]]
+        implementation = implementations[build["implementation_id"]]
+        case = cases[plan["case_id"]]
+        tool = tools[plan["measurement_tool_id"]]
+        for pair_index in range(plan["pair_count"]):
+            roles = ("control", "case") if pair_index % 2 == 0 else ("case", "control")
+            commands.extend(
+                _rss_harness_command(
+                    harness=harnesses[build["id"]],
+                    manifest_path=path,
+                    manifest=manifest,
+                    implementation=implementation,
+                    build=build,
+                    run=run,
+                    case=case,
+                    scope=plan["scope_contract_id"],
+                    role=role,
+                    tool=tool,
+                )
+                for role in roles
+            )
+    return commands
+
+
+def dry_run_plan(
+    manifest_path: str | Path,
+    harnesses: dict[str, Path],
+    *,
+    run_id: str | None = None,
+    case_id: str | None = None,
+    scope: str | None = None,
+) -> list[list[str]]:
+    path = Path(manifest_path)
+    manifest = load_validated_manifest(path)
+    implementations, builds, runs = _indexed_manifest(manifest)
+    expected_builds = {
+        run["build_id"] for run in manifest["runs"] if "timing" in run["record_kinds"]
+    }
+    supplied_builds = set(harnesses)
+    if missing := expected_builds - supplied_builds:
+        raise CampaignRunError(f"missing harness mapping for builds: {sorted(missing)}")
+    if unknown := supplied_builds - expected_builds:
+        raise CampaignRunError(f"harness mapping names unknown build IDs: {sorted(unknown)}")
+    if run_id is not None and run_id not in runs:
+        raise CampaignRunError(f"unknown run id: {run_id}")
+    cases = {item["case_id"]: item for item in manifest["cases"]}
+    if case_id is not None and case_id not in cases:
+        raise CampaignRunError(f"unknown case id: {case_id}")
+    if scope is not None and scope not in contract.SCOPES:
+        raise CampaignRunError(f"unknown scope contract: {scope}")
+
+    commands = []
+    for run in manifest["runs"]:
+        if "timing" not in run["record_kinds"]:
+            continue
+        if run_id is not None and run["id"] != run_id:
+            continue
+        build = builds[run["build_id"]]
+        implementation = implementations[build["implementation_id"]]
+        for case in manifest["cases"]:
+            if case_id is not None and case["case_id"] != case_id:
+                continue
+            for selected_scope in implementation["capabilities"][
+                "scope_contract_ids"
+            ]:
+                if scope is not None and selected_scope != scope:
+                    continue
+                commands.append(
+                    _harness_command(
+                        harness=harnesses[build["id"]],
+                        manifest_path=path,
+                        manifest=manifest,
+                        implementation=implementation,
+                        build=build,
+                        run=run,
+                        case=case,
+                        scope=selected_scope,
+                    )
+                )
+    if not commands:
+        raise CampaignRunError("selected run/case/scope has no supported measurement")
+    return commands
+
+
+def _command_option(command: list[str], name: str) -> str:
+    prefix = f"--{name}="
+    matches = [argument[len(prefix) :] for argument in command if argument.startswith(prefix)]
+    if len(matches) != 1:
+        raise CampaignRunError(f"internal harness command lacks one {prefix}")
+    return matches[0]
+
+
+def _existing_result_keys(
+    manifest_path: Path, output: Path
+) -> tuple[set[tuple[str, str, str]], contract.Campaign | None]:
+    if not output.exists():
+        return set(), None
     try:
-        campaign = contract.load_campaign(
-            context.manifest_path,
-            context.output,
-            allow_partial=True,
-            compile_contract_index_path=context.compile_contract_index,
-        )
+        campaign = contract.load_campaign(manifest_path, output, allow_partial=True)
     except contract.ValidationError as error:
         raise CampaignRunError(f"existing output is invalid: {error}") from error
-    selected = [
-        row
-        for row in campaign.rows
-        if row["implementation"]["label"] == context.configuration["id"]
-    ]
-    if any(row["build_stamp_sha256"] != context.build_stamp_sha256 for row in selected):
-        raise CampaignRunError("existing output uses a different build stamp")
     return {
-        (row["implementation"]["label"], row["case_id"], row["scope"])
+        (row["run_id"], row["case_id"], row["scope_contract_id"])
+        for row in campaign.rows
+    }, campaign
+
+
+def _validate_delta(
+    manifest_path: Path,
+    delta: Path,
+    expected_key: tuple[str, str, str],
+) -> None:
+    try:
+        campaign = contract.load_campaign(manifest_path, delta, allow_partial=True)
+    except contract.ValidationError as error:
+        raise CampaignRunError(f"harness result delta is invalid: {error}") from error
+    keys = {
+        (row["run_id"], row["case_id"], row["scope_contract_id"])
         for row in campaign.rows
     }
+    if keys != {expected_key}:
+        raise CampaignRunError(
+            f"harness delta does not contain expected measurement {expected_key}"
+        )
 
 
-def missing_result_keys(
-    manifest: dict[str, Any],
-    *,
-    configuration_id: str,
-    existing: set[tuple[str, str, str]],
-    case_id: str | None = None,
-    scope: str | None = None,
-) -> list[tuple[str, str, str]]:
-    """Return missing selected keys in canonical corpus/scope order."""
-
-    known_cases = {item["case_id"] for item in manifest["cases"]}
-    if case_id is not None and case_id not in known_cases:
-        raise CampaignRunError(f"unknown case_id: {case_id}")
-    if scope is not None and scope not in contract.SCOPES:
-        raise CampaignRunError(f"unknown scope: {scope}")
-    selected_cases = [
-        item["case_id"]
-        for item in manifest["cases"]
-        if case_id is None or item["case_id"] == case_id
-    ]
-    selected_scopes = [item for item in contract.SCOPES if scope is None or item == scope]
-    return [
-        (configuration_id, selected_case, selected_scope)
-        for selected_case in selected_cases
-        for selected_scope in selected_scopes
-        if (configuration_id, selected_case, selected_scope) not in existing
-    ]
-
-
-def merge_result_delta(
-    *,
-    manifest_path: str | Path,
-    output: str | Path,
-    delta: str | Path,
-    compile_contract_index: str | Path,
+def _publish_delta(
+    manifest_path: Path,
+    output: Path,
+    delta: Path,
     expected_key: tuple[str, str, str],
-    expected_build_stamp_sha256: str,
     before_publish: Callable[[], None],
 ) -> None:
-    """Atomically append one validated unique campaign row."""
-
-    manifest_file = Path(manifest_path).resolve()
-    destination = Path(output).resolve()
-    delta_path = Path(delta).resolve()
-    try:
-        delta_campaign = contract.load_campaign(
-            manifest_file,
-            delta_path,
-            allow_partial=True,
-            compile_contract_index_path=compile_contract_index,
-        )
-    except contract.ValidationError as error:
-        raise CampaignRunError(f"result delta is invalid: {error}") from error
-    if len(delta_campaign.rows) != 1:
-        raise CampaignRunError("result delta must contain exactly one row")
-    row = delta_campaign.rows[0]
-    actual_key = (row["implementation"]["label"], row["case_id"], row["scope"])
-    if actual_key != expected_key:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    observed, _ = _existing_result_keys(manifest_path, output)
+    if expected_key in observed:
         raise CampaignRunError(
-            f"result delta key mismatch: expected={expected_key} actual={actual_key}"
+            f"refusing to overwrite existing measurement {expected_key}"
         )
-    if row["build_stamp_sha256"] != expected_build_stamp_sha256:
-        raise CampaignRunError("result delta build stamp mismatch")
-    existing_bytes = destination.read_bytes() if destination.exists() else b""
-    delta_bytes = delta_path.read_bytes()
-    separator = b"\n" if existing_bytes and not existing_bytes.endswith(b"\n") else b""
-    merged = existing_bytes + separator + delta_bytes
-    temporary_name: str | None = None
+
+    def append_regular(source_path: Path, destination: Any) -> None:
+        try:
+            with source_path.open("rb") as source:
+                if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                    raise CampaignRunError(
+                        f"campaign input is not a regular file: {source_path}"
+                    )
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    destination.write(block)
+        except CampaignRunError:
+            raise
+        except OSError as error:
+            raise CampaignRunError(
+                f"cannot read campaign input {source_path}: {error}"
+            ) from error
+
+    if output.exists():
+        try:
+            with output.open("rb") as existing:
+                if not stat.S_ISREG(os.fstat(existing.fileno()).st_mode):
+                    raise CampaignRunError("existing output is not a regular file")
+                existing.seek(0, os.SEEK_END)
+                if existing.tell() > 0:
+                    existing.seek(-1, os.SEEK_END)
+                    if existing.read(1) != b"\n":
+                        raise CampaignRunError(
+                            "existing output lacks a final newline"
+                        )
+        except CampaignRunError:
+            raise
+        except OSError as error:
+            raise CampaignRunError(
+                f"cannot inspect existing output: {error}"
+            ) from error
+
+    stage_name: str | None = None
     try:
-        destination.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             mode="wb",
-            dir=destination.parent,
-            prefix=f".{destination.name}.",
-            suffix=".tmp",
+            dir=output.parent,
+            prefix=f".{output.name}.stage.",
+            suffix=".jsonl",
             delete=False,
-        ) as temporary:
-            temporary_name = temporary.name
-            temporary.write(merged)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        try:
-            contract.load_campaign(
-                manifest_file,
-                temporary_name,
-                allow_partial=True,
-                compile_contract_index_path=compile_contract_index,
-            )
-        except contract.ValidationError as error:
-            raise CampaignRunError(f"merged output is invalid: {error}") from error
+        ) as stage:
+            stage_name = stage.name
+            if output.exists():
+                append_regular(output, stage)
+            append_regular(delta, stage)
+            stage.flush()
+            os.fsync(stage.fileno())
+        stage_path = Path(stage_name)
+        contract.load_campaign(manifest_path, stage_path, allow_partial=True)
         before_publish()
-        os.replace(temporary_name, destination)
-        temporary_name = None
-        directory = os.open(destination.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    except (OSError, CampaignRunError) as error:
-        if temporary_name is not None:
-            Path(temporary_name).unlink(missing_ok=True)
-        if isinstance(error, CampaignRunError):
-            raise
-        raise CampaignRunError(f"cannot merge result delta: {error}") from error
+        os.replace(stage_path, output)
+        stage_name = None
+    except contract.ValidationError as error:
+        raise CampaignRunError(f"merged output is invalid: {error}") from error
+    finally:
+        if stage_name is not None:
+            Path(stage_name).unlink(missing_ok=True)
 
 
-def _verify_context_build(context: RunContext) -> None:
-    verify_live_host(context.configuration["provenance"]["host"])
-    build = context.configuration["provenance"]["build"]
-    campaign_environment(
-        dict(os.environ), None, build["toolchain_provenance"]["environment"]
-    )
-    verify_campaign_environment(
-        context.environment, context.configuration["requested_threads"]
-    )
-    verify_dependency_provenance(build)
-    verify_toolchain_provenance(build)
-    verify_build_stamp(
-        context.build_stamp,
-        configuration_id=context.configuration["id"],
-        executable=context.harness,
-        compiler=Path(
-            context.configuration["provenance"]["compiler"]["cxx_executable"]
-        ),
-        c_compiler=Path(
-            context.configuration["provenance"]["compiler"]["c_executable"]
-        ),
-        expected_compiler_identity={
-            key: context.configuration["provenance"]["compiler"][key]
-            for key in ("id", "version", "target")
-        },
-        compiler_identity_inspector=_compiler_identity,
-        compiler_configuration_discoverer=_compiler_configuration_files,
-        build_directory=context.build_directory,
-        baseline_install_prefix=context.baseline_install_prefix,
-        build_provenance=build,
-        manifest_sha256=_sha256_file(context.manifest_path),
-        build_identity_sha256=build_identity_sha256(
-            context.manifest, context.configuration
-        ),
-        expected_release_flags=context.configuration["provenance"]["build"][
-            "release_flags"
-        ],
-        openmp_enabled=context.configuration["provenance"]["build"][
-            "openmp_enabled"
-        ],
-        expected_openmp_runtime=context.configuration["provenance"]["runtime"][
-            "openmp_runtime"
-        ],
-        expected_baseline_overlay=(
-            context.configuration["provenance"]["method"][
-                "baseline_build_overlay"
-            ]
-            if context.configuration["id"] == "baseline"
-            else None
-        ),
-    )
-    if _sha256_file(context.build_stamp) != context.build_stamp_sha256:
-        raise CampaignRunError("build stamp changed after context validation")
-    verify_compile_contract_index(
-        index_path=context.compile_contract_index,
-        manifest_path=context.manifest_path,
-        configuration_id=context.configuration["id"],
-        build_location=BuildLocation(
-            stamp_path=context.build_stamp,
-            build_directory=context.build_directory,
-            executable=context.harness,
-            baseline_install_prefix=context.baseline_install_prefix,
-        ),
-    )
-    if (
-        _sha256_file(context.compile_contract_index)
-        != context.compile_contract_index_sha256
-    ):
-        raise CampaignRunError("compile-contract index changed after validation")
-
-
-def _verify_campaign_inputs(context: RunContext) -> None:
-    resolved_corpus = _snapshot_corpus_path(context.manifest["corpus"])
-    if resolved_corpus != context.corpus_path:
-        raise CampaignRunError("campaign corpus path changed after context validation")
-    corpus_document = _load_object(context.corpus_path, "corpus")
-    validate_canonical_corpus_contract(
-        corpus_document,
-        sha256=_sha256_file(context.corpus_path),
-        byte_count=context.corpus_path.stat().st_size,
-    )
-    snapshot = inspect_qsvt_paper_snapshot(
-        context.qsvt_paper_snapshot["repository_root"],
-        corpus_path=context.corpus_path,
-        expected_commit=QSVT_PAPER_COMMIT,
-    )
-    if snapshot != context.qsvt_paper_snapshot:
-        raise CampaignRunError("qsvt-paper snapshot changed during campaign")
-
-
-def run_configuration(
-    context: RunContext,
+def run_campaign(
+    manifest_path: str | Path,
+    harnesses: dict[str, Path],
+    build_stamps: dict[str, Path],
+    output: str | Path,
     *,
+    input_generator: Path | None = None,
+    input_generator_stamp: Path | None = None,
+    run_id: str | None = None,
     case_id: str | None = None,
     scope: str | None = None,
-    dry_run: bool = False,
+    inherited_environment: dict[str, str] | None = None,
+    attestor: Callable[[dict[str, Any], Path, Path], None] = attest_live_build,
+    description_runner: Callable[[Path, dict[str, str]], dict[str, Any]] = (
+        run_build_description
+    ),
+    subprocess_runner: Callable[..., Any] = subprocess.run,
+    input_preparer: Callable[
+        [Path, dict[str, Any], Path, Path, dict[str, str]],
+        tuple[Path, dict[str, str]],
+    ] = materialize_input_bundle,
+    input_generator_attestor: Callable[
+        [dict[str, Any], Path, Path, dict[str, str]], dict[str, str]
+    ] = attest_input_generator,
+    input_bundle_attestor: Callable[
+        [dict[str, Any], Path, dict[str, str]], None
+    ] = attest_input_bundle,
 ) -> int:
-    _verify_campaign_inputs(context)
-    _verify_context_build(context)
-    if dry_run:
-        command = build_harness_command(
-            context, case_id=case_id, scope=scope, dry_run=True
-        )
-        print(" ".join(command))
-        result = subprocess.run(command, env=context.environment, check=False).returncode
-        _verify_campaign_inputs(context)
-        return result
+    """Execute missing attested leaves and atomically resume one timing JSONL."""
 
-    existing = _existing_keys(context)
-    missing = missing_result_keys(
-        context.manifest,
-        configuration_id=context.configuration["id"],
-        existing=existing,
+    path = Path(manifest_path)
+    destination = Path(output)
+    manifest = load_validated_manifest(path)
+    if input_generator is None or input_generator_stamp is None:
+        raise CampaignRunError(
+            "attested --input-generator and --input-generator-stamp are required"
+        )
+    implementations = {
+        item["id"]: item for item in manifest["implementations"]
+    }
+    builds = {item["id"]: item for item in manifest["builds"]}
+    runs = {item["id"]: item for item in manifest["runs"]}
+    timing_builds = {
+        run["build_id"] for run in manifest["runs"] if "timing" in run["record_kinds"]
+    }
+    if set(build_stamps) != timing_builds:
+        missing = sorted(timing_builds - set(build_stamps))
+        unknown = sorted(set(build_stamps) - timing_builds)
+        raise CampaignRunError(
+            f"build-stamp mapping differs from builds: missing={missing} unknown={unknown}"
+        )
+    commands = dry_run_plan(
+        path,
+        harnesses,
+        run_id=run_id,
         case_id=case_id,
         scope=scope,
     )
-    if not missing:
-        _verify_campaign_inputs(context)
-        return 0
+    observed, existing_campaign = _existing_result_keys(path, destination)
 
-    def verify_before_publish() -> None:
-        _verify_context_build(context)
-        _verify_campaign_inputs(context)
+    inherited = (
+        dict(os.environ) if inherited_environment is None else inherited_environment
+    )
+    generator_environment = campaign_environment(
+        inherited,
+        {
+            "kind": "sequenced",
+            "requested_workers": None,
+            "effective_workers": 1,
+            "scheduler": None,
+            "pool": None,
+        },
+        toolchain_environment=_recorded_toolchain_environment(manifest),
+    )
+    effective_contracts = {}
+    for build_id in sorted(build_stamps):
+        build = builds[build_id]
+        attestor(build, harnesses[build_id], build_stamps[build_id])
+        effective_contracts[build_id] = attest_build_contract(
+            manifest, implementations[build["implementation_id"]], build,
+            harnesses[build_id], build_stamps[build_id], generator_environment,
+            description_runner=description_runner,
+        )
+    attest_comparison_contracts(manifest, effective_contracts)
+    # Input construction is setup evidence. Pin it to one worker independently
+    # of every measured executor and keep it outside all timed subprocesses.
+    pending = [
+        command
+        for command in commands
+        if (
+            _command_option(command, "run-id"),
+            _command_option(command, "case-id"),
+            _command_option(command, "scope"),
+        )
+        not in observed
+    ]
+    if pending:
+        input_root, input_generator_identity = input_preparer(
+            path,
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        )
+    else:
+        input_root = (path.parent / "inputs").resolve()
+        input_generator_identity = input_generator_attestor(
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        )
+        input_bundle_attestor(manifest, input_root, input_generator_identity)
+    inventory_path = input_root / manifest["corpus"]["sha256"] / "bundle.json"
+    inventory_sha256 = _sha256_file(inventory_path, "input inventory")
 
-    context.output.parent.mkdir(parents=True, exist_ok=True)
-    for key in missing:
-        _verify_campaign_inputs(context)
-        _verify_context_build(context)
+    def reattest_inputs() -> None:
+        if (
+            input_generator_attestor(
+                manifest,
+                input_generator,
+                input_generator_stamp,
+                generator_environment,
+            )
+            != input_generator_identity
+        ):
+            raise CampaignRunError("input generator identity changed")
+        input_bundle_attestor(manifest, input_root, input_generator_identity)
+        if _sha256_file(inventory_path, "input inventory") != inventory_sha256:
+            raise CampaignRunError("input inventory changed after attestation")
+
+    def environment_for(run: dict[str, Any]) -> dict[str, str]:
+        return campaign_environment(
+            inherited,
+            run["executor"],
+            run["environment"],
+            builds[run["build_id"]]["provenance"]["build"]["toolchain_provenance"]["environment"],
+        )
+
+    def reattest(build: dict[str, Any], run: dict[str, Any]) -> None:
+        binary = harnesses[build["id"]]
+        stamp = build_stamps[build["id"]]
+        environment = environment_for(run)
+        attestor(build, binary, stamp)
+        attest_build_contract(
+            manifest,
+            implementations[build["implementation_id"]],
+            build,
+            binary,
+            stamp,
+            environment,
+            description_runner=description_runner,
+        )
+
+    if existing_campaign is not None:
+        reattest_inputs()
+        existing_runs = {row["run_id"] for row in existing_campaign.rows}
+        for existing_run_id in sorted(existing_runs):
+            existing_run = runs[existing_run_id]
+            reattest(builds[existing_run["build_id"]], existing_run)
+
+    for dry_command in commands:
+        key = (
+            _command_option(dry_command, "run-id"),
+            _command_option(dry_command, "case-id"),
+            _command_option(dry_command, "scope"),
+        )
+        if key in observed:
+            continue
+        build_id = _command_option(dry_command, "build-id")
+        build = builds[build_id]
+        binary = harnesses[build_id]
+        stamp = build_stamps[build_id]
+        run = runs[key[0]]
+        environment = environment_for(run)
+        reattest(build, run)
+        destination.parent.mkdir(parents=True, exist_ok=True)
         delta_name: str | None = None
         try:
             with tempfile.NamedTemporaryFile(
                 mode="wb",
-                dir=context.output.parent,
-                prefix=f".{context.output.name}.delta.",
+                dir=destination.parent,
+                prefix=f".{destination.name}.delta.",
                 suffix=".jsonl",
                 delete=False,
-            ) as delta:
-                delta_name = delta.name
-            delta_path = Path(delta_name)
-            command = build_harness_command(
-                context,
-                case_id=key[1],
-                scope=key[2],
-                output=delta_path,
+            ) as delta_file:
+                delta_name = delta_file.name
+            delta = Path(delta_name)
+            command = [
+                argument
+                for argument in dry_command
+                if argument != "--dry-run" and not argument.startswith("--output=")
+            ]
+            command = [
+                f"--input-root={input_root}"
+                if argument.startswith("--input-root=")
+                else argument
+                for argument in command
+            ]
+            command.extend(
+                [
+                    "--input-generator-implementation-id="
+                    + input_generator_identity["implementation_id"],
+                    "--input-generator-commit="
+                    + input_generator_identity["commit"],
+                    "--input-generator-tree="
+                    + input_generator_identity["tree"],
+                    "--input-generator-source-inventory-sha256="
+                    + input_generator_identity["source_inventory_sha256"],
+                    "--input-generator-build-identity-sha256="
+                    + input_generator_identity["build_identity_sha256"],
+                    "--input-generator-dependency-identity-sha256="
+                    + input_generator_identity["dependency_identity_sha256"],
+                    "--input-generator-binary-sha256="
+                    + input_generator_identity["binary_sha256"],
+                    "--input-generator-build-stamp-sha256="
+                    + input_generator_identity["stamp_sha256"],
+                    f"--input-inventory-sha256={inventory_sha256}",
+                ]
             )
-            completed = subprocess.run(command, env=context.environment, check=False)
+            command.append(f"--output={delta}")
+            completed = subprocess_runner(command, env=environment)
             if completed.returncode != 0:
-                _verify_campaign_inputs(context)
-                return completed.returncode
-            merge_result_delta(
-                manifest_path=context.manifest_path,
-                output=context.output,
-                delta=delta_path,
-                compile_contract_index=context.compile_contract_index,
-                expected_key=key,
-                expected_build_stamp_sha256=context.build_stamp_sha256,
-                before_publish=verify_before_publish,
+                return int(completed.returncode)
+            _validate_delta(path, delta, key)
+            _publish_delta(
+                path,
+                destination,
+                delta,
+                key,
+                before_publish=lambda: (reattest(build, run), reattest_inputs()),
             )
+            observed.add(key)
         finally:
             if delta_name is not None:
                 Path(delta_name).unlink(missing_ok=True)
-    _verify_context_build(context)
-    _verify_campaign_inputs(context)
     return 0
+
+
+def _input_leaf_sha256(
+    manifest: dict[str, Any], input_root: Path, case: dict[str, Any], scope: str
+) -> str:
+    evidence_path = _input_file(
+        input_root,
+        manifest["corpus"]["sha256"],
+        case["case_id"],
+        scope,
+    ).with_suffix(".evidence.json")
+    evidence = _exact_object(
+        _strict_json_file(evidence_path, 64 << 10, "input evidence"),
+        _INPUT_EVIDENCE_KEYS,
+        "input evidence",
+    )
+    return _sha256(evidence["input_sha256"], "timed input SHA-256")
+
+
+def _utc_timestamp() -> str:
+    return datetime.now(UTC).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _sidecar_directory(path: Path, label: str) -> Path:
+    if not path.is_dir():
+        raise CampaignRunError(f"{label} directory must be a directory")
+    return path.absolute()
+
+
+def _optional_capture(path: Path) -> BoundedCapture:
+    try:
+        return read_bounded_file(path)
+    except CampaignRunError as error:
+        if isinstance(error.__cause__, FileNotFoundError):
+            return BoundedCapture(b"", 0)
+        raise
+
+
+def _channel_record(capture: BoundedCapture) -> dict[str, Any]:
+    return sidecars.capture_channel(capture.prefix, capture.observed_bytes)
+
+
+def _selected_rss_plans(
+    manifest: dict[str, Any], plan_id: str | None
+) -> list[dict[str, Any]]:
+    plans = {plan["id"]: plan for plan in manifest["rss_plans"]}
+    if plan_id is not None and plan_id not in plans:
+        raise CampaignRunError(f"unknown RSS plan: {plan_id}")
+    selected = [
+        plan
+        for plan in manifest["rss_plans"]
+        if plan_id is None or plan["id"] == plan_id
+    ]
+    if not selected:
+        raise CampaignRunError("manifest has no selected RSS plan")
+    return selected
+
+
+def run_rss_campaign(
+    manifest_path: str | Path,
+    harnesses: dict[str, Path],
+    build_stamps: dict[str, Path],
+    output_directory: str | Path,
+    *,
+    input_generator: Path | None = None,
+    input_generator_stamp: Path | None = None,
+    plan_id: str | None = None,
+    inherited_environment: dict[str, str] | None = None,
+    attestor: Callable[[dict[str, Any], Path, Path], None] = attest_live_build,
+    description_runner: Callable[[Path, dict[str, str]], dict[str, Any]] = (
+        run_build_description
+    ),
+    measurement_tool_attestor: Callable[[dict[str, Any]], dict[str, Any]] = (
+        attest_measurement_tool
+    ),
+    affinity_reader: Callable[[], set[int]] | None = None,
+    child_runner: Callable[..., ChildCapture] = execute_bounded_child,
+    input_preparer: Callable[
+        [Path, dict[str, Any], Path, Path, dict[str, str]],
+        tuple[Path, dict[str, str]],
+    ] = materialize_input_bundle,
+    input_generator_attestor: Callable[
+        [dict[str, Any], Path, Path, dict[str, str]], dict[str, str]
+    ] = attest_input_generator,
+    input_bundle_attestor: Callable[
+        [dict[str, Any], Path, dict[str, str]], None
+    ] = attest_input_bundle,
+    input_leaf_loader: Callable[
+        [dict[str, Any], Path, dict[str, Any], str], str
+    ] = _input_leaf_sha256,
+    timestamp: Callable[[], str] = _utc_timestamp,
+) -> int:
+    """Run and deterministically resume fresh-process RSS observations."""
+
+    path = Path(manifest_path)
+    harnesses = {
+        build_id: Path(harness).absolute()
+        for build_id, harness in harnesses.items()
+    }
+    build_stamps = {
+        build_id: Path(stamp).absolute()
+        for build_id, stamp in build_stamps.items()
+    }
+    manifest = load_validated_manifest(path)
+    destination = _sidecar_directory(Path(output_directory), "RSS sidecar")
+    if input_generator is None or input_generator_stamp is None:
+        raise CampaignRunError(
+            "attested --input-generator and --input-generator-stamp are required"
+        )
+    selected = _selected_rss_plans(manifest, plan_id)
+    implementations, builds, runs = _indexed_manifest(manifest)
+    cases = {case["case_id"]: case for case in manifest["cases"]}
+    tools = {tool["id"]: tool for tool in manifest["measurement_tools"]}
+    selected_build_ids = {runs[plan["run_id"]]["build_id"] for plan in selected}
+    if set(harnesses) != selected_build_ids:
+        raise CampaignRunError("RSS harness mapping differs from selected builds")
+    if set(build_stamps) != selected_build_ids:
+        raise CampaignRunError("RSS build-stamp mapping differs from selected builds")
+
+    try:
+        existing = sidecars.load_rss_sidecars(
+            manifest, destination, allow_partial=True
+        )
+    except sidecars.SidecarValidationError as error:
+        raise CampaignRunError(f"existing RSS sidecars are invalid: {error}") from error
+    existing_by_plan: dict[str, list[dict[str, Any]]] = {
+        plan["id"]: [] for plan in selected
+    }
+    for record in existing:
+        if record["plan_id"] in existing_by_plan:
+            existing_by_plan[record["plan_id"]].append(record)
+
+    inherited = dict(os.environ) if inherited_environment is None else inherited_environment
+    environments: dict[str, dict[str, str]] = {}
+    affinities: dict[str, set[int]] = {}
+    effective_contracts = {}
+    for plan in selected:
+        run = runs[plan["run_id"]]
+        environment = campaign_environment(
+            inherited, run["executor"], run["environment"],
+            builds[run["build_id"]]["provenance"]["build"]["toolchain_provenance"]["environment"],
+        )
+        environments[run["id"]] = environment
+        affinities[run["id"]] = attest_cpu_affinity(
+            run["affinity"], affinity_reader=affinity_reader
+        )
+        build = builds[run["build_id"]]
+        binary = harnesses[build["id"]]
+        stamp = build_stamps[build["id"]]
+        attestor(build, binary, stamp)
+        effective_contracts[build["id"]] = attest_build_contract(
+            manifest,
+            implementations[build["implementation_id"]],
+            build,
+            binary,
+            stamp,
+            environment,
+            description_runner=description_runner,
+        )
+        tool = tools[plan["measurement_tool_id"]]
+        if measurement_tool_attestor(tool) != tool:
+            raise CampaignRunError("measurement tool attestor changed its identity")
+    attest_comparison_contracts(manifest, effective_contracts)
+
+    generator_environment = campaign_environment(
+        inherited,
+        {
+            "kind": "sequenced",
+            "requested_workers": None,
+            "effective_workers": 1,
+            "scheduler": None,
+            "pool": None,
+        },
+        toolchain_environment=_recorded_toolchain_environment(manifest),
+    )
+    pending = any(
+        len(existing_by_plan[plan["id"]]) < plan["pair_count"] * 2
+        for plan in selected
+    )
+    if pending:
+        input_root, input_generator_identity = input_preparer(
+            path,
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        )
+    else:
+        input_root = (path.parent / "inputs").resolve()
+        input_generator_identity = input_generator_attestor(
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        )
+        input_bundle_attestor(manifest, input_root, input_generator_identity)
+    inventory_path = input_root / manifest["corpus"]["sha256"] / "bundle.json"
+    inventory_sha256 = _sha256_file(inventory_path, "input inventory")
+
+    def reattest_inputs() -> None:
+        if input_generator_attestor(
+            manifest,
+            input_generator,
+            input_generator_stamp,
+            generator_environment,
+        ) != input_generator_identity:
+            raise CampaignRunError("input generator identity changed")
+        input_bundle_attestor(manifest, input_root, input_generator_identity)
+        if _sha256_file(inventory_path, "input inventory") != inventory_sha256:
+            raise CampaignRunError("input inventory changed after attestation")
+
+    def reattest_build(run: dict[str, Any], build: dict[str, Any]) -> None:
+        attestor(build, harnesses[build["id"]], build_stamps[build["id"]])
+        attest_build_contract(
+            manifest,
+            implementations[build["implementation_id"]],
+            build,
+            harnesses[build["id"]],
+            build_stamps[build["id"]],
+            environments[run["id"]],
+            description_runner=description_runner,
+        )
+
+    def reattest_tool(tool: dict[str, Any]) -> None:
+        if measurement_tool_attestor(tool) != tool:
+            raise CampaignRunError("measurement tool identity changed")
+
+    def reattest_leaf(
+        plan: dict[str, Any],
+        run: dict[str, Any],
+        build: dict[str, Any],
+        tool: dict[str, Any],
+    ) -> None:
+        del plan
+        reattest_build(run, build)
+        reattest_tool(tool)
+        reattest_inputs()
+
+    def classify_postflight_error(
+        run: dict[str, Any], build: dict[str, Any], tool: dict[str, Any]
+    ) -> str | None:
+        checks = (
+            (
+                "rss.identity.postflight_build_mismatch",
+                lambda: reattest_build(run, build),
+            ),
+            (
+                "rss.identity.postflight_measurement_tool_mismatch",
+                lambda: reattest_tool(tool),
+            ),
+            ("rss.identity.postflight_input_mismatch", reattest_inputs),
+        )
+        for error_code, check in checks:
+            try:
+                check()
+            except CampaignRunError:
+                return error_code
+        return None
+
+    for plan in selected:
+        prior = sorted(
+            existing_by_plan[plan["id"]],
+            key=lambda record: record["logical_launch_index"],
+        )
+        if any(record["status"] != "ok" for record in prior):
+            return 1
+        run = runs[plan["run_id"]]
+        build = builds[run["build_id"]]
+        implementation = implementations[build["implementation_id"]]
+        case = cases[plan["case_id"]]
+        tool = tools[plan["measurement_tool_id"]]
+        timed_input_sha256 = input_leaf_loader(
+            manifest, input_root, case, plan["scope_contract_id"]
+        )
+        _sha256(timed_input_sha256, "timed input SHA-256")
+        for logical_launch_index in range(len(prior), plan["pair_count"] * 2):
+            pair_index = logical_launch_index // 2
+            role = sidecars.rss_expected_role(pair_index, logical_launch_index)
+            reattest_leaf(plan, run, build, tool)
+            with tempfile.TemporaryDirectory(
+                dir=destination, prefix=".rss-observation."
+            ) as temporary_name:
+                temporary = Path(temporary_name)
+                report_path = temporary / "gnu-time.txt"
+                child_evidence_path = temporary / "child-evidence.json"
+                command = _rss_harness_command(
+                    harness=harnesses[build["id"]],
+                    manifest_path=path,
+                    manifest=manifest,
+                    implementation=implementation,
+                    build=build,
+                    run=run,
+                    case=case,
+                    scope=plan["scope_contract_id"],
+                    role=role,
+                    tool=tool,
+                    report=str(report_path),
+                    child_evidence=str(child_evidence_path),
+                    inventory_sha256=inventory_sha256,
+                )
+                command = [
+                    f"--input-root={input_root}"
+                    if argument.startswith("--input-root=")
+                    else argument
+                    for argument in command
+                ]
+                capture = child_runner(
+                    command,
+                    environment=environments[run["id"]],
+                    affinity=affinities[run["id"]],
+                )
+                if not isinstance(capture, ChildCapture):
+                    raise CampaignRunError("RSS child runner returned invalid capture")
+                capture_error: str | None = None
+                try:
+                    report_capture = _optional_capture(report_path)
+                except CampaignRunError:
+                    report_capture = BoundedCapture(b"", 0)
+                    capture_error = "rss.time_report_capture_failed"
+                raw_channels = {
+                    "time_report": _channel_record(report_capture),
+                    "stdout": _channel_record(capture.stdout),
+                    "stderr": _channel_record(capture.stderr),
+                }
+                report_markers = sidecars.gnu_time_process_markers(
+                    raw_channels["time_report"]
+                )
+                parsed_report: dict[str, Any] | None = None
+                report_error: str | None = None
+                try:
+                    parsed_report = sidecars.parse_gnu_time_report(
+                        raw_channels["time_report"]
+                    )
+                except sidecars.GnuTimeParseError as error:
+                    report_error = error.code
+                child_evidence, child_evidence_error = read_child_evidence(
+                    child_evidence_path
+                )
+
+                record: dict[str, Any] = {
+                    "schema_version": manifest["schema_version"],
+                    "record_kind": "rss",
+                    "campaign_id": manifest["campaign_id"],
+                    "manifest_sha256": sidecars.canonical_sha256(manifest),
+                    "plan_id": plan["id"],
+                    "plan_sha256": sidecars.canonical_sha256(plan),
+                    "implementation_id": implementation["id"],
+                    "build_id": build["id"],
+                    "run_id": run["id"],
+                    "binary_sha256": build["binary_sha256"],
+                    "build_stamp_sha256": build["build_stamp_sha256"],
+                    "provenance_sha256": sidecars.run_provenance_sha256(
+                        implementation, build, run
+                    ),
+                    "corpus": {
+                        key: manifest["corpus"][key]
+                        for key in sidecars.ROW_CORPUS_KEYS
+                    },
+                    "case_id": case["case_id"],
+                    "family": case["family"],
+                    "source_basis": case["source_basis"],
+                    "degree": case["degree"],
+                    "scope": plan["scope_contract_id"],
+                    "scope_contract_id": plan["scope_contract_id"],
+                    "timed_input_sha256": timed_input_sha256,
+                    "input_inventory_sha256": inventory_sha256,
+                    "mode": manifest["mode"],
+                    "pair_index": pair_index,
+                    "pair_id": "",
+                    "pair_contract_sha256": "",
+                    "observation_role": role,
+                    "logical_launch_index": logical_launch_index,
+                    "fft_backend": build["fft_backend"],
+                    "executor": run["executor"],
+                    "affinity": run["affinity"],
+                    "environment": run["environment"],
+                    "allocator_identity_sha256": build[
+                        "allocator_identity_sha256"
+                    ],
+                    "measurement_tool": tool,
+                    "argv": command,
+                    "command_sha256": sidecars.canonical_sha256(command),
+                    "process_status": {
+                        "wrapper_returncode": capture.returncode,
+                        "wrapper_exit_code": (
+                            capture.returncode if capture.returncode >= 0 else None
+                        ),
+                        "wrapper_signal": (
+                            -capture.returncode if capture.returncode < 0 else None
+                        ),
+                        "report_exit_status": (
+                            report_markers["exit_status"]
+                        ),
+                        "report_signal": (
+                            report_markers["command_signal"]
+                        ),
+                        "report_nonzero_status": (
+                            report_markers["command_nonzero_status"]
+                        ),
+                    },
+                    "raw_channels": raw_channels,
+                    "child_evidence": child_evidence,
+                    "child_evidence_error": child_evidence_error,
+                    "capture_error": capture_error,
+                    "postflight_error": None,
+                    "status": "ok",
+                    "error_stage": None,
+                    "error_code": None,
+                    "peak_rss_bytes": (
+                        parsed_report["peak_rss_bytes"] if parsed_report else None
+                    ),
+                    "correctness_passed": None,
+                    "allocation_telemetry": None,
+                    "unavailable_evidence": ["allocation_telemetry"],
+                    "timestamp_utc": timestamp(),
+                }
+                try:
+                    inspection = sidecars.inspect_child_evidence(
+                        child_evidence,
+                        record,
+                        failure_claim=child_evidence_error,
+                    )
+                except sidecars.SidecarValidationError:
+                    child_evidence = None
+                    child_evidence_error = "rss.child_evidence_malformed"
+                    record["child_evidence"] = None
+                    record["child_evidence_error"] = child_evidence_error
+                    inspection = sidecars.inspect_child_evidence(
+                        None, record, failure_claim=child_evidence_error
+                    )
+                record["correctness_passed"] = inspection.correctness_passed
+                postflight_error = classify_postflight_error(run, build, tool)
+                record["postflight_error"] = postflight_error
+                raw_error = capture_error or report_error
+                if raw_error is None and raw_channels["stdout"]["truncated"]:
+                    raw_error = "rss.stdout_truncated"
+                if raw_error is None and raw_channels["stderr"]["truncated"]:
+                    raw_error = "rss.stderr_truncated"
+                error_code = sidecars.select_rss_error(
+                    wrapper_signal=record["process_status"]["wrapper_signal"],
+                    report_signal=record["process_status"]["report_signal"],
+                    wrapper_exit_code=record["process_status"]["wrapper_exit_code"],
+                    report_exit_status=record["process_status"]["report_exit_status"],
+                    report_nonzero_status=record["process_status"][
+                        "report_nonzero_status"
+                    ],
+                    raw_channel_error=raw_error,
+                    unexpected_stdout=capture.stdout.observed_bytes > 0,
+                    unexpected_stderr=capture.stderr.observed_bytes > 0,
+                    child_evidence_error=inspection.child_evidence_error,
+                    identity_error=inspection.identity_error or postflight_error,
+                    correctness_passed=inspection.correctness_passed,
+                )
+                if error_code is not None:
+                    record["status"] = "error"
+                    record["error_code"] = error_code
+                    record["error_stage"] = sidecars.rss_error_stage(error_code)
+                record["pair_contract_sha256"] = sidecars.rss_pair_contract_sha256(
+                    record
+                )
+                record["pair_id"] = sidecars.rss_pair_id(
+                    record["pair_contract_sha256"], pair_index
+                )
+                try:
+                    sidecars.validate_rss_record(record, manifest=manifest)
+                except sidecars.SidecarValidationError as error:
+                    raise CampaignRunError(
+                        f"constructed RSS sidecar is invalid: {error}"
+                    ) from error
+                sidecar_path = destination / sidecars.rss_sidecar_filename(record)
+                try:
+                    sidecars.publish_json(sidecar_path, record, overwrite=False)
+                except sidecars.SidecarValidationError as error:
+                    raise CampaignRunError(
+                        f"cannot publish RSS sidecar: {error}"
+                    ) from error
+                if record["status"] != "ok":
+                    return 1
+    return 0
+
+
+def publish_profile_sidecar(
+    manifest_path: str | Path,
+    submission_path: str | Path,
+    output_directory: str | Path,
+    *,
+    overwrite: bool,
+) -> int:
+    """Re-check and atomically publish one already-produced profile artifact."""
+
+    manifest = load_validated_manifest(Path(manifest_path))
+    destination = _sidecar_directory(
+        Path(output_directory), "profile sidecar"
+    )
+    try:
+        sidecars.load_profile_sidecars(manifest, destination, allow_partial=True)
+        submission = _strict_json_file(
+            Path(submission_path), sidecars.MAX_SIDECAR_BYTES, "profile submission"
+        )
+        record = sidecars.validate_profile_record(
+            submission,
+            manifest=manifest,
+            artifact_root=destination,
+        )
+        sidecars.publish_json(
+            destination / sidecars.profile_sidecar_filename(record),
+            record,
+            overwrite=overwrite,
+        )
+        sidecars.load_profile_sidecars(manifest, destination, allow_partial=True)
+    except sidecars.SidecarValidationError as error:
+        raise CampaignRunError(f"profile submission is invalid: {error}") from error
+    return 0
+
+
+def _harness_mappings(values: list[str]) -> dict[str, Path]:
+    result: dict[str, Path] = {}
+    for value in values:
+        build_id, separator, raw_path = value.partition("=")
+        if not separator or not build_id or not raw_path:
+            raise CampaignRunError("--harness must use BUILD_ID=PATH")
+        if build_id in result:
+            raise CampaignRunError(f"duplicate --harness build ID: {build_id}")
+        result[build_id] = Path(raw_path).absolute()
+    return result
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="operation", required=True)
-    context_parser = subparsers.add_parser(
-        "context", help="derive and validate live campaign provenance"
+    validate = subparsers.add_parser("validate", help="validate one manifest")
+    validate.add_argument("--manifest", type=Path, required=True)
+    dry_run = subparsers.add_parser(
+        "dry-run", help="print the exact harness DAG leaves without executing them"
     )
-    context_parser.add_argument("--campaign-id", required=True)
-    context_parser.add_argument("--candidate-source", type=Path, required=True)
-    context_parser.add_argument("--c-compiler", type=Path, required=True)
-    context_parser.add_argument("--cxx-compiler", type=Path, required=True)
-    context_parser.add_argument(
-        "--dependency-prefix", action="append", required=True, metavar="ID=PATH"
+    dry_run.add_argument("--manifest", type=Path, required=True)
+    dry_run.add_argument(
+        "--harness", action="append", required=True, metavar="BUILD_ID=PATH"
     )
-    context_parser.add_argument(
-        "--dependency-identity", action="append", required=True,
-        metavar="ROOT=KIND:RELATIVE_PATH",
+    dry_run.add_argument("--run-id")
+    dry_run.add_argument("--case-id")
+    dry_run.add_argument("--scope", choices=contract.SCOPES)
+    rss_dry_run = subparsers.add_parser(
+        "rss-dry-run",
+        help="print explicit alternating fresh-process RSS leaves",
     )
-    context_parser.add_argument(
-        "--toolchain-env", action="append", default=[], metavar="NAME=VALUE"
+    rss_dry_run.add_argument("--manifest", type=Path, required=True)
+    rss_dry_run.add_argument(
+        "--harness", action="append", required=True, metavar="BUILD_ID=PATH"
     )
-    context_parser.add_argument("--c-compiler-support", action="append", type=Path, default=[])
-    context_parser.add_argument("--cxx-compiler-support", action="append", type=Path, default=[])
-    context_parser.add_argument("--openmp-runtime", type=Path, required=True)
-    context_parser.add_argument(
-        "--configure-release-flag", action="append", required=True
+    rss_dry_run.add_argument("--plan-id")
+    rss_run = subparsers.add_parser(
+        "rss-run",
+        help="execute and deterministically resume fresh-process RSS observations",
     )
-    context_parser.add_argument("--release-flag", action="append", required=True)
-    context_parser.add_argument("--output", type=Path, required=True)
-
-    materialize = subparsers.add_parser(
-        "materialize", help="derive and validate a complete campaign manifest"
+    rss_run.add_argument("--manifest", type=Path, required=True)
+    rss_run.add_argument(
+        "--harness", action="append", required=True, metavar="BUILD_ID=PATH"
     )
-    materialize.add_argument("--corpus", type=Path, required=True)
-    materialize.add_argument("--corpus-record-path", required=True)
-    materialize.add_argument("--context", type=Path, required=True)
-    materialize.add_argument("--method-source", type=Path, required=True)
-    materialize.add_argument(
-        "--qsvt-paper-repository", type=Path, required=True
+    rss_run.add_argument(
+        "--build-stamp", action="append", required=True, metavar="BUILD_ID=PATH"
     )
-    materialize.add_argument("--output", type=Path, required=True)
-
-    configure = subparsers.add_parser(
-        "configure", help="configure and build one manifest-pinned harness"
+    rss_run.add_argument("--input-generator", type=Path, required=True)
+    rss_run.add_argument("--input-generator-stamp", type=Path, required=True)
+    rss_run.add_argument("--output", type=Path, required=True)
+    rss_run.add_argument("--plan-id")
+    profile_publish = subparsers.add_parser(
+        "profile-publish",
+        help="re-check and atomically publish one existing profile artifact",
     )
-    configure.add_argument("--manifest", type=Path, required=True)
-    configure.add_argument("--configuration", required=True)
-    configure.add_argument("--implementation-source", type=Path, required=True)
-    configure.add_argument("--method-source", type=Path, required=True)
-    configure.add_argument("--build-dir", type=Path, required=True)
-    configure.add_argument("--adapter-source", type=Path)
-    configure.add_argument("--baseline-install-prefix", type=Path)
-    configure.add_argument("--build-stamp", type=Path, required=True)
-    configure.add_argument("--dry-run", action="store_true")
-
-    preflight = subparsers.add_parser(
-        "preflight", help="bind all seven normalized compile/link contracts"
+    profile_publish.add_argument("--manifest", type=Path, required=True)
+    profile_publish.add_argument("--record", type=Path, required=True)
+    profile_publish.add_argument("--output", type=Path, required=True)
+    profile_publish.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="replace a different valid sidecar at the same identity-derived path",
     )
-    preflight.add_argument("--manifest", type=Path, required=True)
-    preflight.add_argument(
-        "--stamp",
-        action="append",
-        required=True,
-        metavar="CONFIGURATION=PATH",
-    )
-    preflight.add_argument(
-        "--build-dir",
-        action="append",
-        required=True,
-        metavar="CONFIGURATION=PATH",
-    )
-    preflight.add_argument(
-        "--baseline-install-prefix", type=Path, required=True
-    )
-    preflight.add_argument("--output", type=Path, required=True)
-
     run = subparsers.add_parser(
-        "run", help="execute one manifest configuration into one JSONL"
+        "run", help="execute and atomically resume supplied attested harnesses"
     )
     run.add_argument("--manifest", type=Path, required=True)
-    run.add_argument("--configuration", required=True)
-    run.add_argument("--implementation-source", type=Path, required=True)
-    run.add_argument("--method-source", type=Path, required=True)
-    run.add_argument("--harness", type=Path, required=True)
-    run.add_argument("--build-dir", type=Path, required=True)
-    run.add_argument("--baseline-install-prefix", type=Path)
-    run.add_argument("--build-stamp", type=Path, required=True)
-    run.add_argument("--compile-contract-index", type=Path, required=True)
+    run.add_argument(
+        "--harness", action="append", required=True, metavar="BUILD_ID=PATH"
+    )
+    run.add_argument(
+        "--build-stamp", action="append", required=True, metavar="BUILD_ID=PATH"
+    )
+    run.add_argument("--input-generator", type=Path, required=True)
+    run.add_argument("--input-generator-stamp", type=Path, required=True)
     run.add_argument("--output", type=Path, required=True)
+    run.add_argument("--run-id")
     run.add_argument("--case-id")
     run.add_argument("--scope", choices=contract.SCOPES)
-    run.add_argument("--dry-run", action="store_true")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
     try:
-        if arguments.operation == "context":
-            dependency_roots: list[tuple[str, Path]] = []
-            for item in arguments.dependency_prefix:
-                root_id, separator, path = item.partition("=")
-                if not separator or not root_id or not path:
-                    raise CampaignRunError("--dependency-prefix must be ID=PATH")
-                dependency_roots.append((root_id, Path(path)))
-            identity_files: list[tuple[str, str, str]] = []
-            for item in arguments.dependency_identity:
-                root_id, separator, remainder = item.partition("=")
-                kind, kind_separator, relative = remainder.partition(":")
-                if not separator or not kind_separator or not root_id or not relative:
-                    raise CampaignRunError(
-                        "--dependency-identity must be ROOT=KIND:RELATIVE_PATH"
-                    )
-                identity_files.append((root_id, kind, relative))
-            toolchain_environment: dict[str, str] = {}
-            for item in arguments.toolchain_env:
-                name, separator, value = item.partition("=")
-                if not separator or not name or name in toolchain_environment:
-                    raise CampaignRunError("--toolchain-env must be unique NAME=VALUE")
-                toolchain_environment[name] = value
-            materialize_provenance_context(
-                campaign_id=arguments.campaign_id,
-                candidate_source=arguments.candidate_source,
-                c_executable=arguments.c_compiler,
-                cxx_executable=arguments.cxx_compiler,
-                dependency_roots=dependency_roots,
-                dependency_identity_files=identity_files,
-                toolchain_environment=toolchain_environment,
-                compiler_support_files={
-                    "c": arguments.c_compiler_support,
-                    "cxx": arguments.cxx_compiler_support,
-                },
-                openmp_runtime_library=arguments.openmp_runtime,
-                configure_release_flags=arguments.configure_release_flag,
-                release_flags=arguments.release_flag,
-                output=arguments.output,
+        if arguments.operation == "validate":
+            manifest = load_validated_manifest(arguments.manifest)
+            print(
+                f"validated schema {manifest['schema_version']} campaign "
+                f"{manifest['campaign_id']}"
             )
             return 0
-        if arguments.operation == "materialize":
-            materialize_manifest(
-                corpus_path=arguments.corpus,
-                corpus_record_path=arguments.corpus_record_path,
-                context_path=arguments.context,
-                method_source=arguments.method_source,
-                output=arguments.output,
-                qsvt_paper_repository=arguments.qsvt_paper_repository,
+        if arguments.operation == "profile-publish":
+            return publish_profile_sidecar(
+                arguments.manifest,
+                arguments.record,
+                arguments.output,
+                overwrite=arguments.overwrite,
             )
+        harnesses = _harness_mappings(arguments.harness)
+        if arguments.operation == "rss-dry-run":
+            plan = rss_dry_run_plan(
+                arguments.manifest,
+                harnesses,
+                plan_id=arguments.plan_id,
+            )
+            for command in plan:
+                print(shlex.join(command))
             return 0
-        if arguments.operation == "configure":
-            context = load_build_context(
-                manifest_path=arguments.manifest,
-                configuration_id=arguments.configuration,
-                implementation_source=arguments.implementation_source,
-                method_source=arguments.method_source,
+        if arguments.operation == "rss-run":
+            build_stamps = _harness_mappings(arguments.build_stamp)
+            return run_rss_campaign(
+                arguments.manifest,
+                harnesses,
+                build_stamps,
+                arguments.output,
+                input_generator=arguments.input_generator,
+                input_generator_stamp=arguments.input_generator_stamp,
+                plan_id=arguments.plan_id,
             )
-            return configure_build(
-                context,
-                build_directory=arguments.build_dir,
-                adapter_source=arguments.adapter_source,
-                baseline_install_prefix=arguments.baseline_install_prefix,
-                build_stamp=arguments.build_stamp,
-                dry_run=arguments.dry_run,
+        if arguments.operation == "run":
+            build_stamps = _harness_mappings(arguments.build_stamp)
+            return run_campaign(
+                arguments.manifest,
+                harnesses,
+                build_stamps,
+                arguments.output,
+                input_generator=arguments.input_generator,
+                input_generator_stamp=arguments.input_generator_stamp,
+                run_id=arguments.run_id,
+                case_id=arguments.case_id,
+                scope=arguments.scope,
             )
-        if arguments.operation == "preflight":
-            stamp_paths: dict[str, Path] = {}
-            for item in arguments.stamp:
-                configuration_id, separator, raw_path = item.partition("=")
-                if not separator or not configuration_id or not raw_path:
-                    raise CampaignRunError(
-                        "--stamp must use CONFIGURATION=PATH"
-                    )
-                if configuration_id in stamp_paths:
-                    raise CampaignRunError(
-                        f"duplicate --stamp configuration: {configuration_id}"
-                    )
-                stamp_paths[configuration_id] = Path(raw_path)
-            build_directories: dict[str, Path] = {}
-            for item in arguments.build_dir:
-                configuration_id, separator, raw_path = item.partition("=")
-                if not separator or not configuration_id or not raw_path:
-                    raise CampaignRunError(
-                        "--build-dir must use CONFIGURATION=PATH"
-                    )
-                if configuration_id in build_directories:
-                    raise CampaignRunError(
-                        f"duplicate --build-dir configuration: {configuration_id}"
-                    )
-                build_directories[configuration_id] = Path(raw_path)
-            if set(build_directories) != set(stamp_paths):
-                raise CampaignRunError(
-                    "--stamp and --build-dir configuration sets differ"
-                )
-            build_locations = {}
-            for configuration_id, build_directory in build_directories.items():
-                build_root = build_directory.resolve()
-                executable = (
-                    build_root / "nlft_bench_harness_0_3"
-                    if configuration_id == "baseline"
-                    else build_root
-                    / "test"
-                    / "qsp_tools"
-                    / "nlft_bench_harness"
-                )
-                build_locations[configuration_id] = BuildLocation(
-                    stamp_path=stamp_paths[configuration_id].resolve(),
-                    build_directory=build_root,
-                    executable=executable,
-                    baseline_install_prefix=(
-                        arguments.baseline_install_prefix.resolve()
-                        if configuration_id == "baseline"
-                        else None
-                    ),
-                )
-            publish_compile_contract_index(
-                manifest_path=arguments.manifest,
-                build_locations=build_locations,
-                destination=arguments.output,
-            )
-            return 0
-        context = load_run_context(
-            manifest_path=arguments.manifest,
-            configuration_id=arguments.configuration,
-            implementation_source=arguments.implementation_source,
-            method_source=arguments.method_source,
-            harness=arguments.harness,
-            build_directory=arguments.build_dir,
-            baseline_install_prefix=arguments.baseline_install_prefix,
-            build_stamp=arguments.build_stamp,
-            compile_contract_index=arguments.compile_contract_index,
-            output=arguments.output,
-        )
-        return run_configuration(
-            context,
+        plan = dry_run_plan(
+            arguments.manifest,
+            harnesses,
+            run_id=arguments.run_id,
             case_id=arguments.case_id,
             scope=arguments.scope,
-            dry_run=arguments.dry_run,
         )
-    except CampaignRunError as error:
+        for command in plan:
+            print(shlex.join(command))
+        return 0
+    except (CampaignRunError, OSError) as error:
         print(f"campaign runner: {error}", file=sys.stderr)
         return 2
 

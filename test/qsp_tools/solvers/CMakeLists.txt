@@ -1,0 +1,67 @@
+get_filename_component(qsp_solvers_test_binary_dir
+	"${CMAKE_CURRENT_BINARY_DIR}" DIRECTORY)
+
+add_executable(unit_tests_qsp_solvers)
+target_sources(
+	unit_tests_qsp_solvers
+	PRIVATE
+		classic_oracle_tests.cpp
+		classic_pipeline_tests.cpp
+		classic_request_test_support.cpp
+		contractivity_structure_tests.cpp
+		control_catalog_tests.cpp
+		control_lifetime_zero_tests.cpp
+		control_pipeline_tests.cpp
+		control_request_test_support.cpp
+		convention_error_promotion_tests.cpp
+		convention_oracle_tests.cpp
+		inverse_catalog_resource_tests.cpp
+		inverse_request_test_support.cpp
+		lowering_norm_resource_tests.cpp
+		phase_certificate_evidence_tests.cpp
+		pipeline_validation_tests.cpp
+		preparation_resource_tests.cpp
+		public_contract_tests.cpp
+		reflection_completion_evidence_tests.cpp
+		remez_request_evidence_tests.cpp
+		request_validation_resource_tests.cpp
+		solver_test_support.cpp
+		solver_test_support.hpp
+)
+target_link_libraries(
+	unit_tests_qsp_solvers
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+					quest_qsvt::quest_qsvt_options
+					Catch2::Catch2WithMain
+					Eigen3::Eigen
+					fmt::fmt-header-only
+					glaze::glaze
+					quest_qsvt::json_reader
+					quest_qsvt::quest_test_support
+					spdlog::spdlog_header_only
+					range-v3::range-v3
+					quest_qsvt::qsvt_config
+					quest_qsvt::utilities
+					quest_qsvt::qsp_tools
+)
+qsp_limit_template_test_compilation(unit_tests_qsp_solvers)
+set_target_properties(
+	unit_tests_qsp_solvers
+	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${qsp_solvers_test_binary_dir}"
+)
+
+catch_discover_tests(
+	unit_tests_qsp_solvers
+	TEST_PREFIX
+	"unittests.qsp_solvers."
+	REPORTER
+	XML
+	OUTPUT_DIR
+	"${qsp_solvers_test_binary_dir}"
+	OUTPUT_PREFIX
+	"unittests.qsp_solvers."
+	OUTPUT_SUFFIX
+	.xml
+	WORKING_DIRECTORY
+	"${qsp_solvers_test_binary_dir}"
+)

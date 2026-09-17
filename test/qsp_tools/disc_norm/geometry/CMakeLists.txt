@@ -1,0 +1,40 @@
+add_executable(unit_tests_disc_norm_geometry)
+target_sources(
+	unit_tests_disc_norm_geometry
+	PRIVATE adaptive_provenance_tests.cpp
+			cover_storage_accounting_tests.cpp
+			general_cover_evidence_tests.cpp
+			report_gate_tests.cpp
+			transition_finalization_input_tests.cpp
+			state_test_cases.inc.hpp
+			../../disc_norm_geometry_tests.cpp
+			../../disc_norm_general_openmp_tests.cpp
+)
+target_link_libraries(
+	unit_tests_disc_norm_geometry
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Catch2::Catch2WithMain
+			qsp_disc_norm_test_access
+			qsp_utils
+)
+qsp_limit_template_test_compilation(unit_tests_disc_norm_geometry)
+set_target_properties(
+	unit_tests_disc_norm_geometry
+	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../.."
+)
+catch_discover_tests(
+	unit_tests_disc_norm_geometry
+	TEST_PREFIX
+	"unittests.disc_norm_geometry."
+	REPORTER
+	XML
+	WORKING_DIRECTORY
+	"${CMAKE_CURRENT_BINARY_DIR}/../.."
+	OUTPUT_DIR
+	"${CMAKE_CURRENT_BINARY_DIR}/../.."
+	OUTPUT_PREFIX
+	"unittests.disc_norm_geometry."
+	OUTPUT_SUFFIX
+	.xml
+)

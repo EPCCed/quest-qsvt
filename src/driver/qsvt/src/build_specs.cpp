@@ -24,11 +24,27 @@ auto require_multiplication_compatible(PolynomialRouteInfo const& route)
 			"Multiplication routing requires a polynomial with non-negative "
 			"monomial support");
 }
+
+[[nodiscard]] auto catalog_attempt(inverse_family const& family,
+                                   std::size_t retry_tier)
+		-> driver_common::QspCatalogAttempt {
+	auto const families = inverse_catalog::families();
+	auto const found = std::ranges::find_if(families, [&](auto const& candidate) {
+		return candidate.id == family.id;
+	});
+	return {
+			.catalog_index = static_cast<std::size_t>(
+					std::ranges::distance(families.begin(), found)),
+			.retry_tier = retry_tier,
+	};
+}
 }  // namespace
 
-auto inverse_gqsvt_spec(inverse_selection const& selection,
-                        OperatorInput const& operator_input,
-                        qsvt_tools::GQSVTStrategy requested_strategy)
+template <typename Execution>
+auto inverse_gqsvt_spec_impl(Execution& execution,
+                             inverse_selection const& selection,
+                             OperatorInput const& operator_input,
+                             qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GQSVTSpec, DriverError> {
 	auto encoding = load_projected_unitary_encoding(operator_input.matrix,
 	                                                operator_input.factory);
@@ -51,7 +67,7 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 	auto const build_original_route =
 			[&](qsvt_tools::GQSVTStrategy original_strategy)
 			-> std::expected<GQSVTSpec, DriverError> {
-		auto controls = solve_inverse_controls(selection);
+		auto controls = solve_inverse_controls(execution, selection);
 		if (!controls) {
 			return std::unexpected(controls.error());
 		}
@@ -74,8 +90,8 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 	auto const multiplication_candidate =
 			multiplication_requested ||
 			(requested_strategy == qsvt_tools::GQSVTStrategy::Auto &&
-	     polynomial_route->multiplication_compatible &&
-	     *postselection != qsvt_tools::GQSVTPostselection::None);
+			 polynomial_route->multiplication_compatible &&
+			 *postselection != qsvt_tools::GQSVTPostselection::None);
 	if (multiplication_candidate) {
 		if (!polynomial_route->monomial.has_value()) {
 			if (multiplication_requested) {
@@ -102,14 +118,15 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 							.retry_prefix = "Multiplication-route NLFT synthesis failed",
 							.exhausted_prefix = "",
 					},
-					[postselection](inverse_family const& family)
+					[&, postselection](inverse_family const& family,
+					                   std::size_t retry_tier)
 							-> std::expected<GQSPControlSequence, std::string> {
 						auto family_route = classify_polynomial_route(
 								driver_common::make_inverse_polynomial_payload(family));
 						if (!family_route || !family_route->monomial.has_value()) {
 							return std::unexpected(family_route
-					                               ? "inverse family lost monomial form"
-					                               : family_route.error());
+																				 ? "inverse family lost monomial form"
+																				 : family_route.error());
 						}
 
 						auto family_reduced = compress_polynomial_by_parity(
@@ -119,7 +136,9 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 							return std::unexpected(family_reduced.error());
 						}
 
-						return solve_controls(driver_common::PolyVariant{*family_reduced});
+						return solve_controls(execution,
+						                      driver_common::PolyVariant{*family_reduced},
+						                      catalog_attempt(family, retry_tier));
 					});
 			if (reduced_controls) {
 				auto multiplication_controls = make_multiplication_controls(
@@ -130,7 +149,7 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 				return build_gqsvt_spec(
 						*encoding, *multiplication_controls, *postselection,
 						multiplication_requested ? qsvt_tools::GQSVTStrategy::Multiplication
-																		 : qsvt_tools::GQSVTStrategy::Auto);
+						                         : qsvt_tools::GQSVTStrategy::Auto);
 			}
 
 			if (multiplication_requested) {
@@ -159,6 +178,37 @@ auto inverse_gqsvt_spec(inverse_selection const& selection,
 	}
 	return build_original_route(requested_strategy);
 }
+
+auto inverse_gqsvt_spec(driver_common::QspExecutionOwner& execution,
+                        inverse_selection const& selection,
+                        OperatorInput const& operator_input,
+                        qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError> {
+	auto observed = UnprofiledQspExecution{
+			execution, driver_common::qsp_graph::NoopObserver{}};
+	return inverse_gqsvt_spec_impl(observed, selection, operator_input,
+	                               requested_strategy);
+}
+
+auto inverse_gqsvt_spec(UnprofiledQspExecution& execution,
+                        inverse_selection const& selection,
+                        OperatorInput const& operator_input,
+                        qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError> {
+	return inverse_gqsvt_spec_impl(execution, selection, operator_input,
+	                               requested_strategy);
+}
+
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto inverse_gqsvt_spec(ProfiledQspExecution& execution,
+                        inverse_selection const& selection,
+                        OperatorInput const& operator_input,
+                        qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError> {
+	return inverse_gqsvt_spec_impl(execution, selection, operator_input,
+	                               requested_strategy);
+}
+#endif
 
 auto build_gqsvt_spec(ProjectedUnitaryEncoding const& encoding,
                       qsvt_tools::GQSVTControls const& controls,
@@ -251,18 +301,18 @@ auto make_gqsp_spec(json_gqsp_angles const& input,
 
 	auto const postselection =
 			workflow == WorkflowMode::Solve
-					? solve_postselection(qsvt_tools::GQSVTParity::Odd)
-					: std::expected<qsvt_tools::GQSVTPostselection, std::string>{
+	        ? solve_postselection(qsvt_tools::GQSVTParity::Odd)
+	        : std::expected<qsvt_tools::GQSVTPostselection, std::string>{
 								requested_postselection == PostselectionMode::Auto
-										? qsvt_tools::GQSVTPostselection::None
-										: to_library_postselection(requested_postselection)};
+	                  ? qsvt_tools::GQSVTPostselection::None
+	                  : to_library_postselection(requested_postselection)};
 	if (!postselection) {
 		return std::unexpected(postselection.error());
 	}
 
 	auto const controls =
 			driver_common::qsp_solvers::make_gqsp_control_sequence<double>(input.psi,
-	                                                                   input.phi);
+			                                                               input.phi);
 	if (!controls) {
 		return std::unexpected(
 				"Failed to construct generalized control sequence from phi/psi "
@@ -277,11 +327,13 @@ auto make_gqsp_spec(json_gqsp_angles const& input,
 	                        requested_strategy);
 }
 
-auto polynomial_gqsvt_spec(json_poly const& input,
-                           OperatorInput const& operator_input,
-                           WorkflowMode workflow,
-                           PostselectionMode requested_postselection,
-                           qsvt_tools::GQSVTStrategy requested_strategy)
+template <typename Execution>
+auto polynomial_gqsvt_spec_impl(Execution& execution,
+                                json_poly const& input,
+                                OperatorInput const& operator_input,
+                                WorkflowMode workflow,
+                                PostselectionMode requested_postselection,
+                                qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GQSVTSpec, DriverError> {
 	auto polynomial_route = classify_polynomial_route(input);
 	if (!polynomial_route) {
@@ -290,8 +342,8 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 
 	auto const postselection =
 			workflow == WorkflowMode::Solve
-					? solve_postselection(polynomial_route->parity)
-					: embedded_postselection(requested_postselection,
+	        ? solve_postselection(polynomial_route->parity)
+	        : embedded_postselection(requested_postselection,
 	                                 polynomial_route->parity);
 	if (!postselection) {
 		return std::unexpected(postselection.error());
@@ -315,7 +367,7 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 	auto const build_original_route =
 			[&](qsvt_tools::GQSVTStrategy original_strategy)
 			-> std::expected<GQSVTSpec, DriverError> {
-		auto controls = solve_route_controls(*polynomial_route);
+		auto controls = solve_route_controls(execution, *polynomial_route);
 		if (!controls) {
 			return std::unexpected(controls.error());
 		}
@@ -330,8 +382,8 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 	auto const multiplication_candidate =
 			multiplication_requested ||
 			(requested_strategy == qsvt_tools::GQSVTStrategy::Auto &&
-	     polynomial_route->multiplication_compatible &&
-	     *postselection != qsvt_tools::GQSVTPostselection::None);
+			 polynomial_route->multiplication_compatible &&
+			 *postselection != qsvt_tools::GQSVTPostselection::None);
 	if (multiplication_candidate) {
 		if (!polynomial_route->monomial.has_value()) {
 			if (multiplication_requested) {
@@ -349,7 +401,7 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 				*polynomial_route->monomial, postselection_to_parity(*postselection));
 		if (reduced_poly) {
 			auto reduced_controls =
-					solve_controls(driver_common::PolyVariant{*reduced_poly});
+					solve_controls(execution, driver_common::PolyVariant{*reduced_poly});
 			if (reduced_controls) {
 				auto multiplication_controls = make_multiplication_controls(
 						std::move(*reduced_controls), *postselection);
@@ -359,7 +411,7 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 				return build_gqsvt_spec(
 						*encoding, *multiplication_controls, *postselection,
 						multiplication_requested ? qsvt_tools::GQSVTStrategy::Multiplication
-																		 : qsvt_tools::GQSVTStrategy::Auto);
+						                         : qsvt_tools::GQSVTStrategy::Auto);
 			}
 			if (multiplication_requested) {
 				return std::unexpected(reduced_controls.error());
@@ -388,42 +440,96 @@ auto polynomial_gqsvt_spec(json_poly const& input,
 	return build_original_route(requested_strategy);
 }
 
-auto make_gqsvt_spec(json_input const& input,
-                     OperatorInput const& operator_input,
-                     WorkflowMode workflow,
-                     PostselectionMode requested_postselection,
-                     qsvt_tools::GQSVTStrategy requested_strategy)
+auto polynomial_gqsvt_spec(driver_common::QspExecutionOwner& execution,
+                           json_poly const& input,
+                           OperatorInput const& operator_input,
+                           WorkflowMode workflow,
+                           PostselectionMode requested_postselection,
+                           qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError> {
+	auto observed = UnprofiledQspExecution{
+			execution, driver_common::qsp_graph::NoopObserver{}};
+	return polynomial_gqsvt_spec_impl(observed, input, operator_input, workflow,
+	                                  requested_postselection,
+	                                  requested_strategy);
+}
+
+template <typename Execution>
+auto make_gqsvt_spec_impl(Execution& execution,
+                          json_input const& input,
+                          OperatorInput const& operator_input,
+                          WorkflowMode workflow,
+                          PostselectionMode requested_postselection,
+                          qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GQSVTSpec, DriverError> {
 	return std::visit(
 			[&](auto const& payload) -> std::expected<GQSVTSpec, DriverError> {
 				using T = std::decay_t<decltype(payload)>;
 				if constexpr (std::is_same_v<T, json_qsp_symmetric> ||
-		                  std::is_same_v<T, json_qsp_laurent>) {
+				              std::is_same_v<T, json_qsp_laurent>) {
 					return std::unexpected(
 							"Generalized QSVT does not accept classic QSP angle JSON; use "
 							"--method classic or supply GQSP angles.");
 				} else if constexpr (std::is_same_v<T, json_gqsp_angles>) {
 					return make_gqsp_spec(payload, operator_input, workflow,
-			                          requested_postselection, requested_strategy);
+					                      requested_postselection, requested_strategy);
 				} else if constexpr (std::is_same_v<T, json_poly>) {
-					return polynomial_gqsvt_spec(payload, operator_input, workflow,
-			                                 requested_postselection,
-			                                 requested_strategy);
+					return polynomial_gqsvt_spec_impl(execution, payload, operator_input,
+					                                  workflow, requested_postselection,
+					                                  requested_strategy);
 				} else {
 					static_assert(always_false_v<T>,
-			                  "Unhandled generalized payload type");
+					              "Unhandled generalized payload type");
 				}
 			},
 			input);
 }
 
-auto resolve_classic_payload(json_input const& input)
+auto make_gqsvt_spec(driver_common::QspExecutionOwner& execution,
+                     json_input const& input,
+                     OperatorInput const& operator_input,
+                     WorkflowMode workflow,
+                     PostselectionMode requested_postselection,
+                     qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError> {
+	auto observed = UnprofiledQspExecution{
+			execution, driver_common::qsp_graph::NoopObserver{}};
+	return make_gqsvt_spec_impl(observed, input, operator_input, workflow,
+	                            requested_postselection, requested_strategy);
+}
+
+auto make_gqsvt_spec(UnprofiledQspExecution& execution,
+                     json_input const& input,
+                     OperatorInput const& operator_input,
+                     WorkflowMode workflow,
+                     PostselectionMode requested_postselection,
+                     qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError> {
+	return make_gqsvt_spec_impl(execution, input, operator_input, workflow,
+	                            requested_postselection, requested_strategy);
+}
+
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto make_gqsvt_spec(ProfiledQspExecution& execution,
+                     json_input const& input,
+                     OperatorInput const& operator_input,
+                     WorkflowMode workflow,
+                     PostselectionMode requested_postselection,
+                     qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError> {
+	return make_gqsvt_spec_impl(execution, input, operator_input, workflow,
+	                            requested_postselection, requested_strategy);
+}
+#endif
+
+template <typename Execution>
+auto resolve_classic_payload_impl(Execution& execution, json_input const& input)
 		-> std::expected<ClassicPayload, std::string> {
 	return std::visit(
 			[&](auto const& payload) -> std::expected<ClassicPayload, std::string> {
 				using T = std::decay_t<decltype(payload)>;
 				if constexpr (std::is_same_v<T, json_qsp_symmetric> ||
-		                  std::is_same_v<T, json_qsp_laurent>) {
+				              std::is_same_v<T, json_qsp_laurent>) {
 					return ClassicPayload{
 							.phases = payload,
 					};
@@ -437,13 +543,35 @@ auto resolve_classic_payload(json_input const& input)
 					if (!poly_variant) {
 						return std::unexpected(poly_variant.error());
 					}
-					return solve_classic_payload_from_variant(*poly_variant);
+					return solve_classic_payload_from_variant(execution, *poly_variant);
 				} else {
 					static_assert(always_false_v<T>, "Unhandled classic payload type");
 				}
 			},
 			input);
 }
+
+auto resolve_classic_payload(driver_common::QspExecutionOwner& execution,
+                             json_input const& input)
+		-> std::expected<ClassicPayload, std::string> {
+	auto observed = UnprofiledQspExecution{
+			execution, driver_common::qsp_graph::NoopObserver{}};
+	return resolve_classic_payload_impl(observed, input);
+}
+
+auto resolve_classic_payload(UnprofiledQspExecution& execution,
+                             json_input const& input)
+		-> std::expected<ClassicPayload, std::string> {
+	return resolve_classic_payload_impl(execution, input);
+}
+
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto resolve_classic_payload(ProfiledQspExecution& execution,
+                             json_input const& input)
+		-> std::expected<ClassicPayload, std::string> {
+	return resolve_classic_payload_impl(execution, input);
+}
+#endif
 
 auto validate_solve_polynomial(driver_common::PolyVariant const& poly)
 		-> std::expected<void, std::string> {

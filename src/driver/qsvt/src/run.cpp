@@ -1,5 +1,7 @@
 #include "detail.hpp"
 
+#include <config/config.hpp>
+
 namespace qsvt::driver {
 using namespace impl;
 
@@ -142,6 +144,120 @@ auto compute_required_qubits(Eigen::MatrixXcd const& matrix, QSVTMethod method)
 
 namespace {
 
+template <typename Execution>
+[[nodiscard]] auto synthesize_transform_spec(
+		Execution& execution,
+		CliConfig const& config,
+		std::optional<json_input> const& qsp_payload,
+		std::optional<inverse_selection> const& inverse_plan,
+		OperatorInput const& operator_input)
+		-> std::expected<TransformSpec, std::string> {
+	if (config.method == QSVTMethod::Generalized) {
+		auto spec_expected =
+				qsp_payload ? make_gqsvt_spec(execution, *qsp_payload, operator_input,
+				                              config.workflow, config.postselection,
+				                              config.generalized_strategy)
+				: inverse_plan
+		        ? inverse_gqsvt_spec(execution, *inverse_plan, operator_input,
+		                             config.generalized_strategy)
+		        : std::expected<GQSVTSpec, DriverError>{
+									std::unexpected{DriverError{"No QSP payload was selected"}}};
+		if (!spec_expected) {
+			return std::unexpected(format_driver_error(spec_expected.error()));
+		}
+		return TransformSpec{std::in_place_type<GQSVTSpec>,
+		                     std::move(*spec_expected)};
+	}
+
+	auto payload_expected =
+			qsp_payload    ? resolve_classic_payload(execution, *qsp_payload)
+			: inverse_plan ? classic_inverse_payload(execution, *inverse_plan)
+			               : std::expected<ClassicPayload, std::string>{
+													 std::unexpected{"No QSP payload was selected"}};
+	if (!payload_expected) {
+		return std::unexpected(std::move(payload_expected.error()));
+	}
+	auto spec_expected =
+			build_qsvt_spec(operator_input, *payload_expected, config.postselection);
+	if (!spec_expected) {
+		return std::unexpected(format_driver_error(spec_expected.error()));
+	}
+	return TransformSpec{std::in_place_type<QSVTSpec>, std::move(*spec_expected)};
+}
+
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+[[nodiscard]] auto profile_case_id(
+		CliConfig const& config,
+		std::optional<inverse_selection> const& inverse_plan) -> std::string {
+	if (inverse_plan && !inverse_plan->families.empty()) {
+		return std::string{inverse_plan->families.front().get().id};
+	}
+	if (config.qsp_input_path) {
+		return config.qsp_input_path->filename().string();
+	}
+	return "qsp-payload";
+}
+
+[[nodiscard]] auto synthesize_profiled_transform(
+		driver_common::QspExecutionOwner& execution,
+		CliConfig const& config,
+		std::optional<json_input> const& qsp_payload,
+		std::optional<inverse_selection> const& inverse_plan,
+		OperatorInput const& operator_input,
+		std::size_t mpi_rank,
+		std::size_t mpi_size) -> std::expected<TransformSpec, std::string> {
+	auto ready = execution.ensure_started();
+	if (!ready) {
+		return std::unexpected(
+				fmt::format("QSP execution infrastructure failed: {}", ready.error()));
+	}
+
+	auto const& evidence = execution.evidence();
+	auto profile = driver_common::profiling::ProfileSession::start(
+			driver_common::profiling::ProfileRequest{
+					.configuration = config.qsp_profile->configuration,
+					.output = config.qsp_profile->output,
+					.build_id = fmt::format("{}-{}", quest_qsvt::cmake::project_version,
+					                        quest_qsvt::cmake::git_sha),
+					.run_id = fmt::format(
+							"{}-{}",
+							config.workflow == WorkflowMode::Solve ? "solve" : "embedded",
+							method_label(config.method)),
+					.case_id = profile_case_id(config, inverse_plan),
+					.scope = "qsvt-qsp-synthesis",
+					.backend =
+							execution.scheduled() ? "hpx-executor" : "sequenced-executor",
+					.attempt = "ordered-graph",
+					.requested_workers = evidence.requested,
+					.effective_workers = evidence.effective,
+					.mpi_rank = mpi_rank,
+					.mpi_size = mpi_size,
+					.scheduler_policy = std::string{execution.scheduler_policy()},
+					.scheduler_pool = std::string{execution.scheduler_pool()},
+			});
+	if (!profile) {
+		return std::unexpected(
+				fmt::format("Could not start QSP profile: {}", profile.error()));
+	}
+
+	auto const scheduler_before =
+			driver_common::profiling::capture_scheduler_totals(execution.scheduled());
+	auto observed = ProfiledQspExecution{execution, profile->observer()};
+	auto synthesis = synthesize_transform_spec(observed, config, qsp_payload,
+	                                           inverse_plan, operator_input);
+	auto scheduler = driver_common::profiling::close_scheduler_window(
+			std::move(scheduler_before), execution.scheduled());
+	auto artifact = profile->finish(std::move(scheduler));
+	if (!artifact) {
+		return std::unexpected(
+				fmt::format("Could not finish QSP profile: {}", artifact.error()));
+	}
+	spdlog::info("Wrote QSP profile to {} ({} bytes, sha256={})",
+	             artifact->path.string(), artifact->bytes, artifact->sha256);
+	return synthesis;
+}
+#endif
+
 auto run_with_active_environment(CliConfig const& config) -> int {
 	bool const rhs_selected = static_cast<bool>(config.rhs_state_file);
 	bool const state_file_selected = static_cast<bool>(config.state_file);
@@ -159,6 +275,30 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 	if (is_distributed && !is_root) {
 		spdlog::set_level(spdlog::level::off);
 	}
+
+	auto const qsp_worker_evidence = driver_common::resolve_qsp_worker_request(
+			config.qsp_workers, driver_common::qsp_available_worker_count(),
+			is_distributed);
+	if (!qsp_worker_evidence) {
+		spdlog::error("{}", qsp_worker_evidence.error());
+		return EXIT_FAILURE;
+	}
+	auto qsp_execution_expected =
+			driver_common::QspExecutionOwner::create(*qsp_worker_evidence);
+	if (!qsp_execution_expected) {
+		spdlog::error("QSP execution infrastructure failed: {}",
+		              qsp_execution_expected.error());
+		return EXIT_FAILURE;
+	}
+	auto qsp_execution = std::move(*qsp_execution_expected);
+	spdlog::debug(
+			"QSP worker policy: requested={}, available={}, effective={}, "
+			"distributed={}",
+			qsp_worker_evidence->requested
+					? std::to_string(*qsp_worker_evidence->requested)
+					: std::string{"auto"},
+			qsp_worker_evidence->available, qsp_worker_evidence->effective,
+			qsp_worker_evidence->distributed);
 
 	if (config.workflow == WorkflowMode::Solve) {
 		int const selected_sources =
@@ -382,20 +522,32 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 		solve_scale = *scale_expected;
 	}
 
-	std::optional<TransformSpec> transform_spec;
-	if (config.method == QSVTMethod::Generalized) {
-		auto spec_expected =
-				qsp_payload
-						? make_gqsvt_spec(*qsp_payload, operator_input, config.workflow,
-		                          config.postselection, config.generalized_strategy)
-						: inverse_gqsvt_spec(*inverse_plan, operator_input,
-		                             config.generalized_strategy);
-		if (!spec_expected) {
-			spdlog::error("{}", format_driver_error(spec_expected.error()));
-			return EXIT_FAILURE;
+	auto transform_expected = [&]() -> std::expected<TransformSpec, std::string> {
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+		if (config.qsp_profile) {
+			return synthesize_profiled_transform(
+					qsp_execution, config, qsp_payload, inverse_plan, operator_input,
+					static_cast<std::size_t>(quest_env.rank),
+					static_cast<std::size_t>(quest_env.numNodes));
 		}
-		transform_spec.emplace(std::in_place_type<GQSVTSpec>,
-		                       std::move(*spec_expected));
+#else
+		if (config.qsp_profile) {
+			return std::unexpected(
+					"This qsvt_bin was built without Caliper QSP profiling support");
+		}
+#endif
+		auto observed = UnprofiledQspExecution{
+				qsp_execution, driver_common::qsp_graph::NoopObserver{}};
+		return synthesize_transform_spec(observed, config, qsp_payload,
+		                                 inverse_plan, operator_input);
+	}();
+	if (!transform_expected) {
+		spdlog::error("{}", transform_expected.error());
+		return EXIT_FAILURE;
+	}
+	auto transform_spec =
+			std::optional<TransformSpec>{std::move(*transform_expected)};
+	if (config.method == QSVTMethod::Generalized) {
 		auto const& spec = std::get<GQSVTSpec>(*transform_spec);
 		spdlog::info(
 				"Applying {} QSVT with {} generalized control gates (route = {}, "
@@ -405,28 +557,12 @@ auto run_with_active_environment(CliConfig const& config) -> int {
 				gqsvt_postselection_label(spec.transform.postselection().requested()),
 				gqsvt_parity_label(spec.transform.parity()));
 	} else {
-		auto payload_expected = qsp_payload
-		                            ? resolve_classic_payload(*qsp_payload)
-		                            : classic_inverse_payload(*inverse_plan);
-		if (!payload_expected) {
-			spdlog::error("{}", payload_expected.error());
-			return EXIT_FAILURE;
-		}
-		auto spec_expected = build_qsvt_spec(operator_input, *payload_expected,
-		                                     config.postselection);
-		if (!spec_expected) {
-			spdlog::error("{}", format_driver_error(spec_expected.error()));
-			return EXIT_FAILURE;
-		}
-		transform_spec.emplace(std::in_place_type<QSVTSpec>,
-		                       std::move(*spec_expected));
 		auto const& spec = std::get<QSVTSpec>(*transform_spec);
 		spdlog::info("Applying classic QSVT with {} py-qsp Wx phase angles",
 		             spec.presentation_phase_count);
 	}
-
-	if (!transform_spec) {
-		spdlog::error("QSVT workflow did not construct a transform");
+	if (auto finished = qsp_execution.finish(); !finished) {
+		spdlog::error("QSP execution infrastructure failed: {}", finished.error());
 		return EXIT_FAILURE;
 	}
 	auto prepared_expected = prepare_transform(*transform_spec);

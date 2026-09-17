@@ -27,7 +27,7 @@ struct interval_callback {
 	}
 };
 
-struct forged_shared_derivatives {
+struct mismatched_shared_derivatives {
 	using provenance_type =
 			qsp_tools::critical_point::declared_shared_interval_derivative_provenance;
 
@@ -92,11 +92,11 @@ TEST_CASE("finder construction requires a shared first-and-second bundle",
 					interval_callback{}));
 	using second_third =
 			decltype(qsp_tools::critical_point::make_shared_interval_derivatives<2,
-	                                                                         3>(
+			                                                                     3>(
 					interval_callback{}, interval_callback{}));
 	using first_second =
 			decltype(qsp_tools::critical_point::make_shared_interval_derivatives<1,
-	                                                                         2>(
+			                                                                     2>(
 					interval_callback{}, interval_callback{}));
 
 	STATIC_REQUIRE_FALSE(can_make_finder<first_only>);
@@ -104,18 +104,18 @@ TEST_CASE("finder construction requires a shared first-and-second bundle",
 	STATIC_REQUIRE(can_make_finder<first_second>);
 	STATIC_REQUIRE_FALSE(first_second::template supports<3>);
 	STATIC_REQUIRE(qsp_tools::critical_point::interval_derivative_bundle_for<
-								 forged_shared_derivatives, double, 1, 2, 3>);
+								 mismatched_shared_derivatives, double, 1, 2, 3>);
 	STATIC_REQUIRE_FALSE(
 			qsp_tools::critical_point::shared_interval_derivative_bundle_for<
-					forged_shared_derivatives, double, 1, 2, 3>);
-	STATIC_REQUIRE_FALSE(can_make_finder<forged_shared_derivatives>);
+					mismatched_shared_derivatives, double, 1, 2, 3>);
+	STATIC_REQUIRE_FALSE(can_make_finder<mismatched_shared_derivatives>);
 }
 
 TEST_CASE("one-sided first-derivative evidence certifies a quadratic minimum",
           "[unit][critical_point][classification]") {
 	auto report =
 			classify([](interval_type const& x) { return 2.0 * x; },
-	             [](interval_type const&) { return interval_type::point(2.0); });
+			         [](interval_type const&) { return interval_type::point(2.0); });
 
 	REQUIRE(report);
 	REQUIRE(report->termination() == IsolationTermination::Complete);
@@ -136,7 +136,7 @@ TEST_CASE("one-sided first-derivative evidence certifies a quadratic maximum",
           "[unit][critical_point][classification]") {
 	auto report =
 			classify([](interval_type const& x) { return -2.0 * x; },
-	             [](interval_type const&) { return interval_type::point(-2.0); });
+			         [](interval_type const&) { return interval_type::point(-2.0); });
 
 	REQUIRE(report);
 	REQUIRE(report->critical_points().size() == 1);
@@ -192,7 +192,7 @@ TEST_CASE(
 	                                 .max_queue_size = 512});
 	auto report =
 			classify([](interval_type const& x) { return 3.0 * qi::square(x); },
-	             [](interval_type const& x) { return 6.0 * x; }, config);
+			         [](interval_type const& x) { return 6.0 * x; }, config);
 
 	REQUIRE(report);
 	REQUIRE(report->termination() == IsolationTermination::Partial);
@@ -536,7 +536,7 @@ TEST_CASE("classification completeness is local to each candidate domain",
 			},
 			[](interval_type const& x) {
 				return (2.0 * x - 0.5) * qi::square(x - 0.75) +
-		           2.0 * (x - 0.75) * x * (x - 0.5);
+				       2.0 * (x - 0.75) * x * (x - 0.5);
 			},
 			config);
 
@@ -551,7 +551,7 @@ TEST_CASE("classification completeness is local to each candidate domain",
 	auto const& resolved_evidence = resolved_candidate->classification_evidence();
 	auto const resolved_domain =
 			interval_type{resolved_evidence.left_neighborhood().lower_unchecked(),
-	                  resolved_evidence.right_neighborhood().upper_unchecked()};
+			              resolved_evidence.right_neighborhood().upper_unchecked()};
 	REQUIRE(std::ranges::none_of(report->root_isolation().unresolved_regions(),
 	                             [&](auto const& unresolved) {
 																 return unresolved.interval().overlaps(
@@ -572,7 +572,7 @@ TEST_CASE("classification completeness is local to each candidate domain",
 			unresolved_candidate->classification_evidence();
 	auto const unresolved_domain =
 			interval_type{unresolved_evidence.left_neighborhood().lower_unchecked(),
-	                  unresolved_evidence.right_neighborhood().upper_unchecked()};
+			              unresolved_evidence.right_neighborhood().upper_unchecked()};
 	REQUIRE(std::ranges::any_of(report->root_isolation().unresolved_regions(),
 	                            [&](auto const& unresolved) {
 																return unresolved.interval().overlaps(
@@ -672,7 +672,7 @@ TEST_CASE("a disjoint zero region does not veto an exact candidate certificate",
 	auto const& evidence = candidate.classification_evidence();
 	auto const classification_domain =
 			interval_type{evidence.left_neighborhood().lower_unchecked(),
-	                  evidence.right_neighborhood().upper_unchecked()};
+			              evidence.right_neighborhood().upper_unchecked()};
 	REQUIRE(std::ranges::none_of(
 			report->root_isolation().zero_regions(), [&](auto const& zero_region) {
 				return zero_region.interval().overlaps(classification_domain);
@@ -752,7 +752,7 @@ TEST_CASE("fallible factory callbacks preserve arithmetic failures",
 	};
 	auto derivatives =
 			qsp_tools::critical_point::make_shared_interval_derivatives<1, 2>(broken,
-	                                                                      broken);
+			                                                                  broken);
 	auto finder = qsp_tools::critical_point::make_critical_point_finder<double>(
 			std::move(derivatives));
 	auto report = finder(interval_type{-1.0, 1.0});

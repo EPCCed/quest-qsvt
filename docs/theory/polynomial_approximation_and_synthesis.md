@@ -155,11 +155,13 @@ which moves the synthesized response from the upper-right to the upper-left
 entry. GQSVT control admission later removes this known final factor and checks
 the structural convention.
 
-For the low-level `solve_reflection` operation, a Laurent support beginning at
-\f$m\f$ is normalized by multiplication with \f$z^{-m}\f$. The higher-level GQSP
-entry point has a different contract: it rejects negative support and preserves
-positive support by zero-padding down to exponent zero. This distinction is
-covered by focused tests and is important when interpreting delays.
+Before the unified reflection graph, a prepared analytic target whose support
+begins at \f$m\f$ is normalized by multiplication with \f$z^{-m}\f$ and the
+original shift is retained as evidence. The generalized Laurent request has a
+narrower admission contract: it rejects negative support and preserves positive
+support by zero-padding down to exponent zero before that normalization. This
+distinction is covered by focused tests and is important when interpreting
+delays.
 
 A zero generalized target produces one final \f$K\f$ control. The classic and
 generalized entry points reject empty or non-finite data and propagate typed
@@ -169,15 +171,24 @@ The implementation follows the SU(2) inverse-NLFT approach analysed by Ni,
 Sarkar, Ying, and Lin [1]. Its use here does not imply a blanket stability
 guarantee outside the validated input and parameter regime of this code.
 
+Laneve proves the mathematical equivalence between generalized QSP and the
+SU(2) nonlinear Fourier transform, including the relation between analytic and
+Laurent formulations [8]. Tao and Thiele provide the broader discrete-NLFT
+setting used here as background: finite sequences, forward transformation,
+inverse existence and uniqueness, and rational Riemann--Hilbert problems [9].
+These sources motivate the shared reflection formulation; neither is the proof
+of this implementation's finite-precision termination, outward residual
+bounds, or direct reconstruction certificate. Those claims come from the
+implemented admission/certification paths and their tests.
+
 ## Synthesis reports and evidence scope
 
-`NLFTSolver::solve_reflection()` returns a `ReflectionReport`. It owns the
-`weiss::CompletionReport`, normalized Laurent target, recovered reflection
-coefficients, original support shift, and outward coefficient-\f$\ell_1\f$
-bounds for the forward-NLFT reconstruction. Read the two uniform unit-circle
-bounds through `evidence().reconstruction().upper_bound()` and
-`evidence().response().upper_bound()`. The first covers both reconstructed
-Laurent responses; the second covers the target response alone.
+`run_qsp()` returns a `PipelineReport<Real>`. Its `source()` retains either the
+concrete function's `RemezReport<Real>` or the admitted polynomial snapshot.
+Its `reflection()` retains the `weiss::CompletionReport`, normalized Laurent
+target, shared recovered reflection coefficients, original support shift,
+required direct reconstruction certificate, NLFT plan/resource evidence,
+and an optional fast reconstruction diagnostic.
 
 The retained completion groups its evidence by scope. `factor()` is the
 completed Laurent factor. `admission()` owns the certified norm enclosure and
@@ -193,32 +204,35 @@ uses `set_coefficient()` or a checked factory. Those routes keep the admitted
 exponent range attached to the polynomial and report exponent or resource
 failure without invalidating it.
 
-`synthesize_phases()` returns a `PhaseSynthesisReport`. Standard synthesis
-first converts the input to Chebyshev form, then projects it onto the dominant
-real parity class. `evidence().projection().upper_bound()` encloses the
-discarded components. After the actual symmetric phases are exported, forward
-NLFT supplies `evidence().response().upper_bound()`. Both bounds start after
+A phase request first converts the input to Chebyshev form, then projects it
+onto the dominant real parity class. Its `PhasePipelineOutcome` retains an
+outward `projection_upper_bound` for discarded components and a direct
+certificate for the actual exported symmetric phases. Both bounds start after
 ordinary basis conversion, so neither certifies conversion from the caller's
 original basis.
 
-`synthesize_controls()` returns a `ControlSynthesisReport`. It retains the
-complete reflection report instead of copying its response bound. The bound at
-`reflection().evidence().response().upper_bound()` applies before recovered
-coefficients are lowered through `atan`, `arg`, trigonometric evaluation, and
-matrix construction; it therefore does not certify the returned control
-matrices. Generalized control action remains numerical verification evidence.
+A control request produces `ControlPipelineOutcome`. Its shared reflection
+certificate applies before recovered coefficients are lowered through `atan`,
+`arg`, trigonometric evaluation, and matrix construction; it therefore does not
+certify the returned control matrices. Generalized control action remains
+numerical verification evidence.
 
-`find_phases()` and `find_controls()` perform the corresponding evidence-bearing
-synthesis and return only its phases or controls.
+Failures retain a stage/index location, broad failure code, typed cause, and
+any partial evidence published before the failing node. No value-only solver
+adapter silently discards that evidence in the 0.4 interface.
 
 ## Deterministic task graph
 
-One public synthesis call creates or reuses one synchronous task session. The
-session spans target preprocessing, certified disc-norm admission, Weiss
-completion, inverse NLFT, and forward reconstruction. Disc-norm admission
-remains a nested adaptive subgraph: its interval taskgroups join before fixed
-result slots are scanned and before the next frontier is committed. No later
-stage observes a partially committed admission step.
+One public `submit_qsp()` or `run_qsp()` call assembles one HPX future/dataflow
+graph on the concrete executor supplied by its caller. A function request
+starts with a Remez approximation leaf whose callable type is retained by the
+request; a polynomial request starts with materialization. Both then share
+target preparation, certified disc-norm admission, Weiss completion, inverse
+NLFT, reconstruction certificates and diagnostics, route-specific lowering,
+and report sealing in the same graph context. Disc-norm admission remains a
+nested adaptive subgraph: interval blocks join before fixed result slots are
+scanned and before the next frontier is committed. No later stage observes a
+partially committed admission step.
 
 Forward NLFT can evaluate its left and right recursive branches concurrently.
 After they join, four independent polynomial products fill indexed slots; the
@@ -234,29 +248,48 @@ are tasked.
 
 Weiss tasks independent validation, demodulation, logarithm, exponential, and
 residual-coefficient work. Each residual task owns one output coefficient and
-sums its terms in the same fixed order as serial execution. FFTs, iteration and
-refinement decisions, and the final outward-rounded reduction remain serial.
-The automatic task thresholds are 2,048 NLFT coefficients, 16,384 Weiss
-pointwise samples, and 65,536 Weiss residual pair operations.
+sums its terms in the same fixed order as sequenced execution. FFTs, iteration
+and refinement decisions, and the final outward-rounded reduction remain
+ordered nodes. The automatic task thresholds are 2,048 NLFT coefficients,
+16,384 Weiss pointwise samples, and 65,536 Weiss residual pair operations.
 
-All taskgroups join before a typed error is chosen. Failures are selected by
-the lowest indexed slot, and logging happens after the join. Interval tasks
-install their own rounding guard and restore the worker environment; the
-caller's floating-point environment is restored when the synchronous operation
-returns. Task descriptors and OpenMP scheduler storage are backend-private and
-do not alter the logical workspace or work reports.
+Every dependency joins before report publication. Indexed joins choose the
+lowest indexed failure, and logging happens after the join. Each numerical leaf
+installs the graph's captured floating-point environment and restores the
+worker environment; the caller environment is restored when the joined
+operation returns. HPX futures, task descriptors, executor queues, and
+scheduler storage are backend-private and do not alter logical workspace or
+work reports.
+
+The graph observer is a concrete template parameter. Ordinary public and
+driver execution uses `NoopObserver`; a profiling-enabled QSVT driver uses a
+separately instantiated `CaliperObserver`. The CLI selects between those
+concrete session types before graph construction. Observer instrumentation
+therefore does not erase the Remez callable, change executor specialization,
+or introduce dynamic dispatch into numerical nodes.
 
 ## Remez approximation
 
-The Remez entry point accepts one sealed target whose point, interval, first-
-derivative, and second-derivative callbacks represent the same function. For
-degree \f$d\f$, it starts from \f$d+2\f$ Chebyshev-distributed exchange points,
-solves the alternating system under round-to-nearest, and rejects rank-deficient,
-non-finite, or excessive-residual solves. Before references, target callbacks,
-or dense allocation, it checks the representability and configured workspace of
-the explicit reference vector, square system, and right-hand side. The model is
+The Remez entry point owns one concrete callable whose point, outward-interval,
+and order-two interval-autodiff evaluations represent the same function. These
+operations are constrained at the template boundary and statically dispatched;
+copyable lvalues are copied, while movable rvalues may carry move-only state.
+For degree \f$d\f$, the solver starts from \f$d+2\f$ Chebyshev-distributed
+exchange points, solves the alternating system under round-to-nearest, and
+rejects rank-deficient, non-finite, or excessive-residual solves. Before
+references, target evaluations, or dense allocation, it checks the
+representability and configured workspace of the explicit reference vector,
+square system, and right-hand side. The model is
 \f$((d+2)^2+2(d+2))\operatorname{sizeof}(T)\f$ bytes; allocator metadata and
 backend-private factorization scratch are excluded.
+
+`RemezReport<Real>` remains a checked invariant-bearing value: construction
+validates its bounds, alternation, termination, root-isolation evidence, and
+work record. This is an ordinary scientific consistency boundary, not a
+callable-erasure or report-authority mechanism. Callable-dependent exchange,
+critical-point, interval, and autodiff code is instantiated with the concrete
+function type, matching the static architecture on which the certified solver
+was built.
 
 Global certification is not inferred from sampled convergence. The error's
 first derivative is isolated over the complete domain using outward interval
@@ -306,37 +339,59 @@ substitute.
 
 ## Solver controls and typed failures
 
-`SynthesisOptions` defaults to tolerance \f$10^{-12}\f$, `max_iterations=1000`, and
-non-verbose operation. It also defaults `max_grid_size` to \f$2^{20}\f$,
-`max_workspace_bytes` to \f$2^{30}\f$, and `max_work` to \f$2^{30}\f$. The
-tolerance must be finite and strictly between zero and one; the iteration,
-grid, workspace, and work limits must all be positive. In the NLFT pipeline,
-`max_iterations` is the number of Weiss spectral-factorization attempts, not a
-disc-norm refinement budget. The Remez-only `approximate()` route interprets it
-as its exchange-iteration cap instead, validates every shared resource cap, and
-passes `max_workspace_bytes` to the explicit alternation-system admission. The
-grid and logical-work caps have no Remez stage to govern.
+`PipelineOptions<Real>` owns independent approximation, preparation, norm,
+completion, NLFT, direct-certificate, lowering, and transient-graph policies.
+Its projection tolerance defaults to \f$10^{-12}\f$. The intermediate certified
+Weiss stopping budget defaults to \f$2\times10^{-12}\f$; this admits the complete
+committed inverse catalog under the fixed \f$2^{20}\f$ grid and \f$2^{33}\f$
+logical-work policies. Final reflection and phase responses are reconstructed
+and certified independently, so this intermediate stopping budget is not used
+as the application-response bound. The three direct binary64 interval-
+certificate acceptance budgets default to \f$10^{-11}\f$: gamma \f$A+B\f$
+reconstruction, gamma \f$B\f$ response, and the independently reconstructed
+exported-phase \f$B\f$ response. These are fixed, catalog-calibrated numerical
+certification policies, not theorem-derived roundoff floors and not the
+polynomial-approximation tolerance. Each report retains its actual outward
+upper bound rather than replacing it with the policy limit. For a phase result,
+the outward application total composes the actual exported-phase bound—not the
+pair-reconstruction limit—with source approximation and parity projection.
+Explicit caller-provided budgets retain their exact acceptance semantics. A
+non-Chebyshev polynomial phase request with an outward-total cap is rejected
+because the ordinary basis conversion has no certified error bound; the same
+request remains valid without that cap. Control requests also reject this
+phase-result-only cap. The complete committed inverse catalog through degree
+8,105 is checked against these defaults by the maintainer catalog test. Every
+active tolerance must be finite and in its documented range, and every active
+resource cap must be positive.
+
+`weiss::Options` defaults `max_grid_size` to \f$2^{20}\f$,
+`max_workspace_bytes` to \f$2^{30}\f$, and `max_work` to \f$2^{33}\f$.
+Its `max_iterations` controls Weiss spectral-factorization attempts only, not
+disc-norm refinement or Remez exchange. Remez has its own checked
+`RemezOptions<Real>` and explicit alternation-system workspace admission.
 
 Certified norm admission retains an exact-zero coefficient tail and receives
 the configured grid, workspace, and logical-work limits. Spectral factorization
 then receives the same limits independently: usage is not summed and a first
 stage does not consume the second stage's allowance. The workspace model counts
 deterministic explicit buffers, not allocator metadata, backend-private FFT
-scratch, or process RSS. A norm enclosure stopped by a resource cap may still
-prove contractivity through its conservative upper bound. Such a proven-safe
-target proceeds; an undecided enclosure maps its resource dimension to the
-corresponding Weiss limit and then to `SynthesisError::ResourceLimit`.
+scratch, or process RSS. Logical work is a deterministic arithmetic-operation
+model, not a byte allowance or a process-RSS limit. A norm enclosure stopped by
+a resource cap may still prove contractivity through its conservative upper
+bound. Such a proven-safe target proceeds; an undecided enclosure maps its
+resource dimension to a located `PipelineFailure` with the corresponding typed
+norm or Weiss cause.
 
-`SynthesisError` distinguishes convergence, invalid parameters, invalid
-polynomial data, unsupported basis conversion, proven non-contractivity,
-numerical instability, and `ResourceLimit`. The solver maps exhausted Weiss
-grid, workspace, or logical-work budgets, arithmetic resource overflow, allocation
-failure, classic coefficient-preprocessing admission, and generalized
-gate-storage preflight failure to `ResourceLimit`. Generalized Laurent targets
-must have nonnegative support; a negative support offset is rejected rather
-than removed by a phase shift. The classic preprocessing model counts explicit
-coefficient, recurrence-vector, and conversion-matrix buffers and modeled
-conversion work, while excluding allocator metadata and Eigen/FFT
+`PipelineFailure` separates request, approximation, tolerance, polynomial,
+norm, Weiss, NLFT, direct-certificate, phase-convention, and infrastructure
+causes. Its stable stage/index location identifies where the graph stopped;
+`available_evidence()` retains successfully published upstream evidence.
+Resource exhaustion and representability overflow use the broad
+`resource_limit` code while retaining the more specific typed cause.
+Generalized Laurent targets must have nonnegative support; a negative support
+offset is rejected rather than removed by a phase shift. Phase preprocessing
+counts explicit coefficient, recurrence-vector, and conversion-matrix buffers
+and modeled conversion work, while excluding allocator metadata and Eigen/FFT
 backend-private scratch.
 The Weiss and critical-point layers retain more specific enums, including
 sup-norm and directed-rounding failures, insufficient contractivity margin,
@@ -394,6 +449,12 @@ Chebyshev series and relabelling its basis afterward.
 7. Hermann Schichl, Ferenc Domes, Tiago Montanher, and Kevin Kofler,
    [*Interval unions*](https://doi.org/10.1007/s10543-016-0632-y),
    *BIT Numerical Mathematics* 57, 531--556 (2017).
+8. Lorenzo Laneve,
+   [*Generalized Quantum Signal Processing and Non-Linear Fourier Transform are equivalent*](https://arxiv.org/abs/2503.03026),
+   arXiv:2503.03026v2 (2025).
+9. Terence Tao and Christoph Thiele,
+   [*Nonlinear Fourier Analysis*](https://arxiv.org/abs/1201.5129),
+   arXiv:1201.5129v1 (2012).
 
 ## Implementation evidence
 
@@ -404,6 +465,6 @@ claims were checked against `src/qsp_tools/utils/include/remez.hpp` and
 were checked against `src/qsp_tools/utils/include/weiss.hpp`,
 `src/qsp_tools/utils/include/nlft.hpp`, and
 `src/qsp_tools/solvers/include/qsp_solver.hpp`. Boundary examples and failure
-behavior were checked against `test/qsp_tools/unit_tests_qsp_solvers.cpp`,
-`test/qsp_tools/unit_tests_poly.cpp`, and the critical-point, Remez, and
-polynomial-norm tests under `test/qsp_tools/`.
+behavior were checked against the route-specific tests under
+`test/qsp_tools/solvers/`, `test/qsp_tools/unit_tests_poly.cpp`, and the
+critical-point, Remez, and polynomial-norm tests under `test/qsp_tools/`.

@@ -1,0 +1,65 @@
+get_filename_component(
+	qsp_polynomial_test_binary_dir
+	"${CMAKE_CURRENT_BINARY_DIR}"
+	DIRECTORY
+)
+
+add_executable(unit_tests_poly)
+target_sources(
+	unit_tests_poly
+	PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/../unit_tests_poly.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/../polynomial_foundation_tests.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/../poly_disc_norm_tests.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/../poly_interval_norm_tests.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/../poly_laurent_norm_tests.cpp"
+		foundation_contract_tests.cpp
+		foundation_analytic_tests.cpp
+		foundation_basis_preparation_tests.cpp
+		foundation_tail_tests.cpp
+		foundation_resource_tests.cpp
+		foundation_robustness_tests.cpp
+		foundation_test_support.hpp
+)
+target_sources(
+	unit_tests_poly
+	PRIVATE
+		FILE_SET poly_norm_test_headers
+		TYPE HEADERS
+		BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/.."
+		FILES "${CMAKE_CURRENT_SOURCE_DIR}/../poly_norm_test_helpers.hpp"
+)
+target_link_libraries(
+	unit_tests_poly
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Boost::headers
+			Catch2::Catch2WithMain
+			Eigen3::Eigen
+			fmt::fmt-header-only
+			spdlog::spdlog_header_only
+			range-v3::range-v3
+			quest_qsvt::qsvt_config
+			quest_qsvt::utilities
+			quest_qsvt::qsp_tools
+)
+qsp_limit_template_test_compilation(unit_tests_poly)
+set_target_properties(
+	unit_tests_poly
+	PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${qsp_polynomial_test_binary_dir}"
+)
+catch_discover_tests(
+	unit_tests_poly
+	TEST_PREFIX
+	"unittests.poly."
+	REPORTER
+	XML
+	WORKING_DIRECTORY
+	"${qsp_polynomial_test_binary_dir}"
+	OUTPUT_DIR
+	"${qsp_polynomial_test_binary_dir}"
+	OUTPUT_PREFIX
+	"unittests.poly."
+	OUTPUT_SUFFIX
+	.xml
+)

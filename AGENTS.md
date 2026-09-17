@@ -64,6 +64,9 @@ QuEST variant. Keep both Nix lockfiles consistent; do not update dependencies
 as a side effect of entering a shell. autodiff 1.1.2 and h5pp 1.11.3 are
 external packages. Installed QuEST-QSVT consumers must discover autodiff
 separately; the installation does not provide a standalone autodiff package.
+HPX 1.11 is a required public dependency, including backend-neutral builds.
+QSP uses explicit sequenced or HPX execution; OpenMP remains independently
+optional for QuEST and Pauli decomposition.
 
 `quest_qsvt::intervals` is a required public dependency.
 `quest_qsvt_ENABLE_INTERVALS=OFF` is intentionally rejected. QuEST, IO tests,

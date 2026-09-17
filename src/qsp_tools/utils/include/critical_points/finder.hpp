@@ -27,7 +27,7 @@ class CriticalPointFinder;
 
 namespace critical_finder_detail {
 /** @cond INTERNAL */
-class CriticalPointIssuer;
+class CriticalPointFactory;
 /** @endcond */
 }  // namespace critical_finder_detail
 
@@ -141,7 +141,7 @@ class OneSidedClassificationEvidence {
 
  private:
 	/** @cond INTERNAL */
-	friend class critical_finder_detail::CriticalPointIssuer;
+	friend class critical_finder_detail::CriticalPointFactory;
 	/** @endcond */
 
 	OneSidedClassificationEvidence(
@@ -227,7 +227,7 @@ class CriticalPoint {
 
  private:
 	/** @cond INTERNAL */
-	friend class critical_finder_detail::CriticalPointIssuer;
+	friend class critical_finder_detail::CriticalPointFactory;
 	/** @endcond */
 
 	CriticalPoint(interval_t<T> location,
@@ -283,7 +283,7 @@ class CriticalPointReport {
 
  private:
 	/** @cond INTERNAL */
-	friend class critical_finder_detail::CriticalPointIssuer;
+	friend class critical_finder_detail::CriticalPointFactory;
 	/** @endcond */
 
 	CriticalPointReport(std::vector<CriticalPoint<T>> critical_points,
@@ -327,8 +327,8 @@ namespace critical_finder_detail {
 namespace critical_finder_detail {
 
 /** @cond INTERNAL */
-/** Checked non-specializable critical-point entrypoint. */
-class CriticalPointIssuer final {
+/** Checked invariant-preserving critical-point entrypoint. */
+class CriticalPointFactory final {
  public:
 	inline static constexpr auto find = []<interval_real T, typename Derivatives>(
 																					interval_t<T> const& domain,
@@ -462,11 +462,11 @@ class CriticalPointIssuer final {
 		};
 		auto const select_classification_proof =
 				[&](OneSidedClassificationEvidence<T> const& evidence,
-		        bool exact_stationary_point, bool stationary_neighborhood_complete,
-		        bool strict_third_certificate, bool zero_region_conflict,
-		        interval_t<T> const& classification_domain)
+				    bool exact_stationary_point, bool stationary_neighborhood_complete,
+				    bool strict_third_certificate, bool zero_region_conflict,
+				    interval_t<T> const& classification_domain)
 				-> std::pair<std::optional<ClassificationProofKind>,
-		                 std::optional<interval_t<T>>> {
+				             std::optional<interval_t<T>>> {
 			auto const minimum = minimum_direction(evidence);
 			auto const maximum = maximum_direction(evidence);
 			auto const complete_one_sided_proof =
@@ -502,13 +502,13 @@ class CriticalPointIssuer final {
 						return CriticalPointType::LocalMaximum;
 					}
 					if (evidence.proof_kind() ==
-			            ClassificationProofKind::StrictThirdDerivativeMonotonicity &&
-			        third_derivative_direction(evidence) !=
-			            ThirdDerivativeDirection::None) {
+					        ClassificationProofKind::StrictThirdDerivativeMonotonicity &&
+					    third_derivative_direction(evidence) !=
+					        ThirdDerivativeDirection::None) {
 						return CriticalPointType::StationaryInflection;
 					}
 					if (positive_inflection_proof(evidence) ||
-			        negative_inflection_proof(evidence)) {
+					    negative_inflection_proof(evidence)) {
 						return CriticalPointType::StationaryInflection;
 					}
 					return CriticalPointType::Undetermined;
@@ -521,7 +521,7 @@ class CriticalPointIssuer final {
 			return derivatives.template evaluate<2>(value).transform_error(
 					critical_finder_detail::map_interval_derivative_error);
 		};
-		auto isolation = root_isolation_detail::RootIsolationIssuer::run(
+		auto isolation = root_isolation_detail::RootIsolationFactory::run(
 				domain, first_derivative, second_derivative, config);
 		if (!isolation) {
 			return std::unexpected(isolation.error());
@@ -533,13 +533,13 @@ class CriticalPointIssuer final {
 			auto const& candidate = candidates[index];
 			auto const left_bound =
 					index == 0 ? domain.lower_unchecked()
-										 : qi::midpoint(interval_t<T>{
+					           : qi::midpoint(interval_t<T>{
 													 candidates[index - 1].location.upper_unchecked(),
 													 candidate.location.lower_unchecked()});
 			auto const right_bound =
 					index + 1 == candidates.size()
-							? domain.upper_unchecked()
-							: qi::midpoint(interval_t<T>{
+			        ? domain.upper_unchecked()
+			        : qi::midpoint(interval_t<T>{
 										candidate.location.upper_unchecked(),
 										candidates[index + 1].location.lower_unchecked()});
 			auto const left =
@@ -619,7 +619,7 @@ class CriticalPointIssuer final {
 			}
 			auto make_evidence =
 					[&](std::optional<ClassificationProofKind> proof_kind,
-			        std::optional<interval_t<T>> uniqueness_domain) {
+					    std::optional<interval_t<T>> uniqueness_domain) {
 						return OneSidedClassificationEvidence<T>{
 								left,
 								right,
@@ -668,7 +668,7 @@ class CriticalPointIssuer final {
 	};
 
  private:
-	CriticalPointIssuer() = delete;
+	CriticalPointFactory() = delete;
 };
 /** @endcond */
 
@@ -685,7 +685,7 @@ class CriticalPointFinder {
 
 	[[nodiscard]] auto operator()(interval_t<T> const& domain) const
 			-> std::expected<CriticalPointReport<T>, CriticalPointError> {
-		return critical_finder_detail::CriticalPointIssuer::find(
+		return critical_finder_detail::CriticalPointFactory::find(
 				domain, derivatives_, config_);
 	}
 
@@ -718,7 +718,7 @@ template <interval_real T, typename Derivatives>
  */
 template <interval_real T, typename Function>
 	requires(!interval_derivative_bundle_for<Function, T, 1, 2>) &&
-          (!shared_interval_derivative_bundle_for<Function, T>)
+	        (!shared_interval_derivative_bundle_for<Function, T>)
 [[nodiscard]] auto make_critical_point_finder(
 		Function function,
 		RootIsolationConfig<T> config = {}) {

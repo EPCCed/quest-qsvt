@@ -1,11 +1,21 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:quest-qsvt:schema:nlft-openmp-campaign:0.4.0",
-  "title": "QuEST-QSVT NLFT OpenMP campaign 0.4.0",
-  "description": "Exact manifest or one JSONL result-row contract. The stdlib validator enforces cross-record cardinality, hashes, uniqueness, and derived statistics.",
+  "$id": "urn:quest-qsvt:schema:nlft-executor-campaign:0.4.0",
+  "title": "QuEST-QSVT NLFT campaign 0.4.0",
+  "description": "Exact manifest, timing row, RSS observation, or profile-artifact contract. Cross-record identities, hashes, cardinality, comparison admission, and derived statistics are enforced by the standard-library validator.",
   "oneOf": [
-    {"$ref": "#/$defs/manifest"},
-    {"$ref": "#/$defs/resultRow"}
+    {
+      "$ref": "#/$defs/manifest"
+    },
+    {
+      "$ref": "#/$defs/resultRow"
+    },
+    {
+      "$ref": "#/$defs/rssObservation"
+    },
+    {
+      "$ref": "#/$defs/profileArtifact"
+    }
   ],
   "$defs": {
     "sha256": {
@@ -16,154 +26,109 @@
       "type": "string",
       "pattern": "^[0-9a-f]{40,64}$"
     },
-    "sourceCommits": {
+    "cpuAffinity": {
+      "type": "string",
+      "maxLength": 4103,
+      "pattern": "^cpu-set:(?:0|[1-9][0-9]{0,2}|10[01][0-9]|102[0-3])(?:-(?:0|[1-9][0-9]{0,2}|10[01][0-9]|102[0-3]))?(?:,(?:0|[1-9][0-9]{0,2}|10[01][0-9]|102[0-3])(?:-(?:0|[1-9][0-9]{0,2}|10[01][0-9]|102[0-3]))?)*$"
+    },
+    "scopeId": {
+      "enum": [
+        "inverse_only",
+        "forward_only",
+        "completion_inverse",
+        "validated_roundtrip",
+        "full_pipeline"
+      ]
+    },
+    "comparisonClass": {
+      "enum": [
+        "raw_exact_input",
+        "certified_common_admission",
+        "candidate_only",
+        "mathematical_non_gating"
+      ]
+    },
+    "historicalComparisonClass": {
+      "enum": [
+        "historical_non_comparable",
+        "trend_only_non_comparable"
+      ]
+    },
+    "historicalSourceKind": {
+      "enum": [
+        "catch2_xml",
+        "historical_jsonl",
+        "normalized_jsonl"
+      ]
+    },
+    "executorKind": {
+      "enum": [
+        "sequenced",
+        "openmp",
+        "hpx"
+      ]
+    },
+    "nullableForwardReferenceRole": {
+      "enum": [
+        "mathematical_oracle",
+        "regression_reference",
+        null
+      ]
+    },
+    "fileIdentity": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["baseline", "candidate"],
-      "properties": {
-        "baseline": {
-          "const": "37b5f974a77dceefb53f5c5f60cbc1fef13e21a3"
-        },
-        "candidate": {"$ref": "#/$defs/gitCommit"}
-      }
-    },
-    "openmpRuntime": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["name", "version", "absolute_path", "sha256"],
-      "properties": {
-        "name": {"type": "string", "minLength": 1},
-        "version": {"type": "string", "minLength": 1},
-        "absolute_path": {"type": "string", "pattern": "^/"},
-        "sha256": {"$ref": "#/$defs/sha256"}
-      }
-    },
-    "absoluteFileIdentity": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["absolute_path", "sha256"],
-      "properties": {
-        "absolute_path": {"type": "string", "pattern": "^/"},
-        "sha256": {"$ref": "#/$defs/sha256"}
-      }
-    },
-    "dependencyRoot": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "absolute_path"],
-      "properties": {
-        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
-        "absolute_path": {"type": "string", "pattern": "^/"}
-      }
-    },
-    "dependencyIdentityFile": {
-      "type": "object", "additionalProperties": false,
-      "required": ["root_id", "path", "kind", "sha256"],
-      "properties": {
-        "root_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
-        "path": {"type": "string", "minLength": 1},
-        "kind": {"enum": ["header", "library", "metadata"]},
-        "sha256": {"$ref": "#/$defs/sha256"}
-      }
-    },
-    "dependencyProvenance": {
-      "type": "object", "additionalProperties": false,
-      "required": ["roots", "identity_files", "canonical_sha256"],
-      "properties": {
-        "roots": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/dependencyRoot"}},
-        "identity_files": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/dependencyIdentityFile"}},
-        "canonical_sha256": {"$ref": "#/$defs/sha256"}
-      }
-    },
-    "compilerInput": {
-      "type": "object", "additionalProperties": false,
-      "required": ["invoked_path", "invoked_sha256", "resolved_path", "resolved_sha256", "configuration_files", "support_files"],
-      "properties": {
-        "invoked_path": {"type": "string", "pattern": "^/"},
-        "invoked_sha256": {"$ref": "#/$defs/sha256"},
-        "resolved_path": {"type": "string", "pattern": "^/"},
-        "resolved_sha256": {"$ref": "#/$defs/sha256"},
-        "configuration_files": {"type": "array", "items": {"$ref": "#/$defs/absoluteFileIdentity"}},
-        "support_files": {"type": "array", "items": {"$ref": "#/$defs/absoluteFileIdentity"}}
-      }
-    },
-    "toolchainProvenance": {
-      "type": "object", "additionalProperties": false,
-      "required": ["environment", "environment_sha256", "compilers", "canonical_sha256"],
-      "properties": {
-        "environment": {
-          "type": "object",
-          "propertyNames": {"pattern": "^NIX_"},
-          "additionalProperties": {"type": "string"}
-        },
-        "environment_sha256": {"$ref": "#/$defs/sha256"},
-        "compilers": {
-          "type": "object", "additionalProperties": false,
-          "required": ["c", "cxx"],
-          "properties": {"c": {"$ref": "#/$defs/compilerInput"}, "cxx": {"$ref": "#/$defs/compilerInput"}}
-        },
-        "canonical_sha256": {"$ref": "#/$defs/sha256"}
-      }
-    },
-    "snapshotFile": {
-      "type": "object", "additionalProperties": false,
-      "required": ["path", "sha256", "bytes"],
-      "properties": {
-        "path": {"type": "string", "minLength": 1},
-        "sha256": {"$ref": "#/$defs/sha256"},
-        "bytes": {"type": "integer", "minimum": 1}
-      }
-    },
-    "corpusSnapshot": {
-      "type": "object", "additionalProperties": false,
       "required": [
-        "repository_root", "git_commit", "repository_dirty", "repository_status",
-        "input_files_dirty", "access_mode", "tracked_reference_files",
-        "untracked_corpus"
+        "path",
+        "sha256"
       ],
       "properties": {
-        "repository_root": {"type": "string", "pattern": "^/"},
-        "git_commit": {"const": "cd853f22dd815112402f2e53c0813d9b5ea94c45"},
-        "repository_dirty": {"const": true},
-        "repository_status": {
-          "type": "array", "minItems": 1, "maxItems": 1,
-          "prefixItems": [
-            {"const": {
-              "status": "untracked",
-              "path": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json",
-              "sha256": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d",
-              "bytes": 246388990
-            }}
-          ],
-          "items": false
+        "path": {
+          "type": "string",
+          "minLength": 1
         },
-        "input_files_dirty": {"const": false},
-        "access_mode": {"const": "read_only"},
-        "tracked_reference_files": {
-          "type": "array", "minItems": 2, "maxItems": 2,
-          "prefixItems": [
-            {"const": {
-              "path": "data/benchmarks/nlft/20260302T151100Z/cpp_results.jsonl",
-              "sha256": "7300b0da95d9a6b6e8a453658fca32ac585dfb74d083d16932b1067138225e7d",
-              "bytes": 61823
-            }},
-            {"const": {
-              "path": "data/benchmarks/nlft/20260302T151100Z/python_results.jsonl",
-              "sha256": "de046e1039cac92cd88f572f78cda41b3ec253f725cb180f1e6149f38abb8496",
-              "bytes": 77327
-            }}
-          ],
-          "items": false
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "inputGenerator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation_id",
+        "commit",
+        "tree",
+        "source_inventory_sha256",
+        "build_identity_sha256",
+        "dependency_identity_sha256",
+        "binary_sha256",
+        "stamp_sha256"
+      ],
+      "properties": {
+        "implementation_id": {
+          "const": "native-input-generator"
         },
-        "untracked_corpus": {
-          "type": "object", "additionalProperties": false,
-          "required": ["path", "sha256", "bytes", "git_tracked"],
-          "properties": {
-            "path": {"const": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json"},
-            "sha256": {"const": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d"},
-            "bytes": {"const": 246388990},
-            "git_tracked": {"const": false}
-          }
+        "commit": {
+          "$ref": "#/$defs/gitCommit"
+        },
+        "tree": {
+          "$ref": "#/$defs/gitCommit"
+        },
+        "source_inventory_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "build_identity_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "dependency_identity_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "binary_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "stamp_sha256": {
+          "$ref": "#/$defs/sha256"
         }
       }
     },
@@ -171,51 +136,212 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "path", "sha256", "bytes", "schema_version", "profile", "seed",
-        "ordered_case_ids_sha256", "snapshot"
+        "path",
+        "sha256",
+        "bytes",
+        "schema_version",
+        "profile",
+        "seed",
+        "ordered_case_ids_sha256"
       ],
       "properties": {
-        "path": {"const": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json"},
-        "sha256": {"const": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d"},
-        "bytes": {"const": 246388990},
-        "schema_version": {"const": "0.1.0"},
-        "profile": {"const": "full"},
-        "seed": {"const": 1337},
-        "ordered_case_ids_sha256": {"const": "89aec80876085a3ac5d39be049142611b5e2ac018b9de44f003fc2bf857a5c4e"},
-        "snapshot": {"$ref": "#/$defs/corpusSnapshot"}
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "schema_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ordered_case_ids_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
       }
     },
     "rowCorpus": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "sha256", "bytes", "schema_version", "profile", "seed"],
+      "required": [
+        "path",
+        "sha256",
+        "bytes",
+        "schema_version",
+        "profile",
+        "seed"
+      ],
       "properties": {
-        "path": {"const": "data/benchmarks/nlft/20260302T151100Z/corpus_full.json"},
-        "sha256": {"const": "806b1557498debe5d409b214609ad30a74a86d529ae36045a2b3c428b9546e6d"},
-        "bytes": {"const": 246388990},
-        "schema_version": {"const": "0.1.0"},
-        "profile": {"const": "full"},
-        "seed": {"const": 1337}
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "schema_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "evidenceCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "correctness",
+        "resource_policy",
+        "task_policy"
+      ],
+      "properties": {
+        "correctness": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "completion_error_l2",
+              "inlft_error_l2",
+              "inlft_error_linf",
+              "forward_error_linf",
+              "forward_reference_role",
+              "gamma_count",
+              "solver_response_linf"
+            ]
+          }
+        },
+        "resource_policy": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "policy_id",
+              "admitted",
+              "logical_work",
+              "work_limit",
+              "workspace_limit_bytes"
+            ]
+          }
+        },
+        "task_policy": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "coefficient_cutoff",
+              "weiss_pointwise_cutoff",
+              "weiss_residual_pair_cutoff",
+              "workspace_limit_bytes",
+              "submitted_tasks"
+            ]
+          }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope_contract_ids",
+        "executor_kinds",
+        "fft_backends",
+        "evidence"
+      ],
+      "properties": {
+        "scope_contract_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/scopeId"
+          }
+        },
+        "executor_kinds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/executorKind"
+          }
+        },
+        "fft_backends": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "pocketfft",
+              "fftw"
+            ]
+          }
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidenceCapabilities"
+        }
       }
     },
     "implementation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["label", "git_commit", "git_dirty"],
+      "required": [
+        "id",
+        "label",
+        "git_commit",
+        "git_dirty",
+        "project_generation",
+        "api_generation",
+        "capabilities"
+      ],
       "properties": {
-        "label": {
-          "enum": [
-            "baseline",
-            "candidate_openmp_off",
-            "candidate_openmp_1",
-            "candidate_openmp_2",
-            "candidate_openmp_4",
-            "candidate_openmp_8",
-            "candidate_openmp_11"
-          ]
+        "id": {
+          "type": "string",
+          "minLength": 1
         },
-        "git_commit": {"$ref": "#/$defs/gitCommit"},
-        "git_dirty": {"const": false}
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "git_commit": {
+          "$ref": "#/$defs/gitCommit"
+        },
+        "git_dirty": {
+          "const": false
+        },
+        "project_generation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "api_generation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capabilities": {
+          "$ref": "#/$defs/capabilities"
+        }
       }
     },
     "host": {
@@ -230,265 +356,931 @@
         "kernel_version"
       ],
       "properties": {
-        "cpu_model": {"type": "string", "minLength": 1},
-        "cpu_arch": {"type": "string", "minLength": 1},
-        "logical_cores": {"type": "integer", "minimum": 11},
-        "os_name": {"type": "string", "minLength": 1},
-        "os_version": {"type": "string", "minLength": 1},
-        "kernel_version": {"type": "string", "minLength": 1}
+        "cpu_model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cpu_arch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "logical_cores": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "os_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "os_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kernel_version": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "compiler": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "version", "target", "c_executable", "cxx_executable"],
+      "required": [
+        "id",
+        "version",
+        "target",
+        "c_executable",
+        "cxx_executable"
+      ],
       "properties": {
-        "id": {"type": "string", "minLength": 1},
-        "version": {"type": "string", "minLength": 1},
-        "target": {"type": "string", "minLength": 1},
-        "c_executable": {"type": "string", "pattern": "^/"},
-        "cxx_executable": {"type": "string", "pattern": "^/"}
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "c_executable": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "cxx_executable": {
+          "type": "string",
+          "pattern": "^/"
+        }
       }
     },
-    "build": {
+    "buildProvenance": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "build_type",
         "configure_release_flags",
         "release_flags",
+        "interprocedural_optimization",
+        "shared_libraries",
+        "compiler_cache",
         "dependency_set_sha256",
         "cmake_generator",
         "dependency_prefixes",
         "dependency_provenance",
-        "toolchain_provenance",
-        "openmp_enabled",
-        "openmp_cmake_flag"
+        "toolchain_provenance"
       ],
       "properties": {
-        "build_type": {"const": "Release"},
+        "build_type": {
+          "const": "Release"
+        },
         "configure_release_flags": {
           "type": "array",
           "minItems": 1,
-          "items": {"type": "string", "minLength": 1}
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "release_flags": {
           "type": "array",
           "minItems": 1,
-          "items": {"type": "string", "minLength": 1}
-        },
-        "dependency_set_sha256": {"$ref": "#/$defs/sha256"},
-        "cmake_generator": {"const": "Ninja"},
-        "dependency_prefixes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^/"}},
-        "dependency_provenance": {"$ref": "#/$defs/dependencyProvenance"},
-        "toolchain_provenance": {"$ref": "#/$defs/toolchainProvenance"},
-        "openmp_enabled": {"type": "boolean"},
-        "openmp_cmake_flag": {
-          "enum": [
-            "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON",
-            "CMAKE_DISABLE_FIND_PACKAGE_OpenMP=OFF"
-          ]
-        }
-      }
-    },
-    "runtime": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["openmp_runtime", "omp_dynamic", "omp_num_threads"],
-      "properties": {
-        "openmp_runtime": {
-          "oneOf": [
-            {"$ref": "#/$defs/openmpRuntime"},
-            {"type": "null"}
-          ]
-        },
-        "omp_dynamic": {"const": "FALSE"},
-        "omp_num_threads": {
-          "type": ["integer", "null"],
-          "enum": [null, 1, 2, 4, 8, 11]
-        }
-      }
-    },
-    "timingScopes": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "inverse_only",
-        "completion_inverse",
-        "validated_roundtrip",
-        "solver"
-      ],
-      "properties": {
-        "inverse_only": {"type": "string", "minLength": 1},
-        "completion_inverse": {"type": "string", "minLength": 1},
-        "validated_roundtrip": {"type": "string", "minLength": 1},
-        "solver": {"type": "string", "minLength": 1}
-      }
-    },
-    "tolerances": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "completion_error_l2",
-        "inlft_error_l2",
-        "inlft_error_linf",
-        "solver_response_linf"
-      ],
-      "properties": {
-        "completion_error_l2": {"type": "number", "exclusiveMinimum": 0},
-        "inlft_error_l2": {"type": "number", "exclusiveMinimum": 0},
-        "inlft_error_linf": {"type": "number", "exclusiveMinimum": 0},
-        "solver_response_linf": {"const": 5e-8}
-      }
-    },
-    "method": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "corpus_sha256",
-        "harness_source_sha256",
-        "baseline_adapter_cmake_sha256",
-        "baseline_build_overlay",
-        "timing_scopes",
-        "timing_scopes_sha256",
-        "tolerances",
-        "tolerances_sha256"
-      ],
-      "properties": {
-        "corpus_sha256": {"$ref": "#/$defs/sha256"},
-        "harness_source_sha256": {"$ref": "#/$defs/sha256"},
-        "baseline_adapter_cmake_sha256": {"$ref": "#/$defs/sha256"},
-        "baseline_build_overlay": {
-          "type": "object", "additionalProperties": false,
-          "required": ["base_commit", "patch_path", "patch_sha256", "allowed_modified_paths"],
-          "properties": {
-            "base_commit": {"$ref": "#/$defs/gitCommit"},
-            "patch_path": {"type": "string", "minLength": 1},
-            "patch_sha256": {"$ref": "#/$defs/sha256"},
-            "allowed_modified_paths": {"const": ["cmake/CPM.cmake"]}
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
           }
         },
-        "timing_scopes": {"$ref": "#/$defs/timingScopes"},
-        "timing_scopes_sha256": {"$ref": "#/$defs/sha256"},
-        "tolerances": {"$ref": "#/$defs/tolerances"},
-        "tolerances_sha256": {"$ref": "#/$defs/sha256"}
+        "interprocedural_optimization": {
+          "type": "boolean"
+        },
+        "shared_libraries": {
+          "const": false
+        },
+        "compiler_cache": {
+          "const": "none"
+        },
+        "dependency_set_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "cmake_generator": {
+          "const": "Ninja"
+        },
+        "dependency_prefixes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        },
+        "dependency_provenance": {
+          "$ref": "#/$defs/dependencyProvenance"
+        },
+        "toolchain_provenance": {
+          "$ref": "#/$defs/toolchainProvenance"
+        }
+      }
+    },
+    "runtimeIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name",
+        "version",
+        "absolute_path",
+        "sha256"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "openmp",
+            "hpx"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "absolute_path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
       }
     },
     "provenance": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["host", "compiler", "build", "runtime", "method"],
+      "required": [
+        "host",
+        "compiler",
+        "build",
+        "runtime"
+      ],
       "properties": {
-        "host": {"$ref": "#/$defs/host"},
-        "compiler": {"$ref": "#/$defs/compiler"},
-        "build": {"$ref": "#/$defs/build"},
-        "runtime": {"$ref": "#/$defs/runtime"},
-        "method": {"$ref": "#/$defs/method"}
+        "host": {
+          "$ref": "#/$defs/host"
+        },
+        "compiler": {
+          "$ref": "#/$defs/compiler"
+        },
+        "build": {
+          "$ref": "#/$defs/buildProvenance"
+        },
+        "runtime": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/runtimeIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
       }
     },
-    "case": {
+    "build": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["case_id", "family", "source_basis", "degree", "solver_route"],
+      "required": [
+        "id",
+        "implementation_id",
+        "fft_backend",
+        "task_runtime",
+        "cplusplus",
+        "binary_sha256",
+        "build_stamp_sha256",
+        "instrumentation_kind",
+        "instrumentation_identity_sha256",
+        "allocator_identity_sha256",
+        "provenance"
+      ],
       "properties": {
-        "case_id": {"type": "string", "minLength": 1},
-        "family": {"type": "string", "minLength": 1},
-        "source_basis": {"type": "string", "minLength": 1},
-        "degree": {"type": "integer", "minimum": 0},
-        "solver_route": {"enum": ["phases", "controls"]}
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "implementation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fft_backend": {
+          "enum": [
+            "pocketfft",
+            "fftw"
+          ]
+        },
+        "task_runtime": {
+          "enum": [
+            "none",
+            "openmp",
+            "hpx"
+          ]
+        },
+        "cplusplus": {
+          "type": "integer",
+          "minimum": 202302
+        },
+        "binary_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "build_stamp_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "instrumentation_kind": {
+          "enum": [
+            "none",
+            "profiling"
+          ]
+        },
+        "instrumentation_identity_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "allocator_identity_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
       }
     },
-    "configuration": {
+    "executor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "hpx_version",
+        "requested_workers",
+        "effective_workers",
+        "scheduler",
+        "pool"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/executorKind"
+        },
+        "hpx_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "requested_workers": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "effective_workers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scheduler": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "pool": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy_id",
+        "variables",
+        "sha256"
+      ],
+      "properties": {
+        "policy_id": {
+          "const": "nlft-sanitized-environment-v1"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "build_id",
+        "executor",
+        "affinity",
+        "record_kinds",
+        "environment"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "executor": {
+          "$ref": "#/$defs/executor"
+        },
+        "affinity": {
+          "$ref": "#/$defs/cpuAffinity"
+        },
+        "record_kinds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "timing",
+              "rss",
+              "profile"
+            ]
+          }
+        },
+        "environment": {
+          "$ref": "#/$defs/environment"
+        }
+      }
+    },
+    "measurementTool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "adapter_kind",
+        "invocation",
+        "absolute_path",
+        "resolved_path",
+        "version",
+        "version_output_sha256",
+        "binary_sha256",
+        "native_unit"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "adapter_kind": {
+          "const": "gnu-time-v1"
+        },
+        "invocation": {
+          "prefixItems": [
+            {
+              "const": "-v"
+            },
+            {
+              "const": "-o"
+            },
+            {
+              "const": "{report}"
+            },
+            {
+              "const": "--"
+            }
+          ],
+          "items": false,
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "absolute_path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "resolved_path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version_output_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "binary_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "native_unit": {
+          "const": "KiB"
+        }
+      }
+    },
+    "rssControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "input_admission",
+        "runtime_initialization",
+        "execution_count",
+        "validation_count"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "nlft-rss-control-1"
+        },
+        "input_admission": {
+          "const": true
+        },
+        "runtime_initialization": {
+          "const": true
+        },
+        "execution_count": {
+          "const": 0
+        },
+        "validation_count": {
+          "const": 0
+        }
+      }
+    },
+    "rssPlan": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "id",
         "run_id",
-        "implementation",
-        "openmp_available",
-        "requested_threads",
-        "provenance",
-        "provenance_sha256"
+        "case_id",
+        "scope_contract_id",
+        "pair_count",
+        "measurement_tool_id",
+        "launch_order",
+        "control_contract"
       ],
       "properties": {
         "id": {
-          "enum": [
-            "baseline",
-            "candidate_openmp_off",
-            "candidate_openmp_1",
-            "candidate_openmp_2",
-            "candidate_openmp_4",
-            "candidate_openmp_8",
-            "candidate_openmp_11"
-          ]
+          "type": "string",
+          "minLength": 1
         },
-        "run_id": {"type": "string", "minLength": 1},
-        "implementation": {"$ref": "#/$defs/implementation"},
-        "openmp_available": {"type": "boolean"},
-        "requested_threads": {
-          "type": ["integer", "null"],
-          "enum": [null, 1, 2, 4, 8, 11]
+        "run_id": {
+          "type": "string",
+          "minLength": 1
         },
-        "provenance": {"$ref": "#/$defs/provenance"},
-        "provenance_sha256": {"$ref": "#/$defs/sha256"}
-      }
-    },
-    "route": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "openmp_available",
-        "requested_threads",
-        "effective_max_threads",
-        "task_cutoff_coefficients",
-        "weiss_pointwise_cutoff",
-        "weiss_residual_pair_cutoff",
-        "phases"
-      ],
-      "properties": {
-        "openmp_available": {"type": "boolean"},
-        "requested_threads": {
-          "type": ["integer", "null"],
-          "enum": [null, 1, 2, 4, 8, 11]
+        "case_id": {
+          "type": "string",
+          "minLength": 1
         },
-        "effective_max_threads": {"type": "integer", "minimum": 1},
-        "task_cutoff_coefficients": {
-          "type": ["integer", "null"],
-          "enum": [null, 2048]
+        "scope_contract_id": {
+          "$ref": "#/$defs/scopeId"
         },
-        "weiss_pointwise_cutoff": {
-          "type": ["integer", "null"],
-          "enum": [null, 16384]
+        "pair_count": {
+          "type": "integer",
+          "minimum": 1
         },
-        "weiss_residual_pair_cutoff": {
-          "type": ["integer", "null"],
-          "enum": [null, 65536]
+        "measurement_tool_id": {
+          "type": "string",
+          "minLength": 1
         },
-        "phases": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": {"type": "string", "minLength": 1}
+        "launch_order": {
+          "const": "alternating-control-case-v1"
+        },
+        "control_contract": {
+          "$ref": "#/$defs/rssControl"
         }
       }
     },
-    "metrics": {
+    "profiler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "sidecar_schema_version",
+        "format",
+        "configuration_sha256"
+      ],
+      "properties": {
+        "name": {
+          "const": "caliper"
+        },
+        "sidecar_schema_version": {
+          "const": 1
+        },
+        "format": {
+          "const": "cali"
+        },
+        "configuration_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "processShard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mpi_enabled",
+        "rank",
+        "size"
+      ],
+      "properties": {
+        "mpi_enabled": {
+          "type": "boolean"
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "profilePlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "run_id",
+        "case_id",
+        "scope_contract_id",
+        "profiler",
+        "process_shard"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope_contract_id": {
+          "$ref": "#/$defs/scopeId"
+        },
+        "profiler": {
+          "$ref": "#/$defs/profiler"
+        },
+        "process_shard": {
+          "$ref": "#/$defs/processShard"
+        }
+      }
+    },
+    "scopeContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "setup_stages",
+        "timed_stages",
+        "post_validation_stages",
+        "candidate_only"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/scopeId"
+        },
+        "setup_stages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "timed_stages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "post_validation_stages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "candidate_only": {
+          "type": "boolean"
+        }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "reference_run_id",
+        "target_run_id",
+        "scope_contract_ids",
+        "comparison_class",
+        "semantic_equivalence_class",
+        "require_timed_input_identity",
+        "require_common_resource_admission"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reference_run_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "target_run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope_contract_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/scopeId"
+          }
+        },
+        "comparison_class": {
+          "$ref": "#/$defs/comparisonClass"
+        },
+        "semantic_equivalence_class": {
+          "type": "string",
+          "minLength": 1
+        },
+        "require_timed_input_identity": {
+          "type": "boolean"
+        },
+        "require_common_resource_admission": {
+          "type": "boolean"
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "record_kind",
+        "path",
+        "bytes",
+        "sha256",
+        "source_kind",
+        "parser_version",
+        "comparison_class"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "record_kind": {
+          "const": "historical_input"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source_kind": {
+          "$ref": "#/$defs/historicalSourceKind"
+        },
+        "parser_version": {
+          "const": "nlft-reference-normalizer-1"
+        },
+        "comparison_class": {
+          "$ref": "#/$defs/historicalComparisonClass"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source_kind": {
+                "const": "catch2_xml"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "comparison_class": {
+                "const": "trend_only_non_comparable"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source_kind": {
+                "const": "historical_jsonl"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "comparison_class": {
+                "const": "historical_non_comparable"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "family",
+        "source_basis",
+        "degree",
+        "solver_route"
+      ],
+      "properties": {
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_basis": {
+          "type": "string",
+          "minLength": 1
+        },
+        "degree": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "solver_route": {
+          "enum": [
+            "phases",
+            "controls"
+          ]
+        }
+      }
+    },
+    "nullableNonnegativeNumber": {
+      "oneOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "nullableNonnegativeInteger": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "taskPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coefficient_cutoff",
+        "weiss_pointwise_cutoff",
+        "weiss_residual_pair_cutoff",
+        "workspace_limit_bytes",
+        "submitted_tasks"
+      ],
+      "properties": {
+        "coefficient_cutoff": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "weiss_pointwise_cutoff": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "weiss_residual_pair_cutoff": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "workspace_limit_bytes": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "submitted_tasks": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        }
+      }
+    },
+    "resourcePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy_id",
+        "admitted",
+        "logical_work",
+        "work_limit",
+        "workspace_limit_bytes"
+      ],
+      "properties": {
+        "policy_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "admitted": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "logical_work": {
+          "$ref": "#/$defs/nullableNonnegativeInteger",
+          "description": "Logical arithmetic work retained by the Weiss factorization report; norm-admission work is not aggregated into this value."
+        },
+        "work_limit": {
+          "$ref": "#/$defs/nullableNonnegativeInteger",
+          "description": "Independent per-stage cap applied in full to both norm admission and Weiss factorization."
+        },
+        "workspace_limit_bytes": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        }
+      }
+    },
+    "correctness": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "completion_error_l2",
         "inlft_error_l2",
         "inlft_error_linf",
+        "forward_error_linf",
+        "forward_reference_role",
         "gamma_count",
         "solver_response_linf"
       ],
       "properties": {
-        "completion_error_l2": {"type": "number", "minimum": 0},
-        "inlft_error_l2": {"type": "number", "minimum": 0},
-        "inlft_error_linf": {"type": "number", "minimum": 0},
-        "gamma_count": {"type": "integer", "minimum": 0},
+        "completion_error_l2": {
+          "$ref": "#/$defs/nullableNonnegativeNumber"
+        },
+        "inlft_error_l2": {
+          "$ref": "#/$defs/nullableNonnegativeNumber"
+        },
+        "inlft_error_linf": {
+          "$ref": "#/$defs/nullableNonnegativeNumber"
+        },
+        "forward_error_linf": {
+          "$ref": "#/$defs/nullableNonnegativeNumber",
+          "description": "Finite L-infinity difference from the immutable forward reference. Input authority independent-direct-recurrence-v1 makes this a mathematical-oracle comparison; attested-current-api-v1 makes it a regression-reference comparison and not an independent correctness proof."
+        },
+        "forward_reference_role": {
+          "$ref": "#/$defs/nullableForwardReferenceRole",
+          "description": "Authority of the immutable forward reference: mathematical_oracle is independent; regression_reference is useful regression evidence but not an independent correctness proof. Null for every non-forward-only scope."
+        },
+        "gamma_count": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
         "solver_response_linf": {
-          "type": ["number", "null"],
-          "minimum": 0
+          "$ref": "#/$defs/nullableNonnegativeNumber"
         }
       }
     },
@@ -498,49 +1290,987 @@
       "required": [
         "schema_version",
         "campaign_id",
+        "input_generator",
         "corpus",
-        "source_commits",
-        "openmp_runtime",
-        "scopes",
         "mode",
         "warmup_count",
         "sample_count",
-        "configurations",
+        "implementations",
+        "builds",
+        "runs",
+        "scope_contracts",
+        "comparisons",
+        "artifacts",
+        "measurement_tools",
+        "rss_plans",
+        "profile_plans",
         "cases",
         "expected_invalid"
       ],
       "properties": {
-        "schema_version": {"const": "0.4.0"},
-        "campaign_id": {"type": "string", "minLength": 1},
-        "corpus": {"$ref": "#/$defs/corpus"},
-        "source_commits": {"$ref": "#/$defs/sourceCommits"},
-        "openmp_runtime": {"$ref": "#/$defs/openmpRuntime"},
-        "scopes": {
-          "const": [
-            "inverse_only",
-            "completion_inverse",
-            "validated_roundtrip",
-            "solver"
-          ]
+        "schema_version": {
+          "const": "0.4.0"
         },
-        "mode": {"const": "canonical"},
-        "warmup_count": {"const": 1},
-        "sample_count": {"const": 5},
-        "configurations": {
+        "campaign_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input_generator": {
+          "$ref": "#/$defs/inputGenerator"
+        },
+        "corpus": {
+          "$ref": "#/$defs/corpus"
+        },
+        "mode": {
+          "const": "canonical"
+        },
+        "warmup_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sample_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "implementations": {
           "type": "array",
-          "minItems": 7,
-          "maxItems": 7,
-          "items": {"$ref": "#/$defs/configuration"}
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/implementation"
+          }
+        },
+        "builds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/build"
+          }
+        },
+        "runs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/run"
+          }
+        },
+        "scope_contracts": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/scopeContract"
+          }
+        },
+        "comparisons": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/comparison"
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artifact"
+          }
+        },
+        "measurement_tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/measurementTool"
+          }
+        },
+        "rss_plans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rssPlan"
+          }
+        },
+        "profile_plans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/profilePlan"
+          }
         },
         "cases": {
           "type": "array",
-          "minItems": 62,
-          "maxItems": 62,
-          "items": {"$ref": "#/$defs/case"}
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/case"
+          }
         },
         "expected_invalid": {
           "type": "object",
-          "additionalProperties": {"const": "analytic_noncontractive"}
+          "additionalProperties": {
+            "const": "analytic_noncontractive"
+          }
+        }
+      }
+    },
+    "rawChannel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observed_bytes",
+        "captured_bytes",
+        "truncated",
+        "captured_prefix_base64",
+        "captured_prefix_sha256"
+      ],
+      "properties": {
+        "observed_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "captured_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "captured_prefix_base64": {
+          "type": "string"
+        },
+        "captured_prefix_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "rawChannels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "time_report",
+        "stdout",
+        "stderr"
+      ],
+      "properties": {
+        "time_report": {
+          "$ref": "#/$defs/rawChannel"
+        },
+        "stdout": {
+          "$ref": "#/$defs/rawChannel"
+        },
+        "stderr": {
+          "$ref": "#/$defs/rawChannel"
+        }
+      }
+    },
+    "processStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wrapper_returncode",
+        "wrapper_exit_code",
+        "wrapper_signal",
+        "report_exit_status",
+        "report_signal",
+        "report_nonzero_status"
+      ],
+      "properties": {
+        "wrapper_returncode": {
+          "type": "integer"
+        },
+        "wrapper_exit_code": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "wrapper_signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "report_exit_status": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "report_signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "report_nonzero_status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      }
+    },
+    "childExecutor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "hpx_version",
+        "requested_workers",
+        "observed_workers",
+        "scheduler",
+        "pool"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/executorKind"
+        },
+        "hpx_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "requested_workers": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "observed_workers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scheduler": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "pool": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "affinityEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "cpus"
+      ],
+      "properties": {
+        "kind": {
+          "const": "cpu-set"
+        },
+        "cpus": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "correctnessEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "completion_error_l2",
+        "inlft_error_l2",
+        "inlft_error_linf",
+        "forward_error_linf",
+        "forward_reference_role",
+        "gamma_count",
+        "solver_response_linf"
+      ],
+      "properties": {
+        "completion_error_l2": {
+          "$ref": "#/$defs/nullableNonnegativeNumber"
+        },
+        "inlft_error_l2": {
+          "$ref": "#/$defs/nullableNonnegativeNumber"
+        },
+        "inlft_error_linf": {
+          "$ref": "#/$defs/nullableNonnegativeNumber"
+        },
+        "forward_error_linf": {
+          "$ref": "#/$defs/nullableNonnegativeNumber",
+          "description": "Finite L-infinity difference from the immutable forward reference. Input authority independent-direct-recurrence-v1 makes this a mathematical-oracle comparison; attested-current-api-v1 makes it a regression-reference comparison and not an independent correctness proof."
+        },
+        "forward_reference_role": {
+          "$ref": "#/$defs/nullableForwardReferenceRole",
+          "description": "Authority of the immutable forward reference: mathematical_oracle is independent; regression_reference is useful regression evidence but not an independent correctness proof. Null for every non-forward-only scope."
+        },
+        "gamma_count": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "solver_response_linf": {
+          "$ref": "#/$defs/nullableNonnegativeNumber"
+        }
+      }
+    },
+    "childCorrectness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "passed",
+        "error_stage",
+        "error_code",
+        "evidence"
+      ],
+      "properties": {
+        "passed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "error_stage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "error_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "evidence": {
+          "$ref": "#/$defs/correctnessEvidence"
+        }
+      }
+    },
+    "childEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "measurement_kind",
+        "observation_role",
+        "implementation_id",
+        "build_id",
+        "run_id",
+        "case_id",
+        "scope_id",
+        "timed_input_sha256",
+        "input_inventory_sha256",
+        "environment_sha256",
+        "executor",
+        "affinity",
+        "setup_status",
+        "execution_count",
+        "validation_count",
+        "correctness",
+        "unavailable_evidence"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "nlft-child-evidence-1"
+        },
+        "measurement_kind": {
+          "const": "rss"
+        },
+        "observation_role": {
+          "enum": [
+            "control",
+            "case"
+          ]
+        },
+        "implementation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope_id": {
+          "$ref": "#/$defs/scopeId"
+        },
+        "timed_input_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "input_inventory_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "environment_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "executor": {
+          "$ref": "#/$defs/childExecutor"
+        },
+        "affinity": {
+          "$ref": "#/$defs/affinityEvidence"
+        },
+        "setup_status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "execution_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "validation_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correctness": {
+          "$ref": "#/$defs/childCorrectness"
+        },
+        "unavailable_evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "allocationTelemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allocated_bytes",
+        "allocation_count",
+        "peak_live_bytes"
+      ],
+      "properties": {
+        "allocated_bytes": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "allocation_count": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "peak_live_bytes": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        }
+      }
+    },
+    "rssObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "record_kind",
+        "campaign_id",
+        "manifest_sha256",
+        "plan_id",
+        "plan_sha256",
+        "implementation_id",
+        "build_id",
+        "run_id",
+        "binary_sha256",
+        "build_stamp_sha256",
+        "provenance_sha256",
+        "corpus",
+        "case_id",
+        "family",
+        "source_basis",
+        "degree",
+        "scope",
+        "scope_contract_id",
+        "timed_input_sha256",
+        "input_inventory_sha256",
+        "mode",
+        "pair_index",
+        "pair_id",
+        "pair_contract_sha256",
+        "observation_role",
+        "logical_launch_index",
+        "fft_backend",
+        "executor",
+        "affinity",
+        "environment",
+        "allocator_identity_sha256",
+        "measurement_tool",
+        "argv",
+        "command_sha256",
+        "process_status",
+        "raw_channels",
+        "child_evidence",
+        "child_evidence_error",
+        "capture_error",
+        "postflight_error",
+        "status",
+        "error_stage",
+        "error_code",
+        "peak_rss_bytes",
+        "correctness_passed",
+        "allocation_telemetry",
+        "unavailable_evidence",
+        "timestamp_utc"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "0.4.0"
+        },
+        "record_kind": {
+          "const": "rss"
+        },
+        "campaign_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "plan_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "plan_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "implementation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "binary_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "build_stamp_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "provenance_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "corpus": {
+          "$ref": "#/$defs/rowCorpus"
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_basis": {
+          "type": "string",
+          "minLength": 1
+        },
+        "degree": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scope": {
+          "$ref": "#/$defs/scopeId"
+        },
+        "scope_contract_id": {
+          "$ref": "#/$defs/scopeId"
+        },
+        "timed_input_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "input_inventory_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "mode": {
+          "const": "canonical"
+        },
+        "pair_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pair_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "pair_contract_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "observation_role": {
+          "enum": [
+            "control",
+            "case"
+          ]
+        },
+        "logical_launch_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fft_backend": {
+          "enum": [
+            "pocketfft",
+            "fftw"
+          ]
+        },
+        "executor": {
+          "$ref": "#/$defs/executor"
+        },
+        "affinity": {
+          "$ref": "#/$defs/cpuAffinity"
+        },
+        "environment": {
+          "$ref": "#/$defs/environment"
+        },
+        "allocator_identity_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "measurement_tool": {
+          "$ref": "#/$defs/measurementTool"
+        },
+        "argv": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "command_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "process_status": {
+          "$ref": "#/$defs/processStatus"
+        },
+        "raw_channels": {
+          "$ref": "#/$defs/rawChannels"
+        },
+        "child_evidence": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/childEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "child_evidence_error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "capture_error": {
+          "enum": [
+            null,
+            "rss.time_report_capture_failed"
+          ]
+        },
+        "postflight_error": {
+          "enum": [
+            null,
+            "rss.identity.postflight_build_mismatch",
+            "rss.identity.postflight_measurement_tool_mismatch",
+            "rss.identity.postflight_input_mismatch"
+          ]
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "error"
+          ]
+        },
+        "error_stage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "error_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "peak_rss_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "correctness_passed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "allocation_telemetry": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/allocationTelemetry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unavailable_evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "timestamp_utc": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        }
+      }
+    },
+    "profileArtifactMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "relative_path",
+        "absolute_path",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "relative_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "absolute_path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "hpxCounterDeltas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "executed_threads",
+        "executed_thread_phases",
+        "stolen_from_pending",
+        "stolen_to_pending",
+        "stolen_from_staged",
+        "stolen_to_staged"
+      ],
+      "properties": {
+        "executed_threads": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "executed_thread_phases": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "stolen_from_pending": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "stolen_to_pending": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "stolen_from_staged": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "stolen_to_staged": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        }
+      }
+    },
+    "profileArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "record_kind",
+        "campaign_id",
+        "manifest_sha256",
+        "plan_id",
+        "plan_sha256",
+        "group_id",
+        "profile_id",
+        "implementation_id",
+        "build_id",
+        "run_id",
+        "binary_sha256",
+        "build_stamp_sha256",
+        "provenance_sha256",
+        "corpus",
+        "case_id",
+        "family",
+        "source_basis",
+        "degree",
+        "scope",
+        "scope_contract_id",
+        "timed_input_sha256",
+        "input_inventory_sha256",
+        "mode",
+        "fft_backend",
+        "executor",
+        "affinity",
+        "environment",
+        "allocator_identity_sha256",
+        "profiler",
+        "requested_profiler_configuration_sha256",
+        "effective_profiler_configuration_sha256",
+        "process_shard",
+        "artifact",
+        "correctness_passed",
+        "hpx_counter_deltas",
+        "unavailable_evidence",
+        "timestamp_utc"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "0.4.0"
+        },
+        "record_kind": {
+          "const": "profile"
+        },
+        "campaign_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "plan_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "plan_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "group_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "profile_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "implementation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "binary_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "build_stamp_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "provenance_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "corpus": {
+          "$ref": "#/$defs/rowCorpus"
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_basis": {
+          "type": "string",
+          "minLength": 1
+        },
+        "degree": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scope": {
+          "$ref": "#/$defs/scopeId"
+        },
+        "scope_contract_id": {
+          "$ref": "#/$defs/scopeId"
+        },
+        "timed_input_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "input_inventory_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "mode": {
+          "const": "canonical"
+        },
+        "fft_backend": {
+          "enum": [
+            "pocketfft",
+            "fftw"
+          ]
+        },
+        "executor": {
+          "$ref": "#/$defs/executor"
+        },
+        "affinity": {
+          "$ref": "#/$defs/cpuAffinity"
+        },
+        "environment": {
+          "$ref": "#/$defs/environment"
+        },
+        "allocator_identity_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "profiler": {
+          "$ref": "#/$defs/profiler"
+        },
+        "requested_profiler_configuration_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "effective_profiler_configuration_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "process_shard": {
+          "$ref": "#/$defs/processShard"
+        },
+        "artifact": {
+          "$ref": "#/$defs/profileArtifactMetadata"
+        },
+        "correctness_passed": {
+          "const": true
+        },
+        "hpx_counter_deltas": {
+          "$ref": "#/$defs/hpxCounterDeltas"
+        },
+        "unavailable_evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "timestamp_utc": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
         }
       }
     },
@@ -549,157 +2279,346 @@
       "additionalProperties": false,
       "required": [
         "schema_version",
+        "record_kind",
+        "implementation_id",
+        "build_id",
         "run_id",
-        "implementation",
         "corpus",
         "case_id",
         "family",
         "source_basis",
         "degree",
         "scope",
+        "scope_contract_id",
+        "timed_input_sha256",
         "mode",
         "status",
         "error_stage",
+        "error_code",
         "duration_ns",
         "median_ns",
         "mad_ns",
         "warmup_count",
         "sample_count",
         "duration_samples_ns",
-        "execution_route",
-        "metrics",
+        "executor",
+        "task_policy",
+        "resource_policy",
+        "correctness",
+        "unavailable_evidence",
         "provenance_sha256",
         "build_stamp_sha256",
         "timestamp_utc"
       ],
       "properties": {
-        "schema_version": {"const": "0.4.0"},
-        "run_id": {"type": "string", "minLength": 1},
-        "implementation": {"$ref": "#/$defs/implementation"},
-        "corpus": {"$ref": "#/$defs/rowCorpus"},
-        "case_id": {"type": "string", "minLength": 1},
-        "family": {"type": "string", "minLength": 1},
-        "source_basis": {"type": "string", "minLength": 1},
-        "degree": {"type": "integer", "minimum": 0},
+        "schema_version": {
+          "const": "0.4.0"
+        },
+        "record_kind": {
+          "const": "timing"
+        },
+        "implementation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "build_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "corpus": {
+          "$ref": "#/$defs/rowCorpus"
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_basis": {
+          "type": "string",
+          "minLength": 1
+        },
+        "degree": {
+          "type": "integer",
+          "minimum": 0
+        },
         "scope": {
-          "enum": [
-            "inverse_only",
-            "completion_inverse",
-            "validated_roundtrip",
-            "solver"
+          "$ref": "#/$defs/scopeId"
+        },
+        "scope_contract_id": {
+          "$ref": "#/$defs/scopeId"
+        },
+        "timed_input_sha256": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
-        "mode": {"const": "canonical"},
-        "status": {"enum": ["ok", "error", "unsupported"]},
-        "error_stage": {"type": ["string", "null"]},
-        "duration_ns": {"type": ["integer", "null"], "minimum": 1},
-        "median_ns": {"type": ["integer", "null"], "minimum": 1},
-        "mad_ns": {"type": ["integer", "null"], "minimum": 0},
-        "warmup_count": {"const": 1},
-        "sample_count": {"const": 5},
+        "mode": {
+          "const": "canonical"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "error",
+            "unsupported"
+          ]
+        },
+        "error_stage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "error_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "duration_ns": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "median_ns": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "mad_ns": {
+          "$ref": "#/$defs/nullableNonnegativeInteger"
+        },
+        "warmup_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sample_count": {
+          "type": "integer",
+          "minimum": 1
+        },
         "duration_samples_ns": {
           "type": "array",
-          "items": {"type": "integer", "minimum": 1},
-          "maxItems": 5
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
         },
-        "execution_route": {"$ref": "#/$defs/route"},
-        "metrics": {
-          "oneOf": [
-            {"$ref": "#/$defs/metrics"},
-            {"type": "null"}
-          ]
+        "executor": {
+          "$ref": "#/$defs/executor"
         },
-        "provenance_sha256": {"$ref": "#/$defs/sha256"},
-        "build_stamp_sha256": {"$ref": "#/$defs/sha256"},
+        "task_policy": {
+          "$ref": "#/$defs/taskPolicy"
+        },
+        "resource_policy": {
+          "$ref": "#/$defs/resourcePolicy"
+        },
+        "correctness": {
+          "$ref": "#/$defs/correctness"
+        },
+        "unavailable_evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "provenance_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "build_stamp_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
         "timestamp_utc": {
           "type": "string",
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
         }
-      },
-      "allOf": [
-        {
-          "if": {"properties": {"status": {"const": "ok"}}},
-          "then": {
-            "properties": {
-              "error_stage": {"type": "null"},
-              "duration_ns": {"type": "integer", "minimum": 1},
-              "median_ns": {"type": "integer", "minimum": 1},
-              "mad_ns": {"type": "integer", "minimum": 0},
-              "duration_samples_ns": {"minItems": 5, "maxItems": 5},
-              "metrics": {"$ref": "#/$defs/metrics"}
-            }
-          },
-          "else": {
-            "properties": {
-              "error_stage": {"type": "string", "minLength": 1},
-              "duration_ns": {"type": "null"},
-              "median_ns": {"type": "null"},
-              "mad_ns": {"type": "null"},
-              "duration_samples_ns": {"maxItems": 0},
-              "metrics": {"type": "null"}
-            }
+      }
+    },
+    "absoluteFileIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "absolute_path",
+        "sha256"
+      ],
+      "properties": {
+        "absolute_path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "dependencyRoot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "absolute_path"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "absolute_path": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    },
+    "dependencyIdentityFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "root_id",
+        "path",
+        "kind",
+        "sha256"
+      ],
+      "properties": {
+        "root_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "header",
+            "library",
+            "metadata"
+          ]
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "dependencyProvenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "roots",
+        "identity_files",
+        "canonical_sha256"
+      ],
+      "properties": {
+        "roots": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/dependencyRoot"
           }
         },
-        {
-          "if": {"properties": {"status": {"const": "unsupported"}}},
-          "then": {"properties": {"error_stage": {"const": "environment"}}}
-        },
-        {
-          "if": {
-            "required": ["status", "scope"],
-            "properties": {
-              "status": {"const": "ok"},
-              "scope": {"const": "solver"}
-            }
-          },
-          "then": {
-            "properties": {
-              "metrics": {
-                "allOf": [
-                  {"$ref": "#/$defs/metrics"},
-                  {
-                    "properties": {
-                      "solver_response_linf": {
-                        "type": "number",
-                        "minimum": 0
-                      }
-                    }
-                  }
-                ]
-              }
-            }
+        "identity_files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/dependencyIdentityFile"
           }
         },
-        {
-          "if": {
-            "required": ["status", "scope"],
-            "properties": {
-              "status": {"const": "ok"},
-              "scope": {
-                "enum": [
-                  "inverse_only",
-                  "completion_inverse",
-                  "validated_roundtrip"
-                ]
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "metrics": {
-                "allOf": [
-                  {"$ref": "#/$defs/metrics"},
-                  {
-                    "properties": {
-                      "solver_response_linf": {"type": "null"}
-                    }
-                  }
-                ]
-              }
-            }
+        "canonical_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "compilerInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invoked_path",
+        "invoked_sha256",
+        "resolved_path",
+        "resolved_sha256",
+        "configuration_files",
+        "support_files"
+      ],
+      "properties": {
+        "invoked_path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "invoked_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "resolved_path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "resolved_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "configuration_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/absoluteFileIdentity"
+          }
+        },
+        "support_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/absoluteFileIdentity"
           }
         }
-      ]
+      }
+    },
+    "toolchainProvenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environment",
+        "environment_sha256",
+        "compilers",
+        "canonical_sha256"
+      ],
+      "properties": {
+        "environment": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^NIX_"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "environment_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "compilers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "c",
+            "cxx"
+          ],
+          "properties": {
+            "c": {
+              "$ref": "#/$defs/compilerInput"
+            },
+            "cxx": {
+              "$ref": "#/$defs/compilerInput"
+            }
+          }
+        },
+        "canonical_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
     }
   }
 }

@@ -1,0 +1,53 @@
+get_filename_component(
+	qsp_disc_norm_general_test_binary_dir
+	"${CMAKE_CURRENT_BINARY_DIR}"
+	DIRECTORY
+)
+get_filename_component(
+	qsp_disc_norm_general_test_binary_dir
+	"${qsp_disc_norm_general_test_binary_dir}"
+	DIRECTORY
+)
+
+add_executable(unit_tests_disc_norm_general)
+target_sources(
+	unit_tests_disc_norm_general
+	PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/../../disc_norm_general_tests.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/../../disc_norm_general_public_tests.cpp"
+		action_fingerprint_tests.cpp
+		replay_stage_tests.cpp
+		resource_factory_tests.cpp
+		completion_evidence_tests.cpp
+		general_evidence_test_support.hpp
+)
+target_link_libraries(
+	unit_tests_disc_norm_general
+	PRIVATE quest_qsvt::quest_qsvt_warnings
+			quest_qsvt::quest_qsvt_options
+			Boost::headers
+			Catch2::Catch2WithMain
+			qsp_disc_norm_test_access
+			qsp_utils
+)
+qsp_limit_template_test_compilation(unit_tests_disc_norm_general)
+set_target_properties(
+	unit_tests_disc_norm_general
+	PROPERTIES
+		RUNTIME_OUTPUT_DIRECTORY "${qsp_disc_norm_general_test_binary_dir}"
+)
+catch_discover_tests(
+	unit_tests_disc_norm_general
+	TEST_PREFIX
+	"unittests.disc_norm_general."
+	REPORTER
+	XML
+	WORKING_DIRECTORY
+	"${qsp_disc_norm_general_test_binary_dir}"
+	OUTPUT_DIR
+	"${qsp_disc_norm_general_test_binary_dir}"
+	OUTPUT_PREFIX
+	"unittests.disc_norm_general."
+	OUTPUT_SUFFIX
+	.xml
+)

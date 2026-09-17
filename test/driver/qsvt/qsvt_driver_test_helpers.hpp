@@ -27,6 +27,7 @@
 #include <encoding/block_encoding.hpp>
 #include <json_reader.hpp>
 #include <pennylane_inverse_catalog.hpp>
+#include <qsp_execution.hpp>
 #include <qsvt_driver.hpp>
 #include <standard_qsvt.hpp>
 #include <state_vector_io.hpp>
@@ -46,11 +47,12 @@ class TestSandbox final {
 	TempDirectory directory_;
 
  public:
-	explicit TestSandbox(std::string_view prefix) : directory_([&] {
-		auto created = TempDirectory::create(prefix);
-		REQUIRE(created);
-		return std::move(*created);
-	}()) {}
+	explicit TestSandbox(std::string_view prefix)
+			: directory_([&] {
+					auto created = TempDirectory::create(prefix);
+					REQUIRE(created);
+					return std::move(*created);
+				}()) {}
 
 	auto file(std::string_view stem, std::string_view extension)
 			-> std::filesystem::path {
@@ -59,6 +61,16 @@ class TestSandbox final {
 		return std::move(*child);
 	}
 };
+
+[[maybe_unused, nodiscard]] auto make_sequenced_qsp_execution()
+		-> qsvt::cli_driver::QspExecutionOwner {
+	auto const evidence = qsvt::cli_driver::resolve_qsp_worker_request(
+			std::size_t{1}, std::size_t{1}, false);
+	REQUIRE(evidence.has_value());
+	auto execution = qsvt::cli_driver::QspExecutionOwner::create(*evidence);
+	REQUIRE(execution.has_value());
+	return std::move(*execution);
+}
 
 [[maybe_unused]] void write_dense_matrix_h5(std::filesystem::path const& path,
                                             Eigen::MatrixXd const& matrix) {
@@ -356,6 +368,7 @@ class TestSandbox final {
 			.has_transform_scale = false,
 			.inverse_max_error = 0.01,
 			.has_inverse_max_error = false,
+			.qsp_profile = std::nullopt,
 	};
 	return qsvt::driver::run_simulation(cfg);
 }
@@ -391,6 +404,7 @@ class TestSandbox final {
 			.has_transform_scale = false,
 			.inverse_max_error = 0.01,
 			.has_inverse_max_error = false,
+			.qsp_profile = std::nullopt,
 	};
 	return qsvt::driver::run_simulation(cfg);
 }
@@ -426,6 +440,7 @@ class TestSandbox final {
 			.has_transform_scale = false,
 			.inverse_max_error = 0.01,
 			.has_inverse_max_error = false,
+			.qsp_profile = std::nullopt,
 	};
 	return qsvt::driver::run_simulation(cfg);
 }
@@ -463,6 +478,7 @@ class TestSandbox final {
 			.has_transform_scale = has_transform_scale,
 			.inverse_max_error = inverse_max_error,
 			.has_inverse_max_error = has_inverse_max_error,
+			.qsp_profile = std::nullopt,
 	};
 	return qsvt::driver::run_simulation(cfg);
 }
@@ -488,8 +504,7 @@ struct SolveOutputs {
 	                                  method) == EXIT_SUCCESS);
 
 	auto state = utils::io::state_vector::read_state_vector(state_output);
-	auto solution =
-			utils::io::state_vector::read_state_vector(solution_output);
+	auto solution = utils::io::state_vector::read_state_vector(solution_output);
 	REQUIRE(state);
 	REQUIRE(solution);
 	return SolveOutputs{
@@ -506,8 +521,9 @@ struct SolveOutputs {
 		QSVTMethod method) -> Eigen::MatrixXcd {
 	Eigen::MatrixXcd inverse(dim, dim);
 	for (Eigen::Index col = 0; col < dim; ++col) {
-		auto const outputs = solve_from_rhs(
-				sandbox, matrix_path, qsp_path, test::support::basis_state(dim, col), method);
+		auto const outputs =
+				solve_from_rhs(sandbox, matrix_path, qsp_path,
+		                   test::support::basis_state(dim, col), method);
 		inverse.col(col) = outputs.solution;
 	}
 	return inverse;

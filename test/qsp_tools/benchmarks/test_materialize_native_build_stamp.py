@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+import materialize_native_build_stamp as materializer
+import run_nlft_openmp_campaign as runner
+from campaign_test_fixtures import make_fixture
+from test_campaign_runner import _expected_description, _write_bound_stamp
+
+
+class NativeStampMaterializerTests(unittest.TestCase):
+    def fixture(self, root: Path):
+        manifest, _ = make_fixture(root, case_count=1)
+        build = next(item for item in manifest["builds"]
+                     if item["implementation_id"] not in materializer.frozen.implementation_capabilities())
+        implementation = next(item for item in manifest["implementations"]
+                              if item["id"] == build["implementation_id"])
+        binary = root / "native-harness"
+        binary.write_bytes(b"native harness fixture")
+        build["binary_sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
+        prior = root / "fixture-stamp.json"
+        description = _expected_description(manifest, implementation, build)
+        _write_bound_stamp(prior, binary, manifest, implementation, build, description)
+        recorded = json.loads(prior.read_text())["build_contract"]
+        arguments = {
+            "manifest": manifest, "build_id": build["id"],
+            "source": Path(recorded["source_dir"]),
+            "build_directory": Path(recorded["build"]["build_dir"]),
+            "binary": binary,
+            "cmake": Path(recorded["cmake"]["absolute_path"]),
+            "ninja": Path(recorded["ninja"]["absolute_path"]),
+            "configure_command": recorded["build"]["configure_command"],
+            "output": root / "published.json",
+            "description_runner": lambda *_: description,
+            "inherited_environment": {},
+        }
+        return arguments, build, implementation, description
+
+    def test_published_stamp_is_accepted_by_live_runner(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments, build, implementation, description = self.fixture(Path(temporary).resolve())
+            result = materializer.materialize(**arguments)
+            output = arguments["output"]
+            self.assertEqual(result["build_stamp_sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+            build["build_stamp_sha256"] = result["build_stamp_sha256"]
+            runner.attest_build_contract(
+                arguments["manifest"], implementation, build, arguments["binary"], output,
+                {"LC_ALL": "C"}, description_runner=lambda *_: description,
+            )
+            self.assertEqual(materializer.materialize(**arguments), result)
+            output.write_text('{"existing":"user artifact"}\n')
+            before = output.read_bytes()
+            with self.assertRaisesRegex(materializer.publication.MaterializationError, "already exists"):
+                materializer.materialize(**arguments)
+            self.assertEqual(output.read_bytes(), before)
+
+    def test_cli_explains_linux_graph_requirement_before_reading_inputs(self) -> None:
+        arguments = [
+            "--manifest", "/absent/manifest", "--build-id", "native",
+            "--source", "/absent/source", "--build", "/absent/build",
+            "--binary", "/absent/binary", "--cmake", "/absent/cmake",
+            "--ninja", "/absent/ninja", "--configure-command", "/absent/command",
+            "--output", "/absent/output",
+        ]
+        errors = io.StringIO()
+        with mock.patch.object(materializer.sys, "platform", "darwin"), contextlib.redirect_stderr(errors):
+            self.assertEqual(materializer.main(arguments), 2)
+        self.assertIn("Linux Ninja graphs", errors.getvalue())
+        with mock.patch.object(materializer.sys, "platform", "darwin"), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            materializer.main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+
+    def test_rebuild_uses_closed_environment_and_publishes_rebuilt_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments, _, _, _ = self.fixture(Path(temporary).resolve())
+            commands = []
+            def rebuild(command, *, environment):
+                commands.append(command)
+                self.assertNotIn("CCC_OVERRIDE_OPTIONS", environment)
+                self.assertNotIn("UNRELATED_CALLER_SETTING", environment)
+                self.assertEqual(environment["LC_ALL"], "C")
+                if "clean" not in command:
+                    arguments["binary"].write_bytes(b"fresh controlled binary")
+            arguments["subprocess_runner"] = rebuild
+            arguments["inherited_environment"] = {"UNRELATED_CALLER_SETTING": "not inherited"}
+            result = materializer.materialize(**arguments)
+            self.assertEqual(commands, [
+                [str(arguments["ninja"]), "-C", str(arguments["build_directory"]), "-t", "clean", "native-harness"],
+                [str(arguments["ninja"]), "-C", str(arguments["build_directory"]), "-j", "2", "native-harness"],
+            ])
+            self.assertEqual(result["binary_sha256"], hashlib.sha256(b"fresh controlled binary").hexdigest())
+
+    def test_hidden_caller_controls_are_rejected_before_probes_or_rebuild(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments, _, _, _ = self.fixture(Path(temporary).resolve())
+            arguments["inherited_environment"] = {"CCC_OVERRIDE_OPTIONS": "-ffast-math"}
+            rebuild = mock.Mock()
+            arguments["subprocess_runner"] = rebuild
+            with mock.patch.object(materializer.dependencies, "verify_toolchain_provenance") as probe:
+                with self.assertRaisesRegex(runner.CampaignRunError, "not clean"):
+                    materializer.materialize(**arguments)
+            probe.assert_not_called()
+            rebuild.assert_not_called()
+            self.assertFalse(arguments["output"].exists())
+
+    def test_rebuild_job_limit_must_be_positive(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments, _, _, _ = self.fixture(Path(temporary).resolve())
+            arguments["jobs"] = 0
+            rebuild = mock.Mock()
+            arguments["subprocess_runner"] = rebuild
+            with self.assertRaisesRegex(runner.CampaignRunError, "positive integer"):
+                materializer.materialize(**arguments)
+            rebuild.assert_not_called()
+            self.assertFalse(arguments["output"].exists())
+
+    def test_failed_clean_rebuild_never_publishes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments, _, _, _ = self.fixture(Path(temporary).resolve())
+            arguments["subprocess_runner"] = mock.Mock(side_effect=materializer.publication.MaterializationError("build failed"))
+            with self.assertRaisesRegex(materializer.publication.MaterializationError, "build failed"):
+                materializer.materialize(**arguments)
+            self.assertFalse(arguments["output"].exists())
+
+    def test_changed_implementation_commit_is_rejected_before_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments, _, implementation, _ = self.fixture(Path(temporary).resolve())
+            implementation["git_commit"] = "0" * 40
+            with self.assertRaisesRegex(materializer.dependencies.CampaignRunError, "source commit"):
+                materializer.materialize(**arguments)
+            self.assertFalse(arguments["output"].exists())
+
+    def test_source_mutation_during_description_prevents_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments, _, _, description = self.fixture(Path(temporary).resolve())
+            def describe(*_):
+                source = arguments["source"] / "test/qsp_tools/nlft_bench_harness.cpp"
+                source.write_text("int changed_after_capture();\n")
+                return description
+            arguments["description_runner"] = describe
+            with self.assertRaisesRegex(materializer.dependencies.CampaignRunError, "source snapshot"):
+                materializer.materialize(**arguments)
+            self.assertFalse(arguments["output"].exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

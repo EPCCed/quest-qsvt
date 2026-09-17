@@ -6,8 +6,39 @@
 #cmakedefine EIGEN_USE_BLAS
 #cmakedefine EIGEN_USE_LAPACKE
 
+#define QUEST_QSVT_EIGEN_FFT_BACKEND_POCKETFFT @QUEST_QSVT_EIGEN_FFT_BACKEND_POCKETFFT@
+#define QUEST_QSVT_EIGEN_FFT_BACKEND_FFTW @QUEST_QSVT_EIGEN_FFT_BACKEND_FFTW@
+#define QUEST_QSVT_EIGEN_FFT_BACKEND_NAME "@quest_qsvt_FFT_BACKEND@"
+
+#if (defined(EIGEN_FFTW_DEFAULT) + defined(EIGEN_POCKETFFT_DEFAULT) + \
+     defined(EIGEN_MKL_DEFAULT) + defined(EIGEN_DUCCFFT_DEFAULT)) > 1
+#error "conflicting Eigen FFT backend selectors"
+#endif
+
+#if QUEST_QSVT_EIGEN_FFT_BACKEND_POCKETFFT
+#if defined(EIGEN_FFTW_DEFAULT) || defined(EIGEN_MKL_DEFAULT) || \
+    defined(EIGEN_DUCCFFT_DEFAULT)
+#error "conflicting Eigen FFT backend: this build selects PocketFFT"
+#endif
+#if defined(EIGEN_FFT_MODULE_H) && !defined(EIGEN_POCKETFFT_DEFAULT)
+#error "Eigen FFT backend selection is too late: include config/eigen.hpp before unsupported/Eigen/FFT"
+#endif
 #ifndef EIGEN_POCKETFFT_DEFAULT
 #define EIGEN_POCKETFFT_DEFAULT
+#endif
+#elif QUEST_QSVT_EIGEN_FFT_BACKEND_FFTW
+#if defined(EIGEN_POCKETFFT_DEFAULT) || defined(EIGEN_MKL_DEFAULT) || \
+    defined(EIGEN_DUCCFFT_DEFAULT)
+#error "conflicting Eigen FFT backend: this build selects FFTW"
+#endif
+#if defined(EIGEN_FFT_MODULE_H) && !defined(EIGEN_FFTW_DEFAULT)
+#error "Eigen FFT backend selection is too late: include config/eigen.hpp before unsupported/Eigen/FFT"
+#endif
+#ifndef EIGEN_FFTW_DEFAULT
+#define EIGEN_FFTW_DEFAULT
+#endif
+#else
+#error "quest_qsvt was configured without a supported Eigen FFT backend"
 #endif
 
 #ifndef H5PP_USE_EIGEN3

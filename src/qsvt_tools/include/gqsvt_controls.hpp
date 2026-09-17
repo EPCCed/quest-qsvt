@@ -1,6 +1,6 @@
 #pragma once
 
-#include <qsp_solver.hpp>
+#include <qsp_control_sequence.hpp>
 
 #include <algorithm>
 #include <cmath>

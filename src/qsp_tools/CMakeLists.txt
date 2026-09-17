@@ -36,3 +36,33 @@ endif()
 if(LAPACK_FOUND)
 	target_link_libraries(qsp_tools PUBLIC LAPACK::LAPACK)
 endif()
+
+if(quest_qsvt_ENABLE_CALIPER_PROFILING)
+	set(qsp_caliper_profile_dir
+		"${PROJECT_SOURCE_DIR}/src/driver/common/profiling")
+	add_library(qsp_caliper_profile STATIC EXCLUDE_FROM_ALL)
+	target_sources(
+		qsp_caliper_profile
+		PRIVATE "${qsp_caliper_profile_dir}/qsp_caliper_profile.cpp"
+				"${qsp_caliper_profile_dir}/profile_sha256.hpp"
+		PUBLIC
+			FILE_SET qsp_caliper_profile_build_tree_headers
+			TYPE HEADERS
+			BASE_DIRS "${qsp_caliper_profile_dir}"
+			FILES "${qsp_caliper_profile_dir}/qsp_caliper_profile.hpp"
+	)
+	target_compile_definitions(
+		qsp_caliper_profile
+		PRIVATE
+			"QUEST_QSVT_PROFILE_HPX_VERSION=\"${HPX_VERSION_STRING}\""
+	)
+	target_link_libraries(
+		qsp_caliper_profile
+		PRIVATE quest_qsvt::quest_qsvt_options
+				quest_qsvt::quest_qsvt_warnings
+				caliper
+				utilities
+				HPX::hpx
+		PUBLIC qsp_utils
+	)
+endif()

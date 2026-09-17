@@ -2,7 +2,14 @@
 
 #include "detail.hpp"
 
+#include <algorithm>
+#include <array>
 #include <concepts>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -121,26 +128,34 @@ TEST_CASE("parse_generalized_strategy recognises supported routes",
 	CHECK_FALSE(invalid.has_value());
 }
 
-TEST_CASE("qsp_error_to_string describes invalid polynomial reasons",
+TEST_CASE("qsp_failure_to_string preserves stable solver diagnostics",
           "[qsvt-driver][errors]") {
 	auto sandbox = TestSandbox{"driver-test"};
-	auto const parameters = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::SynthesisError::InvalidParameters);
-	CHECK(parameters.find("parameters") != std::string_view::npos);
-
-	auto const non_contractive = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::SynthesisError::
-					InvalidPolynomialNonContractive);
-	CHECK(non_contractive.find("||B||_inf < 1") != std::string_view::npos);
-
-	auto const basis = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::SynthesisError::
-					InvalidPolynomialBasisConversion);
-	CHECK(basis.find("basis conversion") != std::string_view::npos);
-
-	auto const resource = qsvt::cli_driver::qsp_error_to_string(
-			qsvt::cli_driver::qsp_solvers::SynthesisError::ResourceLimit);
-	CHECK(resource.find("resource") != std::string_view::npos);
+	using Code = qsvt::cli_driver::qsp_solvers::PipelineFailureCode;
+	using enum qsvt::cli_driver::qsp_solvers::PipelineFailureCode;
+	auto constexpr cases = std::array{
+			std::pair{invalid_request, std::string_view{"invalid solver parameters"}},
+			std::pair{invalid_configuration,
+	              std::string_view{"invalid solver parameters"}},
+			std::pair{approximation_failure, std::string_view{"convergence failure"}},
+			std::pair{invalid_polynomial, std::string_view{"invalid polynomial"}},
+			std::pair{
+					basis_conversion_failure,
+					std::string_view{
+							"invalid polynomial: unsupported basis conversion to Laurent"}},
+			std::pair{non_contractive_target,
+	              std::string_view{"invalid polynomial: unit-circle sup norm "
+	                               "must satisfy ||B||_inf < 1"}},
+			std::pair{convergence_failure, std::string_view{"convergence failure"}},
+			std::pair{numerical_failure, std::string_view{"numerical instability"}},
+			std::pair{resource_limit, std::string_view{"solver resource limit"}},
+			std::pair{executor_failure, std::string_view{"solver executor failure"}},
+			std::pair{unknown_failure, std::string_view{"unknown error"}},
+	};
+	std::ranges::for_each(cases, [](std::pair<Code, std::string_view> test_case) {
+		CHECK(qsvt::cli_driver::qsp_failure_to_string(test_case.first) ==
+		      test_case.second);
+	});
 }
 
 TEST_CASE("driver diagnostics reject the minimum Laurent offset without UB",

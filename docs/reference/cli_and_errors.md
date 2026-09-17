@@ -8,9 +8,33 @@ programmatic `CliConfig` cannot bypass matrix, state, route, or MPI policy.
 
 <!-- documentation-executable: qsvt_bin -->
 
-Root options are `--help`, `--version`, `-v`/`--verbose`, and
-`-q`/`--quiet`. Verbose and quiet exclude each other. Exactly one subcommand is
-required.
+Root options are `--help`, `--version`, `-v`/`--verbose`, `-q`/`--quiet`,
+`--qsp-workers auto|N`, `--caliper-config CONFIGURATION`, and
+`--profile-output FILE`. Verbose and quiet exclude each other. Exactly one
+subcommand is required.
+
+`--qsp-workers` defaults to `auto`, which uses the process's available local
+processing units. A positive explicit count must not exceed that availability.
+Effective one-worker execution stays on the sequenced executor and starts no
+HPX runtime. Larger local counts start one stock local HPX runtime for QSP
+synthesis. Distributed QuEST execution accepts only one QSP worker.
+
+The two profiling options are a required pair. They are accepted only by a
+binary built with `quest_qsvt_ENABLE_CALIPER_PROFILING=ON`; otherwise the
+workflow fails before synthesis. `--caliper-config` is passed to Caliper and
+must select a filesystem artifact. `--profile-output` supplies the default
+replace-on-run artifact path. A configuration-provided output is resolved
+before replacement, and multi-rank paths receive a deterministic
+`.rank-R-of-N` suffix.
+
+The profile scope is QSP synthesis and ordered inverse-catalog retries only;
+QuEST preparation and execution are outside it. A successful flush logs the
+artifact path, byte count, and SHA-256. Global metadata records the build/run/
+case identity, requested and effective workers, MPI rank/size, exact scheduler
+policy and pool, and HPX/Caliper versions. When stock HPX exposes cumulative
+thread and stealing counters, the artifact records before, after, and delta
+values for the joined graph window; otherwise each counter is explicitly
+marked unavailable rather than fabricated.
 
 ### `solve`
 
@@ -92,7 +116,7 @@ The implementation keeps errors close to the component that has evidence:
 | State HDF5 | `StateIoError` | Dataset/metadata missing, length, dtype, read/write. |
 | Stored block encoding | `BlockEncodingIoError` | Group/dataset/metadata, shape, read/write. |
 | JSON | `std::string` diagnostic | Glaze structure, unsupported convention, phase admission, obsolete generalized keys. |
-| QSP solver | `SynthesisError` | Invalid parameters/polynomial, non-contractivity, conversion, convergence, numerical instability, resource limit. |
+| QSP pipeline | `PipelineFailure<Real>` | Located request, approximation, polynomial/norm, Weiss, NLFT, direct-certificate, tolerance, phase, and infrastructure causes. |
 | Circuit freeze | typed build result | Register, operand, payload, allocation, and expression admission. |
 | Transform factory | `TransformBuildErrorCode` plus detail | Encoding, phases/controls, parity, layout, route, normalization, guarantee. |
 | QuEST preparation | `PrepareErrorCode` plus detail | Environment, lowering, validation, capacity, proof, native resource publication. |
@@ -104,25 +128,27 @@ the current documented matrix entry point reads HDF5. Error-category enums are
 suitable for branching. Human detail strings provide context and may evolve;
 do not parse them as a durable wire format.
 
-At the QSP boundary, `ResourceLimit` combines exhausted Weiss grid, explicit
-workspace, or logical-work caps with arithmetic resource overflow, allocation
-failure, classic coefficient-preprocessing admission, and generalized
-gate-storage preflight failure. The corresponding CLI text is `solver resource
-limit`. The explicit workspace model is not a process RSS limit and excludes
-allocator metadata and Eigen/FFT-backend-private scratch. Classic preprocessing
-accounts for its explicit coefficient, recurrence-vector, and conversion-matrix
-buffers plus modeled conversion work before conversion begins. Laurent offsets
-are preserved by the CLI; generalized synthesis rejects negative support
-instead of silently shifting the requested polynomial.
+At the QSP boundary, the broad `PipelineFailureCode::resource_limit` covers
+exhausted stage workspaces or logical-work caps, representability overflow,
+allocation failure, phase-preprocessing admission, and control-storage
+preflight. Its typed cause and stage/index location retain the narrower reason.
+The corresponding CLI text is `solver resource limit`. Logical work is modeled
+arithmetic, while explicit workspace is modeled bytes; neither is process RSS,
+and workspace excludes allocator metadata and Eigen/FFT-backend-private
+scratch. Phase preprocessing accounts for its explicit coefficient,
+recurrence-vector, and conversion-matrix buffers plus modeled conversion work
+before conversion begins. Laurent offsets are preserved by the CLI;
+generalized synthesis rejects negative support instead of silently shifting the
+requested polynomial.
 
-Polynomial-driven workflows use the evidence-bearing `synthesize_phases()` and
-`synthesize_controls()` entry points internally, then consume their phases or
-controls. The classic report bounds projection and phase response only against
-the converted Chebyshev target. The generalized report retains its
-`ReflectionReport`; that report's response bound ends before control lowering
-and does not certify the returned matrices. If the CLI prints an estimated sup
-norm after a non-contractivity error, that estimate is explanatory diagnostics
-rather than the directed enclosure used by solver admission.
+Polynomial-driven workflows construct an owned phase or control request and
+run the unified executor-aware graph. The phase outcome bounds projection and
+the exported phase response only against the converted Chebyshev target. The
+control outcome shares `PipelineReflectionEvidence`; its direct certificate
+ends before control lowering and does not certify the returned matrices. If the
+CLI prints an estimated sup norm after a non-contractivity error, that estimate
+is explanatory diagnostics rather than the directed enclosure used by solver
+admission.
 
 ## Debugging sequence
 

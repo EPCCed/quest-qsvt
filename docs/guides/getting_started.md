@@ -95,10 +95,13 @@ dependency-manager toolchain, network access, or writes to installed packages.
 Missing packages fail during configuration.
 
 The native package requirements are fmt 12+, spdlog 1.16+, Eigen 5.0.1+,
-Boost 1.90+, range-v3 0.12+, autodiff 1.1.2, h5pp 1.11.3, HDF5 with its C
+Boost 1.90+, HPX 1.11+, range-v3 0.12+, autodiff 1.1.2, h5pp 1.11.3, HDF5 with its C
 and high-level libraries, glaze, and the pocketfft header. QuEST-enabled
 drivers also use CLI11 2.6.2+; tests use Catch2 3.8+ and Python 3.12+.
-The Nix environment pins HDF5 1.14.6. Documentation requires Doxygen and
+The Nix environment pins HDF5 1.14.6 and supplies HPX, FFTW 3.3.11 in all
+three precisions for the optional FFT backend, and Caliper for optional
+profiling. HPX is required even for backend-neutral builds because its
+executor types are public. Documentation requires Doxygen and
 installed Doxygen Awesome CSS. Figure regeneration additionally requires the
 pinned renderers described in [documentation development](../development/documentation.md).
 

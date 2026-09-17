@@ -10,7 +10,49 @@ let
   base = final: {
     eigen = pkgs.eigen_5;
     catch2 = sameCompiler pkgs.catch2_3;
-    boost = pkgs.boost190;
+    boost = sameCompiler pkgs.boost190;
+    # HPX's installed C++ API and shared libraries must use the same runtime as
+    # consumers. Keep its local task runtime independent of MPI/networking and
+    # optional allocator libraries; QuEST controls MPI separately.
+    hpx = (pkgs.hpx.override { inherit stdenv; boost = final.boost; }).overrideAttrs (old: {
+      buildInputs = [ pkgs.asio final.boost ];
+      cmakeFlags = (old.cmakeFlags or []) ++ [
+        "-DHPX_WITH_CXX_STANDARD=20"
+        "-DHPX_WITH_MALLOC=system"
+        "-DHPX_WITH_NETWORKING=OFF"
+        "-DHPX_WITH_EXAMPLES=OFF"
+        "-DHPX_WITH_TESTS=OFF"
+        "-DHPX_WITH_FETCH_ASIO=OFF"
+        "-DHPX_WITH_FETCH_BOOST=OFF"
+        "-DHPX_WITH_FETCH_HWLOC=OFF"
+        "-DHPX_WITH_FETCH_STDEXEC=OFF"
+        "-DHPX_WITH_FETCH_APEX=OFF"
+      ];
+      meta = old.meta // { platforms = lib.platforms.unix; };
+    });
+    fftw = pkgs.fftw.override {
+      inherit stdenv;
+      llvmPackages = if darwin then pkgs.llvmPackages_22 else pkgs.llvmPackages;
+    };
+    fftwFloat = final.fftw.override { precision = "single"; };
+    fftwLongDouble = final.fftw.override { precision = "long-double"; };
+    caliper = stdenv.mkDerivation {
+      pname = "caliper";
+      version = "2.15.0";
+      src = pkgs.fetchFromGitHub {
+        owner = "LLNL"; repo = "Caliper"; tag = "v2.15.0";
+        hash = "sha256-O5CmG9TPPbe5TwIhRwMw5f6USa/wOSn23XEKv9PkYjc=";
+      };
+      nativeBuildInputs = [ pkgs.cmake pkgs.ninja pkgs.python3 ];
+      # The graph observer only needs Caliper's core tracing services. Avoid
+      # bundled GOTCHA and unrelated MPI/GPU instrumentation dependencies.
+      cmakeFlags = [
+        "-DWITH_GOTCHA=OFF"
+        "-DWITH_MPI=OFF"
+        "-DBUILD_TESTING=OFF"
+        "-DBUILD_DOCS=OFF"
+      ];
+    };
     fmt = sameCompiler pkgs.fmt;
     spdlog = pkgs.spdlog.override { inherit stdenv; inherit (final) fmt; };
     hdf5 = if !darwin then pkgs.hdf5 else (sameCompiler pkgs.hdf5).overrideAttrs (old: {
@@ -132,7 +174,7 @@ let
     };
   };
   dependencies = lib.fix (final: let previous = base final; in previous // packageOverrides previous);
-  cmakeDependencies = with dependencies; [ eigen catch2 boost fmt spdlog hdf5 range-v3 cli11 glaze autodiff pocketfft h5pp quest ]
+  cmakeDependencies = with dependencies; [ eigen catch2 boost hpx fftw fftwFloat fftwLongDouble caliper fmt spdlog hdf5 range-v3 cli11 glaze autodiff pocketfft h5pp quest ]
     ++ lib.optional (questOptions.enableMpi or false) dependencies.mpi
     ++ lib.optional (darwin && (questOptions.enableOpenmp or true)) dependencies.openmp;
   packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen git ])

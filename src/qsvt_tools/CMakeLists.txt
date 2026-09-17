@@ -167,7 +167,7 @@ target_link_libraries(
 			spdlog::spdlog_header_only
 			qsvt_config
 			utilities
-			qsp_solver
+			"$<COMPILE_ONLY:qsp_solver>"
 			qsp_phase_conventions
 	PRIVATE quest_qsvt_options quest_qsvt_warnings
 )

@@ -5,6 +5,8 @@
 #include "cli_driver.hpp"
 #include "io_manager.hpp"
 #include "pennylane_inverse_catalog.hpp"
+#include "qsp_execution.hpp"
+#include "qsp_observed_execution.hpp"
 #include "qsvt.hpp"
 #include "qsvt_driver.hpp"
 #include "standard_qsvt.hpp"
@@ -42,6 +44,10 @@
 #include <Eigen/Sparse>
 #include <glaze/glaze.hpp>
 
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+#include "qsp_caliper_profile.hpp"
+#endif
+
 namespace qsvt::driver::impl {
 
 using MatrixVariant = ::qsvt::driver::detail::MatrixVariant;
@@ -56,6 +62,12 @@ using inverse_selection = inverse_catalog::Selection;
 using inverse_family = inverse_catalog::Family;
 
 namespace driver_common = qsvt::cli_driver;
+using UnprofiledQspExecution =
+		driver_common::ObservedQspExecution<driver_common::qsp_graph::NoopObserver>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+using ProfiledQspExecution = driver_common::ObservedQspExecution<
+		driver_common::profiling::CaliperObserver>;
+#endif
 using BlockEncodingFactory = std::function<
 		std::optional<qsvt_tools::block_encoding::BlockEncoding<Eigen::MatrixXcd>>(
 				Eigen::MatrixXcd const&)>;
@@ -130,7 +142,7 @@ struct QSVTSpec {
 using TransformSpec = std::variant<QSVTSpec, GQSVTSpec>;
 using PreparedTransform =
 		std::variant<qsvt_tools::backend::quest::PreparedCircuit,
-                 qsvt_tools::backend::quest::PreparedTransform>;
+		             qsvt_tools::backend::quest::PreparedTransform>;
 
 struct TransformRunResult {
 	std::optional<qsvt_tools::PostselectionResult> postselection;
@@ -140,10 +152,10 @@ struct TransformRunResult {
 
 using DriverErrorCause =
 		std::variant<std::string,
-                 qsvt_tools::TransformBuildError,
-                 qsvt_tools::backend::quest::PrepareError,
-                 qsvt_tools::backend::quest::ExecutionError,
-                 qsvt_tools::backend::quest::QuestTransformError>;
+		             qsvt_tools::TransformBuildError,
+		             qsvt_tools::backend::quest::PrepareError,
+		             qsvt_tools::backend::quest::ExecutionError,
+		             qsvt_tools::backend::quest::QuestTransformError>;
 
 struct DriverError final {
 	template <typename Error>
@@ -251,22 +263,90 @@ auto compress_polynomial_by_parity(
 		qsvt_tools::GQSVTParity parity)
 		-> std::expected<driver_common::PolyMonomial, std::string>;
 
-auto solve_controls(driver_common::PolyVariant const& poly_variant)
+auto solve_controls(driver_common::QspExecutionOwner& execution,
+                    driver_common::PolyVariant const& poly_variant)
 		-> std::expected<GQSPControlSequence, std::string>;
-auto solve_route_controls(PolynomialRouteInfo const& route)
+auto solve_controls(UnprofiledQspExecution& execution,
+                    driver_common::PolyVariant const& poly_variant)
 		-> std::expected<GQSPControlSequence, std::string>;
-auto solve_inverse_controls(inverse_selection const& selection)
+auto solve_controls(UnprofiledQspExecution& execution,
+                    driver_common::PolyVariant const& poly_variant,
+                    driver_common::QspCatalogAttempt catalog)
 		-> std::expected<GQSPControlSequence, std::string>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto solve_controls(ProfiledQspExecution& execution,
+                    driver_common::PolyVariant const& poly_variant)
+		-> std::expected<GQSPControlSequence, std::string>;
+auto solve_controls(ProfiledQspExecution& execution,
+                    driver_common::PolyVariant const& poly_variant,
+                    driver_common::QspCatalogAttempt catalog)
+		-> std::expected<GQSPControlSequence, std::string>;
+#endif
+auto solve_route_controls(driver_common::QspExecutionOwner& execution,
+                          PolynomialRouteInfo const& route)
+		-> std::expected<GQSPControlSequence, std::string>;
+auto solve_route_controls(UnprofiledQspExecution& execution,
+                          PolynomialRouteInfo const& route)
+		-> std::expected<GQSPControlSequence, std::string>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto solve_route_controls(ProfiledQspExecution& execution,
+                          PolynomialRouteInfo const& route)
+		-> std::expected<GQSPControlSequence, std::string>;
+#endif
+auto solve_inverse_controls(driver_common::QspExecutionOwner& execution,
+                            inverse_selection const& selection)
+		-> std::expected<GQSPControlSequence, std::string>;
+auto solve_inverse_controls(UnprofiledQspExecution& execution,
+                            inverse_selection const& selection)
+		-> std::expected<GQSPControlSequence, std::string>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto solve_inverse_controls(ProfiledQspExecution& execution,
+                            inverse_selection const& selection)
+		-> std::expected<GQSPControlSequence, std::string>;
+#endif
 auto solve_classic_payload_from_variant(
+		driver_common::QspExecutionOwner& execution,
 		driver_common::PolyVariant const& poly_variant)
 		-> std::expected<ClassicPayload, std::string>;
-auto classic_inverse_payload(inverse_selection const& selection)
+auto solve_classic_payload_from_variant(
+		UnprofiledQspExecution& execution,
+		driver_common::PolyVariant const& poly_variant)
 		-> std::expected<ClassicPayload, std::string>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto solve_classic_payload_from_variant(
+		ProfiledQspExecution& execution,
+		driver_common::PolyVariant const& poly_variant)
+		-> std::expected<ClassicPayload, std::string>;
+#endif
+auto classic_inverse_payload(driver_common::QspExecutionOwner& execution,
+                             inverse_selection const& selection)
+		-> std::expected<ClassicPayload, std::string>;
+auto classic_inverse_payload(UnprofiledQspExecution& execution,
+                             inverse_selection const& selection)
+		-> std::expected<ClassicPayload, std::string>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto classic_inverse_payload(ProfiledQspExecution& execution,
+                             inverse_selection const& selection)
+		-> std::expected<ClassicPayload, std::string>;
+#endif
 
-auto inverse_gqsvt_spec(inverse_selection const& selection,
+auto inverse_gqsvt_spec(driver_common::QspExecutionOwner& execution,
+                        inverse_selection const& selection,
                         OperatorInput const& operator_input,
                         qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GQSVTSpec, DriverError>;
+auto inverse_gqsvt_spec(UnprofiledQspExecution& execution,
+                        inverse_selection const& selection,
+                        OperatorInput const& operator_input,
+                        qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto inverse_gqsvt_spec(ProfiledQspExecution& execution,
+                        inverse_selection const& selection,
+                        OperatorInput const& operator_input,
+                        qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError>;
+#endif
 auto build_gqsvt_spec(ProjectedUnitaryEncoding const& encoding,
                       qsvt_tools::GQSVTControls const& controls,
                       qsvt_tools::GQSVTPostselection postselection,
@@ -287,20 +367,47 @@ auto make_gqsp_spec(json_gqsp_angles const& input,
                     PostselectionMode requested_postselection,
                     qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GQSVTSpec, DriverError>;
-auto polynomial_gqsvt_spec(json_poly const& input,
+auto polynomial_gqsvt_spec(driver_common::QspExecutionOwner& execution,
+                           json_poly const& input,
                            OperatorInput const& operator_input,
                            WorkflowMode workflow,
                            PostselectionMode requested_postselection,
                            qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GQSVTSpec, DriverError>;
-auto make_gqsvt_spec(json_input const& input,
+auto make_gqsvt_spec(driver_common::QspExecutionOwner& execution,
+                     json_input const& input,
                      OperatorInput const& operator_input,
                      WorkflowMode workflow,
                      PostselectionMode requested_postselection,
                      qsvt_tools::GQSVTStrategy requested_strategy)
 		-> std::expected<GQSVTSpec, DriverError>;
-auto resolve_classic_payload(json_input const& input)
+auto make_gqsvt_spec(UnprofiledQspExecution& execution,
+                     json_input const& input,
+                     OperatorInput const& operator_input,
+                     WorkflowMode workflow,
+                     PostselectionMode requested_postselection,
+                     qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto make_gqsvt_spec(ProfiledQspExecution& execution,
+                     json_input const& input,
+                     OperatorInput const& operator_input,
+                     WorkflowMode workflow,
+                     PostselectionMode requested_postselection,
+                     qsvt_tools::GQSVTStrategy requested_strategy)
+		-> std::expected<GQSVTSpec, DriverError>;
+#endif
+auto resolve_classic_payload(driver_common::QspExecutionOwner& execution,
+                             json_input const& input)
 		-> std::expected<ClassicPayload, std::string>;
+auto resolve_classic_payload(UnprofiledQspExecution& execution,
+                             json_input const& input)
+		-> std::expected<ClassicPayload, std::string>;
+#if defined(QUEST_QSVT_ENABLE_CALIPER_PROFILING)
+auto resolve_classic_payload(ProfiledQspExecution& execution,
+                             json_input const& input)
+		-> std::expected<ClassicPayload, std::string>;
+#endif
 auto validate_solve_polynomial(driver_common::PolyVariant const& poly)
 		-> std::expected<void, std::string>;
 auto validate_solve_payload(json_input const& input)
