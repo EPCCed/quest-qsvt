@@ -189,7 +189,7 @@ class ScopedQureg final {
 }  // namespace
 
 int main() {
-	initQuESTEnv();
+	initCustomQuESTEnv(1, 0, 0);
 	auto const environment = getQuESTEnv();
 	auto const world_is_two_ranks =
 			environment.isDistributed && environment.numNodes == 2 &&

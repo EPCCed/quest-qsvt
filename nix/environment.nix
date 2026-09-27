@@ -1,13 +1,13 @@
 # Shared dependency policy for both entry points. Override QuEST through
 # `questOptions` (devenv's quest-qsvt.quest option or flake lib.mkEnvironment).
 { pkgs, questOptions ? {}, packageOverrides ? (_: {}) }:
-assert import ./check-locks.nix;
 let
   inherit (pkgs) lib;
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
   stdenv = if darwin then pkgs.llvmPackages_22.libcxxStdenv else pkgs.stdenv;
   sameCompiler = package: if darwin then package.override { inherit stdenv; } else package;
   base = final: {
+    cudaPackages = pkgs.cudaPackages_13_2;
     eigen = pkgs.eigen_5;
     catch2 = sameCompiler pkgs.catch2_3;
     boost = sameCompiler pkgs.boost190;
@@ -55,25 +55,27 @@ let
     };
     fmt = sameCompiler pkgs.fmt;
     spdlog = pkgs.spdlog.override { inherit stdenv; inherit (final) fmt; };
-    hdf5 = if !darwin then pkgs.hdf5 else (sameCompiler pkgs.hdf5).overrideAttrs (old: {
-      # HDF5's relative install RPATHs assume bin/ and lib/ share a prefix.
-      # nixpkgs splits the tools into $bin, so give each Mach-O CLI the actual
-      # library output path (also used for libhdf5_tools' transitive links).
-      postFixup = (old.postFixup or "") + ''
-        for tool in "$bin"/bin/*; do
-          if [[ -f "$tool" ]] && isMachO "$tool"; then
-            install_name_tool -add_rpath "$out/lib" "$tool"
-          fi
-        done
-      '';
-      doInstallCheck = true;
-      installCheckPhase = ''
-        runHook preInstallCheck
-        "$bin/bin/h5ls" --version
-        "$bin/bin/h5dump" --version
-        runHook postInstallCheck
-      '';
-    });
+    hdf5 = pkgs.callPackage ./hdf5.nix {
+      baseHdf5 = if !darwin then pkgs.hdf5 else (sameCompiler pkgs.hdf5).overrideAttrs (old: {
+        # HDF5's relative install RPATHs assume bin/ and lib/ share a prefix.
+        # nixpkgs splits the tools into $bin, so give each Mach-O CLI the actual
+        # library output path (also used for libhdf5_tools' transitive links).
+        postFixup = (old.postFixup or "") + ''
+          for tool in "$bin"/bin/*; do
+            if [[ -f "$tool" ]] && isMachO "$tool"; then
+              install_name_tool -add_rpath "$out/lib" "$tool"
+            fi
+          done
+        '';
+        doInstallCheck = true;
+        installCheckPhase = ''
+          runHook preInstallCheck
+          "$bin/bin/h5ls" --version
+          "$bin/bin/h5dump" --version
+          runHook postInstallCheck
+        '';
+      });
+    };
     range-v3 = pkgs.range-v3;
     cli11 = pkgs.cli11;
     glaze = pkgs.glaze;
@@ -128,12 +130,18 @@ let
           --replace-fail 'find_dependency(Eigen3 REQUIRED)' 'find_dependency(Eigen3 CONFIG REQUIRED)' \
           --replace-fail 'find_dependency(fmt REQUIRED)' 'find_dependency(fmt CONFIG REQUIRED)' \
           --replace-fail 'find_dependency(spdlog REQUIRED)' 'find_dependency(spdlog CONFIG REQUIRED)'
+        # Nix's zlib supplies headers/libraries, not a CMake config. With
+        # PREFER_CONFIG enabled, h5pp otherwise imports a host distro's ZLIB.
+        substituteInPlace cmake/HDF5TargetUtils.cmake \
+          --replace-fail 'find_package(ZLIB ''${HDF5_ZLIB_REQUIRED} QUIET BYPASS_PROVIDER)' \
+                         'find_package(ZLIB ''${HDF5_ZLIB_REQUIRED} MODULE QUIET BYPASS_PROVIDER)'
       '';
       nativeBuildInputs = [ pkgs.cmake pkgs.ninja ];
       propagatedBuildInputs = with final; [ hdf5 eigen fmt spdlog ];
       cmakeFlags = [ "-DH5PP_ENABLE_EIGEN3=ON" "-DH5PP_ENABLE_FMT=ON" "-DH5PP_ENABLE_SPDLOG=ON" ];
     };
-    quest = pkgs.callPackage ./quest.nix ({ inherit stdenv; inherit (final) openmp mpi; } // questOptions);
+    quest = pkgs.callPackage ./quest.nix ({ inherit stdenv; inherit (final) openmp mpi cudaPackages; } // questOptions);
+    quest-with-nvidia = pkgs.callPackage ./quest-with-nvidia.nix {};
     python = import ./python.nix { inherit pkgs; };
     graphviz = pkgs.graphviz.overrideAttrs (old: {
       version = "14.1.4";
@@ -175,10 +183,11 @@ let
   };
   dependencies = lib.fix (final: let previous = base final; in previous // packageOverrides previous);
   cmakeDependencies = with dependencies; [ eigen catch2 boost hpx fftw fftwFloat fftwLongDouble caliper fmt spdlog hdf5 range-v3 cli11 glaze autodiff pocketfft h5pp quest ]
-    ++ lib.optional (questOptions.enableMpi or false) dependencies.mpi
-    ++ lib.optional (darwin && (questOptions.enableOpenmp or true)) dependencies.openmp;
+    ++ dependencies.quest.cmakeDependencies;
   packages = cmakeDependencies ++ (with pkgs; [ cmake ninja pkg-config doxygen git ])
     ++ (with dependencies; [ python graphviz mermaid browser ])
+    ++ dependencies.quest.developmentTools
+    ++ lib.optional dependencies.quest.enableCuda dependencies.quest-with-nvidia
     ++ lib.optionals darwin [ pkgs.llvmPackages_22.clang-tools ];
   env = {
     CMAKE_PREFIX_PATH = lib.makeSearchPath "" (map lib.getDev cmakeDependencies);

@@ -21,9 +21,12 @@ The interval target is a required public dependency. Configuring
 `quest_qsvt_ENABLE_INTERVALS=OFF` is rejected. The MSVC presets remain visible
 but are not supported by the current strict directed-rounding target.
 Development dependencies are pinned by Nix and shared between `devenv shell`
-and `nix develop`. macOS uses Clang 22 with libc++ and LLVM OpenMP; Linux uses
-the normal GCC/libstdc++ environment. All CMake presets discover already
-installed packages, so HPC builds can use operator-provided dependencies.
+and `nix develop`. The default QuEST package is portable CPU/OpenMP; Linux
+users can opt into CUDA 13.2, cuQuantum, MPI, and subcommunicators with
+`nix develop .#gpu` or build that QuEST package with `nix build .#quest-gpu`.
+macOS uses Clang 22 with libc++ and LLVM OpenMP; Linux uses the normal
+GCC/libstdc++ environment. All CMake presets discover already installed
+packages, so HPC builds can use operator-provided dependencies.
 
 ## Quick start: backend-neutral core
 
@@ -42,11 +45,12 @@ cmake --build out/build/system-docs-core \
 ./out/build/system-docs-core/test/documentation/documentation_example_circuit_core
 ```
 
-The development shell includes a pinned CPU/OpenMP QuEST build from the
-`v4.3-release` branch. For a QuEST-enabled build, use the preset's default
-`quest_qsvt_ENABLE_QUEST=ON` configuration. On HPC systems, supply the site's
-QuEST package through normal CMake discovery. The complete
-setup, install, and first-program paths are in
+The development shell includes a pinned QuEST 4.3 CPU/OpenMP build from
+`eessmann/QuEST`'s `cmake-packaging` branch at commit
+`503552065045eaf89baba85e6cd6aad728525554`. For a QuEST-enabled build, use
+the preset's default `quest_qsvt_ENABLE_QUEST=ON` configuration. On HPC
+systems, supply the site's QuEST package through normal CMake discovery. The
+GPU shell and complete setup, install, and first-program paths are in
 [Getting started](docs/guides/getting_started.md).
 
 ## Supported installed boundary

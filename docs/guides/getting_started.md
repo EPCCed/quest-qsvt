@@ -24,24 +24,25 @@ and documentation tools. macOS uses Clang 22 with libc++22 and LLVM OpenMP;
 Linux uses the pinned Nixpkgs default GCC and libstdc++. Network access is
 needed to realize missing Nix inputs, but normal configure, build, test, and
 documentation commands use the resulting environment without downloading
-dependencies. Dependency updates are explicit and must keep both lockfiles
-consistent. The shared environment checks the Nixpkgs revision and source hash
-in `devenv.lock` against `flake.lock` before shell entry. Maintainers update
-inputs explicitly with `devenv update nixpkgs` and `nix flake update nixpkgs`,
-review both locks, and run `python nix/check-locks.py` before committing them.
-If the branch moves between updates, align both locks to the same reviewed
-revision; a mismatch deliberately prevents shell entry.
+dependencies. Nix and devenv resolve their inputs through `flake.lock` and
+`devenv.lock`, respectively. Update inputs explicitly with
+`nix flake update nixpkgs` and `devenv update nixpkgs`, and review the lockfile
+changes together. Python's scientific packages come from the locked Nixpkgs
+package set; packages absent from Nixpkgs have ordinary Nix derivations.
+Run `nix flake check` for the installed-package consumer checks.
 
 The locked environment supports Apple Silicon macOS (`aarch64-darwin`) and
 both `x86_64-linux` and `aarch64-linux`. The selected Nixpkgs revision no
 longer supports Intel macOS. Plain CMake remains usable with independently
 provided compatible dependencies on other supported compiler platforms.
 
-The shell's QuEST package follows `v4.3-release` at a locked commit. The
-default is double-precision CPU execution with OpenMP, without MPI or BMI2;
-NUMA is enabled on Linux. OpenMP, MPI, NUMA, and BMI2 can be selected in the
-Nix configuration. A different QuEST build must use a fresh CMake build
-directory.
+The shell's QuEST 4.3 package uses `eessmann/QuEST`'s `cmake-packaging` branch
+at pinned commit `503552065045eaf89baba85e6cd6aad728525554`. The default
+is double-precision CPU execution with OpenMP, without MPI or BMI2; NUMA is
+enabled on Linux. OpenMP, MPI, NUMA, and BMI2 can be selected in the Nix
+configuration. CUDA and cuQuantum are Linux-only opt-ins. The environment
+uses Nixpkgs `cudaPackages_13_2` for these builds. A different QuEST build
+must use a fresh CMake build directory.
 
 For example, an ignored `devenv.local.nix` can select the MPI variant:
 
@@ -59,14 +60,64 @@ For example, an ignored `devenv.local.nix` can select the MPI variant:
 `enableNuma` defaults to true on Linux and false on macOS. BMI2 requires
 x86-64; NUMA requires Linux. The extra settings cannot override precision,
 dependency-download policy, backend restrictions, or the named `enable*`
-options. GPU and ADIOS2 variants are outside the provided Nix package.
+options. ADIOS2 remains outside the provided Nix package.
+
+### Linux GPU opt-in
+
+The flake provides a GPU development shell and a matching QuEST package:
+
+```bash
+nix develop .#gpu
+# In a separate terminal, or before entering the shell:
+nix build .#quest-gpu
+```
+
+These enable CUDA, cuQuantum, MPI, and subcommunicators together. Without an
+explicit CUDA architecture, the package uses the Nixpkgs architecture
+defaults; a Nix build cannot infer the host GPU. The default `nix develop`
+remains the portable CPU environment. Plain `nix develop` and
+`nix develop .#gpu` read the flake configuration, not `devenv.local.nix`.
+
+For a local `devenv shell` on an RTX 4080, place this in the ignored
+`devenv.local.nix`:
+
+```nix
+{
+  quest-qsvt.quest = {
+    enableCuda = true;
+    enableCuQuantum = true;
+    enableMpi = true;
+    enableSubcomm = true;
+    cudaArchitectures = "89";
+  };
+  env.QUEST_NVIDIA_DRIVER_DIR = "/usr/lib64";
+}
+```
+
+The driver directory override is optional. `quest-with-nvidia <command>`
+finds the host NVIDIA driver in common locations, or uses
+`QUEST_NVIDIA_DRIVER_DIR` when set. The directory must contain
+`libcuda.so.1`; the wrapper exposes the needed host driver libraries to that
+command. For example, from the GPU shell, keep the CMake build separate from
+the CPU configuration:
+
+```bash
+cmake --preset=system-debug -B out/build/system-debug-gpu
+cmake --build out/build/system-debug-gpu
+quest-with-nvidia ./out/build/system-debug-gpu/src/driver/qsvt/qsvt_bin --help
+```
+
+With plain `nix develop .#gpu`, set an unusual driver directory for a single
+command as `QUEST_NVIDIA_DRIVER_DIR=/usr/lib64 quest-with-nvidia <command>`.
+The Nix development shells use the portable `system-*` presets; the personal
+`bazzite-*`, vcpkg, and Homebrew presets select different dependency paths.
 
 Flake consumers can call `lib.mkEnvironment` with `system`, `questOptions`,
 and an optional `packageOverrides` function. The returned `shell` has the
 same dependency policy as devenv. The exported `packages.<system>.quest`
 also supports the usual Nix `.override { enableMpi = true; }` interface.
 Supply an external operator-built QuEST package to plain CMake when using a
-backend outside the Nix package's CPU/MPI scope.
+backend outside the provided Nix variants.
 
 Launch an IDE from the development shell so it inherits the compiler and
 dependency environment. `CMakeUserPresets.json.example` supplies portable
