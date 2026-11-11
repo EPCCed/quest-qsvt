@@ -44,41 +44,43 @@ struct InvalidInverseBody final {
 TEST_CASE("Inverse task-body failure preserves evidence and releases leases",
           "[unit][qsp][pipeline][evidence][inverse-late][body][leases]") {
 	auto const controls = GENERATE(false, true);
-	CAPTURE(controls);
-	auto input = completed_input(1, controls);
-	auto const retained = input->prepared.retention.evidence;
-	auto observation = std::make_shared<BodyFailureObservation>();
-	auto context = graph::make_graph_context(
-			hpx::execution::sequenced_executor{},
-			graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7e4U}});
-	REQUIRE(context);
-	auto result = publish_inverse_failure(*context, std::move(input),
-	                                      InvalidInverseBody{observation})
-	                  .get();
-	REQUIRE_FALSE(result);
-	CHECK(result.error().location() ==
-	      PipelineFailureLocation{.stage = PipelineStage::inverse_nlft,
-	                              .index = 1});
-	CHECK(result.error().code() == PipelineFailureCode::invalid_polynomial);
-	CHECK(std::get<nlft::Error>(result.error().cause()) ==
-	      nlft::Error::InvalidInput);
-	REQUIRE(result.error().available_evidence());
-	CHECK(result.error().available_evidence() == retained);
-	CHECK(retained->source);
-	CHECK(retained->normalized_target);
-	CHECK(retained->completion);
-	CHECK(retained->admitted_gap_lower_bound ==
-	      retained->completion->admission().gap_lower_bound());
-	REQUIRE(retained->nlft);
-	CHECK_FALSE(retained->nlft->final_telemetry);
-	CHECK_FALSE(retained->reflection_coefficients);
-	REQUIRE(observation->workspace);
-	auto const measured = observation->workspace->telemetry();
-	CHECK(measured.active_leases == 0);
-	CHECK(measured.active_coefficient_leases == 0);
-	CHECK(measured.leased_physical_bytes == 0);
-	CHECK(measured.resident_coefficients_bytes == 0);
-	CHECK(measured.pending_requests == 0);
+	auto const scheduled = GENERATE(false, true);
+	CAPTURE(controls, scheduled);
+	with_executor(scheduled, [&](auto executor) {
+		auto input = completed_input(1, controls);
+		auto const retained = input->prepared.retention.evidence;
+		auto observation = std::make_shared<BodyFailureObservation>();
+		auto context = graph::make_graph_context(
+				executor, graph::GraphDescriptor{.graph_id = graph::GraphId{0x1a7e4U}});
+		REQUIRE(context);
+		auto result = publish_inverse_failure(*context, std::move(input),
+		                                      InvalidInverseBody{observation})
+		                  .get();
+		REQUIRE_FALSE(result);
+		CHECK(result.error().location() ==
+		      PipelineFailureLocation{.stage = PipelineStage::inverse_nlft,
+		                              .index = 1});
+		CHECK(result.error().code() == PipelineFailureCode::invalid_polynomial);
+		CHECK(std::get<nlft::Error>(result.error().cause()) ==
+		      nlft::Error::InvalidInput);
+		REQUIRE(result.error().available_evidence());
+		CHECK(result.error().available_evidence() == retained);
+		CHECK(retained->source);
+		CHECK(retained->normalized_target);
+		CHECK(retained->completion);
+		CHECK(retained->admitted_gap_lower_bound ==
+		      retained->completion->admission().gap_lower_bound());
+		REQUIRE(retained->nlft);
+		CHECK_FALSE(retained->nlft->final_telemetry);
+		CHECK_FALSE(retained->reflection_coefficients);
+		REQUIRE(observation->workspace);
+		auto const measured = observation->workspace->telemetry();
+		CHECK(measured.active_leases == 0);
+		CHECK(measured.active_coefficient_leases == 0);
+		CHECK(measured.leased_physical_bytes == 0);
+		CHECK(measured.resident_coefficients_bytes == 0);
+		CHECK(measured.pending_requests == 0);
+	});
 }
 
 }  // namespace

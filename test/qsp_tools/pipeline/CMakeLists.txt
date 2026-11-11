@@ -5,6 +5,7 @@ target_sources(
 			graph_lifecycle_observer_tests.cpp
 			late_inverse_evidence_tests.cpp
 			inverse_failure_lifecycle_tests.cpp
+			inverse_submission_tests.cpp
 			late_inverse_test_support.hpp
 			numerical_evidence_tests.cpp
 			test_support.hpp

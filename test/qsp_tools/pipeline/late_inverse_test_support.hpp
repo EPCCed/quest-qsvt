@@ -2,10 +2,56 @@
 
 #include "test_support.hpp"
 
+#include <hpx/manage_runtime.hpp>
+#include <hpx/modules/resource_partitioner.hpp>
+#include <hpx/runtime_local/run_as_hpx_thread.hpp>
+
 #include <memory>
+#include <stdexcept>
 #include <utility>
 
 namespace qsp_pipeline_test {
+
+class RuntimeOwner final {
+ public:
+	RuntimeOwner() {
+		auto parameters = hpx::init_params{};
+		parameters.mode = hpx::runtime_mode::local;
+		parameters.cfg = {"hpx.os_threads=1", "hpx.scheduler=local-priority-fifo"};
+#if !defined(__APPLE__)
+		parameters.cfg.emplace_back("hpx.use_process_mask!=1");
+#endif
+		started_ = runtime_.start(0, nullptr, parameters);
+		if (!started_) {
+			throw std::runtime_error{"test HPX runtime did not start"};
+		}
+	}
+	RuntimeOwner(RuntimeOwner const&) = delete;
+	auto operator=(RuntimeOwner const&) -> RuntimeOwner& = delete;
+	~RuntimeOwner() {
+		if (started_) {
+			static_cast<void>(runtime_.stop());
+		}
+	}
+
+ private:
+	hpx::manage_runtime runtime_;
+	bool started_{};
+};
+
+template <typename Check>
+auto with_executor(bool scheduled, Check check) -> void {
+	if (!scheduled) {
+		check(hpx::execution::sequenced_executor{});
+		return;
+	}
+	auto runtime = RuntimeOwner{};
+	auto executor = hpx::run_as_hpx_thread([] {
+		return qsp_tools::execution::make_scheduled_executor(
+				hpx::resource::get_thread_pool("default"));
+	});
+	check(std::move(executor));
+}
 
 // Completed artifacts are produced by real public polynomial requests.
 [[nodiscard]] auto completed_input(int degree = 1, bool controls = false)
