@@ -4,6 +4,7 @@
 
 #include <circuit/circuit.hpp>
 #include <circuit/freeze.hpp>
+#include <circuit/inspection.hpp>
 
 #include "freeze_inspector.hpp"
 
